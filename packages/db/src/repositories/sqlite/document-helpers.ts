@@ -1,5 +1,7 @@
 import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
 import {
+  asSpaceId,
+  asWorkspaceId,
   createId,
   ID_PREFIXES,
   InkadeError,
@@ -10,19 +12,17 @@ import {
 } from "@inkade/core";
 import { documentRevisions, documents, spaces } from "../../schema/sqlite.ts";
 import type { ListDocumentsOptions } from "../ports/document.port.ts";
+import { registerEntityRootSync } from "./entity-root.repo.ts";
 import {
-  replaceOutgoingLinksSync,
-  resolvePendingIncomingLinksSync,
-  syncOutgoingLinksSync,
-  upsertFtsEntrySync,
-  type SqliteRepoContext,
-} from "./helpers.ts";
-import { mapDocumentRow } from "./mappers/index.ts";
-import {
-  buildDrizzleDocumentScopeConditions,
+  replaceOutgoingEntityLinksSync,
+  resolveSameSpacePendingLinksSync,
+  syncOutgoingEntityLinksSync,
   toSqlLikePattern,
-} from "./scope-pushdown.ts";
-import { syncDocumentTasksForDocumentSync } from "./task-sync-helpers.ts";
+  upsertSearchIndexAndFtsSync,
+  type SqliteRepoContext,
+} from "./helpers/index.ts";
+import { mapDocumentRow } from "./mappers/documents.ts";
+import { buildEntityScopeConditions } from "./scope-pushdown.ts";
 import { recordSyncChangeSync } from "./sync-tracker.ts";
 
 export const DOCUMENT_SUMMARY_COLUMNS = {
@@ -32,6 +32,9 @@ export const DOCUMENT_SUMMARY_COLUMNS = {
   kind: documents.kind,
   visibility: documents.visibility,
   trustTier: documents.trustTier,
+  ownerAttestedAt: documents.ownerAttestedAt,
+  ownerAttestedBy: documents.ownerAttestedBy,
+  ownerAttestedHash: documents.ownerAttestedHash,
   title: documents.title,
   icon: documents.icon,
   docStatus: documents.docStatus,
@@ -85,9 +88,36 @@ export function buildDocumentListConditions(
   workspaceId: string,
   options?: ListDocumentsOptions,
 ): SQL[] | null {
-  const conditions = buildDrizzleDocumentScopeConditions(workspaceId, options);
+  const conditions = buildEntityScopeConditions(
+    workspaceId,
+    ["document"],
+    {
+      spaceId: options?.spaceId,
+      spaceIds: options?.spaceIds,
+      entitySubtypes: options?.entitySubtypes ?? (options?.kind ? [options.kind] : undefined),
+      allowedEntityTypes: options?.allowedEntityTypes,
+      visibility: options?.visibility,
+      tag: options?.tag,
+      tags: options?.tags,
+      tagAllowlist: options?.tagAllowlist,
+      allowedTrustTiers: options?.allowedTrustTiers,
+      includeTrashed: options?.includeTrashed,
+      trashedOnly: options?.trashedOnly,
+      includeSystem: options?.includeSystem,
+    },
+    {
+      workspaceCol: documents.workspaceId,
+      spaceIdCol: documents.spaceId,
+      entityIdCol: documents.id,
+      fixedEntityType: "document",
+      entitySubtypeCol: documents.kind,
+      trashedAtCol: documents.trashedAt,
+      visibilityCol: documents.visibility,
+      trustTierCol: documents.trustTier,
+    },
+  );
   if (!conditions) return null;
-
+  if (options?.kind) conditions.push(eq(documents.kind, options.kind));
   if (options?.pinnedOnly) conditions.push(eq(documents.pinned, true));
   if (options?.unreadOnly) {
     conditions.push(
@@ -96,20 +126,13 @@ export function buildDocumentListConditions(
   }
   if (options?.query) {
     const pattern = toSqlLikePattern(options.query);
-    // Must mirror the client projection (`packages/core/src/projections/library-projection.ts`):
-    // it matches title / slug / excerpt **or any tag**. Without the tag branch the server dropped
-    // every tag-only match before the client filter ever ran, so searching a tag returned nothing.
     conditions.push(
-      sql`(${documents.title} LIKE ${pattern} ESCAPE '\\' OR ${documents.slug} LIKE ${pattern} ESCAPE '\\' OR ${documents.excerpt} LIKE ${pattern} ESCAPE '\\' OR EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = ${documents.id} AND dt.tag LIKE ${pattern} ESCAPE '\\'))`,
+      sql`(${documents.title} LIKE ${pattern} ESCAPE '\\' OR ${documents.slug} LIKE ${pattern} ESCAPE '\\' OR ${documents.excerpt} LIKE ${pattern} ESCAPE '\\' OR EXISTS (SELECT 1 FROM entity_tags et WHERE et.workspace_id = ${documents.workspaceId} AND et.entity_type = 'document' AND et.entity_id = ${documents.id} AND et.deleted_at IS NULL AND et.tag_key LIKE ${pattern} ESCAPE '\\'))`,
     );
   }
   return conditions;
 }
 
-/**
- * Shared ordering for both document listings so `countDocumentSummaries` filters match.
- * Must line up with `idx_documents_ws_trashed_pinned_updated` to avoid a sort step.
- */
 export function buildDocumentListOrder(options?: ListDocumentsOptions): SQL[] {
   if (options?.trashedOnly) {
     return [desc(documents.trashedAt), asc(documents.id)];
@@ -136,14 +159,17 @@ export function restoreActiveOutlineNodesFtsSync(
     )
     .all(doc.id);
   for (const node of activeNodes) {
-    upsertFtsEntrySync(ctx.sqlite, {
+    upsertSearchIndexAndFtsSync(ctx.sqlite, {
       entityKey: `nod:${node.id}`,
       workspaceId,
       entityType: "outline_node",
-      documentId: doc.id,
-      nodeId: node.id,
+      entitySubtype: doc.kind,
+      entityId: node.id,
+      scopeRootId: doc.id,
       spaceId: doc.spaceId,
-      kind: doc.kind,
+      trustTier: doc.trustTier,
+      trashedAt: null,
+      updatedAt: doc.updatedAt,
       title: doc.title,
       body: [node.content_text, node.note_text].filter((s) => s.length > 0).join(" "),
     });
@@ -154,17 +180,17 @@ export function syncDocumentOutgoingLinksSync(
   ctx: SqliteRepoContext,
   workspaceId: string,
   sourceDocumentId: string,
+  sourceSpaceId: string,
   sourceNodeId: string | null,
   extracted: readonly ExtractedWikilink[],
 ): void {
-  replaceOutgoingLinksSync(
-    ctx.sqlite,
-    ctx.db,
+  replaceOutgoingEntityLinksSync(ctx.sqlite, ctx.db, {
     workspaceId,
-    sourceDocumentId,
-    sourceNodeId,
+    srcType: sourceNodeId ? "outline_node" : "document",
+    srcId: sourceNodeId ?? sourceDocumentId,
+    srcSpaceId: sourceSpaceId,
     extracted,
-  );
+  });
 }
 
 export function finalizeCreatedDocumentSync(
@@ -183,6 +209,13 @@ export function finalizeCreatedDocumentSync(
   },
 ): DocumentRecord {
   const { workspaceId, row } = params;
+  registerEntityRootSync(ctx.db, {
+    workspaceId: asWorkspaceId(workspaceId),
+    entityType: "document",
+    entityId: row.id,
+    spaceId: asSpaceId(row.spaceId),
+    trashedAt: row.trashedAt,
+  });
   ctx.db
     .insert(documentRevisions)
     .values({
@@ -201,35 +234,45 @@ export function finalizeCreatedDocumentSync(
     })
     .run();
   if (params.extractedWikilinks !== undefined) {
-    syncDocumentOutgoingLinksSync(ctx, workspaceId, row.id, null, params.extractedWikilinks);
+    syncDocumentOutgoingLinksSync(ctx, workspaceId, row.id, row.spaceId, null, params.extractedWikilinks);
   } else {
-    syncOutgoingLinksSync(ctx.sqlite, ctx.db, workspaceId, row.id, null, row.contentMarkdown);
+    syncOutgoingEntityLinksSync(ctx.sqlite, ctx.db, {
+      workspaceId,
+      srcType: "document",
+      srcId: row.id,
+      srcSpaceId: row.spaceId,
+      markdown: row.contentMarkdown,
+    });
   }
-  resolvePendingIncomingLinksSync(ctx.sqlite, workspaceId, {
+  resolveSameSpacePendingLinksSync(ctx.sqlite, workspaceId, {
     id: row.id,
+    spaceId: row.spaceId,
     slug: row.slug,
     title: row.title,
   });
-  upsertFtsEntrySync(ctx.sqlite, {
+  upsertSearchIndexAndFtsSync(ctx.sqlite, {
     entityKey: `doc:${row.id}`,
     workspaceId,
     entityType: "document",
-    documentId: row.id,
-    nodeId: null,
+    entitySubtype: row.kind,
+    entityId: row.id,
+    scopeRootId: row.id,
     spaceId: row.spaceId,
-    kind: row.kind,
+    trustTier: row.trustTier,
+    trashedAt: row.trashedAt,
+    updatedAt: row.updatedAt,
     title: row.title,
     body: row.contentText,
   });
-  syncDocumentTasksForDocumentSync(ctx, workspaceId, row.id);
   recordSyncChangeSync(ctx.sqlite, workspaceId, [
     {
       entityType: "document",
       entityId: row.id,
       op: "put",
-      documentId: row.id,
-      spaceId: row.spaceId,
-      kind: row.kind,
+      scopeRootType: "document",
+      scopeRootId: row.id,
+      spaceId: asSpaceId(row.spaceId),
+      entitySubtype: row.kind,
       visibility: row.visibility,
       occurredAt: row.createdAt,
     },

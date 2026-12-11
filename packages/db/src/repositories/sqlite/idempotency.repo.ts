@@ -9,7 +9,7 @@ import type {
   IdempotencyRepo,
   IdempotencyScope,
 } from "../ports/idempotency.port.ts";
-import { syncToPromise, type SqliteRepoContext } from "./helpers.ts";
+import { syncToPromise, type SqliteRepoContext } from "./helpers/index.ts";
 
 function mapRow(row: typeof idempotencyKeys.$inferSelect): IdempotencyKeyRecord {
   return {
@@ -50,7 +50,6 @@ export class SqliteIdempotencyRepo implements IdempotencyRepo {
 
   claim(input: ClaimIdempotencyKeyInput): Promise<ClaimIdempotencyKeyResult> {
     return syncToPromise(() => {
-      // Atomic claim: the unique index makes exactly one concurrent caller win.
       this.ctx.sqlite
         .query(
           `INSERT INTO idempotency_keys
@@ -87,11 +86,7 @@ export class SqliteIdempotencyRepo implements IdempotencyRepo {
         return { claimed: false, record: mapRow(row) };
       }
 
-      // Stale-lease reclaim: a crashed owner that never completed leaves a `pending` row behind.
-      // Reclaim atomically only when its short lease has elapsed (or, for legacy rows written
-      // before the lease column existed, when `created_at` is older than the lease window).
-      // `id = ?` guards against two reclaimers racing; the loser observes the winner's row.
-      const nowIso = new Date().toISOString();
+      const currentIso = new Date().toISOString();
       const reclaim = this.ctx.sqlite
         .query(
           `UPDATE idempotency_keys
@@ -116,7 +111,7 @@ export class SqliteIdempotencyRepo implements IdempotencyRepo {
           input.scope,
           input.key,
           row.id,
-          nowIso,
+          currentIso,
           input.staleBeforeIso,
         );
       if (reclaim.changes === 1) {
@@ -135,8 +130,6 @@ export class SqliteIdempotencyRepo implements IdempotencyRepo {
 
   complete(input: CompleteIdempotencyKeyInput): Promise<void> {
     return syncToPromise(() => {
-      // Conditional completion stops a stale slower writer from overwriting a newer claim:
-      // only the caller that still owns the pending row may publish its response.
       const result = this.ctx.sqlite
         .query(
           `UPDATE idempotency_keys
@@ -155,7 +148,9 @@ export class SqliteIdempotencyRepo implements IdempotencyRepo {
           input.claimToken,
         );
       if (result.changes !== 1) {
-        throw new Error("idempotency claim is no longer pending; refusing to overwrite completed row");
+        throw new Error(
+          "idempotency claim is no longer pending; refusing to overwrite completed row",
+        );
       }
     });
   }
@@ -178,14 +173,18 @@ export class SqliteIdempotencyRepo implements IdempotencyRepo {
 
   purgeExpired(nowIso: string): Promise<number> {
     return syncToPromise(() => {
-      const before = this.ctx.sqlite.query("SELECT COUNT(*) AS n FROM idempotency_keys").get() as
-        | { n: number }
-        | null;
+      const before = this.ctx.sqlite
+        .query("SELECT COUNT(*) AS n FROM idempotency_keys")
+        .get() as { n: number } | null;
       this.ctx.db.delete(idempotencyKeys).where(lt(idempotencyKeys.expiresAt, nowIso)).run();
-      const after = this.ctx.sqlite.query("SELECT COUNT(*) AS n FROM idempotency_keys").get() as
-        | { n: number }
-        | null;
+      const after = this.ctx.sqlite
+        .query("SELECT COUNT(*) AS n FROM idempotency_keys")
+        .get() as { n: number } | null;
       return Math.max(0, (before?.n ?? 0) - (after?.n ?? 0));
     });
   }
+}
+
+export function createSqliteIdempotencyRepo(ctx: SqliteRepoContext): IdempotencyRepo {
+  return new SqliteIdempotencyRepo(ctx);
 }

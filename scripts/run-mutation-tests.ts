@@ -144,6 +144,21 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
     sampleLimit: 50,
   },
   {
+    file: "packages/db/src/repositories/sqlite/scope-pushdown.ts",
+    tests: [
+      "packages/db/src/repositories/sqlite/scope-pushdown-and-storage.test.ts",
+      "packages/db/src/repositories/sqlite/entity-kernel.test.ts",
+    ],
+    minKillRatePct: 85,
+    sampleLimit: 60,
+  },
+  {
+    file: "packages/db/src/repositories/sqlite/task.repo.ts",
+    tests: ["packages/db/src/tasks-repository.test.ts"],
+    minKillRatePct: 85,
+    sampleLimit: 60,
+  },
+  {
     file: "apps/server/src/lib/ssrf-fetch.ts",
     tests: [
       "apps/server/src/lib/ssrf-fetch.test.ts",

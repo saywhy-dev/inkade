@@ -1,24 +1,21 @@
-import { createId, ID_PREFIXES, type UpdateDocumentInput } from "@inkade/core";
-import { documentRevisions } from "../../schema/sqlite.ts";
+import { and, eq } from "drizzle-orm";
+import { asSpaceId, asWorkspaceId, createId, ID_PREFIXES, type UpdateDocumentInput } from "@inkade/core";
+import { documentRevisions, entityTags } from "../../schema/sqlite.ts";
 import type { UpdateDocumentOptions } from "../ports/document.port.ts";
-import {
-  resolvePendingIncomingLinksSync,
-  upsertFtsEntrySync,
-  type SqliteRepoContext,
-} from "./helpers.ts";
 import { syncDocumentOutgoingLinksSync } from "./document-helpers.ts";
 import type { DocumentUpdatePlan } from "./document-repo-update-plan.ts";
+import { updateEntityRootSpaceSync } from "./entity-root.repo.ts";
 import {
-  recordSyncChangeSync,
-  updateDocumentChildrenSpaceInChecksumsSync,
-} from "./sync-tracker.ts";
+  resolveSameSpacePendingLinksSync,
+  upsertSearchIndexAndFtsSync,
+  type SqliteRepoContext,
+} from "./helpers/index.ts";
 import { pruneDocumentRevisionsSync } from "./revision-helpers.ts";
 import {
-  syncDocumentTasksForDocumentSync,
-  updateDocumentTasksMetadataSync,
-} from "./task-sync-helpers.ts";
+  recordSyncChangeSync,
+  updateEntityChildrenSpaceInChecksumsSync,
+} from "./sync-tracker.ts";
 
-/** Writes the Markdown revision snapshot (only when the content actually changed). */
 function recordUpdateRevisionSync(
   ctx: SqliteRepoContext,
   documentId: string,
@@ -46,7 +43,6 @@ function recordUpdateRevisionSync(
   pruneDocumentRevisionsSync(ctx.db, documentId);
 }
 
-/** Keeps outgoing wikilinks + pending incoming links consistent with the new title/slug. */
 function syncUpdateLinksSync(
   ctx: SqliteRepoContext,
   workspaceId: string,
@@ -54,48 +50,83 @@ function syncUpdateLinksSync(
   plan: DocumentUpdatePlan,
 ): void {
   if (plan.mdChanged && plan.parsedNext) {
-    syncDocumentOutgoingLinksSync(ctx, workspaceId, documentId, null, plan.parsedNext.wikilinks);
+    syncDocumentOutgoingLinksSync(
+      ctx,
+      workspaceId,
+      documentId,
+      plan.nextSpaceId,
+      null,
+      plan.parsedNext.wikilinks,
+    );
   }
-  if (plan.nextTitle !== plan.current.title || plan.nextSlug !== plan.current.slug) {
-    resolvePendingIncomingLinksSync(ctx.sqlite, workspaceId, {
+  if (
+    plan.nextTitle !== plan.current.title ||
+    plan.nextSlug !== plan.current.slug ||
+    plan.nextSpaceId !== plan.current.spaceId
+  ) {
+    resolveSameSpacePendingLinksSync(ctx.sqlite, workspaceId, {
       id: documentId,
+      spaceId: plan.nextSpaceId,
       slug: plan.nextSlug,
       title: plan.nextTitle,
     });
   }
 }
 
-/** Re-points outline-node FTS rows and dependent checksums at the document's new space. */
 function migrateDocumentSpaceSync(
   ctx: SqliteRepoContext,
   workspaceId: string,
   documentId: string,
   nextSpaceId: string,
 ): void {
+  const spaceId = asSpaceId(nextSpaceId);
+  updateEntityRootSpaceSync(ctx.db, asWorkspaceId(workspaceId), "document", documentId, spaceId);
+  ctx.db
+    .update(entityTags)
+    .set({ spaceId })
+    .where(
+      and(
+        eq(entityTags.workspaceId, workspaceId),
+        eq(entityTags.entityType, "document"),
+        eq(entityTags.entityId, documentId),
+      ),
+    )
+    .run();
   ctx.sqlite
     .query(
-      "UPDATE search_fts SET space_id = ? WHERE document_id = ? AND entity_type = 'outline_node'",
+      `UPDATE entity_roots SET space_id = ?
+       WHERE workspace_id = ? AND entity_type = 'outline_node'
+         AND entity_id IN (SELECT id FROM outline_nodes WHERE document_id = ?)`,
     )
-    .run(nextSpaceId, documentId);
-  updateDocumentChildrenSpaceInChecksumsSync(ctx.sqlite, workspaceId, documentId, nextSpaceId);
+    .run(nextSpaceId, workspaceId, documentId);
+  ctx.sqlite
+    .query("UPDATE search_index SET space_id = ? WHERE workspace_id = ? AND scope_root_id = ?")
+    .run(nextSpaceId, workspaceId, documentId);
+  ctx.sqlite
+    .query("UPDATE search_fts SET space_id = ? WHERE workspace_id = ? AND scope_root_id = ?")
+    .run(nextSpaceId, workspaceId, documentId);
+  updateEntityChildrenSpaceInChecksumsSync(ctx.sqlite, workspaceId, "document", documentId, spaceId);
 }
 
-/** Refreshes the FTS document row and, when the space moved, every dependent row too. */
 function syncUpdateFtsSync(
   ctx: SqliteRepoContext,
   workspaceId: string,
   documentId: string,
   plan: DocumentUpdatePlan,
+  options: UpdateDocumentOptions | undefined,
 ): void {
   if (plan.current.trashedAt !== null) return;
-  upsertFtsEntrySync(ctx.sqlite, {
+  upsertSearchIndexAndFtsSync(ctx.sqlite, {
     entityKey: `doc:${documentId}`,
     workspaceId,
     entityType: "document",
-    documentId,
-    nodeId: null,
+    entitySubtype: plan.current.kind,
+    entityId: documentId,
+    scopeRootId: documentId,
     spaceId: plan.nextSpaceId,
-    kind: plan.current.kind,
+    trustTier: options?.trustTier ?? plan.current.trustTier,
+    trashedAt: null,
+    updatedAt: plan.ts,
     title: plan.nextTitle,
     body: plan.nextText,
   });
@@ -104,27 +135,6 @@ function syncUpdateFtsSync(
   }
 }
 
-/** Mirrors Markdown / tag / space changes onto derived task rows. */
-function syncUpdateTasksSync(
-  ctx: SqliteRepoContext,
-  workspaceId: string,
-  documentId: string,
-  input: UpdateDocumentInput,
-  plan: DocumentUpdatePlan,
-  savedTags: readonly string[],
-): void {
-  if (!(plan.mdChanged || input.tags !== undefined || input.spaceId !== undefined)) return;
-  if (plan.current.kind === "outline" && !plan.mdChanged) {
-    updateDocumentTasksMetadataSync(ctx, documentId, {
-      ...(input.spaceId !== undefined ? { spaceId: plan.nextSpaceId } : {}),
-      ...(input.tags !== undefined ? { tagsJson: JSON.stringify(savedTags) } : {}),
-    });
-    return;
-  }
-  syncDocumentTasksForDocumentSync(ctx, workspaceId, documentId);
-}
-
-/** Emits the changelog entry that drives downstream replica pulls. */
 function recordUpdateSyncChangeSync(
   ctx: SqliteRepoContext,
   workspaceId: string,
@@ -137,16 +147,17 @@ function recordUpdateSyncChangeSync(
       entityType: "document",
       entityId: documentId,
       op: "put",
-      documentId,
-      spaceId: plan.nextSpaceId,
-      kind: plan.current.kind,
+      scopeRootType: "document",
+      scopeRootId: documentId,
+      spaceId: asSpaceId(plan.nextSpaceId),
+      entitySubtype: plan.current.kind,
       visibility: plan.current.visibility,
       occurredAt: plan.ts,
     },
   ]);
 }
 
-/** Runs every post-write side effect (revision, links, FTS, tasks, changelog) in order. */
+/** Runs every post-write side effect (revision, links, FTS, changelog) in order. */
 export function applyDocumentUpdateEffectsSync(
   ctx: SqliteRepoContext,
   workspaceId: string,
@@ -154,11 +165,10 @@ export function applyDocumentUpdateEffectsSync(
   input: UpdateDocumentInput,
   plan: DocumentUpdatePlan,
   options: UpdateDocumentOptions | undefined,
-  savedTags: readonly string[],
+  _savedTags: readonly string[],
 ): void {
   recordUpdateRevisionSync(ctx, documentId, input, plan, options);
   syncUpdateLinksSync(ctx, workspaceId, documentId, plan);
-  syncUpdateFtsSync(ctx, workspaceId, documentId, plan);
-  syncUpdateTasksSync(ctx, workspaceId, documentId, input, plan, savedTags);
+  syncUpdateFtsSync(ctx, workspaceId, documentId, plan, options);
   recordUpdateSyncChangeSync(ctx, workspaceId, documentId, plan);
 }

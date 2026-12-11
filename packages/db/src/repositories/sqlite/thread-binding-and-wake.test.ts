@@ -2,32 +2,83 @@ import { describe, expect, test } from "bun:test";
 import {
   asDocumentId,
   asOutlineNodeId,
+  asSpaceId,
   asThreadBindingId,
+  asUserId,
   asWakeEventId,
+  asWorkspaceId,
   InkadeError,
+  type EntityRef,
   type WakeSourcePayload,
 } from "@inkade/core";
-import { DEFAULT_SPACE_IDS } from "../../index.ts";
-import {
-  expectInkadeError,
-  seedTestDocument,
-  seedTestOutlineNode,
-  withTestDb,
-} from "../../test-helpers/sqlite-harness.ts";
+import { createSqliteDatabase } from "../../client.ts";
+import { workspaces } from "../../schema/sqlite.ts";
+import { createSqliteDocumentRepo } from "./document.repo.ts";
+import type { SqliteRepoContext } from "./helpers/index.ts";
+import { createSqliteOutlineRepo } from "./outline.repo.ts";
+import { createSqliteSpaceRepo } from "./space.repo.ts";
+import { createSqliteTaskRepo } from "./task.repo.ts";
+import { createSqliteThreadBindingRepo } from "./thread-binding.repo.ts";
+import { SqliteTransactionRunner } from "./transaction.ts";
+import { createSqliteWakeRepo } from "./wake.repo.ts";
+
+async function expectErrorCode(promise: Promise<unknown>, expectedCode: string): Promise<void> {
+  let actual: string | null = null;
+  try {
+    await promise;
+  } catch (err) {
+    actual = err instanceof InkadeError ? err.code : String(err);
+  }
+  expect(actual).toBe(expectedCode);
+}
+
+function setupBindingWakeEnv() {
+  const { sqlite, db } = createSqliteDatabase(":memory:");
+  const ctx: SqliteRepoContext = {
+    sqlite,
+    db,
+    tx: new SqliteTransactionRunner(sqlite),
+  };
+  const ts = "2026-12-06T00:00:00.000Z";
+  const wsId = asWorkspaceId("ws_wake_test");
+  db.insert(workspaces)
+    .values({
+      id: wsId,
+      slug: "wake-test",
+      name: "Wake Test",
+      ownerUserId: asUserId("usr_owner"),
+      createdAt: ts,
+      updatedAt: ts,
+    })
+    .run();
+
+  return {
+    sqlite,
+    wsId,
+    spaceRepo: createSqliteSpaceRepo(ctx),
+    docRepo: createSqliteDocumentRepo(ctx),
+    outlineRepo: createSqliteOutlineRepo(ctx),
+    taskRepo: createSqliteTaskRepo(ctx),
+    threadBindingRepo: createSqliteThreadBindingRepo(ctx),
+    wakeRepo: createSqliteWakeRepo(ctx),
+  };
+}
 
 function makeWakeSourcePayload(
-  documentId: string,
+  target: EntityRef,
+  targetTitle: string,
   overrides: Partial<WakeSourcePayload> = {},
 ): WakeSourcePayload {
   return {
-    kind: "inkade.wake.v1",
+    kind: "inkade.wake.v2",
     wakeId: asWakeEventId("wke_placeholder"),
     reason: "comment_sent",
     senderKind: "owner",
     senderName: "Alice",
-    documentId: asDocumentId(documentId),
-    documentTitle: "Spec Doc",
+    target,
+    targetTitle,
     bindingId: null,
+    hop: 0,
     summary: "Please review",
     createdAt: "2026-12-06T08:00:00.000Z",
     ...overrides,
@@ -35,16 +86,28 @@ function makeWakeSourcePayload(
 }
 
 describe("SqliteThreadBindingRepo & SqliteWakeRepo integration contracts", () => {
-  test("claimThreadBinding enforces atomic thr_pending_% CAS, duplicate external conflict, and runningSince lifecycle", async () => {
-    await withTestDb(async (ctx) => {
-      const { repos, workspace } = ctx;
-      const doc = await seedTestDocument(ctx, { kind: "outline", title: "CAS Doc" });
-      const node = await seedTestOutlineNode(ctx, doc.id, { contentMarkdown: "Review block" });
+  test("claimThreadBinding enforces atomic thr_pending_% CAS, duplicate external conflict, runningSince & lease/release lifecycle", async () => {
+    const env = setupBindingWakeEnv();
+    try {
+      const space = await env.spaceRepo.createSpace(
+        env.wsId,
+        { slug: "research", name: "Research" },
+        { id: asSpaceId("spc_research") },
+      );
+      const doc = await env.docRepo.createDocument(env.wsId, {
+        spaceId: space.id,
+        kind: "outline",
+        title: "CAS Doc",
+      });
+      const node = await env.outlineRepo.createOutlineNode(env.wsId, {
+        documentId: doc.id,
+        contentMarkdown: "Review block",
+      });
 
-      // Missing document or node throws NOT_FOUND
-      await expectInkadeError(
-        repos.threadBinding.upsertThreadBinding(workspace.id, {
-          documentId: asDocumentId("doc_missing"),
+      // Missing document or outline_node throws NOT_FOUND
+      await expectErrorCode(
+        env.threadBindingRepo.upsertThreadBinding(env.wsId, {
+          target: { entityType: "document", entityId: asDocumentId("doc_missing") },
           adeKind: "bb",
           externalThreadId: "thr_missing",
           title: "Missing Doc",
@@ -52,10 +115,9 @@ describe("SqliteThreadBindingRepo & SqliteWakeRepo integration contracts", () =>
         "NOT_FOUND",
       );
 
-      await expectInkadeError(
-        repos.threadBinding.upsertThreadBinding(workspace.id, {
-          documentId: doc.id,
-          nodeId: asOutlineNodeId("nod_missing"),
+      await expectErrorCode(
+        env.threadBindingRepo.upsertThreadBinding(env.wsId, {
+          target: { entityType: "outline_node", entityId: asOutlineNodeId("nod_missing") },
           adeKind: "bb",
           externalThreadId: "thr_missing_node",
           title: "Missing Node",
@@ -63,27 +125,27 @@ describe("SqliteThreadBindingRepo & SqliteWakeRepo integration contracts", () =>
         "NOT_FOUND",
       );
 
-      // Pending binding starts queued with runningSince = null
-      const pending = await repos.threadBinding.upsertThreadBinding(workspace.id, {
-        documentId: doc.id,
-        nodeId: node.id,
+      // Pending binding targeted at outline_node starts queued with runningSince = null
+      const pending = await env.threadBindingRepo.upsertThreadBinding(env.wsId, {
+        target: { entityType: "outline_node", entityId: node.id },
         adeKind: "any",
         externalThreadId: "thr_pending_cas_1",
         title: "Pending Agent Task",
         status: "queued",
       });
       expect(pending.status).toBe("queued");
+      expect(pending.spaceId).toBe(space.id);
       expect(pending.runningSince ?? null).toBeNull();
 
       // Concurrent CAS claims: exactly one succeeds, the rival fails with CONFLICT
       const [claimA, claimB] = await Promise.allSettled([
-        repos.threadBinding.claimThreadBinding(workspace.id, pending.id, {
+        env.threadBindingRepo.claimThreadBinding(env.wsId, pending.id, {
           adeKind: "bb",
           externalThreadId: "thr_real_winner_1",
           externalWorkspaceId: "/repo/a",
           lastSummary: "Claimed by worker A",
         }),
-        repos.threadBinding.claimThreadBinding(workspace.id, pending.id, {
+        env.threadBindingRepo.claimThreadBinding(env.wsId, pending.id, {
           adeKind: "cursor",
           externalThreadId: "thr_real_loser_2",
           externalWorkspaceId: "/repo/b",
@@ -104,14 +166,14 @@ describe("SqliteThreadBindingRepo & SqliteWakeRepo integration contracts", () =>
       const firstRunningSince = winner.runningSince!;
 
       // Duplicate externalThreadId conflict when claiming another pending binding
-      const pending2 = await repos.threadBinding.upsertThreadBinding(workspace.id, {
-        documentId: doc.id,
+      const pending2 = await env.threadBindingRepo.upsertThreadBinding(env.wsId, {
+        target: { entityType: "document", entityId: doc.id },
         adeKind: "any",
         externalThreadId: "thr_pending_cas_2",
         title: "Second Pending",
       });
-      await expectInkadeError(
-        repos.threadBinding.claimThreadBinding(workspace.id, pending2.id, {
+      await expectErrorCode(
+        env.threadBindingRepo.claimThreadBinding(env.wsId, pending2.id, {
           adeKind: winner.adeKind,
           externalThreadId: winner.externalThreadId,
         }),
@@ -119,49 +181,83 @@ describe("SqliteThreadBindingRepo & SqliteWakeRepo integration contracts", () =>
       );
 
       // runningSince transitions: running->running preserves original, running->completed clears, completed->running sets new
-      const stillRunning = await repos.threadBinding.updateThreadBinding(workspace.id, winner.id, {
+      const stillRunning = await env.threadBindingRepo.updateThreadBinding(env.wsId, winner.id, {
         status: "running",
         lastSummary: "Still working",
+        leaseExpiresAt: "2026-12-06T08:05:00.000Z",
+        cancelRequestedAt: "2026-12-06T08:00:00.000Z",
       });
       expect(stillRunning.runningSince).toBe(firstRunningSince);
+      expect(
+        (await env.threadBindingRepo.listExpiredLeaseBindings(env.wsId, "2026-12-06T08:10:00.000Z")).map((b) => b.id),
+      ).toContain(winner.id);
+      expect(
+        (await env.threadBindingRepo.listCancelTimedOutBindings(env.wsId, "2026-12-06T08:01:00.000Z")).map((b) => b.id),
+      ).toContain(winner.id);
 
-      const finished = await repos.threadBinding.updateThreadBinding(workspace.id, winner.id, {
+      const finished = await env.threadBindingRepo.updateThreadBinding(env.wsId, winner.id, {
         status: "completed",
         unreadResult: true,
       });
       expect(finished.runningSince ?? null).toBeNull();
       expect(finished.unreadResult).toBe(true);
 
-      const restarted = await repos.threadBinding.updateThreadBinding(workspace.id, winner.id, {
+      const restarted = await env.threadBindingRepo.updateThreadBinding(env.wsId, winner.id, {
         status: "running",
         runningSince: "2026-12-06T09:00:00.000Z",
       });
       expect(restarted.runningSince).toBe("2026-12-06T09:00:00.000Z");
 
-      // Delete removes binding and subsequent delete throws NOT_FOUND
-      await repos.threadBinding.deleteThreadBinding(workspace.id, pending2.id);
-      expect(await repos.threadBinding.getThreadBindingById(workspace.id, pending2.id)).toBeNull();
-      await expectInkadeError(
-        repos.threadBinding.deleteThreadBinding(workspace.id, pending2.id),
-        "NOT_FOUND",
+      // Releasing removes binding from active list unless includeReleased is set
+      const released = await env.threadBindingRepo.releaseThreadBinding(
+        env.wsId,
+        winner.id,
+        "2026-12-06T09:30:00.000Z",
       );
-    });
+      expect(released.releasedAt).toBe("2026-12-06T09:30:00.000Z");
+      const activeList = await env.threadBindingRepo.listThreadBindings(env.wsId);
+      expect(activeList.some((b) => b.id === winner.id)).toBe(false);
+      const withReleased = await env.threadBindingRepo.listThreadBindings(env.wsId, { includeReleased: true });
+      expect(withReleased.some((b) => b.id === winner.id)).toBe(true);
+
+      // Delete removes binding and subsequent delete throws NOT_FOUND
+      await env.threadBindingRepo.deleteThreadBinding(env.wsId, pending2.id);
+      expect(await env.threadBindingRepo.getThreadBindingById(env.wsId, pending2.id)).toBeNull();
+      await expectErrorCode(env.threadBindingRepo.deleteThreadBinding(env.wsId, pending2.id), "NOT_FOUND");
+    } finally {
+      env.sqlite.close();
+    }
   });
 
-  test("SqliteWakeRepo coalesces within window, tracks claim attempts, acks, claims unowned events, and skips trashed docs", async () => {
-    await withTestDb(async (ctx) => {
-      const { repos, workspace } = ctx;
-      const docLive = await seedTestDocument(ctx, {
-        spaceId: DEFAULT_SPACE_IDS.research,
+  test("SqliteWakeRepo coalesces within window, tracks claim attempts, acks, claims unowned events, and skips trashed entities", async () => {
+    const env = setupBindingWakeEnv();
+    try {
+      const researchSpace = await env.spaceRepo.createSpace(
+        env.wsId,
+        { slug: "research", name: "Research" },
+        { id: asSpaceId("spc_research") },
+      );
+      const inboxSpace = await env.spaceRepo.createSpace(
+        env.wsId,
+        { slug: "inbox", name: "Inbox" },
+        { id: asSpaceId("spc_inbox") },
+      );
+
+      const docLive = await env.docRepo.createDocument(env.wsId, {
+        spaceId: researchSpace.id,
+        kind: "article",
         title: "Live Wake Doc",
       });
-      const docTrash = await seedTestDocument(ctx, {
-        spaceId: DEFAULT_SPACE_IDS.inbox,
-        title: "Trashed Wake Doc",
+      const taskTrash = await env.taskRepo.createTask(env.wsId, {
+        spaceId: inboxSpace.id,
+        title: "Trashed Wake Task",
       });
 
-      const binding = await repos.threadBinding.upsertThreadBinding(workspace.id, {
-        documentId: docLive.id,
+      const docTarget: EntityRef = { entityType: "document", entityId: docLive.id };
+      const taskTarget: EntityRef = { entityType: "task", entityId: taskTrash.id };
+
+      const binding = await env.threadBindingRepo.upsertThreadBinding(env.wsId, {
+        target: docTarget,
         adeKind: "bb",
         externalThreadId: "thr_wake_1",
         title: "Wake Target",
@@ -169,9 +265,11 @@ describe("SqliteThreadBindingRepo & SqliteWakeRepo integration contracts", () =>
       });
 
       // 1. Enqueue + coalesce within window with onCoalesce callback
-      const first = await repos.wake.enqueueOrCoalesceWakeEvent(workspace.id, {
+      const first = await env.wakeRepo.enqueueOrCoalesceWakeEvent(env.wsId, {
         bindingId: binding.id,
-        documentId: docLive.id,
+        targetType: "document",
+        targetId: docLive.id,
+        targetTitle: docLive.title,
         targetAdeKind: "bb",
         targetExternalThreadId: "thr_wake_1",
         targetWorkspacePath: "/repo/inkade",
@@ -180,7 +278,7 @@ describe("SqliteThreadBindingRepo & SqliteWakeRepo integration contracts", () =>
         reason: "comment_sent",
         summary: "Comment 1",
         formattedPromptText: "Prompt 1",
-        sourcePayload: makeWakeSourcePayload(docLive.id, { bindingId: binding.id }),
+        sourcePayload: makeWakeSourcePayload(docTarget, docLive.title, { bindingId: binding.id }),
         dedupeKey: "dedupe_doc_live_1",
         createdAt: "2026-12-06T08:00:00.000Z",
         coalesceSinceIso: "2026-12-06T07:55:00.000Z",
@@ -189,9 +287,11 @@ describe("SqliteThreadBindingRepo & SqliteWakeRepo integration contracts", () =>
       expect(first.wake.attemptCount).toBe(0);
 
       let coalesceSawPreviousSummary = "";
-      const second = await repos.wake.enqueueOrCoalesceWakeEvent(workspace.id, {
+      const second = await env.wakeRepo.enqueueOrCoalesceWakeEvent(env.wsId, {
         bindingId: binding.id,
-        documentId: docLive.id,
+        targetType: "document",
+        targetId: docLive.id,
+        targetTitle: docLive.title,
         targetAdeKind: "bb",
         targetExternalThreadId: "thr_wake_1",
         targetWorkspacePath: "/repo/inkade",
@@ -200,7 +300,7 @@ describe("SqliteThreadBindingRepo & SqliteWakeRepo integration contracts", () =>
         reason: "steering",
         summary: "Comment 2",
         formattedPromptText: "Prompt 2",
-        sourcePayload: makeWakeSourcePayload(docLive.id, { bindingId: binding.id, reason: "steering" }),
+        sourcePayload: makeWakeSourcePayload(docTarget, docLive.title, { bindingId: binding.id, reason: "steering" }),
         dedupeKey: "dedupe_doc_live_1",
         createdAt: "2026-12-06T08:02:00.000Z",
         coalesceSinceIso: "2026-12-06T07:58:00.000Z",
@@ -221,9 +321,11 @@ describe("SqliteThreadBindingRepo & SqliteWakeRepo integration contracts", () =>
       expect(second.wake.summary).toBe("Comment 1 + Comment 2");
 
       // Outside coalesce window inserts a distinct event
-      const third = await repos.wake.enqueueOrCoalesceWakeEvent(workspace.id, {
+      const third = await env.wakeRepo.enqueueOrCoalesceWakeEvent(env.wsId, {
         bindingId: binding.id,
-        documentId: docLive.id,
+        targetType: "document",
+        targetId: docLive.id,
+        targetTitle: docLive.title,
         targetAdeKind: "bb",
         targetExternalThreadId: "thr_wake_1",
         targetWorkspacePath: "/repo/inkade",
@@ -232,7 +334,7 @@ describe("SqliteThreadBindingRepo & SqliteWakeRepo integration contracts", () =>
         reason: "comment_sent",
         summary: "Outside window",
         formattedPromptText: "Prompt 3",
-        sourcePayload: makeWakeSourcePayload(docLive.id, { bindingId: binding.id }),
+        sourcePayload: makeWakeSourcePayload(docTarget, docLive.title, { bindingId: binding.id }),
         dedupeKey: "dedupe_doc_live_1",
         createdAt: "2026-12-06T09:00:00.000Z",
         coalesceSinceIso: "2026-12-06T08:30:00.000Z",
@@ -241,44 +343,45 @@ describe("SqliteThreadBindingRepo & SqliteWakeRepo integration contracts", () =>
       expect(third.wake.id).not.toBe(first.wake.id);
 
       // 2. claimPendingWakeEvents: peek (markDelivered=false) vs deliver (attemptCount++)
-      const peeked = await repos.wake.claimPendingWakeEvents(workspace.id, [first.wake.id], {
+      const peeked = await env.wakeRepo.claimPendingWakeEvents(env.wsId, [first.wake.id], {
         markDelivered: false,
       });
       expect(peeked).toHaveLength(1);
       expect(peeked[0]?.deliveryStatus).toBe("pending");
       expect(peeked[0]?.attemptCount).toBe(0);
 
-      const claimed = await repos.wake.claimPendingWakeEvents(workspace.id, [first.wake.id]);
+      const claimed = await env.wakeRepo.claimPendingWakeEvents(env.wsId, [first.wake.id]);
       expect(claimed).toHaveLength(1);
       expect(claimed[0]?.deliveryStatus).toBe("delivered");
       expect(claimed[0]?.attemptCount).toBe(1);
       expect(claimed[0]?.deliveredAt).not.toBeNull();
 
-      // Re-claiming already delivered wake returns empty
-      expect(await repos.wake.claimPendingWakeEvents(workspace.id, [first.wake.id])).toEqual([]);
+      expect(await env.wakeRepo.claimPendingWakeEvents(env.wsId, [first.wake.id])).toEqual([]);
 
       // 3. ackWakeEvent (acked & failed & NOT_FOUND)
-      const acked = await repos.wake.ackWakeEvent(workspace.id, first.wake.id, { status: "acked" });
+      const acked = await env.wakeRepo.ackWakeEvent(env.wsId, first.wake.id, { status: "acked" });
       expect(acked.deliveryStatus).toBe("acked");
       expect(acked.ackedAt).not.toBeNull();
       expect(acked.lastError).toBeNull();
 
-      const failed = await repos.wake.ackWakeEvent(workspace.id, third.wake.id, {
+      const failed = await env.wakeRepo.ackWakeEvent(env.wsId, third.wake.id, {
         status: "failed",
         error: "Host unreachable",
       });
       expect(failed.deliveryStatus).toBe("failed");
       expect(failed.lastError).toBe("Host unreachable");
 
-      await expectInkadeError(
-        repos.wake.ackWakeEvent(workspace.id, asWakeEventId("wke_missing"), { status: "acked" }),
+      await expectErrorCode(
+        env.wakeRepo.ackWakeEvent(env.wsId, asWakeEventId("wke_missing"), { status: "acked" }),
         "NOT_FOUND",
       );
 
       // 4. claimUnownedWakeEvents auto-creates a new binding and transfers pending unowned events
-      const unowned1 = await repos.wake.enqueueOrCoalesceWakeEvent(workspace.id, {
+      const unowned1 = await env.wakeRepo.enqueueOrCoalesceWakeEvent(env.wsId, {
         bindingId: null,
-        documentId: docLive.id,
+        targetType: "document",
+        targetId: docLive.id,
+        targetTitle: docLive.title,
         targetAdeKind: null,
         targetExternalThreadId: null,
         targetWorkspacePath: null,
@@ -287,14 +390,14 @@ describe("SqliteThreadBindingRepo & SqliteWakeRepo integration contracts", () =>
         reason: "comment_sent",
         summary: "Unowned wake 1",
         formattedPromptText: "Initial prompt",
-        sourcePayload: makeWakeSourcePayload(docLive.id),
+        sourcePayload: makeWakeSourcePayload(docTarget, docLive.title),
         dedupeKey: null,
         createdAt: "2026-12-06T09:10:00.000Z",
       });
-      expect(await repos.wake.hasPendingUnownedWakeEvents(workspace.id, docLive.id)).toBe(true);
+      expect(await env.wakeRepo.hasPendingUnownedWakeEvents(env.wsId, docTarget)).toBe(true);
 
-      const transferred = await repos.wake.claimUnownedWakeEvents(workspace.id, {
-        documentId: docLive.id,
+      const transferred = await env.wakeRepo.claimUnownedWakeEvents(env.wsId, {
+        target: docTarget,
         bindingId: null,
         adeKind: "codex",
         externalThreadId: "thr_codex_auto_1",
@@ -309,19 +412,21 @@ describe("SqliteThreadBindingRepo & SqliteWakeRepo integration contracts", () =>
       expect(transferred[0]?.targetExternalThreadId).toBe("thr_codex_auto_1");
       expect(transferred[0]?.formattedPromptText).toBe("Transferred: Unowned wake 1");
       expect(transferred[0]?.sourcePayload.bindingId).toBe(transferred[0]?.bindingId);
-      expect(await repos.wake.hasPendingUnownedWakeEvents(workspace.id, docLive.id)).toBe(false);
+      expect(await env.wakeRepo.hasPendingUnownedWakeEvents(env.wsId, docTarget)).toBe(false);
 
       const autoBindingId = transferred[0]!.bindingId!;
-      const autoBinding = await repos.threadBinding.getThreadBindingById(
-        workspace.id,
+      const autoBinding = await env.threadBindingRepo.getThreadBindingById(
+        env.wsId,
         asThreadBindingId(autoBindingId),
       );
       expect(autoBinding?.title).toBe("Auto Codex Binding");
 
       // Second unowned wake claimed by same external thread reuses existing binding instead of duplicating
-      await repos.wake.enqueueOrCoalesceWakeEvent(workspace.id, {
+      await env.wakeRepo.enqueueOrCoalesceWakeEvent(env.wsId, {
         bindingId: null,
-        documentId: docLive.id,
+        targetType: "document",
+        targetId: docLive.id,
+        targetTitle: docLive.title,
         targetAdeKind: null,
         targetExternalThreadId: null,
         targetWorkspacePath: null,
@@ -330,12 +435,12 @@ describe("SqliteThreadBindingRepo & SqliteWakeRepo integration contracts", () =>
         reason: "comment_sent",
         summary: "Unowned wake 2",
         formattedPromptText: "Initial prompt 2",
-        sourcePayload: makeWakeSourcePayload(docLive.id),
+        sourcePayload: makeWakeSourcePayload(docTarget, docLive.title),
         dedupeKey: null,
         createdAt: "2026-12-06T09:11:00.000Z",
       });
-      const transferred2 = await repos.wake.claimUnownedWakeEvents(workspace.id, {
-        documentId: docLive.id,
+      const transferred2 = await env.wakeRepo.claimUnownedWakeEvents(env.wsId, {
+        target: docTarget,
         bindingId: null,
         adeKind: "codex",
         externalThreadId: "thr_codex_auto_1",
@@ -344,41 +449,41 @@ describe("SqliteThreadBindingRepo & SqliteWakeRepo integration contracts", () =>
       expect(transferred2).toHaveLength(1);
       expect(transferred2[0]?.bindingId).toBe(autoBindingId);
 
-      // 5. skipPendingWakeEventsOnTrashedDocuments skips wakes on trashed docs while keeping live docs intact
-      const trashedWake = await repos.wake.enqueueOrCoalesceWakeEvent(workspace.id, {
+      // 5. skipPendingWakeEventsOnTrashedEntities skips wakes on trashed tasks while keeping live entities intact
+      const trashedWake = await env.wakeRepo.enqueueOrCoalesceWakeEvent(env.wsId, {
         bindingId: null,
-        documentId: docTrash.id,
+        targetType: "task",
+        targetId: taskTrash.id,
+        targetTitle: taskTrash.title,
         targetAdeKind: "bb",
         targetExternalThreadId: "thr_trash",
         targetWorkspacePath: null,
         senderKind: "owner",
         senderName: "Alice",
         reason: "steering",
-        summary: "Wake on soon-trashed doc",
+        summary: "Wake on soon-trashed task",
         formattedPromptText: "Trash prompt",
-        sourcePayload: makeWakeSourcePayload(docTrash.id),
+        sourcePayload: makeWakeSourcePayload(taskTarget, taskTrash.title),
         dedupeKey: null,
         createdAt: "2026-12-06T09:12:00.000Z",
       });
-      await repos.document.trashDocument(workspace.id, docTrash.id);
+      await env.taskRepo.trashTaskTree(env.wsId, taskTrash.id);
 
-      const skippedCount = await repos.wake.skipPendingWakeEventsOnTrashedDocuments(workspace.id, 50);
+      const skippedCount = await env.wakeRepo.skipPendingWakeEventsOnTrashedEntities(env.wsId, 50);
       expect(skippedCount).toBe(1);
-      const skippedRow = await repos.wake.getWakeEventById(workspace.id, trashedWake.wake.id);
+      const skippedRow = await env.wakeRepo.getWakeEventById(env.wsId, trashedWake.wake.id);
       expect(skippedRow?.deliveryStatus).toBe("skipped");
 
       // Live pending events remain queryable and filtered by allowedSpaceIds
-      const livePending = await repos.wake.listPendingWakeEvents(workspace.id, {
-        excludeTrashedDocuments: true,
-        allowedSpaceIds: [DEFAULT_SPACE_IDS.research],
+      const livePending = await env.wakeRepo.listPendingWakeEvents(env.wsId, {
+        excludeTrashedEntities: true,
+        allowedSpaceIds: [researchSpace.id],
       });
       expect(livePending.map((w) => w.id)).toContain(unowned1.wake.id);
-      expect(
-        await repos.wake.listPendingWakeEvents(workspace.id, { allowedSpaceIds: [] }),
-      ).toEqual([]);
+      expect(await env.wakeRepo.listPendingWakeEvents(env.wsId, { allowedSpaceIds: [] })).toEqual([]);
 
       // Bridge session heartbeat upsert & listing
-      const s1 = await repos.wake.upsertBridgeSession(workspace.id, {
+      const s1 = await env.wakeRepo.upsertBridgeSession(env.wsId, {
         harnessName: "bb",
         adeKind: "bb",
         externalThreadId: "thr_wake_1",
@@ -388,7 +493,7 @@ describe("SqliteThreadBindingRepo & SqliteWakeRepo integration contracts", () =>
         status: "online",
       });
       expect(s1.created).toBe(true);
-      const s2 = await repos.wake.upsertBridgeSession(workspace.id, {
+      const s2 = await env.wakeRepo.upsertBridgeSession(env.wsId, {
         harnessName: "bb",
         adeKind: "bb",
         externalThreadId: "thr_wake_1",
@@ -396,12 +501,10 @@ describe("SqliteThreadBindingRepo & SqliteWakeRepo integration contracts", () =>
       });
       expect(s2.created).toBe(false);
       expect(s2.session.id).toBe(s1.session.id);
-      expect(
-        await repos.wake.listBridgeSessions(workspace.id, { includeOffline: false }),
-      ).toEqual([]);
-      expect(await repos.wake.listBridgeSessions(workspace.id, { includeOffline: true })).toHaveLength(
-        1,
-      );
-    });
+      expect(await env.wakeRepo.listBridgeSessions(env.wsId, { includeOffline: false })).toEqual([]);
+      expect(await env.wakeRepo.listBridgeSessions(env.wsId, { includeOffline: true })).toHaveLength(1);
+    } finally {
+      env.sqlite.close();
+    }
   });
 });

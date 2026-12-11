@@ -11,8 +11,8 @@ import {
 } from "@inkade/core";
 import { calendarEventsCache, calendarSubscriptions } from "../../schema/sqlite.ts";
 import type { CalendarRepo } from "../ports/calendar.port.ts";
-import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapCalendarEventCacheRow, mapCalendarSubscriptionRow } from "./mappers/index.ts";
+import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers/index.ts";
+import { mapCalendarEventCacheRow, mapCalendarSubscriptionRow } from "./mappers/workspace.ts";
 import { recordSyncChangeSync } from "./sync-tracker.ts";
 
 export class SqliteCalendarRepo implements CalendarRepo {
@@ -162,6 +162,8 @@ export class SqliteCalendarRepo implements CalendarRepo {
             entityType: "calendar_event" as const,
             entityId: ev.id,
             op: "del" as const,
+            scopeRootType: "calendar_event" as const,
+            scopeRootId: ev.id,
           })),
         );
       }
@@ -225,12 +227,16 @@ export class SqliteCalendarRepo implements CalendarRepo {
           entityType: "calendar_event" as const,
           entityId: ev.id,
           op: "del" as const,
+          scopeRootType: "calendar_event" as const,
+          scopeRootId: ev.id,
           occurredAt: ts,
         })),
         ...inserted.map((ev) => ({
           entityType: "calendar_event" as const,
           entityId: ev.id,
           op: "put" as const,
+          scopeRootType: "calendar_event" as const,
+          scopeRootId: ev.id,
           occurredAt: ts,
         })),
       ];
@@ -283,4 +289,8 @@ export class SqliteCalendarRepo implements CalendarRepo {
       }));
     });
   }
+}
+
+export function createSqliteCalendarRepo(ctx: SqliteRepoContext): CalendarRepo {
+  return new SqliteCalendarRepo(ctx);
 }

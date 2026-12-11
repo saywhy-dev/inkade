@@ -1,8 +1,15 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import {
+  asAuditBatchId,
+  asBriefingJobId,
+  asBriefingRunId,
+  asDocumentId,
+  asWorkspaceId,
+  briefingCitationsArraySchema,
   createId,
   ID_PREFIXES,
   InkadeError,
+  parseJsonWithSchema,
   type AgentBriefingRunRecord,
   type BriefingRunId,
 } from "@inkade/core";
@@ -12,8 +19,30 @@ import type {
   ListBriefingRunsOptions,
   UpdateBriefingRunInput,
 } from "../ports/briefing.port.ts";
-import { nowIso, type SqliteRepoContext } from "./helpers.ts";
-import { mapBriefingRunRow } from "./mappers/index.ts";
+import { nowIso, type SqliteRepoContext } from "./helpers/index.ts";
+
+export function mapBriefingRunRowLocal(
+  row: typeof agentBriefingRuns.$inferSelect,
+  jobName: string,
+): AgentBriefingRunRecord {
+  return {
+    id: asBriefingRunId(row.id),
+    jobId: asBriefingJobId(row.jobId),
+    jobName,
+    workspaceId: asWorkspaceId(row.workspaceId),
+    triggerKind: row.triggerKind,
+    status: row.status,
+    batchId: row.batchId ? asAuditBatchId(row.batchId) : null,
+    documentId: row.documentId ? asDocumentId(row.documentId) : null,
+    summary: row.summary,
+    citations: parseJsonWithSchema(row.citationsJson, briefingCitationsArraySchema, []),
+    errorMessage: row.errorMessage,
+    dismissedAt: row.dismissedAt,
+    durationMs: row.durationMs,
+    startedAt: row.startedAt,
+    finishedAt: row.finishedAt,
+  };
+}
 
 export function listBriefingRunsSync(
   ctx: SqliteRepoContext,
@@ -35,8 +64,7 @@ export function listBriefingRunsSync(
     .orderBy(desc(agentBriefingRuns.startedAt), desc(sql`agent_briefing_runs.rowid`))
     .limit(limit)
     .all();
-
-  return rows.map((r) => mapBriefingRunRow(r.run, r.jobName));
+  return rows.map((r) => mapBriefingRunRowLocal(r.run, r.jobName));
 }
 
 export function getBriefingRunByIdSync(
@@ -50,7 +78,7 @@ export function getBriefingRunByIdSync(
     .innerJoin(agentBriefingJobs, eq(agentBriefingRuns.jobId, agentBriefingJobs.id))
     .where(and(eq(agentBriefingRuns.workspaceId, workspaceId), eq(agentBriefingRuns.id, runId)))
     .get();
-  return row ? mapBriefingRunRow(row.run, row.jobName) : null;
+  return row ? mapBriefingRunRowLocal(row.run, row.jobName) : null;
 }
 
 export function createBriefingRunSync(
@@ -65,9 +93,7 @@ export function createBriefingRunSync(
       and(eq(agentBriefingJobs.workspaceId, workspaceId), eq(agentBriefingJobs.id, input.jobId)),
     )
     .get();
-  if (!job) {
-    throw new InkadeError("NOT_FOUND", `Briefing job "${input.jobId}" not found`);
-  }
+  if (!job) throw new InkadeError("NOT_FOUND", `Briefing job "${input.jobId}" not found`);
 
   let docId: string | null = input.documentId ?? null;
   if (docId) {
@@ -97,7 +123,7 @@ export function createBriefingRunSync(
     finishedAt: input.finishedAt ?? null,
   };
   ctx.db.insert(agentBriefingRuns).values(row).run();
-  return mapBriefingRunRow(row, job.name);
+  return mapBriefingRunRowLocal(row, job.name);
 }
 
 export function updateBriefingRunSync(
@@ -112,9 +138,7 @@ export function updateBriefingRunSync(
     .innerJoin(agentBriefingJobs, eq(agentBriefingRuns.jobId, agentBriefingJobs.id))
     .where(and(eq(agentBriefingRuns.workspaceId, workspaceId), eq(agentBriefingRuns.id, runId)))
     .get();
-  if (!current) {
-    throw new InkadeError("NOT_FOUND", `Briefing run "${runId}" not found`);
-  }
+  if (!current) throw new InkadeError("NOT_FOUND", `Briefing run "${runId}" not found`);
 
   ctx.db
     .update(agentBriefingRuns)
@@ -141,8 +165,6 @@ export function updateBriefingRunSync(
     .innerJoin(agentBriefingJobs, eq(agentBriefingRuns.jobId, agentBriefingJobs.id))
     .where(eq(agentBriefingRuns.id, runId))
     .get();
-  if (!updated) {
-    throw new InkadeError("INTERNAL_ERROR", "Failed to read updated briefing run");
-  }
-  return mapBriefingRunRow(updated.run, updated.jobName);
+  if (!updated) throw new InkadeError("INTERNAL_ERROR", "Failed to read updated briefing run");
+  return mapBriefingRunRowLocal(updated.run, updated.jobName);
 }

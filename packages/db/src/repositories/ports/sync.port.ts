@@ -1,17 +1,17 @@
 import type {
-  DocumentId,
-  DocumentKind,
+  EntityTypePattern,
   SpaceId,
   SyncChangelogOp,
   SyncChecksumBucket,
   SyncEntityType,
   SyncMutationStatus,
   SyncPullBucketFilter,
+  SyncPullCvrRootSlice,
   WorkspaceId,
 } from "@inkade/core";
 
 export interface SyncWorkspaceStateRecord {
-  readonly workspaceId: string;
+  readonly workspaceId: WorkspaceId;
   readonly syncEpoch: string;
   readonly currentSeq: number;
   readonly minRetainedSeq: number;
@@ -22,37 +22,38 @@ export interface SyncChangeRecordInput {
   readonly entityType: SyncEntityType;
   readonly entityId: string;
   readonly op: SyncChangelogOp;
-  readonly spaceId?: string | null | undefined;
-  readonly documentId?: string | null | undefined;
-  readonly kind?: string | null | undefined;
+  readonly scopeRootType: SyncEntityType;
+  readonly scopeRootId: string;
+  readonly spaceId?: SpaceId | null | undefined;
+  readonly entitySubtype?: string | null | undefined;
   readonly visibility?: string | null | undefined;
   readonly occurredAt?: string | undefined;
 }
 
 export interface SyncChangelogRow {
-  readonly workspaceId: string;
+  readonly workspaceId: WorkspaceId;
   readonly entityType: SyncEntityType;
   readonly entityId: string;
   readonly syncSeq: number;
-  readonly spaceId: string | null;
-  /** Previous entity space, used to avoid leaking never-owned document ids as tombstones. */
-  readonly prevSpaceId: string | null;
-  /**
-   * Cumulative set of every space this entity has ever occupied. A token scoped to any historical
-   * space must still receive a revocation tombstone after a chained A->B->C move.
-   * Optional for backwards compatibility with older callers/tests; falls back to `prevSpaceId`.
-   */
-  readonly prevSpaceIds?: readonly string[] | undefined;
-  /** Document kind visible before the latest change (scoped `allowedKinds` tombstone safety). */
-  readonly prevKind?: string | null | undefined;
-  /** Cumulative tags the document ever carried (scoped `tagAllowlist` tombstone safety). */
-  readonly prevTags?: readonly string[] | null | undefined;
+  readonly scopeRootType: SyncEntityType;
+  readonly scopeRootId: string;
+  readonly spaceId: SpaceId | null;
+  readonly entitySubtype: string | null;
+  readonly visibility: string | null;
+  /** Previous entity space, used to avoid leaking never-owned entity ids as tombstones. */
+  readonly prevSpaceId: SpaceId | null;
+  /** Cumulative set of every space this entity has ever occupied across chained moves. */
+  readonly prevSpaceIds: readonly SpaceId[];
+  /** Cumulative subtypes observed before/during mutations (scoped revocation tombstone safety). */
+  readonly prevSubtypes: readonly string[];
+  /** Cumulative tags this entity ever carried (scoped `tagAllowlist` tombstone safety). */
+  readonly prevTags: readonly string[];
   readonly op: SyncChangelogOp;
   readonly occurredAt: string;
 }
 
 export interface SyncAppliedMutationRecord {
-  readonly workspaceId: string;
+  readonly workspaceId: WorkspaceId;
   readonly clientId: string;
   readonly mutationId: string;
   readonly clientSeq: number;
@@ -70,7 +71,7 @@ export interface SaveSyncAppliedMutationInput {
 }
 
 export interface SyncClientIdAliasRecord {
-  readonly workspaceId: string;
+  readonly workspaceId: WorkspaceId;
   readonly clientId: string;
   readonly entityType: SyncEntityType;
   readonly clientEntityId: string;
@@ -87,7 +88,7 @@ export interface UpsertSyncClientAliasInput {
 
 export interface SyncScopeFilter {
   readonly allowedSpaceIds: readonly SpaceId[] | "*";
-  readonly allowedKinds?: readonly DocumentKind[] | undefined;
+  readonly allowedEntityTypes?: readonly EntityTypePattern[] | undefined;
   readonly tagAllowlist?: readonly string[] | undefined;
   readonly principalKey: string;
 }
@@ -96,8 +97,9 @@ export interface SyncHydratedEntityItem {
   readonly entityType: SyncEntityType;
   readonly entityId: string;
   readonly syncSeq: number;
+  readonly scopeRootType: SyncEntityType;
+  readonly scopeRootId: string;
   readonly spaceId: SpaceId | null;
-  readonly documentId: DocumentId | null;
   readonly data: unknown;
 }
 
@@ -105,8 +107,9 @@ export interface SyncBootstrapCandidate {
   readonly entityType: SyncEntityType;
   readonly entityId: string;
   readonly syncSeq: number;
-  readonly spaceId: string | null;
-  readonly documentId: string | null;
+  readonly scopeRootType: SyncEntityType;
+  readonly scopeRootId: string;
+  readonly spaceId: SpaceId | null;
 }
 
 export interface SyncBootstrapSnapshotResult {
@@ -116,7 +119,7 @@ export interface SyncBootstrapSnapshotResult {
 
 export interface SyncVisibleRootIds {
   readonly spaceIds: readonly SpaceId[];
-  readonly documentIds: readonly DocumentId[];
+  readonly roots: readonly SyncPullCvrRootSlice[];
 }
 
 export interface SyncRepo {
@@ -166,7 +169,7 @@ export interface SyncRepo {
   ): Promise<readonly SyncChangelogRow[]>;
 
   getBootstrapSnapshot(
-    workspaceId: WorkspaceId | string,
+    workspaceId: WorkspaceId,
     scope: SyncScopeFilter,
     options: {
       readonly mode: "bootstrap_hot" | "bootstrap_full";
@@ -176,7 +179,7 @@ export interface SyncRepo {
   ): Promise<SyncBootstrapSnapshotResult>;
 
   listVisibleRootIds(
-    workspaceId: WorkspaceId | string,
+    workspaceId: WorkspaceId,
     scope: SyncScopeFilter,
   ): Promise<SyncVisibleRootIds>;
 
@@ -187,20 +190,11 @@ export interface SyncRepo {
   ): Promise<readonly SyncChecksumBucket[]>;
 
   listEntityIdsInBuckets(
-    workspaceId: WorkspaceId | string,
+    workspaceId: WorkspaceId,
     scope: SyncScopeFilter,
     filter: SyncPullBucketFilter,
   ): Promise<readonly SyncBootstrapCandidate[]>;
 
-  /**
-   * Returns the authoritative `sync_entity_checksums.entity_seq` for one entity, or `null` when
-   * the entity has no checksum row (deleted / never synced / hidden system entity).
-   *
-   * Push responses must echo this value as `result.syncSeq` so a client replica stores exactly the
-   * seq the server hashes into its bucket checksums (`xxhash64(entityId:entity_seq)`); using the
-   * workspace-global `currentSeq` instead drifts forever whenever a mutation writes more than one
-   * entity (e.g. `outline.batch` -> N nodes + the document).
-   */
   getEntityChecksumSeq(
     workspaceId: WorkspaceId,
     entityType: SyncEntityType,
@@ -208,9 +202,13 @@ export interface SyncRepo {
   ): Promise<number | null>;
 
   hydrateEntitiesForSync(
-    workspaceId: WorkspaceId | string,
+    workspaceId: WorkspaceId,
     scope: SyncScopeFilter,
-    items: readonly { readonly entityType: SyncEntityType; readonly entityId: string; readonly syncSeq: number }[],
+    items: readonly {
+      readonly entityType: SyncEntityType;
+      readonly entityId: string;
+      readonly syncSeq: number;
+    }[],
   ): Promise<readonly SyncHydratedEntityItem[]>;
 
   backfillChecksumsIfEmpty(workspaceId: WorkspaceId): Promise<number>;

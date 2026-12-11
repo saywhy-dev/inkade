@@ -2,39 +2,81 @@ import { describe, expect, test } from "bun:test";
 import {
   asDocumentId,
   asSpaceId,
+  asTaskId,
   asTemplateId,
+  asUserId,
+  asWorkspaceId,
+  contextPackRulesSchema,
+  InkadeError,
   propertyFieldDefinitionSchema,
+  type WorkspaceId,
 } from "@inkade/core";
-import { DEFAULT_SPACE_IDS } from "../../index.ts";
-import {
-  expectInkadeError,
-  withTestDb,
-} from "../../test-helpers/sqlite-harness.ts";
+import { createSqliteDatabase } from "../../client.ts";
+import { documentTemplates, workspaces } from "../../schema/sqlite.ts";
+import { createSqliteContextPackRepo } from "./context-pack.repo.ts";
+import { createSqliteEntityPropertyRepo } from "./entity-property.repo.ts";
+import type { SqliteRepoContext } from "./helpers/index.ts";
+import { createSqliteIngestRepo } from "./ingest.repo.ts";
+import { createSqliteSpaceRepo } from "./space.repo.ts";
+import { SqliteTransactionRunner } from "./transaction.ts";
 
-describe("SqliteIngestRepo, SqliteContextPackRepo & SqlitePropertySchemaRepo", () => {
+async function expectErrorCode(promise: Promise<unknown>, expectedCode: string): Promise<void> {
+  let actual: string | null = null;
+  try {
+    await promise;
+  } catch (err) {
+    actual = err instanceof InkadeError ? err.code : String(err);
+  }
+  expect(actual).toBe(expectedCode);
+}
+
+function setupIngestPackEnv() {
+  const { sqlite, db } = createSqliteDatabase(":memory:");
+  const ctx: SqliteRepoContext = {
+    sqlite,
+    db,
+    tx: new SqliteTransactionRunner(sqlite),
+  };
+  const insertWorkspace = (id: WorkspaceId, slug: string, name: string, ownerUserId = "usr_owner") => {
+    const ts = "2026-04-12T00:00:00.000Z";
+    db.insert(workspaces)
+      .values({ id, slug, name, ownerUserId: asUserId(ownerUserId), createdAt: ts, updatedAt: ts })
+      .run();
+    return id;
+  };
+
+  return {
+    sqlite,
+    db,
+    insertWorkspace,
+    spaceRepo: createSqliteSpaceRepo(ctx),
+    ingestRepo: createSqliteIngestRepo(ctx),
+    contextPackRepo: createSqliteContextPackRepo(ctx),
+    entityPropertyRepo: createSqliteEntityPropertyRepo(ctx),
+  };
+}
+
+describe("SqliteIngestRepo, SqliteContextPackRepo & SqliteEntityPropertyRepo", () => {
   test("SqliteIngestRepo supports RSS/Webhook CRUD, token-hash lookup, lastUsed touch, and workspace isolation", async () => {
-    await withTestDb(async (ctx) => {
-      const { repos, workspace } = ctx;
-      const otherWs = await repos.workspace.ensureWorkspace({
-        slug: "other-ingest-ws",
-        name: "Other Ingest WS",
-        ownerUserId: "usr_other",
-      });
+    const env = setupIngestPackEnv();
+    try {
+      const ws1 = env.insertWorkspace(asWorkspaceId("ws_ingest_1"), "ingest-1", "Ingest 1");
+      const ws2 = env.insertWorkspace(asWorkspaceId("ws_ingest_2"), "other-ingest-ws", "Other Ingest WS", "usr_other");
+      const inboxSpace = await env.spaceRepo.createSpace(ws1, { slug: "inbox", name: "Inbox" }, { id: asSpaceId("spc_inbox") });
+      const researchSpace = await env.spaceRepo.createSpace(ws1, { slug: "research", name: "Research" }, { id: asSpaceId("spc_research") });
 
       // RSS Feeds CRUD + cross-workspace isolation
-      const feed = await repos.ingest.createRssFeed(workspace.id, {
+      const feed = await env.ingestRepo.createRssFeed(ws1, {
         url: "https://example.com/feed.xml",
         title: "Engineering Blog",
-        targetSpaceId: DEFAULT_SPACE_IDS.inbox,
+        targetSpaceId: inboxSpace.id,
         enabled: true,
       });
-      expect((await repos.ingest.getRssFeedById(workspace.id, feed.id))?.title).toBe(
-        "Engineering Blog",
-      );
-      expect(await repos.ingest.getRssFeedById(otherWs.id, feed.id)).toBeNull();
-      expect(await repos.ingest.listRssFeeds(otherWs.id)).toEqual([]);
+      expect((await env.ingestRepo.getRssFeedById(ws1, feed.id))?.title).toBe("Engineering Blog");
+      expect(await env.ingestRepo.getRssFeedById(ws2, feed.id)).toBeNull();
+      expect(await env.ingestRepo.listRssFeeds(ws2)).toEqual([]);
 
-      const updatedFeed = await repos.ingest.updateRssFeed(workspace.id, feed.id, {
+      const updatedFeed = await env.ingestRepo.updateRssFeed(ws1, feed.id, {
         title: "Engineering Feed v2",
         enabled: false,
         etag: '"etag-123"',
@@ -49,22 +91,19 @@ describe("SqliteIngestRepo, SqliteContextPackRepo & SqlitePropertySchemaRepo", (
         lastError: "Timeout",
       });
 
-      await expectInkadeError(
-        repos.ingest.updateRssFeed(otherWs.id, feed.id, { title: "Cross Edit" }),
+      await expectErrorCode(
+        env.ingestRepo.updateRssFeed(ws2, feed.id, { title: "Cross Edit" }),
         "NOT_FOUND",
       );
-      await expectInkadeError(
-        repos.ingest.deleteRssFeed(otherWs.id, feed.id),
-        "NOT_FOUND",
-      );
+      await expectErrorCode(env.ingestRepo.deleteRssFeed(ws2, feed.id), "NOT_FOUND");
 
-      await repos.ingest.deleteRssFeed(workspace.id, feed.id);
-      expect(await repos.ingest.getRssFeedById(workspace.id, feed.id)).toBeNull();
+      await env.ingestRepo.deleteRssFeed(ws1, feed.id);
+      expect(await env.ingestRepo.getRssFeedById(ws1, feed.id)).toBeNull();
 
       // Ingest Webhooks CRUD + findIngestWebhookByTokenHash + touchIngestWebhookLastUsed
-      const webhook = await repos.ingest.createIngestWebhook(workspace.id, {
+      const webhook = await env.ingestRepo.createIngestWebhook(ws1, {
         name: "Readwise Clipper Hook",
-        targetSpaceId: DEFAULT_SPACE_IDS.research,
+        targetSpaceId: researchSpace.id,
         tokenHash: "sha256_hook_token_abc",
         tokenPrefix: "whk_abc",
         defaultKind: "clip",
@@ -74,15 +113,15 @@ describe("SqliteIngestRepo, SqliteContextPackRepo & SqlitePropertySchemaRepo", (
       expect(webhook.tags).toEqual(["reading", "rss"]);
       expect(webhook.lastUsedAt).toBeNull();
 
-      const foundByHash = await repos.ingest.findIngestWebhookByTokenHash("sha256_hook_token_abc");
+      const foundByHash = await env.ingestRepo.findIngestWebhookByTokenHash("sha256_hook_token_abc");
       expect(foundByHash?.id).toBe(webhook.id);
-      expect(await repos.ingest.findIngestWebhookByTokenHash("sha256_unknown")).toBeNull();
+      expect(await env.ingestRepo.findIngestWebhookByTokenHash("sha256_unknown")).toBeNull();
 
-      await repos.ingest.touchIngestWebhookLastUsed(webhook.id, "2026-12-06T09:15:00.000Z");
-      const touched = await repos.ingest.findIngestWebhookByTokenHash("sha256_hook_token_abc");
+      await env.ingestRepo.touchIngestWebhookLastUsed(webhook.id, "2026-12-06T09:15:00.000Z");
+      const touched = await env.ingestRepo.findIngestWebhookByTokenHash("sha256_hook_token_abc");
       expect(touched?.lastUsedAt).toBe("2026-12-06T09:15:00.000Z");
 
-      const updatedHook = await repos.ingest.updateIngestWebhook(workspace.id, webhook.id, {
+      const updatedHook = await env.ingestRepo.updateIngestWebhook(ws1, webhook.id, {
         name: "Updated Hook",
         tags: ["inbox"],
         enabled: false,
@@ -93,59 +132,54 @@ describe("SqliteIngestRepo, SqliteContextPackRepo & SqlitePropertySchemaRepo", (
         enabled: false,
       });
 
-      expect(await repos.ingest.listIngestWebhooks(otherWs.id)).toEqual([]);
-      await expectInkadeError(
-        repos.ingest.deleteIngestWebhook(otherWs.id, webhook.id),
-        "NOT_FOUND",
-      );
+      expect(await env.ingestRepo.listIngestWebhooks(ws2)).toEqual([]);
+      await expectErrorCode(env.ingestRepo.deleteIngestWebhook(ws2, webhook.id), "NOT_FOUND");
 
-      await repos.ingest.deleteIngestWebhook(workspace.id, webhook.id);
-      expect(await repos.ingest.listIngestWebhooks(workspace.id)).toEqual([]);
-    });
+      await env.ingestRepo.deleteIngestWebhook(ws1, webhook.id);
+      expect(await env.ingestRepo.listIngestWebhooks(ws1)).toEqual([]);
+    } finally {
+      env.sqlite.close();
+    }
   });
 
-  test("SqliteContextPackRepo enforces per-workspace slug uniqueness and preserves dual JSON doc-ID columns", async () => {
-    await withTestDb(async (ctx) => {
-      const { repos, workspace, sqlite } = ctx;
-      const otherWs = await repos.workspace.ensureWorkspace({
-        slug: "other-pack-ws",
-        name: "Other Pack WS",
-        ownerUserId: "usr_other",
-      });
+  test("SqliteContextPackRepo enforces per-workspace slug uniqueness and stores V2 entity-ref rules cleanly", async () => {
+    const env = setupIngestPackEnv();
+    try {
+      const ws1 = env.insertWorkspace(asWorkspaceId("ws_pack_1"), "pack-1", "Pack 1");
+      const ws2 = env.insertWorkspace(asWorkspaceId("ws_pack_2"), "other-pack-ws", "Other Pack WS", "usr_other");
+      const researchSpace = await env.spaceRepo.createSpace(ws1, { slug: "research", name: "Research" }, { id: asSpaceId("spc_research") });
 
       const docSum = asDocumentId("doc_summary_1");
-      const docExcl = asDocumentId("doc_excluded_1");
+      const taskExcl = asTaskId("tsk_excluded_1");
 
-      const pack = await repos.contextPack.createContextPack(workspace.id, {
+      const pack = await env.contextPackRepo.createContextPack(ws1, {
         slug: "core-arch",
         name: "Core Architecture",
         description: "Key ADRs",
         rules: {
-          spaceIds: [DEFAULT_SPACE_IDS.research],
-          summaryOnlyDocIds: [docSum],
-          excludedDocIds: [docExcl],
+          spaceIds: [researchSpace.id],
+          summaryOnlyEntities: [{ entityType: "document", entityId: docSum }],
+          excludedEntities: [{ entityType: "task", entityId: taskExcl }],
           excludeSystem: true,
         },
         maxTokens: 8000,
       });
-      expect(pack.rules.summaryOnlyDocIds).toEqual([docSum]);
-      expect(pack.rules.excludedDocIds).toEqual([docExcl]);
+      expect(pack.rules.summaryOnlyEntities).toEqual([{ entityType: "document", entityId: docSum }]);
+      expect(pack.rules.excludedEntities).toEqual([{ entityType: "task", entityId: taskExcl }]);
 
-      // Verify both dedicated JSON columns and rulesJson persisted faithfully
-      const rawRow = sqlite
-        .query<
-          { summary_only_doc_ids_json: string; excluded_doc_ids_json: string },
-          [string]
-        >(
-          "SELECT summary_only_doc_ids_json, excluded_doc_ids_json FROM context_packs WHERE id = ?",
-        )
+      const rawRow = env.sqlite
+        .query<{ rules_json: string }, [string]>("SELECT rules_json FROM context_packs WHERE id = ?")
         .get(pack.id);
-      expect(JSON.parse(rawRow!.summary_only_doc_ids_json)).toEqual([docSum]);
-      expect(JSON.parse(rawRow!.excluded_doc_ids_json)).toEqual([docExcl]);
+      const parsedRaw = JSON.parse(rawRow!.rules_json) as {
+        summaryOnlyEntities: unknown[];
+        excludedEntities: unknown[];
+      };
+      expect(parsedRaw.summaryOnlyEntities).toEqual([{ entityType: "document", entityId: docSum }]);
+      expect(parsedRaw.excludedEntities).toEqual([{ entityType: "task", entityId: taskExcl }]);
 
       // Same slug in same workspace fails with CONFLICT
-      await expectInkadeError(
-        repos.contextPack.createContextPack(workspace.id, {
+      await expectErrorCode(
+        env.contextPackRepo.createContextPack(ws1, {
           slug: "CORE-ARCH",
           name: "Duplicate Slug",
           rules: { excludeSystem: true },
@@ -154,52 +188,66 @@ describe("SqliteIngestRepo, SqliteContextPackRepo & SqlitePropertySchemaRepo", (
       );
 
       // Same slug in another workspace is allowed
-      const otherPack = await repos.contextPack.createContextPack(otherWs.id, {
+      const otherPack = await env.contextPackRepo.createContextPack(ws2, {
         slug: "core-arch",
         name: "Other Workspace Core",
         rules: { excludeSystem: true },
       });
-      expect(otherPack.workspaceId).toBe(otherWs.id);
+      expect(otherPack.workspaceId).toBe(ws2);
       expect(otherPack.slug).toBe("core-arch");
 
       // Rename collision within workspace fails with CONFLICT
-      const pack2 = await repos.contextPack.createContextPack(workspace.id, {
+      const pack2 = await env.contextPackRepo.createContextPack(ws1, {
         slug: "release-notes",
         name: "Release Notes",
         rules: { excludeSystem: true },
       });
-      await expectInkadeError(
-        repos.contextPack.updateContextPack(workspace.id, pack2.id, { slug: "core-arch" }),
+      await expectErrorCode(
+        env.contextPackRepo.updateContextPack(ws1, pack2.id, { slug: "core-arch" }),
         "CONFLICT",
       );
 
-      // Update rules updates dual columns cleanly
       const docSum2 = asDocumentId("doc_summary_2");
-      const updated = await repos.contextPack.updateContextPack(workspace.id, pack.id, {
-        rules: {
-          summaryOnlyDocIds: [docSum2],
-          excludedDocIds: [],
+      const updated = await env.contextPackRepo.updateContextPack(ws1, pack.id, {
+        rules: contextPackRulesSchema.parse({
+          summaryOnlyEntities: [{ entityType: "document", entityId: docSum2 }],
+          excludedEntities: [],
           excludeSystem: true,
-        },
+        }),
         maxTokens: 16000,
       });
       expect(updated.maxTokens).toBe(16000);
-      expect(updated.rules.summaryOnlyDocIds).toEqual([docSum2]);
-      expect(updated.rules.excludedDocIds).toEqual([]);
+      expect(updated.rules.summaryOnlyEntities).toEqual([{ entityType: "document", entityId: docSum2 }]);
+      expect(updated.rules.excludedEntities).toEqual([]);
 
-      await repos.contextPack.deleteContextPack(workspace.id, pack2.id);
-      expect(await repos.contextPack.getContextPackBySlug(workspace.id, "release-notes")).toBeNull();
-    });
+      await env.contextPackRepo.deleteContextPack(ws1, pack2.id);
+      expect(await env.contextPackRepo.getContextPackBySlug(ws1, "release-notes")).toBeNull();
+    } finally {
+      env.sqlite.close();
+    }
   });
 
-  test("SqlitePropertySchemaRepo enforces (spaceId, templateId) XOR, target existence, and idempotent upsert", async () => {
-    await withTestDb(async (ctx) => {
-      const { repos, workspace } = ctx;
-      const tpl = await repos.workspace.createDocumentTemplate(workspace.id, {
-        name: "Book Review",
-        kind: "article",
-        contentMarkdown: "# Review",
-      });
+  test("SqliteEntityPropertyRepo enforces scope rules and idempotently bumps schemaVersion on upsert", async () => {
+    const env = setupIngestPackEnv();
+    try {
+      const ws1 = env.insertWorkspace(asWorkspaceId("ws_props_1"), "props-1", "Props 1");
+      const researchSpace = await env.spaceRepo.createSpace(ws1, { slug: "research", name: "Research" }, { id: asSpaceId("spc_research") });
+      const tplId = asTemplateId("tpl_book_review");
+      const ts = "2026-04-12T00:00:00.000Z";
+      env.db
+        .insert(documentTemplates)
+        .values({
+          id: tplId,
+          workspaceId: ws1,
+          name: "Book Review",
+          kind: "article",
+          description: "",
+          contentMarkdown: "# Review",
+          isDefaultDaily: false,
+          createdAt: ts,
+          updatedAt: ts,
+        })
+        .run();
 
       const statusField = propertyFieldDefinitionSchema.parse({
         key: "status",
@@ -213,82 +261,60 @@ describe("SqliteIngestRepo, SqliteContextPackRepo & SqlitePropertySchemaRepo", (
         type: "number",
       });
 
-      // XOR violations: neither provided or both provided -> VALIDATION_ERROR
-      await expectInkadeError(
-        repos.propertySchema.upsertSpacePropertySchema(workspace.id, {
+      // Missing scopeId for space/template scope throws VALIDATION_ERROR
+      await expectErrorCode(
+        env.entityPropertyRepo.upsertPropertySchema(ws1, {
+          entityType: "document",
+          scopeType: "space",
+          scopeId: null,
           fields: [statusField],
         }),
         "VALIDATION_ERROR",
       );
 
-      await expectInkadeError(
-        repos.propertySchema.upsertSpacePropertySchema(workspace.id, {
-          spaceId: DEFAULT_SPACE_IDS.research,
-          templateId: tpl.id,
-          fields: [statusField],
-        }),
-        "VALIDATION_ERROR",
-      );
+      // Upsert on space creates once and increments schemaVersion in place on second call
+      const createdSpaceSchema = await env.entityPropertyRepo.upsertPropertySchema(ws1, {
+        entityType: "document",
+        scopeType: "space",
+        scopeId: researchSpace.id,
+        fields: [statusField],
+      });
+      expect(createdSpaceSchema.schemaVersion).toBe(1);
+      expect(createdSpaceSchema.spaceId).toBe(researchSpace.id);
 
-      await expectInkadeError(
-        repos.propertySchema.getSpacePropertySchema(workspace.id, {
-          spaceId: DEFAULT_SPACE_IDS.research,
-          templateId: tpl.id,
-        }),
-        "VALIDATION_ERROR",
-      );
-
-      // Missing space or template -> NOT_FOUND
-      await expectInkadeError(
-        repos.propertySchema.upsertSpacePropertySchema(workspace.id, {
-          spaceId: asSpaceId("spc_nonexistent"),
-          fields: [statusField],
-        }),
-        "NOT_FOUND",
-      );
-
-      await expectInkadeError(
-        repos.propertySchema.upsertSpacePropertySchema(workspace.id, {
-          templateId: asTemplateId("tpl_nonexistent"),
-          fields: [statusField],
-        }),
-        "NOT_FOUND",
-      );
-
-      // Upsert on space creates once and overwrites in place on second call
-      const createdSpaceSchema = await repos.propertySchema.upsertSpacePropertySchema(
-        workspace.id,
-        {
-          spaceId: DEFAULT_SPACE_IDS.research,
-          fields: [statusField],
-        },
-      );
-      const updatedSpaceSchema = await repos.propertySchema.upsertSpacePropertySchema(
-        workspace.id,
-        {
-          spaceId: DEFAULT_SPACE_IDS.research,
-          fields: [statusField, ratingField],
-        },
-      );
+      const updatedSpaceSchema = await env.entityPropertyRepo.upsertPropertySchema(ws1, {
+        entityType: "document",
+        scopeType: "space",
+        scopeId: researchSpace.id,
+        fields: [statusField, ratingField],
+      });
       expect(updatedSpaceSchema.id).toBe(createdSpaceSchema.id);
+      expect(updatedSpaceSchema.schemaVersion).toBe(2);
       expect(updatedSpaceSchema.fields).toHaveLength(2);
 
-      // Upsert on template works independently
-      const tplSchema = await repos.propertySchema.upsertSpacePropertySchema(workspace.id, {
-        templateId: tpl.id,
+      // Upsert on template works independently and supports entityType filtering
+      const tplSchema = await env.entityPropertyRepo.upsertPropertySchema(ws1, {
+        entityType: "task",
+        scopeType: "template",
+        scopeId: tplId,
         fields: [ratingField],
       });
-      expect(tplSchema.templateId).toBe(tpl.id);
+      expect(tplSchema.scopeId).toBe(tplId);
       expect(tplSchema.spaceId).toBeNull();
 
-      expect(await repos.propertySchema.listSpacePropertySchemas(workspace.id)).toHaveLength(2);
+      expect(await env.entityPropertyRepo.listPropertySchemas(ws1)).toHaveLength(2);
+      expect(await env.entityPropertyRepo.listPropertySchemas(ws1, "task")).toHaveLength(1);
       expect(
         (
-          await repos.propertySchema.getSpacePropertySchema(workspace.id, {
-            templateId: tpl.id,
+          await env.entityPropertyRepo.getPropertySchema(ws1, {
+            entityType: "task",
+            scopeType: "template",
+            scopeId: tplId,
           })
         )?.fields.map((f) => f.key),
       ).toEqual(["rating"]);
-    });
+    } finally {
+      env.sqlite.close();
+    }
   });
 });

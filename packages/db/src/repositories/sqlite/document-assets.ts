@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import {
+  asSpaceId,
   createId,
   ID_PREFIXES,
   InkadeError,
@@ -13,8 +14,8 @@ import type {
   CreateDocumentAssetInput,
   UpdateDocumentAssetPatch,
 } from "../ports/attachment.port.ts";
-import { nowIso, type SqliteRepoContext } from "./helpers.ts";
-import { mapDocumentAssetRow } from "./mappers/index.ts";
+import { nowIso, type SqliteRepoContext } from "./helpers/index.ts";
+import { mapDocumentAssetRow } from "./mappers/assets.ts";
 import { lookupDocumentMetaForSync, recordSyncChangeSync } from "./sync-tracker.ts";
 
 function hydrateDocumentAssetRowSync(
@@ -22,11 +23,7 @@ function hydrateDocumentAssetRowSync(
   row: typeof documentAssets.$inferSelect | undefined,
 ): DocumentAsset | null {
   if (!row) return null;
-  const att = ctx.db
-    .select()
-    .from(attachments)
-    .where(eq(attachments.id, row.attachmentId))
-    .get();
+  const att = ctx.db.select().from(attachments).where(eq(attachments.id, row.attachmentId)).get();
   return mapDocumentAssetRow(row, att ?? null);
 }
 
@@ -40,9 +37,7 @@ export function createDocumentAssetSync(
     .from(attachments)
     .where(and(eq(attachments.workspaceId, workspaceId), eq(attachments.id, input.attachmentId)))
     .get();
-  if (!att) {
-    throw new InkadeError("NOT_FOUND", `Attachment "${input.attachmentId}" not found`);
-  }
+  if (!att) throw new InkadeError("NOT_FOUND", `Attachment "${input.attachmentId}" not found`);
 
   const id = input.id ?? createId(ID_PREFIXES.documentAsset);
   const ts = nowIso();
@@ -68,9 +63,10 @@ export function createDocumentAssetSync(
         entityType: "document_asset",
         entityId: row.id,
         op: "put",
-        documentId: row.companionDocumentId,
-        spaceId: docMeta?.spaceId ?? null,
-        kind: docMeta?.kind ?? null,
+        scopeRootType: row.companionDocumentId ? "document" : "document_asset",
+        scopeRootId: row.companionDocumentId ?? row.id,
+        spaceId: docMeta?.spaceId ? asSpaceId(docMeta.spaceId) : null,
+        entitySubtype: docMeta?.kind ?? null,
         visibility: docMeta?.visibility ?? null,
         occurredAt: ts,
       },
@@ -117,9 +113,7 @@ export function listDocumentAssetsSync(
   options?: { readonly assetKind?: AssetKind | undefined },
 ): readonly DocumentAsset[] {
   const conds = [eq(documentAssets.workspaceId, workspaceId)];
-  if (options?.assetKind) {
-    conds.push(eq(documentAssets.assetKind, options.assetKind));
-  }
+  if (options?.assetKind) conds.push(eq(documentAssets.assetKind, options.assetKind));
   const rows = ctx.db
     .select()
     .from(documentAssets)
@@ -150,9 +144,8 @@ export function updateDocumentAssetSync(
     .from(documentAssets)
     .where(and(eq(documentAssets.workspaceId, workspaceId), eq(documentAssets.id, assetId)))
     .get();
-  if (!existing) {
-    throw new InkadeError("NOT_FOUND", `Document asset "${assetId}" not found`);
-  }
+  if (!existing) throw new InkadeError("NOT_FOUND", `Document asset "${assetId}" not found`);
+
   const ts = nowIso();
   const next: typeof documentAssets.$inferSelect = {
     ...existing,
@@ -189,15 +182,18 @@ export function updateDocumentAssetSync(
         entityType: "document_asset",
         entityId: existing.id,
         op: "put",
-        documentId: next.companionDocumentId,
-        spaceId: docMeta?.spaceId ?? null,
-        kind: docMeta?.kind ?? null,
+        scopeRootType: next.companionDocumentId ? "document" : "document_asset",
+        scopeRootId: next.companionDocumentId ?? existing.id,
+        spaceId: docMeta?.spaceId ? asSpaceId(docMeta.spaceId) : null,
+        entitySubtype: docMeta?.kind ?? null,
         visibility: docMeta?.visibility ?? null,
         occurredAt: ts,
       },
     ]);
   }
-  return hydrateDocumentAssetRowSync(ctx, next)!;
+  const hydrated = hydrateDocumentAssetRowSync(ctx, next);
+  if (!hydrated) throw new InkadeError("NOT_FOUND", `Document asset "${assetId}" not found`);
+  return hydrated;
 }
 
 export function deleteDocumentAssetSync(
@@ -210,9 +206,7 @@ export function deleteDocumentAssetSync(
     .from(documentAssets)
     .where(and(eq(documentAssets.workspaceId, workspaceId), eq(documentAssets.id, assetId)))
     .get();
-  if (!existing) {
-    throw new InkadeError("NOT_FOUND", `Document asset "${assetId}" not found`);
-  }
+  if (!existing) throw new InkadeError("NOT_FOUND", `Document asset "${assetId}" not found`);
   const docMeta = existing.companionDocumentId
     ? lookupDocumentMetaForSync(ctx.sqlite, workspaceId, existing.companionDocumentId)
     : null;
@@ -222,8 +216,9 @@ export function deleteDocumentAssetSync(
       entityType: "document_asset",
       entityId: existing.id,
       op: "del",
-      documentId: existing.companionDocumentId,
-      spaceId: docMeta?.spaceId ?? null,
+      scopeRootType: existing.companionDocumentId ? "document" : "document_asset",
+      scopeRootId: existing.companionDocumentId ?? existing.id,
+      spaceId: docMeta?.spaceId ? asSpaceId(docMeta.spaceId) : null,
     },
   ]);
 }

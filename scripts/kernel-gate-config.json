@@ -1,5 +1,5 @@
 {
-  "phase": "pre-v2",
+  "phase": "v2",
   "legacySerializerAllowlist": [
     "apps/server/src/lib/outline-markdown.ts"
   ],

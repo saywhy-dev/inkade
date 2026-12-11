@@ -1,5 +1,6 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
 import {
+  asSpaceId,
   createId,
   ID_PREFIXES,
   InkadeError,
@@ -13,8 +14,8 @@ import type {
   CreateDocumentArtifactRepoInput,
   UpdateDocumentArtifactRepoPatch,
 } from "../ports/attachment.port.ts";
-import { nowIso, type SqliteRepoContext } from "./helpers.ts";
-import { mapDocumentArtifactRow, mapDocumentArtifactSummaryRow } from "./mappers/index.ts";
+import { nowIso, type SqliteRepoContext } from "./helpers/index.ts";
+import { mapDocumentArtifactRow, mapDocumentArtifactSummaryRow } from "./mappers/assets.ts";
 import { lookupDocumentMetaForSync, recordSyncChangeSync } from "./sync-tracker.ts";
 
 export function createDocumentArtifactSync(
@@ -48,9 +49,10 @@ export function createDocumentArtifactSync(
         entityType: "document_artifact",
         entityId: row.id,
         op: "put",
-        documentId: input.documentId,
-        spaceId: docMeta.spaceId,
-        kind: docMeta.kind,
+        scopeRootType: "document",
+        scopeRootId: input.documentId,
+        spaceId: docMeta.spaceId ? asSpaceId(docMeta.spaceId) : null,
+        entitySubtype: docMeta.kind,
         visibility: docMeta.visibility,
         occurredAt: ts,
       },
@@ -69,9 +71,7 @@ export function getDocumentArtifactByIdSync(
     eq(documentArtifacts.workspaceId, workspaceId),
     eq(documentArtifacts.id, artifactId),
   ];
-  if (!options?.includeDeleted) {
-    conds.push(isNull(documentArtifacts.deletedAt));
-  }
+  if (!options?.includeDeleted) conds.push(isNull(documentArtifacts.deletedAt));
   const row = ctx.db.select().from(documentArtifacts).where(and(...conds)).get();
   return row ? mapDocumentArtifactRow(row) : null;
 }
@@ -86,9 +86,7 @@ export function listDocumentArtifactsByDocumentSync(
     eq(documentArtifacts.workspaceId, workspaceId),
     eq(documentArtifacts.documentId, documentId),
   ];
-  if (!options?.includeDeleted) {
-    conds.push(isNull(documentArtifacts.deletedAt));
-  }
+  if (!options?.includeDeleted) conds.push(isNull(documentArtifacts.deletedAt));
   const rows = ctx.db
     .select({
       id: documentArtifacts.id,
@@ -128,24 +126,19 @@ export function updateDocumentArtifactSync(
       ),
     )
     .get();
-  if (!existing) {
-    throw new InkadeError("NOT_FOUND", `Document artifact "${artifactId}" not found`);
-  }
+  if (!existing) throw new InkadeError("NOT_FOUND", `Document artifact "${artifactId}" not found`);
+
   const ts = patch.updatedAt ?? nowIso();
   const next: typeof documentArtifacts.$inferSelect = {
     ...existing,
     title: patch.title !== undefined ? patch.title : existing.title,
     htmlSource: patch.htmlSource !== undefined ? patch.htmlSource : existing.htmlSource,
     capabilitiesJson:
-      patch.capabilities !== undefined
-        ? JSON.stringify(patch.capabilities)
-        : existing.capabilitiesJson,
+      patch.capabilities !== undefined ? JSON.stringify(patch.capabilities) : existing.capabilitiesJson,
     sourcesJson:
       patch.sources !== undefined ? JSON.stringify(patch.sources) : existing.sourcesJson,
     fallbackMarkdown:
-      patch.fallbackMarkdown !== undefined
-        ? patch.fallbackMarkdown
-        : existing.fallbackMarkdown,
+      patch.fallbackMarkdown !== undefined ? patch.fallbackMarkdown : existing.fallbackMarkdown,
     heightPx: patch.heightPx !== undefined ? patch.heightPx : existing.heightPx,
     sha256: patch.sha256 !== undefined ? patch.sha256 : existing.sha256,
     version: patch.version !== undefined ? patch.version : existing.version + 1,
@@ -173,9 +166,10 @@ export function updateDocumentArtifactSync(
         entityType: "document_artifact",
         entityId: existing.id,
         op: "put",
-        documentId: existing.documentId,
-        spaceId: docMeta.spaceId,
-        kind: docMeta.kind,
+        scopeRootType: "document",
+        scopeRootId: existing.documentId,
+        spaceId: docMeta.spaceId ? asSpaceId(docMeta.spaceId) : null,
+        entitySubtype: docMeta.kind,
         visibility: docMeta.visibility,
         occurredAt: ts,
       },
@@ -200,9 +194,8 @@ export function softDeleteDocumentArtifactSync(
       ),
     )
     .get();
-  if (!existing) {
-    throw new InkadeError("NOT_FOUND", `Document artifact "${artifactId}" not found`);
-  }
+  if (!existing) throw new InkadeError("NOT_FOUND", `Document artifact "${artifactId}" not found`);
+
   const ts = nowIso();
   const next: typeof documentArtifacts.$inferSelect = {
     ...existing,
@@ -220,8 +213,9 @@ export function softDeleteDocumentArtifactSync(
       entityType: "document_artifact",
       entityId: existing.id,
       op: "del",
-      documentId: existing.documentId,
-      spaceId: docMeta?.spaceId ?? null,
+      scopeRootType: "document",
+      scopeRootId: existing.documentId,
+      spaceId: docMeta?.spaceId ? asSpaceId(docMeta.spaceId) : null,
       occurredAt: ts,
     },
   ]);

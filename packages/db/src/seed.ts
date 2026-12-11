@@ -6,7 +6,7 @@ export { DEFAULT_LOCAL_OWNER_ID };
 
 export type SeedRepositories = Pick<
   InkadeRepositories,
-  "workspace" | "space" | "document" | "outline"
+  "workspace" | "space" | "document" | "outline" | "workflowState"
 >;
 
 export const DEFAULT_WORKSPACE_ID = asWorkspaceId("ws_default");
@@ -56,6 +56,8 @@ export async function seedDefaultWorkspace(
     name: "Personal Knowledge Hub",
     ownerUserId: asUserId(options?.ownerUserId ?? DEFAULT_LOCAL_OWNER_ID),
   });
+
+  await repos.workflowState.ensureWorkspaceDefaultStates(workspace.id);
 
   const existingSpaces = await repos.space.listSpaces(workspace.id, { includeArchived: true });
   const existingIds = new Set(existingSpaces.map((s) => s.id));

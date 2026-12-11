@@ -4,9 +4,7 @@ import {
   asAttachmentId,
   asDocumentArtifactId,
   asDocumentAssetId,
-  asDocumentChunkId,
   asDocumentId,
-  asOutlineNodeId,
   asWorkspaceId,
   parseJsonWithSchema,
   pdfAnnotationArraySchema,
@@ -15,13 +13,11 @@ import {
   type DocumentArtifact,
   type DocumentArtifactSummary,
   type DocumentAsset,
-  type DocumentChunkRecord,
 } from "@inkade/core";
 import type {
   attachments,
   documentArtifacts,
   documentAssets,
-  documentChunks,
 } from "../../../schema/sqlite.ts";
 
 export type DocumentArtifactSummaryRow = Omit<
@@ -33,7 +29,6 @@ export function mapAttachmentRow(row: typeof attachments.$inferSelect): Attachme
   return {
     id: asAttachmentId(row.id),
     workspaceId: asWorkspaceId(row.workspaceId),
-    documentId: row.documentId ? asDocumentId(row.documentId) : null,
     mimeType: row.mimeType,
     byteSize: row.byteSize,
     sha256: row.sha256,
@@ -104,21 +99,5 @@ export function mapDocumentArtifactRow(
     ...mapDocumentArtifactSummaryRow(row),
     htmlSource: row.htmlSource,
     deletedAt: row.deletedAt,
-  };
-}
-
-export function mapDocumentChunkRow(row: typeof documentChunks.$inferSelect): DocumentChunkRecord {
-  return {
-    id: asDocumentChunkId(row.id),
-    workspaceId: asWorkspaceId(row.workspaceId),
-    docId: asDocumentId(row.docId),
-    chunkIndex: row.chunkIndex,
-    headingPath: row.headingPath,
-    nodeId: row.nodeId ? asOutlineNodeId(row.nodeId) : null,
-    tokenCount: row.tokenCount,
-    snippet: row.snippet,
-    contentText: row.contentText,
-    contentHash: row.contentHash,
-    updatedAt: row.updatedAt,
   };
 }

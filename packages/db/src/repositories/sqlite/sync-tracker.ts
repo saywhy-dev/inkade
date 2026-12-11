@@ -1,12 +1,25 @@
 import type { Database } from "bun:sqlite";
-import { computeSyncEntityChecksum, createClientDeterministicId, ID_PREFIXES } from "@inkade/core";
-import type { SyncChangeRecordInput } from "../ports/sync.port.ts";
 import {
-  lookupDocumentKindStmt,
-  lookupDocumentTagsStmt,
+  asWorkspaceId,
+  computeSyncEntityChecksum,
+  createClientDeterministicId,
+  ENTITY_REGISTRY,
+  ID_PREFIXES,
+  type SpaceId,
+  type SyncEntityType,
+} from "@inkade/core";
+import type { SyncChangeRecordInput, SyncWorkspaceStateRecord } from "../ports/sync.port.ts";
+import { nowIso } from "./helpers/index.ts";
+import {
+  collectRestoredChildEntriesSync,
+  lookupEntityMetaForSync,
+  lookupEntityTagsStmt,
   lookupPreviousSyncSnapshotStmt,
   parseStringArray,
   serializeSortedSet,
+  type EntitySyncMetaSnapshot,
+  type PreviousSyncSnapshotRow,
+  type SyncRestoreScopeRoot,
 } from "./sync-tracker-lookups.ts";
 
 export interface SyncDocMeta {
@@ -20,13 +33,7 @@ export function ensureSyncWorkspaceStateSync(
   sqlite: Database,
   workspaceId: string,
   ts: string,
-): {
-  readonly workspaceId: string;
-  readonly syncEpoch: string;
-  readonly currentSeq: number;
-  readonly minRetainedSeq: number;
-  readonly updatedAt: string;
-} {
+): SyncWorkspaceStateRecord {
   const existing = sqlite
     .query<
       {
@@ -46,7 +53,7 @@ export function ensureSyncWorkspaceStateSync(
 
   if (existing) {
     return {
-      workspaceId: existing.workspace_id,
+      workspaceId: asWorkspaceId(existing.workspace_id),
       syncEpoch: existing.sync_epoch,
       currentSeq: Number(existing.current_seq),
       minRetainedSeq: Number(existing.min_retained_seq),
@@ -81,7 +88,7 @@ export function ensureSyncWorkspaceStateSync(
     .get(workspaceId)!;
 
   return {
-    workspaceId: created.workspace_id,
+    workspaceId: asWorkspaceId(created.workspace_id),
     syncEpoch: created.sync_epoch,
     currentSeq: Number(created.current_seq),
     minRetainedSeq: Number(created.min_retained_seq),
@@ -113,6 +120,153 @@ export function lookupDocumentMetaForSync(
   };
 }
 
+export function deleteScopeRootChildChecksumsSync(
+  sqlite: Database,
+  workspaceId: string,
+  scopeRootType: SyncEntityType,
+  scopeRootId: string,
+): void {
+  sqlite
+    .query(
+      `DELETE FROM sync_entity_checksums
+       WHERE workspace_id = ? AND scope_root_type = ? AND scope_root_id = ?`,
+    )
+    .run(workspaceId, scopeRootType, scopeRootId);
+}
+
+export function updateEntityChildrenSpaceInChecksumsSync(
+  sqlite: Database,
+  workspaceId: string,
+  scopeRootType: SyncEntityType,
+  scopeRootId: string,
+  nextSpaceId: SpaceId,
+): void {
+  sqlite
+    .query(
+      `UPDATE sync_entity_checksums
+       SET space_id = ?
+       WHERE workspace_id = ? AND scope_root_type = ? AND scope_root_id = ?`,
+    )
+    .run(nextSpaceId, workspaceId, scopeRootType, scopeRootId);
+}
+
+function prepareSyncMutationStmts(sqlite: Database) {
+  return {
+    lookupPreviousStmt: lookupPreviousSyncSnapshotStmt(sqlite),
+    lookupTagsStmt: lookupEntityTagsStmt(sqlite),
+    upsertChangelogStmt: sqlite.query(
+      `INSERT INTO sync_changelog (
+         workspace_id, entity_type, entity_id, sync_seq, scope_root_type, scope_root_id,
+         space_id, entity_subtype, visibility, prev_space_id, prev_space_ids_json,
+         prev_subtypes_json, prev_tags_json, op, occurred_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(workspace_id, entity_type, entity_id)
+       DO UPDATE SET
+         sync_seq = excluded.sync_seq,
+         scope_root_type = excluded.scope_root_type,
+         scope_root_id = excluded.scope_root_id,
+         space_id = excluded.space_id,
+         entity_subtype = excluded.entity_subtype,
+         visibility = excluded.visibility,
+         prev_space_id = excluded.prev_space_id,
+         prev_space_ids_json = excluded.prev_space_ids_json,
+         prev_subtypes_json = excluded.prev_subtypes_json,
+         prev_tags_json = excluded.prev_tags_json,
+         op = excluded.op,
+         occurred_at = excluded.occurred_at`,
+    ),
+    upsertChecksumStmt: sqlite.query(
+      `INSERT INTO sync_entity_checksums (
+         workspace_id, entity_type, entity_id, scope_root_type, scope_root_id, space_id,
+         entity_subtype, visibility, bucket, entity_seq, hash_hi, hash_lo
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(workspace_id, entity_type, entity_id)
+       DO UPDATE SET
+         scope_root_type = excluded.scope_root_type,
+         scope_root_id = excluded.scope_root_id,
+         space_id = excluded.space_id,
+         entity_subtype = excluded.entity_subtype,
+         visibility = excluded.visibility,
+         bucket = excluded.bucket,
+         entity_seq = excluded.entity_seq,
+         hash_hi = excluded.hash_hi,
+         hash_lo = excluded.hash_lo`,
+    ),
+    deleteChecksumStmt: sqlite.query(
+      `DELETE FROM sync_entity_checksums WHERE workspace_id = ? AND entity_type = ? AND entity_id = ?`,
+    ),
+  };
+}
+
+function resolveEntryTagsJsonSync(
+  sqlite: Database,
+  workspaceId: string,
+  entry: SyncChangeRecordInput,
+  liveMeta: EntitySyncMetaSnapshot,
+  previous: PreviousSyncSnapshotRow | null | undefined,
+  lookupTagsStmt: ReturnType<typeof lookupEntityTagsStmt>,
+): string | null {
+  const entityDesc = ENTITY_REGISTRY[entry.entityType];
+  const rootDesc = ENTITY_REGISTRY[entry.scopeRootType];
+  if (!entityDesc.supportsTags && !rootDesc.supportsTags) return previous?.prev_tags_json ?? null;
+
+  const isSelfRoot = entry.scopeRootType === entry.entityType && entry.scopeRootId === entry.entityId;
+  const rootMeta = isSelfRoot ? liveMeta : lookupEntityMetaForSync(sqlite, workspaceId, entry.scopeRootType, entry.scopeRootId);
+  const tagsKnown = liveMeta.exists || rootMeta.exists || (previous?.prev_tags_json ?? null) !== null;
+  if (!tagsKnown) return null;
+
+  const previousTags = new Set(parseStringArray(previous?.prev_tags_json));
+  if (liveMeta.exists) {
+    for (const row of lookupTagsStmt.all(workspaceId, entry.entityType, entry.entityId)) previousTags.add(row.tag_key);
+  }
+  if (rootMeta.exists && !isSelfRoot) {
+    for (const row of lookupTagsStmt.all(workspaceId, entry.scopeRootType, entry.scopeRootId)) previousTags.add(row.tag_key);
+  }
+  return serializeSortedSet(previousTags);
+}
+
+function applySingleSyncChangeSync(
+  sqlite: Database,
+  workspaceId: string,
+  entry: SyncChangeRecordInput,
+  seq: number,
+  ts: string,
+  stmts: ReturnType<typeof prepareSyncMutationStmts>,
+): void {
+  const occurredAt = entry.occurredAt ?? ts;
+  const previous = stmts.lookupPreviousStmt.get(workspaceId, entry.entityType, entry.entityId);
+  const previousSpaceIds = new Set(parseStringArray(previous?.prev_space_ids_json));
+  if (previous?.space_id) previousSpaceIds.add(previous.space_id);
+
+  const liveMeta = lookupEntityMetaForSync(sqlite, workspaceId, entry.entityType, entry.entityId);
+  const resolvedSubtype = entry.entitySubtype ?? liveMeta.entitySubtype ?? null;
+  const previousSubtypes = new Set(parseStringArray(previous?.prev_subtypes_json));
+  if (previous?.entity_subtype) previousSubtypes.add(previous.entity_subtype);
+  if (resolvedSubtype) previousSubtypes.add(resolvedSubtype);
+
+  const previousTagsJson = resolveEntryTagsJsonSync(sqlite, workspaceId, entry, liveMeta, previous, stmts.lookupTagsStmt);
+  stmts.upsertChangelogStmt.run(
+    workspaceId, entry.entityType, entry.entityId, seq, entry.scopeRootType, entry.scopeRootId,
+    entry.spaceId ?? null, resolvedSubtype, entry.visibility ?? null, previous?.space_id ?? null,
+    serializeSortedSet(previousSpaceIds), serializeSortedSet(previousSubtypes), previousTagsJson, entry.op, occurredAt,
+  );
+
+  if (entry.op === "put") {
+    const { bucket, hashHi, hashLo } = computeSyncEntityChecksum(entry.entityId, seq);
+    stmts.upsertChecksumStmt.run(
+      workspaceId, entry.entityType, entry.entityId, entry.scopeRootType, entry.scopeRootId,
+      entry.spaceId ?? null, resolvedSubtype, entry.visibility ?? null, bucket, seq, hashHi, hashLo,
+    );
+    return;
+  }
+
+  stmts.deleteChecksumStmt.run(workspaceId, entry.entityType, entry.entityId);
+  const entityDesc = ENTITY_REGISTRY[entry.entityType];
+  if (entityDesc.cvrRoot || entityDesc.restoreChildScopes.length > 0) {
+    deleteScopeRootChildChecksumsSync(sqlite, workspaceId, entry.entityType, entry.entityId);
+  }
+}
+
 /**
  * Atomically records sync changelog entries (with per-entity overwrite compression so table
  * size stays strictly O(entities)) and updates `sync_entity_checksums` inside the active SQLite tx.
@@ -120,245 +274,39 @@ export function lookupDocumentMetaForSync(
 export function recordSyncChangeSync(
   sqlite: Database,
   workspaceId: string,
-  entries: readonly SyncChangeRecordInput[],
+  inputs: readonly SyncChangeRecordInput[],
+  now?: string,
 ): number {
-  if (entries.length === 0) {
-    return 0;
-  }
-
-  const ts = entries[0]?.occurredAt ?? new Date().toISOString();
+  if (inputs.length === 0) return 0;
+  const ts = now ?? inputs[0]?.occurredAt ?? nowIso();
   const state = ensureSyncWorkspaceStateSync(sqlite, workspaceId, ts);
   let seq = state.currentSeq;
+  const stmts = prepareSyncMutationStmts(sqlite);
 
-  // The changelog still carries the pre-move space even when a caller migrated checksums first.
-  const lookupPreviousSnapshotStmt = lookupPreviousSyncSnapshotStmt(sqlite);
-  const lookupDocKindStmt = lookupDocumentKindStmt(sqlite);
-  const lookupDocTagsStmt = lookupDocumentTagsStmt(sqlite);
-
-  const upsertChangelogStmt = sqlite.query(
-    `INSERT INTO sync_changelog (
-       workspace_id, entity_type, entity_id, sync_seq, space_id, prev_space_id,
-       prev_space_ids_json, prev_kind, prev_tags_json, op, occurred_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(workspace_id, entity_type, entity_id)
-     DO UPDATE SET
-       sync_seq = excluded.sync_seq,
-       space_id = excluded.space_id,
-       prev_space_id = excluded.prev_space_id,
-       prev_space_ids_json = excluded.prev_space_ids_json,
-       prev_kind = excluded.prev_kind,
-       prev_tags_json = excluded.prev_tags_json,
-       op = excluded.op,
-       occurred_at = excluded.occurred_at`,
-  );
-
-  const upsertChecksumStmt = sqlite.query(
-    `INSERT INTO sync_entity_checksums (
-       workspace_id, entity_type, entity_id, document_id, space_id, kind, visibility,
-       bucket, entity_seq, hash_hi, hash_lo
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(workspace_id, entity_type, entity_id)
-     DO UPDATE SET
-       document_id = excluded.document_id,
-       space_id = excluded.space_id,
-       kind = excluded.kind,
-       visibility = excluded.visibility,
-       bucket = excluded.bucket,
-       entity_seq = excluded.entity_seq,
-       hash_hi = excluded.hash_hi,
-       hash_lo = excluded.hash_lo`,
-  );
-
-  const deleteChecksumStmt = sqlite.query(
-    `DELETE FROM sync_entity_checksums
-     WHERE workspace_id = ? AND entity_type = ? AND entity_id = ?`,
-  );
-
-  const deleteDocumentChildChecksumsStmt = sqlite.query(
-    `DELETE FROM sync_entity_checksums
-     WHERE workspace_id = ? AND document_id = ?`,
-  );
-
-  for (const entry of entries) {
-    // Hidden system documents never sync to clients.
-    if (entry.visibility === "system_hidden") {
-      continue;
-    }
-
+  for (const entry of inputs) {
+    if (entry.visibility === "system_hidden" && entry.op === "put") continue;
     seq += 1;
-    const occurredAt = entry.occurredAt ?? ts;
-    const previous = lookupPreviousSnapshotStmt.get(
-      workspaceId,
-      entry.entityType,
-      entry.entityId,
-    );
-
-    // Cumulative space history: every space the entity ever occupied (including the immediate
-    // previous one) so A->B->C->D never loses the A-scoped revocation tombstone.
-    const previousSpaceIds = new Set(parseStringArray(previous?.prev_space_ids_json));
-    if (previous?.space_id) previousSpaceIds.add(previous.space_id);
-
-    let previousKind = previous?.prev_kind ?? null;
-    let previousTagsJson = previous?.prev_tags_json ?? null;
-    if (entry.entityType === "document") {
-      const docRow = lookupDocKindStmt.get(workspaceId, entry.entityId);
-      const previousTags = new Set(parseStringArray(previous?.prev_tags_json));
-      // Only claim "known tags" when we can actually observe the document or already hold a
-      // historical snapshot; otherwise keep NULL so scoped pulls fail closed via rebootstrap.
-      const tagsKnown = docRow !== null || previousTagsJson !== null;
-      if (docRow !== null) {
-        for (const row of lookupDocTagsStmt.all(entry.entityId)) previousTags.add(row.tag);
-      }
-      previousKind = entry.kind ?? docRow?.kind ?? previousKind;
-      previousTagsJson = tagsKnown ? serializeSortedSet(previousTags) : null;
-    }
-
-    upsertChangelogStmt.run(
-      workspaceId,
-      entry.entityType,
-      entry.entityId,
-      seq,
-      entry.spaceId ?? null,
-      previous?.space_id ?? null,
-      serializeSortedSet(previousSpaceIds),
-      previousKind,
-      previousTagsJson,
-      entry.op,
-      occurredAt,
-    );
-
-    if (entry.op === "put") {
-      const { bucket, hashHi, hashLo } = computeSyncEntityChecksum(entry.entityId, seq);
-      upsertChecksumStmt.run(
-        workspaceId,
-        entry.entityType,
-        entry.entityId,
-        entry.documentId ?? (entry.entityType === "document" ? entry.entityId : null),
-        entry.spaceId ?? null,
-        entry.kind ?? null,
-        entry.visibility ?? null,
-        bucket,
-        seq,
-        hashHi,
-        hashLo,
-      );
-    } else {
-      deleteChecksumStmt.run(workspaceId, entry.entityType, entry.entityId);
-      if (entry.entityType === "document") {
-        // Explicit cascade purge so SQLite ON DELETE CASCADE never leaves orphan child checksums.
-        deleteDocumentChildChecksumsStmt.run(workspaceId, entry.entityId);
-      }
-    }
+    applySingleSyncChangeSync(sqlite, workspaceId, entry, seq, ts, stmts);
   }
 
   if (seq !== state.currentSeq) {
-    sqlite
-      .query(
-        `UPDATE sync_workspace_state
-         SET current_seq = ?, updated_at = ?
-         WHERE workspace_id = ?`,
-      )
-      .run(seq, ts, workspaceId);
+    sqlite.query(`UPDATE sync_workspace_state SET current_seq = ?, updated_at = ? WHERE workspace_id = ?`).run(seq, ts, workspaceId);
   }
-
   return seq;
 }
 
 /**
- * Re-indexes all active child entities of a restored document back into sync_changelog and
- * sync_entity_checksums inside the restore transaction.
+ * Re-indexes active child entities of a restored scope root (driven by `ENTITY_REGISTRY`)
+ * into `sync_changelog` and `sync_entity_checksums` inside the active transaction.
  */
-export function recordRestoredDocumentChildrenSync(
+export function recordRestoredEntityChildrenSync(
   sqlite: Database,
   workspaceId: string,
-  doc: {
-    readonly id: string;
-    readonly spaceId: string;
-    readonly kind: string;
-    readonly visibility: string;
-  },
-  ts: string,
+  scopeRoot: SyncRestoreScopeRoot,
 ): void {
-  if (doc.visibility === "system_hidden") return;
-
-  const entries: SyncChangeRecordInput[] = [];
-  const common = {
-    documentId: doc.id,
-    spaceId: doc.spaceId,
-    kind: doc.kind,
-    visibility: doc.visibility,
-    occurredAt: ts,
-  };
-
-  for (const row of sqlite
-    .query<{ id: string }, [string]>(
-      "SELECT id FROM outline_nodes WHERE document_id = ? AND deleted_at IS NULL",
-    )
-    .all(doc.id)) {
-    entries.push({ entityType: "outline_node", entityId: row.id, op: "put", ...common });
-  }
-  for (const row of sqlite
-    .query<{ id: string }, [string, string]>(
-      "SELECT id FROM document_highlights WHERE workspace_id = ? AND document_id = ?",
-    )
-    .all(workspaceId, doc.id)) {
-    entries.push({ entityType: "document_highlight", entityId: row.id, op: "put", ...common });
-  }
-  for (const row of sqlite
-    .query<{ id: string }, [string, string]>(
-      "SELECT id FROM highlight_comments WHERE workspace_id = ? AND document_id = ?",
-    )
-    .all(workspaceId, doc.id)) {
-    entries.push({ entityType: "highlight_comment", entityId: row.id, op: "put", ...common });
-  }
-  for (const row of sqlite
-    .query<{ id: string }, [string, string]>(
-      "SELECT id FROM attachments WHERE workspace_id = ? AND document_id = ?",
-    )
-    .all(workspaceId, doc.id)) {
-    entries.push({ entityType: "attachment_meta", entityId: row.id, op: "put", ...common });
-  }
-  for (const row of sqlite
-    .query<{ id: string }, [string, string]>(
-      "SELECT id FROM document_assets WHERE workspace_id = ? AND companion_document_id = ?",
-    )
-    .all(workspaceId, doc.id)) {
-    entries.push({ entityType: "document_asset", entityId: row.id, op: "put", ...common });
-  }
-  for (const row of sqlite
-    .query<{ id: string }, [string, string]>(
-      "SELECT id FROM document_artifacts WHERE workspace_id = ? AND document_id = ? AND deleted_at IS NULL",
-    )
-    .all(workspaceId, doc.id)) {
-    entries.push({ entityType: "document_artifact", entityId: row.id, op: "put", ...common });
-  }
-  for (const row of sqlite
-    .query<{ id: string }, [string, string]>(
-      "SELECT id FROM ade_thread_bindings WHERE workspace_id = ? AND document_id = ?",
-    )
-    .all(workspaceId, doc.id)) {
-    entries.push({ entityType: "thread_binding", entityId: row.id, op: "put", ...common });
-  }
-
+  const ts = nowIso();
+  const entries = collectRestoredChildEntriesSync(sqlite, workspaceId, scopeRoot, ts);
   if (entries.length > 0) {
-    recordSyncChangeSync(sqlite, workspaceId, entries);
+    recordSyncChangeSync(sqlite, workspaceId, entries, ts);
   }
-}
-
-/**
- * Updates cached space_id in sync_entity_checksums when a document moves across spaces.
- */
-export function updateDocumentChildrenSpaceInChecksumsSync(
-  sqlite: Database,
-  workspaceId: string,
-  documentId: string,
-  nextSpaceId: string,
-): void {
-  sqlite
-    .query(
-      `UPDATE sync_entity_checksums
-       SET space_id = ?
-       WHERE workspace_id = ? AND document_id = ?`,
-    )
-    .run(nextSpaceId, workspaceId, documentId);
 }

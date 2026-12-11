@@ -6,15 +6,12 @@ import type {
   DocumentKind,
   DocumentRecord,
   DocumentRevision,
-  DocumentTaskRecord,
+  EntityTypePattern,
   ExecutionMode,
   MoveOutlineNodeInput,
   OutlineNode,
   OutlineNodeId,
   SpaceId,
-  TaskPriority,
-  TaskSourceEngine,
-  TaskTargetId,
   UpdateOutlineNodeInput,
   WorkspaceId,
 } from "@inkade/core";
@@ -44,31 +41,6 @@ export interface OutlineCreateNodeOptions extends OutlineNodeMutationOptions {
   readonly id?: string | undefined;
 }
 
-export interface ListDocumentTasksFilter {
-  readonly status?: "open" | "completed" | "all" | undefined;
-  readonly sourceEngine?: TaskSourceEngine | undefined;
-  /** Scopes the window to one document, so a large space can never truncate a document's tasks. */
-  readonly documentId?: DocumentId | undefined;
-  readonly spaceId?: string | undefined;
-  readonly spaceIds?: readonly string[] | undefined;
-  readonly allowedKinds?: readonly DocumentKind[] | undefined;
-  readonly tag?: string | undefined;
-  readonly tagAllowlist?: readonly string[] | undefined;
-  readonly priority?: TaskPriority | undefined;
-  readonly scheduledDate?: string | undefined;
-  readonly dueDate?: string | undefined;
-  readonly includeAnytime?: boolean | undefined;
-  readonly limit?: number | undefined;
-  readonly offset?: number | undefined;
-}
-
-export interface IndexedDocumentTaskRow {
-  readonly task: DocumentTaskRecord;
-  readonly documentTitle: string;
-  readonly documentKind: DocumentKind;
-  readonly documentDailyDate: string | null;
-}
-
 export interface WorkspaceOutlineNodeMatch {
   readonly node: OutlineNode;
   readonly documentId: DocumentId;
@@ -78,11 +50,18 @@ export interface WorkspaceOutlineNodeMatch {
 }
 
 export interface SearchOutlineNodesOptions {
-  readonly spaceIds?: readonly string[] | undefined;
-  readonly allowedKinds?: readonly DocumentKind[] | undefined;
+  readonly spaceIds?: readonly SpaceId[] | undefined;
+  readonly entitySubtypes?: readonly DocumentKind[] | undefined;
+  readonly allowedEntityTypes?: readonly EntityTypePattern[] | undefined;
   readonly tagAllowlist?: readonly string[] | undefined;
   readonly includeSystem?: boolean | undefined;
   readonly limit?: number | undefined;
+}
+
+export interface WorkspaceMirrorNodePair {
+  readonly mirrorDocumentId: DocumentId;
+  readonly targetDocumentId: DocumentId;
+  readonly mirrorOfNodeId: OutlineNodeId;
 }
 
 export interface OutlineRepo {
@@ -118,7 +97,7 @@ export interface OutlineRepo {
     options?: OutlineNodeMutationOptions,
   ): Promise<readonly OutlineNode[]>;
   markNodesRolledOver(
-    nodeIds: readonly string[],
+    nodeIds: readonly OutlineNodeId[],
     toDocumentId: DocumentId,
     updatedAt: string,
   ): Promise<void>;
@@ -132,16 +111,6 @@ export interface OutlineRepo {
       readonly updatedAt: string;
     },
   ): Promise<void>;
-
-  listDocumentTasks(
-    workspaceId: WorkspaceId,
-    filter?: ListDocumentTasksFilter,
-  ): Promise<readonly IndexedDocumentTaskRow[]>;
-  getDocumentTaskById(
-    workspaceId: WorkspaceId,
-    taskId: TaskTargetId,
-  ): Promise<IndexedDocumentTaskRow | null>;
-
   findOutlineNodeByIdInWorkspace(
     workspaceId: WorkspaceId,
     nodeId: OutlineNodeId,
@@ -155,11 +124,5 @@ export interface OutlineRepo {
     query: string,
     options?: SearchOutlineNodesOptions,
   ): Promise<readonly WorkspaceOutlineNodeMatch[]>;
-  listWorkspaceMirrorNodePairs(workspaceId: string): Promise<readonly WorkspaceMirrorNodePair[]>;
-}
-
-export interface WorkspaceMirrorNodePair {
-  readonly mirrorDocumentId: DocumentId;
-  readonly targetDocumentId: DocumentId;
-  readonly mirrorOfNodeId: OutlineNode["id"];
+  listWorkspaceMirrorNodePairs(workspaceId: WorkspaceId): Promise<readonly WorkspaceMirrorNodePair[]>;
 }

@@ -1,8 +1,14 @@
-import { asSpaceId, type DocumentKind, type SpaceId } from "@inkade/core";
+import {
+  asSpaceId,
+  matchesEntityTypePattern,
+  type EntityType,
+  type EntityTypePattern,
+  type SpaceId,
+  type SyncEntityType,
+} from "@inkade/core";
 import type { SyncScopeFilter } from "../ports/sync.port.ts";
-import type { SqliteRepoContext } from "./helpers.ts";
+import { escapeSqlLike, type SqliteRepoContext } from "./helpers/index.ts";
 
-/** Minimal document shape the scope predicate needs (never carries document content). */
 export interface ScopedDocumentMetaRow {
   readonly id: string;
   readonly spaceId: string;
@@ -11,63 +17,78 @@ export interface ScopedDocumentMetaRow {
   readonly trashedAt: string | null;
 }
 
-/** Syncable documents must be live and user- or tasks-visible. */
-function isDocVisibleForSync(doc: ScopedDocumentMetaRow): boolean {
-  if (doc.trashedAt !== null) return false;
-  return doc.visibility === "user" || doc.visibility === "tasks_inbox";
+export interface ScopedEntityRootMeta {
+  readonly entityType: SyncEntityType;
+  readonly entityId: string;
+  readonly scopeRootType: SyncEntityType;
+  readonly scopeRootId: string;
+  readonly spaceId: string;
 }
 
-function isSpaceAllowedByScope(
-  spaceId: string,
+const GLOBAL_UNSPACED_TYPES_SQL =
+  "('workspace', 'workflow_state', 'entity_property_schema', 'document_template', 'saved_view', 'workspace_tag', 'user_preferences', 'calendar_event', 'context_pack')";
+
+const TAG_GATED_ROOT_TYPES_SQL = "('document', 'outline_node', 'project', 'task')";
+
+export function isEntitySpaceAllowed(
+  spaceId: string | null,
   scope: SyncScopeFilter,
 ): boolean {
-  return scope.allowedSpaceIds === "*" || scope.allowedSpaceIds.includes(asSpaceId(spaceId));
+  if (scope.allowedSpaceIds === "*") return true;
+  if (spaceId === null) return false;
+  return scope.allowedSpaceIds.includes(asSpaceId(spaceId));
 }
 
-/** Evaluates the full Server-Enforced Scope predicate for one document + its tags. */
+export function isEntityOrNullableSpaceAllowed(
+  spaceId: string | null,
+  scope: SyncScopeFilter,
+): boolean {
+  if (spaceId === null) return true;
+  return isEntitySpaceAllowed(spaceId, scope);
+}
+
+export function isEntityTypeAllowed(
+  entityType: EntityType,
+  entitySubtype: string | null,
+  scope: SyncScopeFilter,
+): boolean {
+  if (scope.allowedEntityTypes === undefined) return true;
+  if (scope.allowedEntityTypes.length === 0) return false;
+  return scope.allowedEntityTypes.some(
+    (pattern: EntityTypePattern) =>
+      matchesEntityTypePattern(entityType, pattern) ||
+      (entitySubtype !== null && matchesEntityTypePattern(entitySubtype, pattern)),
+  );
+}
+
+export function isTagsAllowed(
+  tags: readonly string[],
+  scope: SyncScopeFilter,
+): boolean {
+  if (scope.tagAllowlist === undefined) return true;
+  if (scope.tagAllowlist.length === 0) return false;
+  return tags.some((tag) => scope.tagAllowlist?.includes(tag));
+}
+
 export function isDocAllowedByScope(
   doc: ScopedDocumentMetaRow,
   tags: readonly string[],
   scope: SyncScopeFilter,
 ): boolean {
-  if (!isDocVisibleForSync(doc)) return false;
-  if (!isSpaceAllowedByScope(doc.spaceId, scope)) return false;
-  if (scope.allowedKinds !== undefined && !scope.allowedKinds.includes(doc.kind as DocumentKind)) {
-    return false;
-  }
-  if (scope.tagAllowlist !== undefined) {
-    if (scope.tagAllowlist.length === 0) return false;
-    if (!tags.some((tag) => scope.tagAllowlist?.includes(tag))) return false;
-  }
-  return true;
+  if (doc.trashedAt !== null || doc.visibility !== "user") return false;
+  if (!isEntitySpaceAllowed(doc.spaceId, scope)) return false;
+  if (!isEntityTypeAllowed("document", doc.kind, scope)) return false;
+  return isTagsAllowed(tags, scope);
 }
 
-/** Shared space gate for non-document entities that carry a direct `spaceId` column. */
-export function isEntitySpaceAllowed(
-  spaceId: string | null,
-  scope: SyncScopeFilter,
-): boolean {
-  if (spaceId === null) return true;
-  return isSpaceAllowedByScope(spaceId, scope);
-}
-
-/** Shared kind gate for templates / saved views whose kind must stay inside `allowedKinds`. */
-export function isEntityKindAllowed(kind: string | null, scope: SyncScopeFilter): boolean {
-  if (kind === null) return true;
-  if (scope.allowedKinds === undefined) return true;
-  return scope.allowedKinds.includes(kind as DocumentKind);
-}
-
-/** True when any scope restriction is active (used to decide whether sanitising is required). */
 export function isScopeRestricted(scope: SyncScopeFilter): boolean {
   return (
     scope.allowedSpaceIds !== "*" ||
-    scope.allowedKinds !== undefined ||
+    scope.allowedEntityTypes !== undefined ||
     scope.tagAllowlist !== undefined
   );
 }
 
-/** Restricts an explicit space id list to the allowed scope, preserving order. */
 export function filterAllowedSpaceIds(
   spaceIds: readonly SpaceId[],
   scope: SyncScopeFilter,
@@ -76,12 +97,119 @@ export function filterAllowedSpaceIds(
   return spaceIds.filter((sid) => scope.allowedSpaceIds.includes(sid));
 }
 
-export type AllowedDocMetaMap = Map<string, { readonly spaceId: string }>;
+function appendEntityTypesWhere(
+  clauses: string[],
+  params: Array<string | number>,
+  patterns: readonly EntityTypePattern[] | undefined,
+  tableAlias: string,
+): void {
+  if (patterns === undefined) return;
+  if (patterns.length === 0) {
+    clauses.push("0 = 1");
+    return;
+  }
+  if (patterns.includes("*")) return;
+
+  const exact: string[] = [];
+  let allowCustomWildcard = false;
+  for (const pat of patterns) {
+    if (pat === "custom:*") allowCustomWildcard = true;
+    else exact.push(pat);
+  }
+  const parts: string[] = [];
+  if (exact.length > 0) {
+    const ph = exact.map(() => "?").join(", ");
+    parts.push(`${tableAlias}.entity_type IN (${ph})`);
+    parts.push(`${tableAlias}.entity_subtype IN (${ph})`);
+    params.push(...exact, ...exact);
+  }
+  if (allowCustomWildcard) {
+    parts.push(`${tableAlias}.entity_type LIKE 'custom:%'`);
+    parts.push(`${tableAlias}.entity_subtype LIKE 'custom:%'`);
+  }
+  clauses.push(parts.length > 0 ? `(${parts.join(" OR ")})` : "0 = 1");
+}
+
+function appendTagAllowlistWhere(
+  clauses: string[],
+  params: Array<string | number>,
+  tagAllowlist: readonly string[] | undefined,
+  tableAlias: string,
+): void {
+  if (tagAllowlist === undefined) return;
+  if (tagAllowlist.length === 0) {
+    clauses.push(
+      `(${tableAlias}.entity_type NOT IN ('workspace_tag', 'document', 'outline_node', 'project', 'task', 'entity_tag')
+        AND ${tableAlias}.scope_root_type NOT IN ${TAG_GATED_ROOT_TYPES_SQL})`,
+    );
+    return;
+  }
+
+  const ph = tagAllowlist.map(() => "?").join(", ");
+  const likeConds = tagAllowlist.map(() => `${tableAlias}.entity_id LIKE ? ESCAPE '\\'`);
+  const likeParams = tagAllowlist.map((tag) => `${escapeSqlLike(tag)}/%`);
+
+  clauses.push(
+    `(${tableAlias}.entity_type != 'workspace_tag' OR ${tableAlias}.entity_id IN (${ph}) OR ${likeConds.join(" OR ")})`,
+  );
+  params.push(...tagAllowlist, ...likeParams);
+
+  clauses.push(
+    `(
+      (${tableAlias}.scope_root_type NOT IN ${TAG_GATED_ROOT_TYPES_SQL}
+        AND ${tableAlias}.entity_type NOT IN ('document', 'outline_node', 'project', 'task', 'entity_tag'))
+      OR EXISTS (
+        SELECT 1 FROM entity_tags et
+        WHERE et.workspace_id = ${tableAlias}.workspace_id
+          AND et.deleted_at IS NULL
+          AND et.tag_key IN (${ph})
+          AND (
+            (et.entity_type = ${tableAlias}.entity_type AND et.entity_id = ${tableAlias}.entity_id)
+            OR (et.entity_type = ${tableAlias}.scope_root_type AND et.entity_id = ${tableAlias}.scope_root_id)
+          )
+      )
+    )`,
+  );
+  params.push(...tagAllowlist);
+}
 
 /**
- * Resolves the allowed `{ documentId -> spaceId }` map for a batch of referenced documents.
- * Documents outside scope (or trashed/hidden) are omitted, so callers can drop their dependents.
+ * Builds SQLite scope pushdown clauses against `sync_entity_checksums` (or compatible alias).
  */
+export function buildSyncScopeWhereSql(
+  scope: SyncScopeFilter,
+  tableAlias = "c",
+): { readonly clauses: string[]; readonly params: (string | number)[] } {
+  const clauses: string[] = [];
+  const params: (string | number)[] = [];
+
+  clauses.push(`(${tableAlias}.visibility IS NULL OR ${tableAlias}.visibility = 'user')`);
+  clauses.push(`(${tableAlias}.entity_type != 'user_preferences' OR ${tableAlias}.entity_id = ?)`);
+  params.push(scope.principalKey);
+
+  if (scope.allowedSpaceIds !== "*") {
+    if (scope.allowedSpaceIds.length === 0) {
+      clauses.push(
+        `(${tableAlias}.space_id IS NULL AND ${tableAlias}.entity_type IN ${GLOBAL_UNSPACED_TYPES_SQL})`,
+      );
+    } else {
+      const ph = scope.allowedSpaceIds.map(() => "?").join(", ");
+      clauses.push(`(${tableAlias}.space_id IS NULL OR ${tableAlias}.space_id IN (${ph}))`);
+      params.push(...scope.allowedSpaceIds);
+      clauses.push(
+        `(${tableAlias}.entity_type NOT IN ('attachment_meta', 'document_asset') OR ${tableAlias}.space_id IS NOT NULL)`,
+      );
+    }
+  }
+
+  appendEntityTypesWhere(clauses, params, scope.allowedEntityTypes, tableAlias);
+  appendTagAllowlistWhere(clauses, params, scope.tagAllowlist, tableAlias);
+
+  return { clauses, params };
+}
+
+export type AllowedDocMetaMap = Map<string, { readonly spaceId: string; readonly kind: string }>;
+
 export function loadAllowedDocMetaMap(
   ctx: SqliteRepoContext,
   workspaceId: string,
@@ -94,6 +222,7 @@ export function loadAllowedDocMetaMap(
   ) => readonly ScopedDocumentMetaRow[],
   loadTags: (
     ctx: SqliteRepoContext,
+    workspaceId: string,
     docIds: readonly string[],
   ) => ReadonlyMap<string, readonly string[]>,
 ): AllowedDocMetaMap {
@@ -104,12 +233,12 @@ export function loadAllowedDocMetaMap(
   const docRows = loadRows(ctx, workspaceId, uniqueIds);
   const tagsMap =
     scope.tagAllowlist !== undefined
-      ? loadTags(ctx, docRows.map((row) => row.id))
+      ? loadTags(ctx, workspaceId, docRows.map((row) => row.id))
       : new Map<string, readonly string[]>();
 
   for (const row of docRows) {
     if (isDocAllowedByScope(row, tagsMap.get(row.id) ?? [], scope)) {
-      allowed.set(row.id, { spaceId: row.spaceId });
+      allowed.set(row.id, { spaceId: row.spaceId, kind: row.kind });
     }
   }
   return allowed;

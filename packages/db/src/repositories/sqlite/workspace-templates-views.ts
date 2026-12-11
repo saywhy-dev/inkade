@@ -14,7 +14,7 @@ import {
   type UpdateSavedViewInput,
 } from "@inkade/core";
 import { documentTemplates, savedViews } from "../../schema/sqlite.ts";
-import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
+import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers/common.ts";
 import { mapSavedViewRow, mapTemplateRow } from "./mappers/index.ts";
 import { recordSyncChangeSync } from "./sync-tracker.ts";
 
@@ -112,7 +112,14 @@ export function createDocumentTemplateOp(
     };
     ctx.db.insert(documentTemplates).values(row).run();
     recordSyncChangeSync(ctx.sqlite, workspaceId, [
-      { entityType: "document_template", entityId: row.id, op: "put", occurredAt: ts },
+      {
+        entityType: "document_template",
+        entityId: row.id,
+        op: "put",
+        scopeRootType: "workspace",
+        scopeRootId: workspaceId,
+        occurredAt: ts,
+      },
     ]);
     return mapTemplateRow(row);
   });
@@ -169,7 +176,14 @@ export function updateDocumentTemplateOp(
       throw new InkadeError("INTERNAL_ERROR", "Failed to read updated template");
     }
     recordSyncChangeSync(ctx.sqlite, workspaceId, [
-      { entityType: "document_template", entityId: updated.id, op: "put", occurredAt: ts },
+      {
+        entityType: "document_template",
+        entityId: updated.id,
+        op: "put",
+        scopeRootType: "workspace",
+        scopeRootId: workspaceId,
+        occurredAt: ts,
+      },
     ]);
     return mapTemplateRow(updated);
   });
@@ -193,7 +207,13 @@ export function deleteDocumentTemplateOp(
     }
     ctx.db.delete(documentTemplates).where(eq(documentTemplates.id, templateId)).run();
     recordSyncChangeSync(ctx.sqlite, workspaceId, [
-      { entityType: "document_template", entityId: templateId, op: "del" },
+      {
+        entityType: "document_template",
+        entityId: templateId,
+        op: "del",
+        scopeRootType: "workspace",
+        scopeRootId: workspaceId,
+      },
     ]);
   });
 }
@@ -245,6 +265,7 @@ export function createSavedViewOp(
       id,
       workspaceId,
       name: input.name,
+      targetEntityType: input.targetEntityType ?? "document",
       icon: input.icon ?? null,
       color: input.color ?? null,
       filterJson: JSON.stringify(input.filter ?? {}),
@@ -268,7 +289,14 @@ export function createSavedViewOp(
     };
     ctx.db.insert(savedViews).values(row).run();
     recordSyncChangeSync(ctx.sqlite, workspaceId, [
-      { entityType: "saved_view", entityId: row.id, op: "put", occurredAt: ts },
+      {
+        entityType: "saved_view",
+        entityId: row.id,
+        op: "put",
+        scopeRootType: "workspace",
+        scopeRootId: workspaceId,
+        occurredAt: ts,
+      },
     ]);
     return mapSavedViewRow(row);
   });
@@ -317,7 +345,14 @@ export function updateSavedViewOp(
       throw new InkadeError("INTERNAL_ERROR", "Failed to read updated saved view");
     }
     recordSyncChangeSync(ctx.sqlite, workspaceId, [
-      { entityType: "saved_view", entityId: updated.id, op: "put", occurredAt: ts },
+      {
+        entityType: "saved_view",
+        entityId: updated.id,
+        op: "put",
+        scopeRootType: "workspace",
+        scopeRootId: workspaceId,
+        occurredAt: ts,
+      },
     ]);
     return mapSavedViewRow(updated);
   });
@@ -339,7 +374,13 @@ export function deleteSavedViewOp(
     }
     ctx.db.delete(savedViews).where(eq(savedViews.id, viewId)).run();
     recordSyncChangeSync(ctx.sqlite, workspaceId, [
-      { entityType: "saved_view", entityId: viewId, op: "del" },
+      {
+        entityType: "saved_view",
+        entityId: viewId,
+        op: "del",
+        scopeRootType: "workspace",
+        scopeRootId: workspaceId,
+      },
     ]);
   });
 }

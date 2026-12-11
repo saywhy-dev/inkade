@@ -11,17 +11,18 @@ import {
   type ContextPackId,
   type CreateContextPackInput,
   type UpdateContextPackInput,
+  type WorkspaceId,
 } from "@inkade/core";
 import { contextPacks } from "../../schema/sqlite.ts";
 import type { ContextPackRepo } from "../ports/context-pack.port.ts";
-import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapContextPackRow } from "./mappers/index.ts";
+import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers/index.ts";
+import { mapContextPackRow } from "./mappers/workspace.ts";
 import { recordSyncChangeSync } from "./sync-tracker.ts";
 
 export class SqliteContextPackRepo implements ContextPackRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
 
-  listContextPacks(workspaceId: string): Promise<readonly ContextPack[]> {
+  listContextPacks(workspaceId: WorkspaceId): Promise<readonly ContextPack[]> {
     return syncToPromise(() =>
       this.ctx.db
         .select()
@@ -34,7 +35,7 @@ export class SqliteContextPackRepo implements ContextPackRepo {
   }
 
   getContextPackById(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     packId: ContextPackId | string,
   ): Promise<ContextPack | null> {
     return syncToPromise(() => {
@@ -47,7 +48,7 @@ export class SqliteContextPackRepo implements ContextPackRepo {
     });
   }
 
-  getContextPackBySlug(workspaceId: string, slug: string): Promise<ContextPack | null> {
+  getContextPackBySlug(workspaceId: WorkspaceId, slug: string): Promise<ContextPack | null> {
     return syncToPromise(() => {
       const row = this.ctx.db
         .select()
@@ -64,7 +65,7 @@ export class SqliteContextPackRepo implements ContextPackRepo {
   }
 
   createContextPack(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: CreateContextPackInput & { readonly slug: string },
     options?: { readonly id?: string | undefined },
   ): Promise<ContextPack> {
@@ -82,29 +83,34 @@ export class SqliteContextPackRepo implements ContextPackRepo {
       const id = options?.id ? asContextPackId(options.id) : createId(ID_PREFIXES.contextPack);
       const ts = nowIso();
       const rules = contextPackRulesSchema.parse(input.rules ?? {});
-      const row = {
+      const row: typeof contextPacks.$inferSelect = {
         id,
         workspaceId,
         slug: cleanSlug,
         name: input.name.trim(),
         description: (input.description ?? "").trim(),
         rulesJson: JSON.stringify(rules),
-        summaryOnlyDocIdsJson: JSON.stringify(rules.summaryOnlyDocIds ?? []),
-        excludedDocIdsJson: JSON.stringify(rules.excludedDocIds ?? []),
         maxTokens: input.maxTokens ?? 12000,
         createdAt: ts,
         updatedAt: ts,
       };
       this.ctx.db.insert(contextPacks).values(row).run();
       recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
-        { entityType: "context_pack", entityId: row.id, op: "put", occurredAt: ts },
+        {
+          entityType: "context_pack",
+          entityId: row.id,
+          op: "put",
+          scopeRootType: "context_pack",
+          scopeRootId: row.id,
+          occurredAt: ts,
+        },
       ]);
       return mapContextPackRow(row);
     });
   }
 
   updateContextPack(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     packId: ContextPackId | string,
     input: UpdateContextPackInput,
   ): Promise<ContextPack> {
@@ -133,19 +139,16 @@ export class SqliteContextPackRepo implements ContextPackRepo {
       const nextRules =
         input.rules !== undefined
           ? contextPackRulesSchema.parse(input.rules)
-          : parseJsonWithSchema(existing.rulesJson, contextPackRulesSchema, {
-              excludeSystem: true,
-            });
+          : parseJsonWithSchema(existing.rulesJson, contextPackRulesSchema, contextPackRulesSchema.parse({}));
       const ts = nowIso();
       this.ctx.db
         .update(contextPacks)
         .set({
           slug: nextSlug,
           name: input.name !== undefined ? input.name.trim() : existing.name,
-          description: input.description !== undefined ? input.description.trim() : existing.description,
+          description:
+            input.description !== undefined ? input.description.trim() : existing.description,
           rulesJson: JSON.stringify(nextRules),
-          summaryOnlyDocIdsJson: JSON.stringify(nextRules.summaryOnlyDocIds ?? []),
-          excludedDocIdsJson: JSON.stringify(nextRules.excludedDocIds ?? []),
           maxTokens: input.maxTokens ?? existing.maxTokens,
           updatedAt: ts,
         })
@@ -157,30 +160,43 @@ export class SqliteContextPackRepo implements ContextPackRepo {
         .from(contextPacks)
         .where(eq(contextPacks.id, existing.id))
         .get();
-      if (!updated) {
-        throw new InkadeError("NOT_FOUND", `Context pack "${packId}" not found`);
-      }
+      if (!updated) throw new InkadeError("NOT_FOUND", `Context pack "${packId}" not found`);
       recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
-        { entityType: "context_pack", entityId: updated.id, op: "put", occurredAt: ts },
+        {
+          entityType: "context_pack",
+          entityId: updated.id,
+          op: "put",
+          scopeRootType: "context_pack",
+          scopeRootId: updated.id,
+          occurredAt: ts,
+        },
       ]);
       return mapContextPackRow(updated);
     });
   }
 
-  deleteContextPack(workspaceId: string, packId: ContextPackId | string): Promise<void> {
+  deleteContextPack(workspaceId: WorkspaceId, packId: ContextPackId | string): Promise<void> {
     return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
         .select({ id: contextPacks.id })
         .from(contextPacks)
         .where(and(eq(contextPacks.workspaceId, workspaceId), eq(contextPacks.id, packId)))
         .get();
-      if (!existing) {
-        throw new InkadeError("NOT_FOUND", `Context pack "${packId}" not found`);
-      }
+      if (!existing) throw new InkadeError("NOT_FOUND", `Context pack "${packId}" not found`);
       this.ctx.db.delete(contextPacks).where(eq(contextPacks.id, existing.id)).run();
       recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
-        { entityType: "context_pack", entityId: existing.id, op: "del" },
+        {
+          entityType: "context_pack",
+          entityId: existing.id,
+          op: "del",
+          scopeRootType: "context_pack",
+          scopeRootId: existing.id,
+        },
       ]);
     });
   }
+}
+
+export function createSqliteContextPackRepo(ctx: SqliteRepoContext): ContextPackRepo {
+  return new SqliteContextPackRepo(ctx);
 }

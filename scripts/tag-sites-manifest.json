@@ -176,7 +176,17 @@
       "renameCoverage": "scope-tag-allowlist"
     },
     {
+      "file": "packages/db/src/repositories/ports/entity.port.ts",
+      "role": "db-port",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
       "file": "packages/db/src/repositories/ports/outline.port.ts",
+      "role": "db-port",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "packages/db/src/repositories/ports/rag-index.port.ts",
       "role": "db-port",
       "renameCoverage": "scope-tag-allowlist"
     },
@@ -211,19 +221,49 @@
       "renameCoverage": "scope-tag-allowlist"
     },
     {
+      "file": "packages/db/src/repositories/sqlite/document-repo-update-effects.ts",
+      "role": "db-repo-write",
+      "renameCoverage": "tag-table-storage"
+    },
+    {
       "file": "packages/db/src/repositories/sqlite/document.repo.ts",
       "role": "db-repo-read-write",
       "renameCoverage": "scope-tag-allowlist"
     },
     {
-      "file": "packages/db/src/repositories/sqlite/helpers.ts",
+      "file": "packages/db/src/repositories/sqlite/entity-comment.repo.ts",
+      "role": "db-repo-read",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/entity-link.repo.ts",
+      "role": "db-repo-read",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/entity-tag.repo.ts",
       "role": "db-repo-read-write",
       "renameCoverage": "tag-table-storage"
     },
     {
-      "file": "packages/db/src/repositories/sqlite/highlights.ts",
+      "file": "packages/db/src/repositories/sqlite/helpers/tags.ts",
+      "role": "db-repo-read-write",
+      "renameCoverage": "tag-table-storage"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/mappers/entities.ts",
+      "role": "db-mapper",
+      "renameCoverage": "tag-table-storage"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/outline-queries.ts",
       "role": "db-repo-read",
-      "renameCoverage": "highlight-projection"
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/rag-index.repo.ts",
+      "role": "db-repo-read",
+      "renameCoverage": "scope-tag-allowlist"
     },
     {
       "file": "packages/db/src/repositories/sqlite/scope-pushdown.ts",
@@ -231,8 +271,23 @@
       "renameCoverage": "tag-table-storage-and-scope"
     },
     {
+      "file": "packages/db/src/repositories/sqlite/search-fts.repo.ts",
+      "role": "db-repo-read",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
       "file": "packages/db/src/repositories/sqlite/storage-stats.repo.ts",
       "role": "db-repo-read",
+      "renameCoverage": "tag-table-storage"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/sync-hydrate-core.ts",
+      "role": "db-sync-scope",
+      "renameCoverage": "tag-table-storage-and-scope"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/sync-hydrate-documents.ts",
+      "role": "db-sync-scope",
       "renameCoverage": "tag-table-storage"
     },
     {
@@ -242,6 +297,11 @@
     },
     {
       "file": "packages/db/src/repositories/sqlite/sync-hydrate-scope.ts",
+      "role": "db-sync-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/sync-hydrate-work.ts",
       "role": "db-sync-scope",
       "renameCoverage": "scope-tag-allowlist"
     },
@@ -271,7 +331,17 @@
       "renameCoverage": "tag-crud-and-rename"
     },
     {
+      "file": "packages/db/src/repositories/sqlite/task-queries.ts",
+      "role": "db-repo-read",
+      "renameCoverage": "tag-table-storage"
+    },
+    {
       "file": "packages/db/src/schema/sqlite/documents.ts",
+      "role": "db-schema",
+      "renameCoverage": "tag-table-storage"
+    },
+    {
+      "file": "packages/db/src/schema/sqlite/entities-kernel.ts",
       "role": "db-schema",
       "renameCoverage": "tag-table-storage"
     },

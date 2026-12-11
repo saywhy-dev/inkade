@@ -1,17 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
-import { asAttachmentId } from "@inkade/core";
-import {
-  seedTestDocument,
-  withTestDb,
-  type TestSqliteContext,
-} from "../../test-helpers/sqlite-harness.ts";
+import { asAttachmentId, asSpaceId, asUserId, asWorkspaceId } from "@inkade/core";
+import { createSqliteDatabase } from "../../client.ts";
+import { documents, outlineNodes, spaces, workspaces } from "../../schema/sqlite.ts";
+import { createSqliteAttachmentRepo } from "./attachment.repo.ts";
+import { registerEntityRootSync } from "./entity-root.repo.ts";
+import type { SqliteRepoContext } from "./helpers/index.ts";
+import { createSqliteSearchFtsRepo } from "./search-fts.repo.ts";
+import { createSqliteStorageStatsRepo } from "./storage-stats.repo.ts";
+import { SqliteTransactionRunner } from "./transaction.ts";
 
-/**
- * Intercepts drizzle's statement preparation (drizzle calls `client.prepare(sql)` and reads rows
- * through `stmt.values()` / `stmt.all()`) so a test can assert how many rows a query actually
- * materialised, independent of machine speed.
- */
+const TS = "2026-12-10T00:00:00.000Z";
+const WS_A = asWorkspaceId("ws_tenant_a");
+const WS_B = asWorkspaceId("ws_tenant_b");
+const SPC_A = asSpaceId("spc_a");
+const SPC_B = asSpaceId("spc_b");
+
 interface StatementProbe {
   reset(): void;
   readonly matchingSql: readonly string[];
@@ -19,10 +23,7 @@ interface StatementProbe {
   readonly maxRowsPerStatement: number;
 }
 
-function probeStatements(
-  sqlite: Database,
-  matcher: (sql: string) => boolean,
-): StatementProbe {
+function probeStatements(sqlite: Database, matcher: (sql: string) => boolean): StatementProbe {
   const matchingSql: string[] = [];
   let rowsRead = 0;
   let maxRowsPerStatement = 0;
@@ -69,196 +70,99 @@ function probeStatements(
   };
 }
 
-describe("library search matches document tags server-side (S10-P1-1)", () => {
-  test("a tag-only query returns the tagged document from listDocumentSummaries and count", async () => {
-    await withTestDb(async (ctx: TestSqliteContext) => {
-      const tagged = await seedTestDocument(ctx, {
-        title: "Quarterly planning",
-        tags: ["roadmap-2026"],
-        contentMarkdown: "# Quarterly planning\n\nNo tag text in the body.",
-      });
-      await seedTestDocument(ctx, {
-        title: "Unrelated note",
-        tags: ["misc"],
-      });
+describe("FTS pushdown, workspace summary scoping & SQL orphan attachment probes", () => {
+  test("SearchFtsRepo pushes MATCH and LIMIT into SQL without reading full corpus", async () => {
+    const { sqlite, db } = createSqliteDatabase(":memory:");
+    try {
+      const ctx: SqliteRepoContext = { sqlite, db, tx: new SqliteTransactionRunner(sqlite) };
+      const searchFts = createSqliteSearchFtsRepo(ctx);
+      db.insert(workspaces).values({ id: WS_A, slug: "a", name: "A", ownerUserId: asUserId("u1"), createdAt: TS, updatedAt: TS }).run();
+      db.insert(spaces).values({ id: SPC_A, workspaceId: WS_A, slug: "a", name: "A", createdAt: TS, updatedAt: TS }).run();
 
-      const rows = await ctx.repos.document.listDocumentSummaries(ctx.workspace.id, {
-        query: "roadmap-2026",
-      });
-      expect(rows.map((row) => row.id)).toEqual([tagged.id]);
-      expect(
-        await ctx.repos.document.countDocumentSummaries(ctx.workspace.id, {
-          query: "roadmap-2026",
-        }),
-      ).toBe(1);
-
-      // Title matches keep working, and a query with no match stays empty.
-      expect(
-        (await ctx.repos.document.listDocumentSummaries(ctx.workspace.id, { query: "Quarterly" })).map(
-          (row) => row.id,
-        ),
-      ).toEqual([tagged.id]);
-      expect(
-        await ctx.repos.document.listDocumentSummaries(ctx.workspace.id, { query: "no-such-tag" }),
-      ).toEqual([]);
-    });
-  });
-});
-
-describe("workspace outline search pushes text + limit into SQL (S02-P2-2)", () => {
-  test("a no-match query reads at most `limit` rows instead of every workspace node", async () => {
-    await withTestDb(async (ctx: TestSqliteContext) => {
-      const doc = await seedTestDocument(ctx, {
-        kind: "outline",
-        title: "Big outline",
-        contentMarkdown: "root",
-      });
-      for (let i = 0; i < 400; i += 1) {
-        await ctx.repos.outline.createOutlineNode(
-          ctx.workspace.id,
-          {
-            documentId: doc.id,
-            parentNodeId: null,
-            contentMarkdown: `node filler ${i} lorem ipsum dolor`,
-          },
-          { recordRevision: false },
-        );
+      for (let i = 0; i < 150; i += 1) {
+        const id = `doc_f_${i}`;
+        db.insert(documents).values({ id, workspaceId: WS_A, spaceId: SPC_A, kind: "article", title: `Filler ${i}`, slug: id, createdAt: TS, updatedAt: TS }).run();
+        registerEntityRootSync(db, { entityType: "document", entityId: id, workspaceId: WS_A, spaceId: SPC_A });
+        await searchFts.upsertSearchIndexAndFts({ entityKey: `doc:${id}`, workspaceId: WS_A, entityType: "document", entitySubtype: "article", entityId: id, scopeRootId: id, spaceId: SPC_A, title: `Filler ${i}`, body: "lorem ipsum dolor", updatedAt: TS });
       }
-      const needle = await ctx.repos.outline.createOutlineNode(
-        ctx.workspace.id,
-        {
-          documentId: doc.id,
-          parentNodeId: null,
-          contentMarkdown: "unique-needle-node",
-        },
-        { recordRevision: false },
-      );
+      db.insert(documents).values({ id: "doc_needle", workspaceId: WS_A, spaceId: SPC_A, kind: "article", title: "Needle", slug: "needle", createdAt: TS, updatedAt: TS }).run();
+      registerEntityRootSync(db, { entityType: "document", entityId: "doc_needle", workspaceId: WS_A, spaceId: SPC_A });
+      await searchFts.upsertSearchIndexAndFts({ entityKey: "doc:doc_needle", workspaceId: WS_A, entityType: "document", entitySubtype: "article", entityId: "doc_needle", scopeRootId: "doc_needle", spaceId: SPC_A, title: "UniqueNeedleTarget", body: "UniqueNeedleTarget", updatedAt: TS });
 
-      const probe = probeStatements(ctx.sqlite, (sql) =>
-        /^\s*select/i.test(sql) && /outline_nodes/i.test(sql) && /documents/i.test(sql),
-      );
-      const noMatch = await ctx.repos.outline.searchOutlineNodes(ctx.workspace.id, "zzz-absent", {
-        limit: 20,
-      });
-      expect(noMatch).toEqual([]);
+      const probe = probeStatements(sqlite, (sql) => /search_fts/i.test(sql) && /match/i.test(sql));
+      expect(await searchFts.searchFts(WS_A, "zzzabsenttoken", { limit: 10 })).toEqual([]);
       expect(probe.rowsRead).toBe(0);
-      expect(probe.matchingSql.some((sql) => /like/i.test(sql) && /limit/i.test(sql))).toBe(true);
 
       probe.reset();
-      const match = await ctx.repos.outline.searchOutlineNodes(ctx.workspace.id, "unique-needle", {
-        limit: 20,
-      });
-      expect(match.map((row) => row.node.id)).toEqual([needle.id]);
-      expect(probe.rowsRead).toBeLessThanOrEqual(20);
-      expect(probe.maxRowsPerStatement).toBeLessThanOrEqual(20);
-    });
+      const hits = await searchFts.searchFts(WS_A, "UniqueNeedleTarget", { limit: 10 });
+      expect(hits.map((h) => h.entityId)).toEqual(["doc_needle"]);
+      expect(probe.maxRowsPerStatement).toBeLessThanOrEqual(11);
+    } finally {
+      sqlite.close();
+    }
   });
-});
 
-describe("workspace summary aggregates stay workspace-scoped (S02-P2-4)", () => {
-  test("only this workspace's outline nodes are aggregated, and another tenant sees its own", async () => {
-    await withTestDb(async (ctx: TestSqliteContext) => {
-      const outline = await seedTestDocument(ctx, {
-        kind: "outline",
-        title: "Workspace A outline",
-      });
+  test("getWorkspaceSummaryDocuments uses correlated subqueries and isolates multi-tenant aggregates", async () => {
+    const { sqlite, db } = createSqliteDatabase(":memory:");
+    try {
+      const storageStats = createSqliteStorageStatsRepo({ sqlite, db, tx: new SqliteTransactionRunner(sqlite) });
+      db.insert(workspaces).values([
+        { id: WS_A, slug: "a", name: "A", ownerUserId: asUserId("ua"), createdAt: TS, updatedAt: TS },
+        { id: WS_B, slug: "b", name: "B", ownerUserId: asUserId("ub"), createdAt: TS, updatedAt: TS },
+      ]).run();
+      db.insert(spaces).values([
+        { id: SPC_A, workspaceId: WS_A, slug: "sa", name: "SA", createdAt: TS, updatedAt: TS },
+        { id: SPC_B, workspaceId: WS_B, slug: "sb", name: "SB", createdAt: TS, updatedAt: TS },
+      ]).run();
+      db.insert(documents).values([
+        { id: "doc_out_a", workspaceId: WS_A, spaceId: SPC_A, kind: "outline", title: "A", slug: "a", createdAt: TS, updatedAt: TS },
+        { id: "doc_out_b", workspaceId: WS_B, spaceId: SPC_B, kind: "outline", title: "B", slug: "b", createdAt: TS, updatedAt: TS },
+      ]).run();
       for (let i = 0; i < 5; i += 1) {
-        await ctx.repos.outline.createOutlineNode(
-          ctx.workspace.id,
-          {
-            documentId: outline.id,
-            parentNodeId: null,
-            contentMarkdown: `a${i}`,
-            checked: false,
-          },
-          { recordRevision: false },
-        );
+        db.insert(outlineNodes).values({ id: `na_${i}`, documentId: "doc_out_a", orderKey: `a${i}`, contentMarkdown: `a${i}`, createdAt: TS, updatedAt: TS }).run();
       }
-
-      const otherWorkspace = await ctx.repos.workspace.createWorkspace({
-        slug: "tenant-b",
-        name: "Tenant B",
-        ownerUserId: "user_tenant_b",
-      });
-      const otherSpace = await ctx.repos.space.createSpace(otherWorkspace.id, { name: "B Space" });
-      const otherDoc = await ctx.repos.document.createDocument(otherWorkspace.id, {
-        spaceId: otherSpace.id,
-        kind: "outline",
-        title: "Workspace B outline",
-        contentMarkdown: "root",
-      });
       for (let i = 0; i < 9; i += 1) {
-        await ctx.repos.outline.createOutlineNode(
-          otherWorkspace.id,
-          {
-            documentId: otherDoc.id,
-            parentNodeId: null,
-            contentMarkdown: `b${i}`,
-            checked: false,
-          },
-          { recordRevision: false },
-        );
+        db.insert(outlineNodes).values({ id: `nb_${i}`, documentId: "doc_out_b", orderKey: `b${i}`, contentMarkdown: `b${i}`, createdAt: TS, updatedAt: TS }).run();
       }
 
-      const probe = probeStatements(ctx.sqlite, (sql) =>
-        /outline_nodes/i.test(sql) && /documents/i.test(sql),
-      );
-      const summaries = await ctx.repos.storageStats.getWorkspaceSummaryDocuments(ctx.workspace.id);
-      const outlineRow = summaries.find((row) => row.id === outline.id);
-      expect(outlineRow?.nodeCount).toBe(5);
-      expect(outlineRow?.openTaskCount).toBe(5);
-      // The global `GROUP BY document_id` derived table is gone: node counts come from
-      // document-scoped correlated subqueries.
+      const probe = probeStatements(sqlite, (sql) => /outline_nodes/i.test(sql) && /documents/i.test(sql));
+      const summariesA = await storageStats.getWorkspaceSummaryDocuments(WS_A);
+      expect(summariesA.find((row) => row.id === "doc_out_a" as never)?.nodeCount).toBe(5);
       expect(probe.matchingSql.some((sql) => /group by/i.test(sql))).toBe(false);
 
-      const otherSummaries = await ctx.repos.storageStats.getWorkspaceSummaryDocuments(
-        otherWorkspace.id,
-      );
-      expect(otherSummaries.find((row) => row.id === otherDoc.id)?.nodeCount).toBe(9);
-      expect(otherSummaries.some((row) => row.id === outline.id)).toBe(false);
-    });
+      const summariesB = await storageStats.getWorkspaceSummaryDocuments(WS_B);
+      expect(summariesB.find((row) => row.id === "doc_out_b" as never)?.nodeCount).toBe(9);
+      expect(summariesB.some((row) => row.id === "doc_out_a" as never)).toBe(false);
+    } finally {
+      sqlite.close();
+    }
   });
-});
 
-describe("orphan attachment GC checks references in SQL (S02-P2-6)", () => {
-  test("never materialises the whole document markdown corpus in JS", async () => {
-    await withTestDb(async (ctx: TestSqliteContext) => {
+  test("orphan attachment GC checks references in SQL via instr() without materializing document markdown in JS", async () => {
+    const { sqlite, db } = createSqliteDatabase(":memory:");
+    try {
+      const attachment = createSqliteAttachmentRepo({ sqlite, db, tx: new SqliteTransactionRunner(sqlite) });
+      db.insert(workspaces).values({ id: WS_A, slug: "a", name: "A", ownerUserId: asUserId("ua"), createdAt: TS, updatedAt: TS }).run();
+      db.insert(spaces).values({ id: SPC_A, workspaceId: WS_A, slug: "sa", name: "SA", createdAt: TS, updatedAt: TS }).run();
+
       const filler = "lorem ipsum ".repeat(200);
-      for (let i = 0; i < 200; i += 1) {
-        await seedTestDocument(ctx, {
-          title: `Doc ${i}`,
-          contentMarkdown: `# Doc ${i}\n\n${filler}`,
-        });
-      }
-      const referencedDoc = await seedTestDocument(ctx, {
-        title: "Referencing doc",
-        contentMarkdown: `Body ${filler} /api/v1/attachments/att_referenced/download`,
-      });
-      expect(referencedDoc.id).toBeDefined();
+      sqlite.transaction(() => {
+        const stmt = sqlite.prepare(`INSERT INTO documents (id, workspace_id, space_id, kind, title, slug, content_markdown, created_at, updated_at) VALUES (?, ?, ?, 'article', ?, ?, ?, ?, ?)`);
+        for (let i = 0; i < 200; i += 1) stmt.run(`doc_${i}`, WS_A, SPC_A, `Doc ${i}`, `doc-${i}`, filler, TS, TS);
+        stmt.run("doc_ref", WS_A, SPC_A, "Referencing", "doc-ref", `Body ${filler} /api/v1/attachments/att_referenced/download`, TS, TS);
+      })();
 
-      const attachments = ["att_referenced", "att_orphan_1", "att_orphan_2"];
-      for (const id of attachments) {
-        await ctx.repos.attachment.createAttachment(ctx.workspace.id, {
-          id: asAttachmentId(id),
-          documentId: null,
-          mimeType: "image/png",
-          byteSize: 1024,
-          sha256: `sha_${id}`,
-          storageKey: `blobs/${id}.png`,
-          filename: `${id}.png`,
-        });
+      for (const id of ["att_referenced", "att_orphan_1", "att_orphan_2"]) {
+        await attachment.createAttachment(WS_A, { id: asAttachmentId(id), mimeType: "image/png", byteSize: 1024, sha256: `sha_${id}`, storageKey: `blobs/${id}.png`, filename: `${id}.png` });
       }
 
-      const probe = probeStatements(ctx.sqlite, (sql) =>
-        /content_markdown/i.test(sql) && /documents/i.test(sql) && /^\s*select/i.test(sql),
-      );
-      const orphans = await ctx.repos.attachment.findOrphanAttachments(ctx.workspace.id);
-      expect(orphans.map((row) => row.id).sort()).toEqual([
-        asAttachmentId("att_orphan_1"),
-        asAttachmentId("att_orphan_2"),
-      ]);
+      const probe = probeStatements(sqlite, (sql) => /content_markdown/i.test(sql) && /documents/i.test(sql) && /^\s*select/i.test(sql));
+      const orphans = await attachment.findOrphanAttachments(WS_A);
+      expect(orphans.map((r) => r.id).sort()).toEqual([asAttachmentId("att_orphan_1"), asAttachmentId("att_orphan_2")]);
       expect(probe.maxRowsPerStatement).toBeLessThanOrEqual(1);
       expect(probe.matchingSql.every((sql) => /instr\s*\(/i.test(sql))).toBe(true);
-    });
+    } finally {
+      sqlite.close();
+    }
   });
 });

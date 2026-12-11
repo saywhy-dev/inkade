@@ -5,7 +5,9 @@ import {
   parseJsonWithSchema,
   stringArraySchema,
   type DocumentKind,
+  type EntityType,
   type StorageBucketsResponse,
+  type WorkspaceId,
 } from "@inkade/core";
 import type {
   GetStorageBucketsOptions,
@@ -14,200 +16,196 @@ import type {
   WorkspaceSummaryDocFilter,
   WorkspaceSummaryDocRow,
 } from "../ports/storage-stats.port.ts";
-import { syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { buildSqlDocumentScopePushdown } from "./scope-pushdown.ts";
+import { syncToPromise, type SqliteRepoContext } from "./helpers/index.ts";
+import { buildSqlEntityScopePushdown } from "./scope-pushdown.ts";
+
+interface BucketTotalsInput {
+  readonly articleCount: number;
+  readonly outlineCount: number;
+  readonly clipCount: number;
+  readonly trashedDocumentCount: number;
+  readonly indexedCount: number;
+  readonly attachmentCount: number;
+  readonly articleBytes: number;
+  readonly outlineBytes: number;
+  readonly clipBytes: number;
+  readonly embeddingBytes: number;
+  readonly attachmentBytes: number;
+  readonly quotaLimitBytes: number;
+}
+
+function buildStorageBucketsResponse(input: BucketTotalsInput): StorageBucketsResponse {
+  const totalDocumentCount = input.articleCount + input.outlineCount + input.clipCount;
+  const contentBytes = input.articleBytes + input.outlineBytes + input.clipBytes;
+  const totalUsedBytes = input.attachmentBytes + contentBytes;
+  const usedRatio = input.quotaLimitBytes > 0 ? Math.min(1, totalUsedBytes / input.quotaLimitBytes) : 0;
+  const remainingPercent = Math.max(0, Math.min(100, Number(((1 - usedRatio) * 100).toFixed(2))));
+  return {
+    articleCount: input.articleCount,
+    outlineCount: input.outlineCount,
+    clipCount: input.clipCount,
+    totalDocumentCount,
+    trashedDocumentCount: input.trashedDocumentCount,
+    indexedCount: input.indexedCount,
+    attachmentCount: input.attachmentCount,
+    attachmentBytes: input.attachmentBytes,
+    contentBytes,
+    totalUsedBytes,
+    quotaLimitBytes: input.quotaLimitBytes,
+    usedRatio,
+    remainingPercent,
+    buckets: [
+      { key: "articles", count: input.articleCount, bytes: input.articleBytes },
+      { key: "outlines", count: input.outlineCount, bytes: input.outlineBytes },
+      { key: "clips", count: input.clipCount, bytes: input.clipBytes },
+      { key: "embeddings", count: input.indexedCount, bytes: input.embeddingBytes },
+      { key: "attachments", count: input.attachmentCount, bytes: input.attachmentBytes },
+    ],
+  };
+}
 
 export class SqliteStorageStatsRepo implements StorageStatsRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
 
   getStorageBuckets(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: GetStorageBucketsOptions,
   ): Promise<StorageBucketsResponse> {
-    return syncToPromise(() => {
-      const visibleIds = options?.visibleDocumentIds ?? "*";
-      const quotaLimitBytes = options?.quotaLimitBytes ?? DEFAULT_WORKSPACE_STORAGE_QUOTA_BYTES;
+    return syncToPromise(() => this.computeStorageBucketsSync(workspaceId, options));
+  }
 
-      if (visibleIds !== "*" && visibleIds.size === 0) {
-        return {
-          articleCount: 0,
-          outlineCount: 0,
-          clipCount: 0,
-          totalDocumentCount: 0,
-          trashedDocumentCount: 0,
-          indexedCount: 0,
-          attachmentCount: 0,
-          attachmentBytes: 0,
-          contentBytes: 0,
-          totalUsedBytes: 0,
-          quotaLimitBytes,
-          usedRatio: 0,
-          remainingPercent: 100,
-          buckets: [
-            { key: "articles", count: 0, bytes: 0 },
-            { key: "outlines", count: 0, bytes: 0 },
-            { key: "clips", count: 0, bytes: 0 },
-            { key: "embeddings", count: 0, bytes: 0 },
-            { key: "attachments", count: 0, bytes: 0 },
-          ],
-        };
+  private queryDocAndOutlineTotalsSync(workspaceId: WorkspaceId, visibleJson: string | null) {
+    const docFilterSql = visibleJson !== null ? " AND id IN (SELECT value FROM json_each(?))" : "";
+    const docParams = visibleJson !== null ? [workspaceId, visibleJson] : [workspaceId];
+    const docGroups = this.ctx.sqlite
+      .query<{ kind: DocumentKind; isTrashed: number; docCount: number; mdBytes: number }, Array<string>>(
+        `SELECT kind AS kind, CASE WHEN trashed_at IS NOT NULL THEN 1 ELSE 0 END AS isTrashed,
+                COUNT(*) AS docCount, COALESCE(SUM(length(CAST(content_markdown AS BLOB))), 0) AS mdBytes
+         FROM documents WHERE workspace_id = ?${docFilterSql}
+         GROUP BY kind, isTrashed`,
+      )
+      .all(...docParams);
+
+    let articleCount = 0;
+    let outlineCount = 0;
+    let clipCount = 0;
+    let trashedDocumentCount = 0;
+    let articleBytes = 0;
+    let clipBytes = 0;
+    for (const group of docGroups) {
+      const count = Number(group.docCount ?? 0);
+      const bytes = Number(group.mdBytes ?? 0);
+      if (Number(group.isTrashed) === 1) {
+        trashedDocumentCount += count;
+        continue;
       }
-
-      const visibleJson = visibleIds === "*" ? null : JSON.stringify([...visibleIds]);
-      const docFilterSql = visibleJson !== null ? " AND id IN (SELECT value FROM json_each(?))" : "";
-      const docParams = visibleJson !== null ? [workspaceId, visibleJson] : [workspaceId];
-
-      const docGroups = this.ctx.sqlite
-        .query<{
-          kind: DocumentKind;
-          isTrashed: number;
-          docCount: number;
-          mdBytes: number;
-        }, Array<string>>(
-          `SELECT
-             kind AS kind,
-             CASE WHEN trashed_at IS NOT NULL THEN 1 ELSE 0 END AS isTrashed,
-             COUNT(*) AS docCount,
-             COALESCE(SUM(length(CAST(content_markdown AS BLOB))), 0) AS mdBytes
-           FROM documents
-           WHERE workspace_id = ?${docFilterSql}
-           GROUP BY kind, isTrashed`,
-        )
-        .all(...docParams);
-
-      let articleCount = 0;
-      let outlineCount = 0;
-      let clipCount = 0;
-      let trashedDocumentCount = 0;
-      let articleBytes = 0;
-      let clipBytes = 0;
-
-      for (const group of docGroups) {
-        const count = Number(group.docCount ?? 0);
-        const bytes = Number(group.mdBytes ?? 0);
-        if (Number(group.isTrashed) === 1) {
-          trashedDocumentCount += count;
-          continue;
-        }
-        if (group.kind === "article") {
-          articleCount += count;
-          articleBytes += bytes;
-        } else if (group.kind === "outline") {
-          outlineCount += count;
-        } else if (group.kind === "clip") {
-          clipCount += count;
-          clipBytes += bytes;
-        }
+      if (group.kind === "article") {
+        articleCount += count;
+        articleBytes += bytes;
+      } else if (group.kind === "outline") {
+        outlineCount += count;
+      } else if (group.kind === "clip") {
+        clipCount += count;
+        clipBytes += bytes;
       }
+    }
 
-      let outlineBytes = 0;
-      if (outlineCount > 0) {
-        const outlineFilterSql =
-          visibleJson !== null ? " AND d.id IN (SELECT value FROM json_each(?))" : "";
-        const outlineRow = this.ctx.sqlite
-          .query<{ totalBytes: number }, Array<string>>(
-            `SELECT
-               COALESCE(
-                 SUM(length(CAST(o.content_markdown AS BLOB)) + length(CAST(o.note_markdown AS BLOB))),
-                 0
-               ) AS totalBytes
-             FROM outline_nodes o
-             INNER JOIN documents d ON d.id = o.document_id
-             WHERE d.workspace_id = ?
-               AND d.kind = 'outline'
-               AND d.trashed_at IS NULL
-               AND o.deleted_at IS NULL${outlineFilterSql}`,
-          )
-          .get(...docParams);
-        outlineBytes = Number(outlineRow?.totalBytes ?? 0);
-      }
-
-      const embFilterSql =
-        visibleJson !== null ? " AND dc.doc_id IN (SELECT value FROM json_each(?))" : "";
-      const embRow = this.ctx.sqlite
-        .query<{ indexedCount: number; embBytes: number }, Array<string>>(
-          `SELECT
-             COUNT(DISTINCT dc.doc_id) AS indexedCount,
-             COALESCE(SUM(length(ce.vector_blob)), 0) AS embBytes
-           FROM chunk_embeddings ce
-           INNER JOIN document_chunks dc ON ce.chunk_id = dc.id
-           WHERE ce.workspace_id = ?${embFilterSql}`,
+    let outlineBytes = 0;
+    if (outlineCount > 0) {
+      const outlineFilterSql = visibleJson !== null ? " AND d.id IN (SELECT value FROM json_each(?))" : "";
+      const outlineRow = this.ctx.sqlite
+        .query<{ totalBytes: number }, Array<string>>(
+          `SELECT COALESCE(SUM(length(CAST(o.content_markdown AS BLOB)) + length(CAST(o.note_markdown AS BLOB))), 0) AS totalBytes
+           FROM outline_nodes o INNER JOIN documents d ON d.id = o.document_id
+           WHERE d.workspace_id = ? AND d.kind = 'outline' AND d.trashed_at IS NULL AND o.deleted_at IS NULL${outlineFilterSql}`,
         )
         .get(...docParams);
-      const indexedCount = Number(embRow?.indexedCount ?? 0);
-      const embeddingBytes = Number(embRow?.embBytes ?? 0);
+      outlineBytes = Number(outlineRow?.totalBytes ?? 0);
+    }
+    return { articleCount, outlineCount, clipCount, trashedDocumentCount, articleBytes, outlineBytes, clipBytes, docParams };
+  }
 
-      const attFilterSql =
-        visibleJson !== null
-          ? " AND document_id IS NOT NULL AND document_id IN (SELECT value FROM json_each(?))"
-          : "";
-      const attRow = this.ctx.sqlite
-        .query<{ attCount: number; attBytes: number }, Array<string>>(
-          `SELECT
-             COUNT(*) AS attCount,
-             COALESCE(SUM(byte_size), 0) AS attBytes
-           FROM attachments
-           WHERE workspace_id = ?${attFilterSql}`,
-        )
-        .get(...docParams);
-      const attachmentCount = Number(attRow?.attCount ?? 0);
-      const attachmentBytes = Number(attRow?.attBytes ?? 0);
+  private computeStorageBucketsSync(workspaceId: WorkspaceId, options?: GetStorageBucketsOptions): StorageBucketsResponse {
+    const visibleIds = options?.visibleDocumentIds ?? "*";
+    const quotaLimitBytes = options?.quotaLimitBytes ?? DEFAULT_WORKSPACE_STORAGE_QUOTA_BYTES;
+    if (visibleIds !== "*" && visibleIds.size === 0) {
+      return buildStorageBucketsResponse({
+        articleCount: 0, outlineCount: 0, clipCount: 0, trashedDocumentCount: 0,
+        indexedCount: 0, attachmentCount: 0, articleBytes: 0, outlineBytes: 0,
+        clipBytes: 0, embeddingBytes: 0, attachmentBytes: 0, quotaLimitBytes,
+      });
+    }
 
-      const totalDocumentCount = articleCount + outlineCount + clipCount;
-      const contentBytes = articleBytes + outlineBytes + clipBytes;
-      const totalUsedBytes = attachmentBytes + contentBytes;
-      const usedRatio = quotaLimitBytes > 0 ? Math.min(1, totalUsedBytes / quotaLimitBytes) : 0;
-      const remainingPercent = Math.max(
-        0,
-        Math.min(100, Number(((1 - usedRatio) * 100).toFixed(2))),
-      );
+    const visibleJson = visibleIds === "*" ? null : JSON.stringify([...visibleIds]);
+    const docTotals = this.queryDocAndOutlineTotalsSync(workspaceId, visibleJson);
+    const embFilterSql = visibleJson !== null ? " AND ec.entity_type = 'document' AND ec.entity_id IN (SELECT value FROM json_each(?))" : "";
+    const embRow = this.ctx.sqlite
+      .query<{ indexedCount: number; embBytes: number }, Array<string>>(
+        `SELECT COUNT(DISTINCT ec.entity_type || ':' || ec.entity_id) AS indexedCount, COALESCE(SUM(length(ce.vector_blob)), 0) AS embBytes
+         FROM chunk_embeddings ce INNER JOIN entity_chunks ec ON ce.chunk_id = ec.id
+         WHERE ce.workspace_id = ? AND ec.trashed_at IS NULL${embFilterSql}`,
+      )
+      .get(...docTotals.docParams);
 
-      return {
-        articleCount,
-        outlineCount,
-        clipCount,
-        totalDocumentCount,
-        trashedDocumentCount,
-        indexedCount,
-        attachmentCount,
-        attachmentBytes,
-        contentBytes,
-        totalUsedBytes,
-        quotaLimitBytes,
-        usedRatio,
-        remainingPercent,
-        buckets: [
-          { key: "articles", count: articleCount, bytes: articleBytes },
-          { key: "outlines", count: outlineCount, bytes: outlineBytes },
-          { key: "clips", count: clipCount, bytes: clipBytes },
-          { key: "embeddings", count: indexedCount, bytes: embeddingBytes },
-          { key: "attachments", count: attachmentCount, bytes: attachmentBytes },
-        ],
-      };
+    const attRow = visibleJson === null
+      ? this.ctx.sqlite.query<{ attCount: number; attBytes: number }, [string]>(
+          `SELECT COUNT(*) AS attCount, COALESCE(SUM(byte_size), 0) AS attBytes FROM attachments WHERE workspace_id = ?`,
+        ).get(workspaceId)
+      : this.ctx.sqlite.query<{ attCount: number; attBytes: number }, [string, string, string]>(
+          `SELECT COUNT(*) AS attCount, COALESCE(SUM(a.byte_size), 0) AS attBytes FROM attachments a
+           WHERE a.workspace_id = ? AND a.id IN (
+             SELECT DISTINCT ea.attachment_id FROM entity_attachments ea
+             WHERE ea.workspace_id = ? AND ea.deleted_at IS NULL AND ea.entity_type = 'document'
+               AND ea.entity_id IN (SELECT value FROM json_each(?)))`,
+        ).get(workspaceId, workspaceId, visibleJson);
+
+    return buildStorageBucketsResponse({
+      articleCount: docTotals.articleCount,
+      outlineCount: docTotals.outlineCount,
+      clipCount: docTotals.clipCount,
+      trashedDocumentCount: docTotals.trashedDocumentCount,
+      indexedCount: Number(embRow?.indexedCount ?? 0),
+      attachmentCount: Number(attRow?.attCount ?? 0),
+      articleBytes: docTotals.articleBytes,
+      outlineBytes: docTotals.outlineBytes,
+      clipBytes: docTotals.clipBytes,
+      embeddingBytes: Number(embRow?.embBytes ?? 0),
+      attachmentBytes: Number(attRow?.attBytes ?? 0),
+      quotaLimitBytes,
     });
   }
 
   getWorkspaceSummaryDocuments(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     filter?: WorkspaceSummaryDocFilter,
   ): Promise<readonly WorkspaceSummaryDocRow[]> {
     return syncToPromise(() => {
       const whereClauses: string[] = [
         "d.workspace_id = ?",
         "d.trashed_at IS NULL",
-        "d.visibility = 'user'",
       ];
       const params: Array<string | number> = [workspaceId];
 
-      if (
-        !buildSqlDocumentScopePushdown(whereClauses, params, filter, {
-          docIdExpr: "d.id",
+      const scopeOk = buildSqlEntityScopePushdown(
+        whereClauses,
+        params,
+        ["document"],
+        {
+          spaceIds: filter?.spaceIds,
+          entitySubtypes: filter?.entitySubtypes,
+          allowedEntityTypes: filter?.allowedEntityTypes,
+          tagAllowlist: filter?.tagAllowlist,
+        },
+        {
+          workspaceIdExpr: "d.workspace_id",
+          entityIdExpr: "d.id",
           spaceIdCol: "d.space_id",
-          kindCol: "d.kind",
-        })
-      ) {
-        return [];
-      }
+          fixedEntityType: "document",
+          entitySubtypeCol: "d.kind",
+          visibilityCol: "d.visibility",
+        },
+      );
+      if (!scopeOk) return [];
 
       const rows = this.ctx.sqlite
         .query<{
@@ -218,8 +216,6 @@ export class SqliteStorageStatsRepo implements StorageStatsRepo {
           unreadAgentUpdate: number;
           tagsJson: string;
           nodeCount: number;
-          openTaskCount: number;
-          completedTaskCount: number;
         }, Array<string | number>>(
           `SELECT
              d.id AS id,
@@ -228,25 +224,17 @@ export class SqliteStorageStatsRepo implements StorageStatsRepo {
              d.daily_date AS dailyDate,
              d.unread_agent_update AS unreadAgentUpdate,
              COALESCE((
-               SELECT json_group_array(dt.tag)
-               FROM document_tags dt
-               WHERE dt.document_id = d.id
+               SELECT json_group_array(et.tag_key)
+               FROM entity_tags et
+               WHERE et.workspace_id = d.workspace_id
+                 AND et.entity_type = 'document'
+                 AND et.entity_id = d.id
+                 AND et.deleted_at IS NULL
              ), '[]') AS tagsJson,
-             -- Correlated, document-scoped aggregates over idx_outline_nodes_doc_order.
-             -- The previous global derived table aggregated every outline node of every workspace
-             -- before the outer join discarded them (cross-tenant cost on every dashboard load).
              COALESCE((
                SELECT COUNT(*) FROM outline_nodes n
                WHERE n.document_id = d.id AND n.deleted_at IS NULL
-             ), 0) AS nodeCount,
-             COALESCE((
-               SELECT COUNT(*) FROM outline_nodes n
-               WHERE n.document_id = d.id AND n.deleted_at IS NULL AND n.checked = 0
-             ), 0) AS openTaskCount,
-             COALESCE((
-               SELECT COUNT(*) FROM outline_nodes n
-               WHERE n.document_id = d.id AND n.deleted_at IS NULL AND n.checked = 1
-             ), 0) AS completedTaskCount
+             ), 0) AS nodeCount
            FROM documents d
            WHERE ${whereClauses.join(" AND ")}`,
         )
@@ -260,25 +248,25 @@ export class SqliteStorageStatsRepo implements StorageStatsRepo {
         unreadAgentUpdate: Boolean(row.unreadAgentUpdate),
         tags: parseJsonWithSchema(row.tagsJson, stringArraySchema, []),
         nodeCount: Number(row.nodeCount ?? 0),
-        openTaskCount: Number(row.openTaskCount ?? 0),
-        completedTaskCount: Number(row.completedTaskCount ?? 0),
       }));
     });
   }
 
-  getWorkspaceAttentionItems(workspaceId: string): Promise<readonly WorkspaceAttentionItemRow[]> {
+  getWorkspaceAttentionItems(workspaceId: WorkspaceId): Promise<readonly WorkspaceAttentionItemRow[]> {
     return syncToPromise(() => {
       const rows = this.ctx.sqlite
         .query<{
           itemType: "binding" | "briefing";
-          documentId: string | null;
+          targetType: EntityType | null;
+          targetId: string | null;
           status: string;
           unreadResult: number;
           hasPendingApproval: number;
         }, [string, string]>(
           `SELECT
              'binding' AS itemType,
-             document_id AS documentId,
+             target_type AS targetType,
+             target_id AS targetId,
              status,
              unread_result AS unreadResult,
              CASE
@@ -292,7 +280,8 @@ export class SqliteStorageStatsRepo implements StorageStatsRepo {
            UNION ALL
            SELECT
              'briefing' AS itemType,
-             document_id AS documentId,
+             CASE WHEN document_id IS NOT NULL THEN 'document' ELSE NULL END AS targetType,
+             document_id AS targetId,
              status,
              0 AS unreadResult,
              0 AS hasPendingApproval
@@ -303,11 +292,62 @@ export class SqliteStorageStatsRepo implements StorageStatsRepo {
 
       return rows.map((row) => ({
         itemType: row.itemType,
-        documentId: row.documentId ? asDocumentId(row.documentId) : null,
+        target:
+          row.targetType && row.targetId
+            ? { entityType: row.targetType, entityId: row.targetId }
+            : null,
         status: row.status,
         unreadResult: Boolean(row.unreadResult),
         hasPendingApproval: Boolean(row.hasPendingApproval),
       }));
     });
   }
+
+  countOpenTasksByWorkspace(
+    workspaceId: WorkspaceId,
+    filter?: {
+      readonly spaceIds?: readonly string[] | undefined;
+      readonly tagAllowlist?: readonly string[] | undefined;
+    },
+  ): Promise<number> {
+    return syncToPromise(() => {
+      const whereClauses: string[] = [
+        "t.workspace_id = ?",
+        "t.trashed_at IS NULL",
+        "ws.category IN ('triage', 'backlog', 'unstarted', 'started')",
+      ];
+      const params: Array<string | number> = [workspaceId];
+
+      const scopeOk = buildSqlEntityScopePushdown(
+        whereClauses,
+        params,
+        ["task"],
+        {
+          spaceIds: filter?.spaceIds,
+          tagAllowlist: filter?.tagAllowlist,
+        },
+        {
+          workspaceIdExpr: "t.workspace_id",
+          entityIdExpr: "t.id",
+          spaceIdCol: "t.space_id",
+          fixedEntityType: "task",
+        },
+      );
+      if (!scopeOk) return 0;
+
+      const row = this.ctx.sqlite
+        .query<{ cnt: number }, Array<string | number>>(
+          `SELECT COUNT(*) AS cnt
+           FROM tasks t
+           INNER JOIN workflow_states ws ON ws.id = t.status_id
+           WHERE ${whereClauses.join(" AND ")}`,
+        )
+        .get(...params);
+      return Number(row?.cnt ?? 0);
+    });
+  }
+}
+
+export function createSqliteStorageStatsRepo(ctx: SqliteRepoContext): StorageStatsRepo {
+  return new SqliteStorageStatsRepo(ctx);
 }

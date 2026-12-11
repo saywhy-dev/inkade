@@ -9,6 +9,7 @@ import type {
   DocumentRecord,
   DocumentSummary,
   DocumentVisibility,
+  EntityTypePattern,
   ExecutionMode,
   SpaceId,
   UpdateDocumentInput,
@@ -20,12 +21,14 @@ export interface ListDocumentsOptions {
   readonly spaceId?: SpaceId | undefined;
   readonly spaceIds?: readonly SpaceId[] | undefined;
   readonly kind?: DocumentKind | undefined;
-  readonly allowedKinds?: readonly DocumentKind[] | undefined;
+  readonly entitySubtypes?: readonly DocumentKind[] | undefined;
+  readonly allowedEntityTypes?: readonly EntityTypePattern[] | undefined;
   readonly visibility?: DocumentVisibility | undefined;
   readonly tag?: string | undefined;
   /** Matches documents carrying any of these tags. */
   readonly tags?: readonly string[] | undefined;
   readonly tagAllowlist?: readonly string[] | undefined;
+  readonly allowedTrustTiers?: readonly ContentTrustTier[] | undefined;
   readonly pinnedOnly?: boolean | undefined;
   /** Only trashed documents, newest trash first. Overrides `includeTrashed`. */
   readonly trashedOnly?: boolean | undefined;
@@ -42,7 +45,8 @@ export interface ListDocumentsOptions {
 export interface FindDocumentBySourceUrlOptions {
   readonly kind?: DocumentKind | undefined;
   readonly spaceIds?: readonly SpaceId[] | undefined;
-  readonly allowedKinds?: readonly DocumentKind[] | undefined;
+  readonly entitySubtypes?: readonly DocumentKind[] | undefined;
+  readonly allowedEntityTypes?: readonly EntityTypePattern[] | undefined;
   readonly tagAllowlist?: readonly string[] | undefined;
   readonly includeTrashed?: boolean | undefined;
   readonly includeSystem?: boolean | undefined;
@@ -52,7 +56,8 @@ export interface FindDocumentBySourceUrlOptions {
 export interface ListInboxCandidateDocumentsOptions {
   readonly inboxSpaceId?: SpaceId | undefined;
   readonly spaceIds?: readonly SpaceId[] | undefined;
-  readonly allowedKinds?: readonly DocumentKind[] | undefined;
+  readonly entitySubtypes?: readonly DocumentKind[] | undefined;
+  readonly allowedEntityTypes?: readonly EntityTypePattern[] | undefined;
   readonly tagAllowlist?: readonly string[] | undefined;
   readonly includeRead?: boolean | undefined;
   readonly limit?: number | null | undefined;
@@ -74,6 +79,9 @@ export interface UpdateDocumentOptions {
   readonly actorType?: ActorType | undefined;
   readonly actorId?: UserId | ApiTokenId | string | null | undefined;
   readonly trustTier?: ContentTrustTier | undefined;
+  readonly ownerAttestedAt?: string | null | undefined;
+  readonly ownerAttestedBy?: UserId | null | undefined;
+  readonly ownerAttestedHash?: string | null | undefined;
   readonly batchId?: AuditBatchId | null | undefined;
   readonly executionMode?: ExecutionMode | undefined;
   readonly skipRevision?: boolean | undefined;
@@ -119,6 +127,16 @@ export interface DocumentRepo {
     input: UpdateDocumentInput,
     options?: UpdateDocumentOptions,
   ): Promise<DocumentRecord>;
+  attestDocumentOwner(
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
+    input: {
+      readonly attestedBy: UserId;
+      readonly attestedHash: string;
+      readonly attestedAt?: string | undefined;
+      readonly expectedVersion?: number | undefined;
+    },
+  ): Promise<DocumentRecord>;
   trashDocument(workspaceId: WorkspaceId, documentId: DocumentId): Promise<DocumentRecord>;
   restoreDocument(workspaceId: WorkspaceId, documentId: DocumentId): Promise<DocumentRecord>;
   hardDeleteDocument(workspaceId: WorkspaceId, documentId: DocumentId): Promise<void>;
@@ -128,5 +146,9 @@ export interface DocumentRepo {
     documentId: DocumentId,
     unread: boolean,
   ): Promise<DocumentRecord>;
-  addDocumentTags(documentId: string, extraTags: readonly string[]): Promise<readonly string[]>;
+  addDocumentTags(
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
+    extraTags: readonly string[],
+  ): Promise<readonly string[]>;
 }

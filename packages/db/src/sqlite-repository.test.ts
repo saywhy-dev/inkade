@@ -131,8 +131,8 @@ describe("Narrow SQLite Repositories", () => {
       expect(resolvedDocId).toBe(daily.id);
 
       const binding = await repos.threadBinding.upsertThreadBinding(workspace.id, {
-        documentId: daily.id,
-        nodeId: n1.id,
+        target: { entityType: "outline_node", entityId: n1.id },
+        spaceId: DEFAULT_SPACE_IDS.daily,
         adeKind: "bb",
         externalThreadId: "thr_hono_123",
         title: "Hono MCP streaming investigation",
@@ -147,7 +147,8 @@ describe("Narrow SQLite Repositories", () => {
       expect(moved.parentNodeId).toBe(n2.id);
 
       const bindingsForNode = await repos.threadBinding.listThreadBindings(workspace.id, {
-        nodeId: n1.id,
+        targetType: "outline_node",
+        targetId: n1.id,
       });
       expect(bindingsForNode).toHaveLength(1);
       expect(bindingsForNode[0]?.id).toBe(binding.id);
@@ -225,7 +226,7 @@ describe("Narrow SQLite Repositories", () => {
       const article = await repos.document.createDocument(
         workspace.id,
         {
-          spaceId: DEFAULT_SPACE_IDS.research,
+          spaceId: DEFAULT_SPACE_IDS.daily,
           kind: "article",
           title: "MCP Security Model",
           contentMarkdown: "# MCP Security Model\n\n## Overview\n\nInitial overview.\n",
@@ -238,10 +239,10 @@ describe("Narrow SQLite Repositories", () => {
       expect(article.unreadAgentUpdate).toBe(true);
       expect(article.version).toBe(1);
 
-      const backlinks = await repos.revisionLink.listBacklinks(workspace.id, article.id);
+      const backlinks = await repos.entityLink.listBacklinks(workspace.id, "document", article.id);
       expect(backlinks).toHaveLength(1);
-      expect(backlinks[0]?.sourceDocumentId).toBe(daily.id);
-      expect(backlinks[0]?.sourceNodeId).toBe(refNode.id);
+      expect(backlinks[0]?.srcType).toBe("outline_node");
+      expect(backlinks[0]?.srcId).toBe(refNode.id);
 
       const patchedMarkdown = patchMarkdownSection(
         article.contentMarkdown,
@@ -272,7 +273,7 @@ describe("Narrow SQLite Repositories", () => {
       }
       expect(versionRejected).toBe(true);
 
-      const revisions = await repos.revisionLink.listRevisions(article.id);
+      const revisions = await repos.revision.listRevisions(article.id);
       expect(revisions.map((r) => r.version)).toEqual([2, 1]);
       const diff = computeRevisionDiff(
         revisions[1]?.contentMarkdown ?? "",
@@ -284,13 +285,14 @@ describe("Narrow SQLite Repositories", () => {
       expect(acked.unreadAgentUpdate).toBe(false);
 
       const searchHits = await repos.searchFts.searchFts(workspace.id, 'C++ "foo-bar"');
-      expect(searchHits.some((h) => h.nodeId === refNode.id)).toBe(true);
+      expect(searchHits.some((h) => h.entityId === refNode.id)).toBe(true);
 
       const filteredHits = await repos.searchFts.searchFts(workspace.id, "enforces", {
-        spaceIds: [DEFAULT_SPACE_IDS.research],
-        kind: "article",
+        spaceIds: [DEFAULT_SPACE_IDS.daily],
+        entityType: "document",
+        entitySubtype: "article",
       });
-      expect(filteredHits.some((h) => h.documentId === article.id)).toBe(true);
+      expect(filteredHits.some((h) => h.entityId === article.id)).toBe(true);
 
       await repos.document.trashDocument(workspace.id, article.id);
       expect(await repos.searchFts.searchFts(workspace.id, "enforces")).toHaveLength(0);
@@ -346,9 +348,9 @@ describe("Narrow SQLite Repositories", () => {
       expect((await repos.tokenRule.getApiTokenById(workspace.id, createdToken.id))?.revokedAt).not.toBeNull();
 
       const binding = await repos.threadBinding.upsertThreadBinding(workspace.id, {
-        documentId: article.id,
-        nodeId: null,
-        selectionAnchor: {
+        target: { entityType: "document", entityId: article.id },
+        spaceId: DEFAULT_SPACE_IDS.research,
+        anchor: {
           quote: "Adopt cosscom/ui Base UI components.",
           headingSlug: "ui-design-notes",
           startOffset: 18,
@@ -373,7 +375,7 @@ describe("Narrow SQLite Repositories", () => {
           { id: asSteeringNoteId("str_1"), text: "Preserve subtasks", mode: "queued", createdAt: ts, deliveredAt: null },
         ],
       });
-      expect(binding.selectionAnchor?.quote).toBe("Adopt cosscom/ui Base UI components.");
+      expect(binding.anchor?.quote).toBe("Adopt cosscom/ui Base UI components.");
       expect(binding.progressSteps).toHaveLength(1);
       expect(binding.pendingApproval?.action).toBe("Modify outline item");
 
@@ -401,7 +403,8 @@ describe("Narrow SQLite Repositories", () => {
         action: "update_outline_node",
         resource: "mcp:update_outline_node",
         spaceId: DEFAULT_SPACE_IDS.research,
-        documentId: article.id,
+        entityType: "document",
+        entityId: article.id,
         decision: "allowed",
         diffPreview: { oldSnippet: "old", newSnippet: "new" },
         reversible: true,
@@ -416,25 +419,41 @@ describe("Narrow SQLite Repositories", () => {
         tags: ["clip"],
         pinned: false,
       });
-      await repos.attachment.createAttachment(workspace.id, {
-        documentId: clip.id,
+      const att = await repos.attachment.createAttachment(workspace.id, {
         filename: "img.png",
         mimeType: "image/png",
         byteSize: 2048,
         sha256: "abc",
         storageKey: "ws_default/att_1",
       });
-      const chunkRows = await repos.ragIndex.replaceDocumentChunks(workspace.id, clip.id, [
-        {
-          chunkIndex: 0,
-          headingPath: null,
-          nodeId: null,
-          tokenCount: 3,
-          snippet: "Clipped content body",
-          contentText: "Clipped content body",
-          contentHash: "hash_1",
-        },
-      ]);
+      await repos.entityAttachment.bindEntityAttachment(workspace.id, {
+        spaceId: DEFAULT_SPACE_IDS.inbox,
+        entityType: "document",
+        entityId: clip.id,
+        attachmentId: att.id,
+        role: "inline",
+      });
+      const chunkRows = await repos.ragIndex.replaceEntityChunks(
+        workspace.id,
+        DEFAULT_SPACE_IDS.inbox,
+        { entityType: "document", entityId: clip.id },
+        [
+          {
+            entityType: "document",
+            entityId: clip.id,
+            scopeRootType: "document",
+            scopeRootId: clip.id,
+            trustTier: "owner_authored",
+            chunkIndex: 0,
+            headingPath: null,
+            nodeId: null,
+            tokenCount: 3,
+            snippet: "Clipped content body",
+            contentText: "Clipped content body",
+            contentHash: "hash_1",
+          },
+        ],
+      );
       await repos.ragIndex.upsertChunkEmbeddings(workspace.id, [
         {
           chunkId: chunkRows[0]!.id,
@@ -520,7 +539,12 @@ describe("Narrow SQLite Repositories", () => {
             version, pinned, unread_agent_update, last_edited_by_type, created_at, updated_at
           ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 1, 0, 0, 'human', ?, ?)`,
         );
-        const tagStmt = sqlite.query("INSERT INTO document_tags (document_id, tag) VALUES (?, ?)");
+        const rootStmt = sqlite.query(
+          "INSERT INTO entity_roots (entity_type, entity_id, workspace_id, space_id) VALUES ('document', ?, ?, ?)",
+        );
+        const tagStmt = sqlite.query(
+          "INSERT INTO entity_tags (id, workspace_id, space_id, entity_type, entity_id, tag_key, created_at) VALUES (?, ?, ?, 'document', ?, ?, ?)",
+        );
         for (let i = 0; i < 1150; i++) {
           const id = asDocumentId(`doc_bulk_${i.toString().padStart(4, "0")}`);
           const spaceId = i % 2 === 0 ? DEFAULT_SPACE_IDS.research : DEFAULT_SPACE_IDS.projects;
@@ -538,7 +562,8 @@ describe("Narrow SQLite Repositories", () => {
             `2026-11-${String(10 + (i % 15)).padStart(2, "0")}T00:${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}.000Z`,
             ts,
           );
-          tagStmt.run(id, i % 5 === 0 ? "priority-tag" : "general-tag");
+          rootStmt.run(id, workspace.id, spaceId);
+          tagStmt.run(`etg_bulk_${i}`, workspace.id, spaceId, id, i % 5 === 0 ? "priority-tag" : "general-tag", ts);
         }
         return Promise.resolve();
       });
@@ -554,7 +579,7 @@ describe("Narrow SQLite Repositories", () => {
 
       const scopedAll = await repos.document.listDocumentSummaries(workspace.id, {
         spaceIds: [DEFAULT_SPACE_IDS.research],
-        allowedKinds: ["article"],
+        kind: "article",
         tagAllowlist: ["priority-tag"],
         limit: null,
       });
@@ -594,7 +619,7 @@ describe("Narrow SQLite Repositories", () => {
           name: "System Internal",
           slug: "system",
         },
-        { id: "_system" },
+        { id: asSpaceId("_system") },
       );
       const sysSpaceDoc = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
         spaceId: asSpaceId("_system"),
@@ -673,13 +698,13 @@ describe("Narrow SQLite Repositories", () => {
     );
   });
 
-  test("updates document_tasks incrementally on single outline node edits without deleting untouched sibling rows", async () => {
+  test("keeps outline checklist nodes strictly isolated from first-class tasks table", async () => {
     await withTestDb(
       async ({ sqlite, repos }) => {
       const outlineDoc = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
         spaceId: DEFAULT_SPACE_IDS.research,
         kind: "outline",
-        title: "Incremental Task Sync Spec",
+        title: "Pure Checklist Isolation Spec",
         contentMarkdown: "",
         tags: [],
         pinned: false,
@@ -687,47 +712,34 @@ describe("Narrow SQLite Repositories", () => {
       const nodeA = await repos.outline.createOutlineNode(DEFAULT_WORKSPACE_ID, {
         documentId: outlineDoc.id,
         parentNodeId: null,
-        contentMarkdown: "Task Alpha",
+        contentMarkdown: "Local checklist Alpha",
         checked: false,
       });
       const nodeB = await repos.outline.createOutlineNode(DEFAULT_WORKSPACE_ID, {
         documentId: outlineDoc.id,
         parentNodeId: null,
-        contentMarkdown: "Task Beta",
+        contentMarkdown: "Local checklist Beta",
         checked: false,
       });
 
-      const rowsBefore = sqlite
-        .query<{ id: string; rowid: number; updated_at: string; title: string }, [string]>(
-          "SELECT id, rowid, updated_at, title FROM document_tasks WHERE doc_id = ? ORDER BY id",
-        )
-        .all(outlineDoc.id);
-      expect(rowsBefore).toHaveLength(2);
-      const betaBefore = rowsBefore.find((r) => r.id === nodeB.id);
-      expect(betaBefore).toBeDefined();
+      const tasksCountBefore = sqlite.query<{ cnt: number }, []>("SELECT COUNT(*) AS cnt FROM tasks").get()?.cnt;
+      expect(tasksCountBefore).toBe(0);
 
       const futureTs = "2099-01-01T00:00:00.000Z";
-      await repos.outline.updateOutlineNode(
+      const updated = await repos.outline.updateOutlineNode(
         DEFAULT_WORKSPACE_ID,
         outlineDoc.id,
         nodeA.id,
-        { contentMarkdown: "Task Alpha Edited", checked: true },
+        { contentMarkdown: "Local checklist Alpha Edited", checked: true },
         { timestamp: futureTs },
       );
+      expect(updated.checked).toBe(true);
+      expect(updated.updatedAt).toBe(futureTs);
 
-      const rowsAfter = sqlite
-        .query<{ id: string; rowid: number; updated_at: string; title: string }, [string]>(
-          "SELECT id, rowid, updated_at, title FROM document_tasks WHERE doc_id = ? ORDER BY id",
-        )
-        .all(outlineDoc.id);
-      expect(rowsAfter).toHaveLength(2);
-      const alphaAfter = rowsAfter.find((r) => r.id === nodeA.id);
-      const betaAfter = rowsAfter.find((r) => r.id === nodeB.id);
-      expect(alphaAfter?.title).toBe("Task Alpha Edited");
-      expect(alphaAfter?.updated_at).toBe(futureTs);
-      expect(betaAfter?.rowid).toBe(betaBefore!.rowid);
-      expect(betaAfter?.updated_at).toBe(betaBefore!.updated_at);
-      expect(betaAfter?.title).toBe("Task Beta");
+      const tasksCountAfter = sqlite.query<{ cnt: number }, []>("SELECT COUNT(*) AS cnt FROM tasks").get()?.cnt;
+      expect(tasksCountAfter).toBe(0);
+      const nodes = await repos.outline.listOutlineNodes(outlineDoc.id);
+      expect(nodes.find((n) => n.id === nodeB.id)?.contentMarkdown).toBe("Local checklist Beta");
       },
       { dailyDate: "2026-11-24" },
     );

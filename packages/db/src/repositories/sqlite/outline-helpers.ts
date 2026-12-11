@@ -1,5 +1,7 @@
 import { and, asc, eq, isNull } from "drizzle-orm";
 import {
+  asSpaceId,
+  asWorkspaceId,
   createId,
   createOrderKeyBetween,
   extractInlineTags,
@@ -8,13 +10,24 @@ import {
   isValidOrderKey,
   type ActorType,
   type AuditBatchId,
+  type EntityRef,
   type ExecutionMode,
   type OutlineNode,
   type OutlineNodeId,
   type ThreadBindingId,
 } from "@inkade/core";
-import type { TaskPriority, TaskRecurrenceRule, TaskScheduleSlot } from "@inkade/core";
 import { documents, outlineNodes } from "../../schema/sqlite.ts";
+import { registerEntityRootSync } from "./entity-root.repo.ts";
+import {
+  addEntityTagsSync,
+  nowIso,
+  syncOutgoingEntityLinksSync,
+  upsertSearchIndexAndFtsSync,
+  type SqliteRepoContext,
+} from "./helpers/index.ts";
+import { mapOutlineNodeRow } from "./mappers/documents.ts";
+import { recordOutlinePostMutationRevisionSync } from "./revision-helpers.ts";
+import { recordSyncChangeSync } from "./sync-tracker.ts";
 
 export interface ResolveOrderKeyOptions {
   readonly excludeNodeId?: string | undefined;
@@ -37,18 +50,8 @@ export interface InsertOutlineNodeRowInput {
   readonly authorType: "human" | "agent";
   readonly authorId: string | null;
   readonly sourceBindingId: ThreadBindingId | string | null;
-  readonly sourceDocId?: string | null | undefined;
-  readonly sourceHighlightId?: string | null | undefined;
   readonly mirrorOfNodeId: string | null;
-  readonly priority?: TaskPriority | null | undefined;
-  readonly scheduledDate?: string | null | undefined;
-  readonly scheduledSlot?: TaskScheduleSlot | null | undefined;
-  readonly scheduledStartMin?: number | null | undefined;
-  readonly dueDate?: string | null | undefined;
-  readonly durationMin?: number | null | undefined;
-  readonly recurrenceRule?: TaskRecurrenceRule | null | undefined;
-  readonly completedAt?: string | null | undefined;
-  readonly spawnedNextNodeId?: string | null | undefined;
+  readonly embeddedEntity?: EntityRef | null | undefined;
   readonly ts?: string | undefined;
 }
 
@@ -60,35 +63,11 @@ export interface UpdateOutlineNodeRowPatch {
   readonly checked?: boolean | null | undefined;
   readonly collapsed?: boolean | undefined;
   readonly sourceBindingId?: ThreadBindingId | string | null | undefined;
-  readonly sourceDocId?: string | null | undefined;
-  readonly sourceHighlightId?: string | null | undefined;
   readonly mirrorOfNodeId?: string | null | undefined;
   readonly rolledOverToDocId?: string | null | undefined;
-  readonly priority?: TaskPriority | null | undefined;
-  readonly scheduledDate?: string | null | undefined;
-  readonly scheduledSlot?: TaskScheduleSlot | null | undefined;
-  readonly scheduledStartMin?: number | null | undefined;
-  readonly dueDate?: string | null | undefined;
-  readonly durationMin?: number | null | undefined;
-  readonly recurrenceRule?: TaskRecurrenceRule | null | undefined;
-  readonly completedAt?: string | null | undefined;
-  readonly spawnedNextNodeId?: string | null | undefined;
+  readonly embeddedEntity?: EntityRef | null | undefined;
   readonly updatedAt: string;
 }
-import {
-  addDocumentTagsSync,
-  nowIso,
-  syncOutgoingLinksSync,
-  upsertFtsEntrySync,
-  type SqliteRepoContext,
-} from "./helpers.ts";
-import { mapOutlineNodeRow } from "./mappers/index.ts";
-import { recordOutlinePostMutationRevisionSync } from "./revision-helpers.ts";
-import { recordSyncChangeSync } from "./sync-tracker.ts";
-import {
-  updateDocumentTasksMetadataSync,
-  upsertOutlineNodeTaskSync,
-} from "./task-sync-helpers.ts";
 
 export function syncOutlineNodeContentEffectsSync(
   ctx: SqliteRepoContext,
@@ -103,29 +82,41 @@ export function syncOutlineNodeContentEffectsSync(
   },
 ): void {
   const combined = [params.contentMarkdown, params.noteMarkdown].filter(Boolean).join("\n");
-  syncOutgoingLinksSync(
-    ctx.sqlite,
-    ctx.db,
-    params.workspaceId,
-    params.doc.id,
-    params.nodeId,
-    combined,
-  );
+  registerEntityRootSync(ctx.db, {
+    workspaceId: asWorkspaceId(params.workspaceId),
+    entityType: "outline_node",
+    entityId: params.nodeId,
+    spaceId: asSpaceId(params.doc.spaceId),
+    trashedAt: params.doc.trashedAt,
+  });
+  syncOutgoingEntityLinksSync(ctx.sqlite, ctx.db, {
+    workspaceId: params.workspaceId,
+    srcType: "outline_node",
+    srcId: params.nodeId,
+    srcSpaceId: params.doc.spaceId,
+    markdown: combined,
+  });
   const tags = extractInlineTags(combined);
   if (tags.length > 0) {
-    const updatedTags = addDocumentTagsSync(ctx.sqlite, ctx.db, params.doc.id, tags);
-    updateDocumentTasksMetadataSync(ctx, params.doc.id, {
-      tagsJson: JSON.stringify(updatedTags),
+    addEntityTagsSync(ctx.db, {
+      workspaceId: params.workspaceId,
+      spaceId: params.doc.spaceId,
+      entityType: "document",
+      entityId: params.doc.id,
+      tags,
     });
   }
-  upsertFtsEntrySync(ctx.sqlite, {
+  upsertSearchIndexAndFtsSync(ctx.sqlite, {
     entityKey: `nod:${params.nodeId}`,
     workspaceId: params.workspaceId,
     entityType: "outline_node",
-    documentId: params.doc.id,
-    nodeId: params.nodeId,
+    entitySubtype: params.doc.kind,
+    entityId: params.nodeId,
+    scopeRootId: params.doc.id,
     spaceId: params.doc.spaceId,
-    kind: params.doc.kind,
+    trustTier: params.doc.trustTier,
+    trashedAt: params.doc.trashedAt,
+    updatedAt: params.doc.updatedAt,
     title: params.doc.title,
     body: [params.contentText, params.noteText].filter(Boolean).join(" "),
   });
@@ -298,39 +289,32 @@ export function insertOutlineNodeRowSync(
     authorType: input.authorType,
     authorId: input.authorId,
     sourceBindingId: input.sourceBindingId,
-    sourceDocId: input.sourceDocId ?? null,
-    sourceHighlightId: input.sourceHighlightId ?? null,
     mirrorOfNodeId: input.mirrorOfNodeId,
     rolledOverToDocId: null,
-    taskPriority: input.priority ?? null,
-    taskScheduledDate: input.scheduledDate ?? null,
-    taskScheduledSlot: input.scheduledSlot ?? null,
-    taskScheduledStartMin: input.scheduledStartMin ?? null,
-    taskDueDate: input.dueDate ?? null,
-    taskDurationMin: input.durationMin ?? null,
-    taskRecurrenceRule: input.recurrenceRule ?? null,
-    taskCompletedAt: input.completedAt ?? null,
-    taskSpawnedNextNodeId: input.spawnedNextNodeId ?? null,
+    embeddedEntityType: input.embeddedEntity?.entityType ?? null,
+    embeddedEntityId: input.embeddedEntity?.entityId ?? null,
     createdAt: ts,
     updatedAt: ts,
     deletedAt: null,
   };
   ctx.db.insert(outlineNodes).values(row).run();
-  if (input.checked !== null) {
-    const docRow = ctx.db
-      .select({
-        id: documents.id,
-        workspaceId: documents.workspaceId,
-        spaceId: documents.spaceId,
-        visibility: documents.visibility,
-        trashedAt: documents.trashedAt,
-      })
-      .from(documents)
-      .where(eq(documents.id, input.documentId))
-      .get();
-    if (docRow) {
-      upsertOutlineNodeTaskSync(ctx, docRow.workspaceId, docRow, row);
-    }
+  const docMeta = ctx.db
+    .select({
+      workspaceId: documents.workspaceId,
+      spaceId: documents.spaceId,
+      trashedAt: documents.trashedAt,
+    })
+    .from(documents)
+    .where(eq(documents.id, input.documentId))
+    .get();
+  if (docMeta) {
+    registerEntityRootSync(ctx.db, {
+      workspaceId: asWorkspaceId(docMeta.workspaceId),
+      entityType: "outline_node",
+      entityId: row.id,
+      spaceId: asSpaceId(docMeta.spaceId),
+      trashedAt: docMeta.trashedAt,
+    });
   }
   return mapOutlineNodeRow(row);
 }
@@ -341,6 +325,13 @@ export function updateOutlineNodeRowSync(
   nodeId: string,
   patch: UpdateOutlineNodeRowPatch,
 ): OutlineNode {
+  const embeddedPatch =
+    patch.embeddedEntity !== undefined
+      ? {
+          embeddedEntityType: patch.embeddedEntity?.entityType ?? null,
+          embeddedEntityId: patch.embeddedEntity?.entityId ?? null,
+        }
+      : {};
   ctx.db
     .update(outlineNodes)
     .set({
@@ -351,39 +342,14 @@ export function updateOutlineNodeRowSync(
       ...(patch.checked !== undefined ? { checked: patch.checked } : {}),
       ...(patch.collapsed !== undefined ? { collapsed: patch.collapsed } : {}),
       ...(patch.sourceBindingId !== undefined ? { sourceBindingId: patch.sourceBindingId } : {}),
-      ...(patch.sourceDocId !== undefined ? { sourceDocId: patch.sourceDocId } : {}),
-      ...(patch.sourceHighlightId !== undefined ? { sourceHighlightId: patch.sourceHighlightId } : {}),
       ...(patch.mirrorOfNodeId !== undefined ? { mirrorOfNodeId: patch.mirrorOfNodeId } : {}),
       ...(patch.rolledOverToDocId !== undefined ? { rolledOverToDocId: patch.rolledOverToDocId } : {}),
-      ...(patch.priority !== undefined ? { taskPriority: patch.priority } : {}),
-      ...(patch.scheduledDate !== undefined ? { taskScheduledDate: patch.scheduledDate } : {}),
-      ...(patch.scheduledSlot !== undefined ? { taskScheduledSlot: patch.scheduledSlot } : {}),
-      ...(patch.scheduledStartMin !== undefined ? { taskScheduledStartMin: patch.scheduledStartMin } : {}),
-      ...(patch.dueDate !== undefined ? { taskDueDate: patch.dueDate } : {}),
-      ...(patch.durationMin !== undefined ? { taskDurationMin: patch.durationMin } : {}),
-      ...(patch.recurrenceRule !== undefined ? { taskRecurrenceRule: patch.recurrenceRule } : {}),
-      ...(patch.completedAt !== undefined ? { taskCompletedAt: patch.completedAt } : {}),
-      ...(patch.spawnedNextNodeId !== undefined ? { taskSpawnedNextNodeId: patch.spawnedNextNodeId } : {}),
+      ...embeddedPatch,
       updatedAt: patch.updatedAt,
     })
     .where(and(eq(outlineNodes.documentId, documentId), eq(outlineNodes.id, nodeId)))
     .run();
-  const updatedRow = requireActiveNodeSync(ctx, documentId, nodeId);
-  const docRow = ctx.db
-    .select({
-      id: documents.id,
-      workspaceId: documents.workspaceId,
-      spaceId: documents.spaceId,
-      visibility: documents.visibility,
-      trashedAt: documents.trashedAt,
-    })
-    .from(documents)
-    .where(eq(documents.id, documentId))
-    .get();
-  if (docRow) {
-    upsertOutlineNodeTaskSync(ctx, docRow.workspaceId, docRow, updatedRow);
-  }
-  return mapOutlineNodeRow(updatedRow);
+  return mapOutlineNodeRow(requireActiveNodeSync(ctx, documentId, nodeId));
 }
 
 export function recordOutlineOrTouchDocSync(
@@ -414,16 +380,15 @@ export function recordOutlineOrTouchDocSync(
   } else {
     ctx.db.update(documents).set({ updatedAt: ts }).where(eq(documents.id, doc.id)).run();
   }
-  // Keep syncing replicas' document row version aligned with SQLite when outline node writes
-  // advance `documents.version`, so pull hydration never lags behind REST document reads.
   recordSyncChangeSync(ctx.sqlite, doc.workspaceId, [
     {
       entityType: "document",
       entityId: doc.id,
       op: "put",
-      documentId: doc.id,
-      spaceId: doc.spaceId,
-      kind: doc.kind,
+      scopeRootType: "document",
+      scopeRootId: doc.id,
+      spaceId: asSpaceId(doc.spaceId),
+      entitySubtype: doc.kind,
       visibility: doc.visibility,
       occurredAt: ts,
     },

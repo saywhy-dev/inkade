@@ -1,5 +1,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import {
+  asSpaceId,
+  asWorkspaceId,
   createId,
   ID_PREFIXES,
   InkadeError,
@@ -17,13 +19,14 @@ import {
 import { documents } from "../../schema/sqlite.ts";
 import type { CreateDocumentOptions } from "../ports/document.port.ts";
 import { finalizeCreatedDocumentSync, requireSpaceSync } from "./document-helpers.ts";
+import { hydrateDocumentRowSync } from "./document-repo-hydrate.ts";
+import { registerEntityRootSync } from "./entity-root.repo.ts";
 import {
   computeUniqueDocumentSlugSync,
   nowIso,
-  replaceDocumentTagsSync,
+  replaceEntityTagsSync,
   type SqliteRepoContext,
-} from "./helpers.ts";
-import { hydrateDocumentRowSync } from "./document-repo-hydrate.ts";
+} from "./helpers/index.ts";
 
 /** Finds the live (non-trashed) daily outline for a workspace + date, if any. */
 export function findActiveDailyRowSync(
@@ -52,7 +55,6 @@ function assertDailyDateValid(dailyDate: string): void {
   }
 }
 
-/** Row payload for a freshly created document (version 1, empty content). */
 function buildDocumentInsertRow(params: {
   readonly workspaceId: string;
   readonly docId: string;
@@ -88,6 +90,9 @@ function buildDocumentInsertRow(params: {
     dailyDate: params.dailyDate,
     visibility: params.visibility,
     trustTier: params.trustTier,
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
     contentMarkdown: params.contentMarkdown,
     contentText: params.contentText,
     excerpt: params.excerpt,
@@ -104,7 +109,6 @@ function buildDocumentInsertRow(params: {
   };
 }
 
-/** Resolves the slug seed, falling back to the display title of the parsed content. */
 function resolveCreateSlugSeed(
   input: CreateDocumentInput,
   docId: string,
@@ -171,7 +175,6 @@ export function getOrCreateDailyOutlineSync(
   return { document, created: true };
 }
 
-/** Rejects creating a second active outline for an already-taken daily date. */
 function assertDailyDateAvailable(
   ctx: SqliteRepoContext,
   workspaceId: string,
@@ -185,7 +188,7 @@ function assertDailyDateAvailable(
   }
 }
 
-/** Creates a document with revision 1, tags, links, FTS + sync changelog bookkeeping. */
+/** Creates a document with revision 1, entity root, tags, links, FTS + sync changelog bookkeeping. */
 export function createDocumentSync(
   ctx: SqliteRepoContext,
   workspaceId: string,
@@ -205,7 +208,7 @@ export function createDocumentSync(
     workspaceId,
     docId,
     spaceId: input.spaceId,
-    kind: input.kind,
+    kind: input.kind ?? "article",
     title: normalizedTitle,
     icon: input.icon ?? null,
     docStatus: input.docStatus ?? null,
@@ -229,10 +232,20 @@ export function createDocumentSync(
     ts,
   });
   ctx.db.insert(documents).values(row).run();
-  const savedTags = replaceDocumentTagsSync(ctx.db, docId, [
-    ...(input.tags ?? []),
-    ...parsed.inlineTags,
-  ]);
+  registerEntityRootSync(ctx.db, {
+    workspaceId: asWorkspaceId(workspaceId),
+    entityType: "document",
+    entityId: docId,
+    spaceId: asSpaceId(input.spaceId),
+    trashedAt: null,
+  });
+  const savedTags = replaceEntityTagsSync(ctx.db, {
+    workspaceId,
+    spaceId: input.spaceId,
+    entityType: "document",
+    entityId: docId,
+    tags: [...(input.tags ?? []), ...parsed.inlineTags],
+  });
   return finalizeCreatedDocumentSync(ctx, {
     workspaceId,
     row,

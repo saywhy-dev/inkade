@@ -5,9 +5,14 @@ import {
   InkadeError,
   type AckWakeEventInput,
   type BridgeSessionRecord,
+  type EntityRef,
+  type EntityType,
   type HeartbeatBridgeSessionInput,
   type ListBridgeSessionsInput,
+  type ThreadBindingId,
   type WakeEnvelope,
+  type WakeEventId,
+  type WorkspaceId,
 } from "@inkade/core";
 import { bridgeSessions } from "../../schema/sqlite.ts";
 import type {
@@ -16,8 +21,8 @@ import type {
   ListPendingWakeEventsOptions,
   WakeRepo,
 } from "../ports/wake.port.ts";
-import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapBridgeSessionRow } from "./mappers/index.ts";
+import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers/index.ts";
+import { mapBridgeSessionRow } from "./mappers/wake.ts";
 import {
   ackWakeEventSync,
   claimPendingWakeEventsSync,
@@ -25,7 +30,7 @@ import {
   expireStalePendingWakeEventsSync,
   hasPendingUnownedWakeEventsSync,
   markWakeEventsSkippedSync,
-  skipPendingWakeEventsOnTrashedDocumentsSync,
+  skipPendingWakeEventsOnTrashedEntitiesSync,
 } from "./wake-claims.ts";
 import {
   countRecentWakeEventsSync,
@@ -38,10 +43,13 @@ export class SqliteWakeRepo implements WakeRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
 
   countRecentWakeEvents(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     filter: {
-      readonly bindingId?: string | null | undefined;
-      readonly documentId?: string | undefined;
+      readonly bindingId?: ThreadBindingId | null | undefined;
+      readonly targetType?: EntityType | undefined;
+      readonly targetId?: string | undefined;
+      readonly rootWakeId?: WakeEventId | undefined;
+      readonly senderPrincipalId?: string | undefined;
       readonly sinceIso: string;
     },
   ): Promise<number> {
@@ -49,68 +57,75 @@ export class SqliteWakeRepo implements WakeRepo {
   }
 
   enqueueOrCoalesceWakeEvent(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: EnqueueWakeEventRepoInput,
   ): Promise<{ readonly wake: WakeEnvelope; readonly coalesced: boolean }> {
-    return this.ctx.tx.runAtomic(() => enqueueOrCoalesceWakeEventSync(this.ctx, workspaceId, input));
+    return this.ctx.tx.runAtomic(() =>
+      enqueueOrCoalesceWakeEventSync(this.ctx, workspaceId, input),
+    );
   }
 
   listPendingWakeEvents(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: ListPendingWakeEventsOptions,
   ): Promise<readonly WakeEnvelope[]> {
     return syncToPromise(() => listPendingWakeEventsSync(this.ctx, workspaceId, options));
   }
 
-  markWakeEventsSkipped(workspaceId: string, wakeIds: readonly string[]): Promise<number> {
+  markWakeEventsSkipped(
+    workspaceId: WorkspaceId,
+    wakeIds: readonly WakeEventId[],
+  ): Promise<number> {
     return this.ctx.tx.runAtomic(() => markWakeEventsSkippedSync(this.ctx, workspaceId, wakeIds));
   }
 
-  skipPendingWakeEventsOnTrashedDocuments(workspaceId: string, limit: number): Promise<number> {
+  skipPendingWakeEventsOnTrashedEntities(workspaceId: WorkspaceId, limit: number): Promise<number> {
     return this.ctx.tx.runAtomic(() =>
-      skipPendingWakeEventsOnTrashedDocumentsSync(this.ctx, workspaceId, limit),
+      skipPendingWakeEventsOnTrashedEntitiesSync(this.ctx, workspaceId, limit),
     );
   }
 
-  expireStalePendingWakeEvents(workspaceId: string, olderThanIso: string): Promise<number> {
+  expireStalePendingWakeEvents(workspaceId: WorkspaceId, olderThanIso: string): Promise<number> {
     return this.ctx.tx.runAtomic(() =>
       expireStalePendingWakeEventsSync(this.ctx, workspaceId, olderThanIso),
     );
   }
 
   claimPendingWakeEvents(
-    workspaceId: string,
-    wakeIds: readonly string[],
+    workspaceId: WorkspaceId,
+    wakeIds: readonly WakeEventId[],
     options?: { readonly markDelivered?: boolean | undefined },
   ): Promise<readonly WakeEnvelope[]> {
-    return this.ctx.tx.runAtomic(() => claimPendingWakeEventsSync(this.ctx, workspaceId, wakeIds, options));
+    return this.ctx.tx.runAtomic(() =>
+      claimPendingWakeEventsSync(this.ctx, workspaceId, wakeIds, options),
+    );
   }
 
-  getWakeEventById(workspaceId: string, wakeId: string): Promise<WakeEnvelope | null> {
+  getWakeEventById(workspaceId: WorkspaceId, wakeId: WakeEventId): Promise<WakeEnvelope | null> {
     return syncToPromise(() => getWakeEventByIdSync(this.ctx, workspaceId, wakeId));
   }
 
   ackWakeEvent(
-    workspaceId: string,
-    wakeId: string,
+    workspaceId: WorkspaceId,
+    wakeId: WakeEventId,
     input: AckWakeEventInput,
   ): Promise<WakeEnvelope> {
     return this.ctx.tx.runAtomic(() => ackWakeEventSync(this.ctx, workspaceId, wakeId, input));
   }
 
-  hasPendingUnownedWakeEvents(workspaceId: string, documentId: string): Promise<boolean> {
-    return syncToPromise(() => hasPendingUnownedWakeEventsSync(this.ctx, workspaceId, documentId));
+  hasPendingUnownedWakeEvents(workspaceId: WorkspaceId, target: EntityRef): Promise<boolean> {
+    return syncToPromise(() => hasPendingUnownedWakeEventsSync(this.ctx, workspaceId, target));
   }
 
   claimUnownedWakeEvents(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: ClaimUnownedWakeEventsInput,
   ): Promise<readonly WakeEnvelope[]> {
     return this.ctx.tx.runAtomic(() => claimUnownedWakeEventsSync(this.ctx, workspaceId, input));
   }
 
   upsertBridgeSession(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: HeartbeatBridgeSessionInput,
   ): Promise<{ readonly session: BridgeSessionRecord; readonly created: boolean }> {
     return this.ctx.tx.runAtomic(() => {
@@ -175,7 +190,7 @@ export class SqliteWakeRepo implements WakeRepo {
   }
 
   getBridgeSessionById(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     sessionId: string,
   ): Promise<BridgeSessionRecord | null> {
     return syncToPromise(() => {
@@ -189,7 +204,7 @@ export class SqliteWakeRepo implements WakeRepo {
   }
 
   listBridgeSessions(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: ListBridgeSessionsInput,
   ): Promise<readonly BridgeSessionRecord[]> {
     return syncToPromise(() => {
@@ -215,4 +230,8 @@ export class SqliteWakeRepo implements WakeRepo {
         .map(mapBridgeSessionRow);
     });
   }
+}
+
+export function createSqliteWakeRepo(ctx: SqliteRepoContext): WakeRepo {
+  return new SqliteWakeRepo(ctx);
 }

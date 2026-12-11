@@ -1,22 +1,25 @@
-import { and, asc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import {
   asThreadBindingId,
   createId,
   ID_PREFIXES,
   InkadeError,
   type AckWakeEventInput,
+  type EntityRef,
   type WakeEnvelope,
+  type WakeEventId,
   type WakeSourcePayload,
+  type WorkspaceId,
 } from "@inkade/core";
-import { adeThreadBindings, documents, threadWakeEvents } from "../../schema/sqlite.ts";
+import { adeThreadBindings, entityRoots, threadWakeEvents } from "../../schema/sqlite.ts";
 import type { ClaimUnownedWakeEventsInput } from "../ports/wake.port.ts";
-import { nowIso, type SqliteRepoContext } from "./helpers.ts";
-import { mapWakeEventRow } from "./mappers/index.ts";
+import { nowIso, type SqliteRepoContext } from "./helpers/index.ts";
+import { mapWakeEventRow } from "./mappers/wake.ts";
 
 export function markWakeEventsSkippedSync(
   ctx: SqliteRepoContext,
-  workspaceId: string,
-  wakeIds: readonly string[],
+  workspaceId: WorkspaceId,
+  wakeIds: readonly WakeEventId[],
 ): number {
   if (wakeIds.length === 0) return 0;
   const skipped = ctx.db
@@ -34,25 +37,26 @@ export function markWakeEventsSkippedSync(
   return skipped.length;
 }
 
-/**
- * Drops pending events whose document is in the trash. The queue head is never purged
- * otherwise, so deleted documents would grow the table forever. Bounded per call so an
- * interactive poll never pays for a large backlog in one go.
- */
-export function skipPendingWakeEventsOnTrashedDocumentsSync(
+export function skipPendingWakeEventsOnTrashedEntitiesSync(
   ctx: SqliteRepoContext,
-  workspaceId: string,
+  workspaceId: WorkspaceId,
   limit: number,
 ): number {
   const deadIds = ctx.db
     .select({ id: threadWakeEvents.id })
     .from(threadWakeEvents)
-    .innerJoin(documents, eq(documents.id, threadWakeEvents.documentId))
+    .innerJoin(
+      entityRoots,
+      and(
+        eq(entityRoots.entityType, threadWakeEvents.targetType),
+        eq(entityRoots.entityId, threadWakeEvents.targetId),
+      ),
+    )
     .where(
       and(
         eq(threadWakeEvents.workspaceId, workspaceId),
         eq(threadWakeEvents.deliveryStatus, "pending"),
-        isNotNull(documents.trashedAt),
+        or(isNotNull(entityRoots.trashedAt), isNotNull(threadWakeEvents.targetTrashedAt)),
       ),
     )
     .limit(limit)
@@ -77,7 +81,7 @@ export function skipPendingWakeEventsOnTrashedDocumentsSync(
 
 export function expireStalePendingWakeEventsSync(
   ctx: SqliteRepoContext,
-  workspaceId: string,
+  workspaceId: WorkspaceId,
   olderThanIso: string,
 ): number {
   const expired = ctx.db
@@ -97,8 +101,8 @@ export function expireStalePendingWakeEventsSync(
 
 export function claimPendingWakeEventsSync(
   ctx: SqliteRepoContext,
-  workspaceId: string,
-  wakeIds: readonly string[],
+  workspaceId: WorkspaceId,
+  wakeIds: readonly WakeEventId[],
   options?: { readonly markDelivered?: boolean | undefined },
 ): readonly WakeEnvelope[] {
   if (wakeIds.length === 0) return [];
@@ -157,8 +161,8 @@ export function claimPendingWakeEventsSync(
 
 export function ackWakeEventSync(
   ctx: SqliteRepoContext,
-  workspaceId: string,
-  wakeId: string,
+  workspaceId: WorkspaceId,
+  wakeId: WakeEventId,
   input: AckWakeEventInput,
 ): WakeEnvelope {
   return ctx.tx.runSyncAtomic(() => {
@@ -197,8 +201,8 @@ export function ackWakeEventSync(
 
 export function hasPendingUnownedWakeEventsSync(
   ctx: SqliteRepoContext,
-  workspaceId: string,
-  documentId: string,
+  workspaceId: WorkspaceId,
+  target: EntityRef,
 ): boolean {
   const row = ctx.db
     .select({ id: threadWakeEvents.id })
@@ -206,7 +210,8 @@ export function hasPendingUnownedWakeEventsSync(
     .where(
       and(
         eq(threadWakeEvents.workspaceId, workspaceId),
-        eq(threadWakeEvents.documentId, documentId),
+        eq(threadWakeEvents.targetType, target.entityType),
+        eq(threadWakeEvents.targetId, target.entityId),
         isNull(threadWakeEvents.bindingId),
         eq(threadWakeEvents.deliveryStatus, "pending"),
       ),
@@ -216,9 +221,81 @@ export function hasPendingUnownedWakeEventsSync(
   return row !== undefined;
 }
 
+function resolveOrCreateClaimBindingSync(
+  ctx: SqliteRepoContext,
+  workspaceId: WorkspaceId,
+  input: ClaimUnownedWakeEventsInput,
+): string {
+  if (input.bindingId) return input.bindingId;
+
+  const existingBinding = ctx.db
+    .select({ id: adeThreadBindings.id })
+    .from(adeThreadBindings)
+    .where(
+      and(
+        eq(adeThreadBindings.workspaceId, workspaceId),
+        eq(adeThreadBindings.adeKind, input.adeKind),
+        eq(adeThreadBindings.externalThreadId, input.externalThreadId),
+        isNull(adeThreadBindings.releasedAt),
+      ),
+    )
+    .get();
+  if (existingBinding) return existingBinding.id;
+
+  const root = ctx.db
+    .select({ spaceId: entityRoots.spaceId })
+    .from(entityRoots)
+    .where(
+      and(
+        eq(entityRoots.workspaceId, workspaceId),
+        eq(entityRoots.entityType, input.target.entityType),
+        eq(entityRoots.entityId, input.target.entityId),
+      ),
+    )
+    .get();
+  if (!root?.spaceId) {
+    throw new InkadeError("NOT_FOUND", `Entity root space for ${input.target.entityType}:${input.target.entityId} not found`);
+  }
+
+  const ts = nowIso();
+  const newBindingId = createId(ID_PREFIXES.threadBinding);
+  ctx.db
+    .insert(adeThreadBindings)
+    .values({
+      id: newBindingId,
+      workspaceId,
+      spaceId: root.spaceId,
+      targetType: input.target.entityType,
+      targetId: input.target.entityId,
+      anchorJson: null,
+      adeKind: input.adeKind,
+      externalWorkspaceId: input.workspacePath ?? null,
+      externalThreadId: input.externalThreadId,
+      deepLink: null,
+      title: input.fallbackBindingTitle ?? "Agent Session",
+      status: "running",
+      lastSummary: "Claimed unowned wake request",
+      unreadResult: false,
+      lastSyncedAt: ts,
+      createdAt: ts,
+      runningSince: ts,
+      parentBindingId: null,
+      progressStepsJson: null,
+      activitiesJson: "[]",
+      pendingApprovalJson: null,
+      steeringQueueJson: null,
+      lastAckAt: null,
+      cancelRequestedAt: null,
+      leaseExpiresAt: null,
+      releasedAt: null,
+    })
+    .run();
+  return newBindingId;
+}
+
 export function claimUnownedWakeEventsSync(
   ctx: SqliteRepoContext,
-  workspaceId: string,
+  workspaceId: WorkspaceId,
   input: ClaimUnownedWakeEventsInput,
 ): readonly WakeEnvelope[] {
   return ctx.tx.runSyncAtomic(() => {
@@ -228,7 +305,8 @@ export function claimUnownedWakeEventsSync(
       .where(
         and(
           eq(threadWakeEvents.workspaceId, workspaceId),
-          eq(threadWakeEvents.documentId, input.documentId),
+          eq(threadWakeEvents.targetType, input.target.entityType),
+          eq(threadWakeEvents.targetId, input.target.entityId),
           isNull(threadWakeEvents.bindingId),
           eq(threadWakeEvents.deliveryStatus, "pending"),
         ),
@@ -237,58 +315,10 @@ export function claimUnownedWakeEventsSync(
       .all();
 
     if (pendingRows.length === 0) return [];
-
-    let resolvedBindingId = input.bindingId;
-    if (!resolvedBindingId) {
-      const existingBinding = ctx.db
-        .select({ id: adeThreadBindings.id })
-        .from(adeThreadBindings)
-        .where(
-          and(
-            eq(adeThreadBindings.workspaceId, workspaceId),
-            eq(adeThreadBindings.adeKind, input.adeKind),
-            eq(adeThreadBindings.externalThreadId, input.externalThreadId),
-          ),
-        )
-        .get();
-      if (existingBinding) {
-        resolvedBindingId = existingBinding.id;
-      } else {
-        const ts = nowIso();
-        const newBindingId = createId(ID_PREFIXES.threadBinding);
-        ctx.db
-          .insert(adeThreadBindings)
-          .values({
-            id: newBindingId,
-            workspaceId,
-            documentId: input.documentId,
-            nodeId: null,
-            selectionAnchorJson: null,
-            adeKind: input.adeKind,
-            externalWorkspaceId: input.workspacePath ?? null,
-            externalThreadId: input.externalThreadId,
-            deepLink: null,
-            title: input.fallbackBindingTitle ?? "Agent Session",
-            status: "running",
-            lastSummary: "Claimed unowned wake request",
-            unreadResult: false,
-            lastSyncedAt: ts,
-            createdAt: ts,
-            runningSince: ts,
-            parentBindingId: null,
-            progressStepsJson: null,
-            pendingApprovalJson: null,
-            steeringQueueJson: null,
-          })
-          .run();
-        resolvedBindingId = newBindingId;
-      }
-    }
-
+    const resolvedBindingId = resolveOrCreateClaimBindingSync(ctx, workspaceId, input);
     const transferredIds: string[] = [];
     for (const row of pendingRows) {
       const mapped = mapWakeEventRow(row);
-      const nextPrompt = input.buildTransferPrompt(mapped);
       const nextSourcePayload: WakeSourcePayload = {
         ...mapped.sourcePayload,
         bindingId: asThreadBindingId(resolvedBindingId),
@@ -300,7 +330,7 @@ export function claimUnownedWakeEventsSync(
           targetAdeKind: input.adeKind,
           targetExternalThreadId: input.externalThreadId,
           targetWorkspacePath: input.workspacePath ?? row.targetWorkspacePath,
-          formattedPromptText: nextPrompt,
+          formattedPromptText: input.buildTransferPrompt(mapped),
           sourcePayloadJson: JSON.stringify(nextSourcePayload),
         })
         .where(eq(threadWakeEvents.id, row.id))
@@ -308,13 +338,12 @@ export function claimUnownedWakeEventsSync(
       transferredIds.push(row.id);
     }
 
-    const refreshed = ctx.db
+    return ctx.db
       .select()
       .from(threadWakeEvents)
       .where(inArray(threadWakeEvents.id, transferredIds))
       .orderBy(asc(threadWakeEvents.createdAt))
-      .all();
-
-    return refreshed.map(mapWakeEventRow);
+      .all()
+      .map(mapWakeEventRow);
   });
 }

@@ -1,12 +1,10 @@
 import { and, asc, desc, eq, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
-import { normalizeClipUrl, type DocumentId } from "@inkade/core";
+import { asDocumentId, normalizeClipUrl, type DocumentId } from "@inkade/core";
 import { documents } from "../../schema/sqlite.ts";
 import type { FindDocumentBySourceUrlOptions } from "../ports/document.port.ts";
 import { buildDocumentListConditions } from "./document-helpers.ts";
-import { escapeSqlLike } from "./scope-pushdown.ts";
-import type { SqliteRepoContext } from "./helpers.ts";
+import { escapeSqlLike, type SqliteRepoContext } from "./helpers/index.ts";
 
-/** Shared options -> scope-condition projection used by the source-URL lookup. */
 function buildSourceUrlScopeConditions(
   workspaceId: string,
   options: FindDocumentBySourceUrlOptions | undefined,
@@ -14,35 +12,31 @@ function buildSourceUrlScopeConditions(
   return buildDocumentListConditions(workspaceId, {
     ...(options?.spaceIds !== undefined ? { spaceIds: options.spaceIds } : {}),
     ...(options?.kind !== undefined ? { kind: options.kind } : {}),
-    ...(options?.allowedKinds !== undefined ? { allowedKinds: options.allowedKinds } : {}),
+    ...(options?.entitySubtypes !== undefined ? { entitySubtypes: options.entitySubtypes } : {}),
+    ...(options?.allowedEntityTypes !== undefined
+      ? { allowedEntityTypes: options.allowedEntityTypes }
+      : {}),
     ...(options?.tagAllowlist !== undefined ? { tagAllowlist: options.tagAllowlist } : {}),
     includeTrashed: options?.includeTrashed ?? false,
     includeSystem: options?.includeSystem ?? false,
   });
 }
 
-/**
- * Builds a `LIKE` pattern from the normalized URL's protocol/host/path so the SQL pre-filter
- * keeps the candidate set small without losing the exact `normalizeClipUrl` post-match.
- */
 function buildNormalizedSourceUrlPattern(targetNormalized: string): string | null {
-  let pattern: string | null = null;
   try {
     const parsed = new URL(targetNormalized);
     const proto = escapeSqlLike(parsed.protocol.toLowerCase());
     const host = escapeSqlLike(parsed.hostname.toLowerCase());
     const pathNoTrail = escapeSqlLike(parsed.pathname.replace(/\/+$/, ""));
-    pattern = `${proto}//${host}%${pathNoTrail}%`;
+    return `${proto}//${host}%${pathNoTrail}%`;
   } catch {
-    pattern = null;
+    // intentional-fallback: fall back to exact lowercase source_url comparison when URL parsing fails
+    return null;
   }
-  return pattern;
 }
 
-/** Normalized lookup: SQL pre-filter on a `LIKE` pattern, exact match after normalization. */
 function findNormalizedSourceUrlRowSync(
   ctx: SqliteRepoContext,
-  workspaceId: string,
   trimmed: string,
   baseConditions: readonly SQL[],
   options: FindDocumentBySourceUrlOptions | undefined,
@@ -100,7 +94,7 @@ export function findDocumentBySourceUrlRowSync(
   const baseConditions = buildSourceUrlScopeConditions(workspaceId, options);
   if (!baseConditions) return null;
   baseConditions.push(isNotNull(documents.sourceUrl));
-  return findNormalizedSourceUrlRowSync(ctx, workspaceId, trimmed, baseConditions, options);
+  return findNormalizedSourceUrlRowSync(ctx, trimmed, baseConditions, options);
 }
 
 /** Loads the active daily outline id for a workspace + date. */
@@ -120,5 +114,5 @@ export function findActiveDailyDocumentIdSync(
       ),
     )
     .get();
-  return row ? (row.id as DocumentId) : null;
+  return row ? asDocumentId(row.id) : null;
 }

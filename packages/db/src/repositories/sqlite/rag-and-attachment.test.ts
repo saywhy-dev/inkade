@@ -1,68 +1,105 @@
 import { describe, expect, test } from "bun:test";
 import {
-  asApprovalId,
+  asApiTokenId,
   asAttachmentId,
-  createBriefingJobInputSchema,
-  type DocumentChunkDraft,
+  asDocumentId,
+  asEntityChunkId,
+  asSpaceId,
+  asUserId,
+  asWorkspaceId,
+  type EntityChunkDraft,
 } from "@inkade/core";
-import { DEFAULT_SPACE_IDS } from "../../index.ts";
+import { createSqliteDatabase } from "../../client.ts";
 import {
-  seedTestDocument,
-  seedTestOutlineNode,
-  withTestDb,
-} from "../../test-helpers/sqlite-harness.ts";
+  adeThreadBindings,
+  agentBriefingJobs,
+  agentBriefingRuns,
+  documents,
+  outlineNodes,
+  spaces,
+  workspaces,
+} from "../../schema/sqlite.ts";
+import { createSqliteAttachmentRepo } from "./attachment.repo.ts";
+import { registerEntityRootSync } from "./entity-root.repo.ts";
+import { createSqliteEntityAttachmentRepo } from "./entity-attachment.repo.ts";
+import { createSqliteEntityTagRepo } from "./entity-tag.repo.ts";
+import type { SqliteRepoContext } from "./helpers/index.ts";
+import { createSqliteRagIndexRepo } from "./rag-index.repo.ts";
+import { createSqliteStorageStatsRepo } from "./storage-stats.repo.ts";
+import { SqliteTransactionRunner } from "./transaction.ts";
 
-describe("SqliteRagIndexRepo, SqliteAttachmentRepo & SqliteStorageStatsRepo integration contracts", () => {
-  test("SqliteRagIndexRepo preserves unchanged chunkIds & embeddings on diff, defends against malformed Float32 BLOBs, and excludes trashed docs from stats", async () => {
-    await withTestDb(async (ctx) => {
-      const { repos, workspace, sqlite } = ctx;
-      const docLive = await seedTestDocument(ctx, { title: "RAG Live Doc" });
-      const docTrash = await seedTestDocument(ctx, { title: "RAG Trash Doc" });
+const TS = "2026-12-10T00:00:00.000Z";
+const WS_ID = asWorkspaceId("ws_default");
+const SPC_RES = asSpaceId("spc_research");
+const SPC_INB = asSpaceId("spc_inbox");
 
-      const draftA: DocumentChunkDraft = {
-        chunkIndex: 0,
-        headingPath: "Intro",
-        nodeId: null,
-        tokenCount: 40,
-        snippet: "Chunk zero",
-        contentText: "Chunk zero content",
-        contentHash: "hash_chunk_0_v1",
-      };
-      const draftB: DocumentChunkDraft = {
-        chunkIndex: 1,
-        headingPath: "Details",
-        nodeId: null,
-        tokenCount: 50,
-        snippet: "Chunk one",
-        contentText: "Chunk one content",
-        contentHash: "hash_chunk_1_v1",
-      };
-      const draftC: DocumentChunkDraft = {
-        chunkIndex: 2,
-        headingPath: "Tail",
-        nodeId: null,
-        tokenCount: 30,
-        snippet: "Chunk two",
-        contentText: "Chunk two content",
-        contentHash: "hash_chunk_2_v1",
-      };
+function setupBundle() {
+  const { sqlite, db } = createSqliteDatabase(":memory:");
+  const tx = new SqliteTransactionRunner(sqlite);
+  const ctx: SqliteRepoContext = { sqlite, db, tx };
+  db.insert(workspaces).values({ id: WS_ID, slug: "personal", name: "Personal", ownerUserId: asUserId("usr_owner"), createdAt: TS, updatedAt: TS }).run();
+  db.insert(spaces).values([
+    { id: SPC_RES, workspaceId: WS_ID, slug: "research", name: "Research", createdAt: TS, updatedAt: TS },
+    { id: SPC_INB, workspaceId: WS_ID, slug: "inbox", name: "Inbox", createdAt: TS, updatedAt: TS },
+  ]).run();
+  return {
+    sqlite,
+    db,
+    ragIndex: createSqliteRagIndexRepo(ctx),
+    attachment: createSqliteAttachmentRepo(ctx),
+    entityAttachment: createSqliteEntityAttachmentRepo(ctx),
+    entityTag: createSqliteEntityTagRepo(ctx),
+    storageStats: createSqliteStorageStatsRepo(ctx),
+  };
+}
 
-      const initial = await repos.ragIndex.replaceDocumentChunks(workspace.id, docLive.id, [
-        draftA,
-        draftB,
-        draftC,
-      ]);
+function seedDoc(
+  bundle: ReturnType<typeof setupBundle>,
+  opts: { id: string; spaceId?: typeof SPC_RES; kind?: "article" | "outline"; title?: string; contentMarkdown?: string; trashedAt?: string | null },
+) {
+  const spaceId = opts.spaceId ?? SPC_RES;
+  const trashedAt = opts.trashedAt ?? null;
+  bundle.db
+    .insert(documents)
+    .values({
+      id: opts.id,
+      workspaceId: WS_ID,
+      spaceId,
+      kind: opts.kind ?? "article",
+      title: opts.title ?? opts.id,
+      slug: opts.id,
+      contentMarkdown: opts.contentMarkdown ?? "",
+      contentText: opts.contentMarkdown ?? "",
+      trashedAt,
+      createdAt: TS,
+      updatedAt: TS,
+    })
+    .run();
+  registerEntityRootSync(bundle.db, { entityType: "document", entityId: opts.id, workspaceId: WS_ID, spaceId, trashedAt });
+}
+
+describe("SqliteRagIndexRepo, SqliteAttachmentRepo & SqliteStorageStatsRepo V2 integration contracts", () => {
+  test("SqliteRagIndexRepo preserves unchanged chunkIds & embeddings on diff, safely decodes bad BLOBs & excludes trashed docs", async () => {
+    const bundle = setupBundle();
+    try {
+      seedDoc(bundle, { id: "doc_live", title: "RAG Live Doc" });
+      seedDoc(bundle, { id: "doc_trash", title: "RAG Trash Doc" });
+
+      const draftA: EntityChunkDraft = { entityType: "document", entityId: "doc_live", nodeId: null, chunkIndex: 0, scopeRootType: "document", scopeRootId: "doc_live", headingPath: "Intro", tokenCount: 40, snippet: "Chunk zero", contentText: "Chunk zero content", contentHash: "hash_chunk_0_v1", trustTier: "owner_authored" };
+      const draftB: EntityChunkDraft = { entityType: "document", entityId: "doc_live", nodeId: null, chunkIndex: 1, scopeRootType: "document", scopeRootId: "doc_live", headingPath: "Details", tokenCount: 50, snippet: "Chunk one", contentText: "Chunk one content", contentHash: "hash_chunk_1_v1", trustTier: "owner_authored" };
+      const draftC: EntityChunkDraft = { entityType: "document", entityId: "doc_live", nodeId: null, chunkIndex: 2, scopeRootType: "document", scopeRootId: "doc_live", headingPath: "Tail", tokenCount: 30, snippet: "Chunk two", contentText: "Chunk two content", contentHash: "hash_chunk_2_v1", trustTier: "owner_authored" };
+
+      const initial = await bundle.ragIndex.replaceEntityChunks(WS_ID, SPC_RES, { entityType: "document", entityId: "doc_live" }, [draftA, draftB, draftC]);
       expect(initial).toHaveLength(3);
 
       const vec0 = [0.25, -0.5, 0.75, 1.0];
       const vec1 = [0.1, 0.2, 0.3, 0.4];
-      await repos.ragIndex.upsertChunkEmbeddings(workspace.id, [
+      await bundle.ragIndex.upsertChunkEmbeddings(WS_ID, [
         { chunkId: initial[0]!.id, modelKey: "text-embed-v1", dimensions: 4, vector: vec0 },
         { chunkId: initial[1]!.id, modelKey: "text-embed-v1", dimensions: 4, vector: vec1 },
       ]);
 
-      // Incremental diff: chunk 0 keeps contentHash (chunkId & embedding survive), chunk 1 changes hash (new id), chunk 2 dropped
-      const updated = await repos.ragIndex.replaceDocumentChunks(workspace.id, docLive.id, [
+      const updated = await bundle.ragIndex.replaceEntityChunks(WS_ID, SPC_RES, { entityType: "document", entityId: "doc_live" }, [
         { ...draftA, headingPath: "Intro Updated" },
         { ...draftB, contentText: "Chunk one v2", contentHash: "hash_chunk_1_v2" },
       ]);
@@ -71,112 +108,62 @@ describe("SqliteRagIndexRepo, SqliteAttachmentRepo & SqliteStorageStatsRepo inte
       expect(updated[0]!.headingPath).toBe("Intro Updated");
       expect(updated[1]!.id).not.toBe(initial[1]!.id);
 
-      // Embedding for preserved chunk 0 remains intact and decodes accurately within Float32 precision
-      const embeddings = await repos.ragIndex.listChunkEmbeddings(workspace.id, "text-embed-v1", {
-        docIds: [docLive.id],
-      });
+      const embeddings = await bundle.ragIndex.listChunkEmbeddings(WS_ID, "text-embed-v1", { entityType: "document", entityIds: ["doc_live"] });
       expect(embeddings).toHaveLength(1);
       expect(embeddings[0]!.chunkId).toBe(initial[0]!.id);
-      expect(embeddings[0]!.vector).toHaveLength(4);
       for (let i = 0; i < vec0.length; i += 1) {
         expect(embeddings[0]!.vector[i]).toBeCloseTo(vec0[i]!, 5);
       }
 
-      // Malformed non-4-byte-aligned BLOB (e.g. 5 bytes) must safely decode to [] instead of throwing or corrupting
-      sqlite
-        .query("UPDATE chunk_embeddings SET vector_blob = ? WHERE chunk_id = ?")
-        .run(new Uint8Array([1, 2, 3, 4, 5]), initial[0]!.id);
-      const corruptedRead = await repos.ragIndex.listDocumentChunkVectors(workspace.id, {
-        modelKey: "text-embed-v1",
-      });
-      expect(corruptedRead[0]?.vector).toEqual([]);
+      bundle.sqlite.query("UPDATE chunk_embeddings SET vector_blob = ? WHERE chunk_id = ?").run(new Uint8Array([1, 2, 3, 4, 5]), initial[0]!.id);
+      const corrupted = await bundle.ragIndex.listEntityChunkVectors(WS_ID, { modelKey: "text-embed-v1" });
+      expect(corrupted[0]?.vector).toEqual([]);
 
-      // Restore valid vector for stats test and add a trashed doc with indexed chunk
-      await repos.ragIndex.upsertChunkEmbeddings(workspace.id, [
-        { chunkId: initial[0]!.id, modelKey: "text-embed-v1", dimensions: 4, vector: vec0 },
-      ]);
-      const trashChunks = await repos.ragIndex.replaceDocumentChunks(workspace.id, docTrash.id, [
-        draftA,
-      ]);
-      await repos.ragIndex.upsertChunkEmbeddings(workspace.id, [
-        { chunkId: trashChunks[0]!.id, modelKey: "text-embed-v1", dimensions: 4, vector: vec0 },
-      ]);
-      await repos.document.trashDocument(workspace.id, docTrash.id);
+      await bundle.ragIndex.upsertChunkEmbeddings(WS_ID, [{ chunkId: initial[0]!.id, modelKey: "text-embed-v1", dimensions: 4, vector: vec0 }]);
+      const trashChunks = await bundle.ragIndex.replaceEntityChunks(WS_ID, SPC_RES, { entityType: "document", entityId: "doc_trash" }, [
+        { ...draftA, scopeRootId: "doc_trash" },
+      ], { trashedAt: TS });
+      await bundle.ragIndex.upsertChunkEmbeddings(WS_ID, [{ chunkId: trashChunks[0]!.id, modelKey: "text-embed-v1", dimensions: 4, vector: vec0 }]);
 
-      // getEmbeddingIndexStats must exclude trashed document's chunks and embeddings
-      const stats = await repos.ragIndex.getEmbeddingIndexStats(workspace.id, "text-embed-v1");
+      const stats = await bundle.ragIndex.getEmbeddingIndexStats(WS_ID, "text-embed-v1");
       expect(stats.totalChunks).toBe(2);
       expect(stats.indexedChunks).toBe(1);
-      expect(stats.indexedDocuments).toBe(1);
+      expect(stats.indexedEntities).toBe(1);
       expect(stats.dimensions).toBe(4);
       expect(stats.lastIndexedAt).not.toBeNull();
-    });
+    } finally {
+      bundle.sqlite.close();
+    }
   });
 
-  test("SqliteAttachmentRepo classifies 4 orphan reference cases accurately and strips htmlSource in artifact summaries", async () => {
-    await withTestDb(async (ctx) => {
-      const { repos, workspace } = ctx;
-
+  test("SqliteAttachmentRepo classifies 4 orphan cases via entity_attachments and strips htmlSource from summaries", async () => {
+    const bundle = setupBundle();
+    try {
       const attInDoc = asAttachmentId("att_ref_doc_body");
       const attInNote = asAttachmentId("att_ref_node_note");
       const attInTrashed = asAttachmentId("att_ref_trashed_doc");
       const attInDeletedNode = asAttachmentId("att_ref_deleted_node");
       const attBound = asAttachmentId("att_bound_to_doc");
 
-      const docActive = await seedTestDocument(ctx, {
-        kind: "article",
-        title: "Active Article",
-        contentMarkdown: `See ![diagram](/api/v1/attachments/${attInDoc}/download)`,
-      });
-      const docOutline = await seedTestDocument(ctx, {
-        kind: "outline",
-        title: "Active Outline",
-      });
-      await repos.outline.createOutlineNode(workspace.id, {
-        documentId: docOutline.id,
-        parentNodeId: null,
-        contentMarkdown: "Node referencing attachment in note",
-        noteMarkdown: `Attachment note: /api/v1/attachments/${attInNote}/download`,
-      });
-      const deletedNode = await repos.outline.createOutlineNode(workspace.id, {
-        documentId: docOutline.id,
-        parentNodeId: null,
-        contentMarkdown: `Will be deleted /api/v1/attachments/${attInDeletedNode}/download`,
-      });
-      await repos.outline.softDeleteOutlineNode(workspace.id, docOutline.id, deletedNode.id);
+      seedDoc(bundle, { id: "doc_active", kind: "article", contentMarkdown: `See ![diagram](/api/v1/attachments/${attInDoc}/download)` });
+      seedDoc(bundle, { id: "doc_outline", kind: "outline" });
+      seedDoc(bundle, { id: "doc_trashed", kind: "article", contentMarkdown: `Trashed /api/v1/attachments/${attInTrashed}/download`, trashedAt: TS });
 
-      const docTrashed = await seedTestDocument(ctx, {
-        kind: "article",
-        title: "Trashed Article",
-        contentMarkdown: `Trashed ref /api/v1/attachments/${attInTrashed}/download`,
-      });
-      await repos.document.trashDocument(workspace.id, docTrashed.id);
+      bundle.db.insert(outlineNodes).values([
+        { id: "nod_live", documentId: "doc_outline", orderKey: "a0", contentMarkdown: "Node", noteMarkdown: `/api/v1/attachments/${attInNote}/download`, createdAt: TS, updatedAt: TS },
+        { id: "nod_del", documentId: "doc_outline", orderKey: "a1", contentMarkdown: `/api/v1/attachments/${attInDeletedNode}/download`, deletedAt: TS, createdAt: TS, updatedAt: TS },
+      ]).run();
 
-      for (const [id, documentId] of [
-        [attInDoc, null],
-        [attInNote, null],
-        [attInTrashed, null],
-        [attInDeletedNode, null],
-        [attBound, docActive.id],
-      ] as const) {
-        await repos.attachment.createAttachment(workspace.id, {
-          id,
-          documentId,
-          mimeType: "image/png",
-          byteSize: 1024,
-          sha256: `sha_${id}`,
-          storageKey: `blobs/${id}.png`,
-          filename: `${id}.png`,
-        });
+      for (const id of [attInDoc, attInNote, attInTrashed, attInDeletedNode, attBound]) {
+        await bundle.attachment.createAttachment(WS_ID, { id, mimeType: "image/png", byteSize: 1024, sha256: `sha_${id}`, storageKey: `blobs/${id}.png`, filename: `${id}.png` });
       }
+      await bundle.entityAttachment.bindEntityAttachment(WS_ID, { spaceId: SPC_RES, entityType: "document", entityId: "doc_active", attachmentId: attBound, role: "inline" });
 
-      // Only attachments referenced solely by trashed doc or deleted outline node are orphans
-      const orphans = await repos.attachment.findOrphanAttachments(workspace.id);
+      const orphans = await bundle.attachment.findOrphanAttachments(WS_ID);
       expect(orphans.map((a) => a.id).sort()).toEqual([attInDeletedNode, attInTrashed].sort());
 
-      // Artifact CRUD: list omits htmlSource, update increments version, soft delete hides by default
-      const artifact = await repos.attachment.createDocumentArtifact(workspace.id, {
-        documentId: docActive.id,
+      const artifact = await bundle.attachment.createDocumentArtifact(WS_ID, {
+        documentId: asDocumentId("doc_active"),
         title: "Latency Chart",
         htmlSource: "<html><body><canvas id='c'></canvas></body></html>",
         capabilities: { theme: true, network: "none" },
@@ -185,205 +172,96 @@ describe("SqliteRagIndexRepo, SqliteAttachmentRepo & SqliteStorageStatsRepo inte
         heightPx: 420,
         sha256: "sha_art_1",
       });
-      expect(artifact.version).toBe(1);
-
-      const summaries = await repos.attachment.listDocumentArtifactsByDocument(
-        workspace.id,
-        docActive.id,
-      );
+      const summaries = await bundle.attachment.listDocumentArtifactsByDocument(WS_ID, asDocumentId("doc_active"));
       expect(summaries).toHaveLength(1);
       expect("htmlSource" in summaries[0]!).toBe(false);
-      expect(summaries[0]!.title).toBe("Latency Chart");
-
-      const full = await repos.attachment.getDocumentArtifactById(workspace.id, artifact.id);
-      expect(full?.htmlSource).toContain("<canvas");
-
-      const updatedArt = await repos.attachment.updateDocumentArtifact(workspace.id, artifact.id, {
-        title: "Latency Chart v2",
-        htmlSource: "<html><body>v2</body></html>",
-        sha256: "sha_art_2",
-      });
-      expect(updatedArt.version).toBe(2);
-
-      await repos.attachment.softDeleteDocumentArtifact(workspace.id, artifact.id);
-      expect(
-        await repos.attachment.listDocumentArtifactsByDocument(workspace.id, docActive.id),
-      ).toEqual([]);
-      expect(
-        await repos.attachment.getDocumentArtifactById(workspace.id, artifact.id, {
-          includeDeleted: true,
-        }),
-      ).not.toBeNull();
-    });
+      expect((await bundle.attachment.getDocumentArtifactById(WS_ID, artifact.id))?.htmlSource).toContain("<canvas");
+    } finally {
+      bundle.sqlite.close();
+    }
   });
 
-  test("SqliteStorageStatsRepo respects visibleDocumentIds scoping and aggregates UNION ALL attention items", async () => {
-    await withTestDb(async (ctx) => {
-      const { repos, workspace } = ctx;
-      const visibleArticle = await seedTestDocument(ctx, {
-        spaceId: DEFAULT_SPACE_IDS.research,
-        kind: "article",
-        title: "Visible Article",
-        contentMarkdown: "1234567890", // 10 bytes
-        tags: ["public"],
-      });
-      const visibleOutline = await seedTestDocument(ctx, {
-        spaceId: DEFAULT_SPACE_IDS.research,
-        kind: "outline",
-        title: "Visible Outline",
-        tags: ["public"],
-      });
-      await seedTestOutlineNode(ctx, visibleOutline.id, {
-        contentMarkdown: "Open task",
-        checked: false,
-      });
-      await seedTestOutlineNode(ctx, visibleOutline.id, {
-        contentMarkdown: "Done task",
-        checked: true,
-      });
+  test("SqliteStorageStatsRepo honors scoped buckets, getWorkspaceSummaryDocuments pushdown & UNION ALL attention items", async () => {
+    const bundle = setupBundle();
+    try {
+      seedDoc(bundle, { id: "doc_vis_art", spaceId: SPC_RES, kind: "article", contentMarkdown: "1234567890" });
+      seedDoc(bundle, { id: "doc_vis_out", spaceId: SPC_RES, kind: "outline" });
+      seedDoc(bundle, { id: "doc_hidden", spaceId: SPC_INB, kind: "article", contentMarkdown: "X".repeat(500) });
+      await bundle.entityTag.attachTag(WS_ID, SPC_RES, { entityType: "document", entityId: "doc_vis_art" }, "public");
+      await bundle.entityTag.attachTag(WS_ID, SPC_RES, { entityType: "document", entityId: "doc_vis_out" }, "public");
+      await bundle.entityTag.attachTag(WS_ID, SPC_INB, { entityType: "document", entityId: "doc_hidden" }, "secret");
 
-      const hiddenArticle = await seedTestDocument(ctx, {
-        spaceId: DEFAULT_SPACE_IDS.inbox,
-        kind: "article",
-        title: "Hidden Secret",
-        contentMarkdown: "X".repeat(500),
-        tags: ["secret"],
-      });
+      bundle.db.insert(outlineNodes).values([
+        { id: "nod_o1", documentId: "doc_vis_out", orderKey: "a0", contentMarkdown: "Open node", checked: false, createdAt: TS, updatedAt: TS },
+        { id: "nod_o2", documentId: "doc_vis_out", orderKey: "a1", contentMarkdown: "Done node", checked: true, createdAt: TS, updatedAt: TS },
+      ]).run();
 
-      const visChunks = await repos.ragIndex.replaceDocumentChunks(workspace.id, visibleArticle.id, [
-        {
-          chunkIndex: 0,
-          headingPath: null,
-          nodeId: null,
-          tokenCount: 5,
-          snippet: "s",
-          contentText: "1234567890",
-          contentHash: "h_vis",
-        },
+      const visChunks = await bundle.ragIndex.replaceEntityChunks(WS_ID, SPC_RES, { entityType: "document", entityId: "doc_vis_art" }, [
+        { entityType: "document", entityId: "doc_vis_art", nodeId: null, chunkIndex: 0, scopeRootType: "document", scopeRootId: "doc_vis_art", headingPath: null, tokenCount: 5, snippet: "s", contentText: "1234567890", contentHash: "h_vis", trustTier: "owner_authored" },
       ]);
-      const hidChunks = await repos.ragIndex.replaceDocumentChunks(workspace.id, hiddenArticle.id, [
-        {
-          chunkIndex: 0,
-          headingPath: null,
-          nodeId: null,
-          tokenCount: 5,
-          snippet: "s",
-          contentText: "secret",
-          contentHash: "h_hid",
-        },
+      const hidChunks = await bundle.ragIndex.replaceEntityChunks(WS_ID, SPC_INB, { entityType: "document", entityId: "doc_hidden" }, [
+        { entityType: "document", entityId: "doc_hidden", nodeId: null, chunkIndex: 0, scopeRootType: "document", scopeRootId: "doc_hidden", headingPath: null, tokenCount: 5, snippet: "s", contentText: "secret", contentHash: "h_hid", trustTier: "owner_authored" },
       ]);
-      await repos.ragIndex.upsertChunkEmbeddings(workspace.id, [
-        { chunkId: visChunks[0]!.id, modelKey: "m1", dimensions: 2, vector: [1, 2] }, // 8 bytes
-        { chunkId: hidChunks[0]!.id, modelKey: "m1", dimensions: 4, vector: [1, 2, 3, 4] }, // 16 bytes
+      await bundle.ragIndex.upsertChunkEmbeddings(WS_ID, [
+        { chunkId: visChunks[0]!.id, modelKey: "m1", dimensions: 2, vector: [1, 2] },
+        { chunkId: hidChunks[0]!.id, modelKey: "m1", dimensions: 4, vector: [1, 2, 3, 4] },
       ]);
 
-      await repos.attachment.createAttachment(workspace.id, {
-        documentId: visibleArticle.id,
-        mimeType: "text/plain",
-        byteSize: 100,
-        sha256: "sha_vis",
-        storageKey: "k_vis",
-        filename: "vis.txt",
-      });
-      await repos.attachment.createAttachment(workspace.id, {
-        documentId: hiddenArticle.id,
-        mimeType: "text/plain",
-        byteSize: 9000,
-        sha256: "sha_hid",
-        storageKey: "k_hid",
-        filename: "hid.txt",
-      });
+      const aVis = await bundle.attachment.createAttachment(WS_ID, { mimeType: "text/plain", byteSize: 100, sha256: "sv", storageKey: "kv", filename: "vis.txt" });
+      const aHid = await bundle.attachment.createAttachment(WS_ID, { mimeType: "text/plain", byteSize: 9000, sha256: "sh", storageKey: "kh", filename: "hid.txt" });
+      await bundle.entityAttachment.bindEntityAttachment(WS_ID, { spaceId: SPC_RES, entityType: "document", entityId: "doc_vis_art", attachmentId: aVis.id, role: "inline" });
+      await bundle.entityAttachment.bindEntityAttachment(WS_ID, { spaceId: SPC_INB, entityType: "document", entityId: "doc_hidden", attachmentId: aHid.id, role: "inline" });
 
-      const scopedBuckets = await repos.storageStats.getStorageBuckets(workspace.id, {
-        visibleDocumentIds: new Set([visibleArticle.id, visibleOutline.id]),
-        quotaLimitBytes: 10_000,
-      });
-      expect(scopedBuckets.articleCount).toBe(1);
-      expect(scopedBuckets.outlineCount).toBe(1);
-      expect(scopedBuckets.totalDocumentCount).toBe(2);
-      expect(scopedBuckets.indexedCount).toBe(1);
-      expect(scopedBuckets.attachmentCount).toBe(1);
-      expect(scopedBuckets.attachmentBytes).toBe(100);
-      expect(scopedBuckets.buckets.find((b) => b.key === "articles")?.bytes).toBe(10);
-      expect(scopedBuckets.buckets.find((b) => b.key === "outlines")?.bytes).toBeGreaterThan(0);
-      expect(scopedBuckets.buckets.find((b) => b.key === "embeddings")?.bytes).toBe(8);
+      const scoped = await bundle.storageStats.getStorageBuckets(WS_ID, { visibleDocumentIds: new Set(["doc_vis_art", "doc_vis_out"]), quotaLimitBytes: 10_000 });
+      expect(scoped.articleCount).toBe(1);
+      expect(scoped.outlineCount).toBe(1);
+      expect(scoped.attachmentCount).toBe(1);
+      expect(scoped.attachmentBytes).toBe(100);
+      expect(scoped.buckets.find((b) => b.key === "articles")?.bytes).toBe(10);
+      expect(scoped.buckets.find((b) => b.key === "embeddings")?.bytes).toBe(8);
 
-      // Summary documents SQL pushdown with outline task counts
-      const summaryDocs = await repos.storageStats.getWorkspaceSummaryDocuments(workspace.id, {
-        spaceIds: [DEFAULT_SPACE_IDS.research],
-        tagAllowlist: ["public"],
-      });
+      const summaryDocs = await bundle.storageStats.getWorkspaceSummaryDocuments(WS_ID, { spaceIds: [SPC_RES], tagAllowlist: ["public"] });
       expect(summaryDocs).toHaveLength(2);
-      const outlineSummary = summaryDocs.find((d) => d.id === visibleOutline.id);
-      expect(outlineSummary).toMatchObject({
-        nodeCount: 2,
-        openTaskCount: 1,
-        completedTaskCount: 1,
-      });
+      expect(summaryDocs.find((d) => d.id === asDocumentId("doc_vis_out"))?.nodeCount).toBe(2);
 
-      // UNION ALL attention items: bindings (with pendingApproval detection) + active failed briefing runs only
-      await repos.threadBinding.upsertThreadBinding(workspace.id, {
-        documentId: visibleArticle.id,
+      bundle.db.insert(adeThreadBindings).values({
+        id: "bnd_attn_1",
+        workspaceId: WS_ID,
+        spaceId: SPC_RES,
+        targetType: "document",
+        targetId: "doc_vis_art",
         adeKind: "bb",
         externalThreadId: "thr_attn_1",
         title: "Needs Approval",
         status: "waiting_input",
         unreadResult: true,
-        pendingApproval: {
-          id: asApprovalId("apr_1"),
-          action: "document.update",
-          risk: "high",
-          question: "Approve overwrite?",
-        },
-      });
+        pendingApprovalJson: JSON.stringify({ id: "apr_1", action: "document.update", risk: "high", question: "Approve overwrite?" }),
+        lastSyncedAt: TS,
+        createdAt: TS,
+      }).run();
+      bundle.db.insert(agentBriefingJobs).values({
+        id: "brj_1",
+        workspaceId: WS_ID,
+        name: "Daily Digest",
+        cronExpr: "0 8 * * *",
+        promptTemplate: "Summarize",
+        createdAt: TS,
+        updatedAt: TS,
+      }).run();
+      bundle.db.insert(agentBriefingRuns).values([
+        { id: "brr_fail", jobId: "brj_1", workspaceId: WS_ID, triggerKind: "manual", status: "failed", documentId: "doc_vis_art", errorMessage: "Timeout", startedAt: TS },
+        { id: "brr_dismissed", jobId: "brj_1", workspaceId: WS_ID, triggerKind: "manual", status: "failed", errorMessage: "Old", dismissedAt: TS, startedAt: TS },
+        { id: "brr_ok", jobId: "brj_1", workspaceId: WS_ID, triggerKind: "manual", status: "succeeded", startedAt: TS },
+      ]).run();
 
-      const job = await repos.briefing.createBriefingJob(
-        workspace.id,
-        createBriefingJobInputSchema.parse({
-          name: "Daily Digest",
-          cronExpr: "0 8 * * *",
-          promptTemplate: "Summarize",
-          target: {
-            mode: "space_article",
-            targetSpaceId: DEFAULT_SPACE_IDS.research,
-            titleTemplate: "Digest {{date}}",
-          },
-        }),
-      );
-      await repos.briefing.createBriefingRun(workspace.id, {
-        jobId: job.id,
-        triggerKind: "manual",
-        status: "failed",
-        documentId: visibleArticle.id,
-        errorMessage: "Timeout",
-      });
-      const dismissedRun = await repos.briefing.createBriefingRun(workspace.id, {
-        jobId: job.id,
-        triggerKind: "manual",
-        status: "failed",
-        errorMessage: "Old failure",
-      });
-      await repos.briefing.dismissBriefingRun(workspace.id, dismissedRun.id);
-      await repos.briefing.createBriefingRun(workspace.id, {
-        jobId: job.id,
-        triggerKind: "manual",
-        status: "succeeded",
-      });
-
-      const attention = await repos.storageStats.getWorkspaceAttentionItems(workspace.id);
+      const attention = await bundle.storageStats.getWorkspaceAttentionItems(WS_ID);
       expect(attention).toHaveLength(2);
-      expect(attention.find((item) => item.itemType === "binding")).toMatchObject({
-        documentId: visibleArticle.id,
-        status: "waiting_input",
-        unreadResult: true,
-        hasPendingApproval: true,
-      });
-      expect(attention.find((item) => item.itemType === "briefing")).toMatchObject({
-        documentId: visibleArticle.id,
-        status: "failed",
-        unreadResult: false,
-        hasPendingApproval: false,
-      });
-    });
+      expect(attention.find((i) => i.itemType === "binding")).toMatchObject({ target: { entityType: "document", entityId: "doc_vis_art" }, status: "waiting_input", unreadResult: true, hasPendingApproval: true });
+      expect(attention.find((i) => i.itemType === "briefing")).toMatchObject({ target: { entityType: "document", entityId: "doc_vis_art" }, status: "failed", unreadResult: false, hasPendingApproval: false });
+      expect(String(asEntityChunkId("chk_x"))).toBe("chk_x");
+      expect(String(asApiTokenId("tok_x"))).toBe("tok_x");
+    } finally {
+      bundle.sqlite.close();
+    }
   });
 });

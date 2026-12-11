@@ -1,13 +1,14 @@
-import { and, asc, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import {
   createId,
   ID_PREFIXES,
   type AuditBatchId,
   type AuditLogId,
   type AuditLogRecord,
-  type DocumentId,
+  type EntityRef,
   type MutationBatchRecord,
   type MutationBatchStatus,
+  type WorkspaceId,
 } from "@inkade/core";
 import { auditLogs, mutationBatches } from "../../schema/sqlite.ts";
 import type {
@@ -16,14 +17,14 @@ import type {
   EnsureMutationBatchInput,
   ListAuditLogsOptions,
 } from "../ports/audit.port.ts";
-import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapAuditLogRow, mapMutationBatchRow } from "./mappers/index.ts";
+import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers/index.ts";
+import { mapAuditLogRow, mapMutationBatchRow } from "./mappers/automation.ts";
 
 export class SqliteAuditRepo implements AuditRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
 
   private ensureMutationBatchSync(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: EnsureMutationBatchInput,
     ts = nowIso(),
   ): MutationBatchRecord {
@@ -48,7 +49,9 @@ export class SqliteAuditRepo implements AuditRepo {
         target: mutationBatches.id,
         set: {
           updatedAt: ts,
-          ...(input.summary !== undefined && input.summary !== null ? { summary: input.summary } : {}),
+          ...(input.summary !== undefined && input.summary !== null
+            ? { summary: input.summary }
+            : {}),
         },
       })
       .run();
@@ -60,7 +63,7 @@ export class SqliteAuditRepo implements AuditRepo {
     return mapMutationBatchRow(stored ?? row);
   }
 
-  createAuditLog(workspaceId: string, input: CreateAuditLogInput): Promise<AuditLogRecord> {
+  createAuditLog(workspaceId: WorkspaceId, input: CreateAuditLogInput): Promise<AuditLogRecord> {
     return this.ctx.tx.runAtomic(() => {
       const id = createId(ID_PREFIXES.auditLog);
       const ts = nowIso();
@@ -83,6 +86,16 @@ export class SqliteAuditRepo implements AuditRepo {
           ts,
         );
       }
+
+      const resolvedEntityType =
+        input.entityType !== undefined
+          ? input.entityType
+          : input.documentId
+            ? ("document" as const)
+            : null;
+      const resolvedEntityId =
+        input.entityId !== undefined ? input.entityId : (input.documentId ?? null);
+
       const row: typeof auditLogs.$inferSelect = {
         id,
         workspaceId,
@@ -94,6 +107,10 @@ export class SqliteAuditRepo implements AuditRepo {
         resource: input.resource,
         spaceId: input.spaceId ?? null,
         documentId: input.documentId ?? null,
+        entityType: resolvedEntityType,
+        entityId: resolvedEntityId,
+        entityVersionBefore: input.entityVersionBefore ?? null,
+        entityVersionAfter: input.entityVersionAfter ?? null,
         decision: input.decision,
         reason: input.reason ?? null,
         summary: input.summary ?? null,
@@ -114,7 +131,7 @@ export class SqliteAuditRepo implements AuditRepo {
   }
 
   getAuditLogById(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     auditLogId: AuditLogId | string,
   ): Promise<AuditLogRecord | null> {
     return syncToPromise(() => {
@@ -128,13 +145,15 @@ export class SqliteAuditRepo implements AuditRepo {
   }
 
   listAuditLogs(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: ListAuditLogsOptions,
   ): Promise<readonly AuditLogRecord[]> {
     return syncToPromise(() => {
       const conditions = [eq(auditLogs.workspaceId, workspaceId)];
       if (options?.tokenId) conditions.push(eq(auditLogs.tokenId, options.tokenId));
       if (options?.documentId) conditions.push(eq(auditLogs.documentId, options.documentId));
+      if (options?.entityType) conditions.push(eq(auditLogs.entityType, options.entityType));
+      if (options?.entityId) conditions.push(eq(auditLogs.entityId, options.entityId));
       if (options?.batchId) conditions.push(eq(auditLogs.batchId, options.batchId));
       if (options?.decision) conditions.push(eq(auditLogs.decision, options.decision));
       if (options?.transport) conditions.push(eq(auditLogs.transport, options.transport));
@@ -156,7 +175,7 @@ export class SqliteAuditRepo implements AuditRepo {
   }
 
   listAuditLogsByBatch(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     batchId: AuditBatchId | string,
   ): Promise<readonly AuditLogRecord[]> {
     return syncToPromise(() => {
@@ -171,16 +190,24 @@ export class SqliteAuditRepo implements AuditRepo {
   }
 
   listLaterExternalAuditLogs(
-    workspaceId: string,
-    documentId: DocumentId | string,
+    workspaceId: WorkspaceId,
+    target: EntityRef,
     afterCreatedAt: string,
     excludeBatchId: AuditBatchId | string | null,
     limit?: number,
   ): Promise<readonly AuditLogRecord[]> {
     return syncToPromise(() => {
+      const entityMatch =
+        target.entityType === "document"
+          ? or(
+              and(eq(auditLogs.entityType, "document"), eq(auditLogs.entityId, target.entityId)),
+              and(isNull(auditLogs.entityType), eq(auditLogs.documentId, target.entityId)),
+            )!
+          : and(eq(auditLogs.entityType, target.entityType), eq(auditLogs.entityId, target.entityId))!;
+
       const conditions = [
         eq(auditLogs.workspaceId, workspaceId),
-        eq(auditLogs.documentId, documentId),
+        entityMatch,
         gt(auditLogs.createdAt, afterCreatedAt),
         isNull(auditLogs.reversedByAuditId),
       ];
@@ -201,7 +228,7 @@ export class SqliteAuditRepo implements AuditRepo {
   }
 
   markAuditLogsReversed(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     auditLogIds: readonly (AuditLogId | string)[],
     reversedByAuditId: AuditLogId | string,
   ): Promise<void> {
@@ -211,24 +238,21 @@ export class SqliteAuditRepo implements AuditRepo {
         .update(auditLogs)
         .set({ reversedByAuditId })
         .where(
-          and(
-            eq(auditLogs.workspaceId, workspaceId),
-            inArray(auditLogs.id, [...auditLogIds]),
-          ),
+          and(eq(auditLogs.workspaceId, workspaceId), inArray(auditLogs.id, [...auditLogIds])),
         )
         .run();
     });
   }
 
   ensureMutationBatch(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: EnsureMutationBatchInput,
   ): Promise<MutationBatchRecord> {
     return this.ctx.tx.runAtomic(() => this.ensureMutationBatchSync(workspaceId, input));
   }
 
   getMutationBatchById(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     batchId: AuditBatchId | string,
   ): Promise<MutationBatchRecord | null> {
     return syncToPromise(() => {
@@ -242,7 +266,7 @@ export class SqliteAuditRepo implements AuditRepo {
   }
 
   listMutationBatches(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: { readonly limit?: number | undefined; readonly offset?: number | undefined },
   ): Promise<readonly MutationBatchRecord[]> {
     return syncToPromise(() => {
@@ -261,7 +285,7 @@ export class SqliteAuditRepo implements AuditRepo {
   }
 
   markMutationBatchReversed(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     batchId: AuditBatchId | string,
     reversedByAuditId: AuditLogId | string,
     status: MutationBatchStatus = "rolled_back",
@@ -278,4 +302,8 @@ export class SqliteAuditRepo implements AuditRepo {
         .run();
     });
   }
+}
+
+export function createSqliteAuditRepo(ctx: SqliteRepoContext): AuditRepo {
+  return new SqliteAuditRepo(ctx);
 }

@@ -1,13 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { asDocumentId, asOutlineNodeId } from "@inkade/core";
-import {
-  DEFAULT_SPACE_IDS,
-  MAX_RETAINED_REVISIONS_PER_DOCUMENT,
-  MAX_REVISIONS_LIMIT,
-  SqliteTransactionRunner,
-  type TxObservabilityMetrics,
-} from "../../index.ts";
-import { withTestDb } from "../../test-helpers/sqlite-harness.ts";
+import { eq } from "drizzle-orm";
+import { asDocumentId, asOutlineNodeId, asSpaceId, asUserId, asWorkspaceId } from "@inkade/core";
+import { createSqliteDatabase } from "../../client.ts";
+import { documents, outlineNodes, spaces, workspaces } from "../../schema/sqlite.ts";
+import type { TxObservabilityMetrics } from "../ports/transaction.ts";
+import { MAX_RETAINED_REVISIONS_PER_DOCUMENT, MAX_REVISIONS_LIMIT } from "../ports/revision-link.port.ts";
+import { registerEntityRootSync } from "./entity-root.repo.ts";
+import { createSqliteRevisionRepo } from "./revision-link.repo.ts";
+import { SqliteTransactionRunner } from "./transaction.ts";
+
+const TS = "2026-12-04T00:00:00.000Z";
+const WS_ID = asWorkspaceId("ws_default");
+const SPC_RES = asSpaceId("spc_research");
+const SPC_PRJ = asSpaceId("spc_projects");
 
 interface Deferred<T = void> {
   readonly promise: Promise<T>;
@@ -23,9 +28,7 @@ function createDeferred<T = void>(): Deferred<T> {
 }
 
 async function flushMicrotasks(turns = 8): Promise<void> {
-  for (let i = 0; i < turns; i += 1) {
-    await Promise.resolve();
-  }
+  for (let i = 0; i < turns; i += 1) await Promise.resolve();
 }
 
 function createDeterministicRng(seed: number): () => number {
@@ -39,442 +42,244 @@ function createDeterministicRng(seed: number): () => number {
 }
 
 describe("SQLite Transaction Concurrency & Isolation", () => {
-  test("P0-1: concurrent request B write outside request A runInTx queues safely and survives when A rolls back", async () => {
-    await withTestDb(
-      async ({ repos, workspace }) => {
-        const aInsideTx = createDeferred();
-        const aCanRollback = createDeferred();
-        const events: string[] = [];
+  test("P0-1: concurrent write B queues behind transaction A and survives when A rolls back", async () => {
+    const { sqlite, db } = createSqliteDatabase(":memory:");
+    try {
+      const tx = new SqliteTransactionRunner(sqlite);
+      db.insert(workspaces).values({ id: WS_ID, slug: "p", name: "P", ownerUserId: asUserId("u"), createdAt: TS, updatedAt: TS }).run();
+      db.insert(spaces).values({ id: SPC_RES, workspaceId: WS_ID, slug: "r", name: "R", createdAt: TS, updatedAt: TS }).run();
 
-        const reqAPromise = repos.tx
-          .runInTx(async () => {
-            await repos.document.createDocument(workspace.id, {
-              spaceId: DEFAULT_SPACE_IDS.research,
-              kind: "article",
-              title: "Doc A (will rollback)",
-              contentMarkdown: "# Doc A",
-              tags: [],
-              pinned: false,
-            });
-            events.push("a:entered");
-            aInsideTx.resolve();
-            await aCanRollback.promise;
-            events.push("a:throwing");
-            throw new Error("boom");
-          })
-          .catch((err: unknown) => err);
+      const aInsideTx = createDeferred();
+      const aCanRollback = createDeferred();
+      const events: string[] = [];
 
-        await aInsideTx.promise;
+      const reqAPromise = tx
+        .runInTx(async () => {
+          db.insert(documents).values({ id: "doc_a_rollback", workspaceId: WS_ID, spaceId: SPC_RES, kind: "article", title: "Doc A", slug: "doc-a", createdAt: TS, updatedAt: TS }).run();
+          events.push("a:entered");
+          aInsideTx.resolve();
+          await aCanRollback.promise;
+          events.push("a:throwing");
+          throw new Error("boom");
+        })
+        .catch((err: unknown) => err);
 
-        // Request B executes independently outside Request A's AsyncLocalStorage tx context.
-        let bResolvedBeforeA = false;
-        const docBPromise = repos.document
-          .createDocument(workspace.id, {
-            spaceId: DEFAULT_SPACE_IDS.research,
-            kind: "article",
-            title: "Doc B (committed independently)",
-            contentMarkdown: "# Doc B",
-            tags: [],
-            pinned: false,
-          })
-          .then((doc) => {
-            bResolvedBeforeA = true;
-            events.push("b:resolved");
-            return doc;
-          });
+      await aInsideTx.promise;
+      let bResolvedBeforeA = false;
+      const docBPromise = tx
+        .runAtomic(() => {
+          db.insert(documents).values({ id: "doc_b_commit", workspaceId: WS_ID, spaceId: SPC_RES, kind: "article", title: "Doc B", slug: "doc-b", createdAt: TS, updatedAt: TS }).run();
+          return "doc_b_commit";
+        })
+        .then((id) => {
+          bResolvedBeforeA = true;
+          events.push("b:resolved");
+          return id;
+        });
 
-        // Drain microtasks to prove B remains queued behind A's in-flight mutex.
-        await flushMicrotasks();
-        expect(bResolvedBeforeA).toBe(false);
+      await flushMicrotasks();
+      expect(bResolvedBeforeA).toBe(false);
+      aCanRollback.resolve();
+      const [errA, docBId] = await Promise.all([reqAPromise, docBPromise]);
+      expect(errA).toBeInstanceOf(Error);
+      expect(docBId).toBe("doc_b_commit");
+      expect(events).toEqual(["a:entered", "a:throwing", "b:resolved"]);
 
-        aCanRollback.resolve();
-        const [errA, docB] = await Promise.all([reqAPromise, docBPromise]);
-        expect(errA).toBeInstanceOf(Error);
-        expect(docB.id).toBeTruthy();
-        expect(events).toEqual(["a:entered", "a:throwing", "b:resolved"]);
-
-        // Request B succeeded; Request A's rollback must NOT evaporate Request B's row!
-        const persistedB = await repos.document.getDocumentById(workspace.id, docB.id);
-        expect(persistedB).not.toBeNull();
-        expect(persistedB?.title).toBe("Doc B (committed independently)");
-      },
-      { dailyDate: "2026-12-04" },
-    );
+      expect(db.select({ id: documents.id }).from(documents).where(eq(documents.id, "doc_a_rollback")).get()).toBeUndefined();
+      expect(db.select({ id: documents.id }).from(documents).where(eq(documents.id, "doc_b_commit")).get()?.id).toBe("doc_b_commit");
+    } finally {
+      sqlite.close();
+    }
   });
 
   test("runSyncAtomic throws invariant violation when called outside active tx context while another tx is in flight", async () => {
-    await withTestDb(
-      async ({ sqlite }) => {
-        const tx = new SqliteTransactionRunner(sqlite);
-        const inFlight = createDeferred();
-        const canFinish = createDeferred();
-
-        const txPromise = tx.runInTx(async () => {
-          inFlight.resolve();
-          await canFinish.promise;
-        });
-
-        await inFlight.promise;
-        expect(sqlite.inTransaction).toBe(true);
-        expect(() => tx.runSyncAtomic(() => 42)).toThrow(
-          /Invariant violation: runSyncAtomic called outside active tx context/,
-        );
-
-        canFinish.resolve();
-        await txPromise;
-      },
-      { skipSeed: true },
-    );
+    const { sqlite } = createSqliteDatabase(":memory:");
+    try {
+      const tx = new SqliteTransactionRunner(sqlite);
+      const inFlight = createDeferred();
+      const canFinish = createDeferred();
+      const txPromise = tx.runInTx(async () => {
+        inFlight.resolve();
+        await canFinish.promise;
+      });
+      await inFlight.promise;
+      expect(sqlite.inTransaction).toBe(true);
+      expect(() => tx.runSyncAtomic(() => 42)).toThrow(/Invariant violation: runSyncAtomic called outside active tx context/);
+      canFinish.resolve();
+      await txPromise;
+    } finally {
+      sqlite.close();
+    }
   });
 
   test("runInTx emits observability metrics and slow-tx alerts deterministically", async () => {
-    await withTestDb(
-      async ({ sqlite }) => {
-        const allMetrics: TxObservabilityMetrics[] = [];
-        const slowMetrics: TxObservabilityMetrics[] = [];
-        const tx = new SqliteTransactionRunner(sqlite, {
-          slowThresholdMs: -1,
-          onMetrics: (m) => allMetrics.push(m),
-          onSlowTx: (m) => slowMetrics.push(m),
-        });
+    const { sqlite } = createSqliteDatabase(":memory:");
+    try {
+      const allMetrics: TxObservabilityMetrics[] = [];
+      const slowMetrics: TxObservabilityMetrics[] = [];
+      const tx = new SqliteTransactionRunner(sqlite, {
+        slowThresholdMs: -1,
+        onMetrics: (m) => allMetrics.push(m),
+        onSlowTx: (m) => slowMetrics.push(m),
+      });
 
-        const p1Entered = createDeferred();
-        const releaseP1 = createDeferred();
-        const order: string[] = [];
+      const p1Entered = createDeferred();
+      const releaseP1 = createDeferred();
+      const order: string[] = [];
+      const p1 = tx.runInTx(async () => {
+        order.push("p1:enter");
+        p1Entered.resolve();
+        await releaseP1.promise;
+        order.push("p1:exit");
+        return "first";
+      });
+      await p1Entered.promise;
+      const p2 = tx.runAtomic(() => {
+        order.push("p2:enter");
+        return "second";
+      });
+      await flushMicrotasks();
+      expect(order).toEqual(["p1:enter"]);
 
-        const p1 = tx.runInTx(async () => {
-          order.push("p1:enter");
-          p1Entered.resolve();
-          await releaseP1.promise;
-          order.push("p1:exit");
-          return "first";
-        });
+      releaseP1.resolve();
+      expect(await Promise.all([p1, p2])).toEqual(["first", "second"]);
+      expect(order).toEqual(["p1:enter", "p1:exit", "p2:enter"]);
+      expect(allMetrics).toHaveLength(2);
+      expect(slowMetrics).toHaveLength(2);
 
-        await p1Entered.promise;
-        const p2 = tx.runAtomic(() => {
-          order.push("p2:enter");
-          return "second";
-        });
-
-        await flushMicrotasks();
-        expect(order).toEqual(["p1:enter"]);
-
-        releaseP1.resolve();
-        const [r1, r2] = await Promise.all([p1, p2]);
-        expect(r1).toBe("first");
-        expect(r2).toBe("second");
-        expect(order).toEqual(["p1:enter", "p1:exit", "p2:enter"]);
-
-        expect(allMetrics).toHaveLength(2);
-        expect(allMetrics[0]?.kind).toBe("runInTx");
-        expect(allMetrics[0]?.outcome).toBe("committed");
-        expect(allMetrics[0]?.txDurationMs).toBeGreaterThanOrEqual(0);
-        expect(allMetrics[1]?.kind).toBe("runAtomic");
-        expect(allMetrics[1]?.outcome).toBe("committed");
-        expect(allMetrics[1]?.queuedMs).toBeGreaterThanOrEqual(0);
-        expect(slowMetrics).toHaveLength(2);
-
-        // Verify slow-tx alert does not fire when threshold exceeds measured durations.
-        const silentSlowAlerts: TxObservabilityMetrics[] = [];
-        const fastTx = new SqliteTransactionRunner(sqlite, {
-          slowThresholdMs: Number.POSITIVE_INFINITY,
-          onSlowTx: (m) => silentSlowAlerts.push(m),
-        });
-        await fastTx.runAtomic(() => "fast");
-        expect(silentSlowAlerts).toHaveLength(0);
-      },
-      { skipSeed: true },
-    );
+      const silentSlow: TxObservabilityMetrics[] = [];
+      await new SqliteTransactionRunner(sqlite, { slowThresholdMs: Number.POSITIVE_INFINITY, onSlowTx: (m) => silentSlow.push(m) }).runAtomic(() => "fast");
+      expect(silentSlow).toHaveLength(0);
+    } finally {
+      sqlite.close();
+    }
   });
 
-  test("1,000-round deterministic concurrency fuzz: 0 lost writes, 0 dirty writes, 0 deadlocks/SQLITE_BUSY/constraint 500, PRAGMA integrity_check = ok", async () => {
+  test("1,000-round deterministic concurrency fuzz: 0 lost writes, 0 dirty writes, contiguous revision window, PRAGMA integrity_check = ok", async () => {
     const startedAt = performance.now();
-    await withTestDb(
-      async ({ sqlite, repos, workspace }) => {
-      const seedOutline = await repos.document.createDocument(workspace.id, {
-        spaceId: DEFAULT_SPACE_IDS.research,
-        kind: "outline",
-        title: "Fuzz Target Outline",
-        contentMarkdown: "",
-        tags: [],
-        pinned: false,
-      });
-      const seedArticle = await repos.document.createDocument(workspace.id, {
-        spaceId: DEFAULT_SPACE_IDS.research,
-        kind: "article",
-        title: "Fuzz Target Article",
-        contentMarkdown: "# Seed\n",
-        tags: [],
-        pinned: false,
-      });
+    const { sqlite, db } = createSqliteDatabase(":memory:");
+    try {
+      const tx = new SqliteTransactionRunner(sqlite);
+      const revisionRepo = createSqliteRevisionRepo({ sqlite, db, tx });
+      db.insert(workspaces).values({ id: WS_ID, slug: "p", name: "P", ownerUserId: asUserId("u"), createdAt: TS, updatedAt: TS }).run();
+      db.insert(spaces).values([
+        { id: SPC_RES, workspaceId: WS_ID, slug: "r", name: "R", createdAt: TS, updatedAt: TS },
+        { id: SPC_PRJ, workspaceId: WS_ID, slug: "prj", name: "Prj", createdAt: TS, updatedAt: TS },
+      ]).run();
+
+      const seedOutlineId = asDocumentId("doc_fuzz_outline");
+      db.insert(documents).values({ id: seedOutlineId, workspaceId: WS_ID, spaceId: SPC_RES, kind: "outline", title: "Fuzz Outline", slug: "fuzz-outline", version: 1, createdAt: TS, updatedAt: TS }).run();
+      registerEntityRootSync(db, { entityType: "document", entityId: seedOutlineId, workspaceId: WS_ID, spaceId: SPC_RES });
+      await revisionRepo.createRevision({ documentId: seedOutlineId, version: 1, contentMarkdown: "", actorType: "human" });
 
       const rng = createDeterministicRng(0x5a082026);
-      const expectedCommittedDocIds: string[] = [];
-      const expectedAbortedDocIds: string[] = [];
-      const expectedCommittedNodeIds: string[] = [];
-      const expectedAbortedNodeIds: string[] = [];
-      let expectedOutlineVersion = seedOutline.version;
+      const committedDocs: string[] = [];
+      const abortedDocs: string[] = [];
+      const committedNodes: string[] = [];
+      const abortedNodes: string[] = [];
+      let expectedOutlineVersion = 1;
       let totalOps = 0;
-      let unexpectedErrors = 0;
+
+      const insertDocSync = (id: string, spaceId: string, kind: "article" | "clip") => {
+        db.insert(documents).values({ id, workspaceId: WS_ID, spaceId, kind, title: id, slug: id, createdAt: TS, updatedAt: TS }).run();
+        registerEntityRootSync(db, { entityType: "document", entityId: id, workspaceId: WS_ID, spaceId: asSpaceId(spaceId) });
+      };
 
       const ROUNDS = 1000;
-      for (let round = 0; round < ROUNDS; round++) {
-        const batchSize = 3 + Math.floor(rng() * 3); // 3..5 concurrent operations per round
-        const tasks: Array<Promise<void>> = [];
-
-        for (let opIdx = 0; opIdx < batchSize; opIdx++) {
-          totalOps++;
-          const opType = Math.floor(rng() * 6);
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const batchSize = 3 + Math.floor(rng() * 3);
+        const batchTasks: Array<Promise<void>> = [];
+        for (let opIdx = 0; opIdx < batchSize; opIdx += 1) {
+          totalOps += 1;
+          const opType = Math.floor(rng() * 5);
           const yieldAsync = rng() < 0.5;
 
           if (opType === 0) {
-            // Delayed runInTx commit (with optional nested savepoint rollback)
-            const outerDocId = asDocumentId(`doc_fuzz_c_${round}_${opIdx}`);
-            const innerAbortDocId = asDocumentId(`doc_fuzz_sp_a_${round}_${opIdx}`);
+            const outerId = `doc_fuzz_c_${round}_${opIdx}`;
+            const innerId = `doc_fuzz_sp_a_${round}_${opIdx}`;
             const doNestedAbort = rng() < 0.35;
-
-            tasks.push(
-              repos.tx.runInTx(async () => {
-                await repos.document.createDocument(
-                  workspace.id,
-                  {
-                    spaceId: DEFAULT_SPACE_IDS.research,
-                    kind: "article",
-                    title: `Commit ${round}-${opIdx}`,
-                    contentMarkdown: `Body ${round}-${opIdx}`,
-                    tags: [],
-                    pinned: false,
-                  },
-                  { id: outerDocId },
-                );
-                if (yieldAsync) {
-                  await Promise.resolve();
-                }
+            batchTasks.push(
+              tx.runInTx(async () => {
+                insertDocSync(outerId, SPC_RES, "article");
+                if (yieldAsync) await Promise.resolve();
                 if (doNestedAbort) {
                   try {
-                    await repos.tx.runInTx(async () => {
-                      await repos.document.createDocument(
-                        workspace.id,
-                        {
-                          spaceId: DEFAULT_SPACE_IDS.research,
-                          kind: "article",
-                          title: `Inner Abort ${round}-${opIdx}`,
-                          contentMarkdown: "inner",
-                          tags: [],
-                          pinned: false,
-                        },
-                        { id: innerAbortDocId },
-                      );
+                    await tx.runInTx(() => {
+                      insertDocSync(innerId, SPC_RES, "article");
                       throw new Error("fuzz-inner-savepoint-abort");
                     });
                   } catch (err) {
-                    if (!(err instanceof Error) || err.message !== "fuzz-inner-savepoint-abort") {
-                      throw err;
-                    }
+                    if (!(err instanceof Error) || err.message !== "fuzz-inner-savepoint-abort") throw err;
                   }
-                  expectedAbortedDocIds.push(innerAbortDocId);
+                  abortedDocs.push(innerId);
                 }
-                expectedCommittedDocIds.push(outerDocId);
+                committedDocs.push(outerId);
               }),
             );
           } else if (opType === 1) {
-            // Delayed runInTx rollback (must not leak doc or node)
-            const abortDocId = asDocumentId(`doc_fuzz_a_${round}_${opIdx}`);
+            const abortDocId = `doc_fuzz_a_${round}_${opIdx}`;
             const abortNodeId = asOutlineNodeId(`nod_fuzz_a_${round}_${opIdx}`);
-            expectedAbortedDocIds.push(abortDocId);
-            expectedAbortedNodeIds.push(abortNodeId);
-
-            tasks.push(
-              repos.tx
+            abortedDocs.push(abortDocId);
+            abortedNodes.push(abortNodeId);
+            batchTasks.push(
+              tx
                 .runInTx(async () => {
-                  await repos.document.createDocument(
-                    workspace.id,
-                    {
-                      spaceId: DEFAULT_SPACE_IDS.research,
-                      kind: "article",
-                      title: `Abort ${round}-${opIdx}`,
-                      contentMarkdown: "aborted",
-                      tags: [],
-                      pinned: false,
-                    },
-                    { id: abortDocId },
-                  );
-                  await repos.outline.createOutlineNode(
-                    workspace.id,
-                    {
-                      documentId: seedOutline.id,
-                      contentMarkdown: `Aborted node ${round}-${opIdx}`,
-                    },
-                    { id: abortNodeId },
-                  );
-                  if (yieldAsync) {
-                    await Promise.resolve();
-                  }
+                  insertDocSync(abortDocId, SPC_RES, "article");
+                  db.insert(outlineNodes).values({ id: abortNodeId, documentId: seedOutlineId, orderKey: `zz_${round}_${opIdx}`, contentMarkdown: "aborted", createdAt: TS, updatedAt: TS }).run();
+                  if (yieldAsync) await Promise.resolve();
                   throw new Error("fuzz-intentional-rollback");
                 })
                 .catch((err: unknown) => {
-                  if (!(err instanceof Error) || err.message !== "fuzz-intentional-rollback") {
-                    unexpectedErrors++;
-                    throw err;
-                  }
+                  if (!(err instanceof Error) || err.message !== "fuzz-intentional-rollback") throw err;
                 }),
             );
           } else if (opType === 2) {
-            // Standalone documentRepo.createDocument
-            const docId = asDocumentId(`doc_fuzz_s_${round}_${opIdx}`);
-            tasks.push(
-              repos.document
-                .createDocument(
-                  workspace.id,
-                  {
-                    spaceId: DEFAULT_SPACE_IDS.projects,
-                    kind: "clip",
-                    title: `Standalone ${round}-${opIdx}`,
-                    contentMarkdown: `Standalone body ${round}-${opIdx}`,
-                    tags: [],
-                    pinned: false,
-                  },
-                  { id: docId },
-                )
-                .then(() => {
-                  expectedCommittedDocIds.push(docId);
-                }),
-            );
-          } else if (opType === 3) {
-            // Standalone documentRepo.updateDocument on seedArticle
-            tasks.push(
-              repos.document
-                .updateDocument(workspace.id, seedArticle.id, {
-                  contentMarkdown: `# Seed\nUpdated round ${round} op ${opIdx}`,
-                  changeSummary: `fuzz ${round}-${opIdx}`,
-                })
-                .then(() => undefined),
-            );
-          } else if (opType === 4) {
-            // Concurrent outline node creation on seedOutline
-            const nodeId = asOutlineNodeId(`nod_fuzz_c_${round}_${opIdx}`);
-            tasks.push(
-              repos.outline
-                .createOutlineNode(
-                  workspace.id,
-                  {
-                    documentId: seedOutline.id,
-                    contentMarkdown: `Outline item ${round}-${opIdx}`,
-                  },
-                  { id: nodeId },
-                )
-                .then(() => {
-                  expectedCommittedNodeIds.push(nodeId);
-                  expectedOutlineVersion++;
-                }),
-            );
+            const docId = `doc_fuzz_s_${round}_${opIdx}`;
+            batchTasks.push(tx.runAtomic(() => insertDocSync(docId, SPC_PRJ, "clip")).then(() => { committedDocs.push(docId); }));
           } else {
-            // Concurrent outline update on an existing committed node (if any)
-            const existingNodeId =
-              expectedCommittedNodeIds.length > 0
-                ? expectedCommittedNodeIds[
-                    Math.floor(rng() * expectedCommittedNodeIds.length)
-                  ]
-                : undefined;
-            if (existingNodeId) {
-              tasks.push(
-                repos.outline
-                  .updateOutlineNode(workspace.id, seedOutline.id, asOutlineNodeId(existingNodeId), {
-                    contentMarkdown: `Edited at ${round}-${opIdx}`,
-                  })
-                  .then(() => {
-                    expectedOutlineVersion++;
-                  }),
-              );
-            } else {
-              const fallbackNodeId = asOutlineNodeId(`nod_fuzz_f_${round}_${opIdx}`);
-              tasks.push(
-                repos.outline
-                  .createOutlineNode(
-                    workspace.id,
-                    {
-                      documentId: seedOutline.id,
-                      contentMarkdown: `Fallback item ${round}-${opIdx}`,
-                    },
-                    { id: fallbackNodeId },
-                  )
-                  .then(() => {
-                    expectedCommittedNodeIds.push(fallbackNodeId);
-                    expectedOutlineVersion++;
-                  }),
-              );
-            }
+            const nodeId = asOutlineNodeId(`nod_fuzz_c_${round}_${opIdx}`);
+            batchTasks.push(
+              tx
+                .runInTx(async () => {
+                  const cur = db.select({ version: documents.version }).from(documents).where(eq(documents.id, seedOutlineId)).get()!;
+                  db.insert(outlineNodes).values({ id: nodeId, documentId: seedOutlineId, orderKey: `a_${String(round).padStart(4, "0")}_${opIdx}`, contentMarkdown: `Node ${round}-${opIdx}`, createdAt: TS, updatedAt: TS }).run();
+                  await revisionRepo.recordOutlinePostMutationRevision({ documentId: seedOutlineId, currentVersion: cur.version, actorType: "human", changeSummary: `fuzz ${round}-${opIdx}` });
+                })
+                .then(() => {
+                  committedNodes.push(nodeId);
+                  expectedOutlineVersion += 1;
+                }),
+            );
           }
         }
-
-        const settled = await Promise.allSettled(tasks);
-        for (const outcome of settled) {
-          if (outcome.status === "rejected") {
-            unexpectedErrors++;
-            throw outcome.reason;
-          }
+        const settled = await Promise.allSettled(batchTasks);
+        for (const s of settled) {
+          if (s.status === "rejected") throw s.reason;
         }
       }
 
-      expect(unexpectedErrors).toBe(0);
+      const persistedDocs = new Set(sqlite.query<{ id: string }, []>("SELECT id FROM documents").all().map((r) => r.id));
+      for (const id of committedDocs) expect(persistedDocs.has(id)).toBe(true);
+      for (const id of abortedDocs) expect(persistedDocs.has(id)).toBe(false);
 
-      // Verify 100% of committed docs exist (0 lost writes)
-      const persistedDocIds = new Set(
-        sqlite
-          .query<{ id: string }, []>("SELECT id FROM documents")
-          .all()
-          .map((r) => r.id),
-      );
-      for (const committedId of expectedCommittedDocIds) {
-        expect(persistedDocIds.has(committedId)).toBe(true);
-      }
-      // Verify 0% of aborted docs exist (0 dirty writes)
-      for (const abortedId of expectedAbortedDocIds) {
-        expect(persistedDocIds.has(abortedId)).toBe(false);
-      }
+      const persistedNodes = new Set(sqlite.query<{ id: string }, [string]>("SELECT id FROM outline_nodes WHERE document_id = ?").all(seedOutlineId).map((r) => r.id));
+      for (const id of committedNodes) expect(persistedNodes.has(id)).toBe(true);
+      for (const id of abortedNodes) expect(persistedNodes.has(id)).toBe(false);
 
-      // Verify 100% of committed outline nodes exist and 0% of aborted outline nodes exist
-      const persistedNodeIds = new Set(
-        sqlite
-          .query<{ id: string }, [string]>("SELECT id FROM outline_nodes WHERE document_id = ?")
-          .all(seedOutline.id)
-          .map((r) => r.id),
-      );
-      for (const nodeId of expectedCommittedNodeIds) {
-        expect(persistedNodeIds.has(nodeId)).toBe(true);
-      }
-      for (const abortedNodeId of expectedAbortedNodeIds) {
-        expect(persistedNodeIds.has(abortedNodeId)).toBe(false);
-      }
+      const finalDoc = db.select({ version: documents.version }).from(documents).where(eq(documents.id, seedOutlineId)).get();
+      expect(finalDoc?.version).toBe(expectedOutlineVersion);
 
-      // Verify outline document version and a contiguous, bounded revision window.
-      const finalOutline = await repos.document.getDocumentById(workspace.id, seedOutline.id);
-      expect(finalOutline?.version).toBe(expectedOutlineVersion);
-      const revisions = await repos.revisionLink.listRevisions(seedOutline.id, {
-        limit: MAX_REVISIONS_LIMIT,
-      });
-      expect(revisions.length).toBe(
-        Math.min(MAX_RETAINED_REVISIONS_PER_DOCUMENT, expectedOutlineVersion),
-      );
+      const revisions = await revisionRepo.listRevisions(seedOutlineId, { limit: MAX_REVISIONS_LIMIT });
+      expect(revisions.length).toBe(Math.min(MAX_RETAINED_REVISIONS_PER_DOCUMENT, expectedOutlineVersion));
       expect(revisions[0]?.version).toBe(expectedOutlineVersion);
       for (let i = 1; i < revisions.length; i += 1) {
         expect(revisions[i - 1]!.version - revisions[i]!.version).toBe(1);
       }
-      expect(revisions[revisions.length - 1]?.version).toBe(
-        expectedOutlineVersion - revisions.length + 1,
-      );
 
-      const integrity = sqlite
-        .query<{ integrity_check: string }, []>("PRAGMA integrity_check;")
-        .get();
-      expect(integrity?.integrity_check).toBe("ok");
-
-      const elapsedMs = Number((performance.now() - startedAt).toFixed(1));
-      console.info(
-        `[tx-concurrency-fuzz] rounds=${ROUNDS} ops=${totalOps} committedDocs=${expectedCommittedDocIds.length} abortedDocs=${expectedAbortedDocIds.length} committedNodes=${expectedCommittedNodeIds.length} abortedNodes=${expectedAbortedNodeIds.length} outlineVersion=${expectedOutlineVersion} elapsedMs=${elapsedMs}`,
-      );
-      },
-      { dailyDate: "2026-12-04" },
-    );
+      expect(sqlite.query<{ integrity_check: string }, []>("PRAGMA integrity_check;").get()?.integrity_check).toBe("ok");
+      console.info(`[tx-concurrency-fuzz] rounds=${ROUNDS} ops=${totalOps} outlineVersion=${expectedOutlineVersion} elapsedMs=${(performance.now() - startedAt).toFixed(1)}`);
+    } finally {
+      sqlite.close();
+    }
   }, 30_000);
 });

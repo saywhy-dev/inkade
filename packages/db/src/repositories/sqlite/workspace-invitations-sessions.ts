@@ -12,7 +12,7 @@ import {
 import { sessions } from "../../schema/auth-sqlite.ts";
 import { workspaceInvitations, workspaceMembers } from "../../schema/sqlite.ts";
 import type { CreateWorkspaceInvitationRepoInput } from "../ports/workspace.port.ts";
-import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
+import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers/common.ts";
 import { mapWorkspaceInvitationRow } from "./mappers/index.ts";
 
 function toCanonicalIso(value: string): string {

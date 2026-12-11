@@ -1,5 +1,10 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import {
+  asApiTokenId,
+  asBriefingJobId,
+  asThreadBindingId,
+  asWorkspaceId,
+  briefingSourcesConfigSchema,
   briefingTargetConfigSchema,
   createId,
   DEFAULT_BRIEFING_SOURCES_CONFIG,
@@ -7,18 +12,24 @@ import {
   ID_PREFIXES,
   InkadeError,
   parseJsonWithSchema,
+  tokenScopeSchema,
   type AgentBriefingJobRecord,
   type AgentBriefingRunRecord,
+  type ApiTokenId,
   type BriefingJobId,
   type BriefingRunId,
   type BriefingRunStatus,
+  type EntityType,
   type ParsedCreateBriefingJobInput,
   type UpdateBriefingJobInput,
+  type UserId,
+  type WorkspaceId,
 } from "@inkade/core";
 import {
   adeThreadBindings,
   agentBriefingJobs,
   apiTokens,
+  entityRoots,
   spaces,
 } from "../../schema/sqlite.ts";
 import type {
@@ -34,8 +45,49 @@ import {
   listBriefingRunsSync,
   updateBriefingRunSync,
 } from "./briefing-runs.ts";
-import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapBriefingJobRow } from "./mappers/index.ts";
+import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers/index.ts";
+
+function mapBriefingJobRowLocal(row: typeof agentBriefingJobs.$inferSelect): AgentBriefingJobRecord {
+  const creatorScope = row.creatorScopeJson
+    ? parseJsonWithSchema(row.creatorScopeJson, tokenScopeSchema.nullable(), null)
+    : null;
+  const principal = row.creatorPrincipalId
+    ? (row.creatorPrincipalId as UserId | ApiTokenId)
+    : null;
+  return {
+    id: asBriefingJobId(row.id),
+    workspaceId: asWorkspaceId(row.workspaceId),
+    name: row.name,
+    description: row.description,
+    cronExpr: row.cronExpr,
+    timezone: row.timezone,
+    executionPath: row.executionPath,
+    bindingId: row.bindingId ? asThreadBindingId(row.bindingId) : null,
+    tokenRuleId: row.tokenRuleId ? asApiTokenId(row.tokenRuleId) : null,
+    targetEntityType: row.targetEntityType ?? null,
+    targetEntityId: row.targetEntityId ?? null,
+    creatorPrincipalId: principal,
+    promptTemplate: row.promptTemplate,
+    sources: parseJsonWithSchema(
+      row.sourcesJson,
+      briefingSourcesConfigSchema,
+      DEFAULT_BRIEFING_SOURCES_CONFIG,
+    ),
+    target: parseJsonWithSchema(
+      row.targetJson,
+      briefingTargetConfigSchema,
+      DEFAULT_BRIEFING_TARGET_CONFIG,
+    ),
+    enabled: Boolean(row.enabled),
+    lastRunAt: row.lastRunAt,
+    lastStatus: row.lastStatus,
+    nextRunAt: null,
+    ...(row.createdByTokenId ? { createdByTokenId: asApiTokenId(row.createdByTokenId) } : {}),
+    ...(creatorScope ? { creatorScope } : {}),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
 
 function assertJobReferencesExistSync(
   ctx: SqliteRepoContext,
@@ -44,6 +96,8 @@ function assertJobReferencesExistSync(
     readonly bindingId?: string | null | undefined;
     readonly tokenRuleId?: string | null | undefined;
     readonly targetSpaceId?: string | null | undefined;
+    readonly targetEntityType?: EntityType | null | undefined;
+    readonly targetEntityId?: string | null | undefined;
   },
 ): void {
   if (refs.bindingId) {
@@ -51,15 +105,10 @@ function assertJobReferencesExistSync(
       .select({ id: adeThreadBindings.id })
       .from(adeThreadBindings)
       .where(
-        and(
-          eq(adeThreadBindings.workspaceId, workspaceId),
-          eq(adeThreadBindings.id, refs.bindingId),
-        ),
+        and(eq(adeThreadBindings.workspaceId, workspaceId), eq(adeThreadBindings.id, refs.bindingId)),
       )
       .get();
-    if (!binding) {
-      throw new InkadeError("NOT_FOUND", `Thread binding "${refs.bindingId}" not found`);
-    }
+    if (!binding) throw new InkadeError("NOT_FOUND", `Thread binding "${refs.bindingId}" not found`);
   }
   if (refs.tokenRuleId) {
     const token = ctx.db
@@ -67,9 +116,7 @@ function assertJobReferencesExistSync(
       .from(apiTokens)
       .where(and(eq(apiTokens.workspaceId, workspaceId), eq(apiTokens.id, refs.tokenRuleId)))
       .get();
-    if (!token) {
-      throw new InkadeError("NOT_FOUND", `API token "${refs.tokenRuleId}" not found`);
-    }
+    if (!token) throw new InkadeError("NOT_FOUND", `API token "${refs.tokenRuleId}" not found`);
   }
   if (refs.targetSpaceId) {
     const space = ctx.db
@@ -77,8 +124,25 @@ function assertJobReferencesExistSync(
       .from(spaces)
       .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.id, refs.targetSpaceId)))
       .get();
-    if (!space) {
-      throw new InkadeError("NOT_FOUND", `Space "${refs.targetSpaceId}" not found`);
+    if (!space) throw new InkadeError("NOT_FOUND", `Space "${refs.targetSpaceId}" not found`);
+  }
+  if (refs.targetEntityType && refs.targetEntityId) {
+    const root = ctx.db
+      .select({ entityId: entityRoots.entityId })
+      .from(entityRoots)
+      .where(
+        and(
+          eq(entityRoots.workspaceId, workspaceId),
+          eq(entityRoots.entityType, refs.targetEntityType),
+          eq(entityRoots.entityId, refs.targetEntityId),
+        ),
+      )
+      .get();
+    if (!root) {
+      throw new InkadeError(
+        "NOT_FOUND",
+        `Target entity ${refs.targetEntityType} "${refs.targetEntityId}" not found`,
+      );
     }
   }
 }
@@ -86,7 +150,7 @@ function assertJobReferencesExistSync(
 export class SqliteBriefingRepo implements BriefingRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
 
-  listBriefingJobs(workspaceId: string): Promise<readonly AgentBriefingJobRecord[]> {
+  listBriefingJobs(workspaceId: WorkspaceId): Promise<readonly AgentBriefingJobRecord[]> {
     return syncToPromise(() =>
       this.ctx.db
         .select()
@@ -94,7 +158,7 @@ export class SqliteBriefingRepo implements BriefingRepo {
         .where(eq(agentBriefingJobs.workspaceId, workspaceId))
         .orderBy(desc(agentBriefingJobs.createdAt), desc(sql`rowid`))
         .all()
-        .map(mapBriefingJobRow),
+        .map(mapBriefingJobRowLocal),
     );
   }
 
@@ -106,12 +170,12 @@ export class SqliteBriefingRepo implements BriefingRepo {
         .where(eq(agentBriefingJobs.enabled, true))
         .orderBy(desc(agentBriefingJobs.createdAt))
         .all()
-        .map(mapBriefingJobRow),
+        .map(mapBriefingJobRowLocal),
     );
   }
 
   getBriefingJobById(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     jobId: BriefingJobId | string,
   ): Promise<AgentBriefingJobRecord | null> {
     return syncToPromise(() => {
@@ -120,20 +184,34 @@ export class SqliteBriefingRepo implements BriefingRepo {
         .from(agentBriefingJobs)
         .where(and(eq(agentBriefingJobs.workspaceId, workspaceId), eq(agentBriefingJobs.id, jobId)))
         .get();
-      return row ? mapBriefingJobRow(row) : null;
+      return row ? mapBriefingJobRowLocal(row) : null;
     });
   }
 
   createBriefingJob(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: ParsedCreateBriefingJobInput,
-    options?: { readonly id?: string | undefined } & BriefingJobCreationAudit,
+    options?: {
+      readonly id?: string | undefined;
+      readonly targetEntityType?: EntityType | null | undefined;
+      readonly targetEntityId?: string | null | undefined;
+    } & BriefingJobCreationAudit,
   ): Promise<AgentBriefingJobRecord> {
     return this.ctx.tx.runAtomic(() => {
+      const targetEntityType =
+        options?.targetEntityType !== undefined
+          ? options.targetEntityType
+          : (input.targetEntityType ?? null);
+      const targetEntityId =
+        options?.targetEntityId !== undefined
+          ? options.targetEntityId
+          : (input.targetEntityId ?? null);
       assertJobReferencesExistSync(this.ctx, workspaceId, {
         bindingId: input.bindingId,
         tokenRuleId: input.tokenRuleId,
         targetSpaceId: input.target.targetSpaceId,
+        targetEntityType,
+        targetEntityId,
       });
 
       const ts = nowIso();
@@ -148,6 +226,9 @@ export class SqliteBriefingRepo implements BriefingRepo {
         bindingId: input.bindingId ?? null,
         tokenRuleId: input.tokenRuleId ?? null,
         targetSpaceId: input.target.targetSpaceId ?? null,
+        targetEntityType,
+        targetEntityId,
+        creatorPrincipalId: options?.creatorPrincipalId ?? null,
         promptTemplate: input.promptTemplate,
         sourcesJson: JSON.stringify(input.sources ?? DEFAULT_BRIEFING_SOURCES_CONFIG),
         targetJson: JSON.stringify(input.target ?? DEFAULT_BRIEFING_TARGET_CONFIG),
@@ -160,12 +241,12 @@ export class SqliteBriefingRepo implements BriefingRepo {
         updatedAt: ts,
       };
       this.ctx.db.insert(agentBriefingJobs).values(row).run();
-      return mapBriefingJobRow(row);
+      return mapBriefingJobRowLocal(row);
     });
   }
 
   updateBriefingJob(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     jobId: BriefingJobId | string,
     input: UpdateBriefingJobInput &
       BriefingJobCreationAudit & {
@@ -179,9 +260,7 @@ export class SqliteBriefingRepo implements BriefingRepo {
         .from(agentBriefingJobs)
         .where(and(eq(agentBriefingJobs.workspaceId, workspaceId), eq(agentBriefingJobs.id, jobId)))
         .get();
-      if (!current) {
-        throw new InkadeError("NOT_FOUND", `Briefing job "${jobId}" not found`);
-      }
+      if (!current) throw new InkadeError("NOT_FOUND", `Briefing job "${jobId}" not found`);
 
       const nextBindingId = input.bindingId !== undefined ? input.bindingId : current.bindingId;
       const nextTokenRuleId =
@@ -194,11 +273,17 @@ export class SqliteBriefingRepo implements BriefingRepo {
               briefingTargetConfigSchema,
               DEFAULT_BRIEFING_TARGET_CONFIG,
             );
+      const nextTargetEntityType =
+        input.targetEntityType !== undefined ? input.targetEntityType : current.targetEntityType;
+      const nextTargetEntityId =
+        input.targetEntityId !== undefined ? input.targetEntityId : current.targetEntityId;
 
       assertJobReferencesExistSync(this.ctx, workspaceId, {
         bindingId: nextBindingId,
         tokenRuleId: nextTokenRuleId,
         targetSpaceId: nextTarget.targetSpaceId,
+        targetEntityType: nextTargetEntityType,
+        targetEntityId: nextTargetEntityId,
       });
 
       const ts = nowIso();
@@ -213,6 +298,12 @@ export class SqliteBriefingRepo implements BriefingRepo {
           bindingId: nextBindingId,
           tokenRuleId: nextTokenRuleId,
           targetSpaceId: nextTarget.targetSpaceId ?? null,
+          targetEntityType: nextTargetEntityType,
+          targetEntityId: nextTargetEntityId,
+          creatorPrincipalId:
+            input.creatorPrincipalId !== undefined
+              ? input.creatorPrincipalId
+              : current.creatorPrincipalId,
           promptTemplate: input.promptTemplate ?? current.promptTemplate,
           sourcesJson:
             input.sources !== undefined ? JSON.stringify(input.sources) : current.sourcesJson,
@@ -240,50 +331,46 @@ export class SqliteBriefingRepo implements BriefingRepo {
         .from(agentBriefingJobs)
         .where(eq(agentBriefingJobs.id, jobId))
         .get();
-      if (!updated) {
-        throw new InkadeError("INTERNAL_ERROR", "Failed to read updated briefing job");
-      }
-      return mapBriefingJobRow(updated);
+      if (!updated) throw new InkadeError("INTERNAL_ERROR", "Failed to read updated briefing job");
+      return mapBriefingJobRowLocal(updated);
     });
   }
 
-  deleteBriefingJob(workspaceId: string, jobId: BriefingJobId | string): Promise<void> {
+  deleteBriefingJob(workspaceId: WorkspaceId, jobId: BriefingJobId | string): Promise<void> {
     return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
         .select({ id: agentBriefingJobs.id })
         .from(agentBriefingJobs)
         .where(and(eq(agentBriefingJobs.workspaceId, workspaceId), eq(agentBriefingJobs.id, jobId)))
         .get();
-      if (!existing) {
-        throw new InkadeError("NOT_FOUND", `Briefing job "${jobId}" not found`);
-      }
+      if (!existing) throw new InkadeError("NOT_FOUND", `Briefing job "${jobId}" not found`);
       this.ctx.db.delete(agentBriefingJobs).where(eq(agentBriefingJobs.id, jobId)).run();
     });
   }
 
   listBriefingRuns(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: ListBriefingRunsOptions,
   ): Promise<readonly AgentBriefingRunRecord[]> {
     return syncToPromise(() => listBriefingRunsSync(this.ctx, workspaceId, options));
   }
 
   getBriefingRunById(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     runId: BriefingRunId | string,
   ): Promise<AgentBriefingRunRecord | null> {
     return syncToPromise(() => getBriefingRunByIdSync(this.ctx, workspaceId, runId));
   }
 
   createBriefingRun(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: CreateBriefingRunInput,
   ): Promise<AgentBriefingRunRecord> {
     return this.ctx.tx.runAtomic(() => createBriefingRunSync(this.ctx, workspaceId, input));
   }
 
   updateBriefingRun(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     runId: BriefingRunId | string,
     patch: UpdateBriefingRunInput,
   ): Promise<AgentBriefingRunRecord> {
@@ -291,11 +378,15 @@ export class SqliteBriefingRepo implements BriefingRepo {
   }
 
   dismissBriefingRun(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     runId: BriefingRunId | string,
   ): Promise<AgentBriefingRunRecord> {
     return this.ctx.tx.runAtomic(() =>
       updateBriefingRunSync(this.ctx, workspaceId, runId, { dismissedAt: nowIso() }),
     );
   }
+}
+
+export function createSqliteBriefingRepo(ctx: SqliteRepoContext): BriefingRepo {
+  return new SqliteBriefingRepo(ctx);
 }

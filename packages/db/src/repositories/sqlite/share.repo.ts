@@ -8,8 +8,8 @@ import {
 } from "@inkade/core";
 import { documents, shareLinks } from "../../schema/sqlite.ts";
 import type { CreateShareLinkRecordInput, ShareRepo } from "../ports/share.port.ts";
-import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapShareLinkRow } from "./mappers/index.ts";
+import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers/index.ts";
+import { mapShareLinkRow } from "./mappers/workspace.ts";
 
 export class SqliteShareRepo implements ShareRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
@@ -116,4 +116,8 @@ export class SqliteShareRepo implements ShareRepo {
         .map(mapShareLinkRow);
     });
   }
+}
+
+export function createSqliteShareRepo(ctx: SqliteRepoContext): ShareRepo {
+  return new SqliteShareRepo(ctx);
 }

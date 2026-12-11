@@ -1,36 +1,48 @@
 import type { Database } from "bun:sqlite";
 import type { InkadeSqliteDb } from "../../client.ts";
 import type { InkadeRepositories } from "../ports/index.ts";
-import { SqliteAiConfigRepo } from "./ai-config.repo.ts";
-import { SqliteAttachmentRepo } from "./attachment.repo.ts";
-import { SqliteAuditRepo } from "./audit.repo.ts";
-import { SqliteBriefingRepo } from "./briefing.repo.ts";
-import { SqliteCalendarRepo } from "./calendar.repo.ts";
-import { SqliteContextPackRepo } from "./context-pack.repo.ts";
-import { SqliteDocumentRepo } from "./document.repo.ts";
-import type { SqliteRepoContext } from "./helpers.ts";
-import { SqliteIdempotencyRepo } from "./idempotency.repo.ts";
-import { SqliteIngestRepo } from "./ingest.repo.ts";
-import { SqliteOutlineRepo } from "./outline.repo.ts";
-import { SqlitePreferencesRepo } from "./preferences.repo.ts";
-import { SqlitePropertySchemaRepo } from "./property-schema.repo.ts";
-import { SqlitePublicSiteRepo } from "./public-site.repo.ts";
-import { SqliteRagIndexRepo } from "./rag-index.repo.ts";
-import { SqliteRevisionLinkRepo } from "./revision-link.repo.ts";
-import { SqliteSearchFtsRepo } from "./search-fts.repo.ts";
-import { SqliteShareRepo } from "./share.repo.ts";
-import { SqliteSpaceRepo } from "./space.repo.ts";
-import { SqliteStorageStatsRepo } from "./storage-stats.repo.ts";
-import { SqliteSyncRepo } from "./sync.repo.ts";
-import { SqliteTagRepo } from "./tag.repo.ts";
-import { SqliteThreadBindingRepo } from "./thread-binding.repo.ts";
-import { SqliteTokenRuleRepo } from "./token-rule.repo.ts";
+import { createSqliteAiConfigRepo } from "./ai-config.repo.ts";
+import { createSqliteAttachmentRepo } from "./attachment.repo.ts";
+import { createSqliteAuditRepo } from "./audit.repo.ts";
+import { createSqliteBriefingRepo } from "./briefing.repo.ts";
+import { createSqliteCalendarRepo } from "./calendar.repo.ts";
+import { createSqliteContextPackRepo } from "./context-pack.repo.ts";
+import { createSqliteDocumentRepo } from "./document.repo.ts";
+import { createSqliteEntityAttachmentRepo } from "./entity-attachment.repo.ts";
+import { createSqliteEntityCommentRepo } from "./entity-comment.repo.ts";
+import { createSqliteEntityLinkRepo } from "./entity-link.repo.ts";
+import { createSqliteEntityPropertyRepo } from "./entity-property.repo.ts";
+import { createSqliteEntityRootRepo } from "./entity-root.repo.ts";
+import { createSqliteEntityTagRepo } from "./entity-tag.repo.ts";
+import { createSqliteFocusSessionRepo } from "./focus-session.repo.ts";
+import type { SqliteRepoContext } from "./helpers/common.ts";
+import { createSqliteIdempotencyRepo } from "./idempotency.repo.ts";
+import { createSqliteIngestRepo } from "./ingest.repo.ts";
+import { createSqliteOutlineRepo } from "./outline.repo.ts";
+import { createSqlitePreferencesRepo } from "./preferences.repo.ts";
+import { createSqliteProjectRepo } from "./project.repo.ts";
+import { createSqlitePublicSiteRepo } from "./public-site.repo.ts";
+import { createSqliteRagIndexRepo } from "./rag-index.repo.ts";
+import { createSqliteRevisionRepo } from "./revision-link.repo.ts";
+import { createSqliteSavedViewRepo } from "./saved-view.repo.ts";
+import { createSqliteSearchFtsRepo } from "./search-fts.repo.ts";
+import { createSqliteShareRepo } from "./share.repo.ts";
+import { createSqliteSpaceRepo } from "./space.repo.ts";
+import { createSqliteStorageStatsRepo } from "./storage-stats.repo.ts";
+import { createSqliteSyncRepo } from "./sync.repo.ts";
+import { createSqliteTagRepo } from "./tag.repo.ts";
+import { createSqliteTaskAssignmentRepo } from "./task-assignment.repo.ts";
+import { createSqliteTaskReminderRepo } from "./task-reminder.repo.ts";
+import { createSqliteTaskRepo } from "./task.repo.ts";
+import { createSqliteThreadBindingRepo } from "./thread-binding.repo.ts";
+import { createSqliteTokenRuleRepo } from "./token-rule.repo.ts";
 import { SqliteTransactionRunner } from "./transaction.ts";
-import { SqliteWakeRepo } from "./wake.repo.ts";
-import { SqliteWorkspaceRepo } from "./workspace.repo.ts";
+import { createSqliteWakeRepo } from "./wake.repo.ts";
+import { createSqliteWorkflowStateRepo } from "./workflow-state.repo.ts";
+import { createSqliteWorkspaceRepo } from "./workspace.repo.ts";
 
 /**
- * Instantiates all narrow domain SQLite repositories plus the reentrant TransactionRunner.
+ * Instantiates all narrow V2 domain SQLite repositories plus the reentrant TransactionRunner.
  */
 export function createSqliteRepositories(
   sqlite: Database,
@@ -41,31 +53,43 @@ export function createSqliteRepositories(
   return {
     dialect: "sqlite",
     tx,
-    workspace: new SqliteWorkspaceRepo(ctx),
-    space: new SqliteSpaceRepo(ctx),
-    share: new SqliteShareRepo(ctx),
-    publicSite: new SqlitePublicSiteRepo(ctx),
-    propertySchema: new SqlitePropertySchemaRepo(ctx),
-    document: new SqliteDocumentRepo(ctx),
-    idempotency: new SqliteIdempotencyRepo(ctx),
-    outline: new SqliteOutlineRepo(ctx),
-    revisionLink: new SqliteRevisionLinkRepo(ctx),
-    threadBinding: new SqliteThreadBindingRepo(ctx),
-    briefing: new SqliteBriefingRepo(ctx),
-    wake: new SqliteWakeRepo(ctx),
-    tokenRule: new SqliteTokenRuleRepo(ctx),
-    audit: new SqliteAuditRepo(ctx),
-    storageStats: new SqliteStorageStatsRepo(ctx),
-    sync: new SqliteSyncRepo(ctx),
-    tag: new SqliteTagRepo(ctx),
-    attachment: new SqliteAttachmentRepo(ctx),
-    searchFts: new SqliteSearchFtsRepo(ctx),
-    ragIndex: new SqliteRagIndexRepo(ctx),
-    aiConfig: new SqliteAiConfigRepo(ctx),
-    preferences: new SqlitePreferencesRepo(ctx),
-    calendar: new SqliteCalendarRepo(ctx),
-    contextPack: new SqliteContextPackRepo(ctx),
-    ingest: new SqliteIngestRepo(ctx),
+    workspace: createSqliteWorkspaceRepo(ctx),
+    space: createSqliteSpaceRepo(ctx),
+    share: createSqliteShareRepo(ctx),
+    publicSite: createSqlitePublicSiteRepo(ctx),
+    savedView: createSqliteSavedViewRepo(ctx),
+    document: createSqliteDocumentRepo(ctx),
+    outline: createSqliteOutlineRepo(ctx),
+    revision: createSqliteRevisionRepo(ctx),
+    project: createSqliteProjectRepo(ctx),
+    workflowState: createSqliteWorkflowStateRepo(ctx),
+    task: createSqliteTaskRepo(ctx),
+    taskReminder: createSqliteTaskReminderRepo(ctx),
+    focusSession: createSqliteFocusSessionRepo(ctx),
+    taskAssignment: createSqliteTaskAssignmentRepo(ctx),
+    entityRoot: createSqliteEntityRootRepo(ctx),
+    entityTag: createSqliteEntityTagRepo(ctx),
+    entityLink: createSqliteEntityLinkRepo(ctx),
+    entityAttachment: createSqliteEntityAttachmentRepo(ctx),
+    entityComment: createSqliteEntityCommentRepo(ctx),
+    entityProperty: createSqliteEntityPropertyRepo(ctx),
+    idempotency: createSqliteIdempotencyRepo(ctx),
+    threadBinding: createSqliteThreadBindingRepo(ctx),
+    briefing: createSqliteBriefingRepo(ctx),
+    wake: createSqliteWakeRepo(ctx),
+    tokenRule: createSqliteTokenRuleRepo(ctx),
+    audit: createSqliteAuditRepo(ctx),
+    storageStats: createSqliteStorageStatsRepo(ctx),
+    sync: createSqliteSyncRepo(ctx),
+    tag: createSqliteTagRepo(ctx),
+    attachment: createSqliteAttachmentRepo(ctx),
+    searchFts: createSqliteSearchFtsRepo(ctx),
+    ragIndex: createSqliteRagIndexRepo(ctx),
+    aiConfig: createSqliteAiConfigRepo(ctx),
+    preferences: createSqlitePreferencesRepo(ctx),
+    calendar: createSqliteCalendarRepo(ctx),
+    contextPack: createSqliteContextPackRepo(ctx),
+    ingest: createSqliteIngestRepo(ctx),
   };
 }
 
@@ -77,19 +101,33 @@ export * from "./briefing.repo.ts";
 export * from "./calendar.repo.ts";
 export * from "./context-pack.repo.ts";
 export * from "./document.repo.ts";
+export * from "./entity-attachment.repo.ts";
+export * from "./entity-comment.repo.ts";
+export * from "./entity-link.repo.ts";
+export * from "./entity-property.repo.ts";
+export * from "./entity-root.repo.ts";
+export * from "./entity-tag.repo.ts";
+export * from "./focus-session.repo.ts";
+export * from "./idempotency.repo.ts";
 export * from "./ingest.repo.ts";
 export * from "./outline.repo.ts";
 export * from "./preferences.repo.ts";
-export * from "./property-schema.repo.ts";
+export * from "./project.repo.ts";
 export * from "./public-site.repo.ts";
 export * from "./rag-index.repo.ts";
 export * from "./revision-link.repo.ts";
+export * from "./saved-view.repo.ts";
 export * from "./search-fts.repo.ts";
 export * from "./share.repo.ts";
 export * from "./space.repo.ts";
 export * from "./storage-stats.repo.ts";
 export * from "./sync.repo.ts";
+export * from "./tag.repo.ts";
+export * from "./task-assignment.repo.ts";
+export * from "./task-reminder.repo.ts";
+export * from "./task.repo.ts";
 export * from "./thread-binding.repo.ts";
 export * from "./token-rule.repo.ts";
 export * from "./wake.repo.ts";
+export * from "./workflow-state.repo.ts";
 export * from "./workspace.repo.ts";

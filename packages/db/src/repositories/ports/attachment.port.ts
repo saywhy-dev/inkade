@@ -17,13 +17,11 @@ import type {
 } from "@inkade/core";
 
 export interface ListAttachmentsOptions {
-  readonly documentId?: DocumentId | undefined;
   readonly orphanOnly?: boolean | undefined;
 }
 
 export interface CreateAttachmentInput {
   readonly id?: AttachmentId | undefined;
-  readonly documentId?: DocumentId | null | undefined;
   readonly mimeType: string;
   readonly byteSize: number;
   readonly sha256: string;
@@ -85,23 +83,14 @@ export interface AttachmentRepo {
     workspaceId: WorkspaceId,
     options?: ListAttachmentsOptions,
   ): Promise<readonly AttachmentRecord[]>;
-  listAttachmentsByDocument(
-    workspaceId: WorkspaceId,
-    documentId: DocumentId,
-  ): Promise<readonly AttachmentRecord[]>;
   deleteAttachment(workspaceId: WorkspaceId, attachmentId: AttachmentId): Promise<void>;
-  bindDocumentId(
-    workspaceId: WorkspaceId,
-    attachmentId: AttachmentId,
-    documentId: DocumentId,
-  ): Promise<AttachmentRecord | null>;
   updateAttachmentExtraction(
     workspaceId: WorkspaceId,
     attachmentId: AttachmentId,
     extractedText: string | null,
     extractionStatus: AttachmentExtractionStatus,
   ): Promise<AttachmentRecord | null>;
-  findOrphanAttachments(workspaceId: string): Promise<readonly AttachmentRecord[]>;
+  findOrphanAttachments(workspaceId: WorkspaceId): Promise<readonly AttachmentRecord[]>;
 
   createDocumentAsset(
     workspaceId: WorkspaceId,

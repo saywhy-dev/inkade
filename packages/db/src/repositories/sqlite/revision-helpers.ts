@@ -16,15 +16,8 @@ import {
   MAX_RETAINED_REVISIONS_PER_DOCUMENT,
   MIN_CONFIGURABLE_RETAINED_REVISIONS,
 } from "../ports/revision-link.port.ts";
-import { mapOutlineNodeRow } from "./mappers/index.ts";
+import { mapOutlineNodeRow } from "./mappers/entities.ts";
 
-/**
- * Resolves the per-document revision retention window from `INKADE_MAX_RETAINED_REVISIONS`.
- *
- * - Unset / invalid: defaults to {@link MAX_RETAINED_REVISIONS_PER_DOCUMENT} (200).
- * - `"0"`: explicitly disables automatic pruning (keep full archival history).
- * - Positive integer: clamped to `[10, 10_000]`.
- */
 export function resolveMaxRetainedRevisionsPerDocument(
   rawEnv: string | undefined = process.env.INKADE_MAX_RETAINED_REVISIONS,
 ): number {
@@ -40,15 +33,6 @@ export function resolveMaxRetainedRevisionsPerDocument(
   );
 }
 
-/**
- * Bounded revision retention.
- *
- * Every outline mutation stores a full rendered Markdown body **and** the complete node array, and
- * nothing ever deleted a row: a 1 000-node daily outline edited 20×/day grew ~2.4 GB of SQLite text
- * per document per year. Keep the newest `keep` snapshots per document (default 200, configurable
- * via `INKADE_MAX_RETAINED_REVISIONS`, or `0` to disable pruning); the list API is bounded
- * separately and `getRevision(version)` only ever reads one row.
- */
 export function pruneDocumentRevisionsSync(
   db: InkadeSqliteDb,
   documentId: string,

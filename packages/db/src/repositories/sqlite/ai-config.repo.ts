@@ -13,7 +13,7 @@ import {
 } from "@inkade/core";
 import { aiSettings } from "../../schema/sqlite.ts";
 import type { AiConfigRepo, AiSettingsSecretRecord } from "../ports/ai-config.port.ts";
-import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
+import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers/index.ts";
 
 function parseAiProviderPreset(raw: string): AiProviderPreset {
   const parsed = aiProviderPresetSchema.safeParse(raw);
@@ -176,4 +176,8 @@ export class SqliteAiConfigRepo implements AiConfigRepo {
         : this.getAiSettings(workspaceId);
     });
   }
+}
+
+export function createSqliteAiConfigRepo(ctx: SqliteRepoContext): AiConfigRepo {
+  return new SqliteAiConfigRepo(ctx);
 }

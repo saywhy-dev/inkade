@@ -1,13 +1,9 @@
 import type {
   CreateDocumentTemplateInput,
-  CreateSavedViewInput,
   DocumentKind,
   DocumentTemplate,
-  SavedView,
-  SavedViewId,
   TemplateId,
   UpdateDocumentTemplateInput,
-  UpdateSavedViewInput,
   UserId,
   UserSessionSummary,
   Workspace,
@@ -48,7 +44,10 @@ export interface WorkspaceRepo {
   updateWorkspace(workspaceId: WorkspaceId, input: UpdateWorkspaceInput): Promise<Workspace>;
   deleteWorkspace(workspaceId: WorkspaceId): Promise<void>;
   hasRegisteredUsers(): Promise<boolean>;
-  claimWorkspaceOwnerIfUnset(workspaceId: WorkspaceId, ownerUserId: UserId | string): Promise<Workspace>;
+  claimWorkspaceOwnerIfUnset(
+    workspaceId: WorkspaceId,
+    ownerUserId: UserId | string,
+  ): Promise<Workspace>;
 
   listWorkspacesForUser(userId: UserId | string): Promise<readonly WorkspaceMembershipSummary[]>;
   getWorkspaceMembership(
@@ -112,21 +111,4 @@ export interface WorkspaceRepo {
     input: UpdateDocumentTemplateInput,
   ): Promise<DocumentTemplate>;
   deleteDocumentTemplate(workspaceId: WorkspaceId, templateId: TemplateId | string): Promise<void>;
-
-  listSavedViews(workspaceId: string): Promise<readonly SavedView[]>;
-  getSavedViewById(
-    workspaceId: WorkspaceId,
-    viewId: SavedViewId | string,
-  ): Promise<SavedView | null>;
-  createSavedView(
-    workspaceId: WorkspaceId,
-    input: CreateSavedViewInput,
-    options?: { readonly id?: string | undefined },
-  ): Promise<SavedView>;
-  updateSavedView(
-    workspaceId: WorkspaceId,
-    viewId: SavedViewId | string,
-    input: UpdateSavedViewInput,
-  ): Promise<SavedView>;
-  deleteSavedView(workspaceId: WorkspaceId, viewId: SavedViewId | string): Promise<void>;
 }

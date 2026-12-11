@@ -1,17 +1,14 @@
 import { eq, sql } from "drizzle-orm";
 import type {
   CreateDocumentTemplateInput,
-  CreateSavedViewInput,
   DocumentKind,
   DocumentTemplate,
-  SavedView,
-  SavedViewId,
   TemplateId,
   UpdateDocumentTemplateInput,
-  UpdateSavedViewInput,
   UserId,
   UserSessionSummary,
   Workspace,
+  WorkspaceId,
   WorkspaceInvitation,
   WorkspaceInvitationId,
   WorkspaceMember,
@@ -21,13 +18,13 @@ import type {
 import { users } from "../../schema/auth-sqlite.ts";
 import { workspaces } from "../../schema/sqlite.ts";
 import type {
-  CreateWorkspaceRecordInput,
   CreateWorkspaceInvitationRepoInput,
+  CreateWorkspaceRecordInput,
   UpdateWorkspaceInput,
   WorkspaceRepo,
 } from "../ports/workspace.port.ts";
-import { syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapWorkspaceRow } from "./mappers/index.ts";
+import { syncToPromise, type SqliteRepoContext } from "./helpers/index.ts";
+import { mapWorkspaceRow } from "./mappers/workspace.ts";
 import {
   acceptWorkspaceInvitationOp,
   createWorkspaceInvitationOp,
@@ -54,22 +51,17 @@ import {
 } from "./workspace-membership-repo.ts";
 import {
   createDocumentTemplateOp,
-  createSavedViewOp,
   deleteDocumentTemplateOp,
-  deleteSavedViewOp,
   getDefaultDailyTemplateOp,
   getDocumentTemplateByIdOp,
-  getSavedViewByIdOp,
   listDocumentTemplatesOp,
-  listSavedViewsOp,
   updateDocumentTemplateOp,
-  updateSavedViewOp,
 } from "./workspace-templates-views.ts";
 
 export class SqliteWorkspaceRepo implements WorkspaceRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
 
-  getWorkspaceById(workspaceId: string): Promise<Workspace | null> {
+  getWorkspaceById(workspaceId: WorkspaceId): Promise<Workspace | null> {
     return syncToPromise(() => {
       const row = this.ctx.db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).get();
       return row ? mapWorkspaceRow(row) : null;
@@ -84,11 +76,11 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
     return createWorkspaceOp(this.ctx, input);
   }
 
-  updateWorkspace(workspaceId: string, input: UpdateWorkspaceInput): Promise<Workspace> {
+  updateWorkspace(workspaceId: WorkspaceId, input: UpdateWorkspaceInput): Promise<Workspace> {
     return updateWorkspaceOp(this.ctx, workspaceId, input);
   }
 
-  deleteWorkspace(workspaceId: string): Promise<void> {
+  deleteWorkspace(workspaceId: WorkspaceId): Promise<void> {
     return deleteWorkspaceOp(this.ctx, workspaceId);
   }
 
@@ -100,7 +92,7 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
   }
 
   claimWorkspaceOwnerIfUnset(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     ownerUserId: UserId | string,
   ): Promise<Workspace> {
     return claimWorkspaceOwnerIfUnsetOp(this.ctx, workspaceId, ownerUserId);
@@ -110,16 +102,13 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
     return listWorkspacesForUserOp(this.ctx, userId);
   }
 
-  getWorkspaceMembership(
-    workspaceId: string,
-    userId: UserId | string,
-  ): Promise<WorkspaceMember | null> {
+  getWorkspaceMembership(workspaceId: WorkspaceId, userId: UserId): Promise<WorkspaceMember | null> {
     return getWorkspaceMembershipOp(this.ctx, workspaceId, userId);
   }
 
   upsertWorkspaceMember(
-    workspaceId: string,
-    userId: UserId | string,
+    workspaceId: WorkspaceId,
+    userId: UserId,
     role: WorkspaceRole,
   ): Promise<WorkspaceMember> {
     return upsertWorkspaceMemberOp(this.ctx, workspaceId, userId, role);
@@ -130,28 +119,26 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
   }
 
   updateWorkspaceMemberRole(
-    workspaceId: string,
-    userId: UserId | string,
+    workspaceId: WorkspaceId,
+    userId: UserId,
     role: WorkspaceRole,
   ): Promise<WorkspaceMember> {
     return updateWorkspaceMemberRoleOp(this.ctx, workspaceId, userId, role);
   }
 
-  removeWorkspaceMember(workspaceId: string, userId: UserId | string): Promise<void> {
+  removeWorkspaceMember(workspaceId: WorkspaceId, userId: UserId): Promise<void> {
     return removeWorkspaceMemberOp(this.ctx, workspaceId, userId);
   }
 
-  countWorkspaceOwners(workspaceId: string): Promise<number> {
+  countWorkspaceOwners(workspaceId: WorkspaceId): Promise<number> {
     return countWorkspaceOwnersOp(this.ctx, workspaceId);
   }
 
-  countRealWorkspaceMembers(workspaceId: string): Promise<number> {
+  countRealWorkspaceMembers(workspaceId: WorkspaceId): Promise<number> {
     return countRealWorkspaceMembersOp(this.ctx, workspaceId);
   }
 
-  createWorkspaceInvitation(
-    input: CreateWorkspaceInvitationRepoInput,
-  ): Promise<WorkspaceInvitation> {
+  createWorkspaceInvitation(input: CreateWorkspaceInvitationRepoInput): Promise<WorkspaceInvitation> {
     return createWorkspaceInvitationOp(this.ctx, input);
   }
 
@@ -165,14 +152,14 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
 
   acceptWorkspaceInvitation(
     id: WorkspaceInvitationId | string,
-    userId: UserId | string,
+    userId: UserId,
     nowIso?: string,
   ): Promise<WorkspaceInvitation | null> {
     return acceptWorkspaceInvitationOp(this.ctx, id, userId, nowIso);
   }
 
   revokeWorkspaceInvitation(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     id: WorkspaceInvitationId | string,
     nowIso?: string,
   ): Promise<WorkspaceInvitation> {
@@ -180,36 +167,36 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
   }
 
   listUserSessions(
-    userId: UserId | string,
+    userId: UserId,
     currentSessionId?: string | null,
   ): Promise<readonly UserSessionSummary[]> {
     return listUserSessionsOp(this.ctx, userId, currentSessionId);
   }
 
-  revokeUserSession(userId: UserId | string, sessionId: string): Promise<boolean> {
+  revokeUserSession(userId: UserId, sessionId: string): Promise<boolean> {
     return revokeUserSessionOp(this.ctx, userId, sessionId);
   }
 
   listDocumentTemplates(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     kind?: DocumentKind,
   ): Promise<readonly DocumentTemplate[]> {
     return listDocumentTemplatesOp(this.ctx, workspaceId, kind);
   }
 
   getDocumentTemplateById(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     templateId: TemplateId | string,
   ): Promise<DocumentTemplate | null> {
     return getDocumentTemplateByIdOp(this.ctx, workspaceId, templateId);
   }
 
-  getDefaultDailyTemplate(workspaceId: string): Promise<DocumentTemplate | null> {
+  getDefaultDailyTemplate(workspaceId: WorkspaceId): Promise<DocumentTemplate | null> {
     return getDefaultDailyTemplateOp(this.ctx, workspaceId);
   }
 
   createDocumentTemplate(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: CreateDocumentTemplateInput,
     options?: { readonly id?: string | undefined },
   ): Promise<DocumentTemplate> {
@@ -217,45 +204,18 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
   }
 
   updateDocumentTemplate(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     templateId: TemplateId | string,
     input: UpdateDocumentTemplateInput,
   ): Promise<DocumentTemplate> {
     return updateDocumentTemplateOp(this.ctx, workspaceId, templateId, input);
   }
 
-  deleteDocumentTemplate(workspaceId: string, templateId: TemplateId | string): Promise<void> {
+  deleteDocumentTemplate(workspaceId: WorkspaceId, templateId: TemplateId | string): Promise<void> {
     return deleteDocumentTemplateOp(this.ctx, workspaceId, templateId);
   }
+}
 
-  listSavedViews(workspaceId: string): Promise<readonly SavedView[]> {
-    return listSavedViewsOp(this.ctx, workspaceId);
-  }
-
-  getSavedViewById(
-    workspaceId: string,
-    viewId: SavedViewId | string,
-  ): Promise<SavedView | null> {
-    return getSavedViewByIdOp(this.ctx, workspaceId, viewId);
-  }
-
-  createSavedView(
-    workspaceId: string,
-    input: CreateSavedViewInput,
-    options?: { readonly id?: string | undefined },
-  ): Promise<SavedView> {
-    return createSavedViewOp(this.ctx, workspaceId, input, options);
-  }
-
-  updateSavedView(
-    workspaceId: string,
-    viewId: SavedViewId | string,
-    input: UpdateSavedViewInput,
-  ): Promise<SavedView> {
-    return updateSavedViewOp(this.ctx, workspaceId, viewId, input);
-  }
-
-  deleteSavedView(workspaceId: string, viewId: SavedViewId | string): Promise<void> {
-    return deleteSavedViewOp(this.ctx, workspaceId, viewId);
-  }
+export function createSqliteWorkspaceRepo(ctx: SqliteRepoContext): WorkspaceRepo {
+  return new SqliteWorkspaceRepo(ctx);
 }

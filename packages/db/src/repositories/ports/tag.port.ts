@@ -1,22 +1,23 @@
 import type {
-  DocumentId,
+  EntityRef,
+  EntityTypePattern,
   SavedViewId,
   UpsertWorkspaceTagInput,
   WorkspaceId,
   WorkspaceTagEntry,
   WorkspaceTagMeta,
 } from "@inkade/core";
-import type { DocumentScopePushdownFilter } from "../sqlite/scope-pushdown.ts";
+import type { EntityScopePushdownFilter } from "../sqlite/scope-pushdown.ts";
 
 export interface WorkspaceTagMutationResult {
   readonly tag: WorkspaceTagEntry;
-  readonly affectedDocumentIds: readonly DocumentId[];
+  readonly affectedEntities: readonly EntityRef[];
   readonly updatedSavedViewIds: readonly SavedViewId[];
 }
 
 export interface WorkspaceTagDeleteResult {
   readonly deleted: boolean;
-  readonly affectedDocumentIds: readonly DocumentId[];
+  readonly affectedEntities: readonly EntityRef[];
   readonly updatedSavedViewIds: readonly SavedViewId[];
 }
 
@@ -25,7 +26,8 @@ export type WorkspaceTagMetaPatchInput = Omit<UpsertWorkspaceTagInput, "renameTo
 export interface TagRepo {
   listTags(
     workspaceId: WorkspaceId,
-    filter?: DocumentScopePushdownFilter,
+    entityTypes?: readonly EntityTypePattern[],
+    filter?: EntityScopePushdownFilter,
   ): Promise<readonly WorkspaceTagEntry[]>;
   getTagMeta(workspaceId: WorkspaceId, tagKey: string): Promise<WorkspaceTagMeta | null>;
   upsertTagMeta(
@@ -33,10 +35,11 @@ export interface TagRepo {
     tagKey: string,
     input: WorkspaceTagMetaPatchInput,
   ): Promise<WorkspaceTagMeta>;
-  countOutOfScopeTaggedDocuments(
+  countOutOfScopeTaggedEntities(
     workspaceId: WorkspaceId,
     tagKey: string,
-    filter: DocumentScopePushdownFilter,
+    entityTypes: readonly EntityTypePattern[],
+    filter: EntityScopePushdownFilter,
   ): Promise<number>;
   renameOrMergeTag(
     workspaceId: WorkspaceId,

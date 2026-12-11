@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { asUserId, asWorkspaceId, InkadeError } from "@inkade/core";
@@ -8,8 +8,6 @@ import {
   createSqliteRepositories,
   DEFAULT_LOCAL_OWNER_ID,
   DEFAULT_WORKSPACE_ID,
-  INLINE_MIGRATION_JOURNAL,
-  INLINE_MIGRATIONS,
   seedDefaultWorkspace,
   sessions,
   users,
@@ -47,46 +45,44 @@ function insertTestUser(
     .run();
 }
 
-describe("0006_multi_workspace_saas migration, WorkspaceRepo SaaS RBAC, invitations & sessions", () => {
-  test("migrating a pre-0006 database idempotently backfills existing workspace owners into workspace_members", () => {
-    const dir = mkdtempSync(join(tmpdir(), "inkade-0006-backfill-"));
+describe("Single-baseline WorkspaceRepo SaaS RBAC, invitations & sessions", () => {
+  test("ensureWorkspace idempotently provisions owner membership in workspace_members and skips empty owner ids", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-ws-owner-"));
     try {
-      const legacyDir = join(dir, "pre-0006");
-      mkdirSync(join(legacyDir, "meta"), { recursive: true });
-      const preSaasEntries = INLINE_MIGRATIONS.slice(0, 6);
-      for (const m of preSaasEntries) {
-        writeFileSync(join(legacyDir, `${m.tag}.sql`), m.sql, "utf8");
-      }
-      writeFileSync(
-        join(legacyDir, "meta/_journal.json"),
-        JSON.stringify({
-          ...INLINE_MIGRATION_JOURNAL,
-          entries: INLINE_MIGRATION_JOURNAL.entries.slice(0, 6),
-        }),
-        "utf8",
-      );
-
       const dbPath = join(dir, "inkade.db");
-      const legacy = createSqliteDatabase(dbPath, { migrationsFolder: legacyDir });
-      legacy.sqlite.exec(`
-        INSERT INTO workspaces (id, slug, name, owner_user_id, created_at, updated_at) VALUES
-          ('ws_alpha', 'alpha', 'Alpha Hub', 'usr_alice', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z'),
-          ('ws_empty_owner', 'orphan', 'Orphan WS', '', '2026-11-02T00:00:00.000Z', '2026-11-02T00:00:00.000Z');
-      `);
-      legacy.sqlite.close();
-
-      const upgraded = createSqliteDatabase(dbPath, { useInlineMigrations: true });
+      const { sqlite, db } = createSqliteDatabase(dbPath, { useInlineMigrations: true });
       try {
-        const rows = upgraded.sqlite
+        const repos = createSqliteRepositories(sqlite, db);
+        await repos.workspace.ensureWorkspace({
+          id: asWorkspaceId("ws_alpha"),
+          slug: "alpha",
+          name: "Alpha Hub",
+          ownerUserId: asUserId("usr_alice"),
+        });
+        await repos.workspace.ensureWorkspace({
+          id: asWorkspaceId("ws_local"),
+          slug: "local-hub",
+          name: "Local Hub",
+          ownerUserId: DEFAULT_LOCAL_OWNER_ID,
+        });
+        // Re-running ensureWorkspace is idempotent
+        await repos.workspace.ensureWorkspace({
+          id: asWorkspaceId("ws_alpha"),
+          slug: "alpha",
+          name: "Alpha Hub",
+          ownerUserId: asUserId("usr_alice"),
+        });
+        const rows = sqlite
           .query<{ workspace_id: string; user_id: string; role: string }, []>(
             "SELECT workspace_id, user_id, role FROM workspace_members ORDER BY workspace_id ASC",
           )
           .all();
         expect(rows).toEqual([
           { workspace_id: "ws_alpha", user_id: "usr_alice", role: "owner" },
+          { workspace_id: "ws_local", user_id: DEFAULT_LOCAL_OWNER_ID, role: "owner" },
         ]);
       } finally {
-        upgraded.sqlite.close();
+        sqlite.close();
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });

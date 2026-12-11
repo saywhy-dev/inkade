@@ -9,12 +9,7 @@ import {
 } from "drizzle-orm/sqlite-core";
 import {
   AI_PROVIDER_PRESETS,
-  AUDIT_DECISIONS,
-  AUDIT_PRINCIPAL_KINDS,
-  AUDIT_TRANSPORTS,
-  DOCUMENT_KINDS,
   EMBEDDING_PROVIDER_PRESETS,
-  EXECUTION_MODES,
   PROJECT_SCOPE_RULE_MATCH_TYPES,
   WORKSPACE_ROLES,
 } from "@inkade/core";
@@ -27,29 +22,7 @@ export const workspaces = sqliteTable("workspaces", {
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
 });
-export const spaces = sqliteTable(
-  "spaces",
-  {
-    id: text("id").primaryKey(),
-    workspaceId: text("workspace_id")
-      .notNull()
-      .references(() => workspaces.id, { onDelete: "cascade" }),
-    parentId: text("parent_id"),
-    slug: text("slug").notNull(),
-    name: text("name").notNull(),
-    icon: text("icon"),
-    color: text("color"),
-    defaultKind: text("default_kind", { enum: DOCUMENT_KINDS }),
-    sortOrder: integer("sort_order").notNull().default(0),
-    archivedAt: text("archived_at"),
-    createdAt: text("created_at").notNull(),
-    updatedAt: text("updated_at").notNull(),
-  },
-  (table) => [
-    uniqueIndex("idx_spaces_workspace_slug").on(table.workspaceId, table.slug),
-    index("idx_spaces_workspace_parent").on(table.workspaceId, table.parentId),
-  ],
-);
+
 export const apiTokens = sqliteTable(
   "api_tokens",
   {
@@ -69,6 +42,7 @@ export const apiTokens = sqliteTable(
   },
   (table) => [index("idx_api_tokens_workspace").on(table.workspaceId)],
 );
+
 export const projectScopeRules = sqliteTable(
   "project_scope_rules",
   {
@@ -89,42 +63,7 @@ export const projectScopeRules = sqliteTable(
   },
   (table) => [index("idx_project_scope_rules_workspace").on(table.workspaceId, table.priority)],
 );
-export const auditLogs = sqliteTable(
-  "audit_logs",
-  {
-    id: text("id").primaryKey(),
-    workspaceId: text("workspace_id")
-      .notNull()
-      .references(() => workspaces.id, { onDelete: "cascade" }),
-    principalKind: text("principal_kind", { enum: AUDIT_PRINCIPAL_KINDS }).notNull(),
-    tokenId: text("token_id"),
-    tokenName: text("token_name"),
-    transport: text("transport", { enum: AUDIT_TRANSPORTS }).notNull(),
-    action: text("action").notNull(),
-    resource: text("resource").notNull(),
-    spaceId: text("space_id"),
-    documentId: text("document_id"),
-    decision: text("decision", { enum: AUDIT_DECISIONS }).notNull(),
-    reason: text("reason"),
-    summary: text("summary"),
-    createdAt: text("created_at").notNull(),
-    beforeRevisionId: text("before_revision_id"),
-    afterRevisionId: text("after_revision_id"),
-    diffPreviewJson: text("diff_preview_json"),
-    reversible: integer("reversible", { mode: "boolean" }).notNull().default(false),
-    irreversibleReason: text("irreversible_reason"),
-    batchId: text("batch_id"),
-    executionMode: text("execution_mode", { enum: EXECUTION_MODES }).notNull().default("autonomous"),
-    reversedByAuditId: text("reversed_by_audit_id"),
-    undoPayloadJson: text("undo_payload_json"),
-  },
-  (table) => [
-    index("idx_audit_logs_workspace_created").on(table.workspaceId, table.createdAt),
-    index("idx_audit_logs_token").on(table.workspaceId, table.tokenId),
-    index("idx_audit_logs_document").on(table.workspaceId, table.documentId, table.createdAt),
-    index("idx_audit_logs_workspace_batch").on(table.workspaceId, table.batchId, table.createdAt),
-  ],
-);
+
 export const userPreferences = sqliteTable(
   "user_preferences",
   {
@@ -137,6 +76,7 @@ export const userPreferences = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.workspaceId, table.principalKey] })],
 );
+
 export const aiSettings = sqliteTable("ai_settings", {
   workspaceId: text("workspace_id")
     .primaryKey()
@@ -155,6 +95,7 @@ export const aiSettings = sqliteTable("ai_settings", {
   embeddingApiKey: text("embedding_api_key").notNull().default(""),
   updatedAt: text("updated_at").notNull(),
 });
+
 export const workspaceMembers = sqliteTable(
   "workspace_members",
   {
@@ -171,6 +112,7 @@ export const workspaceMembers = sqliteTable(
     index("idx_workspace_members_user").on(table.userId, table.workspaceId),
   ],
 );
+
 export const workspaceInvitations = sqliteTable(
   "workspace_invitations",
   {
@@ -192,7 +134,6 @@ export const workspaceInvitations = sqliteTable(
   (table) => [index("idx_workspace_invitations_ws").on(table.workspaceId, table.createdAt)],
 );
 
-/** Client-supplied idempotency ledger for create-style write entries (see `0007_idempotency_keys`). */
 export const idempotencyKeys = sqliteTable(
   "idempotency_keys",
   {
@@ -207,9 +148,7 @@ export const idempotencyKeys = sqliteTable(
     status: text("status").notNull().default("pending"),
     createdAt: text("created_at").notNull(),
     expiresAt: text("expires_at").notNull(),
-    /** Short lease after which a crashed `pending` row may be reclaimed by another attempt. */
     pendingExpiresAt: text("pending_expires_at"),
-    /** Unique token owned by the claimant; completion is rejected once it rotates. */
     claimToken: text("claim_token"),
   },
   (table) => [

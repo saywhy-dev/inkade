@@ -1,10 +1,10 @@
 import { eq } from "drizzle-orm";
 import {
   InkadeError,
+  parseDocumentOnceCached,
   type ActorType,
   type DocumentRecord,
   type DocumentStatus,
-  parseDocumentOnceCached,
   type ParsedMarkdownDocument,
   type UpdateDocumentInput,
 } from "@inkade/core";
@@ -15,20 +15,25 @@ import {
   requireDocumentSync,
   requireSpaceSync,
 } from "./document-helpers.ts";
-import {
-  addDocumentTagsSync,
-  computeUniqueDocumentSlugSync,
-  loadTagsForDocumentsSync,
-  nowIso,
-  replaceDocumentTagsSync,
-  type SqliteRepoContext,
-} from "./helpers.ts";
 import { hydrateDocumentRowSync } from "./document-repo-hydrate.ts";
+import {
+  addEntityTagsSync,
+  computeUniqueDocumentSlugSync,
+  loadTagsForEntitiesSync,
+  nowIso,
+  replaceEntityTagsSync,
+  type SqliteRepoContext,
+} from "./helpers/index.ts";
 
-/** Row shape shared by the read/validate stage of the update pipeline. */
 type DocumentRow = typeof documents.$inferSelect;
 
-/** Fully resolved, side-effect-free view of the document after applying an update input. */
+interface DocumentTriageValues {
+  readonly archived: boolean;
+  readonly snoozedUntil: string | null;
+  readonly markedUnread: boolean;
+  readonly noteMarkdown: string | null;
+}
+
 export interface DocumentUpdatePlan {
   readonly current: DocumentRow;
   readonly nextSpaceId: string;
@@ -44,6 +49,9 @@ export interface DocumentUpdatePlan {
   readonly nextPropertiesJson: string | null;
   readonly nextPinned: boolean;
   readonly nextUnread: boolean;
+  readonly nextAttestedAt: string | null;
+  readonly nextAttestedBy: string | null;
+  readonly nextAttestedHash: string | null;
   readonly nextVersion: number;
   readonly metadataChanged: boolean;
   readonly mdChanged: boolean;
@@ -56,14 +64,6 @@ export interface DocumentUpdatePlan {
   readonly ts: string;
 }
 
-interface DocumentTriageValues {
-  readonly archived: boolean;
-  readonly snoozedUntil: string | null;
-  readonly markedUnread: boolean;
-  readonly noteMarkdown: string | null;
-}
-
-/** Resolves the triage row and the post-update triage values (unchanged when not patched). */
 function resolveNextTriage(
   ctx: SqliteRepoContext,
   documentId: string,
@@ -93,25 +93,67 @@ function resolveNextTriage(
   return { triage: next, changed };
 }
 
-/** Compares the requested tag set against the stored one. */
 function resolveTagsChanged(
   ctx: SqliteRepoContext,
+  workspaceId: string,
   documentId: string,
   input: UpdateDocumentInput,
 ): boolean {
   if (input.tags === undefined) return false;
-  const currentTags = loadTagsForDocumentsSync(ctx.db, [documentId]).get(documentId) ?? [];
+  const currentTags =
+    loadTagsForEntitiesSync(ctx.db, workspaceId, "document", [documentId]).get(documentId) ?? [];
   return (
     input.tags.length !== currentTags.length || input.tags.some((tag) => !currentTags.includes(tag))
   );
 }
 
-/**
- * `version` is the document's monotonic optimistic-concurrency token: ANY substantive field
- * change must advance it, not only Markdown edits. Otherwise two clients can hold different
- * titles/tags at the same `version`, and equal-version replica hydration lets a stale local
- * entity overwrite fresher server state. Revision snapshots stay Markdown-only.
- */
+function resolveNextUnreadFlag(
+  input: UpdateDocumentInput,
+  current: DocumentRow,
+  actorType: ActorType,
+  mdChanged: boolean,
+): boolean {
+  if (input.unreadAgentUpdate !== undefined) return input.unreadAgentUpdate;
+  if (actorType === "agent" && mdChanged) return true;
+  return current.unreadAgentUpdate;
+}
+
+function resolveNextAttestation(
+  current: DocumentRow,
+  mdChanged: boolean,
+  options: UpdateDocumentOptions | undefined,
+): {
+  readonly nextAttestedAt: string | null;
+  readonly nextAttestedBy: string | null;
+  readonly nextAttestedHash: string | null;
+} {
+  const trustDropped = options?.trustTier !== undefined && options.trustTier !== "owner_authored";
+  const hasExplicitAttestation =
+    options?.ownerAttestedAt !== undefined ||
+    options?.ownerAttestedBy !== undefined ||
+    options?.ownerAttestedHash !== undefined;
+  if (hasExplicitAttestation) {
+    return {
+      nextAttestedAt:
+        options?.ownerAttestedAt !== undefined ? options.ownerAttestedAt : current.ownerAttestedAt,
+      nextAttestedBy:
+        options?.ownerAttestedBy !== undefined ? options.ownerAttestedBy : current.ownerAttestedBy,
+      nextAttestedHash:
+        options?.ownerAttestedHash !== undefined
+          ? options.ownerAttestedHash
+          : current.ownerAttestedHash,
+    };
+  }
+  if (mdChanged || trustDropped) {
+    return { nextAttestedAt: null, nextAttestedBy: null, nextAttestedHash: null };
+  }
+  return {
+    nextAttestedAt: current.ownerAttestedAt,
+    nextAttestedBy: current.ownerAttestedBy,
+    nextAttestedHash: current.ownerAttestedHash,
+  };
+}
+
 function resolveMetadataChanged(
   plan: Omit<DocumentUpdatePlan, "metadataChanged" | "nextVersion" | "shouldRecordRevision">,
   options: UpdateDocumentOptions | undefined,
@@ -130,12 +172,15 @@ function resolveMetadataChanged(
     plan.nextPinned !== current.pinned ||
     plan.tagsChanged ||
     plan.triageChanged ||
-    (plan.nextUnread !== current.unreadAgentUpdate) ||
+    plan.nextUnread !== current.unreadAgentUpdate ||
+    plan.nextAttestedHash !== current.ownerAttestedHash ||
+    plan.nextAttestedBy !== current.ownerAttestedBy ||
+    plan.nextAttestedAt !== current.ownerAttestedAt ||
     (options?.trustTier !== undefined && options.trustTier !== current.trustTier)
   );
 }
 
-/** Validates the expected version, the target space, and resolves the full update plan. */
+/** Validates the expected version, target space, and resolves the full update plan. */
 export function buildDocumentUpdatePlan(
   ctx: SqliteRepoContext,
   workspaceId: string,
@@ -167,13 +212,9 @@ export function buildDocumentUpdatePlan(
   const parsedNext =
     mdChanged || input.tags !== undefined ? parseDocumentOnceCached(nextMarkdown) : null;
   const actorType: ActorType = options?.actorType ?? "human";
-  const nextUnread =
-    input.unreadAgentUpdate !== undefined
-      ? input.unreadAgentUpdate
-      : actorType === "agent" && mdChanged
-        ? true
-        : current.unreadAgentUpdate;
+  const nextUnread = resolveNextUnreadFlag(input, current, actorType, mdChanged);
   const { triage, changed: triageChanged } = resolveNextTriage(ctx, documentId, input);
+  const attestation = resolveNextAttestation(current, mdChanged, options);
 
   const base = {
     current,
@@ -190,8 +231,9 @@ export function buildDocumentUpdatePlan(
     nextPropertiesJson: encodeOptionalJson(input.properties, current.propertiesJson),
     nextPinned: input.pinned ?? current.pinned,
     nextUnread,
+    ...attestation,
     mdChanged,
-    tagsChanged: resolveTagsChanged(ctx, documentId, input),
+    tagsChanged: resolveTagsChanged(ctx, workspaceId, documentId, input),
     triageChanged,
     parsedNext,
     triage,
@@ -230,6 +272,9 @@ export function persistDocumentUpdateSync(
       sourceMetaJson: plan.nextSourceMetaJson,
       propertiesJson: plan.nextPropertiesJson,
       ...(options?.trustTier !== undefined ? { trustTier: options.trustTier } : {}),
+      ownerAttestedAt: plan.nextAttestedAt,
+      ownerAttestedBy: plan.nextAttestedBy,
+      ownerAttestedHash: plan.nextAttestedHash,
       version: plan.nextVersion,
       pinned: plan.nextPinned,
       unreadAgentUpdate: plan.nextUnread,
@@ -264,13 +309,26 @@ export function resolveSavedTagsSync(
   plan: DocumentUpdatePlan,
 ): readonly string[] {
   const inlineTags = plan.parsedNext?.inlineTags ?? [];
+  const workspaceId = plan.current.workspaceId;
   if (input.tags !== undefined) {
-    return replaceDocumentTagsSync(ctx.db, documentId, [...input.tags, ...inlineTags]);
+    return replaceEntityTagsSync(ctx.db, {
+      workspaceId,
+      spaceId: plan.nextSpaceId,
+      entityType: "document",
+      entityId: documentId,
+      tags: [...input.tags, ...inlineTags],
+    });
   }
   if (plan.mdChanged && inlineTags.length > 0) {
-    return addDocumentTagsSync(ctx.sqlite, ctx.db, documentId, inlineTags);
+    return addEntityTagsSync(ctx.db, {
+      workspaceId,
+      spaceId: plan.nextSpaceId,
+      entityType: "document",
+      entityId: documentId,
+      tags: inlineTags,
+    });
   }
-  return loadTagsForDocumentsSync(ctx.db, [documentId]).get(documentId) ?? [];
+  return loadTagsForEntitiesSync(ctx.db, workspaceId, "document", [documentId]).get(documentId) ?? [];
 }
 
 /** Re-hydrates the persisted document with the freshly resolved tag list. */

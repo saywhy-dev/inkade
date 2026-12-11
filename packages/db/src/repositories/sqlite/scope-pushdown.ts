@@ -1,26 +1,27 @@
-import { eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
+import { eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
-import type { DocumentKind, DocumentVisibility } from "@inkade/core";
+import {
+  intersectEntityTypePatterns,
+  matchesEntityTypePattern,
+  type ContentTrustTier,
+  type DocumentVisibility,
+  type EntityType,
+  type EntityTypePattern,
+} from "@inkade/core";
 import { documents } from "../../schema/sqlite.ts";
+import { escapeSqlLike, toSqlLikePattern } from "./helpers/common.ts";
+import { buildSqlVisibilityPushdown, buildVisibilityClause } from "./visibility-sql.ts";
 
-/**
- * Escapes `\`, `%`, and `_` in user search terms so SQLite `LIKE ... ESCAPE '\'`
- * treats wildcards literally.
- */
-export function escapeSqlLike(value: string): string {
-  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
-}
+export { escapeSqlLike, toSqlLikePattern };
 
-/** Wraps an escaped search term in `%...%` for SQLite `LIKE ... ESCAPE '\'` predicates. */
-export function toSqlLikePattern(value: string): string {
-  return `%${escapeSqlLike(value)}%`;
-}
+/** Explicit Drizzle false predicate returned by callers when scope filters fail closed. */
+export const SQL_DENY_ALL: SQL = sql`0 = 1`;
 
-export interface DocumentScopePushdownFilter {
+export interface EntityScopePushdownFilter {
   readonly spaceId?: string | undefined;
   readonly spaceIds?: readonly string[] | undefined;
-  readonly kind?: DocumentKind | undefined;
-  readonly allowedKinds?: readonly DocumentKind[] | undefined;
+  readonly entitySubtypes?: readonly string[] | undefined;
+  readonly allowedEntityTypes?: readonly EntityTypePattern[] | undefined;
   readonly visibility?: DocumentVisibility | undefined;
   readonly includeSystem?: boolean | undefined;
   readonly includeTrashed?: boolean | undefined;
@@ -28,23 +29,69 @@ export interface DocumentScopePushdownFilter {
   readonly tag?: string | undefined;
   readonly tags?: readonly string[] | undefined;
   readonly tagAllowlist?: readonly string[] | undefined;
+  readonly allowedTrustTiers?: readonly ContentTrustTier[] | undefined;
 }
 
-export interface DrizzleDocumentScopeOptions {
+export interface DrizzleEntityScopeOptions {
   readonly workspaceCol?: AnySQLiteColumn | undefined;
   readonly spaceIdCol?: AnySQLiteColumn | undefined;
-  readonly kindCol?: AnySQLiteColumn | undefined;
-  readonly docIdCol?: AnySQLiteColumn | undefined;
+  readonly entityTypeCol?: AnySQLiteColumn | undefined;
+  readonly fixedEntityType?: EntityType | undefined;
+  readonly entitySubtypeCol?: AnySQLiteColumn | undefined;
+  readonly entityIdCol?: AnySQLiteColumn | undefined;
   readonly trashedAtCol?: AnySQLiteColumn | undefined;
   readonly visibilityCol?: AnySQLiteColumn | undefined;
+  readonly trustTierCol?: AnySQLiteColumn | undefined;
   readonly allowedVisibilities?: readonly DocumentVisibility[] | undefined;
   readonly includeWorkspacePredicate?: boolean | undefined;
   readonly extraConditions?: readonly SQL[] | undefined;
 }
 
+function resolveEffectiveEntityTypes(
+  requested: readonly EntityTypePattern[],
+  allowed?: readonly EntityTypePattern[],
+): EntityTypePattern[] | null {
+  if (requested.length === 0) return null;
+  if (allowed === undefined) return [...requested];
+  const intersected = intersectEntityTypePatterns(requested, allowed);
+  return intersected.length > 0 ? intersected : null;
+}
+
+function hasEmptyAllowSlice(filter?: EntityScopePushdownFilter): boolean {
+  if (!filter) return false;
+  return (
+    (filter.spaceIds !== undefined && filter.spaceIds.length === 0) ||
+    (filter.entitySubtypes !== undefined && filter.entitySubtypes.length === 0) ||
+    (filter.tags !== undefined && filter.tags.length === 0) ||
+    (filter.tagAllowlist !== undefined && filter.tagAllowlist.length === 0) ||
+    (filter.allowedTrustTiers !== undefined && filter.allowedTrustTiers.length === 0)
+  );
+}
+
+function buildDrizzleEntityTypeCondition(
+  col: AnySQLiteColumn,
+  patterns: readonly EntityTypePattern[],
+): SQL | null {
+  if (patterns.includes("*")) return null;
+  const exact: string[] = [];
+  let allowCustomWildcard = false;
+  for (const pat of patterns) {
+    if (pat === "custom:*") allowCustomWildcard = true;
+    else exact.push(pat);
+  }
+  const parts: SQL[] = [];
+  if (exact.length > 0) parts.push(inArray(col, exact));
+  if (allowCustomWildcard) parts.push(sql`${col} LIKE 'custom:%'`);
+  if (parts.length === 0) return SQL_DENY_ALL;
+  if (parts.length === 1 && parts[0]) return parts[0];
+  return or(...parts) ?? SQL_DENY_ALL;
+}
+
 function appendDrizzleTagFilter(
   conditions: SQL[],
-  docIdCol: AnySQLiteColumn,
+  workspaceCol: AnySQLiteColumn,
+  entityTypeSql: SQL,
+  entityIdCol: AnySQLiteColumn,
   tags: readonly string[],
 ): void {
   const valueList = sql.join(
@@ -52,33 +99,56 @@ function appendDrizzleTagFilter(
     sql`, `,
   );
   conditions.push(
-    sql`EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = ${docIdCol} AND dt.tag IN (${valueList}))`,
+    sql`EXISTS (
+      SELECT 1 FROM entity_tags et
+      WHERE et.workspace_id = ${workspaceCol}
+        AND et.entity_type = ${entityTypeSql}
+        AND et.entity_id = ${entityIdCol}
+        AND et.deleted_at IS NULL
+        AND et.tag_key IN (${valueList})
+    )`,
   );
 }
 
 /**
- * Builds Drizzle scope pushdown predicates (`workspace`, trashed state, visibility, spaces, kinds, tags).
- * Returns `null` when an explicit allow-slice (`spaceIds`, `allowedKinds`, `tags`, or `tagAllowlist`)
- * is empty so callers short-circuit to zero results without leaking unfiltered rows. An empty
- * `tagAllowlist` is the documented deny-all semantics of `TokenScope.tagAllowlist: []`, so it must
- * never be silently dropped into an unfiltered query.
+ * Builds Drizzle SQLite scope predicates (`workspace`, `entityTypes`, trashed, visibility, trustTier,
+ * spaces, entitySubtypes, tags via `entity_tags`). Requires explicit `entityTypes` and returns `null`
+ * fail-closed whenever `entityTypes` is empty, its intersection with `allowedEntityTypes` is empty,
+ * or any allow-slice (`spaceIds`, `entitySubtypes`, `tags`, `tagAllowlist`, `allowedTrustTiers`) is `[]`.
  */
-export function buildDrizzleDocumentScopeConditions(
+export function buildEntityScopeConditions(
   workspaceId: string,
-  filter?: DocumentScopePushdownFilter,
-  options?: DrizzleDocumentScopeOptions,
+  entityTypes: readonly EntityTypePattern[],
+  filter?: EntityScopePushdownFilter,
+  options?: DrizzleEntityScopeOptions,
 ): SQL[] | null {
-  if (filter?.spaceIds !== undefined && filter.spaceIds.length === 0) return null;
-  if (filter?.allowedKinds !== undefined && filter.allowedKinds.length === 0) return null;
-  if (filter?.tags !== undefined && filter.tags.length === 0) return null;
-  if (filter?.tagAllowlist !== undefined && filter.tagAllowlist.length === 0) return null;
+  const effectiveTypes = resolveEffectiveEntityTypes(entityTypes, filter?.allowedEntityTypes);
+  if (!effectiveTypes || hasEmptyAllowSlice(filter)) return null;
+  if (options?.allowedVisibilities !== undefined && options.allowedVisibilities.length === 0) {
+    return null;
+  }
+
+  const fixedType: EntityType | undefined =
+    options?.fixedEntityType ??
+    (!options?.entityTypeCol && !options?.workspaceCol ? "document" : undefined);
+
+  if (
+    fixedType !== undefined &&
+    !effectiveTypes.some((pattern) => matchesEntityTypePattern(fixedType, pattern))
+  ) {
+    return null;
+  }
 
   const workspaceCol = options?.workspaceCol ?? documents.workspaceId;
   const spaceIdCol = options?.spaceIdCol ?? documents.spaceId;
-  const kindCol = options?.kindCol ?? documents.kind;
-  const docIdCol = options?.docIdCol ?? documents.id;
-  const trashedAtCol = options?.trashedAtCol ?? documents.trashedAt;
-  const visibilityCol = options?.visibilityCol ?? documents.visibility;
+  const entityIdCol = options?.entityIdCol ?? documents.id;
+  const trashedAtCol =
+    options?.trashedAtCol ?? (!options?.workspaceCol ? documents.trashedAt : undefined);
+  const visibilityCol =
+    options?.visibilityCol ??
+    (!options?.workspaceCol && (!fixedType || fixedType === "document")
+      ? documents.visibility
+      : undefined);
 
   const conditions: SQL[] = [];
   if (options?.includeWorkspacePredicate !== false) {
@@ -87,93 +157,153 @@ export function buildDrizzleDocumentScopeConditions(
   if (options?.extraConditions) {
     conditions.push(...options.extraConditions);
   }
-
-  if (filter?.trashedOnly) {
-    conditions.push(isNotNull(trashedAtCol));
-  } else if (!filter?.includeTrashed) {
-    conditions.push(isNull(trashedAtCol));
+  if (options?.entityTypeCol) {
+    const typeCond = buildDrizzleEntityTypeCondition(options.entityTypeCol, effectiveTypes);
+    if (typeCond) conditions.push(typeCond);
+  }
+  if (trashedAtCol) {
+    if (filter?.trashedOnly) conditions.push(isNotNull(trashedAtCol));
+    else if (!filter?.includeTrashed) conditions.push(isNull(trashedAtCol));
+  }
+  if (visibilityCol) {
+    const visCond = buildVisibilityClause(visibilityCol, {
+      visibility: filter?.visibility,
+      includeSystem: filter?.includeSystem,
+      allowedVisibilities: options?.allowedVisibilities,
+    });
+    if (!visCond) return null;
+    conditions.push(visCond);
+  }
+  if (filter?.spaceId) conditions.push(eq(spaceIdCol, filter.spaceId));
+  if (filter?.spaceIds) conditions.push(inArray(spaceIdCol, [...filter.spaceIds]));
+  if (filter?.entitySubtypes && options?.entitySubtypeCol) {
+    conditions.push(inArray(options.entitySubtypeCol, [...filter.entitySubtypes]));
+  }
+  if (filter?.allowedTrustTiers && options?.trustTierCol) {
+    conditions.push(inArray(options.trustTierCol, [...filter.allowedTrustTiers]));
   }
 
-  if (options?.allowedVisibilities && options.allowedVisibilities.length > 0) {
-    conditions.push(inArray(visibilityCol, [...options.allowedVisibilities]));
-  } else if (filter?.visibility) {
-    conditions.push(eq(visibilityCol, filter.visibility));
-  } else if (!filter?.includeSystem) {
-    conditions.push(eq(visibilityCol, "user"));
-  }
-
-  if (filter?.spaceId) {
-    conditions.push(eq(spaceIdCol, filter.spaceId));
-  }
-  if (filter?.spaceIds && filter.spaceIds.length > 0) {
-    conditions.push(inArray(spaceIdCol, [...filter.spaceIds]));
-  }
-  if (filter?.kind) {
-    conditions.push(eq(kindCol, filter.kind));
-  }
-  if (filter?.allowedKinds && filter.allowedKinds.length > 0) {
-    conditions.push(inArray(kindCol, [...filter.allowedKinds]));
-  }
+  const tagEntityTypeSql: SQL = options?.entityTypeCol
+    ? sql`${options.entityTypeCol}`
+    : sql`${fixedType ?? "document"}`;
   if (filter?.tag) {
-    conditions.push(
-      sql`EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = ${docIdCol} AND dt.tag = ${filter.tag})`,
+    appendDrizzleTagFilter(conditions, workspaceCol, tagEntityTypeSql, entityIdCol, [filter.tag]);
+  }
+  if (filter?.tags) {
+    appendDrizzleTagFilter(conditions, workspaceCol, tagEntityTypeSql, entityIdCol, filter.tags);
+  }
+  if (filter?.tagAllowlist) {
+    appendDrizzleTagFilter(
+      conditions,
+      workspaceCol,
+      tagEntityTypeSql,
+      entityIdCol,
+      filter.tagAllowlist,
     );
-  }
-  if (filter?.tags && filter.tags.length > 0) {
-    appendDrizzleTagFilter(conditions, docIdCol, filter.tags);
-  }
-  if (filter?.tagAllowlist && filter.tagAllowlist.length > 0) {
-    appendDrizzleTagFilter(conditions, docIdCol, filter.tagAllowlist);
   }
 
   return conditions;
 }
 
-export interface SqlScopeColumnExpressions {
-  readonly docIdExpr: string;
+export interface SqlEntityScopeColumns {
+  readonly workspaceIdExpr: string;
+  readonly entityIdExpr: string;
   readonly spaceIdCol: string;
-  readonly kindCol: string;
+  readonly entityTypeCol?: string | undefined;
+  readonly fixedEntityType?: EntityType | undefined;
+  readonly entitySubtypeCol?: string | undefined;
+  readonly visibilityCol?: string | undefined;
+  readonly trustTierCol?: string | undefined;
+}
+
+function appendRawSqlTagFilter(
+  whereClauses: string[],
+  params: Array<string | number>,
+  columns: SqlEntityScopeColumns,
+  entityTypeExpr: string,
+  tags: readonly string[],
+): void {
+  const placeholders = tags.map(() => "?").join(", ");
+  whereClauses.push(
+    `EXISTS (SELECT 1 FROM entity_tags et WHERE et.workspace_id = ${columns.workspaceIdExpr} AND et.entity_type = ${entityTypeExpr} AND et.entity_id = ${columns.entityIdExpr} AND et.deleted_at IS NULL AND et.tag_key IN (${placeholders}))`,
+  );
+  if (columns.fixedEntityType && !columns.entityTypeCol) {
+    params.push(columns.fixedEntityType);
+  }
+  params.push(...tags);
 }
 
 /**
- * Appends parameterized SQL `spaceIds`, `kind`, `allowedKinds`, `tag`, and `tagAllowlist` predicates.
- * Returns `false` when `spaceIds`, `allowedKinds`, `tags`, or `tagAllowlist` is an empty array
- * (fail-closed: an empty allow-slice matches no row, never every row).
+ * Parameterized raw-SQL scope pushdown requiring `entityTypes` and enforcing `entity_tags`.
+ * Returns `false` fail-closed on empty allow-slices or empty `entityTypes` intersections.
  */
-export function buildSqlDocumentScopePushdown(
+export function buildSqlEntityScopePushdown(
   whereClauses: string[],
   params: Array<string | number>,
-  filter: DocumentScopePushdownFilter | undefined,
-  columns: SqlScopeColumnExpressions,
+  entityTypes: readonly EntityTypePattern[],
+  filter: EntityScopePushdownFilter | undefined,
+  columns: SqlEntityScopeColumns,
 ): boolean {
-  if (filter?.spaceIds !== undefined && filter.spaceIds.length === 0) return false;
-  if (filter?.allowedKinds !== undefined && filter.allowedKinds.length === 0) return false;
-  if (filter?.tags !== undefined && filter.tags.length === 0) return false;
-  if (filter?.tagAllowlist !== undefined && filter.tagAllowlist.length === 0) return false;
+  const effectiveTypes = resolveEffectiveEntityTypes(entityTypes, filter?.allowedEntityTypes);
+  if (!effectiveTypes || hasEmptyAllowSlice(filter)) return false;
 
-  if (filter?.spaceIds && filter.spaceIds.length > 0) {
+  if (
+    columns.fixedEntityType &&
+    !effectiveTypes.some((pat) => matchesEntityTypePattern(columns.fixedEntityType!, pat))
+  ) {
+    return false;
+  }
+
+  if (columns.entityTypeCol && !effectiveTypes.includes("*")) {
+    const exact: string[] = [];
+    let allowCustomWildcard = false;
+    for (const pat of effectiveTypes) {
+      if (pat === "custom:*") allowCustomWildcard = true;
+      else exact.push(pat);
+    }
+    const typeParts: string[] = [];
+    if (exact.length > 0) {
+      typeParts.push(`${columns.entityTypeCol} IN (${exact.map(() => "?").join(", ")})`);
+      params.push(...exact);
+    }
+    if (allowCustomWildcard) typeParts.push(`${columns.entityTypeCol} LIKE 'custom:%'`);
+    if (typeParts.length === 0) return false;
+    whereClauses.push(`(${typeParts.join(" OR ")})`);
+  }
+
+  if (columns.visibilityCol && !buildSqlVisibilityPushdown(whereClauses, params, columns.visibilityCol, filter)) {
+    return false;
+  }
+  if (filter?.spaceId) {
+    whereClauses.push(`${columns.spaceIdCol} = ?`);
+    params.push(filter.spaceId);
+  }
+  if (filter?.spaceIds) {
     whereClauses.push(`${columns.spaceIdCol} IN (${filter.spaceIds.map(() => "?").join(", ")})`);
     params.push(...filter.spaceIds);
   }
-  if (filter?.kind) {
-    whereClauses.push(`${columns.kindCol} = ?`);
-    params.push(filter.kind);
+  if (filter?.entitySubtypes && columns.entitySubtypeCol) {
+    whereClauses.push(
+      `${columns.entitySubtypeCol} IN (${filter.entitySubtypes.map(() => "?").join(", ")})`,
+    );
+    params.push(...filter.entitySubtypes);
   }
-  if (filter?.allowedKinds && filter.allowedKinds.length > 0) {
-    whereClauses.push(`${columns.kindCol} IN (${filter.allowedKinds.map(() => "?").join(", ")})`);
-    params.push(...filter.allowedKinds);
+  if (filter?.allowedTrustTiers && columns.trustTierCol) {
+    whereClauses.push(
+      `${columns.trustTierCol} IN (${filter.allowedTrustTiers.map(() => "?").join(", ")})`,
+    );
+    params.push(...filter.allowedTrustTiers);
   }
+
+  const entityTypeExpr = columns.entityTypeCol ?? (columns.fixedEntityType ? "?" : "'document'");
   if (filter?.tag) {
-    whereClauses.push(
-      `EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = ${columns.docIdExpr} AND dt.tag = ?)`,
-    );
-    params.push(filter.tag);
+    appendRawSqlTagFilter(whereClauses, params, columns, entityTypeExpr, [filter.tag]);
   }
-  if (filter?.tagAllowlist && filter.tagAllowlist.length > 0) {
-    whereClauses.push(
-      `EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = ${columns.docIdExpr} AND dt.tag IN (${filter.tagAllowlist.map(() => "?").join(", ")}))`,
-    );
-    params.push(...filter.tagAllowlist);
+  if (filter?.tags) {
+    appendRawSqlTagFilter(whereClauses, params, columns, entityTypeExpr, filter.tags);
+  }
+  if (filter?.tagAllowlist) {
+    appendRawSqlTagFilter(whereClauses, params, columns, entityTypeExpr, filter.tagAllowlist);
   }
   return true;
 }

@@ -9,7 +9,6 @@ import {
   asSavedViewId,
   asShareLinkId,
   asSpaceId,
-  asSpacePropertySchemaId,
   asTemplateId,
   asUserId,
   asWorkspaceId,
@@ -19,12 +18,10 @@ import {
   parseJsonWithSchema,
   savedViewFilterSchema,
   savedViewSortRuleSchema,
-  spacePropertySchemaFieldsArraySchema,
   stringArraySchema,
   type CalendarEventCacheRecord,
   type CalendarSubscription,
   type ContextPack,
-  type DocumentId,
   type DocumentTemplate,
   type IngestWebhookRecord,
   type PublicSite,
@@ -32,7 +29,6 @@ import {
   type SavedView,
   type ShareLink,
   type Space,
-  type SpacePropertySchema,
   type Workspace,
   type WorkspaceInvitation,
   type WorkspaceTagMeta,
@@ -47,7 +43,6 @@ import type {
   rssFeeds,
   savedViews,
   shareLinks,
-  spacePropertySchemas,
   spaces,
   workspaceInvitations,
   workspaces,
@@ -55,13 +50,6 @@ import type {
 } from "../../../schema/sqlite.ts";
 
 const savedViewSortRulesArraySchema = savedViewSortRuleSchema.array();
-
-function parseNonEmptyDocIds(raw: string | null | undefined): DocumentId[] {
-  return parseJsonWithSchema(raw, stringArraySchema, [])
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0)
-    .map(asDocumentId);
-}
 
 export function mapWorkspaceRow(row: typeof workspaces.$inferSelect): Workspace {
   return {
@@ -102,6 +90,7 @@ export function mapSpaceRow(row: typeof spaces.$inferSelect): Space {
     icon: row.icon ?? undefined,
     color: row.color ?? undefined,
     defaultKind: row.defaultKind ?? undefined,
+    guidanceDocId: row.guidanceDocId ? asDocumentId(row.guidanceDocId) : null,
     sortOrder: row.sortOrder,
     archivedAt: row.archivedAt,
     createdAt: row.createdAt,
@@ -139,6 +128,7 @@ export function mapSavedViewRow(row: typeof savedViews.$inferSelect): SavedView 
   return {
     id: asSavedViewId(row.id),
     workspaceId: asWorkspaceId(row.workspaceId),
+    targetEntityType: row.targetEntityType,
     name: row.name,
     icon: row.icon ?? undefined,
     color: row.color ?? undefined,
@@ -156,19 +146,6 @@ export function mapSavedViewRow(row: typeof savedViews.$inferSelect): SavedView 
       : null,
     sortOrder: row.sortOrder,
     createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-}
-
-export function mapSpacePropertySchemaRow(
-  row: typeof spacePropertySchemas.$inferSelect,
-): SpacePropertySchema {
-  return {
-    id: asSpacePropertySchemaId(row.id),
-    workspaceId: asWorkspaceId(row.workspaceId),
-    spaceId: row.spaceId ? asSpaceId(row.spaceId) : null,
-    templateId: row.templateId ? asTemplateId(row.templateId) : null,
-    fields: parseJsonWithSchema(row.fieldsJson, spacePropertySchemaFieldsArraySchema, []),
     updatedAt: row.updatedAt,
   };
 }
@@ -191,26 +168,13 @@ export function mapPublicSiteRow(row: typeof publicSites.$inferSelect): PublicSi
 }
 
 export function mapContextPackRow(row: typeof contextPacks.$inferSelect): ContextPack {
-  const parsedRules = parseJsonWithSchema(row.rulesJson, contextPackRulesSchema, {
-    excludeSystem: true,
-  });
-  const colSummaryOnly = parseNonEmptyDocIds(row.summaryOnlyDocIdsJson);
-  const colExcluded = parseNonEmptyDocIds(row.excludedDocIdsJson);
-  const summaryOnlyDocIds =
-    colSummaryOnly.length > 0 ? colSummaryOnly : (parsedRules.summaryOnlyDocIds ?? []);
-  const excludedDocIds =
-    colExcluded.length > 0 ? colExcluded : (parsedRules.excludedDocIds ?? []);
   return {
     id: asContextPackId(row.id),
     workspaceId: asWorkspaceId(row.workspaceId),
     slug: row.slug,
     name: row.name,
     description: row.description,
-    rules: {
-      ...parsedRules,
-      ...(summaryOnlyDocIds.length > 0 ? { summaryOnlyDocIds } : {}),
-      ...(excludedDocIds.length > 0 ? { excludedDocIds } : {}),
-    },
+    rules: parseJsonWithSchema(row.rulesJson, contextPackRulesSchema, contextPackRulesSchema.parse({})),
     maxTokens: row.maxTokens,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
