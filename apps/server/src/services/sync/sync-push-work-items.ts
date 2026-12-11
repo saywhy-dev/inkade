@@ -29,7 +29,10 @@ import {
   hasScopeAccess,
   loadAuthorizedProject,
 } from "../scope-guard.ts";
-import { assertSyncDeterministicId } from "./sync-push-document-helpers.ts";
+import {
+  assertSyncDeterministicId,
+  assertVisibleThenScope,
+} from "./sync-push-document-helpers.ts";
 import {
   SyncRejectedError,
   type SyncEntityHandlerDeps,
@@ -73,7 +76,10 @@ async function handleProjectCreate(
   }
 
   const parsed = createProjectInputSchema.parse(op.input);
-  if (!allSpaces.some((s) => s.id === parsed.spaceId)) {
+  if (
+    !allSpaces.some((s) => s.id === parsed.spaceId) ||
+    !hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: parsed.spaceId }, allSpaces)
+  ) {
     throw new InkadeError("NOT_FOUND", `Space "${parsed.spaceId}" not found`);
   }
   assertScope(principal.scope, "write", { entityType: "project", spaceId: parsed.spaceId }, allSpaces);
@@ -105,10 +111,13 @@ async function handleProjectUpdate(
     throw new SyncRejectedError("VERSION_CONFLICT", `Project "${op.entityId}" version mismatch`);
   }
   const parsed = updateProjectInputSchema.parse(op.patch);
-  if (parsed.spaceId !== undefined && !allSpaces.some((s) => s.id === parsed.spaceId)) {
-    throw new InkadeError("NOT_FOUND", `Space "${parsed.spaceId}" not found`);
-  }
   if (parsed.spaceId !== undefined) {
+    if (
+      !allSpaces.some((s) => s.id === parsed.spaceId) ||
+      !hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: parsed.spaceId }, allSpaces)
+    ) {
+      throw new InkadeError("NOT_FOUND", `Space "${parsed.spaceId}" not found`);
+    }
     assertScope(principal.scope, "write", { entityType: "project", spaceId: parsed.spaceId }, allSpaces);
   }
   await assertValidProjectDescriptionDoc({ documentRepo: deps.documentRepo, spaceRepo: deps.spaceRepo }, principal, parsed.descriptionDocId);
@@ -152,6 +161,9 @@ async function handleMilestoneSyncOp(
     op.projectId,
     "write",
   );
+  if (!hasScopeAccess(principal.scope, "read", { entityType: "project_milestone", spaceId: project.spaceId }, allSpaces)) {
+    throw new InkadeError("NOT_FOUND", `Milestone "${op.entityId}" not found`);
+  }
   assertScope(
     principal.scope,
     op.kind === "project_milestone.delete" ? "soft_delete" : "write",
@@ -160,9 +172,12 @@ async function handleMilestoneSyncOp(
   );
 
   const existing = await deps.projectRepo.getMilestoneById(wsId, op.entityId);
+  if (existing && existing.projectId !== project.id) {
+    throw new InkadeError("NOT_FOUND", `Milestone "${op.entityId}" not found`);
+  }
   if (op.kind === "project_milestone.delete") {
     if (!existing) return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
-    await deps.projectRepo.deleteMilestone(wsId, existing.id);
+    await deps.projectRepo.deleteMilestone(wsId, existing.id, { projectId: project.id });
     return { status: "applied", canonicalEntityId: existing.id, mutated: true };
   }
   if (existing) {
@@ -170,6 +185,7 @@ async function handleMilestoneSyncOp(
       wsId,
       existing.id,
       updateMilestoneInputSchema.parse(op.input),
+      { projectId: project.id },
     );
     return { status: "applied", canonicalEntityId: updated.id, newVersion: updated.version, entity: updated, mutated: true };
   }
@@ -189,18 +205,38 @@ async function authorizeWorkflowStateScope(
   scopeType: WorkflowScopeType,
   scopeId: string | null | undefined,
   allSpaces: readonly Space[],
+  action: "read" | "write" = "write",
 ): Promise<void> {
-  assertNonEmptyWritePrincipal(principal, "mutate workflow state");
+  if (action === "write") {
+    assertNonEmptyWritePrincipal(principal, "mutate workflow state");
+  }
   if (scopeType === "workspace") {
-    assertAdminPrincipal(principal, allSpaces);
-    assertScope(principal.scope, "write", { entityType: "workflow_state", spaceId: null }, allSpaces);
+    if (
+      !hasScopeAccess(principal.scope, "read", { entityType: "workflow_state", spaceId: null }, allSpaces)
+    ) {
+      throw new InkadeError("NOT_FOUND", "Workflow state not found");
+    }
+    if (action === "write") {
+      assertAdminPrincipal(principal, allSpaces);
+      assertScope(principal.scope, "write", { entityType: "workflow_state", spaceId: null }, allSpaces);
+    }
     return;
   }
   if (scopeType === "space") {
-    if (!scopeId || !allSpaces.some((s) => s.id === scopeId)) {
+    if (
+      !scopeId ||
+      !allSpaces.some((s) => s.id === scopeId) ||
+      !hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: asSpaceId(scopeId) }, allSpaces)
+    ) {
       throw new InkadeError("NOT_FOUND", `Space "${scopeId ?? ""}" not found`);
     }
-    assertScope(principal.scope, "write", { entityType: "workflow_state", spaceId: asSpaceId(scopeId) }, allSpaces);
+    assertVisibleThenScope(
+      principal,
+      action,
+      { entityType: "workflow_state", spaceId: asSpaceId(scopeId) },
+      allSpaces,
+      "Workflow state not found",
+    );
     return;
   }
   if (!scopeId) {
@@ -210,10 +246,16 @@ async function authorizeWorkflowStateScope(
     { projectRepo: deps.projectRepo, spaceRepo: deps.spaceRepo, entityTagRepo: deps.entityTagRepo },
     principal,
     asProjectId(scopeId),
-    "write",
+    action,
     { allSpaces },
   );
-  assertScope(principal.scope, "write", { entityType: "workflow_state", spaceId: project.spaceId }, allSpaces);
+  assertVisibleThenScope(
+    principal,
+    action,
+    { entityType: "workflow_state", spaceId: project.spaceId },
+    allSpaces,
+    "Workflow state not found",
+  );
 }
 
 async function handleWorkflowStateSyncOp(
@@ -226,21 +268,22 @@ async function handleWorkflowStateSyncOp(
 
   if (op.kind === "workflow_state.delete") {
     const parsed = deleteWorkflowStateInputSchema.parse({ fallbackStateId: op.fallbackStateId });
+    assertNonEmptyWritePrincipal(principal, "delete workflow state");
     const existing = await deps.workflowStateRepo.getWorkflowStateById(wsId, op.entityId);
     if (!existing) {
-      assertNonEmptyWritePrincipal(principal, "delete workflow state");
-      return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
+      throw new InkadeError("NOT_FOUND", `Workflow state "${op.entityId}" not found`);
     }
+    await authorizeWorkflowStateScope(deps, principal, existing.scopeType, existing.scopeId, spaces, "write");
     const fallback = await deps.workflowStateRepo.getWorkflowStateById(wsId, parsed.fallbackStateId);
     if (!fallback) throw new InkadeError("NOT_FOUND", `Fallback workflow state "${parsed.fallbackStateId}" not found`);
-    await authorizeWorkflowStateScope(deps, principal, existing.scopeType, existing.scopeId, spaces);
+    await authorizeWorkflowStateScope(deps, principal, fallback.scopeType, fallback.scopeId, spaces, "read");
     await deps.workflowStateRepo.deleteWithFallback(wsId, existing.id, fallback.id);
     return { status: "applied", canonicalEntityId: existing.id, mutated: true };
   }
 
   const existing = await deps.workflowStateRepo.getWorkflowStateById(wsId, op.entityId);
   if (existing) {
-    await authorizeWorkflowStateScope(deps, principal, existing.scopeType, existing.scopeId, spaces);
+    await authorizeWorkflowStateScope(deps, principal, existing.scopeType, existing.scopeId, spaces, "write");
     const updated = await deps.workflowStateRepo.updateWorkflowState(
       wsId,
       existing.id,
@@ -250,7 +293,7 @@ async function handleWorkflowStateSyncOp(
   }
   assertSyncDeterministicId(ID_PREFIXES.workflowState, op.entityId, "workflow_state.upsert");
   const parsed = createWorkflowStateInputSchema.parse(op.input);
-  await authorizeWorkflowStateScope(deps, principal, parsed.scopeType, parsed.scopeId, spaces);
+  await authorizeWorkflowStateScope(deps, principal, parsed.scopeType, parsed.scopeId, spaces, "write");
   const created = await deps.workflowStateRepo.createWorkflowState(wsId, parsed, { id: op.entityId });
   return { status: "applied", canonicalEntityId: created.id, entity: created, mutated: true };
 }

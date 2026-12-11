@@ -111,7 +111,14 @@ async function collectPinnedCandidates(ctx: PackCollectContext): Promise<void> {
   for (const ref of pack.rules.pinnedEntities) {
     const key = formatContextPackEntityKey(ref);
     if (seenKeys.has(key)) continue;
-    const resolved = await resolveAuthorizedEntity(deps, principal, ref, allSpaces, summaryOnlyKeys.has(key));
+    const resolved = await resolveAuthorizedEntity(
+      deps,
+      principal,
+      ref,
+      allSpaces,
+      summaryOnlyKeys.has(key),
+      pack.rules,
+    );
     if (!resolved || (pack.rules.excludeSystem !== false && resolved.isSystem)) continue;
     seenKeys.add(key);
     const isExcluded = excludedKeys.has(key);
@@ -191,7 +198,14 @@ async function processDocumentSummary(
     pinned: doc.pinned,
     trustTier,
     sourceMeta: doc.sourceMeta,
-    bodyText: await renderDocumentBody(ctx.deps, ctx.principal.workspaceId, doc, sumOnly),
+    bodyText: await renderDocumentBody(
+      ctx.deps,
+      ctx.principal,
+      doc,
+      sumOnly,
+      ctx.allSpaces,
+      ctx.pack.rules,
+    ),
     hop: 0,
     summaryOnly: sumOnly,
   };
@@ -291,7 +305,14 @@ async function collectOneHopLinkCandidates(ctx: PackCollectContext): Promise<voi
       const key = formatContextPackEntityKey(dstRef);
       if (ctx.seenKeys.has(key)) continue;
       if (ctx.effectiveTypes && !ctx.effectiveTypes.some((p) => matchesEntityTypePattern(dstRef.entityType, p))) continue;
-      const resolved = await resolveAuthorizedEntity(ctx.deps, ctx.principal, dstRef, ctx.allSpaces, ctx.summaryOnlyKeys.has(key));
+      const resolved = await resolveAuthorizedEntity(
+        ctx.deps,
+        ctx.principal,
+        dstRef,
+        ctx.allSpaces,
+        ctx.summaryOnlyKeys.has(key),
+        ctx.pack.rules,
+      );
       if (!resolved || (ctx.pack.rules.excludeSystem !== false && resolved.isSystem)) continue;
       ctx.seenKeys.add(key);
       const isEx = ctx.excludedKeys.has(key);

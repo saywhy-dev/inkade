@@ -69,7 +69,10 @@ async function handleTaskCreate(
   }
 
   const parsed = createTaskInputSchema.parse(op.input);
-  if (!allSpaces.some((s) => s.id === parsed.spaceId)) {
+  if (
+    !allSpaces.some((s) => s.id === parsed.spaceId) ||
+    !hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: parsed.spaceId }, allSpaces)
+  ) {
     throw new InkadeError("NOT_FOUND", `Space "${parsed.spaceId}" not found`);
   }
   const effectiveTags = collectEffectiveCreateTags(parsed.title, parsed.tags, parsed.parseQuickSyntax);
@@ -169,7 +172,11 @@ async function handleTaskUpdate(
   const parsed = updateTaskInputSchema.parse(op.patch);
   const nextSpaceId = parsed.spaceId ?? existing.spaceId;
   const nextProjectId = parsed.projectId !== undefined ? parsed.projectId : existing.projectId;
-  if (parsed.spaceId !== undefined && !allSpaces.some((s) => s.id === parsed.spaceId)) {
+  if (
+    parsed.spaceId !== undefined &&
+    (!allSpaces.some((s) => s.id === parsed.spaceId) ||
+      !hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: parsed.spaceId }, allSpaces))
+  ) {
     throw new InkadeError("NOT_FOUND", `Space "${parsed.spaceId}" not found`);
   }
   assertScope(

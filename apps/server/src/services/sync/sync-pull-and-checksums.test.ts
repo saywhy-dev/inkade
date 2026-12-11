@@ -1477,8 +1477,12 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     const taskDel = delta.entries.find((e) => e.entityType === "task" && e.entityId === task.id);
     expect(taskDel?.op).toBe("del");
 
-    // CVR root revocation also catches missing project / task when token scope narrows
-    const cvr = await ctx.pullService.pull(visPrincipal, {
+    // Space-only narrowing keeps Mode C root CVR incremental `del` revocation for out-of-scope roots
+    const spaceOnlyPrincipal = makeScopedPrincipal(
+      { spaceIds: [spVisible.id] },
+      { workspaceId: ctx.wsId },
+    );
+    const cvr = await ctx.pullService.pull(spaceOnlyPrincipal, {
       clientId: "cli_v2_class_a",
       minProtocolVersion: 2,
       maxProtocolVersion: 2,
@@ -1497,9 +1501,145 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     expect(cvr.entries.some((e) => e.entityType === "task" && e.entityId === task.id && e.op === "del")).toBe(true);
     expect(cvr.entries.some((e) => e.entityType === "document" && e.entityId === visDoc.id && e.op === "del")).toBe(true);
     expect(cvr.entries.some((e) => e.entityType === "entity_comment" && e.entityId === comment.id)).toBe(false);
+
+    // Narrowing with tagAllowlist forces clean rebootstrap so non-root entities cannot linger on client
+    const tagCvr = await ctx.pullService.pull(visPrincipal, {
+      clientId: "cli_v2_class_a",
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
+      mode: "cvr_reconcile",
+      lastSyncSeq: delta.serverCurrentSeq,
+      cvrRoots: {
+        roots: [
+          { entityType: "space", entityIds: [spVisible.id] },
+          { entityType: "project", entityIds: [project.id] },
+          { entityType: "task", entityIds: [] },
+          { entityType: "document", entityIds: [] },
+        ],
+      },
+    });
+    expect(tagCvr.rebootstrapRequired).toBe(true);
     expect(asProjectId(project.id)).toBe(project.id);
     expect(asTaskId(task.id)).toBe(task.id);
     expect(asEntityCommentId(comment.id)).toBe(comment.id);
     expect(asLinkId(crossLink.id)).toBe(crossLink.id);
+  });
+
+  test("[P1-2 / Probe 2D] Mode C cvr_reconcile triggers rebootstrapRequired when allowedEntityTypes drops non-root Class A types or tagAllowlist narrows", async () => {
+    const ctx = await setupSyncCtx();
+    const spPub = await ctx.repos.space.createSpace(ctx.wsId, { name: "Pub CVR Space" });
+    const docPub = await ctx.repos.document.createDocument(ctx.wsId, {
+      spaceId: spPub.id,
+      kind: "article",
+      title: "CVR NonRoot Doc",
+      tags: ["pub"],
+      contentMarkdown: "body",
+    });
+    const docPeer = await ctx.repos.document.createDocument(ctx.wsId, {
+      spaceId: spPub.id,
+      kind: "article",
+      title: "CVR Peer Doc",
+      tags: ["pub"],
+      contentMarkdown: "peer",
+    });
+    const project = await ctx.repos.project.createProject(ctx.wsId, {
+      spaceId: spPub.id,
+      name: "CVR Project",
+      slug: "cvr-prj",
+      keyPrefix: "CVR",
+    });
+    const task = await ctx.repos.task.createTask(ctx.wsId, {
+      spaceId: spPub.id,
+      projectId: project.id,
+      title: "CVR Task",
+    });
+    await ctx.repos.entityComment.createComment(ctx.wsId, {
+      spaceId: spPub.id,
+      targetType: "document",
+      targetId: docPub.id,
+      anchorKind: "entity",
+      bodyMarkdown: "Secret comment once narrowed",
+      trustTier: "owner_authored",
+      authorType: "human",
+      authorId: ctx.owner.actorId,
+      authorName: ctx.owner.actorId,
+    });
+    await ctx.repos.entityLink.createLink(ctx.wsId, {
+      srcType: "document",
+      srcId: docPub.id,
+      srcSpaceId: spPub.id,
+      dstType: "document",
+      dstId: docPeer.id,
+      dstSpaceId: spPub.id,
+      relationKind: "wikilink",
+    });
+    await ctx.repos.workflowState.createWorkflowState(ctx.wsId, {
+      scopeType: "space",
+      scopeId: spPub.id,
+      name: "CVR Custom State",
+      category: "started",
+      position: 99,
+    });
+    await ctx.repos.tag.upsertTagMeta(ctx.wsId, "pub", { displayName: "Pub" });
+
+    const broadTok = makeScopedPrincipal(
+      { spaceIds: [spPub.id], allowedEntityTypes: ["*"] },
+      { workspaceId: ctx.wsId },
+    );
+    const boot = await ctx.pullService.pull(broadTok, {
+      clientId: "cli_probe_2d",
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
+      mode: "bootstrap_full",
+      lastSyncSeq: 0,
+    });
+    const hydratedTypes = new Set(boot.entries.map((e) => e.entityType));
+    expect(hydratedTypes.has("entity_comment")).toBe(true);
+    expect(hydratedTypes.has("entity_link")).toBe(true);
+    expect(hydratedTypes.has("workflow_state")).toBe(true);
+    expect(hydratedTypes.has("workspace_tag")).toBe(true);
+
+    const narrowedEntityTypesTok = makeScopedPrincipal(
+      { spaceIds: [spPub.id], allowedEntityTypes: ["space", "project", "document", "task"] },
+      { workspaceId: ctx.wsId },
+    );
+    const cvrNarrow = await ctx.pullService.pull(narrowedEntityTypesTok, {
+      clientId: "cli_probe_2d",
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
+      mode: "cvr_reconcile",
+      lastSyncSeq: boot.serverCurrentSeq,
+      cvrRoots: {
+        roots: [
+          { entityType: "space", entityIds: [spPub.id] },
+          { entityType: "project", entityIds: [project.id] },
+          { entityType: "document", entityIds: [docPub.id, docPeer.id] },
+          { entityType: "task", entityIds: [task.id] },
+        ],
+      },
+    });
+    expect(cvrNarrow.rebootstrapRequired).toBe(true);
+    expect(cvrNarrow.entries).toEqual([]);
+
+    const narrowedTagTok = makeScopedPrincipal(
+      { spaceIds: [spPub.id], allowedEntityTypes: ["*"], tagAllowlist: ["pub"] },
+      { workspaceId: ctx.wsId },
+    );
+    const cvrTag = await ctx.pullService.pull(narrowedTagTok, {
+      clientId: "cli_probe_2d",
+      minProtocolVersion: 2,
+      maxProtocolVersion: 2,
+      mode: "cvr_reconcile",
+      lastSyncSeq: boot.serverCurrentSeq,
+      cvrRoots: {
+        roots: [
+          { entityType: "space", entityIds: [spPub.id] },
+          { entityType: "project", entityIds: [project.id] },
+          { entityType: "document", entityIds: [docPub.id, docPeer.id] },
+          { entityType: "task", entityIds: [task.id] },
+        ],
+      },
+    });
+    expect(cvrTag.rebootstrapRequired).toBe(true);
   });
 });

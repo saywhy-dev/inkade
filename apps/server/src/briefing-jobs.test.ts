@@ -829,4 +829,94 @@ describe("Phase 46: Scheduled Agent Briefings", () => {
     );
     expect(storedAfterRevoke?.lastStatus).toBe("failed");
   });
+
+  async function seedBriefingTargetOracleFixture(adminSdk: ReturnType<typeof createInkadeClient>) {
+    const secretSpace = await adminSdk.spaces.create({ name: "Hidden Briefing Target Space", defaultKind: "article" });
+    const secretDoc = await adminSdk.documents.create({
+      spaceId: secretSpace.id,
+      kind: "article",
+      title: "Classified Target Doc",
+      contentMarkdown: "## Digest\n\nSecret note",
+    });
+    const dailyDoc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.daily,
+      kind: "article",
+      title: "Daily Digest Target",
+      contentMarkdown: "## Daily Digest\n\nInitial",
+      tags: ["public-brief"],
+    });
+    const dailySources: BriefingSourcesConfig = {
+      spaceIds: [DEFAULT_SPACE_IDS.daily],
+      projectIds: [],
+      includeClipsLastDays: 30,
+      includeRssFeeds: false,
+      includeTasks: false,
+      contextPackIds: [],
+      maxItemsPerSource: 10,
+    };
+    const hiddenTargetJob = await adminSdk.briefings.createJob({
+      name: "Hidden Entity Target Job",
+      cronExpr: "0 8 * * *",
+      timezone: "UTC",
+      executionPath: "builtin_rag",
+      targetEntityType: "document",
+      targetEntityId: secretDoc.id,
+      promptTemplate: "Write hidden target summary.",
+      sources: dailySources,
+      target: { mode: "daily_section", sectionHeading: "## Digest" },
+      enabled: true,
+    });
+    await adminSdk.briefings.runJobNow(hiddenTargetJob.id);
+
+    const taggedDailyJob = await adminSdk.briefings.createJob({
+      name: "Tagged Daily Target Job",
+      cronExpr: "0 9 * * *",
+      timezone: "UTC",
+      executionPath: "builtin_rag",
+      targetEntityType: "document",
+      targetEntityId: dailyDoc.id,
+      promptTemplate: "Write tagged daily summary.",
+      sources: { ...dailySources, maxItemsPerSource: 5 },
+      target: { mode: "daily_section", sectionHeading: "## Daily Digest", tags: ["public-brief"] },
+      enabled: true,
+    });
+    return { dailyDoc, hiddenTargetJob, taggedDailyJob };
+  }
+
+  test("P1-4: filters briefing jobs/runs by live targetEntityId readability and revalidates live target tags on runJobNow", async () => {
+    const { baseUrl } = await startBriefingTestServer({
+      briefingTransport: {
+        generateBriefingText: () => Promise.resolve({ text: "Daily digest summary." }),
+      },
+    });
+    const adminSdk = createInkadeClient({ baseUrl });
+    const { dailyDoc, hiddenTargetJob, taggedDailyJob } = await seedBriefingTargetOracleFixture(adminSdk);
+
+    const { rawToken: dailyTok } = await adminSdk.tokens.create({
+      name: "daily-briefing-scoped",
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.daily],
+        includeDescendants: true,
+        denyHardDelete: true,
+        allowedEntityTypes: ["document", "space"],
+        tagAllowlist: ["public-brief"],
+      },
+    });
+    const dailySdk = createInkadeClient({ baseUrl, token: dailyTok });
+
+    const visibleJobs = await dailySdk.briefings.listJobs();
+    const visibleRuns = await dailySdk.briefings.listRuns();
+    expect(visibleJobs.jobs.some((j) => j.id === hiddenTargetJob.id)).toBe(false);
+    expect(visibleRuns.some((r) => r.jobId === hiddenTargetJob.id)).toBe(false);
+    expect(visibleJobs.jobs.some((j) => j.id === taggedDailyJob.id)).toBe(true);
+    await expectInkadeError(dailySdk.briefings.getJob(hiddenTargetJob.id), { status: 404, code: "NOT_FOUND" });
+    await expectInkadeError(dailySdk.briefings.runJobNow(hiddenTargetJob.id), { status: 404, code: "NOT_FOUND" });
+
+    // Re-tag live daily target doc to a restricted tag while job.target.tags still holds ["public-brief"]
+    await adminSdk.documents.update(dailyDoc.id, { tags: ["restricted-brief"] });
+    await expectInkadeError(dailySdk.briefings.runJobNow(taggedDailyJob.id), { status: 404, code: "NOT_FOUND" });
+    const postDoc = await adminSdk.documents.get(dailyDoc.id);
+    expect(postDoc.contentMarkdown).toBe("## Daily Digest\n\nInitial");
+  });
 });

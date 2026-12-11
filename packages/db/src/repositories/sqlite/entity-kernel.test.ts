@@ -501,6 +501,116 @@ describe("Entity Kernel V2 repositories", () => {
       k.sqlite.close();
     }
   });
+
+  test("[P1-7] entityCommentRepo uses fixedEntityType='entity_comment' while preserving tagAllowlist", async () => {
+    const k = setupKernel();
+    try {
+      const ctx: SqliteRepoContext = { sqlite: k.sqlite, db: k.db, tx: new SqliteTransactionRunner(k.sqlite) };
+      const docRepo = createSqliteDocumentRepo(ctx);
+      const taggedDoc = await docRepo.createDocument(WS_ID, {
+        spaceId: SPC_A,
+        kind: "article",
+        title: "Approved Target Doc",
+        tags: ["approved"],
+      });
+      const untaggedDoc = await docRepo.createDocument(WS_ID, {
+        spaceId: SPC_A,
+        kind: "article",
+        title: "Untagged Target Doc",
+      });
+      const approvedComment = await k.entityComment.createComment(WS_ID, {
+        spaceId: SPC_A,
+        targetType: "document",
+        targetId: taggedDoc.id,
+        bodyMarkdown: "Approved target reply",
+        authorType: "human",
+        authorName: "Owner",
+      });
+      await k.entityComment.createComment(WS_ID, {
+        spaceId: SPC_A,
+        targetType: "document",
+        targetId: untaggedDoc.id,
+        bodyMarkdown: "Untagged target reply",
+        authorType: "human",
+        authorName: "Owner",
+      });
+
+      const docTypeOnly = await k.entityComment.listComments(WS_ID, {
+        spaceIds: [SPC_A],
+        allowedEntityTypes: ["document"],
+      });
+      expect(docTypeOnly.comments).toEqual([]);
+      expect(
+        await k.entityComment.listInboxCommentReplies(WS_ID, {
+          spaceIds: [SPC_A],
+          allowedEntityTypes: ["document"],
+        }),
+      ).toEqual([]);
+
+      const commentTypeAllowed = await k.entityComment.listComments(WS_ID, {
+        spaceIds: [SPC_A],
+        allowedEntityTypes: ["entity_comment"],
+        tagAllowlist: ["approved"],
+      });
+      expect(commentTypeAllowed.comments.map((c) => c.id)).toEqual([approvedComment.id]);
+
+      const countApproved = await k.entityComment.countInboxCommentReplies(WS_ID, {
+        spaceIds: [SPC_A],
+        allowedEntityTypes: ["entity_comment"],
+        tagAllowlist: ["approved"],
+      });
+      expect(countApproved.total).toBe(1);
+    } finally {
+      k.sqlite.close();
+    }
+  });
+
+  test("[P1-8] documentRepo inbox keyset pagination covers 500+ docs with exact SQL counts", async () => {
+    const k = setupKernel();
+    try {
+      const ctx: SqliteRepoContext = { sqlite: k.sqlite, db: k.db, tx: new SqliteTransactionRunner(k.sqlite) };
+      const docRepo = createSqliteDocumentRepo(ctx);
+      const seededIds: string[] = [];
+      await ctx.tx.runInTx(async () => {
+        for (let i = 0; i < 510; i += 1) {
+          const doc = await docRepo.createDocument(WS_ID, {
+            spaceId: SPC_B,
+            kind: "article",
+            title: `Keyset Inbox Doc ${i}`,
+          });
+          seededIds.push(doc.id);
+        }
+      });
+      const counts = await docRepo.countInboxCandidateDocuments(WS_ID, {
+        inboxSpaceId: SPC_B,
+        spaceIds: [SPC_B],
+      });
+      expect(counts.triage).toBe(510);
+
+      const paginatedIds = new Set<string>();
+      let before: { readonly updatedAt: string; readonly id: string } | undefined;
+      for (let page = 0; page < 6; page += 1) {
+        const rows = await docRepo.listInboxCandidateDocuments(WS_ID, {
+          inboxSpaceId: SPC_B,
+          spaceIds: [SPC_B],
+          stream: "triage",
+          before,
+          limit: 120,
+        });
+        for (const row of rows) {
+          expect(paginatedIds.has(row.id)).toBe(false);
+          paginatedIds.add(row.id);
+        }
+        const tail = rows.at(-1);
+        if (!tail || rows.length < 120) break;
+        before = { updatedAt: tail.updatedAt, id: tail.id };
+      }
+      expect(paginatedIds.size).toBe(510);
+      expect(seededIds.every((id) => paginatedIds.has(id))).toBe(true);
+    } finally {
+      k.sqlite.close();
+    }
+  });
 });
 
 async function catchError(promise: Promise<unknown>): Promise<unknown> {

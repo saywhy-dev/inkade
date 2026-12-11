@@ -116,7 +116,7 @@ export async function syncRenamedDocumentBacklinks(
   for (const srcId of sourceDocIdSet) {
     if (srcId === documentId) continue;
     const srcDoc = await deps.repos.documentRepo.getDocumentById(principal.workspaceId, srcId);
-    if (!srcDoc || srcDoc.trashedAt !== null) continue;
+    if (!srcDoc || srcDoc.trashedAt !== null || srcDoc.visibility === "system_hidden") continue;
     if (
       !isUnrestrictedAdmin &&
       !evaluateScopeAccess(

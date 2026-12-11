@@ -300,10 +300,32 @@ export class SqliteProjectRepo implements ProjectRepo {
     });
   }
 
-  updateMilestone(workspaceId: WorkspaceId, milestoneId: ProjectMilestoneId, input: UpdateMilestoneInput): Promise<ProjectMilestoneRecord> {
+  private buildMilestoneWhere(
+    workspaceId: WorkspaceId,
+    milestoneId: ProjectMilestoneId,
+    projectId?: ProjectId,
+  ) {
+    return projectId !== undefined
+      ? and(
+          eq(projectMilestones.workspaceId, workspaceId),
+          eq(projectMilestones.id, milestoneId),
+          eq(projectMilestones.projectId, projectId),
+        )
+      : and(
+          eq(projectMilestones.workspaceId, workspaceId),
+          eq(projectMilestones.id, milestoneId),
+        );
+  }
+
+  updateMilestone(
+    workspaceId: WorkspaceId,
+    milestoneId: ProjectMilestoneId,
+    input: UpdateMilestoneInput,
+    options?: { readonly projectId?: ProjectId | undefined },
+  ): Promise<ProjectMilestoneRecord> {
     return this.ctx.tx.runAtomic(() => {
-      const current = this.ctx.db.select().from(projectMilestones)
-        .where(and(eq(projectMilestones.workspaceId, workspaceId), eq(projectMilestones.id, milestoneId))).get();
+      const whereCond = this.buildMilestoneWhere(workspaceId, milestoneId, options?.projectId);
+      const current = this.ctx.db.select().from(projectMilestones).where(whereCond).get();
       if (!current) throw new InkadeError("NOT_FOUND", `Milestone "${milestoneId}" not found`);
       if (input.expectedVersion !== undefined && input.expectedVersion !== current.version) {
         throw new InkadeError("VERSION_CONFLICT", `Version mismatch for milestone "${milestoneId}"`);
@@ -320,25 +342,40 @@ export class SqliteProjectRepo implements ProjectRepo {
         description: input.description ?? current.description,
         targetDate: input.targetDate !== undefined ? input.targetDate : current.targetDate,
         sortOrder: input.sortOrder ?? current.sortOrder,
-        completedAt, version: current.version + 1, updatedAt: ts,
+        completedAt,
+        version: current.version + 1,
+        updatedAt: ts,
       };
-      this.ctx.db.update(projectMilestones)
-        .set({ name: nextRow.name, description: nextRow.description, targetDate: nextRow.targetDate, sortOrder: nextRow.sortOrder, completedAt: nextRow.completedAt, version: nextRow.version, updatedAt: ts })
-        .where(eq(projectMilestones.id, milestoneId)).run();
+      this.ctx.db
+        .update(projectMilestones)
+        .set({
+          name: nextRow.name,
+          description: nextRow.description,
+          targetDate: nextRow.targetDate,
+          sortOrder: nextRow.sortOrder,
+          completedAt: nextRow.completedAt,
+          version: nextRow.version,
+          updatedAt: ts,
+        })
+        .where(whereCond)
+        .run();
       emitMilestoneSync(this.ctx, workspaceId, milestoneId, current.projectId, project.spaceId, "put", ts);
       return mapProjectMilestoneRow(nextRow);
     });
   }
 
-  deleteMilestone(workspaceId: WorkspaceId, milestoneId: ProjectMilestoneId): Promise<void> {
+  deleteMilestone(
+    workspaceId: WorkspaceId,
+    milestoneId: ProjectMilestoneId,
+    options?: { readonly projectId?: ProjectId | undefined },
+  ): Promise<void> {
     return this.ctx.tx.runAtomic(() => {
-      const existing = this.ctx.db.select().from(projectMilestones)
-        .where(and(eq(projectMilestones.workspaceId, workspaceId), eq(projectMilestones.id, milestoneId))).get();
+      const whereCond = this.buildMilestoneWhere(workspaceId, milestoneId, options?.projectId);
+      const existing = this.ctx.db.select().from(projectMilestones).where(whereCond).get();
       if (!existing) throw new InkadeError("NOT_FOUND", `Milestone "${milestoneId}" not found`);
       const project = requireProjectRowSync(this.ctx, workspaceId, existing.projectId);
       const ts = nowIso();
-      this.ctx.db.delete(projectMilestones)
-        .where(and(eq(projectMilestones.workspaceId, workspaceId), eq(projectMilestones.id, milestoneId))).run();
+      this.ctx.db.delete(projectMilestones).where(whereCond).run();
       emitMilestoneSync(this.ctx, workspaceId, milestoneId, existing.projectId, project.spaceId, "del", ts);
     });
   }

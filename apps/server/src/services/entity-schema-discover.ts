@@ -5,6 +5,7 @@ import {
   countBpeTokens,
   ENTITY_REGISTRY,
   InkadeError,
+  resolveAllowedSpaceIds,
   validateGuidanceAttestation,
   type EntityModuleDescriptor,
   type EntityPropertySchema,
@@ -20,10 +21,12 @@ import type { Principal } from "../types.ts";
 import type { EntityQueryDeps } from "./entity-query-helpers.ts";
 import {
   assertScope,
+  buildEntityScopePushdown,
   getAllWorkspaceSpaces,
   hasScopeAccess,
   loadAuthorizedProject,
   matchesAnyEntityType,
+  rethrowAsResourceNotFound,
 } from "./scope-guard.ts";
 
 export interface DiscoverSchemaInput {
@@ -56,6 +59,7 @@ export interface DiscoverSchemaResponse {
 async function collectGuidanceMeta(
   deps: EntityQueryDeps,
   principal: Principal,
+  allSpaces: readonly Space[],
   visibleSpaces: readonly Space[],
   scopedProject: ProjectRecord | null,
 ): Promise<DiscoverGuidanceMetaItem[]> {
@@ -80,7 +84,17 @@ async function collectGuidanceMeta(
   for (const ptr of pointers) {
     if (!ptr.guidanceDocId) continue;
     const doc = await deps.documentRepo.getDocumentById(principal.workspaceId, ptr.guidanceDocId);
-    if (!doc || doc.trashedAt !== null) continue;
+    if (!doc || doc.trashedAt !== null || doc.visibility !== "user") continue;
+    if (
+      !hasScopeAccess(
+        principal.scope,
+        "read",
+        { entityType: "document", spaceId: doc.spaceId, tags: doc.tags },
+        allSpaces,
+      )
+    ) {
+      continue;
+    }
     const trustTier = doc.trustTier ?? deriveDocumentTrustTier(doc);
     const rejection = validateGuidanceAttestation({
       layerKind: ptr.scopeType,
@@ -108,6 +122,132 @@ async function collectGuidanceMeta(
   return guidanceDocs;
 }
 
+function resolveReadableSpacesForEntityType(
+  principal: Principal,
+  allSpaces: readonly Space[],
+  entityType: EntityType,
+  filterSpaceId?: SpaceId,
+  scopedProject?: ProjectRecord | null,
+): ReadonlySet<SpaceId> {
+  if (!matchesAnyEntityType(entityType, principal.scope.allowedEntityTypes)) {
+    return new Set();
+  }
+  const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
+  const spaceSet = new Set<SpaceId>();
+  for (const space of allSpaces) {
+    if (filterSpaceId && space.id !== filterSpaceId) continue;
+    if (scopedProject && space.id !== scopedProject.spaceId) continue;
+    if (allowedSpaces !== "*" && !allowedSpaces.has(space.id)) continue;
+    if (!hasScopeAccess(principal.scope, "read", { entityType, spaceId: space.id }, allSpaces)) {
+      continue;
+    }
+    spaceSet.add(space.id);
+  }
+  return spaceSet;
+}
+
+async function resolveVisibleProjectIds(
+  deps: EntityQueryDeps,
+  principal: Principal,
+  allSpaces: readonly Space[],
+  allowedSpaceIds: ReadonlySet<SpaceId>,
+  requestedProjectId?: ProjectId,
+): Promise<ReadonlySet<string>> {
+  if (allowedSpaceIds.size === 0) return new Set();
+  const projectPushdown = buildEntityScopePushdown(principal, allSpaces, "project");
+  if (projectPushdown.isEmpty) return new Set();
+  const projects = await deps.projectRepo.listProjects(principal.workspaceId, {
+    includeArchived: false,
+    scope: projectPushdown.filter,
+  });
+  const ids = new Set<string>();
+  for (const project of projects) {
+    if (requestedProjectId && project.id !== requestedProjectId) continue;
+    if (!allowedSpaceIds.has(project.spaceId)) continue;
+    ids.add(project.id);
+  }
+  return ids;
+}
+
+async function discoverVisibleWorkflowStates(
+  deps: EntityQueryDeps,
+  principal: Principal,
+  allSpaces: readonly Space[],
+  input: DiscoverSchemaInput,
+  scopedProject: ProjectRecord | null,
+): Promise<WorkflowStateRecord[]> {
+  if (!matchesAnyEntityType("workflow_state", principal.scope.allowedEntityTypes)) {
+    return [];
+  }
+  const readableSpaceIds = resolveReadableSpacesForEntityType(
+    principal,
+    allSpaces,
+    "workflow_state",
+    input.spaceId,
+    scopedProject,
+  );
+  if (readableSpaceIds.size === 0) return [];
+  const visibleProjectIds = await resolveVisibleProjectIds(
+    deps,
+    principal,
+    allSpaces,
+    readableSpaceIds,
+    input.projectId,
+  );
+  const states = await deps.workflowStateRepo.listWorkflowStates(principal.workspaceId);
+  return states.filter((st) => {
+    if (st.scopeType === "workspace") return true;
+    if (st.scopeType === "space") {
+      return Boolean(st.scopeId && readableSpaceIds.has(asSpaceId(st.scopeId)));
+    }
+    if (st.scopeType === "project") {
+      return Boolean(st.scopeId && visibleProjectIds.has(st.scopeId));
+    }
+    return false;
+  });
+}
+
+async function discoverVisiblePropertySchemas(
+  deps: EntityQueryDeps,
+  principal: Principal,
+  allSpaces: readonly Space[],
+  input: DiscoverSchemaInput,
+  scopedProject: ProjectRecord | null,
+): Promise<EntityPropertySchema[]> {
+  if (!matchesAnyEntityType("entity_property_schema", principal.scope.allowedEntityTypes)) {
+    return [];
+  }
+  const readableSpaceIds = resolveReadableSpacesForEntityType(
+    principal,
+    allSpaces,
+    "entity_property_schema",
+    input.spaceId,
+    scopedProject,
+  );
+  if (readableSpaceIds.size === 0) return [];
+  const visibleProjectIds = await resolveVisibleProjectIds(
+    deps,
+    principal,
+    allSpaces,
+    readableSpaceIds,
+    input.projectId,
+  );
+  const schemas = await deps.entityPropertyRepo.listPropertySchemas(
+    principal.workspaceId,
+    input.entityType,
+  );
+  return schemas.filter((sc) => {
+    if (sc.scopeType === "workspace" || sc.scopeType === "template") return true;
+    if (sc.scopeType === "space") {
+      return Boolean(sc.scopeId && readableSpaceIds.has(asSpaceId(sc.scopeId)));
+    }
+    if (sc.scopeType === "project") {
+      return Boolean(sc.scopeId && visibleProjectIds.has(sc.scopeId));
+    }
+    return false;
+  });
+}
+
 export async function discoverSchemaOp(
   deps: EntityQueryDeps,
   principal: Principal,
@@ -127,7 +267,17 @@ export async function discoverSchemaOp(
     if (!allSpaces.some((s) => s.id === input.spaceId)) {
       throw new InkadeError("NOT_FOUND", `Space "${input.spaceId}" not found`);
     }
-    assertScope(principal.scope, "read", { entityType: "space", spaceId: input.spaceId }, allSpaces);
+    try {
+      assertScope(
+        principal.scope,
+        "read",
+        { entityType: "space", spaceId: input.spaceId },
+        allSpaces,
+        { hideUnseen: true },
+      );
+    } catch (err) {
+      rethrowAsResourceNotFound(err, `Space "${input.spaceId}" not found`);
+    }
     visibleSpaces = visibleSpaces.filter((s) => s.id === input.spaceId);
   }
 
@@ -151,31 +301,20 @@ export async function discoverSchemaOp(
     },
   );
 
-  const visibleSpaceIds = new Set(visibleSpaces.map((s) => s.id));
   const workflowStates =
     input.includeWorkflowStates === false
       ? undefined
-      : (await deps.workflowStateRepo.listWorkflowStates(principal.workspaceId)).filter((st) => {
-          if (st.scopeType === "workspace") return visibleSpaces.length > 0;
-          if (st.scopeType === "space" && st.scopeId) return visibleSpaceIds.has(asSpaceId(st.scopeId));
-          return input.projectId ? st.scopeId === input.projectId : true;
-        });
+      : await discoverVisibleWorkflowStates(deps, principal, allSpaces, input, scopedProject);
 
   const propertySchemas =
     input.includePropertySchemas === false
       ? undefined
-      : (await deps.entityPropertyRepo.listPropertySchemas(principal.workspaceId, input.entityType)).filter(
-          (sc) => {
-            if (sc.scopeType === "space" && sc.scopeId) return visibleSpaceIds.has(asSpaceId(sc.scopeId));
-            if (sc.scopeType === "project" && input.projectId) return sc.scopeId === input.projectId;
-            return true;
-          },
-        );
+      : await discoverVisiblePropertySchemas(deps, principal, allSpaces, input, scopedProject);
 
   const guidanceDocs =
     input.includeGuidanceMeta === false
       ? undefined
-      : await collectGuidanceMeta(deps, principal, visibleSpaces, scopedProject);
+      : await collectGuidanceMeta(deps, principal, allSpaces, visibleSpaces, scopedProject);
 
   return {
     spaces: visibleSpaces,

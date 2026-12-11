@@ -53,6 +53,20 @@ export interface FindDocumentBySourceUrlOptions {
   readonly matchNormalized?: boolean | undefined;
 }
 
+export interface InboxFeedKeysetCursor {
+  readonly updatedAt: string;
+  readonly id: string;
+}
+
+export type InboxDocumentStream = "triage" | "agent_update";
+
+export interface InboxCandidateDocumentCounts {
+  readonly triage: number;
+  readonly triageUnread: number;
+  readonly agentUpdate: number;
+  readonly agentUpdateUnread: number;
+}
+
 export interface ListInboxCandidateDocumentsOptions {
   readonly inboxSpaceId?: SpaceId | undefined;
   readonly spaceIds?: readonly SpaceId[] | undefined;
@@ -60,6 +74,9 @@ export interface ListInboxCandidateDocumentsOptions {
   readonly allowedEntityTypes?: readonly EntityTypePattern[] | undefined;
   readonly tagAllowlist?: readonly string[] | undefined;
   readonly includeRead?: boolean | undefined;
+  readonly stream?: InboxDocumentStream | undefined;
+  readonly nowIso?: string | undefined;
+  readonly before?: InboxFeedKeysetCursor | undefined;
   readonly limit?: number | null | undefined;
 }
 
@@ -102,6 +119,10 @@ export interface DocumentRepo {
     workspaceId: WorkspaceId,
     options?: ListInboxCandidateDocumentsOptions,
   ): Promise<readonly DocumentSummary[]>;
+  countInboxCandidateDocuments(
+    workspaceId: WorkspaceId,
+    options?: Omit<ListInboxCandidateDocumentsOptions, "limit" | "before" | "stream">,
+  ): Promise<InboxCandidateDocumentCounts>;
   getDocumentById(workspaceId: WorkspaceId, documentId: DocumentId): Promise<DocumentRecord | null>;
   getDocumentBySlug(workspaceId: WorkspaceId, slug: string): Promise<DocumentRecord | null>;
   findDocumentBySourceUrl(

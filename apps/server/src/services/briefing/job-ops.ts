@@ -19,8 +19,17 @@ import type { ListBriefingRunsOptions } from "@inkade/db";
 import { resolveFallbackSpace } from "../../lib/default-space-resolver.ts";
 import { publishSpaceEntityChanged } from "../../realtime/entity-events.ts";
 import type { Principal } from "../../types.ts";
-import { assertScope, getAllWorkspaceSpaces, rethrowAsResourceNotFound } from "../scope-guard.ts";
-import { loadEntityTargetRecord, type PolymorphicTargetRepos } from "../wake/target-auth.ts";
+import {
+  assertScope,
+  getAllWorkspaceSpaces,
+  hasScopeAccess,
+  rethrowAsResourceNotFound,
+} from "../scope-guard.ts";
+import {
+  loadEntityTargetRecord,
+  toLoadedScopeTarget,
+  type PolymorphicTargetRepos,
+} from "../wake/target-auth.ts";
 import {
   assertSourcesWithinScope,
   authorizeOptionalJobTargetEntity,
@@ -28,6 +37,7 @@ import {
   enrichJobNextRun,
   filterVisibleBriefingJobs,
   filterVisibleBriefingRuns,
+  isLoadedBriefingTargetAvailable,
   resolveTargetSpaceId,
   validateScheduleConfig,
 } from "./schedule.ts";
@@ -82,6 +92,74 @@ export function assertJobTargetScopeOp(
   }
 }
 
+export async function authorizeBriefingJobRuntimeTargetOp(
+  deps: BriefingServiceDeps,
+  principal: Principal,
+  job: Pick<AgentBriefingJobRecord, "id" | "target" | "targetEntityType" | "targetEntityId">,
+  action: "read" | "append" | "write",
+  allSpaces: readonly Space[],
+  options: { readonly allowMissingEntity?: boolean | undefined } = {},
+): Promise<SpaceId> {
+  if (Boolean(job.targetEntityType) !== Boolean(job.targetEntityId)) {
+    throw new InkadeError("NOT_FOUND", `Briefing job "${job.id}" not found`);
+  }
+  if (job.targetEntityType && job.targetEntityId) {
+    const targetLoaded = await loadEntityTargetRecord(toTargetRepos(deps), principal.workspaceId, {
+      entityType: job.targetEntityType,
+      entityId: job.targetEntityId,
+    });
+    if (!targetLoaded && options.allowMissingEntity) {
+      const fallbackSpaceId = resolveTargetSpaceId(job, allSpaces);
+      assertJobTargetScopeOp(
+        principal,
+        job.id,
+        action,
+        fallbackSpaceId,
+        allSpaces,
+        job.targetEntityType,
+        job.target.tags,
+      );
+      return fallbackSpaceId;
+    }
+    if (!isLoadedBriefingTargetAvailable(targetLoaded)) {
+      if (!targetLoaded || !options.allowMissingEntity) {
+        throw new InkadeError("NOT_FOUND", `Briefing job "${job.id}" not found`);
+      }
+    }
+    if (targetLoaded) {
+      const scopeTarget = toLoadedScopeTarget(targetLoaded);
+      if (!hasScopeAccess(principal.scope, "read", scopeTarget, allSpaces)) {
+        throw new InkadeError("NOT_FOUND", `Briefing job "${job.id}" not found`);
+      }
+      if (action !== "read") {
+        assertScope(principal.scope, action, scopeTarget, allSpaces);
+      }
+      const targetSpaceId = resolveTargetSpaceId(job, allSpaces, targetLoaded.spaceId);
+      assertJobTargetScopeOp(
+        principal,
+        job.id,
+        action,
+        targetSpaceId,
+        allSpaces,
+        targetLoaded.scopeEntityType,
+        targetLoaded.tags,
+      );
+      return targetSpaceId;
+    }
+  }
+  const targetSpaceId = resolveTargetSpaceId(job, allSpaces);
+  assertJobTargetScopeOp(
+    principal,
+    job.id,
+    action,
+    targetSpaceId,
+    allSpaces,
+    job.targetEntityType ?? (action === "read" ? "space" : "document"),
+    job.target.tags,
+  );
+  return targetSpaceId;
+}
+
 export async function listBriefingJobsOp(
   deps: BriefingServiceDeps,
   principal: Principal,
@@ -90,7 +168,10 @@ export async function listBriefingJobsOp(
     deps.briefingRepo.listBriefingJobs(principal.workspaceId),
     getAllWorkspaceSpaces(deps.spaceRepo, principal.workspaceId),
   ]);
-  return { jobs: filterVisibleBriefingJobs(principal, jobs, allSpaces), presets: BRIEFING_PRESET_TEMPLATES };
+  return {
+    jobs: await filterVisibleBriefingJobs(toTargetRepos(deps), principal, jobs, allSpaces),
+    presets: BRIEFING_PRESET_TEMPLATES,
+  };
 }
 
 export async function getBriefingJobOp(
@@ -105,8 +186,7 @@ export async function getBriefingJobOp(
   if (!job) {
     throw new InkadeError("NOT_FOUND", `Briefing job "${jobId}" not found`);
   }
-  const targetSpaceId = await resolveEffectiveJobTargetSpaceIdOp(deps, principal.workspaceId, job, allSpaces);
-  assertJobTargetScopeOp(principal, jobId, "read", targetSpaceId, allSpaces, job.targetEntityType, job.target.tags);
+  await authorizeBriefingJobRuntimeTargetOp(deps, principal, job, "read", allSpaces);
   return enrichJobNextRun(job);
 }
 
@@ -175,15 +255,12 @@ export async function updateBriefingJobOp(
     throw new InkadeError("NOT_FOUND", `Briefing job "${jobId}" not found`);
   }
 
-  const oldSpaceId = await resolveEffectiveJobTargetSpaceIdOp(deps, principal.workspaceId, existing, allSpaces);
-  assertJobTargetScopeOp(
+  await authorizeBriefingJobRuntimeTargetOp(
+    deps,
     principal,
-    jobId,
+    existing,
     existing.target.mode === "daily_section" ? "append" : "write",
-    oldSpaceId,
     allSpaces,
-    existing.targetEntityType,
-    existing.target.tags,
   );
 
   const nextTarget = input.target ?? existing.target;
@@ -232,8 +309,14 @@ export async function deleteBriefingJobOp(
   if (!existing) {
     throw new InkadeError("NOT_FOUND", `Briefing job "${jobId}" not found`);
   }
-  const targetSpaceId = await resolveEffectiveJobTargetSpaceIdOp(deps, principal.workspaceId, existing, allSpaces);
-  assertJobTargetScopeOp(principal, jobId, "write", targetSpaceId, allSpaces, existing.targetEntityType, existing.target.tags);
+  const targetSpaceId = await authorizeBriefingJobRuntimeTargetOp(
+    deps,
+    principal,
+    existing,
+    "write",
+    allSpaces,
+    { allowMissingEntity: true },
+  );
 
   await deps.briefingRepo.deleteBriefingJob(principal.workspaceId, jobId);
   stopCron(jobId);
@@ -254,7 +337,7 @@ export async function listBriefingRunsOp(
     deps.briefingRepo.listBriefingJobs(principal.workspaceId),
     getAllWorkspaceSpaces(deps.spaceRepo, principal.workspaceId),
   ]);
-  return filterVisibleBriefingRuns(principal, runs, jobs, allSpaces);
+  return filterVisibleBriefingRuns(toTargetRepos(deps), principal, runs, jobs, allSpaces);
 }
 
 export async function dismissBriefingRunOp(

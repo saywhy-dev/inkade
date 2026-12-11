@@ -34,17 +34,17 @@ async function handleOutlineBatch(
   if (!doc) {
     throw new InkadeError("NOT_FOUND", `Outline document not found: ${op.entityId}`);
   }
+  const requiredAction = op.operations.every((subOp) => subOp.op === "create")
+    ? "append"
+    : "write";
+  await assertDocumentScopeAccess(deps.spaceRepo, workspaceId, principal, doc, requiredAction);
+
   if (doc.kind !== "outline") {
     throw new InkadeError(
       "VALIDATION_ERROR",
       `Document ${doc.id} is not an outline (kind: ${doc.kind})`,
     );
   }
-
-  const requiredAction = op.operations.every((subOp) => subOp.op === "create")
-    ? "append"
-    : "write";
-  await assertDocumentScopeAccess(deps.spaceRepo, workspaceId, principal, doc, requiredAction);
 
   if (doc.trashedAt !== null) {
     throw new InkadeError(

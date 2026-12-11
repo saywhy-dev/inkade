@@ -16,7 +16,7 @@ import { applySafeFetchTransport, createSafeFetchTransport } from "../lib/ssrf-f
 import type { Principal } from "../types.ts";
 import { executeBriefingJob } from "./briefing/execution.ts";
 import {
-  assertJobTargetScopeOp,
+  authorizeBriefingJobRuntimeTargetOp,
   createBriefingJobOp,
   deleteBriefingJobOp,
   dismissBriefingRunOp,
@@ -173,17 +173,14 @@ export class BriefingService {
       if (!job) {
         throw new InkadeError("NOT_FOUND", `Briefing job "${jobId}" not found`);
       }
-      const targetSpaceId = await resolveEffectiveJobTargetSpaceIdOp(this.deps, principal.workspaceId, job, allSpaces);
       const requiredTargetPerm =
         job.executionPath === "external_ade" || job.target.mode === "daily_section" ? "append" : "write";
-      assertJobTargetScopeOp(
+      const targetSpaceId = await authorizeBriefingJobRuntimeTargetOp(
+        this.deps,
         principal,
-        jobId,
+        job,
         requiredTargetPerm,
-        targetSpaceId,
         allSpaces,
-        job.targetEntityType,
-        job.target.tags,
       );
 
       return executeBriefingJob({

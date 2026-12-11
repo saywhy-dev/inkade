@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { asApprovalId, asAuditBatchId, quietModeToScopePatch } from "@inkade/core";
+import { zipSync } from "fflate";
+import { asApprovalId, asAuditBatchId, asSpaceId, quietModeToScopePatch } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient, InkadeApiError } from "@inkade/sdk";
 import {
@@ -817,5 +818,40 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
       writeSdk.threadBindings.steer(bindingB.id, { text: "Note 4 over limit", mode: "queued" }),
       { status: 429, code: "RATE_LIMITED" },
     );
+  });
+
+  test("P1-6: rollbackBatch enforces hard_delete scope permission when reversing newly imported/created documents", async () => {
+    const { baseUrl } = await startPhase18Server();
+    const adminSdk = createInkadeClient({ baseUrl });
+    const { rawToken: writeOnlyToken } = await adminSdk.tokens.create({
+      name: "p1-6-write-no-hard-delete",
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: false,
+      },
+    });
+    const obsidianZip = zipSync({
+      "ImportedBatchNote.md": new TextEncoder().encode("# Imported\nCreated inside import batch.\n"),
+    });
+    const committed = await adminSdk.importHub.commit({
+      format: "obsidian",
+      filename: "p1-6-import.zip",
+      payloadBase64: Buffer.from(obsidianZip).toString("base64"),
+      targetSpaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+    });
+    expect(committed.createdDocumentIds).toHaveLength(1);
+    const createdDocId = committed.createdDocumentIds[0];
+    if (!createdDocId) throw new Error("Expected imported document ID");
+
+    const writeSdk = createInkadeClient({ baseUrl, token: writeOnlyToken });
+    await expectInkadeError(writeSdk.auditLogs.rollbackBatch(committed.batchId), {
+      status: 403,
+      code: "FORBIDDEN",
+    });
+    const stillPresent = await adminSdk.documents.get(createdDocId);
+    expect(stillPresent.id).toBe(createdDocId);
+    expect(stillPresent.trashedAt).toBeNull();
   });
 });

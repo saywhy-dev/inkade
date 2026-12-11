@@ -38,9 +38,15 @@ const APPLIED_MUTATION_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
 export class SyncPushService {
   private readonly deps: SyncPushServiceDeps;
   private readonly lastPrunedAtByWorkspace = new Map<string, number>();
+  private attachmentUnboundHook?: SyncPushServiceDeps["onAttachmentUnbound"];
 
   constructor(deps: SyncPushServiceDeps) {
     this.deps = deps;
+  }
+
+  /** Connects host-side attachment FTS cleanup without coupling Sync wiring to search services. */
+  setOnAttachmentUnbound(hook: SyncPushServiceDeps["onAttachmentUnbound"]): void {
+    this.attachmentUnboundHook = hook;
   }
 
   private async maybePruneExpiredAppliedMutations(workspaceId: string): Promise<void> {
@@ -352,18 +358,22 @@ export class SyncPushService {
     clientId: string,
     op: SyncMutationOp,
   ): Promise<SyncOpHandledResult> {
+    const effectiveDeps =
+      this.attachmentUnboundHook && !this.deps.onAttachmentUnbound
+        ? { ...this.deps, onAttachmentUnbound: this.attachmentUnboundHook }
+        : this.deps;
     switch (op.kind) {
       case "document.create":
       case "document.update_content":
       case "document.patch_meta":
       case "document.trash":
       case "document.restore":
-        return handleDocumentSyncOp(this.deps, principal, clientId, op);
+        return handleDocumentSyncOp(effectiveDeps, principal, clientId, op);
       case "outline.batch":
       case "daily.append":
-        return handleOutlineSyncOp(this.deps, principal, op);
+        return handleOutlineSyncOp(effectiveDeps, principal, op);
       default:
-        return handleEntitySyncOp(this.deps, principal, op);
+        return handleEntitySyncOp(effectiveDeps, principal, op);
     }
   }
 }

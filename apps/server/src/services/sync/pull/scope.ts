@@ -15,6 +15,7 @@ import {
   type SyncEntityType,
   type SyncPullEntityRecord,
   type SyncPullOversizeMeta,
+  type TokenScope,
 } from "@inkade/core";
 import type { SpaceRepo, SyncChangelogRow, SyncHydratedEntityItem, SyncScopeFilter } from "@inkade/db";
 import type { Principal } from "../../../types.ts";
@@ -47,6 +48,31 @@ function isGlobalUnspacedChangelogRow(row: SyncChangelogRow): boolean {
     return row.scopeRootType !== "space" && row.scopeRootType !== "project";
   }
   return false;
+}
+
+const NON_ROOT_CLASS_A_ENTITY_TYPES: readonly SyncEntityType[] = [
+  ...Object.values(ENTITY_REGISTRY)
+    .filter((entry) => entry.syncClass === "A" && !entry.cvrRoot)
+    .map((entry) => entry.entityType as SyncEntityType),
+  "attachment_meta",
+];
+
+/**
+ * Forces Mode C CVR to trigger a clean rebootstrap when `allowedEntityTypes` or `tagAllowlist`
+ * can hide non-root synced entities that 4-root CVR vectors cannot individually revoke.
+ */
+export function shouldForceCvrRebootstrapForScope(scope: TokenScope): boolean {
+  if (scope.tagAllowlist !== undefined) {
+    return true;
+  }
+  const allowedPatterns = scope.allowedEntityTypes;
+  if (allowedPatterns === undefined) {
+    return false;
+  }
+  return NON_ROOT_CLASS_A_ENTITY_TYPES.some(
+    (entityType) =>
+      !allowedPatterns.some((pattern) => matchesEntityTypePattern(entityType, pattern)),
+  );
 }
 
 export function isEmptySyncScope(scope: SyncScopeFilter): boolean {

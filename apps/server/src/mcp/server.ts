@@ -60,6 +60,27 @@ export {
 
 export const REGISTERED_MCP_TOOL_NAMES = INKADE_MCP_TOOL_NAMES;
 
+const MCP_READ_ONLY_SUBACTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
+  manage_task: new Set(["get"]),
+  manage_project: new Set(["get"]),
+  manage_comment: new Set(["list"]),
+  manage_entity_link: new Set(["list"]),
+};
+
+function shouldEmitMcpSyncPoke(
+  toolName: InkadeMcpToolName,
+  rawArgs: Record<string, unknown>,
+  mutating: boolean,
+): boolean {
+  if (!mutating || toolName === "poll_wake_events") return false;
+  const def = INKADE_TOOL_DEFINITIONS_BY_NAME[toolName];
+  if (def.actionCategory !== "write" && def.actionCategory !== "remove" && def.requiredPermission === "read") {
+    return false;
+  }
+  const readActions = MCP_READ_ONLY_SUBACTIONS[toolName];
+  return !(readActions && typeof rawArgs.action === "string" && readActions.has(rawArgs.action));
+}
+
 export interface McpVisibleToolPartition {
   readonly visible: readonly (typeof INKADE_TOOL_DEFINITIONS)[number][];
   readonly hiddenByScope: ReadonlySet<InkadeMcpToolName>;
@@ -257,6 +278,10 @@ export function createInkadeMcpServer(
           },
           { transient: true },
         );
+      }
+
+      if (shouldEmitMcpSyncPoke(toolName, rawArgs, mutating)) {
+        await services.publishRestSyncPoke?.(principal.workspaceId);
       }
 
       return mcpSuccess(finalResult);

@@ -62,6 +62,11 @@ export interface ProjectRepo {
     workspaceId: WorkspaceId,
     milestoneId: ProjectMilestoneId,
     input: UpdateMilestoneInput,
+    options?: { readonly projectId?: ProjectId | undefined },
   ): Promise<ProjectMilestoneRecord>;
-  deleteMilestone(workspaceId: WorkspaceId, milestoneId: ProjectMilestoneId): Promise<void>;
+  deleteMilestone(
+    workspaceId: WorkspaceId,
+    milestoneId: ProjectMilestoneId,
+    options?: { readonly projectId?: ProjectId | undefined },
+  ): Promise<void>;
 }

@@ -1,6 +1,10 @@
 import {
+  asProjectId,
+  asSpaceId,
   createTaskInputSchema,
   InkadeError,
+  isInkadeError,
+  resolveAllowedSpaceIds,
   updateTaskInputSchema,
   type CreateTaskInput,
   type Space,
@@ -8,6 +12,7 @@ import {
   type TaskId,
   type TaskRecord,
   type UpdateTaskInput,
+  type WorkflowStateId,
   type WorkflowStateRecord,
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
@@ -84,9 +89,73 @@ async function resolveTargetSpaceForTask(
   return fallback.id;
 }
 
+async function isWorkflowStateVisibleToPrincipal(
+  deps: TaskServiceDeps,
+  principal: Principal,
+  state: WorkflowStateRecord,
+  allSpaces: readonly Space[],
+): Promise<boolean> {
+  if (state.scopeType === "workspace") return true;
+  const visibleSpaces = resolveVisibleSpacesMap(allSpaces);
+  const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
+  if (state.scopeType === "space") {
+    if (!state.scopeId) return false;
+    const spaceId = asSpaceId(state.scopeId);
+    return visibleSpaces.has(spaceId) && (allowedSpaces === "*" || allowedSpaces.has(spaceId));
+  }
+  if (state.scopeType !== "project" || !state.scopeId) return false;
+  const projectId = asProjectId(state.scopeId);
+  const project = await deps.projectRepo.getProjectById(principal.workspaceId, projectId);
+  if (!project || project.archivedAt !== null || !visibleSpaces.has(project.spaceId)) {
+    return false;
+  }
+  if (allowedSpaces !== "*" && !allowedSpaces.has(project.spaceId)) {
+    return false;
+  }
+  try {
+    await loadAuthorizedProject(
+      {
+        projectRepo: deps.projectRepo,
+        spaceRepo: deps.spaceRepo,
+        entityTagRepo: deps.entityTagRepo,
+      },
+      principal,
+      projectId,
+      "read",
+    );
+    return true;
+  } catch (error) {
+    return !(isInkadeError(error) && error.code === "NOT_FOUND");
+  }
+}
+
+async function resolveValidatedWorkflowState(
+  deps: TaskServiceDeps,
+  principal: Principal,
+  allSpaces: readonly Space[],
+  statusId: WorkflowStateId,
+  targetSpaceId: SpaceId,
+  targetProjectId: string | null,
+  outOfScopeMessage: string,
+): Promise<WorkflowStateRecord> {
+  const state = await deps.workflowStateRepo.getWorkflowStateById(principal.workspaceId, statusId);
+  if (!state) {
+    throw new InkadeError("NOT_FOUND", `Workflow state "${statusId}" not found`);
+  }
+  if (!isWorkflowStateAllowedForTask(state, targetSpaceId, targetProjectId)) {
+    const visible = await isWorkflowStateVisibleToPrincipal(deps, principal, state, allSpaces);
+    if (!visible) {
+      throw new InkadeError("NOT_FOUND", `Workflow state "${statusId}" not found`);
+    }
+    throw new InkadeError("VALIDATION_ERROR", outOfScopeMessage);
+  }
+  return state;
+}
+
 async function resolveStatusTransition(
   deps: TaskServiceDeps,
   principal: Principal,
+  allSpaces: readonly Space[],
   existing: TaskRecord,
   targetSpaceId: SpaceId,
   targetProjectId: string | null,
@@ -99,19 +168,15 @@ async function resolveStatusTransition(
   const now = new Date().toISOString();
 
   if (input.statusId !== undefined) {
-    const state = await deps.workflowStateRepo.getWorkflowStateById(
-      principal.workspaceId,
+    const state = await resolveValidatedWorkflowState(
+      deps,
+      principal,
+      allSpaces,
       input.statusId,
+      targetSpaceId,
+      targetProjectId,
+      `Workflow state "${input.statusId}" is outside the task's space/project scope`,
     );
-    if (!state) {
-      throw new InkadeError("NOT_FOUND", `Workflow state "${input.statusId}" not found`);
-    }
-    if (!isWorkflowStateAllowedForTask(state, targetSpaceId, targetProjectId)) {
-      throw new InkadeError(
-        "VALIDATION_ERROR",
-        `Workflow state "${state.id}" is outside the task's space/project scope`,
-      );
-    }
     if (state.category === "completed") {
       return { statusId: state.id, completedAt: existing.completedAt ?? now, canceledAt: null };
     }
@@ -229,19 +294,15 @@ export async function createTaskOp(
 
   let statusId = parsed.statusId;
   if (statusId) {
-    const state = await deps.workflowStateRepo.getWorkflowStateById(
-      principal.workspaceId,
+    await resolveValidatedWorkflowState(
+      deps,
+      principal,
+      allSpaces,
       statusId,
+      parsed.spaceId,
+      parsed.projectId ?? null,
+      `Workflow state "${statusId}" is outside the target space/project scope`,
     );
-    if (!state) {
-      throw new InkadeError("NOT_FOUND", `Workflow state "${statusId}" not found`);
-    }
-    if (!isWorkflowStateAllowedForTask(state, parsed.spaceId, parsed.projectId ?? null)) {
-      throw new InkadeError(
-        "VALIDATION_ERROR",
-        `Workflow state "${state.id}" is outside the target space/project scope`,
-      );
-    }
   } else {
     const defaultState = await pickApplicableWorkflowState(
       deps.workflowStateRepo,
@@ -361,6 +422,7 @@ export async function updateTaskOp(
   const transition = await resolveStatusTransition(
     deps,
     principal,
+    allSpaces,
     existing,
     targetSpaceId,
     targetProjectId,

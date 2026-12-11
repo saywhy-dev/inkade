@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { asWorkflowStateId } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import {
@@ -344,5 +345,90 @@ describe("V2 First-Class Tasks, Projects, Workflow States, Non-Destructive Sched
       scheduledDate: "2026-12-02",
     });
     expect(afterUndo.some((t) => t.id === spawned.id)).toBe(false);
+  });
+
+  async function seedWorkflowOracleFixture(adminSdk: ReturnType<typeof createInkadeClient>) {
+    const secretSpace = await adminSdk.spaces.create({ name: "Hidden Workflow Space", defaultKind: "article" });
+    const secondPublicSpace = await adminSdk.spaces.create({ name: "Second Visible Space", defaultKind: "article" });
+    const secretProject = await adminSdk.projects.create({
+      spaceId: secretSpace.id,
+      name: "Secret Proj",
+      keyPrefix: "SPT",
+    });
+    const hiddenSpaceState = await adminSdk.workflows.createState({
+      scopeType: "space",
+      scopeId: secretSpace.id,
+      name: "Hidden Space Stage",
+      category: "started",
+    });
+    const hiddenProjectState = await adminSdk.workflows.createState({
+      scopeType: "project",
+      scopeId: secretProject.id,
+      name: "Hidden Proj Stage",
+      category: "started",
+    });
+    const visibleOtherState = await adminSdk.workflows.createState({
+      scopeType: "space",
+      scopeId: secondPublicSpace.id,
+      name: "Other Visible Stage",
+      category: "started",
+    });
+    return { secondPublicSpace, hiddenSpaceState, hiddenProjectState, visibleOtherState };
+  }
+
+  test("P1-10: createTask and updateTask return indistinguishable 404 NOT_FOUND for hidden-space/project statusId vs missing wst_*", async () => {
+    const { baseUrl } = await startTestServer();
+    const adminSdk = createInkadeClient({ baseUrl });
+    const { secondPublicSpace, hiddenSpaceState, hiddenProjectState, visibleOtherState } =
+      await seedWorkflowOracleFixture(adminSdk);
+
+    const { rawToken } = await adminSdk.tokens.create({
+      name: "p1-10-task-oracle-guard",
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.research, secondPublicSpace.id],
+        includeDescendants: true,
+      },
+    });
+    const postTask = (statusId: string) =>
+      fetch(`${baseUrl}/api/v1/tasks`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${rawToken}`, "content-type": "application/json" },
+        body: JSON.stringify({ spaceId: DEFAULT_SPACE_IDS.research, title: "Workflow oracle probe", statusId }),
+      });
+
+    const [missingRes, hiddenSpaceRes, hiddenProjRes, visibleOtherRes] = await Promise.all([
+      postTask("wst_nonexistent_oracle"),
+      postTask(hiddenSpaceState.id),
+      postTask(hiddenProjectState.id),
+      postTask(visibleOtherState.id),
+    ]);
+    expect([missingRes.status, hiddenSpaceRes.status, hiddenProjRes.status, visibleOtherRes.status]).toEqual([
+      404, 404, 404, 400,
+    ]);
+    const missingErr = (await missingRes.json()) as { error?: { code?: string; message?: string } };
+    const hiddenSpaceErr = (await hiddenSpaceRes.json()) as { error?: { code?: string; message?: string } };
+    const hiddenProjErr = (await hiddenProjRes.json()) as { error?: { code?: string; message?: string } };
+    expect(missingErr.error?.message).toBe('Workflow state "wst_nonexistent_oracle" not found');
+    expect(hiddenSpaceErr.error?.message).toBe(`Workflow state "${hiddenSpaceState.id}" not found`);
+    expect(hiddenProjErr.error?.message).toBe(`Workflow state "${hiddenProjectState.id}" not found`);
+
+    const scopedSdk = createInkadeClient({ baseUrl, token: rawToken });
+    const task = await scopedSdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Update status oracle probe",
+    });
+    await expectInkadeError(scopedSdk.tasks.update(task.id, { statusId: hiddenSpaceState.id }), {
+      status: 404,
+      code: "NOT_FOUND",
+    });
+    await expectInkadeError(
+      scopedSdk.tasks.update(task.id, { statusId: asWorkflowStateId("wst_nonexistent_oracle") }),
+      { status: 404, code: "NOT_FOUND" },
+    );
+    await expectInkadeError(scopedSdk.tasks.update(task.id, { statusId: visibleOtherState.id }), {
+      status: 400,
+      code: "VALIDATION_ERROR",
+    });
   });
 });

@@ -11,9 +11,13 @@ import {
   assertAdminPrincipal,
   assertScope,
   getAllWorkspaceSpaces,
+  hasScopeAccess,
   resolvePrincipalActorKey,
 } from "../scope-guard.ts";
-import { assertSyncDeterministicId } from "./sync-push-document-helpers.ts";
+import {
+  assertSyncDeterministicId,
+  assertVisibleThenScope,
+} from "./sync-push-document-helpers.ts";
 import type {
   SyncEntityHandlerDeps,
   SyncEntityOp,
@@ -41,7 +45,10 @@ function assertParentSpaceWritable(
 ): void {
   if (parentId === undefined || parentId === null) return;
   const parentSpace = spaces.find((space) => space.id === parentId);
-  if (!parentSpace) {
+  if (
+    !parentSpace ||
+    !hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: parentSpace.id }, spaces)
+  ) {
     throw new InkadeError("NOT_FOUND", `Parent space not found: ${parentId}`);
   }
   assertScope(principal.scope, "write", { entityType: "space", spaceId: parentSpace.id }, spaces);
@@ -89,7 +96,13 @@ export async function handleSpaceUpsert(
   const { spaces, existing } = await loadSpacesAndExisting(deps, workspaceId, op.entityId);
   if (!existing) return createSpaceFromOp(deps, principal, op, spaces);
 
-  assertScope(principal.scope, "write", { entityType: "space", spaceId: existing.id }, spaces);
+  assertVisibleThenScope(
+    principal,
+    "write",
+    { entityType: "space", spaceId: existing.id },
+    spaces,
+    `Space not found: ${existing.id}`,
+  );
   assertParentSpaceWritable(principal, spaces, op.input.parentId);
   const updated = await deps.spaceRepo.updateSpace(workspaceId, existing.id, op.input);
   return { status: "applied", canonicalEntityId: updated.id, entity: updated, mutated: true };
@@ -105,7 +118,13 @@ export async function handleSpaceArchive(
   if (!existing) {
     throw new InkadeError("NOT_FOUND", `Space not found: ${op.entityId}`);
   }
-  assertScope(principal.scope, "write", { entityType: "space", spaceId: existing.id }, spaces);
+  assertVisibleThenScope(
+    principal,
+    "write",
+    { entityType: "space", spaceId: existing.id },
+    spaces,
+    `Space not found: ${existing.id}`,
+  );
 
   if (!op.archived) {
     return {
@@ -133,19 +152,21 @@ export async function handleSpaceDelete(
   const workspaceId = principal.workspaceId;
   const { spaces, existing } = await loadSpacesAndExisting(deps, workspaceId, op.entityId);
   if (!existing) {
-    assertScope(
-      principal.scope,
+    assertVisibleThenScope(
+      principal,
       "hard_delete",
       { entityType: "space", spaceId: op.entityId },
       spaces,
+      `Space not found: ${op.entityId}`,
     );
     return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
   }
-  assertScope(
-    principal.scope,
+  assertVisibleThenScope(
+    principal,
     "hard_delete",
     { entityType: "space", spaceId: existing.id },
     spaces,
+    `Space not found: ${existing.id}`,
   );
   const deleted = await deps.spaceRepo.deleteSpaceIfEmpty(workspaceId, existing.id);
   if (!deleted) throw new InkadeError("CONFLICT", `Space ${existing.id} is not empty`);

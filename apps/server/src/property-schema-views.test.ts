@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { importMarkdownWithFrontmatter } from "@inkade/core";
-import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import {
   cleanupAllTestServers,
   connectMcpClient,
   expectInkadeError,
+  makeScopedPrincipal,
   readMcpToolText,
   startTestServer,
 } from "./test/harness.ts";
@@ -450,5 +451,167 @@ describe("V2 Entity Property Schemas, Cursor Query, Zero-Body Schema Discovery, 
     expect(snapshot?.documents[0]?.properties?._internalSecret).toBeUndefined();
     expect(snapshot?.documents.map((d) => d.id)).not.toContain(docPrivate.id);
     expect(snapshot?.documents.map((d) => d.id)).not.toContain(docRevoked.id);
+  });
+
+  async function seedDiscoverIsolationFixture(adminSdk: ReturnType<typeof createInkadeClient>) {
+    const secretSpace = await adminSdk.spaces.create({ name: "Classified Vault", defaultKind: "article" });
+    const secretProject = await adminSdk.projects.create({
+      spaceId: secretSpace.id,
+      name: "Classified Project",
+      keyPrefix: "CLV",
+    });
+    const secretSpaceState = await adminSdk.workflows.createState({
+      scopeType: "space",
+      scopeId: secretSpace.id,
+      name: "Secret Stage",
+      category: "started",
+    });
+    const secretProjectState = await adminSdk.workflows.createState({
+      scopeType: "project",
+      scopeId: secretProject.id,
+      name: "Secret Project Stage",
+      category: "started",
+    });
+    const secretSchema = await adminSdk.propertySchemas.upsert({
+      entityType: "document",
+      scopeType: "project",
+      scopeId: secretProject.id,
+      spaceId: secretSpace.id,
+      fields: [{ key: "clearance", label: "Clearance", type: "text", options: [] }],
+    });
+    const secretGuidance = await adminSdk.documents.create({
+      spaceId: secretSpace.id,
+      kind: "article",
+      title: "Secret Guidance Doc",
+      contentMarkdown: "Confidential procedural guidance",
+    });
+    await adminSdk.documents.attestOwner(secretGuidance.id);
+    const publicProject = await adminSdk.projects.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      name: "Public Research Project",
+      keyPrefix: "PRP",
+    });
+    await adminSdk.projects.update(publicProject.id, { guidanceDocId: secretGuidance.id });
+    return { secretSpace, secretSpaceState, secretProjectState, secretSchema, secretGuidance };
+  }
+
+  test("P1-1: discover_schema isolates hidden space/project states, schemas, guidance, allowedEntityTypes: [], and ?spaceId= oracle", async () => {
+    const { baseUrl } = await startTestServer();
+    const adminSdk = createInkadeClient({ baseUrl });
+    const fixture = await seedDiscoverIsolationFixture(adminSdk);
+
+    const { rawToken: scopedToken } = await adminSdk.tokens.create({
+      name: "p1-1-scoped-discover",
+      scope: {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        allowedEntityTypes: ["workflow_state", "entity_property_schema", "document", "project", "space"],
+      },
+    });
+    const { rawToken: emptyTypesToken } = await adminSdk.tokens.create({
+      name: "p1-1-empty-types",
+      scope: { permission: "read", spaceIds: [DEFAULT_SPACE_IDS.research], allowedEntityTypes: [] },
+    });
+
+    const mcpConn = await connectMcpClient(baseUrl, { name: "p1-1-mcp", token: scopedToken });
+    try {
+      const discoverRes = await mcpConn.client.callTool({ name: "discover_schema", arguments: {} });
+      expect(discoverRes.isError).not.toBe(true);
+      const discovered = JSON.parse(readMcpToolText(discoverRes)) as {
+        workflowStates?: Array<{ id: string }>;
+        propertySchemas?: Array<{ id: string }>;
+        guidanceDocs?: Array<{ guidanceDocId: string }>;
+      };
+      expect(discovered.workflowStates?.some((s) => s.id === fixture.secretSpaceState.id)).toBe(false);
+      expect(discovered.workflowStates?.some((s) => s.id === fixture.secretProjectState.id)).toBe(false);
+      expect(discovered.propertySchemas?.some((s) => s.id === fixture.secretSchema.id)).toBe(false);
+      expect(discovered.guidanceDocs?.some((g) => g.guidanceDocId === fixture.secretGuidance.id)).toBe(false);
+    } finally {
+      await mcpConn.close();
+    }
+
+    const emptyHttp = await fetch(`${baseUrl}/api/v1/schema/discover`, {
+      headers: { authorization: `Bearer ${emptyTypesToken}` },
+    });
+    expect(emptyHttp.status).toBe(200);
+    const emptyPayload = (await emptyHttp.json()) as Record<string, unknown[]>;
+    expect(emptyPayload.spaces).toEqual([]);
+    expect(emptyPayload.entityTypes).toEqual([]);
+    expect(emptyPayload.workflowStates).toEqual([]);
+    expect(emptyPayload.propertySchemas).toEqual([]);
+    expect(emptyPayload.guidanceDocs).toEqual([]);
+
+    const hiddenSpaceHttp = await fetch(`${baseUrl}/api/v1/schema/discover?spaceId=${fixture.secretSpace.id}`, {
+      headers: { authorization: `Bearer ${scopedToken}` },
+    });
+    const missingSpaceHttp = await fetch(`${baseUrl}/api/v1/schema/discover?spaceId=spc_does_not_exist`, {
+      headers: { authorization: `Bearer ${scopedToken}` },
+    });
+    expect(hiddenSpaceHttp.status).toBe(404);
+    expect(missingSpaceHttp.status).toBe(404);
+    const hiddenBody = (await hiddenSpaceHttp.json()) as { error?: { code?: string; message?: string } };
+    const missingBody = (await missingSpaceHttp.json()) as { error?: { code?: string; message?: string } };
+    expect(hiddenBody.error?.code).toBe("NOT_FOUND");
+    expect(missingBody.error?.code).toBe("NOT_FOUND");
+    expect(hiddenBody.error?.message).toBe(`Space "${fixture.secretSpace.id}" not found`);
+    expect(missingBody.error?.message).toBe('Space "spc_does_not_exist" not found');
+  });
+
+  test("P2-1: GuidanceService honors project entity tags via entityTagRepo on resolveGuidance and listGuidanceMetadata", async () => {
+    const { baseUrl, instance } = await startTestServer();
+    const adminSdk = createInkadeClient({ baseUrl });
+    const taggedProj = await adminSdk.projects.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      name: "Tagged Guidance Project",
+      keyPrefix: "TGP",
+    });
+    const untaggedProj = await adminSdk.projects.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      name: "Untagged Guidance Project",
+      keyPrefix: "UGP",
+    });
+    const taggedDoc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Tagged Ops Playbook",
+      contentMarkdown: "Follow ops rules carefully.",
+      tags: ["ops-guide"],
+    });
+    const untaggedDoc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Untagged Playbook",
+      contentMarkdown: "Internal untagged guidance.",
+    });
+    await adminSdk.documents.attestOwner(taggedDoc.id);
+    await adminSdk.documents.attestOwner(untaggedDoc.id);
+    await adminSdk.projects.update(taggedProj.id, { guidanceDocId: taggedDoc.id });
+    await adminSdk.projects.update(untaggedProj.id, { guidanceDocId: untaggedDoc.id });
+    await instance.repos.entityTag.attachTag(
+      DEFAULT_WORKSPACE_ID,
+      DEFAULT_SPACE_IDS.research,
+      { entityType: "project", entityId: taggedProj.id },
+      "ops-guide",
+    );
+
+    const taggedPrincipal = makeScopedPrincipal({
+      spaceIds: [DEFAULT_SPACE_IDS.research],
+      allowedEntityTypes: ["project", "document", "space"],
+      tagAllowlist: ["ops-guide"],
+    });
+    const resolved = await instance.services.guidance.resolveGuidance(taggedPrincipal, {
+      projectId: taggedProj.id,
+    });
+    expect(resolved.layers.some((layer) => layer.scopeId === taggedProj.id)).toBe(true);
+    await expectInkadeError(
+      instance.services.guidance.resolveGuidance(taggedPrincipal, { projectId: untaggedProj.id }),
+      { status: 404, code: "NOT_FOUND" },
+    );
+    const meta = await instance.services.guidance.listGuidanceMetadata(taggedPrincipal, [
+      DEFAULT_SPACE_IDS.research,
+    ]);
+    expect(meta.some((entry) => entry.scopeId === taggedProj.id)).toBe(true);
+    expect(meta.some((entry) => entry.scopeId === untaggedProj.id)).toBe(false);
   });
 });

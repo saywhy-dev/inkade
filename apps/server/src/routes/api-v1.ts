@@ -1,5 +1,5 @@
 import { Hono, type MiddlewareHandler } from "hono";
-import { embedCommandInputSchema } from "@inkade/core";
+import { embedCommandInputSchema, type WorkspaceId } from "@inkade/core";
 import type { StorageDialect, TokenRuleRepo, WorkspaceRepo } from "@inkade/db";
 import type { UseCaseDispatcher } from "../application/dispatcher.ts";
 import type { InkadeAuth } from "../auth/better-auth.ts";
@@ -90,6 +90,13 @@ const SYNC_POKE_ENTITY_PATH_PATTERNS = [
  * replica and reload hydration keep stale state. Publishing at the request boundary
  * (not per repository write) keeps bulk operations from storming peers.
  */
+export async function publishSyncPoke(
+  services: Pick<InkadeServices, "publishRestSyncPoke">,
+  workspaceId: WorkspaceId,
+): Promise<void> {
+  await services.publishRestSyncPoke(workspaceId);
+}
+
 function createEntityWriteSyncPokeMiddleware(
   services: InkadeServices,
 ): MiddlewareHandler<InkadeAppEnv> {
@@ -98,13 +105,21 @@ function createEntityWriteSyncPokeMiddleware(
     const method = c.req.method;
     if (method !== "POST" && method !== "PATCH" && method !== "PUT" && method !== "DELETE") return;
     if (c.res.status >= 400) return;
-    await services.publishRestSyncPoke(c.get("principal").workspaceId);
+    await publishSyncPoke(services, c.get("principal").workspaceId);
   };
 }
 
 export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
   const router = new Hono<InkadeAppEnv>();
   const { services, dispatcher } = deps;
+  services.syncPush.setOnAttachmentUnbound((workspaceId, attachmentId, entityType, entityId) =>
+    services.attachment.purgeEntityAttachmentFts(
+      workspaceId,
+      attachmentId,
+      entityType,
+      entityId,
+    ),
+  );
 
   registerPublicBootstrapRoutes(router, {
     dialect: deps.dialect,

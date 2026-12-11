@@ -19,7 +19,10 @@ import {
   hasScopeAccess,
   isWorkspaceOwnerPrincipal,
 } from "../scope-guard.ts";
-import { assertSyncDeterministicId } from "./sync-push-document-helpers.ts";
+import {
+  assertSyncDeterministicId,
+  assertVisibleThenScope,
+} from "./sync-push-document-helpers.ts";
 import type { SyncEntityHandlerDeps, SyncOpHandledResult } from "./sync-push-entity-types.ts";
 
 export type SyncCommentLinkOp = Extract<
@@ -171,11 +174,12 @@ async function handleEntityCommentUpdate(
     "read",
     "comments",
   );
-  assertScope(
-    principal.scope,
+  assertVisibleThenScope(
+    principal,
     "write",
     { entityType: "entity_comment", spaceId: target.spaceId, tags: target.tags },
     target.allSpaces,
+    `Entity comment "${op.entityId}" not found`,
   );
   const parsed = updateEntityCommentInputSchema.parse({
     ...op.patch,
@@ -212,11 +216,12 @@ async function handleEntityCommentDelete(
     "read",
     "comments",
   );
-  assertScope(
-    principal.scope,
+  assertVisibleThenScope(
+    principal,
     "soft_delete",
     { entityType: "entity_comment", spaceId: target.spaceId, tags: target.tags },
     target.allSpaces,
+    `Entity comment "${op.entityId}" not found`,
   );
   await deps.entityCommentRepo.deleteComment(wsId, existing.id);
   return { status: "applied", canonicalEntityId: existing.id, mutated: true };
@@ -290,11 +295,12 @@ async function handleEntityLinkUpdate(
   const existing = await deps.entityLinkRepo.getLinkById(wsId, op.entityId);
   if (!existing) throw new InkadeError("NOT_FOUND", `Entity link "${op.entityId}" not found`);
   const srcCtx = await authorizePolymorphicEntity(deps, principal, existing.srcType, existing.srcId, "write", "links");
-  assertScope(
-    principal.scope,
+  assertVisibleThenScope(
+    principal,
     "write",
     { entityType: "entity_link", spaceId: srcCtx.spaceId, tags: srcCtx.tags },
     srcCtx.allSpaces,
+    `Entity link "${op.entityId}" not found`,
   );
   const parsed = updateEntityLinkInputSchema.parse({
     ...op.patch,
@@ -332,11 +338,12 @@ async function handleEntityLinkDelete(
   const existing = await deps.entityLinkRepo.getLinkById(wsId, op.entityId);
   if (!existing) return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
   const srcCtx = await authorizePolymorphicEntity(deps, principal, existing.srcType, existing.srcId, "write", "links");
-  assertScope(
-    principal.scope,
+  assertVisibleThenScope(
+    principal,
     "soft_delete",
     { entityType: "entity_link", spaceId: srcCtx.spaceId, tags: srcCtx.tags },
     srcCtx.allSpaces,
+    `Entity link "${op.entityId}" not found`,
   );
   await deps.entityLinkRepo.deleteLink(wsId, existing.id);
   return { status: "applied", canonicalEntityId: existing.id, mutated: true };

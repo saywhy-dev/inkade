@@ -1,4 +1,4 @@
-import { and, eq, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type {
   CreateDocumentInput,
   DocumentId,
@@ -14,6 +14,7 @@ import type {
   CreateDocumentOptions,
   DocumentRepo,
   FindDocumentBySourceUrlOptions,
+  InboxCandidateDocumentCounts,
   ListDocumentsOptions,
   ListInboxCandidateDocumentsOptions,
   UpdateDocumentOptions,
@@ -35,8 +36,10 @@ import {
   trashDocumentSync,
 } from "./document-repo-lifecycle.ts";
 import {
+  countInboxCandidateDocumentsSync,
   findActiveDailyDocumentIdSync,
   findDocumentBySourceUrlRowSync,
+  listInboxCandidateDocumentsSync,
 } from "./document-repo-lookup.ts";
 import { applyDocumentUpdateEffectsSync } from "./document-repo-update-effects.ts";
 import {
@@ -47,7 +50,6 @@ import {
 } from "./document-repo-update-plan.ts";
 import { syncToPromise, type SqliteRepoContext } from "./helpers/index.ts";
 import { mapDocumentRow, mapDocumentSummaryRow } from "./mappers/documents.ts";
-import { buildEntityScopeConditions } from "./scope-pushdown.ts";
 
 export class SqliteDocumentRepo implements DocumentRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
@@ -109,58 +111,14 @@ export class SqliteDocumentRepo implements DocumentRepo {
     workspaceId: WorkspaceId,
     options?: ListInboxCandidateDocumentsOptions,
   ): Promise<readonly DocumentSummary[]> {
-    return syncToPromise(() => {
-      const conditions = buildEntityScopeConditions(
-        workspaceId,
-        ["document"],
-        {
-          spaceIds: options?.spaceIds,
-          entitySubtypes: options?.entitySubtypes,
-          allowedEntityTypes: options?.allowedEntityTypes,
-          tagAllowlist: options?.tagAllowlist,
-          includeSystem: false,
-          includeTrashed: false,
-        },
-        {
-          workspaceCol: documents.workspaceId,
-          spaceIdCol: documents.spaceId,
-          entityIdCol: documents.id,
-          fixedEntityType: "document",
-          entitySubtypeCol: documents.kind,
-          trashedAtCol: documents.trashedAt,
-          visibilityCol: documents.visibility,
-          trustTierCol: documents.trustTier,
-          allowedVisibilities: ["user"],
-        },
-      );
-      if (!conditions) return [];
+    return syncToPromise(() => listInboxCandidateDocumentsSync(this.ctx, workspaceId, options));
+  }
 
-      const eligibilityClauses: SQL[] = [
-        eq(documents.kind, "clip"),
-        eq(documents.unreadAgentUpdate, true),
-        sql`EXISTS (SELECT 1 FROM document_triage dt WHERE dt.document_id = ${documents.id} AND dt.workspace_id = ${workspaceId} AND (dt.marked_unread = 1 OR dt.snoozed_until IS NOT NULL OR dt.archived = 0))`,
-        sql`EXISTS (SELECT 1 FROM ade_thread_bindings tb WHERE tb.target_type = 'document' AND tb.target_id = ${documents.id} AND tb.workspace_id = ${workspaceId} AND tb.released_at IS NULL AND (tb.status = 'waiting_input' OR tb.pending_approval_json IS NOT NULL))`,
-      ];
-      if (options?.inboxSpaceId) {
-        eligibilityClauses.push(eq(documents.spaceId, options.inboxSpaceId));
-      }
-      if (options?.includeRead) {
-        eligibilityClauses.push(eq(documents.lastEditedByType, "agent"));
-      }
-      const inboxEligibility = or(...eligibilityClauses);
-      if (inboxEligibility) conditions.push(inboxEligibility);
-
-      let query = this.ctx.db
-        .select(DOCUMENT_SUMMARY_COLUMNS)
-        .from(documents)
-        .where(and(...conditions))
-        .orderBy(...buildDocumentListOrder())
-        .$dynamic();
-      if (typeof options?.limit === "number") {
-        query = query.limit(options.limit);
-      }
-      return hydrateDocumentRowsSync(this.ctx, query.all(), mapDocumentSummaryRow);
-    });
+  countInboxCandidateDocuments(
+    workspaceId: WorkspaceId,
+    options?: Omit<ListInboxCandidateDocumentsOptions, "limit" | "before" | "stream">,
+  ): Promise<InboxCandidateDocumentCounts> {
+    return syncToPromise(() => countInboxCandidateDocumentsSync(this.ctx, workspaceId, options));
   }
 
   getDocumentById(workspaceId: WorkspaceId, documentId: DocumentId): Promise<DocumentRecord | null> {

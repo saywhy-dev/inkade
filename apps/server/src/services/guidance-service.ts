@@ -17,7 +17,7 @@ import {
   type Space,
   type SpaceId,
 } from "@inkade/core";
-import type { DocumentRepo, ProjectRepo, SpaceRepo } from "@inkade/db";
+import type { DocumentRepo, EntityTagRepo, ProjectRepo, SpaceRepo } from "@inkade/db";
 import { deriveDocumentTrustTier } from "../lib/trust.ts";
 import type { Principal } from "../types.ts";
 import {
@@ -30,6 +30,7 @@ export interface GuidanceServiceRepos {
   readonly documentRepo: DocumentRepo;
   readonly spaceRepo: SpaceRepo;
   readonly projectRepo: ProjectRepo;
+  readonly entityTagRepo?: EntityTagRepo | undefined;
 }
 
 export interface ResolveGuidanceInput {
@@ -76,7 +77,11 @@ export class GuidanceService {
     let projectGuidanceRef: RawGuidanceRef | null = null;
     if (input.projectId) {
       const { project } = await loadAuthorizedProject(
-        { projectRepo: this.repos.projectRepo, spaceRepo: this.repos.spaceRepo },
+        {
+          projectRepo: this.repos.projectRepo,
+          spaceRepo: this.repos.spaceRepo,
+          entityTagRepo: this.repos.entityTagRepo,
+        },
         principal,
         input.projectId,
         "read",
@@ -252,10 +257,22 @@ export class GuidanceService {
     for (const project of projects) {
       if (!project.guidanceDocId) continue;
       if (requestedSpaceSet && !requestedSpaceSet.has(project.spaceId)) continue;
+      const projectTags =
+        this.repos.entityTagRepo && scopeFilter.tagAllowlist !== undefined
+          ? await this.repos.entityTagRepo.listTagsForEntity(
+              principal.workspaceId,
+              "project",
+              project.id,
+            )
+          : undefined;
       const projectReadable = evaluateScopeAccess(
         principal.scope,
         "read",
-        { entityType: "project", spaceId: project.spaceId },
+        {
+          entityType: "project",
+          spaceId: project.spaceId,
+          ...(projectTags ? { tags: projectTags } : {}),
+        },
         allSpaces,
       ).allowed;
       if (!projectReadable) continue;

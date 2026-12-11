@@ -25,6 +25,7 @@ import type {
   EntityTagId,
   EntityTagRecord,
   EntityType,
+  EntityTypePattern,
   InboxFeedCommentReplyItem,
   LinkId,
   PaginatedEntityCommentsResponse,
@@ -236,6 +237,7 @@ export interface ListEntityCommentsOptions {
   readonly targetId?: string | undefined;
   readonly spaceId?: SpaceId | undefined;
   readonly spaceIds?: readonly SpaceId[] | undefined;
+  readonly allowedEntityTypes?: readonly EntityTypePattern[] | undefined;
   readonly tagAllowlist?: readonly string[] | undefined;
   readonly tag?: string | undefined;
   readonly anchorKind?: CommentAnchorKind | undefined;
@@ -247,6 +249,12 @@ export interface ListEntityCommentsOptions {
   readonly includeSystem?: boolean | undefined;
   readonly limit?: number | undefined;
   readonly offset?: number | undefined;
+}
+
+export interface ListInboxCommentRepliesOptions extends EntityScopePushdownFilter {
+  readonly includeRead?: boolean | undefined;
+  readonly before?: { readonly updatedAt: string; readonly id: string } | undefined;
+  readonly limit?: number | undefined;
 }
 
 export interface CreateEntityCommentRepoInput {
@@ -313,8 +321,12 @@ export interface EntityCommentRepo {
   ): Promise<EntityCommentRecord>;
   listInboxCommentReplies(
     workspaceId: WorkspaceId,
-    options?: EntityScopePushdownFilter & { readonly limit?: number | undefined },
+    options?: ListInboxCommentRepliesOptions,
   ): Promise<readonly InboxFeedCommentReplyItem[]>;
+  countInboxCommentReplies(
+    workspaceId: WorkspaceId,
+    options?: Omit<ListInboxCommentRepliesOptions, "limit" | "before">,
+  ): Promise<{ readonly total: number; readonly unread: number }>;
 }
 
 export interface UpsertEntityPropertySchemaRepoInput {

@@ -634,4 +634,137 @@ describe("MCP V2 Architecture (Wave 1 + Wave 2 + Wave 3)", () => {
       await mcp.close();
     }
   });
+
+  async function openSseEventCollector(url: string, token?: string) {
+    const controller = new AbortController();
+    const res = await fetch(
+      url,
+      token
+        ? { headers: { authorization: `Bearer ${token}` }, signal: controller.signal }
+        : { signal: controller.signal },
+    );
+    expect(res.status).toBe(200);
+    const reader = res.body?.getReader();
+    expect(reader).toBeDefined();
+    if (!reader) {
+      throw new Error("Missing SSE response body reader");
+    }
+    const events: { readonly event: string; readonly data: string }[] = [];
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let connected = false;
+
+    const pump = (async () => {
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split("\n\n");
+          buffer = frames.pop() ?? "";
+          for (const frame of frames) {
+            if (frame.includes(": connected")) {
+              connected = true;
+              continue;
+            }
+            const lines = frame.split("\n");
+            const evtLine = lines.find((l) => l.startsWith("event:"));
+            const dataLine = lines.find((l) => l.startsWith("data:"));
+            if (evtLine && dataLine) {
+              events.push({
+                event: evtLine.slice("event:".length).trim(),
+                data: dataLine.slice("data:".length).trim(),
+              });
+            }
+          }
+        }
+      } catch {
+        // intentional: closed via AbortController on test cleanup
+      }
+    })();
+
+    const deadline = Date.now() + 2000;
+    while (!connected && Date.now() < deadline) {
+      await Bun.sleep(10);
+    }
+    expect(connected).toBe(true);
+
+    return {
+      events,
+      waitForPokeCount: async (targetCount: number) => {
+        const waitDeadline = Date.now() + 2000;
+        while (
+          events.filter((e) => e.event === "sync.poke").length < targetCount &&
+          Date.now() < waitDeadline
+        ) {
+          await Bun.sleep(15);
+        }
+      },
+      close: async () => {
+        controller.abort();
+        await reader.cancel().catch(() => {});
+        await pump;
+      },
+    };
+  }
+
+  test("[P1-5] emits SSE sync.poke on mutating MCP tool calls, suppresses out-of-scope pokes, and skips read-only calls", async () => {
+    const { baseUrl, instance } = await startTestServer({ prefix: "inkade-mcp-p1-5-" });
+    const adminSdk = createInkadeClient({ baseUrl });
+    const owner = makeOwnerPrincipal();
+    const seedTask = await instance.services.task.createTask(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Seed Read Check Task",
+    });
+
+    const { rawToken: writerToken } = await adminSdk.tokens.create({
+      name: "mcp-writer",
+      scope: { permission: "write", spaceIds: [DEFAULT_SPACE_IDS.research] },
+    });
+    const { rawToken: hiddenToken } = await adminSdk.tokens.create({
+      name: "sse-inbox-only",
+      scope: { permission: "read", spaceIds: [DEFAULT_SPACE_IDS.inbox] },
+    });
+
+    const ownerSse = await openSseEventCollector(`${baseUrl}/api/v1/events`);
+    const hiddenSse = await openSseEventCollector(`${baseUrl}/api/v1/events`, hiddenToken);
+    const mcp = await connectMcp(baseUrl, { token: writerToken });
+    try {
+      await mcp.callTool({ name: "discover_schema", arguments: {} });
+      await mcp.callTool({
+        name: "manage_task",
+        arguments: { action: "get", taskId: seedTask.id },
+      });
+      await Bun.sleep(60);
+      expect(ownerSse.events.filter((e) => e.event === "sync.poke")).toHaveLength(0);
+
+      await mcp.callTool({
+        name: "upsert_document",
+        arguments: {
+          spaceId: DEFAULT_SPACE_IDS.research,
+          title: "MCP Poke Doc",
+          contentMarkdown: "# Trigger poke",
+        },
+      });
+      await ownerSse.waitForPokeCount(1);
+      expect(ownerSse.events.filter((e) => e.event === "sync.poke")).toHaveLength(1);
+
+      await mcp.callTool({
+        name: "manage_task",
+        arguments: {
+          action: "create",
+          spaceId: DEFAULT_SPACE_IDS.research,
+          title: "MCP Poke Task",
+        },
+      });
+      await ownerSse.waitForPokeCount(2);
+      const pokes = ownerSse.events.filter((e) => e.event === "sync.poke");
+      expect(pokes).toHaveLength(2);
+      expect(hiddenSse.events.filter((e) => e.event === "sync.poke")).toHaveLength(0);
+    } finally {
+      await mcp.close();
+      await ownerSse.close();
+      await hiddenSse.close();
+    }
+  });
 });

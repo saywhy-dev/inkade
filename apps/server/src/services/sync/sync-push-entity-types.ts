@@ -1,9 +1,12 @@
 import type {
+  AttachmentId,
   DocumentId,
+  EntityType,
   SyncDocumentMergeReviewMeta,
   SyncMutationOp,
   SyncPushConflictDetail,
   SyncPushErrorCode,
+  WorkspaceId,
 } from "@inkade/core";
 import type {
   AttachmentRepo,
@@ -18,6 +21,7 @@ import type {
   ProjectRepo,
   RevisionRepo,
   SavedViewRepo,
+  SearchFtsRepo,
   SpaceRepo,
   SyncRepo,
   TagRepo,
@@ -90,6 +94,13 @@ export interface SyncPushServiceDeps {
   readonly entityCommentService?: EntityCommentService | undefined;
   readonly entityLinkService?: EntityLinkService | undefined;
   readonly blobReader?: SyncBlobReader | undefined;
+  readonly searchFtsRepo?: SearchFtsRepo | undefined;
+  readonly onAttachmentUnbound?: (
+    workspaceId: WorkspaceId,
+    attachmentId: AttachmentId,
+    entityType: EntityType,
+    entityId: string,
+  ) => Promise<void>;
 }
 
 export type SyncEntityHandlerDeps = SyncPushServiceDeps;

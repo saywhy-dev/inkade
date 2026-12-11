@@ -190,4 +190,74 @@ describe("TemplateService & AttachmentService security, integrity & lifecycle in
     expect(svgRes.headers.get("x-content-type-options")).toBe("nosniff");
     expect(svgRes.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
   });
+
+  test("[P1-9 / Probe 7 REST] unbindFromEntity enforces attachment_meta write scope and unbind/cleanupOrphans purge att:* FTS entries", async () => {
+    const { instance } = await createTestApp({
+      prefix: "inkade-att-p1-9-",
+      inMemory: true,
+    });
+    const owner = makeOwnerPrincipal();
+    const doc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Attachment FTS Doc",
+      contentMarkdown: "host doc",
+    });
+
+    const boundUpload = await instance.services.attachment.uploadAttachment(owner, {
+      bindTarget: { entityType: "document", entityId: doc.id, role: "inline" },
+      filename: "bound.txt",
+      mimeType: "text/plain",
+      extractedText: "uniqueBoundPdfNeedle771",
+      bytes: new TextEncoder().encode("bound-bytes"),
+    });
+    expect(await instance.services.search.search(owner, { q: "uniqueBoundPdfNeedle771" })).toHaveLength(1);
+
+    const docOnlyWriter = makeScopedPrincipal({
+      permission: "write",
+      spaceIds: [DEFAULT_SPACE_IDS.research],
+      allowedEntityTypes: ["document"],
+    });
+    await expectInkadeError(
+      instance.services.attachment.unbindFromEntity(docOnlyWriter, boundUpload.attachment.id, {
+        entityType: "document",
+        entityId: doc.id,
+      }),
+      { status: 403, code: "FORBIDDEN" },
+    );
+    expect(await instance.services.search.search(owner, { q: "uniqueBoundPdfNeedle771" })).toHaveLength(1);
+
+    const unbound = await instance.services.attachment.unbindFromEntity(
+      owner,
+      boundUpload.attachment.id,
+      { entityType: "document", entityId: doc.id },
+    );
+    expect(unbound.unbound).toBe(true);
+    expect(await instance.services.search.search(owner, { q: "uniqueBoundPdfNeedle771" })).toHaveLength(0);
+
+    const orphanUpload = await instance.services.attachment.uploadAttachment(owner, {
+      filename: "orphan-ghost.txt",
+      mimeType: "text/plain",
+      bytes: new TextEncoder().encode("orphan-ghost-bytes"),
+    });
+    await instance.repos.searchFts.upsertSearchIndexAndFts({
+      entityKey: `att:${orphanUpload.attachment.id}:${doc.id}`,
+      workspaceId: owner.workspaceId,
+      entityType: "document",
+      entitySubtype: doc.kind,
+      entityId: doc.id,
+      scopeRootId: doc.id,
+      spaceId: doc.spaceId,
+      trustTier: doc.trustTier,
+      trashedAt: null,
+      updatedAt: doc.updatedAt,
+      title: `${doc.title} (orphan-ghost.txt)`,
+      body: "uniqueOrphanPdfNeedle882",
+    });
+    expect(await instance.services.search.search(owner, { q: "uniqueOrphanPdfNeedle882" })).toHaveLength(1);
+
+    const cleanupRes = await instance.services.attachment.cleanupOrphans(owner);
+    expect(cleanupRes.deletedIds).toContain(orphanUpload.attachment.id);
+    expect(await instance.services.search.search(owner, { q: "uniqueOrphanPdfNeedle882" })).toHaveLength(0);
+  });
 });

@@ -8,6 +8,8 @@ import {
   type DocumentId,
   type DocumentRecord,
   type IdPrefix,
+  type ScopeTarget,
+  type Space,
   type SpaceId,
   type SyncMutationOp,
   type WorkspaceId,
@@ -19,7 +21,12 @@ import type {
   SpaceRepo,
 } from "@inkade/db";
 import type { Principal } from "../../types.ts";
-import { assertScope, getAllWorkspaceSpaces } from "../scope-guard.ts";
+import {
+  assertScope,
+  getAllWorkspaceSpaces,
+  hasScopeAccess,
+  type ScopeAction,
+} from "../scope-guard.ts";
 import {
   SyncRejectedError,
   type SyncOpHandledResult,
@@ -46,16 +53,30 @@ export function resolveSyncActorMeta(principal: Principal): {
   return { actorType: "human", actorId: principal.userId };
 }
 
+/** Collapses unseen spaces, tags, or entity types to `NOT_FOUND` while keeping `FORBIDDEN` for visible read-only targets. */
+export function assertVisibleThenScope(
+  principal: Principal,
+  action: ScopeAction,
+  target: ScopeTarget,
+  allSpaces: readonly Pick<Space, "id" | "parentId">[],
+  notFoundMessage = "Resource not found",
+): void {
+  if (!hasScopeAccess(principal.scope, "read", target, allSpaces)) {
+    throw new InkadeError("NOT_FOUND", notFoundMessage);
+  }
+  assertScope(principal.scope, action, target, allSpaces);
+}
+
 export async function assertDocumentScopeAccess(
   spaceRepo: SpaceRepo,
   workspaceId: WorkspaceId,
   principal: Principal,
   doc: Pick<DocumentRecord, "spaceId" | "tags">,
-  action: "read" | "write" | "append" | "soft_delete" | "hard_delete" | "admin",
+  action: ScopeAction,
 ): Promise<void> {
   const spaces = await getAllWorkspaceSpaces(spaceRepo, workspaceId);
-  assertScope(
-    principal.scope,
+  assertVisibleThenScope(
+    principal,
     action,
     {
       entityType: "document",
@@ -63,6 +84,7 @@ export async function assertDocumentScopeAccess(
       tags: doc.tags,
     },
     spaces,
+    "Document not found",
   );
 }
 
@@ -118,12 +140,14 @@ export async function bindReferencedAttachments(
     if (!existing) continue;
     const bindings = await entityAttachmentRepo.listBindingsForAttachment(workspaceId, attachmentId);
     const conflict = bindings.find(
-      (b) => b.entityType === "document" && b.entityId !== documentId && b.deletedAt === null,
+      (b) =>
+        b.deletedAt === null &&
+        !(b.entityType === "document" && b.entityId === documentId),
     );
     if (conflict) {
       throw new InkadeError(
         "CONFLICT",
-        `Attachment "${attachmentId}" is already bound to another document`,
+        `Attachment "${attachmentId}" is already bound to another entity`,
       );
     }
     const alreadyBound = bindings.some(

@@ -22,7 +22,12 @@ import {
   type WorkspaceId,
 } from "@inkade/core";
 import { adeThreadBindings, entityComments, entityRoots } from "../../schema/sqlite.ts";
-import type { CreateEntityCommentRepoInput, EntityCommentRepo, ListEntityCommentsOptions } from "../ports/entity.port.ts";
+import type {
+  CreateEntityCommentRepoInput,
+  EntityCommentRepo,
+  ListEntityCommentsOptions,
+  ListInboxCommentRepliesOptions,
+} from "../ports/entity.port.ts";
 import type { SyncChangeRecordInput } from "../ports/sync.port.ts";
 import { nowIso, syncToPromise, toSqlLikePattern, type SqliteRepoContext } from "./helpers/index.ts";
 import { mapEntityCommentRow } from "./mappers/entities.ts";
@@ -51,6 +56,69 @@ const COMMENT_TITLE_JOINS = `
   LEFT JOIN outline_nodes o ON ec.target_type = 'outline_node' AND o.id = ec.target_id
   LEFT JOIN documents od ON ec.target_type = 'outline_node' AND od.id = o.document_id`;
 
+function appendCommentTargetTagFilter(
+  whereClauses: string[],
+  params: Array<string | number>,
+  tags: readonly string[],
+): void {
+  const placeholders = tags.map(() => "?").join(", ");
+  whereClauses.push(
+    `EXISTS (SELECT 1 FROM entity_tags et WHERE et.workspace_id = ec.workspace_id AND et.entity_type = ec.target_type AND et.entity_id = ec.target_id AND et.deleted_at IS NULL AND et.tag_key IN (${placeholders}))`,
+  );
+  params.push(...tags);
+}
+
+function applyCommentScopePushdown(
+  whereClauses: string[],
+  params: Array<string | number>,
+  options: EntityScopePushdownFilter,
+): boolean {
+  if (options.tagAllowlist !== undefined && options.tagAllowlist.length === 0) return false;
+  if (options.tags !== undefined && options.tags.length === 0) return false;
+  const scopeOk = buildSqlEntityScopePushdown(
+    whereClauses,
+    params,
+    ["entity_comment"],
+    {
+      spaceId: options.spaceId,
+      spaceIds: options.spaceIds,
+      allowedEntityTypes: options.allowedEntityTypes,
+      allowedTrustTiers: options.allowedTrustTiers,
+    },
+    {
+      workspaceIdExpr: "ec.workspace_id",
+      entityIdExpr: "ec.target_id",
+      spaceIdCol: "ec.space_id",
+      fixedEntityType: "entity_comment",
+      trustTierCol: "ec.trust_tier",
+    },
+  );
+  if (!scopeOk) return false;
+  if (options.tag) appendCommentTargetTagFilter(whereClauses, params, [options.tag]);
+  if (options.tags) appendCommentTargetTagFilter(whereClauses, params, options.tags);
+  if (options.tagAllowlist) appendCommentTargetTagFilter(whereClauses, params, options.tagAllowlist);
+  return true;
+}
+
+function buildInboxCommentReplyWhere(
+  workspaceId: WorkspaceId,
+  options: ListInboxCommentRepliesOptions,
+): { readonly whereClauses: string[]; readonly params: Array<string | number> } | null {
+  const whereClauses: string[] = ["ec.workspace_id = ?", "ec.deleted_at IS NULL", "er.trashed_at IS NULL"];
+  if (!options.includeSystem) {
+    whereClauses.push("(d.id IS NULL OR d.visibility = 'user')", "(od.id IS NULL OR od.visibility = 'user')");
+  }
+  if (options.includeRead === false) {
+    whereClauses.push("ec.status != 'resolved'");
+  }
+  const params: Array<string | number> = [workspaceId];
+  if (!applyCommentScopePushdown(whereClauses, params, options)) return null;
+  if (options.before) {
+    whereClauses.push("(ec.updated_at < ? OR (ec.updated_at = ? AND ec.id < ?))");
+    params.push(options.before.updatedAt, options.before.updatedAt, options.before.id);
+  }
+  return { whereClauses, params };
+}
 function toSyncScopeRootType(entityType: EntityType): SyncEntityType | null {
   return entityType === "entity_property_index" ? null : entityType;
 }
@@ -115,13 +183,14 @@ export class SqliteEntityCommentRepo implements EntityCommentRepo {
         params.push(pattern, pattern);
       }
 
-      const scopeOk = buildSqlEntityScopePushdown(
-        whereClauses,
-        params,
-        options.targetType ? [options.targetType] : (["*"] as const),
-        { spaceId: options.spaceId, spaceIds: options.spaceIds, tagAllowlist: options.tagAllowlist, tag: options.tag, allowedTrustTiers: options.allowedTrustTiers },
-        { workspaceIdExpr: "ec.workspace_id", entityIdExpr: "ec.target_id", spaceIdCol: "ec.space_id", entityTypeCol: "ec.target_type", trustTierCol: "ec.trust_tier" },
-      );
+      const scopeOk = applyCommentScopePushdown(whereClauses, params, {
+        spaceId: options.spaceId,
+        spaceIds: options.spaceIds,
+        allowedEntityTypes: options.allowedEntityTypes,
+        tagAllowlist: options.tagAllowlist,
+        tag: options.tag,
+        allowedTrustTiers: options.allowedTrustTiers,
+      });
       if (!scopeOk) return { comments: [], total: 0, hasMore: false };
 
       const fromJoin = `FROM entity_comments ec ${COMMENT_TITLE_JOINS} WHERE ${whereClauses.join(" AND ")}`;
@@ -325,29 +394,17 @@ export class SqliteEntityCommentRepo implements EntityCommentRepo {
     });
   }
 
-  listInboxCommentReplies(workspaceId: WorkspaceId, options: EntityScopePushdownFilter & { readonly limit?: number | undefined } = {}): Promise<readonly InboxFeedCommentReplyItem[]> {
+  listInboxCommentReplies(workspaceId: WorkspaceId, options: ListInboxCommentRepliesOptions = {}): Promise<readonly InboxFeedCommentReplyItem[]> {
     return syncToPromise(() => {
-      const whereClauses: string[] = ["ec.workspace_id = ?", "ec.deleted_at IS NULL", "er.trashed_at IS NULL"];
-      if (!options.includeSystem) {
-        whereClauses.push("(d.id IS NULL OR d.visibility = 'user')", "(od.id IS NULL OR od.visibility = 'user')");
-      }
-      const params: Array<string | number> = [workspaceId];
-      const scopeOk = buildSqlEntityScopePushdown(whereClauses, params, ["*"], options, {
-        workspaceIdExpr: "ec.workspace_id",
-        entityIdExpr: "ec.target_id",
-        spaceIdCol: "ec.space_id",
-        entityTypeCol: "ec.target_type",
-        trustTierCol: "ec.trust_tier",
-      });
-      if (!scopeOk) return [];
-
+      const built = buildInboxCommentReplyWhere(workspaceId, options);
+      if (!built) return [];
       const limit = Math.max(1, Math.min(options.limit ?? 200, 1000));
       const rows = this.ctx.sqlite
         .query<CommentSqliteRow, Array<string | number>>(
           `SELECT ${COMMENT_SELECT_WITH_TITLE} FROM entity_comments ec ${COMMENT_TITLE_JOINS}
-           WHERE ${whereClauses.join(" AND ")} ORDER BY ec.updated_at DESC, ec.id ASC LIMIT ?`,
+           WHERE ${built.whereClauses.join(" AND ")} ORDER BY ec.updated_at DESC, ec.id DESC LIMIT ?`,
         )
-        .all(...params, limit);
+        .all(...built.params, limit);
 
       return rows.map((row): InboxFeedCommentReplyItem => {
         const mapped = mapEntityCommentRow(row);
@@ -370,6 +427,24 @@ export class SqliteEntityCommentRepo implements EntityCommentRepo {
           isRead: mapped.status === "resolved",
         };
       });
+    });
+  }
+
+  countInboxCommentReplies(
+    workspaceId: WorkspaceId,
+    options: Omit<ListInboxCommentRepliesOptions, "limit" | "before"> = {},
+  ): Promise<{ readonly total: number; readonly unread: number }> {
+    return syncToPromise(() => {
+      const built = buildInboxCommentReplyWhere(workspaceId, options);
+      if (!built) return { total: 0, unread: 0 };
+      const row = this.ctx.sqlite
+        .query<{ total: number; unread: number }, Array<string | number>>(
+          `SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN ec.status != 'resolved' THEN 1 ELSE 0 END), 0) AS unread
+           FROM entity_comments ec ${COMMENT_TITLE_JOINS}
+           WHERE ${built.whereClauses.join(" AND ")}`,
+        )
+        .get(...built.params);
+      return { total: Number(row?.total ?? 0), unread: Number(row?.unread ?? 0) };
     });
   }
 }

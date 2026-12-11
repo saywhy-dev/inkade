@@ -10,12 +10,15 @@ import { syncRenamedDocumentBacklinks } from "../document/backlinks.ts";
 import {
   assertScope,
   getAllWorkspaceSpaces,
+  hasScopeAccess,
   isWorkspaceOwnerPrincipal,
 } from "../scope-guard.ts";
 import type { SyncOpHandledResult, SyncPushServiceDeps } from "./sync-push-entity-types.ts";
 import {
+  assertDocumentScopeAccess,
   assertSyncDeterministicId,
   assertSyncDocumentNotTrashed,
+  assertVisibleThenScope,
   bindReferencedAttachments,
   handleDocumentRestore,
   handleDocumentTrash,
@@ -48,7 +51,10 @@ async function handleDocumentCreate(
 
   const spaces = await getAllWorkspaceSpaces(deps.spaceRepo, workspaceId);
   const targetSpace = spaces.find((s) => s.id === op.input.spaceId);
-  if (!targetSpace) {
+  if (
+    !targetSpace ||
+    !hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: op.input.spaceId }, spaces)
+  ) {
     throw new InkadeError("NOT_FOUND", `Space not found: ${op.input.spaceId}`);
   }
 
@@ -75,8 +81,8 @@ async function handleDocumentCreate(
         existingDailyId,
       );
       if (canonicalDoc) {
-        assertScope(
-          principal.scope,
+        assertVisibleThenScope(
+          principal,
           "write",
           {
             entityType: "document",
@@ -84,6 +90,7 @@ async function handleDocumentCreate(
             tags: canonicalDoc.tags,
           },
           spaces,
+          `Document not found: ${op.entityId}`,
         );
         await deps.syncRepo.upsertClientAlias(workspaceId, {
           clientId,
@@ -222,18 +229,17 @@ async function handleDocumentPatchMeta(
   if (!doc) {
     throw new InkadeError("NOT_FOUND", `Document not found: ${op.entityId}`);
   }
+  await assertDocumentScopeAccess(deps.spaceRepo, workspaceId, principal, doc, "write");
   const spaces = await getAllWorkspaceSpaces(deps.spaceRepo, workspaceId);
-  assertScope(
-    principal.scope,
-    "write",
-    { entityType: "document", spaceId: doc.spaceId, tags: doc.tags },
-    spaces,
-  );
   assertSyncDocumentNotTrashed(doc);
 
   const patch = op.patch;
   const nextSpaceId = patch.spaceId ?? doc.spaceId;
-  if (patch.spaceId !== undefined && !spaces.some((s) => s.id === patch.spaceId)) {
+  if (
+    patch.spaceId !== undefined &&
+    (!spaces.some((s) => s.id === patch.spaceId) ||
+      !hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: patch.spaceId }, spaces))
+  ) {
     throw new InkadeError("NOT_FOUND", `Space not found: ${patch.spaceId}`);
   }
 

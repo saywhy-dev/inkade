@@ -26,6 +26,7 @@ import {
   encodeCursor,
   isEmptySyncScope,
   setBoundedCacheEntry,
+  shouldForceCvrRebootstrapForScope,
 } from "./scope.ts";
 import { buildRebootstrapResponse, packPlanItems } from "./helpers.ts";
 
@@ -211,6 +212,9 @@ export async function pullCvrReconcileCore(
   const wsId = principal.workspaceId;
   const state = await deps.syncRepo.ensureWorkspaceState(wsId);
   if (req.lastSyncEpoch && req.lastSyncEpoch !== state.syncEpoch) {
+    return buildRebootstrapResponse(ctx, state, "epoch_mismatch");
+  }
+  if (shouldForceCvrRebootstrapForScope(principal.scope)) {
     return buildRebootstrapResponse(ctx, state, "epoch_mismatch");
   }
 

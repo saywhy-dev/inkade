@@ -24,11 +24,17 @@ import { Cron } from "croner";
 import { PrincipalResolver } from "../../auth/principal-resolver.ts";
 import { resolveFallbackSpace } from "../../lib/default-space-resolver.ts";
 import type { Principal } from "../../types.ts";
-import { assertScope } from "../scope-guard.ts";
+import {
+  assertScope,
+  isUnrestrictedAdmin,
+} from "../scope-guard.ts";
 import {
   authorizeTargetEntity,
+  batchLoadEntityTargets,
+  formatEntityRefKey,
   loadEntityTargetRecord,
   toLoadedScopeTarget,
+  type LoadedEntityTarget,
   type PolymorphicTargetRepos,
 } from "../wake/target-auth.ts";
 
@@ -108,6 +114,15 @@ export function resolveTargetSpaceId(
   throw new InkadeError("NOT_FOUND", "No workspace space available for briefing target");
 }
 
+export function isLoadedBriefingTargetAvailable(
+  loaded: LoadedEntityTarget | null | undefined,
+): loaded is LoadedEntityTarget {
+  if (!loaded || loaded.trashed) return false;
+  if (loaded.document && loaded.document.visibility !== "user") return false;
+  if (loaded.project && loaded.project.archivedAt !== null) return false;
+  return true;
+}
+
 export async function authorizeOptionalJobTargetEntity(
   repos: PolymorphicTargetRepos,
   principal: Principal,
@@ -134,8 +149,14 @@ export async function authorizeOptionalJobTargetEntity(
     principal,
     { entityType: input.targetEntityType, entityId: input.targetEntityId },
     action,
-    { allSpaces },
+    { allSpaces, hideUnseen: true },
   );
+  if (!isLoadedBriefingTargetAvailable(loaded)) {
+    throw new InkadeError(
+      "NOT_FOUND",
+      `Target ${input.targetEntityType} "${input.targetEntityId}" not found`,
+    );
+  }
   return loaded.spaceId;
 }
 
@@ -223,8 +244,8 @@ export async function resolveScheduledPrincipal(
       entityType: job.targetEntityType,
       entityId: job.targetEntityId,
     });
-    if (!targetLoaded || targetLoaded.trashed) {
-      return `Briefing target ${job.targetEntityType} "${job.targetEntityId}" is missing or trashed`;
+    if (!isLoadedBriefingTargetAvailable(targetLoaded)) {
+      return `Briefing target ${job.targetEntityType} "${job.targetEntityId}" is missing or unavailable`;
     }
     entitySpaceId = targetLoaded.spaceId;
     const entityAccess = evaluateScopeAccess(
@@ -319,43 +340,88 @@ export async function resolveExecutionScope(
   return { effectiveScope: baseIntersected, tokenPolicyError: null };
 }
 
-export function filterVisibleBriefingJobs(
+function isBriefingJobVisible(
+  principal: Principal,
+  job: AgentBriefingJobRecord,
+  loadedTargets: ReadonlyMap<string, LoadedEntityTarget>,
+  allSpaces: readonly Space[],
+): boolean {
+  if (Boolean(job.targetEntityType) !== Boolean(job.targetEntityId)) {
+    return false;
+  }
+  if (job.targetEntityType && job.targetEntityId) {
+    const loaded = loadedTargets.get(
+      formatEntityRefKey({ entityType: job.targetEntityType, entityId: job.targetEntityId }),
+    );
+    if (!isLoadedBriefingTargetAvailable(loaded)) {
+      return false;
+    }
+    const targetScope = toLoadedScopeTarget(loaded);
+    if (!evaluateScopeAccess(principal.scope, "read", targetScope, allSpaces).allowed) {
+      return false;
+    }
+    const outputSpaceId = resolveTargetSpaceId(job, allSpaces, loaded.spaceId);
+    return evaluateScopeAccess(
+      principal.scope,
+      "read",
+      { ...targetScope, spaceId: outputSpaceId },
+      allSpaces,
+    ).allowed;
+  }
+  const spaceId = resolveTargetSpaceId(job, allSpaces);
+  return evaluateScopeAccess(
+    principal.scope,
+    "read",
+    { entityType: job.targetEntityType ?? "space", spaceId, tags: job.target.tags },
+    allSpaces,
+  ).allowed;
+}
+
+async function loadBriefingJobTargetsMap(
+  targetRepos: PolymorphicTargetRepos,
+  workspaceId: WorkspaceId,
+  jobs: readonly AgentBriefingJobRecord[],
+): Promise<Map<string, LoadedEntityTarget>> {
+  const targets = jobs
+    .filter(
+      (job): job is AgentBriefingJobRecord & { readonly targetEntityType: EntityType; readonly targetEntityId: string } =>
+        Boolean(job.targetEntityType && job.targetEntityId),
+    )
+    .map((job) => ({ entityType: job.targetEntityType, entityId: job.targetEntityId }));
+  if (targets.length === 0) return new Map();
+  return batchLoadEntityTargets(targetRepos, workspaceId, targets);
+}
+
+export async function filterVisibleBriefingJobs(
+  targetRepos: PolymorphicTargetRepos,
   principal: Principal,
   jobs: readonly AgentBriefingJobRecord[],
   allSpaces: readonly Space[],
-): AgentBriefingJobRecord[] {
+): Promise<AgentBriefingJobRecord[]> {
+  const loadedTargets = await loadBriefingJobTargetsMap(targetRepos, principal.workspaceId, jobs);
   return jobs
-    .filter((job) => {
-      const entityType = job.targetEntityType ?? "space";
-      const spaceId = resolveTargetSpaceId(job, allSpaces);
-      return evaluateScopeAccess(
-        principal.scope,
-        "read",
-        { entityType, spaceId, tags: job.target.tags },
-        allSpaces,
-      ).allowed;
-    })
+    .filter((job) => isBriefingJobVisible(principal, job, loadedTargets, allSpaces))
     .map(enrichJobNextRun);
 }
 
-export function filterVisibleBriefingRuns(
+export async function filterVisibleBriefingRuns(
+  targetRepos: PolymorphicTargetRepos,
   principal: Principal,
   runs: readonly AgentBriefingRunRecord[],
   jobs: readonly AgentBriefingJobRecord[],
   allSpaces: readonly Space[],
-): readonly AgentBriefingRunRecord[] {
+): Promise<readonly AgentBriefingRunRecord[]> {
+  const loadedTargets = await loadBriefingJobTargetsMap(targetRepos, principal.workspaceId, jobs);
   const jobById = new Map(jobs.map((j) => [j.id, j]));
+  const visibleJobIds = new Set(
+    jobs
+      .filter((job) => isBriefingJobVisible(principal, job, loadedTargets, allSpaces))
+      .map((job) => job.id),
+  );
   return runs.filter((run) => {
     const job = jobById.get(run.jobId);
-    if (!job) return principal.scope.spaceIds === "*";
-    const entityType = job.targetEntityType ?? "space";
-    const spaceId = resolveTargetSpaceId(job, allSpaces);
-    return evaluateScopeAccess(
-      principal.scope,
-      "read",
-      { entityType, spaceId, tags: job.target.tags },
-      allSpaces,
-    ).allowed;
+    if (!job) return isUnrestrictedAdmin(principal);
+    return visibleJobIds.has(job.id);
   });
 }
 

@@ -24,6 +24,7 @@ import {
   validateAiEndpointUrl,
 } from "../ai-provider-factory.ts";
 import { assertScope } from "../scope-guard.ts";
+import { authorizeBriefingJobRuntimeTargetOp } from "./job-ops.ts";
 import { BRIEFING_GENERATION_TIMEOUT_MS, buildBriefingPrompts } from "./prompts.ts";
 import {
   appendReferencesFooter,
@@ -222,10 +223,11 @@ async function writeNewArticleTarget(
   ctx?: ExecutionContext,
 ): Promise<TargetWriteResult> {
   const transport = ctx?.transport ?? "system";
+  const tags = [...new Set(["briefing", ...job.target.tags])];
   assertScope(
     principal.scope,
     "write",
-    { entityType: "document", spaceId: targetSpaceId, tags: job.target.tags },
+    { entityType: "document", spaceId: targetSpaceId, tags },
     allSpaces,
   );
 
@@ -237,7 +239,6 @@ async function writeNewArticleTarget(
     evidence.citations,
     isChineseBriefingContext(job, evidence),
   );
-  const tags = [...new Set(["briefing", ...job.target.tags])];
 
   const createdDoc = await deps.documentService.createDocument(
     principal,
@@ -295,7 +296,7 @@ export async function runBuiltinRagBriefing(params: {
   readonly startedMs: number;
   readonly ctx?: ExecutionContext | undefined;
 }): Promise<AgentBriefingRunRecord> {
-  const { deps, transport: runtimeTransport, principal, job, run, batchId, targetSpaceId, allSpaces, evidence, startedMs, ctx } = params;
+  const { deps, transport: runtimeTransport, principal, job, run, batchId, allSpaces, evidence, startedMs, ctx } = params;
   const workspaceId = principal.workspaceId;
   const suppressedCtx = withSuppressedAudit(
     createExecutionContext({
@@ -308,10 +309,18 @@ export async function runBuiltinRagBriefing(params: {
 
   const rawMarkdown = await synthesizeBriefingMarkdown(deps, runtimeTransport, workspaceId, job, evidence);
 
+  const verifiedTargetSpaceId = await authorizeBriefingJobRuntimeTargetOp(
+    deps,
+    principal,
+    job,
+    job.target.mode === "daily_section" ? "append" : "write",
+    allSpaces,
+  );
+
   const targetResult =
     job.target.mode === "daily_section"
       ? await writeDailySectionTarget(deps, principal, job, batchId, allSpaces, evidence, rawMarkdown, suppressedCtx, ctx)
-      : await writeNewArticleTarget(deps, principal, job, batchId, targetSpaceId, allSpaces, evidence, rawMarkdown, suppressedCtx, ctx);
+      : await writeNewArticleTarget(deps, principal, job, batchId, verifiedTargetSpaceId, allSpaces, evidence, rawMarkdown, suppressedCtx, ctx);
 
   const finishedAt = new Date().toISOString();
   const durationMs = Math.max(0, Date.now() - startedMs);

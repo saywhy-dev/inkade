@@ -108,6 +108,7 @@ export function createEntityKernelServices(
     documentRepo: deps.repos.document,
     spaceRepo: deps.repos.space,
     projectRepo: deps.repos.project,
+    entityTagRepo: deps.repos.entityTag,
   });
 
   return {

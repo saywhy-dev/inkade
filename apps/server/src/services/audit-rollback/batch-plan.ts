@@ -11,7 +11,7 @@ import {
   type Space,
 } from "@inkade/core";
 import type { Principal } from "../../types.ts";
-import { getAllWorkspaceSpaces } from "../scope-guard.ts";
+import { assertScope, getAllWorkspaceSpaces } from "../scope-guard.ts";
 import { loadWriteAuthorizedDocument } from "./access.ts";
 import {
   isCreatedEntityAction,
@@ -78,8 +78,16 @@ async function resolveDocRollbackContext(
     }
     throw err;
   }
-  if (isCreatedImport && principal.scope.denyHardDelete) {
-    throw new InkadeError("HARD_DELETE_BLOCKED", "Token scope denies hard deleting created documents");
+  if (isCreatedImport) {
+    if (principal.scope.denyHardDelete) {
+      throw new InkadeError("HARD_DELETE_BLOCKED", "Token scope denies hard deleting created documents");
+    }
+    assertScope(
+      principal.scope,
+      "hard_delete",
+      { entityType: "document", spaceId: doc.spaceId, tags: doc.tags },
+      allSpaces,
+    );
   }
   if (!isCreatedImport && doc.trashedAt !== null) {
     throw new InkadeError(

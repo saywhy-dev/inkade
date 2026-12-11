@@ -493,6 +493,58 @@ describe("ProjectRepo, ProjectMilestones & SavedViewRepo", () => {
     }
   });
 
+  it("[P0-1] updateMilestone and deleteMilestone enforce optional projectId ownership guard in SQL WHERE", async () => {
+    const env = setupWorkItemsEnv();
+    try {
+      const spacePub = await env.spaceRepo.createSpace(env.wsId, { name: "Pub" });
+      const spaceSec = await env.spaceRepo.createSpace(env.wsId, { name: "Sec" });
+      const prjPub = await env.projectRepo.createProject(env.wsId, {
+        spaceId: spacePub.id,
+        name: "PubPrj",
+        slug: "pub-prj",
+        keyPrefix: "PUB",
+      });
+      const prjSec = await env.projectRepo.createProject(env.wsId, {
+        spaceId: spaceSec.id,
+        name: "SecPrj",
+        slug: "sec-prj",
+        keyPrefix: "SEC",
+      });
+      const msSec = await env.projectRepo.createMilestone(env.wsId, prjSec.id, { name: "Secret Milestone" });
+
+      let updateErr: string | null = null;
+      try {
+        await env.projectRepo.updateMilestone(env.wsId, msSec.id, { name: "Hijacked" }, { projectId: prjPub.id });
+      } catch (err) {
+        updateErr = getInkadeErrorCode(err);
+      }
+      expect(updateErr).toBe("NOT_FOUND");
+
+      let deleteErr: string | null = null;
+      try {
+        await env.projectRepo.deleteMilestone(env.wsId, msSec.id, { projectId: prjPub.id });
+      } catch (err) {
+        deleteErr = getInkadeErrorCode(err);
+      }
+      expect(deleteErr).toBe("NOT_FOUND");
+
+      const stillIntact = await env.projectRepo.getMilestoneById(env.wsId, msSec.id);
+      expect(stillIntact?.name).toBe("Secret Milestone");
+
+      const updated = await env.projectRepo.updateMilestone(
+        env.wsId,
+        msSec.id,
+        { name: "Renamed Legit" },
+        { projectId: prjSec.id },
+      );
+      expect(updated.name).toBe("Renamed Legit");
+      await env.projectRepo.deleteMilestone(env.wsId, msSec.id, { projectId: prjSec.id });
+      expect(await env.projectRepo.getMilestoneById(env.wsId, msSec.id)).toBeNull();
+    } finally {
+      env.sqlite.close();
+    }
+  });
+
   it("SavedViewRepo handles targetEntityType filtering, displayMode derivation, and nullable JSON patches", async () => {
     const env = setupWorkItemsEnv();
     try {

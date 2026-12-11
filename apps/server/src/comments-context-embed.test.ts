@@ -694,4 +694,147 @@ describe("V2 Entity Comments, 1-hop ContextPacks, Viewer Context, and Embed v1 r
       sseHostB.close();
     }
   });
+
+  test("P1-3: summaryOnly ContextPack blocks comments without entity_comment scope and filters collaborator comments/replies by allowedTrustTiers", async () => {
+    const { baseUrl, instance } = await startPhase49Server();
+    const ownerSdk = createInkadeClient({ baseUrl });
+    const doc = await ownerSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Summary Trust Boundary Spec",
+      contentMarkdown: "SUMMARY_BODY_LINE\n\nDetailed paragraphs follow.",
+    });
+    const ownerComment = await ownerSdk.comments.create({
+      targetType: "document",
+      targetId: doc.id,
+      anchorKind: "entity",
+      bodyMarkdown: "OWNER_ALLOWED_COMMENT",
+    });
+    const collabPrincipal: Principal = {
+      kind: "user",
+      userId: asUserId("usr_p1_3_collab"),
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      workspaceRole: "editor",
+      scope: resolveScopeForWorkspaceRole("editor"),
+      actorType: "human",
+      actorId: asUserId("usr_p1_3_collab"),
+    };
+    await instance.services.entityComment.createComment(collabPrincipal, {
+      targetType: "document",
+      targetId: doc.id,
+      anchorKind: "entity",
+      bodyMarkdown: "COLLAB_TOP_SECRET_COMMENT",
+    });
+    await instance.services.entityComment.replyComment(collabPrincipal, ownerComment.id, {
+      bodyMarkdown: "COLLAB_NESTED_SECRET_REPLY",
+      authorName: "Collaborator",
+    });
+
+    const ownerOnlyPack = await ownerSdk.contextPacks.create({
+      name: "Summary Owner Trust Pack",
+      slug: "summary-owner-trust",
+      maxTokens: 2000,
+      rules: {
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        pinnedEntities: [{ entityType: "document", entityId: doc.id }],
+        summaryOnlyEntities: [{ entityType: "document", entityId: doc.id }],
+        allowedTrustTiers: ["owner_authored"],
+      },
+    });
+    const mixedTrustPack = await ownerSdk.contextPacks.create({
+      name: "Summary Mixed Trust Pack",
+      slug: "summary-mixed-trust",
+      maxTokens: 2000,
+      rules: {
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        pinnedEntities: [{ entityType: "document", entityId: doc.id }],
+        summaryOnlyEntities: [{ entityType: "document", entityId: doc.id }],
+        allowedTrustTiers: ["owner_authored", "collaborator_input"],
+      },
+    });
+    const withCommentTok = await ownerSdk.tokens.create({
+      name: "with-comment-scope",
+      scope: {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        allowedEntityTypes: ["document", "context_pack", "space", "entity_comment"],
+      },
+    });
+    const noCommentTok = await ownerSdk.tokens.create({
+      name: "no-comment-scope",
+      scope: {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        allowedEntityTypes: ["document", "context_pack", "space"],
+      },
+    });
+
+    const ownerTierResult = await createInkadeClient({
+      baseUrl,
+      token: withCommentTok.rawToken,
+    }).contextPacks.getBySlug(ownerOnlyPack.slug);
+    expect(ownerTierResult.renderedMarkdown).toContain("OWNER_ALLOWED_COMMENT");
+    expect(ownerTierResult.renderedMarkdown).not.toContain("COLLAB_TOP_SECRET_COMMENT");
+    expect(ownerTierResult.renderedMarkdown).not.toContain("COLLAB_NESTED_SECRET_REPLY");
+
+    const blockedCommentsResult = await createInkadeClient({
+      baseUrl,
+      token: noCommentTok.rawToken,
+    }).contextPacks.getBySlug(mixedTrustPack.slug);
+    expect(blockedCommentsResult.renderedMarkdown).toContain("SUMMARY_BODY_LINE");
+    expect(blockedCommentsResult.renderedMarkdown).not.toContain("OWNER_ALLOWED_COMMENT");
+    expect(blockedCommentsResult.renderedMarkdown).not.toContain("COLLAB_TOP_SECRET_COMMENT");
+    expect(blockedCommentsResult.renderedMarkdown).not.toContain("COLLAB_NESTED_SECRET_REPLY");
+  });
+
+  test("P2-2: syncRenamedDocumentBacklinks skips system_hidden internal source documents", async () => {
+    const { baseUrl, instance } = await startPhase49Server();
+    const ownerSdk = createInkadeClient({ baseUrl });
+    const targetDoc = await ownerSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Original Wiki Target",
+      contentMarkdown: "Target content",
+    });
+    const visibleSource = await ownerSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Visible Linking Doc",
+      contentMarkdown: "References [[Original Wiki Target]].",
+    });
+    const sysDoc = await instance.repos.document.createDocument(
+      DEFAULT_WORKSPACE_ID,
+      {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        title: "Internal System Hidden Doc",
+        contentMarkdown: "Internal ref [[Original Wiki Target]].",
+      },
+      { visibility: "system_hidden" },
+    );
+    await instance.repos.entityLink.createLink(DEFAULT_WORKSPACE_ID, {
+      srcType: "document",
+      srcId: visibleSource.id,
+      srcSpaceId: DEFAULT_SPACE_IDS.research,
+      dstType: "document",
+      dstId: targetDoc.id,
+      dstSpaceId: DEFAULT_SPACE_IDS.research,
+      relationKind: "relates_to",
+    });
+    await instance.repos.entityLink.createLink(DEFAULT_WORKSPACE_ID, {
+      srcType: "document",
+      srcId: sysDoc.id,
+      srcSpaceId: DEFAULT_SPACE_IDS.research,
+      dstType: "document",
+      dstId: targetDoc.id,
+      dstSpaceId: DEFAULT_SPACE_IDS.research,
+      relationKind: "relates_to",
+    });
+
+    await ownerSdk.documents.update(targetDoc.id, { title: "Renamed Wiki Target", syncBacklinks: true });
+    const updatedVisible = await ownerSdk.documents.get(visibleSource.id);
+    const unchangedSys = await instance.repos.document.getDocumentById(DEFAULT_WORKSPACE_ID, sysDoc.id);
+    expect(updatedVisible.contentMarkdown).toContain("[[Renamed Wiki Target]]");
+    expect(unchangedSys?.contentMarkdown).toContain("[[Original Wiki Target]]");
+  });
 });

@@ -1,11 +1,13 @@
 import {
-  asDocumentId, asTaskId, evaluateScopeAccess, InkadeError, isInboxArchivedDocument,
+  asDocumentId, asOutlineNodeId, asTaskId, evaluateScopeAccess, InkadeError, isInboxArchivedDocument,
   isInboxSnoozeActive, resolveInboxSpaceId, type AdeThreadBinding, type DocumentId,
-  type DocumentSummary, type EntityType, type InboxFeedCounts, type InboxFeedItem,
-  type InboxFeedResponse, type ParsedInboxFeedQuery, type Space, type SpaceId, type TaskRecord,
+  type DocumentSummary, type EntityType, type InboxFeedAgentUpdateItem, type InboxFeedCounts,
+  type InboxFeedItem, type InboxFeedResponse, type InboxFeedTriageItem, type OutlineNodeId,
+  type ParsedInboxFeedQuery, type Space, type SpaceId, type TaskRecord,
 } from "@inkade/core";
 import type {
-  DocumentRepo, EntityCommentRepo, EntityTagRepo, SpaceRepo, TaskRepo, ThreadBindingRepo,
+  DocumentRepo, EntityCommentRepo, EntityTagRepo, InboxFeedKeysetCursor,
+  OutlineRepo, SpaceRepo, TaskRepo, ThreadBindingRepo,
 } from "@inkade/db";
 import type { Principal } from "../types.ts";
 import { buildEntityScopePushdown, buildScopeFilter, getAllWorkspaceSpaces } from "./scope-guard.ts";
@@ -13,14 +15,10 @@ import { buildEntityScopePushdown, buildScopeFilter, getAllWorkspaceSpaces } fro
 interface InboxFeedCursor {
   readonly updatedAt: string;
   readonly entityKey: string;
-  readonly offset: number;
 }
 
-const DEFAULT_INBOX_SQL_WINDOW = 200;
-const MAX_INBOX_SQL_WINDOW = 450;
-
-function encodeCursor(item: InboxFeedItem, nextOffset: number): string {
-  const payload = JSON.stringify({ updatedAt: item.updatedAt, entityKey: item.id, offset: nextOffset });
+function encodeCursor(item: InboxFeedItem): string {
+  const payload = JSON.stringify({ updatedAt: item.updatedAt, entityKey: item.id });
   return Buffer.from(payload, "utf8").toString("base64url");
 }
 
@@ -30,8 +28,7 @@ function decodeCursor(raw: string): InboxFeedCursor {
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       const candidate = parsed as Partial<InboxFeedCursor>;
       if (typeof candidate.updatedAt === "string" && typeof candidate.entityKey === "string") {
-        const offset = typeof candidate.offset === "number" && Number.isInteger(candidate.offset) && candidate.offset >= 0 ? candidate.offset : 0;
-        return { updatedAt: candidate.updatedAt, entityKey: candidate.entityKey, offset };
+        return { updatedAt: candidate.updatedAt, entityKey: candidate.entityKey };
       }
     }
   } catch (error) {
@@ -54,36 +51,60 @@ function isAfterCursor(item: InboxFeedItem, cursor: InboxFeedCursor): boolean {
   return item.id < cursor.entityKey;
 }
 
-function isBindingWaiting(binding: AdeThreadBinding): boolean {
-  return binding.status === "waiting_input" || Boolean(binding.pendingApproval && !binding.pendingApproval.decision);
+function resolveDocStreamBeforeCursor(
+  cursor: InboxFeedCursor | null,
+  prefix: "triage:" | "agent_update:",
+): InboxFeedKeysetCursor | undefined {
+  if (!cursor) return undefined;
+  if (cursor.entityKey.startsWith(prefix)) {
+    return { updatedAt: cursor.updatedAt, id: cursor.entityKey.slice(prefix.length) };
+  }
+  return prefix < cursor.entityKey
+    ? { updatedAt: cursor.updatedAt, id: "\uffff" }
+    : { updatedAt: cursor.updatedAt, id: "" };
 }
 
-function computeSqlWindowSize(requestedLimit: number, cursorOffset: number): number {
-  return Math.min(MAX_INBOX_SQL_WINDOW, cursorOffset + requestedLimit + DEFAULT_INBOX_SQL_WINDOW);
+function resolveCommentBeforeCursor(cursor: InboxFeedCursor | null): InboxFeedKeysetCursor | undefined {
+  if (!cursor) return undefined;
+  if (cursor.entityKey.startsWith("triage:") || cursor.entityKey.startsWith("thread_waiting:")) {
+    return { updatedAt: cursor.updatedAt, id: "\uffff" };
+  }
+  if (cursor.entityKey.startsWith("agent_update:")) {
+    return { updatedAt: cursor.updatedAt, id: "" };
+  }
+  return { updatedAt: cursor.updatedAt, id: cursor.entityKey };
+}
+
+function isBindingWaiting(binding: AdeThreadBinding): boolean {
+  return binding.status === "waiting_input" || Boolean(binding.pendingApproval && !binding.pendingApproval.decision);
 }
 
 function resolveWaitingTargetScopeEntityType(entityType: EntityType): EntityType {
   return entityType === "outline_node" ? "document" : entityType;
 }
 
-function buildDocumentInboxItems(
-  docs: Iterable<DocumentSummary>,
-  inboxSpaceId: string | undefined,
+function toTriageFeedItems(
+  docs: readonly DocumentSummary[],
   includeRead: boolean,
   nowMs: number,
-): InboxFeedItem[] {
-  const items: InboxFeedItem[] = [];
+): InboxFeedTriageItem[] {
+  const items: InboxFeedTriageItem[] = [];
   for (const doc of docs) {
-    const inInboxOrClip = (inboxSpaceId !== undefined && doc.spaceId === inboxSpaceId) || doc.kind === "clip" || doc.triage?.markedUnread === true;
-    if (inInboxOrClip) {
-      const archivedOrSnoozed = isInboxArchivedDocument(doc) || isInboxSnoozeActive(doc.triage?.snoozedUntil, nowMs);
-      if (!archivedOrSnoozed || includeRead) {
-        items.push({
-          kind: "triage", id: `triage:${doc.id}`, documentId: doc.id, spaceId: doc.spaceId,
-          documentKind: doc.kind, title: doc.title, updatedAt: doc.updatedAt, isRead: archivedOrSnoozed, document: doc,
-        });
-      }
+    const archivedOrSnoozed = isInboxArchivedDocument(doc) || isInboxSnoozeActive(doc.triage?.snoozedUntil, nowMs);
+    if (!archivedOrSnoozed || includeRead) {
+      items.push({
+        kind: "triage", id: `triage:${doc.id}`, documentId: doc.id, spaceId: doc.spaceId,
+        documentKind: doc.kind, title: doc.title, updatedAt: doc.updatedAt, isRead: archivedOrSnoozed, document: doc,
+      });
     }
+  }
+  items.sort(compareFeedItemsDesc);
+  return items;
+}
+
+function toAgentUpdateFeedItems(docs: readonly DocumentSummary[], includeRead: boolean): InboxFeedAgentUpdateItem[] {
+  const items: InboxFeedAgentUpdateItem[] = [];
+  for (const doc of docs) {
     if (doc.unreadAgentUpdate || (includeRead && doc.lastEditedByType === "agent")) {
       items.push({
         kind: "agent_update", id: `agent_update:${doc.id}`, documentId: doc.id, spaceId: doc.spaceId,
@@ -95,31 +116,21 @@ function buildDocumentInboxItems(
   return items;
 }
 
-function computeInboxFeedCounts(itemsByKind: {
-  readonly docItems: readonly InboxFeedItem[];
-  readonly threadItems: readonly InboxFeedItem[];
-  readonly commentItems: readonly InboxFeedItem[];
-}): InboxFeedCounts {
-  let triage = 0;
-  let agentUpdate = 0;
-  let unread = 0;
-  for (const item of itemsByKind.docItems) {
-    if (item.kind === "triage") triage += 1;
-    else if (item.kind === "agent_update") agentUpdate += 1;
-    if (!item.isRead) unread += 1;
+function filterAccessibleDocsMap(
+  principal: Principal,
+  allSpaces: readonly Space[],
+  batches: readonly (readonly DocumentSummary[])[],
+): Map<string, DocumentSummary> {
+  const visible = new Map<string, DocumentSummary>();
+  for (const docs of batches) {
+    for (const doc of docs) {
+      if (visible.has(doc.id)) continue;
+      if (evaluateScopeAccess(principal.scope, "read", { entityType: "document", spaceId: doc.spaceId, tags: doc.tags }, allSpaces).allowed) {
+        visible.set(doc.id, doc);
+      }
+    }
   }
-  for (const item of itemsByKind.threadItems) if (!item.isRead) unread += 1;
-  for (const item of itemsByKind.commentItems) if (!item.isRead) unread += 1;
-  const threadWaiting = itemsByKind.threadItems.length;
-  const commentReply = itemsByKind.commentItems.length;
-  return {
-    total: triage + agentUpdate + threadWaiting + commentReply,
-    unread,
-    triage,
-    agent_update: agentUpdate,
-    thread_waiting: threadWaiting,
-    comment_reply: commentReply,
-  };
+  return visible;
 }
 
 /** Merge pre-sorted descending streams up to `pageSize` items and detect remaining rows. */
@@ -162,6 +173,12 @@ function mergeSortedStreamsPage(
   return { items: collected, hasMore };
 }
 
+interface ResolvedOutlineNodeMeta {
+  readonly docId: DocumentId | null;
+  readonly deleted: boolean;
+  readonly title: string | null;
+}
+
 export class InboxFeedService {
   constructor(
     private readonly spaceRepo: SpaceRepo,
@@ -170,6 +187,7 @@ export class InboxFeedService {
     private readonly entityCommentRepo: EntityCommentRepo,
     private readonly taskRepo?: TaskRepo,
     private readonly entityTagRepo?: EntityTagRepo,
+    private readonly outlineRepo?: OutlineRepo,
   ) {}
 
   private async resolveWaitingBindingMeta(
@@ -178,6 +196,7 @@ export class InboxFeedService {
     visibleDocsById: ReadonlyMap<string, DocumentSummary>,
     extraDocsById: ReadonlyMap<string, DocumentSummary | null>,
     tasksById: ReadonlyMap<string, TaskRecord | null>,
+    outlineNodesById: ReadonlyMap<string, ResolvedOutlineNodeMeta>,
     allSpaces: readonly Space[],
   ): Promise<{ readonly spaceId: SpaceId; readonly targetTitle: string } | null> {
     const { entityType, entityId } = binding.target;
@@ -187,10 +206,18 @@ export class InboxFeedService {
 
     if (entityType === "document") {
       const doc = visibleDocsById.get(entityId) ?? extraDocsById.get(entityId) ?? null;
-      if (!doc || doc.trashedAt !== null || doc.visibility === "system_hidden") return null;
+      if (!doc || doc.trashedAt !== null || doc.visibility !== "user") return null;
       spaceId = doc.spaceId;
       tags = doc.tags;
       targetTitle = doc.title;
+    } else if (entityType === "outline_node") {
+      const nodeMeta = outlineNodesById.get(entityId);
+      if (!nodeMeta || !nodeMeta.docId || nodeMeta.deleted) return null;
+      const doc = visibleDocsById.get(nodeMeta.docId) ?? extraDocsById.get(nodeMeta.docId) ?? null;
+      if (!doc || doc.trashedAt !== null || doc.visibility !== "user") return null;
+      spaceId = doc.spaceId;
+      tags = doc.tags;
+      targetTitle = nodeMeta.title || doc.title;
     } else if (entityType === "task") {
       const task = tasksById.get(entityId) ?? null;
       if (!task || task.trashedAt !== null) return null;
@@ -219,12 +246,36 @@ export class InboxFeedService {
 
     const missingDocIds = new Set<DocumentId>();
     const missingTaskIds = new Set<string>();
+    const outlineNodeIds = new Set<OutlineNodeId>();
     for (const binding of eligible) {
       if (binding.target.entityType === "document" && !visibleDocsById.has(binding.target.entityId)) {
         missingDocIds.add(asDocumentId(binding.target.entityId));
       } else if (binding.target.entityType === "task" && this.taskRepo) {
         missingTaskIds.add(binding.target.entityId);
+      } else if (binding.target.entityType === "outline_node" && this.outlineRepo) {
+        outlineNodeIds.add(asOutlineNodeId(binding.target.entityId));
       }
+    }
+
+    const outlineNodesById = new Map<string, ResolvedOutlineNodeMeta>();
+    if (this.outlineRepo && outlineNodeIds.size > 0) {
+      const outlineRepo = this.outlineRepo;
+      await Promise.all(
+        [...outlineNodeIds].map(async (nodeId) => {
+          const docId = await outlineRepo.findDocumentIdByNodeId(principal.workspaceId, nodeId);
+          if (!docId) {
+            outlineNodesById.set(nodeId, { docId: null, deleted: true, title: null });
+            return;
+          }
+          const node = await outlineRepo.getOutlineNodeById(docId, nodeId);
+          outlineNodesById.set(nodeId, {
+            docId,
+            deleted: !node || node.deletedAt !== null,
+            title: node?.contentText.trim() || null,
+          });
+          if (!visibleDocsById.has(docId)) missingDocIds.add(docId);
+        }),
+      );
     }
 
     const extraDocsById = new Map<string, DocumentSummary | null>();
@@ -238,7 +289,7 @@ export class InboxFeedService {
 
     const items: InboxFeedItem[] = [];
     for (const binding of eligible) {
-      const meta = await this.resolveWaitingBindingMeta(principal, binding, visibleDocsById, extraDocsById, tasksById, allSpaces);
+      const meta = await this.resolveWaitingBindingMeta(principal, binding, visibleDocsById, extraDocsById, tasksById, outlineNodesById, allSpaces);
       if (!meta) continue;
       const waiting = isBindingWaiting(binding);
       items.push({
@@ -263,55 +314,95 @@ export class InboxFeedService {
     }
 
     const parsedCursor = query.cursor ? decodeCursor(query.cursor) : null;
-    const sqlWindow = computeSqlWindowSize(query.limit, parsedCursor?.offset ?? 0);
+    const pageFetchLimit = query.limit + 1;
+    const nowIso = new Date().toISOString();
+    const nowMs = Date.parse(nowIso);
     const inboxSpaceId = resolveInboxSpaceId(allSpaces);
     const docPushdown = buildEntityScopePushdown(principal, allSpaces, "document");
+    const commentPushdown = buildEntityScopePushdown(principal, allSpaces, "entity_comment");
+    const needTriage = !query.kind || query.kind === "triage";
+    const needAgentUpdate = !query.kind || query.kind === "agent_update";
+    const needCommentReply = !query.kind || query.kind === "comment_reply";
 
-    const [docs, bindings, rawCommentReplies] = await Promise.all([
-      docPushdown.isEmpty
+    const docQueryBase = {
+      inboxSpaceId,
+      spaceIds: docPushdown.filter.spaceIds,
+      allowedEntityTypes: docPushdown.filter.allowedEntityTypes,
+      tagAllowlist: docPushdown.filter.tagAllowlist,
+      includeRead: query.includeRead,
+      nowIso,
+    };
+
+    const [triageDocs, agentDocs, docCounts, bindings, rawCommentReplies, commentCounts] = await Promise.all([
+      docPushdown.isEmpty || !needTriage
         ? Promise.resolve([] as readonly DocumentSummary[])
         : this.documentRepo.listInboxCandidateDocuments(principal.workspaceId, {
-            inboxSpaceId,
-            spaceIds: docPushdown.filter.spaceIds,
-            allowedEntityTypes: docPushdown.filter.allowedEntityTypes,
-            tagAllowlist: docPushdown.filter.tagAllowlist,
-            includeRead: query.includeRead,
-            limit: sqlWindow,
+            ...docQueryBase,
+            stream: "triage",
+            before: resolveDocStreamBeforeCursor(parsedCursor, "triage:"),
+            limit: pageFetchLimit,
           }),
+      docPushdown.isEmpty || !needAgentUpdate
+        ? Promise.resolve([] as readonly DocumentSummary[])
+        : this.documentRepo.listInboxCandidateDocuments(principal.workspaceId, {
+            ...docQueryBase,
+            stream: "agent_update",
+            before: resolveDocStreamBeforeCursor(parsedCursor, "agent_update:"),
+            limit: pageFetchLimit,
+          }),
+      docPushdown.isEmpty
+        ? Promise.resolve({ triage: 0, triageUnread: 0, agentUpdate: 0, agentUpdateUnread: 0 })
+        : this.documentRepo.countInboxCandidateDocuments(principal.workspaceId, docQueryBase),
       this.threadBindingRepo.listThreadBindings(principal.workspaceId),
-      this.entityCommentRepo.listInboxCommentReplies(principal.workspaceId, {
-        spaceIds: filter.spaceIds,
-        allowedEntityTypes: filter.allowedEntityTypes,
-        tagAllowlist: filter.tagAllowlist,
-        limit: sqlWindow,
-      }),
+      commentPushdown.isEmpty || !needCommentReply
+        ? Promise.resolve([] as readonly InboxFeedItem[])
+        : this.entityCommentRepo.listInboxCommentReplies(principal.workspaceId, {
+            ...commentPushdown.filter,
+            includeRead: query.includeRead,
+            before: resolveCommentBeforeCursor(parsedCursor),
+            limit: pageFetchLimit,
+          }),
+      commentPushdown.isEmpty
+        ? Promise.resolve({ total: 0, unread: 0 })
+        : this.entityCommentRepo.countInboxCommentReplies(principal.workspaceId, {
+            ...commentPushdown.filter,
+            includeRead: query.includeRead,
+          }),
     ]);
 
-    const visibleDocsById = new Map<string, DocumentSummary>();
-    for (const doc of docs) {
-      if (evaluateScopeAccess(principal.scope, "read", { entityType: "document", spaceId: doc.spaceId, tags: doc.tags }, allSpaces).allowed) {
-        visibleDocsById.set(doc.id, doc);
-      }
-    }
-
-    const docItems = buildDocumentInboxItems(visibleDocsById.values(), inboxSpaceId, query.includeRead, Date.now());
+    const visibleDocsById = filterAccessibleDocsMap(principal, allSpaces, [triageDocs, agentDocs]);
+    const triageItems = toTriageFeedItems(triageDocs.filter((d) => visibleDocsById.has(d.id)), query.includeRead, nowMs);
+    const agentItems = toAgentUpdateFeedItems(agentDocs.filter((d) => visibleDocsById.has(d.id)), query.includeRead);
     const threadItems = await this.collectThreadWaitingItems(principal, bindings, visibleDocsById, allSpaces, query.includeRead);
-    const commentItems = rawCommentReplies.filter((reply) => query.includeRead || !reply.isRead).sort(compareFeedItemsDesc);
+    const commentItems = [...rawCommentReplies].sort(compareFeedItemsDesc);
 
-    const counts = computeInboxFeedCounts({ docItems, threadItems, commentItems });
+    const counts: InboxFeedCounts = {
+      total: docCounts.triage + docCounts.agentUpdate + threadItems.length + commentCounts.total,
+      unread:
+        docCounts.triageUnread +
+        docCounts.agentUpdateUnread +
+        threadItems.filter((item) => !item.isRead).length +
+        commentCounts.unread,
+      triage: docCounts.triage,
+      agent_update: docCounts.agentUpdate,
+      thread_waiting: threadItems.length,
+      comment_reply: commentCounts.total,
+    };
+
     const streams = query.kind
       ? [
-          query.kind === "thread_waiting"
-            ? threadItems
-            : query.kind === "comment_reply"
-              ? commentItems
-              : docItems.filter((item) => item.kind === query.kind),
+          query.kind === "triage"
+            ? triageItems
+            : query.kind === "agent_update"
+              ? agentItems
+              : query.kind === "thread_waiting"
+                ? threadItems
+                : commentItems,
         ]
-      : [docItems, threadItems, commentItems];
+      : [triageItems, agentItems, threadItems, commentItems];
 
     const { items, hasMore } = mergeSortedStreamsPage(streams, parsedCursor, query.limit);
     const lastItem = items.at(-1);
-    const nextOffset = (parsedCursor?.offset ?? 0) + items.length;
-    return { items, nextCursor: hasMore && lastItem ? encodeCursor(lastItem, nextOffset) : null, counts };
+    return { items, nextCursor: hasMore && lastItem ? encodeCursor(lastItem) : null, counts };
   }
 }

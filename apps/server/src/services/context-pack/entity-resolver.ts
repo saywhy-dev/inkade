@@ -4,8 +4,10 @@ import {
   asProjectId,
   asTaskId,
   evaluateScopeAccess,
+  isContextPackTrustAllowed,
   isSystemInternalDocument,
   type ContentTrustTier,
+  type ContextPackRules,
   type DocumentRecord,
   type EntityCommentRecord,
   type EntityRef,
@@ -18,6 +20,7 @@ import {
 import type { AssembleContextPackCandidate } from "../../lib/context-pack-assembler.ts";
 import { deriveDocumentTrustTier } from "../../lib/trust.ts";
 import type { Principal } from "../../types.ts";
+import { hasScopeAccess } from "../scope-guard.ts";
 import type { ContextPackServiceDeps } from "./types.ts";
 
 export interface ResolvedEntityPayload {
@@ -35,29 +38,53 @@ export interface ResolvedEntityPayload {
   readonly isSystem: boolean;
 }
 
+async function renderSummaryComments(
+  deps: ContextPackServiceDeps,
+  principal: Principal,
+  doc: DocumentRecord,
+  allSpaces: readonly Space[],
+  rules: Pick<ContextPackRules, "allowedTrustTiers">,
+): Promise<readonly string[]> {
+  if (!deps.entityCommentRepo) return [];
+  const canReadComments = hasScopeAccess(
+    principal.scope,
+    "read",
+    { entityType: "entity_comment", spaceId: doc.spaceId, tags: doc.tags },
+    allSpaces,
+  );
+  if (!canReadComments) return [];
+  const comments = await deps.entityCommentRepo.listCommentsByTarget(principal.workspaceId, {
+    entityType: "document",
+    entityId: doc.id,
+  });
+  const allowed = comments
+    .filter(
+      (c) =>
+        c.deletedAt === null &&
+        isContextPackTrustAllowed(c.trustTier ?? "collaborator_input", rules),
+    )
+    .slice(0, 6);
+  if (allowed.length === 0) return [];
+  return [
+    "### Comments",
+    ...allowed.map((c) => `- ${c.authorName}: ${c.bodyMarkdown.trim().slice(0, 240)}`),
+  ];
+}
+
 export async function renderDocumentBody(
   deps: ContextPackServiceDeps,
-  workspaceId: Principal["workspaceId"],
+  principal: Principal,
   doc: DocumentRecord,
   summaryOnly: boolean,
+  allSpaces: readonly Space[],
+  rules: Pick<ContextPackRules, "allowedTrustTiers">,
 ): Promise<string> {
   if (summaryOnly) {
     const parts: string[] = [];
     const excerpt = (doc.excerpt || doc.contentText.slice(0, 320)).trim();
     if (excerpt) parts.push(excerpt);
-    if (deps.entityCommentRepo) {
-      const comments = await deps.entityCommentRepo.listCommentsByTarget(workspaceId, {
-        entityType: "document",
-        entityId: doc.id,
-      });
-      const active = comments.filter((c) => c.deletedAt === null).slice(0, 6);
-      if (active.length > 0) {
-        parts.push(
-          "### Comments",
-          ...active.map((c) => `- ${c.authorName}: ${c.bodyMarkdown.trim().slice(0, 240)}`),
-        );
-      }
-    }
+    const commentLines = await renderSummaryComments(deps, principal, doc, allSpaces, rules);
+    parts.push(...commentLines);
     return parts.join("\n\n") || doc.title;
   }
 
@@ -117,6 +144,7 @@ async function resolveAuthorizedDocument(
   entityId: string,
   allSpaces: readonly Space[],
   summaryOnly: boolean,
+  rules: Pick<ContextPackRules, "allowedTrustTiers">,
 ): Promise<ResolvedEntityPayload | null> {
   const doc = await deps.documentRepo.getDocumentById(principal.workspaceId, asDocumentId(entityId));
   if (!doc || doc.trashedAt !== null) return null;
@@ -133,7 +161,7 @@ async function resolveAuthorizedDocument(
     pinned: doc.pinned,
     trustTier: doc.trustTier ?? deriveDocumentTrustTier(doc),
     sourceMeta: doc.sourceMeta,
-    bodyText: await renderDocumentBody(deps, principal.workspaceId, doc, summaryOnly),
+    bodyText: await renderDocumentBody(deps, principal, doc, summaryOnly, allSpaces, rules),
     trashed: doc.trashedAt !== null,
     isSystem: isSystemInternalDocument(doc),
   };
@@ -228,10 +256,11 @@ export async function resolveAuthorizedEntity(
   ref: EntityRef,
   allSpaces: readonly Space[],
   summaryOnly: boolean,
+  rules: Pick<ContextPackRules, "allowedTrustTiers">,
 ): Promise<ResolvedEntityPayload | null> {
   switch (ref.entityType) {
     case "document":
-      return resolveAuthorizedDocument(deps, principal, ref.entityId, allSpaces, summaryOnly);
+      return resolveAuthorizedDocument(deps, principal, ref.entityId, allSpaces, summaryOnly, rules);
     case "task":
       return resolveAuthorizedTask(deps, principal, ref.entityId, allSpaces, summaryOnly);
     case "project":

@@ -205,4 +205,108 @@ describe("SZ-16 server-side filter pushdown, pagination, and binding titles", ()
     expect(bindings[0]?.target).toEqual({ entityType: "document", entityId: boundDoc.id });
     expect(bindings[0]?.targetTitle).toBe("Bound Early Document Beyond 300");
   });
+
+  async function seedInboxFeedOracleFixture(
+    adminSdk: ReturnType<typeof createInkadeClient>,
+    instance: Awaited<ReturnType<typeof startTestServer>>["instance"],
+  ) {
+    const researchDoc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Comment Feed Target",
+      contentMarkdown: "Discussion target",
+    });
+    const openComment = await adminSdk.comments.create({
+      targetType: "document",
+      targetId: researchDoc.id,
+      anchorKind: "entity",
+      bodyMarkdown: "Open reply visible only with entity_comment scope",
+    });
+    const trashedOutline = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Trashed Outline Binding Target",
+      contentMarkdown: "",
+    });
+    const outlineNode = await instance.repos.outline.createOutlineNode(DEFAULT_WORKSPACE_ID, {
+      documentId: trashedOutline.id,
+      parentNodeId: null,
+      contentMarkdown: "Pending outline bullet",
+    });
+    await adminSdk.threadBindings.upsert({
+      target: { entityType: "outline_node", entityId: outlineNode.id },
+      adeKind: "codex",
+      externalThreadId: "thr_trashed_outline_node",
+      title: "Should vanish when outline doc is trashed",
+      status: "waiting_input",
+    });
+    await adminSdk.documents.trash(trashedOutline.id);
+    await seedDocumentsBatch(
+      instance,
+      Array.from({ length: 462 }, (_, idx) => ({
+        spaceId: DEFAULT_SPACE_IDS.inbox,
+        kind: "article" as const,
+        title: `Inbox Item ${String(idx).padStart(3, "0")}`,
+        contentMarkdown: `Inbox body ${idx}`,
+      })),
+    );
+    return { openComment, outlineNode };
+  }
+
+  test("P1-7 & P1-8: inbox feed isolates comment_reply by entityType, filters trashed outline_node threads, and paginates 462+ triage docs via keyset", async () => {
+    const { baseUrl, instance } = await startTestServer({
+      prefix: "inkade-p1-7-p1-8-inbox-",
+      localAutoAuth: true,
+    });
+    const adminSdk = createInkadeClient({ baseUrl });
+    const { openComment, outlineNode } = await seedInboxFeedOracleFixture(adminSdk, instance);
+
+    const { rawToken: docOnlyTok } = await adminSdk.tokens.create({
+      name: "p1-7-doc-only",
+      scope: {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.inbox, DEFAULT_SPACE_IDS.research],
+        allowedEntityTypes: ["document"],
+      },
+    });
+    const docOnlySdk = createInkadeClient({ baseUrl, token: docOnlyTok });
+    const initialFeed = await docOnlySdk.inbox.feed({ limit: 50 });
+    expect(initialFeed.counts.comment_reply).toBe(0);
+    expect(initialFeed.counts.triage).toBeGreaterThanOrEqual(462);
+    expect(initialFeed.items.some((item) => item.kind === "comment_reply")).toBe(false);
+    expect(
+      initialFeed.items.some(
+        (item) => item.kind === "thread_waiting" && item.target.entityId === outlineNode.id,
+      ),
+    ).toBe(false);
+
+    const collectedIds = new Set<string>();
+    let cursor: string | undefined;
+    for (let page = 0; page < 10; page += 1) {
+      const res = await docOnlySdk.inbox.feed({ kind: "triage", limit: 100, cursor });
+      for (const item of res.items) {
+        expect(collectedIds.has(item.id)).toBe(false);
+        collectedIds.add(item.id);
+      }
+      if (!res.nextCursor) break;
+      cursor = res.nextCursor;
+    }
+    expect(collectedIds.size).toBe(462);
+
+    const { rawToken: commentOnlyTok } = await adminSdk.tokens.create({
+      name: "p1-7-comment-only",
+      scope: {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        allowedEntityTypes: ["entity_comment"],
+      },
+    });
+    const commentOnlySdk = createInkadeClient({ baseUrl, token: commentOnlyTok });
+    const comments = await commentOnlySdk.comments.list({ spaceId: DEFAULT_SPACE_IDS.research });
+    expect(comments.some((c) => c.id === openComment.id)).toBe(true);
+    const commentFeed = await commentOnlySdk.inbox.feed({ limit: 50 });
+    expect(commentFeed.items.some((item) => item.kind === "comment_reply" && item.commentId === openComment.id)).toBe(
+      true,
+    );
+  });
 });

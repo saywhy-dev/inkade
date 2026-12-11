@@ -15,16 +15,24 @@ import {
   type SyncMutationOp,
 } from "@inkade/core";
 import type { Principal } from "../../types.ts";
+import {
+  assertCanBindExistingAttachment,
+  purgeDocumentAttachmentFts,
+} from "../attachment-service.ts";
 import { authorizePolymorphicEntity } from "../entity-target-auth.ts";
 import {
   assertAdminPrincipal,
   assertNonEmptyWritePrincipal,
   assertScope,
   getAllWorkspaceSpaces,
+  hasScopeAccess,
   loadAuthorizedProject,
 } from "../scope-guard.ts";
 import { handleCommentLinkSyncOp } from "./sync-push-comments-links.ts";
-import { assertSyncDeterministicId } from "./sync-push-document-helpers.ts";
+import {
+  assertSyncDeterministicId,
+  assertVisibleThenScope,
+} from "./sync-push-document-helpers.ts";
 import type { SyncEntityHandlerDeps, SyncOpHandledResult } from "./sync-push-entity-types.ts";
 
 export type SyncEntityKernelOp = Extract<
@@ -73,11 +81,21 @@ async function authorizeSchemaWriteScope(
     return null;
   }
   if (scopeType === "space") {
-    if (!scopeId || !allSpaces.some((s) => s.id === scopeId)) {
+    if (
+      !scopeId ||
+      !allSpaces.some((s) => s.id === scopeId) ||
+      !hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: asSpaceId(scopeId) }, allSpaces)
+    ) {
       throw new InkadeError("NOT_FOUND", `Space "${scopeId ?? ""}" not found`);
     }
     const spaceId = asSpaceId(scopeId);
-    assertScope(principal.scope, "write", { entityType: "entity_property_schema", spaceId }, allSpaces);
+    assertVisibleThenScope(
+      principal,
+      "write",
+      { entityType: "entity_property_schema", spaceId },
+      allSpaces,
+      "Property schema not found",
+    );
     return spaceId;
   }
   if (!scopeId) throw new InkadeError("VALIDATION_ERROR", "project property schema requires scopeId");
@@ -88,11 +106,12 @@ async function authorizeSchemaWriteScope(
     "write",
     { allSpaces },
   );
-  assertScope(
-    principal.scope,
+  assertVisibleThenScope(
+    principal,
     "write",
     { entityType: "entity_property_schema", spaceId: project.spaceId },
     allSpaces,
+    "Property schema not found",
   );
   return project.spaceId;
 }
@@ -129,11 +148,12 @@ async function handleTagAttachOrDetach(
 
   detachEntityTagInputSchema.parse({ entityType: op.targetType, entityId: op.targetId, tagKey });
   const target = await authorizePolymorphicEntity(deps, principal, op.targetType, op.targetId, "write", "tags");
-  assertScope(
-    principal.scope,
+  assertVisibleThenScope(
+    principal,
     "write",
     { entityType: "entity_tag", spaceId: target.spaceId, tags: target.tags },
     target.allSpaces,
+    `Tag binding not found on ${op.targetId}`,
   );
   const detached = await deps.entityTagRepo.detachTag(
     wsId,
@@ -163,15 +183,22 @@ async function handleAttachmentEntityBinding(
       entityId: op.targetId,
       role: op.role,
     });
-    const attachment = await deps.attachmentRepo.getAttachmentById(wsId, op.attachmentId);
-    if (!attachment) throw new InkadeError("NOT_FOUND", `Attachment "${op.attachmentId}" not found`);
     const target = await authorizePolymorphicEntity(deps, principal, parsed.entityType, parsed.entityId, "write", "attachments");
+    assertScope(
+      principal.scope,
+      "write",
+      { entityType: "attachment_meta", spaceId: target.spaceId, tags: target.tags },
+      target.allSpaces,
+    );
     assertScope(
       principal.scope,
       "write",
       { entityType: "entity_attachment", spaceId: target.spaceId, tags: target.tags },
       target.allSpaces,
     );
+    const attachment = await deps.attachmentRepo.getAttachmentById(wsId, op.attachmentId);
+    if (!attachment) throw new InkadeError("NOT_FOUND", `Attachment "${op.attachmentId}" not found`);
+    await assertCanBindExistingAttachment(deps, principal, op.attachmentId, target.allSpaces);
     const bound = await deps.entityAttachmentRepo.bindEntityAttachment(wsId, {
       id: op.entityId,
       spaceId: target.spaceId,
@@ -186,6 +213,12 @@ async function handleAttachmentEntityBinding(
   const target = await authorizePolymorphicEntity(deps, principal, op.targetType, op.targetId, "write", "attachments");
   assertScope(
     principal.scope,
+    "write",
+    { entityType: "attachment_meta", spaceId: target.spaceId, tags: target.tags },
+    target.allSpaces,
+  );
+  assertScope(
+    principal.scope,
     "soft_delete",
     { entityType: "entity_attachment", spaceId: target.spaceId, tags: target.tags },
     target.allSpaces,
@@ -195,6 +228,13 @@ async function handleAttachmentEntityBinding(
     op.attachmentId,
     { entityType: op.targetType, entityId: op.targetId },
   );
+  if (op.targetType === "document") {
+    if (deps.searchFtsRepo) {
+      await purgeDocumentAttachmentFts(deps, wsId, op.attachmentId, op.targetType, op.targetId);
+    } else if (deps.onAttachmentUnbound) {
+      await deps.onAttachmentUnbound(wsId, op.attachmentId, op.targetType, op.targetId);
+    }
+  }
   return { status: "applied", canonicalEntityId: removed[0]?.id ?? op.entityId, mutated: removed.length > 0 };
 }
 
