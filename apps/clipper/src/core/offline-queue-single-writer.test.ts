@@ -222,5 +222,57 @@ describe("@inkade/clipper offline queue single-writer & overflow recovery", () =
     const request = toOfflineEnqueueRequest({ ...clipPayload(5), error }, "2026-12-01T00:00:00.000Z");
     expect(request.syncMeta).toMatchObject({ mutationId: "mut_1", entityId: "doc_1" });
     expect(request.initialError).toMatchObject({ message: "Failed to fetch" });
+
+    const explicitErr = {
+      kind: "network" as const,
+      retryable: true,
+      message: "Custom initial error",
+      at: "2026-12-01T00:00:00.000Z",
+    };
+    const explicitReq = toOfflineEnqueueRequest({
+      ...clipPayload(6),
+      initialError: explicitErr,
+    });
+    expect(explicitReq.initialError).toEqual(explicitErr);
+    expect("syncMeta" in explicitReq).toBe(false);
+  });
+
+  test("background enqueue propagates worker errors and flush forwards optional counters accurately", async () => {
+    webExt.restore();
+    webExt = installWebExtMock({
+      runtimeSendMessage: () => Promise.resolve({ ok: false, error: "Storage locked" }),
+    });
+    const lockedErr = await enqueueOfflineActionViaBackground(clipPayload(7)).then(
+      () => null,
+      (err: unknown) => (err instanceof Error ? err.message : String(err)),
+    );
+    expect(lockedErr).toBe("Storage locked");
+
+    webExt.restore();
+    webExt = installWebExtMock({
+      runtimeSendMessage: () => Promise.resolve({ ok: false }),
+    });
+    const fallbackErr = await enqueueOfflineActionViaBackground(clipPayload(8)).then(
+      () => null,
+      (err: unknown) => (err instanceof Error ? err.message : String(err)),
+    );
+    expect(fallbackErr).toBe("Failed to enqueue offline action");
+
+    webExt.restore();
+    webExt = installWebExtMock({
+      runtimeSendMessage: () =>
+        Promise.resolve({ ok: true, synced: 1, remaining: 2, deadLetterCount: 1 }),
+    });
+    const withDeadLetter = await flushOfflineQueueViaBackground({} as never);
+    expect(withDeadLetter.deadLetterCount).toBe(1);
+    expect("lastError" in withDeadLetter).toBe(false);
+
+    webExt.restore();
+    webExt = installWebExtMock({
+      runtimeSendMessage: () => Promise.resolve({ ok: true, synced: 1, remaining: 0 }),
+    });
+    const cleanFlush = await flushOfflineQueueViaBackground({} as never);
+    expect("deadLetterCount" in cleanFlush).toBe(false);
+    expect("lastError" in cleanFlush).toBe(false);
   });
 });

@@ -234,6 +234,20 @@ describe("packages/core sync deterministic IDs & hashing", () => {
     expect(computeScopeHash({ ...s1, allowedEntityTypes: undefined })).not.toBe(
       computeScopeHash({ ...s1, allowedEntityTypes: ["task"] }),
     );
+    expect(
+      computeScopeHash({ ...s1, allowedTrustTiers: ["untrusted_external", "owner_authored"] }),
+    ).toBe(
+      computeScopeHash({
+        ...s1,
+        allowedTrustTiers: ["owner_authored", "untrusted_external", "owner_authored"],
+      }),
+    );
+    expect(computeScopeHash({ ...s1, allowedTrustTiers: undefined })).not.toBe(
+      computeScopeHash({ ...s1, allowedTrustTiers: ["owner_authored"] }),
+    );
+    expect(computeScopeHash({ ...s1, allowedTrustTiers: ["owner_authored"] })).not.toBe(
+      computeScopeHash({ ...s1, allowedTrustTiers: ["untrusted_external"] }),
+    );
     expect(computeSyncNamespaceId("https://Notes.Example.com/", "ws_default", "usr_1")).toBe(
       computeSyncNamespaceId("https://notes.example.com", "ws_default", "usr_1"),
     );

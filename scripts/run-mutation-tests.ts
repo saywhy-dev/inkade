@@ -232,6 +232,7 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
     file: "apps/clipper/src/core/offline-queue.ts",
     tests: [
       "apps/clipper/src/core/offline-queue.test.ts",
+      "apps/clipper/src/core/offline-queue-single-writer.test.ts",
       "apps/clipper/src/core/clip-sync-protocol.test.ts",
       "apps/clipper/src/core/offline-fallback.test.ts",
     ],
@@ -339,6 +340,7 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
     file: "apps/server/src/services/scope-guard.ts",
     tests: [
       "apps/server/src/security/multi-tenant-scope-hardening.test.ts",
+      "apps/server/src/security/p1-07-token-trust-scope.test.ts",
       "apps/server/src/permission-matrix.test.ts",
       "apps/server/src/server.test.ts",
     ],
