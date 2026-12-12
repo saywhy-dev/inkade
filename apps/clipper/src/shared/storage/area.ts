@@ -4,6 +4,11 @@ export const CLIPPER_STORAGE_KEY = "inkade:clipper:settings";
 export const CLIPPER_LOCAL_SECRETS_KEY = "inkade:clipper:local-secrets";
 export const CLIPPER_TEMPLATES_KEY = "inkade:clipper:templates";
 export const CLIPPER_OFFLINE_QUEUE_KEY = "inkade:clipper:offline-queue";
+/**
+ * Monotonically increasing revision of the offline queue / connection scope, advanced by the
+ * background single writer on every queue or scope write. UI surfaces order snapshots by it.
+ */
+export const CLIPPER_OFFLINE_QUEUE_REVISION_KEY = "inkade:clipper:offline-queue-revision";
 export const CLIPPER_PENDING_PAIRING_KEY = "inkade:clipper:pending-pairing";
 export const CLIPPER_TAG_CACHE_KEY = "inkade:clipper:tag-cache";
 export const CLIPPER_POPUP_DRAFT_KEY = "inkade:clipper:popup-draft";

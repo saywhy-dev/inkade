@@ -1,5 +1,5 @@
 import { type InkadeClient } from "@inkade/sdk";
-import { loadOfflineQueueItems, saveOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
+import { loadOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
 import type { ClipperOfflineQueueItem, ClipperOfflineQueueItemStatus } from "../../shared/storage/types.ts";
 import { formatErrorMessage } from "../../shared/webext.ts";
 import { executeOfflineQueueItem } from "../offline-action-registry.ts";
@@ -18,6 +18,7 @@ import {
 import { hasSyncPushSupport } from "../sync-protocol.ts";
 import { clipperQueueItemPartitionKey, isSyncPushBatchEligible } from "./replay-shared.ts";
 import { flushSyncEligibleRun } from "./flush.ts";
+import { commitClipperQueueItemsLocked } from "./snapshot.ts";
 import {
   isForeignScopeQueueItem,
   resolveClientFlushScopeKey,
@@ -78,7 +79,8 @@ export async function retryOfflineQueueItem(
       }
     }
 
-    const summary = await finalizeQueueSave(items, next, await saveOfflineQueueItems(next));
+    const { save } = await commitClipperQueueItemsLocked(next);
+    const summary = finalizeQueueSave(items, next, save);
     const combinedErr = combineQueueErrors(errMsg, summary.storageError);
     return {
       synced: summary.saved && synced,
@@ -215,7 +217,8 @@ export async function flushOfflineQueue(
     }
 
     const capped = capClipperQueueItems(remaining, maxDeadLetterItems);
-    const summary = await finalizeQueueSave(items, capped, await saveOfflineQueueItems(capped));
+    const { save } = await commitClipperQueueItemsLocked(capped);
+    const summary = finalizeQueueSave(items, capped, save);
     const combinedErr = combineQueueErrors(lastError, summary.storageError);
     return {
       synced,

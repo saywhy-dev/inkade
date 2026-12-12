@@ -15,7 +15,6 @@ import {
 } from "../../core/connection.ts";
 import { commentsToTemplateHighlights } from "../../shared/comment-helpers.ts";
 import { CLIPPER_MESSAGES } from "../../shared/runtime-protocol.ts";
-import { loadOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
 import { loadPopupDraft } from "../../shared/storage/popup-draft.ts";
 import { loadClipperSettings, parseTagsCsv } from "../../shared/storage/settings.ts";
 import {
@@ -43,7 +42,9 @@ export function usePopupBootAndDraft() {
   const settingsLoaded = useClipperSettingsStore((s) => s.settingsLoaded);
   const setSettings = useClipperSettingsStore((s) => s.setSettings);
   const setSettingsLoaded = useClipperSettingsStore((s) => s.setSettingsLoaded);
-  const setOfflineQueueSnapshot = useClipperSettingsStore((s) => s.setOfflineQueueSnapshot);
+  const refreshOfflineQueueSnapshot = useClipperSettingsStore(
+    (s) => s.refreshOfflineQueueSnapshot,
+  );
 
   const store = usePopupStore();
   const { patch } = store;
@@ -203,16 +204,16 @@ export function usePopupBootAndDraft() {
 
   useEffect(() => {
     void (async () => {
-      const [loaded, storedTemplates, queue, cachedTags] = await Promise.all([
+      const [loaded, storedTemplates, cachedTags] = await Promise.all([
         loadClipperSettings(),
         loadStoredClipperTemplates(),
-        loadOfflineQueueItems(),
         loadCachedWorkspaceTags(),
       ]);
       setSettings(loaded);
       setLocale(loaded.locale);
       setSettingsLoaded(true);
-      setOfflineQueueSnapshot(queue);
+      // The badge is a pure projection of the background's authoritative queue snapshot.
+      await refreshOfflineQueueSnapshot();
       const catalog = storedTemplates?.length ? storedTemplates : BUILTIN_CLIPPER_TEMPLATES;
       patch({
         spaceId: loaded.defaultSpaceId,
@@ -262,7 +263,15 @@ export function usePopupBootAndDraft() {
         }
       }
     })();
-  }, [connectToServer, extractFromTab, patch, setLocale, setOfflineQueueSnapshot, setSettings, setSettingsLoaded]);
+  }, [
+    connectToServer,
+    extractFromTab,
+    patch,
+    refreshOfflineQueueSnapshot,
+    setLocale,
+    setSettings,
+    setSettingsLoaded,
+  ]);
 
   const markUserEdited = useCallback(() => {
     userEditedFormRef.current = true;

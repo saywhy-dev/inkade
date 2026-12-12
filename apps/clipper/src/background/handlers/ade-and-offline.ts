@@ -1,6 +1,7 @@
 import { asDocumentId, formatHostDisplayName } from "@inkade/core";
 import { t } from "@inkade/i18n/clipper";
 import { createClipperSdkClient } from "../../core/connection.ts";
+import { readClipperQueueSnapshot } from "../../core/connection-gate.ts";
 import { flushOfflineQueue } from "../../core/offline-queue.ts";
 import type { EnqueueOfflineActionInput } from "../../core/offline-queue/types.ts";
 import { enqueueOfflineAction } from "../../core/offline-queue/storage.ts";
@@ -92,8 +93,11 @@ export function handleEnqueueOfflineActionMessage(
         initialError: msg.initialError,
         ...(msg.syncMeta ? { syncMeta: msg.syncMeta } : {}),
       } as EnqueueOfflineActionInput);
+      // The acknowledgement ships the authoritative, scope-filtered snapshot so the requesting
+      // surface never derives the badge itself (P2-23).
+      const snapshot = await readClipperQueueSnapshot();
       broadcastClipperStateChanged({ reason: "offline-queued" });
-      sendResponse({ ok: true });
+      sendResponse({ ok: true, snapshot });
     } catch (err) {
       sendResponse({ ok: false, error: formatErrorMessage(err) });
     }
@@ -111,8 +115,9 @@ export function handleFlushOfflineQueueMessage(sendResponse: SendRuntimeResponse
       }
       const client = createClipperSdkClient(settings);
       const res = await flushOfflineQueue(client);
+      const snapshot = await readClipperQueueSnapshot();
       broadcastClipperStateChanged({ reason: "offline-flushed" });
-      sendResponse({ ok: true, ...res });
+      sendResponse({ ok: true, ...res, snapshot });
     } catch (err) {
       sendResponse({ ok: false, error: formatErrorMessage(err) });
     }

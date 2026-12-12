@@ -17,7 +17,12 @@ export function useFlushOfflineQueue(
 ): () => Promise<void> {
   const { t } = useInkadeTranslation();
   const settings = useClipperSettingsStore((s) => s.settings);
-  const refreshOfflineCount = useClipperSettingsStore((s) => s.refreshOfflineCount);
+  const applyOfflineQueueSnapshotAck = useClipperSettingsStore(
+    (s) => s.applyOfflineQueueSnapshotAck,
+  );
+  const refreshOfflineQueueSnapshot = useClipperSettingsStore(
+    (s) => s.refreshOfflineQueueSnapshot,
+  );
   const { serverUrl, token } = settings;
 
   return useCallback(async () => {
@@ -27,7 +32,12 @@ export function useFlushOfflineQueue(
       // Flush through the background worker so this realm never writes a queue snapshot over an
       // enqueue that just landed in the single-writer worker.
       const res = await flushOfflineQueueViaBackground(createClipperSdkClient(settings));
-      await refreshOfflineCount();
+      // Project the authoritative post-flush snapshot instead of recomputing a count locally.
+      if (res.snapshot) {
+        applyOfflineQueueSnapshotAck(res.snapshot);
+      } else {
+        await refreshOfflineQueueSnapshot();
+      }
       const text = t("clipper.offlineQueueFlushed", {
         synced: res.synced,
         remaining: res.remaining,
@@ -38,5 +48,13 @@ export function useFlushOfflineQueue(
     } finally {
       patch({ flushingOffline: false });
     }
-  }, [patch, refreshOfflineCount, serverUrl, settings, t, token]);
+  }, [
+    applyOfflineQueueSnapshotAck,
+    patch,
+    refreshOfflineQueueSnapshot,
+    serverUrl,
+    settings,
+    t,
+    token,
+  ]);
 }

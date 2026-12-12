@@ -1,7 +1,4 @@
-import {
-  applyClipperConnectionChange,
-  readClipperQueueSnapshot,
-} from "../../core/connection-gate.ts";
+import { applyClipperConnectionChange, readClipperQueueSnapshot } from "../../core/connection-gate.ts";
 import type {
   CLIPPER_MESSAGES,
   ClipperBackgroundMessage,
@@ -30,10 +27,15 @@ export function handleConnectionChangeMessage(
         token: msg.token,
         ...(msg.disposition === undefined ? {} : { disposition: msg.disposition }),
       });
-      if (result.ok && (result.status === "applied" || result.status === "unchanged")) {
+      if (!result.ok) {
+        sendResponse(result);
+        return;
+      }
+      const snapshot = await readClipperQueueSnapshot();
+      if (result.status === "applied" || result.status === "unchanged") {
         broadcastClipperStateChanged({ reason: "connection-changed" });
       }
-      sendResponse(result);
+      sendResponse({ ...result, snapshot });
     } catch (err) {
       sendResponse({ ok: false, error: formatErrorMessage(err) });
     }
@@ -42,8 +44,9 @@ export function handleConnectionChangeMessage(
 }
 
 /**
- * Read-only queue projection for UI surfaces. Routed through the background so later features
- * (Batch 3 / P2-23 snapshot projections) reuse one consistent, scope-filtered view.
+ * Read-only queue projection for UI surfaces. Routed through the background single writer so every
+ * surface projects the same revisioned, scope-filtered snapshot (P2-23) instead of reading the raw
+ * queue key.
  */
 export function handleOfflineQueueSnapshotMessage(sendResponse: SendRuntimeResponse): boolean {
   void (async () => {

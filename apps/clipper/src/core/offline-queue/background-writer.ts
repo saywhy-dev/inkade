@@ -6,10 +6,16 @@ import { buildInitialQueueError, type OfflineFlushResult } from "../offline-queu
 import { consumeAttemptedSyncMeta } from "../sync-protocol.ts";
 import { enqueueOfflineAction } from "./storage.ts";
 import { flushOfflineQueue } from "./flush-runner.ts";
+import {
+  type ClipperQueueSnapshot,
+  parseClipperQueueSnapshot,
+  readClipperQueueSnapshot,
+} from "./snapshot.ts";
 
 interface BackgroundQueueAck {
   readonly ok: boolean;
   readonly error?: string | undefined;
+  readonly snapshot?: unknown;
 }
 
 interface BackgroundFlushAck extends BackgroundQueueAck {
@@ -17,6 +23,11 @@ interface BackgroundFlushAck extends BackgroundQueueAck {
   readonly remaining?: number | undefined;
   readonly deadLetterCount?: number | undefined;
   readonly lastError?: string | undefined;
+}
+
+/** Flush result plus the authoritative post-flush queue snapshot the requesting surface projects. */
+export interface BackgroundFlushResult extends OfflineFlushResult {
+  readonly snapshot: ClipperQueueSnapshot | null;
 }
 
 /**
@@ -63,10 +74,13 @@ async function sendBackgroundMessage<Res>(message: unknown): Promise<Res | null>
  * realm-local promise chain, so a background flush snapshot could overwrite an item a popup had
  * just enqueued and the captured clip vanished. Routing the enqueue through one worker removes
  * the interleaving. The local writer is only used when no background runtime is reachable.
+ *
+ * Resolves with the authoritative post-enqueue queue snapshot (P2-23): surfaces project it instead
+ * of adding one to their own counter.
  */
 export async function enqueueOfflineActionViaBackground(
   input: EnqueueOfflineActionInput,
-): Promise<void> {
+): Promise<ClipperQueueSnapshot | null> {
   const request = toOfflineEnqueueRequest(input);
   const ack = await sendBackgroundMessage<BackgroundQueueAck>({
     type: CLIPPER_MESSAGES.enqueueOfflineAction,
@@ -74,13 +88,14 @@ export async function enqueueOfflineActionViaBackground(
   });
   if (ack) {
     if (ack.ok !== true) throw new Error(ack.error || "Failed to enqueue offline action");
-    return;
+    return parseClipperQueueSnapshot(ack.snapshot);
   }
   await enqueueOfflineAction({
     ...input,
     initialError: request.initialError,
     ...(request.syncMeta ? { syncMeta: request.syncMeta } : {}),
   });
+  return readClipperQueueSnapshot();
 }
 
 /**
@@ -89,7 +104,7 @@ export async function enqueueOfflineActionViaBackground(
  */
 export async function flushOfflineQueueViaBackground(
   client: InkadeClient,
-): Promise<OfflineFlushResult> {
+): Promise<BackgroundFlushResult> {
   const ack = await sendBackgroundMessage<BackgroundFlushAck>({
     type: CLIPPER_MESSAGES.flushOfflineQueue,
   });
@@ -99,7 +114,9 @@ export async function flushOfflineQueueViaBackground(
       remaining: ack.remaining ?? 0,
       ...(ack.deadLetterCount === undefined ? {} : { deadLetterCount: ack.deadLetterCount }),
       ...(ack.lastError === undefined ? {} : { lastError: ack.lastError }),
+      snapshot: parseClipperQueueSnapshot(ack.snapshot),
     };
   }
-  return flushOfflineQueue(client);
+  const result = await flushOfflineQueue(client);
+  return { ...result, snapshot: await readClipperQueueSnapshot() };
 }

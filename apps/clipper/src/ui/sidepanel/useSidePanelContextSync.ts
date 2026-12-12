@@ -8,7 +8,6 @@ import {
   resolveClipperConnection,
 } from "../../core/connection.ts";
 import { CLIPPER_MESSAGES } from "../../shared/runtime-protocol.ts";
-import { loadOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
 import { loadAdeDraft } from "../../shared/storage/popup-draft.ts";
 import { loadClipperSettings } from "../../shared/storage/settings.ts";
 import {
@@ -35,7 +34,9 @@ export function useSidePanelContextSync(
   const { setLocale } = useInkadeLocale();
   const setSettings = useClipperSettingsStore((s) => s.setSettings);
   const setSettingsLoaded = useClipperSettingsStore((s) => s.setSettingsLoaded);
-  const setOfflineQueueSnapshot = useClipperSettingsStore((s) => s.setOfflineQueueSnapshot);
+  const refreshOfflineQueueSnapshot = useClipperSettingsStore(
+    (s) => s.refreshOfflineQueueSnapshot,
+  );
   const patch = useSidePanelStore((s) => s.patch);
 
   const activeTabIdRef = useRef<number | null>(null);
@@ -50,12 +51,12 @@ export function useSidePanelContextSync(
         setLocale(cfg.locale);
         setSettingsLoaded(true);
 
-        const [queue, storedTemplates, cachedTags] = await Promise.all([
-          loadOfflineQueueItems(),
+        const [storedTemplates, cachedTags] = await Promise.all([
           loadStoredClipperTemplates(),
           loadCachedWorkspaceTags(),
         ]);
-        setOfflineQueueSnapshot(queue);
+        // The badge is a pure projection of the background's authoritative queue snapshot.
+        await refreshOfflineQueueSnapshot();
         if (cachedTags?.tags && useSidePanelStore.getState().tagSuggestions.length === 0) {
           patch({ tagSuggestions: cachedTags.tags });
         }
@@ -200,8 +201,8 @@ export function useSidePanelContextSync(
       dirtyNoteIdsRef,
       flushPendingNotesRef,
       patch,
+      refreshOfflineQueueSnapshot,
       setLocale,
-      setOfflineQueueSnapshot,
       setSettings,
       setSettingsLoaded,
     ],

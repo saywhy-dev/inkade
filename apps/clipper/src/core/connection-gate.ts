@@ -1,6 +1,5 @@
 import type { ClipperSettings } from "../shared/storage/types.ts";
 import { formatErrorMessage } from "../shared/webext.ts";
-import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
 import {
   type ClipperVerifiedIdentity,
   hasClipperWritePermission,
@@ -13,7 +12,6 @@ import {
   CLIPPER_UNCONFIGURED_SCOPE_KEY,
   computeClipperConnectionScopeKey,
   isClipperConnectionConfigured,
-  loadActiveClipperScopeKey,
   resolveClipperConnectionScopeKey,
 } from "../shared/storage/scope.ts";
 import {
@@ -23,8 +21,8 @@ import {
   normalizeServerUrl,
   persistClipperSettings,
 } from "../shared/storage/settings.ts";
-import type { ClipperOfflineQueueItem } from "../shared/storage/types.ts";
 import { createClipperSdkClient } from "./connection.ts";
+import { bumpClipperQueueRevision } from "./offline-queue/snapshot.ts";
 import { withOfflineQueueLock } from "./offline-queue/storage.ts";
 import {
   type ClipperScopeArtifactCounts,
@@ -98,17 +96,11 @@ export interface ClipperScopeReconcileSummary {
   readonly quarantined: number;
 }
 
-export interface ClipperQueueSnapshot {
-  readonly scopeKey: string | null;
-  readonly items: readonly ClipperOfflineQueueItem[];
-  readonly counts: {
-    readonly pending: number;
-    readonly retryWait: number;
-    readonly deadLetter: number;
-    readonly evicted: number;
-    readonly total: number;
-  };
-}
+export type {
+  ClipperQueueSnapshot,
+  ClipperQueueSnapshotCounts,
+} from "./offline-queue/snapshot.ts";
+export { readClipperQueueSnapshot } from "./offline-queue/snapshot.ts";
 
 export type ClipperConnectionChangeResult =
   | {
@@ -294,30 +286,6 @@ export async function reconcileClipperScopeState(): Promise<ClipperScopeReconcil
   return withClipperConnectionLock(() => reconcileLocked());
 }
 
-/**
- * Queue snapshot owned by the same single-writer lock as the connection gate. Later projections
- * (Batch 3 / P2-23) can rely on it returning only the active scope's visible items.
- */
-export async function readClipperQueueSnapshot(): Promise<ClipperQueueSnapshot> {
-  return withOfflineQueueLock(async () => {
-    const scopeKey = await loadActiveClipperScopeKey();
-    const items = (await loadOfflineQueueItems()).filter(
-      (item) => item.targetScope === undefined || item.targetScope === scopeKey,
-    );
-    return {
-      scopeKey,
-      items,
-      counts: {
-        pending: items.filter((item) => item.status === "pending").length,
-        retryWait: items.filter((item) => item.status === "retry_wait").length,
-        deadLetter: items.filter((item) => item.status === "dead_letter").length,
-        evicted: items.filter((item) => item.status === "evicted").length,
-        total: items.length,
-      },
-    };
-  });
-}
-
 async function runConnectionChange(
   request: ClipperConnectionChangeRequest,
 ): Promise<ClipperConnectionChangeResult> {
@@ -440,7 +408,13 @@ export async function applyClipperConnectionChange(
 ): Promise<ClipperConnectionChangeResult> {
   return withClipperConnectionLock(async () => {
     try {
-      return await runConnectionChange(request);
+      const result = await runConnectionChange(request);
+      // A scope switch is a queue/scope write even when the previous scope held no queued items
+      // (queue writes bump the revision themselves, this covers the empty-queue switch).
+      if (result.ok && result.status === "applied") {
+        await withOfflineQueueLock(() => bumpClipperQueueRevision());
+      }
+      return result;
     } catch (error) {
       if (error instanceof ClipperSettingsPersistError) {
         return { ok: false, error: `settings-${error.reason}` };

@@ -28,7 +28,9 @@ export function useSidePanelAdeActions(options: {
   const { isConfigured, refreshContext } = options;
   const { t } = useInkadeTranslation();
   const settings = useClipperSettingsStore((s) => s.settings);
-  const setOfflineCount = useClipperSettingsStore((s) => s.setOfflineCount);
+  const applyOfflineQueueSnapshotAck = useClipperSettingsStore(
+    (s) => s.applyOfflineQueueSnapshotAck,
+  );
   const store = useSidePanelStore();
   const { patch } = store;
 
@@ -136,13 +138,14 @@ export function useSidePanelAdeActions(options: {
               readonly queued?: boolean;
               readonly message?: string;
               readonly error?: string;
+              readonly snapshot?: unknown;
             },
             Awaited<ReturnType<typeof executeUnifiedClip>>
           >({
             message: { type: CLIPPER_MESSAGES.bgClipPage, ...clipPayload },
             fallbackError: t("common.unknownError"),
             onBgSuccess: async (res) => {
-              if (res.queued) setOfflineCount((c) => c + 1);
+              if (res.queued) applyOfflineQueueSnapshotAck(res.snapshot);
               patch({
                 status: statusSuccess(
                   res.message ||
@@ -179,8 +182,8 @@ export function useSidePanelAdeActions(options: {
             },
           }),
         { kind: "clip-page", label: clipPayload.extracted.title, payload: clipPayload },
-        (message) => {
-          setOfflineCount((c) => c + 1);
+        (message, snapshot) => {
+          applyOfflineQueueSnapshotAck(snapshot);
           patch({ status: statusSuccess(message) });
         },
         t("clipper.clipQueuedOffline", { title: clipPayload.extracted.title }),
@@ -196,7 +199,7 @@ export function useSidePanelAdeActions(options: {
     } finally {
       patch({ clipping: false });
     }
-  }, [isConfigured, patch, refreshContext, setOfflineCount, settings, t]);
+  }, [applyOfflineQueueSnapshotAck, isConfigured, patch, refreshContext, settings, t]);
 
   const handleSaveClipMeta = useCallback(
     async (flushedTags?: readonly string[]) => {
@@ -247,6 +250,7 @@ export function useSidePanelAdeActions(options: {
         readonly queued?: boolean;
         readonly message?: string;
         readonly error?: string;
+        readonly snapshot?: unknown;
       }>(
         {
           type: CLIPPER_MESSAGES.bgSyncHighlight,
@@ -263,7 +267,7 @@ export function useSidePanelAdeActions(options: {
         t("common.unknownError"),
       );
       if (res) {
-        if (res.queued) setOfflineCount((c) => c + 1);
+        if (res.queued) applyOfflineQueueSnapshotAck(res.snapshot);
         patch({
           selectionHighlightNote: "",
           status: statusSuccess(
@@ -282,7 +286,7 @@ export function useSidePanelAdeActions(options: {
     } finally {
       patch({ creatingHighlight: false });
     }
-  }, [isConfigured, patch, refreshContext, setOfflineCount, settings, t]);
+  }, [applyOfflineQueueSnapshotAck, isConfigured, patch, refreshContext, settings, t]);
 
   const handleDispatchAde = useCallback(async () => {
     const state = useSidePanelStore.getState();
@@ -323,8 +327,8 @@ export function useSidePanelAdeActions(options: {
           await refreshContext(settings, { lookupOnly: true });
         },
         { kind: "dispatch-ade", label: targetTitle, payload: adePayload },
-        (message) => {
-          setOfflineCount((c) => c + 1);
+        (message, snapshot) => {
+          applyOfflineQueueSnapshotAck(snapshot);
           patch({ status: statusSuccess(message) });
         },
         t("clipper.clipQueuedOffline", { title: targetTitle }),
@@ -339,7 +343,7 @@ export function useSidePanelAdeActions(options: {
     } finally {
       patch({ adeSubmitting: false });
     }
-  }, [isConfigured, patch, refreshContext, setOfflineCount, settings, t]);
+  }, [applyOfflineQueueSnapshotAck, isConfigured, patch, refreshContext, settings, t]);
 
   return {
     handleQuickClip,

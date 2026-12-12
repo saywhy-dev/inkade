@@ -7,6 +7,14 @@
 export const CLIPPER_OFFLINE_QUEUE_FACADE = "offline-queue" as const;
 
 export type { EnqueueOfflineActionInput, ClipperQueuedSyncItem } from "./offline-queue/types.ts";
+export type {
+  ClipperQueueSnapshot,
+  ClipperQueueSnapshotCounts,
+} from "./offline-queue/snapshot.ts";
+export {
+  parseClipperQueueSnapshot,
+  readClipperQueueSnapshot,
+} from "./offline-queue/snapshot.ts";
 export {
   enqueueOfflineAction,
   listClipperDeadLetterItems,
@@ -21,5 +29,6 @@ export {
   enqueueOfflineActionViaBackground,
   flushOfflineQueueViaBackground,
   toOfflineEnqueueRequest,
+  type BackgroundFlushResult,
 } from "./offline-queue/background-writer.ts";
 export { retryOfflineQueueItem, flushOfflineQueue } from "./offline-queue/flush-runner.ts";

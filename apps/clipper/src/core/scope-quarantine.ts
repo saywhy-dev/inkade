@@ -1,5 +1,5 @@
 import { sha256Hex } from "@inkade/core/clipper-lite";
-import { loadOfflineQueueItems, saveOfflineQueueItems } from "../shared/storage/offline-queue.ts";
+import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
 import {
   CLIPPER_SCOPE_QUARANTINE_KEY,
   asRecord,
@@ -23,12 +23,8 @@ import {
   saveCachedWorkspaceTags,
 } from "../shared/storage/tag-cache.ts";
 import type { CachedWorkspaceTags, ClipperOfflineQueueItem } from "../shared/storage/types.ts";
-import {
-  assertSavedOfflineQueue,
-  capClipperQueueItems,
-  getOfflineQueueBadgeCount,
-  updateOfflineBadge,
-} from "./offline-queue-policy.ts";
+import { assertSavedOfflineQueue, capClipperQueueItems } from "./offline-queue-policy.ts";
+import { commitClipperQueueItemsLocked } from "./offline-queue/snapshot.ts";
 import { withOfflineQueueLock } from "./offline-queue/storage.ts";
 
 const QUARANTINE_VERSION = 1;
@@ -243,8 +239,8 @@ async function removeQuarantineSlot(scopeKey: string): Promise<void> {
 }
 
 async function persistQueueItems(next: readonly ClipperOfflineQueueItem[]): Promise<void> {
-  assertSavedOfflineQueue(await saveOfflineQueueItems(next));
-  await updateOfflineBadge(getOfflineQueueBadgeCount(next));
+  const { save } = await commitClipperQueueItemsLocked(next);
+  assertSavedOfflineQueue(save);
 }
 
 /**

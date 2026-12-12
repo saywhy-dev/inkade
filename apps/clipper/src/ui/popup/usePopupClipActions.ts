@@ -34,7 +34,9 @@ export function usePopupClipActions(options: {
   const { discardDraft, scheduleAutoCloseIfEnabled, flushPendingTags } = options;
   const { t } = useInkadeTranslation();
   const settings = useClipperSettingsStore((s) => s.settings);
-  const setOfflineCount = useClipperSettingsStore((s) => s.setOfflineCount);
+  const applyOfflineQueueSnapshotAck = useClipperSettingsStore(
+    (s) => s.applyOfflineQueueSnapshotAck,
+  );
   const patch = usePopupStore((s) => s.patch);
 
   return useCallback(
@@ -152,6 +154,7 @@ export function usePopupClipActions(options: {
                 readonly queued?: boolean;
                 readonly message?: string;
                 readonly error?: string;
+                readonly snapshot?: unknown;
               },
               Awaited<ReturnType<typeof executeUnifiedClip>>
             >({
@@ -159,7 +162,8 @@ export function usePopupClipActions(options: {
               fallbackError: t("common.unknownError"),
               onBgSuccess: (res) => {
                 if (res.queued) {
-                  setOfflineCount((c) => c + 1);
+                  // Project the background's authoritative snapshot; never add one by hand.
+                  applyOfflineQueueSnapshotAck(res.snapshot);
                   patch({
                     status: statusSuccess(
                       res.message || t("clipper.clipQueuedOffline", { title: clipPayload.title }),
@@ -173,8 +177,8 @@ export function usePopupClipActions(options: {
               onDirectSuccess: (result) => finishClip(result.document, result.mirroredImages),
             }),
           { kind: "clip-page", label: clipPayload.title, payload: clipPayload },
-          (message) => {
-            setOfflineCount((c) => c + 1);
+          (message, snapshot) => {
+            applyOfflineQueueSnapshotAck(snapshot);
             patch({ status: statusSuccess(message) });
           },
           t("clipper.clipQueuedOffline", { title: clipPayload.title }),
@@ -192,6 +196,14 @@ export function usePopupClipActions(options: {
         patch({ submittingClip: false });
       }
     },
-    [discardDraft, flushPendingTags, patch, scheduleAutoCloseIfEnabled, setOfflineCount, settings, t],
+    [
+      applyOfflineQueueSnapshotAck,
+      discardDraft,
+      flushPendingTags,
+      patch,
+      scheduleAutoCloseIfEnabled,
+      settings,
+      t,
+    ],
   );
 }

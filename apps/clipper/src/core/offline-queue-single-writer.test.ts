@@ -126,10 +126,36 @@ describe("@inkade/clipper offline queue single-writer & overflow recovery", () =
         deferred.sendResponse,
       ),
     ).toBe(true);
-    expect(await deferred.promise).toEqual({ ok: true });
+    // P2-23: the acknowledgement ships the authoritative, revisioned queue snapshot.
+    const ack = (await deferred.promise) as {
+      readonly ok: boolean;
+      readonly snapshot?: {
+        readonly revision: number;
+        readonly scopeKey: string | null;
+        readonly items: readonly { readonly label: string }[];
+        readonly counts: { readonly total: number };
+      };
+    };
+    expect(ack.ok).toBe(true);
+    expect(ack.snapshot?.items.map((item) => item.label)).toEqual(["Clip 2"]);
+    expect(ack.snapshot?.counts.total).toBe(1);
+    expect(ack.snapshot?.revision).toBeGreaterThan(0);
     const stored = await loadOfflineQueueItems();
     expect(stored).toHaveLength(1);
     expect(stored[0]?.label).toBe("Clip 2");
+
+    // A second write strictly increases the revision the surfaces order snapshots by.
+    const second = createDeferredResponse();
+    dispatchBackgroundMessage(
+      { type: CLIPPER_MESSAGES.enqueueOfflineAction, ...clipPayload(21) },
+      { tabId: 3 },
+      second.sendResponse,
+    );
+    const secondAck = (await second.promise) as {
+      readonly snapshot?: { readonly revision: number; readonly counts: { readonly total: number } };
+    };
+    expect(secondAck.snapshot?.counts.total).toBe(2);
+    expect(secondAck.snapshot?.revision).toBeGreaterThan(ack.snapshot?.revision ?? 0);
 
     // Quota failure is reported instead of silently losing the capture.
     webExt.local.set = () =>
@@ -161,15 +187,33 @@ describe("@inkade/clipper offline queue single-writer & overflow recovery", () =
 
   test("S11-F09: an offline flush is delegated to the worker acknowledgement", async () => {
     webExt.restore();
+    const flushSnapshot = {
+      revision: 41,
+      scopeKey: "https://api.inkade.test::abc",
+      items: [],
+      counts: { pending: 0, retryWait: 0, deadLetter: 0, evicted: 0, total: 0 },
+    };
     webExt = installWebExtMock({
       runtimeSendMessage: (msg) => {
         expect(msg).toEqual({ type: CLIPPER_MESSAGES.flushOfflineQueue });
-        return Promise.resolve({ ok: true, synced: 2, remaining: 1, lastError: "HTTP 500" });
+        return Promise.resolve({
+          ok: true,
+          synced: 2,
+          remaining: 1,
+          lastError: "HTTP 500",
+          snapshot: flushSnapshot,
+        });
       },
     });
 
     const res = await flushOfflineQueueViaBackground({} as never);
-    expect(res).toEqual({ synced: 2, remaining: 1, lastError: "HTTP 500" });
+    expect(res).toMatchObject({ synced: 2, remaining: 1, lastError: "HTTP 500" });
+    // The surface projects the post-flush snapshot the worker measured, not a local recount.
+    expect(res.snapshot).toMatchObject({
+      revision: 41,
+      scopeKey: flushSnapshot.scopeKey,
+      counts: { total: 0 },
+    });
   });
 
   test("toOfflineEnqueueRequest keeps deterministic retry metadata across the message boundary", () => {

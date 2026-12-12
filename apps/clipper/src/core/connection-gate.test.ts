@@ -480,9 +480,13 @@ describe("@inkade/clipper connection change single-writer gate (P0-02)", () => {
     const result = (await deferred.promise) as {
       readonly ok: boolean;
       readonly status?: string;
+      readonly snapshot?: { readonly scopeKey: string | null; readonly items: readonly unknown[] };
     };
     expect(result.ok).toBe(true);
     expect(result.status).toBe("conflict");
+    // Even a blocked change answers with the current authoritative queue view for the UI.
+    expect(result.snapshot?.scopeKey).toBe(computeClipperConnectionScopeKey(SERVER_A, ALICE_TOKEN));
+    expect(result.snapshot?.items).toHaveLength(1);
     expect((await loadClipperSettings()).token).toBe(ALICE_TOKEN);
     expect(await loadOfflineQueueItems()).toHaveLength(1);
   });
@@ -506,6 +510,7 @@ describe("@inkade/clipper connection change single-writer gate (P0-02)", () => {
     ).toBe(true);
     const snapshot = (await deferred.promise) as {
       readonly ok: boolean;
+      readonly revision: number;
       readonly scopeKey: string | null;
       readonly items: readonly unknown[];
       readonly counts: { readonly total: number };
@@ -514,10 +519,69 @@ describe("@inkade/clipper connection change single-writer gate (P0-02)", () => {
     expect(snapshot.scopeKey).toBe(computeClipperConnectionScopeKey(SERVER_A, ALICE_ROTATED_TOKEN));
     expect(snapshot.items).toEqual([]);
     expect(snapshot.counts.total).toBe(0);
+    // P2-23: the projection source is revisioned so surfaces can order/drop stale snapshots.
+    expect(snapshot.revision).toBeGreaterThan(0);
 
     // The sealed slot stays addressable by its original scope for restore/export.
     const registry = await loadQuarantineRegistry();
     expect(registry.slots[oldScope]?.queue).toHaveLength(1);
+
+    await clearAllPopupDrafts();
+  });
+
+  test("P2-23: enqueue, connection change and snapshot responses carry increasing revisions", async () => {
+    const readSnapshotRevision = async (): Promise<number> => {
+      const deferred = createDeferredResponse();
+      expect(
+        dispatchBackgroundMessage(
+          { type: CLIPPER_MESSAGES.offlineQueueSnapshot },
+          {},
+          deferred.sendResponse,
+        ),
+      ).toBe(true);
+      const snapshot = (await deferred.promise) as { readonly revision: number };
+      return snapshot.revision;
+    };
+
+    await queueReview777();
+    const afterFirstEnqueue = await readSnapshotRevision();
+    expect(afterFirstEnqueue).toBeGreaterThan(0);
+
+    await queueReview777();
+    const afterSecondEnqueue = await readSnapshotRevision();
+    expect(afterSecondEnqueue).toBeGreaterThan(afterFirstEnqueue);
+
+    const changeRes = createDeferredResponse();
+    expect(
+      dispatchBackgroundMessage(
+        {
+          type: CLIPPER_MESSAGES.connectionChange,
+          serverUrl: SERVER_A,
+          token: ALICE_ROTATED_TOKEN,
+          disposition: "archive",
+        },
+        {},
+        changeRes.sendResponse,
+      ),
+    ).toBe(true);
+    const changeAck = (await changeRes.promise) as {
+      readonly ok: boolean;
+      readonly status?: string;
+      readonly snapshot?: {
+        readonly revision: number;
+        readonly scopeKey: string | null;
+        readonly items: readonly unknown[];
+      };
+    };
+    expect(changeAck.ok).toBe(true);
+    expect(changeAck.status).toBe("applied");
+    expect(changeAck.snapshot?.scopeKey).toBe(
+      computeClipperConnectionScopeKey(SERVER_A, ALICE_ROTATED_TOKEN),
+    );
+    expect(changeAck.snapshot?.items).toEqual([]);
+    // Sealing the previous scope is a queue write, so the projection advances even though the new
+    // scope is empty.
+    expect(changeAck.snapshot?.revision).toBeGreaterThan(afterSecondEnqueue);
 
     await clearAllPopupDrafts();
   });
