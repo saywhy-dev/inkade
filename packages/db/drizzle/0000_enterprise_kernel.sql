@@ -161,11 +161,16 @@ CREATE TABLE `attachments` (
 	`extraction_status` text DEFAULT 'none' NOT NULL,
 	`uploaded_by_actor_key` text,
 	`created_at` text NOT NULL,
+	`draft_lease_expires_at` text,
+	`claimed_at` text,
+	`deleted_at` text,
 	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
 
 CREATE INDEX `idx_attachments_workspace_sha` ON `attachments` (`workspace_id`,`sha256`);
+--> statement-breakpoint
+CREATE INDEX `idx_attachments_workspace_draft_lease` ON `attachments` (`workspace_id`,`draft_lease_expires_at`);
 --> statement-breakpoint
 CREATE TABLE `document_revisions` (
 	`id` text PRIMARY KEY NOT NULL,

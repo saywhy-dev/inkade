@@ -161,7 +161,7 @@ describe("SqliteRagIndexRepo, SqliteAttachmentRepo & SqliteStorageStatsRepo V2 i
       }
       await bundle.entityAttachment.bindEntityAttachment(WS_ID, { spaceId: SPC_RES, entityType: "document", entityId: "doc_active", attachmentId: attBound, role: "inline" });
 
-      const orphans = await bundle.attachment.findOrphanAttachments(WS_ID);
+      const orphans = await bundle.attachment.findOrphanCandidates(WS_ID, new Date().toISOString());
       expect(orphans.map((a) => a.id).sort()).toEqual([attInDeletedNode, attInTrashed].sort());
 
       const artifact = await bundle.attachment.createDocumentArtifact(WS_ID, {

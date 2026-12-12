@@ -132,6 +132,10 @@ export interface CreateInkadeServicesDeps {
   readonly pdfTransport?: PdfServiceTransport | undefined;
   readonly ingestTransport?: IngestServiceTransport | undefined;
   readonly briefingTransport?: BriefingServiceTransport | undefined;
+  /** Draft upload lease granted to every attachment upload (defaults to 30 minutes). */
+  readonly attachmentDraftLeaseTtlMs?: number | undefined;
+  /** Injectable wall clock in epoch milliseconds (used by attachment leases and embed tickets). */
+  readonly now?: (() => number) | undefined;
   readonly onDocumentChanged?: ((workspaceId: WorkspaceId, documentId: DocumentId) => void) | undefined;
   readonly restoreImportedDocumentCreatedAt?:
     | ((input: {

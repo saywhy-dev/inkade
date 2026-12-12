@@ -61,6 +61,12 @@ import {
 } from "./scope-guard.ts";
 
 const DEFAULT_MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+/**
+ * Default draft lease for an uploaded-but-not-yet-bound attachment. While the lease is live the
+ * orphan sweep can never reclaim the bytes, which closes the "upload 201 -> another tab runs
+ * cleanup -> commit binds a deleted attachment" window (P0-06).
+ */
+export const DEFAULT_ATTACHMENT_DRAFT_LEASE_MS = 30 * 60 * 1000;
 const EXTRACTED_TEXT_MAX_CHARS = 500_000;
 const UPLOADING_HALF_STATE_WINDOW_MS = 15 * 60 * 1000;
 const BINDABLE_ATTACHMENT_ENTITY_TYPES: ReadonlySet<EntityType> = new Set([
@@ -212,6 +218,10 @@ export interface AttachmentServiceDeps {
   readonly searchFtsRepo?: SearchFtsRepo | undefined;
   readonly blobStorageDir: string;
   readonly maxAttachmentBytes?: number | undefined;
+  /** Draft upload lease duration granted to every new upload (defaults to 30 minutes). */
+  readonly draftLeaseTtlMs?: number | undefined;
+  /** Injectable clock (ISO-8601 instant); production uses the wall clock. */
+  readonly now?: (() => string) | undefined;
   readonly allowDirectBlobUrl?: boolean | undefined;
   readonly sseHub?: SseHub | undefined;
   readonly auditService?: AuditService | undefined;
@@ -244,6 +254,7 @@ export interface AttachmentUploadSpec {
 export class AttachmentService {
   private readonly attachmentsRoot: string;
   private readonly maxBytes: number;
+  private readonly draftLeaseTtlMs: number;
 
   constructor(private readonly deps: AttachmentServiceDeps) {
     const resolvedBlobDir = resolve(deps.blobStorageDir);
@@ -252,6 +263,15 @@ export class AttachmentService {
         ? resolvedBlobDir
         : resolve(resolvedBlobDir, "attachments");
     this.maxBytes = deps.maxAttachmentBytes ?? DEFAULT_MAX_ATTACHMENT_BYTES;
+    this.draftLeaseTtlMs = deps.draftLeaseTtlMs ?? DEFAULT_ATTACHMENT_DRAFT_LEASE_MS;
+  }
+
+  private nowIso(): string {
+    return this.deps.now ? this.deps.now() : new Date().toISOString();
+  }
+
+  private draftLeaseExpiryIso(): string {
+    return new Date(Date.parse(this.nowIso()) + this.draftLeaseTtlMs).toISOString();
   }
 
   private resolveSafeBlobPath(storageKey: string): string {
@@ -415,6 +435,7 @@ export class AttachmentService {
           sha256: computedSha,
           storageKey,
           uploadedByActorKey: resolvePrincipalActorKey(principal),
+          draftLeaseExpiresAt: this.draftLeaseExpiryIso(),
         }),
       );
     } catch (err) {
@@ -585,9 +606,19 @@ export class AttachmentService {
     const existing = await this.deps.attachmentRepo.getAttachmentById(
       principal.workspaceId,
       attachmentId,
+      { includeDeleted: true },
     );
     if (!existing) {
-      throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
+      throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`, {
+        attachmentStatus: "missing",
+      });
+    }
+    if (existing.deletedAt !== null) {
+      throw new InkadeError(
+        "CONFLICT",
+        `Attachment "${attachmentId}" was reclaimed as an orphan and can no longer be bound`,
+        { attachmentStatus: "reclaimed", attachmentId },
+      );
     }
 
     // Prevent non-admin callers from stealing orphan, previously hidden, or unseen attachments.
@@ -739,7 +770,12 @@ export class AttachmentService {
 
   async listAttachments(
     principal: Principal,
-    options?: { readonly entityType?: EntityType | undefined; readonly entityId?: string | undefined },
+    options?: {
+      readonly entityType?: EntityType | undefined;
+      readonly entityId?: string | undefined;
+      /** Orphan preview: the same classification query the cleanup sweep uses, evaluated at the service clock. */
+      readonly orphanOnly?: boolean | undefined;
+    },
   ): Promise<readonly AttachmentRecord[]> {
     if (options?.entityType && options?.entityId) {
       const { allSpaces, spaceId, tags } = await this.authorizeEntity(
@@ -760,7 +796,12 @@ export class AttachmentService {
       );
     }
 
-    const items = await this.deps.attachmentRepo.listAttachments(principal.workspaceId);
+    const items = options?.orphanOnly
+      ? await this.deps.attachmentRepo.findOrphanCandidates(
+          principal.workspaceId,
+          this.nowIso(),
+        )
+      : await this.deps.attachmentRepo.listAttachments(principal.workspaceId);
     if (isUnrestrictedAdmin(principal)) {
       return items;
     }
@@ -919,6 +960,43 @@ export class AttachmentService {
     }
   }
 
+  /**
+   * Explicitly renews the draft lease of an unclaimed upload (e.g. a long-writing page that keeps
+   * the capture drawer open). Reclaimed or already-claimed attachments are not renewable.
+   */
+  async renewDraftLease(
+    principal: Principal,
+    attachmentId: AttachmentId,
+  ): Promise<AttachmentRecord> {
+    assertNonEmptyWritePrincipal(principal, "renew attachment draft lease");
+    const existing = await this.deps.attachmentRepo.getAttachmentById(
+      principal.workspaceId,
+      attachmentId,
+    );
+    if (!existing) {
+      throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`, {
+        attachmentStatus: "reclaimed",
+      });
+    }
+    const actorKey = resolvePrincipalActorKey(principal);
+    if (!isUnrestrictedAdmin(principal) && existing.uploadedByActorKey !== actorKey) {
+      throw new InkadeError("FORBIDDEN", `Attachment "${attachmentId}" belongs to another actor`);
+    }
+    const renewed = await this.deps.attachmentRepo.renewDraftLease(
+      principal.workspaceId,
+      attachmentId,
+      this.draftLeaseExpiryIso(),
+    );
+    if (!renewed) {
+      throw new InkadeError(
+        "CONFLICT",
+        `Attachment "${attachmentId}" is already claimed or no longer holds a draft lease`,
+        { attachmentStatus: "claimed" },
+      );
+    }
+    return renewed;
+  }
+
   async cleanupOrphans(principal: Principal): Promise<{
     readonly deletedCount: number;
     readonly freedBytes: number;
@@ -929,21 +1007,36 @@ export class AttachmentService {
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
-    const orphans = await this.deps.attachmentRepo.findOrphanAttachments(
+    const nowIso = this.nowIso();
+    const candidates = await this.deps.attachmentRepo.findOrphanCandidates(
       principal.workspaceId,
+      nowIso,
     );
+    if (candidates.length === 0) {
+      return { deletedCount: 0, freedBytes: 0, deletedIds: [] };
+    }
+
+    // Phase 1 — metadata first: re-verify every candidate inside the write transaction and stamp the
+    // reclamation tombstone. A concurrent claim (bind / document asset) clears the draft lease in
+    // its own write transaction, so it either lands before this sweep (and the row is skipped) or
+    // after it (and fails closed with CONFLICT instead of binding a half-deleted attachment).
+    const reclaimed = await this.deps.tx.runInTx(() =>
+      this.deps.attachmentRepo.reclaimOrphanCandidates(
+        principal.workspaceId,
+        nowIso,
+        candidates.map((candidate) => candidate.id),
+      ),
+    );
+
+    // Phase 2 — only after the tombstone committed do we touch the blob store, so a crash can only
+    // ever leave an unreferenced file behind, never a live row pointing at deleted bytes.
     const deletedIds: AttachmentId[] = [];
     let freedBytes = 0;
-
-    for (const att of orphans) {
-      const blobPath = this.resolveSafeBlobPath(att.storageKey);
-      await rm(blobPath, { force: true }).catch((err) => {
-        console.warn("Orphan blob removal failed:", att.id, err);
-      });
-      await this.deps.searchFtsRepo?.deleteFtsByEntityKeyPrefix(`att:${att.id}:`);
-      await this.deps.attachmentRepo.deleteAttachment(principal.workspaceId, att.id);
-      deletedIds.push(att.id);
-      freedBytes += att.byteSize;
+    for (const attachment of reclaimed) {
+      await this.deleteBlobsByStorageKeys([attachment.storageKey]);
+      await this.deps.searchFtsRepo?.deleteFtsByEntityKeyPrefix(`att:${attachment.id}:`);
+      deletedIds.push(attachment.id);
+      freedBytes += attachment.byteSize;
     }
 
     return {

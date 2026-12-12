@@ -23,6 +23,23 @@ export interface AttachmentRecord {
   readonly extractionStatus?: AttachmentExtractionStatus | undefined;
   readonly uploadedByActorKey?: string | null | undefined;
   readonly createdAt: string;
+  /**
+   * Expiry of the in-flight draft upload lease. A freshly uploaded attachment is protected from
+   * orphan reclamation until this instant; `null` means the lease was completed by an atomic claim.
+   * Optional because persisted client replicas may predate the field.
+   */
+  readonly draftLeaseExpiresAt?: string | null | undefined;
+  /**
+   * Set once the attachment has been atomically claimed by an entity binding or document asset.
+   * A claimed attachment is never orphan-reclaimable; unbinding the last reference releases it.
+   * Optional for the same replica-hydration reason as the lease.
+   */
+  readonly claimedAt?: string | null | undefined;
+  /**
+   * Reclamation tombstone. Reclaimed attachments are never returned by read paths and can never be
+   * claimed or re-bound; the field is optional for the same replica-hydration reason as the lease.
+   */
+  readonly deletedAt?: string | null | undefined;
 }
 
 export const ENTITY_ATTACHMENT_ROLES = ["inline", "cover", "source_pdf", "companion"] as const;

@@ -94,6 +94,8 @@ describe("TemplateService & AttachmentService security, integrity & lifecycle in
   test("attachment-service: resolveSafeBlobPath blocks ../ traversal, tampered blob triggers SHA-256 INTERNAL_ERROR, cleanupOrphans reclaims bytes, and HTML/SVG downloads enforce sandbox CSP & safe Content-Disposition", async () => {
     const { baseUrl, dataDir, instance } = await startTestServer({
       prefix: "inkade-attachment-svc-",
+      // No draft protection here: this test exercises the reclaim mechanics themselves.
+      attachmentDraftLeaseTtlMs: 0,
     });
     const owner = makeOwnerPrincipal();
 
@@ -195,6 +197,7 @@ describe("TemplateService & AttachmentService security, integrity & lifecycle in
     const { instance } = await createTestApp({
       prefix: "inkade-att-p1-9-",
       inMemory: true,
+      attachmentDraftLeaseTtlMs: 0,
     });
     const owner = makeOwnerPrincipal();
     const doc = await instance.services.document.createDocument(owner, {

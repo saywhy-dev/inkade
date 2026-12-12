@@ -125,6 +125,8 @@ function assembleQuickCaptureContext(params: {
       uploading: attachments.uploading,
       singlePdfCandidate: attachments.singlePdfCandidate,
       importingPdf: attachments.importingPdf,
+      pendingBindRecovery: attachments.pendingBindRecovery,
+      rebindingAttachments: attachments.rebindingAttachments,
     },
     actions: {
       setShowUrlField: (val) => setUi((p) => ({ ...p, showUrlField: typeof val === "function" ? val(p.showUrlField) : val })),
@@ -140,6 +142,7 @@ function assembleQuickCaptureContext(params: {
       removeAttachment: attachments.removeAttachment,
       insertAttachmentInline: attachments.insertAttachmentInline,
       importSinglePdfAsStudy: attachments.importSinglePdfAsStudy,
+      retryAttachmentBind: attachments.retryAttachmentBind,
       clearAttachments: attachments.clearAttachments,
       handleComposerUploadFile: attachments.handleComposerUploadFile,
       handleComposerIngestUrl: async (url) => {
@@ -243,7 +246,10 @@ export function useQuickCaptureIngest({
   const mutations = useQuickCaptureMutations({
     defaultInboxSpaceId: catalogs.defaultInboxSpaceId, defaultWritableSpaceId: catalogs.defaultWritableSpaceId,
     ingestSpaceId: ui.ingestSpaceId, getValues: () => toSubmission(),
-    getReadyAttachments: attachments.getReadyAttachments, onClearAttachments: attachments.clearAttachments,
+    getReadyAttachments: attachments.getReadyAttachments,
+    bindAttachments: attachments.bindReadyAttachments,
+    clearAttachments: attachments.clearAttachments,
+    hasPendingAttachmentRecovery: () => attachments.pendingBindRecovery !== null,
     onIngested: (res) => setUi((prev) => ({ ...prev, ingestedResult: res })), onAudioTranscribed: insertMarkdownAtCursor, onClose,
   });
 
@@ -254,6 +260,7 @@ export function useQuickCaptureIngest({
     defaultInboxSpaceId: catalogs.defaultInboxSpaceId, defaultWritableSpaceId: catalogs.defaultWritableSpaceId,
     localFirstCreateDoc, navigation, openDispatchAdeDialog, expandInFlightRef, onResetUiAfterCreate: resetUiAfterCreate,
     onClose, getReadyAttachments: attachments.getReadyAttachments, bindReadyAttachments: attachments.bindReadyAttachments,
+    hasPendingAttachmentRecovery: () => attachments.pendingBindRecovery !== null,
     clearAttachments: attachments.clearAttachments, attachmentsUploading: attachments.uploading,
     importingPdf: attachments.importingPdf, submitPending: mutations.submitPending, submitCapture: mutations.submitCapture, toSubmission,
   });

@@ -64,6 +64,8 @@ export interface CreateInkadeAppOptions {
   readonly embeddingFetch?: EmbeddingFetchFn | undefined;
   readonly enableBriefingScheduler?: boolean | undefined;
   readonly briefingTransport?: BriefingServiceTransport | undefined;
+  /** Draft upload lease granted to every attachment upload (defaults to 30 minutes). */
+  readonly attachmentDraftLeaseTtlMs?: number | undefined;
   readonly appOrigin?: string | undefined;
   readonly sandboxOrigin?: string | undefined;
   readonly sandboxSameSite?: boolean | undefined;

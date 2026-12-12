@@ -27,6 +27,7 @@ import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import type { DispatchThreadTarget } from "../../features/shell/workspace-shell-store.ts";
 import {
   formatUninsertedAttachmentLinks,
+  type AttachmentBindOutcome,
   type QuickCaptureCreateIntent,
   type QuickCaptureFormValues,
   type QuickCaptureTemplateOption,
@@ -58,9 +59,10 @@ export interface UseQuickCaptureCommitParams {
     target: EntityRef,
     list?: readonly ReadyComposerAttachment[],
     spaceId?: SpaceId,
-  ) => Promise<void>;
+  ) => Promise<AttachmentBindOutcome>;
   readonly clearAttachments: () => void;
   readonly attachmentsUploading: boolean;
+  readonly hasPendingAttachmentRecovery: () => boolean;
   readonly importingPdf: boolean;
   readonly submitPending: boolean;
   readonly submitCapture: (values: DrawerCaptureSubmission) => Promise<void>;
@@ -149,12 +151,17 @@ function useQuickCaptureTaskCreation(params: Pick<
     };
     try {
       const res = await localFirstTasks.create.mutateAsync({ input });
+      let bindOutcome: AttachmentBindOutcome | null = null;
       if (res.task && readyAttachments.length > 0) {
-        await bindReadyAttachments(
+        bindOutcome = await bindReadyAttachments(
           { entityType: "task", entityId: res.task.id },
           readyAttachments,
           res.task.spaceId,
         );
+      }
+      if (bindOutcome && bindOutcome.failures.length > 0) {
+        inkadeNotifier.error(t("dialogs.attachmentBindFailedRetained"));
+        return;
       }
       clearQuickCaptureDraft();
       clearAttachments();
@@ -224,11 +231,15 @@ function useQuickCaptureDocumentCreation(params: Pick<
         tags: parseCaptureTags(values.tagsText, body),
         ...(values.mode === "inbox" && values.sourceUrl.trim() ? { sourceUrl: values.sourceUrl.trim() } : {}),
       });
-      await bindReadyAttachments(
+      const bindOutcome = await bindReadyAttachments(
         { entityType: "document", entityId: created.document.id },
         readyAttachments,
         created.document.spaceId,
       );
+      if (bindOutcome.failures.length > 0) {
+        inkadeNotifier.error(t("dialogs.attachmentBindFailedRetained"));
+        return;
+      }
       clearQuickCaptureDraft();
       clearAttachments();
       inkadeNotifier.success(t("dialogs.savedToInbox"), created.document.title);
@@ -277,7 +288,7 @@ function useQuickCaptureDocumentCreation(params: Pick<
 /** Single commit & composer-action funnel for QuickCapture. */
 export function useQuickCaptureCommit(params: UseQuickCaptureCommitParams) {
   const { t } = useInkadeTranslation();
-  const { form, getValues, setValue, composerRef, titleInputRef, composerTemplates, expandInFlightRef, onResetUiAfterCreate, clearAttachments, attachmentsUploading, importingPdf, submitPending, submitCapture, toSubmission, getReadyAttachments, navigation } = params;
+  const { form, getValues, setValue, composerRef, titleInputRef, composerTemplates, expandInFlightRef, onResetUiAfterCreate, clearAttachments, attachmentsUploading, hasPendingAttachmentRecovery, importingPdf, submitPending, submitCapture, toSubmission, getReadyAttachments, navigation } = params;
   const { createdFeedback, triggerFeedback } = useCreatedFeedback();
 
   const insertMarkdownAtCursor = useCallback((snippet: string) => {
@@ -333,6 +344,10 @@ export function useQuickCaptureCommit(params: UseQuickCaptureCommitParams) {
 
   const handleCreateIntent = useCallback(async (intent: QuickCaptureCreateIntent): Promise<void> => {
     if (submitPending || taskPending || attachmentsUploading || importingPdf) return;
+    if (hasPendingAttachmentRecovery()) {
+      inkadeNotifier.error(t("dialogs.attachmentBindRetryRequired"));
+      return;
+    }
     const values = getValues();
     const liveMarkdown = readLiveMarkdown();
     if (values.mode === "task") { await runTaskCreate(intent); return; }
@@ -346,7 +361,7 @@ export function useQuickCaptureCommit(params: UseQuickCaptureCommitParams) {
       expandInFlightRef.current = true;
       navigation.openDaily(getTodayDailyDate());
     }
-  }, [attachmentsUploading, confirmEmptyDraft, createDocumentInline, expandInFlightRef, getReadyAttachments, getValues, importingPdf, navigation, readLiveMarkdown, runTaskCreate, submitCapture, submitPending, taskPending, toSubmission]);
+  }, [attachmentsUploading, confirmEmptyDraft, createDocumentInline, expandInFlightRef, getReadyAttachments, getValues, hasPendingAttachmentRecovery, importingPdf, navigation, readLiveMarkdown, runTaskCreate, submitCapture, submitPending, t, taskPending, toSubmission]);
 
   const handleCaptureSubmit = form.handleSubmit(() => { void handleCreateIntent("create"); });
 

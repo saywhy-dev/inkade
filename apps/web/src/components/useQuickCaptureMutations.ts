@@ -3,6 +3,7 @@ import {
   isPlainRecord,
   truncateText,
   type DocumentId,
+  type EntityRef,
   type DocumentRecord,
   type OutlineNodeId,
   type SpaceId,
@@ -33,8 +34,8 @@ import { getTodayDailyDate } from "../features/shell/dates.ts";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
 
 import {
-  bindQuickCaptureAttachments,
   formatUninsertedAttachmentLinks,
+  type AttachmentBindOutcome,
   type ReadyComposerAttachment,
 } from "./quick-capture/quick-capture-types.ts";
 
@@ -44,10 +45,34 @@ export interface UseQuickCaptureMutationsParams {
   readonly ingestSpaceId: SpaceId | "";
   readonly getValues: () => DrawerCaptureSubmission;
   readonly getReadyAttachments?: (() => readonly ReadyComposerAttachment[]) | undefined;
-  readonly onClearAttachments?: (() => void) | undefined;
+  /** Binds through the QuickCapture attachment owner so failed binds retain local originals. */
+  readonly bindAttachments?: ((
+    target: EntityRef,
+    attachments: readonly ReadyComposerAttachment[],
+    spaceId?: SpaceId,
+  ) => Promise<AttachmentBindOutcome>) | undefined;
+  readonly clearAttachments?: (() => void) | undefined;
+  readonly hasPendingAttachmentRecovery?: (() => boolean) | undefined;
   readonly onIngested: (res: { readonly document: DocumentRecord; readonly mirroredImages: number }) => void;
   readonly onAudioTranscribed: (text: string) => void;
   readonly onClose: () => void;
+}
+
+async function bindCapturedAttachments(params: {
+  readonly bindAttachments?: UseQuickCaptureMutationsParams["bindAttachments"];
+  readonly queryClient: QueryClient;
+  readonly docId: DocumentId | null;
+  readonly readyAttachments: readonly ReadyComposerAttachment[];
+}): Promise<boolean> {
+  if (!params.bindAttachments || !params.docId || params.readyAttachments.length === 0) return false;
+  const outcome = await params.bindAttachments(
+    { entityType: "document", entityId: params.docId },
+    params.readyAttachments,
+  );
+  await Promise.all(
+    inkadeInvalidations.documentChanged(params.queryClient, { documentId: params.docId }),
+  );
+  return outcome.failures.length > 0;
 }
 
 export interface CaptureAdeBindingInput {
@@ -272,6 +297,11 @@ export function useQuickCaptureMutations(params: UseQuickCaptureMutationsParams)
         inkadeNotifier.error(t("dialogs.quickCaptureFailed"), new Error(t("dialogs.quickCaptureEmptyError")));
         return;
       }
+      // Never re-create a document whose attachment bind failed on a previous submit.
+      if (params.hasPendingAttachmentRecovery?.()) {
+        inkadeNotifier.error(t("dialogs.attachmentBindRetryRequired"));
+        return;
+      }
       setSubmitPending(true);
       try {
         const result = await executeLocalFirstDrawerCapture({
@@ -280,25 +310,20 @@ export function useQuickCaptureMutations(params: UseQuickCaptureMutationsParams)
           defaultTitle: t("dialogs.defaultCaptureTitle"), readyAttachments, client, queryClient, syncCtx,
           localFirstCreateDoc, localFirstDailyAppend, localFirstOutlineBatch,
         });
-        if (result.docId && readyAttachments.length > 0) {
-          const bindFailures = await bindQuickCaptureAttachments(
-            client,
-            { entityType: "document", entityId: result.docId },
-            readyAttachments,
-            {
-              syncEngine: syncCtx?.engine,
-              replicaStore: syncCtx?.replicaStore,
-              queryClient,
-            },
-          );
-          if (bindFailures > 0) inkadeNotifier.error(t("dialogs.imageUploadFailed"));
-          await Promise.all(inkadeInvalidations.documentChanged(queryClient, { documentId: result.docId }));
+        const bindFailed = await bindCapturedAttachments({
+          bindAttachments: params.bindAttachments, queryClient, docId: result.docId, readyAttachments,
+        });
+        // If any attachment is still binding, keep the local originals, the draft and the drawer
+        // open so the recovery CTA can finish the job against the already-created document.
+        if (bindFailed) {
+          inkadeNotifier.error(t("dialogs.attachmentBindFailedRetained"));
+          return;
         }
         const desc = values.markForAde ? t("dialogs.queuedForAdeHint") : undefined;
         inkadeNotifier.success(resolveCaptureSuccessTitle(isOffline, result.mode, t), desc);
-        // The document is committed: close drawer and drop draft before the secondary ADE binding.
+        // The document and every attachment are committed: close drawer and drop the draft.
         clearQuickCaptureDraft();
-        params.onClearAttachments?.();
+        params.clearAttachments?.();
         params.onClose();
         if (values.markForAde && result.docId && !isOffline) {
           const bound = await attachCaptureAdeBinding({

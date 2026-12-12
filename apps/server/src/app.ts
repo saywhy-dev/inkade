@@ -356,6 +356,8 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     embeddingProvider: options.embeddingProvider,
     embeddingFetch: options.embeddingFetch,
     briefingTransport: options.briefingTransport,
+    attachmentDraftLeaseTtlMs: options.attachmentDraftLeaseTtlMs,
+    now: options.now,
     restoreImportedDocumentCreatedAt,
   });
 

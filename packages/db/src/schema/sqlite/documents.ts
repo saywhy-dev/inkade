@@ -263,6 +263,15 @@ export const attachments = sqliteTable(
       .default("none"),
     uploadedByActorKey: text("uploaded_by_actor_key"),
     createdAt: text("created_at").notNull(),
+    /** Expiry of the in-flight draft upload lease; `null` means the lease was already claimed. */
+    draftLeaseExpiresAt: text("draft_lease_expires_at"),
+    /** Set by the atomic claim; a claimed attachment is never orphan-reclaimable. */
+    claimedAt: text("claimed_at"),
+    /** Reclamation tombstone: non-null rows are hidden from every read path and are never claimable. */
+    deletedAt: text("deleted_at"),
   },
-  (table) => [index("idx_attachments_workspace_sha").on(table.workspaceId, table.sha256)],
+  (table) => [
+    index("idx_attachments_workspace_sha").on(table.workspaceId, table.sha256),
+    index("idx_attachments_workspace_draft_lease").on(table.workspaceId, table.draftLeaseExpiresAt),
+  ],
 );

@@ -157,7 +157,7 @@ describe("FTS pushdown, workspace summary scoping & SQL orphan attachment probes
       }
 
       const probe = probeStatements(sqlite, (sql) => /content_markdown/i.test(sql) && /documents/i.test(sql) && /^\s*select/i.test(sql));
-      const orphans = await attachment.findOrphanAttachments(WS_A);
+      const orphans = await attachment.findOrphanCandidates(WS_A, new Date().toISOString());
       expect(orphans.map((r) => r.id).sort()).toEqual([asAttachmentId("att_orphan_1"), asAttachmentId("att_orphan_2")]);
       expect(probe.maxRowsPerStatement).toBeLessThanOrEqual(1);
       expect(probe.matchingSql.every((sql) => /instr\s*\(/i.test(sql))).toBe(true);
