@@ -449,14 +449,28 @@ export function auditMobileEditorAssetParity(
   for (const pair of MOBILE_EDITOR_ASSET_PAIRS) {
     const source = buildArtifactDirectoryManifest(repoRoot, pair.source, maxDepth);
     const copy = buildArtifactDirectoryManifest(repoRoot, pair.copy, maxDepth);
+    if (!source && !copy) {
+      pairs.push({
+        id: pair.id,
+        source: pair.source,
+        copy: pair.copy,
+        sourceDigest: null,
+        copyDigest: null,
+        fileCount: 0,
+      });
+      continue;
+    }
     if (!source || !copy) {
+      const present = source ? pair.source : pair.copy;
+      const missing = source ? pair.copy : pair.source;
+      errors.push(`${pair.id}: ${present} exists but ${missing} is missing (W1-G OBS-5 asset drift)`);
       pairs.push({
         id: pair.id,
         source: pair.source,
         copy: pair.copy,
         sourceDigest: source?.digest ?? null,
         copyDigest: copy?.digest ?? null,
-        fileCount: 0,
+        fileCount: source?.entries.length ?? copy?.entries.length ?? 0,
       });
       continue;
     }
@@ -473,9 +487,9 @@ export function auditMobileEditorAssetParity(
       errors.push(
         `${pair.id}: ${pair.source} has ${source.entries.length} file(s) but ${pair.copy} has ${copy.entries.length}`,
       );
-      continue;
     }
     const copyByPath = new Map(copy.entries.map((entry) => [entry.path, entry]));
+    const sourcePaths = new Set(source.entries.map((entry) => entry.path));
     for (const entry of source.entries) {
       const mirror = copyByPath.get(entry.path);
       if (!mirror) {
@@ -486,6 +500,11 @@ export function auditMobileEditorAssetParity(
         errors.push(
           `${pair.id}: ${entry.path} sha256=${mirror.sha256} != source ${entry.sha256} (W1-G OBS-5 asset drift)`,
         );
+      }
+    }
+    for (const entry of copy.entries) {
+      if (!sourcePaths.has(entry.path)) {
+        errors.push(`${pair.id}: ${pair.copy} has unexpected stale file ${entry.path}`);
       }
     }
   }

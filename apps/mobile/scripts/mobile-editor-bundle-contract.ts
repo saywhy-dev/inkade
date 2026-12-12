@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
@@ -55,6 +56,24 @@ export interface BundleFileEntry {
   readonly bytes: number;
 }
 
+export interface BundleFileDigest extends BundleFileEntry {
+  readonly sha256: string;
+}
+
+export interface BundleDirectoryManifest {
+  readonly root: string;
+  readonly entries: readonly BundleFileDigest[];
+  readonly digest: string;
+}
+
+export interface BundleParityAudit {
+  readonly passed: boolean;
+  readonly errors: readonly string[];
+  readonly checkedFiles: number;
+  readonly expectedDigest: string | null;
+  readonly actualDigest: string | null;
+}
+
 export interface MobileEditorBundleAudit {
   readonly distDir: string;
   readonly fileCount: number;
@@ -82,6 +101,100 @@ export function walkBundleFiles(rootDir: string, currentDir = rootDir): BundleFi
     }
   }
   return results;
+}
+
+export function sha256Hex(bytes: Buffer | string): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+/** Hashes every regular file under `rootDir` so parity compares bytes, not only file counts. */
+export function buildBundleDirectoryManifest(rootDir: string): BundleDirectoryManifest | null {
+  const resolved = resolve(rootDir);
+  if (!existsSync(resolved) || !statSync(resolved).isDirectory()) return null;
+  const entries: BundleFileDigest[] = walkBundleFiles(resolved)
+    .map((entry) => ({
+      ...entry,
+      sha256: sha256Hex(readFileSync(join(resolved, entry.path))),
+    }))
+    .sort((a, b) => a.path.localeCompare(b.path));
+  return buildBundleManifestFromEntries(resolved, entries);
+}
+
+/** Builds a manifest from already-extracted archive entries (e.g. an APK's assets/web-dist). */
+export function buildBundleManifestFromEntries(
+  rootDir: string,
+  entries: readonly BundleFileDigest[],
+): BundleDirectoryManifest {
+  const sorted = [...entries].sort((a, b) => a.path.localeCompare(b.path));
+  const digest = sha256Hex(sorted.map((entry) => `${entry.path}\0${entry.sha256}`).join("\n"));
+  return { root: resolve(rootDir), entries: sorted, digest };
+}
+
+/**
+ * Compares two bundle manifests by the exact relative-path set and per-file SHA-256. A missing file,
+ * one changed byte, or a stale extra file all fail closed.
+ */
+export function compareBundleManifests(
+  expected: BundleDirectoryManifest | null,
+  actual: BundleDirectoryManifest | null,
+  labels: { readonly expected: string; readonly actual: string },
+): BundleParityAudit {
+  const errors: string[] = [];
+  if (!expected) errors.push(`Missing ${labels.expected} bundle directory.`);
+  if (!actual) errors.push(`Missing ${labels.actual} bundle directory.`);
+  if (!expected || !actual) {
+    return {
+      passed: false,
+      errors,
+      checkedFiles: 0,
+      expectedDigest: expected?.digest ?? null,
+      actualDigest: actual?.digest ?? null,
+    };
+  }
+
+  const actualByPath = new Map(actual.entries.map((entry) => [entry.path, entry]));
+  const expectedPaths = new Set(expected.entries.map((entry) => entry.path));
+  for (const entry of expected.entries) {
+    const mirror = actualByPath.get(entry.path);
+    if (!mirror) {
+      errors.push(`${labels.actual} is missing ${entry.path}`);
+      continue;
+    }
+    if (mirror.sha256 !== entry.sha256) {
+      errors.push(
+        `${labels.actual} ${entry.path} sha256=${mirror.sha256} != ${labels.expected} ${entry.sha256}`,
+      );
+    }
+  }
+  for (const entry of actual.entries) {
+    if (!expectedPaths.has(entry.path)) {
+      errors.push(`${labels.actual} has unexpected stale file ${entry.path}`);
+    }
+  }
+  if (expected.digest !== actual.digest && errors.length === 0) {
+    errors.push(
+      `${labels.actual} directory digest ${actual.digest} != ${labels.expected} ${expected.digest}`,
+    );
+  }
+  return {
+    passed: errors.length === 0,
+    errors,
+    checkedFiles: expected.entries.length,
+    expectedDigest: expected.digest,
+    actualDigest: actual.digest,
+  };
+}
+
+/** Compares the Vite source bundle with the assets copy that is actually packaged into the app. */
+export function auditBundleDirectoryParity(
+  sourceDir: string,
+  copyDir: string,
+): BundleParityAudit {
+  return compareBundleManifests(
+    buildBundleDirectoryManifest(sourceDir),
+    buildBundleDirectoryManifest(copyDir),
+    { expected: sourceDir, actual: copyDir },
+  );
 }
 
 /**
