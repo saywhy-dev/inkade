@@ -5,6 +5,7 @@ import { CheckSquareIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { Suspense, useCallback, useMemo, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
+import { spaceProjectListParams } from "../../lib/projects-query.ts";
 import { lazyNamed } from "../../router/lazy-named.ts";
 import { SpaceHubEmbedProvider } from "../library/space-hub-embed-context.ts";
 import { useReadOnlyMode } from "../shell/embed-host-bridge.ts";
@@ -18,6 +19,7 @@ import { SpaceCollaborationTab } from "./SpaceCollaborationTab.tsx";
 import { SpaceEntitySchemaDialog } from "./SpaceEntitySchemaDialog.tsx";
 import { SpaceHubHeader } from "./SpaceHubHeader.tsx";
 import { SpaceOverviewDrawer } from "./SpaceOverviewDrawer.tsx";
+import { SpaceProjectsTab } from "./SpaceProjectsTab.tsx";
 import type { SpaceHubTab, SpaceHubViewProps } from "./types.ts";
 
 const LazyDocumentListView = lazyNamed(
@@ -27,10 +29,6 @@ const LazyDocumentListView = lazyNamed(
 const LazyTasksView = lazyNamed(
   () => import("../tasks/TasksView.tsx"),
   "TasksView",
-);
-const LazyProjectsView = lazyNamed(
-  () => import("../projects/ProjectsView.tsx"),
-  "ProjectsView",
 );
 
 function SpaceEmptyTasksState({
@@ -107,6 +105,7 @@ function SpaceHubBody({
   showEmptyTasksState,
   effectiveTaskUrlState,
   summary,
+  projectsQuery,
   onTaskUrlStateChange,
   renderDocsTab,
   renderTasksTab,
@@ -119,6 +118,7 @@ function SpaceHubBody({
   readonly showEmptyTasksState: boolean;
   readonly effectiveTaskUrlState: TasksViewUrlState;
   readonly summary: ReturnType<typeof useInkadeSpaceSummary>["data"];
+  readonly projectsQuery: ReturnType<typeof useInkadeProjects>;
   readonly onTaskUrlStateChange: (patch: Partial<TasksViewUrlState>) => void;
 }): React.ReactElement {
   if (activeTab === "docs") {
@@ -165,9 +165,11 @@ function SpaceHubBody({
 
   if (activeTab === "projects") {
     return (
-      <Suspense fallback={<LibraryListSkeleton />}>
-        <LazyProjectsView embeddedInSpaceHub readonly={isReadOnly} spaceId={spaceId} />
-      </Suspense>
+      <SpaceProjectsTab
+        isReadOnly={isReadOnly}
+        projectsQuery={projectsQuery}
+        spaceId={spaceId}
+      />
     );
   }
 
@@ -254,7 +256,7 @@ export function SpaceHubView({
   const isReadOnly = useReadOnlyMode();
   const spacesQuery = useInkadeSpaces();
   const summaryQuery = useInkadeSpaceSummary(spaceId);
-  const projectsQuery = useInkadeProjects({ spaceId });
+  const projectsQuery = useInkadeProjects(spaceProjectListParams(spaceId));
   const [localTab, setLocalTab] = useState<SpaceHubTab>("docs");
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [schemaDialogOpen, setSchemaDialogOpen] = useState(false);
@@ -316,6 +318,7 @@ export function SpaceHubView({
             effectiveTaskUrlState={effectiveTaskUrlState}
             isReadOnly={isReadOnly}
             onTaskUrlStateChange={handleTaskUrlStateChange}
+            projectsQuery={projectsQuery}
             renderDocsTab={renderDocsTab}
             renderTasksTab={renderTasksTab}
             showEmptyTasksState={showEmptyTasksState}

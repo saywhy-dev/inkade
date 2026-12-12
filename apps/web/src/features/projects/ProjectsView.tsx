@@ -19,8 +19,10 @@ import { FolderKanbanIcon, PlusIcon, ShieldCheckIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
+import { projectListParams } from "../../lib/projects-query.ts";
 import { useReadOnlyMode } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
+import { ProjectsListSkeleton } from "../shell/skeletons/ProjectsSkeleton.tsx";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
 import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
 import { CreateProjectDialog } from "./CreateProjectDialog.tsx";
@@ -109,6 +111,7 @@ function ProjectListCard({
 
 function ProjectsBodyGrid({
   isError,
+  isPending,
   hasData,
   onRetry,
   projects,
@@ -118,6 +121,7 @@ function ProjectsBodyGrid({
   onOpenCreate,
 }: {
   readonly isError: boolean;
+  readonly isPending: boolean;
   readonly hasData: boolean;
   readonly onRetry: () => void;
   readonly projects: readonly ProjectWithTaskStats[];
@@ -127,8 +131,22 @@ function ProjectsBodyGrid({
   readonly onOpenCreate: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  if (isPending && !hasData) {
+    return <ProjectsListSkeleton />;
+  }
   if (isError && !hasData) {
-    return <ViewLoadErrorCard description={t("projects.loadFailedDesc")} onRetry={onRetry} testId="projects-error" title={t("projects.loadFailedTitle")} />;
+    return (
+      <ViewLoadErrorCard
+        description={t("projects.loadFailedDesc")}
+        primaryAction={{
+          label: t("common.retry"),
+          onClick: onRetry,
+          testId: "projects-retry",
+        }}
+        testId="projects-error"
+        title={t("projects.loadFailedTitle")}
+      />
+    );
   }
   if (projects.length === 0) {
     return (
@@ -176,7 +194,7 @@ export function ProjectsView(props: ProjectsViewProps = {}): React.ReactElement 
 
   const effectiveSpaceId = scopedSpaceId ?? (spaceFilter ? (spaceFilter as SpaceId) : undefined);
   const spacesQuery = useInkadeSpaces();
-  const projectsQuery = useInkadeProjects({ ...(effectiveSpaceId ? { spaceId: effectiveSpaceId } : {}), includeArchived });
+  const projectsQuery = useInkadeProjects(projectListParams(effectiveSpaceId, includeArchived));
 
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
   const spaceById = useMemo(() => new Map(spaces.map((s) => [s.id, s])), [spaces]);
@@ -218,7 +236,7 @@ export function ProjectsView(props: ProjectsViewProps = {}): React.ReactElement 
         {!embeddedInSpaceHub ? (
           <ProjectsFilterToolbar {...toolbarProps} onSpaceFilterChange={setSpaceFilter} scopedSpaceId={scopedSpaceId} spaceFilter={spaceFilter} spaces={spaces} />
         ) : null}
-        <ProjectsBodyGrid hasData={Boolean(projectsQuery.data)} isError={projectsQuery.isError} isReadOnly={isReadOnly} onOpenCreate={() => setCreateOpen(true)} onOpenProject={(id) => navigation.openProject(id)} onRetry={() => void projectsQuery.refetch()} projects={filteredProjects} spaceById={spaceById} />
+        <ProjectsBodyGrid hasData={projectsQuery.data !== undefined} isError={projectsQuery.isError} isPending={projectsQuery.isPending} isReadOnly={isReadOnly} onOpenCreate={() => setCreateOpen(true)} onOpenProject={(id) => navigation.openProject(id)} onRetry={() => void projectsQuery.refetch()} projects={filteredProjects} spaceById={spaceById} />
         {!isReadOnly ? (
           <CreateProjectDialog defaultSpaceId={effectiveSpaceId} onCreated={(created) => navigation.openProject(created.id)} onOpenChange={setCreateOpen} open={createOpen} spaces={spaces} />
         ) : null}

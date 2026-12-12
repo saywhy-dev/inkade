@@ -10,8 +10,10 @@ import {
   asWorkspaceId,
   type AdeThreadBinding,
   type EntityCommentListItem,
+  type ProjectWithTaskStats,
   type SpaceSummaryResponse,
 } from "@inkade/core";
+import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -34,7 +36,11 @@ import {
   makeTestSpace,
   WEB_TEST_ISO,
 } from "../../test-utils/factories.ts";
-import { renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
+import {
+  createTestQueryClient,
+  renderWithApp,
+  type RenderedAppHandle,
+} from "../../test-utils/render-with-app.tsx";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import type { TasksViewUrlState } from "../tasks/types.ts";
 import { spaceSearchSchema } from "./space-search.ts";
@@ -53,6 +59,41 @@ function clickElement(el: Element | null | undefined): void {
   act(() => {
     el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
   });
+}
+
+interface Deferred<T> {
+  readonly promise: Promise<T>;
+  resolve(value: T): void;
+}
+
+/** Hand-held promise so a test can prove the in-flight state before the response lands. */
+function createDeferred<T>(): Deferred<T> {
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+function tabText(harness: WebDomHarness, tab: string): string {
+  return (
+    harness.container
+      .querySelector(`[data-testid="space-hub-tab-${tab}"]`)
+      ?.textContent?.replace(/\s+/g, "") ?? ""
+  );
+}
+
+function makeEmptySummary(spaceId: ReturnType<typeof asSpaceId>): SpaceSummaryResponse {
+  return {
+    spaceId,
+    documentCount: 1,
+    openTaskCount: 0,
+    completedTaskCount: 0,
+    activeThreadCount: 0,
+    waitingThreadCount: 0,
+    openCommentCount: 0,
+    pinnedDocuments: [],
+  };
 }
 
 function makeCommentItem(
@@ -189,8 +230,13 @@ describe("SpaceHubView", () => {
     });
 
     await waitForCondition(
-      () => harness!.container.textContent?.includes("Research Hub") === true,
-      { label: "space hub header loaded" },
+      () =>
+        harness!.container.textContent?.includes("Research Hub") === true &&
+        tabText(harness!, "docs") === "Documents7" &&
+        tabText(harness!, "tasks") === "Tasks3" &&
+        tabText(harness!, "projects") === "Projects1" &&
+        tabText(harness!, "collab") === "Collaboration6",
+      { label: "space hub header and tab counters loaded" },
     );
 
     const docsTab = harness.container.querySelector('[data-testid="space-hub-tab-docs"]');
@@ -450,17 +496,148 @@ describe("SpaceHubView", () => {
       client,
     });
 
-    await waitForCondition(
-      () => harness!.container.querySelector('[data-testid="projects-header"]') !== null,
-      { label: "embedded projects header mounted" },
+    const card = await waitForCondition(
+      () => harness!.container.querySelector(`[data-testid="project-card-${project.id}"]`),
+      { label: "embedded project card rendered" },
     );
+    expect(card.textContent).toContain("Embedded Kernel Project");
 
     const header = harness.container.querySelector('[data-testid="projects-header"]');
     expect(header?.querySelector('[data-testid="projects-search-input"]')).not.toBeNull();
     expect(header?.querySelector('[data-testid="projects-create-btn"]')).not.toBeNull();
     expect(header?.querySelector("h1")).toBeNull();
     expect(harness.container.querySelectorAll("h1").length).toBe(1);
-    expect(harness.container.textContent).toContain("Embedded Kernel Project");
+    expect(harness.container.querySelector('[data-testid="projects-empty"]')).toBeNull();
+  });
+
+  it("holds the projects loading state instead of the empty state until a slow project response lands", async () => {
+    harness = installSpaceDomHarness();
+    const space = makeTestSpace({ id: asSpaceId("spc_research"), name: "Research" });
+    const project = makeTestProject({
+      id: asProjectId("prj_deferred"),
+      spaceId: space.id,
+      name: "Deferred Kernel Project",
+      keyPrefix: "DFR",
+    });
+    const client = createTestInkadeClient();
+    client.spaces.list = () => Promise.resolve([space]);
+    client.spaces.getSummary = () => Promise.resolve(makeEmptySummary(space.id));
+    const projectResponse = createDeferred<readonly ProjectWithTaskStats[]>();
+    client.projects.list = () => projectResponse.promise;
+
+    const queryClient = createTestQueryClient();
+    const router = mountWithSpaceRouter(<SpaceHubView spaceId={space.id} tab="projects" />);
+    rendered = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+
+    await waitForCondition(
+      () => harness!.container.querySelector('[data-testid="space-hub-tab-projects"]'),
+      { label: "space hub projects tab mounted" },
+    );
+    expect(harness.container.querySelector('[data-testid="projects-loading"]')).not.toBeNull();
+    expect(harness.container.querySelector('[data-testid="projects-empty"]')).toBeNull();
+    expect(harness.container.textContent).not.toContain("No projects yet");
+
+    act(() => projectResponse.resolve([project]));
+
+    const card = await waitForCondition(
+      () => harness!.container.querySelector(`[data-testid="project-card-${project.id}"]`),
+      { label: "deferred project card rendered" },
+    );
+    expect(card.textContent).toContain("Deferred Kernel Project");
+    expect(harness.container.querySelector('[data-testid="projects-loading"]')).toBeNull();
+    expect(harness.container.querySelector('[data-testid="projects-empty"]')).toBeNull();
+
+    const projectQueries = queryClient
+      .getQueryCache()
+      .getAll()
+      .filter((query) => query.queryKey[1] === "projects");
+    expect(projectQueries).toHaveLength(1);
+    expect(projectQueries[0]?.queryKey).toEqual(
+      inkadeQueryKeys.projects({ spaceId: space.id, includeArchived: false }),
+    );
+  });
+
+  it("renders the projects empty state only after an empty project response resolves", async () => {
+    harness = installSpaceDomHarness();
+    const space = makeTestSpace({ id: asSpaceId("spc_research"), name: "Research" });
+    const client = createTestInkadeClient();
+    client.spaces.list = () => Promise.resolve([space]);
+    client.spaces.getSummary = () => Promise.resolve(makeEmptySummary(space.id));
+    const projectResponse = createDeferred<readonly ProjectWithTaskStats[]>();
+    client.projects.list = () => projectResponse.promise;
+
+    const router = mountWithSpaceRouter(<SpaceHubView spaceId={space.id} tab="projects" />);
+    rendered = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+
+    const loading = await waitForCondition(
+      () => harness!.container.querySelector('[data-testid="projects-loading"]'),
+      { label: "projects loading state" },
+    );
+    expect(loading.getAttribute("aria-busy")).toBe("true");
+    expect(harness.container.querySelector('[data-testid="projects-empty"]')).toBeNull();
+
+    act(() => projectResponse.resolve([]));
+
+    const empty = await waitForCondition(
+      () => harness!.container.querySelector('[data-testid="projects-empty"]'),
+      { label: "projects empty state" },
+    );
+    expect(empty.textContent).toContain("No projects yet");
+    expect(harness.container.querySelector('[data-testid="projects-loading"]')).toBeNull();
+    expect(harness.container.querySelectorAll('[data-testid^="project-card-"]')).toHaveLength(0);
+  });
+
+  it("shows a retryable projects error instead of the empty state and recovers on retry", async () => {
+    harness = installSpaceDomHarness();
+    const space = makeTestSpace({ id: asSpaceId("spc_research"), name: "Research" });
+    const project = makeTestProject({
+      id: asProjectId("prj_recovered"),
+      spaceId: space.id,
+      name: "Recovered Kernel Project",
+      keyPrefix: "RCV",
+    });
+    const client = createTestInkadeClient();
+    client.spaces.list = () => Promise.resolve([space]);
+    client.spaces.getSummary = () => Promise.resolve(makeEmptySummary(space.id));
+    let attempts = 0;
+    client.projects.list = () => {
+      attempts += 1;
+      return attempts === 1
+        ? Promise.reject(new Error("projects unavailable"))
+        : Promise.resolve([project]);
+    };
+
+    const router = mountWithSpaceRouter(<SpaceHubView spaceId={space.id} tab="projects" />);
+    rendered = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+
+    const errorCard = await waitForCondition(
+      () => harness!.container.querySelector('[data-testid="space-hub-projects-error"]'),
+      { label: "space hub projects error state" },
+    );
+    expect(errorCard.textContent).toContain("Unable to load projects");
+    expect(harness.container.querySelector('[data-testid="projects-empty"]')).toBeNull();
+    expect(harness.container.querySelector('[data-testid="projects-loading"]')).toBeNull();
+
+    clickElement(harness.container.querySelector('[data-testid="space-hub-projects-retry"]'));
+
+    const card = await waitForCondition(
+      () => harness!.container.querySelector(`[data-testid="project-card-${project.id}"]`),
+      { label: "recovered project card rendered" },
+    );
+    expect(card.textContent).toContain("Recovered Kernel Project");
+    expect(harness.container.querySelector('[data-testid="space-hub-projects-error"]')).toBeNull();
+    expect(harness.container.querySelector('[data-testid="projects-empty"]')).toBeNull();
+    expect(attempts).toBeGreaterThanOrEqual(2);
   });
 
   it("supports docs/tasks/projects/collab in spaceSearchSchema", () => {

@@ -8,6 +8,7 @@ import {
   asTaskId,
   asWorkflowStateId,
   type ProjectMilestoneRecord,
+  type ProjectWithTaskStats,
 } from "@inkade/core";
 import {
   createMemoryHistory,
@@ -58,6 +59,20 @@ function setInputValue(input: HTMLInputElement | null, value: string): void {
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
   });
+}
+
+interface ProjectsDeferred {
+  readonly promise: Promise<readonly ProjectWithTaskStats[]>;
+  resolve(value: readonly ProjectWithTaskStats[]): void;
+}
+
+/** Hand-held promise so a test can verify the in-flight state before the response lands. */
+function createProjectsDeferred(): ProjectsDeferred {
+  let resolve: (value: readonly ProjectWithTaskStats[]) => void = () => {};
+  const promise = new Promise<readonly ProjectWithTaskStats[]>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
 }
 
 function mountProjectsRouter(ui: React.ReactElement, initialPath = "/projects") {
@@ -309,5 +324,88 @@ describe("Projects V2 domain", () => {
     await waitForCondition(() => createdMilestoneName === "Milestone M7", {
       label: "milestone created",
     });
+  });
+
+  it("keeps the project list in its loading state instead of the empty state until the response lands", async () => {
+    harness = installProjectsHarness();
+    const space = makeTestSpace({ id: asSpaceId("spc_research"), name: "Research" });
+    const project = makeTestProject({
+      id: asProjectId("prj_loading"),
+      spaceId: space.id,
+      name: "Late Kernel Project",
+      keyPrefix: "LATE",
+    });
+    const client = createTestInkadeClient();
+    client.spaces.list = () => Promise.resolve([space]);
+    const projectResponse = createProjectsDeferred();
+    client.projects.list = () => projectResponse.promise;
+
+    const router = mountProjectsRouter(<ProjectsView />);
+    rendered = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+
+    const loading = await waitForCondition(
+      () => harness!.container.querySelector('[data-testid="projects-loading"]'),
+      { label: "projects loading state" },
+    );
+    expect(loading.getAttribute("aria-busy")).toBe("true");
+    expect(harness.container.querySelector('[data-testid="projects-empty"]')).toBeNull();
+    expect(harness.container.textContent).not.toContain("No projects yet");
+
+    act(() => projectResponse.resolve([project]));
+
+    const card = await waitForCondition(
+      () => harness!.container.querySelector(`[data-testid="project-card-${project.id}"]`),
+      { label: "late project card rendered" },
+    );
+    expect(card.textContent).toContain("Late Kernel Project");
+    expect(harness.container.querySelector('[data-testid="projects-loading"]')).toBeNull();
+    expect(harness.container.querySelector('[data-testid="projects-empty"]')).toBeNull();
+  });
+
+  it("renders a retryable projects error instead of the empty state and recovers on retry", async () => {
+    harness = installProjectsHarness();
+    const space = makeTestSpace({ id: asSpaceId("spc_research"), name: "Research" });
+    const project = makeTestProject({
+      id: asProjectId("prj_retried"),
+      spaceId: space.id,
+      name: "Retried Kernel Project",
+      keyPrefix: "RTR",
+    });
+    const client = createTestInkadeClient();
+    client.spaces.list = () => Promise.resolve([space]);
+    let attempts = 0;
+    client.projects.list = () => {
+      attempts += 1;
+      return attempts === 1
+        ? Promise.reject(new Error("projects unavailable"))
+        : Promise.resolve([project]);
+    };
+
+    const router = mountProjectsRouter(<ProjectsView />);
+    rendered = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+
+    const errorCard = await waitForCondition(
+      () => harness!.container.querySelector('[data-testid="projects-error"]'),
+      { label: "projects error state" },
+    );
+    expect(errorCard.textContent).toContain("Unable to load projects");
+    expect(harness.container.querySelector('[data-testid="projects-empty"]')).toBeNull();
+
+    clickEl(harness.container.querySelector('[data-testid="projects-retry"]'));
+
+    const card = await waitForCondition(
+      () => harness!.container.querySelector(`[data-testid="project-card-${project.id}"]`),
+      { label: "retried project card rendered" },
+    );
+    expect(card.textContent).toContain("Retried Kernel Project");
+    expect(harness.container.querySelector('[data-testid="projects-error"]')).toBeNull();
+    expect(harness.container.querySelector('[data-testid="projects-empty"]')).toBeNull();
+    expect(attempts).toBeGreaterThanOrEqual(2);
   });
 });
