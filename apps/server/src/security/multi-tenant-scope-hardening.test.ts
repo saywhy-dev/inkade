@@ -463,8 +463,11 @@ describe("assertAdminPrincipal surface inventory", () => {
     });
     const sdk = createInkadeClient({ baseUrl, token: restricted.rawToken });
 
-    // Orphan (documentId-less) attachments are admin-only; a narrowed admin token must see none.
-    expect(await sdk.attachments.list({ orphanOnly: true })).toEqual([]);
+    // Orphan (documentId-less) listing and cleanup share the same unrestricted admin gate.
+    await expectInkadeError(sdk.attachments.list({ orphanOnly: true }), {
+      status: 403,
+      code: "FORBIDDEN",
+    });
     await expectInkadeError(sdk.attachments.cleanupOrphans(), {
       status: 403,
       code: "FORBIDDEN",
