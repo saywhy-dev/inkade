@@ -43,6 +43,12 @@ import {
 } from "../lib/internal-asset-urls.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
+import {
+  executeTransactionalOrphanCleanup,
+  renewAttachmentDraftLease,
+  type AttachmentOrphanGcContext,
+  type OrphanCleanupOutcome,
+} from "./attachment-orphan-gc.ts";
 import type { AuditService } from "./audit-service.ts";
 import {
   authorizePolymorphicEntity,
@@ -976,92 +982,33 @@ export class AttachmentService {
     }
   }
 
-  /**
-   * Explicitly renews the draft lease of an unclaimed upload (e.g. a long-writing page that keeps
-   * the capture drawer open). Reclaimed or already-claimed attachments are not renewable.
-   */
+  private buildOrphanGcContext(): AttachmentOrphanGcContext {
+    return {
+      tx: this.deps.tx,
+      attachmentRepo: this.deps.attachmentRepo,
+      searchFtsRepo: this.deps.searchFtsRepo,
+      nowIso: () => this.nowIso(),
+      draftLeaseExpiryIso: () => this.draftLeaseExpiryIso(),
+      isUnrestrictedAdmin,
+      resolvePrincipalActorKey,
+      assertNonEmptyWritePrincipal,
+      findAuthorizedOrphanCandidates: (principal, nowIso, attachmentIds) =>
+        this.findAuthorizedOrphanCandidates(principal, nowIso, attachmentIds),
+      deleteBlobsByStorageKeys: (keys) => this.deleteBlobsByStorageKeys(keys),
+    };
+  }
+
   async renewDraftLease(
     principal: Principal,
     attachmentId: AttachmentId,
   ): Promise<AttachmentRecord> {
-    assertNonEmptyWritePrincipal(principal, "renew attachment draft lease");
-    const existing = await this.deps.attachmentRepo.getAttachmentById(
-      principal.workspaceId,
-      attachmentId,
-    );
-    if (!existing) {
-      throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`, {
-        attachmentStatus: "reclaimed",
-      });
-    }
-    const actorKey = resolvePrincipalActorKey(principal);
-    if (!isUnrestrictedAdmin(principal) && existing.uploadedByActorKey !== actorKey) {
-      throw new InkadeError("FORBIDDEN", `Attachment "${attachmentId}" belongs to another actor`);
-    }
-    const renewed = await this.deps.attachmentRepo.renewDraftLease(
-      principal.workspaceId,
-      attachmentId,
-      this.draftLeaseExpiryIso(),
-    );
-    if (!renewed) {
-      throw new InkadeError(
-        "CONFLICT",
-        `Attachment "${attachmentId}" is already claimed or no longer holds a draft lease`,
-        { attachmentStatus: "claimed" },
-      );
-    }
-    return renewed;
+    return renewAttachmentDraftLease(this.buildOrphanGcContext(), principal, attachmentId);
   }
 
   async cleanupOrphans(
     principal: Principal,
     attachmentIds?: readonly AttachmentId[],
-  ): Promise<{
-    readonly deletedCount: number;
-    readonly freedBytes: number;
-    readonly deletedIds: readonly AttachmentId[];
-    readonly skippedCount: number;
-    readonly skippedIds: readonly AttachmentId[];
-  }> {
-    const nowIso = this.nowIso();
-    const requestedIds = attachmentIds ? [...new Set(attachmentIds)] : undefined;
-    const candidates = await this.findAuthorizedOrphanCandidates(principal, nowIso, requestedIds);
-    const candidateIds = candidates.map((candidate) => candidate.id);
-
-    // Phase 1 — metadata first: re-verify the confirmed preview set inside the write transaction and
-    // stamp the reclamation tombstone. A concurrent claim (bind / document asset) clears the draft
-    // lease in its own write transaction, so it either lands before this sweep (and the row is
-    // skipped) or after it (and fails closed with CONFLICT instead of binding a half-deleted row).
-    const reclaimed =
-      candidateIds.length === 0
-        ? []
-        : await this.deps.tx.runInTx(() =>
-            this.deps.attachmentRepo.reclaimOrphanCandidates(
-              principal.workspaceId,
-              nowIso,
-              candidateIds,
-            ),
-          );
-
-    // Phase 2 — only after the tombstone committed do we touch the blob store, so a crash can only
-    // ever leave an unreferenced file behind, never a live row pointing at deleted bytes.
-    const deletedIds: AttachmentId[] = [];
-    let freedBytes = 0;
-    for (const attachment of reclaimed) {
-      await this.deleteBlobsByStorageKeys([attachment.storageKey]);
-      await this.deps.searchFtsRepo?.deleteFtsByEntityKeyPrefix(`att:${attachment.id}:`);
-      deletedIds.push(attachment.id);
-      freedBytes += attachment.byteSize;
-    }
-
-    const deletedIdSet = new Set(deletedIds);
-    const skippedIds = (requestedIds ?? candidateIds).filter((id) => !deletedIdSet.has(id));
-    return {
-      deletedCount: deletedIds.length,
-      freedBytes,
-      deletedIds,
-      skippedCount: skippedIds.length,
-      skippedIds,
-    };
+  ): Promise<OrphanCleanupOutcome> {
+    return executeTransactionalOrphanCleanup(this.buildOrphanGcContext(), principal, attachmentIds);
   }
 }

@@ -104,6 +104,147 @@ function conflictFor(
   };
 }
 
+function buildSyntheticCreatedNode(
+  documentId: DocumentId,
+  op: Extract<SyncOutlineBatchOperation, { readonly op: "create" }>,
+): OutlineNode {
+  const epochIso = new Date(0).toISOString();
+  return {
+    id: op.id!,
+    documentId,
+    parentNodeId: null,
+    orderKey: "",
+    contentMarkdown: op.contentMarkdown ?? "",
+    contentText: "",
+    noteMarkdown: op.noteMarkdown,
+    checked: op.checked ?? null,
+    collapsed: op.collapsed ?? false,
+    authorType: op.authorType ?? "human",
+    authorId: null,
+    sourceBindingId: null,
+    mirrorOfNodeId: (op.mirrorOfNodeId ?? null) as OutlineNodeId | null,
+    embeddedEntity: op.embeddedEntity ?? null,
+    createdAt: epochIso,
+    updatedAt: epochIso,
+    deletedAt: null,
+  };
+}
+
+function buildFallbackMissingNode(documentId: DocumentId, baseline: BaselineOperation): OutlineNode {
+  return {
+    id: baseline.nodeId,
+    documentId,
+    parentNodeId: null,
+    orderKey: "",
+    contentMarkdown: baseline.baseFields?.contentMarkdown ?? "",
+    contentText: "",
+    checked: null,
+    collapsed: false,
+    authorType: "human",
+    authorId: null,
+    sourceBindingId: null,
+    deletedAt: baseline.baseDeletedAt ?? null,
+    createdAt: "",
+    updatedAt: baseline.baseUpdatedAt ?? "",
+  };
+}
+
+function evaluateMissingOrDeletedTarget(
+  documentId: DocumentId,
+  serverVersion: number,
+  node: OutlineNode | undefined,
+  baseline: BaselineOperation,
+): OutlineBatchConflict | null {
+  const localDeleted = baseline.baseDeletedAt !== null;
+  const fieldsMatch =
+    node !== undefined &&
+    OUTLINE_CONCURRENT_FIELDS.every(
+      (field) =>
+        !hasBaselineField(baseline.baseFields, field) ||
+        canonicalFieldValue(field, readField(node, field)) ===
+          canonicalFieldValue(field, baseline.baseFields?.[field]),
+    );
+  if (node && (baseline.op === "delete" || localDeleted) && fieldsMatch) return null;
+  return conflictFor(
+    documentId,
+    serverVersion,
+    node ?? buildFallbackMissingNode(documentId, baseline),
+    baseline,
+    "edit_after_delete",
+    [
+      {
+        field: "deletedAt",
+        baseValue: baseline.baseDeletedAt ?? null,
+        serverValue: node?.deletedAt ?? "missing",
+        localValue: baseline.op === "update" ? "edit" : "delete",
+      },
+    ],
+  );
+}
+
+function evaluateDeleteAgainstLiveNode(
+  documentId: DocumentId,
+  serverVersion: number,
+  node: OutlineNode,
+  baseline: Extract<BaselineOperation, { readonly op: "delete" }>,
+): OutlineBatchConflict | null {
+  const diverged = OUTLINE_CONCURRENT_FIELDS.filter(
+    (field) =>
+      hasBaselineField(baseline.baseFields, field) &&
+      canonicalFieldValue(field, readField(node, field)) !==
+        canonicalFieldValue(field, baseline.baseFields?.[field]),
+  );
+  const updatedAtDiverged =
+    baseline.baseUpdatedAt !== undefined && baseline.baseUpdatedAt !== node.updatedAt;
+  if (diverged.length === 0 && !updatedAtDiverged) return null;
+  return conflictFor(documentId, serverVersion, node, baseline, "delete_after_edit", [
+    ...diverged.map((field) => ({
+      field,
+      baseValue: baseline.baseFields?.[field] ?? null,
+      serverValue: readField(node, field) ?? null,
+      localValue: "deleted",
+    })),
+    ...(diverged.length === 0 && updatedAtDiverged
+      ? [{ field: "deletedAt" as const, baseValue: baseline.baseUpdatedAt, serverValue: node.updatedAt, localValue: "deleted" }]
+      : []),
+  ]);
+}
+
+function evaluateUpdateAgainstLiveNode(
+  documentId: DocumentId,
+  serverVersion: number,
+  node: OutlineNode,
+  baseline: Extract<BaselineOperation, { readonly op: "update" }>,
+  projected: Map<OutlineNodeId, OutlineNode>,
+): OutlineBatchConflict | null {
+  const diverged: Array<{
+    field: OutlineBatchConflict["fields"][number]["field"];
+    baseValue: unknown;
+    serverValue: unknown;
+    localValue: unknown;
+  }> = [];
+  for (const field of OUTLINE_CONCURRENT_FIELDS) {
+    const newValue = readField(baseline, field);
+    if (newValue === undefined) continue;
+    if (canonicalFieldValue(field, newValue) === canonicalFieldValue(field, readField(node, field))) continue;
+    if (!hasBaselineField(baseline.baseFields, field)) continue;
+    const baseValue = baseline.baseFields?.[field];
+    if (canonicalFieldValue(field, readField(node, field)) !== canonicalFieldValue(field, baseValue)) {
+      diverged.push({ field, baseValue: baseValue ?? null, serverValue: readField(node, field) ?? null, localValue: newValue });
+    }
+  }
+  if (diverged.length > 0) {
+    return conflictFor(documentId, serverVersion, node, baseline, "field_diverged", diverged);
+  }
+  const next = { ...node };
+  for (const field of OUTLINE_CONCURRENT_FIELDS) {
+    const newValue = readField(baseline, field);
+    if (newValue !== undefined) Object.assign(next, { [field]: newValue });
+  }
+  projected.set(next.id, next);
+  return null;
+}
+
 /**
  * Pure compare step shared by online `outline.batch` and offline `sync.push` outline batches.
  * `serverNodes` must be the authoritative nodes loaded inside the write transaction, and the
@@ -120,137 +261,23 @@ export function evaluateOutlineBatchBaselines(
 
   for (const op of operations) {
     if (op.op !== "update" && op.op !== "delete") {
-      if (op.op === "create" && op.id) {
-        projected.set(op.id, {
-          id: op.id,
-          documentId,
-          parentNodeId: null,
-          orderKey: "",
-          contentMarkdown: op.contentMarkdown ?? "",
-          contentText: "",
-          noteMarkdown: op.noteMarkdown,
-          checked: op.checked ?? null,
-          collapsed: op.collapsed ?? false,
-          authorType: op.authorType ?? "human",
-          authorId: null,
-          sourceBindingId: null,
-          mirrorOfNodeId: (op.mirrorOfNodeId ?? null) as OutlineNodeId | null,
-          embeddedEntity: op.embeddedEntity ?? null,
-          createdAt: new Date(0).toISOString(),
-          updatedAt: new Date(0).toISOString(),
-          deletedAt: null,
-        });
-      }
+      if (op.op === "create" && op.id) projected.set(op.id, buildSyntheticCreatedNode(documentId, op));
       continue;
     }
-    const baseline = op;
     const baselineProvided =
-      baseline.baseFields !== undefined ||
-      baseline.baseUpdatedAt !== undefined ||
-      baseline.baseDeletedAt !== undefined;
+      op.baseFields !== undefined || op.baseUpdatedAt !== undefined || op.baseDeletedAt !== undefined;
     if (!baselineProvided) continue;
 
-    const node = projected.get(baseline.nodeId);
+    const node = projected.get(op.nodeId);
+    let conflict: OutlineBatchConflict | null;
     if (!node || node.deletedAt !== null) {
-      const localDeleted = baseline.baseDeletedAt !== null;
-      const unrelatedDeletion =
-        node !== undefined &&
-        (baseline.op === "delete" || localDeleted) &&
-        OUTLINE_CONCURRENT_FIELDS.every(
-          (field) =>
-            !hasBaselineField(baseline.baseFields, field) ||
-            canonicalFieldValue(field, readField(node, field)) ===
-              canonicalFieldValue(field, baseline.baseFields?.[field]),
-        );
-      if (node && unrelatedDeletion) continue;
-      conflicts.push(
-        conflictFor(documentId, serverVersion, node ?? {
-          id: baseline.nodeId,
-          documentId,
-          parentNodeId: null,
-          orderKey: "",
-          contentMarkdown: baseline.baseFields?.contentMarkdown ?? "",
-          contentText: "",
-          checked: null,
-          collapsed: false,
-          authorType: "human",
-          authorId: null,
-          sourceBindingId: null,
-          deletedAt: baseline.baseDeletedAt ?? null,
-          createdAt: "",
-          updatedAt: baseline.baseUpdatedAt ?? "",
-        }, baseline, "edit_after_delete", [
-          {
-            field: "deletedAt",
-            baseValue: baseline.baseDeletedAt ?? null,
-            serverValue: node?.deletedAt ?? "missing",
-            localValue: baseline.op === "update" ? "edit" : "delete",
-          },
-        ]),
-      );
-      continue;
+      conflict = evaluateMissingOrDeletedTarget(documentId, serverVersion, node, op);
+    } else if (op.op === "delete") {
+      conflict = evaluateDeleteAgainstLiveNode(documentId, serverVersion, node, op);
+    } else {
+      conflict = evaluateUpdateAgainstLiveNode(documentId, serverVersion, node, op, projected);
     }
-
-    if (baseline.op === "delete") {
-      const diverged = OUTLINE_CONCURRENT_FIELDS.filter(
-        (field) =>
-          hasBaselineField(baseline.baseFields, field) &&
-          canonicalFieldValue(field, readField(node, field)) !==
-            canonicalFieldValue(field, baseline.baseFields?.[field]),
-      );
-      const updatedAtDiverged =
-        baseline.baseUpdatedAt !== undefined && baseline.baseUpdatedAt !== node.updatedAt;
-      if (diverged.length === 0 && !updatedAtDiverged) continue;
-      conflicts.push(
-        conflictFor(documentId, serverVersion, node, baseline, "delete_after_edit", [
-          ...diverged.map((field) => ({
-            field,
-            baseValue: baseline.baseFields?.[field] ?? null,
-            serverValue: readField(node, field) ?? null,
-            localValue: "deleted",
-          })),
-          ...(diverged.length === 0 && updatedAtDiverged
-            ? [{ field: "deletedAt" as const, baseValue: baseline.baseUpdatedAt, serverValue: node.updatedAt, localValue: "deleted" }]
-            : []),
-        ]),
-      );
-      continue;
-    }
-
-    const diverged: Array<{
-      field: OutlineBatchConflict["fields"][number]["field"];
-      baseValue: unknown;
-      serverValue: unknown;
-      localValue: unknown;
-    }> = [];
-    const next = { ...node };
-    for (const field of OUTLINE_CONCURRENT_FIELDS) {
-      const newValue = readField(baseline, field);
-      if (newValue === undefined) continue;
-      if (canonicalFieldValue(field, newValue) === canonicalFieldValue(field, readField(node, field))) {
-        continue;
-      }
-      if (!hasBaselineField(baseline.baseFields, field)) continue;
-      const baseValue = baseline.baseFields?.[field];
-      if (canonicalFieldValue(field, readField(node, field)) !== canonicalFieldValue(field, baseValue)) {
-        diverged.push({
-          field,
-          baseValue: baseValue ?? null,
-          serverValue: readField(node, field) ?? null,
-          localValue: newValue,
-        });
-      }
-    }
-    if (diverged.length > 0) {
-      conflicts.push(conflictFor(documentId, serverVersion, node, baseline, "field_diverged", diverged));
-      continue;
-    }
-    for (const field of OUTLINE_CONCURRENT_FIELDS) {
-      const newValue = readField(baseline, field);
-      if (newValue === undefined) continue;
-      Object.assign(next, { [field]: newValue });
-    }
-    projected.set(next.id, next);
+    if (conflict) conflicts.push(conflict);
   }
 
   return conflicts;
