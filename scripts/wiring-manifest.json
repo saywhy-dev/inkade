@@ -76,6 +76,36 @@
       "expectedConsumers": [
         "apps/server/src/app.ts"
       ]
+    },
+    {
+      "symbol": "requestSessionExit",
+      "sourceFile": "apps/web/src/features/sync/session-exit-store.ts",
+      "expectedConsumers": [
+        "apps/web/src/components/WorkspaceSidebar.tsx",
+        "apps/web/src/pages/settings/AccountSettings.tsx"
+      ]
+    },
+    {
+      "symbol": "checkAccountSwitchGuard",
+      "sourceFile": "packages/sync-engine/src/core/namespace.ts",
+      "expectedConsumers": [
+        "apps/web/src/lib/sync-runtime/session-registry.ts",
+        "packages/sync-engine/src/core/engine.ts"
+      ]
+    },
+    {
+      "symbol": "performForcedSessionWipe",
+      "sourceFile": "apps/web/src/lib/sync-runtime/session-exit-guard.ts",
+      "expectedConsumers": [
+        "apps/web/src/components/auth/useAuthOfflineFallback.ts"
+      ]
+    },
+    {
+      "symbol": "SessionExitGuardHost",
+      "sourceFile": "apps/web/src/features/sync/SessionExitGuardHost.tsx",
+      "expectedConsumers": [
+        "apps/web/src/components/shell/ShellDialogsRegistry.tsx"
+      ]
     }
   ]
 }
