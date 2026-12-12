@@ -19,7 +19,8 @@ import {
 } from "../api/mobile-sync-runtime.ts";
 import { resetSharedMobileHttpTransport } from "../api/mobile-client-factory.ts";
 import { setActiveLibraryView } from "../shell/tab-fab-visibility.ts";
-import { removeKvKeysByPrefix } from "../storage/kv.ts";
+import { removeKvKeysByPrefix, writeKvString } from "../storage/kv.ts";
+import { MOBILE_KV_KEYS } from "../storage/keys.ts";
 import { useAppStore } from "../store/app-store.ts";
 import {
   createRoot,
@@ -43,6 +44,7 @@ import {
   setMockRouteParams,
   type RouterCall,
 } from "./rn-module-mocks.ts";
+import { setMockRouteLocation } from "./rn-mock-host-env.ts";
 
 export interface SeedSqliteDocInput {
   readonly id: DocumentId;
@@ -55,6 +57,8 @@ export interface SeedSqliteDocInput {
 export interface RenderMobileScreenOptions {
   readonly seedData?: MobileScreenSeedData | undefined;
   readonly routeParams?: Readonly<Record<string, string | string[] | undefined>> | undefined;
+  readonly routeLocation?: { readonly pathname: string; readonly segmentList: readonly string[] } | undefined;
+  readonly surfacePreference?: "system" | "light" | "dark" | undefined;
   readonly connected?: boolean | undefined;
   readonly isOnline?: boolean | undefined;
   readonly locale?: InkadeLocale | undefined;
@@ -82,6 +86,7 @@ export interface RenderedMobileScreen {
   getByPlaceholder(matcher: string | RegExp): HTMLInputElement | HTMLTextAreaElement;
   getByAriaLabel(matcher: string | RegExp): HTMLElement;
   press(element: Element): Promise<void>;
+  longPress(element: Element): Promise<void>;
   changeText(element: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<void>;
   toggleSwitch(element: HTMLInputElement): Promise<void>;
   waitFor<T>(predicate: () => T | Promise<T>, timeoutMs?: number): Promise<NonNullable<T>>;
@@ -214,6 +219,9 @@ export async function renderMobileScreen(
   resetMockSqliteDbs();
   setActiveLibraryView("documents");
   removeKvKeysByPrefix("inkade:");
+  if (options.surfacePreference) {
+    writeKvString(MOBILE_KV_KEYS.surface, options.surfacePreference);
+  }
   await disposeMobileSyncSession();
   resetSharedMobileHttpTransport();
   mobileQueryClient.clear();
@@ -222,6 +230,7 @@ export async function renderMobileScreen(
   const domSession = installMobileJsdomSession();
   initInkadeI18n(options.locale ?? "en-US");
   if (options.routeParams) setMockRouteParams(options.routeParams);
+  if (options.routeLocation) setMockRouteLocation(options.routeLocation);
 
   const seedState = createMobileSeedState(options.seedData);
   const mockFetch = createMockInkadeFetch(seedState);

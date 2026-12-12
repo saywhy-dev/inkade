@@ -46,9 +46,6 @@ export {
   type MobileEmptyStateVariant,
 } from "./MobileEmptyState.tsx";
 export {
-  type MobileFloatingFabProps,
-} from "./MobileFloatingFab.tsx";
-export {
   MobileHeader,
   type MobileHeaderAction,
   type MobileHeaderProps,

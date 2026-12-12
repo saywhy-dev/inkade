@@ -36,7 +36,7 @@ import {
   type WorkflowStateRecord,
   type WorkspaceTagMeta,
 } from "@inkade/core";
-import { migrateLocalToRemote } from "./migrate.ts";
+import { migrateLocalToRemote } from "../migration-engine.ts";
 import type { MigrationClientLike, PulledWorkspaceBundle } from "./types.ts";
 
 const NOW = "2026-12-10T09:00:00.000Z";

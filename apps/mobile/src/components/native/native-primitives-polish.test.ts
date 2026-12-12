@@ -22,7 +22,6 @@ import {
   resolveBottomSheetSurfaceColor,
   resolveChipColors,
   resolveChipDotStyle,
-  resolveFloatingFabShadow,
   resolveInlineMarkdownSpanPalette,
   resolveMobileHeaderBorderVisible,
   resolveMobileHeaderTopPadding,
@@ -699,26 +698,6 @@ describe("Native primitives polish contracts", () => {
     });
     // Dot stays strictly inside [0, screenX) so read and unread rows share one straight left text axis.
     expect(dot.left + dot.size).toBeLessThan(theme.spacing.screenX);
-  });
-
-  test("MobileFloatingFab uses neutral dark shadow without blue neon glow halo in dark mode", () => {
-    const darkMono = buildMobileTheme({ preference: "dark", accentPreset: "mono" });
-    const lightMono = buildMobileTheme({ preference: "light", accentPreset: "mono" });
-
-    expect(resolveFloatingFabShadow(darkMono)).toEqual({
-      shadowColor: "#000000",
-      shadowOpacity: 0.28,
-      shadowRadius: 10,
-      elevation: 4,
-    });
-    expect(resolveFloatingFabShadow(darkMono).shadowColor).not.toBe(darkMono.colors.actionTint);
-
-    expect(resolveFloatingFabShadow(lightMono)).toEqual({
-      shadowColor: lightMono.colors.actionTint,
-      shadowOpacity: 0.28,
-      shadowRadius: 14,
-      elevation: 6,
-    });
   });
 
   test("Mobile typography exposes canonical tabular-nums token for aligned counts and timestamps", () => {

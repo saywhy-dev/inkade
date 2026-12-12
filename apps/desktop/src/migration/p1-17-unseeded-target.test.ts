@@ -13,7 +13,7 @@ import {
 } from "../../../../packages/sdk/src/client.ts";
 import { createInkadeApp, type InkadeAppInstance } from "../../../server/src/app.ts";
 import { InMemoryMigrationCheckpointStore } from "./checkpoint.ts";
-import { migrateLocalToRemote } from "./migrate.ts";
+import { migrateLocalToRemote } from "../migration-engine.ts";
 import {
   LocalToRemoteMigrationError,
   type MigrationClientLike,

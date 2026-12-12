@@ -1,7 +1,12 @@
 import React, { createContext, forwardRef, useContext, useImperativeHandle } from "react";
+import {
+  flattenMockStyle,
+  resolveCommonAttrs,
+  resolveSvgPassthroughAttrs,
+  type MockAnyProps,
+} from "./rn-mock-style-attrs.ts";
 
-type AnyProps = Record<string, unknown>;
-type StyleInput = unknown;
+export type AnyProps = MockAnyProps;
 
 const PressableNestingContext = createContext(false);
 
@@ -13,36 +18,6 @@ export function getRecordedWebViewScripts(): readonly string[] {
 
 export function clearRecordedWebViewScripts(): void {
   recordedWebViewScripts.length = 0;
-}
-
-function flattenStyle(style: StyleInput): Record<string, unknown> {
-  if (!style) return {};
-  if (Array.isArray(style)) {
-    const merged: Record<string, unknown> = {};
-    for (const item of style) {
-      Object.assign(merged, flattenStyle(item));
-    }
-    return merged;
-  }
-  if (typeof style === "object") {
-    return { ...(style as Record<string, unknown>) };
-  }
-  return {};
-}
-
-function resolveCommonAttrs(props: AnyProps): Record<string, unknown> {
-  const attrs: Record<string, unknown> = {};
-  if (typeof props.testID === "string") attrs["data-testid"] = props.testID;
-  if (typeof props.accessibilityLabel === "string") attrs["aria-label"] = props.accessibilityLabel;
-  if (typeof props.accessibilityRole === "string") attrs.role = props.accessibilityRole;
-  const state = props.accessibilityState as Record<string, unknown> | undefined;
-  if (state) {
-    if (typeof state.selected === "boolean") attrs["aria-selected"] = state.selected;
-    if (typeof state.checked === "boolean") attrs["aria-checked"] = state.checked;
-    if (typeof state.disabled === "boolean") attrs["aria-disabled"] = state.disabled;
-    if (typeof state.expanded === "boolean") attrs["aria-expanded"] = state.expanded;
-  }
-  return attrs;
 }
 
 export class MockAnimatedValue {
@@ -336,7 +311,7 @@ export const MockStyleSheet = {
   absoluteFill: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0 } as const,
   absoluteFillObject: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0 } as const,
   create: <T extends Record<string, unknown>>(styles: T): T => styles,
-  flatten: flattenStyle,
+  flatten: flattenMockStyle,
 };
 
 export const MockPlatform = {
@@ -375,7 +350,11 @@ export const MockWebView = forwardRef<unknown, AnyProps>(function MockWebView(pr
 
 function createSvgStub(tag: string): React.ComponentType<AnyProps> {
   return forwardRef<unknown, AnyProps>(function MockSvgNode(props, _ref) {
-    return React.createElement(tag, resolveCommonAttrs(props), props.children as React.ReactNode);
+    return React.createElement(
+      tag,
+      { ...resolveCommonAttrs(props), ...resolveSvgPassthroughAttrs(props) },
+      props.children as React.ReactNode,
+    );
   });
 }
 

@@ -6,7 +6,7 @@
       "renameCoverage": "tag-rename-invalidates-seed-fingerprint"
     },
     {
-      "file": "apps/desktop/src/migration/migrate.ts",
+      "file": "apps/desktop/src/migration-engine.ts",
       "role": "desktop-migration",
       "renameCoverage": "entity-tag-migration"
     },

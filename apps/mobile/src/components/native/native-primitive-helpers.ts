@@ -60,13 +60,6 @@ export interface UndoToastRadii {
   readonly paddingVertical: 5;
 }
 
-export interface FloatingFabShadowSpec {
-  readonly shadowColor: string;
-  readonly shadowOpacity: number;
-  readonly shadowRadius: number;
-  readonly elevation: number;
-}
-
 export interface UndoToastTimerController {
   readonly schedule: (durationMs: number, onExpire: () => void) => void;
   readonly cancel: () => void;
@@ -246,22 +239,6 @@ export function resolveInlineMarkdownSpanPalette(
     linkUnderline: true,
     highlightBackgroundColor: theme.colors.highlights.amber.bg,
     citationColor: theme.colors.info,
-  };
-}
-
-export function resolveFloatingFabShadow(
-  theme: Pick<MobileTheme, "isDark"> & {
-    readonly colors: Pick<MobileTheme["colors"], "actionTint">;
-  },
-): FloatingFabShadowSpec {
-  if (theme.isDark) {
-    return { shadowColor: "#000000", shadowOpacity: 0.28, shadowRadius: 10, elevation: 4 };
-  }
-  return {
-    shadowColor: theme.colors.actionTint,
-    shadowOpacity: 0.28,
-    shadowRadius: 14,
-    elevation: 6,
   };
 }
 
