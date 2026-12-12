@@ -1,27 +1,24 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeClient, useInkadeSpaces } from "@inkade/sdk/react";
 import { SettingsGroup, SettingsSectionHeader, cn } from "@inkade/ui";
 import type React from "react";
-import { useState } from "react";
-import { MarkdownMirrorPanel } from "../../features/desktop/index.ts";
-import { useOptionalWebSyncContext } from "../../features/sync/index.ts";
 import {
-  executeWebMarkdownMirror,
-  readPersistedMirrorState,
-  writePersistedMirrorState,
-} from "./backup/desktop-mirror-adapter.ts";
+  MarkdownMirrorPanel,
+  useAppMirrorSchedulerRuntime,
+  useAppMirrorSchedulerState,
+} from "../../features/desktop/index.ts";
+import { useWebMirrorExport } from "../../features/desktop/use-web-mirror-export.ts";
 import { OfflineSyncSections } from "./OfflineSyncSettings.tsx";
 import { useHighlightedSettingId, useSettingsSearchRegistry } from "./settings-search-context.tsx";
 
 export function SyncAndMirrorSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const client = useInkadeClient();
-  const webSync = useOptionalWebSyncContext();
   const highlightedSettingId = useHighlightedSettingId();
   const registry = useSettingsSearchRegistry();
-  const spacesQuery = useInkadeSpaces();
-  const activeSpaces = (spacesQuery.data ?? []).filter((s) => s.archivedAt === null);
-  const [initialMirrorState] = useState(() => readPersistedMirrorState());
+  // The runtime belongs to the app shell; this page only subscribes and forwards config edits.
+  const runtime = useAppMirrorSchedulerRuntime();
+  const scheduler = useAppMirrorSchedulerState();
+  const webExport = useWebMirrorExport();
+  const isDesktop = scheduler.support === "desktop";
 
   const mirrorGroup = (
     <div
@@ -38,24 +35,18 @@ export function SyncAndMirrorSettings(): React.ReactElement {
       >
         <MarkdownMirrorPanel
           bare
-          initialEnabled={initialMirrorState.enabled}
-          initialIntervalMinutes={initialMirrorState.intervalMinutes}
-          initialLastMirroredAt={initialMirrorState.lastMirroredAt}
-          initialTargetDir={initialMirrorState.targetDir}
-          onConfigChange={(config) =>
-            writePersistedMirrorState({
-              ...config,
-              lastMirroredAt: readPersistedMirrorState().lastMirroredAt,
-            })
-          }
-          onRunMirrorNow={({ targetDir }) =>
-            executeWebMarkdownMirror({
-              client,
-              spaces: activeSpaces,
-              targetDir,
-              replicaStore: webSync?.runtime.replicaStore,
-            })
-          }
+          config={scheduler.config}
+          conflictCount={scheduler.conflictCount}
+          errorMessage={isDesktop ? scheduler.lastError : webExport.errorMessage}
+          exporting={webExport.exporting}
+          lastExport={webExport.lastExport}
+          lastMirroredAt={scheduler.lastMirroredAt}
+          lastSummary={scheduler.lastSummary}
+          onConfigChange={(config) => runtime.updateConfig(config)}
+          onExportSnapshot={(mode) => void webExport.exportSnapshot(mode)}
+          onRunMirrorNow={() => void runtime.runNow().catch(() => { /* shown in runtime state */ })}
+          running={scheduler.status === "running"}
+          support={scheduler.support}
         />
       </SettingsGroup>
     </div>

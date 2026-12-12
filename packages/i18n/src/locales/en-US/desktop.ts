@@ -80,7 +80,7 @@ export const enUSDesktop: DeepStringRecord<typeof zhCNDesktop> = {
       "Periodically exports all active documents into local YAML-frontmatter Markdown files with incremental SHA-256 diffing.",
     mirrorEnableLabel: "Enable Scheduled Mirror",
     mirrorEnableDescription:
-      "Rewrites only files whose SHA-256 changed and prunes deleted document files automatically.",
+      "Rewrites only files whose SHA-256 changed and prunes only managed files whose hash is unchanged; externally edited files are always preserved.",
     mirrorIntervalLabel: "Mirror Interval",
     mirrorInterval5m: "Every 5 minutes",
     mirrorInterval15m: "Every 15 minutes",
@@ -93,6 +93,24 @@ export const enUSDesktop: DeepStringRecord<typeof zhCNDesktop> = {
     mirrorRunNowAction: "Mirror now",
     mirrorRunningAction: "Mirroring…",
     mirrorStatsSummary:
-      "Last run processed {{count}} documents ({{written}} written, {{skipped}} unchanged)",
+      "Last run processed {{count}} documents ({{written}} written, {{skipped}} unchanged, {{removed}} removed)",
+    mirrorDesktopSchedulerNote:
+      "The desktop app runs scheduling in a persistent app-level service: closing settings, changing pages, or restarting the app keeps the configured interval alive.",
+    mirrorConflictCallout:
+      "{{count}} files were modified outside Inkade: your edits were preserved, not overwritten or deleted.",
+    mirrorWebTitle: "Markdown snapshot export",
+    mirrorWebSubtitle:
+      "Browsers have no persistent local directory write access; this surface offers verifiable Markdown snapshot exports only.",
+    mirrorWebUnsupportedNotice:
+      "Web cannot write to a local directory in the background, and never deletes or syncs local files automatically. Use the desktop app for a real directory mirror with background scheduling.",
+    mirrorWebAttachmentsNote:
+      "Snapshots contain Markdown only; use the full workspace ZIP export for attachments and body references.",
+    mirrorWebExportFullAction: "Export full snapshot",
+    mirrorWebExportIncrementalAction: "Export incremental chain",
+    mirrorWebExportingAction: "Exporting…",
+    mirrorWebExportLastRun: "Last export: {{timestamp}} (baseline {{seq}})",
+    mirrorWebExportNever: "No snapshot exported yet",
+    mirrorWebExportSummary: "Exported {{count}} documents with {{files}} archived files",
+    mirrorWebExportNoChangeSummary: "Nothing changed since the last export; no empty package was created.",
   },
 };

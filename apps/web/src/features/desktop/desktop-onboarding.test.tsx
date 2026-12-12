@@ -4,7 +4,6 @@ import { asDocumentId, asWorkspaceId, ENTITY_TYPE_MANIFEST_HASH } from "@inkade/
 import {
   LocalToRemoteMigrationError,
   type LocalSidecarStatus,
-  type MarkdownMirrorRunResult,
   type MigrateLocalToRemoteInput,
   type MigrateLocalToRemoteResult,
   type MigrationCheckpoint,
@@ -12,7 +11,7 @@ import {
   type MigrationTargetPreflight,
 } from "@inkade/desktop/bridge";
 import { initInkadeI18n } from "@inkade/i18n";
-import { act } from "react";
+import { act, useState } from "react";
 import {
   getEffectiveServerBaseUrl,
   getSidecarSecret,
@@ -27,6 +26,7 @@ import {
   DesktopModeOnboarding,
   LocalToRemoteMigrationWizard,
   MarkdownMirrorPanel,
+  type MarkdownMirrorConfigState,
 } from "./index.ts";
 
 async function flushUi(rounds = 6): Promise<void> {
@@ -534,42 +534,46 @@ describe("Wave 4D Desktop Onboarding, Migration Wizard & Markdown Mirror UI", ()
     expect(container.querySelector('[data-testid="migration-preflight-callout"]')?.textContent).toContain("empty and ready");
   });
 
-  it("renders MarkdownMirrorPanel controls, runs mirror now, updates stats/timestamp, and renders cleanly in zh-CN", async () => {
+  it("renders desktop MarkdownMirrorPanel controls and reports the runtime result without owning a scheduler", async () => {
     const mirrorRuns: string[] = [];
-    const configChanges: Array<{ enabled: boolean; intervalMinutes: string; targetDir: string }> = [];
+    const configChanges: MarkdownMirrorConfigState[] = [];
+
+    function MirrorHarness(): React.ReactElement {
+      const [config, setConfig] = useState<MarkdownMirrorConfigState>({
+        enabled: false,
+        intervalMinutes: "15",
+        targetDir: "/Users/euanguo/Documents/inkade-mirror",
+      });
+      const [lastMirroredAt, setLastMirroredAt] = useState<string | null>(null);
+      const [lastSummary, setLastSummary] = useState<{
+        documentCount: number; written: number; skipped: number; removed: number; conflicts: number;
+      } | null>(null);
+      return (
+        <MarkdownMirrorPanel
+          config={config}
+          lastMirroredAt={lastMirroredAt}
+          lastSummary={lastSummary}
+          onConfigChange={(next) => { configChanges.push(next); setConfig(next); }}
+          onRunMirrorNow={() => {
+            mirrorRuns.push(config.targetDir);
+            setLastMirroredAt("2026-12-07T02:15:00.000Z");
+            setLastSummary({ documentCount: 7, written: 2, skipped: 1, removed: 0, conflicts: 0 });
+          }}
+          support="desktop"
+        />
+      );
+    }
 
     const container = document.createElement("div");
     document.body.appendChild(container);
-    mounted = await renderWithApp(
-      <MarkdownMirrorPanel
-        initialTargetDir="/Users/euanguo/Documents/inkade-mirror"
-        onConfigChange={(cfg) => configChanges.push(cfg)}
-        onRunMirrorNow={({ targetDir }) => {
-          mirrorRuns.push(targetDir);
-          const run: MarkdownMirrorRunResult = {
-            mirroredAt: "2026-12-07T02:15:00.000Z",
-            targetDir,
-            documentCount: 7,
-            writtenFiles: ["notes/Spec-1.md", "notes/Spec-2.md"],
-            skippedFiles: ["notes/Unchanged-3.md"],
-            removedFiles: [],
-            manifest: {
-              mirroredAt: "2026-12-07T02:15:00.000Z",
-              documentCount: 7,
-              sha256ByDocId: {},
-              relativePathByDocId: {},
-            },
-          };
-          return Promise.resolve(run);
-        }}
-      />,
-      { container },
-    );
+    mounted = await renderWithApp(<MirrorHarness />, { container });
     await flushUi();
 
     expect(container.querySelector('[data-testid="mirror-last-run"]')?.textContent).toContain(
       "Not mirrored yet",
     );
+    expect(container.querySelector('[data-testid="mirror-desktop-scheduler-note"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="mirror-web-notice"]')).toBeNull();
 
     const mirrorSwitch = container.querySelector<HTMLElement>(
       '[data-testid="mirror-enable-switch"]',
@@ -609,23 +613,12 @@ describe("Wave 4D Desktop Onboarding, Migration Wizard & Markdown Mirror UI", ()
       <>
         <MarkdownMirrorPanel
           bare
-          initialTargetDir="/Users/euanguo/Documents/inkade-mirror"
-          onRunMirrorNow={({ targetDir }) =>
-            Promise.resolve({
-              mirroredAt: "2026-12-07T02:15:00.000Z",
-              targetDir,
-              documentCount: 0,
-              writtenFiles: [],
-              skippedFiles: [],
-              removedFiles: [],
-              manifest: {
-                mirroredAt: "2026-12-07T02:15:00.000Z",
-                documentCount: 0,
-                sha256ByDocId: {},
-                relativePathByDocId: {},
-              },
-            })
-          }
+          config={{
+            enabled: false,
+            intervalMinutes: "15",
+            targetDir: "/Users/euanguo/Documents/inkade-mirror",
+          }}
+          support="desktop"
         />
         <DesktopModeOnboarding
           bare

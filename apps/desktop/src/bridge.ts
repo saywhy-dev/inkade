@@ -38,7 +38,11 @@ import {
   createNodeMirrorFileSystem,
   runMarkdownEscapeMirror,
   createScheduledMarkdownMirror,
+  renderMirrorDocuments,
   joinMirrorPath,
+  MarkdownMirrorOperationError,
+  MIRROR_MANIFEST_FILENAME,
+  MIRROR_MANIFEST_VERSION,
   type MirrorFileSystem,
   type MarkdownMirrorSpace,
   type MarkdownMirrorDocument,
@@ -47,7 +51,16 @@ import {
   type MarkdownMirrorRunResult,
   type ScheduledMarkdownMirrorOptions,
   type ScheduledMarkdownMirrorController,
+  type MarkdownMirrorConflict,
+  type MirrorConflictReason,
+  type MirrorFsOperation,
+  type RenderedMirrorFile,
 } from "./markdown-mirror.ts";
+import {
+  createTauriMirrorFileSystem,
+  type DesktopMirrorFileSystem,
+  type TauriMirrorInvoker,
+} from "./mirror-tauri-fs.ts";
 
 export {
   formatInkadeDeepLink,
@@ -63,7 +76,12 @@ export {
   createNodeMirrorFileSystem,
   runMarkdownEscapeMirror,
   createScheduledMarkdownMirror,
+  createTauriMirrorFileSystem,
+  renderMirrorDocuments,
   joinMirrorPath,
+  MarkdownMirrorOperationError,
+  MIRROR_MANIFEST_FILENAME,
+  MIRROR_MANIFEST_VERSION,
   type DistributiveOmit,
   type InkadeDeepLinkRoute,
   type TauriRuntimeBridge,
@@ -92,6 +110,12 @@ export {
   type MarkdownMirrorRunResult,
   type ScheduledMarkdownMirrorOptions,
   type ScheduledMarkdownMirrorController,
+  type MarkdownMirrorConflict,
+  type MirrorConflictReason,
+  type MirrorFsOperation,
+  type RenderedMirrorFile,
+  type DesktopMirrorFileSystem,
+  type TauriMirrorInvoker,
 };
 
 export const DEFAULT_QUICK_CAPTURE_SHORTCUT = "CommandOrControl+Shift+Space";

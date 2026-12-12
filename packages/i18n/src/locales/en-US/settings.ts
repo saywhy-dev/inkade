@@ -782,7 +782,8 @@ export const enUSSettings = {
     itemsAudioTitle: "Audio ingest",
     itemsAudioDesc: "Transcribe audio files and turn them into documents.",
     itemsMarkdownMirrorTitle: "Markdown mirror",
-    itemsMarkdownMirrorDesc: "Mirror workspace documents to a local Markdown folder.",
+    itemsMarkdownMirrorDesc:
+      "Desktop mirrors documents into an authorized local Markdown folder; Web only offers verifiable snapshot exports.",
     itemsShareLinksTitle: "Public share links",
     itemsShareLinksDesc: "Review public document links and revoke access.",
     itemsAuditLogsTitle: "Audit logs",

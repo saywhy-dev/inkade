@@ -774,7 +774,7 @@ export const zhCNSettings = {
     itemsAudioTitle: "音频入库",
     itemsAudioDesc: "转录音频文件并生成文档。",
     itemsMarkdownMirrorTitle: "Markdown 镜像",
-    itemsMarkdownMirrorDesc: "把工作区文档镜像到本地 Markdown 目录。",
+    itemsMarkdownMirrorDesc: "桌面端把文档镜像到授权的本地 Markdown 目录；Web 端只提供可校验的快照导出。",
     itemsShareLinksTitle: "公开分享链接",
     itemsShareLinksDesc: "检查公开文档链接并撤回访问权限。",
     itemsAuditLogsTitle: "审计日志",

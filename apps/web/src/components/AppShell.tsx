@@ -14,7 +14,11 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import type React from "react";
-import { Suspense, useCallback, useMemo } from "react";
+import { Suspense, useCallback, useEffect, useMemo } from "react";
+import {
+  disposeAppMirrorSchedulerRuntime,
+  useAppMirrorSchedulerRuntime,
+} from "../features/desktop/mirror-scheduler-runtime.ts";
 import { useMediaQuery } from "usehooks-ts";
 import { GlobalStatusBannerHost } from "../features/shell/GlobalStatusBannerHost.tsx";
 import { useAppNavigation } from "../features/shell/navigation.ts";
@@ -278,6 +282,9 @@ function AppShellInner(): React.ReactElement {
   const embedConfig = useEmbedConfig();
   const webSync = useOptionalWebSyncContext();
   const enableWorkspaceTabs = useUserPreferences().preferences.layout.enableWorkspaceTabs;
+  // Owned by the app shell, never by the settings route: closing settings must not stop it.
+  useAppMirrorSchedulerRuntime();
+  useEffect(() => () => disposeAppMirrorSchedulerRuntime(), []);
   const lifecycle = useAppShellLifecycle(embedConfig);
   const isSettingsRoute = Boolean(lifecycle.routeMeta.isSettings);
   const [sidebarCollapsed, setSidebarCollapsed] = useSidebarCollapsed();
