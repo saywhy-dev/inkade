@@ -179,6 +179,66 @@ export class SqliteEntityLinkRepo implements EntityLinkRepo {
     });
   }
 
+  /**
+   * When sync/migration pushes an authoritative `wikilink` row with an explicit ID after
+   * `document.create` already auto-extracted the same markdown wikilink with a fresh random ID,
+   * replace that un-logged derived row 1-for-1 instead of creating duplicate graph/checksum rows.
+   */
+  private consumeDerivedWikilinkDuplicate(
+    workspaceId: WorkspaceId,
+    inserted: typeof entityLinks.$inferSelect,
+  ): void {
+    const key = inserted.dstUnresolvedKey?.trim().toLowerCase() ?? null;
+    const dup = this.ctx.sqlite
+      .query<
+        { id: string },
+        [string, string, string, string, string, string | null, string | null, string | null, string | null, string | null]
+      >(
+        `SELECT el.id
+           FROM entity_links el
+          WHERE el.workspace_id = ?
+            AND el.src_type = ?
+            AND el.src_id = ?
+            AND el.dst_type = ?
+            AND el.relation_kind = 'wikilink'
+            AND el.id != ?
+            AND (
+              (? IS NOT NULL AND lower(COALESCE(el.dst_unresolved_key, '')) = ?)
+              OR (? IS NULL AND el.dst_id = ?)
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM sync_changelog sc
+               WHERE sc.workspace_id = el.workspace_id
+                 AND sc.entity_type = 'entity_link'
+                 AND sc.entity_id = el.id
+                 AND sc.op = 'put'
+            )
+          ORDER BY CASE WHEN COALESCE(el.anchor_json, '') = COALESCE(?, '') THEN 0 ELSE 1 END,
+                   el.created_at ASC
+          LIMIT 1`,
+      )
+      .get(
+        workspaceId,
+        inserted.srcType,
+        inserted.srcId,
+        inserted.dstType,
+        inserted.id,
+        key,
+        key,
+        key,
+        inserted.dstId,
+        inserted.anchorJson,
+      );
+    if (!dup) return;
+    this.ctx.db
+      .delete(entityLinks)
+      .where(and(eq(entityLinks.workspaceId, workspaceId), eq(entityLinks.id, dup.id)))
+      .run();
+    this.ctx.sqlite
+      .query("DELETE FROM sync_entity_checksums WHERE workspace_id = ? AND entity_type = 'entity_link' AND entity_id = ?")
+      .run(workspaceId, dup.id);
+  }
+
   createLink(workspaceId: WorkspaceId, input: CreateEntityLinkRepoInput): Promise<EntityLinkRecord> {
     return this.ctx.tx.runAtomic(() => {
       const ts = nowIso();
@@ -200,6 +260,9 @@ export class SqliteEntityLinkRepo implements EntityLinkRepo {
         createdAt: ts,
         updatedAt: ts,
       };
+      if (input.id && inserted.relationKind === "wikilink") {
+        this.consumeDerivedWikilinkDuplicate(workspaceId, inserted);
+      }
       this.ctx.db.insert(entityLinks).values(inserted).run();
       this.emitLinkSync(workspaceId, "put", inserted, ts);
       return mapEntityLinkRow(inserted);

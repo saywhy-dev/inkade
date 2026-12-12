@@ -354,4 +354,35 @@ describe("P1-17 unseeded targets and fingerprint-verified pristine seed prefligh
     expect(docs.filter((doc) => doc.title === "P1-17 source brief").length).toBe(1);
     expect(docs.some((doc) => doc.id === seedWelcome!.id)).toBe(false);
   });
+
+  test("7. blank_remote migration preserves exact wikilink entity_links without duplicating server-derived links", async () => {
+    const source = startApp("full");
+    const target = startApp("structure_only");
+    await Promise.all([source.app.ready, target.app.ready]);
+    await source.app.repos.document.createDocument(
+      DEFAULT_WORKSPACE_ID,
+      {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        title: "Wikilink Source Article",
+        contentMarkdown: "Links to [[Daily · Today]] and [[Unresolved Target Alpha]] twice: [[Unresolved Target Alpha]].",
+      },
+      { actorType: "human" },
+    );
+
+    const sourceLinks = await source.app.repos.entityLink.listLinks(DEFAULT_WORKSPACE_ID, {});
+    expect(sourceLinks.length).toBeGreaterThanOrEqual(3);
+
+    const report = await migrateLocalToRemote({
+      mode: "blank_remote",
+      localClient: toMigrationClient(source.client),
+      remoteClient: toMigrationClient(target.client),
+    });
+    expect(report.reconciliation.verified).toBe(true);
+    expect(report.reconciliation.byEntityType.entity_link.matched).toBe(true);
+
+    const targetLinks = await target.app.repos.entityLink.listLinks(DEFAULT_WORKSPACE_ID, {});
+    expect(targetLinks.map((l) => l.id).sort()).toEqual(sourceLinks.map((l) => l.id).sort());
+    expect(targetLinks.length).toBe(sourceLinks.length);
+  });
 });

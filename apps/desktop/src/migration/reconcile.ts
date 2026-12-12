@@ -187,10 +187,19 @@ function buildEntryForType(
     (entityType === "document_asset" && mappedToExisting === sourceActive);
 
   const missingIds: string[] = [];
+  const unexpectedIds: string[] = [];
+  const preExistingRemoteIds = ctx.remoteBundle.idsByType[entityType];
   if (!skipPullCheck) {
     for (const id of expectedIds) {
       if (!remoteAfterIds.has(id)) {
         missingIds.push(id);
+      }
+    }
+    if (entityType === "entity_link") {
+      for (const id of remoteAfterIds) {
+        if (!expectedIds.has(id) && !preExistingRemoteIds.has(id)) {
+          unexpectedIds.push(id);
+        }
       }
     }
   }
@@ -199,7 +208,8 @@ function buildEntryForType(
   const countsMatch =
     sourceActive === mappedToExisting + targetExpected &&
     targetPushed === targetExpected &&
-    missingIds.length === 0;
+    missingIds.length === 0 &&
+    unexpectedIds.length === 0;
 
   return {
     entityType,
@@ -214,7 +224,7 @@ function buildEntryForType(
     ...(missingIds.length > 0 ? { missingIds } : {}),
     ...(!countsMatch
       ? {
-          detail: `sourceActive=${sourceActive}, mapped=${mappedToExisting}, expected=${targetExpected}, pushed=${targetPushed}, verified=${targetVerified}, missing=${missingIds.length}`,
+          detail: `sourceActive=${sourceActive}, mapped=${mappedToExisting}, expected=${targetExpected}, pushed=${targetPushed}, verified=${targetVerified}, missing=${missingIds.length}, unexpected=${unexpectedIds.length}`,
         }
       : {}),
   };
