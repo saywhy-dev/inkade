@@ -44,8 +44,10 @@ export {
 } from "./replica/replica-readers.ts";
 export {
   readReplicaTask,
+  readReplicaTaskPage,
   readReplicaTasks,
   readReplicaTaskSubtasks,
+  type ReplicaTaskPage,
 } from "./replica/replica-tasks.ts";
 export {
   applyLocalPreferencesPatch,

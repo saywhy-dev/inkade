@@ -175,6 +175,7 @@ export * from "./ai.ts";
 export * from "./schedule.ts";
 export * from "./task-schemas.ts";
 export * from "./tasks.ts";
+export * from "./task-query-spec.ts";
 export * from "./preferences.ts";
 export * from "./mcp/index.ts";
 export * from "./wake.ts";

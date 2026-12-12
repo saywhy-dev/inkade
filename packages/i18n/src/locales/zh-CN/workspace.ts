@@ -647,6 +647,8 @@ export const zhCNWorkspace = {
     loadFailedDesc: "请检查访问范围或网络连接后重试。",
     emptyTitle: "暂无匹配的待办事项",
     emptyDesc: "在大纲中输入 /todo 或按 ⌘Enter 创建待办，这里会自动跨全库汇总。",
+    partialScanTitle: "正在加载剩余的待办事项",
+    partialScanDesc: "当前仅扫描了部分本地副本或分页，尚不能判定没有匹配结果。请继续加载或联网后重试。",
     rescheduledToast: "已将待办转入今日大纲",
     rescheduleFailed: "改期失败",
     detailSaveFailed: "更新待办失败",

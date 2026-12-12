@@ -246,6 +246,11 @@
       "renameCoverage": "scope-tag-allowlist"
     },
     {
+      "file": "packages/core/src/task-query-spec.ts",
+      "role": "core-task-query",
+      "renameCoverage": "tag-filter-spec"
+    },
+    {
       "file": "packages/core/src/types/scope.ts",
       "role": "core-types",
       "renameCoverage": "scope-tag-allowlist"
@@ -422,6 +427,11 @@
     },
     {
       "file": "packages/db/src/repositories/sqlite/task-queries.ts",
+      "role": "db-repo-read",
+      "renameCoverage": "tag-table-storage"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/task-query-conditions.ts",
       "role": "db-repo-read",
       "renameCoverage": "tag-table-storage"
     },

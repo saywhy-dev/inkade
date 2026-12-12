@@ -651,6 +651,8 @@ export const enUSWorkspace = {
     loadFailedDesc: "Check your access scope or network connection and try again.",
     emptyTitle: "No matching tasks",
     emptyDesc: "Create todos in any outline with /todo or ⌘Enter to track them here.",
+    partialScanTitle: "Still loading the remaining tasks",
+    partialScanDesc: "Only part of the local replica or pages have been scanned, so this is not a confirmed no-match result yet. Keep loading or reconnect to search the full set.",
     rescheduledToast: "Task moved to today's outline",
     rescheduleFailed: "Failed to reschedule task",
     detailSaveFailed: "Failed to update task",

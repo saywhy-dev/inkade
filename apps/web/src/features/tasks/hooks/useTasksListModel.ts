@@ -1,6 +1,8 @@
 import {
   asTaskId,
+  encodeFilterRulesToParam,
   getTaskProjectionRowKey,
+  normalizeFilterRules,
   type AdeThreadBinding,
   type ProjectId,
   type ProjectRecord,
@@ -18,7 +20,7 @@ import { t } from "@inkade/i18n";
 import { inkadeQueryKeys, type ListTasksParams } from "@inkade/sdk";
 import {
   executeQueryWithReplicaFallback,
-  readReplicaTasks,
+  readReplicaTaskPage,
   useInkadeClient,
   useInkadeDocuments,
   useInkadeProjects,
@@ -30,6 +32,7 @@ import {
 } from "@inkade/sdk/react";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { toCanonicalFilterRules, type FilterRuleInput } from "../../shell/use-view-filter-controller.ts";
 import type { SharedI18nTranslateFn } from "../../shared/formatters.ts";
 import {
   buildTaskKpiGroups,
@@ -63,7 +66,58 @@ export interface UseTasksListModelOptions {
   readonly spaceFilter: SpaceId | null;
   readonly tagFilter: string;
   readonly searchQuery: string;
+  readonly filterRules: readonly FilterRuleInput[];
   readonly recentlyCompletedIds: ReadonlySet<TaskId>;
+}
+
+interface TaskListPage {
+  readonly tasks: readonly TaskRecord[];
+  readonly total: number;
+  readonly hasMore: boolean;
+  readonly complete?: boolean | undefined;
+}
+
+interface TaskListFilterInput {
+  readonly todayStr: string;
+  readonly groupFilter: TaskGroupFilter;
+  readonly statusFilter: TaskStatusFilter;
+  readonly statusIdFilter: WorkflowStateId | null;
+  readonly priorityFilter: TaskPriority | null;
+  readonly projectFilter: ProjectId | null;
+  readonly spaceFilter: SpaceId | null;
+  readonly tagFilter: string;
+  readonly searchQuery: string;
+  readonly filterRules: readonly FilterRuleInput[];
+}
+
+function buildTaskListFilter(input: TaskListFilterInput): ListTasksParams {
+  const rules = [...toCanonicalFilterRules(input.filterRules)];
+  if (input.statusFilter !== "all" && !rules.some((rule) => rule.dimId === "status")) {
+    rules.push({ dimId: "status", operator: "is", values: [input.statusFilter] });
+  }
+  const dateBucket =
+    input.groupFilter === "today" || input.groupFilter === "overdue" || input.groupFilter === "anytime"
+      ? input.groupFilter
+      : null;
+  if (dateBucket && !rules.some((rule) => rule.dimId === "date")) {
+    rules.push({ dimId: "date", operator: "is", values: [dateBucket] });
+  }
+  if (input.groupFilter === "ade" && !rules.some((rule) => rule.dimId === "ade")) {
+    rules.push({ dimId: "ade", operator: "is", values: ["true"] });
+  }
+  const encodedRules = encodeFilterRulesToParam(normalizeFilterRules(rules));
+  const query = input.searchQuery.trim();
+  return {
+    includeCompleted: true,
+    ...(input.spaceFilter !== null ? { spaceId: input.spaceFilter } : {}),
+    ...(input.projectFilter !== null ? { projectId: input.projectFilter } : {}),
+    ...(input.statusIdFilter !== null ? { statusId: input.statusIdFilter } : {}),
+    ...(input.priorityFilter !== null ? { priority: input.priorityFilter } : {}),
+    ...(input.tagFilter ? { tag: input.tagFilter } : {}),
+    ...(query ? { q: query } : {}),
+    ...(encodedRules ? { filterRules: encodedRules } : {}),
+    ...(dateBucket ? { dateBucket, today: input.todayStr } : {}),
+  };
 }
 
 function useInfiniteTasksPages(taskFilter: ListTasksParams) {
@@ -74,24 +128,26 @@ function useInfiniteTasksPages(taskFilter: ListTasksParams) {
     queryKey: [...inkadeQueryKeys.tasks(taskFilter), "infinite"] as const,
     initialPageParam: 0,
     placeholderData: keepPreviousData,
-    queryFn: ({ pageParam }) => {
+    queryFn: async ({ pageParam, signal }): Promise<TaskListPage> => {
       const offset = Number(pageParam ?? 0);
-      return executeQueryWithReplicaFallback({
+      const page = await executeQueryWithReplicaFallback<TaskListPage>({
         syncCtx,
         fetchRemote: () =>
-          client.tasks.listPage({ ...taskFilter, limit: TASKS_PAGE_SIZE, offset }),
+          client.tasks.listPage({ ...taskFilter, limit: TASKS_PAGE_SIZE, offset }, { signal }),
         readReplica: async (replicaStore) => {
-          const allLocal = await readReplicaTasks(replicaStore, taskFilter);
-          if (allLocal === null) return null;
-          const slice = allLocal.slice(offset, offset + TASKS_PAGE_SIZE);
-          return {
-            tasks: slice,
-            total: allLocal.length,
-            hasMore: offset + slice.length < allLocal.length,
-          };
+          const local = await readReplicaTaskPage(replicaStore, {
+            ...taskFilter,
+            limit: TASKS_PAGE_SIZE,
+            offset,
+          });
+          if (local === null) return null;
+          if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+          return { ...local, complete: local.complete };
         },
         emptyErrorMessage: t("inbox.offlineTasksUnavailable"),
       });
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      return page;
     },
     getNextPageParam: (lastPage, allPages) =>
       lastPage.hasMore ? allPages.reduce((sum, page) => sum + page.tasks.length, 0) : undefined,
@@ -115,7 +171,19 @@ function useInfiniteTasksPages(taskFilter: ListTasksParams) {
     return pages[pages.length - 1]?.total ?? allTasks.length;
   }, [allTasks.length, tasksQuery.data]);
 
-  return { tasksQuery, allTasks, totalTasksCount };
+  const replicaIsPartial = Boolean(
+    syncCtx?.replicaStore &&
+      syncCtx.syncState &&
+      syncCtx.syncState.bootstrapComplete === false &&
+      syncCtx.syncState.online === false,
+  );
+  const isTasksPartiallyScanned =
+    tasksQuery.hasNextPage === true ||
+    tasksQuery.isFetchingNextPage ||
+    replicaIsPartial ||
+    (tasksQuery.data?.pages.some((page) => page.complete === false) ?? false);
+
+  return { tasksQuery, allTasks, totalTasksCount, isTasksPartiallyScanned };
 }
 
 function buildBindingsByTaskIdMap(
@@ -179,13 +247,36 @@ function useTaskWorkspaceEntities(spaces: readonly Space[]) {
 }
 
 export function useTasksListModel(opts: UseTasksListModelOptions) {
-  const { t, todayStr, spaces, viewMode, boardGroupBy, groupFilter, statusFilter, showCompletedInAll, statusIdFilter, priorityFilter, projectFilter, spaceFilter, tagFilter, searchQuery, recentlyCompletedIds } = opts;
+  const { t, todayStr, spaces, viewMode, boardGroupBy, groupFilter, statusFilter, showCompletedInAll, statusIdFilter, priorityFilter, projectFilter, spaceFilter, tagFilter, searchQuery, filterRules, recentlyCompletedIds } = opts;
   const entities = useTaskWorkspaceEntities(spaces);
   const taskFilter = useMemo<ListTasksParams>(
-    () => ({ includeCompleted: true, ...(spaceFilter !== null ? { spaceId: spaceFilter } : {}), ...(projectFilter !== null ? { projectId: projectFilter } : {}), ...(tagFilter ? { tag: tagFilter } : {}) }),
-    [projectFilter, spaceFilter, tagFilter],
+    () =>
+      buildTaskListFilter({
+        todayStr,
+        groupFilter,
+        statusFilter,
+        statusIdFilter,
+        priorityFilter,
+        projectFilter,
+        spaceFilter,
+        tagFilter,
+        searchQuery,
+        filterRules,
+      }),
+    [
+      filterRules,
+      groupFilter,
+      priorityFilter,
+      projectFilter,
+      searchQuery,
+      spaceFilter,
+      statusFilter,
+      statusIdFilter,
+      tagFilter,
+      todayStr,
+    ],
   );
-  const { tasksQuery, allTasks, totalTasksCount } = useInfiniteTasksPages(taskFilter);
+  const { tasksQuery, allTasks, totalTasksCount, isTasksPartiallyScanned } = useInfiniteTasksPages(taskFilter);
   const bindingsByTaskId = useMemo(() => buildBindingsByTaskIdMap(allTasks, entities.bindingsQuery.data), [allTasks, entities.bindingsQuery.data]);
   const subtasksByTaskId = useMemo(() => buildSubtasksByTaskIdMap(allTasks), [allTasks]);
   const topLevelTasks = useMemo(() => allTasks.filter((tItem) => tItem.parentTaskId === null), [allTasks]);
@@ -207,7 +298,7 @@ export function useTasksListModel(opts: UseTasksListModelOptions) {
 
   return {
     tasksQuery, isTasksPending: tasksQuery.isPending, allTasks, topLevelTasks, allTasksCount: allTasks.length,
-    totalTasksCount, hasMoreTasks: Boolean(tasksQuery.hasNextPage), spaces, ...entities,
+    totalTasksCount, isTasksPartiallyScanned, hasMoreTasks: Boolean(tasksQuery.hasNextPage), spaces, ...entities,
     bindingsByTaskId, subtasksByTaskId, stats, kpiGroups, availableTags, filteredTasks, bucketedGroups, visibleOrderedTasks,
   };
 }

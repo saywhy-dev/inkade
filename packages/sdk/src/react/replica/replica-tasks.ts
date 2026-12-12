@@ -1,5 +1,8 @@
 import {
+  buildTaskQuerySpec,
+  matchesTaskQuerySpec,
   normalizeTagKey,
+  type PaginatedTaskListResponse,
   type TaskId,
   type TaskRecord,
   type WorkflowStateId,
@@ -11,6 +14,7 @@ import {
   compareLexicalAsc,
   hasBootstrappedReplica,
   isStoredEntityTagRecord,
+  isStoredProjectRecord,
   isStoredTaskRecord,
   isStoredWorkflowStateRecord,
 } from "./replica-reader-primitives.ts";
@@ -39,66 +43,107 @@ function sortReplicaTasks(tasks: readonly TaskRecord[]): TaskRecord[] {
   });
 }
 
-function isTaskCompleted(
-  task: TaskRecord,
-  statesById: ReadonlyMap<WorkflowStateId, WorkflowStateRecord>,
-): boolean {
-  if (task.completedAt !== null) return true;
-  return statesById.get(task.statusId)?.category === "completed";
+interface ReplicaTaskRead {
+  readonly matched: readonly TaskRecord[];
+  readonly complete: boolean;
 }
 
-function matchesTaskScalarFields(task: TaskRecord, params: ListTasksParams): boolean {
-  const checks: ReadonlyArray<readonly [unknown, unknown]> = [
-    [params.spaceId, task.spaceId],
-    [params.projectId, task.projectId],
-    [params.milestoneId, task.milestoneId],
-    [params.parentTaskId, task.parentTaskId],
-    [params.statusId, task.statusId],
-    [params.priority, task.priority],
-    [params.assigneeId, task.assigneeId],
-    [params.delegatedBindingId, task.delegatedBindingId],
-    [params.scheduledDate, task.scheduledDate],
-    [params.dueDate, task.dueDate],
-  ];
-  for (const [expected, actual] of checks) {
-    if (expected !== undefined && actual !== expected) return false;
+function isTaskThreadBinding(data: unknown): data is {
+  readonly target: { readonly entityType: string; readonly entityId: string };
+} {
+  if (typeof data !== "object" || data === null || !("target" in data)) return false;
+  const target = (data as { target?: unknown }).target;
+  return (
+    typeof target === "object" &&
+    target !== null &&
+    "entityType" in target &&
+    "entityId" in target &&
+    typeof (target as { entityType?: unknown }).entityType === "string" &&
+    typeof (target as { entityId?: unknown }).entityId === "string"
+  );
+}
+
+function buildTaskReadContext(
+  stateEntities: readonly { readonly data: unknown }[],
+  tagEntities: readonly { readonly data: unknown }[],
+  projectEntities: readonly { readonly data: unknown }[],
+  bindingEntities: readonly { readonly data: unknown }[],
+) {
+  const statesById = new Map<WorkflowStateId, WorkflowStateRecord>();
+  for (const entity of stateEntities) {
+    if (isStoredWorkflowStateRecord(entity.data)) statesById.set(entity.data.id, entity.data);
   }
-  return true;
+  const tagsById = new Map<string, Set<string>>();
+  for (const entity of tagEntities) {
+    if (!isStoredEntityTagRecord(entity.data) || entity.data.deletedAt !== null) continue;
+    if (entity.data.entityType !== "task") continue;
+    const set = tagsById.get(entity.data.entityId) ?? new Set<string>();
+    set.add(normalizeTagKey(entity.data.tagKey));
+    tagsById.set(entity.data.entityId, set);
+  }
+  const projectNameById = new Map<string, string>();
+  for (const entity of projectEntities) {
+    if (isStoredProjectRecord(entity.data)) projectNameById.set(entity.data.id, entity.data.name);
+  }
+  const boundTaskIds = new Set<string>();
+  for (const entity of bindingEntities) {
+    if (!isTaskThreadBinding(entity.data)) continue;
+    if (entity.data.target.entityType === "task") boundTaskIds.add(entity.data.target.entityId);
+  }
+  return { statesById, tagsById, projectNameById, boundTaskIds };
 }
 
-function matchesTaskTag(
-  task: TaskRecord,
-  taskTagsById: ReadonlyMap<string, ReadonlySet<string>>,
-  normalizedTag: string,
-): boolean {
-  if (taskTagsById.get(task.id)?.has(normalizedTag)) return true;
-  const inlineTags: readonly string[] = task.tags ?? [];
-  return inlineTags.some((tag) => typeof tag === "string" && normalizeTagKey(tag) === normalizedTag);
+async function readReplicaTaskMatches(
+  replicaStore: LocalReplicaStore,
+  params: ListTasksParams = {},
+): Promise<ReplicaTaskRead | null> {
+  const listFilter = params.spaceId !== undefined ? { spaceId: params.spaceId } : undefined;
+  const [meta, taskEntities, stateEntities, tagEntities, projectEntities, bindingEntities] =
+    await Promise.all([
+      replicaStore.getMeta(),
+      replicaStore.listEntities("task", listFilter),
+      replicaStore.listEntities("workflow_state"),
+      replicaStore.listEntities("entity_tag", { scopeRootType: "task" }),
+      replicaStore.listEntities("project"),
+      replicaStore.listEntities("thread_binding"),
+    ]);
+
+  if (!hasBootstrappedReplica(meta) && taskEntities.length === 0) {
+    return null;
+  }
+
+  const { statesById, tagsById, projectNameById, boundTaskIds } = buildTaskReadContext(
+    stateEntities,
+    tagEntities,
+    projectEntities,
+    bindingEntities,
+  );
+  const spec = buildTaskQuerySpec(params);
+  const matched: TaskRecord[] = [];
+  for (const entity of taskEntities) {
+    if (!isStoredTaskRecord(entity.data)) continue;
+    const task = entity.data;
+    const context = {
+      tags: [...(tagsById.get(task.id) ?? [])],
+      statusCategory: statesById.get(task.statusId)?.category ?? null,
+      projectName: task.projectId ? (projectNameById.get(task.projectId) ?? null) : null,
+      hasAdeBinding: boundTaskIds.has(task.id),
+      today: params.today ?? null,
+    };
+    if (matchesTaskQuerySpec(task, spec, context)) matched.push(task);
+  }
+  return { matched: sortReplicaTasks(matched), complete: hasBootstrappedReplica(meta) };
 }
 
-function matchesTaskText(task: TaskRecord, normalizedQuery: string): boolean {
-  const haystacks = [task.title, task.descriptionText, task.taskKey ?? ""];
-  return haystacks.some((value) => value.toLowerCase().includes(normalizedQuery));
-}
-
-function matchesTaskFilter(
-  task: TaskRecord,
+function sliceReplicaPage(
+  matched: readonly TaskRecord[],
   params: ListTasksParams,
-  statesById: ReadonlyMap<WorkflowStateId, WorkflowStateRecord>,
-  taskTagsById: ReadonlyMap<string, ReadonlySet<string>>,
-  normalizedTag: string | null,
-  normalizedQuery: string | null,
-): boolean {
-  if (!params.includeTrashed && task.trashedAt !== null) return false;
-  if (!params.includeCompleted && isTaskCompleted(task, statesById)) return false;
-  if (!matchesTaskScalarFields(task, params)) return false;
-  if (params.statusCategory !== undefined) {
-    const state = statesById.get(task.statusId);
-    if (!state || state.category !== params.statusCategory) return false;
-  }
-  if (normalizedTag !== null && !matchesTaskTag(task, taskTagsById, normalizedTag)) return false;
-  if (normalizedQuery && !matchesTaskText(task, normalizedQuery)) return false;
-  return true;
+): { readonly tasks: TaskRecord[]; readonly total: number; readonly hasMore: boolean } {
+  const offset = params.offset !== undefined && params.offset > 0 ? params.offset : 0;
+  const limit = params.limit !== undefined && params.limit >= 0 ? params.limit : undefined;
+  const end = limit === undefined ? undefined : offset + limit;
+  const tasks = [...matched.slice(offset, end)];
+  return { tasks, total: matched.length, hasMore: offset + tasks.length < matched.length };
 }
 
 /** Reads and filters first-class `TaskRecord` entities purely from `replicaStore.listEntities("task", ...)`. */
@@ -106,61 +151,24 @@ export async function readReplicaTasks(
   replicaStore: LocalReplicaStore,
   params: ListTasksParams = {},
 ): Promise<TaskRecord[] | null> {
-  const listFilter = params.spaceId !== undefined ? { spaceId: params.spaceId } : undefined;
-  const [meta, taskEntities, stateEntities, entityTagEntities] = await Promise.all([
-    replicaStore.getMeta(),
-    replicaStore.listEntities("task", listFilter),
-    replicaStore.listEntities("workflow_state"),
-    replicaStore.listEntities("entity_tag", { scopeRootType: "task" }),
-  ]);
+  const read = await readReplicaTaskMatches(replicaStore, params);
+  return read === null ? null : sliceReplicaPage(read.matched, params).tasks;
+}
 
-  if (!hasBootstrappedReplica(meta) && taskEntities.length === 0) {
-    return null;
-  }
+export interface ReplicaTaskPage extends PaginatedTaskListResponse {
+  /** `false` when the local replica has not finished its full bootstrap scan. */
+  readonly complete: boolean;
+}
 
-  const statesById = new Map<WorkflowStateId, WorkflowStateRecord>();
-  for (const entity of stateEntities) {
-    if (isStoredWorkflowStateRecord(entity.data)) {
-      statesById.set(entity.data.id, entity.data);
-    }
-  }
-
-  const taskTagsById = new Map<string, Set<string>>();
-  for (const entity of entityTagEntities) {
-    if (!isStoredEntityTagRecord(entity.data) || entity.data.deletedAt !== null) continue;
-    if (entity.data.entityType !== "task") continue;
-    let set = taskTagsById.get(entity.data.entityId);
-    if (!set) {
-      set = new Set<string>();
-      taskTagsById.set(entity.data.entityId, set);
-    }
-    set.add(normalizeTagKey(entity.data.tagKey));
-  }
-
-  const normalizedTag = params.tag !== undefined ? normalizeTagKey(params.tag) : null;
-  const normalizedQuery = params.q?.trim().toLowerCase() || null;
-
-  const matched: TaskRecord[] = [];
-  for (const entity of taskEntities) {
-    if (!isStoredTaskRecord(entity.data)) continue;
-    if (
-      matchesTaskFilter(
-        entity.data,
-        params,
-        statesById,
-        taskTagsById,
-        normalizedTag,
-        normalizedQuery,
-      )
-    ) {
-      matched.push(entity.data);
-    }
-  }
-
-  const sorted = sortReplicaTasks(matched);
-  const offset = params.offset !== undefined && params.offset > 0 ? params.offset : 0;
-  const end = params.limit !== undefined && params.limit >= 0 ? offset + params.limit : undefined;
-  return sorted.slice(offset, end);
+/** Paginates a local replica with the same filter-first/count-second spec as the server. */
+export async function readReplicaTaskPage(
+  replicaStore: LocalReplicaStore,
+  params: ListTasksParams = {},
+): Promise<ReplicaTaskPage | null> {
+  const read = await readReplicaTaskMatches(replicaStore, params);
+  if (read === null) return null;
+  const page = sliceReplicaPage(read.matched, params);
+  return { ...page, nextCursor: null, complete: read.complete };
 }
 
 export async function readReplicaTask(

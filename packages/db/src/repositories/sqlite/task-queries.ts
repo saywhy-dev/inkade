@@ -1,6 +1,7 @@
-import { and, asc, desc, eq, gt, isNull, like, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, or, sql, type SQL } from "drizzle-orm";
 import {
   asWorkflowStateId,
+  buildTaskQuerySpec,
   InkadeError,
   type PaginatedTaskListResponse,
   type TaskId,
@@ -17,6 +18,10 @@ import {
   type SqliteRepoContext,
 } from "./helpers/index.ts";
 import { mapTaskRow } from "./mappers/work-items.ts";
+import {
+  buildTaskKeywordCondition,
+  buildTaskRuleConditions,
+} from "./task-query-conditions.ts";
 import { buildEntityScopeConditions } from "./scope-pushdown.ts";
 
 export interface DecodedTaskCursor {
@@ -96,13 +101,12 @@ function buildTaskBaseConditionsSync(
   if (scopeConds === null) return null;
 
   const conds: SQL[] = [...scopeConds];
+  const spec = buildTaskQuerySpec(options ?? {});
   if (options?.spaceId) conds.push(eq(tasks.spaceId, options.spaceId));
   if (options?.projectId) conds.push(eq(tasks.projectId, options.projectId));
   if (options?.milestoneId) conds.push(eq(tasks.milestoneId, options.milestoneId));
   if (options?.parentTaskId) conds.push(eq(tasks.parentTaskId, options.parentTaskId));
   if (options?.statusId) conds.push(eq(tasks.statusId, options.statusId));
-  if (options?.priority) conds.push(eq(tasks.priority, options.priority));
-  if (options?.assigneeId) conds.push(eq(tasks.assigneeId, options.assigneeId));
   if (options?.delegatedBindingId) {
     conds.push(eq(tasks.delegatedBindingId, options.delegatedBindingId));
   }
@@ -116,24 +120,15 @@ function buildTaskBaseConditionsSync(
   const includeDone =
     options?.includeCompleted === true ||
     options?.statusCategory === "completed" ||
-    options?.statusCategory === "canceled";
+    options?.statusCategory === "canceled" ||
+    spec.rules.some((rule) => rule.dimId === "status");
   if (!includeDone) {
     conds.push(isNull(tasks.completedAt), isNull(tasks.canceledAt));
   }
-  if (options?.tag) {
-    conds.push(
-      sql`EXISTS (SELECT 1 FROM entity_tags et WHERE et.workspace_id = ${workspaceId} AND et.entity_type = 'task' AND et.entity_id = ${tasks.id} AND et.deleted_at IS NULL AND et.tag_key = ${options.tag})`,
-    );
-  }
+  conds.push(...buildTaskRuleConditions(workspaceId, spec));
   const trimmedQ = options?.q?.trim();
   if (trimmedQ) {
-    const pattern = toSqlLikePattern(trimmedQ);
-    const searchExpr = or(
-      like(tasks.taskKey, pattern),
-      like(tasks.title, pattern),
-      like(tasks.descriptionText, pattern),
-    );
-    if (searchExpr) conds.push(searchExpr);
+    conds.push(buildTaskKeywordCondition(toSqlLikePattern(trimmedQ), workspaceId));
   }
   return conds;
 }

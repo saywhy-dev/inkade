@@ -124,6 +124,7 @@ export function useTasksWorkspaceData(options: TasksWorkspaceDataOptions) {
     spaceFilter: filterRulesLayer.scalars.spaceFilter,
     tagFilter: filterRulesLayer.scalars.tagFilter,
     searchQuery: filterState.searchQuery,
+    filterRules,
     recentlyCompletedIds: mutations.recentlyCompletedIds,
   });
   const visible = useTasksWorkspaceVisibleTasks({
