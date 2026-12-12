@@ -312,13 +312,19 @@ describe("Inkade Server & SDK Integration", () => {
     expect(adminBacklinks.length).toBeGreaterThanOrEqual(1);
 
     // ZIP export only packages authorized documents and never leaks unauthorized spaces in its manifest.
-    const zipBytes = await agentSdk.workspace.exportZip();
+    const { bytes: zipBytes } = await agentSdk.workspace.exportZip();
     const unzipped = unzipSync(zipBytes);
     const zipPaths = Object.keys(unzipped).sort();
     expect(zipPaths).toEqual([
+      "_inkade/attachments.json",
       "_inkade/spaces.json",
       `projects/alpha/alpha-specs/${publicDoc.slug}.md`,
     ]);
+    const attachmentInventory = JSON.parse(
+      new TextDecoder().decode(unzipped["_inkade/attachments.json"]),
+    ) as { completeness: string; attachments: readonly unknown[] };
+    expect(attachmentInventory.completeness).toBe("complete");
+    expect(attachmentInventory.attachments).toEqual([]);
     const manifestJson = new TextDecoder().decode(unzipped["_inkade/spaces.json"]);
     const manifestEntries = JSON.parse(manifestJson) as Array<{ slug: string; name: string }>;
     expect(manifestEntries.map((entry) => entry.slug)).toEqual([alphaSubSpace.slug]);

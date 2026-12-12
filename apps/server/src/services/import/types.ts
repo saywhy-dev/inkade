@@ -3,9 +3,12 @@ import type {
   DocumentKind,
   DocumentRecord,
   PropertyFieldDefinition,
+  WorkspaceAttachmentManifest,
+  WorkspaceAttachmentRestoreReport,
 } from "@inkade/core";
 import type {
   DocumentRepo,
+  EntityAttachmentRepo,
   EntityLinkRepo,
   EntityPropertyRepo,
   EntityTagRepo,
@@ -31,6 +34,7 @@ export interface ImportServiceDeps {
   readonly documentService: DocumentService;
   readonly outlineRepo: OutlineRepo;
   readonly attachmentService: AttachmentService;
+  readonly entityAttachmentRepo: EntityAttachmentRepo;
   readonly auditService: AuditService;
   readonly sseHub: SseHub;
   readonly tx: TransactionRunner;
@@ -94,6 +98,10 @@ export interface ParsedImportAttachmentCandidate {
   readonly filename: string;
   readonly mimeType: string;
   readonly bytes: Uint8Array;
+  /** Original attachment id from an Inkade export inventory; used to restore entity bindings. */
+  readonly sourceAttachmentId?: string | undefined;
+  readonly expectedSha256?: string | undefined;
+  readonly expectedByteSize?: number | undefined;
 }
 
 export interface ParsedSchemaFieldPlan {
@@ -116,6 +124,8 @@ export interface ParsedImportBundle {
   readonly attachments: readonly ParsedImportAttachmentCandidate[];
   readonly schemas: readonly ParsedSchemaFieldPlan[];
   readonly warnings: readonly string[];
+  readonly attachmentManifest: WorkspaceAttachmentManifest | null;
+  readonly attachmentRestore: WorkspaceAttachmentRestoreReport | null;
 }
 
 /** A created/updated document plus the candidate it came from, reused by the rebind pass. */

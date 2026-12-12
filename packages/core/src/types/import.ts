@@ -7,6 +7,7 @@ import {
   type SpaceId,
 } from "../ids.ts";
 import type { DocumentKind } from "./common.ts";
+import type { WorkspaceAttachmentRestoreReport } from "./export.ts";
 
 export const IMPORT_FORMATS = ["obsidian", "notion", "readwise", "html", "docx"] as const;
 export type ImportFormat = (typeof IMPORT_FORMATS)[number];
@@ -76,4 +77,5 @@ export interface ImportCommitResult {
   readonly schemaUpdatedSpaceIds: readonly SpaceId[];
   readonly wikilinksReboundCount: number;
   readonly warnings: readonly string[];
+  readonly attachmentRestore?: WorkspaceAttachmentRestoreReport | undefined;
 }

@@ -26,6 +26,7 @@ export interface ActionAndUndoToastOptions {
 
 export interface InkadeNotifier {
   success(title: string, description?: string): void;
+  warning(title: string, description?: string): void;
   error(title: string, error?: unknown): void;
   withUndo(options: UndoToastActionOptions): void;
   withActionAndUndo(options: ActionAndUndoToastOptions): void;
@@ -70,6 +71,14 @@ export const inkadeNotifier: InkadeNotifier = {
       ...(description ? { description } : {}),
       type: "success",
       timeout: 3000,
+    });
+  },
+  warning: (title, description) => {
+    toastManager.add({
+      title,
+      ...(description ? { description } : {}),
+      type: "warning",
+      timeout: 6000,
     });
   },
   error: (title, error) => {

@@ -5,6 +5,8 @@ export const enUSSettings = {
     subtitleSuffix: "), Project Scope Rules, and workspace Markdown ZIP export.",
     exportZip: "Export Workspace ZIP",
     exportZipSuccess: "Workspace Markdown ZIP exported",
+    exportZipSuccessBanner: "Complete backup receipt: {{documentCount}} documents, {{attachmentCount}} attachments",
+    exportZipPartialBanner: "Partial export — {{count}} attachments missing; not a complete backup",
     exportZipFailed: "Failed to export ZIP",
     tokensTitle: "Scoped API Tokens & MCP Access",
     tokensDescPrefix: "Space, document kind, and tag scopes are strictly enforced across REST and",

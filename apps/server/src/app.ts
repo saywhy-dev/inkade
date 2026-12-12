@@ -5,7 +5,11 @@ import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { isInkadeError, type InkadeErrorCode } from "@inkade/core";
+import {
+  INKADE_EXPORT_RECEIPT_HEADERS,
+  isInkadeError,
+  type InkadeErrorCode,
+} from "@inkade/core";
 import { createSqliteDatabase, createSqliteRepositories, DEFAULT_WORKSPACE_ID, seedDefaultWorkspace, type InkadeRepositories } from "@inkade/db";
 import { createInkadeAuth, isPlaceholderAuthSecret, type InkadeAuth } from "./auth/better-auth.ts";
 import { createUseCaseDispatcher } from "./application/dispatcher.ts";
@@ -443,7 +447,11 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       "X-Inkade-Total-Chunks",
       "X-Inkade-Workspace",
     ],
-    exposeHeaders: ["Mcp-Session-Id", "X-Inkade-Content-Sha256"],
+    exposeHeaders: [
+      "Mcp-Session-Id",
+      "X-Inkade-Content-Sha256",
+      ...INKADE_EXPORT_RECEIPT_HEADERS,
+    ],
     credentials: true,
   });
 

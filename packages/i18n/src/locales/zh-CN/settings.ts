@@ -5,6 +5,8 @@ export const zhCNSettings = {
     subtitleSuffix: "）、目录作用域规则与全库 ZIP 导出。",
     exportZip: "导出全库 Markdown ZIP",
     exportZipSuccess: "已导出全库 Markdown ZIP",
+    exportZipSuccessBanner: "完整备份回执：{{documentCount}} 篇文档，{{attachmentCount}} 件附件",
+    exportZipPartialBanner: "部分导出（缺失 {{count}} 件附件），请勿作为完整备份",
     exportZipFailed: "导出 ZIP 失败",
     tokensTitle: "受控 API 令牌与 MCP 接入",
     tokensDescPrefix: "所有空间、文档类型与标签隔离均在服务端 REST 与",

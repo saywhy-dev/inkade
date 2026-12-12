@@ -21,6 +21,7 @@ export * from "./saved-view.ts";
 export * from "./calendar.ts";
 export * from "./property-schema.ts";
 export * from "./import.ts";
+export * from "./export.ts";
 export * from "./ingest.ts";
 export * from "./pdf.ts";
 export * from "./graph.ts";

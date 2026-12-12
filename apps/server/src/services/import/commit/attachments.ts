@@ -1,6 +1,15 @@
-import type { AttachmentId } from "@inkade/core";
+import { basename } from "node:path";
+import type {
+  AttachmentId,
+  DocumentId,
+  EntityAttachmentRole,
+} from "@inkade/core";
 import type { ImportCommitContext } from "./context.ts";
-import type { AttachmentDownload, ParsedImportDocCandidate } from "../types.ts";
+import type {
+  AttachmentDownload,
+  ImportedDocument,
+  ParsedImportDocCandidate,
+} from "../types.ts";
 
 /**
  * Uploads every attachment of the bundle before documents are written, so Obsidian `![[img]]`
@@ -27,9 +36,65 @@ export async function uploadImportedAttachments(
       filename: uploaded.attachment.filename,
     };
     ctx.attachmentDownloadByKey.set(att.sourcePath.toLowerCase(), entry);
+    ctx.attachmentDownloadByKey.set(basename(att.sourcePath).toLowerCase(), entry);
     ctx.attachmentDownloadByKey.set(att.filename.toLowerCase(), entry);
+    if (att.sourceAttachmentId) {
+      ctx.attachmentIdBySourceId.set(att.sourceAttachmentId, uploaded.attachment.id);
+    }
   }
   return { attachmentIds };
+}
+
+function isAttachmentRole(value: unknown): value is EntityAttachmentRole {
+  return (
+    value === "inline" ||
+    value === "cover" ||
+    value === "source_pdf" ||
+    value === "companion"
+  );
+}
+
+/**
+ * Re-creates `entity_attachments` from the export inventory. Documents are matched by their
+ * ZIP-relative source path (stable across imports), never by the original document id.
+ */
+export async function restoreImportedAttachmentBindings(
+  ctx: ImportCommitContext,
+  importedDocMap: ReadonlyMap<DocumentId, ImportedDocument>,
+): Promise<number> {
+  const manifest = ctx.bundle.attachmentManifest;
+  if (!manifest) return 0;
+  const docBySourcePath = new Map<string, ImportedDocument>();
+  for (const imported of importedDocMap.values()) {
+    docBySourcePath.set(imported.candidate.sourcePath, imported);
+  }
+
+  let restored = 0;
+  const seen = new Set<string>();
+  for (const item of manifest.attachments) {
+    const newAttachmentId = ctx.attachmentIdBySourceId.get(item.attachmentId);
+    if (!newAttachmentId) continue;
+    for (const binding of item.bindings) {
+      // Only first-class bindings become entity_attachments; a Markdown reference is restored
+      // through the rewritten relative link, not by inventing a binding that never existed.
+      if (binding.source !== "entity_attachment") continue;
+      const imported = docBySourcePath.get(binding.documentPath);
+      if (!imported) continue;
+      const role = isAttachmentRole(binding.role) ? binding.role : "inline";
+      const key = `${imported.doc.id}\u0000${newAttachmentId}\u0000${role}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      await ctx.deps.entityAttachmentRepo.bindEntityAttachment(ctx.principal.workspaceId, {
+        spaceId: imported.doc.spaceId,
+        entityType: "document",
+        entityId: imported.doc.id,
+        attachmentId: newAttachmentId,
+        role,
+      });
+      restored += 1;
+    }
+  }
+  return restored;
 }
 
 /** Replaces DOCX `docx-media://` placeholders with the uploaded attachment download URLs. */

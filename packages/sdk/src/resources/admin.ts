@@ -28,6 +28,11 @@ import type {
   WorkspaceSummary,
 } from "@inkade/core";
 import {
+  parseWorkspaceZipExportReceipt,
+  type WorkspaceZipExportReceipt,
+} from "./admin-export.ts";
+export type { WorkspaceZipExportReceipt } from "./admin-export.ts";
+import {
   buildMultipartBody,
   buildQuery,
   encodeUint8ArrayToBase64,
@@ -97,7 +102,7 @@ export interface WorkspaceResource {
   summary(): Promise<WorkspaceSummary>;
   storageBuckets(): Promise<StorageBucketsResponse>;
   graph(params?: WorkspaceGraphQuery): Promise<WorkspaceGraph>;
-  exportZip(): Promise<Uint8Array>;
+  exportZip(): Promise<WorkspaceZipExportReceipt>;
 }
 
 export interface AuditLogsResource {
@@ -329,7 +334,10 @@ export function createWorkspaceResource(transport: InkadeHttpTransport): Workspa
 
     async exportZip() {
       const response = await transport.requestRaw("/api/v1/export/zip");
-      return new Uint8Array(await response.arrayBuffer());
+      return parseWorkspaceZipExportReceipt(
+        response,
+        new Uint8Array(await response.arrayBuffer()),
+      );
     },
   };
 }

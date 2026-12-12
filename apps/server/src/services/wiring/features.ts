@@ -56,6 +56,8 @@ function createContentFeatures(
     deps.repos.space,
     deps.repos.entityProperty,
     document,
+    deps.repos.entityAttachment,
+    deps.repos.attachment,
     audit,
     attachment,
   );

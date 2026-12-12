@@ -5,6 +5,7 @@ import {
   DOCX_MIME_TYPE,
   exportDocumentQuerySchema,
   importConflictPolicySchema,
+  INKADE_EXPORT_RECEIPT_HEADERS,
 } from "@inkade/core";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
@@ -124,20 +125,27 @@ export function registerDocumentTransferRoutes(
   });
 
   router.get("/export/zip", async (c) => {
-    const { filename, bytes } = await services.export.exportWorkspaceZip(
+    const result = await services.export.exportWorkspaceZip(
       c.get("principal"),
       c.get("execCtx"),
     );
-    const body = new Uint8Array(bytes.byteLength);
-    body.set(bytes);
+    const body = new Uint8Array(result.bytes.byteLength);
+    body.set(result.bytes);
     return new Response(body, {
       status: 200,
       headers: buildDownloadHeaders({
-        filename,
+        filename: result.filename,
         mimeType: "application/zip",
-        byteLength: bytes.byteLength,
+        byteLength: result.bytes.byteLength,
         disposition: "attachment",
         fallbackFilename: "workspace-export.zip",
+        extraHeaders: {
+          "X-Inkade-Export-Completeness": result.completeness,
+          "X-Inkade-Export-Attachments-Count": String(result.attachmentsCount),
+          "X-Inkade-Export-Missing-Attachments-Count": String(result.missingAttachmentsCount),
+          "X-Inkade-Export-Documents-Count": String(result.documentCount),
+          "Access-Control-Expose-Headers": INKADE_EXPORT_RECEIPT_HEADERS.join(", "),
+        },
       }),
     });
   });

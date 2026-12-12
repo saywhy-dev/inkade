@@ -1,4 +1,5 @@
 import type {
+  AttachmentId,
   AuditBatchId,
   AuditTransport,
   DocumentSummary,
@@ -35,6 +36,8 @@ export interface ImportCommitContext {
   readonly allSpaces: Space[];
   readonly existingDocs: DocumentSummary[];
   readonly attachmentDownloadByKey: Map<string, AttachmentDownload>;
+  /** Original export attachment id → newly uploaded attachment id in this workspace. */
+  readonly attachmentIdBySourceId: Map<string, AttachmentId>;
   readonly titleByLookupKey: Map<string, string>;
   readonly activeTitleSet: Set<string>;
 }
@@ -70,6 +73,7 @@ export function createImportCommitContext(input: {
     allSpaces: [...input.allSpaces],
     existingDocs: [...input.existingDocs],
     attachmentDownloadByKey: new Map(),
+    attachmentIdBySourceId: new Map(),
     titleByLookupKey: buildTitleLookup(input.existingDocs),
     activeTitleSet: new Set(input.existingDocs.map((d) => d.title.trim().toLowerCase())),
   };

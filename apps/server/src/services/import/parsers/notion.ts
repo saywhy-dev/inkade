@@ -55,7 +55,7 @@ export function parseNotionBundle(
     }
   }
 
-  return { docs, attachments, schemas, warnings };
+  return { docs, attachments, schemas, warnings, attachmentManifest: null, attachmentRestore: null };
 }
 
 function stripNotionFolderSegments(archivePath: string): string[] {
