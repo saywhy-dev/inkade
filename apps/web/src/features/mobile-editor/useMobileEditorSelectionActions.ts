@@ -8,6 +8,7 @@ import type {
   OutlineNodeId,
 } from "@inkade/core";
 import type { ArticleEditorHandle } from "@inkade/editor/article";
+import type { ProseMirrorOutlineEditorHandle } from "@inkade/editor/outline";
 import type React from "react";
 import { useCallback, useMemo } from "react";
 import { useDebounceCallback } from "usehooks-ts";
@@ -31,13 +32,16 @@ export interface MobileEditorLatestSnapshot {
   readonly state: MobileCanvasDocumentState;
   readonly focusRootId: OutlineNodeId | null;
   readonly isDirty: boolean;
-  readonly t: (key: "common.untitled" | "outline.undo" | "outline.redo") => string;
+  readonly t: (key: "common.untitled") => string;
 }
+
+const EMPTY_OUTLINE_HISTORY_STATE = { canUndo: false, canRedo: false } as const;
 
 function readCurrentCanvasSelection(
   snapshot: MobileEditorLatestSnapshot,
   canvasRoot: HTMLDivElement | null,
   articleHandle: ArticleEditorHandle | null,
+  outlineHandle: ProseMirrorOutlineEditorHandle | null,
   localOutlineNodes: readonly OutlineNode[],
 ): {
   readonly nextState: MobileCanvasSelectionState;
@@ -52,8 +56,7 @@ function readCurrentCanvasSelection(
         focusRootId,
         rootTitle: current.title,
         untitledLabel: t("common.untitled"),
-        undoAriaLabel: t("outline.undo"),
-        redoAriaLabel: t("outline.redo"),
+        historyState: outlineHandle?.readHistoryState() ?? EMPTY_OUTLINE_HISTORY_STATE,
         isDirty,
       }),
       nextTrigger: detectOutlineTriggerFromDom(canvasRoot),
@@ -149,12 +152,14 @@ export function useMobileEditorSelectionActions(params: {
   readonly lastTriggerJsonRef: React.RefObject<string>;
   readonly lastDirtyEmittedRef: React.RefObject<boolean>;
   readonly localOutlineNodesRef: React.RefObject<readonly OutlineNode[]>;
+  readonly outlineEditorRef: React.RefObject<ProseMirrorOutlineEditorHandle | null>;
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
 }) {
   const {
     latestRef,
     canvasRootRef,
     articleEditorRef,
+    outlineEditorRef,
     activeTriggerRef,
     lastSelectionJsonRef,
     lastTriggerJsonRef,
@@ -193,6 +198,7 @@ export function useMobileEditorSelectionActions(params: {
       snapshot,
       canvasRootRef.current,
       articleEditorRef.current,
+      outlineEditorRef.current,
       localOutlineNodesRef.current,
     );
 
@@ -221,6 +227,7 @@ export function useMobileEditorSelectionActions(params: {
     lastTriggerJsonRef,
     latestRef,
     localOutlineNodesRef,
+    outlineEditorRef,
   ]);
 
   const scheduleSelectionAndTriggerEmit = useDebounceCallback(

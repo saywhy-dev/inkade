@@ -99,12 +99,14 @@ function MobileEditorCanvasBody({
           bindings={bindings}
           documentId={docRecord.id}
           editorSessionKey={docRecord.id}
+          hideHistoryActions
           hideRootBreadcrumbTitle
           initialFocusRootId={focusRootId}
           nodes={outlineNodes}
           onBatchMutate={bridge.handleOutlineBatchMutate}
           onCopyBlockLink={(_nodeId, uri) => bridge.handleCopyText(uri)}
           onFocusRootChange={bridge.handleFocusRootChange}
+          onHistoryStateChange={bridge.handleOutlineHistoryChange}
           onOpenBinding={bridge.handleOpenBinding}
           onOpenDocument={bridge.handleNavigateWikilink}
           readOnly={state.mode === "read"}

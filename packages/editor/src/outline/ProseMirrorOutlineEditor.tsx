@@ -57,6 +57,7 @@ export const ProseMirrorOutlineEditor = forwardRef<
     rolloverDocDatesById, highlightedNodeId, initialFocusRootId = null, onFocusRootChange,
     onRolloverAll, onRolloverSelected, onDismissRollover, onBatchMutate,
     onBatchCollapseChange, readOnly = false,
+    hideHistoryActions = false, onHistoryStateChange,
     findOpen = false, onFindOpenChange,
     syncDebounceMs, className,
   } = props;
@@ -167,6 +168,7 @@ export const ProseMirrorOutlineEditor = forwardRef<
     executeToggleTodoCheckbox: sync.executeToggleTodoCheckbox, executeDeferNode: sync.executeDeferNode,
     executeToggleCollapse: sync.executeToggleCollapse, executeAddOrFocusNote: sync.executeAddOrFocusNote,
     executeProtectedDelete: sync.executeProtectedDelete,
+    onHistoryStateChange,
   });
 
   useImperativeHandle(
@@ -210,6 +212,21 @@ export const ProseMirrorOutlineEditor = forwardRef<
         const attrs = getOutlineItemAttrs(item.attrs);
         sync.executeProtectedDelete(pos, nodeId, attrs.sourceBindingId);
         return true;
+      },
+      undo: () => {
+        const view = viewRef.current;
+        if (!view || latestRef.current.readOnly) return false;
+        return undo(view.state, view.dispatch);
+      },
+      redo: () => {
+        const view = viewRef.current;
+        if (!view || latestRef.current.readOnly) return false;
+        return redo(view.state, view.dispatch);
+      },
+      readHistoryState: () => {
+        const view = viewRef.current;
+        if (!view) return { canUndo: false, canRedo: false };
+        return { canUndo: undo(view.state), canRedo: redo(view.state) };
       },
     }),
     [sync],
@@ -270,6 +287,7 @@ export const ProseMirrorOutlineEditor = forwardRef<
         onSelectBreadcrumb={setFocusRootId}
         onUndo={() => runViewCommand(undo)}
         readOnly={readOnly}
+        showHistoryActions={!hideHistoryActions}
       />
       <div
         className="inkade-pm-outliner relative min-h-[160px] rounded-xl px-0.5 py-1"

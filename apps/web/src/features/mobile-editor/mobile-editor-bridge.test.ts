@@ -809,6 +809,249 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
     expect(document.documentElement.dataset.mobileEditor).toBeUndefined();
   });
 
+  test("renders zero duplicate outline undo/redo inside the host-owned canvas while keeping structural navigation", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    prevNodeFilter = globalThis.NodeFilter;
+    globalThis.NodeFilter = window.NodeFilter;
+    window.scrollTo = () => undefined;
+    const posted: MobileCanvasToHostMessage[] = [];
+    window.ReactNativeWebView = {
+      postMessage(raw: string) {
+        const parsed = parseMobileCanvasMessage(raw);
+        if (parsed) posted.push(parsed);
+      },
+    };
+
+    const queryClient = new QueryClient();
+    const client = createInkadeClient({ baseUrl: "http://127.0.0.1:1" });
+    const root = createRoot(harness.container);
+    activeRoot = root;
+
+    await act(async () => {
+      root.render(
+        React.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          React.createElement(InkadeSdkProvider, {
+            client,
+            queryClient,
+            children: React.createElement(MobileEditorCanvasPage, { docId: MOBILE_PRELOAD_DOC_ID }),
+          }),
+        ),
+      );
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+        kind: "init",
+        documentId: "doc_outline_host_chrome",
+        title: "Host Chrome Outline",
+        documentKind: "outline",
+        markdown: "- Host owned history",
+        version: 1,
+        theme: DEFAULT_MOBILE_CANVAS_THEME,
+        mode: "edit",
+        bindings: [],
+        comments: [],
+        outlineNodes: [
+          {
+            id: "nod_host_chrome_1",
+            documentId: "doc_outline_host_chrome",
+            parentNodeId: null,
+            orderKey: "a0",
+            contentMarkdown: "Host owned history",
+            checked: false,
+            collapsed: false,
+          },
+        ],
+      });
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    });
+
+    expect(harness.container.querySelector('[data-slot="mobile-outline-stage"]')).not.toBeNull();
+    // The native `DocumentEditChrome` is the single command area: the embedded WebView toolbar
+    // must not render a second undo/redo pair.
+    expect(
+      harness.container.querySelectorAll('button[aria-label="Undo"], button[aria-label="Redo"]')
+        .length,
+    ).toBe(0);
+    // Structural navigation stays available inside the WebView.
+    expect(harness.container.querySelector('button[aria-label="Indent"]')).not.toBeNull();
+    expect(harness.container.querySelector('button[aria-label="Outdent"]')).not.toBeNull();
+
+    const selectionStates = posted.filter((message) => message.kind === "selection_state");
+    const lastSelection = selectionStates[selectionStates.length - 1];
+    expect(lastSelection?.kind === "selection_state" && lastSelection.state.canUndo).toBe(false);
+    expect(lastSelection?.kind === "selection_state" && lastSelection.state.canRedo).toBe(false);
+  });
+
+  test("steps exactly one outline history entry per native undo/redo command and realigns after a canvas reload", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    prevNodeFilter = globalThis.NodeFilter;
+    globalThis.NodeFilter = window.NodeFilter;
+    window.scrollTo = () => undefined;
+    const posted: MobileCanvasToHostMessage[] = [];
+    window.ReactNativeWebView = {
+      postMessage(raw: string) {
+        const parsed = parseMobileCanvasMessage(raw);
+        if (parsed) posted.push(parsed);
+      },
+    };
+
+    const queryClient = new QueryClient();
+    const client = createInkadeClient({ baseUrl: "http://127.0.0.1:1" });
+    const root = createRoot(harness.container);
+    activeRoot = root;
+
+    const renderCanvas = async (): Promise<void> => {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            QueryClientProvider,
+            { client: queryClient },
+            React.createElement(InkadeSdkProvider, {
+              client,
+              queryClient,
+              children: React.createElement(MobileEditorCanvasPage, { docId: MOBILE_PRELOAD_DOC_ID }),
+            }),
+          ),
+        );
+        await Promise.resolve();
+      });
+    };
+    const initOutline = async (): Promise<void> => {
+      await act(async () => {
+        window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+          kind: "init",
+          documentId: "doc_outline_history",
+          title: "History Outline",
+          documentKind: "outline",
+          markdown: "- History item",
+          version: 1,
+          theme: DEFAULT_MOBILE_CANVAS_THEME,
+          mode: "edit",
+          bindings: [],
+          comments: [],
+          outlineNodes: [
+            {
+              id: "nod_history_1",
+              documentId: "doc_outline_history",
+              parentNodeId: null,
+              orderKey: "a0",
+              contentMarkdown: "History item one",
+              checked: false,
+              collapsed: false,
+            },
+            {
+              id: "nod_history_2",
+              documentId: "doc_outline_history",
+              parentNodeId: null,
+              orderKey: "a1",
+              contentMarkdown: "History item two",
+              checked: false,
+              collapsed: false,
+            },
+            {
+              id: "nod_history_3",
+              documentId: "doc_outline_history",
+              parentNodeId: null,
+              orderKey: "a2",
+              contentMarkdown: "History item three",
+              checked: false,
+              collapsed: false,
+            },
+          ],
+        });
+        await new Promise((resolve) => setTimeout(resolve, 120));
+      });
+    };
+    const checkedAttr = (nodeId: string): string | null =>
+      harness?.container
+        .querySelector(`[data-node-id="${nodeId}"]`)
+        ?.getAttribute("data-checked") ?? null;
+    // ProseMirror groups adjacent edits into one history event, so the two edits target
+    // non-adjacent rows: each host command must consume exactly one event.
+    const toggleCheckbox = async (nodeId: string): Promise<void> => {
+      const checkbox = harness?.container.querySelector<HTMLButtonElement>(
+        `[data-node-id="${nodeId}"] [role="checkbox"]`,
+      );
+      expect(checkbox).not.toBeNull();
+      await act(async () => {
+        checkbox?.dispatchEvent(
+          new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 120));
+      });
+    };
+    const lastSelectionState = () => {
+      const states = posted.filter((message) => message.kind === "selection_state");
+      const last = states[states.length - 1];
+      return last?.kind === "selection_state" ? last.state : null;
+    };
+    const execHistoryCommand = async (command: "undo" | "redo"): Promise<void> => {
+      await act(async () => {
+        window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "exec_command", command });
+        await new Promise((resolve) => setTimeout(resolve, 120));
+      });
+    };
+
+    await renderCanvas();
+    await initOutline();
+
+    await toggleCheckbox("nod_history_1"); // history event 1
+    await toggleCheckbox("nod_history_3"); // history event 2
+    expect(checkedAttr("nod_history_1")).toBe("true");
+    expect(checkedAttr("nod_history_3")).toBe("true");
+    expect(lastSelectionState()?.canUndo).toBe(true);
+    expect(lastSelectionState()?.canRedo).toBe(false);
+
+    await execHistoryCommand("undo");
+    // Exactly one event reverted: the first edit survives, the second is undone.
+    expect(checkedAttr("nod_history_1")).toBe("true");
+    expect(checkedAttr("nod_history_3")).toBe("false");
+    expect(lastSelectionState()?.canRedo).toBe(true);
+
+    await execHistoryCommand("redo");
+    expect(checkedAttr("nod_history_3")).toBe("true");
+    expect(lastSelectionState()?.canRedo).toBe(false);
+
+    // A WebView reload rebuilds a fresh ProseMirror history: the host must be told it is empty
+    // again so its single undo/redo pair starts disabled instead of stale-enabled.
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
+    activeRoot = null;
+    const reloadedRoot = createRoot(harness.container);
+    activeRoot = reloadedRoot;
+    await act(async () => {
+      reloadedRoot.render(
+        React.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          React.createElement(InkadeSdkProvider, {
+            client,
+            queryClient,
+            children: React.createElement(MobileEditorCanvasPage, { docId: MOBILE_PRELOAD_DOC_ID }),
+          }),
+        ),
+      );
+      await Promise.resolve();
+    });
+    await initOutline();
+
+    expect(
+      harness.container.querySelectorAll('button[aria-label="Undo"], button[aria-label="Redo"]')
+        .length,
+    ).toBe(0);
+    expect(lastSelectionState()?.canUndo).toBe(false);
+    expect(lastSelectionState()?.canRedo).toBe(false);
+
+    await execHistoryCommand("undo");
+    expect(checkedAttr("nod_history_3")).toBe("false");
+  });
+
   test("handles In-Note Find across Article Read, Article Edit (TipTap SearchReplace), and Outline modes, plus Bear Aa commands and InkadeViewBlock expand", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     prevNodeFilter = globalThis.NodeFilter;
@@ -1282,8 +1525,6 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
         outlineNodes: [],
         focusRootId: null,
         onZoomToNode: () => {},
-        undoAriaLabel: "Undo",
-        redoAriaLabel: "Redo",
       });
       executeOutlineCommand({
         container: canvasRoot,
@@ -1292,8 +1533,6 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
         outlineNodes: [],
         focusRootId: null,
         onZoomToNode: () => {},
-        undoAriaLabel: "Undo",
-        redoAriaLabel: "Redo",
       });
       await Promise.resolve();
     });

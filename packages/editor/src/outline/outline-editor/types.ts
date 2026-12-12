@@ -36,6 +36,19 @@ export interface ProseMirrorOutlineEditorHandle {
   readonly indentNodeById: (nodeId: string) => boolean;
   readonly outdentNodeById: (nodeId: string) => boolean;
   readonly deleteNodeById: (nodeId: string) => boolean;
+  /**
+   * Dispatches exactly one ProseMirror history step. A host that owns the only command area calls
+   * this so a single native press can never turn into a double history traversal.
+   */
+  readonly undo: () => boolean;
+  readonly redo: () => boolean;
+  /** Live history availability read from the editor state — never derived from toolbar DOM. */
+  readonly readHistoryState: () => OutlineHistoryState;
+}
+
+export interface OutlineHistoryState {
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
 }
 
 export interface ProseMirrorOutlineEditorProps {
@@ -96,6 +109,12 @@ export interface ProseMirrorOutlineEditorProps {
   readonly onOpenPdfCitation?: ((uri: string) => void) | undefined;
   readonly onOpenBlockDeepLink?: ((uri: string) => void) | undefined;
   readonly readOnly?: boolean | undefined;
+  /**
+   * Hides the toolbar undo/redo pair when an embedding host (e.g. the native mobile shell)
+   * already renders the only command area. Structural navigation stays untouched.
+   */
+  readonly hideHistoryActions?: boolean | undefined;
+  readonly onHistoryStateChange?: ((state: OutlineHistoryState) => void) | undefined;
   readonly findOpen?: boolean | undefined;
   readonly onFindOpenChange?: ((open: boolean) => void) | undefined;
   readonly syncDebounceMs?: number | undefined;

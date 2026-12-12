@@ -21,6 +21,8 @@ export interface OutlineToolbarHeaderProps {
   readonly readOnly: boolean;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
+  /** `false` when an embedding host renders the only undo/redo command area. */
+  readonly showHistoryActions: boolean;
   readonly hasBatchCollapse: boolean;
   readonly onSelectBreadcrumb: (id: OutlineNodeId | null) => void;
   readonly onUndo: () => void;
@@ -38,6 +40,7 @@ export function OutlineToolbarHeader({
   readOnly,
   canUndo,
   canRedo,
+  showHistoryActions,
   hasBatchCollapse,
   onSelectBreadcrumb,
   onUndo,
@@ -88,26 +91,30 @@ export function OutlineToolbarHeader({
       <div className="flex items-center gap-0.5">
         {!readOnly && (
           <>
-            <Button
-              aria-label={t("outline.undo")}
-              disabled={!canUndo}
-              onClick={onUndo}
-              size="icon-xs"
-              title={t("outline.undo")}
-              variant="ghost"
-            >
-              <UndoIcon />
-            </Button>
-            <Button
-              aria-label={t("outline.redo")}
-              disabled={!canRedo}
-              onClick={onRedo}
-              size="icon-xs"
-              title={t("outline.redo")}
-              variant="ghost"
-            >
-              <RedoIcon />
-            </Button>
+            {showHistoryActions ? (
+              <>
+                <Button
+                  aria-label={t("outline.undo")}
+                  disabled={!canUndo}
+                  onClick={onUndo}
+                  size="icon-xs"
+                  title={t("outline.undo")}
+                  variant="ghost"
+                >
+                  <UndoIcon />
+                </Button>
+                <Button
+                  aria-label={t("outline.redo")}
+                  disabled={!canRedo}
+                  onClick={onRedo}
+                  size="icon-xs"
+                  title={t("outline.redo")}
+                  variant="ghost"
+                >
+                  <RedoIcon />
+                </Button>
+              </>
+            ) : null}
             <span className="inline-flex items-center gap-0.5 md:hidden">
               <Button
                 aria-label={t("outline.outdent")}
