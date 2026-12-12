@@ -6,6 +6,7 @@ import type {
   ProjectMilestoneRecord,
   ProjectRecord,
   ProjectStatus,
+  ProjectWithTaskStats,
   ResolvedHierarchicalGuidance,
   SpaceId,
   UpdateMilestoneInput,
@@ -20,8 +21,8 @@ export interface ListProjectsParams {
 }
 
 export interface ProjectsResource {
-  list(params?: ListProjectsParams): Promise<readonly ProjectRecord[]>;
-  get(projectId: ProjectId): Promise<ProjectRecord>;
+  list(params?: ListProjectsParams): Promise<readonly ProjectWithTaskStats[]>;
+  get(projectId: ProjectId): Promise<ProjectWithTaskStats>;
   create(input: CreateProjectInput): Promise<ProjectRecord>;
   update(projectId: ProjectId, input: UpdateProjectInput): Promise<ProjectRecord>;
   archive(projectId: ProjectId): Promise<ProjectRecord>;
@@ -47,14 +48,14 @@ export function createProjectsResource(transport: InkadeHttpTransport): Projects
         status: params.status,
         includeArchived: params.includeArchived,
       });
-      const res = await transport.requestJson<{ readonly projects: readonly ProjectRecord[] }>(
+      const res = await transport.requestJson<{ readonly projects: readonly ProjectWithTaskStats[] }>(
         `/api/v1/projects${query}`,
       );
       return res.projects;
     },
 
     async get(projectId) {
-      const res = await transport.requestJson<{ readonly project: ProjectRecord }>(
+      const res = await transport.requestJson<{ readonly project: ProjectWithTaskStats }>(
         `/api/v1/projects/${encodeURIComponent(projectId)}`,
       );
       return res.project;

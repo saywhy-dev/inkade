@@ -2,7 +2,7 @@ import { queryOptions, useQuery, type UseQueryResult } from "@tanstack/react-que
 import type {
   ProjectId,
   ProjectMilestoneRecord,
-  ProjectRecord,
+  ProjectWithTaskStats,
   ResolvedHierarchicalGuidance,
 } from "@inkade/core";
 import type { InkadeClient, ListProjectsParams } from "../../client.ts";
@@ -13,7 +13,10 @@ import {
   requireInkadeClient,
   usePrimeQueryFromReplica,
 } from "../replica/replica-fallback.ts";
-import { readReplicaProjects } from "../replica/replica-readers.ts";
+import {
+  readReplicaProjectWithTaskStats,
+  readReplicaProjectsWithTaskStats,
+} from "../replica/replica-project-stats.ts";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
 import {
   applyBaseOptions,
@@ -61,7 +64,7 @@ export const projectQueryOptions = {
 export function useInkadeProjects(
   params: ListProjectsParams = {},
   options?: BaseQueryOptions,
-): UseQueryResult<readonly ProjectRecord[]> {
+): UseQueryResult<readonly ProjectWithTaskStats[]> {
   const sdkCtx = useOptionalInkadeSdkContext();
   const syncCtx = useOptionalSyncEngine();
   const client = sdkCtx?.client ?? null;
@@ -77,17 +80,17 @@ export function useInkadeProjects(
     queryKey,
     enabled,
     syncCtx,
-    readReplica: (replicaStore) => readReplicaProjects(replicaStore, filter),
+    readReplica: (replicaStore) => readReplicaProjectsWithTaskStats(replicaStore, filter),
     shouldSeed: (projects, hasBootstrap) => hasBootstrap || projects.length > 0,
   });
 
   return useQuery({
     queryKey,
     queryFn: () =>
-      executeQueryWithReplicaFallback<readonly ProjectRecord[]>({
+      executeQueryWithReplicaFallback<readonly ProjectWithTaskStats[]>({
         syncCtx,
         fetchRemote: () => requireInkadeClient(client).projects.list(params),
-        readReplica: (replicaStore) => readReplicaProjects(replicaStore, filter),
+        readReplica: (replicaStore) => readReplicaProjectsWithTaskStats(replicaStore, filter),
       }),
     ...applyBaseOptions(options),
   });
@@ -96,7 +99,7 @@ export function useInkadeProjects(
 export function useInkadeProject(
   projectId: ProjectId | undefined,
   options?: BaseQueryOptions,
-): UseQueryResult<ProjectRecord> {
+): UseQueryResult<ProjectWithTaskStats> {
   const sdkCtx = useOptionalInkadeSdkContext();
   const syncCtx = useOptionalSyncEngine();
   const client = sdkCtx?.client ?? null;
@@ -109,10 +112,9 @@ export function useInkadeProject(
     : [...inkadeQueryKeys.projectPrefix(), null];
   const enabled = Boolean(projectId) && (options?.enabled ?? true);
 
-  const readSingle = async (replicaStore: NonNullable<typeof syncCtx>["replicaStore"]): Promise<ProjectRecord | null> => {
+  const readSingle = async (replicaStore: NonNullable<typeof syncCtx>["replicaStore"]): Promise<ProjectWithTaskStats | null> => {
     if (!replicaStore || !projectId) return null;
-    const all = await readReplicaProjects(replicaStore, { includeArchived: true });
-    return all.find((p) => p.id === projectId) ?? null;
+    return readReplicaProjectWithTaskStats(replicaStore, projectId);
   };
 
   usePrimeQueryFromReplica({
@@ -122,13 +124,13 @@ export function useInkadeProject(
     readReplica: (replicaStore) => readSingle(replicaStore),
   });
 
-  return useQuery<ProjectRecord>({
+  return useQuery<ProjectWithTaskStats>({
     queryKey,
     queryFn: () => {
       if (!projectId) {
         return Promise.reject(new Error("projectId is required"));
       }
-      return executeQueryWithReplicaFallback<ProjectRecord>({
+      return executeQueryWithReplicaFallback<ProjectWithTaskStats>({
         syncCtx,
         fetchRemote: () => requireInkadeClient(client).projects.get(projectId),
         readReplica: (replicaStore) => readSingle(replicaStore),

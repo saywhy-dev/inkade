@@ -8,7 +8,6 @@ import {
   asTaskId,
   asWorkflowStateId,
   type ProjectMilestoneRecord,
-  type ProjectRecord,
 } from "@inkade/core";
 import {
   createMemoryHistory,
@@ -96,6 +95,7 @@ describe("Projects V2 domain", () => {
       name: "Kernel V2",
       keyPrefix: "KRN",
       status: "in_progress",
+      taskStats: { totalTaskCount: 2, completedTaskCount: 1 },
     });
     const createdProject = makeTestProject({
       id: asProjectId("prj_2"),
@@ -165,13 +165,14 @@ describe("Projects V2 domain", () => {
       ownerAttestedHash: null,
       version: 3,
     });
-    const project: ProjectRecord = makeTestProject({
+    const project = makeTestProject({
       id: asProjectId("prj_detail_1"),
       spaceId: space.id,
       name: "Enterprise Kernel V2",
       keyPrefix: "EKV",
       guidanceDocId: guidanceDoc.id,
       descriptionDocId: guidanceDoc.id,
+      taskStats: { totalTaskCount: 1, completedTaskCount: 0 },
     });
     const milestone: ProjectMilestoneRecord = {
       id: asProjectMilestoneId("mls_1"),
@@ -274,6 +275,7 @@ describe("Projects V2 domain", () => {
       });
     };
     client.tasks.list = () => Promise.resolve([task]);
+    client.tasks.listPage = () => Promise.resolve({ tasks: [task], total: 1, hasMore: false });
     client.workflows.listStates = () => Promise.resolve([workflow]);
     client.propertySchemas.list = () => Promise.resolve([]);
     client.comments.list = () => Promise.resolve([]);
@@ -294,6 +296,9 @@ describe("Projects V2 domain", () => {
 
     expect(harness.container.textContent).toContain("Milestone M6");
     expect(harness.container.textContent).toContain("Ship Projects UI");
+    expect(
+      harness.container.querySelector('[data-testid="project-detail-authoritative-count"]')?.textContent,
+    ).toContain("0/1 tasks");
 
     clickEl(harness.container.querySelector('[data-testid="project-guidance-attest-btn"]'));
     await waitForCondition(() => attestedDocCalls === 1, { label: "attestOwner invoked" });

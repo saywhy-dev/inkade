@@ -8,7 +8,6 @@ import {
   asTaskId,
   asWorkflowStateId,
   type ProjectMilestoneRecord,
-  type ProjectRecord,
 } from "@inkade/core";
 import {
   createMemoryHistory,
@@ -115,10 +114,11 @@ describe("Projects V2 presenters and components", () => {
       ownerAttestedHash: null,
       version: 2,
     });
-    const project: ProjectRecord = makeTestProject({
+    const project = makeTestProject({
       id: asProjectId("prj_1"),
       spaceId: space.id,
       guidanceDocId: guidanceDoc.id,
+      taskStats: { totalTaskCount: 1, completedTaskCount: 0 },
     });
     const milestone: ProjectMilestoneRecord = {
       id: asProjectMilestoneId("mls_1"),
@@ -210,6 +210,7 @@ describe("Projects V2 presenters and components", () => {
       });
     };
     client.tasks.list = () => Promise.resolve([task]);
+    client.tasks.listPage = () => Promise.resolve({ tasks: [task], total: 1, hasMore: false });
     client.workflows.listStates = () => Promise.resolve([wf]);
 
     const router = mountRouter(

@@ -7,6 +7,8 @@ import {
   validateGuidanceAttestation,
   type DocumentId,
   type ProjectRecord,
+  type ProjectWithTaskStats,
+  type Space,
 } from "@inkade/core";
 import type {
   DocumentRepo,
@@ -20,7 +22,7 @@ import { deriveDocumentTrustTier } from "../lib/trust.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
-import { loadAuthorizedActiveDocument } from "./scope-guard.ts";
+import { loadAuthorizedActiveDocument, buildEntityScopePushdown } from "./scope-guard.ts";
 
 export interface ProjectServiceDeps {
   readonly tx: TransactionRunner;
@@ -30,6 +32,37 @@ export interface ProjectServiceDeps {
   readonly entityTagRepo: EntityTagRepo;
   readonly sseHub: SseHub;
   readonly auditService?: AuditService | undefined;
+}
+
+/**
+ * Attaches authoritative, scope-pushed-down task counts to already-authorized projects.
+ * A project with no visible tasks still receives an explicit zero count.
+ */
+export async function attachProjectTaskStats(
+  deps: Pick<ProjectServiceDeps, "projectRepo">,
+  principal: Principal,
+  allSpaces: readonly Space[],
+  projects: readonly ProjectRecord[],
+): Promise<readonly ProjectWithTaskStats[]> {
+  if (projects.length === 0) return [];
+  const pushdown = buildEntityScopePushdown(principal, allSpaces, "task");
+  const rows = pushdown.isEmpty
+    ? []
+    : await deps.projectRepo.listProjectTaskStats(principal.workspaceId, {
+        projectIds: projects.map((project) => project.id),
+        scope: pushdown.filter,
+      });
+  const statsByProjectId = new Map(rows.map((row) => [row.projectId, row]));
+  return projects.map((project) => {
+    const stats = statsByProjectId.get(project.id);
+    return {
+      ...project,
+      taskStats: {
+        totalTaskCount: stats?.totalTaskCount ?? 0,
+        completedTaskCount: stats?.completedTaskCount ?? 0,
+      },
+    };
+  });
 }
 
 function deriveSlugCandidate(name: string, suffix = ""): string {

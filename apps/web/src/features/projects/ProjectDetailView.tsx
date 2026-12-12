@@ -3,6 +3,7 @@ import {
   type DocumentSummary,
   type ProjectId,
   type ProjectRecord,
+  type ProjectWithTaskStats,
   type Space,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -208,7 +209,7 @@ function ProjectDetailHeader({
   onToggleArchive,
   onDelete,
 }: {
-  readonly project: ProjectRecord;
+  readonly project: ProjectWithTaskStats;
   readonly isReadOnly: boolean;
   readonly confirmDelete: boolean;
   readonly onBack: () => void;
@@ -243,6 +244,12 @@ function ProjectDetailHeader({
           <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium text-muted-foreground">{project.keyPrefix}</span>
           <h1 className="truncate text-sm font-semibold text-foreground">{project.name}</h1>
           <Badge className={statusStyle.badgeClass} size="sm">{t(getProjectStatusLabelKey(project.status))}</Badge>
+          <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums" data-testid="project-detail-authoritative-count">
+            {t("projects.tasksCount", {
+              completed: project.taskStats.completedTaskCount,
+              total: project.taskStats.totalTaskCount,
+            })}
+          </span>
         </div>
       }
     />

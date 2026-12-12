@@ -12,6 +12,10 @@ import type {
   WorkspaceId,
 } from "@inkade/core";
 import type { EntityScopePushdownFilter } from "../sqlite/scope-pushdown.ts";
+import type {
+  ListProjectTaskStatsOptions,
+  ProjectTaskStatsRow,
+} from "../sqlite/project-stats.ts";
 
 export interface ListProjectsOptions {
   readonly spaceId?: SpaceId | undefined;
@@ -25,6 +29,10 @@ export interface ProjectRepo {
     workspaceId: WorkspaceId,
     options?: ListProjectsOptions,
   ): Promise<readonly ProjectRecord[]>;
+  listProjectTaskStats(
+    workspaceId: WorkspaceId,
+    options?: ListProjectTaskStatsOptions,
+  ): Promise<readonly ProjectTaskStatsRow[]>;
   getProjectById(workspaceId: WorkspaceId, projectId: ProjectId): Promise<ProjectRecord | null>;
   getProjectBySlug(workspaceId: WorkspaceId, slug: string): Promise<ProjectRecord | null>;
   getProjectByKeyPrefix(

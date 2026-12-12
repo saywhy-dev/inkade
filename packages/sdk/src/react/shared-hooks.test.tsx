@@ -4,7 +4,9 @@ import {
   asApprovalId,
   asDocumentId,
   asEntityCommentId,
+  asProjectId,
   asSpaceId,
+  asTaskId,
   asThreadBindingId,
   asUserId,
   asWorkspaceId,
@@ -12,6 +14,7 @@ import {
   cloneDefaultUserPreferences,
   type AdeThreadBinding,
   type EntityCommentRecord,
+  type ProjectWithTaskStats,
   type SearchHit,
   type Space,
   type UserPreferencesRecord,
@@ -31,7 +34,14 @@ import type React from "react";
 import { act, useEffect } from "react";
 import { createInkadeClient, type FetchLike } from "../client.ts";
 import { inkadeQueryKeys } from "../query-keys.ts";
-import { FIXED_TEST_ISO, jsonResponse, makeTestDocument, waitForCondition } from "../test-helpers.ts";
+import {
+  FIXED_TEST_ISO,
+  jsonResponse,
+  makeTestDocument,
+  makeTestProject,
+  makeTestTask,
+  waitForCondition,
+} from "../test-helpers.ts";
 import * as sdkReactExports from "./index.ts";
 import {
   InkadeSdkProvider,
@@ -41,10 +51,13 @@ import {
   useCreateSpaceMutation,
   useCreateTokenMutation,
   useCreateWorkspaceMutation,
+  buildReplicaEntityRecord,
   useInfiniteInkadeDocuments,
+  useInfiniteInkadeTasks,
   useInkadeAccountSessions,
   useInkadeEntityComments,
   useInkadeInvitationPreview,
+  useInkadeProjects,
   useInkadeUnifiedSearch,
   useInkadeWorkspaceInvitations,
   useInkadeWorkspaceMembers,
@@ -58,6 +71,7 @@ import {
   type PreferencesLocalSnapshot,
   type PreferencesStorageAdapter,
   type UseInfiniteInkadeDocumentsResult,
+  type UseInfiniteInkadeTasksResult,
   type UseInkadeUnifiedSearchResult,
   type UsePreferencesBidirectionalSyncResult,
 } from "./index.ts";
@@ -682,5 +696,107 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
     );
     expect(qc.getQueryData(inkadeQueryKeys.space(spcId))).toBeUndefined();
     expect(asWorkspaceInvitationId("winv_check")).toBe(asWorkspaceInvitationId("winv_check"));
+  });
+
+  test("useInkadeProjects and useInfiniteInkadeTasks aggregate and paginate the complete offline replica", async () => {
+    const spaceId = asSpaceId("spc_p1_11_offline");
+    const project = makeTestProject({
+      id: asProjectId("prj_p1_11_offline"),
+      spaceId,
+      name: "P1-11 Offline",
+      keyPrefix: "P11",
+    });
+    const tasks = Array.from({ length: 207 }, (_, index) => {
+      const position = index + 1;
+      return makeTestTask({
+        id: asTaskId(`tsk_p1_11_offline_${String(position).padStart(3, "0")}`),
+        spaceId,
+        projectId: project.id,
+        title: `P1-11 offline task ${position}`,
+        orderKey: `a${String(position).padStart(6, "0")}`,
+        completedAt: position > 200 ? FIXED_TEST_ISO : null,
+      });
+    });
+    const replicaStore = new MemoryReplicaStore("test_p1_11_offline");
+    await replicaStore.putMeta(makeBootstrappedMeta(207));
+    await replicaStore.applyEntriesMonotonic([
+      buildReplicaEntityRecord("project", project.id, project, {
+        spaceId,
+        scopeRootType: "space",
+        scopeRootId: spaceId,
+        version: 1,
+        updatedAt: FIXED_TEST_ISO,
+      }),
+      ...tasks.map((task) =>
+        buildReplicaEntityRecord("task", task.id, task, {
+          spaceId,
+          scopeRootType: "task",
+          scopeRootId: task.id,
+          version: 1,
+          updatedAt: FIXED_TEST_ISO,
+        }),
+      ),
+    ]);
+
+    const offlineEngine = createOfflineEngine(replicaStore);
+    const offlineClient = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4311",
+      fetch: () => Promise.reject(new TypeError("Failed to fetch")),
+    });
+    const offlineQc = makeQueryClient();
+    const projectBox: { current: { readonly data: readonly ProjectWithTaskStats[] | undefined } | null } = { current: null };
+    const taskBox: { current: UseInfiniteInkadeTasksResult | null } = { current: null };
+
+    function OfflineStatsHarness() {
+      const projects = useInkadeProjects({ includeArchived: true });
+      const taskPage = useInfiniteInkadeTasks(
+        { projectId: project.id, includeCompleted: true },
+        { pageSize: 100 },
+      );
+      useEffect(() => {
+        projectBox.current = projects;
+        taskBox.current = taskPage;
+      });
+      return null;
+    }
+
+    await renderNode(
+      <QueryClientProvider client={offlineQc}>
+        <InkadeSdkProvider client={offlineClient} queryClient={offlineQc}>
+          <SyncEngineProvider engine={offlineEngine} replicaStore={replicaStore} queryClient={offlineQc}>
+            <OfflineStatsHarness />
+          </SyncEngineProvider>
+        </InkadeSdkProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitForCondition(
+      () => projectBox.current?.data?.[0]?.taskStats.totalTaskCount === 207,
+      { label: "offline project stats" },
+    );
+    expect(projectBox.current?.data?.[0]?.taskStats).toEqual({
+      totalTaskCount: 207,
+      completedTaskCount: 7,
+    });
+    await waitForCondition(() => taskBox.current?.tasks.length === 100, {
+      label: "offline task page 1",
+    });
+    expect(taskBox.current?.total).toBe(207);
+    expect(taskBox.current?.hasNextPage).toBe(true);
+
+    await act(async () => {
+      await taskBox.current?.fetchNextPage();
+    });
+    await waitForCondition(() => taskBox.current?.tasks.length === 200, {
+      label: "offline task page 2",
+    });
+    await act(async () => {
+      await taskBox.current?.fetchNextPage();
+    });
+    await waitForCondition(() => taskBox.current?.tasks.length === 207, {
+      label: "offline task page 3",
+    });
+    expect(taskBox.current?.hasNextPage).toBe(false);
+    expect(taskBox.current?.tasks.at(-1)?.id).toBe(asTaskId("tsk_p1_11_offline_207"));
   });
 });

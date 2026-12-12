@@ -1432,6 +1432,8 @@ export const enUSWorkspace = {
     milestoneDeletedToast: "Milestone removed",
     milestoneActionFailed: "Milestone operation failed",
     tasksSectionTitle: "Project Tasks",
+    tasksLoadedCount: "Loaded {{loaded}} of {{total}} tasks",
+    tasksLoadMore: "Load more tasks",
     tasksOpenInCenter: "Open in Tasks",
     tasksQuickAddPlaceholder: "Add task to this project…",
     propertiesTitle: "Custom Properties",

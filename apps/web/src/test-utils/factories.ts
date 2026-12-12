@@ -12,7 +12,7 @@ import {
   type DocumentRecord,
   type EntityCommentRecord,
   type OutlineNode,
-  type ProjectRecord,
+  type ProjectWithTaskStats,
   type Space,
   type TaskRecord,
   type WorkflowStateRecord,
@@ -132,8 +132,8 @@ export function makeTestWorkflowState(
 }
 
 export function makeTestProject(
-  overrides: Partial<ProjectRecord> = {},
-): ProjectRecord {
+  overrides: Partial<ProjectWithTaskStats> = {},
+): ProjectWithTaskStats {
   return {
     id: asProjectId("prj_web_test_1"),
     workspaceId: asWorkspaceId("ws_default"),
@@ -156,6 +156,7 @@ export function makeTestProject(
     archivedAt: null,
     createdAt: WEB_TEST_ISO,
     updatedAt: WEB_TEST_ISO,
+    taskStats: { totalTaskCount: 0, completedTaskCount: 0 },
     ...overrides,
   };
 }

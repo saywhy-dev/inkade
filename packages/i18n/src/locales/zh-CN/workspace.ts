@@ -1421,6 +1421,8 @@ export const zhCNWorkspace = {
     milestoneDeletedToast: "已移除里程碑",
     milestoneActionFailed: "里程碑操作失败",
     tasksSectionTitle: "项目任务",
+    tasksLoadedCount: "已加载 {{loaded}} / 共 {{total}} 条任务",
+    tasksLoadMore: "加载更多任务",
     tasksOpenInCenter: "在待办中心打开",
     tasksQuickAddPlaceholder: "添加任务到此项目…",
     propertiesTitle: "自定义属性",

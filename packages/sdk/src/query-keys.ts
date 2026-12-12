@@ -198,6 +198,7 @@ export const inkadeQueryKeys = {
     queryCollectionKey("thread-conflicts", { targetType, targetId }),
   tasksPrefix: () => queryCollectionKey("tasks"),
   tasks: (filter: TaskListFilter = {}) => queryCollectionKey("tasks", filter),
+  infiniteTasks: (filter: TaskListFilter = {}) => queryCollectionKey("tasks", filter, "infinite"),
   taskPrefix: () => queryCollectionKey("task"),
   task: (taskId: TaskId) => queryCollectionKey("task", taskId),
   taskSubtasksPrefix: () => queryCollectionKey("task-subtasks"),

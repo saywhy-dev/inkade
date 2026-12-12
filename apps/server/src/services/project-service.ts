@@ -10,6 +10,7 @@ import {
   type ProjectMilestoneId,
   type ProjectMilestoneRecord,
   type ProjectRecord,
+  type ProjectWithTaskStats,
   type UpdateMilestoneInput,
   type UpdateProjectInput,
 } from "@inkade/core";
@@ -19,6 +20,7 @@ import type { Principal } from "../types.ts";
 import {
   assertValidProjectDescriptionDoc,
   assertValidProjectGuidanceDoc,
+  attachProjectTaskStats,
   publishProjectEvent,
   resolveUniqueProjectKeyPrefix,
   resolveUniqueProjectSlug,
@@ -50,7 +52,7 @@ export class ProjectService {
   async listProjects(
     principal: Principal,
     options?: Omit<ListProjectsOptions, "scope">,
-  ): Promise<readonly ProjectRecord[]> {
+  ): Promise<readonly ProjectWithTaskStats[]> {
     const allSpaces = await getAllWorkspaceSpaces(
       this.deps.spaceRepo,
       principal.workspaceId,
@@ -70,14 +72,15 @@ export class ProjectService {
     if (pushdown.isEmpty) {
       return [];
     }
-    return this.deps.projectRepo.listProjects(principal.workspaceId, {
+    const projects = await this.deps.projectRepo.listProjects(principal.workspaceId, {
       ...options,
       scope: pushdown.filter,
     });
+    return attachProjectTaskStats(this.deps, principal, allSpaces, projects);
   }
 
-  async getProject(principal: Principal, projectId: ProjectId): Promise<ProjectRecord> {
-    const { project } = await loadAuthorizedProject(
+  async getProject(principal: Principal, projectId: ProjectId): Promise<ProjectWithTaskStats> {
+    const { project, allSpaces } = await loadAuthorizedProject(
       {
         projectRepo: this.deps.projectRepo,
         spaceRepo: this.deps.spaceRepo,
@@ -87,7 +90,8 @@ export class ProjectService {
       projectId,
       "read",
     );
-    return project;
+    const [enriched] = await attachProjectTaskStats(this.deps, principal, allSpaces, [project]);
+    return enriched ?? { ...project, taskStats: { totalTaskCount: 0, completedTaskCount: 0 } };
   }
 
   async createProject(

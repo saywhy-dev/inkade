@@ -1,6 +1,6 @@
-import type { ProjectRecord, ProjectStatus, Space, SpaceId, TaskRecord } from "@inkade/core";
+import type { ProjectRecord, ProjectStatus, ProjectWithTaskStats, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeProjects, useInkadeSpaces, useInkadeTasks } from "@inkade/sdk/react";
+import { useInkadeProjects, useInkadeSpaces } from "@inkade/sdk/react";
 import {
   Badge,
   Button,
@@ -25,7 +25,6 @@ import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
 import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
 import { CreateProjectDialog } from "./CreateProjectDialog.tsx";
 import {
-  computeProjectTaskStats,
   getProjectStatusLabelKey,
   getProjectStatusStyle,
   sortProjects,
@@ -41,17 +40,17 @@ export interface ProjectsViewProps {
 function ProjectListCard({
   project,
   space,
-  tasks,
   onOpen,
 }: {
-  readonly project: ProjectRecord;
+  readonly project: ProjectWithTaskStats;
   readonly space: Space | undefined;
-  readonly tasks: readonly TaskRecord[];
   readonly onOpen: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const statusStyle = getProjectStatusStyle(project.status);
-  const stats = computeProjectTaskStats(tasks);
+  const total = project.taskStats.totalTaskCount;
+  const completed = project.taskStats.completedTaskCount;
+  const progressPercent = total > 0 ? Math.round((completed / total) * 100) : 0;
 
   return (
     <button
@@ -79,9 +78,9 @@ function ProjectListCard({
       ) : null}
 
       <div className="mt-auto flex flex-col gap-1.5 pt-1">
-        {stats.total > 0 ? (
+        {total > 0 ? (
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-            <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${stats.progressPercent}%` }} />
+            <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${progressPercent}%` }} />
           </div>
         ) : null}
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
@@ -99,7 +98,7 @@ function ProjectListCard({
             ) : null}
           </div>
           <div className="flex items-center gap-2 font-mono tabular-nums">
-            <span>{t("projects.tasksCount", { completed: stats.completed, total: stats.total })}</span>
+            <span>{t("projects.tasksCount", { completed, total })}</span>
             {project.targetDate ? <span>· {project.targetDate}</span> : null}
           </div>
         </div>
@@ -114,7 +113,6 @@ function ProjectsBodyGrid({
   onRetry,
   projects,
   spaceById,
-  tasksByProjectId,
   isReadOnly,
   onOpenProject,
   onOpenCreate,
@@ -122,9 +120,8 @@ function ProjectsBodyGrid({
   readonly isError: boolean;
   readonly hasData: boolean;
   readonly onRetry: () => void;
-  readonly projects: readonly ProjectRecord[];
+  readonly projects: readonly ProjectWithTaskStats[];
   readonly spaceById: ReadonlyMap<SpaceId, Space>;
-  readonly tasksByProjectId: ReadonlyMap<string, readonly TaskRecord[]>;
   readonly isReadOnly: boolean;
   readonly onOpenProject: (id: ProjectRecord["id"]) => void;
   readonly onOpenCreate: () => void;
@@ -158,7 +155,7 @@ function ProjectsBodyGrid({
     <ScrollArea className="min-h-0 flex-1">
       <div className="grid grid-cols-1 gap-3 p-4 md:grid-cols-2 lg:grid-cols-3 lg:p-6" data-testid="projects-grid">
         {projects.map((project) => (
-          <ProjectListCard key={project.id} onOpen={() => onOpenProject(project.id)} project={project} space={spaceById.get(project.spaceId)} tasks={tasksByProjectId.get(project.id) ?? []} />
+          <ProjectListCard key={project.id} onOpen={() => onOpenProject(project.id)} project={project} space={spaceById.get(project.spaceId)} />
         ))}
       </div>
     </ScrollArea>
@@ -180,20 +177,9 @@ export function ProjectsView(props: ProjectsViewProps = {}): React.ReactElement 
   const effectiveSpaceId = scopedSpaceId ?? (spaceFilter ? (spaceFilter as SpaceId) : undefined);
   const spacesQuery = useInkadeSpaces();
   const projectsQuery = useInkadeProjects({ ...(effectiveSpaceId ? { spaceId: effectiveSpaceId } : {}), includeArchived });
-  const tasksQuery = useInkadeTasks({ ...(effectiveSpaceId ? { spaceId: effectiveSpaceId } : {}), includeCompleted: true, limit: 200 });
 
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
   const spaceById = useMemo(() => new Map(spaces.map((s) => [s.id, s])), [spaces]);
-  const tasksByProjectId = useMemo(() => {
-    const map = new Map<string, TaskRecord[]>();
-    for (const task of tasksQuery.data ?? []) {
-      if (!task.projectId) continue;
-      const list = map.get(task.projectId) ?? [];
-      list.push(task);
-      map.set(task.projectId, list);
-    }
-    return map;
-  }, [tasksQuery.data]);
 
   const filteredProjects = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -232,7 +218,7 @@ export function ProjectsView(props: ProjectsViewProps = {}): React.ReactElement 
         {!embeddedInSpaceHub ? (
           <ProjectsFilterToolbar {...toolbarProps} onSpaceFilterChange={setSpaceFilter} scopedSpaceId={scopedSpaceId} spaceFilter={spaceFilter} spaces={spaces} />
         ) : null}
-        <ProjectsBodyGrid hasData={Boolean(projectsQuery.data)} isError={projectsQuery.isError} isReadOnly={isReadOnly} onOpenCreate={() => setCreateOpen(true)} onOpenProject={(id) => navigation.openProject(id)} onRetry={() => void projectsQuery.refetch()} projects={filteredProjects} spaceById={spaceById} tasksByProjectId={tasksByProjectId} />
+        <ProjectsBodyGrid hasData={Boolean(projectsQuery.data)} isError={projectsQuery.isError} isReadOnly={isReadOnly} onOpenCreate={() => setCreateOpen(true)} onOpenProject={(id) => navigation.openProject(id)} onRetry={() => void projectsQuery.refetch()} projects={filteredProjects} spaceById={spaceById} />
         {!isReadOnly ? (
           <CreateProjectDialog defaultSpaceId={effectiveSpaceId} onCreated={(created) => navigation.openProject(created.id)} onOpenChange={setCreateOpen} open={createOpen} spaces={spaces} />
         ) : null}

@@ -19,6 +19,7 @@ export * from "./embed-bridge.ts";
 export * from "./hosts.ts";
 export * from "./types/index.ts";
 export * from "./scope.ts";
+export * from "./project-task-stats.ts";
 export * from "./ordering.ts";
 export { slugifyTitle } from "./markdown/ast.ts";
 export {

@@ -1,4 +1,9 @@
-import type { ProjectRecord, ProjectStatus, TaskRecord } from "@inkade/core";
+import {
+  computeProjectTaskStats as computeAuthoritativeProjectTaskStats,
+  type ProjectRecord,
+  type ProjectStatus,
+  type TaskRecord,
+} from "@inkade/core";
 
 export const PROJECT_STATUS_ORDER: readonly ProjectStatus[] = [
   "in_progress",
@@ -86,19 +91,14 @@ export interface ProjectTaskStats {
 }
 
 export function computeProjectTaskStats(tasks: readonly TaskRecord[]): ProjectTaskStats {
-  let completed = 0;
-  let open = 0;
-  for (const task of tasks) {
-    if (task.trashedAt !== null) continue;
-    if (task.completedAt !== null || task.canceledAt !== null) completed += 1;
-    else open += 1;
-  }
-  const total = open + completed;
+  const { totalTaskCount: total, completedTaskCount: completed } =
+    computeAuthoritativeProjectTaskStats(tasks);
+  const open = total - completed;
   const progressPercent = total > 0 ? Math.round((completed / total) * 100) : 0;
   return { open, completed, total, progressPercent };
 }
 
-export function sortProjects(projects: readonly ProjectRecord[]): readonly ProjectRecord[] {
+export function sortProjects<T extends ProjectRecord>(projects: readonly T[]): readonly T[] {
   const rank = new Map(PROJECT_STATUS_ORDER.map((status, idx) => [status, idx]));
   return [...projects].sort((a, b) => {
     const ra = rank.get(a.status) ?? 99;
