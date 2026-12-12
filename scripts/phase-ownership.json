@@ -258,6 +258,7 @@
         "apps/server/src/services/clipper-service.ts",
         "apps/server/src/services/domain-edge-cases.test.ts",
         "apps/server/src/services/export-service.ts",
+        "apps/server/src/services/export-*.test.ts",
         "apps/server/src/services/idempotency-service*.ts",
         "apps/server/src/services/import-service.ts",
         "apps/server/src/services/import/**",
