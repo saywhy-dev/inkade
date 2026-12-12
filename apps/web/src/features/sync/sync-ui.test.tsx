@@ -31,7 +31,6 @@ import { installWebDomHarness, waitForCondition, type WebDomHarness } from "../.
 import { createTestInkadeClient, WEB_TEST_ISO } from "../../test-utils/factories.ts";
 import { createTestQueryClient, renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
 import {
-  AccountSwitchGuardDialog,
   AuthSyncBanner,
   AutoMergeReviewBanner,
   ConflictResolutionDrawer,
@@ -44,6 +43,7 @@ import {
   useOptionalWebSyncContext,
   WebSyncProvider,
 } from "./index.ts";
+import { SessionExitGuardDialog } from "./SessionExitGuardDialog.tsx";
 
 async function flushUi(rounds = 6): Promise<void> {
   for (let i = 0; i < rounds; i += 1) {
@@ -525,19 +525,37 @@ describe("Wave 3C Sync UI Components", () => {
             migrateCount += 1;
           }}
         />
-        <AccountSwitchGuardDialog
-          guard={{ blocked: true, pendingCount: 3, deadLetterCount: 1, pendingBlobCount: 2 }}
-          onDiscardAndSwitch={() => {
+        <SessionExitGuardDialog
+          backupVerified={false}
+          discardConfirmed={true}
+          onCancel={() => {}}
+          onConfirmDiscard={() => {
             switchDiscardCount += 1;
           }}
-          onExportEscapeBundle={() => {
+          onDiscardConfirmedChange={() => {}}
+          onExportBackup={() => {
             switchExportCount += 1;
           }}
           onOpenChange={() => {}}
-          onSyncFirst={() => {
+          onSyncAndExit={() => {
             switchSyncCount += 1;
           }}
           open={true}
+          phase="blocked"
+          report={{
+            blocked: true,
+            checkedAt: WEB_TEST_ISO,
+            namespaces: [],
+            totals: {
+              pending: 3,
+              conflicts: 0,
+              deadLetters: 1,
+              attachments: 2,
+              mergeReviews: 0,
+              localDrafts: 0,
+              all: 6,
+            },
+          }}
         />
       </div>,
       { container },
@@ -557,7 +575,7 @@ describe("Wave 3C Sync UI Components", () => {
     expect(quotaBanners[2]?.textContent).toContain("L3");
     expect(quotaBanners[2]?.textContent).toContain("never auto-deleted");
     const domainBanner = container.querySelector<HTMLElement>('[data-testid="domain-migration-banner"]');
-    const switchDialog = document.body.querySelector<HTMLElement>('[data-testid="account-switch-guard-dialog"]');
+    const switchDialog = document.body.querySelector<HTMLElement>('[data-testid="session-exit-guard-dialog"]');
 
     expect(expiredBanner?.getAttribute("data-tone")).toBe("warning");
     expect(revokedBanner?.getAttribute("data-tone")).toBe("danger");
@@ -565,7 +583,7 @@ describe("Wave 3C Sync UI Components", () => {
     expect(itpBanner?.textContent).toContain("7 days");
     expect(domainBanner?.textContent).toContain("https://old.inkade.app");
     expect(domainBanner?.textContent).toContain("https://new.inkade.app");
-    expect(switchDialog?.textContent).toContain("3 pending");
+    expect(switchDialog?.textContent).toContain("3 queued");
 
     await act(async () => {
       expiredBanner?.querySelector<HTMLButtonElement>("button")?.click();
@@ -577,14 +595,13 @@ describe("Wave 3C Sync UI Components", () => {
       Array.from(domainBanner?.querySelectorAll<HTMLButtonElement>("button") ?? []).forEach((b) =>
         b.click(),
       );
-      Array.from(switchDialog?.querySelectorAll<HTMLButtonElement>("button") ?? [])
-        .filter(
-          (b) =>
-            b.textContent?.includes("Sync first") ||
-            b.textContent?.includes("Export escape bundle") ||
-            b.textContent?.includes("Discard & switch"),
-        )
-        .forEach((b) => b.click());
+      for (const testId of [
+        "session-exit-guard-sync",
+        "session-exit-guard-export",
+        "session-exit-guard-discard",
+      ]) {
+        switchDialog?.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)?.click();
+      }
       await Promise.resolve();
     });
 

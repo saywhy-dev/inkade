@@ -18,10 +18,19 @@ import {
 import {
   readStorageString,
   removeStorageKey,
-  removeStorageKeysByPrefix,
   writeStorageString,
 } from "./storage.ts";
+import {
+  assertSessionExitMayProceed,
+  purgeIdentitySwitchLocalState,
+  recordSessionExitOutcome,
+  resolveInlineSessionExitAuthorization,
+} from "./session-exit-auth.ts";
+import {
+  type SessionExitAuthorization,
+} from "./sync-runtime/session-exit-guard.ts";
 import { invokeRegisteredWebSyncSessionPurge } from "./sync-session-purge.ts";
+import { clearUserScopedLocalStorage } from "./user-scoped-storage.ts";
 
 export const TOKEN_STORAGE_KEY = "inkade:auth-token";
 export const ACTIVE_WORKSPACE_ID_KEY = "inkade:active-workspace-id";
@@ -42,21 +51,6 @@ function clearQueryClientCache(queryClient?: QueryClient): void {
   queryClient.clear();
   queryClient.getMutationCache().clear();
 }
-
-const USER_SCOPED_LOCAL_STORAGE_PREFIXES = [
-  "inkade:new-doc-draft:v1:",
-  "inkade:doc-emergency-draft:v1:",
-  "inkade:offline-create-queue:v1:",
-  "inkade:inbox:binding-",
-  "inkade:qc-offline-queue",
-  "inkade:qc-cached-spaces",
-  "inkade:quick-capture-draft",
-] as const;
-
-const USER_SCOPED_LOCAL_STORAGE_KEYS = [
-  "inkade:workspace-tabs",
-  "inkade:command:recent-visits:v1",
-] as const;
 
 function writeActiveWorkspaceCookie(workspaceId: WorkspaceId | null): void {
   if (typeof document === "undefined") return;
@@ -103,11 +97,7 @@ export function setActiveWorkspaceId(workspaceId: WorkspaceId | null): void {
 }
 
 function clearAllUserScopedLocalStorage(): void {
-  if (typeof window === "undefined") return;
-  removeStorageKeysByPrefix(window.localStorage, USER_SCOPED_LOCAL_STORAGE_PREFIXES);
-  for (const key of USER_SCOPED_LOCAL_STORAGE_KEYS) {
-    removeStorageKey(window.localStorage, key);
-  }
+  clearUserScopedLocalStorage();
 }
 
 function clearAllAuthStorage(): void {
@@ -253,8 +243,9 @@ export function setStoredBearerToken(token: string | null): void {
     if (prevToken && prevToken !== trimmed) {
       clearActiveWorkspaceStorageAndCookie();
       clearAllCachedSessionSnapshots();
-      clearAllUserScopedLocalStorage();
-      void invokeRegisteredWebSyncSessionPurge().catch(() => undefined);
+      // An identity switch must never wipe the previous identity's unsynced drafts/queues without
+      // the guard's clearance; a deferred purge leaves them isolated in their own namespace.
+      void purgeIdentitySwitchLocalState().catch(() => undefined);
     }
     writeStorageString(window.localStorage, TOKEN_STORAGE_KEY, trimmed);
   } else {
@@ -303,11 +294,17 @@ export function resetInkadeClient(): void {
   }
 }
 
+/**
+ * Applies a new identity after an in-place email sign-in/sign-up.
+ *
+ * The previous identity's local stores are only purged when the session-exit guard proves nothing
+ * would be lost; otherwise the old namespace is kept on disk (it is keyed by principal, so the new
+ * identity cannot read it) and the deferral is recorded in the content-free audit trail.
+ */
 async function finalizeEmailAuthSwitch(queryClient?: QueryClient): Promise<void> {
-  await invokeRegisteredWebSyncSessionPurge().catch(() => undefined);
+  await purgeIdentitySwitchLocalState();
   clearActiveWorkspaceStorageAndCookie();
   clearAllCachedSessionSnapshots();
-  clearAllUserScopedLocalStorage();
   clearQueryClientCache(queryClient);
   setStoredBearerToken(null);
 }
@@ -331,7 +328,25 @@ export async function signUpWithEmail(
   await finalizeEmailAuthSwitch(queryClient);
 }
 
-export async function signOutSession(queryClient?: QueryClient): Promise<void> {
+/**
+ * Signs the current identity out of this browser.
+ *
+ * This is the only destructive session-exit entry point. Without an explicit `exit` authorization
+ * it self-guards: buffered drafts are flushed, every namespace/local draft slot a purge would
+ * destroy is inspected, and `SessionExitBlockedError` is thrown (nothing is cleared) whenever any
+ * unsynced queue, conflict, dead letter, attachment draft or local draft is still present.
+ *
+ * `{ kind: "forced_revocation" }` is the separate security path for a credential the server has
+ * already revoked: it is never blocked, and it records a closed-set reason (never content).
+ */
+export async function signOutSession(
+  queryClient?: QueryClient,
+  exit?: SessionExitAuthorization,
+): Promise<void> {
+  const authorization = exit ?? (await resolveInlineSessionExitAuthorization());
+
+  await assertSessionExitMayProceed(authorization);
+
   const desktopToken =
     typeof window !== "undefined"
       ? readStorageString(window.localStorage, DESKTOP_TOKEN_STORAGE_KEY)
@@ -364,6 +379,8 @@ export async function signOutSession(queryClient?: QueryClient): Promise<void> {
       : getInkadeClient();
     await signOutClient.auth.signOut().catch(() => undefined);
   } finally {
+    await assertSessionExitMayProceed(authorization);
+    recordSessionExitOutcome(authorization);
     await invokeRegisteredWebSyncSessionPurge().catch(() => undefined);
     clearAllAuthStorage();
     clearAllCachedSessionSnapshots();

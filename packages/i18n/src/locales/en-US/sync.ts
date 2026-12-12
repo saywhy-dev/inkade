@@ -113,12 +113,22 @@ export const enUSSync: typeof zhCNSync extends infer T
       "Server origin changed from {{previousOrigin}} to {{nextOrigin}} (same serverInstanceId). Migrate your pending offline queue to the new origin?",
     domainMigrationAction: "Migrate offline queue",
     domainMigrationIgnore: "Ignore",
-    accountSwitchTitle: "Unsynced local changes detected",
-    accountSwitchDesc:
-      "Resolve local outbox work before switching accounts or servers: {{pending}} pending · {{deadLetters}} dead letters · {{blobs}} pending blobs.",
-    accountSwitchSyncFirst: "Sync first",
-    accountSwitchExportEscape: "Export escape bundle",
-    accountSwitchDiscard: "Discard & switch",
+    sessionExitTitle: "Sign-out blocked: unsynced local data detected",
+    sessionExitDesc:
+      "Signing out now would permanently delete local work that never reached the server: {{pending}} queued · {{conflicts}} conflicts · {{deadLetters}} dead letters · {{attachments}} attachment drafts · {{localDrafts}} local drafts.",
+    sessionExitNamespaceSummary:
+      "Scanned {{namespaces}} local namespaces and every not-yet-synced local draft slot.",
+    sessionExitSyncAndExit: "Sync, re-check, then sign out",
+    sessionExitExportBackup: "Export verified backup",
+    sessionExitBackupVerified:
+      "Backup verified: {{mutations}} queued records and {{deadLetters}} dead letters are inside the downloaded ZIP. Keep the file before signing out.",
+    sessionExitDiscardToggle:
+      "I understand {{total}} unsynced items will be permanently deleted from this browser",
+    sessionExitDiscardConfirm: "Discard and sign out",
+    sessionExitStillBlocked:
+      "Unsynced items are still present after syncing. Check your connection, then try again — nothing was deleted.",
+    sessionExitExportFailed: "Backup export or verification failed. Nothing was deleted.",
+    sessionExitUnknownError: "Sign-out could not be completed. Nothing was deleted.",
     settingsPersistedTitle: "Persistent Browser Storage",
     settingsPersistedDesc:
       "Ask the browser to protect offline stores from automatic eviction via navigator.storage.persist().",

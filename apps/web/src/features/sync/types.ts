@@ -1,5 +1,5 @@
+import type { SessionExitRiskReport } from "../../lib/sync-runtime/types.ts";
 import type {
-  AccountSwitchGuardResult,
   AutoMergeReviewRecord,
   DeadLetterRecord,
   DomainMigrationResult,
@@ -117,14 +117,26 @@ export interface DomainMigrationBannerProps {
   readonly className?: string | undefined;
 }
 
-export interface AccountSwitchGuardDialogProps {
+export interface SessionExitGuardDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  readonly guard: AccountSwitchGuardResult | null | undefined;
-  readonly busyAction?: "sync" | "export" | "discard" | null | undefined;
-  readonly onSyncFirst: () => void | Promise<void>;
-  readonly onExportEscapeBundle: () => void | Promise<void>;
-  readonly onDiscardAndSwitch: () => void | Promise<void>;
+  readonly report: SessionExitRiskReport | null;
+  readonly phase:
+    | "idle"
+    | "checking"
+    | "blocked"
+    | "syncing"
+    | "exporting"
+    | "exported"
+    | "exiting";
+  readonly errorMessage?: string | undefined;
+  readonly backupVerified: boolean;
+  readonly discardConfirmed: boolean;
+  readonly onDiscardConfirmedChange: (confirmed: boolean) => void;
+  readonly onSyncAndExit: () => void | Promise<void>;
+  readonly onExportBackup: () => void | Promise<void>;
+  readonly onConfirmDiscard: () => void | Promise<void>;
+  readonly onCancel: () => void;
 }
 
 export type SyncPhaseTranslationMap = Readonly<Record<SyncEnginePhase, string>>;

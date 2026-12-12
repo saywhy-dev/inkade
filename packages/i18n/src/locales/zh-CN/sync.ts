@@ -106,12 +106,19 @@ export const zhCNSync = {
       "服务端地址已从 {{previousOrigin}} 切换至 {{nextOrigin}}（同一 serverInstanceId），是否将旧域名的离线待同步队列迁入当前会话？",
     domainMigrationAction: "迁移离线队列",
     domainMigrationIgnore: "忽略",
-    accountSwitchTitle: "仍有未同步的本地修改",
-    accountSwitchDesc:
-      "切换账号或服务端前请先处置本地队列：待推送 {{pending}} 条 · 死信 {{deadLetters}} 条 · 待传附件 {{blobs}} 个。",
-    accountSwitchSyncFirst: "先同步",
-    accountSwitchExportEscape: "导出逃生包",
-    accountSwitchDiscard: "丢弃并切换",
+    sessionExitTitle: "退出已拦截：检测到未同步的本地数据",
+    sessionExitDesc:
+      "现在退出将永久删除尚未上传到服务端的本地内容：待推送 {{pending}} 条 · 冲突 {{conflicts}} 条 · 死信 {{deadLetters}} 条 · 待传附件 {{attachments}} 个 · 本地草稿 {{localDrafts}} 条。",
+    sessionExitNamespaceSummary: "已扫描 {{namespaces}} 个本地命名空间以及全部未同步的本地草稿槽位。",
+    sessionExitSyncAndExit: "先同步、复核后再退出",
+    sessionExitExportBackup: "导出并校验离线备份",
+    sessionExitBackupVerified:
+      "备份已校验：下载的 ZIP 内含 {{mutations}} 条待推送记录和 {{deadLetters}} 条死信。请先保存文件，再退出。",
+    sessionExitDiscardToggle: "我确认放弃 {{total}} 项未同步数据，并永久删除本机副本",
+    sessionExitDiscardConfirm: "放弃并退出",
+    sessionExitStillBlocked: "同步后仍有未同步项。请检查网络后重试——本机数据没有被删除。",
+    sessionExitExportFailed: "备份导出或校验失败。本机数据没有被删除。",
+    sessionExitUnknownError: "退出未能完成。本机数据没有被删除。",
     settingsPersistedTitle: "浏览器持久化存储",
     settingsPersistedDesc:
       "请求浏览器豁免自动存储回收（navigator.storage.persist），降低离线副本被系统回收的概率。",

@@ -159,6 +159,12 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
     sampleLimit: 60,
   },
   {
+    file: "packages/sync-engine/src/core/namespace.ts",
+    tests: ["packages/sync-engine/src/core/engine.test.ts"],
+    minKillRatePct: 85,
+    sampleLimit: 30,
+  },
+  {
     file: "packages/sync-engine/src/core/partitioner.ts",
     tests: [
       "packages/sync-engine/src/core/partitioner-depgraph.test.ts",

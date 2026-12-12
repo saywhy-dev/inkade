@@ -5,12 +5,6 @@ import { sessionConnectivityStore } from "../../lib/session-connectivity-store.t
 import { clearCachedSessionSnapshot } from "../../lib/session-snapshot.ts";
 import { removeStorageKeysByPrefix } from "../../lib/storage.ts";
 
-export function purgeWebSyncSessionsLazy(): void {
-  void import("../../lib/sync-runtime.ts")
-    .then((mod) => mod.purgeActiveWebSyncSessions())
-    .catch(() => undefined);
-}
-
 const REVOKED_WORKSPACE_LOCAL_STORAGE_PREFIXES = [
   "inkade:new-doc-draft:v1:",
   "inkade:doc-emergency-draft:v1:",

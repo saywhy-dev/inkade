@@ -8,7 +8,6 @@ import {
   type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   useDeleteSavedViewMutation,
   useInkadeSavedViews,
@@ -43,7 +42,7 @@ import { inkadeNotifier } from "../features/shell/notifier.ts";
 import { useShellStyle, useUserPreferences } from "../features/shell/preferences-store.ts";
 import { buildNestedTagTree } from "../features/shell/super-command-parser.ts";
 import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
-import { signOutSession } from "../lib/api.ts";
+import { requestSessionExit } from "../features/sync/session-exit-store.ts";
 import { OpenSourceAttributions } from "../pages/settings/appearance/OpenSourceAttributions.tsx";
 import { lazyNamed } from "../router/lazy-named.ts";
 import { resolveRealtimeIndicator } from "./shell/realtime-indicator.ts";
@@ -294,9 +293,9 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactEleme
     onError: (err) => inkadeNotifier.error(t("nav.savedViewDeleteFailed"), err),
   });
   const handleSignOut = useCallback(async () => {
-    await signOutSession(queryClient);
-    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
-    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.bootstrap() });
+    // Shared guard: freezes writes, flushes drafts, and inspects every namespace/local draft slot
+    // before any sign-out or account switch is allowed to clear local state.
+    await requestSessionExit(queryClient);
   }, [queryClient]);
 
   const routeEntities = useMemo(() => extractRouteEntityIds({ pathname, searchStr }), [pathname, searchStr]);

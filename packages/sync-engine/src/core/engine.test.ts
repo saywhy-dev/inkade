@@ -349,8 +349,10 @@ describe("namespace, domain migration, and account switch guard", () => {
     expect(await checkAccountSwitchGuard(outbox)).toEqual({
       blocked: false,
       pendingCount: 0,
+      conflictCount: 0,
       deadLetterCount: 0,
       pendingBlobCount: 0,
+      mergeReviewCount: 0,
     });
 
     const attId = asAttachmentId("att_01ARZ3NDEKTSV4RRFFQ69G5FA1");
@@ -372,8 +374,10 @@ describe("namespace, domain migration, and account switch guard", () => {
     expect(await checkAccountSwitchGuard(outbox)).toEqual({
       blocked: true,
       pendingCount: 0,
+      conflictCount: 0,
       deadLetterCount: 0,
       pendingBlobCount: 1,
+      mergeReviewCount: 0,
     });
 
     await outbox.putDeadLetter({
@@ -391,10 +395,71 @@ describe("namespace, domain migration, and account switch guard", () => {
     expect(await checkAccountSwitchGuard(outbox)).toEqual({
       blocked: true,
       pendingCount: 0,
+      conflictCount: 0,
       deadLetterCount: 1,
       pendingBlobCount: 1,
+      mergeReviewCount: 0,
     });
   });
+
+  test("checkAccountSwitchGuard counts conflicts and unresolved merge reviews, and ignores dismissed reviews", async () => {
+    const outbox = new MemoryOutboxStore("ns_guard_conflicts");
+    const record = {
+      mutationId: "mut_conflict",
+      clientId: "cli_1",
+      clientSeq: 2,
+      partitionKey: "doc:doc_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+      dependsOn: [],
+      op: {
+        kind: "document.update_content" as const,
+        entityId: asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FAV"),
+        baseVersion: 1,
+        contentMarkdown: "UNSENT42",
+        contentSha256: sha256Hex("UNSENT42"),
+      },
+      status: "conflict" as const,
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-07T00:00:00.000Z",
+      updatedAt: "2026-12-07T00:00:00.000Z",
+    };
+    await outbox.enqueue(record);
+    expect(await checkAccountSwitchGuard(outbox)).toMatchObject({
+      blocked: true,
+      pendingCount: 0,
+      conflictCount: 1,
+    });
+
+    await outbox.runAtomicOutboxTx(async (tx) => {
+      await tx.deleteMutation(record.mutationId);
+    });
+    expect((await checkAccountSwitchGuard(outbox)).blocked).toBe(false);
+
+    const review = {
+      id: "amr_01ARZ3NDEKTSV4RRFFQ69G5FA1",
+      documentId: asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FAV"),
+      baseVersion: 1,
+      mergedVersion: 2,
+      baseContentMarkdown: "base",
+      mergedContentMarkdown: "merged",
+      orphanedCommentIds: [],
+      mergedAt: "2026-12-07T00:00:00.000Z",
+      dismissed: false,
+    };
+    await outbox.putMergeReview(review);
+    expect(await checkAccountSwitchGuard(outbox)).toMatchObject({
+      blocked: true,
+      mergeReviewCount: 1,
+    });
+
+    await outbox.dismissMergeReview(review.id);
+    expect(await checkAccountSwitchGuard(outbox)).toMatchObject({
+      blocked: false,
+      mergeReviewCount: 0,
+    });
+  });
+
+
 });
 
 describe("partitioner, dependencies, tiered packing, and outbox compaction", () => {

@@ -320,9 +320,28 @@ export function createRuntimePurgeHandle(args: {
   readonly closeStores: () => Promise<void>;
   readonly disposeSearch: () => void;
 }): ActiveWebSyncRuntimeHandle {
+  let frozenForSessionExit = false;
+  let resumeEngineAfterGuard = false;
   return {
     namespace: args.namespace,
     embed: args.embed,
+    outboxStore: args.outboxStore,
+    freezeForSessionExit: async (): Promise<void> => {
+      if (frozenForSessionExit) return;
+      frozenForSessionExit = true;
+      resumeEngineAfterGuard = args.state.started;
+      // stop() drains debounced drafts into the durable outbox, aborts in-flight requests and
+      // releases leadership/timers, so no background writer can change the inspected risk set.
+      await args.engine.stop();
+    },
+    resumeAfterSessionExitGuard: async (): Promise<void> => {
+      if (!frozenForSessionExit) return;
+      frozenForSessionExit = false;
+      if (resumeEngineAfterGuard && !args.state.disposed) await args.engine.start();
+    },
+    flushLocalDraftsNow: (): Promise<void> => args.engine.flushLocalDraftsNow(),
+    syncNow: (): Promise<void> => args.engine.syncNow(),
+    exportEscapeBundle: () => args.engine.exportEscapeBundle(),
     purgeAndDispose: async (): Promise<void> => {
       if (!args.state.disposed) {
         args.state.disposed = true;

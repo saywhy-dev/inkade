@@ -36,7 +36,7 @@ import {
   signUpWithEmail,
 } from "../../lib/api.ts";
 import { clearCachedSessionSnapshot } from "../../lib/session-snapshot.ts";
-import { invokeRegisteredWebSyncSessionPurge } from "../../lib/sync-session-purge.ts";
+import { guardIdentitySwitchBeforeRelogin } from "../../lib/session-exit-auth.ts";
 import { AuthEntrySplitLayout } from "./AuthEntrySplitLayout.tsx";
 
 type SignInTab = "signin" | "signup" | "token";
@@ -207,7 +207,7 @@ function isSamePrincipal(
 }
 
 async function finalizeCrossAccountRelogin(queryClient: QueryClient): Promise<void> {
-  await invokeRegisteredWebSyncSessionPurge().catch(() => undefined);
+  await guardIdentitySwitchBeforeRelogin();
   setActiveWorkspaceId(null);
   clearCachedSessionSnapshot();
   queryClient.clear();
