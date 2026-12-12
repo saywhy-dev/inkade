@@ -1,6 +1,90 @@
 import { InkadeError, type AttachmentId, type AttachmentRecord } from "@inkade/core";
-import type { AttachmentRepo, SearchFtsRepo, TransactionRunner } from "@inkade/db";
+import type {
+  AttachmentRepo,
+  DocumentRepo,
+  SearchFtsRepo,
+  SpaceRepo,
+  TransactionRunner,
+} from "@inkade/db";
+import { buildAttachmentDownloadUrl } from "../lib/internal-asset-urls.ts";
 import type { Principal } from "../types.ts";
+import {
+  buildEntityScopePushdown,
+  getAllWorkspaceSpaces,
+  hasScopeAccess,
+} from "./scope-guard.ts";
+
+const UPLOADING_HALF_STATE_WINDOW_MS = 15 * 60 * 1000;
+const UPLOADING_HALF_STATE_MAX_DOCS = 16;
+
+function isTokenBoundaryChar(ch: string | undefined): boolean {
+  if (!ch) return true;
+  const code = ch.charCodeAt(0);
+  const isDigit = code >= 48 && code <= 57;
+  const isUpper = code >= 65 && code <= 90;
+  const isLower = code >= 97 && code <= 122;
+  return !isDigit && !isUpper && !isLower && ch !== "_" && ch !== "-";
+}
+
+function containsAttachmentIdToken(text: string, attachmentId: string): boolean {
+  let idx = text.indexOf(attachmentId);
+  while (idx !== -1) {
+    const before = idx > 0 ? text[idx - 1] : undefined;
+    const after = text[idx + attachmentId.length];
+    if (isTokenBoundaryChar(before) && isTokenBoundaryChar(after)) return true;
+    idx = text.indexOf(attachmentId, idx + attachmentId.length);
+  }
+  return false;
+}
+
+/** Detects recent readable documents referencing an attachment ID that is still uploading. */
+export async function isAttachmentReferencedByRecentReadableDocument(
+  deps: { readonly documentRepo: DocumentRepo; readonly spaceRepo: SpaceRepo },
+  principal: Principal,
+  attachmentId: AttachmentId,
+): Promise<boolean> {
+  const allSpaces = await getAllWorkspaceSpaces(deps.spaceRepo, principal.workspaceId);
+  const pushdown = buildEntityScopePushdown(principal, allSpaces, "document");
+  if (pushdown.isEmpty) return false;
+
+  const cutoffMs = Date.now() - UPLOADING_HALF_STATE_WINDOW_MS;
+  const downloadUrl = buildAttachmentDownloadUrl(attachmentId);
+  const docs = await deps.documentRepo.listDocumentSummaries(principal.workspaceId, {
+    spaceIds: pushdown.filter.spaceIds,
+    allowedEntityTypes: pushdown.filter.allowedEntityTypes,
+    tagAllowlist: pushdown.filter.tagAllowlist,
+    allowedTrustTiers: pushdown.filter.allowedTrustTiers,
+    includeTrashed: false,
+    includeSystem: false,
+    limit: UPLOADING_HALF_STATE_MAX_DOCS,
+    offset: 0,
+  });
+
+  for (const summary of docs) {
+    if (summary.visibility === "system_hidden" || summary.trashedAt !== null) continue;
+    const createdMs = Date.parse(summary.createdAt);
+    if (!Number.isFinite(createdMs) || createdMs <= cutoffMs) continue;
+    if (
+      !hasScopeAccess(
+        principal.scope,
+        "read",
+        { entityType: "document", spaceId: summary.spaceId, tags: summary.tags },
+        allSpaces,
+      )
+    ) {
+      continue;
+    }
+    const fullDoc = await deps.documentRepo.getDocumentById(principal.workspaceId, summary.id);
+    if (!fullDoc || fullDoc.trashedAt !== null) continue;
+    if (
+      fullDoc.contentMarkdown.includes(downloadUrl) ||
+      containsAttachmentIdToken(fullDoc.contentMarkdown, attachmentId)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export interface OrphanCleanupOutcome {
   readonly deletedCount: number;

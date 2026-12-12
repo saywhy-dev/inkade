@@ -1,17 +1,32 @@
+import type { QueryClient } from "@tanstack/react-query";
 import {
   computeProjectTaskStats,
   EMPTY_PROJECT_TASK_STATS,
   type ProjectId,
+  type ProjectRecord,
   type ProjectTaskStats,
   type ProjectWithTaskStats,
   type TaskRecord,
 } from "@inkade/core";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
+import { inkadeQueryKeys } from "../../query-keys.ts";
 import {
   readReplicaProjects,
   type ReadReplicaProjectsParams,
 } from "./replica-readers.ts";
 import { readReplicaTasks } from "./replica-tasks.ts";
+
+/** Enriches a plain `ProjectRecord` with cached taskStats (defaulting to empty counts). */
+export function withPreservedProjectTaskStats(
+  queryClient: QueryClient,
+  project: ProjectRecord,
+  fallback: ProjectTaskStats = EMPTY_PROJECT_TASK_STATS,
+): ProjectWithTaskStats {
+  const existing = queryClient.getQueryData<ProjectWithTaskStats>(
+    inkadeQueryKeys.project(project.id),
+  );
+  return { ...project, taskStats: existing?.taskStats ?? fallback };
+}
 
 async function readReplicaTaskStatsByProjectId(
   replicaStore: LocalReplicaStore,

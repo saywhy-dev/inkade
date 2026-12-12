@@ -45,6 +45,7 @@ import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import {
   executeTransactionalOrphanCleanup,
+  isAttachmentReferencedByRecentReadableDocument,
   renewAttachmentDraftLease,
   type AttachmentOrphanGcContext,
   type OrphanCleanupOutcome,
@@ -58,7 +59,6 @@ import {
   assertAdminPrincipal,
   assertNonEmptyWritePrincipal,
   assertScope,
-  buildEntityScopePushdown,
   getAllWorkspaceSpaces,
   hasScopeAccess,
   isUnrestrictedAdmin,
@@ -74,7 +74,6 @@ const DEFAULT_MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
  */
 export const DEFAULT_ATTACHMENT_DRAFT_LEASE_MS = 30 * 60 * 1000;
 const EXTRACTED_TEXT_MAX_CHARS = 500_000;
-const UPLOADING_HALF_STATE_WINDOW_MS = 15 * 60 * 1000;
 const BINDABLE_ATTACHMENT_ENTITY_TYPES: ReadonlySet<EntityType> = new Set([
   "document",
   "task",
@@ -188,27 +187,6 @@ export async function purgeDocumentAttachmentFts(
   if (!stillBoundToDoc) {
     await deps.searchFtsRepo.deleteFtsByEntityKeyPrefix(`att:${attachmentId}:${entityId}`);
   }
-}
-const UPLOADING_HALF_STATE_MAX_DOCS = 16;
-
-function isTokenBoundaryChar(ch: string | undefined): boolean {
-  if (!ch) return true;
-  const code = ch.charCodeAt(0);
-  const isDigit = code >= 48 && code <= 57;
-  const isUpper = code >= 65 && code <= 90;
-  const isLower = code >= 97 && code <= 122;
-  return !isDigit && !isUpper && !isLower && ch !== "_" && ch !== "-";
-}
-
-function containsAttachmentIdToken(text: string, attachmentId: string): boolean {
-  let idx = text.indexOf(attachmentId);
-  while (idx !== -1) {
-    const before = idx > 0 ? text[idx - 1] : undefined;
-    const after = text[idx + attachmentId.length];
-    if (isTokenBoundaryChar(before) && isTokenBoundaryChar(after)) return true;
-    idx = text.indexOf(attachmentId, idx + attachmentId.length);
-  }
-  return false;
 }
 
 export interface AttachmentServiceDeps {
@@ -847,53 +825,6 @@ export class AttachmentService {
     return visible;
   }
 
-  private async isReferencedByRecentReadableDocument(
-    principal: Principal,
-    attachmentId: AttachmentId,
-  ): Promise<boolean> {
-    const allSpaces = await getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId);
-    const pushdown = buildEntityScopePushdown(principal, allSpaces, "document");
-    if (pushdown.isEmpty) return false;
-
-    const cutoffMs = Date.now() - UPLOADING_HALF_STATE_WINDOW_MS;
-    const downloadUrl = buildAttachmentDownloadUrl(attachmentId);
-    const docs = await this.deps.documentRepo.listDocumentSummaries(principal.workspaceId, {
-      spaceIds: pushdown.filter.spaceIds,
-      allowedEntityTypes: pushdown.filter.allowedEntityTypes,
-      tagAllowlist: pushdown.filter.tagAllowlist,
-      allowedTrustTiers: pushdown.filter.allowedTrustTiers,
-      includeTrashed: false,
-      includeSystem: false,
-      limit: UPLOADING_HALF_STATE_MAX_DOCS,
-      offset: 0,
-    });
-
-    for (const summary of docs) {
-      if (summary.visibility === "system_hidden" || summary.trashedAt !== null) continue;
-      const createdMs = Date.parse(summary.createdAt);
-      if (!Number.isFinite(createdMs) || createdMs <= cutoffMs) continue;
-      if (
-        !hasScopeAccess(
-          principal.scope,
-          "read",
-          { entityType: "document", spaceId: summary.spaceId, tags: summary.tags },
-          allSpaces,
-        )
-      ) {
-        continue;
-      }
-      const fullDoc = await this.deps.documentRepo.getDocumentById(principal.workspaceId, summary.id);
-      if (!fullDoc || fullDoc.trashedAt !== null) continue;
-      if (
-        fullDoc.contentMarkdown.includes(downloadUrl) ||
-        containsAttachmentIdToken(fullDoc.contentMarkdown, attachmentId)
-      ) {
-        return true;
-      }
-    }
-    return false;
-  }
-
   async resolveDownloadBlob(
     principal: Principal,
     attachmentId: AttachmentId,
@@ -903,7 +834,11 @@ export class AttachmentService {
       attachment = await this.getAttachment(principal, attachmentId);
     } catch (err) {
       if (isInkadeError(err) && err.code === "NOT_FOUND") {
-        const uploading = await this.isReferencedByRecentReadableDocument(principal, attachmentId);
+        const uploading = await isAttachmentReferencedByRecentReadableDocument(
+          this.deps,
+          principal,
+          attachmentId,
+        );
         if (uploading) {
           throw new InkadeError(
             "NOT_FOUND",

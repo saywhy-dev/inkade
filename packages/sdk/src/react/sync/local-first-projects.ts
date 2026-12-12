@@ -17,7 +17,6 @@ import {
   type ProjectMilestoneId,
   type ProjectMilestoneRecord,
   type ProjectRecord,
-  type ProjectTaskStats,
   type ProjectWithTaskStats,
   type UpdateMilestoneInput,
   type UpdateProjectInput,
@@ -31,6 +30,7 @@ import { requireInkadeClient } from "../replica/replica-fallback.ts";
 import {
   readReplicaProjectsWithTaskStats,
   readReplicaProjectWithTaskStats,
+  withPreservedProjectTaskStats,
 } from "../replica/replica-project-stats.ts";
 import { buildReplicaEntityRecord } from "../replica/replica-readers.ts";
 import { useOptionalSyncEngine, type SyncEngineContextValue } from "../sync-provider.tsx";
@@ -83,20 +83,6 @@ interface ProjectRunnerDeps {
   readonly syncCtx: SyncEngineContextValue | null;
   readonly client: InkadeClient | null;
   readonly queryClient: QueryClient;
-}
-
-function withPreservedTaskStats(
-  queryClient: QueryClient,
-  project: ProjectRecord,
-  fallback: ProjectTaskStats = EMPTY_PROJECT_TASK_STATS,
-): ProjectWithTaskStats {
-  const existing = queryClient.getQueryData<ProjectWithTaskStats>(
-    inkadeQueryKeys.project(project.id),
-  );
-  return {
-    ...project,
-    taskStats: existing?.taskStats ?? fallback,
-  };
 }
 
 async function syncProjectListCaches(
@@ -187,7 +173,7 @@ async function runUpdateProject(
 ): Promise<LocalFirstProjectResult> {
   if (!deps.syncCtx?.engine) {
     const updated = await requireInkadeClient(deps.client).projects.update(vars.projectId, vars.patch);
-    const enriched = withPreservedTaskStats(deps.queryClient, updated);
+    const enriched = withPreservedProjectTaskStats(deps.queryClient, updated);
     deps.queryClient.setQueryData(inkadeQueryKeys.project(updated.id), enriched);
     await Promise.all(inkadeInvalidations.projectChanged(deps.queryClient, updated.id));
     return { project: enriched, mutationId: null };
@@ -245,12 +231,12 @@ async function runUpdateProject(
     await syncProjectListCaches(deps.queryClient, replicaStore);
     const enriched =
       (await readReplicaProjectWithTaskStats(replicaStore, vars.projectId)) ??
-      withPreservedTaskStats(deps.queryClient, updated);
+      withPreservedProjectTaskStats(deps.queryClient, updated);
     deps.queryClient.setQueryData(inkadeQueryKeys.project(vars.projectId), enriched);
   } else if (updated) {
     deps.queryClient.setQueryData(
       inkadeQueryKeys.project(vars.projectId),
-      withPreservedTaskStats(deps.queryClient, updated),
+      withPreservedProjectTaskStats(deps.queryClient, updated),
     );
   }
 
