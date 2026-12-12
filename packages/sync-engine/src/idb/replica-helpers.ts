@@ -40,25 +40,6 @@ export function makeReplicaEntityKey(entityType: SyncEntityType, entityId: strin
   return `${entityType}:${entityId}`;
 }
 
-export function shouldApplyIncomingEntry(
-  existing: StoredSyncEntity | undefined,
-  incoming: StoredSyncEntity,
-): boolean {
-  if (existing === undefined) {
-    return true;
-  }
-  if (existing.version !== null && incoming.version !== null) {
-    if (incoming.version < existing.version) {
-      return false;
-    }
-    if (incoming.version === existing.version && incoming.syncSeq < existing.syncSeq) {
-      return false;
-    }
-    return true;
-  }
-  return incoming.syncSeq >= existing.syncSeq;
-}
-
 export function mergeReplicaSyncMeta(
   prev: ReplicaSyncMeta | undefined,
   patch: Partial<ReplicaSyncMeta>,

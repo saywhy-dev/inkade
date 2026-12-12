@@ -126,22 +126,6 @@ export function mapReplicaEntityRow<T>(row: ReplicaEntityRow): StoredSyncEntity<
   };
 }
 
-export function isStaleIncomingEntity(
-  existing: { readonly version: number | null; readonly syncSeq: number },
-  incoming: StoredSyncEntity,
-): boolean {
-  if (existing.version !== null && incoming.version !== null) {
-    if (incoming.version < existing.version) {
-      return true;
-    }
-    if (incoming.version === existing.version && incoming.syncSeq < existing.syncSeq) {
-      return true;
-    }
-    return false;
-  }
-  return incoming.syncSeq < existing.syncSeq;
-}
-
 function readStringField(record: Record<string, unknown>, key: string): string | null {
   const val = record[key];
   return typeof val === "string" ? val : null;
