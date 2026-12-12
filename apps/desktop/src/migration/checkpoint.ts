@@ -1,10 +1,21 @@
-import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import type {
   MigrationCheckpoint,
   MigrationCheckpointStore,
   MigrationWrittenRange,
 } from "./types.ts";
 import type { SyncEntityType } from "@inkade/core";
+
+interface NodeFsPromisesCheckpointLike {
+  readonly mkdir: (path: string, options?: { readonly recursive?: boolean }) => Promise<string | undefined>;
+  readonly readFile: (path: string, encoding: "utf8") => Promise<string>;
+  readonly writeFile: (path: string, data: string, encoding: "utf8") => Promise<void>;
+  readonly rename: (oldPath: string, newPath: string) => Promise<void>;
+}
+
+async function loadNodeFsPromises(): Promise<NodeFsPromisesCheckpointLike> {
+  const specifier = ["node", "fs/promises"].join(":");
+  return (await import(/* @vite-ignore */ specifier)) as NodeFsPromisesCheckpointLike;
+}
 
 /** Stable key for a durable checkpoint when the caller does not supply an explicit run id. */
 export function resolveCheckpointKey(input: {
@@ -66,25 +77,27 @@ export class InMemoryMigrationCheckpointStore implements MigrationCheckpointStor
   }
 }
 
-/** Durable file-backed checkpoint store that survives process restarts. */
+/** Durable file-backed checkpoint store that survives process restarts (lazily loads node:fs/promises so browser bundles stay clean). */
 export class FileMigrationCheckpointStore implements MigrationCheckpointStore {
   constructor(private readonly filePath: string) {}
 
   async load(_key: string): Promise<Partial<MigrationCheckpoint> | null> {
     try {
-      return JSON.parse(await Bun.file(this.filePath).text()) as Partial<MigrationCheckpoint>;
+      const fsPromises = await loadNodeFsPromises();
+      return JSON.parse(await fsPromises.readFile(this.filePath, "utf8")) as Partial<MigrationCheckpoint>;
     } catch {
       return null;
     }
   }
 
-  save(_key: string, checkpoint: MigrationCheckpoint): Promise<void> {
+  async save(_key: string, checkpoint: MigrationCheckpoint): Promise<void> {
+    const fsPromises = await loadNodeFsPromises();
     const dir = this.filePath.slice(0, this.filePath.lastIndexOf("/"));
-    if (dir && !existsSync(dir)) mkdirSync(dir, { recursive: true });
-    const tmp = `${this.filePath}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(checkpoint), "utf8");
-    renameSync(tmp, this.filePath);
-    return Promise.resolve();
+    if (dir) await fsPromises.mkdir(dir, { recursive: true });
+    const pid = typeof process !== "undefined" && typeof process.pid === "number" ? process.pid : 0;
+    const tmp = `${this.filePath}.${pid}.tmp`;
+    await fsPromises.writeFile(tmp, JSON.stringify(checkpoint), "utf8");
+    await fsPromises.rename(tmp, this.filePath);
   }
 }
 
