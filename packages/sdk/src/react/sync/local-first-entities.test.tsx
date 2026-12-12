@@ -22,6 +22,7 @@ import {
   type PaginatedTaskListResponse,
   type ProjectMilestoneRecord,
   type ProjectRecord,
+  type ProjectWithTaskStats,
   type Space,
   type TaskRecord,
   type WorkflowStateRecord,
@@ -296,12 +297,23 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
       });
       expect(createdProj.project?.id).toBe(prjId);
       expect(createdProj.mutationId).toBeTruthy();
+      const cachedAfterCreate = qc.getQueryData<ProjectWithTaskStats>(inkadeQueryKeys.project(prjId));
+      expect(cachedAfterCreate?.taskStats).toEqual({ totalTaskCount: 0, completedTaskCount: 0 });
+      const cachedListAfterCreate = qc.getQueryData<readonly ProjectWithTaskStats[]>(
+        inkadeQueryKeys.projects({ includeArchived: false }),
+      );
+      expect(cachedListAfterCreate?.find((p) => p.id === prjId)?.taskStats).toEqual({
+        totalTaskCount: 0,
+        completedTaskCount: 0,
+      });
 
       const updatedProj = await bundle.projects.update.mutateAsync({
         projectId: prjId,
         patch: { name: "Kernel Launch V2", status: "in_progress", archived: false },
       });
       expect(updatedProj.project?.name).toBe("Kernel Launch V2");
+      const cachedAfterUpdate = qc.getQueryData<ProjectWithTaskStats>(inkadeQueryKeys.project(prjId));
+      expect(cachedAfterUpdate?.taskStats).toEqual({ totalTaskCount: 0, completedTaskCount: 0 });
 
       const createdMls = await bundle.projects.upsertMilestone.mutateAsync({
         projectId: prjId,

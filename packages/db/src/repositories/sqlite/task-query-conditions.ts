@@ -157,10 +157,10 @@ export function buildTaskRuleConditions(workspaceId: string, spec: TaskQuerySpec
 /** Full-text task predicate shared by list/search counts (key, title, body, tags, project name). */
 export function buildTaskKeywordCondition(pattern: string, workspaceId: string): SQL {
   return sql`(
-    ${tasks.taskKey} LIKE ${pattern}
-    OR ${tasks.title} LIKE ${pattern}
-    OR ${tasks.descriptionText} LIKE ${pattern}
-    OR ${tasks.descriptionMarkdown} LIKE ${pattern}
+    ${tasks.taskKey} LIKE ${pattern} ESCAPE '\\'
+    OR ${tasks.title} LIKE ${pattern} ESCAPE '\\'
+    OR ${tasks.descriptionText} LIKE ${pattern} ESCAPE '\\'
+    OR ${tasks.descriptionMarkdown} LIKE ${pattern} ESCAPE '\\'
     OR EXISTS (
       SELECT 1 FROM entity_tags et
       WHERE et.workspace_id = ${workspaceId}

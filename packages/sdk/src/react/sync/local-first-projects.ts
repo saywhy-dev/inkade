@@ -7,6 +7,7 @@ import {
 import {
   asUserId,
   createClientDeterministicId,
+  EMPTY_PROJECT_TASK_STATS,
   ID_PREFIXES,
   isPlainRecord,
   slugifyTitle,
@@ -16,6 +17,8 @@ import {
   type ProjectMilestoneId,
   type ProjectMilestoneRecord,
   type ProjectRecord,
+  type ProjectTaskStats,
+  type ProjectWithTaskStats,
   type UpdateMilestoneInput,
   type UpdateProjectInput,
 } from "@inkade/core";
@@ -25,7 +28,11 @@ import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useOptionalInkadeSdkContext } from "../provider.tsx";
 import { requireInkadeClient } from "../replica/replica-fallback.ts";
-import { buildReplicaEntityRecord, readReplicaProjects } from "../replica/replica-readers.ts";
+import {
+  readReplicaProjectsWithTaskStats,
+  readReplicaProjectWithTaskStats,
+} from "../replica/replica-project-stats.ts";
+import { buildReplicaEntityRecord } from "../replica/replica-readers.ts";
 import { useOptionalSyncEngine, type SyncEngineContextValue } from "../sync-provider.tsx";
 import { resolveWorkspaceId } from "./sync-hook-helpers.ts";
 
@@ -78,14 +85,28 @@ interface ProjectRunnerDeps {
   readonly queryClient: QueryClient;
 }
 
+function withPreservedTaskStats(
+  queryClient: QueryClient,
+  project: ProjectRecord,
+  fallback: ProjectTaskStats = EMPTY_PROJECT_TASK_STATS,
+): ProjectWithTaskStats {
+  const existing = queryClient.getQueryData<ProjectWithTaskStats>(
+    inkadeQueryKeys.project(project.id),
+  );
+  return {
+    ...project,
+    taskStats: existing?.taskStats ?? fallback,
+  };
+}
+
 async function syncProjectListCaches(
   queryClient: QueryClient,
   replicaStore: LocalReplicaStore | null,
 ): Promise<void> {
   if (!replicaStore) return;
   const [active, all] = await Promise.all([
-    readReplicaProjects(replicaStore, { includeArchived: false }),
-    readReplicaProjects(replicaStore, { includeArchived: true }),
+    readReplicaProjectsWithTaskStats(replicaStore, { includeArchived: false }),
+    readReplicaProjectsWithTaskStats(replicaStore, { includeArchived: true }),
   ]);
   queryClient.setQueryData(inkadeQueryKeys.projects({ includeArchived: false }), active);
   queryClient.setQueryData(inkadeQueryKeys.projects({ includeArchived: true }), all);
@@ -98,9 +119,10 @@ async function runCreateProject(
 ): Promise<LocalFirstProjectResult> {
   if (!deps.syncCtx?.engine) {
     const created = await requireInkadeClient(deps.client).projects.create(vars.input);
-    deps.queryClient.setQueryData(inkadeQueryKeys.project(created.id), created);
+    const enriched: ProjectWithTaskStats = { ...created, taskStats: EMPTY_PROJECT_TASK_STATS };
+    deps.queryClient.setQueryData(inkadeQueryKeys.project(created.id), enriched);
     await Promise.all(inkadeInvalidations.projectChanged(deps.queryClient, created.id));
-    return { project: created, mutationId: null };
+    return { project: enriched, mutationId: null };
   }
 
   const replicaStore = deps.syncCtx.replicaStore;
@@ -145,14 +167,18 @@ async function runCreateProject(
     ]);
     await syncProjectListCaches(deps.queryClient, replicaStore);
   }
-  deps.queryClient.setQueryData(inkadeQueryKeys.project(projectId), optimistic);
+  const optimisticWithStats: ProjectWithTaskStats = {
+    ...optimistic,
+    taskStats: EMPTY_PROJECT_TASK_STATS,
+  };
+  deps.queryClient.setQueryData(inkadeQueryKeys.project(projectId), optimisticWithStats);
 
   const record = await deps.syncCtx.engine.enqueueMutation({
     kind: "project.create",
     entityId: projectId,
     input: vars.input,
   });
-  return { project: optimistic, mutationId: record.mutationId };
+  return { project: optimisticWithStats, mutationId: record.mutationId };
 }
 
 async function runUpdateProject(
@@ -161,9 +187,10 @@ async function runUpdateProject(
 ): Promise<LocalFirstProjectResult> {
   if (!deps.syncCtx?.engine) {
     const updated = await requireInkadeClient(deps.client).projects.update(vars.projectId, vars.patch);
-    deps.queryClient.setQueryData(inkadeQueryKeys.project(updated.id), updated);
+    const enriched = withPreservedTaskStats(deps.queryClient, updated);
+    deps.queryClient.setQueryData(inkadeQueryKeys.project(updated.id), enriched);
     await Promise.all(inkadeInvalidations.projectChanged(deps.queryClient, updated.id));
-    return { project: updated, mutationId: null };
+    return { project: enriched, mutationId: null };
   }
 
   const replicaStore = deps.syncCtx.replicaStore;
@@ -216,8 +243,16 @@ async function runUpdateProject(
       }),
     ]);
     await syncProjectListCaches(deps.queryClient, replicaStore);
+    const enriched =
+      (await readReplicaProjectWithTaskStats(replicaStore, vars.projectId)) ??
+      withPreservedTaskStats(deps.queryClient, updated);
+    deps.queryClient.setQueryData(inkadeQueryKeys.project(vars.projectId), enriched);
+  } else if (updated) {
+    deps.queryClient.setQueryData(
+      inkadeQueryKeys.project(vars.projectId),
+      withPreservedTaskStats(deps.queryClient, updated),
+    );
   }
-  if (updated) deps.queryClient.setQueryData(inkadeQueryKeys.project(vars.projectId), updated);
 
   const baseVersion = vars.baseVersion ?? existing?.version;
   const record = await deps.syncCtx.engine.enqueueMutation({

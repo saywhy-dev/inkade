@@ -87,4 +87,27 @@ describe("P1-10 server query pushdown (207 tasks, unique P1 on last page)", () =
     expect(page.total).toBe(1);
     expect(keysOf(page.tasks)).toEqual([p1Key]);
   });
+
+  test("search q preserves literal underscores and percent signs via SQLite ESCAPE", async () => {
+    const harness = await startTestServer({ prefix: "inkade-p110-like-escape-", inMemory: true });
+    const client = createInkadeClient({ baseUrl: harness.baseUrl });
+    const target = await client.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "验证 snake_case_var_render_99 和 100% 保留",
+      parseQuickSyntax: false,
+    });
+    await client.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "验证 snakeXcaseXvarXrenderX99 和 1000 误命中",
+      parseQuickSyntax: false,
+    });
+
+    const underscoreHit = await client.tasks.listPage({ q: "snake_case_var_render_99", limit: 20 });
+    expect(underscoreHit.total).toBe(1);
+    expect(underscoreHit.tasks.map((task) => task.id)).toEqual([target.id]);
+
+    const percentHit = await client.tasks.listPage({ q: "100%", limit: 20 });
+    expect(percentHit.total).toBe(1);
+    expect(percentHit.tasks.map((task) => task.id)).toEqual([target.id]);
+  });
 });

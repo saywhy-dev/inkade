@@ -23,11 +23,11 @@ import {
   invalidateOnlineDerivedCaches,
 } from "./replica-hydrate-invalidations.ts";
 import { hydrateDocumentListsFromReplica } from "./replica-hydrate-lists.ts";
+import { readReplicaProjectsWithTaskStats } from "./replica-project-stats.ts";
 import {
   hasBootstrappedReplica,
   readReplicaDailyOutline,
   readReplicaEntityComments,
-  readReplicaProjects,
   readReplicaPropertySchemas,
   readReplicaSavedViews,
   readReplicaSpaces,
@@ -302,7 +302,7 @@ export async function hydrateQueryClientFromReplica(
       replicaStore.getMeta(),
       readReplicaSpaces(replicaStore, { includeArchived: true }),
       readReplicaSpaces(replicaStore, { includeArchived: false }),
-      readReplicaProjects(replicaStore),
+      readReplicaProjectsWithTaskStats(replicaStore),
       readReplicaWorkflowStates(replicaStore),
       readReplicaPropertySchemas(replicaStore),
       readReplicaSavedViews(replicaStore),

@@ -1,13 +1,15 @@
 import type { UseMutationResult } from "@tanstack/react-query";
-import type {
-  CreateMilestoneInput,
-  CreateProjectInput,
-  ProjectId,
-  ProjectMilestoneId,
-  ProjectMilestoneRecord,
-  ProjectRecord,
-  UpdateMilestoneInput,
-  UpdateProjectInput,
+import {
+  EMPTY_PROJECT_TASK_STATS,
+  type CreateMilestoneInput,
+  type CreateProjectInput,
+  type ProjectId,
+  type ProjectMilestoneId,
+  type ProjectMilestoneRecord,
+  type ProjectRecord,
+  type ProjectWithTaskStats,
+  type UpdateMilestoneInput,
+  type UpdateProjectInput,
 } from "@inkade/core";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
@@ -41,7 +43,10 @@ export function useCreateProjectMutation(
     {
       mutationFn: (client, input) => client.projects.create(input),
       onSuccessInvalidate: ({ data, queryClient }) => {
-        queryClient.setQueryData(inkadeQueryKeys.project(data.id), data);
+        queryClient.setQueryData<ProjectWithTaskStats>(inkadeQueryKeys.project(data.id), {
+          ...data,
+          taskStats: EMPTY_PROJECT_TASK_STATS,
+        });
         return inkadeInvalidations.projectChanged(queryClient, data.id);
       },
     },
@@ -56,7 +61,10 @@ export function useUpdateProjectMutation(
     {
       mutationFn: (client, { projectId, input }) => client.projects.update(projectId, input),
       onSuccessInvalidate: ({ data, queryClient }) => {
-        queryClient.setQueryData(inkadeQueryKeys.project(data.id), data);
+        queryClient.setQueryData<ProjectWithTaskStats>(inkadeQueryKeys.project(data.id), (prev) => ({
+          ...data,
+          taskStats: prev?.taskStats ?? EMPTY_PROJECT_TASK_STATS,
+        }));
         return inkadeInvalidations.projectChanged(queryClient, data.id);
       },
     },
@@ -71,7 +79,10 @@ export function useArchiveProjectMutation(
     {
       mutationFn: (client, projectId) => client.projects.archive(projectId),
       onSuccessInvalidate: ({ data, queryClient }) => {
-        queryClient.setQueryData(inkadeQueryKeys.project(data.id), data);
+        queryClient.setQueryData<ProjectWithTaskStats>(inkadeQueryKeys.project(data.id), (prev) => ({
+          ...data,
+          taskStats: prev?.taskStats ?? EMPTY_PROJECT_TASK_STATS,
+        }));
         return inkadeInvalidations.projectChanged(queryClient, data.id);
       },
     },
