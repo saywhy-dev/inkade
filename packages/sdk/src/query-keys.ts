@@ -146,6 +146,8 @@ export const inkadeQueryKeys = {
     queryCollectionKey("documents", filter, "infinite"),
   documentPrefix: () => queryCollectionKey("document"),
   document: (documentId: DocumentId) => queryCollectionKey("document", documentId),
+  syncConflictDocuments: (entityIds: readonly string[]) =>
+    queryCollectionKey("sync-conflict-documents", entityIds),
   dailyPrefix: () => queryCollectionKey("daily"),
   dailyOutline: (date: string) => queryCollectionKey("daily", date),
   outlineNodesPrefix: () => queryCollectionKey("outline-nodes"),

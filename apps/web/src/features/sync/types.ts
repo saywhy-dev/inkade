@@ -1,3 +1,4 @@
+import type { DocumentKind, SpaceId } from "@inkade/core";
 import type { SessionExitRiskReport } from "../../lib/sync-runtime/types.ts";
 import type {
   AutoMergeReviewRecord,
@@ -46,6 +47,8 @@ export interface SyncStatusPillProps {
   readonly onOpenConflicts?: (() => void) | undefined;
   readonly onExportEscapeZip?: (() => void | Promise<void>) | undefined;
   readonly onOpenSyncSettings?: (() => void) | undefined;
+  /** True while another modal layer (conflict drawer) owns the page; the sync menu must close. */
+  readonly suppressMenu?: boolean | undefined;
   readonly className?: string | undefined;
 }
 
@@ -63,12 +66,31 @@ export interface OrphanedHighlightBadgeProps {
   readonly className?: string | undefined;
 }
 
+export interface ConflictDiffSummary {
+  readonly additions: number;
+  readonly deletions: number;
+  readonly changedSections: number;
+}
+
+/** Human-readable conflict document identity resolved from the replica/React Query cache. */
+export interface ConflictDocumentIdentity {
+  readonly mutationId: string;
+  readonly entityId: string;
+  readonly title: string | null;
+  readonly kind: DocumentKind | null;
+  readonly spaceId: SpaceId | null;
+  readonly spaceName: string | null;
+  readonly diff: ConflictDiffSummary;
+}
+
 export interface ConflictResolutionDrawerProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly conflicts: readonly OutboxMutationRecord[];
   readonly focusedMutationId?: string | null | undefined;
-  readonly documentTitles?: Readonly<Record<string, string>> | undefined;
+  readonly documentIdentities?: Readonly<Record<string, ConflictDocumentIdentity>> | undefined;
+  /** Focus target restored when the layer closes; the popover action that opened it is gone. */
+  readonly resolveReturnFocus?: (() => HTMLElement | null) | undefined;
   readonly busyMutationId?: string | null | undefined;
   readonly onKeepLocal: (mutationId: string) => void | Promise<void>;
   readonly onAcceptServer: (mutationId: string) => void | Promise<void>;

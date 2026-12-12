@@ -1,7 +1,7 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { StorageBucketsResponse } from "@inkade/core";
-import { asDocumentId, asEntityCommentId, ENTITY_TYPE_MANIFEST_HASH, sha256Hex, SYNC_MAX_PROTOCOL_VERSION } from "@inkade/core";
+import { asDocumentId, asEntityCommentId, asSpaceId, ENTITY_TYPE_MANIFEST_HASH, sha256Hex, SYNC_MAX_PROTOCOL_VERSION } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import type {
   AutoMergeReviewRecord,
@@ -384,7 +384,26 @@ describe("Wave 3C Sync UI Components", () => {
     mounted = await renderWithApp(
       <ConflictResolutionDrawer
         conflicts={conflicts}
-        documentTitles={{ doc_one: "Architecture Notes", doc_two: "Second Doc" }}
+        documentIdentities={{
+          mut_c_1: {
+            mutationId: "mut_c_1",
+            entityId: "doc_one",
+            title: "Architecture Notes",
+            kind: "article",
+            spaceId: asSpaceId("spc_architecture"),
+            spaceName: "Architecture",
+            diff: { additions: 1, deletions: 1, changedSections: 1 },
+          },
+          mut_c_2: {
+            mutationId: "mut_c_2",
+            entityId: "doc_two",
+            title: "Second Doc",
+            kind: "article",
+            spaceId: asSpaceId("spc_second"),
+            spaceName: "Second Space",
+            diff: { additions: 2, deletions: 2, changedSections: 1 },
+          },
+        }}
         onAcceptServer={(id) => {
           acceptServerCalls.push(id);
         }}
@@ -409,7 +428,8 @@ describe("Wave 3C Sync UI Components", () => {
     expect(drawer!.className).toContain("overflow-x-hidden");
     expect(drawer!.textContent).toContain("Architecture Notes");
     expect(drawer!.textContent).toContain("1 / 2");
-    expect(drawer!.textContent).toContain("duplicateOf");
+    expect(drawer!.textContent).toContain("Save as duplicate");
+    expect(drawer!.textContent).not.toContain("duplicateOf");
 
     const grid = drawer!.querySelector<HTMLElement>('[data-testid="conflict-comparison-grid"]');
     expect(grid).not.toBeNull();

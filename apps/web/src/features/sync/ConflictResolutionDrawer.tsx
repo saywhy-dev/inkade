@@ -1,7 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import type { OutboxMutationRecord, SyncConflictDetail } from "@inkade/sync-engine";
+import type { OutboxMutationRecord } from "@inkade/sync-engine";
 import {
-  Badge,
   Button,
   Dialog,
   DialogDescription,
@@ -13,135 +12,18 @@ import {
   InlineCallout,
   Textarea,
 } from "@inkade/ui";
-import {
-  AlertTriangleIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  CopyIcon,
-  GitDiffIcon,
-  InfoCircleIcon,
-} from "@inkade/ui/icons";
+import { CopyIcon, GitDiffIcon, InfoCircleIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import {
-  buildManualMergeTemplate,
-  formatConflictReason,
-  runSyncCallback,
-} from "./sync-presenters.ts";
-import type { ConflictResolutionDrawerProps } from "./types.ts";
-
-type ConflictMutationRecord = OutboxMutationRecord & {
-  readonly conflictDetail: SyncConflictDetail;
-};
-
-interface ConflictResolutionHeaderProps {
-  readonly detail: SyncConflictDetail;
-  readonly docLabel: string;
-  readonly localizedReason: string;
-  readonly activeIndex: number;
-  readonly totalCount: number;
-  readonly onPrev: () => void;
-  readonly onNext: () => void;
-}
-
-function ConflictResolutionHeader({
-  detail,
-  docLabel,
-  localizedReason,
-  activeIndex,
-  totalCount,
-  onPrev,
-  onNext,
-}: ConflictResolutionHeaderProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
-
-  return (
-    <DialogHeader className="min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-2 pr-8">
-        <div className="flex min-w-0 items-center gap-2">
-          <AlertTriangleIcon className="size-4 shrink-0 text-warning-text" />
-          <DialogTitle className="truncate">{t("sync.conflictDrawerTitle")}</DialogTitle>
-          <Badge data-testid="conflict-counter-badge" size="sm" variant="warning">
-            {t("sync.conflictCounter", { current: activeIndex + 1, total: totalCount })}
-          </Badge>
-        </div>
-        {totalCount > 1 ? (
-          <div className="flex shrink-0 items-center gap-1">
-            <Button
-              aria-label={t("sync.conflictPrevAria")}
-              disabled={activeIndex <= 0}
-              onClick={onPrev}
-              size="icon-xs"
-              variant="outline"
-            >
-              <ChevronLeftIcon className="size-3.5" />
-            </Button>
-            <Button
-              aria-label={t("sync.conflictNextAria")}
-              disabled={activeIndex >= totalCount - 1}
-              onClick={onNext}
-              size="icon-xs"
-              variant="outline"
-            >
-              <ChevronRightIcon className="size-3.5" />
-            </Button>
-          </div>
-        ) : null}
-      </div>
-      <DialogDescription className="flex flex-col gap-1 break-words text-xs">
-        <span>{t("sync.conflictDocumentLabel", { doc: docLabel })}</span>
-        <span>
-          {t("sync.conflictVersionsMeta", {
-            baseVersion: detail.baseVersion,
-            serverVersion: detail.serverVersion,
-          })}
-        </span>
-        <span className="text-warning-text">
-          {t("sync.conflictReasonPrefix", { reason: localizedReason })}
-        </span>
-      </DialogDescription>
-    </DialogHeader>
-  );
-}
-
-function ConflictComparisonGrid({ detail }: { readonly detail: SyncConflictDetail }): React.ReactElement {
-  const { t } = useInkadeTranslation();
-
-  return (
-    <div
-      className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2"
-      data-testid="conflict-comparison-grid"
-    >
-      <section className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card">
-        <header className="flex items-center justify-between gap-2 border-b border-border/70 bg-muted/40 px-3 py-2">
-          <span className="truncate text-xs font-semibold text-foreground">
-            {t("sync.conflictYourDraft")}
-          </span>
-          <Badge size="sm" variant="info">
-            {t("sync.conflictVersionBadge", { version: detail.baseVersion })}
-          </Badge>
-        </header>
-        <pre className="max-h-72 min-w-0 overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words p-3 font-mono text-xs leading-relaxed text-foreground">
-          {detail.localContentMarkdown}
-        </pre>
-      </section>
-
-      <section className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card">
-        <header className="flex items-center justify-between gap-2 border-b border-border/70 bg-muted/40 px-3 py-2">
-          <span className="truncate text-xs font-semibold text-foreground">
-            {t("sync.conflictServerVersion")}
-          </span>
-          <Badge size="sm" variant="secondary">
-            {t("sync.conflictVersionBadge", { version: detail.serverVersion })}
-          </Badge>
-        </header>
-        <pre className="max-h-72 min-w-0 overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words p-3 font-mono text-xs leading-relaxed text-foreground">
-          {detail.serverContentMarkdown}
-        </pre>
-      </section>
-    </div>
-  );
-}
+  ConflictComparisonGrid,
+  ConflictDiffSummaryLine,
+  ConflictResolutionHeader,
+  ConflictTechnicalDetails,
+  type ConflictMutationRecord,
+} from "./ConflictComparisonPanel.tsx";
+import { buildManualMergeTemplate, formatConflictReason, runSyncCallback } from "./sync-presenters.ts";
+import type { ConflictDocumentIdentity, ConflictResolutionDrawerProps } from "./types.ts";
 
 interface ConflictResolutionFooterProps {
   readonly mutationId: string;
@@ -229,7 +111,7 @@ interface ConflictResolutionBodyProps {
   readonly conflict: ConflictMutationRecord;
   readonly totalCount: number;
   readonly activeIndex: number;
-  readonly documentTitle?: string | undefined;
+  readonly identity?: ConflictDocumentIdentity | undefined;
   readonly busy: boolean;
   readonly onPrev: () => void;
   readonly onNext: () => void;
@@ -243,7 +125,7 @@ function ConflictResolutionBody({
   conflict,
   totalCount,
   activeIndex,
-  documentTitle,
+  identity,
   busy,
   onPrev,
   onNext,
@@ -273,7 +155,7 @@ function ConflictResolutionBody({
       <ConflictResolutionHeader
         activeIndex={activeIndex}
         detail={detail}
-        docLabel={documentTitle ?? detail.entityId}
+        identity={identity}
         localizedReason={formatConflictReason(detail.reason, t)}
         onNext={onNext}
         onPrev={onPrev}
@@ -298,6 +180,8 @@ function ConflictResolutionBody({
           <ConflictComparisonGrid detail={detail} />
         )}
 
+        <ConflictDiffSummaryLine summary={identity?.diff} />
+
         <InlineCallout
           icon={<InfoCircleIcon className="size-3.5" />}
           testId="conflict-duplicate-hint"
@@ -305,6 +189,8 @@ function ConflictResolutionBody({
         >
           {t("sync.conflictDuplicateHint")}
         </InlineCallout>
+
+        <ConflictTechnicalDetails conflict={conflict} />
       </DialogPanel>
 
       <ConflictResolutionFooter
@@ -332,14 +218,15 @@ function selectConflictItems(conflicts: readonly OutboxMutationRecord[]): readon
  * Responsive conflict resolution drawer/dialog:
  * renders a 2-column side-by-side comparison on desktop (`md:grid-cols-2`) and a zero-overflow
  * vertical stack (`grid-cols-1 min-w-0 break-words overflow-x-hidden`) on 390px mobile viewports,
- * exposing Keep Local, Accept Server, Manual Merge, and Save as Duplicate (`duplicateOf`).
+ * exposing Keep Local, Accept Server, Manual Merge, and Save as duplicate.
  */
 export function ConflictResolutionDrawer({
   open,
   onOpenChange,
   conflicts,
   focusedMutationId,
-  documentTitles,
+  documentIdentities,
+  resolveReturnFocus,
   busyMutationId = null,
   onKeepLocal,
   onAcceptServer,
@@ -362,13 +249,14 @@ export function ConflictResolutionDrawer({
       <DialogPopup
         className="w-full max-w-[min(96vw,56rem)] overflow-x-hidden"
         data-testid="conflict-resolution-drawer"
+        finalFocus={resolveReturnFocus ? () => resolveReturnFocus() : true}
       >
         {activeConflict ? (
           <ConflictResolutionBody
             activeIndex={safeIndex}
             busy={busyMutationId === activeConflict.mutationId}
             conflict={activeConflict}
-            documentTitle={documentTitles?.[activeConflict.conflictDetail.entityId]}
+            identity={documentIdentities?.[activeConflict.mutationId]}
             key={activeConflict.mutationId}
             onAcceptServer={onAcceptServer}
             onDuplicateAsNew={onDuplicateAsNew}

@@ -7,6 +7,8 @@ import { useCallback, useMemo, useState } from "react";
 import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { ConflictResolutionDrawer } from "./ConflictResolutionDrawer.tsx";
+import { useConflictDocumentIdentities } from "./conflict-document-identity.ts";
+import { resolveSyncPillTrigger } from "./sync-overlay-focus.ts";
 import { SyncStatusPill } from "./SyncStatusPill.tsx";
 import { useOptionalWebSyncContext, type WebSyncContextValue } from "./WebSyncProvider.tsx";
 
@@ -34,6 +36,7 @@ export function ConnectedSyncStatusPill({
       onOpenSyncSettings={onOpenSyncSettings}
       onSyncNow={() => runSafe(() => webSync.triggerSyncNow())}
       state={webSync.snapshot.syncState}
+      suppressMenu={webSync.conflictDrawerOpen}
     />
   );
 }
@@ -189,10 +192,16 @@ export function WorkspaceSyncOverlays(
   const webSync = useOptionalWebSyncContext();
   const { conflicts } = useSyncConflicts();
   const spacesQuery = useInkadeSpaces();
+  const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
+  const documentIdentities = useConflictDocumentIdentities(
+    webSync?.runtime.replicaStore ?? null,
+    conflicts,
+    spaces,
+  );
 
   const defaultSpaceId = useMemo<SpaceId>(
-    () => spacesQuery.data?.[0]?.id ?? asSpaceId("spc_default"),
-    [spacesQuery.data],
+    () => spaces[0]?.id ?? asSpaceId("spc_default"),
+    [spaces],
   );
 
   const conflictHandlers = useConflictResolutionHandlers(webSync, conflicts, defaultSpaceId);
@@ -202,6 +211,7 @@ export function WorkspaceSyncOverlays(
     <ConflictResolutionDrawer
       busyMutationId={conflictHandlers.busyMutationId}
       conflicts={conflicts}
+      documentIdentities={documentIdentities}
       focusedMutationId={webSync.focusedConflictMutationId}
       onAcceptServer={conflictHandlers.handleAcceptServer}
       onDuplicateAsNew={conflictHandlers.handleDuplicateAsNew}
@@ -209,6 +219,7 @@ export function WorkspaceSyncOverlays(
       onManualMerge={conflictHandlers.handleManualMerge}
       onOpenChange={webSync.setConflictDrawerOpen}
       open={webSync.conflictDrawerOpen}
+      resolveReturnFocus={resolveSyncPillTrigger}
     />
   );
 }
