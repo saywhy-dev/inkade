@@ -1,0 +1,138 @@
+{
+  "live": {
+    "quick_check": [
+      [
+        "ok"
+      ]
+    ],
+    "foreign_key_check": [],
+    "tasks": [
+      [
+        207
+      ]
+    ],
+    "outlineHits_unsent42": [
+      [
+        0
+      ]
+    ],
+    "articleHits_A": [
+      [
+        0
+      ]
+    ],
+    "tag_vs_checksum": [
+      [
+        "etg_tk8kMnbjRbcO",
+        "doc_eCINadSjkfa-",
+        "guide",
+        "etg_tk8kMnbjRbcO"
+      ],
+      [
+        "etg_Iqxvwu279OCN",
+        "doc_eCINadSjkfa-",
+        "inkade",
+        "etg_Iqxvwu279OCN"
+      ],
+      [
+        "etg_Vp-ss7im4Jlp",
+        "doc_zRfC5mAoDpun",
+        "triage-036",
+        null
+      ]
+    ],
+    "attached": [
+      [
+        "会议纪要.txt",
+        22,
+        "doc_01M9KXND7034CM5YXGJA4VQ6NT"
+      ],
+      [
+        "ORIGINAL-702.txt",
+        20,
+        "doc_01M9KY9632635BAK9ZY3CYCSKX"
+      ]
+    ],
+    "inflight": [
+      [
+        0
+      ]
+    ]
+  },
+  "remote": {
+    "quick_check": [
+      [
+        "ok"
+      ]
+    ],
+    "foreign_key_check": [],
+    "tasks": [
+      [
+        207
+      ]
+    ],
+    "outlineHits_unsent42": [
+      [
+        0
+      ]
+    ],
+    "articleHits_A": [
+      [
+        0
+      ]
+    ],
+    "tag_vs_checksum": [
+      [
+        "etg_egjJa2St_hAz",
+        "doc_1vbxU7FpkgEf",
+        "guide",
+        "etg_egjJa2St_hAz"
+      ],
+      [
+        "etg_N-Jxtq8tLcga",
+        "doc_eCINadSjkfa-",
+        "guide",
+        null
+      ],
+      [
+        "etg_qEzGYQ-EeA18",
+        "doc_1vbxU7FpkgEf",
+        "inkade",
+        "etg_qEzGYQ-EeA18"
+      ],
+      [
+        "etg_YT-JEdXDaBJf",
+        "doc_eCINadSjkfa-",
+        "inkade",
+        null
+      ]
+    ],
+    "attached": [],
+    "inflight": [
+      [
+        0
+      ]
+    ]
+  },
+  "actual-download.zip": {
+    "files": [
+      "research/welcome-to-inkade.md",
+      "research/归档验收单-702.md",
+      "research/index-freshness-r036.md",
+      "research/春季研讨会-audit-701.md",
+      "daily/daily-2026-12-12.md",
+      "_inkade/spaces.json"
+    ],
+    "corrupt": null
+  },
+  "md-run1.zip": {
+    "files": [
+      "_inkade-mirror-manifest.json",
+      "research/归档验收单-702-Y3CYCSKX.md",
+      "research/多端并发快记-703-K4DN6B1H.md",
+      "research/Index-freshness-R036-5mAoDpun.md"
+    ],
+    "corrupt": null,
+    "manifestDocumentCount": 6
+  }
+}

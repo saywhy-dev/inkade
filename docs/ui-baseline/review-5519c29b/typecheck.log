@@ -1,0 +1,6 @@
+$ bun run scripts/run-typecheck.ts
+[typecheck] completed in 33.54s
+  [PASS] workspaces (33.54s)
+  [PASS] scripts (13.30s)
+  [PASS] e2e (12.19s)
+  [PASS] server-verify (12.30s)

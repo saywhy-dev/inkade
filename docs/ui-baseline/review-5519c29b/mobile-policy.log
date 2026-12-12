@@ -1,0 +1,5 @@
+owner.create QA token 201
+whoami 200 token
+mobile signOut revoke 403 FORBIDDEN
+whoami after 200
+owner cleanup 200

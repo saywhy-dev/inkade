@@ -1,0 +1,15 @@
+[build-sidecar --smoke] Compiling binary to <tmp>/inkade-sidecar-smoke-amozhv/inkade-sidecar...
+[build-sidecar --smoke] Compiled (84.79 MiB). Spawning from cwd=/ ...
+[build-sidecar --smoke] sidecar_ready received: url=http://127.0.0.1:51458 pid=91967 serverInstanceId=srv_01M9KXX1KZHG6Y7TE56H400N8C
+375 |       }
+376 |       const migrations = checkDb
+377 |         .query<{ count: number }, []>("SELECT COUNT(*) AS count FROM __drizzle_migrations")
+378 |         .get();
+379 |       if ((migrations?.count ?? 0) < 6) {
+380 |         throw new Error(`Expected >= 6 applied inline migrations, got ${migrations?.count ?? 0}`);
+                        ^
+error: Expected >= 6 applied inline migrations, got 2
+      at runSidecarCompileSmoke (<repo>/scripts/build-sidecar.ts:380:19)
+      at async main (<repo>/scripts/build-sidecar.ts:424:11)
+
+Bun v1.3.14 (macOS arm64)

@@ -1,0 +1,6 @@
+$ playwright test -c e2e/playwright.config.ts "e2e/productivity-workflows.spec.ts" --grep "Tasks Quick-Add" --output "<review>/repro-output" "--reporter=line"
+
+Running 1 test using 1 worker
+
+[1/1] [app] › e2e/productivity-workflows.spec.ts:111:3 › V4.1 Productivity & Craft Workflows › 2. Tasks Quick-Add (N), When Evening Reschedule, Tonight Section Split, and Space Soft-Fade + Undo
+  1 passed (3.0s)

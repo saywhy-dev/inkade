@@ -1,0 +1,4 @@
+initialize {"result":{"protocolVersion":"2025-03-26","capabilities":{"tools":{"listChanged":true},"resources":{"listChanged":true},"prompts":{"listChanged":true}},"serverInfo":{"name":"inkade False 2673
+tools/list {"result":{"tools":[{"name":"whoami_scope","title":"Inspect Caller Scope","description":"Return the caller's effective TokenScope, visible space IDs, and active MCP toolsets. When  False 85107
+tools/call {"result":{"content":[{"type":"text","text":"{\"documents\":[{\"id\":\"doc_eCINadSjkfa-\",\"spaceId\":\"spc_research\",\"kind\":\"article\",\"title\":\"Welcome to Inkade\",\"slug\" True 2395
+

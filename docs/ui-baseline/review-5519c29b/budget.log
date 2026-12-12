@@ -1,0 +1,19 @@
+Web Bundle & PWA Budget Audit (<repo>/apps/web/dist)
+========================================================================
+Initial JS Closure (index.html entry + modulepreload):
+  - assets/index-DES02w1f.js                   raw=  387562 B ( 378.48 KiB) | gzip= 116006 B (113.29 KiB)
+  - assets/vendor-react-xYG5ZdOx.js            raw=  223793 B ( 218.55 KiB) | gzip=  70261 B ( 68.61 KiB)
+  - assets/vendor-forms-DUzAKamr.js            raw=  144382 B ( 141.00 KiB) | gzip=  44123 B ( 43.09 KiB)
+  - assets/preload-helper-Dp1pzeXC.js          raw=    1266 B (   1.24 KiB) | gzip=    729 B (  0.71 KiB)
+  - assets/vendor-i18n-D0S7swEV.js             raw=  291444 B ( 284.61 KiB) | gzip= 107404 B (104.89 KiB)
+  - assets/vendor-icons-Bt5OB0kE.js            raw=  377058 B ( 368.22 KiB) | gzip=  80554 B ( 78.67 KiB)
+  - assets/vendor-base-ui-Cup3I-RB.js          raw=  311055 B ( 303.76 KiB) | gzip= 103679 B (101.25 KiB)
+  - assets/vendor-tanstack-1sJB8WQX.js         raw=  212192 B ( 207.22 KiB) | gzip=  65484 B ( 63.95 KiB)
+  - assets/vendor-structured-DK-rdls3.js       raw=  118167 B ( 115.40 KiB) | gzip=  38270 B ( 37.37 KiB)
+  - assets/vendor-markdown-Dl4lYNxb.js         raw=  204186 B ( 199.40 KiB) | gzip=  65442 B ( 63.91 KiB)
+  TOTAL Initial JS: 2271105 B (2217.88 KiB (2271.11 kB)) [advisory 2500000 B / guardrail 6291456 B] | gzip: 691952 B (675.73 KiB (691.95 kB)) [advisory 800000 B / guardrail 2097152 B]
+Initial CSS:
+  - assets/index-127oi_mU.css                  raw=  718694 B ( 701.85 KiB) | gzip=  95341 B ( 93.11 KiB)
+PWA sw.js Precache: 18 entries (advisory <= 30, guardrail <= 60), raw=2810012 B (2744.15 KiB (2810.01 kB)) [advisory 3800000 B / guardrail 12582912 B] | gzip=786885 B (768.44 KiB (786.88 kB)) [advisory 1200000 B / guardrail 4194304 B]
+
+RESULT: PASS (0 forbidden leaks, within dynamic bundle & PWA baselines)

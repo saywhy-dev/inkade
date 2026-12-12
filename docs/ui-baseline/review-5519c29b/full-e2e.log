@@ -1,0 +1,178 @@
+$ playwright test -c e2e/playwright.config.ts "--reporter=line"
+
+Running 126 tests using 3 workers
+
+[1/126] [app] › e2e/agent-control-plane.spec.ts:10:3 › Phase 17-20: V3.5 Agent Control Plane, Motion & Governance › 1. Daily Studio: AwaySummaryCard, ConflictRadarBanner, ApprovalCard + Undo, Agent Steering & AgentComposerPanel
+[2/126] [app] › e2e/agent-control-plane.spec.ts:341:3 › Phase 17-20: V3.5 Agent Control Plane, Motion & Governance › 3. Settings Governance: Typeset & Motion persistence, BucketMeter, AutonomyDial, AgentLedgerRow rollback & explicit token revoke
+[3/126] [app] › e2e/agent-control-plane.spec.ts:250:3 › Phase 17-20: V3.5 Agent Control Plane, Motion & Governance › 2. Threads Control Room Conflict Mode & Cross-Document Review Center (J/K/Y/N/Z)
+[4/126] [app] › e2e/agent-control-plane.spec.ts:531:3 › Phase 17-20: V3.5 Agent Control Plane, Motion & Governance › 4. PublicSharePage: reading progress bar and heading TOC navigation
+[5/126] [app] › e2e/agent-control-plane.spec.ts:580:3 › Phase 17-20: V3.5 Agent Control Plane, Motion & Governance › 5. Quiet Autonomy: Tasks Inbox isolation, Digest Undo Batch & Blocking Question
+[6/126] [app] › e2e/calendar-ai-preferences.spec.ts:27:3 › Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35) › 1. P0 Visuals: Opaque Cmd+K dialog, 4-theme SegmentedControl contrast, Dark Mermaid readability & ampersand diff integrity
+[7/126] [app] › e2e/calendar-ai-preferences.spec.ts:150:3 › Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35) › 2. Editor Slash Rank (/col), /toggle & /math Focus, @Today Sticky Footer, Cmd+F Find/Replace, Craft Sepia Sheet & HTML Export
+[8/126] [app] › e2e/calendar-ai-preferences.spec.ts:283:3 › Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35) › 3. Enterprise Todo Multi-View (/tasks List, Board, Agenda), Quick Syntax, Recurring Spawn+Undo & Non-Destructive Reschedule
+[9/126] [app] › e2e/calendar-ai-preferences.spec.ts:428:3 › Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35) › 4. AI Gateway Settings + Streaming Cmd+J SSE Rewrite + Outliner / & @ Parity + SplitPane Dedupe
+[10/126] [app] › e2e/calendar-ai-preferences.spec.ts:520:3 › Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35) › 5. Phase 34 Polish: Library Empty Dailies Hiding + Inline Tags/Priority, Rich Clip Cards, Cmd+K Tab Lock & ThinkingIndicator Live Timer
+[11/126] [app] › e2e/calendar-ai-preferences.spec.ts:685:3 › Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35) › 6. Blind Spots: ApprovalCard, InlineTrackChangesViewer, PublicShare, Scope Guard, FocusRail Amie & Mobile 390x844
+[12/126] [app] › e2e/control-ui-acceptance.spec.ts:149:3 › Control UI real-browser acceptance › routes render with zero console/asset errors and zero horizontal overflow
+[13/126] [app] › e2e/control-ui-acceptance.spec.ts:214:3 › Control UI real-browser acceptance › overlays stay in viewport, layer above masks and inherit the subtree skin
+[14/126] [app] › e2e/control-ui-acceptance.spec.ts:289:3 › Control UI real-browser acceptance › all ten skins keep radius seeds, CJK fonts, dark stability, portal scope and contrast
+[15/126] [app] › e2e/control-ui-acceptance.spec.ts:441:3 › Control UI real-browser acceptance › zh-CN has no Control UI English leaks and tab middle-click close/reopen works
+[16/126] [app] › e2e/control-ui-acceptance.spec.ts:545:3 › Control UI real-browser acceptance › brand accent stays orthogonal to skins and command palette headers span full width
+[17/126] [app] › e2e/control-ui-acceptance.spec.ts:648:3 › Control UI real-browser acceptance › visual and geometric parity across settings, right rails, inspector, and toolbars
+[18/126] [app] › e2e/control-ui-acceptance.spec.ts:864:3 › Control UI real-browser acceptance › hover-preview skin dropdown, centered PresentationModal, form drawer spacing, and border/60 dividers
+[19/126] [app] › e2e/control-ui-acceptance.spec.ts:1002:3 › Control UI real-browser acceptance › icon pack engine links auto mode to skins, supports live hover preview, manual override, and persists across reload
+[20/126] [app] › e2e/document-module-comprehensive.spec.ts:5:3 › Document Module Comprehensive Audit & Responsive Contracts › 1. Desktop Outliner: non-occluding left-gutter handle menu, right-click menu & unclipped 1px inset highlight
+[21/126] [app] › e2e/document-module-comprehensive.spec.ts:111:3 › Document Module Comprehensive Audit & Responsive Contracts › 2. Desktop Rich Article Editor: Callout title, Mermaid split default, Currency guard, Highlight & Source roundtrip
+[22/126] [app] › e2e/document-module-comprehensive.spec.ts:533:3 › Document Module Comprehensive Audit & Responsive Contracts › 3. Lifecycle, Reader multi-highlight & ==highlight==, Inline Track Changes Undo & Revision Restore
+[23/126] [app] › e2e/document-module-comprehensive.spec.ts:687:3 › Document Module Comprehensive Audit & Responsive Contracts › 4. Mobile (390x844): Library bulk bar above tab bar, TOC trigger above nav, constrained BubbleMenu & zero overflow
+[24/126] [app] › e2e/document-module-comprehensive.spec.ts:792:3 › Document Module Comprehensive Audit & Responsive Contracts › 5. Desktop Article Drag-Selection: cross-block text drag, Mod+A & margin rubber-band marquee block selection
+[25/126] [app] › e2e/document-module-comprehensive.spec.ts:992:3 › Document Module Comprehensive Audit & Responsive Contracts › 6. Mobile Touch (390x844, hasTouch): tapping table cell shows non-occluding touch pill bar and viewport-safe bottom sheet
+[26/126] [app] › e2e/editor-plate-diff.spec.ts:5:3 › Enterprise Modeless Article Editor, Rich Blocks, Inline Title & Agent Diff › Modeless direct editing, seamless inline title, categorized Slash menu, Table/Mermaid/Math/Toggle roundtrip, Floating BubbleMenu, Cmd+J ADE dispatch, Agent Diff, and Split Pane
+[27/126] [app] › e2e/embed.spec.ts:197:3 › Layer 3 Embed Mode, Reverse Proxy BasePath & Host Bridge › 1. Chrome trimming URL params, dark/compact/readonly modes, session persistence across navigation, and ?embed=0 reset
+[28/126] [app] › e2e/embed.spec.ts:277:3 › Layer 3 Embed Mode, Reverse Proxy BasePath & Host Bridge › 2. Reverse proxy /proxy/inkade subpath, X-Forwarded-Prefix, zero SW registration, and embedTicket single-use exchange
+[29/126] [app] › e2e/embed.spec.ts:365:3 › Layer 3 Embed Mode, Reverse Proxy BasePath & Host Bridge › 3. Iframe postMessage inkade.embed.v1 handshake, host.navigate, host.theme_changed, and spawn_thread delegation
+[30/126] [app] › e2e/enterprise-kernel.spec.ts:93:3 › Inkade Enterprise Kernel V2 Full-Stack Closures (M8-02) › A. Project + frozen keyPrefix + owner_attested guidance & GUIDANCE_UNATTESTED gate
+[31/126] [app] › e2e/enterprise-kernel.spec.ts:256:3 › Inkade Enterprise Kernel V2 Full-Stack Closures (M8-02) › B. WorkflowState two-step safe delete with mandatory fallbackStateId atomic task migration
+[32/126] [app] › e2e/enterprise-kernel.spec.ts:369:3 › Inkade Enterprise Kernel V2 Full-Stack Closures (M8-02) › C1. First-class Task + Subtask UI Drawer + Dependency + multi_select
+[33/126] [app] › e2e/enterprise-kernel.spec.ts:558:3 › Inkade Enterprise Kernel V2 Full-Stack Closures (M8-02) › C2. Article ```inkade-task``` embed bidirectional toggle & PublicShare render
+[34/126] [app] › e2e/enterprise-kernel.spec.ts:692:3 › Inkade Enterprise Kernel V2 Full-Stack Closures (M8-02) › D. Dual-track delegation + @agent comment wake v2 + graceful Stop + batchId atomic rollback
+[35/126] [app] › e2e/enterprise-kernel.spec.ts:893:3 › Inkade Enterprise Kernel V2 Full-Stack Closures (M8-02) › E. Multi-entity Ask discriminated citations + 1-hop ContextPack trust & scope isolation
+[36/126] [app] › e2e/enterprise-kernel.spec.ts:1120:3 › Inkade Enterprise Kernel V2 Full-Stack Closures (M8-02) › F. Sync V2 two-device assignedFields collision allocation & Mode C CVR revoking narrowed Tasks
+[37/126] [app] › e2e/first-principles-workflow.spec.ts:25:3 › First-Principles Convergence E2E Workflows › 1. QuickCapture Universal Attachment (.txt via primary chip bar) + Mode Switch + Note Creation
+[38/126] [app] › e2e/first-principles-workflow.spec.ts:108:3 › First-Principles Convergence E2E Workflows › 2. Space Hub 3-Tab Aggregation (docs/tasks/collab) + SpaceOverviewDrawer + Shift+Click Side Peek
+[39/126] [app] › e2e/first-principles-workflow.spec.ts:246:3 › First-Principles Convergence E2E Workflows › 3. Document 4-Zone, >=720px Optical Measure, Tinted Rounded TagPill, Zero-Squeeze Outer Rail & Narrow Inline Popover + Doc Discussion
+[40/126] [app] › e2e/first-principles-workflow.spec.ts:396:3 › First-Principles Convergence E2E Workflows › 4. Highlight -> Task Provenance (Hero 0/1 -> 1/1 toggle) & Canonical ?filter= URL Roundtrip
+[41/126] [app] › e2e/first-principles-workflow.spec.ts:529:3 › First-Principles Convergence E2E Workflows › 5. Settings Unified Grammar, /settings/account No-Island Guard, 401 Single-Banner & 250+ Docs Scale Check
+[42/126] [app] › e2e/inbox-clipper-scope.spec.ts:9:3 › Inbox Triage & URL Clipper Ingest › Two-pane Inbox j/k triage, QuickCapture URL ingest via mock server, and archive/undo
+[43/126] [app] › e2e/knowledge-platform-evolution.spec.ts:132:3 › Inkade V6 Enterprise Evolution (Phase 40-46 E2E) › T40: First-class Task isolation, quiet batch writes & Inbox batch rollback
+[44/126] [app] › e2e/knowledge-platform-evolution.spec.ts:287:3 › Inkade V6 Enterprise Evolution (Phase 40-46 E2E) › T41: Bidirectional Article task sync, Schedule x Deadline drawer, FullCalendar Agenda & read-only ICS overlay
+[45/126] [app] › e2e/knowledge-platform-evolution.spec.ts:465:3 › Inkade V6 Enterprise Evolution (Phase 40-46 E2E) › T42: Space schema builder, @tanstack/react-table inline editing, Board DnD & ```inkade-view``` + YAML export
+[46/126] [app] › e2e/knowledge-platform-evolution.spec.ts:643:3 › Inkade V6 Enterprise Evolution (Phase 40-46 E2E) › T43: /settings/intelligence UI, /ask Orama citations jump & /connect host switcher + Context Pack TokenScope
+[47/126] [app] › e2e/knowledge-platform-evolution.spec.ts:775:3 › Inkade V6 Enterprise Evolution (Phase 40-46 E2E) › T44: Obsidian Import Hub Dry-Run/Commit/Rollback, PDF upload/FTS/coordinate highlight & Outline Mirror sync
+[48/126] [app] › e2e/knowledge-platform-evolution.spec.ts:939:3 › Inkade V6 Enterprise Evolution (Phase 40-46 E2E) › T45: Desktop Multi-Tab Strip + Split View, /graph WebGL Sigma & unauthenticated Digital Garden + feed.xml
+[49/126] [app] › e2e/knowledge-platform-evolution.spec.ts:1131:3 › Inkade V6 Enterprise Evolution (Phase 40-46 E2E) › T46: Scheduled Agent Briefing cron nextRunAt, silent Daily write + rollback & Exceptions dismissal
+[50/126] [app] › e2e/layout-craft-gates.spec.ts:11:3 › V8 UX Craft Architecture & Layout Gates › single <=48px topbar, 228px sidebar, mutual-exclusive right rail, quiet tasks, zero overflow & embed fallback
+[51/126] [app] › e2e/layout-craft-gates.spec.ts:193:3 › V8 UX Craft Architecture & Layout Gates › V8.1 gates: zero-shift view switcher, full-height swimlanes with on-demand add, and workspace tab strip layering
+[52/126] [app] › e2e/layout-craft-gates.spec.ts:395:3 › V8 UX Craft Architecture & Layout Gates › V8.2 Pure Hero, 3-Tab Editable Inspector Persistence & Adaptive 3/4-Column Layout Gate
+[53/126] [app] › e2e/layout-craft-gates.spec.ts:538:3 › V8 UX Craft Architecture & Layout Gates › Wave 4D geometric gates: Inbox tabs & Open Full Doc fit without clipping, Library list uses blocky SegmentedControl, and Threads row selection causes zero horizontal shift
+[54/126] [app] › e2e/layout-craft-gates.spec.ts:734:3 › V8 UX Craft Architecture & Layout Gates › V9 architecture convergence geometry gates: split-pane flush, single breakpoint, rail exclusivity, popover anchor, zero fake width options
+[55/126] [app] › e2e/layout-craft-gates.spec.ts:938:3 › V8 UX Craft Architecture & Layout Gates › Wave 0 Chrome Restraint, Sidebar Customization Persistence & Threads Filter Gate
+[56/126] [app] › e2e/layout-craft-gates.spec.ts:1052:3 › V8 UX Craft Architecture & Layout Gates › Secondary-surface geometry, native-control ban, read-mode, floating toolbar sync & viewport fill craft gates
+[57/126] [app] › e2e/layout-width-persistence.spec.ts:19:3 › V5.6 Layout Width Unification & 3-Tier View Persistence › 1. Page headers stay horizontally pinned across view switches and Focus Rail toggles
+[58/126] [app] › e2e/layout-width-persistence.spec.ts:106:3 › V5.6 Layout Width Unification & 3-Tier View Persistence › 2. 3-tier persistence survives page.reload(), clean route navigation, and syncs to GET /api/v1/preferences
+[59/126] [app] › e2e/layout-width-persistence.spec.ts:251:3 › V5.6 Layout Width Unification & 3-Tier View Persistence › 3. Document 'full' reader measure & Settings Appearance width controls work cleanly
+[60/126] [app] › e2e/multi-workspace-saas-and-release-gates.spec.ts:109:3 › Multi-Workspace SaaS, Security Headers, SSR OG Meta & Account Security E2E Gates › 1. Multi-tenant isolation, invitation acceptance & sidebar WorkspaceSwitcher
+[61/126] [app] › e2e/multi-workspace-saas-and-release-gates.spec.ts:310:3 › Multi-Workspace SaaS, Security Headers, SSR OG Meta & Account Security E2E Gates › 2. Production security headers, zero inline CSP script, public SSR OG meta, bilingual 404 & dynamic document.title
+[62/126] [app] › e2e/multi-workspace-saas-and-release-gates.spec.ts:432:3 › Multi-Workspace SaaS, Security Headers, SSR OG Meta & Account Security E2E Gates › 3. Account password change & active sessions visibility
+[63/126] [app] › e2e/offline-sync-chaos.spec.ts:237:3 › Wave 5C · Offline Sync Chaos & Protocol Verification › Scenario 1 · Real CDP setOffline(true) offline edit survives reload and converges on reconnect
+[64/126] [app] › e2e/offline-sync-chaos.spec.ts:345:3 › Wave 5C · Offline Sync Chaos & Protocol Verification › Scenario 2 · Concurrent offline + agent/server edit triggers 3-way auto-merge & highlight re-anchor, isolates conflict across partitions, and resolves via duplicateOf
+[65/126] [app] › e2e/offline-sync-chaos.spec.ts:679:3 › Wave 5C · Offline Sync Chaos & Protocol Verification › Scenario 3 · Dual-offline-device Daily natural-key redirect, alias rewrite, and nod_dtpl_* deduplication
+[66/126] [app] › e2e/offline-sync-chaos.spec.ts:877:5 › Wave 5C · Offline Sync Chaos & Protocol Verification › Scenario 4 · Chaos Protocol Probes › 4a · >400KB chunked blob upload + oversize pull streaming SHA-256 verification
+[67/126] [app] › e2e/offline-sync-chaos.spec.ts:1010:5 › Wave 5C · Offline Sync Chaos & Protocol Verification › Scenario 4 · Chaos Protocol Probes › 4a-browser · Real-browser HTTP 413 push batch-halving resilience across 2 document partitions
+[68/126] [app] › e2e/offline-sync-chaos.spec.ts:1161:5 › Wave 5C · Offline Sync Chaos & Protocol Verification › Scenario 4 · Chaos Protocol Probes › 4b · Scope narrowing Mode C cvr_reconcile tombstones and live server TOKEN_REVOKED vs UNAUTHORIZED 401 layering
+[69/126] [app] › e2e/offline-sync-chaos.spec.ts:1330:5 › Wave 5C · Offline Sync Chaos & Protocol Verification › Scenario 4 · Chaos Protocol Probes › 4b-browser · Browser 401 SESSION_EXPIRED (preserves stores) vs real server TOKEN_REVOKED (wipes replica)
+[70/126] [app] › e2e/offline-sync-chaos.spec.ts:1447:5 › Wave 5C · Offline Sync Chaos & Protocol Verification › Scenario 4 · Chaos Protocol Probes › 4c · Stale sync_epoch triggers rebootstrapRequired epoch_mismatch
+[71/126] [app] › e2e/offline-sync-chaos.spec.ts:1487:5 › Wave 5C · Offline Sync Chaos & Protocol Verification › Scenario 4 · Chaos Protocol Probes › 4d · /settings?section=sync renders truthful SyncEngine state (zero inkade-yjs:) and the rebuild confirmation resets inkade_replica_* without touching inkade_outbox_*
+[72/126] [app] › e2e/offline-sync-chaos.spec.ts:1606:5 › Wave 5C · Offline Sync Chaos & Protocol Verification › Scenario 4 · Chaos Protocol Probes › 4e · Dual-tab Web Locks leader failover recovers cleanly without wedged IndexedDB locks
+[73/126] [app] › e2e/outline-daily-tasks.spec.ts:33:3 › Outline, Daily & Global Tasks › CJK IME composition guard, Chinese outline indent/outdent, and checkbox completion
+[74/126] [app] › e2e/outline-daily-tasks.spec.ts:160:3 › Outline, Daily & Global Tasks › Polymorphic views (Outline / Board / Focus Tasks), Mini Calendar Heatmap, Daily Stream, and /tasks
+[75/126] [app] › e2e/p0-p1-p2-remediation.spec.ts:69:3 › PR-15: Wave 1-4 Core Remediation E2E Regressions › 1. Outline Zoom+Flush, SSE caret preservation, menu nodeId pinning & recursive paste
+[76/126] [app] › e2e/p0-p1-p2-remediation.spec.ts:333:3 › PR-15: Wave 1-4 Core Remediation E2E Regressions › 2. Article dirty-draft 409 conflict guard, upload failure toast, toggle </details> code mask, columns & leading --- export
+[77/126] [app] › e2e/p0-p1-p2-remediation.spec.ts:510:3 › PR-15: Wave 1-4 Core Remediation E2E Regressions › 3. Tasks Daily->Anytime badge, Board overdue dueDate column & recurring toggle idempotency
+[78/126] [app] › e2e/p0-p1-p2-remediation.spec.ts:683:3 › PR-15: Wave 1-4 Core Remediation E2E Regressions › 4. Daily approval 500 rollback, Inbox error vs Inbox Zero, deepLink sanitization & Trash lossless pagination
+[79/126] [app] › e2e/p0-p1-p2-remediation.spec.ts:963:3 › PR-15: Wave 1-4 Core Remediation E2E Regressions › 5. ViewErrorBoundary resets when URL query parameters change on the same pathname
+[80/126] [app] › e2e/pre-release-boundary-security-mobile.spec.ts:17:3 › Pre-Release Boundary, Fault Injection, Scope Lockdown & Mobile Craft Gates › 1. Extreme article boundary: XSS title neutralization, Mermaid SVG geometry, inline $$ KaTeX, and collapsible 60-tag strip
+[81/126] [app] › e2e/pre-release-boundary-security-mobile.spec.ts:118:3 › Pre-Release Boundary, Fault Injection, Scope Lockdown & Mobile Craft Gates › 2. HTTP 500 fault injection shows honest Retry state on /library, /graph, and /share/:token and recovers cleanly
+[82/126] [app] › e2e/pre-release-boundary-security-mobile.spec.ts:235:3 › Pre-Release Boundary, Fault Injection, Scope Lockdown & Mobile Craft Gates › 3. Read-only scoped token isolates Space A secrets and locks down all write chrome & task checkboxes
+[83/126] [app] › e2e/pre-release-boundary-security-mobile.spec.ts:342:3 › Pre-Release Boundary, Fault Injection, Scope Lockdown & Mobile Craft Gates › 4. Mobile viewport (390x844) delivers zero horizontal overflow online & offline, readable Mermaid SVG, and 1-tap TaskDetailDrawer
+[84/126] [app] › e2e/pre-release-boundary-security-mobile.spec.ts:471:3 › Pre-Release Boundary, Fault Injection, Scope Lockdown & Mobile Craft Gates › 5. Real wiring locks: AttachmentResolver renders uploaded PNG in /docs/:id, /settings?section=sync mounts M6 controls, and stale lazy chunk 404 shows recovery without hiding global sync overlays
+[85/126] [app] › e2e/pre-release-offline-chaos.spec.ts:64:3 › Pre-Release Offline Chaos: SW Prewarm, Cold Unvisited Routes, Flapping Convergence & 413 DLQ › 1. SW transitive prewarm serves cold-reloaded unvisited routes offline and supports offline Cmd+K CJK search
+[86/126] [app] › e2e/pre-release-offline-chaos.spec.ts:177:3 › Pre-Release Offline Chaos: SW Prewarm, Cold Unvisited Routes, Flapping Convergence & 413 DLQ › 2. Offline /docs/new preserves full CJK title during typing, supports post-materialization offline title edit, and converges after 3x rapid flapping
+[87/126] [app] › e2e/pre-release-offline-chaos.spec.ts:331:3 › Pre-Release Offline Chaos: SW Prewarm, Cold Unvisited Routes, Flapping Convergence & 413 DLQ › 3. HTTP 413 push rejection isolates mutation into Dead-Letter Queue and Retry recovers cleanly
+[88/126] [app] › e2e/pre-release-offline-chaos.spec.ts:496:3 › Pre-Release Offline Chaos: SW Prewarm, Cold Unvisited Routes, Flapping Convergence & 413 DLQ › 4. Slow in-flight /docs/new materialization preserves body typed while POST /documents is pending
+[89/126] [app] › e2e/pre-release-offline-chaos.spec.ts:580:3 › Pre-Release Offline Chaos: SW Prewarm, Cold Unvisited Routes, Flapping Convergence & 413 DLQ › 5. Late online sync/pull never resurrects deleted SavedView, and untouched article pagehide emits zero PATCH
+[90/126] [app] › e2e/pre-release-offline-chaos.spec.ts:700:3 › Pre-Release Offline Chaos: SW Prewarm, Cold Unvisited Routes, Flapping Convergence & 413 DLQ › 6. Web sign-out purges active IndexedDB replica and offline outbox with zero cross-account bleed
+[91/126] [app] › e2e/productivity-workflows.spec.ts:9:3 › V4.1 Productivity & Craft Workflows › 1. QuickCapture desktop modal + progressive disclosure, ? shortcuts search, and Cmd+K todo <text>
+[92/126] [app] › e2e/productivity-workflows.spec.ts:111:3 › V4.1 Productivity & Craft Workflows › 2. Tasks Quick-Add (N), When Evening Reschedule, Tonight Section Split, and Space Soft-Fade + Undo
+[93/126] [app] › e2e/productivity-workflows.spec.ts:154:3 › V4.1 Productivity & Craft Workflows › 3. Inbox Snooze (H / Snoozed Tab / Wake), Mark Unread (U), and Clear Read (Shift+Backspace)
+[94/126] [app] › e2e/productivity-workflows.spec.ts:212:3 › V4.1 Productivity & Craft Workflows › 4. Library Multi-Select Bulk Bar & Display Options (Shift+V), plus Daily Focus Schedule & Serendipity Review
+[95/126] [app] › e2e/realtime-offline-auth-journeys.spec.ts:30:3 › Wave 2 P0 Real-Browser E2E Journeys: Realtime Sync Poke, Offline Replay, Outline Bindings & Embed Security › 1. Dual-BrowserContext SSE sync.poke + /api/v1/sync/push propagation + 401 TOKEN_REVOKED eviction
+[96/126] [app] › e2e/realtime-offline-auth-journeys.spec.ts:221:3 › Wave 2 P0 Real-Browser E2E Journeys: Realtime Sync Poke, Offline Replay, Outline Bindings & Embed Security › 2. Real offline capture with setOffline(true) survives reload and auto-replays to DB on setOffline(false)
+[97/126] [app] › e2e/realtime-offline-auth-journeys.spec.ts:356:3 › Wave 2 P0 Real-Browser E2E Journeys: Realtime Sync Poke, Offline Replay, Outline Bindings & Embed Security › 3. Outline Tab indent, Shift+Tab outdent, and Mod+Z undo preserve AdeThreadBinding.nodeId and DB tree order across reload
+[98/126] [app] › e2e/realtime-offline-auth-journeys.spec.ts:498:3 › Wave 2 P0 Real-Browser E2E Journeys: Realtime Sync Poke, Offline Replay, Outline Bindings & Embed Security › 4. Embed readonly=1 emits zero PATCH requests on typing and rejects single-use embedTicket replay
+  1) [app] › e2e/productivity-workflows.spec.ts:111:3 › V4.1 Productivity & Craft Workflows › 2. Tasks Quick-Add (N), When Evening Reschedule, Tonight Section Split, and Space Soft-Fade + Undo 
+
+    Error: expect(locator).toHaveText(expected) failed
+
+    Locator:  locator('[data-slot="task-item-card"]').filter({ hasText: '晚间代码评审-v41-tasks-mxjpxf6c-39' }).first().locator('p').filter({ hasText: '晚间代码评审-v41-tasks-mxjpxf6c-39' }).first()
+    Expected: "晚间代码评审-v41-tasks-mxjpxf6c-39"
+    Received: "TSK-9晚间代码评审-v41-tasks-mxjpxf6c-39"
+    Timeout:  10000ms
+
+    Call log:
+      - Expect "toHaveText" locator('[data-slot="task-item-card"]').filter({ hasText: '晚间代码评审-v41-tasks-mxjpxf6c-39' }).first().locator('p').filter({ hasText: '晚间代码评审-v41-tasks-mxjpxf6c-39' }).first() with timeout 10000ms
+      - waiting for locator('[data-slot="task-item-card"]').filter({ hasText: '晚间代码评审-v41-tasks-mxjpxf6c-39' }).first().locator('p').filter({ hasText: '晚间代码评审-v41-tasks-mxjpxf6c-39' }).first()
+        24 × locator resolved to <p class="cursor-pointer text-sm leading-snug [text-wrap:pretty] font-medium text-foreground max-sm:line-clamp-2 max-sm:whitespace-normal max-sm:break-words sm:truncate">…</p>
+           - unexpected value "TSK-9晚间代码评审-v41-tasks-mxjpxf6c-39"
+
+
+      130 |     const taskRow = page.locator('[data-slot="task-item-card"]', { hasText: taskTitle }).first();
+      131 |     await expect(taskRow).toBeVisible();
+    > 132 |     await expect(taskRow.locator("p", { hasText: taskTitle }).first()).toHaveText(taskTitle);
+          |                                                                        ^
+      133 |     await expect(taskRow.getByText("今晚")).toBeVisible();
+      134 |
+      135 |     // Switch to Today tab -> shows Tonight group heading
+        at <repo>/e2e/productivity-workflows.spec.ts:132:72
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/productivity-workflows-V4--c21ad-it-and-Space-Soft-Fade-Undo-app/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    test-results/productivity-workflows-V4--c21ad-it-and-Space-Soft-Fade-Undo-app/video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/productivity-workflows-V4--c21ad-it-and-Space-Soft-Fade-Undo-app/error-context.md
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/productivity-workflows-V4--c21ad-it-and-Space-Soft-Fade-Undo-app/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/productivity-workflows-V4--c21ad-it-and-Space-Soft-Fade-Undo-app/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[99/126] [app] › e2e/settings-chrome-mobile.spec.ts:5:3 › Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport › Settings dual-track modal, compact appearance Selects, locale toggle, tokens & scope-rules live matcher
+[100/126] [app] › e2e/search-links-graph.spec.ts:5:3 › Search, Wikilinks, Highlights, Local Graph & Public Share › Chinese 1/2/3+ char FTS5 search, super filters, wikilink hover/click, highlights, graph, and share page
+[101/126] [app] › e2e/settings-chrome-mobile.spec.ts:163:3 › Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport › 3-pane ResizeHandle drag/double-click reset & Cmd+\ collapsed sidebar Hover-Peek
+[102/126] [app] › e2e/settings-chrome-mobile.spec.ts:203:3 › Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport › Mobile PWA viewport (390x844): drawer nav, floating Quick Capture, bottom tab bar, zero horizontal overflow
+[103/126] [app] › e2e/uiux-craft-gates.spec.ts:32:3 › UI/UX Craft & Anti-Regression Gates › 1. 10-skin Card border integrity, single-layer padding, and linear Token Badge contrast
+[104/126] [app] › e2e/uiux-craft-gates.spec.ts:185:3 › UI/UX Craft & Anti-Regression Gates › 2. Space Hub locked scope survives filter Clear, enforces single header + split preview, and renders ghost Space 404
+[105/126] [app] › e2e/uiux-craft-gates.spec.ts:245:3 › UI/UX Craft & Anti-Regression Gates › 3. QuickCapture Task mode in-place Expand preserves state & URL, and Create more resets without flicker
+[106/126] [app] › e2e/uiux-craft-gates.spec.ts:317:3 › UI/UX Craft & Anti-Regression Gates › 4. Tasks desktop single-click detail drawer, inline group-add focus, and 500 error copy
+[107/126] [app] › e2e/uiux-craft-gates.spec.ts:382:3 › UI/UX Craft & Anti-Regression Gates › 5. Tasks Agenda cold-load CLS < 0.05
+[108/126] [app] › e2e/uiux-craft-gates.spec.ts:486:3 › UI/UX Craft & Anti-Regression Gates › 6. Nonexistent document renders 404 card with primary Back-to-Library action
+[109/126] [app] › e2e/unified-ux-overhaul.spec.ts:12:3 › Unified Creation, Composer, Rendering Parity & Overhaul Flows › 1. Zero-modal /docs/new lazy creation (article + outline) & untouched navigation creates zero empty docs
+[110/126] [app] › e2e/unified-ux-overhaul.spec.ts:114:3 › Unified Creation, Composer, Rendering Parity & Overhaul Flows › 2. Daily 7-day date strip folds into the header date popover and keeps V8 <=48px topbar clean
+[111/126] [app] › e2e/unified-ux-overhaul.spec.ts:164:3 › Unified Creation, Composer, Rendering Parity & Overhaul Flows › 3. Tasks unified filters persist across reloads, Task SavedViews stay isolated from Library, and delete cleanly
+[112/126] [app] › e2e/unified-ux-overhaul.spec.ts:278:3 › Unified Creation, Composer, Rendering Parity & Overhaul Flows › 4. Command Palette / slash mode, quick filters, and Settings item search jump & highlight
+[113/126] [app] › e2e/unified-ux-overhaul.spec.ts:329:3 › Unified Creation, Composer, Rendering Parity & Overhaul Flows › 5. Rendering parity: embedded backlinks, task inline markdown & snake_case, and Inbox triage note + quick move
+[114/126] [app] › e2e/universal-primitives.spec.ts:9:3 › Universal Knowledge Primitives (G1-G6) E2E › G1 batch marginalia, G2A/G2B global highlights & strict-grounded Ask, and G4 quiet contextual resurfacing
+[115/126] [app] › e2e/universal-primitives.spec.ts:197:3 › Universal Knowledge Primitives (G1-G6) E2E › G5A transparent context packs, G5B rollbackable library health audit, G3 voice starter, and G6B quick capture
+[116/126] [app] › e2e/workspace-studio.spec.ts:13:3 › Phase 16E: V3 Studio Upgrade Verification › 1. Shell Architecture (Inset vs Flush), 4-Tier Surface Themes, Reader Typography & Geometric Topbar Alignment
+[117/126] [app] › e2e/workspace-studio.spec.ts:170:3 › Phase 16E: V3 Studio Upgrade Verification › 2. Settings Dual-Track: personal modal search, workspace /settings/ai RAG reindex & /settings/sync offline sync
+[118/126] [app] › e2e/workspace-studio.spec.ts:226:3 › Phase 16E: V3 Studio Upgrade Verification › 3. Super Cmd+K Hybrid Semantic Hub: Mode Toggle, URL Clip Ingest & Shift+Enter Split-Pane
+[119/126] [app] › e2e/workspace-studio.spec.ts:335:3 › Phase 16E: V3 Studio Upgrade Verification › 4. Daily-as-Inbox Studio: Week Ribbon, Reviewed Persistence, Focus Rail, Node Defer & Onboarding
+[120/126] [app] › e2e/workspace-studio.spec.ts:493:3 › Phase 16E: V3 Studio Upgrade Verification › 5. Object Studio Multi-View Library: List/Grid/Table, Column Sort, Typed Properties & SavedView
+[121/126] [app] › e2e/workspace-studio.spec.ts:642:3 › Phase 16E: V3 Studio Upgrade Verification › 6. Long-Form Reading: Sidebar Outline, Tick Scrubber, Status Bar, Inspector Related/Attachments & @ Inline Creation
+[122/126] [app] › e2e/mobile-editor-bridge.spec.ts:132:3 › Standalone mobile-editor bundle & WebView bridge E2E › boots preload canvas with zero API calls, edits article via ArticleEditorHandle commands, runs find, switches theme, and mounts outline
+[123/126] [a11y] › e2e/a11y-contrast-gates.spec.ts:41:3 › Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwright) › core workspace routes have zero critical/serious WCAG 2.1 AA regressions in light and dark modes
+[124/126] [a11y] › e2e/a11y-contrast-gates.spec.ts:133:3 › Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwright) › all Control UI skins pass color-contrast, command palette active item & interactive ARIA gates in light and dark modes
+[125/126] [extension] › e2e/clipper-extension.spec.ts:131:3 › Real Chromium MV3 Inkade Web Clipper E2E › configures extension, clips article with image mirror, restores W3C highlight on reload, and dispatches ADE binding
+[126/126] [extension] › e2e/clipper-extension.spec.ts:598:3 › Real Chromium MV3 Inkade Web Clipper E2E › supports one-click pairing from Web /clipper/pair to Clipper extension
+  1 failed
+    [app] › e2e/productivity-workflows.spec.ts:111:3 › V4.1 Productivity & Craft Workflows › 2. Tasks Quick-Add (N), When Evening Reschedule, Tonight Section Split, and Space Soft-Fade + Undo 
+  125 passed (4.5m)
+error: script "test:e2e" exited with code 1

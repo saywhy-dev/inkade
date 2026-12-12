@@ -1,0 +1,31 @@
+$ bun run apps/mobile/scripts/verify-mobile-editor-bundle.ts
+[verify:mobile-editor] target=both
+[verify:mobile-editor] 73 files, 7.02 MiB (advisory 7.00 MiB, ceiling 8.50 MiB, 7356297 bytes) in <repo>/apps/web/dist-mobile-editor
+  - assets/vendor-mermaid-BhvMq88O.js: 1278.9 KiB
+  - assets/mobile-editor-CG2qiCmG.js: 1254.1 KiB
+  - assets/vendor-tiptap-C42C_6HK.js: 695.0 KiB
+  - assets/mobile-editor-Bboa1Kp_.css: 630.8 KiB
+  - assets/vendor-katex-DAd2SGCx.js: 519.2 KiB
+  - assets/vendor-i18n-4ZMVRKPt.js: 508.5 KiB
+  - assets/vendor-react-CH8lG6Eh.js: 218.5 KiB
+  - assets/vendor-markdown-CCr7iVVG.js: 199.3 KiB
+  - assets/vendor-base-ui-DKjDdpO9.js: 195.3 KiB
+  - assets/vendor-icons-NsrrUMN9.js: 193.9 KiB
+  - assets/vendor-shiki-typescript-CLbcAoys.js: 176.8 KiB
+  - assets/vendor-shiki-jsx-o9RDkA2y.js: 173.6 KiB
+[verify:mobile-editor] 73 files, 7.02 MiB (advisory 7.00 MiB, ceiling 8.50 MiB, 7356297 bytes) in <repo>/apps/mobile/assets/web-dist
+  - assets/vendor-mermaid-BhvMq88O.js: 1278.9 KiB
+  - assets/mobile-editor-CG2qiCmG.js: 1254.1 KiB
+  - assets/vendor-tiptap-C42C_6HK.js: 695.0 KiB
+  - assets/mobile-editor-Bboa1Kp_.css: 630.8 KiB
+  - assets/vendor-katex-DAd2SGCx.js: 519.2 KiB
+  - assets/vendor-i18n-4ZMVRKPt.js: 508.5 KiB
+  - assets/vendor-react-CH8lG6Eh.js: 218.5 KiB
+  - assets/vendor-markdown-CCr7iVVG.js: 199.3 KiB
+  - assets/vendor-base-ui-DKjDdpO9.js: 195.3 KiB
+  - assets/vendor-icons-NsrrUMN9.js: 193.9 KiB
+  - assets/vendor-shiki-typescript-CLbcAoys.js: 176.8 KiB
+  - assets/vendor-shiki-jsx-o9RDkA2y.js: 173.6 KiB
+[WARN] [source] Mobile editor bundle size 7.02 MiB (7356297 bytes) exceeds 7.00 MiB advisory baseline (7340032 bytes).
+[WARN] [assets] Mobile editor bundle size 7.02 MiB (7356297 bytes) exceeds 7.00 MiB advisory baseline (7340032 bytes).
+[PASS] Lean mobile-editor bundle satisfies size, full-PWA isolation, and forbidden-chunk budgets on every audited target.

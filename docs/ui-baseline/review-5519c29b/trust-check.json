@@ -1,0 +1,1 @@
+{"request":{"spaceIds":["spc_daily"],"permission":"read","allowedTrustTiers":["external_clip"]},"validated":{"permission":"read","spaceIds":["spc_daily"],"includeDescendants":true,"denyHardDelete":true}}

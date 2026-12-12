@@ -1,0 +1,41 @@
+title 待同步剪藏 Review777
+popup 标 Space
+应用模板
+通用网页文章
+标签
+AI 生成摘要与标签
+clip
+我的笔记
+模板预览
+微改正文
+
+
+
+
+DOM 直取 · 镜像图片 · 离线快照
+解析引擎：defuddle-full
+提取模式
+浏览器 DOM 直取（适配登录态）
+镜像图片到本地附件
+保存离线 HTML 快照
+同时追加链接到今日 Daily
+剪藏整页到 Inkade
+⌘⏎
+成功:
+当前服务不可达，已将「待同步剪藏 Review777」加入离线同步队列
+关闭通知
+queued [ [ 'inkade:clipper:offline-queue', 1, 'pending', true ] ]
+queued []
+result 同步划词高亮。
+
+探测本地服务
+一键授权配对
+服务器地址
+Web 前端地址（可选）
+Scoped API Token
+测试连接
+保存设置
+⌘S
+成功:
+已保存剪藏插件设置
+关闭通知

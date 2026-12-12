@@ -1,0 +1,59 @@
+REMOTE_WORKSPACE_NOT_EMPTY Target remote workspace ws_default already contains 2 user document(s). Select "merge_existing" mode instead of "blank_remote". LocalToRemoteMigrationError: Target remote workspace ws_default already contains 2 user document(s). Select "merge_existing" mode instead of "blank_remote".
+    at migrateLocalToRemote (<repo>/apps/desktop/src/migration/migrate.ts:71:17)
+    at processTicksAndRejections (native:7:39)
+live
+207
+2
+11
+天台审查 daily-X1 离线验证 OFF-A A-离线笔记 离线必须保留-LOSEMENATIVE_X9OFFLINE_M22
+remote
+0
+2
+3
+
+doc_MkjTWl8RLUSK|Daily · 2026-12-12|outline|user|spc_daily|2026-12-12T01:22:59.813Z
+doc_1vbxU7FpkgEf|Welcome to Inkade|article|user|spc_research|2026-12-12T01:22:59.824Z
+RECONCILIATION_MISMATCH Bidirectional source/target reconciliation failed for: entity_tag (sourceActive=2, mapped=0, expected=2, pushed=2, verified=0, missing=2) LocalToRemoteMigrationError: Bidirectional source/target reconciliation failed for: entity_tag (sourceActive=2, mapped=0, expected=2, pushed=2, verified=0, missing=2)
+    at reconcileMigrationCounts (<repo>/apps/desktop/src/migration/reconcile.ts:258:15)
+    at async migrateLocalToRemote (<repo>/apps/desktop/src/migration/migrate.ts:112:32)
+    a
+live
+207
+2
+11
+天台审查 daily-X1 离线验证 OFF-A A-离线笔记 离线必须保留-LOSEMENATIVE_X9OFFLINE_M22
+remote
+207
+3
+5
+
+天台审查 daily-X1 离线验证 OFF-A A-离线笔记 离线必须保留-LOSEMENATIVE_X9OFFLINE_M22
+etg_tk8kMnbjRbcO|ws_default|spc_research|document|doc_eCINadSjkfa-|guide|2026-12-12T01:04:35.923Z|
+etg_Iqxvwu279OCN|ws_default|spc_research|document|doc_eCINadSjkfa-|inkade|2026-12-12T01:04:35.923Z|
+doc_XYG3Onp0yEwa|Daily · 2026-12-12|outline|2026-12-12
+doc_eCINadSjkfa-|Welcome to Inkade|article|
+etg_tk8kMnbjRbcO|put
+etg_Iqxvwu279OCN|put
+etg_egjJa2St_hAz|ws_default|spc_research|document|doc_1vbxU7FpkgEf|guide|2026-12-12T01:22:59.824Z|
+etg_qEzGYQ-EeA18|ws_default|spc_research|document|doc_1vbxU7FpkgEf|inkade|2026-12-12T01:22:59.824Z|
+etg_N-Jxtq8tLcga|ws_default|spc_01M9KXHYXXMFVP5D4WZ7DMDJHH|document|doc_eCINadSjkfa-|guide|2026-12-12T01:23:23.215Z|
+etg_YT-JEdXDaBJf|ws_default|spc_01M9KXHYXXMFVP5D4WZ7DMDJHH|document|doc_eCINadSjkfa-|inkade|2026-12-12T01:23:23.215Z|
+doc_MkjTWl8RLUSK|Daily · 2026-12-12|outline|2026-12-12
+doc_1vbxU7FpkgEf|Welcome to Inkade|article|
+doc_eCINadSjkfa-|Welcome to Inkade|article|
+etg_egjJa2St_hAz|put
+etg_qEzGYQ-EeA18|put
+mig_etg_etg_Iqxvwu279OCN|etg_YT-JEdXDaBJf|applied
+mig_etg_etg_tk8kMnbjRbcO|etg_N-Jxtq8tLcga|applied
+document|3
+document_template|4
+entity_link|2
+entity_tag|2
+outline_node|2
+project|1
+space|8
+task|207
+workflow_state|6
+workspace|1
+etg_egjJa2St_hAz|put
+etg_qEzGYQ-EeA18|put

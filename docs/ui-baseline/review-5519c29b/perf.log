@@ -1,0 +1,18 @@
+bun test v1.3.14 (0d9b296a)
+
+apps/server/src/perf-1000-docs.test.ts:
+[BENCH-1 parseDocumentOnce] sizeKB=503.0 legacy4xMs=794.47 onceMs=196.81 speedup=4.04x
+(pass) SZ-14 1,000-Document Performance & Regression Suite > 1) parseDocumentOnce vs 4 independent remark parses on 500 KB Markdown (>= 2.5x speedup) [5142.11ms]
+[BENCH-2 related-1000] syncEmbedMany=0 unindexedMs=10.37 coldMs=10.03 warmP50Ms=8.5 warmP95Ms=9.26
+(pass) SZ-14 1,000-Document Performance & Regression Suite > 2) getRelatedDocuments across 1,000 docs (with unindexed docs): 0 sync embedMany + centroid cache [216.89ms]
+[BENCH-3 graph-1000] nodes=1002 edges=80800 coldMs=82.54 warmP50Ms=25.2 warmP95Ms=29.36
+(pass) SZ-14 1,000-Document Performance & Regression Suite > 3) getWorkspaceGraph across 1,000 docs: bounded recent-active window + LRU cache hit [469.14ms]
+[BENCH-4 context-pack-1000] getDocumentByIdCalls=21 items=21 tokens=7996 omitted=981 p50Ms=18.5 p95Ms=23.97
+(pass) SZ-14 1,000-Document Performance & Regression Suite > 4) renderPackBySlug across 1,000 docs (8k token budget): lazy getDocumentById <= 40 calls [158.70ms]
+[BENCH-5 public-site-1000] coldMs=17.88 warm200P50Ms=0.94 warm200P95Ms=3.88 res304P50Ms=0.94 res304P95Ms=1.31
+(pass) SZ-14 1,000-Document Performance & Regression Suite > 5) Public Garden LRU cache hit & HTTP ETag / 304 Not Modified [68.40ms]
+
+ 5 pass
+ 0 fail
+ 135 expect() calls
+Ran 5 tests across 1 file. [9.50s]

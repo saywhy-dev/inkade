@@ -1,0 +1,14 @@
+$ bun run scripts/check-artifacts.ts
+[check:artifacts] PASS verify:web-bundle-budget
+[check:artifacts] PASS verify:clipper-bundles
+[check:artifacts] PASS verify:mobile-editor (assets)
+[check:artifacts] PASS ade-plugins/CLI SHA-256 parity (7 bridges)
+[check:artifacts] PASS mobile-editor asset SHA-256 parity (73 files, 1 directory pair)
+[check:artifacts] FRESH web-dist: <repo>/apps/web/dist/index.html present (apps/web/dist 472 file(s), newest 2026-12-12T01:04:38.550Z, oldest 2026-12-12T01:04:35.939Z)
+[check:artifacts] FRESH clipper-dist: <repo>/apps/clipper/dist/manifest.json present (apps/clipper/dist 99 file(s), newest 2026-12-12T01:05:34.872Z, oldest 2026-12-12T01:05:34.469Z)
+[check:artifacts] FRESH cli-dist: <repo>/packages/cli/dist/inkade-bridge.mjs present (packages/cli/dist 1 file(s), newest 2026-12-12T01:07:37.587Z, oldest 2026-12-12T01:07:37.587Z)
+[check:artifacts] FRESH ade-plugins: <repo>/dist/ade-plugins present (dist/ade-plugins 41 file(s), newest 2026-12-12T01:05:34.377Z, oldest 2026-12-12T01:05:34.229Z)
+[check:artifacts] FRESH mobile-web-dist: <repo>/apps/mobile/assets/web-dist/index.html present (apps/mobile/assets/web-dist 73 file(s), newest 2026-12-12T01:30:21.976Z, oldest 2026-12-12T01:30:21.643Z)
+[check:artifacts] FRESH mobile-release-apk: <repo>/apps/mobile/android/app/build/outputs/apk/release present (apps/mobile/android/app/build/outputs/apk/release 4 file(s), newest 2026-12-12T01:14:40.035Z, oldest 2026-12-12T01:14:39.671Z)
+[check:artifacts] FRESH desktop-tauri-target: <repo>/apps/desktop/src-tauri/target present (apps/desktop/src-tauri/target 6 file(s), newest 2026-12-12T01:30:12.181Z, oldest 2026-12-12T01:29:27.054Z)
+[check:artifacts] PASS: 7 artifacts modeled; built artifacts verified; hash parity intact; unbuilt artifacts honestly skipped.

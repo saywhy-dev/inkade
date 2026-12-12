@@ -1,0 +1,2 @@
+# Frozen review evidence only; the repository ignores *.log by default.
+!/*.log

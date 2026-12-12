@@ -1,0 +1,18 @@
+packages/sync-engine/src/core/namespace.ts:76:export async function checkAccountSwitchGuard(
+packages/sync-engine/src/core/engine.ts:49:  checkAccountSwitchGuard,
+packages/sync-engine/src/core/engine.ts:326:  checkAccountSwitchGuard(): Promise<AccountSwitchGuardResult> {
+packages/sync-engine/src/core/engine.ts:327:    return checkAccountSwitchGuard(this.ctx.outboxStore);
+packages/sync-engine/src/core/engine.test.ts:50:  checkAccountSwitchGuard,
+packages/sync-engine/src/core/engine.test.ts:347:  test("checkAccountSwitchGuard blocks on pending mutations, dead letters, or un-uploaded blobs", async () => {
+packages/sync-engine/src/core/engine.test.ts:349:    expect(await checkAccountSwitchGuard(outbox)).toEqual({
+packages/sync-engine/src/core/engine.test.ts:369:    expect((await checkAccountSwitchGuard(outbox)).blocked).toBe(false);
+packages/sync-engine/src/core/engine.test.ts:372:    expect(await checkAccountSwitchGuard(outbox)).toEqual({
+packages/sync-engine/src/core/engine.test.ts:391:    expect(await checkAccountSwitchGuard(outbox)).toEqual({
+apps/web/src/features/sync/index.ts:7:  AccountSwitchGuardDialog,
+apps/web/src/features/sync/index.ts:39:  AccountSwitchGuardDialogProps,
+apps/web/src/features/sync/SyncGuardBanners.tsx:27:  AccountSwitchGuardDialogProps,
+apps/web/src/features/sync/SyncGuardBanners.tsx:297:export function AccountSwitchGuardDialog({
+apps/web/src/features/sync/SyncGuardBanners.tsx:305:}: AccountSwitchGuardDialogProps): React.ReactElement {
+apps/web/src/features/sync/types.ts:120:export interface AccountSwitchGuardDialogProps {
+apps/web/src/features/sync/sync-ui.test.tsx:34:  AccountSwitchGuardDialog,
+apps/web/src/features/sync/sync-ui.test.tsx:528:        <AccountSwitchGuardDialog

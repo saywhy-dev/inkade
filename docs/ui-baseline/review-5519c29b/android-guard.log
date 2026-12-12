@@ -1,0 +1,2 @@
+$ bun run scripts/verify-android-release-security.ts
+[PASS] Generated Android project enforces fail-closed release signing and HTTPS-only network security config (<repo>/apps/mobile/android).

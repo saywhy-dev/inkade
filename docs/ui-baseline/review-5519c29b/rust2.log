@@ -1,0 +1,26 @@
+   Compiling inkade-desktop v0.1.0 (<repo>/apps/desktop/src-tauri)
+   Compiling tauri-plugin-deep-link v2.6.3
+   Compiling tauri-plugin-single-instance v2.5.5
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.23s
+     Running unittests src/lib.rs (target/debug/build/inkade-desktop/7d54d15da21aeb8d/out/inkade_desktop_lib-7d54d15da21aeb8d)
+
+running 16 tests
+test pending_deep_link_tests::default_shell_state_starts_with_an_open_empty_queue ... ok
+test pending_deep_link_tests::cold_start_queue_rejects_invalid_links_and_closes_after_drain ... ok
+test pending_deep_link_tests::cold_start_queue_keeps_valid_links_in_order_and_drains_once ... ok
+test ipc_allowlist::tests::internal_route_accepts_valid_routes_and_rejects_external_or_control_input ... ok
+test ipc_allowlist::tests::deep_link_accepts_inkade_scheme_and_internal_route_only ... ok
+test sidecar::state::tests::secret_generation_has_256_bit_hex_entropy ... ok
+test sidecar::health::tests::sidecar_ready_json_parsing_validates_fields ... ok
+test sidecar::health::tests::send_internal_shutdown_request_sends_secret_header ... ok
+test ipc_allowlist::tests::symlinked_allow_root_is_bound_to_its_canonical_target ... ok
+test ipc_allowlist::tests::allowed_data_dir_honors_explicit_env_override_within_root ... ok
+test ipc_allowlist::tests::allowed_data_dir_rejects_symlink_escape_from_inside_root ... ok
+test ipc_allowlist::tests::allowed_data_dir_accepts_default_child_and_rejects_empty_and_parent_traversal ... ok
+test ipc_allowlist::tests::allowed_data_dir_rejects_arbitrary_absolute_paths_and_escaped_roots ... ok
+test sidecar::cloud_sync::tests::cloud_drive_detector_catches_all_providers_and_symlinks ... ok
+test sidecar::discovery::tests::resolves_web_dist_dir_across_resources_bundle_and_dev_paths ... ok
+test sidecar::discovery::tests::resolves_packaged_dev_test_and_override_sidecar_paths ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

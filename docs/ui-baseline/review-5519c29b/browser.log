@@ -1,0 +1,1177 @@
+
+cold http://127.0.0.1:47761/
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KWHV33XB049S8TTG6AZHZ2","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"bootstrap_hot","lastS
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KWHV33XB049S8TTG6AZHZ2","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"bootstrap_full","last
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KWHV33XB049S8TTG6AZHZ2","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+Personal Knowledge Hub — 工作区菜单|折叠侧栏|搜索或运行命令…
+⌘K|快速记录|sidebar-more-nav-trigger|置顶文档
+1|空间|新建空间|Research|Projects|展开或折叠标签列表
+标签
+2|guide
+1|inkade
+1|个人偏好|帮助与快捷键|切换日期与热力图
+2026 年 12 月|前一天|今天|后一天|大纲|看板|待办|显示选项|更多操作|同步状态：已同步|切换右侧上下文检查器|撤销|重做|展开全部节点|折叠全部节点|新建节点|大纲编辑器|节点操作（点击菜单 / 拖拽排序）|聚焦进入此节点
+home http://127.0.0.1:47761/daily
+200 POST /api/v1/outline-nodes/batch {"documentId":"doc_XYG3Onp0yEwa","operations":[{"op":"update","nodeId":"nod_I6vOwkbKUNdd","contentMarkdown":"天台审查 daily-
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KWHV33XB049S8TTG6AZHZ2","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+Personal Knowledge Hub — 工作区菜单|折叠侧栏|搜索或运行命令…
+⌘K|快速记录|sidebar-more-nav-trigger|置顶文档
+1|空间|新建空间|Research|Projects|展开或折叠标签列表
+标签
+2|guide
+1|inkade
+1|个人偏好|帮助与快捷键|切换日期与热力图
+2026 年 12 月|前一天|今天|后一天|大纲|看板|待办|显示选项|更多操作|同步状态：已同步|切换右侧上下文检查器|撤销|重做|展开全部节点|折叠全部节点|新建节点|大纲编辑器|节点操作（点击菜单 / 拖拽排序）|聚焦进入此节点
+quick http://127.0.0.1:47761/daily
+Personal Knowledge Hub — 工作区菜单|折叠侧栏|搜索或运行命令…
+⌘K|快速记录|sidebar-more-nav-trigger|置顶文档
+1|空间|新建空间|Research|Projects|展开或折叠标签列表
+标签
+2|guide
+1|inkade
+1|个人偏好|帮助与快捷键|切换日期与热力图
+2026 年 12 月|前一天|今天|后一天|大纲|看板|待办|显示选项|更多操作|同步状态：已同步|切换右侧上下文检查器|撤销|重做|展开全部节点|折叠全部节点|新建节点|大纲编辑器|节点操作（点击菜单 / 拖拽排序）|聚焦进入此节点
+captureDoc http://127.0.0.1:47761/daily
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KWK7BGTG6K3YXA4N6Q357X","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+返回工作区
+Esc
+个人偏好
+通用
+外观与主题
+行为与侧栏
+账号与当前权限
+知识库结构
+工作区与成员
+内容组织
+空间管理
+标签与模板
+只读分享链接
+AI 与接入
+语义检索与索引
+连接 AI 与采集
+令牌与作用域
+数据与安全
+离线缓存与同步
+存储与导入导出
+安全与审计
+本地工作区状态
+索引覆盖
+1 / 2 篇
+本地占用
+790 B
+活跃令牌
+0 个
+离线缓存与同步
+
+Inkade Sync Engine 本地离线同步、存储配额与缓存管理
+
+离线同步状态
+已同步 · 12月12日 09:06
+已联网
+
+主标签页 (Leader)
+
+立即同步
+本地存储占用与配额
+申请持久化
+常规存储模式
+
+基于浏览器 StorageManager API 统计当前站点持久化存储使用情况。
+
+浏览器持久化存储 · 请求浏览器豁免自动存储回收（navigator.storage.persist），降低离线副本被系统回收的概率。
+
+已使用 18.71 MB / 可用配额 10.76 GB（0.2%）
+文章
+769 B · 97.3%
+大纲
+21 B · 2.7%
+网页剪藏
+0 B · 0%
+附件
+0 B · 0%
+1
+sync http://127.0.0.1:47761/settings/sync
+mirror1 http://127.0.0.1:47761/settings/sync
+mirror2 http://127.0.0.1:47761/settings/sync
+[ 'inkade-markdown-mirror.zip' ] [
+  'inkade:desktop:markdown-mirror-manifest:v1:inkade-markdown-mirror',
+  'inkade:desktop:markdown-mirror-config:v1'
+]
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KWMNH2JMWE4MNS7D7JEZ4R","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+打开导航菜单|搜索或运行命令…|同步状态：已同步|切换右侧上下文检查器|切换日期与热力图
+12/12 周六|前一天|后一天|大纲|看板|待办|更多操作|撤销|重做|取消缩进|缩进|展开全部节点|折叠全部节点|新建节点|大纲编辑器|节点操作（点击菜单 / 拖拽排序）|聚焦进入此节点|快速记录
+daily390 http://127.0.0.1:47761/daily
+[ 'activated', 390 ]
+off1 http://127.0.0.1:47761/daily
+offReload http://127.0.0.1:47761/daily
+当前离线，正在浏览本地离线副本；网络恢复后将自动重连。
+重试连接
+离线 · 1 待同步
+切换日期与热力图
+12/12 周六
+新建节点
+
+天台审查 daily-X1 离线验证 OFF-A
+
+今日
+收件箱
+知识库
+AI 线程
+200 POST /api/v1/sync/push {"clientId":"cli_01M9KWN3M3KVAKM53KAGAT7FNX","protocolVersion":2,"mutations":[{"mutationId":"mut_01M9KWN1ASQZ3NSPSWA2HRE
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KWN3M3KVAKM53KAGAT7FNX","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KWN3M3KVAKM53KAGAT7FNX","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+offAfter http://127.0.0.1:47761/daily
+concurrentA http://127.0.0.1:47761/daily
+B response 200 {"documentId":"doc_XYG3Onp0yEwa","tempIdMap":{},"created":[],"updated":[{"id":"nod_I6vOwkbKUNdd","documentId":"doc_XYG3Onp0yEwa","parentNodeId":null,"orderKey":"a0","contentMarkdown":"B-他人的最新决议","contentText":"B-他人的最新决议","noteMarkdown":"","noteText":"","checked":null,"collapsed":false,"authorType":"human","authorId":nu
+200 POST /api/v1/sync/push {"clientId":"cli_01M9KWN3M3KVAKM53KAGAT7FNX","protocolVersion":2,"mutations":[{"mutationId":"mut_01M9KWPE4Y98CK7AB3TPRC7
+A push {"protocolVersion":2,"entityTypeManifestHash":"c6b7d6240cb8142ae2ad1f82119b9a686c5ca5b3f56c7eea9620b8c2e6ffd086","serverCurrentSeq":26,"syncEpoch":"evt_01M9KWFJ205SRZCA5MG4B7DNWV","results":[{"mutationId":"mut_01M9KWPE4Y98CK7AB3TPRC7GJP","status":"applied","entityType":"document","entityId":"doc_XYG3Onp0yEwa","canonicalEntityId":"doc_XYG3Onp0yEwa","newVersion":6,"syncSeq":26,"entity":{"id":"doc_XY
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KWN3M3KVAKM53KAGAT7FNX","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KWN3M3KVAKM53KAGAT7FNX","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+concurrentAfter http://127.0.0.1:47761/daily
+切换日期与热力图
+12/12 周六
+新建节点
+
+天台审查 daily-X1 离线验证 OFF-A A-离线笔记
+
+今日
+收件箱
+知识库
+AI 线程
+http://127.0.0.1:47761/api/v1/tasks?includeCompleted=true&limit=200
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KWT7N0PMZ8WJZJWXVWVE0N","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+http://127.0.0.1:47761/api/v1/tasks?includeCompleted=true&limit=200
+projectCount http://127.0.0.1:47761/projects
+http://127.0.0.1:47761/api/v1/tasks?projectId=prj_86odgsfwttPd&includeCompleted=true&limit=100
+RD
+杭州数据中心灾备验收与跨团队联合演练
+已计划
+归档
+删除
+Projects
+项目状态
+已计划
+开始日期
+选择日期
+目标日期
+选择日期
+PRD / 规格文档
+绑定一篇文章作为 PRD…
+过程记忆规范
+0 层生效 · 0/6000 BPE Tokens
+绑定一篇文章作为过程记忆规范…
+里程碑
+0/0
+
+暂未添加里程碑。
+
+选择日期
+添加
+项目任务
+100
+在待办中心打开
+添加
+RD-1
+验收 001 关键凭据和回滚演练
+Todo
+RD-2
+演练验收 2 · 核对归档数据与导出记录，附检查清单及复核人签字
+Todo
+RD-3
+演练验收 3 · 核对归档数据与导出记录，附检查清单及复核人签字
+Todo
+RD-4
+演练验收 4 · 核对归档数据与导出记录，附检查清单及复核人签字
+Todo
+RD-5
+演练验收 5 · 核对归档数据与导出记录，附检查清单及复核人签字
+Todo
+RD-6
+演练验收 6 · 核对归档数据与导出记录，附检查清单及复核人签字
+Todo
+RD-7
+演练验收 7 · 核对归档数据与导出记录，附检查清单及复核人签字
+Todo
+RD-8
+演练验收 8 · 核对归档数据与导出记
+projectSmall http://127.0.0.1:47761/projects/prj_86odgsfwttPd
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KWW0Z5K8HY8EW7W6HNMPXE","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+beforeSignout http://127.0.0.1:47761/daily
+[
+  {
+    name: 'inkade_outbox_6ffc9b9fe2f92b95abba89a326f1f0b6',
+    version: 30
+  },
+  {
+    name: 'inkade_replica_6ffc9b9fe2f92b95abba89a326f1f0b6',
+    version: 20
+  },
+  { name: 'workbox-expiration', version: 1 }
+]
+outbox [
+  true,
+  [
+    [ 'client_aliases', 0, false ],
+    [ 'dead_letters', 0, false ],
+    [ 'local_pending_blobs', 0, false ],
+    [ 'merge_review_summaries', 0, false ],
+    [ 'merge_reviews', 0, false ],
+    [ 'outbox_meta', 1, false ],
+    [ 'outbox_mutations', 0, false ],
+    [ 'pending_blob_summaries', 0, false ],
+    [ 'sync_diagnostics_log', 7, false ]
+  ]
+]
+outbox [
+  false,
+  [
+    [ 'client_aliases', 0, false ],
+    [ 'dead_letters', 0, false ],
+    [ 'local_pending_blobs', 0, false ],
+    [ 'merge_review_summaries', 0, false ],
+    [ 'merge_reviews', 0, false ],
+    [ 'outbox_meta', 1, false ],
+    [ 'outbox_mutations', 0, false ],
+    [ 'pending_blob_summaries', 0, false ],
+    [ 'sync_diagnostics_log', 7, false ]
+  ]
+]
+outbox [
+  false,
+  [
+    [ 'client_aliases', 0, false ],
+    [ 'dead_letters', 0, false ],
+    [ 'local_pending_blobs', 0, false ],
+    [ 'merge_review_summaries', 0, false ],
+    [ 'merge_reviews', 0, false ],
+    [ 'outbox_meta', 0, false ],
+    [ 'outbox_mutations', 0, false ],
+    [ 'pending_blob_summaries', 0, false ],
+    [ 'sync_diagnostics_log', 0, false ]
+  ]
+]
+afterSignout http://127.0.0.1:47761/daily
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KWWMBCTSZ94PNKJKMC57S5","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"bootstrap_hot","lastS
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KWWMBCTSZ94PNKJKMC57S5","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"bootstrap_full","last
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KWWMBCTSZ94PNKJKMC57S5","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+outbox [
+  true,
+  [
+    [ 'client_aliases', 0, false ],
+    [ 'dead_letters', 0, false ],
+    [ 'local_pending_blobs', 0, false ],
+    [ 'merge_review_summaries', 0, false ],
+    [ 'merge_reviews', 0, false ],
+    [ 'outbox_meta', 0, false ],
+    [ 'outbox_mutations', 0, false ],
+    [ 'pending_blob_summaries', 0, false ],
+    [ 'sync_diagnostics_log', 2, false ]
+  ]
+]
+signReturn http://127.0.0.1:47761/daily
+lost1 http://127.0.0.1:47761/daily
+outbox [
+  false,
+  [
+    [ 'client_aliases', 0, false ],
+    [ 'dead_letters', 0, false ],
+    [ 'local_pending_blobs', 0, false ],
+    [ 'merge_review_summaries', 0, false ],
+    [ 'merge_reviews', 0, false ],
+    [ 'outbox_meta', 1, false ],
+    [ 'outbox_mutations', 1, true ],
+    [ 'pending_blob_summaries', 0, false ],
+    [ 'sync_diagnostics_log', 2, false ]
+  ]
+]
+outbox [
+  false,
+  [
+    [ 'client_aliases', 0, false ],
+    [ 'dead_letters', 0, false ],
+    [ 'local_pending_blobs', 0, false ],
+    [ 'merge_review_summaries', 0, false ],
+    [ 'merge_reviews', 0, false ],
+    [ 'outbox_meta', 0, false ],
+    [ 'outbox_mutations', 0, false ],
+    [ 'pending_blob_summaries', 0, false ],
+    [ 'sync_diagnostics_log', 0, false ]
+  ]
+]
+lost2 http://127.0.0.1:47761/daily
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KWX74RDG4Z6K7RNB4WB3YG","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"bootstrap_hot","lastS
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KWX74RDG4Z6K7RNB4WB3YG","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"bootstrap_full","last
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KWX74RDG4Z6K7RNB4WB3YG","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+lost3 http://127.0.0.1:47761/daily
+Personal Knowledge Hub
+搜索或运行命令…
+⌘K
+收件箱
+G I
+今日
+G D
+待办
+G K
+知识库
+G L
+项目
+G P
+更多
+置顶文档
+1
+Welcome to Inkade
+空间
+Research
+1
+Projects
+展开或折叠标签列表
+标签
+2
+guide
+1
+inkade
+1
+切换日期与热力图
+2026 年 12 月 12 日 · 星期六
+今天
+新建节点
+
+天台审查 daily-X1 离线验证 OFF-A A-离线笔记 离线必须保留-LOSEME
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KXBHK50DDM7744NCNB41QF","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+200 POST /api/v1/outline-nodes/batch {"documentId":"doc_XYG3Onp0yEwa","operations":[{"op":"update","nodeId":"nod_I6vOwkbKUNdd","contentMarkdown":"天台审查 daily-
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KXBHK50DDM7744NCNB41QF","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+webB http://127.0.0.1:47761/daily
+webAfterNative http://127.0.0.1:47761/daily
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KXCDHY5MPCC9EAYBC08TZ8","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+打开导航菜单|全部分组
+200|今日
+0|逾期
+0|待安排
+200|已派发 ADE
+0|添加筛选条件|清单|看板|日程|显示选项|新建待办 (N)|同步状态：已同步|切换右侧上下文检查器|切换筛选操作符|移除「所属项目」筛选|添加筛选条件|清除|保存为视图|切换完成状态「验收 001 关键凭据和回滚演练」|选择待办「验收 001 关键凭据和回滚演练」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 2 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 2 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 3 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 3 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 4 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 4 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 5 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 5 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 6 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 6 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 7 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 7 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 8 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 8 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 9 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 9 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 10 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 10 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 11 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 11 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 12 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 12 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 13 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 13 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 14 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 14 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 15 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 15 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 16 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 16 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 17 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 17 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 18 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 18 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 19 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 19 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 20 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 20 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|加载更多待办
+center http://127.0.0.1:47761/tasks?project=prj_86odgsfwttPd
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KXDBD023GWMKZQ2MCCHMFQ","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+[]
+[
+  'Personal Knowledge Hub — 工作区菜单',
+  '折叠侧栏',
+  '搜索或运行命令…⌘K',
+  '快速记录',
+  '更多',
+  '置顶文档1',
+  '空间',
+  '新建空间',
+  'Research',
+  '在「Research」中新建文档',
+  '空间操作',
+  'Projects',
+  '在「Projects」中新建文档',
+  '空间操作',
+  '展开或折叠标签列表标签2',
+  'guide1'
+]
+tasks360 http://127.0.0.1:47761/tasks?project=prj_86odgsfwttPd
+taskDetail360 http://127.0.0.1:47761/tasks?project=prj_86odgsfwttPd
+320 [
+  240,
+  240,
+  [ 'RD · 杭州数据中心灾备验', 96, 178, 300, 28 ],
+  [ '未指派', 169, 312, 128, 28 ],
+  [ '委派给 Agent', 179, 312, 113, 28 ],
+  [ '\n', 96, 369, 208, 21 ],
+  [ '添加', 250, 407, 54, 28 ]
+]
+dt320 http://127.0.0.1:47761/tasks?project=prj_86odgsfwttPd
+390 [
+  293,
+  293,
+  [ 'RD · 杭州数据中心灾备验', 113, 175, 300, 28 ],
+  [ '未指派', 186, 309, 128, 28 ],
+  [ '委派给 Agent', 249, 309, 113, 28 ],
+  [ '\n', 113, 366, 260, 21 ],
+  [ '添加', 320, 404, 54, 28 ]
+]
+dt390 http://127.0.0.1:47761/tasks?project=prj_86odgsfwttPd
+430 [
+  323,
+  323,
+  [ '未指派', 196, 309, 128, 28 ],
+  [ '委派给 Agent', 289, 309, 113, 28 ],
+  [ '\n', 123, 366, 290, 21 ],
+  [ '添加', 360, 404, 54, 28 ]
+]
+768 [
+  540,
+  540,
+  [ '\n', 244, 290, 508, 21 ],
+  [ '添加', 702, 378, 50, 24 ],
+  [ '番茄钟 (25m)', 561, 431, 110, 28 ],
+  [ '开始专注', 678, 433, 74, 24 ]
+]
+dt768 http://127.0.0.1:47761/tasks?project=prj_86odgsfwttPd
+http://127.0.0.1:47761/tasks?project=prj_86odgsfwttPd&q=RD-207
+http://127.0.0.1:47761/api/v1/tasks?projectId=prj_86odgsfwttPd&includeCompleted=true&limit=200&offset=0
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KXFY6QTT2V95234V86KYTJ","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+http://127.0.0.1:47761/api/v1/tasks?projectId=prj_86odgsfwttPd&includeCompleted=true&limit=200&offset=0
+待办
+全部分组
+200
+今日
+0
+逾期
+0
+待安排
+200
+已派发 ADE
+0
+筛选
+1
+清单
+看板
+日程
+所属项目
+是
+RD · 杭州数据中心灾备验收与跨团队联合演练
+清除
+保存为视图
+暂无匹配的待办事项
+
+在大纲中输入 /todo 或按 ⌘Enter 创建待办，这里会自动跨全库汇总。
+
+清除筛选
+tasksFilter http://127.0.0.1:47761/tasks?project=prj_86odgsfwttPd&q=RD-207
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KXNB6D06J86T8XCV9T9S1D","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+201 POST /api/v1/attachments undefined
+404 GET /api/v1/documents/doc_01M9KXND7034CM5YXGJA4VQ6NT/related undefined
+404 GET /api/v1/documents/doc_01M9KXND7034CM5YXGJA4VQ6NT/backlinks undefined
+404 GET /api/v1/documents/doc_01M9KXND7034CM5YXGJA4VQ6NT/unlinked-mentions undefined
+404 GET /api/v1/documents/doc_01M9KXND7034CM5YXGJA4VQ6NT/pdf-asset undefined
+404 GET /api/v1/thread-bindings undefined
+404 GET /api/v1/comments undefined
+404 GET /api/v1/documents/doc_01M9KXND7034CM5YXGJA4VQ6NT/revisions undefined
+200 POST /api/v1/sync/push {"clientId":"cli_01M9KXNB6D06J86T8XCV9T9S1D","protocolVersion":2,"mutations":[{"mutationId":"mut_01M9KXND8GSEGY5YYB8TVFM
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KXNB6D06J86T8XCV9T9S1D","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KXNB6D06J86T8XCV9T9S1D","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KXNB6D06J86T8XCV9T9S1D","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+Personal Knowledge Hub
+搜索或运行命令…
+⌘K
+收件箱
+G I
+今日
+G D
+待办
+G K
+知识库
+G L
+项目
+G P
+更多
+置顶文档
+1
+Welcome to Inkade
+空间
+Research
+2
+Projects
+展开或折叠标签列表
+标签
+2
+guide
+1
+inkade
+1
+Research
+/
+春季研讨会 Audit-701
+分享
+添加图标
+添加状态
+春季研讨会 Audit-701
+Research
+添加标签
+1
+属性
+文档附件
+添加附件
+会议纪要.txt
+22 B
+
+纸张厚度 80g。需要审阅。
+
+成功:
+已保存到收件箱
+
+春季研讨会 Audit-701
+
+关闭通知
+article http://127.0.0.1:47761/docs/doc_01M9KXND7034CM5YXGJA4VQ6NT
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KXNZHS3ZP4ARZ35QZV618W","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+收件箱
+0
+收件箱已清空
+
+你已清空所有待分拣的剪藏与快记！按 C 随时记录新灵感，或返回今日大纲继续专注。
+
+记录一条快记
+C
+今日
+inbox701 http://127.0.0.1:47761/inbox
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KXR5NZDQAST5CHS4WW685C","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+[ '纸张厚度 80g。需要审阅。' ]
+articleOff http://127.0.0.1:47761/docs/doc_01M9KXND7034CM5YXGJA4VQ6NT
+B 200 {"document":{"id":"doc_01M9KXND7034CM5YXGJA4VQ6NT","workspaceId":"ws_default","spaceId":"spc_research","kind":"article","visibility":"user","trustTier":"owner_author
+200 POST /api/v1/sync/push {"clientId":"cli_01M9KXR5NZDQAST5CHS4WW685C","protocolVersion":2,"mutations":[{"mutationId":"mut_01M9KXR8SJSCXN1PV3Q70VD
+Push {"protocolVersion":2,"entityTypeManifestHash":"c6b7d6240cb8142ae2ad1f82119b9a686c5ca5b3f56c7eea9620b8c2e6ffd086","serverCurrentSeq":245,"syncEpoch":"evt_01M9KWFJ205SRZCA5MG4B7DNWV","results":[{"mutationId":"mut_01M9KXR8SJSCXN1PV3Q70VD8NS","status":"conflict","
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KXR5NZDQAST5CHS4WW685C","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KXR5NZDQAST5CHS4WW685C","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+articleConflict http://127.0.0.1:47761/docs/doc_01M9KXND7034CM5YXGJA4VQ6NT
+Research
+/
+春季研讨会 Audit-701
+已自动保存
+2
+分享
+1 项冲突
+添加图标
+添加状态
+春季研讨会 Audit-701
+Research
+添加标签
+1
+属性
+文档附件
+添加附件
+会议纪要.txt
+22 B
+
+纸张厚度 80g。需要审阅。 B-决定今天。
+
+反向链接
+2
+Personal Knowledge Hub
+搜索或运行命令…
+⌘K
+收件箱
+G I
+今日
+G D
+待办
+G K
+知识库
+G L
+项目
+G P
+更多
+置顶文档
+1
+Welcome to Inkade
+空间
+Research
+2
+Projects
+展开或折叠标签列表
+标签
+2
+guide
+1
+inkade
+1
+Research
+/
+春季研讨会 Audit-701
+已自动保存
+2
+分享
+1 项冲突
+添加图标
+添加状态
+春季研讨会 Audit-701
+Research
+添加标签
+1
+属性
+文档附件
+添加附件
+会议纪要.txt
+22 B
+
+纸张厚度 80g。需要审阅。 B-决定今天。
+
+反向链接
+2
+drawerConflict http://127.0.0.1:47761/docs/doc_01M9KXND7034CM5YXGJA4VQ6NT
+drawer375 http://127.0.0.1:47761/docs/doc_01M9KXND7034CM5YXGJA4VQ6NT
+打开导航菜单|搜索或运行命令…|切换工作区页面
+春季研讨会 Audit-|1 项冲突|切换右侧上下文检查器|知识库|Research|发现 2 篇相关笔记|批注与讨论|分享|更多文档操作|doc-hero-icon-trigger|doc-hero-status-trigger|切换所属空间||doc-meta-add-tag-btn|展开或收起文档附件 1|doc-meta-props-toggle|添加附件|富文本|反向链接
+2|快速记录|立即同步|解决冲突 (1)|导出逃生包 (.zip)|打开同步设置
+conflictmenu http://127.0.0.1:47761/docs/doc_01M9KXND7034CM5YXGJA4VQ6NT
+resolve375 http://127.0.0.1:47761/docs/doc_01M9KXND7034CM5YXGJA4VQ6NT
+打开导航菜单|搜索或运行命令…|切换工作区页面
+春季研讨会 Audit-|1 项冲突|切换右侧上下文检查器|知识库|Research|发现 2 篇相关笔记|批注与讨论|分享|更多文档操作|doc-hero-icon-trigger|doc-hero-status-trigger|切换所属空间||doc-meta-add-tag-btn|展开或收起文档附件 1|doc-meta-props-toggle|添加附件|富文本|反向链接
+2|快速记录|立即同步|解决冲突 (1)|导出逃生包 (.zip)|打开同步设置|另存为副本 (duplicateOf)|手动合并|采纳服务端版本|保留本地版本|关闭
+resolve320 http://127.0.0.1:47761/docs/doc_01M9KXND7034CM5YXGJA4VQ6NT
+resolveDesktop http://127.0.0.1:47761/docs/doc_01M9KXND7034CM5YXGJA4VQ6NT
+resolve390 http://127.0.0.1:47761/docs/doc_01M9KXND7034CM5YXGJA4VQ6NT
+top [
+  358.6875,
+  [
+    '你的离线草稿v1',
+    '你的离线草稿v1纸张厚度 80g。需要审阅。 A-决定推迟。',
+    '你的离线草稿v1纸张厚度 80g。需要审阅。 A-决定推迟。服务端最新版本v2纸张厚度 80g。需要审阅。 B-决定'
+  ]
+]
+outbox [
+  true,
+  [
+    [ 'client_aliases', 0, false ],
+    [ 'dead_letters', 0, false ],
+    [ 'local_pending_blobs', 0, false ],
+    [ 'merge_review_summaries', 0, false ],
+    [ 'merge_reviews', 0, false ],
+    [ 'outbox_meta', 1, false ],
+    [ 'outbox_mutations', 1, true ],
+    [ 'pending_blob_summaries', 0, false ],
+    [ 'sync_diagnostics_log', 10, false ]
+  ]
+]
+Simulated copy failure [ [ 'delete', 'prior' ], [ 'put', 'document.create' ] ]
+outbox [
+  true,
+  [
+    [ 'client_aliases', 0, false ],
+    [ 'dead_letters', 0, false ],
+    [ 'local_pending_blobs', 0, false ],
+    [ 'merge_review_summaries', 0, false ],
+    [ 'merge_reviews', 0, false ],
+    [ 'outbox_meta', 1, false ],
+    [ 'outbox_mutations', 0, false ],
+    [ 'pending_blob_summaries', 0, false ],
+    [ 'sync_diagnostics_log', 10, false ]
+  ]
+]
+切换工作区页面
+春季研讨会 Audit-701
+Research
+2
+添加图标
+添加状态
+春季研讨会 Audit-701
+Research
+添加标签
+1
+属性
+文档附件
+添加附件
+会议纪要.txt
+22 B
+
+纸张厚度 80g。需要审阅。 B-决定今天。
+
+反向链接
+2
+今日
+收件箱
+知识库
+AI 线程
+错误:
+未知错误
+
+QA receipt: force copy failure QuotaExceededError: QA receipt: force copy failure
+
+关闭通知
+解决同步冲突
+
+当前没有待处理的同步冲突。
+
+关闭
+关闭
+copyFailed http://127.0.0.1:47761/docs/doc_01M9KXND7034CM5YXGJA4VQ6NT
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KXTGP51XVB9KADA9PSP8W0","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+200 POST /api/v1/sync/checksums {"clientId":"cli_01M9KXTGP51XVB9KADA9PSP8W0","clientSyncSeq":245,"syncEpoch":"evt_01M9KWFJ205SRZCA5MG4B7DNWV"}
+outbox [
+  true,
+  [
+    [ 'client_aliases', 0, false ],
+    [ 'dead_letters', 0, false ],
+    [ 'local_pending_blobs', 0, false ],
+    [ 'merge_review_summaries', 0, false ],
+    [ 'merge_reviews', 0, false ],
+    [ 'outbox_meta', 1, false ],
+    [ 'outbox_mutations', 0, false ],
+    [ 'pending_blob_summaries', 0, false ],
+    [ 'sync_diagnostics_log', 11, false ]
+  ]
+]
+切换工作区页面
+春季研讨会 Audit-701
+Research
+2
+添加图标
+添加状态
+春季研讨会 Audit-701
+Research
+添加标签
+1
+属性
+文档附件
+添加附件
+会议纪要.txt
+22 B
+
+纸张厚度 80g。需要审阅。 B-决定今天。
+
+反向链接
+2
+今日
+收件箱
+知识库
+AI 线程
+copyReload http://127.0.0.1:47761/docs/doc_01M9KXND7034CM5YXGJA4VQ6NT
+A in persisted browser data { local: false, session: false, hits: [] }
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KXV9KMMJ0VHDXHCKRPX9A3","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+download 1 inkade-markdown-mirror.zip
+two mirror actions 1 最近镜像时间：2026-12-12T01:28:30.521Z
+mirrorrun http://127.0.0.1:47761/settings/sync
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KY0SND2MVWS5ZZS31X6FS6","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+返回工作区
+Esc|搜索设置项…|四阶明暗外观||工作区外壳布局||品牌强调色||正文节奏||选择界面皮肤||选择图标包||阅读底色（Warm Paper / Sepia）||默认阅读字体||默认阅读字号||默认阅读栏宽||工作台画布宽度|
+返回工作区
+Esc
+个人偏好
+通用
+外观与主题
+行为与侧栏
+账号与当前权限
+知识库结构
+工作区与成员
+内容组织
+空间管理
+标签与模板
+只读分享链接
+AI 与接入
+语义检索与索引
+连接 AI 与采集
+令牌与作用域
+数据与安全
+离线缓存与同步
+存储与导入导出
+安全与审计
+本地工作区状态
+索引覆盖
+4 / 4 篇
+本地占用
+960 B
+活跃令牌
+0 个
+外观与主题
+
+主题模式、品牌强调色、暖纸阅读底色与界面语言
+
+本设备外观
+四阶明暗外观
+
+在纯白、暖象牙柔光、黑曜石与柔雾石板间切换，提升长时阅读舒适度。
+
+跟随系统
+工作区外壳布局
+
+选择悬浮纸卡工作室或传统无框平铺布局（桌面端生效）。
+
+经典平铺
+品牌强调色
+
+用于主按钮、焦点环、导航高亮与双链微染的克制色调。
+
+石墨纯素 Mono
+正文节奏
+
+调节正文字号行距节奏，并可在减弱动画时切换为低干扰微脉冲呼吸。
+
+标准
+界面皮肤（Control UI Skin）
+
+切换 Control UI 组件的视觉皮肤，与表面主题、强调色独立组合；悬浮或键盘切换选项可实时预览，点击确认生效。
+
+Inkade
+图标包（Icon Pack）
+自动：Solar
+[]
+[ '跟随系统', '亮色', '柔光亮色', '深色', '柔光深色' ]
+TimeoutError: locator.click: Timeout 3000ms exceeded.
+Call log:
+  - waiting for locator('[role=option]').filter({ hasText: /黑曜石/ }).first()
+
+200 PATCH /api/v1/preferences {"appearance":{"themePreference":"dark","surfaceTheme":"dark"}}
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KY0SND2MVWS5ZZS31X6FS6","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KY1MTME108R97F3J48D95W","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+commanddark http://127.0.0.1:47761/library
+compactDark http://127.0.0.1:47761/library
+打开导航菜单|搜索或运行命令…|切换工作区页面
+知识库|同步状态：已同步|切换右侧上下文检查器|library-surface-documents|library-surface-highlights|添加筛选条件|列表|卡片墙|属性表|看板|显示选项 (⇧V)|更多操作|返回列表|Research|目录 TOC|发现 3 篇相关笔记|批注与讨论|分享|更多文档操作|doc-hero-icon-trigger|doc-hero-status-trigger|切换所属空间||guide|移除标签 guide|inkade|移除标签 inkade|doc-meta-add-tag-btn|doc-meta-props-toggle|富文本|Daily · Today|反向链接
+3|快速记录|文档|待办|今日|保存到收件箱|关闭|无标题文档…|想法 / 笔记|存入空间|形态|模板|添加标签|添加链接|添加附件|语音记录|更多操作|创建后继续||取消|创建|更多创建方式
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KY4W1EZWBDE5ZCMXHF1GJM","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+Personal Knowledge Hub — 工作区菜单|折叠侧栏|搜索或运行命令…
+⌘K|快速记录|sidebar-more-nav-trigger|置顶文档
+1|空间|新建空间|Research|Projects|展开或折叠标签列表
+标签
+3|guide
+1|inkade
+1|triage-036
+1|个人偏好|帮助与快捷键|全部分组
+200|今日
+0|逾期
+0|待安排
+200|已派发 ADE
+0|添加筛选条件|清单|看板|日程|显示选项|新建待办 (N)|同步状态：已同步|切换右侧上下文检查器|切换筛选操作符|移除「所属项目」筛选|添加筛选条件|清除|保存为视图|切换完成状态「验收 001 关键凭据和回滚演练」|选择待办「验收 001 关键凭据和回滚演练」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 2 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 2 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 3 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 3 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 4 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 4 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 5 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 5 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 6 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 6 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 7 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 7 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 8 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 8 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 9 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 9 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 10 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 10 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 11 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 11 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 12 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 12 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 13 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 13 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 14 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 14 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 15 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 15 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 16 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 16 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 17 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 17 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 18 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 18 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 19 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 19 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 20 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 20 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 21 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 21 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|切换完成状态「演练验收 22 · 核对归档数据与导出记录，附检查清单及复核人签字」|选择待办「演练验收 22 · 核对归档数据与导出记录，附检查清单及复核人签字」|安排日程|查看与编辑待办详情|加载更多待办|按条件筛选…|状态|工作流状态|优先级|所属项目
+1|空间|标签
+[ '按条件筛选…' ]
+Priority update 200 p1
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KY5J3PJ1QXFEGHZZYMTCFF","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+归档数据与导出记录，附检查清单及复核人签字
+
+Todo
+随时
+安排日程
+
+RD-20演练验收 20 · 核对归档数据与导出记录，附检查清单及复核人签字
+
+Todo
+随时
+安排日程
+已加载 200 / 207 条待办，仍有更多结果
+加载更多待办
+优先级
+是
+不是
+P1 紧急
+0
+P2 高
+0
+P3 中
+0
+P4 低
+0
+无优先级
+200
+p1click http://127.0.0.1:47761/tasks?project=prj_86odgsfwttPd
+待办
+全部分组
+200
+今日
+0
+逾期
+0
+待安排
+200
+已派发 ADE
+0
+筛选
+2
+清单
+看板
+日程
+所属项目
+是
+RD · 杭州数据中心灾备验收与跨团队联合演练
+优先级
+是
+P1 紧急
+清除
+保存为视图
+暂无匹配的待办事项
+
+在大纲中输入 /todo 或按 ⌘Enter 创建待办，这里会自动跨全库汇总。
+
+清除筛选
+loadMore 0
+p1empty http://127.0.0.1:47761/tasks?project=prj_86odgsfwttPd&priority=p1&filter=W3siZGltSWQiOiJwcm9qZWN0Iiwib3BlcmF0b3IiOiJpcyIsInZhbHVlcyI6WyJwcmpfODZvZGdzZnd0dFBkIl19LHsiZGltSWQiOiJwcmlvcml0eSIsIm9wZXJhdG9yIjoiaXMiLCJ2YWx1ZXMiOlsicDEiXX1d
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KY6KHMCGXYZC997T7QPHC9","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+p1present http://127.0.0.1:47761/tasks?project=prj_86odgsfwttPd&priority=p1&filter=W3siZGltSWQiOiJwcm9qZWN0Iiwib3BlcmF0b3IiOiJpcyIsInZhbHVlcyI6WyJwcmpfODZvZGdzZnd0dFBkIl19LHsiZGltSWQiOiJwcmlvcml0eSIsIm9wZXJhdG9yIjoiaXMiLCJ2YWx1ZXMiOlsicDEiXX1d
+same filter URL? true
+待办
+全部分组
+207
+今日
+0
+逾期
+0
+待安排
+207
+已派发 ADE
+0
+筛选
+2
+清单
+看板
+日程
+所属项目
+是
+RD · 杭州数据中心灾备验收与跨团队联合演练
+优先级
+是
+P1 紧急
+清除
+保存为视图
+随时待办
+1
+
+RD-207演练验收 207 · 核对归档数据与导出记录，附检查清单及复核人签字
+
+Todo
+P1
+随时
+安排日程
+添加待办
+drawer [
+  293,
+  293,
+  [
+    [ 'RD · 杭州数据中心灾备验收', 113, 178, 414, 206 ],
+    [ '委派给 Agent', 249, 312, 363, 340 ]
+  ]
+]
+p1drawer http://127.0.0.1:47761/tasks?project=prj_86odgsfwttPd&priority=p1&filter=W3siZGltSWQiOiJwcm9qZWN0Iiwib3BlcmF0b3IiOiJpcyIsInZhbHVlcyI6WyJwcmpfODZvZGdzZnd0dFBkIl19LHsiZGltSWQiOiJwcmlvcml0eSIsIm9wZXJhdG9yIjoiaXMiLCJ2YWx1ZXMiOlsicDEiXX1d
+[
+  [ '未指派', 186.5, 314.5, 312, 340, '委派给 Agent' ],
+  [ '委派给 Agent', 249.515625, 363, 312, 340, '委派给 Agent' ]
+]
+PM [ [ 44, 44, 73 ], [ 21, 42, 369 ] ]
+wrap320 http://127.0.0.1:47761/tasks?project=prj_86odgsfwttPd&priority=p1&filter=W3siZGltSWQiOiJwcm9qZWN0Iiwib3BlcmF0b3IiOiJpcyIsInZhbHVlcyI6WyJwcmpfODZvZGdzZnd0dFBkIl19LHsiZGltSWQiOiJwcmlvcml0eSIsIm9wZXJhdG9yIjoiaXMiLCJ2YWx1ZXMiOlsicDEiXX1d
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KY93VG92F7SVKWEMHZJ7CZ","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+201 POST /api/v1/attachments undefined
+404 GET /api/v1/documents/doc_01M9KY9632635BAK9ZY3CYCSKX/related undefined
+404 GET /api/v1/documents/doc_01M9KY9632635BAK9ZY3CYCSKX/backlinks undefined
+404 GET /api/v1/documents/doc_01M9KY9632635BAK9ZY3CYCSKX/unlinked-mentions undefined
+404 GET /api/v1/documents/doc_01M9KY9632635BAK9ZY3CYCSKX/pdf-asset undefined
+404 GET /api/v1/thread-bindings undefined
+404 GET /api/v1/comments undefined
+404 GET /api/v1/documents/doc_01M9KY9632635BAK9ZY3CYCSKX/revisions undefined
+200 POST /api/v1/sync/push {"clientId":"cli_01M9KY93VG92F7SVKWEMHZJ7CZ","protocolVersion":2,"mutations":[{"mutationId":"mut_01M9KY964AN1Q04DFPPGM1J
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KY93VG92F7SVKWEMHZJ7CZ","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KY93VG92F7SVKWEMHZJ7CZ","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KY93VG92F7SVKWEMHZJ7CZ","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+receipt http://127.0.0.1:47761/docs/doc_01M9KY9632635BAK9ZY3CYCSKX
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KY9780GPHKMJHZ2TV52R51","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+down ZIP 归档
+
+包含所有未删除文档的 Markdown 源码、Frontmatter 元数据与附件文件。
+
+导出全库 Markdown ZIP
+批量导入中心
+
+支持从 Obsidian Vault、Notion Export、Word (.docx)、Readwise/书签与 HTML 批量迁入 Inkade；支持预览与整批无损回滚。
+
+导入外部数据…
+本地到远程迁移向导
+
+将桌面端本地单机知识库无损迁移或合并到自部署 Inkade 服务器。
+
+迁移策略
+迁移到空白远程工作区
+合并到已有远程工作区
+
+要求目标远程工作区暂无用户文档，原样保留空间、文档与附件关系。
+
+开始迁移
+1
+inkade-workspace-2026-12-12.zip
+zipSuccess http://127.0.0.1:47761/settings/storage-data
+attachment results http://127.0.0.1:47761/assets/attachments-artifacts-C-MkawES.js import{a as f,q as u,b as I}from"./vendor-tanstack-1sJB8WQX.js";import{u as q,d as y,e as O,aa a
+attachment results http://127.0.0.1:47761/api/v1/attachments?orphanOnly=true {"attachments":[{"id":"att_GcHPq9pQHZfG","workspaceId":"ws_default","mimeType":"text/plain","byt
+attachment results http://127.0.0.1:47761/api/v1/attachments {"attachments":[{"id":"att_GcHPq9pQHZfG","workspaceId":"ws_default","mimeType":"text/plain","byt
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KYAK31ADPKNARFG6Y50QNV","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+attachment results http://127.0.0.1:47761/api/v1/attachments?orphanOnly=true {"attachments":[{"id":"att_GcHPq9pQHZfG","workspaceId":"ws_default","mimeType":"text/plain","byt
+attachment results http://127.0.0.1:47761/api/v1/attachments {"attachments":[{"id":"att_GcHPq9pQHZfG","workspaceId":"ws_default","mimeType":"text/plain","byt
+返回工作区
+Esc
+个人偏好
+通用
+外观与主题
+行为与侧栏
+账号与当前权限
+知识库结构
+工作区与成员
+内容组织
+空间管理
+标签与模板
+只读分享链接
+AI 与接入
+语义检索与索引
+连接 AI 与采集
+令牌与作用域
+数据与安全
+离线缓存与同步
+存储与导入导出
+安全与审计
+本地工作区状态
+索引覆盖
+4 / 5 篇
+本地占用
+1.0 KB
+活跃令牌
+0 个
+存储与导入导出
+
+附件配额、孤儿清理、全库 ZIP 导入导出与本地迁移向导。
+
+工作区存储分桶明细
+
+实时统计工作区中文章、大纲、网页剪藏与本地附件的空间占比。
+
+已使用 1.0 KB / 1.07 GB
+文章
+876 B · 86%
+大纲
+101 B · 9.9%
+网页剪藏
+0 B · 0%
+附件
+42 B · 4.1%
+全部附件
+2
+占用空间
+42 B
+孤儿附件
+2(42 B)
+清理孤儿附件
+
+永久删除未绑定任何文档的 2 个孤儿附件（可释放 42 B）。
+
+清理孤儿附件
+媒体附件概览
+2
+全部 (2)
+仅孤儿 (2)
+文件名	MIME 类型	大小	归属状态	创建时间
+ORIGINAL-702.txt	text/plain	20 B	孤
+wrong-orphans http://127.0.0.1:47761/settings/storage-data
+200 POST /api/v1/attachments/cleanup-orphans undefined
+attachment results http://127.0.0.1:47761/api/v1/attachments/cleanup-orphans {"deletedCount":0,"freedBytes":0,"deletedIds":[]}
+attachment results http://127.0.0.1:47761/api/v1/attachments {"attachments":[{"id":"att_GcHPq9pQHZfG","workspaceId":"ws_default","mimeType":"text/plain","byt
+attachment results http://127.0.0.1:47761/api/v1/attachments?orphanOnly=true {"attachments":[{"id":"att_GcHPq9pQHZfG","workspaceId":"ws_default","mimeType":"text/plain","byt
+返回工作区
+Esc
+个人偏好
+通用
+外观与主题
+行为与侧栏
+账号与当前权限
+知识库结构
+工作区与成员
+内容组织
+空间管理
+标签与模板
+只读分享链接
+AI 与接入
+语义检索与索引
+连接 AI 与采集
+令牌与作用域
+数据与安全
+离线缓存与同步
+存储与导入导出
+安全与审计
+本地工作区状态
+索引覆盖
+4 / 5 篇
+本地占用
+1.0 KB
+活跃令牌
+0 个
+存储与导入导出
+
+附件配额、孤儿清理、全库 ZIP 导入导出与本地迁移向导。
+
+工作区存储分桶明细
+
+实时统计工作区中文章、大纲、网页剪藏与本地附件的空间占比。
+
+已使用 1.0 KB / 1.07 GB
+文章
+876 B · 86%
+大纲
+101 B · 9.9%
+网页剪藏
+0 B · 0%
+附件
+42 B · 4.1%
+全部附件
+2
+占用空间
+42 B
+孤儿附件
+2(42 B)
+清理孤儿附件
+
+永久删除未绑定任何文档的 2 个孤儿附件（可释放 42 B）。
+
+清理孤儿附件
+媒体附件概览
+2
+全部 (2)
+仅孤儿 (2)
+文件名	MIME 类型	大小	归属状态	创建时间
+ORIGINAL-702.txt	text/plain	20 B	孤
+cleaned http://127.0.0.1:47761/settings/storage-data
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KYBZRRYGS9GR3VMXX7WX5H","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+201 POST /api/v1/attachments undefined
+inFlight http://127.0.0.1:47761/library
+clean during upload { deletedCount: 1, freedBytes: 19, deletedIds: [ 'att_DuRyIpAU-8dS' ] }
+404 GET /api/v1/documents/doc_01M9KYC3KYGF7TX5S1K4DN6B1H/related undefined
+404 GET /api/v1/documents/doc_01M9KYC3KYGF7TX5S1K4DN6B1H/backlinks undefined
+404 GET /api/v1/documents/doc_01M9KYC3KYGF7TX5S1K4DN6B1H/unlinked-mentions undefined
+404 GET /api/v1/documents/doc_01M9KYC3KYGF7TX5S1K4DN6B1H/pdf-asset undefined
+404 GET /api/v1/thread-bindings undefined
+404 GET /api/v1/comments undefined
+404 GET /api/v1/documents/doc_01M9KYC3KYGF7TX5S1K4DN6B1H/revisions undefined
+200 POST /api/v1/sync/push {"clientId":"cli_01M9KYBZRRYGS9GR3VMXX7WX5H","protocolVersion":2,"mutations":[{"mutationId":"mut_01M9KYC3NA2SSAMVB9XJS9K
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KYBZRRYGS9GR3VMXX7WX5H","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KYBZRRYGS9GR3VMXX7WX5H","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KYBZRRYGS9GR3VMXX7WX5H","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+Research
+/
+多端并发快记 703
+分享
+1 项死信
+添加图标
+添加状态
+多端并发快记 703
+添加标签 / 属性
+Research
+添加标签
+属性
+
+这条内容只能提交一次。
+
+成功:
+已保存到收件箱
+
+多端并发快记 703
+
+关闭通知
+commitError http://127.0.0.1:47761/docs/doc_01M9KYC3KYGF7TX5S1K4DN6B1H
+dead letter [
+  [
+    'dead_letters',
+    '[{"mutationId":"mut_01M9KYC3P3P52TWTRG4E0BSR3M","clientId":"cli_01M9KYBZRRYGS9GR3VMXX7WX5H","clientSeq":8,"partitionKey":"document:doc_01M9KYC3KYGF7TX5S1K4DN6B1H:att:att_DuRyIpAU-8dS","dependsOn":["mut_01M9KYC3NA2SSAMVB9XJS9KR1F"],"op":{"kind":"attachment.bind_entity","entityId":"eat_01M9KYC3NX3PVAPWEVZ614VNER","attachmentId":"att_DuRyIpAU-8dS","targetType":"document","targetId":"doc_01M9KYC3KYGF7TX5S1K4DN6B1H","role":"inline"},"errorCode":"NOT_FOUND","errorMessage":"Attachment \\"att_DuRyIpAU-8dS\\" not found","failedAt":"2026-12-12T01:37:40.168Z","retryable":false}]'
+  ]
+]
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KYEBZETBGT7J8ADWTPEH8P","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+Research
+/
+多端并发快记 703
+分享
+1 项死信
+添加图标
+添加状态
+多端并发快记 703
+添加标签 / 属性
+Research
+添加标签
+属性
+
+这条内容只能提交一次。
+deadReload http://127.0.0.1:47761/docs/doc_01M9KYC3KYGF7TX5S1K4DN6B1H
+200 POST /api/v1/sync/pull {"clientId":"cli_01M9KYEDCP5AHH93QYDQJ414YK","minProtocolVersion":2,"maxProtocolVersion":2,"mode":"delta","lastSyncSeq":
+mirror downloadable files 1
+actualMirror http://127.0.0.1:47761/settings/sync
