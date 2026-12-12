@@ -16,6 +16,7 @@ import {
   type ProjectScopeRuleMatchType,
   type TokenPermission,
 } from "./common.ts";
+import { contentTrustTierSchema, type ContentTrustTier } from "./trust.ts";
 
 export const tokenScopeSchema = z.object({
   permission: tokenPermissionSchema,
@@ -23,9 +24,10 @@ export const tokenScopeSchema = z.object({
   includeDescendants: z.boolean().default(true),
   tagAllowlist: z.array(z.string().min(1)).optional(),
   allowedEntityTypes: z.array(entityTypePatternSchema).optional(),
+  allowedTrustTiers: z.array(contentTrustTierSchema).min(1).max(5).optional(),
   denyHardDelete: z.boolean().default(true),
   allowGovernanceMutation: z.boolean().optional(),
-});
+}).strict();
 export type TokenScope = z.infer<typeof tokenScopeSchema>;
 export type TokenScopeInput = z.input<typeof tokenScopeSchema>;
 
@@ -35,6 +37,7 @@ export const TOKEN_SCOPE_FIELDS = [
   "includeDescendants",
   "tagAllowlist",
   "allowedEntityTypes",
+  "allowedTrustTiers",
   "denyHardDelete",
   "allowGovernanceMutation",
 ] as const;
@@ -55,6 +58,7 @@ export interface ScopeTarget {
   readonly entitySubtype?: string | null | undefined;
   readonly spaceId: SpaceId | null;
   readonly tags?: readonly string[] | undefined;
+  readonly trustTier?: ContentTrustTier | undefined;
 }
 
 export interface ScopeDecision {
@@ -68,6 +72,7 @@ export interface ScopeEffectiveSummary {
   readonly includeDescendants: boolean;
   readonly tagAllowlist: readonly string[] | null;
   readonly allowedEntityTypes: readonly EntityTypePattern[] | null;
+  readonly allowedTrustTiers: readonly ContentTrustTier[] | null;
   readonly denyHardDelete: boolean;
   readonly allowGovernanceMutation?: boolean | undefined;
 }
@@ -104,7 +109,7 @@ export const createApiTokenInputSchema = z.object({
   name: z.string().trim().min(1).max(120),
   scope: tokenScopeSchema,
   expiresAt: isoTimestampSchema.nullable().optional(),
-});
+}).strict();
 export type CreateApiTokenInput = z.input<typeof createApiTokenInputSchema>;
 export type ParsedCreateApiTokenInput = z.infer<typeof createApiTokenInputSchema>;
 
@@ -112,7 +117,7 @@ export const updateApiTokenInputSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   scope: tokenScopeSchema.optional(),
   expiresAt: isoTimestampSchema.nullable().optional(),
-});
+}).strict();
 export type UpdateApiTokenInput = z.input<typeof updateApiTokenInputSchema>;
 export type ParsedUpdateApiTokenInput = z.infer<typeof updateApiTokenInputSchema>;
 

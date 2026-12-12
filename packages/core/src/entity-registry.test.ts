@@ -127,6 +127,7 @@ describe("@inkade/core EntityRegistry, protocol-lite & V2 foundation contracts",
       "includeDescendants",
       "tagAllowlist",
       "allowedEntityTypes",
+      "allowedTrustTiers",
       "denyHardDelete",
       "allowGovernanceMutation",
     ]);

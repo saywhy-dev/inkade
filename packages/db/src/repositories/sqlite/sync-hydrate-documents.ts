@@ -10,6 +10,7 @@ import {
   jsonRecordSchema,
   parseJsonWithSchema,
   pdfAnnotationArraySchema,
+  type ContentTrustTier,
   type DocumentRecord,
   type DocumentTriageState,
   type EntityRef,
@@ -45,7 +46,7 @@ import {
   type SyncHydrateContext,
   type SyncSeqMap,
 } from "./sync-hydrate-core.ts";
-import { isDocAllowedByScope, isEntitySpaceAllowed, isEntityTypeAllowed } from "./sync-hydrate-scope.ts";
+import { isDocAllowedByScope, isEntitySpaceAllowed, isEntityTypeAllowed, isTrustTierAllowed } from "./sync-hydrate-scope.ts";
 
 function mapSyncDocumentRow(
   row: typeof documents.$inferSelect,
@@ -207,6 +208,12 @@ export function hydrateEntityCommentEntities(hydrate: SyncHydrateContext, cmtMap
     (r) => ({ entityType: r.targetType, entityId: r.targetId }),
     (r) => r.anchorKind,
     mapEntityCommentRow,
+  ).filter((item) =>
+    isTrustTierAllowed(
+      "entity_comment",
+      (item.data as { readonly trustTier?: ContentTrustTier }).trustTier,
+      hydrate.scope,
+    ),
   );
 }
 

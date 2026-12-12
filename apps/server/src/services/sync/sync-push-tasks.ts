@@ -16,6 +16,7 @@ import type { Principal } from "../../types.ts";
 import {
   assertNonEmptyWritePrincipal,
   assertScope,
+  assertTrustTierAllowedForWrite,
   getAllWorkspaceSpaces,
   hasScopeAccess,
   loadAuthorizedProject,
@@ -147,7 +148,7 @@ async function handleTaskCreate(
     getAllWorkspaceSpaces(deps.spaceRepo, wsId),
   ]);
   if (existing && existing.trashedAt === null) {
-    if (!hasScopeAccess(principal.scope, "write", { entityType: "task", spaceId: existing.spaceId, tags: existing.tags }, allSpaces)) {
+    if (!hasScopeAccess(principal.scope, "write", { entityType: "task", spaceId: existing.spaceId, tags: existing.tags, trustTier: existing.trustTier }, allSpaces)) {
       throw new InkadeError("CONFLICT", `Task ID "${op.entityId}" conflicts with existing task`);
     }
     return {
@@ -174,13 +175,15 @@ async function handleTaskCreate(
   const statusId = await resolveTaskCreateStatusId(deps, principal, allSpaces, parsed.spaceId, parsed.projectId ?? null, parsed.statusId);
 
   const alloc = await deps.taskRepo.allocateTaskSequence(wsId, parsed.projectId ?? null);
+  const taskTrustTier = resolveTaskAuthorTrustTier(principal);
+  assertTrustTierAllowedForWrite(principal.scope, "task", taskTrustTier);
   const created = await deps.taskRepo.createTask(wsId, parsed, {
     id: op.entityId,
     sequenceNumber: alloc.sequenceNumber,
     taskKey: alloc.taskKey,
     ...(statusId ? { statusId } : {}),
     reporterId: resolveReporterId(principal),
-    trustTier: resolveTaskAuthorTrustTier(principal),
+    trustTier: taskTrustTier,
   });
   return {
     status: "applied",

@@ -263,7 +263,7 @@ async function collectTaskCandidates(ctx: PackCollectContext): Promise<void> {
     const key = formatContextPackEntityKey(ref);
     if (ctx.seenKeys.has(key)) continue;
     if (ctx.savedViewKeys !== null && !ctx.savedViewKeys.has(key)) continue;
-    if (!evaluateScopeAccess(ctx.principal.scope, "read", { entityType: "task", spaceId: task.spaceId, tags: task.tags }, ctx.allSpaces).allowed) {
+    if (!evaluateScopeAccess(ctx.principal.scope, "read", { entityType: "task", spaceId: task.spaceId, tags: task.tags, trustTier: task.trustTier }, ctx.allSpaces).allowed) {
       continue;
     }
     ctx.seenKeys.add(key);

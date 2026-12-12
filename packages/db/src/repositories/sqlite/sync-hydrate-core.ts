@@ -18,6 +18,7 @@ import {
   isEntitySpaceAllowed,
   isEntityTypeAllowed,
   isTagsAllowed,
+  isTrustTierAllowed,
   loadAllowedDocMetaMap,
   type AllowedDocMetaMap,
   type ScopedDocumentMetaRow,
@@ -55,7 +56,7 @@ function loadScopedDocumentRows(
 ): readonly ScopedDocumentMetaRow[] {
   return chunkIdsForInArray(ids).flatMap((chunk) =>
     ctx.db
-      .select({ id: documents.id, spaceId: documents.spaceId, kind: documents.kind, visibility: documents.visibility, trashedAt: documents.trashedAt })
+      .select({ id: documents.id, spaceId: documents.spaceId, kind: documents.kind, visibility: documents.visibility, trashedAt: documents.trashedAt, trustTier: documents.trustTier })
       .from(documents)
       .where(and(eq(documents.workspaceId, workspaceId), inArray(documents.id, chunk)))
       .all(),
@@ -95,14 +96,14 @@ export function loadAllowedTargetRoots(
   if (taskIds.length > 0) {
     const rows = loadRowsByIds(taskIds, (chunk) =>
       hydrate.ctx.db
-        .select({ id: tasks.id, spaceId: tasks.spaceId, trashedAt: tasks.trashedAt })
+        .select({ id: tasks.id, spaceId: tasks.spaceId, trashedAt: tasks.trashedAt, trustTier: tasks.trustTier })
         .from(tasks)
         .where(and(eq(tasks.workspaceId, hydrate.workspaceId), inArray(tasks.id, chunk)))
         .all(),
     );
     const taskTags = hydrate.scope.tagAllowlist !== undefined ? loadTagsForEntitiesSync(hydrate.ctx.db, hydrate.workspaceId, "task", taskIds) : new Map<string, readonly string[]>();
     for (const row of rows) {
-      if (row.trashedAt === null && isEntitySpaceAllowed(row.spaceId, hydrate.scope) && isTagsAllowed(taskTags.get(row.id) ?? [], hydrate.scope)) {
+      if (row.trashedAt === null && isEntitySpaceAllowed(row.spaceId, hydrate.scope) && isTagsAllowed(taskTags.get(row.id) ?? [], hydrate.scope) && isTrustTierAllowed("task", row.trustTier, hydrate.scope)) {
         allowed.set(`task:${row.id}`, { spaceId: asSpaceId(row.spaceId), scopeRootType: "task", scopeRootId: row.id });
       }
     }

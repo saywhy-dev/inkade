@@ -30,7 +30,8 @@ Create a token under **Settings → API Tokens** (or `POST /api/v1/tokens`) spec
 - `spaceIds`: allowed workspace spaces (with optional `includeDescendants`; `[]` fails closed)
 - `tagAllowlist`: required tags for visibility/mutation (`[]` fails closed)
 - `allowedEntityTypes`: optional array of `EntityTypePattern` values — any of the 26 `CORE_ENTITY_TYPES` (e.g. `"document"`, `"task"`, `"project"`, `"entity_comment"`, `"entity_link"`), `"*"`, or `"custom:*"` (`[]` fails closed across all tools and endpoints)
-- `allowedTrustTiers`: optional trust-tier filter (`"owner_authored" | "agent_authored" | "external_clip" | "external_ingest" | "collaborator_input"`) for indirect prompt-injection isolation (`ContextPack` defaults to `["owner_authored", "agent_authored"]`)
+- `allowedTrustTiers`: optional array of `ContentTrustTier` values (`"owner_authored" | "agent_authored" | "external_clip" | "external_ingest" | "collaborator_input"`) for indirect prompt-injection isolation (`ContextPack` defaults to `["owner_authored", "agent_authored"]`). It is a first-class `TokenScope` field, is persisted with the token, returned by `GET /api/v1/whoami` and effective-scope readback, and is part of `computeScopeHash`. Unknown authorization keys are rejected with `400 VALIDATION_ERROR` (schemas are `.strict()`); `allowedTrustTiers: []` is rejected rather than treated as unrestricted. A narrowed trust tier set changes `scopeHash`, forcing Sync V2 CVR reconciliation instead of reusing an older cursor/cache.
+- The trust allowlist is enforced for `document`, `outline_node` (inherits its document), `task`, `entity_comment`, and their derived `search_fts` / `entity_chunks` entries across REST, `/mcp`, `/events`, Sync V2 pull/checksums/push, FTS5, and vector retrieval. Tool-level trust filters only narrow the token scope, never widen it.
 - `permission`: `"read" | "append" | "write" | "admin"`
 - `denyHardDelete`: forbid permanent entity/node deletion
 

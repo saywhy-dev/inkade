@@ -1047,6 +1047,7 @@ CREATE TABLE `sync_entity_checksums` (
 	`space_id` text,
 	`entity_subtype` text,
 	`visibility` text,
+	`trust_tier` text,
 	`bucket` integer NOT NULL,
 	`entity_seq` integer NOT NULL,
 	`hash_hi` integer NOT NULL,

@@ -182,7 +182,7 @@ export class ClipperService {
       evaluateScopeAccess(
         principal.scope,
         "read",
-        { entityType: "document", spaceId: candidate.spaceId, tags: candidate.tags },
+        { entityType: "document", spaceId: candidate.spaceId, tags: candidate.tags, trustTier: candidate.trustTier },
         allSpaces,
       ).allowed
         ? candidate

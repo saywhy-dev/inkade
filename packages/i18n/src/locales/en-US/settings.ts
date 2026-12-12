@@ -856,6 +856,7 @@ export const enUSSettings = {
     withChildren: "incl. descendants",
     kinds: "only {{kinds}}",
     tags: "tags {{tags}}",
+    trustTiers: "trust {{tiers}}",
   },
   scope: {
     permissionLevel: "Permission Level",
@@ -867,6 +868,10 @@ export const enUSSettings = {
     noSpaces: "No spaces available.",
     expandSpaceAria: "Expand space",
     collapseSpaceAria: "Collapse space",
+    allowedTrustTiers: "Allowed Content Trust Tiers",
+    allowedTrustTiersDesc: "Restricts documents, tasks, comments and their derived search/vector chunks to these trust tiers. Leave unset to allow all; an explicit empty set is rejected.",
+    allTrustTiers: "All trust tiers",
+    trustTiersBadge: "trust: {{tiers}}",
     allowedEntityTypes: "Allowed Entity Types",
     allEntityTypes: "All entity types",
     customWildcardEntityType: "Custom (custom:*)",

@@ -1,5 +1,6 @@
 import type {
   ActorType,
+  ContentTrustTier,
   DocumentId,
   DocumentKind,
   EntityRef,
@@ -27,6 +28,7 @@ export interface EntityDocumentRef {
   readonly spaceId: SpaceId;
   readonly kind: DocumentKind;
   readonly tags: readonly string[];
+  readonly trustTier?: ContentTrustTier | undefined;
 }
 
 /** Generic entity identity for task/project/comment/custom entity SSE events. */
@@ -36,6 +38,7 @@ export interface EntityScopeRef {
   readonly spaceId: SpaceId | null;
   readonly entitySubtype?: string | null | undefined;
   readonly tags?: readonly string[] | undefined;
+  readonly trustTier?: ContentTrustTier | undefined;
 }
 
 /** The two principal fields an envelope needs; lets a caller override the actor type. */
@@ -90,6 +93,7 @@ export function entityChanged(
     entityType: ref.entityType,
     entityId: ref.id,
     ...(ref.tags !== undefined ? { tags: ref.tags } : {}),
+    ...(ref.trustTier !== undefined ? { trustTier: ref.trustTier } : {}),
     actorType: actor.actorType,
     payload: {
       ...toPayload(change),
@@ -119,6 +123,7 @@ export function documentEntityChanged(
     documentId: doc.id,
     documentKind: doc.kind,
     tags: doc.tags,
+    ...(doc.trustTier !== undefined ? { trustTier: doc.trustTier } : {}),
     actorType: actor.actorType,
     payload: toPayload(change),
   };

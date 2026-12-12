@@ -1,5 +1,6 @@
 import {
   intersectEntityTypePatterns,
+  type ContentTrustTier,
   type SearchHit,
   type SearchQueryInput,
 } from "@inkade/core";
@@ -48,6 +49,14 @@ export class SearchService {
       return [];
     }
 
+    const effectiveTrustTiers = this.intersectTrustTiers(
+      scopeFilter.allowedTrustTiers,
+      input.allowedTrustTiers,
+    );
+    if (effectiveTrustTiers !== undefined && effectiveTrustTiers.length === 0) {
+      return [];
+    }
+
     return this.searchFtsRepo.searchFts(principal.workspaceId, input.q, {
       spaceIds: searchSpaceIds,
       projectId: input.projectId,
@@ -56,7 +65,18 @@ export class SearchService {
       entitySubtype: input.kind,
       tag: input.tag,
       tagAllowlist: scopeFilter.tagAllowlist,
+      ...(effectiveTrustTiers !== undefined ? { allowedTrustTiers: effectiveTrustTiers } : {}),
       limit: input.limit ?? 25,
     });
+  }
+
+  private intersectTrustTiers(
+    scopeTiers: readonly ContentTrustTier[] | undefined,
+    inputTiers: readonly ContentTrustTier[] | undefined,
+  ): ContentTrustTier[] | undefined {
+    if (scopeTiers === undefined) return inputTiers ? [...inputTiers] : undefined;
+    if (inputTiers === undefined) return [...scopeTiers];
+    const inputSet = new Set(inputTiers);
+    return scopeTiers.filter((tier) => inputSet.has(tier));
   }
 }

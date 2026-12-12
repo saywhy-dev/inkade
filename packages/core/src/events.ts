@@ -19,6 +19,7 @@ import type {
 import type {
   ActorType,
   BriefingTargetConfig,
+  ContentTrustTier,
   DocumentKind,
   EntityRef,
   EntityType,
@@ -161,6 +162,7 @@ export interface InkadeEventEnvelopeBase {
   readonly documentId?: DocumentId | undefined;
   readonly documentKind?: DocumentKind | undefined;
   readonly tags?: readonly string[] | undefined;
+  readonly trustTier?: ContentTrustTier | undefined;
   readonly actorType: ActorType;
   readonly timestamp: string;
 }

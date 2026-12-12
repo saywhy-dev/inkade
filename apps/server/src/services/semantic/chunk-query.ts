@@ -105,7 +105,7 @@ export async function executeSqlPushdownChunkSearch(params: {
           entityIds: explicitIds,
           spaceIds: scope.searchSpaceIds,
           allowedEntityTypes: scope.allowedEntityTypes,
-          allowedTrustTiers: input.allowedTrustTiers,
+          allowedTrustTiers: scope.effectiveTrustTiers,
           tagAllowlist: scope.tagAllowlist,
           includeSystem: false,
         })

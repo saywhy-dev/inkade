@@ -2,10 +2,13 @@ import {
   CORE_ENTITY_TYPES,
   evaluateScopeAccess,
   type ApiTokenId,
+  type ContentTrustTier,
   type EntityType,
   type InkadeEntityKind,
   type InkadeEvent,
   type Space,
+  type SpaceId,
+  type ScopeTarget,
   type TokenScope,
   type UserId,
 } from "@inkade/core";
@@ -53,6 +56,25 @@ function resolveCustomSubtype(envelope: InkadeEvent): string | undefined {
   }
   const sub = envelope.payload.entitySubtype;
   return typeof sub === "string" && sub.startsWith("custom:") ? sub : undefined;
+}
+
+function visibleToScope(
+  scope: TokenScope,
+  entityType: EntityType,
+  spaceId: SpaceId | null,
+  tags: readonly string[] | undefined,
+  entitySubtype: string | undefined,
+  trustTier: string | undefined,
+  allSpaces: readonly Pick<Space, "id" | "parentId">[],
+): boolean {
+  const target = {
+    entityType,
+    ...(entitySubtype !== undefined ? { entitySubtype } : {}),
+    spaceId,
+    ...(tags !== undefined ? { tags } : {}),
+    ...(trustTier !== undefined ? { trustTier: trustTier as ContentTrustTier } : {}),
+  } as ScopeTarget;
+  return evaluateScopeAccess(scope, "read", target, allSpaces).allowed;
 }
 
 export function isEventVisibleToScope(
@@ -104,17 +126,16 @@ export function isEventVisibleToScope(
   if (envelope.type === "embed.shell_event") {
     if (envelope.spaceId !== null) {
       const entityType = resolveEnvelopeEntityType(envelope);
-      const access = evaluateScopeAccess(
+      const access = visibleToScope(
         scope,
-        "read",
-        {
-          entityType,
-          spaceId: envelope.spaceId,
-          tags: envelope.tags,
-        },
+        entityType,
+        envelope.spaceId,
+        envelope.tags,
+        undefined,
+        envelope.trustTier,
         allSpaces,
       );
-      if (!access.allowed) {
+      if (!access) {
         return false;
       }
     }
@@ -166,15 +187,13 @@ export function isEventVisibleToScope(
   }
 
   const customSubtype = resolveCustomSubtype(envelope);
-  return evaluateScopeAccess(
+  return visibleToScope(
     scope,
-    "read",
-    {
-      entityType: resolveEnvelopeEntityType(envelope),
-      ...(customSubtype ? { entitySubtype: customSubtype } : {}),
-      spaceId: envelope.spaceId,
-      tags: envelope.tags,
-    },
+    resolveEnvelopeEntityType(envelope),
+    envelope.spaceId,
+    envelope.tags,
+    customSubtype,
+    envelope.trustTier,
     allSpaces,
-  ).allowed;
+  );
 }

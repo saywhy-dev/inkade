@@ -306,7 +306,7 @@ export class PdfService {
           assertScope(
             principal.scope,
             action,
-            { entityType: "document", spaceId: doc.spaceId, tags: doc.tags },
+            { entityType: "document", spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
             allSpaces,
           );
         } catch (err) {
@@ -351,7 +351,7 @@ export class PdfService {
           !evaluateScopeAccess(
             principal.scope,
             "read",
-            { entityType: "document", spaceId: doc.spaceId, tags: doc.tags },
+            { entityType: "document", spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
             allSpaces,
           ).allowed
         ) {

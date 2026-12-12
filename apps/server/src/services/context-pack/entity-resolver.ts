@@ -148,7 +148,7 @@ async function resolveAuthorizedDocument(
 ): Promise<ResolvedEntityPayload | null> {
   const doc = await deps.documentRepo.getDocumentById(principal.workspaceId, asDocumentId(entityId));
   if (!doc || doc.trashedAt !== null) return null;
-  if (!evaluateScopeAccess(principal.scope, "read", { entityType: "document", spaceId: doc.spaceId, tags: doc.tags }, allSpaces).allowed) {
+  if (!evaluateScopeAccess(principal.scope, "read", { entityType: "document", spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier }, allSpaces).allowed) {
     return null;
   }
   return {
@@ -177,7 +177,7 @@ async function resolveAuthorizedTask(
   if (!deps.taskRepo) return null;
   const task = await deps.taskRepo.getTaskById(principal.workspaceId, asTaskId(entityId));
   if (!task || task.trashedAt !== null) return null;
-  if (!evaluateScopeAccess(principal.scope, "read", { entityType: "task", spaceId: task.spaceId, tags: task.tags }, allSpaces).allowed) {
+  if (!evaluateScopeAccess(principal.scope, "read", { entityType: "task", spaceId: task.spaceId, tags: task.tags, trustTier: task.trustTier }, allSpaces).allowed) {
     return null;
   }
   return {
@@ -233,7 +233,7 @@ async function resolveAuthorizedComment(
   if (!deps.entityCommentRepo) return null;
   const comment = await deps.entityCommentRepo.getCommentById(principal.workspaceId, asEntityCommentId(entityId));
   if (!comment || comment.deletedAt !== null) return null;
-  if (!evaluateScopeAccess(principal.scope, "read", { entityType: "entity_comment", spaceId: comment.spaceId, tags: [] }, allSpaces).allowed) {
+  if (!evaluateScopeAccess(principal.scope, "read", { entityType: "entity_comment", spaceId: comment.spaceId, tags: [], trustTier: comment.trustTier }, allSpaces).allowed) {
     return null;
   }
   return {

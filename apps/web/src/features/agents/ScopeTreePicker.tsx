@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  CONTENT_TRUST_TIERS,
+  type ContentTrustTier,
   type EntityType,
   type EntityTypePattern,
   resolveAllowedSpaceIds,
@@ -21,6 +23,7 @@ import {
   ScopeSpaceTreeSection,
   ScopeSummaryBadges,
 } from "./ScopeTreeSections.tsx";
+import { ScopeTrustTiersSection } from "./ScopeTrustTiersSection.tsx";
 
 const SCOPE_SELECTABLE_ENTITY_TYPES: readonly EntityType[] = [
   "document",
@@ -40,6 +43,27 @@ const SCOPE_SELECTABLE_ENTITY_TYPES: readonly EntityType[] = [
   "context_pack",
   "attachment_meta",
 ];
+
+function toggleScopeTrustTier(
+  value: TokenScope,
+  tier: ContentTrustTier,
+): TokenScope {
+  const current = value.allowedTrustTiers ?? [...CONTENT_TRUST_TIERS];
+  const next = current.includes(tier)
+    ? current.filter((item) => item !== tier)
+    : [...current, tier];
+  // An explicit empty set is a deny-all contract; the picker never emits it silently.
+  if (next.length === 0 || next.length === CONTENT_TRUST_TIERS.length) {
+    const { allowedTrustTiers: _omitted, ...rest } = value;
+    return rest;
+  }
+  return { ...value, allowedTrustTiers: next };
+}
+
+function setScopeDenyAllTrustTiers(value: TokenScope): TokenScope {
+  const { allowedTrustTiers: _omitted, ...rest } = value;
+  return rest;
+}
 
 export interface SpaceSelectionNode {
   readonly space: Space;
@@ -251,6 +275,12 @@ export function ScopeTreePicker({
         onToggleDenyHardDelete={(checked) => onChange({ ...value, denyHardDelete: checked })}
         onToggleEntityTypePattern={(pattern) => onChange(toggleScopeEntityTypePattern(value, pattern))}
         tagDraft={tagDraft}
+        value={value}
+      />
+      <Separator />
+      <ScopeTrustTiersSection
+        onClear={() => onChange(setScopeDenyAllTrustTiers(value))}
+        onToggle={(tier) => onChange(toggleScopeTrustTier(value, tier))}
         value={value}
       />
       <ScopeSummaryBadges

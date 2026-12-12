@@ -12,7 +12,10 @@ import {
 import type { EntityCommentRepo } from "@inkade/db";
 import { deriveDocumentTrustTier, pickLeastTrustedTier } from "../../lib/trust.ts";
 import type { Principal } from "../../types.ts";
-import { isWorkspaceOwnerPrincipal } from "../scope-guard.ts";
+import {
+  assertTrustTierAllowedForWrite,
+  isWorkspaceOwnerPrincipal,
+} from "../scope-guard.ts";
 import type { SyncOpHandledResult, SyncPushServiceDeps } from "./sync-push-entity-types.ts";
 import {
   assertDocumentScopeAccess,
@@ -139,6 +142,9 @@ export async function handleDocumentUpdateContent(
       { isWorkspaceOwner: isWorkspaceOwnerPrincipal(principal) },
     ),
   ]);
+  if (nextTrustTier) {
+    assertTrustTierAllowedForWrite(principal.scope, "document", nextTrustTier);
+  }
   const serverLastEditedByType: "human" | "agent" =
     serverDoc.lastEditedByType === "agent" ? "agent" : "human";
 

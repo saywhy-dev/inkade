@@ -63,6 +63,7 @@ function makeWhoami(overrides: Partial<WhoAmIScopeResponse> = {}): WhoAmIScopeRe
       includeDescendants: true,
       tagAllowlist: null,
       allowedEntityTypes: null,
+      allowedTrustTiers: null,
       denyHardDelete: false,
     },
     workspaceRole: "owner",

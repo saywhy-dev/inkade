@@ -260,7 +260,7 @@ async function appendTaskFallbackEntries(
     const key = `task:${task.id}`;
     if (coveredKeys.has(key)) continue;
     if (validated.narrowedEntityIds && !validated.narrowedEntityIds.has(task.id)) continue;
-    if (!evaluateScopeAccess(validated.principal.scope, "read", { entityType: "task", spaceId: task.spaceId, tags: task.tags }, allSpaces).allowed) {
+    if (!evaluateScopeAccess(validated.principal.scope, "read", { entityType: "task", spaceId: task.spaceId, tags: task.tags, trustTier: task.trustTier }, allSpaces).allowed) {
       continue;
     }
     coveredKeys.add(key);

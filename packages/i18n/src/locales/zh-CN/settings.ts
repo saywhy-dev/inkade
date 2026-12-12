@@ -848,6 +848,7 @@ export const zhCNSettings = {
     withChildren: "含子空间",
     kinds: "仅 {{kinds}}",
     tags: "标签 {{tags}}",
+    trustTiers: "信任层 {{tiers}}",
   },
   scope: {
     permissionLevel: "权限级别",
@@ -859,6 +860,10 @@ export const zhCNSettings = {
     noSpaces: "暂无可用空间。",
     expandSpaceAria: "展开子空间",
     collapseSpaceAria: "折叠子空间",
+    allowedTrustTiers: "允许的内容信任层",
+    allowedTrustTiersDesc: "将文档、任务、评论及其派生检索/向量切片限制在这些信任层；留空表示不限制，显式空集将被拒绝。",
+    allTrustTiers: "全部信任层",
+    trustTiersBadge: "信任层：{{tiers}}",
     allowedEntityTypes: "允许的实体类型",
     allEntityTypes: "全部实体类型",
     customWildcardEntityType: "自定义实体 (custom:*)",

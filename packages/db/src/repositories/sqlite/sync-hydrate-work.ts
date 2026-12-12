@@ -34,7 +34,7 @@ import type { SyncHydratedEntityItem } from "../ports/sync.port.ts";
 import { loadTagsForEntitiesSync } from "./helpers/index.ts";
 import { mapThreadBindingRow } from "./mappers/automation.ts";
 import { loadAllowedTargetRoots, loadRowsByIds, type SyncHydrateContext, type SyncSeqMap } from "./sync-hydrate-core.ts";
-import { isEntitySpaceAllowed, isEntityTypeAllowed, isTagsAllowed } from "./sync-hydrate-scope.ts";
+import { isEntitySpaceAllowed, isEntityTypeAllowed, isTagsAllowed, isTrustTierAllowed } from "./sync-hydrate-scope.ts";
 
 function mapWorkflowStateToSync(row: typeof workflowStates.$inferSelect): WorkflowStateRecord {
   const scopeId = row.scopeId ? (row.scopeType === "project" ? asProjectId(row.scopeId) : asSpaceId(row.scopeId)) : null;
@@ -226,7 +226,7 @@ export function hydrateTaskEntities(hydrate: SyncHydrateContext, taskMap: SyncSe
     const syncSeq = taskMap.get(row.id);
     if (syncSeq === undefined) continue;
     const tags = tagsMap.get(row.id) ?? [];
-    if (!isEntitySpaceAllowed(row.spaceId, hydrate.scope) || !isTagsAllowed(tags, hydrate.scope)) continue;
+    if (!isEntitySpaceAllowed(row.spaceId, hydrate.scope) || !isTagsAllowed(tags, hydrate.scope) || !isTrustTierAllowed("task", row.trustTier, hydrate.scope)) continue;
     results.push({ entityType: "task", entityId: row.id, syncSeq, scopeRootType: "task", scopeRootId: row.id, spaceId: asSpaceId(row.spaceId), data: mapTaskToSync(row, tags) });
   }
   return results;

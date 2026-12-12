@@ -63,6 +63,9 @@ export function shouldForceCvrRebootstrapForScope(scope: TokenScope): boolean {
   if (scope.tagAllowlist !== undefined) {
     return true;
   }
+  if (scope.allowedTrustTiers !== undefined) {
+    return true;
+  }
   const allowedPatterns = scope.allowedEntityTypes;
   if (allowedPatterns === undefined) {
     return false;
@@ -74,7 +77,11 @@ export function shouldForceCvrRebootstrapForScope(scope: TokenScope): boolean {
 }
 
 export function isEmptySyncScope(scope: SyncScopeFilter): boolean {
-  return isZeroSpaceScope(scope) || (scope.allowedEntityTypes !== undefined && scope.allowedEntityTypes.length === 0);
+  return (
+    isZeroSpaceScope(scope) ||
+    (scope.allowedEntityTypes !== undefined && scope.allowedEntityTypes.length === 0) ||
+    (scope.allowedTrustTiers !== undefined && scope.allowedTrustTiers.length === 0)
+  );
 }
 
 export async function resolveSyncScopeFilter(
@@ -92,6 +99,9 @@ export async function resolveSyncScopeFilter(
       : {}),
     ...(principal.scope.tagAllowlist !== undefined
       ? { tagAllowlist: principal.scope.tagAllowlist }
+      : {}),
+    ...(principal.scope.allowedTrustTiers !== undefined
+      ? { allowedTrustTiers: principal.scope.allowedTrustTiers }
       : {}),
     principalKey: resolvePrincipalActorKey(principal),
   };

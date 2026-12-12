@@ -147,7 +147,7 @@ export class ViewerContextStore {
     const decision = evaluateScopeAccess(
       principal.scope,
       "read",
-      { entityType: "document", spaceId: doc.spaceId, tags: doc.tags },
+      { entityType: "document", spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
       allSpaces,
     );
     if (!decision.allowed) {

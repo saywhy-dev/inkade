@@ -65,7 +65,7 @@ export async function listBacklinksOp(
       return evaluateScopeAccess(
         principal.scope,
         "read",
-        { entityType: "document", spaceId: src.spaceId, tags: src.tags },
+        { entityType: "document", spaceId: src.spaceId, tags: src.tags, trustTier: src.trustTier },
         allSpaces,
       ).allowed;
     }

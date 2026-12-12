@@ -4,6 +4,7 @@ import {
   DEFAULT_WORKSPACE_STORAGE_QUOTA_BYTES,
   parseJsonWithSchema,
   stringArraySchema,
+  type ContentTrustTier,
   type DocumentKind,
   type EntityType,
   type StorageBucketsResponse,
@@ -194,6 +195,7 @@ export class SqliteStorageStatsRepo implements StorageStatsRepo {
           spaceIds: filter?.spaceIds,
           entitySubtypes: filter?.entitySubtypes,
           allowedEntityTypes: filter?.allowedEntityTypes,
+          allowedTrustTiers: filter?.allowedTrustTiers,
           tagAllowlist: filter?.tagAllowlist,
         },
         {
@@ -212,6 +214,7 @@ export class SqliteStorageStatsRepo implements StorageStatsRepo {
           id: string;
           spaceId: string;
           kind: DocumentKind;
+          trustTier: ContentTrustTier;
           dailyDate: string | null;
           unreadAgentUpdate: number;
           tagsJson: string;
@@ -221,6 +224,7 @@ export class SqliteStorageStatsRepo implements StorageStatsRepo {
              d.id AS id,
              d.space_id AS spaceId,
              d.kind AS kind,
+             d.trust_tier AS trustTier,
              d.daily_date AS dailyDate,
              d.unread_agent_update AS unreadAgentUpdate,
              COALESCE((
@@ -244,6 +248,7 @@ export class SqliteStorageStatsRepo implements StorageStatsRepo {
         id: asDocumentId(row.id),
         spaceId: asSpaceId(row.spaceId),
         kind: row.kind,
+        trustTier: row.trustTier,
         dailyDate: row.dailyDate,
         unreadAgentUpdate: Boolean(row.unreadAgentUpdate),
         tags: parseJsonWithSchema(row.tagsJson, stringArraySchema, []),

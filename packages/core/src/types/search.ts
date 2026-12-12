@@ -44,6 +44,7 @@ export const searchQueryInputSchema = z.object({
   entityType: entityTypeSchema.optional(),
   kind: documentKindSchema.optional(),
   tag: z.string().min(1).optional(),
+  allowedTrustTiers: z.array(contentTrustTierSchema).max(5).optional(),
   cursor: z.string().trim().min(1).max(500).optional(),
   limit: z.number().int().min(1).max(100).default(25),
 });

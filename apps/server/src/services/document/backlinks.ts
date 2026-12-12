@@ -122,7 +122,7 @@ export async function syncRenamedDocumentBacklinks(
       !evaluateScopeAccess(
         principal.scope,
         "write",
-        { entityType: "document", spaceId: srcDoc.spaceId, tags: srcDoc.tags },
+        { entityType: "document", spaceId: srcDoc.spaceId, tags: srcDoc.tags, trustTier: srcDoc.trustTier },
         allSpaces,
       ).allowed
     ) {

@@ -4,6 +4,7 @@ import {
   InkadeError,
   isInkadeError,
   isSystemInternalDocument,
+  isTrustTierScopedEntityType,
   matchesEntityTypePattern,
   resolveAllowedSpaceIds,
   WORKSPACE_ROLE_RANK,
@@ -11,6 +12,7 @@ import {
   type DocumentKind,
   type DocumentRecord,
   type DocumentSummary,
+  type ContentTrustTier,
   type EntityType,
   type EntityTypePattern,
   type OutlineNodeId,
@@ -120,7 +122,8 @@ export function isUnrestrictedAdmin(principal: Principal): boolean {
     principal.scope.spaceIds === "*" &&
     // `tagAllowlist: []` and `allowedEntityTypes: []` are deny-all scopes, never unrestricted.
     principal.scope.tagAllowlist === undefined &&
-    principal.scope.allowedEntityTypes === undefined
+    principal.scope.allowedEntityTypes === undefined &&
+    principal.scope.allowedTrustTiers === undefined
   );
 }
 
@@ -128,7 +131,9 @@ function hasEmptyWriteScope(principal: Principal): boolean {
   return (
     (principal.scope.spaceIds !== "*" && principal.scope.spaceIds.length === 0) ||
     (principal.scope.allowedEntityTypes !== undefined &&
-      principal.scope.allowedEntityTypes.length === 0)
+      principal.scope.allowedEntityTypes.length === 0) ||
+    (principal.scope.allowedTrustTiers !== undefined &&
+      principal.scope.allowedTrustTiers.length === 0)
   );
 }
 
@@ -152,6 +157,7 @@ export interface ResolvedScopeFilter {
   readonly spaceIds: SpaceId[] | undefined;
   readonly allowedEntityTypes: readonly EntityTypePattern[] | undefined;
   readonly tagAllowlist: readonly string[] | undefined;
+  readonly allowedTrustTiers: readonly ContentTrustTier[] | undefined;
   readonly isEmpty: boolean;
 }
 
@@ -163,11 +169,13 @@ export function buildScopeFilter(
   const spaceIds = allowedSpaces === "*" ? undefined : [...allowedSpaces];
   const allowedEntityTypes = principal.scope.allowedEntityTypes;
   const tagAllowlist = principal.scope.tagAllowlist;
+  const allowedTrustTiers = principal.scope.allowedTrustTiers;
   const isEmpty =
     (spaceIds !== undefined && spaceIds.length === 0) ||
     (allowedEntityTypes !== undefined && allowedEntityTypes.length === 0) ||
-    (tagAllowlist !== undefined && tagAllowlist.length === 0);
-  return { spaceIds, allowedEntityTypes, tagAllowlist, isEmpty };
+    (tagAllowlist !== undefined && tagAllowlist.length === 0) ||
+    (allowedTrustTiers !== undefined && allowedTrustTiers.length === 0);
+  return { spaceIds, allowedEntityTypes, tagAllowlist, allowedTrustTiers, isEmpty };
 }
 
 export function matchesAnyEntityType(
@@ -197,9 +205,36 @@ export function buildEntityScopePushdown(
       ? { allowedEntityTypes: base.allowedEntityTypes }
       : {}),
     ...(base.tagAllowlist !== undefined ? { tagAllowlist: base.tagAllowlist } : {}),
+    ...(base.allowedTrustTiers !== undefined && isTrustTierScopedEntityType(entityType)
+      ? { allowedTrustTiers: base.allowedTrustTiers }
+      : {}),
     ...extra,
   };
   return { filter, isEmpty };
+}
+
+export function isTrustTierAllowedForEntity(
+  scope: TokenScope,
+  entityType: EntityType,
+  trustTier: ContentTrustTier,
+): boolean {
+  if (scope.allowedTrustTiers === undefined) return true;
+  if (!isTrustTierScopedEntityType(entityType)) return true;
+  return scope.allowedTrustTiers.includes(trustTier);
+}
+
+/** Sync push writes derive trust tiers from entity kind/author; never let them widen token scope. */
+export function assertTrustTierAllowedForWrite(
+  scope: TokenScope,
+  entityType: EntityType,
+  trustTier: ContentTrustTier,
+): void {
+  if (!isTrustTierAllowedForEntity(scope, entityType, trustTier)) {
+    throw new InkadeError(
+      "FORBIDDEN",
+      `trust tier "${trustTier}" is not permitted for "${entityType}" by token scope`,
+    );
+  }
 }
 
 export async function loadDocumentMapByIds(
@@ -263,6 +298,7 @@ export async function loadAuthorizedDocument<A extends ScopeAction>(
     entityType: "document",
     spaceId: doc.spaceId,
     tags: doc.tags,
+    ...(doc.trustTier !== undefined ? { trustTier: doc.trustTier } : {}),
   };
   if (!hasScopeAccess(principal.scope, "read", target, allSpaces)) {
     throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
@@ -305,6 +341,7 @@ export async function loadAuthorizedTask<A extends ScopeAction>(
     entityType: "task",
     spaceId: task.spaceId,
     tags: task.tags,
+    trustTier: task.trustTier,
   };
   if (!hasScopeAccess(principal.scope, "read", target, allSpaces)) {
     throw new InkadeError("NOT_FOUND", `Task "${taskId}" not found`);
@@ -557,6 +594,7 @@ async function prepareAuthorizedSummaryQuery(
     resolvedSpaceIds,
     allowedEntityTypes: scopeFilter.allowedEntityTypes,
     tagAllowlist: scopeFilter.tagAllowlist,
+    allowedTrustTiers: scopeFilter.allowedTrustTiers,
     isEmpty,
   };
 }
@@ -573,7 +611,7 @@ function filterAuthorizedBatch(
     return evaluateScopeAccess(
       principal.scope,
       "read",
-      { entityType: "document", spaceId: doc.spaceId, tags: doc.tags },
+      { entityType: "document", spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
       allSpaces,
     ).allowed;
   });
@@ -603,6 +641,7 @@ async function collectAuthorizedSummaries(
       allowedEntityTypes: prepared.allowedEntityTypes,
       ...(query.tag !== undefined ? { tag: query.tag } : {}),
       tagAllowlist: prepared.tagAllowlist,
+      allowedTrustTiers: prepared.allowedTrustTiers,
       ...(query.pinnedOnly !== undefined ? { pinnedOnly: query.pinnedOnly } : {}),
       includeTrashed: query.includeTrashed ?? false,
       includeSystem: query.includeSystem ?? false,

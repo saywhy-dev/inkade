@@ -125,7 +125,7 @@ function filterAccessibleDocsMap(
   for (const docs of batches) {
     for (const doc of docs) {
       if (visible.has(doc.id)) continue;
-      if (evaluateScopeAccess(principal.scope, "read", { entityType: "document", spaceId: doc.spaceId, tags: doc.tags }, allSpaces).allowed) {
+      if (evaluateScopeAccess(principal.scope, "read", { entityType: "document", spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier }, allSpaces).allowed) {
         visible.set(doc.id, doc);
       }
     }
