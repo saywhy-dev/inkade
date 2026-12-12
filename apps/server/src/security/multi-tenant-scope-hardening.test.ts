@@ -556,20 +556,15 @@ describe("scope-guard unrestricted-admin semantics", () => {
     expect(buildEntityScopePushdown(makeOwnerPrincipal(), [], "task").filter.allowedEntityTypes).toBeUndefined();
 
     // Non-trust-tier entities (e.g. project) remain allowed even when allowedTrustTiers narrows docs/tasks
-    expect(
-      isTrustTierAllowedForEntity(
-        { permission: "read", spaceIds: "*", allowedTrustTiers: ["owner_authored"] },
-        "project",
-        "untrusted_external",
-      ),
-    ).toBe(true);
-    expect(
-      isTrustTierAllowedForEntity(
-        { permission: "read", spaceIds: "*", allowedTrustTiers: ["owner_authored"] },
-        "document",
-        "untrusted_external",
-      ),
-    ).toBe(false);
+    const ownerTierScope: TokenScope = {
+      permission: "read",
+      spaceIds: "*",
+      includeDescendants: true,
+      denyHardDelete: false,
+      allowedTrustTiers: ["owner_authored"],
+    };
+    expect(isTrustTierAllowedForEntity(ownerTierScope, "project", "external_clip")).toBe(true);
+    expect(isTrustTierAllowedForEntity(ownerTierScope, "document", "external_clip")).toBe(false);
 
     const { instance } = await startTestServer({ prefix: "inkade-scope-guard-summaries-" });
     const owner = makeOwnerPrincipal();
@@ -671,7 +666,7 @@ describe("scope-guard unrestricted-admin semantics", () => {
     );
     await expectInkadeError(
       loadAuthorizedDocument(deps, owner, sysDoc.id, "read", { excludeSystemInternal: true }),
-      "NOT_FOUND",
+      { code: "NOT_FOUND" },
     );
     const loadedSys = await loadAuthorizedDocument(deps, owner, sysDoc.id, "read");
     expect(loadedSys.doc.id).toBe(sysDoc.id);
@@ -682,7 +677,9 @@ describe("scope-guard unrestricted-admin semantics", () => {
     });
     await instance.services.task.deleteTask(owner, task.id);
     const taskDeps = { taskRepo: instance.repos.task, spaceRepo: instance.repos.space };
-    await expectInkadeError(loadAuthorizedTask(taskDeps, owner, task.id, "read"), "NOT_FOUND");
+    await expectInkadeError(loadAuthorizedTask(taskDeps, owner, task.id, "read"), {
+      code: "NOT_FOUND",
+    });
     const trashedTask = await loadAuthorizedTask(taskDeps, owner, task.id, "read", {
       allowTrashed: true,
     });
@@ -718,7 +715,7 @@ describe("scope-guard unrestricted-admin semantics", () => {
     );
     await expectInkadeError(
       loadAuthorizedProject(projDeps, wrongTagReader, project.id, "read"),
-      "NOT_FOUND",
+      { code: "NOT_FOUND" },
     );
   });
 });
