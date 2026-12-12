@@ -245,6 +245,7 @@ export function useQuickCaptureIngest({
 
   const mutations = useQuickCaptureMutations({
     defaultInboxSpaceId: catalogs.defaultInboxSpaceId, defaultWritableSpaceId: catalogs.defaultWritableSpaceId,
+    spaces: catalogs.activeSpaces,
     ingestSpaceId: ui.ingestSpaceId, getValues: () => toSubmission(),
     getReadyAttachments: attachments.getReadyAttachments,
     bindAttachments: attachments.bindReadyAttachments,
@@ -257,6 +258,7 @@ export function useQuickCaptureIngest({
 
   const commit = useQuickCaptureCommit({
     form, getValues, setValue, composerRef, titleInputRef, composerTemplates: catalogs.composerTemplates,
+    spaces: catalogs.activeSpaces, isOffline: mutations.isOffline,
     defaultInboxSpaceId: catalogs.defaultInboxSpaceId, defaultWritableSpaceId: catalogs.defaultWritableSpaceId,
     localFirstCreateDoc, navigation, openDispatchAdeDialog, expandInFlightRef, onResetUiAfterCreate: resetUiAfterCreate,
     onClose, getReadyAttachments: attachments.getReadyAttachments, bindReadyAttachments: attachments.bindReadyAttachments,
