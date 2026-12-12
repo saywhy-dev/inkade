@@ -9,7 +9,9 @@ export interface WebSyncContextValue {
   readonly snapshot: WebSyncRuntimeSnapshot;
   readonly pwaUpdate: PwaUpdateSnapshot;
   readonly conflictDrawerOpen: boolean;
+  readonly focusedConflictMutationId: string | null;
   readonly setConflictDrawerOpen: (open: boolean) => void;
+  readonly openConflictMutation: (mutationId: string) => void;
   readonly safariItpDismissed: boolean;
   readonly dismissSafariItp: () => void;
   readonly applyPwaUpdateSafely: () => Promise<void>;

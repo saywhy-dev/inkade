@@ -1,15 +1,44 @@
 import { resolveDocumentDisplayTitle, type DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { deriveDocumentSyncStatus, type DocumentSyncStatus } from "@inkade/sdk/react";
 import { Button, cn, SpaceIcon } from "@inkade/ui";
 import { ArrowLeftIcon, PanelLeftCloseIcon, PanelLeftOpenIcon } from "@inkade/ui/icons";
 import type React from "react";
 import type { DocumentHeaderBarProps } from "./DocumentHeaderBar.tsx";
 
-const AUTOSAVE_STATUS_META = {
-  saving: { dotClass: "animate-pulse bg-info", labelKey: "editor.autosaveSaving" },
-  saved: { dotClass: "bg-success", labelKey: "editor.autosaveSaved" },
-  unsaved: { dotClass: "bg-warning", labelKey: "editor.autosaveUnsaved" },
-} as const;
+type SyncStatusLabelKey =
+  | "editor.syncStatusConflict"
+  | "editor.syncStatusPartialFailed"
+  | "editor.syncStatusLocalOnly"
+  | "editor.syncStatusPendingSync"
+  | "editor.syncStatusSynced";
+
+const SYNC_STATUS_META: Record<
+  DocumentSyncStatus,
+  { readonly dotClass: string; readonly labelKey: SyncStatusLabelKey }
+> = {
+  conflict: { dotClass: "bg-destructive", labelKey: "editor.syncStatusConflict" },
+  partial_failed: { dotClass: "bg-warning", labelKey: "editor.syncStatusPartialFailed" },
+  local_only: { dotClass: "bg-muted-foreground", labelKey: "editor.syncStatusLocalOnly" },
+  pending_sync: { dotClass: "animate-pulse bg-info", labelKey: "editor.syncStatusPendingSync" },
+  synced: { dotClass: "bg-success", labelKey: "editor.syncStatusSynced" },
+};
+
+/** Falls back to the same document-scoped derivation when a thin host does not pass `syncStatus`. */
+function resolveHeaderSyncStatus(save: DocumentHeaderBarProps["save"], documentId: DocumentRecord["id"]): DocumentSyncStatus {
+  if (save.syncStatus) return save.syncStatus;
+  return deriveDocumentSyncStatus({
+    documentId,
+    hasConflict: save.hasConflict,
+    isDirty: save.isDirty,
+    autosaveStatus: save.pending ? "saving" : save.autosaveStatus,
+  }).status;
+}
+
+function openConflictBanner(): void {
+  const banner = globalThis.document?.querySelector<HTMLElement>('[data-testid="document-conflict-banner"]');
+  banner?.scrollIntoView?.({ block: "center" });
+}
 
 export function DocumentHeaderTitle({
   doc,
@@ -19,7 +48,16 @@ export function DocumentHeaderTitle({
   navActions,
 }: Pick<DocumentHeaderBarProps, "space" | "view" | "save" | "navActions"> & { readonly doc: DocumentRecord }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const statusMeta = save.autosaveStatus !== "idle" ? AUTOSAVE_STATUS_META[save.autosaveStatus] : null;
+  const syncStatus = resolveHeaderSyncStatus(save, doc.id);
+  const statusMeta = SYNC_STATUS_META[syncStatus];
+  const showStatus =
+    view.editing &&
+    (save.hasConflict ||
+      save.isDirty ||
+      save.autosaveStatus !== "idle" ||
+      syncStatus !== "synced" ||
+      Boolean(save.syncConflictMutationId));
+  const statusLabel = t(statusMeta.labelKey);
 
   return (
     <div className="flex min-w-0 items-center gap-1.5 text-xs">
@@ -61,10 +99,25 @@ export function DocumentHeaderTitle({
       <span className="hidden min-w-0 truncate font-medium text-foreground md:inline">
         {resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"))}
       </span>
-      {view.editing && statusMeta && (
-        <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground" data-testid="document-autosave-status">
+      {showStatus && (
+        <span
+          aria-label={t("editor.syncStatusAria", { status: statusLabel })}
+          className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground"
+          data-sync-status={syncStatus}
+          data-testid="document-autosave-status"
+        >
           <span aria-hidden="true" className={cn("size-1.5 rounded-full", statusMeta.dotClass)} />
-          <span className="hidden sm:inline">{t(statusMeta.labelKey)}</span>
+          <span className="hidden sm:inline">{statusLabel}</span>
+          {syncStatus === "conflict" && (
+            <Button
+              data-testid="document-open-conflict"
+              onClick={save.onOpenConflict ?? openConflictBanner}
+              size="xs"
+              variant="outline"
+            >
+              {t("editor.syncOpenConflict")}
+            </Button>
+          )}
         </span>
       )}
     </div>

@@ -20,6 +20,7 @@ import { applySafePwaUpdate, getPwaUpdateSnapshot, subscribePwaUpdate, type PwaU
 import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";
 import { createWebSyncRuntime, type WebSyncRuntime, type WebSyncRuntimeSnapshot } from "../../lib/sync-runtime.ts";
 import type { OfflineSyncControlProps } from "./types.ts";
+import { useConflictDrawerControl } from "./useConflictDrawerControl.ts";
 import { useSyncPermissionRevocationSignal } from "./useSyncPermissionRevocation.ts";
 import { useOptionalWebSyncContext, WebSyncContext, type WebSyncContextValue } from "./web-sync-context.ts";
 
@@ -304,7 +305,8 @@ export function WebSyncProvider({
     getPwaUpdateSnapshot,
   );
 
-  const [conflictDrawerOpen, setConflictDrawerOpen] = useState(false);
+  const { conflictDrawerOpen, focusedConflictMutationId, setConflictDrawerOpen, openConflictMutation } =
+    useConflictDrawerControl();
   const [safariItpDismissed, setSafariItpDismissed] = useState(false);
   const dismissSafariItp = useCallback(() => {
     setSafariItpDismissed(true);
@@ -321,7 +323,9 @@ export function WebSyncProvider({
       snapshot,
       pwaUpdate,
       conflictDrawerOpen,
+      focusedConflictMutationId,
       setConflictDrawerOpen,
+      openConflictMutation,
       safariItpDismissed,
       dismissSafariItp,
       ...actions,
@@ -331,9 +335,12 @@ export function WebSyncProvider({
       attachmentResolver,
       conflictDrawerOpen,
       dismissSafariItp,
+      focusedConflictMutationId,
+      openConflictMutation,
       pwaUpdate,
       runtime,
       safariItpDismissed,
+      setConflictDrawerOpen,
       snapshot,
     ],
   );

@@ -6,8 +6,9 @@ import type {
   OutboxMutationRecord,
   SyncDiagnosticEntry,
 } from "@inkade/sync-engine";
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { SyncEngineContext } from "../sync-provider.tsx";
+import { isDocumentScopedDeadLetter, isDocumentScopedMutation } from "./document-sync-status.ts";
 import { useEngineStateSubscription } from "./sync-engine-store.ts";
 
 export interface OutboxListHookState {
@@ -34,7 +35,7 @@ function useReactiveOutboxList<T>(
 } {
   const [state, setState] = useState<OutboxListViewState<T>>({
     items: [],
-    isLoading: false,
+    isLoading: outboxStore !== null,
     error: null,
   });
   const loaderRef = useRef(loader);
@@ -110,6 +111,66 @@ export function useSyncConflicts(): UseSyncConflictsResult {
 
 export interface UseSyncMergeReviewsResult extends OutboxListHookState {
   readonly mergeReviews: readonly AutoMergeReviewRecord[];
+}
+
+export interface UseDocumentOutboxStateResult extends OutboxListHookState {
+  readonly mutations: readonly OutboxMutationRecord[];
+  readonly deadLetters: readonly DeadLetterRecord[];
+}
+
+/**
+ * Reactively loads only the outbox/dead-letter records scoped to one document so the header can
+ * derive its own status without relying on any global pending/conflict counters.
+ */
+export function useDocumentOutboxState(documentId?: DocumentId | null): UseDocumentOutboxStateResult {
+  const ctx = useContext(SyncEngineContext);
+  const syncState = useEngineStateSubscription(ctx?.engine ?? null);
+  const outboxStore = ctx?.outboxStore ?? null;
+  const triggerKey = `${documentId ?? ""}:${syncState?.phase ?? ""}:${syncState?.pendingCount ?? 0}:${syncState?.inFlightCount ?? 0}:${syncState?.conflictCount ?? 0}:${syncState?.deadLetterCount ?? 0}:${syncState?.lastSyncAt ?? ""}:${syncState?.lastError ?? ""}`;
+
+  const loadMutations = useCallback(
+    async (store: LocalOutboxStore): Promise<readonly OutboxMutationRecord[]> => {
+      if (!documentId) return [];
+      const records = await store.listMutations();
+      return records.filter((record) => isDocumentScopedMutation(documentId, record));
+    },
+    [documentId],
+  );
+  const loadDeadLetters = useCallback(
+    async (store: LocalOutboxStore): Promise<readonly DeadLetterRecord[]> => {
+      if (!documentId) return [];
+      const records = await store.listDeadLetters();
+      return records.filter((record) => isDocumentScopedDeadLetter(documentId, record));
+    },
+    [documentId],
+  );
+
+  const mutationsState = useReactiveOutboxList(outboxStore, loadMutations, triggerKey);
+  const deadLettersState = useReactiveOutboxList(outboxStore, loadDeadLetters, triggerKey);
+  const refreshMutations = mutationsState.refresh;
+  const refreshDeadLetters = deadLettersState.refresh;
+  const refresh = useCallback(async (): Promise<void> => {
+    await Promise.all([refreshMutations(), refreshDeadLetters()]);
+  }, [refreshDeadLetters, refreshMutations]);
+
+  return useMemo(
+    () => ({
+      mutations: mutationsState.items,
+      deadLetters: deadLettersState.items,
+      isLoading: mutationsState.isLoading || deadLettersState.isLoading,
+      error: mutationsState.error ?? deadLettersState.error,
+      refresh,
+    }),
+    [
+      deadLettersState.error,
+      deadLettersState.isLoading,
+      deadLettersState.items,
+      mutationsState.error,
+      mutationsState.isLoading,
+      mutationsState.items,
+      refresh,
+    ],
+  );
 }
 
 /** Reactively loads undismissed `AutoMergeReviewRecord[]` from `outboxStore`. */

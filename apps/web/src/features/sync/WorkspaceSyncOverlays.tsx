@@ -202,6 +202,7 @@ export function WorkspaceSyncOverlays(
     <ConflictResolutionDrawer
       busyMutationId={conflictHandlers.busyMutationId}
       conflicts={conflicts}
+      focusedMutationId={webSync.focusedConflictMutationId}
       onAcceptServer={conflictHandlers.handleAcceptServer}
       onDuplicateAsNew={conflictHandlers.handleDuplicateAsNew}
       onKeepLocal={conflictHandlers.handleKeepLocal}

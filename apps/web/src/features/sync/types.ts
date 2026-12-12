@@ -67,6 +67,7 @@ export interface ConflictResolutionDrawerProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly conflicts: readonly OutboxMutationRecord[];
+  readonly focusedMutationId?: string | null | undefined;
   readonly documentTitles?: Readonly<Record<string, string>> | undefined;
   readonly busyMutationId?: string | null | undefined;
   readonly onKeepLocal: (mutationId: string) => void | Promise<void>;

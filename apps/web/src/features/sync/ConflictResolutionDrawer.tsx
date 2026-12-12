@@ -22,7 +22,7 @@ import {
   InfoCircleIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   buildManualMergeTemplate,
   formatConflictReason,
@@ -322,6 +322,12 @@ function ConflictResolutionBody({
   );
 }
 
+function selectConflictItems(conflicts: readonly OutboxMutationRecord[]): readonly ConflictMutationRecord[] {
+  return conflicts.filter(
+    (item): item is ConflictMutationRecord => item.status === "conflict" && Boolean(item.conflictDetail),
+  );
+}
+
 /**
  * Responsive conflict resolution drawer/dialog:
  * renders a 2-column side-by-side comparison on desktop (`md:grid-cols-2`) and a zero-overflow
@@ -332,6 +338,7 @@ export function ConflictResolutionDrawer({
   open,
   onOpenChange,
   conflicts,
+  focusedMutationId,
   documentTitles,
   busyMutationId = null,
   onKeepLocal,
@@ -342,15 +349,11 @@ export function ConflictResolutionDrawer({
   const { t } = useInkadeTranslation();
   const [selectedIndex, setSelectedIndex] = useState(0);
 
-  const conflictItems = useMemo(
-    () =>
-      conflicts.filter(
-        (item): item is ConflictMutationRecord =>
-          item.status === "conflict" && Boolean(item.conflictDetail),
-      ),
-    [conflicts],
-  );
-
+  const conflictItems = useMemo(() => selectConflictItems(conflicts), [conflicts]);
+  useEffect(() => {
+    const index = focusedMutationId ? conflictItems.findIndex((item) => item.mutationId === focusedMutationId) : -1;
+    if (index >= 0) setSelectedIndex(index);
+  }, [conflictItems, focusedMutationId]);
   const safeIndex = Math.min(selectedIndex, Math.max(0, conflictItems.length - 1));
   const activeConflict = conflictItems[safeIndex] ?? null;
 

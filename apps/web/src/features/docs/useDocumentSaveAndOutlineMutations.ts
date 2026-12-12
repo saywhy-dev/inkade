@@ -7,41 +7,37 @@ import {
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
 import {
-  isOfflineOrNetworkFailure,
   useInkadeClient,
   useInkadeMutation,
-  useLocalFirstPatchDocumentMeta,
   useLocalFirstSaveDocumentContent,
   useLocalFirstTrashRestoreDocument,
+  useDocumentMutationAckTracker,
   useOptionalSyncEngine,
+  type DocumentMutationAckTracker,
 } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
-import { useCallback } from "react";
+import { useRef } from "react";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
-import {
-  isDocumentVersionConflict,
-  readCachedDocumentVersion,
-  recoverFromDocumentVersionConflict,
-} from "../shell/document-version-guard.ts";
 import { clearStoredEmergencyArticleDraft } from "../shell/unload-draft-persistence.ts";
 import { clearConflictedEmergencyDraftMarker } from "./emergency-draft-markers.ts";
 import {
-  isSyncOfflineNow,
   runOnlineWithLocalFirstFallback,
   saveDocumentContentWithConflictHeal,
 } from "./document-mutation-helpers.ts";
 import type { DocumentDraftMetaPatch } from "./useDocumentMetaMutations.ts";
 import { useDocumentOutlineBatchMutations } from "./useDocumentOutlineBatchMutations.ts";
+import { useDocumentTitleMutations } from "./useDocumentTitleMutations.ts";
 
 export interface DocumentConflictState {
   readonly serverDoc: DocumentRecord | null;
 }
 
 const conflictLatestDocMap = new WeakMap<object, DocumentRecord>();
-const titleMutationStartedAt = new WeakMap<object, number>();
+const saveAttemptSequence = new WeakMap<object, number>();
+const queuedSaveMutationId = new WeakMap<object, string | null>();
 
 export interface UseDocumentSaveAndOutlineMutationsOptions {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
@@ -69,6 +65,9 @@ export interface UseDocumentSaveAndOutlineMutationsOptions {
     React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">
   >;
   readonly onSaveSuccess?: ((updated: DocumentRecord) => void) | undefined;
+  readonly conflictRef?: React.MutableRefObject<DocumentConflictState | null> | undefined;
+  readonly hasSyncConflictRef?: React.MutableRefObject<boolean> | undefined;
+  readonly mutationAck?: DocumentMutationAckTracker | undefined;
 }
 
 interface SaveDocumentVariables {
@@ -78,28 +77,32 @@ interface SaveDocumentVariables {
   readonly silent?: boolean;
 }
 
-interface UpdateTitleVariables {
-  readonly targetDocId?: DocumentId | undefined;
-  readonly title: string;
-  readonly syncBacklinks: boolean;
-}
-
 function useDocumentSaveContentMutation(
   options: Pick<
     UseDocumentSaveAndOutlineMutationsOptions,
-    "t" | "documentId" | "doc" | "latestDraftRef" | "setConflict" | "setIsDirty" | "setAutosaveStatus" | "onSaveSuccess"
+    "t" | "documentId" | "doc" | "latestDraftRef" | "setConflict" | "setIsDirty" | "setAutosaveStatus" | "onSaveSuccess" | "conflictRef" | "hasSyncConflictRef" | "mutationAck"
   >,
 ) {
-  const { t, documentId, doc, latestDraftRef, setConflict, setIsDirty, setAutosaveStatus, onSaveSuccess } = options;
+  const {
+    t, documentId, doc, latestDraftRef, setConflict, setIsDirty, setAutosaveStatus, onSaveSuccess,
+    conflictRef, hasSyncConflictRef,
+  } = options;
   const client = useInkadeClient();
   const syncCtx = useOptionalSyncEngine();
   const localSaveContent = useLocalFirstSaveDocumentContent();
   const workspaceScope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
+  const fallbackConflictRef = useRef<DocumentConflictState | null>(null);
+  const activeConflictRef = conflictRef ?? fallbackConflictRef;
+  const fallbackMutationAck = useDocumentMutationAckTracker();
+  const mutationAck = options.mutationAck ?? fallbackMutationAck;
 
   return useInkadeMutation<DocumentRecord, SaveDocumentVariables>(
     {
-      mutationFn: (apiClient, payload) =>
-        saveDocumentContentWithConflictHeal({
+      mutationFn: async (apiClient, payload) => {
+        const sequence = mutationAck.beginAttempt(payload.targetDocId);
+        saveAttemptSequence.set(payload, sequence);
+        let queuedMutationId: string | null = null;
+        const updated = await saveDocumentContentWithConflictHeal({
           client: apiClient,
           engine: syncCtx?.engine,
           payload,
@@ -111,9 +114,13 @@ function useDocumentSaveContentMutation(
               baseVersion: payload.expectedVersion,
               immediate: true,
             });
+            queuedMutationId = res.mutationId;
             return res.document ?? (doc && doc.id === payload.targetDocId ? { ...doc, contentMarkdown: payload.markdown } : null);
           },
-        }),
+        });
+        queuedSaveMutationId.set(payload, queuedMutationId);
+        return updated;
+      },
       onSuccessInvalidate: ({ data: updated, variables: vars, queryClient }) => {
         queryClient.setQueryData(inkadeQueryKeys.document(vars.targetDocId), updated);
         return [
@@ -127,22 +134,51 @@ function useDocumentSaveContentMutation(
     {
       networkMode: "always",
       onSuccess: (updated, vars) => {
-        clearStoredEmergencyArticleDraft(workspaceScope, vars.targetDocId);
-        clearConflictedEmergencyDraftMarker(workspaceScope, vars.targetDocId);
+        const sequence = saveAttemptSequence.get(vars) ?? 0;
+        const queuedMutationId = queuedSaveMutationId.get(vars) ?? null;
+        const accepted = mutationAck.record(vars.targetDocId, {
+          sequence,
+          mutationId: queuedMutationId,
+          outcome: queuedMutationId ? "queued" : "applied",
+        });
+        const activeConflict = activeConflictRef.current;
+        const unresolvedRestConflict =
+          activeConflict !== null && (!activeConflict.serverDoc || updated.version <= activeConflict.serverDoc.version);
+        const unresolvedSyncConflict = hasSyncConflictRef?.current ?? false;
+        const canCommit = accepted && !queuedMutationId && !unresolvedRestConflict && !unresolvedSyncConflict;
+
         if (vars.targetDocId === documentId) {
+          const stillSameDraft = latestDraftRef.current === vars.markdown;
+          const queuedSameDraft = accepted && Boolean(queuedMutationId) && stillSameDraft;
+          if (!canCommit || !stillSameDraft) {
+            if (queuedSameDraft) {
+              setIsDirty(false);
+              setAutosaveStatus("idle");
+              return;
+            }
+            setIsDirty(!stillSameDraft);
+            setAutosaveStatus("unsaved");
+            return;
+          }
+          clearStoredEmergencyArticleDraft(workspaceScope, vars.targetDocId);
+          clearConflictedEmergencyDraftMarker(workspaceScope, vars.targetDocId);
           onSaveSuccess?.(updated);
           setConflict(null);
-          const stillSameDraft = latestDraftRef.current === vars.markdown;
-          setIsDirty(!stillSameDraft);
-          setAutosaveStatus(stillSameDraft ? "saved" : "unsaved");
+          setIsDirty(false);
+          setAutosaveStatus("saved");
+        } else if (canCommit) {
+          clearStoredEmergencyArticleDraft(workspaceScope, vars.targetDocId);
+          clearConflictedEmergencyDraftMarker(workspaceScope, vars.targetDocId);
         }
-        if (!vars.silent) {
+        if (!vars.silent && canCommit) {
           inkadeNotifier.success(t("document.saved"), t("common.version", { version: updated.version }));
         }
       },
       onError: async (err, vars) => {
-        if (vars.targetDocId !== documentId) return;
+        const sequence = saveAttemptSequence.get(vars) ?? 0;
         if (err instanceof InkadeApiError && (err.status === 409 || err.code === "VERSION_CONFLICT")) {
+          mutationAck.record(vars.targetDocId, { sequence, mutationId: null, outcome: "conflict" });
+          if (vars.targetDocId !== documentId) return;
           const cachedLatest = typeof err === "object" && err !== null ? conflictLatestDocMap.get(err) : undefined;
           setConflict({ serverDoc: cachedLatest ?? null });
           setAutosaveStatus("unsaved");
@@ -153,147 +189,13 @@ function useDocumentSaveContentMutation(
           inkadeNotifier.error(t("document.conflictToastTitle"), t("document.conflictToastDesc"));
           return;
         }
+        mutationAck.record(vars.targetDocId, { sequence, mutationId: null, outcome: "failed" });
+        if (vars.targetDocId !== documentId) return;
         setAutosaveStatus("unsaved");
         inkadeNotifier.error(t("document.saveFailed"), err);
       },
     },
   );
-}
-
-function hasQueryRefreshedAfterTitleMutation(
-  query: { readonly state: { readonly dataUpdatedAt: number; readonly data: unknown } },
-  startedAt: number,
-  updated: DocumentRecord | null,
-): boolean {
-  if (startedAt <= 0 || query.state.dataUpdatedAt < startedAt) return false;
-  if (updated && Array.isArray(query.state.data)) {
-    const match = (query.state.data as ReadonlyArray<{ readonly id?: unknown; readonly version?: unknown; readonly title?: unknown }>)
-      .find((item) => item && typeof item === "object" && item.id === updated.id);
-    if (match && ((typeof match.version === "number" && match.version < updated.version) || match.title !== updated.title)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function useDocumentTitleMutations(
-  options: Pick<
-    UseDocumentSaveAndOutlineMutationsOptions,
-    "t" | "documentId" | "doc" | "ensureMaterializedDoc" | "onUpdateDraftMeta" | "onKeepaliveCreateDraft" | "setAutosaveStatus"
-  >,
-) {
-  const { t, documentId, doc, ensureMaterializedDoc, onUpdateDraftMeta, onKeepaliveCreateDraft, setAutosaveStatus } = options;
-  const client = useInkadeClient();
-  const syncCtx = useOptionalSyncEngine();
-  const localPatchMeta = useLocalFirstPatchDocumentMeta();
-  const queryClient = useQueryClient();
-
-  const updateTitleMutation = useInkadeMutation<DocumentRecord | null, UpdateTitleVariables>(
-    {
-      mutationFn: async (apiClient, payload) => {
-        titleMutationStartedAt.set(payload, Date.now());
-        const targetId = payload.targetDocId ?? documentId;
-        if (!targetId) throw new Error("Missing targetDocId");
-        const expectedVersion =
-          readCachedDocumentVersion(queryClient, targetId) ??
-          (doc?.id === targetId ? doc.version : undefined);
-        return runOnlineWithLocalFirstFallback<DocumentRecord | null>({
-          engine: syncCtx?.engine,
-          runOnline: () =>
-            apiClient.documents.update(targetId, {
-              title: payload.title,
-              syncBacklinks: payload.syncBacklinks,
-              ...(expectedVersion !== undefined ? { expectedVersion } : {}),
-            }),
-          runLocalFirst: async () =>
-            (
-              await localPatchMeta.mutateAsync({
-                documentId: targetId,
-                title: payload.title,
-                syncBacklinks: payload.syncBacklinks,
-                ...(expectedVersion !== undefined ? { expectedVersion } : {}),
-              })
-            ).document,
-        });
-      },
-      onSuccessInvalidate: ({ data: updated, variables: vars, queryClient: qc }) => {
-        const targetId = vars.targetDocId ?? documentId;
-        if (!targetId) return [];
-        if (updated) qc.setQueryData(inkadeQueryKeys.document(targetId), updated);
-        const startedAt = titleMutationStartedAt.get(vars) ?? 0;
-        const needsRefresh = (q: { readonly state: { readonly dataUpdatedAt: number; readonly data: unknown } }) =>
-          !hasQueryRefreshedAfterTitleMutation(q, startedAt, updated);
-        return [
-          qc.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix(), predicate: needsRefresh }),
-          qc.invalidateQueries({ queryKey: inkadeQueryKeys.backlinks(targetId), predicate: needsRefresh }),
-        ];
-      },
-    },
-    {
-      networkMode: "always",
-      onSuccess: (_updated, vars) => { if ((vars.targetDocId ?? documentId) === documentId) setAutosaveStatus("saved"); },
-      onError: async (err, vars) => {
-        const targetId = vars.targetDocId ?? documentId;
-        if (targetId && isDocumentVersionConflict(err)) {
-          await recoverFromDocumentVersionConflict({
-            queryClient,
-            documentId: targetId,
-            t,
-            fetchLatest: () => client.documents.get(targetId),
-          });
-          return;
-        }
-        inkadeNotifier.error(t("document.titleUpdateFailed"), err);
-      },
-    },
-  );
-
-  const commitTitle = useCallback(
-    (payload: UpdateTitleVariables & { readonly keepalive?: boolean | undefined }): void => {
-      const candidateTarget = payload.targetDocId && !payload.targetDocId.startsWith("doc_draft_") ? payload.targetDocId : undefined;
-      const targetId = candidateTarget ?? documentId;
-      if (!targetId) {
-        onUpdateDraftMeta?.({ title: payload.title });
-        if (payload.keepalive) onKeepaliveCreateDraft?.(payload.title);
-        else if (payload.title.trim().length > 0) void ensureMaterializedDoc?.({ title: payload.title });
-        return;
-      }
-      if (payload.keepalive) {
-        const expectedVersion =
-          readCachedDocumentVersion(queryClient, targetId) ??
-          (doc?.id === targetId ? doc.version : undefined);
-        const queueTitle = () =>
-          localPatchMeta
-            .mutateAsync({
-              documentId: targetId,
-              title: payload.title,
-              syncBacklinks: payload.syncBacklinks,
-              ...(expectedVersion !== undefined ? { expectedVersion } : {}),
-            })
-            .catch(() => undefined);
-        if (isSyncOfflineNow(syncCtx?.engine) && syncCtx?.engine) {
-          void queueTitle();
-          return;
-        }
-        void client.documents
-          .update(
-            targetId,
-            {
-              title: payload.title,
-              syncBacklinks: payload.syncBacklinks,
-              ...(expectedVersion !== undefined ? { expectedVersion } : {}),
-            },
-            { keepalive: true },
-          )
-          .catch((err) => (syncCtx?.engine && isOfflineOrNetworkFailure(err, syncCtx.engine) ? queueTitle() : undefined));
-        return;
-      }
-      updateTitleMutation.mutate({ targetDocId: targetId, title: payload.title, syncBacklinks: payload.syncBacklinks });
-    },
-    [client.documents, doc, documentId, ensureMaterializedDoc, localPatchMeta, onKeepaliveCreateDraft, onUpdateDraftMeta, queryClient, syncCtx?.engine, updateTitleMutation],
-  );
-
-  return { updateTitleMutation, commitTitle };
 }
 
 function useDocumentTrashMutation(

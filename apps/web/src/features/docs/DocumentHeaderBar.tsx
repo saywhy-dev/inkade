@@ -9,6 +9,7 @@ import type {
   SpaceId,
 } from "@inkade/core";
 import { TypographySettingsPanel, type ReaderTypographyPrefs } from "@inkade/editor/core";
+import type { DocumentSyncStatus } from "@inkade/sdk/react";
 import { Popover, PopoverPopup } from "@inkade/ui";
 import type React from "react";
 import { useRef, useState } from "react";
@@ -70,6 +71,9 @@ export interface DocumentHeaderBarProps {
     readonly hasConflict: boolean;
     readonly pending: boolean;
     readonly syncBacklinks: boolean;
+    readonly syncStatus?: DocumentSyncStatus | undefined;
+    readonly syncConflictMutationId?: string | null | undefined;
+    readonly onOpenConflict?: (() => void) | undefined;
   };
   readonly typography: {
     readonly prefs: ReaderTypographyPrefs;

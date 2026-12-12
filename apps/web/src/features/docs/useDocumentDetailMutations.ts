@@ -20,6 +20,7 @@ import {
   useLocalFirstCreateDocument,
   useLocalFirstPatchDocumentMeta,
   useOptionalSyncEngine,
+  type DocumentMutationAckTracker,
 } from "@inkade/sdk/react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type React from "react";
@@ -80,6 +81,9 @@ export interface UseDocumentDetailMutationsOptions {
       }) => void)
     | undefined;
   readonly onSaveSuccess?: ((updated: DocumentRecord) => void) | undefined;
+  readonly conflictRef?: React.MutableRefObject<DocumentConflictState | null> | undefined;
+  readonly hasSyncConflictRef?: React.MutableRefObject<boolean> | undefined;
+  readonly mutationAck?: DocumentMutationAckTracker | undefined;
   readonly setUndoBatchConflict: React.Dispatch<
     React.SetStateAction<{
       readonly batchId: AuditBatchId;
