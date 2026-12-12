@@ -143,6 +143,10 @@ function createCoreIndexing(deps: CreateInkadeServicesDeps) {
     blobStorageDir: deps.dataDir,
     sseHub: deps.sseHub,
     auditService: audit,
+    ...(deps.attachmentDraftLeaseTtlMs !== undefined
+      ? { draftLeaseTtlMs: deps.attachmentDraftLeaseTtlMs }
+      : {}),
+    ...(deps.now !== undefined ? { now: () => new Date(deps.now!()).toISOString() } : {}),
   });
   const document = new DocumentService(
     {
@@ -203,6 +207,7 @@ function createCoreSupport(
     defaultWorkspaceId: deps.defaultWorkspaceId,
     localAutoAuth: deps.localAutoAuth,
     allowSignup: deps.allowSignup,
+    seedMode: deps.seedMode,
   });
   const threadBinding = new ThreadBindingService(
     {

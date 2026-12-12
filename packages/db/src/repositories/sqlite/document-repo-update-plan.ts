@@ -330,7 +330,7 @@ export function resolveSavedTagsSync(
   const inlineTags = plan.parsedNext?.inlineTags ?? [];
   const workspaceId = plan.current.workspaceId;
   if (input.tags !== undefined) {
-    return replaceEntityTagsSync(ctx.db, {
+    return replaceEntityTagsSync(ctx, {
       workspaceId,
       spaceId: plan.nextSpaceId,
       entityType: "document",
@@ -339,7 +339,7 @@ export function resolveSavedTagsSync(
     });
   }
   if (plan.mdChanged && inlineTags.length > 0) {
-    return addEntityTagsSync(ctx.db, {
+    return addEntityTagsSync(ctx, {
       workspaceId,
       spaceId: plan.nextSpaceId,
       entityType: "document",

@@ -30,8 +30,6 @@ import {
 export interface HostMessageDispatchContext {
   readonly state: MobileCanvasDocumentState;
   readonly focusRootId: OutlineNodeId | null;
-  readonly undoAriaLabel: string;
-  readonly redoAriaLabel: string;
   readonly canvasRoot: HTMLDivElement | null;
   readonly articleHandle: ArticleEditorHandle | null;
   readonly outlineHandle: ProseMirrorOutlineEditorHandle | null;
@@ -225,8 +223,6 @@ function handleExecCommandMessage(
       focusRootId: ctx.focusRootId,
       onZoomToNode: ctx.handleFocusRootChange,
       outlineHandle: ctx.outlineHandle,
-      undoAriaLabel: ctx.undoAriaLabel,
-      redoAriaLabel: ctx.redoAriaLabel,
       preserveBlur,
     });
   } else {

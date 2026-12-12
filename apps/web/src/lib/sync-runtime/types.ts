@@ -106,5 +106,50 @@ export interface WebSyncRuntime {
 export interface ActiveWebSyncRuntimeHandle {
   readonly namespace: string;
   readonly embed: boolean;
-  readonly purgeAndDispose: () => Promise<void>;
+  /** Durable outbox store of this namespace, inspected by the session-exit guard before any wipe. */
+  readonly outboxStore: LocalOutboxStore;
+  /** Stops timers/network and drains drafts: the exit decision window has no background writers. */
+  freezeForSessionExit(): Promise<void>;
+  /** Restarts the engine after a cancelled guard or before an explicit sync attempt. */
+  resumeAfterSessionExitGuard(): Promise<void>;
+  /** Drains buffered editor drafts into the durable outbox before inspection. */
+  flushLocalDraftsNow(): Promise<void>;
+  /** Runs a full push/pull cycle so pending work can reach the server before an exit. */
+  syncNow(): Promise<void>;
+  /** Structured export of every unsynced record of this namespace. */
+  exportEscapeBundle(): Promise<OutboxEscapeBundle>;
+  purgeAndDispose: () => Promise<void>;
+}
+
+/** Per-namespace risk bucket inspected before a session purge. */
+export interface SessionExitNamespaceRisk {
+  readonly namespace: string;
+  readonly pending: number;
+  readonly conflicts: number;
+  readonly deadLetters: number;
+  readonly attachments: number;
+  readonly mergeReviews: number;
+  readonly total: number;
+}
+
+export interface SessionExitRiskTotals {
+  readonly pending: number;
+  readonly conflicts: number;
+  readonly deadLetters: number;
+  readonly attachments: number;
+  readonly mergeReviews: number;
+  /** Unsynced drafts and queued items held in `localStorage` for the active identity. */
+  readonly localDrafts: number;
+  readonly all: number;
+}
+
+/**
+ * Immutable snapshot of everything a session purge would destroy. `blocked` is true whenever any
+ * bucket is non-zero, so callers must never wipe local stores from a blocked report.
+ */
+export interface SessionExitRiskReport {
+  readonly checkedAt: string;
+  readonly namespaces: readonly SessionExitNamespaceRisk[];
+  readonly totals: SessionExitRiskTotals;
+  readonly blocked: boolean;
 }

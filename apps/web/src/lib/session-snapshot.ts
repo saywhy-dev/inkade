@@ -3,12 +3,14 @@ import {
   asSpaceId,
   asUserId,
   asWorkspaceId,
+  contentTrustTierSchema,
   documentKindSchema,
   entityTypePatternSchema,
   isPlainRecord,
   sha256Hex,
   tokenPermissionSchema,
   tokenScopeSchema,
+  type ContentTrustTier,
   type DocumentKind,
   type EntityTypePattern,
   type ScopeEffectiveSummary,
@@ -194,12 +196,25 @@ function parseEffectiveSummary(raw: unknown): ScopeEffectiveSummary | null {
     return null;
   }
 
+  let allowedTrustTiers: readonly ContentTrustTier[] | null = null;
+  if (raw.allowedTrustTiers !== null && raw.allowedTrustTiers !== undefined) {
+    if (!Array.isArray(raw.allowedTrustTiers)) return null;
+    const parsedTiers: ContentTrustTier[] = [];
+    for (const tier of raw.allowedTrustTiers) {
+      const res = contentTrustTierSchema.safeParse(tier);
+      if (!res.success) return null;
+      parsedTiers.push(res.data);
+    }
+    allowedTrustTiers = parsedTiers;
+  }
+
   return {
     permission: parsedPermission.data,
     allowedSpaceIds,
     includeDescendants: raw.includeDescendants,
     tagAllowlist,
     allowedEntityTypes,
+    allowedTrustTiers,
     denyHardDelete: raw.denyHardDelete,
     ...(raw.allowGovernanceMutation !== undefined
       ? { allowGovernanceMutation: raw.allowGovernanceMutation }

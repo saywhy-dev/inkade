@@ -82,6 +82,15 @@ export function TokenListGroup({
                   {tok.scope.denyHardDelete ? (
                     <Badge size="sm" variant="warning">{t("scope.noHardDeleteBadge")}</Badge>
                   ) : null}
+                  {tok.scope.allowedTrustTiers ? (
+                    <Badge size="sm" variant="secondary">
+                      {t("scope.trustTiersBadge", {
+                        tiers: tok.scope.allowedTrustTiers
+                          .map((tier) => t(`connect.trustTiers.${tier}`))
+                          .join(", "),
+                      })}
+                    </Badge>
+                  ) : null}
                   {isRevoked ? <Badge size="sm" variant="error">{t("common.revoked")}</Badge> : null}
                 </div>
                 <ScopeSentence scope={tok.scope} spaces={spaces} />

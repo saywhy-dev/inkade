@@ -34,7 +34,12 @@ export function buildDocumentHeaderProps(
       isLgUp: state.isLgUp, splitMode: stage.splitMode, tocCount: stage.toc.length, shareViewerContext: stage.shareViewerContext,
       annotationsCount,
     },
-    save: { isDirty: draft.isDirty, autosaveStatus: draft.autosaveStatus, hasConflict: review.hasConflict, pending: review.saveMutation.isPending, syncBacklinks: draft.syncBacklinks },
+    save: {
+      isDirty: draft.isDirty, autosaveStatus: draft.autosaveStatus, hasConflict: review.hasConflict,
+      pending: review.saveMutation.isPending, syncBacklinks: draft.syncBacklinks,
+      syncStatus: state.documentSync.status, syncConflictMutationId: state.documentSync.conflictMutationId,
+      onOpenConflict: state.openDocumentConflict,
+    },
     typography: { prefs: stage.typographyPrefs, open: dialogs.typographyOpen, onOpenChange: dialogs.setTypographyOpen, onChange: stage.handleTypographyChange },
     navActions: {
       onNavigateLibrary: () => state.navigation.openLibrary(),

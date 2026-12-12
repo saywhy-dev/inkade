@@ -73,6 +73,18 @@ export function registerAccountRoutes(
   services: InkadeServices,
   auth: InkadeAuth,
 ): void {
+  // Keep this before the admin `/tokens/:id/revoke` route so "self" is never parsed as a token ID.
+  router.post("/tokens/self/revoke", async (c) => {
+    if (c.get("embedSessionId")) {
+      throw new InkadeError(
+        "FORBIDDEN",
+        "Embed sessions cannot self-revoke their parent API token",
+      );
+    }
+    const token = await services.token.revokeSelfToken(c.get("principal"));
+    return c.json({ revoked: true, tokenId: token.id });
+  });
+
   router.get("/account/sessions", async (c) => {
     const sessions = await services.workspaceSaas.listAccountSessions(
       c.get("principal"),

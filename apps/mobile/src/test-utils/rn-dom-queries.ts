@@ -195,6 +195,13 @@ export function createScreenQueryHelpers(container: HTMLElement, win: JsdomWindo
     });
   };
 
+  const longPress = async (element: Element): Promise<void> => {
+    await act(async () => {
+      element.dispatchEvent(new win.Event("dblclick", { bubbles: true, cancelable: true }));
+      await new Promise((resolveTimer) => setTimeout(resolveTimer, 5));
+    });
+  };
+
   const changeText = async (
     element: HTMLInputElement | HTMLTextAreaElement,
     value: string,
@@ -222,6 +229,7 @@ export function createScreenQueryHelpers(container: HTMLElement, win: JsdomWindo
     getByPlaceholder,
     getByAriaLabel,
     press,
+    longPress,
     changeText,
     toggleSwitch,
   };

@@ -4,13 +4,25 @@ export {
 } from "./AutoMergeReviewBanner.tsx";
 export { ConflictResolutionDrawer } from "./ConflictResolutionDrawer.tsx";
 export {
-  AccountSwitchGuardDialog,
   AuthSyncBanner,
   DomainMigrationBanner,
   PwaUpdatePromptBanner,
   QuotaDegradedBanner,
   SafariItpNoticeBanner,
 } from "./SyncGuardBanners.tsx";
+export { SessionExitGuardDialog } from "./SessionExitGuardDialog.tsx";
+export { SessionExitGuardHost } from "./SessionExitGuardHost.tsx";
+export {
+  requestSessionExit,
+  sessionExitCancel,
+  sessionExitConfirmDiscard,
+  sessionExitExportBackup,
+  sessionExitSyncAndExit,
+  useSessionExitGuardState,
+  type SessionExitErrorKey,
+  type SessionExitGuardState,
+  type SessionExitPhase,
+} from "./session-exit-store.ts";
 export { SyncStatusPill } from "./SyncStatusPill.tsx";
 export {
   useOfflineSyncControlProps,
@@ -36,7 +48,6 @@ export {
   type SyncPillPresentation,
 } from "./sync-presenters.ts";
 export type {
-  AccountSwitchGuardDialogProps,
   AuthSyncBannerProps,
   AutoMergeReviewBannerProps,
   BrowserStorageHealthSnapshot,
@@ -47,6 +58,7 @@ export type {
   PwaUpdatePromptBannerProps,
   QuotaDegradedBannerProps,
   SafariItpNoticeBannerProps,
+  SessionExitGuardDialogProps,
   SyncStatusPillProps,
   SyncStatusPillTone,
 } from "./types.ts";

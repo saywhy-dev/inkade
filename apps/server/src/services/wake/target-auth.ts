@@ -5,6 +5,7 @@ import {
   asTaskId,
   evaluateScopeAccess,
   InkadeError,
+  type ContentTrustTier,
   type DocumentRecord,
   type EntityRef,
   type EntityType,
@@ -53,6 +54,7 @@ export interface LoadedEntityTarget {
   readonly scopeEntityType: EntityType;
   readonly entitySubtype?: string | undefined;
   readonly tags: readonly string[];
+  readonly trustTier?: ContentTrustTier | undefined;
   readonly title: string;
   readonly trashed: boolean;
   readonly document?: DocumentRecord | undefined;
@@ -77,6 +79,7 @@ async function loadDocumentTarget(
     scopeEntityType: "document",
     entitySubtype: doc.kind,
     tags: doc.tags,
+    trustTier: doc.trustTier,
     title: doc.title,
     trashed: doc.trashedAt !== null,
     document: doc,
@@ -108,6 +111,7 @@ async function loadOutlineNodeTarget(
     scopeEntityType: "document",
     entitySubtype: doc.kind,
     tags: doc.tags,
+    trustTier: doc.trustTier,
     title: node.contentText || doc.title,
     trashed: node.deletedAt !== null || doc.trashedAt !== null,
     document: doc,
@@ -132,6 +136,7 @@ async function loadTaskTarget(
     spaceId: task.spaceId,
     scopeEntityType: "task",
     tags: task.tags,
+    trustTier: task.trustTier,
     title: task.title,
     trashed: task.trashedAt !== null,
     task,
@@ -193,6 +198,7 @@ export function toLoadedScopeTarget(loaded: LoadedEntityTarget) {
     ...(loaded.entitySubtype?.startsWith("custom:") ? { entitySubtype: loaded.entitySubtype } : {}),
     spaceId: loaded.spaceId,
     tags: loaded.tags,
+    ...(loaded.trustTier !== undefined ? { trustTier: loaded.trustTier } : {}),
   };
 }
 
@@ -313,6 +319,7 @@ export function publishTargetEntityChanged(
       spaceId: loaded.spaceId,
       ...(loaded.entitySubtype ? { entitySubtype: loaded.entitySubtype } : {}),
       tags: loaded.tags,
+      ...(loaded.trustTier !== undefined ? { trustTier: loaded.trustTier } : {}),
     },
     {
       ...change,

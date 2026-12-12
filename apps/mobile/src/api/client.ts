@@ -19,8 +19,10 @@ import {
   purgeMobileLocalSessionData,
   registerMobileSyncSuccessHaptic,
   setMobileSyncOnline,
+  signOutOutcomeMessage,
   switchMobileWorkspace,
   type SignOutMobileSessionOptions,
+  type SignOutOutcome,
   type SwitchMobileWorkspaceOptions,
 } from "./mobile-sync-runtime.ts";
 import { countOfflineMutationBuckets } from "./offline-sync-controller.ts";
@@ -35,8 +37,10 @@ export {
   getActiveMobileSyncStores,
   mobileQueryClient,
   purgeMobileLocalSessionData,
+  signOutOutcomeMessage,
   switchMobileWorkspace,
   type SignOutMobileSessionOptions,
+  type SignOutOutcome,
   type SwitchMobileWorkspaceOptions,
 };
 
@@ -139,15 +143,23 @@ export async function discardMobileDeadLetterMutation(
 }
 
 /**
- * Signs out of the current mobile server session: performs best-effort bounded server-side
- * revocation (`tokens.revoke` or `auth.signOut`), clears stored credentials and all user-scoped
- * KV/SQLite/WebView/query caches, resets store state + toast timers, and navigates to `/connect`.
+ * Signs out of the current mobile server session: performs bounded server-side revocation, clears
+ * stored credentials and all user-scoped KV/SQLite/WebView/query caches, resets store state + toast
+ * timers, navigates to `/connect`, and shows a strictly honest remote-state message.
  */
 export async function signOutMobileSession(
   onSignedOut: () => void = () => router.replace("/connect"),
   options?: SignOutMobileSessionOptions,
-): Promise<void> {
-  await executeSignOutMobileSession(onSignedOut, options);
+): Promise<SignOutOutcome> {
+  const outcome = await executeSignOutMobileSession(onSignedOut, options);
+  useAppStore.getState().showToast(
+    {
+      message: signOutOutcomeMessage(outcome),
+      tone: outcome.remoteStatus === "revoked" ? "success" : "warning",
+    },
+    6_000,
+  );
+  return outcome;
 }
 
 /**

@@ -156,6 +156,9 @@ export const inkadeInvalidations = {
   taskChanged(sink: InvalidationSink, taskId?: TaskId): readonly unknown[] {
     return invalidate(sink, [
       queryCollectionKey("tasks"),
+      // Task mutations change authoritative project card/detail stats and paginated task lists.
+      inkadeQueryKeys.projectsPrefix(),
+      inkadeQueryKeys.projectPrefix(),
       inkadeQueryKeys.taskSubtasksPrefix(),
       queryCollectionKey("entities-query"),
       queryCollectionKey("view-query"),

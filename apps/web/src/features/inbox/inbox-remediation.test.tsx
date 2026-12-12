@@ -133,6 +133,91 @@ describe("Inbox D8 remediation (dynamic tabCounts, header consolidation & rich c
     expect(triggered).toBe("convert");
   });
 
+  it("renders the inbox source-link button without a Base UI nativeButton warning", async () => {
+    initInkadeI18n("en-US");
+    const messages: string[] = [];
+    const originalError = console.error;
+    const originalWarn = console.warn;
+    console.error = (...args: unknown[]) => {
+      messages.push(args.map((arg) => String(arg)).join(" "));
+    };
+    console.warn = (...args: unknown[]) => {
+      messages.push(args.map((arg) => String(arg)).join(" "));
+    };
+
+    try {
+      harness = installWebDomHarness({ locale: "en-US" });
+      const inboxSpace = makeTestSpace({
+        id: asSpaceId("spc_inbox"),
+        name: "Inbox",
+        slug: "inbox",
+      });
+      const readDoc: DocumentRecord = {
+        ...makeClipDoc("doc_read_native_button", "Read Clip", false),
+        sourceUrl: "https://example.test/inbox-source",
+      };
+      const feedItems: InboxFeedItem[] = [
+        {
+          kind: "triage",
+          id: `triage:${readDoc.id}`,
+          documentId: readDoc.id,
+          spaceId: readDoc.spaceId,
+          documentKind: readDoc.kind,
+          title: readDoc.title,
+          updatedAt: readDoc.updatedAt,
+          isRead: true,
+          document: readDoc,
+        },
+      ];
+      const client = createInboxFeedClient({
+        spaces: [inboxSpace],
+        getFeedResponse: () => ({
+          items: feedItems,
+          nextCursor: null,
+          counts: { total: 1, unread: 0, triage: 1, agent_update: 0, thread_waiting: 0, comment_reply: 0 },
+        }),
+      });
+      const queryClient = createTestQueryClient();
+      const handle = await renderWithApp(
+        <InboxView initialItemId={`triage:${readDoc.id}`} initialTab="clips" />,
+        {
+          container: harness.container,
+          client,
+          queryClient,
+        },
+      );
+
+      try {
+        await waitForCondition(
+          () => harness!.container.querySelector('button[data-inbox-kind="clip"]') !== null,
+          { label: "inbox clip row" },
+        );
+        act(() => {
+          harness!.container.querySelector<HTMLElement>('button[data-inbox-kind="clip"]')!.click();
+        });
+        await waitForCondition(
+          () => harness!.container.querySelector('[data-testid="inbox-pill-tab-clips"]') !== null,
+          { label: "inbox loaded for nativeButton audit" },
+        );
+        const sourceLink = await waitForCondition(
+          () => harness!.container.querySelector<HTMLAnchorElement>(
+            'a[data-control-ui="button"][aria-label="Source"]',
+          ),
+          { label: "inbox source link button" },
+        );
+        expect(sourceLink.getAttribute("role")).toBe("button");
+        expect(sourceLink.hasAttribute("type")).toBe(false);
+        expect(messages.some((msg) => msg.includes("nativeButton"))).toBe(false);
+      } finally {
+        await queryClient.cancelQueries();
+        await handle.unmount();
+      }
+    } finally {
+      console.error = originalError;
+      console.warn = originalWarn;
+    }
+  });
+
   it("recalculates pill tab counts dynamically under unreadOnly and mounts controls in InboxQueuePane header", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const inboxSpace = makeTestSpace({

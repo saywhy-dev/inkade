@@ -1,21 +1,27 @@
 import { z } from "zod";
 import type { TaskId } from "./ids.ts";
 import {
+  TASK_FILTER_DATE_BUCKETS,
   TASK_PRIORITIES,
   TASK_RECURRENCE_RULES,
   TASK_RRULE_STRING_REGEX,
+  taskFilterDateBucketSchema,
   taskPrioritySchema,
   taskRecurrenceRuleSchema,
+  type TaskFilterDateBucket,
   type TaskPriority,
   type TaskRecurrencePreset,
   type TaskRecurrenceRule,
 } from "./types/task.ts";
 
 export {
+  TASK_FILTER_DATE_BUCKETS,
   TASK_PRIORITIES,
   TASK_RECURRENCE_RULES,
+  taskFilterDateBucketSchema,
   taskPrioritySchema,
   taskRecurrenceRuleSchema,
+  type TaskFilterDateBucket,
   type TaskPriority,
   type TaskRecurrencePreset,
   type TaskRecurrenceRule,

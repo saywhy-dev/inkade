@@ -1,6 +1,7 @@
 import "../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import { asDocumentId, asDocumentAssetId, asEntityAttachmentId, asSpaceId, asTaskId, asWorkspaceId } from "@inkade/core";
+import { asAttachmentId, asDocumentId, asDocumentAssetId, asEntityAttachmentId, asSpaceId, asTaskId, asWorkspaceId } from "@inkade/core";
+import { InkadeApiError } from "@inkade/sdk";
 import { toastManager } from "@inkade/ui";
 import {
   createMemoryHistory,
@@ -1117,4 +1118,132 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       await handle.unmount();
     }
   });
+
+  it("retains local originals after a reclaimed attachment bind failure and re-uploads & binds without creating a second document", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const uploadedFiles: string[] = [];
+    const boundAttempts: string[] = [];
+    const createdDocs: string[] = [];
+    let uploadSeq = 0;
+    let bindSeq = 0;
+
+    const client = createTestInkadeClient();
+    client.templates.list = () => Promise.resolve([]);
+    client.documents.list = () => Promise.resolve([]);
+    client.attachments.upload = (input) => {
+      uploadSeq += 1;
+      uploadedFiles.push(input.filename);
+      const id = asAttachmentId(`att_recover_${uploadSeq}`);
+      return Promise.resolve({
+        attachment: {
+          id,
+          workspaceId: makeTestSpace().workspaceId,
+          mimeType: input.mimeType ?? "application/octet-stream",
+          byteSize: input.data instanceof Uint8Array ? input.data.byteLength : 12,
+          sha256: `sha_${uploadSeq}`,
+          storageKey: `attachments/${input.filename}`,
+          filename: input.filename,
+          createdAt: new Date().toISOString(),
+        },
+        downloadUrl: `/api/v1/attachments/${id}/download`,
+      });
+    };
+    client.entityAttachments.bind = (attachmentId, input) => {
+      bindSeq += 1;
+      boundAttempts.push(`${attachmentId}->${input.entityId}`);
+      if (bindSeq === 1) {
+        return Promise.reject(
+          new InkadeApiError(404, "NOT_FOUND", "Attachment was reclaimed", {
+            attachmentStatus: "reclaimed",
+            attachmentId,
+          }),
+        );
+      }
+      return Promise.resolve({
+        id: asEntityAttachmentId(`eat_${attachmentId}`),
+        workspaceId: makeTestSpace().workspaceId,
+        spaceId: asSpaceId("spc_work"),
+        entityType: input.entityType,
+        entityId: input.entityId,
+        attachmentId,
+        role: input.role ?? "inline",
+        createdAt: new Date().toISOString(),
+        deletedAt: null,
+      });
+    };
+    client.documents.create = (input) => {
+      createdDocs.push(input.title ?? "");
+      return Promise.resolve(
+        makeTestDoc({ id: asDocumentId("doc_recover_1"), title: input.title ?? "Recover" }),
+      );
+    };
+
+    const router = createCaptureRouter(
+      <QuickCaptureDrawer
+        onOpenChange={() => undefined}
+        open
+        prefill={{ target: "space" }}
+        spaces={[makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" })]}
+      />,
+    );
+    const handle = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      const dialog = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+        { label: "quick capture dialog" },
+      );
+      const form = dialog.querySelector("form")!;
+      const file = new File(["draft-payload"], "draft.txt", { type: "text/plain" });
+      act(() => {
+        const dropEvent = new Event("drop", { bubbles: true, cancelable: true }) as unknown as DragEvent;
+        Object.defineProperty(dropEvent, "dataTransfer", {
+          value: { types: ["Files"], files: [file] },
+        });
+        form.dispatchEvent(dropEvent);
+      });
+      await waitForCondition(
+        () => (dialog.querySelector('[data-testid="quick-capture-attach-count"]')?.textContent?.trim() === "1" ? true : null),
+        { label: "attachment staged" },
+      );
+      await waitForCondition(
+        () => (dialog.querySelector('[data-attachment-status="ready"]') ? true : null),
+        { label: "attachment upload ready" },
+      );
+
+      const titleInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
+      typeInto(titleInput!, "Recover me");
+      click(dialog.querySelector<HTMLButtonElement>('button[type="submit"]'));
+      // Binding fails terminally: the drawer stays open, the tray shows the recovery CTA, and the
+      // committed body is never re-created by a blind retry.
+      const recovery = await waitForCondition(
+        () =>
+          harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-attachment-bind-recovery"]'),
+        { label: "attachment bind recovery banner" },
+      );
+      expect(recovery).not.toBeNull();
+      expect(createdDocs).toEqual(["Recover me"]);
+      expect(uploadedFiles).toEqual(["draft.txt"]);
+      expect(dialog.querySelector('[data-testid="quick-capture-attachment-item"]')).not.toBeNull();
+
+      click(
+        harness.document.body.querySelector<HTMLButtonElement>('[data-testid="quick-capture-attachment-bind-retry"]'),
+      );
+      await waitForCondition(() => (boundAttempts.length === 2 ? true : null), {
+        label: "attachment re-uploaded and bound",
+      });
+
+      expect(uploadedFiles).toEqual(["draft.txt", "draft.txt"]);
+      expect(boundAttempts).toEqual([
+        "att_recover_1->doc_recover_1",
+        "att_recover_2->doc_recover_1",
+      ]);
+      expect(createdDocs).toEqual(["Recover me"]);
+    } finally {
+      await handle.unmount();
+    }
+  });
+
 });

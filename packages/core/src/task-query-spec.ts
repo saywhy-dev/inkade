@@ -1,0 +1,293 @@
+import {
+  decodeFilterRulesFromParam,
+  normalizeFilterRules,
+  type CanonicalFilterRule,
+} from "./filter-rules.ts";
+import { classifyTaskBucket, isTaskCompleted } from "./tasks.ts";
+import { TASK_FILTER_DATE_BUCKETS, type TaskFilterDateBucket } from "./task-schemas.ts";
+
+/** Task dimensions that can be normalized into SQL/replica predicates before pagination. */
+export const TASK_FILTER_RULE_DIMENSIONS = [
+  "space",
+  "project",
+  "statusId",
+  "status",
+  "priority",
+  "assignee",
+  "tag",
+  "date",
+  "ade",
+] as const;
+export type TaskFilterRuleDimension = (typeof TASK_FILTER_RULE_DIMENSIONS)[number];
+
+export const TASK_DATE_BUCKETS = TASK_FILTER_DATE_BUCKETS;
+export type TaskDateBucket = TaskFilterDateBucket;
+
+const TASK_FILTER_DIMENSION_SET = new Set<string>(TASK_FILTER_RULE_DIMENSIONS);
+const TASK_DATE_BUCKET_SET = new Set<string>(TASK_DATE_BUCKETS);
+
+export interface TaskQuerySpecInput {
+  readonly spaceId?: string | null | undefined;
+  readonly projectId?: string | null | undefined;
+  readonly statusId?: string | null | undefined;
+  readonly statusCategory?: string | null | undefined;
+  readonly priority?: string | null | undefined;
+  readonly assigneeId?: string | null | undefined;
+  readonly tag?: string | null | undefined;
+  readonly milestoneId?: string | null | undefined;
+  readonly parentTaskId?: string | null | undefined;
+  readonly delegatedBindingId?: string | null | undefined;
+  readonly scheduledDate?: string | null | undefined;
+  readonly dueDate?: string | null | undefined;
+  readonly dateBucket?: string | null | undefined;
+  readonly today?: string | null | undefined;
+  readonly filterRules?: string | null | undefined;
+  readonly q?: string | null | undefined;
+  readonly includeCompleted?: boolean | null | undefined;
+  readonly includeTrashed?: boolean | null | undefined;
+}
+
+/** Canonical task query: every filter is resolved before SQL/replica pagination and counting. */
+export interface TaskQuerySpec {
+  readonly q: string | null;
+  readonly rules: readonly CanonicalFilterRule[];
+  readonly includeCompleted: boolean;
+  readonly includeTrashed: boolean;
+  readonly today: string | null;
+  readonly statusCategory: string | null;
+  readonly milestoneId: string | null;
+  readonly parentTaskId: string | null;
+  readonly delegatedBindingId: string | null;
+  readonly scheduledDate: string | null;
+  readonly dueDate: string | null;
+}
+
+export interface TaskQueryMatchContext {
+  readonly tags?: readonly string[] | undefined;
+  readonly statusCategory?: string | null | undefined;
+  readonly projectName?: string | null | undefined;
+  readonly hasAdeBinding?: boolean | undefined;
+  readonly today?: string | null | undefined;
+}
+
+function nonEmpty(value: string | null | undefined): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function pushScalarRule(
+  rules: CanonicalFilterRule[],
+  dimId: TaskFilterRuleDimension,
+  value: string | null | undefined,
+): void {
+  const trimmed = typeof value === "string" ? value.trim() : "";
+  if (trimmed) rules.push({ dimId, operator: "is", values: [trimmed] });
+}
+
+function resolveStatusCategoryRule(statusCategory: string | null | undefined): CanonicalFilterRule | null {
+  if (statusCategory === "completed" || statusCategory === "canceled") {
+    return { dimId: "status", operator: "is", values: ["completed"] };
+  }
+  return null;
+}
+
+function collectScalarRules(input: TaskQuerySpecInput): CanonicalFilterRule[] {
+  const rules: CanonicalFilterRule[] = [];
+  pushScalarRule(rules, "space", input.spaceId);
+  pushScalarRule(rules, "project", input.projectId);
+  pushScalarRule(rules, "statusId", input.statusId);
+  pushScalarRule(rules, "priority", input.priority);
+  pushScalarRule(rules, "assignee", input.assigneeId);
+  pushScalarRule(rules, "tag", input.tag);
+  const statusRule = resolveStatusCategoryRule(input.statusCategory);
+  if (statusRule) rules.push(statusRule);
+  if (input.dateBucket && input.dateBucket !== ("all" as string)) {
+    pushScalarRule(rules, "date", input.dateBucket);
+  }
+  return rules;
+}
+
+/** Normalizes scalar task filters and encoded canonical rules into a single executable spec. */
+export function buildTaskQuerySpec(input: TaskQuerySpecInput): TaskQuerySpec {
+  const decoded = decodeFilterRulesFromParam(input.filterRules);
+  const rules = normalizeFilterRules([...decoded, ...collectScalarRules(input)]).filter((rule) =>
+    TASK_FILTER_DIMENSION_SET.has(rule.dimId),
+  );
+  const q = typeof input.q === "string" ? input.q.trim().toLowerCase() : "";
+  return {
+    q: q || null,
+    rules,
+    includeCompleted: input.includeCompleted === true,
+    includeTrashed: input.includeTrashed === true,
+    today: typeof input.today === "string" && input.today.length > 0 ? input.today : null,
+    statusCategory: nonEmpty(input.statusCategory),
+    milestoneId: nonEmpty(input.milestoneId),
+    parentTaskId: nonEmpty(input.parentTaskId),
+    delegatedBindingId: nonEmpty(input.delegatedBindingId),
+    scheduledDate: nonEmpty(input.scheduledDate),
+    dueDate: nonEmpty(input.dueDate),
+  };
+}
+
+function taskStatusValue(
+  task: { readonly completedAt?: string | null | undefined; readonly canceledAt?: string | null | undefined },
+  context: TaskQueryMatchContext,
+): string {
+  if (isTaskCompleted(task)) return "completed";
+  if (context.statusCategory === "completed" || context.statusCategory === "canceled") {
+    return "completed";
+  }
+  return "open";
+}
+
+function taskTags(task: { readonly tags?: readonly string[] | undefined }, context: TaskQueryMatchContext): string[] {
+  return [...new Set([...(task.tags ?? []), ...(context.tags ?? [])])];
+}
+
+function taskDateValues(
+  task: {
+    readonly scheduledDate?: string | null | undefined;
+    readonly dueDate?: string | null | undefined;
+    readonly completedAt?: string | null | undefined;
+    readonly canceledAt?: string | null | undefined;
+  },
+  context: TaskQueryMatchContext,
+): string[] {
+  const today = context.today ?? null;
+  if (!today) return [task.scheduledDate ?? "", task.dueDate ?? ""];
+  return [classifyTaskBucket(task, today), task.scheduledDate ?? "", task.dueDate ?? ""];
+}
+
+function ruleActualValues(
+  dimId: string,
+  task: {
+    readonly spaceId: string;
+    readonly projectId?: string | null | undefined;
+    readonly statusId: string;
+    readonly priority: string;
+    readonly assigneeId?: string | null | undefined;
+    readonly delegatedBindingId?: string | null | undefined;
+    readonly tags?: readonly string[] | undefined;
+    readonly scheduledDate?: string | null | undefined;
+    readonly dueDate?: string | null | undefined;
+    readonly completedAt?: string | null | undefined;
+    readonly canceledAt?: string | null | undefined;
+  },
+  context: TaskQueryMatchContext,
+): readonly string[] {
+  switch (dimId) {
+    case "space":
+      return [task.spaceId];
+    case "project":
+      return [task.projectId ?? ""];
+    case "statusId":
+      return [task.statusId];
+    case "status":
+      return [taskStatusValue(task, context)];
+    case "priority":
+      return [task.priority];
+    case "assignee":
+      return [task.assigneeId ?? ""];
+    case "tag":
+      return taskTags(task, context);
+    case "date":
+      return taskDateValues(task, context);
+    case "ade":
+      return [task.delegatedBindingId || context.hasAdeBinding ? "true" : "false"];
+    default:
+      return [];
+  }
+}
+
+function normalizeTagValue(value: string): string {
+  return value.trim().replace(/^#+/, "").toLowerCase();
+}
+
+function tagValueMatches(actualTag: string, filterTag: string): boolean {
+  const actual = normalizeTagValue(actualTag);
+  const filter = normalizeTagValue(filterTag);
+  if (!filter) return true;
+  return actual === filter || actual.startsWith(`${filter}/`);
+}
+
+function valueMatches(rule: CanonicalFilterRule, actualValues: readonly string[], value: string): boolean {
+  if (rule.dimId === "tag") return actualValues.some((tag) => tagValueMatches(tag, value));
+  if (rule.dimId === "date" && TASK_DATE_BUCKET_SET.has(value)) {
+    return actualValues[0] === value;
+  }
+  return actualValues.includes(value);
+}
+
+function matchesRule(rule: CanonicalFilterRule, actualValues: readonly string[]): boolean {
+  if (actualValues.length === 0) return false;
+  const matched = rule.values.some((value) => valueMatches(rule, actualValues, value));
+  return rule.operator === "is_not" ? !matched : matched;
+}
+
+function matchesTaskSearch(
+  task: {
+    readonly taskKey?: string | null | undefined;
+    readonly title: string;
+    readonly descriptionText?: string | null | undefined;
+    readonly descriptionMarkdown?: string | null | undefined;
+    readonly tags?: readonly string[] | undefined;
+  },
+  context: TaskQueryMatchContext,
+  q: string,
+): boolean {
+  const haystack = [
+    task.taskKey ?? "",
+    task.title,
+    task.descriptionText ?? "",
+    task.descriptionMarkdown ?? "",
+    ...(task.tags ?? []),
+    context.projectName ?? "",
+  ]
+    .join(" ")
+    .toLowerCase();
+  return haystack.includes(q);
+}
+
+/**
+ * Shared local matcher used by the offline replica and Web selectors. Server SQL derives its
+ * predicates from the same `TaskQuerySpec`, so filtering happens before pagination everywhere.
+ */
+export function matchesTaskQuerySpec(
+  task: {
+    readonly spaceId: string;
+    readonly projectId?: string | null | undefined;
+    readonly milestoneId?: string | null | undefined;
+    readonly parentTaskId?: string | null | undefined;
+    readonly statusId: string;
+    readonly priority: string;
+    readonly assigneeId?: string | null | undefined;
+    readonly delegatedBindingId?: string | null | undefined;
+    readonly taskKey?: string | null | undefined;
+    readonly title: string;
+    readonly descriptionText?: string | null | undefined;
+    readonly descriptionMarkdown?: string | null | undefined;
+    readonly tags?: readonly string[] | undefined;
+    readonly scheduledDate?: string | null | undefined;
+    readonly dueDate?: string | null | undefined;
+    readonly completedAt?: string | null | undefined;
+    readonly canceledAt?: string | null | undefined;
+    readonly trashedAt?: string | null | undefined;
+  },
+  spec: TaskQuerySpec,
+  context: TaskQueryMatchContext = {},
+): boolean {
+  if (!spec.includeTrashed && task.trashedAt) return false;
+  if (!spec.includeCompleted && taskStatusValue(task, context) === "completed") return false;
+  if (spec.statusCategory && context.statusCategory !== spec.statusCategory) return false;
+  if (spec.milestoneId && task.milestoneId !== spec.milestoneId) return false;
+  if (spec.parentTaskId && task.parentTaskId !== spec.parentTaskId) return false;
+  if (spec.delegatedBindingId && task.delegatedBindingId !== spec.delegatedBindingId) return false;
+  if (spec.scheduledDate && task.scheduledDate !== spec.scheduledDate) return false;
+  if (spec.dueDate && task.dueDate !== spec.dueDate) return false;
+  if (spec.q && !matchesTaskSearch(task, context, spec.q)) return false;
+  const resolvedToday = context.today ?? spec.today;
+  const ruleContext = resolvedToday ? { ...context, today: resolvedToday } : context;
+  for (const rule of spec.rules) {
+    if (!matchesRule(rule, ruleActualValues(rule.dimId, task, ruleContext))) return false;
+  }
+  return true;
+}

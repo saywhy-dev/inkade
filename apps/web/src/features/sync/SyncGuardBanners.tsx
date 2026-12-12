@@ -1,16 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-  Button,
-  cn,
-  InlineCallout,
-} from "@inkade/ui";
+import { Button, cn, InlineCallout } from "@inkade/ui";
 import {
   AlertCircleIcon,
   AlertTriangleIcon,
@@ -24,7 +13,6 @@ import {
 import type React from "react";
 import { runSyncCallback } from "./sync-presenters.ts";
 import type {
-  AccountSwitchGuardDialogProps,
   AuthSyncBannerProps,
   DomainMigrationBannerProps,
   PwaUpdatePromptBannerProps,
@@ -287,83 +275,5 @@ export function DomainMigrationBanner({
         nextOrigin: domainMigration.nextOrigin,
       })}
     </InlineCallout>
-  );
-}
-
-/**
- * 3-choice guard modal triggered before switching accounts or servers with a non-empty Outbox:
- * "Sync first" | "Export escape bundle" | "Discard & switch".
- */
-export function AccountSwitchGuardDialog({
-  open,
-  onOpenChange,
-  guard,
-  busyAction = null,
-  onSyncFirst,
-  onExportEscapeBundle,
-  onDiscardAndSwitch,
-}: AccountSwitchGuardDialogProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const pending = guard?.pendingCount ?? 0;
-  const deadLetters = guard?.deadLetterCount ?? 0;
-  const blobs = guard?.pendingBlobCount ?? 0;
-  const isBusy = busyAction !== null;
-
-  return (
-    <AlertDialog onOpenChange={onOpenChange} open={open}>
-      <AlertDialogPopup
-        className="w-full max-w-lg overflow-x-hidden"
-        data-testid="account-switch-guard-dialog"
-      >
-        <AlertDialogHeader>
-          <AlertDialogTitle className="flex items-center gap-2">
-            <AlertTriangleIcon className="size-4 shrink-0 text-warning-text" />
-            <span>{t("sync.accountSwitchTitle")}</span>
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("sync.accountSwitchDesc", { pending, deadLetters, blobs })}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-
-        <AlertDialogFooter className="flex flex-wrap items-center justify-end gap-2">
-          <AlertDialogClose render={<Button disabled={isBusy} size="sm" variant="ghost" />}>
-            {t("common.cancel")}
-          </AlertDialogClose>
-          <Button
-            disabled={isBusy}
-            loading={busyAction === "export"}
-            onClick={() =>
-              runSyncCallback(onExportEscapeBundle, t("common.unknownError"))
-            }
-            size="sm"
-            variant="outline"
-          >
-            <DownloadIcon className="size-3.5" />
-            <span>{t("sync.accountSwitchExportEscape")}</span>
-          </Button>
-          <Button
-            disabled={isBusy}
-            loading={busyAction === "discard"}
-            onClick={() =>
-              runSyncCallback(onDiscardAndSwitch, t("common.unknownError"))
-            }
-            size="sm"
-            variant="destructive"
-          >
-            <span>{t("sync.accountSwitchDiscard")}</span>
-          </Button>
-          <Button
-            disabled={isBusy}
-            loading={busyAction === "sync"}
-            onClick={() => runSyncCallback(onSyncFirst, t("common.unknownError"))}
-            size="sm"
-            variant="default"
-          >
-            <RefreshIcon className="size-3.5" />
-            <span>{t("sync.accountSwitchSyncFirst")}</span>
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogPopup>
-    </AlertDialog>
   );
 }

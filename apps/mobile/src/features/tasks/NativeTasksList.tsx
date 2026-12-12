@@ -3,7 +3,6 @@ import { router } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { MobileEmptyState } from "../../components/native/index.ts";
 import { FLOATING_DOCK_HEIGHT } from "../../shell/FloatingCapsuleTabBar.tsx";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -24,6 +23,7 @@ export interface NativeTasksListProps {
   readonly bottomPadding?: number | undefined;
   readonly toastBottomOffset?: number | undefined;
   readonly showInlineControls?: boolean | undefined;
+  readonly onDetailClosed?: (() => void) | undefined;
 }
 
 export function NativeTasksList({
@@ -35,6 +35,7 @@ export function NativeTasksList({
   bottomPadding,
   toastBottomOffset,
   showInlineControls = true,
+  onDetailClosed,
 }: NativeTasksListProps): React.ReactElement {
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
@@ -80,12 +81,10 @@ export function NativeTasksList({
     router.push(`/(tabs)/threads?threadId=${encodeURIComponent(binding.id)}`);
   }, []);
 
-  if (lookups.tasksQuery.isPending && lookups.tasksQuery.tasks.length === 0) {
-    return <MobileEmptyState variant="loading" />;
-  }
-  if (lookups.tasksQuery.isError && lookups.tasksQuery.tasks.length === 0) {
-    return <MobileEmptyState variant="error" onAction={() => void lookups.tasksQuery.refetch()} />;
-  }
+  const handleCloseDetail = useCallback(() => {
+    setSelectedTaskId(null);
+    onDetailClosed?.();
+  }, [onDetailClosed]);
 
   const effectiveCreateVisible = createSheetVisible ?? internalCreateOpen;
   const closeCreateSheet = onCloseCreateSheet ?? (() => setInternalCreateOpen(false));
@@ -111,7 +110,8 @@ export function NativeTasksList({
         onSelectTask={setSelectedTaskId}
       />
       <NativeTasksListOverlays
-        selectedTask={lookups.selectedTask}
+        selectedTaskId={selectedTaskId}
+        taskDetail={lookups.taskDetail}
         workflowStatesById={lookups.workflowStatesById}
         workflowStates={lookups.workflowStates}
         projectsById={lookups.projectsById}
@@ -124,7 +124,7 @@ export function NativeTasksList({
         selectedProject={selectedProject}
         actions={actions}
         resolvedToastBottomOffset={resolvedToastBottomOffset}
-        onCloseDetail={() => setSelectedTaskId(null)}
+        onCloseDetail={handleCloseDetail}
         onOpenDelegate={handleOpenDelegate}
         onSelectProject={setSelectedProjectId}
         onCloseCreateSheet={closeCreateSheet}

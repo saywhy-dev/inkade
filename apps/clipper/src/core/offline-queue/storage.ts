@@ -1,37 +1,27 @@
-import { loadOfflineQueueItems, saveOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
+import { loadOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
 import { generateNonce } from "../../shared/storage/pairing.ts";
 import { loadActiveClipperScopeKey } from "../../shared/storage/scope.ts";
 import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
 import { computeClipperConnectionScopeKey } from "../../shared/storage/scope.ts";
 import type { InkadeClient } from "@inkade/sdk";
 import { attachSyncMetaToPayload, readSyncMetaFromPayload } from "../offline-action-registry.ts";
-import {
-  assertSavedOfflineQueue,
-  buildInitialQueueError,
-  capClipperQueueItems,
-  getOfflineQueueBadgeCount,
-  updateOfflineBadge,
-} from "../offline-queue-policy.ts";
+import { assertSavedOfflineQueue, buildInitialQueueError, capClipperQueueItems } from "../offline-queue-policy.ts";
+import { commitClipperQueueItemsLocked } from "./snapshot.ts";
 import { buildQueuedSyncMeta, decorateQueuedSyncItem } from "./metadata.ts";
 import { consumeAttemptedSyncMeta } from "../sync-protocol.ts";
 import type { ClipperQueuedSyncMeta } from "../sync-protocol.ts";
 import type { EnqueueOfflineActionInput } from "./types.ts";
+import { withOfflineQueueLock } from "./lock.ts";
 
-let offlineQueueWriteChain: Promise<void> = Promise.resolve();
+export { withOfflineQueueLock };
 
-/** Single-flight mutex serializing every read-modify-write sequence on CLIPPER_OFFLINE_QUEUE_KEY. */
-export function withOfflineQueueLock<T>(operation: () => Promise<T>): Promise<T> {
-  const run = offlineQueueWriteChain.then(operation, operation);
-  offlineQueueWriteChain = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  return run;
-}
-
+/**
+ * Persists the queue through the single commit point (items + revision + badge) and applies the
+ * queue writer's failure policy.
+ */
 async function persistQueueAndBadge(next: ClipperOfflineQueueItem[]): Promise<void> {
-  assertSavedOfflineQueue(await saveOfflineQueueItems(next));
-  await updateOfflineBadge(getOfflineQueueBadgeCount(next));
+  const { save } = await commitClipperQueueItemsLocked(next);
+  assertSavedOfflineQueue(save);
 }
 
 export async function resolveClientFlushScopeKey(client: InkadeClient): Promise<string | null> {

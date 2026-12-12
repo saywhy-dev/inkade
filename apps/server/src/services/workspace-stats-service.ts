@@ -98,7 +98,7 @@ export class WorkspaceStatsService {
         evaluateScopeAccess(
           principal.scope,
           "read",
-          { entityType: "document", spaceId: doc.spaceId, tags: doc.tags },
+          { entityType: "document", spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
           allSpaces,
         ).allowed,
     );
@@ -258,6 +258,7 @@ export class WorkspaceStatsService {
         {
           spaceIds: filter.filter.spaceIds,
           allowedEntityTypes: filter.filter.allowedEntityTypes,
+          allowedTrustTiers: filter.filter.allowedTrustTiers,
           tagAllowlist: filter.filter.tagAllowlist,
           includeTrashed: true,
         },
@@ -267,7 +268,7 @@ export class WorkspaceStatsService {
             evaluateScopeAccess(
               principal.scope,
               "read",
-              { entityType: "document", spaceId: doc.spaceId, tags: doc.tags },
+              { entityType: "document", spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
               allSpaces,
             ).allowed
           ) {

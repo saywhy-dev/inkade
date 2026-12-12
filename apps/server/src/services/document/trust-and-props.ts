@@ -142,6 +142,15 @@ async function prepareListDocumentOptions(
     if (allowedEntityTypes.length === 0) return null;
   }
 
+  let allowedTrustTiers = scopeFilter.allowedTrustTiers;
+  if (options?.allowedTrustTiers) {
+    const requestedTrustTiers = new Set(options.allowedTrustTiers);
+    allowedTrustTiers = (allowedTrustTiers ?? [...requestedTrustTiers]).filter((tier) =>
+      requestedTrustTiers.has(tier),
+    );
+    if (allowedTrustTiers.length === 0) return null;
+  }
+
   const query = options?.query ?? options?.q;
   return {
     ...options,
@@ -149,6 +158,7 @@ async function prepareListDocumentOptions(
     spaceIds,
     allowedEntityTypes,
     tagAllowlist: scopeFilter.tagAllowlist,
+    ...(allowedTrustTiers !== undefined ? { allowedTrustTiers } : {}),
     limit: options?.limit === null ? null : (options?.limit ?? 100),
     offset: options?.offset ?? 0,
   };

@@ -17,6 +17,7 @@ import type {
   EntityPropertySchema,
   EntityTagRecord,
   FocusSessionRecord,
+  MigrationTargetPreflight,
   OutlineNode,
   ProjectMilestoneRecord,
   ProjectRecord,
@@ -42,7 +43,12 @@ import type {
   WorkspaceTagMeta,
 } from "@inkade/core";
 
+export type { MigrationTargetPreflight };
+
 export type LocalToRemoteMigrationMode = "blank_remote" | "merge_existing";
+
+/** Explicit user authorization for dealing with pristine seeds on a blank_remote target. */
+export type BlankRemoteSeedPolicy = "require_empty" | "clear_pristine_seeds";
 
 export type MigrationProgressPhase =
   | "pulling_local"
@@ -95,6 +101,13 @@ export interface MigrationClientLike {
       readonly downloadUrl: string;
     }>;
   };
+  /** Server-authoritative seed preflight. Absent for local-only clients (strict fallback applies). */
+  readonly migration?: {
+    preflight(): Promise<MigrationTargetPreflight>;
+    purgePristineSeeds(input: {
+      readonly documentIds: readonly DocumentId[];
+    }): Promise<{ readonly purgedDocumentIds: readonly DocumentId[] }>;
+  } | undefined;
   readonly auth?: {
     whoami(): Promise<{
       readonly workspaceId: WorkspaceId;
@@ -141,6 +154,27 @@ export interface AssignedTaskFieldsEntry {
   readonly taskKey: string | null;
 }
 
+export interface MigrationPhaseProgressEntry {
+  readonly phase: MigrationProgressPhase;
+  readonly label?: string | undefined;
+  readonly done: number;
+  readonly total: number;
+  readonly completedAt: string;
+}
+
+export interface MigrationWrittenRange {
+  readonly entityType: SyncEntityType;
+  readonly count: number;
+  readonly firstId: string | null;
+  readonly lastId: string | null;
+  readonly ids: readonly string[];
+}
+
+export interface MigrationCheckpointStore {
+  load(key: string): Promise<Partial<MigrationCheckpoint> | null>;
+  save(key: string, checkpoint: MigrationCheckpoint): Promise<void>;
+}
+
 export interface MigrationCheckpoint {
   readonly mode: LocalToRemoteMigrationMode;
   readonly clientId: string;
@@ -153,6 +187,10 @@ export interface MigrationCheckpoint {
   readonly skippedAttachmentIds: readonly string[];
   readonly nextClientSeq: number;
   readonly assignedTaskFields?: Readonly<Record<string, AssignedTaskFieldsEntry>> | undefined;
+  readonly phaseProgress?: readonly MigrationPhaseProgressEntry[] | undefined;
+  readonly writtenRanges?: readonly MigrationWrittenRange[] | undefined;
+  /** True once the blank_remote target passed seed preflight; resume may skip re-checking. */
+  readonly blankTargetVerified?: boolean | undefined;
 }
 
 export type ClassAEntityType = (typeof SYNC_CLASS_A_ENTITY_TYPES)[number];
@@ -208,10 +246,13 @@ export interface MigrationReconciliationReport {
 
 export interface MigrateLocalToRemoteInput {
   readonly mode: LocalToRemoteMigrationMode;
+  readonly blankRemoteSeedPolicy?: BlankRemoteSeedPolicy | undefined;
   readonly localClient: MigrationClientLike;
   readonly remoteClient: MigrationClientLike;
   readonly targetWorkspaceId?: WorkspaceId | undefined;
   readonly checkpoint?: Partial<MigrationCheckpoint> | undefined;
+  readonly checkpointStore?: MigrationCheckpointStore | undefined;
+  readonly checkpointKey?: string | undefined;
   readonly clientId?: string | undefined;
   readonly onProgress?: ((event: MigrationProgressEvent) => void) | undefined;
   readonly nowIso?: (() => string) | undefined;
@@ -234,6 +275,7 @@ export interface MigrateLocalToRemoteResult {
 
 export type MigrationErrorCode =
   | "REMOTE_WORKSPACE_NOT_EMPTY"
+  | "REMOTE_WORKSPACE_PRISTINE_SEEDS"
   | "SYNC_PULL_CURSOR_STALL"
   | "SYNC_MUTATION_REJECTED"
   | "SYNC_PROTOCOL_MISMATCH"
@@ -244,6 +286,8 @@ export type MigrationErrorCode =
 export class LocalToRemoteMigrationError extends Error {
   readonly code: MigrationErrorCode;
   readonly checkpoint: MigrationCheckpoint;
+  readonly failedPhase: MigrationProgressPhase | null;
+  readonly writtenRanges: readonly MigrationWrittenRange[];
 
   constructor(
     code: MigrationErrorCode,
@@ -255,6 +299,8 @@ export class LocalToRemoteMigrationError extends Error {
     this.name = "LocalToRemoteMigrationError";
     this.code = code;
     this.checkpoint = checkpoint;
+    this.failedPhase = checkpoint.phaseProgress?.at(-1)?.phase ?? null;
+    this.writtenRanges = checkpoint.writtenRanges ?? [];
   }
 }
 
@@ -307,7 +353,10 @@ export interface MutableMigrationState {
   readonly mappedExistingIdsByType: Map<SyncEntityType, Set<string>>;
   readonly expectedRemoteIdsByType: Map<SyncEntityType, Set<string>>;
   readonly pushedCountByType: Map<SyncEntityType, number>;
+  readonly writtenEntityIdsByType: Map<SyncEntityType, Set<string>>;
+  readonly phaseProgress: MigrationPhaseProgressEntry[];
   nextClientSeq: number;
+  blankTargetVerified: boolean;
 }
 
 export interface MigrationRemapPlan {

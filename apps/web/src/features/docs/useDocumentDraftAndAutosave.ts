@@ -103,6 +103,7 @@ export interface UseDocumentDraftAndAutosaveOptions {
     React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">
   >;
   readonly conflict: DocumentConflictState | null;
+  readonly syncConflict?: boolean | undefined;
   readonly setConflict: React.Dispatch<React.SetStateAction<DocumentConflictState | null>>;
   readonly setViewModeOverride: React.Dispatch<React.SetStateAction<"edit" | "read" | null>>;
   readonly setEditorMode: React.Dispatch<React.SetStateAction<"rich" | "source">>;
@@ -136,6 +137,7 @@ export function useDocumentDraftAndAutosave({
   setIsDirty,
   setAutosaveStatus,
   conflict,
+  syncConflict = false,
   setConflict,
   setViewModeOverride,
   setEditorMode,
@@ -167,7 +169,7 @@ export function useDocumentDraftAndAutosave({
   const client = useInkadeClient();
   const workspaceScope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
   const effectiveSessionKey = editorSessionKey ?? documentId ?? "__draft__";
-  const hasConflict = Boolean(conflict);
+  const hasConflict = Boolean(conflict) || syncConflict;
   const conflictServerDoc = conflict?.serverDoc ?? null;
 
   const canonicalEditorBody = useMemo(

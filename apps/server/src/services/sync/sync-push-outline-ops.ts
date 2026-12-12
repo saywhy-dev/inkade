@@ -7,6 +7,8 @@ import {
   type DocumentRecord,
   type OutlineNode,
   type OutlineNodeId,
+  OUTLINE_CONCURRENT_FIELDS,
+  canonicalOutlineFieldValue,
   type Space,
   type SyncMutationOp,
 } from "@inkade/core";
@@ -217,6 +219,19 @@ export async function executeOutlineUpdateOp(
     return false;
   }
   await assertOutlineEmbeddedEntityReadable(deps, principal, subOp.embeddedEntity);
+
+  const unchanged =
+    existing.deletedAt === null &&
+    OUTLINE_CONCURRENT_FIELDS.every((field) => {
+      const requested = (subOp as unknown as Record<string, unknown>)[field];
+      if (requested === undefined) return true;
+      const authoritative = (existing as unknown as Record<string, unknown>)[field];
+      return (
+        canonicalOutlineFieldValue(field, requested) ===
+        canonicalOutlineFieldValue(field, authoritative)
+      );
+    });
+  if (unchanged) return false;
 
   const now = new Date().toISOString();
   if (existing.deletedAt !== null) {

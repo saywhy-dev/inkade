@@ -1,6 +1,7 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { asDocumentId, asOutlineNodeId, type OutlineNode, type OutlineNodeId } from "@inkade/core";
+import type { ProseMirrorOutlineEditorHandle } from "@inkade/editor/outline";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { executeOutlineCommand } from "./mobile-editor-outline-commands.ts";
 
@@ -52,8 +53,6 @@ describe("executeOutlineCommand", () => {
         outlineNodes: [parent, child],
         focusRootId: null,
         onZoomToNode: (id) => zooms.push(id),
-        undoAriaLabel: "Undo",
-        redoAriaLabel: "Redo",
       }),
     ).toBe(false);
 
@@ -65,8 +64,6 @@ describe("executeOutlineCommand", () => {
         outlineNodes: [parent, child],
         focusRootId: null,
         onZoomToNode: (id) => zooms.push(id),
-        undoAriaLabel: "Undo",
-        redoAriaLabel: "Redo",
       }),
     ).toBe(true);
     expect(zooms.at(-1)).toBe(asOutlineNodeId("on_child"));
@@ -78,8 +75,6 @@ describe("executeOutlineCommand", () => {
         outlineNodes: [parent, child],
         focusRootId: asOutlineNodeId("on_child"),
         onZoomToNode: (id) => zooms.push(id),
-        undoAriaLabel: "Undo",
-        redoAriaLabel: "Redo",
       }),
     ).toBe(true);
     expect(zooms.at(-1)).toBe(asOutlineNodeId("on_parent"));
@@ -91,8 +86,6 @@ describe("executeOutlineCommand", () => {
         outlineNodes: [parent, child],
         focusRootId: null,
         onZoomToNode: (id) => zooms.push(id),
-        undoAriaLabel: "Undo",
-        redoAriaLabel: "Redo",
       }),
     ).toBe(false);
 
@@ -108,8 +101,6 @@ describe("executeOutlineCommand", () => {
             focusedHandle = true;
           },
         } as never,
-        undoAriaLabel: "Undo",
-        redoAriaLabel: "Redo",
       }),
     ).toBe(true);
     expect(focusedHandle).toBe(true);
@@ -121,31 +112,30 @@ describe("executeOutlineCommand", () => {
         outlineNodes: [parent],
         focusRootId: null,
         onZoomToNode: () => undefined,
-        undoAriaLabel: "Undo",
-        redoAriaLabel: "Redo",
       }),
     ).toBe(true);
   });
 
-  test("dispatches keyboard navigation, undo/redo buttons, inline wrappers, links, dates, callouts, and highlights", () => {
+  test("dispatches keyboard navigation, host-managed history commands, inline wrappers, links, dates, callouts, and highlights", () => {
     const container = document.createElement("div");
     const pmDom = document.createElement("div");
     pmDom.className = "ProseMirror";
     pmDom.setAttribute("tabindex", "0");
     pmDom.textContent = "hello";
-    const undoBtn = document.createElement("button");
-    undoBtn.setAttribute("aria-label", "Undo");
-    const redoBtn = document.createElement("button");
-    redoBtn.setAttribute("aria-label", "Redo");
-    let undoClicks = 0;
-    let redoClicks = 0;
-    undoBtn.addEventListener("click", () => {
-      undoClicks += 1;
-    });
-    redoBtn.addEventListener("click", () => {
-      redoClicks += 1;
-    });
-    container.append(pmDom, undoBtn, redoBtn);
+    // No undo/redo buttons exist inside the embedded canvas: the history commands can only reach
+    // the ProseMirror outline instance through its imperative handle.
+    const historyCommands: string[] = [];
+    const outlineHandle = {
+      undo: () => {
+        historyCommands.push("undo");
+        return true;
+      },
+      redo: () => {
+        historyCommands.push("redo");
+        return true;
+      },
+    } as unknown as ProseMirrorOutlineEditorHandle;
+    container.append(pmDom);
     document.body.appendChild(container);
 
     const keyEvents: string[] = [];
@@ -174,8 +164,7 @@ describe("executeOutlineCommand", () => {
         outlineNodes: [],
         focusRootId: null,
         onZoomToNode: () => undefined,
-        undoAriaLabel: "Undo",
-        redoAriaLabel: "Redo",
+        outlineHandle,
       } as const;
 
       expect(executeOutlineCommand({ ...base, command: "focus" })).toBe(true);
@@ -191,8 +180,18 @@ describe("executeOutlineCommand", () => {
       expect(executeOutlineCommand({ ...base, command: "undo", preserveBlur: true })).toBe(true);
       expect(executeOutlineCommand({ ...base, command: "redo", preserveBlur: true })).toBe(true);
 
-      expect(undoClicks).toBe(1);
-      expect(redoClicks).toBe(1);
+      // One native press == exactly one history traversal, and never a synthetic undo keydown.
+      expect(historyCommands).toEqual(["undo", "redo", "undo", "redo"]);
+      expect(keyEvents.some((event) => event.startsWith("z:"))).toBe(false);
+      expect(
+        executeOutlineCommand({
+          container,
+          command: "undo",
+          outlineNodes: [],
+          focusRootId: null,
+          onZoomToNode: () => undefined,
+        }),
+      ).toBe(false);
       expect(keyEvents).toContain("Tab::");
       expect(keyEvents).toContain("Tab:S:");
       expect(keyEvents).toContain("ArrowUp::A");

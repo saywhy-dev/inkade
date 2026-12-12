@@ -5,6 +5,7 @@ import {
   TOKEN_SCOPE_FIELDS,
   entityTypePatternSchema,
   tokenScopeSchema,
+  type ContentTrustTier,
   type EntityType,
   type EntityTypePattern,
   type ExecutionMode,
@@ -29,6 +30,7 @@ export const SCOPE_FIELDS = {
   includeDescendants: true,
   tagAllowlist: true,
   allowedEntityTypes: true,
+  allowedTrustTiers: true,
   denyHardDelete: true,
   allowGovernanceMutation: true,
 } as const satisfies Record<(typeof TOKEN_SCOPE_FIELDS)[number], true>;
@@ -349,6 +351,38 @@ function checkScopeTagAllowlist(
   return null;
 }
 
+/** Entity classes whose content carries a trust tier and must be trust-filtered. */
+export const TRUST_TIER_ENTITY_TYPES: ReadonlySet<string> = new Set([
+  "document",
+  "outline_node",
+  "task",
+  "entity_comment",
+]);
+
+export function isTrustTierScopedEntityType(entityType: string): boolean {
+  return TRUST_TIER_ENTITY_TYPES.has(entityType);
+}
+
+function checkScopeAllowedTrustTiers(
+  scope: TokenScope,
+  target: ScopeTarget,
+  entityType: string,
+): ScopeDecision | null {
+  const allowlist = scope.allowedTrustTiers;
+  if (allowlist === undefined) return null;
+  if (allowlist.length === 0) {
+    return { allowed: false, reason: "empty token trust-tier allowlist denies all trust-scoped entities" };
+  }
+  if (!isTrustTierScopedEntityType(entityType)) return null;
+  if (target.trustTier === undefined || !allowlist.includes(target.trustTier)) {
+    return {
+      allowed: false,
+      reason: `trust tier "${target.trustTier ?? "unknown"}" is not permitted by token`,
+    };
+  }
+  return null;
+}
+
 /**
  * Pure server-side scope evaluator shared by REST API, /mcp, FTS5 search, SSE, and ADE adapters.
  */
@@ -395,6 +429,7 @@ export function evaluateScopeAccess(
           };
     },
     tagAllowlist: () => checkScopeTagAllowlist(scope, target),
+    allowedTrustTiers: () => checkScopeAllowedTrustTiers(scope, target, effectiveEntityType),
   } satisfies Record<TokenScopeField, () => ScopeDecision | null>;
 
   for (const field of TOKEN_SCOPE_FIELDS) {
@@ -418,6 +453,7 @@ export function summarizeEffectiveScope(
     includeDescendants: scope.includeDescendants,
     tagAllowlist: scope.tagAllowlist ? [...scope.tagAllowlist] : null,
     allowedEntityTypes: scope.allowedEntityTypes ? [...scope.allowedEntityTypes] : null,
+    allowedTrustTiers: scope.allowedTrustTiers ? [...scope.allowedTrustTiers] : null,
     denyHardDelete: scope.denyHardDelete,
     allowGovernanceMutation: scope.allowGovernanceMutation === true,
   };
@@ -491,6 +527,17 @@ function intersectTagAllowlist(
   return undefined;
 }
 
+function intersectOptionalTrustTiers(
+  base: readonly ContentTrustTier[] | undefined,
+  overlay: readonly ContentTrustTier[] | undefined,
+): ContentTrustTier[] | undefined {
+  if (base !== undefined && overlay !== undefined) {
+    const overlaySet = new Set<ContentTrustTier>(overlay);
+    return base.filter((tier) => overlaySet.has(tier));
+  }
+  return base ? [...base] : overlay ? [...overlay] : undefined;
+}
+
 function intersectOptionalEntityTypes(
   baseTypes: readonly EntityTypePattern[] | undefined,
   overlayTypes: readonly EntityTypePattern[] | undefined,
@@ -528,6 +575,8 @@ export function intersectTokenScopes(
     tagAllowlist: () => intersectTagAllowlist(base.tagAllowlist, overlay.tagAllowlist),
     allowedEntityTypes: () =>
       intersectOptionalEntityTypes(base.allowedEntityTypes, overlay.allowedEntityTypes),
+    allowedTrustTiers: () =>
+      intersectOptionalTrustTiers(base.allowedTrustTiers, overlay.allowedTrustTiers),
     denyHardDelete: () =>
       options?.forceDenyHardDelete === true || base.denyHardDelete || overlay.denyHardDelete,
     allowGovernanceMutation: () =>
@@ -538,6 +587,7 @@ export function intersectTokenScopes(
 
   const tagAllowlist = fieldIntersectors.tagAllowlist();
   const allowedEntityTypes = fieldIntersectors.allowedEntityTypes();
+  const allowedTrustTiers = fieldIntersectors.allowedTrustTiers();
   const allowGovernanceMutation = fieldIntersectors.allowGovernanceMutation();
 
   return {
@@ -546,6 +596,7 @@ export function intersectTokenScopes(
     includeDescendants: fieldIntersectors.includeDescendants(),
     ...(tagAllowlist !== undefined ? { tagAllowlist } : {}),
     ...(allowedEntityTypes !== undefined ? { allowedEntityTypes } : {}),
+    ...(allowedTrustTiers !== undefined ? { allowedTrustTiers } : {}),
     denyHardDelete: fieldIntersectors.denyHardDelete(),
     ...(allowGovernanceMutation === true ? { allowGovernanceMutation: true } : {}),
   };

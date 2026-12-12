@@ -3,8 +3,10 @@ import {
   isPlainRecord,
   truncateText,
   type DocumentId,
+  type EntityRef,
   type DocumentRecord,
   type OutlineNodeId,
+  type Space,
   type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -28,66 +30,120 @@ import {
   resolveDrawerTargetSpaceId,
   type DrawerCaptureSubmission,
 } from "../features/capture/quick-capture-core.ts";
-import { clearQuickCaptureDraft } from "../features/capture/quick-capture-storage.ts";
 import { getTodayDailyDate } from "../features/shell/dates.ts";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
 
 import {
-  bindQuickCaptureAttachments,
+  finalizeCaptureCommit,
+  resolveCaptureCommitReceipt,
+} from "./quick-capture/quick-capture-commit-receipt.ts";
+export {
+  attachCaptureAdeBinding,
+  type CaptureAdeBindingInput,
+} from "./quick-capture/quick-capture-commit-receipt.ts";
+import {
   formatUninsertedAttachmentLinks,
+  type AttachmentBindOutcome,
   type ReadyComposerAttachment,
 } from "./quick-capture/quick-capture-types.ts";
+
+
+interface CaptureSubmitDeps {
+  readonly values: DrawerCaptureSubmission;
+  readonly trimmed: string;
+  readonly readyAttachments: readonly ReadyComposerAttachment[];
+  readonly isOffline: boolean;
+  readonly client: ReturnType<typeof useInkadeClient>;
+  readonly queryClient: QueryClient;
+  readonly syncCtx: ReturnType<typeof useOptionalSyncEngine>;
+  readonly localFirstCreateDoc: ReturnType<typeof useLocalFirstCreateDocument>;
+  readonly localFirstDailyAppend: ReturnType<typeof useLocalFirstDailyAppend>;
+  readonly localFirstOutlineBatch: ReturnType<typeof useLocalFirstOutlineBatch>;
+  readonly params: UseQuickCaptureMutationsParams;
+  readonly t: ReturnType<typeof useInkadeTranslation>["t"];
+}
+
+/** Executes one drawer capture and reports the receipt derived from the real commit outcome. */
+async function performCaptureSubmit(deps: CaptureSubmitDeps): Promise<void> {
+  const { values, params, t } = deps;
+  const result = await executeLocalFirstDrawerCapture({
+    values, trimmed: deps.trimmed, todayDate: getTodayDailyDate(), isOffline: deps.isOffline,
+    defaultInboxSpaceId: params.defaultInboxSpaceId, defaultWritableSpaceId: params.defaultWritableSpaceId,
+    defaultTitle: t("dialogs.defaultCaptureTitle"), readyAttachments: deps.readyAttachments,
+    client: deps.client, queryClient: deps.queryClient, syncCtx: deps.syncCtx,
+    localFirstCreateDoc: deps.localFirstCreateDoc, localFirstDailyAppend: deps.localFirstDailyAppend,
+    localFirstOutlineBatch: deps.localFirstOutlineBatch,
+  });
+  const bindFailedCount = await bindCapturedAttachments({
+    bindAttachments: params.bindAttachments, queryClient: deps.queryClient,
+    docId: result.docId, readyAttachments: deps.readyAttachments,
+  });
+  const receipt = resolveCaptureCommitReceipt({
+    values,
+    defaultInboxSpaceId: params.defaultInboxSpaceId,
+    defaultWritableSpaceId: params.defaultWritableSpaceId,
+    spaces: params.spaces,
+    isOffline: deps.isOffline,
+    documentTitle: result.title,
+    attachmentFailureCount: bindFailedCount,
+    t,
+  });
+  // If any attachment is still binding, keep the local originals, the draft and the drawer
+  // open so the recovery CTA can finish the job against the already-created document.
+  if (bindFailedCount > 0) {
+    if (values.target === "daily") {
+      inkadeNotifier.error(t("dialogs.attachmentBindFailedRetained"));
+      return;
+    }
+    inkadeNotifier.warning(receipt.title, receipt.description);
+    return;
+  }
+  inkadeNotifier.success(
+    receipt.title,
+    values.markForAde ? t("dialogs.queuedForAdeHint") : receipt.description,
+  );
+  await finalizeCaptureCommit({
+    values, result, trimmed: deps.trimmed, isOffline: deps.isOffline,
+    client: deps.client, queryClient: deps.queryClient,
+    clearAttachments: params.clearAttachments, onClose: params.onClose, t,
+  });
+}
 
 export interface UseQuickCaptureMutationsParams {
   readonly defaultInboxSpaceId: SpaceId;
   readonly defaultWritableSpaceId: SpaceId;
+  readonly spaces?: readonly Space[] | undefined;
   readonly ingestSpaceId: SpaceId | "";
   readonly getValues: () => DrawerCaptureSubmission;
   readonly getReadyAttachments?: (() => readonly ReadyComposerAttachment[]) | undefined;
-  readonly onClearAttachments?: (() => void) | undefined;
+  /** Binds through the QuickCapture attachment owner so failed binds retain local originals. */
+  readonly bindAttachments?: ((
+    target: EntityRef,
+    attachments: readonly ReadyComposerAttachment[],
+    spaceId?: SpaceId,
+  ) => Promise<AttachmentBindOutcome>) | undefined;
+  readonly clearAttachments?: (() => void) | undefined;
+  readonly hasPendingAttachmentRecovery?: (() => boolean) | undefined;
   readonly onIngested: (res: { readonly document: DocumentRecord; readonly mirroredImages: number }) => void;
   readonly onAudioTranscribed: (text: string) => void;
   readonly onClose: () => void;
 }
 
-export interface CaptureAdeBindingInput {
-  readonly docId: DocumentId;
-  readonly nodeId?: OutlineNodeId | null | undefined;
-  readonly title: string;
-  readonly excerpt: string;
-}
-
-/**
- * Attaches the "queued for ADE" thread binding *after* the capture document already exists.
- *
- * The binding write is a secondary side effect: when it fails the capture is still committed, so the
- * caller must never surface this as a capture failure (that would invite a duplicate retry).
- */
-export async function attachCaptureAdeBinding(params: {
-  readonly client: ReturnType<typeof useInkadeClient>;
+async function bindCapturedAttachments(params: {
+  readonly bindAttachments?: UseQuickCaptureMutationsParams["bindAttachments"];
   readonly queryClient: QueryClient;
-  readonly input: CaptureAdeBindingInput;
-}): Promise<boolean> {
-  const { client, queryClient, input } = params;
-  try {
-    await client.threadBindings.upsert({
-      target: { entityType: "document", entityId: input.docId },
-      anchor: input.nodeId ? { nodeId: input.nodeId } : null,
-      adeKind: "any",
-      externalThreadId: `thr_pending_${Date.now().toString(36)}`,
-      title: input.title,
-      status: "queued",
-      lastSummary: input.excerpt,
-      unreadResult: false,
-    });
-    await Promise.all(inkadeInvalidations.threadBindingChanged(queryClient));
-    return true;
-  } catch {
-    // intentional-fallback: the capture document already committed; a failed optional ADE binding
-    // must degrade to a warning toast instead of surfacing a failed capture (which invites a retry
-    // and duplicates the document).
-    return false;
-  }
+  readonly docId: DocumentId | null;
+  readonly readyAttachments: readonly ReadyComposerAttachment[];
+}): Promise<number> {
+  if (!params.bindAttachments || !params.docId || params.readyAttachments.length === 0) return 0;
+  const outcome = await params.bindAttachments(
+    { entityType: "document", entityId: params.docId },
+    params.readyAttachments,
+  );
+  await Promise.all(
+    inkadeInvalidations.documentChanged(params.queryClient, { documentId: params.docId }),
+  );
+  return outcome.failures.length;
 }
 
 export async function resolveExistingDailyDocumentId(params: {
@@ -190,16 +246,6 @@ async function executeLocalFirstDrawerCapture(ctx: {
   return { mode: "doc", docId: created.document.id, nodeId: null, title };
 }
 
-function resolveCaptureSuccessTitle(
-  isOffline: boolean,
-  mode: string,
-  t: ReturnType<typeof useInkadeTranslation>["t"],
-): string {
-  if (isOffline) return t("desktop.offlineQueuedStatus");
-  if (mode === "daily") return t("dialogs.appendedToDaily");
-  return t("dialogs.savedToInbox");
-}
-
 export function useQuickCaptureMutations(params: UseQuickCaptureMutationsParams) {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
@@ -272,41 +318,17 @@ export function useQuickCaptureMutations(params: UseQuickCaptureMutationsParams)
         inkadeNotifier.error(t("dialogs.quickCaptureFailed"), new Error(t("dialogs.quickCaptureEmptyError")));
         return;
       }
+      // Never re-create a document whose attachment bind failed on a previous submit.
+      if (params.hasPendingAttachmentRecovery?.()) {
+        inkadeNotifier.error(t("dialogs.attachmentBindRetryRequired"));
+        return;
+      }
       setSubmitPending(true);
       try {
-        const result = await executeLocalFirstDrawerCapture({
-          values, trimmed, todayDate: getTodayDailyDate(), isOffline,
-          defaultInboxSpaceId: params.defaultInboxSpaceId, defaultWritableSpaceId: params.defaultWritableSpaceId,
-          defaultTitle: t("dialogs.defaultCaptureTitle"), readyAttachments, client, queryClient, syncCtx,
-          localFirstCreateDoc, localFirstDailyAppend, localFirstOutlineBatch,
+        await performCaptureSubmit({
+          values, trimmed, readyAttachments, isOffline, client, queryClient, syncCtx,
+          localFirstCreateDoc, localFirstDailyAppend, localFirstOutlineBatch, params, t,
         });
-        if (result.docId && readyAttachments.length > 0) {
-          const bindFailures = await bindQuickCaptureAttachments(
-            client,
-            { entityType: "document", entityId: result.docId },
-            readyAttachments,
-            {
-              syncEngine: syncCtx?.engine,
-              replicaStore: syncCtx?.replicaStore,
-              queryClient,
-            },
-          );
-          if (bindFailures > 0) inkadeNotifier.error(t("dialogs.imageUploadFailed"));
-          await Promise.all(inkadeInvalidations.documentChanged(queryClient, { documentId: result.docId }));
-        }
-        const desc = values.markForAde ? t("dialogs.queuedForAdeHint") : undefined;
-        inkadeNotifier.success(resolveCaptureSuccessTitle(isOffline, result.mode, t), desc);
-        // The document is committed: close drawer and drop draft before the secondary ADE binding.
-        clearQuickCaptureDraft();
-        params.onClearAttachments?.();
-        params.onClose();
-        if (values.markForAde && result.docId && !isOffline) {
-          const bound = await attachCaptureAdeBinding({
-            client, queryClient,
-            input: { docId: result.docId, nodeId: result.nodeId, title: result.title, excerpt: truncateText(trimmed || result.title, 240) },
-          });
-          if (!bound) inkadeNotifier.error(t("quickCapture.adeBindingFailed"));
-        }
       } catch (err) {
         inkadeNotifier.error(t("dialogs.quickCaptureFailed"), err);
       } finally {
@@ -316,5 +338,5 @@ export function useQuickCaptureMutations(params: UseQuickCaptureMutationsParams)
     [client, isOffline, localFirstCreateDoc, localFirstDailyAppend, localFirstOutlineBatch, params, queryClient, syncCtx, t],
   );
 
-  return { ingestUrlMutation, transcribeAudioMutation, submitPending, submitCapture };
+  return { ingestUrlMutation, transcribeAudioMutation, submitPending, submitCapture, isOffline };
 }

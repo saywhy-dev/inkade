@@ -313,7 +313,7 @@ describe("server egress, realtime sync & HTTP boundary hardening", () => {
       dbPath: join(dir, "app.db"),
       dataDir: dir,
       localAutoAuth: false,
-      skipSeed: false,
+      seedMode: "full",
     });
     cleanups.push(() => {
       instance.close();

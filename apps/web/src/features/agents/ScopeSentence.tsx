@@ -33,6 +33,7 @@ type ScopeSentenceInput = Pick<
   | "spaceIds"
   | "includeDescendants"
   | "allowedEntityTypes"
+  | "allowedTrustTiers"
   | "tagAllowlist"
   | "denyHardDelete"
 >;
@@ -80,6 +81,13 @@ function formatScopeSentence(
         }),
       );
     }
+  }
+  if (scope.allowedTrustTiers !== undefined) {
+    clauses.push(
+      t("scopeSentence.trustTiers", {
+        tiers: scope.allowedTrustTiers.map((tier) => t(`connect.trustTiers.${tier}`)).join(separator),
+      }),
+    );
   }
   if (scope.tagAllowlist && scope.tagAllowlist.length > 0) {
     clauses.push(

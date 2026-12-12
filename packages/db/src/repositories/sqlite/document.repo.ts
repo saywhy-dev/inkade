@@ -13,6 +13,7 @@ import { documents } from "../../schema/sqlite.ts";
 import type {
   CreateDocumentOptions,
   DocumentRepo,
+  DocumentSeedIdentity,
   FindDocumentBySourceUrlOptions,
   InboxCandidateDocumentCounts,
   ListDocumentsOptions,
@@ -26,6 +27,11 @@ import {
   unbindGuidanceRefsForDocumentSync,
 } from "./document-helpers.ts";
 import { createDocumentSync, getOrCreateDailyOutlineSync } from "./document-repo-create.ts";
+import {
+  listDocumentSeedIdentitiesSync,
+  matchesDocumentSeedFingerprintSync,
+  recordDocumentSeedIdentitySync,
+} from "./document-seed-identity.repo.ts";
 import { hydrateDocumentRowSync, hydrateDocumentRowsSync } from "./document-repo-hydrate.ts";
 import {
   addDocumentTagsToDocSync,
@@ -243,6 +249,29 @@ export class SqliteDocumentRepo implements DocumentRepo {
   ): Promise<DocumentRecord> {
     return this.ctx.tx.runAtomic(() =>
       setDocumentUnreadAgentUpdateSync(this.ctx, workspaceId, documentId, unread),
+    );
+  }
+
+  recordDocumentSeedIdentity(
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
+    input: { readonly seedKey: string; readonly seedVersion?: number | undefined },
+  ): Promise<DocumentSeedIdentity> {
+    return this.ctx.tx.runAtomic(() =>
+      recordDocumentSeedIdentitySync(this.ctx, workspaceId, documentId, input),
+    );
+  }
+
+  listDocumentSeedIdentities(workspaceId: WorkspaceId): Promise<readonly DocumentSeedIdentity[]> {
+    return this.ctx.tx.runAtomic(() => listDocumentSeedIdentitiesSync(this.ctx, workspaceId));
+  }
+
+  matchesDocumentSeedFingerprint(
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
+  ): Promise<boolean> {
+    return this.ctx.tx.runAtomic(() =>
+      matchesDocumentSeedFingerprintSync(this.ctx, workspaceId, documentId),
     );
   }
 

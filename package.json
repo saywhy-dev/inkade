@@ -27,6 +27,7 @@
     "build:plugins": "bun run scripts/build-ade-plugins.ts",
     "build:web": "bun run --filter @inkade/web build",
     "build:mobile-editor": "bun run --filter @inkade/web build:mobile-editor",
+    "prepare:mobile-editor": "bun run build:mobile-editor && bun run --cwd apps/mobile sync:web-dist && bun run verify:mobile-editor",
     "verify:mobile-editor": "bun run apps/mobile/scripts/verify-mobile-editor-bundle.ts",
     "capture:showcase": "bun run scripts/capture-showcase.ts",
     "lint": "bun run scripts/run-lint.ts",

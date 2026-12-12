@@ -1,0 +1,179 @@
+import {
+  extractExcerpt,
+  isPlainRecord,
+  markdownToPlainText,
+  type DocumentId,
+} from "@inkade/core";
+import type {
+  OutboxMutationRecord,
+  OutboxTxContext,
+  SyncConflictDetail,
+} from "../types/index.ts";
+import { extractReferencedAttachmentIds } from "./attachment-refs.ts";
+import { deriveConflictDuplicateIds } from "./conflict-duplicate-projection.ts";
+import type { DocumentCreateOp } from "./conflict-duplicate-projection.ts";
+import { buildSearchDocInputFromRecord } from "./engine-helpers.ts";
+import type {
+  EngineRuntimeContext,
+  ResolveConflictDuplicateInput,
+} from "./engine-types.ts";
+import { derivePartitionKey } from "./partitioner.ts";
+import { blockTransitiveDependentsInTx } from "./rebase-outbox.ts";
+
+export function findPendingFollowupUpdate(
+  all: readonly OutboxMutationRecord[],
+  excludeMutationId: string,
+  entityId: DocumentId,
+): OutboxMutationRecord | undefined {
+  return all.find(
+    (m) =>
+      m.mutationId !== excludeMutationId &&
+      m.status === "pending" &&
+      m.op.kind === "document.update_content" &&
+      m.op.entityId === entityId,
+  );
+}
+
+export async function applyConflictDocumentToReplicaAndSearch(
+  ctx: EngineRuntimeContext,
+  detail: SyncConflictDetail,
+  contentMarkdown: string,
+  includeExcerpt: boolean,
+  nowIso: string,
+): Promise<void> {
+  const existing = await ctx.replicaStore.getEntity<Record<string, unknown>>(
+    "document",
+    detail.entityId,
+  );
+  const baseData = isPlainRecord(existing?.data)
+    ? existing.data
+    : { id: detail.entityId, kind: "article", title: "", tags: [] };
+  const nextData: Record<string, unknown> = {
+    ...baseData,
+    contentMarkdown,
+    contentText: markdownToPlainText(contentMarkdown),
+    ...(includeExcerpt ? { excerpt: extractExcerpt(contentMarkdown) } : {}),
+    version: detail.serverVersion,
+    updatedAt: nowIso,
+  };
+  await ctx.replicaStore.applyEntriesMonotonic([
+    {
+      key: `document:${detail.entityId}`,
+      entityType: "document",
+      entityId: detail.entityId,
+      spaceId: existing?.spaceId ?? null,
+      scopeRootType: "document",
+      scopeRootId: detail.entityId,
+      syncSeq: existing?.syncSeq ?? 0,
+      version: detail.serverVersion,
+      updatedAt: nowIso,
+      data: nextData,
+    },
+  ]);
+  const searchDoc = buildSearchDocInputFromRecord(nextData);
+  if (searchDoc && ctx.searchIndex) {
+    await ctx.searchIndex.upsertDocuments([searchDoc]);
+  }
+}
+
+export interface DuplicateAsNewTxOutcome {
+  readonly record: OutboxMutationRecord;
+  readonly detail: SyncConflictDetail | null;
+  readonly blockedIds: readonly string[];
+  readonly nowIso: string;
+}
+
+/**
+ * The single durable transaction for "save conflict as new document". Reads the latest draft,
+ * writes the deterministic-id copy, removes the conflict + followup, and blocks dependents that
+ * still target the original document. Any throw rolls back the whole outbox transaction.
+ */
+export async function duplicateAsNewInTx(params: {
+  readonly ctx: EngineRuntimeContext;
+  readonly tx: OutboxTxContext;
+  readonly all: readonly OutboxMutationRecord[];
+  readonly mutationId: string;
+  readonly input: ResolveConflictDuplicateInput;
+  readonly allocatedSeq: number;
+  readonly nowIso: string;
+}): Promise<DuplicateAsNewTxOutcome> {
+  const { ctx, tx, all, mutationId, input, allocatedSeq, nowIso } = params;
+  const { duplicateDocId, duplicateMutationId } = deriveConflictDuplicateIds(mutationId);
+  const target = all.find((m) => m.mutationId === mutationId);
+  const existingDuplicate = all.find((m) => m.mutationId === duplicateMutationId);
+
+  if (!target || target.status !== "conflict" || !target.conflictDetail) {
+    // Idempotent replay: a previous attempt committed the copy but never reported success.
+    if (existingDuplicate) {
+      return { record: existingDuplicate, detail: null, blockedIds: [], nowIso };
+    }
+    throw new Error(`Conflict mutation ${mutationId} not found`);
+  }
+
+  const detail = target.conflictDetail;
+  const followup = findPendingFollowupUpdate(all, target.mutationId, detail.entityId);
+  const localContent =
+    followup && followup.op.kind === "document.update_content"
+      ? (followup.op.contentMarkdown ?? detail.localContentMarkdown)
+      : detail.localContentMarkdown;
+  const referencedAttachmentIds = [
+    ...new Set([
+      ...extractReferencedAttachmentIds(localContent),
+      ...(followup && followup.op.kind === "document.update_content"
+        ? (followup.op.referencedAttachmentIds ?? [])
+        : []),
+    ]),
+  ];
+  const createOp: DocumentCreateOp = {
+    kind: "document.create",
+    entityId: duplicateDocId,
+    ...(referencedAttachmentIds.length > 0 ? { referencedAttachmentIds } : {}),
+    input: {
+      spaceId: input.spaceId,
+      kind: input.kind,
+      title: input.title,
+      contentMarkdown: localContent,
+      sourceMeta: { duplicateOf: detail.entityId },
+    },
+  };
+  const record: OutboxMutationRecord = existingDuplicate ?? {
+    mutationId: duplicateMutationId,
+    clientId: ctx.clientId,
+    clientSeq: allocatedSeq,
+    partitionKey: derivePartitionKey(createOp),
+    dependsOn: [],
+    op: createOp,
+    status: "pending",
+    retryCount: 0,
+    nextRetryAt: 0,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    derivedFromMutationId: mutationId,
+  };
+  if (!existingDuplicate) {
+    await tx.putMutation(record);
+  }
+
+  await tx.deleteMutation(target.mutationId);
+  if (followup) {
+    await tx.deleteMutation(followup.mutationId);
+  }
+
+  // Dependents of the discarded original-document conflict still target the original entity, so
+  // they cannot be re-pointed at the copy. Pause them (never drop) to keep them recoverable.
+  const removedIds = new Set(
+    [target.mutationId, followup?.mutationId, record.mutationId].filter(
+      (id): id is string => typeof id === "string",
+    ),
+  );
+  const remainingAll = all.filter((m) => !removedIds.has(m.mutationId));
+  const blockedIds = await blockTransitiveDependentsInTx(tx, remainingAll, {
+    seeds: followup ? [target, followup] : [target],
+    nowIso,
+    errorCode: "CONFLICT_DUPLICATED_DEPENDENCY",
+    errorMessage: `Blocked because upstream conflict mutation ${mutationId} was saved as a new duplicate`,
+    includeInFlight: true,
+  });
+
+  return { record, detail, blockedIds, nowIso };
+}

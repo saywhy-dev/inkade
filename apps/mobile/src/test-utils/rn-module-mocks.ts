@@ -29,6 +29,14 @@ import {
   MockView,
   MockWebView,
 } from "./rn-mock-primitives.ts";
+import {
+  getMockPathname,
+  getMockSegments,
+  MOCK_SAFE_AREA_INSETS,
+  resetMockKeyboard,
+  resetMockRouteLocation,
+  subscribeMockKeyboard,
+} from "./rn-mock-host-env.ts";
 
 export interface RouterCall {
   readonly method: "push" | "replace" | "back" | "setParams";
@@ -70,6 +78,8 @@ export function resetRnMocks(): void {
   currentRouteParams = {};
   canGoBackFlag = true;
   clipboardText = "";
+  resetMockRouteLocation();
+  resetMockKeyboard();
   secureStoreMemory.clear();
   clearRecordedWebViewScripts();
 }
@@ -156,7 +166,7 @@ function buildReactNativeMock(): Record<string, unknown> {
     },
     Keyboard: {
       dismiss: () => undefined,
-      addListener: () => ({ remove: () => undefined }),
+      addListener: subscribeMockKeyboard,
     },
     BackHandler: {
       addEventListener: () => ({ remove: () => undefined }),
@@ -275,8 +285,8 @@ function installExpoCoreMocks(): void {
     router: mockRouter,
     useLocalSearchParams: () => currentRouteParams,
     useGlobalSearchParams: () => currentRouteParams,
-    usePathname: () => "/(tabs)/daily",
-    useSegments: () => ["(tabs)", "daily"],
+    usePathname: () => getMockPathname(),
+    useSegments: () => getMockSegments(),
     Redirect: ({ href }: { readonly href: string }) =>
       React.createElement("div", { "data-testid": "expo-router-redirect", "data-href": href }),
     Stack: Object.assign(({ children }: { readonly children?: React.ReactNode }) => children ?? null, {
@@ -342,7 +352,7 @@ function installNativeBridgeMocks(): void {
   }));
   void mock.module("react-native-safe-area-context", () => ({
     SafeAreaProvider: ({ children }: { readonly children?: React.ReactNode }) => children ?? null,
-    useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }),
+    useSafeAreaInsets: () => MOCK_SAFE_AREA_INSETS,
   }));
   void mock.module("react-native-gesture-handler", () => ({ GestureHandlerRootView: MockView }));
   void mock.module("react-native-screens", () => ({ enableScreens: () => undefined }));

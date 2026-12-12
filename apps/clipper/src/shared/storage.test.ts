@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { saveClipperSettingsForTests as saveClipperSettings } from "../test-helpers/seed-connection.ts";
 import { asSpaceId, clipperTemplateSchema } from "@inkade/core";
 import {
   installWebExtMock,
@@ -21,7 +22,6 @@ import {
   parseTagsCsv,
   resolveWebAppBaseUrl,
   resolveWebAppDocUrl,
-  saveClipperSettings,
 } from "./storage/settings.ts";
 import { loadStoredClipperTemplates, saveStoredClipperTemplates } from "./storage/templates.ts";
 import { loadOfflineQueueItems, saveOfflineQueueItems } from "./storage/offline-queue.ts";

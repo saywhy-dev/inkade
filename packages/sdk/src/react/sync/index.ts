@@ -9,12 +9,38 @@ export {
   useSyncDeadLetters,
   useSyncDiagnostics,
   useSyncMergeReviews,
+  useDocumentOutboxState,
   type OutboxListHookState,
+  type UseDocumentOutboxStateResult,
   type UseSyncConflictsResult,
   type UseSyncDeadLettersResult,
   type UseSyncDiagnosticsResult,
   type UseSyncMergeReviewsResult,
 } from "./sync-outbox-hooks.ts";
+export {
+  DOCUMENT_SYNC_STATUSES,
+  INITIAL_DOCUMENT_MUTATION_ACK_STATE,
+  beginDocumentMutationAttempt,
+  deriveDocumentSyncStatus,
+  isDocumentScopedDeadLetter,
+  isDocumentScopedMutation,
+  recordDocumentMutationAck,
+  type DocumentAutosaveStatus,
+  type DocumentMutationAck,
+  type DocumentMutationAckOutcome,
+  type DocumentMutationAckState,
+  type DocumentSyncStatus,
+  type DocumentSyncStatusInput,
+  type DocumentSyncStatusSnapshot,
+} from "./document-sync-status.ts";
+export {
+  useDocumentMutationAckTracker,
+  type DocumentMutationAckTracker,
+} from "./use-document-mutation-ack-tracker.ts";
+export {
+  useDocumentSyncStatus,
+  type UseDocumentSyncStatusOptions,
+} from "./use-document-sync-status.ts";
 export {
   useLocalFirstCreateDocument,
   useLocalFirstSaveDocumentContent,
@@ -102,3 +128,11 @@ export {
   type LocalFirstUpsertSpaceInput,
   type UseLocalFirstSpaceMutationsResult,
 } from "./local-first-spaces.ts";
+export {
+  clearPendingCreate,
+  isPendingCreate,
+  markPendingCreate,
+  resetPendingCreateForTests,
+  subscribePendingCreate,
+  usePendingCreateEntity,
+} from "./pending-create.ts";

@@ -26,6 +26,7 @@ import {
 } from "@tanstack/react-router";
 import type React from "react";
 import { act } from "react";
+import { disposeAppMirrorSchedulerRuntime } from "../../features/desktop/index.ts";
 import { resetInkadeClient } from "../../lib/api.ts";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { createTestInkadeClient, makeTestSpace, WEB_TEST_ISO } from "../../test-utils/factories.ts";
@@ -180,6 +181,7 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
       value: () => {},
     });
     resetInkadeClient();
+    disposeAppMirrorSchedulerRuntime();
   });
 
   afterEach(async () => {
@@ -738,7 +740,7 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
     expect(rollbackBtn!.disabled).toBe(true);
   });
 
-  it("SyncAndMirrorSettings mounts MarkdownMirrorPanel + migration wizard and executes browser Markdown mirror", async () => {
+  it("SyncAndMirrorSettings shows the honest Web export surface instead of a fake directory mirror", async () => {
     const testSpace = makeTestSpace({ id: asSpaceId("spc_backup_1"), name: "Notes" });
     const testDoc = {
       id: asDocumentId("doc_backup_1"),
@@ -799,17 +801,21 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
     await flushUi(8);
 
     const mirrorPanel = container.querySelector('[data-testid="desktop-markdown-mirror-panel"]');
-    const runMirrorBtn = container.querySelector<HTMLButtonElement>('[data-testid="mirror-run-now-btn"]');
+    const exportFullBtn = container.querySelector<HTMLButtonElement>('[data-testid="mirror-export-full-btn"]');
     expect(mirrorPanel).not.toBeNull();
     expect(mirrorPanel?.getAttribute("data-control-ui")).toBeNull();
-    expect(runMirrorBtn).not.toBeNull();
+    expect(exportFullBtn).not.toBeNull();
+    // Web has no real directory or background scheduler: neither control may be exposed.
+    expect(container.querySelector('[data-testid="mirror-web-notice"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="mirror-enable-switch"]')).toBeNull();
+    expect(container.querySelector('[data-testid="mirror-run-now-btn"]')).toBeNull();
     // Embedded offline-sync block owns no page-level <h1> of its own.
     expect(container.querySelector('[data-setting-id="sync-clear-cache"]')).not.toBeNull();
     // The Markdown mirror card carries its own search anchor.
     expect(container.querySelector('[data-setting-id="sync-markdown-mirror"]')).not.toBeNull();
 
     await act(async () => {
-      runMirrorBtn!.click();
+      exportFullBtn!.click();
       await Promise.resolve();
     });
     await flushUi(8);

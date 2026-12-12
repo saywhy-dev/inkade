@@ -27,6 +27,18 @@ export const TASK_PRIORITIES = ["p1", "p2", "p3", "p4", "none"] as const;
 export type TaskPriority = (typeof TASK_PRIORITIES)[number];
 export const taskPrioritySchema = z.enum(TASK_PRIORITIES);
 
+/** Date bucket filter values accepted by the task center query spec (excludes `completed`). */
+export const TASK_FILTER_DATE_BUCKETS = [
+  "today",
+  "overdue",
+  "anytime",
+  "tomorrow",
+  "week",
+  "upcoming",
+] as const;
+export const taskFilterDateBucketSchema = z.enum(TASK_FILTER_DATE_BUCKETS);
+export type TaskFilterDateBucket = z.infer<typeof taskFilterDateBucketSchema>;
+
 export const TASK_SCHEDULE_SLOTS = ["morning", "afternoon", "evening"] as const;
 export type TaskScheduleSlot = (typeof TASK_SCHEDULE_SLOTS)[number];
 export const taskScheduleSlotSchema = z.enum(TASK_SCHEDULE_SLOTS);
@@ -291,6 +303,11 @@ export const listTasksQuerySchema = z.object({
   includeCompleted: z.coerce.boolean().default(false),
   includeTrashed: z.coerce.boolean().default(false),
   q: z.string().trim().max(300).optional(),
+  /** Encoded canonical rules (`encodeFilterRulesToParam`) applied before pagination/counting. */
+  filterRules: z.string().trim().max(16_384).optional(),
+  dateBucket: taskFilterDateBucketSchema.optional(),
+  /** Caller-local calendar date used to evaluate `dateBucket` consistently with the UI. */
+  today: dailyDateSchema.optional(),
   cursor: z.string().trim().min(1).max(500).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),

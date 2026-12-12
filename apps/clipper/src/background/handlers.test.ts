@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { saveClipperSettingsForTests as saveClipperSettings } from "../test-helpers/seed-connection.ts";
 import { asSpaceId } from "@inkade/core";
 import { initInkadeI18n, t } from "@inkade/i18n";
 import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
@@ -6,7 +7,6 @@ import {
   DEFAULT_CLIPPER_SETTINGS,
   loadClipperSettings,
   normalizeServerUrl,
-  saveClipperSettings,
 } from "../shared/storage/settings.ts";
 import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
 import { loadPendingPairingSession, savePendingPairingSession } from "../shared/storage/pairing.ts";
@@ -313,6 +313,8 @@ describe("@inkade/clipper background message handlers", () => {
       ok: true,
       tokenName: "Browser Clipper",
       spacesCount: 1,
+      affectedQueueCount: 0,
+      restoredQueueCount: 0,
     });
     expect(await loadPendingPairingSession()).toBeNull();
   });
@@ -425,7 +427,23 @@ describe("@inkade/clipper background message handlers", () => {
     expect(
       dispatchBackgroundMessage({ type: CLIPPER_MESSAGES.flushOfflineQueue }, {}, flushRes.sendResponse),
     ).toBe(true);
-    expect(await flushRes.promise).toEqual({ ok: true, synced: 0, remaining: 0 });
+    // P2-23: the flush acknowledgement carries the authoritative post-flush queue snapshot.
+    const flushAck = (await flushRes.promise) as {
+      readonly ok: boolean;
+      readonly synced: number;
+      readonly remaining: number;
+      readonly snapshot?: {
+        readonly revision: number;
+        readonly scopeKey: string | null;
+        readonly items: readonly unknown[];
+        readonly counts: { readonly total: number };
+      };
+    };
+    expect(flushAck).toMatchObject({ ok: true, synced: 0, remaining: 0 });
+    expect(flushAck.snapshot?.items).toEqual([]);
+    expect(flushAck.snapshot?.counts.total).toBe(0);
+    expect(typeof flushAck.snapshot?.revision).toBe("number");
+    expect(flushAck.snapshot?.scopeKey).toBeString();
   });
 
   test("isSafeProxyFetchTarget fails closed on full IPv4/IPv6 CIDR matrix, trailing-dot localhost, NAT64, Teredo, and malformed URLs", () => {

@@ -6,20 +6,17 @@ import type {
   EntityCommentRecord,
   MobileCanvasThemePayload,
   MobileCanvasTocHeading,
-  MobileCanvasTrigger,
   MobileHostToCanvasMessage,
   MobileSelectionIntent,
   OutlineBatchOperation,
   OutlineNode,
   OutlineNodeId,
 } from "@inkade/core";
-import type { ArticleEditorHandle, ArticleSelectionRange } from "@inkade/editor/article";
+import type { ArticleEditorHandle } from "@inkade/editor/article";
 import type { ProseMirrorOutlineEditorHandle } from "@inkade/editor/outline";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type React from "react";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createMobileFindController } from "./mobile-editor-find.ts";
-import { createDirtySaveGuard, createScrollDirectionTracker } from "./mobile-editor-guards.ts";
 import {
   dispatchMobileHostMessage,
   type HostMessageDispatchContext,
@@ -34,6 +31,10 @@ import {
   extractTocHeadings,
   type MobileCanvasDocumentState,
 } from "./mobile-editor-protocol.ts";
+import {
+  useMobileEditorBridgeRefs,
+  type MobileEditorBridgeRefs,
+} from "./useMobileEditorBridgeRefs.ts";
 import { useMobileEditorHostSync } from "./useMobileEditorHostSync.ts";
 import { useMobileEditorListeners } from "./useMobileEditorListeners.ts";
 import {
@@ -69,6 +70,8 @@ export interface MobileEditorBridgeController {
   readonly handleOutlineBatchMutate: (
     operations: readonly OutlineBatchOperation[],
   ) => Promise<BatchOutlineNodesResult | void>;
+  /** Re-publishes WebView history availability so the native chrome's single undo/redo pair is exact. */
+  readonly handleOutlineHistoryChange: () => void;
   readonly handleFocusRootChange: (nextRootId: OutlineNodeId | null) => void;
   readonly handleNavigateWikilink: (target: string) => void;
   readonly handleOpenBinding: (binding: AdeThreadBinding) => void;
@@ -78,81 +81,6 @@ export interface MobileEditorBridgeController {
   readonly handleOpenExternalUrl: (url: string) => void;
 }
 
-function useMobileEditorBridgeRefs() {
-  const canvasRootRef = useRef<HTMLDivElement | null>(null);
-  const articleEditorRef = useRef<ArticleEditorHandle | null>(null);
-  const outlineEditorRef = useRef<ProseMirrorOutlineEditorHandle | null>(null);
-  const dirtySaveGuardRef = useRef(createDirtySaveGuard());
-  const scrollTrackerRef = useRef(createScrollDirectionTracker());
-  const findControllerRef = useRef(createMobileFindController());
-  const activeTriggerRef = useRef<MobileCanvasTrigger | null>(null);
-  const imeSuppressedRef = useRef<boolean>(false);
-  const lastArticleSelectionRef = useRef<ArticleSelectionRange | null>(null);
-  const lastSelectionJsonRef = useRef<string>("");
-  const lastTriggerJsonRef = useRef<string>("");
-  const lastTocJsonRef = useRef<string>("");
-  const lastDirtyEmittedRef = useRef<boolean>(false);
-  const lastProgressEmittedRef = useRef<number>(-1);
-  const latestMarkdownRef = useRef<string>("");
-  const localOutlineNodesRef = useRef<readonly OutlineNode[]>([]);
-  const setThemeRef = useRef<React.Dispatch<React.SetStateAction<MobileCanvasThemePayload>>>(() => {});
-
-  const resetTransientBridgeCursors = useCallback((): void => {
-    lastSelectionJsonRef.current = "";
-    lastTriggerJsonRef.current = "";
-    lastTocJsonRef.current = "";
-    lastProgressEmittedRef.current = -1;
-    activeTriggerRef.current = null;
-    lastArticleSelectionRef.current = null;
-    scrollTrackerRef.current.reset(0);
-    if (typeof window !== "undefined") {
-      window.scrollTo?.(0, 0);
-    }
-  }, []);
-
-  return useMemo(
-    () => ({
-      canvasRootRef,
-      articleEditorRef,
-      outlineEditorRef,
-      dirtySaveGuardRef,
-      scrollTrackerRef,
-      findControllerRef,
-      activeTriggerRef,
-      imeSuppressedRef,
-      lastArticleSelectionRef,
-      lastSelectionJsonRef,
-      lastTriggerJsonRef,
-      lastTocJsonRef,
-      lastDirtyEmittedRef,
-      lastProgressEmittedRef,
-      latestMarkdownRef,
-      localOutlineNodesRef,
-      setThemeRef,
-      resetTransientBridgeCursors,
-    }),
-    [
-      activeTriggerRef,
-      articleEditorRef,
-      canvasRootRef,
-      dirtySaveGuardRef,
-      findControllerRef,
-      imeSuppressedRef,
-      lastArticleSelectionRef,
-      lastDirtyEmittedRef,
-      lastProgressEmittedRef,
-      lastSelectionJsonRef,
-      lastTocJsonRef,
-      lastTriggerJsonRef,
-      latestMarkdownRef,
-      localOutlineNodesRef,
-      outlineEditorRef,
-      resetTransientBridgeCursors,
-      scrollTrackerRef,
-      setThemeRef,
-    ],
-  );
-}
 
 function useCanvasDocumentDerived(state: MobileCanvasDocumentState, liveMarkdown: string) {
   const docRecord = useMemo(() => toMobileCanvasDocumentRecord(state), [state]);
@@ -174,7 +102,6 @@ function useCanvasDocumentDerived(state: MobileCanvasDocumentState, liveMarkdown
   return { docRecord, comments, bindings, tocHeadings };
 }
 
-type MobileEditorBridgeRefs = ReturnType<typeof useMobileEditorBridgeRefs>;
 type MobileEditorSaveActions = ReturnType<typeof useMobileEditorSaveActions>;
 type MobileEditorSelectionActions = ReturnType<typeof useMobileEditorSelectionActions>;
 
@@ -194,8 +121,6 @@ function buildHostDispatchContext(params: {
   return {
     state: snapshot.state,
     focusRootId: snapshot.focusRootId,
-    undoAriaLabel: snapshot.t("outline.undo"),
-    redoAriaLabel: snapshot.t("outline.redo"),
     canvasRoot: refs.canvasRootRef.current,
     articleHandle: refs.articleEditorRef.current,
     outlineHandle: refs.outlineEditorRef.current,
@@ -246,6 +171,7 @@ function buildMobileBridgeController(params: {
   readonly imeSuppressed: boolean;
   readonly refs: MobileEditorBridgeRefs;
   readonly saveActions: MobileEditorSaveActions;
+  readonly selectionActions: MobileEditorSelectionActions;
   readonly hostCallbacks: ReturnType<typeof useMobileEditorHostCallbacks>;
 }): MobileEditorBridgeController {
   return {
@@ -266,8 +192,51 @@ function buildMobileBridgeController(params: {
     handleArticleSave: params.saveActions.handleArticleSave,
     handleOutlineBatchMutate: params.saveActions.handleOutlineBatchMutate,
     handleFocusRootChange: params.saveActions.handleFocusRootChange,
+    handleOutlineHistoryChange: params.selectionActions.scheduleSelectionAndTriggerEmit,
     ...params.hostCallbacks,
   };
+}
+
+/**
+ * The host dispatcher is rebuilt every commit so a message always observes the newest state,
+ * yet the exported reference stays frozen: Bridge v2 listeners are registered once per mount.
+ */
+function useMobileHostMessageDispatch(params: {
+  readonly latestRef: React.RefObject<MobileEditorLatestSnapshot>;
+  readonly refs: MobileEditorBridgeRefs;
+  readonly saveActions: MobileEditorSaveActions;
+  readonly selectionActions: MobileEditorSelectionActions;
+  readonly setLocalOutlineNodes: React.Dispatch<React.SetStateAction<readonly OutlineNode[]>>;
+  readonly setFocusRootId: React.Dispatch<React.SetStateAction<OutlineNodeId | null>>;
+  readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
+  readonly setLiveMarkdown: React.Dispatch<React.SetStateAction<string>>;
+  readonly setState: React.Dispatch<React.SetStateAction<MobileCanvasDocumentState>>;
+  readonly setImeSuppressed: (suppressed: boolean) => void;
+}): (msg: MobileHostToCanvasMessage) => void {
+  const dispatchRef = useRef<(msg: MobileHostToCanvasMessage) => void>(() => {});
+  useLayoutEffect(() => {
+    dispatchRef.current = (msg: MobileHostToCanvasMessage): void => {
+      dispatchMobileHostMessage(
+        msg,
+        buildHostDispatchContext({
+          snapshot: params.latestRef.current,
+          refs: params.refs,
+          saveActions: params.saveActions,
+          selectionActions: params.selectionActions,
+          setLocalOutlineNodes: params.setLocalOutlineNodes,
+          setFocusRootId: params.setFocusRootId,
+          setIsDirty: params.setIsDirty,
+          setLiveMarkdown: params.setLiveMarkdown,
+          setState: params.setState,
+          setImeSuppressed: params.setImeSuppressed,
+        }),
+      );
+    };
+  });
+
+  return useCallback((msg: MobileHostToCanvasMessage): void => {
+    dispatchRef.current(msg);
+  }, []);
 }
 
 export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeController {
@@ -295,6 +264,7 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
     latestRef,
     canvasRootRef: refs.canvasRootRef,
     articleEditorRef: refs.articleEditorRef,
+    outlineEditorRef: refs.outlineEditorRef,
     activeTriggerRef: refs.activeTriggerRef,
     lastSelectionJsonRef: refs.lastSelectionJsonRef,
     lastTriggerJsonRef: refs.lastTriggerJsonRef,
@@ -333,35 +303,18 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
     [refs.imeSuppressedRef],
   );
 
-  // The host dispatcher is rebuilt every commit so a message always observes the newest state,
-  // yet the exported reference stays frozen: Bridge v2 listeners are registered once per mount.
-  const dispatchRef = useRef<(msg: MobileHostToCanvasMessage) => void>(() => {});
-  useLayoutEffect(() => {
-    dispatchRef.current = (msg: MobileHostToCanvasMessage): void => {
-      dispatchMobileHostMessage(
-        msg,
-        buildHostDispatchContext({
-          snapshot: latestRef.current,
-          refs,
-          saveActions,
-          selectionActions,
-          setLocalOutlineNodes,
-          setFocusRootId,
-          setIsDirty,
-          setLiveMarkdown,
-          setState,
-          setImeSuppressed,
-        }),
-      );
-    };
+  const handleIncomingHostMessage = useMobileHostMessageDispatch({
+    latestRef,
+    refs,
+    saveActions,
+    selectionActions,
+    setLocalOutlineNodes,
+    setFocusRootId,
+    setIsDirty,
+    setLiveMarkdown,
+    setState,
+    setImeSuppressed,
   });
-
-  const handleIncomingHostMessage = useCallback(
-    (msg: MobileHostToCanvasMessage): void => {
-      dispatchRef.current(msg);
-    },
-    [],
-  );
 
   const { theme, setTheme, effectiveTheme } = useMobileEditorHostSync({
     initialDocId, state, latestStateRef: latestRef, canvasRootRef: refs.canvasRootRef,
@@ -386,6 +339,7 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
 
   return buildMobileBridgeController({
     state, theme, effectiveTheme, derived, outlineNodes: localOutlineNodes,
-    focusRootId, isDirty, saveDeliveryFailure, imeSuppressed, refs, saveActions, hostCallbacks,
+    focusRootId, isDirty, saveDeliveryFailure, imeSuppressed, refs, saveActions,
+    selectionActions, hostCallbacks,
   });
 }

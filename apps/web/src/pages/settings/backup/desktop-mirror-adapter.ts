@@ -1,190 +1,214 @@
-import type { DocumentRecord, OutlineNode, Space } from "@inkade/core";
+import { sha256Hex } from "@inkade/core";
 import {
-  joinMirrorPath,
-  runMarkdownEscapeMirror,
+  renderMirrorDocuments,
   type MarkdownMirrorDocument,
-  type MarkdownMirrorRunResult,
-  type MirrorFileSystem,
+  type MarkdownMirrorSpace,
 } from "@inkade/desktop/bridge";
+import type { Space } from "@inkade/core";
 import type { InkadeClient } from "@inkade/sdk";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import { saveBlob } from "@inkade/ui";
 import { strToU8, zipSync } from "fflate";
-import type { MarkdownMirrorConfigState, MarkdownMirrorIntervalMinutes } from "../../../features/desktop/index.ts";
+import { collectMirrorDocuments, toMirrorSpaces } from "../../../features/desktop/mirror-documents.ts";
 import { readLocalStorageJson, writeLocalStorageJson } from "../../../lib/storage.ts";
 
-const MIRROR_CONFIG_STORAGE_KEY = "inkade:desktop:markdown-mirror-config:v1";
-const MIRROR_FILES_STORAGE_KEY = "inkade:desktop:markdown-mirror-manifest:v1";
+export const WEB_MIRROR_EXPORT_MANIFEST_FILENAME = "_inkade-web-export-manifest.json";
+export const WEB_MIRROR_EXPORT_BASELINE_STORAGE_KEY = "inkade:web:markdown-export-baseline:v1";
 
-export interface PersistedMarkdownMirrorState extends MarkdownMirrorConfigState {
-  readonly lastMirroredAt: string | null;
+export type WebMirrorExportMode = "full" | "incremental";
+
+export interface WebMirrorExportFileEntry {
+  readonly path: string;
+  readonly documentId: string;
+  readonly sha256: string;
+  readonly byteLength: number;
 }
 
-const DEFAULT_MIRROR_STATE: PersistedMarkdownMirrorState = {
-  enabled: false,
-  intervalMinutes: "15",
-  targetDir: "inkade-markdown-mirror",
-  lastMirroredAt: null,
-};
-
-function isIntervalMinutes(value: unknown): value is MarkdownMirrorIntervalMinutes {
-  return value === "5" || value === "15" || value === "30" || value === "60";
+/**
+ * Machine-readable receipt carried inside every Web export ZIP. A package with only changed
+ * files is marked `incremental` and always names its baseline and every deleted path; a package
+ * that claims `full` always contains every listed file.
+ */
+export interface WebMirrorExportManifest {
+  readonly manifestVersion: 1;
+  readonly kind: "inkade-markdown-export";
+  readonly scope: "markdown-only";
+  readonly mode: WebMirrorExportMode;
+  readonly seq: number;
+  readonly baseManifestSha256: string | null;
+  readonly exportedAt: string;
+  readonly documentCount: number;
+  readonly completeness: "complete";
+  readonly deletedPaths: readonly string[];
+  readonly files: readonly WebMirrorExportFileEntry[];
 }
 
-export function readPersistedMirrorState(): PersistedMarkdownMirrorState {
-  const saved = readLocalStorageJson<Partial<PersistedMarkdownMirrorState>>(MIRROR_CONFIG_STORAGE_KEY);
-  if (!saved || typeof saved !== "object") return DEFAULT_MIRROR_STATE;
-  return {
-    enabled: typeof saved.enabled === "boolean" ? saved.enabled : DEFAULT_MIRROR_STATE.enabled,
-    intervalMinutes: isIntervalMinutes(saved.intervalMinutes)
-      ? saved.intervalMinutes
-      : DEFAULT_MIRROR_STATE.intervalMinutes,
-    targetDir:
-      typeof saved.targetDir === "string" && saved.targetDir.trim().length > 0
-        ? saved.targetDir
-        : DEFAULT_MIRROR_STATE.targetDir,
-    lastMirroredAt: typeof saved.lastMirroredAt === "string" ? saved.lastMirroredAt : null,
+export interface WebMirrorExportBaseline {
+  readonly seq: number;
+  readonly manifestSha256: string;
+  readonly exportedAt: string;
+  readonly fileSha256ByPath: Readonly<Record<string, string>>;
+  readonly manifest: WebMirrorExportManifest;
+}
+
+export interface WebMirrorExportPackage {
+  readonly mode: WebMirrorExportMode;
+  readonly seq: number;
+  readonly changed: boolean;
+  readonly manifest: WebMirrorExportManifest;
+  readonly manifestSha256: string;
+  readonly archiveBytes: Uint8Array | null;
+  readonly baseline: WebMirrorExportBaseline;
+  /** True when a ZIP payload was produced and handed to the browser download helper. */
+  readonly downloaded: boolean;
+}
+
+export function readWebMirrorExportBaseline(): WebMirrorExportBaseline | null {
+  const saved = readLocalStorageJson<Partial<WebMirrorExportBaseline>>(
+    WEB_MIRROR_EXPORT_BASELINE_STORAGE_KEY,
+  );
+  if (!saved || typeof saved !== "object") return null;
+  if (!Number.isInteger(saved.seq) || typeof saved.manifestSha256 !== "string") return null;
+  if (
+    typeof saved.manifest !== "object" ||
+    saved.manifest === null ||
+    typeof saved.fileSha256ByPath !== "object" ||
+    saved.fileSha256ByPath === null
+  ) {
+    return null;
+  }
+  return saved as WebMirrorExportBaseline;
+}
+
+export function writeWebMirrorExportBaseline(baseline: WebMirrorExportBaseline): void {
+  writeLocalStorageJson(WEB_MIRROR_EXPORT_BASELINE_STORAGE_KEY, baseline);
+}
+
+/**
+ * Builds a verifiable Markdown export without any pretense of a local directory mirror.
+ * `full` packages contain every document; `incremental` packages carry an explicit baseline
+ * hash, sequence number, complete deletion list, and only the changed files.
+ */
+export function buildWebMarkdownExport(input: {
+  readonly documents: readonly MarkdownMirrorDocument[];
+  readonly spaces: readonly MarkdownMirrorSpace[];
+  readonly mode: WebMirrorExportMode;
+  readonly baseline?: WebMirrorExportBaseline | null | undefined;
+  readonly nowIso?: (() => string) | undefined;
+}): WebMirrorExportPackage {
+  const baseline = input.mode === "incremental" ? (input.baseline ?? null) : null;
+  const effectiveMode: WebMirrorExportMode = baseline === null ? "full" : "incremental";
+  const nowIso = input.nowIso ?? (() => new Date().toISOString());
+  const rendered = renderMirrorDocuments({ documents: input.documents, spaces: input.spaces });
+  const files: WebMirrorExportFileEntry[] = rendered
+    .map((file) => ({
+      path: file.relativePath,
+      documentId: file.documentId,
+      sha256: file.sha256,
+      byteLength: strToU8(file.content).byteLength,
+    }))
+    .sort((left, right) => left.path.localeCompare(right.path));
+  const currentPaths = new Set(files.map((file) => file.path));
+  const priorPaths = baseline ? Object.keys(baseline.fileSha256ByPath) : [];
+  const deletedPaths = priorPaths.filter((path) => !currentPaths.has(path)).sort();
+  const changedFiles = baseline
+    ? files.filter((file) => baseline.fileSha256ByPath[file.path] !== file.sha256)
+    : files;
+
+  if (baseline !== null && changedFiles.length === 0 && deletedPaths.length === 0) {
+    // No archive and no sequence bump: an unchanged run must never claim a local sync happened.
+    return {
+      mode: "incremental",
+      seq: baseline.seq,
+      changed: false,
+      manifest: baseline.manifest,
+      manifestSha256: baseline.manifestSha256,
+      archiveBytes: null,
+      baseline,
+      downloaded: false,
+    };
+  }
+
+  const seq = (baseline?.seq ?? 0) + 1;
+  const manifest: WebMirrorExportManifest = {
+    manifestVersion: 1,
+    kind: "inkade-markdown-export",
+    scope: "markdown-only",
+    mode: effectiveMode,
+    seq,
+    baseManifestSha256: baseline?.manifestSha256 ?? null,
+    exportedAt: nowIso(),
+    documentCount: rendered.length,
+    completeness: "complete",
+    deletedPaths,
+    files: changedFiles,
   };
-}
-
-export function writePersistedMirrorState(next: PersistedMarkdownMirrorState): void {
-  writeLocalStorageJson(MIRROR_CONFIG_STORAGE_KEY, next);
-}
-
-async function collectMirrorDocuments(
-  client: InkadeClient,
-  replicaStore?: LocalReplicaStore | null,
-): Promise<readonly MarkdownMirrorDocument[]> {
-  if (replicaStore) {
-    const meta = await replicaStore.getMeta();
-    if (meta?.bootstrapComplete) {
-      const [docs, nodes] = await Promise.all([
-        replicaStore.listEntities<DocumentRecord>("document"),
-        replicaStore.listEntities<OutlineNode>("outline_node"),
-      ]);
-      const nodesByDoc = new Map<string, OutlineNode[]>();
-      for (const item of nodes) {
-        const list = nodesByDoc.get(item.data.documentId) ?? [];
-        list.push(item.data);
-        nodesByDoc.set(item.data.documentId, list);
-      }
-      return docs.map((item) => ({
-        id: item.data.id,
-        title: item.data.title,
-        kind: item.data.kind,
-        spaceId: item.data.spaceId,
-        status: item.data.trashedAt ? "trashed" : "active",
-        deletedAt: item.data.trashedAt,
-        tags: item.data.tags,
-        contentMarkdown: item.data.contentMarkdown,
-        contentText: item.data.contentText,
-        outlineNodes: item.data.kind === "outline" ? (nodesByDoc.get(item.data.id) ?? []) : undefined,
-        updatedAt: item.data.updatedAt,
-        version: item.data.version,
-      }));
+  const manifestSha256 = sha256Hex(JSON.stringify(manifest));
+  const contentByPath = new Map(rendered.map((file) => [file.relativePath, file.content]));
+  const entries: Record<string, Uint8Array> = {};
+  for (const file of changedFiles) {
+    const content = contentByPath.get(file.path);
+    if (content === undefined) {
+      // A manifest that lists a document absent from the archive would be a fake mirror.
+      throw new Error(`Web Markdown export manifest lists a missing document file: ${file.path}`);
     }
+    entries[file.path] = strToU8(content);
   }
+  entries[WEB_MIRROR_EXPORT_MANIFEST_FILENAME] = strToU8(`${JSON.stringify(manifest, null, 2)}\n`);
+  const zipped = zipSync(entries, { level: 6 });
+  const archiveBytes = new Uint8Array(zipped.byteLength);
+  archiveBytes.set(zipped);
 
-  const summaries = await client.documents.list({ limit: 500 });
-  const results: MarkdownMirrorDocument[] = [];
-  for (const summary of summaries) {
-    const full = await client.documents.get(summary.id);
-    const outlineNodes =
-      full.kind === "outline" ? await client.outlineNodes.list(full.id) : undefined;
-    results.push({
-      id: full.id,
-      title: full.title,
-      kind: full.kind,
-      spaceId: full.spaceId,
-      status: full.trashedAt ? "trashed" : "active",
-      deletedAt: full.trashedAt,
-      tags: full.tags,
-      contentMarkdown: full.contentMarkdown,
-      contentText: full.contentText,
-      ...(outlineNodes !== undefined ? { outlineNodes } : {}),
-      updatedAt: full.updatedAt,
-      version: full.version,
-    });
-  }
-  return results;
-}
-
-function createBrowserManifestMirrorFs(targetDir: string): {
-  readonly fs: MirrorFileSystem;
-  readonly getWrittenArchiveEntries: () => Record<string, Uint8Array>;
-} {
-  const normalizedTarget = targetDir.replace(/[\\/]+$/, "") || "inkade-markdown-mirror";
-  const manifestKey = `${MIRROR_FILES_STORAGE_KEY}:${normalizedTarget}`;
-  const manifestPath = joinMirrorPath(normalizedTarget, "_inkade-mirror-manifest.json");
-  const files = new Map<string, string>();
-  const storedManifest = readLocalStorageJson<string>(manifestKey);
-  if (typeof storedManifest === "string") {
-    files.set(manifestPath, storedManifest);
-  }
-
+  const nextBaseline: WebMirrorExportBaseline = {
+    seq,
+    manifestSha256,
+    exportedAt: manifest.exportedAt,
+    fileSha256ByPath: Object.fromEntries(files.map((file) => [file.path, file.sha256])),
+    manifest,
+  };
   return {
-    fs: {
-      mkdir: () => Promise.resolve(undefined),
-      readFile: (filePath) => Promise.resolve(files.get(filePath) ?? null),
-      writeFile: (filePath, content) => {
-        files.set(filePath, content);
-        if (filePath === manifestPath) {
-          writeLocalStorageJson(manifestKey, content);
-        }
-        return Promise.resolve(undefined);
-      },
-      unlink: (filePath) => {
-        files.delete(filePath);
-        return Promise.resolve(undefined);
-      },
-    },
-    getWrittenArchiveEntries: () => {
-      const entries: Record<string, Uint8Array> = {};
-      const prefix = `${normalizedTarget}/`;
-      for (const [absPath, text] of files) {
-        const rel = absPath.startsWith(prefix) ? absPath.slice(prefix.length) : absPath;
-        entries[rel] = strToU8(text);
-      }
-      return entries;
-    },
+    mode: effectiveMode,
+    seq,
+    changed: true,
+    manifest,
+    manifestSha256,
+    archiveBytes,
+    baseline: nextBaseline,
+    downloaded: false,
   };
 }
 
 /**
- * Executes an incremental Markdown escape mirror using active spaces + replica/server docs
- * and exports updated Markdown files as a clean archive when written in browser contexts.
+ * Exports the current workspace as a verifiable ZIP. The browser has no persistent directory
+ * permission, so nothing here writes to disk, prunes files, or schedules background work.
  */
-export async function executeWebMarkdownMirror(options: {
+export async function executeWebMarkdownExport(options: {
   readonly client: InkadeClient;
   readonly spaces: readonly Space[];
-  readonly targetDir: string;
   readonly replicaStore?: LocalReplicaStore | null | undefined;
-}): Promise<MarkdownMirrorRunResult> {
-  const { client, spaces, targetDir, replicaStore } = options;
-  const vfs = createBrowserManifestMirrorFs(targetDir);
-  const result = await runMarkdownEscapeMirror({
-    targetDir,
-    fs: vfs.fs,
-    spaces: spaces.map((s) => ({ id: s.id, name: s.name })),
-    pullAllDocuments: () => collectMirrorDocuments(client, replicaStore),
+  readonly mode?: WebMirrorExportMode | undefined;
+  readonly nowIso?: (() => string) | undefined;
+}): Promise<WebMirrorExportPackage> {
+  const mode = options.mode ?? "full";
+  const baseline = readWebMirrorExportBaseline();
+  const documents = await collectMirrorDocuments(options.client, options.replicaStore);
+  const built = buildWebMarkdownExport({
+    documents,
+    spaces: toMirrorSpaces(options.spaces),
+    mode,
+    baseline,
+    nowIso: options.nowIso,
   });
 
-  if (result.writtenFiles.length > 0 && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
-    const entries = vfs.getWrittenArchiveEntries();
-    const archiveBytes = zipSync(entries, { level: 6 });
-    const copy = new Uint8Array(archiveBytes.byteLength);
-    copy.set(archiveBytes);
-    saveBlob(
-      new Blob([copy], { type: "application/zip" }),
-      `${targetDir.replace(/[^a-zA-Z0-9._-]+/g, "_") || "inkade-markdown-mirror"}.zip`,
-    );
-  }
+  if (!built.changed || built.archiveBytes === null) return built;
 
-  const prevState = readPersistedMirrorState();
-  writePersistedMirrorState({
-    ...prevState,
-    targetDir,
-    lastMirroredAt: result.mirroredAt,
-  });
-  return result;
+  const stamp = built.manifest.exportedAt.replace(/[^0-9T]/g, "-").slice(0, 20);
+  const archiveCopy = new Uint8Array(built.archiveBytes.byteLength);
+  archiveCopy.set(built.archiveBytes);
+  saveBlob(
+    new Blob([archiveCopy], { type: "application/zip" }),
+    `inkade-markdown-${built.mode}-v${built.seq}-${stamp}.zip`,
+  );
+  writeWebMirrorExportBaseline(built.baseline);
+  return { ...built, downloaded: true };
 }

@@ -19,5 +19,8 @@ export function toMutableTokenScope(scope: TokenScope) {
     ...(scope.allowedEntityTypes !== undefined
       ? { allowedEntityTypes: [...scope.allowedEntityTypes] }
       : {}),
+    ...(scope.allowedTrustTiers !== undefined
+      ? { allowedTrustTiers: [...scope.allowedTrustTiers] }
+      : {}),
   };
 }

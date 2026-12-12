@@ -20,7 +20,9 @@ export function useOfflineDeadLetterActions(options: {
   readonly onStatus: (status: ClipperUiStatus) => void;
 }) {
   const { t } = useInkadeTranslation();
-  const refreshOfflineCount = useClipperSettingsStore((s) => s.refreshOfflineCount);
+  const refreshOfflineQueueSnapshot = useClipperSettingsStore(
+    (s) => s.refreshOfflineQueueSnapshot,
+  );
   const [busyId, setBusyId] = useState<string | null>(null);
   const copiedFlag = useTransientFlag<string>(1600);
 
@@ -35,13 +37,13 @@ export function useOfflineDeadLetterActions(options: {
             token: options.token,
           });
           const res = await retryOfflineQueueItem(client, id);
-          await refreshOfflineCount();
+          await refreshOfflineQueueSnapshot();
           const text = res.synced
             ? t("clipper.offlineQueueFlushed", { synced: 1, remaining: res.remaining })
             : res.error || t("common.unknownError");
           options.onStatus(res.synced ? statusSuccess(text) : statusError(text));
         } else {
-          await refreshOfflineCount();
+          await refreshOfflineQueueSnapshot();
         }
       } catch (err) {
         options.onStatus(statusError(formatErrorMessage(err, t("common.unknownError"))));
@@ -49,7 +51,7 @@ export function useOfflineDeadLetterActions(options: {
         setBusyId(null);
       }
     },
-    [options, refreshOfflineCount, t],
+    [options, refreshOfflineQueueSnapshot, t],
   );
 
   const handleCopyDeadLetterMarkdown = useCallback(
@@ -70,14 +72,14 @@ export function useOfflineDeadLetterActions(options: {
       setBusyId(id);
       try {
         await discardClipperDeadLetterItem(id);
-        await refreshOfflineCount();
+        await refreshOfflineQueueSnapshot();
       } catch (err) {
         options.onStatus(statusError(formatErrorMessage(err, t("common.unknownError"))));
       } finally {
         setBusyId(null);
       }
     },
-    [options, refreshOfflineCount, t],
+    [options, refreshOfflineQueueSnapshot, t],
   );
 
   return {

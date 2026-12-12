@@ -1,0 +1,307 @@
+import type { MarkdownMirrorRunResult } from "@inkade/desktop/bridge";
+import { detectTauriRuntime } from "@inkade/desktop/bridge";
+import { useInkadeClient, useInkadeSpaces } from "@inkade/sdk/react";
+import type { LocalReplicaStore } from "@inkade/sync-engine";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useOptionalWebSyncContext } from "../sync/index.ts";
+import { shouldDeferTauriSyncStart } from "../../lib/desktop-runtime.ts";
+import {
+  readPersistedMirrorState,
+  resolveMirrorIntervalMs,
+  writePersistedMirrorState,
+  type MarkdownMirrorConfigState,
+  type PersistedMarkdownMirrorState,
+} from "./mirror-config.ts";
+import { runDesktopMarkdownMirror } from "./mirror-desktop-runner.ts";
+import { toMirrorSpaces } from "./mirror-documents.ts";
+
+export type MirrorSchedulerSupport = "desktop" | "web";
+export type MirrorSchedulerStatus = "unsupported" | "idle" | "scheduled" | "running";
+
+export interface MirrorSchedulerSummary {
+  readonly documentCount: number;
+  readonly written: number;
+  readonly skipped: number;
+  readonly removed: number;
+  readonly conflicts: number;
+}
+
+export interface MirrorSchedulerState {
+  readonly support: MirrorSchedulerSupport;
+  readonly status: MirrorSchedulerStatus;
+  readonly config: MarkdownMirrorConfigState;
+  readonly lastMirroredAt: string | null;
+  readonly lastSummary: MirrorSchedulerSummary | null;
+  readonly conflictCount: number;
+  readonly lastError: string | null;
+  readonly runCount: number;
+}
+
+export interface MirrorSchedulerRuntimeOptions {
+  readonly support: MirrorSchedulerSupport;
+  readonly readConfig: () => PersistedMarkdownMirrorState;
+  readonly writeConfig?: ((next: PersistedMarkdownMirrorState) => void) | undefined;
+  readonly runMirror: (input: { readonly targetDir: string }) => Promise<MarkdownMirrorRunResult>;
+  /** A desktop host that has not been connected to a workspace must not attempt a mirror run. */
+  readonly canRun?: (() => boolean) | undefined;
+}
+
+export interface MirrorSchedulerRuntime {
+  readonly start: () => void;
+  readonly stop: () => void;
+  readonly updateConfig: (patch: Partial<MarkdownMirrorConfigState>) => void;
+  readonly refresh: () => void;
+  readonly runNow: () => Promise<MarkdownMirrorRunResult>;
+  readonly updateOptions: (options: MirrorSchedulerRuntimeOptions) => void;
+  readonly getState: () => MirrorSchedulerState;
+  readonly subscribe: (listener: () => void) => () => void;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+interface MirrorRuntimeCore {
+  options: MirrorSchedulerRuntimeOptions;
+  config: PersistedMarkdownMirrorState;
+  timerHandle: ReturnType<typeof setInterval> | null;
+  inFlight: Promise<MarkdownMirrorRunResult> | null;
+  lastMirroredAt: string | null;
+  lastSummary: MirrorSchedulerSummary | null;
+  conflictCount: number;
+  lastError: string | null;
+  runCount: number;
+  snapshot: MirrorSchedulerState | null;
+  readonly listeners: Set<() => void>;
+}
+
+function createRuntimeCore(options: MirrorSchedulerRuntimeOptions): MirrorRuntimeCore {
+  const config = options.readConfig();
+  return {
+    options,
+    config,
+    timerHandle: null,
+    inFlight: null,
+    lastMirroredAt: config.lastMirroredAt,
+    lastSummary: null,
+    conflictCount: 0,
+    lastError: null,
+    runCount: 0,
+    snapshot: null,
+    listeners: new Set(),
+  };
+}
+
+function resolveStatus(core: MirrorRuntimeCore): MirrorSchedulerStatus {
+  if (core.options.support === "web") return "unsupported";
+  if (core.inFlight !== null) return "running";
+  return core.timerHandle !== null ? "scheduled" : "idle";
+}
+
+function buildSnapshot(core: MirrorRuntimeCore): MirrorSchedulerState {
+  return {
+    support: core.options.support,
+    status: resolveStatus(core),
+    config: {
+      enabled: core.config.enabled,
+      intervalMinutes: core.config.intervalMinutes,
+      targetDir: core.config.targetDir,
+    },
+    lastMirroredAt: core.lastMirroredAt,
+    lastSummary: core.lastSummary,
+    conflictCount: core.conflictCount,
+    lastError: core.lastError,
+    runCount: core.runCount,
+  };
+}
+
+function currentSnapshot(core: MirrorRuntimeCore): MirrorSchedulerState {
+  if (core.snapshot === null) core.snapshot = buildSnapshot(core);
+  return core.snapshot;
+}
+
+function notify(core: MirrorRuntimeCore): void {
+  core.snapshot = buildSnapshot(core);
+  for (const listener of core.listeners) listener();
+}
+
+function clearTimer(core: MirrorRuntimeCore): void {
+  if (core.timerHandle === null) return;
+  clearInterval(core.timerHandle);
+  core.timerHandle = null;
+}
+
+function persistConfig(core: MirrorRuntimeCore): void {
+  core.options.writeConfig?.({ ...core.config, lastMirroredAt: core.lastMirroredAt });
+}
+
+async function executeMirror(core: MirrorRuntimeCore): Promise<MarkdownMirrorRunResult> {
+  core.runCount += 1;
+  try {
+    const result = await core.options.runMirror({ targetDir: core.config.targetDir.trim() });
+    core.lastMirroredAt = result.mirroredAt;
+    core.lastSummary = {
+      documentCount: result.documentCount,
+      written: result.writtenFiles.length,
+      skipped: result.skippedFiles.length,
+      removed: result.removedFiles.length,
+      conflicts: result.conflicts.length,
+    };
+    core.conflictCount = result.conflicts.length;
+    core.lastError = null;
+    persistConfig(core);
+    return result;
+  } catch (error) {
+    core.lastError = errorMessage(error);
+    throw error;
+  } finally {
+    core.inFlight = null;
+    notify(core);
+  }
+}
+
+/** Single-flight: a slow run never overlaps with the next tick. */
+function runMirrorNow(core: MirrorRuntimeCore): Promise<MarkdownMirrorRunResult> {
+  if (core.inFlight !== null) return core.inFlight;
+  if (core.options.support !== "desktop") {
+    return Promise.reject(new Error("Background directory mirroring is desktop-only."));
+  }
+  if (!core.config.targetDir.trim()) {
+    return Promise.reject(new Error("Mirror target directory is not configured."));
+  }
+  const execution = executeMirror(core);
+  core.inFlight = execution;
+  notify(core);
+  return execution;
+}
+
+function reschedule(core: MirrorRuntimeCore): void {
+  clearTimer(core);
+  if (
+    core.options.support !== "desktop" ||
+    !core.config.enabled ||
+    !core.config.targetDir.trim()
+  ) {
+    notify(core);
+    return;
+  }
+  core.timerHandle = setInterval(() => {
+    if (core.inFlight !== null || core.options.canRun?.() === false) return;
+    void runMirrorNow(core).catch(() => {
+      // The error is already stored in state; the schedule itself must survive it.
+    });
+  }, resolveMirrorIntervalMs(core.config.intervalMinutes));
+  notify(core);
+}
+
+/**
+ * Application-lifetime mirror scheduler. It deliberately knows nothing about React panels:
+ * closing settings, navigating elsewhere, or re-rendering the shell cannot stop its timer.
+ */
+export function createMirrorSchedulerRuntime(
+  initialOptions: MirrorSchedulerRuntimeOptions,
+): MirrorSchedulerRuntime {
+  const core = createRuntimeCore(initialOptions);
+  return {
+    start: () => {
+      reschedule(core);
+    },
+    stop: () => {
+      clearTimer(core);
+      notify(core);
+    },
+    updateConfig: (patch) => {
+      const next: PersistedMarkdownMirrorState = {
+        ...core.config,
+        ...patch,
+        lastMirroredAt: core.lastMirroredAt,
+      };
+      const changed = JSON.stringify(next) !== JSON.stringify(core.config);
+      core.config = next;
+      if (changed) persistConfig(core);
+      if (patch.intervalMinutes !== undefined || patch.enabled !== undefined || patch.targetDir !== undefined) {
+        reschedule(core);
+      } else {
+        notify(core);
+      }
+    },
+    refresh: () => {
+      const stored = core.options.readConfig();
+      const changed = JSON.stringify(stored) !== JSON.stringify(core.config);
+      core.config = stored;
+      core.lastMirroredAt = stored.lastMirroredAt;
+      if (changed) reschedule(core);
+      else notify(core);
+    },
+    runNow: () => runMirrorNow(core),
+    updateOptions: (nextOptions) => {
+      const supportChanged = nextOptions.support !== core.options.support;
+      core.options = nextOptions;
+      // Clearing a now-invalid timer is safe during render; notifications happen in start().
+      if (supportChanged) clearTimer(core);
+    },
+    getState: () => currentSnapshot(core),
+    subscribe: (listener) => {
+      core.listeners.add(listener);
+      return () => core.listeners.delete(listener);
+    },
+  };
+}
+
+let sharedRuntime: MirrorSchedulerRuntime | null = null;
+
+/** Idempotent app-level singleton: settings panels only update its config, never own its timer. */
+export function ensureAppMirrorSchedulerRuntime(
+  options: MirrorSchedulerRuntimeOptions,
+): MirrorSchedulerRuntime {
+  if (!sharedRuntime) {
+    sharedRuntime = createMirrorSchedulerRuntime(options);
+  } else {
+    sharedRuntime.updateOptions(options);
+  }
+  return sharedRuntime;
+}
+
+/** Used only when the whole application shell tears down (not when settings unmounts). */
+export function disposeAppMirrorSchedulerRuntime(): void {
+  sharedRuntime?.stop();
+  sharedRuntime = null;
+}
+
+/**
+ * Mounts the single runtime from the application shell. Its cleanup is intentionally owned by
+ * `disposeAppMirrorSchedulerRuntime`, never by the settings panel component.
+ */
+export function useAppMirrorSchedulerRuntime(): MirrorSchedulerRuntime {
+  const client = useInkadeClient();
+  const spacesQuery = useInkadeSpaces();
+  const webSync = useOptionalWebSyncContext();
+  const spaces = useMemo(() => toMirrorSpaces(spacesQuery.data ?? []), [spacesQuery.data]);
+  const replicaStore: LocalReplicaStore | null = webSync?.runtime.replicaStore ?? null;
+  const support: MirrorSchedulerSupport = detectTauriRuntime() !== null ? "desktop" : "web";
+
+  const runtime = useMemo(
+    () =>
+      ensureAppMirrorSchedulerRuntime({
+        support,
+        readConfig: readPersistedMirrorState,
+        writeConfig: writePersistedMirrorState,
+        runMirror: ({ targetDir }) =>
+          runDesktopMarkdownMirror({ client, spaces, replicaStore, targetDir }),
+        canRun: () => !shouldDeferTauriSyncStart(client),
+      }),
+    [client, replicaStore, spaces, support],
+  );
+
+  useEffect(() => {
+    runtime.start();
+    // Never stop here: the runtime belongs to the app, not to the mounting component.
+  }, [runtime, support, client, spaces, replicaStore]);
+
+  return runtime;
+}
+
+export function useAppMirrorSchedulerState(): MirrorSchedulerState {
+  const runtime = useAppMirrorSchedulerRuntime();
+  return useSyncExternalStore(runtime.subscribe, runtime.getState, runtime.getState);
+}

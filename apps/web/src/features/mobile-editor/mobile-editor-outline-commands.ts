@@ -9,10 +9,7 @@ import {
   type OutlineNodeId,
 } from "@inkade/core";
 import type { ProseMirrorOutlineEditorHandle } from "@inkade/editor/outline";
-import {
-  findFocusedOutlineItemEl,
-  findOutlineToolbarButton,
-} from "./mobile-editor-outline-selection.ts";
+import { findFocusedOutlineItemEl } from "./mobile-editor-outline-selection.ts";
 
 function isApplePlatform(): boolean {
   if (typeof navigator === "undefined") return false;
@@ -126,17 +123,14 @@ function insertOutlineLink(
 }
 
 function executeOutlineEditCommand(params: {
-  readonly container: HTMLElement | null;
   readonly pmDom: HTMLElement;
   readonly command: MobileEditorCommand;
   readonly payload?: Readonly<Record<string, unknown>> | undefined;
   readonly modInit: KeyboardEventInit;
-  readonly undoAriaLabel: string;
-  readonly redoAriaLabel: string;
+  readonly outlineHandle?: ProseMirrorOutlineEditorHandle | null | undefined;
   readonly preserveBlur: boolean;
 }): boolean {
-  const { container, pmDom, command, payload, modInit, undoAriaLabel, redoAriaLabel, preserveBlur } =
-    params;
+  const { pmDom, command, payload, modInit, outlineHandle, preserveBlur } = params;
 
   switch (command) {
     case "indent":
@@ -187,26 +181,12 @@ function executeOutlineEditCommand(params: {
       return dispatchOutlineKeydown(pmDom, { key: "Enter" }, preserveBlur);
     case "edit_link":
       return insertOutlineLink(pmDom, payload, preserveBlur);
-    case "undo": {
-      if (!preserveBlur) {
-        const btn = findOutlineToolbarButton(container, undoAriaLabel);
-        if (btn && !btn.disabled) {
-          btn.click();
-          return true;
-        }
-      }
-      return dispatchOutlineKeydown(pmDom, { key: "z", ...modInit }, preserveBlur);
-    }
-    case "redo": {
-      if (!preserveBlur) {
-        const btn = findOutlineToolbarButton(container, redoAriaLabel);
-        if (btn && !btn.disabled) {
-          btn.click();
-          return true;
-        }
-      }
-      return dispatchOutlineKeydown(pmDom, { key: "z", shiftKey: true, ...modInit }, preserveBlur);
-    }
+    case "undo":
+      // The native host owns the only undo/redo command area, so the command is dispatched straight
+      // into the ProseMirror history plugin: exactly one traversal per press.
+      return outlineHandle?.undo() ?? false;
+    case "redo":
+      return outlineHandle?.redo() ?? false;
     default:
       return false;
   }
@@ -220,8 +200,6 @@ export interface ExecuteOutlineCommandParams {
   readonly focusRootId: OutlineNodeId | null;
   readonly onZoomToNode: (nextRootId: OutlineNodeId | null) => void;
   readonly outlineHandle?: ProseMirrorOutlineEditorHandle | null | undefined;
-  readonly undoAriaLabel: string;
-  readonly redoAriaLabel: string;
   readonly preserveBlur?: boolean | undefined;
 }
 
@@ -233,8 +211,6 @@ export function executeOutlineCommand({
   focusRootId,
   onZoomToNode,
   outlineHandle,
-  undoAriaLabel,
-  redoAriaLabel,
   preserveBlur: preserveBlurOption,
 }: ExecuteOutlineCommandParams): boolean {
   const pmDom = container?.querySelector<HTMLElement>(".ProseMirror") ?? null;
@@ -283,13 +259,11 @@ export function executeOutlineCommand({
   }
 
   return executeOutlineEditCommand({
-    container,
     pmDom,
     command,
     payload,
     modInit,
-    undoAriaLabel,
-    redoAriaLabel,
+    outlineHandle,
     preserveBlur,
   });
 }

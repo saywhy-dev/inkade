@@ -19,7 +19,9 @@ import {
   WifiOffIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
+import { useCallback, useEffect, useState } from "react";
 import { formatTimestamp } from "../shell/dates.ts";
+import { SYNC_PILL_TRIGGER_PROPS } from "./sync-overlay-focus.ts";
 import { resolveSyncPillPresentation, runSyncCallback } from "./sync-presenters.ts";
 import type { SyncStatusPillProps, SyncStatusPillTone } from "./types.ts";
 
@@ -198,14 +200,32 @@ export function SyncStatusPill({
   onOpenConflicts,
   onExportEscapeZip,
   onOpenSyncSettings,
+  suppressMenu = false,
   className,
 }: SyncStatusPillProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const presentation = resolveSyncPillPresentation(state, t);
   const iconOnlyPill = presentation.quiet || presentation.tone === "syncing";
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  // A modal conflict layer owns the page: the sync menu must never stay stacked above it,
+  // whichever surface (pill action, document badge, banner) opened the layer.
+  useEffect(() => {
+    if (suppressMenu) setMenuOpen(false);
+  }, [suppressMenu]);
+
+  const handleOpenConflicts = useCallback((): void => {
+    setMenuOpen(false);
+    onOpenConflicts?.();
+  }, [onOpenConflicts]);
 
   return (
-    <Popover>
+    <Popover
+      onOpenChange={(open: boolean) => {
+        setMenuOpen(open);
+      }}
+      open={menuOpen && !suppressMenu}
+    >
       <PopoverTrigger
         render={
           <button
@@ -216,6 +236,7 @@ export function SyncStatusPill({
               PILL_TONE_CLASS[presentation.tone],
               className,
             )}
+            {...SYNC_PILL_TRIGGER_PROPS}
             data-sync-bootstrapped={state.bootstrapComplete ? "true" : "false"}
             data-sync-quiet={presentation.quiet ? "true" : "false"}
             data-sync-tone={presentation.tone}
@@ -261,7 +282,7 @@ export function SyncStatusPill({
           <SyncStatusPopoverActions
             exportingEscape={exportingEscape}
             onExportEscapeZip={onExportEscapeZip}
-            onOpenConflicts={onOpenConflicts}
+            onOpenConflicts={onOpenConflicts ? handleOpenConflicts : undefined}
             onOpenSyncSettings={onOpenSyncSettings}
             onSyncNow={onSyncNow}
             state={state}

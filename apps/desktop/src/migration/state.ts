@@ -13,11 +13,13 @@ import type {
   MigrationCheckpoint,
   MigrationClientLike,
   MigrationContext,
+  MigrationPhaseProgressEntry,
   MigrationProgressEvent,
   MigrationRemapPlan,
   MutableMigrationState,
   PulledWorkspaceBundle,
 } from "./types.ts";
+import { buildWrittenRanges } from "./checkpoint.ts";
 
 export function createSnapshotCheckpoint(state: MutableMigrationState): MigrationCheckpoint {
   const assignedTaskFields: Record<string, AssignedTaskFieldsEntry> = {};
@@ -36,6 +38,9 @@ export function createSnapshotCheckpoint(state: MutableMigrationState): Migratio
     skippedAttachmentIds: Array.from(state.skippedAttachmentIds),
     nextClientSeq: state.nextClientSeq,
     ...(Object.keys(assignedTaskFields).length > 0 ? { assignedTaskFields } : {}),
+    phaseProgress: [...state.phaseProgress],
+    writtenRanges: buildWrittenRanges(state.writtenEntityIdsByType),
+    ...(state.blankTargetVerified ? { blankTargetVerified: true } : {}),
   };
 }
 
@@ -56,8 +61,28 @@ export function asMutableState(input: MigrateLocalToRemoteInput): MutableMigrati
     mappedExistingIdsByType: new Map(),
     expectedRemoteIdsByType: new Map(),
     pushedCountByType: new Map(),
+    writtenEntityIdsByType: new Map(
+      (cp?.writtenRanges ?? []).map((range) => [range.entityType, new Set(range.ids)]),
+    ),
+    phaseProgress: [...(cp?.phaseProgress ?? [])],
     nextClientSeq: cp?.nextClientSeq ?? 1,
+    blankTargetVerified: cp?.blankTargetVerified === true,
   };
+}
+
+export function recordPhaseProgress(
+  state: MutableMigrationState,
+  event: MigrationProgressEvent,
+  completedAt: string,
+): void {
+  const entry: MigrationPhaseProgressEntry = {
+    phase: event.phase,
+    ...(event.currentItem ? { label: event.currentItem } : {}),
+    done: event.done,
+    total: event.total,
+    completedAt,
+  };
+  state.phaseProgress.push(entry);
 }
 
 export function emitProgress(

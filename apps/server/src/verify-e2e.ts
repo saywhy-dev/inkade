@@ -538,7 +538,7 @@ async function runJourney5Attachments(ctx: E2EReportContext): Promise<void> {
   const downloadedBytes = await ownerSdk.attachments.download(uploaded.attachment.id);
   assert.equal(new TextDecoder().decode(downloadedBytes), "inkade-binary-attachment-payload-2026");
 
-  const zipBytes = await ownerSdk.workspace.exportZip();
+  const { bytes: zipBytes } = await ownerSdk.workspace.exportZip();
   const unzipped = unzipSync(zipBytes);
   const zipEntries = Object.keys(unzipped);
   const reportZipEntry = unzipped["research/agent-architecture-benchmark.md"];

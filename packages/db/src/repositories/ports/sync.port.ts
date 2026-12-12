@@ -1,4 +1,5 @@
 import type {
+  ContentTrustTier,
   EntityTypePattern,
   SpaceId,
   SyncChangelogOp,
@@ -91,6 +92,7 @@ export interface SyncScopeFilter {
   readonly allowedSpaceIds: readonly SpaceId[] | "*";
   readonly allowedEntityTypes?: readonly EntityTypePattern[] | undefined;
   readonly tagAllowlist?: readonly string[] | undefined;
+  readonly allowedTrustTiers?: readonly ContentTrustTier[] | undefined;
   readonly principalKey: string;
 }
 

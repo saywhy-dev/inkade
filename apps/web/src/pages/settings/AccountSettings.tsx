@@ -1,6 +1,5 @@
 import { CORE_ENTITY_TYPES, type EntityType } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeBootstrap, useInkadeWhoami, useInkadeWorkspaces } from "@inkade/sdk/react";
 import {
   Badge,
@@ -23,7 +22,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useState } from "react";
 import { getPermissionLabel } from "../../features/shell/document-kind-ui-registry.ts";
-import { signOutSession } from "../../lib/api.ts";
+import { requestSessionExit } from "../../features/sync/session-exit-store.ts";
 import {
   AccountChangePasswordCard,
   AccountSessionsCard,
@@ -159,9 +158,7 @@ export function AccountSettings(): React.ReactElement {
 
   const handleSignOut = async (): Promise<void> => {
     try {
-      await signOutSession(queryClient);
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.bootstrap() });
+      await requestSessionExit(queryClient);
     } catch {
       // intentional-fallback: session cleanup failure should not leak an unhandled rejection
     }

@@ -14,6 +14,7 @@ import {
   SEED_FIXED_ISO,
   type MutableMobileSeedState,
 } from "./rn-mock-fixtures.ts";
+import { handleMockTaskRoutes } from "./rn-mock-task-routes.ts";
 
 export {
   createMobileSeedState,
@@ -247,6 +248,8 @@ function handleMiscRoutes(
   body: Record<string, unknown>,
 ): Response {
   if (path === "/api/v1/health") return jsonResp({ ok: true, status: "ok", version: "0.1.0" });
+  const taskRoute = handleMockTaskRoutes(state, method, path, url, body);
+  if (taskRoute) return jsonResp(taskRoute.payload, taskRoute.status);
   if (path === "/api/v1/whoami") {
     const wsHeader = headers.get("x-inkade-workspace");
     const targetWs = wsHeader ? asWorkspaceId(wsHeader) : state.whoami.workspaceId;
@@ -273,27 +276,6 @@ function handleMiscRoutes(
       total: filtered.length,
       hasMore: false,
     });
-  }
-  if (path === "/api/v1/tasks" && method === "GET") {
-    const includeCompleted = url.searchParams.get("includeCompleted") === "true";
-    const projectId = url.searchParams.get("projectId");
-    const spaceId = url.searchParams.get("spaceId");
-    const filtered = state.tasks.filter((task) => {
-      if (!includeCompleted && (task.completedAt !== null || task.canceledAt !== null)) return false;
-      if (projectId && task.projectId !== projectId) return false;
-      if (spaceId && task.spaceId !== spaceId) return false;
-      return true;
-    });
-    return jsonResp({ tasks: filtered, total: filtered.length, hasMore: false });
-  }
-  if (path.startsWith("/api/v1/tasks/") && method === "POST" && path.endsWith("/complete")) {
-    const taskId = safeDecodeUriComponent(path.slice("/api/v1/tasks/".length, -"/complete".length));
-    const completed = body.completed !== false;
-    state.tasks = state.tasks.map((task) =>
-      task.id === taskId ? { ...task, completedAt: completed ? SEED_FIXED_ISO : null } : task,
-    );
-    const updated = state.tasks.find((t) => t.id === taskId);
-    return jsonResp({ task: updated });
   }
   if (path === "/api/v1/thread-bindings") return jsonResp({ bindings: state.threadBindings });
   if (path === "/api/v1/search") {
@@ -368,6 +350,16 @@ export function createMockInkadeFetch(state: MutableMobileSeedState): FetchLike 
     if (url.pathname.startsWith("/api/v1/documents")) {
       const handled = handleDocumentRoutes(state, method, url.pathname, url, body);
       if (handled) return Promise.resolve(handled);
+    }
+    const isTaskDetailRead =
+      method === "GET" && /^\/api\/v1\/tasks\/[^/]+$/.test(url.pathname);
+    if (isTaskDetailRead && state.taskDetailDelayMs > 0) {
+      const delayMs = state.taskDetailDelayMs;
+      return new Promise((resolve) => {
+        setTimeout(() => {
+          resolve(handleMiscRoutes(state, method, url.pathname, url, headers, body));
+        }, delayMs);
+      });
     }
     return Promise.resolve(handleMiscRoutes(state, method, url.pathname, url, headers, body));
   };

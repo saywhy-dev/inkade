@@ -46,6 +46,11 @@ function createMemoryStorageArea(
   };
 }
 
+export interface StorageChangeRecord {
+  readonly oldValue?: unknown;
+  readonly newValue?: unknown;
+}
+
 export interface InstalledWebExtMock {
   readonly local: MemoryStorageArea;
   readonly sync: MemoryStorageArea;
@@ -55,6 +60,13 @@ export interface InstalledWebExtMock {
   readonly badgeTexts: Array<Record<string, unknown>>;
   readonly executedScripts: Array<Record<string, unknown>>;
   readonly chromeMock: Record<string, unknown>;
+  /** Dispatches a `chrome.storage.onChanged` event to every registered listener. */
+  emitStorageChanged(
+    changes: Record<string, StorageChangeRecord>,
+    areaName?: string,
+  ): void;
+  /** Number of currently registered `chrome.storage.onChanged` listeners. */
+  readonly storageChangeListenerCount: number;
   restore(): void;
 }
 
@@ -80,6 +92,9 @@ export function installWebExtMock(overrides?: {
   const openedTabs: Array<Record<string, unknown>> = [];
   const badgeTexts: Array<Record<string, unknown>> = [];
   const executedScripts: Array<Record<string, unknown>> = [];
+  const storageChangeListeners = new Set<
+    (changes: Record<string, StorageChangeRecord>, areaName: string) => void
+  >();
 
   delete (globalThis as Record<string, unknown>)["browser"];
 
@@ -89,8 +104,16 @@ export function installWebExtMock(overrides?: {
       sync,
       session,
       onChanged: {
-        addListener: () => {},
-        removeListener: () => {},
+        addListener: (
+          listener: (changes: Record<string, StorageChangeRecord>, areaName: string) => void,
+        ) => {
+          storageChangeListeners.add(listener);
+        },
+        removeListener: (
+          listener: (changes: Record<string, StorageChangeRecord>, areaName: string) => void,
+        ) => {
+          storageChangeListeners.delete(listener);
+        },
       },
     },
     runtime: {
@@ -159,7 +182,14 @@ export function installWebExtMock(overrides?: {
     badgeTexts,
     executedScripts,
     chromeMock,
+    emitStorageChanged(changes, areaName = "local") {
+      for (const listener of [...storageChangeListeners]) listener(changes, areaName);
+    },
+    get storageChangeListenerCount() {
+      return storageChangeListeners.size;
+    },
     restore(): void {
+      storageChangeListeners.clear();
       if (restored) return;
       restored = true;
       if (prevChromeDesc) {

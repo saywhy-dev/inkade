@@ -3,6 +3,7 @@ import {
   asSpaceId,
   type CreateTaskInput,
   type EntityRef,
+  type Space,
   type SpaceId,
 } from "@inkade/core";
 import type { RichMarkdownComposerHandle } from "@inkade/editor/composer";
@@ -13,30 +14,34 @@ import {
   type useLocalFirstCreateDocument,
 } from "@inkade/sdk/react";
 import type React from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback } from "react";
 import {
   type DrawerCaptureSubmission,
   inferCaptureTitle,
   parseCaptureTags,
 } from "../../features/capture/quick-capture-core.ts";
 import { clearQuickCaptureDraft } from "../../features/capture/quick-capture-storage.ts";
+import { buildQuickCaptureReceipt } from "../../features/capture/quick-capture-receipt.ts";
 import { getTodayDailyDate } from "../../features/shell/dates.ts";
 import type { useAppNavigation } from "../../features/shell/navigation.ts";
 import { resolveNewDocWorkspaceScope, writeStoredNewDocDraft } from "../../features/shell/new-doc-draft.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import type { DispatchThreadTarget } from "../../features/shell/workspace-shell-store.ts";
 import {
-  formatUninsertedAttachmentLinks,
+  type AttachmentBindOutcome,
   type QuickCaptureCreateIntent,
   type QuickCaptureFormValues,
   type QuickCaptureTemplateOption,
   type ReadyComposerAttachment,
 } from "./quick-capture-types.ts";
 import type { useQuickCaptureFormState } from "./use-quick-capture-form-state.ts";
+import {
+  mergeNoteWithAttachments,
+  refocusComposerAfterReset,
+  useCreatedFeedback,
+} from "./quick-capture-commit-helpers.ts";
 
 type FormApi = ReturnType<typeof useQuickCaptureFormState>;
-
-const CREATED_FEEDBACK_MS = 650;
 
 export interface UseQuickCaptureCommitParams {
   readonly form: FormApi["form"];
@@ -45,6 +50,8 @@ export interface UseQuickCaptureCommitParams {
   readonly composerRef: React.RefObject<RichMarkdownComposerHandle | null>;
   readonly titleInputRef: React.RefObject<HTMLInputElement | null>;
   readonly composerTemplates: readonly QuickCaptureTemplateOption[];
+  readonly spaces: readonly Space[];
+  readonly isOffline: boolean;
   readonly defaultInboxSpaceId: SpaceId;
   readonly defaultWritableSpaceId: SpaceId;
   readonly localFirstCreateDoc: ReturnType<typeof useLocalFirstCreateDocument>;
@@ -58,51 +65,25 @@ export interface UseQuickCaptureCommitParams {
     target: EntityRef,
     list?: readonly ReadyComposerAttachment[],
     spaceId?: SpaceId,
-  ) => Promise<void>;
+  ) => Promise<AttachmentBindOutcome>;
   readonly clearAttachments: () => void;
   readonly attachmentsUploading: boolean;
+  readonly hasPendingAttachmentRecovery: () => boolean;
   readonly importingPdf: boolean;
   readonly submitPending: boolean;
   readonly submitCapture: (values: DrawerCaptureSubmission) => Promise<void>;
   readonly toSubmission: (liveMarkdown: string) => DrawerCaptureSubmission;
 }
 
-function useCreatedFeedback() {
-  const [createdFeedback, setCreatedFeedback] = useState(false);
-  const timerRef = useRef<number | null>(null);
-  useEffect(() => () => { if (timerRef.current !== null) window.clearTimeout(timerRef.current); }, []);
-  const triggerFeedback = useCallback(() => {
-    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    setCreatedFeedback(true);
-    timerRef.current = window.setTimeout(() => { timerRef.current = null; setCreatedFeedback(false); }, CREATED_FEEDBACK_MS);
-  }, []);
-  return { createdFeedback, triggerFeedback };
-}
-
-function mergeNoteWithAttachments(liveMarkdown: string, readyAttachments: readonly ReadyComposerAttachment[]): string {
-  const trimmed = liveMarkdown.trim();
-  const links = formatUninsertedAttachmentLinks(readyAttachments);
-  if (!links) return trimmed;
-  return trimmed ? `${trimmed}\n\n${links}` : links;
-}
-
-function refocusComposerAfterReset(
-  mode: QuickCaptureFormValues["mode"],
-  titleInputRef: React.RefObject<HTMLInputElement | null>,
-  composerRef: React.RefObject<RichMarkdownComposerHandle | null>,
-): void {
-  const isTitleMode = mode === "note" || mode === "task";
-  if (isTitleMode) titleInputRef.current?.focus();
-  else composerRef.current?.focus();
-  if (typeof requestAnimationFrame === "function") {
-    requestAnimationFrame(() => {
-      if (isTitleMode) {
-        if (titleInputRef.current?.isConnected) titleInputRef.current.focus();
-      } else {
-        composerRef.current?.focus();
-      }
-    });
-  }
+function notifyCaptureReceipt(receipt: ReturnType<typeof buildQuickCaptureReceipt>, openTarget: () => void): void {
+  inkadeNotifier.withAction({
+    title: receipt.title,
+    description: receipt.description,
+    actionLabel: receipt.actionLabel,
+    onAction: openTarget,
+    type: receipt.severity,
+    ...(receipt.partial ? { timeout: 8000 } : {}),
+  });
 }
 
 function useQuickCaptureTaskCreation(params: Pick<
@@ -149,12 +130,17 @@ function useQuickCaptureTaskCreation(params: Pick<
     };
     try {
       const res = await localFirstTasks.create.mutateAsync({ input });
+      let bindOutcome: AttachmentBindOutcome | null = null;
       if (res.task && readyAttachments.length > 0) {
-        await bindReadyAttachments(
+        bindOutcome = await bindReadyAttachments(
           { entityType: "task", entityId: res.task.id },
           readyAttachments,
           res.task.spaceId,
         );
+      }
+      if (bindOutcome && bindOutcome.failures.length > 0) {
+        inkadeNotifier.error(t("dialogs.attachmentBindFailedRetained"));
+        return;
       }
       clearQuickCaptureDraft();
       clearAttachments();
@@ -195,13 +181,15 @@ function useQuickCaptureDocumentCreation(params: Pick<
   | "navigation"
   | "openDispatchAdeDialog"
   | "onClose"
+  | "spaces"
+  | "isOffline"
 > & { readonly readLiveMarkdown: () => string }) {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
   const {
     getValues, readLiveMarkdown, defaultInboxSpaceId, defaultWritableSpaceId,
     localFirstCreateDoc, getReadyAttachments, bindReadyAttachments, clearAttachments,
-    expandInFlightRef, navigation, openDispatchAdeDialog, onClose,
+    expandInFlightRef, navigation, openDispatchAdeDialog, onClose, spaces, isOffline,
   } = params;
 
   const createDocumentInline = useCallback(async (
@@ -224,17 +212,33 @@ function useQuickCaptureDocumentCreation(params: Pick<
         tags: parseCaptureTags(values.tagsText, body),
         ...(values.mode === "inbox" && values.sourceUrl.trim() ? { sourceUrl: values.sourceUrl.trim() } : {}),
       });
-      await bindReadyAttachments(
+      const bindOutcome = await bindReadyAttachments(
         { entityType: "document", entityId: created.document.id },
         readyAttachments,
         created.document.spaceId,
       );
+      const receipt = buildQuickCaptureReceipt({
+        spaceId: created.document.spaceId,
+        spaces,
+        isInbox: values.mode === "inbox",
+        isOffline,
+        attachmentFailureCount: bindOutcome.failures.length,
+        documentTitle: created.document.title || title,
+        t,
+      });
+      const openTarget = (): void => navigation.openDocument(created.document.id);
+      if (receipt.partial) {
+        // The body is committed: keep the draft, attachments and drawer so the recovery CTA can
+        // rebind without ever creating a second document.
+        notifyCaptureReceipt(receipt, openTarget);
+        return;
+      }
       clearQuickCaptureDraft();
       clearAttachments();
-      inkadeNotifier.success(t("dialogs.savedToInbox"), created.document.title);
       expandInFlightRef.current = true;
       onClose();
-      navigation.openDocument(created.document.id);
+      openTarget();
+      notifyCaptureReceipt(receipt, openTarget);
       if (intent === "dispatch") {
         openDispatchAdeDialog({
           target: { entityType: "document", entityId: created.document.id },
@@ -246,7 +250,7 @@ function useQuickCaptureDocumentCreation(params: Pick<
     } catch (err) {
       inkadeNotifier.error(t("dialogs.quickCaptureFailed"), err);
     }
-  }, [bindReadyAttachments, clearAttachments, defaultInboxSpaceId, defaultWritableSpaceId, expandInFlightRef, getReadyAttachments, localFirstCreateDoc, navigation, onClose, openDispatchAdeDialog, t]);
+  }, [bindReadyAttachments, clearAttachments, defaultInboxSpaceId, defaultWritableSpaceId, expandInFlightRef, getReadyAttachments, isOffline, localFirstCreateDoc, navigation, onClose, openDispatchAdeDialog, spaces, t]);
 
   const handleExpandToFullDraft = useCallback(() => {
     const values = getValues();
@@ -277,7 +281,7 @@ function useQuickCaptureDocumentCreation(params: Pick<
 /** Single commit & composer-action funnel for QuickCapture. */
 export function useQuickCaptureCommit(params: UseQuickCaptureCommitParams) {
   const { t } = useInkadeTranslation();
-  const { form, getValues, setValue, composerRef, titleInputRef, composerTemplates, expandInFlightRef, onResetUiAfterCreate, clearAttachments, attachmentsUploading, importingPdf, submitPending, submitCapture, toSubmission, getReadyAttachments, navigation } = params;
+  const { form, getValues, setValue, composerRef, titleInputRef, composerTemplates, expandInFlightRef, onResetUiAfterCreate, clearAttachments, attachmentsUploading, hasPendingAttachmentRecovery, importingPdf, submitPending, submitCapture, toSubmission, getReadyAttachments, navigation } = params;
   const { createdFeedback, triggerFeedback } = useCreatedFeedback();
 
   const insertMarkdownAtCursor = useCallback((snippet: string) => {
@@ -333,6 +337,10 @@ export function useQuickCaptureCommit(params: UseQuickCaptureCommitParams) {
 
   const handleCreateIntent = useCallback(async (intent: QuickCaptureCreateIntent): Promise<void> => {
     if (submitPending || taskPending || attachmentsUploading || importingPdf) return;
+    if (hasPendingAttachmentRecovery()) {
+      inkadeNotifier.error(t("dialogs.attachmentBindRetryRequired"));
+      return;
+    }
     const values = getValues();
     const liveMarkdown = readLiveMarkdown();
     if (values.mode === "task") { await runTaskCreate(intent); return; }
@@ -346,7 +354,7 @@ export function useQuickCaptureCommit(params: UseQuickCaptureCommitParams) {
       expandInFlightRef.current = true;
       navigation.openDaily(getTodayDailyDate());
     }
-  }, [attachmentsUploading, confirmEmptyDraft, createDocumentInline, expandInFlightRef, getReadyAttachments, getValues, importingPdf, navigation, readLiveMarkdown, runTaskCreate, submitCapture, submitPending, taskPending, toSubmission]);
+  }, [attachmentsUploading, confirmEmptyDraft, createDocumentInline, expandInFlightRef, getReadyAttachments, getValues, hasPendingAttachmentRecovery, importingPdf, navigation, readLiveMarkdown, runTaskCreate, submitCapture, submitPending, t, taskPending, toSubmission]);
 
   const handleCaptureSubmit = form.handleSubmit(() => { void handleCreateIntent("create"); });
 

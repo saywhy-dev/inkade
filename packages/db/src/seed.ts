@@ -24,6 +24,18 @@ export interface SeedResult {
   readonly seeded: boolean;
 }
 
+export type SeedMode = "full" | "structure_only";
+
+export interface SeedOptions {
+  readonly ownerUserId?: string | undefined;
+  readonly dailyDate?: string | undefined;
+  /** `structure_only` creates the workspace shell but deliberately no example documents/templates. */
+  readonly mode?: SeedMode | undefined;
+}
+
+const SEED_KEY_WELCOME = "welcome-to-inkade";
+const seedKeyForDaily = (dailyDate: string): string => `daily-outline:${dailyDate}`;
+
 const WELCOME_ARTICLE_MARKDOWN = `# Welcome to Inkade
 
 Inkade is your **ADE-native knowledge hub**, bridging daily outliner thinking with long-form agent research reports.
@@ -48,7 +60,7 @@ Inkade is your **ADE-native knowledge hub**, bridging daily outliner thinking wi
  */
 export async function seedDefaultWorkspace(
   repos: SeedRepositories,
-  options?: { readonly ownerUserId?: string | undefined; readonly dailyDate?: string | undefined },
+  options?: SeedOptions,
 ): Promise<SeedResult> {
   const workspace = await repos.workspace.ensureWorkspace({
     id: DEFAULT_WORKSPACE_ID,
@@ -121,6 +133,10 @@ export async function seedDefaultWorkspace(
     }
   }
 
+  if ((options?.mode ?? "full") === "structure_only") {
+    return { workspace, seeded };
+  }
+
   const today = options?.dailyDate ?? todayLocalDateString();
   const dailyResult = await repos.document.getOrCreateDailyOutline(
     workspace.id,
@@ -138,23 +154,33 @@ export async function seedDefaultWorkspace(
       collapsed: false,
       authorType: "human",
     });
+    await repos.document.recordDocumentSeedIdentity(
+      workspace.id,
+      dailyResult.document.id,
+      { seedKey: seedKeyForDaily(today), seedVersion: 1 },
+    );
   }
 
-  const existingWelcome = await repos.document.getDocumentBySlug(workspace.id, "welcome-to-inkade");
+  const existingWelcome = await repos.document.getDocumentBySlug(workspace.id, SEED_KEY_WELCOME);
   if (!existingWelcome) {
     seeded = true;
-    await repos.document.createDocument(
+    const welcome = await repos.document.createDocument(
       workspace.id,
       {
         spaceId: DEFAULT_SPACE_IDS.research,
         kind: "article",
         title: "Welcome to Inkade",
-        slug: "welcome-to-inkade",
+        slug: SEED_KEY_WELCOME,
         contentMarkdown: WELCOME_ARTICLE_MARKDOWN,
         tags: ["guide", "inkade"],
         pinned: true,
       },
       { actorType: "system", unreadAgentUpdate: false, changeSummary: "Default seed document" },
+    );
+    await repos.document.recordDocumentSeedIdentity(
+      workspace.id,
+      welcome.id,
+      { seedKey: SEED_KEY_WELCOME, seedVersion: 1 },
     );
   }
 

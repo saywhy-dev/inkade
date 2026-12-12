@@ -1,4 +1,5 @@
 import { ID_PREFIXES, InkadeError, type SyncMutationOp } from "@inkade/core";
+import { OutlineBaselineConflictError, assertOutlineBatchBaselines } from "../outline/baseline-conflict.ts";
 import type { Principal } from "../../types.ts";
 import { getAllWorkspaceSpaces } from "../scope-guard.ts";
 import {
@@ -58,6 +59,21 @@ async function handleOutlineBatch(
   const warnings: string[] = [];
   let mutatedCount = 0;
   const nodeMap = await loadDocumentNodeMap(deps.outlineRepo, doc.id);
+
+  try {
+    assertOutlineBatchBaselines(doc.id, op.operations, [...nodeMap.values()], doc.version);
+  } catch (err) {
+    if (!(err instanceof OutlineBaselineConflictError)) throw err;
+    return {
+      status: "conflict",
+      conflict: err.detail,
+      canonicalEntityId: doc.id,
+      canonicalDocumentId: doc.id,
+      newVersion: doc.version,
+      entity: doc,
+      mutated: false,
+    };
+  }
 
   for (const subOp of op.operations) {
     let opMutated = false;

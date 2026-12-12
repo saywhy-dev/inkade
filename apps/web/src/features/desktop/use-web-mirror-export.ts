@@ -1,0 +1,55 @@
+import { useInkadeClient, useInkadeSpaces } from "@inkade/sdk/react";
+import { useCallback, useState } from "react";
+import { useOptionalWebSyncContext } from "../sync/index.ts";
+import {
+  executeWebMarkdownExport,
+  type WebMirrorExportMode,
+} from "../../pages/settings/backup/desktop-mirror-adapter.ts";
+import type { MarkdownMirrorExportStatus } from "./MarkdownMirrorPanel.tsx";
+
+export interface WebMirrorExportController {
+  readonly exporting: boolean;
+  readonly lastExport: MarkdownMirrorExportStatus | null;
+  readonly errorMessage: string | null;
+  exportSnapshot(mode: WebMirrorExportMode): Promise<void>;
+}
+
+/** User-triggered Web export state; it is deliberately not a background scheduler. */
+export function useWebMirrorExport(): WebMirrorExportController {
+  const client = useInkadeClient();
+  const spacesQuery = useInkadeSpaces();
+  const webSync = useOptionalWebSyncContext();
+  const [exporting, setExporting] = useState(false);
+  const [lastExport, setLastExport] = useState<MarkdownMirrorExportStatus | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const exportSnapshot = useCallback(
+    async (mode: WebMirrorExportMode): Promise<void> => {
+      setExporting(true);
+      setErrorMessage(null);
+      try {
+        const result = await executeWebMarkdownExport({
+          client,
+          spaces: spacesQuery.data ?? [],
+          replicaStore: webSync?.runtime.replicaStore ?? null,
+          mode,
+        });
+        setLastExport({
+          mode: result.mode,
+          seq: result.seq,
+          documentCount: result.manifest.documentCount,
+          fileCount: result.manifest.files.length,
+          exportedAt: result.manifest.exportedAt,
+          changed: result.changed,
+        });
+      } catch (error) {
+        setErrorMessage(error instanceof Error ? error.message : String(error));
+      } finally {
+        setExporting(false);
+      }
+    },
+    [client, spacesQuery.data, webSync?.runtime.replicaStore],
+  );
+
+  return { exporting, lastExport, errorMessage, exportSnapshot };
+}

@@ -241,6 +241,7 @@ describe("workspace sidebar sections", () => {
             includeDescendants: true,
             tagAllowlist: null,
             allowedEntityTypes: null,
+            allowedTrustTiers: null,
             denyHardDelete: false,
           },
         }}

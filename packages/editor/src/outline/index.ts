@@ -34,6 +34,7 @@ export type {
   NodeActionMenuState,
   NodeViewActionBridge,
   OutlineDeferTarget,
+  OutlineHistoryState,
   OutlineKindLabels,
   OutlineLatestState,
   OutlineTriggerItem,

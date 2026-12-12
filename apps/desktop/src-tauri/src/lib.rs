@@ -1,4 +1,5 @@
 mod ipc_allowlist;
+mod mirror_fs;
 mod sidecar;
 
 use std::sync::Mutex;
@@ -313,6 +314,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
 pub fn run() {
     let app = tauri::Builder::default()
         .manage(DesktopShellState::default())
+        .manage(mirror_fs::MirrorFsState::default())
         .manage(sidecar::SidecarState::default())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
@@ -372,6 +374,11 @@ pub fn run() {
             update_tray_attention,
             send_desktop_notification,
             register_quick_capture_shortcut,
+            mirror_fs::mirror_authorize_root,
+            mirror_fs::mirror_mkdir,
+            mirror_fs::mirror_read_file,
+            mirror_fs::mirror_write_file,
+            mirror_fs::mirror_unlink,
             sidecar::get_sidecar_status,
             sidecar::start_local_sidecar,
             sidecar::stop_local_sidecar,

@@ -38,6 +38,9 @@ export function mapAttachmentRow(row: typeof attachments.$inferSelect): Attachme
     extractionStatus: row.extractionStatus,
     uploadedByActorKey: row.uploadedByActorKey ?? null,
     createdAt: row.createdAt,
+    draftLeaseExpiresAt: row.draftLeaseExpiresAt ?? null,
+    claimedAt: row.claimedAt ?? null,
+    deletedAt: row.deletedAt ?? null,
   };
 }
 

@@ -81,6 +81,7 @@ export function createDocsPacksHandlers(
                 entityType: args.entityType,
                 kind: args.kind,
                 tag: args.tag,
+                allowedTrustTiers: args.allowedTrustTiers,
                 cursor: args.cursor,
                 limit: args.limit,
               }),

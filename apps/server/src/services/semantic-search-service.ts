@@ -393,6 +393,7 @@ export class SemanticSearchService {
       spaceIds: scopeFilter.spaceIds,
       allowedEntityTypes: scopeFilter.allowedEntityTypes,
       tagAllowlist: scopeFilter.tagAllowlist,
+      allowedTrustTiers: scopeFilter.allowedTrustTiers,
       includeSystem: false,
     });
 

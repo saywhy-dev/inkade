@@ -8,6 +8,7 @@ import type { ClipLookupResult, ClipperTemplate } from "@inkade/core";
 import { initInkadeI18n, t } from "@inkade/i18n/clipper";
 import { createClipperSdkClient } from "../core/connection.ts";
 import { withOfflineFallback } from "../core/offline-fallback.ts";
+import type { ClipperQueueSnapshot } from "../core/offline-queue/snapshot.ts";
 import {
   getOfflineQueueBadgeCount,
   updateOfflineBadge,
@@ -242,11 +243,16 @@ export async function runBackgroundSyncAction(options: {
       await withOfflineFallback(
         run,
         offlineAction,
-        (message) => {
+        (message, snapshot: ClipperQueueSnapshot | null) => {
           if (delivery.mode === "toast") {
             return notifyTabToast(delivery.tabId, "info", message);
           }
-          delivery.sendResponse({ ok: true, queued: true, message });
+          delivery.sendResponse({
+            ok: true,
+            queued: true,
+            message,
+            ...(snapshot === null ? {} : { snapshot }),
+          });
           return;
         },
         t("clipper.clipQueuedOffline", { title: offlineAction.label }),

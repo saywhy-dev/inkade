@@ -2988,6 +2988,39 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           expect(raw).not.toContain("sk-matrix-secret-9911");
         },
       },
+      {
+        name: "GET /migration/target-preflight rejects a read-only token",
+        method: "GET",
+        path: "/api/v1/migration/target-preflight",
+        actors: ["readOnly"],
+        expectedStatuses: [403],
+        assertClean: (raw) => {
+          expect(raw).not.toContain(SECRET_CANARY);
+        },
+      },
+      {
+        name: "GET /migration/target-preflight returns only aggregate counts for write-scoped tokens",
+        method: "GET",
+        path: "/api/v1/migration/target-preflight",
+        actors: ["appendOnly", "wrongKind"],
+        expectedStatuses: [200],
+        assertClean: (raw) => {
+          expect(raw).not.toContain(SECRET_CANARY);
+          expect(raw).not.toContain(secretArticle.id);
+        },
+      },
+      {
+        name: "POST /migration/pristine-seeds/purge fails closed for restricted tokens",
+        method: "POST",
+        path: "/api/v1/migration/pristine-seeds/purge",
+        body: { documentIds: ["doc_nonexistent_seed"] },
+        actors: ACTIVE_RESTRICTED,
+        expectedStatuses: [403, 409],
+        assertClean: (raw, _actor, status) => {
+          expect([403, 409]).toContain(status);
+          expect(raw).not.toContain(SECRET_CANARY);
+        },
+      },
     ];
 
     for (const testCase of restIsolatedCases) {
@@ -3046,6 +3079,17 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       headers: { authorization: `Bearer ${tokenByActor.revoked}` },
     });
     expect(revokedZipRes.status).toBe(401);
+
+    // P1-16: current-credential self-revoke is scoped to the presented bearer token and really
+    // invalidates it without granting any governance/admin capability.
+    const selfRevokeRes = await trackedFetch("POST", "/api/v1/tokens/self/revoke", {
+      headers: { authorization: `Bearer ${targetTokenToMutate.rawToken}` },
+    });
+    expect(selfRevokeRes.status).toBe(200);
+    const selfRevokedWhoami = await fetch(`${baseUrl}/api/v1/whoami`, {
+      headers: { authorization: `Bearer ${targetTokenToMutate.rawToken}` },
+    });
+    expect(selfRevokedWhoami.status).toBe(401);
 
     // Route-table self-audit gate: every registered non-public /api/v1/* route must be exercised
     const protectedApiV1Routes = new Set(

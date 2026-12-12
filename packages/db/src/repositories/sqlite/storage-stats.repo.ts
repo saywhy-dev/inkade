@@ -4,6 +4,7 @@ import {
   DEFAULT_WORKSPACE_STORAGE_QUOTA_BYTES,
   parseJsonWithSchema,
   stringArraySchema,
+  type ContentTrustTier,
   type DocumentKind,
   type EntityType,
   type StorageBucketsResponse,
@@ -149,11 +150,11 @@ export class SqliteStorageStatsRepo implements StorageStatsRepo {
 
     const attRow = visibleJson === null
       ? this.ctx.sqlite.query<{ attCount: number; attBytes: number }, [string]>(
-          `SELECT COUNT(*) AS attCount, COALESCE(SUM(byte_size), 0) AS attBytes FROM attachments WHERE workspace_id = ?`,
+          `SELECT COUNT(*) AS attCount, COALESCE(SUM(byte_size), 0) AS attBytes FROM attachments WHERE workspace_id = ? AND deleted_at IS NULL`,
         ).get(workspaceId)
       : this.ctx.sqlite.query<{ attCount: number; attBytes: number }, [string, string, string]>(
           `SELECT COUNT(*) AS attCount, COALESCE(SUM(a.byte_size), 0) AS attBytes FROM attachments a
-           WHERE a.workspace_id = ? AND a.id IN (
+           WHERE a.workspace_id = ? AND a.deleted_at IS NULL AND a.id IN (
              SELECT DISTINCT ea.attachment_id FROM entity_attachments ea
              WHERE ea.workspace_id = ? AND ea.deleted_at IS NULL AND ea.entity_type = 'document'
                AND ea.entity_id IN (SELECT value FROM json_each(?)))`,
@@ -194,6 +195,7 @@ export class SqliteStorageStatsRepo implements StorageStatsRepo {
           spaceIds: filter?.spaceIds,
           entitySubtypes: filter?.entitySubtypes,
           allowedEntityTypes: filter?.allowedEntityTypes,
+          allowedTrustTiers: filter?.allowedTrustTiers,
           tagAllowlist: filter?.tagAllowlist,
         },
         {
@@ -212,6 +214,7 @@ export class SqliteStorageStatsRepo implements StorageStatsRepo {
           id: string;
           spaceId: string;
           kind: DocumentKind;
+          trustTier: ContentTrustTier;
           dailyDate: string | null;
           unreadAgentUpdate: number;
           tagsJson: string;
@@ -221,6 +224,7 @@ export class SqliteStorageStatsRepo implements StorageStatsRepo {
              d.id AS id,
              d.space_id AS spaceId,
              d.kind AS kind,
+             d.trust_tier AS trustTier,
              d.daily_date AS dailyDate,
              d.unread_agent_update AS unreadAgentUpdate,
              COALESCE((
@@ -244,6 +248,7 @@ export class SqliteStorageStatsRepo implements StorageStatsRepo {
         id: asDocumentId(row.id),
         spaceId: asSpaceId(row.spaceId),
         kind: row.kind,
+        trustTier: row.trustTier,
         dailyDate: row.dailyDate,
         unreadAgentUpdate: Boolean(row.unreadAgentUpdate),
         tags: parseJsonWithSchema(row.tagsJson, stringArraySchema, []),

@@ -6,6 +6,7 @@ import {
   type MigrateLocalToRemoteResult,
   type MigrationCheckpoint,
   type MigrationClientLike,
+  type MigrationTargetPreflight,
   type MigrationProgressEvent,
   type MigrationProgressPhase,
 } from "@inkade/desktop/bridge";
@@ -19,6 +20,7 @@ import {
   CardHeader,
   CardPanel,
   CardTitle,
+  Checkbox,
   InlineCallout,
   Input,
   SegmentedControl,
@@ -50,6 +52,132 @@ export interface LocalToRemoteMigrationWizardProps {
 
 function createDefaultRemoteClient(params: { readonly serverUrl: string; readonly token: string }): MigrationClientLike {
   return new InkadeClient({ baseUrl: params.serverUrl, token: params.token });
+}
+
+interface MigrationWizardState {
+  readonly strategy: LocalToRemoteMigrationMode;
+  readonly remoteUrl: string;
+  readonly token: string;
+  readonly running: boolean;
+  readonly progress: MigrationProgressEvent | null;
+  readonly checkpoint: MigrationCheckpoint | null;
+  readonly result: MigrateLocalToRemoteResult | null;
+  readonly errorMessage: string | null;
+  readonly errorCode: string | null;
+  readonly preflight: MigrationTargetPreflight | null;
+  readonly preflightLoading: boolean;
+  readonly allowClearPristineSeeds: boolean;
+}
+
+function createPreflightRunner(
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+  state: MigrationWizardState,
+  createRemoteClient: (params: { readonly serverUrl: string; readonly token: string }) => MigrationClientLike,
+  setState: React.Dispatch<React.SetStateAction<MigrationWizardState>>,
+): () => Promise<void> {
+  return async () => {
+    const serverUrl = state.remoteUrl.trim();
+    const token = state.token.trim();
+    if (!serverUrl || !token) return;
+    setState((prev) => ({ ...prev, preflightLoading: true, errorMessage: null, errorCode: null, preflight: null, allowClearPristineSeeds: false }));
+    try {
+      const remoteClient = createRemoteClient({ serverUrl, token });
+      if (!remoteClient.migration) {
+        setState((prev) => ({
+          ...prev,
+          preflightLoading: false,
+          errorMessage: t("desktop.preflightUnavailable"),
+          errorCode: null,
+        }));
+        return;
+      }
+      const result = await remoteClient.migration.preflight();
+      setState((prev) => ({ ...prev, preflight: result, preflightLoading: false }));
+    } catch (error) {
+      setState((prev) => ({
+        ...prev,
+        preflightLoading: false,
+        errorMessage: error instanceof Error ? error.message : String(error),
+      }));
+    }
+  };
+}
+
+async function executeWizardMigration(
+  state: MigrationWizardState,
+  resolvedLocalClient: MigrationClientLike,
+  createRemoteClient: (params: { readonly serverUrl: string; readonly token: string }) => MigrationClientLike,
+  runMigration: (input: MigrateLocalToRemoteInput) => Promise<MigrateLocalToRemoteResult>,
+  resumeCheckpoint: MigrationCheckpoint | null,
+  setState: React.Dispatch<React.SetStateAction<MigrationWizardState>>,
+  onCompleted: ((result: MigrateLocalToRemoteResult) => void) | undefined,
+): Promise<void> {
+  const trimmedUrl = state.remoteUrl.trim();
+  const trimmedToken = state.token.trim();
+  if (!trimmedUrl || !trimmedToken) return;
+  setState((prev) => ({ ...prev, running: true, errorMessage: null, errorCode: null, result: null }));
+  try {
+    const remoteClient = createRemoteClient({ serverUrl: trimmedUrl, token: trimmedToken });
+    const nextResult = await runMigration({
+      mode: state.strategy, localClient: resolvedLocalClient, remoteClient,
+      ...(state.strategy === "blank_remote" && state.preflight?.state === "pristine_seeded_only" && state.allowClearPristineSeeds
+        ? { blankRemoteSeedPolicy: "clear_pristine_seeds" as const }
+        : {}),
+      ...(resumeCheckpoint ? { checkpoint: resumeCheckpoint } : {}),
+      onProgress: (event) => setState((prev) => ({ ...prev, progress: event })),
+    });
+    setState((prev) => ({ ...prev, checkpoint: nextResult.checkpoint, result: nextResult }));
+    onCompleted?.(nextResult);
+  } catch (error) {
+    setState((prev) => ({
+      ...prev,
+      checkpoint: error instanceof LocalToRemoteMigrationError ? error.checkpoint : prev.checkpoint,
+      errorMessage: error instanceof Error ? error.message : String(error),
+      errorCode: error instanceof LocalToRemoteMigrationError ? error.code : null,
+    }));
+  } finally {
+    setState((prev) => ({ ...prev, running: false }));
+  }
+}
+
+function MigrationPreflightCallout({
+  allowClearPristineSeeds,
+  onToggleClear,
+  preflight,
+  t,
+}: {
+  readonly allowClearPristineSeeds: boolean;
+  readonly onToggleClear: (checked: boolean) => void;
+  readonly preflight: MigrationTargetPreflight;
+  readonly t: ReturnType<typeof useInkadeTranslation>["t"];
+}): React.ReactElement {
+  return (
+    <InlineCallout
+      icon={<AlertCircleIcon className="size-4" />}
+      testId="migration-preflight-callout"
+      tone={preflight.state === "has_user_content" ? "danger" : "info"}
+    >
+      <div className="space-y-1.5">
+        {preflight.state === "truly_empty" ? <p>{t("desktop.preflightTrulyEmpty")}</p> : null}
+        {preflight.state === "pristine_seeded_only" ? (
+          <>
+            <p>{t("desktop.preflightPristineSeeds", { count: preflight.pristineSeedDocuments.length, titles: preflight.pristineSeedDocuments.map((seed) => seed.title).join(", ") })}</p>
+            <div className="flex items-center gap-2 text-xs">
+              <Checkbox
+                checked={allowClearPristineSeeds}
+                data-testid="migration-clear-seeds-checkbox"
+                onCheckedChange={onToggleClear}
+              />
+              <span>{t("desktop.clearPristineSeedsLabel")}</span>
+            </div>
+          </>
+        ) : null}
+        {preflight.state === "has_user_content" ? (
+          <p>{t("desktop.preflightHasUserContent", { documents: preflight.userDocumentCount, tasks: preflight.userTaskCount, projects: preflight.userProjectCount })}</p>
+        ) : null}
+      </div>
+    </InlineCallout>
+  );
 }
 
 function translateMigrationPhase(
@@ -121,70 +249,63 @@ function MigrationOutcomeBanners({
 export function LocalToRemoteMigrationWizard(props: LocalToRemoteMigrationWizardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const sdkContext = useOptionalInkadeSdkContext();
-  const [state, setState] = useState<{
-    readonly strategy: LocalToRemoteMigrationMode;
-    readonly remoteUrl: string;
-    readonly token: string;
-    readonly running: boolean;
-    readonly progress: MigrationProgressEvent | null;
-    readonly checkpoint: MigrationCheckpoint | null;
-    readonly result: MigrateLocalToRemoteResult | null;
-    readonly errorMessage: string | null;
-  }>({
+  const [state, setState] = useState<MigrationWizardState>({
     strategy: props.initialMode ?? "blank_remote",
     remoteUrl: props.initialRemoteUrl ?? "",
     token: props.initialToken ?? "",
-    running: false, progress: null, checkpoint: null, result: null, errorMessage: null,
+    running: false, progress: null, checkpoint: null, result: null, errorMessage: null, errorCode: null,
+    preflight: null, preflightLoading: false, allowClearPristineSeeds: false,
   });
 
   const resolvedLocalClient = props.localClient ?? sdkContext?.client ?? null;
   const runMigrationFn = props.runMigration ?? migrateLocalToRemote;
   const createRemoteClientFn = props.createRemoteClient ?? createDefaultRemoteClient;
 
-  const executeMigration = async (resumeCheckpoint: MigrationCheckpoint | null): Promise<void> => {
-    const trimmedUrl = state.remoteUrl.trim();
-    const trimmedToken = state.token.trim();
-    if (!resolvedLocalClient || !trimmedUrl || !trimmedToken) return;
-    setState((prev) => ({ ...prev, running: true, errorMessage: null, result: null }));
-    try {
-      const remoteClient = createRemoteClientFn({ serverUrl: trimmedUrl, token: trimmedToken });
-      const nextResult = await runMigrationFn({
-        mode: state.strategy, localClient: resolvedLocalClient, remoteClient,
-        ...(resumeCheckpoint ? { checkpoint: resumeCheckpoint } : {}),
-        onProgress: (event) => setState((prev) => ({ ...prev, progress: event })),
-      });
-      setState((prev) => ({ ...prev, checkpoint: nextResult.checkpoint, result: nextResult }));
-      props.onCompleted?.(nextResult);
-    } catch (error) {
-      setState((prev) => ({
-        ...prev,
-        checkpoint: error instanceof LocalToRemoteMigrationError ? error.checkpoint : prev.checkpoint,
-        errorMessage: error instanceof Error ? error.message : String(error),
-      }));
-    } finally {
-      setState((prev) => ({ ...prev, running: false }));
-    }
+  const executeMigration = (resumeCheckpoint: MigrationCheckpoint | null): Promise<void> => {
+    if (!resolvedLocalClient) return Promise.resolve();
+    return executeWizardMigration(
+      state, resolvedLocalClient, createRemoteClientFn, runMigrationFn,
+      resumeCheckpoint, setState, props.onCompleted,
+    );
   };
 
   const canSubmit = Boolean(resolvedLocalClient && state.remoteUrl.trim() && state.token.trim() && !state.running);
+
+  const invalidatePreflight = (patch: Partial<Pick<typeof state, "strategy" | "remoteUrl" | "token">>): void => {
+    setState((prev) => ({ ...prev, ...patch, preflight: null, allowClearPristineSeeds: false }));
+  };
+
+  const runPreflight = createPreflightRunner(t, state, createRemoteClientFn, setState);
+
+  const preflightCallout = state.preflight ? (
+    <MigrationPreflightCallout
+      allowClearPristineSeeds={state.allowClearPristineSeeds}
+      onToggleClear={(checked) => setState((prev) => ({ ...prev, allowClearPristineSeeds: checked }))}
+      preflight={state.preflight}
+      t={t}
+    />
+  ) : null;
 
   const controls = (
     <>
       <div className="space-y-2">
         <span className="text-xs font-medium text-muted-foreground">{t("desktop.migrationModeLabel")}</span>
         <SegmentedControl aria-label={t("desktop.migrationModeLabel")}>
-          <SegmentedControlItem data-testid="migration-mode-blank-btn" onClick={() => setState((p) => ({ ...p, strategy: "blank_remote" }))} pressed={state.strategy === "blank_remote"}>{t("desktop.modeBlankRemote")}</SegmentedControlItem>
-          <SegmentedControlItem data-testid="migration-mode-merge-btn" onClick={() => setState((p) => ({ ...p, strategy: "merge_existing" }))} pressed={state.strategy === "merge_existing"}>{t("desktop.modeMergeExisting")}</SegmentedControlItem>
+          <SegmentedControlItem data-testid="migration-mode-blank-btn" onClick={() => invalidatePreflight({ strategy: "blank_remote" })} pressed={state.strategy === "blank_remote"}>{t("desktop.modeBlankRemote")}</SegmentedControlItem>
+          <SegmentedControlItem data-testid="migration-mode-merge-btn" onClick={() => invalidatePreflight({ strategy: "merge_existing" })} pressed={state.strategy === "merge_existing"}>{t("desktop.modeMergeExisting")}</SegmentedControlItem>
         </SegmentedControl>
         <p className="text-xs text-muted-foreground">
           {state.strategy === "blank_remote" ? t("desktop.modeBlankRemoteHint") : t("desktop.modeMergeExistingHint")}
         </p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Input aria-label={t("desktop.remoteServerUrlLabel")} onChange={(e) => setState((p) => ({ ...p, remoteUrl: e.target.value }))} placeholder={t("desktop.remoteServerUrlPlaceholder")} type="url" value={state.remoteUrl} />
-        <Input aria-label={t("desktop.remoteTokenLabel")} onChange={(e) => setState((p) => ({ ...p, token: e.target.value }))} placeholder={t("desktop.remoteTokenPlaceholder")} type="password" value={state.token} />
+        <Input aria-label={t("desktop.remoteServerUrlLabel")} onChange={(e) => invalidatePreflight({ remoteUrl: e.target.value })} placeholder={t("desktop.remoteServerUrlPlaceholder")} type="url" value={state.remoteUrl} />
+        <Input aria-label={t("desktop.remoteTokenLabel")} onChange={(e) => invalidatePreflight({ token: e.target.value })} placeholder={t("desktop.remoteTokenPlaceholder")} type="password" value={state.token} />
       </div>
       <div className="flex flex-wrap items-center gap-2">
+        <Button data-testid="migration-preflight-btn" disabled={!resolvedLocalClient || !state.remoteUrl.trim() || !state.token.trim() || state.running || state.preflightLoading} onClick={() => void runPreflight()} size="sm" variant="outline">
+          <span>{state.preflightLoading ? t("desktop.preflightChecking") : t("desktop.preflightAction")}</span>
+        </Button>
         <Button data-testid="migration-start-btn" disabled={!canSubmit} onClick={() => void executeMigration(null)} size="sm">
           {state.running ? <Spinner className="size-3.5" /> : <CloudUploadIcon className="size-3.5" />}
           <span>{state.running ? t("desktop.migratingAction") : t("desktop.startMigrationAction")}</span>
@@ -195,6 +316,11 @@ export function LocalToRemoteMigrationWizard(props: LocalToRemoteMigrationWizard
           </Button>
         ) : null}
       </div>
+      {preflightCallout}
+      {state.errorCode === "REMOTE_WORKSPACE_PRISTINE_SEEDS" ||
+      (state.preflight?.state === "pristine_seeded_only" && !state.allowClearPristineSeeds) ? (
+        <p className="text-xs text-muted-foreground" data-testid="migration-pristine-seeds-hint">{t("desktop.pristineSeedsBlockedHint")}</p>
+      ) : null}
       <MigrationOutcomeBanners checkpoint={state.checkpoint} errorMessage={state.errorMessage} progress={state.progress} result={state.result} />
     </>
   );

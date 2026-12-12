@@ -1,4 +1,5 @@
-import type { DocumentId, EntityCommentId, SpaceId } from "../ids.ts";
+import type { DocumentId, EntityCommentId, OutlineNodeId, SpaceId } from "../ids.ts";
+import type { OutlineBatchConflict } from "./outline.ts";
 import {
   PROTOCOL_LITE_CLASS_A_ENTITY_TYPES,
   PROTOCOL_LITE_CLASS_B_ENTITY_TYPES,
@@ -76,6 +77,9 @@ export interface SyncPushConflictDetail {
   readonly localMarkdown: string;
   readonly serverUpdatedAt?: string | undefined;
   readonly serverLastEditedByType?: "human" | "agent" | undefined;
+  readonly entityId?: string | undefined;
+  readonly nodeId?: OutlineNodeId | undefined;
+  readonly outline?: OutlineBatchConflict | undefined;
 }
 
 export interface SyncDocumentMergeReviewMeta {

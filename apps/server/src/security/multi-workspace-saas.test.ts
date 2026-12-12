@@ -96,7 +96,7 @@ describe("Multi-Workspace SaaS isolation, RBAC, invitations, account security & 
       prefix: "inkade-saas-isolation-",
       localAutoAuth: false,
       allowSignup: true,
-      skipSeed: false,
+      seedMode: "full",
     });
 
     // User A is the first registered user -> claims ws_default as owner
@@ -320,7 +320,7 @@ describe("Multi-Workspace SaaS isolation, RBAC, invitations, account security & 
       prefix: "inkade-saas-rbac-",
       localAutoAuth: false,
       allowSignup: true,
-      skipSeed: false,
+      seedMode: "full",
     });
 
     const alice = await signUpUser(baseUrl, {
@@ -689,7 +689,7 @@ describe("Multi-Workspace SaaS isolation, RBAC, invitations, account security & 
       prefix: "inkade-saas-account-",
       localAutoAuth: false,
       allowSignup: true,
-      skipSeed: false,
+      seedMode: "full",
     });
 
     const alicePrimary = await signUpUser(baseUrl, {
@@ -784,7 +784,7 @@ describe("Multi-Workspace SaaS isolation, RBAC, invitations, account security & 
     const { baseUrl } = await startTestServer({
       prefix: "inkade-saas-seo-csp-",
       localAutoAuth: true,
-      skipSeed: false,
+      seedMode: "full",
       webDistDir: webDir,
     });
 

@@ -556,5 +556,44 @@ export const enUSClipper = {
     readerCodeCopyBtn: "Copy",
     readerCodeCopiedBtn: "Copied",
     readerWordsMeta: "{{count}} words",
+
+    // Connection change single-writer gate (P0-02)
+    connectionChangeTitle: "Handle pending clips before switching connections",
+    connectionChangeDesc:
+      "The previous connection still has {{queue}} pending items and {{drafts}} drafts. Choose what to do first; settings will not be saved until you confirm.",
+    connectionChangePendingBadge: "{{count}} pending",
+    connectionChangeDeadLetterBadge: "{{count}} dead letters",
+    connectionChangeDraftBadge: "{{count}} drafts",
+    connectionChangeIdentityHeading: "Identity verification",
+    connectionChangeIdentitySame:
+      "Verified as the same principal in the same workspace, with write access on the new token. Explicit migration is allowed.",
+    connectionChangeIdentityPrincipalMismatch:
+      "The old and new connections belong to different principals; migration is forbidden.",
+    connectionChangeIdentityWorkspaceMismatch:
+      "The old and new connections belong to different workspaces; migration is forbidden.",
+    connectionChangeIdentityReadOnly:
+      "The new token has no write permission; migration is forbidden.",
+    connectionChangeIdentityUnverified:
+      "Offline or unverifiable identity; migration is forbidden. Only archive, export, explicit discard or cancel is available.",
+    connectionChangeArchiveHint:
+      "Archiving stores these clips under their original connection scope. The new connection cannot see or replay them; only restoring the original connection or an explicit export can retrieve them.",
+    connectionChangeDiscardNeedsBackup: "Export a verifiable backup before discarding explicitly.",
+    connectionChangeBackupReady:
+      "Backup exported. You can now explicitly discard the previous connection's pending clips.",
+    connectionChangeMigrateBtn: "Migrate to new connection (verified)",
+    connectionChangeArchiveBtn: "Archive and switch",
+    connectionChangeExportBtn: "Export backup",
+    connectionChangeDiscardBtn: "Discard and switch",
+    connectionChangeDiscardHolding: "Release to cancel…",
+    connectionChangeBusy: "Switching safely…",
+    connectionChangeBackupExported: "Exported a verifiable backup of the previous connection's pending clips",
+    connectionChangeArchived: "Archived {{count}} pending items from the previous connection",
+    connectionChangeMigrated: "Migrated {{count}} pending items to the new connection",
+    connectionChangeDiscarded: "Explicitly discarded {{count}} pending items from the previous connection",
+    connectionChangeRestored: "Restored {{queue}} pending clips and {{drafts}} drafts from the original connection's archive",
+    connectionChangeUnavailable:
+      "Background service unavailable; the connection was not changed and no pending clip was cleared.",
+    connectionChangeFailed: "Connection change failed: {{error}}",
+    connectionChangeRequiresDecision: "The background requires pending clips to be handled first.",
   },
 } as const;

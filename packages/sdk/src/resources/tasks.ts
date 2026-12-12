@@ -42,7 +42,10 @@ export interface AssignTaskInput {
 
 export interface TasksResource {
   list(params?: ListTasksParams): Promise<readonly TaskRecord[]>;
-  listPage(params?: ListTasksParams): Promise<PaginatedTaskListResponse>;
+  listPage(
+    params?: ListTasksParams,
+    options?: { readonly signal?: AbortSignal | undefined },
+  ): Promise<PaginatedTaskListResponse>;
   get(taskId: TaskId): Promise<TaskRecord>;
   create(
     input: CreateTaskInput,
@@ -91,6 +94,7 @@ function unwrapTask(res: { readonly task?: TaskRecord | undefined } & Partial<Ta
 async function listTaskPage(
   transport: InkadeHttpTransport,
   params: ListTasksParams = {},
+  options?: { readonly signal?: AbortSignal | undefined },
 ): Promise<PaginatedTaskListResponse> {
   const query = buildQuery({
     spaceId: params.spaceId,
@@ -108,11 +112,16 @@ async function listTaskPage(
     includeCompleted: params.includeCompleted,
     includeTrashed: params.includeTrashed,
     q: params.q,
+    filterRules: params.filterRules,
+    dateBucket: params.dateBucket,
+    today: params.today,
     cursor: params.cursor,
     limit: params.limit,
     offset: params.offset,
   });
-  const res = await transport.requestJson<Partial<PaginatedTaskListResponse>>(`/api/v1/tasks${query}`);
+  const res = await transport.requestJson<Partial<PaginatedTaskListResponse>>(`/api/v1/tasks${query}`, {
+    ...(options?.signal ? { signal: options.signal } : {}),
+  });
   const tasks = res.tasks ?? [];
   return {
     tasks,
@@ -127,7 +136,8 @@ function createTaskCrudActions(transport: InkadeHttpTransport) {
     async list(params: ListTasksParams = {}) {
       return (await listTaskPage(transport, params)).tasks;
     },
-    listPage: (params?: ListTasksParams) => listTaskPage(transport, params),
+    listPage: (params?: ListTasksParams, options?: { readonly signal?: AbortSignal | undefined }) =>
+      listTaskPage(transport, params, options),
     async get(taskId: TaskId) {
       const res = await transport.requestJson<{ readonly task?: TaskRecord } & Partial<TaskRecord>>(
         `/api/v1/tasks/${encodeURIComponent(taskId)}`,

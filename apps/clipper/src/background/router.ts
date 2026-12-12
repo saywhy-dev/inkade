@@ -14,6 +14,10 @@ import {
   handleUiClipArticleMessage,
 } from "./handlers/clip-messages.ts";
 import {
+  handleConnectionChangeMessage,
+  handleOfflineQueueSnapshotMessage,
+} from "./handlers/connection.ts";
+import {
   handleClipSelectionMessage,
   handleCreateHighlightMessage,
   handleDeleteHighlightMessage,
@@ -81,6 +85,10 @@ export const BACKGROUND_MESSAGE_ROUTES: {
     handleFlushOfflineQueueMessage(sendResponse),
   [CLIPPER_MESSAGES.enqueueOfflineAction]: (msg, _sender, sendResponse) =>
     handleEnqueueOfflineActionMessage(msg, sendResponse),
+  [CLIPPER_MESSAGES.offlineQueueSnapshot]: (_msg, _sender, sendResponse) =>
+    handleOfflineQueueSnapshotMessage(sendResponse),
+  [CLIPPER_MESSAGES.connectionChange]: (msg, _sender, sendResponse) =>
+    handleConnectionChangeMessage(msg, sendResponse),
 };
 
 export function dispatchBackgroundMessage(

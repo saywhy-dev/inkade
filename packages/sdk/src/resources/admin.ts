@@ -28,6 +28,11 @@ import type {
   WorkspaceSummary,
 } from "@inkade/core";
 import {
+  parseWorkspaceZipExportReceipt,
+  type WorkspaceZipExportReceipt,
+} from "./admin-export.ts";
+export type { WorkspaceZipExportReceipt } from "./admin-export.ts";
+import {
   buildMultipartBody,
   buildQuery,
   encodeUint8ArrayToBase64,
@@ -51,6 +56,8 @@ export interface CleanupOrphanAttachmentsResponse {
   readonly deletedCount: number;
   readonly freedBytes: number;
   readonly deletedIds: readonly AttachmentId[];
+  readonly skippedCount: number;
+  readonly skippedIds: readonly AttachmentId[];
 }
 
 export type ListAuditLogsParams = AuditLogListFilter;
@@ -60,6 +67,7 @@ export interface TokensResource {
   create(input: CreateApiTokenInput): Promise<CreateTokenResponse>;
   update(tokenId: ApiTokenId, input: UpdateApiTokenInput): Promise<ApiTokenRecord>;
   revoke(tokenId: ApiTokenId): Promise<ApiTokenRecord>;
+  revokeSelf(): Promise<{ readonly revoked: true; readonly tokenId: ApiTokenId }>;
 }
 
 export interface ScopeRulesResource {
@@ -79,7 +87,7 @@ export interface AttachmentsResource {
     readonly entityId?: string | undefined;
     readonly orphanOnly?: boolean | undefined;
   }): Promise<readonly AttachmentRecord[]>;
-  cleanupOrphans(): Promise<CleanupOrphanAttachmentsResponse>;
+  cleanupOrphans(attachmentIds?: readonly AttachmentId[]): Promise<CleanupOrphanAttachmentsResponse>;
   upload(input: UploadAttachmentInput): Promise<UploadAttachmentResponse>;
   bindEntity(
     attachmentId: AttachmentId,
@@ -95,7 +103,7 @@ export interface WorkspaceResource {
   summary(): Promise<WorkspaceSummary>;
   storageBuckets(): Promise<StorageBucketsResponse>;
   graph(params?: WorkspaceGraphQuery): Promise<WorkspaceGraph>;
-  exportZip(): Promise<Uint8Array>;
+  exportZip(): Promise<WorkspaceZipExportReceipt>;
 }
 
 export interface AuditLogsResource {
@@ -138,6 +146,13 @@ export function createTokensResource(transport: InkadeHttpTransport): TokensReso
         { method: "POST" },
       );
       return res.token;
+    },
+
+    revokeSelf() {
+      return transport.requestJson<{ readonly revoked: true; readonly tokenId: ApiTokenId }>(
+        "/api/v1/tokens/self/revoke",
+        { method: "POST" },
+      );
     },
   };
 }
@@ -208,10 +223,13 @@ export function createAttachmentsResource(transport: InkadeHttpTransport): Attac
       return res.attachments;
     },
 
-    cleanupOrphans() {
+    cleanupOrphans(attachmentIds) {
       return transport.requestJson<CleanupOrphanAttachmentsResponse>(
         "/api/v1/attachments/cleanup-orphans",
-        { method: "POST" },
+        {
+          method: "POST",
+          body: JSON.stringify({ attachmentIds }),
+        },
       );
     },
 
@@ -324,7 +342,10 @@ export function createWorkspaceResource(transport: InkadeHttpTransport): Workspa
 
     async exportZip() {
       const response = await transport.requestRaw("/api/v1/export/zip");
-      return new Uint8Array(await response.arrayBuffer());
+      return parseWorkspaceZipExportReceipt(
+        response,
+        new Uint8Array(await response.arrayBuffer()),
+      );
     },
   };
 }

@@ -13,7 +13,7 @@ import {
   type WorkspaceMembershipSummary,
   type WorkspaceRole,
 } from "@inkade/core";
-import { DEFAULT_LOCAL_OWNER_ID } from "@inkade/core";
+import { DEFAULT_LOCAL_OWNER_ID, InkadeError } from "@inkade/core";
 import type {
   SpaceRepo,
   TokenRuleRepo,
@@ -202,6 +202,43 @@ export class TokenService {
     await this.notifyTokenChanged(token.id, "updated");
 
     return token;
+  }
+
+  async revokeSelfToken(principal: Principal): Promise<ApiTokenRecord> {
+    // Self-revocation is intentionally not a governance operation: the credential ID comes only
+    // from the authenticated principal, so no caller can target another token or gain admin power.
+    if (principal.kind !== "token") {
+      throw new InkadeError(
+        "FORBIDDEN",
+        "User sessions must use auth.sign-out; token self-revoke requires a bearer token",
+        { requiresOwner: false, selfRevokeSupported: false },
+      );
+    }
+    if (principal.scope.allowGovernanceMutation === true) {
+      throw new InkadeError(
+        "FORBIDDEN",
+        "Owner-governed API tokens require an owner to revoke them from the admin surface",
+        { requiresOwner: true, selfRevokeSupported: false },
+      );
+    }
+
+    const token = await this.tokenRuleRepo.getApiTokenById(principal.workspaceId, principal.tokenId);
+    if (!token || token.revokedAt !== null) {
+      throw new InkadeError("TOKEN_REVOKED", "API token has been revoked");
+    }
+    if (token.expiresAt !== null && Date.parse(token.expiresAt) <= Date.now()) {
+      throw new InkadeError("UNAUTHORIZED", "API token has expired");
+    }
+
+    const revoked = await this.tokenRuleRepo.revokeApiToken(principal.workspaceId, principal.tokenId);
+    publishWorkspaceEntityChanged(this.sseHub, principal, {
+      entity: "workspace",
+      entitySubtype: "token",
+      action: "revoked",
+      entityId: revoked.id,
+    });
+    await this.notifyTokenChanged(revoked.id, "revoked");
+    return revoked;
   }
 
   async revokeToken(principal: Principal, tokenId: ApiTokenId): Promise<ApiTokenRecord> {

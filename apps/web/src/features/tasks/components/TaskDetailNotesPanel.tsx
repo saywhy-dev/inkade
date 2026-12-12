@@ -28,7 +28,7 @@ export function TaskDetailNotesPanel({
   const { t } = useInkadeTranslation();
 
   return (
-    <div className="flex min-h-0 flex-col gap-2">
+    <div className="flex shrink-0 flex-col gap-2">
       {readonly ? (
         noteDraft.trim() ? (
           <div className="min-w-0 text-sm">

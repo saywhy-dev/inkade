@@ -1,6 +1,7 @@
 import {
   asSpaceId,
   matchesEntityTypePattern,
+  type ContentTrustTier,
   type EntityType,
   type EntityTypePattern,
   type SpaceId,
@@ -15,6 +16,7 @@ export interface ScopedDocumentMetaRow {
   readonly kind: string;
   readonly visibility: string;
   readonly trashedAt: string | null;
+  readonly trustTier?: ContentTrustTier | null | undefined;
 }
 
 export interface ScopedEntityRootMeta {
@@ -27,6 +29,8 @@ export interface ScopedEntityRootMeta {
 
 const GLOBAL_UNSPACED_TYPES_SQL =
   "('workspace', 'document_template', 'workspace_tag', 'user_preferences', 'calendar_event', 'context_pack')";
+
+const TRUST_TIER_ENTITY_TYPES_SQL = "('document', 'outline_node', 'task', 'entity_comment')";
 
 const TAG_GATED_ROOT_TYPES_SQL = "('document', 'outline_node', 'project', 'task')";
 
@@ -61,6 +65,19 @@ export function isEntityTypeAllowed(
   );
 }
 
+/** Trust-scoped entity classes must carry an allowed trust tier; other classes are unaffected. */
+export function isTrustTierAllowed(
+  entityType: EntityType,
+  trustTier: ContentTrustTier | null | undefined,
+  scope: SyncScopeFilter,
+): boolean {
+  const allowlist = scope.allowedTrustTiers;
+  if (allowlist === undefined) return true;
+  if (!["document", "outline_node", "task", "entity_comment"].includes(entityType)) return true;
+  if (allowlist.length === 0) return false;
+  return trustTier !== null && trustTier !== undefined && allowlist.includes(trustTier);
+}
+
 export function isTagsAllowed(
   tags: readonly string[],
   scope: SyncScopeFilter,
@@ -78,6 +95,7 @@ export function isDocAllowedByScope(
   if (doc.trashedAt !== null || doc.visibility !== "user") return false;
   if (!isEntitySpaceAllowed(doc.spaceId, scope)) return false;
   if (!isEntityTypeAllowed("document", doc.kind, scope)) return false;
+  if (!isTrustTierAllowed("document", doc.trustTier, scope)) return false;
   return isTagsAllowed(tags, scope);
 }
 
@@ -85,7 +103,8 @@ export function isScopeRestricted(scope: SyncScopeFilter): boolean {
   return (
     scope.allowedSpaceIds !== "*" ||
     scope.allowedEntityTypes !== undefined ||
-    scope.tagAllowlist !== undefined
+    scope.tagAllowlist !== undefined ||
+    scope.allowedTrustTiers !== undefined
   );
 }
 
@@ -173,6 +192,24 @@ function appendTagAllowlistWhere(
   params.push(...tagAllowlist);
 }
 
+function appendTrustTierWhere(
+  clauses: string[],
+  params: Array<string | number>,
+  allowlist: readonly ContentTrustTier[] | undefined,
+  tableAlias: string,
+): void {
+  if (allowlist === undefined) return;
+  const trustScoped = `(${tableAlias}.entity_type IN ${TRUST_TIER_ENTITY_TYPES_SQL})`;
+  if (allowlist.length === 0) {
+    clauses.push(`NOT ${trustScoped}`);
+    return;
+  }
+  clauses.push(
+    `(NOT ${trustScoped} OR ${tableAlias}.trust_tier IN (${allowlist.map(() => "?").join(", ")}))`,
+  );
+  params.push(...allowlist);
+}
+
 /**
  * Builds SQLite scope pushdown clauses against `sync_entity_checksums` (or compatible alias).
  */
@@ -210,6 +247,7 @@ export function buildSyncScopeWhereSql(
 
   appendEntityTypesWhere(clauses, params, scope.allowedEntityTypes, tableAlias);
   appendTagAllowlistWhere(clauses, params, scope.tagAllowlist, tableAlias);
+  appendTrustTierWhere(clauses, params, scope.allowedTrustTiers, tableAlias);
 
   return { clauses, params };
 }

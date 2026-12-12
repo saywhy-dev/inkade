@@ -1,9 +1,28 @@
 import {
+  apiJson,
   expect,
+  getTodayLocalDate,
   MOD_KEY,
   test,
   uniqueSuffix,
 } from "./fixtures.ts";
+
+interface TaskCardRecordDto {
+  readonly id: string;
+  readonly title: string;
+  readonly taskKey: string | null;
+  readonly projectId: string | null;
+  readonly scheduledDate?: string | null;
+  readonly scheduledSlot?: string | null;
+}
+
+interface TaskCardListDto {
+  readonly tasks: readonly TaskCardRecordDto[];
+}
+
+function escapeRegexLiteral(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 test.describe("V4.1 Productivity & Craft Workflows", () => {
   test("1. QuickCapture desktop modal + progressive disclosure, ? shortcuts search, and Cmd+K todo <text>", async ({
@@ -110,45 +129,217 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
 
   test("2. Tasks Quick-Add (N), When Evening Reschedule, Tonight Section Split, and Space Soft-Fade + Undo", async ({
     page,
+    request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("v41-tasks");
     const taskTitle = `晚间代码评审-${suffix}`;
+    const distractorTitle = `${taskTitle}-旧`;
+    const unprojectedTitle = `晨间站会-${suffix}`;
+    const today = getTodayLocalDate();
+    const projectKeyPrefix = "QAK";
+    const projectName = `QuickAdd项目-${suffix}`;
+
+    // Pin the task's project membership up front: a project task must get a project-scoped task key.
+    const projectRes = await apiJson<{ readonly project: { readonly id: string } }>(
+      request,
+      "POST",
+      "/api/v1/projects",
+      { data: { spaceId: "spc_daily", name: projectName, keyPrefix: projectKeyPrefix, color: "indigo" } },
+    );
+    expect(projectRes.status, JSON.stringify(projectRes.body)).toBe(201);
+    const projectId = projectRes.body.project.id;
+    seeder.trackProject(projectId);
+
+    // Distractor guard: an older same-space task whose title shares the new task's prefix must
+    // never be able to satisfy the exact new-title locator or its key/title assertions.
+    const distractorRes = await apiJson<{ readonly task: { readonly id: string } }>(
+      request,
+      "POST",
+      "/api/v1/tasks",
+      {
+        data: {
+          spaceId: "spc_daily",
+          title: distractorTitle,
+          scheduledDate: today,
+          scheduledSlot: "evening",
+          parseQuickSyntax: false,
+        },
+      },
+    );
+    expect(distractorRes.status, JSON.stringify(distractorRes.body)).toBe(201);
+    seeder.trackTask(distractorRes.body.task.id);
 
     await page.setViewportSize({ width: 1280, height: 840 });
     await page.goto("/tasks");
     await expect(page.getByRole("heading", { name: "待办", exact: true })).toBeVisible();
 
-    // Press N to focus inline Quick-Add, type inline #craft, choose Tonight, and submit
+    const exactTitleText = (title: string) =>
+      page
+        .getByTestId("task-card-title-text")
+        .filter({ hasText: new RegExp(`^${escapeRegexLiteral(title)}$`) });
+    const cardByExactTitle = (title: string) =>
+      page.locator('[data-slot="task-item-card"]').filter({ has: exactTitleText(title) });
+
+    const distractorCard = cardByExactTitle(distractorTitle);
+    await expect(distractorCard).toBeVisible();
+    await expect(distractorCard.getByTestId("task-card-key")).toHaveText(/^TSK-\d+$/);
+    await expect(distractorCard.getByTestId("task-card-title-text")).toHaveText(distractorTitle);
+    await expect(cardByExactTitle(taskTitle)).toHaveCount(0);
+
+    // Hold the first task.create push so the optimistic (pre-server-ack) card is observable: it has
+    // no task key yet, yet its complete title must already match exactly.
+    let releaseCreatePush: () => void = () => {};
+    const createPushGate = new Promise<void>((resolve) => {
+      releaseCreatePush = resolve;
+    });
+    let gatedCreatePushCount = 0;
+    await page.route("**/api/v1/sync/push", async (route) => {
+      const body = route.request().postData() ?? "";
+      if (body.includes('"task.create"') && body.includes(taskTitle)) {
+        gatedCreatePushCount += 1;
+        await createPushGate;
+      }
+      await route.continue();
+    });
+
+    // Press N to focus inline Quick-Add, pin the target space, attach the project, choose Tonight, submit.
     await page.keyboard.press("n");
     const quickInput = page.getByPlaceholder("快速新增今日待办（按 N 聚焦，支持内联 #标签）…");
     await expect(quickInput).toBeFocused();
     await quickInput.fill(`${taskTitle} #craft`);
+    await page.locator("form").getByLabel("所属空间").click();
+    await page.getByRole("option", { name: "Daily", exact: true }).click();
+    await page.locator("form").getByLabel("项目").click();
+    await page
+      .getByRole("option", {
+        name: new RegExp(`^${projectKeyPrefix} · ${escapeRegexLiteral(projectName)}$`),
+      })
+      .click();
     await page.locator("form").getByRole("button", { name: "今晚", exact: true }).click();
     await page.getByRole("button", { name: "添加", exact: true }).click();
 
-    // Verify clean title without trailing `#craft` duplication and Evening badge present
-    const taskRow = page.locator('[data-slot="task-item-card"]', { hasText: taskTitle }).first();
-    await expect(taskRow).toBeVisible();
-    await expect(taskRow.locator("p", { hasText: taskTitle }).first()).toHaveText(taskTitle);
-    await expect(taskRow.getByText("今晚")).toBeVisible();
+    const taskCard = cardByExactTitle(taskTitle);
+    await expect(taskCard).toBeVisible();
+    await expect(taskCard.getByTestId("task-card-title-text")).toHaveText(taskTitle);
+    await expect(taskCard.getByTestId("task-card-key")).toHaveCount(0);
+    await expect.poll(() => gatedCreatePushCount).toBeGreaterThan(0);
 
-    // Switch to Today tab -> shows Tonight group heading
+    // Releasing the push acknowledges the create: the project-scoped key lands without altering title semantics.
+    releaseCreatePush();
+    const taskKeyLocator = taskCard.getByTestId("task-card-key");
+    await expect(taskKeyLocator).toHaveText(new RegExp(`^${projectKeyPrefix}-\\d+$`));
+    await expect(taskCard.getByTestId("task-card-title-text")).toHaveText(taskTitle);
+
+    await expect
+      .poll(async () => {
+        const res = await apiJson<TaskCardListDto>(
+          request,
+          "GET",
+          "/api/v1/tasks?includeCompleted=true",
+        );
+        if (res.status !== 200) return null;
+        return res.body.tasks.find((task) => task.title === taskTitle)?.taskKey ?? null;
+      })
+      .toMatch(new RegExp(`^${projectKeyPrefix}-\\d+$`));
+    const persistedTaskList = await apiJson<TaskCardListDto>(
+      request,
+      "GET",
+      "/api/v1/tasks?includeCompleted=true",
+    );
+    const persistedTask =
+      persistedTaskList.body.tasks.find((task) => task.title === taskTitle) ?? null;
+    const taskKey = persistedTask?.taskKey ?? "";
+    expect(persistedTask?.projectId).toBe(projectId);
+    expect(persistedTask?.scheduledDate).toBe(today);
+    expect(persistedTask?.scheduledSlot).toBe("evening");
+    if (persistedTask) seeder.trackTask(persistedTask.id);
+    await expect(taskKeyLocator).toHaveText(taskKey);
+
+    // Second scenario: the same Quick-Add without a project yields the workspace-scoped key.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("n");
+    await expect(quickInput).toBeFocused();
+    await quickInput.fill(unprojectedTitle);
+    await page.locator("form").getByLabel("项目").click();
+    await page.getByRole("option", { name: "未关联项目", exact: true }).click();
+    await page.locator("form").getByRole("button", { name: "今晚", exact: true }).click();
+    await page.getByRole("button", { name: "添加", exact: true }).click();
+
+    const unprojectedCard = cardByExactTitle(unprojectedTitle);
+    await expect(unprojectedCard).toBeVisible();
+    await expect(unprojectedCard.getByTestId("task-card-title-text")).toHaveText(unprojectedTitle);
+    await expect(unprojectedCard.getByTestId("task-card-key")).toHaveText(/^TSK-\d+$/);
+
+    await expect
+      .poll(async () => {
+        const res = await apiJson<TaskCardListDto>(
+          request,
+          "GET",
+          "/api/v1/tasks?includeCompleted=true",
+        );
+        if (res.status !== 200) return null;
+        return res.body.tasks.find((task) => task.title === unprojectedTitle)?.taskKey ?? null;
+      })
+      .toMatch(/^TSK-\d+$/);
+    const unprojectedTaskList = await apiJson<TaskCardListDto>(
+      request,
+      "GET",
+      "/api/v1/tasks?includeCompleted=true",
+    );
+    const unprojectedTask =
+      unprojectedTaskList.body.tasks.find((task) => task.title === unprojectedTitle) ?? null;
+    expect(unprojectedTask?.projectId).toBeNull();
+    if (unprojectedTask) seeder.trackTask(unprojectedTask.id);
+
+    await page.unroute("**/api/v1/sync/push");
+
+    // Reload: key, complete title, tonight schedule, project grouping, and the distractor all persist.
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "待办", exact: true })).toBeVisible();
+    const persistedCard = cardByExactTitle(taskTitle);
+    await expect(persistedCard).toBeVisible();
+    await expect(persistedCard.getByTestId("task-card-key")).toHaveText(taskKey);
+    await expect(persistedCard.getByTestId("task-card-title-text")).toHaveText(taskTitle);
+    await expect(persistedCard.getByText("今晚")).toBeVisible();
+    const persistedUnprojectedCard = cardByExactTitle(unprojectedTitle);
+    await expect(persistedUnprojectedCard.getByTestId("task-card-key")).toHaveText(/^TSK-\d+$/);
+    await expect(persistedUnprojectedCard.getByTestId("task-card-title-text")).toHaveText(
+      unprojectedTitle,
+    );
+    await expect(distractorCard.getByTestId("task-card-key")).toHaveText(/^TSK-\d+$/);
+    await expect(distractorCard.getByTestId("task-card-title-text")).toHaveText(distractorTitle);
+
+    const reloadedTaskList = await apiJson<TaskCardListDto>(
+      request,
+      "GET",
+      "/api/v1/tasks?includeCompleted=true",
+    );
+    const reloadedTask =
+      reloadedTaskList.body.tasks.find((task) => task.title === taskTitle) ?? null;
+    expect(reloadedTask?.id).toBe(persistedTask?.id);
+    expect(reloadedTask?.taskKey).toBe(taskKey);
+    expect(reloadedTask?.projectId).toBe(projectId);
+    expect(reloadedTask?.scheduledDate).toBe(today);
+    expect(reloadedTask?.scheduledSlot).toBe("evening");
+
+    // Switch to Today tab -> shows Tonight group heading with the project task still in that group.
     await page.getByRole("button", { name: "今日", exact: true }).click();
     await expect(page.getByRole("heading", { name: /今晚/ })).toBeVisible();
+    await expect(persistedCard).toBeVisible();
 
     // Focus row via keyboard `j` (desktop single-click opens detail drawer) and complete with Space -> triggers Undo toast & allows undo
-    await expect(taskRow).toBeVisible();
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     const rowCount = await page.locator('[data-slot="task-item-card"]').count();
     for (let i = 0; i < Math.max(1, rowCount) + 2; i += 1) {
-      if ((await taskRow.getAttribute("data-selected")) === "true") break;
+      if ((await persistedCard.getAttribute("data-selected")) === "true") break;
       await page.keyboard.press("j");
     }
-    await expect(taskRow).toHaveAttribute("data-selected", "true");
+    await expect(persistedCard).toHaveAttribute("data-selected", "true");
     await page.keyboard.press("Space");
     await expect(page.getByText(`已完成「${taskTitle}」`)).toBeVisible();
     await page.getByRole("button", { name: "撤销" }).click();
-    await expect(taskRow).toBeVisible();
+    await expect(persistedCard).toBeVisible();
   });
 
   test("3. Inbox Snooze (H / Snoozed Tab / Wake), Mark Unread (U), and Clear Read (Shift+Backspace)", async ({

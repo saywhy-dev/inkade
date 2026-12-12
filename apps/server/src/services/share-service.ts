@@ -95,7 +95,7 @@ export class ShareService {
       return evaluateScopeAccess(
         principal.scope,
         "read",
-        { entityType: "document", spaceId: doc.spaceId, tags: doc.tags },
+        { entityType: "document", spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
         allSpaces,
       ).allowed;
     });

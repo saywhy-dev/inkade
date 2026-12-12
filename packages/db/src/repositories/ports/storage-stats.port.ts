@@ -1,4 +1,5 @@
 import type {
+  ContentTrustTier,
   DocumentId,
   DocumentKind,
   EntityRef,
@@ -17,6 +18,7 @@ export interface WorkspaceSummaryDocFilter {
   readonly spaceIds?: readonly SpaceId[] | undefined;
   readonly entitySubtypes?: readonly DocumentKind[] | undefined;
   readonly allowedEntityTypes?: readonly EntityTypePattern[] | undefined;
+  readonly allowedTrustTiers?: readonly ContentTrustTier[] | undefined;
   readonly tagAllowlist?: readonly string[] | undefined;
 }
 
@@ -24,6 +26,7 @@ export interface WorkspaceSummaryDocRow {
   readonly id: DocumentId;
   readonly spaceId: SpaceId;
   readonly kind: DocumentKind;
+  readonly trustTier: ContentTrustTier;
   readonly dailyDate: string | null;
   readonly unreadAgentUpdate: boolean;
   readonly tags: readonly string[];

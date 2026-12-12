@@ -68,6 +68,7 @@ function createPipelineServices(
     documentService: document,
     outlineRepo: deps.repos.outline,
     attachmentService: attachment,
+    entityAttachmentRepo: deps.repos.entityAttachment,
     auditService: audit,
     sseHub: deps.sseHub,
     tx: deps.repos.tx,

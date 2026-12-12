@@ -3,6 +3,7 @@ import {
   asSpaceId,
   ENTITY_REGISTRY,
   type EntityType,
+  type ContentTrustTier,
   type SpaceId,
   type SyncEntityType,
 } from "@inkade/core";
@@ -21,6 +22,7 @@ export interface EntitySyncMetaSnapshot {
   readonly spaceId: string | null;
   readonly entitySubtype: string | null;
   readonly visibility: string | null;
+  readonly trustTier: ContentTrustTier | null;
 }
 
 export interface SyncRestoreScopeRoot {
@@ -56,23 +58,23 @@ export function lookupEntityMetaForSync(
   switch (entityType) {
     case "document": {
       const row = sqlite
-        .query<{ space_id: string; kind: string; visibility: string }, [string, string]>(
-          `SELECT space_id, kind, visibility FROM documents WHERE workspace_id = ? AND id = ?`,
+        .query<{ space_id: string; kind: string; visibility: string; trust_tier: string }, [string, string]>(
+          `SELECT space_id, kind, visibility, trust_tier FROM documents WHERE workspace_id = ? AND id = ?`,
         )
         .get(workspaceId, entityId);
       return row
-        ? { exists: true, spaceId: row.space_id, entitySubtype: row.kind, visibility: row.visibility }
-        : { exists: false, spaceId: null, entitySubtype: null, visibility: null };
+        ? { exists: true, spaceId: row.space_id, entitySubtype: row.kind, visibility: row.visibility, trustTier: row.trust_tier as ContentTrustTier }
+        : { exists: false, spaceId: null, entitySubtype: null, visibility: null, trustTier: null };
     }
     case "task": {
       const row = sqlite
-        .query<{ space_id: string }, [string, string]>(
-          `SELECT space_id FROM tasks WHERE workspace_id = ? AND id = ?`,
+        .query<{ space_id: string; trust_tier: string }, [string, string]>(
+          `SELECT space_id, trust_tier FROM tasks WHERE workspace_id = ? AND id = ?`,
         )
         .get(workspaceId, entityId);
       return row
-        ? { exists: true, spaceId: row.space_id, entitySubtype: null, visibility: null }
-        : { exists: false, spaceId: null, entitySubtype: null, visibility: null };
+        ? { exists: true, spaceId: row.space_id, entitySubtype: null, visibility: null, trustTier: row.trust_tier as ContentTrustTier }
+        : { exists: false, spaceId: null, entitySubtype: null, visibility: null, trustTier: null };
     }
     case "project": {
       const row = sqlite
@@ -81,34 +83,34 @@ export function lookupEntityMetaForSync(
         )
         .get(workspaceId, entityId);
       return row
-        ? { exists: true, spaceId: row.space_id, entitySubtype: null, visibility: null }
-        : { exists: false, spaceId: null, entitySubtype: null, visibility: null };
+        ? { exists: true, spaceId: row.space_id, entitySubtype: null, visibility: null, trustTier: null }
+        : { exists: false, spaceId: null, entitySubtype: null, visibility: null, trustTier: null };
     }
     case "entity_comment": {
       const row = sqlite
-        .query<{ space_id: string; anchor_kind: string }, [string, string]>(
-          `SELECT space_id, anchor_kind FROM entity_comments WHERE workspace_id = ? AND id = ?`,
+        .query<{ space_id: string; anchor_kind: string; trust_tier: string }, [string, string]>(
+          `SELECT space_id, anchor_kind, trust_tier FROM entity_comments WHERE workspace_id = ? AND id = ?`,
         )
         .get(workspaceId, entityId);
       return row
-        ? { exists: true, spaceId: row.space_id, entitySubtype: row.anchor_kind, visibility: null }
-        : { exists: false, spaceId: null, entitySubtype: null, visibility: null };
+        ? { exists: true, spaceId: row.space_id, entitySubtype: row.anchor_kind, visibility: null, trustTier: row.trust_tier as ContentTrustTier }
+        : { exists: false, spaceId: null, entitySubtype: null, visibility: null, trustTier: null };
     }
     case "outline_node": {
       const row = sqlite
-        .query<{ space_id: string; kind: string; visibility: string }, [string, string]>(
-          `SELECT d.space_id, d.kind, d.visibility
+        .query<{ space_id: string; kind: string; visibility: string; trust_tier: string }, [string, string]>(
+          `SELECT d.space_id, d.kind, d.visibility, d.trust_tier
            FROM outline_nodes n
            INNER JOIN documents d ON d.id = n.document_id
            WHERE d.workspace_id = ? AND n.id = ?`,
         )
         .get(workspaceId, entityId);
       return row
-        ? { exists: true, spaceId: row.space_id, entitySubtype: row.kind, visibility: row.visibility }
-        : { exists: false, spaceId: null, entitySubtype: null, visibility: null };
+        ? { exists: true, spaceId: row.space_id, entitySubtype: row.kind, visibility: row.visibility, trustTier: row.trust_tier as ContentTrustTier }
+        : { exists: false, spaceId: null, entitySubtype: null, visibility: null, trustTier: null };
     }
     default:
-      return { exists: false, spaceId: null, entitySubtype: null, visibility: null };
+      return { exists: false, spaceId: null, entitySubtype: null, visibility: null, trustTier: null };
   }
 }
 

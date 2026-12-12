@@ -5,7 +5,11 @@ import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { isInkadeError, type InkadeErrorCode } from "@inkade/core";
+import {
+  INKADE_EXPORT_RECEIPT_HEADERS,
+  isInkadeError,
+  type InkadeErrorCode,
+} from "@inkade/core";
 import { createSqliteDatabase, createSqliteRepositories, DEFAULT_WORKSPACE_ID, seedDefaultWorkspace, type InkadeRepositories } from "@inkade/db";
 import { createInkadeAuth, isPlaceholderAuthSecret, type InkadeAuth } from "./auth/better-auth.ts";
 import { createUseCaseDispatcher } from "./application/dispatcher.ts";
@@ -266,6 +270,11 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   const trustedProxyHops = proxyTrust.trustedProxyHops;
   const allowSignup =
     options.allowSignup ?? process.env.INKADE_ALLOW_SIGNUP === "true";
+  // An explicit unseeded target keeps the workspace shell (spaces + workflow states) but
+  // creates no example documents, so blank_remote migration can start from a truly empty DB.
+  const seedMode =
+    options.seedMode ??
+    (process.env.INKADE_SKIP_SEED === "true" ? "structure_only" : "full");
   const configuredBasePath = sanitizeForwardedPrefix(
     options.basePath ?? process.env.INKADE_BASE_PATH,
   );
@@ -347,6 +356,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     defaultWorkspaceId,
     localAutoAuth,
     allowSignup,
+    seedMode,
     sandboxRuntimeConfig: runtimeConfig,
     logger,
     clipperResolveDns: options.clipperResolveDns,
@@ -356,15 +366,14 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     embeddingProvider: options.embeddingProvider,
     embeddingFetch: options.embeddingFetch,
     briefingTransport: options.briefingTransport,
+    attachmentDraftLeaseTtlMs: options.attachmentDraftLeaseTtlMs,
+    now: options.now,
     restoreImportedDocumentCreatedAt,
   });
 
   let closed = false;
 
-  const ready = (options.skipSeed
-    ? Promise.resolve()
-    : seedDefaultWorkspace(repos)
-  ).then(async () => {
+  const ready = seedDefaultWorkspace(repos, { mode: seedMode }).then(async () => {
     if (!closed) {
       services.wake.startBackgroundSweep({
         workspaceIds: [defaultWorkspaceId],
@@ -441,7 +450,11 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       "X-Inkade-Total-Chunks",
       "X-Inkade-Workspace",
     ],
-    exposeHeaders: ["Mcp-Session-Id", "X-Inkade-Content-Sha256"],
+    exposeHeaders: [
+      "Mcp-Session-Id",
+      "X-Inkade-Content-Sha256",
+      ...INKADE_EXPORT_RECEIPT_HEADERS,
+    ],
     credentials: true,
   });
 

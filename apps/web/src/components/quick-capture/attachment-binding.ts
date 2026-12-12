@@ -12,7 +12,7 @@ import {
   type SpaceId,
   type WorkspaceId,
 } from "@inkade/core";
-import { inkadeInvalidations, inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
+import { inkadeInvalidations, inkadeQueryKeys, isInkadeApiError, type InkadeClient } from "@inkade/sdk";
 import type { LocalReplicaStore, SyncEngine } from "@inkade/sync-engine";
 import type { QueryClient } from "@tanstack/react-query";
 
@@ -27,6 +27,52 @@ export interface ReadyComposerAttachment {
 }
 
 const IMAGE_EXT_PATTERN = /\.(png|jpe?g|gif|webp|avif)$/i;
+
+/**
+ * One attachment that could not reach its binding terminal state. `requiresReupload` is the
+ * server-authoritative signal that the draft lease expired and the bytes were reclaimed, so only a
+ * fresh upload can recover it; transport failures keep the original attachment id for a cheap retry.
+ */
+export interface AttachmentBindFailure {
+  readonly localId: string;
+  readonly attachmentId: AttachmentId;
+  readonly code: string;
+  readonly message: string;
+  readonly requiresReupload: boolean;
+}
+
+export interface AttachmentBindOutcome {
+  readonly boundLocalIds: readonly string[];
+  readonly failures: readonly AttachmentBindFailure[];
+}
+
+const NO_ATTACHMENT_BIND_FAILURES: AttachmentBindOutcome = { boundLocalIds: [], failures: [] };
+
+/** Classifies a bind rejection into a recoverable-upload vs transient-retry signal. */
+export function classifyAttachmentBindFailure(
+  localId: string,
+  attachmentId: AttachmentId,
+  reason: unknown,
+): AttachmentBindFailure {
+  const message = reason instanceof Error ? reason.message : String(reason);
+  if (isInkadeApiError(reason)) {
+    const reclaimed = reason.details?.attachmentStatus === "reclaimed";
+    return {
+      localId,
+      attachmentId,
+      code: reason.code,
+      message,
+      requiresReupload: reclaimed || reason.code === "NOT_FOUND" || reason.code === "CONFLICT",
+    };
+  }
+  return {
+    localId,
+    attachmentId,
+    code: reason instanceof Error ? reason.name : "UNKNOWN",
+    message,
+    requiresReupload: false,
+  };
+}
 
 export function isImageAttachment(mimeType: string, filename: string): boolean {
   const lowerMime = mimeType.toLowerCase();
@@ -124,8 +170,9 @@ async function bindQuickCaptureWithSyncEngine(
   replicaStore: LocalReplicaStore | null,
   queryClient: QueryClient | undefined,
   explicitSpaceId: SpaceId | undefined,
-): Promise<number> {
-  let failures = 0;
+): Promise<AttachmentBindOutcome> {
+  const failures: AttachmentBindFailure[] = [];
+  const boundLocalIds: string[] = [];
   const nowIso = new Date().toISOString();
   const workspaceId = resolveQuickCaptureWorkspaceId(queryClient);
   const spaceId = explicitSpaceId ?? asSpaceId("spc_inbox");
@@ -153,6 +200,7 @@ async function bindQuickCaptureWithSyncEngine(
         createdAt: nowIso,
         deletedAt: null,
       });
+      boundLocalIds.push(att.localId);
       optimisticAttachments.push({
         id: att.attachmentId,
         workspaceId,
@@ -164,7 +212,7 @@ async function bindQuickCaptureWithSyncEngine(
         createdAt: nowIso,
       });
     } catch (err) {
-      failures += 1;
+      failures.push(classifyAttachmentBindFailure(att.localId, att.attachmentId, err));
       console.warn("[quick-capture] local-first attachment bind enqueue failed", err);
     }
   }
@@ -216,7 +264,7 @@ async function bindQuickCaptureWithSyncEngine(
       if (queryClient) void Promise.all(inkadeInvalidations.attachmentBound(queryClient, target));
     })
     .catch(() => undefined);
-  return failures;
+  return { boundLocalIds, failures };
 }
 
 export async function bindQuickCaptureAttachments(
@@ -229,8 +277,8 @@ export async function bindQuickCaptureAttachments(
     readonly queryClient?: QueryClient | undefined;
     readonly spaceId?: SpaceId | undefined;
   },
-): Promise<number> {
-  if (attachments.length === 0) return 0;
+): Promise<AttachmentBindOutcome> {
+  if (attachments.length === 0) return NO_ATTACHMENT_BIND_FAILURES;
   const syncEngine = options?.syncEngine ?? null;
   const queryClient = options?.queryClient;
   if (syncEngine) {
@@ -252,13 +300,20 @@ export async function bindQuickCaptureAttachments(
       }),
     ),
   );
-  const failures = results.filter((res) => {
-    if (res.status === "rejected") {
-      console.warn("[quick-capture] attachment bind failed", res.reason);
-      return true;
+  const boundLocalIds: string[] = [];
+  const failures: AttachmentBindFailure[] = [];
+  results.forEach((res, index) => {
+    const attachment = attachments[index];
+    if (!attachment) return;
+    if (res.status === "fulfilled") {
+      boundLocalIds.push(attachment.localId);
+      return;
     }
-    return false;
-  }).length;
+    console.warn("[quick-capture] attachment bind failed", res.reason);
+    failures.push(
+      classifyAttachmentBindFailure(attachment.localId, attachment.attachmentId, res.reason),
+    );
+  });
   if (queryClient) await Promise.all(inkadeInvalidations.attachmentBound(queryClient, target));
-  return failures;
+  return { boundLocalIds, failures };
 }

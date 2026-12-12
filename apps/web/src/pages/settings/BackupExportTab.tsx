@@ -9,7 +9,11 @@ export function BackupExportRow(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
   const registry = useSettingsSearchRegistry();
-  const { exportZip: handleExportZip, isExporting: exportingZip } = useExportWorkspaceZip({
+  const {
+    exportZip: handleExportZip,
+    isExporting: exportingZip,
+    lastReceipt,
+  } = useExportWorkspaceZip({
     successMessage: t("settings.exportZipSuccess"),
     errorMessage: t("settings.exportZipFailed"),
   });
@@ -31,6 +35,24 @@ export function BackupExportRow(): React.ReactElement {
           {t("settings.exportZip")}
         </Button>
       </SettingRow>
+      {lastReceipt?.completeness === "partial" ? (
+        <p
+          className="mt-2 text-xs text-amber-600 dark:text-amber-400"
+          role="alert"
+        >
+          {t("settings.exportZipPartialBanner", {
+            count: lastReceipt.missingAttachmentsCount,
+          })}
+        </p>
+      ) : null}
+      {lastReceipt?.completeness === "complete" ? (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {t("settings.exportZipSuccessBanner", {
+            documentCount: lastReceipt.documentCount,
+            attachmentCount: lastReceipt.attachmentsCount,
+          })}
+        </p>
+      ) : null}
     </div>
   );
 }

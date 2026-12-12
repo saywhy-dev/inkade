@@ -159,5 +159,5 @@ export function parseHtmlBundle(
     });
   }
 
-  return { docs, attachments: [], schemas: [], warnings };
+  return { docs, attachments: [], schemas: [], warnings, attachmentManifest: null, attachmentRestore: null };
 }

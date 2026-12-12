@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { saveClipperSettingsForTests as saveClipperSettings } from "../test-helpers/seed-connection.ts";
 import { asSpaceId } from "@inkade/core";
 import { initInkadeI18n, t } from "@inkade/i18n";
 import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
-import { saveClipperSettings } from "../shared/storage/settings.ts";
+
 import { sendMessageEnsuringScript } from "../shared/webext.ts";
 import {
   createDeferredResponse,

@@ -13,13 +13,14 @@ import {
   type SyncEntityType,
   type WorkspaceId,
 } from "@inkade/core";
-import { attachments, entityAttachments, entityRoots } from "../../schema/sqlite.ts";
+import { attachments, documentAssets, entityAttachments, entityRoots } from "../../schema/sqlite.ts";
 import type {
   BindEntityAttachmentInput,
   EntityAttachmentRepo,
 } from "../ports/entity.port.ts";
 import type { SyncChangeRecordInput } from "../ports/sync.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers/index.ts";
+import { claimAttachmentRowSync } from "./attachment-claim.ts";
 import { mapAttachmentRow, mapEntityAttachmentRow } from "./mappers/entities.ts";
 import { recordSyncChangeSync } from "./sync-tracker.ts";
 
@@ -53,14 +54,9 @@ export class SqliteEntityAttachmentRepo implements EntityAttachmentRepo {
         );
       }
 
-      const att = this.ctx.db
-        .select({ id: attachments.id })
-        .from(attachments)
-        .where(and(eq(attachments.workspaceId, workspaceId), eq(attachments.id, input.attachmentId)))
-        .get();
-      if (!att) {
-        throw new InkadeError("NOT_FOUND", `Attachment "${input.attachmentId}" not found`);
-      }
+      // Atomic claim inside the binding transaction: a reclaimed attachment can never gain a new
+      // live binding, and a live draft loses its lease the instant it becomes referenced (P0-06).
+      claimAttachmentRowSync(this.ctx, workspaceId, input.attachmentId, nowIso());
 
       const existing = this.ctx.db
         .select()
@@ -174,8 +170,47 @@ export class SqliteEntityAttachmentRepo implements EntityAttachmentRepo {
         recordSyncChangeSync(this.ctx.sqlite, workspaceId, entries, ts);
       }
 
+      this.releaseClaimIfUnreferencedSync(workspaceId, attachmentId);
+
       return matching.map((row) => mapEntityAttachmentRow({ ...row, deletedAt: ts }));
     });
+  }
+
+  /**
+   * Releases the attachment claim once the last live reference is gone, so an attachment the user
+   * deliberately detached becomes reclaimable again instead of leaking storage forever.
+   * A still-referenced attachment keeps its claim and therefore stays out of the orphan sweep.
+   */
+  private releaseClaimIfUnreferencedSync(workspaceId: WorkspaceId, attachmentId: AttachmentId): void {
+    const liveBinding = this.ctx.db
+      .select({ id: entityAttachments.id })
+      .from(entityAttachments)
+      .where(
+        and(
+          eq(entityAttachments.workspaceId, workspaceId),
+          eq(entityAttachments.attachmentId, attachmentId),
+          isNull(entityAttachments.deletedAt),
+        ),
+      )
+      .get();
+    if (liveBinding) return;
+    const liveAsset = this.ctx.db
+      .select({ id: documentAssets.id })
+      .from(documentAssets)
+      .where(and(eq(documentAssets.workspaceId, workspaceId), eq(documentAssets.attachmentId, attachmentId)))
+      .get();
+    if (liveAsset) return;
+    this.ctx.db
+      .update(attachments)
+      .set({ claimedAt: null })
+      .where(
+        and(
+          eq(attachments.workspaceId, workspaceId),
+          eq(attachments.id, attachmentId),
+          isNull(attachments.deletedAt),
+        ),
+      )
+      .run();
   }
 
   listBindingsForEntity(

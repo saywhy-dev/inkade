@@ -21,6 +21,7 @@ const SAMPLE_WHOAMI: WhoAmIScopeResponse = {
     includeDescendants: true,
     tagAllowlist: null,
     allowedEntityTypes: null,
+    allowedTrustTiers: null,
     denyHardDelete: true,
   },
   visibleSpaces: [

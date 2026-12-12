@@ -203,11 +203,15 @@ export async function updateOfflineBadge(count: number): Promise<void> {
   }
 }
 
-export async function finalizeQueueSave(
+/**
+ * Summarizes a flush save for the caller. The badge itself is refreshed by the queue commit point
+ * (`commitClipperQueueItemsLocked`), so this stays a pure result projection.
+ */
+export function finalizeQueueSave(
   prevItems: readonly ClipperOfflineQueueItem[],
   nextItems: readonly ClipperOfflineQueueItem[],
   saveRes: SaveOfflineQueueResult,
-): Promise<{ readonly saved: boolean; readonly remaining: number; readonly deadLetterCount: number; readonly storageError?: string }> {
+): { readonly saved: boolean; readonly remaining: number; readonly deadLetterCount: number; readonly storageError?: string } {
   if (!saveRes.ok) {
     const prev = countClipperQueueBuckets(prevItems);
     return {
@@ -217,7 +221,6 @@ export async function finalizeQueueSave(
       storageError: new OfflineQueueStorageError(saveRes.error).message,
     };
   }
-  await updateOfflineBadge(getOfflineQueueBadgeCount(nextItems));
   const counts = countClipperQueueBuckets(nextItems);
   return { saved: true, remaining: counts.activeCount, deadLetterCount: counts.deadLetterCount };
 }

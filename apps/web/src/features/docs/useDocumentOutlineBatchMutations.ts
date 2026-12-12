@@ -5,6 +5,7 @@ import type {
   OutlineBatchOperation,
   OutlineNode,
 } from "@inkade/core";
+import { withOutlineBatchBaselines } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
@@ -79,6 +80,7 @@ export function useDocumentOutlineBatchMutations({
       };
       const currentNodes =
         queryClient.getQueryData<readonly OutlineNode[]>(inkadeQueryKeys.outlineNodes(resolvedDocId)) ?? [];
+      const baselineOperations = withOutlineBatchBaselines(operations, currentNodes);
       return executeOutlineBatchWithUnloadSupport({
         client,
         documentId: resolvedDocId,
@@ -92,7 +94,7 @@ export function useDocumentOutlineBatchMutations({
         executeOnlineBatch: () =>
           runDocOutlineBatch({
             execute: () =>
-              client.outlineNodes.batch({ documentId: resolvedDocId, operations: [...operations] }),
+              client.outlineNodes.batch({ documentId: resolvedDocId, operations: [...baselineOperations] }),
             applyNodesToCache: (nodes) =>
               queryClient.setQueryData(inkadeQueryKeys.outlineNodes(resolvedDocId), nodes),
             onPartialOrSuccessInvalidate: () =>

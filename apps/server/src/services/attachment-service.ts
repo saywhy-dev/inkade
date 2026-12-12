@@ -43,6 +43,13 @@ import {
 } from "../lib/internal-asset-urls.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
+import {
+  executeTransactionalOrphanCleanup,
+  isAttachmentReferencedByRecentReadableDocument,
+  renewAttachmentDraftLease,
+  type AttachmentOrphanGcContext,
+  type OrphanCleanupOutcome,
+} from "./attachment-orphan-gc.ts";
 import type { AuditService } from "./audit-service.ts";
 import {
   authorizePolymorphicEntity,
@@ -52,7 +59,6 @@ import {
   assertAdminPrincipal,
   assertNonEmptyWritePrincipal,
   assertScope,
-  buildEntityScopePushdown,
   getAllWorkspaceSpaces,
   hasScopeAccess,
   isUnrestrictedAdmin,
@@ -61,8 +67,13 @@ import {
 } from "./scope-guard.ts";
 
 const DEFAULT_MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+/**
+ * Default draft lease for an uploaded-but-not-yet-bound attachment. While the lease is live the
+ * orphan sweep can never reclaim the bytes, which closes the "upload 201 -> another tab runs
+ * cleanup -> commit binds a deleted attachment" window (P0-06).
+ */
+export const DEFAULT_ATTACHMENT_DRAFT_LEASE_MS = 30 * 60 * 1000;
 const EXTRACTED_TEXT_MAX_CHARS = 500_000;
-const UPLOADING_HALF_STATE_WINDOW_MS = 15 * 60 * 1000;
 const BINDABLE_ATTACHMENT_ENTITY_TYPES: ReadonlySet<EntityType> = new Set([
   "document",
   "task",
@@ -177,27 +188,6 @@ export async function purgeDocumentAttachmentFts(
     await deps.searchFtsRepo.deleteFtsByEntityKeyPrefix(`att:${attachmentId}:${entityId}`);
   }
 }
-const UPLOADING_HALF_STATE_MAX_DOCS = 16;
-
-function isTokenBoundaryChar(ch: string | undefined): boolean {
-  if (!ch) return true;
-  const code = ch.charCodeAt(0);
-  const isDigit = code >= 48 && code <= 57;
-  const isUpper = code >= 65 && code <= 90;
-  const isLower = code >= 97 && code <= 122;
-  return !isDigit && !isUpper && !isLower && ch !== "_" && ch !== "-";
-}
-
-function containsAttachmentIdToken(text: string, attachmentId: string): boolean {
-  let idx = text.indexOf(attachmentId);
-  while (idx !== -1) {
-    const before = idx > 0 ? text[idx - 1] : undefined;
-    const after = text[idx + attachmentId.length];
-    if (isTokenBoundaryChar(before) && isTokenBoundaryChar(after)) return true;
-    idx = text.indexOf(attachmentId, idx + attachmentId.length);
-  }
-  return false;
-}
 
 export interface AttachmentServiceDeps {
   readonly tx: TransactionRunner;
@@ -212,6 +202,10 @@ export interface AttachmentServiceDeps {
   readonly searchFtsRepo?: SearchFtsRepo | undefined;
   readonly blobStorageDir: string;
   readonly maxAttachmentBytes?: number | undefined;
+  /** Draft upload lease duration granted to every new upload (defaults to 30 minutes). */
+  readonly draftLeaseTtlMs?: number | undefined;
+  /** Injectable clock (ISO-8601 instant); production uses the wall clock. */
+  readonly now?: (() => string) | undefined;
   readonly allowDirectBlobUrl?: boolean | undefined;
   readonly sseHub?: SseHub | undefined;
   readonly auditService?: AuditService | undefined;
@@ -244,6 +238,7 @@ export interface AttachmentUploadSpec {
 export class AttachmentService {
   private readonly attachmentsRoot: string;
   private readonly maxBytes: number;
+  private readonly draftLeaseTtlMs: number;
 
   constructor(private readonly deps: AttachmentServiceDeps) {
     const resolvedBlobDir = resolve(deps.blobStorageDir);
@@ -252,6 +247,15 @@ export class AttachmentService {
         ? resolvedBlobDir
         : resolve(resolvedBlobDir, "attachments");
     this.maxBytes = deps.maxAttachmentBytes ?? DEFAULT_MAX_ATTACHMENT_BYTES;
+    this.draftLeaseTtlMs = deps.draftLeaseTtlMs ?? DEFAULT_ATTACHMENT_DRAFT_LEASE_MS;
+  }
+
+  private nowIso(): string {
+    return this.deps.now ? this.deps.now() : new Date().toISOString();
+  }
+
+  private draftLeaseExpiryIso(): string {
+    return new Date(Date.parse(this.nowIso()) + this.draftLeaseTtlMs).toISOString();
   }
 
   private resolveSafeBlobPath(storageKey: string): string {
@@ -415,6 +419,7 @@ export class AttachmentService {
           sha256: computedSha,
           storageKey,
           uploadedByActorKey: resolvePrincipalActorKey(principal),
+          draftLeaseExpiresAt: this.draftLeaseExpiryIso(),
         }),
       );
     } catch (err) {
@@ -585,9 +590,19 @@ export class AttachmentService {
     const existing = await this.deps.attachmentRepo.getAttachmentById(
       principal.workspaceId,
       attachmentId,
+      { includeDeleted: true },
     );
     if (!existing) {
-      throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
+      throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`, {
+        attachmentStatus: "missing",
+      });
+    }
+    if (existing.deletedAt !== null) {
+      throw new InkadeError(
+        "CONFLICT",
+        `Attachment "${attachmentId}" was reclaimed as an orphan and can no longer be bound`,
+        { attachmentStatus: "reclaimed", attachmentId },
+      );
     }
 
     // Prevent non-admin callers from stealing orphan, previously hidden, or unseen attachments.
@@ -737,9 +752,33 @@ export class AttachmentService {
     return [];
   }
 
+  /**
+   * Single authoritative orphan query for preview, byte estimation, and cleanup. It is admin-only:
+   * unbound attachments have no space/tag metadata of their own, so a scope-restricted admin must
+   * fail closed instead of guessing a visible range.
+   */
+  private async findAuthorizedOrphanCandidates(
+    principal: Principal,
+    nowIso: string,
+    attachmentIds?: readonly AttachmentId[],
+  ): Promise<readonly AttachmentRecord[]> {
+    const allSpaces = await getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId);
+    assertAdminPrincipal(principal, allSpaces);
+    return this.deps.attachmentRepo.findOrphanCandidates(
+      principal.workspaceId,
+      nowIso,
+      attachmentIds === undefined ? undefined : { attachmentIds },
+    );
+  }
+
   async listAttachments(
     principal: Principal,
-    options?: { readonly entityType?: EntityType | undefined; readonly entityId?: string | undefined },
+    options?: {
+      readonly entityType?: EntityType | undefined;
+      readonly entityId?: string | undefined;
+      /** Orphan preview: the same classification query the cleanup sweep uses, evaluated at the service clock. */
+      readonly orphanOnly?: boolean | undefined;
+    },
   ): Promise<readonly AttachmentRecord[]> {
     if (options?.entityType && options?.entityId) {
       const { allSpaces, spaceId, tags } = await this.authorizeEntity(
@@ -760,7 +799,9 @@ export class AttachmentService {
       );
     }
 
-    const items = await this.deps.attachmentRepo.listAttachments(principal.workspaceId);
+    const items = options?.orphanOnly
+      ? await this.findAuthorizedOrphanCandidates(principal, this.nowIso())
+      : await this.deps.attachmentRepo.listAttachments(principal.workspaceId);
     if (isUnrestrictedAdmin(principal)) {
       return items;
     }
@@ -784,53 +825,6 @@ export class AttachmentService {
     return visible;
   }
 
-  private async isReferencedByRecentReadableDocument(
-    principal: Principal,
-    attachmentId: AttachmentId,
-  ): Promise<boolean> {
-    const allSpaces = await getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId);
-    const pushdown = buildEntityScopePushdown(principal, allSpaces, "document");
-    if (pushdown.isEmpty) return false;
-
-    const cutoffMs = Date.now() - UPLOADING_HALF_STATE_WINDOW_MS;
-    const downloadUrl = buildAttachmentDownloadUrl(attachmentId);
-    const docs = await this.deps.documentRepo.listDocumentSummaries(principal.workspaceId, {
-      spaceIds: pushdown.filter.spaceIds,
-      allowedEntityTypes: pushdown.filter.allowedEntityTypes,
-      tagAllowlist: pushdown.filter.tagAllowlist,
-      allowedTrustTiers: pushdown.filter.allowedTrustTiers,
-      includeTrashed: false,
-      includeSystem: false,
-      limit: UPLOADING_HALF_STATE_MAX_DOCS,
-      offset: 0,
-    });
-
-    for (const summary of docs) {
-      if (summary.visibility === "system_hidden" || summary.trashedAt !== null) continue;
-      const createdMs = Date.parse(summary.createdAt);
-      if (!Number.isFinite(createdMs) || createdMs <= cutoffMs) continue;
-      if (
-        !hasScopeAccess(
-          principal.scope,
-          "read",
-          { entityType: "document", spaceId: summary.spaceId, tags: summary.tags },
-          allSpaces,
-        )
-      ) {
-        continue;
-      }
-      const fullDoc = await this.deps.documentRepo.getDocumentById(principal.workspaceId, summary.id);
-      if (!fullDoc || fullDoc.trashedAt !== null) continue;
-      if (
-        fullDoc.contentMarkdown.includes(downloadUrl) ||
-        containsAttachmentIdToken(fullDoc.contentMarkdown, attachmentId)
-      ) {
-        return true;
-      }
-    }
-    return false;
-  }
-
   async resolveDownloadBlob(
     principal: Principal,
     attachmentId: AttachmentId,
@@ -840,7 +834,11 @@ export class AttachmentService {
       attachment = await this.getAttachment(principal, attachmentId);
     } catch (err) {
       if (isInkadeError(err) && err.code === "NOT_FOUND") {
-        const uploading = await this.isReferencedByRecentReadableDocument(principal, attachmentId);
+        const uploading = await isAttachmentReferencedByRecentReadableDocument(
+          this.deps,
+          principal,
+          attachmentId,
+        );
         if (uploading) {
           throw new InkadeError(
             "NOT_FOUND",
@@ -919,37 +917,33 @@ export class AttachmentService {
     }
   }
 
-  async cleanupOrphans(principal: Principal): Promise<{
-    readonly deletedCount: number;
-    readonly freedBytes: number;
-    readonly deletedIds: readonly AttachmentId[];
-  }> {
-    const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spaceRepo,
-      principal.workspaceId,
-    );
-    assertAdminPrincipal(principal, allSpaces);
-    const orphans = await this.deps.attachmentRepo.findOrphanAttachments(
-      principal.workspaceId,
-    );
-    const deletedIds: AttachmentId[] = [];
-    let freedBytes = 0;
-
-    for (const att of orphans) {
-      const blobPath = this.resolveSafeBlobPath(att.storageKey);
-      await rm(blobPath, { force: true }).catch((err) => {
-        console.warn("Orphan blob removal failed:", att.id, err);
-      });
-      await this.deps.searchFtsRepo?.deleteFtsByEntityKeyPrefix(`att:${att.id}:`);
-      await this.deps.attachmentRepo.deleteAttachment(principal.workspaceId, att.id);
-      deletedIds.push(att.id);
-      freedBytes += att.byteSize;
-    }
-
+  private buildOrphanGcContext(): AttachmentOrphanGcContext {
     return {
-      deletedCount: deletedIds.length,
-      freedBytes,
-      deletedIds,
+      tx: this.deps.tx,
+      attachmentRepo: this.deps.attachmentRepo,
+      searchFtsRepo: this.deps.searchFtsRepo,
+      nowIso: () => this.nowIso(),
+      draftLeaseExpiryIso: () => this.draftLeaseExpiryIso(),
+      isUnrestrictedAdmin,
+      resolvePrincipalActorKey,
+      assertNonEmptyWritePrincipal,
+      findAuthorizedOrphanCandidates: (principal, nowIso, attachmentIds) =>
+        this.findAuthorizedOrphanCandidates(principal, nowIso, attachmentIds),
+      deleteBlobsByStorageKeys: (keys) => this.deleteBlobsByStorageKeys(keys),
     };
+  }
+
+  async renewDraftLease(
+    principal: Principal,
+    attachmentId: AttachmentId,
+  ): Promise<AttachmentRecord> {
+    return renewAttachmentDraftLease(this.buildOrphanGcContext(), principal, attachmentId);
+  }
+
+  async cleanupOrphans(
+    principal: Principal,
+    attachmentIds?: readonly AttachmentId[],
+  ): Promise<OrphanCleanupOutcome> {
+    return executeTransactionalOrphanCleanup(this.buildOrphanGcContext(), principal, attachmentIds);
   }
 }

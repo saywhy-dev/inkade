@@ -23,8 +23,10 @@ export type DomainMigrationResult =
 export interface AccountSwitchGuardResult {
   readonly blocked: boolean;
   readonly pendingCount: number;
+  readonly conflictCount: number;
   readonly deadLetterCount: number;
   readonly pendingBlobCount: number;
+  readonly mergeReviewCount: number;
 }
 
 /**
@@ -72,24 +74,42 @@ export function detectDomainMigration(
 
 /**
  * Checks whether switching accounts/instances must be guarded due to unsynced local work.
+ *
+ * Every bucket that a sign-out purge would destroy is counted: queued/in-flight/blocked
+ * mutations, unresolved conflicts, dead letters, un-uploaded attachment drafts, and unresolved
+ * auto-merge reviews (each still holds both document bodies). Dismissed merge reviews are not risk.
  */
 export async function checkAccountSwitchGuard(
   outbox: LocalOutboxStore,
 ): Promise<AccountSwitchGuardResult> {
-  const [mutations, deadLetters, blobs] = await Promise.all([
+  const [mutations, deadLetters, blobSummaries, mergeReviews] = await Promise.all([
     outbox.listMutations(),
     outbox.listDeadLetters(),
-    outbox.listPendingBlobs(),
+    outbox.listPendingBlobSummaries(),
+    outbox.listMergeReviewSummaries(),
   ]);
-  const pendingCount = mutations.length;
+  let pendingCount = 0;
+  let conflictCount = 0;
+  for (const mutation of mutations) {
+    if (mutation.status === "conflict") conflictCount += 1;
+    else pendingCount += 1;
+  }
   const deadLetterCount = deadLetters.length;
-  const pendingBlobCount = blobs.filter(
+  const pendingBlobCount = blobSummaries.filter(
     (blob) => blob.status === "pending_upload" || blob.status === "uploading",
   ).length;
+  const mergeReviewCount = mergeReviews.filter((review) => !review.dismissed).length;
   return {
-    blocked: pendingCount > 0 || deadLetterCount > 0 || pendingBlobCount > 0,
+    blocked:
+      pendingCount > 0 ||
+      conflictCount > 0 ||
+      deadLetterCount > 0 ||
+      pendingBlobCount > 0 ||
+      mergeReviewCount > 0,
     pendingCount,
+    conflictCount,
     deadLetterCount,
     pendingBlobCount,
+    mergeReviewCount,
   };
 }

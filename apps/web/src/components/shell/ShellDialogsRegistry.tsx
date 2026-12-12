@@ -22,6 +22,7 @@ import type React from "react";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { useAppNavigation } from "../../features/shell/navigation.ts";
+import { SessionExitGuardHost } from "../../features/sync/SessionExitGuardHost.tsx";
 import { useThemePreference } from "../../features/shell/preferences-store.ts";
 import { SidePeekDrawer } from "../../features/shell/SidePeekDrawer.tsx";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
@@ -172,6 +173,7 @@ export function ShellDialogsRegistry({ unsavedBlocker }: ShellDialogsRegistryPro
 
   return (
     <>
+      <SessionExitGuardHost />
       <LazyDialogGate open={commandOpen}>
         <LazyGlobalCommandPalette effectiveTheme={effectiveTheme} onNewDocument={() => navigation.openNewDocument?.()} onOpenAskDrawer={handleOpenAskDrawer} onOpenChange={setCommandOpen} onQuickCapture={() => openQuickCapture()} onToggleTheme={toggleLightDark} open={commandOpen} />
       </LazyDialogGate>

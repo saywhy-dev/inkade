@@ -5,8 +5,18 @@ import {
   resolveAllowedSpaceIds, resolveDocumentDisplayTitle, serializeMarkdownWithFrontmatter,
   stripMarkdownSpeakerNotes, type DocxExportMediaAsset, type DocumentId, type DocumentRecord,
   type OutlineNode, type PropertyFieldDefinition, type Space, type SpaceId,
+  INKADE_WORKSPACE_ATTACHMENT_MANIFEST_VERSION,
+  INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
+  type WorkspaceAttachmentBinding,
+  type WorkspaceAttachmentEntry,
+  type WorkspaceAttachmentManifest,
+  type WorkspaceAttachmentMissingReason,
+  type WorkspaceAttachmentSource,
+  type WorkspaceMissingAttachment,
 } from "@inkade/core";
-import type { DocumentRepo, EntityPropertyRepo, OutlineRepo, SpaceRepo } from "@inkade/db";
+import type {
+  AttachmentRepo, DocumentRepo, EntityAttachmentRepo, EntityPropertyRepo, OutlineRepo, SpaceRepo,
+} from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
 import { extractAttachmentDownloadRefsFromMarkdown } from "../lib/internal-asset-urls.ts";
 import type { ExtractedAttachmentUrlRef } from "../lib/internal-asset-urls.ts";
@@ -119,6 +129,37 @@ function buildAuthorizedSpaceManifest(
     }));
 }
 
+interface PlannedAttachmentCandidate {
+  readonly attachmentId: string;
+  readonly source: WorkspaceAttachmentSource;
+  readonly role?: string | undefined;
+  readonly assetKind?: string | undefined;
+}
+
+/** A failed authorized attachment is classified for the manifest without leaking unauthorized ones. */
+function classifyAttachmentFailure(err: unknown): WorkspaceAttachmentMissingReason {
+  const message = err instanceof Error ? err.message : String(err);
+  if (/SHA-256/i.test(message)) return "hash_mismatch";
+  if (/missing on disk/i.test(message)) return "missing_file";
+  return "read_error";
+}
+
+function bindingKey(
+  attachmentId: string,
+  binding: WorkspaceAttachmentBinding,
+): string {
+  return `${attachmentId}\u0000${binding.documentPath}\u0000${binding.documentId}\u0000${binding.source}\u0000${binding.role ?? ""}\u0000${binding.assetKind ?? ""}`;
+}
+
+export interface WorkspaceZipExportResult {
+  readonly filename: string;
+  readonly bytes: Uint8Array;
+  readonly completeness: WorkspaceAttachmentManifest["completeness"];
+  readonly attachmentsCount: number;
+  readonly missingAttachmentsCount: number;
+  readonly documentCount: number;
+}
+
 export class ExportService {
   constructor(
     private readonly documentRepo: DocumentRepo,
@@ -126,6 +167,8 @@ export class ExportService {
     private readonly spaceRepo: SpaceRepo,
     private readonly entityPropertyRepo: EntityPropertyRepo,
     private readonly documentService: DocumentService,
+    private readonly entityAttachmentRepo: EntityAttachmentRepo,
+    private readonly attachmentRepo: AttachmentRepo,
     private readonly auditService?: AuditService,
     private readonly attachmentService?: AttachmentService,
   ) {}
@@ -262,7 +305,7 @@ export class ExportService {
   async exportWorkspaceZip(
     principal: Principal,
     ctx?: ExecutionContext,
-  ): Promise<{ readonly filename: string; readonly bytes: Uint8Array }> {
+  ): Promise<WorkspaceZipExportResult> {
     const { allSpaces, documents: authorizedSummaries } = await listAuthorizedSummaries(
       {
         documentRepo: this.documentRepo,
@@ -285,8 +328,10 @@ export class ExportService {
     const exportedSpaceIds = new Set<SpaceId>();
     const plannedDocs: Array<{
       readonly candidatePath: string;
+      readonly documentId: DocumentId;
       readonly content: string;
       readonly refs: readonly ExtractedAttachmentUrlRef[];
+      readonly candidates: readonly PlannedAttachmentCandidate[];
     }> = [];
     let exportedCount = 0;
 
@@ -313,32 +358,106 @@ export class ExportService {
         outlineNodes,
         schemaBySpaceId.get(doc.spaceId) ?? [],
       );
-      plannedDocs.push({
-        candidatePath,
-        content,
-        refs: extractAttachmentDownloadRefsFromMarkdown(content),
-      });
+      const refs = extractAttachmentDownloadRefsFromMarkdown(content);
+      const candidates: PlannedAttachmentCandidate[] = refs.map((ref) => ({
+        attachmentId: ref.attachmentId,
+        source: "markdown_ref",
+      }));
+
+      const documentBindings = await this.entityAttachmentRepo.listBindingsForEntity(
+        principal.workspaceId,
+        { entityType: "document", entityId: doc.id },
+      );
+      for (const binding of documentBindings) {
+        candidates.push({
+          attachmentId: binding.attachmentId,
+          source: "entity_attachment",
+          role: binding.role,
+        });
+      }
+      for (const node of outlineNodes) {
+        const nodeBindings = await this.entityAttachmentRepo.listBindingsForEntity(
+          principal.workspaceId,
+          { entityType: "outline_node", entityId: node.id },
+        );
+        for (const binding of nodeBindings) {
+          candidates.push({
+            attachmentId: binding.attachmentId,
+            source: "entity_attachment",
+            role: binding.role,
+          });
+        }
+      }
+
+      const companionAsset = await this.attachmentRepo.getDocumentAssetByDocumentId(
+        principal.workspaceId,
+        doc.id,
+      );
+      if (companionAsset) {
+        candidates.push({
+          attachmentId: companionAsset.attachmentId,
+          source: "document_asset",
+          assetKind: companionAsset.assetKind,
+        });
+      }
+
+      plannedDocs.push({ candidatePath, documentId: doc.id, content, refs, candidates });
+    }
+
+    const bindingsByAttachmentId = new Map<string, WorkspaceAttachmentBinding[]>();
+    const seenBindingKeys = new Set<string>();
+    for (const planned of plannedDocs) {
+      for (const candidate of planned.candidates) {
+        const binding: WorkspaceAttachmentBinding = {
+          documentPath: planned.candidatePath,
+          documentId: planned.documentId,
+          source: candidate.source,
+          ...(candidate.role ? { role: candidate.role } : {}),
+          ...(candidate.assetKind ? { assetKind: candidate.assetKind } : {}),
+        };
+        const key = bindingKey(candidate.attachmentId, binding);
+        if (seenBindingKeys.has(key)) continue;
+        seenBindingKeys.add(key);
+        const bindings = bindingsByAttachmentId.get(candidate.attachmentId) ?? [];
+        bindings.push(binding);
+        bindingsByAttachmentId.set(candidate.attachmentId, bindings);
+      }
     }
 
     const entryByAttachmentId = new Map<string, string>();
+    const manifestAttachments: WorkspaceAttachmentEntry[] = [];
+    const missingAttachments: WorkspaceMissingAttachment[] = [];
     if (this.attachmentService) {
-      const seenAttachmentIds = new Set<string>();
-      for (const planned of plannedDocs) {
-        for (const ref of planned.refs) {
-          if (seenAttachmentIds.has(ref.attachmentId)) continue;
-          seenAttachmentIds.add(ref.attachmentId);
-          try {
-            const { attachment, bytes } = await this.attachmentService.downloadAttachment(
-              principal,
-              asAttachmentId(ref.attachmentId),
-            );
-            const entryPath = attachmentEntryPath(attachment.id, attachment.filename);
-            entryByAttachmentId.set(attachment.id, entryPath);
-            files[entryPath] = bytes;
-          } catch {
-            // intentional-fallback: referenced media outside the caller's scope, already deleted,
-            // or missing on disk is omitted; the document itself still exports fail-closed.
-          }
+      for (const [attachmentId, bindings] of bindingsByAttachmentId) {
+        // Fail-closed authorization gate: an out-of-scope id is never packaged, never hashed
+        // into the inventory, and never exposed through a path/filename in the manifest.
+        try {
+          await this.attachmentService.getAttachment(principal, asAttachmentId(attachmentId));
+        } catch {
+          continue;
+        }
+        try {
+          const { attachment, bytes } = await this.attachmentService.downloadAttachment(
+            principal,
+            asAttachmentId(attachmentId),
+          );
+          const entryPath = attachmentEntryPath(attachment.id, attachment.filename);
+          files[entryPath] = bytes;
+          entryByAttachmentId.set(attachment.id, entryPath);
+          manifestAttachments.push({
+            attachmentId: attachment.id,
+            entryPath,
+            filename: attachment.filename,
+            mimeType: attachment.mimeType,
+            byteSize: attachment.byteSize,
+            sha256: attachment.sha256,
+            bindings,
+          });
+        } catch (err) {
+          missingAttachments.push({
+            attachmentId,
+            reason: classifyAttachmentFailure(err),
+          });
         }
       }
     }
@@ -363,6 +482,16 @@ export class ExportService {
       files["_inkade/spaces.json"] = encoder.encode(JSON.stringify(spaceManifest, null, 2));
     }
 
+    const attachmentManifest: WorkspaceAttachmentManifest = {
+      version: INKADE_WORKSPACE_ATTACHMENT_MANIFEST_VERSION,
+      completeness: missingAttachments.length === 0 ? "complete" : "partial",
+      attachments: manifestAttachments,
+      missingAttachments,
+    };
+    files[INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH] = encoder.encode(
+      JSON.stringify(attachmentManifest, null, 2),
+    );
+
     const zipBytes = zipSync(files);
     const dateStamp = formatUtcIsoDate(new Date());
     await this.recordExportAuditSafe(
@@ -373,13 +502,17 @@ export class ExportService {
         spaceId: null,
         documentId: null,
         irreversibleReason: "Exported ZIP archive leaves server control",
-        summary: `Exported ${exportedCount} documents to ZIP archive`,
+        summary: `Exported ${exportedCount} documents and ${manifestAttachments.length} attachments to ZIP archive (${attachmentManifest.completeness})`,
       },
       ctx,
     );
     return {
       filename: `inkade-export-${dateStamp}.zip`,
       bytes: zipBytes,
+      completeness: attachmentManifest.completeness,
+      attachmentsCount: manifestAttachments.length,
+      missingAttachmentsCount: missingAttachments.length,
+      documentCount: exportedCount,
     };
   }
 }

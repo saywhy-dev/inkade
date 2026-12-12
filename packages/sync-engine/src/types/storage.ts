@@ -2,6 +2,8 @@ import type {
   AttachmentId,
   DocumentId,
   EntityCommentId,
+  OutlineBatchConflict,
+  OutlineNodeId,
   SpaceId,
   SyncChecksumBucket,
   SyncEntityType,
@@ -82,6 +84,8 @@ export interface SyncConflictDetail {
   readonly baseVersion: number;
   readonly reason: string;
   readonly detectedAt: string;
+  readonly nodeId?: OutlineNodeId | undefined;
+  readonly outline?: OutlineBatchConflict | undefined;
 }
 
 export interface OutboxMutationRecord {

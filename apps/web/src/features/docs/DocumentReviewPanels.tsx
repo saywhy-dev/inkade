@@ -75,7 +75,7 @@ function DocumentConflictBanner({
   if (!conflict.active || !conflict.serverDoc || !conflict.diff) return null;
 
   return (
-    <div className="overflow-hidden rounded-lg border border-warning/45 bg-card">
+    <div className="overflow-hidden rounded-lg border border-warning/45 bg-card" data-testid="document-conflict-banner">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-warning/25 bg-warning/10 px-4 py-3">
         <div className="flex items-center gap-2 text-xs text-warning-text">
           <AlertTriangleIcon className="size-4 shrink-0" />

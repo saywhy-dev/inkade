@@ -141,6 +141,7 @@ export async function settleConflictInTx(
   nowIso: string,
 ): Promise<void> {
   const conflictInfo = result.conflict;
+  const outlineConflict = mutation.op.kind === "outline.batch" ? conflictInfo?.outline : undefined;
   const targetEntityId =
     mutation.op.kind === "document.update_content"
       ? mutation.op.entityId
@@ -157,6 +158,7 @@ export async function settleConflictInTx(
   );
 
   let localContentMarkdown =
+    outlineConflict?.localContentMarkdown ??
     conflictInfo?.localMarkdown ??
     (mutation.op.kind === "document.update_content"
       ? (mutation.op.contentMarkdown ?? mutation.sentContentSnapshot ?? "")
@@ -194,7 +196,8 @@ export async function settleConflictInTx(
     conflictInfo?.baseVersion ??
     (mutation.op.kind === "document.update_content" ? mutation.op.baseVersion : 0);
   const serverVersion = conflictInfo?.serverVersion ?? baseVersion;
-  const serverContentMarkdown = conflictInfo?.serverMarkdown ?? "";
+  const serverContentMarkdown =
+    outlineConflict?.serverContentMarkdown ?? conflictInfo?.serverMarkdown ?? "";
 
   await tx.putMutation({
     ...mutation,
@@ -208,6 +211,9 @@ export async function settleConflictInTx(
       baseVersion,
       reason: conflictInfo?.reason ?? "conflict",
       detectedAt: nowIso,
+      ...(outlineConflict
+        ? { nodeId: outlineConflict.nodeId, outline: outlineConflict }
+        : {}),
     },
     updatedAt: nowIso,
   });

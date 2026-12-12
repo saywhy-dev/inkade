@@ -182,6 +182,23 @@ function TasksBoardContentSection({
   );
 }
 
+function TasksPartialScanState({ state }: { readonly state: TasksWorkspaceState }): React.ReactElement {
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto pb-6">
+      <Empty className="rounded-xl border border-dashed py-12">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <CheckSquareIcon />
+          </EmptyMedia>
+          <EmptyTitle>{state.t("tasks.partialScanTitle")}</EmptyTitle>
+          <EmptyDescription>{state.t("tasks.partialScanDesc")}</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+      <TasksPaginationFooter className="mt-3 pt-3" state={state} />
+    </div>
+  );
+}
+
 export function TasksWorkspaceContent({
   state,
   scrollToTaskIdRef,
@@ -201,6 +218,9 @@ export function TasksWorkspaceContent({
   }
 
   if (state.viewMode === "agenda") {
+    if (state.filteredTasks.length === 0 && state.isTasksPartiallyScanned) {
+      return <TasksPartialScanState state={state} />;
+    }
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-3 lg:overflow-hidden">
         <TasksAgendaView
@@ -221,6 +241,10 @@ export function TasksWorkspaceContent({
         />
       </div>
     );
+  }
+
+  if (state.filteredTasks.length === 0 && state.isTasksPartiallyScanned) {
+    return <TasksPartialScanState state={state} />;
   }
 
   if (state.filteredTasks.length === 0) {

@@ -1,4 +1,4 @@
-import { asSpaceId, type EntityRef, type SpaceId } from "@inkade/core";
+import { asSpaceId, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import { useInkadeClient, useOptionalSyncEngine } from "@inkade/sdk/react";
@@ -10,7 +10,6 @@ import { clearQuickCaptureDraft } from "../../features/capture/quick-capture-sto
 import type { useAppNavigation } from "../../features/shell/navigation.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import {
-  bindQuickCaptureAttachments,
   formatAttachmentMarkdownLink,
   isImageAttachment,
   isPdfAttachment,
@@ -18,6 +17,28 @@ import {
   type QuickCaptureFormValues,
   type ReadyComposerAttachment,
 } from "./quick-capture-types.ts";
+import { useAttachmentBindingRecovery } from "./use-attachment-binding-recovery.ts";
+
+function withReuploadedAttachment(
+  prev: readonly PendingComposerAttachment[],
+  localId: string,
+  uploaded: ReadyComposerAttachment,
+): readonly PendingComposerAttachment[] {
+  return prev.map((item) =>
+    item.localId === localId
+      ? {
+          ...item,
+          attachmentId: uploaded.attachmentId,
+          filename: uploaded.filename,
+          mimeType: uploaded.mimeType,
+          byteSize: uploaded.byteSize,
+          downloadUrl: uploaded.downloadUrl,
+          status: "ready" as const,
+          errorMessage: undefined,
+        }
+      : item,
+  );
+}
 
 export interface UseQuickCaptureAttachmentsParams {
   readonly getValues: () => QuickCaptureFormValues;
@@ -218,6 +239,27 @@ export function useQuickCaptureAttachments(params: UseQuickCaptureAttachmentsPar
 
   const { uploadFiles, handleComposerUploadFile } = useAttachmentUploadHandlers({ fileMapRef, seqRef, updateItems });
 
+  const binding = useAttachmentBindingRecovery({
+    client,
+    syncEngine: syncCtx?.engine ?? null,
+    replicaStore: syncCtx?.replicaStore ?? null,
+    queryClient,
+    getReadyAttachments: () => itemsRef.current.map(toReadyAttachment).filter((item): item is ReadyComposerAttachment => item !== null),
+    getOriginalFile: (localId) => fileMapRef.current.get(localId) ?? null,
+    onItemReuploaded: (localId, uploaded) =>
+      updateItems((prev) => withReuploadedAttachment(prev, localId, uploaded)),
+    onMissingOriginals: (localIds) => {
+      const missing = new Set(localIds);
+      fileMapRef.current = new Map([...fileMapRef.current].filter(([localId]) => !missing.has(localId)));
+      updateItems((prev) => prev.filter((item) => !missing.has(item.localId)));
+    },
+    onRecovered: () => {
+      clearQuickCaptureDraft();
+      clearAttachments();
+      params.onClose();
+    },
+  });
+
   const removeAttachment = useCallback((localId: string): void => {
     fileMapRef.current.delete(localId);
     updateItems((prev) => prev.filter((item) => item.localId !== localId));
@@ -238,31 +280,13 @@ export function useQuickCaptureAttachments(params: UseQuickCaptureAttachmentsPar
     fileMapRef.current.clear();
     itemsRef.current = [];
     setItems([]);
-  }, []);
+    binding.clearRecovery();
+  }, [binding]);
 
   const getReadyAttachments = useCallback(
     (): readonly ReadyComposerAttachment[] =>
       itemsRef.current.map(toReadyAttachment).filter((item): item is ReadyComposerAttachment => item !== null),
     [],
-  );
-
-  const bindReadyAttachments = useCallback(
-    async (
-      target: EntityRef,
-      readyAttachments?: readonly ReadyComposerAttachment[],
-      spaceId?: SpaceId,
-    ): Promise<void> => {
-      const list = readyAttachments ?? getReadyAttachments();
-      if (list.length === 0) return;
-      const failures = await bindQuickCaptureAttachments(client, target, list, {
-        syncEngine: syncCtx?.engine,
-        replicaStore: syncCtx?.replicaStore,
-        queryClient,
-        spaceId,
-      });
-      if (failures > 0) inkadeNotifier.error(t("dialogs.imageUploadFailed"));
-    },
-    [client, getReadyAttachments, queryClient, syncCtx?.engine, syncCtx?.replicaStore, t],
   );
 
   const uploading = useMemo(() => items.some((item) => item.status === "uploading"), [items]);
@@ -290,13 +314,13 @@ export function useQuickCaptureAttachments(params: UseQuickCaptureAttachmentsPar
     uploading,
     singlePdfCandidate,
     importingPdf,
+    ...binding,
     uploadFiles,
     handleComposerUploadFile,
     removeAttachment,
     insertAttachmentInline,
     clearAttachments,
     getReadyAttachments,
-    bindReadyAttachments,
     importSinglePdfAsStudy,
   };
 }

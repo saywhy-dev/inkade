@@ -1,5 +1,6 @@
 import type { AuditBatchId, BatchRollbackConflict, EntityCommentId } from "@inkade/core";
-import { useState } from "react";
+import type React from "react";
+import { useCallback, useRef, useState } from "react";
 import type { DocumentConflictState } from "./useDocumentDetailMutations.ts";
 
 export function useDocumentReviewState() {
@@ -11,7 +12,23 @@ export function useDocumentReviewState() {
     readonly conflicts: readonly BatchRollbackConflict[];
   } | null>(null);
   const [quietSessionDocKey, setQuietSessionDocKey] = useState<string | null>(null);
-  const [conflict, setConflict] = useState<DocumentConflictState | null>(null);
+  const [conflict, setConflictState] = useState<DocumentConflictState | null>(null);
+  const conflictRef = useRef<DocumentConflictState | null>(null);
+  const setConflict = useCallback<React.Dispatch<React.SetStateAction<DocumentConflictState | null>>>(
+    (next) => {
+      if (typeof next !== "function") {
+        conflictRef.current = next;
+        setConflictState(next);
+        return;
+      }
+      setConflictState((prev) => {
+        const resolved = next(prev);
+        conflictRef.current = resolved;
+        return resolved;
+      });
+    },
+    [],
+  );
 
   return {
     showAgentDiff,
@@ -25,6 +42,7 @@ export function useDocumentReviewState() {
     quietSessionDocKey,
     setQuietSessionDocKey,
     conflict,
+    conflictRef,
     setConflict,
   };
 }

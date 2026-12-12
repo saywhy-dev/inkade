@@ -1,7 +1,8 @@
-import type { ProjectRecord, TaskRecord, WorkflowStateRecord } from "@inkade/core";
+import type { ProjectWithTaskStats, TaskRecord, WorkflowStateRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  useInkadeTasks,
+  DEFAULT_INFINITE_TASKS_PAGE_SIZE,
+  useInfiniteInkadeTasks,
   useInkadeWorkflowStates,
   useLocalFirstTaskMutations,
 } from "@inkade/sdk/react";
@@ -19,7 +20,7 @@ import { getTodayDailyDate } from "../shell/dates.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 
 export interface ProjectTasksSectionProps {
-  readonly project: ProjectRecord;
+  readonly project: ProjectWithTaskStats;
   readonly readonly: boolean;
 }
 
@@ -83,7 +84,10 @@ export function ProjectTasksSection({
 }: ProjectTasksSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const router = useRouter({ warn: false }) as AnyRouter | null;
-  const tasksQuery = useInkadeTasks({ projectId: project.id, includeCompleted: true, limit: 100 });
+  const tasksQuery = useInfiniteInkadeTasks(
+    { projectId: project.id, includeCompleted: true },
+    { pageSize: DEFAULT_INFINITE_TASKS_PAGE_SIZE, keepPreviousData: false },
+  );
   const workflowQuery = useInkadeWorkflowStates();
   const taskMutations = useLocalFirstTaskMutations();
   const [quickTitle, setQuickTitle] = useState("");
@@ -91,10 +95,6 @@ export function ProjectTasksSection({
   const stateById = useMemo(
     () => new Map<string, WorkflowStateRecord>((workflowQuery.data ?? []).map((s) => [s.id, s])),
     [workflowQuery.data],
-  );
-  const tasks = useMemo(
-    () => (tasksQuery.data ?? []).filter((item) => item.trashedAt === null),
-    [tasksQuery.data],
   );
 
   const handleQuickAdd = async (event: React.FormEvent): Promise<void> => {
@@ -124,12 +124,18 @@ export function ProjectTasksSection({
       .catch((err) => inkadeNotifier.error(t("tasks.toggleFailed"), err));
   };
 
+  const stats = project.taskStats;
   return (
     <section className="flex flex-col gap-3 rounded-xl border border-border/70 bg-card p-4" data-testid="project-tasks-section">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-sm font-semibold text-foreground">{t("projects.tasksSectionTitle")}</h2>
-          <span className="font-mono text-xs text-muted-foreground tabular-nums">{tasks.length}</span>
+          <span className="font-mono text-xs text-muted-foreground tabular-nums" data-testid="project-tasks-authoritative-count">
+            {t("projects.tasksCount", { completed: stats.completedTaskCount, total: stats.totalTaskCount })}
+          </span>
+          <span className="font-mono text-[11px] text-muted-foreground tabular-nums" data-testid="project-tasks-loaded-count">
+            {t("projects.tasksLoadedCount", { loaded: tasksQuery.tasks.length, total: stats.totalTaskCount })}
+          </span>
         </div>
         {router ? (
           <Button onClick={() => void router.navigate({ to: "/tasks", search: { project: project.id } })} size="xs" type="button" variant="ghost">
@@ -149,17 +155,34 @@ export function ProjectTasksSection({
         </form>
       ) : null}
 
-      {tasks.length === 0 ? (
+      {tasksQuery.isPending ? (
+        <p className="rounded-lg border border-dashed border-border/70 px-3 py-4 text-center text-xs text-muted-foreground">
+          {t("common.loading")}
+        </p>
+      ) : tasksQuery.tasks.length === 0 ? (
         <p className="rounded-lg border border-dashed border-border/70 px-3 py-4 text-center text-xs text-muted-foreground">
           {t("tasks.emptyTitle")}
         </p>
       ) : (
         <div className="flex flex-col gap-1.5">
-          {tasks.map((task) => (
+          {tasksQuery.tasks.map((task) => (
             <ProjectTaskRow key={task.id} onToggle={handleToggle} readonly={readonly} task={task} workflowState={stateById.get(task.statusId)} />
           ))}
         </div>
       )}
+
+      {tasksQuery.hasNextPage ? (
+        <Button
+          data-testid="project-tasks-load-more"
+          loading={tasksQuery.isFetchingNextPage}
+          onClick={() => void tasksQuery.fetchNextPage()}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          {t("projects.tasksLoadMore")}
+        </Button>
+      ) : null}
     </section>
   );
 }

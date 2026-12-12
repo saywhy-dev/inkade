@@ -826,14 +826,41 @@ test.describe("Pre-Release Offline Chaos: SW Prewarm, Cold Unvisited Routes, Fla
         await route.continue();
       });
 
+      // Keep sync push blocked while bringing the browser back online to load the lazy
+      // AccountSettings chunk so the pending outbox is deterministically still unsynced when
+      // clicking Sign Out: P0-01 MUST intercept destructive sign-out via SessionExitGuardDialog.
+      await page.route("**/api/v1/sync/push", async (route) => {
+        await route.abort("internetdisconnected");
+      });
       await context.setOffline(false);
       await page.goto("/settings/account", { waitUntil: "domcontentloaded" });
       const signOutBtn = page.getByRole("button", { name: /退出登录|Sign out/i }).first();
       await expect(signOutBtn).toBeVisible({ timeout: 15_000 });
-      signedOut = true;
       await signOutBtn.click();
 
-      // Behavior lock: signing out MUST clear auth token AND wipe every replica + outbox IDB row
+      const guardDialog = page.locator('[data-testid="session-exit-guard-dialog"]');
+      await expect(guardDialog).toBeVisible({ timeout: 10_000 });
+      const discardBtn = page.locator('[data-testid="session-exit-guard-discard"]');
+      await expect(discardBtn).toBeDisabled();
+
+      // Canceling the guard MUST keep token, replica, and unsynced outbox completely intact.
+      await page.locator('[data-testid="session-exit-guard-cancel"]').click();
+      await expect(guardDialog).toBeHidden({ timeout: 10_000 });
+      const afterCancel = await countSyncIdbRows();
+      expect(afterCancel.outboxRows).toBeGreaterThanOrEqual(1);
+      expect(
+        await page.evaluate(() => window.localStorage.getItem("inkade:auth-token")),
+      ).toBe(tokenA.rawToken);
+
+      // Re-open guard, explicitly confirm discard, and verify full cross-account purge.
+      await signOutBtn.click();
+      await expect(guardDialog).toBeVisible({ timeout: 10_000 });
+      await page.locator('[data-testid="session-exit-guard-discard-toggle"]').click();
+      await expect(discardBtn).toBeEnabled({ timeout: 5_000 });
+      signedOut = true;
+      await discardBtn.click();
+
+      // Behavior lock: confirmed sign-out MUST clear auth token AND wipe every replica + outbox IDB row
       await expect
         .poll(
           async () => {

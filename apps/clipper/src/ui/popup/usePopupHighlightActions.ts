@@ -17,7 +17,9 @@ export function usePopupHighlightActions(options: {
   const { discardDraft, scheduleAutoCloseIfEnabled } = options;
   const { t } = useInkadeTranslation();
   const settings = useClipperSettingsStore((s) => s.settings);
-  const setOfflineCount = useClipperSettingsStore((s) => s.setOfflineCount);
+  const applyOfflineQueueSnapshotAck = useClipperSettingsStore(
+    (s) => s.applyOfflineQueueSnapshotAck,
+  );
   const patch = usePopupStore((s) => s.patch);
 
   const handleSyncHighlight = useCallback(async () => {
@@ -55,6 +57,7 @@ export function usePopupHighlightActions(options: {
           readonly queued?: boolean;
           readonly message?: string;
           readonly error?: string;
+          readonly snapshot?: unknown;
         },
         Awaited<ReturnType<typeof syncHighlightToInkade>>
       >({
@@ -62,7 +65,8 @@ export function usePopupHighlightActions(options: {
         fallbackError: t("common.unknownError"),
         onBgSuccess: (res) => {
           if (res.queued) {
-            setOfflineCount((c) => c + 1);
+            // Project the background's authoritative snapshot; never add one by hand.
+            applyOfflineQueueSnapshotAck(res.snapshot);
             patch({
               status: statusSuccess(
                 res.message || t("clipper.clipQueuedOffline", { title: payload.title }),
@@ -117,7 +121,14 @@ export function usePopupHighlightActions(options: {
     } finally {
       patch({ submittingHighlight: false });
     }
-  }, [discardDraft, patch, scheduleAutoCloseIfEnabled, setOfflineCount, settings, t]);
+  }, [
+    applyOfflineQueueSnapshotAck,
+    discardDraft,
+    patch,
+    scheduleAutoCloseIfEnabled,
+    settings,
+    t,
+  ]);
 
   const handleClipSelectionOnly = useCallback(async () => {
     const state = usePopupStore.getState();
@@ -137,6 +148,7 @@ export function usePopupHighlightActions(options: {
           readonly queued?: boolean;
           readonly message?: string;
           readonly error?: string;
+          readonly snapshot?: unknown;
         },
         Awaited<ReturnType<typeof syncSelectionClipToInkade>>
       >({
@@ -151,7 +163,7 @@ export function usePopupHighlightActions(options: {
         },
         fallbackError: t("common.unknownError"),
         onBgSuccess: (res) => {
-          if (res.queued) setOfflineCount((c) => c + 1);
+          if (res.queued) applyOfflineQueueSnapshotAck(res.snapshot);
           patch({
             status: statusSuccess(
               res.message || t("clipper.clipSuccess", { title: targetTitle, images: 0 }),
@@ -183,7 +195,7 @@ export function usePopupHighlightActions(options: {
     } finally {
       patch({ submittingHighlight: false });
     }
-  }, [patch, scheduleAutoCloseIfEnabled, setOfflineCount, settings, t]);
+  }, [applyOfflineQueueSnapshotAck, patch, scheduleAutoCloseIfEnabled, settings, t]);
 
   return {
     handleSyncHighlight,

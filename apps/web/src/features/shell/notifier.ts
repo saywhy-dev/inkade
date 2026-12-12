@@ -24,9 +24,20 @@ export interface ActionAndUndoToastOptions {
   readonly timeout?: number | undefined;
 }
 
+export interface ActionToastOptions {
+  readonly title: string;
+  readonly description?: string | undefined;
+  readonly actionLabel: string;
+  readonly onAction: () => void;
+  readonly type?: "info" | "success" | "warning" | undefined;
+  readonly timeout?: number | undefined;
+}
+
 export interface InkadeNotifier {
   success(title: string, description?: string): void;
+  warning(title: string, description?: string): void;
   error(title: string, error?: unknown): void;
+  withAction(options: ActionToastOptions): void;
   withUndo(options: UndoToastActionOptions): void;
   withActionAndUndo(options: ActionAndUndoToastOptions): void;
 }
@@ -72,6 +83,14 @@ export const inkadeNotifier: InkadeNotifier = {
       timeout: 3000,
     });
   },
+  warning: (title, description) => {
+    toastManager.add({
+      title,
+      ...(description ? { description } : {}),
+      type: "warning",
+      timeout: 6000,
+    });
+  },
   error: (title, error) => {
     toastManager.add({
       title,
@@ -79,6 +98,19 @@ export const inkadeNotifier: InkadeNotifier = {
         error instanceof Error ? error.message : typeof error === "string" ? error : undefined,
       type: "error",
       timeout: 5000,
+    });
+  },
+  withAction: (options) => {
+    const { title, description, actionLabel, onAction, type = "success", timeout = 6000 } = options;
+    toastManager.add({
+      title,
+      ...(description ? { description } : {}),
+      type,
+      timeout,
+      actionProps: {
+        children: actionLabel,
+        onClick: onAction,
+      },
     });
   },
   withUndo: (options) => {

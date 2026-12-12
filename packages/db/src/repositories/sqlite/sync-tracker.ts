@@ -178,8 +178,8 @@ function prepareSyncMutationStmts(sqlite: Database) {
     upsertChecksumStmt: sqlite.query(
       `INSERT INTO sync_entity_checksums (
          workspace_id, entity_type, entity_id, scope_root_type, scope_root_id, space_id,
-         entity_subtype, visibility, bucket, entity_seq, hash_hi, hash_lo
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         entity_subtype, visibility, trust_tier, bucket, entity_seq, hash_hi, hash_lo
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(workspace_id, entity_type, entity_id)
        DO UPDATE SET
          scope_root_type = excluded.scope_root_type,
@@ -187,6 +187,7 @@ function prepareSyncMutationStmts(sqlite: Database) {
          space_id = excluded.space_id,
          entity_subtype = excluded.entity_subtype,
          visibility = excluded.visibility,
+         trust_tier = excluded.trust_tier,
          bucket = excluded.bucket,
          entity_seq = excluded.entity_seq,
          hash_hi = excluded.hash_hi,
@@ -257,7 +258,7 @@ function applySingleSyncChangeSync(
     const { bucket, hashHi, hashLo } = computeSyncEntityChecksum(entry.entityId, seq);
     stmts.upsertChecksumStmt.run(
       workspaceId, entry.entityType, entry.entityId, entry.scopeRootType, entry.scopeRootId,
-      entry.spaceId ?? null, resolvedSubtype, entry.visibility ?? null, bucket, seq, hashHi, hashLo,
+      entry.spaceId ?? null, resolvedSubtype, entry.visibility ?? null, liveMeta.trustTier, bucket, seq, hashHi, hashLo,
     );
     return;
   }

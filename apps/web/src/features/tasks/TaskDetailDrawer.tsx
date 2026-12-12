@@ -217,7 +217,7 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
 
   return (
     <Drawer onOpenChange={handleDrawerOpenChange} open={open} side="right">
-      <DrawerPopup className="sm:max-w-[540px]" showCloseButton side="right">
+      <DrawerPopup className="min-w-0 max-sm:w-full max-sm:max-w-full sm:max-w-[540px]" showCloseButton side="right">
         <TaskDetailHeader
           canConvertNote={Boolean(onConvertNoteToDoc && autosave.noteDraft.trim().length > 0)}
           confirmingDelete={autosave.confirmingDelete} convertingNoteToDoc={convertingNoteToDoc} deleting={deleting}
@@ -227,7 +227,7 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
           onRetrySave={autosave.flushPendingTextEdits} onToggleComplete={onToggleComplete} pending={pending}
           project={project} readonly={readonly} saveIndicator={autosave.saveIndicator} space={space} task={task} workflowState={workflowState}
         />
-        <DrawerPanel className="flex flex-col gap-4 pt-4">
+        <DrawerPanel className="flex min-w-0 flex-col gap-4 pt-4">
           {autosave.actionError && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive-text" role="alert">{autosave.actionError}</p>}
           <TaskDetailTitleField onBlur={autosave.flushPendingTextEdits} onChange={autosave.updateTitleDraft} onFocusNote={() => noteComposerRef.current?.focus()} onOpenDocument={onOpenDocument} readonly={readonly} spaces={spaces} task={task} titleDraft={autosave.titleDraft} workspaceDocs={workspaceDocs} />
           <TaskDetailPropertyStrip

@@ -25,6 +25,17 @@ export interface ResolvedSqlSearchScope {
   readonly vectorFilter: ListEntityChunkVectorsFilter;
   readonly allowedEntityTypes: ReturnType<typeof buildScopeFilter>["allowedEntityTypes"];
   readonly tagAllowlist: readonly string[] | undefined;
+  readonly effectiveTrustTiers: readonly ContentTrustTier[] | undefined;
+}
+
+function intersectTrustTiers(
+  scopeTiers: readonly ContentTrustTier[] | undefined,
+  inputTiers: readonly ContentTrustTier[] | undefined,
+): ContentTrustTier[] | undefined {
+  if (scopeTiers === undefined) return inputTiers ? [...inputTiers] : undefined;
+  if (inputTiers === undefined) return [...scopeTiers];
+  const inputSet = new Set<ContentTrustTier>(inputTiers);
+  return scopeTiers.filter((tier) => inputSet.has(tier));
 }
 
 /**
@@ -64,6 +75,7 @@ export async function resolveSearchScopePushdown(
       vectorFilter: {},
       allowedEntityTypes: baseFilter.allowedEntityTypes,
       tagAllowlist: baseFilter.tagAllowlist,
+      effectiveTrustTiers: [],
     };
   }
 
@@ -79,6 +91,7 @@ export async function resolveSearchScopePushdown(
         vectorFilter: {},
         allowedEntityTypes: baseFilter.allowedEntityTypes,
         tagAllowlist: baseFilter.tagAllowlist,
+        effectiveTrustTiers: [],
       };
     }
   }
@@ -91,6 +104,7 @@ export async function resolveSearchScopePushdown(
       vectorFilter: {},
       allowedEntityTypes: baseFilter.allowedEntityTypes,
       tagAllowlist: baseFilter.tagAllowlist,
+      effectiveTrustTiers: [],
     };
   }
 
@@ -102,6 +116,22 @@ export async function resolveSearchScopePushdown(
       vectorFilter: {},
       allowedEntityTypes: baseFilter.allowedEntityTypes,
       tagAllowlist: baseFilter.tagAllowlist,
+      effectiveTrustTiers: [],
+    };
+  }
+
+  const effectiveTrustTiers = intersectTrustTiers(
+    baseFilter.allowedTrustTiers,
+    input.allowedTrustTiers,
+  );
+  if (effectiveTrustTiers !== undefined && effectiveTrustTiers.length === 0) {
+    return {
+      isEmpty: true,
+      searchSpaceIds: [],
+      vectorFilter: {},
+      allowedEntityTypes: baseFilter.allowedEntityTypes,
+      tagAllowlist: baseFilter.tagAllowlist,
+      effectiveTrustTiers,
     };
   }
 
@@ -112,9 +142,7 @@ export async function resolveSearchScopePushdown(
     ...(baseFilter.allowedEntityTypes !== undefined
       ? { allowedEntityTypes: baseFilter.allowedEntityTypes }
       : {}),
-    ...(input.allowedTrustTiers !== undefined
-      ? { allowedTrustTiers: input.allowedTrustTiers }
-      : {}),
+    ...(effectiveTrustTiers !== undefined ? { allowedTrustTiers: effectiveTrustTiers } : {}),
     ...(baseFilter.tagAllowlist !== undefined ? { tagAllowlist: baseFilter.tagAllowlist } : {}),
     ...(input.tag !== undefined ? { tag: input.tag } : {}),
     ...(requestedIds !== undefined ? { entityIds: requestedIds } : {}),
@@ -127,6 +155,7 @@ export async function resolveSearchScopePushdown(
     vectorFilter,
     allowedEntityTypes: baseFilter.allowedEntityTypes,
     tagAllowlist: baseFilter.tagAllowlist,
+    effectiveTrustTiers,
   };
 }
 
@@ -151,7 +180,7 @@ export async function collectFtsChunkHits(params: {
     entitySubtype: input.kind,
     tag: input.tag,
     tagAllowlist: scope.tagAllowlist,
-    allowedTrustTiers: input.allowedTrustTiers,
+    allowedTrustTiers: scope.effectiveTrustTiers,
     includeSystem: false,
     limit: Math.min(Math.max(input.limit * 4, 40), 100),
   });

@@ -7,6 +7,7 @@ import {
   ENTITY_TYPE_MANIFEST_HASH,
   type SyncPullResponse,
 } from "@inkade/core";
+import { t as inkadeT } from "@inkade/i18n";
 import {
   InkadeClient,
   inkadeQueryKeys,
@@ -22,7 +23,9 @@ import {
   mobileQueryClient,
   purgeMobileLocalSessionData,
   resolveMobileSyncNamespace,
+  signOutOutcomeMessage,
   switchMobileWorkspace,
+  type SignOutOutcome,
 } from "../api/mobile-sync-runtime.ts";
 import { createMobileHttpTransport } from "../api/mobile-http-transport.ts";
 import { createOfflineSyncController } from "../api/offline-sync-controller.ts";
@@ -144,7 +147,7 @@ describe("@inkade/mobile sign-out revocation, full KV wipe & multi-workspace swi
       });
       events.push(`http:${init?.method ?? "GET"}:${new URL(url).pathname}`);
       return Promise.resolve(
-        new Response(JSON.stringify({ token: { id: "tok_revoke_me" } }), {
+        new Response(JSON.stringify({ revoked: true, tokenId: "tok_revoke_me" }), {
           status: 200,
           headers: { "content-type": "application/json" },
         }),
@@ -152,7 +155,7 @@ describe("@inkade/mobile sign-out revocation, full KV wipe & multi-workspace swi
     };
 
     let signedOutCalled = false;
-    await executeSignOutMobileSession(
+    const outcome = await executeSignOutMobileSession(
       () => {
         signedOutCalled = true;
         events.push("onSignedOut");
@@ -174,10 +177,15 @@ describe("@inkade/mobile sign-out revocation, full KV wipe & multi-workspace swi
 
     // Server revocation MUST happen BEFORE credential clear and sign-out callback
     expect(events).toEqual([
-      "http:POST:/api/v1/tokens/tok_revoke_me/revoke",
+      "http:POST:/api/v1/tokens/self/revoke",
       "clearCredentials",
       "onSignedOut",
     ]);
+    expect(outcome.remoteStatus).toBe("revoked");
+    expect(outcome.localCleared).toBe(true);
+    expect(signOutOutcomeMessage(outcome)).toBe(
+      inkadeT("mobile.settings.signOutRemoteRevoked"),
+    );
     expect(seenRequests[0]?.workspace).toBe("ws_alpha");
     expect(signedOutCalled).toBe(true);
 
@@ -214,7 +222,7 @@ describe("@inkade/mobile sign-out revocation, full KV wipe & multi-workspace swi
       }),
     });
 
-    await executeSignOutMobileSession(() => undefined, {
+    const sessionOutcome = await executeSignOutMobileSession(() => undefined, {
       clientFactory: (baseUrl) =>
         new InkadeClient({
           baseUrl,
@@ -227,6 +235,11 @@ describe("@inkade/mobile sign-out revocation, full KV wipe & multi-workspace swi
       clearCredentialsFn: () => Promise.resolve(),
     });
     expect(calledPaths).toEqual(["/api/auth/sign-out"]);
+    // local-auto mode has no real remote session: a 204 no-op must never be shown as remote revocation.
+    expect(sessionOutcome.remoteStatus).toBe("local_only_failed");
+    expect(signOutOutcomeMessage(sessionOutcome)).toBe(
+      inkadeT("mobile.settings.signOutLocalFailedToast"),
+    );
 
     // Offline / hung server must never block sign-out beyond revokeTimeoutMs
     useAppStore.getState().setConnectionReady({
@@ -240,7 +253,7 @@ describe("@inkade/mobile sign-out revocation, full KV wipe & multi-workspace swi
     let cleared = false;
     let navigated = false;
     const startedAt = Date.now();
-    await executeSignOutMobileSession(
+    const offlineOutcome = await executeSignOutMobileSession(
       () => {
         navigated = true;
       },
@@ -262,7 +275,69 @@ describe("@inkade/mobile sign-out revocation, full KV wipe & multi-workspace swi
     expect(elapsedMs).toBeLessThan(1_000);
     expect(cleared).toBe(true);
     expect(navigated).toBe(true);
+    expect(offlineOutcome.remoteStatus).toBe("local_only_offline_or_timeout");
+    expect(offlineOutcome.localCleared).toBe(true);
+    expect(signOutOutcomeMessage(offlineOutcome)).toBe(
+      inkadeT("mobile.settings.signOutLocalOfflineToast"),
+    );
     expect(readKvString(`${MOBILE_KV_PREFIXES.crashDraft}offline_doc`)).toBeNull();
+    expect(useAppStore.getState().connection).toEqual({ status: "unconfigured" });
+  });
+
+  test("signOutMobileSession reports a 403 self-revoke refusal as owner-required local disconnect", async () => {
+    const paths: string[] = [];
+    let cleared = false;
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://notes.example.com",
+      authMode: "token",
+      token: "tok_owner_governed",
+      whoami: makeWhoami({
+        tokenId: asApiTokenId("tok_owner_governed_id"),
+        scope: {
+          permission: "admin",
+          spaceIds: "*",
+          includeDescendants: true,
+          denyHardDelete: true,
+          allowGovernanceMutation: true,
+        },
+      }),
+    });
+
+    const outcome: SignOutOutcome = await executeSignOutMobileSession(() => undefined, {
+      clientFactory: (baseUrl, _authMode, token) =>
+        new InkadeClient({
+          baseUrl,
+          ...(token ? { token } : {}),
+          fetch: (input: string | URL | Request) => {
+            const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+            paths.push(new URL(url).pathname);
+            return Promise.resolve(
+              new Response(
+                JSON.stringify({
+                  error: {
+                    code: "FORBIDDEN",
+                    message: "Owner governance required",
+                    details: { requiresOwner: true },
+                  },
+                }),
+                { status: 403, headers: { "content-type": "application/json" } },
+              ),
+            );
+          },
+        }),
+      clearCredentialsFn: () => {
+        cleared = true;
+        return Promise.resolve();
+      },
+    });
+
+    expect(paths).toEqual(["/api/v1/tokens/self/revoke"]);
+    expect(cleared).toBe(true);
+    expect(outcome.remoteStatus).toBe("local_only_requires_owner_revoke");
+    expect(outcome.localCleared).toBe(true);
+    const message = signOutOutcomeMessage(outcome);
+    expect(message).toBe(inkadeT("mobile.settings.signOutLocalOwnerRevokeToast"));
+    expect(message).not.toBe(inkadeT("mobile.settings.signOutRemoteRevoked"));
     expect(useAppStore.getState().connection).toEqual({ status: "unconfigured" });
   });
 

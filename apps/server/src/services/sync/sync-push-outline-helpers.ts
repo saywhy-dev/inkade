@@ -204,7 +204,7 @@ export async function resolveAuthorizedMirrorTarget(
   const access = evaluateScopeAccess(
     principal.scope,
     "read",
-    { entityType: "document", spaceId: targetDoc.spaceId, tags: targetDoc.tags },
+    { entityType: "document", spaceId: targetDoc.spaceId, tags: targetDoc.tags, trustTier: targetDoc.trustTier },
     spaces,
   );
   if (!access.allowed) {
@@ -248,7 +248,7 @@ export async function syncPermittedMirrorSiblings(
     const access = evaluateScopeAccess(
       principal.scope,
       "write",
-      { entityType: "document", spaceId: targetDoc.spaceId, tags: targetDoc.tags },
+      { entityType: "document", spaceId: targetDoc.spaceId, tags: targetDoc.tags, trustTier: targetDoc.trustTier },
       spaces,
     );
     if (!access.allowed) {

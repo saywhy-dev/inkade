@@ -22,6 +22,7 @@ import type {
   NodeActionMenuState,
   NodeViewActionBridge,
   OutlineDeferTarget,
+  OutlineHistoryState,
   OutlineLatestState,
   OutlineTriggerItem,
   PendingDeleteGuard,
@@ -68,6 +69,7 @@ export interface UseOutlineEditorViewOptions {
   readonly executeToggleCollapse: (itemPos: number, nodeId?: string | null) => void;
   readonly executeAddOrFocusNote: (itemPos: number, nodeId?: string | null) => void;
   readonly executeProtectedDelete: (itemPos: number, nodeId: string | null, sourceBindingId: string | null, force?: boolean) => void;
+  readonly onHistoryStateChange?: ((state: OutlineHistoryState) => void) | undefined;
 }
 
 export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
@@ -80,11 +82,13 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
     resetSyncScope, scheduleFlush, flushPendingSnapshot, syncMetaSlotsState, syncHighlightScroll,
     executeToggleTodo, executeToggleTodoCheckbox, executeDeferNode,
     executeToggleCollapse, executeAddOrFocusNote, executeProtectedDelete,
+    onHistoryStateChange,
   } = options;
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
   const [searchView, setSearchView] = useState<EditorView | null>(null);
   const [searchTxSeq, setSearchTxSeq] = useState(0);
+  const historyStateRef = useRef<OutlineHistoryState>({ canUndo: false, canRedo: false });
 
   const committedSessionKeyRef = useRef<string>(effectiveEditorKey);
   const committedSessionRef = useRef<CommittedOutlineSession | null>(null);
@@ -108,6 +112,7 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
     executeToggleCollapse,
     executeAddOrFocusNote,
     executeProtectedDelete,
+    onHistoryStateChange,
   });
   useLayoutEffect(() => {
     rolloverDocDatesRef.current = rolloverDocDatesById;
@@ -128,6 +133,7 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
       executeToggleCollapse,
       executeAddOrFocusNote,
       executeProtectedDelete,
+      onHistoryStateChange,
     };
   });
 
@@ -224,8 +230,21 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
       dispatchTransaction: (tr) => {
         const nextState = view.state.apply(tr);
         view.updateState(nextState);
-        setCanUndo(undo(nextState));
-        setCanRedo(redo(nextState));
+        const nextCanUndo = undo(nextState);
+        const nextCanRedo = redo(nextState);
+        setCanUndo(nextCanUndo);
+        setCanRedo(nextCanRedo);
+        const previousHistory = historyStateRef.current;
+        if (
+          previousHistory.canUndo !== nextCanUndo ||
+          previousHistory.canRedo !== nextCanRedo
+        ) {
+          historyStateRef.current = { canUndo: nextCanUndo, canRedo: nextCanRedo };
+          callbacksRef.current.onHistoryStateChange?.({
+            canUndo: nextCanUndo,
+            canRedo: nextCanRedo,
+          });
+        }
         if (tr.docChanged || Boolean(tr.getMeta(searchReplacePluginKey))) {
           setSearchTxSeq((prev) => prev + 1);
         }

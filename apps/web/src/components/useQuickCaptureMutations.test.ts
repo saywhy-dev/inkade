@@ -144,7 +144,7 @@ describe("attachCaptureAdeBinding", () => {
       ],
     );
     expect(bound).toEqual(["att_1->document:doc_1", "att_2->document:doc_1"]);
-    expect(failures).toBe(1);
+    expect(failures.failures).toHaveLength(1);
   });
 
   test("bindQuickCaptureAttachments in SyncEngine mode populates both attachments and entityAttachments caches and invalidates attachmentsPrefix", async () => {
@@ -215,7 +215,7 @@ describe("attachCaptureAdeBinding", () => {
       { syncEngine: engine, replicaStore, queryClient: qc, spaceId: spcId },
     );
 
-    expect(failures).toBe(0);
+    expect(failures.failures).toHaveLength(0);
     const cachedAtts = qc.getQueryData<readonly AttachmentRecord[]>(
       inkadeQueryKeys.attachments({ entityType: "document", entityId: docId }),
     );

@@ -161,11 +161,16 @@ CREATE TABLE `attachments` (
 	`extraction_status` text DEFAULT 'none' NOT NULL,
 	`uploaded_by_actor_key` text,
 	`created_at` text NOT NULL,
+	`draft_lease_expires_at` text,
+	`claimed_at` text,
+	`deleted_at` text,
 	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
 
 CREATE INDEX `idx_attachments_workspace_sha` ON `attachments` (`workspace_id`,`sha256`);
+--> statement-breakpoint
+CREATE INDEX `idx_attachments_workspace_draft_lease` ON `attachments` (`workspace_id`,`draft_lease_expires_at`);
 --> statement-breakpoint
 CREATE TABLE `document_revisions` (
 	`id` text PRIMARY KEY NOT NULL,
@@ -273,6 +278,22 @@ CREATE INDEX `idx_documents_ws_trashed_pinned_updated` ON `documents` (`workspac
 CREATE UNIQUE INDEX `idx_documents_workspace_daily_date` ON `documents` (`workspace_id`,`daily_date`) WHERE daily_date IS NOT NULL AND trashed_at IS NULL;
 --> statement-breakpoint
 CREATE INDEX `idx_documents_ws_status` ON `documents` (`workspace_id`,`doc_status`);
+--> statement-breakpoint
+CREATE TABLE `document_seed_identities` (
+	`document_id` text PRIMARY KEY NOT NULL,
+	`workspace_id` text NOT NULL,
+	`seed_key` text NOT NULL,
+	`seed_version` integer DEFAULT 1 NOT NULL,
+	`original_content_sha256` text NOT NULL,
+	`original_outline_sha256` text NOT NULL,
+	`created_at` text NOT NULL,
+	FOREIGN KEY (`document_id`) REFERENCES `documents`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `idx_document_seed_identities_workspace_seed_key` ON `document_seed_identities` (`workspace_id`,`seed_key`);
+--> statement-breakpoint
+CREATE INDEX `idx_document_seed_identities_workspace` ON `document_seed_identities` (`workspace_id`);
 --> statement-breakpoint
 CREATE TABLE `outline_nodes` (
 	`id` text PRIMARY KEY NOT NULL,
@@ -1042,6 +1063,7 @@ CREATE TABLE `sync_entity_checksums` (
 	`space_id` text,
 	`entity_subtype` text,
 	`visibility` text,
+	`trust_tier` text,
 	`bucket` integer NOT NULL,
 	`entity_seq` integer NOT NULL,
 	`hash_hi` integer NOT NULL,

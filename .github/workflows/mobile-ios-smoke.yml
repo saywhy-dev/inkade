@@ -75,11 +75,8 @@ jobs:
       - name: Install workspace dependencies
         run: bun install --frozen-lockfile
 
-      - name: Build and verify standalone mobile editor bundle
-        run: bun run build:mobile-editor && bun run verify:mobile-editor
-
-      - name: Sync bundled mobile editor dist into apps/mobile/assets/web-dist
-        run: bun run --cwd apps/mobile sync:web-dist
+      - name: Build, sync, and verify standalone mobile editor bundle
+        run: bun run prepare:mobile-editor
 
       - name: Typecheck and unit test @inkade/mobile
         run: bun run --cwd apps/mobile typecheck && bun test apps/mobile/
@@ -119,6 +116,7 @@ jobs:
             echo "Bundled web-dist/index.html missing inside $APP_PATH"
             exit 1
           fi
+          bun run ../../../apps/mobile/scripts/verify-mobile-editor-bundle.ts --package "$APP_PATH"
           echo "APP_PATH=$APP_PATH" >> "$GITHUB_ENV"
 
       - name: Boot iPhone Simulator, launch app.inkade.mobile, assert 0 crashes, and capture screenshot

@@ -8,7 +8,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { nullableIdQuery, useInkadeClient } from "@inkade/sdk/react";
+import { nullableIdQuery, useInkadeClient, usePendingCreateEntity } from "@inkade/sdk/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { useAppNavigation } from "../shell/navigation.ts";
@@ -120,10 +120,11 @@ export function useDocumentPdfStudy({
 }: UseDocumentPdfStudyOptions) {
   const client = useInkadeClient();
   const navigation = useAppNavigation();
+  const pendingCreate = usePendingCreateEntity(documentId);
 
   const pdfAssetQuery = useQuery<DocumentAsset | null>(
     nullableIdQuery<DocumentAsset | null, DocumentId>(
-      documentId,
+      pendingCreate ? undefined : documentId,
       inkadeQueryKeys.pdfAssetByDocumentPrefix(),
       "documentId is required",
       (docId) => ({

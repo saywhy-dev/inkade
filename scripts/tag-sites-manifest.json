@@ -1,7 +1,12 @@
 {
   "registeredFiles": [
     {
-      "file": "apps/desktop/src/migration/migrate.ts",
+      "file": "packages/db/src/repositories/sqlite/document-seed-identity.repo.ts",
+      "role": "document-seed-fingerprint",
+      "renameCoverage": "tag-rename-invalidates-seed-fingerprint"
+    },
+    {
+      "file": "apps/desktop/src/migration-engine.ts",
       "role": "desktop-migration",
       "renameCoverage": "entity-tag-migration"
     },
@@ -52,6 +57,11 @@
     },
     {
       "file": "apps/server/src/services/ask/retrieval.ts",
+      "role": "server-service-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
+      "file": "apps/server/src/services/attachment-orphan-gc.ts",
       "role": "server-service-scope",
       "renameCoverage": "scope-tag-allowlist"
     },
@@ -241,6 +251,11 @@
       "renameCoverage": "scope-tag-allowlist"
     },
     {
+      "file": "packages/core/src/task-query-spec.ts",
+      "role": "core-task-query",
+      "renameCoverage": "tag-filter-spec"
+    },
+    {
       "file": "packages/core/src/types/scope.ts",
       "role": "core-types",
       "renameCoverage": "scope-tag-allowlist"
@@ -417,6 +432,11 @@
     },
     {
       "file": "packages/db/src/repositories/sqlite/task-queries.ts",
+      "role": "db-repo-read",
+      "renameCoverage": "tag-table-storage"
+    },
+    {
+      "file": "packages/db/src/repositories/sqlite/task-query-conditions.ts",
       "role": "db-repo-read",
       "renameCoverage": "tag-table-storage"
     },

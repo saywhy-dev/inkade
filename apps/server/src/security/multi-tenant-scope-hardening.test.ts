@@ -23,9 +23,13 @@ import {
   assertNonEmptyWritePrincipal,
   buildEntityScopePushdown,
   buildScopeFilter,
+  isTrustTierAllowedForEntity,
   isUnrestrictedAdmin,
   isWorkspaceOwnerPrincipal,
   listAuthorizedSummaries,
+  loadAuthorizedDocument,
+  loadAuthorizedProject,
+  loadAuthorizedTask,
   scanAuthorizedSummaries,
 } from "../services/scope-guard.ts";
 import {
@@ -463,8 +467,11 @@ describe("assertAdminPrincipal surface inventory", () => {
     });
     const sdk = createInkadeClient({ baseUrl, token: restricted.rawToken });
 
-    // Orphan (documentId-less) attachments are admin-only; a narrowed admin token must see none.
-    expect(await sdk.attachments.list({ orphanOnly: true })).toEqual([]);
+    // Orphan (documentId-less) listing and cleanup share the same unrestricted admin gate.
+    await expectInkadeError(sdk.attachments.list({ orphanOnly: true }), {
+      status: 403,
+      code: "FORBIDDEN",
+    });
     await expectInkadeError(sdk.attachments.cleanupOrphans(), {
       status: 403,
       code: "FORBIDDEN",
@@ -542,8 +549,22 @@ describe("scope-guard unrestricted-admin semantics", () => {
       spaceIds: "*",
       allowedEntityTypes: ["task"],
     });
-    expect(buildEntityScopePushdown(taskOnlyPrincipal, [], "document").isEmpty).toBe(true);
+    const docPushdown = buildEntityScopePushdown(taskOnlyPrincipal, [], "document");
+    expect(docPushdown.isEmpty).toBe(true);
+    expect(docPushdown.filter.allowedEntityTypes).toEqual(["task"]);
     expect(buildEntityScopePushdown(taskOnlyPrincipal, [], "task").isEmpty).toBe(false);
+    expect(buildEntityScopePushdown(makeOwnerPrincipal(), [], "task").filter.allowedEntityTypes).toBeUndefined();
+
+    // Non-trust-tier entities (e.g. project) remain allowed even when allowedTrustTiers narrows docs/tasks
+    const ownerTierScope: TokenScope = {
+      permission: "read",
+      spaceIds: "*",
+      includeDescendants: true,
+      denyHardDelete: false,
+      allowedTrustTiers: ["owner_authored"],
+    };
+    expect(isTrustTierAllowedForEntity(ownerTierScope, "project", "external_clip")).toBe(true);
+    expect(isTrustTierAllowedForEntity(ownerTierScope, "document", "external_clip")).toBe(false);
 
     const { instance } = await startTestServer({ prefix: "inkade-scope-guard-summaries-" });
     const owner = makeOwnerPrincipal();
@@ -609,11 +630,92 @@ describe("scope-guard unrestricted-admin semantics", () => {
     expect(scanned.documents).toHaveLength(1);
     expect(scanned.truncated).toBe(true);
 
-    // Explicitly passing includeTrashed: false hides trashed doc even when repo returns all
+    // Explicitly passing includeTrashed: false hides trashed doc while includeTrashed: true includes it
     const activeOnly = await listAuthorizedSummaries(deps, scopedResearch, {
       spaceId: freshSpace.id,
       includeTrashed: false,
     });
     expect(activeOnly.documents.some((d) => d.id === doc3.id)).toBe(false);
+    const withTrashed = await listAuthorizedSummaries(deps, scopedResearch, {
+      spaceId: freshSpace.id,
+      includeTrashed: true,
+    });
+    expect(withTrashed.documents.some((d) => d.id === doc3.id)).toBe(true);
+
+    // Empty tagAllowlist forces scopeFilter.isEmpty even when spaceId matches
+    const emptyTagScope = makeScopedPrincipal({
+      permission: "read",
+      spaceIds: [freshSpace.id],
+      tagAllowlist: [],
+    });
+    const emptyTagList = await listAuthorizedSummaries(deps, emptyTagScope, {
+      spaceId: freshSpace.id,
+    });
+    expect(emptyTagList.documents).toHaveLength(0);
+
+    // loadAuthorizedDocument excludeSystemInternal, loadAuthorizedTask allowTrashed, and loadAuthorizedProject tag gating
+    const sysDoc = await instance.repos.document.createDocument(
+      owner.workspaceId,
+      {
+        spaceId: freshSpace.id,
+        kind: "article",
+        title: "System Internal",
+        contentMarkdown: "internal",
+      },
+      { actorType: "system", visibility: "system_hidden" },
+    );
+    await expectInkadeError(
+      loadAuthorizedDocument(deps, owner, sysDoc.id, "read", { excludeSystemInternal: true }),
+      { code: "NOT_FOUND" },
+    );
+    const loadedSys = await loadAuthorizedDocument(deps, owner, sysDoc.id, "read");
+    expect(loadedSys.doc.id).toBe(sysDoc.id);
+
+    const task = await instance.services.task.createTask(owner, {
+      spaceId: freshSpace.id,
+      title: "SG Task",
+    });
+    await instance.services.task.deleteTask(owner, task.id);
+    const taskDeps = { taskRepo: instance.repos.task, spaceRepo: instance.repos.space };
+    await expectInkadeError(loadAuthorizedTask(taskDeps, owner, task.id, "read"), {
+      code: "NOT_FOUND",
+    });
+    const trashedTask = await loadAuthorizedTask(taskDeps, owner, task.id, "read", {
+      allowTrashed: true,
+    });
+    expect(trashedTask.task.id).toBe(task.id);
+
+    const project = await instance.services.project.createProject(owner, {
+      spaceId: freshSpace.id,
+      name: "SG Tagged Project",
+    });
+    await instance.repos.entityTag.attachTag(
+      owner.workspaceId,
+      freshSpace.id,
+      { entityType: "project", entityId: project.id },
+      "allowed-proj",
+    );
+    const projDeps = {
+      projectRepo: instance.repos.project,
+      spaceRepo: instance.repos.space,
+      entityTagRepo: instance.repos.entityTag,
+    };
+    const taggedReader = makeScopedPrincipal({
+      permission: "read",
+      spaceIds: [freshSpace.id],
+      tagAllowlist: ["allowed-proj"],
+    });
+    const wrongTagReader = makeScopedPrincipal({
+      permission: "read",
+      spaceIds: [freshSpace.id],
+      tagAllowlist: ["other-tag"],
+    });
+    expect((await loadAuthorizedProject(projDeps, taggedReader, project.id, "read")).project.id).toBe(
+      project.id,
+    );
+    await expectInkadeError(
+      loadAuthorizedProject(projDeps, wrongTagReader, project.id, "read"),
+      { code: "NOT_FOUND" },
+    );
   });
 });

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
 import {
   asSpaceId,
   createId,
@@ -22,10 +22,13 @@ import type {
   CreateAttachmentInput,
   CreateDocumentArtifactRepoInput,
   CreateDocumentAssetInput,
+  FindOrphanCandidatesOptions,
+  GetAttachmentOptions,
   ListAttachmentsOptions,
   UpdateDocumentArtifactRepoPatch,
   UpdateDocumentAssetPatch,
 } from "../ports/attachment.port.ts";
+import { claimAttachmentRowSync } from "./attachment-claim.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers/index.ts";
 import { mapAttachmentRow, mapDocumentArtifactRow, mapDocumentArtifactSummaryRow, mapDocumentAssetRow } from "./mappers/entities.ts";
 import { lookupDocumentMetaForSync, recordSyncChangeSync } from "./sync-tracker.ts";
@@ -65,19 +68,36 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
     );
   }
 
-  private findOrphanCandidatesSync(workspaceId: WorkspaceId): (typeof attachments.$inferSelect)[] {
+  /**
+   * Sole orphan-classification query (shared by cleanup, the settings preview, and the future
+   * attachment-ownership export): live rows whose draft lease expired (or was never granted) and
+   * that no live binding, document asset, or markdown reference points at.
+   */
+  private findOrphanCandidateRowsSync(
+    workspaceId: WorkspaceId,
+    nowIso: string,
+    options?: FindOrphanCandidatesOptions,
+  ): (typeof attachments.$inferSelect)[] {
+    const scopedIds = options?.attachmentIds;
+    if (scopedIds !== undefined && scopedIds.length === 0) return [];
+    const idFilter = scopedIds === undefined ? "" : ` AND a.id IN (${scopedIds.map(() => "?").join(",")})`;
     const unbound = this.ctx.sqlite
-      .query<typeof attachments.$inferSelect, [string]>(
+      .query<typeof attachments.$inferSelect, string[]>(
         `SELECT a.id, a.workspace_id AS workspaceId, a.mime_type AS mimeType, a.byte_size AS byteSize,
                 a.sha256, a.storage_key AS storageKey, a.filename, a.extracted_text AS extractedText,
                 a.extraction_status AS extractionStatus, a.uploaded_by_actor_key AS uploadedByActorKey,
-                a.created_at AS createdAt
+                a.created_at AS createdAt, a.draft_lease_expires_at AS draftLeaseExpiresAt,
+                a.claimed_at AS claimedAt, a.deleted_at AS deletedAt
          FROM attachments a WHERE a.workspace_id = ?
+           AND a.deleted_at IS NULL
+           AND a.claimed_at IS NULL
+           AND (a.draft_lease_expires_at IS NULL OR a.draft_lease_expires_at <= ?)
            AND NOT EXISTS (SELECT 1 FROM entity_attachments ea WHERE ea.workspace_id = a.workspace_id AND ea.attachment_id = a.id AND ea.deleted_at IS NULL)
            AND NOT EXISTS (SELECT 1 FROM document_assets da WHERE da.workspace_id = a.workspace_id AND da.attachment_id = a.id)
+           ${idFilter}
          ORDER BY a.created_at DESC`,
       )
-      .all(workspaceId);
+      .all(workspaceId, nowIso, ...(scopedIds ?? []));
     if (unbound.length === 0) return [];
 
     const docProbe = this.ctx.sqlite.query<{ found: number }, [string, string]>(`SELECT 1 AS found FROM documents WHERE workspace_id = ? AND trashed_at IS NULL AND instr(content_markdown, ?) > 0 LIMIT 1`);
@@ -93,23 +113,90 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
   createAttachment(workspaceId: WorkspaceId, input: CreateAttachmentInput): Promise<AttachmentRecord> {
     return this.ctx.tx.runAtomic(() => {
       const ts = nowIso();
-      const row: typeof attachments.$inferSelect = { id: input.id ?? createId(ID_PREFIXES.attachment), workspaceId, mimeType: input.mimeType, byteSize: input.byteSize, sha256: input.sha256, storageKey: input.storageKey, filename: input.filename, extractedText: null, extractionStatus: "none", uploadedByActorKey: input.uploadedByActorKey ?? null, createdAt: ts };
+      const draftLeaseExpiresAt = input.draftLeaseExpiresAt ?? null;
+      const attachmentId = input.id ?? createId(ID_PREFIXES.attachment);
+      const existing = this.ctx.db
+        .select()
+        .from(attachments)
+        .where(and(eq(attachments.workspaceId, workspaceId), eq(attachments.id, attachmentId)))
+        .get();
+      if (existing) {
+        if (existing.deletedAt === null) {
+          throw new InkadeError("CONFLICT", `Attachment "${attachmentId}" already exists`, {
+            attachmentStatus: "live",
+          });
+        }
+        // A deterministic client id that was reclaimed as an orphan is revived in place so an
+        // idempotent retry can re-upload the original bytes instead of dead-ending on a PK clash.
+        const revived = this.ctx.db
+          .update(attachments)
+          .set({
+            mimeType: input.mimeType,
+            byteSize: input.byteSize,
+            sha256: input.sha256,
+            storageKey: input.storageKey,
+            filename: input.filename,
+            extractedText: null,
+            extractionStatus: "none",
+            uploadedByActorKey: input.uploadedByActorKey ?? null,
+            draftLeaseExpiresAt,
+            claimedAt: null,
+            deletedAt: null,
+          })
+          .where(eq(attachments.id, attachmentId))
+          .returning()
+          .get();
+        this.emitAttachmentMetaSync(workspaceId, attachmentId, "put", ts);
+        return mapAttachmentRow(revived);
+      }
+      const row: typeof attachments.$inferSelect = { id: attachmentId, workspaceId, mimeType: input.mimeType, byteSize: input.byteSize, sha256: input.sha256, storageKey: input.storageKey, filename: input.filename, extractedText: null, extractionStatus: "none", uploadedByActorKey: input.uploadedByActorKey ?? null, createdAt: ts, draftLeaseExpiresAt, claimedAt: null, deletedAt: null };
       this.ctx.db.insert(attachments).values(row).run();
       this.emitAttachmentMetaSync(workspaceId, row.id, "put", ts);
       return mapAttachmentRow(row);
     });
   }
 
-  getAttachmentById(workspaceId: WorkspaceId, attachmentId: AttachmentId): Promise<AttachmentRecord | null> {
+  getAttachmentById(workspaceId: WorkspaceId, attachmentId: AttachmentId, options?: GetAttachmentOptions): Promise<AttachmentRecord | null> {
     return syncToPromise(() => {
-      const row = this.ctx.db.select().from(attachments).where(and(eq(attachments.workspaceId, workspaceId), eq(attachments.id, attachmentId))).get();
+      const conds = [eq(attachments.workspaceId, workspaceId), eq(attachments.id, attachmentId)];
+      if (!options?.includeDeleted) conds.push(isNull(attachments.deletedAt));
+      const row = this.ctx.db.select().from(attachments).where(and(...conds)).get();
       return row ? mapAttachmentRow(row) : null;
+    });
+  }
+
+  claimAttachment(workspaceId: WorkspaceId, attachmentId: AttachmentId): Promise<AttachmentRecord> {
+    return this.ctx.tx.runAtomic(() =>
+      mapAttachmentRow(claimAttachmentRowSync(this.ctx, workspaceId, attachmentId, nowIso())),
+    );
+  }
+
+  renewDraftLease(workspaceId: WorkspaceId, attachmentId: AttachmentId, draftLeaseExpiresAt: string): Promise<AttachmentRecord | null> {
+    return this.ctx.tx.runAtomic(() => {
+      const ts = nowIso();
+      const renewed = this.ctx.db
+        .update(attachments)
+        .set({ draftLeaseExpiresAt })
+        .where(
+          and(
+            eq(attachments.workspaceId, workspaceId),
+            eq(attachments.id, attachmentId),
+            isNull(attachments.deletedAt),
+            isNull(attachments.claimedAt),
+            isNotNull(attachments.draftLeaseExpiresAt),
+          ),
+        )
+        .returning()
+        .get();
+      if (!renewed) return null;
+      this.emitAttachmentMetaSync(workspaceId, attachmentId, "put", ts);
+      return mapAttachmentRow(renewed);
     });
   }
 
   updateAttachmentExtraction(workspaceId: WorkspaceId, attachmentId: AttachmentId, extractedText: string | null, extractionStatus: AttachmentExtractionStatus): Promise<AttachmentRecord | null> {
     return this.ctx.tx.runAtomic(() => {
-      const updated = this.ctx.db.update(attachments).set({ extractedText, extractionStatus }).where(and(eq(attachments.workspaceId, workspaceId), eq(attachments.id, attachmentId))).returning().get();
+      const updated = this.ctx.db.update(attachments).set({ extractedText, extractionStatus }).where(and(eq(attachments.workspaceId, workspaceId), eq(attachments.id, attachmentId), isNull(attachments.deletedAt))).returning().get();
       if (!updated) return null;
       this.emitAttachmentMetaSync(workspaceId, attachmentId, "put", nowIso());
       return mapAttachmentRow(updated);
@@ -119,8 +206,8 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
   listAttachments(workspaceId: WorkspaceId, options?: ListAttachmentsOptions): Promise<readonly AttachmentRecord[]> {
     return syncToPromise(() =>
       options?.orphanOnly
-        ? this.findOrphanCandidatesSync(workspaceId).map(mapAttachmentRow)
-        : this.ctx.db.select().from(attachments).where(eq(attachments.workspaceId, workspaceId)).orderBy(desc(attachments.createdAt)).all().map(mapAttachmentRow),
+        ? this.findOrphanCandidateRowsSync(workspaceId, new Date().toISOString()).map(mapAttachmentRow)
+        : this.ctx.db.select().from(attachments).where(and(eq(attachments.workspaceId, workspaceId), isNull(attachments.deletedAt))).orderBy(desc(attachments.createdAt)).all().map(mapAttachmentRow),
     );
   }
 
@@ -132,15 +219,45 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
     });
   }
 
-  findOrphanAttachments(workspaceId: WorkspaceId): Promise<readonly AttachmentRecord[]> {
-    return syncToPromise(() => this.findOrphanCandidatesSync(workspaceId).map(mapAttachmentRow));
+  findOrphanCandidates(workspaceId: WorkspaceId, nowIso: string, options?: FindOrphanCandidatesOptions): Promise<readonly AttachmentRecord[]> {
+    return syncToPromise(() => this.findOrphanCandidateRowsSync(workspaceId, nowIso, options).map(mapAttachmentRow));
+  }
+
+  reclaimOrphanCandidates(workspaceId: WorkspaceId, nowIso: string, attachmentIds: readonly AttachmentId[]): Promise<readonly AttachmentRecord[]> {
+    return this.ctx.tx.runAtomic(() => {
+      // Re-verify inside the write transaction: a claim committed between the caller's preview and
+      // this moment clears the lease, so the row drops out of the candidate set and survives.
+      const verified = this.findOrphanCandidateRowsSync(workspaceId, nowIso, { attachmentIds });
+      const reclaimed: AttachmentRecord[] = [];
+      for (const candidate of verified) {
+        const tombstoned = this.ctx.db
+          .update(attachments)
+          .set({ deletedAt: nowIso })
+          .where(
+            and(
+              eq(attachments.workspaceId, workspaceId),
+              eq(attachments.id, candidate.id),
+              isNull(attachments.deletedAt),
+              isNull(attachments.claimedAt),
+              or(isNull(attachments.draftLeaseExpiresAt), lte(attachments.draftLeaseExpiresAt, nowIso)),
+            ),
+          )
+          .returning()
+          .get();
+        if (!tombstoned) continue;
+        this.emitAttachmentMetaSync(workspaceId, tombstoned.id, "del", nowIso);
+        reclaimed.push(mapAttachmentRow(tombstoned));
+      }
+      return reclaimed;
+    });
   }
 
   createDocumentAsset(workspaceId: WorkspaceId, input: CreateDocumentAssetInput): Promise<DocumentAsset> {
     return this.ctx.tx.runAtomic(() => {
-      const att = this.ctx.db.select().from(attachments).where(and(eq(attachments.workspaceId, workspaceId), eq(attachments.id, input.attachmentId))).get();
-      if (!att) throw new InkadeError("NOT_FOUND", `Attachment "${input.attachmentId}" not found`);
+      // Claiming in the same transaction that creates the companion asset keeps the orphan sweep
+      // from reclaiming bytes that a PDF/audio import is about to reference.
       const ts = nowIso();
+      const att = claimAttachmentRowSync(this.ctx, workspaceId, input.attachmentId, ts);
       const row: typeof documentAssets.$inferSelect = { id: input.id ?? createId(ID_PREFIXES.documentAsset), workspaceId, attachmentId: input.attachmentId, companionDocumentId: input.companionDocumentId ?? null, assetKind: input.assetKind, pageCount: input.pageCount ?? 0, annotationsJson: JSON.stringify(input.annotations ?? []), extractedPagesJson: JSON.stringify(input.extractedPages ?? []), createdAt: ts, updatedAt: ts };
       this.ctx.db.insert(documentAssets).values(row).run();
       this.emitDocumentAssetSync(workspaceId, row.id, row.companionDocumentId, "put", ts);

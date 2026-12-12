@@ -38,9 +38,11 @@ import {
 } from "./task-helpers.ts";
 import { TaskCreateSheet } from "./TaskCreateSheet.tsx";
 import { TaskDetailSheet } from "./TaskDetailSheet.tsx";
+import { TaskDetailStateSheet } from "./TaskDetailStateSheet.tsx";
 import { TaskListRowItem } from "./TaskListRowItem.tsx";
 import { useInfiniteMobileTasks } from "./useInfiniteMobileTasks.ts";
 import { useMobileTaskActions } from "./useMobileTaskActions.ts";
+import { useMobileTaskDetail } from "./useMobileTaskDetail.ts";
 
 export function TasksProjectFilterBar({
   showInlineControls,
@@ -175,6 +177,11 @@ export function useNativeTaskLookups(params: {
     () => resolveTaskById(tasksQuery.tasks, selectedTaskId),
     [selectedTaskId, tasksQuery.tasks],
   );
+  const taskDetail = useMobileTaskDetail(selectedTaskId, {
+    enabled: isConnected,
+    isOnline,
+    placeholderTask: selectedTask,
+  });
   const refetchAll = useCallback(
     () => Promise.all([tasksQuery.refetch(), projectsQuery.refetch(), workflowQuery.refetch()]),
     [projectsQuery, tasksQuery, workflowQuery],
@@ -191,13 +198,14 @@ export function useNativeTaskLookups(params: {
     bindingsById,
     memberNameById,
     rows,
-    selectedTask,
+    taskDetail,
     refetchAll,
   };
 }
 
 export function NativeTasksListOverlays({
-  selectedTask,
+  selectedTaskId,
+  taskDetail,
   workflowStatesById,
   workflowStates,
   projectsById,
@@ -215,7 +223,8 @@ export function NativeTasksListOverlays({
   onSelectProject,
   onCloseCreateSheet,
 }: {
-  readonly selectedTask: ReturnType<typeof resolveTaskById>;
+  readonly selectedTaskId: string | null;
+  readonly taskDetail: ReturnType<typeof useMobileTaskDetail>;
   readonly workflowStatesById: ReadonlyMap<WorkflowStateId, WorkflowStateRecord>;
   readonly workflowStates: readonly WorkflowStateRecord[];
   readonly projectsById: ReadonlyMap<ProjectId, ProjectRecord>;
@@ -233,6 +242,9 @@ export function NativeTasksListOverlays({
   readonly onSelectProject: (projectId: ProjectId) => void;
   readonly onCloseCreateSheet: () => void;
 }): React.ReactElement {
+  const selectedTask = taskDetail.task;
+  const detailStateVisible = selectedTaskId !== null && taskDetail.status !== "ready";
+
   return (
     <>
       <TaskDetailSheet
@@ -246,7 +258,7 @@ export function NativeTasksListOverlays({
             : null
         }
         delegatedBinding={selectedTask ? resolveTaskBinding(selectedTask, bindingsById) : null}
-        visible={Boolean(selectedTask)}
+        visible={taskDetail.status === "ready"}
         onClose={onCloseDetail}
         onToggleDone={(target, done) => void actions.toggleTaskDone(target, done)}
         onDeferTomorrow={(target) => void actions.deferTaskToTomorrow(target)}
@@ -258,6 +270,14 @@ export function NativeTasksListOverlays({
           onSelectProject(proj.id);
         }}
       />
+
+      {detailStateVisible && taskDetail.status !== "idle" ? (
+        <TaskDetailStateSheet
+          status={taskDetail.status}
+          onClose={onCloseDetail}
+          onRetry={taskDetail.refetch}
+        />
+      ) : null}
 
       <TaskCreateSheet
         visible={effectiveCreateVisible}
@@ -323,8 +343,22 @@ export function NativeTasksListBody({
     [actions, lookups, onSelectTask],
   );
 
+  if (lookups.tasksQuery.isPending && lookups.tasksQuery.tasks.length === 0) {
+    return <MobileEmptyState variant="loading" testID="tasks-list-loading" />;
+  }
+  if (lookups.tasksQuery.isError && lookups.tasksQuery.tasks.length === 0) {
+    return (
+      <MobileEmptyState
+        variant="error"
+        testID="tasks-list-error"
+        onAction={() => void lookups.tasksQuery.refetch()}
+      />
+    );
+  }
+
   return (
     <LegendList
+      testID="tasks-list"
       data={lookups.rows}
       extraData={buildThemeListExtraData(theme)}
       keyExtractor={(item) => item.key}

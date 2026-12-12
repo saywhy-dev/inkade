@@ -3,6 +3,7 @@ import type {
   DocumentId,
   DocumentRecord,
   DocumentSummary,
+  EntityRef,
   ProjectRecord,
   Space,
   SpaceId,
@@ -21,21 +22,40 @@ import type {
 import { getTodayDailyDate, shiftDailyDate } from "../../features/shell/dates.ts";
 import {
   bindQuickCaptureAttachments,
+  classifyAttachmentBindFailure,
   formatAttachmentMarkdownLink,
   formatUninsertedAttachmentLinks,
   isImageAttachment,
   isPdfAttachment,
+  type AttachmentBindFailure,
+  type AttachmentBindOutcome,
   type ReadyComposerAttachment,
 } from "./attachment-binding.ts";
+import type { RecoverableAttachmentBinding } from "./attachment-recovery.ts";
 
 export {
   bindQuickCaptureAttachments,
+  classifyAttachmentBindFailure,
   formatAttachmentMarkdownLink,
   formatUninsertedAttachmentLinks,
   isImageAttachment,
   isPdfAttachment,
+  type AttachmentBindFailure,
+  type AttachmentBindOutcome,
   type ReadyComposerAttachment,
+  type RecoverableAttachmentBinding,
 };
+
+/**
+ * Attachment bindings that did not reach their terminal state. The drawer keeps the local
+ * originals and the draft until this clears, so a reclaimed/offline upload can be re-uploaded and
+ * bound against the already-committed document (never a second document).
+ */
+export interface PendingAttachmentRecovery {
+  readonly target: EntityRef;
+  readonly spaceId?: SpaceId | undefined;
+  readonly failures: readonly RecoverableAttachmentBinding[];
+}
 
 /** Unified creation modes (Linear `Create new…` parity): note / task / daily / clip-inbox. */
 export type QuickCaptureMode = "note" | "task" | "daily" | "inbox";
@@ -157,6 +177,8 @@ export interface QuickCaptureAttachmentsSlice {
   readonly uploading: boolean;
   readonly singlePdfCandidate: ReadyComposerAttachment | null;
   readonly importingPdf: boolean;
+  readonly pendingBindRecovery: PendingAttachmentRecovery | null;
+  readonly rebindingAttachments: boolean;
 }
 
 export interface QuickCaptureActionsSlice {
@@ -175,6 +197,7 @@ export interface QuickCaptureActionsSlice {
   readonly removeAttachment: (localId: string) => void;
   readonly insertAttachmentInline: (localId: string) => void;
   readonly importSinglePdfAsStudy: () => Promise<void>;
+  readonly retryAttachmentBind: () => Promise<void>;
   readonly clearAttachments: () => void;
   readonly handleComposerUploadFile: (file: File) => Promise<{ readonly url: string; readonly filename: string }>;
   readonly handleComposerIngestUrl: (url: string) => Promise<{ readonly title: string; readonly docId: DocumentId }>;

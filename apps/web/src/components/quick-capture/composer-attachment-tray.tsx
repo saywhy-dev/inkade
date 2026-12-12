@@ -156,12 +156,13 @@ export function ComposerAttachmentTray(): React.ReactElement {
   const attachments = useQuickCaptureAttachments();
   const actions = useQuickCaptureActions();
   const hasAttachments = attachments.items.length > 0;
+  const hasPendingBind = attachments.pendingBindRecovery !== null;
   const showPdfStudyCta = Boolean(
-    attachments.singlePdfCandidate && !draft.title.trim() && !draft.text.trim(),
+    !hasPendingBind && attachments.singlePdfCandidate && !draft.title.trim() && !draft.text.trim(),
   );
 
   return (
-    <QuickCaptureDisclosure open={hasAttachments}>
+    <QuickCaptureDisclosure open={hasAttachments || hasPendingBind}>
       <div
         aria-label={t("composer.attachFiles")}
         className="flex flex-col gap-1.5 rounded-lg border border-border/60 bg-muted/25 px-2.5 py-2"
@@ -188,6 +189,28 @@ export function ComposerAttachmentTray(): React.ReactElement {
             </Button>
           ) : null}
         </div>
+        {hasPendingBind ? (
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5"
+            data-testid="quick-capture-attachment-bind-recovery"
+            role="status"
+          >
+            <span className="text-[11px] text-destructive-text">
+              {t("composer.attachmentBindFailedRetained")}
+            </span>
+            <Button
+              data-testid="quick-capture-attachment-bind-retry"
+              disabled={attachments.rebindingAttachments}
+              loading={attachments.rebindingAttachments}
+              onClick={() => void actions.retryAttachmentBind()}
+              size="xs"
+              type="button"
+              variant="outline"
+            >
+              {t("composer.attachmentBindRetryCta")}
+            </Button>
+          </div>
+        ) : null}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:thin]">
           {attachments.items.map((item) => (
             <AttachmentTrayItem item={item} key={item.localId} />

@@ -55,6 +55,12 @@ export {
   type UseInfiniteInkadeDocumentsResult,
 } from "./infinite-documents.ts";
 export {
+  DEFAULT_INFINITE_TASKS_PAGE_SIZE,
+  useInfiniteInkadeTasks,
+  type UseInfiniteInkadeTasksOptions,
+  type UseInfiniteInkadeTasksResult,
+} from "./infinite-tasks.ts";
+export {
   useInkadeUnifiedSearch,
   type LocalUnifiedSearchFn,
   type UseInkadeUnifiedSearchOptions,

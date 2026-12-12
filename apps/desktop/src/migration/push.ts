@@ -1,12 +1,15 @@
 import {
   ENTITY_TYPE_MANIFEST_HASH,
+  SYNC_ENTITY_TYPES,
   SYNC_MAX_BATCH_BYTES,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MAX_PUSH_BATCH_SIZE,
+  type SyncEntityType,
   type SyncMutationEnvelope,
   type SyncPushMutationResult,
   type SyncPushResponse,
 } from "@inkade/core";
+import { recordWrittenEntityId } from "./checkpoint.ts";
 import { createSnapshotCheckpoint } from "./state.ts";
 import {
   LocalToRemoteMigrationError,
@@ -16,6 +19,41 @@ import {
 
 const SAFE_PUSH_BATCH_BYTES = Math.min(SYNC_MAX_BATCH_BYTES, 440 * 1024);
 const TEXT_ENCODER = new TextEncoder();
+const SYNC_ENTITY_TYPE_SET: ReadonlySet<string> = new Set<string>(SYNC_ENTITY_TYPES);
+
+const OP_KIND_ENTITY_TYPE: Readonly<Record<string, SyncEntityType>> = {
+  document: "document",
+  task: "task",
+  project: "project",
+  project_milestone: "project_milestone",
+  workflow_state: "workflow_state",
+  space: "space",
+  entity_tag: "entity_tag",
+  tag: "workspace_tag",
+  entity_comment: "entity_comment",
+  entity_link: "entity_link",
+  entity_attachment: "entity_attachment",
+  entity_property_schema: "entity_property_schema",
+  document_template: "document_template",
+  saved_view: "saved_view",
+  user_preferences: "user_preferences",
+  attachment: "attachment_meta",
+  document_asset: "document_asset",
+  document_artifact: "document_artifact",
+  task_reminder: "task_reminder",
+  focus_session: "focus_session",
+  outline: "outline_node",
+  daily: "outline_node",
+};
+
+function resolveWrittenEntityType(
+  tierName: string,
+  envelope: SyncMutationEnvelope,
+): SyncEntityType | null {
+  const fromOp = OP_KIND_ENTITY_TYPE[envelope.op.kind.split(".")[0] ?? ""];
+  if (fromOp) return fromOp;
+  return SYNC_ENTITY_TYPE_SET.has(tierName) ? (tierName as SyncEntityType) : null;
+}
 
 function estimateEnvelopeBytes(envelope: SyncMutationEnvelope): number {
   return TEXT_ENCODER.encode(JSON.stringify(envelope)).byteLength;
@@ -124,6 +162,14 @@ export async function pushTierEnvelopes(
         );
       }
       captureAssignedTaskFields(sentEnv, res, state);
+      const writtenEntityType = resolveWrittenEntityType(tierName, sentEnv);
+      if (writtenEntityType) {
+        recordWrittenEntityId(
+          state.writtenEntityIdsByType,
+          writtenEntityType,
+          res.canonicalEntityId ?? sentEnv.op.entityId,
+        );
+      }
       onAfterEnvelopeApplied?.(sentEnv, res);
       state.completedMutationIds.add(sentEnv.mutationId);
       appliedCount += 1;

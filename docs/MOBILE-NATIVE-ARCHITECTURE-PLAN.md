@@ -19,7 +19,7 @@
   - `StoredSyncEntity`（`packages/sync-engine/src/types/storage.ts`）统一携带 `scopeRootType` 与 `scopeRootId`，由 SQLite `local_replica_entities`（`apps/mobile/src/storage/sync-sqlite-store.ts`）建立同源索引，启动时强制校验 `mobile_sync_schema_contract = ${SYNC_SCHEMA_VERSION}:${ENTITY_TYPE_MANIFEST_HASH}`，失配时 fail-closed 自动清理可重建副本区而完好隔离 Outbox；
   - 身份缓存 `WHOAMI_CACHE_VERSION = 2`（`apps/mobile/src/store/whoami-cache.ts`）执行 fail-closed 版本校核，拒绝解析任何旧版或格式不符缓存；
 - **UI 组件仓坚决不强行同构**：不直接引入 `@inkade/ui` 桌面 CSS/Base UI 层，而是经 `@inkade/core` 共享纯 TS 语义令牌与零 DOM 解析器；
-- **独立 `dist-mobile-editor` 构建隔离与动态预算**：`apps/web/vite.mobile-editor.config.ts` 通过 `VIRTUAL_NOOP_TASK_EMBED`（`mobile-editor-vite-shims.ts`）剥离桌面/交互重型任务嵌块与日期选择器依赖，`apps/mobile/scripts/mobile-editor-bundle-contract.ts` 显式禁止 `vendor-datepicker` 与 PWA Service Worker 标记，设立 **`MOBILE_EDITOR_ADVISORY_BYTES = 7.00 MiB`（`[WARN]` 软基线）** 与 **`MOBILE_EDITOR_MAX_BYTES = 8.50 MiB`（硬天花板）**；当前实测为 **`7.02 MiB` / `73` 文件（`7,356,210` 字节）**，并通过 `verify:mobile-editor` 对 `apps/web/dist-mobile-editor` 与 `apps/mobile/assets/web-dist` 执行 73 文件 SHA-256 双向校验；
+- **独立 `dist-mobile-editor` 构建隔离与动态预算**：`apps/web/vite.mobile-editor.config.ts` 通过 `VIRTUAL_NOOP_TASK_EMBED`（`mobile-editor-vite-shims.ts`）剥离桌面/交互重型任务嵌块与日期选择器依赖，`apps/mobile/scripts/mobile-editor-bundle-contract.ts` 显式禁止 `vendor-datepicker` 与 PWA Service Worker 标记，设立 **`MOBILE_EDITOR_ADVISORY_BYTES = 7.00 MiB`（`[WARN]` 软基线）** 与 **`MOBILE_EDITOR_MAX_BYTES = 8.50 MiB`（硬天花板）**；当前实测为 **`7.03 MiB` / `73` 文件（`7,372,214` 字节）**，并通过 `verify:mobile-editor` 对 `apps/web/dist-mobile-editor` 与 `apps/mobile/assets/web-dist` 执行 73 文件 SHA-256 双向校验；
 - **严守仓库红线**：全部依赖保持 100% MIT/Apache-2.0/BSD/ISC；100% `@inkade/i18n` 键对称；零违反 `.dependency-cruiser.cjs` 依赖方向。
 
 ---
@@ -208,11 +208,12 @@ flowchart LR
   - 新增：`exec_command`（`bold | italic | code | heading | bulletList | taskList | blockquote | indent | outdent | moveUp | moveDown | zoomIn | zoomOut | undo | redo | blur`）、`insert_at_trigger`（原生补全 Sheet 选中 `[[wikilink]]` / `#tag` / `@doc` / 块模板后精确替换触发区间）、`scroll_to_heading`（点击原生 TOC 项平滑滚至锚点）、`flush_now`（切后台/切路由前同步吐出未刷盘内容）。
 - **Canvas (WebView) → Host (RN)**：
   - 既有：`ready`、`save_markdown`、`navigate_wikilink`、`open_ade_binding`、`copy_text`、`scroll_progress`、`dispatch_selection`、`open_external_url`。
-  - 新增：`selection_state`（当前激活 marks/block、大纲缩进可用性、`canUndo`/`canRedo`、`zoomBreadcrumb`，驱动原生 `KeyboardToolbar` 高亮与禁用态）、`trigger_open` / `trigger_close`（输入 `/`, `[[`, `#`, `@` 时拉起原生 `true-sheet` 补全）、`toc_updated`（文档标题大纲树）、`outline_ops`（直走原生 `useLocalFirstOutlineBatch` 保持 `nodeId` 稳定）、`scroll_direction`（`"up" | "down"`，驱动阅读态原生顶/底栏自动显隐）、`dirty_state`。
+  - 新增：`selection_state`（当前激活 marks/block、大纲缩进可用性、`canUndo`/`canRedo`、`zoomBreadcrumb`，驱动原生 `KeyboardToolbar` 高亮与禁用态，以及原生顶栏唯一撤销/重做入口的禁用态）、`trigger_open` / `trigger_close`（输入 `/`, `[[`, `#`, `@` 时拉起原生 `true-sheet` 补全）、`toc_updated`（文档标题大纲树）、`outline_ops`（直走原生 `useLocalFirstOutlineBatch` 保持 `nodeId` 稳定）、`scroll_direction`（`"up" | "down"`，驱动阅读态原生顶/底栏自动显隐）、`dirty_state`。
+- **宿主唯一命令区（大纲撤销/重做合同，P2-24）**：原生 `DocumentEditChrome` 是唯一撤销/重做入口。嵌入式大纲画布（`MobileEditorCanvasPage`）以 `hideHistoryActions` 关闭 WebView 工具栏的撤销/重做按钮，仅保留面包屑、缩进/移出与折叠等结构导航；`exec_command("undo" | "redo")` 经 `ProseMirrorOutlineEditorHandle.undo/redo` 直接派发一次 ProseMirror history 命令（单击只前进/回退一个历史事件，不因工具栏 DOM 缺失而退化成合成快捷键或双栈执行），`selection_state.canUndo/canRedo` 取自 `readHistoryState()` 的实时编辑器状态而非工具栏 DOM 的 `disabled`，WebView 重载后自动复位为空历史并与原生按钮重新对齐；独立 Web 大纲工具栏（`showHistoryActions` 默认开启）行为不变。
 - **单实例 WebView 预热池、`VIRTUAL_NOOP_TASK_EMBED` 与打包门禁**：
   - `apps/mobile` 挂载离线 `Editor-Only` WebView 单例（路由 `/mobile-editor/$docId` 与 `/mobile-editor/preload`），通过 `flush_now` / `flush_ack`、`outline_batch` 与 `save_markdown` 实现 `< 50ms` 切换且断网可用；
   - `apps/web/vite.mobile-editor.config.ts` 配置 **`VIRTUAL_NOOP_TASK_EMBED`** 虚拟模块将重型 ```` ```inkade-task ```` 交互面板与日期选择器图表隔离出移动端构建图，将 ```` ```inkade-task ```` 降级为轻量移动端状态卡片，防止桌面重包泄漏；
-  - `apps/mobile/scripts/mobile-editor-bundle-contract.ts` 将 `vendor-datepicker` 与 `vendor-pdf` / `vendor-graph` / `vendor-calendar` / `vendor-temporal` / Service Worker 一并列入 `FORBIDDEN_MOBILE_EDITOR_TOKENS`，以 **`7.00 MiB` (`[WARN]`) 软基线 / `8.50 MiB` 硬天花板** 执行双重审计——当前 `bun run verify:mobile-editor` 实测双目录 **`7.02 MiB` / `73` 文件（`7,356,210` 字节）** 与 73 文件 SHA-256 双向一致，触发非阻断 `[WARN]` 并 `[PASS]` 通过。
+  - `apps/mobile/scripts/mobile-editor-bundle-contract.ts` 将 `vendor-datepicker` 与 `vendor-pdf` / `vendor-graph` / `vendor-calendar` / `vendor-temporal` / Service Worker 一并列入 `FORBIDDEN_MOBILE_EDITOR_TOKENS`，以 **`7.00 MiB` (`[WARN]`) 软基线 / `8.50 MiB` 硬天花板** 执行双重审计——当前 `bun run verify:mobile-editor` 实测双目录 **`7.03 MiB` / `73` 文件（`7,372,214` 字节）** 与 73 文件 SHA-256 双向一致，触发非阻断 `[WARN]` 并 `[PASS]` 通过。
 
 ### 4.3 2026 MIT 依赖选型清单（全部通过 `check:licenses`）
 

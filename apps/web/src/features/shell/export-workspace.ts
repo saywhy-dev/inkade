@@ -10,13 +10,22 @@ export interface UseExportWorkspaceZipOptions {
   readonly errorMessage?: string | undefined;
 }
 
+export interface WorkspaceZipReceiptView {
+  readonly completeness: "complete" | "partial";
+  readonly attachmentsCount: number;
+  readonly missingAttachmentsCount: number;
+  readonly documentCount: number;
+}
+
 export interface UseExportWorkspaceZipResult {
   readonly exportZip: () => Promise<void>;
   readonly isExporting: boolean;
+  readonly lastReceipt: WorkspaceZipReceiptView | null;
 }
 
 /**
- * Exports the active workspace archive as a ZIP download with shared toast feedback.
+ * Exports the active workspace archive as a ZIP download. The receipt is read from the response
+ * headers so a partial archive can never be presented as a complete backup.
  */
 export function useExportWorkspaceZip(
   options: UseExportWorkspaceZipOptions = {},
@@ -24,6 +33,7 @@ export function useExportWorkspaceZip(
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
   const [isExporting, setIsExporting] = useState(false);
+  const [lastReceipt, setLastReceipt] = useState<WorkspaceZipReceiptView | null>(null);
 
   const successMessage = options.successMessage ?? t("nav.exportZipSuccess");
   const errorMessage = options.errorMessage ?? t("nav.exportZipFailed");
@@ -31,19 +41,33 @@ export function useExportWorkspaceZip(
   const exportZip = useCallback(async () => {
     setIsExporting(true);
     try {
-      const bytes = await client.workspace.exportZip();
+      const receipt = await client.workspace.exportZip();
       downloadBinaryFile(
-        bytes,
+        receipt.bytes,
         `inkade-workspace-${formatTimestamp(new Date().toISOString(), { variant: "iso-date" })}.zip`,
         "application/zip",
       );
-      inkadeNotifier.success(successMessage);
+      setLastReceipt(receipt);
+      if (receipt.completeness === "partial") {
+        inkadeNotifier.warning(
+          t("nav.exportZipPartial", { count: receipt.missingAttachmentsCount }),
+          t("nav.exportZipPartialDetail"),
+        );
+        return;
+      }
+      inkadeNotifier.success(
+        successMessage,
+        t("nav.exportZipSuccessDetail", {
+          documentCount: receipt.documentCount,
+          attachmentCount: receipt.attachmentsCount,
+        }),
+      );
     } catch (err) {
       inkadeNotifier.error(errorMessage, err);
     } finally {
       setIsExporting(false);
     }
-  }, [client, errorMessage, successMessage]);
+  }, [client, errorMessage, successMessage, t]);
 
-  return { exportZip, isExporting };
+  return { exportZip, isExporting, lastReceipt };
 }

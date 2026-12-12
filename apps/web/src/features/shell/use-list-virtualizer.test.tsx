@@ -5,6 +5,8 @@ import {
   asSpaceId,
   asTaskId,
   asWorkspaceId,
+  encodeFilterRulesToParam,
+  normalizeFilterRules,
   type DocumentSummary,
   type Space,
   type TaskRecord,
@@ -252,10 +254,22 @@ describe("useListVirtualizer and virtualized views", () => {
       (qc) => {
         qc.setQueryData(inkadeQueryKeys.spaces(false), [SAMPLE_SPACE]);
         qc.setQueryData(inkadeQueryKeys.workflowStates({}), [todoState]);
-        qc.setQueryData([...inkadeQueryKeys.tasks({ includeCompleted: true }), "infinite"], {
-          pages: [{ tasks, total: tasks.length, hasMore: false }],
-          pageParams: [0],
-        });
+        const encodedStatusFilter = encodeFilterRulesToParam(
+          normalizeFilterRules([{ dimId: "status", operator: "is", values: ["open"] }]),
+        );
+        qc.setQueryData(
+          [
+            ...inkadeQueryKeys.tasks({
+              includeCompleted: true,
+              ...(encodedStatusFilter ? { filterRules: encodedStatusFilter } : {}),
+            }),
+            "infinite",
+          ],
+          {
+            pages: [{ tasks, total: tasks.length, hasMore: false }],
+            pageParams: [0],
+          },
+        );
       },
     );
 

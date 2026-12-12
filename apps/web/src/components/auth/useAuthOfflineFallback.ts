@@ -10,20 +10,19 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { setActiveWorkspaceId } from "../../lib/api.ts";
 import { setAuthOfflineFallbackActive } from "../../lib/auth-reachability.ts";
 import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";
+import { performForcedSessionWipe } from "../../lib/sync-runtime/session-exit-guard.ts";
 import {
   clearCachedSessionSnapshot,
   readCachedSessionSnapshot,
   writeCachedSessionSnapshot,
   type CachedSessionSnapshot,
 } from "../../lib/session-snapshot.ts";
-import { invokeRegisteredWebSyncSessionPurge } from "../../lib/sync-session-purge.ts";
 import { isAuthRejection, isUnreachableServerError } from "./AuthGateSupport.tsx";
 import {
   extractAuthReason,
   isInPlaceSessionExpiredError,
   isTokenRevokedError,
   purgeRevokedWorkspaceLocalState,
-  purgeWebSyncSessionsLazy,
   useNavigatorOnlineConnectivitySync,
 } from "./auth-offline-helpers.ts";
 import { useEventDrivenWhoamiRevalidation } from "./useAuthWhoamiRevalidation.ts";
@@ -178,7 +177,7 @@ async function runOnlineSessionReverify(options: {
       seededOfflineRef.current = false;
       clearCachedSessionSnapshot(snapshotOrigin);
       if (isAuthRejection(err)) {
-        purgeWebSyncSessionsLazy();
+        void performForcedSessionWipe("token_revoked").catch(() => undefined);
         if (isTokenRevokedError(err)) {
           sessionConnectivityStore.setSyncAuthAction({ kind: "token_revoked", ...extractAuthReason(err) });
         }
@@ -240,8 +239,7 @@ function useSyncAuthSnapshotEffect(options: {
         seededOfflineRef.current = false;
         setOfflineSnapshot(null);
         purgeRevokedWorkspaceLocalState(snapshotOrigin, queryClient);
-        void invokeRegisteredWebSyncSessionPurge().catch(() => undefined);
-        purgeWebSyncSessionsLazy();
+        void performForcedSessionWipe("permission_revoked").catch(() => undefined);
         setActiveWorkspaceId(null);
         sessionConnectivityStore.setSyncAuthAction({ kind: "token_revoked", ...extractAuthReason(whoamiError) });
         return;
@@ -255,7 +253,7 @@ function useSyncAuthSnapshotEffect(options: {
       }
       if (isTokenRevokedError(whoamiError)) {
         sessionConnectivityStore.setSyncAuthAction({ kind: "token_revoked", ...extractAuthReason(whoamiError) });
-        purgeWebSyncSessionsLazy();
+        void performForcedSessionWipe("token_revoked").catch(() => undefined);
       }
     }
   }, [

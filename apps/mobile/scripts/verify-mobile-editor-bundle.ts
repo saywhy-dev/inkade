@@ -1,10 +1,16 @@
 import { dirname, join, resolve } from "node:path";
 import {
+  auditBundleDirectoryParity,
   auditMobileEditorBundle,
   MOBILE_EDITOR_ADVISORY_BYTES,
   MOBILE_EDITOR_MAX_BYTES,
+  type BundleParityAudit,
   type MobileEditorBundleAudit,
 } from "./mobile-editor-bundle-contract.ts";
+import {
+  verifyPackagedMobileEditorBundle,
+  type PackagedBundleAudit,
+} from "./mobile-editor-package.ts";
 
 export {
   FORBIDDEN_MOBILE_EDITOR_TOKENS,
@@ -26,6 +32,8 @@ export type MobileEditorAuditTarget = "both" | "source" | "assets";
 export interface MobileEditorVerification {
   readonly target: MobileEditorAuditTarget;
   readonly audits: readonly MobileEditorBundleAudit[];
+  readonly parity: BundleParityAudit | null;
+  readonly packageAudit: PackagedBundleAudit | null;
   readonly warnings: readonly string[];
   readonly errors: readonly string[];
 }
@@ -60,6 +68,8 @@ export function verifyMobileEditorBundle(
     readonly target?: MobileEditorAuditTarget | undefined;
     readonly mobileRoot?: string | undefined;
     readonly dirs?: readonly { readonly label: string; readonly dir: string }[] | undefined;
+    readonly packagePath?: string | undefined;
+    readonly baselineDir?: string | undefined;
   } = {},
 ): MobileEditorVerification {
   const target = options.target ?? "both";
@@ -67,6 +77,10 @@ export function verifyMobileEditorBundle(
     options.dirs ??
     resolveMobileEditorBundleDirs(target, options.mobileRoot ?? resolveMobileRoot());
   const audits = dirs.map((entry) => auditMobileEditorBundle(entry.dir));
+  const parity =
+    dirs.length >= 2 && dirs[0] && dirs[1]
+      ? auditBundleDirectoryParity(dirs[0].dir, dirs[1].dir)
+      : null;
   const warnings = audits.flatMap((audit, index) => {
     const label = dirs[index]?.label ?? "bundle";
     return audit.warnings.map((warning) => `[${label}] ${warning}`);
@@ -75,7 +89,24 @@ export function verifyMobileEditorBundle(
     const label = dirs[index]?.label ?? "bundle";
     return audit.errors.map((error) => `[${label}] ${error}`);
   });
-  return { target, audits, warnings, errors };
+  if (parity) {
+    errors.push(...parity.errors.map((error) => `[parity] ${error}`));
+  }
+
+  let packageAudit: PackagedBundleAudit | null = null;
+  if (options.packagePath) {
+    const baselineDir = options.baselineDir ?? dirs[0]?.dir;
+    if (!baselineDir) {
+      errors.push("[package] No baseline bundle directory is available for package verification.");
+    } else {
+      packageAudit = verifyPackagedMobileEditorBundle({
+        packagePath: options.packagePath,
+        baselineDir,
+      });
+      errors.push(...packageAudit.errors.map((error) => `[package] ${error}`));
+    }
+  }
+  return { target, audits, parity, packageAudit, warnings, errors };
 }
 
 function formatKiB(bytes: number): string {
@@ -85,9 +116,13 @@ function formatKiB(bytes: number): string {
 function parseCliTarget(argv: readonly string[]): {
   readonly target: MobileEditorAuditTarget;
   readonly explicitDirs: readonly string[];
+  readonly packagePath: string | null;
+  readonly baselineDir: string | null;
 } {
   let target: MobileEditorAuditTarget = "both";
   const explicitDirs: string[] = [];
+  let packagePath: string | null = null;
+  let baselineDir: string | null = null;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === undefined) continue;
@@ -106,15 +141,43 @@ function parseCliTarget(argv: readonly string[]): {
       }
       continue;
     }
+    if (arg === "--apk" || arg === "--package") {
+      const value = argv[index + 1];
+      if (value) {
+        packagePath = value;
+        index += 1;
+      }
+      continue;
+    }
+    if (arg.startsWith("--apk=") || arg.startsWith("--package=")) {
+      packagePath = arg.slice(arg.indexOf("=") + 1);
+      continue;
+    }
+    if (arg === "--baseline") {
+      const value = argv[index + 1];
+      if (value) {
+        baselineDir = value;
+        index += 1;
+      }
+      continue;
+    }
+    if (arg.startsWith("--baseline=")) {
+      baselineDir = arg.slice("--baseline=".length);
+      continue;
+    }
     if (!arg.startsWith("-")) {
       explicitDirs.push(arg);
     }
   }
-  return { target, explicitDirs };
+  return { target, explicitDirs, packagePath, baselineDir };
 }
 
 if (import.meta.main) {
-  const { target, explicitDirs } = parseCliTarget(process.argv.slice(2));
+  const { target, explicitDirs, packagePath, baselineDir } = parseCliTarget(process.argv.slice(2));
+  const packageOptions = {
+    ...(packagePath ? { packagePath: resolve(packagePath) } : {}),
+    ...(baselineDir ? { baselineDir: resolve(baselineDir) } : {}),
+  };
   const verification =
     explicitDirs.length > 0
       ? verifyMobileEditorBundle({
@@ -123,8 +186,9 @@ if (import.meta.main) {
             label: explicitDirs.length === 1 ? "bundle" : `bundle#${index + 1}`,
             dir: resolve(dir),
           })),
+          ...packageOptions,
         })
-      : verifyMobileEditorBundle({ target });
+      : verifyMobileEditorBundle({ target, ...packageOptions });
 
   const advisoryMiB = (MOBILE_EDITOR_ADVISORY_BYTES / (1024 * 1024)).toFixed(2);
   const budgetMiB = (MOBILE_EDITOR_MAX_BYTES / (1024 * 1024)).toFixed(2);
@@ -137,6 +201,16 @@ if (import.meta.main) {
     for (const entry of audit.largestFiles) {
       console.log(`  - ${entry.path}: ${formatKiB(entry.bytes)}`);
     }
+  }
+  if (verification.parity) {
+    console.log(
+      `[verify:mobile-editor] parity ${verification.parity.checkedFiles} files, expected=${verification.parity.expectedDigest}, actual=${verification.parity.actualDigest}`,
+    );
+  }
+  if (verification.packageAudit) {
+    console.log(
+      `[verify:mobile-editor] package ${verification.packageAudit.packagePath} prefix=${verification.packageAudit.prefix ?? "<missing>"} files=${verification.packageAudit.checkedFiles}`,
+    );
   }
   for (const warning of verification.warnings) {
     console.warn(`[WARN] ${warning}`);

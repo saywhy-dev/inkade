@@ -35,6 +35,14 @@ import {
   type ActiveMobileSyncSession,
   type OfflineSyncController,
 } from "./offline-sync-controller.ts";
+import {
+  attemptRemoteSignOut,
+  resolveRemoteStatus,
+  type RemoteSignOutAttempt,
+  type SignOutOutcome,
+} from "./mobile-sign-out-outcome.ts";
+
+export { signOutOutcomeMessage, type SignOutOutcome } from "./mobile-sign-out-outcome.ts";
 
 export {
   createActiveMobileSyncTransport,
@@ -283,63 +291,62 @@ export interface SignOutMobileSessionOptions {
   readonly clearCredentialsFn?: (() => Promise<void>) | undefined;
 }
 
-async function runBestEffortWithTimeout(
-  task: () => Promise<unknown>,
-  timeoutMs: number,
-): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const guarded = Promise.resolve()
-    .then(task)
-    .catch(() => undefined);
-  try {
-    await Promise.race([
-      guarded,
-      new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, timeoutMs);
-      }),
-    ]);
-  } finally {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-    }
-  }
-}
-
 /**
- * Pure runtime implementation for signing out of the active mobile session: performs best-effort
- * bounded server-side revocation (`tokens.revoke` or `auth.signOut`), clears stored credentials
- * and all user-scoped KV/SQLite/WebView/query caches, resets store state, and invokes `onSignedOut`.
+ * Pure runtime implementation for signing out of the active mobile session: performs a bounded
+ * server-side revocation attempt (`tokens.revokeSelf` for bearer tokens or `auth.signOut` for a
+ * real user session), clears stored credentials and all user-scoped KV/SQLite/WebView/query caches,
+ * resets store state, invokes `onSignedOut`, and returns an honest structured outcome. Local cleanup
+ * is never reported as remote revocation unless the server positively confirmed it.
  */
 export async function executeSignOutMobileSession(
   onSignedOut: () => void,
   options?: SignOutMobileSessionOptions,
-): Promise<void> {
+): Promise<SignOutOutcome> {
   const state = useAppStore.getState();
   const conn = state.connection;
+  let attempt: RemoteSignOutAttempt = "skipped";
   if (conn.status === "connected") {
     const workspaceId = state.activeWorkspaceId ?? conn.whoami.workspaceId;
     const makeClient = options?.clientFactory ?? createConfiguredInkadeClient;
     const timeoutMs = options?.revokeTimeoutMs ?? DEFAULT_SIGN_OUT_REVOKE_TIMEOUT_MS;
-    if (conn.whoami.principalKind === "token" && conn.whoami.tokenId) {
-      const tokenId = conn.whoami.tokenId;
-      await runBestEffortWithTimeout(
-        () => makeClient(conn.baseUrl, conn.authMode, conn.token, workspaceId).tokens.revoke(tokenId),
+    if (conn.whoami.principalKind === "token") {
+      attempt = await attemptRemoteSignOut(
+        () =>
+          makeClient(conn.baseUrl, conn.authMode, conn.token, workspaceId).tokens.revokeSelf(),
         timeoutMs,
       );
-    } else if (conn.whoami.principalKind === "user") {
-      await runBestEffortWithTimeout(
+    } else {
+      attempt = await attemptRemoteSignOut(
         () => makeClient(conn.baseUrl, conn.authMode, conn.token, workspaceId).auth.signOut(),
         timeoutMs,
       );
     }
   }
 
+  let localCleared = true;
   try {
     await (options?.clearCredentialsFn ?? clearCredentials)();
   } catch {
-    // Proceed clearing session even if credential cleanup fails.
+    localCleared = false;
   }
-  await purgeMobileLocalSessionData();
-  useAppStore.getState().clearConnection();
+  try {
+    await purgeMobileLocalSessionData();
+  } catch {
+    localCleared = false;
+  }
+  try {
+    useAppStore.getState().clearConnection();
+  } catch {
+    localCleared = false;
+  }
   onSignedOut();
+
+  return {
+    remoteStatus: resolveRemoteStatus(
+      attempt,
+      conn.status === "connected" ? conn.whoami.principalKind : "token",
+      conn.status === "connected" && conn.authMode === "local-auto",
+    ),
+    localCleared,
+  };
 }

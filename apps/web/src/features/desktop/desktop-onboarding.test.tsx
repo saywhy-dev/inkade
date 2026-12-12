@@ -1,17 +1,17 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { asWorkspaceId, ENTITY_TYPE_MANIFEST_HASH } from "@inkade/core";
+import { asDocumentId, asWorkspaceId, ENTITY_TYPE_MANIFEST_HASH } from "@inkade/core";
 import {
   LocalToRemoteMigrationError,
   type LocalSidecarStatus,
-  type MarkdownMirrorRunResult,
   type MigrateLocalToRemoteInput,
   type MigrateLocalToRemoteResult,
   type MigrationCheckpoint,
   type MigrationClientLike,
+  type MigrationTargetPreflight,
 } from "@inkade/desktop/bridge";
 import { initInkadeI18n } from "@inkade/i18n";
-import { act } from "react";
+import { act, useState } from "react";
 import {
   getEffectiveServerBaseUrl,
   getSidecarSecret,
@@ -26,6 +26,7 @@ import {
   DesktopModeOnboarding,
   LocalToRemoteMigrationWizard,
   MarkdownMirrorPanel,
+  type MarkdownMirrorConfigState,
 } from "./index.ts";
 
 async function flushUi(rounds = 6): Promise<void> {
@@ -398,42 +399,181 @@ describe("Wave 4D Desktop Onboarding, Migration Wizard & Markdown Mirror UI", ()
     expect(summary?.textContent).toContain("Skipped completed attachments: 1");
   });
 
-  it("renders MarkdownMirrorPanel controls, runs mirror now, updates stats/timestamp, and renders cleanly in zh-CN", async () => {
-    const mirrorRuns: string[] = [];
-    const configChanges: Array<{ enabled: boolean; intervalMinutes: string; targetDir: string }> = [];
+  it("preflights pristine seeds and only passes clear_pristine_seeds after explicit user authorization", async () => {
+    const pristine = {
+      workspaceId: asWorkspaceId("ws_default"),
+      state: "pristine_seeded_only" as const,
+      pristineSeedDocuments: [
+        { documentId: asDocumentId("doc_seed_welcome"), seedKey: "welcome-to-inkade", seedVersion: 1, title: "Welcome to Inkade" },
+        { documentId: asDocumentId("doc_seed_daily"), seedKey: "daily-outline:2026-12-15", seedVersion: 1, title: "Daily · 2026-12-15" },
+      ],
+      userDocumentCount: 0,
+      userTaskCount: 0,
+      userProjectCount: 0,
+    };
+    const remote = {
+      ...makeFakeMigrationClient(),
+      migration: {
+        preflight: () => Promise.resolve(pristine),
+        purgePristineSeeds: () => Promise.resolve({ purgedDocumentIds: [] }),
+      },
+    };
+    const invocations: MigrateLocalToRemoteInput[] = [];
 
     const container = document.createElement("div");
     document.body.appendChild(container);
     mounted = await renderWithApp(
-      <MarkdownMirrorPanel
-        initialTargetDir="/Users/euanguo/Documents/inkade-mirror"
-        onConfigChange={(cfg) => configChanges.push(cfg)}
-        onRunMirrorNow={({ targetDir }) => {
-          mirrorRuns.push(targetDir);
-          const run: MarkdownMirrorRunResult = {
-            mirroredAt: "2026-12-07T02:15:00.000Z",
-            targetDir,
-            documentCount: 7,
-            writtenFiles: ["notes/Spec-1.md", "notes/Spec-2.md"],
-            skippedFiles: ["notes/Unchanged-3.md"],
-            removedFiles: [],
-            manifest: {
-              mirroredAt: "2026-12-07T02:15:00.000Z",
-              documentCount: 7,
-              sha256ByDocId: {},
-              relativePathByDocId: {},
-            },
-          };
-          return Promise.resolve(run);
+      <LocalToRemoteMigrationWizard
+        bare
+        createRemoteClient={() => remote}
+        localClient={makeFakeMigrationClient()}
+        runMigration={(input) => {
+          invocations.push(input);
+          return Promise.reject(new Error("capture-only stub"));
         }}
       />,
       { container },
     );
     await flushUi();
 
+    await act(async () => {
+      setInputValue(
+        container.querySelector<HTMLInputElement>('input[aria-label="Target Server URL"]')!,
+        "https://inkade.example.com",
+      );
+      setInputValue(
+        container.querySelector<HTMLInputElement>('input[aria-label="API Access Token"]')!,
+        "tok_secret_12345",
+      );
+      await Promise.resolve();
+    });
+
+    await clickButton(container.querySelector<HTMLElement>('[data-testid="migration-preflight-btn"]')!);
+    await flushUi();
+    const callout = container.querySelector<HTMLElement>('[data-testid="migration-preflight-callout"]');
+    expect(callout?.textContent).toContain("2 unedited example documents");
+    const checkbox = container.querySelector<HTMLInputElement>('[data-testid="migration-clear-seeds-checkbox"]');
+    expect(checkbox).not.toBeNull();
+
+    await clickButton(container.querySelector<HTMLElement>('[data-testid="migration-start-btn"]')!);
+    await flushUi();
+    expect(invocations[0]?.blankRemoteSeedPolicy).toBeUndefined();
+    expect(container.querySelector('[data-testid="migration-pristine-seeds-hint"]')).not.toBeNull();
+
+    await act(async () => {
+      checkbox!.click();
+      await Promise.resolve();
+    });
+    await clickButton(container.querySelector<HTMLElement>('[data-testid="migration-start-btn"]')!);
+    await flushUi();
+    expect(invocations[1]?.blankRemoteSeedPolicy).toBe("clear_pristine_seeds");
+  });
+
+  it("preflight blocks a target with user content and accepts a truly empty target", async () => {
+    let preflightResult: MigrationTargetPreflight = {
+      workspaceId: asWorkspaceId("ws_default"),
+      state: "has_user_content" as const,
+      pristineSeedDocuments: [],
+      userDocumentCount: 1,
+      userTaskCount: 3,
+      userProjectCount: 2,
+    };
+    const remote = {
+      ...makeFakeMigrationClient(),
+      migration: {
+        preflight: () => Promise.resolve(preflightResult),
+        purgePristineSeeds: () => Promise.resolve({ purgedDocumentIds: [] }),
+      },
+    };
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(
+      <LocalToRemoteMigrationWizard
+        bare
+        createRemoteClient={() => remote}
+        localClient={makeFakeMigrationClient()}
+        runMigration={() => Promise.reject(new Error("capture-only stub"))}
+      />,
+      { container },
+    );
+    await flushUi();
+    await act(async () => {
+      setInputValue(
+        container.querySelector<HTMLInputElement>('input[aria-label="Target Server URL"]')!,
+        "https://inkade.example.com",
+      );
+      setInputValue(
+        container.querySelector<HTMLInputElement>('input[aria-label="API Access Token"]')!,
+        "tok_secret_12345",
+      );
+      await Promise.resolve();
+    });
+
+    await clickButton(container.querySelector<HTMLElement>('[data-testid="migration-preflight-btn"]')!);
+    await flushUi();
+    expect(container.querySelector('[data-testid="migration-preflight-callout"]')?.textContent).toContain("1 documents, 3 tasks, 2 projects");
+    expect(container.querySelector('[data-testid="migration-clear-seeds-checkbox"]')).toBeNull();
+
+    preflightResult = {
+      ...preflightResult,
+      state: "truly_empty" as const,
+      userDocumentCount: 0,
+      userTaskCount: 0,
+      userProjectCount: 0,
+    };
+    await act(async () => {
+      setInputValue(
+        container.querySelector<HTMLInputElement>('input[aria-label="API Access Token"]')!,
+        "tok_secret_123456",
+      );
+      await Promise.resolve();
+    });
+    await clickButton(container.querySelector<HTMLElement>('[data-testid="migration-preflight-btn"]')!);
+    await flushUi();
+    expect(container.querySelector('[data-testid="migration-preflight-callout"]')?.textContent).toContain("empty and ready");
+  });
+
+  it("renders desktop MarkdownMirrorPanel controls and reports the runtime result without owning a scheduler", async () => {
+    const mirrorRuns: string[] = [];
+    const configChanges: MarkdownMirrorConfigState[] = [];
+
+    function MirrorHarness(): React.ReactElement {
+      const [config, setConfig] = useState<MarkdownMirrorConfigState>({
+        enabled: false,
+        intervalMinutes: "15",
+        targetDir: "/Users/euanguo/Documents/inkade-mirror",
+      });
+      const [lastMirroredAt, setLastMirroredAt] = useState<string | null>(null);
+      const [lastSummary, setLastSummary] = useState<{
+        documentCount: number; written: number; skipped: number; removed: number; conflicts: number;
+      } | null>(null);
+      return (
+        <MarkdownMirrorPanel
+          config={config}
+          lastMirroredAt={lastMirroredAt}
+          lastSummary={lastSummary}
+          onConfigChange={(next) => { configChanges.push(next); setConfig(next); }}
+          onRunMirrorNow={() => {
+            mirrorRuns.push(config.targetDir);
+            setLastMirroredAt("2026-12-07T02:15:00.000Z");
+            setLastSummary({ documentCount: 7, written: 2, skipped: 1, removed: 0, conflicts: 0 });
+          }}
+          support="desktop"
+        />
+      );
+    }
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(<MirrorHarness />, { container });
+    await flushUi();
+
     expect(container.querySelector('[data-testid="mirror-last-run"]')?.textContent).toContain(
       "Not mirrored yet",
     );
+    expect(container.querySelector('[data-testid="mirror-desktop-scheduler-note"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="mirror-web-notice"]')).toBeNull();
 
     const mirrorSwitch = container.querySelector<HTMLElement>(
       '[data-testid="mirror-enable-switch"]',
@@ -473,23 +613,12 @@ describe("Wave 4D Desktop Onboarding, Migration Wizard & Markdown Mirror UI", ()
       <>
         <MarkdownMirrorPanel
           bare
-          initialTargetDir="/Users/euanguo/Documents/inkade-mirror"
-          onRunMirrorNow={({ targetDir }) =>
-            Promise.resolve({
-              mirroredAt: "2026-12-07T02:15:00.000Z",
-              targetDir,
-              documentCount: 0,
-              writtenFiles: [],
-              skippedFiles: [],
-              removedFiles: [],
-              manifest: {
-                mirroredAt: "2026-12-07T02:15:00.000Z",
-                documentCount: 0,
-                sha256ByDocId: {},
-                relativePathByDocId: {},
-              },
-            })
-          }
+          config={{
+            enabled: false,
+            intervalMinutes: "15",
+            targetDir: "/Users/euanguo/Documents/inkade-mirror",
+          }}
+          support="desktop"
         />
         <DesktopModeOnboarding
           bare

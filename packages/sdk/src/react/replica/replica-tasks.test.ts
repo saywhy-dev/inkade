@@ -9,6 +9,7 @@ import {
   asTaskId,
   asWorkflowStateId,
   asWorkspaceId,
+  encodeFilterRulesToParam,
   type EntityCommentRecord,
   type EntityLinkRecord,
   type EntityPropertySchema,
@@ -35,6 +36,7 @@ import {
 } from "./replica-readers.ts";
 import {
   readReplicaTask,
+  readReplicaTaskPage,
   readReplicaTasks,
   readReplicaTaskSubtasks,
 } from "./replica-tasks.ts";
@@ -196,6 +198,113 @@ describe("V2 replica entity readers", () => {
     expect((await readReplicaTask(store, tParent.id))?.title).toBe("Root deliverable");
     const subtasks = await readReplicaTaskSubtasks(store, tParent.id);
     expect(subtasks.map((s) => s.id)).toEqual([tSubDone.id]);
+  });
+
+  test("P1-10: local replica filters/counts before pagination and flags partial bootstrap scans", async () => {
+    const store = new MemoryReplicaStore("rep_p1_10_tasks");
+    await store.putMeta({
+      key: "primary",
+      syncEpoch: "ep_p110",
+      lastSeq: 207,
+      scopeHash: "sc_p110",
+      bootstrapComplete: false,
+      bootstrapPhase: "idle",
+      bootstrapStartSeq: 0,
+      bootstrapCursor: null,
+      lastChecksumAt: null,
+      lastPullAt: 1_700_000_000_000,
+      lastPushAt: null,
+      serverInstanceId: "srv_p110",
+    });
+    const openState: WorkflowStateRecord = {
+      id: asWorkflowStateId("wst_p110_open"),
+      workspaceId: wsId,
+      scopeType: "workspace",
+      scopeId: null,
+      name: "Todo",
+      category: "unstarted",
+      color: "slate",
+      position: 0,
+      isDefault: true,
+      createdAt: FIXED_TEST_ISO,
+      updatedAt: FIXED_TEST_ISO,
+    };
+    const entries = [];
+    for (let i = 1; i <= 207; i += 1) {
+      const isP1 = i === 207;
+      const task: TaskRecord = {
+        id: asTaskId(`tsk_p110_${i}`),
+        workspaceId: wsId,
+        spaceId: spcA,
+        projectId: null,
+        milestoneId: null,
+        parentTaskId: null,
+        treeDepth: 0,
+        sequenceNumber: i,
+        taskKey: `RD-${i}`,
+        orderKey: `a${String(i).padStart(4, "0")}`,
+        title: isP1 ? "RD-207 unique P1" : `RD-${i} routine`,
+        descriptionMarkdown: isP1 ? "late markdown needle P110LAST" : "",
+        descriptionText: "",
+        statusId: openState.id,
+        cancelRevertStatusId: null,
+        priority: isP1 ? "p1" : "p3",
+        assigneeId: null,
+        delegatedBindingId: null,
+        reporterId: null,
+        estimate: null,
+        scheduledDate: null,
+        scheduledSlot: null,
+        scheduledStartMin: null,
+        durationMin: null,
+        dueDate: null,
+        dueTimeMin: null,
+        timezone: "UTC",
+        recurrenceRule: null,
+        recurrenceMode: "schedule",
+        spawnedNextTaskId: null,
+        sourceKind: "native",
+        trustTier: "owner_authored",
+        properties: null,
+        tags: [],
+        version: 1,
+        completedAt: null,
+        canceledAt: null,
+        trashedAt: null,
+        createdAt: FIXED_TEST_ISO,
+        updatedAt: FIXED_TEST_ISO,
+      };
+      entries.push(
+        buildReplicaEntityRecord("task", task.id, task, {
+          spaceId: spcA,
+          scopeRootType: "task",
+          scopeRootId: task.id,
+          version: 1,
+          updatedAt: FIXED_TEST_ISO,
+        }),
+      );
+    }
+    entries.push(
+      buildReplicaEntityRecord("workflow_state", openState.id, openState, {
+        scopeRootType: "workspace",
+        scopeRootId: wsId,
+        updatedAt: FIXED_TEST_ISO,
+      }),
+    );
+    await store.applyEntriesMonotonic(entries);
+
+    const rules = encodeFilterRulesToParam([
+      { dimId: "priority", operator: "is", values: ["p1"] },
+      { dimId: "status", operator: "is", values: ["open"] },
+    ]);
+    const page = await readReplicaTaskPage(store, { filterRules: rules, limit: 50 });
+    expect(page?.total).toBe(1);
+    expect(page?.tasks.map((task) => task.taskKey)).toEqual(["RD-207"]);
+    expect(page?.hasMore).toBe(false);
+    expect(page?.complete).toBe(false);
+
+    const byMarkdown = await readReplicaTasks(store, { q: "P110LAST" });
+    expect(byMarkdown?.map((task) => task.taskKey)).toEqual(["RD-207"]);
   });
 
   test("readReplicaProjects, workflow states, comments, links, and property schemas filter cleanly", async () => {

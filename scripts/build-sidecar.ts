@@ -14,6 +14,14 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import {
+  type AppliedMigrationRow,
+  assertMigrationManifestsEqual,
+  loadInlinePackagedMigrationManifest,
+  loadPackagedMigrationManifestFromDisk,
+  type PackagedMigrationManifest,
+  verifyAppliedMigrations,
+} from "./lib/sidecar-migration-manifest.ts";
 
 export interface BuildSidecarOptions {
   readonly outPath: string;
@@ -193,199 +201,448 @@ async function drainStreamToString(stream: ReadableStream<Uint8Array> | null): P
   }
 }
 
+const SIDECAR_BOOT_TIMEOUT_MS = 15_000;
+const SIDECAR_SHUTDOWN_TIMEOUT_MS = 5_000;
+const SIDECAR_PROBE_SPACE_ID = "spc_research";
+const SIDECAR_PROBE_CHINESE_KEYWORD = "离线持久化验证";
+
+interface SidecarPaths {
+  readonly tempRoot: string;
+  readonly dataDir: string;
+  readonly dbPath: string;
+  readonly configDir: string;
+}
+
+interface SidecarSession {
+  readonly proc: Bun.Subprocess<"pipe", "pipe", "pipe">;
+  readonly ready: SidecarReadyBeacon;
+  readonly stderrPromise: Promise<string>;
+}
+
+interface SidecarPersistenceFixture {
+  readonly documentId: string;
+  readonly marker: string;
+  readonly title: string;
+  readonly contentMarkdown: string;
+}
+
+interface SidecarDocumentPayload {
+  readonly document: {
+    readonly id: string;
+    readonly title: string;
+    readonly contentMarkdown: string;
+  };
+}
+
+interface SidecarSearchHit {
+  readonly entityId: string;
+  readonly title: string;
+  readonly snippet: string;
+}
+
+function sidecarDiscoveryPath(paths: SidecarPaths): string {
+  return join(paths.configDir, "local-server.json");
+}
+
+function sidecarSecretHeaders(secret: string): Record<string, string> {
+  return { "x-inkade-sidecar-secret": secret };
+}
+
 /**
- * Compiles a real standalone binary outside the repo, executes it with cwd `/`,
- * verifies `$bunfs` inline migrations, `X-Inkade-Sidecar-Secret` CSRF defense,
- * `POST /internal/shutdown`, lock cleanup, and WAL integrity.
+ * Spawns the compiled sidecar from `cwd=/` and waits for `sidecar_ready`. A failed handshake kills
+ * the child before rethrowing so a broken boot can never leak a process.
  */
-export async function runSidecarCompileSmoke(
-  target?: string,
-  syncOutPath?: string,
-): Promise<void> {
-  const tempRoot = mkdtempSync(join(tmpdir(), "inkade-sidecar-smoke-"));
-  const binaryPath = join(tempRoot, defaultBinaryName(target));
-  const dataDir = join(tempRoot, "data");
-  const dbPath = join(dataDir, "inkade.db");
-  const configDir = join(tempRoot, "config");
-  const secret = randomBytes(32).toString("hex");
-  const resolvedSyncOut = syncOutPath ?? defaultOutPath(target);
-
-  let proc: Bun.Subprocess<"pipe", "pipe", "pipe"> | null = null;
+async function spawnSidecarSession(
+  paths: SidecarPaths,
+  binaryPath: string,
+  secret: string,
+): Promise<SidecarSession> {
+  const proc = Bun.spawn([binaryPath], {
+    cwd: process.platform === "win32" ? paths.tempRoot : "/",
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "pipe",
+    env: {
+      ...process.env,
+      NODE_ENV: "production",
+      INKADE_SIDECAR_MODE: "true",
+      INKADE_SIDECAR_SECRET: secret,
+      INKADE_DATA_DIR: paths.dataDir,
+      INKADE_DB_PATH: paths.dbPath,
+      INKADE_CONFIG_DIR: paths.configDir,
+      INKADE_LOCAL_AUTO_AUTH: "true",
+      INKADE_SIDECAR_PORT: "0",
+    },
+  });
+  const stderrPromise = drainStreamToString(proc.stderr);
   try {
-    console.log(`[build-sidecar --smoke] Compiling binary to ${binaryPath}...`);
-    await buildSidecarBinary({ outPath: binaryPath, target });
-    const binSizeMb = (statSync(binaryPath).size / (1024 * 1024)).toFixed(2);
-    console.log(`[build-sidecar --smoke] Compiled (${binSizeMb} MiB). Spawning from cwd=/ ...`);
-
-    proc = Bun.spawn([binaryPath], {
-      cwd: process.platform === "win32" ? tempRoot : "/",
-      stdin: "pipe",
-      stdout: "pipe",
-      stderr: "pipe",
-      env: {
-        ...process.env,
-        NODE_ENV: "production",
-        INKADE_SIDECAR_MODE: "true",
-        INKADE_SIDECAR_SECRET: secret,
-        INKADE_DATA_DIR: dataDir,
-        INKADE_DB_PATH: dbPath,
-        INKADE_CONFIG_DIR: configDir,
-        INKADE_LOCAL_AUTO_AUTH: "true",
-        INKADE_SIDECAR_PORT: "0",
-      },
-    });
-
-    const stderrPromise = drainStreamToString(proc.stderr);
-    let ready: SidecarReadyBeacon;
-    try {
-      ready = await readReadyBeacon(proc.stdout, 15_000);
-    } catch (err) {
-      const stderrText = await Promise.race([stderrPromise, Bun.sleep(200).then(() => "")]);
-      throw new Error(
-        `${err instanceof Error ? err.message : String(err)}\nstderr:\n${stderrText}`,
-      );
-    }
-
+    const ready = await readReadyBeacon(proc.stdout, SIDECAR_BOOT_TIMEOUT_MS);
     if (!ready.url.startsWith("http://127.0.0.1:")) {
       throw new Error(`Expected 127.0.0.1 URL in sidecar_ready, got: ${ready.url}`);
     }
     console.log(
       `[build-sidecar --smoke] sidecar_ready received: url=${ready.url} pid=${ready.pid} serverInstanceId=${ready.serverInstanceId}`,
     );
+    return { proc, ready, stderrPromise };
+  } catch (err) {
+    proc.kill("SIGKILL");
+    await proc.exited.catch(() => 0);
+    const stderrText = await Promise.race([stderrPromise, Bun.sleep(200).then(() => "")]);
+    throw new Error(`${err instanceof Error ? err.message : String(err)}\nstderr:\n${stderrText}`);
+  }
+}
 
-    const discoveryPath = join(configDir, "local-server.json");
-    if (!existsSync(discoveryPath)) {
-      throw new Error(`Missing local-server.json discovery file at ${discoveryPath}`);
+function assertDiscoveryFile(paths: SidecarPaths, ready: SidecarReadyBeacon, secret: string): void {
+  const discoveryPath = sidecarDiscoveryPath(paths);
+  if (!existsSync(discoveryPath)) {
+    throw new Error(`Missing local-server.json discovery file at ${discoveryPath}`);
+  }
+  if (process.platform !== "win32") {
+    const mode = statSync(discoveryPath).mode & 0o777;
+    if (mode !== 0o600) {
+      throw new Error(`Expected local-server.json mode 0600, got ${mode.toString(8)}`);
     }
-    if (process.platform !== "win32") {
-      const mode = statSync(discoveryPath).mode & 0o777;
-      if (mode !== 0o600) {
-        throw new Error(`Expected local-server.json mode 0600, got ${mode.toString(8)}`);
-      }
-    }
-    const discoveryJson = JSON.parse(readFileSync(discoveryPath, "utf8")) as {
-      url?: string;
-      port?: number;
-      secret?: string;
-    };
-    if (
-      discoveryJson.url !== ready.url ||
-      discoveryJson.port !== ready.port ||
-      discoveryJson.secret !== secret
-    ) {
-      throw new Error("Discovery file mismatch or missing session secret");
-    }
+  }
+  const discoveryJson = JSON.parse(readFileSync(discoveryPath, "utf8")) as {
+    url?: string;
+    port?: number;
+    secret?: string;
+  };
+  if (
+    discoveryJson.url !== ready.url ||
+    discoveryJson.port !== ready.port ||
+    discoveryJson.secret !== secret
+  ) {
+    throw new Error("Discovery file mismatch or missing session secret");
+  }
+}
 
-    const healthRes = await fetch(`${ready.url}/api/v1/health`);
-    if (healthRes.status !== 200) {
-      throw new Error(`Expected GET /api/v1/health 200, got ${healthRes.status}`);
-    }
+async function assertSidecarHttpSurface(
+  session: SidecarSession,
+  secret: string,
+): Promise<void> {
+  const baseUrl = session.ready.url;
+  const healthRes = await fetch(`${baseUrl}/api/v1/health`);
+  if (healthRes.status !== 200) {
+    throw new Error(`Expected GET /api/v1/health 200, got ${healthRes.status}`);
+  }
 
-    const rootSpaRes = await fetch(`${ready.url}/`);
-    const rootSpaText = await rootSpaRes.text();
-    if (rootSpaRes.status !== 200 || !rootSpaText.includes('<div id="root"')) {
-      throw new Error(`Expected GET / to return 200 SPA shell, got ${rootSpaRes.status}`);
-    }
+  const rootSpaRes = await fetch(`${baseUrl}/`);
+  const rootSpaText = await rootSpaRes.text();
+  if (rootSpaRes.status !== 200 || !rootSpaText.includes('<div id="root"')) {
+    throw new Error(`Expected GET / to return 200 SPA shell, got ${rootSpaRes.status}`);
+  }
 
-    const settingsSpaRes = await fetch(`${ready.url}/settings?section=sync`);
-    const settingsSpaText = await settingsSpaRes.text();
-    if (settingsSpaRes.status !== 200 || !settingsSpaText.includes('<div id="root"')) {
-      throw new Error(
-        `Expected GET /settings?section=sync to return 200 SPA shell, got ${settingsSpaRes.status}`,
+  const settingsSpaRes = await fetch(`${baseUrl}/settings?section=sync`);
+  const settingsSpaText = await settingsSpaRes.text();
+  if (settingsSpaRes.status !== 200 || !settingsSpaText.includes('<div id="root"')) {
+    throw new Error(
+      `Expected GET /settings?section=sync to return 200 SPA shell, got ${settingsSpaRes.status}`,
+    );
+  }
+
+  const missingApiRes = await fetch(`${baseUrl}/api/v1/nonexistent-endpoint`, {
+    headers: sidecarSecretHeaders(secret),
+  });
+  if (missingApiRes.status !== 404) {
+    throw new Error(`Expected unknown /api/v1/* path to return 404, got ${missingApiRes.status}`);
+  }
+
+  const missingAssetRes = await fetch(`${baseUrl}/assets/nonexistent.js`);
+  if (missingAssetRes.status !== 404) {
+    throw new Error(`Expected unknown asset path to return 404, got ${missingAssetRes.status}`);
+  }
+
+  const unauthWhoamiRes = await fetch(`${baseUrl}/api/v1/whoami`);
+  if (unauthWhoamiRes.status !== 403) {
+    throw new Error(
+      `Expected unauthenticated GET /api/v1/whoami without secret to return 403, got ${unauthWhoamiRes.status}`,
+    );
+  }
+
+  const authWhoamiRes = await fetch(`${baseUrl}/api/v1/whoami`, {
+    headers: sidecarSecretHeaders(secret),
+  });
+  if (authWhoamiRes.status !== 200) {
+    throw new Error(
+      `Expected GET /api/v1/whoami with X-Inkade-Sidecar-Secret to return 200, got ${authWhoamiRes.status}`,
+    );
+  }
+  const whoamiBody = (await authWhoamiRes.json()) as { serverInstanceId?: string };
+  if (whoamiBody.serverInstanceId !== session.ready.serverInstanceId) {
+    throw new Error(
+      `serverInstanceId mismatch: whoami=${String(whoamiBody.serverInstanceId)}, ready=${session.ready.serverInstanceId}`,
+    );
+  }
+}
+
+async function fetchDocument(
+  baseUrl: string,
+  secret: string,
+  documentId: string,
+): Promise<SidecarDocumentPayload> {
+  const res = await fetch(`${baseUrl}/api/v1/documents/${documentId}`, {
+    headers: sidecarSecretHeaders(secret),
+  });
+  if (res.status !== 200) {
+    throw new Error(`Expected GET /api/v1/documents/${documentId} 200, got ${res.status}`);
+  }
+  return (await res.json()) as SidecarDocumentPayload;
+}
+
+async function searchSidecar(
+  baseUrl: string,
+  secret: string,
+  query: string,
+): Promise<readonly SidecarSearchHit[]> {
+  const res = await fetch(
+    `${baseUrl}/api/v1/search?q=${encodeURIComponent(query)}&limit=10`,
+    { headers: sidecarSecretHeaders(secret) },
+  );
+  if (res.status !== 200) {
+    throw new Error(`Expected GET /api/v1/search?q=${query} 200, got ${res.status}`);
+  }
+  const payload = (await res.json()) as { hits?: readonly SidecarSearchHit[] };
+  return payload.hits ?? [];
+}
+
+function assertSearchHit(
+  hits: readonly SidecarSearchHit[],
+  fixture: SidecarPersistenceFixture,
+  label: string,
+): void {
+  const hit = hits.find((candidate) => candidate.entityId === fixture.documentId);
+  if (!hit) {
+    throw new Error(
+      `Expected ${label} FTS hit for ${fixture.documentId}, got ${JSON.stringify(hits.map((h) => h.entityId))}`,
+    );
+  }
+  console.log(`[build-sidecar --smoke] ${label} FTS hit: ${hit.title} (${hit.snippet})`);
+}
+
+function countSearchFtsRows(dbPath: string, documentId: string): number {
+  const db = new Database(dbPath, { readonly: true });
+  try {
+    const row = db
+      .query<{ count: number }, [string]>("SELECT COUNT(*) AS count FROM search_fts WHERE entity_id = ?")
+      .get(documentId);
+    return row?.count ?? 0;
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Writes one uniquely marked document, proves FTS5 indexes it, then reads it back through REST and
+ * both a Latin marker and a CJK bigram query.
+ */
+async function assertDocumentSearchable(
+  paths: SidecarPaths,
+  baseUrl: string,
+  secret: string,
+  fixture: SidecarPersistenceFixture,
+  phase: string,
+): Promise<void> {
+  const read = await fetchDocument(baseUrl, secret, fixture.documentId);
+  if (read.document.title !== fixture.title || read.document.contentMarkdown !== fixture.contentMarkdown) {
+    throw new Error(`${phase}: persisted document title/content mismatch`);
+  }
+
+  const ftsRows = countSearchFtsRows(paths.dbPath, fixture.documentId);
+  if (ftsRows < 1) {
+    throw new Error(`${phase}: search_fts has no row for ${fixture.documentId}`);
+  }
+  assertSearchHit(await searchSidecar(baseUrl, secret, fixture.marker), fixture, `${phase} marker`);
+  assertSearchHit(
+    await searchSidecar(baseUrl, secret, SIDECAR_PROBE_CHINESE_KEYWORD),
+    fixture,
+    `${phase} CJK keyword`,
+  );
+}
+
+async function createPersistenceFixture(
+  baseUrl: string,
+  secret: string,
+): Promise<SidecarPersistenceFixture> {
+  const marker = `sidecar${randomBytes(6).toString("hex")}`;
+  const title = `${marker} ${SIDECAR_PROBE_CHINESE_KEYWORD}`;
+  const contentMarkdown = `# ${title}\n\n${SIDECAR_PROBE_CHINESE_KEYWORD} ${marker}\n`;
+  const createRes = await fetch(`${baseUrl}/api/v1/documents`, {
+    method: "POST",
+    headers: { ...sidecarSecretHeaders(secret), "content-type": "application/json" },
+    body: JSON.stringify({
+      spaceId: SIDECAR_PROBE_SPACE_ID,
+      kind: "article",
+      title,
+      contentMarkdown,
+      tags: ["sidecar-probe"],
+    }),
+  });
+  if (createRes.status !== 201) {
+    throw new Error(`Expected POST /api/v1/documents 201, got ${createRes.status}`);
+  }
+  const created = (await createRes.json()) as SidecarDocumentPayload;
+  const documentId = created.document?.id;
+  if (!documentId) {
+    throw new Error("POST /api/v1/documents succeeded without a document id");
+  }
+  return { documentId, marker, title, contentMarkdown };
+}
+
+function readAppliedMigrationRows(dbPath: string): AppliedMigrationRow[] {
+  const db = new Database(dbPath, { readonly: true });
+  try {
+    return db
+      .query<{ hash: string; created_at: number | string }, []>(
+        "SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at ASC",
+      )
+      .all()
+      .map((row) => ({ hash: row.hash, createdAt: Number(row.created_at) }));
+  } finally {
+    db.close();
+  }
+}
+
+function assertSidecarMigrations(
+  dbPath: string,
+  manifest: PackagedMigrationManifest,
+  phase: string,
+): void {
+  const tags = verifyAppliedMigrations(manifest, readAppliedMigrationRows(dbPath));
+  console.log(
+    `[build-sidecar --smoke] ${phase}: ${tags.length} packaged migrations verified by sha256 (${tags.join(", ")})`,
+  );
+}
+
+function assertSqliteIntegrity(dbPath: string): void {
+  const db = new Database(dbPath, { readonly: true });
+  try {
+    const integrity = db.query<{ quick_check: string }, []>("PRAGMA quick_check").get();
+    if (integrity?.quick_check !== "ok") {
+      throw new Error(`SQLite quick_check failed: ${JSON.stringify(integrity)}`);
+    }
+  } finally {
+    db.close();
+  }
+}
+
+async function shutdownSidecarSession(session: SidecarSession, secret: string): Promise<number> {
+  const shutdownRes = await fetch(`${session.ready.url}/internal/shutdown`, {
+    method: "POST",
+    headers: sidecarSecretHeaders(secret),
+  });
+  if (shutdownRes.status !== 200) {
+    throw new Error(`Expected POST /internal/shutdown 200, got ${shutdownRes.status}`);
+  }
+  return Promise.race([
+    session.proc.exited,
+    new Promise<never>((_, reject) => {
+      setTimeout(
+        () =>
+          reject(
+            new Error(
+              `Sidecar did not exit within ${SIDECAR_SHUTDOWN_TIMEOUT_MS}ms after /internal/shutdown`,
+            ),
+          ),
+        SIDECAR_SHUTDOWN_TIMEOUT_MS,
       );
-    }
+    }),
+  ]);
+}
 
-    const missingApiRes = await fetch(`${ready.url}/api/v1/nonexistent-endpoint`, {
-      headers: { "x-inkade-sidecar-secret": secret },
-    });
-    if (missingApiRes.status !== 404) {
-      throw new Error(`Expected unknown /api/v1/* path to return 404, got ${missingApiRes.status}`);
-    }
+async function assertCleanSidecarShutdown(
+  paths: SidecarPaths,
+  exitCode: number,
+  stderrPromise: Promise<string>,
+): Promise<void> {
+  if (exitCode !== 0) {
+    const stderrText = await stderrPromise;
+    throw new Error(`Expected sidecar exit code 0, got ${exitCode}. stderr:\n${stderrText}`);
+  }
+  const lockPath = join(paths.dataDir, "sidecar.lock");
+  if (existsSync(lockPath)) {
+    throw new Error(`Expected sidecar.lock to be removed on shutdown: ${lockPath}`);
+  }
+  const discoveryPath = sidecarDiscoveryPath(paths);
+  if (existsSync(discoveryPath)) {
+    throw new Error(`Expected local-server.json to be removed on shutdown: ${discoveryPath}`);
+  }
+  const walPath = `${paths.dbPath}-wal`;
+  if (existsSync(walPath) && statSync(walPath).size > 0) {
+    throw new Error(
+      `Expected WAL file to be truncated/removed on clean shutdown, size=${statSync(walPath).size}`,
+    );
+  }
+}
 
-    const missingAssetRes = await fetch(`${ready.url}/assets/nonexistent.js`);
-    if (missingAssetRes.status !== 404) {
-      throw new Error(`Expected unknown asset path to return 404, got ${missingAssetRes.status}`);
-    }
+/**
+ * Compiles a real standalone binary outside the repo, executes it with cwd `/` from an empty data
+ * dir, and proves the full desktop sidecar loop: `$bunfs` inline migrations match the packaged
+ * `(tag, sha256)` manifest byte-for-byte, REST write/read and FTS5 search hit, clean shutdown with
+ * lock/discovery/WAL cleanup, then a cold restart on the same data dir still serves the document
+ * and its FTS index. `X-Inkade-Sidecar-Secret` CSRF defense and auth boundaries stay covered.
+ */
+export async function runSidecarCompileSmoke(
+  target?: string,
+  syncOutPath?: string,
+): Promise<void> {
+  const tempRoot = mkdtempSync(join(tmpdir(), "inkade-sidecar-smoke-"));
+  const paths: SidecarPaths = {
+    tempRoot,
+    dataDir: join(tempRoot, "data"),
+    dbPath: join(tempRoot, "data", "inkade.db"),
+    configDir: join(tempRoot, "config"),
+  };
+  const binaryPath = join(tempRoot, defaultBinaryName(target));
+  const secret = randomBytes(32).toString("hex");
+  const resolvedSyncOut = syncOutPath ?? defaultOutPath(target);
+  const migrationManifest = loadPackagedMigrationManifestFromDisk(
+    resolve(REPO_ROOT, "packages/db/drizzle"),
+  );
 
-    const unauthWhoamiRes = await fetch(`${ready.url}/api/v1/whoami`);
-    if (unauthWhoamiRes.status !== 403) {
-      throw new Error(
-        `Expected unauthenticated GET /api/v1/whoami without secret to return 403, got ${unauthWhoamiRes.status}`,
-      );
-    }
+  let proc: Bun.Subprocess<"pipe", "pipe", "pipe"> | null = null;
+  try {
+    assertMigrationManifestsEqual(migrationManifest, loadInlinePackagedMigrationManifest());
+    console.log(
+      `[build-sidecar --smoke] Packaged migration manifest: ${migrationManifest.entries
+        .map((entry) => `${entry.tag}:${entry.sqlSha256.slice(0, 8)}`)
+        .join(", ")}`,
+    );
 
-    const authWhoamiRes = await fetch(`${ready.url}/api/v1/whoami`, {
-      headers: {
-        "x-inkade-sidecar-secret": secret,
-      },
-    });
-    if (authWhoamiRes.status !== 200) {
-      throw new Error(
-        `Expected GET /api/v1/whoami with X-Inkade-Sidecar-Secret to return 200, got ${authWhoamiRes.status}`,
-      );
-    }
-    const whoamiBody = (await authWhoamiRes.json()) as { serverInstanceId?: string };
-    if (whoamiBody.serverInstanceId !== ready.serverInstanceId) {
-      throw new Error(
-        `serverInstanceId mismatch: whoami=${String(whoamiBody.serverInstanceId)}, ready=${ready.serverInstanceId}`,
-      );
-    }
+    console.log(`[build-sidecar --smoke] Compiling binary to ${binaryPath}...`);
+    await buildSidecarBinary({ outPath: binaryPath, target });
+    const binSizeMb = (statSync(binaryPath).size / (1024 * 1024)).toFixed(2);
+    console.log(`[build-sidecar --smoke] Compiled (${binSizeMb} MiB). Spawning from cwd=/ ...`);
 
-    const shutdownRes = await fetch(`${ready.url}/internal/shutdown`, {
-      method: "POST",
-      headers: {
-        "x-inkade-sidecar-secret": secret,
-      },
-    });
-    if (shutdownRes.status !== 200) {
-      throw new Error(`Expected POST /internal/shutdown 200, got ${shutdownRes.status}`);
-    }
-
-    const exitCode = await Promise.race([
-      proc.exited,
-      new Promise<never>((_, reject) => {
-        setTimeout(() => reject(new Error("Sidecar did not exit within 3000ms after /internal/shutdown")), 3_000);
-      }),
-    ]);
+    const first = await spawnSidecarSession(paths, binaryPath, secret);
+    proc = first.proc;
+    assertDiscoveryFile(paths, first.ready, secret);
+    await assertSidecarHttpSurface(first, secret);
+    assertSidecarMigrations(paths.dbPath, migrationManifest, "boot #1");
+    const fixture = await createPersistenceFixture(first.ready.url, secret);
+    await assertDocumentSearchable(paths, first.ready.url, secret, fixture, "boot #1");
+    const firstExit = await shutdownSidecarSession(first, secret);
     proc = null;
+    await assertCleanSidecarShutdown(paths, firstExit, first.stderrPromise);
+    assertSqliteIntegrity(paths.dbPath);
+    assertSidecarMigrations(paths.dbPath, migrationManifest, "boot #1 shutdown");
 
-    if (exitCode !== 0) {
-      const stderrText = await stderrPromise;
-      throw new Error(`Expected sidecar exit code 0, got ${exitCode}. stderr:\n${stderrText}`);
-    }
-
-    const lockPath = join(dataDir, "sidecar.lock");
-    if (existsSync(lockPath)) {
-      throw new Error(`Expected sidecar.lock to be removed on shutdown: ${lockPath}`);
-    }
-    if (existsSync(discoveryPath)) {
-      throw new Error(`Expected local-server.json to be removed on shutdown: ${discoveryPath}`);
-    }
-
-    const walPath = `${dbPath}-wal`;
-    if (existsSync(walPath) && statSync(walPath).size > 0) {
-      throw new Error(`Expected WAL file to be truncated/removed on clean shutdown, size=${statSync(walPath).size}`);
-    }
-
-    const checkDb = new Database(dbPath, { readonly: true });
-    try {
-      const integrity = checkDb.query<{ quick_check: string }, []>("PRAGMA quick_check").get();
-      if (integrity?.quick_check !== "ok") {
-        throw new Error(`SQLite quick_check failed: ${JSON.stringify(integrity)}`);
-      }
-      const migrations = checkDb
-        .query<{ count: number }, []>("SELECT COUNT(*) AS count FROM __drizzle_migrations")
-        .get();
-      if ((migrations?.count ?? 0) < 6) {
-        throw new Error(`Expected >= 6 applied inline migrations, got ${migrations?.count ?? 0}`);
-      }
-    } finally {
-      checkDb.close();
-    }
+    console.log("[build-sidecar --smoke] Restarting sidecar on the same data dir...");
+    const second = await spawnSidecarSession(paths, binaryPath, secret);
+    proc = second.proc;
+    assertDiscoveryFile(paths, second.ready, secret);
+    await assertSidecarHttpSurface(second, secret);
+    assertSidecarMigrations(paths.dbPath, migrationManifest, "boot #2 (restart)");
+    await assertDocumentSearchable(paths, second.ready.url, secret, fixture, "boot #2 restart");
+    const secondExit = await shutdownSidecarSession(second, secret);
+    proc = null;
+    await assertCleanSidecarShutdown(paths, secondExit, second.stderrPromise);
+    assertSqliteIntegrity(paths.dbPath);
+    assertSidecarMigrations(paths.dbPath, migrationManifest, "boot #2 shutdown");
 
     const syncedPath = syncVerifiedBinary(binaryPath, resolvedSyncOut, isWindowsTarget(target));
     console.log(
-      `[build-sidecar --smoke] PASS: compiled $bunfs binary verified (health=200, spa=200, secret=0600, CSRF=403, whoami=200, shutdown=0, lock cleaned, SQLite quick_check=ok) -> synced ${syncedPath}`,
+      `[build-sidecar --smoke] PASS: compiled $bunfs binary verified (health=200, spa=200, secret=0600, CSRF=403, whoami=200, shutdown=0, lock cleaned, SQLite quick_check=ok, migrations=${migrationManifest.entries.length} sha256-verified, search_fts=hit, restart-persistence=ok) -> synced ${syncedPath}`,
     );
   } finally {
     if (proc) {

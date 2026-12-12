@@ -20,7 +20,10 @@ import {
 } from "../application/execution-context.ts";
 import type { Principal } from "../types.ts";
 import { parseImportBundle } from "./import/bundle.ts";
-import { uploadImportedAttachments } from "./import/commit/attachments.ts";
+import {
+  restoreImportedAttachmentBindings,
+  uploadImportedAttachments,
+} from "./import/commit/attachments.ts";
 import { createImportCommitContext } from "./import/commit/context.ts";
 import { writeImportedDocuments } from "./import/commit/doc-writer.ts";
 import { assertImportCommitScope } from "./import/commit/scope-preflight.ts";
@@ -151,8 +154,12 @@ export class ImportService {
         const spaceTree = await createSpaceTree(commitCtx);
         const { attachmentIds } = await uploadImportedAttachments(commitCtx, writtenStorageKeys);
         const docs = await writeImportedDocuments(commitCtx, spaceTree.ensureFolderSpace);
+        const restoredBindingsCount = await restoreImportedAttachmentBindings(
+          commitCtx,
+          docs.importedDocMap,
+        );
         const wikilinksReboundCount = await rebindImportedLinks(commitCtx, docs.importedDocMap);
-        return { spaceTree, attachmentIds, docs, wikilinksReboundCount };
+        return { spaceTree, attachmentIds, docs, restoredBindingsCount, wikilinksReboundCount };
       })
       .catch(async (err: unknown) => {
         await this.deps.attachmentService.deleteBlobsByStorageKeys(writtenStorageKeys);
@@ -175,6 +182,14 @@ export class ImportService {
       schemaUpdatedSpaceIds: [...committed.spaceTree.schemaUpdatedSpaceIds],
       wikilinksReboundCount: committed.wikilinksReboundCount,
       warnings: bundle.warnings,
+      ...(bundle.attachmentRestore
+        ? {
+            attachmentRestore: {
+              ...bundle.attachmentRestore,
+              restoredCount: committed.attachmentIds.length,
+            },
+          }
+        : {}),
     };
   }
 

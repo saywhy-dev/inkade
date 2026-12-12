@@ -12,8 +12,12 @@ import { useClipperSettingsStore } from "../stores/settings-store.ts";
 import { syncClipperSystemTheme } from "../theme.ts";
 
 /**
- * Keeps theme CSS tokens, extension settings, locale, and offline queue counts
- * synchronized across `chrome.storage.onChanged` in any extension surface.
+ * Keeps theme CSS tokens, extension settings, locale, and the offline queue projection synchronized
+ * across `chrome.storage.onChanged` in any extension surface.
+ *
+ * A queue write notification only triggers a re-read of the background's authoritative snapshot; the
+ * surface never derives the badge from the raw queue key, so a notification racing an enqueue
+ * acknowledgement cannot double count or roll the number back (P2-23).
  */
 export function useClipperThemeAndStorageSync(options?: {
   readonly surfaceThemeOverride?: ClipperSettings["surfaceTheme"] | undefined;
@@ -23,7 +27,9 @@ export function useClipperThemeAndStorageSync(options?: {
 }): void {
   const settings = useClipperSettingsStore((s) => s.settings);
   const setSettings = useClipperSettingsStore((s) => s.setSettings);
-  const refreshOfflineCount = useClipperSettingsStore((s) => s.refreshOfflineCount);
+  const refreshOfflineQueueSnapshot = useClipperSettingsStore(
+    (s) => s.refreshOfflineQueueSnapshot,
+  );
   const { setLocale } = useInkadeLocale();
 
   const surfaceTheme = options?.surfaceThemeOverride ?? settings.surfaceTheme;
@@ -55,6 +61,8 @@ export function useClipperThemeAndStorageSync(options?: {
             setSettings(next);
             setInkadeLocale(next.locale);
             setLocale(next.locale);
+            // A connection change re-scopes the queue: re-project it from the same single writer.
+            void refreshOfflineQueueSnapshot();
             if (onSettingsExternalChange) {
               void onSettingsExternalChange(next);
             }
@@ -64,7 +72,7 @@ export function useClipperThemeAndStorageSync(options?: {
           });
       }
       if (CLIPPER_OFFLINE_QUEUE_KEY in changes) {
-        void refreshOfflineCount();
+        void refreshOfflineQueueSnapshot();
         if (onOfflineQueueExternalChange) {
           void onOfflineQueueExternalChange();
         }
@@ -75,7 +83,7 @@ export function useClipperThemeAndStorageSync(options?: {
   }, [
     onOfflineQueueExternalChange,
     onSettingsExternalChange,
-    refreshOfflineCount,
+    refreshOfflineQueueSnapshot,
     setLocale,
     setSettings,
   ]);

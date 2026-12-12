@@ -113,6 +113,7 @@ export * from "./ingest.repo.ts";
 export * from "./outline.repo.ts";
 export * from "./preferences.repo.ts";
 export * from "./project.repo.ts";
+export * from "./project-stats.ts";
 export * from "./public-site.repo.ts";
 export * from "./rag-index.repo.ts";
 export * from "./revision-link.repo.ts";

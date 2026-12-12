@@ -9,6 +9,7 @@ import type { Principal } from "../../types.ts";
 import { syncRenamedDocumentBacklinks } from "../document/backlinks.ts";
 import {
   assertScope,
+  assertTrustTierAllowedForWrite,
   getAllWorkspaceSpaces,
   hasScopeAccess,
   isWorkspaceOwnerPrincipal,
@@ -124,6 +125,7 @@ async function handleDocumentCreate(
         entityType: "document",
         spaceId: existingSameId.spaceId,
         tags: existingSameId.tags,
+        trustTier: existingSameId.trustTier,
       },
       spaces,
     );
@@ -173,6 +175,7 @@ async function handleDocumentCreate(
     },
     { isWorkspaceOwner: isWorkspaceOwnerPrincipal(principal) },
   );
+  assertTrustTierAllowedForWrite(principal.scope, "document", trustTier);
   const created = await deps.documentRepo.createDocument(
     workspaceId,
     {

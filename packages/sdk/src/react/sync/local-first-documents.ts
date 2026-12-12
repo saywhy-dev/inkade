@@ -22,6 +22,7 @@ import { requireInkadeClient } from "../replica/replica-fallback.ts";
 import { buildReplicaEntityRecord, readReplicaDocument } from "../replica/replica-readers.ts";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
 import { applyOptimisticDocToCaches, resolveWorkspaceId } from "./sync-hook-helpers.ts";
+import { markPendingCreate } from "./pending-create.ts";
 
 export interface LocalFirstCreateDocumentInput extends CreateDocumentInput {
   readonly id?: DocumentId | undefined;
@@ -142,6 +143,9 @@ export function useLocalFirstCreateDocument(
         ...(mergedRefs.length > 0 ? { referencedAttachmentIds: mergedRefs } : {}),
         input: docInput,
       });
+      // Navigate immediately: the document page must know this id is only locally optimistic
+      // until the create mutation settles remotely, so its secondary queries stay gated.
+      markPendingCreate(docId);
       return { document: optimisticDoc, mutationId: record.mutationId };
     },
   });

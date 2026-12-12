@@ -238,9 +238,8 @@ describe("verify-mobile-editor gate targets", () => {
       ],
     });
 
-    expect(verification.errors).toHaveLength(1);
-    expect(verification.errors[0]).toContain("[assets]");
-    expect(verification.errors[0]).toContain("sw.js");
+    expect(verification.errors.some((error) => error.startsWith("[assets]") && error.includes("sw.js"))).toBe(true);
+    expect(verification.parity?.passed).toBe(false);
   });
 
   test("fails when the assets copy carries a forbidden desktop chunk", () => {

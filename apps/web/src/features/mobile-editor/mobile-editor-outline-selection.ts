@@ -6,7 +6,7 @@ import {
   type OutlineNode,
   type OutlineNodeId,
 } from "@inkade/core";
-import { extractTagTrigger } from "@inkade/editor/outline";
+import { extractTagTrigger, type OutlineHistoryState } from "@inkade/editor/outline";
 
 export function findFocusedOutlineItemEl(container: HTMLElement | null): HTMLElement | null {
   if (!container) return null;
@@ -20,20 +20,6 @@ export function findFocusedOutlineItemEl(container: HTMLElement | null): HTMLEle
   if (anchorNode && container.contains(anchorNode)) {
     const el = anchorNode instanceof Element ? anchorNode : anchorNode.parentElement;
     return el?.closest<HTMLElement>('[data-outline-item="true"]') ?? null;
-  }
-  return null;
-}
-
-export function findOutlineToolbarButton(
-  container: HTMLElement | null,
-  ariaLabel: string,
-): HTMLButtonElement | null {
-  if (!container || !ariaLabel) return null;
-  const buttons = container.querySelectorAll<HTMLButtonElement>("button[aria-label]");
-  for (const btn of buttons) {
-    if (btn.getAttribute("aria-label") === ariaLabel) {
-      return btn;
-    }
   }
   return null;
 }
@@ -163,8 +149,7 @@ export function readOutlineSelectionState(params: {
   readonly focusRootId: OutlineNodeId | null;
   readonly rootTitle: string;
   readonly untitledLabel: string;
-  readonly undoAriaLabel: string;
-  readonly redoAriaLabel: string;
+  readonly historyState: OutlineHistoryState;
   readonly isDirty: boolean;
 }): MobileCanvasSelectionState {
   const {
@@ -173,8 +158,7 @@ export function readOutlineSelectionState(params: {
     focusRootId,
     rootTitle,
     untitledLabel,
-    undoAriaLabel,
-    redoAriaLabel,
+    historyState,
     isDirty,
   } = params;
 
@@ -197,8 +181,6 @@ export function readOutlineSelectionState(params: {
     }
   }
 
-  const undoBtn = findOutlineToolbarButton(container, undoAriaLabel);
-  const redoBtn = findOutlineToolbarButton(container, redoAriaLabel);
   const zoomBreadcrumb = getOutlineBreadcrumbs(
     outlineNodes,
     focusRootId,
@@ -217,8 +199,8 @@ export function readOutlineSelectionState(params: {
     canOutdent: isNested,
     canMoveUp: siblingIndex > 0,
     canMoveDown: siblingIndex >= 0 && siblingIndex < siblingCount - 1,
-    canUndo: Boolean(undoBtn && !undoBtn.disabled),
-    canRedo: Boolean(redoBtn && !redoBtn.disabled),
+    canUndo: historyState.canUndo,
+    canRedo: historyState.canRedo,
     zoomBreadcrumb,
     isDirty,
   };

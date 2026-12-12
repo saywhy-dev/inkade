@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { ApiTokenId, TokenScope, UserId, WorkspaceId, WorkspaceRole } from "@inkade/core";
-import type { InkadeSqliteDb, SqliteDatabaseBundle } from "@inkade/db";
+import type { InkadeSqliteDb, SeedMode, SqliteDatabaseBundle } from "@inkade/db";
 import type { ExecutionContext } from "./application/execution-context.ts";
 import type { DnsResolver, FetchFn } from "./lib/ssrf-fetch.ts";
 import type { BriefingServiceTransport } from "./services/briefing-service.ts";
@@ -53,7 +53,8 @@ export interface CreateInkadeAppOptions {
   readonly basePath?: string | undefined;
   readonly frameAncestors?: string | undefined;
   readonly defaultWorkspaceId?: WorkspaceId | undefined;
-  readonly skipSeed?: boolean | undefined;
+  /** `structure_only` honours `INKADE_SKIP_SEED=true`: workspace shell but no example documents. */
+  readonly seedMode?: SeedMode | undefined;
   /** Trust `X-Forwarded-For` / `X-Real-IP` for rate limiting. Defaults to env `INKADE_TRUST_PROXY=true`. */
   readonly trustProxy?: boolean | undefined;
   readonly clipperResolveDns?: DnsResolver | undefined;
@@ -64,6 +65,8 @@ export interface CreateInkadeAppOptions {
   readonly embeddingFetch?: EmbeddingFetchFn | undefined;
   readonly enableBriefingScheduler?: boolean | undefined;
   readonly briefingTransport?: BriefingServiceTransport | undefined;
+  /** Draft upload lease granted to every attachment upload (defaults to 30 minutes). */
+  readonly attachmentDraftLeaseTtlMs?: number | undefined;
   readonly appOrigin?: string | undefined;
   readonly sandboxOrigin?: string | undefined;
   readonly sandboxSameSite?: boolean | undefined;

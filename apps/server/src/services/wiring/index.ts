@@ -2,6 +2,7 @@ import type { InkadeServices, CreateInkadeServicesDeps } from "./types.ts";
 import { createCoreServices } from "./core.ts";
 import { createFeatureServices } from "./features.ts";
 import { createAdvancedServices } from "./advanced.ts";
+import { MigrationTargetService } from "../migration-target-service.ts";
 
 export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServices {
   const core = createCoreServices(deps);
@@ -25,6 +26,7 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     audit: core.audit,
     auditRollback: core.auditRollback,
     bootstrap: core.bootstrap,
+    migrationTarget: new MigrationTargetService({ repos: deps.repos }),
     project: features.project,
     workflowState: features.workflowState,
     entityComment: features.entityComment,

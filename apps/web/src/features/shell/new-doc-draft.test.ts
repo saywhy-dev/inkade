@@ -3,6 +3,12 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { asDocumentId, asSpaceId } from "@inkade/core";
 import { createInkadeClient } from "@inkade/sdk";
 import { setStoredBearerToken, signOutSession } from "../../lib/api.ts";
+import { SessionExitBlockedError } from "../../lib/sync-runtime/session-exit-guard.ts";
+import {
+  authorizeSessionExitDiscard,
+  beginSessionExitGuard,
+  cancelSessionExitGuard,
+} from "../../lib/sync-runtime/session-exit-guard.ts";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { createTestInkadeClient, makeTestDoc, makeTestSpace } from "../../test-utils/factories.ts";
 import {
@@ -128,7 +134,7 @@ describe("new-doc-draft offline queue single-flight, corrupted storage tolerance
     expect(openResolved).toBe(readOnlyInbox.id);
   });
 
-  it("wipes user-scoped drafts/queues on signOutSession and blocks cross-token offline create replay", async () => {
+  it("blocks unguarded signOutSession with queued drafts and wipes them only after explicit discard", async () => {
     harness = installWebDomHarness({ url: "https://shared-host.test/", locale: "en-US" });
     const scope = "https://shared-host.test";
     const spaceId = asSpaceId("spc_research");
@@ -171,10 +177,26 @@ describe("new-doc-draft offline queue single-flight, corrupted storage tolerance
       expect(bobFlushed).toBe(0);
       expect(bobPostedBodies).toEqual([]);
 
-      // Explicit sign-out must wipe all user-scoped drafts, queues, and cached spaces
+      // An explicit sign-out must no longer wipe unsynced drafts without a guard decision.
       globalThis.fetch = (() =>
         Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }))) as unknown as typeof fetch;
-      await signOutSession();
+      let blockedByGuard = false;
+      try {
+        await signOutSession();
+      } catch (error) {
+        blockedByGuard = error instanceof SessionExitBlockedError;
+      }
+      expect(blockedByGuard).toBe(true);
+      expect(readStoredNewDocDraft(scope, "draft_alice_1")).not.toBeNull();
+
+      // Only an explicit discard of the inspected unsynced data may clear the user scope.
+      const report = await beginSessionExitGuard();
+      expect(report.blocked).toBe(true);
+      try {
+        await signOutSession(undefined, authorizeSessionExitDiscard(report));
+      } finally {
+        cancelSessionExitGuard();
+      }
 
       expect(readStoredNewDocDraft(scope, "draft_alice_1")).toBeNull();
       expect(window.localStorage.getItem(`inkade:offline-create-queue:v1:${scope}`)).toBeNull();

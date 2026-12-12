@@ -4,7 +4,7 @@ import { sha256Hex } from "./hash.ts";
 /**
  * Computes a deterministic SHA-256 fingerprint of a principal's effective TokenScope.
  * Used by SyncProtocolV2 to trigger Mode C lightweight root-container CVR reconciliation
- * whenever token permissions or space/entityType/tag allowlists change.
+ * whenever token permissions or space/entityType/trust-tier/tag allowlists change.
  */
 export function computeScopeHash(scope: TokenScope): string {
   const canonicalSpaceIds =
@@ -15,6 +15,10 @@ export function computeScopeHash(scope: TokenScope): string {
     scope.allowedEntityTypes === undefined
       ? null
       : [...new Set(scope.allowedEntityTypes)].sort();
+  const canonicalTrustTiers =
+    scope.allowedTrustTiers === undefined
+      ? null
+      : [...new Set(scope.allowedTrustTiers)].sort();
 
   const payload = JSON.stringify({
     permission: scope.permission,
@@ -22,6 +26,7 @@ export function computeScopeHash(scope: TokenScope): string {
     includeDescendants: Boolean(scope.includeDescendants),
     tagAllowlist: canonicalTags,
     allowedEntityTypes: canonicalEntityTypes,
+    allowedTrustTiers: canonicalTrustTiers,
     denyHardDelete: Boolean(scope.denyHardDelete),
     allowGovernanceMutation: Boolean(scope.allowGovernanceMutation),
   });

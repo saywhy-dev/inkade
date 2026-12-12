@@ -1,6 +1,6 @@
 import type { DocumentId, EntityCommentId, EntityCommentRecord, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeBridgeSessions, useInkadeEntityComments } from "@inkade/sdk/react";
+import { useInkadeBridgeSessions, useInkadeEntityComments, usePendingCreateEntity } from "@inkade/sdk/react";
 import { useCallback, useMemo, useState } from "react";
 import { useDocumentHighlightMutations } from "../useDocumentHighlightMutations.ts";
 import { partitionEntityComments } from "../useDocumentSecondaryQueries.ts";
@@ -20,10 +20,11 @@ export function useInspectorAnnotationsData({
 }) {
   const { t } = useInkadeTranslation();
   const [activeCommentId, setActiveCommentId] = useState<EntityCommentId | null>(null);
+  const pendingCreate = usePendingCreateEntity(documentId ?? undefined);
 
   const commentsQuery = useInkadeEntityComments(
-    open && documentId ? { targetType: "document", targetId: documentId, limit: 200 } : {},
-    { enabled: Boolean(open && documentId) },
+    open && documentId && !pendingCreate ? { targetType: "document", targetId: documentId, limit: 200 } : {},
+    { enabled: Boolean(open && documentId) && !pendingCreate },
   );
   const bridgeSessionsQuery = useInkadeBridgeSessions(
     { status: "online" },

@@ -16,6 +16,11 @@ import {
   nowIso, syncToPromise, upsertSearchIndexAndFtsSync, type SqliteRepoContext,
 } from "./helpers/index.ts";
 import { mapProjectMilestoneRow, mapProjectRow } from "./mappers/work-items.ts";
+import {
+  listProjectTaskStats,
+  type ListProjectTaskStatsOptions,
+  type ProjectTaskStatsRow,
+} from "./project-stats.ts";
 import { buildEntityScopeConditions } from "./scope-pushdown.ts";
 import {
   deleteScopeRootChildChecksumsSync, recordSyncChangeSync,
@@ -121,6 +126,13 @@ export class SqliteProjectRepo implements ProjectRepo {
         .where(and(eq(projects.workspaceId, workspaceId), eq(projects.id, projectId))).get();
       return row ? mapProjectRow(row) : null;
     });
+  }
+
+  listProjectTaskStats(
+    workspaceId: WorkspaceId,
+    options?: ListProjectTaskStatsOptions,
+  ): Promise<readonly ProjectTaskStatsRow[]> {
+    return listProjectTaskStats(this.ctx, workspaceId, options);
   }
 
   getProjectBySlug(workspaceId: WorkspaceId, slug: string): Promise<ProjectRecord | null> {

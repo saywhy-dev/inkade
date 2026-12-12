@@ -22,6 +22,7 @@ import {
   useInkadeSpaces,
   useInkadeTemplates,
   useInkadeThreadBindings,
+  usePendingCreateEntity,
 } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
@@ -50,12 +51,14 @@ function useDocumentOutlineAndRevisionQueries({
   isReadOnly,
   showAgentDiff,
   shareOpen,
+  pendingCreate,
 }: {
   readonly documentId?: DocumentId | undefined;
   readonly doc: DocumentRecord | null;
   readonly isReadOnly: boolean;
   readonly showAgentDiff: boolean;
   readonly shareOpen: boolean;
+  readonly pendingCreate: boolean;
 }) {
   const queryClient = useQueryClient();
   const primaryOutlineNodesQuery = useInkadeOutlineNodes(
@@ -84,8 +87,10 @@ function useDocumentOutlineAndRevisionQueries({
     onReplaySuccess: handleOutlineRecoverySuccess,
   });
 
-  const revisionsQuery = useInkadeRevisions(documentId);
-  const shareLinksQuery = useInkadeShareLinks(documentId, { enabled: Boolean(documentId && shareOpen) });
+  const revisionsQuery = useInkadeRevisions(pendingCreate ? undefined : documentId);
+  const shareLinksQuery = useInkadeShareLinks(pendingCreate ? undefined : documentId, {
+    enabled: Boolean(documentId && shareOpen && !pendingCreate),
+  });
   const latestRevision = useMemo(() => {
     const revs = revisionsQuery.data ?? [];
     return doc ? (revs.find((r) => r.version === doc.version) ?? revs[0] ?? null) : null;
@@ -103,10 +108,10 @@ function useDocumentOutlineAndRevisionQueries({
     return best;
   }, [revisionsQuery.data, doc, latestRevision]);
   const agentDiffQuery = useInkadeRevisionDiff(
-    documentId,
+    pendingCreate ? undefined : documentId,
     previousRevision?.version ?? Math.max(1, (doc?.version ?? 1) - 1),
     latestRevision?.version ?? doc?.version ?? 1,
-    { enabled: Boolean(documentId && doc && showAgentDiff && previousRevision !== null) },
+    { enabled: Boolean(documentId && doc && showAgentDiff && previousRevision !== null && !pendingCreate) },
   );
   const activeShareLinks = useMemo(() => filterActiveShareLinks(shareLinksQuery.data), [shareLinksQuery.data]);
 
@@ -157,6 +162,7 @@ export function useDocumentSecondaryQueries({
 }: UseDocumentSecondaryQueriesOptions) {
   const client = useInkadeClient();
   const environment = useShellEnvironment();
+  const pendingCreate = usePendingCreateEntity(documentId);
 
   const spacesQuery = useInkadeSpaces({ enabled: spacesProp === undefined });
   const allDocsQuery = useInkadeDocuments({ limit: 300 }, { enabled: workspaceDocsProp === undefined });
@@ -166,11 +172,11 @@ export function useDocumentSecondaryQueries({
   const docQuery = useInkadeDocument(documentId);
   const bindingsQuery = useInkadeThreadBindings(
     documentId ? { targetType: "document", targetId: documentId } : {},
-    { enabled: Boolean(documentId) },
+    { enabled: Boolean(documentId) && !pendingCreate },
   );
   const commentsQuery = useInkadeEntityComments(
     documentId ? { targetType: "document", targetId: documentId, limit: 200 } : {},
-    { enabled: Boolean(documentId) },
+    { enabled: Boolean(documentId) && !pendingCreate },
   );
   const doc = documentId ? (docQuery.data ?? draftDoc ?? null) : (draftDoc ?? null);
   const spaceSchemaQuery = useInkadePropertySchemas(
@@ -200,7 +206,7 @@ export function useDocumentSecondaryQueries({
   const bridgeSessionsQuery = useInkadeBridgeSessions({ status: "online" }, { enabled: !isReadOnly });
   const attachmentsQuery = useInkadeAttachments(
     documentId ? { entityType: "document", entityId: documentId } : {},
-    { enabled: Boolean(documentId) },
+    { enabled: Boolean(documentId) && !pendingCreate },
   );
 
   const allTemplatesQuery = useInkadeTemplates(undefined, { enabled: !isReadOnly });
@@ -209,7 +215,7 @@ export function useDocumentSecondaryQueries({
     [allTemplatesQuery],
   );
   const outlineAndRevisions = useDocumentOutlineAndRevisionQueries({
-    documentId, doc, isReadOnly, showAgentDiff, shareOpen,
+    documentId, doc, isReadOnly, showAgentDiff, shareOpen, pendingCreate,
   });
 
   const spaceObj = doc ? (spaces.find((s) => s.id === doc.spaceId) ?? null) : null;
@@ -223,7 +229,7 @@ export function useDocumentSecondaryQueries({
     spaces, workspaceDocs, docQuery, doc, editing, spaceSchemaFields, bindingsQuery, commentsQuery,
     activeComments, repliesByCommentId, onlineBridgeSessions: bridgeSessionsQuery.data ?? [],
     attachmentsQuery, attachments: attachmentsQuery.data ?? [],
-    allTemplatesQuery, templatesQuery, ...outlineAndRevisions, spaceObj,
+    allTemplatesQuery, templatesQuery, ...outlineAndRevisions, spaceObj, pendingCreate,
     spaceName: spaceObj?.name ?? doc?.spaceId ?? "",
     activeSpaces: spaces.filter((s) => s.archivedAt === null),
     isViewingTodayDaily: doc?.kind === "outline" && doc?.dailyDate === today,

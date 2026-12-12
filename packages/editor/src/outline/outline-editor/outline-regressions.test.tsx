@@ -730,4 +730,138 @@ describe("Outline editor regression guards", () => {
       });
     }
   });
+
+  it("hides duplicate undo/redo under embedded host chrome and executes one history step per host command", async () => {
+    const env = setupOutlineDom();
+    const container = env.document.getElementById("outline-root")!;
+    const root = createRoot(container);
+    const firstHostNode = makeOutlineNode({
+      id: "nod_host_chrome_1",
+      contentMarkdown: "Host owns the command area",
+      checked: false,
+    });
+    const spacerHostNode = makeOutlineNode({
+      id: "nod_host_chrome_2",
+      contentMarkdown: "Untouched spacer row",
+      checked: false,
+    });
+    const lastHostNode = makeOutlineNode({
+      id: "nod_host_chrome_3",
+      contentMarkdown: "Second host command target",
+      checked: false,
+    });
+    const handleRef = React.createRef<ProseMirrorOutlineEditorHandle>();
+    // ProseMirror groups adjacent edits into a single history event, so the second edit targets a
+    // non-adjacent row: two genuine events, and one host command must consume exactly one of them.
+    const pressCheckbox = (nodeId: string): void => {
+      const checkbox = container.querySelector<HTMLButtonElement>(
+        `[data-node-id="${nodeId}"] [role="checkbox"]`,
+      );
+      expect(checkbox).not.toBeNull();
+      act(() => {
+        checkbox?.dispatchEvent(
+          new env.window.MouseEvent("mousedown", { bubbles: true, cancelable: true }),
+        );
+      });
+    };
+    const hostCheckedAttr = (nodeId: string): string | null =>
+      container.querySelector(`[data-node-id="${nodeId}"]`)?.getAttribute("data-checked") ?? null;
+
+    try {
+      await act(async () => {
+        root.render(
+          <ProseMirrorOutlineEditor
+            documentId={asDocumentId("doc_host_chrome_1")}
+            hideHistoryActions
+            nodes={[firstHostNode, spacerHostNode, lastHostNode]}
+            onBatchMutate={() => Promise.resolve()}
+            ref={handleRef}
+            syncDebounceMs={60_000}
+          />,
+        );
+        await Promise.resolve();
+      });
+
+      // The embedded host chrome owns the only undo/redo command area.
+      expect(container.querySelectorAll('button[aria-label="Undo"]').length).toBe(0);
+      expect(container.querySelectorAll('button[aria-label="Redo"]').length).toBe(0);
+      // Structural navigation stays inside the WebView outline toolbar.
+      expect(container.querySelector('button[aria-label="Indent"]')).not.toBeNull();
+      expect(container.querySelector('button[aria-label="Outdent"]')).not.toBeNull();
+      expect(container.querySelector('nav[aria-label="Outline breadcrumb"]')).not.toBeNull();
+
+      expect(handleRef.current?.readHistoryState()).toEqual({ canUndo: false, canRedo: false });
+
+      pressCheckbox("nod_host_chrome_1"); // history event 1
+      pressCheckbox("nod_host_chrome_3"); // history event 2
+      expect(hostCheckedAttr("nod_host_chrome_1")).toBe("true");
+      expect(hostCheckedAttr("nod_host_chrome_3")).toBe("true");
+      expect(handleRef.current?.readHistoryState()).toEqual({ canUndo: true, canRedo: false });
+
+      expect(handleRef.current?.undo()).toBe(true);
+      expect(hostCheckedAttr("nod_host_chrome_1")).toBe("true"); // step 1 untouched
+      expect(hostCheckedAttr("nod_host_chrome_3")).toBe("false"); // only step 2 reverted
+      expect(handleRef.current?.readHistoryState()).toEqual({ canUndo: true, canRedo: true });
+
+      expect(handleRef.current?.redo()).toBe(true);
+      expect(hostCheckedAttr("nod_host_chrome_3")).toBe("true");
+      expect(handleRef.current?.readHistoryState()).toEqual({ canUndo: true, canRedo: false });
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+    }
+  });
+
+  it("keeps the standalone web outline toolbar undo/redo wired to the same single history", async () => {
+    const env = setupOutlineDom();
+    const container = env.document.getElementById("outline-root")!;
+    const root = createRoot(container);
+    const standaloneNode = makeOutlineNode({
+      id: "nod_standalone_1",
+      contentMarkdown: "Standalone web delivery",
+      checked: false,
+    });
+    const historyButton = (label: "Undo" | "Redo"): HTMLButtonElement | null =>
+      container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+
+    try {
+      await act(async () => {
+        root.render(
+          <ProseMirrorOutlineEditor
+            documentId={asDocumentId("doc_standalone_1")}
+            nodes={[standaloneNode]}
+            onBatchMutate={() => Promise.resolve()}
+            syncDebounceMs={60_000}
+          />,
+        );
+        await Promise.resolve();
+      });
+
+      expect(historyButton("Undo")).not.toBeNull();
+      expect(historyButton("Redo")).not.toBeNull();
+      expect(historyButton("Undo")?.disabled).toBe(true);
+      expect(historyButton("Redo")?.disabled).toBe(true);
+
+      const checkbox = container.querySelector<HTMLButtonElement>('[role="checkbox"]');
+      act(() => {
+        checkbox?.dispatchEvent(
+          new env.window.MouseEvent("mousedown", { bubbles: true, cancelable: true }),
+        );
+      });
+      expect(historyButton("Undo")?.disabled).toBe(false);
+
+      act(() => {
+        historyButton("Undo")?.click();
+      });
+      expect(
+        container.querySelector('[data-node-id="nod_standalone_1"]')?.getAttribute("data-checked"),
+      ).toBe("false");
+      expect(historyButton("Redo")?.disabled).toBe(false);
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+    }
+  });
 });

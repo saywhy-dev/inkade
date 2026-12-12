@@ -797,6 +797,7 @@ export const docStrings = [
     expect(planArtifactChecks(repo).map((plan) => plan.kind)).toEqual(["skip", "skip", "skip"]);
 
     writeRepoFile(repo, "apps/web/dist/index.html", "html");
+    writeRepoFile(repo, "apps/web/dist-mobile-editor/index.html", "html");
     writeRepoFile(repo, "apps/mobile/assets/web-dist/index.html", "html");
     writeRepoFile(repo, "apps/clipper/dist/manifest.json", "{}");
     const plans = planArtifactChecks(repo);

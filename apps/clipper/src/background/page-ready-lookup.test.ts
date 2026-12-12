@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { saveClipperSettingsForTests as saveClipperSettings } from "../test-helpers/seed-connection.ts";
 import { initInkadeI18n } from "@inkade/i18n";
-import { saveClipperSettings } from "../shared/storage/settings.ts";
+
 import { jsonResponse } from "../test-helpers/fixtures.ts";
 import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/mock-webext.ts";
 import { handlePageReady } from "./handlers/page-and-pairing.ts";

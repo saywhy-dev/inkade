@@ -19,6 +19,7 @@ export * from "./embed-bridge.ts";
 export * from "./hosts.ts";
 export * from "./types/index.ts";
 export * from "./scope.ts";
+export * from "./project-task-stats.ts";
 export * from "./ordering.ts";
 export { slugifyTitle } from "./markdown/ast.ts";
 export {
@@ -175,6 +176,7 @@ export * from "./ai.ts";
 export * from "./schedule.ts";
 export * from "./task-schemas.ts";
 export * from "./tasks.ts";
+export * from "./task-query-spec.ts";
 export * from "./preferences.ts";
 export * from "./mcp/index.ts";
 export * from "./wake.ts";

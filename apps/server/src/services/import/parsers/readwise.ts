@@ -40,7 +40,7 @@ export function parseReadwiseBundle(
     docs.push(...parseHighlightText(entry, ext, rawText, defaultTags));
   }
 
-  return { docs, attachments: [], schemas: [], warnings };
+  return { docs, attachments: [], schemas: [], warnings, attachmentManifest: null, attachmentRestore: null };
 }
 
 function parseReadwiseCsv(

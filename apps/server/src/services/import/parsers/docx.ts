@@ -51,7 +51,7 @@ export function parseDocxBundle(
       attachments,
       warnings,
     });
-    return { docs, attachments, schemas: [], warnings };
+    return { docs, attachments, schemas: [], warnings, attachmentManifest: null, attachmentRestore: null };
   }
 
   const docxEntries = entries.filter(
@@ -76,7 +76,7 @@ export function parseDocxBundle(
     });
   });
 
-  return { docs, attachments, schemas: [], warnings };
+  return { docs, attachments, schemas: [], warnings, attachmentManifest: null, attachmentRestore: null };
 }
 
 function appendParsedDocx(input: {

@@ -1,5 +1,6 @@
+import type { DocumentKind, SpaceId } from "@inkade/core";
+import type { SessionExitRiskReport } from "../../lib/sync-runtime/types.ts";
 import type {
-  AccountSwitchGuardResult,
   AutoMergeReviewRecord,
   DeadLetterRecord,
   DomainMigrationResult,
@@ -46,6 +47,8 @@ export interface SyncStatusPillProps {
   readonly onOpenConflicts?: (() => void) | undefined;
   readonly onExportEscapeZip?: (() => void | Promise<void>) | undefined;
   readonly onOpenSyncSettings?: (() => void) | undefined;
+  /** True while another modal layer (conflict drawer) owns the page; the sync menu must close. */
+  readonly suppressMenu?: boolean | undefined;
   readonly className?: string | undefined;
 }
 
@@ -63,11 +66,31 @@ export interface OrphanedHighlightBadgeProps {
   readonly className?: string | undefined;
 }
 
+export interface ConflictDiffSummary {
+  readonly additions: number;
+  readonly deletions: number;
+  readonly changedSections: number;
+}
+
+/** Human-readable conflict document identity resolved from the replica/React Query cache. */
+export interface ConflictDocumentIdentity {
+  readonly mutationId: string;
+  readonly entityId: string;
+  readonly title: string | null;
+  readonly kind: DocumentKind | null;
+  readonly spaceId: SpaceId | null;
+  readonly spaceName: string | null;
+  readonly diff: ConflictDiffSummary;
+}
+
 export interface ConflictResolutionDrawerProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly conflicts: readonly OutboxMutationRecord[];
-  readonly documentTitles?: Readonly<Record<string, string>> | undefined;
+  readonly focusedMutationId?: string | null | undefined;
+  readonly documentIdentities?: Readonly<Record<string, ConflictDocumentIdentity>> | undefined;
+  /** Focus target restored when the layer closes; the popover action that opened it is gone. */
+  readonly resolveReturnFocus?: (() => HTMLElement | null) | undefined;
   readonly busyMutationId?: string | null | undefined;
   readonly onKeepLocal: (mutationId: string) => void | Promise<void>;
   readonly onAcceptServer: (mutationId: string) => void | Promise<void>;
@@ -117,14 +140,26 @@ export interface DomainMigrationBannerProps {
   readonly className?: string | undefined;
 }
 
-export interface AccountSwitchGuardDialogProps {
+export interface SessionExitGuardDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  readonly guard: AccountSwitchGuardResult | null | undefined;
-  readonly busyAction?: "sync" | "export" | "discard" | null | undefined;
-  readonly onSyncFirst: () => void | Promise<void>;
-  readonly onExportEscapeBundle: () => void | Promise<void>;
-  readonly onDiscardAndSwitch: () => void | Promise<void>;
+  readonly report: SessionExitRiskReport | null;
+  readonly phase:
+    | "idle"
+    | "checking"
+    | "blocked"
+    | "syncing"
+    | "exporting"
+    | "exported"
+    | "exiting";
+  readonly errorMessage?: string | undefined;
+  readonly backupVerified: boolean;
+  readonly discardConfirmed: boolean;
+  readonly onDiscardConfirmedChange: (confirmed: boolean) => void;
+  readonly onSyncAndExit: () => void | Promise<void>;
+  readonly onExportBackup: () => void | Promise<void>;
+  readonly onConfirmDiscard: () => void | Promise<void>;
+  readonly onCancel: () => void;
 }
 
 export type SyncPhaseTranslationMap = Readonly<Record<SyncEnginePhase, string>>;
