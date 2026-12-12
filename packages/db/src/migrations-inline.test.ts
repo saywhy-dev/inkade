@@ -69,6 +69,7 @@ const V2_EXPECTED_BASE_TABLES = [
   "document_artifacts",
   "document_assets",
   "document_revisions",
+  "document_seed_identities",
   "document_templates",
   "document_triage",
   "document_yjs_states",
@@ -200,7 +201,7 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
     }
   });
 
-  test("single baseline creates all 61 base tables + search_fts identically to Drizzle migrate() with zero legacy tables", () => {
+  test("single baseline creates all 62 base tables + search_fts identically to Drizzle migrate() with zero legacy tables", () => {
     const dir = mkdtempSync(join(tmpdir(), "inkade-inline-v2-"));
     try {
       const inlineDbPath = join(dir, "inline.db");
@@ -221,7 +222,7 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
       expect(inlineTables).toEqual(drizzleTables);
       expect(inlineTables).toContain("search_fts");
       expect(inlineTables).toContain("sync_workspace_state");
-      expect(inlineTables.filter((t) => t !== "search_fts")).toHaveLength(61);
+      expect(inlineTables.filter((t) => t !== "search_fts")).toHaveLength(62);
 
       expect(inlineTables.filter((t) => t !== "search_fts")).toEqual([...V2_EXPECTED_BASE_TABLES]);
       for (const added of V2_NEW_TABLES) {

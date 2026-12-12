@@ -358,7 +358,7 @@ describe("Phase 51 — Sandboxed Document Artifacts & Dual-Origin Isolation", ()
       createInkadeApp({
         appOrigin: "https://notes.example.com",
         sandboxOrigin: "https://sandbox.notes.example.com",
-        skipSeed: true,
+        seedMode: "structure_only",
         localAutoAuth: true,
       }),
     ).toThrow(/same-site|distinct|sandbox/i);

@@ -1,4 +1,4 @@
-import { assertRegistryComplete } from "@inkade/core";
+import { assertRegistryComplete, type WorkspaceId } from "@inkade/core";
 import {
   migrateAttachments,
   prepareDocumentPayloads,
@@ -23,10 +23,77 @@ import {
   type MigrateLocalToRemoteInput,
   type MigrateLocalToRemoteResult,
   type MigrationProgressEvent,
+  type MigrationReconciliationReport,
+  type MigratedEntitiesBreakdown,
   type MigrationRemapPlan,
   type MutableMigrationState,
   type PulledWorkspaceBundle,
 } from "./types.ts";
+
+/**
+ * Fails closed unless the remote target is an unseeded empty workspace, or the caller supplied an
+ * explicit `clear_pristine_seeds` policy and the server re-verified every seed fingerprint inside
+ * its own transaction. Nothing is written before this check passes.
+ */
+async function enforceBlankRemoteTarget(
+  input: MigrateLocalToRemoteInput,
+  state: MutableMigrationState,
+  targetWorkspaceId: WorkspaceId,
+  remoteBundle: PulledWorkspaceBundle,
+): Promise<PulledWorkspaceBundle> {
+  const seedApi = input.remoteClient.migration;
+  if (seedApi) {
+    let preflight = await seedApi.preflight();
+    if (preflight.state === "has_user_content") {
+      throw new LocalToRemoteMigrationError(
+        "REMOTE_WORKSPACE_NOT_EMPTY",
+        `Target remote workspace ${targetWorkspaceId} contains ${preflight.userDocumentCount} user document(s), ${preflight.userTaskCount} task(s) and ${preflight.userProjectCount} project(s). Select "merge_existing" or use an unseeded target instead of "blank_remote".`,
+        createSnapshotCheckpoint(state),
+      );
+    }
+    if (preflight.state === "pristine_seeded_only") {
+      if (input.blankRemoteSeedPolicy !== "clear_pristine_seeds") {
+        throw new LocalToRemoteMigrationError(
+          "REMOTE_WORKSPACE_PRISTINE_SEEDS",
+          `Target remote workspace ${targetWorkspaceId} contains ${preflight.pristineSeedDocuments.length} unedited seed document(s). Choose "merge_existing", use an unseeded target, or explicitly authorize clearing pristine seeds.`,
+          createSnapshotCheckpoint(state),
+        );
+      }
+      await seedApi.purgePristineSeeds({
+        documentIds: preflight.pristineSeedDocuments.map((seed) => seed.documentId),
+      });
+      preflight = await seedApi.preflight();
+      if (preflight.state !== "truly_empty") {
+        throw new LocalToRemoteMigrationError(
+          "REMOTE_WORKSPACE_NOT_EMPTY",
+          `Target remote workspace ${targetWorkspaceId} is not empty after the pristine-seed purge; refusing to migrate.`,
+          createSnapshotCheckpoint(state),
+        );
+      }
+      return pullBootstrapBundle(input.remoteClient, state.clientId, state);
+    }
+    return remoteBundle;
+  }
+
+  const existingRemoteUserDocs = remoteBundle.documents.filter(isUserVisibleRemoteDocument);
+  if (existingRemoteUserDocs.length > 0) {
+    throw new LocalToRemoteMigrationError(
+      "REMOTE_WORKSPACE_NOT_EMPTY",
+      `Target remote workspace ${targetWorkspaceId} already contains ${existingRemoteUserDocs.length} user document(s). Select "merge_existing" mode instead of "blank_remote".`,
+      createSnapshotCheckpoint(state),
+    );
+  }
+  const existingRemoteTasks = remoteBundle.tasks.filter((t) => t.trashedAt === null);
+  const existingRemoteProjects = remoteBundle.projects.filter((p) => p.archivedAt === null);
+  if (existingRemoteTasks.length > 0 || existingRemoteProjects.length > 0) {
+    throw new LocalToRemoteMigrationError(
+      "REMOTE_WORKSPACE_NOT_EMPTY",
+      `Target remote workspace ${targetWorkspaceId} already contains ${existingRemoteProjects.length} project(s) and ${existingRemoteTasks.length} task(s). Select "merge_existing" mode instead of "blank_remote".`,
+      createSnapshotCheckpoint(state),
+    );
+  }
+  return remoteBundle;
+}
 
 function buildRemapPlan(
   input: MigrateLocalToRemoteInput,
@@ -39,6 +106,56 @@ function buildRemapPlan(
     return buildMergeCollisionIdMap(localBundle, remoteBundle, state, warnings);
   }
   return buildBlankRemotePlan(localBundle, remoteBundle, state);
+}
+
+function buildMigrationResult(
+  input: MigrateLocalToRemoteInput,
+  state: MutableMigrationState,
+  targetWorkspaceId: WorkspaceId,
+  migratedEntitiesByType: MigratedEntitiesBreakdown,
+  reconciliation: MigrationReconciliationReport,
+  warnings: readonly string[],
+  uploadedAttachments: number,
+  skippedAttachments: number,
+): MigrateLocalToRemoteResult {
+  const remappedIdsCount = Array.from(state.idMap.entries()).filter(
+    ([oldId, newId]) => oldId !== newId,
+  ).length;
+  const migratedEntities =
+    migratedEntitiesByType.spaces +
+    migratedEntitiesByType.workflowStates +
+    migratedEntitiesByType.projects +
+    migratedEntitiesByType.projectMilestones +
+    migratedEntitiesByType.documents +
+    migratedEntitiesByType.outlineNodes +
+    migratedEntitiesByType.tasks +
+    migratedEntitiesByType.entityTags +
+    migratedEntitiesByType.entityComments +
+    migratedEntitiesByType.entityLinks +
+    migratedEntitiesByType.entityAttachments +
+    migratedEntitiesByType.entityPropertySchemas +
+    migratedEntitiesByType.documentTemplates +
+    migratedEntitiesByType.savedViews +
+    migratedEntitiesByType.workspaceTags +
+    migratedEntitiesByType.userPreferences;
+  const assignedTaskFields: Record<string, AssignedTaskFieldsEntry> = {};
+  for (const [taskId, entry] of state.assignedTaskFields.entries()) {
+    assignedTaskFields[taskId] = entry;
+  }
+  return {
+    mode: input.mode,
+    targetWorkspaceId,
+    remappedIdsCount,
+    migratedEntities,
+    migratedEntitiesByType,
+    reconciliation,
+    assignedTaskFields,
+    uploadedAttachments,
+    skippedAttachments,
+    warnings: [...warnings],
+    checkpoint: createSnapshotCheckpoint(state),
+    idMap: new Map(state.idMap),
+  };
 }
 
 /**
@@ -86,7 +203,7 @@ export async function migrateLocalToRemote(
     await persistCheckpoint();
 
     emitProgress(trackedInput.onProgress, { phase: "inspecting_remote", done: 0, total: 1 });
-    const remoteBundle = await pullBootstrapBundle(trackedInput.remoteClient, state.clientId, state);
+    let remoteBundle = await pullBootstrapBundle(trackedInput.remoteClient, state.clientId, state);
     const targetWorkspaceId = await resolveTargetWorkspaceId(
       trackedInput,
       localBundle,
@@ -96,24 +213,15 @@ export async function migrateLocalToRemote(
     emitProgress(trackedInput.onProgress, { phase: "inspecting_remote", done: 1, total: 1 });
     await persistCheckpoint();
 
-    if (input.mode === "blank_remote" && !isResuming) {
-      const existingRemoteUserDocs = remoteBundle.documents.filter(isUserVisibleRemoteDocument);
-      if (existingRemoteUserDocs.length > 0) {
-        throw new LocalToRemoteMigrationError(
-          "REMOTE_WORKSPACE_NOT_EMPTY",
-          `Target remote workspace ${targetWorkspaceId} already contains ${existingRemoteUserDocs.length} user document(s). Select "merge_existing" mode instead of "blank_remote".`,
-          createSnapshotCheckpoint(state),
-        );
-      }
-      const existingRemoteTasks = remoteBundle.tasks.filter((t) => t.trashedAt === null);
-      const existingRemoteProjects = remoteBundle.projects.filter((p) => p.archivedAt === null);
-      if (existingRemoteTasks.length > 0 || existingRemoteProjects.length > 0) {
-        throw new LocalToRemoteMigrationError(
-          "REMOTE_WORKSPACE_NOT_EMPTY",
-          `Target remote workspace ${targetWorkspaceId} already contains ${existingRemoteProjects.length} project(s) and ${existingRemoteTasks.length} task(s). Select "merge_existing" mode instead of "blank_remote".`,
-          createSnapshotCheckpoint(state),
-        );
-      }
+    if (input.mode === "blank_remote" && !state.blankTargetVerified) {
+      remoteBundle = await enforceBlankRemoteTarget(
+        trackedInput,
+        state,
+        targetWorkspaceId,
+        remoteBundle,
+      );
+      state.blankTargetVerified = true;
+      await persistCheckpoint();
     }
 
     emitProgress(trackedInput.onProgress, { phase: "remapping", done: 0, total: 1 });
@@ -148,47 +256,17 @@ export async function migrateLocalToRemote(
 
     emitProgress(trackedInput.onProgress, { phase: "complete", done: 1, total: 1 });
 
-    const remappedIdsCount = Array.from(state.idMap.entries()).filter(
-      ([oldId, newId]) => oldId !== newId,
-    ).length;
-    const migratedEntities =
-      migratedEntitiesByType.spaces +
-      migratedEntitiesByType.workflowStates +
-      migratedEntitiesByType.projects +
-      migratedEntitiesByType.projectMilestones +
-      migratedEntitiesByType.documents +
-      migratedEntitiesByType.outlineNodes +
-      migratedEntitiesByType.tasks +
-      migratedEntitiesByType.entityTags +
-      migratedEntitiesByType.entityComments +
-      migratedEntitiesByType.entityLinks +
-      migratedEntitiesByType.entityAttachments +
-      migratedEntitiesByType.entityPropertySchemas +
-      migratedEntitiesByType.documentTemplates +
-      migratedEntitiesByType.savedViews +
-      migratedEntitiesByType.workspaceTags +
-      migratedEntitiesByType.userPreferences;
-
-    const assignedTaskFields: Record<string, AssignedTaskFieldsEntry> = {};
-    for (const [taskId, entry] of state.assignedTaskFields.entries()) {
-      assignedTaskFields[taskId] = entry;
-    }
-
     await persistCheckpoint();
-    return {
-      mode: input.mode,
+    return buildMigrationResult(
+      input,
+      state,
       targetWorkspaceId,
-      remappedIdsCount,
-      migratedEntities,
       migratedEntitiesByType,
       reconciliation,
-      assignedTaskFields,
+      warnings,
       uploadedAttachments,
       skippedAttachments,
-      warnings,
-      checkpoint: createSnapshotCheckpoint(state),
-      idMap: new Map(state.idMap),
-    };
+    );
   } catch (error) {
     // Always leave a durable, resumable record of the exact range that was written.
     await persistCheckpoint().catch(() => undefined);

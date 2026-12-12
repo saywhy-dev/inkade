@@ -17,6 +17,7 @@ import type {
   EntityPropertySchema,
   EntityTagRecord,
   FocusSessionRecord,
+  MigrationTargetPreflight,
   OutlineNode,
   ProjectMilestoneRecord,
   ProjectRecord,
@@ -42,7 +43,12 @@ import type {
   WorkspaceTagMeta,
 } from "@inkade/core";
 
+export type { MigrationTargetPreflight };
+
 export type LocalToRemoteMigrationMode = "blank_remote" | "merge_existing";
+
+/** Explicit user authorization for dealing with pristine seeds on a blank_remote target. */
+export type BlankRemoteSeedPolicy = "require_empty" | "clear_pristine_seeds";
 
 export type MigrationProgressPhase =
   | "pulling_local"
@@ -95,6 +101,13 @@ export interface MigrationClientLike {
       readonly downloadUrl: string;
     }>;
   };
+  /** Server-authoritative seed preflight. Absent for local-only clients (strict fallback applies). */
+  readonly migration?: {
+    preflight(): Promise<MigrationTargetPreflight>;
+    purgePristineSeeds(input: {
+      readonly documentIds: readonly DocumentId[];
+    }): Promise<{ readonly purgedDocumentIds: readonly DocumentId[] }>;
+  } | undefined;
   readonly auth?: {
     whoami(): Promise<{
       readonly workspaceId: WorkspaceId;
@@ -176,6 +189,8 @@ export interface MigrationCheckpoint {
   readonly assignedTaskFields?: Readonly<Record<string, AssignedTaskFieldsEntry>> | undefined;
   readonly phaseProgress?: readonly MigrationPhaseProgressEntry[] | undefined;
   readonly writtenRanges?: readonly MigrationWrittenRange[] | undefined;
+  /** True once the blank_remote target passed seed preflight; resume may skip re-checking. */
+  readonly blankTargetVerified?: boolean | undefined;
 }
 
 export type ClassAEntityType = (typeof SYNC_CLASS_A_ENTITY_TYPES)[number];
@@ -231,6 +246,7 @@ export interface MigrationReconciliationReport {
 
 export interface MigrateLocalToRemoteInput {
   readonly mode: LocalToRemoteMigrationMode;
+  readonly blankRemoteSeedPolicy?: BlankRemoteSeedPolicy | undefined;
   readonly localClient: MigrationClientLike;
   readonly remoteClient: MigrationClientLike;
   readonly targetWorkspaceId?: WorkspaceId | undefined;
@@ -259,6 +275,7 @@ export interface MigrateLocalToRemoteResult {
 
 export type MigrationErrorCode =
   | "REMOTE_WORKSPACE_NOT_EMPTY"
+  | "REMOTE_WORKSPACE_PRISTINE_SEEDS"
   | "SYNC_PULL_CURSOR_STALL"
   | "SYNC_MUTATION_REJECTED"
   | "SYNC_PROTOCOL_MISMATCH"
@@ -339,6 +356,7 @@ export interface MutableMigrationState {
   readonly writtenEntityIdsByType: Map<SyncEntityType, Set<string>>;
   readonly phaseProgress: MigrationPhaseProgressEntry[];
   nextClientSeq: number;
+  blankTargetVerified: boolean;
 }
 
 export interface MigrationRemapPlan {

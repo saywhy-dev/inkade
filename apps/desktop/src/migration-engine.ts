@@ -9,6 +9,7 @@ export const MIGRATION_ENGINE_FACADE = "migration-engine" as const;
 export { migrateLocalToRemote } from "./migration/migrate.ts";
 export { LocalToRemoteMigrationError } from "./migration/types.ts";
 export type {
+  BlankRemoteSeedPolicy,
   AssignedTaskFieldsEntry,
   EntityTypeReconciliationEntry,
   LocalToRemoteMigrationMode,
@@ -21,4 +22,5 @@ export type {
   MigrateLocalToRemoteInput,
   MigrateLocalToRemoteResult,
   MigrationErrorCode,
+  MigrationTargetPreflight,
 } from "./migration/types.ts";

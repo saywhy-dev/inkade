@@ -1,6 +1,11 @@
 {
   "registeredFiles": [
     {
+      "file": "packages/db/src/repositories/sqlite/document-seed-identity.repo.ts",
+      "role": "document-seed-fingerprint",
+      "renameCoverage": "tag-rename-invalidates-seed-fingerprint"
+    },
+    {
       "file": "apps/desktop/src/migration/migrate.ts",
       "role": "desktop-migration",
       "renameCoverage": "entity-tag-migration"

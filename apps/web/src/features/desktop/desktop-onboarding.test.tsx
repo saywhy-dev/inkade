@@ -1,6 +1,6 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { asWorkspaceId, ENTITY_TYPE_MANIFEST_HASH } from "@inkade/core";
+import { asDocumentId, asWorkspaceId, ENTITY_TYPE_MANIFEST_HASH } from "@inkade/core";
 import {
   LocalToRemoteMigrationError,
   type LocalSidecarStatus,
@@ -9,6 +9,7 @@ import {
   type MigrateLocalToRemoteResult,
   type MigrationCheckpoint,
   type MigrationClientLike,
+  type MigrationTargetPreflight,
 } from "@inkade/desktop/bridge";
 import { initInkadeI18n } from "@inkade/i18n";
 import { act } from "react";
@@ -396,6 +397,141 @@ describe("Wave 4D Desktop Onboarding, Migration Wizard & Markdown Mirror UI", ()
     expect(summary?.textContent).toContain("Remapped IDs: 3");
     expect(summary?.textContent).toContain("Uploaded attachments: 1");
     expect(summary?.textContent).toContain("Skipped completed attachments: 1");
+  });
+
+  it("preflights pristine seeds and only passes clear_pristine_seeds after explicit user authorization", async () => {
+    const pristine = {
+      workspaceId: asWorkspaceId("ws_default"),
+      state: "pristine_seeded_only" as const,
+      pristineSeedDocuments: [
+        { documentId: asDocumentId("doc_seed_welcome"), seedKey: "welcome-to-inkade", seedVersion: 1, title: "Welcome to Inkade" },
+        { documentId: asDocumentId("doc_seed_daily"), seedKey: "daily-outline:2026-12-15", seedVersion: 1, title: "Daily · 2026-12-15" },
+      ],
+      userDocumentCount: 0,
+      userTaskCount: 0,
+      userProjectCount: 0,
+    };
+    const remote = {
+      ...makeFakeMigrationClient(),
+      migration: {
+        preflight: () => Promise.resolve(pristine),
+        purgePristineSeeds: () => Promise.resolve({ purgedDocumentIds: [] }),
+      },
+    };
+    const invocations: MigrateLocalToRemoteInput[] = [];
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(
+      <LocalToRemoteMigrationWizard
+        bare
+        createRemoteClient={() => remote}
+        localClient={makeFakeMigrationClient()}
+        runMigration={(input) => {
+          invocations.push(input);
+          return Promise.reject(new Error("capture-only stub"));
+        }}
+      />,
+      { container },
+    );
+    await flushUi();
+
+    await act(async () => {
+      setInputValue(
+        container.querySelector<HTMLInputElement>('input[aria-label="Target Server URL"]')!,
+        "https://inkade.example.com",
+      );
+      setInputValue(
+        container.querySelector<HTMLInputElement>('input[aria-label="API Access Token"]')!,
+        "tok_secret_12345",
+      );
+      await Promise.resolve();
+    });
+
+    await clickButton(container.querySelector<HTMLElement>('[data-testid="migration-preflight-btn"]')!);
+    await flushUi();
+    const callout = container.querySelector<HTMLElement>('[data-testid="migration-preflight-callout"]');
+    expect(callout?.textContent).toContain("2 unedited example documents");
+    const checkbox = container.querySelector<HTMLInputElement>('[data-testid="migration-clear-seeds-checkbox"]');
+    expect(checkbox).not.toBeNull();
+
+    await clickButton(container.querySelector<HTMLElement>('[data-testid="migration-start-btn"]')!);
+    await flushUi();
+    expect(invocations[0]?.blankRemoteSeedPolicy).toBeUndefined();
+    expect(container.querySelector('[data-testid="migration-pristine-seeds-hint"]')).not.toBeNull();
+
+    await act(async () => {
+      checkbox!.click();
+      await Promise.resolve();
+    });
+    await clickButton(container.querySelector<HTMLElement>('[data-testid="migration-start-btn"]')!);
+    await flushUi();
+    expect(invocations[1]?.blankRemoteSeedPolicy).toBe("clear_pristine_seeds");
+  });
+
+  it("preflight blocks a target with user content and accepts a truly empty target", async () => {
+    let preflightResult: MigrationTargetPreflight = {
+      workspaceId: asWorkspaceId("ws_default"),
+      state: "has_user_content" as const,
+      pristineSeedDocuments: [],
+      userDocumentCount: 1,
+      userTaskCount: 3,
+      userProjectCount: 2,
+    };
+    const remote = {
+      ...makeFakeMigrationClient(),
+      migration: {
+        preflight: () => Promise.resolve(preflightResult),
+        purgePristineSeeds: () => Promise.resolve({ purgedDocumentIds: [] }),
+      },
+    };
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(
+      <LocalToRemoteMigrationWizard
+        bare
+        createRemoteClient={() => remote}
+        localClient={makeFakeMigrationClient()}
+        runMigration={() => Promise.reject(new Error("capture-only stub"))}
+      />,
+      { container },
+    );
+    await flushUi();
+    await act(async () => {
+      setInputValue(
+        container.querySelector<HTMLInputElement>('input[aria-label="Target Server URL"]')!,
+        "https://inkade.example.com",
+      );
+      setInputValue(
+        container.querySelector<HTMLInputElement>('input[aria-label="API Access Token"]')!,
+        "tok_secret_12345",
+      );
+      await Promise.resolve();
+    });
+
+    await clickButton(container.querySelector<HTMLElement>('[data-testid="migration-preflight-btn"]')!);
+    await flushUi();
+    expect(container.querySelector('[data-testid="migration-preflight-callout"]')?.textContent).toContain("1 documents, 3 tasks, 2 projects");
+    expect(container.querySelector('[data-testid="migration-clear-seeds-checkbox"]')).toBeNull();
+
+    preflightResult = {
+      ...preflightResult,
+      state: "truly_empty" as const,
+      userDocumentCount: 0,
+      userTaskCount: 0,
+      userProjectCount: 0,
+    };
+    await act(async () => {
+      setInputValue(
+        container.querySelector<HTMLInputElement>('input[aria-label="API Access Token"]')!,
+        "tok_secret_123456",
+      );
+      await Promise.resolve();
+    });
+    await clickButton(container.querySelector<HTMLElement>('[data-testid="migration-preflight-btn"]')!);
+    await flushUi();
+    expect(container.querySelector('[data-testid="migration-preflight-callout"]')?.textContent).toContain("empty and ready");
   });
 
   it("renders MarkdownMirrorPanel controls, runs mirror now, updates stats/timestamp, and renders cleanly in zh-CN", async () => {

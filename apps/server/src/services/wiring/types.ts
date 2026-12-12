@@ -1,5 +1,5 @@
 import type { DocumentId, WorkspaceId } from "@inkade/core";
-import type { InkadeRepositories } from "@inkade/db";
+import type { InkadeRepositories, SeedMode } from "@inkade/db";
 import type { InkadeAuth } from "../../auth/better-auth.ts";
 import type { PrincipalResolver } from "../../auth/principal-resolver.ts";
 import type { ServerLogger } from "../../logger.ts";
@@ -11,6 +11,7 @@ import type { AuditRollbackService } from "../audit-rollback-service.ts";
 import type { AuditService } from "../audit-service.ts";
 import type { IdempotencyService } from "../idempotency-service.ts";
 import type { BriefingService, BriefingServiceTransport } from "../briefing-service.ts";
+import type { MigrationTargetService } from "../migration-target-service.ts";
 import type { BootstrapService } from "../bootstrap-service.ts";
 import type { CalendarService } from "../calendar-service.ts";
 import type { DnsResolver, FetchFn } from "../../lib/ssrf-fetch.ts";
@@ -71,6 +72,7 @@ export interface InkadeServices {
   readonly audit: AuditService;
   readonly auditRollback: AuditRollbackService;
   readonly bootstrap: BootstrapService;
+  readonly migrationTarget: MigrationTargetService;
   readonly project: ProjectService;
   readonly workflowState: WorkflowStateService;
   readonly entityComment: EntityCommentService;
@@ -118,6 +120,7 @@ export interface CreateInkadeServicesDeps {
   readonly dataDir: string;
   readonly defaultWorkspaceId: WorkspaceId;
   readonly localAutoAuth: boolean;
+  readonly seedMode?: SeedMode | undefined;
   readonly allowSignup?: boolean | undefined;
   readonly sandboxRuntimeConfig?: SandboxRuntimeConfig | undefined;
   readonly logger?: ServerLogger | undefined;

@@ -38,6 +38,7 @@ import {
   registerPublicIngestRoutes,
 } from "./v1/ingest-feeds-webhooks.ts";
 import { registerMaintenanceRoutes } from "./v1/maintenance.ts";
+import { registerMigrationRoutes } from "./v1/migration.ts";
 import { registerOutlineRoutes } from "./v1/outline.ts";
 import { registerPdfRoutes } from "./v1/pdf.ts";
 import { registerPreferencesRoutes } from "./v1/preferences.ts";
@@ -214,6 +215,7 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
   registerIngestFeedsAndWebhooksRoutes(router, services);
   registerAudioIngestRoutes(router, services);
   registerMaintenanceRoutes(router, services);
+  registerMigrationRoutes(router, services);
   registerSyncRoutes(router, services);
   registerRealtimeRoutes(router, {
     sseHub: deps.sseHub,

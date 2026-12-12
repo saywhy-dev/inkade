@@ -72,7 +72,7 @@
 ┌─────────────────────────────────────────────────────────────────────────┐
 │  packages/db (Drizzle ORM + 37 窄接口 Ports) + packages/core             │
 │  • Single-baseline Migrations: 0000_enterprise_kernel.sql               │
-│    (61 张表 + 5 指导信任触发器) + 0001_fts5.sql (search_fts 10 列虚表)   │
+│    (62 张表 + 5 指导信任触发器) + 0001_fts5.sql (search_fts 10 列虚表)   │
 │  • Storage: SQLite (WAL + FTS5) [Local/Self-Host] -> Postgres [SaaS]    │
 │  • Blobs:   Local FS [Self-Host]                   -> S3 / R2  [SaaS]   │
 └─────────────────────────────────────────────────────────────────────────┘
@@ -95,7 +95,7 @@
 4. **Repository 层 (`@inkade/db`)**：
    - 暴露 `StorageDialect`、`TransactionRunner`（`tx`）与 **37 个细粒度窄接口 Ports**（`InkadeRepositories`：`workspace`, `space`, `share`, `publicSite`, `savedView`, `document`, `outline`, `revision`, `project`, `workflowState`, `task`, `taskReminder`, `focusSession`, `taskAssignment`, `entityRoot`, `entityTag`, `entityLink`, `entityAttachment`, `entityComment`, `entityProperty`, `idempotency`, `threadBinding`, `briefing`, `wake`, `tokenRule`, `audit`, `storageStats`, `sync`, `tag`, `attachment`, `searchFts`, `ragIndex`, `aiConfig`, `preferences`, `calendar`, `contextPack`, `ingest`）；
    - Drizzle Schema 清洁模块化于 `packages/db/src/schema/sqlite/*.ts`（8 个域模块由 `sqlite.ts` 统一导出：`workspace-auth`, `documents`, `entities-kernel`, `agent-collab`, `document-intel`, `sync-ops`, `extensions`, `work-items`）及 `auth-sqlite.ts`；
-   - 数据库结构由单基线迁移 `packages/db/drizzle/0000_enterprise_kernel.sql`（**61 张业务/内核/同步/认证表 + 5 个指导信任触发器**）与 `0001_fts5.sql`（`search_fts` 10 列虚表）单一生成，零历史增量补丁。
+   - 数据库结构由单基线迁移 `packages/db/drizzle/0000_enterprise_kernel.sql`（**62 张业务/内核/同步/认证表 + 5 个指导信任触发器**）与 `0001_fts5.sql`（`search_fts` 10 列虚表）单一生成，零历史增量补丁。
 
 ### 2.2 前端状态、工作台架构与多端适配
 
@@ -110,7 +110,7 @@
 
 ---
 
-## 3. Enterprise Kernel V2 三层领域模型与数据库 Schema（61 张表 + `search_fts` 虚表）
+## 3. Enterprise Kernel V2 三层领域模型与数据库 Schema（62 张表 + `search_fts` 虚表）
 
 所有内核实体强制从建表层携带 `workspace_id`，且所有支持标签、链接、评论、附件、自定义属性、分块检索与线程绑定的实体统一接入 `entity_roots` 复合主键父表。
 
@@ -145,7 +145,8 @@
 - **UDD 检索索引层（`search_index` + FTS5 `search_fts`）**：
   - `search_index` 通过 `(entity_type, entity_id)` 外键级联于 `entity_roots`，记录 `entity_key`、`scope_root_id`、`project_id`、`space_id`、`trust_tier` 与 `trashed_at`；
   - `search_fts`（`0001_fts5.sql`）使用 `unicode61` 分词器，包含 10 列与 **7 个 `UNINDEXED` 元数据列**（`entity_key`, `workspace_id`, `entity_type`, `entity_id`, `scope_root_id`, `space_id`, `entity_subtype`；检索列为 `title`, `body`, `tokens`），由 `bun run check:fts-schema` 守护 `MATCH` / `bm25` / `snippet` 合法列索引。
-- **审计、同步与支撑基础设施**：`document_revisions`、`audit_logs`（含 `audit_undo_payload_json` CHECK `<= 65536` 字节）、`document_templates`、`saved_views`、`context_packs`、`document_artifacts`、`document_assets`、`ade_thread_bindings`、`thread_wake_events`、`agent_briefing_jobs`、`agent_briefing_runs`、`bridge_sessions`、`document_triage`、`calendar_subscriptions`、`calendar_events_cache`、`sync_applied_mutations`、`sync_changelog`、`sync_client_id_aliases`、`sync_entity_checksums`、`sync_workspace_state` 等共 61 张 SQLite 表与 Better Auth 认证表 (`users`, `sessions`, `accounts`, `verifications`)。
+- **迁移目标种子身份**：`document_seed_identities` 由服务端播种时写入 `seed_key`、`seed_version` 与文档/大纲原始 SHA-256 指纹，任何正文、标题、标签、大纲节点或版本号变更都会让指纹永久失配；迁移预检仅据此区分 `truly_empty` / `pristine_seeded_only` / `has_user_content`，绝不按标题识别或删除用户文档。`INKADE_SKIP_SEED=true` 以结构-only 空库启动，供 `blank_remote` 直通。
+- **审计、同步与支撑基础设施**：`document_revisions`、`audit_logs`（含 `audit_undo_payload_json` CHECK `<= 65536` 字节）、`document_templates`、`saved_views`、`context_packs`、`document_artifacts`、`document_assets`、`ade_thread_bindings`、`thread_wake_events`、`agent_briefing_jobs`、`agent_briefing_runs`、`bridge_sessions`、`document_triage`、`calendar_subscriptions`、`calendar_events_cache`、`sync_applied_mutations`、`sync_changelog`、`sync_client_id_aliases`、`sync_entity_checksums`、`sync_workspace_state` 等共 62 张 SQLite 表与 Better Auth 认证表 (`users`, `sessions`, `accounts`, `verifications`)。
 
 ---
 

@@ -81,7 +81,8 @@
         "packages/db/src/repositories/sqlite/mappers/entities.ts",
         "packages/db/src/repositories/sqlite/mappers/wake.ts",
         "packages/db/src/repositories/sqlite/mappers/index.ts",
-        "packages/db/src/sqlite-repository.test.ts"
+        "packages/db/src/sqlite-repository.test.ts",
+        "packages/db/src/repositories/sqlite/p1-08-*.test.ts"
       ]
     },
     {
@@ -89,6 +90,7 @@
       "description": "M2 Worker 2B: Document, Outline, Space, Task, Project, WorkflowState, ThreadBinding, SavedView, Briefing, and domain repos",
       "patterns": [
         "packages/db/src/briefings-repository.test.ts",
+        "packages/db/src/document-seed-identity.test.ts",
         "packages/db/src/public-sites-repository.test.ts",
         "packages/db/src/tasks-repository.test.ts",
         "packages/db/src/repositories/sqlite/wave0-repos.test.ts",
@@ -266,6 +268,7 @@
         "apps/server/src/services/import/**",
         "apps/server/src/services/inbox-feed-service.ts",
         "apps/server/src/services/ingest-service.ts",
+        "apps/server/src/services/migration-target*.ts",
         "apps/server/src/services/ingest/**",
         "apps/server/src/services/pdf-service.ts",
         "apps/server/src/services/preferences-service.ts",
@@ -287,7 +290,7 @@
         "apps/server/src/routes/sandbox-*.ts",
         "apps/server/src/routes/static-spa.ts",
         "apps/server/src/routes/validation.ts",
-        "apps/server/src/routes/v1/{account,admin,ai,artifacts,attachments,audio-ingest,audit-middleware,bootstrap,briefings,calendar,clips,context-packs,document-transfer,documents,entities,entity-comments,entity-links,highlights,import-hub,inbox,ingest-feeds-webhooks,maintenance,outline,pdf,preferences,projects,search,share-links,spaces,tags,task-tracking,tasks,threads,workflows,workspaces}.ts",
+        "apps/server/src/routes/v1/{account,admin,ai,artifacts,attachments,audio-ingest,audit-middleware,bootstrap,briefings,calendar,clips,context-packs,document-transfer,documents,entities,entity-comments,entity-links,highlights,import-hub,inbox,ingest-feeds-webhooks,maintenance,migration,outline,pdf,preferences,projects,search,share-links,spaces,tags,task-tracking,tasks,threads,workflows,workspaces}.ts",
         "apps/server/src/routes/v1/wave0-*.test.ts",
         "apps/server/src/routes/v1/attachment-orphans-*.test.ts",
         "apps/server/src/{agent-control-ledger,ai-generation-service,artifact-sandbox,auth-startup,clipper-adapters,clipper-lookup,cors,docx-presentation,domain-contracts-decomposition,embed,export-import-hardening,garden-export-security,graph-digital-garden,import-pdf-ingest-mirror,open-host,pagination-filter-pushdown,perf-1000-docs,quiet-autonomy-batches,scaffold-pending-blocks,server,server-contracts-and-lifecycle,server-peer-and-shutdown,service-layer-decomposition,sidecar-runtime,sqlite-wal-close,template-input-validation,user-preferences}.test.ts",

@@ -38,6 +38,17 @@ export const enUSDesktop: DeepStringRecord<typeof zhCNDesktop> = {
     modeBlankRemote: "Blank remote workspace",
     modeBlankRemoteHint:
       "Requires 0 user documents on target remote; preserves spaces, documents, and attachments verbatim.",
+    preflightUnavailable: "The target server does not support migration preflight; upgrade the server.",
+    preflightAction: "Preflight Target",
+    preflightChecking: "Checking target…",
+    preflightTrulyEmpty: "The target workspace is empty and ready for a blank migration.",
+    preflightPristineSeeds:
+      "The target contains only {{count}} unedited example documents ({{titles}}) and no user content.",
+    preflightHasUserContent:
+      "The target already has user content: {{documents}} documents, {{tasks}} tasks, {{projects}} projects. Choose merge mode or a different empty target.",
+    clearPristineSeedsLabel: "Clear these unedited example documents and continue the blank migration",
+    pristineSeedsBlockedHint:
+      "The target contains only unedited example documents: preflight the target and explicitly authorize their removal, or use merge mode.",
     modeMergeExisting: "Merge into existing remote workspace",
     modeMergeExistingHint:
       "Automatically remaps workspaceId, reallocates colliding entity IDs, rewrites cross-references/attachment links, and merges Daily singletons.",

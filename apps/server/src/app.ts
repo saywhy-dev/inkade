@@ -270,6 +270,11 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   const trustedProxyHops = proxyTrust.trustedProxyHops;
   const allowSignup =
     options.allowSignup ?? process.env.INKADE_ALLOW_SIGNUP === "true";
+  // An explicit unseeded target keeps the workspace shell (spaces + workflow states) but
+  // creates no example documents, so blank_remote migration can start from a truly empty DB.
+  const seedMode =
+    options.seedMode ??
+    (process.env.INKADE_SKIP_SEED === "true" ? "structure_only" : "full");
   const configuredBasePath = sanitizeForwardedPrefix(
     options.basePath ?? process.env.INKADE_BASE_PATH,
   );
@@ -351,6 +356,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     defaultWorkspaceId,
     localAutoAuth,
     allowSignup,
+    seedMode,
     sandboxRuntimeConfig: runtimeConfig,
     logger,
     clipperResolveDns: options.clipperResolveDns,
@@ -367,10 +373,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
 
   let closed = false;
 
-  const ready = (options.skipSeed
-    ? Promise.resolve()
-    : seedDefaultWorkspace(repos)
-  ).then(async () => {
+  const ready = seedDefaultWorkspace(repos, { mode: seedMode }).then(async () => {
     if (!closed) {
       services.wake.startBackgroundSweep({
         workspaceIds: [defaultWorkspaceId],

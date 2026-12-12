@@ -31,6 +31,8 @@ import {
   type MigrateLocalToRemoteInput,
   type MigrateLocalToRemoteResult,
   type MigrationErrorCode,
+  type MigrationTargetPreflight,
+  type BlankRemoteSeedPolicy,
 } from "./migration-engine.ts";
 import {
   createNodeMirrorFileSystem,
@@ -80,6 +82,8 @@ export {
   type MigrateLocalToRemoteInput,
   type MigrateLocalToRemoteResult,
   type MigrationErrorCode,
+  type MigrationTargetPreflight,
+  type BlankRemoteSeedPolicy,
   type MirrorFileSystem,
   type MarkdownMirrorSpace,
   type MarkdownMirrorDocument,

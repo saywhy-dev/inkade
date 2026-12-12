@@ -42,6 +42,20 @@ export interface ListDocumentsOptions {
   readonly offset?: number | undefined;
 }
 
+/** Original content + outline fingerprints captured atomically when a seed document is created. */
+export interface DocumentSeedFingerprint {
+  readonly contentSha256: string;
+  readonly outlineSha256: string;
+}
+
+export interface DocumentSeedIdentity extends DocumentSeedFingerprint {
+  readonly documentId: DocumentId;
+  readonly workspaceId: WorkspaceId;
+  readonly seedKey: string;
+  readonly seedVersion: number;
+  readonly createdAt: string;
+}
+
 export interface FindDocumentBySourceUrlOptions {
   readonly kind?: DocumentKind | undefined;
   readonly spaceIds?: readonly SpaceId[] | undefined;
@@ -172,4 +186,13 @@ export interface DocumentRepo {
     documentId: DocumentId,
     extraTags: readonly string[],
   ): Promise<readonly string[]>;
+  /** Writes a server-only seed identity and computes its original fingerprints from current rows. */
+  recordDocumentSeedIdentity(
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
+    input: { readonly seedKey: string; readonly seedVersion?: number | undefined },
+  ): Promise<DocumentSeedIdentity>;
+  listDocumentSeedIdentities(workspaceId: WorkspaceId): Promise<readonly DocumentSeedIdentity[]>;
+  /** True only when every canonical document field, tag and outline node still matches the seed. */
+  matchesDocumentSeedFingerprint(workspaceId: WorkspaceId, documentId: DocumentId): Promise<boolean>;
 }

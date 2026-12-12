@@ -188,7 +188,7 @@ describe("Embed server support (basePath, CSP frame-ancestors, embedTicket)", ()
       prefix: "inkade-embed-api-",
       inMemory: true,
       localAutoAuth: true,
-      skipSeed: false,
+      seedMode: "full",
       now: () => fakeNow,
     });
 

@@ -58,6 +58,7 @@ import {
   createWebhooksResource,
 } from "./resources/ingest-pdf.ts";
 import { type MaintenanceResource, createMaintenanceResource } from "./resources/maintenance.ts";
+import { type MigrationResource, createMigrationResource } from "./resources/migration.ts";
 import { type OutlineNodesResource, createOutlineNodesResource } from "./resources/outline.ts";
 import { type PreferencesResource, createPreferencesResource } from "./resources/preferences.ts";
 import { type ProjectsResource, createProjectsResource } from "./resources/projects.ts";
@@ -164,6 +165,7 @@ export type {
   WebhooksResource,
 } from "./resources/ingest-pdf.ts";
 export type { MaintenanceResource } from "./resources/maintenance.ts";
+export type { MigrationRequestOptions, MigrationResource } from "./resources/migration.ts";
 export type {
   CreateMirrorNodeResponse,
   OutlineBatchRequestOptions,
@@ -266,6 +268,7 @@ export class InkadeClient {
   readonly maintenance: MaintenanceResource;
   readonly realtime: RealtimeResource;
   readonly sync: SyncResource;
+  readonly migration: MigrationResource;
   readonly tags: TagsResource;
   readonly inbox: InboxResource;
 
@@ -317,6 +320,7 @@ export class InkadeClient {
     this.maintenance = createMaintenanceResource(this.transport);
     this.realtime = createRealtimeResource(this.transport);
     this.sync = createSyncResource(this.transport);
+    this.migration = createMigrationResource(this.transport);
     this.tags = createTagsResource(this.transport);
     this.inbox = createInboxResource(this.transport);
   }

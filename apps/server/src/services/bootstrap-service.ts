@@ -3,6 +3,7 @@ import type { WorkspaceId } from "@inkade/core";
 import { InkadeError } from "@inkade/core";
 import {
   seedDefaultWorkspace,
+  type SeedMode,
   type SeedRepositories,
   type WorkspaceRepo,
 } from "@inkade/db";
@@ -40,6 +41,7 @@ export interface BootstrapServiceDeps {
   readonly defaultWorkspaceId: WorkspaceId;
   readonly localAutoAuth: boolean;
   readonly allowSignup?: boolean | undefined;
+  readonly seedMode?: SeedMode | undefined;
 }
 
 export class BootstrapService {
@@ -110,6 +112,7 @@ export class BootstrapService {
     );
     const seeded = await seedDefaultWorkspace(this.deps.seedRepos, {
       ownerUserId: payload.user.id,
+      mode: this.deps.seedMode ?? "full",
     });
 
     const headers = new Headers();

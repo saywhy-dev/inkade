@@ -279,6 +279,22 @@ CREATE UNIQUE INDEX `idx_documents_workspace_daily_date` ON `documents` (`worksp
 --> statement-breakpoint
 CREATE INDEX `idx_documents_ws_status` ON `documents` (`workspace_id`,`doc_status`);
 --> statement-breakpoint
+CREATE TABLE `document_seed_identities` (
+	`document_id` text PRIMARY KEY NOT NULL,
+	`workspace_id` text NOT NULL,
+	`seed_key` text NOT NULL,
+	`seed_version` integer DEFAULT 1 NOT NULL,
+	`original_content_sha256` text NOT NULL,
+	`original_outline_sha256` text NOT NULL,
+	`created_at` text NOT NULL,
+	FOREIGN KEY (`document_id`) REFERENCES `documents`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `idx_document_seed_identities_workspace_seed_key` ON `document_seed_identities` (`workspace_id`,`seed_key`);
+--> statement-breakpoint
+CREATE INDEX `idx_document_seed_identities_workspace` ON `document_seed_identities` (`workspace_id`);
+--> statement-breakpoint
 CREATE TABLE `outline_nodes` (
 	`id` text PRIMARY KEY NOT NULL,
 	`document_id` text NOT NULL,

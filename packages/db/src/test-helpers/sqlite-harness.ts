@@ -18,6 +18,7 @@ import {
   seedDefaultWorkspace,
   type InkadeRepositories,
   type InkadeSqliteDb,
+  type SeedMode,
 } from "../index.ts";
 
 export interface TestSqliteContext {
@@ -34,6 +35,7 @@ export interface CreateTestSqliteOptions {
   readonly fileBacked?: boolean | undefined;
   readonly dailyDate?: string | undefined;
   readonly skipSeed?: boolean | undefined;
+  readonly seedMode?: SeedMode | undefined;
   readonly foreignKeys?: boolean | undefined;
 }
 
@@ -55,6 +57,7 @@ async function createTestSqliteContext(
     ? null
     : await seedDefaultWorkspace(repos, {
         dailyDate: options.dailyDate ?? "2026-11-26",
+        mode: options.seedMode ?? "full",
       });
 
   let closed = false;

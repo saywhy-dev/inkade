@@ -13,6 +13,7 @@ export { AuditRollbackService } from "./audit-rollback-service.ts";
 export { AuditService } from "./audit-service.ts";
 export { BootstrapService } from "./bootstrap-service.ts";
 export { BriefingService } from "./briefing-service.ts";
+export { MigrationTargetService } from "./migration-target-service.ts";
 export { CalendarService } from "./calendar-service.ts";
 export { ClipperService } from "./clipper-service.ts";
 export { ContextPackService } from "./context-pack-service.ts";

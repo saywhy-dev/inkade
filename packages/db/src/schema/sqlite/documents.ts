@@ -122,6 +122,32 @@ export const documents = sqliteTable(
   ],
 );
 
+/**
+ * Server-written identity + original fingerprint of documents created by the default seed.
+ * Never writable through document REST/sync APIs, so a user-authored document cannot forge
+ * seed status by copying a title or metadata.
+ */
+export const documentSeedIdentities = sqliteTable(
+  "document_seed_identities",
+  {
+    documentId: text("document_id")
+      .primaryKey()
+      .references(() => documents.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    seedKey: text("seed_key").notNull(),
+    seedVersion: integer("seed_version").notNull().default(1),
+    originalContentSha256: text("original_content_sha256").notNull(),
+    originalOutlineSha256: text("original_outline_sha256").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("idx_document_seed_identities_workspace_seed_key").on(table.workspaceId, table.seedKey),
+    index("idx_document_seed_identities_workspace").on(table.workspaceId),
+  ],
+);
+
 export const documentTriage = sqliteTable(
   "document_triage",
   {

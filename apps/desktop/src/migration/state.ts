@@ -40,6 +40,7 @@ export function createSnapshotCheckpoint(state: MutableMigrationState): Migratio
     ...(Object.keys(assignedTaskFields).length > 0 ? { assignedTaskFields } : {}),
     phaseProgress: [...state.phaseProgress],
     writtenRanges: buildWrittenRanges(state.writtenEntityIdsByType),
+    ...(state.blankTargetVerified ? { blankTargetVerified: true } : {}),
   };
 }
 
@@ -65,6 +66,7 @@ export function asMutableState(input: MigrateLocalToRemoteInput): MutableMigrati
     ),
     phaseProgress: [...(cp?.phaseProgress ?? [])],
     nextClientSeq: cp?.nextClientSeq ?? 1,
+    blankTargetVerified: cp?.blankTargetVerified === true,
   };
 }
 

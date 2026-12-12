@@ -388,6 +388,8 @@ export const REST_ROUTE_MCP_COVERAGE = {
   "POST /api/v1/sync/checksums": { status: "rest_only", reason: "Client offline sync engine bucket checksum reconciliation" },
   "POST /api/v1/sync/blobs/:sha256/chunks/:index": { status: "rest_only", reason: "Client offline sync engine chunked upload for >400KB markdown payloads" },
   "GET /api/v1/sync/entities/:entityType/:entityId": { status: "rest_only", reason: "Client offline sync engine streaming download for >400KB oversize entities" },
+  "GET /api/v1/migration/target-preflight": { status: "rest_only", reason: "Desktop Mode C blank-remote target classification; not an agent-facing knowledge operation" },
+  "POST /api/v1/migration/pristine-seeds/purge": { status: "rest_only", reason: "Desktop Mode C explicit pristine-seed purge with transactional fingerprint re-verification" },
   "GET /api/v1/events": { status: "rest_only", reason: "Realtime Server-Sent Events subscription stream" },
   ...REST_ROUTE_KERNEL_COVERAGE,
 } as const satisfies Record<string, RestRouteMcpCoverageEntry>;

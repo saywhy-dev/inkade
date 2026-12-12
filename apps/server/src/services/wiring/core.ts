@@ -207,6 +207,7 @@ function createCoreSupport(
     defaultWorkspaceId: deps.defaultWorkspaceId,
     localAutoAuth: deps.localAutoAuth,
     allowSignup: deps.allowSignup,
+    seedMode: deps.seedMode,
   });
   const threadBinding = new ThreadBindingService(
     {
