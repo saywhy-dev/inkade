@@ -350,6 +350,7 @@ export const enUSSettings = {
     cleanupOrphansConfirmTitle: "Clean up orphan attachments?",
     cleanupOrphansConfirmDesc: "This will permanently delete {{count}} unlinked attachments and free {{size}}. This cannot be undone.",
     cleanupOrphansSuccess: "Cleaned {{count}} orphans, freed {{size}}",
+    cleanupOrphansSkipped: "Deleted {{deleted}} orphan attachments, freed {{size}}; skipped {{skipped}} claimed attachments",
     cleanupOrphansFailed: "Failed to clean up orphans",
     backupTitle: "Import, Export & Backup",
     backupDesc: "Export a complete Markdown + attachments archive of your workspace.",

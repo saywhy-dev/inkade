@@ -169,7 +169,13 @@ describe("P0-06 attachment draft lease, atomic claim, and transactional orphan G
     );
 
     const secondSweep = await harness.instance.services.attachment.cleanupOrphans(owner);
-    expect(secondSweep).toEqual({ deletedCount: 0, freedBytes: 0, deletedIds: [] });
+    expect(secondSweep).toEqual({
+      deletedCount: 0,
+      freedBytes: 0,
+      deletedIds: [],
+      skippedCount: 0,
+      skippedIds: [],
+    });
   });
 
   test("preview lists an orphan -> a concurrent claim lands -> the sweep re-verifies, skips it, and only deletes truly unclaimed rows", async () => {
@@ -387,5 +393,75 @@ describe("P0-06 attachment draft lease, atomic claim, and transactional orphan G
         ),
       ).toHaveLength(0);
     }
+  });
+
+  test("preview-scoped cleanup reports skipped claims, accounts only deleted bytes, and leaves a renewed in-flight lease untouched", async () => {
+    const clock = makeAdvancingClock();
+    const harness = await createTestApp({
+      prefix: "inkade-p115-service-",
+      inMemory: true,
+      now: clock.now,
+    });
+    const owner = makeOwnerPrincipal();
+    const doc = await seedDocument(harness, owner);
+
+    const claimedCandidate = await harness.instance.services.attachment.uploadAttachment(owner, {
+      filename: "p115-claimed.txt",
+      mimeType: "text/plain",
+      bytes: new TextEncoder().encode("p115-claimed-payload"),
+    });
+    const deletableCandidate = await harness.instance.services.attachment.uploadAttachment(owner, {
+      filename: "p115-deletable.txt",
+      mimeType: "text/plain",
+      bytes: new TextEncoder().encode("p115-deletable-payload"),
+    });
+
+    clock.advanceMs(ONE_HOUR_MS);
+    const liveCandidate = await harness.instance.services.attachment.uploadAttachment(owner, {
+      filename: "p115-live.txt",
+      mimeType: "text/plain",
+      bytes: new TextEncoder().encode("p115-live-payload"),
+    });
+    const preview = await harness.instance.services.attachment.listAttachments(owner, {
+      orphanOnly: true,
+    });
+    expect(preview.map((item) => item.id).sort()).toEqual(
+      [claimedCandidate.attachment.id, deletableCandidate.attachment.id].sort(),
+    );
+
+    // Another page claims one candidate after the settings preview was captured.
+    await harness.instance.services.attachment.bindToEntity(
+      owner,
+      claimedCandidate.attachment.id,
+      { entityType: "document", entityId: doc.id, role: "inline" },
+    );
+
+    const receipt = await harness.instance.services.attachment.cleanupOrphans(
+      owner,
+      preview.map((item) => item.id),
+    );
+    expect(receipt).toEqual({
+      deletedCount: 1,
+      freedBytes: deletableCandidate.attachment.byteSize,
+      deletedIds: [deletableCandidate.attachment.id],
+      skippedCount: 1,
+      skippedIds: [claimedCandidate.attachment.id],
+    });
+
+    expect(
+      (await harness.instance.services.attachment.listAttachments(owner, { orphanOnly: true })).map(
+        (item) => item.id,
+      ),
+    ).toEqual([]);
+    expect(
+      new TextDecoder().decode(
+        (await harness.instance.services.attachment.downloadAttachment(owner, liveCandidate.attachment.id)).bytes,
+      ),
+    ).toBe("p115-live-payload");
+    expect(
+      new TextDecoder().decode(
+        (await harness.instance.services.attachment.downloadAttachment(owner, claimedCandidate.attachment.id)).bytes,
+      ),
+    ).toBe("p115-claimed-payload");
   });
 });

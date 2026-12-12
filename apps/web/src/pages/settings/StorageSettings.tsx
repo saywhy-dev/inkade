@@ -32,10 +32,6 @@ function useStorageSettingsData(onCleanupSuccess: () => void) {
     () => entityAttachmentsQuery.data ?? [],
     [entityAttachmentsQuery.data],
   );
-  const boundAttachmentIdSet = useMemo(
-    () => new Set(entityBindings.filter((b) => !b.deletedAt).map((b) => b.attachmentId)),
-    [entityBindings],
-  );
   const bindingByAttachmentId = useMemo(() => {
     const map = new Map<AttachmentId, (typeof entityBindings)[number]>();
     for (const binding of entityBindings) {
@@ -44,25 +40,20 @@ function useStorageSettingsData(onCleanupSuccess: () => void) {
     }
     return map;
   }, [entityBindings]);
-  const orphanAttachments = useMemo(
-    () => orphansQuery.data ?? allAttachments.filter((a) => !boundAttachmentIdSet.has(a.id)),
-    [orphansQuery.data, allAttachments, boundAttachmentIdSet],
-  );
+  const orphanAttachments = useMemo(() => orphansQuery.data ?? [], [orphansQuery.data]);
   const orphanIdSet = useMemo(() => new Set(orphanAttachments.map((a) => a.id)), [orphanAttachments]);
   const metrics = useMemo(
     () => buildStorageMetricsSummary(allAttachments, orphanIdSet),
     [allAttachments, orphanIdSet],
   );
   const orphanBytes = useMemo(
-    () =>
-      orphansQuery.data
-        ? orphanAttachments.reduce((sum, item) => sum + item.byteSize, 0)
-        : metrics.orphanBytes,
-    [metrics.orphanBytes, orphanAttachments, orphansQuery.data],
+    () => orphanAttachments.reduce((sum, item) => sum + item.byteSize, 0),
+    [orphanAttachments],
   );
   const cleanupMutation = useInkadeMutation(
     {
-      mutationFn: (client) => client.attachments.cleanupOrphans(),
+      mutationFn: (client) =>
+        client.attachments.cleanupOrphans(orphanAttachments.map((item) => item.id)),
       onSuccessInvalidate: ({ queryClient }) => [
         queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.attachmentsPrefix() }),
         queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.entityAttachmentsPrefix() }),
@@ -72,8 +63,21 @@ function useStorageSettingsData(onCleanupSuccess: () => void) {
     {
       onSuccess: (res) => {
         onCleanupSuccess();
+        if (res.skippedCount > 0) {
+          inkadeNotifier.success(
+            t("settings.cleanupOrphansSkipped", {
+              deleted: res.deletedCount,
+              size: formatBytes(res.freedBytes),
+              skipped: res.skippedCount,
+            }),
+          );
+          return;
+        }
         inkadeNotifier.success(
-          t("settings.cleanupOrphansSuccess", { count: res.deletedCount, size: formatBytes(res.freedBytes) }),
+          t("settings.cleanupOrphansSuccess", {
+            count: res.deletedCount,
+            size: formatBytes(res.freedBytes),
+          }),
         );
       },
       onError: (err) => inkadeNotifier.error(t("settings.cleanupOrphansFailed"), err),

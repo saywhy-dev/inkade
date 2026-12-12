@@ -51,6 +51,8 @@ export interface CleanupOrphanAttachmentsResponse {
   readonly deletedCount: number;
   readonly freedBytes: number;
   readonly deletedIds: readonly AttachmentId[];
+  readonly skippedCount: number;
+  readonly skippedIds: readonly AttachmentId[];
 }
 
 export type ListAuditLogsParams = AuditLogListFilter;
@@ -79,7 +81,7 @@ export interface AttachmentsResource {
     readonly entityId?: string | undefined;
     readonly orphanOnly?: boolean | undefined;
   }): Promise<readonly AttachmentRecord[]>;
-  cleanupOrphans(): Promise<CleanupOrphanAttachmentsResponse>;
+  cleanupOrphans(attachmentIds?: readonly AttachmentId[]): Promise<CleanupOrphanAttachmentsResponse>;
   upload(input: UploadAttachmentInput): Promise<UploadAttachmentResponse>;
   bindEntity(
     attachmentId: AttachmentId,
@@ -208,10 +210,13 @@ export function createAttachmentsResource(transport: InkadeHttpTransport): Attac
       return res.attachments;
     },
 
-    cleanupOrphans() {
+    cleanupOrphans(attachmentIds) {
       return transport.requestJson<CleanupOrphanAttachmentsResponse>(
         "/api/v1/attachments/cleanup-orphans",
-        { method: "POST" },
+        {
+          method: "POST",
+          body: JSON.stringify({ attachmentIds }),
+        },
       );
     },
 

@@ -768,6 +768,25 @@ export class AttachmentService {
     return [];
   }
 
+  /**
+   * Single authoritative orphan query for preview, byte estimation, and cleanup. It is admin-only:
+   * unbound attachments have no space/tag metadata of their own, so a scope-restricted admin must
+   * fail closed instead of guessing a visible range.
+   */
+  private async findAuthorizedOrphanCandidates(
+    principal: Principal,
+    nowIso: string,
+    attachmentIds?: readonly AttachmentId[],
+  ): Promise<readonly AttachmentRecord[]> {
+    const allSpaces = await getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId);
+    assertAdminPrincipal(principal, allSpaces);
+    return this.deps.attachmentRepo.findOrphanCandidates(
+      principal.workspaceId,
+      nowIso,
+      attachmentIds === undefined ? undefined : { attachmentIds },
+    );
+  }
+
   async listAttachments(
     principal: Principal,
     options?: {
@@ -797,10 +816,7 @@ export class AttachmentService {
     }
 
     const items = options?.orphanOnly
-      ? await this.deps.attachmentRepo.findOrphanCandidates(
-          principal.workspaceId,
-          this.nowIso(),
-        )
+      ? await this.findAuthorizedOrphanCandidates(principal, this.nowIso())
       : await this.deps.attachmentRepo.listAttachments(principal.workspaceId);
     if (isUnrestrictedAdmin(principal)) {
       return items;
@@ -997,36 +1013,35 @@ export class AttachmentService {
     return renewed;
   }
 
-  async cleanupOrphans(principal: Principal): Promise<{
+  async cleanupOrphans(
+    principal: Principal,
+    attachmentIds?: readonly AttachmentId[],
+  ): Promise<{
     readonly deletedCount: number;
     readonly freedBytes: number;
     readonly deletedIds: readonly AttachmentId[];
+    readonly skippedCount: number;
+    readonly skippedIds: readonly AttachmentId[];
   }> {
-    const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spaceRepo,
-      principal.workspaceId,
-    );
-    assertAdminPrincipal(principal, allSpaces);
     const nowIso = this.nowIso();
-    const candidates = await this.deps.attachmentRepo.findOrphanCandidates(
-      principal.workspaceId,
-      nowIso,
-    );
-    if (candidates.length === 0) {
-      return { deletedCount: 0, freedBytes: 0, deletedIds: [] };
-    }
+    const requestedIds = attachmentIds ? [...new Set(attachmentIds)] : undefined;
+    const candidates = await this.findAuthorizedOrphanCandidates(principal, nowIso, requestedIds);
+    const candidateIds = candidates.map((candidate) => candidate.id);
 
-    // Phase 1 — metadata first: re-verify every candidate inside the write transaction and stamp the
-    // reclamation tombstone. A concurrent claim (bind / document asset) clears the draft lease in
-    // its own write transaction, so it either lands before this sweep (and the row is skipped) or
-    // after it (and fails closed with CONFLICT instead of binding a half-deleted attachment).
-    const reclaimed = await this.deps.tx.runInTx(() =>
-      this.deps.attachmentRepo.reclaimOrphanCandidates(
-        principal.workspaceId,
-        nowIso,
-        candidates.map((candidate) => candidate.id),
-      ),
-    );
+    // Phase 1 — metadata first: re-verify the confirmed preview set inside the write transaction and
+    // stamp the reclamation tombstone. A concurrent claim (bind / document asset) clears the draft
+    // lease in its own write transaction, so it either lands before this sweep (and the row is
+    // skipped) or after it (and fails closed with CONFLICT instead of binding a half-deleted row).
+    const reclaimed =
+      candidateIds.length === 0
+        ? []
+        : await this.deps.tx.runInTx(() =>
+            this.deps.attachmentRepo.reclaimOrphanCandidates(
+              principal.workspaceId,
+              nowIso,
+              candidateIds,
+            ),
+          );
 
     // Phase 2 — only after the tombstone committed do we touch the blob store, so a crash can only
     // ever leave an unreferenced file behind, never a live row pointing at deleted bytes.
@@ -1039,10 +1054,14 @@ export class AttachmentService {
       freedBytes += attachment.byteSize;
     }
 
+    const deletedIdSet = new Set(deletedIds);
+    const skippedIds = (requestedIds ?? candidateIds).filter((id) => !deletedIdSet.has(id));
     return {
       deletedCount: deletedIds.length,
       freedBytes,
       deletedIds,
+      skippedCount: skippedIds.length,
+      skippedIds,
     };
   }
 }

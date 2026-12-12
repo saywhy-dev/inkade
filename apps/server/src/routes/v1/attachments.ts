@@ -5,6 +5,7 @@ import {
   attachmentJsonBodySchema,
   type BindEntityAttachmentInput,
   bindEntityAttachmentInputSchema,
+  cleanupOrphansBodySchema,
   documentIdSchema,
   entityAttachmentRoleSchema,
   entityTypeSchema,
@@ -60,6 +61,24 @@ function parseOptionalSha256(raw: unknown): string | undefined {
     throw new InkadeError("VALIDATION_ERROR", "Attachment sha256 cannot be empty");
   }
   return trimmed;
+}
+
+function parseCleanupOrphansBody(raw: string): {
+  readonly attachmentIds?: readonly AttachmentId[] | undefined;
+} {
+  let value: unknown = {};
+  if (raw.trim()) {
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      throw new InkadeError("VALIDATION_ERROR", "Invalid cleanup-orphans body");
+    }
+  }
+  const parsed = cleanupOrphansBodySchema.safeParse(value);
+  if (!parsed.success) {
+    throw new InkadeError("VALIDATION_ERROR", "Request validation failed", { target: "json" });
+  }
+  return parsed.data;
 }
 
 const attachmentUploadJsonBodySchema = attachmentJsonBodySchema.extend({
@@ -205,7 +224,8 @@ export function registerAttachmentRoutes(
   });
 
   router.post("/attachments/cleanup-orphans", async (c) => {
-    const result = await services.attachment.cleanupOrphans(c.get("principal"));
+    const body = parseCleanupOrphansBody(await c.req.text().catch(() => ""));
+    const result = await services.attachment.cleanupOrphans(c.get("principal"), body.attachmentIds);
     return c.json(result);
   });
 

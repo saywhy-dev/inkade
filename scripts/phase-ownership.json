@@ -60,6 +60,8 @@
         "packages/db/src/repositories/sqlite/tx-*.ts",
         "packages/db/src/repositories/sqlite/entity-*.ts",
         "packages/db/src/repositories/sqlite/attachment.repo.ts",
+        "packages/db/src/repositories/sqlite/attachment-claim.ts",
+        "packages/db/src/repositories/sqlite/attachment-lease-gc.test.ts",
         "packages/db/src/repositories/sqlite/audit*.ts",
         "packages/db/src/repositories/sqlite/highlight*.ts",
         "packages/db/src/repositories/sqlite/idempotency.repo.ts",
@@ -172,6 +174,7 @@
         "apps/server/src/services/graph-service.ts",
         "apps/server/src/services/tag-service.ts",
         "apps/server/src/services/attachment-service.ts",
+        "apps/server/src/services/attachment-lease-and-orphan-gc.test.ts",
         "apps/server/src/tasks-*.test.ts",
         "apps/server/src/property-schema-views.test.ts",
         "apps/server/src/server-dual-engine.test.ts"
@@ -283,6 +286,7 @@
         "apps/server/src/routes/validation.ts",
         "apps/server/src/routes/v1/{account,admin,ai,artifacts,attachments,audio-ingest,audit-middleware,bootstrap,briefings,calendar,clips,context-packs,document-transfer,documents,entities,entity-comments,entity-links,highlights,import-hub,inbox,ingest-feeds-webhooks,maintenance,outline,pdf,preferences,projects,search,share-links,spaces,tags,task-tracking,tasks,threads,workflows,workspaces}.ts",
         "apps/server/src/routes/v1/wave0-*.test.ts",
+        "apps/server/src/routes/v1/attachment-orphans-*.test.ts",
         "apps/server/src/{agent-control-ledger,ai-generation-service,artifact-sandbox,auth-startup,clipper-adapters,clipper-lookup,cors,docx-presentation,domain-contracts-decomposition,embed,export-import-hardening,garden-export-security,graph-digital-garden,import-pdf-ingest-mirror,open-host,pagination-filter-pushdown,perf-1000-docs,quiet-autonomy-batches,scaffold-pending-blocks,server,server-contracts-and-lifecycle,server-peer-and-shutdown,service-layer-decomposition,sidecar-runtime,sqlite-wal-close,template-input-validation,user-preferences}.test.ts",
         "apps/server/src/universal-primitives-wave*.test.ts"
       ]

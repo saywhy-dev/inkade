@@ -153,6 +153,10 @@ export const listAttachmentsQuerySchema = z.object({
   orphanOnly: optionalBooleanQuerySchema,
 });
 
+export const cleanupOrphansBodySchema = z.object({
+  attachmentIds: z.array(attachmentIdSchema).max(500).optional(),
+});
+
 export const documentGraphQuerySchema = z.object({
   depth: z.coerce.number().int().min(1).max(2).default(2),
 });

@@ -346,6 +346,7 @@ export const zhCNSettings = {
     cleanupOrphansConfirmTitle: "确认清理孤儿附件？",
     cleanupOrphansConfirmDesc: "将永久删除 {{count}} 个未关联文档的附件文件，释放 {{size}} 存储空间，此操作不可撤销。",
     cleanupOrphansSuccess: "已清理 {{count}} 个孤儿附件，释放 {{size}}",
+    cleanupOrphansSkipped: "实际删除 {{deleted}} 个孤儿附件，释放 {{size}}；跳过 {{skipped}} 个已被认领的附件",
     cleanupOrphansFailed: "清理孤儿附件失败",
     backupTitle: "导入导出与备份",
     backupDesc: "导出包含全部 Markdown 正文与媒体附件的工作区快照归档。",
