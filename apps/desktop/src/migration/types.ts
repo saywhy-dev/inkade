@@ -141,6 +141,27 @@ export interface AssignedTaskFieldsEntry {
   readonly taskKey: string | null;
 }
 
+export interface MigrationPhaseProgressEntry {
+  readonly phase: MigrationProgressPhase;
+  readonly label?: string | undefined;
+  readonly done: number;
+  readonly total: number;
+  readonly completedAt: string;
+}
+
+export interface MigrationWrittenRange {
+  readonly entityType: SyncEntityType;
+  readonly count: number;
+  readonly firstId: string | null;
+  readonly lastId: string | null;
+  readonly ids: readonly string[];
+}
+
+export interface MigrationCheckpointStore {
+  load(key: string): Promise<Partial<MigrationCheckpoint> | null>;
+  save(key: string, checkpoint: MigrationCheckpoint): Promise<void>;
+}
+
 export interface MigrationCheckpoint {
   readonly mode: LocalToRemoteMigrationMode;
   readonly clientId: string;
@@ -153,6 +174,8 @@ export interface MigrationCheckpoint {
   readonly skippedAttachmentIds: readonly string[];
   readonly nextClientSeq: number;
   readonly assignedTaskFields?: Readonly<Record<string, AssignedTaskFieldsEntry>> | undefined;
+  readonly phaseProgress?: readonly MigrationPhaseProgressEntry[] | undefined;
+  readonly writtenRanges?: readonly MigrationWrittenRange[] | undefined;
 }
 
 export type ClassAEntityType = (typeof SYNC_CLASS_A_ENTITY_TYPES)[number];
@@ -212,6 +235,8 @@ export interface MigrateLocalToRemoteInput {
   readonly remoteClient: MigrationClientLike;
   readonly targetWorkspaceId?: WorkspaceId | undefined;
   readonly checkpoint?: Partial<MigrationCheckpoint> | undefined;
+  readonly checkpointStore?: MigrationCheckpointStore | undefined;
+  readonly checkpointKey?: string | undefined;
   readonly clientId?: string | undefined;
   readonly onProgress?: ((event: MigrationProgressEvent) => void) | undefined;
   readonly nowIso?: (() => string) | undefined;
@@ -244,6 +269,8 @@ export type MigrationErrorCode =
 export class LocalToRemoteMigrationError extends Error {
   readonly code: MigrationErrorCode;
   readonly checkpoint: MigrationCheckpoint;
+  readonly failedPhase: MigrationProgressPhase | null;
+  readonly writtenRanges: readonly MigrationWrittenRange[];
 
   constructor(
     code: MigrationErrorCode,
@@ -255,6 +282,8 @@ export class LocalToRemoteMigrationError extends Error {
     this.name = "LocalToRemoteMigrationError";
     this.code = code;
     this.checkpoint = checkpoint;
+    this.failedPhase = checkpoint.phaseProgress?.at(-1)?.phase ?? null;
+    this.writtenRanges = checkpoint.writtenRanges ?? [];
   }
 }
 
@@ -307,6 +336,8 @@ export interface MutableMigrationState {
   readonly mappedExistingIdsByType: Map<SyncEntityType, Set<string>>;
   readonly expectedRemoteIdsByType: Map<SyncEntityType, Set<string>>;
   readonly pushedCountByType: Map<SyncEntityType, number>;
+  readonly writtenEntityIdsByType: Map<SyncEntityType, Set<string>>;
+  readonly phaseProgress: MigrationPhaseProgressEntry[];
   nextClientSeq: number;
 }
 

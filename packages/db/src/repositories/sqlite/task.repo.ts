@@ -123,7 +123,7 @@ function applySingleTaskUpdateSync(
   }
 
   const tags = input.tags !== undefined
-    ? replaceEntityTagsSync(ctx.db, { workspaceId, spaceId, entityType: "task", entityId: existing.id, tags: input.tags })
+    ? replaceEntityTagsSync(ctx, { workspaceId, spaceId, entityType: "task", entityId: existing.id, tags: input.tags })
     : (loadTagsForEntitiesSync(ctx.db, workspaceId, "task", [existing.id]).get(existing.id) ?? []);
   if (trashedNow) {
     trashTaskTreeSync(ctx, workspaceId, existing.id as TaskId, ts);
@@ -215,7 +215,7 @@ export class SqliteTaskRepo implements TaskRepo {
         tags: mergedTags, trashedAt: null, occurredAt: ts, ensureRoot: true,
       });
       if (mergedTags.length > 0) {
-        replaceEntityTagsSync(this.ctx.db, { workspaceId, spaceId: parsed.spaceId, entityType: "task", entityId: id, tags: mergedTags });
+        replaceEntityTagsSync(this.ctx, { workspaceId, spaceId: parsed.spaceId, entityType: "task", entityId: id, tags: mergedTags });
       }
       const created = getTaskByIdSync(this.ctx, workspaceId, id);
       if (!created) throw new InkadeError("NOT_FOUND", `Task "${id}" not found after creation`);

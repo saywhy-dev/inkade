@@ -345,7 +345,7 @@ export function addDocumentTagsToDocSync(
   extraTags: readonly string[],
 ): readonly string[] {
   const doc = requireDocumentSync(ctx, workspaceId, documentId);
-  const tags = addEntityTagsSync(ctx.db, {
+  const tags = addEntityTagsSync(ctx, {
     workspaceId,
     spaceId: doc.spaceId,
     entityType: "document",

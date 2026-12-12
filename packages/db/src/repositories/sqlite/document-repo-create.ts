@@ -239,7 +239,7 @@ export function createDocumentSync(
     spaceId: asSpaceId(input.spaceId),
     trashedAt: null,
   });
-  const savedTags = replaceEntityTagsSync(ctx.db, {
+  const savedTags = replaceEntityTagsSync(ctx, {
     workspaceId,
     spaceId: input.spaceId,
     entityType: "document",

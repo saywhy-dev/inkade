@@ -17,8 +17,8 @@ import type {
   EntityTagRepo,
   ListEntityTagsOptions,
 } from "../ports/entity.port.ts";
-import type { SyncChangeRecordInput } from "../ports/sync.port.ts";
 import {
+  ensureEntityTagIndexedSync,
   loadTagsForEntitiesSync,
   nowIso,
   replaceEntityTagsSync,
@@ -79,77 +79,15 @@ export class SqliteEntityTagRepo implements EntityTagRepo {
     target: EntityRef,
     tags: readonly string[],
   ): Promise<readonly string[]> {
-    return this.ctx.tx.runAtomic(() => {
-      const ts = nowIso();
-      const beforeRows = this.ctx.db
-        .select({ id: entityTags.id, tagKey: entityTags.tagKey, spaceId: entityTags.spaceId })
-        .from(entityTags)
-        .where(
-          and(
-            eq(entityTags.workspaceId, workspaceId),
-            eq(entityTags.entityType, target.entityType),
-            eq(entityTags.entityId, target.entityId),
-            isNull(entityTags.deletedAt),
-          ),
-        )
-        .all();
-
-      const nextTags = replaceEntityTagsSync(this.ctx.db, {
+    return this.ctx.tx.runAtomic(() =>
+      replaceEntityTagsSync(this.ctx, {
         workspaceId,
         spaceId,
         entityType: target.entityType,
         entityId: target.entityId,
         tags,
-      });
-
-      const afterRows = this.ctx.db
-        .select({ id: entityTags.id, tagKey: entityTags.tagKey, spaceId: entityTags.spaceId })
-        .from(entityTags)
-        .where(
-          and(
-            eq(entityTags.workspaceId, workspaceId),
-            eq(entityTags.entityType, target.entityType),
-            eq(entityTags.entityId, target.entityId),
-            isNull(entityTags.deletedAt),
-          ),
-        )
-        .all();
-
-      const scopeRootType = toSyncScopeRootType(target.entityType);
-      if (scopeRootType) {
-        const afterIds = new Set(afterRows.map((row) => row.id));
-        const syncEntries: SyncChangeRecordInput[] = [];
-        for (const prev of beforeRows) {
-          if (!afterIds.has(prev.id)) {
-            syncEntries.push({
-              entityType: "entity_tag",
-              entityId: prev.id,
-              op: "del",
-              scopeRootType,
-              scopeRootId: target.entityId,
-              spaceId: prev.spaceId as SpaceId,
-              occurredAt: ts,
-            });
-          }
-        }
-        for (const row of afterRows) {
-          syncEntries.push({
-            entityType: "entity_tag",
-            entityId: row.id,
-            op: "put",
-            scopeRootType,
-            scopeRootId: target.entityId,
-            spaceId: row.spaceId as SpaceId,
-            occurredAt: ts,
-          });
-        }
-        if (syncEntries.length > 0) {
-          recordSyncChangeSync(this.ctx.sqlite, workspaceId, syncEntries, ts);
-        }
-      }
-
-      return nextTags;
-    });
+      }),
+    );
   }
 
   attachTag(
@@ -199,6 +137,8 @@ export class SqliteEntityTagRepo implements EntityTagRepo {
       const lower = normalizeTagKey(cleaned);
       const existing = existingRows.find((row) => normalizeTagKey(row.tagKey) === lower);
       if (existing) {
+        // A hit on an existing relationship must repair a missing/stale sync index.
+        ensureEntityTagIndexedSync(this.ctx, workspaceId, existing, nowIso());
         return mapEntityTagRow(existing);
       }
 

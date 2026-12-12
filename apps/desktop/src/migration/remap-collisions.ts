@@ -47,6 +47,7 @@ class CollisionIdAllocator {
     }
     const prefix = ENTITY_REGISTRY[entityType].idPrefix;
     if (prefix === null) {
+      this.state.idMap.set(oldId, oldId);
       return oldId;
     }
     if (this.usedIds.has(oldId)) {
@@ -54,7 +55,10 @@ class CollisionIdAllocator {
       this.state.idMap.set(oldId, freshId);
       return freshId;
     }
+    // Persist identity mappings too: without them a resumed run would see its own already
+    // written ids as fresh collisions and reallocate them, duplicating every applied entity.
     this.usedIds.add(oldId);
+    this.state.idMap.set(oldId, oldId);
     return oldId;
   }
 }

@@ -30,7 +30,10 @@ import type {
 } from "../ports/sync.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers/index.ts";
 import { hydrateEntitiesForSyncSync } from "./sync-hydrate.ts";
-import { backfillSyncChecksumsIfEmptySync } from "./sync-hydrate-core.ts";
+import {
+  reconcileSyncChecksumsSync,
+  type SyncChecksumReconcileResult,
+} from "./sync-hydrate-core.ts";
 import { buildSyncScopeWhereSql } from "./sync-hydrate-scope.ts";
 import { ensureSyncWorkspaceStateSync, recordSyncChangeSync } from "./sync-tracker.ts";
 
@@ -85,8 +88,6 @@ function mapCandidateRow(r: RawChecksumCandidateRow): SyncBootstrapCandidate {
 
 export class SqliteSyncRepo implements SyncRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
-
-  private readonly verifiedBackfillWorkspaces = new Set<string>();
 
   ensureWorkspaceState(workspaceId: WorkspaceId): Promise<SyncWorkspaceStateRecord> {
     return this.ctx.tx.runAtomic(() => ensureSyncWorkspaceStateSync(this.ctx.sqlite, workspaceId, nowIso()));
@@ -241,7 +242,7 @@ export class SqliteSyncRepo implements SyncRepo {
     options: { readonly mode: "bootstrap_hot" | "bootstrap_full"; readonly hotLimit?: number | undefined; readonly bucketFilter?: SyncPullBucketFilter | undefined },
   ): Promise<SyncBootstrapSnapshotResult> {
     return this.ctx.tx.runAtomic(() => {
-      this.runBackfillOnceSync(workspaceId);
+      this.runChecksumReconcileSync(workspaceId);
       const state = ensureSyncWorkspaceStateSync(this.ctx.sqlite, workspaceId, nowIso());
       if (options.bucketFilter) return { state, candidates: this.listEntityIdsInBucketsSync(workspaceId, scope, options.bucketFilter) };
 
@@ -280,7 +281,7 @@ export class SqliteSyncRepo implements SyncRepo {
 
   listVisibleRootIds(workspaceId: WorkspaceId, scope: SyncScopeFilter): Promise<SyncVisibleRootIds> {
     return this.ctx.tx.runAtomic(() => {
-      this.runBackfillOnceSync(workspaceId);
+      this.runChecksumReconcileSync(workspaceId);
       const { clauses, params } = buildSyncScopeWhereSql(scope, "c");
       const rootPh = CVR_ROOT_ENTITY_TYPES.map(() => "?").join(", ");
       const rows = this.ctx.sqlite
@@ -343,15 +344,17 @@ export class SqliteSyncRepo implements SyncRepo {
     return syncToPromise(() => hydrateEntitiesForSyncSync(this.ctx, workspaceId, scope, items));
   }
 
-  private runBackfillOnceSync(workspaceId: WorkspaceId): number {
-    if (this.verifiedBackfillWorkspaces.has(workspaceId)) return 0;
-    const count = backfillSyncChecksumsIfEmptySync(this.ctx.sqlite, workspaceId);
-    this.verifiedBackfillWorkspaces.add(workspaceId);
-    return count;
+  private runChecksumReconcileSync(workspaceId: WorkspaceId): SyncChecksumReconcileResult {
+    return reconcileSyncChecksumsSync(this.ctx.sqlite, workspaceId);
+  }
+
+  /** Idempotent per-workspace diff repair: re-index missing rows and drop ghost checksums. */
+  reconcileWorkspaceChecksums(workspaceId: WorkspaceId): Promise<SyncChecksumReconcileResult> {
+    return this.ctx.tx.runAtomic(() => this.runChecksumReconcileSync(workspaceId));
   }
 
   backfillChecksumsIfEmpty(workspaceId: WorkspaceId): Promise<number> {
-    return this.ctx.tx.runAtomic(() => this.runBackfillOnceSync(workspaceId));
+    return this.ctx.tx.runAtomic(() => this.runChecksumReconcileSync(workspaceId).added);
   }
 }
 

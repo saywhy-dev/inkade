@@ -6,6 +6,8 @@ import { and } from "drizzle-orm";
 import { asSpaceId, asWorkspaceId, buildFtsMatchQuery } from "@inkade/core";
 import { createSqliteDatabase } from "./client.ts";
 import { registerEntityRootSync } from "./repositories/sqlite/entity-root.repo.ts";
+import { SqliteTransactionRunner } from "./repositories/sqlite/transaction.ts";
+import type { SqliteRepoContext } from "./repositories/sqlite/helpers/common.ts";
 import {
   addEntityTagsSync,
   buildFtsBm25Sql,
@@ -135,6 +137,11 @@ describe("V2 Single-Baseline Schema, CJK FTS5, & Entity Scope Pushdown", () => {
     try {
       const bundle = createSqliteDatabase(join(dir, "fts.db"), { useInlineMigrations: true });
       const { sqlite, db } = bundle;
+      const ctx: SqliteRepoContext = {
+        sqlite,
+        db,
+        tx: new SqliteTransactionRunner(sqlite),
+      };
       const wsId = asWorkspaceId("ws_fts");
       const spcA = asSpaceId("spc_a");
       const spcB = asSpaceId("spc_b");
@@ -180,14 +187,14 @@ describe("V2 Single-Baseline Schema, CJK FTS5, & Entity Scope Pushdown", () => {
         spaceId: spcB,
       });
 
-      replaceEntityTagsSync(db, {
+      replaceEntityTagsSync(ctx, {
         workspaceId: wsId,
         spaceId: spcA,
         entityType: "document",
         entityId: "doc_body",
         tags: ["eng"],
       });
-      const mergedTags = addEntityTagsSync(db, {
+      const mergedTags = addEntityTagsSync(ctx, {
         workspaceId: wsId,
         spaceId: spcA,
         entityType: "document",

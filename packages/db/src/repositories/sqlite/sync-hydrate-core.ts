@@ -258,18 +258,36 @@ const BACKFILL_SOURCES: ReadonlyArray<{ readonly entityType: SyncEntityType; rea
   { entityType: "focus_session", sql: `SELECT fs.id AS entity_id, 'task' AS scope_root_type, t.id AS scope_root_id, t.space_id, NULL AS entity_subtype, NULL AS visibility FROM focus_sessions fs INNER JOIN tasks t ON t.id = fs.task_id WHERE fs.workspace_id = ? AND t.trashed_at IS NULL` },
 ];
 
-export function backfillSyncChecksumsIfEmptySync(sqlite: Database, workspaceId: string): number {
+export interface SyncChecksumReconcileResult {
+  readonly added: number;
+  readonly removed: number;
+}
+
+/**
+ * Idempotent per-workspace set reconciliation between the authoritative business tables and
+ * `sync_entity_checksums`. Missing rows are re-indexed with a `put`; ghost checksums whose
+ * business row no longer exists are removed with a `del`. Both directions are emitted in one
+ * transaction so a second consecutive run always reports a strictly empty diff.
+ */
+export function reconcileSyncChecksumsSync(
+  sqlite: Database,
+  workspaceId: string,
+): SyncChecksumReconcileResult {
   const ts = nowIso();
   const entries: SyncChangeRecordInput[] = [];
+  let added = 0;
+  let removed = 0;
+
   for (const spec of BACKFILL_SOURCES) {
-    const rows = sqlite
+    const missingRows = sqlite
       .query<RawBackfillRow, [string, string, string]>(
         `SELECT src.* FROM (${spec.sql}) src
-         WHERE NOT EXISTS (SELECT 1 FROM sync_entity_checksums c WHERE c.workspace_id = ? AND c.entity_type = ? AND c.entity_id = src.entity_id)`,
+         WHERE NOT EXISTS (SELECT 1 FROM sync_entity_checksums c
+                           WHERE c.workspace_id = ? AND c.entity_type = ? AND c.entity_id = src.entity_id)`,
       )
       .all(workspaceId, workspaceId, spec.entityType);
 
-    for (const row of rows) {
+    for (const row of missingRows) {
       entries.push({
         entityType: spec.entityType,
         entityId: row.entity_id,
@@ -281,8 +299,35 @@ export function backfillSyncChecksumsIfEmptySync(sqlite: Database, workspaceId: 
         visibility: row.visibility,
         occurredAt: ts,
       });
+      added += 1;
+    }
+
+    const ghostRows = sqlite
+      .query<{ entity_id: string }, [string, string, string]>(
+        `SELECT c.entity_id FROM sync_entity_checksums c
+         WHERE c.workspace_id = ? AND c.entity_type = ?
+           AND NOT EXISTS (SELECT 1 FROM (${spec.sql}) src WHERE src.entity_id = c.entity_id)`,
+      )
+      .all(workspaceId, spec.entityType, workspaceId);
+
+    for (const row of ghostRows) {
+      // A ghost has no authoritative business row, so its lifecycle tombstone (if any) was
+      // already emitted by the original write. Drop only the stale index row here: emitting a
+      // second `del` would leak a phantom tombstone into every subsequent delta page.
+      sqlite
+        .query(
+          `DELETE FROM sync_entity_checksums
+           WHERE workspace_id = ? AND entity_type = ? AND entity_id = ?`,
+        )
+        .run(workspaceId, spec.entityType, row.entity_id);
+      removed += 1;
     }
   }
+
   if (entries.length > 0) recordSyncChangeSync(sqlite, workspaceId, entries, ts);
-  return entries.length;
+  return { added, removed };
+}
+
+export function backfillSyncChecksumsIfEmptySync(sqlite: Database, workspaceId: string): number {
+  return reconcileSyncChecksumsSync(sqlite, workspaceId).added;
 }

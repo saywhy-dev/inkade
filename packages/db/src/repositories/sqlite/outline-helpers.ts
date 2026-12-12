@@ -98,7 +98,7 @@ export function syncOutlineNodeContentEffectsSync(
   });
   const tags = extractInlineTags(combined);
   if (tags.length > 0) {
-    addEntityTagsSync(ctx.db, {
+    addEntityTagsSync(ctx, {
       workspaceId: params.workspaceId,
       spaceId: params.doc.spaceId,
       entityType: "document",
