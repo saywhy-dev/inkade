@@ -102,3 +102,11 @@ export {
   type LocalFirstUpsertSpaceInput,
   type UseLocalFirstSpaceMutationsResult,
 } from "./local-first-spaces.ts";
+export {
+  clearPendingCreate,
+  isPendingCreate,
+  markPendingCreate,
+  resetPendingCreateForTests,
+  subscribePendingCreate,
+  usePendingCreateEntity,
+} from "./pending-create.ts";

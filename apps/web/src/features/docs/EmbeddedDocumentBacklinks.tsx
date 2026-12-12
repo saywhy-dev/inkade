@@ -11,6 +11,7 @@ import {
   useInkadeBacklinks,
   useInkadeRelatedDocuments,
   useInkadeUnlinkedMentions,
+  usePendingCreateEntity,
 } from "@inkade/sdk/react";
 import {
   Badge,
@@ -98,9 +99,15 @@ export function EmbeddedDocumentBacklinks({
   const { t } = useInkadeTranslation();
   const [open, setOpen] = useState(false);
   const [peekOnClick, setPeekOnClick] = useState(false);
-  const backlinksQuery = useInkadeBacklinks(doc.id);
-  const unlinkedMentionsQuery = useInkadeUnlinkedMentions(isReadOnly ? undefined : doc.id);
-  const relatedQuery = useInkadeRelatedDocuments(doc.id, 8);
+  const pendingCreate = usePendingCreateEntity(doc.id);
+  // Collapsed disclosure is on-demand: nothing is fetched until the reader opens it, and nothing
+  // is fetched at all while the document is only a local optimistic create.
+  const canLoadRelations = open && !pendingCreate;
+  const backlinksQuery = useInkadeBacklinks(canLoadRelations ? doc.id : undefined);
+  const unlinkedMentionsQuery = useInkadeUnlinkedMentions(
+    canLoadRelations && !isReadOnly ? doc.id : undefined,
+  );
+  const relatedQuery = useInkadeRelatedDocuments(canLoadRelations ? doc.id : undefined, 8);
   const { linkingMentionKey, handleLinkMention } = useLinkMentionMutation({
     doc,
     docId: doc.id,
@@ -114,9 +121,6 @@ export function EmbeddedDocumentBacklinks({
     return relatedDocs.filter((hit) => !linkedIds.has(hit.documentId));
   }, [links, relatedQuery.data]);
   const totalCount = links.length + mentions.length + distinctRelatedDocs.length;
-  if (totalCount === 0) {
-    return null;
-  }
 
   const handleBacklinkNavigate = (sourceDocumentId: DocumentId, sourceNodeId: OutlineNodeId | null) => {
     if (peekOnClick) {

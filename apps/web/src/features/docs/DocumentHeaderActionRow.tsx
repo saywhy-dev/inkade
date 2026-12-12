@@ -1,6 +1,6 @@
 import type { DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeRelatedDocuments, useOptionalInkadeSdkContext } from "@inkade/sdk/react";
+import { useInkadeRelatedDocuments, useOptionalInkadeSdkContext, usePendingCreateEntity } from "@inkade/sdk/react";
 import { Button } from "@inkade/ui";
 import {
   ChatIcon,
@@ -80,7 +80,8 @@ function ConnectedRelatedNotesHintButton({
   readonly docId: DocumentRecord["id"];
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
-  const relatedQuery = useInkadeRelatedDocuments(docId, 8);
+  const pendingCreate = usePendingCreateEntity(docId);
+  const relatedQuery = useInkadeRelatedDocuments(pendingCreate ? undefined : docId, 8);
   const count = relatedQuery.data?.length ?? 0;
   if (count === 0) return null;
 
