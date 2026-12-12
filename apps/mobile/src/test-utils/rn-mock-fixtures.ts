@@ -45,6 +45,8 @@ export interface MobileScreenSeedData {
   readonly threadBindings?: readonly AdeThreadBinding[] | undefined;
   readonly searchHits?: readonly SearchHit[] | undefined;
   readonly documentPageSize?: number | undefined;
+  readonly deniedTaskIds?: readonly string[] | undefined;
+  readonly taskDetailDelayMs?: number | undefined;
 }
 
 export interface MutableMobileSeedState {
@@ -62,6 +64,8 @@ export interface MutableMobileSeedState {
   threadBindings: AdeThreadBinding[];
   searchHits: SearchHit[];
   documentPageSize: number;
+  deniedTaskIds: string[];
+  taskDetailDelayMs: number;
   syncSeq: number;
   requests: RecordedMockRequest[];
 }
@@ -327,6 +331,8 @@ export function createMobileSeedState(overrides?: MobileScreenSeedData): Mutable
     threadBindings: [...(overrides?.threadBindings ?? threadBindings)],
     searchHits: [...(overrides?.searchHits ?? searchHits)],
     documentPageSize: overrides?.documentPageSize ?? 50,
+    deniedTaskIds: [...(overrides?.deniedTaskIds ?? [])],
+    taskDetailDelayMs: overrides?.taskDetailDelayMs ?? 0,
     syncSeq: 1,
     requests: [],
   };

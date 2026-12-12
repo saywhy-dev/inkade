@@ -1,4 +1,4 @@
-import { asSpaceId, type DocumentId, type SpaceId, type WorkspaceId } from "@inkade/core";
+import { asSpaceId, type DocumentId, type SpaceId, type TaskRecord, type WorkspaceId } from "@inkade/core";
 import { InkadeI18nProvider, initInkadeI18n, type InkadeLocale } from "@inkade/i18n";
 import { InkadeClient } from "@inkade/sdk";
 import { InkadeSdkProvider, SyncEngineProvider } from "@inkade/sdk/react";
@@ -60,6 +60,7 @@ export interface RenderMobileScreenOptions {
   readonly locale?: InkadeLocale | undefined;
   readonly activeWorkspaceId?: WorkspaceId | null | undefined;
   readonly seedSqliteDocs?: readonly SeedSqliteDocInput[] | undefined;
+  readonly seedReplicaTasks?: readonly TaskRecord[] | undefined;
   readonly seedDeadLetters?: readonly DeadLetterRecord[] | undefined;
 }
 
@@ -137,6 +138,27 @@ async function seedSqliteForTest(
     }
     useAppStore.getState().setDeadLetterMutationCount(deadLetters.length);
   }
+}
+
+async function seedReplicaTasksForTest(
+  replicaStore: MemoryReplicaStore,
+  tasks: readonly TaskRecord[] | undefined,
+): Promise<void> {
+  if (!tasks || tasks.length === 0) return;
+  await replicaStore.applyEntriesMonotonic(
+    tasks.map((task, idx) => ({
+      key: `task:${task.id}`,
+      entityType: "task" as const,
+      entityId: task.id,
+      spaceId: task.spaceId,
+      scopeRootType: "task" as const,
+      scopeRootId: task.id,
+      syncSeq: idx + 1,
+      version: task.version,
+      updatedAt: task.updatedAt,
+      data: task,
+    })),
+  );
 }
 
 function configureAppStoreForTest(
@@ -218,6 +240,7 @@ export async function renderMobileScreen(
     fetch: mockFetch,
   });
   const replicaStore = new MemoryReplicaStore("ns_mobile_screen_test");
+  await seedReplicaTasksForTest(replicaStore, options.seedReplicaTasks);
   const outboxStore = new MemoryOutboxStore("ns_mobile_screen_test");
   const engine = new SyncEngine({
     namespace: "ns_mobile_screen_test",

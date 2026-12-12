@@ -43,6 +43,10 @@ export default function MobileTasksScreen(): React.ReactElement {
     }
   }, []);
 
+  const handleDetailClosed = useCallback(() => {
+    router.setParams({ taskId: undefined });
+  }, []);
+
   const headerActions = useMemo<readonly MobileHeaderAction[]>(
     () => [
       {
@@ -87,6 +91,7 @@ export default function MobileTasksScreen(): React.ReactElement {
         initialTaskId={initialTaskId}
         createSheetVisible={createOpen}
         onCloseCreateSheet={() => setCreateOpen(false)}
+        onDetailClosed={handleDetailClosed}
         showInlineControls={false}
         bottomPadding={24}
         toastBottomOffset={12}
