@@ -74,6 +74,9 @@ export const enUSSync: typeof zhCNSync extends infer T
     conflictActionCancelManual: "Back to compare",
     conflictActionSaveManual: "Save manual merge",
     conflictActionDuplicate: "Save as duplicate (duplicateOf)",
+    conflictDuplicateSaved: "Saved as an independent copy; your offline draft is fully preserved.",
+    conflictDuplicateFailed:
+      "Saving the duplicate did not finish. The conflict and your offline draft are still fully preserved — retry, or export an escape bundle first.",
     conflictEmptyTitle: "No pending sync conflicts.",
     authExpiredTitle: "Session expired — sync paused",
     authExpiredDesc:

@@ -68,6 +68,9 @@ export const zhCNSync = {
     conflictActionCancelManual: "返回对比",
     conflictActionSaveManual: "保存手动合并",
     conflictActionDuplicate: "另存为副本 (duplicateOf)",
+    conflictDuplicateSaved: "已另存为独立副本，离线草稿已完整保留。",
+    conflictDuplicateFailed:
+      "另存副本未完成。冲突与你的离线草稿仍完整保留，请重试或先导出逃生包。",
     conflictEmptyTitle: "当前没有待处理的同步冲突。",
     authExpiredTitle: "登录会话已过期，同步已暂停",
     authExpiredDesc:

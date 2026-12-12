@@ -12,6 +12,7 @@ import type {
   SyncEngineState,
 } from "../types/index.ts";
 import { AttachmentSyncManager } from "./attachment-gc.ts";
+import { replayConflictDuplicateProjectionsSafely } from "./conflict-duplicate-projection.ts";
 import {
   callWithEngineTimeout,
   createDefaultClientId,
@@ -165,6 +166,10 @@ export async function refreshEngineState(
     ctx.outboxStore.listPendingBlobSummaries(),
     ctx.outboxStore.listMergeReviewSummaries(),
   ]);
+
+  // Startup, resume-after-relogin, and every refresh heal duplicate-draft projections that a crash
+  // or a quota failure interrupted after the atomic outbox commit.
+  await replayConflictDuplicateProjectionsSafely(ctx, mutations);
 
   const { state } = ctx;
   state.cachedMeta = meta;

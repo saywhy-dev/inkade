@@ -2,15 +2,60 @@ import type { SqliteExecutor } from "../types/index.ts";
 
 const executorMutexTails = new WeakMap<SqliteExecutor, Promise<void>>();
 
+interface ExecutorTransactionState {
+  readonly fallback: boolean;
+  depth: number;
+}
+
+const executorTransactionStates = new WeakMap<SqliteExecutor, ExecutorTransactionState>();
+
+async function runFallbackSavepoint<T>(
+  executor: SqliteExecutor,
+  state: ExecutorTransactionState,
+  fn: () => Promise<T> | T,
+): Promise<T> {
+  const savepoint = `inkade_nested_sp_${state.depth}`;
+  await executor.exec(`SAVEPOINT ${savepoint}`);
+  state.depth += 1;
+  try {
+    const result = await fn();
+    await executor.exec(`RELEASE ${savepoint}`);
+    return result;
+  } catch (err) {
+    try {
+      await executor.exec(`ROLLBACK TO ${savepoint}`);
+      await executor.exec(`RELEASE ${savepoint}`);
+    } catch (rollbackErr) {
+      /* Preserve the primary nested failure if the savepoint rollback also errors */
+      void rollbackErr;
+    }
+    throw err;
+  } finally {
+    state.depth -= 1;
+  }
+}
+
 /**
  * Runs `fn` inside a serialized SQLite write transaction on `executor`.
  * Uses `executor.transaction` when provided, otherwise falls back to
  * `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK`.
+ *
+ * A nested call on the same executor joins the already-open transaction instead of deadlocking on
+ * the executor mutex: the `executor.transaction` path runs inline, and the `BEGIN IMMEDIATE`
+ * fallback opens a real `SAVEPOINT` so an inner failure rolls back only the inner writes.
  */
 export async function runInSqliteTransaction<T>(
   executor: SqliteExecutor,
   fn: () => Promise<T> | T,
 ): Promise<T> {
+  const activeState = executorTransactionStates.get(executor);
+  if (activeState) {
+    if (activeState.fallback) {
+      return runFallbackSavepoint(executor, activeState, fn);
+    }
+    return fn();
+  }
+
   const prevTail = executorMutexTails.get(executor) ?? Promise.resolve();
   let releaseNext!: () => void;
   const nextTail = new Promise<void>((resolve) => {
@@ -21,9 +66,17 @@ export async function runInSqliteTransaction<T>(
   await prevTail;
   try {
     if (typeof executor.transaction === "function") {
-      return await executor.transaction(fn);
+      const state: ExecutorTransactionState = { fallback: false, depth: 0 };
+      executorTransactionStates.set(executor, state);
+      try {
+        return await executor.transaction(fn);
+      } finally {
+        executorTransactionStates.delete(executor);
+      }
     }
 
+    const state: ExecutorTransactionState = { fallback: true, depth: 0 };
+    executorTransactionStates.set(executor, state);
     await executor.exec("BEGIN IMMEDIATE");
     try {
       const result = await fn();
@@ -37,6 +90,8 @@ export async function runInSqliteTransaction<T>(
         void rollbackErr;
       }
       throw err;
+    } finally {
+      executorTransactionStates.delete(executor);
     }
   } finally {
     releaseNext();

@@ -1,44 +1,21 @@
-import {
-  asWorkspaceId,
-  createClientDeterministicId,
-  extractExcerpt,
-  ID_PREFIXES,
-  isPlainRecord,
-  markdownToPlainText,
-  sha256Hex,
-  slugifyTitle,
-  type DocumentId,
-  type SyncMutationOp,
-} from "@inkade/core";
-import type {
-  OutboxMutationRecord,
-  OutboxTxContext,
-  SyncConflictDetail,
-} from "../types/index.ts";
+import { sha256Hex, type SyncMutationOp } from "@inkade/core";
+import type { OutboxMutationRecord, OutboxTxContext } from "../types/index.ts";
 import { extractReferencedAttachmentIds } from "./attachment-refs.ts";
 import {
-  buildSearchDocInputFromRecord,
-  createResolutionMutationId,
-} from "./engine-helpers.ts";
+  applyConflictDocumentToReplicaAndSearch,
+  duplicateAsNewInTx,
+  findPendingFollowupUpdate,
+} from "./conflict-resolution-helpers.ts";
+import {
+  isConflictDuplicateProjected,
+  projectConflictDuplicateRecord,
+} from "./conflict-duplicate-projection.ts";
+import { createResolutionMutationId } from "./engine-helpers.ts";
 import type {
   EngineRuntimeContext,
   ResolveConflictDuplicateInput,
 } from "./engine-types.ts";
 import { blockTransitiveDependentsInTx } from "./rebase-outbox.ts";
-
-function findPendingFollowupUpdate(
-  all: readonly OutboxMutationRecord[],
-  excludeMutationId: string,
-  entityId: DocumentId,
-): OutboxMutationRecord | undefined {
-  return all.find(
-    (m) =>
-      m.mutationId !== excludeMutationId &&
-      m.status === "pending" &&
-      m.op.kind === "document.update_content" &&
-      m.op.entityId === entityId,
-  );
-}
 
 async function replaceConflictWithPendingMutation(
   tx: OutboxTxContext,
@@ -81,48 +58,6 @@ async function replaceConflictWithPendingMutation(
       ),
       updatedAt: nowIso,
     });
-  }
-}
-
-async function applyConflictDocumentToReplicaAndSearch(
-  ctx: EngineRuntimeContext,
-  detail: SyncConflictDetail,
-  contentMarkdown: string,
-  includeExcerpt: boolean,
-  nowIso: string,
-): Promise<void> {
-  const existing = await ctx.replicaStore.getEntity<Record<string, unknown>>(
-    "document",
-    detail.entityId,
-  );
-  const baseData = isPlainRecord(existing?.data)
-    ? existing.data
-    : { id: detail.entityId, kind: "article", title: "", tags: [] };
-  const nextData: Record<string, unknown> = {
-    ...baseData,
-    contentMarkdown,
-    contentText: markdownToPlainText(contentMarkdown),
-    ...(includeExcerpt ? { excerpt: extractExcerpt(contentMarkdown) } : {}),
-    version: detail.serverVersion,
-    updatedAt: nowIso,
-  };
-  await ctx.replicaStore.applyEntriesMonotonic([
-    {
-      key: `document:${detail.entityId}`,
-      entityType: "document",
-      entityId: detail.entityId,
-      spaceId: existing?.spaceId ?? null,
-      scopeRootType: "document",
-      scopeRootId: detail.entityId,
-      syncSeq: existing?.syncSeq ?? 0,
-      version: detail.serverVersion,
-      updatedAt: nowIso,
-      data: nextData,
-    },
-  ]);
-  const searchDoc = buildSearchDocInputFromRecord(nextData);
-  if (searchDoc && ctx.searchIndex) {
-    await ctx.searchIndex.upsertDocuments([searchDoc]);
   }
 }
 
@@ -282,90 +217,61 @@ export async function resolveConflictDuplicateAsNew(
   mutationId: string,
   input: ResolveConflictDuplicateInput,
 ): Promise<OutboxMutationRecord> {
-  const conflict = await ctx.outboxStore.getMutation(mutationId);
-  if (!conflict || conflict.status !== "conflict" || !conflict.conflictDetail) {
-    throw new Error(`Conflict mutation ${mutationId} not found`);
-  }
-
-  const originalId = conflict.conflictDetail.entityId;
-  const allBefore = await ctx.outboxStore.listMutations();
-  const followup = findPendingFollowupUpdate(allBefore, mutationId, originalId);
-  const localContent =
-    followup && followup.op.kind === "document.update_content"
-      ? (followup.op.contentMarkdown ?? conflict.conflictDetail.localContentMarkdown)
-      : conflict.conflictDetail.localContentMarkdown;
-
-  const existingOriginal = await ctx.replicaStore.getEntity<Record<string, unknown>>(
-    "document",
-    originalId,
-  );
-  const originalData = isPlainRecord(existingOriginal?.data) ? existingOriginal.data : null;
-  const workspaceId =
-    originalData && typeof originalData.workspaceId === "string"
-      ? asWorkspaceId(originalData.workspaceId)
-      : asWorkspaceId("ws_local");
-
-  await resolveConflictAcceptServer(ctx, mutationId);
-
-  const newDocId = createClientDeterministicId(ID_PREFIXES.document);
-  const referencedAttachmentIds = extractReferencedAttachmentIds(localContent);
-  const nowIso = ctx.nowIso();
-  const record = await ctx.enqueueMutation({
-    kind: "document.create",
-    entityId: newDocId,
-    ...(referencedAttachmentIds.length > 0 ? { referencedAttachmentIds } : {}),
-    input: {
-      spaceId: input.spaceId,
-      kind: input.kind,
-      title: input.title,
-      contentMarkdown: localContent,
-      sourceMeta: {
-        duplicateOf: originalId,
-      },
-    },
+  const outcome = await ctx.serializeOutboxOp(async () => {
+    // Sequence numbers may be burned when the transaction rolls back; ordering only needs monotonicity.
+    const allocatedSeq = await ctx.outboxStore.nextClientSeq();
+    const nowIso = ctx.nowIso();
+    return ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
+      const all = await tx.getAllMutations();
+      return duplicateAsNewInTx({
+        ctx,
+        tx,
+        all,
+        mutationId,
+        input,
+        allocatedSeq,
+        nowIso,
+      });
+    });
   });
 
-  const optimisticDoc: Record<string, unknown> = {
-    id: newDocId,
-    workspaceId,
-    spaceId: input.spaceId,
-    kind: input.kind,
-    title: input.title,
-    slug: slugifyTitle(input.title) || newDocId,
-    dailyDate: null,
-    contentMarkdown: localContent,
-    contentText: markdownToPlainText(localContent),
-    excerpt: extractExcerpt(localContent),
-    tags: [],
-    sourceMeta: {
-      duplicateOf: originalId,
-    },
-    properties: null,
-    version: 1,
-    pinned: false,
-    unreadAgentUpdate: false,
-    lastEditedByType: "human",
-    trashedAt: null,
-    createdAt: nowIso,
-    updatedAt: nowIso,
-  };
-  await ctx.replicaStore.applyEntriesMonotonic([
-    {
-      key: `document:${newDocId}`,
-      entityType: "document",
-      entityId: newDocId,
-      spaceId: input.spaceId,
-      scopeRootType: "document",
-      scopeRootId: newDocId,
-      syncSeq: 0,
-      version: 1,
-      updatedAt: nowIso,
-      data: optimisticDoc,
-    },
-  ]);
-  const searchDoc = buildSearchDocInputFromRecord(optimisticDoc);
-  if (searchDoc && ctx.searchIndex) {
-    await ctx.searchIndex.upsertDocuments([searchDoc]);
+  if (outcome.blockedIds.length > 0) {
+    await ctx.recordDiagnostic(
+      "warn",
+      "push",
+      `Blocked ${outcome.blockedIds.length} downstream/group mutation(s) after saving conflict ${mutationId} as a new duplicate`,
+      { blockedMutationIds: outcome.blockedIds },
+    );
   }
-  return record;
+
+  // The outbox commit above is the durability boundary. Projections run afterwards and are
+  // replayable from the committed `document.create`, so a projection failure can never lose the copy.
+  const projectionErrors: unknown[] = [];
+  if (outcome.detail) {
+    try {
+      await applyConflictDocumentToReplicaAndSearch(
+        ctx,
+        outcome.detail,
+        outcome.detail.serverContentMarkdown,
+        false,
+        outcome.nowIso,
+      );
+    } catch (err) {
+      projectionErrors.push(err);
+    }
+  }
+  try {
+    await projectConflictDuplicateRecord(ctx, outcome.record, outcome.nowIso);
+  } catch (err) {
+    projectionErrors.push(err);
+  }
+
+  // `refreshState` also replays unfinished duplicate projections from the outbox.
+  await ctx.refreshState();
+  ctx.schedulePushOrPoke();
+
+  if (projectionErrors.length > 0 && !(await isConflictDuplicateProjected(ctx, outcome.record))) {
+    throw projectionErrors[0];
+  }
+  return outcome.record;
 }
