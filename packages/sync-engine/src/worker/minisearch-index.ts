@@ -3,7 +3,7 @@ import MiniSearch, {
   type Query as MiniSearchQuery,
   type SearchResult,
 } from "minisearch";
-import { asDocumentId, asSpaceId, type DocumentId } from "@inkade/core";
+import { asDocumentId, asSpaceId, type DocumentId } from "@inkade/core/worker-safe";
 import type {
   SyncSearchDocInput,
   SyncSearchHit,

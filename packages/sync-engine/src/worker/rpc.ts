@@ -1,4 +1,4 @@
-import type { DocumentId, SpaceId } from "@inkade/core";
+import type { DocumentId, SpaceId } from "@inkade/core/worker-safe";
 import type {
   SyncSearchDocInput,
   SyncSearchHit,

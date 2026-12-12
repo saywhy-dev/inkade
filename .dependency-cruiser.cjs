@@ -268,6 +268,20 @@ module.exports = {
       },
     },
     {
+      name: "sync-engine-worker-no-core-dom-barrel",
+      severity: "error",
+      comment:
+        "Worker bundles must not import @inkade/core's root barrel: Vite dev resolves its DOM-only markdown dependencies into Web Workers, where document is undefined.",
+      from: {
+        path: "^packages/sync-engine/src/(worker\\.ts|worker/)",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: "^packages/core/src/index\\.ts$",
+        dependencyTypesNot: ["type-only"],
+      },
+    },
+    {
       name: "web-features-no-kanban-or-tsx-util-cross-import",
       severity: "error",
       comment:

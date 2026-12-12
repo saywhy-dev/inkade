@@ -1,4 +1,4 @@
-import { CJK_CHAR_REGEX } from "@inkade/core";
+import { CJK_CHAR_REGEX } from "@inkade/core/worker-safe";
 
 export interface SyncTokenizerOptions {
   readonly isTitleOrTag?: boolean | undefined;

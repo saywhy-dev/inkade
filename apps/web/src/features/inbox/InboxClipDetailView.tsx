@@ -104,6 +104,7 @@ export function InboxClipDetailView(props: InboxClipDetailViewProps): React.Reac
           {doc.sourceUrl && (
             <Button
               aria-label={t("inbox.sourceOriginal")}
+              nativeButton={false}
               render={<a href={doc.sourceUrl} rel="noreferrer noopener" target="_blank" />}
               size="xs"
               title={t("inbox.sourceOriginal")}
