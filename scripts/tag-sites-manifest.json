@@ -61,6 +61,11 @@
       "renameCoverage": "scope-tag-allowlist"
     },
     {
+      "file": "apps/server/src/services/attachment-orphan-gc.ts",
+      "role": "server-service-scope",
+      "renameCoverage": "scope-tag-allowlist"
+    },
+    {
       "file": "apps/server/src/services/attachment-service.ts",
       "role": "server-service-scope",
       "renameCoverage": "scope-tag-allowlist"
