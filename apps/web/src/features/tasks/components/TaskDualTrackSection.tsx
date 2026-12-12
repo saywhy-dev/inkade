@@ -58,7 +58,7 @@ function DelegatePopoverControl({
 
   if (task.delegatedBindingId) {
     return (
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
         {activeDelegatedBinding ? (
           <AdeThreadChip binding={activeDelegatedBinding} onOpenInAde={onOpenBinding} />
         ) : (
@@ -128,13 +128,13 @@ export function TaskDualTrackSection({
 
   return (
     <section aria-label={t("tasks.delegateSectionTitle")} className="flex flex-col gap-2 rounded-lg border border-border/70 bg-muted/20 p-2.5" data-testid="task-dual-track-section">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+      <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 w-full items-center gap-1.5 sm:flex-1">
           <UserIcon className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="shrink-0 text-xs font-medium text-muted-foreground">{t("tasks.assigneeLabel")}</span>
           <OptionalSelect
             ariaLabel={t("tasks.assigneeLabel")}
-            className="h-7 min-w-32 flex-1 text-xs"
+            className="h-7 min-w-0 flex-1 text-xs"
             disabled={readonly}
             emptyLabel={t("tasks.unassignedOption")}
             onValueChange={(next) => onUpdateAssignee(next ? asUserId(next) : null)}
@@ -145,7 +145,9 @@ export function TaskDualTrackSection({
             value={assigneeIdDraft}
           />
         </div>
-        <DelegatePopoverControl activeDelegatedBinding={activeDelegatedBinding} onOpenBinding={onOpenBinding} readonly={readonly} task={task} />
+        <div className="flex min-w-0 w-full justify-end sm:w-auto sm:shrink-0">
+          <DelegatePopoverControl activeDelegatedBinding={activeDelegatedBinding} onOpenBinding={onOpenBinding} readonly={readonly} task={task} />
+        </div>
       </div>
     </section>
   );

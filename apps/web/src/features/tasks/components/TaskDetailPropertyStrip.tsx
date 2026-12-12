@@ -274,7 +274,7 @@ export function TaskDetailPropertyStrip({
 
   return (
     <div
-      className="flex flex-wrap items-center gap-1.5 border-y border-[var(--inkade-divider)] py-2.5"
+      className="flex min-w-0 w-full flex-wrap items-center gap-1.5 border-y border-[var(--inkade-divider)] py-2.5"
       data-testid="task-detail-property-strip"
     >
       {workflowStates.length > 0 ? (
@@ -285,7 +285,7 @@ export function TaskDetailPropertyStrip({
           }}
           value={statusIdDraft}
         >
-          <SelectTrigger aria-label={t("tasks.workflowStatusLabel")} className="h-7 w-auto gap-1.5 px-2 text-xs" data-testid="task-detail-workflow-select" size="sm">
+          <SelectTrigger aria-label={t("tasks.workflowStatusLabel")} className="h-7 w-auto max-w-full gap-1.5 px-2 text-xs" data-testid="task-detail-workflow-select" size="sm">
             {activeState ? (
               <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", getWorkflowStateCategoryStyle(activeState.category).dotClass)} />
             ) : null}
@@ -306,7 +306,7 @@ export function TaskDetailPropertyStrip({
 
       <OptionalSelect
         ariaLabel={t("tasks.projectLabel")}
-        className="h-7 w-auto min-w-28 text-xs"
+        className="h-7 w-auto min-w-28 max-w-full text-xs"
         disabled={readonly}
         emptyLabel={t("tasks.noProjectOption")}
         onValueChange={(next) => onSelectProjectId(next ? asProjectId(next) : null)}
@@ -315,9 +315,9 @@ export function TaskDetailPropertyStrip({
           .map((p) => ({
             value: p.id,
             label: (
-              <span className="inline-flex items-center gap-1">
-                <FolderKanbanIcon className="size-3" />
-                <span>{p.keyPrefix} · {p.name}</span>
+              <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+                <FolderKanbanIcon className="size-3 shrink-0" />
+                <span className="min-w-0 truncate">{p.keyPrefix} · {p.name}</span>
               </span>
             ),
           }))}
