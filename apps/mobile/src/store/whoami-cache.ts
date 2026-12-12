@@ -3,11 +3,13 @@ import {
   asSpaceId,
   asUserId,
   asWorkspaceId,
+  contentTrustTierSchema,
   entityTypePatternSchema,
   isPlainRecord,
   TOKEN_SCOPE_FIELDS,
   tokenPermissionSchema,
   tokenScopeSchema,
+  type ContentTrustTier,
   type EntityTypePattern,
   type ScopeEffectiveSummary,
   type Space,
@@ -18,7 +20,7 @@ import type { MobileAuthMode } from "../storage/credentials.ts";
 import { MOBILE_KV_KEYS } from "../storage/keys.ts";
 import { readKvString, removeKvKey, writeKvString } from "../storage/kv.ts";
 
-export const WHOAMI_CACHE_VERSION = 2 as const;
+export const WHOAMI_CACHE_VERSION = 3 as const;
 
 const V2_TOKEN_SCOPE_KEY_SET = new Set<string>(TOKEN_SCOPE_FIELDS);
 const V2_EFFECTIVE_SUMMARY_KEY_SET = new Set<string>([
@@ -27,6 +29,7 @@ const V2_EFFECTIVE_SUMMARY_KEY_SET = new Set<string>([
   "includeDescendants",
   "tagAllowlist",
   "allowedEntityTypes",
+  "allowedTrustTiers",
   "denyHardDelete",
   "allowGovernanceMutation",
 ]);
@@ -129,12 +132,28 @@ function parseEffectiveSummary(raw: unknown): ScopeEffectiveSummary | null {
     return null;
   }
 
+  let allowedTrustTiers: readonly ContentTrustTier[] | null;
+  if (raw.allowedTrustTiers === null) {
+    allowedTrustTiers = null;
+  } else if (Array.isArray(raw.allowedTrustTiers)) {
+    const parsedTiers: ContentTrustTier[] = [];
+    for (const tier of raw.allowedTrustTiers as readonly unknown[]) {
+      const res = contentTrustTierSchema.safeParse(tier);
+      if (!res.success) return null;
+      parsedTiers.push(res.data);
+    }
+    allowedTrustTiers = parsedTiers;
+  } else {
+    return null;
+  }
+
   return {
     permission: parsedPermission.data,
     allowedSpaceIds,
     includeDescendants: raw.includeDescendants,
     tagAllowlist,
     allowedEntityTypes,
+    allowedTrustTiers,
     denyHardDelete: raw.denyHardDelete,
     ...(raw.allowGovernanceMutation !== undefined
       ? { allowGovernanceMutation: raw.allowGovernanceMutation }
@@ -211,6 +230,7 @@ export function createOfflineFallbackWhoami(authMode: MobileAuthMode): WhoAmISco
       includeDescendants: true,
       tagAllowlist: null,
       allowedEntityTypes: null,
+      allowedTrustTiers: null,
       denyHardDelete: true,
     },
   };

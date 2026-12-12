@@ -125,6 +125,7 @@ function buildDefaultAuth(): {
       includeDescendants: true,
       tagAllowlist: null,
       allowedEntityTypes: null,
+      allowedTrustTiers: null,
       denyHardDelete: false,
     },
     workspaces,

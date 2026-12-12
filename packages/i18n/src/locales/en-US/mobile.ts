@@ -308,6 +308,13 @@ export const mobileEnUS = {
     permissionLabel: "Permission",
     visibleSpacesLabel: "Visible Spaces",
     switchServerBtn: "Switch Server / Reconfigure",
+    signOutRemoteRevoked: "Signed out and verified that the remote session or device token was revoked.",
+    signOutLocalOwnerRevokeToast:
+      "Disconnected from this device and cleared local credentials, but the server token is still valid. Ask the workspace Owner to revoke it or handle it later.",
+    signOutLocalOfflineToast:
+      "Disconnected from this device and cleared local credentials. The remote session state is unconfirmed because the network failed or timed out; please handle it later.",
+    signOutLocalFailedToast:
+      "Disconnected from this device and cleared local credentials. Remote revocation was not confirmed; try again later or contact a workspace administrator.",
     syncSection: "Offline Cache & Sync",
     networkStatusLabel: "Network Status",
     networkOnline: "Online",

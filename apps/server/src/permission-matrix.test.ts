@@ -3047,6 +3047,17 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
     });
     expect(revokedZipRes.status).toBe(401);
 
+    // P1-16: current-credential self-revoke is scoped to the presented bearer token and really
+    // invalidates it without granting any governance/admin capability.
+    const selfRevokeRes = await trackedFetch("POST", "/api/v1/tokens/self/revoke", {
+      headers: { authorization: `Bearer ${targetTokenToMutate.rawToken}` },
+    });
+    expect(selfRevokeRes.status).toBe(200);
+    const selfRevokedWhoami = await fetch(`${baseUrl}/api/v1/whoami`, {
+      headers: { authorization: `Bearer ${targetTokenToMutate.rawToken}` },
+    });
+    expect(selfRevokedWhoami.status).toBe(401);
+
     // Route-table self-audit gate: every registered non-public /api/v1/* route must be exercised
     const protectedApiV1Routes = new Set(
       registeredApiV1Routes

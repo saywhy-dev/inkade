@@ -67,6 +67,7 @@ export interface TokensResource {
   create(input: CreateApiTokenInput): Promise<CreateTokenResponse>;
   update(tokenId: ApiTokenId, input: UpdateApiTokenInput): Promise<ApiTokenRecord>;
   revoke(tokenId: ApiTokenId): Promise<ApiTokenRecord>;
+  revokeSelf(): Promise<{ readonly revoked: true; readonly tokenId: ApiTokenId }>;
 }
 
 export interface ScopeRulesResource {
@@ -145,6 +146,13 @@ export function createTokensResource(transport: InkadeHttpTransport): TokensReso
         { method: "POST" },
       );
       return res.token;
+    },
+
+    revokeSelf() {
+      return transport.requestJson<{ readonly revoked: true; readonly tokenId: ApiTokenId }>(
+        "/api/v1/tokens/self/revoke",
+        { method: "POST" },
+      );
     },
   };
 }

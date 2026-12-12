@@ -308,6 +308,13 @@ export const mobileZhCN = {
     permissionLabel: "权限级别",
     visibleSpacesLabel: "可见 Spaces",
     switchServerBtn: "切换服务器 / 重新配置",
+    signOutRemoteRevoked: "已退出，并已确认远端会话或设备令牌撤销成功。",
+    signOutLocalOwnerRevokeToast:
+      "已从本机断开并清除本地凭据，但服务端令牌仍有效，需由工作区管理员（Owner）撤销或稍后处理。",
+    signOutLocalOfflineToast:
+      "已从本机断开并清除本地凭据；网络异常或超时，远端会话状态未确认，请稍后处理。",
+    signOutLocalFailedToast:
+      "已从本机断开并清除本地凭据；远端撤销未确认，请稍后处理或联系工作区管理员。",
     syncSection: "离线缓存与同步",
     networkStatusLabel: "网络状态",
     networkOnline: "在线",

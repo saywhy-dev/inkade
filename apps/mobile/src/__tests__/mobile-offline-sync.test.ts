@@ -810,6 +810,7 @@ class MainApplication : Application(), ReactApplication {
         includeDescendants: true,
         tagAllowlist: null,
         allowedEntityTypes: null,
+        allowedTrustTiers: null,
         denyHardDelete: false,
       },
     });
@@ -1047,6 +1048,7 @@ class MainApplication : Application(), ReactApplication {
         includeDescendants: true,
         tagAllowlist: null,
         allowedEntityTypes: null,
+        allowedTrustTiers: null,
         denyHardDelete: false,
       },
     });
