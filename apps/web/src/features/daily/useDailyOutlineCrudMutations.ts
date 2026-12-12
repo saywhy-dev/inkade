@@ -9,6 +9,7 @@ import type {
   OutlineNodeId,
   UpdateOutlineNodeInput,
 } from "@inkade/core";
+import { withOutlineBatchBaselines } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { type DailyOutlineResponse, inkadeQueryKeys } from "@inkade/sdk";
 import {
@@ -102,6 +103,7 @@ function useDailyOutlineBatchHandlers(
         (typeof navigator !== "undefined" && navigator.onLine === false) ||
         Boolean(syncCtx?.engine && syncCtx.engine.getState().online === false);
       const currentNodes = queryClient.getQueryData<DailyOutlineResponse>(targetQueryKey)?.nodes ?? [];
+      const baselineOperations = withOutlineBatchBaselines(operations, currentNodes);
       const runOfflineBatch = async (): Promise<BatchOutlineNodesResult> => {
         const res = await localOutlineBatch.mutateAsync({ documentId: dailyDoc.id, operations });
         applyBatchToCache(resolvedDate, res.nodes);
@@ -118,7 +120,7 @@ function useDailyOutlineBatchHandlers(
         applyNodesToCache: (nodes) => applyBatchToCache(resolvedDate, nodes),
         executeOnlineBatch: () =>
           runDailyOutlineBatchWithRecovery({
-            execute: () => client.outlineNodes.batch({ documentId: dailyDoc.id, operations: [...operations] }),
+            execute: () => client.outlineNodes.batch({ documentId: dailyDoc.id, operations: [...baselineOperations] }),
             applyNodesToCache: (nodes) => applyBatchToCache(resolvedDate, nodes),
             onPartialOrSuccessInvalidate: () => {
               void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });

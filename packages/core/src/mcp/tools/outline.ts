@@ -9,11 +9,23 @@ import {
   OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH,
   dailyDateSchema,
   entityRefSchema,
-  outlineBatchOperationSchema,
+  outlineBatchCreateOpSchema,
+  outlineBatchDeleteOpSchema,
+  outlineBatchMoveOpSchema,
+  outlineBatchUpdateOpSchema,
 } from "../../types/index.ts";
 import { mcpGenericRecordSchema } from "../schemas.ts";
 import { defineToolDefinition } from "../tool-builder.ts";
 import { mcpResponseFormatSchema } from "../toolsets.ts";
+
+// MCP calls are immediate server-side writes; a local replica baseline does not apply, so the
+// field-baseline envelope is excluded to keep the tool contract compact.
+const mcpOutlineBatchOperationSchema = z.discriminatedUnion("op", [
+  outlineBatchCreateOpSchema,
+  outlineBatchUpdateOpSchema.omit({ baseFields: true, baseUpdatedAt: true, baseDeletedAt: true }),
+  outlineBatchMoveOpSchema,
+  outlineBatchDeleteOpSchema.omit({ baseFields: true, baseUpdatedAt: true, baseDeletedAt: true }),
+]);
 
 export const OUTLINE_MCP_TOOL_DEFINITIONS = {
   get_daily_outline: defineToolDefinition({
@@ -103,7 +115,7 @@ export const OUTLINE_MCP_TOOL_DEFINITIONS = {
     openWorldHint: false,
     inputShape: {
       documentId: documentIdSchema.optional().describe(`Target outline doc ID (${ID_PREFIXES.document}_*).`),
-      operations: z.array(outlineBatchOperationSchema).min(1).max(500).describe("Atomic ops array (1–500)."),
+      operations: z.array(mcpOutlineBatchOperationSchema).min(1).max(500).describe("Atomic ops array (1–500)."),
     },
     outputShape: {
       documentId: z.string().optional(),

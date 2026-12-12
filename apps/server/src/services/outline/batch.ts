@@ -1,5 +1,7 @@
 import {
   InkadeError,
+  OUTLINE_CONCURRENT_FIELDS,
+  canonicalOutlineFieldValue,
   type BatchOutlineNodesInput,
   type BatchOutlineNodesRequestInput,
   type BatchOutlineNodesResult,
@@ -8,6 +10,7 @@ import {
   type OutlineNode,
   type OutlineNodeId,
   type RevisionId,
+  type SyncOutlineBatchOperation,
 } from "@inkade/core";
 import type { OutlineRevisionRestoreResult } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
@@ -17,6 +20,7 @@ import {
   restoreOutlineRevisionInTx,
   rolloverUncheckedNodesInTx,
 } from "../outline-tx-workflows.ts";
+import { assertOutlineBatchBaselines } from "./baseline-conflict.ts";
 import { orderOutlineNodesTree } from "./tx-helpers.ts";
 import { getAllWorkspaceSpaces, resolveOutlineNodeDocumentId } from "../scope-guard.ts";
 import { syncMirrorClusterOp } from "./mirrors.ts";
@@ -149,8 +153,46 @@ export async function batchMutateOp(
       assertOutlineDocScope(principal, action, doc, allSpaces);
     }
 
+    const authoritativeNodes = await deps.repos.outlineRepo.listOutlineNodes(documentId);
+    assertOutlineBatchBaselines(
+      documentId,
+      input.operations as readonly SyncOutlineBatchOperation[],
+      authoritativeNodes,
+      doc.version,
+    );
+
+    const authoritativeById = new Map(authoritativeNodes.map((node) => [node.id, node]));
+    const effectiveOperations = input.operations.filter((op) => {
+      if (op.op !== "update") return true;
+      const node = authoritativeById.get(op.nodeId);
+      if (!node || node.deletedAt !== null) return true;
+      const isIdempotent = OUTLINE_CONCURRENT_FIELDS.every((field) => {
+        const requested = (op as unknown as Record<string, unknown>)[field];
+        if (requested === undefined) return true;
+        return (
+          canonicalOutlineFieldValue(field, requested) ===
+          canonicalOutlineFieldValue(
+            field,
+            (node as unknown as Record<string, unknown>)[field],
+          )
+        );
+      });
+      return !isIdempotent;
+    });
+    if (effectiveOperations.length === 0) {
+      return {
+        documentId,
+        tempIdMap: {},
+        created: [],
+        updated: [],
+        moved: [],
+        deletedIds: [],
+        nodes: orderOutlineNodesTree(authoritativeNodes),
+      };
+    }
+
     const resolvedOps = await Promise.all(
-      input.operations.map(async (op) => {
+      effectiveOperations.map(async (op) => {
         if (op.op !== "create" || !op.mirrorOfNodeId) return op;
         const mirrorTarget = op.mirrorOfNodeId;
         if (!mirrorTarget.startsWith("nod_")) return op;
@@ -213,7 +255,7 @@ export async function batchMutateOp(
       principal,
       doc,
       doc.version,
-      `Batch mutate ${input.operations.length} outline op(s) on "${doc.title}"`,
+      `Batch mutate ${effectiveOperations.length} outline op(s) on "${doc.title}"`,
       "outline.batch",
       ctx,
     );

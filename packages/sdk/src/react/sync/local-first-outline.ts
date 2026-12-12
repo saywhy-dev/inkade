@@ -9,8 +9,7 @@ import {
   type OutlineNode,
   type OutlineNodeId,
   type SyncOutlineBatchOperation,
-} from "@inkade/core";
-import type { EntityDeleteRef, StoredSyncEntity } from "@inkade/sync-engine";
+} from "@inkade/core";import type { EntityDeleteRef, StoredSyncEntity } from "@inkade/sync-engine";
 import type { DailyOutlineResponse } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
@@ -23,6 +22,10 @@ import {
   readReplicaOutlineNodes,
 } from "../replica/replica-readers.ts";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
+import {
+  outlineBaselineFromNode,
+  withOutlineBatchBaselines,
+} from "@inkade/core";
 import {
   collectSubtreeNodeIds,
   compareOrderKeyAndId,
@@ -43,10 +46,11 @@ export interface LocalFirstOutlineBatchResult {
   readonly mutationId: string | null;
 }
 
-interface OutlineBatchDraftState {
+export interface OutlineBatchDraftState {
   readonly documentId: DocumentId;
   readonly nowIso: string;
   readonly nodesById: Map<OutlineNodeId, OutlineNode>;
+  readonly baselineById: Map<OutlineNodeId, OutlineNode>;
   readonly dirtyPutIds: Set<OutlineNodeId>;
   readonly deleteIds: Set<OutlineNodeId>;
   readonly tempIdMap: Record<string, OutlineNodeId>;
@@ -95,6 +99,7 @@ function applyCreateOp(
   };
 
   state.nodesById.set(nodeId, createdNode);
+  state.baselineById.set(nodeId, createdNode);
   state.dirtyPutIds.add(nodeId);
   state.deleteIds.delete(nodeId);
   state.normalizedOps.push({
@@ -147,9 +152,12 @@ function applyUpdateOp(
     state.deleteIds.delete(nodeId);
   }
 
+  const baseline =
+    state.baselineById.get(nodeId) ?? prev;
   state.normalizedOps.push({
     ...rawOp,
     nodeId,
+    ...(rawOp.baseFields === undefined && baseline ? outlineBaselineFromNode(baseline) : {}),
     ...(mirrorOfNodeId !== undefined ? { mirrorOfNodeId } : {}),
   });
 }
@@ -191,12 +199,29 @@ function applyDeleteOp(
   rawOp: Extract<SyncOutlineBatchOperation, { readonly op: "delete" }>,
 ): void {
   const nodeId = resolveMappedNodeId(rawOp.nodeId, state.tempIdMap) ?? rawOp.nodeId;
+  const baseline = state.baselineById.get(nodeId) ?? state.nodesById.get(nodeId);
   for (const targetId of collectSubtreeNodeIds(nodeId, state.nodesById)) {
     state.nodesById.delete(targetId);
     state.dirtyPutIds.delete(targetId);
     state.deleteIds.add(targetId);
   }
-  state.normalizedOps.push({ ...rawOp, nodeId });
+  state.normalizedOps.push({
+    ...rawOp,
+    nodeId,
+    ...(baseline ? outlineBaselineFromNode(baseline) : {}),
+  });
+}
+
+export function applyOutlineBatchToDraft(
+  state: OutlineBatchDraftState,
+  operations: readonly SyncOutlineBatchOperation[],
+): void {
+  for (const op of operations) {
+    if (op.op === "create") applyCreateOp(state, op);
+    else if (op.op === "update") applyUpdateOp(state, op);
+    else if (op.op === "move") applyMoveOp(state, op);
+    else applyDeleteOp(state, op);
+  }
 }
 
 async function loadMergedOutlineNodesForBatch(
@@ -238,10 +263,15 @@ export function useLocalFirstOutlineBatch(
     networkMode: "always",
     ...options,
     mutationFn: async (vars): Promise<LocalFirstOutlineBatchResult> => {
+      const existingNodes = await loadMergedOutlineNodesForBatch(
+        queryClient,
+        syncCtx?.replicaStore ?? null,
+        vars,
+      );
       if (!syncCtx?.engine) {
         const result = await requireInkadeClient(sdkCtx?.client ?? null).outlineNodes.batch({
           documentId: vars.documentId,
-          operations: [...vars.operations],
+          operations: [...withOutlineBatchBaselines(vars.operations, existingNodes)],
         });
         queryClient.setQueryData(inkadeQueryKeys.outlineNodes(vars.documentId), result.nodes);
         await Promise.all(inkadeInvalidations.outlineChanged(queryClient, vars.documentId));
@@ -258,7 +288,6 @@ export function useLocalFirstOutlineBatch(
       const doc = replicaStore
         ? await readReplicaDocument(replicaStore, vars.documentId)
         : (queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(vars.documentId)) ?? null);
-      const existingNodes = await loadMergedOutlineNodesForBatch(queryClient, replicaStore, vars);
 
       const existingEntitiesById = new Map<OutlineNodeId, StoredSyncEntity>();
       if (replicaStore) {
@@ -274,17 +303,13 @@ export function useLocalFirstOutlineBatch(
         documentId: vars.documentId,
         nowIso,
         nodesById: new Map(existingNodes.map((n) => [n.id, n])),
+        baselineById: new Map(existingNodes.map((n) => [n.id, n])),
         dirtyPutIds: new Set(),
         deleteIds: new Set(),
         tempIdMap: {},
         normalizedOps: [],
       };
-      for (const op of vars.operations) {
-        if (op.op === "create") applyCreateOp(draft, op);
-        else if (op.op === "update") applyUpdateOp(draft, op);
-        else if (op.op === "move") applyMoveOp(draft, op);
-        else applyDeleteOp(draft, op);
-      }
+      applyOutlineBatchToDraft(draft, vars.operations);
 
       const puts: StoredSyncEntity[] = [];
       for (const putId of draft.dirtyPutIds) {

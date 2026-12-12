@@ -1,4 +1,9 @@
-import { sha256Hex, type SyncMutationOp } from "@inkade/core";
+import {
+  outlineBaselineFromNode,
+  sha256Hex,
+  type OutlineBatchConflict,
+  type SyncMutationOp,
+} from "@inkade/core";
 import type { OutboxMutationRecord, OutboxTxContext } from "../types/index.ts";
 import { extractReferencedAttachmentIds } from "./attachment-refs.ts";
 import {
@@ -16,6 +21,50 @@ import type {
   ResolveConflictDuplicateInput,
 } from "./engine-types.ts";
 import { blockTransitiveDependentsInTx } from "./rebase-outbox.ts";
+
+async function applyConflictOutlineNodeToReplica(
+  ctx: EngineRuntimeContext,
+  target: { documentId: string; nodeId: string; serverNode: Record<string, unknown> },
+  nowIso: string,
+): Promise<void> {
+  const existing = await ctx.replicaStore.getEntity<Record<string, unknown>>(
+    "outline_node",
+    target.nodeId,
+  );
+  await ctx.replicaStore.applyEntriesMonotonic([
+    {
+      key: `outline_node:${target.nodeId}`,
+      entityType: "outline_node",
+      entityId: target.nodeId,
+      spaceId: existing?.spaceId ?? null,
+      scopeRootType: "document",
+      scopeRootId: target.documentId,
+      syncSeq: existing?.syncSeq ?? 0,
+      version: existing?.version ?? null,
+      updatedAt: nowIso,
+      data: target.serverNode,
+    },
+  ]);
+}
+
+function withRebasedOutlineBaselines(
+  op: SyncMutationOp,
+  conflict: OutlineBatchConflict,
+): SyncMutationOp {
+  if (op.kind !== "outline.batch") return op;
+  const baseline = outlineBaselineFromNode(conflict.serverNode);
+  return {
+    ...op,
+    operations: op.operations.map((subOp) => {
+      if (subOp.op !== "update" && subOp.op !== "delete") return subOp;
+      if (subOp.nodeId !== conflict.nodeId) return subOp;
+      if (subOp.op === "update" && conflict.serverNode.deletedAt !== null) {
+        return { op: "delete" as const, nodeId: subOp.nodeId, ...baseline };
+      }
+      return { ...subOp, ...baseline };
+    }),
+  };
+}
 
 async function replaceConflictWithPendingMutation(
   tx: OutboxTxContext,
@@ -81,7 +130,11 @@ export async function resolveConflictKeepLocal(
           : detail.localContentMarkdown;
 
       let nextOp = target.op;
-      if (nextOp.kind === "document.update_content") {
+      const outlineConflict =
+        detail.outline && nextOp.kind === "outline.batch" ? detail.outline : null;
+      if (outlineConflict) {
+        nextOp = withRebasedOutlineBaselines(nextOp, outlineConflict);
+      } else if (nextOp.kind === "document.update_content") {
         const mergedRefs =
           followup && followup.op.kind === "document.update_content"
             ? [
@@ -151,13 +204,25 @@ export async function resolveConflictAcceptServer(
   }
 
   if (appliedDoc.detail) {
-    await applyConflictDocumentToReplicaAndSearch(
-      ctx,
-      appliedDoc.detail,
-      appliedDoc.detail.serverContentMarkdown,
-      false,
-      appliedDoc.nowIso,
-    );
+    if (appliedDoc.detail.outline) {
+      await applyConflictOutlineNodeToReplica(
+        ctx,
+        {
+          documentId: appliedDoc.detail.entityId,
+          nodeId: appliedDoc.detail.outline.nodeId,
+          serverNode: { ...appliedDoc.detail.outline.serverNode },
+        },
+        appliedDoc.nowIso,
+      );
+    } else {
+      await applyConflictDocumentToReplicaAndSearch(
+        ctx,
+        appliedDoc.detail,
+        appliedDoc.detail.serverContentMarkdown,
+        false,
+        appliedDoc.nowIso,
+      );
+    }
   }
 
   await ctx.refreshState();
@@ -180,17 +245,29 @@ export async function resolveConflictManualMerge(
       const followup = findPendingFollowupUpdate(all, target.mutationId, conflictDetail.entityId);
 
       const refs = extractReferencedAttachmentIds(mergedMarkdown);
-      const nextOp: SyncMutationOp =
-        target.op.kind === "document.update_content"
-          ? {
+      let nextOp: SyncMutationOp = target.op;
+      if (target.op.kind === "outline.batch" && conflictDetail.outline) {
+        nextOp = withRebasedOutlineBaselines(target.op, conflictDetail.outline);
+        if (nextOp.kind === "outline.batch") {
+          nextOp = {
+            ...nextOp,
+            operations: nextOp.operations.map((subOp) =>
+              subOp.op === "update" && subOp.nodeId === conflictDetail.outline?.nodeId
+                ? { ...subOp, contentMarkdown: mergedMarkdown }
+                : subOp,
+            ),
+          };
+        }
+      } else if (target.op.kind === "document.update_content") {
+        nextOp = {
               kind: "document.update_content",
               entityId: target.op.entityId,
               baseVersion: conflictDetail.serverVersion,
               contentMarkdown: mergedMarkdown,
               contentSha256: sha256Hex(mergedMarkdown),
               ...(refs.length > 0 ? { referencedAttachmentIds: refs } : {}),
-            }
-          : target.op;
+            };
+      }
 
       await replaceConflictWithPendingMutation(tx, all, target, followup, nextOp, nowIso);
       return conflictDetail;
@@ -199,13 +276,25 @@ export async function resolveConflictManualMerge(
   });
 
   if (resolved.detail) {
-    await applyConflictDocumentToReplicaAndSearch(
-      ctx,
-      resolved.detail,
-      mergedMarkdown,
-      true,
-      resolved.nowIso,
-    );
+    if (resolved.detail.outline) {
+      await applyConflictOutlineNodeToReplica(
+        ctx,
+        {
+          documentId: resolved.detail.entityId,
+          nodeId: resolved.detail.outline.nodeId,
+          serverNode: { ...resolved.detail.outline.serverNode },
+        },
+        resolved.nowIso,
+      );
+    } else {
+      await applyConflictDocumentToReplicaAndSearch(
+        ctx,
+        resolved.detail,
+        mergedMarkdown,
+        true,
+        resolved.nowIso,
+      );
+    }
   }
 
   await ctx.refreshState();

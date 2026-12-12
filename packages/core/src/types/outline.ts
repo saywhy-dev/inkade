@@ -46,6 +46,58 @@ export interface UpdateOutlineNodeResult {
   readonly node: OutlineNode;
 }
 
+export const OUTLINE_CONCURRENT_FIELDS = [
+  "contentMarkdown",
+  "noteMarkdown",
+  "checked",
+  "collapsed",
+  "embeddedEntity",
+  "mirrorOfNodeId",
+  "rolledOverToDocId",
+] as const;
+export type OutlineConcurrentField = (typeof OUTLINE_CONCURRENT_FIELDS)[number];
+
+/**
+ * Per-field values observed by the client immediately before its own edit. The server compares
+ * every provided field against the authoritative node inside the same transaction: a field may be
+ * written only when the server still matches the baseline (or already matches the new value).
+ */
+export const outlineNodeBaselineFieldsSchema = z.object({
+  contentMarkdown: z.string().max(OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH).optional(),
+  noteMarkdown: z.string().nullable().optional(),
+  checked: z.boolean().nullable().optional(),
+  collapsed: z.boolean().optional(),
+  embeddedEntity: entityRefSchema.nullable().optional(),
+  mirrorOfNodeId: z.string().trim().min(1).nullable().optional(),
+  rolledOverToDocId: documentIdSchema.nullable().optional(),
+});
+export type OutlineNodeBaselineFields = z.infer<typeof outlineNodeBaselineFieldsSchema>;
+
+const outlineBaselineEnvelope = {
+  baseFields: outlineNodeBaselineFieldsSchema.optional(),
+  baseUpdatedAt: z.string().optional(),
+  baseDeletedAt: z.string().nullable().optional(),
+};
+
+export interface OutlineBatchConflict {
+  readonly documentId: DocumentId;
+  readonly nodeId: OutlineNodeId;
+  readonly kind: "field_diverged" | "edit_after_delete" | "delete_after_edit";
+  readonly fields: readonly {
+    readonly field: OutlineConcurrentField | "deletedAt";
+    readonly baseValue: unknown;
+    readonly serverValue: unknown;
+    readonly localValue: unknown;
+  }[];
+  readonly baseVersion: number;
+  readonly serverVersion: number;
+  readonly serverUpdatedAt?: string | undefined;
+  readonly serverNode: OutlineNode;
+  readonly baseContentMarkdown: string;
+  readonly serverContentMarkdown: string;
+  readonly localContentMarkdown: string;
+}
+
 const batchOutlineNodeRefSchema = z.string().trim().min(1);
 export const outlineOrderKeySchema = z
   .string()
@@ -119,6 +171,7 @@ export const outlineBatchUpdateOpSchema = updateOutlineNodeInputSchema
     nodeId: outlineNodeIdSchema,
     documentId: documentIdSchema.optional(),
     mirrorOfNodeId: batchOutlineNodeRefSchema.nullable().optional(),
+    ...outlineBaselineEnvelope,
   });
 
 export const outlineBatchMoveOpSchema = moveOutlineNodeInputSchema
@@ -140,6 +193,7 @@ export const outlineBatchDeleteOpSchema = z.object({
   op: z.literal("delete"),
   nodeId: outlineNodeIdSchema,
   documentId: documentIdSchema.optional(),
+  ...outlineBaselineEnvelope,
 });
 
 export const outlineBatchOperationSchema = z.discriminatedUnion("op", [
