@@ -29,15 +29,22 @@ export function TaskCardTitle({
         )}
       >
         {taskKey ? (
-          <span className="mr-1.5 font-mono text-[11px] font-medium text-muted-foreground">
-            {taskKey}
-          </span>
+          <>
+            <span
+              className="mr-1.5 font-mono text-[11px] font-medium text-muted-foreground"
+              data-testid="task-card-key"
+            >
+              {taskKey}
+            </span>{" "}
+          </>
         ) : null}
-        {cleanMarkdownTitle ? (
-          <InkadeInlineMarkdown hideTags text={cleanMarkdownTitle} />
-        ) : (
-          cleanTitle
-        )}
+        <span className="min-w-0" data-testid="task-card-title-text">
+          {cleanMarkdownTitle ? (
+            <InkadeInlineMarkdown hideTags text={cleanMarkdownTitle} />
+          ) : (
+            cleanTitle
+          )}
+        </span>
       </p>
       {!singleLine && descriptionMarkdown ? (
         <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
