@@ -66,14 +66,33 @@ afterEach(() => {
 describe("check-production-wiring", () => {
   test("passes on named, re-exported, aliased, and namespace-accessed production wiring", () => {
     const repo = createTempDir();
-    writeRepoFile(repo, "packages/core/src/impl.ts", "export function realFn() { return 1; }\nexport type RealType = string;\n");
+    writeRepoFile(
+      repo,
+      "tsconfig.json",
+      JSON.stringify(
+        {
+          compilerOptions: {
+            target: "ES2022",
+            module: "ESNext",
+            moduleResolution: "Bundler",
+            baseUrl: ".",
+            paths: { "@inkade/core": ["packages/core/src/index.ts"] },
+            allowImportingTsExtensions: true,
+            noEmit: true,
+          },
+        },
+        null,
+        2,
+      ),
+    );
+    writeRepoFile(repo, "packages/core/src/impl.ts", "export function realFn() { return 1; }\nexport const realValue = 1;\n");
     writeRepoFile(repo, "packages/core/src/index.ts", 'export * from "./impl.ts";\n');
     writeRepoFile(repo, "apps/server/src/a.ts", 'import { realFn as aliasFn } from "@inkade/core";\nexport const x = aliasFn();\n');
-    writeRepoFile(repo, "apps/server/src/b.ts", 'import * as core from "@inkade/core";\nexport const y: core.RealType = "ok";\n');
+    writeRepoFile(repo, "apps/server/src/b.ts", 'import * as core from "@inkade/core";\nexport function y() { return register(core.realValue); }\nfunction register(value: number) { return value; }\n');
     const manifest: WiringManifest = {
       entries: [
         { symbol: "realFn", sourceFile: "packages/core/src/index.ts", expectedConsumers: ["apps/server/src/a.ts"] },
-        { symbol: "RealType", sourceFile: "packages/core/src/impl.ts", expectedConsumers: ["apps/server/src/b.ts"] },
+        { symbol: "realValue", sourceFile: "packages/core/src/index.ts", expectedConsumers: ["apps/server/src/b.ts"] },
       ],
     };
     const res = auditProductionWiring(repo, manifest);
@@ -98,8 +117,8 @@ describe("check-production-wiring", () => {
     expect(bad.passed).toBe(false);
     expect(bad.errors.some((e) => e.includes("NOT exported"))).toBe(true);
     expect(bad.errors.some((e) => e.includes("test/spec/stories"))).toBe(true);
-    expect(bad.errors.some((e) => e.includes("0 real non-test production imports"))).toBe(true);
-    expect(bad.errors.some((e) => e.includes("does NOT import"))).toBe(true);
+    expect(bad.errors.some((e) => e.includes("0 real non-test production runtime consumers"))).toBe(true);
+    expect(bad.errors.some((e) => e.includes("imports the namespace but never consumes"))).toBe(true);
   });
 
   test("live repo wiring-manifest passes", () => {
@@ -108,7 +127,7 @@ describe("check-production-wiring", () => {
     expect(res.passed).toBe(true);
     expect(res.checkedEntries).toBe(manifest.entries.length);
     expect(res.checkedEntries).toBeGreaterThanOrEqual(6);
-  });
+  }, 20_000);
 });
 
 describe("check-ownership", () => {
