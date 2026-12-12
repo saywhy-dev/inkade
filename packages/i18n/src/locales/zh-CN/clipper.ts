@@ -556,5 +556,38 @@ export const zhCNClipper = {
     readerCodeCopyBtn: "复制",
     readerCodeCopiedBtn: "已复制",
     readerWordsMeta: "{{count}} 字",
+
+    // Connection change single-writer gate (P0-02)
+    connectionChangeTitle: "切换连接前，需要处理旧连接的待同步剪藏",
+    connectionChangeDesc:
+      "旧连接下仍有 {{queue}} 条待同步记录和 {{drafts}} 份草稿。请先选择处置方式，设置不会在确认前保存。",
+    connectionChangePendingBadge: "{{count}} 条待同步",
+    connectionChangeDeadLetterBadge: "{{count}} 条死信",
+    connectionChangeDraftBadge: "{{count}} 份草稿",
+    connectionChangeIdentityHeading: "身份核对",
+    connectionChangeIdentitySame: "已验明同一主体与同一工作区，且新 Token 可写入，允许显式迁移。",
+    connectionChangeIdentityPrincipalMismatch: "新旧连接不是同一主体，禁止迁移。",
+    connectionChangeIdentityWorkspaceMismatch: "新旧连接不属于同一工作区，禁止迁移。",
+    connectionChangeIdentityReadOnly: "新 Token 没有写入权限，禁止迁移。",
+    connectionChangeIdentityUnverified: "离线或身份无法验明，禁止迁移；只能封存、导出、明确放弃或取消。",
+    connectionChangeArchiveHint:
+      "隔离封存会按原连接作用域保存这些剪藏；新连接看不到，也绝不会代发。只有恢复原连接或显式导出才能取回。",
+    connectionChangeDiscardNeedsBackup: "明确放弃前，请先导出可验证备份。",
+    connectionChangeBackupReady: "备份已导出；现在可以显式放弃旧连接的待同步剪藏。",
+    connectionChangeMigrateBtn: "迁移到新连接（已验明）",
+    connectionChangeArchiveBtn: "隔离封存并切换",
+    connectionChangeExportBtn: "导出备份",
+    connectionChangeDiscardBtn: "明确放弃并切换",
+    connectionChangeDiscardHolding: "松开取消…",
+    connectionChangeBusy: "正在安全切换…",
+    connectionChangeBackupExported: "已导出旧连接待同步剪藏的可验证备份",
+    connectionChangeArchived: "已隔离封存 {{count}} 项旧连接待同步内容",
+    connectionChangeMigrated: "已迁移 {{count}} 项待同步内容到新连接",
+    connectionChangeDiscarded: "已明确放弃 {{count}} 项旧连接待同步内容",
+    connectionChangeRestored: "已找回原连接封存的 {{queue}} 条待同步剪藏与 {{drafts}} 份草稿",
+    connectionChangeUnavailable:
+      "后台服务不可用，连接变更未保存；不会清除任何待同步剪藏。",
+    connectionChangeFailed: "连接变更失败：{{error}}",
+    connectionChangeRequiresDecision: "后台要求先处理旧连接的待同步剪藏。",
   },
 } as const;

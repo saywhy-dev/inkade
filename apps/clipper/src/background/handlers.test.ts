@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { saveClipperSettingsForTests as saveClipperSettings } from "../test-helpers/seed-connection.ts";
 import { asSpaceId } from "@inkade/core";
 import { initInkadeI18n, t } from "@inkade/i18n";
 import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
@@ -6,7 +7,6 @@ import {
   DEFAULT_CLIPPER_SETTINGS,
   loadClipperSettings,
   normalizeServerUrl,
-  saveClipperSettings,
 } from "../shared/storage/settings.ts";
 import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
 import { loadPendingPairingSession, savePendingPairingSession } from "../shared/storage/pairing.ts";
@@ -313,6 +313,8 @@ describe("@inkade/clipper background message handlers", () => {
       ok: true,
       tokenName: "Browser Clipper",
       spacesCount: 1,
+      affectedQueueCount: 0,
+      restoredQueueCount: 0,
     });
     expect(await loadPendingPairingSession()).toBeNull();
   });

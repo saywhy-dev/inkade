@@ -10,6 +10,10 @@ import {
   resolveClipperConnection,
   type ClipperConnectionInfo,
 } from "../../core/connection.ts";
+import type {
+  ClipperConnectionConflict,
+  ClipperConnectionDisposition,
+} from "../../core/connection-gate.ts";
 import { probeLocalInkadeServers } from "../../core/local-probe.ts";
 import { loadOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
 import { clearAllPopupDrafts } from "../../shared/storage/popup-draft.ts";
@@ -26,6 +30,11 @@ import {
 import type { ClipperSettings } from "../../shared/storage/types.ts";
 import { formatErrorMessage } from "../../shared/webext.ts";
 import { statusError, statusSuccess, type ClipperUiStatus } from "../shared/clipper-ui-helpers.ts";
+import {
+  CLIPPER_CONNECTION_GATE_UNAVAILABLE,
+  downloadClipperScopeBackup,
+  requestClipperConnectionChange,
+} from "../shared/connection-change.ts";
 import { useClipperThemeAndStorageSync } from "../shared/useSettingsSync.ts";
 import { syncAppearanceFromServer } from "../theme.ts";
 import {
@@ -68,6 +77,15 @@ export function useOptionsController() {
   const [testing, setTesting] = useState(false);
   const [probing, setProbing] = useState(false);
   const [syncingAppearance, setSyncingAppearance] = useState(false);
+  const [connectionConflict, setConnectionConflict] =
+    useState<ClipperConnectionConflict | null>(null);
+  const [connectionBusy, setConnectionBusy] = useState<ClipperConnectionDisposition | null>(null);
+  const [connectionBackupExported, setConnectionBackupExported] = useState(false);
+  const pendingConnectionRef = useRef<{
+    readonly serverUrl: string;
+    readonly webAppUrl: string;
+    readonly token: string;
+  } | null>(null);
   const lastToastIdRef = useRef<string | null>(null);
 
   const setStatus = useCallback((next: ClipperUiStatus | null) => {
@@ -203,20 +221,111 @@ export function useOptionsController() {
     }
   }, [setConnectionValue, setStatus, t]);
 
-  const saveConnectionSettings = useCallback(async () => {
-    const connValues = getConnectionValues();
-    const saved = await saveClipperSettings({
-      serverUrl: normalizeServerUrl(connValues.serverUrl),
-      webAppUrl: normalizeServerUrl(connValues.webAppUrl),
-      token: connValues.token.trim(),
-    });
-    resetConnectionForm({
-      serverUrl: saved.serverUrl,
-      webAppUrl: saved.webAppUrl,
-      token: saved.token,
-    });
-    setStatus(statusSuccess(t("clipper.settingsSavedToast")));
-  }, [getConnectionValues, resetConnectionForm, setStatus, t]);
+  const submitConnectionChange = useCallback(
+    async (disposition: ClipperConnectionDisposition) => {
+      const pending =
+        pendingConnectionRef.current ??
+        (() => {
+          const values = getConnectionValues();
+          return {
+            serverUrl: normalizeServerUrl(values.serverUrl),
+            webAppUrl: normalizeServerUrl(values.webAppUrl),
+            token: values.token.trim(),
+          };
+        })();
+      setConnectionBusy(disposition);
+      try {
+        const result = await requestClipperConnectionChange({ ...pending, disposition });
+        if (!result.ok) {
+          setStatus(
+            statusError(t("clipper.connectionChangeFailed", { error: result.error })),
+          );
+          return;
+        }
+        if (result.status === "conflict") {
+          pendingConnectionRef.current = pending;
+          setConnectionConflict(result.conflict);
+          setConnectionBackupExported(false);
+          return;
+        }
+        if (result.status === "export") {
+          pendingConnectionRef.current = pending;
+          downloadClipperScopeBackup(result.backup);
+          setConnectionConflict(result.conflict);
+          setConnectionBackupExported(true);
+          setStatus(statusSuccess(t("clipper.connectionChangeBackupExported")));
+          return;
+        }
+
+        // Applied (or a no-op): the background already wrote the settings atomically.
+        pendingConnectionRef.current = null;
+        setConnectionConflict(null);
+        setConnectionBackupExported(false);
+        await hydrateFromSettings(result.settings);
+        await refreshQueueItems();
+        if (result.restored && (result.restored.queue > 0 || result.restored.drafts > 0)) {
+          setStatus(
+            statusSuccess(
+              t("clipper.connectionChangeRestored", {
+                queue: result.restored.queue,
+                drafts: result.restored.drafts,
+              }),
+            ),
+          );
+          return;
+        }
+        if (result.status === "applied" && result.disposition === "archive" && result.affected) {
+          setStatus(
+            statusSuccess(t("clipper.connectionChangeArchived", { count: result.affected.total })),
+          );
+          return;
+        }
+        if (result.status === "applied" && result.disposition === "migrate" && result.affected) {
+          setStatus(
+            statusSuccess(t("clipper.connectionChangeMigrated", { count: result.affected.total })),
+          );
+          return;
+        }
+        if (result.status === "applied" && result.disposition === "discard" && result.affected) {
+          setStatus(
+            statusSuccess(t("clipper.connectionChangeDiscarded", { count: result.affected.total })),
+          );
+          return;
+        }
+        setStatus(statusSuccess(t("clipper.settingsSavedToast")));
+      } catch (error) {
+        const message =
+          error instanceof Error && error.message === CLIPPER_CONNECTION_GATE_UNAVAILABLE
+            ? t("clipper.connectionChangeUnavailable")
+            : t("clipper.connectionChangeFailed", {
+                error: formatErrorMessage(error, t("common.unknownError")),
+              });
+        setStatus(statusError(message));
+      } finally {
+        setConnectionBusy(null);
+      }
+    },
+    [getConnectionValues, hydrateFromSettings, refreshQueueItems, setStatus, t],
+  );
+
+  const handleConnectionDecision = useCallback(
+    (disposition: ClipperConnectionDisposition) => {
+      void submitConnectionChange(disposition);
+    },
+    [submitConnectionChange],
+  );
+
+  const handleConnectionDialogCancel = useCallback(() => {
+    if (connectionBusy) return;
+    pendingConnectionRef.current = null;
+    setConnectionConflict(null);
+    setConnectionBackupExported(false);
+  }, [connectionBusy]);
+
+  const handleConnectionSubmit = useMemo(
+    () => connectionForm.handleSubmit(() => submitConnectionChange("inspect")),
+    [connectionForm, submitConnectionChange],
+  );
 
   const saveAiSettings = useCallback(async () => {
     const aiValues = getAiValues();
@@ -238,11 +347,6 @@ export function useOptionsController() {
     });
     setStatus(statusSuccess(t("clipper.settingsSavedToast")));
   }, [getAiValues, resetAiForm, setStatus, t]);
-
-  const handleConnectionSubmit = useMemo(
-    () => connectionForm.handleSubmit(saveConnectionSettings),
-    [connectionForm, saveConnectionSettings],
-  );
 
   const handleAiSubmit = useMemo(
     () => aiForm.handleSubmit(saveAiSettings),
@@ -324,6 +428,11 @@ export function useOptionsController() {
       handleTestConnection,
       handleProbeLocalServer,
       handleConnectionSubmit,
+      handleConnectionDecision,
+      handleConnectionDialogCancel,
+      connectionConflict,
+      connectionBusy,
+      connectionBackupExported,
       handleAiSubmit,
       handleSyncAppearanceNow,
       handleClearTagCache,
@@ -346,6 +455,11 @@ export function useOptionsController() {
       handleTestConnection,
       handleProbeLocalServer,
       handleConnectionSubmit,
+      handleConnectionDecision,
+      handleConnectionDialogCancel,
+      connectionConflict,
+      connectionBusy,
+      connectionBackupExported,
       handleAiSubmit,
       handleSyncAppearanceNow,
       handleClearTagCache,

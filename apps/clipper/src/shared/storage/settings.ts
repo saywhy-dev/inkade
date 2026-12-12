@@ -30,15 +30,10 @@ import {
   getLocalOnlyArea,
   getSyncOrLocalArea,
   readStored,
+  removeStored,
   writeStored,
 } from "./area.ts";
-import { clearAllPopupDrafts } from "./popup-draft.ts";
-import {
-  computeClipperConnectionScopeKey,
-  isClipperConnectionConfigured,
-  purgeForeignScopeStoredOfflineQueue,
-} from "./scope.ts";
-import { clearCachedWorkspaceTags } from "./tag-cache.ts";
+import { resolveClipperConnectionScopeKey } from "./scope.ts";
 import type {
   ClipExtractionMode,
   ClipperAccentPreset,
@@ -375,16 +370,45 @@ export async function loadClipperSettings(): Promise<ClipperSettings> {
   return sanitizeSettings(raw ?? undefined, localSecrets);
 }
 
-export async function saveClipperSettings(
+/**
+ * Raised when a caller tries to change the `(serverUrl, token)` connection pair through the plain
+ * settings writer. Connection changes must flow through the background single-writer gate
+ * (`applyClipperConnectionChange`), which pre-flights, quarantines or migrates the previous
+ * scope's queued clips and drafts before anything is rewritten.
+ */
+export class ClipperConnectionGateRequiredError extends Error {
+  constructor() {
+    super("Connection changes must go through applyClipperConnectionChange (background gate)");
+    this.name = "ClipperConnectionGateRequiredError";
+  }
+}
+
+export class ClipperSettingsPersistError extends Error {
+  constructor(readonly reason: "quota_exceeded" | "storage_error") {
+    super(`Failed to persist clipper settings: ${reason}`);
+    this.name = "ClipperSettingsPersistError";
+  }
+}
+
+/** Merges a patch over the current settings without writing anything. */
+export async function mergeClipperSettings(
   next: Partial<ClipperSettings>,
 ): Promise<ClipperSettings> {
   const current = await loadClipperSettings();
   const mergedAi = next.aiProvider
     ? { ...current.aiProvider, ...next.aiProvider }
     : current.aiProvider;
-  const merged = sanitizeSettings({ ...current, ...next, aiProvider: mergedAi });
+  return sanitizeSettings({ ...current, ...next, aiProvider: mergedAi });
+}
 
-  // Secrets never leave local-only storage; the sync area receives a fully scrubbed settings copy.
+/**
+ * Persists a fully merged settings object. Secrets never leave local-only storage; the sync area
+ * receives a fully scrubbed copy. A failed secret write rolls the sync half back so an interrupted
+ * save cannot leave a mixed `(serverUrl, token)` pair behind.
+ */
+export async function persistClipperSettings(merged: ClipperSettings): Promise<void> {
+  const syncArea = getSyncOrLocalArea();
+  const localArea = getLocalOnlyArea();
   const syncSafeSettings: ClipperSettings = {
     ...merged,
     token: "",
@@ -393,9 +417,17 @@ export async function saveClipperSettings(
       apiKey: "",
     },
   };
-  await writeStored(getSyncOrLocalArea(), CLIPPER_STORAGE_KEY, syncSafeSettings);
-  await writeStored(
-    getLocalOnlyArea(),
+  const previousSync = await readStored<Record<string, unknown>>(
+    syncArea,
+    CLIPPER_STORAGE_KEY,
+    asRecord,
+  );
+
+  const syncError = await writeStored(syncArea, CLIPPER_STORAGE_KEY, syncSafeSettings);
+  if (syncError !== null) throw new ClipperSettingsPersistError(syncError);
+
+  const secretError = await writeStored(
+    localArea,
     CLIPPER_LOCAL_SECRETS_KEY,
     {
       token: merged.token,
@@ -403,19 +435,30 @@ export async function saveClipperSettings(
     },
     { mirrorToLocalStorage: false },
   );
+  if (secretError !== null) {
+    if (previousSync) {
+      await writeStored(syncArea, CLIPPER_STORAGE_KEY, previousSync);
+    } else {
+      await removeStored(syncArea, CLIPPER_STORAGE_KEY);
+    }
+    throw new ClipperSettingsPersistError(secretError);
+  }
+}
 
-  // Re-pairing to a different server or principal token must never carry over the previous
-  // principal's queued writes, workspace tag cache, or in-progress popup/ADE drafts.
-  const prevConfigured = isClipperConnectionConfigured(current.serverUrl, current.token);
-  const prevScope = computeClipperConnectionScopeKey(current.serverUrl, current.token);
-  const nextScope = computeClipperConnectionScopeKey(merged.serverUrl, merged.token);
-  if (prevConfigured && prevScope !== nextScope) {
-    await Promise.all([
-      purgeForeignScopeStoredOfflineQueue(nextScope),
-      clearCachedWorkspaceTags(),
-      clearAllPopupDrafts(),
-    ]);
+export async function saveClipperSettings(
+  next: Partial<ClipperSettings>,
+): Promise<ClipperSettings> {
+  const merged = await mergeClipperSettings(next);
+
+  // A changed connection pair must never be written here: the background gate owns the
+  // pre-flight/quarantine/migrate decision for the previous scope's queued clips and drafts.
+  if (next.serverUrl !== undefined || next.token !== undefined) {
+    const current = await loadClipperSettings();
+    const previousScope = resolveClipperConnectionScopeKey(current.serverUrl, current.token);
+    const nextScope = resolveClipperConnectionScopeKey(merged.serverUrl, merged.token);
+    if (previousScope !== nextScope) throw new ClipperConnectionGateRequiredError();
   }
 
+  await persistClipperSettings(merged);
   return merged;
 }

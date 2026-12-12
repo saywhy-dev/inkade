@@ -4,6 +4,7 @@ import {
   lookupClipState,
   resolveClipperConnection,
 } from "../../core/connection.ts";
+import { applyClipperConnectionChange } from "../../core/connection-gate.ts";
 import { stripSensitiveUrlQuery } from "../../core/lookup-url.ts";
 import {
   CLIPPER_MESSAGES,
@@ -19,8 +20,9 @@ import {
   loadClipperSettings,
   normalizeServerUrl,
   resolveWebAppDocUrl,
-  saveClipperSettings,
 } from "../../shared/storage/settings.ts";
+import { computeClipperConnectionScopeKey } from "../../shared/storage/scope.ts";
+import { saveCachedClipperIdentity } from "../../shared/storage/identity.ts";
 import {
   formatErrorMessage,
   getWebExt,
@@ -235,11 +237,36 @@ export function handleCompletePairingMessage(
 
       const client = createClipperSdkClient({ serverUrl: cleanServer, token: cleanToken });
       const conn = await resolveClipperConnection(client);
-      await saveClipperSettings({
+      // Pairing is an explicit re-connection initiated from the web app. It must never silently
+      // discard the previous connection's unsent clips: the gate seals them in their own scope
+      // (recoverable by re-pairing that exact connection) unless nothing is pending.
+      const change = await applyClipperConnectionChange({
         serverUrl: cleanServer,
         webAppUrl: cleanWeb,
         token: cleanToken,
-        defaultSpaceId: settings.defaultSpaceId || conn.defaultSpaceId,
+        settingsPatch: { defaultSpaceId: settings.defaultSpaceId || conn.defaultSpaceId },
+        disposition: "archive",
+      });
+      if (!change.ok) {
+        sendResponse({
+          ok: false,
+          error: t("clipper.connectionChangeFailed", { error: change.error }),
+        });
+        return;
+      }
+      if (change.status !== "applied" && change.status !== "unchanged") {
+        sendResponse({ ok: false, error: t("clipper.connectionChangeRequiresDecision") });
+        return;
+      }
+      await saveCachedClipperIdentity({
+        scopeKey: computeClipperConnectionScopeKey(cleanServer, cleanToken),
+        serverUrl: cleanServer,
+        workspaceId: conn.workspaceId,
+        userId: conn.userId,
+        principalKind: conn.principalKind,
+        tokenId: conn.tokenId,
+        permission: conn.scopeSummary.permission,
+        verifiedAt: new Date().toISOString(),
       });
       await clearPendingPairingSession();
       broadcastClipperStateChanged({ reason: "pairing-completed" });
@@ -247,6 +274,9 @@ export function handleCompletePairingMessage(
         ok: true,
         tokenName: conn.tokenName,
         spacesCount: conn.visibleSpaces.length,
+        affectedQueueCount:
+          change.status === "applied" ? (change.affected?.total ?? 0) : 0,
+        restoredQueueCount: change.restored?.queue ?? 0,
       });
     } catch (err) {
       sendResponse({

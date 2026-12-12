@@ -21,6 +21,7 @@ import { normalizeServerUrl } from "../shared/storage/settings.ts";
 import { OptionsAiSection } from "./options/OptionsAiSection.tsx";
 import { OptionsAppearanceSection } from "./options/OptionsAppearanceSection.tsx";
 import { OptionsCaptureSection } from "./options/OptionsCaptureSection.tsx";
+import { ConnectionChangeDialog } from "./options/ConnectionChangeDialog.tsx";
 import { OptionsConnectionSection } from "./options/OptionsConnectionSection.tsx";
 import { OptionsSitesSection } from "./options/OptionsSitesSection.tsx";
 import { OptionsSystemSection } from "./options/OptionsSystemSection.tsx";
@@ -398,6 +399,15 @@ function OptionsView() {
             </ScrollArea>
           </main>
         </div>
+
+        <ConnectionChangeDialog
+          backupExported={controller.connectionBackupExported}
+          busy={controller.connectionBusy}
+          conflict={controller.connectionConflict}
+          onCancel={controller.handleConnectionDialogCancel}
+          onDecide={controller.handleConnectionDecision}
+          open={controller.connectionConflict !== null}
+        />
       </ToastProvider>
     </InkadeAppearanceBoundary>
   );

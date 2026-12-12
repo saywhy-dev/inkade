@@ -181,6 +181,96 @@ export async function clearAllPopupDrafts(): Promise<void> {
   ]);
 }
 
+export interface PopupDraftSnapshotEntry {
+  readonly key: string;
+  readonly draft: PopupDraft;
+}
+
+export interface AdeDraftSnapshotEntry {
+  readonly key: string;
+  readonly prompt: string;
+  readonly savedAt: number;
+}
+
+/**
+ * Reads every live popup draft as a plain, serializable snapshot so a connection change can seal
+ * them in the per-scope quarantine slot instead of destroying them.
+ */
+export async function snapshotPopupDrafts(
+  nowMs: number = Date.now(),
+): Promise<PopupDraftSnapshotEntry[]> {
+  return withPopupDraftLock(async () => {
+    const envelope = await readStored(
+      getSessionOrLocalArea(),
+      CLIPPER_POPUP_DRAFT_KEY,
+      (raw) => parseEnvelope(raw, nowMs),
+    );
+    if (!envelope) return [];
+    return Object.entries(envelope.entries).map(([key, draft]) => ({ key, draft }));
+  });
+}
+
+/**
+ * Atomically replaces the live popup draft set (used when restoring a sealed slot). Discard
+ * generations are bumped first so an in-flight save from the previous scope cannot resurrect.
+ */
+export async function replacePopupDrafts(
+  entries: readonly PopupDraftSnapshotEntry[],
+  nowMs: number = Date.now(),
+): Promise<void> {
+  for (const key of [...draftDiscardGenerations.keys()]) bumpDraftDiscardGeneration(key);
+  await withPopupDraftLock(async () => {
+    const area = getSessionOrLocalArea();
+    if (entries.length === 0) {
+      await removeStored(area, CLIPPER_POPUP_DRAFT_KEY);
+      return;
+    }
+    const nextEntries: Record<string, PopupDraft> = {};
+    for (const { key, draft } of entries) {
+      if (nowMs - draft.savedAt > POPUP_DRAFT_TTL_MS) continue;
+      nextEntries[key] = draft;
+    }
+    if (Object.keys(nextEntries).length === 0) {
+      await removeStored(area, CLIPPER_POPUP_DRAFT_KEY);
+      return;
+    }
+    await writeStored(area, CLIPPER_POPUP_DRAFT_KEY, { entries: pruneLru(nextEntries) });
+  });
+}
+
+export async function snapshotAdeDrafts(
+  nowMs: number = Date.now(),
+): Promise<AdeDraftSnapshotEntry[]> {
+  const envelope = await readStored(
+    getSessionOrLocalArea(),
+    CLIPPER_ADE_DRAFT_KEY,
+    (raw) => parseAdeEnvelope(raw, nowMs),
+  );
+  if (!envelope) return [];
+  return Object.entries(envelope.entries).map(([key, entry]) => ({
+    key,
+    prompt: entry.prompt,
+    savedAt: entry.savedAt,
+  }));
+}
+
+export async function replaceAdeDrafts(
+  entries: readonly AdeDraftSnapshotEntry[],
+  nowMs: number = Date.now(),
+): Promise<void> {
+  const area = getSessionOrLocalArea();
+  const next: Record<string, AdeDraftEntry> = {};
+  for (const entry of entries) {
+    if (nowMs - entry.savedAt > POPUP_DRAFT_TTL_MS) continue;
+    next[entry.key] = { prompt: entry.prompt, savedAt: entry.savedAt };
+  }
+  if (Object.keys(next).length === 0) {
+    await removeStored(area, CLIPPER_ADE_DRAFT_KEY);
+    return;
+  }
+  await writeStored(area, CLIPPER_ADE_DRAFT_KEY, { entries: pruneLru(next) });
+}
+
 function parseAdeEnvelope(raw: unknown, nowMs: number): AdeDraftEnvelope {
   const entries: Record<string, AdeDraftEntry> = {};
   if (!raw || typeof raw !== "object") return { entries };

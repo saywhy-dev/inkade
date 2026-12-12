@@ -1,4 +1,5 @@
 import { installImageRefererRules } from "../core/dnr-rules.ts";
+import { reconcileClipperScopeState } from "../core/connection-gate.ts";
 import { CLIPPER_STORAGE_KEY } from "../shared/storage/area.ts";
 import { getWebExt, isRestrictedTabUrl } from "../shared/webext.ts";
 import { registerCommandListener } from "./commands.ts";
@@ -20,6 +21,19 @@ function clearSpaRouteTimer(tabId: number): void {
   }
 }
 
+/**
+ * Worker start / extension reload maintenance: heal a half-finished connection change first
+ * (restore the active scope's sealed slot, seal foreign leftovers), then flush the active queue.
+ */
+async function runBackgroundMaintenance(): Promise<void> {
+  try {
+    await reconcileClipperScopeState();
+  } catch {
+    // intentional-fallback: a failed reconcile must not stop queue flushing; the next boot retries.
+  }
+  await tryFlushOfflineQueue();
+}
+
 function bootstrapBackground(): void {
   const ext = getWebExt();
   if (!ext) return;
@@ -27,13 +41,13 @@ function bootstrapBackground(): void {
   ext.runtime?.onInstalled?.addListener(() => {
     void registerContextMenus();
     void installImageRefererRules();
-    void tryFlushOfflineQueue();
+    void runBackgroundMaintenance();
   });
 
   ext.runtime?.onStartup?.addListener(() => {
     void registerContextMenus();
     void installImageRefererRules();
-    void tryFlushOfflineQueue();
+    void runBackgroundMaintenance();
   });
 
   ext.storage?.onChanged?.addListener((changes, areaName) => {
@@ -72,6 +86,10 @@ function bootstrapBackground(): void {
       sendResponse,
     ),
   );
+
+  // Every worker wake re-checks the scope boundary so a reload can never surface (or deliver)
+  // another identity's sealed queue.
+  void runBackgroundMaintenance();
 }
 
 bootstrapBackground();

@@ -21,6 +21,9 @@ export interface ClipperConnectionInfo {
   readonly scopeSummary: ScopeEffectiveSummary;
   readonly visibleSpaces: readonly Space[];
   readonly defaultSpaceId: SpaceId | "";
+  readonly workspaceId: string;
+  readonly userId: string | null;
+  readonly tokenId: string | null;
 }
 
 export function createClipperSdkClient(config: {
@@ -52,6 +55,9 @@ export async function resolveClipperConnection(
     scopeSummary: whoami.effectiveSummary,
     visibleSpaces,
     defaultSpaceId: inbox?.id ?? "",
+    workspaceId: whoami.workspaceId,
+    userId: whoami.userId,
+    tokenId: whoami.tokenId,
   };
 }
 

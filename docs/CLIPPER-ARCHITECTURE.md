@@ -153,6 +153,18 @@ sequenceDiagram
 3. **离线队列与自动恢复**：
    - 断网或服务端暂时不可用时，所有剪藏、高亮、Daily 追加与 ADE 派发操作自动持久化入 `storage.local` 离线队列并更新 Badge 待同步计数，恢复后 FIFO 自动补偿提交。
 
+### 3.6 连接变更后台单写者闸门（P0-02）
+
+连接 `(serverUrl, token)` 是离线队列、草稿与标签缓存的作用域边界。旧实现由 Options UI 直接写设置再清扫不同 scope 的队列/草稿：只换 Token 就会静默清空未同步剪藏，且从未验证新旧身份。现在所有连接变更必须走 Background 单写者：
+
+- **唯一入口**：UI 发送 `INKADE_CHANGE_CONNECTION`（`apps/clipper/src/ui/shared/connection-change.ts`），后台 `handlers/connection.ts` 调用 `core/connection-gate.ts` 的 `applyClipperConnectionChange()`；该 Promise 链互斥锁串行化「设置 + 封存槽 + 队列」的全部读改写。UI 侧 `saveClipperSettings()` 遇到作用域变化直接抛 `ClipperConnectionGateRequiredError`，不得绕过。
+- **无确认默认阻断**：预检发现旧 scope 有待同步队列/草稿/死信时返回结构化 `conflict`（条数、身份核对、可用动作）；一字节都不写。
+- **五种处置**：`migrate`（仅当 `whoami` 同时验明同一 `userId`/`actor`、同一 `workspaceId` 且新 Token 具备 `append` 以上权限；离线或身份不一致一律拒绝）、`archive`（默认，按原 scope 封存到 `CLIPPER_SCOPE_QUARANTINE_KEY`，新连接不可见也绝不代发）、`export`（生成带 SHA-256 的可验证 JSON 备份，导出后才解锁显式 `discard`）、`discard`、`cancel`。
+- **中断原子性**：封存槽先写、再移除活动队列、最后写设置；设置双区写入失败会回滚 sync 半边。任何中断后，后台启动或下一次闸门调用执行 `reconcileClipperScopeState()`：恢复当前 scope 的封存槽并把外来 scope 的队列重新封存。恢复原连接即可完整找回原剪藏；扩展重载后封存槽仍在 `storage.local`。
+- **身份缓存**：`CLIPPER_VERIFIED_IDENTITY_KEY` 只记录非密钥的 scope 指纹 + `whoami` 身份，供离线时用「旧连接缓存身份 + 新连接实测身份」核对；无法核对时禁止迁移。
+
+**供 P2-23 队列快照投影复用的接口**：`INKADE_OFFLINE_QUEUE_SNAPSHOT` → `readClipperQueueSnapshot()`，在同一后台单写者锁内返回 `{ scopeKey, items, counts: { pending, retryWait, deadLetter, evicted, total } }`，只包含当前连接 scope 可见的队列项（外来 scope 与封存项不会出现）。队列本身的写入继续由 `INKADE_ENQUEUE_OFFLINE_ACTION` / `INKADE_FLUSH_OFFLINE_QUEUE` 与 `withOfflineQueueLock` 负责；投影层不要自行读 `CLIPPER_OFFLINE_QUEUE_KEY`。
+
 ---
 
 ## 四、目录结构规划

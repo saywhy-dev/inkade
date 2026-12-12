@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { saveClipperSettingsForTests as saveClipperSettings } from "../test-helpers/seed-connection.ts";
 import { asSpaceId, type SyncPushRequest } from "@inkade/core";
 import { initInkadeI18n } from "@inkade/i18n";
 import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
-import { saveClipperSettings } from "../shared/storage/settings.ts";
+
 import {
   createDeferredResponse,
   jsonResponse,

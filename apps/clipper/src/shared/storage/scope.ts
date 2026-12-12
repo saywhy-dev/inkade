@@ -2,13 +2,10 @@ import { DEFAULT_SERVER_URL, sha256Hex } from "@inkade/core/clipper-lite";
 import {
   asRecord,
   CLIPPER_LOCAL_SECRETS_KEY,
-  CLIPPER_OFFLINE_QUEUE_KEY,
   CLIPPER_STORAGE_KEY,
   getLocalOnlyArea,
   getSyncOrLocalArea,
   readStored,
-  removeStored,
-  writeStored,
 } from "./area.ts";
 
 function normalizeClipperScopeServerUrl(raw: string): string {
@@ -33,6 +30,12 @@ function normalizeClipperScopeServerUrl(raw: string): string {
 const NORMALIZED_DEFAULT_SERVER_URL = normalizeClipperScopeServerUrl(DEFAULT_SERVER_URL);
 
 /**
+ * Synthetic scope key for artifacts captured while no connection was configured. It gives the
+ * single-writer gate a quarantine slot that can never collide with a real `(serverUrl, token)`.
+ */
+export const CLIPPER_UNCONFIGURED_SCOPE_KEY = "inkade-unconfigured";
+
+/**
  * Computes a deterministic, non-secret fingerprint binding Clipper local state (offline queue,
  * cached tags, drafts) to one `(serverUrl, token)` principal pair.
  */
@@ -47,6 +50,18 @@ export function isClipperConnectionConfigured(serverUrl: string, token: string):
   if (token.trim().length > 0) return true;
   const normalizedUrl = normalizeClipperScopeServerUrl(serverUrl);
   return normalizedUrl.length > 0 && normalizedUrl !== NORMALIZED_DEFAULT_SERVER_URL;
+}
+
+/**
+ * Resolves the scope fingerprint of an explicit connection pair, or `null` while the extension has
+ * not been paired to a non-default server or principal token yet.
+ */
+export function resolveClipperConnectionScopeKey(
+  serverUrl: string,
+  token: string,
+): string | null {
+  if (!isClipperConnectionConfigured(serverUrl, token)) return null;
+  return computeClipperConnectionScopeKey(serverUrl, token);
 }
 
 /**
@@ -75,34 +90,5 @@ export async function loadActiveClipperScopeKey(): Promise<string | null> {
       : typeof localSecrets?.token === "string"
         ? localSecrets.token.trim()
         : "";
-  if (!isClipperConnectionConfigured(rawServerUrl, rawToken)) {
-    return null;
-  }
-  return computeClipperConnectionScopeKey(rawServerUrl, rawToken);
-}
-
-/**
- * Drops queued offline actions in `CLIPPER_OFFLINE_QUEUE_KEY` that do not belong to `allowedScope`
- * without importing `core/offline-action-registry.ts` so injected `content-page-ui.js` stays lean.
- */
-export async function purgeForeignScopeStoredOfflineQueue(allowedScope: string): Promise<number> {
-  const area = getLocalOnlyArea();
-  const existing = await readStored<unknown[]>(area, CLIPPER_OFFLINE_QUEUE_KEY, (raw) =>
-    Array.isArray(raw) ? raw : null,
-  );
-  if (!existing || existing.length === 0) return 0;
-  const kept = existing.filter(
-    (item) =>
-      typeof item === "object" &&
-      item !== null &&
-      "targetScope" in item &&
-      (item as { readonly targetScope?: unknown }).targetScope === allowedScope,
-  );
-  if (kept.length === existing.length) return 0;
-  if (kept.length === 0) {
-    await removeStored(area, CLIPPER_OFFLINE_QUEUE_KEY);
-  } else {
-    await writeStored(area, CLIPPER_OFFLINE_QUEUE_KEY, kept);
-  }
-  return existing.length - kept.length;
+  return resolveClipperConnectionScopeKey(rawServerUrl, rawToken);
 }

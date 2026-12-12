@@ -1,5 +1,6 @@
 import type { ExtractedArticle, ExtractedHighlightAnchor } from "@inkade/clipper-core/extractor";
 import type { OfflineEnqueueRequest } from "../core/offline-queue/types.ts";
+import type { ClipperConnectionDisposition } from "../core/connection-gate.ts";
 import type { ClipperTemplateBehavior, CommentColor } from "@inkade/core/clipper-lite";
 import type { ClipExtractionMode } from "./storage/types.ts";
 
@@ -25,6 +26,8 @@ export const CLIPPER_MESSAGES = {
   uiDispatchAde: "INKADE_UI_DISPATCH_ADE",
   flushOfflineQueue: "INKADE_FLUSH_OFFLINE_QUEUE",
   enqueueOfflineAction: "INKADE_ENQUEUE_OFFLINE_ACTION",
+  offlineQueueSnapshot: "INKADE_OFFLINE_QUEUE_SNAPSHOT",
+  connectionChange: "INKADE_CHANGE_CONNECTION",
   showToast: "INKADE_SHOW_TOAST",
   renderHighlights: "INKADE_RENDER_HIGHLIGHTS",
   scrollToHighlight: "INKADE_SCROLL_TO_HIGHLIGHT",
@@ -153,7 +156,15 @@ export type ClipperBackgroundMessage =
       readonly prompt?: string | undefined;
     }
   | { readonly type: typeof CLIPPER_MESSAGES.flushOfflineQueue }
-  | ({ readonly type: typeof CLIPPER_MESSAGES.enqueueOfflineAction } & OfflineEnqueueRequest);
+  | ({ readonly type: typeof CLIPPER_MESSAGES.enqueueOfflineAction } & OfflineEnqueueRequest)
+  | { readonly type: typeof CLIPPER_MESSAGES.offlineQueueSnapshot }
+  | {
+      readonly type: typeof CLIPPER_MESSAGES.connectionChange;
+      readonly serverUrl: string;
+      readonly webAppUrl?: string | undefined;
+      readonly token: string;
+      readonly disposition?: ClipperConnectionDisposition | undefined;
+    };
 
 export type ClipperBackgroundMessageType = ClipperBackgroundMessage["type"];
 

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { saveClipperSettingsForTests as saveClipperSettings } from "../test-helpers/seed-connection.ts";
 import {
   asDocumentId,
   asSpaceId,
@@ -29,9 +30,11 @@ import {
   EXTENSION_COMMAND_SPECS,
 } from "../shared/extension-manifest-meta.ts";
 import { loadOfflineQueueItems, saveOfflineQueueItems } from "../shared/storage/offline-queue.ts";
+import { computeClipperConnectionScopeKey } from "../shared/storage/scope.ts";
 import { loadPopupDraft, savePopupDraft } from "../shared/storage/popup-draft.ts";
-import { saveClipperSettings } from "../shared/storage/settings.ts";
+
 import { loadCachedWorkspaceTags, saveCachedWorkspaceTags } from "../shared/storage/tag-cache.ts";
+import { loadQuarantineRegistry } from "./scope-quarantine.ts";
 import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/mock-webext.ts";
 import { buildAntiHotlinkDnrRules } from "./dnr-rules.ts";
 import {
@@ -1076,7 +1079,17 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
     expect(await loadOfflineQueueItems()).toHaveLength(1);
 
     await saveClipperSettings({ token: "ink_alice_clipper_token" });
-    expect(await loadOfflineQueueItems()).toEqual([]);
+    // The gate seals Bob's unsent clip instead of deleting it, and reconnecting the original
+    // Alice scope restores her sealed clip verbatim.
+    const restored = await loadOfflineQueueItems();
+    expect(restored.map((item) => item.label)).toEqual(["Alice Confidential Deal"]);
+    expect(await loadPopupDraft(sample.url)).not.toBeNull();
+    const registry = await loadQuarantineRegistry();
+    const bobScope = computeClipperConnectionScopeKey(
+      "http://127.0.0.1:4101",
+      "ink_bob_clipper_token",
+    );
+    expect(registry.slots[bobScope]?.queue.map((item) => item.label)).toEqual(["Bob Secret"]);
   });
 });
 
