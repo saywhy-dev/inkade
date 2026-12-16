@@ -12,7 +12,7 @@
  *   bun run capture:showcase -- --list
  */
 
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -28,7 +28,6 @@ import {
 } from "./lib/showcase-composites.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
-const SHOWCASE_DIR = join(REPO_ROOT, "docs/assets/showcase");
 const WEB_DIST_DIR = join(REPO_ROOT, "apps/web/dist");
 
 const ALL_SHOTS = [
@@ -59,6 +58,49 @@ const SHOT_FILES: Readonly<Record<ShotId, string>> = {
   "icon-packs": "icon-packs-showcase.png",
 };
 
+type CaptureLocale = "en-US" | "zh-CN";
+
+interface ShowcaseCaptureCopy {
+  readonly locale: CaptureLocale;
+  readonly heroTitle: string;
+  readonly architectureSpaceName: string;
+  readonly claudeThreadTitle: string;
+  readonly codexThreadTitle: string;
+  readonly dailyHeading: string;
+  readonly taskTitle: string;
+  readonly syncDocTitle: string;
+  readonly relatedLabel: RegExp;
+}
+
+interface RawShowcaseManifest {
+  readonly heroTitle?: string;
+  readonly subSpaces?: ReadonlyArray<{ readonly key: string; readonly name: string }>;
+  readonly heroBindings?: ReadonlyArray<{ readonly adeKind: string; readonly title: string }>;
+  readonly dailySections?: ReadonlyArray<{ readonly heading: string }>;
+  readonly kanbanTasks?: ReadonlyArray<{ readonly title: string }>;
+  readonly documents?: ReadonlyArray<{ readonly key: string; readonly title: string }>;
+}
+
+function loadShowcaseCaptureCopy(locale: CaptureLocale): ShowcaseCaptureCopy {
+  const manifestPath = locale === "zh-CN"
+    ? join(REPO_ROOT, "scripts/fixtures/showcase/zh-CN/showcase-manifest.json")
+    : join(REPO_ROOT, "scripts/fixtures/showcase/showcase-manifest.json");
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as RawShowcaseManifest;
+  const claude = manifest.heroBindings?.find((b) => b.adeKind === "claude-code")?.title ?? "Claude Code · Scope Pushdown & CSP Audit";
+  const codex = manifest.heroBindings?.find((b) => b.adeKind === "codex")?.title ?? "Codex · Interactive Sandbox Benchmark";
+  return {
+    locale,
+    heroTitle: manifest.heroTitle ?? "Dual-Origin Agent Workspace Architecture",
+    architectureSpaceName: manifest.subSpaces?.find((s) => s.key === "rfcs")?.name ?? "Architecture RFCs",
+    claudeThreadTitle: claude,
+    codexThreadTitle: codex,
+    dailyHeading: manifest.dailySections?.[0]?.heading ?? "**Engineering Focus & Agent Dispatches**",
+    taskTitle: (manifest.kanbanTasks?.[2]?.title ?? "Configure wildcard TLS route").replace(/\s+#\S+$/u, ""),
+    syncDocTitle: manifest.documents?.find((d) => d.key === "syncDoc")?.title ?? "Local-First Offline Sync & OOXML Interop",
+    relatedLabel: locale === "zh-CN" ? /相关/u : /Related/i,
+  };
+}
+
 function parseRequestedShots(rawOnly: string | undefined): ShotId[] {
   if (!rawOnly || rawOnly.trim() === "" || rawOnly.trim() === "all") {
     return [...ALL_SHOTS];
@@ -84,6 +126,7 @@ async function captureHeroVariant(
   heroDocId: string,
   variant: "light" | "dark",
   outPath: string,
+  copy: ShowcaseCaptureCopy,
 ): Promise<void> {
   const { ctx, page, errors } = await openShowcaseContext(browser, {
     skin: "inkade",
@@ -97,18 +140,18 @@ async function captureHeroVariant(
     width: 1480,
     height: 925,
     deviceScaleFactor: 2,
-    language: "en-US",
+    language: copy.locale,
   });
 
   await page.goto(`${baseUrl}/docs/${heroDocId}`, { waitUntil: "domcontentloaded" });
   await waitSkinAndIconsReady(page, "inkade", "solar-linear");
-  await page.getByText("Dual-Origin Agent Workspace Architecture").first().waitFor({ state: "visible", timeout: 15000 });
+  await page.getByText(copy.heroTitle).first().waitFor({ state: "visible", timeout: 15000 });
   await expandSidebarSpacesAndCollapseEmptySavedViews(page);
-  await page.getByText("Architecture RFCs").first().waitFor({ state: "visible", timeout: 8000 });
+  await page.getByText(copy.architectureSpaceName).first().waitFor({ state: "visible", timeout: 8000 });
 
   const inspector = page.locator('[data-slot="app-inspector"]');
   if ((await inspector.count()) === 0 || !(await inspector.isVisible())) {
-    const toggleBtn = page.locator('header button[aria-label*="Inspector"], header button[aria-label*="inspector"]').first();
+    const toggleBtn = page.locator('header button[aria-label*="Inspector"], header button[aria-label*="inspector"], header button[aria-label*="检查器"]').first();
     await toggleBtn.waitFor({ state: "visible", timeout: 10000 });
     await toggleBtn.click();
     await inspector.waitFor({ state: "visible", timeout: 10000 });
@@ -120,14 +163,14 @@ async function captureHeroVariant(
 
   const threadsSection = page.locator('[data-inspector-section="threads"]');
   await threadsSection.waitFor({ state: "visible", timeout: 10000 });
-  await threadsSection.getByText("Claude Code · Scope Pushdown & CSP Audit").first().waitFor({ state: "visible", timeout: 10000 });
-  await threadsSection.getByText("Codex · Interactive Sandbox Benchmark").first().waitFor({ state: "visible", timeout: 10000 });
+  await threadsSection.getByText(copy.claudeThreadTitle).first().waitFor({ state: "visible", timeout: 10000 });
+  await threadsSection.getByText(copy.codexThreadTitle).first().waitFor({ state: "visible", timeout: 10000 });
 
   const frame = page.frameLocator('iframe[src*="sandbox"]').first();
   await frame.locator("#cookieBadge").waitFor({ state: "visible", timeout: 15000 });
   await frame.locator("#agentsVal").waitFor({ state: "visible", timeout: 10000 });
   // Wait briefly for bottom Related status badge to settle so Light & Dark stay visually consistent
-  await page.getByText(/Related/i).first().waitFor({ state: "visible", timeout: 5000 }).catch(() => undefined);
+  await page.getByText(copy.relatedLabel).first().waitFor({ state: "visible", timeout: 5000 }).catch(() => undefined);
 
   await settlePageVisuals(page, 500);
   await page.screenshot({ path: outPath, fullPage: false });
@@ -137,7 +180,7 @@ async function captureHeroVariant(
   await ctx.close();
 }
 
-async function captureDailyShot(browser: Browser, baseUrl: string, outPath: string): Promise<void> {
+async function captureDailyShot(browser: Browser, baseUrl: string, outPath: string, copy: ShowcaseCaptureCopy): Promise<void> {
   const { ctx, page } = await openShowcaseContext(browser, {
     skin: "inkade",
     iconPack: "auto",
@@ -148,26 +191,26 @@ async function captureDailyShot(browser: Browser, baseUrl: string, outPath: stri
     inspectorWidth: 328,
     width: 1480,
     height: 925,
-    language: "en-US",
+    language: copy.locale,
   });
   await page.goto(`${baseUrl}/daily`, { waitUntil: "domcontentloaded" });
   await waitSkinAndIconsReady(page, "inkade", "solar-linear");
-  await page.getByText("Engineering Focus & Agent Dispatches").first().waitFor({ state: "visible", timeout: 15000 });
+  await page.getByText(copy.dailyHeading.replaceAll("**", "")).first().waitFor({ state: "visible", timeout: 15000 });
   await expandSidebarSpacesAndCollapseEmptySavedViews(page);
 
   // Ensure the right-hand Daily Focus & Pending ADE rail is expanded for the full 3-pane signature
-  const focusToggle = page.locator('button[aria-label*="Focus"], button[aria-label*="focus"], button[title*="Focus"]').first();
+  const focusToggle = page.locator('button[aria-label*="Focus"], button[aria-label*="focus"], button[title*="Focus"], button[aria-label*="焦点"], button[title*="焦点"]').first();
   if ((await focusToggle.count()) > 0 && (await focusToggle.getAttribute("aria-pressed")) !== "true") {
     await focusToggle.click();
   }
-  await page.getByText(/Pending ADE|Today's Focus/i).first().waitFor({ state: "visible", timeout: 10000 }).catch(() => undefined);
+  await page.getByText(/Pending ADE|Today\'s Focus|待处理 ADE|今日焦点/i).first().waitFor({ state: "visible", timeout: 10000 }).catch(() => undefined);
 
   await settlePageVisuals(page, 450);
   await page.screenshot({ path: outPath, fullPage: false });
   await ctx.close();
 }
 
-async function captureLibraryShot(browser: Browser, baseUrl: string, outPath: string): Promise<void> {
+async function captureLibraryShot(browser: Browser, baseUrl: string, outPath: string, copy: ShowcaseCaptureCopy): Promise<void> {
   const { ctx, page } = await openShowcaseContext(browser, {
     skin: "inkade",
     iconPack: "auto",
@@ -176,7 +219,7 @@ async function captureLibraryShot(browser: Browser, baseUrl: string, outPath: st
     sidebarCollapsed: false,
     width: 1440,
     height: 900,
-    language: "en-US",
+    language: copy.locale,
   });
   await page.goto(`${baseUrl}/library?view=table`, { waitUntil: "domcontentloaded" });
   await waitSkinAndIconsReady(page, "inkade", "solar-linear");
@@ -187,7 +230,7 @@ async function captureLibraryShot(browser: Browser, baseUrl: string, outPath: st
   await ctx.close();
 }
 
-async function captureTasksShot(browser: Browser, baseUrl: string, outPath: string): Promise<void> {
+async function captureTasksShot(browser: Browser, baseUrl: string, outPath: string, copy: ShowcaseCaptureCopy): Promise<void> {
   const { ctx, page } = await openShowcaseContext(browser, {
     skin: "inkade",
     iconPack: "auto",
@@ -196,18 +239,18 @@ async function captureTasksShot(browser: Browser, baseUrl: string, outPath: stri
     sidebarCollapsed: false,
     width: 1440,
     height: 980,
-    language: "en-US",
+    language: copy.locale,
   });
   await page.goto(`${baseUrl}/tasks?view=board`, { waitUntil: "domcontentloaded" });
   await waitSkinAndIconsReady(page, "inkade", "solar-linear");
-  await page.getByText("Configure wildcard TLS route", { exact: false }).first().waitFor({ state: "visible", timeout: 15000 });
+  await page.getByText(copy.taskTitle, { exact: false }).first().waitFor({ state: "visible", timeout: 15000 });
   await expandSidebarSpacesAndCollapseEmptySavedViews(page);
   await settlePageVisuals(page, 400);
   await page.screenshot({ path: outPath, fullPage: false });
   await ctx.close();
 }
 
-async function captureGraphShot(browser: Browser, baseUrl: string, outPath: string): Promise<void> {
+async function captureGraphShot(browser: Browser, baseUrl: string, outPath: string, copy: ShowcaseCaptureCopy): Promise<void> {
   const { ctx, page } = await openShowcaseContext(browser, {
     skin: "inkade",
     iconPack: "auto",
@@ -216,7 +259,7 @@ async function captureGraphShot(browser: Browser, baseUrl: string, outPath: stri
     sidebarCollapsed: false,
     width: 1560,
     height: 975,
-    language: "en-US",
+    language: copy.locale,
   });
   await page.goto(`${baseUrl}/graph`, { waitUntil: "domcontentloaded" });
   await waitSkinAndIconsReady(page, "inkade", "solar-linear");
@@ -232,6 +275,7 @@ async function capturePresentationShot(
   baseUrl: string,
   syncDocId: string,
   outPath: string,
+  copy: ShowcaseCaptureCopy,
 ): Promise<void> {
   const { ctx, page } = await openShowcaseContext(browser, {
     skin: "inkade",
@@ -241,16 +285,13 @@ async function capturePresentationShot(
     sidebarCollapsed: false,
     width: 1440,
     height: 900,
-    language: "en-US",
+    language: copy.locale,
   });
   await page.goto(`${baseUrl}/docs/${syncDocId}`, { waitUntil: "domcontentloaded" });
   await waitSkinAndIconsReady(page, "inkade", "solar-linear");
   await page.getByTestId("document-header").waitFor({ state: "visible", timeout: 15000 });
 
-  const moreBtn = page
-    .locator('[data-testid="document-header-actions"] button[aria-label*="More"], [data-testid="document-header"] button[aria-label*="More"]')
-    .first();
-  await moreBtn.click();
+  await page.getByTestId("document-header-more-menu").click();
   await page.getByTestId("document-presentation-btn").click();
   const modal = page.getByTestId("presentation-modal");
   await modal.waitFor({ state: "visible", timeout: 10000 });
@@ -266,7 +307,7 @@ async function capturePresentationShot(
   await ctx.close();
 }
 
-async function captureConnectShot(browser: Browser, baseUrl: string, outPath: string): Promise<void> {
+async function captureConnectShot(browser: Browser, baseUrl: string, outPath: string, copy: ShowcaseCaptureCopy): Promise<void> {
   const { ctx, page } = await openShowcaseContext(browser, {
     skin: "inkade",
     iconPack: "auto",
@@ -275,7 +316,7 @@ async function captureConnectShot(browser: Browser, baseUrl: string, outPath: st
     sidebarCollapsed: false,
     width: 1440,
     height: 900,
-    language: "en-US",
+    language: copy.locale,
   });
   await page.goto(`${baseUrl}/connect`, { waitUntil: "domcontentloaded" });
   await waitSkinAndIconsReady(page, "inkade", "solar-linear");
@@ -306,12 +347,8 @@ function tryBindPort(port: number): Promise<number> {
   });
 }
 
-async function allocateFreePort(preferredPort = 3456): Promise<number> {
-  try {
-    return await tryBindPort(preferredPort);
-  } catch {
-    return tryBindPort(0);
-  }
+async function allocateFreePort(): Promise<number> {
+  return tryBindPort(0);
 }
 
 async function waitForServerHealth(baseUrl: string, timeoutMs = 15000): Promise<void> {
@@ -334,13 +371,20 @@ async function main(): Promise<void> {
     options: {
       only: { type: "string" },
       list: { type: "boolean" },
+      locale: { type: "string" },
     },
     strict: false,
   });
 
+  const locale: CaptureLocale = values.locale === "zh-CN" ? "zh-CN" : "en-US";
+  const copy = loadShowcaseCaptureCopy(locale);
+  const relativeOutDir = locale === "zh-CN" ? "docs/assets/showcase/zh-CN" : "docs/assets/showcase";
+  const outputDir = join(REPO_ROOT, relativeOutDir);
+  mkdirSync(outputDir, { recursive: true });
+
   if (values.list) {
     for (const id of ALL_SHOTS) {
-      console.log(`${id.padEnd(14)} -> docs/assets/showcase/${SHOT_FILES[id]}`);
+      console.log(`${id.padEnd(14)} -> ${relativeOutDir}/${SHOT_FILES[id]}`);
     }
     return;
   }
@@ -370,7 +414,7 @@ async function main(): Promise<void> {
 
   try {
     await waitForServerHealth(baseUrl);
-    const seedProc = Bun.spawn(["bun", "run", "scripts/seed-showcase.ts", "--url", baseUrl], {
+    const seedProc = Bun.spawn(["bun", "run", "scripts/seed-showcase.ts", "--url", baseUrl, "--locale", locale], {
       cwd: REPO_ROOT,
       stdout: "pipe",
       stderr: "pipe",
@@ -380,52 +424,48 @@ async function main(): Promise<void> {
     if ((await seedProc.exited) !== 0) {
       throw new Error(`seed-showcase failed: ${seedStderr}`);
     }
-    const seeded = JSON.parse(seedStdout) as { readonly heroDocId: string };
-
-    const docsRes = await fetch(`${baseUrl}/api/v1/documents?kind=article&limit=30`);
-    const docsJson = (await docsRes.json()) as { readonly documents?: ReadonlyArray<{ readonly id: string; readonly title: string }> };
-    const syncDocId =
-      docsJson.documents?.find((d) => d.title.includes("Local-First Yjs Sync"))?.id ?? seeded.heroDocId;
+    const seeded = JSON.parse(seedStdout) as { readonly heroDocId: string; readonly docIds?: Readonly<Record<string, string>> };
+    const syncDocId = seeded.docIds?.syncDoc ?? seeded.heroDocId;
 
     const browser = await chromium.launch();
     try {
       for (const shot of shots) {
-        const outPath = join(SHOWCASE_DIR, SHOT_FILES[shot]);
+        const outPath = join(outputDir, SHOT_FILES[shot]);
         const t0 = performance.now();
         switch (shot) {
           case "hero-light":
-            await captureHeroVariant(browser, baseUrl, seeded.heroDocId, "light", outPath);
+            await captureHeroVariant(browser, baseUrl, seeded.heroDocId, "light", outPath, copy);
             break;
           case "hero-dark":
-            await captureHeroVariant(browser, baseUrl, seeded.heroDocId, "dark", outPath);
+            await captureHeroVariant(browser, baseUrl, seeded.heroDocId, "dark", outPath, copy);
             break;
           case "daily":
-            await captureDailyShot(browser, baseUrl, outPath);
+            await captureDailyShot(browser, baseUrl, outPath, copy);
             break;
           case "library":
-            await captureLibraryShot(browser, baseUrl, outPath);
+            await captureLibraryShot(browser, baseUrl, outPath, copy);
             break;
           case "tasks":
-            await captureTasksShot(browser, baseUrl, outPath);
+            await captureTasksShot(browser, baseUrl, outPath, copy);
             break;
           case "graph":
-            await captureGraphShot(browser, baseUrl, outPath);
+            await captureGraphShot(browser, baseUrl, outPath, copy);
             break;
           case "presentation":
-            await capturePresentationShot(browser, baseUrl, syncDocId, outPath);
+            await capturePresentationShot(browser, baseUrl, syncDocId, outPath, copy);
             break;
           case "connect":
-            await captureConnectShot(browser, baseUrl, outPath);
+            await captureConnectShot(browser, baseUrl, outPath, copy);
             break;
           case "multi-skin":
-            await captureMultiSkinShowcase({ browser, baseUrl, heroDocId: seeded.heroDocId, outPath });
+            await captureMultiSkinShowcase({ browser, baseUrl, heroDocId: seeded.heroDocId, outPath, locale });
             break;
           case "icon-packs":
-            await captureIconPacksShowcase({ browser, baseUrl, articleId: seeded.heroDocId, outPath });
+            await captureIconPacksShowcase({ browser, baseUrl, articleId: seeded.heroDocId, outPath, locale });
             break;
         }
         const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
-        console.log(`[showcase] captured ${shot} -> docs/assets/showcase/${SHOT_FILES[shot]} (${elapsed}s)`);
+        console.log(`[showcase] captured ${shot} -> ${relativeOutDir}/${SHOT_FILES[shot]} (${elapsed}s)`);
       }
     } finally {
       await browser.close();

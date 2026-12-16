@@ -60,6 +60,7 @@
     "test:e2e": "playwright test -c e2e/playwright.config.ts",
     "test:e2e:a11y": "playwright test -c e2e/playwright.config.ts e2e/a11y-contrast-gates.spec.ts",
     "test:mobile:android-smoke": "bun run e2e/mobile/android-smoke.ts",
+    "seed:dataset": "bun run scripts/seed-dataset.ts",
     "db:reset": "bun run scripts/db-reset-or-migrate.ts --mode=reset",
     "db:reindex:properties": "bun run scripts/db-reindex-properties.ts"
   },

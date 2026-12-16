@@ -1,6 +1,7 @@
 import type { Browser, BrowserContext, Page } from "@playwright/test";
 
 export type ShowcaseSurface = "light" | "light-dimmed" | "dark" | "dark-dimmed";
+export type ShowcaseCompositeLocale = "en-US" | "zh-CN";
 
 export interface PrefsInitOptions {
   readonly skin?: string | undefined;
@@ -71,14 +72,32 @@ export async function settlePageVisuals(page: Page, extraDelayMs = 350): Promise
 }
 
 export async function expandSidebarSpacesAndCollapseEmptySavedViews(page: Page): Promise<void> {
-  const expandBtns = page.locator(
-    'aside button[aria-label*="Expand"], aside button[aria-label*="expand"], aside button[aria-label*="展开"]',
-  );
-  const expandCount = await expandBtns.count();
-  for (let i = 0; i < expandCount; i++) {
-    const btn = expandBtns.first();
-    if ((await btn.count()) === 0) break;
-    await btn.click().catch(() => undefined);
+  await page.locator("aside").first().waitFor({ state: "visible", timeout: 15000 });
+  await page.waitForFunction(
+    () => {
+      const aside = document.querySelector("aside");
+      if (!aside) return false;
+      return [...aside.querySelectorAll("button")].some((btn) => {
+        const label = btn.getAttribute("aria-label") ?? "";
+        return label === "空间操作" || label === "Space actions";
+      });
+    },
+    undefined,
+    { timeout: 10000 },
+  ).catch(() => undefined);
+  await page.waitForTimeout(200);
+  for (let round = 0; round < 6; round += 1) {
+    const clicked = await page.evaluate(() => {
+      const buttons = [...document.querySelectorAll<HTMLButtonElement>("aside button")].filter((button) => {
+        const label = button.getAttribute("aria-label") ?? "";
+        return label.includes("展开子空间") || label.includes("Expand space") || label.includes("Expand subspace");
+      });
+      if (buttons.length === 0) return false;
+      for (const button of buttons) button.click();
+      return true;
+    });
+    if (!clicked) break;
+    await page.waitForTimeout(120);
   }
   const savedViewsToggle = page
     .locator('aside button[aria-expanded="true"]', { hasText: /Saved Views|保存的视图/i })
@@ -119,39 +138,42 @@ export async function captureMultiSkinShowcase(params: {
   readonly baseUrl: string;
   readonly heroDocId: string;
   readonly outPath: string;
+  readonly locale?: ShowcaseCompositeLocale | undefined;
 }): Promise<void> {
   const { browser, baseUrl, heroDocId, outPath } = params;
+  const locale = params.locale ?? "en-US";
+  const isZh = locale === "zh-CN";
   const tiles = [
     {
       skin: "modern-apple",
       pack: "solar-duotone",
       surface: "light" as const,
-      title: "macOS · Translucent Glass",
-      badge: "Auto · Solar Duotone",
+      title: isZh ? "macOS · 半透明玻璃" : "macOS · Translucent Glass",
+      badge: isZh ? "自动 · Solar Duotone" : "Auto · Solar Duotone",
       path: `/docs/${heroDocId}`,
     },
     {
       skin: "linear",
       pack: "lucide",
       surface: "dark" as const,
-      title: "Linear Dark · Compact Pro",
-      badge: "Auto · Lucide",
+      title: isZh ? "Linear 深色 · 紧凑专业" : "Linear Dark · Compact Pro",
+      badge: isZh ? "自动 · Lucide" : "Auto · Lucide",
       path: "/tasks?view=board",
     },
     {
       skin: "sketch",
       pack: "phosphor",
       surface: "light-dimmed" as const,
-      title: "Sketch · Hand-Drawn Ink",
-      badge: "Auto · Phosphor",
+      title: isZh ? "Sketch · 手绘墨线" : "Sketch · Hand-Drawn Ink",
+      badge: isZh ? "自动 · Phosphor" : "Auto · Phosphor",
       path: "/daily",
     },
     {
       skin: "windows-98",
       pack: "pixel",
       surface: "light" as const,
-      title: "Windows 98 · Bevel Classic",
-      badge: "Auto · Pixelarticons",
+      title: isZh ? "Windows 98 · 浮雕经典" : "Windows 98 · Bevel Classic",
+      badge: isZh ? "自动 · Pixelarticons" : "Auto · Pixelarticons",
       path: "/library?view=table",
     },
   ] as const;
@@ -168,7 +190,7 @@ export async function captureMultiSkinShowcase(params: {
       width: 1420,
       height: 910,
       deviceScaleFactor: 2,
-      language: "en-US",
+      language: locale,
     });
     await page.goto(`${baseUrl}${tile.path}`, { waitUntil: "domcontentloaded" });
     await waitSkinAndIconsReady(page, tile.skin, tile.pack);
@@ -248,8 +270,8 @@ export async function captureMultiSkinShowcase(params: {
       </head>
       <body>
         <div class="hdr">
-          <h1>Inkade Multi-Skin &amp; Auto Icon Pack Engine · 10 Pure-CSS Skins × 5 Open-Licensed Icon Packs</h1>
-          <span class="meta">Zero Page Reload · Strict L1 Layout Invariants · Live Hover Preview</span>
+          <h1>${isZh ? "Inkade 多皮肤与自动图标包引擎 · 10 套纯 CSS 皮肤 × 5 套开源图标包" : "Inkade Multi-Skin &amp; Auto Icon Pack Engine · 10 Pure-CSS Skins × 5 Open-Licensed Icon Packs"}</h1>
+          <span class="meta">${isZh ? "零页面刷新 · 严格 L1 布局不变量 · 实时悬停预览" : "Zero Page Reload · Strict L1 Layout Invariants · Live Hover Preview"}</span>
         </div>
         <div class="grid">
           ${captured
@@ -286,8 +308,11 @@ export async function captureIconPacksShowcase(params: {
   readonly baseUrl: string;
   readonly articleId: string;
   readonly outPath: string;
+  readonly locale?: ShowcaseCompositeLocale | undefined;
 }): Promise<void> {
   const { browser, baseUrl, articleId, outPath } = params;
+  const locale = params.locale ?? "en-US";
+  const isZh = locale === "zh-CN";
 
   // 1. Left panel: exact aspect ratio match to left card (760 x 742 -> 940 x 918) so 0px is cropped
   const left = await openShowcaseContext(browser, {
@@ -300,7 +325,7 @@ export async function captureIconPacksShowcase(params: {
     width: 940,
     height: 918,
     deviceScaleFactor: 2,
-    language: "zh-CN",
+    language: locale,
   });
   await left.page.goto(`${baseUrl}/settings/appearance`, { waitUntil: "domcontentloaded" });
   await waitSkinAndIconsReady(left.page, "inkade", "solar-linear");
@@ -326,7 +351,7 @@ export async function captureIconPacksShowcase(params: {
       skin: "inkade",
       surface: "light" as const,
       label: "Solar Linear",
-      badge: "Default · Inkade",
+      badge: isZh ? "默认 · Inkade" : "Default · Inkade",
       license: "MIT / CC BY 4.0",
       bg: "#ffffff",
     },
@@ -335,7 +360,7 @@ export async function captureIconPacksShowcase(params: {
       skin: "modern-apple",
       surface: "light" as const,
       label: "Solar Duotone",
-      badge: "Auto · macOS / CuiCui",
+      badge: isZh ? "自动 · macOS / CuiCui" : "Auto · macOS / CuiCui",
       license: "MIT / CC BY 4.0",
       bg: "#f8fafc",
     },
@@ -344,7 +369,7 @@ export async function captureIconPacksShowcase(params: {
       skin: "linear",
       surface: "dark" as const,
       label: "Lucide",
-      badge: "Auto · Linear / Minimal / Mastra / Rig",
+      badge: isZh ? "自动 · Linear / Minimal / Mastra / Rig" : "Auto · Linear / Minimal / Mastra / Rig",
       license: "ISC",
       bg: "#111217",
     },
@@ -353,7 +378,7 @@ export async function captureIconPacksShowcase(params: {
       skin: "sketch",
       surface: "light-dimmed" as const,
       label: "Phosphor",
-      badge: "Auto · Sketch",
+      badge: isZh ? "自动 · Sketch" : "Auto · Sketch",
       license: "MIT",
       bg: "#f6f3eb",
     },
@@ -362,7 +387,7 @@ export async function captureIconPacksShowcase(params: {
       skin: "windows-98",
       surface: "light" as const,
       label: "Pixelarticons",
-      badge: "Auto · Windows 98 / XP",
+      badge: isZh ? "自动 · Windows 98 / XP" : "Auto · Windows 98 / XP",
       license: "MIT",
       bg: "#d4d0c8",
     },
@@ -380,7 +405,7 @@ export async function captureIconPacksShowcase(params: {
       width: 1360,
       height: 840,
       deviceScaleFactor: 3,
-      language: "zh-CN",
+      language: locale,
     });
     await page.goto(`${baseUrl}/docs/${articleId}`, { waitUntil: "domcontentloaded" });
     await waitSkinAndIconsReady(page, spec.skin, spec.id);
@@ -390,13 +415,13 @@ export async function captureIconPacksShowcase(params: {
     if ((await toolbar.count()) === 0) {
       const editBtn = page
         .locator('[data-testid="document-header-actions"] button')
-        .filter({ hasText: /阅读中|Reading/ })
+        .filter({ hasText: /编辑|Edit|阅读中|Reading/ })
         .first();
       if ((await editBtn.count()) > 0) {
         await editBtn.click();
       }
-      await page.getByRole("button", { name: "更多文档操作" }).click();
-      await page.getByRole("menuitem", { name: /格式工具栏|Format toolbar/ }).click();
+      await page.getByTestId("document-header-more-menu").click();
+      await page.locator('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]').filter({ hasText: /格式工具栏|Format toolbar|Toggle formatting toolbar/ }).first().click();
     }
     await toolbar.waitFor({ state: "visible", timeout: 15000 });
     await page.evaluate(() => {
@@ -484,14 +509,14 @@ export async function captureIconPacksShowcase(params: {
       </head>
       <body>
         <div class="hdr">
-          <h1>Inkade Switchable Icon Pack Engine · 5 Open-Licensed Packs × 242 Semantic Glyphs</h1>
-          <span class="meta">Auto Skin-Linked Defaults · Live Hover Preview · Zero Initial-Bundle Bloat</span>
+          <h1>${isZh ? "Inkade 可切换图标包引擎 · 5 套开源图标包 × 242 个语义图标" : "Inkade Switchable Icon Pack Engine · 5 Open-Licensed Packs × 242 Semantic Glyphs"}</h1>
+          <span class="meta">${isZh ? "按皮肤自动匹配 · 实时悬停预览 · 零首包膨胀" : "Auto Skin-Linked Defaults · Live Hover Preview · Zero Initial-Bundle Bloat"}</span>
         </div>
         <div class="grid">
           <div class="left-card">
             <div class="card-bar">
-              <span>Settings → Appearance · Live Hover Preview (Pixelart)</span>
-              <span class="pill">14 Sidebar Icons + Controls Live-Swapped</span>
+              <span>${isZh ? "设置 → 外观 · 实时悬停预览（Pixelart）" : "Settings → Appearance · Live Hover Preview (Pixelart)"}</span>
+              <span class="pill">${isZh ? "14 个侧边栏图标 + 控件实时替换" : "14 Sidebar Icons + Controls Live-Swapped"}</span>
             </div>
             <div class="left-img-wrap">
               <img class="left-img" src="data:image/png;base64,${settingsDropdownPng}" />
