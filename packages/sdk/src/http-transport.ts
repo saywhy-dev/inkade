@@ -1,0 +1,250 @@
+import type { WorkspaceId } from "@inkade/core";
+import { InkadeApiError, isLikelyNetworkError } from "./errors.ts";
+
+export { isLikelyNetworkError };
+
+/** Trims whitespace and trailing slashes from an API base URL without pulling Zod into root SDK bundles. */
+export function normalizeBaseUrl(raw: string): string {
+  return raw.trim().replace(/\/+$/, "");
+}
+
+export interface ExponentialBackoffOptions {
+  readonly initialDelayMs?: number | undefined;
+  readonly maxDelayMs?: number | undefined;
+  readonly maxExponent?: number | undefined;
+  /**
+   * `"full"` applies AWS-style full jitter (`random(0, cappedDelay)`), which de-synchronizes a fleet of
+   * clients that all failed at the same instant (reconnect storms after a proxy restart). It defaults to
+   * `"none"` so persisted retry timestamps (`computeOfflineNextRetryAt`) stay deterministic.
+   */
+  readonly jitter?: "none" | "full" | undefined;
+  /** Injectable RNG returning `[0, 1)`; only used when `jitter: "full"`. */
+  readonly random?: (() => number) | undefined;
+}
+
+/** Computes capped exponential backoff in ms for 1-based `attempt >= 1`. */
+export function computeExponentialBackoffMs(
+  attempt: number,
+  options?: ExponentialBackoffOptions,
+): number {
+  const initialDelayMs = options?.initialDelayMs ?? 1_000;
+  const maxDelayMs = options?.maxDelayMs ?? 5 * 60 * 1_000;
+  const maxExponent = options?.maxExponent ?? 10;
+  const exponent = Math.max(0, Math.min(Math.floor(attempt) - 1, maxExponent));
+  const cappedDelayMs = Math.min(maxDelayMs, initialDelayMs * 2 ** exponent);
+  if (options?.jitter !== "full") return cappedDelayMs;
+  const random = options.random ?? Math.random;
+  return Math.max(0, Math.min(cappedDelayMs, Math.floor(random() * cappedDelayMs)));
+}
+
+/** Parses Inkade JSON `{ error: { code, message, details } }` payloads from a non-OK `Response`. */
+export async function parseApiErrorFromResponse(
+  response: Response,
+  fallbackMessage = `Request failed with status ${response.status}`,
+): Promise<InkadeApiError> {
+  let code = "HTTP_ERROR";
+  let message = fallbackMessage;
+  let details: Record<string, unknown> | undefined;
+  try {
+    const parsed = (await response.json()) as {
+      error?: { code?: string; message?: string; details?: Record<string, unknown> };
+      message?: string;
+    };
+    if (parsed.error) {
+      code = parsed.error.code ?? code;
+      message = parsed.error.message ?? message;
+      details = parsed.error.details;
+    } else if (parsed.message) {
+      message = parsed.message;
+    }
+  } catch {
+    // Response is not JSON (e.g. HTML gateway error); keep HTTP status fallback.
+  }
+  return new InkadeApiError(response.status, code, message, details);
+}
+
+export interface MultipartFilePart {
+  readonly data: Blob | Uint8Array;
+  readonly filename?: string | undefined;
+  readonly mimeType?: string | undefined;
+}
+
+/** Builds a `FormData` payload from file parts and optional scalar/string-array fields. */
+export function buildMultipartBody(
+  files: Record<string, MultipartFilePart | undefined>,
+  fields?: Record<string, string | number | boolean | readonly string[] | undefined>,
+): FormData {
+  const form = new FormData();
+  for (const [key, part] of Object.entries(files)) {
+    if (!part) continue;
+    let blob: Blob;
+    if (part.data instanceof Blob) {
+      blob = part.data;
+    } else {
+      const copy = new Uint8Array(part.data.byteLength);
+      copy.set(part.data);
+      blob = new Blob([copy], { type: part.mimeType ?? "application/octet-stream" });
+    }
+    if (part.filename !== undefined) {
+      form.set(key, blob, part.filename);
+    } else {
+      form.set(key, blob);
+    }
+  }
+  if (fields) {
+    for (const [key, value] of Object.entries(fields)) {
+      if (value === undefined) continue;
+      if (Array.isArray(value)) {
+        if (value.length > 0) form.set(key, JSON.stringify(value));
+      } else {
+        form.set(key, String(value));
+      }
+    }
+  }
+  return form;
+}
+
+const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/**
+ * Pure-JS RFC 4648 Base64 encoder for `Uint8Array` (Hermes-safe; zero `Buffer`/`btoa`/`Blob` dependency).
+ */
+export function encodeUint8ArrayToBase64(bytes: Uint8Array): string {
+  if (bytes.byteLength === 0) return "";
+  const chunks: string[] = [];
+  const len = bytes.byteLength;
+  for (let i = 0; i < len; i += 3) {
+    const b0 = bytes[i] ?? 0;
+    const hasB1 = i + 1 < len;
+    const hasB2 = i + 2 < len;
+    const b1 = hasB1 ? (bytes[i + 1] ?? 0) : 0;
+    const b2 = hasB2 ? (bytes[i + 2] ?? 0) : 0;
+
+    const c0 = b0 >> 2;
+    const c1 = ((b0 & 0x03) << 4) | (b1 >> 4);
+    const c2 = ((b1 & 0x0f) << 2) | (b2 >> 6);
+    const c3 = b2 & 0x3f;
+
+    chunks.push(
+      `${BASE64_ALPHABET[c0] ?? ""}${BASE64_ALPHABET[c1] ?? ""}${
+        hasB1 ? (BASE64_ALPHABET[c2] ?? "") : "="
+      }${hasB2 ? (BASE64_ALPHABET[c3] ?? "") : "="}`,
+    );
+  }
+  return chunks.join("");
+}
+
+export type FetchCredentials = "omit" | "same-origin" | "include";
+
+export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
+export interface InkadeClientConfig {
+  readonly baseUrl: string;
+  readonly token?: string | undefined;
+  readonly workspaceId?: WorkspaceId | string | null | undefined;
+  readonly credentials?: FetchCredentials | undefined;
+  readonly fetch?: FetchLike | typeof fetch | undefined;
+  readonly preferJsonAttachmentUpload?: boolean | undefined;
+}
+
+export type InkadeClientOptions = InkadeClientConfig;
+
+export interface InkadeConnectionConfig {
+  readonly baseUrl: string;
+  readonly token?: string | undefined;
+  readonly workspaceId?: string | undefined;
+  readonly credentials?: FetchCredentials | undefined;
+  readonly fetch: FetchLike;
+  readonly preferJsonAttachmentUpload?: boolean | undefined;
+}
+
+function normalizeWorkspaceId(raw: WorkspaceId | string | null | undefined): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+export function buildQuery(
+  params: Record<string, string | number | boolean | undefined>,
+): string {
+  const qs = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined) {
+      qs.set(key, String(value));
+    }
+  }
+  const encoded = qs.toString();
+  return encoded ? `?${encoded}` : "";
+}
+
+/**
+ * Shared HTTP transport for all `InkadeClient` domain resource clients.
+ */
+export class InkadeHttpTransport {
+  private readonly baseUrl: string;
+  private readonly token: string | undefined;
+  private readonly workspaceId: string | undefined;
+  private readonly credentials: FetchCredentials | undefined;
+  private readonly fetchFn: FetchLike;
+  private readonly preferJsonAttachmentUpload: boolean;
+
+  constructor(config: InkadeClientConfig) {
+    this.baseUrl = normalizeBaseUrl(config.baseUrl);
+    this.token = config.token;
+    this.workspaceId = normalizeWorkspaceId(config.workspaceId);
+    this.credentials = config.credentials;
+    this.fetchFn = config.fetch ?? ((input, init) => globalThis.fetch(input, init));
+    this.preferJsonAttachmentUpload = Boolean(config.preferJsonAttachmentUpload);
+  }
+
+  prefersJsonAttachmentUpload(): boolean {
+    return this.preferJsonAttachmentUpload;
+  }
+
+  /**
+   * Returns a read-only snapshot of the resolved transport configuration for SSE and React bindings.
+   */
+  getConnectionConfig(): InkadeConnectionConfig {
+    return {
+      baseUrl: this.baseUrl,
+      token: this.token,
+      workspaceId: this.workspaceId,
+      credentials: this.credentials,
+      fetch: this.fetchFn,
+      ...(this.preferJsonAttachmentUpload ? { preferJsonAttachmentUpload: true } : {}),
+    };
+  }
+
+  async requestRaw(path: string, init: RequestInit = {}): Promise<Response> {
+    const headers = new Headers(init.headers);
+    if (this.token && !headers.has("authorization")) {
+      headers.set("authorization", `Bearer ${this.token}`);
+    }
+    if (this.workspaceId && !headers.has("x-inkade-workspace")) {
+      headers.set("X-Inkade-Workspace", this.workspaceId);
+    }
+
+    const resolvedCredentials = init.credentials ?? this.credentials;
+    const response = await this.fetchFn(`${this.baseUrl}${path}`, {
+      ...init,
+      headers,
+      ...(resolvedCredentials !== undefined ? { credentials: resolvedCredentials } : {}),
+    });
+
+    if (!response.ok) {
+      throw await parseApiErrorFromResponse(response);
+    }
+
+    return response;
+  }
+
+  async requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const headers = new Headers(init.headers);
+    const isFormDataBody = typeof FormData !== "undefined" && init.body instanceof FormData;
+    if (init.body !== undefined && !isFormDataBody && !headers.has("content-type")) {
+      headers.set("content-type", "application/json");
+    }
+    const response = await this.requestRaw(path, { ...init, headers });
+    return (await response.json()) as T;
+  }
+}

@@ -1,0 +1,467 @@
+import {
+  isPlainRecord,
+  syncMutationOpSchema,
+  type SyncMutationOp,
+} from "@inkade/core";
+import type { LocalOutboxStore, OutboxMutationRecord, OutboxTxContext } from "../types/index.ts";
+import { buildAliasMap, rewriteOpWithAliases } from "./alias-rewriter.ts";
+import {
+  buildPendingOutboxRecord,
+  createDeterministicGroupId,
+  mergeDependsOn,
+  mergePatchMetaOp,
+  mergePlainPatchObjects,
+  tryCompactOrChainTaskUpdate,
+  unionAttachmentIds,
+  type DocumentPatchOp,
+  type DocumentUpsertOp,
+  type PreferencesPatchOp,
+  type ProsePatchOpVariant,
+} from "./compactor-merge.ts";
+import { deriveMutationDependencies } from "./dependency-graph.ts";
+import { derivePartitionKey } from "./partitioner.ts";
+
+export interface EnqueueWithCompactionInput {
+  readonly clientId: string;
+  readonly op: SyncMutationOp;
+  readonly nowIso: string;
+  readonly nowMs: number;
+  readonly groupId?: string | undefined;
+}
+
+export interface EnqueueGroupWithCompactionInput {
+  readonly clientId: string;
+  readonly ops: readonly SyncMutationOp[];
+  readonly nowIso: string;
+  readonly nowMs: number;
+  readonly groupId?: string | undefined;
+}
+
+function hasBothProseBodies(payload: {
+  readonly contentMarkdown?: unknown;
+  readonly contentBlobSha256?: unknown;
+}): boolean {
+  return payload.contentMarkdown !== undefined && payload.contentBlobSha256 !== undefined;
+}
+
+function hasNeitherProseBody(payload: {
+  readonly contentMarkdown?: unknown;
+  readonly contentBlobSha256?: unknown;
+}): boolean {
+  return payload.contentMarkdown === undefined && payload.contentBlobSha256 === undefined;
+}
+
+/**
+ * Validates Sync V3 operation invariants (protects against missing `prose.patch` bases,
+ * dual inline/staged prose bodies, legacy `.kind` operations, and malformed schemas) before writing.
+ */
+export function assertValidSyncV3MutationOp(op: SyncMutationOp): void {
+  if (!isPlainRecord(op) || "kind" in op) {
+    throw new Error("Invalid Sync V3 mutation operation: unrecognized or legacy format");
+  }
+  if (op.op === "prose.patch") {
+    if (typeof op.baseVersion !== "number" || !Number.isInteger(op.baseVersion) || op.baseVersion < 0) {
+      throw new Error("Invalid prose.patch operation: missing or invalid baseVersion");
+    }
+    if (typeof op.baseContentSha256 !== "string" || op.baseContentSha256.trim().length === 0) {
+      throw new Error("Invalid prose.patch operation: missing baseContentSha256");
+    }
+    if (hasBothProseBodies(op) || hasNeitherProseBody(op)) {
+      throw new Error(
+        "Invalid prose.patch operation: contentMarkdown and contentBlobSha256 are mutually exclusive and one is required",
+      );
+    }
+  } else if (op.op === "object.upsert" && op.entityType === "document") {
+    if (hasBothProseBodies(op.payload) || hasNeitherProseBody(op.payload)) {
+      throw new Error(
+        "Invalid object.upsert(document) operation: contentMarkdown and contentBlobSha256 are mutually exclusive and one is required",
+      );
+    }
+  }
+  const parsed = syncMutationOpSchema.safeParse(op);
+  if (!parsed.success) {
+    throw new Error(`Invalid Sync V3 mutation operation (${op.op}): ${parsed.error.issues[0]?.message ?? "schema validation failed"}`);
+  }
+}
+
+function isDocumentUpsertRecord(
+  m: OutboxMutationRecord,
+): m is OutboxMutationRecord & { readonly op: DocumentUpsertOp } {
+  return m.op.op === "object.upsert" && m.op.entityType === "document";
+}
+
+function buildProseBodyFields(
+  op: { readonly contentMarkdown?: string | undefined; readonly contentBlobSha256?: string | undefined },
+): { readonly contentMarkdown: string } | { readonly contentBlobSha256: string } {
+  if (op.contentMarkdown !== undefined) {
+    return { contentMarkdown: op.contentMarkdown };
+  }
+  return { contentBlobSha256: op.contentBlobSha256 ?? "" };
+}
+
+async function tryFoldUpdateIntoPendingCreate(
+  tx: OutboxTxContext,
+  existing: readonly OutboxMutationRecord[],
+  op: ProsePatchOpVariant,
+  nowIso: string,
+): Promise<OutboxMutationRecord | null> {
+  const pendingCreate = existing.find(
+    (m): m is OutboxMutationRecord & { readonly op: DocumentUpsertOp } =>
+      m.status === "pending" &&
+      !m.groupId &&
+      isDocumentUpsertRecord(m) &&
+      m.op.entityId === op.documentId,
+  );
+  if (!pendingCreate) return null;
+
+  const mergedRefs = unionAttachmentIds(
+    pendingCreate.op.payload.referencedAttachmentIds,
+    op.referencedAttachmentIds,
+  );
+  const { contentMarkdown: _prevMd, contentBlobSha256: _prevBlob, ...restPayload } =
+    pendingCreate.op.payload;
+  const nextPayload = {
+    ...restPayload,
+    ...buildProseBodyFields(op),
+    ...(mergedRefs !== undefined ? { referencedAttachmentIds: mergedRefs } : {}),
+  } as DocumentUpsertOp["payload"];
+
+  const nextCreateOp: DocumentUpsertOp = {
+    op: "object.upsert",
+    entityType: "document",
+    entityId: pendingCreate.op.entityId,
+    payload: nextPayload,
+  };
+  const updatedCreate: OutboxMutationRecord = {
+    ...pendingCreate,
+    op: nextCreateOp,
+    updatedAt: nowIso,
+  };
+  await tx.putMutation(updatedCreate);
+  return updatedCreate;
+}
+
+async function tryCoalescePendingContentUpdate(
+  tx: OutboxTxContext,
+  existing: readonly OutboxMutationRecord[],
+  op: ProsePatchOpVariant,
+  nowIso: string,
+): Promise<OutboxMutationRecord | null> {
+  const pendingUpdate = existing.find(
+    (m): m is OutboxMutationRecord & { readonly op: ProsePatchOpVariant } =>
+      m.status === "pending" &&
+      !m.groupId &&
+      m.op.op === "prose.patch" &&
+      m.op.documentId === op.documentId,
+  );
+  if (!pendingUpdate) return null;
+
+  const mergedRefs = [...(unionAttachmentIds(
+    pendingUpdate.op.referencedAttachmentIds,
+    op.referencedAttachmentIds,
+  ) ?? [])];
+  const nextUpdateOp: ProsePatchOpVariant = {
+    op: "prose.patch",
+    documentId: pendingUpdate.op.documentId,
+    baseVersion: pendingUpdate.op.baseVersion,
+    baseContentSha256: pendingUpdate.op.baseContentSha256,
+    ...(op.contentSha256 !== undefined ? { contentSha256: op.contentSha256 } : {}),
+    referencedAttachmentIds: mergedRefs,
+    ...buildProseBodyFields(op),
+  };
+  const derivedDeps = deriveMutationDependencies(nextUpdateOp, existing, {
+    excludeMutationId: pendingUpdate.mutationId,
+    maxClientSeq: pendingUpdate.clientSeq,
+  });
+  const updatedRecord: OutboxMutationRecord = {
+    ...pendingUpdate,
+    dependsOn: mergeDependsOn(pendingUpdate.dependsOn, derivedDeps),
+    op: nextUpdateOp,
+    updatedAt: nowIso,
+  };
+  await tx.putMutation(updatedRecord);
+  return updatedRecord;
+}
+
+async function tryChainInFlightDocumentUpdate(
+  tx: OutboxTxContext,
+  existing: readonly OutboxMutationRecord[],
+  op: ProsePatchOpVariant,
+  input: EnqueueWithCompactionInput,
+  allocatedSeq: number,
+  partitionKey: string,
+): Promise<OutboxMutationRecord | null> {
+  const inFlightUpdate = existing.find(
+    (m): m is OutboxMutationRecord & { readonly op: ProsePatchOpVariant } =>
+      m.status === "in_flight" &&
+      m.op.op === "prose.patch" &&
+      m.op.documentId === op.documentId,
+  );
+  if (inFlightUpdate) {
+    const chainedOp: ProsePatchOpVariant = {
+      ...op,
+      baseVersion: inFlightUpdate.op.baseVersion,
+      baseContentSha256: inFlightUpdate.op.baseContentSha256,
+    };
+    const derivedDeps = deriveMutationDependencies(chainedOp, existing);
+    const newRecord = buildPendingOutboxRecord({
+      clientId: input.clientId,
+      clientSeq: allocatedSeq,
+      partitionKey,
+      dependsOn: mergeDependsOn([inFlightUpdate.mutationId], derivedDeps),
+      op: chainedOp,
+      nowIso: input.nowIso,
+      derivedFromMutationId: inFlightUpdate.mutationId,
+      groupId: input.groupId,
+    });
+    await tx.putMutation(newRecord);
+    return newRecord;
+  }
+
+  const inFlightCreate = existing.find(
+    (m) =>
+      m.status === "in_flight" &&
+      isDocumentUpsertRecord(m) &&
+      m.op.entityId === op.documentId,
+  );
+  if (!inFlightCreate) return null;
+
+  const derivedDeps = deriveMutationDependencies(op, existing);
+  const newRecord = buildPendingOutboxRecord({
+    clientId: input.clientId,
+    clientSeq: allocatedSeq,
+    partitionKey,
+    dependsOn: mergeDependsOn([inFlightCreate.mutationId], derivedDeps),
+    op,
+    nowIso: input.nowIso,
+    derivedFromMutationId: inFlightCreate.mutationId,
+    groupId: input.groupId,
+  });
+  await tx.putMutation(newRecord);
+  return newRecord;
+}
+
+function isDocumentPatchRecord(
+  m: OutboxMutationRecord,
+): m is OutboxMutationRecord & { readonly op: DocumentPatchOp } {
+  return m.op.op === "object.patch" && m.op.entityType === "document";
+}
+
+function isInterveningDocLifecycle(m: OutboxMutationRecord, documentId: string): boolean {
+  return (
+    m.op.op === "object.lifecycle" &&
+    m.op.entityType === "document" &&
+    m.op.entityId === documentId &&
+    (m.op.transition === "trash" ||
+      m.op.transition === "restore" ||
+      m.op.transition === "delete" ||
+      m.op.transition === "hard_delete")
+  );
+}
+
+async function tryCoalescePendingPatchMeta(
+  tx: OutboxTxContext,
+  existing: readonly OutboxMutationRecord[],
+  op: DocumentPatchOp,
+  partitionKey: string,
+  nowIso: string,
+): Promise<OutboxMutationRecord | null> {
+  const sameDocMutations = existing.filter(
+    (m) =>
+      m.partitionKey === partitionKey &&
+      (m.op.op === "prose.patch" ? m.op.documentId === op.entityId : m.op.entityId === op.entityId),
+  );
+  let lastPendingPatch: (OutboxMutationRecord & { readonly op: DocumentPatchOp }) | undefined;
+  for (let i = sameDocMutations.length - 1; i >= 0; i -= 1) {
+    const candidate = sameDocMutations[i];
+    if (
+      candidate &&
+      candidate.status === "pending" &&
+      !candidate.groupId &&
+      isDocumentPatchRecord(candidate)
+    ) {
+      lastPendingPatch = candidate;
+      break;
+    }
+  }
+  if (!lastPendingPatch) return null;
+
+  const hasInterveningLifecycle = sameDocMutations.some(
+    (m) => m.clientSeq > lastPendingPatch.clientSeq && isInterveningDocLifecycle(m, op.entityId),
+  );
+  if (hasInterveningLifecycle) return null;
+
+  const mergedOp = mergePatchMetaOp(lastPendingPatch.op, op);
+  const derivedDeps = deriveMutationDependencies(mergedOp, existing, {
+    excludeMutationId: lastPendingPatch.mutationId,
+    maxClientSeq: lastPendingPatch.clientSeq,
+  });
+  const updatedRecord: OutboxMutationRecord = {
+    ...lastPendingPatch,
+    dependsOn: mergeDependsOn(lastPendingPatch.dependsOn, derivedDeps),
+    op: mergedOp,
+    updatedAt: nowIso,
+  };
+  await tx.putMutation(updatedRecord);
+  return updatedRecord;
+}
+
+async function tryCoalescePendingPreferencesPatch(
+  tx: OutboxTxContext,
+  existing: readonly OutboxMutationRecord[],
+  op: PreferencesPatchOp,
+  nowIso: string,
+): Promise<OutboxMutationRecord | null> {
+  const pendingPref = existing.find(
+    (m): m is OutboxMutationRecord & { readonly op: PreferencesPatchOp } =>
+      m.status === "pending" &&
+      !m.groupId &&
+      m.op.op === "object.patch" &&
+      m.op.entityType === "user_preferences" &&
+      m.op.entityId === op.entityId,
+  );
+  if (!pendingPref) return null;
+
+  const updatedRecord: OutboxMutationRecord = {
+    ...pendingPref,
+    op: {
+      op: "object.patch",
+      entityType: "user_preferences",
+      entityId: pendingPref.op.entityId,
+      patch: mergePlainPatchObjects(pendingPref.op.patch, op.patch),
+    },
+    updatedAt: nowIso,
+  };
+  await tx.putMutation(updatedRecord);
+  return updatedRecord;
+}
+
+export type CompactionOutboxTarget = Pick<
+  LocalOutboxStore,
+  "listAliases" | "nextClientSeq" | "runAtomicOutboxTx"
+>;
+
+/**
+ * Atomically enqueues a mutation into the outbox while enforcing cross-operation compaction.
+ */
+export async function enqueueWithCompaction(
+  outbox: CompactionOutboxTarget,
+  input: EnqueueWithCompactionInput,
+): Promise<OutboxMutationRecord> {
+  assertValidSyncV3MutationOp(input.op);
+  const [aliases, allocatedSeq] = await Promise.all([
+    outbox.listAliases(),
+    outbox.nextClientSeq(),
+  ]);
+  const rewrittenOp = rewriteOpWithAliases(input.op, buildAliasMap(aliases));
+  const partitionKey = derivePartitionKey(rewrittenOp);
+
+  return outbox.runAtomicOutboxTx(async (tx) => {
+    const existing = (await tx.getAllMutations()).sort((a, b) => a.clientSeq - b.clientSeq);
+
+    if (!input.groupId) {
+      if (rewrittenOp.op === "prose.patch") {
+        const compacted =
+          (await tryFoldUpdateIntoPendingCreate(tx, existing, rewrittenOp, input.nowIso)) ??
+          (await tryCoalescePendingContentUpdate(tx, existing, rewrittenOp, input.nowIso)) ??
+          (await tryChainInFlightDocumentUpdate(
+            tx,
+            existing,
+            rewrittenOp,
+            input,
+            allocatedSeq,
+            partitionKey,
+          ));
+        if (compacted) return compacted;
+      } else if (rewrittenOp.op === "object.patch" && rewrittenOp.entityType === "document") {
+        const compacted = await tryCoalescePendingPatchMeta(
+          tx,
+          existing,
+          rewrittenOp,
+          partitionKey,
+          input.nowIso,
+        );
+        if (compacted) return compacted;
+      } else if (rewrittenOp.op === "object.patch" && rewrittenOp.entityType === "user_preferences") {
+        const compacted = await tryCoalescePendingPreferencesPatch(
+          tx,
+          existing,
+          rewrittenOp,
+          input.nowIso,
+        );
+        if (compacted) return compacted;
+      } else if (rewrittenOp.op === "object.patch" && rewrittenOp.entityType === "task") {
+        const compacted = await tryCompactOrChainTaskUpdate({
+          tx,
+          existing,
+          op: rewrittenOp,
+          partitionKey,
+          clientId: input.clientId,
+          clientSeq: allocatedSeq,
+          nowIso: input.nowIso,
+          deriveDeps: (nextOp, opts) => deriveMutationDependencies(nextOp, existing, opts),
+        });
+        if (compacted) return compacted;
+      }
+    }
+
+    const record = buildPendingOutboxRecord({
+      clientId: input.clientId,
+      clientSeq: allocatedSeq,
+      partitionKey,
+      dependsOn: deriveMutationDependencies(rewrittenOp, existing),
+      op: rewrittenOp,
+      nowIso: input.nowIso,
+      groupId: input.groupId,
+    });
+    await tx.putMutation(record);
+    return record;
+  });
+}
+
+/**
+ * Atomically enqueues a coordinated group of mutations sharing one `groupId` in a single outbox transaction.
+ * Rejects the entire group atomically (zero partial rows persisted) if any member fails validation.
+ */
+export async function enqueueGroupWithCompaction(
+  outbox: CompactionOutboxTarget,
+  input: EnqueueGroupWithCompactionInput,
+): Promise<OutboxMutationRecord[]> {
+  if (input.ops.length === 0) return [];
+  for (const op of input.ops) {
+    assertValidSyncV3MutationOp(op);
+  }
+  const groupId = input.groupId ?? createDeterministicGroupId();
+  const aliases = buildAliasMap(await outbox.listAliases());
+  const allocatedSeqs: number[] = [];
+  for (let i = 0; i < input.ops.length; i += 1) {
+    allocatedSeqs.push(await outbox.nextClientSeq());
+  }
+
+  return outbox.runAtomicOutboxTx(async (tx) => {
+    const existing = (await tx.getAllMutations()).sort((a, b) => a.clientSeq - b.clientSeq);
+    const working = [...existing];
+    const created: OutboxMutationRecord[] = [];
+
+    for (let i = 0; i < input.ops.length; i += 1) {
+      const rawOp = input.ops[i];
+      const seq = allocatedSeqs[i];
+      if (!rawOp || seq === undefined) continue;
+      const rewrittenOp = rewriteOpWithAliases(rawOp, aliases);
+      const partitionKey = derivePartitionKey(rewrittenOp);
+      const record = buildPendingOutboxRecord({
+        clientId: input.clientId,
+        clientSeq: seq,
+        partitionKey,
+        dependsOn: deriveMutationDependencies(rewrittenOp, working),
+        op: rewrittenOp,
+        nowIso: input.nowIso,
+        groupId,
+      });
+      await tx.putMutation(record);
+      working.push(record);
+      created.push(record);
+    }
+    return created;
+  });
+}

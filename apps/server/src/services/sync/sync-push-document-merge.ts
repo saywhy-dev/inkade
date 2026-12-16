@@ -1,0 +1,346 @@
+import {
+  createNormalizedTextIndex,
+  InkadeError,
+  matchHighlightAnchorContextualWithIndex,
+  mergeMarkdownSafely,
+  sha256Hex,
+  type DocumentRecord,
+  type EntityCommentId,
+  type SyncMutationOp,
+  type WorkspaceId,
+} from "@inkade/core";
+import type { InkadeDbKernel } from "@inkade/db";
+import { deriveDocumentTrustTier, pickLeastTrustedTier } from "../../lib/trust.ts";
+import type { Principal } from "../../types.ts";
+import { assertNewInlineTagsAllowed } from "../document/write-validation.ts";
+import {
+  assertTrustTierAllowedForWrite,
+  isWorkspaceOwnerPrincipal,
+} from "../scope-guard.ts";
+import type { SyncOpHandledResult, SyncPushServiceDeps } from "./sync-push-entity-types.ts";
+import {
+  assertDocumentScopeAccess,
+  assertSyncDocumentNotTrashed,
+  bindReferencedAttachments,
+  consumePreparedOrInlineMarkdown,
+  resolveSyncActorMeta,
+  type PreparedStagedBody,
+} from "./sync-push-document-helpers.ts";
+
+export type DocumentUpdateContentOp = Extract<
+  SyncMutationOp,
+  { readonly op: "prose.patch" }
+>;
+
+async function reconcileOpenCommentsAfterMerge(
+  kernel: Pick<InkadeDbKernel, "object">,
+  workspaceId: WorkspaceId,
+  updatedDoc: DocumentRecord,
+): Promise<EntityCommentId[]> {
+  const comments = await kernel.object.listCommentsByTarget(workspaceId, {
+    entityType: "document",
+    entityId: updatedDoc.id,
+  });
+  const openTextComments = comments.filter(
+    (c) =>
+      c.deletedAt === null &&
+      c.status === "open" &&
+      c.anchorKind === "text_quote" &&
+      Boolean(c.anchor?.quote),
+  );
+  if (openTextComments.length === 0) {
+    return [];
+  }
+
+  const textIndex = createNormalizedTextIndex(updatedDoc.contentText);
+  const orphanedCommentIds: EntityCommentId[] = [];
+
+  for (const comment of openTextComments) {
+    const anchor = comment.anchor;
+    if (!anchor?.quote) continue;
+    const matched = matchHighlightAnchorContextualWithIndex(textIndex, {
+      quote: anchor.quote,
+      prefixContext: anchor.prefixContext ?? "",
+      suffixContext: anchor.suffixContext ?? "",
+    });
+    const nextAnchorStatus = matched !== null ? "anchored" : "orphaned";
+    if (anchor.anchorStatus !== nextAnchorStatus) {
+      await kernel.object.updateComment(workspaceId, comment.id, {
+        anchor: { ...anchor, anchorStatus: nextAnchorStatus },
+        expectedVersion: comment.version,
+      });
+    }
+    if (nextAnchorStatus === "orphaned") {
+      orphanedCommentIds.push(comment.id);
+    }
+  }
+
+  return orphanedCommentIds;
+}
+
+export async function handleDocumentUpdateContent(
+  deps: SyncPushServiceDeps,
+  principal: Principal,
+  op: DocumentUpdateContentOp,
+  stagedBody: PreparedStagedBody,
+): Promise<SyncOpHandledResult> {
+  const workspaceId = principal.workspaceId;
+  const serverDoc = await deps.kernel.proseTree.getDocumentById(workspaceId, op.documentId);
+  if (!serverDoc) {
+    throw new InkadeError("NOT_FOUND", `Document not found: ${op.documentId}`);
+  }
+  const allSpaces = await assertDocumentScopeAccess(
+    deps.kernel,
+    workspaceId,
+    principal,
+    serverDoc,
+    "write",
+  );
+  assertSyncDocumentNotTrashed(serverDoc);
+
+  const localMarkdown = consumePreparedOrInlineMarkdown(
+    stagedBody,
+    op.contentBlobSha256,
+    op.contentMarkdown,
+  );
+  const incomingSha256 = (op.contentSha256 ?? sha256Hex(localMarkdown)).toLowerCase();
+  if (sha256Hex(localMarkdown).toLowerCase() !== incomingSha256) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `Content SHA-256 mismatch for document ${serverDoc.id}`,
+    );
+  }
+
+  // Dual-engine integrity guard: outline content is authoritative in `outline_nodes`.
+  if (serverDoc.kind === "outline" && localMarkdown !== serverDoc.contentMarkdown) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      "Outline documents must be mutated via outline node operations",
+    );
+  }
+
+  assertNewInlineTagsAllowed(
+    principal,
+    serverDoc.spaceId,
+    serverDoc.tags,
+    localMarkdown,
+    allSpaces,
+    { trustTier: serverDoc.trustTier },
+  );
+
+  const normalizedServerHash = sha256Hex(serverDoc.contentMarkdown).toLowerCase();
+  if (normalizedServerHash === incomingSha256) {
+    await bindReferencedAttachments(
+      deps,
+      principal,
+      serverDoc,
+      op.referencedAttachmentIds,
+      localMarkdown,
+      serverDoc.contentMarkdown,
+    );
+    return {
+      status: "applied",
+      canonicalEntityId: serverDoc.id,
+      canonicalDocumentId: serverDoc.id,
+      newVersion: serverDoc.version,
+      entity: serverDoc,
+      mutated: false,
+    };
+  }
+
+  const { actorType, actorId } = resolveSyncActorMeta(principal);
+  const nextTrustTier = pickLeastTrustedTier([
+    ...(serverDoc.trustTier ? [serverDoc.trustTier] : []),
+    deriveDocumentTrustTier(
+      {
+        entityType: "document",
+        kind: serverDoc.kind,
+        sourceUrl: serverDoc.sourceUrl,
+        sourceMeta: serverDoc.sourceMeta,
+        properties: serverDoc.properties,
+        lastEditedByType: actorType,
+      },
+      { isWorkspaceOwner: isWorkspaceOwnerPrincipal(principal) },
+    ),
+  ]);
+  if (nextTrustTier) {
+    assertTrustTierAllowedForWrite(principal.scope, "document", nextTrustTier);
+  }
+  const serverLastEditedByType: "human" | "agent" =
+    serverDoc.lastEditedByType === "agent" ? "agent" : "human";
+
+  if (serverDoc.version === op.baseVersion) {
+    if (normalizedServerHash !== op.baseContentSha256.toLowerCase()) {
+      return {
+        status: "conflict",
+        canonicalEntityId: serverDoc.id,
+        canonicalDocumentId: serverDoc.id,
+        conflict: {
+          reason: "base_content_sha256_mismatch",
+          baseVersion: op.baseVersion,
+          serverVersion: serverDoc.version,
+          ancestorMarkdown: null,
+          serverMarkdown: serverDoc.contentMarkdown,
+          localMarkdown,
+          serverUpdatedAt: serverDoc.updatedAt,
+          serverLastEditedByType,
+        },
+        mutated: false,
+      };
+    }
+    const updated = await deps.kernel.proseTree.updateDocument(
+      workspaceId,
+      serverDoc.id,
+      {
+        contentMarkdown: localMarkdown,
+        expectedVersion: serverDoc.version,
+        changeSummary: "offline_update",
+        unreadAgentUpdate: principal.kind === "token" ? true : undefined,
+      },
+      {
+        actorType,
+        actorId,
+        ...(nextTrustTier ? { trustTier: nextTrustTier } : {}),
+      },
+    );
+    await bindReferencedAttachments(
+      deps,
+      principal,
+      updated,
+      op.referencedAttachmentIds,
+      updated.contentMarkdown,
+      serverDoc.contentMarkdown,
+    );
+    return {
+      status: "applied",
+      canonicalEntityId: updated.id,
+      canonicalDocumentId: updated.id,
+      newVersion: updated.version,
+      entity: updated,
+      mutated: true,
+    };
+  }
+
+  const ancestor = await deps.kernel.proseTree.getRevision(serverDoc.id, op.baseVersion);
+  if (!ancestor || serverDoc.version < op.baseVersion) {
+    return {
+      status: "conflict",
+      canonicalEntityId: serverDoc.id,
+      canonicalDocumentId: serverDoc.id,
+      conflict: {
+        reason: "ancestor_missing",
+        baseVersion: op.baseVersion,
+        serverVersion: serverDoc.version,
+        ancestorMarkdown: null,
+        serverMarkdown: serverDoc.contentMarkdown,
+        localMarkdown,
+        serverUpdatedAt: serverDoc.updatedAt,
+        serverLastEditedByType,
+      },
+      mutated: false,
+    };
+  }
+  if (sha256Hex(ancestor.contentMarkdown).toLowerCase() !== op.baseContentSha256.toLowerCase()) {
+    return {
+      status: "conflict",
+      canonicalEntityId: serverDoc.id,
+      canonicalDocumentId: serverDoc.id,
+      conflict: {
+        reason: "base_content_sha256_mismatch",
+        baseVersion: op.baseVersion,
+        serverVersion: serverDoc.version,
+        ancestorMarkdown: ancestor.contentMarkdown,
+        serverMarkdown: serverDoc.contentMarkdown,
+        localMarkdown,
+        serverUpdatedAt: serverDoc.updatedAt,
+        serverLastEditedByType,
+      },
+      mutated: false,
+    };
+  }
+
+  const mergeRes = mergeMarkdownSafely(
+    ancestor.contentMarkdown,
+    localMarkdown,
+    serverDoc.contentMarkdown,
+  );
+  if (mergeRes.status === "conflict") {
+    return {
+      status: "conflict",
+      canonicalEntityId: serverDoc.id,
+      canonicalDocumentId: serverDoc.id,
+      conflict: {
+        reason: mergeRes.reason,
+        baseVersion: op.baseVersion,
+        serverVersion: serverDoc.version,
+        ancestorMarkdown: ancestor.contentMarkdown,
+        serverMarkdown: serverDoc.contentMarkdown,
+        localMarkdown,
+        serverUpdatedAt: serverDoc.updatedAt,
+        serverLastEditedByType,
+      },
+      mutated: false,
+    };
+  }
+
+  const preMergeServerRevision = await deps.kernel.proseTree.getLatestRevision(serverDoc.id);
+  assertNewInlineTagsAllowed(
+    principal,
+    serverDoc.spaceId,
+    serverDoc.tags,
+    mergeRes.mergedMarkdown,
+    allSpaces,
+    { trustTier: serverDoc.trustTier },
+  );
+  const updated = await deps.kernel.proseTree.updateDocument(
+    workspaceId,
+    serverDoc.id,
+    {
+      contentMarkdown: mergeRes.mergedMarkdown,
+      expectedVersion: serverDoc.version,
+      changeSummary: "offline_auto_merge",
+      unreadAgentUpdate: principal.kind === "token" ? true : undefined,
+    },
+    {
+      actorType,
+      actorId,
+      ...(nextTrustTier ? { trustTier: nextTrustTier } : {}),
+    },
+  );
+  const mergedRevision = await deps.kernel.proseTree.getLatestRevision(serverDoc.id);
+  await bindReferencedAttachments(
+    deps,
+    principal,
+    updated,
+    op.referencedAttachmentIds,
+    updated.contentMarkdown,
+    serverDoc.contentMarkdown,
+  );
+  const orphanedCommentIds = await reconcileOpenCommentsAfterMerge(
+    deps.kernel,
+    workspaceId,
+    updated,
+  );
+
+  return {
+    status: "merged",
+    canonicalEntityId: updated.id,
+    canonicalDocumentId: updated.id,
+    newVersion: updated.version,
+    entity: updated,
+    mergeReview: {
+      documentId: updated.id,
+      baseVersion: op.baseVersion,
+      mergedVersion: updated.version,
+      ...(preMergeServerRevision?.id ? { preMergeServerRevisionId: preMergeServerRevision.id } : {}),
+      ...(mergedRevision?.id ? { mergedRevisionId: mergedRevision.id } : {}),
+      mergedByAgentOrMultiSection:
+        serverLastEditedByType === "agent" || mergeRes.autoMergedSections > 1,
+      autoMergedSections: mergeRes.autoMergedSections,
+      orphanedCommentIds,
+      serverLastEditedByType,
+      mergedAt: updated.updatedAt,
+    },
+    mutated: true,
+  };
+}

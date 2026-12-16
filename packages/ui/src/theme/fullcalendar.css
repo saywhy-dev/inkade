@@ -1,0 +1,256 @@
+/* =============================================================================
+ * Inkade × FullCalendar v7 calendar surface
+ *
+ * FullCalendar v7 ships an atomic, class-obfuscated classic theme, so this file
+ * never targets `fc-*` internals. It only styles three supported seams:
+ *   1. the `--fc-classic-*` palette bridges (v7's documented theming contract),
+ *   2. the `--fc-event-color` / `--fc-event-contrast-color` custom properties v7
+ *      writes on every event element, so per calendar colors stay live,
+ *   3. Inkade-owned class hooks passed through the render hooks
+ *      (`slotLaneClass`, `slotHeaderClass`, `nonBusinessHoursClass`,
+ *      `nowIndicator*Class`, `moreLinkClass`, `highlightClass`) plus each
+ *      event's own `className`.
+ *
+ * Event pill classes are declared outside `.inkade-fc-container` on purpose:
+ * FullCalendar mounts the drag mirror on `document.body` as a clone of the
+ * event element, and the mirror must keep the identical skin.
+ *
+ * Calendar pills are uniform-rim surfaces. A vertical left-edge stripe is
+ * banned here (enforced by `check:css-tokens`) because it breaks the rounded
+ * silhouette and competes with the completion checkbox.
+ * ========================================================================== */
+
+.inkade-fc-container {
+  /* Bridge to the semantic accent every calendar pill tints from. */
+  --inkade-event-accent: var(--primary);
+
+  /* Agenda slot geometry. Keep in sync with AGENDA_SLOT_DENSITY_CONFIG in
+   * apps/web/src/features/tasks/agenda/agenda-view-config.ts — CSS owns the
+   * rendered cell, the kernel owns FullCalendar's `slotMinHeight` number. */
+  --agenda-slot-h: 22px;
+
+  --fc-classic-background: var(--card);
+  --fc-classic-foreground: var(--foreground);
+  --fc-classic-muted: var(--muted);
+  --fc-classic-faint: color-mix(in srgb, var(--muted) 42%, transparent);
+  --fc-classic-strong: color-mix(in srgb, var(--foreground) 12%, transparent);
+  --fc-classic-faint-foreground: color-mix(in srgb, var(--muted-foreground) 72%, transparent);
+  --fc-classic-muted-foreground: var(--muted-foreground);
+  --fc-classic-border: color-mix(in srgb, var(--border) 70%, transparent);
+  --fc-classic-strong-border: color-mix(in srgb, var(--foreground) 22%, transparent);
+  --fc-classic-primary: var(--primary);
+  --fc-classic-primary-foreground: var(--primary-foreground);
+  --fc-classic-button: color-mix(in srgb, var(--foreground) 72%, var(--background));
+  --fc-classic-button-border: var(--border);
+  --fc-classic-button-strong: var(--foreground);
+  --fc-classic-button-strong-border: var(--foreground);
+  --fc-classic-button-outline: var(--ring);
+  --fc-classic-button-foreground: var(--background);
+  --fc-classic-highlight: color-mix(in srgb, var(--primary) 14%, transparent);
+  --fc-classic-now: var(--destructive);
+  --fc-classic-today: color-mix(in srgb, var(--primary) 6%, transparent);
+  --fc-classic-event: var(--primary);
+  --fc-classic-event-contrast: var(--foreground);
+  --fc-classic-background-event: var(--foreground);
+  --fc-classic-background-event-opacity: 8%;
+  --fc-classic-background-event-foreground-opacity: 60%;
+  --fc-event-contrast-color: var(--foreground);
+}
+
+.inkade-fc-container[data-agenda-density="compact"] {
+  --agenda-slot-h: 16px;
+}
+
+.inkade-fc-container[data-agenda-density="comfortable"] {
+  --agenda-slot-h: 30px;
+}
+
+/* --- Owned Inkade timeblocks: soft tinted pill, one translucent rim --------
+ *
+ * FullCalendar's classic theme paints every event with its own class rule
+ * (`background-color: var(--fc-event-color)`). These selectors are scoped to
+ * `.inkade-fc-container` so the Inkade tint deterministically out-specifies the theme instead of
+ * depending on stylesheet order. The drag mirror is repainted by the `body >` block below.
+ * -------------------------------------------------------------------------- */
+
+.inkade-fc-container .inkade-fc-task-event {
+  --inkade-event-accent: var(--fc-event-color, var(--primary));
+
+  background-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 13%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 28%, transparent);
+  border-radius: var(--radius-md);
+  box-shadow: none;
+  color: var(--foreground);
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 1.25;
+  overflow: hidden;
+  transition:
+    background-color var(--duration-micro) var(--ease-out-strong),
+    border-color var(--duration-micro) var(--ease-out-strong);
+}
+
+.inkade-fc-container .inkade-fc-task-event:hover {
+  background-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 20%, var(--card));
+  border-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 42%, transparent);
+}
+
+.inkade-fc-container .inkade-fc-task-completed {
+  opacity: 0.72;
+}
+
+/* Unslotted / all-day chips stay lighter than timed focus blocks. */
+.inkade-fc-container .inkade-fc-untimed-event {
+  --inkade-event-accent: var(--fc-event-color, var(--primary));
+
+  background-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 7%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 20%, transparent);
+  border-radius: var(--radius-sm);
+  color: var(--foreground);
+}
+
+/* --- External read-only meetings: neutral body + faint diagonal hatch ------ */
+
+.inkade-fc-container .inkade-fc-external-event {
+  --inkade-event-accent: var(--fc-event-color, var(--muted-foreground));
+
+  background-color: color-mix(in srgb, var(--muted) 34%, var(--card));
+  background-image: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--inkade-event-accent, var(--muted-foreground)) 4%, transparent) 0 6px,
+    transparent 6px 12px
+  );
+  border: 1px solid
+    color-mix(in srgb, var(--inkade-event-accent, var(--muted-foreground)) 26%, transparent);
+  border-radius: var(--radius-md);
+  color: var(--foreground);
+  cursor: default;
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+/* --- Virtual recurrence previews: dashed, clearly not materialized --------- */
+
+.inkade-fc-container .inkade-fc-recurrence-preview {
+  --inkade-event-accent: var(--fc-event-color, var(--primary));
+
+  background-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 8%, var(--card));
+  border: 1px dashed color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 36%, transparent);
+  border-radius: var(--radius-md);
+  color: var(--foreground);
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 1.25;
+  opacity: 0.68;
+}
+
+/* --- Drag mirror: the clone lands on document.body, outside the skin tree -- */
+
+body > .inkade-fc-task-event,
+body > .inkade-fc-untimed-event,
+body > .inkade-fc-recurrence-preview {
+  /* The clone cannot inherit `--fc-classic-*`, so re-pin the accent it tints from. */
+  --inkade-event-accent: var(--primary);
+
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-raised);
+  cursor: grabbing;
+  opacity: 0.96;
+  pointer-events: none;
+}
+
+body > .inkade-fc-external-event {
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-raised);
+  cursor: grabbing;
+  opacity: 0.96;
+  pointer-events: none;
+}
+
+/* --- Time axis: hour labels hang from their slot line, never straddle it --- */
+
+.inkade-fc-slot-lane {
+  min-height: var(--agenda-slot-h);
+}
+
+.inkade-fc-slot-header {
+  align-items: flex-start;
+  display: flex;
+  padding-block-start: 2px;
+}
+
+.inkade-fc-slot-header-label {
+  align-items: baseline;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  line-height: 1.15;
+  padding-inline: 2px;
+}
+
+.inkade-fc-slot-header-hour {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.inkade-fc-slot-header-secondary {
+  color: color-mix(in srgb, var(--muted-foreground) 70%, transparent);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Business hours, current time, overflow, and selection --------------- */
+
+.inkade-fc-non-business {
+  background-color: color-mix(in srgb, var(--muted) 38%, transparent);
+}
+
+.inkade-fc-now-line {
+  border-top-color: var(--destructive);
+  border-top-style: solid;
+  border-top-width: 1.5px;
+}
+
+.inkade-fc-container .inkade-fc-now-cell {
+  align-items: center;
+  border-width: 0;
+  display: inline-flex;
+  justify-content: flex-start;
+  margin-top: 0;
+  padding: 0;
+  transform: translateY(-50%);
+}
+
+.inkade-fc-now-dot {
+  background-color: var(--destructive);
+}
+
+.inkade-fc-container .inkade-fc-now-pill {
+  align-items: center;
+  background-color: var(--destructive);
+  border-radius: 999px;
+  color: var(--destructive-foreground);
+  display: inline-flex;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 1;
+  margin-inline: 2px 6px;
+  padding: 2px 3.5px;
+  white-space: nowrap;
+}
+
+.inkade-fc-more-link {
+  border-radius: var(--radius-sm);
+  color: var(--primary);
+  font-size: 10px;
+  font-weight: 600;
+  padding-inline: 3px;
+}
+
+.inkade-fc-selection {
+  background-color: color-mix(in srgb, var(--primary) 14%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--primary) 46%, transparent);
+  border-radius: var(--radius-sm);
+}

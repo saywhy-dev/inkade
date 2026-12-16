@@ -1,0 +1,193 @@
+import {
+  isSafeExternalDeepLink,
+  type ActorType,
+  type AdeThreadBinding,
+  type AuditLogRecord,
+  type DocumentRevision,
+  type ThreadBindingId,
+} from "@inkade/core";
+import { AdeThreadChip, readBindingQuote } from "@inkade/editor/core";
+import { InkadeRichText } from "@inkade/editor/render";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { Button, CopyButton, InlineCallout, Skeleton, TabsPanel } from "@inkade/ui";
+import { BotIcon, CheckIcon, ExternalLinkIcon, SendIcon } from "@inkade/ui/icons";
+import type React from "react";
+import {
+  InspectorActivityTimelineSection,
+  type InspectorActivityFilter,
+} from "./InspectorActivityTimelineSection.tsx";
+
+export type { InspectorActivityFilter };
+
+export interface InspectorActivityThreadsTabProps {
+  readonly docVersion: number;
+  readonly isReadOnly?: boolean | undefined;
+  readonly bindingsPending: boolean;
+  readonly bindingsError: boolean;
+  readonly bindings: readonly AdeThreadBinding[];
+  readonly onRetryBindings: () => void;
+  readonly onMarkRead: (bindingId: ThreadBindingId) => void;
+  readonly onOpenInAde: (binding: AdeThreadBinding) => void;
+  readonly onUnbind: (bindingId: ThreadBindingId) => void;
+  readonly onDispatchAde?: (() => void) | undefined;
+  readonly activityFilter: InspectorActivityFilter;
+  readonly onChangeActivityFilter: (next: InspectorActivityFilter) => void;
+  readonly revisionsPending: boolean;
+  readonly revisionsError: boolean;
+  readonly revisions: readonly DocumentRevision[];
+  readonly actorLabels: Readonly<Record<ActorType, string>>;
+  readonly onOpenInCanvas: (version: number) => void;
+  readonly auditLogs: readonly AuditLogRecord[];
+  readonly auditPending: boolean;
+  readonly onRetryTimeline: () => void;
+  readonly headerSlot?: React.ReactNode | undefined;
+  readonly footerSlot?: React.ReactNode | undefined;
+}
+
+function InspectorThreadBindingCard({
+  binding: b,
+  onMarkRead,
+  onOpenInAde,
+  onUnbind,
+}: {
+  readonly binding: AdeThreadBinding;
+  readonly onMarkRead: (bindingId: ThreadBindingId) => void;
+  readonly onOpenInAde: (binding: AdeThreadBinding) => void;
+  readonly onUnbind: (bindingId: ThreadBindingId) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const quote = readBindingQuote(b);
+  return (
+    <div className="flex flex-col gap-1.5 rounded-lg border border-border/70 bg-background p-2.5 transition-colors hover:border-ring/40">
+      <div className="flex items-start justify-between gap-1.5">
+        <AdeThreadChip
+          binding={b}
+          onMarkRead={(item) => onMarkRead(item.id)}
+          onOpenInAde={onOpenInAde}
+          onUnbind={(item) => onUnbind(item.id)}
+        />
+        <div className="flex shrink-0 items-center gap-0.5">
+          <CopyButton copiedLabel={t("inspector.copiedThreadId")} label={t("inspector.copyThreadId")} value={b.externalThreadId} />
+          {b.deepLink && isSafeExternalDeepLink(b.deepLink) && (
+            <Button render={<a href={b.deepLink} rel="noreferrer noopener" target="_blank" />} size="icon-xs" variant="ghost">
+              <ExternalLinkIcon />
+            </Button>
+          )}
+        </div>
+      </div>
+      <p className="text-xs font-medium text-foreground">{b.title}</p>
+      {quote ? (
+        <div className="flex items-start justify-between gap-1.5">
+          <blockquote className="line-clamp-2 flex-1 border-l-2 border-border pl-2 text-xs text-muted-foreground">{quote}</blockquote>
+          <CopyButton label={t("inspector.copyQuote")} value={quote} />
+        </div>
+      ) : null}
+      {b.lastSummary && (
+        <div className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
+          <InkadeRichText compact markdown={b.lastSummary} />
+        </div>
+      )}
+      {b.unreadResult && (
+        <Button className="w-fit" onClick={() => onMarkRead(b.id)} size="xs" variant="outline">
+          <CheckIcon />
+          {t("inspector.markResultRead")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** Tab 3 of the Document Inspector: active ADE threads, revisions with inline diff, and audit timeline. */
+export function InspectorActivityThreadsTab({
+  docVersion,
+  isReadOnly = false,
+  bindingsPending,
+  bindingsError,
+  bindings,
+  onRetryBindings,
+  onMarkRead,
+  onOpenInAde,
+  onUnbind,
+  onDispatchAde,
+  activityFilter,
+  onChangeActivityFilter,
+  revisionsPending,
+  revisionsError,
+  revisions,
+  actorLabels,
+  onOpenInCanvas,
+  auditLogs,
+  auditPending,
+  onRetryTimeline,
+  headerSlot,
+  footerSlot,
+}: InspectorActivityThreadsTabProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+
+  return (
+    <TabsPanel className="flex flex-col gap-3.5" value="activity">
+      {headerSlot}
+      <section className="flex flex-col gap-2" data-inspector-section="threads">
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <BotIcon className="size-3.5" />
+            <span>{t("inspector.tabThreads")}</span>
+            {bindings.length > 0 && <span className="font-mono text-[11px] tabular-nums">{bindings.length}</span>}
+          </span>
+          {!isReadOnly && onDispatchAde && (
+            <Button onClick={onDispatchAde} size="xs" type="button" variant="ghost">
+              <SendIcon className="size-3" />
+              {t("inspector.dispatchAgentQuick")}
+            </Button>
+          )}
+        </div>
+
+        {bindingsPending ? (
+          <div aria-busy="true" className="flex flex-col gap-2">
+            {[0, 1].map((idx) => (
+              <div className="flex flex-col gap-1.5 rounded-lg border border-border/70 bg-background p-2.5" key={idx}>
+                <Skeleton className="h-4 w-28" />
+                <Skeleton className="h-3.5 w-3/4" />
+              </div>
+            ))}
+          </div>
+        ) : bindingsError ? (
+          <InlineCallout
+            actions={
+              <Button onClick={onRetryBindings} size="xs" variant="outline">{t("common.retry")}</Button>
+            }
+            role="alert"
+            tone="danger"
+          >
+            {t("inspector.loadFailed")}
+          </InlineCallout>
+        ) : bindings.length === 0 ? (
+          <p className="text-xs text-muted-foreground">{t("inspector.noThreadsTitle")}</p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {bindings.map((b) => (
+              <InspectorThreadBindingCard binding={b} key={b.id} onMarkRead={onMarkRead} onOpenInAde={onOpenInAde} onUnbind={onUnbind} />
+            ))}
+          </div>
+        )}
+      </section>
+
+      <InspectorActivityTimelineSection
+        activityFilter={activityFilter}
+        actorLabels={actorLabels}
+        auditLogs={auditLogs}
+        auditPending={auditPending}
+        bindings={bindings}
+        docVersion={docVersion}
+        isReadOnly={isReadOnly}
+        onChangeActivityFilter={onChangeActivityFilter}
+        onOpenInCanvas={onOpenInCanvas}
+        onRetryTimeline={onRetryTimeline}
+        revisions={revisions}
+        revisionsError={revisionsError}
+        revisionsPending={revisionsPending}
+      />
+      {footerSlot}
+    </TabsPanel>
+  );
+}

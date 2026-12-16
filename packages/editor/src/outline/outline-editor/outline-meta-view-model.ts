@@ -1,0 +1,63 @@
+import {
+  asOutlineNodeId,
+  type AdeThreadBinding,
+  type DocumentId,
+  type OutlineNode,
+  type OutlineNodeId,
+} from "@inkade/core";
+import type { OutlineItemAttrs } from "../outline-schema.ts";
+
+export interface OutlineNodeMetaViewModel {
+  readonly needsSlot: boolean;
+  readonly signature: string;
+  readonly authorType: "human" | "agent";
+  readonly mirrorOfNodeId: OutlineNodeId | null;
+  readonly mirroredNode: OutlineNode | null;
+  readonly mirrorCount: number;
+  readonly rolledOverToDocId: DocumentId | null;
+  readonly rolloverDate: string | undefined;
+  readonly bindings: readonly AdeThreadBinding[];
+}
+
+export function resolveOutlineNodeMetaViewModel(
+  attrs: Pick<
+    OutlineItemAttrs,
+    "nodeId" | "authorType" | "sourceBindingId" | "mirrorOfNodeId" | "rolledOverToDocId"
+  >,
+  activeById: ReadonlyMap<OutlineNodeId, OutlineNode>,
+  bindingsByNode: ReadonlyMap<OutlineNodeId, readonly AdeThreadBinding[]>,
+  rolloverDocDatesById?: ReadonlyMap<DocumentId, string>,
+): OutlineNodeMetaViewModel {
+  const typedId = attrs.nodeId ? asOutlineNodeId(attrs.nodeId) : null;
+  const activeNode = typedId ? activeById.get(typedId) : undefined;
+  const nodeBindings = typedId ? (bindingsByNode.get(typedId) ?? []) : [];
+
+  const authorType = activeNode?.authorType ?? attrs.authorType;
+  const mirrorOfNodeId = activeNode?.mirrorOfNodeId ?? attrs.mirrorOfNodeId ?? null;
+  const mirroredNode = mirrorOfNodeId ? (activeById.get(mirrorOfNodeId) ?? null) : null;
+  const mirrorCount = activeNode?.mirrorCount ?? 0;
+  const rolledOverToDocId = attrs.rolledOverToDocId ?? activeNode?.rolledOverToDocId ?? null;
+  const rolloverDate = rolledOverToDocId ? rolloverDocDatesById?.get(rolledOverToDocId) : undefined;
+
+  const needsSlot = Boolean(
+    authorType === "agent" ||
+      mirrorOfNodeId ||
+      rolledOverToDocId ||
+      mirrorCount > 0 ||
+      nodeBindings.length > 0,
+  );
+
+  const signature = `${authorType}|${attrs.sourceBindingId ?? ""}|${mirrorOfNodeId ?? ""}|${mirroredNode?.contentText ?? ""}|${mirrorCount}|${rolledOverToDocId ?? ""}|${rolloverDate ?? ""}|${nodeBindings.length}`;
+
+  return {
+    needsSlot,
+    signature,
+    authorType,
+    mirrorOfNodeId,
+    mirroredNode,
+    mirrorCount,
+    rolledOverToDocId,
+    rolloverDate,
+    bindings: nodeBindings,
+  };
+}

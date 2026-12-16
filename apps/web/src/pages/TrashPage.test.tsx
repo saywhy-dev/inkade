@@ -1,0 +1,375 @@
+import "../test-utils/bootstrap-dom.ts";
+import { afterEach, describe, expect, it } from "bun:test";
+import {
+  asDocumentId,
+  asSpaceId,
+  asWorkspaceId,
+  type DocumentRecord,
+  type DocumentSummary,
+} from "@inkade/core";
+import { inkadeQueryKeys } from "@inkade/sdk";
+import { act } from "react";
+import {
+  installWebDomHarness,
+  waitForCondition,
+  type WebDomHarness,
+} from "../test-utils/dom-harness.ts";
+import {
+  createTestInkadeClient,
+  makeTestDoc,
+  makeTestSpace,
+} from "../test-utils/factories.ts";
+import {
+  createTestQueryClient,
+  renderWithApp,
+} from "../test-utils/render-with-app.tsx";
+import { TrashPage } from "./TrashPage.tsx";
+
+function makeTrashedDoc(id: string, title: string): DocumentSummary {
+  return {
+    ...makeTestDoc({
+      id: asDocumentId(id),
+      workspaceId: asWorkspaceId("ws_1"),
+      spaceId: asSpaceId("spc_1"),
+      kind: "article",
+      title,
+      slug: id,
+      excerpt: title,
+      trashedAt: "2026-12-04T00:00:00.000Z",
+      createdAt: "2026-12-03T00:00:00.000Z",
+      updatedAt: "2026-12-04T00:00:00.000Z",
+    }),
+    properties: null,
+  };
+}
+
+function createStatefulTrashClient(params: {
+  readonly initialDocs: DocumentSummary[];
+  readonly pageSize: number;
+  readonly onRestore?: (id: string) => Promise<DocumentRecord>;
+}) {
+  const serverDocs = [...params.initialDocs];
+  const requestedUrls: string[] = [];
+
+  const client = createTestInkadeClient((input) => {
+    const url =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    requestedUrls.push(url);
+    if (url.includes("/api/v1/documents")) {
+      const parsed = new URL(url);
+      const offset = Number(parsed.searchParams.get("offset") ?? "0");
+      const slice = serverDocs.slice(offset, offset + params.pageSize);
+      const hasMore = offset + slice.length < serverDocs.length;
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({ documents: slice, total: serverDocs.length, hasMore }),
+          { status: 200 },
+        ),
+      );
+    }
+    return Promise.resolve(new Response("{}", { status: 200 }));
+  });
+
+  if (params.onRestore) {
+    client.documents.restore = params.onRestore;
+  } else {
+    client.documents.restore = (id) => {
+      const idx = serverDocs.findIndex((d) => d.id === id);
+      const removed = idx >= 0 ? serverDocs.splice(idx, 1)[0]! : makeTrashedDoc(id, id);
+      return Promise.resolve({ ...removed, trashedAt: null, contentMarkdown: "", contentText: "" });
+    };
+  }
+
+  return { client, serverDocs, requestedUrls };
+}
+
+function makeTrashQueryClient() {
+  const space = makeTestSpace({
+    id: asSpaceId("spc_1"),
+    workspaceId: asWorkspaceId("ws_1"),
+    name: "Notes",
+    slug: "notes",
+    color: "slate",
+    defaultKind: "article",
+  });
+  const qc = createTestQueryClient();
+  qc.setDefaultOptions({
+    queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 0 },
+  });
+  qc.setQueryData(inkadeQueryKeys.whoami(), {
+    principalId: "usr_1",
+    effectiveSummary: { permission: "admin", denyHardDelete: false },
+  });
+  qc.setQueryData(inkadeQueryKeys.spaces(true), [space]);
+  return qc;
+}
+
+describe("TrashPage server trashedOnly pagination and row-level loading isolation", () => {
+  let harness: WebDomHarness | null = null;
+
+  afterEach(() => {
+    harness?.cleanup();
+    harness = null;
+  });
+
+  it("queries trashedOnly, isolates per-row restore loading, and preserves boundary rows after local restore", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const doc1 = makeTrashedDoc("doc_trash_1", "Trashed Note One");
+    const doc2 = makeTrashedDoc("doc_trash_2", "Trashed Note Two");
+    const doc3 = makeTrashedDoc("doc_trash_3", "Trashed Note Three");
+
+    let resolveRestore!: (doc: DocumentRecord) => void;
+    const { client, serverDocs, requestedUrls } = createStatefulTrashClient({
+      initialDocs: [doc1, doc2, doc3],
+      pageSize: 2,
+      onRestore: (id) =>
+        new Promise<DocumentRecord>((resolve) => {
+          resolveRestore = (restored) => {
+            const idx = serverDocs.findIndex((d) => d.id === id);
+            if (idx >= 0) serverDocs.splice(idx, 1);
+            resolve(restored);
+          };
+        }),
+    });
+
+    const queryClient = makeTrashQueryClient();
+    const handle = await renderWithApp(<TrashPage />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+
+    try {
+      const container = harness.container;
+      await waitForCondition(() => (container.textContent ?? "").includes("Trashed Note One"), {
+        label: "initial trash page render",
+      });
+
+      const docRequests = requestedUrls.filter((u) => u.includes("/api/v1/documents"));
+      expect(docRequests.some((u) => u.includes("trashedOnly=true"))).toBe(true);
+      expect(docRequests.some((u) => u.includes("includeTrashed=true"))).toBe(false);
+      expect(container.textContent).toContain("Trashed Note One");
+      expect(container.textContent).toContain("Trashed Note Two");
+      expect(container.textContent).toContain("3");
+
+      // Click Restore on the first row only
+      const restoreButtons = Array.from(container.querySelectorAll("button")).filter((btn) =>
+        btn.textContent?.includes("Restore"),
+      );
+      expect(restoreButtons.length).toBe(2);
+
+      act(() => {
+        restoreButtons[0]!.click();
+      });
+      await waitForCondition(() => container.querySelector("[data-loading]") !== null, {
+        label: "row 1 restore loading state",
+      });
+
+      // Only row 1 restore button becomes loading/disabled; row 2 stays enabled!
+      const updatedRestoreButtons = Array.from(container.querySelectorAll("button")).filter((btn) =>
+        btn.textContent?.includes("Restore"),
+      );
+      expect(updatedRestoreButtons[0]?.hasAttribute("data-loading")).toBe(true);
+      expect(updatedRestoreButtons[0]?.hasAttribute("disabled")).toBe(true);
+      expect(updatedRestoreButtons[1]?.hasAttribute("data-loading")).toBe(false);
+      expect(updatedRestoreButtons[1]?.hasAttribute("disabled")).toBe(false);
+
+      await act(async () => {
+        resolveRestore({
+          ...doc1,
+          trashedAt: null,
+          contentMarkdown: "",
+          contentText: "",
+        });
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () => !(container.textContent ?? "").includes("Trashed Note One"),
+        { label: "doc1 removed after restore" },
+      );
+
+      // If Load more is still shown (e.g. cache-only update), click it; either way doc2 + doc3 must both be visible
+      const loadMoreBtn = Array.from(container.querySelectorAll("button")).find((btn) =>
+        btn.textContent?.includes("Load more"),
+      );
+      if (loadMoreBtn) {
+        act(() => {
+          loadMoreBtn.click();
+        });
+      }
+      await waitForCondition(() => (container.textContent ?? "").includes("Trashed Note Three"), {
+        label: "doc3 visible after restore/load more",
+      });
+
+      expect(container.textContent).not.toContain("Trashed Note One");
+      expect(container.textContent).toContain("Trashed Note Two");
+      expect(container.textContent).toContain("Trashed Note Three");
+    } finally {
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
+
+  it("does not skip boundary item doc3 after restoring doc1 in a 4-item trash list and clicking Load More", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const doc1 = makeTrashedDoc("doc_trash_1", "Trashed Note One");
+    const doc2 = makeTrashedDoc("doc_trash_2", "Trashed Note Two");
+    const doc3 = makeTrashedDoc("doc_trash_3", "Trashed Note Three");
+    const doc4 = makeTrashedDoc("doc_trash_4", "Trashed Note Four");
+
+    const { client } = createStatefulTrashClient({
+      initialDocs: [doc1, doc2, doc3, doc4],
+      pageSize: 2,
+    });
+    const queryClient = makeTrashQueryClient();
+    const handle = await renderWithApp(<TrashPage />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+
+    try {
+      const container = harness.container;
+      await waitForCondition(() => (container.textContent ?? "").includes("Trashed Note One"), {
+        label: "4-item trash initial render",
+      });
+
+      const restoreDoc1Btn = Array.from(container.querySelectorAll("button")).find((btn) =>
+        btn.textContent?.includes("Restore"),
+      );
+      expect(restoreDoc1Btn).toBeDefined();
+      act(() => {
+        restoreDoc1Btn!.click();
+      });
+      await waitForCondition(
+        () => !(container.textContent ?? "").includes("Trashed Note One"),
+        { label: "doc1 restored" },
+      );
+
+      const loadMoreAfterRestore = Array.from(container.querySelectorAll("button")).find((btn) =>
+        btn.textContent?.includes("Load more"),
+      );
+      expect(loadMoreAfterRestore).toBeDefined();
+      act(() => {
+        loadMoreAfterRestore!.click();
+      });
+      await waitForCondition(() => (container.textContent ?? "").includes("Trashed Note Four"), {
+        label: "doc4 loaded without skipping doc3",
+      });
+
+      expect(container.textContent).not.toContain("Trashed Note One");
+      expect(container.textContent).toContain("Trashed Note Two");
+      expect(container.textContent).toContain("Trashed Note Three");
+      expect(container.textContent).toContain("Trashed Note Four");
+    } finally {
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
+
+  it("rewinds pagination when external concurrent deletion shrinks total before Load More", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const doc1 = makeTrashedDoc("doc_ext_1", "External One");
+    const doc2 = makeTrashedDoc("doc_ext_2", "External Two");
+    const doc3 = makeTrashedDoc("doc_ext_3", "External Three");
+    const doc4 = makeTrashedDoc("doc_ext_4", "External Four");
+
+    const { client, serverDocs, requestedUrls } = createStatefulTrashClient({
+      initialDocs: [doc1, doc2, doc3, doc4],
+      pageSize: 2,
+    });
+    const queryClient = makeTrashQueryClient();
+    const handle = await renderWithApp(<TrashPage />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+
+    try {
+      const container = harness.container;
+      await waitForCondition(() => (container.textContent ?? "").includes("External One"), {
+        label: "concurrent deletion initial render",
+      });
+      expect(container.textContent).toContain("External One");
+      expect(container.textContent).toContain("External Two");
+      expect(container.textContent).toContain("4");
+
+      // Another tab/agent quietly deletes/restores doc1 without notifying this client
+      serverDocs.splice(0, 1);
+      expect(serverDocs.map((d) => d.id)).toEqual([doc2.id, doc3.id, doc4.id]);
+
+      const loadMoreBtn = Array.from(container.querySelectorAll("button")).find((btn) =>
+        btn.textContent?.includes("Load more"),
+      );
+      expect(loadMoreBtn).toBeDefined();
+
+      act(() => {
+        loadMoreBtn!.click();
+      });
+      await waitForCondition(() => (container.textContent ?? "").includes("External Four"), {
+        label: "pagination rewind loads External Four",
+      });
+
+      // Verify shrink-rewind hit offset=0 and neither External Three nor External Four was skipped
+      expect(requestedUrls.some((u) => u.includes("offset=1"))).toBe(true);
+      expect(requestedUrls.filter((u) => u.includes("offset=0")).length).toBeGreaterThanOrEqual(2);
+      expect(container.textContent).not.toContain("External One");
+      expect(container.textContent).toContain("External Two");
+      expect(container.textContent).toContain("External Three");
+      expect(container.textContent).toContain("External Four");
+    } finally {
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
+
+  it("opens unified right-click EntityContextMenu on trash rows with Restore and Hard Delete danger tone", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const doc1 = makeTrashedDoc("doc_ctx_trash_1", "Trash Menu Target");
+    let restoredId: string | null = null;
+    const { client } = createStatefulTrashClient({
+      initialDocs: [doc1],
+      pageSize: 10,
+      onRestore: (id) => {
+        restoredId = id;
+        return Promise.resolve({ ...doc1, trashedAt: null, contentMarkdown: "", contentText: "" });
+      },
+    });
+    const queryClient = makeTrashQueryClient();
+    const handle = await renderWithApp(<TrashPage />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+
+    try {
+      const titleEl = await waitForCondition(
+        () =>
+          Array.from(harness!.container.querySelectorAll("span")).find((el) =>
+            el.textContent?.includes("Trash Menu Target"),
+          ) ?? null,
+        { label: "trash row rendered" },
+      );
+      act(() => {
+        titleEl.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 60, clientY: 60 }));
+      });
+      const menu = await waitForCondition(
+        () => harness!.document.querySelector('[role="menu"]'),
+        { label: "trash context menu opened" },
+      );
+      expect(menu.querySelector('[data-tone="danger"]')?.textContent).toContain("Delete permanently");
+      const restoreItem = Array.from(menu.querySelectorAll('[role="menuitem"]')).find((el) =>
+        el.textContent?.includes("Restore"),
+      );
+      expect(restoreItem).toBeDefined();
+      act(() => {
+        restoreItem?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      await waitForCondition(() => restoredId, { label: "restored via context menu" });
+      expect(restoredId as string | null).toBe(doc1.id);
+    } finally {
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
+});

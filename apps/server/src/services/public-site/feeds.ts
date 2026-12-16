@@ -1,0 +1,274 @@
+import { Feed } from "feed";
+import {
+  InkadeError,
+  parseMarkdownWithFrontmatter,
+  resolveDocumentDisplayTitle,
+  type PublicSite,
+  type PublicSiteDocumentPayload,
+  type PublicSiteId,
+  type PublicSitePayload,
+} from "@inkade/core";
+import { buildStaticGardenZip, renderGardenMarkdownToHtml } from "../../lib/garden-export/index.ts";
+import { buildOutlineDocumentMarkdown } from "../../lib/outline-markdown.ts";
+import type { Principal } from "../../types.ts";
+import { degradeArtifactBlocksInMarkdown } from "../public-view-renderer.ts";
+import { assertAdminPrincipal, getAllWorkspaceSpaces } from "../scope-guard.ts";
+import {
+  resolveGardenContextOp,
+  resolvePublicDocDetailOp,
+  selectGardenDocsCachedOp,
+} from "./selection.ts";
+import {
+  buildStrongEtag,
+  resolvePublicBasePath,
+  type CachedPublicFeedResponse,
+  type CachedPublicJsonResponse,
+  type PublicSiteCacheSet,
+  type PublicSiteServiceKernel,
+  type ResolvedGardenContext,
+} from "./types.ts";
+
+interface PublicSiteRenderOptions {
+  readonly basePath?: string | null | undefined;
+}
+
+async function requireEnabledSiteBySlugOp(
+  kernel: PublicSiteServiceKernel,
+  slug: string,
+): Promise<PublicSite> {
+  const site = await kernel.proseTree.getPublicSiteBySlug(slug);
+  if (!site || !site.enabled) {
+    throw new InkadeError("NOT_FOUND", `Public garden "${slug}" not found`);
+  }
+  return site;
+}
+
+export async function getPublicSiteCachedOp(
+  kernel: PublicSiteServiceKernel,
+  caches: PublicSiteCacheSet,
+  slug: string,
+  options?: PublicSiteRenderOptions,
+): Promise<CachedPublicJsonResponse<PublicSitePayload>> {
+  const site = await requireEnabledSiteBySlugOp(kernel, slug);
+  const basePath = resolvePublicBasePath(options?.basePath);
+  const selection = await selectGardenDocsCachedOp(kernel, caches, site);
+  const firstDoc = selection.matchingDocs[0];
+  const docVersionKey = `${selection.docsWatermark}:first=${firstDoc?.id ?? "none"}:${firstDoc?.version ?? 0}`;
+  const cacheKey = `site:${site.id}:${site.slug}:${site.updatedAt}:${basePath}:${docVersionKey}`;
+
+  const cached = caches.siteIndexCache.get(cacheKey)?.value;
+  if (cached) {
+    return {
+      payload: cached.payload,
+      jsonBody: cached.jsonBody,
+      etag: cached.etag,
+      cacheHit: true,
+    };
+  }
+
+  const ctx = await resolveGardenContextOp(kernel, site, selection);
+  const resolvedFirst = firstDoc
+    ? await resolvePublicDocDetailOp(kernel, ctx, firstDoc, { basePath })
+    : undefined;
+  const payload: PublicSitePayload = {
+    site: ctx.meta,
+    spaces: ctx.spaces,
+    schemaFields: ctx.schemaFields,
+    documents: ctx.visibleSummaries,
+    ...(resolvedFirst ? { activeDocument: resolvedFirst.detail } : {}),
+  };
+  const jsonBody = JSON.stringify(payload);
+  const etag = buildStrongEtag(jsonBody);
+  caches.siteIndexCache.set(cacheKey, { siteId: site.id, value: { payload, jsonBody, etag } });
+
+  return {
+    payload,
+    jsonBody,
+    etag,
+    cacheHit: false,
+  };
+}
+
+export async function getPublicSiteDocumentCachedOp(
+  kernel: PublicSiteServiceKernel,
+  caches: PublicSiteCacheSet,
+  slug: string,
+  docSlug: string,
+  options?: PublicSiteRenderOptions,
+): Promise<CachedPublicJsonResponse<PublicSiteDocumentPayload>> {
+  const site = await requireEnabledSiteBySlugOp(kernel, slug);
+  const basePath = resolvePublicBasePath(options?.basePath);
+  const selection = await selectGardenDocsCachedOp(kernel, caches, site);
+  const doc = selection.matchingDocs.find((d) => d.slug === docSlug || d.id === docSlug);
+  if (!doc) {
+    throw new InkadeError("NOT_FOUND", `Document "${docSlug}" not found in garden "${slug}"`);
+  }
+
+  const cacheKey = `doc:${site.id}:${site.slug}:${site.updatedAt}:${doc.id}:${doc.version}:${basePath}:${selection.docsWatermark}`;
+  const cached = caches.siteDocCache.get(cacheKey)?.value;
+  if (cached) {
+    return {
+      payload: cached.payload,
+      jsonBody: cached.jsonBody,
+      etag: cached.etag,
+      cacheHit: true,
+    };
+  }
+
+  const ctx = await resolveGardenContextOp(kernel, site, selection);
+  const { detail } = await resolvePublicDocDetailOp(kernel, ctx, doc, { basePath });
+  const payload: PublicSiteDocumentPayload = {
+    site: ctx.meta,
+    spaces: ctx.spaces,
+    schemaFields: ctx.schemaFields,
+    documents: ctx.visibleSummaries,
+    document: detail,
+  };
+  const jsonBody = JSON.stringify(payload);
+  const etag = buildStrongEtag(jsonBody);
+  caches.siteDocCache.set(cacheKey, { siteId: site.id, value: { payload, jsonBody, etag } });
+
+  return {
+    payload,
+    jsonBody,
+    etag,
+    cacheHit: false,
+  };
+}
+
+async function buildFeedXmlFromContextOp(
+  kernel: PublicSiteServiceKernel,
+  ctx: ResolvedGardenContext,
+  origin: string,
+  format: "rss" | "atom" = "rss",
+  basePath = "",
+): Promise<string> {
+  const cleanOrigin = origin.replace(/\/+$/, "");
+  const cleanBasePath = resolvePublicBasePath(basePath);
+  const siteUrl = `${cleanOrigin}${cleanBasePath}/site/${ctx.meta.slug}`;
+  const latestUpdated = ctx.visibleDocs[0]?.updatedAt ?? ctx.meta.updatedAt;
+
+  const feed = new Feed({
+    id: siteUrl,
+    title: ctx.meta.title,
+    description: ctx.meta.subtitle || ctx.meta.title,
+    link: siteUrl,
+    updated: new Date(latestUpdated),
+    generator: "Inkade Digital Garden",
+    copyright: "",
+    feedLinks: {
+      rss: `${cleanOrigin}${cleanBasePath}/site/${ctx.meta.slug}/feed.xml`,
+      atom: `${cleanOrigin}${cleanBasePath}/site/${ctx.meta.slug}/feed.xml?format=atom`,
+    },
+  });
+
+  for (const docSummary of ctx.visibleDocs.slice(0, 40)) {
+    const doc = await kernel.proseTree.getDocumentById(ctx.site.workspaceId, docSummary.id);
+    if (!doc) continue;
+    const docUrl = `${siteUrl}/${encodeURIComponent(doc.slug)}`;
+    const { bodyMarkdown } = parseMarkdownWithFrontmatter(doc.contentMarkdown);
+    const rawMdSource =
+      doc.kind === "outline"
+        ? buildOutlineDocumentMarkdown("", await kernel.proseTree.listOutlineNodes(doc.id))
+        : bodyMarkdown;
+    const mdSource = await degradeArtifactBlocksInMarkdown(
+      kernel.blob,
+      ctx.site.workspaceId,
+      doc.id,
+      rawMdSource,
+    );
+    const htmlContent = await renderGardenMarkdownToHtml(mdSource, {
+      allDocs: ctx.visibleSummaries,
+    });
+
+    feed.addItem({
+      title: resolveDocumentDisplayTitle(doc),
+      id: docUrl,
+      link: docUrl,
+      date: new Date(doc.updatedAt),
+      published: new Date(doc.createdAt),
+      description: doc.excerpt,
+      content: htmlContent,
+      category: doc.tags.map((tag) => ({ name: tag })),
+    });
+  }
+
+  return format === "atom" ? feed.atom1() : feed.rss2();
+}
+
+export async function generatePublicFeedXmlCachedOp(
+  kernel: PublicSiteServiceKernel,
+  caches: PublicSiteCacheSet,
+  slug: string,
+  options?: {
+    readonly origin?: string | undefined;
+    readonly format?: "rss" | "atom" | undefined;
+    readonly basePath?: string | null | undefined;
+  },
+): Promise<CachedPublicFeedResponse> {
+  const site = await requireEnabledSiteBySlugOp(kernel, slug);
+  if (!site.enableRss) {
+    throw new InkadeError("NOT_FOUND", `RSS feed is disabled for "${slug}"`);
+  }
+  const origin = options?.origin ?? "https://garden.invalid";
+  const format = options?.format ?? "rss";
+  const basePath = resolvePublicBasePath(options?.basePath);
+  const selection = await selectGardenDocsCachedOp(kernel, caches, site);
+  const cacheKey = `feed:${site.id}:${site.slug}:${site.updatedAt}:${origin}:${basePath}:${format}:${selection.docsWatermark}`;
+  const cached = caches.feedCache.get(cacheKey)?.value;
+  if (cached) {
+    return {
+      xml: cached.xml,
+      etag: cached.etag,
+      cacheHit: true,
+    };
+  }
+
+  const ctx = await resolveGardenContextOp(kernel, site, selection);
+  const xml = await buildFeedXmlFromContextOp(kernel, ctx, origin, format, basePath);
+  const etag = buildStrongEtag(xml);
+  caches.feedCache.set(cacheKey, { siteId: site.id, value: { xml, etag } });
+  return {
+    xml,
+    etag,
+    cacheHit: false,
+  };
+}
+
+export async function exportPublicSiteZipOp(
+  kernel: PublicSiteServiceKernel,
+  principal: Principal,
+  siteId: PublicSiteId,
+  options?: { readonly origin?: string | undefined; readonly basePath?: string | null | undefined },
+): Promise<{ readonly filename: string; readonly bytes: Uint8Array }> {
+  const allSpaces = await getAllWorkspaceSpaces(kernel, principal.workspaceId);
+  assertAdminPrincipal(principal, allSpaces);
+  const basePath = resolvePublicBasePath(options?.basePath);
+
+  const site = await kernel.proseTree.getPublicSiteById(principal.workspaceId, siteId);
+  if (!site) {
+    throw new InkadeError("NOT_FOUND", `Public site "${siteId}" not found`);
+  }
+
+  const ctx = await resolveGardenContextOp(kernel, site);
+  const docsWithDetails = await Promise.all(
+    ctx.visibleDocs.map((doc) => resolvePublicDocDetailOp(kernel, ctx, doc, { basePath })),
+  );
+  const feedXml = site.enableRss
+    ? await buildFeedXmlFromContextOp(
+        kernel,
+        ctx,
+        options?.origin ?? "https://garden.invalid",
+        "rss",
+        basePath,
+      )
+    : undefined;
+
+  return buildStaticGardenZip({
+    site: ctx.meta,
+    spaces: ctx.spaces,
+    schemaFields: ctx.schemaFields,
+    docs: docsWithDetails,
+    feedXml,
+  });
+}

@@ -1,0 +1,276 @@
+import type { Hono } from "hono";
+import {
+  apiTokenIdParamSchema,
+  auditBatchIdParamSchema,
+  auditLogIdParamSchema,
+  batchRollbackInputSchema,
+  createApiTokenInputSchema,
+  InkadeError,
+  listAuditBatchesQuerySchema,
+  listAuditLogsQuerySchema,
+  matchProjectScopeRulesInputSchema,
+  projectRuleIdParamSchema,
+  projectScopeRuleInputSchema,
+  updateApiTokenInputSchema,
+} from "@inkade/core";
+import {
+  DEFAULT_TOKEN_MUTATION_MAX_REQUESTS,
+  DEFAULT_TOKEN_MUTATION_WINDOW_MS,
+  isRateLimitDisabled,
+  resolveRateLimitEnvOverride,
+  SlidingWindowRateLimiter,
+} from "../../lib/rate-limiter.ts";
+import type { InkadeServices } from "../../services/index.ts";
+import type { InkadeAppEnv, Principal } from "../../types.ts";
+import { parseOptionalJsonBody } from "../http-io.ts";
+import { zValidate } from "../validation.ts";
+import { restWriteCommand } from "./write-command.ts";
+
+/**
+ * Owner governance routes. Token and scope-rule rows never append `sync_changelog` entries, so
+ * these commands are audited but publish no `sync.poke`.
+ */
+function createAdminRouteCommands(services: InkadeServices) {
+  const { token, scopeRule } = services;
+
+  return {
+    createToken: restWriteCommand<
+      Parameters<InkadeServices["token"]["createToken"]>[1],
+      Awaited<ReturnType<InkadeServices["token"]["createToken"]>>
+    >({
+      kind: "token.create",
+      auditAction: "create_api_token",
+      write: (principal, input, execCtx) => token.createToken(principal, input, execCtx),
+    }),
+
+    updateToken: restWriteCommand<
+      { readonly tokenId: Parameters<InkadeServices["token"]["updateToken"]>[1] } & Parameters<
+        InkadeServices["token"]["updateToken"]
+      >[2],
+      { readonly token: Awaited<ReturnType<InkadeServices["token"]["updateToken"]>> }
+    >({
+      kind: "token.update",
+      auditAction: "update_api_token",
+      write: async (principal, input, execCtx) => {
+        const { tokenId, ...patch } = input;
+        return { token: await token.updateToken(principal, tokenId, patch, execCtx) };
+      },
+    }),
+
+    revokeToken: restWriteCommand<
+      { readonly tokenId: Parameters<InkadeServices["token"]["revokeToken"]>[1] },
+      { readonly token: Awaited<ReturnType<InkadeServices["token"]["revokeToken"]>> }
+    >({
+      kind: "token.revoke",
+      auditAction: "revoke_api_token",
+      write: async (principal, input, execCtx) => ({
+        token: await token.revokeToken(principal, input.tokenId, execCtx),
+      }),
+    }),
+
+    createRule: restWriteCommand<
+      Parameters<InkadeServices["scopeRule"]["createRule"]>[1],
+      { readonly rule: Awaited<ReturnType<InkadeServices["scopeRule"]["createRule"]>> }
+    >({
+      kind: "scope_rule.create",
+      auditAction: "create_scope_rule",
+      write: async (principal, input) => ({ rule: await scopeRule.createRule(principal, input) }),
+    }),
+
+    updateRule: restWriteCommand<
+      { readonly ruleId: Parameters<InkadeServices["scopeRule"]["updateRule"]>[1] } & Parameters<
+        InkadeServices["scopeRule"]["updateRule"]
+      >[2],
+      { readonly rule: Awaited<ReturnType<InkadeServices["scopeRule"]["updateRule"]>> }
+    >({
+      kind: "scope_rule.update",
+      auditAction: "update_scope_rule",
+      write: async (principal, input) => {
+        const { ruleId, ...patch } = input;
+        return { rule: await scopeRule.updateRule(principal, ruleId, patch) };
+      },
+    }),
+
+    deleteRule: restWriteCommand<
+      { readonly ruleId: Parameters<InkadeServices["scopeRule"]["deleteRule"]>[1] },
+      { readonly deleted: true; readonly id: string }
+    >({
+      kind: "scope_rule.delete",
+      auditAction: "delete_scope_rule",
+      write: async (principal, input) => {
+        await scopeRule.deleteRule(principal, input.ruleId);
+        return { deleted: true, id: input.ruleId };
+      },
+    }),
+  };
+}
+
+export function registerAdminRoutes(
+  router: Hono<InkadeAppEnv>,
+  services: InkadeServices,
+): void {
+  const commands = createAdminRouteCommands(services);
+  const { commandPipeline } = services;
+
+  // Online brute-force / abuse guard for API token minting, rotation, and revocation.
+  const tokenMutationLimiter = new SlidingWindowRateLimiter({
+    maxRequests: resolveRateLimitEnvOverride(
+      "INKADE_TOKEN_MUTATION_MAX_REQUESTS",
+      DEFAULT_TOKEN_MUTATION_MAX_REQUESTS,
+    ),
+    windowMs: resolveRateLimitEnvOverride(
+      "INKADE_TOKEN_MUTATION_WINDOW_MS",
+      DEFAULT_TOKEN_MUTATION_WINDOW_MS,
+    ),
+    message: "Too many API token mutations. Please wait before retrying.",
+  });
+  const tokenMutationRateLimitDisabled = isRateLimitDisabled();
+  const consumeTokenMutationBudget = (principal: Principal): void => {
+    if (tokenMutationRateLimitDisabled) return;
+    tokenMutationLimiter.consume(
+      principal.kind === "user" ? `user:${principal.userId}` : `token:${principal.tokenId}`,
+    );
+  };
+
+  router.get("/tokens", async (c) => {
+    const tokens = await services.token.listTokens(c.get("principal"));
+    return c.json({ tokens });
+  });
+
+  router.post("/tokens", zValidate("json", createApiTokenInputSchema), async (c) => {
+    const principal = c.get("principal");
+    consumeTokenMutationBudget(principal);
+    const created = await commandPipeline.run(
+      commands.createToken,
+      principal,
+      c.req.valid("json"),
+      c.get("execCtx"),
+    );
+    return c.json(created, 201);
+  });
+
+  router.patch(
+    "/tokens/:id",
+    zValidate("param", apiTokenIdParamSchema),
+    zValidate("json", updateApiTokenInputSchema),
+    async (c) => {
+      const principal = c.get("principal");
+      consumeTokenMutationBudget(principal);
+      const result = await commandPipeline.run(
+        commands.updateToken,
+        principal,
+        {
+          tokenId: c.req.valid("param").id,
+          ...c.req.valid("json"),
+        },
+        c.get("execCtx"),
+      );
+      return c.json(result);
+    },
+  );
+
+  router.post("/tokens/:id/revoke", zValidate("param", apiTokenIdParamSchema), async (c) => {
+    const principal = c.get("principal");
+    consumeTokenMutationBudget(principal);
+    const result = await commandPipeline.run(
+      commands.revokeToken,
+      principal,
+      { tokenId: c.req.valid("param").id },
+      c.get("execCtx"),
+    );
+    return c.json(result);
+  });
+
+  router.get("/scope-rules", async (c) => {
+    const rules = await services.scopeRule.listRules(c.get("principal"));
+    return c.json({ rules });
+  });
+
+  router.post(
+    "/scope-rules/match",
+    zValidate("json", matchProjectScopeRulesInputSchema),
+    async (c) => {
+      const result = await services.scopeRule.matchRules(c.get("principal"), c.req.valid("json"));
+      return c.json(result);
+    },
+  );
+
+  router.post("/scope-rules", zValidate("json", projectScopeRuleInputSchema), async (c) => {
+    const result = await commandPipeline.run(
+      commands.createRule,
+      c.get("principal"),
+      c.req.valid("json"),
+      c.get("execCtx"),
+    );
+    return c.json(result, 201);
+  });
+
+  router.patch(
+    "/scope-rules/:id",
+    zValidate("param", projectRuleIdParamSchema),
+    zValidate("json", projectScopeRuleInputSchema.partial()),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.updateRule,
+        c.get("principal"),
+        {
+          ruleId: c.req.valid("param").id,
+          ...c.req.valid("json"),
+        },
+        c.get("execCtx"),
+      );
+      return c.json(result);
+    },
+  );
+
+  router.delete("/scope-rules/:id", zValidate("param", projectRuleIdParamSchema), async (c) => {
+    const result = await commandPipeline.run(
+      commands.deleteRule,
+      c.get("principal"),
+      { ruleId: c.req.valid("param").id },
+      c.get("execCtx"),
+    );
+    return c.json(result);
+  });
+
+  router.get("/audit-logs", zValidate("query", listAuditLogsQuerySchema), async (c) => {
+    const auditLogs = await services.audit.listLogs(c.get("principal"), c.req.valid("query"));
+    return c.json({ auditLogs });
+  });
+
+  router.post("/audit-logs/:id/rollback", zValidate("param", auditLogIdParamSchema), async (c) => {
+    const result = await services.auditRollback.rollback(
+      c.get("principal"),
+      c.req.valid("param").id,
+      c.get("execCtx"),
+    );
+    return c.json(result);
+  });
+
+  router.get("/audit-batches", zValidate("query", listAuditBatchesQuerySchema), async (c) => {
+    const { limit } = c.req.valid("query");
+    const batches = await services.audit.listBatchSummaries(c.get("principal"), limit);
+    return c.json({ batches });
+  });
+
+  router.post(
+    "/audit/batches/:batchId/rollback",
+    zValidate("param", auditBatchIdParamSchema),
+    async (c) => {
+      const rawBody = await parseOptionalJsonBody<unknown>(c.req);
+      const parsed = batchRollbackInputSchema.safeParse(rawBody);
+      if (!parsed.success) {
+        throw new InkadeError("VALIDATION_ERROR", "Invalid batch rollback payload", {
+          issues: parsed.error.issues,
+        });
+      }
+      const result = await services.auditRollback.rollbackBatch(
+        c.get("principal"),
+        c.req.valid("param").batchId,
+        parsed.data,
+        c.get("execCtx"),
+      );
+      return c.json(result);
+    },
+  );
+}

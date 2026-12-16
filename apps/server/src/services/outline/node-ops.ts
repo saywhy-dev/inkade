@@ -1,0 +1,252 @@
+import type {
+  CreateMirrorNodeInput,
+  CreateOutlineNodeInput,
+  DocumentId,
+  OutlineNode,
+  OutlineNodeId,
+} from "@inkade/core";
+import type { WorkspaceOutlineNodeMatch } from "./types.ts";
+import type { ExecutionContext } from "../../application/execution-context.ts";
+import type { Principal } from "../../types.ts";
+import {
+  buildEntityScopePushdown,
+  getAllWorkspaceSpaces,
+  resolvePrincipalActorKey,
+  rethrowAsResourceNotFound,
+} from "../scope-guard.ts";
+import {
+  prepareInlineBlobRefs,
+  reconcileInlineBlobRefsInTx,
+} from "../inline-blob-refs.ts";
+import { resolveCanonicalMirrorSource, syncMirrorClusterOp } from "./mirrors.ts";
+import {
+  assertOutlineDocScope,
+  assertOutlineInlineTagsAllowed,
+  assertReadableEmbeddedEntity,
+  captureOutlineRevisionAuditOp,
+  flushPendingOutlineEvents,
+  getActiveOutlineDocOrThrow,
+  type OutlineServiceDeps,
+  type PendingOutlineEvent,
+} from "./types.ts";
+
+export async function listNodesOp(
+  deps: OutlineServiceDeps,
+  principal: Principal,
+  documentId: DocumentId,
+): Promise<readonly OutlineNode[]> {
+  const doc = await getActiveOutlineDocOrThrow(
+    deps.kernel,
+    principal.workspaceId,
+    documentId,
+  );
+  const allSpaces = await getAllWorkspaceSpaces(
+    deps.kernel.workspaceAuth,
+    principal.workspaceId,
+  );
+  assertOutlineDocScope(principal, "read", doc, allSpaces);
+  return deps.kernel.proseTree.listOutlineNodes(documentId);
+}
+
+export async function createNodeOp(
+  deps: OutlineServiceDeps,
+  principal: Principal,
+  input: CreateOutlineNodeInput,
+  ctx?: ExecutionContext,
+): Promise<OutlineNode> {
+  const doc = await getActiveOutlineDocOrThrow(
+    deps.kernel,
+    principal.workspaceId,
+    input.documentId,
+  );
+  const allSpaces = await getAllWorkspaceSpaces(
+    deps.kernel.workspaceAuth,
+    principal.workspaceId,
+  );
+  try {
+    assertOutlineDocScope(principal, "append", doc, allSpaces);
+  } catch (err) {
+    rethrowAsResourceNotFound(err, `Document "${input.documentId}" not found`);
+  }
+
+  await assertReadableEmbeddedEntity(deps.kernel, principal, input.embeddedEntity);
+
+  let effectiveInput = input;
+  if (input.mirrorOfNodeId) {
+    const canonical = await resolveCanonicalMirrorSource(
+      deps.kernel,
+      principal.workspaceId,
+      input.mirrorOfNodeId,
+    );
+    const sourceDoc = await deps.kernel.proseTree.getDocumentById(
+      principal.workspaceId,
+      canonical.documentId,
+    );
+    if (sourceDoc) {
+      assertOutlineDocScope(principal, "read", sourceDoc, allSpaces);
+    }
+    effectiveInput = {
+      ...input,
+      mirrorOfNodeId: canonical.node.id,
+      contentMarkdown:
+        input.contentMarkdown.trim().length > 0
+          ? input.contentMarkdown
+          : canonical.node.contentMarkdown,
+      noteMarkdown:
+        input.noteMarkdown !== undefined ? input.noteMarkdown : canonical.node.noteMarkdown,
+      checked: input.checked !== undefined ? input.checked : canonical.node.checked,
+      embeddedEntity:
+        input.embeddedEntity !== undefined
+          ? input.embeddedEntity
+          : (canonical.node.embeddedEntity ?? null),
+    };
+  }
+
+  const batchCtx = deps.auditService?.ensureActiveBatchContext(principal, ctx);
+  assertOutlineInlineTagsAllowed(principal, "append", doc, allSpaces, [
+    effectiveInput.contentMarkdown,
+    effectiveInput.noteMarkdown,
+  ]);
+  const prepared = await prepareInlineBlobRefs(
+    deps.kernel,
+    principal,
+    [effectiveInput.contentMarkdown, effectiveInput.noteMarkdown ?? ""],
+    allSpaces,
+  );
+  const authorType =
+    principal.kind === "token" ? "agent" : (effectiveInput.authorType ?? "human");
+  const created = await deps.kernel.tx.runInTx(async () => {
+    const node = await deps.kernel.proseTree.createOutlineNode(
+      principal.workspaceId,
+      {
+        ...effectiveInput,
+        authorType,
+        authorId: effectiveInput.authorId ?? principal.actorId,
+      },
+      {
+        batchId: batchCtx?.batchId,
+        executionMode: batchCtx?.executionMode,
+      },
+    );
+    await reconcileInlineBlobRefsInTx(deps.kernel, {
+      workspaceId: principal.workspaceId,
+      objectType: "outline_node",
+      objectId: node.id,
+      prepared,
+      spaceId: doc.spaceId,
+      callerActorKey: resolvePrincipalActorKey(principal),
+    });
+    return node;
+  });
+
+  await captureOutlineRevisionAuditOp(
+    deps,
+    principal,
+    doc,
+    doc.version,
+    `Append outline node ${created.id} in "${doc.title}"`,
+    "outline.append",
+    ctx,
+  );
+
+  // Collected inside the write transaction, emitted only once it commits.
+  const pendingEvents: PendingOutlineEvent[] = [
+    { doc, entity: "outline_node", action: "created", entityId: created.id },
+  ];
+
+  if (created.mirrorOfNodeId && effectiveInput.contentMarkdown === input.contentMarkdown) {
+    await syncMirrorClusterOp(deps, principal, created, pendingEvents, undefined, ctx);
+  }
+
+  flushPendingOutlineEvents(deps, principal, pendingEvents, ctx);
+
+  await deps.onOutlineWriteWake?.(principal, doc, ctx);
+  return created;
+}
+
+export async function createMirrorNodeOp(
+  deps: OutlineServiceDeps,
+  principal: Principal,
+  sourceNodeId: OutlineNodeId,
+  input: CreateMirrorNodeInput,
+  ctx?: ExecutionContext,
+): Promise<{
+  readonly node: OutlineNode;
+  readonly canonicalSourceNodeId: OutlineNodeId;
+  readonly sourceDocumentId: DocumentId;
+}> {
+  const allSpaces = await getAllWorkspaceSpaces(
+    deps.kernel.workspaceAuth,
+    principal.workspaceId,
+  );
+  const canonical = await resolveCanonicalMirrorSource(
+    deps.kernel,
+    principal.workspaceId,
+    sourceNodeId,
+  );
+  const sourceDoc = await getActiveOutlineDocOrThrow(
+    deps.kernel,
+    principal.workspaceId,
+    canonical.documentId,
+  );
+  assertOutlineDocScope(principal, "read", sourceDoc, allSpaces);
+
+  const targetDoc = await getActiveOutlineDocOrThrow(
+    deps.kernel,
+    principal.workspaceId,
+    input.targetDocumentId,
+  );
+  assertOutlineDocScope(principal, "append", targetDoc, allSpaces);
+
+  const created = await createNodeOp(
+    deps,
+    principal,
+    {
+      documentId: targetDoc.id,
+      parentNodeId: input.parentNodeId ?? null,
+      afterNodeId: input.afterNodeId ?? undefined,
+      beforeNodeId: input.beforeNodeId ?? undefined,
+      contentMarkdown: canonical.node.contentMarkdown,
+      noteMarkdown: canonical.node.noteMarkdown,
+      checked: canonical.node.checked,
+      mirrorOfNodeId: canonical.node.id,
+      embeddedEntity: canonical.node.embeddedEntity ?? null,
+    },
+    ctx,
+  );
+
+  return {
+    node: created,
+    canonicalSourceNodeId: canonical.node.id,
+    sourceDocumentId: canonical.documentId,
+  };
+}
+
+export async function searchWorkspaceNodesOp(
+  deps: OutlineServiceDeps,
+  principal: Principal,
+  query: string,
+  limit = 20,
+): Promise<readonly WorkspaceOutlineNodeMatch[]> {
+  const allSpaces = await getAllWorkspaceSpaces(
+    deps.kernel.workspaceAuth,
+    principal.workspaceId,
+  );
+  const pushdown = buildEntityScopePushdown(principal, allSpaces, "outline_node");
+  if (pushdown.isEmpty) {
+    return [];
+  }
+  const rawMatches = await deps.kernel.proseTree.searchOutlineNodes(
+    principal.workspaceId,
+    query,
+    {
+      spaceIds: pushdown.filter.spaceIds,
+      allowedEntityTypes: pushdown.filter.allowedEntityTypes,
+      tagAllowlist: pushdown.filter.tagAllowlist,
+      includeSystem: pushdown.filter.includeSystem,
+      allowedTrustTiers: pushdown.filter.allowedTrustTiers,
+      limit,
+    },
+  );
+  return rawMatches;
+}

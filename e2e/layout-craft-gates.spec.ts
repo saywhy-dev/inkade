@@ -1,0 +1,1624 @@
+import {
+  apiJson,
+  expect,
+  getTodayLocalDate,
+  MOD_KEY,
+  test,
+  uniqueSuffix,
+} from "./fixtures.ts";
+import { expectZeroHorizontalOverflow, waitForTwoFrames } from "./helpers/ui.ts";
+
+test.describe("V8 UX Craft Architecture & Layout Gates", () => {
+  test("single <=48px topbar, 228px sidebar, mutual-exclusive right rail, quiet tasks, zero overflow & embed fallback", async ({
+    page,
+    request,
+    seeder,
+  }) => {
+    const suffix = uniqueSuffix("v8craft");
+    const docTitle = `V8 Craft 验证文档-${suffix}`;
+    const taskTitle = `V8 无左彩条任务-${suffix}`;
+
+    const docRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "article",
+          title: docTitle,
+          contentMarkdown: [
+            `# ${docTitle}`,
+            "",
+            `- [ ] ${taskTitle} !p1`,
+            "",
+            "## 第一节 版式与外壳收口",
+            "正文段落用于验证右侧大纲与单右栏互斥切换。",
+            "",
+            "## 第二节 门禁验证",
+            "正文段落二用于验证零横向溢出。",
+          ].join("\n"),
+          tags: ["v8", "craft"],
+        },
+      },
+    );
+    expect(docRes.status).toBe(201);
+    const docId = docRes.body.document.id;
+    seeder.trackDocument(docId);
+
+    const taskRes = await apiJson<{ task: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/tasks",
+      {
+        data: {
+          spaceId: "spc_research",
+          title: taskTitle,
+          priority: "p1",
+        },
+      },
+    );
+    expect(taskRes.status).toBe(201);
+    seeder.trackTask(taskRes.body.task.id);
+
+    const mainRoutes = [
+      "/daily",
+      "/tasks",
+      "/library",
+      `/docs/${docId}`,
+      "/inbox",
+      "/threads",
+    ] as const;
+
+    const assertZeroHorizontalOverflow = async (route: string): Promise<void> => {
+      const overflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(
+        overflow.scrollWidth,
+        `horizontal overflow on ${route} (${overflow.innerWidth}px)`,
+      ).toBeLessThanOrEqual(overflow.innerWidth + 1);
+    };
+
+    // 1. Desktop (1440x900): single <=48px topbar, zero legacy clutter, 210-248px sidebar
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/daily");
+
+    const sidebarAside = page
+      .locator("aside")
+      .filter({ has: page.getByRole("button", { name: "工作区菜单" }) });
+    await expect(sidebarAside).toBeVisible();
+    const sidebarBox = await sidebarAside.boundingBox();
+    expect(sidebarBox).not.toBeNull();
+    expect(sidebarBox!.width).toBeGreaterThanOrEqual(210);
+    expect(sidebarBox!.width).toBeLessThanOrEqual(248);
+
+    for (const route of mainRoutes) {
+      await page.goto(route);
+      await expect(
+        page.locator('[data-testid="daily-open-composer-btn"], main h1, main h2, main table, main [data-slot="task-item-card"], [data-slot="view-header-bar"]').first(),
+      ).toBeVisible();
+
+      const topbar = page
+        .locator("header")
+        .filter({ has: page.locator('nav[aria-label="当前位置面包屑"]') });
+      await expect(topbar).toHaveCount(1);
+      await expect(topbar).toBeVisible();
+      const topbarBox = await topbar.boundingBox();
+      expect(topbarBox).not.toBeNull();
+      expect(topbarBox!.height, `topbar height on ${route}`).toBeLessThanOrEqual(48);
+
+      // No stacked desktop fallback header inside main
+      await expect(page.locator('[data-slot="view-header-bar-inline"]')).toHaveCount(0);
+
+      // Zero removed V7 clutter elements
+      await expect(page.locator('[data-testid="daily-week-ribbon"]')).toHaveCount(0);
+      await expect(page.locator('[data-testid="workspace-width-toggle"]')).toHaveCount(0);
+      await expect(page.locator('[data-testid="topbar-quiet-activity-pill"]')).toHaveCount(0);
+      await expect(sidebarAside.locator('[data-testid="onboarding-guide-card"]')).toHaveCount(0);
+
+      await assertZeroHorizontalOverflow(route);
+    }
+
+    // 2. Strict right-rail mutual exclusivity across Focus Rail, TOC, and Inspector
+    await page.goto("/daily");
+    await page.getByTestId("daily-header").getByRole("button", { name: "更多操作" }).click();
+    const focusMenuItem = page.getByRole("menuitem", { name: "展开 / 收起今日焦点面板" });
+    await expect(focusMenuItem).toBeVisible();
+    await focusMenuItem.click();
+    await page.keyboard.press("Escape");
+    await expect(page.locator('[data-testid="daily-focus-rail"]')).toBeVisible();
+    await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(1);
+
+    await page.keyboard.press(`${MOD_KEY}+.`);
+    await expect(page.getByRole("button", { name: "关闭检查器" })).toBeVisible();
+    await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(1);
+    await expect(page.locator('[data-testid="daily-focus-rail"]')).toHaveCount(0);
+    await page.getByRole("button", { name: "关闭检查器" }).click();
+    await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(0);
+
+    await page.goto(`/docs/${docId}`);
+    const tocToggle = page.getByRole("button", { name: "文档大纲" });
+    await expect(tocToggle).toBeVisible();
+    await tocToggle.click();
+    await expect
+      .poll(() => page.locator('[data-slot="app-right-rail"]').count())
+      .toBeLessThanOrEqual(1);
+    await page.keyboard.press(`${MOD_KEY}+.`);
+    await expect(page.getByRole("button", { name: "关闭检查器" })).toBeVisible();
+    await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(1);
+    await page.getByRole("button", { name: "关闭检查器" }).click();
+
+    // 3. Tasks List quiet defaults (QuickAdd collapsed, `n` reveals) & unboxed task rows
+    await page.goto("/tasks");
+    const taskCard = page.locator('[data-slot="task-item-card"]', { hasText: taskTitle });
+    await expect(taskCard).toBeVisible();
+    const borderLeftWidth = await taskCard.evaluate(
+      (el) => window.getComputedStyle(el).borderLeftWidth,
+    );
+    expect(borderLeftWidth).toBe("0px");
+
+    await waitForTwoFrames(page);
+    const taskCenteringDelta = await taskCard.evaluate((card) => {
+      const toggle = card.querySelector('[data-testid="task-complete-toggle"]');
+      const title = card.querySelector('[data-testid="task-card-title-text"]');
+      if (!(toggle instanceof HTMLElement) || !(title instanceof HTMLElement)) return null;
+      const toggleBox = toggle.getBoundingClientRect();
+      const titleBox = title.getBoundingClientRect();
+      return Math.abs(
+        (toggleBox.top + toggleBox.bottom) / 2 - (titleBox.top + titleBox.bottom) / 2,
+      );
+    });
+    expect(taskCenteringDelta, "task complete toggle and title must share a vertical centerline").not.toBeNull();
+    expect(taskCenteringDelta ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(2.5);
+
+    const quickAddInput = page.locator('input[placeholder*="快速新增"]');
+    await expect(quickAddInput).toHaveCount(0);
+    await page.keyboard.press("n");
+    await expect(quickAddInput).toBeVisible();
+    await expect(quickAddInput).toBeFocused();
+
+    await page.goto("/daily");
+    const focusRows = page.locator('[data-testid="daily-today-focus"] li');
+    if ((await focusRows.count()) > 0) {
+      const focusRow = focusRows.first();
+      await expect(focusRow.locator('[role="checkbox"]')).toBeVisible();
+      await waitForTwoFrames(page);
+      const dailyCenteringDelta = await focusRow.evaluate((row) => {
+        const toggle = row.querySelector('[role="checkbox"]');
+        const title = row.querySelector("button span:last-child");
+        if (!(toggle instanceof HTMLElement) || !(title instanceof HTMLElement)) return null;
+        const toggleBox = toggle.getBoundingClientRect();
+        const titleBox = title.getBoundingClientRect();
+        return Math.abs(
+          (toggleBox.top + toggleBox.bottom) / 2 - (titleBox.top + titleBox.bottom) / 2,
+        );
+      });
+      expect(dailyCenteringDelta, "daily focus checkbox and title must share a vertical centerline").not.toBeNull();
+      expect(dailyCenteringDelta ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(2.5);
+    }
+
+    // 4. Laptop (1280x800) & Mobile (390x844) zero horizontal overflow
+    for (const vp of [
+      { width: 1280, height: 800 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(vp);
+      for (const route of mainRoutes) {
+        await page.goto(route);
+        await expect(page.locator("main").first()).toBeVisible();
+        await assertZeroHorizontalOverflow(`${vp.width}x${vp.height} ${route}`);
+      }
+    }
+
+    // 5. Mode B Embed with hide=topbar renders inline ViewHeaderBar cleanly
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const embedRoute of [
+      "/daily?embed=1&hide=sidebar,topbar,mobileNav",
+      "/library?embed=1&hide=sidebar,topbar,mobileNav",
+    ]) {
+      await page.goto(embedRoute);
+      await expect(page.locator('nav[aria-label="当前位置面包屑"]')).toHaveCount(0);
+      await expect(page.locator('[data-slot="view-header-bar-inline"]')).toBeVisible();
+      await assertZeroHorizontalOverflow(embedRoute);
+    }
+  });
+
+  test("V8.1 gates: zero-shift view switcher, full-height swimlanes with on-demand add, and workspace tab strip layering", async ({
+    page,
+    request,
+  }) => {
+    const suffix = uniqueSuffix("v81gate");
+    const docARes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "article",
+          title: `V81 Doc A-${suffix}`,
+          contentMarkdown: `# Doc A ${suffix}\n\n- [ ] V81 Task Today ${suffix} !p2`,
+          tags: ["v81"],
+        },
+      },
+    );
+    expect(docARes.status).toBe(201);
+    const docAId = docARes.body.document.id;
+
+    const docBRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "article",
+          title: `V81 Doc B-${suffix}`,
+          contentMarkdown: `# Doc B ${suffix}`,
+          tags: ["v81"],
+        },
+      },
+    );
+    expect(docBRes.status).toBe(201);
+    const docBId = docBRes.body.document.id;
+
+    const origPrefsRes = await apiJson<{ preferences: Record<string, unknown> }>(
+      request,
+      "GET",
+      "/api/v1/preferences",
+    );
+    const origEnableTabs =
+      (origPrefsRes.body?.preferences?.layout as { enableWorkspaceTabs?: boolean } | undefined)
+        ?.enableWorkspaceTabs ?? false;
+
+    try {
+      // 1. Zero-Shift Switcher Gate across Desktop (1440x900) and Mobile (390x844)
+      for (const vp of [
+        { width: 1440, height: 900 },
+        { width: 390, height: 844 },
+      ]) {
+        await page.setViewportSize(vp);
+        for (const route of ["/library", "/spaces/spc_research"]) {
+          await apiJson(request, "PATCH", "/api/v1/preferences", {
+            data: { library: { viewMode: "list" } },
+          });
+          await page.goto(route);
+          const switcher = page.locator('[aria-label="视图模式"]').first();
+          await expect(switcher).toBeVisible();
+          const base = await switcher.boundingBox();
+          expect(base).not.toBeNull();
+
+          for (const modeLabel of ["卡片墙", "属性表", "看板", "列表"]) {
+            const modeBtn = switcher.getByRole("button", { name: modeLabel, exact: true });
+            await modeBtn.click();
+            await expect(modeBtn).toHaveAttribute("aria-pressed", "true");
+            await waitForTwoFrames(page);
+            const next = await switcher.boundingBox();
+            expect(next).not.toBeNull();
+            expect(
+              Math.abs(next!.x - base!.x),
+              `${vp.width}x${vp.height} ${route} -> ${modeLabel} dx`,
+            ).toBeLessThanOrEqual(1);
+            expect(
+              Math.abs(next!.y - base!.y),
+              `${vp.width}x${vp.height} ${route} -> ${modeLabel} dy`,
+            ).toBeLessThanOrEqual(1);
+
+            await expectZeroHorizontalOverflow(
+              page,
+              `${vp.width}x${vp.height} ${route} -> ${modeLabel}`,
+            );
+
+            if (vp.width < 640 && modeLabel === "看板") {
+              const firstBoardCol = page.locator('[data-testid^="board-column-"]').first();
+              await expect(firstBoardCol).toBeVisible();
+              const colBox = await firstBoardCol.boundingBox();
+              expect(colBox).not.toBeNull();
+              expect(
+                colBox!.width,
+                `${vp.width}x${vp.height} ${route} mobile board column width`,
+              ).toBeGreaterThanOrEqual(260);
+            }
+          }
+        }
+      }
+
+      // 2. Full-Height Swimlane Gate + On-Demand Add on /tasks Board (1440x900)
+      await apiJson(request, "PATCH", "/api/v1/preferences", {
+        data: { tasks: { viewMode: "list", boardGroupBy: "schedule" } },
+      });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto("/tasks");
+      const tasksHeader = page.getByTestId("tasks-header");
+      await expect(tasksHeader).toBeVisible();
+      await tasksHeader.getByRole("button", { name: "看板", exact: true }).click();
+
+      const boardView = page.getByTestId("tasks-board-view");
+      await expect(boardView).toBeVisible();
+
+      const firstCol = boardView.locator("[data-board-column]").first();
+      await expect(firstCol).toBeVisible();
+      const firstColBox = await firstCol.boundingBox();
+      expect(firstColBox).not.toBeNull();
+      expect(firstColBox!.y + firstColBox!.height).toBeGreaterThanOrEqual(900 - 44);
+
+      // No permanent empty text input boxes across idle columns
+      await expect(
+        boardView.locator('[data-board-column] input:not([type="checkbox"])'),
+      ).toHaveCount(0);
+
+      // Clicking on-demand add button expands focused input, Escape collapses cleanly
+      const todayCol = boardView.locator('[data-board-column="schedule:today"]');
+      await expect(todayCol).toBeVisible();
+      await todayCol.getByRole("button", { name: "添加待办" }).click();
+      const todayInput = todayCol.locator('input:not([type="checkbox"])');
+      await expect(todayInput).toBeVisible();
+      await expect(todayInput).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(todayInput).toHaveCount(0);
+
+      // Default schedule mode fits cleanly at 1440px without horizontal overflow on the track
+      const trackOverflow = await boardView.evaluate((el) => {
+        const track = el.querySelector(".overflow-x-auto");
+        return track ? track.scrollWidth - track.clientWidth : 0;
+      });
+      expect(trackOverflow).toBeLessThanOrEqual(2);
+
+      // Switch back to list so preferences stay tidy
+      await tasksHeader.getByRole("button", { name: "清单", exact: true }).click();
+
+      // 3. WorkspaceTabStrip sits cleanly ABOVE TopHeaderBar when >=2 tabs are visible (opt-in via Preferences -> General)
+      await page.keyboard.press(`${MOD_KEY}+,`);
+      const prefsModal = page.locator('[role="dialog"]').first();
+      await expect(prefsModal).toBeVisible();
+      await prefsModal.getByRole("button", { name: "通用" }).click();
+      const tabsSwitch = page.getByRole("switch", { name: "工作区多标签页" });
+      await expect(tabsSwitch).toBeVisible();
+      if ((await tabsSwitch.getAttribute("aria-checked")) !== "true") {
+        const prefPatchResp = page.waitForResponse(
+          (res) => res.url().includes("/api/v1/preferences") && res.request().method() === "PATCH",
+        );
+        await tabsSwitch.click();
+        await prefPatchResp;
+      }
+      await page.keyboard.press("Escape");
+      await page.goto(`/docs/${docAId}`);
+      await expect(page.getByTestId("document-header")).toBeVisible();
+      await expect
+        .poll(() =>
+          page.evaluate((id) => {
+            const raw = window.localStorage.getItem("inkade:workspace-tabs") ?? "";
+            return raw.includes(id);
+          }, docAId),
+        )
+        .toBe(true);
+      await page.goto(`/docs/${docBId}`);
+      await expect(page.getByTestId("document-header")).toBeVisible();
+
+      const tabStrip = page.getByTestId("workspace-tab-strip");
+      await expect(tabStrip).toBeVisible();
+      const topbar = page.locator('[data-slot="app-topbar"]').first();
+      await expect(topbar).toBeVisible();
+      const tabBox = await tabStrip.boundingBox();
+      const topbarBox = await topbar.boundingBox();
+      expect(tabBox).not.toBeNull();
+      expect(topbarBox).not.toBeNull();
+      expect(tabBox!.y + tabBox!.height).toBeLessThanOrEqual(topbarBox!.y + 1);
+    } finally {
+      try {
+        await page.evaluate(() => {
+          window.localStorage.removeItem("inkade:workspace-tabs");
+          window.localStorage.removeItem("inkade:preferences:v1");
+        });
+      } catch {
+        // Ignore if page already closed
+      }
+      await apiJson(request, "PATCH", "/api/v1/preferences", {
+        data: {
+          layout: { enableWorkspaceTabs: origEnableTabs },
+          library: { viewMode: "list" },
+          tasks: { viewMode: "list", boardGroupBy: "schedule" },
+        },
+      });
+      await apiJson(request, "DELETE", `/api/v1/documents/${docAId}?hard=true`);
+      await apiJson(request, "DELETE", `/api/v1/documents/${docBId}?hard=true`);
+    }
+  });
+
+  test("V8.2 Pure Hero, 3-Tab Editable Inspector Persistence & Adaptive 3/4-Column Layout Gate", async ({
+    page,
+    request,
+  }) => {
+    const suffix = uniqueSuffix("v82gate");
+    const docTitle = `V8.2 纯净正文与三栏属性验证-${suffix}`;
+    const pageErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+
+    const docRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "article",
+          title: docTitle,
+          contentMarkdown: `# ${docTitle}\n\n正文保持极简纯白画布，属性与标签统一收口至右侧 Inspector。`,
+          tags: ["v82", "hero"],
+        },
+      },
+    );
+    expect(docRes.status).toBe(201);
+    const docId = docRes.body.document.id;
+
+    const assertZeroHorizontalOverflow = async (label: string): Promise<void> => {
+      const overflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(
+        overflow.scrollWidth,
+        `horizontal overflow on ${label} (${overflow.innerWidth}px)`,
+      ).toBeLessThanOrEqual(overflow.innerWidth + 1);
+    };
+
+    try {
+      // 1. V9 Document Hero Meta Gate (inline Space/Tag/Schema strip <= 36px at rest)
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(`/docs/${docId}`);
+      const hero = page.getByTestId("document-hero");
+      await expect(hero).toBeVisible();
+      await expect(hero).toContainText(docTitle);
+      const metaStrip = hero.getByTestId("inline-document-meta-strip");
+      await expect(metaStrip).toBeVisible();
+      await expect(metaStrip.getByTestId("doc-meta-space-select")).toBeVisible();
+      await expect(metaStrip.getByTestId("doc-meta-tags")).toBeVisible();
+      await expect(metaStrip.getByTestId("doc-meta-add-tag-btn")).toBeVisible();
+      const metaBox = await metaStrip.boundingBox();
+      expect(metaBox).not.toBeNull();
+      expect(metaBox!.height).toBeLessThanOrEqual(36);
+      await expect(metaStrip.getByTestId("doc-meta-tags").getByText("v82", { exact: true })).toBeVisible();
+
+      // 2. Hero Metadata Persistence + Orthogonal 4-Tab Inspector Gate
+      const tagPatch = page.waitForResponse(
+        (res) => res.url().includes(`/api/v1/documents/${docId}`) && res.request().method() === "PATCH",
+      );
+      await metaStrip.getByTestId("doc-meta-add-tag-btn").click();
+      const tagInput = page.getByTestId("doc-meta-tag-input");
+      await expect(tagInput).toBeVisible();
+      await tagInput.fill("v82persisted");
+      await tagInput.press("Enter");
+      await tagPatch;
+      await expect(metaStrip.getByTestId("doc-meta-tags").getByText("v82persisted")).toBeVisible();
+
+      const propPatch = page.waitForResponse(
+        (res) => res.url().includes(`/api/v1/documents/${docId}`) && res.request().method() === "PATCH",
+      );
+      await metaStrip.getByTestId("doc-meta-props-toggle").click();
+      const propsAddForm = hero.getByTestId("doc-props-add-form");
+      await expect(propsAddForm).toBeVisible();
+      await propsAddForm.getByPlaceholder("属性名，如 status").fill("reviewer");
+      await propsAddForm.getByPlaceholder("属性值，如 reviewed").fill("v82-ok");
+      await propsAddForm.getByRole("button", { name: "添加", exact: true }).click();
+      await propPatch;
+      await expect(hero.getByTestId("doc-hero-properties-grid").getByText("v82-ok")).toBeVisible();
+
+      await page.getByRole("button", { name: "切换右侧上下文检查器" }).click();
+      const inspectorAside = page
+        .locator("aside")
+        .filter({ has: page.getByRole("button", { name: "关闭检查器" }) });
+      await expect(inspectorAside).toBeVisible();
+
+      const outlineTab = inspectorAside.locator('[data-inspector-tab="outline"]');
+      const annotationsTab = inspectorAside.locator('[data-inspector-tab="annotations"]');
+      const relTab = inspectorAside.locator('[data-inspector-tab="relations"]');
+      const activityTab = inspectorAside.locator('[data-inspector-tab="activity"]');
+      await expect(outlineTab).toHaveAttribute("aria-selected", "true");
+      await expect(annotationsTab).toBeVisible();
+      await expect(relTab).toBeVisible();
+      await expect(activityTab).toBeVisible();
+      await expect(inspectorAside.locator('[data-inspector-tab="properties"]')).toHaveCount(0);
+
+      await annotationsTab.click();
+      await expect(annotationsTab).toHaveAttribute("aria-selected", "true");
+      await relTab.click();
+      await expect(relTab).toHaveAttribute("aria-selected", "true");
+      await activityTab.click();
+      await expect(activityTab).toHaveAttribute("aria-selected", "true");
+
+      await page.reload();
+      const reloadedHero = page.getByTestId("document-hero");
+      await expect(reloadedHero.getByTestId("doc-meta-tags").getByText("v82persisted")).toBeVisible();
+      await expect(reloadedHero.getByTestId("doc-hero-properties-grid").getByText("v82-ok")).toBeVisible();
+      await page.getByRole("button", { name: "切换右侧上下文检查器" }).click();
+      await expect(inspectorAside).toBeVisible();
+
+      // 3. Adaptive 3/4-Column Layout Gate
+      await page.setViewportSize({ width: 1600, height: 900 });
+      await page.goto(`/library?view=list&doc=${docId}`);
+      await expect(page.getByTestId("document-header")).toBeVisible();
+      if ((await page.locator('[data-slot="app-right-rail"]').count()) === 0) {
+        await page.getByRole("button", { name: "切换右侧上下文检查器" }).click();
+      }
+      const sidebarAside = page
+        .locator("aside")
+        .filter({ has: page.getByRole("button", { name: "工作区菜单" }) });
+      await expect(sidebarAside).toBeVisible();
+      await expect(page.getByTestId("library-list-pane")).toBeVisible();
+      await expect(page.getByTestId("document-header")).toBeVisible();
+      await expect(page.locator('[data-slot="app-right-rail"]')).toBeVisible();
+      await assertZeroHorizontalOverflow("1600x900 4-column list+doc+inspector");
+
+      // Shrink below 2xl (1536px) -> middle list pane auto-collapses to keep 3-column reading comfort
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await expect(page.getByTestId("library-list-pane")).toHaveCount(0);
+      const toggleListBtn = page.getByTestId("toggle-list-pane-btn");
+      await expect(toggleListBtn).toBeVisible();
+      await assertZeroHorizontalOverflow("1280x800 auto-collapsed 3-column");
+
+      // Expanding middle list closes right rail cleanly
+      await toggleListBtn.click();
+      await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(0);
+      await expect(page.getByTestId("library-list-pane")).toBeVisible();
+      await assertZeroHorizontalOverflow("1280x800 restored 3-column");
+
+      expect(pageErrors).toEqual([]);
+    } finally {
+      await apiJson(request, "DELETE", `/api/v1/documents/${docId}?hard=true`);
+    }
+  });
+
+  test("Wave 4D geometric gates: Inbox tabs & Open Full Doc fit without clipping, Library list uses blocky SegmentedControl, and Threads row selection causes zero horizontal shift", async ({
+    page,
+    request,
+  }) => {
+    const suffix = uniqueSuffix("w4dgeom");
+    const clipRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_inbox",
+          kind: "clip",
+          title: `W4D Clip-${suffix}`,
+          sourceUrl: `https://example.com/${suffix}`,
+          contentMarkdown: `Clip body for Wave 4D geometric verification (${suffix}).`,
+        },
+      },
+    );
+    expect(clipRes.status).toBe(201);
+    const clipId = clipRes.body.document.id;
+
+    const articleRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "article",
+          title: `W4D Article-${suffix}`,
+          contentMarkdown: `# W4D Article-${suffix}\n\nSeeded article for Library filter gate.`,
+        },
+      },
+    );
+    expect(articleRes.status).toBe(201);
+    const articleId = articleRes.body.document.id;
+
+    const hostDocRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "outline",
+          title: `W4D Threads Doc-${suffix}`,
+          contentMarkdown: `# W4D Threads Doc-${suffix}`,
+        },
+      },
+    );
+    expect(hostDocRes.status).toBe(201);
+    const hostDocId = hostDocRes.body.document.id;
+
+    const b1 = await apiJson<{ binding: { id: string } }>(request, "POST", "/api/v1/thread-bindings", {
+      data: {
+        target: { entityType: "document", entityId: hostDocId },
+        adeKind: "bb",
+        externalThreadId: `w4d-t1-${suffix}`,
+        title: `W4D Alpha-${suffix}`,
+        status: "running",
+      },
+    });
+    const b2 = await apiJson<{ binding: { id: string } }>(request, "POST", "/api/v1/thread-bindings", {
+      data: {
+        target: { entityType: "document", entityId: hostDocId },
+        adeKind: "paseo",
+        externalThreadId: `w4d-t2-${suffix}`,
+        title: `W4D Beta-${suffix}`,
+        status: "waiting_input",
+      },
+    });
+    expect(b1.status).toBe(201);
+    expect(b2.status).toBe(201);
+
+    try {
+      for (const vp of [
+        { width: 1440, height: 900 },
+        { width: 1280, height: 800 },
+      ]) {
+        await page.setViewportSize(vp);
+
+        // 1. Inbox 5-tab (exceptions / digest / clips / system / snoozed) zero clipping + "打开全文" button fully visible inside viewport & detail pane
+        await page.goto("/inbox?tab=clips");
+        const inboxPane = page.getByTestId("inbox-list-pane");
+        await expect(inboxPane).toBeVisible();
+        const tablist = inboxPane.getByTestId("inbox-filter-tabs");
+        await expect(tablist).toBeVisible();
+        const tabMetrics = await tablist.evaluate((el) => {
+          const listRect = el.getBoundingClientRect();
+          const tabs = Array.from(el.querySelectorAll('[data-slot="segmented-control-item"]'));
+          return {
+            scrollWidth: el.scrollWidth,
+            clientWidth: el.clientWidth,
+            listLeft: listRect.left,
+            listRight: listRect.right,
+            tabRects: tabs.map((tab) => {
+              const r = tab.getBoundingClientRect();
+              return { left: r.left, right: r.right, width: r.width };
+            }),
+          };
+        });
+        expect(tabMetrics.tabRects).toHaveLength(5);
+        expect(tabMetrics.scrollWidth).toBeLessThanOrEqual(tabMetrics.clientWidth + 1);
+        for (const rect of tabMetrics.tabRects) {
+          expect(rect.width).toBeGreaterThan(24);
+          expect(rect.left).toBeGreaterThanOrEqual(tabMetrics.listLeft - 1);
+          expect(rect.right).toBeLessThanOrEqual(tabMetrics.listRight + 1);
+        }
+
+        await inboxPane.getByText(`W4D Clip-${suffix}`).first().click();
+        const openFullBtn = page.getByTestId("inbox-open-full-doc-btn");
+        await expect(openFullBtn).toBeVisible();
+        const btnBox = await openFullBtn.boundingBox();
+        expect(btnBox).not.toBeNull();
+        expect(btnBox!.x + btnBox!.width).toBeLessThanOrEqual(vp.width - 1);
+
+        // 2. Library list defaults to split preview (LibrarySplitMasterDetail); toggling Display -> showSplitPreview reveals full-width single column
+        await page.goto("/library?view=list");
+        await expect(page.getByTestId("library-list-pane")).toBeVisible();
+        await expect(page.getByTestId("library-full-width-list")).toHaveCount(0);
+        await page.getByTestId("view-display-trigger").click();
+        await page.getByRole("switch", { name: "开启分栏预览" }).click();
+        await page.keyboard.press("Escape");
+        await expect(page.getByTestId("library-full-width-list")).toBeVisible();
+        await page.getByTestId("library-filter-trigger").click();
+        await page.locator('[data-filter-dimension="kind"]').click();
+        await page.locator('[data-filter-value="article"]').click();
+        await expect(page).toHaveURL(/kind=article/);
+        await expect(page.getByTestId("library-active-filter-chips")).toBeVisible();
+        await page.locator('[data-filter-chip-remove="kind"]').click();
+        await expect(page.getByTestId("library-active-filter-chips")).toHaveCount(0);
+        // Restore default split preview before the next viewport iteration
+        await page.getByTestId("view-display-trigger").click();
+        await page.getByRole("switch", { name: "开启分栏预览" }).click();
+        await page.keyboard.press("Escape");
+        await expect(page.getByTestId("library-list-pane")).toBeVisible();
+
+        // 3. Threads symmetric p-2 margins & zero horizontal shift on row selection
+        await page.goto("/threads");
+        const threadsPane = page.getByTestId("threads-list-pane");
+        await expect(threadsPane).toBeVisible();
+
+        const alphaRow = threadsPane.locator('[data-testid="thread-list-row"]', {
+          hasText: `W4D Alpha-${suffix}`,
+        });
+        const betaRow = threadsPane.locator('[data-testid="thread-list-row"]', {
+          hasText: `W4D Beta-${suffix}`,
+        });
+        await expect(alphaRow).toBeVisible();
+        await expect(betaRow).toBeVisible();
+
+        // Pick whichever row is currently unselected so we measure real unselected -> selected transition
+        const alphaSelected = await alphaRow.getAttribute("data-selected");
+        const targetRow = alphaSelected === "true" ? betaRow : alphaRow;
+        const targetTitleSpan = targetRow.locator("span.truncate").first();
+
+        const beforeTitleBox = await targetTitleSpan.boundingBox();
+        expect(beforeTitleBox).not.toBeNull();
+
+        await targetRow.click();
+        await expect(targetRow).toHaveAttribute("data-selected", "true");
+
+        const afterTitleBox = await targetTitleSpan.boundingBox();
+        const selectedRowBox = await targetRow.boundingBox();
+        const paneBox = await threadsPane.boundingBox();
+        expect(afterTitleBox).not.toBeNull();
+        expect(selectedRowBox).not.toBeNull();
+        expect(paneBox).not.toBeNull();
+
+        expect(Math.abs(afterTitleBox!.x - beforeTitleBox!.x)).toBeLessThanOrEqual(1);
+        const leftGap = selectedRowBox!.x - paneBox!.x;
+        const rightGap = paneBox!.x + paneBox!.width - (selectedRowBox!.x + selectedRowBox!.width);
+        expect(leftGap).toBeGreaterThanOrEqual(6);
+        expect(rightGap).toBeGreaterThanOrEqual(6);
+        expect(Math.abs(leftGap - rightGap)).toBeLessThanOrEqual(3);
+      }
+    } finally {
+      await apiJson(request, "DELETE", `/api/v1/thread-bindings/${b1.body.binding.id}`).catch(
+        () => undefined,
+      );
+      await apiJson(request, "DELETE", `/api/v1/thread-bindings/${b2.body.binding.id}`).catch(
+        () => undefined,
+      );
+      await apiJson(request, "DELETE", `/api/v1/documents/${clipId}?hard=true`).catch(
+        () => undefined,
+      );
+      await apiJson(request, "DELETE", `/api/v1/documents/${articleId}?hard=true`).catch(
+        () => undefined,
+      );
+      await apiJson(request, "DELETE", `/api/v1/documents/${hostDocId}?hard=true`).catch(
+        () => undefined,
+      );
+    }
+  });
+
+  test("V9 architecture convergence geometry gates: split-pane flush, single breakpoint, rail exclusivity, popover anchor, zero fake width options", async ({
+    page,
+    request,
+  }) => {
+    const suffix = uniqueSuffix("v9-geom");
+    const docRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "article",
+          title: `V9-Geom-${suffix}`,
+          contentMarkdown: `# V9 Geometry Gate\n\nParagraph verifying typography popover anchor and split-pane rail exclusivity.`,
+        },
+      },
+    );
+    expect(docRes.status).toBe(201);
+    const docId = docRes.body.document.id;
+
+    const clipRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_inbox",
+          kind: "clip",
+          title: `V9-Geom-Clip-${suffix}`,
+          contentMarkdown: "Inbox clip verifying MasterListPane rounded-card rows.",
+        },
+      },
+    );
+    expect(clipRes.status).toBe(201);
+    const clipId = clipRes.body.document.id;
+
+    const bindingRes = await apiJson<{ binding: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/thread-bindings",
+      {
+        data: {
+          target: { entityType: "document", entityId: docId },
+          adeKind: "codex",
+          externalThreadId: `v9-geom-${suffix}`,
+          title: `V9-Geom-Thread-${suffix}`,
+          status: "running",
+        },
+      },
+    );
+    expect(bindingRes.status).toBe(201);
+    const bindingId = bindingRes.body.binding.id;
+
+    try {
+      // Force workspaceCanvasWidth="centered" & opt-in split preview so split-pane flush-left & WidthScope are actively proven
+      const prefRes = await apiJson(request, "PATCH", "/api/v1/preferences", {
+        data: {
+          layout: { workspaceCanvasWidth: "centered" },
+          library: { displayOptions: { showSplitPreview: true } },
+        },
+      });
+      expect(prefRes.status).toBe(200);
+
+      // 1. Split-pane flush-left wall alignment under centered preference (/threads & /library?view=list)
+      await page.setViewportSize({ width: 1440, height: 900 });
+      for (const [route, paneTestId] of [
+        ["/threads", "threads-list-pane"],
+        ["/library?view=list", "library-list-pane"],
+      ] as const) {
+        await page.goto(route);
+        const mainEl = page.locator("main").first();
+        const paneEl = page.getByTestId(paneTestId);
+        await expect(mainEl).toBeVisible();
+        await expect(paneEl).toBeVisible();
+        const [mainBox, paneBox] = await Promise.all([mainEl.boundingBox(), paneEl.boundingBox()]);
+        expect(mainBox).not.toBeNull();
+        expect(paneBox).not.toBeNull();
+        expect(Math.abs(paneBox!.x - mainBox!.x)).toBeLessThanOrEqual(1);
+      }
+
+      // 2. Single breakpoint (768, 799, 1440): zero double header (inline fallback hidden AND desktop embedded view-header-bar visible inside topbar)
+      for (const vp of [
+        { width: 768, height: 1024 },
+        { width: 799, height: 1024 },
+        { width: 1440, height: 900 },
+      ]) {
+        await page.setViewportSize(vp);
+        await page.goto("/library?view=list");
+        const topbar = page.locator('[data-slot="app-topbar"]').first();
+        await expect(topbar).toBeVisible();
+        await expect(topbar.locator('[data-slot="view-header-bar"]')).toBeVisible();
+        const topbarBox = await topbar.boundingBox();
+        expect(topbarBox).not.toBeNull();
+        expect(topbarBox!.height).toBeLessThanOrEqual(48);
+        await expect(page.locator('[data-slot="view-header-bar-inline"]')).toHaveCount(0);
+      }
+
+      // 3. <1440px (1280x800) split pane & desktop right rail never coexist
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto(`/docs/${docId}`);
+      await page.getByRole("button", { name: "更多文档操作" }).click();
+      await page.getByRole("menuitem", { name: "分屏对照" }).click();
+      const splitAside = page.locator('aside[aria-label="分屏对照面板"]');
+      await expect(splitAside).toBeVisible();
+      await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(0);
+
+      // Opening Inspector at 1280px must close split pane cleanly
+      await page.getByRole("button", { name: "切换右侧上下文检查器" }).click();
+      await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(1);
+      await expect(splitAside).toHaveCount(0);
+
+      // Re-opening split pane at 1280px must close right rail cleanly
+      await page.getByRole("button", { name: "更多文档操作" }).click();
+      await page.getByRole("menuitem", { name: "分屏对照" }).click();
+      await expect(splitAside).toBeVisible();
+      await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(0);
+      // Close split pane cleanly before next check
+      await splitAside.getByRole("button", { name: "关闭分栏" }).click();
+      await expect(splitAside).toHaveCount(0);
+
+      // 4. Typography popover opens below topbar without overlapping header
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(`/docs/${docId}`);
+      const topbarBox = await page.locator('[data-slot="app-topbar"]').first().boundingBox();
+      expect(topbarBox).not.toBeNull();
+      await page.getByRole("button", { name: "更多文档操作" }).click();
+      await page.getByRole("menuitem", { name: "排版与阅读偏好" }).click();
+      const typoPanel = page.getByTestId("typography-popover-panel");
+      await expect(typoPanel).toBeVisible();
+      const typoBox = await typoPanel.boundingBox();
+      expect(typoBox).not.toBeNull();
+      expect(typoBox!.y).toBeGreaterThanOrEqual(topbarBox!.y + topbarBox!.height - 1);
+      await page.keyboard.press("Escape");
+
+      // 5. MasterListPane unified rounded-card rows & zero floating group border-b (non-vacuous: assert real rows & headers exist)
+      await page.goto("/threads");
+      const threadsPane = page.getByTestId("threads-list-pane");
+      await expect(threadsPane).toBeVisible();
+      const threadsGroupHeaders = threadsPane.locator('[data-slot="master-list-group-header"]');
+      await expect(threadsGroupHeaders.first()).toBeVisible();
+      expect(await threadsGroupHeaders.count()).toBeGreaterThan(0);
+      const threadsGroupDividerCount = await threadsGroupHeaders.evaluateAll((els) =>
+        els.filter((el) => Number.parseFloat(getComputedStyle(el).borderBottomWidth) > 0).length,
+      );
+      expect(threadsGroupDividerCount).toBe(0);
+
+      await page.goto("/inbox?tab=clips");
+      const inboxPane = page.getByTestId("inbox-list-pane");
+      await expect(inboxPane).toBeVisible();
+      await expect(inboxPane.locator('[data-slot="master-list-row"]').first()).toBeVisible();
+      const inboxGroupDividerCount = await inboxPane
+        .locator('[data-slot="master-list-group-header"]')
+        .evaluateAll((els) =>
+          els.filter((el) => Number.parseFloat(getComputedStyle(el).borderBottomWidth) > 0).length,
+        );
+      expect(inboxGroupDividerCount).toBe(0);
+
+      // 6. Width option honesty: zero fake options on split-pane/board; active on grid/trash/daily
+      await page.goto("/library?view=list");
+      await page.getByTestId("view-display-trigger").click();
+      await expect(page.getByTestId("view-display-canvas-width")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+
+      await page.goto("/library?view=board");
+      await page.getByTestId("view-display-trigger").click();
+      await expect(page.getByTestId("view-display-canvas-width")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+
+      await page.goto("/library?view=grid");
+      await page.getByTestId("view-display-trigger").click();
+      await expect(page.getByTestId("view-display-canvas-width")).toBeVisible();
+      await page.keyboard.press("Escape");
+
+      await page.goto("/trash");
+      await page.getByTestId("view-display-trigger").click();
+      await expect(page.getByTestId("view-display-canvas-width")).toBeVisible();
+      await page.keyboard.press("Escape");
+
+      // Daily no longer owns a Display popover (Wave 3 document mode); the canonical reader
+      // measure control lives in Settings → Appearance and exposes exactly the four real widths.
+      await page.goto("/settings/appearance");
+      const measureSelect = page.getByRole("combobox", { name: "默认阅读栏宽" });
+      await expect(measureSelect).toBeVisible();
+      await measureSelect.click();
+      const measureOptions = page.getByRole("listbox").first().getByRole("option");
+      await expect(measureOptions).toHaveCount(4);
+      for (const optionName of ["专注窄栏 (672px)", "标准阅读 (768px)", "宽幅文档 (960px)", "全宽画布"]) {
+        await expect(page.getByRole("option", { name: optionName, exact: true })).toBeVisible();
+      }
+      await page.keyboard.press("Escape");
+    } finally {
+      await apiJson(request, "PATCH", "/api/v1/preferences", {
+        data: { layout: { workspaceCanvasWidth: "fluid" } },
+      }).catch(() => undefined);
+      await apiJson(request, "DELETE", `/api/v1/thread-bindings/${bindingId}`).catch(
+        () => undefined,
+      );
+      await apiJson(request, "DELETE", `/api/v1/documents/${clipId}?hard=true`).catch(
+        () => undefined,
+      );
+      await apiJson(request, "DELETE", `/api/v1/documents/${docId}?hard=true`).catch(
+        () => undefined,
+      );
+    }
+  });
+
+  test("Wave 0 Chrome Restraint, Sidebar Customization Persistence & Threads Filter Gate", async ({
+    page,
+    request,
+  }) => {
+    const suffix = uniqueSuffix("wave0");
+    const docRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "article",
+          title: `Wave 0 Chrome 验收-${suffix}`,
+          contentMarkdown: "# Wave 0\n\n保持阅读列宽与顶栏克制。",
+        },
+      },
+    );
+    expect(docRes.status).toBe(201);
+    const docId = docRes.body.document.id;
+
+    try {
+      // Start from the shipped sidebar defaults: Threads is badge-gated (hidden from the primary
+      // rail while idle, available from the More menu).
+      await apiJson(request, "PATCH", "/api/v1/preferences", {
+        data: { sidebar: { hiddenPrimaryNav: [], badgedPrimaryNav: ["threads"] } },
+      });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto("/daily");
+      const threadsNavLink = page.locator("aside").getByRole("link", { name: "AI 线程" });
+
+      // 1. Sidebar customization lives inside Preferences -> Behavior & Sidebar and really persists
+      // through PATCH /api/v1/preferences: switching Threads to "always" shows it and survives reload.
+      await expect(page.getByTestId("sidebar-more-nav-trigger")).toBeVisible();
+      await expect(threadsNavLink).toHaveCount(0);
+      await page.keyboard.press(`${MOD_KEY}+,`);
+      const prefsDialog = page.locator('[role="dialog"]').first();
+      await expect(prefsDialog).toBeVisible();
+      await prefsDialog.getByRole("button", { name: "行为与侧栏" }).click();
+      const customizePanel = page.getByTestId("sidebar-customize-popover");
+      await expect(customizePanel).toBeVisible();
+      const threadsItem = customizePanel.getByTestId("sidebar-customize-item-threads");
+      await expect(threadsItem).toBeVisible();
+
+      const showThreadsPatch = page.waitForResponse(
+        (res) => res.url().includes("/api/v1/preferences") && res.request().method() === "PATCH",
+      );
+      await threadsItem.getByRole("combobox", { name: "AI 线程" }).click();
+      await page.getByRole("option", { name: "始终显示", exact: true }).click();
+      expect((await showThreadsPatch).status()).toBe(200);
+      await page.keyboard.press("Escape");
+      await expect(threadsNavLink).toBeVisible();
+
+      await page.reload();
+      await expect(threadsNavLink).toBeVisible();
+      await expect(page.getByTestId("sidebar-more-nav-trigger")).toBeVisible();
+
+      // Switch back to the shipped default so the workspace stays clean.
+      await page.keyboard.press(`${MOD_KEY}+,`);
+      const resetDialog = page.locator('[role="dialog"]').first();
+      await expect(resetDialog).toBeVisible();
+      await resetDialog.getByRole("button", { name: "行为与侧栏" }).click();
+      const resetPanel = page.getByTestId("sidebar-customize-popover");
+      const resetThreadsItem = resetPanel.getByTestId("sidebar-customize-item-threads");
+      const hideThreadsPatch = page.waitForResponse(
+        (res) => res.url().includes("/api/v1/preferences") && res.request().method() === "PATCH",
+      );
+      await resetThreadsItem.getByRole("combobox", { name: "AI 线程" }).click();
+      await page.getByRole("option", { name: "有动态时显示", exact: true }).click();
+      expect((await hideThreadsPatch).status()).toBe(200);
+      await page.keyboard.press("Escape");
+      await expect(threadsNavLink).toHaveCount(0);
+
+      // 2. Daily topbar restraint: reviewed toggle folded into date popover, zero header clutter
+      const dailyHeader = page.getByTestId("daily-header");
+      await expect(dailyHeader.getByTestId("daily-reviewed-toggle")).toHaveCount(0);
+      await dailyHeader.locator("button").first().click();
+      await expect(page.getByTestId("daily-reviewed-toggle")).toBeVisible();
+      await page.keyboard.press("Escape");
+
+      // 3. Threads compact filter popover replaces 2-row segmented filter clutter
+      await page.goto("/threads");
+      const filterTrigger = page.getByTestId("threads-filter-trigger");
+      await expect(filterTrigger).toBeVisible();
+      await filterTrigger.click();
+      await expect(page.getByTestId("threads-filter-popover")).toBeVisible();
+      await page.keyboard.press("Escape");
+
+      // 4. Document topbar restraint & reading column width protection (>= 620px with right rail open)
+      await page.goto(`/docs/${docId}`);
+      const docHeader = page.getByTestId("document-header");
+      await expect(docHeader).toBeVisible();
+      await expect(docHeader.getByRole("button", { name: "切换格式工具栏" })).toHaveCount(0);
+      await page.getByRole("button", { name: "切换右侧上下文检查器" }).click();
+      const mainBox = await page.locator("main").first().boundingBox();
+      expect(mainBox).not.toBeNull();
+      expect(mainBox!.width).toBeGreaterThanOrEqual(620);
+    } finally {
+      await apiJson(request, "PATCH", "/api/v1/preferences", {
+        data: {
+          sidebar: {
+            primaryNavOrder: ["inbox", "daily", "tasks", "library", "threads"],
+            hiddenPrimaryNav: [],
+            collapsedSections: ["tags"],
+            badgeStyle: "count",
+          },
+        },
+      }).catch(() => undefined);
+      await apiJson(request, "DELETE", `/api/v1/documents/${docId}?hard=true`).catch(
+        () => undefined,
+      );
+    }
+  });
+
+  test("Pane seam geometry: sibling pane headers stay 40px and align at 1280/1440 while Daily avoids a double hairline crush", async ({
+    page,
+    request,
+    seeder,
+  }) => {
+    const suffix = uniqueSuffix("paneseam");
+    const clipTitle = `Pane Seam Clip-${suffix}`;
+    const focusTaskTitle = `Pane Seam Focus-${suffix}`;
+    const today = getTodayLocalDate();
+
+    const clipRes = await apiJson<{ document: { id: string } }>(request, "POST", "/api/v1/documents", {
+      data: {
+        spaceId: "spc_inbox",
+        kind: "clip",
+        title: clipTitle,
+        sourceUrl: `https://example.com/${suffix}`,
+        contentMarkdown: `Pane seam clip body (${suffix}).`,
+      },
+    });
+    expect(clipRes.status).toBe(201);
+    seeder.trackDocument(clipRes.body.document.id);
+
+    const focusRes = await apiJson<{ task: { id: string } }>(request, "POST", "/api/v1/tasks", {
+      data: { spaceId: "spc_daily", title: focusTaskTitle, scheduledDate: today, durationMin: 30 },
+    });
+    expect(focusRes.status).toBe(201);
+    seeder.trackTask(focusRes.body.task.id);
+
+    const readSeamGroup = async (group: string): Promise<{
+      readonly count: number;
+      readonly bottomSpread: number;
+      readonly heightDrift: number;
+      readonly wrapped: number;
+      readonly clipped: number;
+    }> =>
+      page.locator(`[data-pane-header][data-pane-seam-group="${group}"]`).evaluateAll((nodes) => {
+        const visible = nodes
+          .filter((node) => {
+            const rect = node.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0;
+          })
+          .map((node) => node.getBoundingClientRect());
+        const bottoms = visible.map((rect) => rect.bottom);
+        return {
+          count: visible.length,
+          bottomSpread: bottoms.length > 0 ? Math.max(...bottoms) - Math.min(...bottoms) : Number.POSITIVE_INFINITY,
+          heightDrift:
+            visible.length > 0
+              ? Math.max(...visible.map((rect) => Math.abs(rect.height - 40)))
+              : Number.POSITIVE_INFINITY,
+          wrapped: visible.filter((rect) => Math.abs(rect.height - 40) > 0.5).length,
+          clipped: nodes.filter((node) => node.scrollWidth > node.clientWidth + 1).length,
+        };
+      });
+
+    try {
+      for (const viewport of [
+        { width: 1440, height: 900 },
+        { width: 1280, height: 800 },
+      ]) {
+        await page.setViewportSize(viewport);
+
+        await page.goto("/inbox?tab=clips");
+        await page.getByText(clipTitle).first().click();
+        await expect(page.getByTestId("inbox-open-full-doc-btn")).toBeVisible();
+        await waitForTwoFrames(page);
+        const inboxSeams = await readSeamGroup("inbox");
+        expect(inboxSeams.count, `${viewport.width}px inbox sibling pane headers`).toBeGreaterThanOrEqual(2);
+        expect(inboxSeams.bottomSpread, `${viewport.width}px inbox bottom seam drift`).toBeLessThanOrEqual(0.5);
+        expect(inboxSeams.heightDrift, `${viewport.width}px inbox header height drift`).toBeLessThanOrEqual(0.5);
+        expect(inboxSeams.wrapped, `${viewport.width}px inbox wrapped header`).toBe(0);
+        expect(inboxSeams.clipped, `${viewport.width}px inbox clipped header content`).toBe(0);
+
+        await page.goto("/tasks?view=agenda");
+        await expect(page.getByTestId("tasks-agenda-view")).toBeVisible();
+        await waitForTwoFrames(page);
+        const agendaSeams = await readSeamGroup("tasks-agenda");
+        expect(agendaSeams.count, `${viewport.width}px agenda sibling pane headers`).toBeGreaterThanOrEqual(2);
+        expect(agendaSeams.bottomSpread, `${viewport.width}px agenda bottom seam drift`).toBeLessThanOrEqual(0.5);
+        expect(agendaSeams.heightDrift, `${viewport.width}px agenda header height drift`).toBeLessThanOrEqual(0.5);
+        expect(agendaSeams.wrapped, `${viewport.width}px agenda wrapped header`).toBe(0);
+        expect(agendaSeams.clipped, `${viewport.width}px agenda clipped header content`).toBe(0);
+
+        await page.goto("/daily");
+        await expect(page.getByTestId("daily-today-focus")).toBeVisible();
+        const dailySectionHeader = page.locator('[data-outline-section-header="true"]');
+        await expect(dailySectionHeader).toBeVisible();
+        await expect(dailySectionHeader).toContainText("今日笔记");
+        const dailyStack = await page.evaluate(() => {
+          const focus = document.querySelector('[data-testid="daily-today-focus"]');
+          const section = document.querySelector('[data-outline-section-header="true"]');
+          if (!(focus instanceof HTMLElement) || !(section instanceof HTMLElement)) return null;
+          const focusRect = focus.getBoundingClientRect();
+          const sectionRect = section.getBoundingClientRect();
+          const sectionStyle = window.getComputedStyle(section);
+          return {
+            gap: sectionRect.top - focusRect.bottom,
+            focusDivider: Number.parseFloat(window.getComputedStyle(focus).borderBottomWidth) || 0,
+            sectionBorders:
+              (Number.parseFloat(sectionStyle.borderTopWidth) || 0) +
+              (Number.parseFloat(sectionStyle.borderBottomWidth) || 0),
+          };
+        });
+        expect(dailyStack, `${viewport.width}px daily focus/section stack`).not.toBeNull();
+        expect(dailyStack!.gap, `${viewport.width}px daily breathing gap`).toBeGreaterThanOrEqual(23.5);
+        expect(dailyStack!.focusDivider, `${viewport.width}px daily focus divider`).toBeGreaterThan(0);
+        expect(dailyStack!.sectionBorders, `${viewport.width}px daily duplicate section hairline`).toBe(0);
+      }
+    } finally {
+      await apiJson(request, "DELETE", `/api/v1/documents/${clipRes.body.document.id}?hard=true`).catch(
+        () => undefined,
+      );
+      await apiJson(request, "DELETE", `/api/v1/tasks/${focusRes.body.task.id}?hard=true`).catch(
+        () => undefined,
+      );
+    }
+  });
+
+  test("Secondary-surface geometry, native-control ban, read-mode, floating toolbar sync & viewport fill craft gates", async ({
+    page,
+    request,
+  }) => {
+    const suffix = uniqueSuffix("craft6");
+    const targetTitle = `Craft Hover Target ${suffix}`;
+    const articleTitle = `Craft Probe Article ${suffix}`;
+    const taskTitle = `Craft Probe Task ${suffix}`;
+
+    const targetRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "article",
+          title: targetTitle,
+          contentMarkdown: `# ${targetTitle}\n`,
+        },
+      },
+    );
+    expect(targetRes.status).toBe(201);
+    const targetDocId = targetRes.body.document.id;
+
+    const fillerParagraphs = Array.from(
+      { length: 14 },
+      (_, idx) =>
+        `第 ${idx + 1} 段用于撑开文档高度，确保表格浮条与阅读态滚屏几何测量具备真实滚动余量。`,
+    ).join("\n\n");
+
+    const articleRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "article",
+          title: articleTitle,
+          contentMarkdown: [
+            `# ${articleTitle}`,
+            "",
+            `引用对象：[[${targetTitle}]]`,
+            "",
+            "| 指标 | 基线 | 目标 |",
+            "| --- | --- | --- |",
+            "| 帧率 | 60 | 120 |",
+            "| 偏差 | 0 | 2 |",
+            "",
+            "---",
+            "",
+            "## 第二页演示",
+            "",
+            fillerParagraphs,
+          ].join("\n"),
+          tags: ["craft", "probe"],
+        },
+      },
+    );
+    expect(articleRes.status).toBe(201);
+    const articleDocId = articleRes.body.document.id;
+
+    const hlRes = await apiJson<{ comment: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/comments",
+      {
+        data: {
+          targetType: "document",
+          targetId: articleDocId,
+          anchorKind: "text_quote",
+          anchor: {
+            quote: `引用对象：${targetTitle}`,
+            prefixContext: "",
+            suffixContext: "",
+          },
+          bodyMarkdown: "验证无左彩条与二次表面几何门禁",
+          color: "amber",
+        },
+      },
+    );
+    expect(hlRes.status).toBe(201);
+    const hlId = hlRes.body.comment.id;
+
+    const taskRes = await apiJson<{ task: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/tasks",
+      {
+        data: {
+          spaceId: "spc_research",
+          title: taskTitle,
+          priority: "p2",
+        },
+      },
+    );
+    expect(taskRes.status).toBe(201);
+    const craftTaskId = taskRes.body.task.id;
+
+    const assertZeroNativeFormControls = async (surfaceLabel: string): Promise<void> => {
+      const nativeControls = await page.evaluate(() => {
+        const nodes = Array.from(
+          document.querySelectorAll(
+            'select, input[type="date"], input[type="time"], input[type="datetime-local"], input[type="month"], input[type="week"]',
+          ),
+        );
+        return nodes.map((el) => ({
+          tag: el.tagName.toLowerCase(),
+          type: el.getAttribute("type"),
+          aria: el.getAttribute("aria-label"),
+        }));
+      });
+      expect(
+        nativeControls,
+        `browser-native form controls forbidden on ${surfaceLabel}`,
+      ).toEqual([]);
+    };
+
+    try {
+      // 1. Composer computed geometry (non-zero radius on bordered, zero double border on borderless, TipTap placeholder CSS active)
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto("/quick-capture");
+      const borderedSurface = page.locator('[data-composer-variant="bordered"]').first();
+      await expect(borderedSurface).toBeVisible();
+      const composerGeom = await borderedSurface.evaluate((el) => {
+        const cs = getComputedStyle(el);
+        const emptyP = el.querySelector("p.is-editor-empty, p.is-empty");
+        const beforeContent = emptyP ? getComputedStyle(emptyP, "::before").content : "";
+        return {
+          radius: Number.parseFloat(cs.borderTopLeftRadius),
+          borderWidth: Number.parseFloat(cs.borderTopWidth),
+          beforeContent,
+        };
+      });
+      expect(composerGeom.radius).toBeGreaterThanOrEqual(4);
+      expect(composerGeom.borderWidth).toBeGreaterThanOrEqual(1);
+      expect(composerGeom.beforeContent).not.toBe("");
+      expect(composerGeom.beforeContent).not.toBe("none");
+      await assertZeroNativeFormControls("/quick-capture");
+
+      // The built-in Ask shell is retired: `/ask` must never render an AI composer again, and the
+      // legacy `inkade://ask` deep link now lands on the Library search surface.
+      await page.goto("/ask");
+      await expect(page.locator('[data-testid="ask-inkade-composer"]')).toHaveCount(0);
+      await expect(page.locator('[data-composer-variant="borderless"]')).toHaveCount(0);
+      await page.goto("/search");
+      await expect(page).toHaveURL(/\/library(\?|$)/);
+
+      // 2. Nested secondary popovers (TaskDetailDrawer -> DatePicker & TimePicker padding symmetry + zero manual Save button)
+      await page.goto("/tasks");
+      const listSwitch = page.getByRole("button", { name: "清单" });
+      if (await listSwitch.isVisible()) {
+        await listSwitch.click();
+      }
+      const taskCard = page
+        .locator('[data-slot="task-item-card"]')
+        .filter({ hasText: taskTitle })
+        .first();
+      await expect(taskCard).toBeVisible();
+      await taskCard.hover();
+      await taskCard.getByRole("button", { name: "查看与编辑待办详情" }).click();
+
+      const propStrip = page.getByTestId("task-detail-property-strip");
+      await expect(propStrip).toBeVisible();
+      await expect(page.getByTestId("task-detail-title-composer")).toBeVisible();
+      await expect(page.getByRole("button", { name: "保存更改" })).toHaveCount(0);
+
+      // Borderless composer contract now lives in the task detail drawer (the Ask drawer is gone).
+      const borderlessSurface = page
+        .locator('[data-testid="task-detail-title-composer"] [data-composer-variant="borderless"]')
+        .first();
+      await expect(borderlessSurface).toBeVisible();
+      const borderlessWidth = await borderlessSurface.evaluate((el) =>
+        Number.parseFloat(getComputedStyle(el).borderTopWidth),
+      );
+      expect(borderlessWidth).toBe(0);
+
+      // Open DatePicker inside TaskDetailDrawer and measure 4-side padding & Today button inset symmetry
+      await propStrip.getByRole("button", { name: "截止日期" }).click();
+      const datePopupInner = page.locator('[data-slot="inkade-date-picker-popup"]');
+      await expect(datePopupInner).toBeVisible();
+      const dateGeom = await datePopupInner.evaluate((inner) => {
+        const popup = inner.parentElement!;
+        const cal = inner.querySelector('[data-control-family="calendar"][data-slot="root"]')!;
+        const todayBtn = Array.from(inner.querySelectorAll("button")).find(
+          (b) => b.textContent?.trim() === "今天" || b.textContent?.trim() === "Today",
+        )!;
+        const pr = popup.getBoundingClientRect();
+        const cr = cal.getBoundingClientRect();
+        const tr = todayBtn.getBoundingClientRect();
+        const pcs = getComputedStyle(popup);
+        const ccs = getComputedStyle(cal);
+        return {
+          padTop: Number.parseFloat(pcs.paddingTop),
+          padRight: Number.parseFloat(pcs.paddingRight),
+          padBottom: Number.parseFloat(pcs.paddingBottom),
+          padLeft: Number.parseFloat(pcs.paddingLeft),
+          calPadTop: Number.parseFloat(ccs.paddingTop),
+          calLeftInset: Math.round(cr.left - pr.left),
+          todayLeftInset: Math.round(tr.left - pr.left),
+          todayBottomInset: Math.round(pr.bottom - tr.bottom),
+        };
+      });
+      expect(dateGeom.padTop).toBeGreaterThanOrEqual(10);
+      expect(dateGeom.padRight).toBeGreaterThanOrEqual(10);
+      expect(dateGeom.padBottom).toBeGreaterThanOrEqual(10);
+      expect(dateGeom.padLeft).toBeGreaterThanOrEqual(10);
+      expect(dateGeom.calPadTop).toBe(0);
+      expect(dateGeom.todayLeftInset).toBeGreaterThanOrEqual(10);
+      expect(dateGeom.todayBottomInset).toBeGreaterThanOrEqual(10);
+      expect(Math.abs(dateGeom.todayLeftInset - dateGeom.calLeftInset)).toBeLessThanOrEqual(2);
+      await assertZeroNativeFormControls("TaskDetailDrawer DatePicker");
+      await page.keyboard.press("Escape");
+
+      // Open Schedule popover by its accessible name (Wave 3 property strip prepends status/project controls)
+      await propStrip.getByRole("button", { name: "计划安排" }).click();
+      const startTimeTrigger = page.getByRole("button", { name: "开始时间" });
+      await expect(startTimeTrigger).toBeVisible();
+      await startTimeTrigger.click();
+      const timePopupInner = page.locator('[data-slot="inkade-time-picker-popup"]');
+      await expect(timePopupInner).toBeVisible();
+      const timeGeom = await timePopupInner.evaluate((inner) => {
+        const popup = inner.parentElement!;
+        const pr = popup.getBoundingClientRect();
+        const ir = inner.getBoundingClientRect();
+        const pcs = getComputedStyle(popup);
+        return {
+          padTop: Number.parseFloat(pcs.paddingTop),
+          padRight: Number.parseFloat(pcs.paddingRight),
+          padBottom: Number.parseFloat(pcs.paddingBottom),
+          padLeft: Number.parseFloat(pcs.paddingLeft),
+          leftInset: Math.round(ir.left - pr.left),
+          bottomInset: Math.round(pr.bottom - ir.bottom),
+        };
+      });
+      expect(timeGeom.padTop).toBeGreaterThanOrEqual(8);
+      expect(timeGeom.padRight).toBeGreaterThanOrEqual(8);
+      expect(timeGeom.padBottom).toBeGreaterThanOrEqual(8);
+      expect(timeGeom.padLeft).toBeGreaterThanOrEqual(8);
+      expect(timeGeom.leftInset).toBeGreaterThanOrEqual(8);
+      expect(timeGeom.bottomInset).toBeGreaterThanOrEqual(8);
+      await assertZeroNativeFormControls("TaskDetailDrawer Schedule/TimePicker");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+
+      // 3. Desktop Agenda viewport fill at 1440x1050 (no empty dead band below calendar)
+      await page.setViewportSize({ width: 1440, height: 1050 });
+      await page.getByTestId("tasks-header").getByRole("button", { name: "日程", exact: true }).click();
+      const agendaView = page.getByTestId("tasks-agenda-view");
+      await expect(agendaView).toBeVisible();
+      const agendaFc = agendaView.locator(".inkade-fc-container").first();
+      await expect(agendaFc).toBeVisible();
+      const agendaBottomGap = await agendaFc.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        return Math.round(window.innerHeight - rect.bottom);
+      });
+      expect(agendaBottomGap).toBeLessThanOrEqual(48);
+
+      // 4. Document hover preview card alignment/dedup, menu leading icons, presentation Select, read-mode single hairline & table toolbar rAF scroll sync
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(`/docs/${articleDocId}`);
+      const docHeader = page.getByTestId("document-header");
+      await expect(docHeader).toBeVisible();
+
+      // 4a. Hover wikilink PreviewCard flex-col alignment & excerpt deduplication
+      const wikilinkEl = page
+        .locator('[data-wikilink], [data-node-view-wrapper]')
+        .filter({ hasText: targetTitle })
+        .first();
+      await expect(wikilinkEl).toBeVisible();
+      await wikilinkEl.hover();
+      const hoverCard = page.locator('[data-slot="doc-hover-preview"]').first();
+      await expect(hoverCard).toBeVisible({ timeout: 5000 });
+      const hoverGeom = await hoverCard.evaluate((card, expectedTitle) => {
+        const popup = card.parentElement!;
+        const popupCs = getComputedStyle(popup);
+        const openBtn = Array.from(card.querySelectorAll("button")).find(
+          (b) => b.textContent?.includes("打开文档") || b.textContent?.includes("Open document"),
+        )!;
+        const pr = popup.getBoundingClientRect();
+        const br = openBtn.getBoundingClientRect();
+        const titleMatches = (card.textContent ?? "").split(expectedTitle).length - 1;
+        return {
+          flexDirection: popupCs.flexDirection,
+          rightGap: Math.round(pr.right - br.right),
+          titleOccurrences: titleMatches,
+        };
+      }, targetTitle);
+      expect(hoverGeom.flexDirection).toBe("column");
+      expect(hoverGeom.rightGap).toBeLessThanOrEqual(24);
+      expect(hoverGeom.titleOccurrences).toBe(1);
+      await page.mouse.move(10, 10);
+
+      // 4b. Overflow menu leading icons (zero empty icon slot on toggle items)
+      await page.getByRole("button", { name: "更多文档操作" }).click();
+      for (const label of ["切换格式工具栏", "重命名时自动同步 [[双链]]"]) {
+        const item = page.getByRole("menuitemcheckbox", { name: label });
+        await expect(item).toBeVisible();
+        const leadingIconOk = await item.evaluate((el) => {
+          const svg = el.querySelector("svg");
+          if (!svg) return false;
+          const cs = getComputedStyle(svg);
+          const rect = svg.getBoundingClientRect();
+          return Number.parseFloat(cs.opacity) >= 0.9 && rect.width >= 10 && rect.height >= 10;
+        });
+        expect(leadingIconOk, `leading icon missing or invisible on menu item "${label}"`).toBe(true);
+      }
+
+      // 4c. Presentation Modal uses Control UI Select (zero native <select>)
+      await page.getByTestId("document-presentation-btn").click();
+      await expect(page.getByTestId("presentation-slide-select")).toBeVisible();
+      await assertZeroNativeFormControls("PresentationModal");
+      await page.keyboard.press("Escape");
+
+      // 4d. Table cell right-click context menu replaces giant floating table toolbar
+      const firstTableCell = page.locator("main table td, main table th").first();
+      await expect(firstTableCell).toBeVisible();
+      await firstTableCell.click();
+      await expect(page.getByTestId("editor-table-toolbar")).toHaveCount(0);
+      await firstTableCell.click({ button: "right" });
+      await expect(page.locator('[data-slot="editor-context-menu"]')).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.locator('[data-slot="editor-context-menu"]')).toHaveCount(0);
+
+      // 4e. Read mode Option A (triggered via document `⋯` menu): clear exit pill, no duplicate ReaderHeader
+      await page.evaluate(() => {
+        for (const el of Array.from(document.querySelectorAll("main, main *"))) {
+          if (el instanceof HTMLElement && el.scrollTop > 0) {
+            el.scrollTop = 0;
+          }
+        }
+      });
+      await docHeader.getByRole("button", { name: "更多文档操作" }).click();
+      await page.getByRole("menuitem", { name: "阅读批注" }).click();
+      await expect(docHeader.getByRole("button", { name: "返回编辑" })).toBeVisible();
+      await expect(page.locator('[data-slot="reader-header"]')).toHaveCount(0);
+      const readerChromeLines = await page.evaluate(() => {
+        const main = document.querySelector("main");
+        const hero = document.querySelector('[data-testid="document-hero"]');
+        if (!main || !hero) return { heroFound: false, closePairs: [] as Array<[number, number]>, progressVisibleAtTop: false };
+        const mainRect = main.getBoundingClientRect();
+        const heroRect = hero.getBoundingClientRect();
+        const chromeBottom = heroRect.bottom + 36;
+        const ys: number[] = [];
+        for (const el of Array.from(main.querySelectorAll("*"))) {
+          if (el.closest(".inkade-prose, .ProseMirror, table")) continue;
+          const rect = el.getBoundingClientRect();
+          if (rect.width < 200 || rect.top < mainRect.top - 2 || rect.top > chromeBottom) {
+            continue;
+          }
+          const cs = getComputedStyle(el);
+          if (cs.display === "none" || cs.visibility === "hidden" || Number.parseFloat(cs.opacity) < 0.05) {
+            continue;
+          }
+          if (Number.parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== "none") {
+            ys.push(Math.round(rect.top));
+          }
+          if (Number.parseFloat(cs.borderBottomWidth) > 0 && cs.borderBottomStyle !== "none") {
+            ys.push(Math.round(rect.bottom));
+          }
+          if (rect.height > 0 && rect.height <= 4 && cs.backgroundColor !== "rgba(0, 0, 0, 0)") {
+            ys.push(Math.round(rect.top));
+          }
+        }
+        const uniqueYs = [...new Set(ys)].sort((a, b) => a - b);
+        const closePairs: Array<[number, number]> = [];
+        for (let i = 1; i < uniqueYs.length; i += 1) {
+          const prev = uniqueYs[i - 1]!;
+          const curr = uniqueYs[i]!;
+          if (curr - prev > 1 && curr - prev <= 28) {
+            closePairs.push([prev, curr]);
+          }
+        }
+        const progressEl = main.querySelector('[role="progressbar"]');
+        const progressVisibleAtTop = progressEl
+          ? Number.parseFloat(getComputedStyle(progressEl).opacity) > 0.05
+          : false;
+        return { heroFound: true, closePairs, progressVisibleAtTop };
+      });
+      expect(readerChromeLines.heroFound).toBe(true);
+      expect(readerChromeLines.progressVisibleAtTop).toBe(false);
+      expect(readerChromeLines.closePairs, "double horizontal hairlines detected in reader chrome").toEqual([]);
+
+      // 5. Highlights feed: zero thick colored border-l-* card stripes
+      await page.goto("/library");
+      await page.getByTestId("library-surface-highlights").click();
+      const hlCard = page.getByTestId(`highlight-feed-card-${hlId}`);
+      await expect(hlCard).toBeVisible();
+      const thickLeftBorders = await page.locator("main").evaluate((main) => {
+        const offenders: string[] = [];
+        for (const el of Array.from(main.querySelectorAll("*"))) {
+          if (el.tagName.toLowerCase() === "blockquote") continue;
+          const cs = getComputedStyle(el);
+          const blw = Number.parseFloat(cs.borderLeftWidth);
+          if (blw >= 3 && cs.borderLeftStyle !== "none" && cs.borderLeftColor !== "rgba(0, 0, 0, 0)") {
+            offenders.push(`${el.tagName.toLowerCase()}[data-testid=${el.getAttribute("data-testid") ?? ""}] (${blw}px)`);
+          }
+        }
+        return offenders;
+      });
+      expect(thickLeftBorders).toEqual([]);
+    } finally {
+      await apiJson(request, "DELETE", `/api/v1/comments/${hlId}`).catch(() => undefined);
+      await apiJson(request, "DELETE", `/api/v1/tasks/${craftTaskId}?hard=true`).catch(
+        () => undefined,
+      );
+      await apiJson(request, "DELETE", `/api/v1/documents/${articleDocId}?hard=true`).catch(
+        () => undefined,
+      );
+      await apiJson(request, "DELETE", `/api/v1/documents/${targetDocId}?hard=true`).catch(
+        () => undefined,
+      );
+    }
+  });
+});

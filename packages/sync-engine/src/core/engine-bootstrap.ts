@@ -1,0 +1,245 @@
+import {
+  ENTITY_TYPE_MANIFEST_HASH,
+  SYNC_MAX_PROTOCOL_VERSION,
+  SYNC_MIN_PROTOCOL_VERSION,
+  type SyncPullResponse,
+} from "@inkade/core";
+import type { ReplicaSyncMeta } from "../types/index.ts";
+import {
+  createInitialMeta,
+  MAX_BOOTSTRAP_RESTARTS,
+  UnknownSyncEntityTypeError,
+} from "./engine-helpers.ts";
+import { applyHydratedPullBatch, hydratePullEntries } from "./engine-pull-apply.ts";
+import type { EngineRuntimeContext } from "./engine-types.ts";
+
+/**
+ * Keeps the watermark locked by the first bootstrap page for the whole two-stage bootstrap.
+ * A later full-stage page may report a newer `bootstrapStartSeq`; adopting it would silently
+ * skip every tombstone committed in the hot-to-full gap. The clamp also guarantees that the
+ * durable watermark can never exceed the server's reported sequence counter.
+ */
+function lockBootstrapStartSeq(
+  lockedSeq: number | null,
+  res: SyncPullResponse,
+): number {
+  const serverSeq = Math.max(0, Math.floor(res.serverCurrentSeq));
+  const candidate = lockedSeq ?? res.bootstrapStartSeq ?? serverSeq;
+  return Math.max(0, Math.min(Math.floor(candidate), serverSeq));
+}
+
+async function resetReplicaForBootstrapRetry(
+  ctx: EngineRuntimeContext,
+  stageLabel: string,
+  reason: string | null | undefined,
+): Promise<void> {
+  await ctx.recordDiagnostic(
+    "warn",
+    "bootstrap",
+    `${stageLabel} bootstrap interrupted (${reason ?? "reset"}); resetting replica`,
+  );
+  await ctx.replicaStore.selfHealReset();
+  await ctx.searchIndex?.clear();
+}
+
+async function runHotBootstrapStage(
+  ctx: EngineRuntimeContext,
+  existingMeta: ReplicaSyncMeta,
+): Promise<"completed" | "rebootstrap"> {
+  let hotCursor: string | null =
+    existingMeta.bootstrapPhase === "hot" ? existingMeta.bootstrapCursor : null;
+  let lockedHotSeq = existingMeta.bootstrapStartSeq;
+  let expectedEpoch: string | null =
+    existingMeta.bootstrapPhase === "hot" ? existingMeta.syncEpoch : null;
+  let expectedScopeHash: string | null =
+    existingMeta.bootstrapPhase === "hot" ? existingMeta.scopeHash : null;
+
+  while (true) {
+    const res: SyncPullResponse = await ctx.callWithTimeout((signal) =>
+      ctx.transport.pull(
+        {
+          clientId: ctx.clientId,
+          minProtocolVersion: SYNC_MIN_PROTOCOL_VERSION,
+          maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+          mode: "bootstrap_hot",
+          lastSyncSeq: 0,
+          ...(hotCursor !== null ? { cursor: hotCursor } : {}),
+        },
+        { signal },
+      ),
+    );
+
+    if (res.rebootstrapRequired) {
+      await resetReplicaForBootstrapRetry(ctx, "Hot", res.rebootstrapReason);
+      return "rebootstrap";
+    }
+    if (res.protocolVersion < SYNC_MIN_PROTOCOL_VERSION) {
+      await resetReplicaForBootstrapRetry(ctx, "Hot", `protocol_version:${res.protocolVersion}`);
+      return "rebootstrap";
+    }
+    if (res.entityTypeManifestHash !== ENTITY_TYPE_MANIFEST_HASH) {
+      await resetReplicaForBootstrapRetry(ctx, "Hot", "manifest_mismatch");
+      return "rebootstrap";
+    }
+
+    if (expectedEpoch !== null && res.syncEpoch !== expectedEpoch) {
+      await resetReplicaForBootstrapRetry(ctx, "Hot", "epoch_changed_mid_bootstrap");
+      return "rebootstrap";
+    }
+    if (expectedScopeHash !== null && res.scopeHash !== expectedScopeHash) {
+      await resetReplicaForBootstrapRetry(ctx, "Hot", "scope_changed_mid_bootstrap");
+      return "rebootstrap";
+    }
+    expectedEpoch = res.syncEpoch;
+    expectedScopeHash = res.scopeHash;
+
+    lockedHotSeq = lockBootstrapStartSeq(lockedHotSeq, res);
+    let hydrated;
+    try {
+      hydrated = await hydratePullEntries(ctx, res.entries);
+    } catch (err) {
+      if (err instanceof UnknownSyncEntityTypeError) {
+        await resetReplicaForBootstrapRetry(ctx, "Hot", `unknown_entity:${err.entityType}`);
+        return "rebootstrap";
+      }
+      throw err;
+    }
+    await applyHydratedPullBatch(ctx, hydrated, {
+      syncEpoch: res.syncEpoch,
+      scopeHash: res.scopeHash,
+      serverInstanceId: res.serverInstanceId,
+      protocolVersion: res.protocolVersion,
+      workspaceSchemaVersion: res.workspaceSchemaVersion,
+      bootstrapComplete: false,
+      bootstrapPhase: res.hasMore ? "hot" : "full",
+      bootstrapStartSeq: lockedHotSeq,
+      bootstrapCursor: res.hasMore ? res.nextCursor : null,
+    });
+    await ctx.refreshState();
+
+    if (!res.hasMore || res.nextCursor === null) {
+      return "completed";
+    }
+    hotCursor = res.nextCursor;
+  }
+}
+
+async function runFullBootstrapStage(
+  ctx: EngineRuntimeContext,
+): Promise<{ readonly status: "completed"; readonly lockedStartSeq: number | null } | { readonly status: "rebootstrap" }> {
+  const metaBeforeFull = (await ctx.replicaStore.getMeta()) ?? createInitialMeta();
+  let fullCursor: string | null =
+    metaBeforeFull.bootstrapPhase === "full" ? metaBeforeFull.bootstrapCursor : null;
+  // The hot stage already locked the watermark at its snapshot seq. The full stage must keep
+  // that earlier value (including when it starts a fresh page sequence) so the immediately
+  // following delta pull replays every tombstone from the hot-to-full gap.
+  let lockedStartSeq: number | null = metaBeforeFull.bootstrapStartSeq;
+  let expectedEpoch: string | null = metaBeforeFull.syncEpoch;
+  let expectedScopeHash: string | null = metaBeforeFull.scopeHash;
+
+  while (true) {
+    const res: SyncPullResponse = await ctx.callWithTimeout((signal) =>
+      ctx.transport.pull(
+        {
+          clientId: ctx.clientId,
+          minProtocolVersion: SYNC_MIN_PROTOCOL_VERSION,
+          maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+          mode: "bootstrap_full",
+          lastSyncSeq: 0,
+          ...(fullCursor !== null ? { cursor: fullCursor } : {}),
+        },
+        { signal },
+      ),
+    );
+
+    if (res.rebootstrapRequired) {
+      await resetReplicaForBootstrapRetry(ctx, "Full", res.rebootstrapReason);
+      return { status: "rebootstrap" };
+    }
+    if (res.protocolVersion < SYNC_MIN_PROTOCOL_VERSION) {
+      await resetReplicaForBootstrapRetry(ctx, "Full", `protocol_version:${res.protocolVersion}`);
+      return { status: "rebootstrap" };
+    }
+    if (res.entityTypeManifestHash !== ENTITY_TYPE_MANIFEST_HASH) {
+      await resetReplicaForBootstrapRetry(ctx, "Full", "manifest_mismatch");
+      return { status: "rebootstrap" };
+    }
+
+    if (expectedEpoch !== null && res.syncEpoch !== expectedEpoch) {
+      await resetReplicaForBootstrapRetry(ctx, "Full", "epoch_changed_between_stages");
+      return { status: "rebootstrap" };
+    }
+    if (expectedScopeHash !== null && res.scopeHash !== expectedScopeHash) {
+      await resetReplicaForBootstrapRetry(ctx, "Full", "scope_changed_between_stages");
+      return { status: "rebootstrap" };
+    }
+    expectedEpoch = res.syncEpoch;
+    expectedScopeHash = res.scopeHash;
+
+    lockedStartSeq = lockBootstrapStartSeq(lockedStartSeq, res);
+
+    let hydrated;
+    try {
+      hydrated = await hydratePullEntries(ctx, res.entries);
+    } catch (err) {
+      if (err instanceof UnknownSyncEntityTypeError) {
+        await resetReplicaForBootstrapRetry(ctx, "Full", `unknown_entity:${err.entityType}`);
+        return { status: "rebootstrap" };
+      }
+      throw err;
+    }
+    const isFinalPage = !res.hasMore || res.nextCursor === null;
+    await applyHydratedPullBatch(ctx, hydrated, {
+      syncEpoch: res.syncEpoch,
+      scopeHash: res.scopeHash,
+      serverInstanceId: res.serverInstanceId,
+      protocolVersion: res.protocolVersion,
+      workspaceSchemaVersion: res.workspaceSchemaVersion,
+      bootstrapStartSeq: lockedStartSeq,
+      bootstrapCursor: isFinalPage ? null : res.nextCursor,
+      bootstrapPhase: isFinalPage ? "ready" : "full",
+      bootstrapComplete: isFinalPage,
+      ...(isFinalPage
+        ? { lastSeq: lockedStartSeq, lastPullAt: ctx.now(), lastChecksumAt: ctx.now() }
+        : {}),
+    });
+    await ctx.refreshState();
+
+    if (isFinalPage) {
+      return { status: "completed", lockedStartSeq };
+    }
+    if (res.nextCursor === null) {
+      throw new Error("Bootstrap page reported hasMore without a nextCursor");
+    }
+    fullCursor = res.nextCursor;
+  }
+}
+
+export async function runTwoStageBootstrap(
+  ctx: EngineRuntimeContext,
+  attempt: number,
+): Promise<boolean> {
+  if (attempt > MAX_BOOTSTRAP_RESTARTS) {
+    throw new Error("Exceeded maximum bootstrap restart attempts");
+  }
+  const existingMeta = (await ctx.replicaStore.getMeta()) ?? createInitialMeta();
+
+  if (existingMeta.bootstrapPhase !== "full") {
+    const hotOutcome = await runHotBootstrapStage(ctx, existingMeta);
+    if (hotOutcome === "rebootstrap") {
+      return runTwoStageBootstrap(ctx, attempt + 1);
+    }
+  }
+
+  const fullOutcome = await runFullBootstrapStage(ctx);
+  if (fullOutcome.status === "rebootstrap") {
+    return runTwoStageBootstrap(ctx, attempt + 1);
+  }
+
+  await ctx.recordDiagnostic(
+    "info",
+    "bootstrap",
+    `Two-stage bootstrap completed at bootstrapStartSeq=${fullOutcome.lockedStartSeq ?? 0}`,
+  );
+  return true;
+}

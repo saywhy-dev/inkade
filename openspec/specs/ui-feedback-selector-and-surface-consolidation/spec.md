@@ -1,0 +1,25 @@
+# ui-feedback-selector-and-surface-consolidation Specification
+
+## Purpose
+
+收敛 Web 工作区中的空态、错误态、提示条、加载态、选择器/布尔控件以及卡片/列表行容器表面，消除大量绕过既有 `@inkade/ui` 原语的手写样式漂移。
+
+## Requirements
+
+### Requirement: 3C-4 空态、错误态、提示条与加载态单一原语
+1. 空态 SHALL 统一通过 `EmptyState` / `Empty` 标准变体渲染，清退业务层手写虚线框包装与纯手写虚线空态；
+2. 视图级错误与 ErrorBoundary SHALL 复用 `ViewLoadErrorCard` 统一表面，内联错误块与语义提示条 SHALL 统一收敛至 `InlineCallout`（清退 ~30 处手写语义色 banner）；
+3. 加载态 SHALL 统一使用 `Skeleton`、`Spinner` 与 `Button loading`，清退业务手写 `animate-pulse` 骨架、裸 `animate-spin` 图标与纯文字“加载中”。
+
+#### Scenario: 在各核心模块触发加载、空态、错误与提示条
+- **WHEN** Tasks、Projects、Spaces、Library、Docs Inspector、Inbox 与 Settings 处于加载、空列表、请求失败或内联提示状态
+- **THEN** 页面均通过统一反馈原语渲染，在 10 套皮肤与亮暗主题下维持一致的圆角、内边距与 WCAG AA 对比度
+
+### Requirement: 3C-5 选择器、布尔控件与核心容器表面统一
+1. 菜单内单选 SHALL 统一使用 `MenuRadioGroup` / `MenuRadioItem`（替换 12 处 `MenuItem + CheckIcon`）；需弹层搜索单选的场景 SHALL 复用共享 `SelectPopoverList`；
+2. 工具栏与显示选项中的即时布尔开关 SHALL 统一使用 `Switch`（含 `ProjectsToolbar` 归档开关），多选与表单项使用 `Checkbox`，任务勾选统一 `TaskCheckbox` 原语；
+3. 核心工作区（Tasks、Projects、Spaces、Library、Inbox、Agents）的高频卡片与列表行 SHALL 收敛至 `Card` / `MasterListRow`，头部与过滤条对齐 `PaneHeader` / `ViewHeaderBar`，触屏设备下 hover 行操作（如 `LibraryGridCard` Pin 按钮）SHALL 具备 `[@media(hover:none)]` 可达回退。
+
+#### Scenario: 在桌面与触屏下操作筛选开关、菜单单选与列表卡片
+- **WHEN** 用户在 `ProjectsToolbar` 切换含归档开关、在 `DocumentHeaderMenu` / `LibrarySharedControls` 选择单选项，或在触屏查看 `LibraryGridCard`
+- **THEN** 即时开关统一为 `Switch`、菜单单选具备标准 radio ARIA 与勾选态、卡片边框与圆角跨页面统一且触屏无需 hover 即可触达核心操作

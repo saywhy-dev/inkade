@@ -1,0 +1,480 @@
+import {
+  type AdeThreadBinding,
+  type DocumentRecord,
+  type EntityCommentRecord,
+  type MobileCanvasMode,
+  type MobileHostToCanvasMessage,
+  type OutlineNode,
+} from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { ActivityIndicator, AppState, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { WebView, type WebViewMessageEvent } from "react-native-webview";
+import { classifyWebViewNavigation } from "../shell/web-shell-bridge.ts";
+import { useMobileTheme } from "../theme/ThemeProvider.tsx";
+import {
+  toMobileCanvasDocumentUpdateMessage,
+  toMobileCanvasInitMessage,
+} from "./editor-canvas-mappers.ts";
+import {
+  appendMobileBridgeSessionToken,
+  buildInjectHostMessageScript,
+  createMobileBridgeSessionToken,
+  dispatchMobileCanvasToHostMessage,
+  type MobileCanvasHostEventHandlers,
+} from "./editor-canvas-url.ts";
+import { createCanvasFlushLedger } from "./editor-canvas-flush.ts";
+import { resolveMobileExternalLaunchUrl } from "./editor-external-link-policy.ts";
+import {
+  buildUpdateSignature,
+  createCanvasHandle,
+  type EditorCanvasWebViewHandle,
+} from "./editor-canvas-handle.ts";
+import {
+  CANVAS_HANDSHAKE_TIMEOUT_MS,
+  createCanvasHandshakeGate,
+  createCanvasHandshakeWatchdog,
+  planCanvasHandshake,
+} from "./editor-canvas-handshake.ts";
+import { useEditorCanvasPool } from "./EditorCanvasPool.tsx";
+import { useEditorCanvasEntry } from "./useEditorCanvasEntry.ts";
+
+export type { EditorCanvasWebViewHandle };
+
+export interface EditorCanvasWebViewProps extends MobileCanvasHostEventHandlers {
+  readonly document: DocumentRecord;
+  readonly outlineNodes?: readonly OutlineNode[] | undefined;
+  readonly comments?: readonly EntityCommentRecord[] | undefined;
+  readonly bindings?: readonly AdeThreadBinding[] | undefined;
+  readonly mode: MobileCanvasMode;
+  readonly isDirty: boolean;
+  readonly onLoadError?: ((message: string) => void) | undefined;
+  readonly testID?: string | undefined;
+}
+
+function pickCanvasHandlers(
+  props: EditorCanvasWebViewProps,
+  onMarkdownSaved: (markdown: string) => void,
+): MobileCanvasHostEventHandlers {
+  return {
+    ...props,
+    onSaveMarkdown: (payload) => {
+      onMarkdownSaved(payload.markdown);
+      props.onSaveMarkdown?.(payload);
+    },
+  };
+}
+
+/**
+ * Offline-capable `Editor-Only` WebView host loading `/mobile-editor/$docId` from bundled
+ * `web-dist` (`https://appassets.androidplatform.net` / `inkade-app://localhost`) with
+ * typed Bridge v2 messaging and zero-loss AppState/unmount flush.
+ */
+export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorCanvasWebViewProps>(
+  function EditorCanvasWebView(props, ref) {
+    const { document, outlineNodes, comments, bindings, mode, isDirty, onLoadError, testID } = props;
+    const { t } = useInkadeTranslation();
+    const { theme } = useMobileTheme();
+    const pool = useEditorCanvasPool();
+    const [mountDocId] = useState(document.id);
+    const [bridgeSessionToken] = useState(createMobileBridgeSessionToken);
+    const entry = useEditorCanvasEntry(mountDocId);
+    const webViewRef = useRef<WebView<object> | null>(null);
+    const canvasReadyRef = useRef(false);
+    const handshakeGateRef = useRef(createCanvasHandshakeGate());
+    const initializedDocIdRef = useRef<string | null>(null);
+    const pendingMessagesRef = useRef<MobileHostToCanvasMessage[]>([]);
+    const lastCanvasMarkdownRef = useRef(document.contentMarkdown);
+    const lastUpdateSigRef = useRef("");
+    const isDirtyRef = useRef(isDirty);
+    const [canvasReady, setCanvasReady] = useState(false);
+    type CanvasInitState = "loading" | "ready" | "timeout" | "error";
+    const [initState, setInitState] = useState<CanvasInitState>("loading");
+    const [reloadAttempt, setReloadAttempt] = useState(0);
+    const watchdogRef = useRef<ReturnType<typeof createCanvasHandshakeWatchdog> | null>(null);
+
+    const latestPropsRef = useRef({
+      document,
+      outlineNodes,
+      comments,
+      bindings,
+      mode,
+      themePayload: entry.themePayload,
+      activeOrigin: entry.activeOrigin,
+    });
+    const handlersRef = useRef<MobileCanvasHostEventHandlers>({});
+
+    useLayoutEffect(() => {
+      isDirtyRef.current = isDirty;
+      latestPropsRef.current = {
+        document,
+        outlineNodes,
+        comments,
+        bindings,
+        mode,
+        themePayload: entry.themePayload,
+        activeOrigin: entry.activeOrigin,
+      };
+      handlersRef.current = pickCanvasHandlers(props, (markdown) => {
+        lastCanvasMarkdownRef.current = markdown;
+      });
+    });
+
+    const injectMessageNow = useCallback(
+      (message: MobileHostToCanvasMessage): void => {
+        webViewRef.current?.injectJavaScript(
+          buildInjectHostMessageScript(message, { sessionToken: bridgeSessionToken }),
+        );
+      },
+      [bridgeSessionToken],
+    );
+
+    const flushLedger = useMemo(
+      () => createCanvasFlushLedger({ send: (message) => injectMessageNow(message) }),
+      [injectMessageNow],
+    );
+
+    const sendMessage = useCallback(
+      (message: MobileHostToCanvasMessage): void => {
+        if (message.kind === "document_update") {
+          lastCanvasMarkdownRef.current = message.markdown;
+        }
+        if (!canvasReadyRef.current || !webViewRef.current) {
+          pendingMessagesRef.current = [...pendingMessagesRef.current.slice(-24), message];
+          return;
+        }
+        injectMessageNow(message);
+      },
+      [injectMessageNow],
+    );
+
+    const flushNow = useCallback(
+      (reason?: string): Promise<boolean> => {
+        if (!canvasReadyRef.current || !webViewRef.current) return Promise.resolve(false);
+        return flushLedger.request(reason);
+      },
+      [flushLedger],
+    );
+
+    useImperativeHandle(ref, () => createCanvasHandle(sendMessage, flushNow), [flushNow, sendMessage]);
+
+    useEffect(() => {
+      if (!entry.isReadyToMount || initState !== "loading") return;
+      const watchdog = createCanvasHandshakeWatchdog(CANVAS_HANDSHAKE_TIMEOUT_MS);
+      watchdogRef.current = watchdog;
+      watchdog.arm(() => {
+        if (!canvasReadyRef.current) setInitState("timeout");
+      });
+      return () => {
+        watchdog.clear();
+        if (watchdogRef.current === watchdog) watchdogRef.current = null;
+      };
+    }, [entry.isReadyToMount, initState, reloadAttempt]);
+
+    const retryCanvasLoad = useCallback((): void => {
+      watchdogRef.current?.clear();
+      canvasReadyRef.current = false;
+      handshakeGateRef.current.reset();
+      flushLedger.settleAll(false);
+      setCanvasReady(false);
+      setInitState("loading");
+      setReloadAttempt((attempt) => attempt + 1);
+    }, [flushLedger]);
+
+    useEffect(() => {
+      if (canvasReady) injectMessageNow({ kind: "theme_change", theme: entry.themePayload });
+    }, [canvasReady, entry.themePayload, injectMessageNow]);
+
+    useEffect(() => {
+      if (canvasReady) injectMessageNow({ kind: "set_mode", mode });
+    }, [canvasReady, injectMessageNow, mode]);
+
+    const updateSig = useMemo(
+      () => buildUpdateSignature({ document, outlineNodes, comments, bindings }),
+      [bindings, comments, document, outlineNodes],
+    );
+
+    useEffect(() => {
+      if (!canvasReady) return;
+      if (initializedDocIdRef.current !== document.id) {
+        const hadInitialized = initializedDocIdRef.current !== null;
+        initializedDocIdRef.current = document.id;
+        lastCanvasMarkdownRef.current = document.contentMarkdown;
+        lastUpdateSigRef.current = updateSig;
+        injectMessageNow(
+          hadInitialized
+            ? toMobileCanvasDocumentUpdateMessage({ document, bindings, comments, outlineNodes })
+            : toMobileCanvasInitMessage({
+                document,
+                theme: latestPropsRef.current.themePayload,
+                mode: latestPropsRef.current.mode,
+                bindings,
+                comments,
+                outlineNodes,
+              }),
+        );
+        return;
+      }
+      if (updateSig === lastUpdateSigRef.current) return;
+      if (isDirtyRef.current && document.contentMarkdown === lastCanvasMarkdownRef.current) return;
+      lastUpdateSigRef.current = updateSig;
+      lastCanvasMarkdownRef.current = document.contentMarkdown;
+      injectMessageNow(toMobileCanvasDocumentUpdateMessage({ document, bindings, comments, outlineNodes }));
+    }, [bindings, canvasReady, comments, document, injectMessageNow, outlineNodes, updateSig]);
+
+    useEffect(() => {
+      const sub = AppState.addEventListener("change", (nextState) => {
+        if ((nextState === "background" || nextState === "inactive") && isDirtyRef.current) {
+          void flushNow("appstate_background");
+          return;
+        }
+        // A background flush that never acked (frozen canvas JS thread) leaves the draft unsaved:
+        // retry once the JS thread resumes instead of silently dropping the user's edits.
+        if (nextState === "active" && isDirtyRef.current) {
+          void flushNow("appstate_resume_retry");
+        }
+      });
+      return () => {
+        sub.remove();
+        // Unmount destroys the WebView before any injected flush can run, so the ack-gated flush
+        // resolves as unacknowledged here and the crash-draft fallback persists the latest draft.
+        if (isDirtyRef.current) void flushNow("unmount");
+        flushLedger.settleAll(false);
+      };
+    }, [flushLedger, flushNow]);
+
+    const handleWebMessage = useCallback(
+      (event: WebViewMessageEvent): void => {
+        try {
+          dispatchMobileCanvasToHostMessage(event.nativeEvent.data, {
+            ...handlersRef.current,
+            onFlushAck: (ack) => {
+              flushLedger.acknowledge(ack.requestId);
+              handlersRef.current.onFlushAck?.(ack);
+            },
+            onRuntimeError: (runtimeError) => {
+              watchdogRef.current?.clear();
+              canvasReadyRef.current = false;
+              handshakeGateRef.current.reset();
+              flushLedger.settleAll(false);
+              setCanvasReady(false);
+              setInitState("error");
+              onLoadError?.(runtimeError.error);
+            },
+            onReady: (readyDocId) => {
+              watchdogRef.current?.clear();
+              canvasReadyRef.current = true;
+              setCanvasReady(true);
+              setInitState("ready");
+              handlersRef.current.onReady?.(readyDocId);
+              const snap = latestPropsRef.current;
+              // Depth-in-depth for DEF-01: a replayed `ready` inside one page/document cycle is
+              // absorbed here, so a duplicate handshake can never re-send `hello` + `init` and wipe
+              // the canvas's live dirty buffer. A real reload resets the gate in `onLoadStart`.
+              const plan = planCanvasHandshake({
+                gate: handshakeGateRef.current,
+                readyDocumentId: readyDocId,
+                sessionToken: bridgeSessionToken,
+                init: toMobileCanvasInitMessage({
+                  document: snap.document,
+                  theme: snap.themePayload,
+                  mode: snap.mode,
+                  bindings: snap.bindings,
+                  comments: snap.comments,
+                  outlineNodes: snap.outlineNodes,
+                }),
+                queued: pendingMessagesRef.current,
+              });
+              if (!plan.accept) return;
+              if (snap.activeOrigin) pool.markPrewarmed(snap.activeOrigin);
+              initializedDocIdRef.current = snap.document.id;
+              lastCanvasMarkdownRef.current = snap.document.contentMarkdown;
+              lastUpdateSigRef.current = buildUpdateSignature(snap);
+              pendingMessagesRef.current = [];
+              for (const message of [...plan.messages, ...plan.drained]) injectMessageNow(message);
+            },
+          });
+        } catch {
+          /* Malformed untrusted WebView payloads are dropped at the bridge boundary. */
+        }
+      },
+      [bridgeSessionToken, flushLedger, injectMessageNow, onLoadError, pool],
+    );
+
+    const canvasBg =
+      theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.canvas;
+
+    if (!entry.isReadyToMount || !entry.connectedBaseUrl || !entry.entryUri) {
+      return (
+        <View style={[styles.container, styles.center, { backgroundColor: canvasBg }]}>
+          <ActivityIndicator color={theme.colors.actionTint} />
+        </View>
+      );
+    }
+
+    const baseUrl = entry.connectedBaseUrl;
+    const canvasUri = appendMobileBridgeSessionToken(entry.entryUri, bridgeSessionToken);
+    return (
+      <View testID={testID} style={[styles.container, { backgroundColor: canvasBg }]}>
+        <WebView<object>
+          key={`${entry.activeOrigin ?? baseUrl}:${reloadAttempt}`}
+          ref={webViewRef}
+          source={{
+            uri: canvasUri,
+            ...(entry.authHeaders ? { headers: entry.authHeaders } : {}),
+          }}
+          originWhitelist={["*"]}
+          style={[styles.webView, { backgroundColor: canvasBg }]}
+          // Hardware layer keeps the WebView's GPU content cached as a HWUI texture layer so
+          // InkadeAndroidGlassTargetView hostNode replay never re-rasterizes Chromium tiles.
+          androidLayerType="hardware"
+          injectedJavaScriptBeforeContentLoaded={entry.bootstrapScript}
+          injectedJavaScriptBeforeContentLoadedForMainFrameOnly
+          javaScriptEnabled
+          domStorageEnabled
+          sharedCookiesEnabled
+          thirdPartyCookiesEnabled
+          allowsInlineMediaPlayback
+          nestedScrollEnabled
+          scrollEnabled
+          bounces={false}
+          overScrollMode="content"
+          hideKeyboardAccessoryView
+          keyboardDisplayRequiresUserAction={false}
+          setSupportMultipleWindows={false}
+          onShouldStartLoadWithRequest={(req) => {
+            const policy = classifyWebViewNavigation(req.url, baseUrl, {
+              bundledOrigin: entry.bundledOrigin,
+            });
+            if (policy === "allow_in_webview") return true;
+            if (policy === "open_external") {
+              const launchUrl = resolveMobileExternalLaunchUrl(req.url);
+              if (launchUrl !== null) {
+                void Linking.openURL(launchUrl).catch(() => {
+                  /* Unsupported external URL scheme on device */
+                });
+              }
+            }
+            return false;
+          }}
+          onLoadStart={() => {
+            // A loading page (reload / origin switch / crash recovery) starts a new handshake
+            // cycle: drop the ready claim and settle flushes the dead context can never ack.
+            canvasReadyRef.current = false;
+            handshakeGateRef.current.reset();
+            flushLedger.settleAll(false);
+            setCanvasReady(false);
+            setInitState("loading");
+          }}
+          onMessage={handleWebMessage}
+          onError={(evt) => {
+            if (!canvasReadyRef.current) setInitState("error");
+            onLoadError?.(evt.nativeEvent.description || t("mobile.offline.bannerOffline"));
+          }}
+          onHttpError={(evt) => {
+            if (!canvasReadyRef.current && evt.nativeEvent.statusCode >= 400) {
+              setInitState("error");
+              onLoadError?.(evt.nativeEvent.description || String(evt.nativeEvent.statusCode));
+            }
+          }}
+        />
+        {!canvasReady && initState === "loading" ? (
+          <View pointerEvents="none" style={[styles.loadingOverlay, { backgroundColor: canvasBg }]}>
+            <ActivityIndicator size="small" color={theme.colors.actionTint} />
+          </View>
+        ) : null}
+        {!canvasReady && (initState === "timeout" || initState === "error") ? (
+          <View
+            testID="editor-canvas-init-error"
+            style={[styles.initOverlay, { backgroundColor: canvasBg }]}
+          >
+            <Text style={[styles.initTitle, { color: theme.colors.foreground }]}>
+              {t(
+                initState === "timeout"
+                  ? "mobile.editor.initTimeoutTitle"
+                  : "mobile.editor.initFailedTitle",
+              )}
+            </Text>
+            <Text style={[styles.initDescription, { color: theme.colors.mutedForeground }]}>
+              {t(
+                initState === "timeout"
+                  ? "mobile.editor.initTimeoutDesc"
+                  : "mobile.editor.initFailedDesc",
+              )}
+            </Text>
+            <Pressable
+              testID="editor-canvas-retry"
+              accessibilityRole="button"
+              onPress={retryCanvasLoad}
+              style={({ pressed }) => [
+                styles.retryButton,
+                { backgroundColor: pressed ? theme.colors.actionTintSubtle : theme.colors.actionTint },
+              ]}
+            >
+              <Text style={[styles.retryLabel, { color: theme.colors.actionTintOnSolid }]}>
+                {t("mobile.editor.retryLoad")}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
+    );
+  },
+);
+
+const styles = StyleSheet.create({
+  container: { flex: 1, position: "relative" },
+  center: { alignItems: "center", justifyContent: "center" },
+  webView: { flex: 1 },
+  loadingOverlay: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  initOverlay: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 28,
+    gap: 10,
+  },
+  initTitle: {
+    fontSize: 16,
+    fontWeight: "600",
+    textAlign: "center",
+  },
+  initDescription: {
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: "center",
+  },
+  retryButton: {
+    marginTop: 6,
+    minHeight: 44,
+    paddingHorizontal: 18,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  retryLabel: {
+    fontSize: 14,
+    fontWeight: "600",
+  },
+});

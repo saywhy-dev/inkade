@@ -1,0 +1,305 @@
+/*
+ * Single Source of Truth for Inkade Surface Ladders & Brand Accents.
+ * Literal color values live ONLY in --inkade-surface-* and --inkade-accent-*;
+ * semantic tokens (--background, --primary, --ring, etc.) bind via var(--inkade-*).
+ */
+
+/* ==========================================================================
+   1. Canonical Surface Presets (Light, Dark, Dimmed, Warm Paper Sepia)
+   ========================================================================== */
+
+:root {
+  --inkade-surface-studio-ground: #f6f5f2;
+  --inkade-surface-sidebar: #f6f5f2;
+  --inkade-surface-background: #ffffff;
+  --inkade-surface-card: #faf9f6;
+  --inkade-surface-popover: #ffffff;
+  --inkade-surface-foreground: #171717;
+  --inkade-surface-muted-foreground: #666a71;
+  --inkade-surface-surface-active: rgba(0, 0, 0, 0.055);
+  --inkade-surface-accent: rgba(0, 0, 0, 0.042);
+  --inkade-surface-secondary: rgba(0, 0, 0, 0.045);
+  --inkade-surface-muted: rgba(0, 0, 0, 0.038);
+  --inkade-surface-border: rgba(0, 0, 0, 0.068);
+  --inkade-surface-border-overlay: rgba(0, 0, 0, 0.09);
+  --inkade-surface-border-focus: rgba(0, 0, 0, 0.48);
+  --inkade-surface-input: rgba(0, 0, 0, 0.11);
+  --inkade-surface-sidebar-accent: rgba(0, 0, 0, 0.045);
+  --inkade-surface-sidebar-border: rgba(0, 0, 0, 0.065);
+  --inkade-surface-code: #f8f8f9;
+  --inkade-surface-code-highlight: rgba(0, 0, 0, 0.045);
+
+  --paper-sepia: #fbf8f1;
+  --paper-sepia-foreground: #2b251e;
+  --paper-sepia-muted: #6e6254;
+  --paper-sepia-border: rgba(120, 96, 62, 0.14);
+  --paper-sepia-code: #f4efe4;
+}
+
+.dark {
+  --inkade-surface-studio-ground: #0a0b0c;
+  --inkade-surface-sidebar: #111214;
+  --inkade-surface-background: #141517;
+  --inkade-surface-card: #18191c;
+  --inkade-surface-popover: #1e2024;
+  --inkade-surface-foreground: #eeeeef;
+  --inkade-surface-muted-foreground: #9297a0;
+  --inkade-surface-surface-active: rgba(255, 255, 255, 0.08);
+  --inkade-surface-accent: rgba(255, 255, 255, 0.055);
+  --inkade-surface-secondary: rgba(255, 255, 255, 0.055);
+  --inkade-surface-muted: rgba(255, 255, 255, 0.045);
+  --inkade-surface-border: rgba(255, 255, 255, 0.075);
+  --inkade-surface-border-overlay: rgba(255, 255, 255, 0.11);
+  --inkade-surface-border-focus: rgba(255, 255, 255, 0.48);
+  --inkade-surface-input: rgba(255, 255, 255, 0.11);
+  --inkade-surface-sidebar-accent: rgba(255, 255, 255, 0.055);
+  --inkade-surface-sidebar-border: rgba(255, 255, 255, 0.068);
+  --inkade-surface-code: #111214;
+  --inkade-surface-code-highlight: rgba(255, 255, 255, 0.05);
+
+  --paper-sepia: #161411;
+  --paper-sepia-foreground: #e6dec8;
+  --paper-sepia-muted: #a99e86;
+  --paper-sepia-border: rgba(230, 222, 200, 0.11);
+  --paper-sepia-code: #1e1b16;
+}
+
+:root[data-surface="light-dimmed"]:not(.dark) {
+  --inkade-surface-studio-ground: #f4f3ef;
+  --inkade-surface-sidebar: #f4f3ef;
+  --inkade-surface-background: #fbfaf7;
+  --inkade-surface-foreground: #1c1b18;
+  --inkade-surface-muted-foreground: #635f56;
+  --inkade-surface-card: #f7f5f0;
+  --inkade-surface-popover: #ffffff;
+  --inkade-surface-code: #f5f3ed;
+  --inkade-surface-border: rgba(45, 40, 30, 0.08);
+  --inkade-surface-border-overlay: rgba(45, 40, 30, 0.10);
+  --inkade-surface-sidebar-border: rgba(45, 40, 30, 0.075);
+  --inkade-surface-input: rgba(45, 40, 30, 0.12);
+}
+
+.dark[data-surface="dark-dimmed"] {
+  --inkade-surface-studio-ground: #141518;
+  --inkade-surface-background: #191b1f;
+  --inkade-surface-sidebar: #141518;
+  --inkade-surface-foreground: #eeeeef;
+  --inkade-surface-muted-foreground: #969ca6;
+  --inkade-surface-card: #1f2126;
+  --inkade-surface-popover: #25282e;
+  --inkade-surface-code: #15171b;
+  --inkade-surface-border: rgba(255, 255, 255, 0.085);
+  --inkade-surface-border-overlay: rgba(255, 255, 255, 0.12);
+  --inkade-surface-sidebar-border: rgba(255, 255, 255, 0.075);
+  --inkade-surface-input: rgba(255, 255, 255, 0.12);
+}
+
+:root[data-paper="sepia"]:not(.dark) {
+  --inkade-surface-studio-ground: #f1eadc;
+  --inkade-surface-sidebar: #f3ecdf;
+  --inkade-surface-background: var(--paper-sepia);
+  --inkade-surface-foreground: var(--paper-sepia-foreground);
+  --inkade-surface-muted-foreground: var(--paper-sepia-muted);
+  --inkade-surface-card: #fdfaf3;
+  --inkade-surface-popover: #fefcf7;
+  --inkade-surface-secondary: #f2ead9;
+  --inkade-surface-muted: #efe7d6;
+  --inkade-surface-accent: #ece2ce;
+  --inkade-surface-border: var(--paper-sepia-border);
+  --inkade-surface-border-overlay: rgba(120, 96, 62, 0.2);
+  --inkade-surface-input: rgba(120, 96, 62, 0.16);
+  --inkade-surface-sidebar-accent: #eae0cc;
+  --inkade-surface-sidebar-border: rgba(120, 96, 62, 0.12);
+  --inkade-surface-code: var(--paper-sepia-code);
+  --inkade-surface-code-highlight: rgba(120, 96, 62, 0.08);
+}
+
+.dark[data-paper="sepia"] {
+  --inkade-surface-studio-ground: #100e0c;
+  --inkade-surface-sidebar: #13110e;
+  --inkade-surface-background: var(--paper-sepia);
+  --inkade-surface-foreground: var(--paper-sepia-foreground);
+  --inkade-surface-muted-foreground: var(--paper-sepia-muted);
+  --inkade-surface-card: #1b1814;
+  --inkade-surface-popover: #221e19;
+  --inkade-surface-secondary: #201c16;
+  --inkade-surface-muted: #211d17;
+  --inkade-surface-accent: #28231c;
+  --inkade-surface-border: var(--paper-sepia-border);
+  --inkade-surface-border-overlay: rgba(230, 222, 200, 0.16);
+  --inkade-surface-input: rgba(230, 222, 200, 0.14);
+  --inkade-surface-sidebar-accent: #242019;
+  --inkade-surface-sidebar-border: rgba(230, 222, 200, 0.1);
+  --inkade-surface-code: var(--paper-sepia-code);
+  --inkade-surface-code-highlight: rgba(230, 222, 200, 0.08);
+}
+
+/* Bind semantic surface tokens once from the single --inkade-surface-* source. */
+:root,
+.dark,
+:root[data-surface],
+:root[data-paper="sepia"] {
+  --studio-ground: var(--inkade-surface-studio-ground);
+  --sidebar: var(--inkade-surface-sidebar);
+  --background: var(--inkade-surface-background);
+  --card: var(--inkade-surface-card);
+  --card-foreground: var(--foreground);
+  --popover: var(--inkade-surface-popover);
+  --popover-foreground: var(--foreground);
+  --foreground: var(--inkade-surface-foreground);
+  --muted-foreground: var(--inkade-surface-muted-foreground);
+  --surface-active: var(--inkade-surface-surface-active);
+  --accent: var(--inkade-surface-accent);
+  --accent-foreground: var(--foreground);
+  --secondary: var(--inkade-surface-secondary);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--inkade-surface-muted);
+  --border: var(--inkade-surface-border);
+  --border-overlay: var(--inkade-surface-border-overlay);
+  --border-focus: var(--inkade-surface-border-focus);
+  --input: var(--inkade-surface-input);
+  --sidebar-accent: var(--inkade-surface-sidebar-accent);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--inkade-surface-sidebar-border);
+  --sidebar-foreground: color-mix(in srgb, var(--foreground) 72%, var(--sidebar));
+  --code: var(--inkade-surface-code);
+  --code-foreground: var(--foreground);
+  --code-highlight: var(--inkade-surface-code-highlight);
+}
+
+:root[data-shell="inset"] body {
+  background-color: var(--studio-ground, var(--sidebar));
+}
+
+/* ==========================================================================
+   2. Canonical Brand Accent Presets (Default, Indigo, Sage, Terracotta, Mono)
+   ========================================================================== */
+
+:root {
+  --inkade-accent-primary: #171717;
+  --inkade-accent-primary-foreground: #ffffff;
+  --inkade-accent-brand-subtle: rgba(0, 0, 0, 0.055);
+  --inkade-accent-brand-subtle-foreground: #171717;
+  --inkade-accent-ring: color-mix(in srgb, var(--inkade-accent-primary) 45%, transparent);
+}
+
+.dark {
+  --inkade-accent-primary: #ededee;
+  --inkade-accent-primary-foreground: #0f1011;
+  --inkade-accent-brand-subtle: rgba(255, 255, 255, 0.08);
+  --inkade-accent-brand-subtle-foreground: #f4f4f5;
+  --inkade-accent-ring: color-mix(in srgb, var(--inkade-accent-primary) 48%, transparent);
+}
+
+:root[data-accent="indigo"],
+[data-accent="indigo"] {
+  --inkade-accent-primary: #4f46e5;
+  --inkade-accent-primary-foreground: #ffffff;
+  --inkade-accent-brand-subtle: rgba(79, 70, 229, 0.1);
+  --inkade-accent-brand-subtle-foreground: #4338ca;
+  --inkade-accent-ring: color-mix(in srgb, var(--inkade-accent-primary) 55%, transparent);
+}
+
+.dark[data-accent="indigo"],
+.dark [data-accent="indigo"] {
+  --inkade-accent-primary: #818cf8;
+  --inkade-accent-primary-foreground: #0e1015;
+  --inkade-accent-brand-subtle: rgba(129, 140, 248, 0.14);
+  --inkade-accent-brand-subtle-foreground: #a5b4fc;
+}
+
+:root[data-accent="sage"],
+[data-accent="sage"] {
+  --inkade-accent-primary: #15803d;
+  --inkade-accent-primary-foreground: #ffffff;
+  --inkade-accent-brand-subtle: rgba(21, 128, 61, 0.1);
+  --inkade-accent-brand-subtle-foreground: #166534;
+  --inkade-accent-ring: color-mix(in srgb, var(--inkade-accent-primary) 55%, transparent);
+}
+
+.dark[data-accent="sage"],
+.dark [data-accent="sage"] {
+  --inkade-accent-primary: #4ade80;
+  --inkade-accent-primary-foreground: #0e1015;
+  --inkade-accent-brand-subtle: rgba(74, 222, 128, 0.14);
+  --inkade-accent-brand-subtle-foreground: #86efac;
+}
+
+:root[data-accent="terracotta"],
+[data-accent="terracotta"] {
+  --inkade-accent-primary: #c2410c;
+  --inkade-accent-primary-foreground: #ffffff;
+  --inkade-accent-brand-subtle: rgba(194, 65, 12, 0.1);
+  --inkade-accent-brand-subtle-foreground: #9a3412;
+  --inkade-accent-ring: color-mix(in srgb, var(--inkade-accent-primary) 55%, transparent);
+}
+
+.dark[data-accent="terracotta"],
+.dark [data-accent="terracotta"] {
+  --inkade-accent-primary: #fb923c;
+  --inkade-accent-primary-foreground: #0e1015;
+  --inkade-accent-brand-subtle: rgba(251, 146, 60, 0.14);
+  --inkade-accent-brand-subtle-foreground: #fdba74;
+}
+
+:root[data-accent="mono"],
+[data-accent="mono"] {
+  --inkade-accent-primary: var(--color-neutral-800);
+  --inkade-accent-primary-foreground: var(--color-neutral-50);
+  --inkade-accent-brand-subtle: rgba(0, 0, 0, 0.06);
+  --inkade-accent-brand-subtle-foreground: var(--color-neutral-800);
+  --inkade-accent-ring: var(--color-neutral-400);
+}
+
+.dark[data-accent="mono"],
+.dark [data-accent="mono"] {
+  --inkade-accent-primary: var(--color-neutral-100);
+  --inkade-accent-primary-foreground: var(--color-neutral-900);
+  --inkade-accent-brand-subtle: rgba(255, 255, 255, 0.09);
+  --inkade-accent-brand-subtle-foreground: var(--color-neutral-100);
+  --inkade-accent-ring: var(--color-neutral-500);
+}
+
+/* Bind semantic accent tokens once from the single --inkade-accent-* source. */
+:root,
+.dark,
+:root[data-accent],
+[data-accent] {
+  --primary: var(--inkade-accent-primary);
+  --primary-foreground: var(--inkade-accent-primary-foreground);
+  --brand-subtle: var(--inkade-accent-brand-subtle);
+  --brand-subtle-foreground: var(--inkade-accent-brand-subtle-foreground);
+  --ring: var(--inkade-accent-ring);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-ring: var(--ring);
+}
+
+/* Settings appearance: surface preview scopes (isolated thumbnail swatches). */
+[data-surface-preview="light"]:not(.dark) {
+  --background: #ffffff;
+  --card: #ffffff;
+  --foreground: #171717;
+  --border: rgba(0, 0, 0, 0.14);
+}
+
+[data-surface-preview="light-dimmed"]:not(.dark) {
+  --background: #fbfaf7;
+  --card: #f7f5f0;
+  --foreground: #1c1b18;
+  --border: rgba(45, 40, 30, 0.1);
+}
+
+[data-surface-preview="dark"].dark {
+  --background: #141517;
+  --card: #18191c;
+  --foreground: #eeeeef;
+  --border: rgba(255, 255, 255, 0.14);
+}
+
+[data-surface-preview="dark-dimmed"].dark {
+  --background: #191b1f;
+  --card: #1f2126;
+  --foreground: #eeeeef;
+  --border: rgba(255, 255, 255, 0.12);
+}

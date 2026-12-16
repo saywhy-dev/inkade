@@ -1,0 +1,705 @@
+import { basename, extname } from "node:path";
+import {
+  InkadeError,
+  asDocumentId,
+  asOutlineNodeId,
+  parseDocumentOnceCached,
+  serializeMarkdownWithFrontmatter,
+  type ContentTrustTier,
+  type DocumentId,
+  type DocumentRecord,
+  type DocumentSummary,
+  type OutlineBatchOperation,
+  type ParsedMarkdownDocument,
+  type Space,
+  type SpaceId,
+  type ApiTokenId,
+  type UserId,
+} from "@inkade/core";
+import type { InkadeDbKernel } from "@inkade/db";
+import type { CommandCommitContext } from "../../../application/command-contract.ts";
+import {
+  prepareInlineBlobRefs,
+  reconcileInlineBlobRefsInTx,
+  type PreparedInlineBlobRefs,
+} from "../../inline-blob-refs.ts";
+import { defineCommand } from "../../../application/command-contract.ts";
+import type { ExecutionContext } from "../../../application/execution-context.ts";
+import type { PostCommitQueue } from "../../../application/post-commit.ts";
+import {
+  assertOutlineInlineTagsForWrite,
+  prepareDocumentCreateWrite,
+  prepareDocumentUpdateWrite,
+  type PreparedDocumentUpdate,
+} from "../../../application/pre-write-guards.ts";
+import { buildImportedOutlineCreateOps } from "../../../lib/outline-markdown.ts";
+import type { Principal } from "../../../types.ts";
+import { findExistingMatch, type FingerprintMatcher } from "../matching.ts";
+import type { ImportedDocument, ParsedImportDocCandidate } from "../types.ts";
+import type { ImportCommitContext } from "./context.ts";
+
+/**
+ * Plan-time stand-in for the document id. `buildImportedOutlineCreateOps` stamps an id onto every
+ * op it emits, but for a fresh document that id only exists once `commit` has inserted the row, so
+ * the plan is built against this placeholder and `materializeImportedOutline` always writes the id
+ * the commit actually created.
+ */
+const OUTLINE_PLAN_DOCUMENT_ID = asDocumentId("doc_import_outline_plan");
+
+function isImportedIsoTimestamp(value: string | undefined): value is string {
+  if (!value) return false;
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(value) &&
+    Number.isFinite(Date.parse(value));
+}
+
+export type ImportedOutlineCreateOp = Extract<
+  OutlineBatchOperation,
+  { readonly op: "create" }
+>;
+
+/** One document write, with its target Space already resolved (folder Spaces are pre-warmed). */
+export interface ImportDocumentWriteInput {
+  readonly candidate: ParsedImportDocCandidate;
+  /** Body whose attachment references already point at the uploaded download URLs. */
+  readonly markdownBody: string;
+  readonly targetSpaceId: SpaceId;
+}
+
+interface ImportDocumentSkipPlan {
+  readonly action: "skip";
+  readonly existing: DocumentSummary;
+}
+
+interface ImportDocumentCreatePlan {
+  readonly action: "create";
+  /** Dedupe match from `prepare`, only used by the `rename` policy's title suffix. */
+  readonly matched: DocumentSummary | null;
+  readonly markdown: string;
+  readonly properties: Record<string, unknown> | undefined;
+  readonly trustTier: ContentTrustTier;
+  /** The exact bytes `commit` persists, parsed once here. */
+  readonly parsedDocument: ParsedMarkdownDocument;
+  readonly outline: readonly ImportedOutlineCreateOp[];
+  readonly inlineRefs: PreparedInlineBlobRefs;
+}
+
+interface ImportDocumentOverwritePlan {
+  readonly action: "overwrite";
+  readonly existing: DocumentRecord;
+  readonly markdown: string;
+  readonly tags: readonly string[];
+  readonly update: PreparedDocumentUpdate;
+  readonly outline: readonly ImportedOutlineCreateOp[];
+  readonly inlineRefs: PreparedInlineBlobRefs;
+}
+
+export type ImportDocumentWritePlan =
+  | ImportDocumentSkipPlan
+  | ImportDocumentCreatePlan
+  | ImportDocumentOverwritePlan;
+
+export interface ImportDocumentWriteOutcome {
+  readonly action: "created" | "updated" | "skipped";
+  readonly documentId: DocumentId | null;
+}
+
+/**
+ * Run-level ledger of documents whose chunk actually committed. Entries are queued on the chunk's
+ * post-commit queue, which only merges into the import queue after that chunk's transaction
+ * commits — so a rolled-back chunk can never inflate the count and the failure path never mistakes
+ * a referenced blob for an orphan.
+ */
+export interface ImportCommitProgress {
+  committedDocumentCount: number;
+}
+
+/** Everything the two passes accumulate for one import run; only `commit` may mutate it. */
+export interface ImportDocumentWriteState {
+  readonly createdDocumentIds: DocumentId[];
+  readonly updatedDocumentIds: DocumentId[];
+  readonly importedDocMap: Map<DocumentId, ImportedDocument>;
+  readonly matchFingerprint: FingerprintMatcher;
+  readonly progress: ImportCommitProgress;
+  skippedCount: number;
+}
+
+/**
+ * Plans every outline node a document body would materialize. Line-based outline parsing is the
+ * canonical outline reader, so the plan (and therefore the inline `#tag` guard) sees exactly the
+ * rows `commit` persists — including notes and bodies the Markdown AST reads as headings or code.
+ */
+export function planImportedOutline(
+  markdown: string,
+  actorType: "human" | "agent",
+  actorId: UserId | ApiTokenId,
+): readonly ImportedOutlineCreateOp[] {
+  return buildImportedOutlineCreateOps(
+    OUTLINE_PLAN_DOCUMENT_ID,
+    markdown,
+    actorType,
+    actorId,
+  ).filter((op): op is ImportedOutlineCreateOp => op.op === "create");
+}
+
+/**
+ * Unified inline `#tag` guard for every outline node row an import would persist. Each node is
+ * checked on its own `contentMarkdown` + `noteMarkdown` pair, exactly like
+ * `syncOutlineNodeContentEffectsSync` joins them: joining the whole document into one Markdown
+ * string would let a fenced block turn the nodes it contains back into `code`, hiding a `#tag`
+ * that is stored verbatim in `outline_nodes`.
+ */
+export function assertPlannedOutlineInlineTags(
+  ctx: { readonly allSpaces: readonly Space[] },
+  principal: Principal,
+  ops: readonly ImportedOutlineCreateOp[],
+  doc: Pick<DocumentRecord, "spaceId" | "tags" | "trustTier">,
+): void {
+  for (const op of ops) {
+    assertOutlineInlineTagsForWrite(principal, "write", doc, ctx.allSpaces, [
+      op.contentMarkdown,
+      op.noteMarkdown,
+    ]);
+  }
+}
+
+/**
+ * Pass 1 of the commit: one chunked, audited command per imported document. `prepare` settles the
+ * whole write contract lock-free (dedupe match, single Markdown parse, outline inline `#tag` guard)
+ * and `commit` only inserts rows for the branch it picked.
+ */
+export function importDocumentWriteCommand(
+  ctx: ImportCommitContext,
+  state: ImportDocumentWriteState,
+) {
+  return defineCommand<ImportDocumentWriteInput, ImportDocumentWritePlan, ImportDocumentWriteOutcome>({
+    kind: "import.document.write",
+    mutating: true,
+    mutatesSync: (_input, _plan, outcome) => outcome.action !== "skipped",
+    pokeReason: "import.committed",
+    prepare: ({ kernel, principal, input }) =>
+      planImportDocumentWrite(ctx, kernel, principal, input, state),
+    commit: (commitCtx) => commitImportDocumentWrite(ctx, state, commitCtx),
+  });
+}
+
+async function planImportDocumentWrite(
+  ctx: ImportCommitContext,
+  kernel: InkadeDbKernel,
+  principal: Principal,
+  input: ImportDocumentWriteInput,
+  state: ImportDocumentWriteState,
+): Promise<ImportDocumentWritePlan> {
+  const candidate = input.candidate;
+  const matched = await findExistingMatch(
+    candidate,
+    ctx.existingDocs,
+    input.targetSpaceId,
+    state.matchFingerprint,
+    ctx.matchScope,
+  );
+  if (matched !== null && ctx.policy === "skip") {
+    return { action: "skip", existing: matched };
+  }
+  const outline =
+    candidate.kind === "outline"
+      ? planImportedOutline(input.markdownBody, outlineActorType(principal), principal.actorId)
+      : [];
+  if (matched !== null && ctx.policy === "overwrite") {
+    return planImportOverwrite(ctx, kernel, principal, input, matched, outline);
+  }
+  return planImportCreate(ctx, kernel, principal, input, matched, outline);
+}
+
+async function planImportCreate(
+  ctx: ImportCommitContext,
+  kernel: InkadeDbKernel,
+  principal: Principal,
+  input: ImportDocumentWriteInput,
+  matched: DocumentSummary | null,
+  outline: readonly ImportedOutlineCreateOp[],
+): Promise<ImportDocumentCreatePlan> {
+  const candidate = input.candidate;
+  const guarded = await prepareDocumentCreateWrite(kernel, principal, {
+    spaceId: input.targetSpaceId,
+    kind: candidate.kind,
+    tags: candidate.tags,
+    contentMarkdown: input.markdownBody,
+    properties: candidate.properties,
+    sourceUrl: candidate.sourceUrl,
+    sourceMeta: candidate.sourceMeta,
+    allSpaces: ctx.allSpaces,
+  });
+  assertOutlineTags(ctx, principal, outline, {
+    spaceId: input.targetSpaceId,
+    tags: [...candidate.tags],
+    trustTier: guarded.trustTier,
+  });
+  const properties = nonEmptyProperties(guarded.properties);
+  const markdown =
+    properties === undefined
+      ? input.markdownBody
+      : serializeMarkdownWithFrontmatter({
+          bodyMarkdown: input.markdownBody,
+          frontmatter: properties,
+        });
+  // Lock-free pre-authorization of every `att_*` in the imported Markdown.
+  const inlineRefs = await prepareInlineBlobRefs(
+    kernel,
+    principal,
+    [markdown],
+    ctx.allSpaces,
+  );
+  return {
+    action: "create",
+    matched,
+    markdown,
+    properties,
+    trustTier: guarded.trustTier,
+    parsedDocument:
+      markdown === input.markdownBody
+        ? guarded.parsedDocument
+        : parseDocumentOnceCached(markdown),
+    outline,
+    inlineRefs,
+  };
+}
+
+async function planImportOverwrite(
+  ctx: ImportCommitContext,
+  kernel: InkadeDbKernel,
+  principal: Principal,
+  input: ImportDocumentWriteInput,
+  matched: DocumentSummary,
+  outline: readonly ImportedOutlineCreateOp[],
+): Promise<ImportDocumentOverwritePlan> {
+  const existing = await kernel.proseTree.getDocumentById(principal.workspaceId, matched.id);
+  if (existing === null) {
+    throw new InkadeError("NOT_FOUND", `Document "${matched.id}" not found`);
+  }
+  const write = await planImportOverwriteWrite({
+    allSpaces: ctx.allSpaces,
+    kernel,
+    principal,
+    existing,
+    candidate: input.candidate,
+    markdownBody: input.markdownBody,
+    outline,
+  });
+  // Lock-free pre-authorization of every `att_*`, including retiring removed refs from `existing`.
+  const inlineRefs = await prepareInlineBlobRefs(
+    kernel,
+    principal,
+    [write.markdown],
+    ctx.allSpaces,
+    [],
+    [existing.contentMarkdown],
+  );
+  return { action: "overwrite", ...write, outline, inlineRefs };
+}
+
+/** The overwrite branch's full write contract, shared by commit planning and the pre-flight pass. */
+export interface ImportOverwriteWritePlan {
+  readonly existing: DocumentRecord;
+  readonly markdown: string;
+  readonly tags: readonly string[];
+  readonly update: PreparedDocumentUpdate;
+}
+
+/**
+ * Settles everything an `overwrite` persists against the *existing* document's space, tags, and
+ * trust tier. `scope-preflight.ts` runs it before chunk 1 so an unauthorized overwrite cannot land
+ * after earlier chunks already committed.
+ */
+export async function planImportOverwriteWrite(input: {
+  readonly allSpaces: readonly Space[];
+  readonly kernel: InkadeDbKernel;
+  readonly principal: Principal;
+  readonly existing: DocumentRecord;
+  readonly candidate: ParsedImportDocCandidate;
+  readonly markdownBody: string;
+  readonly outline: readonly ImportedOutlineCreateOp[];
+}): Promise<ImportOverwriteWritePlan> {
+  const { allSpaces, kernel, principal, existing, candidate, markdownBody, outline } = input;
+  const hasProperties = Object.keys(candidate.properties).length > 0;
+  const markdown = hasProperties
+    ? serializeMarkdownWithFrontmatter({
+        bodyMarkdown: markdownBody,
+        frontmatter: candidate.properties,
+        existingMarkdown: existing.contentMarkdown,
+      })
+    : markdownBody;
+  // Ordered first: an outline whose node Markdown carries a disallowed `#tag` must fail closed as
+  // FORBIDDEN, not as the generic "outline bodies are node-mutated" validation error.
+  assertOutlineTags({ allSpaces }, principal, outline, {
+    spaceId: existing.spaceId,
+    tags: existing.tags,
+    trustTier: existing.trustTier,
+  });
+  const tags = [...new Set([...existing.tags, ...candidate.tags])];
+  const update = await prepareDocumentUpdateWrite(
+    kernel,
+    principal,
+    existing,
+    {
+      contentMarkdown: markdown,
+      tags,
+      properties: { ...(existing.properties ?? {}), ...candidate.properties },
+      ...(candidate.sourceUrl ? { sourceUrl: candidate.sourceUrl } : {}),
+    },
+    allSpaces,
+  );
+  return { existing, markdown, tags, update };
+}
+
+function assertOutlineTags(
+  ctx: { readonly allSpaces: readonly Space[] },
+  principal: Principal,
+  outline: readonly ImportedOutlineCreateOp[],
+  doc: Pick<DocumentRecord, "spaceId" | "tags" | "trustTier">,
+): void {
+  if (outline.length === 0) return;
+  assertPlannedOutlineInlineTags(ctx, principal, outline, doc);
+}
+
+async function commitImportDocumentWrite(
+  ctx: ImportCommitContext,
+  state: ImportDocumentWriteState,
+  commitCtx: CommandCommitContext<ImportDocumentWriteInput, ImportDocumentWritePlan>,
+): Promise<ImportDocumentWriteOutcome> {
+  const { input, prepared } = commitCtx;
+  if (prepared.action === "skip") {
+    state.skippedCount += 1;
+    ctx.titleByLookupKey.set(input.candidate.title.toLowerCase(), prepared.existing.title);
+    ctx.titleByLookupKey.set(input.candidate.sourcePath.toLowerCase(), prepared.existing.title);
+    markAuditRecorded(commitCtx.execCtx);
+    return { action: "skipped", documentId: null };
+  }
+  if (prepared.action === "overwrite") {
+    return commitOverwrite(ctx, state, commitCtx, prepared);
+  }
+  return commitCreate(ctx, state, commitCtx, prepared);
+}
+
+async function commitOverwrite(
+  ctx: ImportCommitContext,
+  state: ImportDocumentWriteState,
+  commitCtx: CommandCommitContext<ImportDocumentWriteInput, ImportDocumentWritePlan>,
+  prepared: ImportDocumentOverwritePlan,
+): Promise<ImportDocumentWriteOutcome> {
+  const { kernel, principal, input, execCtx, postCommit } = commitCtx;
+  const preRev = await kernel.proseTree.getLatestRevision(prepared.existing.id);
+  const updated = await kernel.proseTree.updateDocument(
+    principal.workspaceId,
+    prepared.existing.id,
+    {
+      contentMarkdown: prepared.markdown,
+      tags: [...prepared.tags],
+      ...(prepared.update.properties !== undefined
+        ? { properties: prepared.update.properties }
+        : {}),
+      ...(input.candidate.sourceUrl ? { sourceUrl: input.candidate.sourceUrl } : {}),
+      ...(input.candidate.icon ? { icon: input.candidate.icon } : {}),
+      ...(input.candidate.docStatus ? { docStatus: input.candidate.docStatus } : {}),
+      ...(input.candidate.slug ? { slug: input.candidate.slug } : {}),
+      ...(input.candidate.dailyDate ? { dailyDate: input.candidate.dailyDate } : {}),
+      changeSummary: `Imported overwrite (${ctx.format})`,
+    },
+    {
+      actorType: principal.actorType,
+      actorId: principal.actorId,
+      trustTier: prepared.update.trustTier,
+      batchId: ctx.batchId,
+      executionMode: "autonomous",
+      ...(prepared.update.parsedDocument !== undefined
+        ? { parsedDocument: prepared.update.parsedDocument }
+        : {}),
+    },
+  );
+  await reconcileInlineBlobRefsInTx(kernel, {
+    workspaceId: principal.workspaceId,
+    objectType: "document",
+    objectId: updated.id,
+    prepared: prepared.inlineRefs,
+    spaceId: updated.spaceId,
+  });
+  if (isImportedIsoTimestamp(input.candidate.updatedAt)) {
+    await kernel.proseTree.restoreDocumentUpdatedAt(
+      principal.workspaceId,
+      updated.id,
+      input.candidate.updatedAt,
+    );
+  }
+  const postRev = await kernel.proseTree.getLatestRevision(updated.id);
+  await ctx.deps.auditService.recordPrincipalEvent(
+    principal,
+    {
+      transport: ctx.transport,
+      action: "import.document.update",
+      resource: `document:${updated.id}`,
+      spaceId: updated.spaceId,
+      documentId: updated.id,
+      decision: "allowed",
+      beforeRevisionId: preRev?.id ?? null,
+      afterRevisionId: postRev?.id ?? null,
+      summary: `Imported overwrite "${updated.title}" (${ctx.format})`,
+      reversible: Boolean(preRev),
+      batchId: ctx.batchId,
+      executionMode: "autonomous",
+    },
+    execCtx,
+  );
+  markAuditRecorded(execCtx);
+  state.updatedDocumentIds.push(updated.id);
+  state.importedDocMap.set(updated.id, { doc: updated, candidate: input.candidate });
+  postCommit.enqueueDocumentIndex(principal.workspaceId, updated.id);
+  if (prepared.outline.length > 0) {
+    await replaceImportedOutline(ctx, updated.id, prepared.outline, input.candidate);
+  }
+  registerTitlesForLookup(ctx, input.candidate, updated.title, false);
+  recordCommittedDocument(postCommit, state.progress);
+  return { action: "updated", documentId: updated.id };
+}
+
+async function commitCreate(
+  ctx: ImportCommitContext,
+  state: ImportDocumentWriteState,
+  commitCtx: CommandCommitContext<ImportDocumentWriteInput, ImportDocumentWritePlan>,
+  prepared: ImportDocumentCreatePlan,
+): Promise<ImportDocumentWriteOutcome> {
+  const { kernel, principal, input, execCtx, postCommit } = commitCtx;
+  const candidate = input.candidate;
+  const dailyDateAvailable = candidate.dailyDate
+    ? (await kernel.proseTree.findActiveDailyDocumentId(
+        principal.workspaceId,
+        candidate.dailyDate,
+      )) === null
+    : false;
+  const created = await kernel.proseTree.createDocument(
+    principal.workspaceId,
+    {
+      spaceId: input.targetSpaceId,
+      kind: candidate.kind,
+      title: resolveCreateTitle(ctx, candidate, prepared.matched),
+      ...(candidate.icon ? { icon: candidate.icon } : {}),
+      ...(candidate.docStatus ? { docStatus: candidate.docStatus } : {}),
+      ...(candidate.slug ? { slug: candidate.slug } : {}),
+      ...(dailyDateAvailable && candidate.dailyDate
+        ? { dailyDate: candidate.dailyDate }
+        : {}),
+      contentMarkdown: prepared.markdown,
+      tags: [...candidate.tags],
+      ...(prepared.properties !== undefined ? { properties: prepared.properties } : {}),
+      ...(candidate.sourceUrl ? { sourceUrl: candidate.sourceUrl } : {}),
+      ...(candidate.sourceMeta ? { sourceMeta: candidate.sourceMeta } : {}),
+    },
+    {
+      actorType: principal.actorType,
+      actorId: principal.actorId,
+      visibility: "user",
+      trustTier: prepared.trustTier,
+      batchId: ctx.batchId,
+      executionMode: "autonomous",
+      changeSummary: `Imported (${ctx.format})`,
+      parsedDocument: prepared.parsedDocument,
+    },
+  );
+  await reconcileInlineBlobRefsInTx(kernel, {
+    workspaceId: principal.workspaceId,
+    objectType: "document",
+    objectId: created.id,
+    prepared: prepared.inlineRefs,
+    spaceId: created.spaceId,
+  });
+  if (isImportedIsoTimestamp(candidate.createdAt)) {
+    await kernel.proseTree.restoreDocumentCreatedAt(
+      principal.workspaceId,
+      created.id,
+      candidate.createdAt,
+    );
+  }
+  if (isImportedIsoTimestamp(candidate.updatedAt)) {
+    await kernel.proseTree.restoreDocumentUpdatedAt(
+      principal.workspaceId,
+      created.id,
+      candidate.updatedAt,
+    );
+  }
+  if (prepared.outline.length > 0) {
+    await materializeImportedOutline(ctx, created.id, prepared.outline, candidate);
+  }
+  const afterRev = await kernel.proseTree.getRevision(created.id, created.version);
+  await ctx.deps.auditService.recordPrincipalEvent(
+    principal,
+    {
+      transport: ctx.transport,
+      action: "import.document.create",
+      resource: `document:${created.id}`,
+      spaceId: created.spaceId,
+      documentId: created.id,
+      decision: "allowed",
+      beforeRevisionId: null,
+      afterRevisionId: afterRev?.id ?? null,
+      summary: `Imported "${created.title}" (${ctx.format})`,
+      reversible: true,
+      batchId: ctx.batchId,
+      executionMode: "autonomous",
+    },
+    execCtx,
+  );
+  markAuditRecorded(execCtx);
+  state.createdDocumentIds.push(created.id);
+  state.importedDocMap.set(created.id, { doc: created, candidate });
+  ctx.existingDocs.push(created);
+  postCommit.enqueueDocumentIndex(principal.workspaceId, created.id);
+  registerTitlesForLookup(ctx, candidate, created.title, true);
+  recordCommittedDocument(postCommit, state.progress);
+  return { action: "created", documentId: created.id };
+}
+
+/**
+ * Counts one document only once its chunk is durable: the chunk queue merges into the import queue
+ * after the chunk transaction commits, so a rolled-back chunk never counts. The failure path reads
+ * this ledger to decide whether uploaded blobs may already be referenced by committed documents.
+ */
+function recordCommittedDocument(
+  postCommit: PostCommitQueue,
+  progress: ImportCommitProgress,
+): void {
+  postCommit.enqueueCleanup("import.commit-progress", () => {
+    progress.committedDocumentCount += 1;
+  });
+}
+
+/**
+ * The branch above recorded its own batch-scoped audit row (or persisted nothing), so the pipeline
+ * must not add a generic `import.document.write` entry on top of it.
+ */
+function markAuditRecorded(execCtx: ExecutionContext): void {
+  if (execCtx.auditSink !== undefined) execCtx.auditSink.recorded = true;
+}
+
+function nonEmptyProperties(
+  properties: Record<string, unknown> | null | undefined,
+): Record<string, unknown> | undefined {
+  if (properties === undefined || properties === null) return undefined;
+  return Object.keys(properties).length > 0 ? properties : undefined;
+}
+
+function outlineActorType(principal: Principal): "human" | "agent" {
+  return principal.actorType === "agent" ? "agent" : "human";
+}
+
+/** Rebuilds an overwritten outline: retire the live nodes, then materialize the imported tree. */
+async function replaceImportedOutline(
+  ctx: ImportCommitContext,
+  documentId: DocumentId,
+  ops: readonly ImportedOutlineCreateOp[],
+  candidate: ParsedImportDocCandidate,
+): Promise<void> {
+  const existingNodes = await ctx.deps.kernel.proseTree.listOutlineNodes(documentId);
+  for (const node of existingNodes) {
+    await ctx.deps.kernel.proseTree.softDeleteOutlineNode(
+      ctx.principal.workspaceId,
+      documentId,
+      node.id,
+      {
+        actorType: ctx.principal.actorType,
+        actorId: ctx.principal.actorId,
+        batchId: ctx.batchId,
+        executionMode: "autonomous",
+      },
+    );
+  }
+  await materializeImportedOutline(ctx, documentId, ops, candidate);
+}
+
+/** Rebuilds outline nodes from the planned ops while preserving hierarchy and task metadata. */
+async function materializeImportedOutline(
+  ctx: ImportCommitContext,
+  documentId: DocumentId,
+  ops: readonly ImportedOutlineCreateOp[],
+  candidate: ParsedImportDocCandidate,
+): Promise<void> {
+  const actorType = outlineActorType(ctx.principal);
+  const realIdByTempId = new Map<string, string>();
+  for (let opIndex = 0; opIndex < ops.length; opIndex += 1) {
+    const op = ops[opIndex];
+    if (!op) continue;
+    const parentNodeId = resolveOutlineRef(realIdByTempId, op.parentNodeId ?? null);
+    const afterNodeId = resolveOutlineRef(realIdByTempId, op.afterNodeId ?? null);
+    const node = await ctx.deps.kernel.proseTree.createOutlineNode(
+      ctx.principal.workspaceId,
+      {
+        documentId,
+        parentNodeId: parentNodeId ? asOutlineNodeId(parentNodeId) : null,
+        ...(afterNodeId ? { afterNodeId: asOutlineNodeId(afterNodeId) } : {}),
+        contentMarkdown: op.contentMarkdown,
+        ...(op.noteMarkdown ? { noteMarkdown: op.noteMarkdown } : {}),
+        checked: op.checked ?? null,
+        collapsed: op.collapsed ?? false,
+      },
+      {
+        actorType,
+        actorId: ctx.principal.actorId,
+        batchId: ctx.batchId,
+        executionMode: "autonomous",
+      },
+    );
+    if (op.tempId) realIdByTempId.set(op.tempId, node.id);
+    const originalNodeId = candidate.outlineNodeIds?.[opIndex];
+    if (originalNodeId) {
+      ctx.outlineNodeIdBySourceId.set(originalNodeId, node.id);
+    }
+  }
+}
+
+function resolveOutlineRef(
+  realIdByTempId: ReadonlyMap<string, string>,
+  ref: string | null,
+): string | null {
+  if (ref === null) return null;
+  return realIdByTempId.get(ref) ?? ref;
+}
+
+/** `rename` policy appends the first free `(n)` suffix; other policies keep the parsed title. */
+function resolveCreateTitle(
+  ctx: ImportCommitContext,
+  candidate: ParsedImportDocCandidate,
+  matched: DocumentSummary | null,
+): string {
+  let finalTitle = candidate.title;
+  const titleTaken = ctx.activeTitleSet.has(candidate.title.trim().toLowerCase());
+  if ((matched !== null || titleTaken) && ctx.policy === "rename") {
+    let counter = 2;
+    while (ctx.activeTitleSet.has(`${candidate.title} (${counter})`.toLowerCase())) {
+      counter += 1;
+    }
+    finalTitle = `${candidate.title} (${counter})`;
+  }
+  ctx.activeTitleSet.add(finalTitle.toLowerCase());
+  return finalTitle;
+}
+
+/**
+ * Records how this source path resolves, so pass 2 can turn `[[file name]]`, `[[path/file]]` and
+ * alias links into `[[Actual Title]]`.
+ */
+function registerTitlesForLookup(
+  ctx: ImportCommitContext,
+  candidate: ParsedImportDocCandidate,
+  finalTitle: string,
+  includeAliases: boolean,
+): void {
+  const cleanStem = basename(candidate.sourcePath, extname(candidate.sourcePath));
+  ctx.titleByLookupKey.set(cleanStem.toLowerCase(), finalTitle);
+  ctx.titleByLookupKey.set(candidate.sourcePath.toLowerCase(), finalTitle);
+  ctx.titleByLookupKey.set(candidate.title.toLowerCase(), finalTitle);
+  if (!includeAliases) return;
+  ctx.titleByLookupKey.set(
+    candidate.sourcePath.replace(/\.(md|markdown)$/i, "").toLowerCase(),
+    finalTitle,
+  );
+  for (const alias of candidate.aliases) {
+    ctx.titleByLookupKey.set(alias.toLowerCase(), finalTitle);
+  }
+}

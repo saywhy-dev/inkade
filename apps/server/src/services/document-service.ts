@@ -1,0 +1,203 @@
+import type {
+  BatchTriageDocumentsInput,
+  BatchTriageDocumentsResponse,
+  CreateDocumentInput,
+  DocumentId,
+  DocumentRecord,
+  DocumentRevision,
+  DocumentSummary,
+  EntityLinkRecord,
+  OutlineNodeId,
+  PaginatedDocumentListResponse,
+  PatchDocumentSectionInput,
+  PropertySchemaValidationResult,
+  RevisionDiffResult,
+  ScaffoldDocumentInput,
+  SpaceId,
+  UpdateDocumentInput,
+  WorkspaceId,
+} from "@inkade/core";
+import type { ListDocumentsOptions } from "@inkade/db";
+import type { ExecutionContext } from "../application/execution-context.ts";
+import type { SseHub } from "../realtime/sse-hub.ts";
+import type { Principal } from "../types.ts";
+import type { AuditService } from "./audit-service.ts";
+import {
+  batchTriageDocumentsOp,
+  commitBatchTriageDocumentsOp,
+  prepareBatchTriageDocumentsOp,
+  type PreparedBatchTriageDocuments,
+} from "./document/batch-triage.ts";
+import { createDocumentInternalOp, scaffoldDocumentOp } from "./document/create.ts";
+import {
+  cleanupPurgedResourcesAfterCommitOp,
+  hardDeleteDocumentOp,
+  markAgentUpdateReadOp,
+  purgeDocumentWithinTxOp,
+  restoreDocumentOp,
+  trashDocumentOp,
+} from "./document/lifecycle.ts";
+import { linkDocumentTargetOp, listBacklinksOp, promoteOutlineSubtreeToArticleOp } from "./document/links-and-promote.ts";
+import { patchDocumentSectionOp } from "./document/patch-section.ts";
+import { getRevisionDiffOp, listRevisionsOp, restoreRevisionOp } from "./document/revisions.ts";
+import {
+  attestOwnerDocumentOp,
+  getDocumentOp,
+  getSchemaValidationHintsOp,
+  listDocumentsOp,
+  listDocumentsPageOp,
+} from "./document/trust-and-props.ts";
+import type {
+  AttestOwnerDocumentInput,
+  DocumentCleanupDeps,
+  DocumentServiceDeps,
+  DocumentServiceKernel,
+  PromoteOutlineSubtreeInput,
+  PromoteOutlineSubtreeResult,
+  PurgedDocumentResources,
+  RestoreOutlineRevisionSnapshotFn,
+} from "./document/types.ts";
+import { updateDocumentOp } from "./document/update.ts";
+import type { WakeService } from "./wake-service.ts";
+
+export type {
+  AttestOwnerDocumentInput,
+  DocumentServiceKernel,
+  PreparedBatchTriageDocuments,
+  PromoteOutlineSubtreeInput,
+  PromoteOutlineSubtreeResult,
+  PurgedDocumentResources,
+  RestoreOutlineRevisionSnapshotFn,
+};
+
+export class DocumentService {
+  private readonly deps: DocumentServiceDeps;
+
+  constructor(
+    kernel: DocumentServiceKernel,
+    sseHub: SseHub,
+    onDocumentChanged?: (workspaceId: WorkspaceId, documentId: DocumentId) => void,
+    auditService?: AuditService,
+    restoreOutlineRevisionSnapshot?: RestoreOutlineRevisionSnapshotFn,
+    wakeService?: WakeService,
+    cleanupDeps?: DocumentCleanupDeps,
+  ) {
+    this.deps = { kernel, sseHub, onDocumentChanged, auditService, restoreOutlineRevisionSnapshot, wakeService, cleanupDeps };
+  }
+
+  getSchemaValidationHints(principal: Principal, spaceId: SpaceId, properties: Readonly<Record<string, unknown>> | null | undefined): Promise<PropertySchemaValidationResult | null> {
+    return getSchemaValidationHintsOp(this.deps, principal, spaceId, properties);
+  }
+
+  listDocuments(principal: Principal, options?: ListDocumentsOptions & { readonly q?: string | undefined }): Promise<readonly DocumentSummary[]> {
+    return listDocumentsOp(this.deps, principal, options);
+  }
+
+  listDocumentsPage(principal: Principal, options?: ListDocumentsOptions & { readonly q?: string | undefined }): Promise<PaginatedDocumentListResponse> {
+    return listDocumentsPageOp(this.deps, principal, options);
+  }
+
+  getDocument(principal: Principal, documentId: DocumentId): Promise<DocumentRecord> {
+    return getDocumentOp(this.deps, principal, documentId);
+  }
+
+  createDocument(principal: Principal, input: CreateDocumentInput, ctx?: ExecutionContext): Promise<DocumentRecord> {
+    return createDocumentInternalOp(this.deps, principal, input, undefined, ctx);
+  }
+
+  attestOwnerDocument(
+    principal: Principal,
+    documentId: DocumentId,
+    input?: AttestOwnerDocumentInput,
+    ctx?: ExecutionContext,
+  ): Promise<DocumentRecord> {
+    return attestOwnerDocumentOp(this.deps, principal, documentId, input, ctx);
+  }
+
+  scaffoldDocument(principal: Principal, rawInput: ScaffoldDocumentInput, ctx?: ExecutionContext): Promise<DocumentRecord> {
+    return scaffoldDocumentOp(this.deps, principal, rawInput, ctx);
+  }
+
+  updateDocument(principal: Principal, documentId: DocumentId, input: UpdateDocumentInput, ctx?: ExecutionContext): Promise<DocumentRecord> {
+    return updateDocumentOp(this.deps, principal, documentId, input, ctx);
+  }
+
+  prepareBatchTriageDocuments(principal: Principal, input: BatchTriageDocumentsInput): Promise<PreparedBatchTriageDocuments> {
+    return prepareBatchTriageDocumentsOp(this.deps, principal, input);
+  }
+
+  commitBatchTriageDocuments(principal: Principal, prepared: PreparedBatchTriageDocuments, ctx?: ExecutionContext): Promise<BatchTriageDocumentsResponse> {
+    return commitBatchTriageDocumentsOp(this.deps, principal, prepared, ctx);
+  }
+
+  batchTriageDocuments(principal: Principal, input: BatchTriageDocumentsInput, ctx?: ExecutionContext): Promise<BatchTriageDocumentsResponse> {
+    return batchTriageDocumentsOp(this.deps, principal, input, ctx);
+  }
+
+  patchDocumentSection(principal: Principal, documentId: DocumentId, input: PatchDocumentSectionInput, ctx?: ExecutionContext): Promise<DocumentRecord> {
+    return patchDocumentSectionOp(this.deps, principal, documentId, input, ctx);
+  }
+
+  trashDocument(principal: Principal, documentId: DocumentId, ctx?: ExecutionContext): Promise<DocumentRecord> {
+    return trashDocumentOp(this.deps, principal, documentId, ctx);
+  }
+
+  restoreDocument(principal: Principal, documentId: DocumentId, ctx?: ExecutionContext): Promise<DocumentRecord> {
+    return restoreDocumentOp(this.deps, principal, documentId, ctx);
+  }
+
+  purgeDocumentWithinTx(workspaceId: WorkspaceId, documentId: DocumentId): Promise<PurgedDocumentResources> {
+    return purgeDocumentWithinTxOp(this.deps, workspaceId, documentId);
+  }
+
+  cleanupPurgedResourcesAfterCommit(purgedList: readonly PurgedDocumentResources[]): Promise<void> {
+    return cleanupPurgedResourcesAfterCommitOp(this.deps, purgedList);
+  }
+
+  hardDeleteDocument(principal: Principal, documentId: DocumentId, ctx?: ExecutionContext): Promise<void> {
+    return hardDeleteDocumentOp(this.deps, principal, documentId, ctx);
+  }
+
+  markAgentUpdateRead(principal: Principal, documentId: DocumentId, ctx?: ExecutionContext): Promise<DocumentRecord> {
+    return markAgentUpdateReadOp(this.deps, principal, documentId, ctx);
+  }
+
+  listRevisions(principal: Principal, documentId: DocumentId): Promise<readonly DocumentRevision[]> {
+    return listRevisionsOp(this.deps, principal, documentId);
+  }
+
+  getRevisionDiff(
+    principal: Principal,
+    documentId: DocumentId,
+    fromVersion: number,
+    toVersion: number,
+  ): Promise<{ readonly documentId: DocumentId; readonly fromVersion: number; readonly toVersion: number; readonly diff: RevisionDiffResult }> {
+    return getRevisionDiffOp(this.deps, principal, documentId, fromVersion, toVersion);
+  }
+
+  restoreRevision(principal: Principal, documentId: DocumentId, targetVersion: number, ctx?: ExecutionContext): Promise<DocumentRecord> {
+    return restoreRevisionOp(this.deps, principal, documentId, targetVersion, ctx);
+  }
+
+  listBacklinks(principal: Principal, documentId: DocumentId): Promise<readonly EntityLinkRecord[]> {
+    return listBacklinksOp(this.deps, principal, documentId);
+  }
+
+  promoteOutlineSubtreeToArticle(
+    principal: Principal,
+    nodeId: OutlineNodeId,
+    input: PromoteOutlineSubtreeInput,
+    ctx?: ExecutionContext,
+  ): Promise<PromoteOutlineSubtreeResult> {
+    return promoteOutlineSubtreeToArticleOp(this.deps, principal, nodeId, input, ctx);
+  }
+
+  linkDocumentTarget(
+    principal: Principal,
+    sourceDocumentId: DocumentId,
+    targetDocumentId: DocumentId,
+    ctx?: ExecutionContext,
+  ): Promise<{ readonly document: DocumentRecord; readonly linked: boolean; readonly alreadyLinked: boolean; readonly createdNodeId: OutlineNodeId | null }> {
+    return linkDocumentTargetOp(this.deps, principal, sourceDocumentId, targetDocumentId, ctx);
+  }
+}

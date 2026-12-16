@@ -1,0 +1,377 @@
+import "./test-utils/bootstrap-dom.ts";
+import { describe, expect, test } from "bun:test";
+import {
+  MOBILE_BRIDGE_PROTOCOL_VERSION,
+  MOBILE_BRIDGE_SESSION_TOKEN_FIELD,
+  MOBILE_BRIDGE_SESSION_TOKEN_PARAM,
+  type MobileHostToCanvasMessage,
+} from "@inkade/core";
+import {
+  EditorBridgeContract,
+  isTrustedCanvasMessageEvent,
+  registerMobileCanvasBridge,
+  resolveMobileBridgeSessionToken,
+} from "./bridge-contract.ts";
+import { MobileEditorCanvasPage } from "./index.ts";
+import { installEditorHostDomHarness } from "./test-utils/dom-harness.ts";
+
+const VALID_MESSAGE = { kind: "set_mode", mode: "edit" } as const;
+const INVALID_MESSAGE = { kind: "exec_command", command: "not_a_real_command" } as const;
+
+interface FakeBridgeWindowOptions {
+  readonly origin: string;
+  readonly protocol: string;
+  readonly hostname?: string;
+  readonly search?: string;
+  readonly nativeHost?: boolean;
+}
+
+function createFakeBridgeWindow(options: FakeBridgeWindowOptions): Window {
+  const win = new EventTarget() as unknown as Window;
+  Object.defineProperty(win, "location", {
+    configurable: true,
+    value: {
+      origin: options.origin,
+      protocol: options.protocol,
+      hostname: options.hostname ?? "",
+      search: options.search ?? "",
+    },
+  });
+  if (options.nativeHost) {
+    Object.defineProperty(win, "ReactNativeWebView", {
+      configurable: true,
+      value: { postMessage: () => undefined },
+    });
+  }
+  return win;
+}
+
+function dispatchFakeBridgeMessage(
+  win: Window,
+  data: unknown,
+  origin: string,
+  source: unknown,
+  sessionToken: string | null = null,
+): void {
+  const event = new Event("message");
+  const envelope =
+    sessionToken === null
+      ? data
+      : { [MOBILE_BRIDGE_SESSION_TOKEN_FIELD]: sessionToken, message: data };
+  Object.defineProperties(event, {
+    data: { value: JSON.stringify(envelope) },
+    origin: { value: origin },
+    source: { value: source },
+  });
+  win.dispatchEvent(event);
+}
+
+function tokenSearch(token: string): string {
+  return `?${MOBILE_BRIDGE_SESSION_TOKEN_PARAM}=${token}`;
+}
+
+describe("hardened EditorBridgeContract trust boundary", () => {
+  test("missing sessionToken fails closed even with mock/WebView/webdriver environments", () => {
+    expect(EditorBridgeContract.protocolVersion).toBe(MOBILE_BRIDGE_PROTOCOL_VERSION);
+    expect(EditorBridgeContract.isTrustedCanvasMessageEvent).toBe(isTrustedCanvasMessageEvent);
+    expect(EditorBridgeContract.registerMobileCanvasBridge).toBe(registerMobileCanvasBridge);
+    expect(EditorBridgeContract.resolveMobileBridgeSessionToken).toBe(
+      resolveMobileBridgeSessionToken,
+    );
+    expect(typeof MobileEditorCanvasPage).toBe("function");
+    expect(resolveMobileBridgeSessionToken(tokenSearch("session_abc"))).toBe("session_abc");
+
+    const harness = installEditorHostDomHarness({ locale: "en-US" });
+    try {
+      Object.defineProperty(window.navigator, "webdriver", {
+        configurable: true,
+        value: true,
+      });
+      window.ReactNativeWebView = { postMessage: () => undefined };
+
+      const received: MobileHostToCanvasMessage[] = [];
+      const cleanup = registerMobileCanvasBridge((message) => received.push(message));
+      expect(window.__INKADE_MOBILE_CANVAS_RECEIVE__?.(VALID_MESSAGE)).toBe(false);
+      expect(window.__INKADE_MOBILE_CANVAS_RECEIVE__?.(VALID_MESSAGE, "any_token")).toBe(false);
+      window.dispatchEvent(
+        new window.MessageEvent("message", {
+          data: JSON.stringify({
+            [MOBILE_BRIDGE_SESSION_TOKEN_FIELD]: "any_token",
+            message: VALID_MESSAGE,
+          }),
+          origin: window.location.origin,
+          source: window,
+        }),
+      );
+      expect(received).toEqual([]);
+      cleanup();
+    } finally {
+      harness.cleanup();
+    }
+
+    const tokenHarness = installEditorHostDomHarness({
+      locale: "en-US",
+      url: `http://localhost/${tokenSearch("session_abc")}`,
+    });
+    try {
+      const received: MobileHostToCanvasMessage[] = [];
+      const cleanup = registerMobileCanvasBridge((message) => received.push(message));
+      expect(window.__INKADE_MOBILE_CANVAS_RECEIVE__?.(VALID_MESSAGE)).toBe(false);
+      expect(window.__INKADE_MOBILE_CANVAS_RECEIVE__?.(VALID_MESSAGE, "")).toBe(false);
+      expect(window.__INKADE_MOBILE_CANVAS_RECEIVE__?.(VALID_MESSAGE, "session_abc")).toBe(true);
+      expect(received).toEqual([VALID_MESSAGE]);
+      cleanup();
+    } finally {
+      tokenHarness.cleanup();
+    }
+  });
+
+  test("wrong sessionToken in envelope or receive hook is rejected fail-closed", () => {
+    const token = "correct_session_token";
+    const win = createFakeBridgeWindow({
+      origin: "https://app.inkade.test",
+      protocol: "https:",
+      hostname: "app.inkade.test",
+      search: tokenSearch(token),
+    });
+    const received: MobileHostToCanvasMessage[] = [];
+    const cleanup = registerMobileCanvasBridge((message) => received.push(message), {
+      win,
+      doc: null,
+    });
+    const receive = win.__INKADE_MOBILE_CANVAS_RECEIVE__;
+
+    expect(receive?.(VALID_MESSAGE, "wrong_session_token")).toBe(false);
+    expect(receive?.(VALID_MESSAGE)).toBe(false);
+    dispatchFakeBridgeMessage(win, VALID_MESSAGE, "https://app.inkade.test", win, "wrong_token");
+    dispatchFakeBridgeMessage(win, VALID_MESSAGE, "https://app.inkade.test", win);
+    expect(received).toEqual([]);
+
+    expect(receive?.(VALID_MESSAGE, token)).toBe(true);
+    dispatchFakeBridgeMessage(win, VALID_MESSAGE, "https://app.inkade.test", win, token);
+    expect(received).toEqual([VALID_MESSAGE, VALID_MESSAGE]);
+    cleanup();
+  });
+
+  test("cross-origin events and forged opaque origins on a web page are rejected", () => {
+    const token = "web_page_token";
+    const harness = installEditorHostDomHarness({
+      locale: "en-US",
+      url: `http://localhost/mobile-editor/preload${tokenSearch(token)}`,
+    });
+    try {
+      window.ReactNativeWebView = { postMessage: () => undefined };
+      const received: MobileHostToCanvasMessage[] = [];
+      const cleanup = registerMobileCanvasBridge((message) => received.push(message));
+      const envelope = JSON.stringify({
+        [MOBILE_BRIDGE_SESSION_TOKEN_FIELD]: token,
+        message: VALID_MESSAGE,
+      });
+
+      window.dispatchEvent(
+        new window.MessageEvent("message", {
+          data: envelope,
+          origin: "https://evil.example",
+          source: window,
+        }),
+      );
+      window.dispatchEvent(
+        new window.MessageEvent("message", {
+          data: envelope,
+          origin: "null",
+          source: window,
+        }),
+      );
+      window.dispatchEvent(
+        new window.MessageEvent("message", {
+          data: envelope,
+          origin: "",
+          source: window,
+        }),
+      );
+      window.dispatchEvent(
+        new window.MessageEvent("message", {
+          data: envelope,
+          origin: "null",
+          source: null,
+        }),
+      );
+      window.dispatchEvent(
+        new window.MessageEvent("message", {
+          data: envelope,
+          origin: window.location.origin,
+          source: {} as MessageEventSource,
+        }),
+      );
+      expect(received).toEqual([]);
+
+      window.dispatchEvent(
+        new window.MessageEvent("message", {
+          data: envelope,
+          origin: window.location.origin,
+          source: window,
+        }),
+      );
+      expect(received).toEqual([VALID_MESSAGE]);
+      cleanup();
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  test("stale mount cleanup never removes a newer registration and late dispatches are ignored", () => {
+    const token = "stale_mount_token";
+    const win = createFakeBridgeWindow({
+      origin: "https://app.inkade.test",
+      protocol: "https:",
+      hostname: "app.inkade.test",
+      search: tokenSearch(token),
+    });
+    const first: MobileHostToCanvasMessage[] = [];
+    const second: MobileHostToCanvasMessage[] = [];
+    const cleanupFirst = registerMobileCanvasBridge((message) => first.push(message), {
+      win,
+      doc: null,
+    });
+    const staleReceive = win.__INKADE_MOBILE_CANVAS_RECEIVE__;
+    const cleanupSecond = registerMobileCanvasBridge((message) => second.push(message), {
+      win,
+      doc: null,
+    });
+    const activeReceive = win.__INKADE_MOBILE_CANVAS_RECEIVE__;
+    expect(activeReceive).not.toBe(staleReceive);
+
+    cleanupFirst();
+    expect(win.__INKADE_MOBILE_CANVAS_RECEIVE__).toBe(activeReceive);
+    expect(staleReceive?.(VALID_MESSAGE, token)).toBe(false);
+    expect(activeReceive?.(VALID_MESSAGE, token)).toBe(true);
+
+    dispatchFakeBridgeMessage(win, { kind: "set_mode", mode: "read" }, "https://app.inkade.test", win, token);
+    expect(first).toEqual([]);
+    expect(second).toEqual([VALID_MESSAGE, { kind: "set_mode", mode: "read" }]);
+    cleanupSecond();
+    expect(win.__INKADE_MOBILE_CANVAS_RECEIVE__).toBeUndefined();
+  });
+
+  test("set_keyboard_inset and clear_selection require a trusted origin and matching session token plus valid Zod payloads", () => {
+    const token = "keyboard_inset_session_token";
+    const win = createFakeBridgeWindow({
+      origin: "https://app.inkade.test",
+      protocol: "https:",
+      hostname: "app.inkade.test",
+      search: tokenSearch(token),
+    });
+    const received: MobileHostToCanvasMessage[] = [];
+    const cleanup = registerMobileCanvasBridge((message) => received.push(message), {
+      win,
+      doc: null,
+    });
+    const receive = win.__INKADE_MOBILE_CANVAS_RECEIVE__;
+    const insetMessage = { kind: "set_keyboard_inset", insetPx: 320 } as const;
+    const clearMessage = { kind: "clear_selection" } as const;
+
+    expect(receive?.(insetMessage)).toBe(false);
+    expect(receive?.(insetMessage, "wrong_session_token")).toBe(false);
+    expect(receive?.(clearMessage)).toBe(false);
+    expect(receive?.(clearMessage, "wrong_session_token")).toBe(false);
+    dispatchFakeBridgeMessage(win, insetMessage, "https://app.inkade.test", win);
+    dispatchFakeBridgeMessage(win, clearMessage, "https://evil.example", win, token);
+    dispatchFakeBridgeMessage(
+      win,
+      insetMessage,
+      "https://app.inkade.test",
+      {},
+      token,
+    );
+    expect(received).toEqual([]);
+
+    expect(receive?.({ kind: "set_keyboard_inset", insetPx: -1 }, token)).toBe(false);
+    expect(receive?.({ kind: "set_keyboard_inset", insetPx: 1201 }, token)).toBe(false);
+    expect(receive?.({ kind: "set_keyboard_inset" }, token)).toBe(false);
+    expect(received).toEqual([]);
+
+    expect(receive?.(insetMessage, token)).toBe(true);
+    expect(receive?.(clearMessage, token)).toBe(true);
+    dispatchFakeBridgeMessage(
+      win,
+      insetMessage,
+      "https://app.inkade.test",
+      win,
+      token,
+    );
+    expect(received).toEqual([insetMessage, clearMessage, insetMessage]);
+    cleanup();
+  });
+
+  test("offline native WebView schemes with a valid token accept trusted payloads and reject invalid Zod payloads", () => {
+    const token = "native_token";
+    const search = tokenSearch(token);
+
+    const appShell = createFakeBridgeWindow({
+      origin: "inkade-app://localhost",
+      protocol: "inkade-app:",
+      hostname: "localhost",
+      search,
+      nativeHost: true,
+    });
+    const appReceived: MobileHostToCanvasMessage[] = [];
+    const cleanupApp = registerMobileCanvasBridge((message) => appReceived.push(message), {
+      win: appShell,
+      doc: null,
+    });
+    dispatchFakeBridgeMessage(appShell, VALID_MESSAGE, "null", appShell, token);
+    expect(appReceived).toEqual([VALID_MESSAGE]);
+    dispatchFakeBridgeMessage(appShell, INVALID_MESSAGE, "null", appShell, token);
+    dispatchFakeBridgeMessage(appShell, INVALID_MESSAGE, "", appShell, token);
+    expect(appShell.__INKADE_MOBILE_CANVAS_RECEIVE__?.(INVALID_MESSAGE, token)).toBe(false);
+    expect(appReceived).toEqual([VALID_MESSAGE]);
+    cleanupApp();
+
+    const androidShell = createFakeBridgeWindow({
+      origin: "https://appassets.androidplatform.net",
+      protocol: "https:",
+      hostname: "appassets.androidplatform.net",
+      search,
+      nativeHost: true,
+    });
+    const androidReceived: MobileHostToCanvasMessage[] = [];
+    const cleanupAndroid = registerMobileCanvasBridge((message) => androidReceived.push(message), {
+      win: androidShell,
+      doc: null,
+    });
+    dispatchFakeBridgeMessage(
+      androidShell,
+      VALID_MESSAGE,
+      "https://appassets.androidplatform.net",
+      androidShell,
+      token,
+    );
+    expect(androidReceived).toEqual([VALID_MESSAGE]);
+    dispatchFakeBridgeMessage(
+      androidShell,
+      INVALID_MESSAGE,
+      "https://appassets.androidplatform.net",
+      androidShell,
+      token,
+    );
+    expect(androidReceived).toEqual([VALID_MESSAGE]);
+    cleanupAndroid();
+
+    const fileShell = createFakeBridgeWindow({
+      origin: "file:///bundle",
+      protocol: "file:",
+      search,
+      nativeHost: true,
+    });
+    const fileReceived: MobileHostToCanvasMessage[] = [];
+    const cleanupFile = registerMobileCanvasBridge((message) => fileReceived.push(message), {
+      win: fileShell,
+      doc: null,
+    });
+    dispatchFakeBridgeMessage(fileShell, VALID_MESSAGE, "null", null, token);
+    expect(fileReceived).toEqual([VALID_MESSAGE]);
+    dispatchFakeBridgeMessage(fileShell, INVALID_MESSAGE, "null", fileShell, token);
+    expect(fileReceived).toEqual([VALID_MESSAGE]);
+    cleanupFile();
+  });
+});

@@ -1,0 +1,331 @@
+import type {
+  EntityType,
+  ProjectId,
+  PropertyFieldDefinition,
+  PropertyFieldType,
+  PropertySchemaScopeType,
+  SpaceId,
+  TemplateId,
+} from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { useInkadePropertySchemas, useUpsertPropertySchemaMutation } from "@inkade/sdk/react";
+import {
+  Button,
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+  EmptyState,
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@inkade/ui";
+import { DatabaseIcon, PlusIcon, SaveIcon } from "@inkade/ui/icons";
+import type React from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { inkadeNotifier } from "./notifier.ts";
+import {
+  createEmptyFieldDraft,
+  EMPTY_SCHEMA_FIELDS,
+  toDraft,
+  toFieldDefinition,
+  trySanitizeFieldKey,
+  validateSpaceSchemaDrafts,
+  type EditableFieldDraft,
+} from "./schema/schema-draft-utils.ts";
+import { SchemaFieldRow } from "./schema/SchemaFieldRow.tsx";
+
+export { validateSpaceSchemaDrafts };
+
+export interface SpaceSchemaEditorProps {
+  readonly fields: readonly PropertyFieldDefinition[];
+  readonly saving?: boolean | undefined;
+  readonly readOnly?: boolean | undefined;
+  readonly onSave: (fields: readonly PropertyFieldDefinition[]) => Promise<void> | void;
+}
+
+function useSpaceSchemaDraftController(
+  fields: readonly PropertyFieldDefinition[],
+  onSave: (fields: readonly PropertyFieldDefinition[]) => Promise<void> | void,
+) {
+  const { t } = useInkadeTranslation();
+  const [drafts, setDrafts] = useState<readonly EditableFieldDraft[]>(() =>
+    fields.map((f, idx) => toDraft(f, idx)),
+  );
+  const [rowErrors, setRowErrors] = useState<Readonly<Record<string, string>>>({});
+  const touchedKeyIdsRef = useRef<Set<string>>(new Set());
+  const prevFieldsRef = useRef<readonly PropertyFieldDefinition[]>(fields);
+
+  useEffect(() => {
+    if (prevFieldsRef.current === fields) return;
+    prevFieldsRef.current = fields;
+    setDrafts(fields.map((f, idx) => toDraft(f, idx)));
+    setRowErrors({});
+    touchedKeyIdsRef.current.clear();
+  }, [fields]);
+
+  const clearRowError = (localId: string): void => {
+    setRowErrors((prev) => {
+      if (!prev[localId]) return prev;
+      const copy = { ...prev };
+      delete copy[localId];
+      return copy;
+    });
+  };
+
+  const handleReorder = (fromIdx: number, toIdx: number): void => {
+    setDrafts((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      if (!moved) return prev;
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
+  };
+
+  const handleChangeDraft = (idx: number, prevDraft: EditableFieldDraft, nextDraft: EditableFieldDraft): void => {
+    let resolved = nextDraft;
+    if (resolved.key !== prevDraft.key) {
+      touchedKeyIdsRef.current.add(prevDraft.localId);
+    } else if (
+      resolved.label !== prevDraft.label &&
+      !touchedKeyIdsRef.current.has(prevDraft.localId)
+    ) {
+      resolved = { ...resolved, key: trySanitizeFieldKey(resolved.label) };
+    }
+    clearRowError(prevDraft.localId);
+    setDrafts((prev) => prev.map((item, i) => (i === idx ? resolved : item)));
+  };
+
+  const handleRemoveDraft = (idx: number, localId: string): void => {
+    touchedKeyIdsRef.current.delete(localId);
+    clearRowError(localId);
+    setDrafts((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleAddField = (): void => {
+    setDrafts((prev) => [...prev, createEmptyFieldDraft(prev.length)]);
+  };
+
+  const handleSave = async (): Promise<void> => {
+    const errors = validateSpaceSchemaDrafts(drafts, t);
+    if (Object.keys(errors).length > 0) {
+      setRowErrors(errors);
+      return;
+    }
+    setRowErrors({});
+    try {
+      await onSave(drafts.map((d, idx) => toFieldDefinition(d, idx)));
+    } catch {
+      // Failure toast is handled by the caller's mutation onError handler.
+    }
+  };
+
+  return {
+    drafts,
+    rowErrors,
+    handleReorder,
+    handleChangeDraft,
+    handleRemoveDraft,
+    handleAddField,
+    handleSave,
+  };
+}
+
+export function SpaceSchemaEditor({
+  fields,
+  saving = false,
+  readOnly = false,
+  onSave,
+}: SpaceSchemaEditorProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const {
+    drafts,
+    rowErrors,
+    handleReorder,
+    handleChangeDraft,
+    handleRemoveDraft,
+    handleAddField,
+    handleSave,
+  } = useSpaceSchemaDraftController(fields, onSave);
+
+  const typeLabels: Readonly<Record<PropertyFieldType, string>> = useMemo(
+    () => ({
+      text: t("schema.types.text"),
+      number: t("schema.types.number"),
+      select: t("schema.types.select"),
+      multi_select: t("schema.types.multi_select"),
+      date: t("schema.types.date"),
+      checkbox: t("schema.types.checkbox"),
+      url: t("schema.types.url"),
+      relation_doc: t("schema.types.relation_doc"),
+    }),
+    [t],
+  );
+
+  return (
+    <div className="flex flex-col gap-3" data-testid="space-schema-editor">
+      {drafts.length === 0 ? (
+        <EmptyState
+          className="px-4 py-6"
+          density="compact"
+          description={t("schema.emptyFields")}
+          surface="dashed"
+        />
+      ) : (
+        <div className="flex flex-col gap-2.5">
+          {drafts.map((draft, idx) => (
+            <SchemaFieldRow
+              draft={draft}
+              error={rowErrors[draft.localId]}
+              index={idx}
+              key={draft.localId}
+              onChange={(next) => handleChangeDraft(idx, draft, next)}
+              onRemove={() => handleRemoveDraft(idx, draft.localId)}
+              onReorder={handleReorder}
+              readOnly={readOnly}
+              typeLabels={typeLabels}
+            />
+          ))}
+        </div>
+      )}
+
+      {!readOnly && (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <Button onClick={handleAddField} size="xs" type="button" variant="outline">
+            <PlusIcon className="size-3.5" />
+            <span>{t("schema.addFieldButton")}</span>
+          </Button>
+          <Button loading={saving} onClick={() => void handleSave()} size="xs" type="button">
+            <SaveIcon className="size-3.5" />
+            <span>{t("schema.saveSchemaButton")}</span>
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export interface SpaceSchemaDialogProps {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly spaceId: SpaceId;
+  readonly spaceName: string;
+  readonly entityType?: EntityType | undefined;
+  readonly projectId?: ProjectId | undefined;
+  readonly templateId?: TemplateId | undefined;
+  readonly readOnly?: boolean | undefined;
+}
+
+const DIALOG_ENTITY_TYPE_OPTIONS = ["document", "task", "project"] as const;
+
+export function SpaceSchemaDialog({
+  open,
+  onOpenChange,
+  spaceId,
+  spaceName,
+  entityType: initialEntityType,
+  projectId,
+  templateId,
+  readOnly = false,
+}: SpaceSchemaDialogProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const [selectedEntityType, setSelectedEntityType] = useState<EntityType>(
+    initialEntityType ?? "document",
+  );
+  useEffect(() => {
+    if (open) setSelectedEntityType(initialEntityType ?? "document");
+  }, [initialEntityType, open]);
+
+  const allowEntitySwitch = !templateId && initialEntityType === undefined;
+  const entityType: EntityType = allowEntitySwitch
+    ? selectedEntityType
+    : (initialEntityType ?? "document");
+
+  let scopeType: PropertySchemaScopeType = "space";
+  let scopeId: string = spaceId;
+  if (templateId) {
+    scopeType = "template";
+    scopeId = templateId;
+  } else if (projectId) {
+    scopeType = "project";
+    scopeId = projectId;
+  }
+
+  const schemasQuery = useInkadePropertySchemas(
+    { entityType, scopeType, scopeId },
+    { enabled: open },
+  );
+  const currentFields = useMemo(() => {
+    const matched = (schemasQuery.data ?? []).find(
+      (s) => s.entityType === entityType && s.scopeType === scopeType && s.scopeId === scopeId,
+    );
+    return matched?.fields ?? EMPTY_SCHEMA_FIELDS;
+  }, [entityType, schemasQuery.data, scopeId, scopeType]);
+
+  const upsertMutation = useUpsertPropertySchemaMutation({
+    onSuccess: () => {
+      inkadeNotifier.success(t("schema.savedToast"));
+      onOpenChange(false);
+    },
+    onError: (err) => inkadeNotifier.error(t("schema.saveFailedToast"), err),
+  });
+
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogPopup className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <DatabaseIcon className="size-4 text-primary" />
+            <span>
+              {t("schema.drawerTitle")} · {spaceName}
+            </span>
+          </DialogTitle>
+          <DialogDescription>{t("schema.drawerSubtitle")}</DialogDescription>
+        </DialogHeader>
+        <DialogPanel className="flex max-h-[70vh] flex-col gap-3 overflow-y-auto">
+          {allowEntitySwitch ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2">
+              <span className="text-xs font-medium text-muted-foreground">
+                {t("settings.allowedEntityTypesLabel")}
+              </span>
+              <SegmentedControl size="sm">
+                {DIALOG_ENTITY_TYPE_OPTIONS.map((kind) => (
+                  <SegmentedControlItem
+                    data-testid={`schema-dialog-entity-${kind}`}
+                    key={kind}
+                    onClick={() => setSelectedEntityType(kind)}
+                    pressed={entityType === kind}
+                  >
+                    {t(`entities.${kind}`)}
+                  </SegmentedControlItem>
+                ))}
+              </SegmentedControl>
+            </div>
+          ) : null}
+          <SpaceSchemaEditor
+            fields={currentFields}
+            onSave={async (nextFields) => {
+              await upsertMutation.mutateAsync({
+                entityType,
+                scopeType,
+                scopeId,
+                spaceId,
+                fields: [...nextFields],
+              });
+            }}
+            readOnly={readOnly}
+            saving={upsertMutation.isPending}
+          />
+        </DialogPanel>
+        <DialogFooter>
+          <Button onClick={() => onOpenChange(false)} type="button" variant="outline">
+            {t("common.close")}
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}

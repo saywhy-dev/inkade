@@ -1,0 +1,392 @@
+import { formatBytes } from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import type { SyncEngineState } from "@inkade/sync-engine";
+import {
+  Badge,
+  Button,
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+  SettingRow,
+  SettingsGroup,
+  Skeleton,
+  cn,
+} from "@inkade/ui";
+import {
+  CheckCircleIcon,
+  DatabaseIcon,
+  DownloadIcon,
+  MoreHorizontalIcon,
+  RefreshIcon,
+  ShieldCheckIcon,
+  SsdIcon,
+} from "@inkade/ui/icons";
+import type React from "react";
+import { formatTimestamp } from "../../../features/shell/dates.ts";
+import {
+  formatSyncPhaseLabel,
+  ProtocolMismatchBanner,
+  runSyncCallback,
+  type BrowserStorageHealthSnapshot,
+  type OfflineSyncControlProps,
+} from "../../../features/sync/index.ts";
+import { BucketMeter, type BucketMeterSegment } from "../BucketMeter.tsx";
+import { useSettingsSearchRegistry } from "../settings-search-context.tsx";
+
+function resolveSyncSummary(
+  engineState: SyncEngineState,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): {
+  readonly dotClass: string;
+  readonly summaryText: string;
+  readonly detailText: string;
+} {
+  const isHealthy =
+    engineState.online &&
+    engineState.lastError === null &&
+    !engineState.protocolMismatchBlocked &&
+    engineState.pendingCount === 0 &&
+    engineState.conflictCount === 0 &&
+    engineState.deadLetterCount === 0 &&
+    engineState.phase === "idle";
+
+  const timeLabel = engineState.lastSyncAt
+    ? formatTimestamp(engineState.lastSyncAt, { variant: "short" })
+    : t("sync.neverSynced");
+
+  if (isHealthy) {
+    return {
+      dotClass: "bg-success",
+      summaryText: t("settings.syncHealthySummary", { time: timeLabel }),
+      detailText: engineState.isLeader ? t("sync.roleLeader") : t("sync.roleFollower"),
+    };
+  }
+
+  const hasError =
+    engineState.lastError !== null ||
+    Boolean(engineState.protocolMismatchBlocked) ||
+    engineState.phase === "revoked" ||
+    engineState.conflictCount > 0 ||
+    engineState.deadLetterCount > 0;
+  const dotClass = hasError ? "bg-destructive" : "bg-warning";
+
+  const phaseText = formatSyncPhaseLabel(engineState.phase, t);
+  const summaryText =
+    engineState.pendingCount > 0
+      ? `${phaseText} · ${t("settings.syncPendingSummary", { count: engineState.pendingCount })}`
+      : `${phaseText} · ${timeLabel}`;
+
+  const detailText =
+    engineState.lastError ??
+    (engineState.isLeader ? t("sync.roleLeader") : t("sync.roleFollower"));
+
+  return { dotClass, summaryText, detailText };
+}
+
+function resolveStorageEngineLabel(
+  storageEngine: BrowserStorageHealthSnapshot["storageEngine"],
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  switch (storageEngine) {
+    case "sqlite-opfs":
+      return t("sync.settingsStorageEngineOpfs");
+    case "sqlite-idb":
+      return t("sync.settingsStorageEngineIdb");
+    case "sqlite-memory":
+    case "memory":
+      return t("sync.settingsStorageEngineMemory");
+    case "unavailable":
+      return t("sync.settingsStorageEngineUnavailable");
+  }
+}
+
+function SyncStorageQuotaRow({
+  snapshot,
+  snapshotPending,
+  highlightedSettingId,
+  persistPending,
+  onRequestPersist,
+  usagePercent,
+  bucketMeterCapacity,
+  syncBucketSegments,
+}: {
+  readonly snapshot: BrowserStorageHealthSnapshot;
+  readonly snapshotPending: boolean;
+  readonly highlightedSettingId: string | null;
+  readonly persistPending: boolean;
+  readonly onRequestPersist: () => void;
+  readonly usagePercent: number;
+  readonly bucketMeterCapacity: number;
+  readonly syncBucketSegments: readonly BucketMeterSegment[];
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const registry = useSettingsSearchRegistry();
+
+  let persistedBadge = <Badge size="sm" variant="outline">{t("sync.settingsPersistedUnsupported")}</Badge>;
+  if (snapshot.persisted === true) persistedBadge = <Badge size="sm" variant="success">{t("sync.settingsPersistedGranted")}</Badge>;
+  else if (snapshot.persisted === false) persistedBadge = <Badge size="sm" variant="warning">{t("sync.settingsPersistedBestEffort")}</Badge>;
+
+  const canRequestPersist =
+    snapshot.persisted !== true &&
+    typeof navigator !== "undefined" &&
+    typeof navigator.storage?.persist === "function";
+  const engineLabel = resolveStorageEngineLabel(snapshot.storageEngine, t);
+
+  return (
+    <div ref={(el) => registry?.registerSettingAnchor("sync-quota", el)}>
+      <SettingRow
+        badge={persistedBadge}
+        description={t("settings.syncQuotaDesc")}
+        highlighted={highlightedSettingId === "sync-quota"}
+        layout="vertical"
+        settingId="sync-quota"
+        title={
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <span>{t("settings.syncQuotaTitle")}</span>
+            {canRequestPersist ? (
+              <Button
+                disabled={persistPending}
+                loading={persistPending}
+                onClick={onRequestPersist}
+                size="xs"
+                variant="outline"
+              >
+                <DatabaseIcon className="size-3.5" />
+                <span>{t("sync.settingsRequestPersist")}</span>
+              </Button>
+            ) : null}
+          </div>
+        }
+      >
+        <p className="text-xs text-muted-foreground">
+          <span className="font-medium text-foreground">{t("sync.settingsPersistedTitle")}</span>
+          {" · "}
+          {t("sync.settingsPersistedDesc")}
+          {" · "}
+          {t("sync.settingsStorageEngineSummary", { engine: engineLabel })}
+        </p>
+        {snapshotPending ? (
+          <div aria-busy="true" className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <Skeleton className="h-4 w-44" />
+              <Skeleton className="h-4 w-24" />
+            </div>
+            <Skeleton className="h-2 w-full rounded-full" />
+          </div>
+        ) : !snapshot.supported ? (
+          <p className="text-xs text-muted-foreground">{t("settings.syncQuotaUnavailable")}</p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                <SsdIcon className="size-3.5 text-muted-foreground" />
+                <span>
+                  {t("settings.syncQuotaSummary", {
+                    used: formatBytes(snapshot.usage),
+                    quota: formatBytes(snapshot.quota),
+                    percent: usagePercent,
+                  })}
+                </span>
+              </span>
+            </div>
+            <BucketMeter
+              ariaLabel={t("settings.bucketMeterAria")}
+              capacity={bucketMeterCapacity}
+              formatValue={(bytes) => formatBytes(bytes)}
+              highWatermarkRatio={0.85}
+              scaleMode="auto"
+              segments={syncBucketSegments}
+            />
+          </div>
+        )}
+      </SettingRow>
+    </div>
+  );
+}
+
+function SyncSummaryRow({
+  syncProps,
+  engineState,
+  showVerifyDone,
+  verifyPending,
+  onVerify,
+}: {
+  readonly syncProps: OfflineSyncControlProps | undefined;
+  readonly engineState: SyncEngineState;
+  readonly showVerifyDone: boolean;
+  readonly verifyPending: boolean;
+  readonly onVerify: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { dotClass, summaryText, detailText } = resolveSyncSummary(engineState, t);
+  return (
+    <SettingRow
+      badge={
+        <Badge size="sm" variant={engineState.online ? "success" : "warning"}>
+          {engineState.online ? t("sync.connectionOnline") : t("sync.connectionOffline")}
+        </Badge>
+      }
+      description={
+        showVerifyDone ? (
+          <span className="inline-flex items-center gap-1.5 text-success-text" role="status">
+            <CheckCircleIcon className="size-3.5 shrink-0" />
+            <span>{t("sync.settingsVerifySuccessToast")}</span>
+          </span>
+        ) : (
+          detailText
+        )
+      }
+      title={
+        <span className="inline-flex items-center gap-2">
+          <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", dotClass)} />
+          <span>{summaryText}</span>
+        </span>
+      }
+    >
+      <div className="flex items-center gap-1.5">
+        {syncProps?.onSyncNow ? (
+          <Button
+            disabled={
+              syncProps.syncing ||
+              !engineState.online ||
+              Boolean(engineState.protocolMismatchBlocked) ||
+              engineState.phase === "revoked" ||
+              engineState.phase === "paused_session_expired"
+            }
+            loading={syncProps.syncing}
+            onClick={() => runSyncCallback(syncProps.onSyncNow, t("common.unknownError"))}
+            size="sm"
+            variant="default"
+          >
+            <RefreshIcon className="size-3.5" />
+            <span>{t("sync.actionSyncNow")}</span>
+          </Button>
+        ) : null}
+
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button
+                aria-label={t("common.moreActions")}
+                size="icon-sm"
+                title={t("common.moreActions")}
+                variant="outline"
+              />
+            }
+          >
+            <MoreHorizontalIcon />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuItem disabled={syncProps?.verifying || verifyPending} onClick={onVerify}>
+              <ShieldCheckIcon />
+              <span>{t("sync.settingsVerifyRepairAction")}</span>
+            </MenuItem>
+            {syncProps?.onExportEscapeZip ? (
+              <>
+                <MenuSeparator />
+                <MenuItem
+                  disabled={syncProps.exportingEscape}
+                  onClick={() => runSyncCallback(syncProps.onExportEscapeZip, t("common.unknownError"))}
+                >
+                  <DownloadIcon />
+                  <span>{t("sync.actionExportEscapeZip")}</span>
+                </MenuItem>
+              </>
+            ) : null}
+          </MenuPopup>
+        </Menu>
+      </div>
+    </SettingRow>
+  );
+}
+
+export function SyncEngineStatusCard({
+  syncProps,
+  engineState,
+  showVerifyDone,
+  verifyPending,
+  onVerify,
+  onRequestRebuild,
+  onRequestProtocolDiscardAndReset,
+  rebuildDisabled,
+  snapshot,
+  snapshotPending,
+  highlightedSettingId,
+  persistPending,
+  onRequestPersist,
+  usagePercent,
+  bucketMeterCapacity,
+  syncBucketSegments,
+}: {
+  readonly syncProps: OfflineSyncControlProps | undefined;
+  readonly engineState: SyncEngineState;
+  readonly showVerifyDone: boolean;
+  readonly verifyPending: boolean;
+  readonly onVerify: () => void;
+  readonly onRequestRebuild: () => void;
+  readonly onRequestProtocolDiscardAndReset?: (() => void) | undefined;
+  readonly rebuildDisabled: boolean;
+  readonly snapshot: BrowserStorageHealthSnapshot;
+  readonly snapshotPending: boolean;
+  readonly highlightedSettingId: string | null;
+  readonly persistPending: boolean;
+  readonly onRequestPersist: () => void;
+  readonly usagePercent: number;
+  readonly bucketMeterCapacity: number;
+  readonly syncBucketSegments: readonly BucketMeterSegment[];
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const registry = useSettingsSearchRegistry();
+
+  return (
+    <SettingsGroup title={t("sync.settingsEngineTitle")}>
+      <ProtocolMismatchBanner
+        blocked={Boolean(engineState.protocolMismatchBlocked)}
+        blockedReason={engineState.blockedReason}
+        busy={syncProps?.syncing || syncProps?.exportingEscape}
+        onConfirmDiscardAndReset={onRequestProtocolDiscardAndReset}
+        onExportEscapeZip={syncProps?.onExportAllEscapeBundles ?? syncProps?.onExportEscapeZip}
+        onRecheck={syncProps?.onRecheckProtocolCompatibility}
+      />
+
+      <SyncSummaryRow
+        engineState={engineState}
+        onVerify={onVerify}
+        showVerifyDone={showVerifyDone}
+        syncProps={syncProps}
+        verifyPending={verifyPending}
+      />
+
+      <SyncStorageQuotaRow
+        bucketMeterCapacity={bucketMeterCapacity}
+        highlightedSettingId={highlightedSettingId}
+        onRequestPersist={onRequestPersist}
+        persistPending={persistPending}
+        snapshot={snapshot}
+        snapshotPending={snapshotPending}
+        syncBucketSegments={syncBucketSegments}
+        usagePercent={usagePercent}
+      />
+
+      <div ref={(el) => registry?.registerSettingAnchor("sync-clear-cache", el)}>
+        <SettingRow
+          description={t("sync.replicaRebuildDesc")}
+          highlighted={highlightedSettingId === "sync-clear-cache"}
+          settingId="sync-clear-cache"
+          title={t("sync.replicaRebuildTitle")}
+        >
+          <Button
+            disabled={rebuildDisabled}
+            onClick={onRequestRebuild}
+            size="sm"
+            variant="outline"
+          >
+            {t("settings.replicaRebuildAction")}
+          </Button>
+        </SettingRow>
+      </div>
+    </SettingsGroup>
+  );
+}

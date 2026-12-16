@@ -1,0 +1,146 @@
+import type {
+  DocumentId,
+  OpenEntityType,
+  SyncDocumentMergeReviewMeta,
+  SyncMutationOp,
+  SyncPushConflictDetail,
+  SyncPushErrorCode,
+  WorkspaceId,
+} from "@inkade/core";
+import type { InkadeDbKernel, SyncClientIdAliasKey } from "@inkade/db";
+import type { CommandPipeline } from "../../application/command-pipeline.ts";
+import type { SseHub } from "../../realtime/sse-hub.ts";
+import type { DocumentService } from "../document-service.ts";
+import type { EntityCommentService } from "../entity-comment-service.ts";
+import type { EntityLinkService } from "../entity-link-service.ts";
+import type { PreparedInlineBlobRefs } from "../inline-blob-refs.ts";
+import type { ObjectService } from "../object/object-service.ts";
+import type { ObjectTypeService } from "../object/object-type-service.ts";
+import type { OutlineService } from "../outline-service.ts";
+import type { ProjectService } from "../project-service.ts";
+import type { TaskService } from "../task-service.ts";
+import type { ThreadBindingService } from "../thread-binding-service.ts";
+import type { WorkflowStateService } from "../workflow-state-service.ts";
+import type { SyncBlobReader } from "./types.ts";
+
+export type { SyncPushErrorCode };
+
+export class SyncRejectedError extends Error {
+  constructor(
+    public readonly errorCode: SyncPushErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "SyncRejectedError";
+  }
+}
+
+export interface SyncOpHandledResult {
+  readonly status: "applied" | "merged" | "redirected" | "conflict";
+  readonly canonicalEntityId?: string | undefined;
+  readonly canonicalDocumentId?: DocumentId | undefined;
+  readonly newVersion?: number | undefined;
+  readonly entity?: unknown;
+  readonly assignedFields?: Readonly<Record<string, string | number | null>> | undefined;
+  readonly conflict?: SyncPushConflictDetail | undefined;
+  readonly mergeReview?: SyncDocumentMergeReviewMeta | undefined;
+  readonly warnings?: readonly string[] | undefined;
+  readonly mutated: boolean;
+}
+
+export interface SyncPushServiceDeps {
+  readonly kernel: InkadeDbKernel;
+  readonly sseHub: SseHub;
+  readonly commandPipeline?: CommandPipeline | undefined;
+  readonly documentService: DocumentService;
+  readonly outlineService: OutlineService;
+  readonly taskService?: TaskService | undefined;
+  readonly projectService?: ProjectService | undefined;
+  readonly workflowStateService?: WorkflowStateService | undefined;
+  readonly entityCommentService?: EntityCommentService | undefined;
+  readonly entityLinkService?: EntityLinkService | undefined;
+  readonly objectService?: ObjectService | undefined;
+  readonly objectTypeService?: ObjectTypeService | undefined;
+  readonly threadBindingService?: ThreadBindingService | undefined;
+  readonly preparedInlineRefs?: ReadonlyMap<string, PreparedInlineBlobRefs> | undefined;
+  readonly clientAliasKey?: SyncClientIdAliasKey | undefined;
+  readonly blobReader?: SyncBlobReader | undefined;
+  readonly maxGroupPreparedBytes?: number | undefined;
+  readonly onDocumentChanged?:
+    | ((workspaceId: WorkspaceId, documentId: DocumentId) => void)
+    | undefined;
+}
+
+export type SyncEntityHandlerDeps = SyncPushServiceDeps;
+
+export type SyncUpsertOp<T extends OpenEntityType = OpenEntityType> = Extract<
+  Extract<SyncMutationOp, { op: "object.upsert" }>,
+  { entityType: T }
+>;
+
+export type SyncPatchOp<T extends OpenEntityType = OpenEntityType> = Extract<
+  Extract<SyncMutationOp, { op: "object.patch" }>,
+  { entityType: T }
+>;
+
+export type SyncLifecycleOp<T extends OpenEntityType = OpenEntityType> = Extract<
+  Extract<SyncMutationOp, { op: "object.lifecycle" }>,
+  { entityType: T }
+>;
+
+export type SyncRelationOp<
+  R extends Extract<SyncMutationOp, { op: "relation.mutate" }>["relation"] = Extract<
+    SyncMutationOp,
+    { op: "relation.mutate" }
+  >["relation"],
+> = Extract<Extract<SyncMutationOp, { op: "relation.mutate" }>, { relation: R }>;
+
+export type SyncDocumentOp =
+  | SyncUpsertOp<"document">
+  | SyncPatchOp<"document">
+  | SyncLifecycleOp<"document">
+  | Extract<SyncMutationOp, { op: "prose.patch" }>;
+
+export type SyncOutlineOp = Extract<SyncMutationOp, { op: "outline.batch" | "daily.append" }>;
+
+export type SyncTaskOp =
+  | SyncUpsertOp<"task">
+  | SyncPatchOp<"task">
+  | SyncLifecycleOp<"task">;
+
+export type SyncWorkItemOp =
+  | SyncUpsertOp<"project" | "project_milestone" | "workflow_state">
+  | SyncPatchOp<"project">
+  | SyncLifecycleOp<"project" | "project_milestone" | "workflow_state">;
+
+export type SyncWorkspaceEntityOp =
+  | SyncUpsertOp<"space" | "document_template" | "saved_view" | "workspace_tag">
+  | SyncPatchOp<"user_preferences">
+  | SyncLifecycleOp<"space" | "document_template" | "saved_view">;
+
+export type SyncCommentLinkOp = SyncRelationOp<"entity_comment" | "entity_link">;
+
+export type SyncPdfEntityOp =
+  | SyncUpsertOp<"document_asset">
+  | SyncLifecycleOp<"document_asset">;
+
+export type SyncKernelEntityOp = SyncRelationOp<
+  "entity_tag" | "object_blob" | "entity_property_schema" | "thread_binding"
+>;
+
+export type SyncOpenObjectOp =
+  | SyncUpsertOp<"object_type">
+  | SyncPatchOp<"object_type">
+  | SyncLifecycleOp<"object_type">
+  | Extract<
+      Extract<SyncMutationOp, { op: "object.upsert" | "object.patch" | "object.lifecycle" }>,
+      { entityType: `custom:${string}` }
+    >;
+
+export type SyncEntityOp =
+  | SyncTaskOp
+  | SyncWorkItemOp
+  | SyncWorkspaceEntityOp
+  | SyncCommentLinkOp
+  | SyncPdfEntityOp
+  | SyncKernelEntityOp;

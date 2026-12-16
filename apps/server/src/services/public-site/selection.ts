@@ -1,0 +1,498 @@
+import {
+  asDocumentId,
+  asOutlineNodeId,
+  asSpaceId,
+  evaluateViewQueryOnDocuments,
+  fnv1a32,
+  InkadeError,
+  isDocumentSavedView,
+  isSystemInternalDocument,
+  parseMarkdownWithFrontmatter,
+  resolveDocumentDisplayTitle,
+  type DocumentId,
+  type DocumentSummary,
+  type OutlineNode,
+  type PropertyFieldDefinition,
+  type PublicSite,
+  type PublicSiteBacklinkRef,
+  type PublicSiteDocDetail,
+  type PublicSiteDocSummary,
+  type PublicSiteSpaceInfo,
+  type SavedViewFilter,
+  type SavedViewFilterRule,
+  type Space,
+} from "@inkade/core";
+import { collectSpaceSubtreeIds } from "../../lib/space-tree-utils.ts";
+import {
+  degradeArtifactBlocksInMarkdown,
+  evaluateEmbeddedInkadeViews,
+  extractValidInkadeViewBlocks,
+  indexSpaceSchemaFields,
+  mergeSpacePropertySchemaFields,
+  rewritePublicAttachmentUrls,
+  sanitizePublicDocumentProperties,
+} from "../public-view-renderer.ts";
+import {
+  resolvePublicBasePath,
+  toPublicMeta,
+  type GardenDocsSelection,
+  type PublicSiteCacheSet,
+  type PublicSiteServiceKernel,
+  type ResolvedGardenContext,
+} from "./types.ts";
+
+/** How many recent/pinned summaries back the cheap garden-selection invalidation key. */
+const GARDEN_SELECTION_SAMPLE_SIZE = 50;
+
+function normalizeRuleLookupValue(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string") return value.trim().toLowerCase();
+  if (typeof value === "number" || typeof value === "boolean") return String(value).toLowerCase();
+  return "";
+}
+
+function readSavedViewRuleFieldValue(doc: DocumentSummary, dimId: string): unknown {
+  switch (dimId) {
+    case "kind":
+      return doc.kind;
+    case "space":
+    case "spaceId":
+      return doc.spaceId;
+    case "title":
+      return doc.title;
+    case "slug":
+      return doc.slug;
+    case "dailyDate":
+      return doc.dailyDate;
+    case "sourceUrl":
+      return doc.sourceUrl;
+    case "createdAt":
+      return doc.createdAt;
+    case "updatedAt":
+      return doc.updatedAt;
+    default:
+      return doc.properties?.[dimId];
+  }
+}
+
+function matchesSavedViewRuleValue(actual: unknown, values: readonly string[]): boolean {
+  const wanted = values.map((value) => value.trim().toLowerCase()).filter(Boolean);
+  if (wanted.length === 0) return true;
+  if (Array.isArray(actual)) {
+    return actual.some((item) =>
+      wanted.includes(normalizeRuleLookupValue(item)),
+    );
+  }
+  return wanted.includes(normalizeRuleLookupValue(actual));
+}
+
+/** Evaluates one canonical filter rule strictly; unknown or malformed rules fail closed. */
+function matchesSavedViewRule(
+  doc: DocumentSummary,
+  rule: SavedViewFilterRule,
+): boolean {
+  const values = rule.values;
+  if (!Array.isArray(values) || values.length === 0) return true;
+  const operator = rule.operator;
+  if (operator !== "is" && operator !== "is_any_of" && operator !== "is_not") {
+    return false;
+  }
+  let hit: boolean;
+  switch (rule.dimId) {
+    case "kind":
+      hit = matchesSavedViewRuleValue(doc.kind, values);
+      break;
+    case "space":
+    case "spaceId":
+      hit = matchesSavedViewRuleValue(doc.spaceId, values);
+      break;
+    case "tag": {
+      const wanted = values
+        .map((value) => value.trim().replace(/^#/u, "").toLowerCase())
+        .filter(Boolean);
+      hit = doc.tags.some((tag) => {
+        const normalized = tag.trim().toLowerCase();
+        return wanted.some(
+          (value) => normalized === value || normalized.startsWith(`${value}/`),
+        );
+      });
+      break;
+    }
+    case "pinned":
+      hit = matchesSavedViewRuleValue(doc.pinned ? "pinned" : "unpinned", values);
+      break;
+    case "unread": {
+      const isUnread = doc.unreadAgentUpdate || doc.triage?.markedUnread === true;
+      hit = matchesSavedViewRuleValue(isUnread ? "unread" : null, values);
+      break;
+    }
+    case "ade":
+      // Public gardens do not load ADE thread bindings; fail closed instead of silently widening.
+      return false;
+    default:
+      hit = matchesSavedViewRuleValue(
+        readSavedViewRuleFieldValue(doc, rule.dimId),
+        values,
+      );
+      break;
+  }
+  return operator === "is_not" ? !hit : hit;
+}
+
+function matchesSavedViewFilter(
+  doc: DocumentSummary,
+  filter: SavedViewFilter,
+  activeSpaces: readonly Space[],
+  allSchemaFields: readonly PropertyFieldDefinition[],
+): boolean {
+  if (filter.spaceId) {
+    if (!activeSpaces.some((space) => space.id === filter.spaceId)) return false;
+  }
+  const matchingSpaceIds = filter.spaceId
+    ? collectSpaceSubtreeIds(filter.spaceId, activeSpaces, { excludeArchived: true })
+    : new Set(activeSpaces.map((space) => space.id));
+  if (filter.spaceId && matchingSpaceIds.size === 0) return false;
+  const rules = filter.rules ?? [];
+  for (const rule of rules) {
+    if (!matchesSavedViewRule(doc, rule)) return false;
+  }
+  const evaluated = evaluateViewQueryOnDocuments(
+    [doc],
+    allSchemaFields,
+    {
+      spaceId: filter.spaceId,
+      kind: filter.kind,
+      tag: filter.tag,
+      pinnedOnly: filter.pinnedOnly,
+      unreadOnly: filter.unreadOnly,
+      query: filter.query,
+      filter: filter.propertyFilter,
+      limit: 1,
+      offset: 0,
+    },
+    { matchingSpaceIds },
+  );
+  return evaluated.totalCount > 0;
+}
+
+async function selectGardenDocsOp(
+  kernel: PublicSiteServiceKernel,
+  site: PublicSite,
+): Promise<GardenDocsSelection> {
+  const allSpaces = (await kernel.getCachedWorkspaceSpaces(site.workspaceId)).filter(
+    (space) => space.archivedAt === null,
+  );
+  const activeSpaces = allSpaces;
+
+  let schemas: GardenDocsSelection["schemas"] = null;
+  let matchingDocs: DocumentSummary[] = [];
+
+  if (site.sourceType === "space") {
+    const targetSpaceExists = activeSpaces.some((s) => s.id === site.sourceId);
+    if (targetSpaceExists) {
+      const spaceIds = collectSpaceSubtreeIds(asSpaceId(site.sourceId), activeSpaces, {
+        excludeArchived: true,
+      });
+      const spaceDocs = await kernel.proseTree.listDocumentSummaries(site.workspaceId, {
+        spaceIds: [...spaceIds],
+        includeTrashed: false,
+        includeSystem: false,
+        limit: null,
+      });
+      matchingDocs = spaceDocs.filter(
+        (doc) =>
+          doc.trashedAt === null &&
+          !isSystemInternalDocument(doc) &&
+          spaceIds.has(doc.spaceId),
+      );
+    }
+  } else {
+    const [loadedSchemas, workspaceDocs, savedView] = await Promise.all([
+      kernel.object.listPropertySchemas(site.workspaceId, "document"),
+      kernel.proseTree.listDocumentSummaries(site.workspaceId, {
+        includeTrashed: false,
+        includeSystem: false,
+        limit: null,
+      }),
+      kernel.object.getSavedViewById(site.workspaceId, site.sourceId),
+    ]);
+    schemas = loadedSchemas;
+    if (savedView && isDocumentSavedView(savedView)) {
+      const allSchemaFields = loadedSchemas.flatMap((s) => s.fields);
+      const activeSpaceIds = new Set(activeSpaces.map((space) => space.id));
+      matchingDocs = workspaceDocs.filter(
+        (doc) =>
+          doc.trashedAt === null &&
+          !isSystemInternalDocument(doc) &&
+          activeSpaceIds.has(doc.spaceId) &&
+          matchesSavedViewFilter(doc, savedView.filter, activeSpaces, allSchemaFields),
+      );
+    }
+  }
+
+  matchingDocs.sort(
+    (a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.title.localeCompare(b.title),
+  );
+
+  let maxUpdatedAt = "";
+  let versionSum = 0;
+  let docsDigest = 0x811c9dc5;
+  for (const doc of matchingDocs) {
+    if (doc.updatedAt > maxUpdatedAt) {
+      maxUpdatedAt = doc.updatedAt;
+    }
+    versionSum += doc.version;
+    docsDigest = (docsDigest ^ fnv1a32(`${doc.id}:${doc.version}:${doc.updatedAt}`)) >>> 0;
+  }
+  let spaceDigest = 0x811c9dc5;
+  for (const space of activeSpaces) {
+    spaceDigest = (spaceDigest ^ fnv1a32(`${space.id}:${space.name}:${space.slug}:${space.updatedAt}`)) >>> 0;
+  }
+  const docsWatermark = `${matchingDocs.length}:${maxUpdatedAt}:${versionSum}:${docsDigest.toString(36)}:${spaceDigest.toString(36)}`;
+
+  return {
+    activeSpaces,
+    schemas,
+    matchingDocs,
+    docsWatermark,
+  };
+}
+
+/**
+ * Cheap invalidation index for a garden's document selection. It samples only the most recently
+ * updated (and pinned) summaries plus a table-wide count and the active-space digest, so a warm
+ * garden never materializes the full summary set, let alone document bodies.
+ *
+ * An edit always stamps `updatedAt = now`, which moves the document into this sample (the only way
+ * to fall outside it is a workspace with more than 50 pinned documents). Trash/restore changes the
+ * count, and space renames change the digest.
+ */
+async function computeGardenSelectionIndexKey(
+  kernel: PublicSiteServiceKernel,
+  site: PublicSite,
+): Promise<string> {
+  const [allSpaces, recentDocs, docCount] = await Promise.all([
+    kernel.getCachedWorkspaceSpaces(site.workspaceId),
+    kernel.proseTree.listDocumentSummaries(site.workspaceId, {
+      includeTrashed: false,
+      includeSystem: false,
+      limit: GARDEN_SELECTION_SAMPLE_SIZE,
+    }),
+    kernel.proseTree.countDocumentSummaries(site.workspaceId, {
+      includeTrashed: false,
+      includeSystem: false,
+    }),
+  ]);
+  const spaces = allSpaces.filter((space) => space.archivedAt === null);
+
+  let maxUpdatedAt = "";
+  let versionSum = 0;
+  let docsDigest = 0x811c9dc5;
+  for (const doc of recentDocs) {
+    if (doc.updatedAt > maxUpdatedAt) maxUpdatedAt = doc.updatedAt;
+    versionSum += doc.version;
+    docsDigest = (docsDigest ^ fnv1a32(`${doc.id}:${doc.version}:${doc.updatedAt}`)) >>> 0;
+  }
+
+  let spaceDigest = 0x811c9dc5;
+  for (const space of spaces) {
+    spaceDigest =
+      (spaceDigest ^ fnv1a32(`${space.id}:${space.name}:${space.slug}:${space.updatedAt}`)) >>> 0;
+  }
+
+  return [
+    site.updatedAt,
+    site.enabled ? "1" : "0",
+    docCount,
+    recentDocs.length,
+    maxUpdatedAt,
+    versionSum,
+    docsDigest.toString(36),
+    spaceDigest.toString(36),
+  ].join(":");
+}
+
+/**
+ * Cache-aware selection: a warm garden resolves its documents without any full-table scan, and a
+ * cold one pays the scan exactly once per change to the cheap index key.
+ */
+export async function selectGardenDocsCachedOp(
+  kernel: PublicSiteServiceKernel,
+  caches: Pick<PublicSiteCacheSet, "selectionCache">,
+  site: PublicSite,
+): Promise<GardenDocsSelection> {
+  const indexKey = await computeGardenSelectionIndexKey(kernel, site);
+  const cacheKey = `selection:${site.id}:${indexKey}`;
+  const cached = caches.selectionCache.get(cacheKey)?.value;
+  if (cached) return cached;
+  const selection = await selectGardenDocsOp(kernel, site);
+  caches.selectionCache.set(cacheKey, { siteId: site.id, value: selection });
+  return selection;
+}
+
+export async function resolveGardenContextOp(
+  kernel: PublicSiteServiceKernel,
+  site: PublicSite,
+  preselected?: GardenDocsSelection,
+): Promise<ResolvedGardenContext> {
+  const meta = toPublicMeta(site);
+  const allowedFieldSet = new Set(meta.exposedFields);
+  const selection = preselected ?? (await selectGardenDocsOp(kernel, site));
+  const activeSpaces = selection.activeSpaces;
+  const schemas =
+    selection.schemas ??
+    (await kernel.object.listPropertySchemas(site.workspaceId, "document"));
+  const matchingDocs = selection.matchingDocs;
+
+  const schemaBySpaceId = indexSpaceSchemaFields(schemas);
+
+  const visibleSpaceIds = new Set(matchingDocs.map((d) => d.spaceId));
+  if (site.sourceType === "space") {
+    for (const sid of collectSpaceSubtreeIds(asSpaceId(site.sourceId), activeSpaces, {
+      excludeArchived: true,
+    })) {
+      visibleSpaceIds.add(sid);
+    }
+  }
+  const exposedSpaces: PublicSiteSpaceInfo[] = activeSpaces
+    .filter((space) => visibleSpaceIds.has(space.id))
+    .map((space) => ({
+      id: space.id,
+      parentId: space.parentId && visibleSpaceIds.has(space.parentId) ? space.parentId : null,
+      name: space.name,
+      slug: space.slug,
+    }));
+
+  const schemaFields = mergeSpacePropertySchemaFields(
+    schemaBySpaceId,
+    visibleSpaceIds,
+    allowedFieldSet,
+  );
+
+  const sanitizedSummaryDocs: DocumentSummary[] = [];
+  const visibleSummaries: PublicSiteDocSummary[] = matchingDocs.map((doc) => {
+    const safeProps = sanitizePublicDocumentProperties(doc.properties, allowedFieldSet);
+    const { triage: _omitTriage, ...docWithoutTriage } = doc;
+    const resolvedTitle = resolveDocumentDisplayTitle(doc);
+    sanitizedSummaryDocs.push({
+      ...docWithoutTriage,
+      title: resolvedTitle,
+      properties: safeProps,
+      pinned: false,
+      unreadAgentUpdate: false,
+    });
+    return {
+      id: doc.id,
+      spaceId: doc.spaceId,
+      kind: doc.kind,
+      slug: doc.slug,
+      title: resolvedTitle,
+      tags: doc.tags,
+      excerpt: doc.excerpt,
+      sourceUrl: doc.sourceUrl,
+      properties: safeProps,
+      createdAt: doc.createdAt,
+      updatedAt: doc.updatedAt,
+    };
+  });
+
+  return {
+    site,
+    meta,
+    spaces: exposedSpaces,
+    schemaFields,
+    visibleDocs: matchingDocs,
+    visibleSummaries,
+    sanitizedSummaryDocs,
+  };
+}
+
+export async function resolvePublicDocDetailOp(
+  kernel: PublicSiteServiceKernel,
+  ctx: ResolvedGardenContext,
+  docSummary: DocumentSummary,
+  options?: { readonly basePath?: string | null | undefined },
+): Promise<{
+  readonly detail: PublicSiteDocDetail;
+  readonly outlineNodes?: readonly OutlineNode[] | undefined;
+}> {
+  const doc = await kernel.proseTree.getDocumentById(ctx.site.workspaceId, docSummary.id);
+  if (!doc || doc.trashedAt !== null) {
+    throw new InkadeError("NOT_FOUND", `Document "${docSummary.id}" not found`);
+  }
+  const visibleById = new Map(ctx.visibleSummaries.map((d) => [d.id, d]));
+  const allowedFieldSet = new Set(ctx.meta.exposedFields);
+  const { bodyMarkdown: rawBodyMarkdown } = parseMarkdownWithFrontmatter(doc.contentMarkdown);
+  const basePath = resolvePublicBasePath(options?.basePath);
+  const buildPublicSiteAttachmentUrl = (attachmentId: string): string =>
+    `${basePath}/api/v1/public/sites/${encodeURIComponent(ctx.meta.slug)}/docs/${encodeURIComponent(doc.slug)}/attachments/${encodeURIComponent(attachmentId)}`;
+  const degradedBodyMarkdown = await degradeArtifactBlocksInMarkdown(
+    kernel.blob,
+    ctx.site.workspaceId,
+    doc.id,
+    rawBodyMarkdown,
+  );
+  const bodyMarkdown = rewritePublicAttachmentUrls(
+    degradedBodyMarkdown,
+    buildPublicSiteAttachmentUrl,
+  );
+
+  const [rawOutlineNodes, rawBacklinks] = await Promise.all([
+    doc.kind === "outline" ? kernel.proseTree.listOutlineNodes(doc.id) : Promise.resolve(undefined),
+    kernel.object.listBacklinks(ctx.site.workspaceId, "document", doc.id),
+  ]);
+  const outlineNodes = rawOutlineNodes?.map((node) => ({
+    ...node,
+    contentMarkdown: rewritePublicAttachmentUrls(node.contentMarkdown, buildPublicSiteAttachmentUrl),
+    noteMarkdown:
+      node.noteMarkdown !== undefined
+        ? rewritePublicAttachmentUrls(node.noteMarkdown, buildPublicSiteAttachmentUrl)
+        : undefined,
+  }));
+
+  const backlinkSeen = new Set<DocumentId>();
+  const backlinks: PublicSiteBacklinkRef[] = [];
+  for (const link of rawBacklinks) {
+    const srcDocId =
+      link.srcType === "document"
+        ? asDocumentId(link.srcId)
+        : link.srcType === "outline_node"
+          ? await kernel.proseTree.findDocumentIdByNodeId(
+              ctx.site.workspaceId,
+              asOutlineNodeId(link.srcId),
+            )
+          : null;
+    if (!srcDocId) continue;
+    const src = visibleById.get(srcDocId);
+    if (!src || src.id === doc.id || backlinkSeen.has(src.id)) continue;
+    backlinkSeen.add(src.id);
+    backlinks.push({ id: src.id, slug: src.slug, title: resolveDocumentDisplayTitle(src), excerpt: src.excerpt });
+  }
+
+  const validBlocks = extractValidInkadeViewBlocks(bodyMarkdown);
+  const embeddedViews = evaluateEmbeddedInkadeViews({
+    blocks: validBlocks,
+    docs: ctx.sanitizedSummaryDocs,
+    resolveSchemaFields: () => ctx.schemaFields,
+  });
+
+  const detail: PublicSiteDocDetail = {
+    id: doc.id,
+    spaceId: doc.spaceId,
+    kind: doc.kind,
+    slug: doc.slug,
+    title: resolveDocumentDisplayTitle(doc),
+    tags: doc.tags,
+    excerpt: doc.excerpt,
+    sourceUrl: doc.sourceUrl,
+    properties: sanitizePublicDocumentProperties(doc.properties, allowedFieldSet),
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+    contentMarkdown: bodyMarkdown,
+    ...(outlineNodes ? { outlineNodes } : {}),
+    backlinks,
+    ...(embeddedViews ? { embeddedViews } : {}),
+  };
+
+  return { detail, outlineNodes };
+}

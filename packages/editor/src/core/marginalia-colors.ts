@@ -1,0 +1,88 @@
+import {
+  COMMENT_COLORS,
+  HIGHLIGHT_COLOR_SPEC_MAP,
+  type CommentColor,
+  type HighlightColor,
+} from "@inkade/core";
+
+export interface CommentColorSpec {
+  readonly color: CommentColor;
+  readonly i18nKey:
+    | "reader.highlightAmber"
+    | "reader.highlightRose"
+    | "reader.highlightEmerald"
+    | "reader.commentColorSky"
+    | "reader.commentColorViolet"
+    | "reader.commentColorSlate";
+  readonly markColor: HighlightColor;
+  readonly dotClass: string;
+  readonly swatchClass: string;
+  readonly borderClass: string;
+}
+
+const COMMENT_COLOR_DETAILS: Readonly<
+  Record<CommentColor, Omit<CommentColorSpec, "color">>
+> = {
+  amber: {
+    i18nKey: "reader.highlightAmber",
+    markColor: "amber",
+    dotClass: HIGHLIGHT_COLOR_SPEC_MAP.amber.dotClass,
+    swatchClass: HIGHLIGHT_COLOR_SPEC_MAP.amber.swatchClass,
+    borderClass: HIGHLIGHT_COLOR_SPEC_MAP.amber.borderClass,
+  },
+  rose: {
+    i18nKey: "reader.highlightRose",
+    markColor: "rose",
+    dotClass: HIGHLIGHT_COLOR_SPEC_MAP.rose.dotClass,
+    swatchClass: HIGHLIGHT_COLOR_SPEC_MAP.rose.swatchClass,
+    borderClass: HIGHLIGHT_COLOR_SPEC_MAP.rose.borderClass,
+  },
+  emerald: {
+    i18nKey: "reader.highlightEmerald",
+    markColor: "emerald",
+    dotClass: HIGHLIGHT_COLOR_SPEC_MAP.emerald.dotClass,
+    swatchClass: HIGHLIGHT_COLOR_SPEC_MAP.emerald.swatchClass,
+    borderClass: HIGHLIGHT_COLOR_SPEC_MAP.emerald.borderClass,
+  },
+  sky: {
+    i18nKey: "reader.commentColorSky",
+    markColor: "blue",
+    dotClass: "bg-sky-400",
+    swatchClass: "bg-sky-400",
+    borderClass: "border-border",
+  },
+  violet: {
+    i18nKey: "reader.commentColorViolet",
+    markColor: "rose",
+    dotClass: "bg-violet-400",
+    swatchClass: "bg-violet-400",
+    borderClass: "border-border",
+  },
+  slate: {
+    i18nKey: "reader.commentColorSlate",
+    markColor: "amber",
+    dotClass: "bg-slate-400",
+    swatchClass: "bg-slate-400",
+    borderClass: "border-border",
+  },
+};
+
+export const COMMENT_COLOR_SPECS: readonly CommentColorSpec[] = COMMENT_COLORS.map((color) => ({
+  color,
+  ...COMMENT_COLOR_DETAILS[color],
+}));
+
+export const COMMENT_COLOR_SPEC_MAP: Readonly<Record<CommentColor, CommentColorSpec>> =
+  Object.fromEntries(COMMENT_COLOR_SPECS.map((spec) => [spec.color, spec])) as Readonly<
+    Record<CommentColor, CommentColorSpec>
+  >;
+
+export function normalizeCommentColor(raw: unknown): CommentColor {
+  const value = (typeof raw === "string" ? raw : "amber").trim().toLowerCase();
+  if (value === "blue") return "sky";
+  return Object.hasOwn(COMMENT_COLOR_SPEC_MAP, value) ? (value as CommentColor) : "amber";
+}
+
+export function getCommentColorSpec(color: CommentColor | null | undefined): CommentColorSpec {
+  return COMMENT_COLOR_SPEC_MAP[normalizeCommentColor(color)];
+}

@@ -1,0 +1,281 @@
+import { describe, expect, test } from "bun:test";
+import {
+  asAttachmentId,
+  asDocumentId,
+  asSpaceId,
+  SYNC_SCHEMA_VERSION,
+} from "@inkade/core";
+import { MemoryOutboxStore } from "./memory-outbox-store.ts";
+import { MemoryReplicaStore } from "./memory-replica-store.ts";
+import {
+  discardIncompatibleWorkInNamespaceAfterConfirmation,
+  isCompatibleSyncV3Op,
+  scanPersistedNamespacesForProtocolMismatch,
+  type PersistedNamespaceSnapshotSource,
+} from "./protocol-mismatch-guard.ts";
+import type {
+  LocalPendingBlobRecord,
+  OutboxMutationRecord,
+  ReplicaSyncMeta,
+} from "../types/index.ts";
+
+const DOC_ID = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5PMG");
+const SPC_ID = asSpaceId("spc_01ARZ3NDEKTSV4RRFFQ69G5PMG");
+
+function makeOutboxMutation(
+  id: string,
+  op: OutboxMutationRecord["op"],
+  status: OutboxMutationRecord["status"] = "pending",
+): OutboxMutationRecord {
+  return {
+    mutationId: id,
+    clientId: "cli_pmg_1",
+    clientSeq: 1,
+    partitionKey: `doc:${DOC_ID}`,
+    dependsOn: [],
+    op,
+    status,
+    retryCount: 0,
+    nextRetryAt: 0,
+    createdAt: "2026-12-12T00:00:00.000Z",
+    updatedAt: "2026-12-12T00:00:00.000Z",
+  };
+}
+
+function makeBlob(
+  id: string,
+  status: LocalPendingBlobRecord["status"],
+): LocalPendingBlobRecord {
+  return {
+    attachmentId: asAttachmentId(id),
+    documentId: DOC_ID,
+    filename: `${id}.png`,
+    mimeType: "image/png",
+    byteSize: 3,
+    sha256: "a".repeat(64),
+    bytes: new Uint8Array([1, 2, 3]),
+    status,
+    createdAt: "2026-12-12T00:00:00.000Z",
+    orphanedAt: null,
+  };
+}
+
+function makeMeta(overrides?: Partial<ReplicaSyncMeta>): ReplicaSyncMeta {
+  return {
+    key: "primary",
+    syncEpoch: "ep_1",
+    lastSeq: 5,
+    scopeHash: "scope_1",
+    bootstrapComplete: true,
+    bootstrapPhase: "ready",
+    bootstrapStartSeq: null,
+    bootstrapCursor: null,
+    lastChecksumAt: null,
+    lastPullAt: null,
+    lastPushAt: null,
+    serverInstanceId: "srv_1",
+    protocolVersion: SYNC_SCHEMA_VERSION,
+    ...overrides,
+  };
+}
+
+describe("protocol-mismatch-guard unit coverage", () => {
+  test("isCompatibleSyncV3Op rejects non-plain records, legacy .kind ops, and malformed V3 ops", () => {
+    expect(isCompatibleSyncV3Op(null)).toBe(false);
+    expect(isCompatibleSyncV3Op("object.patch")).toBe(false);
+    expect(isCompatibleSyncV3Op([])).toBe(false);
+    expect(
+      isCompatibleSyncV3Op({
+        kind: "document.update_content",
+        op: "object.patch",
+        entityType: "document",
+        entityId: DOC_ID,
+        patch: { title: "Bad" },
+      }),
+    ).toBe(false);
+    expect(
+      isCompatibleSyncV3Op({
+        op: "object.patch",
+        entityType: "document",
+        entityId: DOC_ID,
+        patch: { title: "Valid" },
+      }),
+    ).toBe(true);
+    expect(
+      isCompatibleSyncV3Op({
+        op: "object.upsert",
+        entityType: "workspace",
+        entityId: "ws_1",
+        payload: {},
+      }),
+    ).toBe(false);
+  });
+
+  test("scans drafts, pending blobs, replica vs source versions, dedupes inactive namespaces, and closes inactive handles", async () => {
+    const activeOutbox = new MemoryOutboxStore("ns_active");
+    const activeReplica = new MemoryReplicaStore("ns_active");
+    await activeReplica.putMeta(makeMeta({ protocolVersion: 2 }));
+    await activeOutbox.putPendingBlob(makeBlob("att_01ARZ3NDEKTSV4RRFFQ69G5P01", "pending_upload"));
+    await activeOutbox.putPendingBlob(makeBlob("att_01ARZ3NDEKTSV4RRFFQ69G5P02", "uploading"));
+    await activeOutbox.putPendingBlob(makeBlob("att_01ARZ3NDEKTSV4RRFFQ69G5P03", "uploaded"));
+
+    const dupOutbox = new MemoryOutboxStore("ns_inactive");
+    const dupReplica = new MemoryReplicaStore("ns_inactive");
+    await dupOutbox.putPendingBlob(makeBlob("att_01ARZ3NDEKTSV4RRFFQ69G5P04", "pending_upload"));
+    let closeCalls = 0;
+
+    const inactiveSource: PersistedNamespaceSnapshotSource = {
+      namespace: "ns_inactive",
+      protocolVersion: null,
+      outboxStore: dupOutbox,
+      replicaStore: dupReplica,
+      close: () => {
+        closeCalls += 1;
+      },
+    };
+
+    const duplicateSameAsActive: PersistedNamespaceSnapshotSource = {
+      namespace: "ns_active",
+      outboxStore: activeOutbox,
+      close: () => {
+        closeCalls += 100;
+      },
+    };
+
+    const report = await scanPersistedNamespacesForProtocolMismatch({
+      activeNamespace: {
+        namespace: "ns_active",
+        outboxStore: activeOutbox,
+        replicaStore: activeReplica,
+        uncommittedDrafts: [
+          { documentId: DOC_ID, incompatibleReason: "v2_missing_ancestor" },
+          { documentId: DOC_ID, protocolVersion: 2 },
+          { documentId: DOC_ID, baseContentSha256: null },
+          { documentId: DOC_ID, baseContentSha256: "" },
+          { documentId: DOC_ID, protocolVersion: 3, baseContentSha256: "b".repeat(64) },
+        ],
+      },
+      inactiveNamespaces: [duplicateSameAsActive, inactiveSource, inactiveSource],
+    });
+
+    expect(closeCalls).toBe(1);
+    expect(report.blocked).toBe(true);
+    expect(report.primaryReason).toBe("legacy_uncommitted_drafts");
+    // Because activeReplica is stamped V2, forceVersionMismatch treats every draft in ns_active as incompatible.
+    expect(report.totalUncommittedDrafts).toBe(5);
+    expect(report.totalPendingBlobs).toBe(3);
+    expect(report.needsDisposableReplicaReset).toBe(false);
+    expect(report.namespaces[0]?.detectedProtocolVersion).toBe(2);
+    expect(report.namespaces[0]?.blockedReasons).toEqual([
+      "legacy_uncommitted_drafts",
+      "legacy_pending_blobs",
+      "protocol_version_mismatch",
+    ]);
+    expect(report.namespaces[1]?.detectedProtocolVersion).toBeNull();
+    expect(report.namespaces[1]?.pendingBlobCount).toBe(1);
+    expect(report.namespaces[1]?.blockedReasons).toEqual(["legacy_pending_blobs"]);
+
+    // In a V3-stamped active namespace, valid drafts pass while empty/null SHA or V2 drafts still block.
+    const v3Outbox = new MemoryOutboxStore("ns_v3_draft_check");
+    const v3Replica = new MemoryReplicaStore("ns_v3_draft_check");
+    await v3Replica.putMeta(makeMeta({ protocolVersion: 3 }));
+    const v3DraftReport = await scanPersistedNamespacesForProtocolMismatch({
+      activeNamespace: {
+        namespace: "ns_v3_draft_check",
+        outboxStore: v3Outbox,
+        replicaStore: v3Replica,
+        uncommittedDrafts: [
+          { documentId: DOC_ID, protocolVersion: 3, baseContentSha256: "b".repeat(64) },
+          { documentId: DOC_ID, baseContentSha256: "" },
+        ],
+      },
+    });
+    expect(v3DraftReport.blocked).toBe(true);
+    expect(v3DraftReport.totalUncommittedDrafts).toBe(1);
+  });
+
+  test("triggers disposable replica reset for clean mismatched or unversioned active replicas, but never for fresh uninitialized ones", async () => {
+    const cleanOutbox = new MemoryOutboxStore("ns_clean_v3");
+    const freshReplica = new MemoryReplicaStore("ns_clean_v3");
+    await freshReplica.putMeta(
+      makeMeta({
+        protocolVersion: null,
+        bootstrapComplete: false,
+        lastSeq: 0,
+        syncEpoch: null,
+      }),
+    );
+
+    const freshReport = await scanPersistedNamespacesForProtocolMismatch({
+      activeNamespace: {
+        namespace: "ns_clean_v3",
+        outboxStore: cleanOutbox,
+        replicaStore: freshReplica,
+      },
+    });
+    expect(freshReport.blocked).toBe(false);
+    expect(freshReport.needsDisposableReplicaReset).toBe(false);
+
+    await freshReplica.putMeta(
+      makeMeta({
+        protocolVersion: null,
+        bootstrapComplete: false,
+        lastSeq: 0,
+        syncEpoch: "ep_old",
+      }),
+    );
+    const legacyEpochReport = await scanPersistedNamespacesForProtocolMismatch({
+      activeNamespace: {
+        namespace: "ns_clean_v3",
+        outboxStore: cleanOutbox,
+        replicaStore: freshReplica,
+      },
+    });
+    expect(legacyEpochReport.blocked).toBe(false);
+    expect(legacyEpochReport.needsDisposableReplicaReset).toBe(true);
+  });
+
+  test("discardIncompatibleWorkInNamespaceAfterConfirmation preserves valid V3 ops and cleans mismatched work", async () => {
+    const outbox = new MemoryOutboxStore("ns_discard");
+    const validOp: OutboxMutationRecord["op"] = {
+      op: "object.upsert",
+      entityType: "space",
+      entityId: SPC_ID,
+      payload: { name: "Keep" },
+    };
+    const legacyOp = JSON.parse(
+      JSON.stringify({ kind: "space.create", spaceId: SPC_ID, name: "Legacy" }),
+    ) as OutboxMutationRecord["op"];
+
+    await outbox.enqueue(makeOutboxMutation("mut_valid_v3", validOp));
+    await outbox.enqueue(makeOutboxMutation("mut_legacy_v2", legacyOp, "conflict"));
+    await outbox.putPendingBlob(makeBlob("att_01ARZ3NDEKTSV4RRFFQ69G5P10", "uploading"));
+    await outbox.putPendingBlob(makeBlob("att_01ARZ3NDEKTSV4RRFFQ69G5P11", "uploaded"));
+
+    const activeDrop = await discardIncompatibleWorkInNamespaceAfterConfirmation({
+      source: {
+        namespace: "ns_discard",
+        protocolVersion: 3,
+        outboxStore: outbox,
+      },
+      active: true,
+    });
+    expect(activeDrop).toEqual({ droppedMutationCount: 1, droppedBlobCount: 1 });
+    const remaining = await outbox.listMutations();
+    expect(remaining.map((m) => m.mutationId)).toEqual(["mut_valid_v3"]);
+    expect(await outbox.getPendingBlob(asAttachmentId("att_01ARZ3NDEKTSV4RRFFQ69G5P11"))).not.toBeNull();
+
+    // Inactive namespace without stamped protocolVersion triggers forceVersionMismatch=true and drops remaining work.
+    await outbox.putPendingBlob(makeBlob("att_01ARZ3NDEKTSV4RRFFQ69G5P12", "pending_upload"));
+    const inactiveDrop = await discardIncompatibleWorkInNamespaceAfterConfirmation({
+      source: {
+        namespace: "ns_discard",
+        protocolVersion: null,
+        outboxStore: outbox,
+      },
+      active: false,
+    });
+    expect(inactiveDrop).toEqual({ droppedMutationCount: 1, droppedBlobCount: 1 });
+    expect(await outbox.listMutations()).toEqual([]);
+  });
+});

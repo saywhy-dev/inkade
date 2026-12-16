@@ -1,0 +1,163 @@
+export const MAX_IN_OPERATOR_PARAMS = 500;
+
+export const CUSTOM_TYPE_RANGE_LOWER = "custom:";
+export const CUSTOM_TYPE_RANGE_UPPER = "custom;";
+
+export const QUERY_FILTER_OPERATORS = [
+  "eq",
+  "neq",
+  "gt",
+  "gte",
+  "lt",
+  "lte",
+  "in",
+  "contains",
+] as const;
+
+export type QueryFilterOperator = (typeof QUERY_FILTER_OPERATORS)[number];
+
+export const ALL_QUERY_MATRIX_OPERATORS = [
+  ...QUERY_FILTER_OPERATORS,
+  "custom_prefix",
+  "fts",
+] as const;
+
+export type QueryMatrixOperator = (typeof ALL_QUERY_MATRIX_OPERATORS)[number];
+
+export type OperatorComplexityClass = "index" | "bounded_scan";
+
+export interface OperatorIndexSpec {
+  readonly operator: QueryMatrixOperator;
+  readonly complexityClass: OperatorComplexityClass;
+  readonly asymptoticCost: "O(log N)" | "O(K) bounded";
+  readonly sqlTemplate: string;
+  readonly supportsScalar: boolean;
+  readonly supportsProperty: boolean;
+  readonly supportsOrGroup: boolean;
+  readonly requiresLeadingScope: boolean;
+  readonly maxBindParams?: number;
+  readonly description: string;
+}
+
+export const OPERATOR_INDEX_MATRIX: Readonly<Record<QueryMatrixOperator, OperatorIndexSpec>> = {
+  eq: {
+    operator: "eq",
+    complexityClass: "index",
+    asymptoticCost: "O(log N)",
+    sqlTemplate: "col = ?",
+    supportsScalar: true,
+    supportsProperty: true,
+    supportsOrGroup: true,
+    requiresLeadingScope: false,
+    description: "Exact equality using leading/covering B-Tree index lookup.",
+  },
+  neq: {
+    operator: "neq",
+    complexityClass: "index",
+    asymptoticCost: "O(log N)",
+    sqlTemplate: "col != ? (NULL-safe branch when checking nullable columns)",
+    supportsScalar: true,
+    supportsProperty: true,
+    supportsOrGroup: false,
+    requiresLeadingScope: true,
+    description: "Inequality over indexed prefix narrowed by workspace/type/space scope.",
+  },
+  gt: {
+    operator: "gt",
+    complexityClass: "index",
+    asymptoticCost: "O(log N)",
+    sqlTemplate: "col > ?",
+    supportsScalar: true,
+    supportsProperty: true,
+    supportsOrGroup: false,
+    requiresLeadingScope: false,
+    description: "Lower-bounded range seek on B-Tree index.",
+  },
+  gte: {
+    operator: "gte",
+    complexityClass: "index",
+    asymptoticCost: "O(log N)",
+    sqlTemplate: "col >= ?",
+    supportsScalar: true,
+    supportsProperty: true,
+    supportsOrGroup: false,
+    requiresLeadingScope: false,
+    description: "Inclusive lower-bounded range seek on B-Tree index.",
+  },
+  lt: {
+    operator: "lt",
+    complexityClass: "index",
+    asymptoticCost: "O(log N)",
+    sqlTemplate: "col < ?",
+    supportsScalar: true,
+    supportsProperty: true,
+    supportsOrGroup: false,
+    requiresLeadingScope: false,
+    description: "Upper-bounded range seek on B-Tree index.",
+  },
+  lte: {
+    operator: "lte",
+    complexityClass: "index",
+    asymptoticCost: "O(log N)",
+    sqlTemplate: "col <= ?",
+    supportsScalar: true,
+    supportsProperty: true,
+    supportsOrGroup: false,
+    requiresLeadingScope: false,
+    description: "Inclusive upper-bounded range seek on B-Tree index.",
+  },
+  in: {
+    operator: "in",
+    complexityClass: "index",
+    asymptoticCost: "O(log N)",
+    sqlTemplate: "col IN (?, ... <= 500)",
+    supportsScalar: true,
+    supportsProperty: true,
+    supportsOrGroup: false,
+    requiresLeadingScope: false,
+    maxBindParams: MAX_IN_OPERATOR_PARAMS,
+    description: "Bounded multi-value index probe capped at 500 bound parameters.",
+  },
+  custom_prefix: {
+    operator: "custom_prefix",
+    complexityClass: "index",
+    asymptoticCost: "O(log N)",
+    sqlTemplate: "type_id >= 'custom:' AND type_id < 'custom;'",
+    supportsScalar: true,
+    supportsProperty: false,
+    supportsOrGroup: false,
+    requiresLeadingScope: false,
+    description: "ASCII-ordered closed-open B-Tree range replacing LIKE 'custom:%'.",
+  },
+  fts: {
+    operator: "fts",
+    complexityClass: "index",
+    asymptoticCost: "O(log N)",
+    sqlTemplate: "fts_table MATCH ?",
+    supportsScalar: false,
+    supportsProperty: false,
+    supportsOrGroup: false,
+    requiresLeadingScope: true,
+    description: "Full-text inverted index probe via FTS5 MATCH.",
+  },
+  contains: {
+    operator: "contains",
+    complexityClass: "bounded_scan",
+    asymptoticCost: "O(K) bounded",
+    sqlTemplate: "LOWER(col) LIKE ? ESCAPE '\\'",
+    supportsScalar: true,
+    supportsProperty: true,
+    supportsOrGroup: true,
+    requiresLeadingScope: true,
+    description:
+      "Case-insensitive substring match bounded by mandatory leading workspace_id/type_id/space_id scope constraints.",
+  },
+};
+
+export function getOperatorIndexSpec(op: QueryMatrixOperator): OperatorIndexSpec {
+  return OPERATOR_INDEX_MATRIX[op];
+}
+
+export function isIndexedOperator(op: QueryMatrixOperator): boolean {
+  return OPERATOR_INDEX_MATRIX[op].complexityClass === "index";
+}

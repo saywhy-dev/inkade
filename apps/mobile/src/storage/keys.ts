@@ -1,0 +1,56 @@
+import { LOCALE_STORAGE_KEY } from "@inkade/i18n";
+
+/**
+ * Single Source of Truth for all local KV / SecureStore keys in `apps/mobile`.
+ */
+export const MOBILE_KV_KEYS = {
+  credentials: "inkade.mobile.credentials.v1",
+  readingProgress: "inkade.mobile.readingProgress.v1",
+  activeWorkspaceId: "inkade.mobile.activeWorkspaceId",
+  locale: "inkade:mobile:locale",
+  haptics: "inkade:mobile:haptics",
+  whoamiCache: "inkade:mobile:whoami-cache",
+  syncKnownNamespaces: "inkade:mobile:sync-known-namespaces",
+  sessionGenerationFence: "inkade:mobile:session-generation-fence",
+  surface: "inkade:mobile:surface",
+  accent: "inkade:mobile:accent",
+  uiSkin: "inkade:mobile:ui-skin",
+  paper: "inkade:mobile:paper",
+  readerFont: "inkade:mobile:reader-font",
+  readerFontSize: "inkade:mobile:reader-font-size",
+  typeset: "inkade:mobile:typeset",
+  motionProfile: "inkade:mobile:motion-profile",
+  recentSearches: "inkade:mobile:recent-searches",
+} as const;
+
+/**
+ * Prefix namespaces for dynamic/user-scoped mobile KV entries wiped on sign-out or session purge.
+ */
+export const MOBILE_KV_PREFIXES = {
+  readingProgress: "inkade.mobile.readingProgress",
+  crashDraft: "inkade.mobile.crashDraft:",
+  isolatedPersonalDraft: "inkade:mobile:isolated-personal-draft:",
+  themeLegacy: "inkade.mobile.theme.",
+} as const;
+
+/**
+ * Exact set of persisted user theme preference KV keys (mirrors `THEME_PREF_SPECS`).
+ */
+export const MOBILE_THEME_PREF_KV_KEYS = [
+  MOBILE_KV_KEYS.surface,
+  MOBILE_KV_KEYS.accent,
+  MOBILE_KV_KEYS.uiSkin,
+  MOBILE_KV_KEYS.paper,
+  MOBILE_KV_KEYS.readerFont,
+  MOBILE_KV_KEYS.readerFontSize,
+  MOBILE_KV_KEYS.typeset,
+  MOBILE_KV_KEYS.motionProfile,
+] as const;
+
+/**
+ * Shared `localStorage` keys bridged into the embedded `@inkade/web` WebView.
+ */
+export const WEB_SHELL_STORAGE_KEYS = {
+  authToken: "inkade:auth-token",
+  locale: LOCALE_STORAGE_KEY,
+} as const;

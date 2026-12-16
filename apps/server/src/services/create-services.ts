@@ -1,0 +1,373 @@
+import type { DocumentId, WorkspaceId } from "@inkade/core";
+import { createCommandPipeline } from "../application/command-pipeline.ts";
+import { PrincipalResolver } from "../auth/principal-resolver.ts";
+import { AiRewriteService } from "./ai-rewrite-service.ts";
+import { ArtifactService, resolveSandboxRuntimeConfig } from "./artifact-service.ts";
+import { AskService } from "./ask-service.ts";
+import { AttachmentService } from "./attachment-service.ts";
+import { AuditRollbackService } from "./audit-rollback-service.ts";
+import { AuditService } from "./audit-service.ts";
+import { createBlobProcessorRegistry } from "./blob/processor-registry.ts";
+import { BootstrapService } from "./bootstrap-service.ts";
+import { BriefingService } from "./briefing-service.ts";
+import { CalendarService } from "./calendar-service.ts";
+import { ClipperService } from "./clipper-service.ts";
+import { ContextPackService } from "./context-pack-service.ts";
+import { DocumentService } from "./document-service.ts";
+import { EntityCommentService } from "./entity-comment-service.ts";
+import { EntityLinkService } from "./entity-link-service.ts";
+import { EntityPropertySchemaService } from "./entity-property-schema-service.ts";
+import { ExportService } from "./export-service.ts";
+import { GraphService } from "./graph-service.ts";
+import { GuidanceService } from "./guidance-service.ts";
+import { IdempotencyService } from "./idempotency-service.ts";
+import { ImportService } from "./import-service.ts";
+import { IngestService } from "./ingest-service.ts";
+import { InboxFeedService } from "./inbox-feed-service.ts";
+import { MigrationTargetService } from "./migration-target-service.ts";
+import { createObjectCommands } from "./object/commands.ts";
+import { ObjectService } from "./object/object-service.ts";
+import { ObjectTypeService } from "./object/object-type-service.ts";
+import { OramaIndexService } from "./orama-index-service.ts";
+import { OutlineService } from "./outline-service.ts";
+import { PdfService } from "./pdf-service.ts";
+import { PreferencesService } from "./preferences-service.ts";
+import { ProjectService } from "./project-service.ts";
+import { PublicSiteService } from "./public-site-service.ts";
+import { SavedViewService } from "./saved-view-service.ts";
+import { ScopeRuleService } from "./scope-rule-service.ts";
+import { SearchService } from "./search-service.ts";
+import { SemanticSearchService } from "./semantic-search-service.ts";
+import { ShareService } from "./share-service.ts";
+import { SpaceService } from "./space-service.ts";
+import {
+  resolveOrCreateServerInstanceId,
+  SyncBlobStore,
+  SyncChecksumsService,
+  SyncPullService,
+  SyncPushService,
+} from "./sync/index.ts";
+import { TagService } from "./tag-service.ts";
+import { TaskService } from "./task-service.ts";
+import { TemplateService } from "./template-service.ts";
+import { ThreadBindingService } from "./thread-binding-service.ts";
+import { TokenService } from "./token-service.ts";
+import { ViewQueryService } from "./view-query-service.ts";
+import { ViewerContextStore } from "./viewer-context-store.ts";
+import { WakeService } from "./wake-service.ts";
+import { WorkflowStateService } from "./workflow-state-service.ts";
+import { WorkspaceHealthService } from "./workspace-health-service.ts";
+import { WorkspaceSaasService } from "./workspace-saas-service.ts";
+import { WorkspaceStatsService } from "./workspace-stats-service.ts";
+import { createCommentMentionWakeBridge, createTaskWakeEventBridge } from "./wake/bridges.ts";
+import type { CreateInkadeServicesDeps, InkadeServices } from "./service-contracts.ts";
+
+export type { CreateInkadeServicesDeps, InkadeServices } from "./service-contracts.ts";
+
+/** Content/indexing services: the audit/embedding spine plus every prose-tree writer it feeds. */
+function createCoreServices(deps: CreateInkadeServicesDeps) {
+  const { kernel, sseHub } = deps;
+  const audit = new AuditService(kernel);
+  const oramaIndex = new OramaIndexService();
+  const semanticSearch = new SemanticSearchService(kernel, {
+    embeddingProvider: deps.embeddingProvider,
+    fetchFn: deps.embeddingFetch,
+    auditService: audit,
+    logger: deps.logger,
+    oramaIndex,
+  });
+  const notifyDocumentChanged = (workspaceId: WorkspaceId, documentId: DocumentId): void => {
+    semanticSearch.scheduleIndexDocument(workspaceId, documentId);
+    deps.onDocumentChanged?.(workspaceId, documentId);
+  };
+  const clock = deps.now;
+  const commandPipeline = createCommandPipeline({
+    kernel,
+    sseHub,
+    logger: deps.logger,
+    auditService: audit,
+    onDocumentChanged: notifyDocumentChanged,
+    ...(clock !== undefined ? { now: () => new Date(clock()) } : {}),
+  });
+  const wake = new WakeService(kernel, sseHub);
+  const space = new SpaceService(kernel, sseHub);
+  const outline = new OutlineService(kernel, sseHub, {
+    auditService: audit,
+    onDocumentChanged: notifyDocumentChanged,
+    onOutlineWriteWake: async (principal, doc, ctx) => {
+      await wake.claimUnownedForDocumentWrite(principal, doc.id, ctx);
+    },
+  });
+  const blobProcessors = createBlobProcessorRegistry({
+    kernel,
+    commandPipeline,
+    ...(deps.audioTranscriptHook !== undefined
+      ? { audioHook: deps.audioTranscriptHook }
+      : {}),
+  });
+  const attachment = new AttachmentService({
+    kernel,
+    blobStorageDir: deps.dataDir,
+    sseHub,
+    auditService: audit,
+    ...(deps.attachmentDraftLeaseTtlMs !== undefined
+      ? { draftLeaseTtlMs: deps.attachmentDraftLeaseTtlMs }
+      : {}),
+    ...(clock !== undefined ? { now: () => new Date(clock()).toISOString() } : {}),
+  });
+  const document = new DocumentService(
+    kernel,
+    sseHub,
+    notifyDocumentChanged,
+    audit,
+    (principal, documentId, targetRevisionId, changeSummary, options) =>
+      outline.restoreRevisionSnapshot(principal, documentId, targetRevisionId, changeSummary, options),
+    wake,
+    {
+      oramaIndex,
+      deleteAttachmentBlobs: (keys) => attachment.deleteBlobsByStorageKeys(keys),
+    },
+  );
+  const auditRollback = new AuditRollbackService({
+    kernel,
+    auditService: audit,
+    documentService: document,
+    outlineService: outline,
+    sseHub,
+    onDocumentChanged: notifyDocumentChanged,
+    commandPipeline,
+  });
+  const bootstrap = new BootstrapService({
+    kernel,
+    auth: deps.auth,
+    defaultWorkspaceId: deps.defaultWorkspaceId,
+    localAutoAuth: deps.localAutoAuth,
+    allowSignup: deps.allowSignup,
+    seedMode: deps.seedMode,
+  });
+  return {
+    audit,
+    oramaIndex,
+    semanticSearch,
+    notifyDocumentChanged,
+    commandPipeline,
+    wake,
+    space,
+    outline,
+    attachment,
+    blobProcessors,
+    document,
+    auditRollback,
+    bootstrap,
+    threadBinding: new ThreadBindingService(kernel, sseHub, audit, wake),
+    search: new SearchService(kernel),
+    token: new TokenService(kernel, sseHub),
+    scopeRule: new ScopeRuleService(kernel),
+  };
+}
+
+type CoreServices = ReturnType<typeof createCoreServices>;
+
+/** Entity-kernel services: the polymorphic object store's project/task/comment/link/schema owners. */
+function createEntityServices(
+  deps: CreateInkadeServicesDeps,
+  core: CoreServices,
+) {
+  const { kernel, sseHub } = deps;
+  const { audit, wake, commandPipeline } = core;
+  const objectTypes = new ObjectTypeService({ kernel });
+  const objects = new ObjectService({ kernel });
+  const objectCommands = createObjectCommands(objectTypes, objects);
+  void commandPipeline;
+  return {
+    project: new ProjectService({ kernel, sseHub, auditService: audit }),
+    workflowState: new WorkflowStateService({ kernel }),
+    task: new TaskService({
+      kernel,
+      sseHub,
+      auditService: audit,
+      onWakeEvent: createTaskWakeEventBridge(wake),
+    }),
+    entityComment: new EntityCommentService({
+      kernel,
+      sseHub,
+      auditService: audit,
+      onCommentMentionWake: createCommentMentionWakeBridge(wake),
+    }),
+    entityLink: new EntityLinkService({ kernel, sseHub, auditService: audit }),
+    entityPropertySchema: new EntityPropertySchemaService({ kernel, sseHub, auditService: audit }),
+    objectTypes,
+    objects,
+    objectCommands,
+    guidance: new GuidanceService({ kernel }),
+  };
+}
+
+type EntityServices = ReturnType<typeof createEntityServices>;
+
+/** Read/export/AI features that need the prose-tree writers but not the sync pipeline. */
+function createContentServices(deps: CreateInkadeServicesDeps, core: CoreServices) {
+  const { kernel, sseHub } = deps;
+  const { audit, document, outline, attachment, notifyDocumentChanged, semanticSearch } = core;
+  const viewQuery = new ViewQueryService({ kernel });
+  return {
+    viewQuery,
+    export: new ExportService(kernel, document, audit, attachment),
+    aiRewrite: new AiRewriteService(kernel, audit, deps.aiRewriteTransport),
+    template: new TemplateService(kernel, sseHub, document, outline, audit),
+    share: new ShareService(kernel, sseHub),
+    savedView: new SavedViewService({ kernel, sseHub, auditService: audit }),
+    workspaceStats: new WorkspaceStatsService(kernel),
+    graph: new GraphService({ kernel, semanticSearch }),
+    publicSite: new PublicSiteService(kernel),
+    clipper: new ClipperService({
+      kernel,
+      documentService: document,
+      attachmentService: attachment,
+      logger: deps.logger,
+      resolveDns: deps.clipperResolveDns,
+      fetchFn: deps.clipperFetch,
+    }),
+    preferences: new PreferencesService(kernel, sseHub),
+    tag: new TagService({
+      kernel,
+      sseHub,
+      auditService: audit,
+      onDocumentChanged: notifyDocumentChanged,
+    }),
+    inboxFeed: new InboxFeedService(kernel),
+    calendar: new CalendarService({
+      kernel,
+      sseHub,
+      commandPipeline: core.commandPipeline,
+      fetchFn: deps.calendarFetch ?? deps.clipperFetch,
+      resolveDns: deps.calendarResolveDns ?? deps.clipperResolveDns,
+    }),
+    ask: new AskService(
+      { kernel, semanticSearch, viewQuery },
+      audit,
+      deps.askTransport ?? deps.aiRewriteTransport,
+    ),
+    contextPack: new ContextPackService({ kernel, viewQuery }, sseHub, audit),
+  };
+}
+
+type ContentServices = ReturnType<typeof createContentServices>;
+
+/** Import/PDF/ingest/briefing/artifact plus the Sync V2 + idempotency pipeline. */
+function createPipelineServices(
+  deps: CreateInkadeServicesDeps,
+  core: CoreServices,
+  entities: EntityServices,
+  content: ContentServices,
+) {
+  const { kernel, sseHub, logger } = deps;
+  const { audit, commandPipeline, blobProcessors, document, outline, attachment, semanticSearch, threadBinding, notifyDocumentChanged } = core;
+  const { task, project, workflowState, entityLink, entityComment, objects, objectTypes } = entities;
+  const { aiRewrite, viewQuery, contextPack } = content;
+  const principalResolver = deps.principalResolver ?? new PrincipalResolver({ kernel });
+  const serverInstanceId = resolveOrCreateServerInstanceId(deps.dataDir);
+  const syncBlobStore = new SyncBlobStore(deps.dataDir);
+  return {
+    principalResolver,
+    serverInstanceId,
+    syncBlobStore,
+    importHub: new ImportService({
+      kernel,
+      documentService: document,
+      attachmentService: attachment,
+      auditService: audit,
+      sseHub,
+      commandPipeline,
+      onDocumentChanged: notifyDocumentChanged,
+    }),
+    pdf: new PdfService(
+      {
+        kernel,
+        attachmentService: attachment,
+        documentService: document,
+        outlineService: outline,
+        sseHub,
+        commandPipeline,
+        blobProcessors,
+        onDocumentChanged: notifyDocumentChanged,
+      },
+      deps.pdfTransport,
+    ),
+    ingest: new IngestService(
+      {
+        kernel,
+        documentService: document,
+        outlineService: outline,
+        attachmentService: attachment,
+        aiRewriteService: aiRewrite,
+        auditService: audit,
+        sseHub,
+        commandPipeline,
+        blobProcessors,
+        onDocumentChanged: notifyDocumentChanged,
+      },
+      deps.ingestTransport,
+    ),
+    briefing: new BriefingService(
+      {
+        kernel,
+        principalResolver,
+        documentService: document,
+        outlineService: outline,
+        contextPackService: contextPack,
+        semanticSearch,
+        threadBindingService: threadBinding,
+        auditService: audit,
+        sseHub,
+        commandPipeline,
+        logger,
+        onDocumentChanged: notifyDocumentChanged,
+      },
+      deps.briefingTransport,
+    ),
+    viewerContext: new ViewerContextStore({ kernel }),
+    artifact: new ArtifactService(kernel, {
+      sseHub,
+      runtimeConfig: deps.sandboxRuntimeConfig ?? resolveSandboxRuntimeConfig(),
+      viewQueryService: viewQuery,
+      attachmentService: attachment,
+      entityCommentService: entityComment,
+      documentService: document,
+      auditService: audit,
+      wakeService: core.wake,
+    }),
+    workspaceHealth: new WorkspaceHealthService({ documentService: document, kernel, auditService: audit }),
+    workspaceSaas: new WorkspaceSaasService({ kernel, sseHub }),
+    migrationTarget: new MigrationTargetService(kernel),
+    syncPush: new SyncPushService({
+      kernel,
+      sseHub,
+      commandPipeline,
+      documentService: document,
+      outlineService: outline,
+      taskService: task,
+      projectService: project,
+      workflowStateService: workflowState,
+      entityCommentService: entityComment,
+      entityLinkService: entityLink,
+      objectService: objects,
+      objectTypeService: objectTypes,
+      threadBindingService: threadBinding,
+      blobReader: syncBlobStore,
+      onDocumentChanged: notifyDocumentChanged,
+    }),
+    syncPull: new SyncPullService({ kernel, getServerInstanceId: () => serverInstanceId }),
+    syncChecksums: new SyncChecksumsService({ kernel }),
+    idempotency: new IdempotencyService(kernel),
+  };
+}
+
+/** Builds the full server service graph over one shared SQLite kernel. */
+export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServices {
+  const core = createCoreServices(deps);
+  const entities = createEntityServices(deps, core);
+  const content = createContentServices(deps, core);
+  const pipeline = createPipelineServices(deps, core, entities, content);
+  return { ...core, ...entities, ...content, ...pipeline };
+}

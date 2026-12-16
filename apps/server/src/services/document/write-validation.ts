@@ -1,0 +1,213 @@
+import {
+  InkadeError,
+  extractInlineTags,
+  parseDocumentOnceCached,
+  stripControlPlaneProperties,
+  validatePropertiesAgainstSchema,
+  type ContentTrustTier,
+  type DocumentKind,
+  type Space,
+  type SpaceId,
+  type WorkspaceId,
+} from "@inkade/core";
+import type { InkadeDbKernel, ObjectStore } from "@inkade/db";
+import { deriveDocumentTrustTier } from "../../lib/trust.ts";
+import type { Principal } from "../../types.ts";
+import {
+  assertScope,
+  assertTrustTierAllowedForWrite,
+  isWorkspaceOwnerPrincipal,
+} from "../scope-guard.ts";
+
+function resolveEffectiveDocumentTags(
+  explicitTags: readonly string[] | undefined,
+  contentMarkdown: string | undefined,
+): string[] {
+  return [
+    ...new Set([
+      ...(explicitTags ?? []),
+      ...parseDocumentOnceCached(contentMarkdown ?? "").inlineTags,
+    ]),
+  ];
+}
+
+/** Inline Markdown tags are write targets too: only tags already on the document may be reused. */
+export interface InlineTagWriteScopeOptions {
+  readonly trustTier?: ContentTrustTier | undefined;
+  readonly requiredAction?: "write" | "append" | undefined;
+}
+
+function joinInlineTagSegments(
+  markdown: string | readonly (string | undefined)[] | undefined,
+): string {
+  if (markdown === undefined) return "";
+  if (typeof markdown === "string") return markdown;
+  return markdown.filter((segment): segment is string => typeof segment === "string" && segment.length > 0).join("\n");
+}
+
+/**
+ * Rejects inline `#tags` a write would persist but the token cannot write. Drafts and outline nodes
+ * spread tags across several Markdown fields, so the segments are joined exactly like
+ * `syncOutlineNodeContentEffectsSync` before extraction, and both persistence extractors are unioned
+ * so a tag acknowledged by either one can never slip past the scope check.
+ */
+export function assertNewInlineTagsAllowed(
+  principal: Principal,
+  spaceId: SpaceId,
+  existingTags: readonly string[],
+  nextMarkdown: string | readonly (string | undefined)[] | undefined,
+  allSpaces: readonly Pick<Space, "id" | "parentId">[],
+  options: InlineTagWriteScopeOptions = {},
+): void {
+  if (principal.scope.tagAllowlist === undefined) return;
+  const markdown = joinInlineTagSegments(nextMarkdown);
+  const inlineTags = new Set([
+    ...extractInlineTags(markdown),
+    ...parseDocumentOnceCached(markdown).inlineTags,
+  ]);
+  const existing = new Set(existingTags);
+  for (const tag of inlineTags) {
+    if (existing.has(tag)) continue;
+    assertScope(
+      principal.scope,
+      options.requiredAction ?? "write",
+      {
+        entityType: "document",
+        spaceId,
+        tags: [tag],
+        ...(options.trustTier !== undefined ? { trustTier: options.trustTier } : {}),
+      },
+      allSpaces,
+    );
+  }
+}
+
+/**
+ * Every explicit tag in `tags` is an independent write target: a mixed list like `["work","secret"]`
+ * must fail when any entry is outside `tagAllowlist`, not merely require one allowed match.
+ */
+export function assertExplicitTagsAllowed(
+  principal: Principal,
+  spaceId: SpaceId,
+  tags: readonly string[] | undefined,
+  allSpaces: readonly Pick<Space, "id" | "parentId">[],
+  options: InlineTagWriteScopeOptions = {},
+): void {
+  if (principal.scope.tagAllowlist === undefined || !tags || tags.length === 0) return;
+  for (const tag of tags) {
+    assertScope(
+      principal.scope,
+      options.requiredAction ?? "write",
+      {
+        entityType: "document",
+        spaceId,
+        tags: [tag],
+        ...(options.trustTier !== undefined ? { trustTier: options.trustTier } : {}),
+      },
+      allSpaces,
+    );
+  }
+}
+
+/**
+ * Property-schema validation shared by REST, import, and sync document writes. Takes the object
+ * store (not the whole kernel) so callers already narrowed to `kernel.object` stay lossless.
+ */
+export async function validateAndNormalizeDocumentProperties(
+  objectStore: Pick<ObjectStore, "getPropertySchema">,
+  workspaceId: WorkspaceId,
+  spaceId: SpaceId,
+  rawProperties: Record<string, unknown> | null | undefined,
+): Promise<Record<string, unknown> | null | undefined> {
+  const sanitized = stripControlPlaneProperties(rawProperties);
+  if (sanitized === undefined || sanitized === null) return sanitized;
+
+  const schema = await objectStore.getPropertySchema(workspaceId, {
+    entityType: "document",
+    scopeType: "space",
+    scopeId: spaceId,
+  });
+  if (!schema || schema.fields.length === 0) return { ...sanitized };
+
+  const validation = validatePropertiesAgainstSchema(sanitized, schema.fields);
+  if (!validation.valid) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      validation.errors.map((err) => err.message).join("; ") || "Invalid document properties",
+      { errors: validation.errors },
+    );
+  }
+  return validation.normalizedProperties;
+}
+
+export type PlanDocumentCreateWriteDeps = Pick<InkadeDbKernel, "object">;
+
+export interface PlanDocumentCreateWriteInput {
+  readonly spaceId: SpaceId;
+  readonly kind: DocumentKind;
+  readonly tags?: readonly string[] | undefined;
+  readonly contentMarkdown?: string | undefined;
+  readonly properties?: Record<string, unknown> | null | undefined;
+  readonly sourceUrl?: string | undefined;
+  readonly sourceMeta?: Record<string, unknown> | null | undefined;
+  readonly actorType: "human" | "agent";
+  readonly allSpaces: readonly Space[];
+  readonly requiredAction?: "write" | "append" | undefined;
+  readonly enforceTrustTierWrite?: boolean | undefined;
+}
+
+export interface PlannedDocumentWrite {
+  readonly properties: Record<string, unknown> | null | undefined;
+  readonly trustTier: ContentTrustTier;
+}
+
+/** One pre-write contract shared by REST, import, and sync document creation. */
+export async function planDocumentCreateWrite(
+  deps: PlanDocumentCreateWriteDeps,
+  principal: Principal,
+  input: PlanDocumentCreateWriteInput,
+): Promise<PlannedDocumentWrite> {
+  const effectiveTags = resolveEffectiveDocumentTags(input.tags, input.contentMarkdown);
+  const properties = await validateAndNormalizeDocumentProperties(
+    deps.object,
+    principal.workspaceId,
+    input.spaceId,
+    input.properties,
+  );
+  const trustTier = deriveDocumentTrustTier(
+    {
+      entityType: "document",
+      kind: input.kind,
+      sourceUrl: input.sourceUrl ?? null,
+      sourceMeta: input.sourceMeta ?? null,
+      properties: properties ?? null,
+      lastEditedByType: input.actorType,
+    },
+    { isWorkspaceOwner: isWorkspaceOwnerPrincipal(principal) },
+  );
+  const requiredAction = input.requiredAction ?? "write";
+  assertExplicitTagsAllowed(principal, input.spaceId, input.tags, input.allSpaces, {
+    trustTier,
+    requiredAction,
+  });
+  assertScope(
+    principal.scope,
+    requiredAction,
+    { entityType: "document", spaceId: input.spaceId, tags: effectiveTags, trustTier },
+    input.allSpaces,
+  );
+  assertNewInlineTagsAllowed(
+    principal,
+    input.spaceId,
+    [],
+    input.contentMarkdown,
+    input.allSpaces,
+    { trustTier, requiredAction },
+  );
+
+  if (input.enforceTrustTierWrite === true) {
+    assertTrustTierAllowedForWrite(principal.scope, "document", trustTier);
+  }
+
+  return { properties, trustTier };
+}

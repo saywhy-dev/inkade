@@ -1,0 +1,256 @@
+import { asSpaceId, type ContentTrustTier, type Space } from "@inkade/core";
+import { deriveDocumentTrustTier } from "../../../lib/trust.ts";
+import {
+  assertAdminPrincipal,
+  assertNonEmptyWritePrincipal,
+  assertScope,
+  isWorkspaceOwnerPrincipal,
+} from "../../scope-guard.ts";
+import {
+  createFingerprintMatcher,
+  findExistingMatch,
+  type FingerprintMatcher,
+} from "../matching.ts";
+import type { ParsedImportDocCandidate } from "../types.ts";
+import {
+  assertPlannedOutlineInlineTags,
+  planImportedOutline,
+  planImportOverwriteWrite,
+} from "./commands.ts";
+import type { ValidatedStandaloneArchive } from "../standalone-object-zip.ts";
+import type { ImportCommitContext } from "./context.ts";
+import { assertStandaloneObjectTypesAuthorized } from "./standalone-objects.ts";
+import {
+  assertCanCreateChildSpace,
+  assertCanCreateChildSpaceIn,
+  findSpaceBySlugPath,
+  projectManifestSpacesForPreflight,
+  resolveImportRootSpace,
+} from "./space-tree.ts";
+
+/** No real Space carries this id; it disables title matching for folders the import will create. */
+const NO_EXISTING_TARGET_SPACE = asSpaceId("space_import_preflight_pending");
+
+/**
+ * Checks caller authorization for every row the commit would create before any mutation begins.
+ * The writer still re-checks each row, but the pre-flight pass guarantees a scope denial in a
+ * later document cannot leave earlier documents, spaces, or blobs behind — including the outline
+ * node rows an imported outline materializes, whose inline `#tags` the document body's Markdown AST
+ * cannot see (a line the outline reader turns into a node but Markdown reads as a heading/code).
+ */
+export async function assertImportCommitScope(
+  ctx: ImportCommitContext,
+  validated: ValidatedStandaloneArchive | null,
+): Promise<void> {
+  assertNonEmptyWritePrincipal(ctx.principal, "import documents");
+  assertScope(
+    ctx.principal.scope,
+    "write",
+    { entityType: "space", spaceId: ctx.rootSpace.id },
+    ctx.allSpaces,
+  );
+  if (validated) {
+    await assertStandaloneObjectTypesAuthorized({
+      deps: ctx.deps,
+      principal: ctx.principal,
+      allSpaces: ctx.allSpaces,
+      validated,
+    });
+  }
+
+  const projectedSpaces = projectManifestSpacesForPreflight(ctx);
+  let syntheticFolderCounter = 0;
+  for (const schemaPlan of ctx.bundle.schemas) {
+    if (schemaPlan.scopeType === "workspace") {
+      assertAdminPrincipal(ctx.principal, ctx.allSpaces);
+      continue;
+    }
+    const projectedSlugTarget = schemaPlan.spaceSlugPath
+      ? findSpaceBySlugPath(projectedSpaces, schemaPlan.spaceSlugPath)
+      : undefined;
+    if (projectedSlugTarget) {
+      assertScope(
+        ctx.principal.scope,
+        "write",
+        { entityType: "document", spaceId: projectedSlugTarget.id },
+        projectedSpaces,
+      );
+      continue;
+    }
+    let parent = ctx.rootSpace;
+    for (const rawSegment of schemaPlan.folderPath.split("/").filter(Boolean)) {
+      const segment = rawSegment.trim() || "Imported";
+      const existingChild = projectedSpaces.find(
+        (space) =>
+          space.archivedAt === null &&
+          space.parentId === parent.id &&
+          space.name.trim().toLowerCase() === segment.toLowerCase(),
+      );
+      if (existingChild) {
+        parent = existingChild;
+        continue;
+      }
+      assertCanCreateChildSpaceIn(ctx, parent, projectedSpaces);
+      syntheticFolderCounter += 1;
+      const projected: Space = {
+        id: asSpaceId(`spc_preflight_folder_${syntheticFolderCounter}`),
+        workspaceId: ctx.principal.workspaceId,
+        parentId: parent.id,
+        slug: segment,
+        name: segment,
+        sortOrder: 0,
+        archivedAt: null,
+        createdAt: "",
+        updatedAt: "",
+      };
+      projectedSpaces.push(projected);
+      parent = projected;
+    }
+    assertScope(
+      ctx.principal.scope,
+      "write",
+      { entityType: "document", spaceId: parent.id },
+      projectedSpaces,
+    );
+  }
+
+  const matchFingerprint = createFingerprintMatcher(
+    ctx.deps.kernel.proseTree,
+    ctx.principal.workspaceId,
+    ctx.existingDocs,
+    ctx.matchScope,
+  );
+  for (const candidate of ctx.bundle.docs) {
+    const root = resolveImportRootSpace(ctx, candidate.workspaceRootSlug);
+    assertScope(
+      ctx.principal.scope,
+      "write",
+      { entityType: "space", spaceId: root.id },
+      ctx.allSpaces,
+    );
+    const { parent, hasMissingSegments } = resolveExistingFolderSpace(
+      ctx,
+      root,
+      candidate.folderSegments.join("/"),
+    );
+    if (hasMissingSegments) assertCanCreateChildSpace(ctx, parent);
+    const trustTier = deriveDocumentTrustTier(
+      {
+        entityType: "document",
+        kind: candidate.kind,
+        sourceUrl: candidate.sourceUrl ?? null,
+        sourceMeta: candidate.sourceMeta ?? null,
+        properties: candidate.properties ?? null,
+        lastEditedByType: ctx.principal.actorType,
+      },
+      { isWorkspaceOwner: isWorkspaceOwnerPrincipal(ctx.principal) },
+    );
+    assertScope(
+      ctx.principal.scope,
+      "write",
+      {
+        entityType: "document",
+        spaceId: parent.id,
+        tags: [...candidate.tags],
+        trustTier,
+      },
+      ctx.allSpaces,
+    );
+    assertImportedOutlineInlineTags(ctx, candidate, parent, trustTier);
+    if (ctx.policy === "overwrite") {
+      await assertOverwriteTargetWritable(
+        ctx,
+        candidate,
+        parent,
+        hasMissingSegments,
+        matchFingerprint,
+      );
+    }
+  }
+}
+
+/**
+ * `overwrite` commits an existing document in the space/tag/trust-tier shape it already has, so its
+ * full write contract must be settled before chunk 1 writes anything. Otherwise a denied overwrite
+ * that only surfaces in a later chunk leaves earlier documents, spaces, and blobs behind.
+ */
+async function assertOverwriteTargetWritable(
+  ctx: ImportCommitContext,
+  candidate: ParsedImportDocCandidate,
+  parent: Space,
+  hasMissingSegments: boolean,
+  matchFingerprint: FingerprintMatcher,
+): Promise<void> {
+  const matched = await findExistingMatch(
+    candidate,
+    ctx.existingDocs,
+    hasMissingSegments ? NO_EXISTING_TARGET_SPACE : parent.id,
+    matchFingerprint,
+    ctx.matchScope,
+  );
+  if (matched === null) return;
+  const existing = await ctx.deps.kernel.proseTree.getDocumentById(
+    ctx.principal.workspaceId,
+    matched.id,
+  );
+  // A target that vanished between the summary snapshot and now fails closed in `prepare`.
+  if (existing === null) return;
+  await planImportOverwriteWrite({
+    allSpaces: ctx.allSpaces,
+    kernel: ctx.deps.kernel,
+    principal: ctx.principal,
+    existing,
+    candidate,
+    markdownBody: candidate.markdownBody,
+    outline:
+      candidate.kind === "outline"
+        ? planImportedOutline(
+            candidate.markdownBody,
+            ctx.principal.actorType === "agent" ? "agent" : "human",
+            ctx.principal.actorId,
+          )
+        : [],
+  });
+}
+
+/** Every outline node row the import would persist must pass the unified inline `#tag` guard. */
+function assertImportedOutlineInlineTags(
+  ctx: ImportCommitContext,
+  candidate: ParsedImportDocCandidate,
+  space: Space,
+  trustTier: ContentTrustTier,
+): void {
+  if (candidate.kind !== "outline") return;
+  const ops = planImportedOutline(
+    candidate.markdownBody,
+    ctx.principal.actorType === "agent" ? "agent" : "human",
+    ctx.principal.actorId,
+  );
+  if (ops.length === 0) return;
+  assertPlannedOutlineInlineTags(ctx, ctx.principal, ops, {
+    spaceId: space.id,
+    tags: [...candidate.tags],
+    trustTier,
+  });
+}
+
+/** Finds the deepest existing prefix without creating or mutating any Space. */
+function resolveExistingFolderSpace(
+  ctx: ImportCommitContext,
+  root: Space,
+  folderPath: string,
+): { readonly parent: Space; readonly hasMissingSegments: boolean } {
+  let parent = root;
+  for (const rawSegment of folderPath.split("/").filter(Boolean)) {
+    const segment = rawSegment.trim() || "Imported";
+    const existingChild = ctx.allSpaces.find(
+      (space) =>
+        space.archivedAt === null &&
+        space.parentId === parent.id &&
+        space.name.trim().toLowerCase() === segment.toLowerCase(),
+    );
+    if (!existingChild) return { parent, hasMissingSegments: true };
+    parent = existingChild;
+  }
+  return { parent, hasMissingSegments: false };
+}

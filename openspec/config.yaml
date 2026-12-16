@@ -1,0 +1,13 @@
+presets:
+  - path: presets-collection
+    use: [bb-reviewed-delivery]
+
+schema: spec-driven
+skillsScope: global
+
+# Inkade-specific constraints not inferable from code alone.
+# Shared BB Pi + independent AGY diff review workflow lives in the linked preset above.
+context: |
+  - Inkade is pre-release with zero external users: enforce zero-compatibility migration (delete old paths/shims in the same change).
+  - Final milestone gates before archiving a phase: `bun run check:static`, uncached `bun run lint`, `bun run typecheck`, `bun run test:coverage`, `bun run test:mutation --mutate <changed-protected-files>`, exclusive `bun test apps/server/src/perf-1000-docs.test.ts`, and isolated `verify-inkade` (plus `verify:mobile-editor` / E2E when UI or Web SQLite is touched).
+  - Never run `git push` unless explicitly instructed by the user.

@@ -1,0 +1,336 @@
+/*
+ * Control UI — Web closed on-demand stylesheet.
+ *
+ * theme.css must stay the first @import: it declares the @theme layers and the
+ * --z-* stack every popup recipe consumes. Recipes are imported as a dependency
+ * closure (never the full 109-recipe bundle, ~816 KB).
+ */
+
+@import "@ctrl-ui/react/styles/theme.css";
+@import "@ctrl-ui/react/styles/effects.css";
+@import "@ctrl-ui/react/styles/code.css";
+
+/* Form + control closure */
+@import "@ctrl-ui/react/styles/recipes/button.css";
+@import "@ctrl-ui/react/styles/recipes/button-states.css";
+@import "@ctrl-ui/react/styles/recipes/button-group.css";
+@import "@ctrl-ui/react/styles/recipes/swap.css";
+@import "@ctrl-ui/react/styles/recipes/badge.css";
+@import "@ctrl-ui/react/styles/recipes/card.css";
+@import "@ctrl-ui/react/styles/recipes/table.css";
+@import "@ctrl-ui/react/styles/recipes/separator.css";
+@import "@ctrl-ui/react/styles/recipes/choice.css";
+@import "@ctrl-ui/react/styles/recipes/switch.css";
+@import "@ctrl-ui/react/styles/recipes/collapsible.css";
+@import "@ctrl-ui/react/styles/recipes/skeleton.css";
+@import "@ctrl-ui/react/styles/recipes/kbd.css";
+@import "@ctrl-ui/react/styles/recipes/spinner.css";
+@import "@ctrl-ui/react/styles/recipes/field.css";
+@import "@ctrl-ui/react/styles/recipes/field-parts.css";
+@import "@ctrl-ui/react/styles/recipes/field-select.css";
+@import "@ctrl-ui/react/styles/recipes/label.css";
+@import "@ctrl-ui/react/styles/recipes/toolbar.css";
+@import "@ctrl-ui/react/styles/recipes/empty.css";
+@import "@ctrl-ui/react/styles/recipes/item.css";
+
+/* Popup closure (dialog / alert-dialog / drawer / popover / menu / select / command / tooltip / toast) */
+@import "@ctrl-ui/react/styles/recipes/popup.css";
+@import "@ctrl-ui/react/styles/recipes/popup-controls.css";
+@import "@ctrl-ui/react/styles/recipes/popup-lists.css";
+@import "@ctrl-ui/react/styles/recipes/popup-motion.css";
+@import "@ctrl-ui/react/styles/recipes/popup-drawer.css";
+@import "@ctrl-ui/react/styles/recipes/popup-toast.css";
+@import "@ctrl-ui/react/styles/recipes/track-highlight.css";
+
+/* Navigation, scrolling and high-level closures */
+@import "@ctrl-ui/react/styles/recipes/scroll-area.css";
+@import "@ctrl-ui/react/styles/recipes/progressive-blur.css";
+@import "@ctrl-ui/react/styles/recipes/tabs.css";
+@import "@ctrl-ui/react/styles/recipes/tabs-browser.css";
+@import "@ctrl-ui/react/styles/recipes/tabs-motion.css";
+@import "@ctrl-ui/react/styles/recipes/calendar.css";
+@import "@ctrl-ui/react/styles/recipes/timeline.css";
+@import "@ctrl-ui/react/styles/recipes/resizable.css";
+@import "@ctrl-ui/react/styles/recipes/code.css";
+@import "@ctrl-ui/react/styles/recipes/code-diff.css";
+
+/* Default `inkade` skin only; non-default skins load lazily via `./skin-loader.ts` (or opt-in `./all-skins.css`). */
+@import "./inkade-skin.css";
+@import "./control-ui-base.css";
+
+/* Re-apply fixed-light dark guard after `@ctrl-ui/react/styles/theme.css`, which redeclares `@custom-variant dark (&:is(.dark *));`. */
+@custom-variant dark (&:is(.dark *):not([data-fixed-light], [data-fixed-light] *, [data-skin="windows-98"], [data-skin="windows-98"] *));
+
+/* Scan the hoisted package dist (packages/ui/node_modules) for CU utility classes. */
+@source "../../node_modules/@ctrl-ui/react/dist";
+@source not "../../node_modules/@ctrl-ui/react/dist/docs";
+
+/* Re-resolve font-family, neutral seed, and shadow-size-scaled elevations at every skin boundary. */
+:where([data-skin]) {
+  font-family: var(--font-sans);
+  --scale-neutral-seed: var(--muted-foreground);
+  --elevation-control: 0 calc(1px * var(--shadow-size, 1)) calc(2px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.045);
+  --elevation-card:
+    0 calc(1px * var(--shadow-size, 1)) calc(2px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.03),
+    0 calc(4px * var(--shadow-size, 1)) calc(12px * var(--shadow-size, 1)) calc(-4px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.045);
+  --elevation-raised:
+    0 calc(4px * var(--shadow-size, 1)) calc(14px * var(--shadow-size, 1)) calc(-2px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.08),
+    0 calc(1px * var(--shadow-size, 1)) calc(3px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.04);
+  --elevation-overlay:
+    0 calc(12px * var(--shadow-size, 1)) calc(32px * var(--shadow-size, 1)) calc(-6px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.14),
+    0 calc(2px * var(--shadow-size, 1)) calc(6px * var(--shadow-size, 1)) calc(-1px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.06);
+  --inkade-shadow-overlay: var(--elevation-overlay);
+}
+
+.dark :where([data-skin]),
+:where([data-skin]).dark {
+  --elevation-control: 0 calc(1px * var(--shadow-size, 1)) calc(2px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.32);
+  --elevation-card: 0 calc(2px * var(--shadow-size, 1)) calc(8px * var(--shadow-size, 1)) calc(-2px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.32);
+  --elevation-raised:
+    0 calc(8px * var(--shadow-size, 1)) calc(24px * var(--shadow-size, 1)) calc(-4px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.48),
+    0 calc(2px * var(--shadow-size, 1)) calc(6px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.28);
+  --elevation-overlay:
+    0 calc(16px * var(--shadow-size, 1)) calc(40px * var(--shadow-size, 1)) calc(-8px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.62),
+    0 calc(4px * var(--shadow-size, 1)) calc(12px * var(--shadow-size, 1)) calc(-2px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.38);
+  --inkade-shadow-overlay: var(--elevation-overlay);
+}
+
+/* Inkade semantic bridge tokens (kept in entrypoint so check:css-tokens verifies without @import resolution). */
+[data-skin="inkade"] {
+  --corner-shape: superellipse(1.5);
+  --destructive-foreground: #ffffff;
+  --destructive-text: var(--color-red-700);
+  --info-foreground: #ffffff;
+  --info-text: var(--color-blue-700);
+  --success-foreground: #ffffff;
+  --success-text: var(--color-emerald-700);
+  --warning-foreground: #ffffff;
+  --warning-text: var(--color-amber-800);
+}
+
+.dark [data-skin="inkade"],
+[data-skin="inkade"].dark {
+  --destructive-foreground: #ffffff;
+  --destructive-text: var(--color-red-400);
+  --info-foreground: #ffffff;
+  --info-text: var(--color-blue-400);
+  --success-foreground: #ffffff;
+  --success-text: var(--color-emerald-400);
+  --warning-foreground: #ffffff;
+  --warning-text: var(--color-amber-400);
+}
+
+/* Fixed-light windows-98 keeps light overlay shadow and light segmented control surfaces even when html carries .dark. */
+.dark [data-skin="windows-98"] {
+  --inkade-shadow-overlay: 0 4px 14px rgba(0, 0, 0, 0.12);
+}
+
+.dark [data-skin="windows-98"] [data-slot="segmented-control"] {
+  background-color: var(--muted);
+  border-color: var(--border);
+}
+
+.dark [data-skin="windows-98"] [data-slot="segmented-control-indicator"],
+.dark [data-skin="windows-98"] [data-slot="segmented-control-item"]:is([data-pressed], [aria-pressed="true"], [aria-current="page"]) {
+  background-color: var(--background);
+  border-color: var(--border);
+  color: var(--foreground);
+}
+
+/* Highlighted popup/command/menu/select items must force descendant utility text colors
+   (.text-foreground, .text-muted-foreground, .text-primary) to inherit the skin's highlight foreground
+   so skins that paint highlighted rows with var(--primary) (xp, modern-apple, windows-98) keep WCAG AA contrast. */
+[data-skin]
+  [data-control-family="popup"][data-popup-part="item"]:is(
+    [data-highlighted],
+    [data-selected="true"],
+    [aria-selected="true"]
+  ):not([class*="bg-primary/"])
+  :where(.text-foreground, .text-primary) {
+  color: var(--cui-popup-item-highlight-foreground, currentColor);
+}
+
+[data-skin]
+  [data-control-family="popup"][data-popup-part="item"]:is(
+    [data-highlighted],
+    [data-selected="true"],
+    [aria-selected="true"]
+  ):not([class*="bg-primary/"])
+  :where(.text-muted-foreground, [class*="text-muted-foreground"]) {
+  color: var(
+    --cui-popup-item-highlight-muted-foreground,
+    var(--cui-popup-item-highlight-foreground, currentColor)
+  );
+}
+
+/* Vertically center single-line toasts (no description) and remove the close button's negative top offset. */
+[data-skin] [data-control-family="popup"][data-popup-kind="toast"][data-slot="content"]:not(:has([data-slot="description"])) {
+  align-items: center;
+}
+
+[data-skin]
+  [data-control-family="popup"][data-popup-kind="toast"][data-slot="content"]:not(:has([data-slot="description"]))
+  [data-control-family="button"][data-popup-kind="toast"][data-popup-part="close"] {
+  margin-block-start: 0;
+}
+
+/* Keep the command palette header divider on the outer row only and align subtle dividers. */
+[data-control-family="popup"][data-popup-kind="command"][data-slot="input-wrapper"] {
+  border-block-end-width: 0;
+}
+
+[data-control-family="popup"][data-popup-kind="command"] [data-control-family="scroll-area"][data-slot="root"] {
+  --scroll-fade-size: 1.75rem;
+}
+
+[data-skin] [data-control-family="resizable"][data-slot="handle"][data-variant="solid"] {
+  --cui-resizable-handle-background: var(--inkade-divider);
+}
+
+/* Lock vertical layout metrics in Settings Appearance while the skin dropdown is open
+   so live-previewing skins on hover never shifts the trigger or popup under the cursor. */
+[data-skin] [data-skin-menu-open="true"] {
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
+  --text-body: 0.875rem;
+  --text-label: 0.75rem;
+  --text-caption: 0.6875rem;
+  --control-h: 2rem;
+  --control-h-sm: 1.75rem;
+  --padding-x: 0.75rem;
+  --padding-y: 0.375rem;
+}
+
+/* Keep skin selector dropdown row heights and geometry fixed while live-previewing skins on hover. */
+[data-skin] [data-testid="ui-skin-select-popup"] {
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
+  padding: 0.375rem;
+  --text-body: 0.8125rem;
+  --text-label: 0.75rem;
+  --text-caption: 0.6875rem;
+  --control-h: 2rem;
+  --control-h-sm: 1.75rem;
+  --padding-x: 0.5rem;
+  --padding-y: 0.25rem;
+  --popover-padding: 0.375rem;
+  --cui-popup-item-min-height: 2.25rem;
+  --cui-popup-item-padding-block: 0.25rem;
+  --cui-popup-item-padding-inline: 0.5rem;
+}
+
+[data-skin] [data-testid="ui-skin-select-popup"] [data-slot="item"] {
+  min-block-size: 2.25rem;
+  block-size: 2.25rem;
+  transform: none;
+  transition: none;
+}
+
+[data-skin] [data-testid="ui-skin-select-popup"] [data-slot="group-label"] {
+  block-size: 1.75rem;
+  line-height: 1.75rem;
+  padding-block: 0;
+}
+
+[data-skin] [data-testid="ui-skin-select-popup"] [data-slot="separator"] {
+  margin-block: 0.25rem;
+}
+
+/* Support transparent no-backdrop floating dialogs (e.g. DocumentHeaderBar typography panel). */
+[data-control-family="popup"][data-popup-kind="dialog"][data-slot="backdrop"]:has(~ [data-inkade-no-backdrop="true"]),
+[data-control-family="popup"][data-popup-kind="dialog"][data-slot="backdrop"]:has(~ * [data-inkade-no-backdrop="true"]) {
+  background-color: transparent;
+  backdrop-filter: none;
+}
+
+/* Ensure bordered Empty states render visible borders across all skins. */
+[data-skin] [data-control-family="empty"][data-slot="root"]:is(.border, .border-dashed) {
+  --cui-empty-border-color: var(--border);
+}
+
+/* Allow DrawerPopup(showBar=false) to suppress CU's built-in handle without stacking a second bar. */
+[data-control-family="popup"][data-popup-kind="drawer"][data-inkade-hide-handle="true"] > [data-slot="handle"] {
+  display: none;
+}
+
+/* Inkade compact strip Tabs variant (Web-only). */
+[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="strip"] {
+  min-block-size: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  align-items: center;
+  --cui-tabs-list-background: transparent;
+  --cui-tabs-list-shadow: none;
+  --cui-tabs-list-padding: 0px;
+}
+
+[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="strip"] [data-control-family="tabs"][data-slot="indicator"] {
+  display: none;
+}
+
+/* Subtle Web sidebar surface separation for skins whose upstream sidebar equals background/transparent.
+ * Tripled [data-skin] specificity stays load-order-independent when skin CSS chunks load lazily. */
+[data-skin="cuicui"][data-skin][data-skin] {
+  --sidebar: color-mix(in oklab, var(--foreground) 3%, var(--background));
+}
+.dark [data-skin="cuicui"][data-skin][data-skin] {
+  --sidebar: color-mix(in oklab, var(--foreground) 4.5%, var(--background));
+}
+
+[data-skin="modern-apple"][data-skin][data-skin] {
+  --sidebar: color-mix(in oklab, var(--foreground) 3.5%, var(--background));
+}
+.dark [data-skin="modern-apple"][data-skin][data-skin] {
+  --sidebar: color-mix(in oklab, var(--foreground) 4.5%, var(--background));
+}
+
+/* Mobile touch density: Web + native WebView share this production bundle.
+   Primary/navigation buttons grow visibly; compact secondary controls keep their
+   visual density and opt into an invisible hit box via `[data-touch-expand]` instead. */
+@media (max-width: 767px), (pointer: coarse) {
+  [data-skin] [data-slot="app-mobile-nav"] a,
+  [data-skin] [data-slot="app-mobile-nav"] button {
+    min-inline-size: 48px;
+    min-block-size: 48px;
+  }
+
+  [data-skin] button[data-variant="primary"],
+  [data-skin] [data-slot="app-shell-primary-action"] {
+    min-block-size: 44px;
+  }
+
+  /* Touch expansion is strictly opt-in. A blanket 44px `::after` on every button/tab/segmented
+     item painted over the control's neighbours, so the later sibling in a `gap-1` row swallowed
+     the earlier one's taps (outline gutter: grip → collapse, chevron → zoom-in, plus 16px into the
+     line's text). The hit box now never leaves the control's own inline slot plus the pad its
+     container explicitly declares, so two adjacent boxes can touch but never overlap.
+     `[data-outline-handle]` grows no box at all: the drag grip sits 2px from the chevron and must
+     keep a 1:1 target, otherwise the whole gutter is unreachable on touch. */
+  [data-touch-expand] {
+    position: relative;
+  }
+
+  [data-touch-expand]::after {
+    content: "";
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: 50%;
+    inline-size: min(44px, calc(100% + 2 * var(--inkade-touch-expand-inline-pad, 0px)));
+    block-size: min(44px, calc(100% + 2 * var(--inkade-touch-expand-block-pad, 0px)));
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+  }
+
+  /* Isolated corner close buttons inside Dialog/Sheet/Drawer popups are already position:absolute
+     with no adjacent siblings; expand their 24px icon hit area up to 44px without moving them. */
+  [data-skin] [data-control-family="popup"] > [data-popup-part="close"]::after {
+    content: "";
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: 50%;
+    inline-size: min(44px, calc(100% + 20px));
+    block-size: min(44px, calc(100% + 20px));
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+  }
+}

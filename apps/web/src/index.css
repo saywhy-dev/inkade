@@ -1,0 +1,60 @@
+@import "tailwindcss";
+@import "@inkade/ui/styles.css";
+@import "@inkade/ui/control-ui.css";
+@import "@fullcalendar/react/skeleton.css";
+@import "@fullcalendar/react/themes/classic/palette.css";
+@import "@fullcalendar/react/themes/classic/theme.css";
+@import "@inkade/editor-host/styles.css";
+
+@source "../../../packages/ui/src";
+@source "../../../packages/editor/src";
+@source "../../../packages/editor-host/src";
+@source "./";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    overscroll-behavior-y: contain;
+  }
+}
+
+html:has(.inkade-shell-root),
+html:has(.inkade-shell-root) body {
+  overflow: hidden;
+}
+
+.safe-area-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+}
+
+html[data-embed="true"] .inkade-shell-root {
+  height: 100%;
+}
+
+
+html[data-embed="true"][data-density="compact"] {
+  font-size: 15px;
+}
+
+html[data-embed="true"][data-density="compact"] .inkade-shell-root header {
+  min-height: 2.35rem;
+}
+
+/* Mobile-browser PWA prose comfort: raise document prose/editor body only on <768px without altering toolbars or headers */
+@media (max-width: 767px) {
+  html:not([data-embed="true"]):not([data-mobile-editor="true"]) :is(
+    .inkade-prose-host .ProseMirror,
+    .ProseMirror.inkade-prose,
+    article .inkade-prose
+  ) {
+    --prose-size: 16px;
+    --prose-leading: 1.65;
+    font-size: 16px;
+    line-height: 1.65;
+  }
+}

@@ -1,0 +1,314 @@
+import type {
+  AdeThreadBinding,
+  AdeThreadStatus,
+  Space,
+  SpaceId,
+  TokenPermission,
+} from "@inkade/core";
+
+export {
+  buildThreadDiffViewModel,
+  buildUnifiedDiffLines,
+  buildUnifiedDiffLinesFromTokens,
+  parseUnifiedDiffFence,
+  stripDiffCodeFences,
+  type ThreadDiffLine,
+  type ThreadDiffLineKind,
+  type ThreadDiffPair,
+  type ThreadDiffViewModel,
+} from "./thread-diff-helpers.ts";
+
+export const THREAD_FILTER_TABS = ["waiting", "running", "done", "all"] as const;
+export type ThreadFilterTab = (typeof THREAD_FILTER_TABS)[number];
+
+export type ThreadStatusLabelKey =
+  | "common.statusQueued"
+  | "common.statusRunning"
+  | "common.statusWaitingInput"
+  | "common.statusCompleted"
+  | "common.statusFailed"
+  | "common.statusArchived"
+  | "editor.adeStatusCanceled"
+  | "editor.adeStatusExpired";
+
+export type ThreadFilterLabelKey =
+  | "mobile.threads.filterWaiting"
+  | "mobile.threads.filterRunning"
+  | "mobile.threads.filterDone"
+  | "mobile.threads.filterAll";
+
+export type ThreadStatusBadgeKind =
+  | "waiting_approval"
+  | "running"
+  | "completed"
+  | "failed"
+  | "archived"
+  | "canceled"
+  | "expired"
+  | "queued";
+
+export interface ThreadTitleHierarchy {
+  readonly emphasized: boolean;
+  readonly fontWeight: "600" | "500";
+  readonly tone: "foreground" | "recessed";
+}
+
+export type ThreadScopePosture = "read_only" | "approval_gated" | "writable";
+
+export type ThreadScopePostureLabelKey =
+  | "mobile.threads.scopeReadOnly"
+  | "mobile.threads.scopeApprovalGated"
+  | "mobile.threads.scopeWritable";
+
+export interface ThreadScopeSummary {
+  readonly posture: ThreadScopePosture;
+  readonly postureLabelKey: ThreadScopePostureLabelKey;
+  readonly spaceTitle: string | null;
+  readonly spaceFallbackKey: "mobile.threads.scopeAllSpaces";
+}
+
+export interface ResolveThreadScopeOptions {
+  readonly targetSpaceId?: SpaceId | null | undefined;
+  readonly tokenPermission?: TokenPermission | null | undefined;
+}
+
+export interface ThreadRowMetadataInput {
+  readonly hostDisplayName: string;
+  readonly statusLabel: string;
+  readonly badgeKind: ThreadStatusBadgeKind;
+  readonly targetLabel: string;
+  readonly spaceTitle?: string | null | undefined;
+}
+
+const STATUS_PRIORITY: Readonly<Record<AdeThreadStatus, number>> = {
+  waiting_input: 0,
+  running: 1,
+  queued: 2,
+  failed: 3,
+  completed: 4,
+  archived: 5,
+  canceled: 6,
+  expired: 7,
+};
+
+export function resolveThreadTargetLabel(
+  binding: Pick<AdeThreadBinding, "target" | "targetTitle">,
+): string {
+  return binding.targetTitle?.trim() || binding.target.entityId;
+}
+
+export function resolveThreadStatusLabelKey(status: AdeThreadStatus): ThreadStatusLabelKey {
+  switch (status) {
+    case "queued":
+      return "common.statusQueued";
+    case "running":
+      return "common.statusRunning";
+    case "waiting_input":
+      return "common.statusWaitingInput";
+    case "completed":
+      return "common.statusCompleted";
+    case "failed":
+      return "common.statusFailed";
+    case "archived":
+      return "common.statusArchived";
+    case "canceled":
+      return "editor.adeStatusCanceled";
+    case "expired":
+      return "editor.adeStatusExpired";
+  }
+}
+
+export function resolveThreadFilterLabelKey(tab: ThreadFilterTab): ThreadFilterLabelKey {
+  switch (tab) {
+    case "waiting":
+      return "mobile.threads.filterWaiting";
+    case "running":
+      return "mobile.threads.filterRunning";
+    case "done":
+      return "mobile.threads.filterDone";
+    case "all":
+      return "mobile.threads.filterAll";
+  }
+}
+
+/** Returns true when the binding has an active approval request that has not yet been decided. */
+export function hasPendingActionableApproval(binding: AdeThreadBinding): boolean {
+  return Boolean(binding.pendingApproval && binding.pendingApproval.decision == null);
+}
+
+/** Maps an ADE binding status into the mobile Threads filter tabs. */
+export function matchesThreadFilter(status: AdeThreadStatus, filter: ThreadFilterTab): boolean {
+  switch (filter) {
+    case "waiting":
+      return status === "waiting_input" || status === "queued";
+    case "running":
+      return status === "running";
+    case "done":
+      return (
+        status === "completed" ||
+        status === "failed" ||
+        status === "archived" ||
+        status === "canceled" ||
+        status === "expired"
+      );
+    case "all":
+      return true;
+  }
+}
+
+/** Counts bindings per filter tab for chip badges. */
+export function countThreadsByFilter(
+  bindings: readonly AdeThreadBinding[],
+): Readonly<Record<ThreadFilterTab, number>> {
+  let waiting = 0;
+  let running = 0;
+  let done = 0;
+  for (const item of bindings) {
+    if (matchesThreadFilter(item.status, "waiting")) waiting += 1;
+    if (matchesThreadFilter(item.status, "running")) running += 1;
+    if (matchesThreadFilter(item.status, "done")) done += 1;
+  }
+  return { waiting, running, done, all: bindings.length };
+}
+
+/** Filters and sorts ADE thread bindings (waiting/unread surface first, then most recently synced). */
+export function filterAndSortThreadBindings(
+  bindings: readonly AdeThreadBinding[],
+  filter: ThreadFilterTab,
+  adeKindFilter?: string | null,
+): readonly AdeThreadBinding[] {
+  const normalizedAde = adeKindFilter?.trim().toLowerCase() ?? "";
+  return bindings
+    .filter((item) => {
+      if (normalizedAde && item.adeKind.toLowerCase() !== normalizedAde) return false;
+      return matchesThreadFilter(item.status, filter);
+    })
+    .slice()
+    .sort((a, b) => {
+      const rankDiff = STATUS_PRIORITY[a.status] - STATUS_PRIORITY[b.status];
+      if (rankDiff !== 0) return rankDiff;
+      if (a.unreadResult !== b.unreadResult) return a.unreadResult ? -1 : 1;
+      return b.lastSyncedAt.localeCompare(a.lastSyncedAt);
+    });
+}
+
+/** Resolves a deep-link `?threadId=` optionally narrowed by `?ade=`. */
+export function findThreadBindingByDeepLink(
+  bindings: readonly AdeThreadBinding[],
+  threadId: string | undefined,
+  adeKind?: string,
+): AdeThreadBinding | undefined {
+  const cleanThreadId = threadId?.trim();
+  if (!cleanThreadId) return undefined;
+  const cleanAde = adeKind?.trim().toLowerCase() ?? "";
+
+  const exactWithAde = cleanAde
+    ? bindings.find(
+        (b) =>
+          b.adeKind.toLowerCase() === cleanAde &&
+          (b.id === cleanThreadId || b.externalThreadId === cleanThreadId),
+      )
+    : undefined;
+  return exactWithAde ?? bindings.find((b) => b.id === cleanThreadId || b.externalThreadId === cleanThreadId);
+}
+
+/** Classifies a thread binding into its Linear-style avatar status micro-badge state. */
+export function resolveThreadStatusBadgeKind(binding: AdeThreadBinding): ThreadStatusBadgeKind {
+  if (hasPendingActionableApproval(binding) || binding.status === "waiting_input") {
+    return "waiting_approval";
+  }
+  switch (binding.status) {
+    case "running":
+      return "running";
+    case "completed":
+      return "completed";
+    case "failed":
+      return "failed";
+    case "archived":
+      return "archived";
+    case "canceled":
+      return "canceled";
+    case "expired":
+      return "expired";
+    default:
+      return "queued";
+  }
+}
+
+/** Determines title luminance and weight hierarchy for active vs completed threads. */
+export function resolveThreadTitleHierarchy(binding: AdeThreadBinding): ThreadTitleHierarchy {
+  const isAttention =
+    binding.unreadResult ||
+    hasPendingActionableApproval(binding) ||
+    binding.status === "waiting_input" ||
+    binding.status === "running" ||
+    binding.status === "queued" ||
+    binding.status === "failed";
+
+  return isAttention
+    ? { emphasized: true, fontWeight: "600", tone: "foreground" }
+    : { emphasized: false, fontWeight: "500", tone: "recessed" };
+}
+
+/** Classifies a thread's effective 3-state scope posture matching Web parity. */
+export function resolveThreadScopePosture(
+  binding: AdeThreadBinding,
+  tokenPermission?: TokenPermission | null,
+): ThreadScopePosture {
+  if (tokenPermission === "read") return "read_only";
+  if (hasPendingActionableApproval(binding) || binding.status === "waiting_input") {
+    return "approval_gated";
+  }
+  return "writable";
+}
+
+function resolveScopePostureLabelKey(posture: ThreadScopePosture): ThreadScopePostureLabelKey {
+  if (posture === "read_only") return "mobile.threads.scopeReadOnly";
+  if (posture === "approval_gated") return "mobile.threads.scopeApprovalGated";
+  return "mobile.threads.scopeWritable";
+}
+
+/** Resolves the Craft-style 3-state Scope Permission Shield summary for `ThreadDetailSheet`. */
+export function resolveThreadScopeSummary(
+  binding: AdeThreadBinding,
+  spaces: readonly Space[],
+  options: ResolveThreadScopeOptions = {},
+): ThreadScopeSummary {
+  const activeSpaces = spaces.filter((space) => !space.archivedAt);
+  const resolvedSpaceId = options.targetSpaceId ?? binding.spaceId;
+  let spaceTitle: string | null = null;
+  if (resolvedSpaceId) {
+    const matched =
+      activeSpaces.find((space) => space.id === resolvedSpaceId) ??
+      spaces.find((space) => space.id === resolvedSpaceId);
+    spaceTitle = matched?.name ?? null;
+  }
+  if (!spaceTitle && activeSpaces.length === 1) {
+    spaceTitle = activeSpaces[0]!.name;
+  }
+
+  const posture = resolveThreadScopePosture(binding, options.tokenPermission);
+  return {
+    posture,
+    postureLabelKey: resolveScopePostureLabelKey(posture),
+    spaceTitle,
+    spaceFallbackKey: "mobile.threads.scopeAllSpaces",
+  };
+}
+
+/** Formats the quiet Line 2 metadata string for Style 1 borderless Thread rows. */
+export function buildThreadRowMetadataLine(input: ThreadRowMetadataInput): string {
+  const parts: string[] = [];
+  const host = input.hostDisplayName.trim();
+  const status = input.statusLabel.trim();
+  const target = input.targetLabel.trim();
+  const space = input.spaceTitle?.trim() ?? "";
+
+  if (host) parts.push(host);
+  if (status && input.badgeKind !== "completed" && input.badgeKind !== "archived") {
+    parts.push(status);
+  }
+  if (target) parts.push(target);
+  else if (space) parts.push(space);
+  return parts.join(" · ");
+}

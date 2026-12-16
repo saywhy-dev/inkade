@@ -1,0 +1,345 @@
+import { describe, expect, test } from "bun:test";
+import {
+  asAttachmentId,
+  asDocumentId,
+  asSpaceId,
+  asTaskId,
+  asUserId,
+  asWorkflowStateId,
+  type SyncMutationOp,
+} from "@inkade/core";
+import {
+  assertValidSyncV3MutationOp,
+  enqueueGroupWithCompaction,
+  enqueueWithCompaction,
+} from "./compactor.ts";
+import { MemoryOutboxStore } from "./memory-outbox-store.ts";
+
+const SPC_ID = asSpaceId("spc_comp_unit");
+const NOW_ISO = "2026-12-01T00:00:00.000Z";
+
+function makeProsePatch(
+  docId: string,
+  overrides: {
+    readonly baseVersion?: number;
+    readonly baseContentSha256?: string;
+    readonly contentMarkdown?: string;
+    readonly contentBlobSha256?: string;
+    readonly contentSha256?: string;
+    readonly referencedAttachmentIds?: readonly ReturnType<typeof asAttachmentId>[];
+  } = {},
+): Extract<SyncMutationOp, { op: "prose.patch" }> {
+  return {
+    op: "prose.patch",
+    documentId: asDocumentId(docId),
+    baseVersion: overrides.baseVersion ?? 1,
+    baseContentSha256: overrides.baseContentSha256 ?? "0".repeat(64),
+    ...(overrides.contentBlobSha256 !== undefined
+      ? { contentBlobSha256: overrides.contentBlobSha256 }
+      : { contentMarkdown: overrides.contentMarkdown ?? "# body" }),
+    ...(overrides.contentSha256 !== undefined ? { contentSha256: overrides.contentSha256 } : {}),
+    referencedAttachmentIds: overrides.referencedAttachmentIds ?? [],
+  };
+}
+
+describe("compactor validation, folding, coalescing, chaining, and groups", () => {
+  test("assertValidSyncV3MutationOp enforces V3 invariants and boundary conditions", () => {
+    // baseVersion = 0 is valid; < 0 or float or missing sha or dual/neither prose body fails
+    expect(() =>
+      assertValidSyncV3MutationOp(makeProsePatch("doc_0", { baseVersion: 0 })),
+    ).not.toThrow();
+
+    expect(() =>
+      assertValidSyncV3MutationOp({ kind: "legacy.op" } as never),
+    ).toThrow(/legacy format/i);
+
+    expect(() =>
+      assertValidSyncV3MutationOp(makeProsePatch("doc_neg", { baseVersion: -1 })),
+    ).toThrow(/baseVersion/i);
+
+    expect(() =>
+      assertValidSyncV3MutationOp(makeProsePatch("doc_float", { baseVersion: 1.5 })),
+    ).toThrow(/baseVersion/i);
+
+    expect(() =>
+      assertValidSyncV3MutationOp(makeProsePatch("doc_blank_sha", { baseContentSha256: "   " })),
+    ).toThrow(/baseContentSha256/i);
+
+    expect(() =>
+      assertValidSyncV3MutationOp({
+        op: "prose.patch",
+        documentId: asDocumentId("doc_dual"),
+        baseVersion: 1,
+        baseContentSha256: "a".repeat(64),
+        contentMarkdown: "md",
+        contentBlobSha256: "b".repeat(64),
+        referencedAttachmentIds: [],
+      } as never),
+    ).toThrow(/mutually exclusive/i);
+
+    expect(() =>
+      assertValidSyncV3MutationOp({
+        op: "prose.patch",
+        documentId: asDocumentId("doc_neither"),
+        baseVersion: 1,
+        baseContentSha256: "a".repeat(64),
+        referencedAttachmentIds: [],
+      } as never),
+    ).toThrow(/mutually exclusive/i);
+
+    expect(() =>
+      assertValidSyncV3MutationOp({
+        op: "object.upsert",
+        entityType: "document",
+        entityId: asDocumentId("doc_up_neither"),
+        payload: { spaceId: SPC_ID, kind: "article", title: "No body" },
+      } as never),
+    ).toThrow(/mutually exclusive/i);
+
+    expect(() =>
+      assertValidSyncV3MutationOp({
+        op: "object.upsert",
+        entityType: "document",
+        entityId: asDocumentId("doc_up_dual"),
+        payload: {
+          spaceId: SPC_ID,
+          kind: "article",
+          title: "Dual",
+          contentMarkdown: "md",
+          contentBlobSha256: "c".repeat(64),
+        },
+      } as never),
+    ).toThrow(/mutually exclusive/i);
+
+    expect(() =>
+      assertValidSyncV3MutationOp({
+        op: "object.lifecycle",
+        entityType: "document",
+        entityId: asDocumentId("doc_bad_tr"),
+        transition: "nonexistent_transition" as never,
+      }),
+    ).toThrow(/Invalid Sync V3/i);
+  });
+
+  test("folds prose.patch into pending create, coalesces pending prose.patch without leaking undefined contentSha256, and chains onto in_flight create/update", async () => {
+    const outbox = new MemoryOutboxStore("ns_comp_prose");
+    const docCreateId = asDocumentId("doc_fold_create");
+    const created = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 1,
+      op: {
+        op: "object.upsert",
+        entityType: "document",
+        entityId: docCreateId,
+        payload: {
+          spaceId: SPC_ID,
+          kind: "article",
+          title: "Init",
+          contentMarkdown: "v1",
+          referencedAttachmentIds: [asAttachmentId("att_1")],
+        },
+      },
+    });
+
+    const folded = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 2,
+      op: makeProsePatch(docCreateId, {
+        contentBlobSha256: "e".repeat(64),
+        referencedAttachmentIds: [asAttachmentId("att_2")],
+      }),
+    });
+    expect(folded.mutationId).toBe(created.mutationId);
+    expect(folded.op.op === "object.upsert" && folded.op.entityType === "document" && folded.op.payload.contentBlobSha256).toBe("e".repeat(64));
+    expect(folded.op.op === "object.upsert" && folded.op.entityType === "document" && "contentMarkdown" in folded.op.payload).toBe(false);
+
+    // Move pending create to in_flight and enqueue another prose.patch -> chains onto inFlightCreate
+    await outbox.updateMutation(created.mutationId, (m) => ({ ...m, status: "in_flight" }));
+    const chainedFromCreate = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 3,
+      op: makeProsePatch(docCreateId, { contentMarkdown: "v3" }),
+    });
+    expect(chainedFromCreate.derivedFromMutationId).toBe(created.mutationId);
+    expect(chainedFromCreate.dependsOn).toContain(created.mutationId);
+
+    // Coalesce pending prose.patch without contentSha256 omits contentSha256 key, then with contentSha256 preserves it
+    const docPatchId = asDocumentId("doc_coal_patch");
+    const p1 = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 4,
+      op: makeProsePatch(docPatchId, { contentMarkdown: "p1", contentSha256: "1".repeat(64) }),
+    });
+    const p2 = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 5,
+      op: makeProsePatch(docPatchId, { contentMarkdown: "p2" }),
+    });
+    expect(p2.mutationId).toBe(p1.mutationId);
+    expect(p2.op.op === "prose.patch" && "contentSha256" in p2.op).toBe(false);
+
+    // Move pending prose.patch to in_flight -> next prose.patch chains onto inFlightUpdate
+    await outbox.updateMutation(p1.mutationId, (m) => ({ ...m, status: "in_flight" }));
+    const chainedFromPatch = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 6,
+      op: makeProsePatch(docPatchId, { baseVersion: 9, baseContentSha256: "9".repeat(64), contentMarkdown: "p3" }),
+    });
+    expect(chainedFromPatch.derivedFromMutationId).toBe(p1.mutationId);
+    expect(chainedFromPatch.op.op === "prose.patch" ? chainedFromPatch.op.baseVersion : 0).toBe(1);
+  });
+
+  test("coalesces document meta patches unless blocked by intervening lifecycle, coalesces user_preferences, and executes atomic groups", async () => {
+    const outbox = new MemoryOutboxStore("ns_comp_meta");
+    const docId = asDocumentId("doc_meta_1");
+
+    const m1 = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 1,
+      op: { op: "object.patch", entityType: "document", entityId: docId, patch: { title: "T1" } },
+    });
+    const m2 = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 2,
+      op: { op: "object.patch", entityType: "document", entityId: docId, patch: { pinned: true } },
+    });
+    expect(m2.mutationId).toBe(m1.mutationId);
+
+    // Intervening trash/restore/delete/hard_delete lifecycles block coalescing, while archive or other-doc lifecycle does not
+    await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 3,
+      op: { op: "object.lifecycle", entityType: "document", entityId: docId, transition: "trash" },
+    });
+    const m3 = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 4,
+      op: { op: "object.patch", entityType: "document", entityId: docId, patch: { title: "AfterTrash" } },
+    });
+    expect(m3.mutationId).not.toBe(m1.mutationId);
+
+    await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 4,
+      op: { op: "object.lifecycle", entityType: "document", entityId: asDocumentId("doc_other_meta"), transition: "trash" },
+    });
+    const m3Coalesced = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 4,
+      op: { op: "object.patch", entityType: "document", entityId: docId, patch: { pinned: false } },
+    });
+    expect(m3Coalesced.mutationId).toBe(m3.mutationId);
+
+    // user_preferences deep patch coalescing (ungrouped only)
+    const userId = asUserId("usr_pref_1");
+    const pref1 = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 5,
+      op: {
+        op: "object.patch",
+        entityType: "user_preferences",
+        entityId: userId,
+        patch: { daily: { viewMode: "outline", focusRailOpen: false } },
+      },
+    });
+    const pref2 = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 6,
+      op: {
+        op: "object.patch",
+        entityType: "user_preferences",
+        entityId: userId,
+        patch: { daily: { focusRailOpen: true } },
+      },
+    });
+    expect(pref2.mutationId).toBe(pref1.mutationId);
+    expect(pref2.op.op === "object.patch" && pref2.op.entityType === "user_preferences" && pref2.op.patch).toEqual({
+      daily: { viewMode: "outline", focusRailOpen: true },
+    });
+
+    // Grouped patch does NOT coalesce
+    const prefGrouped = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 7,
+      groupId: "grp_explicit",
+      op: {
+        op: "object.patch",
+        entityType: "user_preferences",
+        entityId: userId,
+        patch: { daily: { viewMode: "document" } },
+      },
+    });
+    expect(prefGrouped.mutationId).not.toBe(pref1.mutationId);
+
+    // enqueueGroupWithCompaction: empty returns [], invalid second op aborts entire group, valid generates shared groupId + dependsOn
+    expect(
+      await enqueueGroupWithCompaction(outbox, {
+        clientId: "c1",
+        ops: [],
+        nowIso: NOW_ISO,
+        nowMs: 8,
+      }),
+    ).toEqual([]);
+
+    const beforeCount = (await outbox.listMutations()).length;
+    let invalidGroupErr: unknown = null;
+    try {
+      await enqueueGroupWithCompaction(outbox, {
+        clientId: "c1",
+        ops: [
+          {
+            op: "object.upsert",
+            entityType: "task",
+            entityId: asTaskId("tsk_atomic_bad"),
+            payload: { spaceId: SPC_ID, title: "Valid", statusId: asWorkflowStateId("wst_1") },
+          },
+          { kind: "bad_op" } as never,
+        ],
+        nowIso: NOW_ISO,
+        nowMs: 9,
+      });
+    } catch (err) {
+      invalidGroupErr = err;
+    }
+    expect(invalidGroupErr).toBeInstanceOf(Error);
+    expect(invalidGroupErr instanceof Error ? invalidGroupErr.message : "").toMatch(/legacy format/i);
+    expect((await outbox.listMutations()).length).toBe(beforeCount);
+
+    await outbox.putAlias("document", "doc_tmp_grp", "doc_canon_grp");
+    const grpRecords = await enqueueGroupWithCompaction(outbox, {
+      clientId: "c1",
+      ops: [
+        {
+          op: "object.upsert",
+          entityType: "document",
+          entityId: asDocumentId("doc_tmp_grp"),
+          payload: { spaceId: SPC_ID, kind: "article", title: "G", contentMarkdown: "body" },
+        },
+        makeProsePatch("doc_tmp_grp", { contentMarkdown: "body2" }),
+      ],
+      nowIso: NOW_ISO,
+      nowMs: 10,
+    });
+    expect(grpRecords).toHaveLength(2);
+    expect(grpRecords[0]?.groupId).toBe(grpRecords[1]?.groupId);
+    expect(grpRecords[1]?.dependsOn).toContain(grpRecords[0]?.mutationId ?? "");
+    expect(grpRecords[1]?.op.op === "prose.patch" ? grpRecords[1].op.documentId : null).toBe(
+      asDocumentId("doc_canon_grp"),
+    );
+  });
+});

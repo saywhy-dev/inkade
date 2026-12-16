@@ -1,0 +1,307 @@
+import "../../../test-utils/bootstrap-dom.ts";
+import { afterEach, describe, expect, test } from "bun:test";
+import { act } from "react";
+import { installWebDomHarness, type WebDomHarness } from "../../../test-utils/dom-harness.ts";
+import { renderWithApp } from "../../../test-utils/render-with-app.tsx";
+import { TaskComposerTokenChips } from "./TaskComposerTokenChips.tsx";
+import { TaskComposer } from "./TaskComposer.tsx";
+import type { TaskComposerSubmitPayload } from "./useTaskComposerState.ts";
+
+type KeyInit = { readonly key: string; readonly keyCode?: number; readonly isComposing?: boolean };
+
+function dispatchKeydown(element: Element, init: KeyInit): void {
+  const event = new KeyboardEvent("keydown", { key: init.key, bubbles: true, cancelable: true });
+  if (init.keyCode !== undefined) {
+    Object.defineProperty(event, "keyCode", { configurable: true, get: () => init.keyCode });
+  }
+  if (init.isComposing !== undefined) {
+    Object.defineProperty(event, "isComposing", { configurable: true, get: () => init.isComposing });
+  }
+  element.dispatchEvent(event);
+}
+
+async function typeInto(input: HTMLInputElement, value: string): Promise<void> {
+  await act(async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+    descriptor?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await Promise.resolve();
+  });
+}
+
+function chipFor(container: HTMLElement, kind: string): HTMLElement {
+  const chip = container.querySelector<HTMLElement>(`[data-token-kind="${kind}"]`);
+  if (!chip) throw new Error(`Expected a ${kind} token chip`);
+  return chip;
+}
+
+describe("TaskComposer", () => {
+  let harness: WebDomHarness | null = null;
+
+  afterEach(() => {
+    harness?.cleanup();
+    harness = null;
+  });
+
+  test("parses quick syntax live and dismissing a chip keeps the phrase in the submitted title", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const submitted: TaskComposerSubmitPayload[] = [];
+    const handle = await renderWithApp(
+      <TaskComposer
+        onSubmit={(payload) => {
+          submitted.push(payload);
+        }}
+        referenceDate="2026-12-12"
+        submitLabel="Add"
+        variant="inline"
+      />,
+      { container: harness.container },
+    );
+    try {
+      const input = harness.container.querySelector<HTMLInputElement>("input");
+      if (!input) throw new Error("Expected the composer title input");
+      // Spec scenario: `明天` glued to following CJC text still surfaces a dismissible date chip.
+      await typeInto(input, "阅读 1984 明天开会讨论 !p1");
+
+      const strip = harness.container.querySelector('[data-testid="quick-syntax-preview"]');
+      expect(strip).not.toBeNull();
+      expect(strip!.textContent).toContain("P1");
+      expect(chipFor(harness.container, "scheduledDate").getAttribute("data-token-kind")).toBe(
+        "scheduledDate",
+      );
+
+      const dismiss = chipFor(harness.container, "scheduledDate").querySelector<HTMLButtonElement>("button");
+      await act(async () => {
+        dismiss?.click();
+        await Promise.resolve();
+      });
+
+      // Dismissed chip stays visible (strikethrough) so the decision is reversible.
+      expect(chipFor(harness.container, "scheduledDate").dataset["dismissed"]).toBe("true");
+
+      await act(async () => {
+        dispatchKeydown(input, { key: "Enter" });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0]?.intent.title).toContain("明天");
+      expect(submitted[0]?.fields.scheduledDate).toBeNull();
+      expect(submitted[0]?.fields.priority).toBe("p1");
+      expect(submitted[0]?.dismissedTokenIds).toHaveLength(1);
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  test("IME composition Enter never submits, Shift+Enter toggles notes, Esc cancels", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const submitted: TaskComposerSubmitPayload[] = [];
+    let cancelled = 0;
+    const handle = await renderWithApp(
+      <TaskComposer
+        onCancel={() => {
+          cancelled += 1;
+        }}
+        onSubmit={(payload) => {
+          submitted.push(payload);
+        }}
+        referenceDate="2026-12-12"
+        variant="inline"
+      />,
+      { container: harness.container },
+    );
+    try {
+      const input = harness.container.querySelector<HTMLInputElement>("input");
+      if (!input) throw new Error("Expected the composer title input");
+      await typeInto(input, "评审产品方案 !p1");
+
+      await act(async () => {
+        dispatchKeydown(input, { key: "Enter", keyCode: 229, isComposing: true });
+        dispatchKeydown(input, { key: "Enter", isComposing: true });
+        await Promise.resolve();
+      });
+      expect(submitted).toHaveLength(0);
+
+      await act(async () => {
+        dispatchKeydown(input, { key: "Enter", keyCode: 13 });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0]?.intent.title).toBe("评审产品方案");
+      expect(submitted[0]?.fields.priority).toBe("p1");
+
+      // Composer cleared itself, ready for rapid consecutive entry.
+      expect(input.value).toBe("");
+
+      await act(async () => {
+        dispatchKeydown(input, { key: "Enter", keyCode: 13, isComposing: false });
+        await Promise.resolve();
+      });
+      expect(submitted).toHaveLength(1);
+
+      await typeInto(input, "Ship 45m");
+      await act(async () => {
+        dispatchKeydown(input, { key: "Enter", keyCode: 13, isComposing: false });
+        await Promise.resolve();
+      });
+      expect(submitted).toHaveLength(2);
+
+      const notesToggle = harness.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Add note (Shift+Enter)"]',
+      );
+      if (!notesToggle) throw new Error("Expected the notes toggle");
+      await act(async () => {
+        notesToggle.click();
+        await Promise.resolve();
+      });
+      const textarea = harness.container.querySelector<HTMLTextAreaElement>("textarea");
+      expect(textarea).not.toBeNull();
+
+      await act(async () => {
+        dispatchKeydown(textarea!, { key: "Enter", keyCode: 13 });
+        await Promise.resolve();
+      });
+      expect(submitted).toHaveLength(2);
+
+      await act(async () => {
+        dispatchKeydown(input, { key: "Escape" });
+        await Promise.resolve();
+      });
+      // First `Esc` collapses the open notes row; the second cancels the composer.
+      expect(cancelled).toBe(0);
+      expect(harness.container.querySelector("textarea")).toBeNull();
+      await act(async () => {
+        dispatchKeydown(input, { key: "Escape" });
+        await Promise.resolve();
+      });
+      expect(cancelled).toBe(1);
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  test("inline tier keeps the input, pill, and buttons on one height tier", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const handle = await renderWithApp(
+      <div>
+        <TaskComposer
+          contextDefaults={{ scheduledDate: "2026-12-12" }}
+          onSubmit={() => undefined}
+          referenceDate="2026-12-12"
+          variant="inline"
+        />
+        <TaskComposer
+          contextDefaults={{ scheduledDate: "2026-12-12" }}
+          onSubmit={() => undefined}
+          referenceDate="2026-12-12"
+          size="xs"
+          variant="inline"
+        />
+      </div>,
+      { container: harness.container },
+    );
+    try {
+      const forms = harness.container.querySelectorAll("form");
+      expect(forms).toHaveLength(2);
+      for (const [index, tier] of (["sm", "xs"] as const).entries()) {
+        const form = forms[index]!;
+        const inputGroup = form.querySelector('[data-control-ui="input-group"]');
+        const submit = form.querySelector('button[type="submit"]');
+        const schedulePill = form.querySelector<HTMLButtonElement>('button[aria-label="Change task date"]');
+        const notesToggle = form.querySelector<HTMLButtonElement>(
+          'button[aria-label="Add note (Shift+Enter)"]',
+        );
+        if (!inputGroup || !submit || !schedulePill || !notesToggle) {
+          throw new Error(`Expected all ${tier} controls`);
+        }
+        const expectedBox = tier === "sm" ? "h-8" : "h-7";
+        const unexpectedBox = tier === "sm" ? "h-7" : "h-8";
+        const expectedIconBox = tier === "sm" ? "size-8" : "size-7";
+        for (const control of [inputGroup, submit, schedulePill]) {
+          expect(control.className).toContain(expectedBox);
+          expect(control.className.split(" ")).not.toContain(unexpectedBox);
+        }
+        expect(notesToggle.className).toContain(expectedIconBox);
+      }
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  test("inline, popover, and modal variants render their form factor", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const handle = await renderWithApp(
+      <div>
+        <TaskComposer onSubmit={() => undefined} referenceDate="2026-12-12" variant="inline" />
+        <TaskComposer
+          lockedTime={{ startMin: 840, durationMin: 90 }}
+          onSubmit={() => undefined}
+          referenceDate="2026-12-12"
+          variant="popover"
+        />
+        <TaskComposer
+          attachmentsSlot={<span data-testid="composer-attachments">files</span>}
+          onSubmit={() => undefined}
+          referenceDate="2026-12-12"
+          variant="modal"
+        >
+          <span data-testid="composer-extra-field">priority</span>
+        </TaskComposer>
+      </div>,
+      { container: harness.container },
+    );
+    try {
+      const forms = harness.container.querySelectorAll("form");
+      expect(forms).toHaveLength(3);
+      expect(harness.container.textContent).toContain("14:00 – 15:30 · 1.5h");
+      expect(harness.container.querySelector('[data-testid="composer-attachments"]')).not.toBeNull();
+      expect(harness.container.querySelector('[data-testid="composer-extra-field"]')).not.toBeNull();
+      // Popover exposes cancel; inline stays a single-line quick-add row.
+      expect(forms[2]!.querySelectorAll('button[type="button"]').length).toBeGreaterThan(0);
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  test("token chips render every parsed kind with dismiss affordances", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const dismissed: string[] = [];
+    const handle = await renderWithApp(
+      <TaskComposerTokenChips
+        onDismiss={(tokenId) => dismissed.push(tokenId)}
+        tokens={[
+          { id: "priority:0:3", kind: "priority", raw: "!p1", start: 0, end: 3, value: "p1" },
+          { id: "scheduledDate:4:10", kind: "scheduledDate", raw: "明天", start: 4, end: 6, value: "2026-12-13" },
+          { id: "scheduledSlot:7:9", kind: "scheduledSlot", raw: "下午", start: 7, end: 9, value: "afternoon" },
+          { id: "scheduledStartMin:10:15", kind: "scheduledStartMin", raw: "14:00", start: 10, end: 15, value: 840 },
+          { id: "durationMin:16:20", kind: "durationMin", raw: "45m", start: 16, end: 19, value: 45 },
+          { id: "dueDate:20:30", kind: "dueDate", raw: "截止周五", start: 20, end: 24, value: "2026-12-18" },
+          { id: "recurrenceRule:25:31", kind: "recurrenceRule", raw: "每周", start: 25, end: 27, value: "weekly" },
+          { id: "tag:32:36", kind: "tag", raw: "#规划", start: 32, end: 35, value: "规划" },
+        ]}
+      />,
+      { container: harness.container },
+    );
+    try {
+      const strip = harness.container.querySelector('[data-testid="quick-syntax-preview"]');
+      if (!strip) throw new Error("Expected the chip strip");
+      expect(strip.querySelectorAll("[data-token-kind]")).toHaveLength(8);
+      expect(strip.textContent).toContain("P1");
+      expect(strip.textContent).toContain("2026-12-13");
+      expect(strip.textContent).toContain("45m");
+      expect(strip.textContent).toContain("规划");
+      const dismissButtons = strip.querySelectorAll("button");
+      expect(dismissButtons).toHaveLength(8);
+      await act(async () => {
+        dismissButtons[0]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        await Promise.resolve();
+      });
+      expect(dismissed).toEqual(["priority:0:3"]);
+    } finally {
+      await handle.unmount();
+    }
+  });
+});

@@ -1,0 +1,722 @@
+import type { ObjectQueryAST, ObjectQueryScopeFilter } from "@inkade/core";
+import { pruneRpcDedupSql, runWithRpcDedup, SqliteRpcError, type RpcDedupErrorCode } from "../sqlite/outbox-dedup.ts";
+import { createSqliteAbortError } from "../sqlite/tx.ts";
+import type { SqliteReplicaStore } from "../sqlite/replica-store.ts";
+import type { ObjectQueryIdPage, SqliteExecutor, StoredSyncEntity } from "../types/index.ts";
+import type {
+  BroadcastChannelLike,
+  LifecycleTargetLike,
+  PageLifecycleEventLike,
+} from "./leader-elector.ts";
+
+export const TAB_RPC_CHANNEL_PREFIX = "inkade_tab_rpc_" as const;
+export const DEFAULT_TAB_RPC_TIMEOUT_MS = 2_500;
+export const DEFAULT_TAB_RPC_MAX_RETRIES = 2;
+
+export interface TabMutationRpcRequest<TPayload = unknown> {
+  readonly kind: "rpc_mutation_request";
+  readonly requestId: string;
+  readonly sessionGeneration: number;
+  readonly op: string;
+  readonly sentAtMs: number;
+  readonly payload: TPayload;
+  readonly senderTabId: string;
+}
+
+export interface TabQueryIdsRpcRequest {
+  readonly kind: "rpc_query_ids_request";
+  readonly requestId: string;
+  readonly sessionGeneration: number;
+  readonly ast: ObjectQueryAST;
+  readonly scopeFilter: ObjectQueryScopeFilter;
+  readonly senderTabId: string;
+}
+
+export interface TabHydrateEntitiesRpcRequest {
+  readonly kind: "rpc_hydrate_entities_request";
+  readonly requestId: string;
+  readonly sessionGeneration: number;
+  readonly entityKeys: readonly string[];
+  readonly senderTabId: string;
+}
+
+export type TabRpcResponseMessage =
+  | {
+      readonly kind: "rpc_mutation_response";
+      readonly requestId: string;
+      readonly ok: true;
+      readonly replayed: boolean;
+      readonly result: unknown;
+    }
+  | {
+      readonly kind: "rpc_query_ids_response";
+      readonly requestId: string;
+      readonly ok: true;
+      readonly page: ObjectQueryIdPage;
+    }
+  | {
+      readonly kind: "rpc_hydrate_entities_response";
+      readonly requestId: string;
+      readonly ok: true;
+      readonly entities: readonly StoredSyncEntity[];
+    }
+  | {
+      readonly kind: "rpc_error_response";
+      readonly requestId: string;
+      readonly ok: false;
+      readonly errorCode: RpcDedupErrorCode | "RPC_HOST_UNAVAILABLE" | "RPC_INTERNAL_ERROR";
+      readonly errorMessage: string;
+    };
+
+export type TabRpcLifecycleBroadcast =
+  | { readonly kind: "rpc_host_suspended"; readonly sessionGeneration: number }
+  | { readonly kind: "rpc_host_resumed"; readonly sessionGeneration: number };
+
+export interface BrowserTabRpcHostOptions {
+  readonly namespace: string;
+  readonly executor: SqliteExecutor;
+  readonly replicaStore: Pick<SqliteReplicaStore, "queryEntityIdsByAst" | "getEntitiesByKeys">;
+  readonly sessionGeneration: number;
+  readonly isLeader?: (() => boolean) | undefined;
+  readonly dedupRetentionMs?: number | undefined;
+  readonly now?: (() => number) | undefined;
+  readonly broadcastChannelFactory?: ((name: string) => BroadcastChannelLike) | undefined;
+  readonly lifecycleTarget?: LifecycleTargetLike | null | undefined;
+  readonly handleMutation: (
+    tx: SqliteExecutor,
+    request: TabMutationRpcRequest,
+  ) => unknown;
+  readonly onSuspendHandles?: (() => Promise<void> | void) | undefined;
+  readonly onResumeHandles?: (() => Promise<void> | void) | undefined;
+  readonly onError?: ((err: unknown) => void) | undefined;
+}
+
+export interface BrowserTabRpcClientOptions {
+  readonly namespace: string;
+  readonly tabId?: string | undefined;
+  readonly sessionGeneration: number;
+  readonly requestTimeoutMs?: number | undefined;
+  readonly maxRetries?: number | undefined;
+  readonly now?: (() => number) | undefined;
+  readonly broadcastChannelFactory?: ((name: string) => BroadcastChannelLike) | undefined;
+  readonly lifecycleTarget?: LifecycleTargetLike | null | undefined;
+  readonly onSuspend?: (() => Promise<void> | void) | undefined;
+  readonly onResume?: (() => Promise<void> | void) | undefined;
+  readonly onError?: ((err: unknown) => void) | undefined;
+}
+
+function resolveDefaultTabChannelFactory(): (name: string) => BroadcastChannelLike {
+  if (typeof globalThis !== "undefined" && typeof globalThis.BroadcastChannel === "function") {
+    return (name) => {
+      const nativeChannel = new globalThis.BroadcastChannel(name);
+      const adapter: BroadcastChannelLike = {
+        onmessage: null,
+        postMessage: (message) => {
+          nativeChannel.postMessage(message);
+        },
+        close: () => {
+          nativeChannel.onmessage = null;
+          nativeChannel.close();
+        },
+      };
+      nativeChannel.onmessage = (event) => {
+        adapter.onmessage?.({ data: event.data });
+      };
+      return adapter;
+    };
+  }
+  throw new Error("BroadcastChannel is unavailable; pass explicit broadcastChannelFactory");
+}
+
+function resolveDefaultTabLifecycleTarget(): LifecycleTargetLike | null {
+  if (
+    typeof globalThis !== "undefined" &&
+    "window" in globalThis &&
+    globalThis.window !== undefined
+  ) {
+    return globalThis.window;
+  }
+  return null;
+}
+
+function createRpcRequestId(prefix: string): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `${prefix}_${crypto.randomUUID()}`;
+  }
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+class TabRpcSelfPromotedError extends Error {
+  constructor() {
+    super("Tab promoted to sync leader while awaiting RPC");
+    this.name = "TabRpcSelfPromotedError";
+  }
+}
+
+function isTabRpcRequest(
+  value: unknown,
+): value is TabMutationRpcRequest | TabQueryIdsRpcRequest | TabHydrateEntitiesRpcRequest {
+  if (typeof value !== "object" || value === null || !("kind" in value)) {
+    return false;
+  }
+  return (
+    value.kind === "rpc_mutation_request" ||
+    value.kind === "rpc_query_ids_request" ||
+    value.kind === "rpc_hydrate_entities_request"
+  );
+}
+
+function isTabRpcResponseOrSignal(
+  value: unknown,
+): value is TabRpcResponseMessage | TabRpcLifecycleBroadcast {
+  if (typeof value !== "object" || value === null || !("kind" in value)) {
+    return false;
+  }
+  return (
+    value.kind === "rpc_mutation_response" ||
+    value.kind === "rpc_query_ids_response" ||
+    value.kind === "rpc_hydrate_entities_response" ||
+    value.kind === "rpc_error_response" ||
+    value.kind === "rpc_host_suspended" ||
+    value.kind === "rpc_host_resumed"
+  );
+}
+
+/**
+ * Single-leader multi-tab RPC host coordinating atomic `local_rpc_dedup` mutation execution,
+ * `sessionGeneration` fencing, ID-only paginated AST queries, and `pagehide`/`pageshow` handle
+ * release & recovery.
+ */
+export class BrowserTabRpcHost {
+  readonly namespace: string;
+  readonly channelName: string;
+
+  private executor: SqliteExecutor;
+  private replicaStore: Pick<SqliteReplicaStore, "queryEntityIdsByAst" | "getEntitiesByKeys">;
+  private activeGeneration: number;
+  private readonly isLeaderFn: () => boolean;
+  private readonly dedupRetentionMs: number | undefined;
+  private readonly now: () => number;
+  private readonly channelFactory: (name: string) => BroadcastChannelLike;
+  private readonly lifecycleTarget: LifecycleTargetLike | null;
+  private readonly handleMutation: BrowserTabRpcHostOptions["handleMutation"];
+  private readonly onSuspendHandles: (() => Promise<void> | void) | undefined;
+  private readonly onResumeHandles: (() => Promise<void> | void) | undefined;
+  private readonly onError: ((err: unknown) => void) | undefined;
+
+  private channel: BroadcastChannelLike | null = null;
+  private started = false;
+  private suspended = false;
+  private listenersAttached = false;
+  private lifecycleTail: Promise<void> = Promise.resolve();
+
+  constructor(options: BrowserTabRpcHostOptions) {
+    this.namespace = options.namespace;
+    this.channelName = `${TAB_RPC_CHANNEL_PREFIX}${options.namespace}`;
+    this.executor = options.executor;
+    this.replicaStore = options.replicaStore;
+    this.activeGeneration = options.sessionGeneration;
+    this.isLeaderFn = options.isLeader ?? (() => true);
+    this.dedupRetentionMs = options.dedupRetentionMs;
+    this.now = options.now ?? (() => Date.now());
+    this.channelFactory = options.broadcastChannelFactory ?? resolveDefaultTabChannelFactory();
+    this.lifecycleTarget =
+      options.lifecycleTarget === undefined
+        ? resolveDefaultTabLifecycleTarget()
+        : options.lifecycleTarget;
+    this.handleMutation = options.handleMutation;
+    this.onSuspendHandles = options.onSuspendHandles;
+    this.onResumeHandles = options.onResumeHandles;
+    this.onError = options.onError;
+  }
+
+  get isSuspended(): boolean {
+    return this.suspended;
+  }
+
+  getSessionGeneration(): number {
+    return this.activeGeneration;
+  }
+
+  setSessionGeneration(nextGeneration: number): void {
+    this.activeGeneration = nextGeneration;
+  }
+
+  replaceBackend(
+    executor: SqliteExecutor,
+    replicaStore: Pick<SqliteReplicaStore, "queryEntityIdsByAst" | "getEntitiesByKeys">,
+  ): void {
+    this.executor = executor;
+    this.replicaStore = replicaStore;
+  }
+
+  async pruneExpiredDedup(cutoffMs: number): Promise<number> {
+    return pruneRpcDedupSql(this.executor, cutoffMs);
+  }
+
+  private readonly handlePageHide = (): void => {
+    const task = this.lifecycleTail
+      .then(() => this.suspendForBfcache())
+      .catch((err) => {
+        this.onError?.(err);
+      });
+    this.lifecycleTail = task;
+  };
+
+  private readonly handlePageShow = (event: PageLifecycleEventLike): void => {
+    if (event.persisted !== true || !this.started) {
+      return;
+    }
+    const task = this.lifecycleTail
+      .then(() => this.resumeFromBfcache())
+      .catch((err) => {
+        this.onError?.(err);
+      });
+    this.lifecycleTail = task;
+  };
+
+  start(): void {
+    if (this.started) return;
+    this.started = true;
+    this.suspended = false;
+    this.ensureChannel();
+    if (!this.listenersAttached && this.lifecycleTarget) {
+      this.lifecycleTarget.addEventListener("pagehide", this.handlePageHide);
+      this.lifecycleTarget.addEventListener("pageshow", this.handlePageShow);
+      this.listenersAttached = true;
+    }
+  }
+
+  async stop(): Promise<void> {
+    this.started = false;
+    await this.lifecycleTail;
+    if (this.listenersAttached && this.lifecycleTarget) {
+      this.lifecycleTarget.removeEventListener("pagehide", this.handlePageHide);
+      this.lifecycleTarget.removeEventListener("pageshow", this.handlePageShow);
+      this.listenersAttached = false;
+    }
+    this.closeChannel();
+  }
+
+  private async suspendForBfcache(): Promise<void> {
+    if (!this.started || this.suspended) return;
+    this.suspended = true;
+    this.channel?.postMessage({
+      kind: "rpc_host_suspended",
+      sessionGeneration: this.activeGeneration,
+    } satisfies TabRpcLifecycleBroadcast);
+    this.closeChannel();
+    await this.onSuspendHandles?.();
+  }
+
+  private async resumeFromBfcache(): Promise<void> {
+    if (!this.started || !this.suspended) return;
+    await this.onResumeHandles?.();
+    this.suspended = false;
+    this.ensureChannel();
+    this.channel?.postMessage({
+      kind: "rpc_host_resumed",
+      sessionGeneration: this.activeGeneration,
+    } satisfies TabRpcLifecycleBroadcast);
+  }
+
+  private ensureChannel(): void {
+    if (this.channel) return;
+    const ch = this.channelFactory(this.channelName);
+    ch.onmessage = (event) => {
+      void this.onChannelMessage(event.data).catch((err) => {
+        this.onError?.(err);
+      });
+    };
+    this.channel = ch;
+  }
+
+  private closeChannel(): void {
+    if (this.channel) {
+      this.channel.onmessage = null;
+      this.channel.close();
+      this.channel = null;
+    }
+  }
+
+  private postReply(reply: TabRpcResponseMessage): void {
+    this.channel?.postMessage(reply);
+  }
+
+  private replyError(requestId: string, err: unknown): void {
+    if (err instanceof SqliteRpcError) {
+      this.postReply({
+        kind: "rpc_error_response",
+        requestId,
+        ok: false,
+        errorCode: err.code,
+        errorMessage: err.message,
+      });
+      return;
+    }
+    this.postReply({
+      kind: "rpc_error_response",
+      requestId,
+      ok: false,
+      errorCode: "RPC_INTERNAL_ERROR",
+      errorMessage: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  private async onChannelMessage(raw: unknown): Promise<void> {
+    if (!this.isLeaderFn() || this.suspended || !isTabRpcRequest(raw)) {
+      return;
+    }
+    if (raw.sessionGeneration < this.activeGeneration) {
+      this.replyError(
+        raw.requestId,
+        new SqliteRpcError(
+          "RPC_STALE_GENERATION",
+          `Rejected stale tab RPC generation ${raw.sessionGeneration} (< active ${this.activeGeneration})`,
+        ),
+      );
+      return;
+    }
+
+    try {
+      if (raw.kind === "rpc_mutation_request") {
+        const outcome = await runWithRpcDedup(this.executor, {
+          requestId: raw.requestId,
+          sessionGeneration: raw.sessionGeneration,
+          sentAtMs: raw.sentAtMs,
+          activeSessionGeneration: this.activeGeneration,
+          retentionMs: this.dedupRetentionMs,
+          nowMs: this.now(),
+          execute: (tx) => this.handleMutation(tx, raw),
+        });
+        this.postReply({
+          kind: "rpc_mutation_response",
+          requestId: raw.requestId,
+          ok: true,
+          replayed: outcome.replayed,
+          result: outcome.result,
+        });
+        return;
+      }
+
+      if (raw.kind === "rpc_query_ids_request") {
+        const page = await this.replicaStore.queryEntityIdsByAst(raw.ast, raw.scopeFilter);
+        this.postReply({
+          kind: "rpc_query_ids_response",
+          requestId: raw.requestId,
+          ok: true,
+          page,
+        });
+        return;
+      }
+
+      const entities = await this.replicaStore.getEntitiesByKeys(raw.entityKeys);
+      this.postReply({
+        kind: "rpc_hydrate_entities_response",
+        requestId: raw.requestId,
+        ok: true,
+        entities,
+      });
+    } catch (err) {
+      this.replyError(raw.requestId, err);
+    }
+  }
+}
+
+/**
+ * Follower-tab RPC client with automatic `requestId`-preserving retries on leader handoff
+ * / response timeout, explicit `RPC_REQUEST_EXPIRED` / `RPC_STALE_GENERATION` error propagation,
+ * ID-only paginated AST queries, and `bfcache` (`pagehide` / `pageshow`) suspension recovery.
+ */
+export class BrowserTabRpcClient {
+  readonly namespace: string;
+  readonly channelName: string;
+  readonly tabId: string;
+
+  private sessionGeneration: number;
+  private readonly requestTimeoutMs: number;
+  private readonly maxRetries: number;
+  private readonly now: () => number;
+  private readonly channelFactory: (name: string) => BroadcastChannelLike;
+  private readonly lifecycleTarget: LifecycleTargetLike | null;
+  private readonly onSuspend: (() => Promise<void> | void) | undefined;
+  private readonly onResume: (() => Promise<void> | void) | undefined;
+  private readonly onError: ((err: unknown) => void) | undefined;
+
+  private channel: BroadcastChannelLike | null = null;
+  private started = false;
+  private hostSuspended = false;
+  private listenersAttached = false;
+  private lifecycleTail: Promise<void> = Promise.resolve();
+  private readonly pending = new Map<
+    string,
+    {
+      readonly resolve: (msg: TabRpcResponseMessage) => void;
+      readonly reject: (err: unknown) => void;
+      readonly timer: ReturnType<typeof setTimeout>;
+    }
+  >();
+
+  constructor(options: BrowserTabRpcClientOptions) {
+    this.namespace = options.namespace;
+    this.channelName = `${TAB_RPC_CHANNEL_PREFIX}${options.namespace}`;
+    this.tabId = options.tabId ?? createRpcRequestId("tab");
+    this.sessionGeneration = options.sessionGeneration;
+    this.requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_TAB_RPC_TIMEOUT_MS;
+    this.maxRetries = options.maxRetries ?? DEFAULT_TAB_RPC_MAX_RETRIES;
+    this.now = options.now ?? (() => Date.now());
+    this.channelFactory = options.broadcastChannelFactory ?? resolveDefaultTabChannelFactory();
+    this.lifecycleTarget =
+      options.lifecycleTarget === undefined
+        ? resolveDefaultTabLifecycleTarget()
+        : options.lifecycleTarget;
+    this.onSuspend = options.onSuspend;
+    this.onResume = options.onResume;
+    this.onError = options.onError;
+  }
+
+  get isHostSuspended(): boolean {
+    return this.hostSuspended;
+  }
+
+  setSessionGeneration(nextGeneration: number): void {
+    this.sessionGeneration = nextGeneration;
+  }
+
+  /** Wakes pending forwarded RPCs when Web Locks promotes this tab so callers fall back immediately. */
+  notifySelfPromoted(): void {
+    if (this.pending.size === 0) return;
+    this.rejectPendingRequests(new TabRpcSelfPromotedError());
+  }
+
+  private readonly handlePageHide = (): void => {
+    const task = this.lifecycleTail
+      .then(async () => {
+        this.rejectPendingRequests(createSqliteAbortError("Tab suspended via pagehide"));
+        this.closeChannel();
+        await this.onSuspend?.();
+      })
+      .catch((err) => {
+        this.onError?.(err);
+      });
+    this.lifecycleTail = task;
+  };
+
+  private readonly handlePageShow = (event: PageLifecycleEventLike): void => {
+    if (event.persisted !== true || !this.started) {
+      return;
+    }
+    const task = this.lifecycleTail
+      .then(async () => {
+        this.hostSuspended = false;
+        await this.onResume?.();
+        this.ensureChannel();
+      })
+      .catch((err) => {
+        this.onError?.(err);
+      });
+    this.lifecycleTail = task;
+  };
+
+  start(): void {
+    if (this.started) return;
+    this.started = true;
+    this.ensureChannel();
+    if (!this.listenersAttached && this.lifecycleTarget) {
+      this.lifecycleTarget.addEventListener("pagehide", this.handlePageHide);
+      this.lifecycleTarget.addEventListener("pageshow", this.handlePageShow);
+      this.listenersAttached = true;
+    }
+  }
+
+  async close(): Promise<void> {
+    this.started = false;
+    await this.lifecycleTail;
+    if (this.listenersAttached && this.lifecycleTarget) {
+      this.lifecycleTarget.removeEventListener("pagehide", this.handlePageHide);
+      this.lifecycleTarget.removeEventListener("pageshow", this.handlePageShow);
+      this.listenersAttached = false;
+    }
+    this.rejectPendingRequests(createSqliteAbortError("BrowserTabRpcClient closed"));
+    this.closeChannel();
+  }
+
+  private ensureChannel(): void {
+    if (this.channel) return;
+    const ch = this.channelFactory(this.channelName);
+    ch.onmessage = (event) => {
+      const msg = event.data;
+      if (!isTabRpcResponseOrSignal(msg)) {
+        return;
+      }
+      if (msg.kind === "rpc_host_suspended") {
+        this.hostSuspended = true;
+        return;
+      }
+      if (msg.kind === "rpc_host_resumed") {
+        this.hostSuspended = false;
+        return;
+      }
+      const wait = this.pending.get(msg.requestId);
+      if (!wait) return;
+      this.pending.delete(msg.requestId);
+      clearTimeout(wait.timer);
+      wait.resolve(msg);
+    };
+    this.channel = ch;
+  }
+
+  private closeChannel(): void {
+    if (this.channel) {
+      this.channel.onmessage = null;
+      this.channel.close();
+      this.channel = null;
+    }
+  }
+
+  private rejectPendingRequests(err: unknown): void {
+    for (const [id, entry] of this.pending.entries()) {
+      clearTimeout(entry.timer);
+      entry.reject(err);
+      this.pending.delete(id);
+    }
+  }
+
+  private sendOnce(
+    request: TabMutationRpcRequest | TabQueryIdsRpcRequest | TabHydrateEntitiesRpcRequest,
+  ): Promise<TabRpcResponseMessage> {
+    if (!this.started) {
+      return Promise.reject(createSqliteAbortError("BrowserTabRpcClient is not started"));
+    }
+    if (!this.channel) {
+      this.ensureChannel();
+    }
+    const ch = this.channel;
+    if (!ch) {
+      return Promise.reject(new Error("Tab RPC channel unavailable"));
+    }
+
+    return new Promise<TabRpcResponseMessage>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(request.requestId);
+        reject(new Error(`Tab RPC "${request.kind}" (${request.requestId}) timed out after ${this.requestTimeoutMs}ms`));
+      }, this.requestTimeoutMs);
+
+      this.pending.set(request.requestId, { resolve, reject, timer });
+      try {
+        ch.postMessage(request);
+      } catch (err) {
+        this.pending.delete(request.requestId);
+        clearTimeout(timer);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+  }
+
+  async mutate<TPayload = unknown, TResult = unknown>(
+    op: string,
+    payload: TPayload,
+    options?: { readonly requestId?: string | undefined; readonly sentAtMs?: number | undefined },
+  ): Promise<{ readonly replayed: boolean; readonly result: TResult }> {
+    const requestId = options?.requestId ?? createRpcRequestId("rpc");
+    const sentAtMs = options?.sentAtMs ?? this.now();
+    const request: TabMutationRpcRequest<TPayload> = {
+      kind: "rpc_mutation_request",
+      requestId,
+      sessionGeneration: this.sessionGeneration,
+      op,
+      sentAtMs,
+      payload,
+      senderTabId: this.tabId,
+    };
+
+    let lastErr: unknown;
+    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      try {
+        const reply = await this.sendOnce(request);
+        if (!reply.ok) {
+          if (
+            reply.errorCode === "RPC_REQUEST_EXPIRED" ||
+            reply.errorCode === "RPC_STALE_GENERATION"
+          ) {
+            throw new SqliteRpcError(reply.errorCode, reply.errorMessage);
+          }
+          throw new Error(`${reply.errorCode}: ${reply.errorMessage}`);
+        }
+        if (reply.kind !== "rpc_mutation_response") {
+          throw new Error(`Unexpected Tab RPC reply kind "${reply.kind}" for mutation`);
+        }
+        return {
+          replayed: reply.replayed,
+          result: reply.result as TResult,
+        };
+      } catch (err) {
+        if (
+          err instanceof SqliteRpcError ||
+          err instanceof TabRpcSelfPromotedError ||
+          !this.started
+        ) {
+          throw err;
+        }
+        lastErr = err;
+      }
+    }
+    if (lastErr instanceof Error) {
+      throw lastErr;
+    }
+    throw new Error(`Tab mutation RPC "${op}" failed`);
+  }
+
+  async queryEntityIdsByAst(
+    ast: ObjectQueryAST,
+    scopeFilter: ObjectQueryScopeFilter,
+  ): Promise<ObjectQueryIdPage> {
+    const reply = await this.sendOnce({
+      kind: "rpc_query_ids_request",
+      requestId: createRpcRequestId("qid"),
+      sessionGeneration: this.sessionGeneration,
+      ast,
+      scopeFilter,
+      senderTabId: this.tabId,
+    });
+    if (!reply.ok) {
+      if (
+        reply.errorCode === "RPC_REQUEST_EXPIRED" ||
+        reply.errorCode === "RPC_STALE_GENERATION"
+      ) {
+        throw new SqliteRpcError(reply.errorCode, reply.errorMessage);
+      }
+      throw new Error(`${reply.errorCode}: ${reply.errorMessage}`);
+    }
+    if (reply.kind !== "rpc_query_ids_response") {
+      throw new Error(`Unexpected Tab RPC reply kind "${reply.kind}" for queryEntityIdsByAst`);
+    }
+    return reply.page;
+  }
+
+  async hydrateEntitiesByKeys<T = unknown>(
+    entityKeys: readonly string[],
+  ): Promise<StoredSyncEntity<T>[]> {
+    if (entityKeys.length === 0) return [];
+    const reply = await this.sendOnce({
+      kind: "rpc_hydrate_entities_request",
+      requestId: createRpcRequestId("hyd"),
+      sessionGeneration: this.sessionGeneration,
+      entityKeys,
+      senderTabId: this.tabId,
+    });
+    if (!reply.ok) {
+      if (
+        reply.errorCode === "RPC_REQUEST_EXPIRED" ||
+        reply.errorCode === "RPC_STALE_GENERATION"
+      ) {
+        throw new SqliteRpcError(reply.errorCode, reply.errorMessage);
+      }
+      throw new Error(`${reply.errorCode}: ${reply.errorMessage}`);
+    }
+    if (reply.kind !== "rpc_hydrate_entities_response") {
+      throw new Error(`Unexpected Tab RPC reply kind "${reply.kind}" for hydrateEntitiesByKeys`);
+    }
+    return reply.entities as StoredSyncEntity<T>[];
+  }
+}

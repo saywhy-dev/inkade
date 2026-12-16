@@ -1,0 +1,485 @@
+import { describe, expect, test } from "bun:test";
+import {
+  asAttachmentId,
+  asDocumentId,
+  SYNC_SCHEMA_VERSION,
+} from "@inkade/core";
+import {
+  buildEngineStateSnapshot,
+  SyncEngineOperationError,
+} from "./engine-helpers.ts";
+import {
+  applyOnlineTransition,
+  confirmDiscardProtocolMismatchAndReset,
+  createEngineContext,
+  recheckEngineProtocolCompatibility,
+  refreshEngineState,
+  resumeEngineAfterRelogin,
+  startEngineLifecycle,
+} from "./engine-lifecycle.ts";
+import { EngineTimerController } from "./engine-timers.ts";
+import { MemoryOutboxStore } from "./memory-outbox-store.ts";
+import { MemoryReplicaStore } from "./memory-replica-store.ts";
+import type { PersistedNamespaceSnapshotSource } from "./protocol-mismatch-guard.ts";
+import type {
+  LeaderElectionEvent,
+  LeaderElector,
+  SyncTransport,
+} from "../types/index.ts";
+
+class LifecycleLeaderElector implements LeaderElector {
+  isLeader: boolean;
+  onLeaderChange?: ((isLeader: boolean) => void) | undefined;
+  onEvent?: ((event: LeaderElectionEvent) => void) | undefined;
+
+  constructor(initialLeader = true) {
+    this.isLeader = initialLeader;
+  }
+
+  start(
+    onLeaderChange: (isLeader: boolean) => void,
+    onEvent: (event: LeaderElectionEvent) => void,
+  ): Promise<void> {
+    this.onLeaderChange = onLeaderChange;
+    this.onEvent = onEvent;
+    onLeaderChange(this.isLeader);
+    return Promise.resolve();
+  }
+
+  broadcast(): void {}
+
+  release(): Promise<void> {
+    this.isLeader = false;
+    return Promise.resolve();
+  }
+
+  emitLeader(next: boolean): void {
+    this.isLeader = next;
+    this.onLeaderChange?.(next);
+  }
+
+  emitEvent(event: LeaderElectionEvent): void {
+    this.onEvent?.(event);
+  }
+}
+
+function makeStubTransport(): SyncTransport {
+  const err = () => Promise.reject(new Error("unused"));
+  return {
+    push: err,
+    pull: err,
+    checksums: err,
+    uploadBlobChunk: err,
+    getOversizeEntity: err,
+    uploadAttachment: err,
+  };
+}
+
+describe("engine-lifecycle boundaries", () => {
+  test("covers offline init, canHitNetwork states, diagnostic detail, refresh counts, online transitions, relogin, and protocol mismatch confirmation", async () => {
+    const elector = new LifecycleLeaderElector(true);
+    const outbox = new MemoryOutboxStore("ns_lc");
+    const replica = new MemoryReplicaStore("ns_lc");
+    const timers = new EngineTimerController();
+    let syncCalls = 0;
+    const ctx = createEngineContext(
+      {
+        namespace: "ns_lc",
+        outboxStore: outbox,
+        replicaStore: replica,
+        transport: makeStubTransport(),
+        leaderElector: elector,
+        initialOnline: false,
+        now: () => 1_700_000_000_000,
+      },
+      timers,
+      {
+        serializeOutboxOp: (fn) => fn(),
+        refreshState: () => Promise.resolve(),
+        flushLocalDraftsNow: () => Promise.resolve(),
+        enqueueMutation: () => Promise.reject(new Error("unused")),
+        syncNow: () => {
+          syncCalls += 1;
+          return Promise.resolve();
+        },
+        getLocalDraftCompatibilityInfos: () => [],
+      },
+    );
+
+    expect(ctx.state.onlineController.signal.aborted).toBe(true);
+    expect(ctx.canHitNetwork()).toBe(true);
+
+    ctx.state.protocolMismatchBlocked = true;
+    expect(ctx.canHitNetwork()).toBe(false);
+    ctx.state.protocolMismatchBlocked = false;
+    ctx.state.phase = "paused_session_expired";
+    expect(ctx.canHitNetwork()).toBe(false);
+    ctx.state.phase = "revoked";
+    expect(ctx.canHitNetwork()).toBe(false);
+    ctx.state.phase = "offline";
+    expect(ctx.canHitNetwork()).toBe(true);
+
+    await ctx.recordDiagnostic("info", "push", "without detail");
+    await ctx.recordDiagnostic("warn", "pull", "with detail", { k: 1 });
+    const diags = await outbox.listDiagnostics();
+    expect("detail" in (diags[0] ?? {})).toBe(false);
+    expect(diags[1]?.detail).toEqual({ k: 1 });
+
+    // refreshEngineState counts pending_upload + uploading blobs (not uploaded) and undismissed reviews
+    await outbox.putPendingBlob({
+      attachmentId: asAttachmentId("att_u1"),
+      documentId: null,
+      filename: "a",
+      mimeType: "image/png",
+      byteSize: 1,
+      sha256: "a".repeat(64),
+      bytes: new Uint8Array([1]),
+      status: "pending_upload",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      orphanedAt: null,
+    });
+    await outbox.putPendingBlob({
+      attachmentId: asAttachmentId("att_u_up"),
+      documentId: null,
+      filename: "u",
+      mimeType: "image/png",
+      byteSize: 1,
+      sha256: "c".repeat(64),
+      bytes: new Uint8Array([3]),
+      status: "uploading",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      orphanedAt: null,
+    });
+    await outbox.putPendingBlob({
+      attachmentId: asAttachmentId("att_u2"),
+      documentId: null,
+      filename: "b",
+      mimeType: "image/png",
+      byteSize: 1,
+      sha256: "b".repeat(64),
+      bytes: new Uint8Array([2]),
+      status: "uploaded",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      orphanedAt: null,
+    });
+    await outbox.putMergeReview({
+      id: "rev_active",
+      documentId: asDocumentId("doc_1"),
+      baseVersion: 1,
+      mergedVersion: 2,
+      baseContentMarkdown: "a",
+      mergedContentMarkdown: "b",
+      orphanedCommentIds: [],
+      mergedAt: "2026-12-01T00:00:00.000Z",
+      dismissed: false,
+    });
+    await outbox.putMergeReview({
+      id: "rev_active_2",
+      documentId: asDocumentId("doc_1"),
+      baseVersion: 2,
+      mergedVersion: 3,
+      baseContentMarkdown: "b",
+      mergedContentMarkdown: "c",
+      orphanedCommentIds: [],
+      mergedAt: "2026-12-01T00:00:30.000Z",
+      dismissed: false,
+    });
+    await outbox.putMergeReview({
+      id: "rev_dismissed",
+      documentId: asDocumentId("doc_1"),
+      baseVersion: 3,
+      mergedVersion: 4,
+      baseContentMarkdown: "c",
+      mergedContentMarkdown: "d",
+      orphanedCommentIds: [],
+      mergedAt: "2026-12-01T00:01:00.000Z",
+      dismissed: true,
+    });
+    await refreshEngineState(ctx, new Set(), () =>
+      buildEngineStateSnapshot(ctx.namespace, ctx.clientId, ctx.state),
+    );
+    expect(ctx.state.cachedCounts.pendingBlobCount).toBe(2);
+    expect(ctx.state.cachedCounts.mergeReviewCount).toBe(2);
+
+    // startEngineLifecycle + leader events
+    let pokes = 0;
+    await startEngineLifecycle(ctx, timers, () => Promise.resolve(), () => {
+      pokes += 1;
+    });
+    await startEngineLifecycle(ctx, timers, () => Promise.resolve(), () => {
+      pokes += 1;
+    });
+    elector.emitEvent({ type: "sync_poke", sourceClientId: "other" });
+    expect(pokes).toBe(1);
+
+    let refreshCountOnEvent = 0;
+    const origRefresh = ctx.refreshState.bind(ctx);
+    ctx.refreshState = () => {
+      refreshCountOnEvent += 1;
+      return origRefresh();
+    };
+    elector.emitEvent({
+      type: "state_updated",
+      state: buildEngineStateSnapshot(ctx.namespace, ctx.clientId, ctx.state),
+    });
+    await Promise.resolve();
+    expect(refreshCountOnEvent).toBe(0);
+
+    elector.emitLeader(false);
+    elector.emitEvent({ type: "sync_poke", sourceClientId: "other" });
+    expect(pokes).toBe(1);
+    refreshCountOnEvent = 0;
+    elector.emitEvent({
+      type: "state_updated",
+      state: buildEngineStateSnapshot(ctx.namespace, ctx.clientId, ctx.state),
+    });
+    await Promise.resolve();
+    expect(refreshCountOnEvent).toBe(1);
+
+    // Leader promotion while !canHitNetwork() must NOT start fallback timer
+    timers.stopFallbackPullTimer();
+    ctx.state.protocolMismatchBlocked = true;
+    elector.emitLeader(true);
+    expect(timers.fallbackPullTimer).toBeNull();
+    ctx.state.protocolMismatchBlocked = false;
+
+    // applyOnlineTransition preserves paused_session_expired/revoked and honors wasOnline/started/isLeader/canHitNetwork
+    ctx.state.phase = "paused_session_expired";
+    applyOnlineTransition(ctx, timers, false, () => Promise.resolve());
+    expect(ctx.state.phase).toBe("paused_session_expired");
+    applyOnlineTransition(ctx, timers, true, () => Promise.resolve());
+    expect(ctx.state.phase).toBe("paused_session_expired");
+
+    let reconnectSyncs = 0;
+    const countSync = () => {
+      reconnectSyncs += 1;
+      return Promise.resolve();
+    };
+    applyOnlineTransition(ctx, timers, true, countSync);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(reconnectSyncs).toBe(0);
+
+    const currentPhase = () => buildEngineStateSnapshot(ctx.namespace, ctx.clientId, ctx.state).phase;
+    ctx.state.phase = "idle";
+    applyOnlineTransition(ctx, timers, false, countSync);
+    expect(currentPhase()).toBe("offline");
+    ctx.state.started = false;
+    applyOnlineTransition(ctx, timers, true, countSync);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(reconnectSyncs).toBe(0);
+
+    ctx.state.started = true;
+    applyOnlineTransition(ctx, timers, false, countSync);
+    ctx.state.isLeader = false;
+    applyOnlineTransition(ctx, timers, true, countSync);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(reconnectSyncs).toBe(0);
+
+    ctx.state.isLeader = true;
+    applyOnlineTransition(ctx, timers, false, countSync);
+    ctx.state.protocolMismatchBlocked = true;
+    applyOnlineTransition(ctx, timers, true, countSync);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(reconnectSyncs).toBe(0);
+    ctx.state.protocolMismatchBlocked = false;
+
+    applyOnlineTransition(ctx, timers, false, countSync);
+    applyOnlineTransition(ctx, timers, true, countSync);
+    await new Promise((r) => setTimeout(r, 15));
+    expect(ctx.state.phase).toBe("idle");
+    expect(reconnectSyncs).toBe(1);
+
+    // resumeEngineAfterRelogin: revoked short-circuits; paused_session_expired guards started/online/isLeader
+    ctx.state.phase = "revoked";
+    await resumeEngineAfterRelogin(ctx, timers, countSync);
+    expect(reconnectSyncs).toBe(1);
+
+    timers.stopFallbackPullTimer();
+    ctx.state.phase = "paused_session_expired";
+    ctx.state.started = false;
+    await resumeEngineAfterRelogin(ctx, timers, countSync);
+    expect(timers.fallbackPullTimer).toBeNull();
+    expect(reconnectSyncs).toBe(2);
+
+    ctx.state.started = true;
+    ctx.state.online = false;
+    ctx.state.phase = "paused_session_expired";
+    await resumeEngineAfterRelogin(ctx, timers, countSync);
+    expect(currentPhase()).toBe("offline");
+    expect(timers.fallbackPullTimer).not.toBeNull();
+    expect(reconnectSyncs).toBe(2);
+
+    timers.stopFallbackPullTimer();
+    ctx.state.online = true;
+    ctx.state.isLeader = false;
+    ctx.state.phase = "paused_session_expired";
+    await resumeEngineAfterRelogin(ctx, timers, countSync);
+    expect(timers.fallbackPullTimer).toBeNull();
+    expect(reconnectSyncs).toBe(2);
+
+    ctx.state.isLeader = true;
+    ctx.state.phase = "paused_session_expired";
+    ctx.state.lastError = "401";
+    await resumeEngineAfterRelogin(ctx, timers, countSync);
+    expect(currentPhase()).toBe("idle");
+    expect(ctx.state.lastError).toBeNull();
+    expect(reconnectSyncs).toBe(3);
+
+    // Protocol mismatch recheck & confirmDiscard timer/inactive-namespace gates
+    let closedInactive = 0;
+    const inactiveOutbox = new MemoryOutboxStore("ns_inactive_old");
+    await inactiveOutbox.enqueue({
+      mutationId: "m_inact_1",
+      clientId: "c1",
+      clientSeq: 1,
+      partitionKey: "doc:inact",
+      dependsOn: [],
+      op: { kind: "legacy" } as never,
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    });
+    const inactiveSource: PersistedNamespaceSnapshotSource = {
+      namespace: "ns_inactive_old",
+      protocolVersion: 2,
+      outboxStore: inactiveOutbox,
+      close: () => {
+        closedInactive += 1;
+      },
+    };
+    const protoTimers = new EngineTimerController();
+    let protoSyncs = 0;
+    const protoOutbox = new MemoryOutboxStore("ns_proto_mismatch");
+    await protoOutbox.enqueue({
+      mutationId: "m_v2_blocked",
+      clientId: "c1",
+      clientSeq: 1,
+      partitionKey: "doc:1",
+      dependsOn: [],
+      op: { kind: "legacy" } as never,
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    });
+    const blockedCtx = createEngineContext(
+      {
+        namespace: "ns_proto_mismatch",
+        outboxStore: protoOutbox,
+        replicaStore: new MemoryReplicaStore("ns_proto_mismatch"),
+        transport: makeStubTransport(),
+        namespaceProtocolVersion: 2,
+        persistedNamespaces: [inactiveSource],
+      },
+      protoTimers,
+      {
+        serializeOutboxOp: (fn) => fn(),
+        refreshState: () => Promise.resolve(),
+        flushLocalDraftsNow: () => Promise.resolve(),
+        enqueueMutation: () => Promise.reject(new Error("unused")),
+        syncNow: () => {
+          protoSyncs += 1;
+          return Promise.resolve();
+        },
+        getLocalDraftCompatibilityInfos: () => [],
+      },
+    );
+    blockedCtx.state.protocolMismatchBlocked = true;
+    const stillBlocked = await recheckEngineProtocolCompatibility(
+      blockedCtx,
+      protoTimers,
+      () => Promise.resolve(),
+    );
+    expect(stillBlocked.blocked).toBe(true);
+
+    const v3Outbox = new MemoryOutboxStore("ns_proto_v3");
+    await v3Outbox.enqueue({
+      mutationId: "m_v2_to_discard",
+      clientId: "c1",
+      clientSeq: 1,
+      partitionKey: "doc:1",
+      dependsOn: [],
+      op: { kind: "legacy" } as never,
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    });
+    const resetCtx = createEngineContext(
+      {
+        namespace: "ns_proto_v3",
+        outboxStore: v3Outbox,
+        replicaStore: new MemoryReplicaStore("ns_proto_v3"),
+        transport: makeStubTransport(),
+        namespaceProtocolVersion: SYNC_SCHEMA_VERSION,
+        persistedNamespaces: [inactiveSource],
+      },
+      protoTimers,
+      {
+        serializeOutboxOp: (fn) => fn(),
+        refreshState: () => Promise.resolve(),
+        flushLocalDraftsNow: () => Promise.resolve(),
+        enqueueMutation: () => Promise.reject(new Error("unused")),
+        syncNow: () => {
+          protoSyncs += 1;
+          return Promise.resolve();
+        },
+        getLocalDraftCompatibilityInfos: () => [],
+      },
+    );
+    let confirmErr: unknown = null;
+    try {
+      await confirmDiscardProtocolMismatchAndReset(resetCtx, protoTimers, () => Promise.resolve(), {
+        confirmDiscard: false as never,
+      });
+    } catch (err) {
+      confirmErr = err;
+    }
+    expect(confirmErr).toBeInstanceOf(SyncEngineOperationError);
+
+    protoTimers.stopFallbackPullTimer();
+    resetCtx.state.started = false;
+    await confirmDiscardProtocolMismatchAndReset(resetCtx, protoTimers, () => Promise.resolve(), {
+      confirmDiscard: true,
+      includeInactiveNamespaces: false,
+    });
+    expect(protoTimers.fallbackPullTimer).toBeNull();
+    expect(await inactiveOutbox.listMutations()).toHaveLength(1);
+
+    protoTimers.stopFallbackPullTimer();
+    resetCtx.state.started = true;
+    resetCtx.state.isLeader = false;
+    await confirmDiscardProtocolMismatchAndReset(resetCtx, protoTimers, () => Promise.resolve(), {
+      confirmDiscard: true,
+      includeInactiveNamespaces: true,
+    });
+    expect(protoTimers.fallbackPullTimer).toBeNull();
+
+    // Now unblocked: recheck with isLeader=false keeps timer null, then isLeader=true starts timer
+    await recheckEngineProtocolCompatibility(resetCtx, protoTimers, () => Promise.resolve());
+    expect(protoTimers.fallbackPullTimer).toBeNull();
+    resetCtx.state.isLeader = true;
+    await recheckEngineProtocolCompatibility(resetCtx, protoTimers, () => Promise.resolve());
+    expect(protoTimers.fallbackPullTimer).not.toBeNull();
+
+    protoTimers.stopFallbackPullTimer();
+    const clearedReport = await confirmDiscardProtocolMismatchAndReset(
+      resetCtx,
+      protoTimers,
+      () => Promise.resolve(),
+      { confirmDiscard: true, includeInactiveNamespaces: true },
+    );
+    expect(clearedReport.blocked).toBe(false);
+    expect(protoTimers.fallbackPullTimer).not.toBeNull();
+    expect(await inactiveOutbox.listMutations()).toHaveLength(0);
+    expect(closedInactive).toBeGreaterThanOrEqual(1);
+    expect(protoSyncs).toBe(0);
+    expect(syncCalls).toBe(0);
+    protoTimers.clearAllTimers();
+    timers.clearAllTimers();
+  });
+});

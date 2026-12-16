@@ -1,0 +1,297 @@
+import type { Hono } from "hono";
+import {
+  embedTicketExchangeInputSchema,
+  INKADE_VERSION,
+  InkadeError,
+  publicShareAttachmentParamSchema,
+  publicShareTokenParamSchema,
+  publicSiteAttachmentParamSchema,
+  publicSiteDocSlugParamSchema,
+  publicSiteSlugParamSchema,
+  setupOwnerBodySchema,
+  sha256Hex,
+  workspaceGraphQuerySchema,
+} from "@inkade/core";
+import type { EmbedTicketManager } from "../../auth/embed-ticket.ts";
+import { resolveForwardedBaseUrl, type ForwardedTrust } from "../../lib/forwarded-origin.ts";
+import type { InkadeServices } from "../../services/index.ts";
+import type { InkadeAppEnv } from "../../types.ts";
+import { zValidate } from "../validation.ts";
+import { buildAttachmentStreamResponse } from "./attachments.ts";
+
+export interface BootstrapRouteDeps {
+  readonly services: InkadeServices;
+  readonly embedTickets: EmbedTicketManager;
+  readonly configuredBasePath?: string | undefined;
+  readonly forwardedTrust?: ForwardedTrust | undefined;
+}
+
+function resolveRequestPublicPrefix(
+  req: Request,
+  configuredBasePath: string | undefined,
+  forwardedTrust: ForwardedTrust | undefined,
+): string {
+  return resolveForwardedBaseUrl(req, configuredBasePath ?? "", undefined, forwardedTrust).prefix;
+}
+
+function matchesIfNoneMatch(ifNoneMatch: string | null | undefined, etag: string): boolean {
+  if (!ifNoneMatch) return false;
+  const trimmed = ifNoneMatch.trim();
+  if (!trimmed) return false;
+  if (trimmed === "*") return true;
+  const normalizeTag = (tag: string): string => tag.trim().replace(/^W\//i, "");
+  const target = normalizeTag(etag);
+  return trimmed.split(",").some((candidate) => normalizeTag(candidate) === target);
+}
+
+function buildPublicCachedResponse(
+  body: string,
+  contentType: string,
+  etag: string,
+  ifNoneMatch: string | null | undefined,
+): Response {
+  if (matchesIfNoneMatch(ifNoneMatch, etag)) {
+    return new Response(null, {
+      status: 304,
+      headers: {
+        etag,
+        "cache-control": "public, max-age=60",
+      },
+    });
+  }
+  return new Response(body, {
+    status: 200,
+    headers: {
+      "content-type": contentType,
+      etag,
+      "cache-control": "public, max-age=60",
+    },
+  });
+}
+
+export async function servePublicSiteFeedResponse(
+  services: Pick<InkadeServices, "publicSite">,
+  slug: string,
+  req: Request,
+  ifNoneMatch?: string | null,
+  options?: {
+    readonly configuredBasePath?: string | undefined;
+    readonly forwardedTrust?: ForwardedTrust | undefined;
+  },
+): Promise<Response> {
+  const reqUrl = new URL(req.url);
+  const { origin, prefix } = resolveForwardedBaseUrl(
+    req,
+    options?.configuredBasePath ?? "",
+    undefined,
+    options?.forwardedTrust,
+  );
+  const format = reqUrl.searchParams.get("format") === "atom" ? "atom" : "rss";
+  const { xml, etag } = await services.publicSite.generatePublicFeedXmlCached(slug, {
+    origin,
+    format,
+    basePath: prefix,
+  });
+  return buildPublicCachedResponse(
+    xml,
+    format === "atom"
+      ? "application/atom+xml; charset=utf-8"
+      : "application/rss+xml; charset=utf-8",
+    etag,
+    ifNoneMatch,
+  );
+}
+
+export function registerPublicBootstrapRoutes(
+  router: Hono<InkadeAppEnv>,
+  deps: BootstrapRouteDeps,
+): void {
+  router.get("/health", async (c) => {
+    try {
+      await deps.services.bootstrap.checkDbHealth();
+      return c.json({
+        ok: true,
+        service: "inkade-server",
+        version: INKADE_VERSION,
+        // Single-baseline SQLite is the only dialect the kernel speaks; the wire field is frozen.
+        dialect: "sqlite",
+        timestamp: new Date().toISOString(),
+      });
+    } catch {
+      // intentional-fallback: best-effort operation failed; use safe fallback value
+      return c.json(
+        {
+          ok: false,
+          service: "inkade-server",
+          dialect: "sqlite",
+          timestamp: new Date().toISOString(),
+        },
+        503,
+      );
+    }
+  });
+
+  router.get("/bootstrap", async (c) => {
+    const status = await deps.services.bootstrap.getStatus();
+    return c.json(status);
+  });
+
+  router.post("/bootstrap/setup", zValidate("json", setupOwnerBodySchema), async (c) => {
+    return deps.services.bootstrap.setupOwner(c.req.valid("json"), c.req.raw.headers);
+  });
+
+  router.get("/public/shares/:token", zValidate("param", publicShareTokenParamSchema), async (c) => {
+    const basePath = resolveRequestPublicPrefix(
+      c.req.raw,
+      deps.configuredBasePath,
+      deps.forwardedTrust,
+    );
+    const shared = await deps.services.share.getPublicShare(c.req.valid("param").token, {
+      basePath,
+    });
+    return c.json(shared);
+  });
+
+  router.get(
+    "/public/shares/:token/attachments/:id",
+    zValidate("param", publicShareAttachmentParamSchema),
+    async (c) => {
+      const { token, id } = c.req.valid("param");
+      const resolved = await deps.services.share.resolvePublicShareAttachment(
+        token,
+        id,
+        (wsId, attId) => deps.services.attachment.resolvePublicBlobById(wsId, attId),
+      );
+      return buildAttachmentStreamResponse(c.req.header("range"), resolved, {
+        cacheControl: "private, no-store",
+      });
+    },
+  );
+
+  router.get("/public/sites/:slug", zValidate("param", publicSiteSlugParamSchema), async (c) => {
+    const basePath = resolveRequestPublicPrefix(
+      c.req.raw,
+      deps.configuredBasePath,
+      deps.forwardedTrust,
+    );
+    const cached = await deps.services.publicSite.getPublicSiteCached(c.req.valid("param").slug, {
+      basePath,
+    });
+    return buildPublicCachedResponse(
+      cached.jsonBody,
+      "application/json; charset=utf-8",
+      cached.etag,
+      c.req.header("if-none-match"),
+    );
+  });
+
+  router.get(
+    "/public/sites/:slug/docs/:docSlug",
+    zValidate("param", publicSiteDocSlugParamSchema),
+    async (c) => {
+      const { slug, docSlug } = c.req.valid("param");
+      const basePath = resolveRequestPublicPrefix(
+        c.req.raw,
+        deps.configuredBasePath,
+        deps.forwardedTrust,
+      );
+      const cached = await deps.services.publicSite.getPublicSiteDocumentCached(slug, docSlug, {
+        basePath,
+      });
+      return buildPublicCachedResponse(
+        cached.jsonBody,
+        "application/json; charset=utf-8",
+        cached.etag,
+        c.req.header("if-none-match"),
+      );
+    },
+  );
+
+  router.get(
+    "/public/sites/:slug/docs/:docSlug/attachments/:id",
+    zValidate("param", publicSiteAttachmentParamSchema),
+    async (c) => {
+      const { slug, docSlug, id } = c.req.valid("param");
+      const resolved = await deps.services.publicSite.resolvePublicSiteAttachment(
+        slug,
+        docSlug,
+        id,
+        (wsId, attId) => deps.services.attachment.resolvePublicBlobById(wsId, attId),
+      );
+      return buildAttachmentStreamResponse(c.req.header("range"), resolved, {
+        cacheControl: "public, max-age=60",
+      });
+    },
+  );
+
+  router.post(
+    "/auth/embed-ticket/exchange",
+    zValidate("json", embedTicketExchangeInputSchema),
+    async (c) => {
+      const { ticket } = c.req.valid("json");
+      const exchanged = await deps.embedTickets.exchangeTicket(ticket);
+      if (!exchanged) {
+        throw new InkadeError("UNAUTHORIZED", "Invalid or expired embed ticket");
+      }
+      return c.json(exchanged);
+    },
+  );
+}
+
+export function registerAuthenticatedWorkspaceRoutes(
+  router: Hono<InkadeAppEnv>,
+  deps: Pick<BootstrapRouteDeps, "services" | "embedTickets"> & {
+    /** Honour `X-Forwarded-Proto` only when the deployment trusts a reverse proxy. */
+    readonly trustProxy?: boolean | undefined;
+  },
+): void {
+  router.get("/whoami", async (c) => {
+    const principal = c.get("principal");
+    const result = {
+      ...(await deps.services.token.whoamiScope(principal)),
+      serverInstanceId: deps.services.serverInstanceId,
+    };
+    const cookieHeader = c.req.header("cookie") ?? "";
+    if (
+      principal.kind === "user" &&
+      principal.userId &&
+      !c.req.header("authorization") &&
+      /(?:better-auth|__Host-inkade)\.session_token=/i.test(cookieHeader)
+    ) {
+      const hint = sha256Hex(`${principal.workspaceId}:${principal.userId}`).slice(0, 16);
+      const isHttps =
+        c.req.url.startsWith("https://") ||
+        (deps.trustProxy === true &&
+          c.req.header("x-forwarded-proto")?.toLowerCase() === "https");
+      c.header(
+        "Set-Cookie",
+        `inkade_session_hint=${hint}; Path=/; SameSite=Lax; Max-Age=604800${isHttps ? "; Secure" : ""}`,
+        { append: true },
+      );
+    }
+    return c.json(result);
+  });
+
+  router.post("/auth/embed-ticket", async (c) => {
+    const ticket = await deps.embedTickets.issueTicket(c.get("principal"));
+    return c.json(ticket, 201);
+  });
+
+  router.get("/workspace/summary", async (c) => {
+    const summary = await deps.services.workspaceStats.getSummary(c.get("principal"));
+    return c.json(summary);
+  });
+
+  router.get("/workspace/storage-buckets", async (c) => {
+    const buckets = await deps.services.workspaceStats.getStorageBuckets(c.get("principal"));
+    return c.json(buckets);
+  });
+
+  router.get("/workspace/graph", zValidate("query", workspaceGraphQuerySchema), async (c) => {
+    const graph = await deps.services.graph.getWorkspaceGraph(
+      c.get("principal"),
+      c.req.valid("query"),
+    );
+    return c.json(graph);
+  });
+}

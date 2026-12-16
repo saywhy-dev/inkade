@@ -1,0 +1,241 @@
+import type { AdeKind, AgentApprovalDecision, AgentApprovalRisk, AgentPendingApproval } from "@inkade/core";
+import { formatAdeKindLabel } from "@inkade/editor/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { Badge, Button, Card, cn, getHostToneStyle, StatusDot } from "@inkade/ui";
+import {
+  CheckCircleIcon,
+  ClockIcon,
+  CloseCircleIcon,
+  RotateCcwIcon,
+  ShieldWarningIcon,
+  SlidersHorizontalIcon,
+} from "@inkade/ui/icons";
+import type React from "react";
+import { formatCountdownMmSs, formatLocalHmTimestamp } from "../shared/formatters.ts";
+
+export function computeRemainingApprovalMs(
+  expiresAt: string | null | undefined,
+  nowMs: number = Date.now(),
+): number | null {
+  if (!expiresAt) return null;
+  const target = Date.parse(expiresAt);
+  if (!Number.isFinite(target)) return null;
+  return Math.max(0, target - nowMs);
+}
+
+const RISK_BADGE_VARIANT: Readonly<Record<AgentApprovalRisk, "secondary" | "warning" | "error">> = {
+  low: "secondary",
+  medium: "warning",
+  high: "error",
+};
+
+const RISK_LABEL_KEYS: Readonly<
+  Record<AgentApprovalRisk, "agentControl.riskLow" | "agentControl.riskMedium" | "agentControl.riskHigh">
+> = {
+  low: "agentControl.riskLow",
+  medium: "agentControl.riskMedium",
+  high: "agentControl.riskHigh",
+};
+
+const RESOLVED_DECISION_META: Readonly<
+  Record<
+    AgentApprovalDecision,
+    {
+      readonly labelKey:
+        | "agentControl.resolvedApproved"
+        | "agentControl.resolvedDenied"
+        | "agentControl.resolvedAdjusted";
+      readonly Icon: React.ComponentType<{ readonly className?: string | undefined }>;
+      readonly iconClassName: string;
+    }
+  >
+> = {
+  approved: {
+    labelKey: "agentControl.resolvedApproved",
+    Icon: CheckCircleIcon,
+    iconClassName: "text-success-text",
+  },
+  denied: {
+    labelKey: "agentControl.resolvedDenied",
+    Icon: CloseCircleIcon,
+    iconClassName: "text-destructive-text",
+  },
+  adjusted: {
+    labelKey: "agentControl.resolvedAdjusted",
+    Icon: SlidersHorizontalIcon,
+    iconClassName: "text-warning-text",
+  },
+};
+
+export interface ApprovalResolvedRowProps {
+  readonly decision: AgentApprovalDecision;
+  readonly actionTitle: string;
+  readonly resolvedNote: string | null;
+  readonly pending: boolean;
+  readonly variant: "card" | "embedded";
+  readonly className?: string | undefined;
+  readonly onUndo?: (() => void) | undefined;
+}
+
+export function ApprovalResolvedRow({
+  decision,
+  actionTitle,
+  resolvedNote,
+  pending,
+  variant,
+  className,
+  onUndo,
+}: ApprovalResolvedRowProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const meta = RESOLVED_DECISION_META[decision];
+  const DecisionIcon = meta.Icon;
+
+  const content = (
+    <>
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <DecisionIcon className={cn("size-4 shrink-0", meta.iconClassName)} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-xs font-medium text-foreground">
+            {actionTitle} · {t(meta.labelKey)}
+          </p>
+          {resolvedNote ? (
+            <p className="truncate text-[11px] text-muted-foreground">{resolvedNote}</p>
+          ) : null}
+        </div>
+      </div>
+
+      {onUndo ? (
+        <Button
+          disabled={pending}
+          onClick={onUndo}
+          size="xs"
+          type="button"
+          variant="ghost"
+        >
+          <RotateCcwIcon className="size-3" />
+          <span>{t("agentControl.undoDecision")}</span>
+        </Button>
+      ) : null}
+    </>
+  );
+
+  if (variant === "card") {
+    return (
+      <Card
+        className={cn(
+          "min-h-[52px] flex-row flex-wrap items-center justify-between gap-2 px-3 py-2.5 transition-colors duration-[var(--duration-quick)] ease-[var(--ease-out-strong)]",
+          className,
+        )}
+        data-approval-decision={decision}
+        data-slot="approval-card"
+        elevation="raised"
+        style={{
+          animation: "inkade-pop-in var(--duration-fast) var(--ease-out-strong) both",
+        }}
+      >
+        {content}
+      </Card>
+    );
+  }
+
+  return (
+    <div
+      className={cn(
+        "flex min-h-[52px] flex-wrap items-center justify-between gap-2 rounded-md bg-muted/35 px-3 py-2.5 transition-colors duration-[var(--duration-quick)] ease-[var(--ease-out-strong)]",
+        className,
+      )}
+      data-approval-decision={decision}
+      data-slot="approval-card"
+      style={{
+        animation: "inkade-pop-in var(--duration-fast) var(--ease-out-strong) both",
+      }}
+    >
+      {content}
+    </div>
+  );
+}
+
+export interface ApprovalCardHeaderProps {
+  readonly approval: AgentPendingApproval;
+  readonly adeKind: AdeKind;
+  readonly title?: string | undefined;
+  readonly createdAt?: string | undefined;
+  readonly remainingMs: number | null;
+}
+
+export function ApprovalCardHeader({
+  approval,
+  adeKind,
+  title,
+  createdAt,
+  remainingMs,
+}: ApprovalCardHeaderProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const kindLabel = formatAdeKindLabel(adeKind, t);
+  const dotClass = getHostToneStyle(adeKind).dotClass;
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            aria-hidden="true"
+            className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-warning/10 text-warning-text dark:bg-warning/15 dark:text-warning"
+          >
+            <ShieldWarningIcon className="size-3.5" />
+          </span>
+
+          <div className="flex min-w-0 items-center gap-1.5">
+            <StatusDot className={dotClass} size="xs" />
+            <span className="truncate text-[11px] font-medium text-muted-foreground">
+              {kindLabel}
+            </span>
+            {createdAt ? (
+              <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground/75">
+                {formatLocalHmTimestamp(createdAt)}
+              </span>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Badge size="sm" variant={RISK_BADGE_VARIANT[approval.risk]}>
+            {t(RISK_LABEL_KEYS[approval.risk])}
+          </Badge>
+          {remainingMs !== null ? (
+            <span className="inline-flex shrink-0" data-slot="approval-countdown">
+              <Badge
+                className="bg-muted/40 font-mono tabular-nums text-muted-foreground"
+                size="sm"
+                style={{ fontVariantNumeric: "tabular-nums" }}
+                variant="outline"
+              >
+                <ClockIcon className="size-3" />
+                <span>
+                  {remainingMs === 0
+                    ? t("agentControl.countdownExpired")
+                    : formatCountdownMmSs(remainingMs)}
+                </span>
+              </Badge>
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="min-w-0">
+        <p className="text-xs font-semibold leading-snug text-foreground break-words">
+          {approval.question || title || approval.action || t("agentControl.approvalTitleFallback")}
+        </p>
+        {approval.question && (title || approval.action) ? (
+          <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground break-words">
+            {title || approval.action}
+          </p>
+        ) : title && approval.action && title !== approval.action ? (
+          <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground break-words">
+            {approval.action}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}

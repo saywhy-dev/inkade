@@ -1,0 +1,117 @@
+import { z } from "zod";
+import {
+  ID_PREFIXES,
+  documentIdSchema,
+  projectIdSchema,
+  projectMilestoneIdSchema,
+} from "../../ids.ts";
+import {
+  PROJECT_STATUSES,
+  dailyDateSchema,
+  projectKeyPrefixSchema,
+  projectStatusSchema,
+} from "../../types/index.ts";
+import { mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
+import { defineToolDefinition } from "../tool-builder.ts";
+
+const PROJECT_STATUSES_LABEL = PROJECT_STATUSES.map((s) => `'${s}'`).join("|");
+
+export const PROJECTS_MCP_TOOL_DEFINITIONS = {
+  manage_project: defineToolDefinition({
+    mcpName: "manage_project",
+    title: "Manage Project & Milestones",
+    toolset: "projects",
+    description:
+      "Get, create, update, or archive a Project (`prj_*`), or upsert/delete its Milestones (`mls_*`).",
+    whenToUse:
+      "Manage project containers, frozen task key prefixes, attested guidanceDocId links, and project milestones.",
+    requiredPermission: "write",
+    requiredEntityTypes: ["project", "project_milestone"],
+    actionCategory: "write",
+    mutating: true,
+    idempotentHint: true,
+    openWorldHint: false,
+    inputShape: {
+      action: z
+        .enum(["get", "create", "update", "archive", "upsert_milestone", "delete_milestone"])
+        .describe("'get', 'create', 'update', 'archive', 'upsert_milestone', or 'delete_milestone'."),
+      projectId: projectIdSchema
+        .optional()
+        .describe(`Project ID (${ID_PREFIXES.project}_*); required for get/update/archive/milestone ops.`),
+      spaceId: mcpSpaceRefSchema.optional(),
+      name: z
+        .string()
+        .trim()
+        .min(1)
+        .max(160)
+        .optional()
+        .describe("Project or milestone name (required on create / new milestone)."),
+      keyPrefix: projectKeyPrefixSchema
+        .optional()
+        .describe("2–8 uppercase prefix (e.g. 'INK'); frozen at project creation."),
+      status: projectStatusSchema.optional().describe(`Project status: ${PROJECT_STATUSES_LABEL}.`),
+      descriptionDocId: documentIdSchema
+        .nullable()
+        .optional()
+        .describe(`PRD/overview Document ID (${ID_PREFIXES.document}_*) or null.`),
+      guidanceDocId: documentIdSchema
+        .nullable()
+        .optional()
+        .describe(`Owner-attested guidance Document ID (${ID_PREFIXES.document}_*) or null.`),
+      milestoneId: projectMilestoneIdSchema
+        .optional()
+        .describe(`Milestone ID (${ID_PREFIXES.projectMilestone}_*) for update/delete_milestone.`),
+      summary: z.string().trim().max(4000).optional().describe("Project summary or milestone description."),
+      targetDate: dailyDateSchema
+        .nullable()
+        .optional()
+        .describe("Target date (YYYY-MM-DD) for project or milestone, or null."),
+      completed: z.boolean().optional().describe("Milestone completion flag on upsert_milestone."),
+      expectedVersion: z.number().int().positive().optional().describe("Optimistic lock version."),
+    },
+    refineInput: (schema) =>
+      schema.superRefine((val, ctx) => {
+        if (val.action === "create") {
+          if (!val.spaceId || !val.name) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["spaceId"],
+              message: "spaceId and name are required when action is 'create'",
+            });
+          }
+          return;
+        }
+        if (val.action === "delete_milestone") {
+          if (!val.milestoneId) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["milestoneId"],
+              message: "milestoneId is required when action is 'delete_milestone'",
+            });
+          }
+          return;
+        }
+        if (!val.projectId) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["projectId"],
+            message: `projectId is required when action is '${val.action}'`,
+          });
+        }
+        if (val.action === "upsert_milestone" && !val.milestoneId && !val.name) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["name"],
+            message: "name is required when creating a new milestone",
+          });
+        }
+      }),
+    outputShape: {
+      action: z.enum(["get", "create", "update", "archive", "upsert_milestone", "delete_milestone"]),
+      project: mcpGenericRecordSchema.optional(),
+      milestones: z.array(mcpGenericRecordSchema).optional(),
+      milestone: mcpGenericRecordSchema.optional(),
+      deleted: z.boolean().optional(),
+    },
+  }),
+} as const;

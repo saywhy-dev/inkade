@@ -1,0 +1,13 @@
+/* Shiki Dual-Theme Syntax Highlighting Tokens (Light & Dark) */
+.inkade-shiki-token {
+  color: var(--shiki-light);
+}
+
+.dark .inkade-shiki-token {
+  color: var(--shiki-dark);
+}
+
+/* Fixed-light windows-98 keeps light syntax tokens even when html carries .dark. */
+.dark [data-skin="windows-98"] .inkade-shiki-token {
+  color: var(--shiki-light);
+}

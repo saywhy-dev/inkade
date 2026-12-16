@@ -1,0 +1,45 @@
+import type { Hono } from "hono";
+import { clipLookupQuerySchema, ingestClipUrlInputSchema } from "@inkade/core";
+import { defineCommand } from "../../application/command-contract.ts";
+import type { InkadeServices } from "../../services/index.ts";
+import type { InkadeAppEnv } from "../../types.ts";
+import { zValidate } from "../validation.ts";
+
+export function registerClipRoutes(
+  router: Hono<InkadeAppEnv>,
+  services: InkadeServices,
+): void {
+  // Clipping is dominated by external HTTP (main page, Tier-2 renderer, up to 20 mirrored images).
+  // `prepareClipIngest` performs every fetch into memory buffers outside the write lock, so
+  // `commitClipIngest` only runs the document/attachment writes inside `BEGIN IMMEDIATE`.
+  const ingestCommand = defineCommand<
+    Parameters<InkadeServices["clipper"]["prepareClipIngest"]>[1],
+    Awaited<ReturnType<InkadeServices["clipper"]["prepareClipIngest"]>>,
+    Awaited<ReturnType<InkadeServices["clipper"]["commitClipIngest"]>>
+  >({
+    kind: "clip.ingest_url",
+    auditAction: "clip_url",
+    mutating: true,
+    mutatesSync: true,
+    auditTarget: ({ input }) => ({ spaceId: input.spaceId ?? null }),
+    prepare: ({ principal, input }) => services.clipper.prepareClipIngest(principal, input),
+    commit: ({ principal, input, prepared, execCtx }) =>
+      services.clipper.commitClipIngest(principal, input, prepared, execCtx),
+  });
+
+  router.get("/clips/lookup", zValidate("query", clipLookupQuerySchema), async (c) => {
+    const { url } = c.req.valid("query");
+    const result = await services.clipper.lookupByUrl(c.get("principal"), url);
+    return c.json(result);
+  });
+
+  router.post("/clips/ingest-url", zValidate("json", ingestClipUrlInputSchema), async (c) => {
+    const result = await services.commandPipeline.run(
+      ingestCommand,
+      c.get("principal"),
+      c.req.valid("json"),
+      c.get("execCtx"),
+    );
+    return c.json(result, 201);
+  });
+}

@@ -1,0 +1,1312 @@
+{
+  "schemaVersion": 1,
+  "baselineCommit": "d1d86fe4",
+  "updatedAt": "2026-12-16T06:17:32.469Z",
+  "captureCount": 76,
+  "captures": [
+    {
+      "id": "daily/board-1440-light",
+      "screen": "daily",
+      "route": "/daily",
+      "state": "board-1440-light",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 98,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/daily/board-1440-light.png",
+      "sourceFiles": [
+        "apps/web/src/features/daily/DailyOutlineView.tsx",
+        "apps/web/src/features/daily/DailyHeaderBar.tsx"
+      ]
+    },
+    {
+      "id": "daily/desktop-1440-dark",
+      "screen": "daily",
+      "route": "/daily",
+      "state": "desktop-1440-dark",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "dark",
+      "sizeKb": 124,
+      "commitSha": "db5a1032",
+      "capturedAt": "2026-12-13T16:41:05Z",
+      "path": "captures/daily/desktop-1440-dark.png",
+      "sourceFiles": [
+        "apps/web/src/features/daily/DailyOutlineView.tsx",
+        "apps/web/src/features/daily/DailyHeaderBar.tsx"
+      ]
+    },
+    {
+      "id": "daily/desktop-1440-light",
+      "screen": "daily",
+      "route": "/daily",
+      "state": "desktop-1440-light",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 184,
+      "commitSha": "6acc8c4b",
+      "capturedAt": "2026-12-15T05:07:57.175Z",
+      "path": "captures/daily/desktop-1440-light.png",
+      "sourceFiles": [
+        "apps/web/src/features/daily/DailyOutlineView.tsx",
+        "apps/web/src/features/daily/DailyHeaderBar.tsx"
+      ]
+    },
+    {
+      "id": "daily/mobile-390-light",
+      "screen": "daily",
+      "route": "/daily",
+      "state": "mobile-390-light",
+      "viewport": "390",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 72,
+      "commitSha": "ff6753de",
+      "capturedAt": "2026-12-15T01:01:03.803Z",
+      "path": "captures/daily/mobile-390-light.png",
+      "sourceFiles": [
+        "apps/web/src/features/daily/DailyOutlineView.tsx",
+        "apps/web/src/features/daily/DailyHeaderBar.tsx"
+      ]
+    },
+    {
+      "id": "document/article-1440-inkade-light",
+      "screen": "document",
+      "route": "/docs/$docId",
+      "state": "article-1440-inkade-light",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 173,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/document/article-1440-inkade-light.png",
+      "sourceFiles": [
+        "apps/web/src/features/docs/DocumentDetailView.tsx",
+        "packages/editor/src/core/MarginaliaOverlay.tsx"
+      ]
+    },
+    {
+      "id": "document/article-1440-linear-dark",
+      "screen": "document",
+      "route": "/docs/$docId",
+      "state": "article-1440-linear-dark",
+      "viewport": "1440",
+      "skin": "linear",
+      "theme": "dark",
+      "sizeKb": 184,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/document/article-1440-linear-dark.png",
+      "sourceFiles": [
+        "apps/web/src/features/docs/DocumentDetailView.tsx",
+        "packages/editor/src/core/MarginaliaOverlay.tsx"
+      ]
+    },
+    {
+      "id": "document/article-table-1024-light",
+      "screen": "document",
+      "route": "/docs/$docId",
+      "state": "article-table-1024-light",
+      "viewport": "1024",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 140,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/document/article-table-1024-light.png",
+      "sourceFiles": [
+        "apps/web/src/features/docs/DocumentDetailView.tsx",
+        "packages/editor/src/core/MarginaliaOverlay.tsx"
+      ]
+    },
+    {
+      "id": "document/header-more-menu-1440",
+      "screen": "document",
+      "route": "/docs/$docId",
+      "state": "header-more-menu-1440",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 186,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/document/header-more-menu-1440.png",
+      "sourceFiles": [
+        "apps/web/src/features/docs/DocumentDetailView.tsx",
+        "packages/editor/src/core/MarginaliaOverlay.tsx"
+      ]
+    },
+    {
+      "id": "document/inspector-annotations-1440",
+      "screen": "document",
+      "route": "/docs/$docId",
+      "state": "inspector-annotations-1440",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 187,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/document/inspector-annotations-1440.png",
+      "sourceFiles": [
+        "apps/web/src/features/docs/DocumentDetailView.tsx",
+        "packages/editor/src/core/MarginaliaOverlay.tsx"
+      ]
+    },
+    {
+      "id": "document/inspector-open-1440",
+      "screen": "document",
+      "route": "/docs/$docId",
+      "state": "inspector-open-1440",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 161,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/document/inspector-open-1440.png",
+      "sourceFiles": [
+        "apps/web/src/features/docs/DocumentDetailView.tsx",
+        "packages/editor/src/core/MarginaliaOverlay.tsx"
+      ]
+    },
+    {
+      "id": "document/mobile-390-light",
+      "screen": "document",
+      "route": "/docs/$docId",
+      "state": "mobile-390-light",
+      "viewport": "390",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 74,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/document/mobile-390-light.png",
+      "sourceFiles": [
+        "apps/web/src/features/docs/DocumentDetailView.tsx",
+        "packages/editor/src/core/MarginaliaOverlay.tsx"
+      ]
+    },
+    {
+      "id": "document/properties-grid-1440",
+      "screen": "document",
+      "route": "/docs/$docId",
+      "state": "properties-grid-1440",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 174,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/document/properties-grid-1440.png",
+      "sourceFiles": [
+        "apps/web/src/features/docs/DocumentDetailView.tsx",
+        "packages/editor/src/core/MarginaliaOverlay.tsx"
+      ]
+    },
+    {
+      "id": "error-states/doc-404-1440",
+      "screen": "error-states",
+      "route": "error-boundary",
+      "state": "doc-404-1440",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 61,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/error-states/doc-404-1440.png",
+      "sourceFiles": [
+        "apps/web/src/components/shell/ViewErrorBoundary.tsx",
+        "apps/web/src/features/docs/DocumentDetailView.tsx",
+        "apps/web/src/features/tasks/components/TasksWorkspaceContent.tsx"
+      ]
+    },
+    {
+      "id": "error-states/space-404-1440",
+      "screen": "error-states",
+      "route": "error-boundary",
+      "state": "space-404-1440",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 60,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/error-states/space-404-1440.png",
+      "sourceFiles": [
+        "apps/web/src/components/shell/ViewErrorBoundary.tsx",
+        "apps/web/src/features/docs/DocumentDetailView.tsx",
+        "apps/web/src/features/tasks/components/TasksWorkspaceContent.tsx"
+      ]
+    },
+    {
+      "id": "error-states/tasks-500-1440",
+      "screen": "error-states",
+      "route": "error-boundary",
+      "state": "tasks-500-1440",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 64,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/error-states/tasks-500-1440.png",
+      "sourceFiles": [
+        "apps/web/src/components/shell/ViewErrorBoundary.tsx",
+        "apps/web/src/features/docs/DocumentDetailView.tsx",
+        "apps/web/src/features/tasks/components/TasksWorkspaceContent.tsx"
+      ]
+    },
+    {
+      "id": "graph/desktop-1440-light",
+      "screen": "graph",
+      "route": "/graph",
+      "state": "desktop-1440-light",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 102,
+      "commitSha": "4f69d91a",
+      "capturedAt": "2026-12-15T03:18:22.158Z",
+      "path": "captures/graph/desktop-1440-light.png",
+      "sourceFiles": [
+        "apps/web/src/pages/graph/GraphCanvas.tsx"
+      ]
+    },
+    {
+      "id": "inbox/desktop-1440-light",
+      "screen": "inbox",
+      "route": "/inbox",
+      "state": "desktop-1440-light",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 164,
+      "commitSha": "6acc8c4b",
+      "capturedAt": "2026-12-15T05:07:55.320Z",
+      "path": "captures/inbox/desktop-1440-light.png",
+      "sourceFiles": [
+        "apps/web/src/features/inbox/InboxView.tsx",
+        "apps/web/src/features/inbox/InboxDetailPane.tsx"
+      ]
+    },
+    {
+      "id": "inbox/mobile-390-light",
+      "screen": "inbox",
+      "route": "/inbox",
+      "state": "mobile-390-light",
+      "viewport": "390",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 70,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/inbox/mobile-390-light.png",
+      "sourceFiles": [
+        "apps/web/src/features/inbox/InboxView.tsx",
+        "apps/web/src/features/inbox/InboxDetailPane.tsx"
+      ]
+    },
+    {
+      "id": "inbox/snooze-popover-1440",
+      "screen": "inbox",
+      "route": "/inbox",
+      "state": "snooze-popover-1440",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 166,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/inbox/snooze-popover-1440.png",
+      "sourceFiles": [
+        "apps/web/src/features/inbox/InboxView.tsx",
+        "apps/web/src/features/inbox/InboxDetailPane.tsx"
+      ]
+    },
+    {
+      "id": "library/board-1440-light",
+      "screen": "library",
+      "route": "/library",
+      "state": "board-1440-light",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 126,
+      "commitSha": "6acc8c4b",
+      "capturedAt": "2026-12-15T05:07:46.157Z",
+      "path": "captures/library/board-1440-light.png",
+      "sourceFiles": [
+        "apps/web/src/features/library/DocumentListView.tsx",
+        "apps/web/src/features/library/components/LibraryGridCard.tsx"
+      ]
+    },
+    {
+      "id": "library/desktop-1440-dark",
+      "screen": "library",
+      "route": "/library",
+      "state": "desktop-1440-dark",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "dark",
+      "sizeKb": 237,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/library/desktop-1440-dark.png",
+      "sourceFiles": [
+        "apps/web/src/features/library/DocumentListView.tsx",
+        "apps/web/src/features/library/components/LibraryGridCard.tsx"
+      ]
+    },
+    {
+      "id": "library/grid-1440-light",
+      "screen": "library",
+      "route": "/library",
+      "state": "grid-1440-light",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 209,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/library/grid-1440-light.png",
+      "sourceFiles": [
+        "apps/web/src/features/library/DocumentListView.tsx",
+        "apps/web/src/features/library/components/LibraryGridCard.tsx"
+      ]
+    },
+    {
+      "id": "library/highlights-1440-light",
+      "screen": "library",
+      "route": "/library",
+      "state": "highlights-1440-light",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 237,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/library/highlights-1440-light.png",
+      "sourceFiles": [
+        "apps/web/src/features/library/DocumentListView.tsx",
+        "apps/web/src/features/library/components/LibraryGridCard.tsx"
+      ]
+    },
+    {
+      "id": "library/list-1440-light",
+      "screen": "library",
+      "route": "/library",
+      "state": "list-1440-light",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 223,
+      "commitSha": "6acc8c4b",
+      "capturedAt": "2026-12-15T05:07:48.549Z",
+      "path": "captures/library/list-1440-light.png",
+      "sourceFiles": [
+        "apps/web/src/features/library/DocumentListView.tsx",
+        "apps/web/src/features/library/components/LibraryGridCard.tsx"
+      ]
+    },
+    {
+      "id": "library/mobile-390-light",
+      "screen": "library",
+      "route": "/library",
+      "state": "mobile-390-light",
+      "viewport": "390",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 82,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/library/mobile-390-light.png",
+      "sourceFiles": [
+        "apps/web/src/features/library/DocumentListView.tsx",
+        "apps/web/src/features/library/components/LibraryGridCard.tsx"
+      ]
+    },
+    {
+      "id": "library/table-1440-light",
+      "screen": "library",
+      "route": "/library",
+      "state": "table-1440-light",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 170,
+      "commitSha": "6acc8c4b",
+      "capturedAt": "2026-12-15T05:07:44.165Z",
+      "path": "captures/library/table-1440-light.png",
+      "sourceFiles": [
+        "apps/web/src/features/library/DocumentListView.tsx",
+        "apps/web/src/features/library/components/LibraryGridCard.tsx"
+      ]
+    },
+    {
+      "id": "mobile-android/capture-light",
+      "screen": "mobile-android",
+      "route": "/capture?target=inbox&text=Android+E2E+Capture",
+      "state": "capture-light",
+      "viewport": "android-15",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 90,
+      "commitSha": "b94ee8f0+glass-plan-b",
+      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "path": "captures/mobile-android/capture-light.png",
+      "sourceFiles": [
+        "apps/mobile/app/capture.tsx",
+        "apps/mobile/src/features/capture/CaptureComposerBody.tsx",
+        "apps/mobile/src/features/capture/CaptureAccessoryToolbar.tsx"
+      ]
+    },
+    {
+      "id": "mobile-android/connect-light",
+      "screen": "mobile-android",
+      "route": "/connect",
+      "state": "connect-light",
+      "viewport": "android-15",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 190,
+      "commitSha": "b94ee8f0+glass-plan-b",
+      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "path": "captures/mobile-android/connect-light.png",
+      "sourceFiles": [
+        "apps/mobile/app/connect.tsx",
+        "apps/mobile/src/features/connect/ConnectFormFields.tsx",
+        "apps/mobile/src/features/connect/ConnectHeroHeader.tsx"
+      ]
+    },
+    {
+      "id": "mobile-android/daily-light",
+      "screen": "mobile-android",
+      "route": "/daily",
+      "state": "daily-light",
+      "viewport": "android-15",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 203,
+      "commitSha": "b94ee8f0+glass-plan-b",
+      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "path": "captures/mobile-android/daily-light.png",
+      "sourceFiles": [
+        "apps/mobile/app/(tabs)/daily.tsx",
+        "apps/mobile/src/features/daily/DailyOutlineStream.tsx",
+        "apps/mobile/src/features/daily/DailyFocusTasksCard.tsx",
+        "apps/mobile/src/features/daily/DailySevenDayStrip.tsx"
+      ]
+    },
+    {
+      "id": "mobile-android/doc-edit-light",
+      "screen": "mobile-android",
+      "route": "/doc/$docId",
+      "state": "doc-edit-light",
+      "viewport": "android-15",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 205,
+      "commitSha": "b94ee8f0+glass-plan-b",
+      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "path": "captures/mobile-android/doc-edit-light.png",
+      "sourceFiles": [
+        "apps/mobile/app/doc/[docId].tsx",
+        "apps/mobile/src/editor/DocumentEditChrome.tsx",
+        "apps/mobile/src/editor/DocumentCanvasSurface.tsx"
+      ]
+    },
+    {
+      "id": "mobile-android/doc-read-light",
+      "screen": "mobile-android",
+      "route": "/doc/$docId",
+      "state": "doc-read-light",
+      "viewport": "android-15",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 243,
+      "commitSha": "b94ee8f0+glass-plan-b",
+      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "path": "captures/mobile-android/doc-read-light.png",
+      "sourceFiles": [
+        "apps/mobile/app/doc/[docId].tsx",
+        "apps/mobile/src/editor/DocumentCanvasSurface.tsx",
+        "apps/mobile/src/editor/DocumentDetailChromeOverlay.tsx"
+      ]
+    },
+    {
+      "id": "mobile-android/doc-revisions-light",
+      "screen": "mobile-android",
+      "route": "/doc/$docId",
+      "state": "doc-revisions-light",
+      "viewport": "android-15",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 385,
+      "commitSha": "b94ee8f0+glass-plan-b",
+      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "path": "captures/mobile-android/doc-revisions-light.png",
+      "sourceFiles": [
+        "apps/mobile/app/doc/[docId].tsx",
+        "apps/mobile/src/editor/DocumentRevisionsSheet.tsx",
+        "apps/mobile/src/editor/DocumentSheetsHost.tsx"
+      ]
+    },
+    {
+      "id": "mobile-android/inbox-light",
+      "screen": "mobile-android",
+      "route": "/inbox",
+      "state": "inbox-light",
+      "viewport": "android-15",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 139,
+      "commitSha": "b94ee8f0+glass-plan-b",
+      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "path": "captures/mobile-android/inbox-light.png",
+      "sourceFiles": [
+        "apps/mobile/app/(tabs)/inbox.tsx",
+        "apps/mobile/src/features/inbox/InboxTriageList.tsx",
+        "apps/mobile/src/features/inbox/InboxFilterBar.tsx"
+      ]
+    },
+    {
+      "id": "mobile-android/library-light",
+      "screen": "mobile-android",
+      "route": "/library",
+      "state": "library-light",
+      "viewport": "android-15",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 311,
+      "commitSha": "b94ee8f0+glass-plan-b",
+      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "path": "captures/mobile-android/library-light.png",
+      "sourceFiles": [
+        "apps/mobile/app/(tabs)/library.tsx",
+        "apps/mobile/src/features/library/LibraryDocumentsList.tsx",
+        "apps/mobile/src/features/library/LibraryFilterBar.tsx"
+      ]
+    },
+    {
+      "id": "mobile-android/search-light",
+      "screen": "mobile-android",
+      "route": "/search?q=Architecture",
+      "state": "search-light",
+      "viewport": "android-15",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 175,
+      "commitSha": "b94ee8f0+glass-plan-b",
+      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "path": "captures/mobile-android/search-light.png",
+      "sourceFiles": [
+        "apps/mobile/app/search.tsx",
+        "apps/mobile/src/features/search/SearchBarHeader.tsx",
+        "apps/mobile/src/features/search/SearchResultsBody.tsx"
+      ]
+    },
+    {
+      "id": "mobile-android/settings-appearance-dark",
+      "screen": "mobile-android",
+      "route": "/settings?section=appearance",
+      "state": "settings-appearance-dark",
+      "viewport": "android-15",
+      "skin": "inkade",
+      "theme": "dark",
+      "sizeKb": 258,
+      "commitSha": "b94ee8f0+glass-plan-b",
+      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "path": "captures/mobile-android/settings-appearance-dark.png",
+      "sourceFiles": [
+        "apps/mobile/app/settings.tsx",
+        "apps/mobile/src/features/settings/AppearanceSettingsSheet.tsx",
+        "apps/mobile/src/features/settings/SettingsHubPrimitives.tsx"
+      ]
+    },
+    {
+      "id": "mobile-android/settings-appearance-light",
+      "screen": "mobile-android",
+      "route": "/settings?section=appearance",
+      "state": "settings-appearance-light",
+      "viewport": "android-15",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 253,
+      "commitSha": "b94ee8f0+glass-plan-b",
+      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "path": "captures/mobile-android/settings-appearance-light.png",
+      "sourceFiles": [
+        "apps/mobile/app/settings.tsx",
+        "apps/mobile/src/features/settings/AppearanceSettingsSheet.tsx",
+        "apps/mobile/src/features/settings/SettingsHubPrimitives.tsx"
+      ]
+    },
+    {
+      "id": "mobile-android/settings-hub-light",
+      "screen": "mobile-android",
+      "route": "/settings",
+      "state": "settings-hub-light",
+      "viewport": "android-15",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 252,
+      "commitSha": "b94ee8f0+glass-plan-b",
+      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "path": "captures/mobile-android/settings-hub-light.png",
+      "sourceFiles": [
+        "apps/mobile/app/settings.tsx",
+        "apps/mobile/src/features/settings/SettingsHubContent.tsx",
+        "apps/mobile/src/features/settings/SettingsHubPrimitives.tsx"
+      ]
+    },
+    {
+      "id": "mobile-android/settings-sync-health-light",
+      "screen": "mobile-android",
+      "route": "/settings?section=sync",
+      "state": "settings-sync-health-light",
+      "viewport": "android-15",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 242,
+      "commitSha": "b94ee8f0+glass-plan-b",
+      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "path": "captures/mobile-android/settings-sync-health-light.png",
+      "sourceFiles": [
+        "apps/mobile/app/settings.tsx",
+        "apps/mobile/src/features/settings/SyncHealthSheet.tsx",
+        "apps/mobile/src/features/settings/SettingsHubPrimitives.tsx"
+      ]
+    },
+    {
+      "id": "mobile-android/settings-workspace-light",
+      "screen": "mobile-android",
+      "route": "/settings?section=workspace",
+      "state": "settings-workspace-light",
+      "viewport": "android-15",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 471,
+      "commitSha": "b94ee8f0+glass-plan-b",
+      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "path": "captures/mobile-android/settings-workspace-light.png",
+      "sourceFiles": [
+        "apps/mobile/app/settings.tsx",
+        "apps/mobile/src/features/settings/WorkspaceSwitcherSheet.tsx",
+        "apps/mobile/src/features/settings/SettingsHubPrimitives.tsx"
+      ]
+    },
+    {
+      "id": "mobile-android/tasks-light",
+      "screen": "mobile-android",
+      "route": "/tasks",
+      "state": "tasks-light",
+      "viewport": "android-15",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 154,
+      "commitSha": "b94ee8f0+glass-plan-b",
+      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "path": "captures/mobile-android/tasks-light.png",
+      "sourceFiles": [
+        "apps/mobile/app/(tabs)/tasks.tsx",
+        "apps/mobile/src/features/tasks/MobileTasksTabScreen.tsx",
+        "apps/mobile/src/features/tasks/NativeTasksList.tsx"
+      ]
+    },
+    {
+      "id": "mobile-android/threads-light",
+      "screen": "mobile-android",
+      "route": "/threads",
+      "state": "threads-light",
+      "viewport": "android-15",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 103,
+      "commitSha": "b94ee8f0+glass-plan-b",
+      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "path": "captures/mobile-android/threads-light.png",
+      "sourceFiles": [
+        "apps/mobile/app/threads.tsx",
+        "apps/mobile/src/features/threads/ThreadBindingCard.tsx",
+        "apps/mobile/src/features/threads/ThreadsFilterBar.tsx"
+      ]
+    },
+    {
+      "id": "overlays/command-palette-1440",
+      "screen": "overlays",
+      "route": "global-overlay",
+      "state": "command-palette-1440",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 124,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/overlays/command-palette-1440.png",
+      "sourceFiles": [
+        "apps/web/src/components/QuickCaptureDrawer.tsx",
+        "apps/web/src/components/workspace-sidebar/SidebarWorkspaceMenu.tsx",
+        "apps/web/src/components/SettingsModal.tsx"
+      ]
+    },
+    {
+      "id": "overlays/preferences-modal-1440",
+      "screen": "overlays",
+      "route": "global-overlay",
+      "state": "preferences-modal-1440",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 132,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/overlays/preferences-modal-1440.png",
+      "sourceFiles": [
+        "apps/web/src/components/QuickCaptureDrawer.tsx",
+        "apps/web/src/components/workspace-sidebar/SidebarWorkspaceMenu.tsx",
+        "apps/web/src/components/SettingsModal.tsx"
+      ]
+    },
+    {
+      "id": "overlays/quick-capture-1440",
+      "screen": "overlays",
+      "route": "global-overlay",
+      "state": "quick-capture-1440",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 93,
+      "commitSha": "ff6753de",
+      "capturedAt": "2026-12-15T00:59:56.543Z",
+      "path": "captures/overlays/quick-capture-1440.png",
+      "sourceFiles": [
+        "apps/web/src/components/QuickCaptureDrawer.tsx",
+        "apps/web/src/components/workspace-sidebar/SidebarWorkspaceMenu.tsx",
+        "apps/web/src/components/SettingsModal.tsx"
+      ]
+    },
+    {
+      "id": "overlays/quick-capture-expanded-1440",
+      "screen": "overlays",
+      "route": "global-overlay",
+      "state": "quick-capture-expanded-1440",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "path": "captures/overlays/quick-capture-expanded-1440.png",
+      "sourceFiles": [
+        "apps/web/src/components/QuickCaptureDrawer.tsx",
+        "apps/web/src/components/quick-capture/quick-capture-surface.tsx"
+      ],
+      "sizeKb": 70,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z"
+    },
+    {
+      "id": "overlays/workspace-menu-1440",
+      "screen": "overlays",
+      "route": "global-overlay",
+      "state": "workspace-menu-1440",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 104,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/overlays/workspace-menu-1440.png",
+      "sourceFiles": [
+        "apps/web/src/components/QuickCaptureDrawer.tsx",
+        "apps/web/src/components/workspace-sidebar/SidebarWorkspaceMenu.tsx",
+        "apps/web/src/components/SettingsModal.tsx"
+      ]
+    },
+    {
+      "id": "references/linear-2026/create-modal-default",
+      "screen": "references/linear-2026",
+      "route": "https://linear.app",
+      "state": "create-modal-default",
+      "viewport": "1616",
+      "skin": "linear-live",
+      "theme": "light",
+      "sizeKb": 83,
+      "commitSha": "cf854577",
+      "capturedAt": "2026-12-11T09:18:17.521Z",
+      "path": "captures/references/linear-2026/create-modal-default.png",
+      "sourceFiles": []
+    },
+    {
+      "id": "references/linear-2026/create-modal-expanded",
+      "screen": "references/linear-2026",
+      "route": "https://linear.app",
+      "state": "create-modal-expanded",
+      "viewport": "1616",
+      "skin": "linear-live",
+      "theme": "light",
+      "sizeKb": 69,
+      "commitSha": "cf854577",
+      "capturedAt": "2026-12-11T09:18:17.521Z",
+      "path": "captures/references/linear-2026/create-modal-expanded.png",
+      "sourceFiles": []
+    },
+    {
+      "id": "references/linear-2026/document-and-comment",
+      "screen": "references/linear-2026",
+      "route": "https://linear.app",
+      "state": "document-and-comment",
+      "viewport": "1616",
+      "skin": "linear-live",
+      "theme": "light",
+      "sizeKb": 129,
+      "commitSha": "cf854577",
+      "capturedAt": "2026-12-11T09:18:17.521Z",
+      "path": "captures/references/linear-2026/document-and-comment.png",
+      "sourceFiles": []
+    },
+    {
+      "id": "references/linear-2026/workspace-menu",
+      "screen": "references/linear-2026",
+      "route": "https://linear.app",
+      "state": "workspace-menu",
+      "viewport": "1616",
+      "skin": "linear-live",
+      "theme": "light",
+      "sizeKb": 74,
+      "commitSha": "cf854577",
+      "capturedAt": "2026-12-11T09:18:17.521Z",
+      "path": "captures/references/linear-2026/workspace-menu.png",
+      "sourceFiles": []
+    },
+    {
+      "id": "settings/appearance-1440-light",
+      "screen": "settings",
+      "route": "/settings/*",
+      "state": "appearance-1440-light",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 158,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/settings/appearance-1440-light.png",
+      "sourceFiles": [
+        "apps/web/src/pages/settings/SettingsLayout.tsx",
+        "apps/web/src/pages/settings/registry.ts"
+      ]
+    },
+    {
+      "id": "settings/mobile-390-light",
+      "screen": "settings",
+      "route": "/settings/*",
+      "state": "mobile-390-light",
+      "viewport": "390",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 59,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/settings/mobile-390-light.png",
+      "sourceFiles": [
+        "apps/web/src/pages/settings/SettingsLayout.tsx",
+        "apps/web/src/pages/settings/registry.ts"
+      ]
+    },
+    {
+      "id": "settings/security-1280-light",
+      "screen": "settings",
+      "route": "/settings/*",
+      "state": "security-1280-light",
+      "viewport": "1280",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 149,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/settings/security-1280-light.png",
+      "sourceFiles": [
+        "apps/web/src/pages/settings/SettingsLayout.tsx",
+        "apps/web/src/pages/settings/registry.ts"
+      ]
+    },
+    {
+      "id": "settings/sync-1280-light",
+      "screen": "settings",
+      "route": "/settings/*",
+      "state": "sync-1280-light",
+      "viewport": "1280",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 145,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/settings/sync-1280-light.png",
+      "sourceFiles": [
+        "apps/web/src/pages/settings/SettingsLayout.tsx",
+        "apps/web/src/pages/settings/registry.ts"
+      ]
+    },
+    {
+      "id": "settings/tokens-1440-linear-light",
+      "screen": "settings",
+      "route": "/settings/*",
+      "state": "tokens-1440-linear-light",
+      "viewport": "1440",
+      "skin": "linear",
+      "theme": "light",
+      "sizeKb": 177,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/settings/tokens-1440-linear-light.png",
+      "sourceFiles": [
+        "apps/web/src/pages/settings/SettingsLayout.tsx",
+        "apps/web/src/pages/settings/registry.ts"
+      ]
+    },
+    {
+      "id": "settings/workspace-1440-light",
+      "screen": "settings",
+      "route": "/settings/*",
+      "state": "workspace-1440-light",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 133,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/settings/workspace-1440-light.png",
+      "sourceFiles": [
+        "apps/web/src/pages/settings/SettingsLayout.tsx",
+        "apps/web/src/pages/settings/registry.ts"
+      ]
+    },
+    {
+      "id": "skins/sketch-tokens-1440",
+      "screen": "skins",
+      "route": "multi-skin",
+      "state": "sketch-tokens-1440",
+      "viewport": "1440",
+      "skin": "sketch",
+      "theme": "light",
+      "sizeKb": 175,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/skins/sketch-tokens-1440.png",
+      "sourceFiles": [
+        "packages/ui/src/control-ui/inkade-skin.css",
+        "packages/ui/src/vendor/skins/"
+      ]
+    },
+    {
+      "id": "skins/windows98-tokens-1440",
+      "screen": "skins",
+      "route": "multi-skin",
+      "state": "windows98-tokens-1440",
+      "viewport": "1440",
+      "skin": "windows98",
+      "theme": "light",
+      "sizeKb": 143,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/skins/windows98-tokens-1440.png",
+      "sourceFiles": [
+        "packages/ui/src/control-ui/inkade-skin.css",
+        "packages/ui/src/vendor/skins/"
+      ]
+    },
+    {
+      "id": "skins/xp-tasks-1440",
+      "screen": "skins",
+      "route": "multi-skin",
+      "state": "xp-tasks-1440",
+      "viewport": "1440",
+      "skin": "xp",
+      "theme": "light",
+      "sizeKb": 106,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/skins/xp-tasks-1440.png",
+      "sourceFiles": [
+        "packages/ui/src/control-ui/inkade-skin.css",
+        "packages/ui/src/vendor/skins/"
+      ]
+    },
+    {
+      "id": "space-hub/collab-tab-1440",
+      "screen": "space-hub",
+      "route": "/spaces/$spaceId",
+      "state": "collab-tab-1440",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 207,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/space-hub/collab-tab-1440.png",
+      "sourceFiles": [
+        "apps/web/src/features/spaces/SpaceHubView.tsx",
+        "apps/web/src/features/spaces/SpaceHubHeader.tsx"
+      ]
+    },
+    {
+      "id": "space-hub/docs-1440-light",
+      "screen": "space-hub",
+      "route": "/spaces/$spaceId",
+      "state": "docs-1440-light",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 206,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/space-hub/docs-1440-light.png",
+      "sourceFiles": [
+        "apps/web/src/features/spaces/SpaceHubView.tsx",
+        "apps/web/src/features/spaces/SpaceHubHeader.tsx"
+      ]
+    },
+    {
+      "id": "space-hub/mobile-390-light",
+      "screen": "space-hub",
+      "route": "/spaces/$spaceId",
+      "state": "mobile-390-light",
+      "viewport": "390",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 68,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/space-hub/mobile-390-light.png",
+      "sourceFiles": [
+        "apps/web/src/features/spaces/SpaceHubView.tsx",
+        "apps/web/src/features/spaces/SpaceHubHeader.tsx"
+      ]
+    },
+    {
+      "id": "space-hub/overview-drawer-1440",
+      "screen": "space-hub",
+      "route": "/spaces/$spaceId",
+      "state": "overview-drawer-1440",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 194,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/space-hub/overview-drawer-1440.png",
+      "sourceFiles": [
+        "apps/web/src/features/spaces/SpaceHubView.tsx",
+        "apps/web/src/features/spaces/SpaceHubHeader.tsx"
+      ]
+    },
+    {
+      "id": "space-hub/tasks-tab-1440",
+      "screen": "space-hub",
+      "route": "/spaces/$spaceId",
+      "state": "tasks-tab-1440",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 56,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/space-hub/tasks-tab-1440.png",
+      "sourceFiles": [
+        "apps/web/src/features/spaces/SpaceHubView.tsx",
+        "apps/web/src/features/spaces/SpaceHubHeader.tsx"
+      ]
+    },
+    {
+      "id": "tasks/agenda-1440-light",
+      "screen": "tasks",
+      "route": "/tasks?view=agenda",
+      "state": "agenda-1440-light",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "path": "captures/tasks/agenda-1440-light.png",
+      "sourceFiles": [
+        "apps/web/src/features/tasks/TasksAgendaView.tsx"
+      ],
+      "sizeKb": 125,
+      "commitSha": "4f69d91a",
+      "capturedAt": "2026-12-15T03:18:24.373Z"
+    },
+    {
+      "id": "tasks/board-1440-light",
+      "screen": "tasks",
+      "route": "/tasks",
+      "state": "board-1440-light",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 146,
+      "commitSha": "6acc8c4b",
+      "capturedAt": "2026-12-15T05:07:51.325Z",
+      "path": "captures/tasks/board-1440-light.png",
+      "sourceFiles": [
+        "apps/web/src/features/tasks/TasksView.tsx",
+        "apps/web/src/features/tasks/TasksVirtualList.tsx",
+        "apps/web/src/features/tasks/TasksAgendaView.tsx"
+      ]
+    },
+    {
+      "id": "tasks/desktop-1440-dark",
+      "screen": "tasks",
+      "route": "/tasks",
+      "state": "desktop-1440-dark",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "dark",
+      "sizeKb": 123,
+      "commitSha": "6acc8c4b",
+      "capturedAt": "2026-12-15T05:07:52.932Z",
+      "path": "captures/tasks/desktop-1440-dark.png",
+      "sourceFiles": [
+        "apps/web/src/features/tasks/TasksView.tsx",
+        "apps/web/src/features/tasks/TasksVirtualList.tsx",
+        "apps/web/src/features/tasks/TasksAgendaView.tsx"
+      ]
+    },
+    {
+      "id": "tasks/list-1440-light",
+      "screen": "tasks",
+      "route": "/tasks",
+      "state": "list-1440-light",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 134,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/tasks/list-1440-light.png",
+      "sourceFiles": [
+        "apps/web/src/features/tasks/TasksView.tsx",
+        "apps/web/src/features/tasks/TasksVirtualList.tsx",
+        "apps/web/src/features/tasks/TasksAgendaView.tsx"
+      ]
+    },
+    {
+      "id": "tasks/mobile-390-light",
+      "screen": "tasks",
+      "route": "/tasks",
+      "state": "mobile-390-light",
+      "viewport": "390",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 74,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/tasks/mobile-390-light.png",
+      "sourceFiles": [
+        "apps/web/src/features/tasks/TasksView.tsx",
+        "apps/web/src/features/tasks/TasksVirtualList.tsx",
+        "apps/web/src/features/tasks/TasksAgendaView.tsx"
+      ]
+    },
+    {
+      "id": "tasks/tablet-768-light",
+      "screen": "tasks",
+      "route": "/tasks",
+      "state": "tablet-768-light",
+      "viewport": "768",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 92,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/tasks/tablet-768-light.png",
+      "sourceFiles": [
+        "apps/web/src/features/tasks/TasksView.tsx",
+        "apps/web/src/features/tasks/TasksVirtualList.tsx",
+        "apps/web/src/features/tasks/TasksAgendaView.tsx"
+      ]
+    },
+    {
+      "id": "tasks/when-popover-1440",
+      "screen": "tasks",
+      "route": "/tasks",
+      "state": "when-popover-1440",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 72,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/tasks/when-popover-1440.png",
+      "sourceFiles": [
+        "apps/web/src/features/tasks/TasksView.tsx",
+        "apps/web/src/features/tasks/TasksVirtualList.tsx",
+        "apps/web/src/features/tasks/TasksAgendaView.tsx"
+      ]
+    },
+    {
+      "id": "threads/briefings-1440",
+      "screen": "threads",
+      "route": "/threads",
+      "state": "briefings-1440",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 106,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/threads/briefings-1440.png",
+      "sourceFiles": [
+        "apps/web/src/features/threads/ThreadsView.tsx"
+      ]
+    },
+    {
+      "id": "threads/desktop-1440-light",
+      "screen": "threads",
+      "route": "/threads",
+      "state": "desktop-1440-light",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 124,
+      "commitSha": "4f69d91a",
+      "capturedAt": "2026-12-15T03:18:26.342Z",
+      "path": "captures/threads/desktop-1440-light.png",
+      "sourceFiles": [
+        "apps/web/src/features/threads/ThreadsView.tsx"
+      ]
+    },
+    {
+      "id": "threads/waiting-empty-1440",
+      "screen": "threads",
+      "route": "/threads",
+      "state": "waiting-empty-1440",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 59,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/threads/waiting-empty-1440.png",
+      "sourceFiles": [
+        "apps/web/src/features/threads/ThreadsView.tsx"
+      ]
+    },
+    {
+      "id": "trash/empty-1440-light",
+      "screen": "trash",
+      "route": "/trash",
+      "state": "empty-1440-light",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 59,
+      "commitSha": "d1d86fe4",
+      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "path": "captures/trash/empty-1440-light.png",
+      "sourceFiles": [
+        "apps/web/src/pages/TrashPage.tsx"
+      ]
+    }
+  ]
+}

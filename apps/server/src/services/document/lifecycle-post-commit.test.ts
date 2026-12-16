@@ -1,0 +1,229 @@
+import { describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import type { InkadeEvent } from "@inkade/core";
+import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
+import { createExecutionContext } from "../../application/execution-context.ts";
+import { createPostCommitQueue } from "../../application/post-commit.ts";
+import {
+  createTestApp,
+  makeOwnerPrincipal,
+  registerAutoCleanup,
+  TINY_PNG_BYTES,
+} from "../../test/harness.ts";
+
+registerAutoCleanup();
+
+describe("document lifecycle post-commit deferral", () => {
+  test("hard delete queues the blob unlink and the Orama eviction: a rollback deletes nothing", async () => {
+    const harness = await createTestApp({
+      prefix: "inkade-lifecycle-purge-",
+      inMemory: true,
+    });
+    const owner = makeOwnerPrincipal();
+    const document = harness.instance.services.document;
+
+    const oramaEvictions: string[] = [];
+    const oramaIndex = harness.instance.services.oramaIndex;
+    const realRemoveDocument = oramaIndex.removeDocument.bind(oramaIndex);
+    oramaIndex.removeDocument = async (workspaceId, documentId) => {
+      oramaEvictions.push(documentId);
+      await realRemoveDocument(workspaceId, documentId);
+    };
+
+    const seedPurgeTarget = async (title: string) => {
+      const doc = await document.createDocument(owner, {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        title,
+        contentMarkdown: "purge body",
+      });
+      const uploaded = await harness.instance.services.attachment.uploadAttachment(owner, {
+        filename: "purge.png",
+        mimeType: "image/png",
+        bytes: TINY_PNG_BYTES,
+        bindTarget: { entityType: "document", entityId: doc.id, role: "inline" },
+      });
+      const blobPath = join(
+        harness.dataDir,
+        "attachments",
+        uploaded.attachment.storageKey,
+      );
+      expect(existsSync(blobPath)).toBe(true);
+      return { documentId: doc.id, blobPath };
+    };
+
+    // 1) Rolled-back command: the rows are gone but the bytes and the index entry survive.
+    const rolledBack = await seedPurgeTarget("rolled back purge");
+    const rollbackQueue = createPostCommitQueue();
+    await document.hardDeleteDocument(
+      owner,
+      rolledBack.documentId,
+      createExecutionContext({ transport: "rest", postCommit: rollbackQueue }),
+    );
+    expect(existsSync(rolledBack.blobPath)).toBe(true);
+    expect(oramaEvictions).toEqual([]);
+    expect(rollbackQueue.pendingCounts()).toEqual({
+      syncPokes: 0,
+      sseEvents: 1,
+      documentIndexes: 1,
+      wakeDispatches: 0,
+      cleanups: 1,
+    });
+    rollbackQueue.discard();
+    expect(existsSync(rolledBack.blobPath)).toBe(true);
+    expect(oramaEvictions).toEqual([]);
+
+    // 2) Committed command: the cleanup runs exactly once, after the transaction is durable.
+    const committed = await seedPurgeTarget("committed purge");
+    const commitQueue = createPostCommitQueue();
+    await document.hardDeleteDocument(
+      owner,
+      committed.documentId,
+      createExecutionContext({ transport: "rest", postCommit: commitQueue }),
+    );
+    expect(existsSync(committed.blobPath)).toBe(true);
+    expect(oramaEvictions).toEqual([]);
+    await commitQueue.flush({
+      syncAudit: harness.instance.kernel.syncAudit,
+      publish: (event) => harness.instance.sseHub.publish(event),
+    });
+    expect(existsSync(committed.blobPath)).toBe(false);
+    expect(oramaEvictions).toEqual([committed.documentId]);
+
+    // 3) Direct service calls outside the pipeline keep the synchronous purge.
+    const synchronous = await seedPurgeTarget("synchronous purge");
+    await document.hardDeleteDocument(owner, synchronous.documentId);
+    expect(existsSync(synchronous.blobPath)).toBe(false);
+    expect(oramaEvictions).toEqual([committed.documentId, synchronous.documentId]);
+  });
+
+  test("trash, restore and mark-agent-update-read defer their frame and reindex until commit", async () => {
+    const harness = await createTestApp({
+      prefix: "inkade-lifecycle-sse-",
+      inMemory: true,
+    });
+    const owner = makeOwnerPrincipal();
+    const document = harness.instance.services.document;
+    const doc = await document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "deferred lifecycle frames",
+      contentMarkdown: "body",
+    });
+
+    const published: InkadeEvent[] = [];
+    harness.instance.sseHub.onPublish((event) => published.push(event));
+    const frames = (action: string): number =>
+      published.filter(
+        (event) =>
+          event.type === "entity.changed" &&
+          event.payload.entity === "document" &&
+          event.payload.entityId === doc.id &&
+          event.payload.action === action,
+      ).length;
+    const flush = (queue: ReturnType<typeof createPostCommitQueue>) =>
+      queue.flush({
+        syncAudit: harness.instance.kernel.syncAudit,
+        publish: (event) => harness.instance.sseHub.publish(event),
+      });
+
+    const trashQueue = createPostCommitQueue();
+    await document.trashDocument(
+      owner,
+      doc.id,
+      createExecutionContext({ transport: "rest", postCommit: trashQueue }),
+    );
+    expect(frames("trashed")).toBe(0);
+    expect(trashQueue.pendingCounts().sseEvents).toBe(1);
+    expect(trashQueue.pendingCounts().documentIndexes).toBe(1);
+    await flush(trashQueue);
+    expect(frames("trashed")).toBe(1);
+
+    const discardedRestoreQueue = createPostCommitQueue();
+    await document.restoreDocument(
+      owner,
+      doc.id,
+      createExecutionContext({ transport: "rest", postCommit: discardedRestoreQueue }),
+    );
+    discardedRestoreQueue.discard();
+    expect(frames("restored")).toBe(0);
+
+    const discardedTrashQueue = createPostCommitQueue();
+    await document.trashDocument(
+      owner,
+      doc.id,
+      createExecutionContext({ transport: "rest", postCommit: discardedTrashQueue }),
+    );
+    discardedTrashQueue.discard();
+    expect(frames("trashed")).toBe(1);
+
+    const restoreQueue = createPostCommitQueue();
+    await document.restoreDocument(
+      owner,
+      doc.id,
+      createExecutionContext({ transport: "rest", postCommit: restoreQueue }),
+    );
+    await flush(restoreQueue);
+    expect(frames("restored")).toBe(1);
+
+    const readQueue = createPostCommitQueue();
+    await document.markAgentUpdateRead(
+      owner,
+      doc.id,
+      createExecutionContext({ transport: "rest", postCommit: readQueue }),
+    );
+    expect(frames("updated")).toBe(0);
+    await flush(readQueue);
+    expect(frames("updated")).toBe(1);
+
+    // Legacy synchronous fallback outside the pipeline is unchanged.
+    await document.trashDocument(owner, doc.id);
+    expect(frames("trashed")).toBe(2);
+  });
+
+  test("P0-1: partial document PATCH (title-only, no contentMarkdown) preserves inline_ref binding and bytes across GC", async () => {
+    let clockNow = Date.now();
+    const harness = await createTestApp({
+      prefix: "inkade-p01-doc-inline-",
+      inMemory: true,
+      now: () => clockNow,
+    });
+    const owner = makeOwnerPrincipal();
+    const uploaded = await harness.instance.services.attachment.uploadAttachment(owner, {
+      filename: "doc-inline.png",
+      mimeType: "image/png",
+      bytes: TINY_PNG_BYTES,
+    });
+    const doc = await harness.instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Original Title",
+      contentMarkdown: `![inline](/api/v1/attachments/${uploaded.attachment.id}/download)`,
+    });
+
+    const renamed = await harness.instance.services.document.updateDocument(owner, doc.id, {
+      title: "Updated Title Only",
+    });
+    expect(renamed.title).toBe("Updated Title Only");
+
+    clockNow += 3 * 60 * 60 * 1000;
+    await harness.instance.services.attachment.cleanupOrphans(owner);
+
+    const bindings = await harness.instance.kernel.blob.listObjectBlobs(
+      DEFAULT_WORKSPACE_ID,
+      "document",
+      doc.id,
+    );
+    expect(
+      bindings.some(
+        (b) => b.blobId === uploaded.attachment.id && b.source === "inline_ref" && b.deletedAt === null,
+      ),
+    ).toBe(true);
+    const downloaded = await harness.instance.services.attachment.downloadAttachment(
+      owner,
+      uploaded.attachment.id,
+    );
+    expect(downloaded.bytes).toEqual(TINY_PNG_BYTES);
+  });
+});

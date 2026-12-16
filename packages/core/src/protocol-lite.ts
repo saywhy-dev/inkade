@@ -1,0 +1,78 @@
+/**
+ * Zero-dependency, Zod-free protocol constants for lightweight hosts (e.g. Clipper content scripts)
+ * that cannot afford to evaluate full `@inkade/core` schemas or Zod runtimes.
+ */
+
+export const PROTOCOL_LITE_SYNC_PROTOCOL_VERSION = 3 as const;
+
+export const PROTOCOL_LITE_CLASS_A_ENTITY_TYPES = [
+  "workspace",
+  "object_type",
+  "space",
+  "workflow_state",
+  "project",
+  "project_milestone",
+  "document",
+  "outline_node",
+  "task",
+  "entity_tag",
+  "entity_comment",
+  "entity_link",
+  "object_blob",
+  "entity_property_schema",
+  "document_template",
+  "saved_view",
+  "workspace_tag",
+  "user_preferences",
+] as const;
+
+export const PROTOCOL_LITE_CLASS_B_ENTITY_TYPES = [
+  "attachment_meta",
+  "document_asset",
+  "document_artifact",
+  "thread_binding",
+  "calendar_event",
+  "context_pack",
+  "task_reminder",
+  "focus_session",
+] as const;
+
+export const PROTOCOL_LITE_ENTITY_TYPES = [
+  ...PROTOCOL_LITE_CLASS_A_ENTITY_TYPES,
+  ...PROTOCOL_LITE_CLASS_B_ENTITY_TYPES,
+] as const;
+
+export type ProtocolLiteClassAEntityType = (typeof PROTOCOL_LITE_CLASS_A_ENTITY_TYPES)[number];
+export type ProtocolLiteClassBEntityType = (typeof PROTOCOL_LITE_CLASS_B_ENTITY_TYPES)[number];
+export type ProtocolLiteEntityType = (typeof PROTOCOL_LITE_ENTITY_TYPES)[number];
+
+export const PROTOCOL_LITE_ID_PREFIXES = {
+  workspace: "ws",
+  space: "spc",
+  document: "doc",
+  outlineNode: "nod",
+  link: "lnk",
+  threadBinding: "bnd",
+  attachment: "att",
+  template: "tpl",
+  savedView: "view",
+  calendarEvent: "cevt",
+  contextPack: "pack",
+  documentAsset: "ast",
+  documentArtifact: "art",
+  task: "tsk",
+  project: "prj",
+  projectMilestone: "mls",
+  workflowState: "wst",
+  taskReminder: "rem",
+  focusSession: "foc",
+  taskAssignment: "tas",
+  entityTag: "etg",
+  entityAttachment: "eat",
+  entityComment: "cmt",
+  entityPropertySchema: "eps",
+  entityChunk: "chk",
+} as const;
+
+export const PROTOCOL_LITE_MANIFEST_HASH =
+  "e4ed58923b0918a0531c36ad815d7bfaa7fd373a8d1436e0f56c82bdc50164b4" as const;

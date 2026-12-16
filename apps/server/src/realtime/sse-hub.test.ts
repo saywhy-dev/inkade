@@ -1,0 +1,568 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+  asApiTokenId,
+  asAuditBatchId,
+  asBriefingJobId,
+  asBriefingRunId,
+  asDocumentId,
+  asEventId,
+  asSpaceId,
+  asThreadBindingId,
+  asUserId,
+  asWakeEventId,
+  asWorkspaceId,
+  type InkadeEvent,
+  type Space,
+  type TokenScope,
+  type WakeEnvelope,
+} from "@inkade/core";
+import { DEFAULT_WORKSPACE_ID } from "@inkade/db";
+import { cleanupAllTestServers, startTestServer } from "../test/harness.ts";
+import { isEventVisibleToScope, SseHub, type SseHubSpacesSource } from "./sse-hub.ts";
+
+afterEach(cleanupAllTestServers);
+
+const WS_A = asWorkspaceId("ws_sse_hub_alpha_0000000");
+const WS_B = asWorkspaceId("ws_sse_hub_beta_00000000");
+
+const EMPTY_SPACES: SseHubSpacesSource = {
+  listSpaces: () => Promise.resolve([]),
+};
+
+const OWNER_SCOPE: TokenScope = {
+  permission: "admin",
+  spaceIds: "*",
+  includeDescendants: true,
+  denyHardDelete: false,
+};
+
+function poke(workspaceId: typeof WS_A, syncSeq: number): InkadeEvent {
+  return {
+    type: "sync.poke",
+    workspaceId,
+    spaceId: null,
+    actorType: "human",
+    payload: { syncSeq, syncEpoch: `evt_poke_${syncSeq}`, reason: "sync_push" },
+    seq: syncSeq,
+    eventId: `evt_poke_${syncSeq}`,
+    timestamp: new Date(2026, 0, 1).toISOString(),
+  } as InkadeEvent;
+}
+
+function syncEpochOf(evt: InkadeEvent): string | undefined {
+  const payload = (evt as { payload?: { syncEpoch?: string } }).payload;
+  return payload?.syncEpoch;
+}
+
+/** Parses SSE frames from a raw fetch stream, resolving once `stopWhen` is satisfied. */
+async function collectSseEvents(
+  response: Response,
+  stopWhen: (events: InkadeEvent[]) => boolean,
+  timeoutMs = 5_000,
+): Promise<InkadeEvent[]> {
+  const events: InkadeEvent[] = [];
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline && !stopWhen(events)) {
+    const chunk = await Promise.race([
+      reader.read(),
+      Bun.sleep(Math.max(1, deadline - Date.now())).then(() => null),
+    ]);
+    if (chunk === null || chunk.done) break;
+    buffer += decoder.decode(chunk.value, { stream: true });
+    let boundary = buffer.indexOf("\n\n");
+    while (boundary >= 0) {
+      const frame = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+      boundary = buffer.indexOf("\n\n");
+      const dataLine = frame.split("\n").find((line) => line.startsWith("data:"));
+      if (dataLine) {
+        events.push(JSON.parse(dataLine.slice("data:".length).trim()) as InkadeEvent);
+      }
+    }
+  }
+  await reader.cancel().catch(() => undefined);
+  return events;
+}
+
+describe("SseHub replay windows & per-workspace ring buffers", () => {
+  test("live replay window closes the subscribe/replay async gap instead of losing events published mid-replay", async () => {
+    let hubRef: SseHub | null = null;
+    let injected = false;
+    const racingSpaces: SseHubSpacesSource = {
+      listSpaces: (): Promise<readonly Space[]> => {
+        if (!injected) {
+          injected = true;
+          hubRef!.publish({
+            type: "sync.poke",
+            workspaceId: WS_A,
+            spaceId: null,
+            actorType: "human",
+            payload: { syncSeq: 2, syncEpoch: "evt_race", reason: "sync_push" },
+          });
+        }
+        return Promise.resolve([]);
+      },
+    };
+    const hub = new SseHub({ spaces: racingSpaces });
+    hubRef = hub;
+
+    hub.publish({
+      type: "sync.poke",
+      workspaceId: WS_A,
+      spaceId: null,
+      actorType: "human",
+      payload: { syncSeq: 1, syncEpoch: "evt_1", reason: "sync_push" },
+    });
+
+    const window = hub.openReplayWindow(0, WS_A);
+    try {
+      const visible = await hub.filterEventsForScope(window.events, WS_A, OWNER_SCOPE);
+      expect(visible.map((evt) => evt.seq)).toEqual([1, 2]);
+    } finally {
+      window.close();
+    }
+  });
+
+  test("per-workspace ring buffers keep a noisy tenant from evicting another tenant's replayable events", () => {
+    const hub = new SseHub({ spaces: EMPTY_SPACES, maxBufferSize: 500 });
+    const alpha = hub.publish({
+      type: "sync.poke",
+      workspaceId: WS_A,
+      spaceId: null,
+      actorType: "human",
+      payload: { syncSeq: 1, syncEpoch: "evt_alpha", reason: "sync_push" },
+    });
+    for (let i = 0; i < 500; i += 1) {
+      hub.publish({
+        type: "sync.poke",
+        workspaceId: WS_B,
+        spaceId: null,
+        actorType: "human",
+        payload: { syncSeq: 100 + i, syncEpoch: "evt_beta", reason: "sync_push" },
+      });
+    }
+
+    const alphaWindow = hub.openReplayWindow(0, WS_A);
+    try {
+      expect(alphaWindow.events.map((evt) => evt.seq)).toEqual([alpha.seq]);
+      expect(alphaWindow.gapFromSeq).toBeNull();
+    } finally {
+      alphaWindow.close();
+    }
+
+    const betaWindow = hub.openReplayWindow(0, WS_B);
+    try {
+      expect(betaWindow.events.length).toBe(500);
+      expect(betaWindow.gapFromSeq).toBeNull();
+    } finally {
+      betaWindow.close();
+    }
+  });
+
+  test("replay windows surface an explicit gap signal when the requested seq was already evicted", () => {
+    const hub = new SseHub({ spaces: EMPTY_SPACES, maxBufferSize: 3 });
+    for (let i = 0; i < 6; i += 1) {
+      hub.publish(poke(WS_A, i));
+    }
+
+    const stale = hub.openReplayWindow(1, WS_A);
+    try {
+      expect(stale.gapFromSeq).toBe(2);
+      expect(stale.events.map((evt) => evt.seq)).toEqual([4, 5, 6]);
+    } finally {
+      stale.close();
+    }
+
+    const fresh = hub.openReplayWindow(4, WS_A);
+    try {
+      expect(fresh.gapFromSeq).toBeNull();
+      expect(fresh.events.map((evt) => evt.seq)).toEqual([5, 6]);
+    } finally {
+      fresh.close();
+    }
+  });
+
+  test("closing a replay window stops it from absorbing further publishes", () => {
+    const hub = new SseHub({ spaces: EMPTY_SPACES });
+    hub.publish(poke(WS_A, 1));
+    const window = hub.openReplayWindow(0, WS_A);
+    expect(window.events.length).toBe(1);
+    window.close();
+    hub.publish(poke(WS_A, 2));
+    expect(window.events.length).toBe(1);
+  });
+
+  test("revoking a workspace drops its ring buffer and replay windows", () => {
+    const hub = new SseHub({ spaces: EMPTY_SPACES });
+    hub.publish(poke(WS_A, 1));
+    const window = hub.openReplayWindow(0, WS_A);
+    hub.revokeWorkspaceSubscribers(WS_A);
+    hub.publish(poke(WS_A, 2));
+    expect(window.events.length).toBe(1);
+    const reopened = hub.openReplayWindow(0, WS_A);
+    try {
+      expect(reopened.events.map((evt) => evt.seq)).toEqual([2]);
+    } finally {
+      reopened.close();
+    }
+  });
+});
+
+describe("/events route replay ordering", () => {
+  test("subscribes before replay so an event published during replay is delivered exactly once", async () => {
+    const { baseUrl, instance } = await startTestServer({ prefix: "inkade-sse-replay-" });
+    const workspaceId = asWorkspaceId(DEFAULT_WORKSPACE_ID);
+
+    instance.sseHub.publish({
+      type: "sync.poke",
+      workspaceId,
+      spaceId: null,
+      actorType: "human",
+      payload: { syncSeq: 1, syncEpoch: "evt_history", reason: "sync_push" },
+    });
+
+    // The subscriber registers before this filter runs, so publishing here lands in the staged
+    // live queue exactly while history is being replayed.
+    // `.bind()` at the call site keeps the method reference explicitly bound (and satisfies
+    // `@typescript-eslint/unbound-method`), so the wrapper below always restores prototype behavior.
+    const boundFilter = instance.sseHub.filterEventsForScope.bind(instance.sseHub);
+    let injected = false;
+    instance.sseHub.filterEventsForScope = async (...args) => {
+      if (!injected) {
+        injected = true;
+        instance.sseHub.publish({
+          type: "sync.poke",
+          workspaceId,
+          spaceId: null,
+          actorType: "human",
+          payload: { syncSeq: 2, syncEpoch: "evt_during_replay", reason: "sync_push" },
+        });
+      }
+      return await boundFilter(...args);
+    };
+
+    try {
+      const response = await fetch(`${baseUrl}/api/v1/events`, {
+        headers: { "last-event-id": "0" },
+      });
+      expect(response.status).toBe(200);
+      const events = await collectSseEvents(
+        response,
+        (received) => received.some((evt) => syncEpochOf(evt) === "evt_during_replay"),
+      );
+      const epochs = events.map(syncEpochOf);
+      expect(epochs).toContain("evt_history");
+      expect(epochs).toContain("evt_during_replay");
+      expect(epochs.filter((epoch) => epoch === "evt_during_replay")).toHaveLength(1);
+    } finally {
+      Reflect.deleteProperty(instance.sseHub, "filterEventsForScope");
+    }
+  });
+
+  test("writes an explicit sync.gap frame before replay when the requested seq was evicted", async () => {
+    const { baseUrl, instance } = await startTestServer({ prefix: "inkade-sse-gap-" });
+    const workspaceId = asWorkspaceId(DEFAULT_WORKSPACE_ID);
+    // Default ring buffer is 500 entries; publish 505 so seqs 1..5 are evicted.
+    for (let i = 1; i <= 505; i += 1) {
+      instance.sseHub.publish({
+        type: "sync.poke",
+        workspaceId,
+        spaceId: null,
+        actorType: "human",
+        payload: { syncSeq: i, syncEpoch: `evt_gap_${i}`, reason: "sync_push" },
+      });
+    }
+
+    const response = await fetch(`${baseUrl}/api/v1/events`, {
+      headers: { "last-event-id": "0" },
+    });
+    expect(response.status).toBe(200);
+    const events = await collectSseEvents(
+      response,
+      (received) =>
+        received.some((evt) => evt.type === ("sync.gap" as never)) &&
+        received.some((evt) => syncEpochOf(evt) === "evt_gap_505"),
+    );
+    const gapFrame = events.find((evt) => evt.type === ("sync.gap" as never));
+    expect(gapFrame).toBeDefined();
+    expect((gapFrame as unknown as { fromSeq: number }).fromSeq).toBe(1);
+    expect(events.some((evt) => syncEpochOf(evt) === "evt_gap_505")).toBe(true);
+    expect(events.some((evt) => syncEpochOf(evt) === "evt_gap_1")).toBe(false);
+  });
+});
+
+describe("isEventVisibleToScope & SseHub subscriber lifecycle", () => {
+  const spcAllowed = asSpaceId("spc_allowed_rt");
+  const spcHidden = asSpaceId("spc_hidden_rt");
+  const tokA = asApiTokenId("tok_alpha_rt");
+  const tokB = asApiTokenId("tok_beta_rt");
+  const usrA = asUserId("usr_alpha_rt");
+  const usrB = asUserId("usr_beta_rt");
+  const spaces: readonly Pick<Space, "id" | "parentId">[] = [
+    { id: spcAllowed, parentId: null },
+    { id: spcHidden, parentId: null },
+  ];
+  const scopedWrite: TokenScope = {
+    permission: "write",
+    spaceIds: [spcAllowed],
+    includeDescendants: true,
+    denyHardDelete: true,
+  };
+  const baseEvent = (overrides: Partial<InkadeEvent>): InkadeEvent =>
+    ({
+      seq: 1,
+      eventId: asEventId("evt_scope_filter_1"),
+      workspaceId: WS_A,
+      spaceId: spcAllowed,
+      actorType: "human",
+      timestamp: "2026-01-01T00:00:00.000Z",
+      ...overrides,
+    }) as InkadeEvent;
+
+  test("filters sync.poke rest_write, preferences, embed.shell_event, space-level, custom subtype, and wake/tool events by scope", () => {
+    const restPoke = baseEvent({
+      type: "sync.poke",
+      spaceId: null,
+      payload: { syncSeq: 1, syncEpoch: "ep_1", reason: "rest_write" },
+    });
+    expect(isEventVisibleToScope(restPoke, scopedWrite, spaces)).toBe(false);
+    expect(isEventVisibleToScope(restPoke, OWNER_SCOPE, spaces)).toBe(true);
+
+    const prefTargetToken = baseEvent({
+      type: "entity.changed",
+      spaceId: null,
+      payload: { entity: "preferences", action: "updated", targetTokenId: tokA },
+    });
+    expect(isEventVisibleToScope(prefTargetToken, scopedWrite, spaces, { tokenId: tokA })).toBe(true);
+    expect(isEventVisibleToScope(prefTargetToken, scopedWrite, spaces, { tokenId: tokB })).toBe(false);
+
+    const prefTargetUser = baseEvent({
+      type: "entity.changed",
+      spaceId: null,
+      payload: { entity: "user_preferences", action: "updated", targetUserId: usrA },
+    });
+    expect(isEventVisibleToScope(prefTargetUser, scopedWrite, spaces, { userId: usrA })).toBe(true);
+    expect(
+      isEventVisibleToScope(prefTargetUser, scopedWrite, spaces, { userId: usrA, tokenId: tokA }),
+    ).toBe(false);
+
+    const prefEntityToken = baseEvent({
+      type: "entity.changed",
+      spaceId: null,
+      payload: { entity: "preferences", action: "updated", entityId: `token:${tokA}` },
+    });
+    expect(isEventVisibleToScope(prefEntityToken, scopedWrite, spaces, { tokenId: tokA })).toBe(true);
+
+    const prefEntityUser = baseEvent({
+      type: "entity.changed",
+      spaceId: null,
+      payload: { entity: "preferences", action: "updated", entityId: `user:${usrA}` },
+    });
+    expect(isEventVisibleToScope(prefEntityUser, scopedWrite, spaces, { userId: usrA })).toBe(true);
+    expect(isEventVisibleToScope(baseEvent({
+      type: "entity.changed",
+      spaceId: null,
+      payload: { entity: "preferences", action: "updated" },
+    }), scopedWrite, spaces)).toBe(false);
+
+    const embedDeniedSpace = baseEvent({
+      type: "embed.shell_event",
+      spaceId: spcHidden,
+      payload: {
+        direction: "inkade_to_host",
+        embedSessionId: "emb_1",
+        message: { protocol: "inkade.embed.v1", type: "inkade.ready", capabilities: [] } as never,
+      },
+    });
+    expect(isEventVisibleToScope(embedDeniedSpace, scopedWrite, spaces, { embedSessionId: "emb_1" })).toBe(false);
+
+    const embedBySession = baseEvent({
+      type: "embed.shell_event",
+      spaceId: spcAllowed,
+      payload: {
+        direction: "inkade_to_host",
+        embedSessionId: "emb_1",
+        message: { protocol: "inkade.embed.v1", type: "inkade.ready", capabilities: [] } as never,
+      },
+    });
+    expect(isEventVisibleToScope(embedBySession, scopedWrite, spaces, { embedSessionId: "emb_1" })).toBe(true);
+
+    const embedByToken = baseEvent({
+      type: "embed.shell_event",
+      spaceId: null,
+      payload: {
+        direction: "inkade_to_host",
+        embedSessionId: null,
+        targetTokenId: tokA,
+        message: { protocol: "inkade.embed.v1", type: "inkade.ready", capabilities: [] } as never,
+      },
+    });
+    expect(isEventVisibleToScope(embedByToken, scopedWrite, spaces, { tokenId: tokA })).toBe(true);
+
+    const embedByUser = baseEvent({
+      type: "embed.shell_event",
+      spaceId: null,
+      payload: {
+        direction: "inkade_to_host",
+        embedSessionId: null,
+        targetUserId: usrA,
+        message: { protocol: "inkade.embed.v1", type: "inkade.ready", capabilities: [] } as never,
+      },
+    });
+    expect(isEventVisibleToScope(embedByUser, scopedWrite, spaces, { userId: usrA })).toBe(true);
+    expect(
+      isEventVisibleToScope(
+        baseEvent({
+          type: "embed.shell_event",
+          spaceId: null,
+          payload: {
+            direction: "inkade_to_host",
+            embedSessionId: null,
+            message: { protocol: "inkade.embed.v1", type: "inkade.ready", capabilities: [] } as never,
+          },
+        }),
+        OWNER_SCOPE,
+        spaces,
+        { userId: usrB },
+      ),
+    ).toBe(true);
+
+    const templateEvt = baseEvent({
+      type: "entity.changed",
+      payload: { entity: "template", action: "created" },
+    });
+    expect(isEventVisibleToScope(templateEvt, OWNER_SCOPE, spaces)).toBe(true);
+
+    const artifactEvt = baseEvent({
+      type: "entity.changed",
+      payload: { entity: "artifact", action: "updated", entitySubtype: "custom:chart" },
+    });
+    expect(isEventVisibleToScope(artifactEvt, scopedWrite, spaces)).toBe(true);
+
+    const spaceScopedEvt = baseEvent({
+      type: "entity.changed",
+      spaceId: spcHidden,
+      payload: { entity: "briefing_run", action: "succeeded" },
+    });
+    expect(isEventVisibleToScope(spaceScopedEvt, scopedWrite, spaces)).toBe(false);
+
+    const wakeEvt = baseEvent({
+      type: "wake.enqueued",
+      payload: {
+        wake: {
+          id: asWakeEventId("wak_1"),
+          workspaceId: WS_A,
+          bindingId: asThreadBindingId("thr_1"),
+          target: { entityType: "document", entityId: asDocumentId("doc_1") },
+          targetTitle: "Doc",
+          hop: 0,
+          targetAdeKind: null,
+          targetExternalThreadId: null,
+          targetWorkspacePath: null,
+          senderKind: "owner",
+          senderName: "Owner",
+          reason: "steering",
+          summary: "Check",
+          formattedPromptText: "Check",
+          sourcePayload: {
+            kind: "inkade.wake.v2",
+            wakeId: asWakeEventId("wak_1"),
+            reason: "steering",
+            senderKind: "owner",
+            senderName: "Owner",
+            target: { entityType: "document", entityId: asDocumentId("doc_1") },
+            targetTitle: "Doc",
+            hop: 0,
+            summary: "Check",
+            createdAt: "2026-01-01T00:00:00.000Z",
+          },
+          deliveryStatus: "pending",
+          attemptCount: 0,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          deliveredAt: null,
+          ackedAt: null,
+        } satisfies WakeEnvelope,
+      },
+    });
+    expect(isEventVisibleToScope(wakeEvt, scopedWrite, spaces)).toBe(true);
+
+    const wakeAckEvt = baseEvent({
+      type: "wake.acked",
+      payload: {
+        wakeId: asWakeEventId("wak_1"),
+        bindingId: null,
+        target: { entityType: "task", entityId: "tsk_1" },
+        deliveryStatus: "acked",
+        ackedAt: "2026-01-01T00:00:00.000Z",
+      },
+    });
+    expect(isEventVisibleToScope(wakeAckEvt, scopedWrite, spaces)).toBe(true);
+
+    const briefingWakeEvt = baseEvent({
+      type: "briefing.wakeup",
+      spaceId: spcAllowed,
+      payload: {
+        runId: asBriefingRunId("brun_1"),
+        jobId: asBriefingJobId("bjob_1"),
+        jobName: "Daily",
+        batchId: asAuditBatchId("bat_1"),
+        bindingId: null,
+        prompt: "Summarize",
+        allowedDocumentIds: [],
+        contextPackSlugs: [],
+        target: { mode: "daily_note", spaceId: spcAllowed, titleTemplate: "Daily" } as never,
+        scopeSummary: { spaceIds: [spcAllowed], permission: "write", tagAllowlist: null } as never,
+      },
+    });
+    expect(isEventVisibleToScope(briefingWakeEvt, scopedWrite, spaces)).toBe(true);
+  });
+
+  test("SseHub handles empty filter fast-path, listener registration/errors, user revocation, and compatibility window eviction", async () => {
+    const hub = new SseHub({ spaces: EMPTY_SPACES, maxBufferSize: 5 });
+    expect(hub.hasActiveListeners()).toBe(false);
+    expect(await hub.filterEventsForScope([], WS_A, OWNER_SCOPE)).toEqual([]);
+
+    const origWarn = console.warn;
+    console.warn = () => undefined;
+    try {
+      const seen: number[] = [];
+      const unsubOk = hub.onPublish((evt) => seen.push(evt.seq));
+      const unsubBoom = hub.onPublish(() => {
+        throw new Error("observer boom");
+      });
+      expect(hub.hasActiveListeners()).toBe(true);
+
+      let revokedUser = false;
+      hub.subscribe({
+        id: "sub_user_only",
+        workspaceId: WS_A,
+        userId: usrA,
+        resolveScope: () => Promise.resolve(OWNER_SCOPE),
+        send: () => undefined,
+        onRevoked: () => {
+          revokedUser = true;
+        },
+      });
+      hub.publish(poke(WS_A, 1), { transient: true });
+      expect(seen).toHaveLength(1);
+
+      hub.revokeUserSubscribers(WS_A, usrA);
+      expect(revokedUser).toBe(true);
+      unsubOk();
+      unsubBoom();
+      expect(hub.hasActiveListeners()).toBe(false);
+
+      // Compatibility getEventsSince opens evictable replay windows capped at 64.
+      for (let i = 0; i < 66; i += 1) {
+        hub.getEventsSince(0, WS_A);
+      }
+      hub.publish(poke(WS_A, 2));
+      expect(hub.currentSeq).toBe(1);
+    } finally {
+      console.warn = origWarn;
+    }
+  });
+});

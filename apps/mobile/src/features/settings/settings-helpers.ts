@@ -1,0 +1,422 @@
+import {
+  CANONICAL_SURFACE_PALETTES,
+  computeLineAwareDiffTokens,
+  isDarkSurfaceTheme,
+  MOBILE_PAPER_MODES,
+  MOBILE_READER_FONTS,
+  MOBILE_READER_FONT_SIZES,
+  type InlineTokenDiff,
+  type MobileAccentPreset,
+  type MobilePaperMode,
+  type MobileReaderFont,
+  type MobileReaderFontSize,
+  type UserPreferencesPatch,
+  type WorkspaceRole,
+} from "@inkade/core";
+import type { OutboxMutationRecord, SyncEnginePhase } from "@inkade/sync-engine";
+import type { SurfacePreference, UiSkinId } from "../../theme/tokens.ts";
+import {
+  buildSkinSwatchPreviews,
+  resolveSkinNameKey,
+  resolveSkinTagKey,
+  type SkinNameKey,
+  type SkinSwatchPreview,
+  type SkinTagKey,
+} from "./skin-swatch-catalog.ts";
+
+export {
+  buildSkinSwatchPreviews,
+  resolveSkinNameKey,
+  resolveSkinTagKey,
+  type SkinNameKey,
+  type SkinSwatchPreview,
+  type SkinTagKey,
+};
+
+export const SURFACE_OPTIONS: readonly SurfacePreference[] = [
+  "system",
+  "light",
+  "light-dimmed",
+  "dark",
+  "dark-dimmed",
+];
+
+export const ACCENT_OPTIONS: readonly MobileAccentPreset[] = [
+  "mono",
+  "indigo",
+  "sage",
+  "terracotta",
+];
+
+export const FONT_SIZE_OPTIONS: readonly MobileReaderFontSize[] = MOBILE_READER_FONT_SIZES;
+export const PAPER_OPTIONS: readonly MobilePaperMode[] = MOBILE_PAPER_MODES;
+export const READER_FONT_OPTIONS: readonly MobileReaderFont[] = MOBILE_READER_FONTS;
+
+export type SettingsSheetKey =
+  | "appearance"
+  | "reading"
+  | "workspace"
+  | "sync"
+  | "conflicts"
+  | "skin"
+  | "createWorkspace";
+
+export type SettingsHubSheetTarget = "appearance" | "reading" | "workspace" | "sync";
+
+export type SurfaceLabelKey =
+  | "settings.themeSystem"
+  | "settings.surfaceLightLabel"
+  | "settings.surfaceLightDimmedLabel"
+  | "settings.surfaceDarkLabel"
+  | "settings.surfaceDarkDimmedLabel";
+
+export type AccentLabelKey =
+  | "settings.accentMono"
+  | "settings.accentIndigo"
+  | "settings.accentSage"
+  | "settings.accentTerracotta";
+
+export type ReaderFontLabelKey =
+  | "mobile.settings.readerFontSans"
+  | "mobile.settings.readerFontSerif"
+  | "mobile.settings.readerFontMono";
+
+export type FontSizeLabelKey =
+  | "mobile.settings.readerFontSizeSm"
+  | "mobile.settings.readerFontSizeBase"
+  | "mobile.settings.readerFontSizeLg";
+
+export type PaperLabelKey = "mobile.settings.paperDefault" | "mobile.settings.paperSepia";
+
+export type WorkspaceRoleLabelKey =
+  | "common.roleOwner"
+  | "common.roleAdmin"
+  | "common.roleEditor"
+  | "common.roleViewer";
+
+export type SyncPhaseLabelKey =
+  | "sync.phaseIdle"
+  | "sync.phaseBootstrapping"
+  | "sync.phaseSyncing"
+  | "sync.phaseOffline"
+  | "sync.phasePausedSessionExpired"
+  | "sync.phaseRevoked"
+  | "sync.phaseDegradedQuota";
+
+export interface SurfaceSwatchDot {
+  readonly primary: string;
+  readonly secondary?: string | undefined;
+  readonly isSplit: boolean;
+  readonly border: string;
+}
+
+export interface SurfacePreviewTokens {
+  readonly ground: string;
+  readonly card: string;
+  readonly foreground: string;
+  readonly border: string;
+  readonly split?:
+    | {
+        readonly ground: string;
+        readonly card: string;
+        readonly foreground: string;
+      }
+    | undefined;
+}
+
+export interface ConflictDiffViewModel {
+  readonly mutationId: string;
+  readonly documentId: string;
+  /** Outline conflicts have no safe mobile merge path, so they escalate differently than articles. */
+  readonly isOutline: boolean;
+  readonly nodeId: string | null;
+  readonly baseVersion: number;
+  readonly serverVersion: number;
+  readonly reason: string;
+  readonly localExcerpt: string;
+  readonly serverExcerpt: string;
+  readonly tokens: readonly InlineTokenDiff[];
+  readonly additions: number;
+  readonly deletions: number;
+}
+
+export function resolveSurfaceLabelKey(surface: SurfacePreference): SurfaceLabelKey {
+  switch (surface) {
+    case "system":
+      return "settings.themeSystem";
+    case "light":
+      return "settings.surfaceLightLabel";
+    case "light-dimmed":
+      return "settings.surfaceLightDimmedLabel";
+    case "dark":
+      return "settings.surfaceDarkLabel";
+    case "dark-dimmed":
+      return "settings.surfaceDarkDimmedLabel";
+  }
+}
+
+export function resolveSurfaceSwatchDot(surface: SurfacePreference): SurfaceSwatchDot {
+  switch (surface) {
+    case "system":
+      return {
+        primary: CANONICAL_SURFACE_PALETTES.light.background,
+        secondary: CANONICAL_SURFACE_PALETTES.dark.ground,
+        isSplit: true,
+        border: "rgba(128, 128, 128, 0.45)",
+      };
+    case "light":
+      return {
+        primary: CANONICAL_SURFACE_PALETTES.light.background,
+        isSplit: false,
+        border: "rgba(0, 0, 0, 0.24)",
+      };
+    case "light-dimmed":
+      return {
+        primary: "#EDE4D0",
+        isSplit: false,
+        border: "#B8A484",
+      };
+    case "dark":
+      return {
+        primary: CANONICAL_SURFACE_PALETTES.dark.ground,
+        isSplit: false,
+        border: "rgba(255, 255, 255, 0.32)",
+      };
+    case "dark-dimmed":
+      return {
+        primary: CANONICAL_SURFACE_PALETTES["dark-dimmed"].card,
+        isSplit: false,
+        border: "rgba(255, 255, 255, 0.30)",
+      };
+  }
+}
+
+export function resolveSurfacePreviewTokens(surface: SurfacePreference): SurfacePreviewTokens {
+  if (surface === "system") {
+    const light = CANONICAL_SURFACE_PALETTES.light;
+    const dark = CANONICAL_SURFACE_PALETTES.dark;
+    return {
+      ground: light.ground,
+      card: light.card,
+      foreground: light.foreground,
+      border: light.border,
+      split: { ground: dark.ground, card: dark.card, foreground: dark.foreground },
+    };
+  }
+  const palette = CANONICAL_SURFACE_PALETTES[surface];
+  return {
+    ground: palette.ground,
+    card: palette.card,
+    foreground: palette.foreground,
+    border: palette.border,
+  };
+}
+
+export function resolveAccentLabelKey(accent: MobileAccentPreset): AccentLabelKey {
+  switch (accent) {
+    case "mono":
+      return "settings.accentMono";
+    case "indigo":
+      return "settings.accentIndigo";
+    case "sage":
+      return "settings.accentSage";
+    case "terracotta":
+      return "settings.accentTerracotta";
+  }
+}
+
+export function resolveReaderFontLabelKey(font: MobileReaderFont): ReaderFontLabelKey {
+  switch (font) {
+    case "sans":
+      return "mobile.settings.readerFontSans";
+    case "serif":
+      return "mobile.settings.readerFontSerif";
+    case "mono":
+      return "mobile.settings.readerFontMono";
+  }
+}
+
+export function resolveFontSizeLabelKey(size: MobileReaderFontSize): FontSizeLabelKey {
+  switch (size) {
+    case "sm":
+      return "mobile.settings.readerFontSizeSm";
+    case "base":
+      return "mobile.settings.readerFontSizeBase";
+    case "lg":
+      return "mobile.settings.readerFontSizeLg";
+  }
+}
+
+export function resolveSettingsSheetFromSection(
+  raw: string | null | undefined,
+): SettingsSheetKey | null {
+  const normalized = (raw ?? "").trim().toLowerCase();
+  switch (normalized) {
+    case "appearance":
+      return "appearance";
+    case "reading":
+      return "reading";
+    case "workspace":
+      return "workspace";
+    case "sync":
+    case "deadletter":
+      return "sync";
+    case "conflicts":
+      return "conflicts";
+    default:
+      return null;
+  }
+}
+
+export function resolveServerHostLabel(baseUrl: string | null | undefined): string {
+  const trimmed = (baseUrl ?? "").trim();
+  if (!trimmed) return "";
+  return trimmed.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/\/.*$/, "");
+}
+
+export function resolvePaperLabelKey(paper: MobilePaperMode): PaperLabelKey {
+  return paper === "sepia" ? "mobile.settings.paperSepia" : "mobile.settings.paperDefault";
+}
+
+export function resolveWorkspaceRoleLabelKey(role: WorkspaceRole): WorkspaceRoleLabelKey {
+  switch (role) {
+    case "owner":
+      return "common.roleOwner";
+    case "admin":
+      return "common.roleAdmin";
+    case "editor":
+      return "common.roleEditor";
+    case "viewer":
+      return "common.roleViewer";
+  }
+}
+
+export function resolveSyncPhaseLabelKey(phase: SyncEnginePhase | null | undefined): SyncPhaseLabelKey {
+  switch (phase) {
+    case "bootstrapping":
+      return "sync.phaseBootstrapping";
+    case "syncing":
+      return "sync.phaseSyncing";
+    case "offline":
+      return "sync.phaseOffline";
+    case "paused_session_expired":
+      return "sync.phasePausedSessionExpired";
+    case "revoked":
+      return "sync.phaseRevoked";
+    case "degraded_quota":
+      return "sync.phaseDegradedQuota";
+    default:
+      return "sync.phaseIdle";
+  }
+}
+
+/**
+ * Maps a mobile `SurfacePreference` into a canonical `UserPreferencesPatch` for server persistence.
+ */
+export function buildSurfacePreferencesPatch(surface: SurfacePreference): UserPreferencesPatch {
+  if (surface === "system") {
+    return { appearance: { themePreference: "system" } };
+  }
+  return {
+    appearance: {
+      themePreference: isDarkSurfaceTheme(surface) ? "dark" : "light",
+      surfaceTheme: surface,
+    },
+  };
+}
+
+export function buildAccentPreferencesPatch(accent: MobileAccentPreset): UserPreferencesPatch {
+  return { appearance: { accentPreset: accent } };
+}
+
+export function buildUiSkinPreferencesPatch(uiSkinId: UiSkinId): UserPreferencesPatch {
+  return { appearance: { uiSkinId } };
+}
+
+export function buildFontSizePreferencesPatch(
+  fontSize: MobileReaderFontSize,
+): UserPreferencesPatch {
+  return { reader: { fontSize } };
+}
+
+export function buildReaderFontPreferencesPatch(
+  fontFamily: MobileReaderFont,
+): UserPreferencesPatch {
+  return { reader: { fontFamily } };
+}
+
+export function buildPaperPreferencesPatch(paper: MobilePaperMode): UserPreferencesPatch {
+  return { reader: { paper } };
+}
+
+function excerptText(raw: string, maxChars = 280): string {
+  const trimmed = raw.trim();
+  if (trimmed.length <= maxChars) return trimmed;
+  return `${trimmed.slice(0, maxChars).trimEnd()}…`;
+}
+
+/**
+ * Outline conflicts are detected exactly like the Web drawer does it: an `outline.batch` op or a
+ * structured outline conflict detail. They can never be duplicated or merged on this device.
+ */
+export function isOutlineConflictRecord(record: OutboxMutationRecord): boolean {
+  return record.op.op === "outline.batch" || Boolean(record.conflictDetail?.outline);
+}
+
+/**
+ * Builds the canonical Web main-canvas document URL used to hand an unresolved conflict to the
+ * full editor. Returns `null` when there is no reachable Web origin, so callers never render a
+ * dead "open on Web" affordance.
+ */
+export function buildConflictWebDocUrl(
+  baseUrl: string,
+  target: { readonly documentId: string; readonly nodeId?: string | null | undefined },
+): string | null {
+  const base = baseUrl.trim().replace(/\/+$/, "");
+  const documentId = target.documentId.trim();
+  if (!base || !documentId) return null;
+  const docUrl = `${base}/docs/${encodeURIComponent(documentId)}`;
+  const nodeId = target.nodeId?.trim();
+  return nodeId ? `${docUrl}?nodeId=${encodeURIComponent(nodeId)}` : docUrl;
+}
+
+/**
+ * Transforms a conflicted `OutboxMutationRecord` into a diff-tokenized view model
+ * comparing server content vs local draft content.
+ */
+export function buildConflictDiffViewModel(
+  record: OutboxMutationRecord,
+): ConflictDiffViewModel | null {
+  const detail = record.conflictDetail;
+  if (!detail) {
+    return null;
+  }
+
+  const tokens = computeLineAwareDiffTokens(
+    detail.serverContentMarkdown,
+    detail.localContentMarkdown,
+  );
+
+  let additions = 0;
+  let deletions = 0;
+  for (const token of tokens) {
+    if (!token.text.trim()) continue;
+    if (token.kind === "insert") additions += 1;
+    if (token.kind === "delete") deletions += 1;
+  }
+
+  return {
+    mutationId: record.mutationId,
+    documentId: detail.entityId,
+    isOutline: isOutlineConflictRecord(record),
+    nodeId: detail.outline?.nodeId ?? detail.nodeId ?? null,
+    baseVersion: detail.baseVersion,
+    serverVersion: detail.serverVersion,
+    reason: detail.reason,
+    localExcerpt: excerptText(detail.localContentMarkdown),
+    serverExcerpt: excerptText(detail.serverContentMarkdown),
+    tokens,
+    additions,
+    deletions,
+  };
+}

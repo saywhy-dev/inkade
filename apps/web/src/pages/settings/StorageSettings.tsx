@@ -1,0 +1,208 @@
+import { type AttachmentId, formatBytes } from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { inkadeQueryKeys } from "@inkade/sdk";
+import {
+  useInkadeAttachments,
+  useInkadeEntityAttachments,
+  useInkadeMutation,
+  useInkadeStorageBuckets,
+} from "@inkade/sdk/react";
+import { ConfirmActionDialog, CopyButton, SettingsSectionHeader } from "@inkade/ui";
+import type React from "react";
+import { useCallback, useMemo, useState } from "react";
+import { inkadeNotifier } from "../../features/shell/notifier.ts";
+import {
+  useHighlightedSettingId,
+  useSettingsDisclosureAutoExpand,
+  useSettingsSearchRegistry,
+} from "./settings-search-context.tsx";
+import { buildStorageMetricsSummary } from "./storage-metrics.ts";
+import { StorageAttachmentsDisclosure, StorageQuotaGroup } from "./storage/StorageCards.tsx";
+import { useStorageBucketSegments } from "./use-storage-bucket-segments.ts";
+
+function useStorageSettingsData(onCleanupSuccess: () => void) {
+  const { t } = useInkadeTranslation();
+  const attachmentsQuery = useInkadeAttachments();
+  const orphansQuery = useInkadeAttachments({ orphanOnly: true });
+  const entityAttachmentsQuery = useInkadeEntityAttachments();
+  const bucketsQuery = useInkadeStorageBuckets();
+
+  const allAttachments = useMemo(() => attachmentsQuery.data ?? [], [attachmentsQuery.data]);
+  const entityBindings = useMemo(
+    () => entityAttachmentsQuery.data ?? [],
+    [entityAttachmentsQuery.data],
+  );
+  const bindingByAttachmentId = useMemo(() => {
+    const map = new Map<AttachmentId, (typeof entityBindings)[number]>();
+    for (const binding of entityBindings) {
+      if (binding.deletedAt) continue;
+      if (!map.has(binding.attachmentId)) map.set(binding.attachmentId, binding);
+    }
+    return map;
+  }, [entityBindings]);
+  const orphanAttachments = useMemo(() => orphansQuery.data ?? [], [orphansQuery.data]);
+  const orphanIdSet = useMemo(() => new Set(orphanAttachments.map((a) => a.id)), [orphanAttachments]);
+  const metrics = useMemo(
+    () => buildStorageMetricsSummary(allAttachments, orphanIdSet),
+    [allAttachments, orphanIdSet],
+  );
+  const orphanBytes = useMemo(
+    () => orphanAttachments.reduce((sum, item) => sum + item.byteSize, 0),
+    [orphanAttachments],
+  );
+  const cleanupMutation = useInkadeMutation(
+    {
+      mutationFn: (client) =>
+        client.attachments.cleanupOrphans(orphanAttachments.map((item) => item.id)),
+      onSuccessInvalidate: ({ queryClient }) => [
+        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.attachmentsPrefix() }),
+        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.entityAttachmentsPrefix() }),
+        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.storageBuckets() }),
+      ],
+    },
+    {
+      onSuccess: (res) => {
+        onCleanupSuccess();
+        if (res.skippedCount > 0) {
+          inkadeNotifier.success(
+            t("settings.cleanupOrphansSkipped", {
+              deleted: res.deletedCount,
+              size: formatBytes(res.freedBytes),
+              skipped: res.skippedCount,
+            }),
+          );
+          return;
+        }
+        inkadeNotifier.success(
+          t("settings.cleanupOrphansSuccess", {
+            count: res.deletedCount,
+            size: formatBytes(res.freedBytes),
+          }),
+        );
+      },
+      onError: (err) => inkadeNotifier.error(t("settings.cleanupOrphansFailed"), err),
+    },
+  );
+  const bucketSegments = useStorageBucketSegments(bucketsQuery.data);
+  const storageDiagnosticsText = useMemo(
+    () =>
+      JSON.stringify(
+        {
+          totalAttachments: metrics.totalCount,
+          orphanAttachments: orphanAttachments.length,
+          attachmentBytes: metrics.totalBytes,
+          buckets: bucketsQuery.data ?? null,
+        },
+        null,
+        2,
+      ),
+    [bucketsQuery.data, metrics.totalBytes, metrics.totalCount, orphanAttachments.length],
+  );
+
+  return {
+    allAttachments,
+    orphanAttachments,
+    orphanIdSet,
+    bindingByAttachmentId,
+    metrics,
+    orphanBytes,
+    cleanupMutation,
+    bucketsData: bucketsQuery.data,
+    bucketSegments,
+    storageDiagnosticsText,
+    attachmentsPending: attachmentsQuery.isPending,
+  };
+}
+
+const STORAGE_ATTACHMENT_SETTING_IDS = ["cleanup-orphans", "storage-attachments"] as const;
+
+function StorageOverviewView({
+  showSectionHeader,
+}: {
+  readonly showSectionHeader: boolean;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const highlightedSettingId = useHighlightedSettingId();
+  const registry = useSettingsSearchRegistry();
+  const [filterMode, setFilterMode] = useState<"all" | "orphans">("all");
+  const [confirmCleanupOpen, setConfirmCleanupOpen] = useState(false);
+  const [attachmentsOpen, setAttachmentsOpen] = useState(
+    highlightedSettingId === "cleanup-orphans" || highlightedSettingId === "storage-attachments",
+  );
+  const expandAttachments = useCallback(() => setAttachmentsOpen(true), []);
+
+  useSettingsDisclosureAutoExpand(STORAGE_ATTACHMENT_SETTING_IDS, expandAttachments);
+
+  const s = useStorageSettingsData(() => setConfirmCleanupOpen(false));
+  const visibleAttachments = filterMode === "orphans" ? s.orphanAttachments : s.allAttachments;
+
+  return (
+    <div className="flex flex-col gap-6">
+      {showSectionHeader ? (
+        <SettingsSectionHeader
+          actions={
+            <CopyButton
+              copiedLabel={t("settings.diagnosticsCopied")}
+              label={t("settings.copyDiagnostics")}
+              showLabel
+              size="sm"
+              value={s.storageDiagnosticsText}
+              variant="outline"
+            />
+          }
+          description={t("settings.storageDesc")}
+          title={t("settings.storageTitle")}
+        />
+      ) : null}
+
+      <StorageQuotaGroup
+        bucketsData={s.bucketsData}
+        bucketSegments={s.bucketSegments}
+        cleanupPending={s.cleanupMutation.isPending}
+        highlightedSettingId={highlightedSettingId}
+        metrics={s.metrics}
+        onOpenCleanupConfirm={() => setConfirmCleanupOpen(true)}
+        onRegisterOrphansAnchor={(el) => registry?.registerSettingAnchor("cleanup-orphans", el)}
+        orphanBytes={s.orphanBytes}
+        orphanCount={s.orphanAttachments.length}
+        storageDiagnosticsText={s.storageDiagnosticsText}
+      />
+
+      <StorageAttachmentsDisclosure
+        allCount={s.allAttachments.length}
+        bindingByAttachmentId={s.bindingByAttachmentId}
+        filterMode={filterMode}
+        isPending={s.attachmentsPending}
+        onFilterModeChange={setFilterMode}
+        onOpenChange={setAttachmentsOpen}
+        open={attachmentsOpen}
+        orphanCount={s.orphanAttachments.length}
+        orphanIdSet={s.orphanIdSet}
+        visibleAttachments={visibleAttachments}
+      />
+
+      <ConfirmActionDialog
+        confirmLabel={t("settings.cleanupOrphansTitle")}
+        description={t("settings.cleanupOrphansDesc", {
+          count: s.orphanAttachments.length,
+          size: formatBytes(s.orphanBytes),
+        })}
+        destructive
+        onConfirm={() => s.cleanupMutation.mutate(undefined)}
+        onOpenChange={setConfirmCleanupOpen}
+        open={confirmCleanupOpen}
+        pending={s.cleanupMutation.isPending}
+        title={t("settings.cleanupOrphansTitle")}
+      />
+    </div>
+  );
+}
+
+/** Section stack for merged Storage & Data pages; owns no standalone page header. */
+export function StorageOverviewSections(): React.ReactElement {
+  return <StorageOverviewView showSectionHeader={false} />;
+}
+
+export function StorageSettings(): React.ReactElement {
+  return <StorageOverviewView showSectionHeader />;
+}

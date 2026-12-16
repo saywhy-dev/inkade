@@ -1,0 +1,157 @@
+import type { DocumentRecord } from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import React from "react";
+import { StyleSheet, View } from "react-native";
+import {
+  MobileEmptyState,
+  NativeGlassCanvasHost,
+} from "../components/native/index.ts";
+import { DocumentCrashDraftBanner } from "./DocumentCrashDraftBanner.tsx";
+import {
+  DocumentFloatingCanvasOverlay,
+  type DocumentDetailController,
+} from "./DocumentDetailChromeOverlay.tsx";
+import { DocumentMetadataStrip, DocumentQuickViewCard } from "./DocumentReaderChrome.tsx";
+import { EditorCanvasWebView } from "./EditorCanvasWebView.tsx";
+
+type DocumentCanvasWebViewComponent = typeof EditorCanvasWebView;
+
+let canvasWebViewForTesting: DocumentCanvasWebViewComponent | null = null;
+
+/**
+ * Test seam: replaces only the WebView transport boundary for the duration of a test file without
+ * global `mock.module` state leaking into sibling test files.
+ */
+export function setDocumentCanvasWebViewForTesting(
+  component: DocumentCanvasWebViewComponent | null,
+): void {
+  canvasWebViewForTesting = component;
+}
+
+export interface DocumentCanvasSurfaceProps {
+  readonly ctrl: DocumentDetailController;
+  readonly document: DocumentRecord;
+  readonly canvasMarginBottom: number;
+  readonly readHiddenBottomClearance: number;
+}
+
+/**
+ * Hosts the native glass overlay container, optional crash-draft recovery strip,
+ * collapsible Read Mode AI Quick View card, and live `EditorCanvasWebView`.
+ */
+export function DocumentCanvasSurface({
+  ctrl,
+  document,
+  canvasMarginBottom,
+  readHiddenBottomClearance,
+}: DocumentCanvasSurfaceProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const showQuickView =
+    ctrl.mode === "read" &&
+    !ctrl.chromeHidden &&
+    !ctrl.findOpen &&
+    ctrl.quickViewScrollVisible &&
+    Boolean(ctrl.quickSummary);
+  const showMetaStrip = ctrl.mode === "read" && !ctrl.chromeHidden && ctrl.metaStripVisible;
+  const metaSpace = ctrl.spaces.find((space) => space.id === document.spaceId) ?? null;
+  const CanvasWebView = canvasWebViewForTesting ?? EditorCanvasWebView;
+
+  return (
+    <NativeGlassCanvasHost
+      style={styles.canvasHost}
+      overlay={<DocumentFloatingCanvasOverlay ctrl={ctrl} />}
+    >
+      {showMetaStrip ? (
+        <DocumentMetadataStrip
+          space={metaSpace}
+          kind={document.kind}
+          tagCount={document.tags.length}
+          onPress={() => ctrl.setActiveSheet({ kind: "relations", tab: "stats" })}
+        />
+      ) : null}
+
+      {ctrl.recoverableDraft ? (
+        <DocumentCrashDraftBanner
+          draft={ctrl.recoverableDraft}
+          onRestore={ctrl.handleRestoreCrashDraft}
+          onDiscard={ctrl.handleDiscardCrashDraft}
+        />
+      ) : null}
+
+      {showQuickView && ctrl.quickSummary ? (
+        <DocumentQuickViewCard
+          summary={ctrl.quickSummary}
+          expanded={ctrl.quickViewExpanded}
+          onToggle={() => ctrl.setQuickViewExpanded((prev) => !prev)}
+        />
+      ) : null}
+
+      <View
+        testID="doc-canvas-wrap"
+        style={[
+          styles.canvasWrap,
+          canvasMarginBottom > 0 ? { marginBottom: canvasMarginBottom } : undefined,
+          readHiddenBottomClearance > 0
+            ? { paddingBottom: readHiddenBottomClearance }
+            : undefined,
+        ]}
+      >
+        {ctrl.canvasError ? (
+          <MobileEmptyState
+            variant="error"
+            title={t("document.loadFailedTitle")}
+            description={ctrl.canvasError}
+            actionLabel={t("mobile.common.retry")}
+            onAction={() => {
+              ctrl.setCanvasError(null);
+              void ctrl.docQuery.refetch();
+            }}
+          />
+        ) : (
+          <CanvasWebView
+            ref={ctrl.canvasRef}
+            testID="doc-editor-canvas-webview"
+            document={document}
+            outlineNodes={ctrl.outlineNodes}
+            comments={ctrl.comments}
+            bindings={ctrl.bindings}
+            mode={ctrl.mode}
+            isDirty={ctrl.isDirty}
+            onReady={ctrl.handleCanvasReady}
+            onSaveMarkdown={ctrl.handleSaveMarkdown}
+            onOutlineBatch={ctrl.handleOutlineBatch}
+            onSelectionState={ctrl.setSelectionState}
+            onTriggerOpen={(trigger) => {
+              ctrl.setActiveSheet({ kind: "trigger", triggerKind: trigger.kind, trigger });
+            }}
+            onTriggerClose={() => {
+              ctrl.setActiveSheet((prev) => (prev?.kind === "trigger" ? null : prev));
+            }}
+            onTocUpdated={({ headings }) => ctrl.setTocHeadings(headings)}
+            onScrollDirection={ctrl.handleScrollDirection}
+            onScrollProgress={ctrl.handleScrollProgress}
+            onDirtyState={({ dirty }) => ctrl.setIsDirty(dirty)}
+            onNavigateWikilink={ctrl.handleNavigateWikilink}
+            onOpenAdeBinding={ctrl.handleOpenAdeBinding}
+            onOpenMarginaliaSheet={({ commentId }) => {
+              ctrl.setActiveSheet({ kind: "relations", tab: "annotations", commentId });
+            }}
+            onDispatchSelection={ctrl.handleDispatchSelection}
+            onReadSelectionChange={ctrl.handleReadSelectionChange}
+            onRequestEditMode={ctrl.handleRequestEditMode}
+            onCopyText={ctrl.handleCopyText}
+            onOpenExternalUrl={ctrl.handleOpenExternalUrl}
+            onFindMatches={ctrl.handleFindMatches}
+            onOpenLibraryView={ctrl.handleOpenLibraryView}
+            onLoadError={ctrl.setCanvasError}
+          />
+        )}
+      </View>
+    </NativeGlassCanvasHost>
+  );
+}
+
+const styles = StyleSheet.create({
+  canvasHost: { flex: 1, position: "relative" },
+  canvasWrap: { flex: 1 },
+});

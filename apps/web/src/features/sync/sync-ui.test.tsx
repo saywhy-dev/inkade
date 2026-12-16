@@ -1,0 +1,1498 @@
+import "../../test-utils/bootstrap-dom.ts";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import type { StorageBucketsResponse } from "@inkade/core";
+import { asDocumentId, asEntityCommentId, asSpaceId, ENTITY_TYPE_MANIFEST_HASH, sha256Hex, SYNC_MAX_PROTOCOL_VERSION } from "@inkade/core";
+import { inkadeQueryKeys } from "@inkade/sdk";
+import type {
+  AutoMergeReviewRecord,
+  DeadLetterRecord,
+  OutboxMutationRecord,
+  SyncDiagnosticEntry,
+  SyncEngineState,
+} from "@inkade/sync-engine";
+import { QueryClient } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act, useState } from "react";
+import { AppShell } from "../../components/AppShell.tsx";
+import { AuthGate } from "../../components/AuthGate.tsx";
+import { setAuthOfflineFallbackActive } from "../../lib/auth-reachability.ts";
+import { resetInkadeClient } from "../../lib/api.ts";
+import { resetPwaUpdateStateForTesting } from "../../lib/pwa-update.ts";
+import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";
+import { clearCachedSessionSnapshot, clearSessionHintCookie } from "../../lib/session-snapshot.ts";
+import { OfflineSyncSettings } from "../../pages/settings/OfflineSyncSettings.tsx";
+import { installWebDomHarness, waitForCondition, type WebDomHarness } from "../../test-utils/dom-harness.ts";
+import { createTestInkadeClient, WEB_TEST_ISO } from "../../test-utils/factories.ts";
+import { createTestQueryClient, renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
+import {
+  AuthSyncBanner,
+  AutoMergeReviewBanner,
+  ConflictResolutionDialog,
+  DomainMigrationBanner,
+  OrphanedHighlightBadge,
+  ProtocolMismatchBanner,
+  PwaUpdatePromptBanner,
+  QuotaDegradedBanner,
+  SafariItpNoticeBanner,
+  SyncStatusPill,
+  useOptionalWebSyncContext,
+  WebSyncProvider,
+} from "./index.ts";
+import { SessionExitGuardDialog } from "./SessionExitGuardDialog.tsx";
+
+async function flushUi(rounds = 6): Promise<void> {
+  for (let i = 0; i < rounds; i += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+}
+
+function setTextareaValue(textarea: HTMLTextAreaElement, value: string): void {
+  const proto = Object.getPrototypeOf(textarea) as HTMLTextAreaElement;
+  const descriptor = Object.getOwnPropertyDescriptor(proto, "value");
+  descriptor?.set?.call(textarea, value);
+  textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  textarea.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+function findButton(
+  root: ParentNode,
+  matcher: (label: string) => boolean,
+): HTMLButtonElement | undefined {
+  return Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find((btn) =>
+    matcher((btn.textContent ?? "").trim()),
+  );
+}
+
+function makeSyncState(overrides: Partial<SyncEngineState> = {}): SyncEngineState {
+  return {
+    phase: "idle",
+    online: true,
+    isLeader: true,
+    namespace: "ns_1234567890abcdef",
+    clientId: "cli_test_01",
+    serverInstanceId: "srv_test_01",
+    syncEpoch: "ep_2026_01",
+    lastSeq: 42,
+    bootstrapComplete: true,
+    pendingCount: 0,
+    inFlightCount: 0,
+    conflictCount: 0,
+    deadLetterCount: 0,
+    pendingBlobCount: 0,
+    mergeReviewCount: 0,
+    lastSyncAt: WEB_TEST_ISO,
+    lastError: null,
+    quotaDegradedLevel: 0,
+    droppedLegacyMutationsCount: 0,
+    protocolMismatchBlocked: false,
+    blockedReason: null,
+    protocolMismatch: null,
+    ...overrides,
+  };
+}
+
+function makeConflictMutation(
+  mutationId: string,
+  docId: string,
+  overrides: Partial<OutboxMutationRecord> = {},
+): OutboxMutationRecord {
+  const localContent = "# Draft Title\n\nLocal offline paragraph edit.";
+  return {
+    mutationId,
+    clientId: "cli_test_01",
+    clientSeq: 7,
+    partitionKey: `doc:${docId}`,
+    dependsOn: [],
+    op: {
+      op: "prose.patch",
+      documentId: asDocumentId(docId),
+      baseVersion: 3,
+      baseContentSha256: sha256Hex("base"),
+      contentMarkdown: localContent,
+      contentSha256: sha256Hex(localContent),
+      referencedAttachmentIds: [],
+    },
+    status: "conflict",
+    retryCount: 0,
+    nextRetryAt: 0,
+    createdAt: WEB_TEST_ISO,
+    updatedAt: WEB_TEST_ISO,
+    conflictDetail: {
+      entityId: asDocumentId(docId),
+      baseVersion: 3,
+      serverVersion: 5,
+      localContentMarkdown: localContent,
+      serverContentMarkdown: "# Server Title\n\nLatest server paragraph edit.",
+      reason: "overlapping_changes",
+      detectedAt: WEB_TEST_ISO,
+    },
+    ...overrides,
+  };
+}
+
+describe("Wave 3C Sync UI Components", () => {
+  let harness: WebDomHarness | null = null;
+  let mounted: RenderedAppHandle | null = null;
+  let prevStorageDesc: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    prevStorageDesc = Object.getOwnPropertyDescriptor(globalThis.navigator, "storage");
+  });
+
+  afterEach(async () => {
+    if (mounted) {
+      await mounted.unmount();
+      mounted = null;
+    }
+    if (prevStorageDesc) {
+      Object.defineProperty(globalThis.navigator, "storage", prevStorageDesc);
+    }
+    sessionConnectivityStore.resetForTests();
+    resetPwaUpdateStateForTesting();
+    clearCachedSessionSnapshot();
+    clearSessionHintCookie();
+    resetInkadeClient();
+    harness?.cleanup();
+    harness = null;
+  });
+
+  it("SyncStatusPill covers quiet idle, offline, pending, conflict, session_expired, token_revoked, quota states and popover callbacks", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+
+    const idleState = makeSyncState();
+    mounted = await renderWithApp(<SyncStatusPill state={idleState} />, { container });
+    await flushUi(3);
+
+    const trigger = () => container.querySelector<HTMLButtonElement>('[data-testid="sync-status-pill"]');
+    expect(trigger()?.getAttribute("data-sync-quiet")).toBe("true");
+    expect(trigger()?.getAttribute("data-sync-tone")).toBe("quiet");
+    expect(trigger()?.getAttribute("data-touch-expand")).toBe("true");
+    expect(trigger()?.textContent).toBe("");
+    expect(trigger()?.className).toContain("opacity-40");
+    expect(trigger()?.querySelector(".bg-success")).toBeNull();
+    expect(trigger()?.querySelector("span.rounded-full")).toBeNull();
+    expect(trigger()?.querySelector("svg")).not.toBeNull();
+
+    await mounted.rerender(
+      <SyncStatusPill state={makeSyncState({ phase: "bootstrapping" })} />,
+    );
+    expect(trigger()?.getAttribute("data-sync-tone")).toBe("syncing");
+    expect(trigger()?.textContent).toContain("Initializing offline library");
+
+    await mounted.rerender(<SyncStatusPill state={makeSyncState({ phase: "syncing" })} />);
+    expect(trigger()?.getAttribute("data-sync-tone")).toBe("syncing");
+    expect(trigger()?.textContent).toContain("Syncing");
+
+    await mounted.rerender(
+      <SyncStatusPill state={makeSyncState({ phase: "offline", online: false, pendingCount: 2 })} />,
+    );
+    expect(trigger()?.getAttribute("data-sync-quiet")).toBe("false");
+    expect(trigger()?.getAttribute("data-sync-tone")).toBe("warning");
+    expect(trigger()?.textContent).toContain("Offline · 2 pending");
+
+    await mounted.rerender(<SyncStatusPill state={makeSyncState({ pendingCount: 4 })} />);
+    expect(trigger()?.getAttribute("data-sync-tone")).toBe("warning");
+    expect(trigger()?.textContent).toContain("4 pending");
+
+    await mounted.rerender(
+      <SyncStatusPill state={makeSyncState({ phase: "paused_session_expired" })} />,
+    );
+    expect(trigger()?.getAttribute("data-sync-tone")).toBe("warning");
+    expect(trigger()?.textContent).toContain("Session expired");
+
+    await mounted.rerender(<SyncStatusPill state={makeSyncState({ phase: "revoked" })} />);
+    expect(trigger()?.getAttribute("data-sync-tone")).toBe("destructive");
+    expect(trigger()?.textContent).toContain("Token revoked");
+
+    await mounted.rerender(
+      <SyncStatusPill state={makeSyncState({ phase: "degraded_quota", quotaDegradedLevel: 2 })} />,
+    );
+    expect(trigger()?.getAttribute("data-sync-tone")).toBe("warning");
+    expect(trigger()?.textContent).toContain("Storage degraded L2");
+
+    let syncClicked = 0;
+    let conflictsClicked = 0;
+    let exportClicked = 0;
+    let settingsClicked = 0;
+
+    await mounted.rerender(
+      <SyncStatusPill
+        onExportEscapeZip={() => {
+          exportClicked += 1;
+        }}
+        onOpenConflicts={() => {
+          conflictsClicked += 1;
+        }}
+        onOpenSyncSettings={() => {
+          settingsClicked += 1;
+        }}
+        onSyncNow={() => {
+          syncClicked += 1;
+        }}
+        state={makeSyncState({
+          pendingCount: 3,
+          conflictCount: 2,
+          deadLetterCount: 1,
+          pendingBlobCount: 1,
+          isLeader: false,
+        })}
+      />,
+    );
+    expect(trigger()?.getAttribute("data-sync-tone")).toBe("destructive");
+    expect(trigger()?.textContent).toContain("2 conflicts");
+
+    await act(async () => {
+      trigger()!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+
+    const popover = document.body.querySelector<HTMLElement>('[data-testid="sync-status-popover"]');
+    expect(popover).not.toBeNull();
+    expect(popover!.textContent).toContain("Follower Tab");
+    expect(popover!.textContent).toContain("Resolve conflicts (2)");
+
+    const buttons = Array.from(popover!.querySelectorAll<HTMLButtonElement>("button"));
+    const syncBtn = buttons.find((b) => b.textContent?.includes("Sync now"));
+    const resolveBtn = buttons.find((b) => b.textContent?.includes("Resolve conflicts"));
+    const exportBtn = buttons.find((b) => b.textContent?.includes("Export escape bundle"));
+    const settingsBtn = buttons.find((b) => b.textContent?.includes("Open Sync Settings"));
+
+    await act(async () => {
+      syncBtn?.click();
+      resolveBtn?.click();
+      exportBtn?.click();
+      settingsBtn?.click();
+      await Promise.resolve();
+    });
+    expect(syncClicked).toBe(1);
+    expect(conflictsClicked).toBe(1);
+    expect(exportClicked).toBe(1);
+    expect(settingsClicked).toBe(1);
+  });
+
+  it("AutoMergeReviewBanner renders persistent merge diff, orphaned highlight warning, rollback/dismiss actions, and OrphanedHighlightBadge", async () => {
+    const reviews: AutoMergeReviewRecord[] = [
+      {
+        id: "rev_merge_1",
+        documentId: asDocumentId("doc_alpha"),
+        baseVersion: 4,
+        mergedVersion: 5,
+        baseContentMarkdown: "# Title\n\nOriginal line\nKeep line\n",
+        mergedContentMarkdown: "# Title\n\nAgent merged line\nKeep line\n",
+        orphanedCommentIds: [asEntityCommentId("cmt_orphan_1"), asEntityCommentId("cmt_orphan_2")],
+        mergedAt: WEB_TEST_ISO,
+        dismissed: false,
+      },
+    ];
+
+    const rolledBack: string[] = [];
+    const dismissed: string[] = [];
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(
+      <div>
+        <AutoMergeReviewBanner
+          onDismiss={(id) => {
+            dismissed.push(id);
+          }}
+          onRollback={(id) => {
+            rolledBack.push(id);
+          }}
+          reviews={reviews}
+        />
+        <OrphanedHighlightBadge />
+      </div>,
+      { container },
+    );
+    await flushUi(3);
+
+    const banner = container.querySelector<HTMLElement>('[data-testid="auto-merge-review-banner"]');
+    expect(banner).not.toBeNull();
+    expect(banner!.textContent).toContain("v4 → v5");
+    expect(banner!.textContent).toContain("2 orphaned highlights");
+    expect(
+      container.querySelector('[data-testid="merge-orphaned-highlights-hint"]'),
+    ).not.toBeNull();
+
+    const orphanBadge = container.querySelector<HTMLElement>('[data-testid="orphaned-highlight-badge"]');
+    expect(orphanBadge).not.toBeNull();
+    expect(orphanBadge!.textContent).toContain("Orphaned");
+    expect(orphanBadge!.getAttribute("title")).toBeTruthy();
+
+    expect(container.querySelector('[data-testid="auto-merge-diff-viewer"]')).toBeNull();
+
+    const viewDiffBtn = Array.from(banner!.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+      b.textContent?.includes("View Diff"),
+    );
+    expect(viewDiffBtn).toBeDefined();
+
+    await act(async () => {
+      viewDiffBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(2);
+
+    const diffViewer = container.querySelector<HTMLElement>('[data-testid="auto-merge-diff-viewer"]');
+    expect(diffViewer).not.toBeNull();
+    expect(diffViewer!.textContent).toContain("-Original line");
+    expect(diffViewer!.textContent).toContain("+Agent merged line");
+
+    const rollbackBtn = Array.from(banner!.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+      b.textContent?.includes("Roll back merge"),
+    );
+    const dismissBtn = Array.from(banner!.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+      b.textContent?.includes("Dismiss"),
+    );
+
+    await act(async () => {
+      rollbackBtn!.click();
+      dismissBtn!.click();
+      await Promise.resolve();
+    });
+    expect(rolledBack).toEqual(["rev_merge_1"]);
+    expect(dismissed).toEqual(["rev_merge_1"]);
+
+    await mounted.rerender(
+      <AutoMergeReviewBanner
+        onDismiss={() => {}}
+        onRollback={() => {}}
+        reviews={[{ ...reviews[0]!, dismissed: true }]}
+      />,
+    );
+    expect(container.querySelector('[data-testid="auto-merge-review-banner"]')).toBeNull();
+  });
+
+  it("ConflictResolutionDialog renders responsive grid and invokes Keep Local, Accept Server, Manual Merge, and Duplicate as New", async () => {
+    const conflicts: OutboxMutationRecord[] = [
+      makeConflictMutation("mut_c_1", "doc_one"),
+      makeConflictMutation("mut_c_2", "doc_two"),
+    ];
+
+    const keepLocalCalls: string[] = [];
+    const acceptServerCalls: string[] = [];
+    const manualMergeCalls: Array<{ readonly id: string; readonly md: string }> = [];
+    const duplicateCalls: string[] = [];
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(
+      <ConflictResolutionDialog
+        conflicts={conflicts}
+        documentIdentities={{
+          mut_c_1: {
+            mutationId: "mut_c_1",
+            entityId: "doc_one",
+            title: "Architecture Notes",
+            kind: "article",
+            spaceId: asSpaceId("spc_architecture"),
+            spaceName: "Architecture",
+            diff: { additions: 1, deletions: 1, changedSections: 1 },
+          },
+          mut_c_2: {
+            mutationId: "mut_c_2",
+            entityId: "doc_two",
+            title: "Second Doc",
+            kind: "article",
+            spaceId: asSpaceId("spc_second"),
+            spaceName: "Second Space",
+            diff: { additions: 2, deletions: 2, changedSections: 1 },
+          },
+        }}
+        onAcceptServer={(id) => {
+          acceptServerCalls.push(id);
+        }}
+        onDuplicateAsNew={(id) => {
+          duplicateCalls.push(id);
+        }}
+        onKeepLocal={(id) => {
+          keepLocalCalls.push(id);
+        }}
+        onManualMerge={(id, md) => {
+          manualMergeCalls.push({ id, md });
+        }}
+        onOpenChange={() => {}}
+        open={true}
+      />,
+      { container },
+    );
+    await flushUi(5);
+
+    const drawer = document.body.querySelector<HTMLElement>('[data-testid="conflict-resolution-dialog"]');
+    expect(drawer).not.toBeNull();
+    expect(drawer!.className).toContain("overflow-x-hidden");
+    expect(drawer!.textContent).toContain("Architecture Notes");
+    expect(drawer!.textContent).toContain("1 / 2");
+    expect(drawer!.textContent).toContain("Save as duplicate");
+    expect(drawer!.textContent).not.toContain("duplicateOf");
+
+    const grid = drawer!.querySelector<HTMLElement>('[data-testid="conflict-comparison-grid"]');
+    expect(grid).not.toBeNull();
+    expect(grid!.className).toContain("grid-cols-1");
+    expect(grid!.className).toContain("md:grid-cols-2");
+    expect(grid!.className).toContain("min-w-0");
+
+    const buttons = () => Array.from(drawer!.querySelectorAll<HTMLButtonElement>("button"));
+    await act(async () => {
+      buttons().find((b) => b.textContent?.includes("Keep local"))?.click();
+      buttons().find((b) => b.textContent?.includes("Accept server"))?.click();
+      buttons().find((b) => b.textContent?.includes("Save as duplicate"))?.click();
+      await Promise.resolve();
+    });
+    expect(keepLocalCalls).toEqual(["mut_c_1"]);
+    expect(acceptServerCalls).toEqual(["mut_c_1"]);
+    expect(duplicateCalls).toEqual(["mut_c_1"]);
+
+    await act(async () => {
+      buttons().find((b) => b.textContent?.includes("Manual merge"))?.click();
+      await Promise.resolve();
+    });
+    await flushUi(2);
+
+    const textarea = drawer!.querySelector<HTMLTextAreaElement>('[data-testid="conflict-manual-textarea"]');
+    expect(textarea).not.toBeNull();
+    expect(textarea!.value).toContain("Local offline paragraph edit.");
+    expect(textarea!.value).toContain("Latest server paragraph edit.");
+
+    await act(async () => {
+      setTextareaValue(textarea!, "# Combined Final Markdown");
+      await Promise.resolve();
+    });
+    await act(async () => {
+      buttons().find((b) => b.textContent?.includes("Save manual merge"))?.click();
+      await Promise.resolve();
+    });
+    expect(manualMergeCalls).toEqual([{ id: "mut_c_1", md: "# Combined Final Markdown" }]);
+
+    // Advance to second conflict item
+    const nextBtn = drawer!.querySelector<HTMLButtonElement>('button[aria-label="Next conflict"]');
+    expect(nextBtn).not.toBeNull();
+    await act(async () => {
+      nextBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(2);
+    expect(drawer!.textContent).toContain("2 / 2");
+    expect(drawer!.textContent).toContain("Second Doc");
+  });
+
+  it("SyncGuardBanners cover SESSION_EXPIRED, TOKEN_REVOKED, PWA update, Safari ITP, Quota L1-L3, Domain Migration & Account Switch 3-way guard", async () => {
+    let reLoginCount = 0;
+    let escapeCount = 0;
+    let pwaUpdateCount = 0;
+    let pwaLaterCount = 0;
+    let itpDismissCount = 0;
+    let migrateCount = 0;
+    let migrateIgnoreCount = 0;
+    let switchSyncCount = 0;
+    let switchExportCount = 0;
+    let switchDiscardCount = 0;
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(
+      <div className="flex flex-col gap-2">
+        <AuthSyncBanner
+          action={{ kind: "session_expired", message: "401 SESSION_EXPIRED" }}
+          onSignInToResume={() => {
+            reLoginCount += 1;
+          }}
+        />
+        <AuthSyncBanner
+          action={{ kind: "token_revoked", message: "401 TOKEN_REVOKED" }}
+          onExportEscapeZip={() => {
+            escapeCount += 1;
+          }}
+        />
+        <PwaUpdatePromptBanner
+          hasPendingOrDirty={true}
+          onDismissLater={() => {
+            pwaLaterCount += 1;
+          }}
+          onUpdateSafely={() => {
+            pwaUpdateCount += 1;
+          }}
+          updateAvailable={true}
+        />
+        <SafariItpNoticeBanner
+          hasPendingOutbox={true}
+          onDismiss={() => {
+            itpDismissCount += 1;
+          }}
+          onExportEscapeZip={() => {
+            escapeCount += 1;
+          }}
+          showSafariItpNotice={true}
+        />
+        <QuotaDegradedBanner quotaDegradedLevel={1} />
+        <QuotaDegradedBanner quotaDegradedLevel={2} />
+        <QuotaDegradedBanner quotaDegradedLevel={3} />
+        <DomainMigrationBanner
+          domainMigration={{
+            migrated: true,
+            previousOrigin: "https://old.inkade.app",
+            nextOrigin: "https://new.inkade.app",
+          }}
+          onIgnore={() => {
+            migrateIgnoreCount += 1;
+          }}
+          onMigrateQueue={() => {
+            migrateCount += 1;
+          }}
+        />
+        <SessionExitGuardDialog
+          backupVerified={false}
+          discardConfirmed={true}
+          onCancel={() => {}}
+          onConfirmDiscard={() => {
+            switchDiscardCount += 1;
+          }}
+          onDiscardConfirmedChange={() => {}}
+          onExportBackup={() => {
+            switchExportCount += 1;
+          }}
+          onOpenChange={() => {}}
+          onSyncAndExit={() => {
+            switchSyncCount += 1;
+          }}
+          open={true}
+          phase="blocked"
+          report={{
+            blocked: true,
+            checkedAt: WEB_TEST_ISO,
+            generation: 1,
+            failedNamespaces: [],
+            fingerprint: "pending:3,dead:1,att:2",
+            namespaces: [],
+            totals: {
+              pending: 3,
+              conflicts: 0,
+              deadLetters: 1,
+              attachments: 2,
+              mergeReviews: 0,
+              blockedDependencies: 0,
+              localDrafts: 0,
+              createQueueItems: 0,
+              inspectionErrors: 0,
+              all: 6,
+            },
+          }}
+        />
+      </div>,
+      { container },
+    );
+    await flushUi(5);
+
+    const expiredBanner = container.querySelector<HTMLElement>('[data-testid="auth-sync-expired-banner"]');
+    const revokedBanner = container.querySelector<HTMLElement>('[data-testid="auth-sync-revoked-banner"]');
+    const pwaBanner = container.querySelector<HTMLElement>('[data-testid="pwa-update-prompt-banner"]');
+    const itpBanner = container.querySelector<HTMLElement>('[data-testid="safari-itp-notice-banner"]');
+    const quotaBanners = container.querySelectorAll<HTMLElement>('[data-testid="quota-degraded-banner"]');
+    expect(quotaBanners.length).toBe(3);
+    expect(quotaBanners[0]?.textContent).toContain("L1");
+    expect(quotaBanners[0]?.textContent).toContain("Attachment caches were trimmed");
+    expect(quotaBanners[1]?.textContent).toContain("L2");
+    expect(quotaBanners[1]?.textContent).toContain("Local search index shards were trimmed");
+    expect(quotaBanners[2]?.textContent).toContain("L3");
+    expect(quotaBanners[2]?.textContent).toContain("never auto-deleted");
+    const domainBanner = container.querySelector<HTMLElement>('[data-testid="domain-migration-banner"]');
+    const switchDialog = document.body.querySelector<HTMLElement>('[data-testid="session-exit-guard-dialog"]');
+
+    expect(expiredBanner?.getAttribute("data-tone")).toBe("warning");
+    expect(revokedBanner?.getAttribute("data-tone")).toBe("danger");
+    expect(pwaBanner?.textContent).toContain("flush the outbox safely");
+    expect(itpBanner?.textContent).toContain("7 days");
+    expect(domainBanner?.textContent).toContain("https://old.inkade.app");
+    expect(domainBanner?.textContent).toContain("https://new.inkade.app");
+    expect(switchDialog?.textContent).toContain("3 queued");
+
+    await act(async () => {
+      expiredBanner?.querySelector<HTMLButtonElement>("button")?.click();
+      revokedBanner?.querySelector<HTMLButtonElement>("button")?.click();
+      Array.from(pwaBanner?.querySelectorAll<HTMLButtonElement>("button") ?? []).forEach((b) =>
+        b.click(),
+      );
+      itpBanner?.querySelector<HTMLButtonElement>('button[aria-label="Dismiss Safari notice"]')?.click();
+      Array.from(domainBanner?.querySelectorAll<HTMLButtonElement>("button") ?? []).forEach((b) =>
+        b.click(),
+      );
+      for (const testId of [
+        "session-exit-guard-sync",
+        "session-exit-guard-export",
+        "session-exit-guard-discard",
+      ]) {
+        switchDialog?.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)?.click();
+      }
+      await Promise.resolve();
+    });
+
+    expect(reLoginCount).toBe(1);
+    expect(escapeCount).toBe(1);
+    expect(pwaUpdateCount).toBe(1);
+    expect(pwaLaterCount).toBe(1);
+    expect(itpDismissCount).toBe(1);
+    expect(migrateCount).toBe(1);
+    expect(migrateIgnoreCount).toBe(1);
+    expect(switchSyncCount).toBe(1);
+    expect(switchExportCount).toBe(1);
+    expect(switchDiscardCount).toBe(1);
+  });
+
+  it("Truthful OfflineSyncSettings renders live state, 50-entry diagnostics, dead-letter actions, replica-only rebuild, and zero inkade-yjs strings", async () => {
+    let persistCalls = 0;
+    Object.defineProperty(globalThis.navigator, "storage", {
+      configurable: true,
+      value: {
+        estimate: () => Promise.resolve({ usage: 1024 * 512, quota: 1024 * 1024 * 100 }),
+        persisted: () => Promise.resolve(false),
+        persist: () => {
+          persistCalls += 1;
+          return Promise.resolve(true);
+        },
+      },
+    });
+
+    const diagnostics: SyncDiagnosticEntry[] = Array.from({ length: 65 }, (_, idx) => ({
+      id: `diag_${idx}`,
+      timestamp: WEB_TEST_ISO,
+      level: idx % 2 === 0 ? "info" : "warn",
+      phase: "push",
+      message: `Sync event entry #${idx + 1}`,
+    }));
+
+    const deadLetters: DeadLetterRecord[] = [
+      {
+        mutationId: "mut_dead_1",
+        clientId: "cli_test_01",
+        clientSeq: 9,
+        partitionKey: "doc:doc_bad",
+        dependsOn: [],
+        op: {
+          op: "object.patch",
+          entityType: "document",
+          entityId: asDocumentId("doc_bad"),
+          patch: { title: "Updated" },
+        },
+        errorCode: "FORBIDDEN",
+        errorMessage: "Space access denied",
+        failedAt: WEB_TEST_ISO,
+        retryable: false,
+      },
+    ];
+
+    const retried: string[] = [];
+    const discarded: string[] = [];
+    let rebuiltReplica = 0;
+    let verifiedReplica = 0;
+    let syncedNow = 0;
+    let exportedEscape = 0;
+
+    const buckets: StorageBucketsResponse = {
+      articleCount: 4,
+      outlineCount: 2,
+      clipCount: 1,
+      totalDocumentCount: 7,
+      trashedDocumentCount: 0,
+      indexedCount: 7,
+      attachmentCount: 2,
+      attachmentBytes: 2048,
+      contentBytes: 4096,
+      totalUsedBytes: 6144,
+      quotaLimitBytes: 1024 * 1024,
+      usedRatio: 6144 / (1024 * 1024),
+      remainingPercent: 99.4,
+      buckets: [
+        { key: "articles", count: 4, bytes: 2560 },
+        { key: "outlines", count: 2, bytes: 1024 },
+        { key: "clips", count: 1, bytes: 512 },
+        { key: "attachments", count: 2, bytes: 2048 },
+      ],
+    };
+
+    const client = createTestInkadeClient((input) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/workspace/storage-buckets")) {
+        return Promise.resolve(
+          new Response(JSON.stringify(buckets), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    });
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(
+      <OfflineSyncSettings
+        syncProps={{
+          state: makeSyncState({
+            namespace: "ns_truthful_99",
+            syncEpoch: "ep_99",
+            lastSeq: 128,
+            pendingCount: 2,
+            deadLetterCount: 1,
+          }),
+          deadLetters,
+          diagnostics,
+          onSyncNow: () => {
+            syncedNow += 1;
+          },
+          onVerifyAndRepair: () => {
+            verifiedReplica += 1;
+          },
+          onExportEscapeZip: () => {
+            exportedEscape += 1;
+          },
+          onRetryDeadLetter: (id) => {
+            retried.push(id);
+          },
+          onDiscardDeadLetter: (id) => {
+            discarded.push(id);
+          },
+          onRebuildReplicaOnly: () => {
+            rebuiltReplica += 1;
+          },
+        }}
+      />,
+      { container, client },
+    );
+    await flushUi(8);
+
+    expect(container.textContent).not.toContain("inkade-yjs:");
+    expect(container.textContent).not.toContain("Yjs");
+    expect(container.querySelector('[data-testid="sync-engine-namespace"]')?.textContent).toBe(
+      "ns_truthful_99",
+    );
+    expect(container.querySelector('[data-testid="sync-engine-seq"]')?.textContent).toContain(
+      "ep_99 · seq #128",
+    );
+
+    const logPre = container.querySelector<HTMLElement>('[data-testid="sync-diagnostics-log"]');
+    expect(logPre).not.toBeNull();
+    const logLines = (logPre!.textContent ?? "").split("\n").filter(Boolean);
+    expect(logLines.length).toBe(50);
+    expect(logPre!.textContent).toContain("Sync event entry #65");
+    expect(logPre!.textContent).not.toContain("Sync event entry #10\n");
+
+    const allButtons = Array.from(container.querySelectorAll<HTMLButtonElement>("button"));
+    await act(async () => {
+      allButtons.find((b) => b.textContent?.includes("Request persistence"))?.click();
+      allButtons.find((b) => b.textContent?.includes("Sync now"))?.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+
+    // Secondary sync actions live inside the unified row overflow menu (`More actions`).
+    const moreActionsBtn = container.querySelector<HTMLButtonElement>('button[aria-label="More actions"]');
+    expect(moreActionsBtn).not.toBeNull();
+    await act(async () => {
+      moreActionsBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    const verifyMenuItem = Array.from(
+      document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ).find((item) => item.textContent?.includes("Verify & repair replica"));
+    expect(verifyMenuItem).toBeDefined();
+    await act(async () => {
+      verifyMenuItem!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+
+    await act(async () => {
+      moreActionsBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    const exportMenuItem = Array.from(
+      document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ).find((item) => item.textContent?.includes("Export escape bundle"));
+    expect(exportMenuItem).toBeDefined();
+    await act(async () => {
+      exportMenuItem!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+
+    expect(persistCalls).toBe(1);
+    expect(syncedNow).toBe(1);
+    expect(verifiedReplica).toBe(1);
+    expect(exportedEscape).toBe(1);
+
+    // When dead letters exist, the warning group surfaces them immediately with Retry / Discard actions.
+    const retryBtn = findButton(container, (label) => label === "Retry");
+    const discardBtn = findButton(container, (label) => label === "Discard");
+    expect(retryBtn).toBeDefined();
+    expect(discardBtn).toBeDefined();
+    await act(async () => {
+      retryBtn!.click();
+      discardBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+
+    expect(retried).toEqual(["mut_dead_1"]);
+    // Discard now routes through ConfirmActionDialog instead of deleting on a single click.
+    expect(discarded).toEqual([]);
+    const discardDialog = document.body.querySelector<HTMLElement>(
+      '[data-testid="sync-dead-letter-discard-confirm"]',
+    );
+    expect(discardDialog).not.toBeNull();
+    const confirmDiscardBtn = findButton(discardDialog!, (label) => label === "Discard");
+    expect(confirmDiscardBtn).toBeDefined();
+    await act(async () => {
+      confirmDiscardBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    expect(discarded).toEqual(["mut_dead_1"]);
+
+    // Replica rebuild is a standard ConfirmActionDialog now; no hold-to-confirm control remains.
+    expect(container.querySelector('button[data-slot="hold-confirm-button"]')).toBeNull();
+    const rebuildBtn = findButton(container, (label) => label.includes("Rebuild replica now"));
+    expect(rebuildBtn).toBeDefined();
+    await act(async () => {
+      rebuildBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(6);
+
+    const rebuildDialog = document.body.querySelector<HTMLElement>(
+      '[data-testid="sync-rebuild-confirm"]',
+    );
+    expect(rebuildDialog).not.toBeNull();
+    expect(rebuildDialog!.textContent).toContain("Rebuild offline replica?");
+    const confirmRebuildBtn = findButton(rebuildDialog!, (label) =>
+      label.includes("Rebuild replica"),
+    );
+    expect(confirmRebuildBtn).toBeDefined();
+    await act(async () => {
+      confirmRebuildBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(8);
+
+    expect(rebuiltReplica).toBe(1);
+    expect(logPre!.tabIndex).toBe(0);
+  });
+
+  it("SyncStatusPill never reports quiet Synced when lastError is non-null, and OfflineSyncSettings reports verify errors honestly", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const client = createTestInkadeClient((input) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/workspace/storage-buckets")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ summary: { totalBytes: 0, totalObjects: 0 }, buckets: [] }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
+    });
+
+    mounted = await renderWithApp(
+      <div className="space-y-4">
+        <SyncStatusPill state={makeSyncState({ phase: "idle", online: true, lastError: "429 Rate limited" })} />
+        <OfflineSyncSettings
+          syncProps={{
+            state: makeSyncState({ namespace: "ns_honest", lastError: null }),
+            deadLetters: [],
+            diagnostics: [],
+            onVerifyAndRepair: () => Promise.reject(new Error("429 cooldown active")),
+          }}
+        />
+      </div>,
+      { container, client },
+    );
+    await flushUi(6);
+
+    const pill = container.querySelector<HTMLElement>('[data-testid="sync-status-pill"]');
+    expect(pill?.dataset.syncQuiet).toBe("false");
+    expect(pill?.dataset.syncTone).toBe("warning");
+    expect(pill?.textContent).not.toContain("Synced");
+    expect(pill?.textContent).not.toContain("已同步");
+
+    const moreActionsBtn = container.querySelector<HTMLButtonElement>('button[aria-label="More actions"]');
+    expect(moreActionsBtn).not.toBeNull();
+    await act(async () => {
+      moreActionsBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    const verifyBtn = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
+      (item) => item.textContent?.includes("Verify & repair replica"),
+    );
+    expect(verifyBtn).toBeDefined();
+    await act(async () => {
+      verifyBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+
+    // Must NOT display the green verified status banner when verification rejected.
+    expect(container.querySelector('[role="status"]')?.textContent ?? "").not.toContain(
+      "Offline replica verification completed",
+    );
+  });
+
+  it("WebSyncProvider mounts with referentially stable snapshots without React #185 update loops", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const client = createTestInkadeClient();
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    let snapshotRefsMatch = false;
+    let engineStateRefsMatch = false;
+    let renderCount = 0;
+
+    function Probe() {
+      const ctx = useOptionalWebSyncContext();
+      renderCount += 1;
+      if (ctx) {
+        const s1 = ctx.runtime.getSnapshot();
+        const s2 = ctx.runtime.getSnapshot();
+        snapshotRefsMatch = Object.is(s1, s2);
+        const e1 = ctx.runtime.engine.getState();
+        const e2 = ctx.runtime.engine.getState();
+        engineStateRefsMatch = Object.is(e1, e2);
+      }
+      return (
+        <div data-testid="web-sync-probe">
+          {ctx?.snapshot.syncState.phase ?? "missing"}
+        </div>
+      );
+    }
+
+    mounted = await renderWithApp(
+      <WebSyncProvider client={client} queryClient={queryClient}>
+        <Probe />
+      </WebSyncProvider>,
+      { container, client },
+    );
+    await flushUi(6);
+
+    expect(snapshotRefsMatch).toBe(true);
+    expect(engineStateRefsMatch).toBe(true);
+    expect(renderCount).toBeLessThan(10);
+    expect(container.querySelector('[data-testid="web-sync-probe"]')?.textContent).toBeTruthy();
+  });
+
+  it("WebSyncProvider bridges BOTH session_expired and token_revoked into sessionConnectivityStore without invalidating whoami on session_expired", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+
+    let whoamiCalls = 0;
+    let syncAuthFailure: "none" | "session_expired" | "token_revoked" = "session_expired";
+
+    const client = createTestInkadeClient((input) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/whoami")) {
+        whoamiCalls += 1;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              workspaceId: "ws_default",
+              principalKind: "user",
+              tokenId: null,
+              tokenName: "",
+              userId: "usr_sync_1",
+              scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+              visibleSpaces: [],
+              effectiveSummary: { permission: "write", allowedSpaceIds: "*", includeDescendants: true, tagAllowlist: null, allowedEntityTypes: null, denyHardDelete: false },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      if (url.includes("/api/v1/sync/") && syncAuthFailure !== "none") {
+        const code = syncAuthFailure === "token_revoked" ? "TOKEN_REVOKED" : "SESSION_EXPIRED";
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: { code, message: `${code} from sync` } }), {
+            status: 401,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } }),
+      );
+    });
+
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(inkadeQueryKeys.whoami(), {
+      workspaceId: "ws_default",
+      principalKind: "user",
+      tokenId: null,
+      tokenName: "",
+      userId: "usr_sync_1",
+      scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+      visibleSpaces: [],
+      effectiveSummary: { permission: "write", allowedSpaceIds: "*", includeDescendants: true, tagAllowlist: null, allowedEntityTypes: null, denyHardDelete: false },
+    });
+    const whoamiQuery = queryClient.getQueryCache().find({ queryKey: inkadeQueryKeys.whoami() });
+    expect(whoamiQuery).toBeDefined();
+
+    let capturedCtx: ReturnType<typeof useOptionalWebSyncContext> = null;
+    function Probe() {
+      capturedCtx = useOptionalWebSyncContext();
+      return <div data-testid="sync-bridge-probe">{capturedCtx?.snapshot.syncState.phase ?? "none"}</div>;
+    }
+
+    mounted = await renderWithApp(
+      <WebSyncProvider client={client} queryClient={queryClient}>
+        <Probe />
+      </WebSyncProvider>,
+      { container, client, queryClient },
+    );
+
+    await waitForCondition(
+      () => sessionConnectivityStore.getState().syncAuthAction?.kind === "session_expired",
+      { label: "session_expired synced into sessionConnectivityStore" },
+    );
+    expect(sessionConnectivityStore.getState().phase).toBe("auth_expired");
+    expect(whoamiQuery!.state.isInvalidated).toBe(false);
+    expect(whoamiCalls).toBe(0);
+
+    // Recover sync, then verify token_revoked DOES propagate AND invalidates whoami
+    syncAuthFailure = "none";
+    await act(async () => {
+      await capturedCtx!.runtime.resumeAfterRelogin();
+    });
+    await waitForCondition(() => sessionConnectivityStore.getState().syncAuthAction === null, {
+      label: "syncAuthAction cleared after resumeAfterRelogin",
+    });
+
+    syncAuthFailure = "token_revoked";
+    await act(async () => {
+      await capturedCtx!.triggerSyncNow().catch(() => undefined);
+    });
+    await waitForCondition(
+      () => sessionConnectivityStore.getState().syncAuthAction?.kind === "token_revoked",
+      { label: "token_revoked synced into sessionConnectivityStore" },
+    );
+    expect(sessionConnectivityStore.getState().phase).toBe("auth_revoked");
+    expect(whoamiQuery!.state.isInvalidated).toBe(true);
+  });
+
+  it("Triple-Banner Prevention Regression: simultaneous authOfflineFallback + realtimeState=fatal + session_expired renders ONLY ONE auth_expired banner and supports in-place relogin", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const origScrollTo = Object.getOwnPropertyDescriptor(globalThis, "scrollTo");
+    Object.defineProperty(globalThis, "scrollTo", { configurable: true, writable: true, value: () => {} });
+    window.scrollTo = () => {};
+
+    let sessionExpired = false;
+    let sseMode: "open" | "fatal" = "fatal";
+    let sseOpenCount = 0;
+    let signInCalls = 0;
+    let whoamiCallsAfterRelogin = 0;
+    let reloginCompleted = false;
+
+    const whoamiPayload = {
+      workspaceId: "ws_default",
+      principalKind: "user",
+      tokenId: null,
+      tokenName: "",
+      userId: "usr_triple_1",
+      scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+      visibleSpaces: [],
+      effectiveSummary: { permission: "write", allowedSpaceIds: "*", includeDescendants: true, tagAllowlist: null, allowedEntityTypes: null, denyHardDelete: false },
+    };
+
+    const client = createTestInkadeClient((input) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/bootstrap")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ initialized: true, authMode: "better-auth", allowSignup: false }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (url.includes("/api/auth/sign-in/email")) {
+        signInCalls += 1;
+        sessionExpired = false;
+        sseMode = "open";
+        reloginCompleted = true;
+        return Promise.resolve(
+          new Response(JSON.stringify({ user: { id: "usr_triple_1" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (url.includes("/api/v1/whoami")) {
+        if (reloginCompleted) whoamiCallsAfterRelogin += 1;
+        if (sessionExpired) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ error: { code: "SESSION_EXPIRED", message: "Expired" } }), {
+              status: 401,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify(whoamiPayload), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (url.includes("/api/v1/events")) {
+        sseOpenCount += 1;
+        if (sseMode === "fatal") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ error: { code: "FORBIDDEN", message: "SSE fatal" } }), {
+              status: 403,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        return Promise.resolve(
+          new Response(new ReadableStream(), {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+          }),
+        );
+      }
+      if (url.includes("/api/v1/sync/")) {
+        if (sessionExpired) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ error: { code: "SESSION_EXPIRED", message: "Sync 401" } }), {
+              status: 401,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        if (url.includes("/api/v1/sync/pull")) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+                workspaceSchemaVersion: 1,
+                entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+                serverInstanceId: "srv_triple_1",
+                syncEpoch: "ep_1",
+                serverCurrentSeq: 1,
+                scopeHash: "scope_1",
+                entries: [],
+                hasMore: false,
+                nextCursor: null,
+                appliedSeq: 1,
+              }),
+              { status: 200, headers: { "content-type": "application/json" } },
+            ),
+          );
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+              entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+              syncEpoch: "ep_1",
+              serverCurrentSeq: 1,
+              results: [],
+            }),
+            {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            },
+          ),
+        );
+      }
+      if (url.includes("/api/v1/spaces")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ spaces: [] }), { status: 200, headers: { "content-type": "application/json" } }),
+        );
+      }
+      if (url.includes("/api/v1/saved-views")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ savedViews: [] }), { status: 200, headers: { "content-type": "application/json" } }),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } }),
+      );
+    });
+
+    const queryClient = createTestQueryClient();
+    let capturedSyncCtx: ReturnType<typeof useOptionalWebSyncContext> = null;
+
+    function DraftDocumentPage() {
+      const [draft, setDraft] = useState("Keep my unsaved draft!");
+      capturedSyncCtx = useOptionalWebSyncContext();
+      return (
+        <div data-testid="doc-editor-page">
+          <input
+            aria-label="Draft content"
+            data-testid="unsaved-draft-input"
+            onChange={(e) => setDraft(e.target.value)}
+            value={draft}
+          />
+        </div>
+      );
+    }
+
+    const rootRoute = createRootRoute({
+      component: () => (
+        <AuthGate>
+          <WebSyncProvider client={client} queryClient={queryClient}>
+            <AppShell />
+          </WebSyncProvider>
+        </AuthGate>
+      ),
+    });
+    const docRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/docs/$docId",
+      component: DraftDocumentPage,
+    });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([docRoute]),
+      history: createMemoryHistory({ initialEntries: ["/docs/doc_unsaved"] }),
+    });
+
+    try {
+      mounted = await renderWithApp(<RouterProvider router={router} />, {
+        container,
+        client,
+        queryClient,
+      });
+
+      await waitForCondition(
+        () =>
+          container.querySelector('[data-testid="doc-editor-page"]') !== null &&
+          capturedSyncCtx !== null &&
+          sessionConnectivityStore.getState().realtimeState === "fatal",
+        { label: "shell mounted on /docs/doc_unsaved with SSE fatal" },
+      );
+
+      // Enqueue a local outbox mutation so we prove 100% outbox preservation across relogin
+      await act(async () => {
+        await capturedSyncCtx!.runtime.outboxStore.enqueue({
+          mutationId: "mut_keep_1",
+          clientId: "cli_1",
+          clientSeq: 1,
+          partitionKey: "doc:doc_unsaved",
+          dependsOn: [],
+          op: {
+            op: "object.patch",
+            entityType: "document",
+            entityId: asDocumentId("doc_unsaved"),
+            patch: { title: "Unsaved Local Title" },
+          },
+          status: "pending",
+          retryCount: 0,
+          nextRetryAt: 0,
+          createdAt: WEB_TEST_ISO,
+          updatedAt: WEB_TEST_ISO,
+        });
+      });
+
+      // Trigger all 3 failure signals simultaneously:
+      // 1) realtimeState = "fatal" (already fatal from SSE)
+      // 2) SyncEngine 401 SESSION_EXPIRED -> syncAuthAction = { kind: "session_expired" }
+      // 3) authOfflineFallback = true
+      sessionExpired = true;
+      await act(async () => {
+        await capturedSyncCtx!.triggerSyncNow().catch(() => undefined);
+      });
+      act(() => {
+        setAuthOfflineFallbackActive(true);
+      });
+
+      await waitForCondition(
+        () => {
+          const state = sessionConnectivityStore.getState();
+          return (
+            state.authOfflineFallback &&
+            state.syncAuthAction?.kind === "session_expired" &&
+            container.querySelectorAll('[data-testid="global-status-banner"]').length === 1
+          );
+        },
+        { label: "all 3 simultaneous failure signals active and collapsed to 1 global banner" },
+      );
+
+      // Assert Budget = 1: EXACTLY ONE banner, kind="auth_expired", zero legacy stacked banners
+      const banners = container.querySelectorAll('[data-testid="global-status-banner"]');
+      expect(banners.length).toBe(1);
+      expect(banners[0]?.getAttribute("data-banner-kind")).toBe("auth_expired");
+      expect(container.querySelector('[data-testid="auth-offline-banner"]')).toBeNull();
+      expect(container.querySelector('[data-testid="auth-sync-expired-banner"]')).toBeNull();
+
+      // Current route & unsaved draft & outbox stay 100% preserved
+      expect(router.state.location.pathname).toBe("/docs/doc_unsaved");
+      const draftInput = container.querySelector<HTMLInputElement>('[data-testid="unsaved-draft-input"]');
+      expect(draftInput?.value).toBe("Keep my unsaved draft!");
+      expect((await capturedSyncCtx!.runtime.outboxStore.listMutations({ status: "pending" })).length).toBe(1);
+
+      const sseCountBeforeRelogin = sseOpenCount;
+
+      // Click relogin action -> opens reauth-modal-dialog IN PLACE
+      const reloginBtn = Array.from(banners[0]!.querySelectorAll<HTMLButtonElement>("button")).find(
+        (b) => b.textContent?.includes("Sign in & resume"),
+      );
+      expect(reloginBtn).toBeDefined();
+      await act(async () => {
+        reloginBtn!.click();
+        await Promise.resolve();
+      });
+
+      const modal = await waitForCondition(
+        () => document.body.querySelector<HTMLElement>('[data-testid="reauth-modal-dialog"]'),
+        { label: "reauth-modal-dialog opened in place" },
+      );
+      const emailInput = await waitForCondition(
+        () => modal.querySelector<HTMLInputElement>('input[type="email"]'),
+        { label: "compact SignInView email input rendered inside reauth modal" },
+      );
+      const passwordInput = modal.querySelector<HTMLInputElement>('input[type="password"]')!;
+
+      await act(async () => {
+        const win = emailInput.ownerDocument.defaultView ?? window;
+        const descriptor = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value");
+        descriptor?.set?.call(emailInput, "alice@inkade.test");
+        emailInput.dispatchEvent(new win.Event("input", { bubbles: true }));
+        emailInput.dispatchEvent(new win.Event("change", { bubbles: true }));
+        descriptor?.set?.call(passwordInput, "correct-horse-battery-staple");
+        passwordInput.dispatchEvent(new win.Event("input", { bubbles: true }));
+        passwordInput.dispatchEvent(new win.Event("change", { bubbles: true }));
+        await Promise.resolve();
+      });
+
+      const submitBtn = modal.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      await act(async () => {
+        submitBtn.click();
+        await Promise.resolve();
+      });
+
+      await waitForCondition(
+        () =>
+          document.body.querySelector('[data-testid="reauth-modal-dialog"]') === null &&
+          container.querySelectorAll('[data-testid="global-status-banner"]').length === 0 &&
+          sessionConnectivityStore.getState().phase === "online",
+        { label: "in-place relogin succeeded, closed modal, cleared banner, and restored online phase" },
+      );
+
+      expect(signInCalls).toBe(1);
+      expect(whoamiCallsAfterRelogin).toBeGreaterThanOrEqual(1);
+      expect(sseOpenCount).toBeGreaterThan(sseCountBeforeRelogin);
+      expect(router.state.location.pathname).toBe("/docs/doc_unsaved");
+      expect(
+        container.querySelector<HTMLInputElement>('[data-testid="unsaved-draft-input"]')?.value,
+      ).toBe("Keep my unsaved draft!");
+      // Outbox was preserved through 401 and resumed cleanly after relogin
+      expect(capturedSyncCtx!.snapshot.authAction).toBeNull();
+    } finally {
+      if (origScrollTo) Object.defineProperty(globalThis, "scrollTo", origScrollTo);
+      else delete (globalThis as Record<string, unknown>).scrollTo;
+    }
+  });
+
+  it("D5 Fail-Closed Guard: surfaces protocolMismatchBlocked without quiet idle or legacy auto-drop and wires escape/recheck/confirmDiscard", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    let escaped = 0;
+    let rechecked = 0;
+    let confirmedDiscard = 0;
+
+    mounted = await renderWithApp(
+      <div className="flex flex-col gap-3">
+        <SyncStatusPill
+          onExportEscapeZip={() => {
+            escaped += 1;
+          }}
+          onSyncNow={() => undefined}
+          state={makeSyncState({
+            phase: "idle",
+            online: true,
+            pendingCount: 0,
+            protocolMismatchBlocked: true,
+            blockedReason: "legacy_outbox_mutations",
+            droppedLegacyMutationsCount: 0,
+          })}
+        />
+        <ProtocolMismatchBanner
+          blocked
+          blockedReason="legacy_outbox_mutations"
+          onConfirmDiscardAndReset={() => {
+            confirmedDiscard += 1;
+          }}
+          onExportEscapeZip={() => {
+            escaped += 1;
+          }}
+          onRecheck={() => {
+            rechecked += 1;
+          }}
+        />
+      </div>,
+      { container },
+    );
+    await flushUi(3);
+
+    const trigger = container.querySelector<HTMLButtonElement>('[data-testid="sync-status-pill"]');
+    expect(trigger?.getAttribute("data-sync-quiet")).toBe("false");
+    expect(trigger?.getAttribute("data-sync-tone")).toBe("destructive");
+
+    const mismatchBanner = container.querySelector('[data-testid="sync-protocol-mismatch-banner"]');
+    expect(mismatchBanner).not.toBeNull();
+    expect(mismatchBanner?.textContent).toContain("legacy_outbox_mutations");
+    expect(mismatchBanner?.textContent).toContain("Sync protocol version mismatch");
+    expect(mismatchBanner?.textContent).toContain("Pending local changes are preserved intact");
+    expect(container.querySelector('[data-testid="sync-dropped-legacy-banner"]')).toBeNull();
+
+    await act(async () => {
+      trigger?.click();
+      await Promise.resolve();
+    });
+    await flushUi(3);
+
+    const popover = document.body.querySelector<HTMLElement>('[data-testid="sync-status-popover"]');
+    expect(popover).not.toBeNull();
+    const syncNowBtn = Array.from(popover!.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+      b.textContent?.includes("Sync now"),
+    );
+    expect(syncNowBtn?.disabled).toBe(true);
+    const pillExportBtn = Array.from(popover!.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+      b.textContent?.includes("Export escape bundle"),
+    );
+    expect(pillExportBtn).toBeDefined();
+
+    await act(async () => {
+      findButton(mismatchBanner!, (label) => label.includes("Export escape bundle"))?.click();
+      findButton(mismatchBanner!, (label) => label.includes("Re-check protocol compatibility"))?.click();
+      findButton(mismatchBanner!, (label) => label.includes("Rebuild replica"))?.click();
+      await Promise.resolve();
+    });
+    expect(escaped).toBe(1);
+    expect(rechecked).toBe(1);
+    expect(confirmedDiscard).toBe(1);
+  });
+});

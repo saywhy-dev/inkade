@@ -1,0 +1,18 @@
+/*
+ * Control UI — Optional static bundle of all 9 non-default skins.
+ *
+ * Web / Desktop load non-default skins lazily via `loadControlUiSkinCss()` in
+ * `./skin-loader.ts` so initial CSS only carries the core recipe closure and
+ * default `inkade` skin. Build targets that cannot inject dynamic CSS chunks
+ * (such as MV3 extension pages) may opt in with:
+ *   @import "@inkade/ui/control-ui/all-skins.css";
+ */
+@import "../vendor/skins/minimal/skin.css";
+@import "../vendor/skins/modern-apple/skin.css";
+@import "../vendor/skins/linear/skin.css";
+@import "../vendor/skins/sketch/skin.css";
+@import "../vendor/skins/cuicui/skin.css";
+@import "../vendor/skins/mastra/skin.css";
+@import "../vendor/skins/rig/skin.css";
+@import "../vendor/skins/xp/skin.css";
+@import "../vendor/skins/windows-98/skin.css";

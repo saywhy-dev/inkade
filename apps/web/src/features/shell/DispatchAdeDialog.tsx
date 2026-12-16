@@ -1,0 +1,342 @@
+import { zodResolver } from "@hookform/resolvers/zod";
+import {
+  DEFAULT_HOST_KIND,
+  type AdeKind,
+  type AdeThreadBinding,
+  type SelectionAnchor,
+} from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { inkadeInvalidations } from "@inkade/sdk";
+import {
+  useInkadeDocuments,
+  useInkadeMutation,
+  useInkadeSpaces,
+  useInkadeWhoami,
+} from "@inkade/sdk/react";
+import { useWorkspaceThreadBindings } from "../../lib/useWorkspaceThreadBindings.ts";
+import {
+  Button,
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+  Input,
+} from "@inkade/ui";
+import { ExternalLinkIcon } from "@inkade/ui/icons";
+import type React from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
+import { useCopyToClipboard, useDebounceCallback } from "usehooks-ts";
+import {
+  AgentComposerPanel,
+  type AgentComposerSubmitPayload,
+} from "../agents/AgentComposerPanel.tsx";
+import {
+  buildDispatchAdeSchema,
+  buildDispatchComposerDocuments,
+  buildDispatchInitialMentionedDocs,
+  buildTargetDispatchPrompt,
+  resolveDispatchTargetScopeKeys,
+  upsertDispatchBinding,
+  type DispatchAdeFormValues,
+} from "./dispatch-ade/dispatch-ade-helpers.ts";
+import { DispatchAdePromptPreview } from "./dispatch-ade/DispatchAdePromptPreview.tsx";
+import {
+  copyTextWithHostFallback,
+  openExternalUrlWithHostFallback,
+  resolveThreadDispatchDefaultTitle,
+} from "./embed-host-bridge.ts";
+import { inkadeNotifier } from "./notifier.ts";
+import type { DispatchThreadTarget } from "./workspace-shell-store.ts";
+
+export type DispatchAdeTarget = DispatchThreadTarget;
+
+export interface DispatchAdeDialogProps {
+  readonly target: DispatchAdeTarget | null;
+  readonly onClose: () => void;
+  readonly onDispatched?: ((binding: AdeThreadBinding) => void) | undefined;
+}
+
+function useDispatchAdeContext(target: DispatchAdeTarget | null) {
+  const enabled = Boolean(target);
+  const bindingsQuery = useWorkspaceThreadBindings({}, { enabled });
+  const docsQuery = useInkadeDocuments({ limit: 150 }, { enabled });
+  const spacesQuery = useInkadeSpaces({ enabled });
+  const whoamiQuery = useInkadeWhoami({ enabled });
+
+  const knownHosts = useMemo(() => {
+    const hosts: string[] = [];
+    for (const binding of bindingsQuery.data ?? []) {
+      if (binding.adeKind && !hosts.includes(binding.adeKind)) hosts.push(binding.adeKind);
+    }
+    return hosts;
+  }, [bindingsQuery.data]);
+
+  const composerDocuments = useMemo(
+    () => buildDispatchComposerDocuments(docsQuery.data, target),
+    [docsQuery.data, target],
+  );
+  const initialMentionedDocs = useMemo(
+    () => buildDispatchInitialMentionedDocs(composerDocuments, target),
+    [composerDocuments, target],
+  );
+  const docsById = useMemo(
+    () => new Map(composerDocuments.map((doc) => [doc.id, doc])),
+    [composerDocuments],
+  );
+
+  return {
+    knownHosts,
+    composerDocuments,
+    initialMentionedDocs,
+    docsById,
+    spaces: spacesQuery.data ?? [],
+    scopeSummary: whoamiQuery.data?.effectiveSummary ?? null,
+  };
+}
+
+interface DispatchAdeFormBodyProps {
+  readonly form: ReturnType<typeof useForm<DispatchAdeFormValues>>;
+  readonly target: DispatchAdeTarget | null;
+  readonly ctx: ReturnType<typeof useDispatchAdeContext>;
+  readonly adeKind: AdeKind;
+  readonly onAdeKindChange: (kind: AdeKind) => void;
+  readonly onSubmit: (payload: AgentComposerSubmitPayload) => Promise<void>;
+  readonly submitting: boolean;
+  readonly badgeLabel: string;
+  readonly promptPreview: string;
+  readonly copied: boolean;
+  readonly onCopyPrompt: () => void;
+}
+
+function DispatchAdeFormBody({
+  form,
+  target,
+  ctx,
+  adeKind,
+  onAdeKindChange,
+  onSubmit,
+  submitting,
+  badgeLabel,
+  promptPreview,
+  copied,
+  onCopyPrompt,
+}: DispatchAdeFormBodyProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+
+  return (
+    <Form {...form}>
+      <DialogPanel className="flex flex-col gap-4">
+        <FormField
+          control={form.control}
+          name="title"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{t("dialogs.threadTitleLabel")}</FormLabel>
+              <FormControl>
+                <Input {...field} placeholder={t("dialogs.threadTitlePlaceholder")} />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <AgentComposerPanel
+          availableHosts={ctx.knownHosts}
+          documents={ctx.composerDocuments}
+          initialMentionedDocs={ctx.initialMentionedDocs}
+          key={target ? `${target.target.entityType}:${target.target.entityId}:${target.nodeId ?? "entity"}` : "empty"}
+          onAdeKindChange={onAdeKindChange}
+          onSubmit={onSubmit}
+          scopeSummary={ctx.scopeSummary}
+          selectedAdeKind={adeKind}
+          spaces={ctx.spaces}
+          submitting={submitting}
+        />
+
+        <FormField
+          control={form.control}
+          name="deepLink"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{t("dialogs.deepLinkLabel")}</FormLabel>
+              <FormControl>
+                <Input {...field} placeholder={t("dialogs.deepLinkPlaceholder")} />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <DispatchAdePromptPreview
+          badgeLabel={badgeLabel}
+          copied={copied}
+          onCopyPrompt={onCopyPrompt}
+          promptPreview={promptPreview}
+        />
+      </DialogPanel>
+    </Form>
+  );
+}
+
+function useDispatchAdeMutation(args: {
+  readonly target: DispatchAdeTarget | null;
+  readonly getFormValues: () => DispatchAdeFormValues;
+  readonly docsById: ReturnType<typeof useDispatchAdeContext>["docsById"];
+  readonly copyTextSafe: (text: string) => Promise<boolean>;
+  readonly onDispatched?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onClose: () => void;
+}) {
+  const { t } = useInkadeTranslation();
+  const { target, getFormValues, docsById, copyTextSafe, onDispatched, onClose } = args;
+
+  return useInkadeMutation(
+    {
+      mutationFn: async (client, payload: AgentComposerSubmitPayload) => {
+        if (!target) throw new Error("No target");
+        return upsertDispatchBinding(client, {
+          target,
+          formValues: getFormValues(),
+          payload,
+          docsById,
+        });
+      },
+      onSuccessInvalidate: ({ queryClient }) =>
+        inkadeInvalidations.threadBindingChanged(queryClient),
+    },
+    {
+      onSuccess: async ({ binding, fullPrompt }) => {
+        if (fullPrompt) await copyTextSafe(fullPrompt).catch(() => undefined);
+        inkadeNotifier.success(t("dialogs.bindingCreated"), t("dialogs.bindingCreatedDesc"));
+        onDispatched?.(binding);
+        onClose();
+      },
+      onError: (err) => {
+        inkadeNotifier.error(t("dialogs.dispatchFailed"), err);
+      },
+    },
+  );
+}
+
+export function DispatchAdeDialog({
+  target,
+  onClose,
+  onDispatched,
+}: DispatchAdeDialogProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const [adeKind, setAdeKind] = useState<AdeKind>(DEFAULT_HOST_KIND);
+  const [copied, setCopied] = useState(false);
+  const [, copyToClipboard] = useCopyToClipboard();
+  const resetCopied = useCallback(() => setCopied(false), []);
+  const scheduleResetCopied = useDebounceCallback(resetCopied, 1800);
+
+  const schema = useMemo(
+    () =>
+      buildDispatchAdeSchema({
+        required: t("validation.required"),
+        urlInvalid: t("validation.urlInvalid"),
+      }),
+    [t],
+  );
+  const form = useForm<DispatchAdeFormValues>({
+    resolver: zodResolver(schema),
+    defaultValues: { title: "", deepLink: "" },
+  });
+  const { reset: resetDispatchForm } = form;
+  const watchedDeepLink = useWatch({ control: form.control, name: "deepLink" });
+  const ctx = useDispatchAdeContext(target);
+
+  useEffect(() => {
+    if (!target) return;
+    resetDispatchForm({ title: resolveThreadDispatchDefaultTitle(target), deepLink: "" });
+    setCopied(false);
+  }, [target, resetDispatchForm]);
+
+  const basePromptPreview = useMemo(
+    () => (target ? buildTargetDispatchPrompt(target, adeKind) : ""),
+    [target, adeKind],
+  );
+  const copyTextSafe = useCallback(
+    async (text: string): Promise<boolean> =>
+      (await copyTextWithHostFallback(text)) || copyToClipboard(text),
+    [copyToClipboard],
+  );
+
+  const mutation = useDispatchAdeMutation({
+    target,
+    getFormValues: form.getValues,
+    docsById: ctx.docsById,
+    copyTextSafe,
+    onDispatched,
+    onClose,
+  });
+
+  const handleCopyPrompt = async (): Promise<void> => {
+    if (!basePromptPreview) return;
+    try {
+      await copyTextSafe(basePromptPreview);
+      setCopied(true);
+      inkadeNotifier.success(t("dialogs.bindingCreatedDesc"));
+      scheduleResetCopied();
+    } catch (err) {
+      inkadeNotifier.error(t("common.pleaseRetry"), err);
+    }
+  };
+
+  const scopeKeys = resolveDispatchTargetScopeKeys(target);
+
+  return (
+    <Dialog onOpenChange={(open) => { if (!open) onClose(); }} open={Boolean(target)}>
+      <DialogPopup className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{t("dialogs.dispatchTitle")}</DialogTitle>
+          <DialogDescription>{t(scopeKeys.descriptionKey)}</DialogDescription>
+        </DialogHeader>
+
+        <DispatchAdeFormBody
+          adeKind={adeKind}
+          badgeLabel={t(scopeKeys.badgeKey)}
+          copied={copied}
+          ctx={ctx}
+          form={form}
+          onAdeKindChange={setAdeKind}
+          onCopyPrompt={() => void handleCopyPrompt()}
+          onSubmit={async (payload) => {
+            if (!(await form.trigger())) return;
+            await mutation.mutateAsync(payload);
+          }}
+          promptPreview={basePromptPreview}
+          submitting={mutation.isPending}
+          target={target}
+        />
+
+        <DialogFooter>
+          <Button onClick={onClose} type="button" variant="outline">
+            {t("common.cancel")}
+          </Button>
+          {watchedDeepLink.trim() && (
+            <Button
+              onClick={() => openExternalUrlWithHostFallback(watchedDeepLink.trim())}
+              type="button"
+              variant="outline"
+            >
+              <ExternalLinkIcon />
+              {t("dialogs.openLink")}
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+export type { SelectionAnchor };

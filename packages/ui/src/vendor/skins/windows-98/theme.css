@@ -1,0 +1,140 @@
+/* Windows 98 uses a fixed classic light palette even when the OS/app toggles `.dark`. */
+[data-skin="windows-98"][data-skin],
+.dark [data-skin="windows-98"][data-skin],
+.dark[data-skin="windows-98"][data-skin] {
+  color-scheme: light;
+  --font-sans: Tahoma, Arial, "PingFang SC", "Noto Sans SC", sans-serif;
+  --font-mono: "Lucida Console", Consolas, monospace;
+  --text-body: 0.75rem;
+  --text-body-lg: 0.8125rem;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.252 0 0);
+  --card: oklch(0.8078 0 0);
+  --card-foreground: oklch(0.252 0 0);
+  --popover: oklch(0.8078 0 0);
+  --popover-foreground: oklch(0.252 0 0);
+  --primary: oklch(0.2711 0.1879 264.052);
+  --primary-foreground: oklch(1 0 0);
+  --muted: oklch(0.9037 0 0);
+  --muted-foreground: oklch(0.3 0 0);
+  --secondary: oklch(0.8078 0 0);
+  --secondary-foreground: oklch(0.252 0 0);
+  --accent: oklch(0.2711 0.1879 264.052);
+  --accent-foreground: oklch(1 0 0);
+  /* Fixed light palette: dependent tokens must not inherit the global .dark values. */
+  --brand-subtle: oklch(0.9037 0 0);
+  --brand-subtle-foreground: oklch(0.252 0 0);
+  --code: oklch(0.9037 0 0);
+  --code-foreground: oklch(0.252 0 0);
+  --destructive: oklch(0.3767 0.1546 29.234);
+  --destructive-foreground: oklch(1 0 0);
+  --border: oklch(0.5999 0 0);
+  --input: oklch(0.5999 0 0);
+  --ring: oklch(0 0 0);
+  --focus-ring: var(--foreground);
+  --focus-ring-style: dotted;
+  --focus-ring-width: 1px;
+  --focus-ring-offset: -4px;
+  --canvas: oklch(0.8078 0 0);
+  --sidebar: oklch(0.8078 0 0);
+  --sidebar-foreground: oklch(0.252 0 0);
+  --sidebar-border: oklch(0.5999 0 0);
+  --overlay-opacity: 0.3;
+  --scroll-fade-size: 0rem;
+  --shadow-color: oklch(0 0 0);
+  --shadow-size: 0.4;
+  --radius: 0rem;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-2xl: 0px;
+  --popover-padding: 2px;
+  --padding-x: 0.625rem;
+  --padding-y: 0.375rem;
+  --control-h: 1.625rem;
+  --ease-standard: linear;
+  --ease-emphasized: linear;
+  --duration-fast: 0ms;
+  --duration-base: 0ms;
+  --duration-slow: 0ms;
+  --text-label: 0.6875rem;
+  --primary-text: var(--primary);
+  --destructive-text: var(--destructive);
+  --badge-red-foreground: oklch(from var(--color-red-800) 0.34 c h);
+  --badge-orange-foreground: oklch(from var(--color-orange-800) 0.34 c h);
+  --badge-yellow-foreground: oklch(from var(--color-yellow-800) 0.34 c h);
+  --badge-green-foreground: oklch(from var(--color-green-800) 0.34 c h);
+  --badge-blue-foreground: oklch(from var(--color-blue-800) 0.34 c h);
+  --badge-purple-foreground: oklch(from var(--color-purple-800) 0.34 c h);
+  --badge-pink-foreground: oklch(from var(--color-pink-800) 0.34 c h);
+  --success-text: var(--badge-green-foreground);
+  --warning-text: var(--badge-yellow-foreground);
+  --info-text: var(--badge-blue-foreground);
+}
+
+/*
+ * Windows 98 is a fixed-light skin, so `.dark` must render exactly like light. Every semantic
+ * token that the global `.dark` scope flips has to be re-pinned here, otherwise dark-only values
+ * leak onto a white/#c0c0c0 window: white-alpha selection washes and hairlines that disappear,
+ * a near-white focus ring, a near-black shell ground, dark code-line highlights, and 400-level
+ * ADE status dots that fall under the 3:1 non-text contrast floor on white.
+ * Values are byte-identical to the light-mode bindings in `theme/tokens-surfaces.css` and
+ * `theme/tokens-ade.css`, so light mode is untouched; text pairings stay >= 4.5:1
+ * (foreground 15.9:1, muted-foreground 13.6:1, code-foreground 11.9:1, primary/destructive
+ * foregrounds 16.0:1 / 11.0:1).
+ */
+[data-skin="windows-98"][data-skin],
+.dark [data-skin="windows-98"][data-skin],
+.dark[data-skin="windows-98"][data-skin] {
+  /* shell + selection surfaces */
+  --studio-ground: #f6f5f2;
+  --surface-active: rgba(0, 0, 0, 0.055);
+  /* contextual overlay hairlines and focus indicators (0.48 on white keeps 3.6:1 for non-text UI) */
+  --border-overlay: rgba(0, 0, 0, 0.09);
+  --border-focus: rgba(0, 0, 0, 0.48);
+  /* code block line highlight (light-mode parity with --inkade-surface-code-highlight) */
+  --code-highlight: rgba(0, 0, 0, 0.045);
+  /* sidebar row washes derive from the skin-pinned --foreground, so they never leak dark */
+  /* ADE thread status dots keep the light 500/400 ladder so they stay >= 3:1 on white */
+  --ade-queued: var(--color-neutral-500);
+  --ade-running: var(--color-blue-500);
+  --ade-waiting: var(--color-amber-500);
+  --ade-completed: var(--color-emerald-500);
+  --ade-failed: var(--color-red-500);
+  --ade-archived: var(--color-neutral-400);
+}
+
+/*
+ * Semantic palette text on the silver (#c0c0c0) window face.
+ *
+ * `SEMANTIC_PALETTE` paints property-option pills, host badges and tag pills with `text-*-700`
+ * (amber uses `-800`). On white those clear 4.5:1, but on the Win98 face colour — further dimmed by
+ * the pill's own 10% hue tint — they measure 2.8–4.3:1, and the `dark:text-*-300` half of each
+ * class string measured 1.00–1.26:1 whenever `html.dark` was set. The `.dark` variants are now
+ * neutralised at the variant level (`[data-fixed-light]` guard in `theme/tokens.css`); this block
+ * re-points the 700/800 shade utilities at the 900 shade, which clears 4.9:1 on the tinted face for
+ * every hue, without forking each palette class string.
+ */
+[data-skin="windows-98"][data-skin] {
+  --color-indigo-700: var(--color-indigo-900);
+  --color-indigo-800: var(--color-indigo-900);
+  --color-blue-700: var(--color-blue-900);
+  --color-blue-800: var(--color-blue-900);
+  --color-teal-700: var(--color-teal-900);
+  --color-teal-800: var(--color-teal-900);
+  --color-emerald-700: var(--color-emerald-900);
+  --color-emerald-800: var(--color-emerald-900);
+  --color-amber-700: var(--color-amber-900);
+  --color-amber-800: var(--color-amber-900);
+  --color-orange-700: var(--color-orange-900);
+  --color-orange-800: var(--color-orange-900);
+  --color-rose-700: var(--color-rose-900);
+  --color-rose-800: var(--color-rose-900);
+  --color-pink-700: var(--color-pink-900);
+  --color-pink-800: var(--color-pink-900);
+  --color-violet-700: var(--color-violet-900);
+  --color-violet-800: var(--color-violet-900);
+  --color-slate-700: var(--color-slate-900);
+  --color-slate-800: var(--color-slate-900);
+}

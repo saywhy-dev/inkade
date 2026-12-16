@@ -1,0 +1,106 @@
+import type { Hono } from "hono";
+import {
+  contextualRelatedInputSchema,
+  searchRouteQuerySchema,
+  semanticSearchInputSchema,
+} from "@inkade/core";
+import type { InkadeDbKernel } from "@inkade/db";
+import { defineCommand } from "../../application/command-contract.ts";
+import { annotateHitsWithTrust } from "../../lib/trust.ts";
+import type { ServerLogger } from "../../logger.ts";
+import type { InkadeServices } from "../../services/index.ts";
+import type { InkadeAppEnv } from "../../types.ts";
+import { zValidate } from "../validation.ts";
+
+/**
+ * Search is a read surface: every handler queries typed services directly. Only the admin
+ * reindex trigger writes, so only that route enters the command pipeline.
+ */
+export function registerSearchRoutes(
+  router: Hono<InkadeAppEnv>,
+  services: InkadeServices,
+  kernel: Pick<InkadeDbKernel, "proseTree">,
+  logger?: ServerLogger,
+): void {
+  // Workspace-wide reindexing performs OpenAI/Ollama embedding HTTP calls per chunk: it must never
+  // hold `BEGIN IMMEDIATE`, so the command owns its own short transactions (`openTx: false`) while
+  // the pipeline still records the audited decision and the command label.
+  const reindexCommand = defineCommand<
+    Record<string, never>,
+    undefined,
+    Awaited<ReturnType<InkadeServices["semanticSearch"]["reindexWorkspace"]>>
+  >({
+    kind: "search.reindex",
+    auditAction: "reindex_workspace",
+    mutating: true,
+    mutatesSync: false,
+    openTx: false,
+    commit: ({ principal }) => services.semanticSearch.reindexWorkspace(principal),
+  });
+
+  router.get("/search", zValidate("query", searchRouteQuerySchema), async (c) => {
+    const query = c.req.valid("query");
+    const hits = await services.search.search(c.get("principal"), {
+      q: query.q,
+      spaceId: query.spaceId,
+      kind: query.kind,
+      tag: query.tag,
+      limit: query.limit ?? 25,
+    });
+    return c.json({ ...(await annotateHitsWithTrust(kernel.proseTree, c.get("principal"), hits, logger)) });
+  });
+
+  router.post("/search/semantic", zValidate("json", semanticSearchInputSchema), async (c) => {
+    const input = c.req.valid("json");
+    const result = await services.semanticSearch.hybridSearch(
+      c.get("principal"),
+      {
+        q: input.q,
+        spaceId: input.spaceId,
+        kind: input.kind,
+        tag: input.tag,
+        limit: input.limit ?? 20,
+        mode: input.mode ?? "hybrid",
+      },
+      c.get("execCtx"),
+    );
+    const hits = result.hits.map((hit) => ({
+      ...hit,
+      documentId: hit.documentId ?? null,
+    }));
+    const annotated = await annotateHitsWithTrust(
+      kernel.proseTree,
+      c.get("principal"),
+      hits,
+      logger,
+    );
+    return c.json({ ...result, ...annotated });
+  });
+
+  router.post(
+    "/search/contextual-related",
+    zValidate("json", contextualRelatedInputSchema),
+    async (c) => {
+      const result = await services.semanticSearch.findContextualRelated(
+        c.get("principal"),
+        c.req.valid("json"),
+      );
+      return c.json(result);
+    },
+  );
+
+  router.get("/search/index-status", async (c) => {
+    const status = await services.semanticSearch.getIndexStatus(c.get("principal"));
+    return c.json({ status });
+  });
+
+  router.post("/search/reindex", async (c) => {
+    const result = await services.commandPipeline.run(
+      reindexCommand,
+      c.get("principal"),
+      {},
+      c.get("execCtx"),
+    );
+    return c.json(result);
+  });
+}

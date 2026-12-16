@@ -1,0 +1,228 @@
+import type { Space, SpaceId } from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { Badge, Button, CommandInput, FilterChip, InlineCallout, Kbd, SpaceIcon } from "@inkade/ui";
+import { CloseIcon, SearchIcon, SparklesIcon } from "@inkade/ui/icons";
+import type React from "react";
+import { useRef } from "react";
+import { useOverflowFadeX } from "../../lib/use-overflow-fade-x.ts";
+import type {
+  CommandPaletteFilterChip,
+  CommandPaletteScopeLockChip,
+  CommandSearchMode,
+} from "./command-palette-types.tsx";
+
+export interface CommandSearchHeaderProps {
+  readonly query: string;
+  readonly onQueryChange: (query: string) => void;
+  readonly placeholder: string;
+  readonly isCommandMode: boolean;
+  readonly inSubPanel?: boolean | undefined;
+  readonly inputRef?: React.RefObject<HTMLInputElement | null> | undefined;
+  readonly scopeLockChip: CommandPaletteScopeLockChip | null;
+  readonly searchMode: CommandSearchMode;
+  readonly onSearchModeChange?: ((mode: CommandSearchMode) => void) | undefined;
+  readonly semanticFallbackError?: string | null | undefined;
+  readonly spaces: readonly Space[];
+  readonly selectedSpaceId: SpaceId | null;
+  readonly onToggleSpace?: ((spaceId: SpaceId) => void) | undefined;
+  readonly availableTags: readonly string[];
+  readonly selectedTag: string | null;
+  readonly onToggleTag?: ((tag: string) => void) | undefined;
+  readonly activeFilters: readonly CommandPaletteFilterChip[];
+}
+
+function CommandQuickFilterChips({
+  spaces,
+  selectedSpaceId,
+  onToggleSpace,
+  availableTags,
+  selectedTag,
+  onToggleTag,
+}: Pick<
+  CommandSearchHeaderProps,
+  "spaces" | "selectedSpaceId" | "onToggleSpace" | "availableTags" | "selectedTag" | "onToggleTag"
+>): React.ReactElement {
+  const chipsRef = useRef<HTMLDivElement | null>(null);
+  useOverflowFadeX(chipsRef);
+  return (
+    <div
+      className="inkade-scroll-fade-x flex items-center gap-1 overflow-x-auto border-b border-border/50 px-3.5 py-1.5 pe-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      data-testid="command-quick-filter-chips"
+      ref={chipsRef}
+    >
+      {onToggleSpace &&
+        spaces.slice(0, 6).map((space) => {
+          const active = selectedSpaceId === space.id;
+          return (
+            <FilterChip
+              active={active}
+              key={space.id}
+              leading={<SpaceIcon color={space.color} icon={space.icon} size="xs" />}
+              onClick={() => onToggleSpace(space.id)}
+              size="xs"
+            >
+              <span className="max-w-24 truncate">{space.name}</span>
+            </FilterChip>
+          );
+        })}
+
+      {onToggleTag &&
+        availableTags.slice(0, 5).map((tag) => {
+          const active = selectedTag?.toLowerCase() === tag.toLowerCase();
+          return (
+            <FilterChip
+              active={active}
+              key={`qtag:${tag}`}
+              onClick={() => onToggleTag(tag)}
+              size="xs"
+            >
+              #{tag}
+            </FilterChip>
+          );
+        })}
+    </div>
+  );
+}
+
+function CommandSearchModeToggle({
+  isCommandMode,
+  searchMode,
+  onSearchModeChange,
+}: Pick<CommandSearchHeaderProps, "isCommandMode" | "searchMode" | "onSearchModeChange">): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="flex shrink-0 items-center gap-1.5">
+      {isCommandMode && (
+        <Badge data-testid="command-slash-mode-badge" size="sm" variant="info">
+          {t("command.slashModeBadge")}
+        </Badge>
+      )}
+      {(onSearchModeChange || searchMode === "hybrid") && (
+        <FilterChip
+          active={searchMode === "hybrid"}
+          className={!onSearchModeChange ? "disabled:opacity-100" : undefined}
+          disabled={!onSearchModeChange}
+          leading={searchMode === "hybrid" ? <SparklesIcon className="size-3" /> : <SearchIcon className="size-3" />}
+          onClick={() => onSearchModeChange?.(searchMode === "hybrid" ? "keyword" : "hybrid")}
+          size="sm"
+          title={t("command.toggleSearchModeTitle")}
+          trailing={
+            <>
+              <span className="sr-only"> — {t("command.toggleSearchModeAria")}</span>
+              {onSearchModeChange ? (
+                <Kbd aria-hidden="true" className="hidden h-4 min-w-0 px-1 text-[11px] text-foreground sm:inline-flex">
+                  ⌘⇧K
+                </Kbd>
+              ) : null}
+            </>
+          }
+        >
+          {searchMode === "hybrid" ? t("command.modeHybrid") : t("command.modeKeyword")}
+        </FilterChip>
+      )}
+    </div>
+  );
+}
+
+export function CommandSearchHeader({
+  query,
+  onQueryChange,
+  placeholder,
+  isCommandMode,
+  inSubPanel = false,
+  inputRef,
+  scopeLockChip,
+  searchMode,
+  onSearchModeChange,
+  semanticFallbackError,
+  spaces,
+  selectedSpaceId,
+  onToggleSpace,
+  availableTags,
+  selectedTag,
+  onToggleTag,
+  activeFilters,
+}: CommandSearchHeaderProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const hasActiveQuickFilter = Boolean(selectedSpaceId || selectedTag);
+  const hasQuickFilterBar =
+    !inSubPanel &&
+    !isCommandMode &&
+    hasActiveQuickFilter &&
+    ((Boolean(onToggleSpace) && spaces.length > 0) ||
+      (Boolean(onToggleTag) && availableTags.length > 0));
+
+  return (
+    <>
+      <div
+        className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-2 border-b border-border/70 py-0.5 pr-3"
+        data-testid="command-search-header"
+      >
+        {!inSubPanel && scopeLockChip && (
+          <Badge
+            className="ml-3 min-w-0 max-w-full shrink gap-1 py-0.5 pr-0.5 pl-2"
+            data-testid="command-scope-lock-pill"
+            size="sm"
+            variant="info"
+          >
+            <SpaceIcon color={scopeLockChip.color} icon={scopeLockChip.icon} size="xs" />
+            <span className="min-w-0 max-w-28 truncate">{scopeLockChip.label}</span>
+            <Button
+              aria-label={t("command.scopeUnlockAria")}
+              onClick={scopeLockChip.onClear}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <CloseIcon />
+            </Button>
+          </Badge>
+        )}
+
+        <div className="min-w-32 flex-1 basis-40 overflow-hidden">
+          <CommandInput onValueChange={onQueryChange} placeholder={placeholder} ref={inputRef} value={query} />
+        </div>
+
+        {!inSubPanel ? (
+          <CommandSearchModeToggle
+            isCommandMode={isCommandMode}
+            onSearchModeChange={onSearchModeChange}
+            searchMode={searchMode}
+          />
+        ) : null}
+      </div>
+
+      {hasQuickFilterBar && (
+        <CommandQuickFilterChips
+          availableTags={availableTags}
+          onToggleSpace={onToggleSpace}
+          onToggleTag={onToggleTag}
+          selectedSpaceId={selectedSpaceId}
+          selectedTag={selectedTag}
+          spaces={spaces}
+        />
+      )}
+
+      {!inSubPanel && activeFilters.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 px-3.5 pt-1.5 pb-1">
+          {activeFilters.map((chip) => (
+            <Badge key={chip.key} size="sm" variant="info">{chip.label}</Badge>
+          ))}
+        </div>
+      )}
+
+      {!inSubPanel && semanticFallbackError && !isCommandMode && (
+        <InlineCallout
+          className="rounded-none border-x-0 border-t-0 px-3.5 py-1.5"
+          role="status"
+          testId="command-semantic-fallback-warning"
+          tone="warning"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <Badge size="sm" variant="secondary">{t("command.modeKeyword")}</Badge>
+            <span className="min-w-0 truncate">{semanticFallbackError}</span>
+          </span>
+        </InlineCallout>
+      )}
+    </>
+  );
+}

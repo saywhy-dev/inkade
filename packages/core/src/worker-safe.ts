@@ -1,0 +1,10 @@
+/**
+ * Worker-safe subset of @inkade/core for Web Workers.
+ *
+ * The root barrel pulls in DOM-only markdown dependencies (for example
+ * decode-named-character-reference's `index.dom.js`) that throw `document is not defined`
+ * when Vite pre-bundles them into a Worker during development. Keep this entry limited to
+ * pure, zero-IO primitives needed by worker bundles.
+ */
+export * from "./ids.ts";
+export { CJK_CHAR_REGEX } from "./text.ts";

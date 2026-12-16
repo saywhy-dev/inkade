@@ -1,0 +1,184 @@
+version: 2
+feature: offline-sync-engine
+base_commit: 93ab09420c79cc2528321037c18005159f476515
+integration_branch: main
+gates:
+  G1_constitution: passed
+  G2_design_lock: passed
+  G3_arch_guardrails: passed
+  G4_slice_delivery:
+    status: passed
+    completed_slices:
+      - m1-foundation-core-db-yjs-tighten
+      - m1-server-sync-engine-complete
+      - m2-sync-engine-complete
+      - m6-preslice-sidecar-runtime-complete
+      - m3-web-local-first-pwa-complete
+      - m4-cross-platform-attachments-mobile-clipper-complete
+      - m6-desktop-sidecar-migration-ux-complete
+      - m5-chaos-e2e-zero-shim-yjs-cleanup-complete
+      - desktop-cold-start-pure-offline-closure
+      - mobile-android-15-full-ux-remediation
+      - pre-release-exhaustive-online-offline-boundary-audit
+      - enterprise-100-saas-wave-1-through-6-complete
+  G5_verify_compound:
+    status: passed
+    verification_report: docs/z2o/VERIFICATION.md
+    verified_date: "2026-12-09"
+    enterprise_100_convergence:
+      branch: feat/enterprise-100-saas
+      plan: docs/ENTERPRISE-100-ARCHITECTURE-PLAN.md
+      gates: "check:static 10/10 (incl. check:health:strict 0/0/0 across SyncEngine/SDK/Web/Mobile + 15/15 Mobile routes <=210L), lint 0/0, typecheck 3/3, test 1875/1875 (398 files + 4 isolated perf), check:coverage 16/16 LCOV buckets (auth 88.54%, mobile/app 92.51%), frontend mutation 4/4 (90.80% combined >=85%), test:e2e 107/107 (incl. multi-workspace SaaS + mobile-editor-bridge + zero-exemption WCAG AA), web bundle budget 0 WARN / 0 FAIL, dist-mobile-editor 73 files / 6.90 MiB (0 desktop chunks), Android 15 arm64 Release APK 47 MiB live smoke R7 14/14 PASS + 16/16 screenshots visual QA PASS (0 P0 / 0 P1 / 0 P2, Craft Score 9.6/10, 0 fatal crashes), export:ios 3210 modules + mobile-ios-smoke.yml CI workflow"
+    round_3_all_20:
+      base_head: 8228557a
+      remediation_branch: fix/g5-all-20-remediation
+      integrated_round2_commit: 892545b5
+      skill: z2o-verify-compound
+      confirmed_defects_fixed: 20
+      revert_proofs: "8/8 PROVEN (RP-1..RP-8: reverted exit=1 -> restored exit=0, sha256 identical)"
+      gates: "check:static 9/9, typecheck 3/3, lint 0/0, test 1597/1597 (348 files + 4 isolated perf), test:e2e 103/103 (zero-exemption WCAG AA), web bundle budget PASS, clipper verify-bundles PASS"
+      carriers:
+        web_desktop:
+          verdict: passed
+          build_mode: production-dist
+          runtime_launched: true
+          dimensions:
+            wiring_reachability: verified
+            steady_state_and_craft: verified
+            lifecycle_resilience: verified
+            security_and_isolation: verified
+            fault_concurrency_upgrade: verified
+            release_parity_artifact: verified
+        web_mobile_390:
+          verdict: passed
+          build_mode: production-dist
+          runtime_launched: true
+          dimensions:
+            wiring_reachability: verified
+            steady_state_and_craft: verified
+            lifecycle_resilience: verified
+            security_and_isolation: verified
+            fault_concurrency_upgrade: verified
+            release_parity_artifact: verified
+        server_sync_sidecar_mcp:
+          verdict: passed
+          build_mode: live-server-and-bunfs-sidecar
+          runtime_launched: true
+          dimensions:
+            wiring_reachability: verified
+            steady_state_and_craft: verified
+            lifecycle_resilience: verified
+            security_and_isolation: verified
+            fault_concurrency_upgrade: verified
+            release_parity_artifact: verified
+        clipper_mv3:
+          verdict: passed
+          build_mode: chrome-firefox-root-dist
+          runtime_launched: true
+          dimensions:
+            wiring_reachability: verified
+            steady_state_and_craft: verified
+            lifecycle_resilience: verified
+            security_and_isolation: verified
+            fault_concurrency_upgrade: verified
+            release_parity_artifact: verified
+        mobile_android:
+          verdict: passed
+          build_mode: release-apk-arm64
+          emulator: "emulator-5556 (AVD g1scan, -read-only -gpu host; physical phone 833d282b untouched)"
+          runtime_launched: true
+          post_fix_repros: "repro-d1.sh exit=0 (uniq=179), cold-start /docs/new (uniq=102), repro-d2.sh exit=0 (overlap=0px, 46px clearance), 3/3 screenshots visual QA PASS"
+          dimensions:
+            wiring_reachability: verified
+            steady_state_and_craft: verified
+            lifecycle_resilience: verified
+            security_and_isolation: verified
+            fault_concurrency_upgrade: verified
+            release_parity_artifact: verified
+        desktop_macos:
+          verdict: partial
+          build_mode: sidecar-and-unit-verified
+          runtime_launched: false
+          note: "markdown-mirror containment, sidecar secret /api/auth gate, and <base href='/'> verified in Round 3; full macOS .app GUI bundle not rebuilt in Round 3 (verified in Round 1)"
+          dimensions:
+            wiring_reachability: untested
+            steady_state_and_craft: untested
+            lifecycle_resilience: verified
+            security_and_isolation: verified
+            fault_concurrency_upgrade: verified
+            release_parity_artifact: partial
+        mobile_ios:
+          verdict: blocked
+          build_mode: static-and-unit-only
+          runtime_launched: false
+          reason: "clearWebViewStorage & defensive <base href='/'> implemented in Swift + JS wrapper unit-tested; no macOS Xcode signed iOS Simulator/device run"
+          dimensions:
+            wiring_reachability: blocked
+            steady_state_and_craft: blocked
+            lifecycle_resilience: blocked
+            security_and_isolation: partial
+            fault_concurrency_upgrade: blocked
+            release_parity_artifact: blocked
+    carriers:
+      web:
+        status: passed
+        build_mode: production-dist
+        gui_launched: true
+        cold_start_offline_verified: true
+        screen_coverage: "100% (all core routes x light/dark x 10 skins + WCAG 2.1 AA + 390x844 mobile + offline chaos & boundary security)"
+        visual_qa: "Round 4 live human-like audit 31/31 PASS + delegated Visual QA PASS (0 P0 / 0 P1 / 0 P2)"
+        e2e_gate: "99/99 Playwright E2E PASS (incl. pre-release-offline-chaos.spec.ts & pre-release-boundary-security-mobile.spec.ts)"
+      desktop_macos:
+        status: passed
+        build_mode: custom-protocol-bundled-sidecar
+        gui_launched: true
+        cold_start_offline_verified: true
+        cross_origin_write_and_realtime_verified: true
+        zero_orphan_on_exit: true
+        visual_qa: "4/4 screenshots PASS (0 P0 / 0 P1) via read-only subagent"
+      mobile_android:
+        status: passed
+        build_mode: release-apk-arm64
+        gpu_mode: host
+        gui_launched: true
+        branch: feat/mobile-2026-liquid-craft
+        screen_coverage: "32/32 V1 + 17/17 V2 + 18/18 Style 1 + 24/24 2026 Liquid & Tactile Craft surfaces (official expo-blur@58.0.6 Dimezis BlurView v3 + sibling BlurTargetView on Android 15 & expo-glass-effect@58.0.6 iOS 26+ seam, Split Floating Capsule Dock + standalone 56dp Capture button, merged floating glass header & reader capsules, 4-step OLED charcoal #0B0C0E/#14161B/#1D2026 + 0.5px specular rim, zero left colored stripes across Native RN & WebView CSS, 42dp circular soft-tint swipe actions, borderless 17px line-1 Inbox/Library icons, Bear 2 4x6 tactile keycap deck w/ Bridge v2 IME suppression, Linear dual-rail Capture, Bear 2 3-in-1 Info Sheet, Opal 18dp Settings telemetry card + 16dp HoldConfirmButton, 100%-fit Mermaid & horizontal-scroll wide tables)"
+        matrix_verified:
+          - clean-install-auth-gate
+          - light
+          - dark-mounted-tab-repaint
+          - liquid-glass-and-oled-4-step-charcoal
+          - zero-left-stripe-contract
+          - circular-swipe-triage-and-undo-stay
+          - ime-open-0dp-sticky-seam
+          - bridge-v2-ime-suppression-format-matrix
+          - article-touch-swipe-scroll
+          - outline-batch-nodeid-preservation
+          - outline-trailing-collapsed-pill-0px-drift
+          - live-thread-approval-api-and-3-state-scope-shield
+          - share-intent
+          - offline-fts5-search
+          - offline-outbox-capture-and-flush
+          - touch-targets-48dp-android-gesture-bar-safe-area
+          - airplane-mode-cold-relaunch
+          - mermaid-shiki-table-webview-0-delta-e
+          - multi-server-zero-leak-isolation
+        visual_qa: "2026 Liquid & Tactile Craft 3-round self-loop convergence (6.8/7.4 -> 8.6/9.3 -> 9.6/9.8): 24/24 Android 15 Release APK screens PASS (0 P0 / 0 P1 / 0 P2; 0 app-PID logcat errors; full CI 1766/1766 unit + 103/103 Playwright E2E + 9/9 static gates)"
+      mobile_ios:
+        status: blocked
+        build_mode: static-and-unit-only
+        gui_launched: false
+        reason: "Requires signed Xcode release host & physical/simulator WKWebView run"
+      clipper_mv3:
+        status: passed
+        build_mode: chrome-firefox-root-dist
+        gui_launched: true
+        screen_coverage: "Real Chromium MV3 extension E2E + content-loader <= 15KB"
+      cli_and_ade_bridges:
+        status: passed
+        build_mode: local-sidecar-discovery-and-7-ade-bundles
+        gui_launched: false
+        reason: "Headless CLI/MCP transport verified against live Sidecar"
+    host_deferred_release_steps:
+      - "Physical iOS Xcode .ipa archive & WKWebView device run (requires Apple signing identity & Xcode release host)"
+      - "Signed macOS .dmg notarization & Windows .msi/.nsis Authenticode installers (CI release pipeline)"

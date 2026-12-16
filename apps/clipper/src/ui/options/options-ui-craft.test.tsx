@@ -1,0 +1,283 @@
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { initInkadeI18n } from "@inkade/i18n";
+import { JSDOM } from "jsdom";
+import { act, useLayoutEffect } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { useForm } from "react-hook-form";
+import { OptionsAiSection } from "./OptionsAiSection.tsx";
+import { OptionsConnectionSection } from "./OptionsConnectionSection.tsx";
+import { OptionsSitesSection } from "./OptionsSitesSection.tsx";
+import { INITIAL_CAPTURE_SETTINGS } from "./options-schemas.ts";
+import type { AiFormValues } from "./useOptionsQueueAndAi.ts";
+import type { ConnectionFormValues } from "./useOptionsController.ts";
+import { SidePanelRelatedTab } from "../sidepanel/SidePanelRelatedTab.tsx";
+import { useSidePanelStore } from "../stores/sidepanel-store.ts";
+
+const DOM_GLOBAL_KEYS = [
+  "window",
+  "document",
+  "navigator",
+  "Node",
+  "Element",
+  "HTMLElement",
+  "HTMLButtonElement",
+  "HTMLInputElement",
+  "HTMLTextAreaElement",
+  "SVGElement",
+  "KeyboardEvent",
+  "MouseEvent",
+  "PointerEvent",
+  "Event",
+  "FocusEvent",
+  "MutationObserver",
+  "ResizeObserver",
+  "getComputedStyle",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+  "matchMedia",
+  "IS_REACT_ACT_ENVIRONMENT",
+] as const;
+
+class NoopResizeObserver {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+}
+
+let isoLayoutEffectPatched = false;
+
+function parentDir(filePath: string): string {
+  const idx = Math.max(filePath.lastIndexOf("/"), filePath.lastIndexOf("\\"));
+  return idx > 0 ? filePath.slice(0, idx) : ".";
+}
+
+function patchBaseUiIsoLayoutEffect(): void {
+  if (isoLayoutEffectPatched) return;
+  isoLayoutEffectPatched = true;
+  const dynamicIsoLayoutEffect = (effect: () => void, deps: unknown[]): void => {
+    if (typeof document === "undefined") return;
+    // eslint-disable-next-line react-hooks/rules-of-hooks, react-hooks/exhaustive-deps -- mirrors Base UI's runtime gate
+    useLayoutEffect(effect, deps);
+  };
+  const isoPaths = new Set<string>();
+  for (const fromSpec of ["@inkade/ui", "@ctrl-ui/react"]) {
+    try {
+      const entry = Bun.resolveSync(fromSpec, import.meta.dir);
+      const baseUiEntry = Bun.resolveSync("@base-ui/react", parentDir(entry));
+      isoPaths.add(Bun.resolveSync("@base-ui/utils/useIsoLayoutEffect", parentDir(baseUiEntry)));
+    } catch {
+      // ignore unavailable peer path
+    }
+  }
+  for (const isoPath of isoPaths) {
+    void mock.module(isoPath, () => ({ useIsoLayoutEffect: dynamicIsoLayoutEffect }));
+  }
+}
+
+interface DomEnv {
+  readonly container: HTMLElement;
+  cleanup(): void;
+}
+
+function installDomEnv(): DomEnv {
+  patchBaseUiIsoLayoutEffect();
+  const previous = new Map<string, PropertyDescriptor | undefined>(
+    DOM_GLOBAL_KEYS.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]),
+  );
+  const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
+    url: "https://example.com/",
+    pretendToBeVisual: true,
+  });
+  const win = dom.window;
+  const matchMedia = (query: string): MediaQueryList =>
+    ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    }) as MediaQueryList;
+
+  const globals: Record<string, unknown> = {
+    window: win,
+    document: win.document,
+    navigator: win.navigator,
+    Node: win.Node,
+    Element: win.Element,
+    HTMLElement: win.HTMLElement,
+    HTMLButtonElement: win.HTMLButtonElement,
+    HTMLInputElement: win.HTMLInputElement,
+    HTMLTextAreaElement: win.HTMLTextAreaElement,
+    SVGElement: win.SVGElement,
+    KeyboardEvent: win.KeyboardEvent,
+    MouseEvent: win.MouseEvent,
+    PointerEvent: win.MouseEvent,
+    Event: win.Event,
+    FocusEvent: win.FocusEvent,
+    MutationObserver: win.MutationObserver,
+    ResizeObserver: NoopResizeObserver,
+    getComputedStyle: win.getComputedStyle.bind(win),
+    requestAnimationFrame: win.requestAnimationFrame.bind(win),
+    cancelAnimationFrame: win.cancelAnimationFrame.bind(win),
+    matchMedia,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+  }
+
+  return {
+    container: win.document.getElementById("root") as HTMLElement,
+    cleanup: () => {
+      for (const key of DOM_GLOBAL_KEYS) {
+        const descriptor = previous.get(key);
+        if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+        else delete (globalThis as Record<string, unknown>)[key];
+      }
+      dom.window.close();
+    },
+  };
+}
+
+let env: DomEnv | null = null;
+let root: Root | null = null;
+
+beforeEach(() => {
+  initInkadeI18n("en-US");
+  patchBaseUiIsoLayoutEffect();
+  env = installDomEnv();
+  root = createRoot(env.container);
+});
+
+afterEach(() => {
+  if (root) {
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
+  }
+  env?.cleanup();
+  env = null;
+});
+
+function render(node: React.ReactElement): HTMLElement {
+  act(() => {
+    root?.render(node);
+  });
+  return env!.container;
+}
+
+function compactCircularEndAddon(button: Element | null): void {
+  expect(button).not.toBeNull();
+  const className = button?.className ?? "";
+  expect(className).toContain("rounded-full");
+  expect(className).toContain("size-5");
+  expect(className).toContain("p-0");
+}
+
+function OptionsAiHarness(): React.ReactElement {
+  const form = useForm<AiFormValues>({
+    defaultValues: {
+      aiEnabled: true,
+      aiKind: "openai-compatible",
+      aiBaseUrl: "https://api.example.com/v1",
+      aiModel: "gpt-test",
+      aiApiKey: "secret",
+    },
+  });
+  return (
+    <OptionsAiSection
+      form={form}
+      onProviderChange={() => undefined}
+      onSubmit={() => undefined}
+      onTestAi={() => undefined}
+      testingAi={false}
+    />
+  );
+}
+
+function OptionsConnectionHarness(): React.ReactElement {
+  const form = useForm<ConnectionFormValues>({
+    defaultValues: { serverUrl: "http://127.0.0.1:3456", webAppUrl: "", token: "tok_test" },
+  });
+  return (
+    <OptionsConnectionSection
+      connInfo={null}
+      form={form}
+      onProbeLocalServer={() => undefined}
+      onSubmit={() => undefined}
+      onTestConnection={() => undefined}
+      probing={false}
+      testing={false}
+    />
+  );
+}
+
+describe("Clipper input endAddon and horizontal overflow craft", () => {
+  test("uses compact circular endAddon buttons for AI key, connection token, and related search", () => {
+    const aiContainer = render(<OptionsAiHarness />);
+    compactCircularEndAddon(aiContainer.querySelector('button[aria-label="Show or hide secret"]'));
+
+    const connectionContainer = render(<OptionsConnectionHarness />);
+    compactCircularEndAddon(
+      connectionContainer.querySelector('button[aria-label="Show or hide secret"]'),
+    );
+
+    useSidePanelStore.setState({
+      relatedQuery: "alpha",
+      relatedQueryEdited: true,
+      relatedScope: "title",
+      relatedHits: [],
+      relatedLoading: false,
+      relatedError: "",
+    });
+    const relatedContainer = render(
+      <SidePanelRelatedTab
+        isConfigured
+        onAppendDaily={() => undefined}
+        onCiteInAde={() => undefined}
+        onOpenDoc={() => undefined}
+        onSearchSubmit={() => undefined}
+      />,
+    );
+    compactCircularEndAddon(relatedContainer.querySelector('button[aria-label="Clear search"]'));
+    compactCircularEndAddon(relatedContainer.querySelector('button[aria-label="Recall"]'));
+  });
+
+  test("OptionsSitesSection category strip fades only while it overflows and stays short of the right edge", () => {
+    const container = render(
+      <OptionsSitesSection
+        capture={INITIAL_CAPTURE_SETTINGS}
+        onUpdatePatch={() => undefined}
+      />,
+    );
+    const scroller = container.querySelector<HTMLElement>('[data-testid="sites-category-scroll"]');
+    expect(scroller).not.toBeNull();
+    expect(scroller?.className).toContain("inkade-scroll-fade-x");
+    expect(scroller?.getAttribute("data-scroll-fade-x")).toBeNull();
+
+    Object.defineProperty(scroller!, "scrollWidth", { configurable: true, get: () => 640 });
+    Object.defineProperty(scroller!, "clientWidth", { configurable: true, get: () => 360 });
+    Object.defineProperty(scroller!, "scrollLeft", { configurable: true, writable: true, value: 0 });
+    act(() => {
+      scroller!.dispatchEvent(new Event("scroll", { bubbles: true }));
+    });
+    expect(scroller?.getAttribute("data-scroll-fade-x")).toBe("right");
+
+    scroller!.scrollLeft = 280;
+    act(() => {
+      scroller!.dispatchEvent(new Event("scroll", { bubbles: true }));
+    });
+    expect(scroller?.getAttribute("data-scroll-fade-x")).toBeNull();
+
+    Object.defineProperty(scroller!, "scrollWidth", { configurable: true, get: () => 360 });
+    scroller!.scrollLeft = 0;
+    act(() => {
+      scroller!.dispatchEvent(new Event("scroll", { bubbles: true }));
+    });
+    expect(scroller?.getAttribute("data-scroll-fade-x")).toBeNull();
+  });
+});

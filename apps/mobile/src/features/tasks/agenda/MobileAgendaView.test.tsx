@@ -1,0 +1,343 @@
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { asWorkflowStateId, asWorkspaceId, type WorkflowStateRecord } from "@inkade/core";
+import React, { useState } from "react";
+import { ensureRnModuleMocks } from "../../../test-utils/rn-module-mocks.ts";
+import {
+  renderMobileScreen,
+  type RenderedMobileScreen,
+} from "../../../test-utils/rn-screen-harness.tsx";
+import type { AgendaRangeMode, AgendaSchedulePatch } from "./agenda-geometry.ts";
+import type { AgendaExternalEventInput, AgendaTaskInput } from "./agenda-entries.ts";
+
+const FOCUS = "2026-12-08";
+
+let Surface: typeof import("./MobileAgendaSurface.tsx")["MobileAgendaSurface"];
+let ViewSwitch: typeof import("../MobileTasksViewSwitch.tsx")["MobileTasksViewSwitch"];
+let activeScreen: RenderedMobileScreen | null = null;
+
+beforeAll(async () => {
+  await ensureRnModuleMocks();
+  ({ MobileAgendaSurface: Surface } = await import("./MobileAgendaSurface.tsx"));
+  ({ MobileTasksViewSwitch: ViewSwitch } = await import("../MobileTasksViewSwitch.tsx"));
+});
+
+afterEach(async () => {
+  if (activeScreen) {
+    await activeScreen.unmount();
+    activeScreen = null;
+  }
+});
+
+interface RecordedCalls {
+  readonly toggles: (readonly [string, boolean])[];
+  readonly statuses: (readonly [string, string])[];
+  readonly reschedules: (readonly [string, AgendaSchedulePatch])[];
+  readonly creates: (readonly [string, number])[];
+  readonly details: string[];
+}
+
+const makeCalls = (): RecordedCalls => ({
+  toggles: [],
+  statuses: [],
+  reschedules: [],
+  creates: [],
+  details: [],
+});
+
+const WORKFLOW_STATES: readonly WorkflowStateRecord[] = [
+  {
+    id: asWorkflowStateId("wst_todo"),
+    workspaceId: asWorkspaceId("ws_test"),
+    scopeType: "workspace",
+    scopeId: null,
+    name: "Todo",
+    category: "unstarted",
+    color: "slate",
+    position: 0,
+    isDefault: true,
+    createdAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+  },
+  {
+    id: asWorkflowStateId("wst_started"),
+    workspaceId: asWorkspaceId("ws_test"),
+    scopeType: "workspace",
+    scopeId: null,
+    name: "In Progress",
+    category: "started",
+    color: "sky",
+    position: 1,
+    isDefault: false,
+    createdAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+  },
+];
+
+const TASKS: readonly AgendaTaskInput[] = [
+  {
+    id: "tsk_sched",
+    title: "Deep work",
+    priority: "p2",
+    completed: false,
+    statusId: asWorkflowStateId("wst_todo"),
+    scheduledDate: FOCUS,
+    scheduledStartMin: 10 * 60,
+    durationMin: 60,
+  },
+  {
+    id: "tsk_done",
+    title: "Review",
+    priority: "none",
+    completed: true,
+    scheduledDate: FOCUS,
+    scheduledStartMin: 11 * 60,
+    durationMin: 30,
+  },
+  {
+    id: "tsk_untimed",
+    title: "Inbox zero",
+    priority: "none",
+    completed: false,
+    scheduledDate: FOCUS,
+    scheduledStartMin: null,
+    durationMin: null,
+  },
+  {
+    id: "tsk_pool",
+    title: "Backlog item",
+    priority: "p1",
+    completed: false,
+    scheduledDate: null,
+    scheduledStartMin: null,
+    durationMin: null,
+  },
+];
+
+const EVENTS: readonly AgendaExternalEventInput[] = [
+  {
+    id: "evt_meeting",
+    title: "Customer sync",
+    startAt: new Date(2026, 11, 8, 12, 0).toISOString(),
+    endAt: new Date(2026, 11, 8, 13, 0).toISOString(),
+    allDay: false,
+    color: "#3b82f6",
+    calendarName: "Work",
+  },
+];
+
+function createSurfaceHarness(calls: RecordedCalls): React.ComponentType {
+  return function SurfaceHarness(): React.ReactElement {
+    const [mode, setMode] = useState<AgendaRangeMode>("day");
+    const [focusDate, setFocusDate] = useState(FOCUS);
+    return (
+      <Surface
+        tasks={TASKS}
+        events={EVENTS}
+        todayIso={FOCUS}
+        nowMinute={null}
+        mode={mode}
+        focusDate={focusDate}
+        workflowStates={WORKFLOW_STATES}
+        onChangeMode={setMode}
+        onChangeFocusDate={setFocusDate}
+        onToggleDone={(taskId, completed) => calls.toggles.push([taskId, completed])}
+        onChangeStatus={(taskId, statusId) => calls.statuses.push([taskId, statusId])}
+        onReschedule={(taskId, patch) => calls.reschedules.push([taskId, patch])}
+        onCreateAt={(date, startMin) => calls.creates.push([date, startMin])}
+        onOpenTaskDetail={(taskId) => calls.details.push(taskId)}
+      />
+    );
+  };
+}
+
+async function renderSurface(
+  calls: RecordedCalls = makeCalls(),
+): Promise<{ readonly screen: RenderedMobileScreen; readonly calls: RecordedCalls }> {
+  const Harness = createSurfaceHarness(calls);
+  const screen = await renderMobileScreen(<Harness />);
+  activeScreen = screen;
+  await screen.waitFor(() => screen.queryByTestId("agenda-task-block-tsk_sched"));
+  return { screen, calls };
+}
+
+function dayColumns(screen: RenderedMobileScreen, date: string): readonly HTMLElement[] {
+  return Array.from(
+    screen.container.querySelectorAll<HTMLElement>(`[data-testid="agenda-day-column-${date}"]`),
+  );
+}
+
+function allDayColumns(screen: RenderedMobileScreen): readonly HTMLElement[] {
+  return Array.from(
+    screen.container.querySelectorAll<HTMLElement>('[data-testid^="agenda-day-column-"]'),
+  );
+}
+
+describe("MobileAgendaView mode switch", () => {
+  test("reports List and Agenda selections from the Tasks page switch", async () => {
+    const changes: string[] = [];
+    function SwitchHarness(): React.ReactElement {
+      const [mode, setMode] = useState<"list" | "agenda">("list");
+      return (
+        <ViewSwitch
+          value={mode}
+          onChange={(next) => {
+            changes.push(next);
+            setMode(next);
+          }}
+        />
+      );
+    }
+    const screen = await renderMobileScreen(<SwitchHarness />);
+    activeScreen = screen;
+    await screen.press(screen.getByTestId("tasks-mode-agenda"));
+    await screen.waitFor(() => changes.length === 1);
+    expect(changes[0]).toBe("agenda");
+    await screen.press(screen.getByTestId("tasks-mode-list"));
+    await screen.waitFor(() => changes.length === 2);
+    expect(changes[1]).toBe("list");
+  });
+});
+
+describe("MobileAgendaView surface", () => {
+  test("renders the focused day with task pills, untimed chips and the unscheduled count", async () => {
+    const { screen } = await renderSurface();
+    expect(allDayColumns(screen)).toHaveLength(1);
+    expect(dayColumns(screen, FOCUS)).toHaveLength(1);
+    expect(screen.getByTestId("agenda-task-block-tsk_sched").textContent).toContain("Deep work");
+    expect(screen.getByTestId("agenda-event-block-evt_meeting").textContent).toContain(
+      "Customer sync",
+    );
+    expect(screen.queryByTestId("agenda-untimed-task:tsk_untimed:2026-12-08")).not.toBeNull();
+    expect(screen.getByTestId("agenda-unscheduled-btn").textContent).toContain("Unscheduled 1");
+  });
+
+  test("switches between Day and 3-Day ranges", async () => {
+    const { screen } = await renderSurface();
+    await screen.press(screen.getByTestId("agenda-range-three-day"));
+    await screen.waitFor(() => allDayColumns(screen).length === 3);
+    expect(dayColumns(screen, "2026-12-09")).toHaveLength(1);
+    expect(dayColumns(screen, "2026-12-10")).toHaveLength(1);
+
+    await screen.press(screen.getByTestId("agenda-range-day"));
+    await screen.waitFor(() => allDayColumns(screen).length === 1);
+    expect(dayColumns(screen, FOCUS)).toHaveLength(1);
+  });
+
+  test("steps the focused date with the previous and next buttons", async () => {
+    const { screen } = await renderSurface();
+    await screen.press(screen.getByTestId("agenda-next-btn"));
+    await screen.waitFor(() => dayColumns(screen, "2026-12-09").length === 1);
+    expect(dayColumns(screen, FOCUS)).toHaveLength(0);
+
+    await screen.press(screen.getByTestId("agenda-prev-btn"));
+    await screen.press(screen.getByTestId("agenda-prev-btn"));
+    await screen.waitFor(() => dayColumns(screen, "2026-12-07").length === 1);
+  });
+
+  test("returns to today from a stepped date", async () => {
+    const { screen } = await renderSurface();
+    await screen.press(screen.getByTestId("agenda-next-btn"));
+    await screen.waitFor(() => dayColumns(screen, "2026-12-09").length === 1);
+    await screen.press(screen.getByTestId("agenda-today-btn"));
+    await screen.waitFor(() => dayColumns(screen, FOCUS).length === 1);
+  });
+
+  test("toggles completion inline without opening the sheet", async () => {
+    const { screen, calls } = await renderSurface();
+    await screen.press(screen.getByTestId("agenda-task-check-tsk_sched"));
+    await screen.waitFor(() => calls.toggles.length === 1);
+    expect(calls.toggles[0]).toEqual(["tsk_sched", false]);
+    expect(screen.queryByTestId("agenda-quick-sheet")).toBeNull();
+  });
+
+  test("long-pressing opens the quick sheet for quick completion, reschedule, unschedule and details", async () => {
+    const { screen, calls } = await renderSurface();
+    await screen.longPress(screen.getByTestId("agenda-task-block-tsk_sched"));
+    const sheet = await screen.waitFor(() => screen.queryByTestId("agenda-quick-sheet"));
+    expect(sheet.textContent).toContain("Deep work");
+    expect(sheet.textContent).toContain("10:00 – 11:00");
+
+    await screen.press(screen.getByText("Mark complete"));
+    await screen.waitFor(() => calls.toggles.length === 1);
+    expect(calls.toggles[0]).toEqual(["tsk_sched", false]);
+
+    await screen.press(screen.getByTestId("agenda-quick-tomorrow"));
+    await screen.waitFor(() => calls.reschedules.length === 1);
+    expect(calls.reschedules[0]).toEqual([
+      "tsk_sched",
+      { scheduledDate: "2026-12-09", scheduledStartMin: 10 * 60, durationMin: 60 },
+    ]);
+
+    await screen.press(screen.getByTestId("agenda-quick-earlier"));
+    await screen.waitFor(() => calls.reschedules.length === 2);
+    expect(calls.reschedules[1]?.[1].scheduledStartMin).toBe(9 * 60 + 30);
+
+    await screen.press(screen.getByText("Move to unscheduled"));
+    await screen.waitFor(() => calls.reschedules.length === 3);
+    expect(calls.reschedules[2]?.[1]).toEqual({
+      scheduledDate: null,
+      scheduledStartMin: null,
+      durationMin: null,
+    });
+    await screen.waitFor(() => screen.queryByTestId("agenda-quick-sheet") === null);
+  });
+
+  test("quick sheet switches workflow status and next-week schedule inside one sheet", async () => {
+    const { screen, calls } = await renderSurface();
+    await screen.longPress(screen.getByTestId("agenda-task-block-tsk_sched"));
+    await screen.waitFor(() => screen.queryByTestId("agenda-quick-sheet"));
+    expect(screen.getAllByTestId("agenda-quick-sheet")).toHaveLength(1);
+
+    await screen.press(screen.getByTestId("agenda-quick-status-wst_started"));
+    await screen.waitFor(() => calls.statuses.length === 1);
+    expect(calls.statuses[0]).toEqual(["tsk_sched", "wst_started"]);
+
+    await screen.press(screen.getByTestId("agenda-quick-next-week"));
+    await screen.waitFor(() => calls.reschedules.length === 1);
+    expect(calls.reschedules[0]).toEqual([
+      "tsk_sched",
+      // FOCUS is Tuesday 2026-12-08; "next week" is the coming Monday, not today + 7.
+      { scheduledDate: "2026-12-14", scheduledStartMin: 10 * 60, durationMin: 60 },
+    ]);
+    expect(screen.getAllByTestId("agenda-quick-sheet")).toHaveLength(1);
+  });
+
+  test("short-pressing a timed block navigates directly to full task detail", async () => {
+    const { screen, calls } = await renderSurface();
+    await screen.press(screen.getByTestId("agenda-task-block-tsk_sched"));
+    await screen.waitFor(() => calls.details.length === 1);
+    expect(calls.details[0]).toBe("tsk_sched");
+    expect(screen.queryByTestId("agenda-quick-sheet")).toBeNull();
+  });
+
+  test("escalates to the full task detail from the quick sheet", async () => {
+    const { screen, calls } = await renderSurface();
+    await screen.longPress(screen.getByTestId("agenda-task-block-tsk_sched"));
+    await screen.waitFor(() => screen.queryByTestId("agenda-quick-sheet"));
+    await screen.press(screen.getByText("Open full details"));
+    await screen.waitFor(() => calls.details.length === 1);
+    expect(calls.details[0]).toBe("tsk_sched");
+  });
+
+  test("schedules a pooled task into the first free slot of the focused day", async () => {
+    const { screen, calls } = await renderSurface();
+    await screen.press(screen.getByTestId("agenda-unscheduled-btn"));
+    const sheet = await screen.waitFor(() => screen.queryByTestId("agenda-unscheduled-sheet"));
+    expect(sheet.textContent).toContain("Backlog item");
+
+    await screen.press(screen.getByTestId("agenda-pool-task-tsk_pool"));
+    await screen.waitFor(() => calls.reschedules.length === 1);
+    expect(calls.reschedules[0]).toEqual([
+      "tsk_pool",
+      { scheduledDate: FOCUS, scheduledStartMin: 9 * 60, durationMin: 30 },
+    ]);
+    await screen.waitFor(() => screen.queryByTestId("agenda-unscheduled-sheet") === null);
+  });
+
+  test("an empty hour slot opens the create callback with that start minute", async () => {
+    const { screen, calls } = await renderSurface();
+    await screen.press(screen.getByTestId(`agenda-slot-${FOCUS}-14`));
+    await screen.waitFor(() => calls.creates.length === 1);
+    expect(calls.creates[0]).toEqual([FOCUS, 14 * 60]);
+  });
+});

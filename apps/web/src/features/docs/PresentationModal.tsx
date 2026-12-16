@@ -1,0 +1,300 @@
+"use client";
+
+import {
+  splitMarkdownIntoSlides,
+  type AdeThreadBinding,
+  type ArtifactSandboxTicket,
+  type DocumentArtifactId,
+  type DocumentId,
+  type ReaderTypographyPrefs,
+  type Space,
+  type SubmitArtifactCommentInput,
+  type ViewQueryRequestInput,
+  type ViewQueryResponse,
+} from "@inkade/core";
+import { DEFAULT_TYPOGRAPHY_PREFS, type DispatchEntityCommentResult } from "@inkade/editor/core";
+import { MemoizedMarkdownProse, type ReaderWorkspaceDoc } from "@inkade/editor/reader";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { cn, Dialog, DialogPopup, DialogTitle, EmptyState, useResolvedTheme } from "@inkade/ui";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  formatPresentationSlideLabel,
+  PresentationFooterControls,
+  PresentationHeaderHud,
+  PresentationSpeakerNotesDrawer,
+  usePresentationKeyboardNavigation,
+} from "./PresentationControls.tsx";
+
+export { formatPresentationSlideLabel };
+
+const EMPTY_WORKSPACE_DOCS: readonly ReaderWorkspaceDoc[] = [];
+const EMPTY_SPACES: readonly Pick<Space, "id" | "name" | "color" | "icon">[] = [];
+const EMPTY_BINDINGS: readonly AdeThreadBinding[] = [];
+
+export interface PresentationModalProps {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly title: string;
+  readonly markdown: string;
+  readonly typographyPrefs?: ReaderTypographyPrefs | undefined;
+  readonly theme?: "light" | "dark" | undefined;
+  readonly workspaceDocs?: readonly ReaderWorkspaceDoc[] | undefined;
+  readonly spaces?: readonly Pick<Space, "id" | "name" | "color" | "icon">[] | undefined;
+  readonly bindings?: readonly AdeThreadBinding[] | undefined;
+  readonly embeddedViewSnapshots?: Readonly<Record<string, ViewQueryResponse>> | undefined;
+  readonly onQueryInkadeView?: ((spec: ViewQueryRequestInput) => Promise<ViewQueryResponse>) | undefined;
+  readonly onIssueArtifactTicket?: ((artifactId: DocumentArtifactId) => Promise<ArtifactSandboxTicket>) | undefined;
+  readonly onSubmitArtifactComment?: ((artifactId: DocumentArtifactId, input: SubmitArtifactCommentInput) => Promise<DispatchEntityCommentResult>) | undefined;
+  readonly onOpenSecuritySettings?: (() => void) | undefined;
+  readonly onOpenDocument?: ((docId: DocumentId, publicShareToken?: string | null) => void) | undefined;
+  readonly onOpenWikilink?: ((targetSlugOrTitle: string, event?: React.MouseEvent) => void) | undefined;
+}
+
+export interface PresentationStageProps
+  extends Omit<PresentationModalProps, "open" | "onOpenChange"> {
+  readonly active?: boolean | undefined;
+  readonly isFullscreen?: boolean | undefined;
+  readonly onFullscreenChange?: ((fullscreen: boolean) => void) | undefined;
+  readonly onRequestClose: () => void;
+  readonly renderHeadingTitle?: ((headingText: string) => React.ReactElement) | undefined;
+}
+
+function usePresentationFullscreen({
+  controlledFullscreen,
+  onFullscreenChange,
+  stageRootRef,
+}: {
+  readonly controlledFullscreen?: boolean | undefined;
+  readonly onFullscreenChange?: ((fullscreen: boolean) => void) | undefined;
+  readonly stageRootRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  const [uncontrolledFullscreen, setUncontrolledFullscreen] = useState(false);
+  const isFullscreen = controlledFullscreen ?? uncontrolledFullscreen;
+
+  const setFullscreenState = useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) => {
+      setUncontrolledFullscreen((prev) => {
+        const resolved = typeof next === "function" ? next(prev) : next;
+        onFullscreenChange?.(resolved);
+        return resolved;
+      });
+    },
+    [onFullscreenChange],
+  );
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const handleFsChange = (): void => setFullscreenState(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", handleFsChange);
+    return () => document.removeEventListener("fullscreenchange", handleFsChange);
+  }, [setFullscreenState]);
+
+  const toggleFullscreen = useCallback(async () => {
+    const el = stageRootRef.current;
+    if (typeof document !== "undefined" && document.fullscreenElement) {
+      try { await document.exitFullscreen(); setFullscreenState(false); return; } catch { /* fallback */ }
+    }
+    if (el && typeof el.requestFullscreen === "function") {
+      try { await el.requestFullscreen(); setFullscreenState(true); return; } catch { /* fallback */ }
+    }
+    setFullscreenState((prev) => !prev);
+  }, [setFullscreenState, stageRootRef]);
+
+  return { isFullscreen, setFullscreenState, toggleFullscreen };
+}
+
+function PresentationSlideViewport({
+  activeSlide,
+  safeIndex,
+  typographyPrefs,
+  theme,
+  workspaceDocs,
+  spaces,
+  bindings,
+  embeddedViewSnapshots,
+  onQueryInkadeView,
+  onIssueArtifactTicket,
+  onSubmitArtifactComment,
+  onOpenSecuritySettings,
+  onOpenDocument,
+  onOpenWikilink,
+}: Pick<
+  PresentationStageProps,
+  | "typographyPrefs"
+  | "workspaceDocs"
+  | "spaces"
+  | "bindings"
+  | "embeddedViewSnapshots"
+  | "onQueryInkadeView"
+  | "onIssueArtifactTicket"
+  | "onSubmitArtifactComment"
+  | "onOpenSecuritySettings"
+  | "onOpenDocument"
+  | "onOpenWikilink"
+> & {
+  readonly activeSlide: ReturnType<typeof splitMarkdownIntoSlides>["slides"][number] | null;
+  readonly safeIndex: number;
+  readonly theme: "light" | "dark";
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const resolvedTypography = typographyPrefs ?? DEFAULT_TYPOGRAPHY_PREFS;
+  const resolvedDocs = workspaceDocs ?? EMPTY_WORKSPACE_DOCS;
+  const resolvedSpaces = spaces ?? EMPTY_SPACES;
+  const resolvedBindings = bindings ?? EMPTY_BINDINGS;
+  const docsByKey = useMemo(() => {
+    const map = new Map<string, ReaderWorkspaceDoc>();
+    for (const item of resolvedDocs) {
+      map.set(item.id.toLowerCase(), item);
+      map.set(item.slug.toLowerCase(), item);
+      map.set(item.title.toLowerCase(), item);
+    }
+    return map;
+  }, [resolvedDocs]);
+  const spaceById = useMemo(() => new Map(resolvedSpaces.map((s) => [s.id, s])), [resolvedSpaces]);
+  const paperMode = resolvedTypography.paper;
+
+  return (
+    <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4 sm:p-8">
+      {activeSlide ? (
+        <section
+          aria-label={activeSlide.title}
+          className={cn(
+            "relative flex aspect-video max-h-full w-full max-w-[min(100%,calc((100vh-11.5rem)*16/9))] flex-col overflow-hidden rounded-2xl border border-border bg-background text-foreground shadow-[var(--elevation-raised)] transition-colors duration-[var(--duration-fast)]",
+            paperMode === "sepia" && "inkade-paper-sepia",
+          )}
+          data-paper={paperMode === "sepia" ? "sepia" : undefined}
+          data-slide-index={safeIndex}
+          data-testid="presentation-slide-stage"
+        >
+          <div className="flex min-h-0 flex-1 overflow-y-auto px-6 py-6 sm:px-10 sm:py-7">
+            <div className="inkade-prose my-auto w-full min-w-0" data-font={resolvedTypography.fontFamily} data-measure="full" data-paper={paperMode === "sepia" ? "sepia" : undefined} data-size={resolvedTypography.fontSize}>
+              <MemoizedMarkdownProse
+                bindings={resolvedBindings} docsByKey={docsByKey} embeddedViewSnapshots={embeddedViewSnapshots}
+                onIssueArtifactTicket={onIssueArtifactTicket} onOpenDocument={onOpenDocument}
+                onOpenSecuritySettings={onOpenSecuritySettings} onOpenWikilink={onOpenWikilink}
+                onQueryInkadeView={onQueryInkadeView} onSubmitArtifactComment={onSubmitArtifactComment}
+                paperMode={paperMode} renderedMarkdown={activeSlide.markdown} spaceById={spaceById}
+                spaces={resolvedSpaces} theme={theme} workspaceDocs={resolvedDocs}
+              />
+            </div>
+          </div>
+        </section>
+      ) : (
+        <EmptyState
+          className="bg-card px-6 py-8"
+          density="compact"
+          description={t("presentation.emptyDocument")}
+          surface="dashed"
+        />
+      )}
+    </div>
+  );
+}
+
+export function PresentationStage(props: PresentationStageProps): React.ReactElement {
+  const {
+    active = true, isFullscreen: controlledFullscreen, onFullscreenChange, onRequestClose,
+    renderHeadingTitle, title, markdown, typographyPrefs = DEFAULT_TYPOGRAPHY_PREFS, theme: explicitTheme,
+  } = props;
+  const { t } = useInkadeTranslation();
+  const theme = useResolvedTheme(explicitTheme);
+  const stageRootRef = useRef<HTMLDivElement>(null);
+
+  const { slides } = useMemo(() => splitMarkdownIntoSlides(markdown, title), [markdown, title]);
+  const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const { isFullscreen, setFullscreenState, toggleFullscreen } = usePresentationFullscreen({
+    controlledFullscreen, onFullscreenChange, stageRootRef,
+  });
+
+  const totalSlides = slides.length;
+  const safeIndex = totalSlides > 0 ? Math.min(currentSlideIndex, totalSlides - 1) : 0;
+  const activeSlide = slides[safeIndex] ?? null;
+
+  useEffect(() => {
+    if (!active) { setFullscreenState(false); return undefined; }
+    setCurrentSlideIndex(0);
+    if (typeof globalThis.requestAnimationFrame === "function") {
+      const rafId = globalThis.requestAnimationFrame(() => stageRootRef.current?.focus({ preventScroll: true }));
+      return () => {
+        if (typeof globalThis.cancelAnimationFrame === "function") globalThis.cancelAnimationFrame(rafId);
+      };
+    }
+    stageRootRef.current?.focus({ preventScroll: true });
+    return undefined;
+  }, [active, setFullscreenState]);
+
+  const goPrev = useCallback(() => setCurrentSlideIndex((prev) => Math.max(0, prev - 1)), []);
+  const goNext = useCallback(() => setCurrentSlideIndex((prev) => Math.min(Math.max(0, totalSlides - 1), prev + 1)), [totalSlides]);
+
+  usePresentationKeyboardNavigation({
+    active, totalSlides, stageRootRef, goPrev, goNext, setCurrentSlideIndex,
+    setNotesOpen, toggleFullscreen, setFullscreenState, onRequestClose,
+  });
+
+  const paperMode = typographyPrefs.paper;
+  const progressPercent = totalSlides > 0 ? Math.round(((safeIndex + 1) / totalSlides) * 100) : 0;
+
+  return (
+    <div
+      className="flex h-full min-h-0 w-full flex-col bg-[var(--studio-ground,var(--muted))] text-foreground outline-none"
+      data-fullscreen={isFullscreen ? "true" : "false"}
+      data-paper={paperMode === "sepia" ? "sepia" : undefined}
+      data-testid="presentation-stage-root"
+      ref={stageRootRef}
+      tabIndex={-1}
+    >
+      <PresentationHeaderHud
+        activeSlide={activeSlide} headingLabel={t("presentation.dialogTitle", { title })} isFullscreen={isFullscreen}
+        notesOpen={notesOpen} onRequestClose={onRequestClose} onToggleFullscreen={() => void toggleFullscreen()}
+        onToggleNotes={() => setNotesOpen((prev) => !prev)} renderHeadingTitle={renderHeadingTitle} safeIndex={safeIndex} totalSlides={totalSlides}
+      />
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden sm:flex-row">
+        <PresentationSlideViewport {...props} activeSlide={activeSlide} safeIndex={safeIndex} theme={theme} typographyPrefs={typographyPrefs} />
+        {notesOpen && (
+          <PresentationSpeakerNotesDrawer safeIndex={safeIndex} speakerNotes={activeSlide?.speakerNotes} totalSlides={totalSlides} />
+        )}
+      </div>
+      <PresentationFooterControls
+        isFullscreen={isFullscreen} onNext={goNext} onPrev={goPrev} onSelectSlide={setCurrentSlideIndex}
+        progressPercent={progressPercent} safeIndex={safeIndex} slides={slides} stageRootRef={stageRootRef} totalSlides={totalSlides}
+      />
+    </div>
+  );
+}
+
+export function PresentationModal({
+  open,
+  onOpenChange,
+  ...stageProps
+}: PresentationModalProps): React.ReactElement {
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogPopup
+        bottomStickOnMobile={false}
+        className={cn(
+          "flex flex-col overflow-hidden bg-[var(--studio-ground,var(--muted))] p-0 text-foreground transition-[width,height,border-radius] duration-[var(--duration-fast)] ease-[var(--ease-smooth-out)]",
+          isFullscreen
+            ? "inset-0 top-0 left-0 h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 rounded-none border-0"
+            : "top-1/2 left-1/2 h-[92dvh] max-h-[92dvh] w-[96vw] max-w-none -translate-x-1/2 -translate-y-1/2 rounded-2xl",
+        )}
+        data-fullscreen={isFullscreen ? "true" : "false"}
+        data-testid="presentation-modal"
+        showCloseButton={false}
+      >
+        <PresentationStage
+          {...stageProps}
+          active={open}
+          isFullscreen={isFullscreen}
+          onFullscreenChange={setIsFullscreen}
+          onRequestClose={() => onOpenChange(false)}
+          renderHeadingTitle={(headingLabel) => (
+            <DialogTitle className="truncate font-sans text-sm font-semibold">{headingLabel}</DialogTitle>
+          )}
+        />
+      </DialogPopup>
+    </Dialog>
+  );
+}

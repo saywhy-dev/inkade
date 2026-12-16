@@ -1,0 +1,471 @@
+import {
+  InkadeError,
+  asSpaceId,
+  slugifyTitle,
+  type PropertyFieldDefinition,
+  type Space,
+  type SpaceId,
+} from "@inkade/core";
+import type { ImportCommitContext } from "./context.ts";
+import { publishSpaceEntityChanged } from "../../../realtime/entity-events.ts";
+import { assertAdminPrincipal, assertScope } from "../../scope-guard.ts";
+import type { ParsedImportDocCandidate } from "../types.ts";
+
+/**
+ * Builds (and caches) the nested Space tree an import targets: every folder path of the bundle is
+ * created once, reusing existing children by name, and each CSV/Notion database schema plan is
+ * merged into its target Space's property schema. Every mutation is audited and published.
+ */
+export interface ImportSpaceTree {
+  readonly ensureFolderSpace: (segments: readonly string[], rootSlug?: string) => Promise<Space>;
+  readonly createdSpaceIds: readonly SpaceId[];
+  readonly schemaUpdatedSpaceIds: readonly SpaceId[];
+}
+
+/** Candidate → target Space, resolved by a deterministic pre-warm pass instead of during a chunk. */
+export interface ImportFolderSpaceIndex {
+  readonly spaceIdFor: (candidate: ParsedImportDocCandidate) => SpaceId;
+}
+
+const IMPORT_SPACE_ID_RE = /^spc_[A-Za-z0-9_-]+$/;
+
+/** Preserves exported custom space ids so custom-object `spaceId` references round-trip. */
+async function materializeManifestSpaces(
+  ctx: ImportCommitContext,
+  createdSpaceIds: SpaceId[],
+): Promise<void> {
+  const manifest = ctx.bundle.spaceManifest;
+  if (!manifest || manifest.length === 0) return;
+  const sorted = [...manifest].sort((a, b) => {
+    const depthDiff =
+      a.slugPath.split("/").filter(Boolean).length - b.slugPath.split("/").filter(Boolean).length;
+    return depthDiff !== 0 ? depthDiff : a.slugPath.localeCompare(b.slugPath);
+  });
+  const bySlugPath = new Map<string, Space>();
+  for (const entry of sorted) {
+    const segments = entry.slugPath.split("/").filter(Boolean);
+    if (segments.length === 0) continue;
+    const parentPath = segments.slice(0, -1).join("/").toLowerCase();
+    const parent = parentPath ? bySlugPath.get(parentPath) : undefined;
+    if (parentPath && !parent) continue;
+    const parentId = parent?.id ?? null;
+    const slug = entry.slug.trim() || slugifyTitle(entry.name);
+    const existingById = entry.id
+      ? ctx.allSpaces.find((space) => space.id === entry.id)
+      : undefined;
+    const existingByPath =
+      existingById ??
+      ctx.allSpaces.find(
+        (space) =>
+          space.archivedAt === null &&
+          space.parentId === parentId &&
+          (space.slug.toLowerCase() === slug.toLowerCase() ||
+            space.name.trim().toLowerCase() === entry.name.trim().toLowerCase()),
+      );
+    if (existingByPath) {
+      if (entry.id) ctx.importedSpaceIdBySourceId.set(entry.id, existingByPath.id);
+      bySlugPath.set(entry.slugPath.toLowerCase(), existingByPath);
+      continue;
+    }
+    if (parent) {
+      assertCanCreateChildSpace(ctx, parent);
+    } else {
+      assertScope(
+        ctx.principal.scope,
+        "write",
+        { entityType: "space", spaceId: null },
+        ctx.allSpaces,
+      );
+    }
+    let requestedId =
+      entry.id && IMPORT_SPACE_ID_RE.test(entry.id)
+        ? asSpaceId(entry.id)
+        : undefined;
+    // `spaces.id` is a global SQLite primary key: an exported id from another workspace (or the
+    // same multi-workspace database) must be remapped instead of throwing UNIQUE constraint.
+    if (
+      requestedId &&
+      (await ctx.deps.kernel.workspaceAuth.spaceIdExists(requestedId))
+    ) {
+      requestedId = undefined;
+    }
+    const created = await ctx.deps.kernel.workspaceAuth.createSpace(
+      ctx.principal.workspaceId,
+      {
+        parentId,
+        name: entry.name,
+        slug,
+        ...(entry.icon ? { icon: entry.icon } : {}),
+        ...(entry.color ? { color: entry.color } : {}),
+        ...(entry.defaultKind ? { defaultKind: entry.defaultKind } : {}),
+      },
+      requestedId ? { id: requestedId } : undefined,
+    );
+    if (entry.id) ctx.importedSpaceIdBySourceId.set(entry.id, created.id);
+    ctx.allSpaces.push(created);
+    bySlugPath.set(entry.slugPath.toLowerCase(), created);
+    createdSpaceIds.push(created.id);
+    await recordSpaceCreated(ctx, created.id, created.name);
+  }
+}
+
+/**
+ * Pure projection of the manifest space tree (existing + would-be-created spaces) used by the
+ * commit pre-flight so schema scope checks see the exact target hierarchy before any mutation.
+ */
+export function projectManifestSpacesForPreflight(ctx: ImportCommitContext): Space[] {
+  const manifest = ctx.bundle.spaceManifest;
+  const spaces: Space[] = [...ctx.allSpaces];
+  if (!manifest || manifest.length === 0) return spaces;
+  const sorted = [...manifest].sort((a, b) => {
+    const depthDiff =
+      a.slugPath.split("/").filter(Boolean).length - b.slugPath.split("/").filter(Boolean).length;
+    return depthDiff !== 0 ? depthDiff : a.slugPath.localeCompare(b.slugPath);
+  });
+  const bySlugPath = new Map<string, Space>();
+  let syntheticCounter = 0;
+  for (const entry of sorted) {
+    const segments = entry.slugPath.split("/").filter(Boolean);
+    if (segments.length === 0) continue;
+    const parentPath = segments.slice(0, -1).join("/").toLowerCase();
+    const parent = parentPath ? bySlugPath.get(parentPath) : undefined;
+    if (parentPath && !parent) continue;
+    const parentId = parent?.id ?? null;
+    const slug = entry.slug.trim() || slugifyTitle(entry.name);
+    const existingById = entry.id ? spaces.find((space) => space.id === entry.id) : undefined;
+    const existingByPath =
+      existingById ??
+      spaces.find(
+        (space) =>
+          space.archivedAt === null &&
+          space.parentId === parentId &&
+          (space.slug.toLowerCase() === slug.toLowerCase() ||
+            space.name.trim().toLowerCase() === entry.name.trim().toLowerCase()),
+      );
+    if (existingByPath) {
+      bySlugPath.set(entry.slugPath.toLowerCase(), existingByPath);
+      continue;
+    }
+    syntheticCounter += 1;
+    const projectedId =
+      entry.id && IMPORT_SPACE_ID_RE.test(entry.id)
+        ? asSpaceId(entry.id)
+        : asSpaceId(`spc_preflight_${syntheticCounter}`);
+    const projected: Space = {
+      id: projectedId,
+      workspaceId: ctx.principal.workspaceId,
+      parentId,
+      slug,
+      name: entry.name,
+      ...(entry.icon ? { icon: entry.icon } : {}),
+      ...(entry.color ? { color: entry.color } : {}),
+      ...(entry.defaultKind ? { defaultKind: entry.defaultKind } : {}),
+      sortOrder: 0,
+      archivedAt: null,
+      createdAt: "",
+      updatedAt: "",
+    };
+    spaces.push(projected);
+    bySlugPath.set(entry.slugPath.toLowerCase(), projected);
+  }
+  return spaces;
+}
+
+export function findSpaceBySlugPath(
+  allSpaces: readonly Space[],
+  slugPath: string,
+): Space | undefined {
+  const segments = slugPath.split("/").filter(Boolean);
+  if (segments.length === 0) return undefined;
+  let parent: Space | undefined;
+  for (const segment of segments) {
+    const normalized = segment.trim().toLowerCase();
+    const parentId = parent?.id ?? null;
+    const match = allSpaces.find(
+      (space) =>
+        space.archivedAt === null &&
+        space.parentId === parentId &&
+        (space.slug.toLowerCase() === normalized ||
+          space.name.trim().toLowerCase() === normalized),
+    );
+    if (!match) return undefined;
+    parent = match;
+  }
+  return parent;
+}
+
+export async function createSpaceTree(ctx: ImportCommitContext): Promise<ImportSpaceTree> {
+  const createdSpaceIds: SpaceId[] = [];
+  const schemaUpdatedSpaceIds: SpaceId[] = [];
+  const spaceByFolderPath = new Map<string, Space>([["", ctx.rootSpace]]);
+  const ensureFolderSpace = buildFolderSpaceEnsurer(ctx, spaceByFolderPath, createdSpaceIds);
+
+  await materializeManifestSpaces(ctx, createdSpaceIds);
+
+  for (const schemaPlan of ctx.bundle.schemas) {
+    if (schemaPlan.scopeType === "workspace") {
+      assertAdminPrincipal(ctx.principal, ctx.allSpaces);
+      await applySchemaPlan(ctx, null, schemaPlan.fields, "workspace");
+      continue;
+    }
+    let targetSpace: Space | undefined = schemaPlan.spaceSlugPath
+      ? findSpaceBySlugPath(ctx.allSpaces, schemaPlan.spaceSlugPath)
+      : undefined;
+    if (!targetSpace) {
+      const segs = schemaPlan.folderPath.split("/").filter(Boolean);
+      targetSpace = await ensureFolderSpace(segs);
+    }
+    assertScope(
+      ctx.principal.scope,
+      "write",
+      { entityType: "document", spaceId: targetSpace.id },
+      ctx.allSpaces,
+    );
+    await applySchemaPlan(ctx, targetSpace, schemaPlan.fields, "space");
+    schemaUpdatedSpaceIds.push(targetSpace.id);
+  }
+
+  return { ensureFolderSpace, createdSpaceIds, schemaUpdatedSpaceIds };
+}
+
+/**
+ * Creates every folder Space the bundle targets before the chunked write pass starts. Folder Spaces
+ * are a sequential, name-deduped mutation, so doing it once up front keeps a 50-item `prepare`
+ * fan-out from creating the same Space twice (and keeps the write pass free of lock-taking work).
+ */
+export async function prewarmImportFolderSpaces(
+  ctx: ImportCommitContext,
+  ensureFolderSpace: ImportSpaceTree["ensureFolderSpace"],
+): Promise<ImportFolderSpaceIndex> {
+  const spaceIdByKey = new Map<string, SpaceId>();
+  for (const candidate of ctx.bundle.docs) {
+    const key = folderSpaceKey(candidate);
+    if (spaceIdByKey.has(key)) continue;
+    const space = await ensureFolderSpace(candidate.folderSegments, candidate.workspaceRootSlug);
+    spaceIdByKey.set(key, space.id);
+  }
+  return {
+    spaceIdFor: (candidate) => {
+      const spaceId = spaceIdByKey.get(folderSpaceKey(candidate));
+      if (spaceId === undefined) {
+        throw new Error(
+          `Import invariant: folder Space for "${candidate.sourcePath}" was not pre-warmed`,
+        );
+      }
+      return spaceId;
+    },
+  };
+}
+
+function folderSpaceKey(candidate: ParsedImportDocCandidate): string {
+  return `${candidate.workspaceRootSlug?.trim().toLowerCase() ?? ""}\u0000${candidate.folderSegments
+    .map((segment) => segment.trim().toLowerCase())
+    .join("/")}`;
+}
+
+/** Maps a workspace-export root slug back onto the matching root Space in the target workspace. */
+export function resolveImportRootSpace(
+  ctx: ImportCommitContext,
+  rootSlug: string | undefined,
+): Space {
+  const normalized = rootSlug?.trim().toLowerCase();
+  if (!normalized) return ctx.rootSpace;
+  return (
+    ctx.allSpaces.find(
+      (space) =>
+        space.parentId === null &&
+        space.archivedAt === null &&
+        space.slug.trim().toLowerCase() === normalized,
+    ) ??
+    ctx.allSpaces.find(
+      (space) =>
+        space.parentId === null &&
+        space.archivedAt === null &&
+        space.name.trim().toLowerCase() === normalized,
+    ) ??
+    ctx.rootSpace
+  );
+}
+
+/**
+ * Creating a descendant Space is a scope-increasing write: with `includeDescendants: false` the new
+ * child is outside the token's whitelist, so the import must fail instead of planting data the
+ * caller can neither read nor clean up.
+ */
+export function assertCanCreateChildSpaceIn(
+  ctx: ImportCommitContext,
+  parent: Space,
+  allSpaces: readonly Space[],
+): void {
+  assertScope(
+    ctx.principal.scope,
+    "write",
+    { entityType: "space", spaceId: parent.id },
+    allSpaces,
+  );
+  if (ctx.principal.scope.spaceIds !== "*" && !ctx.principal.scope.includeDescendants) {
+    throw new InkadeError(
+      "FORBIDDEN",
+      `Import cannot create child spaces with a scope that excludes descendants (parent space "${parent.id}")`,
+    );
+  }
+}
+
+export function assertCanCreateChildSpace(ctx: ImportCommitContext, parent: Space): void {
+  assertCanCreateChildSpaceIn(ctx, parent, ctx.allSpaces);
+}
+
+/** Resolves `/a/b/c` to nested Spaces, creating missing children level by level. */
+function buildFolderSpaceEnsurer(
+  ctx: ImportCommitContext,
+  spaceByFolderPath: Map<string, Space>,
+  createdSpaceIds: SpaceId[],
+): (segments: readonly string[]) => Promise<Space> {
+  return async (segments: readonly string[], rootSlug?: string): Promise<Space> => {
+    const rootSpace = resolveImportRootSpace(ctx, rootSlug);
+    if (segments.length === 0) return rootSpace;
+    let parent = rootSpace;
+    const prefix: string[] = [];
+    for (const rawSeg of segments) {
+      const seg = rawSeg.trim() || "Imported";
+      prefix.push(seg);
+      const key = `${rootSpace.id}:${prefix.join("/")}`;
+      const cached = spaceByFolderPath.get(key);
+      if (cached) {
+        parent = cached;
+        continue;
+      }
+      const existingChild = ctx.allSpaces.find(
+        (s) =>
+          s.archivedAt === null &&
+          s.parentId === parent.id &&
+          s.name.trim().toLowerCase() === seg.toLowerCase(),
+      );
+      if (existingChild) {
+        spaceByFolderPath.set(key, existingChild);
+        parent = existingChild;
+        continue;
+      }
+
+      assertCanCreateChildSpace(ctx, parent);
+      const created = await ctx.deps.kernel.workspaceAuth.createSpace(ctx.principal.workspaceId, {
+        parentId: parent.id,
+        name: seg,
+        slug: slugifyTitle(seg),
+        defaultKind: "article",
+      });
+      ctx.allSpaces.push(created);
+      spaceByFolderPath.set(key, created);
+      createdSpaceIds.push(created.id);
+      await recordSpaceCreated(ctx, created.id, created.name);
+      parent = created;
+    }
+    return parent;
+  };
+}
+
+async function recordSpaceCreated(
+  ctx: ImportCommitContext,
+  spaceId: SpaceId,
+  spaceName: string,
+): Promise<void> {
+  await ctx.deps.auditService.recordPrincipalEvent(
+    ctx.principal,
+    {
+      transport: ctx.transport,
+      action: "import.space.create",
+      resource: `space:${spaceId}`,
+      spaceId,
+      decision: "allowed",
+      summary: `Imported folder space "${spaceName}" (${ctx.format})`,
+      reversible: true,
+      batchId: ctx.batchId,
+      executionMode: "autonomous",
+    },
+    ctx.execCtx,
+  );
+  publishSpaceEntityChanged(ctx.deps.sseHub, ctx.principal, spaceId, {
+    entity: "space",
+    action: "created",
+    entityId: spaceId,
+  });
+}
+
+/** Merges a database's inferred fields into the Space or workspace document schema. */
+async function applySchemaPlan(
+  ctx: ImportCommitContext,
+  targetSpace: Space | null,
+  planFields: readonly PropertyFieldDefinition[],
+  scopeType: "space" | "workspace",
+): Promise<void> {
+  const scopeId = scopeType === "space" && targetSpace ? targetSpace.id : null;
+  if (scopeType === "space" && !targetSpace) return;
+  if (scopeType === "workspace") {
+    assertAdminPrincipal(ctx.principal, ctx.allSpaces);
+  } else if (targetSpace) {
+    assertScope(
+      ctx.principal.scope,
+      "write",
+      { entityType: "document", spaceId: targetSpace.id },
+      ctx.allSpaces,
+    );
+  }
+  const priorSchema = await ctx.deps.kernel.object.getPropertySchema(
+    ctx.principal.workspaceId,
+    { entityType: "document", scopeType, scopeId },
+  );
+  const priorFields = priorSchema?.fields ?? [];
+  const mergedFields = [...priorFields];
+  const existingKeys = new Set(priorFields.map((f) => f.key));
+  for (const f of planFields) {
+    if (!existingKeys.has(f.key)) {
+      mergedFields.push(f);
+      existingKeys.add(f.key);
+    }
+  }
+  const savedSchema = await ctx.deps.kernel.object.upsertPropertySchema(
+    ctx.principal.workspaceId,
+    {
+      entityType: "document",
+      scopeType,
+      ...(scopeId ? { scopeId } : {}),
+      ...(scopeId ? { spaceId: scopeId } : {}),
+      fields: mergedFields,
+    },
+  );
+  await ctx.deps.auditService.recordPrincipalEvent(
+    ctx.principal,
+    {
+      transport: ctx.transport,
+      action: "import.schema.update",
+      resource: `entity-property-schema:${savedSchema.id}`,
+      spaceId: scopeId,
+      decision: "allowed",
+      diffPreview: {
+        oldSnippet: `${priorFields.length} schema fields`,
+        newSnippet: `${savedSchema.fields.length} schema fields`,
+      },
+      undoPayload: {
+        kind: "entity_property_schema_restore",
+        schemaId: savedSchema.id,
+        entityType: "document",
+        scopeType,
+        scopeId,
+        priorFields: [...priorFields],
+        priorSchemaVersion: priorSchema?.schemaVersion ?? 0,
+      },
+      summary: `Imported schema (${planFields.length} fields) into "${targetSpace?.name ?? "workspace"}"`,
+      reversible: true,
+      batchId: ctx.batchId,
+      executionMode: "autonomous",
+    },
+    ctx.execCtx,
+  );
+  if (targetSpace) {
+    publishSpaceEntityChanged(ctx.deps.sseHub, ctx.principal, targetSpace.id, {
+      entity: "entity_property_schema",
+      action: "updated",
+      entityId: savedSchema.id,
+    });
+  }
+}

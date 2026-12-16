@@ -1,0 +1,339 @@
+import { and, eq, sql } from "drizzle-orm";
+import {
+  InkadeError,
+  type CreateDocumentInput,
+  type DocumentId,
+  type DocumentRecord,
+  type DocumentSummary,
+  type SpaceId,
+  type UpdateDocumentInput,
+  type UserId,
+  type WorkspaceId,
+} from "@inkade/core";
+import { documents } from "../../../../schema/sqlite.ts";
+import type {
+  CreateDocumentOptions,
+  DocumentSeedIdentity,
+  FindDocumentBySourceUrlOptions,
+  InboxCandidateDocumentCounts,
+  ListDocumentsOptions,
+  ListInboxCandidateDocumentsOptions,
+  UpdateDocumentOptions,
+} from "./types.ts";
+import {
+  buildDocumentListConditions,
+  buildDocumentListOrder,
+  DOCUMENT_SUMMARY_COLUMNS,
+  unbindGuidanceRefsForDocumentSync,
+} from "./document-helpers.ts";
+import { createDocumentSync, getOrCreateDailyOutlineSync } from "./document-create.ts";
+import {
+  listDocumentSeedIdentitiesSync,
+  matchesDocumentSeedFingerprintSync,
+  recordDocumentSeedIdentitySync,
+} from "./document-seed-identity.ts";
+import { hydrateDocumentRowSync, hydrateDocumentRowsSync } from "./document-hydrate.ts";
+import {
+  addDocumentTagsToDocSync,
+  attestDocumentOwnerSync,
+  hardDeleteDocumentSync,
+  restoreDocumentSync,
+  setDocumentUnreadAgentUpdateSync,
+  trashDocumentSync,
+} from "./document-lifecycle.ts";
+import {
+  countInboxCandidateDocumentsSync,
+  findActiveDailyDocumentIdSync,
+  findDocumentBySourceUrlRowSync,
+  listInboxCandidateDocumentsSync,
+} from "./document-lookup.ts";
+import { applyDocumentUpdateEffectsSync } from "./document-update-effects.ts";
+import {
+  buildDocumentUpdatePlan,
+  persistDocumentUpdateSync,
+  reloadUpdatedDocumentSync,
+  resolveSavedTagsSync,
+} from "./document-update-plan.ts";
+import { assertStrictIsoTimestamp, syncToPromise, type SqliteRepoContext } from "../../helpers/index.ts";
+import { mapDocumentRow, mapDocumentSummaryRow } from "../../mappers/documents.ts";
+
+export class DocumentOps {
+  constructor(private readonly ctx: SqliteRepoContext) {}
+
+  listDocumentSummaries(
+    workspaceId: WorkspaceId,
+    options?: ListDocumentsOptions,
+  ): Promise<readonly DocumentSummary[]> {
+    return syncToPromise(() => {
+      const conditions = buildDocumentListConditions(workspaceId, options);
+      if (!conditions) return [];
+      let query = this.ctx.db
+        .select(DOCUMENT_SUMMARY_COLUMNS)
+        .from(documents)
+        .where(and(...conditions))
+        .orderBy(...buildDocumentListOrder(options))
+        .$dynamic();
+      if (options?.limit !== null) {
+        query = query.limit(options?.limit ?? 100).offset(options?.offset ?? 0);
+      }
+      return hydrateDocumentRowsSync(this.ctx, query.all(), mapDocumentSummaryRow);
+    });
+  }
+
+  countDocumentSummaries(workspaceId: WorkspaceId, options?: ListDocumentsOptions): Promise<number> {
+    return syncToPromise(() => {
+      const conditions = buildDocumentListConditions(workspaceId, options);
+      if (!conditions) return 0;
+      const row = this.ctx.db
+        .select({ count: sql<number>`count(*)` })
+        .from(documents)
+        .where(and(...conditions))
+        .get();
+      return Number(row?.count ?? 0);
+    });
+  }
+
+  listDocuments(
+    workspaceId: WorkspaceId,
+    options?: ListDocumentsOptions,
+  ): Promise<readonly DocumentRecord[]> {
+    return syncToPromise(() => {
+      const conditions = buildDocumentListConditions(workspaceId, options);
+      if (!conditions) return [];
+      let query = this.ctx.db
+        .select()
+        .from(documents)
+        .where(and(...conditions))
+        .orderBy(...buildDocumentListOrder(options))
+        .$dynamic();
+      if (options?.limit !== null) {
+        query = query.limit(options?.limit ?? 100).offset(options?.offset ?? 0);
+      }
+      return hydrateDocumentRowsSync(this.ctx, query.all(), mapDocumentRow);
+    });
+  }
+
+  listInboxCandidateDocuments(
+    workspaceId: WorkspaceId,
+    options?: ListInboxCandidateDocumentsOptions,
+  ): Promise<readonly DocumentSummary[]> {
+    return syncToPromise(() => listInboxCandidateDocumentsSync(this.ctx, workspaceId, options));
+  }
+
+  countInboxCandidateDocuments(
+    workspaceId: WorkspaceId,
+    options?: Omit<ListInboxCandidateDocumentsOptions, "limit" | "before" | "stream">,
+  ): Promise<InboxCandidateDocumentCounts> {
+    return syncToPromise(() => countInboxCandidateDocumentsSync(this.ctx, workspaceId, options));
+  }
+
+  getDocumentById(workspaceId: WorkspaceId, documentId: DocumentId): Promise<DocumentRecord | null> {
+    return syncToPromise(() => {
+      const row = this.ctx.db
+        .select()
+        .from(documents)
+        .where(and(eq(documents.workspaceId, workspaceId), eq(documents.id, documentId)))
+        .get();
+      return row ? hydrateDocumentRowSync(this.ctx, row) : null;
+    });
+  }
+
+  getDocumentBySlug(workspaceId: WorkspaceId, slug: string): Promise<DocumentRecord | null> {
+    return syncToPromise(() => {
+      const row = this.ctx.db
+        .select()
+        .from(documents)
+        .where(and(eq(documents.workspaceId, workspaceId), eq(documents.slug, slug)))
+        .get();
+      return row ? hydrateDocumentRowSync(this.ctx, row) : null;
+    });
+  }
+
+  findDocumentBySourceUrl(
+    workspaceId: WorkspaceId,
+    sourceUrl: string,
+    options?: FindDocumentBySourceUrlOptions,
+  ): Promise<DocumentRecord | null> {
+    return syncToPromise(() => {
+      const row = findDocumentBySourceUrlRowSync(this.ctx, workspaceId, sourceUrl, options);
+      return row ? hydrateDocumentRowSync(this.ctx, row) : null;
+    });
+  }
+
+  findActiveDailyDocumentId(workspaceId: WorkspaceId, dailyDate: string): Promise<DocumentId | null> {
+    return syncToPromise(() => findActiveDailyDocumentIdSync(this.ctx, workspaceId, dailyDate));
+  }
+
+  getOrCreateDailyOutline(
+    workspaceId: WorkspaceId,
+    dailySpaceId: SpaceId,
+    dailyDate: string,
+    title?: string,
+  ): Promise<{ readonly document: DocumentRecord; readonly created: boolean }> {
+    return this.ctx.tx.runAtomic(() =>
+      getOrCreateDailyOutlineSync(this.ctx, workspaceId, dailySpaceId, dailyDate, title),
+    );
+  }
+
+  createDocument(
+    workspaceId: WorkspaceId,
+    input: CreateDocumentInput,
+    options?: CreateDocumentOptions,
+  ): Promise<DocumentRecord> {
+    return this.ctx.tx.runAtomic(() => createDocumentSync(this.ctx, workspaceId, input, options));
+  }
+
+  updateDocument(
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
+    input: UpdateDocumentInput,
+    options?: UpdateDocumentOptions,
+  ): Promise<DocumentRecord> {
+    return this.ctx.tx.runAtomic(() => {
+      const plan = buildDocumentUpdatePlan(this.ctx, workspaceId, documentId, input, options);
+      if (plan.current.ownerAttestedHash !== null && plan.nextAttestedHash === null) {
+        unbindGuidanceRefsForDocumentSync(this.ctx, workspaceId, documentId, plan.ts);
+      }
+      persistDocumentUpdateSync(this.ctx, workspaceId, documentId, plan, options);
+      const savedTags = resolveSavedTagsSync(this.ctx, documentId, input, plan);
+      applyDocumentUpdateEffectsSync(
+        this.ctx,
+        workspaceId,
+        documentId,
+        input,
+        plan,
+        options,
+        savedTags,
+      );
+      return reloadUpdatedDocumentSync(this.ctx, workspaceId, documentId, savedTags);
+    });
+  }
+
+  attestDocumentOwner(
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
+    input: {
+      readonly attestedBy: UserId;
+      readonly attestedHash?: string | undefined;
+      readonly attestedAt?: string | undefined;
+      readonly expectedVersion?: number | undefined;
+    },
+  ): Promise<DocumentRecord> {
+    return this.ctx.tx.runAtomic(() =>
+      attestDocumentOwnerSync(this.ctx, workspaceId, documentId, input),
+    );
+  }
+
+  trashDocument(workspaceId: WorkspaceId, documentId: DocumentId): Promise<DocumentRecord> {
+    return this.ctx.tx.runAtomic(() => trashDocumentSync(this.ctx, workspaceId, documentId));
+  }
+
+  restoreDocument(workspaceId: WorkspaceId, documentId: DocumentId): Promise<DocumentRecord> {
+    return this.ctx.tx.runAtomic(() => restoreDocumentSync(this.ctx, workspaceId, documentId));
+  }
+
+  /**
+   * Restores an imported document's original `created_at`. Kept inside `@inkade/db` so importers
+   * never run raw SQL against the kernel and so V3.2 can keep `objects.created_at` and
+   * `documents.created_at` synchronized at this single seam.
+   */
+  restoreDocumentCreatedAt(
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
+    createdAt: string,
+  ): Promise<void> {
+    assertStrictIsoTimestamp(createdAt, "createdAt");
+    return this.ctx.tx.runAtomic(() => {
+      const result = this.ctx.sqlite
+        .query("UPDATE documents SET created_at = ? WHERE id = ? AND workspace_id = ?")
+        .run(createdAt, documentId, workspaceId);
+      const objectResult = this.ctx.sqlite
+        .query(
+          "UPDATE objects SET created_at = ?, updated_at = ? WHERE id = ? AND type_id = 'document' AND workspace_id = ?",
+        )
+        .run(createdAt, createdAt, documentId, workspaceId);
+      if (result.changes !== 1 || objectResult.changes !== 1) {
+        throw new InkadeError("NOT_FOUND", `Imported document "${documentId}" was not found`);
+      }
+    });
+  }
+
+  /**
+   * Restores an imported document's original `updated_at` across `documents` and its canonical
+   * `objects` root in one transaction, so importers never issue raw SQL against kernel tables.
+   */
+  restoreDocumentUpdatedAt(
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
+    updatedAt: string,
+  ): Promise<void> {
+    assertStrictIsoTimestamp(updatedAt, "updatedAt");
+    return this.ctx.tx.runAtomic(() => {
+      const result = this.ctx.sqlite
+        .query("UPDATE documents SET updated_at = ? WHERE id = ? AND workspace_id = ?")
+        .run(updatedAt, documentId, workspaceId);
+      const objectResult = this.ctx.sqlite
+        .query(
+          "UPDATE objects SET updated_at = ? WHERE id = ? AND type_id = 'document' AND workspace_id = ?",
+        )
+        .run(updatedAt, documentId, workspaceId);
+      if (result.changes !== 1 || objectResult.changes !== 1) {
+        throw new InkadeError("NOT_FOUND", `Imported document "${documentId}" was not found`);
+      }
+    });
+  }
+
+  hardDeleteDocument(workspaceId: WorkspaceId, documentId: DocumentId): Promise<void> {
+    return this.ctx.tx.runAtomic(() => {
+      hardDeleteDocumentSync(this.ctx, workspaceId, documentId);
+    });
+  }
+
+  markDocumentAgentUpdateRead(workspaceId: WorkspaceId, documentId: DocumentId): Promise<DocumentRecord> {
+    return this.setDocumentUnreadAgentUpdate(workspaceId, documentId, false);
+  }
+
+  setDocumentUnreadAgentUpdate(
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
+    unread: boolean,
+  ): Promise<DocumentRecord> {
+    return this.ctx.tx.runAtomic(() =>
+      setDocumentUnreadAgentUpdateSync(this.ctx, workspaceId, documentId, unread),
+    );
+  }
+
+  recordDocumentSeedIdentity(
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
+    input: { readonly seedKey: string; readonly seedVersion?: number | undefined },
+  ): Promise<DocumentSeedIdentity> {
+    return this.ctx.tx.runAtomic(() =>
+      recordDocumentSeedIdentitySync(this.ctx, workspaceId, documentId, input),
+    );
+  }
+
+  listDocumentSeedIdentities(workspaceId: WorkspaceId): Promise<readonly DocumentSeedIdentity[]> {
+    return this.ctx.tx.runAtomic(() => listDocumentSeedIdentitiesSync(this.ctx, workspaceId));
+  }
+
+  matchesDocumentSeedFingerprint(
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
+  ): Promise<boolean> {
+    return this.ctx.tx.runAtomic(() =>
+      matchesDocumentSeedFingerprintSync(this.ctx, workspaceId, documentId),
+    );
+  }
+
+  addDocumentTags(
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
+    extraTags: readonly string[],
+  ): Promise<readonly string[]> {
+    return this.ctx.tx.runAtomic(() =>
+      addDocumentTagsToDocSync(this.ctx, workspaceId, documentId, extraTags),
+    );
+  }
+}
+

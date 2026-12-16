@@ -1,0 +1,348 @@
+import { describe, expect, test } from "bun:test";
+import {
+  asDocumentId,
+  asUserId,
+  asWorkspaceId,
+  asWorkspaceInvitationId,
+  type Workspace,
+  type WorkspaceInvitation,
+  type WorkspaceInvitationPreview,
+  type WorkspaceMember,
+  type WorkspaceMembershipSummary,
+  type UserSessionSummary,
+} from "@inkade/core";
+import { createInkadeClient, type FetchLike } from "../client.ts";
+import { isInkadeApiError } from "../errors.ts";
+import { InkadeHttpTransport } from "../http-transport.ts";
+import { subscribeInkadeEvents } from "../sse.ts";
+import { apiErrorResponse, FIXED_TEST_ISO, jsonResponse, waitForCondition } from "../test-helpers.ts";
+
+interface RecordedRequest {
+  readonly url: string;
+  readonly method: string;
+  readonly headers: Record<string, string>;
+  readonly credentials: RequestCredentials | undefined;
+  readonly keepalive: boolean | undefined;
+  readonly body: unknown;
+}
+
+function createRecordingFetch(
+  handler: (req: RecordedRequest) => Response | Promise<Response>,
+): { readonly fetch: FetchLike; readonly requests: RecordedRequest[] } {
+  const requests: RecordedRequest[] = [];
+  const fetchFn: FetchLike = (input, init) => {
+    const url =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const method = (init?.method ?? "GET").toUpperCase();
+    const headers = Object.fromEntries(new Headers(init?.headers).entries());
+    let body: unknown = undefined;
+    if (typeof init?.body === "string" && init.body.length > 0) {
+      try {
+        body = JSON.parse(init.body);
+      } catch {
+        body = init.body;
+      }
+    }
+    const rec: RecordedRequest = {
+      url,
+      method,
+      headers,
+      credentials: init?.credentials,
+      keepalive: init?.keepalive,
+      body,
+    };
+    requests.push(rec);
+    return Promise.resolve(handler(rec));
+  };
+  return { fetch: fetchFn, requests };
+}
+
+describe("multi-tenant X-Inkade-Workspace header & SaaS resource clients", () => {
+  test("injects X-Inkade-Workspace when configured, exposes it in connection config, and respects overrides", async () => {
+    const rec = createRecordingFetch(() => jsonResponse({ ok: true }));
+    const wsId = asWorkspaceId("ws_acme");
+    const transport = new InkadeHttpTransport({
+      baseUrl: "http://127.0.0.1:4311/",
+      token: "tok_tenant",
+      workspaceId: `  ${wsId}  `,
+      fetch: rec.fetch,
+    });
+
+    expect(transport.getConnectionConfig().workspaceId).toBe(wsId);
+
+    await transport.requestJson("/api/v1/documents");
+    await transport.requestJson("/api/v1/documents", {
+      headers: { "X-Inkade-Workspace": "ws_override" },
+    });
+
+    expect(rec.requests[0]?.headers["x-inkade-workspace"]).toBe(wsId);
+    expect(rec.requests[0]?.headers.authorization).toBe("Bearer tok_tenant");
+    expect(rec.requests[1]?.headers["x-inkade-workspace"]).toBe("ws_override");
+
+    const blankTransport = new InkadeHttpTransport({
+      baseUrl: "http://127.0.0.1:4311",
+      workspaceId: "   ",
+      fetch: rec.fetch,
+    });
+    expect(blankTransport.getConnectionConfig().workspaceId).toBeUndefined();
+    await blankTransport.requestJson("/api/v1/health");
+    expect(rec.requests[2]?.headers["x-inkade-workspace"]).toBeUndefined();
+  });
+
+  test("subscribeInkadeEvents forwards X-Inkade-Workspace header", async () => {
+    let seenWsHeader: string | null = null;
+    const sseFetch: FetchLike = (_input, init) => {
+      seenWsHeader = new Headers(init?.headers).get("x-inkade-workspace");
+      return Promise.resolve(apiErrorResponse(403, "FORBIDDEN", "stop"));
+    };
+    const sub = subscribeInkadeEvents(
+      {
+        baseUrl: "http://127.0.0.1:4311",
+        workspaceId: asWorkspaceId("ws_sse_1"),
+        fetch: sseFetch,
+      },
+      { onEvent: () => undefined },
+    );
+
+    await waitForCondition(() => seenWsHeader !== null, { label: "SSE header observed" });
+    sub.unsubscribe();
+    expect(seenWsHeader as string | null).toBe("ws_sse_1");
+  });
+
+  test("workspaces, invitations, and account resources hit exact SaaS endpoints and payloads", async () => {
+    const wsId = asWorkspaceId("ws_team_1");
+    const userId = asUserId("usr_bob");
+    const invId = asWorkspaceInvitationId("winv_1");
+
+    const wsSummary: WorkspaceMembershipSummary = {
+      workspaceId: wsId,
+      slug: "team-one",
+      name: "Team One",
+      role: "owner",
+      ownerUserId: asUserId("usr_owner"),
+      memberCount: 2,
+      createdAt: FIXED_TEST_ISO,
+    };
+    const wsRecord: Workspace = {
+      id: wsId,
+      slug: "team-one",
+      name: "Team Renamed",
+      ownerUserId: asUserId("usr_owner"),
+      createdAt: FIXED_TEST_ISO,
+      updatedAt: FIXED_TEST_ISO,
+    };
+    const member: WorkspaceMember = {
+      workspaceId: wsId,
+      userId,
+      email: "bob@example.com",
+      name: "Bob",
+      role: "editor",
+      joinedAt: FIXED_TEST_ISO,
+      updatedAt: FIXED_TEST_ISO,
+    };
+    const invitation: WorkspaceInvitation = {
+      id: invId,
+      workspaceId: wsId,
+      email: "carol@example.com",
+      role: "editor",
+      tokenPrefix: "winv_abc",
+      invitedByUserId: asUserId("usr_owner"),
+      expiresAt: FIXED_TEST_ISO,
+      acceptedAt: null,
+      acceptedByUserId: null,
+      revokedAt: null,
+      createdAt: FIXED_TEST_ISO,
+    };
+    const preview: WorkspaceInvitationPreview = {
+      workspaceId: wsId,
+      workspaceName: "Team One",
+      workspaceSlug: "team-one",
+      role: "editor",
+      email: "carol@example.com",
+      expiresAt: FIXED_TEST_ISO,
+      status: "pending",
+    };
+    const session: UserSessionSummary = {
+      id: "sess_1",
+      ipAddress: "127.0.0.1",
+      userAgent: "InkadeTest",
+      createdAt: FIXED_TEST_ISO,
+      updatedAt: FIXED_TEST_ISO,
+      expiresAt: FIXED_TEST_ISO,
+      isCurrent: true,
+    };
+
+    const rec = createRecordingFetch((req) => {
+      const path = new URL(req.url).pathname;
+      if (req.method === "GET" && path === "/api/v1/workspaces") {
+        return jsonResponse({ workspaces: [wsSummary] });
+      }
+      if (req.method === "POST" && path === "/api/v1/workspaces") {
+        return jsonResponse({ workspace: wsSummary });
+      }
+      if (req.method === "PATCH" && path === `/api/v1/workspaces/${wsId}`) {
+        return jsonResponse({ workspace: wsRecord });
+      }
+      if (req.method === "DELETE" && path === `/api/v1/workspaces/${wsId}`) {
+        return jsonResponse({ deleted: true, workspaceId: wsId });
+      }
+      if (req.method === "GET" && path === `/api/v1/workspaces/${wsId}/members`) {
+        return jsonResponse({ members: [member] });
+      }
+      if (req.method === "PATCH" && path === `/api/v1/workspaces/${wsId}/members/${userId}`) {
+        return jsonResponse({ member: { ...member, role: "admin" } });
+      }
+      if (req.method === "DELETE" && path === `/api/v1/workspaces/${wsId}/members/${userId}`) {
+        return jsonResponse({ removed: true, userId });
+      }
+      if (req.method === "GET" && path === `/api/v1/workspaces/${wsId}/invitations`) {
+        return jsonResponse({ invitations: [invitation] });
+      }
+      if (req.method === "POST" && path === `/api/v1/workspaces/${wsId}/invitations`) {
+        return jsonResponse({ invitation, inviteToken: "raw_invite_tok" });
+      }
+      if (req.method === "DELETE" && path === `/api/v1/workspaces/${wsId}/invitations/${invId}`) {
+        return jsonResponse({ revoked: true, invitationId: invId });
+      }
+      if (req.method === "GET" && path === "/api/v1/invitations/tok%2F123") {
+        return jsonResponse({ invitation: preview });
+      }
+      if (req.method === "POST" && path === "/api/v1/invitations/tok%2F123/accept") {
+        return jsonResponse({ workspace: wsSummary });
+      }
+      if (req.method === "GET" && path === "/api/v1/account/sessions") {
+        return jsonResponse({ sessions: [session] });
+      }
+      if (req.method === "DELETE" && path === "/api/v1/account/sessions/sess_1") {
+        return jsonResponse({ revoked: true, sessionId: "sess_1" });
+      }
+      if (req.method === "POST" && path === "/api/v1/account/change-password") {
+        return jsonResponse({ changed: true });
+      }
+      return apiErrorResponse(404, "NOT_FOUND", `Unexpected ${req.method} ${path}`);
+    });
+
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4311",
+      workspaceId: wsId,
+      fetch: rec.fetch,
+    });
+
+    expect((await client.workspaces.list()).workspaces).toEqual([wsSummary]);
+    expect((await client.workspaces.create({ name: "Team One", slug: "team-one" })).workspace).toEqual(
+      wsSummary,
+    );
+    expect((await client.workspaces.update(wsId, { name: "Team Renamed" })).workspace.name).toBe(
+      "Team Renamed",
+    );
+    expect(await client.workspaces.delete(wsId)).toEqual({ deleted: true, workspaceId: wsId });
+    expect((await client.workspaces.listMembers(wsId)).members).toEqual([member]);
+    expect((await client.workspaces.updateMemberRole(wsId, userId, "admin")).member.role).toBe(
+      "admin",
+    );
+    expect(await client.workspaces.removeMember(wsId, userId)).toEqual({ removed: true, userId });
+    expect((await client.workspaces.listInvitations(wsId)).invitations).toEqual([invitation]);
+    const createdInv = await client.workspaces.createInvitation(wsId, {
+      email: "carol@example.com",
+      role: "editor",
+      expiresInHours: 72,
+    });
+    expect(createdInv).toEqual({ invitation, inviteToken: "raw_invite_tok" });
+    expect(await client.workspaces.revokeInvitation(wsId, invId)).toEqual({
+      revoked: true,
+      invitationId: invId,
+    });
+
+    expect((await client.invitations.preview("tok/123")).invitation).toEqual(preview);
+    expect((await client.invitations.accept("tok/123")).workspace).toEqual(wsSummary);
+
+    expect((await client.account.listSessions()).sessions).toEqual([session]);
+    expect(await client.account.revokeSession("sess_1")).toEqual({
+      revoked: true,
+      sessionId: "sess_1",
+    });
+    expect(
+      await client.account.changePassword({
+        currentPassword: "old-password",
+        newPassword: "new-password-123",
+        revokeOtherSessions: true,
+      }),
+    ).toEqual({ changed: true });
+
+    const rolePatch = rec.requests.find(
+      (r) => r.method === "PATCH" && r.url.includes(`/members/${userId}`),
+    );
+    expect(rolePatch?.body).toEqual({ role: "admin" });
+    expect(rec.requests.every((r) => r.headers["x-inkade-workspace"] === wsId)).toBe(true);
+  });
+
+  test("connect.downloadPluginsArchive returns Uint8Array, outlineNodes.batch forwards keepalive, and auth Better Auth methods use credentials include", async () => {
+    const zipBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]);
+    const docId = asDocumentId("doc_ka_1");
+
+    const rec = createRecordingFetch((req) => {
+      const path = new URL(req.url).pathname;
+      if (path === "/api/v1/connect/plugins/archive") {
+        return new Response(zipBytes, {
+          status: 200,
+          headers: { "content-type": "application/zip" },
+        });
+      }
+      if (path === "/api/v1/outline-nodes/batch") {
+        return jsonResponse({
+          documentId: docId,
+          tempIdMap: {},
+          created: [],
+          updated: [],
+          moved: [],
+          deletedIds: [],
+          nodes: [],
+        });
+      }
+      if (path === "/api/auth/sign-in/email") {
+        return jsonResponse({ token: "ses_tok", user: { id: "usr_1", email: "a@b.c", name: "Alice" } });
+      }
+      if (path === "/api/auth/sign-up/email") {
+        return apiErrorResponse(422, "EMAIL_TAKEN", "Email already registered");
+      }
+      if (path === "/api/auth/sign-out") {
+        return new Response("", { status: 200 });
+      }
+      return apiErrorResponse(404, "NOT_FOUND");
+    });
+
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4311",
+      token: "tok_sidecar",
+      fetch: rec.fetch,
+    });
+
+    const archive = await client.connect.downloadPluginsArchive();
+    expect(archive).toBeInstanceOf(Uint8Array);
+    expect([...archive]).toEqual([...zipBytes]);
+
+    await client.outlineNodes.batch({ documentId: docId, operations: [] }, { keepalive: true });
+    const batchReq = rec.requests.find((r) => r.url.endsWith("/api/v1/outline-nodes/batch"));
+    expect(batchReq?.keepalive).toBe(true);
+
+    const signedIn = await client.auth.signInEmail({ email: "a@b.c", password: "secret" });
+    expect(signedIn.user?.email).toBe("a@b.c");
+    const signInReq = rec.requests.find((r) => r.url.endsWith("/api/auth/sign-in/email"));
+    expect(signInReq?.credentials).toBe("include");
+    expect(signInReq?.body).toEqual({ email: "a@b.c", password: "secret" });
+
+    let signUpErr: unknown;
+    try {
+      await client.auth.signUpEmail({ email: "a@b.c", password: "secret", name: "Alice" });
+    } catch (err) {
+      signUpErr = err;
+    }
+    expect(isInkadeApiError(signUpErr)).toBe(true);
+    expect((signUpErr as { status: number }).status).toBe(422);
+
+    await client.auth.signOut();
+    const signOutReq = rec.requests.find((r) => r.url.endsWith("/api/auth/sign-out"));
+    expect(signOutReq?.method).toBe("POST");
+    expect(signOutReq?.credentials).toBe("include");
+  });
+});

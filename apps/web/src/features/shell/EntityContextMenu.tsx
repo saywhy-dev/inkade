@@ -1,0 +1,358 @@
+import {
+  Button,
+  ContextMenu,
+  ContextMenuCheckboxItem,
+  ContextMenuGroup,
+  ContextMenuGroupLabel,
+  ContextMenuItem,
+  ContextMenuPopup,
+  ContextMenuSeparator,
+  ContextMenuShortcut,
+  ContextMenuSub,
+  ContextMenuSubPopup,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger,
+  Kbd,
+  Menu,
+  MenuCheckboxItem,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuShortcut,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+  MenuTrigger,
+} from "@inkade/ui";
+import { MoreHorizontalIcon } from "@inkade/ui/icons";
+import type React from "react";
+import {
+  type EntityActionGroupSpec,
+  type EntityActionItemSpec,
+  type EntityActionSpec,
+  type EntityActionSubSpec,
+  resolveEntityActionShortcut,
+} from "./entity-actions.ts";
+
+export type EntityContextMenuEntry = EntityActionSpec;
+export type EntityActionMenuSurface = "context" | "menu";
+
+export interface EntityContextMenuProps {
+  readonly items: readonly EntityActionSpec[];
+  readonly disabled?: boolean | undefined;
+  readonly open?: boolean | undefined;
+  readonly onOpenChange?: ((open: boolean) => void) | undefined;
+  readonly align?: "start" | "center" | "end" | undefined;
+  readonly alignOffset?: number | undefined;
+  readonly side?: "top" | "right" | "bottom" | "left" | undefined;
+  readonly sideOffset?: number | undefined;
+  readonly collisionPadding?: number | undefined;
+  readonly popupClassName?: string | undefined;
+  readonly children: React.ReactNode;
+}
+
+function renderContextItem(entry: EntityActionItemSpec, inset = false): React.ReactNode {
+  const chord = resolveEntityActionShortcut(entry);
+  if (entry.checked !== undefined) {
+    return (
+      <ContextMenuCheckboxItem
+        checked={entry.checked}
+        closeOnClick
+        {...(entry.disabled ? { disabled: true } : {})}
+        {...(entry.testId ? { "data-testid": entry.testId } : {})}
+        key={entry.id}
+        onCheckedChange={() => entry.onSelect()}
+      >
+        {entry.icon}
+        <span className="flex-1 truncate">{entry.label}</span>
+        {chord ? (
+          <ContextMenuShortcut>
+            <Kbd>{chord}</Kbd>
+          </ContextMenuShortcut>
+        ) : null}
+      </ContextMenuCheckboxItem>
+    );
+  }
+  return (
+    <ContextMenuItem
+      {...(inset ? { className: "ps-[var(--cui-popup-item-inset)]" } : {})}
+      {...(entry.disabled ? { disabled: true } : {})}
+      {...(entry.testId ? { "data-testid": entry.testId } : {})}
+      key={entry.id}
+      onClick={entry.onSelect}
+      variant={entry.variant}
+    >
+      {entry.icon}
+      <span className="flex-1 truncate">{entry.label}</span>
+      {chord ? (
+        <ContextMenuShortcut>
+          <Kbd>{chord}</Kbd>
+        </ContextMenuShortcut>
+      ) : null}
+    </ContextMenuItem>
+  );
+}
+
+function renderMenuItem(entry: EntityActionItemSpec, inset = false): React.ReactNode {
+  const chord = resolveEntityActionShortcut(entry);
+  if (entry.checked !== undefined) {
+    return (
+      <MenuCheckboxItem
+        checked={entry.checked}
+        closeOnClick
+        {...(entry.disabled ? { disabled: true } : {})}
+        {...(entry.testId ? { "data-testid": entry.testId } : {})}
+        key={entry.id}
+        onCheckedChange={() => entry.onSelect()}
+      >
+        {entry.icon}
+        <span className="flex-1 truncate">{entry.label}</span>
+        {chord ? (
+          <MenuShortcut>
+            <Kbd>{chord}</Kbd>
+          </MenuShortcut>
+        ) : null}
+      </MenuCheckboxItem>
+    );
+  }
+  return (
+    <MenuItem
+      inset={inset}
+      {...(entry.disabled ? { disabled: true } : {})}
+      {...(entry.testId ? { "data-testid": entry.testId } : {})}
+      key={entry.id}
+      onClick={entry.onSelect}
+      variant={entry.variant}
+    >
+      {entry.icon}
+      <span className="flex-1 truncate">{entry.label}</span>
+      {chord ? (
+        <MenuShortcut>
+          <Kbd>{chord}</Kbd>
+        </MenuShortcut>
+      ) : null}
+    </MenuItem>
+  );
+}
+
+function renderActionSub(
+  entry: EntityActionSubSpec,
+  surface: EntityActionMenuSurface,
+  inset = false,
+): React.ReactNode {
+  if (entry.items.length === 0) return null;
+  if (surface === "menu") {
+    return (
+      <MenuSub key={entry.id}>
+        <MenuSubTrigger
+          {...(inset ? { className: "ps-[var(--cui-popup-item-inset)]" } : {})}
+          {...(entry.disabled ? { disabled: true } : {})}
+        >
+          {entry.icon}
+          <span>{entry.label}</span>
+        </MenuSubTrigger>
+        <MenuSubPopup>{renderEntityActionEntries(entry.items, "menu")}</MenuSubPopup>
+      </MenuSub>
+    );
+  }
+  return (
+    <ContextMenuSub key={entry.id}>
+      <ContextMenuSubTrigger
+        {...(inset ? { className: "ps-[var(--cui-popup-item-inset)]" } : {})}
+        {...(entry.disabled ? { disabled: true } : {})}
+      >
+        {entry.icon}
+        <span>{entry.label}</span>
+      </ContextMenuSubTrigger>
+      <ContextMenuSubPopup>{renderEntityActionEntries(entry.items, "context")}</ContextMenuSubPopup>
+    </ContextMenuSub>
+  );
+}
+
+function renderActionGroup(entry: EntityActionGroupSpec, surface: EntityActionMenuSurface): React.ReactNode {
+  if (entry.items.length === 0) return null;
+  const alignInset = entry.items.some((item) => item.kind === "item" && item.checked !== undefined);
+  if (surface === "menu") {
+    return (
+      <MenuGroup key={entry.id}>
+        {entry.label ? <MenuGroupLabel>{entry.label}</MenuGroupLabel> : null}
+        {renderEntityActionEntries(entry.items, "menu", alignInset)}
+      </MenuGroup>
+    );
+  }
+  return (
+    <ContextMenuGroup key={entry.id}>
+      {entry.label ? <ContextMenuGroupLabel>{entry.label}</ContextMenuGroupLabel> : null}
+      {renderEntityActionEntries(entry.items, "context", alignInset)}
+    </ContextMenuGroup>
+  );
+}
+
+/**
+ * Single shared declarative menu renderer driving right-click `ContextMenu`, inline `···` `Menu`,
+ * and header overflow `Menu` without duplicating JSX renderers.
+ */
+export function renderEntityActionEntries(
+  entries: readonly EntityActionSpec[],
+  surface: EntityActionMenuSurface = "context",
+  inheritInset = false,
+): React.ReactNode {
+  const alignInset =
+    inheritInset || entries.some((entry) => entry.kind === "item" && entry.checked !== undefined);
+  return entries.map((entry) => {
+    if (entry.kind === "separator") {
+      return surface === "menu" ? (
+        <MenuSeparator key={entry.id} />
+      ) : (
+        <ContextMenuSeparator key={entry.id} />
+      );
+    }
+    if (entry.kind === "group") return renderActionGroup(entry, surface);
+    if (entry.kind === "sub") return renderActionSub(entry, surface, alignInset);
+    return surface === "menu"
+      ? renderMenuItem(entry, alignInset && entry.checked === undefined)
+      : renderContextItem(entry, alignInset && entry.checked === undefined);
+  });
+}
+
+/**
+ * Unified declarative right-click Context Menu for list rows, board cards, inbox items,
+ * projects, trash rows, graph nodes, and sidebar items.
+ */
+export function EntityContextMenu({
+  items,
+  disabled = false,
+  open,
+  onOpenChange,
+  align,
+  alignOffset,
+  side,
+  sideOffset,
+  collisionPadding,
+  popupClassName,
+  children,
+}: EntityContextMenuProps): React.ReactElement {
+  if (disabled || (open === undefined && items.length === 0)) {
+    return <>{children}</>;
+  }
+
+  return (
+    <ContextMenu
+      {...(open !== undefined ? { open } : {})}
+      {...(onOpenChange ? { onOpenChange } : {})}
+    >
+      <ContextMenuTrigger className="contents">{children}</ContextMenuTrigger>
+      <ContextMenuPopup
+        {...(align !== undefined ? { align } : {})}
+        {...(alignOffset !== undefined ? { alignOffset } : {})}
+        {...(side !== undefined ? { side } : {})}
+        {...(sideOffset !== undefined ? { sideOffset } : {})}
+        {...(collisionPadding !== undefined ? { collisionPadding } : {})}
+        className={popupClassName ?? "min-w-52"}
+      >
+        {renderEntityActionEntries(items, "context")}
+      </ContextMenuPopup>
+    </ContextMenu>
+  );
+}
+
+export interface EntityMoreActionsMenuProps {
+  readonly items: readonly EntityActionSpec[];
+  readonly label: string;
+  readonly testId?: string | undefined;
+  readonly size?: "icon-xs" | "icon-sm" | undefined;
+  readonly variant?: "ghost" | "outline" | undefined;
+  readonly triggerClassName?: string | undefined;
+  readonly popupClassName?: string | undefined;
+  readonly align?: "start" | "center" | "end" | undefined;
+  readonly stopPropagation?: boolean | undefined;
+  readonly touchExpand?: boolean | undefined;
+}
+
+/**
+ * Shared inline/header `···` overflow menu backed by the exact same `EntityActionSpec[]` renderer.
+ */
+export function EntityMoreActionsMenu({
+  items,
+  label,
+  testId,
+  size = "icon-xs",
+  variant = "ghost",
+  triggerClassName,
+  popupClassName,
+  align = "end",
+  stopPropagation = false,
+  touchExpand = false,
+}: EntityMoreActionsMenuProps): React.ReactElement | null {
+  if (items.length === 0) return null;
+
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            aria-label={label}
+            {...(triggerClassName ? { className: triggerClassName } : {})}
+            data-testid={testId}
+            {...(touchExpand ? { "data-touch-expand": "true" } : {})}
+            onClick={stopPropagation ? (event) => event.stopPropagation() : undefined}
+            size={size}
+            title={label}
+            type="button"
+            variant={variant}
+          />
+        }
+      >
+        <MoreHorizontalIcon />
+      </MenuTrigger>
+      <MenuPopup align={align} {...(popupClassName ? { className: popupClassName } : {})}>
+        {renderEntityActionEntries(items, "menu")}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+export interface EntityAnchoredMenuProps {
+  readonly anchor: { readonly x: number; readonly y: number } | null;
+  readonly items: readonly EntityActionSpec[];
+  readonly testId?: string | undefined;
+  readonly onClose: () => void;
+}
+
+/**
+ * Shared cursor-anchored popup menu for canvas surfaces (e.g. Sigma Graph nodes) where
+ * native DOM `onContextMenu` cannot wrap individual WebGL vertices.
+ */
+export function EntityAnchoredMenu({
+  anchor,
+  items,
+  testId,
+  onClose,
+}: EntityAnchoredMenuProps): React.ReactElement | null {
+  if (!anchor || items.length === 0) return null;
+
+  return (
+    <Menu
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose();
+      }}
+      open
+    >
+      <MenuTrigger
+        nativeButton={false}
+        render={
+          <span
+            aria-hidden="true"
+            className="pointer-events-none fixed size-px"
+            style={{ left: `${anchor.x}px`, top: `${anchor.y}px` }}
+          />
+        }
+      />
+      <MenuPopup align="start" className="min-w-48" data-testid={testId} side="bottom" sideOffset={2}>
+        {renderEntityActionEntries(items, "menu")}
+      </MenuPopup>
+    </Menu>
+  );
+}

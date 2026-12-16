@@ -1,0 +1,679 @@
+import type { Hono } from "hono";
+import { z } from "zod";
+import {
+  asDocumentId, batchTriageDocumentsInputSchema, createDocumentInputSchema, dailyDateSchema,
+  deleteDocumentQuerySchema, documentGraphQuerySchema, documentIdParamSchema,
+  type BatchTriageDocumentsInput, type BatchTriageDocumentsResponse, type DocumentRecord,
+  documentRevisionRestoreParamSchema, type PropertySchemaValidationResult,
+  linkDocumentTargetInputSchema, listDocumentsQuerySchema, parseDocumentOnceCached,
+  patchDocumentSectionInputSchema, relatedDocumentsQuerySchema, revisionDiffQuerySchema,
+  scaffoldDocumentInputSchema, updateDocumentInputSchema,
+} from "@inkade/core";
+import { defineCommand } from "../../application/command-contract.ts";
+import { buildUntrustedDataNotice, deriveDocumentTrustTier } from "../../lib/trust.ts";
+import { computeRequestHash, readIdempotencyKey } from "../../services/idempotency-service.ts";
+import type { PreparedBatchTriageDocuments } from "../../services/document-service.ts";
+import type { InkadeServices } from "../../services/index.ts";
+import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
+import type { Principal, InkadeAppEnv } from "../../types.ts";
+import { zValidate } from "../validation.ts";
+import { registerDocumentTransferRoutes } from "./document-transfer.ts";
+import { replayOrNull, restWriteCommand } from "./write-command.ts";
+
+type DocumentCreateResponse = {
+  readonly document: DocumentRecord;
+  readonly schemaValidation?: PropertySchemaValidationResult | undefined;
+};
+
+/** Pipeline output: the wire body plus the replay flag the HTTP status code depends on. */
+type DocumentCreateOutcome = DocumentCreateResponse & { readonly replayed: boolean };
+
+interface DocumentCreateRestInput {
+  readonly input: Parameters<InkadeServices["document"]["createDocument"]>[1];
+  readonly idempotencyKey?: string | null | undefined;
+  readonly requestHash?: string | undefined;
+}
+
+/**
+ * Bodies at or above this size are parsed in the lock-free `prepare` phase. The parse is pure CPU:
+ * running it inside `BEGIN IMMEDIATE` would stall every other writer (and `/health`) for hundreds of
+ * milliseconds on a multi-megabyte document.
+ */
+const LARGE_DOCUMENT_YIELD_THRESHOLD = 256 * 1024;
+
+/**
+ * Hands the event loop back before and after parsing a large body. The write lock is *not* held
+ * here, and the parse result lands in the shared `parseDocumentOnceCached` cache, so the store's own
+ * parse inside the transaction becomes a cache hit. Zero `Bun.sleep` may run under the write lock.
+ */
+async function prepareLargeDocumentBody(contentMarkdown: string | undefined): Promise<void> {
+  if ((contentMarkdown?.length ?? 0) < LARGE_DOCUMENT_YIELD_THRESHOLD) return;
+  await Bun.sleep(0);
+  parseDocumentOnceCached(contentMarkdown ?? "");
+  await Bun.sleep(0);
+}
+
+const attestDocumentBodySchema = z.object({
+  expectedVersion: z.number().int().positive().optional(),
+  expectedContentHash: z.string().trim().min(1).max(128).optional(),
+});
+
+async function summarizeDocumentWrite(
+  services: InkadeServices,
+  principal: Principal,
+  document: DocumentRecord,
+): Promise<DocumentCreateResponse> {
+  const schemaValidation = await services.document.getSchemaValidationHints(
+    principal,
+    document.spaceId,
+    document.properties,
+  );
+  return schemaValidation ? { document, schemaValidation } : { document };
+}
+
+/**
+ * Every mutating document route as one domain command. The bodies delegate to the typed
+ * document/outline services, which stay the single source of scope checks, audit capture,
+ * entity events and wakes; the pipeline adds the transaction, the audited decision and the
+ * coalesced `sync.poke`.
+ */
+function createDocumentRouteCommands(services: InkadeServices) {
+  const { document, outline } = services;
+
+  return {
+    create: defineCommand<DocumentCreateRestInput, undefined, DocumentCreateOutcome>({
+      kind: "document.create",
+      auditAction: "create_document",
+      mutatesSync: true,
+      auditTarget: ({ input }) => ({ spaceId: input.input.spaceId }),
+      prepare: async ({ input }) => {
+        await prepareLargeDocumentBody(input.input.contentMarkdown);
+        return undefined;
+      },
+      idempotency: ({ principal, input }) => {
+        if (input.idempotencyKey === undefined || input.idempotencyKey === null) return undefined;
+        return {
+          key: input.idempotencyKey,
+          scope: "create_document",
+          ...(input.requestHash !== undefined ? { requestHash: input.requestHash } : {}),
+          resourceId: (outcome: DocumentCreateOutcome) => outcome.document.id,
+          serializeResponse: (outcome: DocumentCreateOutcome) => ({
+            resourceId: outcome.document.id,
+            version: outcome.document.version,
+          }),
+          replay: async (record: { readonly resourceId: string | null }) => {
+            const resourceId = record.resourceId;
+            if (resourceId === null) return null;
+            const documentRecord = await replayOrNull(() =>
+              document.getDocument(principal, asDocumentId(resourceId)),
+            );
+            if (documentRecord === null) return null;
+            return {
+              ...(await summarizeDocumentWrite(services, principal, documentRecord)),
+              replayed: true,
+            };
+          },
+        };
+      },
+      commit: async ({ principal, input, execCtx }) => {
+        const created = await document.createDocument(principal, input.input, execCtx);
+        return { ...(await summarizeDocumentWrite(services, principal, created)), replayed: false };
+      },
+    }),
+
+    scaffold: restWriteCommand<
+      Parameters<InkadeServices["document"]["scaffoldDocument"]>[1],
+      DocumentCreateResponse
+    >({
+      kind: "document.scaffold",
+      auditAction: "scaffold_document",
+      mutatesSync: true,
+      auditTarget: (input) => ({ spaceId: input.spaceId }),
+      write: async (principal, input, execCtx) =>
+        summarizeDocumentWrite(
+          services,
+          principal,
+          await document.scaffoldDocument(principal, input, execCtx),
+        ),
+    }),
+
+    ensureDaily: restWriteCommand<{ readonly date: string }, { readonly created?: boolean }>({
+      kind: "outline.ensure_daily",
+      auditAction: "ensure_daily_outline",
+      mutatesSync: true,
+      write: (principal, input, execCtx) =>
+        outline.getOrCreateDailyOutline(principal, input.date, execCtx),
+    }),
+
+    patchSection: restWriteCommand<
+      { readonly documentId: DocumentRecord["id"] } & Parameters<
+        InkadeServices["document"]["patchDocumentSection"]
+      >[2],
+      DocumentRecord
+    >({
+      kind: "document.patch_section",
+      auditAction: "patch_document_section",
+      mutatesSync: true,
+      auditTarget: (input) => ({ documentId: input.documentId }),
+      write: (principal, input, execCtx) => {
+        const { documentId, ...patch } = input;
+        return document.patchDocumentSection(principal, documentId, patch, execCtx);
+      },
+    }),
+
+    update: defineCommand<
+      { readonly documentId: DocumentRecord["id"] } & Parameters<
+        InkadeServices["document"]["updateDocument"]
+      >[2],
+      undefined,
+      DocumentCreateResponse
+    >({
+      kind: "document.update",
+      auditAction: "update_document",
+      mutatesSync: true,
+      auditTarget: ({ input }) => ({ documentId: input.documentId }),
+      prepare: async ({ input }) => {
+        await prepareLargeDocumentBody(input.contentMarkdown);
+        return undefined;
+      },
+      commit: async ({ principal, input, execCtx }) => {
+        const { documentId, ...patch } = input;
+        const updated = await document.updateDocument(principal, documentId, patch, execCtx);
+        return summarizeDocumentWrite(services, principal, updated);
+      },
+    }),
+
+    batchTriage: defineCommand<
+      BatchTriageDocumentsInput,
+      PreparedBatchTriageDocuments,
+      BatchTriageDocumentsResponse
+    >({
+      kind: "document.batch_triage",
+      auditAction: "batch_triage_documents",
+      mutatesSync: true,
+      auditTarget: ({ input }) => ({
+        ...(input.spaceId !== undefined ? { spaceId: input.spaceId } : {}),
+        ...(input.documentIds.length === 1 ? { documentId: input.documentIds[0] } : {}),
+      }),
+      prepare: ({ principal, input }) =>
+        document.prepareBatchTriageDocuments(principal, input),
+      commit: ({ principal, prepared, execCtx }) =>
+        document.commitBatchTriageDocuments(principal, prepared, execCtx),
+    }),
+
+    trash: restWriteCommand<{ readonly documentId: DocumentRecord["id"] }, DocumentCreateResponse>({
+      kind: "document.trash",
+      auditAction: "trash_document",
+      mutatesSync: true,
+      auditTarget: (input) => ({ documentId: input.documentId }),
+      write: async (principal, input, execCtx) => ({
+        document: await document.trashDocument(principal, input.documentId, execCtx),
+      }),
+    }),
+
+    hardDelete: restWriteCommand<
+      { readonly documentId: DocumentRecord["id"] },
+      { readonly deleted: true; readonly id: DocumentRecord["id"] }
+    >({
+      kind: "document.hard_delete",
+      auditAction: "hard_delete_document",
+      mutatesSync: true,
+      auditTarget: (input) => ({ documentId: input.documentId }),
+      write: async (principal, input, execCtx) => {
+        await document.hardDeleteDocument(principal, input.documentId, execCtx);
+        return { deleted: true, id: input.documentId };
+      },
+    }),
+
+    restoreRevision: restWriteCommand<
+      { readonly documentId: DocumentRecord["id"]; readonly version: number },
+      { readonly document: DocumentRecord }
+    >({
+      kind: "document.restore_revision",
+      auditAction: "restore_document_revision",
+      mutatesSync: true,
+      auditTarget: (input) => ({ documentId: input.documentId }),
+      write: async (principal, input, execCtx) => ({
+        document: await document.restoreRevision(
+          principal,
+          input.documentId,
+          input.version,
+          execCtx,
+        ),
+      }),
+    }),
+
+    restore: restWriteCommand<{ readonly documentId: DocumentRecord["id"] }, { readonly document: DocumentRecord }>({
+      kind: "document.restore",
+      auditAction: "restore_document",
+      mutatesSync: true,
+      auditTarget: (input) => ({ documentId: input.documentId }),
+      write: async (principal, input, execCtx) => ({
+        document: await document.restoreDocument(principal, input.documentId, execCtx),
+      }),
+    }),
+
+    attest: restWriteCommand<
+      { readonly documentId: DocumentRecord["id"]; readonly expectedContentHash?: string | undefined },
+      { readonly document: DocumentRecord }
+    >({
+      kind: "document.attest",
+      auditAction: "attest_document",
+      mutatesSync: true,
+      auditTarget: (input) => ({ documentId: input.documentId }),
+      write: async (principal, input, execCtx) => {
+        try {
+          const attested = await document.attestOwnerDocument(
+            principal,
+            input.documentId,
+            input.expectedContentHash !== undefined
+              ? { expectedContentHash: input.expectedContentHash }
+              : undefined,
+            execCtx,
+          );
+          return { document: attested };
+        } catch (err) {
+          rethrowAsResourceNotFound(err, `Document "${input.documentId}" not found`);
+        }
+      },
+    }),
+
+    readAgentUpdate: restWriteCommand<
+      { readonly documentId: DocumentRecord["id"] },
+      { readonly document: DocumentRecord }
+    >({
+      kind: "document.read_agent_update",
+      auditAction: "read_agent_update",
+      mutatesSync: true,
+      auditTarget: (input) => ({ documentId: input.documentId }),
+      write: async (principal, input, execCtx) => ({
+        document: await document.markAgentUpdateRead(principal, input.documentId, execCtx),
+      }),
+    }),
+
+    linkTarget: restWriteCommand<
+      { readonly documentId: DocumentRecord["id"]; readonly targetDocumentId: DocumentRecord["id"] },
+      Awaited<ReturnType<InkadeServices["document"]["linkDocumentTarget"]>>
+    >({
+      kind: "document.link_target",
+      auditAction: "link_document_target",
+      mutatesSync: true,
+      auditTarget: (input) => ({ documentId: input.documentId }),
+      write: (principal, input, execCtx) =>
+        document.linkDocumentTarget(principal, input.documentId, input.targetDocumentId, execCtx),
+    }),
+  };
+}
+
+type DocumentRouteCommands = ReturnType<typeof createDocumentRouteCommands>;
+
+function registerDocumentReadRoutes(
+  router: Hono<InkadeAppEnv>,
+  services: InkadeServices,
+): void {
+  router.get("/documents", zValidate("query", listDocumentsQuerySchema), async (c) => {
+    const result = await services.document.listDocumentsPage(
+      c.get("principal"),
+      c.req.valid("query"),
+    );
+    return c.json(result);
+  });
+
+  router.get(
+    "/documents/daily/:date",
+    zValidate("param", z.object({ date: dailyDateSchema })),
+    async (c) => {
+      const result = await services.outline.getDailyOutline(
+        c.get("principal"),
+        c.req.valid("param").date,
+      );
+      return c.json(result);
+    },
+  );
+
+  router.get("/documents/:id", zValidate("param", documentIdParamSchema), async (c) => {
+    const principal = c.get("principal");
+    const document = await services.document.getDocument(principal, c.req.valid("param").id);
+    const nodes =
+      document.kind === "outline"
+        ? await services.outline.listNodes(principal, document.id)
+        : undefined;
+    const trustTier = deriveDocumentTrustTier(document);
+    const untrustedDataNotice = buildUntrustedDataNotice(trustTier, document.sourceMeta);
+    return c.json({
+      ...(nodes ? { document, nodes } : { document }),
+      trustTier,
+      ...(untrustedDataNotice ? { untrustedDataNotice } : {}),
+    });
+  });
+
+  router.get("/documents/:id/revisions", zValidate("param", documentIdParamSchema), async (c) => {
+    const revisions = await services.document.listRevisions(
+      c.get("principal"),
+      c.req.valid("param").id,
+    );
+    return c.json({ revisions });
+  });
+
+  router.get(
+    "/documents/:id/revisions/diff",
+    zValidate("param", documentIdParamSchema),
+    zValidate("query", revisionDiffQuerySchema),
+    async (c) => {
+      const { from, to } = c.req.valid("query");
+      const diff = await services.document.getRevisionDiff(
+        c.get("principal"),
+        c.req.valid("param").id,
+        from,
+        to,
+      );
+      return c.json(diff);
+    },
+  );
+}
+
+function registerDocumentCrudRoutes(
+  router: Hono<InkadeAppEnv>,
+  services: InkadeServices,
+  commands: DocumentRouteCommands,
+): void {
+  const { commandPipeline } = services;
+
+  router.post("/documents", zValidate("json", createDocumentInputSchema), async (c) => {
+    const idempotencyKey = readIdempotencyKey(c.req.raw.headers);
+    const input = c.req.valid("json");
+    const outcome = await commandPipeline.run(
+      commands.create,
+      c.get("principal"),
+      {
+        input,
+        ...(idempotencyKey !== null
+          ? { idempotencyKey, requestHash: computeRequestHash(input) }
+          : {}),
+      },
+      c.get("execCtx"),
+    );
+    const { replayed, ...body } = outcome;
+    return c.json(body, replayed ? 200 : 201);
+  });
+
+  router.post("/documents/scaffold", zValidate("json", scaffoldDocumentInputSchema), async (c) => {
+    const result = await commandPipeline.run(
+      commands.scaffold,
+      c.get("principal"),
+      c.req.valid("json"),
+      c.get("execCtx"),
+    );
+    return c.json(result, 201);
+  });
+
+  router.post(
+    "/documents/batch-triage",
+    zValidate("json", batchTriageDocumentsInputSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.batchTriage,
+        c.get("principal"),
+        c.req.valid("json"),
+        c.get("execCtx"),
+      );
+      return c.json(result);
+    },
+  );
+
+  router.post(
+    "/documents/daily/:date",
+    zValidate("param", z.object({ date: dailyDateSchema })),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.ensureDaily,
+        c.get("principal"),
+        { date: c.req.valid("param").date },
+        c.get("execCtx"),
+      );
+      return c.json(result, result.created === true ? 201 : 200);
+    },
+  );
+
+  router.patch(
+    "/documents/:id",
+    zValidate("param", documentIdParamSchema),
+    zValidate("json", updateDocumentInputSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.update,
+        c.get("principal"),
+        {
+          documentId: c.req.valid("param").id,
+          ...c.req.valid("json"),
+        },
+        c.get("execCtx"),
+      );
+      return c.json(result);
+    },
+  );
+
+  router.delete(
+    "/documents/:id",
+    zValidate("param", documentIdParamSchema),
+    zValidate("query", deleteDocumentQuerySchema),
+    async (c) => {
+      const { hard } = c.req.valid("query");
+      const { id } = c.req.valid("param");
+      const principal = c.get("principal");
+      const execCtx = c.get("execCtx");
+      if (hard) {
+        const result = await commandPipeline.run(
+          commands.hardDelete,
+          principal,
+          { documentId: id },
+          execCtx,
+        );
+        return c.json(result);
+      }
+      const result = await commandPipeline.run(
+        commands.trash,
+        principal,
+        { documentId: id },
+        execCtx,
+      );
+      return c.json(result);
+    },
+  );
+
+  router.post(
+    "/documents/:id/patch-section",
+    zValidate("param", documentIdParamSchema),
+    zValidate("json", patchDocumentSectionInputSchema),
+    async (c) => {
+      const document = await commandPipeline.run(
+        commands.patchSection,
+        c.get("principal"),
+        {
+          documentId: c.req.valid("param").id,
+          ...c.req.valid("json"),
+        },
+        c.get("execCtx"),
+      );
+      return c.json({ document });
+    },
+  );
+}
+
+function registerDocumentRevisionRoutes(
+  router: Hono<InkadeAppEnv>,
+  services: InkadeServices,
+  commands: DocumentRouteCommands,
+): void {
+  const { commandPipeline } = services;
+
+  router.post(
+    "/documents/:id/revisions/:version/restore",
+    zValidate("param", documentRevisionRestoreParamSchema),
+    async (c) => {
+      const { id, version } = c.req.valid("param");
+      const result = await commandPipeline.run(
+        commands.restoreRevision,
+        c.get("principal"),
+        { documentId: id, version },
+        c.get("execCtx"),
+      );
+      return c.json(result);
+    },
+  );
+
+  router.post("/documents/:id/trash", zValidate("param", documentIdParamSchema), async (c) => {
+    const result = await commandPipeline.run(
+      commands.trash,
+      c.get("principal"),
+      { documentId: c.req.valid("param").id },
+      c.get("execCtx"),
+    );
+    return c.json(result);
+  });
+
+  router.post("/documents/:id/restore", zValidate("param", documentIdParamSchema), async (c) => {
+    const result = await commandPipeline.run(
+      commands.restore,
+      c.get("principal"),
+      { documentId: c.req.valid("param").id },
+      c.get("execCtx"),
+    );
+    return c.json(result);
+  });
+
+  router.post(
+    "/documents/:id/attest",
+    zValidate("param", documentIdParamSchema),
+    zValidate("json", attestDocumentBodySchema),
+    async (c) => {
+      const body = c.req.valid("json");
+      const result = await commandPipeline.run(
+        commands.attest,
+        c.get("principal"),
+        {
+          documentId: c.req.valid("param").id,
+          ...(body.expectedContentHash !== undefined
+            ? { expectedContentHash: body.expectedContentHash }
+            : {}),
+        },
+        c.get("execCtx"),
+      );
+      return c.json(result);
+    },
+  );
+
+  router.post(
+    "/documents/:id/read-agent-update",
+    zValidate("param", documentIdParamSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.readAgentUpdate,
+        c.get("principal"),
+        { documentId: c.req.valid("param").id },
+        c.get("execCtx"),
+      );
+      return c.json(result);
+    },
+  );
+}
+
+function registerDocumentGraphRoutes(
+  router: Hono<InkadeAppEnv>,
+  services: InkadeServices,
+  commands: DocumentRouteCommands,
+): void {
+  const { commandPipeline } = services;
+
+  // Registered before outline.ts so existence-hidden documents normalize their 403 marker to
+  // the same 404 the document loader returns for absent IDs.
+  router.get("/documents/:id/nodes", zValidate("param", documentIdParamSchema), async (c) => {
+    const documentId = c.req.valid("param").id;
+    try {
+      const nodes = await services.outline.listNodes(c.get("principal"), documentId);
+      return c.json({ nodes });
+    } catch (err) {
+      rethrowAsResourceNotFound(err, `Document "${documentId}" not found`);
+    }
+  });
+
+  router.get("/documents/:id/backlinks", zValidate("param", documentIdParamSchema), async (c) => {
+    const backlinks = await services.document.listBacklinks(
+      c.get("principal"),
+      c.req.valid("param").id,
+    );
+    return c.json({ backlinks });
+  });
+
+  router.get(
+    "/documents/:id/unlinked-mentions",
+    zValidate("param", documentIdParamSchema),
+    async (c) => {
+      const mentions = await services.graph.findUnlinkedMentions(
+        c.get("principal"),
+        c.req.valid("param").id,
+      );
+      return c.json({ mentions });
+    },
+  );
+
+  router.get(
+    "/documents/:id/graph",
+    zValidate("param", documentIdParamSchema),
+    zValidate("query", documentGraphQuerySchema),
+    async (c) => {
+      const { depth } = c.req.valid("query");
+      const graph = await services.graph.getDocumentGraph(
+        c.get("principal"),
+        c.req.valid("param").id,
+        depth,
+      );
+      return c.json(graph);
+    },
+  );
+
+  router.post(
+    "/documents/:id/link-target",
+    zValidate("param", documentIdParamSchema),
+    zValidate("json", linkDocumentTargetInputSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.linkTarget,
+        c.get("principal"),
+        {
+          documentId: c.req.valid("param").id,
+          targetDocumentId: c.req.valid("json").targetDocumentId,
+        },
+        c.get("execCtx"),
+      );
+      return c.json(result);
+    },
+  );
+
+  router.get(
+    "/documents/:id/related",
+    zValidate("param", documentIdParamSchema),
+    zValidate("query", relatedDocumentsQuerySchema),
+    async (c) => {
+      const { limit } = c.req.valid("query");
+      const related = await services.semanticSearch.getRelatedDocuments(
+        c.get("principal"),
+        c.req.valid("param").id,
+        limit,
+      );
+      return c.json({ related });
+    },
+  );
+}
+
+export function registerDocumentRoutes(
+  router: Hono<InkadeAppEnv>,
+  services: InkadeServices,
+): void {
+  const commands = createDocumentRouteCommands(services);
+  registerDocumentReadRoutes(router, services);
+  registerDocumentCrudRoutes(router, services, commands);
+  registerDocumentRevisionRoutes(router, services, commands);
+  registerDocumentGraphRoutes(router, services, commands);
+  registerDocumentTransferRoutes(router, services);
+}

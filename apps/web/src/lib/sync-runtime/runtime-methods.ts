@@ -1,0 +1,545 @@
+import type { ObjectReplicaController } from "@inkade/sdk";
+import { SYNC_SCHEMA_VERSION } from "@inkade/core";
+import {
+  createSdkSyncTransport,
+  SyncEngine,
+  type LeaderElector,
+  type LocalOutboxStore,
+  type LocalReplicaStore,
+  type PersistedNamespaceSnapshotSource,
+  type SyncAuthAction,
+  type SyncSearchIndex,
+  type SyncTabRpcForwarder,
+} from "@inkade/sync-engine";
+import {
+  migrateOutboxBetweenNamespaces,
+  requestPersistentStorage as requestEnginePersistentStorage,
+  type BrowserTabRpcClient,
+  type BrowserTabRpcHost,
+  type OutboxMigrationResult,
+  type PersistentStorageStatus,
+  type SyncNamespaceRegistry,
+} from "@inkade/sync-engine/browser";
+import {
+  evictSwAttachmentCacheEntry,
+  notifyAttachmentMetaReady,
+} from "../attachment-resolver.ts";
+import {
+  buildEscapeMarkdownText,
+  buildEscapeZipBytes,
+  triggerBrowserDownload,
+} from "../escape-export.ts";
+import { postSwNamespace, purgeSwAttachmentCache } from "../pwa-update.ts";
+import {
+  detectSafariItpRisk,
+  getPersistentStorageStatus,
+  hydrateInitialSearchIndex,
+} from "./env-and-namespace.ts";
+import {
+  openTemporaryWebSqliteOutbox,
+  type TemporaryOutboxHandle,
+  type WebSqliteBackendHandle,
+} from "./sqlite-backend.ts";
+import type {
+  ActiveWebSyncRuntimeHandle,
+  CreateWebSyncRuntimeOptions,
+  DomainMigrationCandidate,
+  ExportEscapeOptions,
+  WebSyncRuntime,
+  WebSyncRuntimeDiagnostics,
+  WebSyncRuntimeSnapshot,
+} from "./types.ts";
+import {
+  deleteNamespaceStoragePhysicallyWeb,
+  formatSyncLifecycleError,
+} from "./web-session-fence.ts";
+
+export interface RuntimeMutableState {
+  authAction: SyncAuthAction | null;
+  domainMigration: DomainMigrationCandidate | null;
+  quotaDegradedLevel: 0 | 1 | 2 | 3;
+  persistentStorage: PersistentStorageStatus | null;
+  started: boolean;
+  disposed: boolean;
+}
+
+export function createSnapshotStore(
+  getEngine: () => SyncEngine,
+  state: RuntimeMutableState,
+  safariItpRisk: boolean,
+): {
+  readonly getSnapshot: () => WebSyncRuntimeSnapshot;
+  readonly emitSnapshot: () => void;
+  readonly subscribe: (listener: (snapshot: WebSyncRuntimeSnapshot) => void) => () => void;
+  readonly clearListeners: () => void;
+} {
+  const listeners = new Set<(snapshot: WebSyncRuntimeSnapshot) => void>();
+  let cachedSnapshot: WebSyncRuntimeSnapshot | null = null;
+
+  const getSnapshot = (): WebSyncRuntimeSnapshot => {
+    const syncState = getEngine().getState();
+    if (
+      cachedSnapshot !== null &&
+      cachedSnapshot.syncState === syncState &&
+      cachedSnapshot.authAction === state.authAction &&
+      cachedSnapshot.domainMigration === state.domainMigration &&
+      cachedSnapshot.quotaDegradedLevel === state.quotaDegradedLevel &&
+      cachedSnapshot.safariItpRisk === safariItpRisk &&
+      cachedSnapshot.persistentStorage === state.persistentStorage
+    ) {
+      return cachedSnapshot;
+    }
+    cachedSnapshot = {
+      syncState,
+      authAction: state.authAction,
+      domainMigration: state.domainMigration,
+      quotaDegradedLevel: state.quotaDegradedLevel,
+      safariItpRisk,
+      persistentStorage: state.persistentStorage,
+    };
+    return cachedSnapshot;
+  };
+
+  return {
+    getSnapshot,
+    emitSnapshot: () => {
+      const prev = cachedSnapshot;
+      const snap = getSnapshot();
+      if (snap === prev) return;
+      for (const listener of listeners) listener(snap);
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    clearListeners: () => listeners.clear(),
+  };
+}
+
+async function runNamespaceOutboxMigration(args: {
+  readonly state: RuntimeMutableState;
+  readonly registry: SyncNamespaceRegistry | null;
+  readonly options: CreateWebSyncRuntimeOptions;
+  readonly outboxStore: LocalOutboxStore;
+  readonly emitSnapshot: () => void;
+}): Promise<OutboxMigrationResult> {
+  const { state, registry, options, outboxStore, emitSnapshot } = args;
+  const candidate = state.domainMigration;
+  if (!candidate) return { movedMutations: 0, movedDeadLetters: 0, movedBlobs: 0 };
+  if (!candidate.needsOutboxTransfer || !registry) {
+    state.domainMigration = null;
+    emitSnapshot();
+    return { movedMutations: 0, movedDeadLetters: 0, movedBlobs: 0 };
+  }
+  const temp: TemporaryOutboxHandle | null = await openTemporaryWebSqliteOutbox(
+    candidate.previousNamespace,
+    options,
+  );
+  if (!temp) {
+    return { movedMutations: 0, movedDeadLetters: 0, movedBlobs: 0 };
+  }
+  try {
+    const result = await migrateOutboxBetweenNamespaces(temp.outboxStore, outboxStore);
+    registry.removeNamespace(candidate.previousNamespace);
+    state.domainMigration = null;
+    emitSnapshot();
+    return result;
+  } finally {
+    await temp.close();
+  }
+}
+
+async function exportEscapeZipArchive(
+  engine: SyncEngine,
+  exportOpts?: ExportEscapeOptions,
+): Promise<Uint8Array> {
+  const bytes = buildEscapeZipBytes(await engine.exportEscapeBundle());
+  if (exportOpts?.download !== false) {
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    triggerBrowserDownload(
+      bytes,
+      exportOpts?.filename ?? `inkade-offline-escape-${stamp}.zip`,
+      "application/zip",
+    );
+  }
+  return bytes;
+}
+
+async function exportEscapeMarkdownFile(
+  engine: SyncEngine,
+  exportOpts?: ExportEscapeOptions,
+): Promise<string> {
+  const markdown = buildEscapeMarkdownText(await engine.exportEscapeBundle());
+  if (exportOpts?.download !== false) {
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    triggerBrowserDownload(
+      markdown,
+      exportOpts?.filename ?? `inkade-offline-escape-${stamp}.md`,
+      "text/markdown;charset=utf-8",
+    );
+  }
+  return markdown;
+}
+
+export function buildWebSyncRuntimeApi(args: {
+  readonly namespace: string;
+  readonly writerGeneration: number;
+  readonly options: CreateWebSyncRuntimeOptions;
+  readonly registry: SyncNamespaceRegistry | null;
+  readonly engine: SyncEngine;
+  readonly objectReplica: ObjectReplicaController;
+  readonly replicaStore: LocalReplicaStore;
+  readonly outboxStore: LocalOutboxStore;
+  readonly searchIndex: SyncSearchIndex;
+  readonly sqliteHandle: WebSqliteBackendHandle | null;
+  readonly tabRpcHost: BrowserTabRpcHost | null;
+  readonly tabRpcClient?: BrowserTabRpcClient | null | undefined;
+  readonly inspectDiagnostics: () => Promise<WebSyncRuntimeDiagnostics>;
+  readonly state: RuntimeMutableState;
+  readonly snapshots: ReturnType<typeof createSnapshotStore>;
+  readonly assertWriteAllowed: () => void;
+  readonly flushAndCloseForUpdate: () => Promise<void>;
+  readonly onBeforeStart?: (() => void) | undefined;
+  readonly disposeInternal: () => Promise<void>;
+}): WebSyncRuntime {
+  const {
+    namespace,
+    writerGeneration,
+    options,
+    registry,
+    engine,
+    objectReplica,
+    replicaStore,
+    outboxStore,
+    searchIndex,
+    sqliteHandle,
+    tabRpcHost,
+    tabRpcClient,
+    inspectDiagnostics,
+    state,
+    snapshots,
+    assertWriteAllowed,
+    flushAndCloseForUpdate,
+    onBeforeStart,
+    disposeInternal,
+  } = args;
+
+  return {
+    namespace,
+    embed: options.embed,
+    writerGeneration,
+    engine,
+    objectReplica,
+    replicaStore,
+    outboxStore,
+    searchIndex,
+    get domainMigrationCandidate() {
+      return state.domainMigration;
+    },
+    assertWriteAllowed,
+    async start(): Promise<void> {
+      if (state.disposed || state.started) return;
+      assertWriteAllowed();
+      onBeforeStart?.();
+      state.started = true;
+      if (!options.embed) {
+        postSwNamespace(namespace);
+        tabRpcHost?.start();
+        tabRpcClient?.start();
+      }
+      await Promise.all([
+        !options.embed && sqliteHandle ? sqliteHandle.open() : Promise.resolve(),
+        engine.start(),
+      ]);
+      await objectReplica.refreshFromStores();
+      if (!options.embed) {
+        await hydrateInitialSearchIndex(replicaStore, searchIndex);
+        state.persistentStorage = await getPersistentStorageStatus();
+      }
+      snapshots.emitSnapshot();
+    },
+    dispose: disposeInternal,
+    getSnapshot: snapshots.getSnapshot,
+    subscribe: snapshots.subscribe,
+    clearAuthAction(): void {
+      if (state.authAction === null) return;
+      state.authAction = null;
+      snapshots.emitSnapshot();
+    },
+    async resumeAfterRelogin(): Promise<void> {
+      assertWriteAllowed();
+      if (engine.getState().phase !== "revoked") state.authAction = null;
+      await engine.resumeAfterRelogin();
+      snapshots.emitSnapshot();
+    },
+    migrateFromPreviousNamespace: () =>
+      runNamespaceOutboxMigration({
+        state,
+        registry,
+        options,
+        outboxStore,
+        emitSnapshot: snapshots.emitSnapshot,
+      }),
+    flushAndCloseForUpdate,
+    exportEscapeBundle: () => engine.exportEscapeBundle(),
+    exportEscapeZip: (exportOpts) => exportEscapeZipArchive(engine, exportOpts),
+    exportEscapeMarkdown: (exportOpts) => exportEscapeMarkdownFile(engine, exportOpts),
+    inspectDiagnostics,
+    detectSafariItpRisk: () => detectSafariItpRisk(),
+    getPersistentStorageStatus,
+    async requestPersistentStorage(): Promise<PersistentStorageStatus> {
+      const status = await requestEnginePersistentStorage();
+      state.persistentStorage = status;
+      snapshots.emitSnapshot();
+      return status;
+    },
+  };
+}
+
+async function listWebPersistedNamespaces(args: {
+  readonly activeNamespace: string;
+  readonly registry: SyncNamespaceRegistry;
+  readonly options: CreateWebSyncRuntimeOptions;
+}): Promise<readonly PersistedNamespaceSnapshotSource[]> {
+  const known = args.registry.listKnownNamespaces();
+  const out: PersistedNamespaceSnapshotSource[] = [];
+  for (const meta of known) {
+    if (meta.namespace === args.activeNamespace) continue;
+    const temp = await openTemporaryWebSqliteOutbox(meta.namespace, args.options);
+    if (!temp) continue;
+    out.push({
+      namespace: meta.namespace,
+      protocolVersion: meta.protocolVersion,
+      outboxStore: temp.outboxStore,
+      close: () => temp.close(),
+    });
+  }
+  return out;
+}
+
+export function createWebSyncEngine(args: {
+  readonly namespace: string;
+  readonly registry: SyncNamespaceRegistry | null;
+  readonly options: CreateWebSyncRuntimeOptions;
+  readonly replicaStore: LocalReplicaStore;
+  readonly outboxStore: LocalOutboxStore;
+  readonly leaderElector: LeaderElector;
+  readonly searchIndex: SyncSearchIndex;
+  readonly state: RuntimeMutableState;
+  readonly emitSnapshot: () => void;
+  readonly tabRpcForwarder?: SyncTabRpcForwarder | undefined;
+  readonly onLeaderChange?: ((isLeader: boolean) => void) | undefined;
+}): SyncEngine {
+  const {
+    namespace,
+    registry,
+    options,
+    replicaStore,
+    outboxStore,
+    leaderElector,
+    searchIndex,
+    state,
+    emitSnapshot,
+    tabRpcForwarder,
+    onLeaderChange,
+  } = args;
+  return new SyncEngine({
+    namespace,
+    replicaStore,
+    outboxStore,
+    transport: createSdkSyncTransport(options.client),
+    leaderElector,
+    searchIndex,
+    namespaceProtocolVersion: SYNC_SCHEMA_VERSION,
+    ...(!options.embed && registry
+      ? {
+          persistedNamespaces: () =>
+            listWebPersistedNamespaces({
+              activeNamespace: namespace,
+              registry,
+              options,
+            }),
+        }
+      : {}),
+    ...(options.rebaseBridge !== undefined ? { editorRebaseBridge: options.rebaseBridge } : {}),
+    ...(options.initialOnline !== undefined ? { initialOnline: options.initialOnline } : {}),
+    ...(options.localDebounceMs !== undefined ? { localDebounceMs: options.localDebounceMs } : {}),
+    ...(options.requestTimeoutMs !== undefined
+      ? { requestTimeoutMs: options.requestTimeoutMs }
+      : {}),
+    ...(options.fallbackPullIntervalMs !== undefined
+      ? { fallbackPullIntervalMs: options.fallbackPullIntervalMs }
+      : {}),
+    ...(options.isAttachmentInUndoStack !== undefined
+      ? { isAttachmentInUndoStack: options.isAttachmentInUndoStack }
+      : {}),
+    ...(tabRpcForwarder !== undefined ? { tabRpcForwarder } : {}),
+    ...(onLeaderChange !== undefined ? { onLeaderChange } : {}),
+    onRevokedCleanup: async () => {
+      if (!options.embed) await purgeSwAttachmentCache(namespace, { strict: false });
+    },
+    onAttachmentEvicted: async (attachmentId) => {
+      if (!options.embed) await evictSwAttachmentCacheEntry(namespace, attachmentId);
+    },
+    onAuthAction: async (action) => {
+      state.authAction = action;
+      emitSnapshot();
+      await options.onAuthAction?.(action);
+    },
+    onQuotaDegraded: async (level, error) => {
+      state.quotaDegradedLevel = level;
+      emitSnapshot();
+      await options.onQuotaDegraded?.(level, error);
+    },
+    onAttachmentMetaReady: (attachmentId) => {
+      notifyAttachmentMetaReady(attachmentId);
+    },
+  });
+}
+
+export function createRuntimePurgeHandle(args: {
+  readonly namespace: string;
+  readonly embed: boolean;
+  readonly writerGeneration: number;
+  readonly state: RuntimeMutableState;
+  readonly engine: SyncEngine;
+  readonly leaderElector: { release(): Promise<void> };
+  readonly replicaStore: LocalReplicaStore;
+  readonly outboxStore: LocalOutboxStore;
+  readonly searchIndex: SyncSearchIndex;
+  readonly sqliteHandle: WebSqliteBackendHandle | null;
+  readonly tabRpcHost: BrowserTabRpcHost | null;
+  readonly tabRpcClient?: BrowserTabRpcClient | null | undefined;
+  readonly unregisterDiagnostics: () => void;
+  readonly removeListeners: () => void;
+  readonly unsubscribeEngine: () => void;
+  readonly clearListeners: () => void;
+  readonly closeStores: () => Promise<void>;
+  readonly disposeSearch: () => void;
+}): ActiveWebSyncRuntimeHandle {
+  let frozenForSessionExit = false;
+  let resumeEngineAfterGuard = false;
+  return {
+    namespace: args.namespace,
+    embed: args.embed,
+    outboxStore: args.outboxStore,
+    freezeForSessionExit: async (): Promise<void> => {
+      if (frozenForSessionExit) return;
+      frozenForSessionExit = true;
+      resumeEngineAfterGuard = args.state.started;
+      await args.engine.stop();
+    },
+    resumeAfterSessionExitGuard: async (): Promise<void> => {
+      if (!frozenForSessionExit) return;
+      frozenForSessionExit = false;
+      if (resumeEngineAfterGuard && !args.state.disposed) await args.engine.start();
+    },
+    flushLocalDraftsNow: (): Promise<void> => args.engine.flushLocalDraftsNow(),
+    syncNow: (): Promise<void> => args.engine.syncNow(),
+    rebuildReplicaOnly: async (): Promise<void> => {
+      const wasStarted = args.state.started && !args.state.disposed;
+      if (wasStarted) {
+        await args.engine.stop();
+      }
+      try {
+        await args.engine.rebuildReplicaOnly();
+      } finally {
+        if (wasStarted && !args.state.disposed) {
+          await args.engine.start();
+        }
+      }
+    },
+    exportEscapeBundle: () => args.engine.exportEscapeBundle(),
+    closeForStaleGeneration: async (): Promise<void> => {
+      const cleanupErrors: string[] = [];
+      const recordStepError = (label: string, error: unknown): void => {
+        cleanupErrors.push(`${label}: ${formatSyncLifecycleError(error)}`);
+      };
+      if (!args.state.disposed) {
+        args.state.disposed = true;
+        args.unregisterDiagnostics();
+        args.removeListeners();
+        args.unsubscribeEngine();
+        if (args.tabRpcHost) {
+          await args.tabRpcHost.stop().catch((err: unknown) => recordStepError("tabRpcHost.stop", err));
+        }
+        if (args.tabRpcClient) {
+          await args.tabRpcClient
+            .close()
+            .catch((err: unknown) => recordStepError("tabRpcClient.close", err));
+        }
+        if (args.state.started) {
+          await args.engine.stop().catch(async (err: unknown) => {
+            recordStepError("engine.stop", err);
+            await args.leaderElector
+              .release()
+              .catch((relErr: unknown) => recordStepError("leaderElector.release", relErr));
+          });
+        } else {
+          await args.leaderElector
+            .release()
+            .catch((relErr: unknown) => recordStepError("leaderElector.release", relErr));
+        }
+        args.clearListeners();
+      }
+      await args.closeStores().catch((err: unknown) => recordStepError("closeStores", err));
+      args.disposeSearch();
+      if (cleanupErrors.length > 0) {
+        console.warn(
+          `[sync-runtime] stale generation close warnings for ${args.namespace}: ${cleanupErrors.join("; ")}`,
+        );
+      }
+    },
+    purgeAndDispose: async (): Promise<void> => {
+      const cleanupErrors: string[] = [];
+      const recordStepError = (label: string, error: unknown): void => {
+        cleanupErrors.push(`${label}: ${formatSyncLifecycleError(error)}`);
+      };
+      if (!args.state.disposed) {
+        args.state.disposed = true;
+        args.unregisterDiagnostics();
+        args.removeListeners();
+        args.unsubscribeEngine();
+        if (args.tabRpcHost) {
+          await args.tabRpcHost.stop().catch((err: unknown) => recordStepError("tabRpcHost.stop", err));
+        }
+        if (args.tabRpcClient) {
+          await args.tabRpcClient
+            .close()
+            .catch((err: unknown) => recordStepError("tabRpcClient.close", err));
+        }
+        if (args.state.started) await args.engine.stop();
+        else await args.leaderElector.release();
+        args.clearListeners();
+      }
+      await Promise.all([
+        args.replicaStore.clearAll().catch((err: unknown) => recordStepError("replica.clearAll", err)),
+        args.outboxStore.clearAll().catch((err: unknown) => recordStepError("outbox.clearAll", err)),
+        args.searchIndex.clear().catch((err: unknown) => recordStepError("searchIndex.clear", err)),
+      ]);
+      if (!args.embed && args.sqliteHandle) {
+        // Destroy via the live Worker BEFORE closeStores() terminates it so OPFSCoopSyncVFS closes
+        // SyncAccessHandles and removes files in-worker without racing worker.terminate().
+        await args.sqliteHandle
+          .destroyPhysically(args.writerGeneration)
+          .catch((err: unknown) => recordStepError("sqlite.destroyPhysically", err));
+      }
+      await args.closeStores().catch((err: unknown) => recordStepError("closeStores", err));
+      args.disposeSearch();
+      if (!args.embed) {
+        if (!args.sqliteHandle) {
+          await deleteNamespaceStoragePhysicallyWeb({
+            namespace: args.namespace,
+            sessionGeneration: args.writerGeneration,
+          }).catch((err: unknown) => recordStepError("destroyBrowserNamespaceStorage", err));
+        }
+        await purgeSwAttachmentCache(args.namespace).catch((err: unknown) =>
+          recordStepError("purgeSwAttachmentCache", err),
+        );
+      }
+      if (cleanupErrors.length > 0) {
+        throw new Error(cleanupErrors.join("; "));
+      }
+    },
+  };
+}

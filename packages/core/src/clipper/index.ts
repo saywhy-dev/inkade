@@ -1,0 +1,42 @@
+export {
+  createNormalizedTextIndex,
+  type AnchorMatchResult,
+  type AnchorSpec,
+  type NormalizedTextIndex,
+} from "./anchor-index.ts";
+export {
+  DEFAULT_HIGHLIGHT_CONTEXT_CHARS,
+  MAX_HIGHLIGHT_CONTEXT_CHARS,
+  MAX_HIGHLIGHT_QUOTE_CHARS,
+  buildHighlightContextFromText,
+  matchHighlightAnchor,
+  matchHighlightAnchorContextual,
+  matchHighlightAnchorContextualWithIndex,
+  matchHighlightAnchorWithIndex,
+} from "./anchor-matcher.ts";
+export {
+  CLIPPER_PROPERTY_TYPES,
+  CLIPPER_TEMPLATE_BEHAVIORS,
+  CLIPPER_TEMPLATE_MARKER,
+  CLIPPER_TRIGGER_TYPES,
+  MAX_CLIPPER_TRIGGER_URL_CHARS,
+  clipLookupQuerySchema,
+  clipperPropertyMappingSchema,
+  clipperPropertyTypeSchema,
+  clipperTemplateBehaviorSchema,
+  clipperTemplateSchema,
+  clipperTemplateTriggerSchema,
+  clipperTriggerTypeSchema,
+  matchClipperTrigger,
+  parseClipperTemplateFromDocumentTemplate,
+  serializeClipperTemplateToDocumentTemplate,
+  type ClipLookupQuery,
+  type ClipLookupResult,
+  type ClipperPropertyMapping,
+  type ClipperPropertyType,
+  type ClipperTemplate,
+  type ClipperTemplateBehavior,
+  type ClipperTemplateTrigger,
+  type ClipperTriggerType,
+} from "./templates.ts";
+export { normalizeClipUrl } from "./url.ts";

@@ -1,0 +1,276 @@
+import { describe, expect, test } from "bun:test";
+import {
+  asAttachmentId,
+  asDocumentId,
+  asWorkspaceId,
+  type AttachmentRecord,
+} from "@inkade/core";
+import { createSdkSyncTransport } from "@inkade/sync-engine";
+import { createInkadeClient } from "./client.ts";
+import { InkadeApiError, isInkadeApiError } from "./errors.ts";
+import {
+  buildQuery,
+  encodeUint8ArrayToBase64,
+  InkadeHttpTransport,
+  type FetchLike,
+} from "./http-transport.ts";
+import { apiErrorResponse, jsonResponse } from "./test-helpers.ts";
+
+describe("packages/sdk http-transport", () => {
+  test("buildQuery preserves false and 0 while omitting undefined entries", () => {
+    expect(buildQuery({})).toBe("");
+    expect(buildQuery({ a: undefined, b: undefined })).toBe("");
+    expect(
+      buildQuery({
+        includeArchived: false,
+        offset: 0,
+        limit: 20,
+        tag: "ai",
+        ignored: undefined,
+      }),
+    ).toBe("?includeArchived=false&offset=0&limit=20&tag=ai");
+  });
+
+  test("strips trailing slashes from baseUrl and exposes normalized connection config", async () => {
+    const requestedUrls: string[] = [];
+    const fetchFn: FetchLike = (input) => {
+      requestedUrls.push(
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url,
+      );
+      return Promise.resolve(jsonResponse({ ok: true }));
+    };
+
+    const transport = new InkadeHttpTransport({
+      baseUrl: "http://127.0.0.1:4311///",
+      token: "tok_default",
+      credentials: "include",
+      fetch: fetchFn,
+    });
+
+    const cfg = transport.getConnectionConfig();
+    expect(cfg.baseUrl).toBe("http://127.0.0.1:4311");
+    expect(cfg.token).toBe("tok_default");
+    expect(cfg.credentials).toBe("include");
+
+    await transport.requestJson("/api/v1/health");
+    expect(requestedUrls).toEqual(["http://127.0.0.1:4311/api/v1/health"]);
+  });
+
+  test("preserves explicit Authorization header without overwriting it with default token", async () => {
+    const seenHeaders: Array<Record<string, string>> = [];
+    const seenCredentials: Array<RequestCredentials | undefined> = [];
+    const fetchFn: FetchLike = (_input, init) => {
+      seenHeaders.push(Object.fromEntries(new Headers(init?.headers).entries()));
+      seenCredentials.push(init?.credentials);
+      return Promise.resolve(jsonResponse({ ok: true }));
+    };
+
+    const transport = new InkadeHttpTransport({
+      baseUrl: "http://127.0.0.1:4311",
+      token: "tok_default",
+      credentials: "include",
+      fetch: fetchFn,
+    });
+
+    await transport.requestJson("/api/v1/default-auth");
+    await transport.requestJson("/api/v1/custom-auth", {
+      headers: { Authorization: "Bearer tok_override" },
+      credentials: "omit",
+    });
+
+    expect(seenHeaders[0]?.authorization).toBe("Bearer tok_default");
+    expect(seenCredentials[0]).toBe("include");
+    expect(seenHeaders[1]?.authorization).toBe("Bearer tok_override");
+    expect(seenCredentials[1]).toBe("omit");
+  });
+
+  test("omits content-type for FormData bodies while defaulting JSON bodies to application/json", async () => {
+    const seenContentTypes: Array<string | null> = [];
+    const fetchFn: FetchLike = (_input, init) => {
+      seenContentTypes.push(new Headers(init?.headers).get("content-type"));
+      return Promise.resolve(jsonResponse({ uploaded: true }));
+    };
+
+    const transport = new InkadeHttpTransport({
+      baseUrl: "http://127.0.0.1:4311",
+      fetch: fetchFn,
+    });
+
+    const form = new FormData();
+    form.append("file", new Blob(["hello"], { type: "text/plain" }), "note.txt");
+
+    await transport.requestJson("/api/v1/attachments", { method: "POST", body: form });
+    await transport.requestJson("/api/v1/documents", {
+      method: "POST",
+      body: JSON.stringify({ title: "Hello" }),
+    });
+    await transport.requestJson("/api/v1/raw", {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: "plain",
+    });
+
+    expect(seenContentTypes).toEqual([null, "application/json", "text/plain"]);
+  });
+
+  test("converts structured JSON, flat message JSON, and plain-text HTTP errors to InkadeApiError", async () => {
+    const cases = [
+      {
+        response: () =>
+          apiErrorResponse(409, "VERSION_CONFLICT", "Document version mismatch", { expected: 2 }),
+        status: 409,
+        code: "VERSION_CONFLICT",
+        message: "Document version mismatch",
+        details: { expected: 2 },
+      },
+      {
+        response: () => jsonResponse({ message: "Rate limit hit" }, 429),
+        status: 429,
+        code: "HTTP_ERROR",
+        message: "Rate limit hit",
+        details: undefined,
+      },
+      {
+        response: () =>
+          new Response("Upstream gateway error", {
+            status: 502,
+            headers: { "content-type": "text/plain" },
+          }),
+        status: 502,
+        code: "HTTP_ERROR",
+        message: "Request failed with status 502",
+        details: undefined,
+      },
+    ];
+
+    for (const entry of cases) {
+      const transport = new InkadeHttpTransport({
+        baseUrl: "http://127.0.0.1:4311",
+        fetch: () => Promise.resolve(entry.response()),
+      });
+
+      let caught: unknown;
+      try {
+        await transport.requestRaw("/api/v1/test");
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(isInkadeApiError(caught)).toBe(true);
+      expect(caught).toBeInstanceOf(InkadeApiError);
+      const apiErr = caught as InkadeApiError;
+      expect(apiErr.status).toBe(entry.status);
+      expect(apiErr.code).toBe(entry.code);
+      expect(apiErr.message).toBe(entry.message);
+      expect(apiErr.details).toEqual(entry.details);
+    }
+  });
+
+  test("encodeUint8ArrayToBase64 encodes binary payloads accurately without Buffer/btoa", () => {
+    expect(encodeUint8ArrayToBase64(new Uint8Array([]))).toBe("");
+    expect(encodeUint8ArrayToBase64(new Uint8Array([0x4d]))).toBe("TQ==");
+    expect(encodeUint8ArrayToBase64(new Uint8Array([0x4d, 0x61]))).toBe("TWE=");
+    expect(encodeUint8ArrayToBase64(new Uint8Array([1, 2, 3]))).toBe("AQID");
+    const sample = new Uint8Array([0x00, 0x7f, 0x80, 0xfe, 0xff, 0x89, 0x50, 0x4e, 0x47]);
+    expect(encodeUint8ArrayToBase64(sample)).toBe(Buffer.from(sample).toString("base64"));
+  });
+
+  test("preferJsonAttachmentUpload sends Hermes-safe JSON contentBase64 with id & sha256 and works with createSdkSyncTransport", async () => {
+    const requests: Array<{
+      readonly url: string;
+      readonly method: string;
+      readonly contentType: string | null;
+      readonly body: unknown;
+    }> = [];
+
+    const stubAttachment: AttachmentRecord = {
+      id: asAttachmentId("att_hermes_1"),
+      workspaceId: asWorkspaceId("ws_1"),
+      filename: "diagram.png",
+      mimeType: "image/png",
+      byteSize: 4,
+      sha256: "sha256_deadbeef",
+      storageKey: "attachments/att_hermes_1.png",
+      createdAt: "2026-12-08T00:00:00.000Z",
+    };
+
+    const fetchFn: FetchLike = (input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      requests.push({
+        url,
+        method: init?.method ?? "GET",
+        contentType: new Headers(init?.headers).get("content-type"),
+        body: init?.body,
+      });
+      return Promise.resolve(
+        jsonResponse({ attachment: stubAttachment, downloadUrl: "/api/v1/attachments/att_hermes_1/download" }, 201),
+      );
+    };
+
+    const jsonClient = createInkadeClient({
+      baseUrl: "https://notes.example.com",
+      token: "tok_hermes",
+      preferJsonAttachmentUpload: true,
+      fetch: fetchFn,
+    });
+    expect(jsonClient.getConnectionConfig().preferJsonAttachmentUpload).toBe(true);
+
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    const directRes = await jsonClient.attachments.upload({
+      id: asAttachmentId("att_hermes_1"),
+      sha256: "sha256_deadbeef",
+      documentId: asDocumentId("doc_1"),
+      filename: "diagram.png",
+      mimeType: "image/png",
+      extractedText: "architecture chart",
+      data: bytes,
+    });
+    expect(directRes.attachment.id).toBe(asAttachmentId("att_hermes_1"));
+    expect(requests[0]?.url).toBe("https://notes.example.com/api/v1/attachments");
+    expect(requests[0]?.method).toBe("POST");
+    expect(requests[0]?.contentType).toBe("application/json");
+    expect(typeof requests[0]?.body).toBe("string");
+    expect(JSON.parse(requests[0]?.body as string)).toEqual({
+      id: "att_hermes_1",
+      sha256: "sha256_deadbeef",
+      documentId: "doc_1",
+      filename: "diagram.png",
+      mimeType: "image/png",
+      extractedText: "architecture chart",
+      contentBase64: "iVBORw==",
+    });
+
+    const syncTransport = createSdkSyncTransport(jsonClient);
+    const syncRes = await syncTransport.uploadAttachment({
+      id: asAttachmentId("att_hermes_1"),
+      sha256: "sha256_deadbeef",
+      documentId: asDocumentId("doc_1"),
+      filename: "diagram.png",
+      mimeType: "image/png",
+      bytes: new Uint8Array([1, 2, 3]),
+    });
+    expect(syncRes.attachment.id).toBe(asAttachmentId("att_hermes_1"));
+    expect(requests[1]?.contentType).toBe("application/json");
+    expect(JSON.parse(requests[1]?.body as string)).toEqual({
+      id: "att_hermes_1",
+      sha256: "sha256_deadbeef",
+      documentId: "doc_1",
+      filename: "diagram.png",
+      mimeType: "image/png",
+      contentBase64: "AQID",
+    });
+
+    // Default client (preferJsonAttachmentUpload unset) continues using multipart FormData.
+    const multipartClient = createInkadeClient({
+      baseUrl: "https://notes.example.com",
+      fetch: fetchFn,
+    });
+    await multipartClient.attachments.upload({
+      filename: "diagram.png",
+      mimeType: "image/png",
+      data: bytes,
+    });
+    expect(requests[2]?.body).toBeInstanceOf(FormData);
+  });
+});

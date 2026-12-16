@@ -1,0 +1,1397 @@
+import "../test-utils/bootstrap-dom.ts";
+import { afterEach, describe, expect, it } from "bun:test";
+import { asSpaceId, asWorkspaceId, SYNC_SCHEMA_VERSION } from "@inkade/core";
+import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
+import { InkadeSdkProvider, useInkadeWhoami } from "@inkade/sdk/react";
+import {
+  getNamespaceIdbVfsDbName,
+  SyncNamespaceRegistry,
+} from "@inkade/sync-engine/browser";
+import { act, useEffect, useState, useSyncExternalStore } from "react";
+import {
+  EMBED_SESSION_ID_KEY,
+  EMBED_SESSION_TOKEN_KEY,
+  getEffectiveServerBaseUrl,
+  getInkadeClient,
+  getSidecarSecret,
+  getStoredBearerToken,
+  resetInkadeClient,
+  setRemoteServerBaseUrl,
+  setSidecarSecret,
+  setStoredBearerToken,
+  subscribeInkadeClient,
+  TOKEN_STORAGE_KEY,
+} from "../lib/api.ts";
+import {
+  clearDesktopRuntimePreferences,
+  readDesktopDataDirPreference,
+  readDesktopModePreference,
+  writeDesktopDataDirPreference,
+  writeDesktopModePreference,
+} from "../lib/desktop-runtime.ts";
+import {
+  installWebDomHarness,
+  waitForCondition,
+  type WebDomHarness,
+} from "../test-utils/dom-harness.ts";
+import { createTestInkadeClient } from "../test-utils/factories.ts";
+import { createTestQueryClient, renderWithApp } from "../test-utils/render-with-app.tsx";
+import { PANE_WIDTH_BOUNDS } from "../features/shell/workspace-commands.ts";
+import {
+  clearCachedSessionSnapshot,
+  clearSessionHintCookie,
+  computeSessionPrincipalHint,
+  readCachedSessionSnapshot,
+  SESSION_HINT_COOKIE_NAME,
+  writeCachedSessionSnapshot,
+} from "../lib/session-snapshot.ts";
+import { AuthGate } from "./AuthGate.tsx";
+import { useOptionalAuthRetryOnline } from "./auth/AuthGateSupport.tsx";
+import { readAuthSkeletonChrome } from "./auth/AuthLoadingSkeleton.tsx";
+import { GlobalStatusBannerHost } from "../features/shell/GlobalStatusBannerHost.tsx";
+import { isAuthOfflineFallbackActive } from "../lib/auth-reachability.ts";
+import { sessionConnectivityStore } from "../lib/session-connectivity-store.ts";
+import { enqueueOfflineCreateDocumentDraft } from "../features/shell/new-doc-offline-queue.ts";
+import { registerWebSyncSessionPurger } from "../lib/sync-session-purge.ts";
+import {
+  persistGenerationFenceStrict,
+  readPersistedGenerationFenceSync,
+} from "../lib/sync-runtime/web-session-fence.ts";
+import { resetWebSessionLifecycleForTests } from "../lib/sync-runtime/web-session-lifecycle.ts";
+
+function makeValidCachedWhoami(overrides?: Record<string, unknown>) {
+  return {
+    workspaceId: "ws_default",
+    principalKind: "user",
+    tokenId: null,
+    tokenName: "",
+    userId: "usr_offline",
+    scope: {
+      permission: "write",
+      spaceIds: "*",
+      includeDescendants: true,
+      denyHardDelete: false,
+    },
+    visibleSpaces: [],
+    effectiveSummary: {
+      permission: "write",
+      allowedSpaceIds: "*",
+      includeDescendants: true,
+      tagAllowlist: null,
+      allowedEntityTypes: null,
+      denyHardDelete: false,
+    },
+    ...overrides,
+  };
+}
+
+function setSessionHintForWhoami(whoami: { workspaceId: string; userId: string | null }): void {
+  const hint = computeSessionPrincipalHint(whoami as never);
+  document.cookie = `${SESSION_HINT_COOKIE_NAME}=${hint}; Path=/; SameSite=Lax`;
+}
+
+function setNativeInputValue(input: HTMLInputElement, nextValue: string): void {
+  const win = input.ownerDocument.defaultView ?? window;
+  const descriptor = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value");
+  descriptor?.set?.call(input, nextValue);
+  input.dispatchEvent(new win.Event("input", { bubbles: true }));
+  input.dispatchEvent(new win.Event("change", { bubbles: true }));
+}
+
+describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", () => {
+  let harness: WebDomHarness | null = null;
+  const origFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = origFetch;
+    delete (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+    setStoredBearerToken(null);
+    setSidecarSecret(null);
+    setRemoteServerBaseUrl(null);
+    clearDesktopRuntimePreferences();
+    clearCachedSessionSnapshot();
+    clearSessionHintCookie();
+    resetInkadeClient();
+    resetWebSessionLifecycleForTests();
+    sessionConnectivityStore.resetForTests();
+    harness?.cleanup();
+    harness = null;
+  });
+
+  it("does not persist embed access token or session id when unmounted before embedTicket exchange resolves", async () => {
+    harness = installWebDomHarness({
+      url: "http://localhost/?embed=1&embedTicket=tkt_race_123",
+      locale: "en-US",
+    });
+
+    let resolveTicket!: (res: Response) => void;
+    const ticketFetchPromise = new Promise<Response>((resolve) => {
+      resolveTicket = resolve;
+    });
+    let exchangeCalled = false;
+
+    globalThis.fetch = ((input: RequestInfo | URL) => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/embed-ticket/exchange")) {
+        exchangeCalled = true;
+        return ticketFetchPromise;
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ initialized: true, authMode: "better-auth" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    }) as typeof fetch;
+    resetInkadeClient();
+
+    const client = createTestInkadeClient(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ initialized: true, authMode: "better-auth" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+
+    const handle = await renderWithApp(
+      <AuthGate>
+        <div data-testid="app-body">App Ready</div>
+      </AuthGate>,
+      { container: harness.container, client, queryClient: createTestQueryClient() },
+    );
+
+    let unmounted = false;
+    try {
+      await waitForCondition(() => exchangeCalled, { label: "embed ticket exchange started" });
+
+      // Unmount BEFORE the exchange response comes back
+      await handle.unmount();
+      unmounted = true;
+
+      resolveTicket(
+        new Response(
+          JSON.stringify({
+            accessToken: "ink_emb_leaked_token",
+            embedSessionId: "esid_leaked",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+      await new Promise((r) => setTimeout(r, 15));
+
+      expect(window.sessionStorage.getItem(EMBED_SESSION_TOKEN_KEY)).toBeNull();
+      expect(window.sessionStorage.getItem(EMBED_SESSION_ID_KEY)).toBeNull();
+      expect(getStoredBearerToken()).toBeUndefined();
+    } finally {
+      if (!unmounted) {
+        await handle.unmount();
+      }
+    }
+  });
+
+  it("clears localStorage bearer token when token sign-in fails with 401", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+
+    globalThis.fetch = ((input: RequestInfo | URL) => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ error: { code: "UNAUTHORIZED", message: "Invalid bearer token" } }),
+            { status: 401, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ initialized: true, authMode: "better-auth" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    }) as typeof fetch;
+    resetInkadeClient();
+
+    const client = createTestInkadeClient();
+    client.bootstrap.status = () =>
+      Promise.resolve({
+        initialized: true,
+        authMode: "better-auth",
+        allowSignup: false,
+      } as never);
+    client.auth.whoami = () =>
+      Promise.reject(new InkadeApiError(401, "UNAUTHORIZED", "Not authenticated"));
+
+    const handle = await renderWithApp(
+      <AuthGate>
+        <div data-testid="app-body">App Ready</div>
+      </AuthGate>,
+      { container: harness.container, client, queryClient: createTestQueryClient() },
+    );
+
+    try {
+      // Wait for sign-in tabs to render and switch to the Token tab
+      const tokenTab = await waitForCondition(
+        () =>
+          Array.from(harness!.container.querySelectorAll<HTMLElement>('[role="tab"]')).find((el) =>
+            /token/i.test(el.textContent ?? ""),
+          ),
+        { label: "token sign-in tab" },
+      );
+
+      await act(async () => {
+        tokenTab.click();
+        await Promise.resolve();
+      });
+
+      const tokenInput = await waitForCondition(
+        () => harness!.container.querySelector<HTMLInputElement>('input[placeholder="ink_..."]'),
+        { label: "bearer token input" },
+      );
+
+      await act(async () => {
+        setNativeInputValue(tokenInput, "ink_invalid_401_token");
+        await Promise.resolve();
+      });
+
+      const submitBtn = harness.container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      await act(async () => {
+        submitBtn.click();
+        await Promise.resolve();
+      });
+
+      await waitForCondition(
+        () => harness!.container.textContent?.includes("Invalid bearer token") ?? false,
+        { label: "401 token error shown" },
+      );
+
+      expect(window.localStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
+      expect(getStoredBearerToken()).toBeUndefined();
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("renders FirstRunSetupView when bootstrap reports initialized: false (needsSetup)", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+    const client = createTestInkadeClient();
+    client.bootstrap.status = () =>
+      Promise.resolve({
+        initialized: false,
+        authMode: "better-auth",
+        allowSignup: true,
+      } as never);
+
+    const handle = await renderWithApp(
+      <AuthGate>
+        <div data-testid="app-body">Should Not Render Yet</div>
+      </AuthGate>,
+      { container: harness.container, client, queryClient: createTestQueryClient() },
+    );
+
+    try {
+      await waitForCondition(
+        () =>
+          harness!.container.querySelector<HTMLInputElement>('input[type="email"]') !== null &&
+          harness!.container.querySelector<HTMLInputElement>('input[type="password"]') !== null,
+        { label: "first-run owner setup form rendered" },
+      );
+
+      expect(harness.container.querySelector('[data-testid="app-body"]')).toBeNull();
+      // First-run setup has owner name + email + password and NO sign-in/token tablist
+      expect(harness.container.querySelector('[role="tablist"]')).toBeNull();
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("uses unified PANE_WIDTH_BOUNDS.sidebar defaultWidth for AuthLoadingSkeleton", () => {
+    const chrome = readAuthSkeletonChrome();
+    expect(chrome.sidebarWidth).toBe(PANE_WIDTH_BOUNDS.sidebar.defaultWidth);
+    expect(chrome.sidebarWidth).toBe(244);
+  });
+
+  it("enters offline workspace mode from the cached snapshot when the server is unreachable", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+    const client = createTestInkadeClient();
+    client.bootstrap.status = () => Promise.reject(new TypeError("Failed to fetch"));
+    client.auth.whoami = () => Promise.reject(new TypeError("Failed to fetch"));
+
+    const cachedWhoami = makeValidCachedWhoami({ userId: "usr_offline" });
+    setSessionHintForWhoami(cachedWhoami);
+    writeCachedSessionSnapshot(
+      { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+      cachedWhoami as never,
+    );
+
+    function OfflineWorkspaceWithBanner() {
+      const retryOnline = useOptionalAuthRetryOnline();
+      return (
+        <>
+          <GlobalStatusBannerHost onRetryConnection={retryOnline} />
+          <div data-testid="app-body">Offline App Ready</div>
+        </>
+      );
+    }
+
+    const handle = await renderWithApp(
+      <AuthGate>
+        <OfflineWorkspaceWithBanner />
+      </AuthGate>,
+      { container: harness.container, client, queryClient: createTestQueryClient() },
+    );
+
+    try {
+      await waitForCondition(
+        () =>
+          harness!.container.querySelector('[data-testid="app-body"]') !== null &&
+          harness!.container.querySelector('[data-testid="global-status-banner"]') !== null,
+        { label: "offline workspace rendered from cached session snapshot" },
+      );
+      expect(harness.container.querySelector('[data-testid="auth-offline-banner"]')).toBeNull();
+      const banner = harness.container.querySelector('[data-testid="global-status-banner"]');
+      expect(banner?.getAttribute("data-banner-kind")).toBe("offline_local");
+      expect(isAuthOfflineFallbackActive()).toBe(true);
+      expect(sessionConnectivityStore.getState().authOfflineFallback).toBe(true);
+      expect(harness.container.textContent).not.toContain("Unable to connect to Inkade server");
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("never falls back to the cached snapshot on a real 401/403 and clears it", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+
+    const rejectedWhoami = makeValidCachedWhoami({ userId: "usr_rejected" });
+    setSessionHintForWhoami(rejectedWhoami);
+    writeCachedSessionSnapshot(
+      { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+      rejectedWhoami as never,
+    );
+
+    const client = createTestInkadeClient();
+    client.bootstrap.status = () => Promise.reject(new InkadeApiError(401, "UNAUTHORIZED", "gone"));
+    client.auth.whoami = () => Promise.reject(new InkadeApiError(401, "UNAUTHORIZED", "gone"));
+
+    const handle = await renderWithApp(
+      <AuthGate>
+        <div data-testid="app-body">Should Not Render</div>
+      </AuthGate>,
+      { container: harness.container, client, queryClient: createTestQueryClient() },
+    );
+
+    try {
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="app-body"]') === null,
+        { label: "401 rejected into the auth gate" },
+      );
+      await waitForCondition(() => readCachedSessionSnapshot() === null, {
+        label: "cached snapshot cleared after 401",
+      });
+      expect(harness.container.querySelector('[data-testid="auth-offline-banner"]')).toBeNull();
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("hydrates queryClient whoami offline on cold reload and auto-reverifies or revokes cleanly on online", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/settings/sync", locale: "en-US" });
+    let phase: "offline" | "online_ok" | "revoked" = "offline";
+
+    const client = createTestInkadeClient();
+    client.bootstrap.status = () => {
+      if (phase === "offline") return Promise.reject(new TypeError("Failed to fetch"));
+      if (phase === "revoked") {
+        return Promise.reject(new InkadeApiError(401, "TOKEN_REVOKED", "Token revoked"));
+      }
+      return Promise.resolve({
+        initialized: true,
+        authMode: "better-auth",
+        allowSignup: true,
+      } as never);
+    };
+    client.auth.whoami = () => {
+      if (phase === "offline") return Promise.reject(new TypeError("Failed to fetch"));
+      if (phase === "revoked") {
+        return Promise.reject(new InkadeApiError(401, "TOKEN_REVOKED", "Token revoked"));
+      }
+      const onlineWhoami = makeValidCachedWhoami({ userId: "usr_online" });
+      setSessionHintForWhoami(onlineWhoami);
+      return Promise.resolve(onlineWhoami as never);
+    };
+
+    const initialCachedWhoami = makeValidCachedWhoami({ userId: "usr_cached" });
+    setSessionHintForWhoami(initialCachedWhoami);
+    writeCachedSessionSnapshot(
+      { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+      initialCachedWhoami as never,
+    );
+
+    function ChildProbe() {
+      const whoami = useInkadeWhoami();
+      const retryOnline = useOptionalAuthRetryOnline();
+      return (
+        <>
+          <GlobalStatusBannerHost onRetryConnection={retryOnline} />
+          <div data-testid="app-body">
+            {whoami.data ? `user:${whoami.data.userId}` : "no-whoami"}
+          </div>
+        </>
+      );
+    }
+
+    const handle = await renderWithApp(
+      <AuthGate>
+        <ChildProbe />
+      </AuthGate>,
+      { container: harness.container, client, queryClient: createTestQueryClient() },
+    );
+
+    try {
+      await waitForCondition(
+        () =>
+          harness!.container.querySelector('[data-banner-kind="offline_local"]') !== null &&
+          harness!.container.querySelector('[data-testid="app-body"]')?.textContent === "user:usr_cached",
+        { label: "offline snapshot hydrated whoami query data" },
+      );
+
+      // Flush passive effects so the online listener is registered before firing online event
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+      // Recover back online -> auto-reverifies and dismisses offline banner
+      phase = "online_ok";
+      await act(async () => {
+        harness!.window.dispatchEvent(new harness!.window.Event("online"));
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () =>
+          harness!.container.querySelector('[data-testid="global-status-banner"]') === null &&
+          harness!.container.querySelector('[data-testid="app-body"]')?.textContent === "user:usr_online",
+        { label: "reconnected online clears offline banner" },
+      );
+
+      // Simulate later offline fall-back followed by online 401 revocation in a fresh mount container
+      phase = "offline";
+      const container2 = harness.document.createElement("div");
+      harness.document.body.appendChild(container2);
+      const handle2 = await renderWithApp(
+        <AuthGate>
+          <ChildProbe />
+        </AuthGate>,
+        { container: container2, client, queryClient: createTestQueryClient() },
+      );
+      try {
+        await waitForCondition(
+          () => container2.querySelector('[data-banner-kind="offline_local"]') !== null,
+          { label: "second mount enters offline snapshot mode" },
+        );
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        phase = "revoked";
+        await act(async () => {
+          harness!.window.dispatchEvent(new harness!.window.Event("online"));
+          await Promise.resolve();
+        });
+        await waitForCondition(
+          () =>
+            container2.querySelector('[data-testid="app-body"]') === null &&
+            readCachedSessionSnapshot() === null,
+          { label: "online 401 TOKEN_REVOKED wipes cached snapshot and forces auth" },
+        );
+      } finally {
+        await handle2.unmount();
+        container2.remove();
+      }
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("shows DesktopModeOnboarding on Tauri first-run without probing /bootstrap, then binds sidecar url + secret and enters workspace", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+    let sidecarRunning = false;
+    let bootstrapRequests = 0;
+    const seenSecrets: Array<string | null> = [];
+
+    (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
+      invoke: (command: string, args?: Record<string, unknown>) => {
+        if (command === "get_sidecar_status") {
+          return Promise.resolve({
+            running: sidecarRunning,
+            url: sidecarRunning ? "http://127.0.0.1:43210" : null,
+            port: sidecarRunning ? 43210 : null,
+            pid: sidecarRunning ? 7788 : null,
+            secret: sidecarRunning ? "sec_first_run_123" : null,
+            dataDir: sidecarRunning ? "/tmp/inkade-first-run" : null,
+            serverInstanceId: sidecarRunning ? "srv_local_1" : null,
+            cloudSyncWarning: null,
+          });
+        }
+        if (command === "start_local_sidecar") {
+          sidecarRunning = true;
+          return Promise.resolve({
+            running: true,
+            url: "http://127.0.0.1:43210",
+            port: 43210,
+            pid: 7788,
+            secret: "sec_first_run_123",
+            dataDir: typeof args?.dataDir === "string" ? args.dataDir : "/tmp/inkade-first-run",
+            serverInstanceId: "srv_local_1",
+            cloudSyncWarning: null,
+          });
+        }
+        return Promise.reject(new Error(`Unexpected Tauri command: ${command}`));
+      },
+    };
+
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const headers = new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined),
+      );
+      seenSecrets.push(headers.get("x-inkade-sidecar-secret"));
+      if (url === "http://127.0.0.1:43210/api/v1/bootstrap") {
+        bootstrapRequests += 1;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ initialized: true, hasUsers: false, allowSignup: false, authMode: "local-auto", workspace: null }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      if (url === "http://127.0.0.1:43210/api/v1/whoami") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              workspaceId: "ws_default",
+              principalKind: "user",
+              tokenId: null,
+              tokenName: "",
+              userId: "usr_local",
+              scope: {},
+              visibleSpaces: [],
+              effectiveSummary: {},
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.reject(new TypeError(`Unexpected fetch: ${url}`));
+    }) as typeof fetch;
+    resetInkadeClient();
+
+    const queryClient = createTestQueryClient();
+    function DynamicDesktopShell() {
+      const liveClient = useSyncExternalStore(
+        subscribeInkadeClient,
+        getInkadeClient,
+        getInkadeClient,
+      );
+      return (
+        <InkadeSdkProvider client={liveClient} queryClient={queryClient}>
+          <AuthGate>
+            <div data-testid="app-body">Desktop Standalone Ready</div>
+          </AuthGate>
+        </InkadeSdkProvider>
+      );
+    }
+
+    const handle = await renderWithApp(<DynamicDesktopShell />, {
+      container: harness.container,
+      queryClient,
+    });
+
+    try {
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="desktop-auth-onboarding-shell"]') !== null,
+        { label: "desktop onboarding shell rendered on cold start" },
+      );
+      expect(bootstrapRequests).toBe(0);
+      expect(harness.container.querySelector('[data-testid="app-body"]')).toBeNull();
+
+      const startBtn = await waitForCondition(
+        () =>
+          harness!.container.querySelector<HTMLButtonElement>(
+            '[data-testid="desktop-start-sidecar-btn"]',
+          ),
+        { label: "desktop start sidecar button" },
+      );
+      await act(async () => {
+        startBtn.click();
+        await Promise.resolve();
+      });
+
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="app-body"]') !== null,
+        { label: "workspace entered after starting local sidecar" },
+      );
+      expect(getSidecarSecret()).toBe("sec_first_run_123");
+      expect(getEffectiveServerBaseUrl()).toBe("http://127.0.0.1:43210");
+      expect(readDesktopModePreference()).toBe("local");
+      expect(readDesktopDataDirPreference()).toBe("/tmp/inkade-first-run");
+      expect(seenSecrets.every((s) => s === "sec_first_run_123")).toBe(true);
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("auto-starts local sidecar on Tauri relaunch when local mode was previously saved", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+    writeDesktopModePreference("local");
+    writeDesktopDataDirPreference("/tmp/persisted-vault");
+    setRemoteServerBaseUrl("http://127.0.0.1:11111"); // stale port from previous launch
+
+    const startedArgs: Array<Record<string, unknown> | undefined> = [];
+    (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
+      invoke: (command: string, args?: Record<string, unknown>) => {
+        if (command === "get_sidecar_status") {
+          return Promise.resolve({
+            running: false,
+            url: null,
+            port: null,
+            pid: null,
+            secret: null,
+            dataDir: null,
+            serverInstanceId: null,
+            cloudSyncWarning: null,
+          });
+        }
+        if (command === "start_local_sidecar") {
+          startedArgs.push(args);
+          return Promise.resolve({
+            running: true,
+            url: "http://127.0.0.1:44556",
+            port: 44556,
+            pid: 8899,
+            secret: "sec_relaunch_456",
+            dataDir: "/tmp/persisted-vault",
+            serverInstanceId: "srv_local_1",
+            cloudSyncWarning: null,
+          });
+        }
+        return Promise.reject(new Error(`Unexpected Tauri command: ${command}`));
+      },
+    };
+
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const headers = new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined),
+      );
+      if (headers.get("x-inkade-sidecar-secret") !== "sec_relaunch_456") {
+        return Promise.resolve(new Response(JSON.stringify({ error: { code: "FORBIDDEN" } }), { status: 403 }));
+      }
+      if (url === "http://127.0.0.1:44556/api/v1/bootstrap") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ initialized: true, hasUsers: false, allowSignup: false, authMode: "local-auto", workspace: null }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      if (url === "http://127.0.0.1:44556/api/v1/whoami") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              workspaceId: "ws_default",
+              principalKind: "user",
+              tokenId: null,
+              tokenName: "",
+              userId: "usr_local",
+              scope: {},
+              visibleSpaces: [],
+              effectiveSummary: {},
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.reject(new TypeError(`Unexpected fetch: ${url}`));
+    }) as typeof fetch;
+    resetInkadeClient();
+
+    const queryClient = createTestQueryClient();
+    function DynamicDesktopShell() {
+      const liveClient = useSyncExternalStore(
+        subscribeInkadeClient,
+        getInkadeClient,
+        getInkadeClient,
+      );
+      return (
+        <InkadeSdkProvider client={liveClient} queryClient={queryClient}>
+          <AuthGate>
+            <div data-testid="app-body">Relaunched Offline Workspace</div>
+          </AuthGate>
+        </InkadeSdkProvider>
+      );
+    }
+
+    const handle = await renderWithApp(<DynamicDesktopShell />, {
+      container: harness.container,
+      queryClient,
+    });
+
+    try {
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="app-body"]') !== null,
+        { label: "workspace auto-entered on relaunch" },
+      );
+      expect(startedArgs).toEqual([{ dataDir: "/tmp/persisted-vault", allowCloudSync: false }]);
+      expect(getEffectiveServerBaseUrl()).toBe("http://127.0.0.1:44556");
+      expect(getSidecarSecret()).toBe("sec_relaunch_456");
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("re-hydrates in-memory sidecar secret via get_sidecar_status on Tauri reload with zero 403", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+    setSidecarSecret(null); // simulates fresh JS context after Cmd+R reload
+
+    let startCalls = 0;
+    (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
+      invoke: (command: string) => {
+        if (command === "get_sidecar_status") {
+          return Promise.resolve({
+            running: true,
+            url: "http://127.0.0.1:45678",
+            port: 45678,
+            pid: 9900,
+            secret: "sec_reload_789",
+            dataDir: "/tmp/reload-vault",
+            serverInstanceId: "srv_local_1",
+            cloudSyncWarning: null,
+          });
+        }
+        if (command === "start_local_sidecar") {
+          startCalls += 1;
+        }
+        return Promise.reject(new Error(`Unexpected Tauri command: ${command}`));
+      },
+    };
+
+    const statuses: number[] = [];
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const headers = new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined),
+      );
+      if (headers.get("x-inkade-sidecar-secret") !== "sec_reload_789") {
+        statuses.push(403);
+        return Promise.resolve(new Response(JSON.stringify({ error: { code: "FORBIDDEN" } }), { status: 403 }));
+      }
+      statuses.push(200);
+      if (url.endsWith("/api/v1/bootstrap")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ initialized: true, hasUsers: false, allowSignup: false, authMode: "local-auto", workspace: null }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            workspaceId: "ws_default",
+            principalKind: "user",
+            tokenId: null,
+            tokenName: "",
+            userId: "usr_local",
+            scope: {},
+            visibleSpaces: [],
+            effectiveSummary: {},
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+    }) as typeof fetch;
+    resetInkadeClient();
+
+    const queryClient = createTestQueryClient();
+    function DynamicDesktopShell() {
+      const liveClient = useSyncExternalStore(
+        subscribeInkadeClient,
+        getInkadeClient,
+        getInkadeClient,
+      );
+      return (
+        <InkadeSdkProvider client={liveClient} queryClient={queryClient}>
+          <AuthGate>
+            <div data-testid="app-body">Reloaded With Secret</div>
+          </AuthGate>
+        </InkadeSdkProvider>
+      );
+    }
+
+    const handle = await renderWithApp(<DynamicDesktopShell />, {
+      container: harness.container,
+      queryClient,
+    });
+
+    try {
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="app-body"]') !== null,
+        { label: "reloaded page hydrated sidecar secret" },
+      );
+      expect(startCalls).toBe(0);
+      expect(statuses.length).toBeGreaterThanOrEqual(2);
+      expect(statuses.every((s) => s === 200)).toBe(true);
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("offers DesktopModeOnboarding recovery escape when configured Tauri remote server is unreachable", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+    writeDesktopModePreference("remote");
+    setRemoteServerBaseUrl("https://down.example.com");
+
+    (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
+      invoke: (command: string) => {
+        if (command === "get_sidecar_status") {
+          return Promise.resolve({
+            running: false,
+            url: null,
+            port: null,
+            pid: null,
+            secret: null,
+            dataDir: null,
+            serverInstanceId: null,
+            cloudSyncWarning: null,
+          });
+        }
+        return Promise.reject(new Error(`Unexpected Tauri command: ${command}`));
+      },
+    };
+
+    const client = createTestInkadeClient();
+    client.bootstrap.status = () => Promise.reject(new TypeError("Failed to fetch"));
+
+    const handle = await renderWithApp(
+      <AuthGate>
+        <div data-testid="app-body">Should Not Render</div>
+      </AuthGate>,
+      { container: harness.container, client, queryClient: createTestQueryClient() },
+    );
+
+    try {
+      await waitForCondition(
+        () =>
+          harness!.container.querySelector('[data-testid="desktop-mode-onboarding"]') !== null &&
+          (harness!.container.textContent?.includes("Unable to connect") ?? false),
+        { label: "remote unreachable shows onboarding recovery alongside error" },
+      );
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("never unmounts child providers or active editor state across online -> offline -> online round-trip", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/docs/doc_1", locale: "en-US" });
+    let phase: "online" | "offline" = "online";
+    let mountCount = 0;
+    let unmountCount = 0;
+
+    const client = createTestInkadeClient();
+    client.bootstrap.status = () => {
+      if (phase === "offline") return Promise.reject(new TypeError("Failed to fetch"));
+      return Promise.resolve({
+        initialized: true,
+        authMode: "better-auth",
+        allowSignup: true,
+      } as never);
+    };
+    client.auth.whoami = () => {
+      if (phase === "offline") return Promise.reject(new TypeError("Failed to fetch"));
+      const aliceWhoami = makeValidCachedWhoami({ tokenName: "Alice", userId: "usr_alice" });
+      setSessionHintForWhoami(aliceWhoami);
+      return Promise.resolve(aliceWhoami as never);
+    };
+
+    function StatefulWorkspaceChild() {
+      const [draftToken, setDraftToken] = useState("initial");
+      const retryOnline = useOptionalAuthRetryOnline();
+      useEffect(() => {
+        mountCount += 1;
+        return () => {
+          unmountCount += 1;
+        };
+      }, []);
+      return (
+        <div data-testid="stateful-child">
+          <GlobalStatusBannerHost onRetryConnection={retryOnline} />
+          <span data-testid="draft-token">{draftToken}</span>
+          <button
+            data-testid="mutate-draft-token"
+            onClick={() => setDraftToken("edited-in-memory")}
+            type="button"
+          >
+            Mutate
+          </button>
+        </div>
+      );
+    }
+
+    const queryClient = createTestQueryClient();
+    const handle = await renderWithApp(
+      <AuthGate>
+        <StatefulWorkspaceChild />
+      </AuthGate>,
+      { container: harness.container, client, queryClient },
+    );
+
+    try {
+      await waitForCondition(
+        () =>
+          harness!.container.querySelector('[data-testid="stateful-child"]') !== null &&
+          mountCount === 1,
+        { label: "initial online mount renders child and runs mount effect" },
+      );
+      expect(mountCount).toBe(1);
+      expect(unmountCount).toBe(0);
+
+      // Mutate in-memory child state (simulating active WebSyncProvider / editor state)
+      await act(async () => {
+        (
+          harness!.container.querySelector('[data-testid="mutate-draft-token"]') as HTMLButtonElement
+        ).click();
+        await Promise.resolve();
+      });
+      expect(harness.container.querySelector('[data-testid="draft-token"]')?.textContent).toBe(
+        "edited-in-memory",
+      );
+
+      // Transition online -> offline -> trigger re-query failure
+      phase = "offline";
+      await act(async () => {
+        await queryClient.invalidateQueries();
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-banner-kind="offline_local"]') !== null,
+        { label: "entered offline fallback banner" },
+      );
+      expect(harness.container.querySelector('[data-testid="auth-offline-banner"]')).toBeNull();
+      expect(mountCount).toBe(1);
+      expect(unmountCount).toBe(0);
+      expect(harness.container.querySelector('[data-testid="draft-token"]')?.textContent).toBe(
+        "edited-in-memory",
+      );
+
+      // Transition offline -> online recovery
+      phase = "online";
+      await act(async () => {
+        harness!.window.dispatchEvent(new harness!.window.Event("online"));
+        await queryClient.invalidateQueries();
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="global-status-banner"]') === null,
+        { label: "recovered back online and dismissed offline banner" },
+      );
+
+      // Behavior lock: child must NEVER have unmounted or lost state across the entire round-trip
+      expect(mountCount).toBe(1);
+      expect(unmountCount).toBe(0);
+      expect(harness.container.querySelector('[data-testid="draft-token"]')?.textContent).toBe(
+        "edited-in-memory",
+      );
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("rejects tampered offline session snapshots and blocks offline fallback when cookie hint or bearer token no longer matches", () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+
+    // 1. Tampered snapshot with invalid principalKind / scope must be rejected
+    window.localStorage.setItem(
+      "inkade.offline.session-snapshot.v1:http://localhost",
+      JSON.stringify({
+        version: 1,
+        identity: "http://localhost",
+        savedAt: new Date().toISOString(),
+        bootstrap: { initialized: true, authMode: "better-auth", allowSignup: true },
+        whoami: {
+          workspaceId: "ws_victim",
+          principalKind: "root",
+          tokenId: null,
+          tokenName: "forged",
+          userId: "usr_victim",
+          scope: { permission: "admin", spaceIds: "everything" },
+          visibleSpaces: [{ id: "spc_1" }],
+          effectiveSummary: { permission: "admin" },
+        },
+      }),
+    );
+    expect(readCachedSessionSnapshot("http://localhost")).toBeNull();
+
+    // 2. Cookie-backed snapshot must be rejected once session hint cookie is cleared (session expiry)
+    const aliceWhoami = makeValidCachedWhoami({ userId: "usr_alice", tokenName: "Alice" });
+    setSessionHintForWhoami(aliceWhoami);
+    writeCachedSessionSnapshot(
+      { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+      aliceWhoami as never,
+      "http://localhost",
+    );
+    expect<string | null | undefined>(readCachedSessionSnapshot("http://localhost")?.whoami.userId).toBe("usr_alice");
+
+    clearSessionHintCookie();
+    expect(readCachedSessionSnapshot("http://localhost")).toBeNull();
+
+    // 3. Token-backed snapshot must be rejected after switching bearer tokens
+    setStoredBearerToken("ink_alice_token");
+    const aliceTokenWhoami = makeValidCachedWhoami({
+      principalKind: "token",
+      tokenId: "tok_alice",
+      tokenName: "Alice Token",
+      userId: null,
+    });
+    writeCachedSessionSnapshot(
+      { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+      aliceTokenWhoami as never,
+      "http://localhost",
+    );
+    expect<string | null | undefined>(readCachedSessionSnapshot("http://localhost")?.whoami.tokenId).toBe("tok_alice");
+
+    setStoredBearerToken("ink_bob_token");
+    expect(readCachedSessionSnapshot("http://localhost")).toBeNull();
+  });
+
+  it("syncs navigator online/offline events, wires retry via AuthOnlineRetryContext, and keeps workspace mounted on in-session 401 expiry", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/docs/doc_keep", locale: "en-US" });
+    let serverMode: "ok" | "offline" | "expired" = "ok";
+    let mountCount = 0;
+    let unmountCount = 0;
+
+    const client = createTestInkadeClient();
+    client.bootstrap.status = () => {
+      if (serverMode === "offline") return Promise.reject(new TypeError("Failed to fetch"));
+      return Promise.resolve({
+        initialized: true,
+        authMode: "better-auth",
+        allowSignup: true,
+      } as never);
+    };
+    client.auth.whoami = () => {
+      if (serverMode === "offline") return Promise.reject(new TypeError("Failed to fetch"));
+      if (serverMode === "expired") {
+        return Promise.reject(new InkadeApiError(401, "SESSION_EXPIRED", "Session expired"));
+      }
+      const okWhoami = makeValidCachedWhoami({ userId: "usr_live" });
+      setSessionHintForWhoami(okWhoami);
+      return Promise.resolve(okWhoami as never);
+    };
+
+    function ChildEditor() {
+      const retryOnline = useOptionalAuthRetryOnline();
+      const [draft, setDraft] = useState("clean");
+      useEffect(() => {
+        mountCount += 1;
+        return () => {
+          unmountCount += 1;
+        };
+      }, []);
+      return (
+        <div data-testid="live-child">
+          <GlobalStatusBannerHost onRetryConnection={retryOnline} />
+          <span data-testid="live-draft">{draft}</span>
+          <button data-testid="edit-live-draft" onClick={() => setDraft("unsaved-edit")} type="button">
+            Edit
+          </button>
+        </div>
+      );
+    }
+
+    const queryClient = createTestQueryClient();
+    const handle = await renderWithApp(
+      <AuthGate>
+        <ChildEditor />
+      </AuthGate>,
+      { container: harness.container, client, queryClient },
+    );
+
+    try {
+      await waitForCondition(() => harness!.container.querySelector('[data-testid="live-child"]') !== null, {
+        label: "live child mounted",
+      });
+      await act(async () => {
+        harness!.container.querySelector<HTMLButtonElement>('[data-testid="edit-live-draft"]')?.click();
+        await Promise.resolve();
+      });
+
+      // Browser offline/online events update sessionConnectivityStore.navigatorOnline
+      await act(async () => {
+        harness!.window.dispatchEvent(new harness!.window.Event("offline"));
+        await Promise.resolve();
+      });
+      expect(sessionConnectivityStore.getState().navigatorOnline).toBe(false);
+      await act(async () => {
+        harness!.window.dispatchEvent(new harness!.window.Event("online"));
+        await Promise.resolve();
+      });
+      expect(sessionConnectivityStore.getState().navigatorOnline).toBe(true);
+
+      // Offline fallback -> Retry button via context reverifies and calls resetAfterRelogin()
+      serverMode = "offline";
+      await act(async () => {
+        await queryClient.invalidateQueries();
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-banner-kind="offline_local"]') !== null,
+        { label: "offline_local banner shown" },
+      );
+      serverMode = "ok";
+      const retryBtn = Array.from(
+        harness.container.querySelectorAll<HTMLButtonElement>('[data-testid="global-status-banner"] button'),
+      ).find((b) => b.textContent?.includes("Retry"));
+      expect(retryBtn).toBeDefined();
+      await act(async () => {
+        retryBtn!.click();
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="global-status-banner"]') === null,
+        { label: "retry recovered session and cleared offline banner" },
+      );
+
+      // In-session 401 SESSION_EXPIRED keeps child mounted + preserves unsaved draft
+      serverMode = "expired";
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-banner-kind="auth_expired"]') !== null,
+        { label: "auth_expired banner rendered on in-session 401" },
+      );
+      expect(mountCount).toBe(1);
+      expect(unmountCount).toBe(0);
+      expect(harness.container.querySelector('[data-testid="live-draft"]')?.textContent).toBe("unsaved-edit");
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("cold-start confirmed TOKEN_REVOKED before WebSyncProvider mounts physically wipes via SyncNamespaceRegistry, whereas plain 401 and resource 403 preserve queues and drafts", async () => {
+    harness = installWebDomHarness({ url: "http://localhost:3456/", locale: "en-US" });
+    registerWebSyncSessionPurger(null);
+    resetWebSessionLifecycleForTests();
+    const prevIdbDesc = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+    const deletedDbs: string[] = [];
+    Reflect.set(globalThis, "indexedDB", {
+      deleteDatabase(name: string) {
+        const req: { onsuccess: (() => void) | null; onerror: null; onblocked: null } = {
+          onsuccess: null,
+          onerror: null,
+          onblocked: null,
+        };
+        queueMicrotask(() => {
+          deletedDbs.push(name);
+          req.onsuccess?.();
+        });
+        return req;
+      },
+    });
+
+    try {
+      const scope = "http://localhost:3456";
+      const ns = "ns_authgate_cold_1";
+      const registry = new SyncNamespaceRegistry({ storage: harness.window.localStorage });
+      registry.setActiveNamespace({
+        namespace: ns,
+        serverInstanceId: "srv_gate",
+        serverOrigin: scope,
+        workspaceId: asWorkspaceId("ws_default"),
+        principalId: "usr_alice",
+        updatedAt: "2026-12-10T00:00:00.000Z",
+        protocolVersion: SYNC_SCHEMA_VERSION,
+      });
+
+      setStoredBearerToken("ink_alice_gate");
+      const aliceWhoami = makeValidCachedWhoami({ userId: "usr_alice" });
+      setSessionHintForWhoami(aliceWhoami);
+      writeCachedSessionSnapshot(
+        { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+        aliceWhoami as never,
+        scope,
+      );
+      await enqueueOfflineCreateDocumentDraft(scope, "gate_queued_1", {
+        spaceId: asSpaceId("spc_research"),
+        kind: "article",
+        title: "Offline Queued Before Auth",
+        contentMarkdown: "Must survive 401 and 403",
+        tags: [],
+      });
+      harness.window.localStorage.setItem(
+        `inkade:doc-emergency-draft:v1:${scope}:doc_local_1`,
+        JSON.stringify({ contentMarkdown: "Emergency draft", updatedAt: "2026-12-10T00:00:00.000Z" }),
+      );
+
+      // Part 1: Cold start plain 401 and single 403 preserve queue & emergency draft (0 DB deletes)
+      let authMode: "401" | "403" | "revoked" = "401";
+      const client = createTestInkadeClient();
+      client.bootstrap.status = () =>
+        Promise.resolve({ initialized: true, authMode: "better-auth", allowSignup: true } as never);
+      client.auth.whoami = () => {
+        if (authMode === "401") return Promise.reject(new InkadeApiError(401, "UNAUTHORIZED", "Session expired"));
+        if (authMode === "403") return Promise.reject(new InkadeApiError(403, "FORBIDDEN", "Resource denied"));
+        return Promise.reject(new InkadeApiError(401, "TOKEN_REVOKED", "Token revoked"));
+      };
+
+      const h401 = await renderWithApp(
+        <AuthGate>
+          <div data-testid="app-body">Authed</div>
+        </AuthGate>,
+        { container: harness.container, client, queryClient: createTestQueryClient() },
+      );
+      await waitForCondition(() => readCachedSessionSnapshot(scope) === null, {
+        label: "plain 401 clears auth snapshot without physical wipe",
+      });
+      await h401.unmount();
+      expect(deletedDbs).toEqual([]);
+      expect(harness.window.localStorage.getItem(`inkade:offline-create-queue:v1:${scope}`)).not.toBeNull();
+      expect(harness.window.localStorage.getItem(`inkade:doc-emergency-draft:v1:${scope}:doc_local_1`)).not.toBeNull();
+
+      authMode = "403";
+      writeCachedSessionSnapshot(
+        { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+        aliceWhoami as never,
+        scope,
+      );
+      const h403 = await renderWithApp(
+        <AuthGate>
+          <div data-testid="app-body">Authed</div>
+        </AuthGate>,
+        { container: harness.container, client, queryClient: createTestQueryClient() },
+      );
+      await waitForCondition(() => readCachedSessionSnapshot(scope) === null, {
+        label: "403 reconciles auth without physical wipe",
+      });
+      await h403.unmount();
+      expect(deletedDbs).toEqual([]);
+      expect(harness.window.localStorage.getItem(`inkade:offline-create-queue:v1:${scope}`)).not.toBeNull();
+
+      // Part 2: Confirmed cold-start TOKEN_REVOKED (without WebSyncProvider!) physically wipes DBs via SyncNamespaceRegistry
+      authMode = "revoked";
+      writeCachedSessionSnapshot(
+        { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+        aliceWhoami as never,
+        scope,
+      );
+      const hRevoked = await renderWithApp(
+        <AuthGate>
+          <div data-testid="app-body">Authed</div>
+        </AuthGate>,
+        { container: harness.container, client, queryClient: createTestQueryClient() },
+      );
+      try {
+        await waitForCondition(
+          () =>
+            deletedDbs.includes(getNamespaceIdbVfsDbName(ns)) &&
+            deletedDbs.includes(`inkade-blobs-${ns}`) &&
+            registry.listKnownNamespaces().length === 0,
+          { label: "cold-start TOKEN_REVOKED physically deletes DBs before WebSyncProvider mounts" },
+        );
+        expect(harness.window.localStorage.getItem(`inkade:doc-emergency-draft:v1:${scope}:doc_local_1`)).toBeNull();
+      } finally {
+        await hRevoked.unmount();
+      }
+    } finally {
+      resetWebSessionLifecycleForTests();
+      if (prevIdbDesc) Object.defineProperty(globalThis, "indexedDB", prevIdbDesc);
+      else Reflect.deleteProperty(globalThis, "indexedDB");
+    }
+  });
+
+  it("[P1-2] AuthGate reconciles persisted retryPending generation fence automatically on cold boot without WebSyncProvider", async () => {
+    harness = installWebDomHarness({ url: "http://localhost:3456/", locale: "en-US" });
+    registerWebSyncSessionPurger(null);
+    resetWebSessionLifecycleForTests();
+    const prevIdbDesc = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+    const deletedDbs: string[] = [];
+    Reflect.set(globalThis, "indexedDB", {
+      deleteDatabase(name: string) {
+        const req: { onsuccess: (() => void) | null; onerror: null; onblocked: null } = {
+          onsuccess: null,
+          onerror: null,
+          onblocked: null,
+        };
+        queueMicrotask(() => {
+          deletedDbs.push(name);
+          req.onsuccess?.();
+        });
+        return req;
+      },
+    });
+
+    try {
+      const scope = "http://localhost:3456";
+      const ns = "ns_boot_quarantined_1";
+      const registry = new SyncNamespaceRegistry({ storage: harness.window.localStorage });
+      registry.setActiveNamespace({
+        namespace: ns,
+        serverInstanceId: "srv_boot",
+        serverOrigin: scope,
+        workspaceId: asWorkspaceId("ws_default"),
+        principalId: "usr_boot_revoked",
+        updatedAt: "2026-12-10T00:00:00.000Z",
+        protocolVersion: SYNC_SCHEMA_VERSION,
+      });
+
+      persistGenerationFenceStrict({
+        generation: 7,
+        endpoint: scope,
+        accountId: "usr_boot_revoked",
+        sessionId: "tok:boot_revoked",
+        ownerKey: "tok:boot_revoked",
+        reason: "token_revoked",
+        retryPending: true,
+        quarantinedNamespaces: [ns],
+        fencedAt: "2026-12-10T00:05:00.000Z",
+      });
+
+      const client = createTestInkadeClient();
+      client.bootstrap.status = () =>
+        Promise.resolve({ initialized: true, authMode: "better-auth", allowSignup: true } as never);
+      client.auth.whoami = () =>
+        Promise.reject(new InkadeApiError(401, "UNAUTHORIZED", "Not authenticated"));
+
+      const mounted = await renderWithApp(
+        <AuthGate>
+          <div data-testid="app-body">Authed</div>
+        </AuthGate>,
+        { container: harness.container, client, queryClient: createTestQueryClient() },
+      );
+
+      try {
+        await waitForCondition(
+          () =>
+            deletedDbs.includes(getNamespaceIdbVfsDbName(ns)) &&
+            deletedDbs.includes(`inkade-blobs-${ns}`) &&
+            readPersistedGenerationFenceSync()?.retryPending === false,
+          { label: "AuthGate cold boot automatically retries pending revocation wipe" },
+        );
+        expect(readPersistedGenerationFenceSync()?.quarantinedNamespaces).toEqual([]);
+        expect(registry.listKnownNamespaces()).toEqual([]);
+        expect(sessionConnectivityStore.getState().syncPurgeError).toBeNull();
+      } finally {
+        await mounted.unmount();
+      }
+    } finally {
+      resetWebSessionLifecycleForTests();
+      if (prevIdbDesc) Object.defineProperty(globalThis, "indexedDB", prevIdbDesc);
+      else Reflect.deleteProperty(globalThis, "indexedDB");
+    }
+  });
+});

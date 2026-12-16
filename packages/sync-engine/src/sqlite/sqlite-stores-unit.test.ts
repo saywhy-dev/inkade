@@ -1,0 +1,849 @@
+import { Database, type SQLQueryBindings } from "bun:sqlite";
+import { describe, expect, test } from "bun:test";
+import {
+  asAttachmentId,
+  asDocumentId,
+  asEntityCommentId,
+  asSpaceId,
+  asTaskId,
+  asWorkspaceId,
+  type ObjectQueryAST,
+  type ObjectQueryScopeFilter,
+} from "@inkade/core";
+import {
+  mapDeadLetterRow,
+  mapDiagnosticRow,
+  mapMergeReviewRow,
+  mapOutboxMutationRow,
+  mapPendingBlobMetadataRow,
+  mapPendingBlobRow,
+} from "./outbox-mappers.ts";
+import { createTxScopedOutboxStore, SqliteOutboxStore } from "./outbox-store.ts";
+import { SqliteReplicaStore } from "./replica-store.ts";
+import { initializeSqliteSyncSchema } from "./schema.ts";
+import type {
+  ExternalBlobStorage,
+  LocalPendingBlobRecord,
+  SqliteExecutor,
+  StoredSyncEntity,
+} from "../types/index.ts";
+
+function createExecutor(
+  db: Database,
+  hooks?: {
+    readonly onRun?: (sql: string, params?: readonly unknown[]) => void;
+    readonly onGet?: (sql: string, params?: readonly unknown[]) => void;
+  },
+): SqliteExecutor & { readonly transaction: NonNullable<SqliteExecutor["transaction"]> } {
+  return {
+    exec(sql) {
+      db.exec(sql);
+    },
+    run(sql, params) {
+      hooks?.onRun?.(sql, params);
+      const stmt = db.query(sql);
+      const args = (params ?? []) as SQLQueryBindings[];
+      const res = stmt.run(...args);
+      return { changes: res.changes, lastInsertRowid: res.lastInsertRowid };
+    },
+    get<T = Record<string, unknown>>(sql: string, params?: readonly unknown[]) {
+      hooks?.onGet?.(sql, params);
+      const stmt = db.query<T, SQLQueryBindings[]>(sql);
+      const args = (params ?? []) as SQLQueryBindings[];
+      return stmt.get(...args) ?? null;
+    },
+    all<T = Record<string, unknown>>(sql: string, params?: readonly unknown[]) {
+      const stmt = db.query<T, SQLQueryBindings[]>(sql);
+      const args = (params ?? []) as SQLQueryBindings[];
+      return stmt.all(...args);
+    },
+    async transaction<T>(fn: (tx: SqliteExecutor) => Promise<T> | T): Promise<T> {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const result = await fn(this);
+        db.exec("COMMIT");
+        return result;
+      } catch (err) {
+        db.exec("ROLLBACK");
+        throw err;
+      }
+    },
+  };
+}
+
+function makeBlob(
+  id: string,
+  bytes: Uint8Array,
+  overrides: Partial<LocalPendingBlobRecord> = {},
+): LocalPendingBlobRecord {
+  return {
+    attachmentId: asAttachmentId(id),
+    documentId: asDocumentId("doc_store_1"),
+    filename: `${id}.bin`,
+    mimeType: "application/octet-stream",
+    byteSize: bytes.byteLength,
+    sha256: "a".repeat(64),
+    bytes,
+    status: "pending_upload",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    orphanedAt: null,
+    ...overrides,
+  };
+}
+
+function makeMemorySidecar(opts?: { readonly throwOnDelete?: boolean }): {
+  readonly storage: ExternalBlobStorage;
+  readonly map: Map<string, Uint8Array>;
+  readonly deletedRefs: string[];
+} {
+  const map = new Map<string, Uint8Array>();
+  const deletedRefs: string[] = [];
+  let seq = 0;
+  const storage: ExternalBlobStorage = {
+    put(namespace, attachmentId, bytes) {
+      seq += 1;
+      const ref = `mem:${namespace}:${attachmentId}:${seq}`;
+      map.set(ref, new Uint8Array(bytes));
+      return Promise.resolve(ref);
+    },
+    get(ref) {
+      const hit = map.get(ref);
+      return hit ? Promise.resolve(new Uint8Array(hit)) : Promise.reject(new Error(`Missing ${ref}`));
+    },
+    delete(ref) {
+      deletedRefs.push(ref);
+      if (opts?.throwOnDelete) {
+        return Promise.reject(new Error("cleanup failed"));
+      }
+      map.delete(ref);
+      return Promise.resolve();
+    },
+    clearNamespace(namespace) {
+      for (const k of map.keys()) {
+        if (k.startsWith(`mem:${namespace}:`)) map.delete(k);
+      }
+      return Promise.resolve();
+    },
+  };
+  return { storage, map, deletedRefs };
+}
+
+async function expectReject(p: Promise<unknown>): Promise<Error> {
+  try {
+    await p;
+  } catch (err) {
+    // intentional-fallback: return rejection for assertion
+    return err instanceof Error ? err : new Error(String(err));
+  }
+  throw new Error("Expected promise to reject");
+}
+
+describe("outbox-mappers edge & null handling", () => {
+  test("maps all row types across null, mixed-array, string/ArrayBuffer/number[]/null blob bytes", () => {
+    const minMut = mapOutboxMutationRow({
+      mutation_id: "mut_1",
+      client_id: "cli_1",
+      client_seq: 1,
+      partition_key: "doc:d1",
+      group_id: null,
+      depends_on_json: JSON.stringify([42, "dep_1", null]),
+      op_json: JSON.stringify({
+        op: "object.patch",
+        entityType: "document",
+        entityId: "doc_1",
+        patch: { title: "T" },
+      }),
+      status: "pending",
+      retry_count: 0,
+      next_retry_at: 0,
+      created_at: "2026-12-01T00:00:00.000Z",
+      updated_at: "2026-12-01T00:00:00.000Z",
+      derived_from_mutation_id: null,
+      sent_content_snapshot: null,
+      last_error_code: null,
+      last_error_message: null,
+      conflict_detail_json: null,
+    });
+    expect(minMut.dependsOn).toEqual(["dep_1"]);
+    expect("groupId" in minMut).toBe(false);
+    expect("conflictDetail" in minMut).toBe(false);
+
+    const fullMut = mapOutboxMutationRow({
+      mutation_id: "mut_2",
+      client_id: "cli_1",
+      client_seq: 2,
+      partition_key: "doc:d1",
+      group_id: "grp_1",
+      depends_on_json: '"not-an-array"',
+      op_json: JSON.stringify({
+        op: "object.patch",
+        entityType: "document",
+        entityId: "doc_1",
+        patch: { title: "T2" },
+      }),
+      status: "conflict",
+      retry_count: 2,
+      next_retry_at: 100,
+      created_at: "2026-12-01T00:00:00.000Z",
+      updated_at: "2026-12-01T00:00:01.000Z",
+      derived_from_mutation_id: "mut_1",
+      sent_content_snapshot: "snap",
+      last_error_code: "VERSION_CONFLICT",
+      last_error_message: "Conflict",
+      conflict_detail_json: JSON.stringify({
+        entityId: asDocumentId("doc_1"),
+        reason: "version_conflict",
+        serverVersion: 3,
+        serverContentMarkdown: "srv",
+        localContentMarkdown: "loc",
+        baseVersion: 2,
+        detectedAt: "2026-12-01T00:00:00.000Z",
+      }),
+    });
+    expect(fullMut.dependsOn).toEqual([]);
+    expect(fullMut.groupId).toBe("grp_1");
+    expect(fullMut.derivedFromMutationId).toBe("mut_1");
+    expect(fullMut.sentContentSnapshot).toBe("snap");
+    expect(fullMut.lastErrorCode).toBe("VERSION_CONFLICT");
+    expect(fullMut.lastErrorMessage).toBe("Conflict");
+    expect(fullMut.conflictDetail).toEqual({
+      entityId: asDocumentId("doc_1"),
+      reason: "version_conflict",
+      serverVersion: 3,
+      serverContentMarkdown: "srv",
+      localContentMarkdown: "loc",
+      baseVersion: 2,
+      detectedAt: "2026-12-01T00:00:00.000Z",
+    });
+
+    const minDl = mapDeadLetterRow({
+      mutation_id: "dl_1",
+      client_id: "cli_1",
+      client_seq: 1,
+      partition_key: "doc:1",
+      group_id: null,
+      depends_on_json: JSON.stringify([99, "dep_a"]),
+      derived_from_mutation_id: null,
+      op_json: JSON.stringify({ op: "object.patch", entityType: "document", entityId: "doc_1", patch: {} }),
+      error_code: "ERR",
+      error_message: "bad",
+      failed_at: "2026-12-01T00:00:00.000Z",
+      retryable: 0,
+    });
+    expect(minDl.dependsOn).toEqual(["dep_a"]);
+    expect(minDl.retryable).toBe(false);
+    expect("groupId" in minDl).toBe(false);
+
+    const metaNull = mapPendingBlobMetadataRow({
+      attachment_id: "att_m1",
+      document_id: null,
+      filename: "a.txt",
+      mime_type: "text/plain",
+      byte_size: 4,
+      sha256: "b".repeat(64),
+      status: "pending_upload",
+      created_at: "2026-12-01T00:00:00.000Z",
+      orphaned_at: null,
+      last_error: null,
+      blob_storage_ref: null,
+    });
+    expect(metaNull.documentId).toBeNull();
+    expect("lastError" in metaNull).toBe(false);
+
+    const metaFull = mapPendingBlobMetadataRow({
+      attachment_id: "att_m2",
+      document_id: "doc_1",
+      filename: "b.txt",
+      mime_type: "text/plain",
+      byte_size: 4,
+      sha256: "b".repeat(64),
+      status: "pending_upload",
+      created_at: "2026-12-01T00:00:00.000Z",
+      orphaned_at: "2026-12-02T00:00:00.000Z",
+      last_error: "oops",
+      blob_storage_ref: null,
+    });
+    expect(metaFull.documentId).toBe(asDocumentId("doc_1"));
+    expect(metaFull.lastError).toBe("oops");
+
+    const fromString = mapPendingBlobRow({
+      attachment_id: "att_str",
+      document_id: null,
+      filename: "s.txt",
+      mime_type: "text/plain",
+      byte_size: 3,
+      sha256: "c".repeat(64),
+      bytes_blob: "abc",
+      status: "pending_upload",
+      created_at: "2026-12-01T00:00:00.000Z",
+      orphaned_at: null,
+      last_error: null,
+    });
+    expect(Array.from(fromString.bytes)).toEqual([97, 98, 99]);
+    expect(fromString.documentId).toBeNull();
+    expect("lastError" in fromString).toBe(false);
+
+    const ab = new Uint8Array([10, 20]).buffer;
+    expect(
+      Array.from(
+        mapPendingBlobRow({
+          attachment_id: "att_ab",
+          document_id: "doc_1",
+          filename: "a",
+          mime_type: "application/octet-stream",
+          byte_size: 2,
+          sha256: "c".repeat(64),
+          bytes_blob: ab,
+          status: "pending_upload",
+          created_at: "2026-12-01T00:00:00.000Z",
+          orphaned_at: null,
+          last_error: "err",
+        }).bytes,
+      ),
+    ).toEqual([10, 20]);
+    expect(
+      Array.from(
+        mapPendingBlobRow({
+          attachment_id: "att_arr",
+          document_id: null,
+          filename: "a",
+          mime_type: "application/octet-stream",
+          byte_size: 2,
+          sha256: "c".repeat(64),
+          bytes_blob: [256 + 5, 7],
+          status: "pending_upload",
+          created_at: "2026-12-01T00:00:00.000Z",
+          orphaned_at: null,
+          last_error: null,
+        }).bytes,
+      ),
+    ).toEqual([5, 7]);
+    expect(
+      mapPendingBlobRow({
+        attachment_id: "att_nil",
+        document_id: null,
+        filename: "a",
+        mime_type: "application/octet-stream",
+        byte_size: 0,
+        sha256: "c".repeat(64),
+        bytes_blob: null,
+        status: "pending_upload",
+        created_at: "2026-12-01T00:00:00.000Z",
+        orphaned_at: null,
+        last_error: null,
+      }).bytes,
+    ).toEqual(new Uint8Array(0));
+
+    expect("detail" in mapDiagnosticRow({
+      id: "d1",
+      timestamp: "2026-12-01T00:00:00.000Z",
+      level: "info",
+      phase: "push",
+      message: "ok",
+      detail_json: null,
+    })).toBe(false);
+    expect("detail" in mapDiagnosticRow({
+      id: "d2",
+      timestamp: "2026-12-01T00:00:00.000Z",
+      level: "info",
+      phase: "push",
+      message: "ok",
+      detail_json: "[1, 2]",
+    })).toBe(false);
+    expect(
+      mapDiagnosticRow({
+        id: "d3",
+        timestamp: "2026-12-01T00:00:00.000Z",
+        level: "warn",
+        phase: "pull",
+        message: "warn",
+        detail_json: JSON.stringify({ code: 500 }),
+      }).detail,
+    ).toEqual({ code: 500 });
+
+    const rev = mapMergeReviewRow({
+      id: "rev_1",
+      document_id: "doc_1",
+      base_version: 1,
+      merged_version: 2,
+      base_content_markdown: "a",
+      merged_content_markdown: "b",
+      orphaned_comment_ids_json: JSON.stringify([12, "cmt_1"]),
+      merged_at: "2026-12-01T00:00:00.000Z",
+      dismissed: 1,
+    });
+    expect(rev.orphanedCommentIds).toEqual([asEntityCommentId("cmt_1")]);
+    expect(rev.dismissed).toBe(true);
+  });
+});
+
+describe("SqliteOutboxStore sidecar cleanup, filters, and tx-scoped adapter", () => {
+  test("listMutations filters, updateMutation missing, exportEscapeBundle lastError, and tx-scoped outbox", async () => {
+    const db = new Database(":memory:");
+    try {
+      const executor = createExecutor(db);
+      await initializeSqliteSyncSchema(executor);
+      const store = new SqliteOutboxStore(executor, "ns_outbox_unit");
+
+      expect(await store.listMutations({ status: [] })).toEqual([]);
+      expect(await store.updateMutation("missing_mut", (m) => m)).toBeNull();
+
+      await store.enqueue({
+        mutationId: "m_1",
+        clientId: "c_1",
+        clientSeq: await store.nextClientSeq(),
+        partitionKey: "doc:a",
+        dependsOn: [],
+        op: { op: "object.patch", entityType: "document", entityId: asDocumentId("doc_a"), patch: { title: "A" } },
+        status: "pending",
+        retryCount: 0,
+        nextRetryAt: 0,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      });
+      await store.enqueue({
+        mutationId: "m_2",
+        clientId: "c_1",
+        clientSeq: await store.nextClientSeq(),
+        partitionKey: "doc:b",
+        dependsOn: [],
+        op: { op: "object.patch", entityType: "document", entityId: asDocumentId("doc_b"), patch: { title: "B" } },
+        status: "conflict",
+        retryCount: 0,
+        nextRetryAt: 0,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      });
+
+      expect((await store.listMutations({ status: ["conflict"] })).map((m) => m.mutationId)).toEqual(["m_2"]);
+      expect((await store.listMutations({ partitionKey: "doc:a" })).map((m) => m.mutationId)).toEqual(["m_1"]);
+
+      await store.putPendingBlob(makeBlob("att_no_err", new Uint8Array([1, 2])));
+      await store.putPendingBlob(makeBlob("att_with_err", new Uint8Array([3, 4]), { lastError: "net" }));
+      const bundle = await store.exportEscapeBundle();
+      const noErrBlob = bundle.pendingBlobs.find((b) => b.attachmentId === asAttachmentId("att_no_err"));
+      const withErrBlob = bundle.pendingBlobs.find((b) => b.attachmentId === asAttachmentId("att_with_err"));
+      expect(noErrBlob && "lastError" in noErrBlob).toBe(false);
+      expect(withErrBlob?.lastError).toBe("net");
+
+      // Tx-scoped adapter operations inside transaction
+      await executor.transaction(async (tx) => {
+        const scoped = createTxScopedOutboxStore(tx);
+        expect(scoped.runAtomicOutboxTx).toBeDefined();
+        if (!scoped.runAtomicOutboxTx) {
+          throw new Error("Expected runAtomicOutboxTx on tx-scoped outbox");
+        }
+        await scoped.runAtomicOutboxTx(async (otx) => {
+          const seq = await scoped.nextClientSeq();
+          await otx.putMutation({
+            mutationId: "m_tx",
+            clientId: "c_1",
+            clientSeq: seq,
+            partitionKey: "doc:tx",
+            dependsOn: [],
+            op: { op: "object.patch", entityType: "document", entityId: asDocumentId("doc_tx"), patch: {} },
+            status: "pending",
+            retryCount: 0,
+            nextRetryAt: 0,
+            createdAt: "2026-12-01T00:00:00.000Z",
+            updatedAt: "2026-12-01T00:00:00.000Z",
+          });
+          await otx.deleteMutation("m_2");
+          await otx.putDeadLetter({
+            mutationId: "dl_tx",
+            clientId: "c_1",
+            clientSeq: seq,
+            partitionKey: "doc:tx",
+            dependsOn: [],
+            op: { op: "object.patch", entityType: "document", entityId: asDocumentId("doc_tx"), patch: {} },
+            errorCode: "E",
+            errorMessage: "M",
+            failedAt: "2026-12-01T00:00:00.000Z",
+            retryable: false,
+          });
+          await otx.deleteDeadLetter("dl_tx");
+          await otx.putAlias("document", "doc_tmp", "doc_real");
+        });
+        expect(await scoped.listAliases()).toHaveLength(1);
+      });
+      expect(await store.getMutation("m_2")).toBeNull();
+      expect(await store.getMutation("m_tx")).not.toBeNull();
+    } finally {
+      db.close();
+    }
+  });
+
+  test("handles empty ref, zero-byte external payload, overwrite/failure cleanup, concurrent delete race, and vacuum", async () => {
+    const db = new Database(":memory:");
+    try {
+      let failNextBlobUpsert = false;
+      let deleteDuringPreRow = false;
+      const seenSql: string[] = [];
+      const executor = createExecutor(db, {
+        onRun: (sql) => {
+          seenSql.push(sql);
+          if (failNextBlobUpsert && sql.includes("INSERT INTO local_pending_blobs")) {
+            failNextBlobUpsert = false;
+            throw new Error("simulated SQLite blob write error");
+          }
+          if (failNextBlobUpsert && sql.includes("UPDATE local_pending_blobs")) {
+            failNextBlobUpsert = false;
+            throw new Error("simulated SQLite blob update error");
+          }
+        },
+        onGet: (sql, params) => {
+          if (
+            deleteDuringPreRow &&
+            sql.includes("FROM local_pending_blobs") &&
+            sql.includes("blob_storage_ref") &&
+            !sql.includes("byte_size")
+          ) {
+            deleteDuringPreRow = false;
+            // Remove row right after preRow read simulates concurrent delete before tx runs
+            queueMicrotask(() => {
+              db.query("DELETE FROM local_pending_blobs WHERE attachment_id = ?").run(
+                typeof params?.[0] === "string" ? params[0] : "",
+              );
+            });
+          }
+        },
+      });
+      await initializeSqliteSyncSchema(executor);
+
+      const sidecar = makeMemorySidecar();
+      const outbox = new SqliteOutboxStore(executor, "ns_cleanup", {
+        externalBlobStorage: sidecar.storage,
+        externalBlobSpilloverBytes: 4,
+        incrementalVacuumPagesAfterBlobCleanup: 0,
+      });
+
+      // Empty string blob_storage_ref hydrates inline; zero-byte external payload does not throw
+      await executor.run(
+        `INSERT INTO local_pending_blobs (attachment_id, document_id, filename, mime_type, byte_size, sha256, bytes_blob, status, created_at, orphaned_at, last_error, blob_storage_ref)
+         VALUES ('att_empty_ref', NULL, 'e.bin', 'application/octet-stream', 2, 'aa', ?, 'pending_upload', '2026-12-01T00:00:00.000Z', NULL, NULL, '')`,
+        [new Uint8Array([9, 8])],
+      );
+      expect(Array.from((await outbox.getPendingBlob(asAttachmentId("att_empty_ref")))?.bytes ?? [])).toEqual([
+        9, 8,
+      ]);
+
+      const zeroRef = await sidecar.storage.put("ns_cleanup", asAttachmentId("att_zero"), new Uint8Array(0));
+      await executor.run(
+        `INSERT INTO local_pending_blobs (attachment_id, document_id, filename, mime_type, byte_size, sha256, bytes_blob, status, created_at, orphaned_at, last_error, blob_storage_ref)
+         VALUES ('att_zero_ext', NULL, 'z.bin', 'application/octet-stream', 0, 'aa', ?, 'pending_upload', '2026-12-01T00:00:00.000Z', NULL, NULL, ?)`,
+        [new Uint8Array(0), zeroRef],
+      );
+      expect((await outbox.getPendingBlob(asAttachmentId("att_zero_ext")))?.bytes.byteLength).toBe(0);
+
+      // Overwriting an existing spilled blob deletes previousRef
+      await outbox.putPendingBlob(makeBlob("att_spilled", new Uint8Array([1, 2, 3, 4, 5])));
+      const firstRef = [...sidecar.map.keys()].find((k) => k.includes("att_spilled"));
+      await outbox.putPendingBlob(makeBlob("att_spilled", new Uint8Array([6, 7, 8, 9, 10])));
+      expect(firstRef && sidecar.deletedRefs.includes(firstRef)).toBe(true);
+
+      // Failed putPendingBlob cleans up newly staged sidecar ref (and survives delete failure too)
+      failNextBlobUpsert = true;
+      await expectReject(outbox.putPendingBlob(makeBlob("att_fail_put", new Uint8Array([1, 2, 3, 4, 5]))));
+      expect([...sidecar.map.keys()].some((k) => k.includes("att_fail_put"))).toBe(false);
+
+      const throwingSidecar = makeMemorySidecar({ throwOnDelete: true });
+      const throwingOutbox = new SqliteOutboxStore(executor, "ns_throw", {
+        externalBlobStorage: throwingSidecar.storage,
+        externalBlobSpilloverBytes: 4,
+      });
+      failNextBlobUpsert = true;
+      await expectReject(
+        throwingOutbox.putPendingBlob(makeBlob("att_fail_del_put", new Uint8Array([1, 2, 3, 4, 5]))),
+      );
+      expect(throwingSidecar.deletedRefs).toHaveLength(1);
+
+      // updatePendingBlob with patch.bytes: missing row no-ops; overwriting spilled deletes old ref; tx error cleans up new ref
+      await outbox.updatePendingBlob(asAttachmentId("att_missing"), { bytes: new Uint8Array([1, 2, 3, 4, 5]) });
+      const secondRef = [...sidecar.map.keys()].find((k) => k.includes("att_spilled"));
+      await outbox.updatePendingBlob(asAttachmentId("att_spilled"), { bytes: new Uint8Array([9, 9, 9, 9, 9]) });
+      expect(secondRef && sidecar.deletedRefs.includes(secondRef)).toBe(true);
+
+      failNextBlobUpsert = true;
+      await expectReject(
+        outbox.updatePendingBlob(asAttachmentId("att_spilled"), { bytes: new Uint8Array([8, 8, 8, 8, 8]) }),
+      );
+
+      await throwingOutbox.putPendingBlob(makeBlob("att_upd_throw", new Uint8Array([1, 2])));
+      failNextBlobUpsert = true;
+      await expectReject(
+        throwingOutbox.updatePendingBlob(asAttachmentId("att_upd_throw"), {
+          bytes: new Uint8Array([1, 2, 3, 4, 5]),
+        }),
+      );
+
+      // Concurrent delete during updatePendingBlob cleans up newly staged blobStorageRef without writing row
+      await outbox.putPendingBlob(makeBlob("att_race", new Uint8Array([1, 2, 3, 4, 5])));
+      const initialRaceRef = [...sidecar.map.keys()].find((k) => k.includes("att_race"));
+      deleteDuringPreRow = true;
+      await outbox.updatePendingBlob(asAttachmentId("att_race"), { bytes: new Uint8Array([5, 4, 3, 2, 1]) });
+      expect(sidecar.deletedRefs.some((r) => r.includes("att_race") && r !== initialRaceRef)).toBe(true);
+      expect(await outbox.getPendingBlob(asAttachmentId("att_race"))).toBeNull();
+
+      // Deleting non-existent or inline blob with incrementalVacuumPagesAfterBlobCleanup=0
+      seenSql.length = 0;
+      await outbox.deletePendingBlob(asAttachmentId("att_never"));
+      await outbox.deletePendingBlob(asAttachmentId("att_empty_ref"));
+      expect(seenSql.some((s) => s.includes("incremental_vacuum"))).toBe(false);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("SqliteReplicaStore boundary branches", () => {
+  test("covers getMeta invalid JSON, listEntities filters, AST id pagination, chunked getEntitiesByKeys, property clearing, deletes, and checksum filtering", async () => {
+    const db = new Database(":memory:");
+    try {
+      const executor = createExecutor(db);
+      await initializeSqliteSyncSchema(executor);
+      const replica = new SqliteReplicaStore(executor, "ns_rep_unit");
+
+      // Non-plain-record meta_json returns null
+      await executor.run("INSERT INTO local_replica_meta (key, meta_json) VALUES ('primary', '\"corrupt\"')");
+      expect(await replica.getMeta()).toBeNull();
+
+      const wsId = asWorkspaceId("ws_rep_u");
+      const spcA = asSpaceId("spc_rep_u_a");
+      const spcB = asSpaceId("spc_rep_u_b");
+      const schemaId = "eps_doc_u";
+
+      await replica.applyEntriesMonotonic([
+        {
+          key: `space:${spcA}`,
+          entityType: "space",
+          entityId: spcA,
+          spaceId: spcA,
+          scopeRootType: "space",
+          scopeRootId: spcA,
+          syncSeq: 1,
+          version: null,
+          updatedAt: "2026-12-01T00:00:00.000Z",
+          data: { id: spcA, workspaceId: wsId, name: "Space A" },
+        },
+        {
+          key: `entity_property_schema:${schemaId}`,
+          entityType: "entity_property_schema",
+          entityId: schemaId,
+          spaceId: spcA,
+          scopeRootType: "workspace",
+          scopeRootId: wsId,
+          syncSeq: 2,
+          version: 1,
+          updatedAt: "2026-12-01T00:00:00.000Z",
+          data: {
+            id: schemaId,
+            workspaceId: wsId,
+            spaceId: spcA,
+            entityType: "document",
+            scopeType: "space",
+            scopeId: spcA,
+            fields: [{ key: "stage", label: "Stage", type: "text", required: false }],
+            schemaVersion: 1,
+            updatedAt: "2026-12-01T00:00:00.000Z",
+          },
+        },
+        {
+          key: "document:doc_u1",
+          entityType: "document",
+          entityId: asDocumentId("doc_u1"),
+          spaceId: spcA,
+          scopeRootType: "document",
+          scopeRootId: "doc_u1",
+          syncSeq: 3,
+          version: 1,
+          updatedAt: "2026-12-02T00:00:00.000Z",
+          data: {
+            id: "doc_u1",
+            workspaceId: wsId,
+            spaceId: spcA,
+            kind: "article",
+            title: "Doc One",
+            pinned: true,
+            trashedAt: null,
+            properties: { stage: "alpha" },
+            tags: [],
+            createdAt: "2026-12-01T00:00:00.000Z",
+            updatedAt: "2026-12-02T00:00:00.000Z",
+          },
+        },
+        {
+          key: "document:doc_u2",
+          entityType: "document",
+          entityId: asDocumentId("doc_u2"),
+          spaceId: spcB,
+          scopeRootType: "document",
+          scopeRootId: "doc_u2",
+          syncSeq: 4,
+          version: 1,
+          updatedAt: "2026-12-03T00:00:00.000Z",
+          data: {
+            id: "doc_u2",
+            workspaceId: wsId,
+            spaceId: spcB,
+            kind: "article",
+            title: "Doc Two",
+            pinned: false,
+            trashedAt: null,
+            properties: {},
+            tags: [],
+            createdAt: "2026-12-01T00:00:00.000Z",
+            updatedAt: "2026-12-03T00:00:00.000Z",
+          },
+        },
+        {
+          key: "task:tsk_u1",
+          entityType: "task",
+          entityId: asTaskId("tsk_u1"),
+          spaceId: spcA,
+          scopeRootType: "task",
+          scopeRootId: "tsk_u1",
+          syncSeq: 5,
+          version: 1,
+          updatedAt: "2026-12-04T00:00:00.000Z",
+          data: {
+            id: "tsk_u1",
+            workspaceId: wsId,
+            spaceId: spcA,
+            title: "Task One",
+            orderKey: "a0",
+            dueDate: "2026-12-15",
+            scheduledDate: "2026-12-10",
+            taskKey: "TSK-1",
+            statusId: "wst_1",
+            priority: "p1",
+            trashedAt: null,
+            createdAt: "2026-12-01T00:00:00.000Z",
+            updatedAt: "2026-12-04T00:00:00.000Z",
+          },
+        },
+      ]);
+
+      // Updating doc_u1 to empty properties clears local_replica_property_index
+      const propCountBefore = await executor.get<{ readonly cnt: number }>(
+        "SELECT COUNT(*) AS cnt FROM local_replica_property_index WHERE entity_key = 'document:doc_u1'",
+      );
+      expect(propCountBefore?.cnt).toBe(1);
+      await replica.applyEntriesMonotonic([
+        {
+          key: "document:doc_u1",
+          entityType: "document",
+          entityId: asDocumentId("doc_u1"),
+          spaceId: spcA,
+          scopeRootType: "document",
+          scopeRootId: "doc_u1",
+          syncSeq: 6,
+          version: 2,
+          updatedAt: "2026-12-05T00:00:00.000Z",
+          data: {
+            id: "doc_u1",
+            workspaceId: wsId,
+            spaceId: spcA,
+            kind: "article",
+            title: "Doc One",
+            pinned: true,
+            trashedAt: null,
+            properties: {},
+            tags: [],
+            createdAt: "2026-12-01T00:00:00.000Z",
+            updatedAt: "2026-12-05T00:00:00.000Z",
+          },
+        },
+      ]);
+      const propCountAfter = await executor.get<{ readonly cnt: number }>(
+        "SELECT COUNT(*) AS cnt FROM local_replica_property_index WHERE entity_key = 'document:doc_u1'",
+      );
+      expect(propCountAfter?.cnt).toBe(0);
+
+      // listEntities with scopeRootType filter
+      expect((await replica.listEntities("document", { scopeRootType: "document" })).length).toBe(2);
+      expect((await replica.listEntities("document", { scopeRootType: "space" })).length).toBe(0);
+
+      // Exact limit boundary in queryEntitiesByAst (hasMore: false vs true)
+      const scope: ObjectQueryScopeFilter = {};
+      const astExact2: ObjectQueryAST = {
+        entityTypes: ["document"],
+        includeSystem: true,
+        includeTrashed: true,
+        sort: [{ field: "pinned", dir: "desc" }],
+        limit: 2,
+      };
+      const exactRes = await replica.queryEntitiesByAst(astExact2, scope);
+      expect(exactRes.hasMore).toBe(false);
+      expect(exactRes.nextCursor).toBeNull();
+
+      // queryEntityIdsByAst sorting across pinned & id cursor pagination (page 1 -> page 2)
+      const idPage1 = await replica.queryEntityIdsByAst({ ...astExact2, limit: 1 }, scope);
+      expect(idPage1.entityKeys).toEqual(["document:doc_u1"]);
+      expect(idPage1.hasMore).toBe(true);
+      expect(idPage1.nextCursor).not.toBeNull();
+      const idPage2 = await replica.queryEntityIdsByAst(
+        { ...astExact2, limit: 1, cursor: idPage1.nextCursor ?? undefined },
+        scope,
+      );
+      expect(idPage2.entityKeys).toEqual(["document:doc_u2"]);
+      expect(idPage2.hasMore).toBe(false);
+      expect(idPage2.nextCursor).toBeNull();
+
+      // getEntitiesByKeys empty + ordering + missing keys
+      expect(await replica.getEntitiesByKeys([])).toEqual([]);
+      const ordered = await replica.getEntitiesByKeys([
+        "document:doc_u2",
+        "document:missing",
+        "document:doc_u1",
+      ]);
+      expect(ordered.map((e) => e.entityId)).toEqual(["doc_u2", "doc_u1"]);
+
+      // computeLocalBucketChecksums: empty array vs undefined (all types) vs filtered entityTypes
+      expect(await replica.computeLocalBucketChecksums([])).toEqual([]);
+      const allBuckets = await replica.computeLocalBucketChecksums();
+      expect(allBuckets.reduce((s, b) => s + b.count, 0)).toBe(5);
+      const docBuckets = await replica.computeLocalBucketChecksums(["document"]);
+      expect(docBuckets.every((b) => b.entityType === "document")).toBe(true);
+      expect(docBuckets.reduce((s, b) => s + b.count, 0)).toBe(2);
+
+      // saveSearchIndexChunks empty vs populated
+      await replica.saveSearchIndexChunks("g1", 1, []);
+      expect(await replica.loadSearchIndexChunks()).toBeNull();
+      await replica.saveSearchIndexChunks("g2", 2, ["c0", "c1"]);
+      expect(await replica.loadSearchIndexChunks()).toEqual({
+        generation: "g2",
+        seq: 2,
+        chunks: ["c0", "c1"],
+      });
+
+      // deleteEntity & deletes array in applyEntriesMonotonic (non-document + space + empty deletes)
+      await replica.applyEntriesMonotonic([], []);
+      await replica.deleteEntity("task", "tsk_u1");
+      expect(await replica.getEntity("task", "tsk_u1")).toBeNull();
+
+      // Delete space via applyEntriesMonotonic deletes + deleteByRoot("space")
+      await replica.applyEntriesMonotonic([], [{ entityType: "space", entityId: spcA }]);
+      expect(await replica.getEntity("space", spcA)).toBeNull();
+      await replica.applyEntriesMonotonic([
+        {
+          key: `space:${spcB}`,
+          entityType: "space",
+          entityId: spcB,
+          spaceId: spcB,
+          scopeRootType: "space",
+          scopeRootId: spcB,
+          syncSeq: 7,
+          version: null,
+          updatedAt: "2026-12-05T00:00:00.000Z",
+          data: { id: spcB, workspaceId: wsId, name: "Space B" },
+        },
+      ]);
+      expect(await replica.deleteByRoot("space", spcB)).toBeGreaterThanOrEqual(1);
+
+      const nonDocLeftover: StoredSyncEntity | null = await replica.getEntity("document", "doc_u2");
+      expect(nonDocLeftover).toBeNull();
+    } finally {
+      db.close();
+    }
+  });
+});

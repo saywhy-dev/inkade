@@ -1,0 +1,190 @@
+import type {
+  AdeThreadBinding,
+  ApiTokenRecord,
+  BriefingJobId,
+  Space,
+  SpaceId,
+} from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import {
+  Button,
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+  Input,
+  OptionalSelect,
+  Textarea,
+} from "@inkade/ui";
+import type React from "react";
+import { BriefingSourcesSection, BriefingTargetSection } from "./BriefingDialogSections.tsx";
+import type { BriefingDraftState, useBriefingJobs } from "./useBriefingJobs.ts";
+
+export interface BriefingJobDialogProps {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly editingJobId: BriefingJobId | null;
+  readonly draft: BriefingDraftState;
+  readonly setDraft: React.Dispatch<React.SetStateAction<BriefingDraftState>>;
+  readonly isAdmin: boolean;
+  readonly activeTokens: readonly ApiTokenRecord[];
+  readonly activeBindings: readonly AdeThreadBinding[];
+  readonly activeSpaces: readonly Space[];
+  readonly defaultArticleSpaceId: SpaceId | null;
+  readonly contextPacks: ReturnType<typeof useBriefingJobs>["contextPacks"];
+  readonly savingPending: boolean;
+  readonly onSave: (e: React.FormEvent) => Promise<void>;
+}
+
+function BriefingIdentityFields({
+  draft,
+  setDraft,
+}: Pick<BriefingJobDialogProps, "draft" | "setDraft">): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <label className="flex flex-col gap-1 text-xs">
+        <span className="font-medium text-foreground">{t("briefings.fieldName")}</span>
+        <Input onChange={(e) => setDraft((p) => ({ ...p, name: e.target.value }))} placeholder={t("briefings.fieldNamePlaceholder")} required size="sm" value={draft.name} />
+      </label>
+      <label className="flex flex-col gap-1 text-xs">
+        <span className="font-medium text-foreground">{t("briefings.fieldDesc")}</span>
+        <Input onChange={(e) => setDraft((p) => ({ ...p, description: e.target.value }))} placeholder={t("briefings.fieldDescPlaceholder")} size="sm" value={draft.description} />
+      </label>
+    </div>
+  );
+}
+
+function BriefingAdvancedFields({
+  draft,
+  setDraft,
+  isAdmin,
+  activeTokens,
+  activeBindings,
+  activeSpaces,
+  defaultArticleSpaceId,
+  contextPacks,
+}: Pick<
+  BriefingJobDialogProps,
+  "draft" | "setDraft" | "isAdmin" | "activeTokens" | "activeBindings" | "activeSpaces" | "defaultArticleSpaceId" | "contextPacks"
+>): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const selectedTargetSpaceLabel =
+    draft.targetSpaceId === null
+      ? t("briefings.fieldTargetSpace")
+      : (activeSpaces.find((s) => s.id === draft.targetSpaceId)?.name ?? draft.targetSpaceId);
+
+  return (
+    <div className="flex flex-col gap-3.5 pt-2">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="flex flex-col gap-1 text-xs">
+          <span className="font-medium text-foreground">{t("briefings.fieldCron")}</span>
+          <Input onChange={(e) => setDraft((p) => ({ ...p, cronExpr: e.target.value }))} placeholder={t("briefings.fieldCronPlaceholder")} required size="sm" value={draft.cronExpr} />
+        </label>
+        <label className="flex flex-col gap-1 text-xs">
+          <span className="font-medium text-foreground">{t("briefings.fieldTimezone")}</span>
+          <Input onChange={(e) => setDraft((p) => ({ ...p, timezone: e.target.value }))} placeholder={t("briefings.fieldTimezonePlaceholder")} required size="sm" value={draft.timezone} />
+        </label>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="flex flex-col gap-1 text-xs">
+          <span className="font-medium text-foreground">{t("briefings.fieldExecutionPath")}</span>
+          <div className="flex flex-wrap gap-1.5">
+            <Button onClick={() => setDraft((p) => ({ ...p, executionPath: "builtin_rag" }))} size="xs" type="button" variant={draft.executionPath === "builtin_rag" ? "default" : "outline"}>{t("briefings.pathBuiltinRag")}</Button>
+            <Button onClick={() => setDraft((p) => ({ ...p, executionPath: "external_ade" }))} size="xs" type="button" variant={draft.executionPath === "external_ade" ? "default" : "outline"}>{t("briefings.pathExternalAde")}</Button>
+          </div>
+        </div>
+        {isAdmin ? (
+          <div className="flex flex-col gap-1 text-xs">
+            <span className="font-medium text-foreground">{t("briefings.fieldTokenPolicy")}</span>
+            <OptionalSelect
+              emptyLabel={t("briefings.fieldTokenPolicyNone")}
+              onValueChange={(next) => setDraft((p) => ({ ...p, tokenRuleId: next }))}
+              options={activeTokens.map((tk) => ({ value: tk.id, label: `${tk.name} (${tk.tokenPrefix}…)` }))}
+              size="sm"
+              value={draft.tokenRuleId}
+            />
+            <span className="text-[11px] text-muted-foreground">{t("briefings.tokenPolicyHint")}</span>
+          </div>
+        ) : null}
+      </div>
+      {draft.executionPath === "external_ade" ? (
+        <div className="flex flex-col gap-1 text-xs">
+          <span className="font-medium text-foreground">{t("briefings.fieldBinding")}</span>
+          <OptionalSelect
+            emptyLabel={t("briefings.fieldBindingNone")}
+            onValueChange={(next) => setDraft((p) => ({ ...p, bindingId: next }))}
+            options={activeBindings.map((b) => ({ value: b.id, label: `${b.title} (${b.adeKind})` }))}
+            size="sm"
+            value={draft.bindingId}
+          />
+        </div>
+      ) : null}
+      <label className="flex flex-col gap-1 text-xs">
+        <span className="font-medium text-foreground">{t("briefings.fieldPrompt")}</span>
+        <Textarea className="min-h-20 text-xs" onChange={(e) => setDraft((p) => ({ ...p, promptTemplate: e.target.value }))} placeholder={t("briefings.fieldPromptPlaceholder")} required value={draft.promptTemplate} />
+      </label>
+      <BriefingSourcesSection activeSpaces={activeSpaces} contextPacks={contextPacks} draft={draft} setDraft={setDraft} />
+      <BriefingTargetSection activeSpaces={activeSpaces} defaultArticleSpaceId={defaultArticleSpaceId} draft={draft} selectedTargetSpaceLabel={selectedTargetSpaceLabel} setDraft={setDraft} />
+    </div>
+  );
+}
+
+export function BriefingJobDialog({
+  open,
+  onOpenChange,
+  editingJobId,
+  draft,
+  setDraft,
+  isAdmin,
+  activeTokens,
+  activeBindings,
+  activeSpaces,
+  defaultArticleSpaceId,
+  contextPacks,
+  savingPending,
+  onSave,
+}: BriefingJobDialogProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogPopup className="max-w-2xl">
+        <form className="flex min-h-0 flex-1 flex-col overflow-hidden" onSubmit={(e) => void onSave(e)}>
+          <DialogHeader>
+            <DialogTitle>{editingJobId ? t("briefings.dialogEditTitle") : t("briefings.dialogCreateTitle")}</DialogTitle>
+            <DialogDescription>{t("briefings.dialogSubtitle")}</DialogDescription>
+          </DialogHeader>
+          <DialogPanel className="flex flex-col gap-3.5">
+            <BriefingIdentityFields draft={draft} setDraft={setDraft} />
+            <details className="rounded-lg border border-border/70 bg-muted/15 px-3 py-2" data-slot="briefing-advanced-config">
+              <summary className="cursor-pointer text-xs font-medium text-foreground">
+                {t("briefings.advancedTitle")}
+              </summary>
+              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                {t("briefings.advancedDesc")}
+              </p>
+              <BriefingAdvancedFields
+                activeBindings={activeBindings}
+                activeSpaces={activeSpaces}
+                activeTokens={activeTokens}
+                contextPacks={contextPacks}
+                defaultArticleSpaceId={defaultArticleSpaceId}
+                draft={draft}
+                isAdmin={isAdmin}
+                setDraft={setDraft}
+              />
+            </details>
+          </DialogPanel>
+          <DialogFooter>
+            <Button onClick={() => onOpenChange(false)} size="sm" type="button" variant="ghost">{t("briefings.cancelBtn")}</Button>
+            <Button loading={savingPending} size="sm" type="submit" variant="default">{editingJobId ? t("briefings.saveUpdateBtn") : t("briefings.saveCreateBtn")}</Button>
+          </DialogFooter>
+        </form>
+      </DialogPopup>
+    </Dialog>
+  );
+}

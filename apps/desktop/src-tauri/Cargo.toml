@@ -1,0 +1,29 @@
+[package]
+name = "inkade-desktop"
+version = "0.1.0"
+description = "Inkade Tauri v2 desktop wrapper with global quick capture, tray attention badge, and inkade:// deep links."
+authors = ["Inkade Contributors"]
+license = "MIT"
+edition = "2021"
+
+[lib]
+name = "inkade_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+getrandom = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-deep-link = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-shell = "2"
+tauri-plugin-single-instance = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading"] }

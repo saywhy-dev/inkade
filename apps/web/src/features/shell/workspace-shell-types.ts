@@ -1,0 +1,194 @@
+import type {
+  DocumentId,
+  DocumentKind,
+  EntityRef,
+  InkadePlaceChangedPayload,
+  InkadeSaveStateChangedPayload,
+  OutlineNodeId,
+  PublicSiteSourceType,
+  RenderAdhocContextPackInput,
+  SavedViewDisplayMode,
+  SelectionAnchor,
+  Space,
+  SpaceId,
+} from "@inkade/core";
+
+export interface SavedViewDialogDraft {
+  readonly spaceId?: SpaceId | null | undefined;
+  readonly kind?: DocumentKind | null | undefined;
+  readonly tag?: string | undefined;
+  readonly pinnedOnly?: boolean | undefined;
+  readonly unreadOnly?: boolean | undefined;
+  readonly displayMode?: SavedViewDisplayMode | undefined;
+  readonly groupByField?: string | undefined;
+}
+import type { ActiveAgentToolCall } from "@inkade/sdk/react";
+import type { SettingsSectionId } from "../../pages/settings/types.ts";
+import type {
+  InspectorFocusSubTarget,
+  InspectorOpenTarget,
+  InspectorPrimaryTab,
+  WorkspaceRightRailKind,
+} from "./route-meta.ts";
+
+export interface DispatchThreadTarget {
+  readonly target: EntityRef;
+  readonly spaceId?: SpaceId | undefined;
+  readonly title: string;
+  readonly nodeId?: OutlineNodeId | null | undefined;
+  readonly selectionAnchor?: SelectionAnchor | null | undefined;
+  readonly excerpt: string;
+  readonly defaultTitle?: string | undefined;
+}
+
+export interface ShellQuickCapturePrefill {
+  /** Unified creation mode preselect: note / task / daily / inbox, or `space` for a space-scoped note. */
+  readonly target?: "note" | "task" | "daily" | "inbox" | "space" | undefined;
+  readonly spaceId?: SpaceId | undefined;
+  readonly title?: string | undefined;
+  readonly text?: string | undefined;
+  readonly sourceUrl?: string | undefined;
+}
+
+export type ContextPackExportSource =
+  | "library_view"
+  | "library_selection"
+  | "highlights"
+  | "document"
+  | "command_palette"
+  | "connect_ai";
+
+/** Scope payload handed to `POST /api/v1/context-packs/render-adhoc` (never persisted). */
+export type ContextPackExportInput = Omit<
+  RenderAdhocContextPackInput,
+  "maxTokens" | "promptPreset"
+>;
+
+export interface ContextPackExportRequest {
+  readonly source: ContextPackExportSource;
+  /** Scope title translated at request time (current space, saved view, document title…). */
+  readonly title: string;
+  readonly input: ContextPackExportInput;
+  /** Honest caveat about what the selection could not express (e.g. only loaded pages). */
+  readonly note?: string | undefined;
+}
+
+export interface ShellGardenPresetSource {
+  readonly sourceType: PublicSiteSourceType;
+  readonly sourceId: string;
+  readonly suggestedTitle?: string | undefined;
+}
+
+export interface NavigationBlockerOptions {
+  readonly onSaveAndLeave?: (() => Promise<boolean> | boolean) | undefined;
+  readonly onDiscardAndLeave?: (() => void) | undefined;
+}
+
+export interface UnsavedBlockerRegistration {
+  readonly shouldBlock: boolean;
+  readonly confirmMessage: string;
+  readonly options?: NavigationBlockerOptions | undefined;
+}
+
+export interface WorkspaceShellState {
+  readonly activeUnsavedBlocker: UnsavedBlockerRegistration;
+  readonly pendingDraftMaterializePath: string | null;
+  readonly setActiveUnsavedBlocker: (next: UnsavedBlockerRegistration) => void;
+  readonly clearActiveUnsavedBlocker: () => void;
+  readonly setPendingDraftMaterializePath: (path: string | null) => void;
+  readonly consumePendingDraftMaterializePath: (nextPathname: string) => boolean;
+  readonly resetTransientNavigationState: () => void;
+
+  readonly activeRightRail: WorkspaceRightRailKind | null;
+  readonly inspectorTab: InspectorPrimaryTab;
+  readonly inspectorFocusSubTarget: InspectorFocusSubTarget | null;
+  readonly inspectorFocusSeq: number;
+
+  readonly realtimeState: string;
+  readonly reconnectAttempt: number;
+  readonly activeAgentTools: readonly ActiveAgentToolCall[];
+
+  readonly mobileNavOpen: boolean;
+  readonly peekOpen: boolean;
+  readonly commandOpen: boolean;
+  readonly shortcutsOpen: boolean;
+  readonly onboardingOpen: boolean;
+  readonly savedViewDialogOpen: boolean;
+  readonly savedViewDialogDraft: SavedViewDialogDraft | null;
+  readonly briefingsDialogOpen: boolean;
+  readonly settingsModalOpen: boolean;
+  readonly settingsModalSection: SettingsSectionId;
+  readonly quickCaptureOpen: boolean;
+  readonly quickCapturePrefill: ShellQuickCapturePrefill | null;
+  readonly contextPackExportDraft: ContextPackExportRequest | null;
+  readonly spaceDialog: {
+    readonly open: boolean;
+    readonly editingSpace?: Space | null | undefined;
+    readonly defaultParentId?: SpaceId | null | undefined;
+  };
+  readonly gardenDialog: {
+    readonly open: boolean;
+    readonly presetSource?: ShellGardenPresetSource | null | undefined;
+  };
+  readonly dispatchDialogTarget: DispatchThreadTarget | null;
+  readonly sidePeekDocId: DocumentId | null;
+  readonly dailySerendipitySeq: number;
+  readonly documentReviewRequest: {
+    readonly documentId: DocumentId;
+    readonly version: number;
+    readonly seq: number;
+  } | null;
+  readonly documentReviewRequestSeq: number;
+
+  readonly reportedSaveState: InkadeSaveStateChangedPayload;
+  readonly reportedPlace: InkadePlaceChangedPayload | null;
+
+  readonly setActiveRightRail: (
+    next:
+      | WorkspaceRightRailKind
+      | null
+      | ((prev: WorkspaceRightRailKind | null) => WorkspaceRightRailKind | null),
+  ) => void;
+  readonly toggleRightRail: (kind: WorkspaceRightRailKind) => void;
+  readonly openInspectorTab: (target?: InspectorOpenTarget) => void;
+  readonly clearInspectorFocusSubTarget: () => void;
+  readonly setInspectorTab: (tab: InspectorPrimaryTab) => void;
+  readonly setInspectorOpen: (open: boolean) => void;
+  readonly toggleInspector: () => void;
+
+  readonly setRealtimeSnapshot: (snapshot: {
+    readonly state: string;
+    readonly reconnectAttempt: number;
+    readonly activeTools: readonly ActiveAgentToolCall[];
+  }) => void;
+  readonly setMobileNavOpen: (open: boolean) => void;
+  readonly setPeekOpen: (open: boolean) => void;
+  readonly setCommandOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
+  readonly setShortcutsOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
+  readonly setOnboardingOpen: (open: boolean) => void;
+  readonly setSavedViewDialogOpen: (open: boolean) => void;
+  readonly openSavedViewDialog: (draft?: SavedViewDialogDraft) => void;
+  readonly setBriefingsDialogOpen: (open: boolean) => void;
+  readonly openSettingsModal: (section?: SettingsSectionId) => void;
+  readonly setSettingsModalOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
+  readonly openQuickCapture: (prefill?: ShellQuickCapturePrefill) => void;
+  readonly setQuickCaptureOpen: (open: boolean) => void;
+  readonly openContextPackExport: (request: ContextPackExportRequest) => void;
+  readonly closeContextPackExport: () => void;
+  readonly openCreateSpaceDialog: (options?: {
+    readonly defaultParentId?: SpaceId | null | undefined;
+  }) => void;
+  readonly openEditSpaceDialog: (space: Space | null) => void;
+  readonly setSpaceDialogOpen: (open: boolean) => void;
+  readonly openGardenDialog: (presetSource?: ShellGardenPresetSource | null) => void;
+  readonly setGardenDialogOpen: (open: boolean) => void;
+  readonly openDispatchAdeDialog: (target: DispatchThreadTarget | null) => void;
+  readonly openSidePeek: (docId: DocumentId) => void;
+  readonly closeSidePeek: () => void;
+  readonly openSplitDocument: (docId: DocumentId) => void;
+  readonly triggerDailySerendipity: () => void;
+  readonly requestDocumentReview: (documentId: DocumentId, version: number) => void;
+  readonly clearDocumentReviewRequest: () => void;
+  readonly setReportedSaveState: (payload: InkadeSaveStateChangedPayload) => void;
+  readonly setReportedPlace: (payload: InkadePlaceChangedPayload | null) => void;
+}

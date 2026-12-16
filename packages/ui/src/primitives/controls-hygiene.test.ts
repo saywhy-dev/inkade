@@ -1,0 +1,371 @@
+import { describe, expect, it } from "bun:test";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ScrollArea } from "../control-ui/adapters/inkade-scroll-area.tsx";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "../control-ui/adapters/inkade-select.tsx";
+import { Tabs, TabsList, TabsTab } from "../control-ui/adapters/inkade-tabs.tsx";
+import {
+  Badge,
+  Button,
+  Checkbox,
+  ContextMenu,
+  ContextMenuItem,
+  DialogHeader,
+  DialogPanel,
+  Field,
+  FieldLabel,
+  FilterChip,
+  Input,
+  Kbd,
+  Menu,
+  MenuTrigger,
+  Popover,
+  PopoverTrigger,
+  ScrubInput,
+  StatusDot,
+  Switch,
+  TaskCheckbox,
+  Textarea,
+} from "./index.ts";
+import { ResizeHandle } from "./resize-handle.tsx";
+import { SegmentedControl, SegmentedControlItem } from "./segmented-control.tsx";
+import { TagChipsInput } from "../composites/TagChipsInput.tsx";
+
+describe("controls semantic & ARIA contracts", () => {
+  it("maps Button variants, tones, icon-only, and loading disabled/ARIA states", () => {
+    const outlineHtml = renderToStaticMarkup(
+      React.createElement(Button, { size: "xs", variant: "outline" }, "Edit"),
+    );
+    expect(outlineHtml).toContain('data-control-ui="button"');
+    expect(outlineHtml).toContain('data-variant="surface"');
+    expect(outlineHtml).toContain('data-tone="neutral"');
+    expect(outlineHtml).toContain('data-size="xs"');
+    expect(outlineHtml).toContain('type="button"');
+
+    const primaryHtml = renderToStaticMarkup(
+      React.createElement(Button, { variant: "default" }, "Save"),
+    );
+    expect(primaryHtml).toContain('data-variant="solid"');
+    expect(primaryHtml).toContain('data-tone="primary"');
+
+    const dangerHtml = renderToStaticMarkup(
+      React.createElement(Button, { variant: "destructive" }, "Delete"),
+    );
+    expect(dangerHtml).toContain('data-variant="solid"');
+    expect(dangerHtml).toContain('data-tone="danger"');
+
+    const iconHtml = renderToStaticMarkup(
+      React.createElement(Button, { size: "icon-xs", variant: "ghost", "aria-label": "Close" }, "x"),
+    );
+    expect(iconHtml).toContain('data-icon-only="true"');
+    expect(iconHtml).toContain('aria-label="Close"');
+
+    const loadingHtml = renderToStaticMarkup(
+      React.createElement(Button, { loading: true }, "Save"),
+    );
+    expect(loadingHtml).toContain('data-loading=""');
+    expect(loadingHtml).toContain('aria-disabled="true"');
+    expect(loadingHtml).toContain("disabled");
+    expect(loadingHtml).toContain('data-control-ui="spinner"');
+    expect(loadingHtml).toContain('data-slot="button-loading-indicator"');
+  });
+
+  it("wires Input and Textarea semantic field slots, addons, unstyled and native size props", () => {
+    const inputHtml = renderToStaticMarkup(
+      React.createElement(Input, { placeholder: "Template name" }),
+    );
+    expect(inputHtml).toContain('data-control-ui="input"');
+    expect(inputHtml).toContain('data-control-family="field"');
+
+    const xsAddonInputHtml = renderToStaticMarkup(
+      React.createElement(Input, {
+        placeholder: "Filter...",
+        size: "xs",
+        startAddon: React.createElement("span", null, "#"),
+        endAddon: React.createElement("button", { type: "button" }, "x"),
+      }),
+    );
+    expect(xsAddonInputHtml).toContain('data-control-ui="input-group"');
+    expect(xsAddonInputHtml).toContain('data-slot="addon"');
+    expect(xsAddonInputHtml).toContain('data-size="xs"');
+
+    const unstyledHtml = renderToStaticMarkup(
+      React.createElement(Input, { unstyled: true, placeholder: "Inline" }),
+    );
+    expect(unstyledHtml).toContain('data-slot="input"');
+    expect(unstyledHtml).not.toContain('data-control-ui="input"');
+
+    const numericSizeHtml = renderToStaticMarkup(
+      React.createElement(Input, { nativeInput: true, size: 4 }),
+    );
+    expect(numericSizeHtml).toContain('size="4"');
+
+    const textareaHtml = renderToStaticMarkup(
+      React.createElement(Textarea, { placeholder: "Notes" }),
+    );
+    expect(textareaHtml).toContain('data-control-ui="textarea"');
+    expect(textareaHtml).toContain('data-field-kind="textarea"');
+  });
+
+  it("syncs SegmentedControlItem pressed/data-pressed/aria-pressed and preserves tab role semantics", () => {
+    const segmentedHtml = renderToStaticMarkup(
+      React.createElement(
+        SegmentedControl,
+        { size: "sm" },
+        React.createElement(SegmentedControlItem, { pressed: true }, "Today"),
+        React.createElement(SegmentedControlItem, { pressed: false }, "Tonight"),
+      ),
+    );
+    expect(segmentedHtml).toContain('aria-pressed="true"');
+    expect(segmentedHtml).toContain('aria-pressed="false"');
+    expect(segmentedHtml).toContain('data-pressed=""');
+
+    const roleAwareHtml = renderToStaticMarkup(
+      React.createElement(
+        SegmentedControl,
+        { size: "sm" },
+        React.createElement(
+          SegmentedControlItem,
+          { "data-pressed": "" } as React.ComponentProps<typeof SegmentedControlItem>,
+          "LegacyActive",
+        ),
+        React.createElement(SegmentedControlItem, { role: "tab", "aria-selected": true }, "TabItem"),
+      ),
+    );
+    expect(roleAwareHtml).toContain('aria-pressed="true"');
+    expect(roleAwareHtml).toContain('role="tab"');
+    expect(roleAwareHtml).not.toContain('role="tab" aria-pressed');
+  });
+
+  it("exposes ARIA roles and Control UI data contracts on Tabs, Switch, Checkbox, Badge, Select, Field, and Popups", () => {
+    const tabsHtml = renderToStaticMarkup(
+      React.createElement(
+        Tabs,
+        { defaultValue: "threads" },
+        React.createElement(
+          TabsList,
+          { size: "sm", variant: "underline" },
+          React.createElement(TabsTab, { value: "threads" }, "Threads"),
+          React.createElement(TabsTab, { value: "backlinks" }, "Backlinks"),
+        ),
+      ),
+    );
+    expect(tabsHtml).toContain('data-control-ui="tabs"');
+    expect(tabsHtml).toContain('data-slot="list"');
+    expect(tabsHtml).toContain('data-slot="tab"');
+
+    const switchHtml = renderToStaticMarkup(
+      React.createElement(Switch, { defaultChecked: true }),
+    );
+    expect(switchHtml).toContain('role="switch"');
+    expect(switchHtml).toContain('aria-checked="true"');
+    expect(switchHtml).toContain('data-control-ui="switch"');
+
+    const checkboxHtml = renderToStaticMarkup(
+      React.createElement(Checkbox, { defaultChecked: true }),
+    );
+    expect(checkboxHtml).toContain('role="checkbox"');
+    expect(checkboxHtml).toContain('aria-checked="true"');
+    expect(checkboxHtml).toContain('data-control-ui="checkbox"');
+
+    const badgeHtml = renderToStaticMarkup(
+      React.createElement(Badge, { variant: "warning", size: "sm" }, "Beta"),
+    );
+    expect(badgeHtml).toContain('data-control-ui="badge"');
+    expect(badgeHtml).toContain('data-color="yellow"');
+    expect(badgeHtml).toContain('data-size="sm"');
+
+    const selectHtml = renderToStaticMarkup(
+      React.createElement(
+        Select,
+        { defaultValue: "article" },
+        React.createElement(
+          SelectTrigger,
+          null,
+          React.createElement(SelectValue, { placeholder: "Kind" }),
+        ),
+        React.createElement(
+          SelectPopup,
+          null,
+          React.createElement(SelectItem, { value: "article" }, "article"),
+        ),
+      ),
+    );
+    expect(selectHtml).toContain('data-control-ui="select"');
+    expect(selectHtml).toContain('data-field-kind="select"');
+    expect(selectHtml).toContain('data-slot="trigger"');
+
+    const arbitraryHeightSelectHtml = renderToStaticMarkup(
+      React.createElement(
+        Select,
+        { defaultValue: "article" },
+        React.createElement(
+          SelectTrigger,
+          { size: "sm", className: "h-[28px]" },
+          React.createElement(SelectValue, { placeholder: "Kind" }),
+        ),
+      ),
+    );
+    expect(arbitraryHeightSelectHtml).toContain("h-[28px]");
+    expect(arbitraryHeightSelectHtml).not.toMatch(/\bh-8\b/);
+    expect(arbitraryHeightSelectHtml).not.toContain("sm:h-7");
+
+    const responsiveArbitraryHeightSelectHtml = renderToStaticMarkup(
+      React.createElement(
+        Select,
+        { defaultValue: "article" },
+        React.createElement(
+          SelectTrigger,
+          { size: "sm", className: "md:h-[30px]" },
+          React.createElement(SelectValue, { placeholder: "Kind" }),
+        ),
+      ),
+    );
+    expect(responsiveArbitraryHeightSelectHtml).toContain("md:h-[30px]");
+    expect(responsiveArbitraryHeightSelectHtml).not.toMatch(/\bh-8\b/);
+    expect(responsiveArbitraryHeightSelectHtml).not.toContain("sm:h-7");
+
+    const fieldHtml = renderToStaticMarkup(
+      React.createElement(
+        Field,
+        null,
+        React.createElement(FieldLabel, null, "Notes"),
+        React.createElement(Textarea, { placeholder: "Notes" }),
+      ),
+    );
+    expect(fieldHtml).toContain('data-control-ui="field"');
+    expect(fieldHtml).toContain('data-slot="label"');
+
+    const kbdHtml = renderToStaticMarkup(
+      React.createElement(Button, { size: "xs", variant: "default" }, React.createElement(Kbd, null, "K")),
+    );
+    expect(kbdHtml).toContain('data-control-ui="kbd"');
+
+    const dialogHeaderHtml = renderToStaticMarkup(
+      React.createElement(DialogHeader, null, "Title"),
+    );
+    expect(dialogHeaderHtml).toContain('data-control-ui="dialog"');
+    expect(dialogHeaderHtml).toContain('data-slot="header"');
+
+    const dialogPanelHtml = renderToStaticMarkup(
+      React.createElement(DialogPanel, null, "Body"),
+    );
+    expect(dialogPanelHtml).toContain('data-slot="body"');
+
+    const popoverTriggerHtml = renderToStaticMarkup(
+      React.createElement(Popover, null, React.createElement(PopoverTrigger, null, "Open")),
+    );
+    expect(popoverTriggerHtml).toContain('data-control-ui="popover"');
+
+    const menuTriggerHtml = renderToStaticMarkup(
+      React.createElement(
+        Menu,
+        null,
+        React.createElement(
+          MenuTrigger,
+          { render: React.createElement("button", { type: "button", "aria-label": "More actions" }) },
+          "More",
+        ),
+      ),
+    );
+    expect(menuTriggerHtml).toContain('data-control-ui="dropdown-menu"');
+    expect(menuTriggerHtml).toContain('data-slot="trigger"');
+    expect(menuTriggerHtml).not.toContain('data-control="true"');
+
+    const contextMenuDangerHtml = renderToStaticMarkup(
+      React.createElement(
+        ContextMenu,
+        null,
+        React.createElement(ContextMenuItem, { variant: "destructive" }, "Delete"),
+      ),
+    );
+    expect(contextMenuDangerHtml).toContain('data-control-ui="context-menu"');
+    expect(contextMenuDangerHtml).toContain('data-popup-kind="context-menu"');
+    expect(contextMenuDangerHtml).toContain('data-slot="item"');
+    expect(contextMenuDangerHtml).toContain('data-tone="danger"');
+
+    const scrollHtml = renderToStaticMarkup(
+      React.createElement(
+        ScrollArea,
+        { opticalFade: true, overscrollContain: true, fill: true, viewportClassName: "qa-clean-vp" },
+        React.createElement("div", null, "Content"),
+      ),
+    );
+    expect(scrollHtml).toContain("qa-clean-vp");
+    expect(scrollHtml).not.toContain("opticalFade");
+    expect(scrollHtml).not.toContain("overscrollContain");
+
+    const resizeHtml = renderToStaticMarkup(
+      React.createElement(ResizeHandle, { ariaLabel: "Resize pane", onResizeDelta: () => {} }),
+    );
+    expect(resizeHtml).toContain('role="separator"');
+    expect(resizeHtml).toContain('aria-label="Resize pane"');
+
+    const scrubHtml = renderToStaticMarkup(
+      React.createElement(ScrubInput, { label: "W", max: 100, min: 0, onChange: () => {}, value: 50 }),
+    );
+    expect(scrubHtml).toContain('role="slider"');
+
+    const tagChipsHtml = renderToStaticMarkup(
+      React.createElement(TagChipsInput, { onChange: () => {}, tags: ["alpha"] }),
+    );
+    expect(tagChipsHtml).toContain('role="combobox"');
+    expect(tagChipsHtml).toContain('data-inkade-field="surface"');
+    expect(tagChipsHtml).not.toContain('data-control="true"');
+    expect(tagChipsHtml).not.toContain("focus-within:ring-");
+  });
+
+  it("renders StatusDot, FilterChip, and TaskCheckbox semantic/ARIA attributes", () => {
+    const dotHtml = renderToStaticMarkup(
+      React.createElement(StatusDot, { pulse: true, size: "xs", tone: "info" }),
+    );
+    expect(dotHtml).toContain('data-slot="status-dot"');
+    expect(dotHtml).toContain('data-size="xs"');
+    expect(dotHtml).toContain('data-tone="info"');
+    expect(dotHtml).toContain("bg-blue-500");
+    expect(dotHtml).toContain('data-motion-essential="pulse"');
+
+    const chipHtml = renderToStaticMarkup(
+      React.createElement(FilterChip, {
+        active: true,
+        count: 4,
+        shape: "rounded",
+        children: "Active",
+      }),
+    );
+    expect(chipHtml).toContain('data-slot="filter-chip"');
+    expect(chipHtml).toContain('data-active="true"');
+    expect(chipHtml).toContain('aria-pressed="true"');
+    expect(chipHtml).toContain('data-touch-expand="true"');
+    expect(chipHtml).toContain(">4<");
+
+    const checkHtml = renderToStaticMarkup(
+      React.createElement(TaskCheckbox, {
+        ariaLabel: "Toggle task",
+        checked: true,
+        variant: "complete",
+      }),
+    );
+    expect(checkHtml).toContain('data-slot="task-checkbox"');
+    expect(checkHtml).toContain('role="checkbox"');
+    expect(checkHtml).toContain('aria-checked="true"');
+    expect(checkHtml).toContain('data-state="checked"');
+
+    const decorativeHtml = renderToStaticMarkup(
+      React.createElement(TaskCheckbox, {
+        checked: false,
+        decorative: true,
+        variant: "subtask",
+      }),
+    );
+    expect(decorativeHtml.startsWith("<span ")).toBe(true);
+    expect(decorativeHtml).toContain('aria-hidden="true"');
+    expect(decorativeHtml).not.toContain("<button");
+  });
+});

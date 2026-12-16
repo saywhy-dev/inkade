@@ -1,0 +1,80 @@
+import { InkadeI18nProvider, initInkadeI18n } from "@inkade/i18n";
+import { isInkadeApiError } from "@inkade/sdk";
+import { InkadeSdkProvider } from "@inkade/sdk/react";
+import { createInkadeSkin, InkadeSkinBoundary, ToastProvider } from "@inkade/ui";
+import { IconPackProvider } from "@inkade/ui/icons/packs";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider } from "@tanstack/react-router";
+import type React from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { AppErrorBoundary } from "./components/AppErrorBoundary.tsx";
+import { getInkadeClient, subscribeInkadeClient } from "./lib/api.ts";
+import { resolveCurrentEmbedConfig } from "./lib/embed-config.ts";
+import { sessionConnectivityStore } from "./lib/session-connectivity-store.ts";
+import { formatSyncLifecycleError } from "./lib/sync-runtime/web-session-fence.ts";
+import { reconcileWebPersistedFenceOnBoot } from "./lib/sync-runtime/web-session-lifecycle.ts";
+import { useIconPackPreference, useUiSkinId } from "./features/shell/preferences-store.ts";
+import { router } from "./router.tsx";
+
+initInkadeI18n();
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 15_000,
+      refetchOnWindowFocus: false,
+      networkMode: "always",
+      retry: (failureCount, error) => {
+        if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
+        if (isInkadeApiError(error) && error.status >= 400 && error.status < 500) return false;
+        return failureCount < 1;
+      },
+      retryDelay: 350,
+    },
+    mutations: {
+      networkMode: "always",
+    },
+  },
+});
+
+export function App(): React.ReactElement {
+  const { effectiveUiSkinId } = useUiSkinId();
+  const { effectiveIconPackId } = useIconPackPreference();
+  const inkadeSkin = useMemo(() => createInkadeSkin({ id: effectiveUiSkinId }), [effectiveUiSkinId]);
+
+  const inkadeClient = useSyncExternalStore(
+    subscribeInkadeClient,
+    getInkadeClient,
+    getInkadeClient,
+  );
+
+  useEffect(() => {
+    if (!resolveCurrentEmbedConfig().embed) {
+      void reconcileWebPersistedFenceOnBoot().catch((error: unknown) => {
+        sessionConnectivityStore.setSyncPurgeError(formatSyncLifecycleError(error));
+      });
+    }
+    return subscribeInkadeClient(() => {
+      queryClient.clear();
+      queryClient.getMutationCache().clear();
+    });
+  }, []);
+
+  return (
+    <InkadeI18nProvider>
+      <IconPackProvider packId={effectiveIconPackId}>
+        <InkadeSkinBoundary skin={inkadeSkin}>
+          <AppErrorBoundary>
+            <QueryClientProvider client={queryClient}>
+              <InkadeSdkProvider client={inkadeClient} queryClient={queryClient}>
+                <ToastProvider>
+                  <RouterProvider router={router} />
+                </ToastProvider>
+              </InkadeSdkProvider>
+            </QueryClientProvider>
+          </AppErrorBoundary>
+        </InkadeSkinBoundary>
+      </IconPackProvider>
+    </InkadeI18nProvider>
+  );
+}

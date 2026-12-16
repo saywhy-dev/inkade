@@ -1,0 +1,306 @@
+import type { TaskId } from "@inkade/core";
+import {
+  Button,
+  Card,
+  cn,
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+  Skeleton,
+} from "@inkade/ui";
+import { CheckSquareIcon } from "@inkade/ui/icons";
+import type React from "react";
+import { WorkspacePaginationFooter } from "../../shared/WorkspacePaginationFooter.tsx";
+import { canResetEmptyKind, resolveEmptyKind } from "../../shell/empty-state-resolver.ts";
+import { ViewLoadErrorCard } from "../../shell/ViewLoadErrorCard.tsx";
+import { openBindingInHostOrTab } from "../../shell/embed-host-bridge.ts";
+import { useAgendaTaskDuplicate } from "../hooks/useAgendaTaskDuplicate.ts";
+import { TasksAgendaView } from "../TasksAgendaView.tsx";
+import { TasksBoardView } from "../TasksBoardView.tsx";
+import { TasksVirtualList } from "../TasksVirtualList.tsx";
+import { TASK_RULE_SPACE } from "../tasks-filter-rules.ts";
+import type { TasksWorkspaceState } from "../useTasksWorkspace.ts";
+
+function TasksLoadingSkeleton(): React.ReactElement {
+  return (
+    <div aria-busy="true" className="min-h-0 flex-1 overflow-y-auto pb-4">
+      <div className="flex flex-col gap-2.5">
+        {["w-3/4", "w-2/3", "w-4/5", "w-3/5"].map((wClass, idx) => (
+          <Card className="gap-2 p-3.5" key={idx}>
+            <div className="flex items-start gap-3">
+              <Skeleton className="mt-0.5 size-4 shrink-0 rounded-sm" />
+              <div className="min-w-0 flex-1">
+                <Skeleton className={`h-4 max-w-full ${wClass}`} />
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <Skeleton className="h-5 w-20 rounded-md" />
+                  <Skeleton className="h-5 w-24 rounded-full" />
+                  <Skeleton className="h-4 w-14 rounded-full" />
+                </div>
+              </div>
+            </div>
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function TasksErrorState({ state }: { readonly state: TasksWorkspaceState }): React.ReactElement {
+  return (
+    <ViewLoadErrorCard
+      description={state.t("tasks.loadFailedDesc")}
+      onRetry={() => void state.tasksQuery.refetch()}
+      testId="tasks-error-state"
+      title={state.t("tasks.loadFailedTitle")}
+    />
+  );
+}
+
+function resolveTasksEmptyStateSignals(state: TasksWorkspaceState): {
+  readonly hasFilters: boolean;
+  readonly hasQuery: boolean;
+} {
+  const hasNonSpaceRule = state.embeddedInSpaceHub
+    ? state.filterRules.some((r) => r.dimensionId !== TASK_RULE_SPACE)
+    : state.filterRules.length > 0;
+  const hasScalarFilter =
+    state.statusIdFilter !== null ||
+    state.priorityFilter !== null ||
+    state.projectFilter !== null ||
+    state.tagFilter.length > 0 ||
+    (!state.embeddedInSpaceHub && state.spaceFilter !== null);
+  return {
+    hasFilters:
+      state.groupFilter !== "all" ||
+      state.statusFilter !== "open" ||
+      hasNonSpaceRule ||
+      hasScalarFilter,
+    hasQuery: state.searchQuery.trim().length > 0,
+  };
+}
+
+function TasksPaginationFooter({
+  state,
+  className,
+}: {
+  readonly state: TasksWorkspaceState;
+  readonly className: string;
+}): React.ReactElement | null {
+  if (!state.hasMoreTasks) return null;
+  return (
+    <WorkspacePaginationFooter
+      className={className}
+      hasMore
+      isFetchingNextPage={state.tasksQuery.isFetchingNextPage}
+      loadMoreLabel={state.t("tasks.loadMore")}
+      loadingMoreLabel={state.t("tasks.loadingMore")}
+      onLoadMore={() => void state.tasksQuery.fetchNextPage()}
+      summaryText={state.t("tasks.loadedOfTotal", { loaded: state.allTasksCount, total: state.totalTasksCount })}
+      testId="tasks-pagination-footer"
+    />
+  );
+}
+
+function TasksBoardContentSection({
+  state,
+  schedulePendingTaskId,
+}: {
+  readonly state: TasksWorkspaceState;
+  readonly schedulePendingTaskId: TaskId | null | undefined;
+}): React.ReactElement {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <TasksBoardView
+        activeTagFilter={state.tagFilter || undefined}
+        bindingsByTaskId={state.bindingsByTaskId}
+        groupBy={state.boardGroupBy}
+        memberById={state.memberById}
+        onClickTag={(tag) => state.setTagFilter((prev) => (prev === tag ? "" : tag))}
+        onConvertToDoc={state.handleConvertTaskToDoc}
+        onDeleteTask={state.handleDeleteTask}
+        onDispatchAde={(task) =>
+          state.setDispatchTarget({
+            target: { entityType: "task", entityId: task.id },
+            spaceId: task.spaceId,
+            title: task.title,
+            excerpt: task.descriptionText || task.descriptionMarkdown || task.title,
+          })
+        }
+        onGroupByChange={state.setBoardGroupBy}
+        onJumpToContext={state.handleJumpToContext}
+        onMarkBindingRead={(b) => state.markBindingReadMutation.mutate(b.id)}
+        onOpenBinding={(b) => openBindingInHostOrTab(b)}
+        onOpenDetail={(task) => state.setDetailTaskId(task.id)}
+        onPriorityPickerOpenChange={(taskId, open) => {
+          if (open) {
+            state.setSelectedTaskId(taskId);
+            state.setPriorityPickerTaskId(taskId);
+          } else if (state.priorityPickerTaskId === taskId) {
+            state.setPriorityPickerTaskId(null);
+          }
+        }}
+        onQuickAddToColumn={
+          state.isReadOnly ? undefined : (opts) => state.quickAddMutation.mutate({ ...opts })
+        }
+        onSchedulePopoverOpenChange={(taskId, open) => {
+          if (open) {
+            state.setSelectedTaskId(taskId);
+            state.setWhenOpenTaskId(taskId);
+          } else if (state.whenOpenTaskId === taskId) {
+            state.setWhenOpenTaskId(null);
+          }
+        }}
+        onSelectTask={(taskId) => state.setSelectedTaskId(taskId)}
+        onToggleComplete={(task, nextCompleted) =>
+          state.toggleTodoMutation.mutate({ task, nextCompleted })
+        }
+        onToggleSubtask={(subtaskId, nextCompleted) => {
+          const sub = state.allTasks.find((t) => t.id === subtaskId);
+          if (sub) state.toggleTodoMutation.mutate({ task: sub, nextCompleted });
+        }}
+        onUpdateSchedule={(task, patch) =>
+          state.updateScheduleMutation.mutateAsync({ task, patch })
+        }
+        priorityPickerTaskId={state.priorityPickerTaskId}
+        projectById={state.projectById}
+        projects={state.projects}
+        readonly={state.isReadOnly}
+        rowRefs={state.rowRefs}
+        schedulePendingTaskId={schedulePendingTaskId}
+        schedulePopoverTaskId={state.whenOpenTaskId}
+        selectedTaskId={state.selectedTaskId}
+        spacesById={state.spaceById}
+        subtasksByTaskId={state.subtasksByTaskId}
+        tasks={state.filteredTasks}
+        todayDate={state.todayStr}
+        workflowStateById={state.workflowStateById}
+        workflowStates={state.workflowStates}
+      />
+      <TasksPaginationFooter className="shrink-0 py-2" state={state} />
+    </div>
+  );
+}
+
+function TasksPartialScanState({ state }: { readonly state: TasksWorkspaceState }): React.ReactElement {
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto pb-6">
+      <Empty className="py-12" surface="dashed">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <CheckSquareIcon />
+          </EmptyMedia>
+          <EmptyTitle>{state.t("tasks.partialScanTitle")}</EmptyTitle>
+          <EmptyDescription>{state.t("tasks.partialScanDesc")}</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+      <TasksPaginationFooter className="mt-3 pt-3" state={state} />
+    </div>
+  );
+}
+
+export function TasksWorkspaceContent({
+  state,
+  scrollToTaskIdRef,
+}: {
+  readonly state: TasksWorkspaceState;
+  readonly scrollToTaskIdRef: React.MutableRefObject<((taskId: TaskId) => void) | null>;
+}): React.ReactElement {
+  const agendaDuplicate = useAgendaTaskDuplicate();
+  if (state.isTasksPending) return <TasksLoadingSkeleton />;
+  if (state.tasksQuery.isError && state.allTasksCount === 0) return <TasksErrorState state={state} />;
+
+  const schedulePendingTaskId = state.updateScheduleMutation.isPending
+    ? state.updateScheduleMutation.variables?.taskId
+    : null;
+
+  if (state.viewMode === "board") {
+    return <TasksBoardContentSection schedulePendingTaskId={schedulePendingTaskId} state={state} />;
+  }
+
+  if (state.viewMode === "agenda") {
+    if (state.agendaFilteredTasks.length === 0 && state.isTasksPartiallyScanned) {
+      return <TasksPartialScanState state={state} />;
+    }
+    const agendaHasUnifiedFilters =
+      state.filterRules.length > 0 || state.searchQuery.trim().length > 0;
+    const agendaVisibleTaskIds = agendaHasUnifiedFilters
+      ? new Set(state.agendaFilteredTasks.map((task) => task.id))
+      : undefined;
+    return (
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-3 lg:overflow-hidden">
+        <TasksAgendaView
+          onDuplicateTask={state.isReadOnly ? undefined : agendaDuplicate.duplicateTask}
+          onJumpToContext={state.handleJumpToContext}
+          onOpenDetail={(task) => state.setDetailTaskId(task.id)}
+          onQuickAddToSlot={state.isReadOnly ? undefined : (opts) => state.quickAddMutation.mutate({ ...opts })}
+          onToggleComplete={(task, nextCompleted) =>
+            state.toggleTodoMutation.mutate({ task, nextCompleted })
+          }
+          onUpdateSchedule={(task, patch) =>
+            state.updateScheduleMutation.mutateAsync({ task, patch })
+          }
+          onUpdateTask={(task, patch) => state.updateDetailMutation.mutateAsync({ task, patch })}
+          readonly={state.isReadOnly}
+          schedulePendingTaskId={schedulePendingTaskId}
+          // Agenda applies the top-bar unified filters while keeping showCompleted independent
+          // whenever no explicit status rule is present.
+          showCompletedOverride={
+            state.hasStatusRule ? state.effectiveStatusFilter !== "open" : undefined
+          }
+          tasks={state.agendaFilteredTasks}
+          todayDate={state.todayStr}
+          visibleTaskIds={agendaVisibleTaskIds}
+        />
+      </div>
+    );
+  }
+
+  if (state.filteredTasks.length === 0 && state.isTasksPartiallyScanned) {
+    return <TasksPartialScanState state={state} />;
+  }
+
+  if (state.filteredTasks.length === 0) {
+    const emptySignals = resolveTasksEmptyStateSignals(state);
+    const emptyKind = resolveEmptyKind({
+      hasData: false,
+      hasFilters: emptySignals.hasFilters,
+      hasQuery: emptySignals.hasQuery,
+    });
+    return (
+      <div className="min-h-0 flex-1 overflow-y-auto pb-6">
+        <Empty className="py-12" surface="dashed">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <CheckSquareIcon />
+            </EmptyMedia>
+            <EmptyTitle>{state.t("tasks.emptyTitle")}</EmptyTitle>
+            <EmptyDescription>{state.t("tasks.emptyDesc")}</EmptyDescription>
+          </EmptyHeader>
+          {canResetEmptyKind(emptyKind) ? (
+            <EmptyContent>
+              <Button
+                data-testid="tasks-empty-clear-filters"
+                onClick={state.clearAllTaskFilters}
+                size="sm"
+                type="button"
+                variant="outline"
+              >
+                {state.t("inbox.clearFilter")}
+              </Button>
+            </EmptyContent>
+          ) : null}
+        </Empty>
+      </div>
+    );
+  }
+
+  return (
+    <div className={cn("min-h-0 flex-1 overflow-y-auto pb-6", state.selectedBatchIds.size > 0 && "pb-20")}>
+      <TasksVirtualList scrollToTaskIdRef={scrollToTaskIdRef} state={state} />
+      <TasksPaginationFooter className="mt-3 pt-3" state={state} />
+    </div>
+  );
+}

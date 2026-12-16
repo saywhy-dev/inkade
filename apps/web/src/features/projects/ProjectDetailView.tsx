@@ -1,0 +1,399 @@
+import type {
+  DocumentId,
+  DocumentSummary,
+  TaskRecord,
+  ProjectId,
+  ProjectWithTaskStats,
+  Space,
+  TasksGroupFilter,
+} from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import {
+  useInkadeClient,
+  useInkadeDocuments,
+  useInkadeProject,
+  useInkadeSpaces,
+  useInkadeTasks,
+  useLocalFirstEntityLinkMutations,
+  useLocalFirstProjectMutations,
+} from "@inkade/sdk/react";
+import {
+  Badge,
+  Button,
+  PaneHeader,
+  ScrollArea,
+  SegmentedControl,
+  SegmentedControlItem,
+  Skeleton,
+  SpaceColorBadge,
+  SpaceIcon,
+} from "@inkade/ui";
+import { ArrowLeftIcon, SettingsIcon } from "@inkade/ui/icons";
+import { useRouter } from "@tanstack/react-router";
+import type React from "react";
+import { useEffect, useMemo, useState } from "react";
+import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
+import { useReadOnlyMode } from "../shell/embed-host-bridge.ts";
+import { useAppNavigation } from "../shell/navigation.ts";
+import {
+  navigateBackOrFallback,
+  type OptionalHistoryRouter,
+} from "../shell/useWorkspaceListReturnRestore.ts";
+import { inkadeNotifier } from "../shell/notifier.ts";
+import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
+import { SpaceEntitySchemaDialog } from "../spaces/SpaceEntitySchemaDialog.tsx";
+import { TasksViewBody } from "../tasks/TasksView.tsx";
+import type { TasksViewUrlState } from "../tasks/types.ts";
+import { ProjectMainDocumentSection } from "./ProjectMainDocumentSection.tsx";
+import { ProjectMilestonesSection } from "./ProjectMilestonesSection.tsx";
+import { ProjectRelatedDocumentsSection } from "./ProjectRelatedDocumentsSection.tsx";
+import { ProjectSettingsDrawer, type ProjectUpdatePatch } from "./ProjectSettingsDrawer.tsx";
+import {
+  buildProjectRelatedDocumentLink,
+  createAndBindProjectMainDocument,
+} from "./project-documents.ts";
+import { getProjectStatusLabelKey, getProjectStatusStyle } from "./project-presenters.ts";
+
+export interface ProjectDetailViewProps {
+  readonly projectId: ProjectId;
+  readonly taskUrlState?: TasksViewUrlState | undefined;
+  readonly onTaskUrlStateChange?: ((patch: Partial<TasksViewUrlState>) => void) | undefined;
+}
+
+type ProjectDetailTab = "tasks" | "overview";
+
+function ProjectCampaignHeader({
+  project,
+  isReadOnly,
+  onBack,
+  onOpenSettings,
+  onOpenSpace,
+  space,
+}: {
+  readonly project: ProjectWithTaskStats;
+  readonly isReadOnly: boolean;
+  readonly onBack: () => void;
+  readonly onOpenSettings: () => void;
+  readonly onOpenSpace: (spaceId: Space["id"]) => void;
+  readonly space: Space | undefined;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const statusStyle = getProjectStatusStyle(project.status);
+  const total = project.taskStats.totalTaskCount;
+  const completed = project.taskStats.completedTaskCount;
+  const progressPercent = total > 0 ? Math.round((completed / total) * 100) : 0;
+
+  return (
+    <PaneHeader
+      actions={
+        !isReadOnly ? (
+          <Button data-testid="project-settings-btn" onClick={onOpenSettings} size="xs" type="button" variant="outline">
+            <SettingsIcon className="size-3.5" />
+            <span className="hidden lg:inline">{t("projects.settingsTitle")}</span>
+          </Button>
+        ) : null
+      }
+      className="gap-2 px-3 lg:px-4"
+      data-testid="project-detail-header"
+      seamGroup="project"
+    >
+      <Button aria-label={t("projects.backToProjects")} onClick={onBack} size="icon-xs" type="button" variant="ghost">
+        <ArrowLeftIcon className="size-3.5" />
+      </Button>
+      <SpaceColorBadge color={project.color} size="sm" />
+      <Badge className="font-mono text-muted-foreground" size="sm" variant="secondary">{project.keyPrefix}</Badge>
+      <h1 className="min-w-0 max-w-64 truncate text-sm font-semibold text-foreground">{project.name}</h1>
+      <Badge className={statusStyle.badgeClass} size="sm">{t(getProjectStatusLabelKey(project.status))}</Badge>
+      <div className="flex min-w-32 flex-1 items-center gap-2" data-testid="project-progress">
+        <div className="h-1.5 min-w-16 flex-1 overflow-hidden rounded-full bg-muted">
+          <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${progressPercent}%` }} />
+        </div>
+        <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums" data-testid="project-detail-authoritative-count">
+          {t("projects.tasksCount", { completed, total })}
+        </span>
+      </div>
+      {project.targetDate ? <span className="hidden shrink-0 text-[11px] text-muted-foreground tabular-nums xl:inline">{project.targetDate}</span> : null}
+      {space ? (
+        <button
+          className="hidden cursor-pointer items-center gap-1.5 rounded-md bg-muted/40 px-1.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground xl:inline-flex"
+          onClick={() => onOpenSpace(space.id)}
+          type="button"
+        >
+          <SpaceIcon color={space.color} icon={space.icon} size="xs" />
+          <span className="max-w-24 truncate">{space.name}</span>
+        </button>
+      ) : null}
+    </PaneHeader>
+  );
+}
+
+function useCreateProjectMainDocument({
+  client,
+  linkMutations,
+  navigation,
+  projectMutations,
+  t,
+}: {
+  readonly client: ReturnType<typeof useInkadeClient>;
+  readonly linkMutations: ReturnType<typeof useLocalFirstEntityLinkMutations>;
+  readonly navigation: ReturnType<typeof useAppNavigation>;
+  readonly projectMutations: ReturnType<typeof useLocalFirstProjectMutations>;
+  readonly t: ReturnType<typeof useInkadeTranslation>["t"];
+}) {
+  const [creatingMainDoc, setCreatingMainDoc] = useState(false);
+  const createMainDocument = async (project: ProjectWithTaskStats): Promise<void> => {
+    setCreatingMainDoc(true);
+    try {
+      const documentId = await createAndBindProjectMainDocument(project, t("common.untitled"), {
+        createDocument: (input) => client.documents.create(input),
+        updateProject: (patch) =>
+          projectMutations.update.mutateAsync({ projectId: project.id, patch, baseVersion: project.version }),
+        linkDocument: (createdId) =>
+          linkMutations.create.mutateAsync({ input: buildProjectRelatedDocumentLink(project.id, createdId) }),
+      });
+      navigation.openDocument(documentId);
+    } catch (err) {
+      inkadeNotifier.error(t("projects.mainDocumentCreateFailed"), err);
+    } finally {
+      setCreatingMainDoc(false);
+    }
+  };
+  return { createMainDocument, creatingMainDoc };
+}
+
+function useProjectCampaignData(projectId: ProjectId) {
+  const projectQuery = useInkadeProject(projectId);
+  const spacesQuery = useInkadeSpaces();
+  const project = projectQuery.data;
+  const docsQuery = useInkadeDocuments(
+    { spaceId: project?.spaceId, kind: "article", limit: 100 },
+    { enabled: Boolean(project?.spaceId) },
+  );
+  const spaceArticles = useMemo(() => docsQuery.data ?? [], [docsQuery.data]);
+  const space = useMemo(
+    () => (spacesQuery.data ?? []).find((s) => s.id === project?.spaceId),
+    [project?.spaceId, spacesQuery.data],
+  );
+  return { project, projectQuery, space, spaceArticles };
+}
+
+
+function ProjectDetailTabs({
+  activeTab,
+  onChange,
+}: {
+  readonly activeTab: ProjectDetailTab;
+  readonly onChange: (tab: ProjectDetailTab) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="flex shrink-0 items-center border-b border-border/60 px-4 py-1.5 lg:px-6">
+      <SegmentedControl aria-label={t("projects.title")} size="sm">
+        <SegmentedControlItem
+          data-testid="project-detail-tab-tasks"
+          id="project-detail-tab-tasks"
+          onClick={() => onChange("tasks")}
+          pressed={activeTab === "tasks"}
+        >
+          {t("projects.tasksSectionTitle")}
+        </SegmentedControlItem>
+        <SegmentedControlItem
+          data-testid="project-detail-tab-overview"
+          id="project-detail-tab-overview"
+          onClick={() => onChange("overview")}
+          pressed={activeTab === "overview"}
+        >
+          {t("projects.overviewTabLabel")}
+        </SegmentedControlItem>
+      </SegmentedControl>
+    </div>
+  );
+}
+
+function ProjectOverviewCanvas({
+  creatingMainDoc,
+  isReadOnly,
+  onBindDocument,
+  onCreateMainDocument,
+  project,
+  spaceArticles,
+  tasks,
+}: {
+  readonly creatingMainDoc: boolean;
+  readonly isReadOnly: boolean;
+  readonly onBindDocument: (documentId: DocumentId) => void;
+  readonly onCreateMainDocument: () => void;
+  readonly project: ProjectWithTaskStats;
+  readonly spaceArticles: readonly DocumentSummary[];
+  readonly tasks: readonly TaskRecord[];
+}): React.ReactElement {
+  return (
+    <ScrollArea className="min-h-0 flex-1">
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-5 lg:px-6">
+        <ProjectMainDocumentSection
+          creating={creatingMainDoc}
+          onCreateMainDocument={onCreateMainDocument}
+          onBindDocument={onBindDocument}
+          project={project}
+          readonly={isReadOnly}
+        />
+        <div className="border-t border-border/60" />
+        <ProjectRelatedDocumentsSection project={project} readonly={isReadOnly} spaceArticles={spaceArticles} />
+        <div className="border-t border-border/60" />
+        <ProjectMilestonesSection projectId={project.id} readonly={isReadOnly} tasks={tasks} />
+      </div>
+    </ScrollArea>
+  );
+}
+
+export function ProjectDetailView({
+  projectId,
+  taskUrlState,
+  onTaskUrlStateChange,
+}: ProjectDetailViewProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const navigation = useAppNavigation();
+  const isReadOnly = useReadOnlyMode();
+  const client = useInkadeClient();
+  const projectMutations = useLocalFirstProjectMutations();
+  const linkMutations = useLocalFirstEntityLinkMutations();
+  const { project, projectQuery, space, spaceArticles } = useProjectCampaignData(projectId);
+  const tasksQuery = useInkadeTasks(
+    { includeCompleted: true, limit: 200, ...(project ? { projectId: project.id } : {}) },
+    { enabled: Boolean(project) },
+  );
+  const [activeTab, setActiveTab] = useState<ProjectDetailTab>("tasks");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [schemaDialogOpen, setSchemaDialogOpen] = useState(false);
+  const { createMainDocument, creatingMainDoc } = useCreateProjectMainDocument({
+    client,
+    linkMutations,
+    navigation,
+    projectMutations,
+    t,
+  });
+
+  useEffect(() => {
+    if (!project) return;
+    if (project.archivedAt !== null) setSettingsOpen(false);
+  }, [project]);
+
+  const router = useRouter({ warn: false }) as OptionalHistoryRouter | undefined;
+  const handleBackToProjects = (): void => {
+    navigateBackOrFallback(router ?? null, () => navigation.openProjects());
+  };
+
+  if (projectQuery.isError && !project) {
+    return (
+      <WorkspaceLayout paneManaged>
+        <ViewLoadErrorCard description={t("projects.notFoundDesc")} detail={projectId} kind="not-found" primaryAction={{ label: t("projects.backToProjects"), onClick: handleBackToProjects }} testId="project-not-found" title={t("projects.notFoundTitle")} />
+      </WorkspaceLayout>
+    );
+  }
+  if (!project) {
+    return (
+      <WorkspaceLayout paneManaged>
+        <div aria-busy="true" className="flex flex-col gap-4 p-6">
+          <Skeleton className="h-6 w-56" />
+          <Skeleton className="h-24 w-full rounded-lg" />
+          <Skeleton className="h-40 w-full rounded-lg" />
+        </div>
+      </WorkspaceLayout>
+    );
+  }
+
+  const patchProject = async (
+    patch: ProjectUpdatePatch,
+    options?: { readonly baseVersion?: number | undefined },
+  ) => {
+    const baseVersion = options && "baseVersion" in options ? options.baseVersion : project.version;
+    try {
+      const res = await projectMutations.update.mutateAsync({
+        projectId: project.id,
+        patch,
+        ...(baseVersion !== undefined ? { baseVersion } : {}),
+      });
+      inkadeNotifier.success(t("projects.updatedToast"));
+      return res;
+    } catch (err) {
+      inkadeNotifier.error(t("projects.updateFailed"), err);
+      throw err;
+    }
+  };
+
+  const lockedTaskUrlState: TasksViewUrlState = {
+    ...taskUrlState,
+    project: project.id,
+    space: project.spaceId,
+  };
+  const taskGroupFilter: TasksGroupFilter = lockedTaskUrlState.group ?? "all";
+
+  return (
+    <WorkspaceLayout paneManaged>
+      <div className="flex h-full min-h-0 w-full flex-col overflow-hidden" data-testid="project-detail-view">
+        <ProjectCampaignHeader
+          isReadOnly={isReadOnly}
+          onBack={handleBackToProjects}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSpace={(spaceId) => navigation.openSpace(spaceId)}
+          project={project}
+          space={space}
+        />
+        <ProjectDetailTabs activeTab={activeTab} onChange={setActiveTab} />
+        {activeTab === "tasks" ? (
+          <div
+            className="flex min-h-0 flex-1 flex-col overflow-hidden"
+            data-testid="project-embedded-tasks"
+          >
+            <TasksViewBody
+              lockedProjectId={project.id}
+              lockedSpaceId={project.spaceId}
+              onUrlStateChange={onTaskUrlStateChange}
+              readonly={isReadOnly}
+              urlState={{ ...lockedTaskUrlState, group: taskGroupFilter }}
+              widthScope={{ kind: "split-pane" }}
+            />
+          </div>
+        ) : (
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <ProjectOverviewCanvas
+              creatingMainDoc={creatingMainDoc}
+              isReadOnly={isReadOnly}
+              onBindDocument={(documentId) =>
+                void patchProject({ descriptionDocId: documentId }).catch(() => undefined)
+              }
+              onCreateMainDocument={() => void createMainDocument(project)}
+              project={project}
+              spaceArticles={spaceArticles}
+              tasks={tasksQuery.data ?? []}
+            />
+          </div>
+        )}
+        {!isReadOnly && space ? (
+          <SpaceEntitySchemaDialog
+            defaultEntityType="project"
+            lockEntityType
+            onOpenChange={setSchemaDialogOpen}
+            open={schemaDialogOpen}
+            projectId={project.id}
+            spaceId={space.id}
+            spaceName={space.name}
+          />
+        ) : null}
+        {!isReadOnly ? (
+          <ProjectSettingsDrawer
+            onDeleted={() => navigation.openProjects()}
+            onOpenChange={setSettingsOpen}
+            onOpenSchemaDialog={() => setSchemaDialogOpen(true)}
+            onPatchProject={patchProject}
+            open={settingsOpen}
+            project={project}
+            readonly={isReadOnly}
+            space={space}
+            spaceArticles={spaceArticles}
+          />
+        ) : null}
+      </div>
+    </WorkspaceLayout>
+  );
+}

@@ -1,0 +1,319 @@
+import type { DocumentId, EntityCommentId, OutlineNodeId, SpaceId } from "../ids.ts";
+import type { CustomEntityType, OpenEntityType } from "../open-objects/types.ts";
+import type { OutlineBatchConflict } from "./outline.ts";
+import {
+  PROTOCOL_LITE_CLASS_A_ENTITY_TYPES,
+  PROTOCOL_LITE_CLASS_B_ENTITY_TYPES,
+} from "../protocol-lite.ts";
+import type { SyncMutationOp } from "./sync-ops.ts";
+
+export * from "./sync-ops.ts";
+
+export const SYNC_MIN_PROTOCOL_VERSION = 3 as const;
+export const SYNC_MAX_PROTOCOL_VERSION = 3 as const;
+export const SYNC_SCHEMA_VERSION = 3 as const;
+
+export const SYNC_MAX_PUSH_BATCH_SIZE = 100 as const;
+export const SYNC_MAX_BATCH_BYTES = 512 * 1024;
+export const SYNC_OVERSIZE_ENTITY_BYTES = 400 * 1024;
+export const SYNC_BLOB_CHUNK_MAX_BYTES = 384 * 1024;
+export const SYNC_CHECKSUM_BUCKET_COUNT = 64 as const;
+export const SYNC_CVR_MAX_TOTAL_ENTITY_IDS = 50_000 as const;
+export const SYNC_CVR_MAX_SERIALIZED_BYTES = 4 * 1024 * 1024;
+
+export const SYNC_CLASS_A_ENTITY_TYPES = PROTOCOL_LITE_CLASS_A_ENTITY_TYPES;
+export const SYNC_CLASS_B_ENTITY_TYPES = PROTOCOL_LITE_CLASS_B_ENTITY_TYPES;
+export const SYNC_DERIVED_ENTITY_TYPES = ["entity_property_index"] as const;
+
+export const SYNC_ENTITY_TYPES = [
+  ...SYNC_CLASS_A_ENTITY_TYPES,
+  ...SYNC_CLASS_B_ENTITY_TYPES,
+] as const;
+
+export type SyncEntityType = (typeof SYNC_ENTITY_TYPES)[number];
+export type OpenSyncEntityType = SyncEntityType | CustomEntityType;
+export type SyncDerivedEntityType = (typeof SYNC_DERIVED_ENTITY_TYPES)[number];
+
+export const SYNC_CHANGELOG_OPS = ["put", "del"] as const;
+export type SyncChangelogOp = (typeof SYNC_CHANGELOG_OPS)[number];
+
+export const SYNC_MUTATION_STATUSES = [
+  "applied",
+  "merged",
+  "redirected",
+  "conflict",
+  "rejected",
+] as const;
+export type SyncMutationStatus = (typeof SYNC_MUTATION_STATUSES)[number];
+
+export const SYNC_PULL_MODES = [
+  "bootstrap_hot",
+  "bootstrap_full",
+  "delta",
+  "cvr_reconcile",
+] as const;
+export type SyncPullMode = (typeof SYNC_PULL_MODES)[number];
+
+export interface SyncMutationEnvelope {
+  readonly mutationId: string;
+  readonly clientId: string;
+  readonly clientSeq: number;
+  readonly partitionKey: string;
+  readonly groupId?: string | undefined;
+  readonly derivedFromMutationId?: string | undefined;
+  readonly dependsOn?: readonly string[] | undefined;
+  readonly createdAt: string;
+  readonly op: SyncMutationOp;
+}
+
+export interface SyncPushRequest {
+  readonly clientId: string;
+  readonly protocolVersion?: number | undefined;
+  readonly mutations: readonly SyncMutationEnvelope[];
+}
+
+export interface SyncPushConflictDetail {
+  readonly reason: string;
+  readonly baseVersion: number;
+  readonly serverVersion: number;
+  readonly ancestorMarkdown: string | null;
+  readonly serverMarkdown: string;
+  readonly localMarkdown: string;
+  readonly serverUpdatedAt?: string | undefined;
+  readonly serverLastEditedByType?: "human" | "agent" | undefined;
+  readonly entityId?: string | undefined;
+  readonly nodeId?: OutlineNodeId | undefined;
+  readonly outline?: OutlineBatchConflict | undefined;
+}
+
+export interface SyncDocumentMergeReviewMeta {
+  readonly documentId: DocumentId;
+  readonly baseVersion: number;
+  readonly mergedVersion: number;
+  readonly preMergeServerRevisionId?: string | undefined;
+  readonly mergedRevisionId?: string | undefined;
+  readonly mergedByAgentOrMultiSection: boolean;
+  readonly autoMergedSections: number;
+  readonly orphanedCommentIds: readonly EntityCommentId[];
+  readonly serverLastEditedByType?: "human" | "agent" | undefined;
+  readonly mergedAt: string;
+}
+
+export interface SyncPushMutationResult {
+  readonly mutationId: string;
+  readonly status: SyncMutationStatus;
+  readonly entityType?: OpenEntityType | undefined;
+  readonly entityId?: string | undefined;
+  readonly canonicalEntityId?: string | undefined;
+  readonly newVersion?: number | undefined;
+  readonly syncSeq?: number | undefined;
+  readonly idempotentReplay?: boolean | undefined;
+  readonly entity?: unknown;
+  readonly assignedFields?: Readonly<Record<string, unknown>> | undefined;
+  readonly conflict?: SyncPushConflictDetail | undefined;
+  readonly mergeReview?: SyncDocumentMergeReviewMeta | undefined;
+  readonly warnings?: readonly string[] | undefined;
+  readonly errorCode?: string | undefined;
+  readonly errorMessage?: string | undefined;
+}
+
+export interface SyncPushResponse {
+  readonly protocolVersion: number;
+  readonly entityTypeManifestHash: string;
+  readonly workspaceSchemaVersion?: number | undefined;
+  readonly syncEpoch: string;
+  readonly serverCurrentSeq: number;
+  readonly results: readonly SyncPushMutationResult[];
+}
+
+export interface SyncPullCvrRootSlice {
+  readonly entityType: OpenEntityType;
+  readonly entityIds: readonly string[];
+}
+
+export interface SyncPullCvrRoots {
+  readonly roots: readonly SyncPullCvrRootSlice[];
+  readonly pageIndex?: number | undefined;
+  readonly totalPages?: number | undefined;
+  readonly hasMore?: boolean | undefined;
+}
+
+export interface SyncPullBucketFilter {
+  readonly entityType: OpenEntityType;
+  readonly buckets: readonly number[];
+}
+
+export type SyncPullCursor =
+  | {
+      readonly kind: "bootstrap";
+      readonly mode: "bootstrap_hot" | "bootstrap_full";
+      readonly snapshotSeq: number;
+      readonly syncEpoch: string;
+      readonly offset: number;
+      readonly afterTier?: number | undefined;
+      readonly afterEntityType?: OpenEntityType | undefined;
+      readonly afterEntityId?: string | undefined;
+    }
+  | {
+      readonly kind: "delta";
+      readonly syncEpoch: string;
+      readonly afterSeq: number;
+    }
+  | {
+      readonly kind: "bucket";
+      readonly syncEpoch: string;
+      readonly entityType: OpenEntityType;
+      readonly offset: number;
+      readonly afterEntityId?: string | undefined;
+    }
+  | {
+      readonly kind: "cvr";
+      readonly planId: string;
+      readonly syncEpoch: string;
+      readonly snapshotSeq: number;
+      readonly offset: number;
+    };
+
+export interface SyncPullRequest {
+  readonly clientId: string;
+  readonly minProtocolVersion: number;
+  readonly maxProtocolVersion: number;
+  readonly mode: SyncPullMode;
+  readonly lastSyncSeq: number;
+  readonly lastSyncEpoch?: string | undefined;
+  readonly lastScopeHash?: string | undefined;
+  readonly cursor?: string | null | undefined;
+  readonly cvrRoots?: SyncPullCvrRoots | undefined;
+  readonly maxBytes?: number | undefined;
+  readonly bucketFilter?: SyncPullBucketFilter | undefined;
+}
+
+export interface SyncPullOversizeMeta {
+  readonly title?: string | undefined;
+  readonly version?: number | undefined;
+  readonly updatedAt?: string | undefined;
+  readonly kind?: string | undefined;
+}
+
+export interface SyncEntityChecksumMeta {
+  readonly entityType: OpenEntityType;
+  readonly entityId: string;
+  readonly scopeRootType: OpenEntityType;
+  readonly scopeRootId: string;
+}
+
+export type SyncPullEntityRecord =
+  | {
+      readonly entityType: OpenEntityType;
+      readonly entityId: string;
+      readonly op: "put";
+      readonly syncSeq: number;
+      readonly scopeRootType: OpenEntityType;
+      readonly scopeRootId: string;
+      readonly spaceId?: SpaceId | null | undefined;
+      readonly oversize?: false | undefined;
+      readonly data: unknown;
+    }
+  | {
+      readonly entityType: OpenEntityType;
+      readonly entityId: string;
+      readonly op: "put";
+      readonly syncSeq: number;
+      readonly scopeRootType: OpenEntityType;
+      readonly scopeRootId: string;
+      readonly spaceId?: SpaceId | null | undefined;
+      readonly oversize: true;
+      readonly contentUrl: string;
+      readonly contentSha256: string;
+      readonly byteSize: number;
+      readonly meta?: SyncPullOversizeMeta | undefined;
+    }
+  | {
+      readonly entityType: OpenEntityType;
+      readonly entityId: string;
+      readonly op: "del";
+      readonly syncSeq: number;
+      readonly scopeRootType: OpenEntityType;
+      readonly scopeRootId: string;
+      readonly spaceId?: SpaceId | null | undefined;
+    };
+
+export interface SyncPullResponse {
+  readonly protocolVersion: number;
+  readonly entityTypeManifestHash: string;
+  readonly workspaceSchemaVersion: number;
+  readonly serverInstanceId: string;
+  readonly syncEpoch: string;
+  readonly serverCurrentSeq: number;
+  readonly bootstrapStartSeq?: number | undefined;
+  readonly scopeHash: string;
+  readonly rebootstrapRequired?: boolean | undefined;
+  readonly rebootstrapReason?:
+    | "epoch_mismatch"
+    | "seq_ahead_of_server"
+    | "seq_pruned"
+    | "manifest_mismatch"
+    | undefined;
+  readonly entries: readonly SyncPullEntityRecord[];
+  readonly hasMore: boolean;
+  readonly nextCursor: string | null;
+  readonly appliedSeq: number;
+}
+
+export interface SyncChecksumBucket {
+  readonly entityType: OpenEntityType;
+  readonly bucket: number;
+  readonly count: number;
+  readonly hashHiSum: number;
+  readonly hashLoSum: number;
+}
+
+export interface SyncChecksumsRequest {
+  readonly clientId: string;
+  readonly clientSyncSeq: number;
+  readonly syncEpoch: string;
+  readonly entityTypes?: readonly OpenEntityType[] | undefined;
+}
+
+export interface SyncChecksumsResponse {
+  readonly syncEpoch: string;
+  readonly serverCurrentSeq: number;
+  readonly stale: boolean;
+  readonly buckets: readonly SyncChecksumBucket[];
+}
+
+export interface SyncBlobChunkUploadResult {
+  readonly sha256: string;
+  readonly chunkIndex: number;
+  readonly totalChunks: number;
+  readonly receivedChunks: number;
+  readonly complete: boolean;
+  readonly byteSize: number;
+}
+
+export interface MarkdownMergeConflictRegion {
+  readonly baseLines: readonly string[];
+  readonly localLines: readonly string[];
+  readonly serverLines: readonly string[];
+}
+
+export type MarkdownMerge3Result =
+  | {
+      readonly status: "merged";
+      readonly mergedMarkdown: string;
+      readonly autoMergedSections: number;
+      readonly changedByLocal: boolean;
+      readonly changedByServer: boolean;
+    }
+  | {
+      readonly status: "conflict";
+      readonly reason:
+        | "frontmatter_both_modified"
+        | "typed_fence_both_modified"
+        | "overlapping_changes"
+        | "ast_integrity_failed";
+      readonly ancestorMarkdown: string;
+      readonly localMarkdown: string;
+      readonly serverMarkdown: string;
+      readonly conflictRegions: readonly MarkdownMergeConflictRegion[];
+    };

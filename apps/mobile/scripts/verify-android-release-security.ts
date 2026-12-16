@@ -1,0 +1,159 @@
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+
+/**
+ * Post-prebuild audit of the *generated* Android project (`apps/mobile/android`), which is
+ * git-ignored and produced by `expo prebuild`. The config plugins under `apps/mobile/plugins` are
+ * the source of truth, so this gate proves the generated artifacts actually received the
+ * fail-closed release signing and HTTPS-only network security config.
+ */
+export interface AndroidReleaseSecurityAudit {
+  readonly androidRoot: string;
+  readonly skipped: boolean;
+  readonly errors: readonly string[];
+}
+
+const DEBUG_SIGNING_LINE_RE = /^[ \t]*signingConfig\s+signingConfigs\.debug[ \t]*$/m;
+const DEBUG_OPT_IN_BRANCH = "} else if (inkadeAllowDebugReleaseSigning) {";
+
+function readIfExists(path: string): string | null {
+  return existsSync(path) ? readFileSync(path, "utf8") : null;
+}
+
+function extractBlock(contents: string, header: string): string | null {
+  const headerIndex = contents.indexOf(header);
+  if (headerIndex === -1) return null;
+  let depth = 0;
+  for (let index = headerIndex; index < contents.length; index += 1) {
+    const char = contents[index];
+    if (char === "{") depth += 1;
+    if (char === "}") {
+      depth -= 1;
+      if (depth === 0) return contents.slice(headerIndex, index + 1);
+    }
+  }
+  return null;
+}
+
+/** Audits the generated Android project for release-signing and cleartext-traffic safety. */
+export function auditAndroidReleaseSecurity(androidRoot: string): AndroidReleaseSecurityAudit {
+  const resolvedRoot = resolve(androidRoot);
+  if (!existsSync(resolvedRoot)) {
+    return { androidRoot: resolvedRoot, skipped: true, errors: [] };
+  }
+
+  const errors: string[] = [];
+
+  const buildGradlePath = join(resolvedRoot, "app", "build.gradle");
+  const buildGradle = readIfExists(buildGradlePath);
+  if (!buildGradle) {
+    errors.push(`Missing generated "${buildGradlePath}".`);
+  } else {
+    if (!buildGradle.includes("// @inkade-release-signing")) {
+      errors.push(
+        'android/app/build.gradle is missing the "@inkade-release-signing" fail-closed signing block; run `expo prebuild` with the with-android-release-signing plugin.',
+      );
+    }
+    const releaseBlock = extractBlock(buildGradle, "release {");
+    if (!releaseBlock) {
+      errors.push("android/app/build.gradle has no `release { ... }` build type block.");
+    } else {
+      const optInIndex = releaseBlock.indexOf(DEBUG_OPT_IN_BRANCH);
+      const debugSigningIndexes = releaseBlock
+        .split("\n")
+        .map((line, index) => ({ line, index }))
+        .filter((entry) => DEBUG_SIGNING_LINE_RE.test(entry.line))
+        .map((entry) => entry.line.trim());
+      if (debugSigningIndexes.length > 1) {
+        errors.push(
+          `android/app/build.gradle release build type contains ${debugSigningIndexes.length} debug signing entries; only the explicit QA opt-in branch may reference signingConfigs.debug.`,
+        );
+      }
+      if (optInIndex === -1) {
+        errors.push(
+          "android/app/build.gradle release build type does not gate the debug keystore behind INKADE_ALLOW_DEBUG_RELEASE_SIGNING.",
+        );
+      }
+      const beforeOptIn = optInIndex === -1 ? releaseBlock : releaseBlock.slice(0, optInIndex);
+      if (DEBUG_SIGNING_LINE_RE.test(beforeOptIn)) {
+        errors.push(
+          "android/app/build.gradle still signs release builds with signingConfigs.debug before the QA opt-in branch (fail-closed violation).",
+        );
+      }
+      if (!releaseBlock.includes("GradleException")) {
+        errors.push(
+          "android/app/build.gradle release build type does not fail the build when no upload keystore is configured.",
+        );
+      }
+    }
+  }
+
+  const manifestPath = join(resolvedRoot, "app", "src", "main", "AndroidManifest.xml");
+  const manifest = readIfExists(manifestPath);
+  if (!manifest) {
+    errors.push(`Missing generated "${manifestPath}".`);
+  } else {
+    if (/android:usesCleartextTraffic\s*=\s*"true"/.test(manifest)) {
+      errors.push(
+        'AndroidManifest.xml still declares android:usesCleartextTraffic="true", which permits plaintext traffic to every host.',
+      );
+    }
+    if (!manifest.includes('android:networkSecurityConfig="@xml/network_security_config"')) {
+      errors.push(
+        'AndroidManifest.xml does not reference android:networkSecurityConfig="@xml/network_security_config".',
+      );
+    }
+  }
+
+  const networkSecurityConfigPath = join(
+    resolvedRoot,
+    "app",
+    "src",
+    "main",
+    "res",
+    "xml",
+    "network_security_config.xml",
+  );
+  const networkSecurityConfig = readIfExists(networkSecurityConfigPath);
+  if (!networkSecurityConfig) {
+    errors.push(`Missing generated "${networkSecurityConfigPath}".`);
+  } else {
+    if (!/<base-config[^>]*cleartextTrafficPermitted="false"/.test(networkSecurityConfig)) {
+      errors.push(
+        "network_security_config.xml does not deny cleartext traffic in its <base-config> (public traffic must be HTTPS-only).",
+      );
+    }
+    const domainConfigIndex = networkSecurityConfig.indexOf("<domain-config");
+    const baseConfigChunk =
+      domainConfigIndex === -1
+        ? networkSecurityConfig
+        : networkSecurityConfig.slice(0, domainConfigIndex);
+    if (/cleartextTrafficPermitted="true"/.test(baseConfigChunk)) {
+      errors.push(
+        "network_security_config.xml enables cleartext traffic outside a scoped <domain-config>.",
+      );
+    }
+  }
+
+  return { androidRoot: resolvedRoot, skipped: false, errors };
+}
+
+if (import.meta.main) {
+  const mobileRoot = resolve(dirname(import.meta.path), "..");
+  const audit = auditAndroidReleaseSecurity(join(mobileRoot, "android"));
+  if (audit.skipped) {
+    console.log(
+      `[verify:android-security] SKIP: no generated Android project at "${audit.androidRoot}" (run \`expo prebuild\` to materialize it).`,
+    );
+    process.exit(0);
+  }
+  if (audit.errors.length > 0) {
+    for (const error of audit.errors) {
+      console.error(`[FAIL] ${error}`);
+    }
+    process.exit(1);
+  }
+  console.log(
+    `[PASS] Generated Android project enforces fail-closed release signing and HTTPS-only network security config (${audit.androidRoot}).`,
+  );
+}

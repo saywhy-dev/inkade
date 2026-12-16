@@ -1,0 +1,5 @@
+# Compiled sidecar binaries (~85MB+) staged for Tauri externalBin bundling
+binaries/
+# Tauri build-time generated schemas and compiled Rust artifacts
+gen/
+target/

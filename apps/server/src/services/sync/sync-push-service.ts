@@ -1,0 +1,531 @@
+import {
+  ENTITY_TYPE_MANIFEST_HASH,
+  InkadeError,
+  isCustomEntityType,
+  resolveSyncOpMetadata,
+  SYNC_MAX_PROTOCOL_VERSION,
+  SYNC_MAX_PUSH_BATCH_SIZE,
+  SYNC_MIN_PROTOCOL_VERSION,
+  asWorkspaceId,
+  type SyncMutationEnvelope,
+  type SyncMutationOp,
+  type SyncPushMutationResult,
+  type PublishableInkadeEvent,
+  type SyncPushRequest,
+  type SyncPushResponse,
+} from "@inkade/core";
+import type { SyncClientIdAliasKey, SyncClientIdAliasRecord } from "@inkade/db";
+import type { Principal } from "../../types.ts";
+import {
+  createCommandPipeline,
+  type CommandPipeline,
+} from "../../application/command-pipeline.ts";
+import type { DomainCommand } from "../../application/command-contract.ts";
+import {
+  createExecutionContext,
+  type ExecutionContext,
+} from "../../application/execution-context.ts";
+import { createPostCommitQueue, type PostCommitQueue } from "../../application/post-commit.ts";
+import { ClientAliasLookup } from "./sync-push-alias-lookup.ts";
+import { rewriteOpWithAliases } from "./sync-push-alias-rewrite.ts";
+import {
+  GroupRollbackSignal,
+  buildClientAliasKey,
+  buildScopedIdempotencyClientKey,
+  extractOpEntityId,
+  partitionMutationsIntoUnits,
+} from "./sync-push-aliases.ts";
+import {
+  createSyncMutationCommand,
+  type PreparedBytesBudget,
+  type SyncMutationCommandPrepared,
+  type SyncMutationCommandInput,
+  type SyncPushMutationOutcome,
+} from "./sync-push-commands.ts";
+import {
+  createSyncGroupPrepareContext,
+  type PendingClientAlias,
+} from "./sync-push-inline-refs.ts";
+import type { SyncOpHandledResult, SyncPushServiceDeps } from "./sync-push-entity-types.ts";
+import { createSyncProtocolVersionMismatchError } from "./protocol-mismatch.ts";
+
+export type { SyncPushServiceDeps };
+
+const APPLIED_MUTATION_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const APPLIED_MUTATION_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
+const MAX_GROUP_PREPARED_STAGED_BYTES = 32 * 1024 * 1024;
+
+/** Collects every explicit `spaceId` carried by a mutation (including nested inputs/patches). */
+function collectSpaceIdsFromValue(value: unknown, out: Set<string>): void {
+  if (value === null || typeof value !== "object") return;
+  if (Array.isArray(value)) {
+    for (const item of value) collectSpaceIdsFromValue(item, out);
+    return;
+  }
+  for (const [key, nested] of Object.entries(value)) {
+    if (key === "spaceId" && typeof nested === "string" && nested.length > 0) {
+      out.add(nested);
+      continue;
+    }
+    collectSpaceIdsFromValue(nested, out);
+  }
+}
+
+export class SyncPushService {
+  private readonly deps: SyncPushServiceDeps;
+  private readonly commandPipeline: CommandPipeline;
+  private readonly mutationCommand: DomainCommand<
+    SyncMutationCommandInput,
+    SyncMutationCommandPrepared,
+    SyncPushMutationOutcome
+  >;
+  private readonly lastPrunedAtByWorkspace = new Map<string, number>();
+
+  constructor(deps: SyncPushServiceDeps) {
+    this.deps = deps;
+    this.commandPipeline =
+      deps.commandPipeline ??
+      createCommandPipeline({
+        kernel: deps.kernel,
+        sseHub: deps.sseHub,
+        ...(deps.onDocumentChanged !== undefined
+          ? { onDocumentChanged: deps.onDocumentChanged }
+          : {}),
+      });
+    this.mutationCommand = createSyncMutationCommand({
+      deps,
+      loadReplayResult: (workspaceId, idempotencyClientKey, mutationId) =>
+        this.getReplayResult(workspaceId, idempotencyClientKey, mutationId),
+      rewriteWithCurrentAliases: (workspaceId, aliasKey, op, pendingAliases) =>
+        this.rewriteWithCurrentAliases(workspaceId, aliasKey, op, pendingAliases),
+      materializeHandledResult: (workspaceId, envelope, rewrittenOp, handled) =>
+        this.materializeHandledResult(workspaceId, envelope, rewrittenOp, handled),
+      persistAppliedOutcome: (workspaceId, idempotencyClientKey, envelope, result) =>
+        this.persistAppliedOutcome(workspaceId, idempotencyClientKey, envelope, result),
+    });
+  }
+
+  private async maybePruneExpiredAppliedMutations(workspaceId: string): Promise<void> {
+    const now = Date.now();
+    const lastPrunedAt = this.lastPrunedAtByWorkspace.get(workspaceId) ?? 0;
+    if (now - lastPrunedAt < APPLIED_MUTATION_PRUNE_INTERVAL_MS) return;
+    this.lastPrunedAtByWorkspace.set(workspaceId, now);
+    const cutoffIso = new Date(now - APPLIED_MUTATION_RETENTION_MS).toISOString();
+    await this.deps.kernel.syncAudit.pruneAppliedMutationsOlderThan(asWorkspaceId(workspaceId), cutoffIso);
+  }
+
+  async push(principal: Principal, req: SyncPushRequest): Promise<SyncPushResponse> {
+    const protocolVersion = req.protocolVersion ?? SYNC_MAX_PROTOCOL_VERSION;
+    if (
+      protocolVersion < SYNC_MIN_PROTOCOL_VERSION ||
+      protocolVersion > SYNC_MAX_PROTOCOL_VERSION
+    ) {
+      throw createSyncProtocolVersionMismatchError(protocolVersion);
+    }
+    if (req.mutations.length > SYNC_MAX_PUSH_BATCH_SIZE) {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        `Sync push batch exceeds max size ${SYNC_MAX_PUSH_BATCH_SIZE}`,
+      );
+    }
+
+    const workspaceId = principal.workspaceId;
+    await this.maybePruneExpiredAppliedMutations(workspaceId);
+    const idempotencyClientKey = buildScopedIdempotencyClientKey(principal, req.clientId);
+    const aliasKey = buildClientAliasKey(principal, req.clientId);
+    const units = partitionMutationsIntoUnits(req.mutations);
+    const results: SyncPushMutationResult[] = new Array<SyncPushMutationResult>(req.mutations.length);
+    // One queue for the whole push batch: every mutated command enqueues a `sync_push` poke here,
+    // so a batch of singles + atomic groups still flushes exactly one coalesced `sync.poke`.
+    const batchQueue = createPostCommitQueue();
+    const batchExecCtx = createExecutionContext({
+      transport: "system",
+      commandTransport: "sync",
+      suppressAudit: true,
+      // Defense in depth: sync mutations are audited as `sync_changelog` rows, never as
+      // `sync.push_mutation` principal events, even if a nested call forgets `suppressAudit`.
+      auditSink: { recorded: true },
+      postCommit: batchQueue,
+    });
+
+    const affectedSpaceIds = new Set<string>();
+    let mutatedAny = false;
+    const onMutated = async (
+      envelope: SyncMutationEnvelope,
+      result: SyncPushMutationResult,
+    ): Promise<void> => {
+      mutatedAny = true;
+      collectSpaceIdsFromValue(envelope.op, affectedSpaceIds);
+      await this.collectResolvedSpaceIds(
+        principal.workspaceId,
+        envelope.op,
+        result,
+        affectedSpaceIds,
+      );
+    };
+
+    for (const unit of units) {
+      if (unit.kind === "single") {
+        const slot = unit.slots[0];
+        if (!slot) continue;
+        const outcome = await this.processSingleMutation(
+          principal,
+          idempotencyClientKey,
+          aliasKey,
+          slot.envelope,
+          batchExecCtx,
+          onMutated,
+        );
+        results[slot.index] = outcome.result;
+      } else {
+        const groupId = unit.groupId;
+        if (!groupId) {
+          throw new InkadeError("INTERNAL_ERROR", "Atomic sync push group is missing groupId");
+        }
+        const groupResults = await this.processAtomicGroup(
+          principal,
+          idempotencyClientKey,
+          aliasKey,
+          groupId,
+          unit.slots.map((s) => s.envelope),
+          batchExecCtx,
+          batchQueue,
+          onMutated,
+        );
+        unit.slots.forEach((slot, localIdx) => {
+          const groupResult = groupResults[localIdx];
+          if (groupResult) results[slot.index] = groupResult;
+        });
+      }
+    }
+
+    const finalState = await this.deps.kernel.syncAudit.ensureWorkspaceState(workspaceId);
+    // D3: the pipeline no longer emits a workspace-wide poke for sync mutations. Publish exactly
+    // one batch poke carrying the spaces actually touched, so restricted tokens can reject it.
+    if (mutatedAny && !batchExecCtx.suppressSse) {
+      batchQueue.enqueueEntityEvent({
+        type: "sync.poke",
+        workspaceId,
+        spaceId: null,
+        actorType: principal.actorType,
+        payload: {
+          syncSeq: finalState.currentSeq,
+          syncEpoch: finalState.syncEpoch,
+          reason: "sync_push",
+          affectedSpaceIds: [...affectedSpaceIds],
+        },
+      } as PublishableInkadeEvent);
+    }
+    // Flushed once, strictly after every unit committed: an untouched queue (all replays/rejects)
+    // publishes nothing, and a mutated batch publishes exactly one `reason: "sync_push"` poke.
+    await batchQueue.flush({
+      syncAudit: this.deps.kernel.syncAudit,
+      publish: (event) => {
+        this.deps.sseHub.publish(event);
+      },
+      ...(this.deps.onDocumentChanged !== undefined
+        ? { onDocumentChanged: this.deps.onDocumentChanged }
+        : {}),
+    });
+
+    await this.releaseConsumedAssembledBlobs(workspaceId, req.mutations, results);
+
+    return {
+      protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+      workspaceSchemaVersion: finalState.schemaVersion,
+      serverCurrentSeq: finalState.currentSeq,
+      syncEpoch: finalState.syncEpoch,
+      results,
+    };
+  }
+
+  /**
+   * Releases staged >400KB bodies once their mutations committed (applied/merged/redirected).
+   * Rejected mutations keep their staging directory so a corrected retry can reuse the upload,
+   * while committed pushes immediately free both the disk bytes and the per-principal quota slot.
+   */
+  private async releaseConsumedAssembledBlobs(
+    workspaceId: string,
+    mutations: readonly SyncMutationEnvelope[],
+    results: readonly SyncPushMutationResult[],
+  ): Promise<void> {
+    const blobReader = this.deps.blobReader;
+    if (!blobReader?.releaseAssembledBlob) return;
+    const consumed = new Set<string>();
+    for (let index = 0; index < mutations.length; index += 1) {
+      const result = results[index];
+      if (!result) continue;
+      if (result.status !== "applied" && result.status !== "merged" && result.status !== "redirected") {
+        continue;
+      }
+      const op = mutations[index]?.op;
+      if (!op) continue;
+      const sha256 =
+        op.op === "object.upsert" && op.entityType === "document"
+          ? op.payload.contentBlobSha256
+          : op.op === "prose.patch"
+            ? op.contentBlobSha256
+            : undefined;
+      if (sha256) consumed.add(sha256);
+    }
+    for (const sha256 of consumed) {
+      try {
+        await blobReader.releaseAssembledBlob(workspaceId, sha256);
+      } catch {
+        // Best-effort cleanup: quota also prunes expired entries on the periodic schedule.
+      }
+    }
+  }
+
+  private async processSingleMutation(
+    principal: Principal,
+    idempotencyClientKey: string,
+    aliasKey: SyncClientIdAliasKey,
+    envelope: SyncMutationEnvelope,
+    execCtx: ExecutionContext,
+    onMutated: (envelope: SyncMutationEnvelope, result: SyncPushMutationResult) => Promise<void>,
+  ): Promise<SyncPushMutationOutcome> {
+    const outcome = await this.commandPipeline.run(
+      this.mutationCommand,
+      principal,
+      { envelope, idempotencyClientKey, aliasKey },
+      execCtx,
+    );
+    if (outcome.mutated) await onMutated(envelope, outcome.result);
+    return outcome;
+  }
+
+  /** Resolves the owning space for root/sub-entity mutations that do not carry `spaceId` inline. */
+  private async collectResolvedSpaceIds(
+    workspaceId: string,
+    op: SyncMutationOp,
+    result: SyncPushMutationResult,
+    out: Set<string>,
+  ): Promise<void> {
+    const entityType = resolveSyncOpMetadata(op).entityType;
+    const entityId = result.canonicalEntityId ?? result.entityId;
+    if (!entityId) return;
+    try {
+      if (entityType === "document" || entityType === "outline_node") {
+        const hostDocId =
+          op.op === "outline.batch" || op.op === "daily.append"
+            ? op.entityId
+            : op.op === "prose.patch"
+              ? op.documentId
+              : entityId;
+        const doc = await this.deps.kernel.proseTree.getDocumentById(
+          workspaceId as never,
+          hostDocId as never,
+        );
+        if (doc?.spaceId) out.add(doc.spaceId);
+      } else if (entityType === "task" || entityType === "project") {
+        const task = await this.deps.kernel.work.getTaskById(workspaceId as never, entityId as never);
+        if (task?.spaceId) out.add(task.spaceId);
+      } else if (isCustomEntityType(entityType)) {
+        const obj = await this.deps.kernel.object.getObjectById(asWorkspaceId(workspaceId), entityId, {
+          scope: { includeTrashed: true, includeSystem: true },
+        });
+        if (obj?.spaceId) out.add(obj.spaceId);
+      }
+    } catch (err) {
+      // Fail-open on lookup: op-derived ids are already authoritative when present.
+      void err;
+    }
+  }
+
+  private async processAtomicGroup(
+    principal: Principal,
+    idempotencyClientKey: string,
+    aliasKey: SyncClientIdAliasKey,
+    groupId: string,
+    envelopes: readonly SyncMutationEnvelope[],
+    batchExecCtx: ExecutionContext,
+    batchQueue: PostCommitQueue,
+    onMutated: (envelope: SyncMutationEnvelope, result: SyncPushMutationResult) => Promise<void>,
+  ): Promise<readonly SyncPushMutationResult[]> {
+    const workspaceId = principal.workspaceId;
+    const cachedAll = await Promise.all(
+      envelopes.map((env) => this.getReplayResult(workspaceId, idempotencyClientKey, env.mutationId)),
+    );
+    if (cachedAll.every((entry): entry is SyncPushMutationResult => entry !== null)) {
+      return cachedAll;
+    }
+
+    // A group owns its own queue: the atomic transaction may still roll back, and a rolled-back
+    // group must never leak a poke from an earlier member into the outer batch queue.
+    const groupQueue = createPostCommitQueue();
+    const groupExecCtx: ExecutionContext = { ...batchExecCtx, postCommit: groupQueue };
+    const preparedBytesBudget: PreparedBytesBudget = {
+      totalBytes: 0,
+      maxBytes: this.deps.maxGroupPreparedBytes ?? MAX_GROUP_PREPARED_STAGED_BYTES,
+    };
+    const groupContext = createSyncGroupPrepareContext();
+    const members = envelopes.map((envelope, index) =>
+      this.commandPipeline.groupEntry(this.mutationCommand, {
+        envelope,
+        idempotencyClientKey,
+        aliasKey,
+        replay: cachedAll[index] ?? null,
+        group: { groupId, index },
+        preparedBytesBudget,
+        groupContext,
+      }),
+    );
+
+    try {
+      const outcomes = await this.commandPipeline.runGroup(members, principal, groupExecCtx);
+      batchQueue.mergeFrom(groupQueue);
+      for (let idx = 0; idx < outcomes.length; idx += 1) {
+        const outcome = outcomes[idx];
+        if (!outcome?.mutated) continue;
+        await onMutated(envelopes[idx]!, outcome.result);
+      }
+      return outcomes.map((outcome) => outcome.result);
+    } catch (err) {
+      groupQueue.discard();
+      if (err instanceof GroupRollbackSignal) {
+        const failedEnv = envelopes[err.failingIndex];
+        const failedMutationId = failedEnv?.mutationId ?? err.failedResult.mutationId;
+        const rolledBackResults = envelopes.map((env, idx) =>
+          idx === err.failingIndex
+            ? err.failedResult
+            : {
+                mutationId: env.mutationId,
+                status: "rejected" as const,
+                entityType: resolveSyncOpMetadata(env.op).entityType,
+                entityId: extractOpEntityId(env.op),
+                errorCode: err.failedResult.errorCode ?? "CONFLICT",
+                errorMessage: `Atomic group "${groupId}" rolled back due to failed mutation ${failedMutationId}`,
+              },
+        );
+        return rolledBackResults;
+      }
+      throw err;
+    }
+  }
+
+  private async getReplayResult(
+    workspaceId: Principal["workspaceId"],
+    idempotencyClientKey: string,
+    mutationId: string,
+  ): Promise<SyncPushMutationResult | null> {
+    const cached = await this.deps.kernel.syncAudit.getAppliedMutation(
+      workspaceId,
+      idempotencyClientKey,
+      mutationId,
+    );
+    if (!cached || cached.status === "conflict" || cached.status === "rejected") {
+      return null;
+    }
+    const parsed = JSON.parse(cached.resultJson) as SyncPushMutationResult;
+    return { ...parsed, idempotentReplay: true };
+  }
+
+  private async rewriteWithCurrentAliases(
+    workspaceId: Principal["workspaceId"],
+    aliasKey: SyncClientIdAliasKey,
+    op: SyncMutationOp,
+    pendingAliases?: ReadonlyMap<string, PendingClientAlias>,
+  ): Promise<SyncMutationOp> {
+    const aliasRecords = await this.deps.kernel.syncAudit.listClientAliases(workspaceId, aliasKey);
+    if (!pendingAliases || pendingAliases.size === 0) {
+      return rewriteOpWithAliases(op, new ClientAliasLookup(aliasRecords));
+    }
+    const syntheticAliases: SyncClientIdAliasRecord[] = [];
+    for (const alias of pendingAliases.values()) {
+      syntheticAliases.push({
+        workspaceId,
+        principalKey: aliasKey.principalKey,
+        deviceClientId: aliasKey.deviceClientId,
+        scopeHash: aliasKey.scopeHash,
+        entityType: alias.entityType,
+        clientEntityId: alias.clientEntityId,
+        canonicalEntityId: alias.canonicalEntityId,
+        createdAt: "",
+      });
+    }
+    return rewriteOpWithAliases(
+      op,
+      new ClientAliasLookup([...syntheticAliases, ...aliasRecords]),
+    );
+  }
+
+  private async materializeHandledResult(
+    workspaceId: Principal["workspaceId"],
+    envelope: SyncMutationEnvelope,
+    rewrittenOp: SyncMutationOp,
+    handled: SyncOpHandledResult,
+  ): Promise<SyncPushMutationResult> {
+    const postMutationState = await this.deps.kernel.syncAudit.ensureWorkspaceState(workspaceId);
+    const resultSyncSeq = await this.resolveResultSyncSeq(
+      workspaceId,
+      rewrittenOp,
+      handled,
+      postMutationState.currentSeq,
+    );
+    return {
+      mutationId: envelope.mutationId,
+      status: handled.status,
+      entityType: resolveSyncOpMetadata(rewrittenOp).entityType,
+      entityId: extractOpEntityId(rewrittenOp),
+      ...(handled.canonicalEntityId !== undefined
+        ? { canonicalEntityId: handled.canonicalEntityId }
+        : {}),
+      ...(handled.newVersion !== undefined ? { newVersion: handled.newVersion } : {}),
+      ...(handled.status === "applied" || handled.status === "merged"
+        ? { syncSeq: resultSyncSeq }
+        : {}),
+      ...(handled.assignedFields !== undefined ? { assignedFields: handled.assignedFields } : {}),
+      ...(handled.conflict !== undefined ? { conflict: handled.conflict } : {}),
+      ...(handled.mergeReview !== undefined ? { mergeReview: handled.mergeReview } : {}),
+      ...(handled.entity !== undefined ? { entity: handled.entity } : {}),
+      ...(handled.warnings && handled.warnings.length > 0 ? { warnings: handled.warnings } : {}),
+    };
+  }
+
+  private async persistAppliedOutcome(
+    workspaceId: Principal["workspaceId"],
+    idempotencyClientKey: string,
+    envelope: SyncMutationEnvelope,
+    result: SyncPushMutationResult,
+  ): Promise<void> {
+    if (result.status !== "applied" && result.status !== "merged" && result.status !== "redirected") {
+      return;
+    }
+    await this.deps.kernel.syncAudit.saveAppliedMutation(workspaceId, {
+      clientId: idempotencyClientKey,
+      mutationId: envelope.mutationId,
+      clientSeq: envelope.clientSeq,
+      status: result.status,
+      resultJson: JSON.stringify(result),
+    });
+  }
+
+  private async resolveResultSyncSeq(
+    workspaceId: string,
+    op: SyncMutationOp,
+    handled: SyncOpHandledResult,
+    fallbackCurrentSeq: number,
+  ): Promise<number> {
+    const entityType = resolveSyncOpMetadata(op).entityType;
+    const entityId = handled.canonicalEntityId ?? handled.canonicalDocumentId;
+    if (entityId !== undefined) {
+      const entitySeq = await this.deps.kernel.syncAudit.getEntityChecksumSeq(
+        asWorkspaceId(workspaceId),
+        entityType,
+        entityId,
+      );
+      if (entitySeq !== null) return entitySeq;
+      if (entityType !== "document" && handled.canonicalDocumentId !== undefined) {
+        const documentSeq = await this.deps.kernel.syncAudit.getEntityChecksumSeq(
+          asWorkspaceId(workspaceId),
+          "document",
+          handled.canonicalDocumentId,
+        );
+        if (documentSeq !== null) return documentSeq;
+      }
+    }
+    return fallbackCurrentSeq;
+  }
+}

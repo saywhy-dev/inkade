@@ -1,0 +1,356 @@
+import {
+  asProjectId,
+  asSpaceId,
+  createMilestoneInputSchema,
+  createProjectInputSchema,
+  createWorkflowStateInputSchema,
+  deleteWorkflowStateInputSchema,
+  ID_PREFIXES,
+  InkadeError,
+  updateMilestoneInputSchema,
+  updateProjectInputSchema,
+  updateWorkflowStateInputSchema,
+  type Space,
+  type WorkflowScopeType,
+} from "@inkade/core";
+import type { Principal } from "../../types.ts";
+import {
+  assertValidProjectDescriptionDoc,
+  assertValidProjectGuidanceDoc,
+  resolveUniqueProjectKeyPrefix,
+  resolveUniqueProjectSlug,
+} from "../project-helpers.ts";
+import {
+  assertAdminPrincipal,
+  assertNonEmptyWritePrincipal,
+  assertScope,
+  getAllWorkspaceSpaces,
+  hasScopeAccess,
+  loadAuthorizedProject,
+  rethrowAsResourceNotFound,
+} from "../scope-guard.ts";
+import {
+  assertSyncDeterministicId,
+  assertVisibleThenScope,
+} from "./sync-push-document-helpers.ts";
+import {
+  SyncRejectedError,
+  type SyncEntityHandlerDeps,
+  type SyncOpHandledResult,
+  type SyncTaskOp,
+  type SyncWorkItemOp as SharedSyncWorkItemOp,
+} from "./sync-push-entity-types.ts";
+import { handleTaskSyncOp } from "./sync-push-tasks.ts";
+
+export type SyncWorkItemOp = SyncTaskOp | SharedSyncWorkItemOp;
+
+async function handleProjectCreate(
+  deps: SyncEntityHandlerDeps,
+  principal: Principal,
+  op: Extract<SyncWorkItemOp, { op: "object.upsert"; entityType: "project" }>,
+): Promise<SyncOpHandledResult> {
+  const wsId = principal.workspaceId;
+  assertNonEmptyWritePrincipal(principal, "create project");
+  assertSyncDeterministicId(ID_PREFIXES.project, op.entityId, "project.upsert");
+  const allSpaces = await getAllWorkspaceSpaces(deps.kernel, wsId);
+
+  const existing = await deps.kernel.work.getProjectById(wsId, op.entityId);
+  if (existing) {
+    if (!hasScopeAccess(principal.scope, "write", { entityType: "project", spaceId: existing.spaceId }, allSpaces)) {
+      throw new InkadeError("CONFLICT", `Project ID "${op.entityId}" conflicts with existing project`);
+    }
+    return { status: "applied", canonicalEntityId: existing.id, newVersion: existing.version, entity: existing, mutated: false };
+  }
+
+  const parsed = createProjectInputSchema.parse(op.payload);
+  if (
+    !allSpaces.some((s) => s.id === parsed.spaceId) ||
+    !hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: parsed.spaceId }, allSpaces)
+  ) {
+    throw new InkadeError("NOT_FOUND", `Space "${parsed.spaceId}" not found`);
+  }
+  assertScope(principal.scope, "write", { entityType: "project", spaceId: parsed.spaceId }, allSpaces);
+  await assertValidProjectDescriptionDoc(deps.kernel, principal, parsed.descriptionDocId);
+  await assertValidProjectGuidanceDoc(deps.kernel, principal, op.entityId, parsed.guidanceDocId);
+
+  const [slug, keyPrefix] = await Promise.all([
+    resolveUniqueProjectSlug(deps.kernel, principal, parsed.name, parsed.slug),
+    resolveUniqueProjectKeyPrefix(deps.kernel, principal, parsed.name, parsed.keyPrefix),
+  ]);
+  const created = await deps.kernel.work.createProject(wsId, { ...parsed, slug, keyPrefix }, { id: op.entityId });
+  return { status: "applied", canonicalEntityId: created.id, newVersion: created.version, entity: created, mutated: true };
+}
+
+async function handleProjectUpdate(
+  deps: SyncEntityHandlerDeps,
+  principal: Principal,
+  op: Extract<SyncWorkItemOp, { op: "object.patch"; entityType: "project" }>,
+): Promise<SyncOpHandledResult> {
+  const wsId = principal.workspaceId;
+  assertNonEmptyWritePrincipal(principal, "update project");
+  const { project: existing, allSpaces } = await loadAuthorizedProject(
+    deps.kernel,
+    principal,
+    op.entityId,
+    "write",
+  );
+  const expectedVersion = op.expectedVersion ?? op.patch.expectedVersion;
+  if (expectedVersion !== undefined && existing.version !== expectedVersion) {
+    throw new SyncRejectedError("VERSION_CONFLICT", `Project "${op.entityId}" version mismatch`);
+  }
+  const parsed = updateProjectInputSchema.parse(op.patch);
+  if (parsed.spaceId !== undefined) {
+    if (
+      !allSpaces.some((s) => s.id === parsed.spaceId) ||
+      !hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: parsed.spaceId }, allSpaces)
+    ) {
+      throw new InkadeError("NOT_FOUND", `Space "${parsed.spaceId}" not found`);
+    }
+    assertScope(principal.scope, "write", { entityType: "project", spaceId: parsed.spaceId }, allSpaces);
+  }
+  await assertValidProjectDescriptionDoc(deps.kernel, principal, parsed.descriptionDocId);
+  await assertValidProjectGuidanceDoc(deps.kernel, principal, existing.id, parsed.guidanceDocId);
+
+  const updated = await deps.kernel.work.updateProject(wsId, existing.id, parsed);
+  return { status: "applied", canonicalEntityId: updated.id, newVersion: updated.version, entity: updated, mutated: true };
+}
+
+async function handleProjectLifecycle(
+  deps: SyncEntityHandlerDeps,
+  principal: Principal,
+  op: Extract<SyncWorkItemOp, { op: "object.lifecycle"; entityType: "project" }>,
+): Promise<SyncOpHandledResult> {
+  const wsId = principal.workspaceId;
+  assertNonEmptyWritePrincipal(principal, `project.${op.transition}`);
+  const isDelete = op.transition === "delete" || op.transition === "hard_delete";
+  const scopeAction = isDelete ? "hard_delete" : "write";
+  const { project } = await loadAuthorizedProject(deps.kernel, principal, op.entityId, scopeAction);
+  if (op.expectedVersion !== undefined && project.version !== op.expectedVersion) {
+    throw new SyncRejectedError("VERSION_CONFLICT", `Project "${op.entityId}" version mismatch`);
+  }
+  if (op.transition === "archive") {
+    const updated = await deps.kernel.work.archiveProject(wsId, project.id);
+    return { status: "applied", canonicalEntityId: updated.id, newVersion: updated.version, entity: updated, mutated: true };
+  }
+  if (op.transition === "restore") {
+    const updated = await deps.kernel.work.updateProject(wsId, project.id, { archived: false });
+    return { status: "applied", canonicalEntityId: updated.id, newVersion: updated.version, entity: updated, mutated: true };
+  }
+  if (isDelete) {
+    await deps.kernel.work.deleteProject(wsId, project.id);
+    return { status: "applied", canonicalEntityId: project.id, mutated: true };
+  }
+  throw new SyncRejectedError("VALIDATION_ERROR", `Unsupported project transition "${op.transition}"`);
+}
+
+async function handleMilestoneSyncOp(
+  deps: SyncEntityHandlerDeps,
+  principal: Principal,
+  op: Extract<SyncWorkItemOp, { entityType: "project_milestone" }>,
+): Promise<SyncOpHandledResult> {
+  const wsId = principal.workspaceId;
+  assertNonEmptyWritePrincipal(principal, `${op.op}:${op.entityType}`);
+  const projectId =
+    op.op === "object.lifecycle" ? op.transitionParams?.projectId : op.payload.projectId;
+  if (!projectId) {
+    throw new InkadeError("VALIDATION_ERROR", `Project milestone op requires projectId`);
+  }
+  const { project, allSpaces } = await loadAuthorizedProject(
+    deps.kernel,
+    principal,
+    projectId,
+    "write",
+  );
+  if (!hasScopeAccess(principal.scope, "read", { entityType: "project_milestone", spaceId: project.spaceId }, allSpaces)) {
+    throw new InkadeError("NOT_FOUND", `Milestone "${op.entityId}" not found`);
+  }
+  assertScope(
+    principal.scope,
+    op.op === "object.lifecycle" ? "soft_delete" : "write",
+    { entityType: "project_milestone", spaceId: project.spaceId },
+    allSpaces,
+  );
+
+  const existing = await deps.kernel.work.getMilestoneById(wsId, op.entityId);
+  if (existing && existing.projectId !== project.id) {
+    throw new InkadeError("NOT_FOUND", `Milestone "${op.entityId}" not found`);
+  }
+  if (op.op === "object.lifecycle") {
+    if (!existing) {
+      throw new InkadeError("NOT_FOUND", `Milestone "${op.entityId}" not found`);
+    }
+    if (op.expectedVersion !== undefined && existing.version !== op.expectedVersion) {
+      throw new SyncRejectedError("VERSION_CONFLICT", `Milestone "${op.entityId}" version mismatch`);
+    }
+    await deps.kernel.work.deleteMilestone(wsId, existing.id, { projectId: project.id });
+    return { status: "applied", canonicalEntityId: existing.id, mutated: true };
+  }
+  if (existing) {
+    const updated = await deps.kernel.work.updateMilestone(
+      wsId,
+      existing.id,
+      updateMilestoneInputSchema.parse(op.payload),
+      { projectId: project.id },
+    );
+    return { status: "applied", canonicalEntityId: updated.id, newVersion: updated.version, entity: updated, mutated: true };
+  }
+  assertSyncDeterministicId(ID_PREFIXES.projectMilestone, op.entityId, "project_milestone.upsert");
+  const created = await deps.kernel.work.createMilestone(
+    wsId,
+    project.id,
+    createMilestoneInputSchema.parse({ ...op.payload, projectId: project.id }),
+    { id: op.entityId },
+  );
+  return { status: "applied", canonicalEntityId: created.id, newVersion: created.version, entity: created, mutated: true };
+}
+
+async function authorizeWorkflowStateScope(
+  deps: SyncEntityHandlerDeps,
+  principal: Principal,
+  scopeType: WorkflowScopeType,
+  scopeId: string | null | undefined,
+  allSpaces: readonly Space[],
+  action: "read" | "write" = "write",
+  notFoundMessage = "Workflow state not found",
+): Promise<void> {
+  if (action === "write") {
+    assertNonEmptyWritePrincipal(principal, "mutate workflow state");
+  }
+  if (scopeType === "workspace") {
+    if (
+      !hasScopeAccess(principal.scope, "read", { entityType: "workflow_state", spaceId: null }, allSpaces)
+    ) {
+      throw new InkadeError("NOT_FOUND", notFoundMessage);
+    }
+    if (action === "write") {
+      assertAdminPrincipal(principal, allSpaces);
+      assertScope(principal.scope, "write", { entityType: "workflow_state", spaceId: null }, allSpaces);
+    }
+    return;
+  }
+  if (scopeType === "space") {
+    if (
+      !scopeId ||
+      !allSpaces.some((s) => s.id === scopeId) ||
+      !hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: asSpaceId(scopeId) }, allSpaces)
+    ) {
+      throw new InkadeError("NOT_FOUND", notFoundMessage);
+    }
+    assertVisibleThenScope(
+      principal,
+      action,
+      { entityType: "workflow_state", spaceId: asSpaceId(scopeId) },
+      allSpaces,
+      notFoundMessage,
+    );
+    return;
+  }
+  if (!scopeId) {
+    throw new InkadeError("VALIDATION_ERROR", "project workflow state requires scopeId");
+  }
+  let projectSpaceId: Space["id"];
+  try {
+    const { project } = await loadAuthorizedProject(
+      deps.kernel,
+      principal,
+      asProjectId(scopeId),
+      action,
+      { allSpaces },
+    );
+    projectSpaceId = project.spaceId;
+  } catch (err) {
+    rethrowAsResourceNotFound(err, notFoundMessage);
+  }
+  assertVisibleThenScope(
+    principal,
+    action,
+    { entityType: "workflow_state", spaceId: projectSpaceId },
+    allSpaces,
+    notFoundMessage,
+  );
+}
+
+async function handleWorkflowStateSyncOp(
+  deps: SyncEntityHandlerDeps,
+  principal: Principal,
+  op: Extract<SyncWorkItemOp, { entityType: "workflow_state" }>,
+): Promise<SyncOpHandledResult> {
+  const wsId = principal.workspaceId;
+  const spaces = await getAllWorkspaceSpaces(deps.kernel, wsId);
+
+  if (op.op === "object.lifecycle") {
+    const parsed = deleteWorkflowStateInputSchema.parse({
+      fallbackStateId: op.transitionParams?.fallbackStateId,
+    });
+    assertNonEmptyWritePrincipal(principal, "delete workflow state");
+    const existing = await deps.kernel.work.getWorkflowStateById(wsId, op.entityId);
+    if (!existing) {
+      throw new InkadeError("NOT_FOUND", `Workflow state "${op.entityId}" not found`);
+    }
+    await authorizeWorkflowStateScope(
+      deps,
+      principal,
+      existing.scopeType,
+      existing.scopeId,
+      spaces,
+      "write",
+      `Workflow state "${op.entityId}" not found`,
+    );
+    const fallback = await deps.kernel.work.getWorkflowStateById(wsId, parsed.fallbackStateId);
+    if (!fallback) throw new InkadeError("NOT_FOUND", `Fallback workflow state "${parsed.fallbackStateId}" not found`);
+    await authorizeWorkflowStateScope(
+      deps,
+      principal,
+      fallback.scopeType,
+      fallback.scopeId,
+      spaces,
+      "read",
+      `Fallback workflow state "${parsed.fallbackStateId}" not found`,
+    );
+    await deps.kernel.work.deleteWithFallback(wsId, existing.id, fallback.id);
+    return { status: "applied", canonicalEntityId: existing.id, mutated: true };
+  }
+
+  const existing = await deps.kernel.work.getWorkflowStateById(wsId, op.entityId);
+  if (existing) {
+    await authorizeWorkflowStateScope(
+      deps,
+      principal,
+      existing.scopeType,
+      existing.scopeId,
+      spaces,
+      "write",
+      `Workflow state "${op.entityId}" not found`,
+    );
+    const updated = await deps.kernel.work.updateWorkflowState(
+      wsId,
+      existing.id,
+      updateWorkflowStateInputSchema.parse(op.payload),
+    );
+    return { status: "applied", canonicalEntityId: updated.id, entity: updated, mutated: true };
+  }
+  assertSyncDeterministicId(ID_PREFIXES.workflowState, op.entityId, "workflow_state.upsert");
+  const parsed = createWorkflowStateInputSchema.parse(op.payload);
+  await authorizeWorkflowStateScope(deps, principal, parsed.scopeType, parsed.scopeId, spaces, "write");
+  const created = await deps.kernel.work.createWorkflowState(wsId, parsed, { id: op.entityId });
+  return { status: "applied", canonicalEntityId: created.id, entity: created, mutated: true };
+}
+
+export async function handleWorkItemSyncOp(
+  deps: SyncEntityHandlerDeps,
+  principal: Principal,
+  op: SyncWorkItemOp,
+): Promise<SyncOpHandledResult> {
+  if (op.entityType === "task") {
+    return handleTaskSyncOp(deps, principal, op);
+  }
+  if (op.entityType === "project") {
+    if (op.op === "object.upsert") return handleProjectCreate(deps, principal, op);
+    if (op.op === "object.patch") return handleProjectUpdate(deps, principal, op);
+    return handleProjectLifecycle(deps, principal, op);
+  }
+  if (op.entityType === "project_milestone") {
+    return handleMilestoneSyncOp(deps, principal, op);
+  }
+  return handleWorkflowStateSyncOp(deps, principal, op);
+}

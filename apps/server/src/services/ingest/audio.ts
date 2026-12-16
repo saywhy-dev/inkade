@@ -1,0 +1,235 @@
+import {
+  containsCjk,
+  InkadeError,
+  todayLocalDateString,
+  type AudioTranscribeMode,
+  type AudioTranscribeResult,
+  type AudioTranscribeTarget,
+  type DocumentId,
+  type SpaceId,
+} from "@inkade/core";
+import { createExecutionContext, type ExecutionContext } from "../../application/execution-context.ts";
+import { normalizeAttachmentFilename } from "../../lib/internal-asset-urls.ts";
+import type { Principal } from "../../types.ts";
+import { assertScope, getAllWorkspaceSpaces } from "../scope-guard.ts";
+import {
+  buildTransparentVoiceMarkdown,
+  extractSuggestedActionItems,
+  requestWhisperTranscript,
+} from "./audio-whisper.ts";
+import { createAudioIngestCommand } from "./commands.ts";
+import {
+  MAX_AUDIO_BYTES,
+  resolveDefaultCaptureSpaceId,
+  type IngestServiceRuntimeDeps,
+  type TranscribeAudioInput,
+} from "./types.ts";
+
+async function resolveAudioTargetWriteAccess(
+  deps: IngestServiceRuntimeDeps,
+  principal: Principal,
+  target: AudioTranscribeTarget,
+  effectiveDocumentId: DocumentId | undefined,
+  requestedSpaceId: SpaceId | undefined,
+  dailyDate: string,
+): Promise<SpaceId | undefined> {
+  if (target === "daily") {
+    await deps.outlineService.assertDailyWriteAccess(principal, dailyDate);
+    return undefined;
+  }
+  if (target === "document" && effectiveDocumentId) {
+    const doc = await deps.kernel.proseTree.getDocumentById(
+      principal.workspaceId,
+      effectiveDocumentId,
+    );
+    if (!doc || doc.trashedAt !== null) {
+      throw new InkadeError("NOT_FOUND", `Document "${effectiveDocumentId}" not found`);
+    }
+    const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
+    assertScope(
+      principal.scope,
+      doc.kind === "outline" ? "append" : "write",
+      {
+        entityType: "document",
+        entitySubtype: doc.kind,
+        spaceId: doc.spaceId,
+        tags: doc.tags,
+        trustTier: doc.trustTier,
+      },
+      allSpaces,
+    );
+    return undefined;
+  }
+  return resolveDefaultCaptureSpaceId(deps, principal, requestedSpaceId);
+}
+
+export async function transcribeAudioAndSaveOp(
+  deps: IngestServiceRuntimeDeps,
+  principal: Principal,
+  input: TranscribeAudioInput,
+  ctx?: ExecutionContext,
+): Promise<AudioTranscribeResult> {
+  if (input.bytes.byteLength === 0) {
+    throw new InkadeError("VALIDATION_ERROR", "Audio payload is empty");
+  }
+  if (input.bytes.byteLength > MAX_AUDIO_BYTES) {
+    throw new InkadeError("VALIDATION_ERROR", `Audio exceeds maximum ${MAX_AUDIO_BYTES} bytes`);
+  }
+
+  const effectiveDocumentId = input.targetDocumentId ?? input.documentId;
+  const effectiveMode: AudioTranscribeMode = input.mode ?? "raw_only";
+  const target: AudioTranscribeTarget = input.target ?? (effectiveDocumentId ? "document" : "clip");
+  const dailyDate = input.dailyDate ?? todayLocalDateString();
+
+  // Authorize the write target BEFORE any outbound URL/DNS validation or Whisper request, so an
+  // out-of-scope token fails closed with 403 instead of triggering resolver lookups.
+  const captureSpaceId = await resolveAudioTargetWriteAccess(
+    deps,
+    principal,
+    target,
+    effectiveDocumentId,
+    input.spaceId,
+    dailyDate,
+  );
+
+  const resolvedLanguage =
+    input.language?.trim() ||
+    (input.languageHint === "zh" ? "zh" : input.languageHint === "en" ? "en" : undefined);
+
+  const cleanFilename = normalizeAttachmentFilename(input.filename, "voice-memo.webm");
+  const { transcript, detectedLanguage, duration, aiEnabled } = await requestWhisperTranscript({
+    deps,
+    principal,
+    cleanFilename,
+    input,
+    resolvedLanguage,
+  });
+
+  const uploadRes = await deps.attachmentService.uploadAttachment(principal, {
+    ...(effectiveDocumentId
+      ? { bindTarget: { entityType: "document", entityId: effectiveDocumentId, role: "inline" } }
+      : {}),
+    filename: cleanFilename,
+    mimeType: input.mimeType || "audio/webm",
+    bytes: input.bytes,
+  });
+  const asset = await deps.kernel.blob.createDocumentAsset(principal.workspaceId, {
+    attachmentId: uploadRes.attachment.id,
+    companionDocumentId: effectiveDocumentId ?? null,
+    assetKind: "audio",
+    pageCount: 0,
+  });
+
+  // Bounded, lock-free audio derivative persistence (metadata + transcript when available).
+  await deps.blobProcessors!.processBlob({
+    workspaceId: principal.workspaceId,
+    blobId: uploadRes.attachment.id,
+    mimeType: input.mimeType || "audio/webm",
+    bytes: input.bytes,
+    principal,
+    audioTranscript: transcript,
+    metadata: {
+      ...(typeof detectedLanguage === "string" ? { language: detectedLanguage } : {}),
+      ...(typeof duration === "number" ? { durationSec: duration } : {}),
+    },
+  });
+
+  const userNotes = (input.userNotesMarkdown ?? "").trim();
+  const isZh =
+    input.languageHint === "zh" ||
+    input.languageHint === "zh-en" ||
+    containsCjk(`${transcript} ${userNotes}`);
+  const suggestedActionItems = extractSuggestedActionItems(transcript);
+
+  let mergedNotesMarkdown: string | undefined;
+  if (effectiveMode === "merge_notes" && deps.aiRewriteService && aiEnabled) {
+    try {
+      const mergePrompt = [
+        "Merge the voice transcript into clean, structured Markdown notes.",
+        userNotes
+          ? "CRITICAL: Preserve the user's shorthand skeleton, section order, and personal phrasing intact. Only expand and enrich points with concrete details from the transcript without fabricating facts."
+          : "Organize the transcript into clear headings and bullet points strictly grounded in what was spoken.",
+        "Do NOT include the raw full transcript (it will be appended inside a collapsible block automatically).",
+        "Return ONLY the merged Markdown body.",
+        "",
+        `Voice transcript:\n${transcript}`,
+      ].join("\n");
+      const prepared = await deps.aiRewriteService.prepareRewrite(principal, {
+        ...(effectiveDocumentId ? { documentId: effectiveDocumentId } : {}),
+        action: "custom",
+        docTitle: input.title,
+        selectedText: userNotes || transcript,
+        prompt: mergePrompt,
+        targetLanguage: isZh ? "zh-CN" : "en-US",
+      });
+      let collected = "";
+      for await (const evt of deps.aiRewriteService.streamPreparedRewrite(prepared)) {
+        if (evt.type === "done") collected = evt.fullText;
+      }
+      if (collected.trim()) mergedNotesMarkdown = collected.trim();
+    } catch (err) {
+      console.warn("Voice memo AI merge failed, falling back to skeleton + transcript:", err);
+    }
+  }
+
+  const audioLinkMd = `[${cleanFilename}](${uploadRes.downloadUrl})`;
+  const formattedBody = buildTransparentVoiceMarkdown({
+    mode: effectiveMode,
+    userNotesMarkdown: userNotes,
+    transcript,
+    audioLinkMd,
+    mergedNotesMarkdown,
+    isZh,
+  });
+  const today = todayLocalDateString();
+  const nodeMarkdown = `${mergedNotesMarkdown || transcript} (${audioLinkMd})`;
+  const documentTitle =
+    input.title?.trim() ||
+    transcript.split(/[。！？.!?\r\n]/)[0]?.trim().slice(0, 80) ||
+    `Voice Note (${today})`;
+  const targetSpaceId =
+    target === "daily" || (target === "document" && effectiveDocumentId)
+      ? undefined
+      : captureSpaceId;
+
+  const output = await deps.commandPipeline.run(
+    createAudioIngestCommand(deps),
+    principal,
+    {
+      target,
+      mode: effectiveMode,
+      ...(effectiveDocumentId !== undefined ? { documentId: effectiveDocumentId } : {}),
+      dailyDate,
+      nodeMarkdown,
+      bodyMarkdown: formattedBody,
+      documentTitle,
+      documentKind: effectiveMode === "merge_notes" ? "article" : "clip",
+      ...(targetSpaceId !== undefined ? { spaceId: targetSpaceId } : {}),
+      tags: [...new Set(["voice", ...(input.tags ?? [])])],
+      userNotesPresent: userNotes.length > 0,
+      attachmentId: uploadRes.attachment.id,
+      assetId: asset.id,
+      assetCompanionDocumentId: asset.companionDocumentId,
+      language:
+        typeof detectedLanguage === "string" ? detectedLanguage : (resolvedLanguage ?? null),
+    },
+    createExecutionContext({
+      transport: ctx?.transport ?? "system",
+      commandTransport: ctx?.commandTransport ?? "system",
+      ...(ctx?.bridgeContext !== undefined ? { bridgeContext: ctx.bridgeContext } : {}),
+    }),
+  );
+
+  return {
+    text: transcript,
+    language: typeof detectedLanguage === "string" ? detectedLanguage : (resolvedLanguage ?? null),
+    durationSec: typeof duration === "number" ? duration : null,
+    attachmentId: uploadRes.attachment.id,
+    assetId: asset.id,
+    mode: effectiveMode,
+    ...(suggestedActionItems.length > 0 ? { suggestedActionItems } : {}),
+    ...(output.batchId ? { batchId: output.batchId } : {}),
+    document: output.document,
+    node: output.node,
+  };
+}

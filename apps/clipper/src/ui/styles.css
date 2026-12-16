@@ -1,0 +1,161 @@
+@import "tailwindcss";
+@import "@inkade/ui/styles.css";
+@import "@inkade/ui/control-ui.css";
+@import "@inkade/ui/control-ui/all-skins.css";
+
+@source "../../../../packages/ui/src/primitives/*.tsx";
+@source "../../../../packages/ui/src/control-ui/**/*.{ts,tsx}";
+@source "../../../../packages/ui/src/composites/**/*.{ts,tsx}";
+@source "../../../../packages/ui/src/appearance/**/*.{ts,tsx}";
+@source "../../../../packages/ui/src/lib/*.ts";
+@source "../../../../packages/editor/src/core/**/*.{ts,tsx}";
+@source "../../../../packages/editor/src/render/**/*.{ts,tsx}";
+@source "../../../../packages/editor/src/composer/**/*.{ts,tsx}";
+@source "../../../../packages/editor/src/template/**/*.{ts,tsx}";
+@source "./**/*.{ts,tsx}";
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+  }
+
+  .dark {
+    color-scheme: dark;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    margin: 0;
+    background-color: var(--background);
+  }
+
+  body {
+    color: var(--foreground);
+    font-family: "Inter", "PingFang SC", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+@layer components {
+  .popup-shell {
+    width: min(420px, 100vw);
+    max-width: 100%;
+    box-sizing: border-box;
+    min-height: 0;
+    max-height: min(590px, 100dvh);
+    overflow: hidden;
+    background-color: var(--background);
+    color: var(--foreground);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sidepanel-shell {
+    width: 100%;
+    height: 100dvh;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow: hidden;
+    background-color: var(--background);
+    color: var(--foreground);
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Desktop browser extension panels (360–420px wide) must keep crisp desktop control density
+     rather than falling back to Tailwind <640px mobile touch sizes. */
+  :is(.popup-shell, .sidepanel-shell) :where([data-control-family="button"][data-size="xs"]) {
+    block-size: 1.5rem;
+    min-block-size: 1.5rem;
+    font-size: 0.75rem;
+  }
+
+  :is(.popup-shell, .sidepanel-shell) :where([data-control-family="button"][data-size="sm"]) {
+    block-size: 1.75rem;
+    min-block-size: 1.75rem;
+    font-size: 0.78125rem;
+  }
+
+  :is(.popup-shell, .sidepanel-shell) :where([data-control-family="field"][data-size="sm"]) {
+    block-size: 1.75rem;
+    font-size: 0.78125rem;
+  }
+
+  :is(.popup-shell, .sidepanel-shell) :where([data-control-family="field"][data-size="xs"]) {
+    block-size: 1.5rem;
+    font-size: 0.75rem;
+  }
+
+  .ink-badge.ok {
+    border-color: color-mix(in srgb, var(--success) 26%, transparent);
+    background: color-mix(in srgb, var(--success) 10%, transparent);
+    color: var(--success-text);
+  }
+
+  .ink-badge.warn {
+    border-color: color-mix(in srgb, var(--destructive) 28%, transparent);
+    background: color-mix(in srgb, var(--destructive) 10%, transparent);
+    color: var(--destructive-text);
+  }
+
+  .ink-badge.amber {
+    border-color: color-mix(in srgb, var(--warning) 28%, transparent);
+    background: color-mix(in srgb, var(--warning) 12%, transparent);
+    color: var(--warning-text);
+  }
+
+  .ink-quote-preview {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    border-radius: var(--radius-md);
+    corner-shape: var(--corner-shape, superellipse(1.5));
+    border: 1px solid color-mix(in srgb, var(--border) 78%, transparent);
+    padding: 7px 10px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--foreground);
+    background: color-mix(in srgb, var(--muted) 75%, transparent);
+    max-height: 76px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ink-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    border-radius: var(--radius-control);
+    corner-shape: var(--corner-shape, superellipse(1.5));
+    border: 1px solid var(--border-overlay);
+    background: var(--card);
+    padding: 8px 10px;
+    font-size: 12px;
+    line-height: 1.4;
+    box-shadow: var(--shadow-control);
+  }
+
+  .ink-status.success {
+    border-color: color-mix(in srgb, var(--success) 32%, transparent);
+    background: color-mix(in srgb, var(--success) 10%, var(--card));
+    color: var(--success-text);
+  }
+
+  .ink-status.error {
+    border-color: color-mix(in srgb, var(--destructive) 34%, transparent);
+    background: color-mix(in srgb, var(--destructive) 10%, var(--card));
+    color: var(--destructive-text);
+  }
+
+  .ink-search-snippet mark {
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--warning) 24%, transparent);
+    color: inherit;
+    padding: 0 2px;
+  }
+}

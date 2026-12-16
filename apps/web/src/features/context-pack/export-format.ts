@@ -1,0 +1,77 @@
+import type { ContextPackAdhocPromptPreset } from "@inkade/core";
+import type { InkadeTranslationSchema, useInkadeTranslation } from "@inkade/i18n";
+
+export type ContextPackTranslateFn = ReturnType<typeof useInkadeTranslation>["t"];
+
+/** Leaf (string-valued) keys only: `connect.tabs` / `connect.trustTiers` are nested objects. */
+type LeafKeys<T> = { [K in keyof T]-?: T[K] extends string ? K : never }[keyof T];
+
+/** Any `connect.*` leaf translate key: the ContextPack export copy lives in the Connect AI catalog. */
+export type ConnectTranslateKey = `connect.${LeafKeys<InkadeTranslationSchema["connect"]>}`;
+
+type PromptPresetWithPrompt = Exclude<ContextPackAdhocPromptPreset, "none">;
+
+export interface ContextPackPromptTemplate {
+  readonly id: ContextPackAdhocPromptPreset;
+  readonly labelKey: ConnectTranslateKey;
+  readonly promptKey: ConnectTranslateKey | null;
+}
+
+/**
+ * Closed-book prompt templates shipped with every export. They are prepended to the rendered
+ * markdown so an external AI (Claude / ChatGPT / Cursor) answers without asking follow-ups.
+ */
+export const CONTEXT_PACK_PROMPT_TEMPLATES: readonly ContextPackPromptTemplate[] = [
+  { id: "none", labelKey: "connect.packExportTemplateNone", promptKey: null },
+  { id: "compare_matrix", labelKey: "connect.packExportTemplateCompareMatrix", promptKey: "connect.packExportPromptCompareMatrix" },
+  { id: "consensus_gaps", labelKey: "connect.packExportTemplateConsensusGaps", promptKey: "connect.packExportPromptConsensusGaps" },
+  { id: "deep_synthesis", labelKey: "connect.packExportTemplateDeepSynthesis", promptKey: "connect.packExportPromptDeepSynthesis" },
+  { id: "action_plan", labelKey: "connect.packExportTemplateActionPlan", promptKey: "connect.packExportPromptActionPlan" },
+];
+
+const PROMPT_KEY_BY_PRESET: Readonly<Record<PromptPresetWithPrompt, ConnectTranslateKey>> = {
+  action_plan: "connect.packExportPromptActionPlan",
+  compare_matrix: "connect.packExportPromptCompareMatrix",
+  consensus_gaps: "connect.packExportPromptConsensusGaps",
+  deep_synthesis: "connect.packExportPromptDeepSynthesis",
+};
+
+/** Returns the closed-book prompt for a preset, or `""` for the pure-context (`none`) option. */
+export function resolveContextPackPrompt(
+  preset: ContextPackAdhocPromptPreset,
+  t: ContextPackTranslateFn,
+): string {
+  if (preset === "none") return "";
+  return t(PROMPT_KEY_BY_PRESET[preset]).trim();
+}
+
+/**
+ * Prepends the selected prompt template to the server-rendered context markdown. A `none` preset
+ * returns the rendered markdown untouched so "pure context" never gains hidden instructions.
+ */
+export function composeContextPackExportMarkdown({
+  markdown,
+  preset,
+  t,
+}: {
+  readonly markdown: string;
+  readonly preset: ContextPackAdhocPromptPreset;
+  readonly t: ContextPackTranslateFn;
+}): string {
+  const body = markdown.trim();
+  if (!body) return "";
+  const prompt = resolveContextPackPrompt(preset, t);
+  if (!prompt) return `${body}\n`;
+  return `${prompt}\n\n---\n\n${body}\n`;
+}
+
+/** Filesystem-safe `.md` name derived from the scope title (keeps CJK, collapses punctuation). */
+export function buildContextPackExportFilename(title: string): string {
+  const slug = title
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}_-]+/gu, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+  return `${slug ? `context-pack-${slug}` : "context-pack"}.md`;
+}

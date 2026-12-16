@@ -1,0 +1,134 @@
+@import "tw-animate-css";
+@import "./tokens-base.css";
+@import "./tokens-surfaces.css";
+@import "./tokens-ade.css";
+@import "./prose.css";
+@import "./shiki.css";
+@import "./fullcalendar.css";
+
+@custom-variant dark (&:is(.dark *):not([data-fixed-light], [data-fixed-light] *, [data-skin="windows-98"], [data-skin="windows-98"] *));
+
+/* L1 Layout Geometry & Layering Contract (framework-owned; skins MUST NOT declare --inkade-*) */
+:root {
+  --inkade-header-h: 2.75rem;
+  --inkade-subheader-h: 2.5rem;
+  --inkade-pane-header-h: var(--inkade-subheader-h);
+  --inkade-tabstrip-h: 2rem;
+  --inkade-mobile-nav-h: 3rem;
+  --inkade-pad-pane: 0.625rem;
+  --inkade-pad-row-x: 0.625rem;
+  --inkade-pad-row-y: 0.5rem;
+  --inkade-pad-block: 0.875rem;
+  --inkade-measure-narrow: 42rem;
+  --inkade-measure-default: 48rem;
+  --inkade-measure-wide: 60rem;
+  --inkade-board-lane-min: 18rem;
+  /* L1 micro-typography density ladder: reading (16px / 1.75) vs scheduling (14px / 12px / 11px). */
+  --inkade-text-reading-size: 1rem;
+  --inkade-text-reading-leading: 1.75;
+  --inkade-text-schedule-title-size: 0.875rem;
+  --inkade-text-schedule-title-leading: 1.4;
+  --inkade-text-schedule-meta-size: 0.75rem;
+  --inkade-text-schedule-meta-leading: 1.45;
+  --inkade-text-schedule-numeric-size: 0.6875rem;
+  --inkade-text-schedule-numeric-leading: 1.4;
+  /* Touch hit-box growth budget: containers may expand a `[data-touch-expand]` control by at most
+     half of their own inter-control gap, so adjacent invisible hit boxes touch but never overlap. */
+  --inkade-touch-expand-inline-pad: 0px;
+  --inkade-touch-expand-block-pad: 0px;
+  --z-raised: 10;
+  --z-sticky: 20;
+  --z-rail: 25;
+  --z-nav: 30;
+  --z-float-bar: 35;
+  --z-graph-legend: 38;
+  --z-overlay: 70;
+  --z-modal: calc(var(--z-overlay) + 1);
+  --z-popup: 80;
+  --z-toast: 90;
+  --z-tooltip: 95;
+}
+
+/* L1 hairline dividers — sole source of truth in tokens.css; re-resolved at [data-skin] so each skin's --border applies cleanly */
+:root,
+:where([data-skin]) {
+  --inkade-divider: color-mix(in oklab, var(--border) 60%, transparent);
+  --inkade-divider-strong: var(--border);
+}
+
+:root {
+  --inkade-pane-divider: var(--inkade-divider);
+}
+
+/* Reduced-motion enforcement (both OS media query and explicit html[data-motion="reduced-pulse"] toggle) */
+@layer base {
+  @media (prefers-reduced-motion: reduce) {
+    *:not([data-motion-essential="pulse"]),
+    *:not([data-motion-essential="pulse"])::before,
+    *:not([data-motion-essential="pulse"])::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+
+    [data-motion-essential="pulse"],
+    .inkade-ade-pulse {
+      animation: inkade-essential-pulse 2.6s ease-in-out infinite !important;
+      transition-duration: 0.01ms !important;
+      filter: none !important;
+    }
+
+    .animate-skeleton,
+    [data-slot="hold-confirm-button"][data-almost-ready="true"],
+    [data-slot="thinking-indicator-dot"],
+    .inkade-caret-blink,
+    .inkade-shimmer-text {
+      animation: none !important;
+    }
+
+    .inkade-shimmer-text {
+      color: var(--foreground);
+    }
+
+    .inkade-stream-tail {
+      filter: none;
+      -webkit-mask-image: none;
+      mask-image: none;
+    }
+  }
+
+  html[data-motion="reduced-pulse"] *:not([data-motion-essential="pulse"]),
+  html[data-motion="reduced-pulse"] *:not([data-motion-essential="pulse"])::before,
+  html[data-motion="reduced-pulse"] *:not([data-motion-essential="pulse"])::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  html[data-motion="reduced-pulse"] [data-motion-essential="pulse"],
+  html[data-motion="reduced-pulse"] .inkade-ade-pulse {
+    animation: inkade-essential-pulse 2.6s ease-in-out infinite !important;
+    transition-duration: 0.01ms !important;
+    filter: none !important;
+  }
+
+  html[data-motion="reduced-pulse"] .animate-skeleton,
+  html[data-motion="reduced-pulse"] [data-slot="hold-confirm-button"][data-almost-ready="true"],
+  html[data-motion="reduced-pulse"] [data-slot="thinking-indicator-dot"],
+  html[data-motion="reduced-pulse"] .inkade-caret-blink,
+  html[data-motion="reduced-pulse"] .inkade-shimmer-text {
+    animation: none !important;
+  }
+
+  html[data-motion="reduced-pulse"] .inkade-shimmer-text {
+    color: var(--foreground);
+  }
+
+  html[data-motion="reduced-pulse"] .inkade-stream-tail {
+    filter: none;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}

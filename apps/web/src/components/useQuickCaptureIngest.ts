@@ -1,0 +1,383 @@
+import { asSpaceId, type Space } from "@inkade/core";
+import type { RichMarkdownComposerHandle } from "@inkade/editor/composer";
+import {
+  useInkadeClient,
+  useInkadeDocuments,
+  useInkadeProjects,
+  useInkadeTemplates,
+  useLocalFirstCreateDocument,
+} from "@inkade/sdk/react";
+import { useRouterState } from "@tanstack/react-router";
+import type React from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type DrawerCaptureSubmission,
+  extractUrlHostname,
+  lookupCaptureUrlTitle,
+  resolveDefaultInboxSpaceId,
+} from "../features/capture/quick-capture-core.ts";
+import { useAppNavigation } from "../features/shell/navigation.ts";
+import { resolveDefaultWritableSpaceId } from "../features/shell/new-doc-draft.ts";
+import { extractDetectedUrl } from "../features/shell/super-command-parser.ts";
+import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
+import { isImeEvent } from "../lib/shortcuts.ts";
+import { useQuickCaptureMutations } from "./useQuickCaptureMutations.ts";
+import {
+  CAPTURE_TARGET_BY_MODE,
+  type CaptureUiState,
+  INITIAL_CAPTURE_UI,
+  type QuickCaptureContextValue,
+  type QuickCaptureFormValues,
+  type QuickCaptureMode,
+  type QuickCapturePrefill,
+  type QuickCaptureTemplateOption,
+  resolveRoutePresetMode,
+  resolveRouteTargetDailyDate,
+} from "./quick-capture/quick-capture-types.ts";
+import { useQuickCaptureAttachments } from "./quick-capture/use-quick-capture-attachments.ts";
+import { useQuickCaptureCommit } from "./quick-capture/use-quick-capture-commit.ts";
+import { useQuickCaptureFormState } from "./quick-capture/use-quick-capture-form-state.ts";
+
+export interface UseQuickCaptureIngestParams {
+  readonly open: boolean;
+  readonly spaces: readonly Space[];
+  readonly prefill: QuickCapturePrefill | null;
+  readonly expanded: boolean;
+  readonly onToggleExpanded: () => void;
+  readonly createMore: boolean;
+  readonly onToggleCreateMore: (next: boolean) => void;
+  readonly onClose: () => void;
+}
+
+const BOUNDED_COMPOSER_DOCS_LIMIT = 30;
+
+function assembleQuickCaptureContext(params: {
+  readonly client: ReturnType<typeof useInkadeClient>;
+  readonly formState: ReturnType<typeof useQuickCaptureFormState>;
+  readonly ui: CaptureUiState;
+  readonly setUi: React.Dispatch<React.SetStateAction<CaptureUiState>>;
+  readonly activeSpaces: readonly Space[];
+  readonly activeProjects: ReturnType<typeof useInkadeProjects>["data"] extends infer T ? NonNullable<T> : never;
+  readonly defaultInboxSpaceId: NonNullable<ReturnType<typeof resolveDefaultInboxSpaceId>>;
+  readonly defaultWritableSpaceId: ReturnType<typeof resolveDefaultWritableSpaceId>;
+  readonly composerDocs: NonNullable<ReturnType<typeof useInkadeDocuments>["data"]>;
+  readonly composerTemplates: readonly QuickCaptureTemplateOption[];
+  readonly discardDraft: () => void;
+  readonly expanded: boolean;
+  readonly onToggleExpanded: () => void;
+  readonly createMore: boolean;
+  readonly onToggleCreateMore: (next: boolean) => void;
+  readonly attachments: ReturnType<typeof useQuickCaptureAttachments>;
+  readonly mutations: ReturnType<typeof useQuickCaptureMutations>;
+  readonly commit: ReturnType<typeof useQuickCaptureCommit>;
+  readonly selectMode: (mode: QuickCaptureMode) => void;
+  readonly confirmModeSwitch: () => void;
+  readonly cancelModeSwitch: () => void;
+  readonly targetDailyDate: string;
+  readonly pendingModeSwitch: {
+    readonly nextMode: QuickCaptureMode;
+    readonly reason: "attachments" | "fields";
+  } | null;
+  readonly handleFormKeyDown: (event: React.KeyboardEvent<HTMLFormElement>) => void;
+  readonly titleInputRef: React.RefObject<HTMLInputElement | null>;
+  readonly composerRef: React.RefObject<RichMarkdownComposerHandle | null>;
+  readonly attachInputRef: React.RefObject<HTMLInputElement | null>;
+}): QuickCaptureContextValue {
+  const { formState, ui, setUi, attachments, mutations, commit } = params;
+  const values: QuickCaptureFormValues = formState.watchedValues;
+  const detectedUrl = extractDetectedUrl(values.sourceUrl, values.text);
+  const hasDraftContent = Boolean(
+    values.title.trim() || values.text.trim() || values.sourceUrl.trim() || values.tagsText.trim() || attachments.items.length > 0,
+  );
+
+  return {
+    draft: {
+      form: formState.form,
+      mode: values.mode,
+      target: CAPTURE_TARGET_BY_MODE[values.mode],
+      spaceId: values.spaceId,
+      projectId: values.projectId,
+      title: values.title,
+      text: values.text,
+      sourceUrl: values.sourceUrl,
+      tagsText: values.tagsText,
+      captureAsTodo: values.captureAsTodo,
+      markForAde: values.markForAde,
+      priority: values.priority,
+      scheduledDate: values.scheduledDate,
+      scheduledSlot: values.scheduledSlot,
+      docKind: values.docKind,
+      templateId: values.templateId,
+      activeSpaces: params.activeSpaces,
+      activeProjects: params.activeProjects,
+      defaultInboxSpaceId: params.defaultInboxSpaceId,
+      defaultWritableSpaceId: params.defaultWritableSpaceId,
+      composerDocs: params.composerDocs,
+      composerTemplates: params.composerTemplates,
+      showUrlField: ui.showUrlField,
+      showTagsField: ui.showTagsField,
+      ingestSpaceId: ui.ingestSpaceId,
+      ingestedResult: ui.ingestedResult,
+      detectedUrl,
+      detectedDomain: extractUrlHostname(detectedUrl),
+      hasDraftContent,
+      isDraggingFiles: ui.isDraggingFiles,
+      targetDailyDate: params.targetDailyDate,
+      pendingModeSwitch: params.pendingModeSwitch,
+      taskDismissedTokenIds: ui.taskDismissedTokenIds,
+      expanded: params.expanded,
+      createMore: params.createMore,
+      createdFeedback: commit.createdFeedback,
+      submitPending: mutations.submitPending || commit.taskPending,
+      ingestUrlPending: mutations.ingestUrlMutation.isPending,
+      transcribingAudio: mutations.transcribeAudioMutation.isPending,
+    },
+    attachments: {
+      items: attachments.items,
+      uploading: attachments.uploading,
+      singlePdfCandidate: attachments.singlePdfCandidate,
+      importingPdf: attachments.importingPdf,
+      pendingBindRecovery: attachments.pendingBindRecovery,
+      rebindingAttachments: attachments.rebindingAttachments,
+    },
+    actions: {
+      setShowUrlField: (val) => setUi((p) => ({ ...p, showUrlField: typeof val === "function" ? val(p.showUrlField) : val })),
+      setShowTagsField: (val) => setUi((p) => ({ ...p, showTagsField: typeof val === "function" ? val(p.showTagsField) : val })),
+      setIngestSpaceId: (ingestSpaceId) => setUi((p) => ({ ...p, ingestSpaceId })),
+      setIngestedResult: (ingestedResult) => setUi((p) => ({ ...p, ingestedResult })),
+      setIsDraggingFiles: (isDraggingFiles) => setUi((p) => ({ ...p, isDraggingFiles })),
+      setTaskTokenDismissed: (tokenId, dismissed) =>
+        setUi((p) => ({
+          ...p,
+          taskDismissedTokenIds: dismissed
+            ? p.taskDismissedTokenIds.includes(tokenId)
+              ? p.taskDismissedTokenIds
+              : [...p.taskDismissedTokenIds, tokenId]
+            : p.taskDismissedTokenIds.filter((entry) => entry !== tokenId),
+        })),
+      selectMode: params.selectMode,
+      confirmModeSwitch: params.confirmModeSwitch,
+      cancelModeSwitch: params.cancelModeSwitch,
+      toggleExpanded: params.onToggleExpanded,
+      toggleCreateMore: params.onToggleCreateMore,
+      applyTemplate: commit.applyTemplate,
+      uploadFiles: attachments.uploadFiles,
+      removeAttachment: attachments.removeAttachment,
+      insertAttachmentInline: attachments.insertAttachmentInline,
+      importSinglePdfAsStudy: attachments.importSinglePdfAsStudy,
+      retryAttachmentBind: attachments.retryAttachmentBind,
+      clearAttachments: attachments.clearAttachments,
+      discardDraft: params.discardDraft,
+      handleComposerUploadFile: attachments.handleComposerUploadFile,
+      handleComposerIngestUrl: async (url) => {
+        const res = await mutations.ingestUrlMutation.mutateAsync(url);
+        return { title: res.document.title, docId: res.document.id };
+      },
+      handleComposerFetchUrlTitle: (url) => lookupCaptureUrlTitle(params.client, url),
+      onIngestUrl: (url) => mutations.ingestUrlMutation.mutate(url),
+      onTranscribeAudio: (file) => mutations.transcribeAudioMutation.mutate({ file, target: values.mode === "daily" ? "daily" : "clip" }),
+      handleCreateIntent: commit.handleCreateIntent,
+      handleCaptureSubmit: commit.handleCaptureSubmit,
+      handleExpandToFullDraft: commit.handleExpandToFullDraft,
+      resetAfterCreate: commit.resetAfterCreate,
+      consumeExpandInFlight: commit.consumeExpandInFlight,
+      handleFormKeyDown: params.handleFormKeyDown,
+      titleInputRef: params.titleInputRef,
+      composerRef: params.composerRef,
+      attachInputRef: params.attachInputRef,
+    },
+  };
+}
+
+function useComposerCatalogs(open: boolean, spaces: readonly Space[], prefill: QuickCapturePrefill | null) {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const routePresetMode = useMemo(() => resolveRoutePresetMode(pathname), [pathname]);
+  const targetDailyDate = useMemo(() => resolveRouteTargetDailyDate(pathname), [pathname]);
+  const docsQuery = useInkadeDocuments({ limit: BOUNDED_COMPOSER_DOCS_LIMIT }, { enabled: open });
+  const projectsQuery = useInkadeProjects({}, { enabled: open });
+  const templatesQuery = useInkadeTemplates(undefined, { enabled: open });
+  const activeSpaces = useMemo(() => spaces.filter((s) => s.archivedAt === null), [spaces]);
+  const activeProjects = useMemo(
+    () => (projectsQuery.data ?? []).filter((p) => p.archivedAt === null),
+    [projectsQuery.data],
+  );
+  const composerDocs = useMemo(() => (docsQuery.data ?? []).filter((doc) => doc.trashedAt === null), [docsQuery.data]);
+  const defaultInboxSpaceId = useMemo(() => resolveDefaultInboxSpaceId(activeSpaces) ?? asSpaceId("spc_inbox"), [activeSpaces]);
+  const defaultWritableSpaceId = useMemo(() => resolveDefaultWritableSpaceId(activeSpaces, null, prefill?.spaceId), [activeSpaces, prefill?.spaceId]);
+  const composerTemplates = useMemo<QuickCaptureTemplateOption[]>(
+    () => (templatesQuery.data ?? []).map((tpl) => ({ id: tpl.id, name: tpl.name, description: tpl.description, contentMarkdown: tpl.contentMarkdown })),
+    [templatesQuery.data],
+  );
+  return { routePresetMode, targetDailyDate, activeSpaces, activeProjects, composerDocs, defaultInboxSpaceId, defaultWritableSpaceId, composerTemplates };
+}
+
+/**
+ * Composition root for the unified creation composer. Projects state into the 3-slice
+ * `QuickCaptureContextValue` (`draft`, `attachments`, `actions`) while keeping workspace
+ * document querying bounded (`limit: 30`) so opening QuickCapture stays instant at scale.
+ */
+export function useQuickCaptureIngest({
+  open,
+  spaces,
+  prefill,
+  expanded,
+  onToggleExpanded,
+  createMore,
+  onToggleCreateMore,
+  onClose,
+}: UseQuickCaptureIngestParams): QuickCaptureContextValue {
+  const client = useInkadeClient();
+  const navigation = useAppNavigation();
+  const localFirstCreateDoc = useLocalFirstCreateDocument();
+  const openDispatchAdeDialog = useWorkspaceShellStore((s) => s.openDispatchAdeDialog);
+  const catalogs = useComposerCatalogs(open, spaces, prefill);
+
+  const [ui, setUi] = useState(INITIAL_CAPTURE_UI);
+  const [pendingModeSwitch, setPendingModeSwitch] = useState<{
+    readonly nextMode: QuickCaptureMode;
+    readonly reason: "attachments" | "fields";
+  } | null>(null);
+  const attachInputRef = useRef<HTMLInputElement | null>(null);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const composerRef = useRef<RichMarkdownComposerHandle | null>(null);
+  const expandInFlightRef = useRef(false);
+  const prefillHydrateCleanupRef = useRef<(() => void) | null>(null);
+
+  const formState = useQuickCaptureFormState({
+    open,
+    prefill,
+    defaultInboxSpaceId: catalogs.defaultInboxSpaceId,
+    defaultWritableSpaceId: catalogs.defaultWritableSpaceId,
+    setUi,
+    routePresetMode: catalogs.routePresetMode,
+    onPrefillHydrate: () => prefillHydrateCleanupRef.current?.(),
+  });
+  const { form, getValues, setValue } = formState;
+
+  const insertMarkdownAtCursor = useCallback((snippet: string) => {
+    if (composerRef.current) {
+      composerRef.current.insertText(snippet);
+      setValue("text", composerRef.current.flushMarkdown(), { shouldDirty: true, shouldValidate: true });
+      return;
+    }
+    const prev = getValues("text");
+    setValue("text", prev ? `${prev}\n${snippet}` : snippet, { shouldDirty: true, shouldValidate: true });
+  }, [getValues, setValue]);
+
+  const attachments = useQuickCaptureAttachments({
+    getValues, insertMarkdownAtCursor, defaultInboxSpaceId: catalogs.defaultInboxSpaceId,
+    defaultWritableSpaceId: catalogs.defaultWritableSpaceId, expandInFlightRef, navigation, onClose,
+  });
+
+  const { clearAttachments } = attachments;
+  const discardDraft = useCallback(() => {
+    formState.discardDraft();
+    composerRef.current?.setContent("");
+    clearAttachments();
+    setPendingModeSwitch(null);
+  }, [clearAttachments, composerRef, formState]);
+  useLayoutEffect(() => {
+    prefillHydrateCleanupRef.current = () => {
+      clearAttachments();
+      setPendingModeSwitch(null);
+    };
+  }, [clearAttachments]);
+
+  useEffect(() => {
+    if (!open) setPendingModeSwitch(null);
+  }, [open]);
+
+  const toSubmission = useCallback((liveMarkdown?: string): DrawerCaptureSubmission => {
+    const values = getValues();
+    const resolvedMarkdown = liveMarkdown ?? composerRef.current?.flushMarkdown() ?? values.text;
+    return {
+      target: CAPTURE_TARGET_BY_MODE[values.mode], spaceId: values.spaceId, title: values.title,
+      text: resolvedMarkdown.trim() ? resolvedMarkdown : values.text, sourceUrl: values.sourceUrl,
+      tagsText: values.tagsText, captureAsTodo: values.captureAsTodo, markForAde: values.markForAde,
+    };
+  }, [getValues]);
+
+  const mutations = useQuickCaptureMutations({
+    defaultInboxSpaceId: catalogs.defaultInboxSpaceId, defaultWritableSpaceId: catalogs.defaultWritableSpaceId,
+    spaces: catalogs.activeSpaces,
+    targetDailyDate: catalogs.targetDailyDate,
+    navigation,
+    ingestSpaceId: ui.ingestSpaceId, getValues: () => toSubmission(),
+    getReadyAttachments: attachments.getReadyAttachments,
+    bindAttachments: attachments.bindReadyAttachments,
+    clearAttachments: attachments.clearAttachments,
+    hasPendingAttachmentRecovery: () => attachments.pendingBindRecovery !== null,
+    onIngested: (res) => setUi((prev) => ({ ...prev, ingestedResult: res })), onAudioTranscribed: insertMarkdownAtCursor, onClose,
+  });
+
+  const resetUiAfterCreate = useCallback(() => {
+    setPendingModeSwitch(null);
+    setUi((prev) => ({ ...prev, ingestedResult: null, showUrlField: false, taskDismissedTokenIds: [] }));
+  }, []);
+
+  const commit = useQuickCaptureCommit({
+    form, getValues, setValue, composerRef, titleInputRef, composerTemplates: catalogs.composerTemplates,
+    spaces: catalogs.activeSpaces, activeProjects: catalogs.activeProjects,
+    targetDailyDate: catalogs.targetDailyDate, isOffline: mutations.isOffline,
+    defaultInboxSpaceId: catalogs.defaultInboxSpaceId, defaultWritableSpaceId: catalogs.defaultWritableSpaceId,
+    localFirstCreateDoc, navigation, openDispatchAdeDialog, expandInFlightRef, onResetUiAfterCreate: resetUiAfterCreate,
+    onClose, getReadyAttachments: attachments.getReadyAttachments, bindReadyAttachments: attachments.bindReadyAttachments,
+    hasPendingAttachmentRecovery: () => attachments.pendingBindRecovery !== null,
+    clearAttachments: attachments.clearAttachments, attachmentsUploading: attachments.uploading,
+    importingPdf: attachments.importingPdf, submitPending: mutations.submitPending, submitCapture: mutations.submitCapture, toSubmission,
+    getDismissedTaskTokenIds: () => ui.taskDismissedTokenIds,
+  });
+
+  const selectMode = useCallback(
+    (nextMode: QuickCaptureMode) => {
+      const current = getValues();
+      if (current.mode === nextMode) {
+        setPendingModeSwitch(null);
+        return;
+      }
+      if (attachments.items.length > 0 && nextMode === "daily") {
+        setPendingModeSwitch({ nextMode, reason: "attachments" });
+        return;
+      }
+      const hasTaskOnlyFields =
+        current.mode === "task" &&
+        nextMode !== "task" &&
+        Boolean(current.projectId.trim() || current.scheduledDate.trim() || current.priority !== "none");
+      if (hasTaskOnlyFields) {
+        setPendingModeSwitch({ nextMode, reason: "fields" });
+        return;
+      }
+      setPendingModeSwitch(null);
+      form.setValue("mode", nextMode, { shouldDirty: true });
+    },
+    [attachments.items.length, form, getValues],
+  );
+  const confirmModeSwitch = useCallback(() => {
+    if (!pendingModeSwitch) return;
+    form.setValue("mode", pendingModeSwitch.nextMode, { shouldDirty: true });
+    setPendingModeSwitch(null);
+  }, [form, pendingModeSwitch]);
+  const cancelModeSwitch = useCallback(() => {
+    setPendingModeSwitch(null);
+  }, []);
+  const handleFormKeyDown = useCallback((event: React.KeyboardEvent<HTMLFormElement>) => {
+    if (!isImeEvent(event.nativeEvent) && (event.metaKey || event.ctrlKey) && event.key === "Enter") {
+      event.preventDefault();
+      void commit.handleCreateIntent("create");
+    }
+  }, [commit]);
+
+  return useMemo<QuickCaptureContextValue>(
+    () =>
+      assembleQuickCaptureContext({
+        client, formState, ui, setUi, ...catalogs, expanded, onToggleExpanded, createMore, onToggleCreateMore,
+        attachments, mutations, commit, selectMode, confirmModeSwitch, cancelModeSwitch, discardDraft,
+        targetDailyDate: catalogs.targetDailyDate, pendingModeSwitch,
+        handleFormKeyDown, titleInputRef, composerRef, attachInputRef,
+      }),
+    [attachments, cancelModeSwitch, catalogs, client, commit, confirmModeSwitch, createMore, discardDraft, expanded, formState, handleFormKeyDown, mutations, onToggleCreateMore, onToggleExpanded, pendingModeSwitch, selectMode, ui],
+  );
+}
+
+export type { QuickCapturePrefill };
+export { useQuickCaptureFormState } from "./quick-capture/use-quick-capture-form-state.ts";

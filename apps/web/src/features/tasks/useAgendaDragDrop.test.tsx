@@ -1,0 +1,229 @@
+import "../../test-utils/bootstrap-dom.ts";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import type {
+  EventDropInfo,
+  EventReceiveInfo,
+  EventResizeDoneInfo,
+} from "@fullcalendar/react";
+import { asTaskId, type TaskRecord } from "@inkade/core";
+import { act } from "react";
+import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
+import { makeTestTask } from "../../test-utils/factories.ts";
+import { renderWithApp } from "../../test-utils/render-with-app.tsx";
+import type { TaskSchedulePatch } from "./schedule-presets.ts";
+import { useAgendaDragDrop } from "./useAgendaDragDrop.ts";
+
+const TASK_ID = asTaskId("tsk_agenda_task");
+
+function makeAgendaTask(): TaskRecord {
+  return makeTestTask({
+    id: TASK_ID,
+    title: "Agenda task",
+    durationMin: 30,
+  });
+}
+
+function makeEvent(task: TaskRecord) {
+  return {
+    id: task.id,
+    start: new Date(2026, 0, 2, 9, 0, 0),
+    end: new Date(2026, 0, 2, 9, 30, 0),
+    allDay: false,
+    extendedProps: { kind: "task", task },
+    remove: mock(),
+  };
+}
+
+function makeDropInfo(task: TaskRecord): {
+  readonly info: EventDropInfo;
+  readonly revert: ReturnType<typeof mock>;
+  readonly event: ReturnType<typeof makeEvent>;
+} {
+  const event = makeEvent(task);
+  const revert = mock();
+  return {
+    info: {
+      event,
+      revert,
+      delta: { days: 1 },
+      draggedEl: document.createElement("div"),
+      jsEvent: new MouseEvent("drop"),
+      oldEvent: event,
+      view: { calendar: null },
+    } as unknown as EventDropInfo,
+    revert,
+    event,
+  };
+}
+
+function makeReceiveInfo(task: TaskRecord): {
+  readonly info: EventReceiveInfo;
+  readonly event: ReturnType<typeof makeEvent>;
+} {
+  const event = makeEvent(task);
+  const draggedEl = document.createElement("div");
+  draggedEl.setAttribute("data-fc-task-id", task.id);
+  return {
+    info: {
+      event,
+      draggedEl,
+      revert: mock(),
+      view: { calendar: null },
+      jsEvent: new Event("drop"),
+    } as unknown as EventReceiveInfo,
+    event,
+  };
+}
+
+function makeResizeInfo(task: TaskRecord): {
+  readonly info: EventResizeDoneInfo;
+  readonly revert: ReturnType<typeof mock>;
+} {
+  const event = makeEvent(task);
+  const revert = mock();
+  return {
+    info: {
+      event,
+      revert,
+      endDelta: null,
+      startDelta: null,
+      jsEvent: new Event("mouseup"),
+      view: { calendar: null },
+    } as unknown as EventResizeDoneInfo,
+    revert,
+  };
+}
+
+interface Deferred<T> {
+  readonly promise: Promise<T>;
+  readonly resolve: (value: T) => void;
+  readonly reject: (error: unknown) => void;
+}
+
+function createDeferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+type AgendaHandles = ReturnType<typeof useAgendaDragDrop>;
+
+describe("useAgendaDragDrop V2 rollback wiring", () => {
+  let harness: WebDomHarness;
+
+  beforeEach(() => {
+    harness = installWebDomHarness();
+  });
+
+  afterEach(() => {
+    harness.cleanup();
+  });
+
+  async function renderAgenda(
+    onUpdateSchedule: (task: TaskRecord, patch: TaskSchedulePatch) => void | Promise<void>,
+  ): Promise<{ readonly handles: AgendaHandles; readonly unmount: () => Promise<void> }> {
+    const task = makeAgendaTask();
+    const handle: { current: AgendaHandles | null } = { current: null };
+    function Probe(): null {
+      handle.current = useAgendaDragDrop({
+        anytimeRef: { current: null },
+        readonly: false,
+        tasksById: new Map([[TASK_ID, task]]),
+        onApplySchedule: ({ task: changed, patch }) => onUpdateSchedule(changed, patch),
+      });
+      return null;
+    }
+    const rendered = await renderWithApp(<Probe />);
+    expect(handle.current).not.toBeNull();
+    return { handles: handle.current!, unmount: () => rendered.unmount() };
+  }
+
+  test("a rejected reschedule reverts the dropped event", async () => {
+    const deferred = createDeferred<void>();
+    const { handles, unmount } = await renderAgenda(() => deferred.promise);
+    const { info, revert } = makeDropInfo(makeAgendaTask());
+
+    await act(async () => {
+      handles.handleEventDrop(info);
+      await Promise.resolve();
+    });
+    expect(revert).not.toHaveBeenCalled();
+
+    await act(async () => {
+      deferred.reject(new Error("reschedule failed"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(revert).toHaveBeenCalledTimes(1);
+
+    await unmount();
+  });
+
+  test("a successful reschedule keeps the dropped event in place", async () => {
+    const deferred = createDeferred<void>();
+    const patches: TaskSchedulePatch[] = [];
+    const { handles, unmount } = await renderAgenda((_task, patch) => {
+      patches.push(patch);
+      return deferred.promise;
+    });
+    const { info, revert } = makeDropInfo(makeAgendaTask());
+
+    await act(async () => {
+      handles.handleEventDrop(info);
+      await Promise.resolve();
+      deferred.resolve(undefined);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(patches).toHaveLength(1);
+    expect(patches[0]?.scheduledDate).toBe("2026-01-02");
+    expect(revert).not.toHaveBeenCalled();
+
+    await unmount();
+  });
+
+  test("a rejected resize reverts the resized event", async () => {
+    const { handles, unmount } = await renderAgenda(() => Promise.reject(new Error("nope")));
+    const { info, revert } = makeResizeInfo(makeAgendaTask());
+
+    await act(async () => {
+      handles.handleEventResize(info);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(revert).toHaveBeenCalledTimes(1);
+    await unmount();
+  });
+
+  test("handleEventReceive retires the FullCalendar mirror immediately and keeps the real block", async () => {
+    const deferred = createDeferred<void>();
+    const patches: TaskSchedulePatch[] = [];
+    const { handles, unmount } = await renderAgenda((_task, patch) => {
+      patches.push(patch);
+      return deferred.promise;
+    });
+    const { info, event } = makeReceiveInfo(makeAgendaTask());
+
+    await act(async () => {
+      handles.handleEventReceive(info);
+      await Promise.resolve();
+    });
+    // The optimistic mirror is only a preview; the projected pill takes over on the next render.
+    expect(event.remove).toHaveBeenCalledTimes(1);
+    expect(patches).toHaveLength(1);
+    expect(patches[0]?.scheduledDate).toBe("2026-01-02");
+
+    await act(async () => {
+      deferred.resolve(undefined);
+      await Promise.resolve();
+    });
+    expect(event.remove).toHaveBeenCalledTimes(1);
+    await unmount();
+  });
+});

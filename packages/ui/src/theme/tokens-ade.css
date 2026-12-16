@@ -1,0 +1,34 @@
+/* ADE thread semantic status tokens */
+:root {
+  --ade-queued: var(--color-neutral-500);
+  --ade-running: var(--color-blue-500);
+  --ade-waiting: var(--color-amber-500);
+  --ade-completed: var(--color-emerald-500);
+  --ade-failed: var(--color-red-500);
+  --ade-archived: var(--color-neutral-400);
+}
+
+.dark {
+  --ade-queued: var(--color-neutral-400);
+  --ade-running: var(--color-blue-400);
+  --ade-waiting: var(--color-amber-400);
+  --ade-completed: var(--color-emerald-400);
+  --ade-failed: var(--color-red-400);
+  --ade-archived: var(--color-neutral-500);
+}
+
+@keyframes inkade-ade-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+}
+
+.inkade-ade-pulse {
+  animation: inkade-ade-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}

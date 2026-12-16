@@ -1,0 +1,141 @@
+import React from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { triggerSelectionHaptic } from "../../lib/haptics.ts";
+import { useAppStore } from "../../store/app-store.ts";
+import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import {
+  resolveChipColors,
+  resolveChipDotStyle,
+  type MobileChipTone,
+} from "./native-primitive-helpers.ts";
+
+export type { MobileChipTone };
+
+export interface MobileChipProps {
+  readonly label: string;
+  readonly selected?: boolean | undefined;
+  readonly onPress?: (() => void) | undefined;
+  readonly icon?: React.ReactNode | undefined;
+  readonly dotColor?: string | undefined;
+  readonly count?: number | undefined;
+  readonly tone?: MobileChipTone | undefined;
+  readonly disabled?: boolean | undefined;
+  readonly accessibilityLabel?: string | undefined;
+  readonly testID?: string | undefined;
+}
+
+export function MobileChip({
+  label,
+  selected = false,
+  onPress,
+  icon,
+  dotColor,
+  count,
+  tone = "default",
+  disabled = false,
+  accessibilityLabel,
+  testID,
+}: MobileChipProps): React.ReactElement {
+  const { theme } = useMobileTheme();
+  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+  const colors = resolveChipColors(theme, selected, tone);
+  const dotStyle = dotColor ? resolveChipDotStyle(dotColor, colors, selected) : null;
+  const interactive = Boolean(onPress) && !disabled;
+
+  const handlePress = () => {
+    if (!interactive || !onPress) return;
+    void triggerSelectionHaptic(hapticsEnabled);
+    onPress();
+  };
+
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole={onPress ? "button" : undefined}
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ selected, disabled }}
+      disabled={!interactive}
+      hitSlop={6}
+      onPress={onPress ? handlePress : undefined}
+      style={({ pressed }) => [
+        styles.chip,
+        {
+          backgroundColor: colors.backgroundColor,
+          borderColor: colors.borderColor,
+          borderWidth: colors.borderColor !== "transparent" ? StyleSheet.hairlineWidth : 0,
+          borderRadius: theme.radii.pill,
+          opacity: disabled ? 0.45 : 1,
+          transform: [
+            { scale: pressed && interactive && !theme.effectiveReducedMotion ? 0.97 : 1 },
+          ],
+        },
+      ]}
+    >
+      {dotStyle ? (
+        <View
+          style={[
+            styles.dot,
+            {
+              backgroundColor: dotStyle.backgroundColor,
+              borderColor: dotStyle.borderColor,
+              borderWidth: dotStyle.borderWidth,
+            },
+          ]}
+        />
+      ) : null}
+      {icon}
+      <Text
+        numberOfLines={1}
+        maxFontSizeMultiplier={1.25}
+        style={[
+          styles.label,
+          {
+            color: colors.textColor,
+            fontWeight: selected ? "600" : "500",
+          },
+        ]}
+      >
+        {label}
+      </Text>
+      {count !== undefined ? (
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.2}
+          style={[
+            styles.count,
+            { color: selected ? colors.textColor : theme.colors.mutedForeground },
+          ]}
+        >
+          {String(count)}
+        </Text>
+      ) : null}
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 33,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    gap: 6,
+  },
+  dot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  label: {
+    fontSize: 13.5,
+    lineHeight: 18,
+  },
+  count: {
+    fontSize: 13,
+    lineHeight: 17,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+});

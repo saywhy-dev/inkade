@@ -1,0 +1,199 @@
+import { basename } from "node:path";
+import {
+  ASSET_KINDS,
+  ENTITY_ATTACHMENT_ROLES,
+  type AssetKind,
+  type AttachmentId,
+  type DocumentId,
+  type EntityAttachmentRole,
+  type OpenEntityType,
+} from "@inkade/core";
+import type { ImportCommitContext } from "./context.ts";
+import { prepareInlineBlobRefs } from "../../inline-blob-refs.ts";
+import type {
+  AttachmentDownload,
+  ImportedDocument,
+  ParsedImportDocCandidate,
+} from "../types.ts";
+
+/**
+ * Uploads every attachment of the bundle before documents are written, so Obsidian `![[img]]`
+ * embeds and DOCX media can bind to a real download URL in the first pass. Returned ids feed the
+ * batch rollback ledger.
+ */
+export async function uploadImportedAttachments(
+  ctx: ImportCommitContext,
+  writtenStorageKeys: string[] = [],
+): Promise<{
+  readonly attachmentIds: readonly AttachmentId[];
+}> {
+  const attachmentIds: AttachmentId[] = [];
+  for (const att of ctx.bundle.attachments) {
+    const uploaded = await ctx.deps.attachmentService.uploadAttachment(ctx.principal, {
+      filename: att.filename,
+      mimeType: att.mimeType,
+      bytes: att.bytes,
+    });
+    writtenStorageKeys.push(uploaded.attachment.storageKey);
+    attachmentIds.push(uploaded.attachment.id);
+    const entry: AttachmentDownload = {
+      url: uploaded.downloadUrl,
+      filename: uploaded.attachment.filename,
+    };
+    ctx.attachmentDownloadByKey.set(att.sourcePath.toLowerCase(), entry);
+    ctx.attachmentDownloadByKey.set(basename(att.sourcePath).toLowerCase(), entry);
+    ctx.attachmentDownloadByKey.set(att.filename.toLowerCase(), entry);
+    if (att.sourceAttachmentId) {
+      ctx.attachmentIdBySourceId.set(att.sourceAttachmentId, uploaded.attachment.id);
+    }
+  }
+  // Lock-free authorization of freshly uploaded blobs before any binding pass runs.
+  const prepared = await prepareInlineBlobRefs(
+    ctx.deps.kernel,
+    ctx.principal,
+    [],
+    ctx.allSpaces,
+    attachmentIds,
+  );
+  for (const id of prepared.authorizedBlobIds) ctx.authorizedAttachmentIds.add(id);
+  return { attachmentIds };
+}
+
+function isAttachmentRole(value: unknown): value is EntityAttachmentRole {
+  return typeof value === "string" && (ENTITY_ATTACHMENT_ROLES as readonly string[]).includes(value);
+}
+
+function isAssetKind(value: unknown): value is AssetKind {
+  return typeof value === "string" && (ASSET_KINDS as readonly string[]).includes(value);
+}
+
+/**
+ * Re-creates `object_blobs` from the export inventory. Documents are matched by their
+ * ZIP-relative source path (stable across imports), never by the original document id.
+ */
+export async function restoreImportedAttachmentBindings(
+  ctx: ImportCommitContext,
+  importedDocMap: ReadonlyMap<DocumentId, ImportedDocument>,
+): Promise<number> {
+  const manifest = ctx.bundle.attachmentManifest;
+  if (!manifest) return 0;
+  const docBySourcePath = new Map<string, ImportedDocument>();
+  for (const imported of importedDocMap.values()) {
+    docBySourcePath.set(imported.candidate.sourcePath, imported);
+  }
+
+  const assetMetadataByKey = new Map(
+    (ctx.bundle.documentAssetMetadata ?? []).map((entry) => [
+      `${entry.attachmentId}\u0000${entry.documentPath}`,
+      entry,
+    ]),
+  );
+  let restored = 0;
+  const seen = new Set<string>();
+  for (const item of manifest.attachments) {
+    const newAttachmentId = ctx.attachmentIdBySourceId.get(item.attachmentId);
+    if (!newAttachmentId || !ctx.authorizedAttachmentIds.has(newAttachmentId)) continue;
+    for (const binding of item.bindings) {
+      // Only first-class bindings become object_blobs; a Markdown reference is restored
+      // through the rewritten relative link, not by inventing a binding that never existed.
+      if (binding.source !== "entity_attachment" && binding.source !== "document_asset") {
+        continue;
+      }
+      const imported = docBySourcePath.get(binding.documentPath);
+      if (!imported) continue;
+
+      if (binding.source === "entity_attachment") {
+        const role = isAttachmentRole(binding.role) ? binding.role : "inline";
+        let entityType: OpenEntityType = "document";
+        let entityId: string = imported.doc.id;
+        if (binding.entityType === "outline_node" || binding.nodeId) {
+          const mappedNodeId = binding.nodeId
+            ? ctx.outlineNodeIdBySourceId.get(binding.nodeId)
+            : undefined;
+          if (!mappedNodeId) continue;
+          entityType = "outline_node";
+          entityId = mappedNodeId;
+        }
+        const key = `${entityType}:${entityId}\u0000${newAttachmentId}\u0000${role}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        await ctx.deps.kernel.blob.bindEntityAttachment(ctx.principal.workspaceId, {
+          spaceId: imported.doc.spaceId,
+          entityType,
+          entityId,
+          attachmentId: newAttachmentId,
+          role,
+        });
+      } else {
+        const assetKind: AssetKind = isAssetKind(binding.assetKind)
+          ? binding.assetKind
+          : item.mimeType.startsWith("audio/")
+            ? "audio"
+            : "pdf";
+        const key = `document_asset:${imported.doc.id}\u0000${newAttachmentId}\u0000${assetKind}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const metadata = assetMetadataByKey.get(
+          `${item.attachmentId}\u0000${binding.documentPath}`,
+        );
+        await ctx.deps.kernel.blob.createDocumentAsset(ctx.principal.workspaceId, {
+          attachmentId: newAttachmentId,
+          companionDocumentId: imported.doc.id,
+          assetKind,
+          ...(metadata
+            ? {
+                pageCount: metadata.pageCount,
+                annotations: metadata.annotations,
+                extractedPages: metadata.extractedPages,
+              }
+            : {}),
+        });
+      }
+      restored += 1;
+    }
+  }
+  return restored;
+}
+
+/** Replaces DOCX `docx-media://` placeholders with the uploaded attachment download URLs. */
+export function rewriteDocxMediaReferences(
+  markdown: string,
+  candidate: ParsedImportDocCandidate,
+  attachmentDownloadByKey: ReadonlyMap<string, AttachmentDownload>,
+): string {
+  if (!candidate.docxMediaRewrites || candidate.docxMediaRewrites.length === 0) {
+    return markdown;
+  }
+  let next = markdown;
+  for (const rewrite of candidate.docxMediaRewrites) {
+    const uploaded = attachmentDownloadByKey.get(rewrite.attachmentKey.toLowerCase());
+    if (!uploaded) continue;
+    next = next.replaceAll(rewrite.placeholderUrl, uploaded.url);
+  }
+  return next;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Binds relative Markdown media links from an exported workspace ZIP to newly uploaded attachments. */
+export function rewriteRelativeAttachmentReferences(
+  markdown: string,
+  candidate: ParsedImportDocCandidate,
+  attachmentDownloadByKey: ReadonlyMap<string, AttachmentDownload>,
+): string {
+  const targets = candidate.relativeAttachmentRefs ?? [];
+  if (targets.length === 0) return markdown;
+  let next = markdown;
+  for (const target of targets) {
+    const uploaded =
+      attachmentDownloadByKey.get(target.toLowerCase()) ??
+      attachmentDownloadByKey.get(target.split("/").pop()?.toLowerCase() ?? "");
+    if (!uploaded) continue;
+    // Look only at the destination; a following title attribute stays byte-for-byte intact.
+    const linkTarget = new RegExp(`\\]\\(${escapeRegExp(target)}(?=\\s|\\))`, "g");
+    next = next.replace(linkTarget, () => `](${uploaded.url}`);
+  }
+  return next;
+}

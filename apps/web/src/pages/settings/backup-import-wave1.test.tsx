@@ -1,0 +1,132 @@
+import "../../test-utils/bootstrap-dom.ts";
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+  asAuditBatchId,
+  asDocumentId,
+  asSpaceId,
+  type ImportPreviewItem,
+  type ImportPreviewResult,
+} from "@inkade/core";
+import { act } from "react";
+import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
+import { renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
+import {
+  BackupImportPreviewPanel,
+  BackupImportResultPanel,
+} from "./BackupImportPreviewPanel.tsx";
+import type { ImportCommitResult } from "@inkade/core";
+
+function makeItem(index: number): ImportPreviewItem {
+  return {
+    sourcePath: `/notes/${index}.md`,
+    title: `Note ${index}`,
+    kind: "article",
+    targetSpaceName: "Research",
+    action: "create",
+    wikilinksCount: 0,
+    attachmentCount: 0,
+    tags: [],
+    schemaFieldsCount: 0,
+  };
+}
+
+function makePreview(count: number): ImportPreviewResult {
+  return {
+    format: "obsidian",
+    targetSpaceId: asSpaceId("spc_research"),
+    conflictPolicy: "rename",
+    totalFiles: count,
+    documentsToCreate: count,
+    documentsToUpdate: 0,
+    documentsSkipped: 0,
+    spacesToCreate: 0,
+    schemaFieldsToAdd: 0,
+    attachmentsToImport: 0,
+    wikilinksToRebind: 0,
+    warnings: [],
+    items: Array.from({ length: count }, (_, index) => makeItem(index)),
+  };
+}
+
+function makeCommit(count: number): ImportCommitResult {
+  return {
+    batchId: asAuditBatchId("bat_import_test"),
+    format: "obsidian",
+    createdDocumentIds: Array.from({ length: count }, (_, index) =>
+      asDocumentId(`doc_import_${index}`),
+    ),
+    updatedDocumentIds: [],
+    skippedCount: 0,
+    createdSpaceIds: [],
+    attachmentIds: [],
+    schemaUpdatedSpaceIds: [],
+    wikilinksReboundCount: 0,
+    warnings: [],
+  };
+}
+
+async function clickButtonWithText(container: HTMLElement, text: string): Promise<void> {
+  const button = Array.from(container.querySelectorAll("button")).find((candidate) =>
+    candidate.textContent?.includes(text),
+  );
+  expect(button).not.toBeNull();
+  await act(async () => {
+    button!.click();
+    await Promise.resolve();
+  });
+}
+
+describe("Backup import Wave 1A fixes", () => {
+  let harness: WebDomHarness | null = null;
+  let rendered: RenderedAppHandle | null = null;
+
+  afterEach(async () => {
+    await rendered?.unmount();
+    rendered = null;
+    harness?.cleanup();
+    harness = null;
+  });
+
+  test("preview truncation is visible and can be expanded", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    rendered = await renderWithApp(
+      <BackupImportPreviewPanel
+        commitLoading={false}
+        onBack={() => undefined}
+        onCommit={() => undefined}
+        previewResult={makePreview(82)}
+      />,
+    );
+
+    expect(rendered.container.textContent).toContain("Showing the first 80 of 82 preview entries.");
+    expect(rendered.container.querySelectorAll("tbody tr")).toHaveLength(80);
+
+    await clickButtonWithText(rendered.container, "Expand all");
+    expect(rendered.container.querySelectorAll("tbody tr")).toHaveLength(82);
+    expect(rendered.container.textContent).toContain("Collapse");
+  });
+
+  test("rollback requires an explicit confirmation before calling the mutation", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    let rollbacks = 0;
+    rendered = await renderWithApp(
+      <BackupImportResultPanel
+        commitResult={makeCommit(3)}
+        onReset={() => undefined}
+        onRollback={() => {
+          rollbacks += 1;
+        }}
+        rollbackLoading={false}
+        rolledBack={false}
+      />,
+    );
+
+    await clickButtonWithText(document.body, "Rollback Entire Batch");
+    expect(rollbacks).toBe(0);
+    expect(document.body.textContent).toContain("Roll back this import batch?");
+    expect(document.body.textContent).toContain("3 documents");
+
+    await clickButtonWithText(document.body, "Roll back batch");
+    expect(rollbacks).toBe(1);
+  });
+});

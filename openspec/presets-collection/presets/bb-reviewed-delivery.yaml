@@ -1,0 +1,82 @@
+schema: spec-driven
+
+context: |
+  Follow zero-trust planning, negative-boundary testing, and strict author/reviewer separation:
+  - Verify referenced files, symbols, and sibling patterns against live source (file:line) before locking specs or tasks.
+  - Favor deep, clean implementations over speculative abstractions or throwaway compatibility shims.
+  - The coding worker never self-certifies final delivery; an independent fresh-context reviewer must audit the real diff before heavy milestone gates and archiving.
+  - Keep git commits strictly local; never run `git push`, publish, or force-push unless the user explicitly asks.
+
+rules:
+  proposal:
+    - "State explicit in-scope goals, non-goals (cut list), and forbidden touch zones so later waves cannot drift silently."
+    - "Separate bug fixes, pure deletions/refactors, and new features cleanly instead of mixing unrelated risk tracks into one wave."
+  specs:
+    - "Every write, query, or wire-boundary requirement must include at least one negative/boundary scenario (partial update omitting optional fields, unauthorized/cross-scope actor, raw/stringified query or payload coercion, rollback or crash recovery)."
+    - "Specify externally observable behavior and invariants rather than internal helper names."
+  design:
+    - "Cite verified file:line pointers for touched modules and explicitly name existing sibling exemplar files for shared patterns (auth/scope guards, trust-tier rules, transaction vs lock-free prepare boundaries, serialization) so implementation waves copy proven patterns instead of reinventing them."
+    - "Keep decisions concise and falsifiable; reject shallow pass-through wrappers or net complexity regressions."
+  tasks:
+    - "Partition work into single-writer waves with clear exclusive file scopes; never run concurrent writers against the same shared domain or working tree."
+    - "Keep per-wave verification lightweight (targeted tests, typecheck, changed-file lint); place expensive repo-wide milestone gates (full coverage/mutation/E2E/artifacts) strictly after independent diff review and remediation."
+
+operations:
+  apply:
+    guidance:
+      - "Route coding waves to low-cost BB Pi single-writer worker threads (provider=pi, model=magpie/group/deepseek-v4.1-flash-free, reasoning=max) with parentNotifications=auto; wait reactively in idle and never poll with wait/sleep/schedule or invoke native invoke_subagent for coding."
+      - "Every coding wave brief must specify: (1) exclusive allowed file scope, (2) concrete sibling exemplar file:line references to follow verbatim, and (3) 3 to 5 mandatory negative boundary test cases (omitted-field partial updates, cross-scope/privilege denial, raw wire coercion, lifecycle roundtrips)."
+      - "Run lightweight targeted checks per wave (touched tests, typecheck, changed-file lint). Defer expensive full-repo mutation/coverage/E2E suites until after the change.apply.completed independent diff review and its remediation wave finish."
+      - "Anti-Goodhart rule: coding workers must not weaken assertions or ratchets, skip tests, or assign minKillRatePct: 0 or unrelated test suites to core rewritten files just to make checks exit 0."
+      - "Premise circuit breaker: after 2 consecutive failed fix attempts under the same root-cause hypothesis, stop patching and falsify the premise against live source and logs."
+  archive:
+    guidance:
+      - "Do not archive until every Must fix (P0/P1) finding from the change.apply.completed independent diff review is fixed with regression tests and final milestone gates pass fresh on the final post-fix tree."
+      - "Create a clean local git commit after archiving; never run git push unless explicitly instructed by the user."
+
+lifecycle:
+  actions:
+    preflight-plan-grounding:
+      title: Zero-trust plan grounding before coding
+      description: Verify referenced files, sibling exemplars, and worktree isolation before dispatching the first coding wave.
+      instructions: |
+        Before editing any implementation file:
+        1. Verify every key file path, function signature, and sibling exemplar referenced in design.md and tasks.md against the live working tree (file:line). Surface and reconcile stale assumptions before dispatching Wave 1.
+        2. Confirm branch/worktree alignment and verify no conflicting worker is concurrently editing the same checkout.
+        3. Extract the 2-3 sibling exemplar files (auth/scope pushdown, trust-tier handling, lock-free prepare vs short tx commit, query/DTO parsing) that every coding wave brief must cite explicitly.
+
+    independent-diff-review:
+      title: Independent read-only strong-model diff review
+      description: Spawn a fresh-context strong-model reviewer to audit the full git diff and callers before running heavy milestone gates or archiving.
+      instructions: |
+        BEFORE running expensive repo-wide milestone gates (full mutation, full coverage, full E2E) or archiving:
+        1. Spawn ONE fresh, read-only BB review child thread (provider=antigravity-pro, model=gemini-4-hydrogen, reasoning=xhigh, parentNotifications=auto) so review is completely free of coordinator anchoring bias and does not bloat coordinator context.
+        2. Instruct the reviewer to follow ponytail-review and ce-code-review (report-only, zero code edits): read the actual git diff AND grep every modified function's callers, tracing real data flow across modules.
+        3. Require explicit checks across 5 high-yield defect classes:
+           (a) Silent data loss or dropped references on partial updates when optional fields are omitted;
+           (b) Authorization, scope pushdown, cross-boundary moves, or trust-tier forgery/escalation;
+           (c) HTTP/RPC query or payload coercion bugs and silently ignored schema parameters;
+           (d) Broken cross-module roundtrips or lifecycle seams (export<->import, trash<->restore, lock-free prepare vs write-lock commit);
+           (e) Anti-Goodhart gate gaming (weakened assertions, skipped tests, or minKillRatePct: 0 / mismatched test pairings on core rewritten files).
+        4. Collect the numbered Must fix / Should fix findings (each with exact file:line, concrete repro case, and minimal fix). If any Must fix (P0/P1) finding exists, dispatch ONE focused Pi remediation wave to fix every confirmed finding and add targeted regression tests; if P0s were touched, run a quick diff-only verification on the remediation patch.
+        5. Run any simplification/dedup pass strictly before the final milestone gates, never after.
+
+    final-milestone-verify:
+      title: Final post-fix verification and milestone gate pass
+      description: Run openspec-verify-change and full repository milestone gates once on the final post-remediation code state before archiving.
+      instructions: |
+        Before running `openspec archive`:
+        1. Confirm `independent-diff-review` completed and every Must fix finding is resolved with regression tests.
+        2. Run `openspec-verify-change` and the repository's full milestone gates (static checks, uncached lint, typecheck, tests, coverage, mutation, E2E, and build artifact checks as applicable) strictly AFTER the final code or cleanup edit so no stale artifact or unverified patch slips into the commit.
+        3. Once all required gates exit 0 fresh, archive the change and create a clean local git commit (never `git push`).
+
+  triggers:
+    - on: change.apply.before
+      action: preflight-plan-grounding
+      mode: auto
+    - on: change.apply.completed
+      action: independent-diff-review
+      mode: auto
+    - on: change.archive.before
+      action: final-milestone-verify
+      mode: auto
