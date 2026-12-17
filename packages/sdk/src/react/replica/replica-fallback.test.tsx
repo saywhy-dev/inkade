@@ -206,6 +206,10 @@ afterEach(async () => {
   }
   while (activeClients.length > 0) activeClients.pop()?.clear();
   if (activeDom) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     activeDom.window.close();
     activeDom = null;
   }

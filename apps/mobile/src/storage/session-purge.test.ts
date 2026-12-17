@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   MOBILE_KV_KEYS,
   MOBILE_KV_PREFIXES,
@@ -14,12 +14,16 @@ import { purgeMobileUserKvData } from "./session-purge.ts";
 
 const RECENT_SEARCHES_KEY = "inkade:mobile:recent-searches";
 
+function resetSessionPurgeTestKv(): void {
+  purgeMobileUserKvData();
+  removeKvKey(MOBILE_KV_KEYS.locale);
+  removeKvKey(MOBILE_KV_KEYS.haptics);
+  removeKvKey(MOBILE_KV_KEYS.readerToolbarPinned);
+}
+
 describe("@inkade/mobile session purge", () => {
-  beforeEach(() => {
-    purgeMobileUserKvData();
-    removeKvKey(MOBILE_KV_KEYS.locale);
-    removeKvKey(MOBILE_KV_KEYS.haptics);
-  });
+  beforeEach(resetSessionPurgeTestKv);
+  afterEach(resetSessionPurgeTestKv);
 
   test("registers the recent searches KV key and wipes it on session purge", () => {
     expect(MOBILE_KV_KEYS.recentSearches).toBe(RECENT_SEARCHES_KEY);

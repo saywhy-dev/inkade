@@ -814,6 +814,29 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
     minKillRatePct: 85,
     sampleLimit: 40,
   },
+  // Isomorphic Web x Mobile Perf W1-W4: every new/modified protected source with executable AST
+  // mutants is registered with its honest measured kill floor (ratchet only tightens from here).
+  { file: "apps/server/src/routes/v1/bootstrap.ts", tests: ["apps/server/src/routes/v1/session-boot.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/sidecar-runtime.test.ts", "apps/server/src/server.test.ts"], minKillRatePct: 30, sampleLimit: 20 },
+  { file: "packages/sdk/src/controllers/sync-runtime-coordinator.ts", tests: ["packages/sdk/src/controllers/sync-runtime-coordinator.test.ts"], minKillRatePct: 45, sampleLimit: 20 },
+  { file: "packages/sdk/src/react/replica/replica-fallback.ts", tests: ["packages/sdk/src/react/replica/replica-fallback.test.tsx", "packages/sdk/src/react/react.test.ts", "packages/sdk/src/react/sync-provider.test.tsx"], minKillRatePct: 50, sampleLimit: 20 },
+  { file: "packages/sync-engine/src/sqlite/tx.ts", tests: ["packages/sync-engine/src/sqlite/tx.test.ts", "packages/sync-engine/src/sqlite/sqlite-adapter.test.ts"], minKillRatePct: 35, sampleLimit: 20 },
+  { file: "packages/sdk/src/react/replica/synced-entity-registry.ts", tests: ["packages/sdk/src/react/replica/replica-hydrate.test.ts", "packages/sdk/src/react/replica/replica-hydrate-delta.test.ts", "packages/sdk/src/react/replica/replica-hydrate-invalidations.test.ts", "packages/sdk/src/react/replica/replica-fallback.test.tsx"], minKillRatePct: 25, sampleLimit: 20 },
+  { file: "packages/sdk/src/react/replica/replica-hydrate-active-collections.ts", tests: ["packages/sdk/src/react/replica/replica-hydrate.test.ts", "packages/sdk/src/react/replica/replica-hydrate-delta.test.ts", "packages/sdk/src/react/replica/perf-budget-regressions.test.tsx"], minKillRatePct: 45, sampleLimit: 20 },
+  { file: "packages/sdk/src/react/queries/unified-search-executors.ts", tests: ["packages/sdk/src/react/queries/unified-search.test.tsx"], minKillRatePct: 35, sampleLimit: 20 },
+  { file: "packages/sdk/src/resources/bootstrap.ts", tests: ["packages/sdk/src/resources/workspaces-and-transport.test.ts"], minKillRatePct: 80, sampleLimit: 8 },
+  { file: "packages/sdk/src/react/preferences-sync.ts", tests: ["packages/sdk/src/react/react.test.ts", "packages/sdk/src/react/sync-provider.test.tsx"], minKillRatePct: 0, sampleLimit: 8 },
+  { file: "packages/sdk/src/react/replica/replica-document-readers.ts", tests: ["packages/sdk/src/react/replica/replica-readers.test.ts", "packages/sdk/src/react/replica/replica-hydrate.test.ts"], minKillRatePct: 30, sampleLimit: 8 },
+  { file: "packages/sdk/src/react/replica/replica-hydrate-lists.ts", tests: ["packages/sdk/src/react/replica/replica-hydrate.test.ts", "packages/sdk/src/react/replica/replica-hydrate-delta.test.ts"], minKillRatePct: 85, sampleLimit: 8 },
+  { file: "packages/sdk/src/react/replica/replica-inbox-feed-sync.ts", tests: ["packages/sdk/src/react/replica/replica-hydrate.test.ts", "packages/sdk/src/react/replica/replica-hydrate-delta.test.ts"], minKillRatePct: 10, sampleLimit: 8 },
+  { file: "packages/sdk/src/react/queries/documents.ts", tests: ["packages/sdk/src/react/replica/replica-fallback.test.tsx", "packages/sdk/src/react/shared-hooks.test.tsx"], minKillRatePct: 20, sampleLimit: 8 },
+  { file: "packages/sdk/src/react/queries/infinite-documents.ts", tests: ["packages/sdk/src/react/replica/replica-fallback.test.tsx", "packages/sdk/src/react/shared-hooks.test.tsx"], minKillRatePct: 10, sampleLimit: 8 },
+  { file: "packages/sdk/src/react/queries/infinite-tasks.ts", tests: ["packages/sdk/src/react/replica/replica-fallback.test.tsx", "packages/sdk/src/react/shared-hooks.test.tsx"], minKillRatePct: 20, sampleLimit: 8 },
+  { file: "packages/sdk/src/react/queries/outline-tasks.ts", tests: ["packages/sdk/src/react/replica/replica-fallback.test.tsx", "packages/sdk/src/react/shared-hooks.test.tsx"], minKillRatePct: 0, sampleLimit: 8 },
+  { file: "packages/sdk/src/react/queries/projects.ts", tests: ["packages/sdk/src/react/replica/replica-fallback.test.tsx", "packages/sdk/src/react/shared-hooks.test.tsx"], minKillRatePct: 0, sampleLimit: 8 },
+  { file: "packages/sdk/src/react/queries/query-helpers.ts", tests: ["packages/sdk/src/react/replica/replica-fallback.test.tsx", "packages/sdk/src/react/shared-hooks.test.tsx"], minKillRatePct: 20, sampleLimit: 8 },
+  { file: "packages/sdk/src/react/queries/tasks.ts", tests: ["packages/sdk/src/react/replica/replica-fallback.test.tsx", "packages/sdk/src/react/shared-hooks.test.tsx"], minKillRatePct: 0, sampleLimit: 8 },
+  { file: "packages/sdk/src/react/queries/workflows.ts", tests: ["packages/sdk/src/react/replica/replica-fallback.test.tsx", "packages/sdk/src/react/shared-hooks.test.tsx"], minKillRatePct: 0, sampleLimit: 8 },
+  { file: "packages/sdk/src/react/queries/workspace.ts", tests: ["packages/sdk/src/react/replica/replica-fallback.test.tsx", "packages/sdk/src/react/shared-hooks.test.tsx"], minKillRatePct: 0, sampleLimit: 8 },
 ];
 
 /**

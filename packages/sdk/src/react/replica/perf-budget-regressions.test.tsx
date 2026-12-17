@@ -161,6 +161,10 @@ afterEach(async () => {
   while (activeClients.length > 0) activeClients.pop()?.clear();
   while (activeDbs.length > 0) activeDbs.pop()?.close();
   if (activeDom) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     activeDom.window.close();
     activeDom = null;
   }
