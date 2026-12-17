@@ -4,7 +4,7 @@ import type { MobileTabKey } from "./tab-fab-visibility.ts";
 
 export const TAB_ICON_SIZE = 22;
 export const CAPTURE_BUTTON_SIZE = 56;
-export const FADE_ABOVE_DOCK_HEIGHT = 18;
+export const FADE_ABOVE_DOCK_HEIGHT = 28;
 
 export interface FloatingCapsuleTabBarProps {
   readonly activeTab: MobileTabKey;

@@ -3,14 +3,9 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { useOptionalSyncEngine, useSyncConflicts } from "@inkade/sdk/react";
 import { CheckCircleIcon } from "@solar-icons/react-native/linear/check-circle";
 import * as Linking from "expo-linking";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
 import { StyleSheet, View } from "react-native";
-import {
-  ConfirmActionSheet,
-  MobileBottomSheet,
-  MobileEmptyState,
-  useSerialSheetTransition,
-} from "../../components/native/index.ts";
+import { ConfirmActionSheet, MobileEmptyState } from "../../components/native/index.ts";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic } from "../../lib/haptics.ts";
 import { useOptionalMobileObjectReplicaController } from "../../providers/MobileSdkSyncProvider.tsx";
@@ -19,21 +14,11 @@ import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { ConflictDiffCard } from "./ConflictDiffCard.tsx";
 import { buildConflictDiffViewModel, buildConflictWebDocUrl } from "./settings-helpers.ts";
 
-export interface ConflictResolutionSheetProps {
-  readonly visible: boolean;
-  readonly onClose: () => void;
-}
-
 /**
- * Interactive Sync Conflict Resolution Sheet listing conflicted outbox records with
- * local vs remote excerpts, token-level diff highlights, and 1-tap resolution actions.
- * Outline vs article conflicts escalate to the Web main canvas with differentiated,
- * honest copy instead of promising a local merge or duplicate this device cannot do.
+ * Interactive Sync Conflict Resolution content listing conflicted outbox records with
+ * local vs remote excerpts, token-level diff highlights, and confirmed resolution actions.
  */
-export function ConflictResolutionSheet({
-  visible,
-  onClose,
-}: ConflictResolutionSheetProps): React.ReactElement {
+export function ConflictResolutionContent(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
@@ -51,18 +36,6 @@ export function ConflictResolutionSheet({
     readonly mutationId: string;
     readonly strategy: "keep_local" | "use_remote";
   } | null>(null);
-  let desiredSheet: "list" | "confirm" | null = null;
-  if (visible) {
-    desiredSheet = pendingResolution !== null ? "confirm" : "list";
-  }
-  const activeSheet = useSerialSheetTransition(desiredSheet);
-
-  useEffect(() => {
-    if (!visible) {
-      setPendingResolution(null);
-      setResolveError(null);
-    }
-  }, [visible]);
 
   const handleResolve = async (
     mutationId: string,
@@ -124,54 +97,40 @@ export function ConflictResolutionSheet({
 
   return (
     <>
-      <MobileBottomSheet
-        visible={activeSheet === "list"}
-        onClose={() => {
-          if (resolvingId !== null) return;
-          setResolveError(null);
-          setPendingResolution(null);
-          onClose();
-        }}
-        detent="tall"
-        testID="settings-conflicts-sheet"
-        title={t("mobile.settings.conflicts")}
-        subtitle={t("sync.conflictDrawerTitle")}
-      >
-        <View style={styles.body}>
-          {isLoading && conflicts.length === 0 ? <MobileEmptyState variant="loading" compact /> : null}
+      <View testID="settings-conflicts-content" style={styles.body}>
+        {isLoading && conflicts.length === 0 ? <MobileEmptyState variant="loading" compact /> : null}
 
-          {!isLoading && conflicts.length === 0 ? (
-            <MobileEmptyState
-              compact
-              icon={<CheckCircleIcon size={24} color={theme.colors.success} />}
-              title={t("sync.conflictEmptyTitle")}
+        {!isLoading && conflicts.length === 0 ? (
+          <MobileEmptyState
+            compact
+            icon={<CheckCircleIcon size={24} color={theme.colors.success} />}
+            title={t("sync.conflictEmptyTitle")}
+          />
+        ) : null}
+
+        {conflicts.map((conflict) => {
+          const vm = buildConflictDiffViewModel(conflict);
+          if (!vm) return null;
+          return (
+            <ConflictDiffCard
+              key={vm.mutationId}
+              vm={vm}
+              isBusy={resolvingId === vm.mutationId}
+              canResolve={Boolean(syncCtx?.engine)}
+              webUrl={buildConflictWebDocUrl(baseUrl, vm)}
+              theme={theme}
+              onOpenInWeb={handleOpenInWeb}
+              onResolve={(id, strategy) => {
+                setResolveError(null);
+                setPendingResolution({ mutationId: id, strategy });
+              }}
             />
-          ) : null}
-
-          {conflicts.map((conflict) => {
-            const vm = buildConflictDiffViewModel(conflict);
-            if (!vm) return null;
-            return (
-              <ConflictDiffCard
-                key={vm.mutationId}
-                vm={vm}
-                isBusy={resolvingId === vm.mutationId}
-                canResolve={Boolean(syncCtx?.engine)}
-                webUrl={buildConflictWebDocUrl(baseUrl, vm)}
-                theme={theme}
-                onOpenInWeb={handleOpenInWeb}
-                onResolve={(id, strategy) => {
-                  setResolveError(null);
-                  setPendingResolution({ mutationId: id, strategy });
-                }}
-              />
-            );
-          })}
-        </View>
-      </MobileBottomSheet>
+          );
+        })}
+      </View>
 
       <ConfirmActionSheet
-        visible={activeSheet === "confirm"}
+        visible={pendingResolution !== null}
         policyId="sync.resolve_conflict"
         title={confirmTitle}
         description={confirmDescription}
@@ -194,5 +153,5 @@ export function ConflictResolutionSheet({
 }
 
 const styles = StyleSheet.create({
-  body: { gap: 14, paddingBottom: 20 },
+  body: { gap: 14 },
 });

@@ -58,7 +58,6 @@ function resolveBadgeRadius(
   theme: Pick<MobileTheme, "radii">,
   rounded: "pill" | "control",
 ): number {
-  if (theme.radii.pill === 0) return 0;
   return rounded === "control" ? theme.radii.control : theme.radii.pill;
 }
 

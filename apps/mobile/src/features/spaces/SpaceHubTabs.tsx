@@ -1,0 +1,545 @@
+import {
+  asProjectId,
+  formatRelativeTime,
+  resolveDocumentDisplayTitle,
+  type DocumentKind,
+  type DocumentSummary,
+  type ProjectWithTaskStats,
+  type TaskRecord,
+} from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
+import { CalendarMinimalisticIcon } from "@solar-icons/react-native/linear/calendar-minimalistic";
+import { ChatRoundDotsIcon } from "@solar-icons/react-native/linear/chat-round-dots";
+import { CheckSquareIcon } from "@solar-icons/react-native/linear/check-square";
+import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
+import { FolderIcon } from "@solar-icons/react-native/linear/folder";
+import { PinIcon } from "@solar-icons/react-native/linear/pin";
+import { StarsMinimalisticIcon } from "@solar-icons/react-native/linear/stars-minimalistic";
+import { router } from "expo-router";
+import React from "react";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  InsetGroup,
+  MobileBadge,
+  MobileButton,
+  MobileCard,
+  MobileEmptyState,
+  MobileProgressBar,
+  MobileRow,
+  MobileSectionHeader,
+  MobileTaskCheckbox,
+} from "../../components/native/index.ts";
+import { triggerSelectionHaptic } from "../../lib/haptics.ts";
+import {
+  buildMobileDocumentRoutePath,
+  buildMobileProjectRoutePath,
+  buildMobileTasksTabRoutePath,
+  buildMobileThreadsRoutePath,
+} from "../../shell/deep-link-mapper.ts";
+import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import {
+  resolveProjectStatusBadgeTone,
+  resolveProjectStatusLabelKey,
+} from "../projects/project-helpers.ts";
+import {
+  computeSpaceProjectStatsRatio,
+  partitionSpaceTasks,
+  type SpaceCollabGroup,
+} from "./space-hub-helpers.ts";
+
+function resolveDocKindLabelKey(kind: DocumentKind):
+  | "mobile.library.kindArticle"
+  | "mobile.library.kindOutline"
+  | "mobile.library.kindClip" {
+  if (kind === "outline") return "mobile.library.kindOutline";
+  if (kind === "clip") return "mobile.library.kindClip";
+  return "mobile.library.kindArticle";
+}
+
+export function SpaceHubDocsTab({
+  documents,
+  pinnedDocuments,
+  isPending,
+  isError,
+  onRetry,
+  hapticsEnabled,
+}: {
+  readonly documents: readonly DocumentSummary[];
+  readonly pinnedDocuments: readonly DocumentSummary[];
+  readonly isPending: boolean;
+  readonly isError: boolean;
+  readonly onRetry: () => void;
+  readonly hapticsEnabled: boolean;
+}): React.ReactElement {
+  const { t, i18n } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const visibleDocs = documents.filter((d) => d.trashedAt === null);
+
+  if (isPending && visibleDocs.length === 0) {
+    return <MobileEmptyState variant="loading" />;
+  }
+  if (isError && visibleDocs.length === 0) {
+    return <MobileEmptyState variant="error" onAction={onRetry} />;
+  }
+  if (visibleDocs.length === 0 && pinnedDocuments.length === 0) {
+    return (
+      <MobileEmptyState
+        testID="space-hub-docs-empty"
+        title={t("mobile.spaceHub.emptyTitle")}
+        description={t("mobile.spaceHub.emptyDescription")}
+        icon={<DocumentTextIcon size={24} color={theme.colors.mutedForeground} />}
+      />
+    );
+  }
+
+  return (
+    <ScrollView contentContainerStyle={styles.scrollContent} testID="space-hub-docs-list">
+      {pinnedDocuments.length > 0 ? (
+        <View style={styles.section}>
+          <View style={{ paddingHorizontal: theme.spacing.screenX }}>
+            <MobileSectionHeader
+              title={t("spaceHub.pinnedDocsTitle")}
+              count={pinnedDocuments.length}
+              icon={<PinIcon size={14} color={theme.colors.statusIconForeground} />}
+            />
+          </View>
+          <InsetGroup surface="canvas" inset="screen" testID="space-hub-pinned-group">
+            {pinnedDocuments.map((doc, idx) => (
+              <MobileRow
+                key={doc.id}
+                testID={`space-hub-pinned-doc-${doc.id}`}
+                inset="none"
+                surface="canvas"
+                title={resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"))}
+                showDivider={idx < pinnedDocuments.length - 1}
+                trailing={<AltArrowRightIcon size={15} color={theme.colors.statusIconForeground} />}
+                onPress={() => {
+                  void triggerSelectionHaptic(hapticsEnabled);
+                  router.push(buildMobileDocumentRoutePath(doc.id));
+                }}
+              />
+            ))}
+          </InsetGroup>
+        </View>
+      ) : null}
+
+      {visibleDocs.length > 0 ? (
+        <View style={styles.section}>
+          <View style={{ paddingHorizontal: theme.spacing.screenX }}>
+            <MobileSectionHeader
+              title={t("mobile.spaceHub.tabsDocuments")}
+              count={visibleDocs.length}
+              icon={<DocumentTextIcon size={14} color={theme.colors.statusIconForeground} />}
+            />
+          </View>
+          <InsetGroup surface="canvas" inset="screen" testID="space-hub-docs-group">
+            {visibleDocs.map((doc, idx) => (
+              <MobileRow
+                key={doc.id}
+                testID={`space-hub-doc-${doc.id}`}
+                inset="none"
+                surface="canvas"
+                title={resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"))}
+                subtitle={doc.excerpt || undefined}
+                meta={[
+                  { key: "kind", label: t(resolveDocKindLabelKey(doc.kind)) },
+                  {
+                    key: "time",
+                    label: formatRelativeTime(doc.updatedAt, { locale: i18n.language }),
+                  },
+                ]}
+                showDivider={idx < visibleDocs.length - 1}
+                trailing={<AltArrowRightIcon size={15} color={theme.colors.statusIconForeground} />}
+                onPress={() => {
+                  void triggerSelectionHaptic(hapticsEnabled);
+                  router.push(buildMobileDocumentRoutePath(doc.id));
+                }}
+              />
+            ))}
+          </InsetGroup>
+        </View>
+      ) : null}
+    </ScrollView>
+  );
+}
+
+export function SpaceHubTasksTab({
+  tasks,
+  isPending,
+  isError,
+  onRetry,
+  onToggleTask,
+  hapticsEnabled,
+}: {
+  readonly tasks: readonly TaskRecord[];
+  readonly isPending: boolean;
+  readonly isError: boolean;
+  readonly onRetry: () => void;
+  readonly onToggleTask: (task: TaskRecord) => void;
+  readonly hapticsEnabled: boolean;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const { open, completed } = partitionSpaceTasks(tasks);
+  const combined = [...open, ...completed];
+
+  if (isPending && combined.length === 0) {
+    return <MobileEmptyState variant="loading" />;
+  }
+  if (isError && combined.length === 0) {
+    return <MobileEmptyState variant="error" onAction={onRetry} />;
+  }
+  if (combined.length === 0) {
+    return (
+      <MobileEmptyState
+        testID="space-hub-tasks-empty"
+        title={t("spaceHub.emptyTasksTitle")}
+        icon={<CheckSquareIcon size={24} color={theme.colors.mutedForeground} />}
+      />
+    );
+  }
+
+  return (
+    <ScrollView contentContainerStyle={styles.scrollContent} testID="space-hub-tasks-list">
+      <InsetGroup surface="canvas" inset="screen" testID="space-hub-tasks-group">
+        {combined.map((task, idx) => {
+          const isCompleted = task.completedAt !== null;
+          const meta = task.scheduledDate
+            ? [
+                {
+                  key: "date",
+                  label: task.scheduledDate,
+                  icon: (
+                    <CalendarMinimalisticIcon size={12} color={theme.colors.mutedForeground} />
+                  ),
+                },
+              ]
+            : undefined;
+          return (
+            <MobileRow
+              key={task.id}
+              testID={`space-hub-task-${task.id}`}
+              inset="none"
+              surface="canvas"
+              title={task.title}
+              meta={meta}
+              showDivider={idx < combined.length - 1}
+              leading={
+                <MobileTaskCheckbox
+                  checked={isCompleted}
+                  accessibilityLabel={t("tasks.toggleTaskAria", { title: task.title })}
+                  onPress={() => onToggleTask(task)}
+                />
+              }
+              trailing={<AltArrowRightIcon size={15} color={theme.colors.statusIconForeground} />}
+              onPress={() => {
+                void triggerSelectionHaptic(hapticsEnabled);
+                router.push(buildMobileTasksTabRoutePath({ taskId: task.id }));
+              }}
+            />
+          );
+        })}
+      </InsetGroup>
+    </ScrollView>
+  );
+}
+
+export function SpaceHubProjectsTab({
+  projects,
+  isPending,
+  isError,
+  onRetry,
+  hapticsEnabled,
+}: {
+  readonly projects: readonly ProjectWithTaskStats[];
+  readonly isPending: boolean;
+  readonly isError: boolean;
+  readonly onRetry: () => void;
+  readonly hapticsEnabled: boolean;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+
+  if (isPending && projects.length === 0) {
+    return <MobileEmptyState variant="loading" />;
+  }
+  if (isError && projects.length === 0) {
+    return <MobileEmptyState variant="error" onAction={onRetry} />;
+  }
+  if (projects.length === 0) {
+    return (
+      <MobileEmptyState
+        testID="space-hub-projects-empty"
+        title={t("projects.emptyTitle")}
+        description={t("projects.emptyDesc")}
+        icon={<FolderIcon size={24} color={theme.colors.mutedForeground} />}
+      />
+    );
+  }
+
+  return (
+    <ScrollView
+      contentContainerStyle={[
+        styles.scrollContent,
+        { paddingHorizontal: theme.spacing.screenX },
+      ]}
+      testID="space-hub-projects-list"
+    >
+      {projects.map((project) => {
+        const ratio = computeSpaceProjectStatsRatio(project);
+        const completed = project.taskStats.completedTaskCount;
+        const total = project.taskStats.totalTaskCount;
+        return (
+          <MobileCard
+            key={project.id}
+            testID={`space-hub-project-${project.id}`}
+            surface="canvas"
+            padding={14}
+            accessibilityLabel={`${project.keyPrefix} ${project.name}`}
+            style={styles.cardGap}
+            onPress={() => {
+              void triggerSelectionHaptic(hapticsEnabled);
+              router.push(buildMobileProjectRoutePath(project.id));
+            }}
+          >
+            <View style={styles.projectTopRow}>
+              <MobileBadge label={project.keyPrefix} size="sm" rounded="control" />
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={theme.typography.rowTitle.maxFontSizeMultiplier}
+                style={[styles.projectTitle, { color: theme.colors.foreground }]}
+              >
+                {project.name}
+              </Text>
+              <MobileBadge
+                label={t(resolveProjectStatusLabelKey(project.status))}
+                tone={resolveProjectStatusBadgeTone(project.status)}
+                size="sm"
+              />
+            </View>
+            {project.summary.trim().length > 0 ? (
+              <Text
+                numberOfLines={2}
+                maxFontSizeMultiplier={theme.typography.bodySecondary.maxFontSizeMultiplier}
+                style={{
+                  color: theme.colors.mutedForeground,
+                  fontSize: theme.typography.bodySecondary.fontSize,
+                  lineHeight: theme.typography.bodySecondary.lineHeight,
+                }}
+              >
+                {project.summary.trim()}
+              </Text>
+            ) : null}
+            <MobileProgressBar
+              value={ratio}
+              tone={project.status === "completed" ? "success" : "accent"}
+              height={4}
+            />
+            <View style={styles.projectMetaRow}>
+              <Text
+                maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+                style={[
+                  theme.typography.tabularNums,
+                  {
+                    color: theme.colors.mutedForeground,
+                    fontSize: theme.typography.caption.fontSize,
+                    lineHeight: theme.typography.caption.lineHeight,
+                  },
+                ]}
+              >
+                {t("projects.tasksCount", { completed, total })}
+              </Text>
+              {project.targetDate ? (
+                <Text
+                  maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+                  style={{
+                    color: theme.colors.mutedForeground,
+                    fontSize: theme.typography.caption.fontSize,
+                    lineHeight: theme.typography.caption.lineHeight,
+                  }}
+                >
+                  {project.targetDate}
+                </Text>
+              ) : null}
+            </View>
+          </MobileCard>
+        );
+      })}
+    </ScrollView>
+  );
+}
+
+export function SpaceHubCollabTab({
+  groups,
+  isPending,
+  isError,
+  onRetry,
+  hapticsEnabled,
+}: {
+  readonly groups: readonly SpaceCollabGroup[];
+  readonly isPending: boolean;
+  readonly isError: boolean;
+  readonly onRetry: () => void;
+  readonly hapticsEnabled: boolean;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+
+  if (isPending && groups.length === 0) {
+    return <MobileEmptyState variant="loading" />;
+  }
+  if (isError && groups.length === 0) {
+    return <MobileEmptyState variant="error" onAction={onRetry} />;
+  }
+  if (groups.length === 0) {
+    return (
+      <MobileEmptyState
+        testID="space-hub-collab-empty"
+        title={t("spaceHub.emptyCollabTitle")}
+        description={t("spaceHub.emptyCollabDesc")}
+        actionLabel={t("spaceHub.viewSpaceAiActivity")}
+        onAction={() => router.push(buildMobileThreadsRoutePath())}
+        icon={<StarsMinimalisticIcon size={24} color={theme.colors.mutedForeground} />}
+      />
+    );
+  }
+
+  return (
+    <ScrollView
+      contentContainerStyle={[
+        styles.scrollContent,
+        { paddingHorizontal: theme.spacing.screenX },
+      ]}
+      testID="space-hub-collab-list"
+    >
+      <View style={styles.collabHeaderAction}>
+        <MobileButton
+          testID="space-hub-collab-threads-btn"
+          variant="outline"
+          size="compact"
+          label={t("spaceHub.viewSpaceAiActivity")}
+          icon={<StarsMinimalisticIcon size={15} color={theme.colors.actionTint} />}
+          onPress={() => router.push(buildMobileThreadsRoutePath())}
+        />
+      </View>
+
+      {groups.map((group) => (
+        <MobileCard
+          key={group.entityKey}
+          testID={`space-hub-collab-group-${group.entityId}`}
+          surface="canvas"
+          padding={14}
+          style={styles.cardGap}
+        >
+          <MobileRow
+            inset="none"
+            surface="canvas"
+            title={group.title}
+            showDivider={group.threads.length > 0 || group.comments.length > 0}
+            trailing={<AltArrowRightIcon size={15} color={theme.colors.statusIconForeground} />}
+            onPress={() => {
+              void triggerSelectionHaptic(hapticsEnabled);
+              if (group.documentId) {
+                router.push(buildMobileDocumentRoutePath(group.documentId));
+                return;
+              }
+              if (group.entityType === "project") {
+                router.push(buildMobileProjectRoutePath(asProjectId(group.entityId)));
+                return;
+              }
+              router.push(buildMobileTasksTabRoutePath({ taskId: group.entityId }));
+            }}
+          />
+
+          {group.threads.map((thread) => (
+            <MobileRow
+              key={thread.id}
+              testID={`space-hub-collab-thread-${thread.id}`}
+              inset="none"
+              surface="canvas"
+              title={thread.title}
+              subtitle={thread.lastSummary || undefined}
+              leading={<StarsMinimalisticIcon size={16} color={theme.colors.actionTint} />}
+              showDivider={false}
+              onPress={() => {
+                void triggerSelectionHaptic(hapticsEnabled);
+                router.push(buildMobileThreadsRoutePath({ threadId: thread.id }));
+              }}
+            />
+          ))}
+
+          {group.comments.map((comment) => {
+            const quote = comment.anchor?.quote?.trim();
+            const primaryText =
+              comment.anchorKind === "text_quote" && quote ? quote : comment.bodyMarkdown;
+            return (
+              <MobileRow
+                key={comment.id}
+                testID={`space-hub-collab-comment-${comment.id}`}
+                inset="none"
+                surface="canvas"
+                title={primaryText}
+                leading={<ChatRoundDotsIcon size={15} color={theme.colors.statusIconForeground} />}
+                showDivider={false}
+                onPress={() => {
+                  void triggerSelectionHaptic(hapticsEnabled);
+                  if (group.documentId) {
+                    router.push(
+                      buildMobileDocumentRoutePath(group.documentId, { commentId: comment.id }),
+                    );
+                    return;
+                  }
+                  if (group.entityType === "project") {
+                    router.push(buildMobileProjectRoutePath(asProjectId(group.entityId)));
+                    return;
+                  }
+                  router.push(
+                    buildMobileTasksTabRoutePath({
+                      taskId: group.entityId,
+                      commentId: comment.id,
+                    }),
+                  );
+                }}
+              />
+            );
+          })}
+        </MobileCard>
+      ))}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  scrollContent: {
+    paddingTop: 14,
+    paddingBottom: 40,
+    gap: 16,
+  },
+  section: {
+    gap: 10,
+  },
+  cardGap: {
+    gap: 8,
+  },
+  projectTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  projectTitle: {
+    flex: 1,
+    fontSize: 15.5,
+    lineHeight: 21,
+    fontWeight: "600",
+  },
+  projectMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  collabHeaderAction: {
+    alignItems: "flex-start",
+  },
+});

@@ -1,0 +1,568 @@
+import {
+  HIGHLIGHT_COLORS,
+  type DocumentAsset,
+  type HighlightColor,
+  type MobilePdfStudyView,
+  type PdfAnnotation,
+} from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { AltArrowLeftIcon } from "@solar-icons/react-native/linear/alt-arrow-left";
+import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
+import { HighlighterIcon } from "@solar-icons/react-native/linear/highlighter";
+import { MinusIcon } from "@solar-icons/react-native/linear/minus";
+import { StarsMinimalisticIcon } from "@solar-icons/react-native/linear/stars-minimalistic";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
+import React, { useEffect, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  MobileButton,
+  MobileEmptyState,
+  MobileInput,
+  MobileSegmentedControl,
+} from "../components/native/index.ts";
+import { triggerSelectionHaptic } from "../lib/haptics.ts";
+import { useAppStore } from "../store/app-store.ts";
+import { useMobileTheme } from "../theme/ThemeProvider.tsx";
+import type { DocumentPdfStudyState } from "./useDocumentPdfStudy.ts";
+
+export interface PdfPageRendererInput {
+  readonly asset: DocumentAsset;
+  readonly page: number;
+  readonly zoomScale: number;
+  readonly pageText: string;
+  readonly annotations: readonly PdfAnnotation[];
+  readonly onSelectExcerpt: (quote: string) => void;
+}
+
+export type MobilePdfPageRenderer = (input: PdfPageRendererInput) => React.ReactNode;
+
+function resolveControlOpacity(enabled: boolean, pressed: boolean): number {
+  if (!enabled) return 0.35;
+  return pressed ? 0.72 : 1;
+}
+
+function DefaultSdkPdfPageSurface({
+  asset,
+  page,
+  zoomScale,
+  pageText,
+  annotations,
+  onSelectExcerpt,
+}: PdfPageRendererInput): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const baseFontSize = Math.round(15 * zoomScale);
+  const lineHeight = Math.round(baseFontSize * 1.55);
+
+  return (
+    <View
+      testID="doc-pdf-page-canvas"
+      style={[
+        styles.pageCard,
+        {
+          backgroundColor:
+            theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.surface,
+          borderColor: theme.colors.surfaceRim,
+          borderRadius: theme.radii.card,
+        },
+      ]}
+    >
+      <View style={styles.pageHeaderRow}>
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.2}
+          style={[styles.filenameText, { color: theme.colors.mutedForeground }]}
+        >
+          {asset.filename ?? t("mobile.pdf.togglePdf")}
+        </Text>
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.2}
+          style={[styles.zoomBadge, theme.typography.tabularNums, { color: theme.colors.mutedForeground }]}
+        >
+          {`${Math.round(zoomScale * 100)}%`}
+        </Text>
+      </View>
+
+      {pageText.trim().length > 0 ? (
+        <Pressable
+          testID="doc-pdf-page-text-press"
+          onPress={() => onSelectExcerpt(pageText.trim().slice(0, 180))}
+        >
+          <Text
+            testID="doc-pdf-page-text"
+            style={[
+              styles.pageBodyText,
+              {
+                color: theme.colors.foreground,
+                fontSize: baseFontSize,
+                lineHeight,
+              },
+            ]}
+          >
+            {pageText}
+          </Text>
+        </Pressable>
+      ) : (
+        <MobileEmptyState
+          compact
+          title={t("mobile.pdf.pageIndicator", {
+            page,
+            total: Math.max(1, asset.pageCount),
+          })}
+        />
+      )}
+
+      {annotations.length > 0 ? (
+        <View style={styles.annotationStack}>
+          {annotations.map((ann) => {
+            const swatch = theme.colors.highlights[ann.color] ?? theme.colors.highlights.amber;
+            return (
+              <View
+                key={ann.id}
+                testID={`doc-pdf-annotation-${ann.id}`}
+                style={[
+                  styles.annotationBadge,
+                  {
+                    backgroundColor: swatch.bg,
+                    borderLeftColor: swatch.border,
+                    borderRadius: theme.radii.control,
+                  },
+                ]}
+              >
+                <Text
+                  maxFontSizeMultiplier={1.25}
+                  style={[styles.annotationQuote, { color: theme.colors.foreground }]}
+                >
+                  {ann.quote}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * Top toggle (`PDF 原文 / 笔记大纲`) mounted strictly when the document owns a PDF asset.
+ */
+export function DocumentPdfStudyToggle({
+  activeView,
+  onChangeView,
+}: {
+  readonly activeView: MobilePdfStudyView;
+  readonly onChangeView: (next: MobilePdfStudyView) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+
+  return (
+    <View
+      testID="doc-pdf-study-toggle"
+      style={[
+        styles.toggleBar,
+        {
+          paddingHorizontal: theme.spacing.screenX,
+          borderBottomColor: theme.colors.hairline,
+        },
+      ]}
+    >
+      <MobileSegmentedControl
+        value={activeView}
+        options={[
+          { value: "pdf", label: t("mobile.pdf.togglePdf") },
+          { value: "outline", label: t("mobile.pdf.toggleOutline") },
+        ]}
+        onChange={onChangeView}
+      />
+    </View>
+  );
+}
+
+export interface DocumentPdfStudyViewProps {
+  readonly study: DocumentPdfStudyState;
+  readonly renderPageSurface?: MobilePdfPageRenderer | undefined;
+}
+
+export function DocumentPdfStudyView({
+  study,
+  renderPageSurface,
+}: DocumentPdfStudyViewProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const insets = useSafeAreaInsets();
+  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+
+  const [highlightPopoverOpen, setHighlightPopoverOpen] = useState(false);
+  const [selectedColor, setSelectedColor] = useState<HighlightColor>("amber");
+  const [highlightQuote, setHighlightQuote] = useState("");
+
+  useEffect(() => {
+    const firstSentence = study.currentPageText.trim().split(/[\n。!?]/)[0]?.trim() ?? "";
+    setHighlightQuote(firstSentence.slice(0, 180));
+  }, [study.currentPage, study.currentPageText]);
+
+  if (study.isError) {
+    return (
+      <MobileEmptyState
+        variant="error"
+        title={t("mobile.pdf.loadFailed")}
+        actionLabel={t("mobile.common.retry")}
+        onAction={study.refetchAsset}
+      />
+    );
+  }
+
+  if (!study.asset) {
+    return <MobileEmptyState title={t("mobile.pdf.empty")} />;
+  }
+
+  const asset = study.asset;
+  const pageSurface = renderPageSurface ? (
+    renderPageSurface({
+      asset,
+      page: study.currentPage,
+      zoomScale: study.zoomScale,
+      pageText: study.currentPageText,
+      annotations: study.pageAnnotations,
+      onSelectExcerpt: (quote) => {
+        setHighlightQuote(quote);
+        setHighlightPopoverOpen(true);
+      },
+    })
+  ) : (
+    <DefaultSdkPdfPageSurface
+      asset={asset}
+      page={study.currentPage}
+      zoomScale={study.zoomScale}
+      pageText={study.currentPageText}
+      annotations={study.pageAnnotations}
+      onSelectExcerpt={(quote) => {
+        setHighlightQuote(quote);
+        setHighlightPopoverOpen(true);
+      }}
+    />
+  );
+
+  const isDistilling = study.distillingPage === study.currentPage;
+
+  const handleConfirmHighlight = (): void => {
+    void study
+      .createHighlight({ quote: highlightQuote, color: selectedColor })
+      .then((ok) => {
+        if (ok) setHighlightPopoverOpen(false);
+      })
+      .catch(() => undefined);
+  };
+
+  return (
+    <View testID="doc-pdf-study-view" style={styles.container}>
+      <View
+        style={[
+          styles.toolbar,
+          {
+            borderBottomColor: theme.colors.hairline,
+            backgroundColor: theme.colors.canvas,
+            paddingHorizontal: theme.spacing.screenX,
+          },
+        ]}
+      >
+        <View style={styles.toolbarGroup}>
+          <Pressable
+            testID="doc-pdf-prev-page-btn"
+            accessibilityRole="button"
+            accessibilityLabel={t("mobile.pdf.prevPage")}
+            disabled={!study.canPrevPage}
+            onPress={() => {
+              void triggerSelectionHaptic(hapticsEnabled);
+              study.prevPage();
+            }}
+            style={({ pressed }) => [
+              styles.iconBtn,
+              { opacity: resolveControlOpacity(study.canPrevPage, pressed) },
+            ]}
+          >
+            <AltArrowLeftIcon size={18} color={theme.colors.foreground} />
+          </Pressable>
+
+          <Text
+            testID="doc-pdf-page-indicator"
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.2}
+            style={[styles.pageLabel, theme.typography.tabularNums, { color: theme.colors.foreground }]}
+          >
+            {t("mobile.pdf.pageIndicator", { page: study.currentPage, total: study.pageCount })}
+          </Text>
+
+          <Pressable
+            testID="doc-pdf-next-page-btn"
+            accessibilityRole="button"
+            accessibilityLabel={t("mobile.pdf.nextPage")}
+            disabled={!study.canNextPage}
+            onPress={() => {
+              void triggerSelectionHaptic(hapticsEnabled);
+              study.nextPage();
+            }}
+            style={({ pressed }) => [
+              styles.iconBtn,
+              { opacity: resolveControlOpacity(study.canNextPage, pressed) },
+            ]}
+          >
+            <AltArrowRightIcon size={18} color={theme.colors.foreground} />
+          </Pressable>
+        </View>
+
+        <View style={styles.toolbarGroup}>
+          <Pressable
+            testID="doc-pdf-zoom-out-btn"
+            accessibilityRole="button"
+            accessibilityLabel={t("mobile.pdf.zoomOut")}
+            disabled={!study.canZoomOut}
+            onPress={() => {
+              void triggerSelectionHaptic(hapticsEnabled);
+              study.zoomOut();
+            }}
+            style={({ pressed }) => [
+              styles.zoomBtn,
+              {
+                borderColor: theme.colors.surfaceRim,
+                borderRadius: theme.radii.control,
+                opacity: resolveControlOpacity(study.canZoomOut, pressed),
+              },
+            ]}
+          >
+            <MinusIcon size={16} color={theme.colors.foreground} />
+          </Pressable>
+
+          <Text
+            testID="doc-pdf-zoom-label"
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.15}
+            style={[styles.zoomText, theme.typography.tabularNums, { color: theme.colors.mutedForeground }]}
+          >
+            {`${Math.round(study.zoomScale * 100)}%`}
+          </Text>
+
+          <Pressable
+            testID="doc-pdf-zoom-in-btn"
+            accessibilityRole="button"
+            accessibilityLabel={t("mobile.pdf.zoomIn")}
+            disabled={!study.canZoomIn}
+            onPress={() => {
+              void triggerSelectionHaptic(hapticsEnabled);
+              study.zoomIn();
+            }}
+            style={({ pressed }) => [
+              styles.zoomBtn,
+              {
+                borderColor: theme.colors.surfaceRim,
+                borderRadius: theme.radii.control,
+                opacity: resolveControlOpacity(study.canZoomIn, pressed),
+              },
+            ]}
+          >
+            <Text style={[styles.zoomGlyph, { color: theme.colors.foreground }]}>+</Text>
+          </Pressable>
+        </View>
+      </View>
+
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingHorizontal: theme.spacing.screenX,
+            paddingBottom: Math.max(insets.bottom, 16) + 72,
+          },
+        ]}
+      >
+        {pageSurface}
+
+        {highlightPopoverOpen ? (
+          <View
+            testID="doc-pdf-highlight-popover"
+            style={[
+              styles.popoverCard,
+              {
+                backgroundColor: theme.colors.subtleSurface,
+                borderColor: theme.colors.surfaceRim,
+                borderRadius: theme.radii.card,
+              },
+            ]}
+          >
+            <Text
+              maxFontSizeMultiplier={1.2}
+              style={[styles.popoverTitle, { color: theme.colors.foreground }]}
+            >
+              {t("mobile.pdf.highlightTitle")}
+            </Text>
+            <View style={styles.swatchRow}>
+              {HIGHLIGHT_COLORS.map((color) => {
+                const swatch = theme.colors.highlights[color];
+                const selected = selectedColor === color;
+                return (
+                  <Pressable
+                    key={color}
+                    testID={`doc-pdf-highlight-color-${color}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    onPress={() => setSelectedColor(color)}
+                    style={[
+                      styles.swatchBtn,
+                      {
+                        backgroundColor: swatch.bg,
+                        borderColor: selected ? swatch.border : theme.colors.hairline,
+                        borderWidth: selected ? 2 : StyleSheet.hairlineWidth,
+                      },
+                    ]}
+                  />
+                );
+              })}
+            </View>
+            <MobileInput
+              testID="doc-pdf-highlight-quote-input"
+              value={highlightQuote}
+              onChangeText={setHighlightQuote}
+              placeholder={t("mobile.pdf.highlightAction")}
+              multiline
+            />
+            <MobileButton
+              testID="doc-pdf-highlight-confirm-btn"
+              variant="primary"
+              size="md"
+              fullWidth
+              loading={study.creatingAnnotation}
+              disabled={!highlightQuote.trim()}
+              label={t("mobile.pdf.highlightAction")}
+              onPress={handleConfirmHighlight}
+            />
+          </View>
+        ) : null}
+
+        {study.pageAnnotations.length > 0 ? (
+          <View style={styles.annotationsManageList}>
+            {study.pageAnnotations.map((ann) => (
+              <View
+                key={`manage-${ann.id}`}
+                style={[
+                  styles.annotationManageRow,
+                  {
+                    backgroundColor: theme.colors.subtleSurface,
+                    borderColor: theme.colors.hairline,
+                    borderRadius: theme.radii.control,
+                  },
+                ]}
+              >
+                <Text
+                  numberOfLines={2}
+                  style={[styles.annotationManageQuote, { color: theme.colors.foreground }]}
+                >
+                  {ann.quote}
+                </Text>
+                <Pressable
+                  testID={`doc-pdf-annotation-delete-${ann.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={t("mobile.pdf.clearHighlight")}
+                  disabled={study.deletingAnnotationId === ann.id}
+                  onPress={() => void study.deleteHighlight(ann.id)}
+                  style={styles.deleteAnnotationBtn}
+                >
+                  <TrashBinMinimalisticIcon size={17} color={theme.colors.destructive} />
+                </Pressable>
+              </View>
+            ))}
+          </View>
+        ) : null}
+      </ScrollView>
+
+      <View
+        style={[
+          styles.bottomBar,
+          {
+            backgroundColor: theme.colors.canvas,
+            borderTopColor: theme.colors.hairline,
+            paddingHorizontal: theme.spacing.screenX,
+            paddingBottom: Math.max(insets.bottom, 10),
+          },
+        ]}
+      >
+        <MobileButton
+          testID="doc-pdf-highlight-trigger-btn"
+          variant="secondary"
+          size="md"
+          label={t("mobile.pdf.highlightAction")}
+          icon={<HighlighterIcon size={17} color={theme.colors.actionTint} />}
+          onPress={() => setHighlightPopoverOpen((prev) => !prev)}
+        />
+        <MobileButton
+          testID="doc-pdf-distill-btn"
+          variant="primary"
+          size="md"
+          loading={isDistilling}
+          label={isDistilling ? t("mobile.pdf.distilling") : t("mobile.pdf.distillPage")}
+          icon={<StarsMinimalisticIcon size={17} color={theme.colors.actionTintOnSolid} />}
+          onPress={() => void study.distillCurrentPage()}
+        />
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  toggleBar: { paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth },
+  container: { flex: 1 },
+  toolbar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  toolbarGroup: { flexDirection: "row", alignItems: "center", gap: 6 },
+  iconBtn: { minWidth: 36, minHeight: 36, alignItems: "center", justifyContent: "center" },
+  pageLabel: { fontSize: 13.5, lineHeight: 18, fontWeight: "600" },
+  zoomBtn: {
+    minWidth: 32,
+    minHeight: 32,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  zoomGlyph: { fontSize: 16, lineHeight: 20, fontWeight: "600" },
+  zoomText: { fontSize: 12.5, lineHeight: 16, minWidth: 42, textAlign: "center" },
+  scrollContent: { paddingTop: 14, gap: 14 },
+  pageCard: { padding: 16, borderWidth: StyleSheet.hairlineWidth, gap: 12 },
+  pageHeaderRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  filenameText: { fontSize: 12.5, lineHeight: 17, fontWeight: "600", flex: 1 },
+  zoomBadge: { fontSize: 12, lineHeight: 16 },
+  pageBodyText: { fontWeight: "400" },
+  annotationStack: { gap: 8, paddingTop: 6 },
+  annotationBadge: { borderLeftWidth: 3, paddingHorizontal: 10, paddingVertical: 8 },
+  annotationQuote: { fontSize: 13.5, lineHeight: 19 },
+  popoverCard: { padding: 12, borderWidth: StyleSheet.hairlineWidth, gap: 10 },
+  popoverTitle: { fontSize: 14, lineHeight: 19, fontWeight: "600" },
+  swatchRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  swatchBtn: { width: 32, height: 32, borderRadius: 16 },
+  annotationsManageList: { gap: 8 },
+  annotationManageRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: 10,
+  },
+  annotationManageQuote: { flex: 1, fontSize: 13.5, lineHeight: 18 },
+  deleteAnnotationBtn: { minWidth: 36, minHeight: 36, alignItems: "center", justifyContent: "center" },
+  bottomBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+});

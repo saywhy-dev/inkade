@@ -1,13 +1,12 @@
 import {
-  CANONICAL_SKIN_TOKENS,
   MOBILE_TYPOGRAPHY_SCALE,
-  resolveCanonicalSurfaceWithSkin,
   type MobileSurfaceTheme,
 } from "@inkade/core";
 import {
   buildMobileSemanticColors,
   DARK_ACCENTS,
   LIGHT_ACCENTS,
+  LIGHT_DIMMED_SWATCH_TOKENS,
   MOBILE_DARK_GROUND_WARM,
   MOBILE_TABULAR_NUMS_STYLE,
   MOBILE_TYPOGRAPHY,
@@ -16,7 +15,6 @@ import {
   resolveMobileBorderlessTokens,
   resolveMobileMutedForeground,
   resolvePaperPalette,
-  resolveSkinRadii,
   SPACE_COLOR_HEX,
   SURFACE_PALETTES,
   TYPESET_SPECS,
@@ -37,12 +35,12 @@ import {
   type SurfacePalette,
   type SurfacePreference,
   type TypesetSpec,
-  type UiSkinId,
 } from "./token-types.ts";
 
 export {
   DARK_ACCENTS,
   LIGHT_ACCENTS,
+  LIGHT_DIMMED_SWATCH_TOKENS,
   MOBILE_TABULAR_NUMS_STYLE,
   MOTION_DURATIONS,
   PAPER_SEPIA_DARK,
@@ -64,7 +62,6 @@ export {
   type SurfacePalette,
   type SurfacePreference,
   type TypesetSpec,
-  type UiSkinId,
 };
 
 export function resolveSpaceColor(color?: string): string {
@@ -102,28 +99,34 @@ export function getMinTouchTarget(os: string): number {
  * `"system"` preference when the user switches back to follow-OS mode.
  */
 export function resolveNativeColorSchemeOverride(
-  theme: Pick<MobileTheme, "preference" | "isDark" | "skin">,
+  theme: Pick<MobileTheme, "preference" | "isDark">,
 ): NativeColorSchemeOverride {
-  if (theme.preference === "system" && !theme.skin.forceLightMode) {
+  if (theme.preference === "system") {
     return "unspecified";
   }
   return theme.isDark ? "dark" : "light";
 }
 
 export function buildThemeListExtraData(
-  theme: Pick<MobileTheme, "surface" | "accentPreset" | "uiSkinId">,
+  theme: Pick<MobileTheme, "surface" | "accentPreset">,
 ): string {
-  return `${theme.surface}:${theme.accentPreset}:${theme.uiSkinId}`;
+  return `${theme.surface}:${theme.accentPreset}`;
 }
+
+const LOCKED_MOBILE_RADII: MobileRadiiTokens = Object.freeze({
+  control: 10,
+  card: 14,
+  group: 16,
+  sheet: 24,
+  pill: 999,
+});
 
 export function buildMobileTheme(input: BuildMobileThemeInput): MobileTheme {
   const requestedSurface = resolveEffectiveSurface(input.preference, input.systemScheme, {
     preferredLight: input.preferredLight,
     preferredDark: input.preferredDark,
   });
-  const uiSkinId: UiSkinId = input.uiSkinId ?? "inkade";
-  const skin = CANONICAL_SKIN_TOKENS[uiSkinId];
-  const rawPalette = resolveCanonicalSurfaceWithSkin(requestedSurface, uiSkinId);
+  const rawPalette = SURFACE_PALETTES[requestedSurface];
   const warmGround =
     rawPalette.surface === "dark" && rawPalette.ground.toLowerCase() === "#0a0b0c"
       ? MOBILE_DARK_GROUND_WARM
@@ -131,11 +134,11 @@ export function buildMobileTheme(input: BuildMobileThemeInput): MobileTheme {
   const palette: SurfacePalette = {
     ...rawPalette,
     ground: warmGround,
-    mutedForeground: resolveMobileMutedForeground(rawPalette, skin),
+    mutedForeground: resolveMobileMutedForeground(rawPalette),
   };
   const accentPreset = input.accentPreset ?? "mono";
   const accent = palette.isDark ? DARK_ACCENTS[accentPreset] : LIGHT_ACCENTS[accentPreset];
-  const borderless = resolveMobileBorderlessTokens(palette, skin, accentPreset, accent);
+  const borderless = resolveMobileBorderlessTokens(palette, accentPreset, accent);
   const paperMode = input.paperMode ?? "default";
   const typesetPreset = input.typesetPreset ?? "standard";
   const motionProfile = input.motionProfile ?? "comfort";
@@ -146,9 +149,7 @@ export function buildMobileTheme(input: BuildMobileThemeInput): MobileTheme {
     preference: input.preference,
     surface: palette.surface,
     accentPreset,
-    uiSkinId,
-    skin,
-    borderWidth: skin.borderWidth,
+    borderWidth: 1,
     paperMode,
     readerFont: input.readerFont ?? "sans",
     fontSize: input.fontSize ?? "base",
@@ -158,10 +159,10 @@ export function buildMobileTheme(input: BuildMobileThemeInput): MobileTheme {
     effectiveReducedMotion,
     motion: MOTION_DURATIONS,
     typography: MOBILE_TYPOGRAPHY,
-    radii: resolveSkinRadii(skin),
+    radii: LOCKED_MOBILE_RADII,
     spacing: {
       screenX: 18,
-      sectionGap: 20,
+      sectionGap: 28,
       rowMinHeight: Math.max(56, MOBILE_TYPOGRAPHY_SCALE.minRowHeight),
       cardRowMinHeight: Math.max(72, MOBILE_TYPOGRAPHY_SCALE.minCardRowHeight),
       touchTarget: getMinTouchTarget(input.platformOs ?? "android"),

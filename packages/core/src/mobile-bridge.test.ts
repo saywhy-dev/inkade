@@ -85,7 +85,7 @@ describe("packages/core mobile-bridge", () => {
     ).toBeNull();
   });
 
-  test("parses valid host-to-canvas init, theme v2 (uiSkinId + fontScale), and outlineNodes", () => {
+  test("parses valid host-to-canvas init, theme v2 (fontScale without uiSkinId), and outlineNodes", () => {
     const initMsg: MobileHostToCanvasMessage = {
       kind: "init",
       documentId: "doc_123",
@@ -102,7 +102,6 @@ describe("packages/core mobile-bridge", () => {
         fontSize: "base",
         typeset: "compact",
         motionProfile: "reduced-pulse",
-        uiSkinId: "linear",
         fontScale: 1.15,
       },
       mode: "read",
@@ -169,12 +168,15 @@ describe("packages/core mobile-bridge", () => {
         theme: { ...initMsg.theme, fontScale: 2.5 },
       }),
     ).toBeNull();
-    expect(
-      parseMobileHostMessage({
-        kind: "theme_change",
-        theme: { ...initMsg.theme, uiSkinId: "unknown-skin" },
-      }),
-    ).toBeNull();
+    // Legacy uiSkinId field is ignored/stripped from canonical mobile theme payloads
+    const withLegacySkin = parseMobileHostMessage({
+      kind: "theme_change",
+      theme: { ...initMsg.theme, uiSkinId: "linear" },
+    });
+    expect(withLegacySkin).toEqual({
+      kind: "theme_change",
+      theme: initMsg.theme,
+    });
   });
 
   test("parses v2 host-to-canvas editor commands, trigger inserts, TOC scroll, and flush_now", () => {
@@ -604,5 +606,98 @@ describe("packages/core mobile-bridge", () => {
     expect(parseMobileHostMessage({ kind: "set_keyboard_inset" })).toBeNull();
     expect(parseMobileHostMessage({ kind: "set_keyboard_inset", insetPx: "320" })).toBeNull();
     expect(MOBILE_BRIDGE_PROTOCOL_VERSION).toBe(2);
+  });
+
+  test("validates Bridge v2 scroll-anchor set_mode, apply_rewrite, and PDF study messages", () => {
+    const modeWithAnchor: MobileHostToCanvasMessage = {
+      kind: "set_mode",
+      mode: "edit",
+      preserveScroll: true,
+      scrollAnchor: {
+        progress: 0.42,
+        scrollY: 320,
+        headingText: "Architecture",
+        textSnippet: "Key invariant",
+      },
+    };
+    expect(parseMobileHostMessage(JSON.stringify(modeWithAnchor))).toEqual(modeWithAnchor);
+    expect(
+      parseMobileHostMessage({
+        kind: "set_mode",
+        mode: "edit",
+        scrollAnchor: { progress: 1.5 },
+      }),
+    ).toBeNull();
+    expect(
+      parseMobileHostMessage({
+        kind: "set_mode",
+        mode: "edit",
+        scrollAnchor: { progress: 0.5, scrollY: -10 },
+      }),
+    ).toBeNull();
+
+    const applyRewrite: MobileHostToCanvasMessage = {
+      kind: "apply_rewrite",
+      documentId: "doc_1",
+      requestId: "rw_1",
+      originalText: "draft sentence",
+      rewrittenText: "refined sentence",
+      prefixContext: "Intro ",
+      suffixContext: " outro",
+    };
+    expect(parseMobileHostMessage(JSON.stringify(applyRewrite))).toEqual(applyRewrite);
+    expect(
+      parseMobileHostMessage({
+        kind: "apply_rewrite",
+        documentId: "doc_1",
+        originalText: "",
+        rewrittenText: "ok",
+      }),
+    ).toBeNull();
+    expect(
+      parseMobileHostMessage({
+        kind: "apply_rewrite",
+        documentId: "",
+        originalText: "a",
+        rewrittenText: "b",
+      }),
+    ).toBeNull();
+
+    const setPdfView: MobileHostToCanvasMessage = {
+      kind: "set_pdf_study_view",
+      activeView: "pdf",
+      page: 3,
+    };
+    expect(parseMobileHostMessage(JSON.stringify(setPdfView))).toEqual(setPdfView);
+    expect(
+      parseMobileHostMessage({ kind: "set_pdf_study_view", activeView: "invalid" }),
+    ).toBeNull();
+    expect(
+      parseMobileHostMessage({ kind: "set_pdf_study_view", activeView: "pdf", page: 0 }),
+    ).toBeNull();
+
+    const anchorUpdated: MobileCanvasToHostMessage = {
+      kind: "scroll_anchor_updated",
+      documentId: "doc_1",
+      mode: "edit",
+      anchor: { progress: 0.42, scrollY: 320 },
+    };
+    expect(parseMobileCanvasMessage(JSON.stringify(anchorUpdated))).toEqual(anchorUpdated);
+
+    const rewriteApplied: MobileCanvasToHostMessage = {
+      kind: "rewrite_applied",
+      documentId: "doc_1",
+      requestId: "rw_1",
+      applied: true,
+      markdown: "# Title\n\nrefined sentence",
+    };
+    expect(parseMobileCanvasMessage(JSON.stringify(rewriteApplied))).toEqual(rewriteApplied);
+
+    const pdfToggled: MobileCanvasToHostMessage = {
+      kind: "pdf_study_toggled",
+      activeView: "outline",
+      page: 3,
+    };
+    expect(parseMobileCanvasMessage(JSON.stringify(pdfToggled))).toEqual(pdfToggled);
   });
 });

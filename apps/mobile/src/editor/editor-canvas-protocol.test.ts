@@ -171,6 +171,8 @@ describe("editor-canvas-protocol outline_batch and selection intent routing", ()
         kind: "dispatch_selection",
         documentId: "doc_1",
         quote: "Legacy excerpt",
+        prefixContext: "Before ",
+        suffixContext: " after",
       },
       handlers,
     );
@@ -180,6 +182,32 @@ describe("editor-canvas-protocol outline_batch and selection intent routing", ()
       { documentId: "doc_1", quote: "Question excerpt", intent: "ask_agent" },
       { documentId: "doc_1", quote: "Legacy excerpt", intent: undefined },
     ]);
+  });
+
+  test("forwards prefixContext and suffixContext on dispatch_selection when present", () => {
+    const received: Array<{
+      readonly prefixContext?: string | undefined;
+      readonly suffixContext?: string | undefined;
+    }> = [];
+    dispatchMobileCanvasToHostMessage(
+      {
+        kind: "dispatch_selection",
+        documentId: "doc_1",
+        quote: "target",
+        intent: "ask_agent",
+        prefixContext: "Lead ",
+        suffixContext: " trail",
+      },
+      {
+        onDispatchSelection: (payload) => {
+          received.push({
+            prefixContext: payload.prefixContext,
+            suffixContext: payload.suffixContext,
+          });
+        },
+      },
+    );
+    expect(received).toEqual([{ prefixContext: "Lead ", suffixContext: " trail" }]);
   });
 });
 

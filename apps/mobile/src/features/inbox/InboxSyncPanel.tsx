@@ -33,6 +33,7 @@ function InboxSyncStatusRows({
   return (
     <View style={styles.rowsSection}>
       <MobileRow
+        inset="screen"
         surface="canvas"
         title={t("mobile.settings.networkStatusLabel")}
         trailing={
@@ -48,6 +49,7 @@ function InboxSyncStatusRows({
         }
       />
       <MobileRow
+        inset="screen"
         surface="canvas"
         title={t("sync.metricPendingOutbox")}
         trailing={
@@ -61,6 +63,7 @@ function InboxSyncStatusRows({
       />
       <MobileRow
         testID="inbox-sync-conflicts-row"
+        inset="screen"
         surface="canvas"
         title={t("mobile.settings.conflicts")}
         leading={
@@ -85,11 +88,12 @@ function InboxSyncStatusRows({
         }
         onPress={() => {
           void triggerSelectionHaptic(hapticsEnabled);
-          router.push("/settings?section=conflicts");
+          router.push("/settings/conflicts");
         }}
       />
       <MobileRow
         testID="inbox-sync-deadletter-row"
+        inset="screen"
         surface="canvas"
         title={t("mobile.offline.deadLetterSectionLabel")}
         leading={
@@ -123,7 +127,7 @@ function InboxSyncStatusRows({
         }
         onPress={() => {
           void triggerSelectionHaptic(hapticsEnabled);
-          router.push("/settings?section=deadletter");
+          router.push("/settings/sync");
         }}
       />
     </View>

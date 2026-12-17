@@ -45,6 +45,8 @@ function createRecordingCanvas(): RecordingCanvas {
       setMode: (mode) => {
         calls.push(`mode:${mode}`);
       },
+      applyRewrite: () => undefined,
+      setPdfStudyView: () => undefined,
       setImeSuppressed: (suppressed) => {
         calls.push(`ime:${suppressed}`);
       },

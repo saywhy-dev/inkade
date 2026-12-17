@@ -3,13 +3,29 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { CloudOffIcon } from "@solar-icons/react-native/linear/cloud-off";
 import { LinkIcon } from "@solar-icons/react-native/linear/link";
 import React from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import type { CaptureContentInputRef } from "../../capture/capture-editor-types.ts";
+import type { CaptureMediaAction } from "../../capture/native-media-adapter.ts";
 import type { CaptureFormState } from "../../capture/useCaptureSubmission.ts";
-import { SpacePickerChips } from "../../components/SpacePickerChips.tsx";
-import { MobileEmptyState, NativeRichText } from "../../components/native/index.ts";
-import type { CaptureTarget } from "../../lib/capture-intent.ts";
+import {
+  MobileCard,
+  MobileEmptyState,
+  MobileInput,
+  NativeRichText,
+  SpacePickerChips,
+} from "../../components/native/index.ts";
+import { isCaptureClipUrlMode, type CaptureTarget } from "../../lib/capture-intent.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { CaptureSelection } from "./capture-helpers.ts";
+import { CaptureTemplateStrip } from "./CaptureTemplateStrip.tsx";
+import type { CaptureTemplateId } from "./capture-templates.ts";
 
 export interface CaptureComposerBodyProps {
   readonly form: CaptureFormState;
@@ -23,29 +39,78 @@ export interface CaptureComposerBodyProps {
   readonly hasIncomingUrl: boolean;
   readonly hasIncomingText: boolean;
   readonly scrollPaddingBottom: number;
-  readonly contentInputRef: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
+  readonly mediaBusyAction: CaptureMediaAction | null;
+  readonly isVoiceRecording: boolean;
+  readonly contentInputRef: CaptureContentInputRef;
   readonly onSetField: <K extends keyof CaptureFormState>(field: K, value: CaptureFormState[K]) => void;
   readonly onToggleOptions: () => void;
   readonly onSelectSpace: (spaceId: SpaceId) => void;
   readonly onApplyClipboardUrl: () => void;
   readonly onChangeContent: (next: string) => void;
   readonly onChangeSelection: (selection: CaptureSelection) => void;
+  readonly onSelectTemplate: (templateId: CaptureTemplateId) => void;
+}
+
+function mediaStatusLabel(
+  mediaBusyAction: CaptureMediaAction | null,
+  isVoiceRecording: boolean,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string | null {
+  if (isVoiceRecording) return t("mobile.capture.voiceRecording");
+  if (mediaBusyAction === "voice") return t("mobile.capture.voiceTranscribing");
+  if (mediaBusyAction !== null) return t("mobile.capture.mediaImporting");
+  return null;
+}
+
+function CaptureMediaStatus({
+  mediaBusyAction,
+  isVoiceRecording,
+}: {
+  readonly mediaBusyAction: CaptureMediaAction | null;
+  readonly isVoiceRecording: boolean;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const label = mediaStatusLabel(mediaBusyAction, isVoiceRecording, t);
+  if (!label) return null;
+  return (
+    <View
+      testID="capture-media-status"
+      accessibilityRole="alert"
+      style={[
+        styles.mediaStatus,
+        {
+          backgroundColor: theme.colors.subtleSurface,
+          borderColor: theme.colors.surfaceRim,
+          borderRadius: theme.radii.control,
+        },
+      ]}
+    >
+      <ActivityIndicator size="small" color={theme.colors.actionTint} />
+      <Text style={[styles.mediaStatusText, { color: theme.colors.mutedForeground }]}>
+        {label}
+      </Text>
+    </View>
+  );
 }
 
 function CaptureNotices({
   isOnline,
   target,
+  mode,
   clipboardUrl,
   onApplyClipboardUrl,
 }: {
   readonly isOnline: boolean;
   readonly target: CaptureTarget;
+  readonly mode: CaptureFormState["mode"];
   readonly clipboardUrl: string | null;
   readonly onApplyClipboardUrl: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const pressScale = theme.effectiveReducedMotion ? 1 : 0.96;
+  const clipUrlMode = isCaptureClipUrlMode(mode, target);
 
   return (
     <>
@@ -69,7 +134,7 @@ function CaptureNotices({
         </View>
       ) : null}
 
-      {clipboardUrl && target !== "clip" ? (
+      {clipboardUrl && !clipUrlMode ? (
         <Pressable
           accessibilityRole="button"
           onPress={onApplyClipboardUrl}
@@ -115,62 +180,46 @@ function CaptureOptionsCard({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const metaInputColors = {
-    color: theme.colors.foreground,
-    backgroundColor: theme.colors.canvas,
-    borderColor: theme.colors.hairline,
-    borderRadius: theme.radii.control,
-  };
+  const clipUrlMode = isCaptureClipUrlMode(form.mode, form.target);
+  const showSpacePicker = form.mode !== "note" || form.target !== "daily";
 
   return (
-    <View
-      style={[
-        styles.optionsCard,
-        {
-          backgroundColor: theme.colors.subtleSurface,
-          borderColor: theme.colors.surfaceRim,
-          borderWidth: StyleSheet.hairlineWidth,
-          borderRadius: theme.radii.card,
-        },
-      ]}
+    <MobileCard
+      surface="trough"
+      padding={14}
+      style={styles.optionsCard}
+      testID="capture-options-card"
     >
-      {form.target !== "daily" ? (
-        <SpacePickerChips spaces={visibleSpaces} selectedSpaceId={defaultSpaceId} onSelect={onSelectSpace} />
-      ) : null}
-
-      {form.target === "clip" ? (
-        <View style={styles.field}>
-          <Text style={[styles.fieldLabel, { color: theme.colors.mutedForeground }]}>
-            {t("mobile.capture.titleLabel")}
-          </Text>
-          <TextInput
-            value={form.title}
-            onChangeText={(next) => onSetField("title", next)}
-            placeholder={t("mobile.capture.titlePlaceholder")}
-            placeholderTextColor={theme.colors.mutedForeground}
-            cursorColor={theme.colors.actionTint}
-            keyboardAppearance={theme.isDark ? "dark" : "light"}
-            style={[styles.metaInput, metaInputColors]}
-          />
-        </View>
-      ) : null}
-
-      <View style={styles.field}>
-        <Text style={[styles.fieldLabel, { color: theme.colors.mutedForeground }]}>
-          {t("mobile.capture.tagsLabel")}
-        </Text>
-        <TextInput
-          value={form.tagsRaw}
-          onChangeText={(next) => onSetField("tagsRaw", next)}
-          placeholder={t("mobile.capture.tagsPlaceholder")}
-          placeholderTextColor={theme.colors.mutedForeground}
-          cursorColor={theme.colors.actionTint}
-          keyboardAppearance={theme.isDark ? "dark" : "light"}
-          autoCapitalize="none"
-          style={[styles.metaInput, metaInputColors]}
+      {showSpacePicker ? (
+        <SpacePickerChips
+          spaces={visibleSpaces}
+          selectedSpaceId={defaultSpaceId}
+          onSelect={onSelectSpace}
         />
-      </View>
-    </View>
+      ) : null}
+
+      {clipUrlMode ? (
+        <MobileInput
+          testID="capture-title-input"
+          label={t("mobile.capture.titleLabel")}
+          value={form.title}
+          onChangeText={(next) => onSetField("title", next)}
+          placeholder={t("mobile.capture.titlePlaceholder")}
+          containerTestID="capture-title-input-container"
+        />
+      ) : null}
+
+      <MobileInput
+        testID="capture-tags-input"
+        label={t("mobile.capture.tagsLabel")}
+        value={form.tagsRaw}
+        onChangeText={(next) => onSetField("tagsRaw", next)}
+        placeholder={t("mobile.capture.tagsPlaceholder")}
+        autoCapitalize="none"
+        containerTestID="capture-tags-input-container"
+        inputStyle={{ color: theme.colors.foreground }}
+      />
+    </MobileCard>
   );
 }
 
@@ -178,40 +227,27 @@ function CaptureEditorFields(props: CaptureComposerBodyProps): React.ReactElemen
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const { form, isPreview, hasIncomingUrl, hasIncomingText, contentInputRef } = props;
+  const clipUrlMode = isCaptureClipUrlMode(form.mode, form.target);
 
   return (
     <>
-      {form.target === "clip" ? (
-        <View style={styles.field}>
-          <Text style={[styles.fieldLabel, { color: theme.colors.foreground }]}>
-            {t("mobile.capture.urlLabel")}
-          </Text>
-          <TextInput
-            value={form.url}
-            onChangeText={(next) => props.onSetField("url", next)}
-            placeholder={t("mobile.capture.urlPlaceholder")}
-            placeholderTextColor={theme.colors.mutedForeground}
-            cursorColor={theme.colors.actionTint}
-            keyboardAppearance={theme.isDark ? "dark" : "light"}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            autoFocus={!hasIncomingUrl}
-            style={[
-              styles.urlInput,
-              {
-                color: theme.colors.foreground,
-                backgroundColor: theme.colors.subtleSurface,
-                borderColor: theme.colors.surfaceRim,
-                borderWidth: StyleSheet.hairlineWidth,
-                borderRadius: theme.radii.control,
-              },
-            ]}
-          />
-        </View>
+      {clipUrlMode ? (
+        <MobileInput
+          testID="capture-url-input"
+          label={t("mobile.capture.urlLabel")}
+          value={form.url}
+          onChangeText={(next) => props.onSetField("url", next)}
+          placeholder={t("mobile.capture.urlPlaceholder")}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
+          autoFocus={!hasIncomingUrl}
+          containerTestID="capture-url-input-container"
+          inputStyle={styles.urlInputText}
+        />
       ) : null}
 
-      {form.target !== "clip" && isPreview ? (
+      {!clipUrlMode && isPreview ? (
         <View style={[styles.previewSurface, { backgroundColor: theme.colors.canvas }]}>
           {form.content.trim().length > 0 ? (
             <NativeRichText markdown={form.content} usePaperPalette={false} />
@@ -221,41 +257,34 @@ function CaptureEditorFields(props: CaptureComposerBodyProps): React.ReactElemen
         </View>
       ) : null}
 
-      {form.target === "inbox" && !isPreview ? (
-        <TextInput
+      {form.mode === "note" && form.target === "inbox" && !isPreview ? (
+        <MobileInput
           testID="capture-inline-title-input"
           accessibilityLabel={t("mobile.capture.titleLabel")}
           value={form.title}
           onChangeText={(next) => props.onSetField("title", next)}
           placeholder={t("mobile.capture.titlePlaceholder")}
-          placeholderTextColor={theme.colors.mutedForeground}
-          cursorColor={theme.colors.actionTint}
-          keyboardAppearance={theme.isDark ? "dark" : "light"}
           returnKeyType="next"
           onSubmitEditing={() => contentInputRef.current?.focus()}
-          style={[styles.inlineTitleInput, { color: theme.colors.foreground }]}
+          inputStyle={styles.inlineTitleInput}
         />
       ) : null}
 
-      {form.target !== "clip" && !isPreview ? (
-        <TextInput
-          ref={contentInputRef}
+      {!clipUrlMode && !isPreview ? (
+        <MobileInput
+          testID="capture-content-input"
+          inputRef={contentInputRef}
           accessibilityLabel={t("mobile.capture.contentLabel")}
           accessibilityHint={t("mobile.capture.subtitle")}
           value={form.content}
           onChangeText={props.onChangeContent}
-          onSelectionChange={(event) => {
-            const nextSel = event.nativeEvent.selection;
-            props.onChangeSelection({ start: nextSel.start, end: nextSel.end });
-          }}
+          onSelectionChange={props.onChangeSelection}
           placeholder={t("mobile.capture.contentPlaceholder")}
-          placeholderTextColor={theme.colors.mutedForeground}
-          cursorColor={theme.colors.actionTint}
-          keyboardAppearance={theme.isDark ? "dark" : "light"}
           multiline
           autoFocus={!hasIncomingUrl && !hasIncomingText}
-          textAlignVertical="top"
-          style={[styles.editorInput, { color: theme.colors.foreground }]}
+          containerTestID="capture-content-input-container"
+          style={styles.editorField}
+          inputStyle={styles.editorInput}
         />
       ) : null}
     </>
@@ -263,19 +292,41 @@ function CaptureEditorFields(props: CaptureComposerBodyProps): React.ReactElemen
 }
 
 export function CaptureComposerBody(props: CaptureComposerBodyProps): React.ReactElement {
+  const { theme } = useMobileTheme();
+  const clipUrlMode = isCaptureClipUrlMode(props.form.mode, props.form.target);
+
   return (
-    <>
-      <ScrollView
-        style={styles.scroll}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: props.scrollPaddingBottom }]}
+    <ScrollView
+      style={styles.scroll}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={[
+        styles.scrollContent,
+        {
+          paddingHorizontal: theme.spacing.screenX,
+          paddingBottom: props.scrollPaddingBottom,
+        },
+      ]}
+    >
+      <MobileCard
+        surface="elevated"
+        padding={16}
+        style={styles.composerCard}
+        testID="capture-composer-card"
       >
         <CaptureNotices
           isOnline={props.isOnline}
           target={props.form.target}
+          mode={props.form.mode}
           clipboardUrl={props.clipboardUrl}
           onApplyClipboardUrl={props.onApplyClipboardUrl}
         />
+        <CaptureMediaStatus
+          mediaBusyAction={props.mediaBusyAction}
+          isVoiceRecording={props.isVoiceRecording}
+        />
+        {!clipUrlMode ? (
+          <CaptureTemplateStrip onSelectTemplate={props.onSelectTemplate} />
+        ) : null}
         {props.optionsExpanded ? (
           <CaptureOptionsCard
             form={props.form}
@@ -286,26 +337,34 @@ export function CaptureComposerBody(props: CaptureComposerBodyProps): React.Reac
           />
         ) : null}
         <CaptureEditorFields {...props} />
-      </ScrollView>
-    </>
+      </MobileCard>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  scrollContent: { padding: 16, gap: 14, flexGrow: 1 },
+  scrollContent: { paddingTop: 10, flexGrow: 1 },
+  composerCard: { gap: 14 },
   noticeBanner: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 10 },
   noticeText: { flex: 1, fontSize: 13.5, lineHeight: 19, fontWeight: "600" },
+  mediaStatus: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  mediaStatusText: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: "600" },
   clipDetectCard: { flexDirection: "row", alignItems: "center", gap: 10, padding: 12 },
   clipDetectBody: { flex: 1, gap: 2 },
   clipDetectTitle: { fontSize: 14, lineHeight: 19, fontWeight: "600" },
   clipDetectUrl: { fontSize: 13, lineHeight: 17 },
-  optionsCard: { padding: 14, gap: 12 },
-  field: { gap: 6 },
-  fieldLabel: { fontSize: 13.5, lineHeight: 18, fontWeight: "600" },
-  metaInput: { minHeight: 46, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
-  urlInput: { minHeight: 48, paddingHorizontal: 13, paddingVertical: 12, fontSize: 15.5 },
-  inlineTitleInput: { fontSize: 21, lineHeight: 28, fontWeight: "700", letterSpacing: -0.3, paddingVertical: 2 },
-  editorInput: { flex: 1, minHeight: 220, fontSize: 16.5, lineHeight: 26, paddingVertical: 4 },
+  optionsCard: { gap: 12 },
+  urlInputText: { fontSize: 15.5, lineHeight: 21 },
+  inlineTitleInput: { fontSize: 21, lineHeight: 28, fontWeight: "700", letterSpacing: -0.3 },
+  editorField: { flexGrow: 1 },
+  editorInput: { flex: 1, minHeight: 220, fontSize: 16.5, lineHeight: 26 },
   previewSurface: { minHeight: 220, paddingVertical: 4 },
 });

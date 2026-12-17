@@ -2,16 +2,20 @@ import { describe, expect, test } from "bun:test";
 import {
   asDocumentId,
   asEntityCommentId,
+  asSavedViewId,
   asSpaceId,
   asWorkspaceId,
   type CommentColor,
   type DocumentSummary,
   type EntityCommentListItem,
+  type SavedView,
+  type Space,
 } from "@inkade/core";
 import { enUS, zhCN } from "@inkade/i18n";
 import {
   COMMENT_COLOR_LABEL_KEYS,
   filterLibraryComments,
+  formatSavedViewSummary,
   isEntityDiscussionComment,
   parseDocumentIcon,
   parseLibrarySpaceIdParam,
@@ -19,6 +23,8 @@ import {
   resolveCommentColorLabelKey,
   resolveDocumentStatusBadgeSpec,
   resolveLibraryRowMicroIndicators,
+  resolveSavedViewAction,
+  selectJumpBackInDocuments,
 } from "./library-helpers.ts";
 
 function lookupKey(catalog: Record<string, unknown>, dotted: string): unknown {
@@ -194,5 +200,103 @@ describe("Library deep-link params & highlight color i18n mapping", () => {
     expect(
       filterLibraryComments(comments, { anchorKind: "entity" }).map((c) => c.id as string),
     ).toEqual(["cmt_doc"]);
+  });
+
+  test("selects Jump Back In documents prioritizing active reading progress then recency, excluding daily & trashed", () => {
+    const base: DocumentSummary = {
+      id: asDocumentId("doc_base"),
+      workspaceId: asWorkspaceId("ws_1"),
+      spaceId: asSpaceId("spc_1"),
+      kind: "article",
+      title: "Base",
+      slug: "base",
+      dailyDate: null,
+      excerpt: "",
+      tags: [],
+      version: 1,
+      pinned: false,
+      unreadAgentUpdate: false,
+      lastEditedByType: "human",
+      trashedAt: null,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    };
+    const docs: readonly DocumentSummary[] = [
+      { ...base, id: asDocumentId("doc_daily"), kind: "outline", dailyDate: "2026-12-08", updatedAt: "2026-12-09T00:00:00.000Z" },
+      { ...base, id: asDocumentId("doc_trashed"), trashedAt: "2026-12-08T00:00:00.000Z", updatedAt: "2026-12-09T00:00:00.000Z" },
+      { ...base, id: asDocumentId("doc_recent"), updatedAt: "2026-12-08T12:00:00.000Z" },
+      { ...base, id: asDocumentId("doc_in_progress"), updatedAt: "2026-12-06T12:00:00.000Z" },
+      { ...base, id: asDocumentId("doc_finished"), updatedAt: "2026-12-07T12:00:00.000Z" },
+    ];
+    const items = selectJumpBackInDocuments(
+      docs,
+      { doc_in_progress: 0.45, doc_finished: 1 },
+      4,
+    );
+    expect(items.map((item) => item.doc.id as string)).toEqual([
+      "doc_in_progress",
+      "doc_recent",
+      "doc_finished",
+    ]);
+    expect(items[0]?.readingProgress).toBe(0.45);
+  });
+
+  test("resolves read-only Saved View actions and summary text across document, project, and task targets", () => {
+    const spcId = asSpaceId("spc_research");
+    const spaceById = new Map<Space["id"], Space>([
+      [
+        spcId,
+        {
+          id: spcId,
+          workspaceId: asWorkspaceId("ws_1"),
+          parentId: null,
+          slug: "research",
+          name: "Research",
+          sortOrder: 0,
+          archivedAt: null,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-01T00:00:00.000Z",
+        },
+      ],
+    ]);
+    const docView: SavedView = {
+      id: asSavedViewId("viw_docs"),
+      workspaceId: asWorkspaceId("ws_1"),
+      targetEntityType: "document",
+      name: "Research Clips",
+      filter: { spaceId: spcId, kind: "clip", tag: "ai", sortBy: "title" },
+      displayMode: "grid",
+      groupByField: null,
+      visibleColumns: null,
+      columnWidths: null,
+      sortRules: null,
+      sortOrder: 0,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    };
+    const taskView: SavedView = {
+      ...docView,
+      id: asSavedViewId("viw_tasks"),
+      targetEntityType: "task",
+      name: "Sprint Tasks",
+      filter: {},
+    };
+    expect(resolveSavedViewAction(docView)).toEqual({
+      kind: "documents",
+      spaceId: spcId,
+      kindFilter: "clip",
+      sortMode: "title",
+    });
+    expect(resolveSavedViewAction(taskView)).toEqual({ kind: "tasks" });
+    expect(
+      formatSavedViewSummary(docView, {
+        spaceById,
+        allSpacesLabel: "All Spaces",
+        documentsLabel: "Documents",
+        tasksLabel: "Tasks",
+        projectsLabel: "Projects",
+        kindLabels: { article: "Article", outline: "Outline", clip: "Clip" },
+      }),
+    ).toBe("Research · Clip · #ai");
   });
 });

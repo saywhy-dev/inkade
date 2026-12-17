@@ -30,8 +30,8 @@ describe("Mobile theme floor & preferences sync principal lifecycle", () => {
     // Dark surface warms harsh #0a0b0c ground to warm graphite #111215.
     expect(iosDark.colors.ground).toBe("#111215");
     expect(iosDark.colors.paper.ground).toBe("#111215");
-    expect(buildThemeListExtraData(iosDark)).toBe("dark:terracotta:inkade");
-    expect(buildThemeListExtraData(androidLight)).toBe("light:indigo:inkade");
+    expect(buildThemeListExtraData(iosDark)).toBe("dark:terracotta");
+    expect(buildThemeListExtraData(androidLight)).toBe("light:indigo");
   });
 
   test("resets local preference override tracking on principal change or remote snapshot advance", () => {

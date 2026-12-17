@@ -136,6 +136,21 @@ export function hasPendingActionableApproval(binding: AdeThreadBinding): boolean
   return Boolean(binding.pendingApproval && binding.pendingApproval.decision == null);
 }
 
+/** Steering is available while a thread is queued, running, or waiting for human input. */
+export function isThreadSteerable(status: AdeThreadStatus): boolean {
+  return status === "queued" || status === "running" || status === "waiting_input";
+}
+
+/** Failed threads expose a retry action that requeues the binding. */
+export function canRetryThreadBinding(binding: Pick<AdeThreadBinding, "status">): boolean {
+  return binding.status === "failed";
+}
+
+/** Archived threads no longer expose the archive action. */
+export function canArchiveThreadBinding(binding: Pick<AdeThreadBinding, "status">): boolean {
+  return binding.status !== "archived";
+}
+
 /** Maps an ADE binding status into the mobile Threads filter tabs. */
 export function matchesThreadFilter(status: AdeThreadStatus, filter: ThreadFilterTab): boolean {
   switch (filter) {

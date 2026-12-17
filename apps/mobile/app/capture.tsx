@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCaptureSubmission } from "../src/capture/useCaptureSubmission.ts";
+import type { CaptureMediaAdapter } from "../src/capture/native-media-adapter.ts";
 import { NativeGlassCanvasHost } from "../src/components/native/index.ts";
 import { useActiveKeyboardHeight } from "../src/editor/useActiveKeyboardHeight.ts";
 import { CaptureAccessoryToolbar } from "../src/features/capture/CaptureAccessoryToolbar.tsx";
@@ -12,9 +13,14 @@ import { CaptureTriggerBar } from "../src/features/capture/CaptureTriggerBar.tsx
 import { KeyboardStickyAdapter } from "../src/features/capture/KeyboardStickyAdapter.tsx";
 import { resolveCaptureScrollPaddingBottom } from "../src/features/capture/capture-helpers.ts";
 import { useCaptureEditorState } from "../src/features/capture/useCaptureEditorState.ts";
+import { isCaptureClipUrlMode } from "../src/lib/capture-intent.ts";
 import { useAppStore } from "../src/store/app-store.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 import { resolveSpaceColor } from "../src/theme/tokens.ts";
+
+export interface CaptureModalScreenProps {
+  readonly mediaAdapter?: Partial<CaptureMediaAdapter> | undefined;
+}
 
 function CaptureBottomOverlay({
   bottomInset,
@@ -27,11 +33,12 @@ function CaptureBottomOverlay({
   readonly editor: ReturnType<typeof useCaptureEditorState>;
   readonly selectedSpace: ReturnType<typeof useCaptureSubmission>["visibleSpaces"][number] | null;
 }): React.ReactElement | null {
+  const clipUrlMode = isCaptureClipUrlMode(submission.form.mode, submission.form.target);
   return (
     <View pointerEvents="box-none" style={styles.floatingBottomOverlay}>
       <KeyboardStickyAdapter offset={{ closed: 0, opened: bottomInset }}>
         <View pointerEvents="box-none" style={{ paddingBottom: bottomInset }}>
-          {submission.form.target === "clip" ? null : (
+          {clipUrlMode ? null : (
             <CaptureTriggerBar
               trigger={editor.activeTrigger}
               onSelectValue={editor.handleSelectTriggerSuggestion}
@@ -41,14 +48,20 @@ function CaptureBottomOverlay({
             />
           )}
           <CaptureAccessoryToolbar
+            mode={submission.form.mode}
             target={submission.form.target}
             selectedSpaceName={selectedSpace?.name}
             selectedSpaceColor={resolveSpaceColor(selectedSpace?.color)}
             optionsExpanded={editor.optionsExpanded}
             isPreview={editor.isPreview}
+            mediaBusyAction={submission.mediaBusyAction}
+            isVoiceRecording={submission.isVoiceRecording}
             onToggleSpaceOptions={() => editor.setOptionsExpanded((prev) => !prev)}
             onCommand={editor.handleToolbarCommand}
             onTogglePreview={() => editor.setIsPreview((prev) => !prev)}
+            onPickPhoto={() => void submission.handlePickPhoto()}
+            onPickFile={() => void submission.handlePickFile()}
+            onToggleVoice={() => void submission.handleToggleVoice()}
           />
         </View>
       </KeyboardStickyAdapter>
@@ -56,7 +69,9 @@ function CaptureBottomOverlay({
   );
 }
 
-export default function CaptureModalScreen(): React.ReactElement {
+export default function CaptureModalScreen({
+  mediaAdapter,
+}: CaptureModalScreenProps = {}): React.ReactElement {
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
   const connection = useAppStore((s) => s.connection);
@@ -82,25 +97,29 @@ export default function CaptureModalScreen(): React.ReactElement {
     else router.replace("/(tabs)/daily");
   }, []);
 
-  const submission = useCaptureSubmission({
-    target: typeof params.target === "string" ? params.target : undefined,
-    url: typeof params.url === "string" ? params.url : undefined,
-    text: typeof params.text === "string" ? params.text : undefined,
-    title: typeof params.title === "string" ? params.title : undefined,
-    spaceId: typeof params.spaceId === "string" ? params.spaceId : undefined,
-  });
+  const submission = useCaptureSubmission(
+    {
+      target: typeof params.target === "string" ? params.target : undefined,
+      url: typeof params.url === "string" ? params.url : undefined,
+      text: typeof params.text === "string" ? params.text : undefined,
+      title: typeof params.title === "string" ? params.title : undefined,
+      spaceId: typeof params.spaceId === "string" ? params.spaceId : undefined,
+    },
+    { mediaAdapter },
+  );
   const editor = useCaptureEditorState({
     form: submission.form,
     hasIncomingUrl: submission.hasIncomingUrl,
     hasIncomingText: submission.hasIncomingText,
     setField: submission.setField,
-    selectTarget: submission.selectTarget,
+    selectMorphMode: submission.selectMorphMode,
   });
 
+  const clipUrlMode = isCaptureClipUrlMode(submission.form.mode, submission.form.target);
   const canSave =
     !submission.submitting &&
     connection.status === "connected" &&
-    (submission.form.target === "clip"
+    (clipUrlMode
       ? submission.form.url.trim().length > 0
       : submission.form.content.trim().length > 0);
   const selectedSpace = useMemo(
@@ -122,11 +141,12 @@ export default function CaptureModalScreen(): React.ReactElement {
     >
       <CaptureModalHeader
         topInset={insets.top}
+        mode={submission.form.mode}
         target={submission.form.target}
         canSave={canSave}
         submitting={submission.submitting}
         onDismiss={dismissCapture}
-        onSelectTarget={editor.handleSelectCaptureTarget}
+        onSelectMode={editor.handleSelectCaptureMorph}
         onSubmit={() => void submission.handleSubmit()}
       />
       <CaptureComposerBody
@@ -145,6 +165,8 @@ export default function CaptureModalScreen(): React.ReactElement {
           insets.bottom,
           keyboardHeight,
         )}
+        mediaBusyAction={submission.mediaBusyAction}
+        isVoiceRecording={submission.isVoiceRecording}
         contentInputRef={editor.contentInputRef}
         onSetField={submission.setField}
         onToggleOptions={() => editor.setOptionsExpanded((prev) => !prev)}
@@ -155,6 +177,7 @@ export default function CaptureModalScreen(): React.ReactElement {
           editor.setTriggerDismissedAt(null);
         }}
         onChangeSelection={editor.setSelection}
+        onSelectTemplate={submission.handleSelectTemplate}
       />
     </NativeGlassCanvasHost>
   );

@@ -1259,85 +1259,89 @@ describe("P0-01 mobile multi-namespace unsynced inspection", () => {
     installOfflineShellNativeMock();
 
     const unreadableDbName = "inkade-sync-ns_inspect_unreadable.db";
-    void mock.module("expo-sqlite", () => ({
-      openDatabaseAsync: (dbName: string) =>
-        dbName === unreadableDbName
-          ? Promise.reject(new Error(`SQLite database is unreadable: ${dbName}`))
-          : Promise.resolve(openInMemoryExpoSqlite(dbName)),
-      deleteDatabaseAsync: (dbName: string) => deleteInMemoryExpoSqlite(dbName),
-    }));
+    try {
+      void mock.module("expo-sqlite", () => ({
+        openDatabaseAsync: (dbName: string) =>
+          dbName === unreadableDbName
+            ? Promise.reject(new Error(`SQLite database is unreadable: ${dbName}`))
+            : Promise.resolve(openInMemoryExpoSqlite(dbName)),
+        deleteDatabaseAsync: (dbName: string) => deleteInMemoryExpoSqlite(dbName),
+      }));
 
-    const activeNs = "ns_inspect_active";
-    const historyNs = "ns_inspect_history";
-    const active = await getSharedMobileSyncStores(activeNs);
-    // A namespace the current session never opens, only remembered from a previous run.
-    const history = await getSharedMobileSyncStores(historyNs);
+      const activeNs = "ns_inspect_active";
+      const historyNs = "ns_inspect_history";
+      const active = await getSharedMobileSyncStores(activeNs);
+      // A namespace the current session never opens, only remembered from a previous run.
+      const history = await getSharedMobileSyncStores(historyNs);
 
-    await active.outboxStore.enqueue(makePendingMutation("mut_inspect_active_1"));
-    await history.outboxStore.putDeadLetter({
-      mutationId: "mut_inspect_history_dead_1",
-      clientId: "cli_inspect",
-      clientSeq: 2,
-      partitionKey: `doc:${INSPECT_DOC_ID}`,
-      dependsOn: [],
-      op: {
-        op: "prose.patch",
+      await active.outboxStore.enqueue(makePendingMutation("mut_inspect_active_1"));
+      await history.outboxStore.putDeadLetter({
+        mutationId: "mut_inspect_history_dead_1",
+        clientId: "cli_inspect",
+        clientSeq: 2,
+        partitionKey: `doc:${INSPECT_DOC_ID}`,
+        dependsOn: [],
+        op: {
+          op: "prose.patch",
+          documentId: INSPECT_DOC_ID,
+          baseVersion: 1,
+          baseContentSha256: "f".repeat(64),
+          contentMarkdown: "historical dead letter body",
+          contentSha256: "1".repeat(64),
+          referencedAttachmentIds: [],
+        },
+        errorCode: "VALIDATION_FAILED",
+        errorMessage: "rejected",
+        failedAt: "2026-12-01T00:00:00.000Z",
+        retryable: false,
+      });
+      await history.outboxStore.putPendingBlob({
+        attachmentId: asAttachmentId("att_inspect_history_1"),
         documentId: INSPECT_DOC_ID,
-        baseVersion: 1,
-        baseContentSha256: "f".repeat(64),
-        contentMarkdown: "historical dead letter body",
-        contentSha256: "1".repeat(64),
-        referencedAttachmentIds: [],
-      },
-      errorCode: "VALIDATION_FAILED",
-      errorMessage: "rejected",
-      failedAt: "2026-12-01T00:00:00.000Z",
-      retryable: false,
-    });
-    await history.outboxStore.putPendingBlob({
-      attachmentId: asAttachmentId("att_inspect_history_1"),
-      documentId: INSPECT_DOC_ID,
-      filename: "history.png",
-      mimeType: "image/png",
-      byteSize: 2,
-      sha256: "3".repeat(64),
-      bytes: new Uint8Array([9, 8]),
-      status: "pending_upload",
-      createdAt: "2026-12-01T00:00:00.000Z",
-      orphanedAt: null,
-    });
+        filename: "history.png",
+        mimeType: "image/png",
+        byteSize: 2,
+        sha256: "3".repeat(64),
+        bytes: new Uint8Array([9, 8]),
+        status: "pending_upload",
+        createdAt: "2026-12-01T00:00:00.000Z",
+        orphanedAt: null,
+      });
 
-    const blockedReport = await inspectAllMobileSyncUnsyncedData([activeNs]);
-    expect(blockedReport).toMatchObject({
-      blocked: true,
-      pendingCount: 1,
-      conflictCount: 0,
-      deadLetterCount: 1,
-      pendingBlobCount: 1,
-      mergeReviewCount: 0,
-      inspectionErrors: 0,
-      totalCount: 3,
-    });
+      const blockedReport = await inspectAllMobileSyncUnsyncedData([activeNs]);
+      expect(blockedReport).toMatchObject({
+        blocked: true,
+        pendingCount: 1,
+        conflictCount: 0,
+        deadLetterCount: 1,
+        pendingBlobCount: 1,
+        mergeReviewCount: 0,
+        inspectionErrors: 0,
+        totalCount: 3,
+      });
 
-    // Clearing every namespace flips the same inspection back to a clean, non-blocking report.
-    await purgeAllMobileSyncStores([activeNs]);
-    const clearedReport = await inspectAllMobileSyncUnsyncedData([activeNs]);
-    expect(clearedReport.blocked).toBe(false);
-    expect(clearedReport.totalCount).toBe(0);
-    expect(clearedReport.inspectionErrors).toBe(0);
+      // Clearing every namespace flips the same inspection back to a clean, non-blocking report.
+      await purgeAllMobileSyncStores([activeNs]);
+      const clearedReport = await inspectAllMobileSyncUnsyncedData([activeNs]);
+      expect(clearedReport.blocked).toBe(false);
+      expect(clearedReport.totalCount).toBe(0);
+      expect(clearedReport.inspectionErrors).toBe(0);
 
-    // A known persisted namespace whose SQLite handle cannot be opened must fail closed.
-    writeKvString(MOBILE_KV_KEYS.syncKnownNamespaces, JSON.stringify([unreadableDbName]));
-    const failedReport = await inspectAllMobileSyncUnsyncedData([activeNs]);
-    expect(failedReport.blocked).toBe(true);
-    expect(failedReport.inspectionErrors).toBeGreaterThanOrEqual(1);
-    expect(failedReport.totalCount).toBe(failedReport.inspectionErrors);
+      // A known persisted namespace whose SQLite handle cannot be opened must fail closed.
+      writeKvString(MOBILE_KV_KEYS.syncKnownNamespaces, JSON.stringify([unreadableDbName]));
+      const failedReport = await inspectAllMobileSyncUnsyncedData([activeNs]);
+      expect(failedReport.blocked).toBe(true);
+      expect(failedReport.inspectionErrors).toBeGreaterThanOrEqual(1);
+      expect(failedReport.totalCount).toBe(failedReport.inspectionErrors);
 
-    // The same purge path also drops the unreadable registry entry, so later sessions stay clean.
-    await purgeAllMobileSyncStores([activeNs]);
-    const recoveredReport = await inspectAllMobileSyncUnsyncedData([activeNs]);
-    expect(recoveredReport.blocked).toBe(false);
-    expect(recoveredReport.inspectionErrors).toBe(0);
+      // The same purge path also drops the unreadable registry entry, so later sessions stay clean.
+      await purgeAllMobileSyncStores([activeNs]);
+      const recoveredReport = await inspectAllMobileSyncUnsyncedData([activeNs]);
+      expect(recoveredReport.blocked).toBe(false);
+      expect(recoveredReport.inspectionErrors).toBe(0);
+    } finally {
+      installExpoSqliteMock();
+    }
   });
 
   test("preserves V3 prose.patch semantics, canonical object_blob blobId, and custom:* replica entries cleanly", async () => {

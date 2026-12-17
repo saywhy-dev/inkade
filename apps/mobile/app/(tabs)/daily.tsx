@@ -4,24 +4,26 @@ import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import { SettingsIcon } from "@solar-icons/react-native/linear/settings";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { MobileHeader, type MobileHeaderAction } from "../../src/components/native/index.ts";
+import {
+  MobileHeader,
+  MobileScreen,
+  type MobileHeaderAction,
+} from "../../src/components/native/index.ts";
 import { useActiveKeyboardHeight } from "../../src/editor/useActiveKeyboardHeight.ts";
 import {
   DailyControlsBar,
   type DailySectionFilter,
 } from "../../src/features/daily/DailyControlsBar.tsx";
 import { DailyDatePickerSheet } from "../../src/features/daily/DailyDatePickerSheet.tsx";
-import { DailyFocusTasksCard } from "../../src/features/daily/DailyFocusTasksCard.tsx";
-import { DailyOutlineStream } from "../../src/features/daily/DailyOutlineStream.tsx";
 import {
   computeDailyDockMetrics,
   DailyJumpTodayPill,
   DailyQuickAppendDock,
 } from "../../src/features/daily/DailyQuickAppendDock.tsx";
-import { DailyResurfacingStrip } from "../../src/features/daily/DailyResurfacingStrip.tsx";
 import { DailySevenDayStrip } from "../../src/features/daily/DailySevenDayStrip.tsx";
+import { DailyTabScrollContent } from "../../src/features/daily/DailyTabScrollContent.tsx";
 import { useDailyTabState } from "../../src/features/daily/useDailyTabState.ts";
 import { triggerSelectionHaptic } from "../../src/lib/haptics.ts";
 import { buildMobileTasksTabRoutePath } from "../../src/shell/deep-link-mapper.ts";
@@ -59,7 +61,6 @@ function useDailyHeaderActions(hapticsEnabled: boolean): readonly MobileHeaderAc
 
 export default function NativeDailyTabScreen(): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
   const isFocused = useIsFocused();
   const keyboardHeight = useActiveKeyboardHeight({ enabled: isFocused });
@@ -67,9 +68,6 @@ export default function NativeDailyTabScreen(): React.ReactElement {
   const state = useDailyTabState(params.date, { quickAppendEnabled: isFocused });
   const [sectionFilter, setSectionFilter] = useState<DailySectionFilter>("all");
   const openCalendar = useCallback(() => state.setPickerVisible(true), [state]);
-  const showFocus = sectionFilter === "all" || sectionFilter === "focus";
-  const showStream = sectionFilter === "all" || sectionFilter === "stream";
-  const showResurfacing = sectionFilter === "all" || sectionFilter === "resurfacing";
   const headerActions = useDailyHeaderActions(state.hapticsEnabled);
   const closeQuickAppend = state.closeQuickAppend;
   const wasKeyboardVisibleRef = useRef(false);
@@ -100,7 +98,7 @@ export default function NativeDailyTabScreen(): React.ReactElement {
   );
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
+    <MobileScreen surface="paper" testID="daily-screen">
       <MobileHeader
         variant="root"
         bordered={false}
@@ -122,51 +120,31 @@ export default function NativeDailyTabScreen(): React.ReactElement {
         onOpenCalendar={openCalendar}
       />
       <View style={styles.scrollArea}>
-        <ScrollView
-          style={styles.scroll}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[
-            styles.scrollContent,
-            { paddingHorizontal: theme.spacing.screenX, paddingBottom: scrollBottomPadding },
-          ]}
-          refreshControl={
-            <RefreshControl
-              refreshing={state.refreshing}
-              onRefresh={() => void state.handleRefresh()}
-              tintColor={theme.colors.actionTint}
-            />
-          }
-        >
-          {showFocus ? (
-            <DailyFocusTasksCard
-              selectedDate={state.selectedDate}
-              todayDate={state.todayIso}
-              isViewingToday={state.isViewingToday}
-              onOpenTasks={() => router.push(buildMobileTasksTabRoutePath())}
-              onOpenTask={handleOpenTask}
-            />
-          ) : null}
-          {showStream ? (
-            <DailyOutlineStream
-              documentId={state.dailyDoc?.id}
-              selectedDate={state.selectedDate}
-              isViewingToday={state.isViewingToday}
-              nodes={state.dailyNodes}
-              isLoading={state.dailyLoading}
-              onOpenFullEdit={handleOpenDocument}
-              onOpenWikilink={handleOpenWikilink}
-              onClickTag={handleClickTag}
-            />
-          ) : null}
-          {showResurfacing ? (
-            <DailyResurfacingStrip
-              documentId={state.dailyDoc?.id}
-              workspaceDocs={state.workspaceDocs}
-              todayDate={state.todayIso}
-              onOpenDocument={handleOpenDocument}
-            />
-          ) : null}
-        </ScrollView>
+        <DailyTabScrollContent
+          scrollBottomPadding={scrollBottomPadding}
+          refreshing={state.refreshing}
+          onRefresh={() => void state.handleRefresh()}
+          showTemplateBanner={state.showTemplateBanner}
+          defaultDailyTemplate={state.defaultDailyTemplate}
+          onApplyTemplate={state.handleApplyTemplate}
+          onDismissTemplateBanner={state.dismissTemplateBanner}
+          sectionFilter={sectionFilter}
+          selectedDate={state.selectedDate}
+          todayIso={state.todayIso}
+          isViewingToday={state.isViewingToday}
+          dailyDoc={state.dailyDoc}
+          dailyNodes={state.dailyNodes}
+          dailyLoading={state.dailyLoading}
+          workspaceDocs={state.workspaceDocs}
+          rolloverTodos={state.rolloverTodos}
+          rolloverPending={state.rolloverPending}
+          onRollover={state.handleRollover}
+          onDismissRollover={state.dismissRollover}
+          onOpenDocument={handleOpenDocument}
+          onOpenTask={handleOpenTask}
+          onOpenWikilink={handleOpenWikilink}
+          onClickTag={handleClickTag}
+        />
       </View>
       {!state.isViewingToday && !state.quickAppendOpen && keyboardHeight === 0 ? (
         <DailyJumpTodayPill
@@ -196,13 +174,10 @@ export default function NativeDailyTabScreen(): React.ReactElement {
         onSelectDate={state.setSelectedDate}
         onClose={() => state.setPickerVisible(false)}
       />
-    </View>
+    </MobileScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
   scrollArea: { flex: 1, position: "relative" },
-  scroll: { flex: 1 },
-  scrollContent: { paddingTop: 16, paddingBottom: 24, gap: 24 },
 });

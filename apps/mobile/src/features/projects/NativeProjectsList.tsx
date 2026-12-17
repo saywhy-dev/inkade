@@ -1,7 +1,13 @@
 import type { ProjectRecord, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeProjects, useInkadeWorkflowStates } from "@inkade/sdk/react";
+import {
+  useInkadeProjects,
+  useInkadeSpaces,
+  useInkadeTasks,
+  useInkadeWorkflowStates,
+} from "@inkade/sdk/react";
 import { LegendList } from "@legendapp/list/react-native";
+import { AddCircleIcon } from "@solar-icons/react-native/linear/add-circle";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
 import { CalendarMinimalisticIcon } from "@solar-icons/react-native/linear/calendar-minimalistic";
 import { FolderIcon } from "@solar-icons/react-native/linear/folder";
@@ -10,31 +16,30 @@ import React, { useCallback, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
   MobileBadge,
+  MobileButton,
+  MobileCard,
   MobileEmptyState,
-  MobileRow,
-  type MobileBadgeTone,
-  type MobileRowMetaItem,
+  MobileProgressBar,
+  MobileSectionHeader,
 } from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
+import { selectActiveSpaces } from "../../lib/view-models.ts";
+import { buildMobileProjectRoutePath } from "../../shell/deep-link-mapper.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { buildThemeListExtraData } from "../../theme/tokens.ts";
-import { useInfiniteMobileTasks } from "../tasks/useInfiniteMobileTasks.ts";
-import { buildProjectSummaryModels, type ProjectSummaryCardModel } from "./project-helpers.ts";
-import { buildMobileTasksTabRoutePath } from "../../shell/deep-link-mapper.ts";
+import {
+  buildProjectSummaryModels,
+  resolveProjectStatusBadgeTone,
+  type ProjectSummaryCardModel,
+} from "./project-helpers.ts";
+import { ProjectFormSheet } from "./ProjectFormSheet.tsx";
 
 export interface NativeProjectsListProps {
   readonly spaceId?: SpaceId | null | undefined;
   readonly spaceById?: ReadonlyMap<SpaceId, Space> | undefined;
   readonly bottomPadding?: number | undefined;
   readonly onSelectProject?: ((project: ProjectRecord) => void) | undefined;
-}
-
-function resolveProjectStatusBadgeTone(status: ProjectRecord["status"]): MobileBadgeTone {
-  if (status === "in_progress") return "accent";
-  if (status === "completed") return "success";
-  if (status === "paused") return "warning";
-  return "default";
 }
 
 function ProjectCardRow({
@@ -51,36 +56,16 @@ function ProjectCardRow({
   const { project } = model;
   const progressRatio = model.totalTasks > 0 ? model.completedTasks / model.totalTasks : 0;
 
-  const metaItems: MobileRowMetaItem[] = [
-    {
-      key: "tasks",
-      label: t("projects.tasksCount", {
-        completed: model.completedTasks,
-        total: model.totalTasks,
-      }),
-    },
-  ];
-  if (project.targetDate) {
-    metaItems.push({
-      key: "target-date",
-      label: project.targetDate,
-      icon: <CalendarMinimalisticIcon size={12} color={theme.colors.mutedForeground} />,
-    });
-  }
-  if (spaceName) {
-    metaItems.push({ key: "space", label: spaceName });
-  }
-
   return (
-    <MobileRow
-      testID={`project-row-${project.id}`}
-      density="card"
-      surface="canvas"
-      accessibilityLabel={`${project.keyPrefix} ${project.name}`}
-      onPress={() => onPress(project)}
-      trailing={<AltArrowRightIcon size={15} color={theme.colors.statusIconForeground} />}
-      meta={metaItems}
-      title={
+    <View style={[styles.cardWrap, { paddingHorizontal: theme.spacing.screenX }]}>
+      <MobileCard
+        testID={`project-row-${project.id}`}
+        surface="canvas"
+        padding={14}
+        accessibilityLabel={`${project.keyPrefix} ${project.name}`}
+        style={styles.card}
+        onPress={() => onPress(project)}
+      >
         <View style={styles.topLine}>
           <MobileBadge label={project.keyPrefix} size="sm" rounded="control" />
           <Text
@@ -95,38 +80,73 @@ function ProjectCardRow({
             tone={resolveProjectStatusBadgeTone(project.status)}
             size="sm"
           />
+          <AltArrowRightIcon size={15} color={theme.colors.statusIconForeground} />
         </View>
-      }
-      subtitle={
-        <View style={styles.cardBody}>
-          {project.summary.trim().length > 0 ? (
+
+        {project.summary.trim().length > 0 ? (
+          <Text
+            numberOfLines={2}
+            maxFontSizeMultiplier={theme.typography.bodySecondary.maxFontSizeMultiplier}
+            style={[styles.summary, { color: theme.colors.mutedForeground }]}
+          >
+            {project.summary.trim()}
+          </Text>
+        ) : null}
+
+        <MobileProgressBar
+          value={progressRatio}
+          tone={project.status === "completed" ? "success" : "accent"}
+          height={4}
+        />
+
+        <View style={styles.metaRow}>
+          <Text
+            maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+            style={[
+              theme.typography.tabularNums,
+              {
+                color: theme.colors.mutedForeground,
+                fontSize: theme.typography.caption.fontSize,
+                lineHeight: theme.typography.caption.lineHeight,
+              },
+            ]}
+          >
+            {t("projects.tasksCount", {
+              completed: model.completedTasks,
+              total: model.totalTasks,
+            })}
+          </Text>
+          {project.targetDate ? (
+            <View style={styles.metaItem}>
+              <CalendarMinimalisticIcon size={12} color={theme.colors.mutedForeground} />
+              <Text
+                maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+                style={{
+                  color: theme.colors.mutedForeground,
+                  fontSize: theme.typography.caption.fontSize,
+                  lineHeight: theme.typography.caption.lineHeight,
+                }}
+              >
+                {project.targetDate}
+              </Text>
+            </View>
+          ) : null}
+          {spaceName ? (
             <Text
-              numberOfLines={2}
-              maxFontSizeMultiplier={theme.typography.bodySecondary.maxFontSizeMultiplier}
-              style={[styles.summary, { color: theme.colors.mutedForeground }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+              style={{
+                color: theme.colors.mutedForeground,
+                fontSize: theme.typography.caption.fontSize,
+                lineHeight: theme.typography.caption.lineHeight,
+              }}
             >
-              {project.summary.trim()}
+              {spaceName}
             </Text>
           ) : null}
-          <View style={styles.progressTrackWrap}>
-            <View style={[styles.progressTrack, { backgroundColor: theme.colors.subtleSurface }]}>
-              <View
-                style={[
-                  styles.progressFill,
-                  {
-                    backgroundColor:
-                      project.status === "completed"
-                        ? theme.colors.success
-                        : theme.colors.actionTint,
-                    width: `${Math.min(100, Math.round(progressRatio * 100))}%`,
-                  },
-                ]}
-              />
-            </View>
-          </View>
         </View>
-      }
-    />
+      </MobileCard>
+    </View>
   );
 }
 
@@ -141,25 +161,33 @@ export function NativeProjectsList({
   const isConnected = useAppStore((s) => s.connection.status === "connected");
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const [refreshing, setRefreshing] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
 
   const projectsQuery = useInkadeProjects(
     { ...(spaceId ? { spaceId } : {}), includeArchived: false },
     { enabled: isConnected },
   );
-  const tasksQuery = useInfiniteMobileTasks(
-    { includeCompleted: true, ...(spaceId ? { spaceId } : {}) },
+  const tasksQuery = useInkadeTasks(
+    { includeCompleted: true, limit: 200, ...(spaceId ? { spaceId } : {}) },
     { enabled: isConnected },
   );
   const workflowQuery = useInkadeWorkflowStates({}, { enabled: isConnected });
+  const spacesQuery = useInkadeSpaces({ enabled: isConnected });
+
+  const activeSpaces = useMemo(() => {
+    const fromQuery = selectActiveSpaces(spacesQuery.data ?? []);
+    if (fromQuery.length > 0) return fromQuery;
+    return spaceById ? [...spaceById.values()] : [];
+  }, [spaceById, spacesQuery.data]);
 
   const models = useMemo(
     () =>
       buildProjectSummaryModels(
         projectsQuery.data ?? [],
-        tasksQuery.tasks,
+        tasksQuery.data ?? [],
         workflowQuery.data ?? [],
       ),
-    [projectsQuery.data, tasksQuery.tasks, workflowQuery.data],
+    [projectsQuery.data, tasksQuery.data, workflowQuery.data],
   );
 
   const handlePressProject = useCallback(
@@ -169,7 +197,7 @@ export function NativeProjectsList({
         onSelectProject(project);
         return;
       }
-      router.push(buildMobileTasksTabRoutePath({ projectId: project.id }));
+      router.push(buildMobileProjectRoutePath(project.id));
     },
     [hapticsEnabled, onSelectProject],
   );
@@ -189,39 +217,76 @@ export function NativeProjectsList({
   }
 
   return (
-    <LegendList
-      data={models}
-      extraData={buildThemeListExtraData(theme)}
-      keyExtractor={(item) => item.project.id}
-      estimatedItemSize={106}
-      recycleItems
-      refreshing={refreshing}
-      onRefresh={handleRefresh}
-      contentContainerStyle={{ paddingBottom: bottomPadding }}
-      renderItem={({ item }) => (
-        <ProjectCardRow
-          model={item}
-          spaceName={spaceById?.get(item.project.spaceId)?.name}
-          onPress={handlePressProject}
-        />
-      )}
-      ListEmptyComponent={
-        <MobileEmptyState
-          title={t("projects.emptyTitle")}
-          description={t("projects.emptyDesc")}
-          icon={<FolderIcon size={24} color={theme.colors.mutedForeground} />}
-        />
-      }
-    />
+    <View style={styles.root}>
+      <LegendList
+        data={models}
+        extraData={buildThemeListExtraData(theme)}
+        keyExtractor={(item) => item.project.id}
+        estimatedItemSize={120}
+        recycleItems
+        refreshing={refreshing}
+        onRefresh={handleRefresh}
+        contentContainerStyle={{ paddingTop: 6, paddingBottom: bottomPadding }}
+        ListHeaderComponent={
+          <View style={[styles.listHeader, { paddingHorizontal: theme.spacing.screenX }]}>
+            <MobileSectionHeader
+              title={t("mobile.projects.title")}
+              count={models.length}
+              icon={<FolderIcon size={14} color={theme.colors.statusIconForeground} />}
+            />
+            <MobileButton
+              testID="projects-create-btn"
+              variant="tonal"
+              size="compact"
+              label={t("mobile.projects.createBtn")}
+              icon={<AddCircleIcon size={15} color={theme.colors.actionTint} />}
+              onPress={() => setCreateOpen(true)}
+            />
+          </View>
+        }
+        renderItem={({ item }) => (
+          <ProjectCardRow
+            model={item}
+            spaceName={spaceById?.get(item.project.spaceId)?.name}
+            onPress={handlePressProject}
+          />
+        )}
+        ListEmptyComponent={
+          <MobileEmptyState
+            title={t("projects.emptyTitle")}
+            description={t("projects.emptyDesc")}
+            actionLabel={t("mobile.projects.createBtn")}
+            onAction={() => setCreateOpen(true)}
+            icon={<FolderIcon size={24} color={theme.colors.mutedForeground} />}
+          />
+        }
+      />
+
+      <ProjectFormSheet
+        visible={createOpen}
+        mode="create"
+        spaces={activeSpaces}
+        defaultSpaceId={spaceId ?? activeSpaces[0]?.id}
+        onClose={() => setCreateOpen(false)}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: { flex: 1 },
+  listHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    paddingBottom: 10,
+  },
+  cardWrap: { paddingBottom: 10 },
+  card: { gap: 8 },
   topLine: { flexDirection: "row", alignItems: "center", gap: 8 },
   title: { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: "600" },
-  cardBody: { gap: 6 },
   summary: { fontSize: 13.5, lineHeight: 19 },
-  progressTrackWrap: { paddingVertical: 2 },
-  progressTrack: { height: 4, borderRadius: 2, overflow: "hidden" },
-  progressFill: { height: 4, borderRadius: 2 },
+  metaRow: { flexDirection: "row", alignItems: "center", gap: 12, flexWrap: "wrap" },
+  metaItem: { flexDirection: "row", alignItems: "center", gap: 4 },
 });

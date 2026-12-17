@@ -14,6 +14,7 @@ import {
   OutlineZoomBreadcrumbStrip,
 } from "./DocumentEditChrome.tsx";
 import { DocumentInNoteFindBar } from "./DocumentInNoteFindBar.tsx";
+import { DocumentPdfStudyToggle } from "./DocumentPdfStudyView.tsx";
 import {
   DocumentReadHeader,
   DocumentReaderFloatingBar,
@@ -98,18 +99,27 @@ export function DocumentTopChrome({
   if (isCollapsedReadChrome) return null;
 
   return (
-    <DocumentReadHeader
-      title={ctrl.displayTitle}
-      syncStatus={ctrl.headerSync.status}
-      syncLabel={t(ctrl.headerSync.labelKey)}
-      findOpen={ctrl.findOpen}
-      completedTasks={ctrl.taskCounts.completed}
-      totalTasks={ctrl.taskCounts.total}
-      onBack={ctrl.handleNavigateBack}
-      onPressTaskRing={() => ctrl.setActiveSheet({ kind: "relations", tab: "stats" })}
-      onOpenFind={ctrl.handleOpenFind}
-      onEnterEdit={ctrl.handleEnterEditMode}
-    />
+    <>
+      <DocumentReadHeader
+        title={ctrl.displayTitle}
+        syncStatus={ctrl.headerSync.status}
+        syncLabel={t(ctrl.headerSync.labelKey)}
+        findOpen={ctrl.findOpen}
+        completedTasks={ctrl.taskCounts.completed}
+        totalTasks={ctrl.taskCounts.total}
+        onBack={ctrl.handleNavigateBack}
+        onPressTaskRing={() => ctrl.setActiveSheet({ kind: "relations", tab: "stats" })}
+        onOpenFind={ctrl.handleOpenFind}
+        onEnterEdit={ctrl.handleEnterEditMode}
+        onOpenMore={() => ctrl.setActiveSheet({ kind: "more" })}
+      />
+      {ctrl.pdfStudy.hasAsset ? (
+        <DocumentPdfStudyToggle
+          activeView={ctrl.pdfStudy.activeView}
+          onChangeView={ctrl.pdfStudy.setActiveView}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -144,6 +154,12 @@ export function DocumentFloatingCanvasOverlay({
             onHighlightAndNote={() =>
               ctrl.setActiveSheet({ kind: "selectionNote", selection })
             }
+            onAiRewrite={() =>
+              ctrl.setActiveSheet({ kind: "aiAde", initialTab: "rewrite", selection })
+            }
+            onDispatchAde={() =>
+              ctrl.setActiveSheet({ kind: "aiAde", initialTab: "ade", selection })
+            }
             onCopyQuote={() => {
               void ctrl.handleCopySelectionQuote(selection, ctrl.handleClearSelection);
             }}
@@ -160,6 +176,7 @@ export function DocumentFloatingCanvasOverlay({
         <DocumentReaderFloatingBar
           visible
           annotationsCount={ctrl.comments.length}
+          progress={ctrl.readingProgress}
           onOpenToc={() => ctrl.setActiveSheet({ kind: "relations", tab: "toc" })}
           onOpenRelations={() => ctrl.setActiveSheet({ kind: "relations", tab: "annotations" })}
           onOpenTypography={() => ctrl.setActiveSheet({ kind: "typography" })}
@@ -267,6 +284,7 @@ export function DocumentEditBottomDock({
       />
       <MobileEditorFormatMatrix
         visible={editDockState.showFormatMatrix}
+        docKind={document.kind}
         selection={ctrl.selectionState}
         onExecCommand={(cmd, payload) => {
           lastMatrixCommandAtRef.current = Date.now();

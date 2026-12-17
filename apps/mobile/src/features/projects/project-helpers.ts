@@ -1,4 +1,16 @@
-import type { ProjectId, ProjectRecord, ProjectStatus, TaskRecord, WorkflowStateId, WorkflowStateRecord } from "@inkade/core";
+import type {
+  DocumentId,
+  DocumentSummary,
+  EntityLinkRecord,
+  ProjectId,
+  ProjectMilestoneId,
+  ProjectRecord,
+  ProjectStatus,
+  TaskRecord,
+  WorkflowStateId,
+  WorkflowStateRecord,
+} from "@inkade/core";
+import type { MobileBadgeTone } from "../../components/native/index.ts";
 
 export type ProjectStatusLabelKey =
   | "projects.statusBacklog"
@@ -16,6 +28,15 @@ const PROJECT_STATUS_LABEL_KEYS: Readonly<Record<ProjectStatus, ProjectStatusLab
   completed: "projects.statusCompleted",
   canceled: "projects.statusCanceled",
 };
+
+export const PROJECT_STATUS_LIST: readonly ProjectStatus[] = [
+  "in_progress",
+  "planned",
+  "backlog",
+  "paused",
+  "completed",
+  "canceled",
+];
 
 const PROJECT_STATUS_ORDER: Readonly<Record<ProjectStatus, number>> = {
   in_progress: 0,
@@ -35,8 +56,71 @@ export interface ProjectSummaryCardModel {
   readonly completionPercent: number;
 }
 
-function resolveProjectStatusLabelKey(status: ProjectStatus): ProjectStatusLabelKey {
+export function resolveProjectStatusLabelKey(status: ProjectStatus): ProjectStatusLabelKey {
   return PROJECT_STATUS_LABEL_KEYS[status];
+}
+
+export function resolveProjectStatusBadgeTone(status: ProjectStatus): MobileBadgeTone {
+  if (status === "in_progress") return "accent";
+  if (status === "completed") return "success";
+  if (status === "paused") return "warning";
+  return "default";
+}
+
+export function buildMilestoneTaskStatsMap(
+  tasks: readonly TaskRecord[],
+): ReadonlyMap<ProjectMilestoneId, { readonly total: number; readonly completed: number }> {
+  const stats = new Map<ProjectMilestoneId, { total: number; completed: number }>();
+  for (const task of tasks) {
+    if (!task.milestoneId || task.trashedAt !== null) continue;
+    const entry = stats.get(task.milestoneId) ?? { total: 0, completed: 0 };
+    entry.total += 1;
+    if (task.completedAt !== null || task.canceledAt !== null) {
+      entry.completed += 1;
+    }
+    stats.set(task.milestoneId, entry);
+  }
+  return stats;
+}
+
+export function deriveProjectKeyPrefix(name: string): string {
+  const letters = name.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+  if (letters.length >= 2 && /^[A-Z]/.test(letters)) {
+    return letters.slice(0, 4);
+  }
+  return "PRJ";
+}
+
+function isProjectDocumentLink(link: EntityLinkRecord): boolean {
+  return link.srcType === "project" && link.dstType === "document" && Boolean(link.dstId);
+}
+
+export function selectProjectRelatedDocuments(
+  links: readonly EntityLinkRecord[],
+  spaceArticles: readonly DocumentSummary[],
+): {
+  readonly relatedLinks: readonly EntityLinkRecord[];
+  readonly relatedDocs: readonly DocumentSummary[];
+  readonly bindableDocs: readonly DocumentSummary[];
+} {
+  const relatedLinks = links.filter(isProjectDocumentLink);
+  const docsById = new Map<DocumentId, DocumentSummary>(
+    spaceArticles.map((doc) => [doc.id, doc]),
+  );
+  const relatedIds = new Set<DocumentId>();
+  const relatedDocs: DocumentSummary[] = [];
+  for (const link of relatedLinks) {
+    if (!link.dstId) continue;
+    const docId = link.dstId as DocumentId;
+    if (relatedIds.has(docId)) continue;
+    relatedIds.add(docId);
+    const doc = docsById.get(docId);
+    if (doc && doc.trashedAt === null) relatedDocs.push(doc);
+  }
+  const bindableDocs = spaceArticles.filter(
+    (doc) => doc.trashedAt === null && !relatedIds.has(doc.id),
+  );
+  return { relatedLinks, relatedDocs, bindableDocs };
 }
 
 function isProjectTaskCompleted(

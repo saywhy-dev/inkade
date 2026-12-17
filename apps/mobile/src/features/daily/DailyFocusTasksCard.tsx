@@ -124,18 +124,16 @@ function DailyFocusTaskRow({
 
   return (
     <MobileRow
-      surface="canvas"
+      surface="trough"
       showDivider={false}
       alignLeadingToTop
       onPress={() => onOpenTask?.(item.id)}
-      style={{ marginHorizontal: -theme.spacing.screenX }}
       leading={
         <MobileTaskCheckbox
           checked={isChecked}
           overdue={isTodayFlag}
           accessibilityLabel={t("tasks.toggleTaskAria", { title: item.title })}
           onPress={() => onToggle(item)}
-          style={styles.checkboxLead}
         />
       }
       title={
@@ -326,7 +324,6 @@ const styles = StyleSheet.create({
   listWrap: { paddingTop: 6 },
   emptyText: { paddingVertical: 10, fontSize: 14.5, lineHeight: 20 },
   taskRow: { flexDirection: "row", alignItems: "flex-start", minHeight: 48 },
-  checkboxLead: { marginLeft: -14 },
   taskBody: {
     flex: 1,
     minHeight: 48,

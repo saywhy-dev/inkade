@@ -19,7 +19,7 @@ export interface UseMobilePreferencesSyncResult {
 /**
  * Subscribes to `@inkade/sdk/react` `usePreferencesBidirectionalSync` bridging
  * `MobileThemeContext` / `theme-prefs.ts` as its `PreferencesStorageAdapter`.
- * Persists offline theme/accent/skin/font/paper edits across restarts and flushes
+ * Persists offline theme/accent/font/paper edits across restarts and flushes
  * automatically on `isOnline` reconnect and `AppState` active transitions.
  */
 export function useMobilePreferencesSync(): UseMobilePreferencesSyncResult {

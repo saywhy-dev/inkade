@@ -1,4 +1,6 @@
 import type {
+  ProjectId,
+  SpaceId,
   TaskPriority,
   TaskRecord,
   WorkflowStateId,
@@ -70,31 +72,46 @@ async function executeToggleTaskDone(
   }
 }
 
-async function executeDeferTaskToTomorrow(
+type TaskUpdatePatch = Parameters<UseLocalFirstTaskMutationsResult["update"]["mutateAsync"]>[0]["patch"];
+
+interface TaskUndoableUpdateSpec {
+  readonly task: TaskRecord;
+  readonly patch: TaskUpdatePatch;
+  readonly previousPatch: TaskUpdatePatch;
+  readonly successMessage: string;
+  readonly successTone?: "default" | "success" | undefined;
+  readonly haptic?: "light" | "medium" | undefined;
+  readonly invalidateOnError?: boolean | undefined;
+  readonly errorHaptic?: boolean | undefined;
+  readonly lockIds?: Set<string> | undefined;
+}
+
+async function runTaskUpdateWithUndo(
   ctx: TaskActionRunnerContext,
-  task: TaskRecord,
-): Promise<void> {
-  const tomorrowIso = computeTomorrowIsoDate();
-  const prevScheduled = task.scheduledDate;
-  void triggerImpactHaptic(ctx.hapticsEnabled, "medium");
+  spec: TaskUndoableUpdateSpec,
+): Promise<boolean> {
+  const { task, lockIds } = spec;
+  if (lockIds?.has(task.id)) return false;
+  lockIds?.add(task.id);
+  void triggerImpactHaptic(ctx.hapticsEnabled, spec.haptic ?? "light");
   try {
     const res = await ctx.taskMutations.update.mutateAsync({
       taskId: task.id,
-      patch: { scheduledDate: tomorrowIso },
+      patch: spec.patch,
       baseVersion: task.version,
     });
     const undoBaseVersion = res?.task?.version ?? task.version + 1;
     void ctx.invalidateTasks(task.id);
     ctx.showToast(
       {
-        message: ctx.t("tasks.whenRescheduledToast", { date: tomorrowIso }),
-        tone: "default",
+        message: spec.successMessage,
+        tone: spec.successTone ?? "success",
         haptic: "none",
         onUndo: () => {
           void ctx.taskMutations.update
             .mutateAsync({
               taskId: task.id,
-              patch: { scheduledDate: prevScheduled },
+              patch: spec.previousPatch,
               baseVersion: undoBaseVersion,
             })
             .then(() => ctx.invalidateTasks(task.id))
@@ -105,10 +122,35 @@ async function executeDeferTaskToTomorrow(
       },
       5000,
     );
+    return true;
   } catch (err) {
-    void ctx.invalidateTasks(task.id);
+    if (spec.invalidateOnError !== false) {
+      void ctx.invalidateTasks(task.id);
+    }
+    if (spec.errorHaptic !== false) {
+      void triggerOutcomeHaptic(ctx.hapticsEnabled, "error");
+    }
     ctx.showToast({ message: formatErrorMessage(err, ctx.t), tone: "error" });
+    return false;
+  } finally {
+    lockIds?.delete(task.id);
   }
+}
+
+async function executeDeferTaskToTomorrow(
+  ctx: TaskActionRunnerContext,
+  task: TaskRecord,
+): Promise<void> {
+  const tomorrowIso = computeTomorrowIsoDate();
+  await runTaskUpdateWithUndo(ctx, {
+    task,
+    patch: { scheduledDate: tomorrowIso },
+    previousPatch: { scheduledDate: task.scheduledDate },
+    successMessage: ctx.t("tasks.whenRescheduledToast", { date: tomorrowIso }),
+    successTone: "default",
+    haptic: "medium",
+    errorHaptic: false,
+  });
 }
 
 async function executeRescheduleTask(
@@ -116,41 +158,18 @@ async function executeRescheduleTask(
   task: TaskRecord,
   patch: AgendaSchedulePatch,
 ): Promise<void> {
-  const previous: AgendaSchedulePatch = {
-    scheduledDate: task.scheduledDate,
-    scheduledStartMin: task.scheduledStartMin,
-    durationMin: task.durationMin,
-  };
-  void triggerImpactHaptic(ctx.hapticsEnabled, "medium");
-  try {
-    const res = await ctx.taskMutations.update.mutateAsync({
-      taskId: task.id,
-      patch: { ...patch },
-      baseVersion: task.version,
-    });
-    const undoBaseVersion = res?.task?.version ?? task.version + 1;
-    void ctx.invalidateTasks(task.id);
-    ctx.showToast(
-      {
-        message: ctx.t("mobile.agenda.rescheduledToast"),
-        tone: "default",
-        haptic: "none",
-        onUndo: () => {
-          void ctx.taskMutations.update
-            .mutateAsync({ taskId: task.id, patch: previous, baseVersion: undoBaseVersion })
-            .then(() => ctx.invalidateTasks(task.id))
-            .catch(() => {
-              ctx.showToast({ message: ctx.t("tasks.toggleFailed"), tone: "error" });
-            });
-        },
-      },
-      5000,
-    );
-  } catch (err) {
-    void ctx.invalidateTasks(task.id);
-    void triggerOutcomeHaptic(ctx.hapticsEnabled, "error");
-    ctx.showToast({ message: formatErrorMessage(err, ctx.t), tone: "error" });
-  }
+  await runTaskUpdateWithUndo(ctx, {
+    task,
+    patch: { ...patch },
+    previousPatch: {
+      scheduledDate: task.scheduledDate,
+      scheduledStartMin: task.scheduledStartMin,
+      durationMin: task.durationMin,
+    },
+    successMessage: ctx.t("mobile.agenda.rescheduledToast"),
+    successTone: "default",
+    haptic: "medium",
+  });
 }
 
 async function executeUpdateTaskDueDate(
@@ -158,41 +177,12 @@ async function executeUpdateTaskDueDate(
   task: TaskRecord,
   dueDate: string | null,
 ): Promise<void> {
-  const previousDueDate = task.dueDate;
-  void triggerImpactHaptic(ctx.hapticsEnabled, "light");
-  try {
-    const res = await ctx.taskMutations.update.mutateAsync({
-      taskId: task.id,
-      patch: { dueDate },
-      baseVersion: task.version,
-    });
-    const undoBaseVersion = res?.task?.version ?? task.version + 1;
-    void ctx.invalidateTasks(task.id);
-    ctx.showToast(
-      {
-        message: ctx.t("mobile.tasks.dueDateUpdatedToast"),
-        tone: "success",
-        haptic: "none",
-        onUndo: () => {
-          void ctx.taskMutations.update
-            .mutateAsync({
-              taskId: task.id,
-              patch: { dueDate: previousDueDate },
-              baseVersion: undoBaseVersion,
-            })
-            .then(() => ctx.invalidateTasks(task.id))
-            .catch(() => {
-              ctx.showToast({ message: ctx.t("tasks.toggleFailed"), tone: "error" });
-            });
-        },
-      },
-      5000,
-    );
-  } catch (err) {
-    void ctx.invalidateTasks(task.id);
-    void triggerOutcomeHaptic(ctx.hapticsEnabled, "error");
-    ctx.showToast({ message: formatErrorMessage(err, ctx.t), tone: "error" });
-  }
+  await runTaskUpdateWithUndo(ctx, {
+    task,
+    patch: { dueDate },
+    previousPatch: { dueDate: task.dueDate },
+    successMessage: ctx.t("mobile.tasks.dueDateUpdatedToast"),
+  });
 }
 
 async function executeCreateFirstClassTask(
@@ -224,44 +214,14 @@ async function executeUpdateTaskPriority(
   priority: TaskPriority,
 ): Promise<void> {
   if (task.priority === priority) return;
-  if (ctx.priorityLockIds?.has(task.id)) return;
-  ctx.priorityLockIds?.add(task.id);
-  const previousPriority = task.priority;
-  void triggerImpactHaptic(ctx.hapticsEnabled, "light");
-  try {
-    const res = await ctx.taskMutations.update.mutateAsync({
-      taskId: task.id,
-      patch: { priority },
-      baseVersion: task.version,
-    });
-    const undoBaseVersion = res?.task?.version ?? task.version + 1;
-    void ctx.invalidateTasks(task.id);
-    ctx.showToast(
-      {
-        message: ctx.t("mobile.tasks.priorityUpdatedToast"),
-        tone: "success",
-        haptic: "none",
-        onUndo: () => {
-          void ctx.taskMutations.update
-            .mutateAsync({
-              taskId: task.id,
-              patch: { priority: previousPriority },
-              baseVersion: undoBaseVersion,
-            })
-            .then(() => ctx.invalidateTasks(task.id))
-            .catch(() => {
-              ctx.showToast({ message: ctx.t("tasks.toggleFailed"), tone: "error" });
-            });
-        },
-      },
-      5000,
-    );
-  } catch (err) {
-    void triggerOutcomeHaptic(ctx.hapticsEnabled, "error");
-    ctx.showToast({ message: formatErrorMessage(err, ctx.t), tone: "error" });
-  } finally {
-    ctx.priorityLockIds?.delete(task.id);
-  }
+  await runTaskUpdateWithUndo(ctx, {
+    task,
+    patch: { priority },
+    previousPatch: { priority: task.priority },
+    successMessage: ctx.t("mobile.tasks.priorityUpdatedToast"),
+    invalidateOnError: false,
+    lockIds: ctx.priorityLockIds,
+  });
 }
 
 async function executeUpdateTaskDetails(
@@ -277,41 +237,13 @@ async function executeUpdateTaskDetails(
     prevPatch.descriptionMarkdown = task.descriptionMarkdown;
   }
   if (Object.keys(prevPatch).length === 0) return true;
-  void triggerImpactHaptic(ctx.hapticsEnabled, "light");
-  try {
-    const res = await ctx.taskMutations.update.mutateAsync({
-      taskId: task.id,
-      patch,
-      baseVersion: task.version,
-    });
-    const undoBaseVersion = res?.task?.version ?? task.version + 1;
-    void ctx.invalidateTasks(task.id);
-    ctx.showToast(
-      {
-        message: ctx.t("mobile.tasks.detailsSavedToast"),
-        tone: "success",
-        haptic: "none",
-        onUndo: () => {
-          void ctx.taskMutations.update
-            .mutateAsync({
-              taskId: task.id,
-              patch: prevPatch,
-              baseVersion: undoBaseVersion,
-            })
-            .then(() => ctx.invalidateTasks(task.id))
-            .catch(() => {
-              ctx.showToast({ message: ctx.t("tasks.toggleFailed"), tone: "error" });
-            });
-        },
-      },
-      5000,
-    );
-    return true;
-  } catch (err) {
-    void triggerOutcomeHaptic(ctx.hapticsEnabled, "error");
-    ctx.showToast({ message: formatErrorMessage(err, ctx.t), tone: "error" });
-    return false;
-  }
+  return runTaskUpdateWithUndo(ctx, {
+    task,
+    patch,
+    previousPatch: prevPatch,
+    successMessage: ctx.t("mobile.tasks.detailsSavedToast"),
+    invalidateOnError: false,
+  });
 }
 
 async function executeDeleteTask(
@@ -420,41 +352,19 @@ export function useMobileTaskActions() {
 
   const updateTaskStatus = useCallback(
     async (task: TaskRecord, statusId: WorkflowStateId): Promise<void> => {
-      const previousStatusId = task.statusId;
-      void triggerImpactHaptic(hapticsEnabled, "light");
-      try {
-        const res = await taskMutations.update.mutateAsync({
-          taskId: task.id,
+      await runTaskUpdateWithUndo(
+        { t, hapticsEnabled, taskMutations, invalidateTasks, showToast },
+        {
+          task,
           patch: { statusId },
-          baseVersion: task.version,
-        });
-        const undoBaseVersion = res?.task?.version ?? task.version + 1;
-        void invalidateTasks(task.id);
-        showToast(
-          {
-            message: t("mobile.tasks.statusUpdatedToast"),
-            tone: "success",
-            haptic: "none",
-            onUndo: () => {
-              void taskMutations.update
-                .mutateAsync({
-                  taskId: task.id,
-                  patch: { statusId: previousStatusId },
-                  baseVersion: undoBaseVersion,
-                })
-                .then(() => invalidateTasks(task.id))
-                .catch(() => {
-                  showToast({ message: t("tasks.toggleFailed"), tone: "error" });
-                });
-            },
-          },
-          5000,
-        );
-      } catch (err) {
-        showToast({ message: formatErrorMessage(err, t), tone: "error" });
-      }
+          previousPatch: { statusId: task.statusId },
+          successMessage: t("mobile.tasks.statusUpdatedToast"),
+          invalidateOnError: false,
+          errorHaptic: false,
+        },
+      );
     },
-    [hapticsEnabled, invalidateTasks, showToast, t, taskMutations.update],
+    [hapticsEnabled, invalidateTasks, showToast, t, taskMutations],
   );
 
   const createFirstClassTask = useCallback(
@@ -476,6 +386,53 @@ export function useMobileTaskActions() {
     [hapticsEnabled, invalidateTasks, showToast, t, taskMutations],
   );
 
+  const updateTaskScheduledDate = useCallback(
+    async (task: TaskRecord, scheduledDate: string | null): Promise<void> => {
+      await runTaskUpdateWithUndo(
+        { t, hapticsEnabled, taskMutations, invalidateTasks, showToast },
+        {
+          task,
+          patch: { scheduledDate },
+          previousPatch: { scheduledDate: task.scheduledDate },
+          successMessage: t("mobile.agenda.rescheduledToast"),
+        },
+      );
+    },
+    [hapticsEnabled, invalidateTasks, showToast, t, taskMutations],
+  );
+
+  const updateTaskProject = useCallback(
+    async (task: TaskRecord, projectId: ProjectId | null): Promise<void> => {
+      if (task.projectId === projectId) return;
+      await runTaskUpdateWithUndo(
+        { t, hapticsEnabled, taskMutations, invalidateTasks, showToast },
+        {
+          task,
+          patch: { projectId },
+          previousPatch: { projectId: task.projectId },
+          successMessage: t("mobile.tasks.detailsSavedToast"),
+        },
+      );
+    },
+    [hapticsEnabled, invalidateTasks, showToast, t, taskMutations],
+  );
+
+  const updateTaskSpace = useCallback(
+    async (task: TaskRecord, spaceId: SpaceId): Promise<void> => {
+      if (task.spaceId === spaceId) return;
+      await runTaskUpdateWithUndo(
+        { t, hapticsEnabled, taskMutations, invalidateTasks, showToast },
+        {
+          task,
+          patch: { spaceId, projectId: null },
+          previousPatch: { spaceId: task.spaceId, projectId: task.projectId },
+          successMessage: t("mobile.tasks.detailsSavedToast"),
+        },
+      );
+    },
+    [hapticsEnabled, invalidateTasks, showToast, t, taskMutations],
+  );
+
   const isMutating =
     taskMutations.create.isPending ||
     taskMutations.update.isPending ||
@@ -490,6 +447,9 @@ export function useMobileTaskActions() {
       updateTaskStatus,
       updateTaskDetails,
       updateTaskDueDate,
+      updateTaskScheduledDate,
+      updateTaskProject,
+      updateTaskSpace,
       deleteTask,
       createFirstClassTask,
       rescheduleTask,
@@ -505,6 +465,9 @@ export function useMobileTaskActions() {
       updateTaskDetails,
       updateTaskDueDate,
       updateTaskPriority,
+      updateTaskProject,
+      updateTaskScheduledDate,
+      updateTaskSpace,
       updateTaskStatus,
     ],
   );

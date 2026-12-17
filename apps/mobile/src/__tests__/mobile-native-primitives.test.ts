@@ -1,12 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import React from "react";
 import {
   CANONICAL_ACCENT_PALETTES,
   CANONICAL_PAPER_SEPIA,
-  CANONICAL_SKIN_TOKENS,
   CANONICAL_SURFACE_PALETTES,
   cloneDefaultUserPreferences,
   MOBILE_TYPOGRAPHY_SCALE,
-  MOBILE_UI_SKIN_IDS,
   type MobileTextRoleSpec,
   type UserPreferencesRecord,
 } from "@inkade/core";
@@ -24,8 +23,13 @@ import {
   splitMarkdownBlocks,
 } from "../components/native/markdown-blocks.ts";
 import { resolveReanimatedSwipeable } from "../components/native/swipeable-adapter.ts";
-import { MOBILE_KV_KEYS } from "../storage/keys.ts";
-import { removeKvKey, writeKvString } from "../storage/kv.ts";
+import { MOBILE_KV_KEYS, MOBILE_THEME_PREF_KV_KEYS } from "../storage/keys.ts";
+import { readKvString, removeKvKey, writeKvString } from "../storage/kv.ts";
+import { ensureRnModuleMocks } from "../test-utils/rn-module-mocks.ts";
+import {
+  renderMobileScreen,
+  type RenderedMobileScreen,
+} from "../test-utils/rn-screen-harness.tsx";
 import { computeRemoteThemePrefPatch } from "../theme/preferences-sync-logic.ts";
 import { readAllThemePrefs, type ThemePrefKey, type ThemePrefsState } from "../theme/theme-prefs.ts";
 import {
@@ -58,7 +62,7 @@ function collectLeafStrings(obj: Record<string, unknown>): string[] {
   return out;
 }
 
-describe("Mobile native theme tokens, typography ladder & 10-skin parity", () => {
+describe("Mobile native theme tokens, typography ladder & locked Inkade Native parity", () => {
   test("derives surface, accent, sepia paper, and typography tokens directly from @inkade/core", () => {
     expect(SURFACE_PALETTES).toBe(CANONICAL_SURFACE_PALETTES);
     expect(LIGHT_ACCENTS).toBe(CANONICAL_ACCENT_PALETTES.light);
@@ -100,68 +104,47 @@ describe("Mobile native theme tokens, typography ladder & 10-skin parity", () =>
 
     // Ergonomic spacing and platform touch targets
     expect(iosTheme.spacing.screenX).toBe(18);
-    expect(iosTheme.spacing.sectionGap).toBe(20);
+    expect(iosTheme.spacing.sectionGap).toBe(28);
     expect(iosTheme.spacing.rowMinHeight).toBe(56);
     expect(iosTheme.spacing.cardRowMinHeight).toBe(72);
     expect(iosTheme.spacing.touchTarget).toBe(44);
     expect(androidTheme.spacing.touchTarget).toBe(48);
   });
 
-  test("resolves all 10 Control UI skins across light and dark surfaces with skin radii & polarity", () => {
-    expect(MOBILE_UI_SKIN_IDS).toHaveLength(10);
-
-    for (const skinId of MOBILE_UI_SKIN_IDS) {
-      const skinSpec = CANONICAL_SKIN_TOKENS[skinId];
-      const lightTheme = buildMobileTheme({
-        preference: "light",
-        uiSkinId: skinId,
-        accentPreset: "indigo",
-      });
-      const darkTheme = buildMobileTheme({
-        preference: "dark",
-        uiSkinId: skinId,
-        accentPreset: "indigo",
-      });
-
-      expect(lightTheme.uiSkinId).toBe(skinId);
-      expect(lightTheme.skin).toBe(skinSpec);
-      expect(lightTheme.borderWidth).toBe(skinSpec.borderWidth);
-      expect(darkTheme.uiSkinId).toBe(skinId);
-      expect(darkTheme.borderWidth).toBe(skinSpec.borderWidth);
-
-      if (skinSpec.radiusScale === 0) {
-        expect(lightTheme.radii).toEqual({ card: 0, control: 0, pill: 0, sheet: 0 });
-      } else {
-        expect(lightTheme.radii.card).toBe(Math.round(14 * skinSpec.radiusScale));
-        expect(lightTheme.radii.control).toBe(Math.round(10 * skinSpec.radiusScale));
-        expect(lightTheme.radii.sheet).toBe(Math.round(26 * skinSpec.radiusScale));
-        expect(lightTheme.radii.pill).toBe(999);
-      }
-
-      if (skinSpec.forceLightMode) {
-        expect(darkTheme.isDark).toBe(false);
-        expect(darkTheme.surface).toBe("light");
-      } else {
-        expect(lightTheme.isDark).toBe(false);
-        expect(darkTheme.isDark).toBe(true);
-      }
+  test("locks one Inkade Native radius, spacing, and four-domain surface grammar across all four surfaces", () => {
+    const expectedRadii = { control: 10, card: 14, group: 16, sheet: 24, pill: 999 };
+    for (const preference of ["light", "light-dimmed", "dark", "dark-dimmed"] as const) {
+      const theme = buildMobileTheme({ preference, accentPreset: "indigo" });
+      expect(theme.radii).toEqual(expectedRadii);
+      expect(theme.spacing.screenX).toBe(18);
+      expect(theme.spacing.sectionGap).toBe(28);
+      expect(theme.spacing.rowMinHeight).toBeGreaterThanOrEqual(56);
+      expect(theme.colors.canvas.length).toBeGreaterThan(0);
+      expect(theme.colors.groupedCanvas.length).toBeGreaterThan(0);
+      expect(theme.colors.trough).toBe(theme.colors.subtleSurface);
+      expect(theme.colors.elevated).toBe(theme.colors.elevatedSurface);
+      expect(theme.colors.glass).toBe(theme.colors.glassTint);
+      expect(Object.hasOwn(theme, "uiSkinId")).toBe(false);
+      expect(Object.hasOwn(theme, "skin")).toBe(false);
     }
-
-    const minimalTheme = buildMobileTheme({ preference: "light", uiSkinId: "minimal" });
-    const appleTheme = buildMobileTheme({ preference: "light", uiSkinId: "modern-apple" });
-    expect(appleTheme.radii.card).toBeGreaterThan(minimalTheme.radii.card);
-    expect(appleTheme.radii.control).toBeGreaterThan(minimalTheme.radii.control);
+    expect(buildMobileTheme({ preference: "light", platformOs: "ios" }).spacing.touchTarget).toBe(44);
+    expect(buildMobileTheme({ preference: "light", platformOs: "android" }).spacing.touchTarget).toBe(48);
   });
 
-  test("persists and validates uiSkinId in mobile KV preferences with safe fallback", () => {
+  test("removes mobile skin KV storage and ignores any legacy ui-skin value", () => {
+    const legacyKey = "inkade:mobile:ui-skin";
     try {
-      writeKvString(MOBILE_KV_KEYS.uiSkin, "linear");
-      expect(readAllThemePrefs().uiSkinId).toBe("linear");
-
-      writeKvString(MOBILE_KV_KEYS.uiSkin, "not-a-valid-skin");
-      expect(readAllThemePrefs().uiSkinId).toBe("inkade");
+      writeKvString(legacyKey, "linear");
+      const prefs = readAllThemePrefs();
+      expect(Object.hasOwn(prefs, "uiSkinId")).toBe(false);
+      expect(Object.hasOwn(MOBILE_KV_KEYS, "uiSkin")).toBe(false);
+      const themeKvKeys: readonly string[] = MOBILE_THEME_PREF_KV_KEYS;
+      expect(themeKvKeys).not.toContain(legacyKey);
+      expect(readKvString(legacyKey)).toBe("linear");
+      expect(prefs.surface).toBeDefined();
+      expect(prefs.accent).toBeDefined();
     } finally {
-      removeKvKey(MOBILE_KV_KEYS.uiSkin);
+      removeKvKey(legacyKey);
     }
   });
 });
@@ -170,7 +153,6 @@ describe("useMobilePreferencesSync pure reconciliation", () => {
   const basePrefs: ThemePrefsState = {
     surface: "system",
     accent: "mono",
-    uiSkinId: "inkade",
     paper: "default",
     readerFont: "sans",
     fontSize: "base",
@@ -224,15 +206,15 @@ describe("useMobilePreferencesSync pure reconciliation", () => {
     expect(defaultOnlyResult.patch).toEqual({});
   });
 
-  test("preserves cold-start local overrides while syncing untouched remote fields and staying idempotent", () => {
-    const localOverrides = new Set<ThemePrefKey>(["uiSkinId", "accent"]);
+  test("preserves cold-start local overrides while syncing untouched remote fields and ignoring Web uiSkinId", () => {
+    const localOverrides = new Set<ThemePrefKey>(["accent"]);
     const remote = makeRemoteRecord("2026-12-07T12:00:00.000Z");
 
     const firstSync = computeRemoteThemePrefPatch({
       isConnected: true,
       isOnline: true,
       remoteRecord: remote,
-      currentPrefs: { ...basePrefs, uiSkinId: "rig", accent: "sage" },
+      currentPrefs: { ...basePrefs, accent: "sage" },
       lastAppliedUpdatedAt: null,
       locallyOverriddenKeys: localOverrides,
     });
@@ -244,30 +226,31 @@ describe("useMobilePreferencesSync pure reconciliation", () => {
       fontSize: "lg",
       paper: "sepia",
     });
+    expect(Object.hasOwn(firstSync.patch, "uiSkinId")).toBe(false);
 
     // Re-running with the same remote updatedAt never reverts subsequent local changes
     const sameVersion = computeRemoteThemePrefPatch({
       isConnected: true,
       isOnline: true,
       remoteRecord: remote,
-      currentPrefs: { ...basePrefs, surface: "light", uiSkinId: "rig" },
+      currentPrefs: { ...basePrefs, surface: "light" },
       lastAppliedUpdatedAt: firstSync.nextAppliedUpdatedAt,
       locallyOverriddenKeys: localOverrides,
     });
     expect(sameVersion.shouldApply).toBe(false);
     expect(sameVersion.patch).toEqual({});
 
-    // A genuinely newer remote revision applies cleanly
+    // A genuinely newer remote revision applies cleanly but still ignores remote Web uiSkinId
     const newerSync = computeRemoteThemePrefPatch({
       isConnected: true,
       isOnline: true,
       remoteRecord: makeRemoteRecord("2026-12-07T12:05:00.000Z"),
-      currentPrefs: { ...basePrefs, surface: "light", uiSkinId: "rig" },
+      currentPrefs: { ...basePrefs, surface: "light" },
       lastAppliedUpdatedAt: firstSync.nextAppliedUpdatedAt,
       locallyOverriddenKeys: localOverrides,
     });
     expect(newerSync.shouldApply).toBe(true);
-    expect(newerSync.patch.uiSkinId).toBe("linear");
+    expect(Object.hasOwn(newerSync.patch, "uiSkinId")).toBe(false);
     expect(newerSync.patch.surface).toBe("dark-dimmed");
   });
 });
@@ -470,5 +453,119 @@ describe("Mobile native i18n catalog completeness", () => {
       expect((zhVal as string).trim().length).toBeGreaterThan(0);
       expect((enVal as string).trim().length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("V2.3 22-primitive barrel completeness & interactive rendering", () => {
+  let primitives: typeof import("../components/native/index.ts");
+  let activeScreen: RenderedMobileScreen | null = null;
+
+  beforeAll(async () => {
+    await ensureRnModuleMocks();
+    primitives = await import("../components/native/index.ts");
+  });
+
+  afterEach(async () => {
+    if (activeScreen) {
+      await activeScreen.unmount();
+      activeScreen = null;
+    }
+  });
+
+  test("exports and renders Header, SectionHeader, Badge, EmptyState, SearchInput, Chip, FilterBar, SegmentedControl, TaskCheckbox, RichText, GlassSurface, and Sheets", async () => {
+    const {
+      ConfirmActionSheet,
+      MobileBadge,
+      MobileBottomSheet,
+      MobileChip,
+      MobileEmptyState,
+      MobileFilterBar,
+      MobileHeader,
+      MobileSearchInput,
+      MobileSectionHeader,
+      MobileSegmentedControl,
+      MobileTaskCheckbox,
+      NativeGlassSurface,
+      NativeInlineMarkdown,
+      NativeRichText,
+    } = primitives;
+
+    expect(typeof MobileBottomSheet).toBe("function");
+    expect(typeof ConfirmActionSheet).toBe("function");
+
+    let segment = "a";
+    let checked = false;
+    let searchValue = "";
+    const screen = await renderMobileScreen(
+      React.createElement(
+        NativeGlassSurface,
+        { testID: "glass-surface" },
+        React.createElement(MobileHeader, { testID: "hdr", variant: "root", title: "Overview" }),
+        React.createElement(MobileSectionHeader, { testID: "sec-hdr", title: "Section" }),
+        React.createElement(MobileBadge, { testID: "badge", label: "New", tone: "accent" }),
+        React.createElement(MobileSearchInput, {
+          testID: "search-input",
+          value: searchValue,
+          onChangeText: (next: string) => {
+            searchValue = next;
+          },
+          placeholder: "Search items",
+        }),
+        React.createElement(MobileFilterBar, {
+          testID: "filter-bar",
+          selectedKey: "all",
+          allKey: "all",
+          options: [
+            { key: "all", label: "All", testID: "chip-all" },
+            { key: "open", label: "Open", testID: "chip-open" },
+          ],
+          onSelect: () => undefined,
+        }),
+        React.createElement(MobileChip, {
+          testID: "standalone-chip",
+          label: "Standalone",
+          selected: true,
+          onPress: () => undefined,
+        }),
+        React.createElement(MobileSegmentedControl, {
+          testID: "seg-ctrl",
+          value: segment,
+          options: [
+            { value: "a", label: "Alpha", testID: "seg-a" },
+            { value: "b", label: "Beta", testID: "seg-b" },
+          ],
+          onChange: (next: string) => {
+            segment = next;
+          },
+        }),
+        React.createElement(MobileTaskCheckbox, {
+          testID: "task-chk",
+          checked,
+          accessibilityLabel: "Toggle item",
+          onPress: () => {
+            checked = !checked;
+          },
+        }),
+        React.createElement(NativeInlineMarkdown, { text: "Inline **bold** check" }),
+        React.createElement(NativeRichText, { markdown: "# Heading" }),
+        React.createElement(MobileEmptyState, { testID: "empty-state", title: "Nothing yet" }),
+      ),
+    );
+    activeScreen = screen;
+
+    expect(screen.getByTestId("glass-surface")).toBeTruthy();
+    expect(screen.getByTestId("hdr").textContent).toContain("Overview");
+    expect(screen.getByTestId("sec-hdr").textContent).toContain("Section");
+    expect(screen.getByTestId("badge").textContent).toContain("New");
+    expect(screen.getByTestId("search-input")).toBeTruthy();
+    expect(screen.getByTestId("filter-bar")).toBeTruthy();
+    expect(screen.getByTestId("chip-all").getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByTestId("seg-ctrl")).toBeTruthy();
+    await screen.press(screen.getByTestId("seg-b"));
+    expect(segment).toBe("b");
+    await screen.press(screen.getByTestId("task-chk"));
+    expect(checked).toBe(true);
+    expect(screen.getByText("Heading")).toBeTruthy();
+    expect(screen.getByTestId("empty-state").textContent).toContain("Nothing yet");
   });
 });

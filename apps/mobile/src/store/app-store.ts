@@ -87,6 +87,7 @@ export interface MobileAppState {
   readonly pendingMutationCount: number;
   readonly deadLetterMutationCount: number;
   readonly hapticsEnabled: boolean;
+  readonly readerToolbarPinned: boolean;
   readonly webRefreshNonce: number;
   readonly toasts: readonly MobileToastItem[];
   readonly activeModalIds: readonly string[];
@@ -116,6 +117,7 @@ export interface MobileAppState {
   setPendingMutationCount: (count: number) => void;
   setDeadLetterMutationCount: (count: number) => void;
   setHapticsEnabled: (enabled: boolean) => void;
+  setReaderToolbarPinned: (pinned: boolean) => void;
   bumpWebRefresh: () => void;
   showToast: (input: Omit<MobileToastItem, "id">, durationMs?: number) => string;
   dismissToast: (id: string, reason?: MobileToastDismissReason) => void;
@@ -134,6 +136,7 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
   pendingMutationCount: 0,
   deadLetterMutationCount: 0,
   hapticsEnabled: readKvBoolean(MOBILE_KV_KEYS.haptics, true),
+  readerToolbarPinned: readKvBoolean(MOBILE_KV_KEYS.readerToolbarPinned, false),
   webRefreshNonce: 0,
   toasts: [],
   activeModalIds: [],
@@ -239,6 +242,11 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
   setHapticsEnabled: (enabled) => {
     writeKvBoolean(MOBILE_KV_KEYS.haptics, enabled);
     set({ hapticsEnabled: enabled });
+  },
+
+  setReaderToolbarPinned: (pinned) => {
+    writeKvBoolean(MOBILE_KV_KEYS.readerToolbarPinned, pinned);
+    set({ readerToolbarPinned: pinned });
   },
 
   bumpWebRefresh: () => set((prev) => ({ webRefreshNonce: prev.webRefreshNonce + 1 })),

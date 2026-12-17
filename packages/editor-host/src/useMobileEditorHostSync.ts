@@ -89,7 +89,6 @@ export function useMobileEditorHostSync({
       closeMobileFindOnUnmount(findController, canvasRootRef, latestStateRef, articleEditorRef);
       delete root.dataset.mobileEditor;
       delete root.dataset.mobileFontSize;
-      delete root.dataset.mobileSkin;
       root.style.removeProperty("--inkade-mobile-font-scale");
       clearKeyboardInset(root);
     };

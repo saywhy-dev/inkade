@@ -107,47 +107,7 @@ export function DocumentEditHeader({
         },
       ]}
     >
-      <Pressable
-        testID="doc-edit-done-btn"
-        accessibilityRole="button"
-        accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.common.done)}
-        hitSlop={8}
-        onPress={() => {
-          void triggerSelectionHaptic(hapticsEnabled);
-          onDone();
-        }}
-        style={({ pressed }) => [
-          styles.doneTextBtn,
-          pressed ? { opacity: 0.7, transform: [{ scale: pressScale }] } : undefined,
-        ]}
-      >
-        <Text
-          numberOfLines={1}
-          maxFontSizeMultiplier={1.25}
-          style={[styles.doneLabel, { color: theme.colors.actionTint }]}
-        >
-          {t(MOBILE_NATIVE_I18N_KEYS.common.done)}
-        </Text>
-      </Pressable>
-
-      <View style={styles.editTitleBlock}>
-        <Text
-          numberOfLines={1}
-          maxFontSizeMultiplier={1.25}
-          style={[styles.editDocTitle, { color: theme.colors.foreground }]}
-        >
-          {title}
-        </Text>
-        <Text
-          numberOfLines={1}
-          maxFontSizeMultiplier={1.2}
-          style={[styles.editSyncLabel, { color: theme.colors.mutedForeground }]}
-        >
-          {syncLabel}
-        </Text>
-      </View>
-
-      <View style={styles.editActions}>
+      <View style={styles.editLeadingActions}>
         {!formatMatrixOpen ? (
           <>
             <EditHeaderIconButton
@@ -177,6 +137,50 @@ export function DocumentEditHeader({
           <MenuDotsIcon size={20} color={theme.colors.statusIconForeground} />
         </EditHeaderIconButton>
       </View>
+
+      <View style={styles.editTitleBlock}>
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.25}
+          style={[styles.editDocTitle, { color: theme.colors.foreground }]}
+        >
+          {title}
+        </Text>
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.2}
+          style={[styles.editSyncLabel, { color: theme.colors.mutedForeground }]}
+        >
+          {syncLabel}
+        </Text>
+      </View>
+
+      <Pressable
+        testID="doc-edit-done-btn"
+        accessibilityRole="button"
+        accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.common.done)}
+        hitSlop={8}
+        onPress={() => {
+          void triggerSelectionHaptic(hapticsEnabled);
+          onDone();
+        }}
+        style={({ pressed }) => [
+          styles.doneCapsuleBtn,
+          {
+            backgroundColor: theme.colors.actionTint,
+            borderRadius: 19,
+          },
+          pressed ? { opacity: 0.85, transform: [{ scale: pressScale }] } : undefined,
+        ]}
+      >
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.2}
+          style={[styles.doneLabel, { color: theme.colors.actionTintOnSolid }]}
+        >
+          {`${t(MOBILE_NATIVE_I18N_KEYS.common.done)} ✓`}
+        </Text>
+      </Pressable>
     </View>
   );
 }
@@ -268,19 +272,18 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
     gap: 10,
   },
-  doneTextBtn: {
-    minHeight: 44,
-    paddingHorizontal: 6,
-    marginLeft: -6,
+  editLeadingActions: { flexDirection: "row", alignItems: "center", gap: 2, marginLeft: -6 },
+  doneCapsuleBtn: {
+    minHeight: 38,
+    paddingHorizontal: 14,
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
   },
-  doneLabel: { fontSize: 15.5, lineHeight: 21, fontWeight: "600" },
+  doneLabel: { fontSize: 15, lineHeight: 20, fontWeight: "600" },
   editTitleBlock: { flex: 1, minWidth: 0, gap: 1 },
   editDocTitle: { fontSize: 15.5, lineHeight: 20, fontWeight: "600" },
   editSyncLabel: { fontSize: 13, lineHeight: 17 },
-  editActions: { flexDirection: "row", alignItems: "center", gap: 2, marginRight: -6 },
   headerIconBtn: { minWidth: 44, minHeight: 48, alignItems: "center", justifyContent: "center" },
   breadcrumbBar: { borderBottomWidth: StyleSheet.hairlineWidth },
   breadcrumbScroll: { flexDirection: "row", alignItems: "center", paddingVertical: 6, gap: 2 },

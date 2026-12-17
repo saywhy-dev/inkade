@@ -388,36 +388,41 @@ describe("Native primitives polish contracts", () => {
     expect(resolveUnderlineIndicatorWidth(0, 100)).toBe(80);
     expect(resolveUnderlineIndicatorWidth(42, 0)).toBe(0);
 
-    // Exact concentric pill radii: 11dp outer - 3dp padding = 8dp thumb
+    // Exact concentric pill radii: 11dp outer - 3dp padding = 8dp thumb across the locked theme
     const standard = buildMobileTheme({ preference: "dark" });
-    const win98 = buildMobileTheme({ preference: "light", uiSkinId: "windows-98" });
+    const light = buildMobileTheme({ preference: "light" });
     expect(resolvePillSegmentRadii(standard)).toEqual({
       trackRadius: 11,
       thumbRadius: 8,
       trackPadding: 3,
     });
-    expect(resolvePillSegmentRadii(win98)).toEqual({
-      trackRadius: 0,
-      thumbRadius: 0,
+    expect(resolvePillSegmentRadii(light)).toEqual({
+      trackRadius: 11,
+      thumbRadius: 8,
       trackPadding: 3,
     });
+    expect(resolvePillSegmentRadii(light)).toEqual(resolvePillSegmentRadii(standard));
+    expect(standard.radii.control).toBe(10);
+    expect(standard.radii.pill).toBe(999);
   });
 
   test("ToastHost uses exact concentric 14dp - 5dp = 9dp radii and computes dock/route avoidance dynamically", () => {
     const standard = buildMobileTheme({ preference: "dark" });
-    const win98 = buildMobileTheme({ preference: "light", uiSkinId: "windows-98" });
+    const light = buildMobileTheme({ preference: "light" });
     expect(resolveUndoToastRadii(standard)).toEqual({
       containerRadius: 14,
       buttonRadius: 9,
       paddingRight: 5,
       paddingVertical: 5,
     });
-    expect(resolveUndoToastRadii(win98)).toEqual({
-      containerRadius: 0,
-      buttonRadius: 0,
+    expect(resolveUndoToastRadii(light)).toEqual({
+      containerRadius: 14,
+      buttonRadius: 9,
       paddingRight: 5,
       paddingVertical: 5,
     });
+    expect(resolveUndoToastRadii(light)).toEqual(resolveUndoToastRadii(standard));
+    expect(light.radii.sheet).toBe(24);
 
     const dailyBottom = resolveToastHostBottomOffset({
       bottomInset: 34,
@@ -571,13 +576,11 @@ describe("Native primitives polish contracts", () => {
   test("MobileBottomSheet uses borderless canvas in light, subtleSurface #1C1E24 in dark, and shields insets.bottom", () => {
     const light = buildMobileTheme({ preference: "light" });
     const dark = buildMobileTheme({ preference: "dark" });
-    const linearDark = buildMobileTheme({ preference: "dark", uiSkinId: "linear" });
 
     expect(resolveBottomSheetSurfaceColor(light)).toBe("#FFFFFF");
     expect(dark.colors.subtleSurface).toBe("#1C1E24");
     expect(resolveBottomSheetSurfaceColor(dark)).toBe("#1C1E24");
     expect(resolveBottomSheetSurfaceColor(dark)).toBe(dark.colors.subtleSurface);
-    expect(resolveBottomSheetSurfaceColor(linearDark)).toBe(linearDark.colors.popover);
 
     expect(
       resolveBottomSheetOuterBottomPadding({ insetBottom: 24, hasFooter: false, scrollable: true }),
@@ -726,9 +729,8 @@ describe("Native primitives polish contracts", () => {
   });
 
   test("MobileRow circular soft-tint swipe actions use 42dp circles inside 54dp ergonomic slots", () => {
-    const inkadeLight = buildMobileTheme({ preference: "light", uiSkinId: "inkade" });
-    const inkadeDark = buildMobileTheme({ preference: "dark", uiSkinId: "inkade" });
-    const win98Theme = buildMobileTheme({ preference: "light", uiSkinId: "windows-98" });
+    const inkadeLight = buildMobileTheme({ preference: "light" });
+    const inkadeDark = buildMobileTheme({ preference: "dark" });
 
     const standardCircle = resolveSwipeTileMetrics(inkadeLight);
     expect(standardCircle).toEqual({
@@ -741,11 +743,7 @@ describe("Native primitives polish contracts", () => {
       iconSize: 20,
     });
     expect(standardCircle.slotSize).toBeGreaterThanOrEqual(48);
-
-    const retroCircle = resolveSwipeTileMetrics(win98Theme);
-    expect(retroCircle.borderRadius).toBe(0);
-    expect(retroCircle.circleSize).toBe(42);
-    expect(retroCircle.slotSize).toBeGreaterThanOrEqual(48);
+    expect(resolveSwipeTileMetrics(inkadeDark)).toEqual(standardCircle);
 
     expect(resolveSwipeCircleColors(inkadeLight, "primary")).toEqual({
       bg: "rgba(59, 114, 222, 0.16)",

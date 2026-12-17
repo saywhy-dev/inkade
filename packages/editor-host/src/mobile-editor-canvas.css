@@ -22,9 +22,12 @@ html[data-mobile-editor="true"] #root {
   background-color: var(--inkade-surface-background);
 }
 
-/* 2026 Warm Charcoal mobile paper alignment (#FFFFFF light / #141518 dark / #191B1F dark-dimmed) */
 html[data-mobile-editor="true"]:not(.dark):not([data-surface="light-dimmed"]):not([data-paper="sepia"]) {
   --inkade-surface-background: #ffffff;
+}
+
+html[data-mobile-editor="true"]:not(.dark)[data-surface="light-dimmed"]:not([data-paper="sepia"]) {
+  --inkade-surface-background: #fbfaf7;
 }
 
 html[data-mobile-editor="true"].dark:not([data-surface="dark-dimmed"]):not([data-paper="sepia"]) {
@@ -127,6 +130,10 @@ html[data-mobile-editor="true"] .inkade-prose :is(.inkade-table-wrap, .tableWrap
   width: 20px;
   pointer-events: none;
   background: linear-gradient(to right, transparent, #FFFFFF);
+}
+
+html[data-mobile-editor="true"]:not(.dark)[data-surface="light-dimmed"]:not([data-paper="sepia"]) .inkade-prose :is(.inkade-table-wrap, .tableWrapper):not(.not-typeset, .not-typeset *)[data-scroll-fade-x="right"]::after {
+  background: linear-gradient(to right, transparent, #FBFAF7);
 }
 
 html[data-mobile-editor="true"].dark .inkade-prose :is(.inkade-table-wrap, .tableWrapper):not(.not-typeset, .not-typeset *)[data-scroll-fade-x="right"]::after {

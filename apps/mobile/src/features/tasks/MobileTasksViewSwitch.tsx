@@ -11,16 +11,18 @@ import {
 } from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 
-export type MobileTasksViewMode = "list" | "agenda";
+export type MobileTasksViewMode = "list" | "agenda" | "unscheduled";
 
 export interface MobileTasksViewSwitchProps {
   readonly value: MobileTasksViewMode;
+  readonly unscheduledCount?: number | undefined;
   readonly onChange: (mode: MobileTasksViewMode) => void;
   readonly trailing?: React.ReactNode | undefined;
 }
 
 export function MobileTasksViewSwitch({
   value,
+  unscheduledCount = 0,
   onChange,
   trailing,
 }: MobileTasksViewSwitchProps): React.ReactElement {
@@ -30,8 +32,13 @@ export function MobileTasksViewSwitch({
     () => [
       { value: "list", label: t("mobile.agenda.modeList"), testID: "tasks-mode-list" },
       { value: "agenda", label: t("mobile.agenda.modeAgenda"), testID: "tasks-mode-agenda" },
+      {
+        value: "unscheduled",
+        label: t("mobile.agenda.unscheduledButton", { count: unscheduledCount }),
+        testID: "tasks-mode-unscheduled",
+      },
     ],
-    [t],
+    [t, unscheduledCount],
   );
 
   return (

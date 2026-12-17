@@ -8,6 +8,7 @@ import {
 } from "../../../test-utils/rn-screen-harness.tsx";
 import type { AgendaRangeMode, AgendaSchedulePatch } from "./agenda-geometry.ts";
 import type { AgendaExternalEventInput, AgendaTaskInput } from "./agenda-entries.ts";
+import type { MobileTasksViewMode } from "../MobileTasksViewSwitch.tsx";
 
 const FOCUS = "2026-12-08";
 
@@ -34,6 +35,7 @@ interface RecordedCalls {
   readonly reschedules: (readonly [string, AgendaSchedulePatch])[];
   readonly creates: (readonly [string, number])[];
   readonly details: string[];
+  requestsTimeline: number;
 }
 
 const makeCalls = (): RecordedCalls => ({
@@ -42,6 +44,7 @@ const makeCalls = (): RecordedCalls => ({
   reschedules: [],
   creates: [],
   details: [],
+  requestsTimeline: 0,
 });
 
 const WORKFLOW_STATES: readonly WorkflowStateRecord[] = [
@@ -125,10 +128,14 @@ const EVENTS: readonly AgendaExternalEventInput[] = [
   },
 ];
 
-function createSurfaceHarness(calls: RecordedCalls): React.ComponentType {
+function createSurfaceHarness(
+  calls: RecordedCalls,
+  initialPane: "timeline" | "unscheduled" = "timeline",
+): React.ComponentType {
   return function SurfaceHarness(): React.ReactElement {
     const [mode, setMode] = useState<AgendaRangeMode>("day");
     const [focusDate, setFocusDate] = useState(FOCUS);
+    const [activePane, setActivePane] = useState<"timeline" | "unscheduled">(initialPane);
     return (
       <Surface
         tasks={TASKS}
@@ -136,6 +143,7 @@ function createSurfaceHarness(calls: RecordedCalls): React.ComponentType {
         todayIso={FOCUS}
         nowMinute={null}
         mode={mode}
+        activePane={activePane}
         focusDate={focusDate}
         workflowStates={WORKFLOW_STATES}
         onChangeMode={setMode}
@@ -145,6 +153,10 @@ function createSurfaceHarness(calls: RecordedCalls): React.ComponentType {
         onReschedule={(taskId, patch) => calls.reschedules.push([taskId, patch])}
         onCreateAt={(date, startMin) => calls.creates.push([date, startMin])}
         onOpenTaskDetail={(taskId) => calls.details.push(taskId)}
+        onRequestTimeline={() => {
+          calls.requestsTimeline += 1;
+          setActivePane("timeline");
+        }}
       />
     );
   };
@@ -152,11 +164,16 @@ function createSurfaceHarness(calls: RecordedCalls): React.ComponentType {
 
 async function renderSurface(
   calls: RecordedCalls = makeCalls(),
+  initialPane: "timeline" | "unscheduled" = "timeline",
 ): Promise<{ readonly screen: RenderedMobileScreen; readonly calls: RecordedCalls }> {
-  const Harness = createSurfaceHarness(calls);
+  const Harness = createSurfaceHarness(calls, initialPane);
   const screen = await renderMobileScreen(<Harness />);
   activeScreen = screen;
-  await screen.waitFor(() => screen.queryByTestId("agenda-task-block-tsk_sched"));
+  await screen.waitFor(() =>
+    screen.queryByTestId(
+      initialPane === "unscheduled" ? "agenda-unscheduled-pool" : "agenda-task-block-tsk_sched",
+    ),
+  );
   return { screen, calls };
 }
 
@@ -173,13 +190,14 @@ function allDayColumns(screen: RenderedMobileScreen): readonly HTMLElement[] {
 }
 
 describe("MobileAgendaView mode switch", () => {
-  test("reports List and Agenda selections from the Tasks page switch", async () => {
-    const changes: string[] = [];
+  test("reports List, Agenda, and Unscheduled selections from the Tasks page switch", async () => {
+    const changes: MobileTasksViewMode[] = [];
     function SwitchHarness(): React.ReactElement {
-      const [mode, setMode] = useState<"list" | "agenda">("list");
+      const [mode, setMode] = useState<MobileTasksViewMode>("list");
       return (
         <ViewSwitch
           value={mode}
+          unscheduledCount={3}
           onChange={(next) => {
             changes.push(next);
             setMode(next);
@@ -189,17 +207,21 @@ describe("MobileAgendaView mode switch", () => {
     }
     const screen = await renderMobileScreen(<SwitchHarness />);
     activeScreen = screen;
+    expect(screen.getByTestId("tasks-mode-unscheduled").textContent).toContain("3");
     await screen.press(screen.getByTestId("tasks-mode-agenda"));
     await screen.waitFor(() => changes.length === 1);
     expect(changes[0]).toBe("agenda");
-    await screen.press(screen.getByTestId("tasks-mode-list"));
+    await screen.press(screen.getByTestId("tasks-mode-unscheduled"));
     await screen.waitFor(() => changes.length === 2);
-    expect(changes[1]).toBe("list");
+    expect(changes[1]).toBe("unscheduled");
+    await screen.press(screen.getByTestId("tasks-mode-list"));
+    await screen.waitFor(() => changes.length === 3);
+    expect(changes[2]).toBe("list");
   });
 });
 
 describe("MobileAgendaView surface", () => {
-  test("renders the focused day with task pills, untimed chips and the unscheduled count", async () => {
+  test("renders the focused day with task pills and untimed chips without a floating bottom unscheduled pill", async () => {
     const { screen } = await renderSurface();
     expect(allDayColumns(screen)).toHaveLength(1);
     expect(dayColumns(screen, FOCUS)).toHaveLength(1);
@@ -208,7 +230,7 @@ describe("MobileAgendaView surface", () => {
       "Customer sync",
     );
     expect(screen.queryByTestId("agenda-untimed-task:tsk_untimed:2026-12-08")).not.toBeNull();
-    expect(screen.getByTestId("agenda-unscheduled-btn").textContent).toContain("Unscheduled 1");
+    expect(screen.queryByTestId("agenda-unscheduled-btn")).toBeNull();
   });
 
   test("switches between Day and 3-Day ranges", async () => {
@@ -319,11 +341,10 @@ describe("MobileAgendaView surface", () => {
     expect(calls.details[0]).toBe("tsk_sched");
   });
 
-  test("schedules a pooled task into the first free slot of the focused day", async () => {
-    const { screen, calls } = await renderSurface();
-    await screen.press(screen.getByTestId("agenda-unscheduled-btn"));
-    const sheet = await screen.waitFor(() => screen.queryByTestId("agenda-unscheduled-sheet"));
-    expect(sheet.textContent).toContain("Backlog item");
+  test("schedules a pooled task from the unscheduled pool pane and returns to the timeline", async () => {
+    const { screen, calls } = await renderSurface(makeCalls(), "unscheduled");
+    const pool = screen.getByTestId("agenda-unscheduled-pool");
+    expect(pool.textContent).toContain("Backlog item");
 
     await screen.press(screen.getByTestId("agenda-pool-task-tsk_pool"));
     await screen.waitFor(() => calls.reschedules.length === 1);
@@ -331,7 +352,8 @@ describe("MobileAgendaView surface", () => {
       "tsk_pool",
       { scheduledDate: FOCUS, scheduledStartMin: 9 * 60, durationMin: 30 },
     ]);
-    await screen.waitFor(() => screen.queryByTestId("agenda-unscheduled-sheet") === null);
+    await screen.waitFor(() => calls.requestsTimeline === 1);
+    await screen.waitFor(() => screen.queryByTestId("agenda-task-block-tsk_sched"));
   });
 
   test("an empty hour slot opens the create callback with that start minute", async () => {

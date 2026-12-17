@@ -18,7 +18,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { MobileBottomSheet, NativeRichText } from "../../components/native/index.ts";
+import { MobileBottomSheet, MobileButton, NativeRichText } from "../../components/native/index.ts";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
@@ -30,13 +30,18 @@ import {
   ThreadProgressStepsList,
 } from "./ThreadDetailHeaderMeta.tsx";
 import { ThreadDiffPreview } from "./ThreadDiffPreview.tsx";
+import { ThreadSteeringComposer } from "./ThreadSteeringComposer.tsx";
 import {
   buildThreadDiffViewModel,
+  canArchiveThreadBinding,
+  canRetryThreadBinding,
   hasPendingActionableApproval,
+  isThreadSteerable,
   resolveThreadScopeSummary,
   resolveThreadTargetLabel,
   stripDiffCodeFences,
 } from "./threads-helpers.ts";
+import { useThreadBindingLifecycleActions } from "./useThreadBindingLifecycleActions.ts";
 
 export interface ThreadDetailSheetProps {
   readonly binding: AdeThreadBinding | null;
@@ -273,6 +278,8 @@ export function ThreadDetailSheet({
     isReadOnlyScope,
     onBindingUpdated,
   });
+  const { retryBinding, archiveBinding, retrying, archiving } =
+    useThreadBindingLifecycleActions(onBindingUpdated);
 
   const handleOpenTarget = useCallback((): void => {
     if (!binding) return;
@@ -341,6 +348,45 @@ export function ThreadDetailSheet({
               {t("inbox.completedSummaryEmpty")}
             </Text>
           ) : null}
+          {isThreadSteerable(binding.status) ? (
+            <ThreadSteeringComposer
+              binding={binding}
+              disabled={isReadOnlyScope}
+              onUpdated={onBindingUpdated}
+            />
+          ) : null}
+          {canRetryThreadBinding(binding) || canArchiveThreadBinding(binding) ? (
+            <View style={styles.lifecycleRow}>
+              {canRetryThreadBinding(binding) ? (
+                <MobileButton
+                  testID="thread-retry-btn"
+                  variant="tonal"
+                  size="sm"
+                  loading={retrying}
+                  disabled={isReadOnlyScope || archiving}
+                  label={t("mobile.threads.retryRun")}
+                  onPress={() => {
+                    void retryBinding(binding.id);
+                  }}
+                  style={styles.lifecycleButton}
+                />
+              ) : null}
+              {canArchiveThreadBinding(binding) ? (
+                <MobileButton
+                  testID="thread-archive-btn"
+                  variant="ghost"
+                  size="sm"
+                  loading={archiving}
+                  disabled={isReadOnlyScope || retrying}
+                  label={t("mobile.threads.archiveThread")}
+                  onPress={() => {
+                    void archiveBinding(binding.id);
+                  }}
+                  style={styles.lifecycleButton}
+                />
+              ) : null}
+            </View>
+          ) : null}
           {progressSteps.length > 0 ? (
             <>
               {hasPrecedingBody ? (
@@ -367,6 +413,8 @@ const styles = StyleSheet.create({
   summarySection: { paddingVertical: 2 },
   emptySummary: { fontSize: 14.5, lineHeight: 20 },
   runtimeDetails: { gap: 8, paddingTop: 2 },
+  lifecycleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  lifecycleButton: { flex: 1 },
   runtimeToggle: {
     flexDirection: "row",
     alignItems: "center",

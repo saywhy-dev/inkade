@@ -1,17 +1,26 @@
 import { useInkadeTranslation } from "@inkade/i18n";
+import { CameraMinimalisticIcon } from "@solar-icons/react-native/linear/camera-minimalistic";
 import { CheckSquareIcon } from "@solar-icons/react-native/linear/check-square";
 import { EyeIcon } from "@solar-icons/react-native/linear/eye";
 import { HashtagIcon } from "@solar-icons/react-native/linear/hashtag";
 import { LinkIcon } from "@solar-icons/react-native/linear/link";
+import { Microphone3Icon } from "@solar-icons/react-native/linear/microphone-3";
+import { PaperclipRoundedIcon } from "@solar-icons/react-native/linear/paperclip-rounded";
 import { Pen2Icon } from "@solar-icons/react-native/linear/pen-2";
 import { QuoteIcon } from "@solar-icons/react-native/linear/quote";
+import { StopCircleIcon } from "@solar-icons/react-native/linear/stop-circle";
 import React from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { MobileChip, NativeGlassSurface } from "../../components/native/index.ts";
-import type { CaptureTarget } from "../../lib/capture-intent.ts";
+import {
+  isCaptureClipUrlMode,
+  type CaptureMorphMode,
+  type CaptureTarget,
+} from "../../lib/capture-intent.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import type { CaptureMediaAction } from "../../capture/native-media-adapter.ts";
 
 export type CaptureToolbarCommand =
   | "bold"
@@ -22,19 +31,26 @@ export type CaptureToolbarCommand =
   | "tag";
 
 export interface CaptureAccessoryToolbarProps {
+  readonly mode: CaptureMorphMode;
   readonly target: CaptureTarget;
   readonly selectedSpaceName?: string | undefined;
   readonly selectedSpaceColor?: string | undefined;
   readonly optionsExpanded: boolean;
   readonly isPreview: boolean;
+  readonly mediaBusyAction: CaptureMediaAction | null;
+  readonly isVoiceRecording: boolean;
   readonly onToggleSpaceOptions: () => void;
   readonly onCommand: (command: CaptureToolbarCommand) => void;
   readonly onTogglePreview: () => void;
+  readonly onPickPhoto: () => void;
+  readonly onPickFile: () => void;
+  readonly onToggleVoice: () => void;
 }
 
 interface FormatIconItem {
   readonly key: string;
   readonly label: string;
+  readonly testID?: string | undefined;
   readonly active?: boolean | undefined;
   readonly disabled?: boolean | undefined;
   readonly icon: React.ReactNode;
@@ -54,7 +70,7 @@ function CapsuleToolButton({
 }): React.ReactElement {
   return (
     <Pressable
-      testID={`capture-tool-${item.key}`}
+      testID={item.testID ?? `capture-tool-${item.key}`}
       accessibilityRole="button"
       accessibilityLabel={item.label}
       accessibilityState={{
@@ -77,6 +93,68 @@ function CapsuleToolButton({
       {item.icon}
     </Pressable>
   );
+}
+
+function buildMediaItems(params: {
+  readonly isVoiceRecording: boolean;
+  readonly mediaBusyAction: CaptureMediaAction | null;
+  readonly destructive: string;
+  readonly iconColor: string;
+  readonly mutedIconColor: string;
+  readonly t: ReturnType<typeof useInkadeTranslation>["t"];
+  readonly fire: (fn: () => void) => void;
+  readonly onPickPhoto: () => void;
+  readonly onPickFile: () => void;
+  readonly onToggleVoice: () => void;
+}): readonly FormatIconItem[] {
+  const {
+    isVoiceRecording,
+    mediaBusyAction,
+    destructive,
+    iconColor,
+    mutedIconColor,
+    t,
+    fire,
+    onPickPhoto,
+    onPickFile,
+    onToggleVoice,
+  } = params;
+  const mediaBusy = mediaBusyAction !== null;
+  const otherMediaDisabled = mediaBusy || isVoiceRecording;
+  const voiceDisabled = mediaBusy && !isVoiceRecording;
+  const mediaIconColor = mediaBusy ? mutedIconColor : iconColor;
+
+  return [
+    {
+      key: "media-photo",
+      testID: "capture-media-photo",
+      label: t("mobile.capture.mediaPhoto"),
+      disabled: otherMediaDisabled,
+      icon: <CameraMinimalisticIcon size={18} color={otherMediaDisabled ? mutedIconColor : mediaIconColor} />,
+      onPress: () => fire(onPickPhoto),
+    },
+    {
+      key: "media-file",
+      testID: "capture-media-file",
+      label: t("mobile.capture.mediaFile"),
+      disabled: otherMediaDisabled,
+      icon: <PaperclipRoundedIcon size={18} color={otherMediaDisabled ? mutedIconColor : mediaIconColor} />,
+      onPress: () => fire(onPickFile),
+    },
+    {
+      key: "media-voice",
+      testID: "capture-media-voice",
+      label: isVoiceRecording ? t("mobile.capture.voiceStop") : t("mobile.capture.mediaVoice"),
+      active: isVoiceRecording,
+      disabled: voiceDisabled,
+      icon: isVoiceRecording ? (
+        <StopCircleIcon size={18} color={destructive} />
+      ) : (
+        <Microphone3Icon size={18} color={voiceDisabled ? mutedIconColor : mediaIconColor} />
+      ),
+      onPress: () => fire(onToggleVoice),
+    },
+  ];
 }
 
 function buildFormattingItems(params: {
@@ -168,26 +246,32 @@ function buildTriggerItems(params: {
 }
 
 export function CaptureAccessoryToolbar({
+  mode,
   target,
   selectedSpaceName,
   selectedSpaceColor,
   optionsExpanded,
   isPreview,
+  mediaBusyAction,
+  isVoiceRecording,
   onToggleSpaceOptions,
   onCommand,
   onTogglePreview,
+  onPickPhoto,
+  onPickFile,
+  onToggleVoice,
 }: CaptureAccessoryToolbarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
-  // Clip mode has no rich-text body, so the dock keeps only the compact space selector.
-  const isClipTarget = target === "clip";
+  const isClipTarget = isCaptureClipUrlMode(mode, target);
+  const showSpaceSlot = mode !== "note" || target !== "daily";
 
   const pressedTint = theme.isDark ? "rgba(255, 255, 255, 0.09)" : "rgba(15, 23, 42, 0.06)";
   const verticalDividerColor = theme.isDark
     ? "rgba(255, 255, 255, 0.14)"
     : "rgba(15, 23, 42, 0.10)";
-  const toolBtnRadius = theme.radii.pill === 0 ? 0 : 14;
+  const toolBtnRadius = 14;
   const fire = (fn: () => void): void => {
     void triggerSelectionHaptic(hapticsEnabled);
     fn();
@@ -211,6 +295,18 @@ export function CaptureAccessoryToolbar({
     fire,
     onCommand,
   });
+  const mediaItems = buildMediaItems({
+    isVoiceRecording,
+    mediaBusyAction,
+    destructive: theme.colors.destructive,
+    iconColor: theme.colors.foreground,
+    mutedIconColor: theme.colors.mutedForeground,
+    t,
+    fire,
+    onPickPhoto,
+    onPickFile,
+    onToggleVoice,
+  });
   const spacePill = (
     <MobileChip
       testID="capture-dock-space-pill"
@@ -223,6 +319,22 @@ export function CaptureAccessoryToolbar({
 
   return (
     <View testID="capture-single-layer-dock" pointerEvents="box-none" style={styles.dock}>
+      <NativeGlassSurface
+        testID="capture-media-capsule"
+        borderRadius={22}
+        strong
+        style={styles.mediaCapsule}
+      >
+        {mediaItems.map((item) => (
+          <CapsuleToolButton
+            key={item.key}
+            item={item}
+            toolBtnRadius={toolBtnRadius}
+            pressedTint={pressedTint}
+            activeSubtleBg={theme.colors.actionTintSubtle}
+          />
+        ))}
+      </NativeGlassSurface>
       {isClipTarget ? (
         <NativeGlassSurface borderRadius={20} strong style={styles.clipSpaceDock}>
           {spacePill}
@@ -234,7 +346,7 @@ export function CaptureAccessoryToolbar({
           strong
           style={styles.formatCapsule}
         >
-          {target !== "daily" ? <View style={styles.spaceSlot}>{spacePill}</View> : null}
+          {showSpaceSlot ? <View style={styles.spaceSlot}>{spacePill}</View> : null}
           <View style={styles.formatGroup}>
             {formattingItems.map((item) => (
               <CapsuleToolButton
@@ -268,7 +380,16 @@ export function CaptureAccessoryToolbar({
 }
 
 const styles = StyleSheet.create({
-  dock: { width: "100%" },
+  dock: { width: "100%", gap: 6 },
+  mediaCapsule: {
+    marginHorizontal: 10,
+    minHeight: 44,
+    paddingHorizontal: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-end",
+    width: 168,
+  },
   clipSpaceDock: {
     marginHorizontal: 12,
     marginBottom: 6,

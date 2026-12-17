@@ -84,7 +84,6 @@ function TaskSectionHeaderRow({
       style={[
         styles.sectionHeader,
         {
-          paddingHorizontal: theme.spacing.screenX,
           backgroundColor: theme.colors.canvas,
           borderBottomColor: theme.colors.hairline,
         },
@@ -245,7 +244,7 @@ export function TaskListRowItem({
     key: spec.key,
     label: isCompleted ? t("tasks.batchReopen") : t("mobile.common.done"),
     tone: isCompleted ? ("default" as const) : spec.tone,
-    icon: <CheckCircleIcon size={20} color="#ffffff" />,
+    icon: <CheckCircleIcon size={20} color={theme.colors.actionTintOnSolid} />,
     onPress: () => onToggleDone(task, isCompleted),
   }));
 
@@ -263,6 +262,7 @@ export function TaskListRowItem({
     <MobileRow
       testID={`task-row-${row.key}`}
       surface="canvas"
+      inset="none"
       title={
         <NativeInlineMarkdown
           text={task.title}
@@ -325,7 +325,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingTop: 18,
+    paddingTop: 28,
     paddingBottom: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
@@ -349,7 +349,7 @@ const styles = StyleSheet.create({
   priorityMeta: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 },
   priorityDot: { width: 6, height: 6, borderRadius: 3 },
   microIndicatorsRow: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 },
-  checkboxLead: { marginLeft: -10, marginVertical: -6 },
+  checkboxLead: {},
   quickActionBtn: { minWidth: 36, minHeight: 44, alignItems: "center", justifyContent: "center" },
   completedTitle: { textDecorationLine: "line-through" },
 });

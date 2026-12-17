@@ -6,6 +6,8 @@ import type {
   MobileCanvasThemePayload,
   MobileEditorCommand,
   MobileHostToCanvasMessage,
+  MobilePdfStudyView,
+  MobileScrollAnchor,
   OutlineNode,
 } from "@inkade/core";
 
@@ -27,7 +29,22 @@ export interface EditorCanvasWebViewHandle {
     replaceTo?: number,
   ) => void;
   readonly scrollToHeading: (headingId: string) => void;
-  readonly setMode: (mode: MobileCanvasMode) => void;
+  readonly setMode: (
+    mode: MobileCanvasMode,
+    options?: {
+      readonly preserveScroll?: boolean | undefined;
+      readonly scrollAnchor?: MobileScrollAnchor | undefined;
+    },
+  ) => void;
+  readonly applyRewrite: (input: {
+    readonly documentId: string;
+    readonly originalText: string;
+    readonly rewrittenText: string;
+    readonly prefixContext?: string | undefined;
+    readonly suffixContext?: string | undefined;
+    readonly requestId?: string | undefined;
+  }) => void;
+  readonly setPdfStudyView: (activeView: MobilePdfStudyView, page?: number) => void;
   readonly setImeSuppressed: (suppressed: boolean) => void;
   readonly setKeyboardInset: (insetPx: number) => void;
   readonly clearSelection: () => void;
@@ -78,7 +95,29 @@ export function createCanvasHandle(
       });
     },
     scrollToHeading: (headingId) => sendMessage({ kind: "scroll_to_heading", headingId }),
-    setMode: (nextMode) => sendMessage({ kind: "set_mode", mode: nextMode }),
+    setMode: (nextMode, options) =>
+      sendMessage({
+        kind: "set_mode",
+        mode: nextMode,
+        ...(options?.preserveScroll !== undefined ? { preserveScroll: options.preserveScroll } : {}),
+        ...(options?.scrollAnchor ? { scrollAnchor: options.scrollAnchor } : {}),
+      }),
+    applyRewrite: (input) =>
+      sendMessage({
+        kind: "apply_rewrite",
+        documentId: input.documentId,
+        originalText: input.originalText,
+        rewrittenText: input.rewrittenText,
+        ...(input.prefixContext !== undefined ? { prefixContext: input.prefixContext } : {}),
+        ...(input.suffixContext !== undefined ? { suffixContext: input.suffixContext } : {}),
+        ...(input.requestId ? { requestId: input.requestId } : {}),
+      }),
+    setPdfStudyView: (activeView, page) =>
+      sendMessage({
+        kind: "set_pdf_study_view",
+        activeView,
+        ...(page !== undefined ? { page } : {}),
+      }),
     setImeSuppressed: (suppressed) => sendMessage({ kind: "set_ime_suppressed", suppressed }),
     setKeyboardInset: (insetPx) => sendMessage({ kind: "set_keyboard_inset", insetPx }),
     clearSelection: () => sendMessage({ kind: "clear_selection" }),

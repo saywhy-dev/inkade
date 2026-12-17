@@ -87,13 +87,9 @@ export function subscribeActiveLibraryView(listener: () => void): () => void {
   };
 }
 
-/**
- * Determines whether the global `+` capture FAB should be shown over the bottom tab bar.
- * Hides while the soft keyboard is visible, on the secondary `/threads` route, on bare
- * bootstrap routes, and when Library displays read-only `trash`. Explicitly allows
- * `daily` (inline quick append), `inbox`, `tasks`, and `library?view=documents`.
- */
-export function shouldShowTabsFloatingFab(input: TabsFloatingFabVisibilityInput): boolean {
+export type TabsFloatingFabContext = "daily_quick_append" | "capture";
+
+function canShowTabsFloatingFab(input: TabsFloatingFabVisibilityInput): boolean {
   if (input.keyboardVisible) {
     return false;
   }
@@ -130,4 +126,27 @@ export function shouldShowTabsFloatingFab(input: TabsFloatingFabVisibilityInput)
   }
 
   return lastSegment === "inbox" || cleanPath.endsWith("/inbox");
+}
+
+/**
+ * Resolves the single contextual action for the floating `+` FAB: Daily expands the inline
+ * quick-append dock, while Tasks/Inbox/Library open the capture flow. Returns `null` when no
+ * FAB should be rendered so exactly one contextual FAB exists per eligible tab screen.
+ */
+export function resolveTabsFloatingFabContext(
+  input: TabsFloatingFabVisibilityInput,
+): TabsFloatingFabContext | null {
+  if (!canShowTabsFloatingFab(input)) return null;
+  return resolveActiveMobileTab(input.segments, input.pathname) === "daily"
+    ? "daily_quick_append"
+    : "capture";
+}
+
+/**
+ * Determines whether the global contextual `+` FAB should be shown over the bottom tab bar.
+ * Hides while the soft keyboard is visible, on the secondary `/threads` route, on bare
+ * bootstrap routes, and when Library displays read-only `trash`.
+ */
+export function shouldShowTabsFloatingFab(input: TabsFloatingFabVisibilityInput): boolean {
+  return resolveTabsFloatingFabContext(input) !== null;
 }

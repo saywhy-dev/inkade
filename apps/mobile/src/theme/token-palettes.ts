@@ -4,7 +4,6 @@ import {
   CANONICAL_SURFACE_PALETTES,
   MOBILE_TYPOGRAPHY_SCALE,
   type CanonicalPaperPalette,
-  type CanonicalSkinToken,
   type MobileAccentPreset,
   type MobilePaperMode,
   type MobileSurfaceTheme,
@@ -14,7 +13,6 @@ import type {
   AccentPalette,
   MobileBorderlessTokens,
   MobileNumericTextStyle,
-  MobileRadiiTokens,
   MobileThemeColors,
   MobileTypographyTokens,
   PaperPalette,
@@ -70,6 +68,11 @@ export const SPACE_COLOR_HEX: Readonly<Record<string, string>> = {
   violet: "#7c3aed",
   slate: "#64748b",
 };
+
+export const LIGHT_DIMMED_SWATCH_TOKENS = {
+  primary: "#EDE4D0",
+  border: "#B8A484",
+} as const;
 
 export const MOBILE_DARK_GROUND_WARM = "#111215";
 const MOBILE_RECESSED_FOREGROUND_LIGHT = "#4b5058";
@@ -152,24 +155,7 @@ export function resolvePaperPalette(
   };
 }
 
-export function resolveSkinRadii(skin: CanonicalSkinToken): MobileRadiiTokens {
-  const scale = Math.max(0, skin.radiusScale);
-  return {
-    card: Math.round(14 * scale),
-    control: Math.round(10 * scale),
-    pill: scale === 0 ? 0 : 999,
-    sheet: Math.round(26 * scale),
-  };
-}
-
-export function resolveMobileMutedForeground(
-  palette: SurfacePalette,
-  skin: CanonicalSkinToken,
-): string {
-  const skinOverride = palette.isDark ? skin.dark : skin.light;
-  if (skinOverride?.mutedForeground) {
-    return palette.mutedForeground;
-  }
+export function resolveMobileMutedForeground(palette: SurfacePalette): string {
   return palette.isDark ? STYLE1_MUTED_FOREGROUND_DARK : STYLE1_MUTED_FOREGROUND_LIGHT;
 }
 
@@ -190,32 +176,25 @@ function resolveActionTintTokens(
 
 export function resolveMobileBorderlessTokens(
   palette: SurfacePalette,
-  skin: CanonicalSkinToken,
   accentPreset: MobileAccentPreset,
   accent: AccentPalette,
 ): MobileBorderlessTokens {
-  const skinOverride = palette.isDark ? skin.dark : skin.light;
-  const hasCustomSkinBackground = Boolean(skinOverride?.background);
-  const canvas = hasCustomSkinBackground
-    ? palette.background
-    : STYLE1_CANVAS_BY_SURFACE[palette.surface];
-  const groupedCanvas = hasCustomSkinBackground
-    ? palette.ground
-    : STYLE1_GROUPED_CANVAS_BY_SURFACE[palette.surface];
-  let subtleSurface = STYLE1_SUBTLE_SURFACE_BY_SURFACE[palette.surface];
-  let elevatedSurface = STYLE1_ELEVATED_SURFACE_BY_SURFACE[palette.surface];
-  if (hasCustomSkinBackground && palette.isDark) {
-    subtleSurface = palette.card;
-    elevatedSurface = palette.popover || palette.card;
-  }
+  const canvas = STYLE1_CANVAS_BY_SURFACE[palette.surface];
+  const groupedCanvas = STYLE1_GROUPED_CANVAS_BY_SURFACE[palette.surface];
+  const subtleSurface = STYLE1_SUBTLE_SURFACE_BY_SURFACE[palette.surface];
+  const elevatedSurface = STYLE1_ELEVATED_SURFACE_BY_SURFACE[palette.surface];
+  const glassTint = palette.isDark ? STYLE1_GLASS_TINT_DARK : STYLE1_GLASS_TINT_LIGHT;
 
   return {
     canvas,
     groupedCanvas,
     subtleSurface,
     elevatedSurface,
+    trough: subtleSurface,
+    elevated: elevatedSurface,
+    glass: glassTint,
     surfaceRim: palette.isDark ? STYLE1_SURFACE_RIM_DARK : STYLE1_SURFACE_RIM_LIGHT,
-    glassTint: palette.isDark ? STYLE1_GLASS_TINT_DARK : STYLE1_GLASS_TINT_LIGHT,
+    glassTint,
     glassTintStrong: palette.isDark
       ? STYLE1_GLASS_TINT_STRONG_DARK
       : STYLE1_GLASS_TINT_STRONG_LIGHT,

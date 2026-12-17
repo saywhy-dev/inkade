@@ -3,6 +3,8 @@ import {
   formatRelativeTime,
   getSwipeActionSpecs,
   resolveDocumentDisplayTitle,
+  type AdeThreadBinding,
+  type AuditBatchId,
   type DocumentKind,
   type DocumentSummary,
   type Space,
@@ -10,6 +12,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { ArchiveDownIcon } from "@solar-icons/react-native/linear/archive-down";
+import { ClockCircleIcon } from "@solar-icons/react-native/linear/clock-circle";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { LinkRoundIcon } from "@solar-icons/react-native/linear/link-round";
 import { ListIcon } from "@solar-icons/react-native/linear/list";
@@ -18,15 +21,25 @@ import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash
 import { router } from "expo-router";
 import React from "react";
 import { StyleSheet, View } from "react-native";
-import { MobileRow, type MobileRowMetaItem } from "../../components/native/index.ts";
+import {
+  MobileButton,
+  MobileRow,
+  type MobileRowMetaItem,
+  type MobileSwipeAction,
+} from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
-import { resolveSpaceColor } from "../../theme/tokens.ts";
+import { resolveSpaceColor, type MobileTheme } from "../../theme/tokens.ts";
 import {
   buildInboxRowMetaDescriptors,
   formatInboxExcerptPreview,
+  formatInboxSnoozeWakeTime,
+  type MobileInboxCommentReplyEntry,
+  type MobileInboxConflictEntry,
+  type MobileInboxEntry,
   type MobileInboxItem,
 } from "./inbox-helpers.ts";
+import { InboxPendingRow } from "./InboxPendingRow.tsx";
 
 const DOC_TYPE_ICON_SIZE = 17;
 const SWIPE_ACTION_ICON_SIZE = 19;
@@ -45,7 +58,7 @@ function renderInboxDocumentKindIcon(
 }
 
 export interface InboxTriageRowProps {
-  readonly item: MobileInboxItem;
+  readonly entry: MobileInboxEntry;
   readonly space: Space | undefined;
   readonly kindLabel: string;
   readonly locale: string;
@@ -55,10 +68,104 @@ export interface InboxTriageRowProps {
   readonly onArchive: (doc: DocumentSummary) => void;
   readonly onMove: (doc: DocumentSummary) => void;
   readonly onTrash: (doc: DocumentSummary) => void;
+  readonly onSnooze?: ((doc: DocumentSummary) => void) | undefined;
+  readonly onUnsnooze?: ((doc: DocumentSummary) => void) | undefined;
+  readonly onApproveBinding?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onRejectBinding?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onUndoBindingApproval?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onRetryBinding?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onArchiveBinding?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onOpenThread?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onOpenConflict?: ((entry: MobileInboxConflictEntry) => void) | undefined;
+  readonly onOpenDigest?: ((doc: DocumentSummary) => void) | undefined;
+  readonly onUndoDigestBatch?: ((batchId: AuditBatchId) => void) | undefined;
+  readonly onOpenCommentReply?: ((entry: MobileInboxCommentReplyEntry) => void) | undefined;
 }
 
-export function InboxTriageRow({
-  item,
+function buildDocRowMeta(input: {
+  readonly item: MobileInboxItem;
+  readonly space: Space | undefined;
+  readonly locale: string;
+  readonly kindLabel: string;
+  readonly theme: MobileTheme;
+}): readonly MobileRowMetaItem[] {
+  const relativeTime = formatRelativeTime(input.item.doc.updatedAt, { locale: input.locale });
+  const descriptors = buildInboxRowMetaDescriptors({
+    isUnread: input.item.isUnread,
+    sourceHost: input.item.sourceHost,
+    spaceName: input.space?.name,
+    relativeTime,
+    kindLabel: input.kindLabel,
+  });
+  const meta = descriptors.map((desc) => {
+    if (desc.key === "source") {
+      return {
+        key: desc.key,
+        label: desc.label,
+        tone: desc.tone,
+        icon: <LinkRoundIcon size={13} color={input.theme.colors.statusIconForeground} />,
+      };
+    }
+    if (desc.key === "space" && input.space) {
+      return {
+        key: desc.key,
+        label: desc.label,
+        tone: desc.tone,
+        icon: (
+          <View
+            style={[styles.spaceDot, { backgroundColor: resolveSpaceColor(input.space.color) }]}
+          />
+        ),
+      };
+    }
+    return { key: desc.key, label: desc.label, tone: desc.tone };
+  });
+  return meta;
+}
+
+function mapInboxSwipeSpec(
+  spec: SwipeActionSpec,
+  doc: DocumentSummary,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+  theme: MobileTheme,
+  onArchive: (doc: DocumentSummary) => void,
+  onMove: (doc: DocumentSummary) => void,
+  onTrash: (doc: DocumentSummary) => void,
+): MobileSwipeAction {
+  if (spec.key === "archive") {
+    return {
+      key: spec.key,
+      label: t("mobile.inbox.swipeArchive"),
+      tone: spec.tone,
+      testID: `inbox-swipe-archive-${doc.id}`,
+      icon: <ArchiveDownIcon size={SWIPE_ACTION_ICON_SIZE} color={theme.colors.success} />,
+      onPress: () => onArchive(doc),
+    };
+  }
+  if (spec.key === "move") {
+    return {
+      key: spec.key,
+      label: t("mobile.inbox.swipeMove"),
+      tone: spec.tone,
+      testID: `inbox-swipe-move-${doc.id}`,
+      icon: <MoveToFolderIcon size={SWIPE_ACTION_ICON_SIZE} color={theme.colors.actionTint} />,
+      onPress: () => onMove(doc),
+    };
+  }
+  return {
+    key: spec.key,
+    label: t("mobile.inbox.swipeTrash"),
+    tone: spec.tone,
+    testID: `inbox-swipe-trash-${doc.id}`,
+    icon: (
+      <TrashBinMinimalisticIcon size={SWIPE_ACTION_ICON_SIZE} color={theme.colors.destructive} />
+    ),
+    onPress: () => onTrash(doc),
+  };
+}
+
+function InboxDocumentRow({
+  entry,
   space,
   kindLabel,
   locale,
@@ -68,107 +175,153 @@ export function InboxTriageRow({
   onArchive,
   onMove,
   onTrash,
-}: InboxTriageRowProps): React.ReactElement {
+  onSnooze,
+  onUnsnooze,
+}: {
+  readonly entry: Extract<MobileInboxEntry, { kind: "clip" }>;
+  readonly space: Space | undefined;
+  readonly kindLabel: string;
+  readonly locale: string;
+  readonly hapticsEnabled: boolean;
+  readonly readingProgress: number | undefined;
+  readonly onOpenClip: (doc: DocumentSummary) => void;
+  readonly onArchive: (doc: DocumentSummary) => void;
+  readonly onMove: (doc: DocumentSummary) => void;
+  readonly onTrash: (doc: DocumentSummary) => void;
+  readonly onSnooze?: ((doc: DocumentSummary) => void) | undefined;
+  readonly onUnsnooze?: ((doc: DocumentSummary) => void) | undefined;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const { doc, isClip, isUnread, sourceHost } = item;
+  const { doc, item, snoozedUntil } = entry;
   const title = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
+  const wakeTime = snoozedUntil ? formatInboxSnoozeWakeTime(snoozedUntil, locale) : null;
   const cleanedSubtitle = formatInboxExcerptPreview(doc.excerpt, title);
-  const descriptors = buildInboxRowMetaDescriptors({
-    isUnread,
-    sourceHost,
-    spaceName: space?.name,
-    relativeTime: formatRelativeTime(doc.updatedAt, { locale }),
-    kindLabel,
-  });
+  const subtitle =
+    wakeTime !== null
+      ? t("mobile.inbox.snoozedUntil", { time: wakeTime })
+      : cleanedSubtitle;
+  const meta = buildDocRowMeta({ item, space, locale, kindLabel, theme });
 
-  const meta: MobileRowMetaItem[] = descriptors.map((desc) => {
-    if (desc.key === "source") {
-      return {
-        key: desc.key,
-        label: desc.label,
-        tone: desc.tone,
-        icon: <LinkRoundIcon size={13} color={theme.colors.statusIconForeground} />,
-      };
-    }
-    if (desc.key === "space" && space) {
-      return {
-        key: desc.key,
-        label: desc.label,
-        tone: desc.tone,
-        icon: (
-          <View
-            style={[
-              styles.spaceDot,
-              { backgroundColor: resolveSpaceColor(space.color) },
-            ]}
-          />
-        ),
-      };
-    }
-    return {
-      key: desc.key,
-      label: desc.label,
-      tone: desc.tone,
-    };
-  });
-
-  const mapInboxSwipeSpec = (spec: SwipeActionSpec) => {
-    if (spec.key === "archive") {
-      return {
-        key: spec.key,
-        label: t("mobile.inbox.swipeArchive"),
-        tone: spec.tone,
-        icon: <ArchiveDownIcon size={SWIPE_ACTION_ICON_SIZE} color={theme.colors.success} />,
-        onPress: () => onArchive(doc),
-      };
-    }
-    if (spec.key === "move") {
-      return {
-        key: spec.key,
-        label: t("mobile.inbox.swipeMove"),
-        tone: spec.tone,
-        icon: <MoveToFolderIcon size={SWIPE_ACTION_ICON_SIZE} color={theme.colors.actionTint} />,
-        onPress: () => onMove(doc),
-      };
-    }
-    return {
-      key: spec.key,
-      label: t("mobile.inbox.swipeTrash"),
-      tone: spec.tone,
-      icon: (
-        <TrashBinMinimalisticIcon
-          size={SWIPE_ACTION_ICON_SIZE}
-          color={theme.colors.destructive}
-        />
-      ),
-      onPress: () => onTrash(doc),
-    };
-  };
+  const leftSwipeActions: MobileSwipeAction[] = [];
+  if (snoozedUntil === null && onSnooze) {
+    leftSwipeActions.push({
+      key: "snooze",
+      label: t("mobile.inbox.swipeSnooze"),
+      tone: "warning",
+      testID: `inbox-swipe-snooze-${doc.id}`,
+      icon: <ClockCircleIcon size={SWIPE_ACTION_ICON_SIZE} color={theme.colors.warning} />,
+      onPress: () => onSnooze(doc),
+    });
+  }
+  leftSwipeActions.push(
+    ...getSwipeActionSpecs("inbox", "left").map((spec) =>
+      mapInboxSwipeSpec(spec, doc, t, theme, onArchive, onMove, onTrash),
+    ),
+  );
+  const rightSwipeActions = getSwipeActionSpecs("inbox", "right").map((spec) =>
+    mapInboxSwipeSpec(spec, doc, t, theme, onArchive, onMove, onTrash),
+  );
 
   return (
     <MobileRow
       testID={`inbox-row-${doc.id}`}
       density="card"
+      inset="screen"
       surface="canvas"
       leading={renderInboxDocumentKindIcon(doc.kind, theme.colors.statusIconForeground)}
       alignLeadingToTop
       title={title}
-      subtitle={cleanedSubtitle}
-      meta={meta.slice(0, 3)}
+      subtitle={subtitle}
+      meta={meta}
       readingProgress={readingProgress}
-      unreadDot={isUnread}
+      unreadDot={item.isUnread}
+      trailing={
+        snoozedUntil !== null && onUnsnooze ? (
+          <MobileButton
+            testID={`inbox-unsnooze-${doc.id}`}
+            size="sm"
+            compact
+            variant="tonal"
+            label={t("mobile.inbox.unsnoozeAction")}
+            onPress={() => onUnsnooze(doc)}
+          />
+        ) : undefined
+      }
       onPress={() => {
         if (DEFAULT_ROW_GESTURE_CONTRACT.tap !== "open_detail") return;
         void triggerSelectionHaptic(hapticsEnabled);
-        if (isClip) {
+        if (item.isClip) {
           onOpenClip(doc);
         } else {
           router.push(`/doc/${doc.id}`);
         }
       }}
-      leftSwipeActions={getSwipeActionSpecs("inbox", "left").map(mapInboxSwipeSpec)}
-      rightSwipeActions={getSwipeActionSpecs("inbox", "right").map(mapInboxSwipeSpec)}
+      leftSwipeActions={leftSwipeActions}
+      rightSwipeActions={rightSwipeActions}
+    />
+  );
+}
+
+export function InboxTriageRow({
+  entry,
+  space,
+  kindLabel,
+  locale,
+  hapticsEnabled,
+  readingProgress,
+  onOpenClip,
+  onArchive,
+  onMove,
+  onTrash,
+  onSnooze,
+  onUnsnooze,
+  onApproveBinding,
+  onRejectBinding,
+  onUndoBindingApproval,
+  onRetryBinding,
+  onArchiveBinding,
+  onOpenThread,
+  onOpenConflict,
+  onOpenDigest,
+  onUndoDigestBatch,
+  onOpenCommentReply,
+}: InboxTriageRowProps): React.ReactElement {
+  if (entry.kind === "clip") {
+    return (
+      <InboxDocumentRow
+        entry={entry}
+        space={space}
+        kindLabel={kindLabel}
+        locale={locale}
+        hapticsEnabled={hapticsEnabled}
+        readingProgress={readingProgress}
+        onOpenClip={onOpenClip}
+        onArchive={onArchive}
+        onMove={onMove}
+        onTrash={onTrash}
+        onSnooze={onSnooze}
+        onUnsnooze={onUnsnooze}
+      />
+    );
+  }
+
+  return (
+    <InboxPendingRow
+      entry={entry}
+      locale={locale}
+      hapticsEnabled={hapticsEnabled}
+      onApproveBinding={onApproveBinding}
+      onRejectBinding={onRejectBinding}
+      onUndoBindingApproval={onUndoBindingApproval}
+      onRetryBinding={onRetryBinding}
+      onArchiveBinding={onArchiveBinding}
+      onOpenThread={onOpenThread}
+      onOpenConflict={onOpenConflict}
+      onOpenDigest={onOpenDigest}
+      onUndoDigestBatch={onUndoDigestBatch}
+      onUnsnooze={onUnsnooze}
+      onOpenCommentReply={onOpenCommentReply}
     />
   );
 }

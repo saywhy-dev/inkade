@@ -18,14 +18,14 @@ import { LockIcon } from "@solar-icons/react-native/linear/lock";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
 import { UndoLeftRoundIcon } from "@solar-icons/react-native/linear/undo-left-round";
 import React, { useCallback, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import {
   ConfirmActionSheet,
   formatDocumentExcerptPreview,
   MobileBadge,
+  MobileButton,
+  MobileCard,
   MobileEmptyState,
-  MobileRow,
-  type MobileRowMetaItem,
 } from "../../components/native/index.ts";
 import { triggerImpactHaptic, triggerOutcomeHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
@@ -63,72 +63,87 @@ function TrashDocumentRow({
     locale,
     timestampIso: doc.trashedAt ?? doc.updatedAt,
   });
-  const meta: MobileRowMetaItem[] = signals.map((sig) => ({
-    key: sig.key,
-    label: sig.label,
-    icon: sig.dotColor ? (
-      <View style={[styles.spaceDot, { backgroundColor: sig.dotColor }]} />
-    ) : undefined,
-  }));
 
   return (
-    <MobileRow
-      testID={`trash-row-${doc.id}`}
-      density="card"
-      surface="canvas"
-      title={title}
-      subtitle={cleanedSubtitle}
-      meta={meta}
-      trailing={
-        <View style={styles.trailingActions}>
-          <Pressable
-            testID={`trash-restore-${doc.id}`}
-            accessibilityRole="button"
-            accessibilityLabel={t("mobile.library.restore")}
-            hitSlop={6}
-            onPress={() => onRestore(doc)}
-            style={({ pressed }) => [
-              styles.restoreBtn,
-              {
-                minHeight: Math.max(44, theme.spacing.touchTarget),
-                backgroundColor: pressed ? theme.colors.actionTintSubtle : "transparent",
-                borderRadius: theme.radii.control,
-                opacity: pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            <UndoLeftRoundIcon size={16} color={theme.colors.actionTint} />
+    <View style={[styles.cardWrap, { paddingHorizontal: theme.spacing.screenX }]}>
+      <MobileCard testID={`trash-row-${doc.id}`} surface="canvas" padding={14} style={styles.card}>
+        <View style={styles.cardRow}>
+          <View style={styles.cardMain}>
             <Text
-              maxFontSizeMultiplier={1.2}
-              style={[styles.restoreLabel, { color: theme.colors.actionTint }]}
-            >
-              {t("mobile.library.restore")}
-            </Text>
-          </Pressable>
-          {allowHardDelete ? (
-            <Pressable
-              testID={`trash-hard-delete-${doc.id}`}
-              accessibilityRole="button"
-              accessibilityLabel={t("trash.hardDelete")}
-              hitSlop={6}
-              onPress={() => onRequestHardDelete(doc)}
-              style={({ pressed }) => [
-                styles.hardDeleteBtn,
+              numberOfLines={2}
+              maxFontSizeMultiplier={theme.typography.rowTitle.maxFontSizeMultiplier}
+              style={[
+                styles.title,
                 {
-                  minWidth: Math.max(44, theme.spacing.touchTarget),
-                  minHeight: Math.max(44, theme.spacing.touchTarget),
-                  backgroundColor: pressed ? theme.colors.destructiveSubtle : "transparent",
-                  borderRadius: theme.radii.control,
-                  opacity: pressed ? 0.85 : 1,
+                  color: theme.colors.foreground,
+                  fontSize: theme.typography.rowTitle.fontSize,
+                  lineHeight: theme.typography.rowTitle.lineHeight,
                 },
               ]}
             >
-              <TrashBinMinimalisticIcon size={16} color={theme.colors.destructive} />
-            </Pressable>
-          ) : null}
+              {title}
+            </Text>
+            {cleanedSubtitle ? (
+              <Text
+                numberOfLines={2}
+                maxFontSizeMultiplier={theme.typography.bodySecondary.maxFontSizeMultiplier}
+                style={[
+                  {
+                    color: theme.colors.mutedForeground,
+                    fontSize: theme.typography.bodySecondary.fontSize,
+                    lineHeight: theme.typography.bodySecondary.lineHeight,
+                  },
+                ]}
+              >
+                {cleanedSubtitle}
+              </Text>
+            ) : null}
+            <View style={styles.metaRow}>
+              {signals.map((sig) => (
+                <View key={sig.key} style={styles.metaItem}>
+                  {sig.dotColor ? (
+                    <View style={[styles.spaceDot, { backgroundColor: sig.dotColor }]} />
+                  ) : null}
+                  <Text
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+                    style={{
+                      color: theme.colors.mutedForeground,
+                      fontSize: theme.typography.caption.fontSize,
+                      lineHeight: theme.typography.caption.lineHeight,
+                    }}
+                  >
+                    {sig.label}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </View>
+          <View style={styles.trailingActions}>
+            <MobileButton
+              testID={`trash-restore-${doc.id}`}
+              variant="tonal"
+              size="compact"
+              label={t("mobile.library.restore")}
+              accessibilityLabel={t("mobile.library.restore")}
+              icon={<UndoLeftRoundIcon size={15} color={theme.colors.actionTint} />}
+              onPress={() => onRestore(doc)}
+            />
+            {allowHardDelete ? (
+              <MobileButton
+                testID={`trash-hard-delete-${doc.id}`}
+                variant="destructive"
+                size="compact"
+                iconOnly
+                accessibilityLabel={t("trash.hardDelete")}
+                icon={<TrashBinMinimalisticIcon size={16} color={theme.colors.destructive} />}
+                onPress={() => onRequestHardDelete(doc)}
+              />
+            ) : null}
+          </View>
         </View>
-      }
-    />
+      </MobileCard>
+    </View>
   );
 }
 
@@ -356,20 +371,14 @@ export function LibraryTrashList({
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  blockedBanner: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 4, alignItems: "flex-start" },
-  trailingActions: { flexDirection: "row", alignItems: "center", gap: 4 },
+  blockedBanner: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 8, alignItems: "flex-start" },
+  cardWrap: { paddingBottom: 10 },
+  card: {},
+  cardRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  cardMain: { flex: 1, minWidth: 0, gap: 4 },
+  title: { fontWeight: "600" },
+  metaRow: { flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap", paddingTop: 2 },
+  metaItem: { flexDirection: "row", alignItems: "center", gap: 5 },
+  trailingActions: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 },
   spaceDot: { width: 7, height: 7, borderRadius: 3.5 },
-  restoreBtn: {
-    minHeight: 44,
-    paddingHorizontal: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 5,
-  },
-  hardDeleteBtn: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  restoreLabel: { fontSize: 13.5, lineHeight: 18, fontWeight: "600" },
 });

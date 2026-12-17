@@ -4,7 +4,11 @@ import { SettingsIcon } from "@solar-icons/react-native/linear/settings";
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useMemo } from "react";
 import { StyleSheet, View } from "react-native";
-import { MobileHeader, type MobileHeaderAction } from "../../src/components/native/index.ts";
+import {
+  MobileHeader,
+  MobileScreen,
+  type MobileHeaderAction,
+} from "../../src/components/native/index.ts";
 import { LibraryDocumentsList } from "../../src/features/library/LibraryDocumentsList.tsx";
 import { LibraryFilterBar } from "../../src/features/library/LibraryFilterBar.tsx";
 import { LibraryHighlightsFeed } from "../../src/features/library/LibraryHighlightsFeed.tsx";
@@ -44,7 +48,7 @@ export default function LibraryTabScreen(): React.ReactElement {
   );
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
+    <MobileScreen surface="groupedCanvas" testID="library-screen">
       <MobileHeader
         variant="root"
         title={t("mobile.tabs.library")}
@@ -72,6 +76,9 @@ export default function LibraryTabScreen(): React.ReactElement {
             refreshing={state.refreshing}
             hasNextPage={state.docsQuery.hasNextPage}
             isFetchingNextPage={state.docsQuery.isFetchingNextPage}
+            activeSpaces={state.activeSpaces}
+            selectedSpaceId={state.selectedSpaceId}
+            savedViews={state.savedViews}
             spaceById={state.spaceById}
             hapticsEnabled={state.hapticsEnabled}
             readingProgressMap={state.readingProgressMap}
@@ -81,6 +88,7 @@ export default function LibraryTabScreen(): React.ReactElement {
             onRefresh={state.handleRefreshDocs}
             onRetry={() => void state.docsQuery.refetch()}
             onLoadMore={() => void state.docsQuery.fetchNextPage()}
+            onPressSavedView={state.handleApplySavedView}
           />
         ) : null}
         {state.viewMode === "projects" ? (
@@ -114,11 +122,10 @@ export default function LibraryTabScreen(): React.ReactElement {
         kindFilter={state.kindFilter}
         onSelectKindFilter={state.setKindFilter}
       />
-    </View>
+    </MobileScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
   content: { flex: 1 },
 });

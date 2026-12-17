@@ -14,6 +14,7 @@ import { router } from "expo-router";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard } from "react-native";
+import { useAppStore } from "../store/app-store.ts";
 import type { DocumentSelectionAnchor } from "./useDocumentActions.ts";
 import type { DocumentRelationsTab } from "./DocumentRelationsSheet.tsx";
 import {
@@ -39,6 +40,11 @@ export type ActiveDocumentSheet =
     }
   | { readonly kind: "typography" }
   | { readonly kind: "selectionNote"; readonly selection: DocumentSelectionAnchor }
+  | {
+      readonly kind: "aiAde";
+      readonly initialTab: "rewrite" | "ask" | "ade";
+      readonly selection: DocumentSelectionAnchor;
+    }
   | { readonly kind: "more" }
   | { readonly kind: "revisions" }
   | {
@@ -137,16 +143,39 @@ function useBreadcrumbAndInitialNodeNav(args: {
   return useMemo(() => ({ handleSelectBreadcrumb }), [handleSelectBreadcrumb]);
 }
 
+function resolveChromeHiddenAfterScroll(args: {
+  readonly prevChromeHidden: boolean;
+  readonly findOpen: boolean;
+  readonly readerToolbarPinned: boolean;
+  readonly direction: "up" | "down";
+  readonly scrollY: number;
+  readonly mode: MobileCanvasMode;
+}): boolean {
+  if (args.readerToolbarPinned) return false;
+  if (args.findOpen) return args.prevChromeHidden;
+  return shouldHideReaderChrome(args.direction, args.scrollY, args.mode);
+}
+
 function useDocumentModeTransitions(args: {
   readonly mode: MobileCanvasMode;
   readonly isDirty: boolean;
+  readonly readerToolbarPinned: boolean;
   readonly canvasRef: React.RefObject<EditorCanvasWebViewHandle | null>;
   readonly setMode: React.Dispatch<React.SetStateAction<MobileCanvasMode>>;
   readonly setActiveSheet: React.Dispatch<React.SetStateAction<ActiveDocumentSheet>>;
   readonly setChrome: React.Dispatch<React.SetStateAction<ReaderChromeState>>;
   readonly clearReadSelection: () => void;
 }) {
-  const { mode, isDirty, canvasRef, setMode, setActiveSheet, setChrome, clearReadSelection } = args;
+  const {
+    mode,
+    isDirty,
+    readerToolbarPinned,
+    canvasRef,
+    setMode,
+    setActiveSheet,
+    setChrome,
+    clearReadSelection,
+  } = args;
   const exitInFlightRef = useRef(false);
 
   const handleNavigateBack = useCallback((): void => {
@@ -172,7 +201,7 @@ function useDocumentModeTransitions(args: {
       metaStripVisible: false,
     }));
     setMode("edit");
-    canvasRef.current?.setMode("edit");
+    canvasRef.current?.setMode("edit", { preserveScroll: true });
     canvasRef.current?.execCommand("focus");
   }, [canvasRef, clearReadSelection, setChrome, setMode]);
 
@@ -184,12 +213,12 @@ function useDocumentModeTransitions(args: {
       setActiveSheet(null);
       clearReadSelection();
       setMode("read");
+      canvasRef.current?.setMode("read", { preserveScroll: true });
       setChrome((prev) => ({
         ...prev,
         chromeHidden: false,
-        readerScrollY: 0,
-        quickViewScrollVisible: true,
-        metaStripVisible: true,
+        quickViewScrollVisible: prev.readerScrollY <= 24,
+        metaStripVisible: prev.readerScrollY <= 24,
       }));
     })();
   }, [canvasRef, clearReadSelection, setActiveSheet, setChrome, setMode]);
@@ -209,12 +238,17 @@ function useDocumentModeTransitions(args: {
           payload.scrollY,
           mode,
         ),
-        chromeHidden: findOpen
-          ? prev.chromeHidden
-          : shouldHideReaderChrome(payload.direction, payload.scrollY, mode),
+        chromeHidden: resolveChromeHiddenAfterScroll({
+          prevChromeHidden: prev.chromeHidden,
+          findOpen,
+          readerToolbarPinned,
+          direction: payload.direction,
+          scrollY: payload.scrollY,
+          mode,
+        }),
       }));
     },
-    [mode, setChrome],
+    [mode, readerToolbarPinned, setChrome],
   );
 
   return useMemo(
@@ -238,6 +272,7 @@ export function useDocumentChromeState({
   isDirty,
   canvasRef,
 }: UseDocumentChromeStateParams) {
+  const readerToolbarPinned = useAppStore((s) => s.readerToolbarPinned);
   const [mode, setMode] = useState<MobileCanvasMode>(initialMode);
   const [activeSheet, setActiveSheet] = useState<ActiveDocumentSheet>(null);
   const appliedInitialCommentKeyRef = useRef<string | null>(null);
@@ -305,6 +340,7 @@ export function useDocumentChromeState({
   const transitions = useDocumentModeTransitions({
     mode,
     isDirty,
+    readerToolbarPinned,
     canvasRef,
     setMode,
     setActiveSheet,
@@ -312,14 +348,16 @@ export function useDocumentChromeState({
     clearReadSelection,
   });
 
-  const setChromeHidden = useCallback((hidden: boolean): void => {
-    setChrome((prev) => ({
-      ...prev,
-      chromeHidden: hidden,
-      // The collapsed-top reveal tap restores the whole read header band, metadata pill included.
-      metaStripVisible: hidden ? prev.metaStripVisible : true,
-    }));
-  }, []);
+  const setChromeHidden = useCallback(
+    (hidden: boolean): void => {
+      setChrome((prev) => ({
+        ...prev,
+        chromeHidden: readerToolbarPinned ? false : hidden,
+        metaStripVisible: hidden && !readerToolbarPinned ? prev.metaStripVisible : true,
+      }));
+    },
+    [readerToolbarPinned],
+  );
   const setQuickViewExpanded = useCallback((next: React.SetStateAction<boolean>): void => {
     setChrome((prev) => ({
       ...prev,
@@ -344,7 +382,7 @@ export function useDocumentChromeState({
       mode,
       activeSheet,
       setActiveSheet,
-      chromeHidden: chrome.chromeHidden,
+      chromeHidden: readerToolbarPinned ? false : chrome.chromeHidden,
       setChromeHidden,
       readerScrollY: chrome.readerScrollY,
       quickViewScrollVisible: chrome.quickViewScrollVisible,
@@ -380,6 +418,7 @@ export function useDocumentChromeState({
       meta.tocHeadings,
       mode,
       readSelection,
+      readerToolbarPinned,
       setCanvasError,
       setChromeHidden,
       setQuickViewExpanded,

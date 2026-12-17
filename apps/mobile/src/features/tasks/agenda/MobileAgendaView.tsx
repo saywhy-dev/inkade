@@ -38,6 +38,8 @@ import { useAgendaNowMinute } from "./useAgendaClock.ts";
 
 export interface MobileAgendaViewProps {
   readonly projectId?: ProjectId | null | undefined;
+  readonly activePane?: "timeline" | "unscheduled" | undefined;
+  readonly onRequestTimeline?: (() => void) | undefined;
   readonly createSheetVisible?: boolean | undefined;
   readonly onCloseCreateSheet?: (() => void) | undefined;
   readonly onOpenTaskDetail: (taskId: TaskId) => void;
@@ -50,6 +52,8 @@ interface AgendaCreateSlot {
 
 export function MobileAgendaView({
   projectId = null,
+  activePane = "timeline",
+  onRequestTimeline,
   createSheetVisible = false,
   onCloseCreateSheet,
   onOpenTaskDetail,
@@ -156,10 +160,12 @@ export function MobileAgendaView({
         todayIso={todayLocalDateString()}
         nowMinute={nowMinute}
         mode={mode}
+        activePane={activePane}
         focusDate={focusDate}
         workflowStates={workflowStates}
         onChangeMode={setMode}
         onChangeFocusDate={setFocusDate}
+        onRequestTimeline={onRequestTimeline}
         onToggleDone={handleToggleDone}
         onChangeStatus={handleChangeStatus}
         onReschedule={handleReschedule}

@@ -33,7 +33,7 @@ export function InboxSpacePickerSheet({
       title={t("mobile.inbox.swipeMove")}
       testID="inbox-space-picker-sheet"
     >
-      <View style={[styles.listWrap, { marginHorizontal: -theme.spacing.screenX }]}>
+      <View style={styles.listWrap}>
         {spaces.map((space, idx) => {
           const selected = space.id === currentSpaceId;
           return (

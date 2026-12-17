@@ -11,7 +11,6 @@ import {
   MOBILE_READER_FONTS,
   MOBILE_SURFACE_THEMES,
   MOBILE_TYPESET_PRESETS,
-  MOBILE_UI_SKIN_IDS,
   parseUserPreferences,
   userPreferencesPatchSchema,
   type UserPreferences,
@@ -60,8 +59,6 @@ export function themePrefFieldToPatch<K extends ThemePrefKey>(
     }
     case "accent":
       return { appearance: { accentPreset: value as ThemePrefsState["accent"] } };
-    case "uiSkinId":
-      return { appearance: { uiSkinId: value as ThemePrefsState["uiSkinId"] } };
     case "paper":
       return { reader: { paper: value as ThemePrefsState["paper"] } };
     case "readerFont":
@@ -93,7 +90,6 @@ export function themePrefsToUserPreferences(
     appearance: {
       ...surfacePatch,
       accentPreset: prefs.accent,
-      uiSkinId: prefs.uiSkinId,
     },
     reader: {
       fontFamily: prefs.readerFont,
@@ -120,9 +116,6 @@ export function extractThemePrefsFromUserPreferences(
 
   if (isEnumValue(MOBILE_ACCENT_PRESETS, appearance.accentPreset)) {
     patch.accent = appearance.accentPreset;
-  }
-  if (isEnumValue(MOBILE_UI_SKIN_IDS, appearance.uiSkinId)) {
-    patch.uiSkinId = appearance.uiSkinId;
   }
   if (isEnumValue(MOBILE_READER_FONTS, reader.fontFamily)) {
     patch.readerFont = reader.fontFamily;
@@ -241,8 +234,8 @@ export interface MobilePreferencesAdapterDeps {
 
 /**
  * Creates a `@inkade/sdk/react` `PreferencesStorageAdapter` bridging mobile KV storage and
- * `MobileThemeContext` so offline theme/accent/skin/font/paper edits persist across restarts
- * and converge bidirectionally with Web.
+ * `MobileThemeContext` so offline theme/accent/font/paper edits persist across restarts
+ * and converge bidirectionally with Web while ignoring Web-only skin preferences.
  */
 export function createMobilePreferencesStorageAdapter(
   deps: MobilePreferencesAdapterDeps,

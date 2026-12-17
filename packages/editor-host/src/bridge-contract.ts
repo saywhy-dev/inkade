@@ -10,7 +10,6 @@ import {
   MOBILE_READER_FONTS,
   MOBILE_SURFACE_THEMES,
   MOBILE_TYPESET_PRESETS,
-  MOBILE_UI_SKIN_IDS,
   parseMobileHostMessage,
   postMobileCanvasBridgeMessage,
   registerMobileCanvasMessageSink,
@@ -27,7 +26,6 @@ import {
   type MobileCanvasTocHeading,
   type MobileHostToCanvasMessage,
 } from "@inkade/core";
-import { DEFAULT_INKADE_SKIN_ID, isInkadeSkinId, type InkadeSkinId } from "@inkade/ui/primitives";
 import { applyUiAppearanceToDocument } from "@inkade/ui/appearance";
 
 export const MOBILE_PRELOAD_DOC_ID = "__preload__" as const;
@@ -41,7 +39,6 @@ export const DEFAULT_MOBILE_CANVAS_THEME: MobileCanvasThemePayload = {
   fontSize: "base",
   typeset: "standard",
   motionProfile: "comfort",
-  uiSkinId: DEFAULT_INKADE_SKIN_ID,
   fontScale: 1,
 };
 
@@ -356,13 +353,6 @@ function unwrapBridgeSessionEnvelope(raw: unknown): { payload: unknown; token: s
   return { payload: candidate, token: null };
 }
 
-export function resolveMobileCanvasSkinId(theme: MobileCanvasThemePayload): InkadeSkinId {
-  if (theme.uiSkinId && isInkadeSkinId(theme.uiSkinId)) {
-    return theme.uiSkinId;
-  }
-  return DEFAULT_INKADE_SKIN_ID;
-}
-
 export function clampMobileFontScale(fontScale: number | undefined): number {
   if (typeof fontScale !== "number" || !Number.isFinite(fontScale)) return 1;
   return Math.min(1.6, Math.max(0.8, fontScale));
@@ -396,7 +386,6 @@ export function applyMobileCanvasTheme(
     if (root.dataset) {
       root.dataset.mobileEditor = "true";
       root.dataset.mobileFontSize = theme.fontSize;
-      root.dataset.mobileSkin = resolveMobileCanvasSkinId(theme);
     }
     root.style?.setProperty?.("--inkade-mobile-font-scale", String(scale));
   }
@@ -426,7 +415,6 @@ export function parseInitialThemeFromSearch(
   const fontSize = parseQueryEnum(params.get("size"), MOBILE_READER_FONT_SIZES);
   const typeset = parseQueryEnum(params.get("typeset"), MOBILE_TYPESET_PRESETS);
   const motionProfile = parseQueryEnum(params.get("motion"), MOBILE_MOTION_PROFILES);
-  const uiSkinId = parseQueryEnum(params.get("skin"), MOBILE_UI_SKIN_IDS);
   const rawScale = params.get("scale");
   const parsedScale = rawScale !== null ? Number(rawScale) : undefined;
 
@@ -438,7 +426,6 @@ export function parseInitialThemeFromSearch(
     fontSize: fontSize ?? DEFAULT_MOBILE_CANVAS_THEME.fontSize,
     typeset: typeset ?? DEFAULT_MOBILE_CANVAS_THEME.typeset,
     motionProfile: motionProfile ?? DEFAULT_MOBILE_CANVAS_THEME.motionProfile,
-    uiSkinId: uiSkinId ?? DEFAULT_MOBILE_CANVAS_THEME.uiSkinId,
     fontScale:
       parsedScale !== undefined && Number.isFinite(parsedScale)
         ? clampMobileFontScale(parsedScale)

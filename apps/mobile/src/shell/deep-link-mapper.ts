@@ -4,6 +4,7 @@ import {
   sanitizeRelativeWebPath,
   type InkadeDeepLinkRoute,
 } from "@inkade/core";
+import { resolveSettingsRouteFromSection } from "../features/settings/settings-helpers.ts";
 import { isCaptureTarget, type CaptureTarget } from "../lib/capture-intent.ts";
 
 export type DeepLinkShellAction =
@@ -21,9 +22,15 @@ export type DeepLinkShellAction =
   | { readonly kind: "native_route"; readonly path: string };
 
 const MOBILE_STATIC_SHELL_ACTIONS: Readonly<Record<string, DeepLinkShellAction>> = {
-  shell: { kind: "native_route", path: "/settings?section=sync" },
+  shell: { kind: "native_route", path: "/settings/sync" },
   connect: { kind: "connect" },
 };
+
+function resolveCanonicalSettingsPath(section: string | undefined): string {
+  const rawSection = section?.trim() ?? "";
+  if (!rawSection) return "/settings";
+  return resolveSettingsRouteFromSection(rawSection) ?? `/settings?section=${encodeURIComponent(rawSection)}`;
+}
 
 /**
  * Builds the canonical native Expo Router path for a Document Detail screen.
@@ -56,6 +63,16 @@ export function buildMobileTasksTabRoutePath(
     ["taskId", params.taskId],
     ["commentId", params.commentId],
   ]);
+}
+
+/** Builds the canonical native Expo Router path for a Space Hub screen. */
+export function buildMobileSpaceRoutePath(spaceId: string): string {
+  return `/space/${encodeURIComponent(spaceId)}`;
+}
+
+/** Builds the canonical native Expo Router path for a Project Detail screen. */
+export function buildMobileProjectRoutePath(projectId: string): string {
+  return `/project/${encodeURIComponent(projectId)}`;
 }
 
 /** Builds the secondary Threads run-history path while preserving optional selectors. */
@@ -150,10 +167,10 @@ function mapEntityRouteToShellAction(
     };
   }
   if (entityType === "project") {
-    return { kind: "native_route", path: buildMobileTasksTabRoutePath({ projectId: entityId }) };
+    return { kind: "native_route", path: buildMobileProjectRoutePath(entityId) };
   }
   if (entityType === "space") {
-    return { kind: "native_route", path: appendQuery("/(tabs)/library", [["spaceId", entityId]]) };
+    return { kind: "native_route", path: buildMobileSpaceRoutePath(entityId) };
   }
   return { kind: "native_route", path: "/(tabs)/library" };
 }
@@ -233,7 +250,7 @@ function mapParsedRouteToShellAction(
     case "project":
       return {
         kind: "native_route",
-        path: buildMobileTasksTabRoutePath({ projectId: route.projectId }),
+        path: buildMobileProjectRoutePath(route.projectId),
       };
     case "entity": {
       const nodeId = readDeepLinkSelector(parsed, undefined, "nodeId", "node");
@@ -269,7 +286,7 @@ function mapParsedRouteToShellAction(
       const section = route.section ?? (parsed.searchParams.get("section")?.trim() || undefined);
       return {
         kind: "native_route",
-        path: section ? `/settings?section=${encodeURIComponent(section)}` : "/settings",
+        path: resolveCanonicalSettingsPath(section),
       };
     }
     case "ask": {

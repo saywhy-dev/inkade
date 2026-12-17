@@ -2,9 +2,9 @@ import type { Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import React from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { useMobileTheme } from "../theme/ThemeProvider.tsx";
-import { resolveSpaceColor } from "../theme/tokens.ts";
-import { MobileChip } from "./native/index.ts";
+import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import { resolveSpaceColor } from "../../theme/tokens.ts";
+import { MobileChip } from "./MobileChip.tsx";
 
 export interface SpacePickerChipsProps {
   readonly spaces: readonly Space[];

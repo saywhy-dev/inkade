@@ -15,6 +15,7 @@ import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
 import { MOBILE_NATIVE_I18N_KEYS } from "./i18n-keys.ts";
+import { resolveMobilePressScale } from "./native-primitive-helpers.ts";
 
 export type MobileSearchInputVariant = "header" | "sheet" | "find" | "shell";
 
@@ -78,7 +79,6 @@ const SEARCH_VARIANT_CONFIG: Readonly<Record<MobileSearchInputVariant, SearchVar
 };
 
 function resolveSearchContainerRadius(theme: Pick<MobileTheme, "radii">, kind: "pill" | "control"): number {
-  if (theme.radii.pill === 0) return 0;
   return kind === "pill" ? 14 : theme.radii.control;
 }
 
@@ -180,7 +180,15 @@ export function MobileSearchInput({
           accessibilityLabel={clearAccessibilityLabel ?? t(MOBILE_NATIVE_I18N_KEYS.shell.clearSearchAria)}
           hitSlop={8}
           onPress={handleClear}
-          style={({ pressed }) => [styles.clearBtn, pressed ? { opacity: 0.68 } : undefined]}
+          style={({ pressed }) => [
+            styles.clearBtn,
+            {
+              minWidth: 32,
+              minHeight: 32,
+              transform: [{ scale: resolveMobilePressScale(theme, pressed) }],
+            },
+            pressed ? { opacity: 0.68 } : undefined,
+          ]}
         >
           <CloseCircleIcon size={17} color={theme.colors.mutedForeground} />
         </Pressable>

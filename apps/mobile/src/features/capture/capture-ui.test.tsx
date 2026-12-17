@@ -1,19 +1,32 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { enUS, zhCN } from "@inkade/i18n";
+import { enUS, useInkadeTranslation } from "@inkade/i18n";
 import React, { useState } from "react";
 import { ensureRnModuleMocks } from "../../test-utils/rn-module-mocks.ts";
 import {
   renderMobileScreen,
   type RenderedMobileScreen,
 } from "../../test-utils/rn-screen-harness.tsx";
-import { CaptureAccessoryToolbar } from "./CaptureAccessoryToolbar.tsx";
-import { CaptureModalHeader } from "./CaptureModalHeader.tsx";
-import type { CaptureTarget } from "../../lib/capture-intent.ts";
+import type { CaptureContentInputRef } from "../../capture/capture-editor-types.ts";
+import type { CaptureMediaAction } from "../../capture/native-media-adapter.ts";
+import type { CaptureFormState } from "../../capture/useCaptureSubmission.ts";
+import {
+  CAPTURE_MORPH_MODES,
+  isCaptureMorphMode,
+  type CaptureMorphMode,
+  type CaptureTarget,
+} from "../../lib/capture-intent.ts";
+import { applyCaptureTemplate, type CaptureTemplateId } from "./capture-templates.ts";
 
+let CaptureAccessoryToolbar: typeof import("./CaptureAccessoryToolbar.tsx").CaptureAccessoryToolbar;
+let CaptureComposerBody: typeof import("./CaptureComposerBody.tsx").CaptureComposerBody;
+let CaptureModalHeader: typeof import("./CaptureModalHeader.tsx").CaptureModalHeader;
 let activeScreen: RenderedMobileScreen | null = null;
 
 beforeAll(async () => {
   await ensureRnModuleMocks();
+  ({ CaptureAccessoryToolbar } = await import("./CaptureAccessoryToolbar.tsx"));
+  ({ CaptureComposerBody } = await import("./CaptureComposerBody.tsx"));
+  ({ CaptureModalHeader } = await import("./CaptureModalHeader.tsx"));
 });
 
 afterEach(async () => {
@@ -24,89 +37,166 @@ afterEach(async () => {
 });
 
 function CaptureChromeHarness({
-  initialTarget = "daily",
+  initialMode = "note",
+  target = "daily",
   canSave = true,
+  voiceRecording = false,
   onDismiss,
   onSubmit,
+  onPhoto,
+  onFile,
+  onVoice,
 }: {
-  readonly initialTarget?: CaptureTarget;
+  readonly initialMode?: CaptureMorphMode;
+  readonly target?: CaptureTarget;
   readonly canSave?: boolean;
+  readonly voiceRecording?: boolean;
   readonly onDismiss?: () => void;
   readonly onSubmit?: () => void;
+  readonly onPhoto?: () => void;
+  readonly onFile?: () => void;
+  readonly onVoice?: () => void;
 }): React.ReactElement {
-  const [target, setTarget] = useState<CaptureTarget>(initialTarget);
+  const [mode, setMode] = useState<CaptureMorphMode>(initialMode);
   const [optionsExpanded, setOptionsExpanded] = useState(false);
   const [isPreview, setIsPreview] = useState(false);
+  const [mediaBusyAction] = useState<CaptureMediaAction | null>(null);
 
   return (
     <>
       <CaptureModalHeader
         topInset={0}
+        mode={mode}
         target={target}
         canSave={canSave}
         submitting={false}
         onDismiss={onDismiss ?? (() => undefined)}
-        onSelectTarget={setTarget}
+        onSelectMode={setMode}
         onSubmit={onSubmit ?? (() => undefined)}
       />
       <CaptureAccessoryToolbar
+        mode={mode}
         target={target}
         selectedSpaceName="Research"
         optionsExpanded={optionsExpanded}
         isPreview={isPreview}
+        mediaBusyAction={mediaBusyAction}
+        isVoiceRecording={voiceRecording}
         onToggleSpaceOptions={() => setOptionsExpanded((prev) => !prev)}
         onCommand={() => undefined}
         onTogglePreview={() => setIsPreview((prev) => !prev)}
+        onPickPhoto={onPhoto ?? (() => undefined)}
+        onPickFile={onFile ?? (() => undefined)}
+        onToggleVoice={onVoice ?? (() => undefined)}
       />
     </>
   );
 }
 
-function assertNoDuplicatedTargets(screen: RenderedMobileScreen): void {
-  for (const target of ["daily", "inbox", "clip"] as const) {
-    expect(screen.getAllByTestId(`capture-target-${target}`)).toHaveLength(1);
-    expect(screen.getAllByTestId(`capture-dock-target-${target}`)).toHaveLength(0);
-  }
-  expect(screen.getAllByTestId("capture-dual-layer-dock")).toHaveLength(0);
-  expect(screen.queryByTestId("capture-target-switcher-btn")).toBeNull();
-  expect(screen.getAllByTestId("capture-target-segmented")).toHaveLength(1);
-  expect(screen.getAllByTestId("capture-single-layer-dock")).toHaveLength(1);
+function ComposerHarness({
+  initialMode = "note",
+  initialTarget = "daily",
+  optionsExpanded = false,
+  isVoiceRecording = false,
+  mediaBusyAction = null,
+}: {
+  readonly initialMode?: CaptureMorphMode;
+  readonly initialTarget?: CaptureTarget;
+  readonly optionsExpanded?: boolean;
+  readonly isVoiceRecording?: boolean;
+  readonly mediaBusyAction?: CaptureMediaAction | null;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const [form, setForm] = useState<CaptureFormState>({
+    mode: initialMode,
+    target: initialTarget,
+    content: "",
+    url: "",
+    title: "",
+    tagsRaw: "",
+  });
+  const contentInputRef = React.useRef<CaptureContentInputRef["current"]>(null);
+  const setField = React.useCallback(
+    <K extends keyof CaptureFormState>(field: K, value: CaptureFormState[K]) => {
+      setForm((prev) => ({ ...prev, [field]: value }));
+    },
+    [],
+  );
+  return (
+    <CaptureComposerBody
+      form={form}
+      isOnline={true}
+      isPreview={false}
+      optionsExpanded={optionsExpanded}
+      clipboardUrl={null}
+      visibleSpaces={[]}
+      selectedSpace={null}
+      defaultSpaceId={undefined}
+      hasIncomingUrl={false}
+      hasIncomingText={false}
+      scrollPaddingBottom={120}
+      mediaBusyAction={mediaBusyAction}
+      isVoiceRecording={isVoiceRecording}
+      contentInputRef={contentInputRef}
+      onSetField={setField}
+      onToggleOptions={() => undefined}
+      onSelectSpace={() => undefined}
+      onApplyClipboardUrl={() => undefined}
+      onChangeContent={(next) => setField("content", next)}
+      onChangeSelection={() => undefined}
+      onSelectTemplate={(templateId: CaptureTemplateId) => {
+        setForm((prev) => ({
+          ...prev,
+          content: applyCaptureTemplate(prev.content, templateId, t),
+        }));
+      }}
+    />
+  );
 }
 
-describe("Capture explicit header target switcher and single-layer dock", () => {
-  test("header segmented switcher is the single target source across daily, inbox, and clip", async () => {
+describe("Capture polymorphic morph bar and composer chrome", () => {
+  test("renders a single explicit note/task/article/outline morph bar with localized labels", async () => {
+    expect(CAPTURE_MORPH_MODES).toEqual(["note", "task", "article", "outline"]);
+    expect(isCaptureMorphMode("article")).toBe(true);
+    expect(isCaptureMorphMode("clip")).toBe(false);
     const screen = await renderMobileScreen(<CaptureChromeHarness />);
     activeScreen = screen;
 
-    assertNoDuplicatedTargets(screen);
-    expect(screen.getAllByTestId("capture-format-capsule")).toHaveLength(1);
+    expect(screen.getAllByTestId("capture-morph-bar")).toHaveLength(1);
+    for (const mode of CAPTURE_MORPH_MODES) {
+      expect(screen.getAllByTestId(`capture-morph-${mode}`)).toHaveLength(1);
+    }
+    expect(screen.queryByTestId("capture-target-daily")).toBeNull();
+    expect(screen.queryByTestId("capture-target-inbox")).toBeNull();
+    expect(screen.queryByTestId("capture-target-clip")).toBeNull();
+    expect(screen.getByTestId("capture-morph-note").getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByTestId("capture-morph-note").textContent).toContain(enUS.mobile.capture.morphNote);
     expect(screen.getAllByTestId("capture-dock-space-pill")).toHaveLength(0);
-    expect(screen.getByTestId("capture-target-daily").getAttribute("aria-selected")).toBe("true");
 
-    await screen.press(screen.getByTestId("capture-target-inbox"));
-    await screen.waitFor(() => screen.queryByTestId("capture-dock-space-pill"));
-    assertNoDuplicatedTargets(screen);
-    expect(screen.getAllByTestId("capture-format-capsule")).toHaveLength(1);
+    await screen.press(screen.getByTestId("capture-morph-task"));
+    await screen.waitFor(() => screen.getByTestId("capture-morph-task").getAttribute("aria-selected") === "true");
+    expect(screen.getByTestId("capture-morph-task").textContent).toContain(enUS.mobile.capture.morphTask);
     expect(screen.getAllByTestId("capture-dock-space-pill")).toHaveLength(1);
-    expect(screen.getByTestId("capture-target-inbox").getAttribute("aria-selected")).toBe("true");
 
-    await screen.press(screen.getByTestId("capture-target-clip"));
-    await screen.waitFor(() => screen.queryByTestId("capture-format-capsule") === null);
-    assertNoDuplicatedTargets(screen);
-    expect(screen.getAllByTestId("capture-format-capsule")).toHaveLength(0);
-    expect(screen.getAllByTestId("capture-dock-space-pill")).toHaveLength(1);
-    expect(screen.getByTestId("capture-target-clip").getAttribute("aria-selected")).toBe("true");
+    await screen.press(screen.getByTestId("capture-morph-article"));
+    await screen.waitFor(() => screen.getByTestId("capture-morph-article").getAttribute("aria-selected") === "true");
+    expect(screen.getByTestId("capture-morph-article").textContent).toContain(
+      enUS.mobile.capture.morphArticle,
+    );
 
-    await screen.press(screen.getByTestId("capture-target-daily"));
-    await screen.waitFor(() => screen.queryByTestId("capture-dock-space-pill") === null);
-    assertNoDuplicatedTargets(screen);
-    expect(screen.getAllByTestId("capture-format-capsule")).toHaveLength(1);
-    expect(screen.getByTestId("capture-target-daily").getAttribute("aria-selected")).toBe("true");
+    await screen.press(screen.getByTestId("capture-morph-outline"));
+    await screen.waitFor(() => screen.getByTestId("capture-morph-outline").getAttribute("aria-selected") === "true");
+    expect(screen.getByTestId("capture-morph-outline").textContent).toContain(
+      enUS.mobile.capture.morphOutline,
+    );
   });
 
-  test("keeps capture-cancel-btn and Save Capture submit accessibility label intact", async () => {
+  test("keeps cancel/submit controls and exposes media actions on the floating dock", async () => {
     let dismissed = false;
     let submitted = false;
+    let photo = 0;
+    let file = 0;
+    let voice = 0;
     const screen = await renderMobileScreen(
       <CaptureChromeHarness
         onDismiss={() => {
@@ -115,29 +205,130 @@ describe("Capture explicit header target switcher and single-layer dock", () => 
         onSubmit={() => {
           submitted = true;
         }}
+        onPhoto={() => {
+          photo += 1;
+        }}
+        onFile={() => {
+          file += 1;
+        }}
+        onVoice={() => {
+          voice += 1;
+        }}
       />,
     );
     activeScreen = screen;
 
     expect(screen.getByTestId("capture-cancel-btn")).toBeTruthy();
-    const submitBtn = screen.getByTestId("capture-submit-btn");
-    expect(submitBtn.getAttribute("aria-label")).toBe(enUS.mobile.capture.submitBtn);
-    expect(enUS.mobile.capture.submitBtn).toBe("Save Capture");
+    expect(screen.getByTestId("capture-submit-btn").getAttribute("aria-label")).toBe(
+      enUS.mobile.capture.submitBtn,
+    );
+    expect(screen.getAllByTestId("capture-single-layer-dock")).toHaveLength(1);
+    expect(screen.getAllByTestId("capture-format-capsule")).toHaveLength(1);
+    expect(screen.getAllByTestId("capture-media-capsule")).toHaveLength(1);
+    expect(screen.getAllByTestId("capture-media-photo")).toHaveLength(1);
+    expect(screen.getAllByTestId("capture-media-file")).toHaveLength(1);
+    expect(screen.getAllByTestId("capture-media-voice")).toHaveLength(1);
+
+    await screen.press(screen.getByTestId("capture-media-photo"));
+    await screen.press(screen.getByTestId("capture-media-file"));
+    await screen.press(screen.getByTestId("capture-media-voice"));
+    expect(photo).toBe(1);
+    expect(file).toBe(1);
+    expect(voice).toBe(1);
 
     await screen.press(screen.getByTestId("capture-cancel-btn"));
     expect(dismissed).toBe(true);
-    await screen.press(submitBtn);
+    await screen.press(screen.getByTestId("capture-submit-btn"));
     expect(submitted).toBe(true);
   });
 
-  test("uses 立即保存 submit accessibility label in zh-CN locale", async () => {
+  test("clip URL mode keeps the compact space dock, hides formatting, and shows voice stop while recording", async () => {
+    const screen = await renderMobileScreen(
+      <CaptureChromeHarness target="clip" voiceRecording />,
+    );
+    activeScreen = screen;
+
+    expect(screen.getAllByTestId("capture-format-capsule")).toHaveLength(0);
+    expect(screen.getAllByTestId("capture-dock-space-pill")).toHaveLength(1);
+    expect(screen.getAllByTestId("capture-media-capsule")).toHaveLength(1);
+    const voiceButton = screen.getByTestId("capture-media-voice");
+    expect(voiceButton.getAttribute("aria-label")).toBe(enUS.mobile.capture.voiceStop);
+    expect(voiceButton.getAttribute("aria-selected")).toBe("true");
+  });
+
+  test("submits in zh-CN with the localized save label", async () => {
     const screen = await renderMobileScreen(<CaptureChromeHarness />, { locale: "zh-CN" });
     activeScreen = screen;
 
-    expect(screen.getByTestId("capture-cancel-btn")).toBeTruthy();
-    const submitBtn = screen.getByTestId("capture-submit-btn");
-    expect(submitBtn.getAttribute("aria-label")).toBe(zhCN.mobile.capture.submitBtn);
-    expect(zhCN.mobile.capture.submitBtn).toBe("立即保存");
+    expect(screen.getByTestId("capture-submit-btn").getAttribute("aria-label")).toBe(
+      "立即保存",
+    );
+    expect(screen.getByTestId("capture-morph-note").textContent).toContain("速记");
+  });
+});
+
+describe("Capture composer card templates and mobile inputs", () => {
+  test("applies template starters into the composer MobileInput and keeps the strip visible", async () => {
+    const screen = await renderMobileScreen(<ComposerHarness />);
+    activeScreen = screen;
+
+    expect(screen.getAllByTestId("capture-composer-card")).toHaveLength(1);
+    expect(screen.getAllByTestId("capture-template-strip")).toHaveLength(1);
+    for (const templateId of [
+      "blank",
+      "meeting",
+      "dailyReview",
+      "researchOutline",
+      "taskList",
+      "articleDraft",
+    ] as const) {
+      expect(screen.getAllByTestId(`capture-template-${templateId}`)).toHaveLength(1);
+    }
+
+    const contentInput = screen.getByTestId("capture-content-input") as HTMLTextAreaElement;
+    expect(contentInput.value).toBe("");
+    await screen.press(screen.getByTestId("capture-template-meeting"));
+    await screen.waitFor(() => contentInput.value.includes(enUS.mobile.capture.templateMeeting));
+    expect(contentInput.value).toContain("## ");
+
+    await screen.changeText(contentInput, "Existing draft");
+    await screen.press(screen.getByTestId("capture-template-taskList"));
+    await screen.waitFor(() => contentInput.value.includes("Existing draft"));
+    expect(contentInput.value).toContain("- [ ] ");
   });
 
+  test("clip URL mode swaps the body for the URL field and hides templates", async () => {
+    const screen = await renderMobileScreen(
+      <ComposerHarness initialTarget="clip" optionsExpanded />,
+    );
+    activeScreen = screen;
+
+    expect(screen.queryByTestId("capture-content-input")).toBeNull();
+    expect(screen.queryByTestId("capture-template-strip")).toBeNull();
+    expect(screen.getAllByTestId("capture-url-input")).toHaveLength(1);
+    expect(screen.getAllByTestId("capture-tags-input")).toHaveLength(1);
+    expect(screen.getAllByTestId("capture-title-input")).toHaveLength(1);
+  });
+
+  test("voice recording and media busy states surface localized status text", async () => {
+    const screen = await renderMobileScreen(
+      <ComposerHarness isVoiceRecording mediaBusyAction={null} />,
+    );
+    activeScreen = screen;
+
+    expect(screen.getByTestId("capture-media-status").textContent).toContain(
+      enUS.mobile.capture.voiceRecording,
+    );
+    await screen.unmount();
+    activeScreen = null;
+
+    const importingScreen = await renderMobileScreen(
+      <ComposerHarness mediaBusyAction="file" />,
+    );
+    activeScreen = importingScreen;
+
+    expect(importingScreen.getByTestId("capture-media-status").textContent).toContain(
+      enUS.mobile.capture.mediaImporting,
+    );
+  });
 });

@@ -1,4 +1,5 @@
 import type {
+  DocumentKind,
   HighlightColor,
   MobileCanvasSelectionState,
   MobileEditorCommand,
@@ -19,8 +20,7 @@ import {
   FormatMatrixBlocksRow,
   FormatMatrixHighlightRow,
   FormatMatrixInlineRow,
-  FormatMatrixInsertRow,
-  FormatMatrixKeyLoopRow,
+  FormatMatrixOutlineRow,
 } from "./FormatMatrixRows.tsx";
 
 export {
@@ -30,6 +30,7 @@ export {
 
 export interface MobileEditorFormatMatrixProps {
   readonly visible: boolean;
+  readonly docKind?: DocumentKind | undefined;
   readonly selection: MobileCanvasSelectionState | null;
   readonly onExecCommand: (
     command: MobileEditorCommand,
@@ -40,12 +41,13 @@ export interface MobileEditorFormatMatrixProps {
 }
 
 /**
- * Bear 2 tactile 4×6 physical keycap format deck docked flush beneath the keyboard toolbar
- * in Edit Mode. Preserves Bridge v2 IME suppression (`set_ime_suppressed`), protruding `S̶`
- * strikethrough bar, generous `>= 44×44dp` swatch hit targets, and single active swatch rings.
+ * Bear 2 tactile 3-row physical keycap format deck docked flush beneath the keyboard toolbar
+ * in Edit Mode: inline headings/styles, context-aware blocks or Outline indent/outdent/focus row,
+ * and highlight color swatches.
  */
 export function MobileEditorFormatMatrix({
   visible,
+  docKind = "article",
   selection,
   onExecCommand,
   onOpenTrigger,
@@ -91,16 +93,23 @@ export function MobileEditorFormatMatrix({
           activeMarks={activeMarks}
           onFireCommand={fireCommand}
         />
-        <FormatMatrixBlocksRow
-          activeBlock={activeBlock}
-          activeMarks={activeMarks}
-          onFireCommand={fireCommand}
-          onOpenWikilink={() => {
-            void triggerSelectionHaptic(hapticsEnabled);
-            onOpenTrigger("wikilink");
-          }}
-        />
-        <FormatMatrixInsertRow onFireCommand={fireCommand} />
+        {docKind === "outline" ? (
+          <FormatMatrixOutlineRow
+            selection={selection}
+            activeBlock={activeBlock}
+            onFireCommand={fireCommand}
+          />
+        ) : (
+          <FormatMatrixBlocksRow
+            activeBlock={activeBlock}
+            activeMarks={activeMarks}
+            onFireCommand={fireCommand}
+            onOpenWikilink={() => {
+              void triggerSelectionHaptic(hapticsEnabled);
+              onOpenTrigger("wikilink");
+            }}
+          />
+        )}
         <FormatMatrixHighlightRow
           activeHighlightColor={activeHighlightColor}
           onToggleHighlight={() => fireCommand("toggle_highlight", { color: preferredHighlight })}
@@ -108,8 +117,9 @@ export function MobileEditorFormatMatrix({
             setPreferredHighlight(color);
             fireCommand("toggle_highlight", { color });
           }}
+          onBackspace={() => fireCommand("backspace")}
+          onNewline={() => fireCommand("insert_newline")}
         />
-        <FormatMatrixKeyLoopRow selection={selection} onFireCommand={fireCommand} />
       </View>
     </View>
   );

@@ -10,6 +10,7 @@ import {
   type RevisionDiffResult,
 } from "@inkade/core";
 import { enUS, getInkadeLocale, zhCN } from "@inkade/i18n";
+import { CAPTURE_MORPH_MODES } from "../../src/lib/capture-intent.ts";
 import { InkadeClient, inkadeQueryKeys, type FetchLike } from "@inkade/sdk";
 import { InkadeSdkProvider } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -37,6 +38,14 @@ let CaptureModalScreen: React.ComponentType;
 let MobileTasksScreen: React.ComponentType;
 let MobileSearchScreen: React.ComponentType;
 let NativeSettingsScreen: React.ComponentType;
+let SettingsAppearanceRoute: React.ComponentType;
+let SettingsReadingRoute: React.ComponentType;
+let SettingsWorkspaceRoute: React.ComponentType;
+let SettingsCreateWorkspaceRoute: React.ComponentType;
+let SettingsSyncRoute: React.ComponentType;
+let SettingsConflictsRoute: React.ComponentType;
+let SpaceHubRouteScreen: React.ComponentType;
+let ProjectDetailRouteScreen: React.ComponentType;
 
 let activeScreen: RenderedMobileScreen | null = null;
 
@@ -49,6 +58,14 @@ beforeAll(async () => {
   MobileTasksScreen = (await import("../(tabs)/tasks.tsx")).default;
   MobileSearchScreen = (await import("../search.tsx")).default;
   NativeSettingsScreen = (await import("../settings.tsx")).default;
+  SettingsAppearanceRoute = (await import("../settings/appearance.tsx")).default;
+  SettingsReadingRoute = (await import("../settings/reading.tsx")).default;
+  SettingsWorkspaceRoute = (await import("../settings/workspace.tsx")).default;
+  SettingsCreateWorkspaceRoute = (await import("../settings/create-workspace.tsx")).default;
+  SettingsSyncRoute = (await import("../settings/sync.tsx")).default;
+  SettingsConflictsRoute = (await import("../settings/conflicts.tsx")).default;
+  SpaceHubRouteScreen = (await import("../space/[spaceId].tsx")).default;
+  ProjectDetailRouteScreen = (await import("../project/[projectId].tsx")).default;
 });
 
 afterEach(async () => {
@@ -536,31 +553,40 @@ describe("Mobile native screens — Detail, Modals & Diagnostics (6/11)", () => 
     expect(fallbackCard.textContent).toContain("Fallback Line After");
   });
 
-  test("7. CaptureModalScreen switches target via header switcher, fills text, and submits capture", async () => {
-    const screen = await renderMobileScreen(<CaptureModalScreen />);
+  test("7. CaptureModalScreen renders the morph bar, fills text, and submits an inbox capture", async () => {
+    const screen = await renderMobileScreen(<CaptureModalScreen />, {
+      routeParams: { target: "inbox", text: "Captured insight from native modal #mobile" },
+    });
     activeScreen = screen;
 
     expect(screen.getByTestId("capture-cancel-btn")).toBeTruthy();
-    expect(screen.getByTestId("capture-target-segmented")).toBeTruthy();
+    expect(screen.getByTestId("capture-morph-bar")).toBeTruthy();
     expect(screen.getByTestId("capture-single-layer-dock")).toBeTruthy();
     expect(screen.queryByTestId("capture-dual-layer-dock")).toBeNull();
     expect(screen.queryByTestId("capture-target-switcher-btn")).toBeNull();
     expect(screen.getAllByTestId("capture-format-capsule")).toHaveLength(1);
-    expect(screen.getAllByTestId("capture-dock-space-pill")).toHaveLength(0);
+    expect(screen.getAllByTestId("capture-dock-space-pill")).toHaveLength(1);
+    expect(screen.getAllByTestId("capture-media-capsule")).toHaveLength(1);
+    expect(screen.getByTestId("capture-morph-note").getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByTestId("capture-morph-note").textContent).toContain(
+      enUS.mobile.capture.morphNote,
+    );
+    expect(screen.getByTestId("capture-morph-task").textContent).toContain(
+      enUS.mobile.capture.morphTask,
+    );
+    expect(screen.getAllByTestId("capture-media-photo")).toHaveLength(1);
+    expect(screen.getAllByTestId("capture-media-file")).toHaveLength(1);
+    expect(screen.getAllByTestId("capture-media-voice")).toHaveLength(1);
 
-    // Target selection lives exclusively in the header segmented control.
-    for (const target of ["daily", "inbox", "clip"] as const) {
-      expect(screen.getAllByTestId(`capture-target-${target}`)).toHaveLength(1);
-      expect(screen.getAllByTestId(`capture-dock-target-${target}`)).toHaveLength(0);
+    // Morph selection lives exclusively in the header; legacy target tabs are gone.
+    for (const morph of CAPTURE_MORPH_MODES) {
+      expect(screen.getAllByTestId(`capture-morph-${morph}`)).toHaveLength(1);
+      expect(screen.getAllByTestId(`capture-dock-target-${morph}`)).toHaveLength(0);
     }
 
-    // Switch target to Inbox -> inline title input appears; open Space picker & select Research.
-    await screen.press(screen.getByTestId("capture-target-inbox"));
-    const titleInput = await screen.waitFor(() =>
+    const titleInput = (await screen.waitFor(() =>
       screen.queryByTestId("capture-inline-title-input"),
-    ) as HTMLInputElement;
-    expect(screen.getAllByTestId("capture-format-capsule")).toHaveLength(1);
-    expect(screen.getAllByTestId("capture-dock-space-pill")).toHaveLength(1);
+    )) as HTMLInputElement;
 
     await screen.press(screen.getByTestId("capture-dock-space-pill"));
     const researchChip = await screen.waitFor(() => screen.queryByText("Research"));
@@ -570,6 +596,7 @@ describe("Mobile native screens — Detail, Modals & Diagnostics (6/11)", () => 
     const bodyInput = screen.getByAriaLabel(enUS.mobile.capture.contentLabel) as HTMLTextAreaElement;
     await screen.changeText(titleInput, "Mobile Field Capture");
     await screen.changeText(bodyInput, "Captured insight from native modal #mobile");
+    expect(bodyInput.value).toContain("Captured insight from native modal #mobile");
 
     const submitBtn = screen.getByTestId("capture-submit-btn");
     expect(submitBtn.getAttribute("aria-label")).toBe(enUS.mobile.capture.submitBtn);
@@ -577,6 +604,12 @@ describe("Mobile native screens — Detail, Modals & Diagnostics (6/11)", () => 
     await screen.press(submitBtn);
 
     await screen.waitFor(() => screen.routerCalls.some((c) => c.method === "back"));
+    expect(
+      screen.routerCalls.some(
+        (call) =>
+          typeof call.target === "string" && call.target.startsWith("/doc/"),
+      ),
+    ).toBe(false);
     const mutations = await screen.outboxStore.listMutations();
     expect(
       mutations.some((m) => m.op.op === "object.upsert" && m.op.entityType === "document") ||
@@ -584,36 +617,58 @@ describe("Mobile native screens — Detail, Modals & Diagnostics (6/11)", () => 
     ).toBe(true);
   });
 
-  test("7b. CaptureModalScreen clip mode omits format capsule and keeps single-layer space dock", async () => {
+  test("7b. Capture clip URL mode omits the format capsule and keeps the single-layer space dock", async () => {
+    const screen = await renderMobileScreen(<CaptureModalScreen />, {
+      routeParams: { target: "clip", url: "https://inkade.app/docs" },
+    });
+    activeScreen = screen;
+
+    expect(screen.getAllByTestId("capture-morph-bar")).toHaveLength(1);
+    expect(screen.getAllByTestId("capture-single-layer-dock")).toHaveLength(1);
+    expect(screen.getAllByTestId("capture-dual-layer-dock")).toHaveLength(0);
+    expect(screen.getAllByTestId("capture-media-capsule")).toHaveLength(1);
+    for (const morph of CAPTURE_MORPH_MODES) {
+      expect(screen.getAllByTestId(`capture-morph-${morph}`)).toHaveLength(1);
+      expect(screen.getAllByTestId(`capture-dock-target-${morph}`)).toHaveLength(0);
+    }
+    expect(screen.getAllByTestId("capture-dock-space-pill")).toHaveLength(1);
+    expect(screen.getAllByTestId("capture-format-capsule")).toHaveLength(0);
+    expect(screen.getByText(enUS.mobile.capture.urlLabel)).toBeTruthy();
+    expect(screen.getByTestId("capture-morph-note").getAttribute("aria-selected")).toBe("true");
+    const urlInput = screen.getByTestId("capture-url-input") as HTMLInputElement;
+    expect(urlInput.value).toBe("https://inkade.app/docs");
+
+    await screen.press(screen.getByTestId("capture-morph-task"));
+    await screen.waitFor(() => screen.queryByTestId("capture-content-input"));
+    expect(screen.getByTestId("capture-morph-task").getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByText(enUS.mobile.capture.urlLabel)).toBeNull();
+    expect(screen.getAllByTestId("capture-format-capsule")).toHaveLength(1);
+    expect(screen.getAllByTestId("capture-dock-space-pill")).toHaveLength(1);
+  });
+
+  test("7c. Capture article morph mode creates an article document and replaces modal with /doc/[docId]?mode=edit", async () => {
     const screen = await renderMobileScreen(<CaptureModalScreen />);
     activeScreen = screen;
 
-    expect(screen.getAllByTestId("capture-target-segmented")).toHaveLength(1);
-    expect(screen.getAllByTestId("capture-single-layer-dock")).toHaveLength(1);
-    expect(screen.getAllByTestId("capture-dual-layer-dock")).toHaveLength(0);
-    for (const target of ["daily", "inbox", "clip"] as const) {
-      expect(screen.getAllByTestId(`capture-target-${target}`)).toHaveLength(1);
-      expect(screen.getAllByTestId(`capture-dock-target-${target}`)).toHaveLength(0);
-    }
-    expect(screen.getAllByTestId("capture-dock-space-pill")).toHaveLength(0);
-    expect(screen.getAllByTestId("capture-format-capsule")).toHaveLength(1);
+    await screen.press(screen.getByTestId("capture-morph-article"));
+    await screen.waitFor(
+      () => screen.getByTestId("capture-morph-article").getAttribute("aria-selected") === "true",
+    );
+    await screen.changeText(
+      screen.getByTestId("capture-content-input") as HTMLTextAreaElement,
+      "Architecture overview\n\nSection body",
+    );
+    await screen.press(screen.getByTestId("capture-submit-btn"));
 
-    await screen.press(screen.getByTestId("capture-target-inbox"));
-    await screen.waitFor(() => screen.queryByTestId("capture-inline-title-input"));
-    expect(screen.getAllByTestId("capture-dock-space-pill")).toHaveLength(1);
-    expect(screen.getAllByTestId("capture-format-capsule")).toHaveLength(1);
-
-    await screen.press(screen.getByTestId("capture-target-clip"));
-    await screen.waitFor(() => screen.queryByText(enUS.mobile.capture.urlLabel));
-
-    // Clip mode keeps only the compact space selector and no format capsule or duplicate targets.
-    expect(screen.getAllByTestId("capture-dock-space-pill")).toHaveLength(1);
-    expect(screen.getAllByTestId("capture-format-capsule")).toHaveLength(0);
-    expect(screen.getAllByTestId("capture-single-layer-dock")).toHaveLength(1);
-    for (const target of ["daily", "inbox", "clip"] as const) {
-      expect(screen.getAllByTestId(`capture-target-${target}`)).toHaveLength(1);
-      expect(screen.getAllByTestId(`capture-dock-target-${target}`)).toHaveLength(0);
-    }
+    const docRoute = await screen.waitFor(() =>
+      screen.routerCalls.find(
+        (call) =>
+          call.method === "replace" &&
+          typeof call.target === "string" &&
+          /^\/doc\/.+\?mode=edit$/.test(call.target),
+      ),
+    );
+    expect(docRoute).toBeTruthy();
   });
 
   test("8. MobileTasksScreen renders seeded tasks grouped by bucket and triggers completion toggle", async () => {
@@ -670,7 +725,7 @@ describe("Mobile native screens — Detail, Modals & Diagnostics (6/11)", () => 
     expect(searchInput.value).toBe("");
   });
 
-  test("10. NativeSettingsScreen renders grouped hub, appearance skin picker, reading sheet & workspace switcher", async () => {
+  test("10. NativeSettingsScreen navigates via Stack routes to Appearance, Reading & Workspace without modal sheets", async () => {
     const screen = await renderMobileScreen(<NativeSettingsScreen />);
     activeScreen = screen;
 
@@ -682,52 +737,59 @@ describe("Mobile native screens — Detail, Modals & Diagnostics (6/11)", () => 
     expect(screen.getByTestId("settings-connection-telemetry-card")).toBeTruthy();
     expect(screen.getByText(enUS.mobile.settings.switchServerBtn)).toBeTruthy();
 
-    // Open Appearance sheet, select Sage accent, then drill into Skin Picker serially.
     await screen.press(screen.getByTestId("settings-appearance-row"));
-    await screen.waitFor(() => screen.queryByTestId("settings-appearance-sheet"));
-    expect(screen.container.querySelectorAll('[data-rn-modal="true"]')).toHaveLength(1);
-
-    const sageChip = screen.getByTestId("settings-accent-chip-sage");
-    await screen.press(sageChip);
-    await screen.waitFor(() => sageChip.getAttribute("aria-selected") === "true");
-
-    const skinRowBtn = screen.getByAriaLabel(enUS.mobile.settings.skin);
-    await screen.press(skinRowBtn);
-    await screen.waitFor(() => screen.queryByTestId("settings-skin-sheet"));
-    await screen.waitFor(() => screen.queryByText(enUS.settings.uiSkinLinear));
-    expect(screen.queryByTestId("settings-appearance-sheet")).toBeNull();
-    expect(screen.container.querySelectorAll('[data-rn-modal="true"]')).toHaveLength(1);
-
-    await screen.press(screen.getByAriaLabel(enUS.settings.uiSkinLinear));
-    await screen.waitFor(
-      () => screen.container.querySelectorAll('[data-rn-modal="true"]').length === 0,
-    );
-
-    // Open Reading typography sheet and verify live specimen card.
     await screen.press(screen.getByTestId("settings-reading-row"));
-    await screen.waitFor(() => screen.queryByTestId("settings-reading-sheet"));
-    expect(screen.getByTestId("settings-font-specimen-card")).toBeTruthy();
-    const closeButtons = Array.from(
-      screen.container.querySelectorAll(`[aria-label="${enUS.mobile.common.close}"]`),
-    );
-    await screen.press(closeButtons[closeButtons.length - 1]!);
-    await screen.waitFor(
-      () => screen.container.querySelectorAll('[data-rn-modal="true"]').length === 0,
-    );
-
-    // Open Workspace Switcher, verify seeded workspaces and switch to Enterprise Ops.
     await screen.press(screen.getByTestId("settings-workspace-header-card"));
-    await screen.waitFor(() => screen.queryByTestId("settings-workspace-sheet"));
-    await screen.waitFor(() => screen.queryByTestId("settings-workspace-card"));
-    expect(screen.getByTestId("settings-workspace-row-ws_main").textContent).toContain("Personal HQ");
-    expect(screen.getByTestId("settings-workspace-row-ws_team").textContent).toContain("Enterprise Ops");
-    await screen.press(screen.getByTestId("settings-workspace-row-ws_team"));
-    await screen.waitFor(() => useAppStore.getState().activeWorkspaceId === "ws_team");
+    expect(screen.container.querySelectorAll('[data-rn-modal="true"]')).toHaveLength(0);
+    expect(screen.routerCalls.some((c) => c.target === "/settings/appearance")).toBe(true);
+    expect(screen.routerCalls.some((c) => c.target === "/settings/reading")).toBe(true);
+    expect(screen.routerCalls.some((c) => c.target === "/settings/workspace")).toBe(true);
+    await screen.unmount();
+    activeScreen = null;
+
+    // Appearance Stack route: selects Sage accent cleanly without skin picker or modals.
+    const appearanceScreen = await renderMobileScreen(<SettingsAppearanceRoute />);
+    activeScreen = appearanceScreen;
+    expect(appearanceScreen.container.querySelectorAll('[data-rn-modal="true"]')).toHaveLength(0);
+    const sageChip = appearanceScreen.getByTestId("settings-accent-chip-sage");
+    await appearanceScreen.press(sageChip);
+    await appearanceScreen.waitFor(() => sageChip.getAttribute("aria-selected") === "true");
+    expect(appearanceScreen.queryByTestId("settings-skin-entry-row")).toBeNull();
+    await appearanceScreen.unmount();
+    activeScreen = null;
+
+    // Reading Stack route: renders specimen preview without modal overlay.
+    const readingScreen = await renderMobileScreen(<SettingsReadingRoute />);
+    activeScreen = readingScreen;
+    expect(readingScreen.getByTestId("settings-font-specimen-card")).toBeTruthy();
+    await readingScreen.unmount();
+    activeScreen = null;
+
+    // Workspace Stack route: lists workspaces and switches active workspace.
+    const wsScreen = await renderMobileScreen(<SettingsWorkspaceRoute />);
+    activeScreen = wsScreen;
+    await wsScreen.waitFor(() => wsScreen.queryByTestId("settings-workspace-card"));
+    expect(wsScreen.getByTestId("settings-workspace-row-ws_main").textContent).toContain("Personal HQ");
+    expect(wsScreen.getByTestId("settings-workspace-row-ws_team").textContent).toContain("Enterprise Ops");
+    await wsScreen.press(wsScreen.getByTestId("settings-workspace-row-ws_team"));
+    await wsScreen.waitFor(() => useAppStore.getState().activeWorkspaceId === "ws_team");
   });
 
-  test("10b. NativeSettingsScreen switches language with KV persistence and opens dead-letter sync health with clear-cache action", async () => {
-    const screen = await renderMobileScreen(<NativeSettingsScreen />, {
-      locale: "en-US",
+  test("10b. NativeSettingsScreen switches language with KV persistence and Sync route exposes dead letters + clear-cache action", async () => {
+    const screen = await renderMobileScreen(<NativeSettingsScreen />, { locale: "en-US" });
+    activeScreen = screen;
+
+    await screen.press(screen.getByTestId("settings-language-zh-CN"));
+    await screen.waitFor(() => getInkadeLocale() === "zh-CN");
+    expect(readKvString(MOBILE_KV_KEYS.locale)).toBe("zh-CN");
+    await screen.waitFor(() => screen.queryByText(zhCN.mobile.settings.groupSyncHealth));
+    await screen.press(screen.getByTestId("settings-sync-health-row"));
+    expect(screen.routerCalls.some((c) => c.target === "/settings/sync")).toBe(true);
+    await screen.unmount();
+    activeScreen = null;
+
+    const syncScreen = await renderMobileScreen(<SettingsSyncRoute />, {
+      locale: "zh-CN",
       seedDeadLetters: [
         {
           mutationId: "mut_dl_modal_1",
@@ -748,20 +810,43 @@ describe("Mobile native screens — Detail, Modals & Diagnostics (6/11)", () => 
         },
       ],
     });
-    activeScreen = screen;
-
-    await screen.press(screen.getByTestId("settings-language-zh-CN"));
-    await screen.waitFor(() => getInkadeLocale() === "zh-CN");
-    expect(readKvString(MOBILE_KV_KEYS.locale)).toBe("zh-CN");
-    await screen.waitFor(() => screen.queryByText(zhCN.mobile.settings.groupSyncHealth));
-
-    await screen.press(screen.getByTestId("settings-sync-health-row"));
-    await screen.waitFor(() => screen.queryByTestId("settings-sync-health-sheet"));
-    expect(screen.getByTestId("settings-sync-telemetry-card").textContent).toContain(
+    activeScreen = syncScreen;
+    expect(syncScreen.getByTestId("settings-sync-telemetry-card").textContent).toContain(
       zhCN.mobile.offline.deadLetterSectionLabel,
     );
-    await screen.waitFor(() => screen.queryByText("Scope denied write to archived space"));
-    expect(screen.getByAriaLabel(zhCN.mobile.settings.holdClearCacheBtn)).toBeTruthy();
+    await syncScreen.waitFor(() => syncScreen.queryByText("Scope denied write to archived space"));
+    expect(syncScreen.getByAriaLabel(zhCN.mobile.settings.holdClearCacheBtn)).toBeTruthy();
+  });
+
+  test("10c. Settings create-workspace/conflicts Stack routes and Space Hub / Project Detail routes render cleanly", async () => {
+    const createWsScreen = await renderMobileScreen(<SettingsCreateWorkspaceRoute />);
+    activeScreen = createWsScreen;
+    expect(createWsScreen.getByTestId("settings-create-workspace-screen")).toBeTruthy();
+    expect(createWsScreen.getByTestId("settings-create-workspace-name-input")).toBeTruthy();
+    await createWsScreen.unmount();
+    activeScreen = null;
+
+    const conflictsScreen = await renderMobileScreen(<SettingsConflictsRoute />);
+    activeScreen = conflictsScreen;
+    expect(conflictsScreen.getByTestId("settings-conflicts-screen")).toBeTruthy();
+    await conflictsScreen.unmount();
+    activeScreen = null;
+
+    const spaceScreen = await renderMobileScreen(<SpaceHubRouteScreen />, {
+      routeParams: { spaceId: "spc_research" },
+    });
+    activeScreen = spaceScreen;
+    await spaceScreen.waitFor(() => spaceScreen.queryByTestId("space-hub-screen"));
+    expect(spaceScreen.getByText("Research")).toBeTruthy();
+    await spaceScreen.unmount();
+    activeScreen = null;
+
+    const projectScreen = await renderMobileScreen(<ProjectDetailRouteScreen />, {
+      routeParams: { projectId: "prj_mobile" },
+    });
+    activeScreen = projectScreen;
+    await projectScreen.waitFor(() => projectScreen.queryByTestId("project-detail-screen"));
+    expect(projectScreen.getByText("Enterprise Mobile Kernel")).toBeTruthy();
   });
 
 });
@@ -774,12 +859,20 @@ describe("Mobile standalone screens — connection guard & Android bottom safe-a
     }
   });
 
-  test("12. tasks, doc detail, search and settings redirect to /connect when unconfigured", async () => {
+  test("12. tasks, doc detail, search, space, project and settings Stack routes redirect to /connect when unconfigured", async () => {
     const screens: ReadonlyArray<{ readonly name: string; readonly element: React.ReactElement }> = [
       { name: "tasks", element: <MobileTasksScreen /> },
       { name: "doc", element: <NativeDocumentDetailScreen /> },
       { name: "search", element: <MobileSearchScreen /> },
+      { name: "space", element: <SpaceHubRouteScreen /> },
+      { name: "project", element: <ProjectDetailRouteScreen /> },
       { name: "settings", element: <NativeSettingsScreen /> },
+      { name: "settings-appearance", element: <SettingsAppearanceRoute /> },
+      { name: "settings-reading", element: <SettingsReadingRoute /> },
+      { name: "settings-workspace", element: <SettingsWorkspaceRoute /> },
+      { name: "settings-create-workspace", element: <SettingsCreateWorkspaceRoute /> },
+      { name: "settings-sync", element: <SettingsSyncRoute /> },
+      { name: "settings-conflicts", element: <SettingsConflictsRoute /> },
     ];
 
     for (const entry of screens) {
@@ -810,6 +903,6 @@ describe("Mobile standalone screens — connection guard & Android bottom safe-a
     const shield = screen.getByTestId("settings-bottom-safe-shield");
     expect(shield).toBeTruthy();
     expect(shield.querySelector("linearGradient")).not.toBeNull();
-    expect(shield.querySelectorAll("stop").length).toBeGreaterThanOrEqual(4);
+    expect(shield.querySelectorAll("stop").length).toBeGreaterThanOrEqual(3);
   });
 });

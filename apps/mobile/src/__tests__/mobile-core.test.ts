@@ -329,7 +329,7 @@ describe("apps/mobile thin-shell core logic", () => {
     });
     expect(mapDeepLinkToShellAction("inkade://shell")).toEqual({
       kind: "native_route",
-      path: "/settings?section=sync",
+      path: "/settings/sync",
     });
     expect(mapDeepLinkToShellAction("inkade://connect")).toEqual({ kind: "connect" });
     expect(mapDeepLinkToShellAction("https://example.com")).toBeNull();
@@ -349,7 +349,7 @@ describe("apps/mobile thin-shell core logic", () => {
     });
     expect(mapDeepLinkToShellAction("inkade://shell?url=https://x.example")).toEqual({
       kind: "native_route",
-      path: "/settings?section=sync",
+      path: "/settings/sync",
     });
     expect(mapDeepLinkToShellAction("inkade://connect?url=https://x.example")).toEqual({
       kind: "connect",
@@ -390,11 +390,11 @@ describe("apps/mobile thin-shell core logic", () => {
       redirectSystemPath({ path: "inkade://share?url=https://inkade.app&title=Clip", initial: true }),
     ).toBe("/capture?url=https%3A%2F%2Finkade.app&title=Clip");
     expect(redirectSystemPath({ path: "inkade://shell", initial: false })).toBe(
-      "/settings?section=sync",
+      "/settings/sync",
     );
     expect(
       redirectSystemPath({ path: "inkade://shell?url=https://x.example", initial: true }),
-    ).toBe("/settings?section=sync");
+    ).toBe("/settings/sync");
     expect(redirectSystemPath({ path: "inkade://connect", initial: false })).toBe("/connect");
     expect(redirectSystemPath({ path: "inkade://unknown-route", initial: false })).toBe(
       "/(tabs)/daily",

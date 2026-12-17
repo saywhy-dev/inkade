@@ -4,7 +4,7 @@ import { SingleTabLeaderElector, SyncEngine } from "@inkade/sync-engine";
 import { router } from "expo-router";
 import * as Network from "expo-network";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { Alert, AppState } from "react-native";
+import { AppState } from "react-native";
 import { triggerOutcomeHaptic } from "../lib/haptics.ts";
 import type { MobileSharedSyncStores } from "../storage/sync-sqlite-store.ts";
 import {
@@ -180,6 +180,14 @@ async function signOutMobileSession(
     {
       message: signOutOutcomeMessage(outcome),
       tone: resolveSignOutToastTone(outcome),
+      ...(outcome.remoteStatus === "blocked_unsynced"
+        ? {
+            actionLabel: inkadeT("mobile.settings.signOutBlockedUnsyncedSyncNow"),
+            onAction: () => {
+              void flushOfflineQueueNow(false);
+            },
+          }
+        : {}),
     },
     6_000,
   );
@@ -187,46 +195,15 @@ async function signOutMobileSession(
 }
 
 /**
- * Interactive sign-out shared by Settings and the shell modal. When unsynced local work blocks the
- * exit, nothing is cleared and the user must choose: cancel, sync the queue first, or explicitly
- * discard the unsynced records and sign out anyway.
+ * Interactive sign-out shared by Settings and shell flows. When unsynced local work blocks the
+ * exit, nothing is cleared; a warning toast offers one-tap queue flush and callers may present a
+ * `ConfirmActionSheet` to force-discard and sign out anyway.
  */
 export async function requestInteractiveMobileSignOut(
   onSignedOut?: () => void,
+  options?: SignOutMobileSessionOptions,
 ): Promise<SignOutOutcome> {
-  const outcome = await signOutMobileSession(onSignedOut);
-  if (outcome.remoteStatus !== "blocked_unsynced") {
-    return outcome;
-  }
-  const unsynced = outcome.unsynced;
-  Alert.alert(
-    inkadeT("mobile.settings.signOutBlockedUnsyncedTitle"),
-    inkadeT("mobile.settings.signOutBlockedUnsyncedMessage", {
-      pending: unsynced?.pendingCount ?? 0,
-      conflicts: unsynced?.conflictCount ?? 0,
-      deadLetters: unsynced?.deadLetterCount ?? 0,
-      attachments: unsynced?.pendingBlobCount ?? 0,
-      mergeReviews: unsynced?.mergeReviewCount ?? 0,
-      errors: unsynced?.inspectionErrors ?? 0,
-    }),
-    [
-      { text: inkadeT("mobile.common.cancel"), style: "cancel" },
-      {
-        text: inkadeT("mobile.settings.signOutBlockedUnsyncedSyncNow"),
-        onPress: () => {
-          void flushOfflineQueueNow(false);
-        },
-      },
-      {
-        text: inkadeT("mobile.settings.signOutBlockedUnsyncedDiscard"),
-        style: "destructive",
-        onPress: () => {
-          void signOutMobileSession(onSignedOut, { forceDiscardUnsynced: true });
-        },
-      },
-    ],
-  );
-  return outcome;
+  return signOutMobileSession(onSignedOut, options);
 }
 
 /**

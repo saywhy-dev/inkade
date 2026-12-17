@@ -8,7 +8,6 @@ import {
   READER_PAPER_MODES,
   SURFACE_THEMES,
   TYPESET_PRESETS,
-  UI_SKIN_IDS,
   accentPresetSchema,
   motionProfileSchema,
   readerFontFamilySchema,
@@ -16,7 +15,6 @@ import {
   readerPaperModeSchema,
   surfaceThemeSchema,
   typesetPresetSchema,
-  uiSkinIdSchema,
   type AccentPreset,
   type MotionProfile,
   type ReaderFontFamilyPref,
@@ -24,7 +22,6 @@ import {
   type ReaderPaperModePref,
   type SurfaceTheme,
   type TypesetPreset,
-  type UiSkinIdPref,
 } from "./preferences.ts";
 import {
   adeKindSchema,
@@ -65,10 +62,6 @@ export const mobileSurfaceThemeSchema = surfaceThemeSchema;
 export const MOBILE_ACCENT_PRESETS = ACCENT_PRESETS;
 export type MobileAccentPreset = AccentPreset;
 export const mobileAccentPresetSchema = accentPresetSchema;
-
-export const MOBILE_UI_SKIN_IDS = UI_SKIN_IDS;
-export type MobileUiSkinId = UiSkinIdPref;
-export const mobileUiSkinIdSchema = uiSkinIdSchema;
 
 export const MOBILE_PAPER_MODES = READER_PAPER_MODES;
 export type MobilePaperMode = ReaderPaperModePref;
@@ -122,7 +115,6 @@ export const mobileCanvasThemePayloadSchema = z.object({
   fontSize: mobileReaderFontSizeSchema,
   typeset: mobileTypesetPresetSchema.optional(),
   motionProfile: mobileMotionProfileSchema.optional(),
-  uiSkinId: uiSkinIdSchema.optional(),
   fontScale: z.number().min(0.8).max(1.6).optional(),
 });
 export type MobileCanvasThemePayload = z.infer<typeof mobileCanvasThemePayloadSchema>;
@@ -222,6 +214,18 @@ const mobileCanvasViewportRectSchema = z.object({
   height: z.number().finite().min(0).max(100_000),
 });
 
+export const mobileScrollAnchorSchema = z.object({
+  progress: z.number().finite().min(0).max(1),
+  scrollY: z.number().finite().min(0).optional(),
+  headingText: z.string().max(400).optional(),
+  textSnippet: z.string().max(240).optional(),
+});
+export type MobileScrollAnchor = z.infer<typeof mobileScrollAnchorSchema>;
+
+export const MOBILE_PDF_STUDY_VIEWS = ["pdf", "outline"] as const;
+export const mobilePdfStudyViewSchema = z.enum(MOBILE_PDF_STUDY_VIEWS);
+export type MobilePdfStudyView = z.infer<typeof mobilePdfStudyViewSchema>;
+
 export const mobileHostToCanvasMessageSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("hello"),
@@ -259,6 +263,22 @@ export const mobileHostToCanvasMessageSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("set_mode"),
     mode: mobileCanvasModeSchema,
+    preserveScroll: z.boolean().optional(),
+    scrollAnchor: mobileScrollAnchorSchema.optional(),
+  }),
+  z.object({
+    kind: z.literal("apply_rewrite"),
+    documentId: z.string().min(1),
+    originalText: z.string().min(1).max(20_000),
+    rewrittenText: z.string().max(40_000),
+    prefixContext: z.string().max(1_000).optional(),
+    suffixContext: z.string().max(1_000).optional(),
+    requestId: z.string().min(1).max(128).optional(),
+  }),
+  z.object({
+    kind: z.literal("set_pdf_study_view"),
+    activeView: mobilePdfStudyViewSchema,
+    page: z.number().int().min(1).max(10_000).optional(),
   }),
   z.object({
     kind: z.literal("set_ime_suppressed"),
@@ -397,6 +417,25 @@ export const mobileCanvasToHostMessageSchema = z.discriminatedUnion("kind", [
     kind: z.literal("scroll_direction"),
     direction: z.enum(["up", "down"]),
     scrollY: z.number().min(0),
+  }),
+  z.object({
+    kind: z.literal("scroll_anchor_updated"),
+    documentId: z.string().min(1),
+    mode: mobileCanvasModeSchema,
+    anchor: mobileScrollAnchorSchema,
+  }),
+  z.object({
+    kind: z.literal("rewrite_applied"),
+    documentId: z.string().min(1),
+    requestId: z.string().min(1).max(128).optional(),
+    applied: z.boolean(),
+    markdown: z.string().max(MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH).optional(),
+    error: z.string().max(2000).optional(),
+  }),
+  z.object({
+    kind: z.literal("pdf_study_toggled"),
+    activeView: mobilePdfStudyViewSchema,
+    page: z.number().int().min(1).max(10_000).optional(),
   }),
   z.object({
     kind: z.literal("dirty_state"),

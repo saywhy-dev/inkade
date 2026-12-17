@@ -63,6 +63,7 @@ export function DocumentCanvasSurface({
     >
       {showMetaStrip ? (
         <DocumentMetadataStrip
+          title={ctrl.displayTitle}
           space={metaSpace}
           kind={document.kind}
           tagCount={document.tags.length}
@@ -131,6 +132,7 @@ export function DocumentCanvasSurface({
             onScrollDirection={ctrl.handleScrollDirection}
             onScrollProgress={ctrl.handleScrollProgress}
             onDirtyState={({ dirty }) => ctrl.setIsDirty(dirty)}
+            onRewriteApplied={ctrl.handleRewriteApplied}
             onNavigateWikilink={ctrl.handleNavigateWikilink}
             onOpenAdeBinding={ctrl.handleOpenAdeBinding}
             onOpenMarginaliaSheet={({ commentId }) => {

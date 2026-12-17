@@ -2,7 +2,10 @@ import { CloseIcon } from "@solar-icons/react-native/linear/close";
 import React from "react";
 import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import { Defs, LinearGradient, Rect, Stop, Svg } from "react-native-svg";
+import { triggerSelectionHaptic } from "../../lib/haptics.ts";
+import { useAppStore } from "../../store/app-store.ts";
 import type { MobileTheme } from "../../theme/tokens.ts";
+import { resolveMobilePressScale } from "./native-primitive-helpers.ts";
 
 export function BottomSheetBackdrop({
   coupledBackdropOpacity,
@@ -43,10 +46,10 @@ export function BottomSheetHeader({
   readonly closeLabel: string;
   readonly onClose: () => void;
 }): React.ReactElement {
+  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const closeButtonSize = Math.max(44, theme.spacing.touchTarget);
-  const closePressScale = theme.effectiveReducedMotion ? 1 : 0.92;
   const closeWellBg = theme.isDark ? "rgba(255, 255, 255, 0.09)" : "#EFEFF3";
-  const closeWellRadius = theme.radii.pill === 0 ? 0 : 15;
+  const closeWellRadius = 15;
 
   return (
     <View style={[styles.header, { paddingHorizontal: theme.spacing.screenX }]}>
@@ -91,7 +94,10 @@ export function BottomSheetHeader({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={closeLabel}
-          onPress={onClose}
+          onPress={() => {
+            void triggerSelectionHaptic(hapticsEnabled);
+            onClose();
+          }}
           style={[
             styles.closeBtn,
             {
@@ -106,7 +112,9 @@ export function BottomSheetHeader({
               style={[
                 styles.closeWell,
                 { backgroundColor: closeWellBg, borderRadius: closeWellRadius },
-                pressed ? { opacity: 0.78, transform: [{ scale: closePressScale }] } : undefined,
+                pressed
+                  ? { opacity: 0.78, transform: [{ scale: resolveMobilePressScale(theme, true) }] }
+                  : undefined,
               ]}
             >
               <CloseIcon size={15} color={theme.colors.statusIconForeground} />

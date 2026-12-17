@@ -38,7 +38,6 @@ import {
   buildMobileTheme,
   type MobileTheme,
   type SurfacePreference,
-  type UiSkinId,
 } from "./tokens.ts";
 
 export interface MobileThemeContextValue {
@@ -51,7 +50,6 @@ export interface MobileThemeContextValue {
   clearPendingPreferencesPatch: (expected?: UserPreferencesPatch | null) => void;
   setSurfacePreference: (next: SurfacePreference) => void;
   setAccentPreset: (next: MobileAccentPreset) => void;
-  setUiSkinId: (next: UiSkinId) => void;
   setPaperMode: (next: MobilePaperMode) => void;
   setReaderFont: (next: MobileReaderFont) => void;
   setFontSize: (next: MobileReaderFontSize) => void;
@@ -86,7 +84,6 @@ function resolveThemeFromPrefs(
     preference: prefs.surface,
     systemScheme,
     accentPreset: prefs.accent,
-    uiSkinId: prefs.uiSkinId,
     paperMode: prefs.paper,
     readerFont: prefs.readerFont,
     fontSize: prefs.fontSize,
@@ -168,7 +165,6 @@ export function InkadeMobileThemeProvider({
       pendingPreferencesPatch,
       setSurfacePreference: createPrefSetter("surface"),
       setAccentPreset: createPrefSetter("accent"),
-      setUiSkinId: createPrefSetter("uiSkinId"),
       setPaperMode: createPrefSetter("paper"),
       setReaderFont: createPrefSetter("readerFont"),
       setFontSize: createPrefSetter("fontSize"),

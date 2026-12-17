@@ -15,6 +15,7 @@ import {
 } from "./bridge-contract.ts";
 import { calibrateCaretForKeyboardInset } from "./mobile-editor-keyboard-inset.ts";
 import { observeReadSelection } from "./mobile-editor-read-selection.ts";
+import { resolveCurrentScrollY, resolveMaxScroll } from "./mobile-editor-scroll-anchor.ts";
 
 const SCROLL_EMIT_THROTTLE_MS = 100;
 
@@ -100,8 +101,8 @@ function useReadModeScrollReporter(params: {
     let lastReportedScrollY = 0;
 
     const emitScrollSample = (): void => {
-      const scrollY = Math.max(0, window.scrollY || document.documentElement.scrollTop || 0);
-      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const scrollY = resolveCurrentScrollY();
+      const maxScroll = resolveMaxScroll();
       const sample = scrollTrackerRef.current.update(scrollY, maxScroll);
       if (
         lastProgressEmittedRef.current < 0 ||

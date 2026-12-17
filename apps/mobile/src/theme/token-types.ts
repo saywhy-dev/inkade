@@ -1,7 +1,6 @@
 import type {
   AdeThreadStatus,
   CanonicalAccentPalette,
-  CanonicalSkinToken,
   CanonicalSurfacePalette,
   CommentColor,
   HighlightColor,
@@ -13,11 +12,9 @@ import type {
   MobileSurfaceTheme,
   MobileTextRoleSpec,
   MobileTypesetPreset,
-  MobileUiSkinId,
 } from "@inkade/core";
 
 export type SurfacePreference = "system" | MobileSurfaceTheme;
-export type UiSkinId = MobileUiSkinId;
 export type NativeColorSchemeOverride = "light" | "dark" | "unspecified";
 
 export interface TypesetSpec {
@@ -69,6 +66,7 @@ export interface MobileTypographyTokens {
 export interface MobileRadiiTokens {
   readonly card: number;
   readonly control: number;
+  readonly group: number;
   readonly pill: number;
   readonly sheet: number;
 }
@@ -86,6 +84,9 @@ export interface MobileBorderlessTokens {
   readonly groupedCanvas: string;
   readonly subtleSurface: string;
   readonly elevatedSurface: string;
+  readonly trough: string;
+  readonly elevated: string;
+  readonly glass: string;
   readonly surfaceRim: string;
   readonly glassTint: string;
   readonly glassTintStrong: string;
@@ -125,8 +126,6 @@ export interface MobileTheme {
   readonly preference: SurfacePreference;
   readonly surface: MobileSurfaceTheme;
   readonly accentPreset: MobileAccentPreset;
-  readonly uiSkinId: UiSkinId;
-  readonly skin: CanonicalSkinToken;
   readonly borderWidth: number;
   readonly paperMode: MobilePaperMode;
   readonly readerFont: MobileReaderFont;
@@ -147,7 +146,6 @@ export interface BuildMobileThemeInput {
   readonly preference: SurfacePreference;
   readonly systemScheme?: "light" | "dark" | null | undefined;
   readonly accentPreset?: MobileAccentPreset | undefined;
-  readonly uiSkinId?: UiSkinId | undefined;
   readonly paperMode?: MobilePaperMode | undefined;
   readonly readerFont?: MobileReaderFont | undefined;
   readonly fontSize?: MobileReaderFontSize | undefined;

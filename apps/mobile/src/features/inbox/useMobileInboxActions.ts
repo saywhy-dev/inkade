@@ -1,16 +1,24 @@
 import {
   resolveDocumentDisplayTitle,
+  type AdeThreadBinding,
+  type AuditBatchId,
   type DocumentSummary,
   type Space,
+  type ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
+  useApproveThreadBindingMutation,
   useLocalFirstPatchDocumentMeta,
   useLocalFirstTrashRestoreDocument,
+  useRollbackAuditBatchMutation,
+  useUndoThreadApprovalMutation,
 } from "@inkade/sdk/react";
 import { useCallback } from "react";
+import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerImpactHaptic, triggerOutcomeHaptic } from "../../lib/haptics.ts";
 import { useAppStore, type MobileToastTone } from "../../store/app-store.ts";
+import { useThreadBindingLifecycleActions } from "../threads/useThreadBindingLifecycleActions.ts";
 import { computeTomorrowMorningIso, getDocumentInboxSnoozedUntil } from "./inbox-helpers.ts";
 
 type ShowToastFn = ReturnType<typeof useAppStore.getState>["showToast"];
@@ -26,11 +34,13 @@ interface UndoableActionSpec {
   readonly onAction?: (() => void | Promise<void>) | undefined;
 }
 
+const MOBILE_INBOX_UNDO_DURATION_MS = 5000;
+
 async function runUndoableInboxAction(
   spec: UndoableActionSpec,
   hapticsEnabled: boolean,
   showToast: ShowToastFn,
-): Promise<void> {
+): Promise<boolean> {
   void triggerImpactHaptic(hapticsEnabled, spec.haptic);
   try {
     await spec.execute();
@@ -47,21 +57,26 @@ async function runUndoableInboxAction(
           });
         },
       },
-      5000,
+      MOBILE_INBOX_UNDO_DURATION_MS,
     );
+    return true;
   } catch {
     void triggerOutcomeHaptic(hapticsEnabled, "error");
     showToast({ message: spec.errorMessage, tone: "error" });
+    return false;
   }
 }
 
 export interface UseMobileInboxActionsOptions {
   readonly onOpenArchiveNote?: ((doc: DocumentSummary) => void) | undefined;
+  readonly onApprovalChanged?: ((bindingId: ThreadBindingId) => void) | undefined;
+  readonly onApprovalUndone?: ((bindingId: ThreadBindingId) => void) | undefined;
 }
 
 /**
- * Local-first Inbox swipe triage mutations (`archive`, `snoozeForLater`, `moveToSpace`, `trash`)
- * with tactile haptics, 5-second working Undo actions, and optional archive retention memo.
+ * Local-first Inbox triage mutations (`archive`, `snoozeForLater`, `unsnooze`, `moveToSpace`,
+ * `trash`), inline ADE approval/retry/archive actions, and digest `undoBatch` — all with tactile
+ * haptics and a 5-second working Undo toast.
  */
 export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
   const { t } = useInkadeTranslation();
@@ -69,7 +84,13 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
   const showToast = useAppStore((s) => s.showToast);
   const patchDocMeta = useLocalFirstPatchDocumentMeta();
   const trashRestore = useLocalFirstTrashRestoreDocument();
+  const approveBindingMutation = useApproveThreadBindingMutation();
+  const undoApprovalMutation = useUndoThreadApprovalMutation();
+  const rollbackBatchMutation = useRollbackAuditBatchMutation();
+  const threadLifecycle = useThreadBindingLifecycleActions();
   const onOpenArchiveNote = options?.onOpenArchiveNote;
+  const onApprovalChanged = options?.onApprovalChanged;
+  const onApprovalUndone = options?.onApprovalUndone;
 
   const archiveDoc = useCallback(
     async (doc: DocumentSummary): Promise<void> => {
@@ -140,6 +161,7 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
     async (doc: DocumentSummary): Promise<void> => {
       const prevSnoozedUntil = getDocumentInboxSnoozedUntil(doc);
       const snoozedUntil = computeTomorrowMorningIso();
+      const title = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
       await runUndoableInboxAction(
         {
           haptic: "light",
@@ -150,8 +172,32 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
               documentId: doc.id,
               triagePatch: { snoozedUntil: prevSnoozedUntil },
             }),
-          successMessage: t("inbox.snoozedToast", { until: t("inbox.snoozeTomorrowMorning") }),
+          successMessage: t("mobile.inbox.snoozedToast", { title }),
           successTone: "default",
+          errorMessage: t("inbox.snoozeFailed"),
+        },
+        hapticsEnabled,
+        showToast,
+      );
+    },
+    [hapticsEnabled, patchDocMeta, showToast, t],
+  );
+
+  const unsnoozeDoc = useCallback(
+    async (doc: DocumentSummary): Promise<void> => {
+      const prevSnoozedUntil = getDocumentInboxSnoozedUntil(doc);
+      await runUndoableInboxAction(
+        {
+          haptic: "light",
+          execute: () =>
+            patchDocMeta.mutateAsync({ documentId: doc.id, triagePatch: { snoozedUntil: null } }),
+          undo: () =>
+            patchDocMeta.mutateAsync({
+              documentId: doc.id,
+              triagePatch: { snoozedUntil: prevSnoozedUntil },
+            }),
+          successMessage: t("inbox.wokenToast"),
+          successTone: "success",
           errorMessage: t("inbox.snoozeFailed"),
         },
         hapticsEnabled,
@@ -199,11 +245,123 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
     [hapticsEnabled, patchDocMeta, showToast, t],
   );
 
+  const decideBindingApproval = useCallback(
+    async (binding: AdeThreadBinding, decision: "approved" | "denied"): Promise<void> => {
+      const approval = binding.pendingApproval;
+      if (!approval) return;
+      const successMessage = t(
+        decision === "approved" ? "mobile.threads.approvalApplied" : "mobile.threads.approvalRejected",
+      );
+      const decided = await runUndoableInboxAction(
+        {
+          haptic: "light",
+          execute: () =>
+            approveBindingMutation.mutateAsync({
+              bindingId: binding.id,
+              input: { approvalId: approval.id, decision },
+            }),
+          undo: () => undoApprovalMutation.mutateAsync(binding),
+          successMessage,
+          successTone: decision === "approved" ? "success" : "warning",
+          errorMessage: t("agentControl.approvalFailedToast"),
+        },
+        hapticsEnabled,
+        showToast,
+      );
+      if (decided) onApprovalChanged?.(binding.id);
+    },
+    [
+      approveBindingMutation,
+      hapticsEnabled,
+      onApprovalChanged,
+      showToast,
+      t,
+      undoApprovalMutation,
+    ],
+  );
+
+  const approveBinding = useCallback(
+    (binding: AdeThreadBinding): Promise<void> => decideBindingApproval(binding, "approved"),
+    [decideBindingApproval],
+  );
+
+  const rejectBinding = useCallback(
+    (binding: AdeThreadBinding): Promise<void> => decideBindingApproval(binding, "denied"),
+    [decideBindingApproval],
+  );
+
+  const undoBindingApproval = useCallback(
+    async (binding: AdeThreadBinding): Promise<void> => {
+      try {
+        await undoApprovalMutation.mutateAsync(binding);
+        void triggerOutcomeHaptic(hapticsEnabled, "success");
+        showToast({ message: t("agentControl.approvalUndoToast"), tone: "success" });
+        onApprovalUndone?.(binding.id);
+      } catch (error) {
+        void triggerOutcomeHaptic(hapticsEnabled, "error");
+        showToast({ message: formatErrorMessage(error, t), tone: "error" });
+      }
+    },
+    [hapticsEnabled, onApprovalUndone, showToast, t, undoApprovalMutation],
+  );
+
+  const retryBinding = useCallback(
+    (binding: AdeThreadBinding): Promise<void> => threadLifecycle.retryBinding(binding.id),
+    [threadLifecycle],
+  );
+
+  const archiveBinding = useCallback(
+    (binding: AdeThreadBinding): Promise<void> => threadLifecycle.archiveBinding(binding.id),
+    [threadLifecycle],
+  );
+
+  const undoDigestBatch = useCallback(
+    async (batchId: AuditBatchId, options?: { readonly force?: boolean | undefined }): Promise<void> => {
+      const runRollback = async (force: boolean): Promise<void> => {
+        try {
+          const result = await rollbackBatchMutation.mutateAsync({
+            batchId,
+            input: force ? { force: true } : undefined,
+          });
+          if (result.conflicts.length > 0 && !force) {
+            showToast({
+              message: t("inbox.undoBatchConflictTitle"),
+              tone: "warning",
+              actionLabel: t("inbox.undoBatchForceConfirm"),
+              onAction: () => {
+                void runRollback(true);
+              },
+            });
+            return;
+          }
+          void triggerOutcomeHaptic(hapticsEnabled, "success");
+          showToast({
+            message: t("inbox.undoBatchSuccess", { count: result.rolledBackCount }),
+            tone: "success",
+            haptic: "none",
+          });
+        } catch (error) {
+          void triggerOutcomeHaptic(hapticsEnabled, "error");
+          showToast({ message: formatErrorMessage(error, t), tone: "error" });
+        }
+      };
+      await runRollback(options?.force ?? false);
+    },
+    [hapticsEnabled, rollbackBatchMutation, showToast, t],
+  );
+
   return {
     archiveDoc,
     snoozeForLater,
+    unsnoozeDoc,
     moveToSpace,
     trashDoc,
     saveArchiveNote,
+    approveBinding,
+    rejectBinding,
+    undoBindingApproval,
+    retryBinding,
+    archiveBinding,
+    undoDigestBatch,
   };
 }

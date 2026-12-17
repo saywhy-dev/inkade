@@ -1,5 +1,6 @@
 import {
   buildOutlineChildrenMap,
+  type DocumentId,
   type DocumentSummary,
   type OutlineNode,
   type OutlineNodeId,
@@ -170,6 +171,34 @@ export function collectPopulatedDailyDates(
     if (doc.trashedAt === null && doc.dailyDate) populated.add(doc.dailyDate);
   }
   return populated;
+}
+
+export interface DailyRolloverSourceDoc {
+  readonly id: DocumentId;
+  readonly dailyDate: string;
+}
+
+/** Finds the most recent non-trashed daily outline document strictly preceding `targetIsoDate`. */
+export function findPreviousDailyOutlineDoc(
+  docs: readonly Pick<DocumentSummary, "id" | "kind" | "dailyDate" | "trashedAt">[],
+  targetIsoDate: string,
+): DailyRolloverSourceDoc | null {
+  let best: DailyRolloverSourceDoc | null = null;
+  for (const doc of docs) {
+    if (doc.trashedAt !== null || doc.kind !== "outline" || !doc.dailyDate) continue;
+    if (doc.dailyDate >= targetIsoDate) continue;
+    if (!best || doc.dailyDate > best.dailyDate) {
+      best = { id: doc.id, dailyDate: doc.dailyDate };
+    }
+  }
+  return best;
+}
+
+/** Selects unrolled, incomplete outline todo nodes eligible for rollover to Today. */
+export function selectRolloverTodoNodes(nodes: readonly OutlineNode[]): readonly OutlineNode[] {
+  return nodes.filter(
+    (node) => node.deletedAt === null && node.checked === false && !node.rolledOverToDocId,
+  );
 }
 
 /** Computes completed-vs-total progress for today's focus tasks ring. */

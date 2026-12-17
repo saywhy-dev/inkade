@@ -4,9 +4,11 @@ import type {
   DocumentRecord,
   EntityCommentId,
   EntityCommentRecord,
+  MobileCanvasMode,
   MobileCanvasThemePayload,
   MobileCanvasTocHeading,
   MobileHostToCanvasMessage,
+  MobileScrollAnchor,
   MobileSelectionIntent,
   OutlineBatchOperation,
   OutlineNode,
@@ -33,6 +35,7 @@ import {
 } from "./bridge-contract.ts";
 import { applyKeyboardInset } from "./mobile-editor-keyboard-inset.ts";
 import { clearDomSelection } from "./mobile-editor-read-selection.ts";
+import { restoreScrollAnchor } from "./mobile-editor-scroll-anchor.ts";
 import {
   useMobileEditorBridgeRefs,
   type MobileEditorBridgeRefs,
@@ -68,7 +71,7 @@ export interface MobileEditorBridgeController {
   readonly outlineEditorRef: React.RefObject<ProseMirrorOutlineEditorHandle | null>;
   readonly handleArticleChangeMarkdown: (nextMarkdown: string) => void;
   readonly handleArticleDirtyChange: () => void;
-  readonly handleArticleSave: (markdown: string, expectedVersion: number) => void;
+  readonly handleArticleSave: (markdown: string, expectedVersion: number) => boolean;
   readonly handleOutlineBatchMutate: (
     operations: readonly OutlineBatchOperation[],
   ) => Promise<BatchOutlineNodesResult | void>;
@@ -134,6 +137,7 @@ function buildHostDispatchContext(params: {
     findController: refs.findControllerRef.current,
     activeTrigger: refs.activeTriggerRef.current,
     localOutlineNodes: refs.localOutlineNodesRef.current,
+    latestMarkdown: refs.latestMarkdownRef.current,
     setLocalOutlineNodes: (nodes) => {
       refs.localOutlineNodesRef.current = nodes;
       params.setLocalOutlineNodes(nodes);
@@ -150,6 +154,11 @@ function buildHostDispatchContext(params: {
     setLiveMarkdown: params.setLiveMarkdown,
     setState: params.setState,
     flushImmediately: saveActions.flushImmediately,
+    handleArticleSave: saveActions.handleArticleSave,
+    handleOutlineBatchMutate: saveActions.handleOutlineBatchMutate,
+    scheduleScrollAnchorRestore: (targetMode: MobileCanvasMode, anchor: MobileScrollAnchor) => {
+      refs.pendingScrollAnchorRef.current = { targetMode, anchor };
+    },
     resetTransientBridgeCursors: refs.resetTransientBridgeCursors,
     clearActiveTrigger: selectionActions.clearActiveTrigger,
     handleFocusRootChange: saveActions.handleFocusRootChange,
@@ -353,6 +362,27 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
   useLayoutEffect(() => {
     refs.setThemeRef.current = setTheme;
   }, [refs.setThemeRef, setTheme]);
+
+  useLayoutEffect(() => {
+    const pending = refs.pendingScrollAnchorRef.current;
+    if (!pending || !state.hasReceivedDocument || pending.targetMode !== state.mode) return;
+    refs.pendingScrollAnchorRef.current = null;
+    const restoredY = restoreScrollAnchor(refs.canvasRootRef.current, pending.anchor);
+    refs.scrollTrackerRef.current.reset(restoredY);
+    if (typeof requestAnimationFrame !== "function") return;
+    let cancelled = false;
+    const frameId = requestAnimationFrame(() => {
+      if (cancelled) return;
+      const settleY = restoreScrollAnchor(refs.canvasRootRef.current, pending.anchor);
+      refs.scrollTrackerRef.current.reset(settleY);
+    });
+    return () => {
+      cancelled = true;
+      if (typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(frameId);
+      }
+    };
+  }, [refs.canvasRootRef, refs.pendingScrollAnchorRef, refs.scrollTrackerRef, state.documentId, state.hasReceivedDocument, state.mode]);
 
   useMobileEditorListeners({
     documentId: state.documentId, documentKind: state.documentKind, mode: state.mode,

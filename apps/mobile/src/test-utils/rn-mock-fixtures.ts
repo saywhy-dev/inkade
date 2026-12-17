@@ -8,12 +8,18 @@ import {
   asWorkspaceId,
   todayLocalDateString,
   type AdeThreadBinding,
+  type AgentBriefingRunRecord,
+  type AuditBatchDigestSummary,
   type DocumentRecord,
   type DocumentRevision,
+  type DocumentTemplate,
   type EntityCommentListItem,
   type EntityLinkRecord,
+  type InboxFeedItem,
   type OutlineNode,
+  type ProjectMilestoneRecord,
   type ProjectRecord,
+  type SavedView,
   type SearchHit,
   type Space,
   type TaskRecord,
@@ -35,14 +41,20 @@ export interface MobileScreenSeedData {
   readonly workspaces?: readonly WorkspaceMembershipSummary[] | undefined;
   readonly spaces?: readonly Space[] | undefined;
   readonly documents?: readonly DocumentRecord[] | undefined;
+  readonly templates?: readonly DocumentTemplate[] | undefined;
   readonly dailyNodesByDate?: Readonly<Record<string, readonly OutlineNode[]>> | undefined;
   readonly tasks?: readonly TaskRecord[] | undefined;
   readonly workflowStates?: readonly WorkflowStateRecord[] | undefined;
   readonly projects?: readonly ProjectRecord[] | undefined;
+  readonly projectMilestones?: readonly ProjectMilestoneRecord[] | undefined;
+  readonly savedViews?: readonly SavedView[] | undefined;
   readonly entityLinks?: readonly EntityLinkRecord[] | undefined;
   readonly entityComments?: readonly EntityCommentListItem[] | undefined;
   readonly revisionsByDocId?: Readonly<Record<string, readonly DocumentRevision[]>> | undefined;
   readonly threadBindings?: readonly AdeThreadBinding[] | undefined;
+  readonly inboxFeedItems?: readonly InboxFeedItem[] | undefined;
+  readonly briefingRuns?: readonly AgentBriefingRunRecord[] | undefined;
+  readonly auditBatches?: readonly AuditBatchDigestSummary[] | undefined;
   readonly searchHits?: readonly SearchHit[] | undefined;
   readonly documentPageSize?: number | undefined;
   readonly deniedTaskIds?: readonly string[] | undefined;
@@ -54,14 +66,21 @@ export interface MutableMobileSeedState {
   workspaces: WorkspaceMembershipSummary[];
   spaces: Space[];
   documents: DocumentRecord[];
+  templates: DocumentTemplate[];
   dailyNodesByDate: Record<string, OutlineNode[]>;
+  outlineNodesByDocId: Record<string, OutlineNode[]>;
   tasks: TaskRecord[];
   workflowStates: WorkflowStateRecord[];
   projects: ProjectRecord[];
+  projectMilestones: ProjectMilestoneRecord[];
+  savedViews: SavedView[];
   entityLinks: EntityLinkRecord[];
   entityComments: EntityCommentListItem[];
   revisionsByDocId: Record<string, DocumentRevision[]>;
   threadBindings: AdeThreadBinding[];
+  inboxFeedItems: InboxFeedItem[];
+  briefingRuns: AgentBriefingRunRecord[];
+  auditBatches: AuditBatchDigestSummary[];
   searchHits: SearchHit[];
   documentPageSize: number;
   deniedTaskIds: string[];
@@ -184,7 +203,7 @@ function buildDefaultDocuments(today: string): DocumentRecord[] {
       sourceUrl: "https://reactnative.dev/blog/performance",
       contentMarkdown: "Key takeaways on native frame budgets.",
       tags: ["inbox", "clip"],
-      unreadAgentUpdate: true,
+      unreadAgentUpdate: false,
       createdAt: SEED_FIXED_ISO,
     }),
     makeBaseDoc({
@@ -322,14 +341,21 @@ export function createMobileSeedState(overrides?: MobileScreenSeedData): Mutable
     workspaces: [...(overrides?.workspaces ?? auth.workspaces)],
     spaces: [...(overrides?.spaces ?? auth.spaces)],
     documents: [...(overrides?.documents ?? docs)],
+    templates: [...(overrides?.templates ?? [])],
     dailyNodesByDate: dailyMap,
+    outlineNodesByDocId: {},
     tasks: [...(overrides?.tasks ?? tasks)],
     workflowStates: [...(overrides?.workflowStates ?? workflowStates)],
     projects: [...(overrides?.projects ?? projects)],
+    projectMilestones: [...(overrides?.projectMilestones ?? [])],
+    savedViews: [...(overrides?.savedViews ?? [])],
     entityLinks: [...(overrides?.entityLinks ?? entityLinks)],
     entityComments: [...(overrides?.entityComments ?? entityComments)],
     revisionsByDocId: revMap,
     threadBindings: [...(overrides?.threadBindings ?? threadBindings)],
+    inboxFeedItems: [...(overrides?.inboxFeedItems ?? [])],
+    briefingRuns: [...(overrides?.briefingRuns ?? [])],
+    auditBatches: [...(overrides?.auditBatches ?? [])],
     searchHits: [...(overrides?.searchHits ?? searchHits)],
     documentPageSize: overrides?.documentPageSize ?? 50,
     deniedTaskIds: [...(overrides?.deniedTaskIds ?? [])],

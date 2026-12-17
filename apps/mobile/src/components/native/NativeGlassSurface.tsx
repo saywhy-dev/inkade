@@ -403,7 +403,7 @@ export function NativeGlassSurface({
   const reduceTransparency = useSystemReduceTransparency();
   const adapter = resolveNativeGlassAdapter();
 
-  const resolvedRadius = theme.radii.pill === 0 ? 0 : (borderRadius ?? theme.radii.control);
+  const resolvedRadius = borderRadius ?? theme.radii.control;
   const effectiveBlurTarget =
     blurTarget !== undefined ? blurTarget : (contextBlurTarget?.ref ?? null);
   const effectiveBlurTargetNodeHandle =

@@ -1,9 +1,11 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { ChecklistMinimalisticIcon } from "@solar-icons/react-native/linear/checklist-minimalistic";
 import { CopyIcon } from "@solar-icons/react-native/linear/copy";
+import { CpuIcon } from "@solar-icons/react-native/linear/cpu";
 import { HighlighterIcon } from "@solar-icons/react-native/linear/highlighter";
+import { StarsMinimalisticIcon } from "@solar-icons/react-native/linear/stars-minimalistic";
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   MOBILE_NATIVE_I18N_KEYS,
@@ -16,6 +18,8 @@ import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 export interface DocumentSelectionActionBarProps {
   readonly quote: string;
   readonly onHighlightAndNote: () => void;
+  readonly onAiRewrite?: (() => void) | undefined;
+  readonly onDispatchAde?: (() => void) | undefined;
   readonly onCopyQuote: () => void;
   readonly onCreateTask: () => void;
 }
@@ -64,6 +68,8 @@ function SelectionActionButton({
 export function DocumentSelectionActionBar({
   quote,
   onHighlightAndNote,
+  onAiRewrite,
+  onDispatchAde,
   onCopyQuote,
   onCreateTask,
 }: DocumentSelectionActionBarProps): React.ReactElement | null {
@@ -89,57 +95,105 @@ export function DocumentSelectionActionBar({
         strong
         style={styles.capsule}
       >
-        <SelectionActionButton
-          testID="doc-selection-annotate-btn"
-          accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.selectionAnnotate)}
-          tint={pressedTint}
-          onPress={onHighlightAndNote}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.scrollRow}
         >
-          <HighlighterIcon size={17} color={theme.colors.actionTint} />
-          <Text
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.15}
-            style={[styles.actionLabel, { color: theme.colors.actionTint }]}
+          <SelectionActionButton
+            testID="doc-selection-annotate-btn"
+            accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.selectionAnnotate)}
+            tint={pressedTint}
+            onPress={onHighlightAndNote}
           >
-            {t(MOBILE_NATIVE_I18N_KEYS.doc.selectionAnnotate)}
-          </Text>
-        </SelectionActionButton>
+            <HighlighterIcon size={17} color={theme.colors.actionTint} />
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.15}
+              style={[styles.actionLabel, { color: theme.colors.actionTint }]}
+            >
+              {t(MOBILE_NATIVE_I18N_KEYS.doc.selectionAnnotate)}
+            </Text>
+          </SelectionActionButton>
 
-        <View pointerEvents="none" style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
+          {onAiRewrite ? (
+            <>
+              <View pointerEvents="none" style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
+              <SelectionActionButton
+                testID="doc-selection-ai-btn"
+                accessibilityLabel={t("mobile.doc.selectionAiRewrite")}
+                tint={pressedTint}
+                onPress={onAiRewrite}
+              >
+                <StarsMinimalisticIcon size={17} color={theme.colors.actionTint} />
+                <Text
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.15}
+                  style={[styles.actionLabel, { color: theme.colors.foreground }]}
+                >
+                  {t("mobile.doc.selectionAiRewrite")}
+                </Text>
+              </SelectionActionButton>
+            </>
+          ) : null}
 
-        <SelectionActionButton
-          testID="doc-selection-quote-btn"
-          accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.selectionQuote)}
-          tint={pressedTint}
-          onPress={onCopyQuote}
-        >
-          <CopyIcon size={17} color={iconColor} />
-          <Text
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.15}
-            style={[styles.actionLabel, { color: theme.colors.foreground }]}
+          {onDispatchAde ? (
+            <>
+              <View pointerEvents="none" style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
+              <SelectionActionButton
+                testID="doc-selection-ade-btn"
+                accessibilityLabel={t("mobile.doc.selectionDispatchAde")}
+                tint={pressedTint}
+                onPress={onDispatchAde}
+              >
+                <CpuIcon size={17} color={iconColor} />
+                <Text
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.15}
+                  style={[styles.actionLabel, { color: theme.colors.foreground }]}
+                >
+                  {t("mobile.doc.selectionDispatchAde")}
+                </Text>
+              </SelectionActionButton>
+            </>
+          ) : null}
+
+          <View pointerEvents="none" style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
+
+          <SelectionActionButton
+            testID="doc-selection-quote-btn"
+            accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.selectionQuote)}
+            tint={pressedTint}
+            onPress={onCopyQuote}
           >
-            {t(MOBILE_NATIVE_I18N_KEYS.doc.selectionQuote)}
-          </Text>
-        </SelectionActionButton>
+            <CopyIcon size={17} color={iconColor} />
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.15}
+              style={[styles.actionLabel, { color: theme.colors.foreground }]}
+            >
+              {t(MOBILE_NATIVE_I18N_KEYS.doc.selectionQuote)}
+            </Text>
+          </SelectionActionButton>
 
-        <View pointerEvents="none" style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
+          <View pointerEvents="none" style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
 
-        <SelectionActionButton
-          testID="doc-selection-task-btn"
-          accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.selectionTask)}
-          tint={pressedTint}
-          onPress={onCreateTask}
-        >
-          <ChecklistMinimalisticIcon size={17} color={iconColor} />
-          <Text
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.15}
-            style={[styles.actionLabel, { color: theme.colors.foreground }]}
+          <SelectionActionButton
+            testID="doc-selection-task-btn"
+            accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.selectionTask)}
+            tint={pressedTint}
+            onPress={onCreateTask}
           >
-            {t(MOBILE_NATIVE_I18N_KEYS.doc.selectionTask)}
-          </Text>
-        </SelectionActionButton>
+            <ChecklistMinimalisticIcon size={17} color={iconColor} />
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.15}
+              style={[styles.actionLabel, { color: theme.colors.foreground }]}
+            >
+              {t(MOBILE_NATIVE_I18N_KEYS.doc.selectionTask)}
+            </Text>
+          </SelectionActionButton>
+        </ScrollView>
       </NativeGlassSurface>
     </View>
   );
@@ -149,18 +203,21 @@ const styles = StyleSheet.create({
   root: { width: "100%", paddingHorizontal: 14, alignItems: "center" },
   capsule: {
     width: "100%",
-    maxWidth: 460,
+    maxWidth: 520,
     minHeight: 50,
-    flexDirection: "row",
-    alignItems: "center",
     paddingHorizontal: 5,
     paddingVertical: 3,
+  },
+  scrollRow: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: 2,
+    flexGrow: 1,
+    justifyContent: "space-around",
   },
   actionButton: {
-    flex: 1,
     minHeight: 44,
-    paddingHorizontal: 6,
+    paddingHorizontal: 10,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",

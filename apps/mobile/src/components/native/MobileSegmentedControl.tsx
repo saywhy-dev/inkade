@@ -17,6 +17,8 @@ import {
   type MobileSegmentedOption,
 } from "./MobileSegmentedChipsTrack.tsx";
 import {
+  resolveMobilePressScale,
+  resolveMobileTouchTarget,
   resolvePillSegmentRadii,
   resolveSegmentedIndicatorMetrics,
   resolveUnderlineIndicatorWidth,
@@ -143,8 +145,9 @@ function SegmentedOptionButton<T extends string>({
         void triggerSelectionHaptic(hapticsEnabled);
         onSelect(option.value);
       }}
-      style={[
+      style={({ pressed }) => [
         styles.segment,
+        { minHeight: resolveMobileTouchTarget(theme) },
         isUnderline ? styles.underlineSegment : { borderRadius: pillRadii.thumbRadius },
         showFallback && isUnderline
           ? { borderBottomWidth: 2.5, borderBottomColor: theme.colors.actionTint }
@@ -156,6 +159,7 @@ function SegmentedOptionButton<T extends string>({
               borderWidth: StyleSheet.hairlineWidth,
             }
           : undefined,
+        { transform: [{ scale: resolveMobilePressScale(theme, pressed && !isSelected) }] },
       ]}
     >
       <View

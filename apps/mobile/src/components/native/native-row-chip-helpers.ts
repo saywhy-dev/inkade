@@ -2,7 +2,7 @@ import { isVisibleReadingProgress } from "../../storage/reading-progress.ts";
 import type { MobileTheme } from "../../theme/tokens.ts";
 
 export type MobileChipTone = "default" | "accent" | "warning" | "destructive";
-export type MobileRowSurface = "canvas" | "card" | "popover" | "ground";
+export type MobileRowSurface = "canvas" | "card" | "popover" | "ground" | "trough" | "elevated";
 
 export interface ChipColors {
   readonly backgroundColor: string;
@@ -108,6 +108,8 @@ export function resolveRowSurfaceColor(
   if (surface === "popover") return theme.colors.popover || theme.colors.canvas;
   if (surface === "ground") return theme.colors.ground;
   if (surface === "card") return theme.colors.card;
+  if (surface === "trough") return theme.colors.trough;
+  if (surface === "elevated") return theme.colors.elevated;
   return theme.colors.canvas;
 }
 
@@ -198,11 +200,11 @@ export function resolveChipDotStyle(
 }
 
 export function resolveSwipeTileMetrics(
-  theme: Pick<MobileTheme, "radii">,
+  _theme: Pick<MobileTheme, "radii">,
 ): MobileSwipeTileMetrics {
   return {
     circleSize: 42,
-    borderRadius: theme.radii.pill === 0 ? 0 : 21,
+    borderRadius: 21,
     slotSize: 54,
     trayPaddingHorizontal: 10,
     trayPaddingVertical: 6,

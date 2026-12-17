@@ -1,8 +1,9 @@
-import { asDocumentId, type DocumentId, type Space, type SpaceId } from "@inkade/core";
+import { asDocumentId, type DocumentId, type SavedView, type Space, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useInfiniteInkadeDocuments,
   useInkadeEntityLinks,
+  useInkadeSavedViews,
   useInkadeSpaces,
   useInkadeThreadBindings,
 } from "@inkade/sdk/react";
@@ -21,6 +22,7 @@ import {
   filterAndSortLibraryDocuments,
   parseLibrarySpaceIdParam,
   parseLibraryViewParam,
+  resolveSavedViewAction,
   type LibraryKindFilter,
   type LibrarySortMode,
   type LibraryViewMode,
@@ -129,6 +131,7 @@ export function useLibraryTabState(params: {
 
   const docsEnabled = isConnected && viewMode === "documents";
   const spacesQuery = useInkadeSpaces({ enabled: isConnected });
+  const savedViewsQuery = useInkadeSavedViews({ enabled: isConnected });
   const docsQuery = useInfiniteInkadeDocuments(
     {
       ...(selectedSpaceId ? { spaceId: selectedSpaceId } : {}),
@@ -173,6 +176,29 @@ export function useLibraryTabState(params: {
     void docsQuery.refetch().finally(() => setRefreshing(false));
   }, [docsQuery]);
 
+  const handleApplySavedView = useCallback(
+    (view: SavedView) => {
+      const action = resolveSavedViewAction(view);
+      if (action.kind === "tasks") {
+        router.push(buildMobileTasksTabRoutePath({ projectId: action.projectId }));
+        return;
+      }
+      if (action.kind === "projects") {
+        setSelectedSpaceId(action.spaceId);
+        handleSelectViewMode("projects");
+        return;
+      }
+      setSelectedSpaceId(action.spaceId);
+      setFilterUi((prev) => ({
+        ...prev,
+        kindFilter: action.kindFilter,
+        sortMode: action.sortMode,
+      }));
+      handleSelectViewMode("documents");
+    },
+    [handleSelectViewMode],
+  );
+
   return {
     viewMode,
     handleSelectViewMode,
@@ -190,10 +216,12 @@ export function useLibraryTabState(params: {
     readingProgressMap,
     activeSpaces,
     spaceById,
+    savedViews: savedViewsQuery.data ?? [],
     documents,
     viewSegmentOptions,
     docsQuery,
     handleRefreshDocs,
+    handleApplySavedView,
     ...relations,
   };
 }

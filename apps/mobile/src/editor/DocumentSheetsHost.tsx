@@ -3,6 +3,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { router } from "expo-router";
 import React, { useState } from "react";
 import { ConfirmActionSheet, useSerialSheetTransition } from "../components/native/index.ts";
+import { DocumentAiAdeSheet } from "./DocumentAiAdeSheet.tsx";
 import type { DocumentDetailController } from "./DocumentDetailChromeOverlay.tsx";
 import {
   DocumentSelectionNoteSheet,
@@ -45,6 +46,8 @@ export function DocumentSheetsHost({
   // DOM selection cannot dismiss the note mid-edit.
   const selectionNoteAnchor =
     ctrl.activeSheet?.kind === "selectionNote" ? ctrl.activeSheet.selection : null;
+  const aiAdeSheet =
+    ctrl.activeSheet?.kind === "aiAde" ? ctrl.activeSheet : null;
 
   const closeSheet = (): void => {
     if (deletingComment) return;
@@ -138,6 +141,17 @@ export function DocumentSheetsHost({
         onClose={() => ctrl.setActiveSheet(null)}
       />
 
+      <DocumentAiAdeSheet
+        visible={activeSheet === "aiAde" && aiAdeSheet !== null}
+        initialTab={aiAdeSheet?.initialTab ?? "rewrite"}
+        document={document}
+        displayTitle={ctrl.displayTitle}
+        selection={aiAdeSheet?.selection ?? null}
+        onApplyRewrite={ctrl.handleApplyAiRewrite}
+        onClearSelection={ctrl.handleClearSelection}
+        onClose={() => ctrl.setActiveSheet(null)}
+      />
+
       <DocumentTypographySheet
         visible={activeSheet === "typography"}
         onThemeChange={(nextTheme) => ctrl.canvasRef.current?.syncTheme(nextTheme)}
@@ -165,6 +179,15 @@ export function DocumentSheetsHost({
         onOpenRevisions={() => ctrl.setActiveSheet({ kind: "revisions" })}
         onChangeSpace={(spaceId) => {
           void ctrl.handleChangeSpace(spaceId);
+        }}
+        onExcerptToDaily={() => {
+          void ctrl.handleExcerptToDaily();
+        }}
+        onCreateShareLink={() => {
+          void ctrl.handleCreateShareLink();
+        }}
+        onExportMarkdown={() => {
+          void ctrl.handleExportMarkdown();
         }}
         onCopyMarkdown={() => ctrl.handleCopyText(document.contentMarkdown)}
         onTogglePin={() => {

@@ -24,9 +24,9 @@ export interface CaptureDocCandidate {
   readonly title: string;
 }
 
-const CLIP_SCROLL_PADDING = 56;
-const KEYBOARD_DOCK_PADDING = 88;
-const CLOSED_DOCK_PADDING = 80;
+const CLIP_SCROLL_PADDING = 112;
+const KEYBOARD_DOCK_PADDING = 172;
+const CLOSED_DOCK_PADDING = 124;
 
 /**
  * Resolves the composer scroll padding needed to keep content clear of the floating single-layer

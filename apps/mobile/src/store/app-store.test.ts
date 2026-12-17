@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { asApiTokenId, asSpaceId, asWorkspaceId } from "@inkade/core";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
-import { MOBILE_KV_KEYS } from "../storage/keys.ts";
-import { readKvString, writeKvString } from "../storage/kv.ts";
+import { MOBILE_KV_KEYS, MOBILE_THEME_PREF_KV_KEYS } from "../storage/keys.ts";
+import { readKvString, removeKvKey, writeKvString } from "../storage/kv.ts";
 import { useAppStore } from "./app-store.ts";
 import { loadCachedWhoami, WHOAMI_CACHE_VERSION } from "./whoami-cache.ts";
 
@@ -52,6 +52,8 @@ describe("@inkade/mobile app-store state machine & whoami cache", () => {
       isOnline: true,
       isSyncingQueue: false,
     });
+    removeKvKey(MOBILE_KV_KEYS.readerToolbarPinned);
+    useAppStore.setState({ readerToolbarPinned: false });
   });
 
   test("persists whoami cache on setConnectionReady and clears it on clearConnection/setConnectionUnconfigured", () => {
@@ -137,6 +139,22 @@ describe("@inkade/mobile app-store state machine & whoami cache", () => {
     useAppStore.getState().clearConnection();
     expect(useAppStore.getState().activeWorkspaceId).toBeNull();
     expect(readKvString(MOBILE_KV_KEYS.activeWorkspaceId)).toBeNull();
+  });
+
+  test("persists local-only readerToolbarPinned preference and keeps it out of remote theme sync keys", () => {
+    expect(MOBILE_KV_KEYS.readerToolbarPinned).toBe("inkade:mobile:reader-toolbar-pinned");
+    expect(useAppStore.getState().readerToolbarPinned).toBe(false);
+    expect(readKvString(MOBILE_KV_KEYS.readerToolbarPinned)).toBeNull();
+    const themeKvKeys: readonly string[] = MOBILE_THEME_PREF_KV_KEYS;
+    expect(themeKvKeys).not.toContain(MOBILE_KV_KEYS.readerToolbarPinned);
+
+    useAppStore.getState().setReaderToolbarPinned(true);
+    expect(useAppStore.getState().readerToolbarPinned).toBe(true);
+    expect(readKvString(MOBILE_KV_KEYS.readerToolbarPinned)).toBe("true");
+
+    useAppStore.getState().setReaderToolbarPinned(false);
+    expect(useAppStore.getState().readerToolbarPinned).toBe(false);
+    expect(readKvString(MOBILE_KV_KEYS.readerToolbarPinned)).toBe("false");
   });
 
   test("invokes onDismiss for evicted toast when queue exceeds 3 items and tracks activeModalIds LIFO", () => {

@@ -150,7 +150,16 @@ function AppRuntimeBootstrap(): React.ReactElement {
         <Stack.Screen name="capture" options={{ presentation: "modal", headerShown: false }} />
         <Stack.Screen name="search" options={{ presentation: "modal", headerShown: false }} />
         <Stack.Screen name="tasks" options={{ headerShown: false }} />
+        <Stack.Screen name="threads" options={{ headerShown: false }} />
+        <Stack.Screen name="space/[spaceId]" options={{ headerShown: false }} />
+        <Stack.Screen name="project/[projectId]" options={{ headerShown: false }} />
         <Stack.Screen name="settings" options={{ headerShown: false }} />
+        <Stack.Screen name="settings/appearance" options={{ headerShown: false }} />
+        <Stack.Screen name="settings/reading" options={{ headerShown: false }} />
+        <Stack.Screen name="settings/workspace" options={{ headerShown: false }} />
+        <Stack.Screen name="settings/create-workspace" options={{ headerShown: false }} />
+        <Stack.Screen name="settings/sync" options={{ headerShown: false }} />
+        <Stack.Screen name="settings/conflicts" options={{ headerShown: false }} />
         <Stack.Screen name="connect" options={{ headerShown: false }} />
       </Stack>
       <ToastHost />

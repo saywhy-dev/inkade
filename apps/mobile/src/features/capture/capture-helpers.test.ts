@@ -11,11 +11,11 @@ import {
 
 describe("capture-helpers single-layer toolbar editing operations", () => {
   test("resolves scroll padding for the slimmer single-layer dock across targets and keyboard states", () => {
-    expect(resolveCaptureScrollPaddingBottom("daily", 34, 0)).toBe(114);
-    expect(resolveCaptureScrollPaddingBottom("inbox", 12, 0)).toBe(96);
-    expect(resolveCaptureScrollPaddingBottom("inbox", 34, 300)).toBe(388);
-    expect(resolveCaptureScrollPaddingBottom("clip", 34, 300)).toBe(90);
-    expect(resolveCaptureScrollPaddingBottom("clip", 4, 0)).toBe(72);
+    expect(resolveCaptureScrollPaddingBottom("daily", 34, 0)).toBe(158);
+    expect(resolveCaptureScrollPaddingBottom("inbox", 12, 0)).toBe(140);
+    expect(resolveCaptureScrollPaddingBottom("inbox", 34, 300)).toBe(472);
+    expect(resolveCaptureScrollPaddingBottom("clip", 34, 300)).toBe(146);
+    expect(resolveCaptureScrollPaddingBottom("clip", 4, 0)).toBe(128);
   });
 
   test("inserts blockquote lines cleanly at empty input or after existing prose", () => {

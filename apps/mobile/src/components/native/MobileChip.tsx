@@ -6,6 +6,8 @@ import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import {
   resolveChipColors,
   resolveChipDotStyle,
+  resolveMobilePressScale,
+  resolveMobileTouchTarget,
   type MobileChipTone,
 } from "./native-primitive-helpers.ts";
 
@@ -60,14 +62,13 @@ export function MobileChip({
       style={({ pressed }) => [
         styles.chip,
         {
+          minHeight: resolveMobileTouchTarget(theme),
           backgroundColor: colors.backgroundColor,
           borderColor: colors.borderColor,
           borderWidth: colors.borderColor !== "transparent" ? StyleSheet.hairlineWidth : 0,
           borderRadius: theme.radii.pill,
           opacity: disabled ? 0.45 : 1,
-          transform: [
-            { scale: pressed && interactive && !theme.effectiveReducedMotion ? 0.97 : 1 },
-          ],
+          transform: [{ scale: resolveMobilePressScale(theme, pressed && interactive) }],
         },
       ]}
     >

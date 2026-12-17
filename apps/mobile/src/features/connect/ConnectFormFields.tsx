@@ -4,10 +4,11 @@ import { EyeClosedIcon } from "@solar-icons/react-native/linear/eye-closed";
 import { KeyMinimalisticIcon } from "@solar-icons/react-native/linear/key-minimalistic";
 import { ServerIcon } from "@solar-icons/react-native/linear/server";
 import React, { useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { AUTH_MODE_OPTIONS, type ConnectFormState } from "../../api/useConnectForm.ts";
-import { MobileButton } from "../../components/native/index.ts";
 import {
+  MobileButton,
+  MobileInput,
   MobileSegmentedControl,
   type MobileSegmentedOption,
 } from "../../components/native/index.ts";
@@ -17,26 +18,25 @@ import { ConnectHeroHeader } from "./ConnectHeroHeader.tsx";
 
 export { ConnectHeroHeader };
 
+type ConnectInputRefTarget =
+  React.ComponentProps<typeof MobileInput>["inputRef"] extends React.Ref<infer T> | undefined
+    ? T
+    : never;
+
 function ConnectServerUrlField({
   value,
   authMode,
-  focused,
   onChange,
-  onFocus,
-  onBlur,
   onSubmitNext,
 }: {
   readonly value: string;
   readonly authMode: MobileAuthMode;
-  readonly focused: boolean;
   readonly onChange: (next: string) => void;
-  readonly onFocus: () => void;
-  readonly onBlur: () => void;
   readonly onSubmitNext: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const { rowTitle, bodySecondary, caption } = theme.typography;
+  const { bodySecondary, caption } = theme.typography;
 
   return (
     <View style={styles.field}>
@@ -56,34 +56,17 @@ function ConnectServerUrlField({
           {t("mobile.connect.serverUrlLabel")}
         </Text>
       </View>
-      <TextInput
+      <MobileInput
+        testID="connect-server-url-input"
         value={value}
         onChangeText={onChange}
         placeholder={t("mobile.connect.serverUrlPlaceholder")}
-        placeholderTextColor={theme.colors.mutedForeground}
-        cursorColor={theme.colors.actionTint}
-        selectionColor={theme.colors.actionTintSubtle}
+        accessibilityLabel={t("mobile.connect.serverUrlLabel")}
         autoCapitalize="none"
         autoCorrect={false}
-        autoComplete="off"
-        importantForAutofill="no"
-        textContentType="none"
         keyboardType="url"
         returnKeyType={authMode === "token" ? "next" : "go"}
-        onFocus={onFocus}
-        onBlur={onBlur}
         onSubmitEditing={onSubmitNext}
-        style={[
-          styles.input,
-          { fontSize: rowTitle.fontSize, lineHeight: rowTitle.lineHeight },
-          {
-            color: theme.colors.foreground,
-            backgroundColor: theme.colors.subtleSurface,
-            borderColor: focused ? theme.colors.actionTint : "transparent",
-            borderWidth: focused ? 1.5 : 0,
-            borderRadius: theme.radii.control,
-          },
-        ]}
       />
       <Text
         maxFontSizeMultiplier={caption.maxFontSizeMultiplier}
@@ -104,28 +87,22 @@ function ConnectServerUrlField({
 
 function ConnectTokenField({
   value,
-  focused,
   showToken,
   tokenInputRef,
   onChange,
-  onFocus,
-  onBlur,
   onToggleVisibility,
   onSubmit,
 }: {
   readonly value: string;
-  readonly focused: boolean;
   readonly showToken: boolean;
-  readonly tokenInputRef: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
+  readonly tokenInputRef: React.RefObject<ConnectInputRefTarget | null>;
   readonly onChange: (next: string) => void;
-  readonly onFocus: () => void;
-  readonly onBlur: () => void;
   readonly onToggleVisibility: () => void;
   readonly onSubmit: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const { rowTitle, bodySecondary, caption } = theme.typography;
+  const { bodySecondary, caption } = theme.typography;
 
   return (
     <View style={styles.field}>
@@ -145,55 +122,34 @@ function ConnectTokenField({
           {t("mobile.connect.tokenLabel")}
         </Text>
       </View>
-      <View
-        style={[
-          styles.tokenInputWrap,
-          {
-            backgroundColor: theme.colors.subtleSurface,
-            borderColor: focused ? theme.colors.actionTint : "transparent",
-            borderWidth: focused ? 1.5 : 0,
-            borderRadius: theme.radii.control,
-          },
-        ]}
-      >
-        <TextInput
-          ref={tokenInputRef}
-          value={value}
-          onChangeText={onChange}
-          placeholder={t("mobile.connect.tokenPlaceholder")}
-          placeholderTextColor={theme.colors.mutedForeground}
-          cursorColor={theme.colors.actionTint}
-          selectionColor={theme.colors.actionTintSubtle}
-          autoCapitalize="none"
-          autoCorrect={false}
-          autoComplete="off"
-          importantForAutofill="no"
-          textContentType="none"
-          secureTextEntry={!showToken}
-          returnKeyType="go"
-          onFocus={onFocus}
-          onBlur={onBlur}
-          onSubmitEditing={onSubmit}
-          style={[
-            styles.tokenInput,
-            { fontSize: rowTitle.fontSize, lineHeight: rowTitle.lineHeight },
-            { color: theme.colors.foreground },
-          ]}
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t("mobile.connect.toggleTokenVisibilityAria")}
-          accessibilityState={{ checked: showToken }}
-          onPress={onToggleVisibility}
-          style={styles.tokenToggleBtn}
-        >
-          {showToken ? (
-            <EyeClosedIcon size={20} color={theme.colors.statusIconForeground} />
-          ) : (
-            <EyeIcon size={20} color={theme.colors.statusIconForeground} />
-          )}
-        </Pressable>
-      </View>
+      <MobileInput
+        testID="connect-token-input"
+        inputRef={tokenInputRef}
+        value={value}
+        onChangeText={onChange}
+        placeholder={t("mobile.connect.tokenPlaceholder")}
+        accessibilityLabel={t("mobile.connect.tokenLabel")}
+        autoCapitalize="none"
+        autoCorrect={false}
+        secureTextEntry={!showToken}
+        returnKeyType="go"
+        onSubmitEditing={onSubmit}
+        trailing={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("mobile.connect.toggleTokenVisibilityAria")}
+            accessibilityState={{ checked: showToken }}
+            onPress={onToggleVisibility}
+            style={styles.tokenToggleBtn}
+          >
+            {showToken ? (
+              <EyeClosedIcon size={20} color={theme.colors.statusIconForeground} />
+            ) : (
+              <EyeIcon size={20} color={theme.colors.statusIconForeground} />
+            )}
+          </Pressable>
+        }
+      />
       <Text
         maxFontSizeMultiplier={caption.maxFontSizeMultiplier}
         style={[
@@ -230,9 +186,8 @@ export function ConnectFormFields({
 }: ConnectFormFieldsProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const [focusedField, setFocusedField] = useState<"serverUrl" | "token" | null>(null);
   const [showToken, setShowToken] = useState(false);
-  const tokenInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
+  const tokenInputRef = useRef<ConnectInputRefTarget | null>(null);
 
   const authModeOptions = useMemo<readonly MobileSegmentedOption<MobileAuthMode>[]>(
     () =>
@@ -259,10 +214,7 @@ export function ConnectFormFields({
       <ConnectServerUrlField
         value={form.serverUrl}
         authMode={form.authMode}
-        focused={focusedField === "serverUrl"}
         onChange={(next) => onSetField("serverUrl", next)}
-        onFocus={() => setFocusedField("serverUrl")}
-        onBlur={() => setFocusedField((prev) => (prev === "serverUrl" ? null : prev))}
         onSubmitNext={() => {
           if (form.authMode === "token") tokenInputRef.current?.focus();
           else onSubmit();
@@ -329,12 +281,9 @@ export function ConnectFormFields({
       {form.authMode === "token" ? (
         <ConnectTokenField
           value={form.token}
-          focused={focusedField === "token"}
           showToken={showToken}
           tokenInputRef={tokenInputRef}
           onChange={(next) => onSetField("token", next)}
-          onFocus={() => setFocusedField("token")}
-          onBlur={() => setFocusedField((prev) => (prev === "token" ? null : prev))}
           onToggleVisibility={() => setShowToken((prev) => !prev)}
           onSubmit={onSubmit}
         />
@@ -402,26 +351,9 @@ const styles = StyleSheet.create({
   field: { gap: 8 },
   labelRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   label: { fontSize: 14.5, lineHeight: 20, fontWeight: "600" },
-  input: {
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 16,
-    lineHeight: 22,
-    minHeight: 48,
-  },
-  tokenInputWrap: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderRadius: 10,
-    minHeight: 48,
-    paddingLeft: 14,
-    paddingRight: 2,
-  },
-  tokenInput: { flex: 1, paddingVertical: 12, fontSize: 16, lineHeight: 22 },
   tokenToggleBtn: {
-    minWidth: 48,
-    minHeight: 48,
+    minWidth: 44,
+    minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 8,

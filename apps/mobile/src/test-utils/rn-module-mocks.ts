@@ -8,6 +8,11 @@ import {
   type InkadeOfflineShellNativeModule,
 } from "../../modules/inkade-offline-shell/index.ts";
 import {
+  resetInkadeMediaModuleCache,
+  type InkadeMediaNativeModule,
+} from "../../modules/inkade-media/index.ts";
+import { resetCaptureMediaAdapterCache } from "../capture/native-media-adapter.ts";
+import {
   resetMobileSqliteHandleRegistryForTesting,
   type ExpoSqliteBindValue,
   type ExpoSqliteDatabaseLike,
@@ -85,6 +90,7 @@ export interface OfflineShellMockState {
 }
 
 const routerCalls: RouterCall[] = [];
+const hapticEvents: string[] = [];
 const appStateListeners = new Set<(state: string) => void>();
 let currentAppState = "active";
 let currentRouteParams: Record<string, string | string[] | undefined> = {};
@@ -95,6 +101,7 @@ const sqliteMemoryDbs = new Map<string, MemorySqliteEntry>();
 const existingMockDbFiles = new Set<string>();
 let activeSqliteMockHooks: ExpoSqliteMockHooks | null = null;
 let activeOfflineShellHooks: OfflineShellNativeMockHooks | null = null;
+let activeMediaNativeModule: InkadeMediaNativeModule | null = null;
 const offlineShellMockState: OfflineShellMockState = {
   sqliteDbPath: null,
   configuredConfigs: [],
@@ -106,6 +113,10 @@ let staticMocksInstalled = false;
 
 export function getRouterCalls(): readonly RouterCall[] {
   return routerCalls;
+}
+
+export function getRecordedHapticEvents(): readonly string[] {
+  return hapticEvents;
 }
 
 export function getMockSecureStoreValue(key: string): string | null {
@@ -141,6 +152,15 @@ export function resetMockOfflineShellState(): void {
   offlineShellMockState.releaseCalls = 0;
   offlineShellMockState.webViewClearedCount = 0;
   activeOfflineShellHooks = null;
+  activeMediaNativeModule = null;
+  resetInkadeMediaModuleCache();
+  resetCaptureMediaAdapterCache();
+}
+
+export function setInkadeMediaNativeMockModule(moduleImpl: InkadeMediaNativeModule | null): void {
+  activeMediaNativeModule = moduleImpl;
+  resetInkadeMediaModuleCache();
+  resetCaptureMediaAdapterCache();
 }
 
 export function setMockRouteParams(
@@ -170,6 +190,7 @@ export function emitMockAppStateChange(nextState: "active" | "background" | "ina
 
 export function resetRnMocks(): void {
   routerCalls.length = 0;
+  hapticEvents.length = 0;
   appStateListeners.clear();
   currentAppState = "active";
   currentRouteParams = {};
@@ -323,10 +344,8 @@ export function installExpoSqliteMock(hooks?: ExpoSqliteMockHooks): void {
   }));
 }
 
-export function installOfflineShellNativeMock(hooks?: OfflineShellNativeMockHooks): void {
-  activeOfflineShellHooks = hooks ?? null;
-  resetOfflineShellNativeModuleCache();
-  const mockNativeModule: InkadeOfflineShellNativeModule = {
+function buildMockOfflineShellModule(hooks?: OfflineShellNativeMockHooks): InkadeOfflineShellNativeModule {
+  return {
     hasBundledWebDist: () => Promise.resolve(true),
     configure: async (config) => {
       offlineShellMockState.configuredConfigs.push(config);
@@ -358,11 +377,23 @@ export function installOfflineShellNativeMock(hooks?: OfflineShellNativeMockHook
       ? { performHttpRequest: hooks.performHttpRequest }
       : {}),
   };
+}
+
+function installExpoModuleBridge(offlineShellModule: InkadeOfflineShellNativeModule | null): void {
   void mock.module("expo", () => ({
     Platform: MockPlatform,
-    requireOptionalNativeModule: <T,>(name: string): T | null =>
-      name === "InkadeOfflineShellModule" ? (mockNativeModule as T) : null,
+    requireOptionalNativeModule: <T,>(name: string): T | null => {
+      if (name === "InkadeOfflineShellModule") return offlineShellModule as T | null;
+      if (name === "InkadeMediaModule") return activeMediaNativeModule as T | null;
+      return null;
+    },
   }));
+}
+
+export function installOfflineShellNativeMock(hooks?: OfflineShellNativeMockHooks): void {
+  activeOfflineShellHooks = hooks ?? null;
+  resetOfflineShellNativeModuleCache();
+  installExpoModuleBridge(buildMockOfflineShellModule(hooks));
 }
 
 function buildReactNativeMock(): Record<string, unknown> {
@@ -440,7 +471,6 @@ interface FallbackThemeContextValue {
   clearPendingPreferencesPatch: () => void;
   setSurfacePreference: (next: ThemePrefsState["surface"]) => void;
   setAccentPreset: (next: ThemePrefsState["accent"]) => void;
-  setUiSkinId: (next: ThemePrefsState["uiSkinId"]) => void;
   setPaperMode: (next: ThemePrefsState["paper"]) => void;
   setReaderFont: (next: ThemePrefsState["readerFont"]) => void;
   setFontSize: (next: ThemePrefsState["fontSize"]) => void;
@@ -463,7 +493,6 @@ function FallbackMobileThemeProvider({
         preference: prefs.surface,
         systemScheme: "light",
         accentPreset: prefs.accent,
-        uiSkinId: prefs.uiSkinId,
         paperMode: prefs.paper,
         readerFont: prefs.readerFont,
         fontSize: prefs.fontSize,
@@ -492,7 +521,6 @@ function FallbackMobileThemeProvider({
       clearPendingPreferencesPatch: () => undefined,
       setSurfacePreference: updateField("surface"),
       setAccentPreset: updateField("accent"),
-      setUiSkinId: updateField("uiSkinId"),
       setPaperMode: updateField("paper"),
       setReaderFont: updateField("readerFont"),
       setFontSize: updateField("fontSize"),
@@ -534,9 +562,17 @@ function installExpoCoreMocks(): void {
       React.useSyncExternalStore(subscribeMockScreenFocused, getMockScreenFocused, getMockScreenFocused),
     Redirect: ({ href }: { readonly href: string }) =>
       React.createElement("div", { "data-testid": "expo-router-redirect", "data-href": href }),
-    Stack: Object.assign(({ children }: { readonly children?: React.ReactNode }) => children ?? null, {
-      Screen: () => null,
-    }),
+    Stack: Object.assign(
+      ({ children }: { readonly children?: React.ReactNode }) =>
+        React.createElement("div", { "data-testid": "expo-router-stack" }, children),
+      {
+        Screen: ({ name }: { readonly name?: string }) =>
+          React.createElement("div", {
+            "data-testid": `expo-router-stack-screen-${name ?? ""}`,
+            "data-name": name ?? "",
+          }),
+      },
+    ),
   }));
   void mock.module("expo-router/js-tabs", () => ({
     Tabs: Object.assign(({ children }: { readonly children?: React.ReactNode }) => children ?? null, {
@@ -546,9 +582,22 @@ function installExpoCoreMocks(): void {
   void mock.module("expo-haptics", () => ({
     ImpactFeedbackStyle: { Light: "light", Medium: "medium", Heavy: "heavy" },
     NotificationFeedbackType: { Success: "success", Warning: "warning", Error: "error" },
-    impactAsync: () => Promise.resolve(),
-    notificationAsync: () => Promise.resolve(),
-    selectionAsync: () => Promise.resolve(),
+    performAndroidHapticsAsync: (kind: string) => {
+      hapticEvents.push(`android:${kind}`);
+      return Promise.resolve();
+    },
+    impactAsync: () => {
+      hapticEvents.push("impact");
+      return Promise.resolve();
+    },
+    notificationAsync: () => {
+      hapticEvents.push("notification");
+      return Promise.resolve();
+    },
+    selectionAsync: () => {
+      hapticEvents.push("selection");
+      return Promise.resolve();
+    },
   }));
   void mock.module("expo-clipboard", () => ({
     getStringAsync: () => Promise.resolve(clipboardText),
@@ -561,6 +610,7 @@ function installExpoCoreMocks(): void {
     getNetworkStateAsync: () => Promise.resolve({ isConnected: true, isInternetReachable: true }),
     useNetworkState: () => ({ isConnected: true, isInternetReachable: true }),
   }));
+  installExpoModuleBridge(null);
   installExpoSecureStoreMock();
   installExpoSqliteMock();
 }

@@ -15,10 +15,11 @@ import { LinkIcon } from "@solar-icons/react-native/linear/link";
 import { StarsMinimalisticIcon } from "@solar-icons/react-native/linear/stars-minimalistic";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
 import React from "react";
-import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
   MobileEmptyState,
   MobileRow,
+  MobileSwitch,
   NativeInlineMarkdown,
   NativeRichText,
 } from "../components/native/index.ts";
@@ -166,7 +167,7 @@ export function TocTabView({
   }
 
   return (
-    <View style={styles.edgeToEdge}>
+    <View style={styles.rowsGroup}>
       {headings.map((heading, idx) => {
         const clampedLevel = Math.max(1, Math.min(heading.level, 4));
         const indent = (clampedLevel - 1) * 16;
@@ -275,7 +276,7 @@ export function BacklinksTabView({
   }
 
   return (
-    <View style={styles.edgeToEdge}>
+    <View style={styles.rowsGroup}>
       {backlinks.map((link, idx) => {
         const sourceTitle =
           docTitleById.get(link.srcId) ??
@@ -355,23 +356,18 @@ export function RelatedDocsTabView({
         >
           {t("mobile.doc.hideSameTag")}
         </Text>
-        <Switch
+        <MobileSwitch
           testID="doc-related-hide-same-tag-switch"
           value={hideSameTag}
-          onValueChange={(next) => {
-            void triggerSelectionHaptic(hapticsEnabled);
-            onChangeHideSameTag(next);
-          }}
+          onValueChange={onChangeHideSameTag}
           accessibilityLabel={t("mobile.doc.hideSameTag")}
-          thumbColor="#ffffff"
-          trackColor={{ false: theme.colors.hairline, true: theme.colors.actionTint }}
         />
       </View>
 
       {filteredRelated.length === 0 ? (
         <MobileEmptyState compact title={t("inspector.relatedDocsEmpty")} />
       ) : (
-        <View style={styles.edgeToEdge}>
+        <View style={styles.rowsGroup}>
           {filteredRelated.map((item, idx) => {
             const percent = Math.round(Math.max(0, Math.min(1, item.similarity)) * 100);
             const resolvedTitle = item.title || t("common.untitled");
@@ -426,7 +422,7 @@ export function RelatedDocsTabView({
 }
 
 const styles = StyleSheet.create({
-  edgeToEdge: { marginHorizontal: -16 },
+  rowsGroup: { gap: 2 },
   relatedTabBody: { gap: 12 },
   hideSameTagRow: {
     minHeight: 48,

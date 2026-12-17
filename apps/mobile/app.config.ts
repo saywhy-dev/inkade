@@ -17,6 +17,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       ITSAppUsesNonExemptEncryption: false,
       NSLocalNetworkUsageDescription:
         "Inkade connects to your self-hosted Inkade server on your local network.",
+      NSPhotoLibraryUsageDescription:
+        "Inkade accesses your photo library so you can attach images to notes.",
+      NSMicrophoneUsageDescription:
+        "Inkade accesses your microphone to record voice notes for transcription.",
       NSAppTransportSecurity: {
         NSAllowsLocalNetworking: true,
       },

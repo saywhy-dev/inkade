@@ -152,6 +152,9 @@ export default [
       "inkade-arch/no-raw-icon-button-or-dashed-empty": "error",
       "inkade-arch/no-adhoc-keydown-overlay-guard": "error",
       "inkade-arch/no-raw-mobile-palette-tokens": "error",
+      "inkade-arch/no-raw-mobile-primitives": "error",
+      "inkade-arch/no-mobile-negative-row-margin": "error",
+      "inkade-arch/no-mobile-hardcoded-hex": "error",
       "boundaries/dependencies": [
         "error",
         {

@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import type { MobileTheme } from "../../theme/tokens.ts";
 import {
+  resolveMobilePressScale,
   resolveRowReadingProgressTrackInsets,
   resolveRowUnreadDotLayout,
   resolveSwipeCircleColors,
@@ -65,7 +66,6 @@ export function renderMobileRowSwipeActions(
   closeHandle: SwipeableCloseHandle,
 ): React.ReactElement {
   const metrics = resolveSwipeTileMetrics(theme);
-  const pressScale = theme.effectiveReducedMotion ? 1 : 0.92;
   return (
     <View
       style={[
@@ -103,7 +103,7 @@ export function renderMobileRowSwipeActions(
                     borderRadius: metrics.borderRadius,
                     backgroundColor: colors.bg,
                     opacity: pressed ? 0.78 : 1,
-                    transform: [{ scale: pressed ? pressScale : 1 }],
+                    transform: [{ scale: resolveMobilePressScale(theme, pressed) }],
                   },
                 ]}
               >
@@ -176,17 +176,27 @@ export function MobileRowDecorations({
   unreadDot,
   renderDivider,
   progressBar,
+  horizontalInset,
+  dividerLeft,
+  dividerRight,
   theme,
   testID,
 }: {
   readonly unreadDot: boolean;
   readonly renderDivider: boolean;
   readonly progressBar: RowReadingProgressBarSpec | null;
+  readonly horizontalInset?: number | undefined;
+  readonly dividerLeft?: number | undefined;
+  readonly dividerRight?: number | undefined;
   readonly theme: MobileTheme;
   readonly testID?: string | undefined;
 }): React.ReactElement {
   const unreadDotLayout = resolveRowUnreadDotLayout();
-  const progressTrackInsets = resolveRowReadingProgressTrackInsets(theme.spacing.screenX);
+  const progressTrackInsets = resolveRowReadingProgressTrackInsets(
+    horizontalInset ?? theme.spacing.screenX,
+  );
+  const resolvedDividerLeft = dividerLeft ?? theme.spacing.screenX;
+  const resolvedDividerRight = dividerRight ?? theme.spacing.screenX;
 
   return (
     <>
@@ -210,10 +220,12 @@ export function MobileRowDecorations({
 
       {renderDivider ? (
         <View
+          testID={testID ? `${testID}-divider` : undefined}
           style={[
             styles.divider,
             {
-              marginHorizontal: theme.spacing.screenX,
+              left: resolvedDividerLeft,
+              right: resolvedDividerRight,
               backgroundColor: theme.colors.hairline,
               opacity: theme.isDark ? 0.85 : 0.72,
             },
@@ -267,7 +279,7 @@ const styles = StyleSheet.create({
   microIndicatorsRow: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 },
   microIndicatorItem: { alignItems: "center", justifyContent: "center" },
   unreadDot: { position: "absolute" },
-  divider: { height: StyleSheet.hairlineWidth },
+  divider: { position: "absolute", bottom: 0, height: StyleSheet.hairlineWidth },
   readingProgressTrack: { position: "absolute", bottom: 0, height: 2, borderRadius: 1, overflow: "hidden" },
   readingProgressFill: { height: 2, borderRadius: 1 },
   swipeTray: { flexDirection: "row", alignItems: "center", justifyContent: "center" },

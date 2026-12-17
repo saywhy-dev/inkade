@@ -4,6 +4,7 @@ import { AltArrowDownIcon } from "@solar-icons/react-native/linear/alt-arrow-dow
 import { AltArrowLeftIcon } from "@solar-icons/react-native/linear/alt-arrow-left";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
+import { MenuDotsIcon } from "@solar-icons/react-native/linear/menu-dots";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -31,7 +32,7 @@ export {
 } from "./DocumentReaderFloatingBar.tsx";
 
 export interface DocumentReadHeaderProps {
-  readonly title: string;
+  readonly title?: string | undefined;
   readonly syncStatus?: MobileHeaderSyncStatus | undefined;
   readonly syncLabel?: string | undefined;
   readonly findOpen?: boolean | undefined;
@@ -41,6 +42,7 @@ export interface DocumentReadHeaderProps {
   readonly onPressTaskRing: () => void;
   readonly onOpenFind: () => void;
   readonly onEnterEdit: () => void;
+  readonly onOpenMore?: (() => void) | undefined;
 }
 
 function resolveReadSyncDotColor(
@@ -68,6 +70,7 @@ function ReadHeaderActionCapsule({
   pressedTint,
   onOpenFind,
   onEnterEdit,
+  onOpenMore,
 }: {
   readonly findOpen: boolean;
   readonly iconPressScale: number;
@@ -75,6 +78,7 @@ function ReadHeaderActionCapsule({
   readonly pressedTint: string;
   readonly onOpenFind: () => void;
   readonly onEnterEdit: () => void;
+  readonly onOpenMore?: (() => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
@@ -117,7 +121,7 @@ function ReadHeaderActionCapsule({
         testID="doc-header-edit-btn"
         accessibilityRole="button"
         accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.common.edit)}
-        hitSlop={{ top: 4, bottom: 4, left: 2, right: 4 }}
+        hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
         onPress={() => {
           void triggerSelectionHaptic(hapticsEnabled);
           onEnterEdit();
@@ -137,17 +141,38 @@ function ReadHeaderActionCapsule({
           {t(MOBILE_NATIVE_I18N_KEYS.common.edit)}
         </Text>
       </Pressable>
+
+      {onOpenMore ? (
+        <>
+          <View
+            pointerEvents="none"
+            style={[styles.capsuleDivider, { backgroundColor: theme.colors.surfaceRim }]}
+          />
+          <Pressable
+            testID="doc-header-more-capsule-btn"
+            accessibilityRole="button"
+            accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.common.moreActions)}
+            hitSlop={{ top: 4, bottom: 4, left: 2, right: 4 }}
+            onPress={() => {
+              void triggerSelectionHaptic(hapticsEnabled);
+              onOpenMore();
+            }}
+            style={({ pressed }) => [
+              styles.readCapsuleIconBtn,
+              pressed
+                ? { backgroundColor: pressedTint, transform: [{ scale: iconPressScale }] }
+                : undefined,
+            ]}
+          >
+            <MenuDotsIcon size={18} color={theme.colors.statusIconForeground} />
+          </Pressable>
+        </>
+      ) : null}
     </NativeGlassSurface>
   );
 }
 
-/**
- * Bear 2 × Linear Read Mode header with floating native glass capsules:
- * circular `<` back well, quiet-when-healthy title block, optional task progress ring,
- * and merged dual `[Find | Edit]` glass capsule with crisp vertical hairline divider.
- */
 export function DocumentReadHeader({
-  title,
   syncStatus,
   syncLabel,
   findOpen = false,
@@ -157,6 +182,7 @@ export function DocumentReadHeader({
   onPressTaskRing,
   onOpenFind,
   onEnterEdit,
+  onOpenMore,
 }: DocumentReadHeaderProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
@@ -202,14 +228,7 @@ export function DocumentReadHeader({
           </NativeGlassSurface>
         </Pressable>
 
-        <View style={styles.readTitleBlock}>
-          <Text
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.3}
-            style={[styles.readTitle, { color: theme.colors.foreground }]}
-          >
-            {title}
-          </Text>
+        <View style={styles.readSyncSlot}>
           {visibleSyncStatus && syncLabel ? (
             <View style={styles.readSyncRow}>
               <View
@@ -242,6 +261,7 @@ export function DocumentReadHeader({
             pressedTint={pressedTint}
             onOpenFind={onOpenFind}
             onEnterEdit={onEnterEdit}
+            onOpenMore={onOpenMore}
           />
         </NativeGlassGroup>
       </View>
@@ -337,6 +357,7 @@ export function DocumentQuickViewCard({
 }
 
 export interface DocumentMetadataStripProps {
+  readonly title?: string | undefined;
   readonly space: Space | null;
   readonly kind: DocumentKind;
   readonly tagCount: number;
@@ -365,6 +386,7 @@ function resolveMetadataKindLabelKey(
  * path into the unified document info sheet's `stats` tab.
  */
 export function DocumentMetadataStrip({
+  title,
   space,
   kind,
   tagCount,
@@ -378,6 +400,7 @@ export function DocumentMetadataStrip({
     tagCount > 0
       ? t(MOBILE_NATIVE_I18N_KEYS.doc.metaStripTagsCount, { count: tagCount })
       : t(resolveMetadataKindLabelKey(kind));
+  const cleanTitle = title?.trim();
 
   return (
     <View
@@ -387,6 +410,20 @@ export function DocumentMetadataStrip({
         { backgroundColor: surfaceBg, borderBottomColor: theme.colors.hairline },
       ]}
     >
+      {cleanTitle ? (
+        <Text
+          testID="doc-body-title-h1"
+          accessibilityRole="header"
+          numberOfLines={3}
+          maxFontSizeMultiplier={1.35}
+          style={[
+            styles.bodyTitleH1,
+            { paddingHorizontal: theme.spacing.screenX, color: theme.colors.foreground },
+          ]}
+        >
+          {cleanTitle}
+        </Text>
+      ) : null}
       <Pressable
         testID="doc-meta-pill"
         accessibilityRole="button"
@@ -450,9 +487,16 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   readBackCapsule: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
-  readTitleBlock: { flex: 1, minWidth: 0, gap: 2 },
-  readTitle: { fontSize: 17, lineHeight: 22, fontWeight: "600", letterSpacing: -0.15 },
+  readSyncSlot: { flex: 1, minWidth: 0, justifyContent: "center" },
   readSyncRow: { flexDirection: "row", alignItems: "center", gap: 5 },
+  bodyTitleH1: {
+    fontSize: 25,
+    lineHeight: 32,
+    fontWeight: "700",
+    letterSpacing: -0.4,
+    paddingTop: 4,
+    paddingBottom: 4,
+  },
   readSyncDot: { width: 7, height: 7, borderRadius: 3.5 },
   readSyncText: { fontSize: 13, lineHeight: 18, flexShrink: 1 },
   readActionsGroup: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 },

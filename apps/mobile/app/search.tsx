@@ -2,8 +2,9 @@ import type { Space, SpaceId } from "@inkade/core";
 import { useInkadeDocuments, useInkadeSpaces } from "@inkade/sdk/react";
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Platform, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { MobileScreen } from "../src/components/native/index.ts";
 import {
   clearRecentSearches,
   loadRecentSearches,
@@ -13,7 +14,7 @@ import {
   parseSearchQueryParam,
   type SearchKindFilter,
 } from "../src/features/search/search-helpers.ts";
-import { SearchBarHeader } from "../src/features/search/SearchBarHeader.tsx";
+import { SearchBarHeader, type SearchInputRefProp } from "../src/features/search/SearchBarHeader.tsx";
 import { SearchResultsBody } from "../src/features/search/SearchResultsBody.tsx";
 import { useMobileUnifiedSearch } from "../src/features/search/useMobileUnifiedSearch.ts";
 import { triggerSelectionHaptic } from "../src/lib/haptics.ts";
@@ -40,7 +41,8 @@ export default function MobileSearchScreen(): React.ReactElement {
   const [recentSearches, setRecentSearches] = useState<readonly string[]>(() =>
     loadRecentSearches(),
   );
-  const inputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
+  type SearchInputHandle = NonNullable<SearchInputRefProp> extends React.Ref<infer T> ? T : never;
+  const inputRef = useRef<SearchInputHandle | null>(null);
 
   useEffect(() => {
     const nextParamQuery = parseSearchQueryParam(params.q);
@@ -108,51 +110,52 @@ export default function MobileSearchScreen(): React.ReactElement {
   if (connectionGate) return connectionGate;
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={[
-        styles.container,
-        {
-          backgroundColor: theme.colors.canvas,
-          paddingTop: Math.max(insets.top + 6, 12),
-          paddingBottom: keyboardInset,
-        },
-      ]}
-    >
-      <SearchBarHeader
-        query={query}
-        onChangeQuery={setQuery}
-        onClear={handleClear}
-        onClose={handleClose}
-        onSubmit={handleSubmit}
-        inputRef={inputRef}
-      />
-
-      <SearchResultsBody
-        trimmedQuery={trimmedQuery}
-        kindFilter={kindFilter}
-        onChangeKindFilter={setKindFilter}
-        results={results}
-        spaceById={spaceById}
-        isOnline={isOnline}
-        isSearching={isSearching}
-        hasSyncedDocs={hasSyncedDocs}
-        errorMessage={errorMessage}
-        hapticsEnabled={hapticsEnabled}
-        recentSearches={recentSearches}
-        recentDocuments={recentDocuments}
-        onSelectRecentQuery={handleSelectRecentQuery}
-        onClearRecentSearches={handleClearRecentSearches}
-        onRecordQuery={handleRecordQuery}
-      />
-
-      {keyboardInset === 0 && insets.bottom > 0 ? (
-        <View
-          testID="search-bottom-safe-shield"
-          style={{ height: insets.bottom, backgroundColor: theme.colors.canvas }}
+    <MobileScreen surface="canvas" testID="search-screen">
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        style={[
+          styles.container,
+          {
+            paddingTop: Math.max(insets.top + 6, 12),
+            paddingBottom: keyboardInset,
+          },
+        ]}
+      >
+        <SearchBarHeader
+          query={query}
+          onChangeQuery={setQuery}
+          onClear={handleClear}
+          onClose={handleClose}
+          onSubmit={handleSubmit}
+          inputRef={inputRef}
         />
-      ) : null}
-    </KeyboardAvoidingView>
+
+        <SearchResultsBody
+          trimmedQuery={trimmedQuery}
+          kindFilter={kindFilter}
+          onChangeKindFilter={setKindFilter}
+          results={results}
+          spaceById={spaceById}
+          isOnline={isOnline}
+          isSearching={isSearching}
+          hasSyncedDocs={hasSyncedDocs}
+          errorMessage={errorMessage}
+          hapticsEnabled={hapticsEnabled}
+          recentSearches={recentSearches}
+          recentDocuments={recentDocuments}
+          onSelectRecentQuery={handleSelectRecentQuery}
+          onClearRecentSearches={handleClearRecentSearches}
+          onRecordQuery={handleRecordQuery}
+        />
+
+        {keyboardInset === 0 && insets.bottom > 0 ? (
+          <View
+            testID="search-bottom-safe-shield"
+            style={{ height: insets.bottom, backgroundColor: theme.colors.canvas }}
+          />
+        ) : null}
+      </KeyboardAvoidingView>
+    </MobileScreen>
   );
 }
 

@@ -6,6 +6,7 @@ import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { MobileBadge } from "./MobileBadge.tsx";
+import { resolveMobilePressScale, resolveMobileTouchTarget } from "./native-primitive-helpers.ts";
 
 export interface MobileSectionHeaderProps {
   readonly title: string;
@@ -74,8 +75,8 @@ export function MobileSectionHeader({
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const titleColor = tone === "eyebrow" ? theme.colors.mutedForeground : theme.colors.foreground;
-  const wellRadius = theme.radii.pill === 0 ? 0 : 8;
-  const pressScale = theme.effectiveReducedMotion ? 1 : 0.98;
+  const wellRadius = 8;
+  const minTouch = resolveMobileTouchTarget(theme);
 
   const leftContent = (
     <View style={styles.leftGroup}>
@@ -114,7 +115,9 @@ export function MobileSectionHeader({
           }}
           style={({ pressed }) => [
             styles.toggleWrap,
-            pressed ? { opacity: 0.78, transform: [{ scale: pressScale }] } : undefined,
+            pressed
+              ? { opacity: 0.78, transform: [{ scale: resolveMobilePressScale(theme, true) }] }
+              : undefined,
           ]}
         >
           {leftContent}
@@ -135,6 +138,10 @@ export function MobileSectionHeader({
           }}
           style={({ pressed }) => [
             styles.actionBtn,
+            {
+              minHeight: minTouch,
+              transform: [{ scale: resolveMobilePressScale(theme, pressed) }],
+            },
             pressed ? { opacity: 0.72 } : undefined,
           ]}
         >

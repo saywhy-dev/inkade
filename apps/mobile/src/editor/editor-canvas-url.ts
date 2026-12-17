@@ -8,6 +8,8 @@ import {
   type MobileCanvasTocHeading,
   type MobileCanvasTrigger,
   type MobileHostToCanvasMessage,
+  type MobilePdfStudyView,
+  type MobileScrollAnchor,
   type MobileSelectionIntent,
   type ParsedOutlineBatchOperation,
 } from "@inkade/core";
@@ -37,6 +39,28 @@ export interface MobileCanvasHostEventHandlers {
     | ((payload: { readonly direction: "up" | "down"; readonly scrollY: number }) => void)
     | undefined;
   readonly onScrollProgress?: ((progress: number) => void) | undefined;
+  readonly onScrollAnchorUpdated?:
+    | ((payload: {
+        readonly documentId: string;
+        readonly mode: "read" | "edit";
+        readonly anchor: MobileScrollAnchor;
+      }) => void)
+    | undefined;
+  readonly onRewriteApplied?:
+    | ((payload: {
+        readonly documentId: string;
+        readonly requestId?: string | undefined;
+        readonly applied: boolean;
+        readonly markdown?: string | undefined;
+        readonly error?: string | undefined;
+      }) => void)
+    | undefined;
+  readonly onPdfStudyToggled?:
+    | ((payload: {
+        readonly activeView: MobilePdfStudyView;
+        readonly page?: number | undefined;
+      }) => void)
+    | undefined;
   readonly onDirtyState?:
     | ((payload: { readonly documentId: string; readonly dirty: boolean }) => void)
     | undefined;
@@ -58,6 +82,8 @@ export interface MobileCanvasHostEventHandlers {
         readonly documentId: string;
         readonly quote: string;
         readonly intent?: MobileSelectionIntent | undefined;
+        readonly prefixContext?: string | undefined;
+        readonly suffixContext?: string | undefined;
       }) => void)
     | undefined;
   readonly onReadSelectionChange?:
@@ -164,7 +190,6 @@ export function buildMobileEditorUrl(
   params.set("size", theme.fontSize);
   if (theme.typeset) params.set("typeset", theme.typeset);
   if (theme.motionProfile) params.set("motion", theme.motionProfile);
-  if (theme.uiSkinId) params.set("skin", theme.uiSkinId);
   if (typeof theme.fontScale === "number" && Number.isFinite(theme.fontScale)) {
     params.set("scale", String(clampCanvasFontScale(theme.fontScale)));
   }
@@ -219,7 +244,6 @@ export function buildThemePayloadFromMobileTheme(
   return {
     surface: theme.surface,
     accent: theme.accentPreset,
-    uiSkinId: theme.uiSkinId,
     paperMode: theme.paperMode,
     readerFont: theme.readerFont,
     fontSize: theme.fontSize,
@@ -227,6 +251,19 @@ export function buildThemePayloadFromMobileTheme(
     motionProfile: theme.motionProfile,
     fontScale: clampCanvasFontScale(options?.fontScale),
   };
+}
+
+function forwardDispatchSelection(
+  message: Extract<MobileCanvasToHostMessage, { readonly kind: "dispatch_selection" }>,
+  handlers: MobileCanvasHostEventHandlers,
+): void {
+  handlers.onDispatchSelection?.({
+    documentId: message.documentId,
+    quote: message.quote,
+    ...(message.intent ? { intent: message.intent } : {}),
+    ...(message.prefixContext ? { prefixContext: message.prefixContext } : {}),
+    ...(message.suffixContext ? { suffixContext: message.suffixContext } : {}),
+  });
 }
 
 /**
@@ -274,6 +311,28 @@ export function dispatchMobileCanvasToHostMessage(
     case "scroll_progress":
       handlers.onScrollProgress?.(message.progress);
       break;
+    case "scroll_anchor_updated":
+      handlers.onScrollAnchorUpdated?.({
+        documentId: message.documentId,
+        mode: message.mode,
+        anchor: message.anchor,
+      });
+      break;
+    case "rewrite_applied":
+      handlers.onRewriteApplied?.({
+        documentId: message.documentId,
+        ...(message.requestId ? { requestId: message.requestId } : {}),
+        applied: message.applied,
+        ...(message.markdown !== undefined ? { markdown: message.markdown } : {}),
+        ...(message.error ? { error: message.error } : {}),
+      });
+      break;
+    case "pdf_study_toggled":
+      handlers.onPdfStudyToggled?.({
+        activeView: message.activeView,
+        ...(message.page !== undefined ? { page: message.page } : {}),
+      });
+      break;
     case "dirty_state":
       handlers.onDirtyState?.({ documentId: message.documentId, dirty: message.dirty });
       break;
@@ -290,11 +349,7 @@ export function dispatchMobileCanvasToHostMessage(
       });
       break;
     case "dispatch_selection":
-      handlers.onDispatchSelection?.({
-        documentId: message.documentId,
-        quote: message.quote,
-        ...(message.intent ? { intent: message.intent } : {}),
-      });
+      forwardDispatchSelection(message, handlers);
       break;
     case "read_selection_change":
       handlers.onReadSelectionChange?.(message);

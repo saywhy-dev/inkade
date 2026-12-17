@@ -269,6 +269,7 @@ export function LibraryDocumentRow({
     <MobileRow
       testID={`library-doc-row-${doc.id}`}
       density="card"
+      inset="screen"
       surface="canvas"
       title={rowTitle}
       accessibilityLabel={baseTitle}

@@ -11,14 +11,24 @@ import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
+import { resolveMobilePressScale, resolveMobileTouchTarget } from "./native-primitive-helpers.ts";
 
-export type MobileButtonVariant = "primary" | "secondary" | "ghost" | "destructive";
-export type MobileButtonSize = "sm" | "md" | "lg";
+export type MobileButtonVariant =
+  | "primary"
+  | "ink"
+  | "tonal"
+  | "outline"
+  | "secondary"
+  | "ghost"
+  | "destructive";
+export type MobileButtonSize = "sm" | "compact" | "md" | "lg";
 
 export interface MobileButtonProps {
-  readonly label: string;
+  readonly label?: string | undefined;
   readonly variant?: MobileButtonVariant | undefined;
   readonly size?: MobileButtonSize | undefined;
+  readonly compact?: boolean | undefined;
+  readonly iconOnly?: boolean | undefined;
   readonly minHeight?: number | undefined;
   readonly icon?: React.ReactNode | undefined;
   readonly trailingIcon?: React.ReactNode | undefined;
@@ -49,6 +59,7 @@ interface ButtonSizeMetrics {
 
 const SIZE_METRICS: Readonly<Record<MobileButtonSize, ButtonSizeMetrics>> = {
   sm: { minHeight: 34, paddingHorizontal: 12, fontSize: 13.5, lineHeight: 18 },
+  compact: { minHeight: 34, paddingHorizontal: 10, fontSize: 13, lineHeight: 17 },
   md: { minHeight: 44, paddingHorizontal: 14, fontSize: 15, lineHeight: 20 },
   lg: { minHeight: 50, paddingHorizontal: 18, fontSize: 16, lineHeight: 22 },
 };
@@ -68,11 +79,26 @@ export function resolveMobileButtonAppearance(
         borderWidth: 0,
         textColor: theme.colors.actionTintOnSolid,
       };
+    case "ink":
+      return {
+        backgroundColor: theme.colors.foreground,
+        borderColor: "transparent",
+        borderWidth: 0,
+        textColor: theme.colors.canvas,
+      };
+    case "tonal":
     case "secondary":
       return {
         backgroundColor: theme.colors.subtleSurface,
         borderColor: theme.colors.surfaceRim,
         borderWidth: StyleSheet.hairlineWidth,
+        textColor: theme.colors.foreground,
+      };
+    case "outline":
+      return {
+        backgroundColor: "transparent",
+        borderColor: theme.colors.surfaceRim,
+        borderWidth: 1,
         textColor: theme.colors.foreground,
       };
     case "ghost":
@@ -98,13 +124,15 @@ function resolvePressedOpacity(pressed: boolean, isDisabled: boolean): number {
 }
 
 /**
- * Shared mobile button primitive with tactile haptics, reduced-motion press scaling,
- * inline spinner support, and semantic borderless variants.
+ * Shared mobile button primitive with tactile haptics, centralized reduced-motion press
+ * scaling, icon-only/compact/loading modes, and locked touch-target sizing.
  */
 export function MobileButton({
   label,
   variant = "secondary",
   size = "md",
+  compact = false,
+  iconOnly = false,
   minHeight,
   icon,
   trailingIcon,
@@ -121,15 +149,18 @@ export function MobileButton({
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const appearance = resolveMobileButtonAppearance(theme, variant);
-  const metrics = SIZE_METRICS[size];
+  const metrics = SIZE_METRICS[compact ? "compact" : size];
   const isDisabled = disabled || loading;
-  const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
+  const minTouch = resolveMobileTouchTarget(theme);
+  const resolvedMinHeight = Math.max(minHeight ?? metrics.minHeight, minTouch);
+  const resolvedLabel = label ?? "";
+  const accessibilityText = accessibilityLabel ?? (label ?? undefined);
 
   return (
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityLabel={accessibilityText}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       disabled={isDisabled}
@@ -139,10 +170,12 @@ export function MobileButton({
       }}
       style={({ pressed }) => [
         styles.button,
-        fullWidth ? styles.fullWidth : undefined,
+        fullWidth && !iconOnly ? styles.fullWidth : undefined,
         {
-          minHeight: minHeight ?? metrics.minHeight,
-          paddingHorizontal: metrics.paddingHorizontal,
+          minHeight: resolvedMinHeight,
+          minWidth: iconOnly ? resolvedMinHeight : undefined,
+          width: iconOnly ? resolvedMinHeight : undefined,
+          paddingHorizontal: iconOnly ? 0 : metrics.paddingHorizontal,
           backgroundColor:
             variant === "ghost" && pressed && !isDisabled
               ? theme.colors.subtleSurface
@@ -151,27 +184,29 @@ export function MobileButton({
           borderWidth: appearance.borderWidth,
           borderRadius: theme.radii.control,
           opacity: resolvePressedOpacity(pressed, isDisabled),
-          transform: [{ scale: pressed && !isDisabled ? pressScale : 1 }],
+          transform: [{ scale: resolveMobilePressScale(theme, pressed && !isDisabled) }],
         },
         style,
       ]}
     >
       {loading ? <ActivityIndicator size="small" color={appearance.textColor} /> : icon}
-      <Text
-        numberOfLines={1}
-        maxFontSizeMultiplier={theme.typography.rowTitle.maxFontSizeMultiplier}
-        style={[
-          styles.label,
-          {
-            color: appearance.textColor,
-            fontSize: metrics.fontSize,
-            lineHeight: metrics.lineHeight,
-          },
-        ]}
-      >
-        {label}
-      </Text>
-      {trailingIcon}
+      {!iconOnly && resolvedLabel.length > 0 ? (
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={theme.typography.rowTitle.maxFontSizeMultiplier}
+          style={[
+            styles.label,
+            {
+              color: appearance.textColor,
+              fontSize: metrics.fontSize,
+              lineHeight: metrics.lineHeight,
+            },
+          ]}
+        >
+          {resolvedLabel}
+        </Text>
+      ) : null}
+      {!iconOnly ? trailingIcon : null}
     </Pressable>
   );
 }

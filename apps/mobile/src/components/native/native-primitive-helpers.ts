@@ -124,12 +124,26 @@ export function resolveMobileHeaderBorderVisible(bordered: boolean | undefined):
   return bordered ?? false;
 }
 
+export const MOBILE_PRESS_SCALE = 0.97 as const;
+
+/**
+ * Centralized tactile press scale for every interactive mobile primitive. Reduced-motion
+ * themes stay at 1 so press feedback never animates when motion is suppressed.
+ */
+export function resolveMobilePressScale(
+  theme: Pick<MobileTheme, "effectiveReducedMotion">,
+  pressed: boolean,
+): number {
+  return pressed && !theme.effectiveReducedMotion ? MOBILE_PRESS_SCALE : 1;
+}
+
+/** Effective minimum touch target (>=44pt iOS, >=48dp Android from locked theme spacing). */
+export function resolveMobileTouchTarget(theme: Pick<MobileTheme, "spacing">): number {
+  return Math.max(44, theme.spacing.touchTarget);
+}
+
 export function resolveBottomSheetSurfaceColor(theme: MobileTheme): string {
-  if (!theme.isDark) return theme.colors.canvas;
-  if (theme.uiSkinId === "inkade" || theme.uiSkinId === "minimal") {
-    return theme.colors.subtleSurface;
-  }
-  return theme.colors.popover || theme.colors.subtleSurface;
+  return theme.isDark ? theme.colors.subtleSurface : theme.colors.canvas;
 }
 
 export function resolveBottomSheetOuterBottomPadding(input: {
@@ -149,17 +163,11 @@ export function resolveBottomSheetScrollBottomPadding(input: {
   return input.hasFooter ? 16 : 20;
 }
 
-export function resolvePillSegmentRadii(theme: Pick<MobileTheme, "radii">): PillSegmentRadii {
-  if (theme.radii.pill === 0) {
-    return { trackRadius: 0, thumbRadius: 0, trackPadding: 3 };
-  }
+export function resolvePillSegmentRadii(_theme: Pick<MobileTheme, "radii">): PillSegmentRadii {
   return { trackRadius: 11, thumbRadius: 8, trackPadding: 3 };
 }
 
-export function resolveUndoToastRadii(theme: Pick<MobileTheme, "radii">): UndoToastRadii {
-  if (theme.radii.pill === 0) {
-    return { containerRadius: 0, buttonRadius: 0, paddingRight: 5, paddingVertical: 5 };
-  }
+export function resolveUndoToastRadii(_theme: Pick<MobileTheme, "radii">): UndoToastRadii {
   return { containerRadius: 14, buttonRadius: 9, paddingRight: 5, paddingVertical: 5 };
 }
 

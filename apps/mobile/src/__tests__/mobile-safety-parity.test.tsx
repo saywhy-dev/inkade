@@ -13,7 +13,7 @@ let InboxTabScreen: typeof import("../../app/(tabs)/inbox.tsx").default;
 let MobileTasksTabScreen: typeof import("../../app/(tabs)/tasks.tsx").default;
 let NativeDocumentDetailScreen: typeof import("../../app/doc/[docId].tsx").default;
 let LibraryTrashList: typeof import("../features/library/LibraryTrashList.tsx").LibraryTrashList;
-let ConflictResolutionSheet: typeof import("../features/settings/ConflictResolutionSheet.tsx").ConflictResolutionSheet;
+let ConflictResolutionContent: typeof import("../features/settings/ConflictResolutionContent.tsx").ConflictResolutionContent;
 
 let activeScreen: RenderedMobileScreen | null = null;
 
@@ -23,8 +23,8 @@ beforeAll(async () => {
   MobileTasksTabScreen = (await import("../../app/(tabs)/tasks.tsx")).default;
   NativeDocumentDetailScreen = (await import("../../app/doc/[docId].tsx")).default;
   ({ LibraryTrashList } = await import("../features/library/LibraryTrashList.tsx"));
-  ({ ConflictResolutionSheet } = await import(
-    "../features/settings/ConflictResolutionSheet.tsx"
+  ({ ConflictResolutionContent } = await import(
+    "../features/settings/ConflictResolutionContent.tsx"
   ));
 });
 
@@ -117,6 +117,7 @@ describe("Wave 3D Task 3.1 — ActionSafetyPolicy mobile parity", () => {
     const screen = await renderMobileScreen(<InboxTabScreen />);
     activeScreen = screen;
 
+    await screen.press(screen.getByTestId("inbox-seg-clips"));
     const clipRow = await screen.waitFor(() => screen.queryByTestId("inbox-row-doc_clip_1"));
     await screen.press(clipRow);
     const archiveBtn = await screen.waitFor(() => screen.queryByTestId("clip-reader-archive-btn"));
@@ -199,7 +200,7 @@ describe("Wave 3D Task 3.1 — ActionSafetyPolicy mobile parity", () => {
     };
 
     const screen = await renderMobileScreen(
-      <ConflictResolutionSheet visible onClose={() => undefined} />,
+      <ConflictResolutionContent />,
       { seedOutboxRecords: [conflictRecord] },
     );
     activeScreen = screen;

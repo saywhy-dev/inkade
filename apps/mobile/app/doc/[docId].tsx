@@ -9,6 +9,7 @@ import {
   DocumentCollapsedTopReveal,
   DocumentEditBottomDock,
   DocumentLoadFallback,
+  DocumentPdfStudyView,
   DocumentSheetsHost,
   DocumentTopChrome,
   resolveEditBottomDockState,
@@ -133,6 +134,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
   const readHiddenBottomClearance =
     ctrl.mode === "read" && !ctrl.findOpen && ctrl.chromeHidden ? Math.max(insets.bottom, 8) : 0;
   const isCollapsedReadChrome = ctrl.mode === "read" && ctrl.chromeHidden && !ctrl.findOpen;
+  const showPdfStudy = ctrl.pdfStudy.hasAsset && ctrl.pdfStudy.activeView === "pdf";
 
   return (
     <View
@@ -140,25 +142,31 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
       style={[styles.screen, { backgroundColor: surfaceBg }]}
     >
       <DocumentTopChrome ctrl={ctrl} isCollapsedReadChrome={isCollapsedReadChrome} />
-      <DocumentCanvasSurface
-        ctrl={ctrl}
-        document={document}
-        canvasMarginBottom={editDockState.canvasMarginBottom}
-        readHiddenBottomClearance={readHiddenBottomClearance}
-      />
-      <DocumentCollapsedTopReveal
-        visible={isCollapsedReadChrome}
-        statusBarHeight={Math.max(insets.top, 24)}
-        surfaceBg={surfaceBg}
-        onReveal={() => ctrl.setChromeHidden(false)}
-      />
-      <DocumentEditBottomDock
-        ctrl={ctrl}
-        document={document}
-        keyboardHeight={keyboardHeight}
-        editDockState={editDockState}
-        lastMatrixCommandAtRef={lastMatrixCommandAtRef}
-      />
+      {showPdfStudy ? (
+        <DocumentPdfStudyView study={ctrl.pdfStudy} />
+      ) : (
+        <>
+          <DocumentCanvasSurface
+            ctrl={ctrl}
+            document={document}
+            canvasMarginBottom={editDockState.canvasMarginBottom}
+            readHiddenBottomClearance={readHiddenBottomClearance}
+          />
+          <DocumentCollapsedTopReveal
+            visible={isCollapsedReadChrome}
+            statusBarHeight={Math.max(insets.top, 24)}
+            surfaceBg={surfaceBg}
+            onReveal={() => ctrl.setChromeHidden(false)}
+          />
+          <DocumentEditBottomDock
+            ctrl={ctrl}
+            document={document}
+            keyboardHeight={keyboardHeight}
+            editDockState={editDockState}
+            lastMatrixCommandAtRef={lastMatrixCommandAtRef}
+          />
+        </>
+      )}
       <DocumentSheetsHost
         ctrl={ctrl}
         document={document}

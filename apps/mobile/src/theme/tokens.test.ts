@@ -126,7 +126,17 @@ describe("Mobile recessedForeground token & system appearance override", () => {
         expect(colors.checkboxBorder).toBe(theme.isDark ? "#6E7787" : "#9BA3B1");
         expect(colors.todayFlag).toBe(theme.isDark ? "#F87171" : "#CE4035");
         expect(theme.spacing.screenX).toBe(18);
-        expect(theme.radii.sheet).toBe(26);
+        expect(theme.spacing.sectionGap).toBe(28);
+        expect(theme.radii).toEqual({
+          control: 10,
+          card: 14,
+          group: 16,
+          sheet: 24,
+          pill: 999,
+        });
+        expect(colors.trough).toBe(colors.subtleSurface);
+        expect(colors.elevated).toBe(colors.elevatedSurface);
+        expect(colors.glass).toBe(colors.glassTint);
 
         // Dark 4-step luminance ladder strictly increases: groupedCanvas < canvas < subtleSurface < elevatedSurface
         if (theme.isDark) {
@@ -202,23 +212,18 @@ describe("Mobile recessedForeground token & system appearance override", () => {
       }
     }
 
-    // Non-inkade skins with explicit background overrides keep their skin canvas cleanly,
-    // project groupedCanvas onto skin ground, and respect skin radiusScale.
-    const linearDark = buildMobileTheme({ preference: "dark", uiSkinId: "linear" });
-    expect(linearDark.colors.canvas).toBe(linearDark.colors.background);
-    expect(linearDark.colors.groupedCanvas).toBe(linearDark.colors.ground);
-    const appleDark = buildMobileTheme({ preference: "dark", uiSkinId: "modern-apple" });
-    expect(appleDark.colors.canvas).toBe("#1e1e1e");
-    expect(appleDark.colors.groupedCanvas).toBe("#181818");
-    expect(appleDark.colors.subtleSurface).toBe("#252525");
-    expect(appleDark.colors.elevatedSurface).toBe(appleDark.colors.popover);
-    const win98 = buildMobileTheme({ preference: "light", uiSkinId: "windows-98" });
-    expect(win98.colors.groupedCanvas).toBe(win98.colors.ground);
-    expect(win98.colors.groupedCanvas).toBe("#c0c0c0");
-    expect(win98.radii.sheet).toBe(0);
+    // Single locked Inkade Native theme: no per-skin fields or surface overrides survive.
+    for (const surface of SURFACES) {
+      const theme = buildMobileTheme({ preference: surface });
+      expect(Object.hasOwn(theme, "uiSkinId")).toBe(false);
+      expect(theme.radii).toEqual({ control: 10, card: 14, group: 16, sheet: 24, pill: 999 });
+      expect(theme.spacing.sectionGap).toBe(28);
+      expect(theme.spacing.rowMinHeight).toBeGreaterThanOrEqual(56);
+      expect(theme.spacing.touchTarget).toBeGreaterThanOrEqual(44);
+    }
   });
 
-  test("resolves native Appearance colorScheme override for dark/light/system and forceLightMode skins", () => {
+  test("resolves native Appearance colorScheme override for dark/light/system preference", () => {
     expect(
       resolveNativeColorSchemeOverride(buildMobileTheme({ preference: "dark" })),
     ).toBe("dark");
@@ -238,9 +243,9 @@ describe("Mobile recessedForeground token & system appearance override", () => {
     ).toBe("unspecified");
     expect(
       resolveNativeColorSchemeOverride(
-        buildMobileTheme({ preference: "system", systemScheme: "dark", uiSkinId: "windows-98" }),
+        buildMobileTheme({ preference: "system", systemScheme: "light" }),
       ),
-    ).toBe("light");
+    ).toBe("unspecified");
   });
 
   test("with-android-monochrome-accent Expo config plugin sets monochrome AppTheme accent styles idempotently", async () => {

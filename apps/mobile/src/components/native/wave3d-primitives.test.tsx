@@ -30,7 +30,6 @@ describe("Wave 3D native primitives", () => {
       preference: "light",
       systemScheme: "light",
       accentPreset: "mono",
-      uiSkinId: "inkade",
       paperMode: "default",
       systemReduceMotion: false,
     });
@@ -54,7 +53,6 @@ describe("Wave 3D native primitives", () => {
       preference: "dark",
       systemScheme: "dark",
       accentPreset: "indigo",
-      uiSkinId: "linear",
       paperMode: "default",
       systemReduceMotion: false,
     });

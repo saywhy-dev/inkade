@@ -2,6 +2,7 @@ import { asDocumentId, resolveDocumentDisplayTitle, type DocumentId, type Docume
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
+  readReplicaOutlineNodes,
   useInfiniteInkadeDocuments,
   useInkadeBacklinks,
   useInkadeDocument,
@@ -10,13 +11,15 @@ import {
   useInkadeRelatedDocuments,
   useInkadeSpaces,
   useInkadeThreadBindings,
+  useOptionalSyncEngine,
+  usePendingCreateEntity,
   useRegisterActiveEditorRebase,
   useSyncEngineState,
 } from "@inkade/sdk/react";
 import type { ActiveEditorRebaseEvent } from "@inkade/sync-engine";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
-import { useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useWorkspaceDocumentPool } from "../lib/useWorkspaceDocumentPool.ts";
 import { useOptionalMobileObjectReplicaController } from "../providers/index.ts";
 import { createMobileEditorRebaseHandler } from "./crash-drafts.ts";
@@ -108,24 +111,49 @@ export function useDocumentQueriesAndSync({
     enabled: isConnected && Boolean(resolvedDocumentId),
   });
   const document = docQuery.data;
+  const syncCtx = useOptionalSyncEngine();
+  const pendingCreate = usePendingCreateEntity(resolvedDocumentId);
+  const secondaryQueriesEnabled = isConnected && Boolean(resolvedDocumentId) && !pendingCreate;
+
+  useEffect(() => {
+    if (!pendingCreate || !resolvedDocumentId || document?.kind !== "outline") return;
+    const replicaStore = syncCtx?.replicaStore;
+    if (!replicaStore) return;
+    const queryKey = inkadeQueryKeys.outlineNodes(resolvedDocumentId);
+    if (queryClient.getQueryData(queryKey) !== undefined) return;
+    let active = true;
+    void readReplicaOutlineNodes(replicaStore, resolvedDocumentId)
+      .then((nodes) => {
+        if (!active || nodes.length === 0) return;
+        if (queryClient.getQueryData(queryKey) === undefined) {
+          queryClient.setQueryData(queryKey, nodes);
+        }
+      })
+      .catch((error) => {
+        console.warn("[mobile-editor] failed to hydrate pending outline nodes from replica", error);
+      });
+    return () => {
+      active = false;
+    };
+  }, [document?.kind, pendingCreate, queryClient, resolvedDocumentId, syncCtx?.replicaStore]);
 
   const outlineQuery = useInkadeOutlineNodes(resolvedDocumentId, {
-    enabled: isConnected && Boolean(resolvedDocumentId) && document?.kind === "outline",
+    enabled: secondaryQueriesEnabled && document?.kind === "outline",
   });
   const commentsQuery = useInkadeEntityComments(
     resolvedDocumentId ? { targetType: "document", targetId: resolvedDocumentId } : {},
-    { enabled: isConnected && Boolean(resolvedDocumentId) },
+    { enabled: secondaryQueriesEnabled },
   );
   const backlinksQuery = useInkadeBacklinks(resolvedDocumentId, {
-    enabled: isConnected && isOnline && Boolean(resolvedDocumentId),
+    enabled: secondaryQueriesEnabled && isOnline,
   });
   const relatedQuery = useInkadeRelatedDocuments(resolvedDocumentId, RELATED_DOCS_FETCH_LIMIT, {
-    enabled: isConnected && isOnline && Boolean(resolvedDocumentId),
+    enabled: secondaryQueriesEnabled && isOnline,
   });
   const bindingsQuery = useInkadeThreadBindings(
     resolvedDocumentId ? { targetType: "document", targetId: resolvedDocumentId } : {},
     {
-      enabled: isConnected && isOnline && Boolean(resolvedDocumentId),
+      enabled: secondaryQueriesEnabled && isOnline,
     },
   );
   const workspaceDocsQuery = useInfiniteInkadeDocuments({}, { enabled: isConnected });

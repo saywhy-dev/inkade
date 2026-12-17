@@ -45,6 +45,7 @@ describe("@inkade/mobile session purge", () => {
     writeKvString(MOBILE_KV_KEYS.recentSearches, JSON.stringify(["secret search"]));
     writeKvString(MOBILE_KV_KEYS.locale, "zh-CN");
     writeKvString(MOBILE_KV_KEYS.haptics, "true");
+    writeKvString(MOBILE_KV_KEYS.readerToolbarPinned, "true");
 
     purgeMobileUserKvData();
 
@@ -62,5 +63,8 @@ describe("@inkade/mobile session purge", () => {
     // Device-level settings must survive a user-scoped purge.
     expect(readKvString(MOBILE_KV_KEYS.locale)).toBe("zh-CN");
     expect(readKvString(MOBILE_KV_KEYS.haptics)).toBe("true");
+    expect(readKvString(MOBILE_KV_KEYS.readerToolbarPinned)).toBe("true");
+    expect(Object.hasOwn(MOBILE_KV_KEYS, "uiSkin")).toBe(false);
+    expect(MOBILE_THEME_PREF_KV_KEYS).not.toContain("inkade:mobile:ui-skin");
   });
 });

@@ -6,11 +6,16 @@ import {
   FLOATING_DOCK_HEIGHT,
   getActiveLibraryView,
   resolveActiveMobileTab,
+  resolveTabsFloatingFabContext,
   setActiveLibraryView,
   shouldShowTabsFloatingFab,
   subscribeActiveLibraryView,
 } from "./tab-fab-visibility.ts";
-import { mapDeepLinkToShellAction } from "./web-shell-bridge.ts";
+import {
+  buildMobileProjectRoutePath,
+  buildMobileSpaceRoutePath,
+  mapDeepLinkToShellAction,
+} from "./web-shell-bridge.ts";
 
 describe("Native intent auth-gate routing & deep-link query preservation", () => {
   test("routes bare launcher and empty scheme URLs to '/' so index.tsx enforces auth gate", () => {
@@ -50,7 +55,16 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
     ).toBe("/(tabs)/daily?nodeId=nod_7");
     expect(
       redirectSystemPath({ path: "inkade://settings?section=conflicts", initial: false }),
-    ).toBe("/settings?section=conflicts");
+    ).toBe("/settings/conflicts");
+    expect(
+      redirectSystemPath({ path: "inkade://settings/appearance", initial: false }),
+    ).toBe("/settings/appearance");
+    expect(
+      redirectSystemPath({ path: "inkade://settings/create-workspace", initial: false }),
+    ).toBe("/settings/create-workspace");
+    expect(
+      redirectSystemPath({ path: "inkade://settings?section=deadletter", initial: false }),
+    ).toBe("/settings/sync");
     expect(
       redirectSystemPath({ path: "inkade://doc/doc_42?nodeId=nod_8&mode=edit", initial: false }),
     ).toBe("/doc/doc_42?nodeId=nod_8&mode=edit");
@@ -64,6 +78,82 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
       kind: "native_route",
       path: "/search?q=sync",
     });
+    expect(mapDeepLinkToShellAction("inkade://settings?section=appearance")).toEqual({
+      kind: "native_route",
+      path: "/settings/appearance",
+    });
+    expect(mapDeepLinkToShellAction("inkade://settings?section=reading")).toEqual({
+      kind: "native_route",
+      path: "/settings/reading",
+    });
+    expect(mapDeepLinkToShellAction("inkade://settings?section=workspace")).toEqual({
+      kind: "native_route",
+      path: "/settings/workspace",
+    });
+    expect(mapDeepLinkToShellAction("inkade://settings?section=sync")).toEqual({
+      kind: "native_route",
+      path: "/settings/sync",
+    });
+    expect(mapDeepLinkToShellAction("inkade://shell")).toEqual({
+      kind: "native_route",
+      path: "/settings/sync",
+    });
+  });
+
+  test("registers canonical Space Hub and Project Detail deep-link routes with encoded ids", () => {
+    expect(buildMobileSpaceRoutePath("spc_work")).toBe("/space/spc_work");
+    expect(buildMobileSpaceRoutePath("spc/a b")).toBe("/space/spc%2Fa%20b");
+    expect(buildMobileProjectRoutePath("prj_42")).toBe("/project/prj_42");
+    expect(buildMobileProjectRoutePath("prj/a b")).toBe("/project/prj%2Fa%20b");
+
+    expect(mapDeepLinkToShellAction("inkade://project/prj_42")).toEqual({
+      kind: "native_route",
+      path: "/project/prj_42",
+    });
+    expect(mapDeepLinkToShellAction("inkade://projects/prj_42")).toEqual({
+      kind: "native_route",
+      path: "/project/prj_42",
+    });
+    expect(mapDeepLinkToShellAction("inkade://entity/project/prj_42")).toEqual({
+      kind: "native_route",
+      path: "/project/prj_42",
+    });
+    expect(mapDeepLinkToShellAction("inkade://entity/space/spc_work")).toEqual({
+      kind: "native_route",
+      path: "/space/spc_work",
+    });
+  });
+
+  test("resolves one contextual FAB action per eligible tab", () => {
+    expect(
+      resolveTabsFloatingFabContext({
+        segments: ["(tabs)", "daily"],
+        pathname: "/daily",
+        keyboardVisible: false,
+      }),
+    ).toBe("daily_quick_append");
+    expect(
+      resolveTabsFloatingFabContext({
+        segments: ["(tabs)", "tasks"],
+        pathname: "/tasks",
+        keyboardVisible: false,
+      }),
+    ).toBe("capture");
+    expect(
+      resolveTabsFloatingFabContext({
+        segments: ["(tabs)", "library"],
+        pathname: "/library",
+        keyboardVisible: false,
+        libraryView: "trash",
+      }),
+    ).toBeNull();
+    expect(
+      resolveTabsFloatingFabContext({
+        segments: ["(tabs)", "threads"],
+        pathname: "/threads",
+        keyboardVisible: false,
+      }),
+    ).toBeNull();
   });
 
   test("shows the global + FAB on Daily, hides it on Threads, Library trash, and whenever the soft keyboard is visible", () => {

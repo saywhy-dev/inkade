@@ -23,7 +23,6 @@ const theme: MobileCanvasThemePayload = {
   fontSize: "base",
   typeset: "standard",
   motionProfile: "comfort",
-  uiSkinId: "inkade",
   fontScale: 1,
 };
 

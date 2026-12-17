@@ -1,9 +1,11 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { AltArrowLeftIcon } from "@solar-icons/react-native/linear/alt-arrow-left";
 import React from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
-import { MobileSearchInput } from "../../components/native/index.ts";
+import { StyleSheet, View } from "react-native";
+import { MobileButton, MobileSearchInput } from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+
+export type SearchInputRefProp = React.ComponentProps<typeof MobileSearchInput>["inputRef"];
 
 export interface SearchBarHeaderProps {
   readonly query: string;
@@ -11,7 +13,7 @@ export interface SearchBarHeaderProps {
   readonly onClear: () => void;
   readonly onClose: () => void;
   readonly onSubmit: () => void;
-  readonly inputRef: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
+  readonly inputRef: SearchInputRefProp;
 }
 
 export function SearchBarHeader({
@@ -24,7 +26,6 @@ export function SearchBarHeader({
 }: SearchBarHeaderProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const pressScale = theme.effectiveReducedMotion ? 1 : 0.94;
 
   return (
     <View
@@ -33,23 +34,15 @@ export function SearchBarHeader({
         { paddingHorizontal: theme.spacing.screenX },
       ]}
     >
-      <Pressable
+      <MobileButton
         testID="search-back-btn"
-        accessibilityRole="button"
+        variant="ghost"
+        size="md"
+        iconOnly
         accessibilityLabel={t("mobile.common.back")}
+        icon={<AltArrowLeftIcon size={22} color={theme.colors.foreground} />}
         onPress={onClose}
-        style={({ pressed }) => [
-          styles.backBtn,
-          pressed
-            ? {
-                backgroundColor: theme.colors.subtleSurface,
-                transform: [{ scale: pressScale }],
-              }
-            : undefined,
-        ]}
-      >
-        <AltArrowLeftIcon size={22} color={theme.colors.foreground} />
-      </Pressable>
+      />
 
       <MobileSearchInput
         variant="header"
@@ -74,14 +67,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 6,
     paddingBottom: 10,
-  },
-  backBtn: {
-    minWidth: 48,
-    minHeight: 48,
-    marginLeft: -12,
-    borderRadius: 24,
-    alignItems: "center",
-    justifyContent: "center",
   },
   searchInputFlex: {
     flex: 1,

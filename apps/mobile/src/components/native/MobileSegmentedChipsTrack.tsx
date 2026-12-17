@@ -2,6 +2,7 @@ import React from "react";
 import { Pressable, ScrollView, StyleSheet, Text } from "react-native";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import type { MobileTheme } from "../../theme/tokens.ts";
+import { resolveMobilePressScale, resolveMobileTouchTarget } from "./native-primitive-helpers.ts";
 
 export interface MobileSegmentedOption<T extends string> {
   readonly value: T;
@@ -28,7 +29,7 @@ export function MobileSegmentedChipsTrack<T extends string>({
   readonly testID?: string | undefined;
 }): React.ReactElement {
   const activeChipBg = theme.isDark ? theme.colors.elevatedSurface : "#EFEFF1";
-  const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
+  const touchTarget = resolveMobileTouchTarget(theme);
 
   return (
     <ScrollView
@@ -58,11 +59,12 @@ export function MobileSegmentedChipsTrack<T extends string>({
             style={({ pressed }) => [
               styles.chipSegment,
               {
+                minHeight: touchTarget,
                 borderRadius: theme.radii.pill,
                 backgroundColor: isSelected ? activeChipBg : "transparent",
                 borderColor: isSelected ? theme.colors.surfaceRim : theme.colors.hairline,
                 borderWidth: StyleSheet.hairlineWidth,
-                transform: [{ scale: pressed ? pressScale : 1 }],
+                transform: [{ scale: resolveMobilePressScale(theme, pressed) }],
               },
             ]}
           >

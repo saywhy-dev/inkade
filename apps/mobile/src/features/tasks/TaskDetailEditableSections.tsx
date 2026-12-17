@@ -1,10 +1,12 @@
 import type { TaskRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
   MOBILE_NATIVE_I18N_KEYS,
   MobileButton,
+  MobileCard,
+  MobileInput,
   NativeInlineMarkdown,
   NativeRichText,
 } from "../../components/native/index.ts";
@@ -70,7 +72,7 @@ export function TaskDetailEditableTitle({
   if (editing && onSaveTitle) {
     return (
       <View style={styles.editBlock}>
-        <TextInput
+        <MobileInput
           testID="task-detail-title-input"
           value={draft}
           onChangeText={(text) => {
@@ -78,22 +80,15 @@ export function TaskDetailEditableTitle({
             if (saveError) setSaveError(null);
           }}
           placeholder={t("tasks.detailTitlePlaceholder")}
-          placeholderTextColor={theme.colors.mutedForeground}
-          cursorColor={theme.colors.actionTint}
-          keyboardAppearance={theme.isDark ? "dark" : "light"}
           autoFocus
-          style={[
-            styles.titleInput,
-            {
-              color: theme.colors.foreground,
-              backgroundColor: theme.colors.subtleSurface,
-              borderColor: theme.colors.actionTint,
-              borderRadius: theme.radii.control,
-            },
-          ]}
+          inputStyle={styles.titleInputText}
         />
         {saveError ? (
-          <Text testID="task-detail-title-error" style={[styles.inlineError, { color: theme.colors.destructive }]}>
+          <Text
+            testID="task-detail-title-error"
+            maxFontSizeMultiplier={1.25}
+            style={[styles.errorText, { color: theme.colors.destructive }]}
+          >
             {saveError}
           </Text>
         ) : null}
@@ -245,7 +240,7 @@ export function TaskDetailEditableNotes({
 
       {editing && onSaveNotes ? (
         <View style={styles.editBlock}>
-          <TextInput
+          <MobileInput
             testID="task-detail-notes-input"
             value={draft}
             onChangeText={(text) => {
@@ -254,22 +249,15 @@ export function TaskDetailEditableNotes({
             }}
             multiline
             placeholder={t(MOBILE_NATIVE_I18N_KEYS.library.taskNotesPlaceholder)}
-            placeholderTextColor={theme.colors.mutedForeground}
-            cursorColor={theme.colors.actionTint}
-            keyboardAppearance={theme.isDark ? "dark" : "light"}
             autoFocus
-            style={[
-              styles.notesInput,
-              {
-                color: theme.colors.foreground,
-                backgroundColor: theme.colors.subtleSurface,
-                borderColor: theme.colors.actionTint,
-                borderRadius: theme.radii.control,
-              },
-            ]}
+            inputStyle={styles.notesInputText}
           />
           {saveError ? (
-            <Text testID="task-detail-notes-error" style={[styles.inlineError, { color: theme.colors.destructive }]}>
+            <Text
+              testID="task-detail-notes-error"
+              maxFontSizeMultiplier={1.25}
+              style={[styles.errorText, { color: theme.colors.destructive }]}
+            >
               {saveError}
             </Text>
           ) : null}
@@ -299,18 +287,19 @@ export function TaskDetailEditableNotes({
           </View>
         </View>
       ) : (
-        <Pressable
+        <MobileCard
           testID="task-detail-notes-preview"
-          disabled={!onSaveNotes}
-          onPress={() => {
-            if (!onSaveNotes) return;
-            setDraft(noteMarkdown);
-            setEditing(true);
-          }}
-          style={[
-            styles.notesCard,
-            { backgroundColor: theme.colors.subtleSurface, borderRadius: theme.radii.control },
-          ]}
+          surface="trough"
+          padding={14}
+          onPress={
+            onSaveNotes
+              ? () => {
+                  setDraft(noteMarkdown);
+                  setEditing(true);
+                }
+              : undefined
+          }
+          style={styles.notesCard}
         >
           {noteMarkdown.length > 0 ? (
             <NativeRichText markdown={noteMarkdown} usePaperPalette={false} />
@@ -326,7 +315,7 @@ export function TaskDetailEditableNotes({
               {t(MOBILE_NATIVE_I18N_KEYS.library.taskNotesPlaceholder)}
             </Text>
           )}
-        </Pressable>
+        </MobileCard>
       )}
     </View>
   );
@@ -337,28 +326,12 @@ const styles = StyleSheet.create({
   titleTrigger: { flex: 1 },
   titleText: { fontWeight: "600" },
   editBlock: { gap: 8 },
-  inlineError: { fontSize: 13, lineHeight: 18, fontWeight: "500" },
   editActions: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
-  titleInput: {
-    minHeight: 42,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    fontSize: 16,
-    lineHeight: 22,
-    fontWeight: "600",
-    borderWidth: StyleSheet.hairlineWidth,
-  },
+  titleInputText: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
   section: { gap: 8 },
   sectionHeaderRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   sectionLabel: { fontWeight: "600" },
-  notesCard: { padding: 14, minHeight: 72 },
-  notesInput: {
-    minHeight: 96,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14.5,
-    lineHeight: 20,
-    borderWidth: StyleSheet.hairlineWidth,
-    textAlignVertical: "top",
-  },
+  notesCard: { minHeight: 72 },
+  notesInputText: { fontSize: 14.5, lineHeight: 20 },
+  errorText: { fontSize: 13, lineHeight: 18, fontWeight: "500" },
 });

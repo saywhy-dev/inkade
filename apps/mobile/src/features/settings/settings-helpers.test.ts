@@ -6,7 +6,6 @@ import {
   buildConflictDiffViewModel,
   buildConflictWebDocUrl,
   buildReaderFontPreferencesPatch,
-  buildSkinSwatchPreviews,
   isOutlineConflictRecord,
   PAPER_OPTIONS,
   READER_FONT_OPTIONS,
@@ -104,25 +103,20 @@ describe("settings-helpers appearance swatches and paper labels", () => {
     expect(resolveSettingsSheetFromSection(undefined)).toBeNull();
   });
 
-  test("builds 10 distinctive skin previews with visual accents and retro chrome bars", () => {
-    const lightSwatches = buildSkinSwatchPreviews(false);
-    expect(lightSwatches).toHaveLength(10);
-
-    const win98 = lightSwatches.find((s) => s.id === "windows-98");
-    const xp = lightSwatches.find((s) => s.id === "xp");
-    const sketch = lightSwatches.find((s) => s.id === "sketch");
-
-    expect(win98?.chromeHeaderBg).toBe("#000080");
-    expect(win98?.radiusScale).toBe(0);
-    expect(xp?.chromeHeaderBg).toBe("#245edb");
-    expect(sketch?.borderWidth).toBeGreaterThanOrEqual(1.5);
-
-    const uniqueSignatures = new Set(
-      lightSwatches.map(
-        (s) => `${s.ground}|${s.card}|${s.accentBar}|${s.chromeHeaderBg ?? "none"}|${s.radiusScale}`,
-      ),
-    );
-    expect(uniqueSignatures.size).toBe(10);
+  test("exposes only surface, accent, reading, and sync settings options without any skin catalog", async () => {
+    expect(SURFACE_OPTIONS).toEqual([
+      "system",
+      "light",
+      "light-dimmed",
+      "dark",
+      "dark-dimmed",
+    ]);
+    expect(READER_FONT_OPTIONS).toEqual(["sans", "serif", "mono"]);
+    expect(PAPER_OPTIONS).toEqual(["default", "sepia"]);
+    const helpers = await import("./settings-helpers.ts");
+    expect(helpers && "buildSkinSwatchPreviews" in helpers).toBe(false);
+    expect(helpers && "buildUiSkinPreferencesPatch" in helpers).toBe(false);
+    expect(helpers && "resolveSkinNameKey" in helpers).toBe(false);
   });
 });
 

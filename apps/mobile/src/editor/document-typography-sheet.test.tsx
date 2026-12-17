@@ -1,12 +1,7 @@
 import type { MobileCanvasThemePayload } from "@inkade/core";
-import { enUS } from "@inkade/i18n";
+import { enUS, zhCN } from "@inkade/i18n";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  READER_FONT_OPTIONS,
-  buildSkinSwatchPreviews,
-  resolveSkinNameKey,
-  resolveSkinTagKey,
-} from "../features/settings/settings-helpers.ts";
+import { READER_FONT_OPTIONS } from "../features/settings/settings-helpers.ts";
 import { readKvString } from "../storage/kv.ts";
 import { MOBILE_KV_KEYS } from "../storage/keys.ts";
 import { ensureRnModuleMocks } from "../test-utils/rn-module-mocks.ts";
@@ -64,22 +59,6 @@ async function renderSheet(options: {
   return screen;
 }
 
-/**
- * Everything Settings already renders through `@inkade/settings` helpers, resolved to display copy:
- * if the retired 10-skin grid ever came back on this sheet, these labels would render again.
- */
-function settingsCopy(key: string): string {
-  return (enUS.settings as unknown as Record<string, string>)[key.replace("settings.", "")] ?? "";
-}
-
-function globalSkinNames(): readonly string[] {
-  return buildSkinSwatchPreviews(false).map((swatch) => settingsCopy(resolveSkinNameKey(swatch.id)));
-}
-
-function globalSkinTags(): readonly string[] {
-  return buildSkinSwatchPreviews(false).map((swatch) => settingsCopy(resolveSkinTagKey(swatch.id)));
-}
-
 describe("lean document typography sheet", () => {
   test("keeps the live specimen and readerFont/fontSize/paper/surface controls while the 10-skin grid stays retired", async () => {
     const screen = await renderSheet();
@@ -100,36 +79,23 @@ describe("lean document typography sheet", () => {
       expect(screen.getByTestId(`settings-surface-${surface}`)).toBeTruthy();
     }
 
-    const skinNames = globalSkinNames();
-    expect(skinNames).toHaveLength(10);
-    expect(skinNames.every((name) => name.length > 0)).toBe(true);
-
-    const skinTags = globalSkinTags();
-    expect(skinTags).toHaveLength(10);
-    expect(skinTags.every((tag) => tag.length > 0)).toBe(true);
-
-    const renderedLabels = new Set(
-      Array.from(screen.container.querySelectorAll("[aria-label]")).map((el) =>
-        el.getAttribute("aria-label"),
-      ),
+    const renderedLabels = Array.from(screen.container.querySelectorAll("[aria-label]")).map(
+      (el) => el.getAttribute("aria-label") ?? "",
     );
-    for (const name of [...skinNames, ...skinTags]) {
-      expect(renderedLabels.has(name)).toBe(false);
-    }
-    // The whole skin section (its label and tag copy) is gone, not just the swatch cards.
-    const renderedText = (screen.container.textContent ?? "").toLowerCase();
-    for (const tag of skinTags) {
-      expect(renderedText.includes(tag.toLowerCase())).toBe(false);
-    }
-    expect(screen.queryByText(enUS.mobile.settings.skin)).toBeNull();
+    expect(renderedLabels.some((label) => label.includes("Control UI"))).toBe(false);
+    expect(renderedLabels.some((label) => /skin|皮肤/i.test(label))).toBe(false);
+    expect("skin" in enUS.mobile.settings).toBe(false);
+    expect("skin" in zhCN.mobile.settings).toBe(false);
     expect(
-      Array.from(screen.container.querySelectorAll("[aria-label]")).some((el) =>
-        (el.getAttribute("aria-label") ?? "").includes("Control UI"),
-      ),
+      enUS.mobile.settings.appearanceSheetSubtitle.toLowerCase().includes("skin"),
     ).toBe(false);
+    expect(enUS.mobile.settings.appearanceSheetSubtitle).toBe("Surface & accent");
+    expect(zhCN.mobile.settings.appearanceSheetSubtitle).toBe("表面与强调色");
+    expect(screen.queryByTestId("settings-skin-entry-row")).toBeNull();
+    expect(screen.queryByTestId("settings-skin-sheet")).toBeNull();
   });
 
-  test("retires TypographySkinGrid and the skin pipeline imports from the sheet module", async () => {
+  test("retires TypographySkinGrid, skin settings modules, and the skin pipeline imports from the sheet module", async () => {
     const source = await Bun.file(
       new URL("./DocumentTypographySheet.tsx", import.meta.url),
     ).text();
@@ -146,6 +112,14 @@ describe("lean document typography sheet", () => {
     ]) {
       expect(source.includes(retired)).toBe(false);
     }
+    expect(
+      await Bun.file(new URL("../features/settings/SkinPickerSheet.tsx", import.meta.url)).exists(),
+    ).toBe(false);
+    expect(
+      await Bun.file(
+        new URL("../features/settings/skin-swatch-catalog.ts", import.meta.url),
+      ).exists(),
+    ).toBe(false);
     // The sheet must still own live typography controls, so the guard above cannot pass vacuously.
     expect(source.includes("READER_FONT_OPTIONS")).toBe(true);
     expect(source.includes("buildReaderFontPreferencesPatch")).toBe(true);
@@ -179,7 +153,6 @@ describe("lean document typography sheet", () => {
     expect(payloads[0]).toEqual({
       surface: "light",
       accent: "mono",
-      uiSkinId: "inkade",
       paperMode: "default",
       readerFont: "serif",
       fontSize: "base",

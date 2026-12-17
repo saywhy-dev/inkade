@@ -1,5 +1,6 @@
-import React from "react";
+import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
@@ -19,11 +20,15 @@ import {
   type MobileRowSurface,
 } from "./native-primitive-helpers.ts";
 import {
+  resolveMobilePressScale,
+} from "./native-primitive-helpers.ts";
+import {
   resolveReanimatedSwipeable,
   type MobileSwipeAction,
 } from "./swipeable-adapter.ts";
 
 export type MobileRowDensity = "default" | "card";
+export type MobileRowInset = "none" | "screen";
 export type { MobileRowMetaItem, MobileRowMetaTone, MobileRowMicroIndicator, MobileRowSurface };
 
 export interface MobileRowProps {
@@ -37,6 +42,7 @@ export interface MobileRowProps {
   readonly alignLeadingToTop?: boolean | undefined;
   readonly trailing?: React.ReactNode | undefined;
   readonly density?: MobileRowDensity | undefined;
+  readonly inset?: MobileRowInset | undefined;
   readonly surface?: MobileRowSurface | undefined;
   readonly showDivider?: boolean | undefined;
   readonly selected?: boolean | undefined;
@@ -140,6 +146,7 @@ export function MobileRow({
   alignLeadingToTop,
   trailing,
   density = "default",
+  inset = "none",
   surface = "canvas",
   showDivider = true,
   selected = false,
@@ -155,6 +162,7 @@ export function MobileRow({
 }: MobileRowProps): React.ReactElement {
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+  const [leadingWidth, setLeadingWidth] = useState(0);
 
   const minHeight =
     density === "card" ? theme.spacing.cardRowMinHeight : theme.spacing.rowMinHeight;
@@ -165,6 +173,8 @@ export function MobileRow({
   const interactive = Boolean(onPress || onLongPress) && !disabled;
   const opaqueSurfaceBg = resolveRowSurfaceColor(theme, surface);
   const shouldAlignLeadingTop = alignLeadingToTop ?? Boolean(leading && subtitle);
+  const horizontalPadding = inset === "screen" ? theme.spacing.screenX : 0;
+  const dividerLeadingOffset = leading ? (leadingWidth > 0 ? leadingWidth : 24) + 12 : 0;
 
   const rowBody = (
     <View style={[styles.wrapper, { backgroundColor: opaqueSurfaceBg }]}>
@@ -175,22 +185,43 @@ export function MobileRow({
         accessibilityHint={accessibilityHint}
         accessibilityState={{ disabled, selected }}
         disabled={!interactive}
-        onPress={onPress}
-        onLongPress={onLongPress}
+        onPress={
+          onPress
+            ? () => {
+                void triggerSelectionHaptic(hapticsEnabled);
+                onPress();
+              }
+            : undefined
+        }
+        onLongPress={
+          onLongPress
+            ? () => {
+                void triggerSelectionHaptic(hapticsEnabled);
+                onLongPress();
+              }
+            : undefined
+        }
         style={({ pressed }) => [
           styles.row,
           shouldAlignLeadingTop ? styles.rowTopAligned : undefined,
           {
             minHeight,
-            paddingHorizontal: theme.spacing.screenX,
+            paddingHorizontal: horizontalPadding,
             backgroundColor: resolveRowBackground(theme, selected, interactive && pressed, surface),
             opacity: disabled ? 0.5 : 1,
+            transform: [{ scale: resolveMobilePressScale(theme, interactive && pressed) }],
           },
           style,
         ]}
       >
         {leading ? (
-          <View style={[styles.leading, shouldAlignLeadingTop ? styles.leadingTopAligned : undefined]}>
+          <View
+            onLayout={(event) => {
+              const measured = Math.round(event.nativeEvent.layout.width);
+              if (measured > 0 && measured !== leadingWidth) setLeadingWidth(measured);
+            }}
+            style={[styles.leading, shouldAlignLeadingTop ? styles.leadingTopAligned : undefined]}
+          >
             {leading}
           </View>
         ) : null}
@@ -214,6 +245,9 @@ export function MobileRow({
         unreadDot={unreadDot}
         renderDivider={renderDivider}
         progressBar={progressBar}
+        horizontalInset={horizontalPadding}
+        dividerLeft={horizontalPadding + dividerLeadingOffset}
+        dividerRight={horizontalPadding}
         theme={theme}
         testID={testID}
       />

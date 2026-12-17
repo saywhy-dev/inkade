@@ -6,7 +6,6 @@ import {
   asSpaceId,
   asThreadBindingId,
   asWorkspaceId,
-  MOBILE_UI_SKIN_IDS,
   mobileCanvasThemePayloadSchema,
   parseMobileHostMessage,
   type AdeThreadBinding,
@@ -77,7 +76,6 @@ describe("buildMobileEditorUrl & zero-flash theme query encoding", () => {
       buildMobileTheme({
         preference: "dark-dimmed",
         accentPreset: "terracotta",
-        uiSkinId: "linear",
         paperMode: "sepia",
         readerFont: "serif",
         fontSize: "lg",
@@ -101,7 +99,7 @@ describe("buildMobileEditorUrl & zero-flash theme query encoding", () => {
     expect(parsed.searchParams.get("size")).toBe("lg");
     expect(parsed.searchParams.get("typeset")).toBe("relaxed");
     expect(parsed.searchParams.get("motion")).toBe("reduced-pulse");
-    expect(parsed.searchParams.get("skin")).toBe("linear");
+    expect(parsed.searchParams.get("skin")).toBeNull();
     expect(parsed.searchParams.get("scale")).toBe("1.25");
 
     const iosPreloadUrl = buildMobileEditorUrl("inkade-app://localhost", MOBILE_EDITOR_PRELOAD_DOC_ID, {
@@ -139,12 +137,11 @@ describe("buildInjectHostMessageScript & Bridge v2 host message serialization", 
     expect(roundtripped).toEqual(msg);
   });
 
-  test("maps MobileTheme across all 10 Control UI skins into schema-valid canvas payloads", () => {
-    for (const skinId of MOBILE_UI_SKIN_IDS) {
+  test("maps the single locked MobileTheme into schema-valid canvas payloads without emitting Web skin data", () => {
+    for (const preference of ["light", "dark-dimmed"] as const) {
       const mobileTheme = buildMobileTheme({
-        preference: "dark",
+        preference,
         accentPreset: "sage",
-        uiSkinId: skinId,
         paperMode: "sepia",
         readerFont: "mono",
         fontSize: "sm",
@@ -154,7 +151,8 @@ describe("buildInjectHostMessageScript & Bridge v2 host message serialization", 
       const payload = buildThemePayloadFromMobileTheme(mobileTheme);
       const parsed = mobileCanvasThemePayloadSchema.safeParse(payload);
       expect(parsed.success).toBe(true);
-      expect(payload.uiSkinId).toBe(skinId);
+      expect(Object.hasOwn(payload, "uiSkinId")).toBe(false);
+      expect(payload.surface).toBe(preference);
       expect(payload.accent).toBe("sage");
       expect(payload.paperMode).toBe("sepia");
       expect(payload.readerFont).toBe("mono");

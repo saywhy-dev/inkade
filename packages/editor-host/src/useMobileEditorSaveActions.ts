@@ -243,9 +243,9 @@ export function useMobileEditorSaveActions(params: UseMobileEditorSaveActionsPar
   );
 
   const handleArticleSave = useCallback(
-    (markdown: string, expectedVersion: number): void => {
+    (markdown: string, expectedVersion: number): boolean => {
       const { state: current } = latestRef.current;
-      if (!current.hasReceivedDocument || isPreloadDocId(current.documentId)) return;
+      if (!current.hasReceivedDocument || isPreloadDocId(current.documentId)) return false;
       flushArticleDebounced.cancel();
       latestMarkdownRef.current = markdown;
       setLiveMarkdown(markdown);
@@ -258,12 +258,13 @@ export function useMobileEditorSaveActions(params: UseMobileEditorSaveActionsPar
         dirtySaveGuardRef.current.recordDraft(markdown);
         emitDirtyState(current.documentId, true);
         reportSaveDelivery({ documentId: current.documentId, failure });
-        return;
+        return false;
       }
       dirtySaveGuardRef.current.syncClean(current.documentId, expectedVersion, markdown);
       reportSaveDelivery({ documentId: current.documentId, failure: null });
       emitDirtyState(current.documentId, false);
       scheduleSelectionAndTriggerEmit();
+      return true;
     },
     [dirtySaveGuardRef, emitDirtyState, flushArticleDebounced, latestMarkdownRef, latestRef, reportSaveDelivery, scheduleSelectionAndTriggerEmit, setLiveMarkdown],
   );

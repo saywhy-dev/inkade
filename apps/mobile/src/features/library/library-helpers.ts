@@ -9,6 +9,7 @@ import {
   type DocumentSummary,
   type EntityCommentListItem,
   type LibraryProjectionSortField,
+  type SavedView,
   type Space,
   type SpaceId,
 } from "@inkade/core";
@@ -336,4 +337,109 @@ export function buildDocumentMetaSignals(
   }
 
   return signals.slice(0, 3);
+}
+
+export interface JumpBackInDocItem {
+  readonly doc: DocumentSummary;
+  readonly readingProgress: number;
+}
+
+/**
+ * Selects recent non-trashed, non-daily documents for the Domain 3 Library Launchpad
+ * "Jump Back In" horizontal strip, prioritizing active reading progress then recency.
+ */
+export function selectJumpBackInDocuments(
+  docs: readonly DocumentSummary[],
+  readingProgressMap: Readonly<Record<string, number>> = {},
+  limit = 6,
+): readonly JumpBackInDocItem[] {
+  const candidates = docs
+    .filter((doc) => doc.trashedAt === null && doc.dailyDate === null)
+    .map((doc) => {
+      const rawProgress = readingProgressMap[doc.id] ?? 0;
+      const readingProgress = Number.isFinite(rawProgress)
+        ? Math.max(0, Math.min(1, rawProgress))
+        : 0;
+      return { doc, readingProgress };
+    });
+
+  candidates.sort((a, b) => {
+    const aActive = a.readingProgress > 0 && a.readingProgress < 1 ? 1 : 0;
+    const bActive = b.readingProgress > 0 && b.readingProgress < 1 ? 1 : 0;
+    if (aActive !== bActive) return bActive - aActive;
+    const updatedCmp = compareLexicalDesc(a.doc.updatedAt, b.doc.updatedAt);
+    if (updatedCmp !== 0) return updatedCmp;
+    return compareLexicalAsc(a.doc.id, b.doc.id);
+  });
+
+  return candidates.slice(0, Math.max(0, limit));
+}
+
+export type SavedViewMobileAction =
+  | { readonly kind: "tasks"; readonly projectId?: string | undefined }
+  | { readonly kind: "projects"; readonly spaceId: SpaceId | null }
+  | {
+      readonly kind: "documents";
+      readonly spaceId: SpaceId | null;
+      readonly kindFilter: LibraryKindFilter;
+      readonly sortMode: LibrarySortMode;
+    };
+
+function resolveSavedViewSortMode(sortBy?: SavedView["filter"]["sortBy"]): LibrarySortMode {
+  if (sortBy === "createdAt") return "created";
+  if (sortBy === "title") return "title";
+  return "updated";
+}
+
+/**
+ * Resolves a read-only Saved View tap on mobile into either a Library filter update
+ * or navigation to Projects / Tasks without mutating the Saved View definition.
+ */
+export function resolveSavedViewAction(view: SavedView): SavedViewMobileAction {
+  if (view.targetEntityType === "task" || view.filter.target === "tasks") {
+    return {
+      kind: "tasks",
+      ...(view.filter.projectId ? { projectId: view.filter.projectId } : {}),
+    };
+  }
+  if (view.targetEntityType === "project" || view.filter.target === "projects") {
+    return {
+      kind: "projects",
+      spaceId: view.filter.spaceId ?? null,
+    };
+  }
+  return {
+    kind: "documents",
+    spaceId: view.filter.spaceId ?? null,
+    kindFilter: view.filter.kind ?? "all",
+    sortMode: resolveSavedViewSortMode(view.filter.sortBy),
+  };
+}
+
+/**
+ * Formats a concise read-only subtitle describing a Saved View's space and entity target.
+ */
+export function formatSavedViewSummary(
+  view: SavedView,
+  options: {
+    readonly spaceById: ReadonlyMap<SpaceId, Space>;
+    readonly allSpacesLabel: string;
+    readonly documentsLabel: string;
+    readonly tasksLabel: string;
+    readonly projectsLabel: string;
+    readonly kindLabels?: Readonly<Record<DocumentKind, string>> | undefined;
+  },
+): string {
+  const spaceName = view.filter.spaceId
+    ? (options.spaceById.get(view.filter.spaceId)?.name ?? options.allSpacesLabel)
+    : options.allSpacesLabel;
+  let targetLabel = options.documentsLabel;
+  if (view.targetEntityType === "task" || view.filter.target === "tasks") {
+    targetLabel = options.tasksLabel;
+  } else if (view.targetEntityType === "project" || view.filter.target === "projects") {
+    targetLabel = options.projectsLabel;
+  } else if (view.filter.kind && options.kindLabels) {
+    targetLabel = options.kindLabels[view.filter.kind];
+  }
+  return view.filter.tag ? `${spaceName} · ${targetLabel} · #${view.filter.tag}` : `${spaceName} · ${targetLabel}`;
 }

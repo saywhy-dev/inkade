@@ -14,6 +14,7 @@ import {
 } from "./useDocumentChromeState.ts";
 import { useDocumentFindAndMatrix } from "./useDocumentFindAndMatrix.ts";
 import { useDocumentQueriesAndSync } from "./useDocumentQueriesAndSync.ts";
+import { useDocumentPdfStudy } from "./useDocumentPdfStudy.ts";
 import { useDocumentSaveLifecycle } from "./useDocumentSaveLifecycle.ts";
 
 export type { ActiveDocumentSheet };
@@ -117,7 +118,16 @@ export function useDocumentDetailController(
     document: queries.document,
     displayTitle: queries.displayTitle,
     workspaceDocs: queries.workspaceDocs,
+    canvasRef,
+    onOpenAiAde: (initialTab, selection) =>
+      chrome.setActiveSheet({ kind: "aiAde", initialTab, selection }),
     onNavigateBack: chrome.handleNavigateBack,
+  });
+
+  const pdfStudy = useDocumentPdfStudy({
+    documentId,
+    isConnected,
+    canvasRef,
   });
 
   return {
@@ -127,6 +137,7 @@ export function useDocumentDetailController(
     ...chrome,
     ...findAndMatrix,
     ...actions,
+    pdfStudy,
     handleEnterEditMode,
     handleExitEditMode,
     handleRequestEditMode,

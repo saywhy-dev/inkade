@@ -18,7 +18,11 @@ import { ThreadDetailSheet } from "../src/features/threads/ThreadDetailSheet.tsx
 import { ThreadsFilterBar } from "../src/features/threads/ThreadsFilterBar.tsx";
 import { useThreadsTabState } from "../src/features/threads/useThreadsTabState.ts";
 import { triggerSelectionHaptic } from "../src/lib/haptics.ts";
-import { buildMobileTasksTabRoutePath } from "../src/shell/deep-link-mapper.ts";
+import {
+  buildMobileProjectRoutePath,
+  buildMobileSpaceRoutePath,
+  buildMobileTasksTabRoutePath,
+} from "../src/shell/deep-link-mapper.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 import { buildThemeListExtraData } from "../src/theme/tokens.ts";
 
@@ -118,9 +122,9 @@ export default function NativeThreadsScreen(): React.ReactElement {
       // second root-stack `(tabs)` screen above /threads.
       router.dismissTo(buildMobileTasksTabRoutePath({ taskId: target.entityId }));
     } else if (target.entityType === "project") {
-      router.dismissTo(buildMobileTasksTabRoutePath({ projectId: target.entityId }));
+      router.push(buildMobileProjectRoutePath(target.entityId));
     } else if (target.entityType === "space") {
-      router.dismissTo(`/(tabs)/library?spaceId=${encodedId}`);
+      router.push(buildMobileSpaceRoutePath(target.entityId));
     }
   }, []);
 

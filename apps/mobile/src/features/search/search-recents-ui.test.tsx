@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
   asDocumentId,
+  asProjectId,
   asSpaceId,
   asWorkspaceId,
   type DocumentKind,
@@ -217,5 +218,43 @@ describe("Search zero-query recents UI", () => {
     await submitWithEnter(screen, searchInput, "  Deep Work  ");
     await screen.waitFor(() => loadRecentSearches().length === 1);
     expect(loadRecentSearches()).toEqual(["Deep Work"]);
+  });
+
+  test("converges onto MobileScreen + MobileFilterBar and routes project search hits to /project/[projectId]", async () => {
+    const screen = await renderMobileScreen(<MobileSearchScreen />, {
+      seedData: {
+        searchHits: [
+          {
+            entityType: "project",
+            entityId: "prj_mobile",
+            projectId: asProjectId("prj_mobile"),
+            documentId: null,
+            nodeId: null,
+            title: "Enterprise Mobile Kernel",
+            snippet: "Mobile rollout campaign",
+            spaceId: asSpaceId("spc_research"),
+            tags: ["mobile"],
+            score: 5.0,
+            updatedAt: "2026-12-08T09:00:00.000Z",
+          },
+        ],
+      },
+    });
+    activeScreen = screen;
+
+    expect(screen.getByTestId("search-screen")).toBeTruthy();
+    expect(screen.getByTestId("search-filter-bar")).toBeTruthy();
+
+    const searchInput = screen.getByTestId("search-text-input") as HTMLInputElement;
+    await screen.changeText(searchInput, "Enterprise");
+    const projectHit = await screen.waitFor(() =>
+      screen.queryByTestId("search-result-prj_mobile"),
+    );
+    await screen.press(projectHit);
+    expect(
+      screen.routerCalls.some(
+        (call) => call.method === "push" && call.target === "/project/prj_mobile",
+      ),
+    ).toBe(true);
   });
 });

@@ -1,7 +1,10 @@
 import type { DocumentRecord, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { CalendarDateIcon } from "@solar-icons/react-native/linear/calendar-date";
 import { CopyIcon } from "@solar-icons/react-native/linear/copy";
+import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { HistoryIcon } from "@solar-icons/react-native/linear/history";
+import { LinkIcon } from "@solar-icons/react-native/linear/link";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import { PinIcon } from "@solar-icons/react-native/linear/pin";
 import { PinOffIcon } from "@solar-icons/react-native/linear/pin-off";
@@ -40,6 +43,9 @@ export interface DocumentMoreSheetProps {
   readonly onFindInDoc?: (() => void) | undefined;
   readonly onOpenRevisions?: (() => void) | undefined;
   readonly onChangeSpace: (spaceId: SpaceId) => void;
+  readonly onExcerptToDaily?: (() => void) | undefined;
+  readonly onCreateShareLink?: (() => void) | undefined;
+  readonly onExportMarkdown?: (() => void) | undefined;
   readonly onCopyMarkdown: () => void;
   readonly onTogglePin: () => void;
   readonly onTrashDocument: () => void;
@@ -90,6 +96,9 @@ function MoreActionRows({
   document,
   onFindInDoc,
   onOpenRevisions,
+  onExcerptToDaily,
+  onCreateShareLink,
+  onExportMarkdown,
   onCopyMarkdown,
   onTogglePin,
   onTrashDocument,
@@ -99,7 +108,7 @@ function MoreActionRows({
   const { theme } = useMobileTheme();
 
   return (
-    <View style={styles.edgeToEdge}>
+    <View style={styles.rowsGroup}>
       {onFindInDoc ? (
         <MobileRow
           testID="doc-more-find-btn"
@@ -148,6 +157,45 @@ function MoreActionRows({
           onClose();
         }}
       />
+
+      {onExcerptToDaily ? (
+        <MobileRow
+          testID="doc-more-excerpt-daily-btn"
+          surface="popover"
+          title={t("mobile.daily.todayStream")}
+          leading={<CalendarDateIcon size={20} color={theme.colors.statusIconForeground} />}
+          onPress={() => {
+            onClose();
+            onExcerptToDaily();
+          }}
+        />
+      ) : null}
+
+      {onCreateShareLink ? (
+        <MobileRow
+          testID="doc-more-share-btn"
+          surface="popover"
+          title={t("mobile.doc.createShareLink")}
+          leading={<LinkIcon size={20} color={theme.colors.statusIconForeground} />}
+          onPress={() => {
+            onClose();
+            onCreateShareLink();
+          }}
+        />
+      ) : null}
+
+      {onExportMarkdown ? (
+        <MobileRow
+          testID="doc-more-export-md-btn"
+          surface="popover"
+          title={t("mobile.doc.exportMarkdown")}
+          leading={<DocumentTextIcon size={20} color={theme.colors.statusIconForeground} />}
+          onPress={() => {
+            onClose();
+            onExportMarkdown();
+          }}
+        />
+      ) : null}
 
       <MobileRow
         surface="popover"
@@ -199,6 +247,9 @@ export function DocumentMoreSheet({
   onFindInDoc,
   onOpenRevisions,
   onChangeSpace,
+  onExcerptToDaily,
+  onCreateShareLink,
+  onExportMarkdown,
   onCopyMarkdown,
   onTogglePin,
   onTrashDocument,
@@ -228,6 +279,9 @@ export function DocumentMoreSheet({
           document={document}
           onFindInDoc={onFindInDoc}
           onOpenRevisions={onOpenRevisions}
+          onExcerptToDaily={onExcerptToDaily}
+          onCreateShareLink={onCreateShareLink}
+          onExportMarkdown={onExportMarkdown}
           onCopyMarkdown={onCopyMarkdown}
           onTogglePin={onTogglePin}
           onTrashDocument={onTrashDocument}
@@ -239,7 +293,7 @@ export function DocumentMoreSheet({
 }
 
 const styles = StyleSheet.create({
-  edgeToEdge: { marginHorizontal: -16 },
+  rowsGroup: { gap: 2 },
   moreBody: { gap: 12 },
   spaceSection: { gap: 8 },
   sectionLabel: { fontSize: 13, lineHeight: 18, fontWeight: "600" },

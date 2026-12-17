@@ -11,15 +11,16 @@ import { LegendList } from "@legendapp/list/react-native";
 import { ChatRoundDotsIcon } from "@solar-icons/react-native/linear/chat-round-dots";
 import { HighlighterIcon } from "@solar-icons/react-native/linear/highlighter";
 import { router } from "expo-router";
-import React, { useCallback, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useMemo, useState } from "react";
+import { StyleSheet, Text, View } from "react-native";
 import {
   MobileBadge,
-  MobileChip,
+  MobileCard,
   MobileEmptyState,
-  MobileRow,
+  MobileFilterBar,
   NativeInlineMarkdown,
   NativeRichText,
+  type MobileFilterOption,
 } from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { buildThemeListExtraData, resolveSpaceColor } from "../../theme/tokens.ts";
@@ -28,7 +29,11 @@ import {
   resolveCommentColorLabelKey,
 } from "./library-helpers.ts";
 import { useMobileHighlightsFeed } from "./useMobileHighlightsFeed.ts";
-import { buildMobileTasksTabRoutePath } from "../../shell/deep-link-mapper.ts";
+import {
+  buildMobileDocumentRoutePath,
+  buildMobileProjectRoutePath,
+  buildMobileTasksTabRoutePath,
+} from "../../shell/deep-link-mapper.ts";
 
 interface CommentFeedCardProps {
   readonly item: EntityCommentListItem;
@@ -121,7 +126,7 @@ function CommentFeedCard({
           backgroundColor: palette.bg,
           borderColor: theme.colors.surfaceRim,
           borderWidth: StyleSheet.hairlineWidth,
-          borderRadius: theme.radii.pill === 0 ? 0 : 12,
+          borderRadius: 12,
         },
       ]}
     >
@@ -140,24 +145,26 @@ function CommentFeedCard({
   );
 
   return (
-    <MobileRow
-      testID={`highlight-card-${item.id}`}
-      density="card"
-      surface="canvas"
-      accessibilityLabel={isDiscussion ? `${docTitle} — ${t("document.discussionsTitle")}` : docTitle}
-      onPress={() => {
-        if (item.targetType === "task") {
-          router.push(buildMobileTasksTabRoutePath({ taskId: item.targetId }));
-          return;
-        }
-        if (item.targetType === "project") {
-          router.push(buildMobileTasksTabRoutePath({ projectId: item.targetId }));
-          return;
-        }
-        router.push(`/doc/${encodeURIComponent(item.targetId)}`);
-      }}
-      title={headerOrQuote}
-      subtitle={
+    <View style={[styles.cardWrap, { paddingHorizontal: theme.spacing.screenX }]}>
+      <MobileCard
+        testID={`highlight-card-${item.id}`}
+        surface="canvas"
+        padding={14}
+        accessibilityLabel={isDiscussion ? `${docTitle} — ${t("document.discussionsTitle")}` : docTitle}
+        style={styles.card}
+        onPress={() => {
+          if (item.targetType === "task") {
+            router.push(buildMobileTasksTabRoutePath({ taskId: item.targetId }));
+            return;
+          }
+          if (item.targetType === "project") {
+            router.push(buildMobileProjectRoutePath(item.targetId));
+            return;
+          }
+          router.push(buildMobileDocumentRoutePath(item.targetId));
+        }}
+      >
+        {headerOrQuote}
         <View style={styles.cardBody}>
           {hasNote ? (
             <View style={styles.noteWrap}>
@@ -171,8 +178,8 @@ function CommentFeedCard({
           ) : null}
           <HighlightCardMetaRow space={space} docTitle={docTitle} relativeTime={relativeTime} />
         </View>
-      }
-    />
+      </MobileCard>
+    </View>
   );
 }
 
@@ -181,6 +188,9 @@ export interface LibraryHighlightsFeedProps {
   readonly spaceById: ReadonlyMap<SpaceId, Space>;
   readonly bottomPadding?: number | undefined;
 }
+
+const ALL_COLORS_KEY = "all" as const;
+type HighlightColorFilterKey = typeof ALL_COLORS_KEY | CommentColor;
 
 const COMMENT_COLORS: readonly CommentColor[] = [
   "amber",
@@ -202,6 +212,28 @@ export function LibraryHighlightsFeed({
   const [refreshing, setRefreshing] = useState(false);
 
   const feed = useMobileHighlightsFeed({ spaceId, color: selectedColor });
+
+  const colorOptions = useMemo<readonly MobileFilterOption<HighlightColorFilterKey>[]>(
+    () => [
+      {
+        key: ALL_COLORS_KEY,
+        label: t("mobile.common.all"),
+        testID: "highlight-color-all",
+      },
+      ...COMMENT_COLORS.map((color) => {
+        const swatch = theme.colors.commentColors[color];
+        const colorLabel = t(resolveCommentColorLabelKey(color));
+        return {
+          key: color,
+          label: colorLabel,
+          dotColor: swatch.border,
+          accessibilityLabel: colorLabel,
+          testID: `highlight-color-${color}`,
+        };
+      }),
+    ],
+    [t, theme.colors.commentColors],
+  );
 
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
@@ -232,37 +264,21 @@ export function LibraryHighlightsFeed({
 
   return (
     <View style={styles.root}>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.colorFilterScroll}
-        contentContainerStyle={[
-          styles.colorFilterRow,
-          { paddingHorizontal: theme.spacing.screenX },
-        ]}
-      >
-        <MobileChip
-          testID="highlight-color-all"
-          label={t("mobile.common.all")}
-          selected={selectedColor === null}
-          onPress={() => setSelectedColor(null)}
+      <View style={styles.colorFilterWrap}>
+        <MobileFilterBar
+          testID="highlight-color-filter-bar"
+          options={colorOptions}
+          selectedKey={selectedColor ?? ALL_COLORS_KEY}
+          allKey={ALL_COLORS_KEY}
+          onSelect={(next) => {
+            if (!next || next === ALL_COLORS_KEY) {
+              setSelectedColor(null);
+              return;
+            }
+            setSelectedColor(next);
+          }}
         />
-        {COMMENT_COLORS.map((color) => {
-          const swatch = theme.colors.commentColors[color];
-          const colorLabel = t(resolveCommentColorLabelKey(color));
-          return (
-            <MobileChip
-              key={color}
-              testID={`highlight-color-${color}`}
-              label={colorLabel}
-              accessibilityLabel={colorLabel}
-              dotColor={swatch.border}
-              selected={selectedColor === color}
-              onPress={() => setSelectedColor((prev) => (prev === color ? null : color))}
-            />
-          );
-        })}
-      </ScrollView>
+      </View>
 
       <LegendList
         data={feed.items}
@@ -287,10 +303,11 @@ export function LibraryHighlightsFeed({
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  colorFilterScroll: { flexGrow: 0, flexShrink: 0 },
-  colorFilterRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingBottom: 10 },
+  colorFilterWrap: { paddingBottom: 8 },
   listContent: { paddingTop: 2 },
-  cardBody: { gap: 8, paddingTop: 4 },
+  cardWrap: { paddingBottom: 10 },
+  card: { gap: 8 },
+  cardBody: { gap: 8 },
   quoteBlock: { paddingHorizontal: 12, paddingVertical: 10 },
   quoteRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
   quoteSwatchDot: { width: 7, height: 7, borderRadius: 3.5, marginTop: 8, flexShrink: 0 },

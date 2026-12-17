@@ -5,26 +5,23 @@ import type {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { BackspaceIcon } from "@solar-icons/react-native/linear/backspace";
-import { CalendarDateIcon } from "@solar-icons/react-native/linear/calendar-date";
 import { ChecklistMinimalisticIcon } from "@solar-icons/react-native/linear/checklist-minimalistic";
 import { CodeIcon } from "@solar-icons/react-native/linear/code";
 import { HighlighterIcon } from "@solar-icons/react-native/linear/highlighter";
-import { InfoCircleIcon } from "@solar-icons/react-native/linear/info-circle";
 import { LinkIcon } from "@solar-icons/react-native/linear/link";
+import { ListCollapseIcon } from "@solar-icons/react-native/linear/list-collapse";
 import { ListIndentDecreaseIcon } from "@solar-icons/react-native/linear/list-indent-decrease";
 import { ListIndentIncreaseIcon } from "@solar-icons/react-native/linear/list-indent-increase";
 import { ListOrderedIcon } from "@solar-icons/react-native/linear/list-ordered";
 import { ListUnorderedIcon } from "@solar-icons/react-native/linear/list-unordered";
-import { MinusIcon } from "@solar-icons/react-native/linear/minus";
 import { QuoteIcon } from "@solar-icons/react-native/linear/quote";
-import { TableIcon } from "@solar-icons/react-native/linear/table";
 import { UndoLeftRoundIcon } from "@solar-icons/react-native/linear/undo-left-round";
 import { UndoRightRoundIcon } from "@solar-icons/react-native/linear/undo-right-round";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Path, Svg } from "react-native-svg";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 import {
-  BentReturnIcon,
   FORMAT_MATRIX_HIGHLIGHT_COLORS,
   HIGHLIGHT_COLOR_LABEL_KEYS,
   keycapStyles,
@@ -131,37 +128,17 @@ export function FormatMatrixBlocksRow({
   );
 }
 
-export function FormatMatrixInsertRow({
-  onFireCommand,
-}: {
-  readonly onFireCommand: FireCommandFn;
-}): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const { theme } = useMobileTheme();
-
+function BentReturnIcon({ size, color }: { readonly size: number; readonly color: string }): React.ReactElement {
   return (
-    <View style={keycapStyles.row}>
-      <MatrixTile testID="format-matrix-table" label={t("mobile.editor.insertTable")} caption={t("mobile.editor.insertTable")} zone="outer" onPress={() => onFireCommand("insert_table")}>
-        <TableIcon size={16} color={theme.colors.foreground} />
-      </MatrixTile>
-      <MatrixTile testID="format-matrix-callout" label={t("mobile.editor.insertCallout")} caption={t("mobile.editor.insertCallout")} zone="outer" onPress={() => onFireCommand("insert_callout", { kind: "note" })}>
-        <InfoCircleIcon size={16} color={theme.colors.foreground} />
-      </MatrixTile>
-      <MatrixTile testID="format-matrix-divider" label={t("mobile.editor.insertDivider")} caption={t("mobile.editor.insertDivider")} zone="outer" onPress={() => onFireCommand("insert_divider")}>
-        <MinusIcon size={16} color={theme.colors.foreground} />
-      </MatrixTile>
-      <MatrixTile
-        testID="format-matrix-date"
-        label={t("mobile.editor.insertDate")}
-        caption={t("mobile.editor.insertDate")}
-        zone="outer"
-        styleOverride={rowStyles.dateTile}
-        contentStyleOverride={rowStyles.dateTileContent}
-        onPress={() => onFireCommand("insert_date")}
-      >
-        <CalendarDateIcon size={15} color={theme.colors.foreground} />
-      </MatrixTile>
-    </View>
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M19 6V12C19 13.6569 17.6569 15 16 15H6M6 15L10 11M6 15L10 19"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
   );
 }
 
@@ -169,32 +146,32 @@ export function FormatMatrixHighlightRow({
   activeHighlightColor,
   onSelectHighlight,
   onToggleHighlight,
+  onBackspace,
+  onNewline,
 }: {
   readonly activeHighlightColor: HighlightColor | null;
   readonly onSelectHighlight: (color: HighlightColor) => void;
   readonly onToggleHighlight: () => void;
+  readonly onBackspace: () => void;
+  readonly onNewline: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const activeSwatch = activeHighlightColor ? theme.colors.highlights[activeHighlightColor] : null;
   const swatchWellBg = theme.isDark ? "#191B22" : "#DFE2E8";
-  const keycapRadius = theme.radii.pill === 0 ? 0 : 9;
+  const keycapRadius = 9;
 
   return (
     <View testID="format-matrix-highlight-group" style={keycapStyles.row}>
       <MatrixTile
         testID="format-matrix-highlight-toggle"
         label={t("mobile.editor.highlightColor")}
-        caption={t("mobile.editor.highlightColor")}
         zone="inner"
         active={activeHighlightColor !== null}
-        captionColorOverride={activeSwatch ? theme.colors.foreground : undefined}
         styleOverride={
           activeSwatch
             ? {
-                flex: 0,
-                minWidth: 92,
-                paddingHorizontal: 11,
+                ...rowStyles.highlightKeycapFixed,
                 backgroundColor: activeSwatch.bg,
                 borderBottomColor: activeSwatch.border,
               }
@@ -202,7 +179,7 @@ export function FormatMatrixHighlightRow({
         }
         onPress={onToggleHighlight}
       >
-        <HighlighterIcon size={16} color={activeSwatch ? activeSwatch.border : theme.colors.foreground} />
+        <HighlighterIcon size={18} color={activeSwatch ? activeSwatch.border : theme.colors.foreground} />
       </MatrixTile>
 
       <View
@@ -245,15 +222,39 @@ export function FormatMatrixHighlightRow({
           );
         })}
       </View>
+
+      <MatrixTile
+        testID="format-matrix-backspace"
+        label={t("mobile.editor.backspace")}
+        zone="outer"
+        styleOverride={rowStyles.trailingActionKeycap}
+        onPress={onBackspace}
+      >
+        <BackspaceIcon size={18} color={theme.colors.foreground} />
+      </MatrixTile>
+      <MatrixTile
+        testID="format-matrix-newline"
+        label={t("mobile.editor.newline")}
+        zone="accent"
+        styleOverride={rowStyles.trailingActionKeycap}
+        onPress={onNewline}
+      >
+        <BentReturnIcon size={18} color={theme.colors.actionTintOnSolid} />
+      </MatrixTile>
     </View>
   );
 }
 
-export function FormatMatrixKeyLoopRow({
+/**
+ * Tactile Outline structural row combining outdent, indent, zoom-into-focus, checklist, undo, and redo.
+ */
+export function FormatMatrixOutlineRow({
   selection,
+  activeBlock,
   onFireCommand,
 }: {
   readonly selection: MobileCanvasSelectionState | null;
+  readonly activeBlock: string | null;
   readonly onFireCommand: FireCommandFn;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -264,12 +265,18 @@ export function FormatMatrixKeyLoopRow({
   const canRedo = selection ? selection.canRedo : true;
 
   return (
-    <View style={keycapStyles.row}>
+    <View testID="format-matrix-outline-row" style={keycapStyles.row}>
       <MatrixTile testID="format-matrix-outdent" label={t("mobile.doc.toolbarOutdent")} zone="outer" disabled={!canOutdent} onPress={() => onFireCommand("outdent")}>
         <ListIndentDecreaseIcon size={19} color={theme.colors.foreground} />
       </MatrixTile>
       <MatrixTile testID="format-matrix-indent" label={t("mobile.doc.toolbarIndent")} zone="outer" disabled={!canIndent} onPress={() => onFireCommand("indent")}>
         <ListIndentIncreaseIcon size={19} color={theme.colors.foreground} />
+      </MatrixTile>
+      <MatrixTile testID="format-matrix-focus" label={t("mobile.doc.toolbarZoom")} zone="accent" onPress={() => onFireCommand("zoomIn")}>
+        <ListCollapseIcon size={19} color={theme.colors.actionTintOnSolid} />
+      </MatrixTile>
+      <MatrixTile testID="format-matrix-taskList" label={t("mobile.doc.toolbarChecklist")} zone="inner" active={activeBlock === "taskList"} onPress={() => onFireCommand("taskList")}>
+        <ChecklistMinimalisticIcon size={19} color={activeBlock === "taskList" ? theme.colors.actionTint : theme.colors.foreground} />
       </MatrixTile>
       <MatrixTile testID="format-matrix-undo" label={t("outline.undo")} zone="inner" disabled={!canUndo} onPress={() => onFireCommand("undo")}>
         <UndoLeftRoundIcon size={19} color={theme.colors.foreground} />
@@ -277,31 +284,24 @@ export function FormatMatrixKeyLoopRow({
       <MatrixTile testID="format-matrix-redo" label={t("outline.redo")} zone="inner" disabled={!canRedo} onPress={() => onFireCommand("redo")}>
         <UndoRightRoundIcon size={19} color={theme.colors.foreground} />
       </MatrixTile>
-      <MatrixTile testID="format-matrix-backspace" label={t("mobile.editor.backspace")} zone="outer" onPress={() => onFireCommand("backspace")}>
-        <BackspaceIcon size={19} color={theme.colors.foreground} />
-      </MatrixTile>
-      <MatrixTile testID="format-matrix-newline" label={t("mobile.editor.newline")} zone="accent" onPress={() => onFireCommand("insert_newline")}>
-        <BentReturnIcon size={19} color={theme.colors.actionTintOnSolid} />
-      </MatrixTile>
     </View>
   );
 }
 
 const rowStyles = StyleSheet.create({
-  dateTile: { flex: 1.24, paddingHorizontal: 6 },
-  dateTileContent: { gap: 3 },
-  highlightKeycapFixed: { flex: 0, minWidth: 92, paddingHorizontal: 11 },
+  highlightKeycapFixed: { flex: 0, minWidth: 46, paddingHorizontal: 8 },
+  trailingActionKeycap: { flex: 0, minWidth: 44, paddingHorizontal: 8 },
   highlightWell: {
     flex: 1,
     minHeight: 46,
     borderBottomWidth: 1.5,
-    paddingHorizontal: 4,
+    paddingHorizontal: 2,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 2,
   },
-  highlightSwatchBtn: { flex: 1, minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
+  highlightSwatchBtn: { flex: 1, minWidth: 36, minHeight: 44, alignItems: "center", justifyContent: "center" },
   highlightActiveRing: { width: 30, height: 30, borderRadius: 15, borderWidth: 2, alignItems: "center", justifyContent: "center" },
   highlightDot: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5 },
 });

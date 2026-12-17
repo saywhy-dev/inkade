@@ -8,7 +8,6 @@ import {
   asThreadBindingId,
   asWorkflowStateId,
   asWorkspaceId,
-  UI_SKIN_IDS,
   userPreferencesPatchSchema,
   type AdeThreadBinding,
   type AdeThreadStatus,
@@ -46,9 +45,7 @@ import {
   buildFontSizePreferencesPatch,
   buildPaperPreferencesPatch,
   buildReaderFontPreferencesPatch,
-  buildSkinSwatchPreviews,
   buildSurfacePreferencesPatch,
-  buildUiSkinPreferencesPatch,
   FONT_SIZE_OPTIONS,
   PAPER_OPTIONS,
   READER_FONT_OPTIONS,
@@ -60,6 +57,7 @@ import {
   resolveSyncPhaseLabelKey,
   SURFACE_OPTIONS,
 } from "../features/settings/settings-helpers.ts";
+import { buildMobileTheme } from "../theme/tokens.ts";
 import {
   buildThreadDiffViewModel,
   countThreadsByFilter,
@@ -493,7 +491,7 @@ describe("Capture helpers: live triggers and markdown formatting", () => {
   });
 });
 
-describe("Wave 3 Settings helpers: preference patch mapping, 10-skin swatches & conflict diffs", () => {
+describe("Wave 3 Settings helpers: preference patch mapping & conflict diffs", () => {
   test("maps all mobile appearance & reader controls into schema-valid UserPreferencesPatch payloads", () => {
     for (const surface of SURFACE_OPTIONS) {
       const patch = buildSurfacePreferencesPatch(surface);
@@ -542,12 +540,6 @@ describe("Wave 3 Settings helpers: preference patch mapping, 10-skin swatches & 
       expect(typeof resolveNestedCatalogValue(zhCN, resolvePaperLabelKey(paper))).toBe("string");
     }
 
-    for (const skinId of UI_SKIN_IDS) {
-      expect(userPreferencesPatchSchema.safeParse(buildUiSkinPreferencesPatch(skinId)).success).toBe(
-        true,
-      );
-    }
-
     expect(typeof resolveNestedCatalogValue(zhCN, resolveSyncPhaseLabelKey("syncing"))).toBe(
       "string",
     );
@@ -556,19 +548,25 @@ describe("Wave 3 Settings helpers: preference patch mapping, 10-skin swatches & 
     );
   });
 
-  test("builds 10 semantic skin swatches and tokenizes sync conflict diffs cleanly", () => {
-    const darkSwatches = buildSkinSwatchPreviews(true);
-    expect(darkSwatches).toHaveLength(10);
-    for (const swatch of darkSwatches) {
-      expect(typeof resolveNestedCatalogValue(zhCN, swatch.nameKey)).toBe("string");
-      expect(typeof resolveNestedCatalogValue(enUS, swatch.nameKey)).toBe("string");
-      expect(typeof resolveNestedCatalogValue(zhCN, swatch.tagKey)).toBe("string");
-      expect(typeof resolveNestedCatalogValue(enUS, swatch.tagKey)).toBe("string");
-    }
-    const win98 = darkSwatches.find((s) => s.id === "windows-98");
-    expect(win98?.forceLightMode).toBe(true);
-    expect(win98?.ground).toBe("#c0c0c0");
+  test("locks single Inkade Native radii, spacing, and four-domain tokens across settings surfaces", () => {
+    const light = buildMobileTheme({ preference: "light" });
+    const dark = buildMobileTheme({ preference: "dark" });
+    const expectedRadii = { control: 10, card: 14, group: 16, sheet: 24, pill: 999 };
 
+    expect(light.radii).toEqual(expectedRadii);
+    expect(dark.radii).toEqual(expectedRadii);
+    expect(light.spacing.screenX).toBe(18);
+    expect(light.spacing.sectionGap).toBe(28);
+    expect(light.spacing.rowMinHeight).toBeGreaterThanOrEqual(56);
+    expect(light.colors.trough).toBe(light.colors.subtleSurface);
+    expect(dark.colors.trough).toBe(dark.colors.subtleSurface);
+    expect(light.colors.elevated).toBe(light.colors.elevatedSurface);
+    expect(dark.colors.elevated).toBe(dark.colors.elevatedSurface);
+    expect(Object.hasOwn(light, "uiSkinId")).toBe(false);
+    expect(Object.hasOwn(dark, "uiSkinId")).toBe(false);
+  });
+
+  test("tokenizes sync conflict diffs cleanly", () => {
     const conflictRecord: OutboxMutationRecord = {
       mutationId: "mut_conflict_1",
       clientId: "cli_mobile",

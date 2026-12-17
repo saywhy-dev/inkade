@@ -6,14 +6,14 @@ import {
   renderMobileScreen,
   type RenderedMobileScreen,
 } from "../../test-utils/rn-screen-harness.tsx";
-import { InboxTriageList } from "./InboxTriageList.tsx";
-
 let InboxTabScreen: React.ComponentType;
+let InboxTriageList: typeof import("./InboxTriageList.tsx").InboxTriageList;
 let activeScreen: RenderedMobileScreen | null = null;
 
 beforeAll(async () => {
   await ensureRnModuleMocks();
   InboxTabScreen = (await import("../../../app/(tabs)/inbox.tsx")).default;
+  ({ InboxTriageList } = await import("./InboxTriageList.tsx"));
 });
 
 afterEach(async () => {
@@ -26,7 +26,7 @@ afterEach(async () => {
 describe("Inbox empty state polish", () => {
   test("zero-item inbox shows descriptive subtitle and one Quick Capture CTA to inbox capture", async () => {
     const screen = await renderMobileScreen(<InboxTabScreen />, {
-      seedData: { documents: [] },
+      seedData: { documents: [], threadBindings: [] },
     });
     activeScreen = screen;
 

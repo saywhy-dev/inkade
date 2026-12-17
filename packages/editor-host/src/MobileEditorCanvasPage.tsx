@@ -4,7 +4,12 @@ import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
 import { ArticleReader } from "@inkade/editor/reader";
 import { getLoadedMathPlugins, hasMathMarkdownSyntax, subscribeKatexLoad } from "@inkade/editor/katex-lazy";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { cn, createInkadeSkin, InkadeSkinBoundary } from "@inkade/ui/primitives";
+import {
+  cn,
+  createInkadeSkin,
+  DEFAULT_INKADE_SKIN_ID,
+  InkadeSkinBoundary,
+} from "@inkade/ui/primitives";
 import type React from "react";
 import { Component, useCallback, useEffect, useMemo, useState } from "react";
 import { ensureKatexCssLoaded } from "@inkade/editor/katex-css";
@@ -16,12 +21,13 @@ import {
   isPreloadDocId,
   reportMobileCanvasRuntimeError,
   resolveMobileCanvasCleanBody,
-  resolveMobileCanvasSkinId,
 } from "./bridge-contract.ts";
 import {
   useMobileEditorBridge,
   type MobileEditorBridgeController,
 } from "./useMobileEditorBridge.ts";
+
+const CANVAS_INKADE_SKIN = createInkadeSkin({ id: DEFAULT_INKADE_SKIN_ID });
 
 export interface MobileEditorCanvasPageProps {
   readonly docId: string;
@@ -294,9 +300,6 @@ function MobileEditorCanvasContent({
     state.hasReceivedDocument,
   );
 
-  const skinId = resolveMobileCanvasSkinId(theme);
-  const canvasSkin = useMemo(() => createInkadeSkin({ id: skinId }), [skinId]);
-
   useEffect(() => {
     if (!state.hasReceivedDocument || state.mode !== "read") return;
     const container = canvasRootRef.current;
@@ -354,7 +357,7 @@ function MobileEditorCanvasContent({
   const isSepia = theme.paperMode === "sepia";
 
   return (
-    <InkadeSkinBoundary skin={canvasSkin}>
+    <InkadeSkinBoundary skin={CANVAS_INKADE_SKIN}>
       <div
         className={cn(
           "inkade-mobile-canvas min-h-svh w-full max-w-full bg-background text-foreground",

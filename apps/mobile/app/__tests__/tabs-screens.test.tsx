@@ -162,16 +162,32 @@ describe("Mobile native screens — Connect & Primary Tabs (5/11)", () => {
     expect(screen.requests.some((r) => r.path === "/api/v1/sync/push" && JSON.stringify(r.body).includes("Unsaved thought"))).toBe(false);
   });
 
-  test("3. InboxTabScreen renders seeded inbox items, switches filter buckets, and archives via triage dock", async () => {
+  test("3. InboxTabScreen renders unified 4-segment triage (pending/clips/snoozed/sync) and archives via triage dock", async () => {
     const screen = await renderMobileScreen(<InboxTabScreen />);
     activeScreen = screen;
 
     expect(screen.getByTestId("inbox-header")).toBeTruthy();
     expect(screen.getByTestId("inbox-segmented-control")).toBeTruthy();
+    expect(screen.getByTestId("inbox-seg-pending")).toBeTruthy();
+    expect(screen.getByTestId("inbox-seg-clips")).toBeTruthy();
+    expect(screen.getByTestId("inbox-seg-snoozed")).toBeTruthy();
+    expect(screen.getByTestId("inbox-seg-sync")).toBeTruthy();
+
+    // Default "pending" segment surfaces seeded pending ADE approval item.
+    const approvalRow = await screen.waitFor(() =>
+      screen.queryByTestId("inbox-approval-thr_approval_1"),
+    );
+    expect(approvalRow).toBeTruthy();
+
+    // Switch across snoozed -> sync -> clips.
+    await screen.press(screen.getByTestId("inbox-seg-snoozed"));
+    await screen.waitFor(() => screen.queryByTestId("inbox-approval-thr_approval_1") === null);
+
+    await screen.press(screen.getByTestId("inbox-seg-clips"));
     const clipRow = await screen.waitFor(() => screen.queryByTestId("inbox-row-doc_clip_1"));
     expect(clipRow.textContent).toContain("React Native Performance Deep Dive");
 
-    // Switch filter buckets: Sync panel -> Clips -> All.
+    // Switch filter buckets: Sync panel -> Clips.
     await screen.press(screen.getByTestId("inbox-seg-sync"));
     await screen.waitFor(() => screen.queryByTestId("inbox-row-doc_clip_1") === null);
 

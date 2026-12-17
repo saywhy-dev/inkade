@@ -18,7 +18,6 @@ function cleanupKv(): void {
   clearMobilePreferencesSyncMeta();
   removeKvKey(MOBILE_KV_KEYS.surface);
   removeKvKey(MOBILE_KV_KEYS.accent);
-  removeKvKey(MOBILE_KV_KEYS.uiSkin);
   removeKvKey(MOBILE_KV_KEYS.paper);
   removeKvKey(MOBILE_KV_KEYS.readerFont);
   removeKvKey(MOBILE_KV_KEYS.readerFontSize);
@@ -39,9 +38,6 @@ describe("Mobile bidirectional preferences sync storage adapter", () => {
     expect(themePrefFieldToPatch("accent", "terracotta")).toEqual({
       appearance: { accentPreset: "terracotta" },
     });
-    expect(themePrefFieldToPatch("uiSkinId", "linear")).toEqual({
-      appearance: { uiSkinId: "linear" },
-    });
     expect(themePrefFieldToPatch("paper", "sepia")).toEqual({ reader: { paper: "sepia" } });
     expect(themePrefFieldToPatch("readerFont", "serif")).toEqual({ reader: { fontFamily: "serif" } });
     expect(themePrefFieldToPatch("fontSize", "lg")).toEqual({ reader: { fontSize: "lg" } });
@@ -51,7 +47,6 @@ describe("Mobile bidirectional preferences sync storage adapter", () => {
     const prefs: ThemePrefsState = {
       surface: "dark-dimmed",
       accent: "indigo",
-      uiSkinId: "modern-apple",
       paper: "sepia",
       readerFont: "mono",
       fontSize: "lg",
@@ -63,11 +58,11 @@ describe("Mobile bidirectional preferences sync storage adapter", () => {
     expect(extracted).toEqual({
       surface: "dark-dimmed",
       accent: "indigo",
-      uiSkinId: "modern-apple",
       paper: "sepia",
       readerFont: "mono",
       fontSize: "lg",
     });
+    expect(Object.hasOwn(prefs, "uiSkinId")).toBe(false);
   });
 
   test("coalesces offline pending patches in KV across restarts and clears on flush", async () => {
@@ -146,7 +141,8 @@ describe("Mobile bidirectional preferences sync storage adapter", () => {
     expect(readMobilePreferencesSyncMeta()?.pendingPatch).toBeNull();
     expect(readMobilePreferencesSyncMeta()?.updatedAt).toBe("2026-12-08T12:00:00.000Z");
     expect(appliedPatches).toHaveLength(1);
-    expect(appliedPatches[0]?.uiSkinId).toBe("linear");
+    expect((appliedPatches[0] as Record<string, unknown> | undefined)?.uiSkinId).toBeUndefined();
+    expect(readMobilePreferencesSyncMeta()?.preferences.appearance.uiSkinId).toBe("linear");
 
     // Switching principal resets stored sync meta cleanly
     const adapterNextPrincipal = createMobilePreferencesStorageAdapter({
@@ -227,5 +223,58 @@ describe("Mobile bidirectional preferences sync storage adapter", () => {
     expect(localSnap?.preferences.layout.weekStartDay).toBe("sunday");
     expect(localSnap?.preferences.layout.sendMessageKey).toBe("enter");
     expect((localSnap?.preferences.appearance as Record<string, unknown>).hoverPeek).toBe(false);
+  });
+
+  test("ignores remote Web uiSkinId and preserves it untouched in outgoing pending patches", async () => {
+    const base = cloneDefaultUserPreferences();
+    const remotePrefs = {
+      ...base,
+      appearance: {
+        ...base.appearance,
+        themePreference: "dark" as const,
+        surfaceTheme: "dark" as const,
+        accentPreset: "indigo" as const,
+        uiSkinId: "modern-apple" as const,
+      },
+    };
+    const appliedPatches: Partial<ThemePrefsState>[] = [];
+    const adapter = createMobilePreferencesStorageAdapter({
+      principalKey: "https://a.test|token|t_skin|ws_1|usr_1",
+      readThemePrefs: readAllThemePrefs,
+      getPendingPatch: () => null,
+      applyRemoteThemePrefs: (patch) => appliedPatches.push(patch),
+      clearLocallyOverriddenKeys: () => undefined,
+      onHydratedPendingPatch: () => undefined,
+      onFlushedSnapshot: () => undefined,
+      onPrincipalReset: () => undefined,
+    });
+
+    adapter.applyLocal?.({
+      preferences: remotePrefs,
+      updatedAt: "2026-12-10T09:00:00.000Z",
+      pendingPatch: null,
+    });
+    expect(appliedPatches).toHaveLength(1);
+    expect((appliedPatches[0] as Record<string, unknown>).uiSkinId).toBeUndefined();
+    expect(Object.hasOwn(appliedPatches[0] ?? {}, "uiSkinId")).toBe(false);
+
+    await adapter.writeLocal({
+      preferences: remotePrefs,
+      updatedAt: "2026-12-10T09:00:00.000Z",
+      pendingPatch: null,
+    });
+    persistMergedPendingPreferencesPatch({ appearance: { accentPreset: "sage" } });
+    const pending = readPersistedPendingPreferencesPatch();
+    expect(pending).toEqual({ appearance: { accentPreset: "sage" } });
+    expect((pending?.appearance as Record<string, unknown> | undefined)?.uiSkinId).toBeUndefined();
+    expect(readMobilePreferencesSyncMeta()?.preferences.appearance.uiSkinId).toBe("modern-apple");
+
+    const localSnapshot = await adapter.readLocal();
+    expect(localSnapshot?.preferences.appearance.uiSkinId).toBe("modern-apple");
+    const mergedWithRemote = themePrefsToUserPreferences(
+      readAllThemePrefs(),
+      localSnapshot?.preferences,
+    );
+    expect(mergedWithRemote.appearance.uiSkinId).toBe("modern-apple");
   });
 });

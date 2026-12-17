@@ -1,5 +1,8 @@
 import {
   asDocumentId,
+  asEntityCommentId,
+  asOutlineNodeId,
+  asProjectId,
   asSpaceId,
   asWorkflowStateId,
   asWorkspaceId,
@@ -9,9 +12,14 @@ import {
   safeDecodeUriComponent,
   SYNC_MAX_PROTOCOL_VERSION,
   TASK_PRIORITIES,
+  agentPendingApprovalSchema,
+  agentSteeringNoteSchema,
+  type AdeThreadBinding,
+  type AdeThreadStatus,
   type DocumentRecord,
   type DocumentTriageState,
   type EntityCommentListItem,
+  type OutlineNode,
   type TaskPriority,
 } from "@inkade/core";
 import type { FetchLike } from "@inkade/sdk";
@@ -19,7 +27,15 @@ import {
   SEED_FIXED_ISO,
   type MutableMobileSeedState,
 } from "./rn-mock-fixtures.ts";
-import { handleMockTaskRoutes } from "./rn-mock-task-routes.ts";
+import {
+  applyMockProjectSyncOp,
+  handleMockSpaceAndProjectRoutes,
+} from "./rn-mock-project-routes.ts";
+import {
+  applyMockDocumentAndOutlineSyncOp,
+  handleMockMediaAndIngestRoutes,
+} from "./rn-mock-document-sync.ts";
+import { buildMockTaskRecord, handleMockTaskRoutes } from "./rn-mock-task-routes.ts";
 
 export {
   createMobileSeedState,
@@ -254,8 +270,10 @@ function handleDocumentRoutes(
   }
   if (suffix === "backlinks") return jsonResp({ links: [] });
   if (suffix === "related") return jsonResp({ related: [] });
-  if (suffix === "outline-nodes") {
-    const nodes = doc?.dailyDate ? (state.dailyNodesByDate[doc.dailyDate] ?? []) : [];
+  if (suffix === "nodes" || suffix === "outline-nodes") {
+    const nodes =
+      state.outlineNodesByDocId[docId] ??
+      (doc?.dailyDate ? (state.dailyNodesByDate[doc.dailyDate] ?? []) : []);
     return jsonResp({ nodes });
   }
   if (!doc) return jsonResp({ error: { code: "NOT_FOUND", message: "Not found" } }, 404);
@@ -325,6 +343,9 @@ function applySyncTaskUpdateToSeedState(
         ? { descriptionMarkdown: patch.descriptionMarkdown }
         : {}),
       ...(nextPriority ? { priority: nextPriority } : {}),
+      ...(patch.dueDate === null || typeof patch.dueDate === "string"
+        ? { dueDate: patch.dueDate }
+        : {}),
       ...(patch.scheduledDate === null || typeof patch.scheduledDate === "string"
         ? { scheduledDate: patch.scheduledDate }
         : {}),
@@ -334,10 +355,115 @@ function applySyncTaskUpdateToSeedState(
       ...(patch.durationMin === null || typeof patch.durationMin === "number"
         ? { durationMin: patch.durationMin }
         : {}),
+      ...(patch.projectId === null || typeof patch.projectId === "string"
+        ? { projectId: patch.projectId ? asProjectId(patch.projectId) : null }
+        : {}),
+      ...(typeof patch.spaceId === "string" ? { spaceId: asSpaceId(patch.spaceId) } : {}),
       version: task.version + 1,
       updatedAt: SEED_FIXED_ISO,
     };
   });
+}
+
+function buildMockCommentItem(
+  state: MutableMobileSeedState,
+  commentId: string,
+  fields: Record<string, unknown>,
+  defaults?: {
+    readonly spaceId?: EntityCommentListItem["spaceId"] | undefined;
+    readonly targetType?: EntityCommentListItem["targetType"] | undefined;
+    readonly targetId?: string | undefined;
+    readonly parentId?: string | null | undefined;
+  },
+): EntityCommentListItem {
+  const defaultSpaceId = state.spaces[0]?.id ?? asSpaceId("spc_inbox");
+  const resolvedSpaceId =
+    defaults?.spaceId ?? (typeof fields.spaceId === "string" ? asSpaceId(fields.spaceId) : defaultSpaceId);
+  const fallbackParentId = typeof fields.parentId === "string" ? fields.parentId : null;
+  const resolvedParentId = defaults?.parentId !== undefined ? defaults.parentId : fallbackParentId;
+  return {
+    id: asEntityCommentId(commentId),
+    workspaceId: state.whoami.workspaceId,
+    spaceId: resolvedSpaceId,
+    targetType:
+      defaults?.targetType ??
+      (typeof fields.targetType === "string"
+        ? (fields.targetType as EntityCommentListItem["targetType"])
+        : "task"),
+    targetId:
+      defaults?.targetId ?? (typeof fields.targetId === "string" ? fields.targetId : ""),
+    parentId: resolvedParentId ? asEntityCommentId(resolvedParentId) : null,
+    anchorKind: "entity",
+    color: "amber",
+    anchor: null,
+    authorType:
+      typeof fields.authorType === "string"
+        ? (fields.authorType as EntityCommentListItem["authorType"])
+        : "human",
+    authorId: state.whoami.userId,
+    authorName: typeof fields.authorName === "string" ? fields.authorName : "Mobile User",
+    bodyMarkdown: typeof fields.bodyMarkdown === "string" ? fields.bodyMarkdown : "",
+    trustTier: "owner_authored",
+    status: "open",
+    bindingId: null,
+    wakeEventId: null,
+    sentToAgentAt: null,
+    resolvedAt: null,
+    resolvedByType: null,
+    version: 1,
+    createdAt: SEED_FIXED_ISO,
+    updatedAt: SEED_FIXED_ISO,
+    deletedAt: null,
+  };
+}
+
+function applySyncDocPatchToSeedState(
+  state: MutableMobileSeedState,
+  entityId: string,
+  patch: Record<string, unknown>,
+): void {
+  state.documents = state.documents.map((doc) => {
+    if (doc.id !== entityId) return doc;
+    const nextTriage = mergeMockDocumentTriage(doc.triage, patch);
+    return {
+      ...doc,
+      ...(typeof patch.title === "string" ? { title: patch.title } : {}),
+      ...(typeof patch.pinned === "boolean" ? { pinned: patch.pinned } : {}),
+      ...(typeof patch.spaceId === "string" ? { spaceId: asSpaceId(patch.spaceId) } : {}),
+      ...(nextTriage ? { triage: nextTriage } : {}),
+      version: doc.version + 1,
+      updatedAt: SEED_FIXED_ISO,
+    };
+  });
+}
+
+function applySyncLifecycleToSeedState(
+  state: MutableMobileSeedState,
+  entityType: unknown,
+  entityId: string,
+  transition: unknown,
+): void {
+  const isHardDelete = transition === "hard_delete";
+  const isTrash = transition === "delete" || transition === "trash";
+  const isRestore = transition === "restore";
+  const nextTrashedAt = isTrash ? SEED_FIXED_ISO : null;
+  if (entityType === "task") {
+    if (isHardDelete) {
+      state.tasks = state.tasks.filter((t) => t.id !== entityId);
+    } else if (isTrash || isRestore) {
+      state.tasks = state.tasks.map((t) =>
+        t.id === entityId ? { ...t, trashedAt: nextTrashedAt, updatedAt: SEED_FIXED_ISO } : t,
+      );
+    }
+  } else if (entityType === "document") {
+    if (isHardDelete) {
+      state.documents = state.documents.filter((d) => d.id !== entityId);
+    } else if (isTrash || isRestore) {
+      state.documents = state.documents.map((d) =>
+        d.id === entityId ? { ...d, trashedAt: nextTrashedAt, updatedAt: SEED_FIXED_ISO } : d,
+      );
+    }
+  }
 }
 
 export function applySyncOpToSeedState(
@@ -346,6 +472,11 @@ export function applySyncOpToSeedState(
     readonly op?: unknown;
     readonly entityType?: unknown;
     readonly entityId?: unknown;
+    readonly payload?: unknown;
+    readonly input?: unknown;
+    readonly targetType?: unknown;
+    readonly targetId?: unknown;
+    readonly spaceId?: unknown;
     readonly patch?: unknown;
     readonly operations?: unknown;
     readonly transition?: unknown;
@@ -353,91 +484,51 @@ export function applySyncOpToSeedState(
     readonly action?: unknown;
   },
 ): void {
+  applyMockProjectSyncOp(state, op);
+  if (applyMockDocumentAndOutlineSyncOp(state, op)) {
+    return;
+  }
   if (
-    op.op === "object.patch" &&
+    op.op === "object.upsert" &&
     op.entityType === "task" &&
     typeof op.entityId === "string" &&
-    op.patch &&
-    typeof op.patch === "object"
+    op.payload &&
+    typeof op.payload === "object"
   ) {
-    applySyncTaskUpdateToSeedState(state, op.entityId, op.patch as Record<string, unknown>);
+    const p = op.payload as Record<string, unknown>;
+    const created = buildMockTaskRecord(
+      state,
+      op.entityId,
+      p,
+      parseMockTaskPriority(p.priority) ?? undefined,
+    );
+    state.tasks = [...state.tasks.filter((t) => t.id !== created.id), created];
+    return;
   }
-  if (
-    op.op === "object.patch" &&
-    op.entityType === "document" &&
-    typeof op.entityId === "string" &&
-    op.patch &&
-    typeof op.patch === "object"
-  ) {
+  if (op.op === "object.patch" && typeof op.entityId === "string" && op.patch && typeof op.patch === "object") {
     const patch = op.patch as Record<string, unknown>;
-    state.documents = state.documents.map((doc) => {
-      if (doc.id !== op.entityId) return doc;
-      const nextTriage = mergeMockDocumentTriage(doc.triage, patch);
-      return {
-        ...doc,
-        ...(typeof patch.title === "string" ? { title: patch.title } : {}),
-        ...(typeof patch.pinned === "boolean" ? { pinned: patch.pinned } : {}),
-        ...(typeof patch.spaceId === "string" ? { spaceId: asSpaceId(patch.spaceId) } : {}),
-        ...(nextTriage ? { triage: nextTriage } : {}),
-        version: doc.version + 1,
-        updatedAt: SEED_FIXED_ISO,
-      };
-    });
+    if (op.entityType === "task") applySyncTaskUpdateToSeedState(state, op.entityId, patch);
+    else if (op.entityType === "document") applySyncDocPatchToSeedState(state, op.entityId, patch);
+    return;
   }
   if (op.op === "object.lifecycle" && typeof op.entityId === "string") {
-    if (op.entityType === "task") {
-      if (op.transition === "hard_delete") {
-        state.tasks = state.tasks.filter((task) => task.id !== op.entityId);
-      } else if (op.transition === "delete" || op.transition === "trash") {
-        state.tasks = state.tasks.map((task) =>
-          task.id === op.entityId
-            ? { ...task, trashedAt: SEED_FIXED_ISO, updatedAt: SEED_FIXED_ISO }
-            : task,
-        );
-      } else if (op.transition === "restore") {
-        state.tasks = state.tasks.map((task) =>
-          task.id === op.entityId
-            ? { ...task, trashedAt: null, updatedAt: SEED_FIXED_ISO }
-            : task,
-        );
-      }
-    }
-    if (op.entityType === "document") {
-      if (op.transition === "hard_delete") {
-        state.documents = state.documents.filter((doc) => doc.id !== op.entityId);
-      } else if (op.transition === "delete" || op.transition === "trash") {
-        state.documents = state.documents.map((doc) =>
-          doc.id === op.entityId
-            ? { ...doc, trashedAt: SEED_FIXED_ISO, updatedAt: SEED_FIXED_ISO }
-            : doc,
-        );
-      } else if (op.transition === "restore") {
-        state.documents = state.documents.map((doc) =>
-          doc.id === op.entityId
-            ? { ...doc, trashedAt: null, updatedAt: SEED_FIXED_ISO }
-            : doc,
-        );
-      }
-    }
+    applySyncLifecycleToSeedState(state, op.entityType, op.entityId, op.transition);
+    return;
   }
-  if (
-    op.op === "relation.mutate" &&
-    op.relation === "entity_comment" &&
-    op.action === "delete" &&
-    typeof op.entityId === "string"
-  ) {
-    state.entityComments = state.entityComments.filter((c) => c.id !== op.entityId);
-  }
-  if (op.op === "outline.batch" && Array.isArray(op.operations)) {
-    for (const step of op.operations as Array<Record<string, unknown>>) {
-      if (step.op === "update" && typeof step.nodeId === "string" && typeof step.checked === "boolean") {
-        for (const [date, nodes] of Object.entries(state.dailyNodesByDate)) {
-          state.dailyNodesByDate[date] = nodes.map((n) =>
-            n.id === step.nodeId ? { ...n, checked: step.checked as boolean } : n,
-          );
-        }
-      }
+  if (op.op === "relation.mutate" && op.relation === "entity_comment" && typeof op.entityId === "string") {
+    if (op.action === "delete") {
+      state.entityComments = state.entityComments.filter((c) => c.id !== op.entityId);
+    } else if (op.action === "create") {
+      const fallbackPayload = op.payload && typeof op.payload === "object" ? op.payload : {};
+      const raw = (op.input && typeof op.input === "object" ? op.input : fallbackPayload) as Record<string, unknown>;
+      const created = buildMockCommentItem(state, op.entityId, raw, {
+        spaceId: typeof op.spaceId === "string" ? asSpaceId(op.spaceId) : undefined,
+        targetType: typeof op.targetType === "string" ? (op.targetType as EntityCommentListItem["targetType"]) : undefined,
+        targetId: typeof op.targetId === "string" ? op.targetId : undefined,
+      });
+      state.entityComments = [...state.entityComments.filter((c) => c.id !== created.id), created];
     }
+    return;
   }
 }
 
@@ -448,6 +539,241 @@ function applySyncPushToSeedState(
   for (const mut of rawMuts) {
     if (mut.op) applySyncOpToSeedState(state, mut.op);
   }
+}
+
+function handleMockDailyAndTemplateRoutes(
+  state: MutableMobileSeedState,
+  method: string,
+  path: string,
+  url: URL,
+  body: Record<string, unknown>,
+): Response | null {
+  if (path === "/api/v1/outline-nodes/rollover" && method === "POST") {
+    const fromDoc = state.documents.find((d) => d.id === body.fromDocumentId);
+    const toDoc = state.documents.find((d) => d.id === body.toDocumentId);
+    const fromDate = fromDoc?.dailyDate;
+    const toDate = toDoc?.dailyDate;
+    if (!fromDate || !toDate || !toDoc) return jsonResp({ nodes: [] });
+    const sourceNodes = state.dailyNodesByDate[fromDate] ?? [];
+    const targetNodes = state.dailyNodesByDate[toDate] ?? [];
+    const rolled: OutlineNode[] = sourceNodes
+      .filter((n) => n.deletedAt === null && n.checked === false && !n.rolledOverToDocId)
+      .map((n, index) => ({
+        ...n,
+        id: asOutlineNodeId(`${n.id}_rolled_${index}`),
+        documentId: toDoc.id,
+        orderKey: `r${index}`,
+        rolledOverToDocId: null,
+        createdAt: SEED_FIXED_ISO,
+        updatedAt: SEED_FIXED_ISO,
+      }));
+    const eligibleIds = new Set(sourceNodes.filter((n) => n.deletedAt === null && n.checked === false && !n.rolledOverToDocId).map((n) => n.id));
+    state.dailyNodesByDate[fromDate] = sourceNodes.map((n) =>
+      eligibleIds.has(n.id) ? { ...n, rolledOverToDocId: toDoc.id } : n,
+    );
+    state.dailyNodesByDate[toDate] = [...targetNodes, ...rolled];
+    return jsonResp({ nodes: rolled });
+  }
+  if (path === "/api/v1/templates" && method === "GET") {
+    const kind = url.searchParams.get("kind");
+    return jsonResp({
+      templates: kind ? state.templates.filter((tpl) => tpl.kind === kind) : state.templates,
+    });
+  }
+  if (/^\/api\/v1\/templates\/[^/]+\/apply$/.test(path) && method === "POST") {
+    const targetDoc =
+      state.documents.find((d) => d.id === body.documentId || (d.dailyDate && d.dailyDate === body.dailyDate)) ??
+      state.documents[0];
+    if (!targetDoc?.dailyDate) return jsonResp({ document: targetDoc, nodes: [] });
+    const existing = state.dailyNodesByDate[targetDoc.dailyDate] ?? [];
+    const createdNode: OutlineNode = {
+      id: asOutlineNodeId(`nod_tpl_${existing.length + 1}`),
+      documentId: targetDoc.id,
+      parentNodeId: null,
+      orderKey: `t${existing.length + 1}`,
+      contentMarkdown: "Template morning check-in",
+      contentText: "Template morning check-in",
+      noteMarkdown: "",
+      noteText: "",
+      checked: null,
+      collapsed: false,
+      authorType: "human",
+      authorId: null,
+      sourceBindingId: null,
+      createdAt: SEED_FIXED_ISO,
+      updatedAt: SEED_FIXED_ISO,
+      deletedAt: null,
+    };
+    state.dailyNodesByDate[targetDoc.dailyDate] = [...existing, createdNode];
+    return jsonResp({ document: targetDoc, nodes: [createdNode] });
+  }
+  return null;
+}
+
+function handleMockCommentRoutes(
+  state: MutableMobileSeedState,
+  method: string,
+  path: string,
+  url: URL,
+  body: Record<string, unknown>,
+): Response | null {
+  if (path === "/api/v1/comments" && method === "GET") {
+    const targetType = url.searchParams.get("targetType");
+    const targetId = url.searchParams.get("targetId");
+    const spaceId = url.searchParams.get("spaceId");
+    const filtered = state.entityComments.filter(
+      (c) => (!targetType || c.targetType === targetType) && (!targetId || c.targetId === targetId) && (!spaceId || c.spaceId === spaceId),
+    );
+    return jsonResp({ comments: filtered, total: filtered.length, hasMore: false });
+  }
+  if (path === "/api/v1/comments" && method === "POST") {
+    const created = buildMockCommentItem(state, `cmt_mock_${state.entityComments.length + 1}`, body);
+    state.entityComments = [...state.entityComments, created];
+    return jsonResp({ comment: created }, 201);
+  }
+  if (/^\/api\/v1\/comments\/[^/]+\/replies$/.test(path) && method === "POST") {
+    const parentId = safeDecodeUriComponent(path.slice("/api/v1/comments/".length, -"/replies".length));
+    const parent = state.entityComments.find((c) => c.id === parentId);
+    const created = buildMockCommentItem(state, `cmt_reply_${state.entityComments.length + 1}`, body, {
+      spaceId: parent?.spaceId,
+      targetType: parent?.targetType,
+      targetId: parent?.targetId,
+      parentId,
+    });
+    state.entityComments = [...state.entityComments, created];
+    return jsonResp({ comment: created }, 201);
+  }
+  if (path.startsWith("/api/v1/comments/") && method === "DELETE") {
+    const commentId = safeDecodeUriComponent(path.slice("/api/v1/comments/".length));
+    state.entityComments = state.entityComments.filter((c) => c.id !== commentId);
+    return jsonResp({ deleted: true, id: commentId });
+  }
+  return null;
+}
+
+function isAdeThreadStatus(value: unknown): value is AdeThreadStatus {
+  return (
+    value === "queued" ||
+    value === "running" ||
+    value === "waiting_input" ||
+    value === "completed" ||
+    value === "failed" ||
+    value === "archived" ||
+    value === "canceled" ||
+    value === "expired"
+  );
+}
+
+function buildInboxFeedResponse(state: MutableMobileSeedState): {
+  readonly items: typeof state.inboxFeedItems;
+  readonly nextCursor: null;
+  readonly counts: {
+    readonly total: number;
+    readonly unread: number;
+    readonly triage: number;
+    readonly agent_update: number;
+    readonly thread_waiting: number;
+    readonly comment_reply: number;
+  };
+} {
+  const items = state.inboxFeedItems;
+  let unread = 0;
+  let triage = 0;
+  let agentUpdate = 0;
+  let threadWaiting = 0;
+  let commentReply = 0;
+  for (const item of items) {
+    if (!item.isRead) unread += 1;
+    if (item.kind === "triage") triage += 1;
+    else if (item.kind === "agent_update") agentUpdate += 1;
+    else if (item.kind === "thread_waiting") threadWaiting += 1;
+    else if (item.kind === "comment_reply") commentReply += 1;
+  }
+  return {
+    items,
+    nextCursor: null,
+    counts: {
+      total: items.length,
+      unread,
+      triage,
+      agent_update: agentUpdate,
+      thread_waiting: threadWaiting,
+      comment_reply: commentReply,
+    },
+  };
+}
+
+function handleThreadBindingRoutes(
+  state: MutableMobileSeedState,
+  method: string,
+  path: string,
+  body: Record<string, unknown>,
+): Response | null {
+  const match = /^\/api\/v1\/thread-bindings\/([^/]+)(?:\/(approve|steer))?$/.exec(path);
+  if (!match) return null;
+  const bindingId = safeDecodeUriComponent(match[1] ?? "");
+  const action = match[2];
+  const index = state.threadBindings.findIndex((binding) => binding.id === bindingId);
+  if (index < 0) {
+    return jsonResp({ error: { code: "NOT_FOUND", message: "Thread binding not found" } }, 404);
+  }
+  const current = state.threadBindings[index];
+  if (!current) {
+    return jsonResp({ error: { code: "NOT_FOUND", message: "Thread binding not found" } }, 404);
+  }
+  let updated: AdeThreadBinding = current;
+  if (method === "PATCH" && !action) {
+    const status = isAdeThreadStatus(body.status) ? body.status : current.status;
+    const pendingApproval = agentPendingApprovalSchema.safeParse(body.pendingApproval);
+    updated = {
+      ...current,
+      status,
+      unreadResult:
+        typeof body.unreadResult === "boolean" ? body.unreadResult : current.unreadResult,
+      ...(pendingApproval.success ? { pendingApproval: pendingApproval.data } : {}),
+      lastSyncedAt: SEED_FIXED_ISO,
+    };
+  } else if (method === "POST" && action === "approve") {
+    const decision =
+      body.decision === "approved" || body.decision === "denied" || body.decision === "adjusted"
+        ? body.decision
+        : null;
+    updated = {
+      ...current,
+      lastSyncedAt: SEED_FIXED_ISO,
+      ...(current.pendingApproval
+        ? {
+            pendingApproval: {
+              ...current.pendingApproval,
+              decision,
+              decidedAt: decision ? SEED_FIXED_ISO : null,
+            },
+          }
+        : {}),
+    };
+  } else if (method === "POST" && action === "steer") {
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    const mode = body.mode === "interrupt" ? "interrupt" : "queued";
+    updated = {
+      ...current,
+      lastSyncedAt: SEED_FIXED_ISO,
+      steeringQueue: [
+        ...(current.steeringQueue ?? []),
+        agentSteeringNoteSchema.parse({
+          id: `stn_${(current.steeringQueue?.length ?? 0) + 1}`,
+          text,
+          mode,
+          createdAt: SEED_FIXED_ISO,
+        }),
+      ],
+    };
+  } else {
+    return null;
+  }
+  state.threadBindings = state.threadBindings.map((binding, idx) =>
+    idx === index ? updated : binding,
+  );
+  return jsonResp({ binding: updated });
 }
 
 function handleMiscRoutes(
@@ -461,6 +787,8 @@ function handleMiscRoutes(
   if (path === "/api/v1/health") return jsonResp({ ok: true, status: "ok", version: "0.1.0" });
   const taskRoute = handleMockTaskRoutes(state, method, path, url, body);
   if (taskRoute) return jsonResp(taskRoute.payload, taskRoute.status);
+  const spaceProjectRoute = handleMockSpaceAndProjectRoutes(state, method, path, url, body);
+  if (spaceProjectRoute) return jsonResp(spaceProjectRoute.payload, spaceProjectRoute.status);
   if (path === "/api/v1/whoami") {
     const wsHeader = headers.get("x-inkade-workspace");
     const targetWs = wsHeader ? asWorkspaceId(wsHeader) : state.whoami.workspaceId;
@@ -471,29 +799,21 @@ function handleMiscRoutes(
   if (/^\/api\/v1\/workspaces\/[^/]+\/members$/.test(path)) return jsonResp({ members: [] });
   if (path === "/api/v1/workflow-states") return jsonResp({ states: state.workflowStates });
   if (path === "/api/v1/projects") return jsonResp({ projects: state.projects });
+  const dailyTemplateRoute = handleMockDailyAndTemplateRoutes(state, method, path, url, body);
+  if (dailyTemplateRoute) return dailyTemplateRoute;
   if (path === "/api/v1/entity-links") return jsonResp({ links: state.entityLinks });
-  if (path === "/api/v1/comments" && method === "GET") {
-    const targetType = url.searchParams.get("targetType");
-    const targetId = url.searchParams.get("targetId");
-    const spaceId = url.searchParams.get("spaceId");
-    const filtered = state.entityComments.filter((c) => {
-      if (targetType && c.targetType !== targetType) return false;
-      if (targetId && c.targetId !== targetId) return false;
-      if (spaceId && c.spaceId !== spaceId) return false;
-      return true;
-    });
-    return jsonResp({
-      comments: filtered,
-      total: filtered.length,
-      hasMore: false,
-    });
-  }
-  if (path.startsWith("/api/v1/comments/") && method === "DELETE") {
-    const commentId = safeDecodeUriComponent(path.slice("/api/v1/comments/".length));
-    state.entityComments = state.entityComments.filter((c) => c.id !== commentId);
-    return jsonResp({ deleted: true, id: commentId });
-  }
+  const commentRoute = handleMockCommentRoutes(state, method, path, url, body);
+  if (commentRoute) return commentRoute;
+  const threadBindingResponse = handleThreadBindingRoutes(state, method, path, body);
+  if (threadBindingResponse) return threadBindingResponse;
   if (path === "/api/v1/thread-bindings") return jsonResp({ bindings: state.threadBindings });
+  if (path === "/api/v1/inbox/feed") return jsonResp(buildInboxFeedResponse(state));
+  if (path === "/api/v1/briefings/runs" && method === "GET") {
+    return jsonResp({ runs: state.briefingRuns });
+  }
+  if (path === "/api/v1/audit-batches" && method === "GET") {
+    return jsonResp({ batches: state.auditBatches });
+  }
   if (path === "/api/v1/search") {
     const q = (url.searchParams.get("q") ?? "").toLowerCase();
     const hits = state.searchHits.filter(
@@ -504,6 +824,8 @@ function handleMiscRoutes(
   if (path === "/api/v1/preferences") {
     return jsonResp({ preferences: cloneDefaultUserPreferences(), updatedAt: SEED_FIXED_ISO });
   }
+  const mediaRoute = handleMockMediaAndIngestRoutes(state, method, path, body);
+  if (mediaRoute) return jsonResp(mediaRoute.payload, mediaRoute.status);
   if (/^\/api\/v1\/audit\/batches\/[^/]+\/rollback$/.test(path) && method === "POST") {
     const batchId = safeDecodeUriComponent(path.split("/")[5] ?? "bat_mock");
     const targetDoc = state.documents[0];

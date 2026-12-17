@@ -1,0 +1,308 @@
+import { formatRelativeTime } from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import {
+  useSyncConflicts,
+  useSyncDeadLetters,
+  useSyncEngineState,
+  useSyncProtocolMismatch,
+} from "@inkade/sdk/react";
+import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
+import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
+import { ShieldWarningIcon } from "@solar-icons/react-native/linear/shield-warning";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
+import { router } from "expo-router";
+import React, { useCallback, useState } from "react";
+import { StyleSheet, Text, View } from "react-native";
+import {
+  flushOfflineQueueNow,
+  getActiveMobileSyncStores,
+  mobileQueryClient,
+} from "../../api/client.ts";
+import { useDeadLetterController } from "../../api/useDeadLetterController.ts";
+import { DeadLetterQueueSection } from "../../components/DeadLetterQueueSection.tsx";
+import { HoldConfirmButton } from "../../components/HoldConfirmButton.tsx";
+import {
+  ConfirmActionSheet,
+  InsetGroup,
+  MobileButton,
+  MobileCard,
+  MobileRow,
+  MobileSectionHeader,
+} from "../../components/native/index.ts";
+import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../../lib/haptics.ts";
+import { useAppStore } from "../../store/app-store.ts";
+import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import { resolveSyncPhaseLabelKey } from "./settings-helpers.ts";
+import { SettingsTelemetryList, type SettingsTelemetryItem } from "./SettingsTelemetryList.tsx";
+
+/**
+ * Stack sub-screen content for Sync Health telemetry, dead letters,
+ * conflict escalation row, protocol mismatch recovery, and local cache purge.
+ */
+export function SyncHealthContent({
+  onOpenConflicts = () => router.push("/settings/conflicts"),
+}: {
+  readonly onOpenConflicts?: () => void;
+}): React.ReactElement {
+  const { t, i18n } = useInkadeTranslation();
+  const locale = i18n.language || "en-US";
+  const { theme } = useMobileTheme();
+  const isOnline = useAppStore((s) => s.isOnline);
+  const pendingMutationCount = useAppStore((s) => s.pendingMutationCount);
+  const deadLetterMutationCount = useAppStore((s) => s.deadLetterMutationCount);
+  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+  const showToast = useAppStore((s) => s.showToast);
+
+  const syncState = useSyncEngineState();
+  const mismatch = useSyncProtocolMismatch();
+  const { conflicts } = useSyncConflicts();
+  const { deadLetters } = useSyncDeadLetters();
+  const deadLetterController = useDeadLetterController(
+    pendingMutationCount,
+    deadLetterMutationCount,
+  );
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+
+  const effectivePending = syncState?.pendingCount ?? pendingMutationCount;
+  const conflictCount = Math.max(conflicts.length, syncState?.conflictCount ?? 0);
+  const deadLetterCount = Math.max(
+    deadLetters.length,
+    deadLetterController.items.length,
+    deadLetterMutationCount,
+    syncState?.deadLetterCount ?? 0,
+  );
+  const protocolMismatchBlocked = mismatch.protocolMismatchBlocked;
+  const syncPhaseLabel = t(resolveSyncPhaseLabelKey(syncState?.phase));
+  const lastSyncLabel = syncState?.lastSyncAt
+    ? formatRelativeTime(syncState.lastSyncAt, { locale })
+    : t("sync.neverSynced");
+
+  const handleConfirmDiscardAndReset = useCallback((): void => {
+    setConfirmDiscardOpen(true);
+  }, []);
+
+  const handleClearCache = useCallback((): void => {
+    mobileQueryClient.clear();
+    void getActiveMobileSyncStores()
+      .then(async (stores) => {
+        await Promise.all([
+          stores.replicaStore.selfHealReset().catch(() => undefined),
+          stores.searchIndex.clear().catch(() => undefined),
+        ]);
+        useAppStore.getState().bumpWebRefresh();
+      })
+      .catch(() => undefined);
+    void triggerOutcomeHaptic(hapticsEnabled, "success");
+    showToast({ message: t("mobile.settings.cacheClearedToast"), tone: "success" });
+  }, [hapticsEnabled, showToast, t]);
+
+  const telemetryItems: readonly SettingsTelemetryItem[] = [
+    {
+      label: t("mobile.settings.networkStatusLabel"),
+      value: isOnline ? t("mobile.settings.networkOnline") : t("mobile.settings.networkOffline"),
+      valueColor: isOnline ? theme.colors.success : theme.colors.warning,
+      statusDotColor: isOnline ? theme.colors.success : theme.colors.warning,
+    },
+    { label: t("sync.settingsPhaseLabel"), value: syncPhaseLabel },
+    { label: t("sync.metricLastSync"), value: lastSyncLabel },
+    {
+      label: t("mobile.settings.pendingMutationsLabel"),
+      value: t("mobile.settings.pendingCount", { count: effectivePending }),
+    },
+    {
+      label: t("mobile.offline.deadLetterSectionLabel"),
+      value: t("mobile.offline.deadLetterCount", { count: deadLetterCount }),
+      valueColor: deadLetterCount > 0 ? theme.colors.destructive : theme.colors.foreground,
+    },
+    ...(protocolMismatchBlocked
+      ? [
+          {
+            testID: "mobile-protocol-mismatch-row",
+            label: t("sync.statusError"),
+            value: mismatch.blockedReason ?? "protocol_version_mismatch",
+            valueColor: theme.colors.destructive,
+          },
+        ]
+      : []),
+  ];
+
+  return (
+    <View testID="settings-sync-health-content" style={styles.body}>
+      <View style={styles.section}>
+        <MobileSectionHeader tone="eyebrow" title={t("mobile.settings.syncTelemetrySection")} />
+        <SettingsTelemetryList testID="settings-sync-telemetry-card" items={telemetryItems} />
+      </View>
+
+      <MobileCard
+        surface="elevated"
+        padding={0}
+        style={
+          conflictCount > 0
+            ? { borderColor: theme.colors.warning, backgroundColor: theme.colors.warningSubtle }
+            : undefined
+        }
+      >
+        <View style={styles.conflictRowPad}>
+          <MobileRow
+            testID="settings-conflicts-row"
+            surface={conflictCount > 0 ? "canvas" : "elevated"}
+            inset="none"
+            style={conflictCount > 0 ? { backgroundColor: "transparent" } : undefined}
+            leading={
+              <ShieldWarningIcon
+                size={20}
+                color={
+                  conflictCount > 0 ? theme.colors.warning : theme.colors.statusIconForeground
+                }
+              />
+            }
+            title={t("mobile.settings.conflicts")}
+            subtitle={t("mobile.settings.conflictsEntryDesc")}
+            trailing={
+              <View style={styles.conflictTrailing}>
+                <Text
+                  style={[
+                    styles.conflictCount,
+                    theme.typography.tabularNums,
+                    { color: theme.colors.mutedForeground },
+                  ]}
+                >
+                  {String(conflictCount)}
+                </Text>
+                <AltArrowRightIcon size={18} color={theme.colors.statusIconForeground} />
+              </View>
+            }
+            onPress={() => {
+              void triggerSelectionHaptic(hapticsEnabled);
+              onOpenConflicts();
+            }}
+          />
+        </View>
+      </MobileCard>
+
+      <View style={styles.section}>
+        <MobileSectionHeader
+          tone="eyebrow"
+          title={t("mobile.settings.syncDeadLetterSection")}
+          count={deadLetterCount}
+        />
+        {deadLetterController.items.length > 0 ? (
+          <DeadLetterQueueSection
+            busyIds={deadLetterController.busyIds}
+            items={deadLetterController.items}
+            onCopyMarkdown={(item) => void deadLetterController.copyMarkdown(item)}
+            onDiscard={(id) => void deadLetterController.discard(id)}
+            onRetry={(id) => void deadLetterController.retry(id)}
+          />
+        ) : (
+          <InsetGroup surface="elevated" padding={14}>
+            <Text
+              testID="settings-deadletter-empty"
+              maxFontSizeMultiplier={1.25}
+              style={[styles.emptyHint, { color: theme.colors.mutedForeground }]}
+            >
+              {t("mobile.settings.syncDeadLetterEmpty")}
+            </Text>
+          </InsetGroup>
+        )}
+      </View>
+
+      <View style={styles.section}>
+        <MobileSectionHeader tone="eyebrow" title={t("mobile.settings.protocolRecoverySection")} />
+        <MobileCard surface="elevated" padding={14} style={styles.cardBlock}>
+          <Text
+            maxFontSizeMultiplier={1.25}
+            style={[styles.sectionDescription, { color: theme.colors.mutedForeground }]}
+          >
+            {t("mobile.settings.protocolRecoveryDesc")}
+          </Text>
+          {protocolMismatchBlocked ? (
+            <View style={styles.actionsColumn}>
+              <MobileButton
+                testID="mobile-protocol-recheck-btn"
+                size="lg"
+                icon={<RefreshIcon size={16} color={theme.colors.actionTint} />}
+                label={t("connectivity.retryNowBtn")}
+                onPress={() => void mismatch.recheckProtocolCompatibility()}
+              />
+              <MobileButton
+                testID="mobile-protocol-discard-btn"
+                size="lg"
+                variant="destructive"
+                icon={<ShieldWarningIcon size={16} color={theme.colors.destructive} />}
+                label={t("settings.syncRebuildConfirmAction")}
+                onPress={handleConfirmDiscardAndReset}
+              />
+            </View>
+          ) : (
+            <Text
+              testID="settings-protocol-compatible"
+              maxFontSizeMultiplier={1.25}
+              style={[styles.compatibleText, { color: theme.colors.success }]}
+            >
+              {t("mobile.settings.protocolCompatible")}
+            </Text>
+          )}
+        </MobileCard>
+      </View>
+
+      <View style={styles.section}>
+        <MobileSectionHeader tone="eyebrow" title={t("mobile.settings.localCacheSection")} />
+        <MobileCard surface="elevated" padding={14} style={styles.cardBlock}>
+          <Text
+            maxFontSizeMultiplier={1.25}
+            style={[styles.sectionDescription, { color: theme.colors.mutedForeground }]}
+          >
+            {t("mobile.settings.clearLocalCacheDesc")}
+          </Text>
+          <View style={styles.actionsColumn}>
+            <MobileButton
+              testID="settings-sync-now-btn"
+              size="lg"
+              disabled={!isOnline || protocolMismatchBlocked}
+              icon={<RefreshIcon size={16} color={theme.colors.actionTint} />}
+              label={t("mobile.offline.syncNow")}
+              onPress={() => void flushOfflineQueueNow(false)}
+            />
+            <View testID="settings-clear-cache-section">
+              <HoldConfirmButton
+                label={t("mobile.settings.holdClearCacheBtn")}
+                holdingLabel={t("mobile.common.keepHolding")}
+                icon={<TrashBinMinimalisticIcon size={16} color={theme.colors.destructive} />}
+                onConfirm={handleClearCache}
+              />
+            </View>
+          </View>
+        </MobileCard>
+      </View>
+
+      <ConfirmActionSheet
+        visible={confirmDiscardOpen}
+        title={t("settings.syncRebuildConfirmTitle")}
+        description={t("sync.quotaOutboxProtectedHint")}
+        confirmLabel={t("settings.syncRebuildConfirmAction")}
+        cancelLabel={t("common.cancel")}
+        tone="destructive"
+        testID="settings-protocol-discard-confirm"
+        onConfirm={() => {
+          void mismatch.confirmDiscardProtocolMismatchAndResetReplica({ confirmDiscard: true });
+          setConfirmDiscardOpen(false);
+        }}
+        onClose={() => setConfirmDiscardOpen(false)}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  body: { gap: 20 },
+  section: { gap: 8 },
+  cardBlock: { gap: 12 },
+  conflictRowPad: { paddingHorizontal: 14 },
+  conflictTrailing: { flexDirection: "row", alignItems: "center", gap: 6 },
+  conflictCount: { fontSize: 14.5, lineHeight: 19, fontWeight: "700" },
+  sectionDescription: { fontSize: 13.5, lineHeight: 19 },
+  emptyHint: { fontSize: 13.5, lineHeight: 19 },
+  compatibleText: { fontSize: 13.5, lineHeight: 19, fontWeight: "600" },
+  actionsColumn: { gap: 10 },
+});

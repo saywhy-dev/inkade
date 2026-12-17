@@ -15,25 +15,28 @@ import {
   renderMobileScreen,
   type RenderedMobileScreen,
 } from "../../test-utils/rn-screen-harness.tsx";
-import { READER_FONT_OPTIONS, SURFACE_OPTIONS } from "./settings-helpers.ts";
+import { READER_FONT_OPTIONS, SETTINGS_SURFACE_PRESET_OPTIONS } from "./settings-helpers.ts";
 
 const MODAL_SELECTOR = '[data-rn-modal="true"]';
-const SHEET_TEST_IDS = [
-  "settings-appearance-sheet",
-  "settings-reading-sheet",
-  "settings-workspace-sheet",
-  "settings-create-workspace-sheet",
-  "settings-sync-health-sheet",
-  "settings-conflicts-sheet",
-  "settings-skin-sheet",
-] as const;
 
 let NativeSettingsScreen: React.ComponentType;
+let SettingsAppearanceRoute: React.ComponentType;
+let SettingsReadingRoute: React.ComponentType;
+let SettingsWorkspaceRoute: React.ComponentType;
+let SettingsCreateWorkspaceRoute: React.ComponentType;
+let SettingsSyncRoute: React.ComponentType;
+let SettingsConflictsRoute: React.ComponentType;
 let activeScreen: RenderedMobileScreen | null = null;
 
 beforeAll(async () => {
   await ensureRnModuleMocks();
   NativeSettingsScreen = (await import("../../../app/settings.tsx")).default;
+  SettingsAppearanceRoute = (await import("../../../app/settings/appearance.tsx")).default;
+  SettingsReadingRoute = (await import("../../../app/settings/reading.tsx")).default;
+  SettingsWorkspaceRoute = (await import("../../../app/settings/workspace.tsx")).default;
+  SettingsCreateWorkspaceRoute = (await import("../../../app/settings/create-workspace.tsx")).default;
+  SettingsSyncRoute = (await import("../../../app/settings/sync.tsx")).default;
+  SettingsConflictsRoute = (await import("../../../app/settings/conflicts.tsx")).default;
 });
 
 afterEach(async () => {
@@ -45,23 +48,6 @@ afterEach(async () => {
 
 function modalCount(screen: RenderedMobileScreen): number {
   return screen.container.querySelectorAll(MODAL_SELECTOR).length;
-}
-
-function visibleSheetIds(screen: RenderedMobileScreen): readonly string[] {
-  return SHEET_TEST_IDS.filter((id) => screen.queryByTestId(id) !== null);
-}
-
-async function openSheet(screen: RenderedMobileScreen, triggerTestId: string, sheetTestId: string): Promise<void> {
-  await screen.press(screen.getByTestId(triggerTestId));
-  await screen.waitFor(() => screen.queryByTestId(sheetTestId));
-}
-
-async function closeTopSheet(screen: RenderedMobileScreen): Promise<void> {
-  const closeButtons = Array.from(
-    screen.container.querySelectorAll(`[aria-label="${enUS.mobile.common.close}"]`),
-  );
-  await screen.press(closeButtons[closeButtons.length - 1]!);
-  await screen.waitFor(() => modalCount(screen) === 0);
 }
 
 async function dispatchPressIn(element: Element): Promise<void> {
@@ -128,8 +114,8 @@ const CONFLICT_RECORD: OutboxMutationRecord = {
   },
 };
 
-describe("Wave 3 Settings Hub — grouped hub, sheet drills & i18n wiring", () => {
-  test("renders live grouped summaries, haptics switch, language persistence and sign-out danger zone", async () => {
+describe("Wave 2A Settings Stack — grouped hub, Stack sub-routes & i18n wiring", () => {
+  test("renders live grouped summaries, haptics switch, language persistence and Stack route pushes", async () => {
     const screen = await renderMobileScreen(<NativeSettingsScreen />, { locale: "en-US" });
     activeScreen = screen;
 
@@ -144,7 +130,7 @@ describe("Wave 3 Settings Hub — grouped hub, sheet drills & i18n wiring", () =
     expect(screen.getByText(enUS.mobile.settings.groupConnectionDanger)).toBeTruthy();
 
     expect(screen.getByTestId("settings-appearance-row").textContent).toContain(
-      `${enUS.settings.themeSystem} · ${enUS.settings.uiSkinInkade}`,
+      `${enUS.settings.themeSystem} · ${enUS.settings.accentMono}`,
     );
     expect(screen.getByTestId("settings-reading-row").textContent).toContain(
       `${enUS.mobile.settings.readerFontSans} · ${enUS.mobile.settings.readerFontSizeBase}`,
@@ -178,6 +164,18 @@ describe("Wave 3 Settings Hub — grouped hub, sheet drills & i18n wiring", () =
     await screen.waitFor(() => getInkadeLocale() === "zh-CN");
     expect(readKvString(MOBILE_KV_KEYS.locale)).toBe("zh-CN");
     await screen.waitFor(() => screen.queryByText(zhCN.mobile.settings.groupAppearanceReading));
+
+    await screen.press(screen.getByTestId("settings-workspace-header-card"));
+    await screen.press(screen.getByTestId("settings-appearance-row"));
+    await screen.press(screen.getByTestId("settings-reading-row"));
+    await screen.press(screen.getByTestId("settings-sync-health-row"));
+    expect(modalCount(screen)).toBe(0);
+    expect(screen.routerCalls.map((call) => call.target)).toEqual([
+      "/settings/workspace",
+      "/settings/appearance",
+      "/settings/reading",
+      "/settings/sync",
+    ]);
   });
 
   test("dark mono haptics switch keeps its off knob and track distinguishable", async () => {
@@ -194,111 +192,80 @@ describe("Wave 3 Settings Hub — grouped hub, sheet drills & i18n wiring", () =
     expect(hapticsSwitch.getAttribute("data-ios-background-color")).toBe("#333742");
   });
 
-  test("appearance sheet shows five surface previews, accent dots and chains to skin picker serially", async () => {
-    const screen = await renderMobileScreen(<NativeSettingsScreen />);
+  test("appearance Stack route renders Follow System switch, balanced 2x2 Surface grid, selected corner badge, and 2x2 Accent grid", async () => {
+    const screen = await renderMobileScreen(<SettingsAppearanceRoute />, { locale: "zh-CN" });
     activeScreen = screen;
+    expect(screen.getByTestId("settings-appearance-screen")).toBeTruthy();
+    expect(modalCount(screen)).toBe(0);
+    expect(enUS.mobile.settings.appearanceSheetSubtitle.toLowerCase().includes("skin")).toBe(false);
+    expect(screen.getByText(zhCN.mobile.settings.appearanceSheetSubtitle)).toBeTruthy();
 
-    await openSheet(screen, "settings-appearance-row", "settings-appearance-sheet");
-    expect(modalCount(screen)).toBe(1);
-    expect(visibleSheetIds(screen)).toEqual(["settings-appearance-sheet"]);
+    const followSwitch = screen.getByTestId("settings-follow-system-switch") as HTMLInputElement;
+    expect(followSwitch.checked).toBe(true);
+    expect(screen.queryByTestId("settings-surface-card-system")).toBeNull();
 
-    for (const surface of SURFACE_OPTIONS) {
-      expect(screen.getByTestId(`settings-surface-card-${surface}`)).toBeTruthy();
+    const surfaceGrid = screen.getByTestId("settings-surface-grid");
+    const surfaceGridStyle = JSON.parse(surfaceGrid.getAttribute("data-style") ?? "{}") as Record<
+      string,
+      unknown
+    >;
+    expect(surfaceGridStyle.flexDirection).toBe("row");
+    expect(surfaceGridStyle.flexWrap).toBe("wrap");
+    for (const surface of SETTINGS_SURFACE_PRESET_OPTIONS) {
+      const card = screen.getByTestId(`settings-surface-card-${surface}`);
+      expect(card.parentElement).toBe(surfaceGrid);
+      expect(card.getAttribute("role")).toBe("button");
+      expect(card.getAttribute("aria-label")).toBeTruthy();
+      expect(screen.queryByTestId(`settings-surface-selected-badge-${surface}`)).toBeNull();
+      const cardStyle = JSON.parse(card.getAttribute("data-style") ?? "{}") as Record<string, unknown>;
+      expect(cardStyle.width).toBe("48.5%");
+      expect(cardStyle.minHeight).toBe(118);
+      expect(cardStyle.borderWidth).toBe(1.5);
     }
-
-    // The system preview must actually split into light/dark halves instead of painting one card.
-    const systemLightHalf = screen.getByTestId("settings-surface-preview-system-light");
-    const systemDarkHalf = screen.getByTestId("settings-surface-preview-system-dark");
-    expect(systemLightHalf.getAttribute("data-style")).toContain("#faf9f6");
-    expect(systemDarkHalf.getAttribute("data-style")).toContain("#18191c");
-    expect(systemLightHalf.getAttribute("data-style")).not.toBe(
-      systemDarkHalf.getAttribute("data-style"),
-    );
-    expect(screen.queryByTestId("settings-surface-preview-light-light")).toBeNull();
 
     await screen.press(screen.getByTestId("settings-surface-card-dark"));
     await screen.waitFor(() => readKvString(MOBILE_KV_KEYS.surface) === "dark");
-    expect(screen.getByTestId("settings-surface-card-dark").getAttribute("aria-selected")).toBe(
-      "true",
-    );
-
-    const sageDot = screen.getByTestId("settings-accent-chip-sage");
-    await screen.press(sageDot);
-    await screen.waitFor(() => readKvString(MOBILE_KV_KEYS.accent) === "sage");
-    expect(sageDot.getAttribute("aria-selected")).toBe("true");
-
-    await screen.press(screen.getByTestId("settings-skin-entry-row"));
-    await screen.waitFor(() => screen.queryByTestId("settings-skin-sheet"));
-    expect(screen.queryByTestId("settings-appearance-sheet")).toBeNull();
-    expect(modalCount(screen)).toBe(1);
-    expect(visibleSheetIds(screen)).toEqual(["settings-skin-sheet"]);
-    await screen.waitFor(() => screen.queryByText(enUS.settings.uiSkinLinear));
-
-    await screen.press(screen.getByAriaLabel(enUS.settings.uiSkinLinear));
-    await screen.waitFor(() => readKvString(MOBILE_KV_KEYS.uiSkin) === "linear");
-    await screen.waitFor(() => modalCount(screen) === 0);
-  });
-
-  test("selected surface badge renders on the card corner outside the clipped device preview", async () => {
-    const screen = await renderMobileScreen(<NativeSettingsScreen />);
-    activeScreen = screen;
-
-    await openSheet(screen, "settings-appearance-row", "settings-appearance-sheet");
-
-    const systemCard = screen.getByTestId("settings-surface-card-system");
-    const systemBadge = screen.getByTestId("settings-surface-selected-badge-system");
-    expect(systemCard.getAttribute("data-style")).toContain('"position":"relative"');
-    expect(systemBadge.parentElement).toBe(systemCard);
-    const badgeStyle = JSON.parse(systemBadge.getAttribute("data-style") ?? "{}") as Record<
+    const darkCard = screen.getByTestId("settings-surface-card-dark");
+    const darkBadge = screen.getByTestId("settings-surface-selected-badge-dark");
+    expect(darkCard.getAttribute("aria-selected")).toBe("true");
+    expect(darkCard.getAttribute("data-style")).toContain('"position":"relative"');
+    expect(darkBadge.parentElement).toBe(darkCard);
+    const badgeStyle = JSON.parse(darkBadge.getAttribute("data-style") ?? "{}") as Record<
       string,
       unknown
     >;
     expect(badgeStyle.position).toBe("absolute");
-    expect(badgeStyle.top).toBe(6);
-    expect(badgeStyle.right).toBe(6);
-    expect(screen.queryByTestId("settings-surface-selected-badge-dark")).toBeNull();
-    expect(screen.getByTestId("settings-surface-preview-system-light")).toBeTruthy();
-    expect(screen.getByTestId("settings-surface-preview-system-dark")).toBeTruthy();
-
-    await screen.press(screen.getByTestId("settings-surface-card-dark"));
-    await screen.waitFor(() => screen.queryByTestId("settings-surface-selected-badge-dark"));
-    expect(screen.queryByTestId("settings-surface-selected-badge-system")).toBeNull();
-    expect(screen.getByTestId("settings-surface-selected-badge-dark").parentElement).toBe(
-      screen.getByTestId("settings-surface-card-dark"),
+    expect(badgeStyle.top).toBe(8);
+    expect(badgeStyle.right).toBe(8);
+    expect(screen.queryByTestId("settings-surface-selected-badge-light")).toBeNull();
+    expect((screen.getByTestId("settings-follow-system-switch") as HTMLInputElement).checked).toBe(
+      false,
     );
-  });
 
-  test("accent options render as a 2x2 grid of horizontal capsules with complete labels", async () => {
-    const screen = await renderMobileScreen(<NativeSettingsScreen />, { locale: "zh-CN" });
-    activeScreen = screen;
-
-    await openSheet(screen, "settings-appearance-row", "settings-appearance-sheet");
+    // Toggling Follow System back ON returns preference to system without leaving preset badge active.
+    await screen.toggleSwitch(
+      screen.getByTestId("settings-follow-system-switch") as HTMLInputElement,
+    );
+    await screen.waitFor(() => readKvString(MOBILE_KV_KEYS.surface) === "system");
+    expect(screen.queryByTestId("settings-surface-selected-badge-dark")).toBeNull();
 
     const accents = ["mono", "indigo", "sage", "terracotta"] as const;
-    const chips = accents.map((accent) => screen.getByTestId(`settings-accent-chip-${accent}`));
-    const firstChip = chips[0];
-    if (!firstChip) throw new Error("Expected accent chips to render");
-    const grid = firstChip.parentElement;
-    expect(grid).toBeTruthy();
-    for (const chip of chips) {
-      expect(chip.parentElement).toBe(grid);
-    }
-    const gridStyle = JSON.parse(grid?.getAttribute("data-style") ?? "{}") as Record<
+    const accentGrid = screen.getByTestId("settings-accent-grid");
+    const gridStyle = JSON.parse(accentGrid.getAttribute("data-style") ?? "{}") as Record<
       string,
       unknown
     >;
     expect(gridStyle.flexDirection).toBe("row");
     expect(gridStyle.flexWrap).toBe("wrap");
-    expect(gridStyle.gap).toBe(8);
+    expect(gridStyle.gap).toBe(10);
     expect(gridStyle.backgroundColor).toBeUndefined();
 
-    for (const chip of chips) {
-      const chipStyle = JSON.parse(chip.getAttribute("data-style") ?? "{}") as Record<
-        string,
-        unknown
-      >;
+    for (const accent of accents) {
+      const chip = screen.getByTestId(`settings-accent-chip-${accent}`);
+      expect(chip.parentElement).toBe(accentGrid);
+      const chipStyle = JSON.parse(chip.getAttribute("data-style") ?? "{}") as Record<string, unknown>;
       expect(chipStyle.width).toBe("48.5%");
-      expect(chipStyle.minHeight).toBe(52);
+      expect(chipStyle.minHeight).toBe(54);
       expect(chipStyle.paddingHorizontal).toBe(12);
       expect(chipStyle.flexDirection).toBe("row");
       expect(chipStyle.alignItems).toBe("center");
@@ -308,9 +275,7 @@ describe("Wave 3 Settings Hub — grouped hub, sheet drills & i18n wiring", () =
       expect(chip.getAttribute("aria-label")).toBeTruthy();
     }
 
-    expect(screen.getByTestId("settings-accent-chip-mono").textContent).toBe(
-      zhCN.settings.accentMono,
-    );
+    expect(screen.getByTestId("settings-accent-chip-mono").textContent).toBe(zhCN.settings.accentMono);
     expect(screen.getByTestId("settings-accent-chip-terracotta").textContent).toBe(
       zhCN.settings.accentTerracotta,
     );
@@ -321,30 +286,31 @@ describe("Wave 3 Settings Hub — grouped hub, sheet drills & i18n wiring", () =
     >;
     expect(accentLabelStyle.flex).toBe(1);
 
-    const selectedSurfaceStyle = JSON.parse(
-      screen.getByTestId("settings-surface-card-system").getAttribute("data-style") ?? "{}",
-    ) as Record<string, unknown>;
     const selectedChipStyle = JSON.parse(
       screen.getByTestId("settings-accent-chip-mono").getAttribute("data-style") ?? "{}",
     ) as Record<string, unknown>;
     const unselectedChipStyle = JSON.parse(
       screen.getByTestId("settings-accent-chip-sage").getAttribute("data-style") ?? "{}",
     ) as Record<string, unknown>;
-    expect(screen.getByTestId("settings-accent-chip-mono").getAttribute("aria-selected")).toBe(
-      "true",
-    );
-    expect(selectedChipStyle.backgroundColor).toBe(selectedSurfaceStyle.backgroundColor);
-    expect(selectedChipStyle.borderColor).toBe(selectedSurfaceStyle.borderColor);
-    expect(unselectedChipStyle.backgroundColor).not.toBe(selectedSurfaceStyle.backgroundColor);
-    expect(unselectedChipStyle.borderColor).not.toBe(selectedSurfaceStyle.borderColor);
+    expect(screen.getByTestId("settings-accent-chip-mono").getAttribute("aria-selected")).toBe("true");
+    expect(selectedChipStyle.backgroundColor).not.toBe(unselectedChipStyle.backgroundColor);
+    expect(selectedChipStyle.borderColor).not.toBe(unselectedChipStyle.borderColor);
+
+    const sageDot = screen.getByTestId("settings-accent-chip-sage");
+    await screen.press(sageDot);
+    await screen.waitFor(() => readKvString(MOBILE_KV_KEYS.accent) === "sage");
+    expect(sageDot.getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByTestId("settings-skin-entry-row")).toBeNull();
+    expect(screen.queryByTestId("settings-skin-sheet")).toBeNull();
   });
 
-  test("reading typography sheet switches sans/serif/mono, font size and paper with live specimen", async () => {
-    const screen = await renderMobileScreen(<NativeSettingsScreen />);
+  test("reading Stack route switches font, size, paper, and binds pin-reader-toolbar switch to app-store", async () => {
+    useAppStore.getState().setReaderToolbarPinned(false);
+    const screen = await renderMobileScreen(<SettingsReadingRoute />);
     activeScreen = screen;
 
-    await openSheet(screen, "settings-reading-row", "settings-reading-sheet");
-    expect(modalCount(screen)).toBe(1);
+    expect(screen.getByTestId("settings-reading-screen")).toBeTruthy();
+    expect(modalCount(screen)).toBe(0);
     for (const font of READER_FONT_OPTIONS) {
       expect(screen.getByTestId(`settings-reader-font-${font}`)).toBeTruthy();
     }
@@ -352,11 +318,21 @@ describe("Wave 3 Settings Hub — grouped hub, sheet drills & i18n wiring", () =
       enUS.mobile.settings.typographySample,
     );
 
+    const pinSwitch = screen.getByTestId("settings-pin-reader-toolbar-switch") as HTMLInputElement;
+    expect(pinSwitch.checked).toBe(false);
+    await screen.toggleSwitch(pinSwitch);
+    await screen.waitFor(() => useAppStore.getState().readerToolbarPinned === true);
+    expect((screen.getByTestId("settings-pin-reader-toolbar-switch") as HTMLInputElement).checked).toBe(
+      true,
+    );
+    await screen.toggleSwitch(
+      screen.getByTestId("settings-pin-reader-toolbar-switch") as HTMLInputElement,
+    );
+    await screen.waitFor(() => useAppStore.getState().readerToolbarPinned === false);
+
     await screen.press(screen.getByTestId("settings-reader-font-serif"));
     await screen.waitFor(() => readKvString(MOBILE_KV_KEYS.readerFont) === "serif");
-    expect(screen.getByTestId("settings-reader-font-serif").getAttribute("aria-selected")).toBe(
-      "true",
-    );
+    expect(screen.getByTestId("settings-reader-font-serif").getAttribute("aria-selected")).toBe("true");
     await screen.waitFor(() =>
       screen.getByTestId("settings-font-specimen-text").getAttribute("data-style")?.includes("Georgia")
         ? true
@@ -365,6 +341,7 @@ describe("Wave 3 Settings Hub — grouped hub, sheet drills & i18n wiring", () =
 
     await screen.press(screen.getByTestId("settings-reader-font-mono"));
     await screen.waitFor(() => readKvString(MOBILE_KV_KEYS.readerFont) === "mono");
+    expect(screen.getByTestId("settings-reader-font-mono").getAttribute("aria-selected")).toBe("true");
     await screen.waitFor(() =>
       screen.getByTestId("settings-font-specimen-text").getAttribute("data-style")?.includes("Menlo")
         ? true
@@ -373,9 +350,11 @@ describe("Wave 3 Settings Hub — grouped hub, sheet drills & i18n wiring", () =
 
     await screen.press(screen.getByTestId("settings-reader-font-sans"));
     await screen.waitFor(() => readKvString(MOBILE_KV_KEYS.readerFont) === "sans");
+    expect(screen.getByTestId("settings-reader-font-sans").getAttribute("aria-selected")).toBe("true");
 
     await screen.press(screen.getByTestId("settings-font-size-lg"));
     await screen.waitFor(() => readKvString(MOBILE_KV_KEYS.readerFontSize) === "lg");
+    expect(screen.getByTestId("settings-font-size-lg").getAttribute("aria-selected")).toBe("true");
     await screen.waitFor(() =>
       screen.getByTestId("settings-font-specimen-text").getAttribute("data-style")?.includes("18.5")
         ? true
@@ -387,6 +366,7 @@ describe("Wave 3 Settings Hub — grouped hub, sheet drills & i18n wiring", () =
       .getAttribute("data-style");
     await screen.press(screen.getByTestId("settings-paper-sepia"));
     await screen.waitFor(() => readKvString(MOBILE_KV_KEYS.paper) === "sepia");
+    expect(screen.getByTestId("settings-paper-sepia").getAttribute("aria-selected")).toBe("true");
     await screen.waitFor(
       () =>
         screen.getByTestId("settings-font-specimen-card").getAttribute("data-style") !==
@@ -398,10 +378,9 @@ describe("Wave 3 Settings Hub — grouped hub, sheet drills & i18n wiring", () =
     const previousOs = MockPlatform.OS;
     MockPlatform.OS = "android";
     try {
-      const screen = await renderMobileScreen(<NativeSettingsScreen />);
+      const screen = await renderMobileScreen(<SettingsReadingRoute />);
       activeScreen = screen;
 
-      await openSheet(screen, "settings-reading-row", "settings-reading-sheet");
       await screen.press(screen.getByTestId("settings-reader-font-serif"));
       await screen.waitFor(() => readKvString(MOBILE_KV_KEYS.readerFont) === "serif");
       await screen.waitFor(() => {
@@ -422,52 +401,72 @@ describe("Wave 3 Settings Hub — grouped hub, sheet drills & i18n wiring", () =
     }
   });
 
-  test("sync health shows telemetry, wires dead-letter actions and drills into conflicts serially", async () => {
-    const screen = await renderMobileScreen(<NativeSettingsScreen />, {
+  test("sync Stack route shows telemetry, dead-letter actions, pushes /settings/conflicts, and resolves conflicts", async () => {
+    const emptySyncScreen = await renderMobileScreen(<SettingsSyncRoute />);
+    activeScreen = emptySyncScreen;
+    expect(emptySyncScreen.getByTestId("settings-deadletter-empty").textContent).toContain(
+      enUS.mobile.settings.syncDeadLetterEmpty,
+    );
+    await emptySyncScreen.unmount();
+    activeScreen = null;
+
+    const syncScreen = await renderMobileScreen(<SettingsSyncRoute />, {
       seedDeadLetters: [DEAD_LETTER],
       seedOutboxRecords: [CONFLICT_RECORD],
     });
-    activeScreen = screen;
+    activeScreen = syncScreen;
 
-    await openSheet(screen, "settings-sync-health-row", "settings-sync-health-sheet");
-    expect(modalCount(screen)).toBe(1);
+    expect(syncScreen.getByTestId("settings-sync-health-screen")).toBeTruthy();
+    expect(modalCount(syncScreen)).toBe(0);
 
-    const telemetry = screen.getByTestId("settings-sync-telemetry-card");
+    const telemetry = syncScreen.getByTestId("settings-sync-telemetry-card");
     expect(telemetry.textContent).toContain(enUS.mobile.settings.networkStatusLabel);
     expect(telemetry.textContent).toContain(enUS.mobile.settings.networkOnline);
     expect(telemetry.textContent).toContain(enUS.mobile.offline.deadLetterSectionLabel);
-    expect(screen.getByTestId("settings-protocol-compatible").textContent).toContain(
+    expect(syncScreen.getByTestId("settings-protocol-compatible").textContent).toContain(
       enUS.mobile.settings.protocolCompatible,
     );
 
-    await screen.waitFor(() =>
-      screen.queryByText("Scope denied write to archived space"),
-    );
-    expect(screen.getByText(enUS.mobile.offline.copyMarkdownBtn)).toBeTruthy();
-    expect(screen.getByText(enUS.mobile.offline.holdDiscardBtn)).toBeTruthy();
+    await syncScreen.waitFor(() => syncScreen.queryByText("Scope denied write to archived space"));
+    expect(syncScreen.getByText(enUS.mobile.offline.copyMarkdownBtn)).toBeTruthy();
+    expect(syncScreen.getByText(enUS.mobile.offline.holdDiscardBtn)).toBeTruthy();
 
-    await screen.press(screen.getByText(enUS.mobile.offline.copyMarkdownBtn));
-    await screen.waitFor(() =>
+    await syncScreen.press(syncScreen.getByText(enUS.mobile.offline.copyMarkdownBtn));
+    await syncScreen.waitFor(() =>
       useAppStore.getState().toasts.some((toast) => toast.message === enUS.common.copied),
     );
-
-    await screen.press(screen.getByText(enUS.common.retry));
-    await screen.waitFor(() =>
-      useAppStore
-        .getState()
-        .toasts.some((toast) => toast.message === enUS.mobile.offline.retriedToast),
+    await syncScreen.press(syncScreen.getByText(enUS.common.retry));
+    await syncScreen.waitFor(() =>
+      useAppStore.getState().toasts.some((toast) => toast.message === enUS.mobile.offline.retriedToast),
     );
 
-    await screen.press(screen.getByTestId("settings-conflicts-row"));
-    await screen.waitFor(() => screen.queryByTestId("settings-conflicts-sheet"));
-    expect(screen.queryByTestId("settings-sync-health-sheet")).toBeNull();
-    expect(modalCount(screen)).toBe(1);
-    expect(visibleSheetIds(screen)).toEqual(["settings-conflicts-sheet"]);
-    await screen.waitFor(() => screen.getByAriaLabel(enUS.mobile.settings.conflictKeepLocal));
+    await syncScreen.press(syncScreen.getByTestId("settings-conflicts-row"));
+    expect(syncScreen.routerCalls.some((c) => c.target === "/settings/conflicts")).toBe(true);
+    await syncScreen.unmount();
+    activeScreen = null;
+
+    const conflictsScreen = await renderMobileScreen(<SettingsConflictsRoute />, {
+      seedOutboxRecords: [CONFLICT_RECORD],
+    });
+    activeScreen = conflictsScreen;
+    expect(conflictsScreen.getByTestId("settings-conflicts-screen")).toBeTruthy();
+    expect(modalCount(conflictsScreen)).toBe(0);
+    await conflictsScreen.waitFor(() =>
+      conflictsScreen.getByAriaLabel(enUS.mobile.settings.conflictKeepLocal),
+    );
+    await conflictsScreen.press(conflictsScreen.getByAriaLabel(enUS.mobile.settings.conflictKeepLocal));
+    const confirmSheet = await conflictsScreen.waitFor(() =>
+      conflictsScreen.queryByTestId("conflict-resolve-confirm-sheet"),
+    );
+    expect(confirmSheet.textContent).toContain(enUS.mobile.settings.conflictKeepLocalDesc);
+    await conflictsScreen.press(conflictsScreen.getByTestId("conflict-resolve-cancel-btn"));
+    await conflictsScreen.waitFor(
+      () => conflictsScreen.queryByTestId("conflict-resolve-confirm-sheet") === null,
+    );
   });
 
-  test("long-press clear cache resets local replica and search index inside sync health", async () => {
-    const screen = await renderMobileScreen(<NativeSettingsScreen />, {
+  test("long-press clear cache resets local replica and search index inside sync Stack route", async () => {
+    const screen = await renderMobileScreen(<SettingsSyncRoute />, {
       seedSqliteDocs: [
         {
           id: asDocumentId("doc_settings_cache_1"),
@@ -482,7 +481,6 @@ describe("Wave 3 Settings Hub — grouped hub, sheet drills & i18n wiring", () =
     expect(await stores.replicaStore.getEntity("document", "doc_settings_cache_1")).not.toBeNull();
     const refreshBefore = useAppStore.getState().webRefreshNonce;
 
-    await openSheet(screen, "settings-sync-health-row", "settings-sync-health-sheet");
     const clearButton = screen.getByAriaLabel(enUS.mobile.settings.holdClearCacheBtn);
     await dispatchPressIn(clearButton);
     await screen.waitFor(
@@ -502,42 +500,59 @@ describe("Wave 3 Settings Hub — grouped hub, sheet drills & i18n wiring", () =
     expect(screen.queryByText(enUS.mobile.settings.cacheClearedToast)).toBeTruthy();
   });
 
-  test("workspace switcher lists workspaces, chains to create sheet serially and switches active workspace", async () => {
-    const screen = await renderMobileScreen(<NativeSettingsScreen />);
-    activeScreen = screen;
+  test("workspace Stack route lists workspaces, pushes create-workspace route, and switches active workspace", async () => {
+    const wsScreen = await renderMobileScreen(<SettingsWorkspaceRoute />);
+    activeScreen = wsScreen;
 
-    await openSheet(screen, "settings-workspace-header-card", "settings-workspace-sheet");
-    await screen.waitFor(() => screen.queryByTestId("settings-workspace-row-ws_team"));
-    expect(screen.getByTestId("settings-workspace-row-ws_main").textContent).toContain("Personal HQ");
-    expect(screen.getByTestId("settings-workspace-row-ws_team").textContent).toContain(
+    await wsScreen.waitFor(() => wsScreen.queryByTestId("settings-workspace-row-ws_team"));
+    expect(wsScreen.getByTestId("settings-workspace-row-ws_main").textContent).toContain("Personal HQ");
+    expect(wsScreen.getByTestId("settings-workspace-row-ws_main").getAttribute("aria-selected")).toBe(
+      "true",
+    );
+    expect(wsScreen.getByTestId("settings-workspace-row-ws_team").textContent).toContain(
       "Enterprise Ops",
     );
 
-    await screen.press(screen.getByTestId("settings-workspace-create-btn"));
-    await screen.waitFor(() => screen.queryByTestId("settings-create-workspace-sheet"));
-    expect(screen.queryByTestId("settings-workspace-sheet")).toBeNull();
-    expect(modalCount(screen)).toBe(1);
-    expect(visibleSheetIds(screen)).toEqual(["settings-create-workspace-sheet"]);
-    await closeTopSheet(screen);
+    await wsScreen.press(wsScreen.getByTestId("settings-workspace-create-btn"));
+    expect(wsScreen.routerCalls.some((c) => c.target === "/settings/create-workspace")).toBe(true);
 
-    await openSheet(screen, "settings-workspace-header-card", "settings-workspace-sheet");
-    await screen.waitFor(() => screen.queryByTestId("settings-workspace-row-ws_team"));
-    await screen.press(screen.getByTestId("settings-workspace-row-ws_team"));
-    await screen.waitFor(() => useAppStore.getState().activeWorkspaceId === "ws_team");
+    await wsScreen.press(wsScreen.getByTestId("settings-workspace-row-ws_team"));
+    await wsScreen.waitFor(() => useAppStore.getState().activeWorkspaceId === "ws_team");
+    expect(wsScreen.getByTestId("settings-workspace-row-ws_team").getAttribute("aria-selected")).toBe(
+      "true",
+    );
+    await wsScreen.unmount();
+    activeScreen = null;
+
+    const createScreen = await renderMobileScreen(<SettingsCreateWorkspaceRoute />);
+    activeScreen = createScreen;
+    expect(createScreen.getByTestId("settings-create-workspace-screen")).toBeTruthy();
+    expect(createScreen.getByTestId("settings-create-workspace-name-input")).toBeTruthy();
+    expect(createScreen.getByTestId("settings-create-workspace-slug-input")).toBeTruthy();
+    const submitBtn = createScreen.getByTestId("settings-create-workspace-submit-btn");
+    expect(submitBtn.getAttribute("aria-disabled")).toBe("true");
+    await createScreen.changeText(
+      createScreen.getByTestId("settings-create-workspace-name-input") as HTMLInputElement,
+      "Product Design",
+    );
+    expect(
+      createScreen.getByTestId("settings-create-workspace-submit-btn").getAttribute("aria-disabled"),
+    ).toBe("false");
+    expect(modalCount(createScreen)).toBe(0);
   });
 
-  test("section/page deep links mount exactly one serial sheet at a time", async () => {
+  test("section/page deep links forward to canonical Stack sub-routes without mounting Modal sheets", async () => {
     const cases: readonly {
       readonly params: Readonly<Record<string, string>>;
-      readonly sheetId: (typeof SHEET_TEST_IDS)[number];
+      readonly targetPath: string;
     }[] = [
-      { params: { section: "appearance" }, sheetId: "settings-appearance-sheet" },
-      { params: { section: "reading" }, sheetId: "settings-reading-sheet" },
-      { params: { section: "workspace" }, sheetId: "settings-workspace-sheet" },
-      { params: { section: "sync" }, sheetId: "settings-sync-health-sheet" },
-      { params: { section: "deadletter" }, sheetId: "settings-sync-health-sheet" },
-      { params: { section: "conflicts" }, sheetId: "settings-conflicts-sheet" },
-      { params: { page: "reading" }, sheetId: "settings-reading-sheet" },
+      { params: { section: "appearance" }, targetPath: "/settings/appearance" },
+      { params: { section: "reading" }, targetPath: "/settings/reading" },
+      { params: { section: "workspace" }, targetPath: "/settings/workspace" },
+      { params: { section: "sync" }, targetPath: "/settings/sync" },
+      { params: { section: "deadletter" }, targetPath: "/settings/sync" },
+      { params: { section: "conflicts" }, targetPath: "/settings/conflicts" },
+      { params: { page: "reading" }, targetPath: "/settings/reading" },
     ];
 
     for (const entry of cases) {
@@ -545,9 +560,10 @@ describe("Wave 3 Settings Hub — grouped hub, sheet drills & i18n wiring", () =
         routeParams: entry.params,
       });
       activeScreen = screen;
-      await screen.waitFor(() => screen.queryByTestId(entry.sheetId));
-      expect(modalCount(screen)).toBe(1);
-      expect(visibleSheetIds(screen)).toEqual([entry.sheetId]);
+      await screen.waitFor(() =>
+        screen.routerCalls.some((call) => call.target === entry.targetPath) ? true : null,
+      );
+      expect(modalCount(screen)).toBe(0);
       await screen.unmount();
       activeScreen = null;
     }
@@ -558,59 +574,80 @@ describe("Wave 3 Settings Hub — grouped hub, sheet drills & i18n wiring", () =
     activeScreen = fallbackScreen;
     expect(fallbackScreen.getByTestId("settings-hub-screen")).toBeTruthy();
     expect(modalCount(fallbackScreen)).toBe(0);
-    expect(visibleSheetIds(fallbackScreen)).toEqual([]);
-  });
+    expect(fallbackScreen.routerCalls).toHaveLength(0);
+    await fallbackScreen.unmount();
+    activeScreen = null;
 
-  test("already-mounted settings route opens a newly deep-linked section exactly once", async () => {
-    const screen = await renderMobileScreen(<NativeSettingsScreen />, { routeParams: {} });
-    activeScreen = screen;
-    expect(modalCount(screen)).toBe(0);
-
+    const mounted = await renderMobileScreen(<NativeSettingsScreen />, { routeParams: {} });
+    activeScreen = mounted;
     await act(async () => {
       setMockRouteParams({ section: "conflicts" });
       await new Promise((resolveTimer) => setTimeout(resolveTimer, 5));
     });
-    await screen.waitFor(() => screen.queryByTestId("settings-conflicts-sheet"));
-    expect(visibleSheetIds(screen)).toEqual(["settings-conflicts-sheet"]);
-
-    await closeTopSheet(screen);
-    expect(modalCount(screen)).toBe(0);
-    expect(screen.queryByTestId("settings-conflicts-sheet")).toBeNull();
+    await mounted.waitFor(() =>
+      mounted.routerCalls.some((call) => call.target === "/settings/conflicts") ? true : null,
+    );
+    expect(modalCount(mounted)).toBe(0);
 
     await act(async () => {
       setMockRouteParams({ page: "reading" });
       await new Promise((resolveTimer) => setTimeout(resolveTimer, 5));
     });
-    await screen.waitFor(() => screen.queryByTestId("settings-reading-sheet"));
-    expect(visibleSheetIds(screen)).toEqual(["settings-reading-sheet"]);
+    await mounted.waitFor(() =>
+      mounted.routerCalls.some((call) => call.target === "/settings/reading") ? true : null,
+    );
+    expect(modalCount(mounted)).toBe(0);
   });
 
-  test("hub renders groupedCanvas/elevatedSurface/surfaceRim and retires all legacy /shell files and routes", async () => {
-    const screen = await renderMobileScreen(<NativeSettingsScreen />);
-    activeScreen = screen;
-
-    const rootStyle = screen.getByTestId("settings-hub-screen").getAttribute("data-style") ?? "";
-    expect(rootStyle).toContain("#F4F5F7");
-    const cardStyle =
-      screen.getByTestId("settings-appearance-row").parentElement?.getAttribute("data-style") ?? "";
-    expect(cardStyle).toContain("#FFFFFF");
-    expect(cardStyle).toContain("rgba(15, 23, 42, 0.08)");
-    expect(
-      screen.routerCalls.some(
-        (call) => typeof call.target === "string" && call.target.includes("/shell"),
-      ),
-    ).toBe(false);
-
+  test("hub renders groupedCanvas/elevatedSurface/surfaceRim, retires primitives/sheets/shell, and keeps all Stack route shells present", () => {
     const mobileRoot = resolve(import.meta.dir, "../../..");
-    const retiredShellFiles = [
+    const retiredFiles = [
       "app/shell.tsx",
       "src/features/shell-modal/ShellInfoCard.tsx",
       "src/features/shell-modal/ShellOfflineSearchCard.tsx",
       "src/features/shell-modal/ShellSyncAndHapticsCards.tsx",
       "src/components/MobileShellPrimitives.tsx",
+      "src/features/settings/SettingsHubPrimitives.tsx",
+      "src/features/settings/AppearanceSettingsSheet.tsx",
+      "src/features/settings/ReadingTypographySettingsSheet.tsx",
+      "src/features/settings/WorkspaceSwitcherSheet.tsx",
+      "src/features/settings/CreateWorkspaceSheet.tsx",
+      "src/features/settings/SyncHealthSheet.tsx",
+      "src/features/settings/ConflictResolutionSheet.tsx",
     ];
-    for (const relativePath of retiredShellFiles) {
+    for (const relativePath of retiredFiles) {
       expect(existsSync(join(mobileRoot, relativePath))).toBe(false);
     }
+
+    const routeShells = [
+      "app/settings.tsx",
+      "app/settings/appearance.tsx",
+      "app/settings/reading.tsx",
+      "app/settings/workspace.tsx",
+      "app/settings/create-workspace.tsx",
+      "app/settings/sync.tsx",
+      "app/settings/conflicts.tsx",
+    ];
+    for (const routeFile of routeShells) {
+      const fullPath = join(mobileRoot, routeFile);
+      expect(existsSync(fullPath)).toBe(true);
+    }
+  });
+
+  test("hub renders groupedCanvas and elevated tokens cleanly without /shell navigation", async () => {
+    const screen = await renderMobileScreen(<NativeSettingsScreen />);
+    activeScreen = screen;
+
+    const rootStyle = screen.getByTestId("settings-hub-screen").getAttribute("data-style") ?? "";
+    expect(rootStyle).toContain("#F4F5F7");
+    const rowGroupStyle =
+      screen.getByTestId("settings-appearance-row").parentElement?.parentElement?.getAttribute("data-style") ?? "";
+    expect(rowGroupStyle).toContain("#FFFFFF");
+    expect(rowGroupStyle).toContain("rgba(15, 23, 42, 0.08)");
+    expect(
+      screen.routerCalls.some(
+        (call) => typeof call.target === "string" && call.target.includes("/shell"),
+      ),
+    ).toBe(false);
   });
 });

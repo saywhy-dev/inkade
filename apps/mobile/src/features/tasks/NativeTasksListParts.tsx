@@ -263,6 +263,8 @@ export function NativeTasksListOverlays({
         workflowState={selectedTask ? workflowStatesById.get(selectedTask.statusId) : null}
         workflowStates={workflowStates}
         project={selectedTask ? resolveTaskProject(selectedTask, projectsById) : null}
+        spaces={activeSpaces}
+        projects={activeProjects}
         assigneeName={
           selectedTask?.assigneeId
             ? (memberNameById.get(selectedTask.assigneeId) ?? selectedTask.assigneeId)
@@ -273,8 +275,14 @@ export function NativeTasksListOverlays({
         onClose={onCloseDetail}
         onToggleDone={(target, done) => void actions.toggleTaskDone(target, done)}
         onDeferTomorrow={(target) => void actions.deferTaskToTomorrow(target)}
+        onUpdateDueDate={(target, dueDate) => void actions.updateTaskDueDate(target, dueDate)}
+        onUpdateScheduledDate={(target, scheduledDate) =>
+          void actions.updateTaskScheduledDate(target, scheduledDate)
+        }
         onChangePriority={(target, priority) => void actions.updateTaskPriority(target, priority)}
         onChangeStatus={(target, statusId) => void actions.updateTaskStatus(target, statusId)}
+        onChangeProject={(target, projId) => void actions.updateTaskProject(target, projId)}
+        onChangeSpace={(target, nextSpaceId) => void actions.updateTaskSpace(target, nextSpaceId)}
         onUpdateDetails={actions.updateTaskDetails}
         onDeleteTask={actions.deleteTask}
         onOpenDelegate={onOpenDelegate}
@@ -393,7 +401,10 @@ export function NativeTasksListBody({
           }
         }}
         renderItem={renderRow}
-        contentContainerStyle={{ paddingBottom: resolvedBottomPadding }}
+        contentContainerStyle={{
+          paddingHorizontal: theme.spacing.screenX,
+          paddingBottom: resolvedBottomPadding,
+        }}
         ListEmptyComponent={
           hasActiveFilter || lookups.tasksQuery.tasks.length > 0 ? (
             <MobileEmptyState

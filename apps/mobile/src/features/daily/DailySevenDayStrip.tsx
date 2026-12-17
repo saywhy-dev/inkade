@@ -75,7 +75,6 @@ export function DailySevenDayStrip({
 }: DailySevenDayStripProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const sharpRadii = theme.radii.pill === 0;
 
   return (
     <View
@@ -83,7 +82,7 @@ export function DailySevenDayStrip({
         styles.stripContainer,
         {
           paddingHorizontal: theme.spacing.screenX,
-          backgroundColor: theme.colors.canvas,
+          backgroundColor: theme.colors.paper.background,
           borderBottomColor: theme.colors.hairline,
         },
       ]}
@@ -120,7 +119,7 @@ export function DailySevenDayStrip({
                     backgroundColor: visuals.pillBg,
                     borderWidth: visuals.pillBorderWidth,
                     borderColor: visuals.pillBorderColor,
-                    borderRadius: sharpRadii ? 0 : 11,
+                    borderRadius: 11,
                   },
                 ]}
               >

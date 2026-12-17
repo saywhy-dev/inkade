@@ -11,9 +11,12 @@ import { InboxIcon } from "@solar-icons/react-native/linear/inbox";
 import React, { useRef } from "react";
 import { Animated, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Defs, LinearGradient, Rect, Stop, Svg } from "react-native-svg";
 import { InkadeScrollEdgeBlurView } from "../../modules/inkade-glass/index.ts";
-import { NativeGlassGroup, NativeGlassSurface } from "../components/native/index.ts";
+import {
+  NativeGlassGroup,
+  NativeGlassSurface,
+  ScrollEdgeMask,
+} from "../components/native/index.ts";
 import { triggerImpactHaptic, triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
@@ -91,7 +94,7 @@ function FloatingDockTabButton({
       mass: 0.6,
     });
 
-  const innerRadius = theme.radii.pill === 0 ? 0 : 25;
+  const innerRadius = 25;
   const contentColor = focused ? theme.colors.actionTint : theme.colors.mutedForeground;
   const activePillBg = focused ? resolveActiveTabPillBg(theme.isDark) : "transparent";
 
@@ -165,7 +168,7 @@ function FloatingDockCaptureButton({
   readonly onLongPressCapture?: (() => void) | undefined;
 }): React.ReactElement {
   const captureScale = useRef(new Animated.Value(1)).current;
-  const captureRadius = theme.radii.pill === 0 ? 0 : CAPTURE_BUTTON_SIZE / 2;
+  const captureRadius = CAPTURE_BUTTON_SIZE / 2;
   const animateCapture = (toValue: number) =>
     animateDockSpringScale(captureScale, toValue, theme.effectiveReducedMotion, {
       damping: 15,
@@ -236,7 +239,7 @@ export function FloatingCapsuleTabBar({
 
   const dockBottomOffset = computeFloatingDockBottomOffset(insets.bottom);
   const fadeHeight = dockBottomOffset + FADE_ABOVE_DOCK_HEIGHT;
-  const capsuleRadius = theme.radii.pill === 0 ? 0 : 29;
+  const capsuleRadius = 29;
   const tabs: readonly TabItemSpec[] = [
     { key: "daily", label: t("mobile.tabs.daily") },
     { key: "tasks", label: t("mobile.tabs.tasks") },
@@ -265,29 +268,14 @@ export function FloatingCapsuleTabBar({
             style={StyleSheet.absoluteFill}
           />
         ) : null}
-        <Svg width="100%" height="100%">
-          <Defs>
-            <LinearGradient id="inkade-floating-dock-fade" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0%" stopColor={theme.colors.canvas} stopOpacity="0" />
-              <Stop
-                offset="55%"
-                stopColor={theme.colors.canvas}
-                stopOpacity={theme.isDark ? "0.08" : "0.06"}
-              />
-              <Stop
-                offset="85%"
-                stopColor={theme.colors.canvas}
-                stopOpacity={theme.isDark ? "0.18" : "0.14"}
-              />
-              <Stop
-                offset="100%"
-                stopColor={theme.colors.canvas}
-                stopOpacity={theme.isDark ? "0.28" : "0.22"}
-              />
-            </LinearGradient>
-          </Defs>
-          <Rect x="0" y="0" width="100%" height="100%" fill="url(#inkade-floating-dock-fade)" />
-        </Svg>
+        <ScrollEdgeMask
+          testID="floating-dock-scroll-edge-mask"
+          edge="bottom"
+          height={fadeHeight}
+          color={theme.colors.canvas}
+          maxOpacity={theme.isDark ? 0.28 : 0.22}
+          style={StyleSheet.absoluteFill}
+        />
       </View>
 
       <View

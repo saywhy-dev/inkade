@@ -9,7 +9,6 @@ import {
   resolveSurfaceLabelKey,
   resolveSurfaceSwatchDot,
   SURFACE_OPTIONS,
-  type SkinSwatchPreview,
 } from "./settings-helpers.ts";
 
 export interface SurfacePillSelectorProps {
@@ -93,110 +92,6 @@ export function SurfacePillSelector({
   );
 }
 
-export interface SkinSwatchGraphicProps {
-  readonly swatch: SkinSwatchPreview;
-  readonly compact?: boolean | undefined;
-}
-
-/**
- * Multi-element visual miniature reflecting a Control UI skin's signature border radius,
- * border weight, chrome titlebar, accent bar, and surface palette.
- */
-export function SkinSwatchGraphic({
-  swatch,
-  compact = false,
-}: SkinSwatchGraphicProps): React.ReactElement {
-  const scale = Math.max(0, swatch.radiusScale);
-  const outerRadius = Math.round(7 * scale);
-  const innerRadius = Math.round(4 * scale);
-  const strokeWidth = Math.max(1, swatch.borderWidth);
-
-  return (
-    <View
-      style={[
-        compact ? styles.swatchOuterCompact : styles.swatchOuterWide,
-        {
-          backgroundColor: swatch.ground,
-          borderColor: swatch.border,
-          borderWidth: strokeWidth,
-          borderRadius: outerRadius,
-        },
-      ]}
-    >
-      <View
-        style={[
-          styles.swatchCard,
-          {
-            backgroundColor: swatch.card,
-            borderColor: swatch.border,
-            borderWidth: strokeWidth,
-            borderRadius: innerRadius,
-          },
-        ]}
-      >
-        {swatch.chromeHeaderBg ? (
-          <View
-            style={[
-              styles.chromeBar,
-              {
-                backgroundColor: swatch.chromeHeaderBg,
-                borderTopLeftRadius: Math.max(0, innerRadius - 1),
-                borderTopRightRadius: Math.max(0, innerRadius - 1),
-              },
-            ]}
-          >
-            <View style={[styles.chromeDot, { backgroundColor: swatch.accentDot }]} />
-            <View style={[styles.chromeTitleLine, { backgroundColor: swatch.card }]} />
-          </View>
-        ) : null}
-
-        <View style={styles.cardBody}>
-          <View style={styles.accentRow}>
-            <View
-              style={[
-                styles.accentPill,
-                {
-                  backgroundColor: swatch.accentBar,
-                  borderRadius: scale === 0 ? 0 : 999,
-                },
-              ]}
-            />
-            <View
-              style={[
-                styles.accentMiniDot,
-                {
-                  backgroundColor: swatch.accentDot,
-                  borderRadius: scale === 0 ? 0 : 999,
-                },
-              ]}
-            />
-          </View>
-          <View
-            style={[
-              styles.inkLinePrimary,
-              {
-                backgroundColor: swatch.foreground,
-                borderRadius: scale === 0 ? 0 : 2,
-              },
-            ]}
-          />
-          {!compact ? (
-            <View
-              style={[
-                styles.inkLineSecondary,
-                {
-                  backgroundColor: swatch.foreground,
-                  borderRadius: scale === 0 ? 0 : 2,
-                },
-              ]}
-            />
-          ) : null}
-        </View>
-      </View>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   surfaceRow: {
     flexDirection: "row",
@@ -229,69 +124,5 @@ const styles = StyleSheet.create({
   surfaceLabel: {
     fontSize: 13.5,
     lineHeight: 18,
-  },
-  swatchOuterWide: {
-    height: 44,
-    padding: 4,
-    justifyContent: "center",
-  },
-  swatchOuterCompact: {
-    width: 52,
-    height: 40,
-    padding: 3,
-    justifyContent: "center",
-  },
-  swatchCard: {
-    flex: 1,
-    overflow: "hidden",
-  },
-  chromeBar: {
-    height: 9,
-    paddingHorizontal: 4,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 3,
-  },
-  chromeDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-  },
-  chromeTitleLine: {
-    width: "42%",
-    height: 2.5,
-    borderRadius: 1,
-    opacity: 0.72,
-  },
-  cardBody: {
-    flex: 1,
-    paddingHorizontal: 5,
-    paddingVertical: 3,
-    justifyContent: "center",
-    gap: 3,
-  },
-  accentRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 4,
-  },
-  accentPill: {
-    height: 4,
-    width: "48%",
-  },
-  accentMiniDot: {
-    width: 5,
-    height: 5,
-  },
-  inkLinePrimary: {
-    height: 3,
-    width: "78%",
-    opacity: 0.78,
-  },
-  inkLineSecondary: {
-    height: 2.5,
-    width: "52%",
-    opacity: 0.38,
   },
 });

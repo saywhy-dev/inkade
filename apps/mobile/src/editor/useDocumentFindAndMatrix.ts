@@ -99,7 +99,7 @@ export function useDocumentFindAndMatrix({
   onExitEditMode,
 }: UseDocumentFindAndMatrixParams) {
   const [find, setFind] = useState<FindState>(INITIAL_FIND_STATE);
-  const { flushPendingReadingProgress, handleScrollProgress } =
+  const { flushPendingReadingProgress, handleScrollProgress, readingProgress } =
     useReadingProgressTracker(documentId);
   const {
     formatMatrixOpen,
@@ -179,6 +179,7 @@ export function useDocumentFindAndMatrix({
       handleDismissEditorKeyboard,
       handleFormatMatrixCommand,
       handleScrollProgress,
+      readingProgress,
     }),
     [
       find.matches,
@@ -195,6 +196,7 @@ export function useDocumentFindAndMatrix({
       handleOpenFind,
       handleScrollProgress,
       handleToggleFormatMatrix,
+      readingProgress,
     ],
   );
 }

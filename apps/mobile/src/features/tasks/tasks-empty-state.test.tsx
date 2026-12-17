@@ -6,14 +6,15 @@ import {
   renderMobileScreen,
   type RenderedMobileScreen,
 } from "../../test-utils/rn-screen-harness.tsx";
-import { NativeTasksList } from "./NativeTasksList.tsx";
 
 let MobileTasksScreen: React.ComponentType;
+let NativeTasksList: typeof import("./NativeTasksList.tsx").NativeTasksList;
 let activeScreen: RenderedMobileScreen | null = null;
 
 beforeAll(async () => {
   await ensureRnModuleMocks();
   MobileTasksScreen = (await import("../../../app/(tabs)/tasks.tsx")).default;
+  ({ NativeTasksList } = await import("./NativeTasksList.tsx"));
 });
 
 afterEach(async () => {

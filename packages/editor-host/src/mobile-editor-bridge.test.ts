@@ -50,7 +50,6 @@ import {
   postMobileCanvasMessage,
   registerMobileCanvasBridge,
   resolveMobileBridgeSessionToken,
-  resolveMobileCanvasSkinId,
   syncProseMirrorImeSuppression,
 } from "./bridge-contract.ts";
 
@@ -172,14 +171,8 @@ describe("bridge-contract helpers", () => {
     }
   });
 
-  test("resolveMobileCanvasSkinId, clampMobileFontScale, and parseInitialThemeFromSearch enforce defaults and bounds", () => {
-    expect(
-      resolveMobileCanvasSkinId({
-        ...DEFAULT_MOBILE_CANVAS_THEME,
-        uiSkinId: "non-existent-skin" as typeof DEFAULT_MOBILE_CANVAS_THEME.uiSkinId,
-      }),
-    ).toBe("inkade");
-
+  test("clampMobileFontScale and parseInitialThemeFromSearch enforce defaults, bounds, and ignore legacy skin param", () => {
+    expect("uiSkinId" in DEFAULT_MOBILE_CANVAS_THEME).toBe(false);
     expect(clampMobileFontScale(undefined)).toBe(1);
     expect(clampMobileFontScale(Number.NaN)).toBe(1);
     expect(clampMobileFontScale(Number.POSITIVE_INFINITY)).toBe(1);
@@ -188,6 +181,9 @@ describe("bridge-contract helpers", () => {
 
     expect(parseInitialThemeFromSearch(undefined)).toEqual(DEFAULT_MOBILE_CANVAS_THEME);
     expect(parseInitialThemeFromSearch("")).toEqual(DEFAULT_MOBILE_CANVAS_THEME);
+    const parsedWithLegacySkin = parseInitialThemeFromSearch("?skin=windows-98");
+    expect(parsedWithLegacySkin).toEqual(DEFAULT_MOBILE_CANVAS_THEME);
+    expect("uiSkinId" in parsedWithLegacySkin).toBe(false);
     expect(
       parseInitialThemeFromSearch(
         "?surface=dark&accent=sage&paper=sepia&font=serif&size=lg&typeset=relaxed&motion=reduced-pulse&skin=linear&scale=1.35",
@@ -200,7 +196,6 @@ describe("bridge-contract helpers", () => {
       fontSize: "lg",
       typeset: "relaxed",
       motionProfile: "reduced-pulse",
-      uiSkinId: "linear",
       fontScale: 1.35,
     });
 
@@ -406,7 +401,7 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
     harness = null;
   });
 
-  test("applies uiSkinId, surface, accent, paperMode, and fontScale to document root", () => {
+  test("applies surface, accent, paperMode, and fontScale to document root without setting mobileSkin", () => {
     harness = installEditorHostDomHarness({ locale: "en-US", url: TEST_BRIDGE_URL });
     const effective = applyMobileCanvasTheme({
       surface: "dark-dimmed",
@@ -416,7 +411,6 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
       fontSize: "lg",
       typeset: "relaxed",
       motionProfile: "reduced-pulse",
-      uiSkinId: "linear",
       fontScale: 1.25,
     });
 
@@ -427,18 +421,24 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
     expect(document.documentElement.dataset.paper).toBe("sepia");
     expect(document.documentElement.dataset.mobileEditor).toBe("true");
     expect(document.documentElement.dataset.mobileFontSize).toBe("lg");
-    expect(document.documentElement.dataset.mobileSkin).toBe("linear");
+    expect(document.documentElement.dataset.typeset).toBe("relaxed");
+    expect(document.documentElement.dataset.motion).toBe("reduced-pulse");
+    expect(document.documentElement.dataset.readerFont).toBe("serif");
+    expect(document.documentElement.dataset.readerMeasure).toBe("full");
+    expect(document.documentElement.dataset.mobileSkin).toBeUndefined();
     expect(document.documentElement.style.getPropertyValue("--inkade-mobile-font-scale")).toBe("1.25");
-    expect(
-      resolveMobileCanvasSkinId({
-        surface: "light",
-        accent: "indigo",
-        paperMode: "default",
-        readerFont: "sans",
-        fontSize: "base",
-        uiSkinId: "windows-98",
-      }),
-    ).toBe("windows-98");
+
+    const lightEffective = applyMobileCanvasTheme({
+      surface: "light",
+      accent: "indigo",
+      paperMode: "default",
+      readerFont: "sans",
+      fontSize: "base",
+      uiSkinId: "windows-98",
+    } as Parameters<typeof applyMobileCanvasTheme>[0]);
+    expect(lightEffective).toBe("light");
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    expect(document.documentElement.dataset.mobileSkin).toBeUndefined();
   });
 
   test("rejects cross-origin/cross-source messages and restricts the native receive hook to trusted callers", () => {
@@ -535,7 +535,7 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
     expect(window.__INKADE_MOBILE_CANVAS_RECEIVE__).toBeUndefined();
   });
 
-  test("mounts in prewarm mode, applies init theme/skin, guards unedited flush_now, executes commands, and saves edited markdown on flush_now", async () => {
+  test("mounts in prewarm mode, applies init theme with locked inkade skin, guards unedited flush_now, executes commands, and saves edited markdown on flush_now", async () => {
     harness = installEditorHostDomHarness({ locale: "en-US", url: TEST_BRIDGE_URL });
     prevNodeFilter = globalThis.NodeFilter;
     globalThis.NodeFilter = window.NodeFilter;
@@ -577,7 +577,6 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
           paperMode: "default",
           readerFont: "serif",
           fontSize: "base",
-          uiSkinId: "sketch",
           fontScale: 1.15,
         },
         mode: "read",
@@ -597,7 +596,9 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
       await Promise.resolve();
     });
 
-    expect(harness.container.querySelector('[data-skin="sketch"]')).not.toBeNull();
+    expect(harness.container.querySelector('[data-skin="inkade"]')).not.toBeNull();
+    expect(harness.container.querySelector('[data-skin="sketch"]')).toBeNull();
+    expect(document.documentElement.dataset.mobileSkin).toBeUndefined();
     expect(document.documentElement.dataset.surface).toBe("dark");
     expect(document.documentElement.style.getPropertyValue("--inkade-mobile-font-scale")).toBe("1.15");
     expect(
@@ -813,6 +814,8 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
       await Promise.resolve();
     });
     expect(document.documentElement.dataset.mobileEditor).toBeUndefined();
+    expect(document.documentElement.dataset.mobileFontSize).toBeUndefined();
+    expect(document.documentElement.style.getPropertyValue("--inkade-mobile-font-scale")).toBe("");
   });
 
   test("renders zero duplicate outline undo/redo inside the host-owned canvas while keeping structural navigation", async () => {

@@ -1,7 +1,6 @@
 import type { HighlightColor, MobileCanvasSelectionState } from "@inkade/core";
 import React from "react";
 import { Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
-import { Path, Svg } from "react-native-svg";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../theme/tokens.ts";
 
@@ -48,7 +47,7 @@ function resolveFormatMatrixKeycapAppearance(
   zone: FormatMatrixTileZone,
   active: boolean,
 ): FormatMatrixKeycapAppearance {
-  const borderRadius = theme.radii.pill === 0 ? 0 : 9;
+  const borderRadius = 9;
 
   if (zone === "accent") {
     return {
@@ -118,33 +117,6 @@ export interface MatrixTileProps {
   readonly contentStyleOverride?: ViewStyle | undefined;
   readonly onPress: () => void;
   readonly children: React.ReactNode;
-}
-
-export function BentReturnIcon({
-  size,
-  color,
-}: {
-  readonly size: number;
-  readonly color: string;
-}): React.ReactElement {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M19 6V13H5"
-        stroke={color}
-        strokeWidth={1.75}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <Path
-        d="M9 9L5 13L9 17"
-        stroke={color}
-        strokeWidth={1.75}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
 }
 
 export function MatrixTile({

@@ -1,6 +1,8 @@
 import type {
+  MobileCanvasMode,
   MobileCanvasThemePayload,
   MobileCanvasTrigger,
+  MobileScrollAnchor,
   OutlineNode,
 } from "@inkade/core";
 import type { ArticleEditorHandle, ArticleSelectionRange } from "@inkade/editor/article";
@@ -29,14 +31,19 @@ export function useMobileEditorBridgeRefs() {
   const latestMarkdownRef = useRef<string>("");
   const localOutlineNodesRef = useRef<readonly OutlineNode[]>([]);
   const setThemeRef = useRef<React.Dispatch<React.SetStateAction<MobileCanvasThemePayload>>>(() => {});
+  const pendingScrollAnchorRef = useRef<{
+    readonly targetMode: MobileCanvasMode;
+    readonly anchor: MobileScrollAnchor;
+  } | null>(null);
 
   const resetTransientBridgeCursors = useCallback((): void => {
-    lastSelectionJsonRef.current = "";
+      lastSelectionJsonRef.current = "";
     lastTriggerJsonRef.current = "";
     lastTocJsonRef.current = "";
     lastProgressEmittedRef.current = -1;
     activeTriggerRef.current = null;
     lastArticleSelectionRef.current = null;
+    pendingScrollAnchorRef.current = null;
     scrollTrackerRef.current.reset(0);
     if (typeof window !== "undefined") {
       window.scrollTo?.(0, 0);
@@ -62,6 +69,7 @@ export function useMobileEditorBridgeRefs() {
       lastProgressEmittedRef,
       latestMarkdownRef,
       localOutlineNodesRef,
+      pendingScrollAnchorRef,
       setThemeRef,
       resetTransientBridgeCursors,
     }),
@@ -82,6 +90,7 @@ export function useMobileEditorBridgeRefs() {
       latestMarkdownRef,
       localOutlineNodesRef,
       outlineEditorRef,
+      pendingScrollAnchorRef,
       resetTransientBridgeCursors,
       scrollTrackerRef,
       setThemeRef,

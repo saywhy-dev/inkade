@@ -13,7 +13,11 @@ import {
   type UnifiedSearchResultItem,
 } from "@inkade/core";
 import type { MobileOfflineSearchResult } from "../../storage/sync-sqlite-store.ts";
-import { buildMobileTasksTabRoutePath } from "../../shell/deep-link-mapper.ts";
+import {
+  buildMobileDocumentRoutePath,
+  buildMobileProjectRoutePath,
+  buildMobileTasksTabRoutePath,
+} from "../../shell/deep-link-mapper.ts";
 
 export type SearchKindFilter = "all" | DocumentKind | "task" | "project";
 
@@ -54,10 +58,10 @@ export function resolveSearchResultRoute(
     return buildMobileTasksTabRoutePath({ taskId: item.entityId });
   }
   if (item.entityType === "project") {
-    return buildMobileTasksTabRoutePath({ projectId: item.projectId ?? item.entityId });
+    return buildMobileProjectRoutePath(item.projectId ?? item.entityId);
   }
   const docId = item.documentId ?? item.entityId;
-  return `/doc/${encodeURIComponent(docId)}`;
+  return buildMobileDocumentRoutePath(docId);
 }
 
 export interface MergeSearchResultsInput {

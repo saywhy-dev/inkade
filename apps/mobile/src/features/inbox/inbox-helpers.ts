@@ -1,16 +1,30 @@
 import {
   computeTomorrowMorningIso,
+  detectBindingConflicts,
+  extractSourceDomain,
   getDocumentInboxSnoozedUntil,
+  isDocumentInboxUnread,
   isInboxEligibleDocument,
   isInboxSnoozeActive,
+  isSystemInternalDocument,
   projectInboxDocuments,
   resolveInboxSpaceId,
   type AdeThreadBinding,
+  type AgentBriefingRunRecord,
+  type AuditBatchDigestSummary,
+  type AuditBatchId,
   type DocumentSummary,
   type FilterEligibleInboxDocumentsOptions,
   type InboxDocumentProjectionItem,
+  type InboxFeedCommentReplyItem,
+  type InboxFeedItem,
+  type InboxFeedResponse,
+  type SpaceId,
+  type ThreadConflictItem,
 } from "@inkade/core";
+import type { OutboxMutationRecord } from "@inkade/sync-engine";
 import { formatDocumentExcerptPreview } from "../../components/native/native-primitive-helpers.ts";
+import { hasPendingActionableApproval } from "../threads/threads-helpers.ts";
 
 export {
   computeTomorrowMorningIso,
@@ -21,9 +35,120 @@ export {
   resolveInboxSpaceId,
 };
 
-export type MobileInboxSegment = "all" | "clips" | "sync";
+export type MobileInboxSegment = "pending" | "clips" | "snoozed" | "sync";
+export type MobileInboxBucket = Exclude<MobileInboxSegment, "sync">;
 export type MobileInboxItem = InboxDocumentProjectionItem<DocumentSummary>;
 export type BuildMobileInboxOptions = FilterEligibleInboxDocumentsOptions;
+
+export type MobileInboxPendingKind =
+  | "approval"
+  | "conflict"
+  | "failed_binding"
+  | "briefing_failed"
+  | "digest"
+  | "comment_reply";
+
+interface MobileInboxEntryBase {
+  readonly id: string;
+  readonly kind: MobileInboxPendingKind | "clip";
+  readonly bucket: MobileInboxBucket;
+  readonly priority: number;
+  readonly sortAt: string;
+  readonly unread: boolean;
+  readonly snoozedUntil: string | null;
+}
+
+export interface MobileInboxApprovalEntry extends MobileInboxEntryBase {
+  readonly kind: "approval";
+  readonly binding: AdeThreadBinding;
+}
+
+export interface MobileInboxConflictEntry extends MobileInboxEntryBase {
+  readonly kind: "conflict";
+  readonly origin: "sync" | "thread";
+  readonly conflict: ThreadConflictItem | null;
+  readonly mutation: OutboxMutationRecord | null;
+  readonly title: string;
+  readonly subtitle: string;
+}
+
+export interface MobileInboxFailedBindingEntry extends MobileInboxEntryBase {
+  readonly kind: "failed_binding";
+  readonly binding: AdeThreadBinding;
+  readonly title: string;
+  readonly subtitle: string;
+}
+
+export interface MobileInboxBriefingFailureEntry extends MobileInboxEntryBase {
+  readonly kind: "briefing_failed";
+  readonly briefingRun: AgentBriefingRunRecord;
+  readonly title: string;
+  readonly subtitle: string;
+}
+
+export interface MobileInboxDigestEntry extends MobileInboxEntryBase {
+  readonly kind: "digest";
+  readonly doc: DocumentSummary;
+  readonly batchId: AuditBatchId | null;
+  readonly batchSummary: string | null;
+}
+
+export interface MobileInboxCommentReplyEntry extends MobileInboxEntryBase {
+  readonly kind: "comment_reply";
+  readonly reply: InboxFeedCommentReplyItem;
+  readonly title: string;
+  readonly subtitle: string;
+}
+
+export interface MobileInboxClipEntry extends MobileInboxEntryBase {
+  readonly kind: "clip";
+  readonly doc: DocumentSummary;
+  readonly item: MobileInboxItem;
+}
+
+export type MobileInboxPendingEntry =
+  | MobileInboxApprovalEntry
+  | MobileInboxConflictEntry
+  | MobileInboxFailedBindingEntry
+  | MobileInboxBriefingFailureEntry
+  | MobileInboxDigestEntry
+  | MobileInboxCommentReplyEntry;
+
+export type MobileInboxEntry = MobileInboxPendingEntry | MobileInboxClipEntry;
+
+export interface MobileInboxCounts {
+  readonly pending: number;
+  readonly clips: number;
+  readonly snoozed: number;
+  readonly exceptions: number;
+  readonly digest: number;
+  readonly commentReplies: number;
+}
+
+export interface MobileUnifiedInbox {
+  readonly pending: readonly MobileInboxPendingEntry[];
+  readonly clips: readonly MobileInboxClipEntry[];
+  readonly snoozed: readonly MobileInboxEntry[];
+  readonly counts: MobileInboxCounts;
+}
+
+export interface BuildMobileUnifiedInboxOptions {
+  readonly docs: readonly DocumentSummary[];
+  readonly bindings?: readonly AdeThreadBinding[] | undefined;
+  readonly briefingRuns?: readonly AgentBriefingRunRecord[] | undefined;
+  readonly commentReplies?: readonly InboxFeedCommentReplyItem[] | undefined;
+  readonly syncConflicts?: readonly OutboxMutationRecord[] | undefined;
+  readonly auditBatches?: readonly AuditBatchDigestSummary[] | undefined;
+  readonly recentApprovalIds?: ReadonlySet<string> | undefined;
+  readonly inboxSpaceId?: SpaceId | undefined;
+  readonly nowMs?: number | undefined;
+}
+
+interface InboxBatchMetadata {
+  readonly batchId: AuditBatchId;
+  readonly summary: string | null;
+  readonly createdAt: string;
+}
 
 /**
  * Builds and sorts active mobile Inbox items using `@inkade/core`'s canonical Inbox projection.
@@ -35,16 +160,512 @@ export function buildMobileInboxItems(
   return projectInboxDocuments(docs, options);
 }
 
+function toInboxProjectionItem(doc: DocumentSummary): MobileInboxItem {
+  return {
+    doc,
+    isClip: doc.kind === "clip",
+    isUnread: isDocumentInboxUnread(doc),
+    sourceHost: extractSourceDomain(doc.sourceUrl),
+  };
+}
+
+function hasDocumentValue(value: string | null | undefined): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
+function getBindingDocumentId(binding: AdeThreadBinding): string | null {
+  return binding.target.entityType === "document" ? binding.target.entityId : null;
+}
+
+function getConflictDocumentId(conflict: ThreadConflictItem): string | null {
+  return conflict.target.entityType === "document" ? conflict.target.entityId : null;
+}
+
+function collectLatestAuditBatches(
+  auditBatches: readonly AuditBatchDigestSummary[],
+): ReadonlyMap<string, InboxBatchMetadata> {
+  const byDoc = new Map<string, InboxBatchMetadata>();
+  for (const batch of auditBatches) {
+    for (const target of batch.targets) {
+      if (target.entityType !== "document") continue;
+      const existing = byDoc.get(target.entityId);
+      if (!existing || batch.createdAt > existing.createdAt) {
+        byDoc.set(target.entityId, {
+          batchId: batch.batchId,
+          summary: batch.summary,
+          createdAt: batch.createdAt,
+        });
+      }
+    }
+  }
+  return byDoc;
+}
+
+function resolveLatestBatchMetadata(input: {
+  readonly docId: string;
+  readonly latestAuditBatchByDoc: ReadonlyMap<string, InboxBatchMetadata>;
+  readonly succeededBriefingBatchByDoc: ReadonlyMap<string, InboxBatchMetadata>;
+}): InboxBatchMetadata | null {
+  let latest = input.latestAuditBatchByDoc.get(input.docId) ?? null;
+  const briefing = input.succeededBriefingBatchByDoc.get(input.docId);
+  if (briefing && (!latest || briefing.createdAt > latest.createdAt)) {
+    latest = briefing;
+  }
+  return latest;
+}
+
+function collectSucceededBriefingBatches(
+  runs: readonly AgentBriefingRunRecord[],
+): ReadonlyMap<string, InboxBatchMetadata> {
+  const map = new Map<string, InboxBatchMetadata>();
+  for (const run of runs) {
+    if (run.status !== "succeeded" || !run.documentId || !run.batchId) continue;
+    const createdAt = run.finishedAt ?? run.startedAt;
+    const existing = map.get(run.documentId);
+    if (!existing || createdAt > existing.createdAt) {
+      map.set(run.documentId, {
+        batchId: run.batchId,
+        summary: run.summary ?? run.jobName,
+        createdAt,
+      });
+    }
+  }
+  return map;
+}
+
+function collectApprovalEntry(
+  binding: AdeThreadBinding,
+  recentApprovalIds: ReadonlySet<string> | undefined,
+  nowIso: string,
+): MobileInboxApprovalEntry | null {
+  const approval = binding.pendingApproval;
+  if (!approval) return null;
+  if (binding.status === "archived" || binding.status === "failed") return null;
+  const undecided = approval.decision == null;
+  const recentlyDecided = Boolean(approval.decision && recentApprovalIds?.has(binding.id));
+  if (!undecided && !recentlyDecided) return null;
+  return {
+    id: `apr:${binding.id}`,
+    kind: "approval",
+    bucket: "pending",
+    priority: 0,
+    sortAt: binding.lastSyncedAt || binding.createdAt || nowIso,
+    unread: true,
+    snoozedUntil: null,
+    binding,
+  };
+}
+
+function collectFailedBindingEntry(
+  binding: AdeThreadBinding,
+  docsById: ReadonlyMap<string, DocumentSummary>,
+  nowIso: string,
+): MobileInboxFailedBindingEntry | null {
+  if (binding.status !== "failed") return null;
+  const targetDocId = getBindingDocumentId(binding);
+  const targetDoc = targetDocId ? docsById.get(targetDocId) : undefined;
+  const targetTitle = targetDoc?.title || binding.targetTitle;
+  return {
+    id: `fail:${binding.id}`,
+    kind: "failed_binding",
+    bucket: "pending",
+    priority: 2,
+    sortAt: binding.lastSyncedAt || binding.createdAt || nowIso,
+    unread: true,
+    snoozedUntil: null,
+    binding,
+    title: binding.title || targetTitle || binding.externalThreadId,
+    subtitle: binding.lastSummary || targetTitle || binding.adeKind,
+  };
+}
+
+function collectThreadConflictEntry(
+  conflict: ThreadConflictItem,
+  docsById: ReadonlyMap<string, DocumentSummary>,
+): MobileInboxConflictEntry {
+  const targetDocId = getConflictDocumentId(conflict);
+  const targetDoc = targetDocId ? docsById.get(targetDocId) : undefined;
+  const bindingTitle = conflict.bindings.find((binding) => binding.targetTitle?.trim())?.targetTitle;
+  const latestAt = conflict.bindings.reduce(
+    (max, binding) => (binding.lastSyncedAt > max ? binding.lastSyncedAt : max),
+    "",
+  );
+  return {
+    id: `cfl:${conflict.entityKey}:${conflict.nodeId ?? conflict.scope}`,
+    kind: "conflict",
+    bucket: "pending",
+    priority: 1,
+    sortAt: latestAt,
+    unread: true,
+    snoozedUntil: null,
+    origin: "thread",
+    conflict,
+    mutation: null,
+    title: targetDoc?.title || bindingTitle?.trim() || conflict.target.entityId,
+    subtitle: conflict.reason,
+  };
+}
+
+function collectSyncConflictEntry(
+  mutation: OutboxMutationRecord,
+  docsById: ReadonlyMap<string, DocumentSummary>,
+): MobileInboxConflictEntry {
+  const detail = mutation.conflictDetail;
+  const targetDoc = detail?.entityId ? docsById.get(detail.entityId) : undefined;
+  return {
+    id: `sync:${mutation.mutationId}`,
+    kind: "conflict",
+    bucket: "pending",
+    priority: 1,
+    sortAt: detail?.detectedAt ?? mutation.updatedAt,
+    unread: true,
+    snoozedUntil: null,
+    origin: "sync",
+    conflict: null,
+    mutation,
+    title: targetDoc?.title || detail?.entityId || mutation.partitionKey || mutation.mutationId,
+    subtitle: detail?.reason ?? mutation.lastErrorMessage ?? "",
+  };
+}
+
+function collectBriefingFailureEntry(
+  run: AgentBriefingRunRecord,
+): MobileInboxBriefingFailureEntry | null {
+  if (run.status !== "failed" || run.dismissedAt !== null) return null;
+  return {
+    id: `brf:${run.id}`,
+    kind: "briefing_failed",
+    bucket: "pending",
+    priority: 2,
+    sortAt: run.finishedAt ?? run.startedAt,
+    unread: true,
+    snoozedUntil: null,
+    briefingRun: run,
+    title: run.jobName,
+    subtitle: run.errorMessage ?? "",
+  };
+}
+
+function compareInboxEntries(a: MobileInboxEntry, b: MobileInboxEntry): number {
+  if (a.priority !== b.priority) return a.priority - b.priority;
+  const sortCompare = b.sortAt.localeCompare(a.sortAt);
+  if (sortCompare !== 0) return sortCompare;
+  return a.id.localeCompare(b.id);
+}
+
+function sortInboxEntries<T extends MobileInboxEntry>(entries: T[]): readonly T[] {
+  return entries.sort(compareInboxEntries);
+}
+
+function collectDocumentEntries(input: {
+  readonly docs: readonly DocumentSummary[];
+  readonly inboxSpaceId: SpaceId | undefined;
+  readonly nowMs: number;
+  readonly latestAuditBatchByDoc: ReadonlyMap<string, InboxBatchMetadata>;
+  readonly succeededBriefingBatchByDoc: ReadonlyMap<string, InboxBatchMetadata>;
+}): {
+  readonly pending: MobileInboxDigestEntry[];
+  readonly clips: MobileInboxClipEntry[];
+  readonly snoozed: MobileInboxEntry[];
+} {
+  const pending: MobileInboxDigestEntry[] = [];
+  const clips: MobileInboxClipEntry[] = [];
+  const snoozed: MobileInboxEntry[] = [];
+  const digestDocIds = new Set<string>();
+
+  for (const doc of input.docs) {
+    if (isSystemInternalDocument(doc) || !doc.unreadAgentUpdate || hasDocumentValue(doc.trashedAt)) {
+      continue;
+    }
+    digestDocIds.add(doc.id);
+    const rawSnooze = getDocumentInboxSnoozedUntil(doc);
+    const activeSnooze = isInboxSnoozeActive(rawSnooze, input.nowMs);
+    const batch = resolveLatestBatchMetadata({
+      docId: doc.id,
+      latestAuditBatchByDoc: input.latestAuditBatchByDoc,
+      succeededBriefingBatchByDoc: input.succeededBriefingBatchByDoc,
+    });
+    const entry: MobileInboxDigestEntry = {
+      id: `rev:${doc.id}`,
+      kind: "digest",
+      bucket: activeSnooze ? "snoozed" : "pending",
+      priority: 3,
+      sortAt: doc.updatedAt,
+      unread: true,
+      snoozedUntil: activeSnooze ? rawSnooze : null,
+      doc,
+      batchId: batch?.batchId ?? null,
+      batchSummary: batch?.summary ?? null,
+    };
+    if (activeSnooze) snoozed.push(entry);
+    else pending.push(entry);
+  }
+
+  const activeProjected = projectInboxDocuments(input.docs, {
+    inboxSpaceId: input.inboxSpaceId,
+    nowMs: input.nowMs,
+  });
+  const emittedClipIds = new Set<string>();
+  for (const item of activeProjected) {
+    if (digestDocIds.has(item.doc.id)) continue;
+    if (item.doc.spaceId !== input.inboxSpaceId && item.doc.kind !== "clip") continue;
+    emittedClipIds.add(item.doc.id);
+    clips.push({
+      id: `clip:${item.doc.id}`,
+      kind: "clip",
+      bucket: "clips",
+      priority: 4,
+      sortAt: item.doc.updatedAt,
+      unread: item.isUnread,
+      snoozedUntil: null,
+      doc: item.doc,
+      item,
+    });
+  }
+
+  for (const doc of input.docs) {
+    if (digestDocIds.has(doc.id) || emittedClipIds.has(doc.id)) continue;
+    const rawSnooze = getDocumentInboxSnoozedUntil(doc);
+    if (!rawSnooze || !isInboxSnoozeActive(rawSnooze, input.nowMs)) continue;
+    const snoozeEndMs = Date.parse(rawSnooze);
+    if (!Number.isFinite(snoozeEndMs)) continue;
+    if (!isInboxEligibleDocument(doc, input.inboxSpaceId, snoozeEndMs + 1)) continue;
+    if (doc.spaceId !== input.inboxSpaceId && doc.kind !== "clip") continue;
+    snoozed.push({
+      id: `clip:${doc.id}`,
+      kind: "clip",
+      bucket: "snoozed",
+      priority: 4,
+      sortAt: doc.updatedAt,
+      unread: isDocumentInboxUnread(doc),
+      snoozedUntil: rawSnooze,
+      doc,
+      item: toInboxProjectionItem(doc),
+    });
+  }
+
+  return { pending, clips, snoozed };
+}
+
 /**
- * Filters inbox items for the active segmented control tab (`all` / `clips` / `sync`).
+ * Builds the unified four-segment mobile Inbox: pending ADE/sync exceptions + Agent digests +
+ * comment replies, clips, and snoozed items. Mirrors Web `inbox-engine.ts` bucket semantics.
+ */
+export function buildMobileUnifiedInbox(
+  options: BuildMobileUnifiedInboxOptions,
+): MobileUnifiedInbox {
+  const nowMs = options.nowMs ?? Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const docs = options.docs.filter((doc) => !isSystemInternalDocument(doc));
+  const docsById = new Map<string, DocumentSummary>(docs.map((doc) => [doc.id, doc]));
+  const bindings = options.bindings ?? [];
+  const briefingRuns = options.briefingRuns ?? [];
+  const recentApprovalIds = options.recentApprovalIds;
+  const pending: MobileInboxPendingEntry[] = [];
+  const claimedBindingIds = new Set<string>();
+
+  for (const binding of bindings) {
+    const approval = collectApprovalEntry(binding, recentApprovalIds, nowIso);
+    if (!approval) continue;
+    claimedBindingIds.add(binding.id);
+    pending.push(approval);
+  }
+
+  for (const conflict of detectBindingConflicts(bindings)) {
+    for (const binding of conflict.bindings) claimedBindingIds.add(binding.id);
+    pending.push(collectThreadConflictEntry(conflict, docsById));
+  }
+
+  for (const mutation of options.syncConflicts ?? []) {
+    pending.push(collectSyncConflictEntry(mutation, docsById));
+  }
+
+  for (const binding of bindings) {
+    if (claimedBindingIds.has(binding.id)) continue;
+    const failed = collectFailedBindingEntry(binding, docsById, nowIso);
+    if (failed) pending.push(failed);
+  }
+
+  for (const run of briefingRuns) {
+    const failure = collectBriefingFailureEntry(run);
+    if (failure) pending.push(failure);
+  }
+
+  const latestAuditBatchByDoc = collectLatestAuditBatches(options.auditBatches ?? []);
+  const succeededBriefingBatchByDoc = collectSucceededBriefingBatches(briefingRuns);
+  const documentEntries = collectDocumentEntries({
+    docs,
+    inboxSpaceId: options.inboxSpaceId,
+    nowMs,
+    latestAuditBatchByDoc,
+    succeededBriefingBatchByDoc,
+  });
+  pending.push(...documentEntries.pending);
+
+  for (const reply of options.commentReplies ?? []) {
+    pending.push({
+      id: `cmt:${reply.id}`,
+      kind: "comment_reply",
+      bucket: "pending",
+      priority: 3,
+      sortAt: reply.updatedAt,
+      unread: !reply.isRead,
+      snoozedUntil: null,
+      reply,
+      title: reply.targetTitle || reply.authorName,
+      subtitle: reply.bodyMarkdown.trim() || reply.quote,
+    });
+  }
+
+  const sortedPending = sortInboxEntries(pending);
+  const sortedClips = sortInboxEntries(documentEntries.clips);
+  const sortedSnoozed = sortInboxEntries(documentEntries.snoozed);
+
+  let exceptions = 0;
+  let digest = 0;
+  let commentReplies = 0;
+  for (const entry of sortedPending) {
+    if (entry.kind === "digest") digest += 1;
+    else if (entry.kind === "comment_reply") commentReplies += 1;
+    else exceptions += 1;
+  }
+
+  return {
+    pending: sortedPending,
+    clips: sortedClips,
+    snoozed: sortedSnoozed,
+    counts: {
+      pending: sortedPending.length,
+      clips: sortedClips.length,
+      snoozed: sortedSnoozed.length,
+      exceptions,
+      digest,
+      commentReplies,
+    },
+  };
+}
+
+export function countMobileInboxPending(
+  options: Omit<BuildMobileUnifiedInboxOptions, "inboxSpaceId" | "auditBatches">,
+): number {
+  const nowMs = options.nowMs ?? Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const bindings = options.bindings ?? [];
+  const claimedBindingIds = new Set<string>();
+  let count = 0;
+
+  for (const binding of bindings) {
+    if (!collectApprovalEntry(binding, options.recentApprovalIds, nowIso)) continue;
+    claimedBindingIds.add(binding.id);
+    count += 1;
+  }
+
+  for (const conflict of detectBindingConflicts(bindings)) {
+    for (const binding of conflict.bindings) claimedBindingIds.add(binding.id);
+    count += 1;
+  }
+
+  count += options.syncConflicts?.length ?? 0;
+
+  for (const binding of bindings) {
+    if (!claimedBindingIds.has(binding.id) && binding.status === "failed") {
+      count += 1;
+    }
+  }
+
+  for (const run of options.briefingRuns ?? []) {
+    if (run.status === "failed" && run.dismissedAt === null) {
+      count += 1;
+    }
+  }
+
+  for (const doc of options.docs) {
+    if (isSystemInternalDocument(doc) || !doc.unreadAgentUpdate || hasDocumentValue(doc.trashedAt)) {
+      continue;
+    }
+    if (!isInboxSnoozeActive(getDocumentInboxSnoozedUntil(doc), nowMs)) {
+      count += 1;
+    }
+  }
+
+  count += options.commentReplies?.length ?? 0;
+  return count;
+}
+
+export function mergeMobileInboxDocs(
+  docs: readonly DocumentSummary[],
+  feedDocs: readonly DocumentSummary[],
+): readonly DocumentSummary[] {
+  const byId = new Map<string, DocumentSummary>();
+  for (const doc of docs) {
+    if (!byId.has(doc.id)) byId.set(doc.id, doc);
+  }
+  for (const doc of feedDocs) {
+    if (!byId.has(doc.id)) byId.set(doc.id, doc);
+  }
+  return [...byId.values()];
+}
+
+/**
+ * Filters unified Inbox entries for the active segmented control tab.
  */
 export function filterInboxItemsBySegment(
-  items: readonly MobileInboxItem[],
+  entries: readonly MobileInboxEntry[],
   segment: MobileInboxSegment,
-): readonly MobileInboxItem[] {
-  if (segment === "clips") return items.filter((item) => item.isClip);
+): readonly MobileInboxEntry[] {
   if (segment === "sync") return [];
-  return items;
+  return entries.filter((entry) => entry.bucket === segment);
+}
+
+/** Splits `/api/v1/inbox/feed` payload into document summaries and `comment_reply` items. */
+export function extractMobileInboxFeed(
+  feed: InboxFeedResponse | null | undefined,
+): {
+  readonly docs: readonly DocumentSummary[];
+  readonly commentReplies: readonly InboxFeedCommentReplyItem[];
+} {
+  const items: readonly InboxFeedItem[] = feed?.items ?? [];
+  if (items.length === 0) return { docs: [], commentReplies: [] };
+  const docsById = new Map<string, DocumentSummary>();
+  const commentReplies: InboxFeedCommentReplyItem[] = [];
+  for (const item of items) {
+    if (item.kind === "comment_reply") {
+      commentReplies.push(item);
+      continue;
+    }
+    if ((item.kind === "triage" || item.kind === "agent_update") && !docsById.has(item.document.id)) {
+      docsById.set(item.document.id, item.document);
+    }
+  }
+  return { docs: [...docsById.values()], commentReplies };
+}
+
+const SNOOZE_TIME_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+
+function getSnoozeTimeFormatter(locale: string): Intl.DateTimeFormat {
+  const key = locale || "";
+  const cached = SNOOZE_TIME_FORMATTERS.get(key);
+  if (cached) return cached;
+  const formatter = new Intl.DateTimeFormat(locale || undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  SNOOZE_TIME_FORMATTERS.set(key, formatter);
+  return formatter;
+}
+
+/** Formats an ISO snooze wake deadline with the active locale for the `已延后` bucket. */
+export function formatInboxSnoozeWakeTime(iso: string, locale: string): string {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return iso;
+  try {
+    return getSnoozeTimeFormatter(locale).format(parsed);
+  } catch {
+    // intentional-fallback: invalid locale configuration should never hide the wake deadline
+    return iso;
+  }
 }
 
 export interface ThreadAttentionCounts {
@@ -97,7 +718,7 @@ export function resolveThreadAlertPresentation(
  * letters + agent thread attention items that would otherwise lose their dedicated tab badge).
  */
 export function computeInboxBadgeCount(
-  items: readonly MobileInboxItem[],
+  items: readonly unknown[],
   conflictCount: number,
   deadLetterCount: number,
   threadAttentionCount = 0,
@@ -116,10 +737,7 @@ export function computeInboxBadgeCount(
 export function countWaitingThreads(bindings: readonly AdeThreadBinding[]): number {
   let count = 0;
   for (const binding of bindings) {
-    const hasPendingApproval = Boolean(
-      binding.pendingApproval && !binding.pendingApproval.decision,
-    );
-    if (binding.status === "waiting_input" || hasPendingApproval) {
+    if (binding.status === "waiting_input" || hasPendingActionableApproval(binding)) {
       count += 1;
     }
   }
@@ -138,10 +756,7 @@ export function countThreadAttention(bindings: readonly AdeThreadBinding[]): Thr
       failed += 1;
       continue;
     }
-    const hasPendingApproval = Boolean(
-      binding.pendingApproval && !binding.pendingApproval.decision,
-    );
-    if (binding.status === "waiting_input" || hasPendingApproval) {
+    if (binding.status === "waiting_input" || hasPendingActionableApproval(binding)) {
       waiting += 1;
     }
   }

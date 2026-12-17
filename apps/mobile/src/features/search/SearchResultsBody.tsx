@@ -4,8 +4,15 @@ import { LegendList } from "@legendapp/list/react-native";
 import { CloudOffIcon } from "@solar-icons/react-native/linear/cloud-off";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import React, { useCallback, useMemo } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { MobileChip, MobileEmptyState } from "../../components/native/index.ts";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  MobileBanner,
+  MobileChip,
+  MobileEmptyState,
+  MobileFilterBar,
+  MobileSectionHeader,
+  type MobileFilterOption,
+} from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { buildThemeListExtraData } from "../../theme/tokens.ts";
 import {
@@ -85,31 +92,13 @@ function SearchStatusBanners({
   return (
     <>
       {!isOnline ? (
-        <View
-          style={[
-            styles.offlineHint,
-            {
-              marginHorizontal: theme.spacing.screenX,
-              backgroundColor: theme.colors.warningSubtle,
-              borderRadius: theme.radii.control,
-            },
-          ]}
-        >
-          <CloudOffIcon size={15} color={theme.colors.warning} />
-          <Text
-            numberOfLines={1}
-            maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-            style={[
-              styles.offlineHintText,
-              {
-                fontSize: theme.typography.caption.fontSize,
-                lineHeight: theme.typography.caption.lineHeight,
-                color: theme.colors.foreground,
-              },
-            ]}
-          >
-            {t("mobile.search.offlineHint")}
-          </Text>
+        <View style={[styles.bannerWrap, { paddingHorizontal: theme.spacing.screenX }]}>
+          <MobileBanner
+            testID="search-offline-banner"
+            tone="warning"
+            icon={<CloudOffIcon size={15} color={theme.colors.warning} />}
+            message={t("mobile.search.offlineHint")}
+          />
         </View>
       ) : null}
 
@@ -151,41 +140,12 @@ function RecentQueriesSection({
       testID="search-recent-queries"
       style={[styles.recentsSection, { paddingHorizontal: theme.spacing.screenX }]}
     >
-      <View style={styles.sectionHeaderRow}>
-        <Text
-          maxFontSizeMultiplier={theme.typography.sectionTitle.maxFontSizeMultiplier}
-          style={[
-            styles.sectionTitle,
-            {
-              fontSize: theme.typography.sectionTitle.fontSize,
-              lineHeight: theme.typography.sectionTitle.lineHeight,
-              fontWeight: theme.typography.sectionTitle.fontWeight,
-              color: theme.colors.foreground,
-            },
-          ]}
-        >
-          {t("mobile.search.recentSearchesTitle")}
-        </Text>
-        <Pressable
-          testID="search-recent-clear-btn"
-          accessibilityRole="button"
-          accessibilityLabel={t("mobile.search.clearRecentSearches")}
-          onPress={onClearRecentSearches}
-          hitSlop={8}
-        >
-          <Text
-            maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-            style={{
-              fontSize: theme.typography.caption.fontSize,
-              lineHeight: theme.typography.caption.lineHeight,
-              fontWeight: "600",
-              color: theme.colors.mutedForeground,
-            }}
-          >
-            {t("mobile.search.clearRecentSearches")}
-          </Text>
-        </Pressable>
-      </View>
+      <MobileSectionHeader
+        title={t("mobile.search.recentSearchesTitle")}
+        actionLabel={t("mobile.search.clearRecentSearches")}
+        actionTestID="search-recent-clear-btn"
+        onAction={onClearRecentSearches}
+      />
       <View style={styles.recentChipsWrap}>
         {recentSearches.map((query, index) => (
           <MobileChip
@@ -263,6 +223,7 @@ function RecentDocumentsSection({
             <SearchResultRow
               key={doc.id}
               testID={`search-recent-doc-${doc.id}`}
+              inset="none"
               item={recentDocumentToResultItem(doc)}
               space={spaceById.get(doc.spaceId)}
               kindLabel={kindLabels[doc.kind]}
@@ -414,24 +375,27 @@ export function SearchResultsBody({
     );
   }
 
+  const filterOptions = useMemo<readonly MobileFilterOption<SearchKindFilter>[]>(
+    () =>
+      KIND_FILTERS.map((opt) => ({
+        key: opt.value,
+        label: t(opt.labelKey),
+        testID: `search-filter-${opt.value}`,
+      })),
+    [t],
+  );
+
   return (
     <>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.chipsScroll}
-        contentContainerStyle={[styles.chipsContent, { paddingHorizontal: theme.spacing.screenX }]}
-      >
-        {KIND_FILTERS.map((opt) => (
-          <MobileChip
-            key={opt.value}
-            testID={`search-filter-${opt.value}`}
-            label={t(opt.labelKey)}
-            selected={kindFilter === opt.value}
-            onPress={() => onChangeKindFilter(opt.value)}
-          />
-        ))}
-      </ScrollView>
+      <View style={styles.filterBarWrap}>
+        <MobileFilterBar
+          testID="search-filter-bar"
+          options={filterOptions}
+          selectedKey={kindFilter}
+          allKey="all"
+          onSelect={(next) => onChangeKindFilter(next ?? "all")}
+        />
+      </View>
 
       <SearchStatusBanners
         isOnline={isOnline}
@@ -445,17 +409,8 @@ export function SearchResultsBody({
 }
 
 const styles = StyleSheet.create({
-  chipsScroll: { flexGrow: 0, flexShrink: 0 },
-  chipsContent: { gap: 8, paddingBottom: 10, alignItems: "center" },
-  offlineHint: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    marginBottom: 8,
-  },
-  offlineHintText: { flex: 1 },
+  filterBarWrap: { paddingBottom: 8 },
+  bannerWrap: { marginBottom: 8 },
   countStrip: { paddingBottom: 6 },
   countText: { fontWeight: "600" },
   resultsHost: { flex: 1 },
@@ -463,12 +418,6 @@ const styles = StyleSheet.create({
   recentsContent: { gap: 18, paddingBottom: 24 },
   recentsSection: { gap: 8 },
   recentsGroup: { gap: 6 },
-  sectionHeaderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
   sectionTitle: {},
   groupTitle: {
     fontWeight: "600",

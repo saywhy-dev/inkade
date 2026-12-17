@@ -41,7 +41,6 @@ export function LibraryFilterBar({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
-  const sharpRadii = theme.radii.pill === 0;
 
   const spaceFilterOptions = useMemo<readonly MobileFilterOption<string>[]>(
     () => [
@@ -61,7 +60,7 @@ export function LibraryFilterBar({
   );
 
   return (
-    <>
+    <View style={{ backgroundColor: theme.colors.canvas, borderBottomColor: theme.colors.hairline, borderBottomWidth: StyleSheet.hairlineWidth }}>
       <View
         style={[
           styles.topRow,
@@ -92,7 +91,7 @@ export function LibraryFilterBar({
             {
               backgroundColor: theme.colors.subtleSurface,
               borderColor: theme.colors.surfaceRim,
-              borderRadius: sharpRadii ? 0 : 17,
+              borderRadius: 17,
               opacity: pressed ? 0.78 : 1,
             },
           ]}
@@ -129,7 +128,7 @@ export function LibraryFilterBar({
           />
         </View>
       ) : null}
-    </>
+    </View>
   );
 }
 

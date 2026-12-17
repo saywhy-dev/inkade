@@ -4,11 +4,9 @@
  */
 import type { WorkflowStateId, WorkflowStateRecord } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
-import { ClockCircleIcon } from "@solar-icons/react-native/linear/clock-circle";
 import { LockIcon } from "@solar-icons/react-native/linear/lock";
 import React, { useCallback, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { MobileChip, MobileEmptyState } from "../../../components/native/index.ts";
 import { useMobileTheme } from "../../../theme/ThemeProvider.tsx";
 import {
@@ -31,12 +29,11 @@ import {
 import {
   resolveAgendaExternalAccent,
   resolveAgendaTaskAccent,
-  withAlpha,
 } from "./agenda-palette.ts";
 import { MobileAgendaQuickSheet } from "./MobileAgendaQuickSheet.tsx";
 import { MobileAgendaRangeHeader } from "./MobileAgendaRangeHeader.tsx";
 import { MobileAgendaTimeline } from "./MobileAgendaTimeline.tsx";
-import { MobileAgendaUnscheduledSheet } from "./MobileAgendaUnscheduledSheet.tsx";
+import { MobileAgendaUnscheduledPool } from "./MobileAgendaUnscheduledSheet.tsx";
 
 export interface MobileAgendaSurfaceProps {
   readonly tasks: readonly AgendaTaskInput[];
@@ -44,10 +41,12 @@ export interface MobileAgendaSurfaceProps {
   readonly todayIso: string;
   readonly nowMinute: number | null;
   readonly mode: AgendaRangeMode;
+  readonly activePane?: "timeline" | "unscheduled" | undefined;
   readonly focusDate: string;
   readonly workflowStates?: readonly WorkflowStateRecord[] | undefined;
   readonly onChangeMode: (mode: AgendaRangeMode) => void;
   readonly onChangeFocusDate: (date: string) => void;
+  readonly onRequestTimeline?: (() => void) | undefined;
   readonly onToggleDone: (taskId: string, completed: boolean) => void;
   readonly onChangeStatus?: ((taskId: string, statusId: WorkflowStateId) => void) | undefined;
   readonly onReschedule: (taskId: string, patch: AgendaSchedulePatch) => void;
@@ -61,10 +60,12 @@ export function MobileAgendaSurface({
   todayIso,
   nowMinute,
   mode,
+  activePane = "timeline",
   focusDate,
   workflowStates = [],
   onChangeMode,
   onChangeFocusDate,
+  onRequestTimeline,
   onToggleDone,
   onChangeStatus,
   onReschedule,
@@ -74,9 +75,7 @@ export function MobileAgendaSurface({
   const { t } = useInkadeTranslation();
   const { locale } = useInkadeLocale();
   const { theme } = useMobileTheme();
-  const insets = useSafeAreaInsets();
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
-  const [poolVisible, setPoolVisible] = useState(false);
 
   const projection = useMemo(
     () => buildAgendaProjection({ focusDate, mode, todayIso, tasks, events }),
@@ -130,14 +129,14 @@ export function MobileAgendaSurface({
           earliestMin: fallbackEarliest,
           latestMin: AGENDA_DAY_END_MIN,
         });
-      setPoolVisible(false);
       onReschedule(taskId, {
         scheduledDate: day.date,
         scheduledStartMin: anywhereStart ?? AGENDA_WORK_START_MIN,
         durationMin: duration,
       });
+      onRequestTimeline?.();
     },
-    [focusDate, nowMinute, onReschedule, projection.days, tasks],
+    [focusDate, nowMinute, onRequestTimeline, onReschedule, projection.days, tasks],
   );
 
   return (
@@ -152,98 +151,75 @@ export function MobileAgendaSurface({
         onStep={handleStep}
       />
 
-      {untimedEntries.length > 0 ? (
-        <View style={styles.untimedTray}>
-          <Text
-            maxFontSizeMultiplier={1.15}
-            style={[
-              styles.untimedLabel,
-              { color: theme.colors.mutedForeground, paddingHorizontal: theme.spacing.screenX },
-            ]}
-          >
-            {t("mobile.agenda.untimedTitle")}
-          </Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={[
-              styles.untimedContent,
-              { paddingHorizontal: theme.spacing.screenX },
-            ]}
-          >
-            {untimedEntries.map(({ key, day, entry }) => {
-              const isExternal = entry.kind === "external";
-              const accent = isExternal
-                ? resolveAgendaExternalAccent(entry.color, theme)
-                : resolveAgendaTaskAccent(entry.priority ?? "none", entry.completed, theme);
-              const label = entry.allDay
-                ? `${entry.title} · ${t("mobile.agenda.allDayBadge")}`
-                : entry.title;
-              return (
-                <MobileChip
-                  key={key}
-                  testID={`agenda-untimed-${key}`}
-                  label={mode === "three-day" ? `${day.date.slice(5)} · ${label}` : label}
-                  dotColor={accent}
-                  icon={
-                    isExternal ? <LockIcon size={11} color={theme.colors.mutedForeground} /> : null
-                  }
-                  accessibilityLabel={
-                    isExternal ? `${label} · ${t("mobile.agenda.externalReadOnly")}` : label
-                  }
-                />
-              );
-            })}
-          </ScrollView>
-        </View>
-      ) : null}
+      {activePane === "unscheduled" ? (
+        <MobileAgendaUnscheduledPool
+          tasks={projection.pool}
+          onScheduleTask={handleScheduleFromPool}
+        />
+      ) : (
+        <>
+          {untimedEntries.length > 0 ? (
+            <View style={styles.untimedTray}>
+              <Text
+                maxFontSizeMultiplier={1.15}
+                style={[
+                  styles.untimedLabel,
+                  { color: theme.colors.mutedForeground, paddingHorizontal: theme.spacing.screenX },
+                ]}
+              >
+                {t("mobile.agenda.untimedTitle")}
+              </Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={[
+                  styles.untimedContent,
+                  { paddingHorizontal: theme.spacing.screenX },
+                ]}
+              >
+                {untimedEntries.map(({ key, day, entry }) => {
+                  const isExternal = entry.kind === "external";
+                  const accent = isExternal
+                    ? resolveAgendaExternalAccent(entry.color, theme)
+                    : resolveAgendaTaskAccent(entry.priority ?? "none", entry.completed, theme);
+                  const label = entry.allDay
+                    ? `${entry.title} · ${t("mobile.agenda.allDayBadge")}`
+                    : entry.title;
+                  return (
+                    <MobileChip
+                      key={key}
+                      testID={`agenda-untimed-${key}`}
+                      label={mode === "three-day" ? `${day.date.slice(5)} · ${label}` : label}
+                      dotColor={accent}
+                      icon={
+                        isExternal ? <LockIcon size={11} color={theme.colors.mutedForeground} /> : null
+                      }
+                      accessibilityLabel={
+                        isExternal ? `${label} · ${t("mobile.agenda.externalReadOnly")}` : label
+                      }
+                    />
+                  );
+                })}
+              </ScrollView>
+            </View>
+          ) : null}
 
-      {timedCount === 0 ? (
-        <MobileEmptyState compact title={t("mobile.agenda.emptyDay")} />
-      ) : null}
+          {timedCount === 0 ? (
+            <MobileEmptyState compact title={t("mobile.agenda.emptyDay")} />
+          ) : null}
 
-      <MobileAgendaTimeline
-        projection={projection}
-        locale={locale}
-        nowMinute={nowMinute}
-        onPressTask={onOpenTaskDetail}
-        onLongPressTask={setSelectedTaskId}
-        onToggleDone={onToggleDone}
-        onCreateAt={onCreateAt}
-        onSwipeRange={handleStep}
-      />
-
-      <Pressable
-        testID="agenda-unscheduled-btn"
-        accessibilityRole="button"
-        accessibilityLabel={t("mobile.agenda.unscheduledButton", {
-          count: projection.pool.length,
-        })}
-        onPress={() => setPoolVisible(true)}
-        style={({ pressed }) => [
-          styles.poolButton,
-          {
-            bottom: Math.max(insets.bottom, 12) + 12,
-            right: theme.spacing.screenX,
-            backgroundColor: withAlpha(
-              theme.isDark ? theme.colors.elevatedSurface : theme.colors.surface,
-              0.98,
-            ),
-            borderColor: theme.colors.surfaceRim,
-            opacity: pressed ? 0.82 : 1,
-            shadowColor: theme.colors.foreground,
-          },
-        ]}
-      >
-        <ClockCircleIcon size={15} color={theme.colors.actionTint} />
-        <Text
-          numberOfLines={1}
-          maxFontSizeMultiplier={1.2}
-          style={[styles.poolLabel, { color: theme.colors.foreground }]}
-        >
-          {t("mobile.agenda.unscheduledButton", { count: projection.pool.length })}
-        </Text>
-      </Pressable>
+          <MobileAgendaTimeline
+            projection={projection}
+            locale={locale}
+            nowMinute={nowMinute}
+            onPressTask={onOpenTaskDetail}
+            onLongPressTask={setSelectedTaskId}
+            onToggleDone={onToggleDone}
+            onCreateAt={onCreateAt}
+            onSwipeRange={handleStep}
+          />
+        </>
+      )}
 
       <MobileAgendaQuickSheet
         visible={selectedTask !== null}
@@ -259,12 +235,6 @@ export function MobileAgendaSurface({
         onReschedule={onReschedule}
         onOpenDetails={onOpenTaskDetail}
       />
-      <MobileAgendaUnscheduledSheet
-        visible={poolVisible}
-        tasks={projection.pool}
-        onClose={() => setPoolVisible(false)}
-        onScheduleTask={handleScheduleFromPool}
-      />
     </View>
   );
 }
@@ -274,19 +244,4 @@ const styles = StyleSheet.create({
   untimedTray: { gap: 5, paddingBottom: 6 },
   untimedLabel: { fontSize: 11, lineHeight: 14, fontWeight: "600", textTransform: "uppercase" },
   untimedContent: { gap: 6, alignItems: "center" },
-  poolButton: {
-    position: "absolute",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    minHeight: 40,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    shadowOpacity: 0.16,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 6,
-  },
-  poolLabel: { fontSize: 13, lineHeight: 17, fontWeight: "600" },
 });

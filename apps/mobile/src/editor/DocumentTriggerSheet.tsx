@@ -6,13 +6,16 @@ import {
   type MobileEditorCommand,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { CalendarDateIcon } from "@solar-icons/react-native/linear/calendar-date";
 import { ChecklistMinimalisticIcon } from "@solar-icons/react-native/linear/checklist-minimalistic";
 import { CodeSquareIcon } from "@solar-icons/react-native/linear/code-square";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { HashtagIcon } from "@solar-icons/react-native/linear/hashtag";
+import { InfoCircleIcon } from "@solar-icons/react-native/linear/info-circle";
 import { ListUnorderedIcon } from "@solar-icons/react-native/linear/list-unordered";
 import { MinusIcon } from "@solar-icons/react-native/linear/minus";
 import { QuoteIcon } from "@solar-icons/react-native/linear/quote";
+import { TableIcon } from "@solar-icons/react-native/linear/table";
 import { TextHeadingIcon } from "@solar-icons/react-native/linear/text-heading";
 import React, { useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
@@ -55,8 +58,11 @@ interface SlashBlockOption {
     | "editor.slashBulletList"
     | "editor.slashBlockquote"
     | "editor.slashCodeBlock"
-    | "editor.slashDivider";
-  readonly descKey:
+    | "mobile.editor.insertTable"
+    | "mobile.editor.insertCallout"
+    | "mobile.editor.insertDivider"
+    | "mobile.editor.insertDate";
+  readonly descKey?:
     | "editor.slashHeading1Desc"
     | "editor.slashHeading2Desc"
     | "editor.slashHeading3Desc"
@@ -64,7 +70,10 @@ interface SlashBlockOption {
     | "editor.slashBulletListDesc"
     | "editor.slashBlockquoteDesc"
     | "editor.slashCodeBlockDesc"
-    | "editor.slashDividerDesc";
+    | "editor.slashTableDesc"
+    | "editor.slashCalloutDesc"
+    | "editor.slashDividerDesc"
+    | undefined;
 }
 
 const SLASH_BLOCK_OPTIONS: readonly SlashBlockOption[] = [
@@ -75,7 +84,10 @@ const SLASH_BLOCK_OPTIONS: readonly SlashBlockOption[] = [
   { id: "bullet", command: "bulletList", titleKey: "editor.slashBulletList", descKey: "editor.slashBulletListDesc" },
   { id: "quote", command: "blockquote", titleKey: "editor.slashBlockquote", descKey: "editor.slashBlockquoteDesc" },
   { id: "code", command: "codeBlock", titleKey: "editor.slashCodeBlock", descKey: "editor.slashCodeBlockDesc" },
-  { id: "divider", command: "horizontalRule", titleKey: "editor.slashDivider", descKey: "editor.slashDividerDesc" },
+  { id: "table", command: "insert_table", titleKey: "mobile.editor.insertTable", descKey: "editor.slashTableDesc" },
+  { id: "callout", command: "insert_callout", titleKey: "mobile.editor.insertCallout", descKey: "editor.slashCalloutDesc" },
+  { id: "divider", command: "insert_divider", titleKey: "mobile.editor.insertDivider", descKey: "editor.slashDividerDesc" },
+  { id: "date", command: "insert_date", titleKey: "mobile.editor.insertDate" },
 ];
 
 function resolveTriggerSheetTitleKey(kind: MobileCanvasTriggerKind) {
@@ -98,7 +110,14 @@ function renderBlockOptionIcon(command: MobileEditorCommand, color: string): Rea
       return <QuoteIcon size={20} color={color} />;
     case "codeBlock":
       return <CodeSquareIcon size={20} color={color} />;
+    case "insert_table":
+      return <TableIcon size={20} color={color} />;
+    case "insert_callout":
+      return <InfoCircleIcon size={20} color={color} />;
+    case "insert_date":
+      return <CalendarDateIcon size={20} color={color} />;
     case "horizontalRule":
+    case "insert_divider":
       return <MinusIcon size={20} color={color} />;
     default:
       return <DocumentTextIcon size={20} color={color} />;
@@ -283,7 +302,7 @@ export function DocumentTriggerSheet({
               key={opt.id}
               surface="popover"
               title={t(opt.titleKey)}
-              subtitle={t(opt.descKey)}
+              subtitle={opt.descKey ? t(opt.descKey) : undefined}
               leading={renderBlockOptionIcon(opt.command, theme.colors.actionTint)}
               showDivider={idx < SLASH_BLOCK_OPTIONS.length - 1}
               onPress={() => handleSelectBlock(opt.command)}
@@ -299,5 +318,5 @@ const styles = StyleSheet.create({
   searchWrap: {
     marginBottom: 8,
   },
-  list: { marginHorizontal: -16 },
+  list: { gap: 2 },
 });

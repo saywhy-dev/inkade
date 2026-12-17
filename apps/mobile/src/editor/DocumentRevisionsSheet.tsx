@@ -325,7 +325,7 @@ export function DocumentRevisionsSheet({
     content = <MobileEmptyState compact title={t("inspector.noRevisionsTitle")} />;
   } else {
     content = (
-      <View style={styles.edgeToEdge}>
+      <View style={styles.rowsGroup}>
         {revisions.map((rev, idx) => {
           const isSelected = activeSelectedRevision?.id === rev.id;
           const batchId = rev.batchId ?? null;
@@ -384,8 +384,8 @@ export function DocumentRevisionsSheet({
 }
 
 const styles = StyleSheet.create({
-  edgeToEdge: { marginHorizontal: -16 },
+  rowsGroup: { gap: 2 },
   markReadRow: { flexDirection: "row", justifyContent: "flex-end", paddingBottom: 8 },
   timestamp: { fontSize: 12.5, lineHeight: 17 },
-  diffContainer: { paddingHorizontal: 16, paddingBottom: 12 },
+  diffContainer: { paddingHorizontal: 12, paddingBottom: 12 },
 });

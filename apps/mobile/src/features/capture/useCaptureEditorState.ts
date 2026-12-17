@@ -1,8 +1,10 @@
-import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { TextInput } from "react-native";
+import type { CaptureContentInputRef } from "../../capture/capture-editor-types.ts";
 import type { CaptureFormState } from "../../capture/useCaptureSubmission.ts";
-import type { CaptureTarget } from "../../lib/capture-intent.ts";
+import {
+  isCaptureClipUrlMode,
+  type CaptureMorphMode,
+} from "../../lib/capture-intent.ts";
 import type { CaptureToolbarCommand } from "./CaptureAccessoryToolbar.tsx";
 import {
   applyMarkdownInlineWrap,
@@ -20,7 +22,7 @@ export interface UseCaptureEditorStateOptions {
   readonly hasIncomingUrl: boolean;
   readonly hasIncomingText: boolean;
   readonly setField: <K extends keyof CaptureFormState>(field: K, value: CaptureFormState[K]) => void;
-  readonly selectTarget: (target: CaptureTarget) => void;
+  readonly selectMorphMode: (mode: CaptureMorphMode) => void;
 }
 
 export function useCaptureEditorState({
@@ -28,17 +30,20 @@ export function useCaptureEditorState({
   hasIncomingUrl,
   hasIncomingText,
   setField,
-  selectTarget,
+  selectMorphMode,
 }: UseCaptureEditorStateOptions) {
   const [isPreview, setIsPreview] = useState(false);
   const [optionsExpanded, setOptionsExpanded] = useState(false);
   const [selection, setSelection] = useState<CaptureSelection>({ start: 0, end: 0 });
   const [triggerDismissedAt, setTriggerDismissedAt] = useState<number | null>(null);
-  const contentInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
+  const contentInputRef = useRef<CaptureContentInputRef["current"]>(null);
   const didAutoFocusRef = useRef(false);
 
   const shouldAutoFocusContent =
-    form.target !== "clip" && !isPreview && !hasIncomingUrl && !hasIncomingText;
+    !isCaptureClipUrlMode(form.mode, form.target) &&
+    !isPreview &&
+    !hasIncomingUrl &&
+    !hasIncomingText;
 
   useEffect(() => {
     if (!shouldAutoFocusContent || didAutoFocusRef.current) return;
@@ -58,14 +63,14 @@ export function useCaptureEditorState({
   }, [shouldAutoFocusContent]);
 
   const activeTrigger = useMemo(() => {
-    if (isPreview || form.target === "clip") return null;
+    if (isPreview || isCaptureClipUrlMode(form.mode, form.target)) return null;
     const match = detectCaptureTrigger(form.content, selection.end);
     if (!match) return null;
     if (triggerDismissedAt !== null && match.rangeFrom === triggerDismissedAt) {
       return null;
     }
     return match;
-  }, [form.content, form.target, isPreview, selection.end, triggerDismissedAt]);
+  }, [form.content, form.mode, form.target, isPreview, selection.end, triggerDismissedAt]);
 
   const applyEditResult = useCallback(
     (result: CaptureEditResult): void => {
@@ -111,13 +116,13 @@ export function useCaptureEditorState({
     [activeTrigger, applyEditResult, form.content],
   );
 
-  const handleSelectCaptureTarget = useCallback(
-    (key: CaptureTarget): void => {
+  const handleSelectCaptureMorph = useCallback(
+    (nextMode: CaptureMorphMode): void => {
       setIsPreview(false);
-      if (key === "daily") setOptionsExpanded(false);
-      selectTarget(key);
+      if (nextMode === "note") setOptionsExpanded(false);
+      selectMorphMode(nextMode);
     },
-    [selectTarget],
+    [selectMorphMode],
   );
 
   return {
@@ -131,6 +136,6 @@ export function useCaptureEditorState({
     activeTrigger,
     handleToolbarCommand,
     handleSelectTriggerSuggestion,
-    handleSelectCaptureTarget,
+    handleSelectCaptureMorph,
   };
 }

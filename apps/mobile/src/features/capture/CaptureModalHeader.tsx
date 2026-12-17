@@ -10,39 +10,36 @@ import {
   resolveMobileHeaderTopPadding,
   useTopSafeAreaConsumed,
 } from "../../components/native/index.ts";
-import type { CaptureTarget } from "../../lib/capture-intent.ts";
+import {
+  CAPTURE_MORPH_LABEL_KEYS,
+  CAPTURE_MORPH_MODES,
+  CAPTURE_TARGET_DESCRIPTION_KEYS,
+  type CaptureMorphMode,
+  type CaptureTarget,
+} from "../../lib/capture-intent.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 
-const CAPTURE_TARGET_DESCRIPTION_KEYS: Readonly<
-  Record<
-    CaptureTarget,
-    "mobile.capture.targetDaily" | "mobile.capture.targetInbox" | "mobile.capture.targetClipUrl"
-  >
-> = {
-  daily: "mobile.capture.targetDaily",
-  inbox: "mobile.capture.targetInbox",
-  clip: "mobile.capture.targetClipUrl",
-};
-
 export interface CaptureModalHeaderProps {
   readonly topInset: number;
+  readonly mode: CaptureMorphMode;
   readonly target: CaptureTarget;
   readonly canSave: boolean;
   readonly submitting: boolean;
   readonly onDismiss: () => void;
-  readonly onSelectTarget: (target: CaptureTarget) => void;
+  readonly onSelectMode: (mode: CaptureMorphMode) => void;
   readonly onSubmit: () => void;
 }
 
 export function CaptureModalHeader({
   topInset,
+  mode,
   target,
   canSave,
   submitting,
   onDismiss,
-  onSelectTarget,
+  onSelectMode,
   onSubmit,
 }: CaptureModalHeaderProps): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -51,35 +48,23 @@ export function CaptureModalHeader({
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
 
   const pressScale = theme.effectiveReducedMotion ? 1 : 0.96;
-  const submitCircleRadius = theme.radii.pill === 0 ? 0 : 20;
+  const submitCircleRadius = 20;
   const headerTopPadding = resolveMobileHeaderTopPadding({
     includeTopInset: true,
     topSafeAreaConsumed,
     insetTop: topInset,
   });
 
-  const targetOptions = useMemo<readonly MobileSegmentedOption<CaptureTarget>[]>(
-    () => [
-      {
-        value: "daily",
-        label: t("mobile.capture.targetDailySegment"),
-        testID: "capture-target-daily",
-      },
-      {
-        value: "inbox",
-        label: t("mobile.capture.targetInboxSegment"),
-        testID: "capture-target-inbox",
-      },
-      {
-        value: "clip",
-        label: t("mobile.capture.targetClipSegment"),
-        testID: "capture-target-clip",
-      },
-    ],
+  const morphOptions = useMemo<readonly MobileSegmentedOption<CaptureMorphMode>[]>(
+    () =>
+      CAPTURE_MORPH_MODES.map((morphMode) => ({
+        value: morphMode,
+        label: t(CAPTURE_MORPH_LABEL_KEYS[morphMode]),
+        testID: `capture-morph-${morphMode}`,
+      })),
     [t],
   );
-
-  const activeTargetDescription = t(CAPTURE_TARGET_DESCRIPTION_KEYS[target]);
+  const targetDescription = t(CAPTURE_TARGET_DESCRIPTION_KEYS[target]);
 
   return (
     <View
@@ -109,14 +94,18 @@ export function CaptureModalHeader({
         </NativeGlassSurface>
       </Pressable>
 
-      <View accessibilityLabel={t("mobile.capture.targetLabel")} style={styles.headerCenter}>
+      <View
+        accessibilityLabel={t("mobile.capture.targetLabel")}
+        accessibilityHint={targetDescription}
+        style={styles.headerCenter}
+      >
         <MobileSegmentedControl
           variant="pill"
-          options={targetOptions}
-          value={target}
-          onChange={onSelectTarget}
-          accessibilityLabel={`${t("mobile.capture.targetSwitcherAria")} — ${activeTargetDescription}`}
-          testID="capture-target-segmented"
+          options={morphOptions}
+          value={mode}
+          onChange={onSelectMode}
+          accessibilityLabel={t("mobile.capture.morphLabel")}
+          testID="capture-morph-bar"
         />
       </View>
 

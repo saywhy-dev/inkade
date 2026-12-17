@@ -1,14 +1,14 @@
 import { asEntityCommentId, asProjectId, asTaskId, type EntityCommentId, type TaskId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { AddIcon } from "@solar-icons/react-native/linear/add";
 import { FolderIcon } from "@solar-icons/react-native/linear/folder";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import { SettingsIcon } from "@solar-icons/react-native/linear/settings";
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet } from "react-native";
 import {
   MobileHeader,
+  MobileScreen,
   type MobileHeaderAction,
 } from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
@@ -21,6 +21,8 @@ import {
   type MobileTasksViewMode,
 } from "./MobileTasksViewSwitch.tsx";
 import { NativeTasksList } from "./NativeTasksList.tsx";
+import { isTaskRecordDone } from "./task-helpers.ts";
+import { useInfiniteMobileTasks } from "./useInfiniteMobileTasks.ts";
 
 function firstParam(raw: string | string[] | undefined): string | undefined {
   return Array.isArray(raw) ? raw[0] : raw;
@@ -40,7 +42,6 @@ export function MobileTasksTabScreen(): React.ReactElement {
     readonly taskId?: string | string[];
     readonly commentId?: string | string[];
   }>();
-  const [createOpen, setCreateOpen] = useState(false);
   const [viewMode, setViewMode] = useState<MobileTasksViewMode>("list");
   const [agendaDetailTaskId, setAgendaDetailTaskId] = useState<TaskId | null>(null);
 
@@ -56,6 +57,22 @@ export function MobileTasksTabScreen(): React.ReactElement {
     const raw = firstParam(params.commentId)?.trim();
     return raw ? asEntityCommentId(raw) : null;
   }, [params.commentId]);
+
+  const isConnected = useAppStore((s) => s.connection.status === "connected");
+  const tasksQuery = useInfiniteMobileTasks(
+    { includeCompleted: true, ...(projectId ? { projectId } : {}) },
+    { enabled: isConnected },
+  );
+  const unscheduledCount = useMemo(
+    () =>
+      tasksQuery.tasks.filter(
+        (task) =>
+          task.trashedAt === null &&
+          !isTaskRecordDone(task) &&
+          task.scheduledDate === null,
+      ).length,
+    [tasksQuery.tasks],
+  );
 
   useEffect(() => {
     if (initialTaskId || initialCommentId) {
@@ -93,12 +110,10 @@ export function MobileTasksTabScreen(): React.ReactElement {
     [t, theme.colors.statusIconForeground],
   );
 
-  const sharpRadii = theme.radii.pill === 0;
-
   if (connectionGate) return connectionGate;
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
+    <MobileScreen surface="canvas" testID="tasks-screen">
       <MobileHeader
         variant="root"
         title={t("mobile.tabs.tasks")}
@@ -107,65 +122,37 @@ export function MobileTasksTabScreen(): React.ReactElement {
       />
       <MobileTasksViewSwitch
         value={viewMode}
+        unscheduledCount={unscheduledCount}
         onChange={setViewMode}
         trailing={
-          <>
-            <Pressable
-              testID="tasks-open-projects-btn"
-              accessibilityRole="button"
-              accessibilityLabel={t("projects.title")}
-              hitSlop={6}
-              onPress={() => {
-                void triggerSelectionHaptic(hapticsEnabled);
-                router.push("/(tabs)/library?view=projects");
-              }}
-              style={({ pressed }) => [
-                styles.iconBtn,
-                {
-                  backgroundColor: theme.colors.subtleSurface,
-                  borderColor: theme.colors.surfaceRim,
-                  borderRadius: sharpRadii ? 0 : 17,
-                  opacity: pressed ? 0.78 : 1,
-                },
-              ]}
-            >
-              <FolderIcon size={17} color={theme.colors.statusIconForeground} />
-            </Pressable>
-            <Pressable
-              testID="tasks-create-btn"
-              accessibilityRole="button"
-              accessibilityLabel={t("mobile.tasks.newTask")}
-              hitSlop={4}
-              onPress={() => {
-                void triggerSelectionHaptic(hapticsEnabled);
-                setCreateOpen(true);
-              }}
-              style={({ pressed }) => [
-                styles.createBtn,
-                {
-                  backgroundColor: theme.colors.actionTint,
-                  borderRadius: sharpRadii ? 0 : 17,
-                  opacity: pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              <AddIcon size={15} color={theme.colors.actionTintOnSolid} />
-              <Text
-                numberOfLines={1}
-                maxFontSizeMultiplier={1.15}
-                style={[styles.createLabel, { color: theme.colors.actionTintOnSolid }]}
-              >
-                {t("mobile.tasks.newTask")}
-              </Text>
-            </Pressable>
-          </>
+          <Pressable
+            testID="tasks-open-projects-btn"
+            accessibilityRole="button"
+            accessibilityLabel={t("projects.title")}
+            hitSlop={6}
+            onPress={() => {
+              void triggerSelectionHaptic(hapticsEnabled);
+              router.push("/(tabs)/library?view=projects");
+            }}
+            style={({ pressed }) => [
+              styles.iconBtn,
+              {
+                backgroundColor: theme.colors.subtleSurface,
+                borderColor: theme.colors.surfaceRim,
+                borderRadius: 17,
+                opacity: pressed ? 0.78 : 1,
+              },
+            ]}
+          >
+            <FolderIcon size={17} color={theme.colors.statusIconForeground} />
+          </Pressable>
         }
       />
-      {viewMode === "agenda" ? (
+      {viewMode === "agenda" || viewMode === "unscheduled" ? (
         <MobileAgendaView
           projectId={projectId}
-          createSheetVisible={createOpen}
-          onCloseCreateSheet={() => setCreateOpen(false)}
+          activePane={viewMode === "unscheduled" ? "unscheduled" : "timeline"}
+          onRequestTimeline={() => setViewMode("agenda")}
           onOpenTaskDetail={handleOpenAgendaTask}
         />
       ) : (
@@ -173,18 +160,15 @@ export function MobileTasksTabScreen(): React.ReactElement {
           projectId={projectId}
           initialTaskId={agendaDetailTaskId ?? initialTaskId}
           initialCommentId={agendaDetailTaskId ? null : initialCommentId}
-          createSheetVisible={createOpen}
-          onCloseCreateSheet={() => setCreateOpen(false)}
-          onDetailClosed={handleDetailClosed}
           showInlineControls={false}
+          onDetailClosed={handleDetailClosed}
         />
       )}
-    </View>
+    </MobileScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
   iconBtn: {
     width: 34,
     height: 34,
@@ -192,13 +176,4 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderWidth: StyleSheet.hairlineWidth,
   },
-  createBtn: {
-    height: 34,
-    paddingHorizontal: 11,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 4,
-  },
-  createLabel: { fontSize: 13, lineHeight: 17, fontWeight: "600" },
 });

@@ -1,11 +1,12 @@
 import { resolveDocumentDisplayTitle, type DocumentSummary } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import React, { useEffect, useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import {
   MOBILE_NATIVE_I18N_KEYS,
   MobileBottomSheet,
   MobileButton,
+  MobileInput,
 } from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 
@@ -80,7 +81,7 @@ export function InboxArchiveNoteSheet({
           {t("inbox.archiveNoteDialogDesc", { title })}
         </Text>
 
-        <TextInput
+        <MobileInput
           testID="inbox-archive-note-input"
           value={draft}
           onChangeText={(text) => {
@@ -88,20 +89,9 @@ export function InboxArchiveNoteSheet({
             if (internalError) setInternalError(null);
           }}
           multiline
-          placeholder={t(MOBILE_NATIVE_I18N_KEYS.inbox.archiveNotePlaceholder)}
-          placeholderTextColor={theme.colors.mutedForeground}
-          cursorColor={theme.colors.actionTint}
-          keyboardAppearance={theme.isDark ? "dark" : "light"}
           autoFocus
-          style={[
-            styles.input,
-            {
-              color: theme.colors.foreground,
-              backgroundColor: theme.colors.subtleSurface,
-              borderColor: theme.colors.surfaceRim,
-              borderRadius: theme.radii.control,
-            },
-          ]}
+          placeholder={t(MOBILE_NATIVE_I18N_KEYS.inbox.archiveNotePlaceholder)}
+          accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.inbox.archiveNotePlaceholder)}
         />
 
         {resolvedError ? (
@@ -149,15 +139,6 @@ export function InboxArchiveNoteSheet({
 const styles = StyleSheet.create({
   body: { gap: 12, paddingBottom: 12 },
   desc: { fontSize: 14, lineHeight: 19 },
-  input: {
-    minHeight: 88,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 15,
-    lineHeight: 20,
-    borderWidth: StyleSheet.hairlineWidth,
-    textAlignVertical: "top",
-  },
   errorBox: { paddingHorizontal: 12, paddingVertical: 10 },
   errorText: { fontSize: 13.5, lineHeight: 18, fontWeight: "500" },
   actions: { gap: 8, paddingTop: 4 },

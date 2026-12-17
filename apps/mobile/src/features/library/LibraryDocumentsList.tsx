@@ -1,4 +1,4 @@
-import type { DocumentId, DocumentKind, DocumentSummary, Space, SpaceId } from "@inkade/core";
+import type { DocumentId, DocumentKind, DocumentSummary, SavedView, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { LegendList } from "@legendapp/list/react-native";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
@@ -8,6 +8,7 @@ import { MobileEmptyState } from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { buildThemeListExtraData } from "../../theme/tokens.ts";
 import { LibraryDocumentRow } from "./LibraryDocumentRow.tsx";
+import { LibraryLaunchpadHeader } from "./LibraryLaunchpadHeader.tsx";
 
 export interface LibraryDocumentsListProps {
   readonly documents: readonly DocumentSummary[];
@@ -16,6 +17,9 @@ export interface LibraryDocumentsListProps {
   readonly refreshing: boolean;
   readonly hasNextPage: boolean;
   readonly isFetchingNextPage: boolean;
+  readonly activeSpaces?: readonly Space[] | undefined;
+  readonly selectedSpaceId?: SpaceId | null | undefined;
+  readonly savedViews?: readonly SavedView[] | undefined;
   readonly spaceById: ReadonlyMap<SpaceId, Space>;
   readonly hapticsEnabled: boolean;
   readonly readingProgressMap: Readonly<Record<string, number>>;
@@ -25,6 +29,7 @@ export interface LibraryDocumentsListProps {
   readonly onRefresh: () => void;
   readonly onRetry: () => void;
   readonly onLoadMore: () => void;
+  readonly onPressSavedView?: ((view: SavedView) => void) | undefined;
 }
 
 export function LibraryDocumentsList({
@@ -34,6 +39,9 @@ export function LibraryDocumentsList({
   refreshing,
   hasNextPage,
   isFetchingNextPage,
+  activeSpaces = [],
+  selectedSpaceId = null,
+  savedViews = [],
   spaceById,
   hapticsEnabled,
   readingProgressMap,
@@ -43,6 +51,7 @@ export function LibraryDocumentsList({
   onRefresh,
   onRetry,
   onLoadMore,
+  onPressSavedView,
 }: LibraryDocumentsListProps): React.ReactElement {
   const { t, i18n } = useInkadeTranslation();
   const { theme } = useMobileTheme();
@@ -99,6 +108,21 @@ export function LibraryDocumentsList({
     return <MobileEmptyState variant="error" onAction={onRetry} />;
   }
 
+  const showLaunchpadHeader = selectedSpaceId === null;
+  const headerElement = showLaunchpadHeader ? (
+    <LibraryLaunchpadHeader
+      documents={documents}
+      documentsCount={documents.length}
+      activeSpaces={activeSpaces}
+      spaceById={spaceById}
+      savedViews={savedViews}
+      readingProgressMap={readingProgressMap}
+      kindLabels={kindLabels}
+      hapticsEnabled={hapticsEnabled}
+      onPressSavedView={(view) => onPressSavedView?.(view)}
+    />
+  ) : undefined;
+
   return (
     <LegendList
       data={documents}
@@ -114,6 +138,7 @@ export function LibraryDocumentsList({
           onLoadMore();
         }
       }}
+      ListHeaderComponent={headerElement}
       renderItem={renderDocRow}
       contentContainerStyle={styles.listContent}
       ListEmptyComponent={

@@ -6,7 +6,12 @@ import { HighlighterIcon } from "@solar-icons/react-native/linear/highlighter";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { MobileBottomSheet, MobileChip, MobileRow } from "../../components/native/index.ts";
+import {
+  InsetGroup,
+  MobileBottomSheet,
+  MobileChip,
+  MobileRow,
+} from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { LibraryKindFilter, LibrarySortMode, LibraryViewMode } from "./library-helpers.ts";
 
@@ -163,14 +168,15 @@ export function LibraryViewSheet({
       testID="library-view-sheet"
     >
       <View style={styles.body}>
-        <View style={[styles.modeList, { marginHorizontal: -theme.spacing.screenX }]}>
+        <InsetGroup surface={theme.isDark ? "elevated" : "canvas"} padding={16}>
           {viewModes.map((mode, idx) => {
             const active = mode.value === viewMode;
             return (
               <MobileRow
                 key={mode.value}
                 testID={`library-mode-${mode.value}`}
-                surface={theme.isDark ? "popover" : "canvas"}
+                inset="none"
+                surface={theme.isDark ? "elevated" : "canvas"}
                 title={mode.label}
                 leading={mode.icon}
                 selected={active}
@@ -185,7 +191,7 @@ export function LibraryViewSheet({
               />
             );
           })}
-        </View>
+        </InsetGroup>
         {viewMode === "documents" ? (
           <LibraryDocumentFilterSections
             sortMode={sortMode}
@@ -201,7 +207,6 @@ export function LibraryViewSheet({
 
 const styles = StyleSheet.create({
   body: { gap: 20, paddingBottom: 20 },
-  modeList: { overflow: "hidden" },
   section: { gap: 10 },
   sectionLabel: { fontWeight: "700" },
   chipsWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },

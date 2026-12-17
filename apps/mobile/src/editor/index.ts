@@ -89,6 +89,10 @@ export {
   type DocumentSheetsHostProps,
 } from "./DocumentSheetsHost.tsx";
 export {
+  DocumentPdfStudyView,
+  type DocumentPdfStudyViewProps,
+} from "./DocumentPdfStudyView.tsx";
+export {
   useDocumentDetailController,
   type ActiveDocumentSheet,
 } from "./useDocumentDetailController.ts";

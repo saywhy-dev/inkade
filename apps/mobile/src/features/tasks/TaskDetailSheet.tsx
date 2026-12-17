@@ -3,16 +3,16 @@ import {
   todayLocalDateString,
   type AdeThreadBinding,
   type EntityCommentId,
-  type EntityCommentRecord,
+  type ProjectId,
   type ProjectRecord,
-  type TaskId,
+  type Space,
+  type SpaceId,
   type TaskPriority,
   type TaskRecord,
   type WorkflowStateId,
   type WorkflowStateRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeEntityComments } from "@inkade/sdk/react";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
 import React, { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
@@ -21,18 +21,18 @@ import {
   MobileBottomSheet,
   MobileButton,
   MobileTaskCheckbox,
-  NativeRichText,
   useSerialSheetTransition,
 } from "../../components/native/index.ts";
-import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { isTaskOverdue, isTaskRecordDone } from "./task-helpers.ts";
+import { TaskDetailCommentsSection } from "./TaskDetailCommentsSection.tsx";
 import {
   TaskDetailEditableNotes,
   TaskDetailEditableTitle,
   type OnUpdateTaskDetails,
 } from "./TaskDetailEditableSections.tsx";
 import { TaskDetailMetaSection } from "./TaskDetailMetaSection.tsx";
+import { TaskDetailSubtasksSection } from "./TaskDetailSubtasksSection.tsx";
 import { WorkflowStateBadge } from "./TaskMetaBadges.tsx";
 
 export interface TaskDetailSheetProps {
@@ -40,6 +40,8 @@ export interface TaskDetailSheetProps {
   readonly workflowState?: WorkflowStateRecord | null | undefined;
   readonly workflowStates: readonly WorkflowStateRecord[];
   readonly project?: ProjectRecord | null | undefined;
+  readonly spaces?: readonly Space[] | undefined;
+  readonly projects?: readonly ProjectRecord[] | undefined;
   readonly assigneeName?: string | null | undefined;
   readonly delegatedBinding?: AdeThreadBinding | null | undefined;
   readonly focusedCommentId?: EntityCommentId | null | undefined;
@@ -47,8 +49,12 @@ export interface TaskDetailSheetProps {
   readonly onClose: () => void;
   readonly onToggleDone: (task: TaskRecord, isCompleted: boolean) => void;
   readonly onDeferTomorrow: (task: TaskRecord) => void;
+  readonly onUpdateDueDate?: ((task: TaskRecord, dueDate: string | null) => void) | undefined;
+  readonly onUpdateScheduledDate?: ((task: TaskRecord, scheduledDate: string | null) => void) | undefined;
   readonly onChangePriority: (task: TaskRecord, priority: TaskPriority) => void;
   readonly onChangeStatus?: ((task: TaskRecord, statusId: WorkflowStateId) => void) | undefined;
+  readonly onChangeProject?: ((task: TaskRecord, projectId: ProjectId | null) => void) | undefined;
+  readonly onChangeSpace?: ((task: TaskRecord, spaceId: SpaceId) => void) | undefined;
   readonly onOpenDelegate?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onFilterByProject?: ((project: ProjectRecord) => void) | undefined;
   readonly onUpdateDetails?: OnUpdateTaskDetails | undefined;
@@ -56,117 +62,13 @@ export interface TaskDetailSheetProps {
   readonly errorMessage?: string | null | undefined;
 }
 
-function TaskDetailCommentsSection({
-  taskId,
-  visible,
-  focusedCommentId = null,
-}: {
-  readonly taskId: TaskId;
-  readonly visible: boolean;
-  readonly focusedCommentId?: EntityCommentId | null | undefined;
-}): React.ReactElement | null {
-  const { t } = useInkadeTranslation();
-  const { theme } = useMobileTheme();
-  const isConnected = useAppStore((s) => s.connection.status === "connected");
-  const commentsQuery = useInkadeEntityComments(
-    { targetType: "task", targetId: taskId },
-    { enabled: visible && isConnected },
-  );
-  const comments: readonly EntityCommentRecord[] = commentsQuery.data ?? [];
-  const hasFocusedTarget = Boolean(focusedCommentId);
-  const missingFocusedComment =
-    hasFocusedTarget &&
-    !commentsQuery.isLoading &&
-    !commentsQuery.isError &&
-    !comments.some((comment) => comment.id === focusedCommentId);
-
-  if (!commentsQuery.isLoading && !commentsQuery.isError && comments.length === 0 && !hasFocusedTarget) {
-    return null;
-  }
-
-  return (
-    <View testID="task-detail-comments-section" style={styles.section}>
-      <Text
-        maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-        style={[
-          styles.sectionLabel,
-          {
-            fontSize: theme.typography.caption.fontSize,
-            lineHeight: theme.typography.caption.lineHeight,
-            color: theme.colors.mutedForeground,
-          },
-        ]}
-      >
-        {t("tasks.commentsTitle")}
-      </Text>
-      {missingFocusedComment ? (
-        <View
-          testID="task-detail-comment-missing"
-          style={[
-            styles.commentNoticeCard,
-            {
-              backgroundColor: theme.colors.warningSubtle,
-              borderColor: theme.colors.warning,
-              borderRadius: theme.radii.control,
-            },
-          ]}
-        >
-          <Text
-            maxFontSizeMultiplier={theme.typography.bodySecondary.maxFontSizeMultiplier}
-            style={{
-              fontSize: theme.typography.bodySecondary.fontSize,
-              lineHeight: theme.typography.bodySecondary.lineHeight,
-              color: theme.colors.foreground,
-            }}
-          >
-            {t("tasks.commentNotFoundNotice")}
-          </Text>
-        </View>
-      ) : null}
-      {comments.map((comment) => {
-        const isFocused = focusedCommentId === comment.id;
-        return (
-          <View
-            key={comment.id}
-            testID={`task-detail-comment-${comment.id}`}
-            accessibilityState={isFocused ? { selected: true } : undefined}
-            style={[
-              styles.commentCard,
-              {
-                backgroundColor: isFocused
-                  ? theme.colors.actionTintSubtle
-                  : theme.colors.subtleSurface,
-                borderColor: isFocused ? theme.colors.actionTint : theme.colors.surfaceRim,
-                borderRadius: theme.radii.control,
-              },
-            ]}
-          >
-            <Text
-              maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-              style={[
-                styles.commentAuthor,
-                {
-                  fontSize: theme.typography.caption.fontSize,
-                  lineHeight: theme.typography.caption.lineHeight,
-                  color: isFocused ? theme.colors.actionTint : theme.colors.mutedForeground,
-                },
-              ]}
-            >
-              {comment.authorName}
-            </Text>
-            <NativeRichText markdown={comment.bodyMarkdown} usePaperPalette={false} />
-          </View>
-        );
-      })}
-    </View>
-  );
-}
-
 export function TaskDetailSheet({
   task,
   workflowState,
   workflowStates,
   project,
+  spaces,
+  projects,
   assigneeName,
   delegatedBinding,
   focusedCommentId = null,
@@ -174,8 +76,12 @@ export function TaskDetailSheet({
   onClose,
   onToggleDone,
   onDeferTomorrow,
+  onUpdateDueDate,
+  onUpdateScheduledDate,
   onChangePriority,
   onChangeStatus,
+  onChangeProject,
+  onChangeSpace,
   onOpenDelegate,
   onFilterByProject,
   onUpdateDetails,
@@ -310,12 +216,18 @@ export function TaskDetailSheet({
             todayIso={todayIso}
             isCompleted={isCompleted}
             project={project}
+            spaces={spaces}
+            projects={projects}
             workflowStates={workflowStates}
             assigneeName={assigneeName}
             delegatedBinding={delegatedBinding}
             onDeferTomorrow={onDeferTomorrow}
+            onUpdateDueDate={onUpdateDueDate}
+            onUpdateScheduledDate={onUpdateScheduledDate}
             onChangePriority={onChangePriority}
             onChangeStatus={onChangeStatus}
+            onChangeProject={onChangeProject}
+            onChangeSpace={onChangeSpace}
             onOpenDelegate={onOpenDelegate}
             onFilterByProject={onFilterByProject}
           />
@@ -331,8 +243,12 @@ export function TaskDetailSheet({
             }
           />
 
+          <TaskDetailSubtasksSection key={`subtasks-${task.id}`} task={task} visible={visible} />
+
           <TaskDetailCommentsSection
+            key={`comments-${task.id}`}
             taskId={task.id}
+            spaceId={task.spaceId}
             visible={visible}
             focusedCommentId={focusedCommentId}
           />
@@ -386,13 +302,8 @@ const styles = StyleSheet.create({
   errorBanner: { paddingHorizontal: 12, paddingVertical: 10 },
   errorBannerText: { fontSize: 13.5, lineHeight: 18, fontWeight: "500" },
   titleSection: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
-  checkboxHit: { marginLeft: -10, marginTop: -8 },
+  checkboxHit: {},
   titleWrap: { flex: 1, paddingTop: 2, gap: 6 },
   stateRow: { flexDirection: "row" },
-  section: { gap: 8 },
-  sectionLabel: { fontWeight: "600" },
-  commentCard: { padding: 12, borderWidth: StyleSheet.hairlineWidth, gap: 4 },
-  commentNoticeCard: { padding: 12, borderWidth: StyleSheet.hairlineWidth },
-  commentAuthor: { fontWeight: "600" },
   dangerZone: { paddingTop: 4 },
 });

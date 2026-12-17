@@ -6,44 +6,61 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { ClockCircleIcon } from "@solar-icons/react-native/linear/clock-circle";
 import React from "react";
-import { StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   MobileBadge,
-  MobileBottomSheet,
   MobileEmptyState,
   MobileRow,
 } from "../../../components/native/index.ts";
+import { computeFloatingDockClearance } from "../../../shell/tab-fab-visibility.ts";
 import { useMobileTheme } from "../../../theme/ThemeProvider.tsx";
 import { AGENDA_DEFAULT_DURATION_MIN } from "./agenda-geometry.ts";
 import { formatAgendaDuration } from "./agenda-format.ts";
 import type { AgendaTaskInput } from "./agenda-entries.ts";
 import { resolveAgendaTaskAccent } from "./agenda-palette.ts";
 
-export interface MobileAgendaUnscheduledSheetProps {
-  readonly visible: boolean;
+export interface MobileAgendaUnscheduledPoolProps {
   readonly tasks: readonly AgendaTaskInput[];
-  readonly onClose: () => void;
   readonly onScheduleTask: (taskId: string) => void;
 }
 
-export function MobileAgendaUnscheduledSheet({
-  visible,
+export function MobileAgendaUnscheduledPool({
   tasks,
-  onClose,
   onScheduleTask,
-}: MobileAgendaUnscheduledSheetProps): React.ReactElement {
+}: MobileAgendaUnscheduledPoolProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const insets = useSafeAreaInsets();
+  const bottomClearance = computeFloatingDockClearance(insets.bottom);
 
   return (
-    <MobileBottomSheet
-      visible={visible}
-      onClose={onClose}
-      detent="half"
-      testID="agenda-unscheduled-sheet"
-      title={t("mobile.agenda.unscheduledTitle")}
-      subtitle={t("mobile.agenda.unscheduledSubtitle")}
+    <ScrollView
+      testID="agenda-unscheduled-pool"
+      style={styles.scroll}
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingHorizontal: theme.spacing.screenX,
+          paddingBottom: bottomClearance,
+        },
+      ]}
     >
+      <View style={styles.header}>
+        <Text
+          maxFontSizeMultiplier={1.25}
+          style={[styles.title, { color: theme.colors.foreground }]}
+        >
+          {t("mobile.agenda.unscheduledTitle")}
+        </Text>
+        <Text
+          maxFontSizeMultiplier={1.25}
+          style={[styles.subtitle, { color: theme.colors.mutedForeground }]}
+        >
+          {t("mobile.agenda.unscheduledSubtitle")}
+        </Text>
+      </View>
+
       {tasks.length === 0 ? (
         <MobileEmptyState compact title={t("mobile.agenda.unscheduledEmpty")} />
       ) : (
@@ -55,7 +72,8 @@ export function MobileAgendaUnscheduledSheet({
               <MobileRow
                 key={task.id}
                 testID={`agenda-pool-task-${task.id}`}
-                surface="popover"
+                surface="canvas"
+                inset="none"
                 showDivider={idx < tasks.length - 1}
                 accessibilityLabel={`${task.title} · ${t("mobile.agenda.scheduleChip")}`}
                 title={task.title}
@@ -75,11 +93,16 @@ export function MobileAgendaUnscheduledSheet({
           })}
         </View>
       )}
-    </MobileBottomSheet>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  list: { marginHorizontal: -16, paddingBottom: 24 },
+  scroll: { flex: 1 },
+  content: { paddingTop: 12, gap: 10 },
+  header: { gap: 2, paddingBottom: 4 },
+  title: { fontSize: 15, lineHeight: 20, fontWeight: "600" },
+  subtitle: { fontSize: 13.5, lineHeight: 19 },
+  list: { paddingBottom: 12 },
   dot: { width: 7, height: 7, borderRadius: 3.5 },
 });

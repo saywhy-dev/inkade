@@ -5,8 +5,12 @@ import { MenuDotsIcon } from "@solar-icons/react-native/linear/menu-dots";
 import React from "react";
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Defs, LinearGradient, Rect, Stop, Svg } from "react-native-svg";
-import { MOBILE_NATIVE_I18N_KEYS, NativeGlassSurface } from "../components/native/index.ts";
+import {
+  MOBILE_NATIVE_I18N_KEYS,
+  NativeGlassSurface,
+  SCROLL_EDGE_MASK_HEIGHT,
+  ScrollEdgeMask,
+} from "../components/native/index.ts";
 import { triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
@@ -14,36 +18,11 @@ import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 export interface DocumentReaderFloatingBarProps {
   readonly visible: boolean;
   readonly annotationsCount: number;
+  readonly progress?: number | undefined;
   readonly onOpenToc: () => void;
   readonly onOpenRelations: () => void;
   readonly onOpenTypography: () => void;
   readonly onOpenMore: () => void;
-}
-
-function ReaderBottomFade({
-  surfaceBg,
-  height,
-  isDark,
-}: {
-  readonly surfaceBg: string;
-  readonly height: number;
-  readonly isDark: boolean;
-}): React.ReactElement {
-  return (
-    <View pointerEvents="none" style={[styles.bottomFadeWrap, { height }]}>
-      <Svg width="100%" height="100%">
-        <Defs>
-          <LinearGradient id="inkade-reader-floating-bar-fade" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0%" stopColor={surfaceBg} stopOpacity="0" />
-            <Stop offset="55%" stopColor={surfaceBg} stopOpacity="0.05" />
-            <Stop offset="85%" stopColor={surfaceBg} stopOpacity="0.12" />
-            <Stop offset="100%" stopColor={surfaceBg} stopOpacity={isDark ? "0.24" : "0.18"} />
-          </LinearGradient>
-        </Defs>
-        <Rect x="0" y="0" width="100%" height="100%" fill="url(#inkade-reader-floating-bar-fade)" />
-      </Svg>
-    </View>
-  );
 }
 
 function ReaderDockButton({
@@ -200,6 +179,7 @@ function ReaderFloatingBarButtons({
 export function DocumentReaderFloatingBar({
   visible,
   annotationsCount,
+  progress = 0,
   onOpenToc,
   onOpenRelations,
   onOpenTypography,
@@ -212,20 +192,47 @@ export function DocumentReaderFloatingBar({
 
   const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
   const pressedTint = theme.isDark ? "rgba(255, 255, 255, 0.09)" : "rgba(15, 23, 42, 0.06)";
-  const btnRadius = theme.radii.pill === 0 ? 0 : 21;
+  const btnRadius = 21;
   const surfaceBg =
     theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.canvas;
+  const clampedProgress = Number.isFinite(progress) ? Math.min(1, Math.max(0, progress)) : 0;
 
   return (
     <View pointerEvents="box-none" style={styles.floatingDockRoot}>
-      <ReaderBottomFade
-        surfaceBg={surfaceBg}
-        height={Math.max(insets.bottom, 10) + 78}
-        isDark={theme.isDark}
-      />
+      <View
+        pointerEvents="none"
+        testID="doc-reading-progress-track"
+        style={[styles.progressTrack, { backgroundColor: theme.colors.hairline }]}
+      >
+        <View
+          testID="doc-reading-progress-fill"
+          style={[
+            styles.progressFill,
+            {
+              width: `${Math.round(clampedProgress * 1000) / 10}%`,
+              backgroundColor: theme.colors.actionTint,
+            },
+          ]}
+        />
+      </View>
+      <View
+        pointerEvents="none"
+        testID="doc-reader-scroll-edge-wrap"
+        style={styles.bottomEdgeMaskWrap}
+      >
+        <ScrollEdgeMask
+          edge="bottom"
+          height={SCROLL_EDGE_MASK_HEIGHT}
+          color={surfaceBg}
+        />
+      </View>
       <View
         pointerEvents="box-none"
-        style={[styles.floatingDockWrap, { paddingBottom: Math.max(insets.bottom, 10) + 6 }]}
+        testID="doc-reader-dock-wrap"
+        style={[
+          styles.floatingDockWrap,
+          { backgroundColor: surfaceBg, paddingBottom: Math.max(insets.bottom, 10) + 6 },
+        ]}
       >
         <ReaderFloatingBarButtons
           annotationsCount={annotationsCount}
@@ -244,8 +251,10 @@ export function DocumentReaderFloatingBar({
 
 const styles = StyleSheet.create({
   floatingDockRoot: { width: "100%", position: "relative" },
-  bottomFadeWrap: { position: "absolute", left: 0, right: 0, bottom: 0 },
-  floatingDockWrap: { width: "100%", paddingHorizontal: 14, alignItems: "center" },
+  progressTrack: { width: "100%", height: 1.5, overflow: "hidden" },
+  progressFill: { height: 1.5 },
+  bottomEdgeMaskWrap: { width: "100%" },
+  floatingDockWrap: { width: "100%", paddingTop: 4, paddingHorizontal: 14, alignItems: "center" },
   floatingDockCapsule: {
     width: "100%",
     maxWidth: 460,

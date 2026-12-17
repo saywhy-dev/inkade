@@ -1,13 +1,18 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
   asEntityCommentId,
+  asProjectId,
   asSpaceId,
   asTaskId,
   asWorkflowStateId,
   asWorkspaceId,
+  formatLocalIsoDate,
+  parseIsoToLocalCalendarDate,
   resolveDailyCalendarParts,
   todayLocalDateString,
   type EntityCommentListItem,
+  type ProjectRecord,
+  type Space,
   type TaskRecord,
   type WorkflowStateRecord,
 } from "@inkade/core";
@@ -404,5 +409,325 @@ describe("P1-12 mobile task detail resolves any task ID independently of loaded 
       screen.queryByTestId("task-detail-comment-missing"),
     );
     expect(missingNotice.textContent).toContain(enUS.tasks.commentNotFoundNotice);
+  });
+
+  test("2A.2 removes duplicate header '+' and merges Unscheduled into top segmented switch without floating dock collision", async () => {
+    const unscheduled = buildTask(1, { scheduledDate: null, title: "Unscheduled Backlog Item" });
+    const screen = await renderMobileScreen(<MobileTasksScreen />, {
+      seedData: { tasks: [unscheduled] },
+    });
+    activeScreen = screen;
+
+    await screen.waitFor(() => screen.queryByTestId("tasks-list"));
+    expect(screen.queryByTestId("tasks-create-btn")).toBeNull();
+    expect(screen.getByTestId("tasks-mode-unscheduled").textContent).toContain("1");
+
+    await screen.press(screen.getByTestId("tasks-mode-unscheduled"));
+    const pool = await screen.waitFor(() => screen.queryByTestId("agenda-unscheduled-pool"));
+    expect(pool.textContent).toContain("Unscheduled Backlog Item");
+    expect(screen.queryByTestId("agenda-unscheduled-btn")).toBeNull();
+  });
+
+  test("2A.2b TaskDetail supports arbitrary calendar date selection for dueDate & scheduledDate, project/space reassignment, subtasks, and comment replies", async () => {
+    const spcOther = asSpaceId("spc_research");
+    const prjTarget = asProjectId("prj_mobile");
+    const customSpaces: readonly Space[] = [
+      {
+        id: SPC,
+        workspaceId: WS,
+        parentId: null,
+        slug: "inbox",
+        name: "Inbox Space",
+        color: "#6b7280",
+        sortOrder: 0,
+        archivedAt: null,
+        createdAt: FIXED_ISO,
+        updatedAt: FIXED_ISO,
+      },
+      {
+        id: spcOther,
+        workspaceId: WS,
+        parentId: null,
+        slug: "research",
+        name: "Research Space",
+        color: "#0ea5e9",
+        sortOrder: 1,
+        archivedAt: null,
+        createdAt: FIXED_ISO,
+        updatedAt: FIXED_ISO,
+      },
+    ];
+    const customProjects: readonly ProjectRecord[] = [
+      {
+        id: prjTarget,
+        workspaceId: WS,
+        spaceId: SPC,
+        name: "Mobile Rewrite",
+        slug: "mobile-rewrite",
+        summary: "",
+        keyPrefix: "MOB",
+        icon: null,
+        color: "indigo",
+        status: "planned",
+        leadId: null,
+        descriptionDocId: null,
+        guidanceDocId: null,
+        startDate: null,
+        targetDate: null,
+        properties: null,
+        sortOrder: 0,
+        version: 1,
+        archivedAt: null,
+        createdAt: FIXED_ISO,
+        updatedAt: FIXED_ISO,
+      },
+      {
+        id: asProjectId("prj_other_space"),
+        workspaceId: WS,
+        spaceId: spcOther,
+        name: "Research Only Project",
+        slug: "research-only-project",
+        summary: "",
+        keyPrefix: "RES",
+        icon: null,
+        color: "sky",
+        status: "in_progress",
+        leadId: null,
+        descriptionDocId: null,
+        guidanceDocId: null,
+        startDate: null,
+        targetDate: null,
+        properties: null,
+        sortOrder: 1,
+        version: 1,
+        archivedAt: null,
+        createdAt: FIXED_ISO,
+        updatedAt: FIXED_ISO,
+      },
+    ];
+
+    const parentTask = buildTask(1, {
+      scheduledDate: todayLocalDateString(),
+      dueDate: null,
+      projectId: null,
+      spaceId: SPC,
+    });
+    const existingSubtask = buildTask(2, {
+      parentTaskId: parentTask.id,
+      title: "Existing subtask",
+      spaceId: SPC,
+    });
+    const rootCommentId = asEntityCommentId("cmt_root_reply_target");
+    const rootComment: EntityCommentListItem = {
+      id: rootCommentId,
+      workspaceId: WS,
+      spaceId: SPC,
+      targetType: "task",
+      targetId: parentTask.id,
+      parentId: null,
+      anchorKind: "entity",
+      color: "amber",
+      anchor: null,
+      bodyMarkdown: "Clarify acceptance criteria",
+      authorType: "human",
+      authorId: null,
+      authorName: "Alice",
+      trustTier: "owner_authored",
+      bindingId: null,
+      wakeEventId: null,
+      sentToAgentAt: null,
+      status: "open",
+      resolvedAt: null,
+      resolvedByType: null,
+      version: 1,
+      createdAt: FIXED_ISO,
+      updatedAt: FIXED_ISO,
+      deletedAt: null,
+    };
+
+    const screen = await renderMobileScreen(<MobileTasksScreen />, {
+      routeParams: { taskId: parentTask.id },
+      seedData: {
+        tasks: [parentTask, existingSubtask],
+        spaces: [...customSpaces],
+        projects: [...customProjects],
+        entityComments: [rootComment],
+      },
+    });
+    activeScreen = screen;
+
+    await screen.waitFor(() => screen.queryByTestId("task-detail-sheet"));
+
+    // 1. Arbitrary next-month calendar date for dueDate (does not alter scheduledDate)
+    const todayDate = parseIsoToLocalCalendarDate(todayLocalDateString());
+    const nextMonthDay15 = formatLocalIsoDate(
+      new Date(todayDate.getFullYear(), todayDate.getMonth() + 1, 15),
+    );
+    await screen.press(screen.getByTestId("task-detail-due-date-pick-btn"));
+    await screen.waitFor(() => screen.queryByTestId("task-detail-date-picker-next-month"));
+    await screen.press(screen.getByTestId("task-detail-date-picker-next-month"));
+    const dayCell = await screen.waitFor(() =>
+      screen.queryByTestId(`task-detail-date-picker-day-${nextMonthDay15}`),
+    );
+    await screen.press(dayCell);
+    await screen.waitFor(() =>
+      screen.seedState.tasks.find((t) => t.id === parentTask.id)?.dueDate === nextMonthDay15
+        ? true
+        : null,
+    );
+    expect(screen.seedState.tasks.find((t) => t.id === parentTask.id)?.scheduledDate).toBe(
+      todayLocalDateString(),
+    );
+
+    // 2. Arbitrary date picker for scheduledDate (tomorrow preset inside picker)
+    const tomorrowIso = formatLocalIsoDate(
+      new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate() + 1),
+    );
+    await screen.press(screen.getByTestId("task-detail-scheduled-date-pick-btn"));
+    const tomorrowBtn = await screen.waitFor(() =>
+      screen.queryByTestId("task-detail-date-picker-tomorrow"),
+    );
+    await screen.press(tomorrowBtn);
+    await screen.waitFor(() =>
+      screen.seedState.tasks.find((t) => t.id === parentTask.id)?.scheduledDate === tomorrowIso
+        ? true
+        : null,
+    );
+    expect(screen.seedState.tasks.find((t) => t.id === parentTask.id)?.dueDate).toBe(
+      nextMonthDay15,
+    );
+
+    // 3. Project & Space reassignment (project picker must exclude projects from other spaces)
+    await screen.press(screen.getByTestId("task-detail-project-row"));
+    const projChip = await screen.waitFor(() =>
+      screen.queryByTestId(`task-detail-project-chip-${prjTarget}`),
+    );
+    expect(screen.queryByTestId("task-detail-project-chip-prj_other_space")).toBeNull();
+    await screen.press(projChip);
+    await screen.waitFor(() =>
+      screen.seedState.tasks.find((t) => t.id === parentTask.id)?.projectId === prjTarget
+        ? true
+        : null,
+    );
+
+    await screen.press(screen.getByTestId("task-detail-space-row"));
+    const spaceChip = await screen.waitFor(() =>
+      screen.queryByTestId(`task-detail-space-chip-${spcOther}`),
+    );
+    await screen.press(spaceChip);
+    await screen.waitFor(() =>
+      screen.seedState.tasks.find((t) => t.id === parentTask.id)?.spaceId === spcOther
+        ? true
+        : null,
+    );
+
+    // 4. Subtasks list + toggle + inline creation
+    const existingSubRow = await screen.waitFor(() =>
+      screen.queryByTestId(`task-detail-subtask-row-${existingSubtask.id}`),
+    );
+    expect(existingSubRow.textContent).toContain("Existing subtask");
+
+    await screen.changeText(
+      screen.getByTestId("task-detail-subtask-input") as HTMLInputElement,
+      "Verify edge case",
+    );
+    await screen.press(screen.getByTestId("task-detail-subtask-add-btn"));
+    await screen.waitFor(() =>
+      screen.seedState.tasks.some(
+        (t) => t.parentTaskId === parentTask.id && t.title === "Verify edge case",
+      )
+        ? true
+        : null,
+    );
+    await screen.press(screen.getByTestId(`task-detail-subtask-check-${existingSubtask.id}`));
+    await screen.waitFor(() =>
+      screen.seedState.tasks.find((t) => t.id === existingSubtask.id)?.completedAt !== null
+        ? true
+        : null,
+    );
+
+    // 5. Comment reply composer
+    await screen.press(screen.getByTestId(`task-detail-comment-reply-btn-${rootCommentId}`));
+    await screen.changeText(
+      screen.getByTestId("task-detail-comment-reply-input") as HTMLInputElement,
+      "Updated spec notes",
+    );
+    await screen.press(screen.getByTestId("task-detail-comment-reply-submit"));
+    await screen.waitFor(() =>
+      screen.seedState.entityComments.some(
+        (c) => c.parentId === rootCommentId && c.bodyMarkdown === "Updated spec notes",
+      )
+        ? true
+        : null,
+    );
+  });
+
+  test("switching TaskDetail between tasks resets unsent subtask and comment reply drafts", async () => {
+    const taskA = buildTask(1, { title: "Task Alpha" });
+    const taskB = buildTask(2, { title: "Task Beta" });
+    const commentAId = asEntityCommentId("cmt_draft_leak_a");
+    const commentA: EntityCommentListItem = {
+      id: commentAId,
+      workspaceId: WS,
+      spaceId: SPC,
+      targetType: "task",
+      targetId: taskA.id,
+      parentId: null,
+      anchorKind: "entity",
+      color: "amber",
+      anchor: null,
+      bodyMarkdown: "Alpha discussion",
+      authorType: "human",
+      authorId: null,
+      authorName: "Alice",
+      trustTier: "owner_authored",
+      bindingId: null,
+      wakeEventId: null,
+      sentToAgentAt: null,
+      status: "open",
+      resolvedAt: null,
+      resolvedByType: null,
+      version: 1,
+      createdAt: FIXED_ISO,
+      updatedAt: FIXED_ISO,
+      deletedAt: null,
+    };
+
+    let triggerRerender!: () => void;
+    function SwitchTaskHarness(): React.ReactElement {
+      const [, setTick] = React.useState(0);
+      triggerRerender = () => setTick((v) => v + 1);
+      return <MobileTasksScreen />;
+    }
+
+    const screen = await renderMobileScreen(<SwitchTaskHarness />, {
+      routeParams: { taskId: taskA.id },
+      seedData: { tasks: [taskA, taskB], entityComments: [commentA] },
+    });
+    activeScreen = screen;
+
+    await screen.waitFor(() => screen.queryByTestId("task-detail-sheet"));
+    await screen.changeText(
+      screen.getByTestId("task-detail-subtask-input") as HTMLInputElement,
+      "Unsent subtask draft",
+    );
+    await screen.press(screen.getByTestId(`task-detail-comment-reply-btn-${commentAId}`));
+    await screen.changeText(
+      screen.getByTestId("task-detail-comment-reply-input") as HTMLInputElement,
+      "Unsent comment reply",
+    );
+
+    act(() => {
+      setMockRouteParams({ taskId: taskB.id });
+      triggerRerender();
+    });
+    await screen.waitFor(() =>
+      screen.queryByTestId("task-detail-sheet")?.textContent?.includes("Task Beta") ? true : null,
+    );
+
+    const subtaskInputB = screen.getByTestId("task-detail-subtask-input") as HTMLInputElement;
+    const commentReplyInputB = screen.getByTestId("task-detail-comment-reply-input") as HTMLInputElement;
+    expect(subtaskInputB.value).toBe("");
+    expect(commentReplyInputB.value).toBe("");
   });
 });

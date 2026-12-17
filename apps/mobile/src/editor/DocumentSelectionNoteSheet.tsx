@@ -1,11 +1,12 @@
 import type { HighlightColor } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import React, { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
   MOBILE_NATIVE_I18N_KEYS,
   MobileBottomSheet,
   MobileButton,
+  MobileInput,
 } from "../components/native/index.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 
@@ -124,24 +125,13 @@ export function DocumentSelectionNoteSheet({
           })}
         </View>
 
-        <TextInput
+        <MobileInput
           testID="doc-selection-note-input"
           value={note}
           onChangeText={setNote}
           multiline
           placeholder={t(MOBILE_NATIVE_I18N_KEYS.doc.selectionNotePlaceholder)}
-          placeholderTextColor={theme.colors.mutedForeground}
-          cursorColor={theme.colors.actionTint}
-          keyboardAppearance={theme.isDark ? "dark" : "light"}
-          style={[
-            styles.input,
-            {
-              color: theme.colors.foreground,
-              backgroundColor: theme.colors.subtleSurface,
-              borderColor: theme.colors.surfaceRim,
-              borderRadius: theme.radii.control,
-            },
-          ]}
+          inputStyle={styles.inputField}
         />
 
         <View style={styles.actions}>
@@ -186,13 +176,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   swatchDot: { width: 10, height: 10, borderRadius: 5 },
-  input: {
+  inputField: {
     minHeight: 88,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 15,
-    lineHeight: 20,
-    borderWidth: StyleSheet.hairlineWidth,
     textAlignVertical: "top",
   },
   actions: { gap: 8, paddingTop: 2 },

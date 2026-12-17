@@ -14,27 +14,20 @@ import {
   type WorkspaceRole,
 } from "@inkade/core";
 import type { OutboxMutationRecord, SyncEnginePhase } from "@inkade/sync-engine";
-import type { SurfacePreference, UiSkinId } from "../../theme/tokens.ts";
 import {
-  buildSkinSwatchPreviews,
-  resolveSkinNameKey,
-  resolveSkinTagKey,
-  type SkinNameKey,
-  type SkinSwatchPreview,
-  type SkinTagKey,
-} from "./skin-swatch-catalog.ts";
-
-export {
-  buildSkinSwatchPreviews,
-  resolveSkinNameKey,
-  resolveSkinTagKey,
-  type SkinNameKey,
-  type SkinSwatchPreview,
-  type SkinTagKey,
-};
+  LIGHT_DIMMED_SWATCH_TOKENS,
+  type SurfacePreference,
+} from "../../theme/tokens.ts";
 
 export const SURFACE_OPTIONS: readonly SurfacePreference[] = [
   "system",
+  "light",
+  "light-dimmed",
+  "dark",
+  "dark-dimmed",
+];
+
+export const SETTINGS_SURFACE_PRESET_OPTIONS: readonly Exclude<SurfacePreference, "system">[] = [
   "light",
   "light-dimmed",
   "dark",
@@ -58,10 +51,15 @@ export type SettingsSheetKey =
   | "workspace"
   | "sync"
   | "conflicts"
-  | "skin"
   | "createWorkspace";
 
-export type SettingsHubSheetTarget = "appearance" | "reading" | "workspace" | "sync";
+export type SettingsStackRoutePath =
+  | "/settings/appearance"
+  | "/settings/reading"
+  | "/settings/workspace"
+  | "/settings/create-workspace"
+  | "/settings/sync"
+  | "/settings/conflicts";
 
 export type SurfaceLabelKey =
   | "settings.themeSystem"
@@ -172,9 +170,9 @@ export function resolveSurfaceSwatchDot(surface: SurfacePreference): SurfaceSwat
       };
     case "light-dimmed":
       return {
-        primary: "#EDE4D0",
+        primary: LIGHT_DIMMED_SWATCH_TOKENS.primary,
         isSplit: false,
-        border: "#B8A484",
+        border: LIGHT_DIMMED_SWATCH_TOKENS.border,
       };
     case "dark":
       return {
@@ -258,11 +256,35 @@ export function resolveSettingsSheetFromSection(
       return "reading";
     case "workspace":
       return "workspace";
+    case "createworkspace":
+    case "create-workspace":
+      return "createWorkspace";
     case "sync":
     case "deadletter":
       return "sync";
     case "conflicts":
       return "conflicts";
+    default:
+      return null;
+  }
+}
+
+export function resolveSettingsRouteFromSection(
+  raw: string | null | undefined,
+): SettingsStackRoutePath | null {
+  switch (resolveSettingsSheetFromSection(raw)) {
+    case "appearance":
+      return "/settings/appearance";
+    case "reading":
+      return "/settings/reading";
+    case "workspace":
+      return "/settings/workspace";
+    case "createWorkspace":
+      return "/settings/create-workspace";
+    case "sync":
+      return "/settings/sync";
+    case "conflicts":
+      return "/settings/conflicts";
     default:
       return null;
   }
@@ -327,10 +349,6 @@ export function buildSurfacePreferencesPatch(surface: SurfacePreference): UserPr
 
 export function buildAccentPreferencesPatch(accent: MobileAccentPreset): UserPreferencesPatch {
   return { appearance: { accentPreset: accent } };
-}
-
-export function buildUiSkinPreferencesPatch(uiSkinId: UiSkinId): UserPreferencesPatch {
-  return { appearance: { uiSkinId } };
 }
 
 export function buildFontSizePreferencesPatch(

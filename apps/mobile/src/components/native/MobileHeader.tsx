@@ -3,10 +3,13 @@ import { AltArrowLeftIcon } from "@solar-icons/react-native/linear/alt-arrow-lef
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { triggerSelectionHaptic } from "../../lib/haptics.ts";
+import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
 import {
   formatMobileHeaderMetaText,
+  resolveMobilePressScale,
   resolveMobileHeaderBorderVisible,
   resolveMobileHeaderTopPadding,
   resolveVisibleHeaderSyncStatus,
@@ -79,7 +82,6 @@ function HeaderBackControl({
   readonly onBack: () => void;
 }): React.ReactElement {
   const actionSize = Math.max(44, theme.spacing.touchTarget);
-  const pressScale = theme.effectiveReducedMotion ? 1 : 0.94;
   const pressedTint = theme.isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(15, 23, 42, 0.06)";
 
   if (!isRoot) {
@@ -92,7 +94,12 @@ function HeaderBackControl({
           onPress={onBack}
           style={({ pressed }) => [
             styles.capsuleSingleBtn,
-            pressed ? { backgroundColor: pressedTint, transform: [{ scale: pressScale }] } : undefined,
+            pressed
+              ? {
+                  backgroundColor: pressedTint,
+                  transform: [{ scale: resolveMobilePressScale(theme, true) }],
+                }
+              : undefined,
           ]}
         >
           <AltArrowLeftIcon size={20} color={theme.colors.foreground} />
@@ -111,10 +118,13 @@ function HeaderBackControl({
         {
           minWidth: actionSize,
           minHeight: actionSize,
-          borderRadius: theme.radii.pill === 0 ? 0 : actionSize / 2,
+          borderRadius: actionSize / 2,
         },
         pressed
-          ? { backgroundColor: theme.colors.subtleSurface, transform: [{ scale: pressScale }] }
+          ? {
+              backgroundColor: theme.colors.subtleSurface,
+              transform: [{ scale: resolveMobilePressScale(theme, true) }],
+            }
           : undefined,
       ]}
     >
@@ -130,7 +140,6 @@ function HeaderActionsCapsule({
   readonly actions: readonly MobileHeaderAction[];
   readonly theme: MobileTheme;
 }): React.ReactElement {
-  const pressScale = theme.effectiveReducedMotion ? 1 : 0.94;
   const pressedTint = theme.isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(15, 23, 42, 0.06)";
   const badgeRingColor = theme.isDark ? theme.colors.elevatedSurface : theme.colors.canvas;
 
@@ -160,7 +169,10 @@ function HeaderActionsCapsule({
               actions.length === 1 ? styles.capsuleSingleBtn : styles.capsuleDualBtn,
               { opacity: action.disabled ? 0.45 : 1 },
               pressed && !action.disabled
-                ? { backgroundColor: pressedTint, transform: [{ scale: pressScale }] }
+                ? {
+                    backgroundColor: pressedTint,
+                    transform: [{ scale: resolveMobilePressScale(theme, true) }],
+                  }
                 : undefined,
             ]}
           >
@@ -197,6 +209,7 @@ export function MobileHeader({
   const insets = useSafeAreaInsets();
   const topSafeAreaConsumed = useTopSafeAreaConsumed();
 
+  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const isRoot = variant === "root";
   const showBorder = resolveMobileHeaderBorderVisible(bordered);
   const topPadding = resolveMobileHeaderTopPadding({
@@ -231,7 +244,10 @@ export function MobileHeader({
             isRoot={isRoot}
             theme={theme}
             backLabel={t("mobile.common.back")}
-            onBack={onBack}
+            onBack={() => {
+              void triggerSelectionHaptic(hapticsEnabled);
+              onBack();
+            }}
           />
         ) : null}
 
@@ -285,7 +301,16 @@ export function MobileHeader({
         </View>
 
         {visibleActions.length > 0 ? (
-          <HeaderActionsCapsule actions={visibleActions} theme={theme} />
+          <HeaderActionsCapsule
+            actions={visibleActions.map((action) => ({
+              ...action,
+              onPress: () => {
+                void triggerSelectionHaptic(hapticsEnabled);
+                action.onPress();
+              },
+            }))}
+            theme={theme}
+          />
         ) : null}
       </View>
     </View>

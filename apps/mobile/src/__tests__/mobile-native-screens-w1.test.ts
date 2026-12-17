@@ -18,6 +18,7 @@ import {
 } from "@inkade/core";
 import {
   buildMobileInboxItems,
+  buildMobileUnifiedInbox,
   computeInboxBadgeCount,
   countWaitingThreads,
   filterInboxItemsBySegment,
@@ -538,13 +539,26 @@ describe("Inbox helpers: eligibility, triage state, segments & tab badge math", 
     ]);
     expect(items[1]?.sourceHost).toBe("docs.expo.dev");
 
-    expect(filterInboxItemsBySegment(items, "all")).toHaveLength(4);
-    expect(filterInboxItemsBySegment(items, "clips").map((i) => i.doc.id)).toEqual([
+    const unified = buildMobileUnifiedInbox({
+      docs,
+      inboxSpaceId: SPACE_INBOX,
+      nowMs,
+    });
+    expect(filterInboxItemsBySegment(unified.pending, "pending")).toHaveLength(1);
+    expect(
+      filterInboxItemsBySegment(
+        [...unified.pending, ...unified.clips, ...unified.snoozed],
+        "clips",
+      ).map((entry) => (entry.kind === "clip" ? entry.doc.id : null)),
+    ).toEqual([
       asDocumentId("doc_clip"),
+      asDocumentId("doc_in_inbox"),
+      asDocumentId("doc_snoozed_expired"),
     ]);
-    expect(filterInboxItemsBySegment(items, "sync")).toHaveLength(0);
+    expect(unified.snoozed).toHaveLength(1);
+    expect(filterInboxItemsBySegment(unified.pending, "sync")).toHaveLength(0);
 
-    expect(computeInboxBadgeCount(items, 2, 1)).toBe(7);
+    expect(computeInboxBadgeCount(unified.pending, 2, 1)).toBe(4);
     expect(formatTabBadge(0)).toBeUndefined();
     expect(formatTabBadge(7)).toBe(7);
     expect(formatTabBadge(142)).toBe("99+");

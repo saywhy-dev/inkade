@@ -39,8 +39,8 @@ export function InboxFilterBar({
         testID="inbox-segmented-control"
         options={filterOptions}
         selectedKey={segment}
-        allKey="all"
-        onSelect={(next) => onSelectSegment(next ?? "all")}
+        allKey="pending"
+        onSelect={(next) => onSelectSegment(next ?? "pending")}
       />
     </View>
   );

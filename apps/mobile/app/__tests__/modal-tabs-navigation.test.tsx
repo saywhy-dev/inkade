@@ -9,6 +9,7 @@ import {
   type RenderedMobileScreen,
 } from "../../src/test-utils/rn-screen-harness.tsx";
 
+let RootLayout: React.ComponentType;
 let NativeThreadsScreen: React.ComponentType;
 let SearchResultRow: typeof import("../../src/features/search/SearchResultRow.tsx").SearchResultRow;
 
@@ -16,6 +17,7 @@ let activeScreen: RenderedMobileScreen | null = null;
 
 beforeAll(async () => {
   await ensureRnModuleMocks();
+  RootLayout = (await import("../_layout.tsx")).default;
   NativeThreadsScreen = (await import("../threads.tsx")).default;
   SearchResultRow = (await import("../../src/features/search/SearchResultRow.tsx")).SearchResultRow;
 });
@@ -130,5 +132,39 @@ describe("Mobile root-stack navigation back to Tabs never stacks duplicate (tabs
           call.target.startsWith("/(tabs)/"),
       ),
     ).toBe(false);
+  });
+
+  test("RootLayout registers all canonical Stack routes including Space Hub, Project Detail, Threads, and Settings sub-routes", async () => {
+    const screen = await renderMobileScreen(<RootLayout />);
+    activeScreen = screen;
+
+    const stack = await screen.waitFor(() => screen.queryByTestId("expo-router-stack"));
+    const expectedScreens = [
+      "index",
+      "(tabs)",
+      "doc/[docId]",
+      "capture",
+      "search",
+      "tasks",
+      "threads",
+      "space/[spaceId]",
+      "project/[projectId]",
+      "settings",
+      "settings/appearance",
+      "settings/reading",
+      "settings/workspace",
+      "settings/create-workspace",
+      "settings/sync",
+      "settings/conflicts",
+      "connect",
+    ] as const;
+
+    const registeredNames = Array.from(
+      stack.querySelectorAll("[data-name]"),
+    ).map((el) => el.getAttribute("data-name"));
+
+    for (const screenName of expectedScreens) {
+      expect(registeredNames).toContain(screenName);
+    }
   });
 });

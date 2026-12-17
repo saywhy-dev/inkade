@@ -4,9 +4,10 @@ import { ArrowLeftIcon } from "@solar-icons/react-native/linear/arrow-left";
 import { ArrowUpIcon } from "@solar-icons/react-native/linear/arrow-up";
 import { CloseCircleIcon } from "@solar-icons/react-native/linear/close-circle";
 import { router } from "expo-router";
-import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Animated, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import React, { useEffect, useRef } from "react";
+import { ActivityIndicator, Animated, Keyboard, Pressable, StyleSheet, Text, View } from "react-native";
 import { Defs, LinearGradient, Rect, Stop, Svg } from "react-native-svg";
+import { MobileInput } from "../../components/native/index.ts";
 import { triggerImpactHaptic, triggerSelectionHaptic } from "../../lib/haptics.ts";
 import {
   computeFloatingDockClearance,
@@ -62,7 +63,6 @@ export function DailyJumpTodayPill({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
-  const sharpRadii = theme.radii.pill === 0;
 
   return (
     <Pressable
@@ -79,16 +79,21 @@ export function DailyJumpTodayPill({
         {
           left: theme.spacing.screenX,
           bottom: bottomOffset,
-          backgroundColor: theme.isDark ? theme.colors.elevatedSurface : "#181A20",
-          borderRadius: sharpRadii ? 0 : 999,
+          backgroundColor: theme.colors.foreground,
+          borderRadius: theme.radii.pill,
           borderColor: theme.colors.surfaceRim,
+          shadowColor: theme.colors.foreground,
           opacity: pressed ? 0.84 : 1,
           transform: [{ scale: pressed ? pressScale : 1 }],
         },
       ]}
     >
-      <ArrowLeftIcon size={14} color="#FFFFFF" />
-      <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={styles.jumpTodayPillText}>
+      <ArrowLeftIcon size={14} color={theme.colors.canvas} />
+      <Text
+        numberOfLines={1}
+        maxFontSizeMultiplier={1.2}
+        style={[styles.jumpTodayPillText, { color: theme.colors.canvas }]}
+      >
         {t("daily.jumpToToday")}
       </Text>
     </Pressable>
@@ -119,7 +124,6 @@ function DailyAppendCaptureButton({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
-  const sharpRadii = theme.radii.pill === 0;
 
   return (
     <Pressable
@@ -142,7 +146,7 @@ function DailyAppendCaptureButton({
           styles.captureWell,
           {
             backgroundColor: theme.colors.subtleSurface,
-            borderRadius: sharpRadii ? 0 : 18,
+            borderRadius: 18,
             borderWidth: theme.isDark ? StyleSheet.hairlineWidth : 0,
             borderColor: theme.colors.surfaceRim,
           },
@@ -167,17 +171,9 @@ export function DailyQuickAppendDock({
 }: DailyQuickAppendDockProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const [isAppendFocused, setIsAppendFocused] = useState(false);
   const sendBtnScale = useRef(new Animated.Value(0.86)).current;
-  const inputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
-
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
 
   const canSubmit = draftText.trim().length > 0 && !isPending;
-  const sharpRadii = theme.radii.pill === 0;
-  const pillBorderColor = isAppendFocused ? theme.colors.actionTint : theme.colors.surfaceRim;
   const sendIconColor = canSubmit ? theme.colors.actionTintOnSolid : theme.colors.mutedForeground;
 
   useEffect(() => {
@@ -195,90 +191,82 @@ export function DailyQuickAppendDock({
     }).start();
   }, [canSubmit, sendBtnScale, theme.effectiveReducedMotion]);
 
+  const dockTrailing = (
+    <View style={styles.dockTrailing}>
+      <Animated.View style={{ transform: [{ scale: sendBtnScale }] }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("mobile.common.save")}
+          accessibilityState={{ disabled: !canSubmit }}
+          disabled={!canSubmit}
+          hitSlop={8}
+          onPress={onSubmit}
+          style={({ pressed }) => [
+            styles.innerSendBtn,
+            {
+              backgroundColor: canSubmit ? theme.colors.actionTint : "transparent",
+              borderRadius: 17,
+              opacity: pressed && canSubmit ? 0.85 : 1,
+            },
+          ]}
+        >
+          {isPending ? (
+            <ActivityIndicator size="small" color={theme.colors.actionTintOnSolid} />
+          ) : (
+            <ArrowUpIcon size={18} color={sendIconColor} />
+          )}
+        </Pressable>
+      </Animated.View>
+      <Pressable
+        testID="daily-quick-append-dismiss-btn"
+        accessibilityRole="button"
+        accessibilityLabel={t("mobile.common.close")}
+        hitSlop={8}
+        onPress={() => {
+          Keyboard.dismiss();
+          onDismiss();
+        }}
+        style={({ pressed }) => [styles.dismissBtn, { opacity: pressed ? 0.6 : 1 }]}
+      >
+        <CloseCircleIcon size={18} color={theme.colors.mutedForeground} />
+      </Pressable>
+    </View>
+  );
+
   return (
     <View
       testID="daily-quick-append-dock"
       pointerEvents="box-none"
       style={[styles.appendOverlay, { bottom: appendBottomOffset }]}
     >
-      <DailyAppendTopFade canvasColor={theme.colors.canvas} />
+      <DailyAppendTopFade canvasColor={theme.colors.paper.background} />
       <View
         style={[
           styles.appendBar,
           {
-            backgroundColor: theme.colors.canvas,
+            backgroundColor: theme.colors.paper.background,
             paddingHorizontal: theme.spacing.screenX,
             paddingBottom: keyboardHeight > 0 ? 8 : 6,
           },
         ]}
       >
         <DailyAppendCaptureButton hapticsEnabled={hapticsEnabled} />
-        <View
-          style={[
-            styles.appendCapsule,
-            {
-              backgroundColor: theme.colors.subtleSurface,
-              borderRadius: sharpRadii ? 0 : 22,
-              borderColor: pillBorderColor,
-            },
-          ]}
-        >
-          <TextInput
-            ref={inputRef}
-            value={draftText}
-            onChangeText={onChangeDraftText}
-            onFocus={() => setIsAppendFocused(true)}
-            onBlur={() => setIsAppendFocused(false)}
-            placeholder={
-              isViewingToday
-                ? t("mobile.daily.quickAppendPlaceholder")
-                : t("mobile.daily.quickAppendDayPlaceholder")
-            }
-            placeholderTextColor={theme.colors.mutedForeground}
-            cursorColor={theme.colors.actionTint}
-            keyboardAppearance={theme.isDark ? "dark" : "light"}
-            returnKeyType="send"
-            onSubmitEditing={onSubmit}
-            style={[styles.appendInput, { color: theme.colors.foreground }]}
-          />
-          <Animated.View style={{ transform: [{ scale: sendBtnScale }] }}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t("mobile.common.save")}
-              accessibilityState={{ disabled: !canSubmit }}
-              disabled={!canSubmit}
-              hitSlop={8}
-              onPress={onSubmit}
-              style={({ pressed }) => [
-                styles.innerSendBtn,
-                {
-                  backgroundColor: canSubmit ? theme.colors.actionTint : "transparent",
-                  borderRadius: sharpRadii ? 0 : 17,
-                  opacity: pressed && canSubmit ? 0.85 : 1,
-                },
-              ]}
-            >
-              {isPending ? (
-                <ActivityIndicator size="small" color={theme.colors.actionTintOnSolid} />
-              ) : (
-                <ArrowUpIcon size={18} color={sendIconColor} />
-              )}
-            </Pressable>
-          </Animated.View>
-          <Pressable
-            testID="daily-quick-append-dismiss-btn"
-            accessibilityRole="button"
-            accessibilityLabel={t("mobile.common.close")}
-            hitSlop={8}
-            onPress={() => {
-              Keyboard.dismiss();
-              onDismiss();
-            }}
-            style={({ pressed }) => [styles.dismissBtn, { opacity: pressed ? 0.6 : 1 }]}
-          >
-            <CloseCircleIcon size={18} color={theme.colors.mutedForeground} />
-          </Pressable>
-        </View>
+        <MobileInput
+          testID="daily-quick-append-input"
+          value={draftText}
+          onChangeText={onChangeDraftText}
+          placeholder={
+            isViewingToday
+              ? t("mobile.daily.quickAppendPlaceholder")
+              : t("mobile.daily.quickAppendDayPlaceholder")
+          }
+          autoFocus
+          returnKeyType="send"
+          onSubmitEditing={onSubmit}
+          trailing={dockTrailing}
+          style={styles.appendInputWrap}
+          inputStyle={styles.appendInput}
+        />
       </View>
     </View>
   );
@@ -295,37 +283,26 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 6,
     borderWidth: StyleSheet.hairlineWidth,
-    shadowColor: "#000000",
     shadowOpacity: 0.18,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 3 },
     elevation: 4,
   },
-  jumpTodayPillText: { color: "#FFFFFF", fontSize: 13, lineHeight: 17, fontWeight: "600" },
+  jumpTodayPillText: { fontSize: 13, lineHeight: 17, fontWeight: "600" },
   appendOverlay: { position: "absolute", left: 0, right: 0, zIndex: 30 },
   appendTopFade: { width: "100%", height: 16 },
   appendBar: { flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 6 },
   captureBtn: {
     width: 44,
     height: 44,
-    marginLeft: -4,
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
   },
   captureWell: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
-  appendCapsule: {
-    flex: 1,
-    minHeight: 42,
-    flexDirection: "row",
-    alignItems: "center",
-    paddingLeft: 16,
-    paddingRight: 4,
-    paddingVertical: 4,
-    borderWidth: StyleSheet.hairlineWidth,
-    gap: 6,
-  },
-  appendInput: { flex: 1, fontSize: 15.5, lineHeight: 20, paddingVertical: 6 },
+  appendInputWrap: { flex: 1, minWidth: 0 },
+  appendInput: { fontSize: 15.5, lineHeight: 20 },
+  dockTrailing: { flexDirection: "row", alignItems: "center", gap: 4 },
   innerSendBtn: { width: 34, height: 34, alignItems: "center", justifyContent: "center", flexShrink: 0 },
   dismissBtn: { width: 28, height: 34, alignItems: "center", justifyContent: "center", flexShrink: 0 },
 });

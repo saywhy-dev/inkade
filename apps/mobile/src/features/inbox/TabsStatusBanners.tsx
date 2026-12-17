@@ -1,30 +1,40 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useInfiniteInkadeDocuments,
-  useInkadeSpaces,
+  useInkadeBriefingRuns,
+  useInkadeInboxFeed,
   useInkadeThreadBindings,
   useSyncConflicts,
   useSyncEngineState,
 } from "@inkade/sdk/react";
-import { DangerTriangleIcon } from "@solar-icons/react-native/linear/danger-triangle";
 import { router } from "expo-router";
 import React, { useMemo } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { flushOfflineQueueNow } from "../../api/client.ts";
-import { MobileButton } from "../../components/native/index.ts";
-import { OfflineStatusBar } from "../../components/OfflineStatusBar.tsx";
-import { resolveOfflineBannerState, selectActiveSpaces } from "../../lib/view-models.ts";
+import {
+  MobileBanner,
+  type MobileBannerItem,
+  type MobileBannerTone,
+} from "../../components/native/index.ts";
+import { resolveOfflineBannerState } from "../../lib/view-models.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import {
-  buildMobileInboxItems,
-  computeInboxBadgeCount,
+  countMobileInboxPending,
   countThreadAttention,
+  extractMobileInboxFeed,
   formatTabBadge,
-  resolveInboxSpaceId,
+  mergeMobileInboxDocs,
   resolveThreadAlertPresentation,
   type ThreadAttentionCounts,
 } from "./inbox-helpers.ts";
+
+const BANNER_PRIORITY = {
+  protocolMismatch: 100,
+  offline: 90,
+  conflict: 80,
+  threadAlert: 70,
+} as const;
 
 export function useTabsStatusModel() {
   const isConnected = useAppStore((s) => s.connection.status === "connected");
@@ -33,20 +43,40 @@ export function useTabsStatusModel() {
   const pendingMutationCount = useAppStore((s) => s.pendingMutationCount);
   const deadLetterMutationCount = useAppStore((s) => s.deadLetterMutationCount);
 
-  const spacesQuery = useInkadeSpaces({ enabled: isConnected });
   const docsQuery = useInfiniteInkadeDocuments({}, { enabled: isConnected });
   const threadsQuery = useInkadeThreadBindings({}, { enabled: isConnected });
+  const briefingRunsQuery = useInkadeBriefingRuns({ limit: 50 }, { enabled: isConnected });
+  const inboxFeedQuery = useInkadeInboxFeed(
+    { limit: 50, includeRead: true },
+    { enabled: isConnected },
+  );
   const syncState = useSyncEngineState();
   const { conflicts } = useSyncConflicts();
 
-  const activeSpaces = useMemo(
-    () => selectActiveSpaces(spacesQuery.data ?? []),
-    [spacesQuery.data],
+  const feedExtracted = useMemo(
+    () => extractMobileInboxFeed(inboxFeedQuery.data),
+    [inboxFeedQuery.data],
   );
-  const inboxSpaceId = useMemo(() => resolveInboxSpaceId(activeSpaces), [activeSpaces]);
-  const inboxItems = useMemo(
-    () => buildMobileInboxItems(docsQuery.documents, { inboxSpaceId }),
-    [docsQuery.documents, inboxSpaceId],
+  const allDocs = useMemo(
+    () => mergeMobileInboxDocs(docsQuery.documents, feedExtracted.docs),
+    [docsQuery.documents, feedExtracted.docs],
+  );
+  const pendingInboxCount = useMemo(
+    () =>
+      countMobileInboxPending({
+        docs: allDocs,
+        bindings: threadsQuery.data ?? [],
+        briefingRuns: briefingRunsQuery.data ?? [],
+        commentReplies: feedExtracted.commentReplies,
+        syncConflicts: conflicts,
+      }),
+    [
+      allDocs,
+      briefingRunsQuery.data,
+      conflicts,
+      feedExtracted.commentReplies,
+      threadsQuery.data,
+    ],
   );
   const conflictCount = Math.max(conflicts.length, syncState?.conflictCount ?? 0);
   const effectiveDeadLetterCount = Math.max(
@@ -57,12 +87,8 @@ export function useTabsStatusModel() {
     () => countThreadAttention(threadsQuery.data ?? []),
     [threadsQuery.data],
   );
-  const inboxBadgeCount = computeInboxBadgeCount(
-    inboxItems,
-    conflictCount,
-    effectiveDeadLetterCount,
-    threadAttention.total,
-  );
+  const inboxBadgeCount =
+    pendingInboxCount + Math.max(0, effectiveDeadLetterCount);
   const protocolMismatchBlocked = Boolean(syncState?.protocolMismatchBlocked);
   const offlineBanner = protocolMismatchBlocked
     ? null
@@ -92,53 +118,21 @@ export function useTabsStatusModel() {
   };
 }
 
-function ThreadAlertStrip({
-  topInset,
-  attention,
-}: {
-  readonly topInset: number;
-  readonly attention: ThreadAttentionCounts;
-}): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const { theme } = useMobileTheme();
+function resolveThreadBannerTone(attention: ThreadAttentionCounts): MobileBannerTone {
   const presentation = resolveThreadAlertPresentation(attention);
-  const accent = theme.colors[presentation.accentColor];
-  const message = t(presentation.messageKey, {
+  if (presentation.tone === "waiting") return "warning";
+  return "destructive";
+}
+
+function buildThreadAlertMessage(
+  attention: ThreadAttentionCounts,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  const presentation = resolveThreadAlertPresentation(attention);
+  return t(presentation.messageKey, {
     waiting: attention.waiting,
     failed: attention.failed,
   });
-  return (
-    <View
-      testID="tabs-thread-alert-banner"
-      style={[
-        styles.alertStrip,
-        {
-          paddingTop: Math.max(topInset, 8) + 6,
-          backgroundColor: theme.colors[presentation.backgroundColor],
-          borderBottomColor: theme.colors.hairline,
-        },
-      ]}
-    >
-      <View style={styles.alertLeft}>
-        <DangerTriangleIcon size={16} color={accent} />
-        <Text
-          numberOfLines={1}
-          maxFontSizeMultiplier={1.2}
-          style={[styles.alertText, { color: theme.colors.foreground }]}
-        >
-          {message}
-        </Text>
-      </View>
-      <MobileButton
-        testID="tabs-thread-alert-btn"
-        size="sm"
-        variant="ghost"
-        label={t("mobile.tabs.threadAlertAction")}
-        onPress={() => router.push("/threads")}
-        style={styles.compactStripBtn}
-      />
-    </View>
-  );
 }
 
 export function TabsStatusBanners({
@@ -158,120 +152,117 @@ export function TabsStatusBanners({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const showThreadAlertBanner = !protocolMismatchBlocked && threadAttention.total > 0;
-  const threadAlertTopInset =
-    protocolMismatchBlocked || offlineBanner || showConflictOnlyBanner ? 0 : topInset;
+
+  const banners = useMemo<readonly MobileBannerItem[]>(() => {
+    const candidates: MobileBannerItem[] = [];
+    if (protocolMismatchBlocked) {
+      candidates.push({
+        key: "protocol-mismatch",
+        message: t("sync.statusError"),
+        tone: "destructive",
+        priority: BANNER_PRIORITY.protocolMismatch,
+        actionLabel: t("sync.actionOpenSettings"),
+        actionTestID: "tabs-protocol-mismatch-settings-btn",
+        onAction: () => router.push("/settings/sync"),
+        testID: "tabs-protocol-mismatch-banner",
+      });
+    }
+    if (offlineBanner) {
+      const message = offlineBanner.messageParams
+        ? t(offlineBanner.messageKey, offlineBanner.messageParams)
+        : t(offlineBanner.messageKey);
+      let actionLabel: string | undefined;
+      let onAction: (() => void) | undefined;
+      if (offlineBanner.showManageDeadLetter) {
+        actionLabel = t("mobile.offline.manageDeadLetter");
+        onAction = () => router.push("/settings/sync");
+      } else if (offlineBanner.showSyncNow) {
+        actionLabel = t("mobile.offline.syncNow");
+        onAction = () => void flushOfflineQueueNow(false);
+      }
+      candidates.push({
+        key: "offline",
+        message,
+        tone: offlineBanner.tone,
+        priority: BANNER_PRIORITY.offline,
+        ...(actionLabel ? { actionLabel } : {}),
+        ...(onAction ? { onAction } : {}),
+        actionTestID: "tabs-offline-banner-action",
+        testID: "tabs-offline-banner",
+      });
+    }
+    if (showConflictOnlyBanner) {
+      candidates.push({
+        key: "conflict",
+        message: t("sync.statusConflict", { count: conflictCount }),
+        tone: "destructive",
+        priority: BANNER_PRIORITY.conflict,
+        actionLabel: t("mobile.settings.conflicts"),
+        actionTestID: "tabs-conflict-banner-btn",
+        onAction: () => router.push("/settings/conflicts"),
+        testID: "tabs-conflict-banner",
+      });
+    }
+    if (!protocolMismatchBlocked && threadAttention.total > 0) {
+      candidates.push({
+        key: "thread-alert",
+        message: buildThreadAlertMessage(threadAttention, t),
+        tone: resolveThreadBannerTone(threadAttention),
+        priority: BANNER_PRIORITY.threadAlert,
+        actionLabel: t("mobile.tabs.threadAlertAction"),
+        actionTestID: "tabs-thread-alert-btn",
+        onAction: () => router.push("/threads"),
+        testID: "tabs-thread-alert-banner",
+      });
+    }
+    return candidates;
+  }, [
+    conflictCount,
+    offlineBanner,
+    protocolMismatchBlocked,
+    showConflictOnlyBanner,
+    t,
+    threadAttention,
+  ]);
+
+  if (banners.length === 0) {
+    return (
+      <View
+        testID="tabs-sync-healthy-dot"
+        pointerEvents="none"
+        style={[
+          styles.healthyDot,
+          { top: Math.max(topInset, 8), backgroundColor: theme.colors.success },
+        ]}
+      />
+    );
+  }
 
   return (
-    <>
-      {protocolMismatchBlocked ? (
-        <View
-          testID="tabs-protocol-mismatch-banner"
-          style={[
-            styles.conflictStrip,
-            {
-              paddingTop: Math.max(topInset, 8) + 6,
-              backgroundColor: theme.colors.destructiveSubtle,
-              borderBottomColor: theme.colors.hairline,
-            },
-          ]}
-        >
-          <View style={styles.conflictLeft}>
-            <DangerTriangleIcon size={16} color={theme.colors.destructive} />
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.2}
-              style={[styles.conflictText, { color: theme.colors.foreground }]}
-            >
-              {t("sync.statusError")}
-            </Text>
-          </View>
-          <MobileButton
-            testID="tabs-protocol-mismatch-settings-btn"
-            size="sm"
-            variant="destructive"
-            label={t("sync.actionOpenSettings")}
-            onPress={() => router.push("/settings?section=sync")}
-            style={styles.compactStripBtn}
-          />
-        </View>
-      ) : null}
-
-      {offlineBanner ? (
-        <View
-          style={{
-            paddingTop: topInset,
-            backgroundColor: theme.colors.subtleSurface,
-          }}
-        >
-          <OfflineStatusBar
-            onSyncNow={() => void flushOfflineQueueNow(false)}
-            onManageDeadLetter={() => router.push("/settings?section=deadletter")}
-          />
-        </View>
-      ) : null}
-
-      {showConflictOnlyBanner ? (
-        <View
-          style={[
-            styles.conflictStrip,
-            {
-              paddingTop: Math.max(topInset, 8) + 6,
-              backgroundColor: theme.colors.destructiveSubtle,
-              borderBottomColor: theme.colors.hairline,
-            },
-          ]}
-        >
-          <View style={styles.conflictLeft}>
-            <DangerTriangleIcon size={16} color={theme.colors.destructive} />
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.2}
-              style={[styles.conflictText, { color: theme.colors.foreground }]}
-            >
-              {t("sync.statusConflict", { count: conflictCount })}
-            </Text>
-          </View>
-          <MobileButton
-            testID="tabs-conflict-banner-btn"
-            size="sm"
-            variant="destructive"
-            label={t("mobile.settings.conflicts")}
-            onPress={() => router.push("/settings?section=conflicts")}
-            style={styles.compactStripBtn}
-          />
-        </View>
-      ) : null}
-
-      {showThreadAlertBanner ? (
-        <ThreadAlertStrip topInset={threadAlertTopInset} attention={threadAttention} />
-      ) : null}
-    </>
+    <View
+      style={[
+        styles.bannerHost,
+        {
+          paddingTop: topInset,
+          backgroundColor: theme.colors.canvas,
+        },
+      ]}
+    >
+      <MobileBanner banners={banners} />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  conflictStrip: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+  bannerHost: {
     paddingHorizontal: 14,
     paddingBottom: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    gap: 8,
   },
-  conflictLeft: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8 },
-  conflictText: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: "600" },
-  compactStripBtn: { minHeight: 30, paddingVertical: 4, paddingHorizontal: 10 },
-  alertStrip: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 14,
-    paddingBottom: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    gap: 8,
+  healthyDot: {
+    position: "absolute",
+    right: 16,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
-  alertLeft: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8 },
-  alertText: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: "600" },
 });

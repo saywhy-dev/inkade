@@ -7,6 +7,7 @@ import {
   normalizePath,
   unwrapExpr,
 } from "./ast-utils.ts";
+import { mobilePrimitiveRules } from "./rules-mobile-primitives.ts";
 
 const CANONICAL_GUARD_NAMES = new Set([
   "hasActiveOverlayInDom",
@@ -966,4 +967,5 @@ export const uiPrimitiveRules: Record<string, EslintRuleModule> = {
       };
     },
   },
+  ...mobilePrimitiveRules,
 };

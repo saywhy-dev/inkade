@@ -1,7 +1,10 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import React from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { triggerSelectionHaptic } from "../../lib/haptics.ts";
+import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import { resolveMobilePressScale, resolveMobileTouchTarget } from "./native-primitive-helpers.ts";
 
 export type MobileEmptyStateVariant = "empty" | "loading" | "error";
 
@@ -28,6 +31,7 @@ export function MobileEmptyState({
 }: MobileEmptyStateProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
 
   const resolvedTitle =
     title ?? (variant === "loading" ? t("mobile.common.loading") : t("mobile.common.empty"));
@@ -50,7 +54,7 @@ export function MobileEmptyState({
             styles.iconWrap,
             {
               backgroundColor: theme.colors.subtleSurface,
-              borderRadius: theme.radii.pill === 0 ? 0 : 22,
+              borderRadius: 22,
             },
           ]}
         >
@@ -93,14 +97,17 @@ export function MobileEmptyState({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={resolvedActionLabel}
-          onPress={onAction}
+          onPress={() => {
+            void triggerSelectionHaptic(hapticsEnabled);
+            onAction();
+          }}
           style={({ pressed }) => [
             styles.actionBtn,
             {
-              minHeight: Math.max(44, theme.spacing.touchTarget),
+              minHeight: resolveMobileTouchTarget(theme),
               backgroundColor: theme.colors.actionTint,
               borderRadius: theme.radii.control,
-              transform: [{ scale: pressed && !theme.effectiveReducedMotion ? 0.97 : 1 }],
+              transform: [{ scale: resolveMobilePressScale(theme, pressed) }],
             },
           ]}
         >

@@ -55,6 +55,8 @@ function createRecordingCanvas(): EditorCanvasWebViewHandle {
     insertAtTrigger: () => undefined,
     scrollToHeading: () => undefined,
     setMode: () => undefined,
+    applyRewrite: () => undefined,
+    setPdfStudyView: () => undefined,
     setImeSuppressed: () => undefined,
     setKeyboardInset: () => undefined,
     clearSelection: () => undefined,
@@ -314,7 +316,7 @@ describe("chrome state metadata strip hysteresis", () => {
     expect(metaStripVisible()).toBe(false);
   });
 
-  test("resets on edit-mode entry/exit and on document switches", async () => {
+  test("preserves scroll anchor across Read<->Edit and resets on document switches", async () => {
     const screen = await renderChromeProbe();
     scrollTo("down", READER_CHROME_HIDE_SCROLL_Y + 20);
     expect(metaStripVisible()).toBe(false);
@@ -333,9 +335,9 @@ describe("chrome state metadata strip hysteresis", () => {
       await Promise.resolve();
     });
     await screen.waitFor(() => screen.getByTestId("probe-mode").textContent === "read");
-    expect(metaStripVisible()).toBe(true);
-
-    scrollTo("down", READER_CHROME_HIDE_SCROLL_Y + 20);
+    expect(screen.getByTestId("probe-chrome-hidden").textContent).toBe("false");
+    // Scroll anchor stays past the top-of-doc strip threshold across Read <-> Edit
+    expect(chromeProbe.readerScrollY).toBe(READER_CHROME_HIDE_SCROLL_Y + 20);
     expect(metaStripVisible()).toBe(false);
 
     await screen.press(screen.getByTestId("probe-switch-doc"));

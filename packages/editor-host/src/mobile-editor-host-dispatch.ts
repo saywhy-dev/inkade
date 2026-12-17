@@ -1,8 +1,12 @@
 import {
   asDocumentId,
+  type BatchOutlineNodesResult,
+  type MobileCanvasMode,
   type MobileCanvasThemePayload,
   type MobileCanvasTrigger,
   type MobileHostToCanvasMessage,
+  type MobileScrollAnchor,
+  type OutlineBatchOperation,
   type OutlineNode,
   type OutlineNodeId,
 } from "@inkade/core";
@@ -24,10 +28,16 @@ import { insertTextAtOutlineTrigger } from "./mobile-editor-outline-selection.ts
 import {
   applyMobileCanvasTheme,
   isPreloadDocId,
+  postMobileCanvasMessage,
   resolveMobileCanvasCleanBody,
   syncProseMirrorImeSuppression,
   type MobileCanvasDocumentState,
 } from "./bridge-contract.ts";
+import {
+  applyRewriteToMarkdown,
+  applyRewriteToOutlineNodes,
+} from "./mobile-editor-rewrite.ts";
+import { captureScrollAnchor } from "./mobile-editor-scroll-anchor.ts";
 
 export interface HostMessageDispatchContext {
   readonly state: MobileCanvasDocumentState;
@@ -40,6 +50,7 @@ export interface HostMessageDispatchContext {
   readonly findController: MobileFindController;
   readonly activeTrigger: MobileCanvasTrigger | null;
   readonly localOutlineNodes: readonly OutlineNode[];
+  readonly latestMarkdown: string;
   readonly setLocalOutlineNodes: (nodes: readonly OutlineNode[]) => void;
   readonly setLatestMarkdown: (markdown: string) => void;
   readonly setLastDirtyEmitted: (dirty: boolean) => void;
@@ -49,6 +60,14 @@ export interface HostMessageDispatchContext {
   readonly setLiveMarkdown: React.Dispatch<React.SetStateAction<string>>;
   readonly setState: React.Dispatch<React.SetStateAction<MobileCanvasDocumentState>>;
   readonly flushImmediately: () => void;
+  readonly handleArticleSave: (markdown: string, expectedVersion: number) => boolean;
+  readonly handleOutlineBatchMutate: (
+    operations: readonly OutlineBatchOperation[],
+  ) => Promise<BatchOutlineNodesResult | void>;
+  readonly scheduleScrollAnchorRestore: (
+    targetMode: MobileCanvasMode,
+    anchor: MobileScrollAnchor,
+  ) => void;
   readonly resetTransientBridgeCursors: () => void;
   readonly clearActiveTrigger: () => void;
   readonly handleFocusRootChange: (nextRootId: OutlineNodeId | null) => void;
@@ -99,9 +118,16 @@ function handleInitMessage(
   if (hasUnsavedEdits) ctx.flushImmediately();
 
   const cleanBody = resolveMobileCanvasCleanBody(msg.documentKind, msg.markdown, msg.title);
+  const initSummaries =
+    msg.documentKind === "outline" &&
+    msg.outlineNodes !== undefined &&
+    msg.outlineNodes.length === 0 &&
+    msg.markdown.trim().length > 0
+      ? undefined
+      : msg.outlineNodes;
   const nextOutlineNodes =
     msg.documentKind === "outline"
-      ? toMobileCanvasOutlineNodes(asDocumentId(msg.documentId), msg.outlineNodes, msg.markdown)
+      ? toMobileCanvasOutlineNodes(asDocumentId(msg.documentId), initSummaries, msg.markdown)
       : [];
   void hydrateMobileCanvasMath(cleanBody);
 
@@ -142,13 +168,22 @@ function handleDocumentUpdateMessage(
 
   const nextKind = msg.documentKind ?? prev.documentKind;
   const cleanBody = resolveMobileCanvasCleanBody(nextKind, msg.markdown, msg.title);
+  const preserveSyntheticFallback =
+    !switchedDoc &&
+    nextKind === "outline" &&
+    msg.outlineNodes !== undefined &&
+    msg.outlineNodes.length === 0 &&
+    msg.markdown.trim().length > 0 &&
+    ctx.localOutlineNodes.some((node) => node.id.startsWith("nod_canvas_"));
   const nextOutlineNodes =
     nextKind === "outline"
-      ? toMobileCanvasOutlineNodes(
-          asDocumentId(msg.documentId),
-          msg.outlineNodes ?? (switchedDoc ? undefined : prev.outlineNodes),
-          msg.markdown,
-        )
+      ? preserveSyntheticFallback
+        ? ctx.localOutlineNodes
+        : toMobileCanvasOutlineNodes(
+            asDocumentId(msg.documentId),
+            msg.outlineNodes ?? (switchedDoc ? undefined : prev.outlineNodes),
+            msg.markdown,
+          )
       : [];
 
   void hydrateMobileCanvasMath(cleanBody);
@@ -175,7 +210,9 @@ function handleDocumentUpdateMessage(
     version: msg.version,
     bindings: msg.bindings ?? (switchedDoc ? [] : current.bindings),
     comments: msg.comments ?? (switchedDoc ? [] : current.comments),
-    outlineNodes: msg.outlineNodes ?? (switchedDoc ? undefined : current.outlineNodes),
+    outlineNodes: preserveSyntheticFallback
+      ? current.outlineNodes
+      : (msg.outlineNodes ?? (switchedDoc ? undefined : current.outlineNodes)),
     hasReceivedDocument: true,
   }));
 }
@@ -261,6 +298,76 @@ function handleInsertAtTriggerMessage(
   ctx.scheduleSelectionAndTriggerEmit();
 }
 
+function postRewriteApplied(
+  msg: Extract<MobileHostToCanvasMessage, { readonly kind: "apply_rewrite" }>,
+  payload:
+    | { readonly applied: true; readonly markdown?: string }
+    | { readonly applied: false; readonly error: string },
+): void {
+  postMobileCanvasMessage({
+    kind: "rewrite_applied",
+    documentId: msg.documentId,
+    ...(msg.requestId ? { requestId: msg.requestId } : {}),
+    ...payload,
+  });
+}
+
+async function handleApplyRewriteMessage(
+  msg: Extract<MobileHostToCanvasMessage, { readonly kind: "apply_rewrite" }>,
+  ctx: HostMessageDispatchContext,
+): Promise<void> {
+  if (!ctx.state.hasReceivedDocument || ctx.state.documentId !== msg.documentId) {
+    postRewriteApplied(msg, { applied: false, error: "DOCUMENT_MISMATCH" });
+    return;
+  }
+
+  if (ctx.state.documentKind === "outline") {
+    const result = applyRewriteToOutlineNodes({
+      documentId: asDocumentId(ctx.state.documentId),
+      nodes: ctx.localOutlineNodes,
+      originalText: msg.originalText,
+      rewrittenText: msg.rewrittenText,
+      prefixContext: msg.prefixContext,
+      suffixContext: msg.suffixContext,
+    });
+    if (!result.applied) {
+      postRewriteApplied(msg, { applied: false, error: result.error ?? "MATCH_NOT_FOUND" });
+      return;
+    }
+    const batchResult = await ctx.handleOutlineBatchMutate(result.operations);
+    if (!batchResult) {
+      postRewriteApplied(msg, { applied: false, error: "DELIVERY_FAILED" });
+      return;
+    }
+    postRewriteApplied(msg, { applied: true });
+    return;
+  }
+
+  const currentMarkdown =
+    (ctx.state.mode === "edit" ? ctx.articleHandle?.flushMarkdown() : undefined) ||
+    ctx.latestMarkdown ||
+    ctx.state.markdown;
+  const result = applyRewriteToMarkdown({
+    markdown: currentMarkdown,
+    originalText: msg.originalText,
+    rewrittenText: msg.rewrittenText,
+    prefixContext: msg.prefixContext,
+    suffixContext: msg.suffixContext,
+  });
+  if (!result.applied) {
+    postRewriteApplied(msg, { applied: false, error: result.error ?? "MATCH_NOT_FOUND" });
+    return;
+  }
+
+  const delivered = ctx.handleArticleSave(result.nextMarkdown, ctx.state.version);
+  if (!delivered) {
+    postRewriteApplied(msg, { applied: false, error: "DELIVERY_FAILED" });
+    return;
+  }
+  ctx.setState((prev) => ({ ...prev, markdown: result.nextMarkdown }));
+  postRewriteApplied(msg, { applied: true, markdown: result.nextMarkdown });
+}
+
 export function dispatchMobileHostMessage(
   msg: MobileHostToCanvasMessage,
   ctx: HostMessageDispatchContext,
@@ -278,15 +385,50 @@ export function dispatchMobileHostMessage(
     case "document_update":
       handleDocumentUpdateMessage(msg, ctx);
       return;
-    case "set_mode":
+    case "set_mode": {
+      const isModeTransition = ctx.state.mode !== msg.mode;
+      const shouldPreserveScroll = msg.preserveScroll !== false;
+      const capturedAnchor =
+        isModeTransition && shouldPreserveScroll
+          ? (msg.scrollAnchor ?? captureScrollAnchor(ctx.canvasRoot))
+          : null;
       if (ctx.state.mode === "edit" && msg.mode === "read") {
         ctx.flushImmediately();
       }
       if (msg.mode === "read") {
         ctx.setKeyboardInset(0);
       }
-      ctx.scrollTracker.reset(typeof window !== "undefined" ? window.scrollY : 0);
+      if (capturedAnchor) {
+        ctx.scheduleScrollAnchorRestore(msg.mode, capturedAnchor);
+        postMobileCanvasMessage({
+          kind: "scroll_anchor_updated",
+          documentId: ctx.state.documentId,
+          mode: msg.mode,
+          anchor: capturedAnchor,
+        });
+      } else {
+        ctx.scrollTracker.reset(typeof window !== "undefined" ? window.scrollY : 0);
+      }
       ctx.setState((prev) => (prev.mode === msg.mode ? prev : { ...prev, mode: msg.mode }));
+      return;
+    }
+    case "apply_rewrite":
+      void handleApplyRewriteMessage(msg, ctx);
+      return;
+    case "set_pdf_study_view":
+      if (typeof document !== "undefined" && document.documentElement?.dataset) {
+        document.documentElement.dataset.pdfStudyView = msg.activeView;
+        if (msg.page !== undefined) {
+          document.documentElement.dataset.pdfStudyPage = String(msg.page);
+        } else {
+          delete document.documentElement.dataset.pdfStudyPage;
+        }
+      }
+      postMobileCanvasMessage({
+        kind: "pdf_study_toggled",
+        activeView: msg.activeView,
+        ...(msg.page !== undefined ? { page: msg.page } : {}),
+      });
       return;
     case "set_keyboard_inset": {
       if (!ctx.state.hasReceivedDocument || ctx.state.mode !== "edit") {

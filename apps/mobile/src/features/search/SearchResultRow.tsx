@@ -19,6 +19,7 @@ export interface SearchResultRowProps {
   readonly kindLabel: string;
   readonly locale: string;
   readonly hapticsEnabled: boolean;
+  readonly inset?: "none" | "screen" | undefined;
   readonly testID?: string | undefined;
   readonly onOpen?: (() => void) | undefined;
 }
@@ -29,6 +30,7 @@ export function SearchResultRow({
   kindLabel,
   locale,
   hapticsEnabled,
+  inset = "screen",
   testID,
   onOpen,
 }: SearchResultRowProps): React.ReactElement {
@@ -66,6 +68,7 @@ export function SearchResultRow({
     <MobileRow
       testID={testID ?? `search-result-${item.id}`}
       density="card"
+      inset={inset}
       surface="canvas"
       title={displayTitle}
       subtitle={

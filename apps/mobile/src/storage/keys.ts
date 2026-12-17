@@ -14,8 +14,8 @@ export const MOBILE_KV_KEYS = {
   sessionGenerationFence: "inkade:mobile:session-generation-fence",
   surface: "inkade:mobile:surface",
   accent: "inkade:mobile:accent",
-  uiSkin: "inkade:mobile:ui-skin",
   paper: "inkade:mobile:paper",
+  readerToolbarPinned: "inkade:mobile:reader-toolbar-pinned",
   readerFont: "inkade:mobile:reader-font",
   readerFontSize: "inkade:mobile:reader-font-size",
   typeset: "inkade:mobile:typeset",
@@ -39,7 +39,6 @@ export const MOBILE_KV_PREFIXES = {
 export const MOBILE_THEME_PREF_KV_KEYS = [
   MOBILE_KV_KEYS.surface,
   MOBILE_KV_KEYS.accent,
-  MOBILE_KV_KEYS.uiSkin,
   MOBILE_KV_KEYS.paper,
   MOBILE_KV_KEYS.readerFont,
   MOBILE_KV_KEYS.readerFontSize,

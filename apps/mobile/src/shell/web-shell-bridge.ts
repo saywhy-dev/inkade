@@ -2,6 +2,8 @@ import { normalizeBaseUrl, sanitizeRelativeWebPath } from "@inkade/core";
 import { WEB_SHELL_STORAGE_KEYS } from "../storage/keys.ts";
 export {
   buildMobileDocumentRoutePath,
+  buildMobileProjectRoutePath,
+  buildMobileSpaceRoutePath,
   mapDeepLinkToShellAction,
   type DeepLinkShellAction,
 } from "./deep-link-mapper.ts";

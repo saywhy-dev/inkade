@@ -10,6 +10,7 @@ import {
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import { resolveMobileTouchTarget } from "./native-primitive-helpers.ts";
 
 export interface MobileTaskCheckboxProps {
   readonly checked: boolean;
@@ -84,9 +85,8 @@ export function MobileTaskCheckbox({
     Animated.parallel(animations).start();
   }, [boxScale, checkScale, checked, theme.effectiveReducedMotion]);
 
-  const resolvedHitSize =
-    hitAreaSize ?? Math.max(44, Math.min(48, theme.spacing.touchTarget));
-  const boxRadius = theme.radii.pill === 0 ? 0 : 6;
+  const resolvedHitSize = hitAreaSize ?? resolveMobileTouchTarget(theme);
+  const boxRadius = 6;
   const uncheckedBorder = overdue ? theme.colors.todayFlag : theme.colors.checkboxBorder;
   const boxBorderColor = checked ? theme.colors.actionTint : uncheckedBorder;
   const boxBg = checked ? theme.colors.actionTint : "transparent";

@@ -12,6 +12,7 @@ import {
   mergeSearchResults,
   offlineSearchHitToUnifiedInput,
   parseSearchQueryParam,
+  resolveSearchResultRoute,
   toMobileSearchResultItem,
 } from "./search-helpers.ts";
 
@@ -174,5 +175,8 @@ describe("Search deep-link query param & duplicate-title snippet stripping", () 
 
     expect(fused[0]?.entityType).toBe("task");
     expect(fused[1]?.entityType).toBe("project");
+
+    expect(resolveSearchResultRoute(fused[0]!)).toBe("/(tabs)/tasks?taskId=tsk_42");
+    expect(resolveSearchResultRoute(fused[1]!)).toBe("/project/prj_v2");
   });
 });

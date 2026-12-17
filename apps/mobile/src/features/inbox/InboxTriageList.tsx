@@ -1,4 +1,11 @@
-import type { DocumentKind, DocumentSummary, Space, SpaceId } from "@inkade/core";
+import type {
+  AdeThreadBinding,
+  AuditBatchId,
+  DocumentKind,
+  DocumentSummary,
+  Space,
+  SpaceId,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { LegendList } from "@legendapp/list/react-native";
 import { InboxIcon } from "@solar-icons/react-native/linear/inbox";
@@ -8,14 +15,18 @@ import { StyleSheet, View } from "react-native";
 import { MobileButton, MobileEmptyState } from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { buildThemeListExtraData } from "../../theme/tokens.ts";
-import type { MobileInboxItem } from "./inbox-helpers.ts";
+import type {
+  MobileInboxCommentReplyEntry,
+  MobileInboxConflictEntry,
+  MobileInboxEntry,
+} from "./inbox-helpers.ts";
 import { InboxTriageRow } from "./InboxTriageRow.tsx";
 
 export interface InboxTriageListProps {
   readonly isPending: boolean;
   readonly isError: boolean;
   readonly totalItemsCount: number;
-  readonly visibleItems: readonly MobileInboxItem[];
+  readonly visibleItems: readonly MobileInboxEntry[];
   readonly spaceById: ReadonlyMap<SpaceId, Space>;
   readonly readingProgressMap: Readonly<Record<string, number>>;
   readonly hapticsEnabled: boolean;
@@ -29,6 +40,20 @@ export interface InboxTriageListProps {
   readonly onArchive: (doc: DocumentSummary) => void;
   readonly onMove: (doc: DocumentSummary) => void;
   readonly onTrash: (doc: DocumentSummary) => void;
+  readonly onSnooze?: ((doc: DocumentSummary) => void) | undefined;
+  readonly onUnsnooze?: ((doc: DocumentSummary) => void) | undefined;
+  readonly onApproveBinding?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onRejectBinding?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onUndoBindingApproval?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onRetryBinding?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onArchiveBinding?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onOpenThread?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onOpenConflict?: ((entry: MobileInboxConflictEntry) => void) | undefined;
+  readonly onOpenDigest?: ((doc: DocumentSummary) => void) | undefined;
+  readonly onUndoDigestBatch?: ((batchId: AuditBatchId) => void) | undefined;
+  readonly onOpenCommentReply?:
+    | ((entry: MobileInboxCommentReplyEntry) => void)
+    | undefined;
   readonly onShowAll?: (() => void) | undefined;
   readonly onStartCapture?: (() => void) | undefined;
 }
@@ -51,6 +76,18 @@ export function InboxTriageList({
   onArchive,
   onMove,
   onTrash,
+  onSnooze,
+  onUnsnooze,
+  onApproveBinding,
+  onRejectBinding,
+  onUndoBindingApproval,
+  onRetryBinding,
+  onArchiveBinding,
+  onOpenThread,
+  onOpenConflict,
+  onOpenDigest,
+  onUndoDigestBatch,
+  onOpenCommentReply,
   onShowAll,
   onStartCapture,
 }: InboxTriageListProps): React.ReactElement {
@@ -78,28 +115,55 @@ export function InboxTriageList({
   );
 
   const renderInboxRow = useCallback(
-    ({ item }: { readonly item: MobileInboxItem }) => (
-      <InboxTriageRow
-        item={item}
-        space={spaceById.get(item.doc.spaceId)}
-        kindLabel={kindLabels[item.doc.kind]}
-        locale={i18n.language}
-        hapticsEnabled={hapticsEnabled}
-        readingProgress={readingProgressMap[item.doc.id]}
-        onOpenClip={onOpenClip}
-        onArchive={onArchive}
-        onMove={onMove}
-        onTrash={onTrash}
-      />
-    ),
+    ({ item }: { readonly item: MobileInboxEntry }) => {
+      const doc = item.kind === "clip" || item.kind === "digest" ? item.doc : null;
+      return (
+        <InboxTriageRow
+          entry={item}
+          space={doc ? spaceById.get(doc.spaceId) : undefined}
+          kindLabel={doc ? kindLabels[doc.kind] : ""}
+          locale={i18n.language}
+          hapticsEnabled={hapticsEnabled}
+          readingProgress={doc ? readingProgressMap[doc.id] : undefined}
+          onOpenClip={onOpenClip}
+          onArchive={onArchive}
+          onMove={onMove}
+          onTrash={onTrash}
+          onSnooze={onSnooze}
+          onUnsnooze={onUnsnooze}
+          onApproveBinding={onApproveBinding}
+          onRejectBinding={onRejectBinding}
+          onUndoBindingApproval={onUndoBindingApproval}
+          onRetryBinding={onRetryBinding}
+          onArchiveBinding={onArchiveBinding}
+          onOpenThread={onOpenThread}
+          onOpenConflict={onOpenConflict}
+          onOpenDigest={onOpenDigest}
+          onUndoDigestBatch={onUndoDigestBatch}
+          onOpenCommentReply={onOpenCommentReply}
+        />
+      );
+    },
     [
       hapticsEnabled,
       i18n.language,
       kindLabels,
+      onApproveBinding,
       onArchive,
+      onArchiveBinding,
       onMove,
       onOpenClip,
+      onOpenCommentReply,
+      onOpenConflict,
+      onOpenDigest,
+      onOpenThread,
+      onRejectBinding,
+      onRetryBinding,
+      onSnooze,
       onTrash,
+      onUndoBindingApproval,
+      onUndoDigestBatch,
+      onUnsnooze,
       readingProgressMap,
       spaceById,
     ],
@@ -116,8 +180,8 @@ export function InboxTriageList({
     <LegendList
       data={visibleItems}
       extraData={listExtraData}
-      keyExtractor={(item) => item.doc.id}
-      estimatedItemSize={90}
+      keyExtractor={(item) => item.id}
+      estimatedItemSize={96}
       recycleItems
       refreshing={refreshing}
       onRefresh={onRefresh}

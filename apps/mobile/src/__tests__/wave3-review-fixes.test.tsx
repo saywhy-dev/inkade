@@ -19,7 +19,7 @@ import {
 } from "../test-utils/rn-screen-harness.tsx";
 
 let TaskDetailSheet: typeof import("../features/tasks/TaskDetailSheet.tsx").TaskDetailSheet;
-let ConflictResolutionSheet: typeof import("../features/settings/ConflictResolutionSheet.tsx").ConflictResolutionSheet;
+let ConflictResolutionContent: typeof import("../features/settings/ConflictResolutionContent.tsx").ConflictResolutionContent;
 let DocumentSheetsHost: typeof import("../editor/DocumentSheetsHost.tsx").DocumentSheetsHost;
 let DocumentRevisionDiffView: typeof import("../editor/DocumentRevisionDiffView.tsx").DocumentRevisionDiffView;
 let NativeTasksList: typeof import("../features/tasks/NativeTasksList.tsx").NativeTasksList;
@@ -35,8 +35,8 @@ let activeScreen: RenderedMobileScreen | null = null;
 beforeAll(async () => {
   await ensureRnModuleMocks();
   ({ TaskDetailSheet } = await import("../features/tasks/TaskDetailSheet.tsx"));
-  ({ ConflictResolutionSheet } = await import(
-    "../features/settings/ConflictResolutionSheet.tsx"
+  ({ ConflictResolutionContent } = await import(
+    "../features/settings/ConflictResolutionContent.tsx"
   ));
   ({ DocumentSheetsHost } = await import("../editor/DocumentSheetsHost.tsx"));
   ({ DocumentRevisionDiffView } = await import("../editor/DocumentRevisionDiffView.tsx"));
@@ -301,7 +301,7 @@ describe("Wave 3 review fixes regression coverage (Core/Mobile)", () => {
         (globalThis as { clearTimeout: typeof clearTimeout }).clearTimeout = origClear;
       }
 
-      // 2) ConflictResolutionSheet serial transition + failure retention.
+      // 2) ConflictResolutionContent ConfirmActionSheet transition + failure retention.
       const { useOptionalSyncEngine } = await import("@inkade/sdk/react");
       const conflictRecord: OutboxMutationRecord = {
         mutationId: "mut_conflict_serial",
@@ -341,7 +341,7 @@ describe("Wave 3 review fixes regression coverage (Core/Mobile)", () => {
       function ConflictHarness(): React.ReactElement {
         const syncCtx = useOptionalSyncEngine();
         conflictEngineRef.current = syncCtx?.engine ?? null;
-        return <ConflictResolutionSheet visible onClose={() => undefined} />;
+        return <ConflictResolutionContent />;
       }
 
       const conflictScreen = await renderMobileScreen(<ConflictHarness />, {
@@ -423,6 +423,7 @@ describe("Wave 3 review fixes regression coverage (Core/Mobile)", () => {
       // 4) InboxTabScreen Clip -> Move Space serializes with single active modal, and unmounting MobileBottomSheet mid-close clears fallback timer.
       const inboxScreen = await renderMobileScreen(<InboxTabScreen />);
       activeScreen = inboxScreen;
+      await inboxScreen.press(inboxScreen.getByTestId("inbox-seg-clips"));
       const clipRow = await inboxScreen.waitFor(() =>
         inboxScreen.queryByTestId("inbox-row-doc_clip_1"),
       );

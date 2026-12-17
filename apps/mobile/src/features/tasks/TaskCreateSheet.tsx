@@ -13,12 +13,16 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
   type StyleProp,
   type TextStyle,
 } from "react-native";
-import { MobileBottomSheet, MobileButton, MobileChip } from "../../components/native/index.ts";
+import {
+  MobileBottomSheet,
+  MobileButton,
+  MobileChip,
+  MobileInput,
+} from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { TaskQuickSyntaxStrip } from "./TaskQuickSyntaxStrip.tsx";
 import { computeTomorrowIsoDate, resolveTaskPriorityLabelKey } from "./task-helpers.ts";
@@ -173,18 +177,12 @@ function TaskCreateScheduleAndPriorityFields({
 function TaskCreateTextInputs({
   title,
   description,
-  placeholderColor,
-  cursorColor,
-  inputStyle,
   titleAccessory,
   onChangeTitle,
   onChangeDescription,
 }: {
   readonly title: string;
   readonly description: string;
-  readonly placeholderColor: string;
-  readonly cursorColor: string;
-  readonly inputStyle: StyleProp<TextStyle>;
   readonly titleAccessory?: React.ReactNode;
   readonly onChangeTitle: (value: string) => void;
   readonly onChangeDescription: (value: string) => void;
@@ -192,28 +190,22 @@ function TaskCreateTextInputs({
   const { t } = useInkadeTranslation();
   return (
     <>
-      <TextInput
+      <MobileInput
         testID="task-create-title-input"
         value={title}
         onChangeText={onChangeTitle}
         placeholder={t("mobile.tasks.titlePlaceholder")}
-        placeholderTextColor={placeholderColor}
-        cursorColor={cursorColor}
         returnKeyType="next"
-        style={inputStyle}
       />
 
       {titleAccessory}
 
-      <TextInput
+      <MobileInput
         testID="task-create-description-input"
         value={description}
         onChangeText={onChangeDescription}
         placeholder={t("mobile.tasks.descriptionPlaceholder")}
-        placeholderTextColor={placeholderColor}
-        cursorColor={cursorColor}
         multiline
-        style={[inputStyle, styles.notesInput]}
       />
     </>
   );
@@ -339,15 +331,6 @@ export function TaskCreateSheet({
     }
   };
 
-  const inputStyle = [
-    styles.input,
-    {
-      color: theme.colors.foreground,
-      backgroundColor: theme.colors.subtleSurface,
-      borderColor: theme.colors.surfaceRim,
-      borderRadius: theme.radii.control,
-    },
-  ];
   const sectionLabelStyle = [styles.label, { color: theme.colors.mutedForeground }];
 
   // Empty composer advertises the syntax; parsed tokens replace it with dismissible chips.
@@ -385,9 +368,6 @@ export function TaskCreateSheet({
         <TaskCreateTextInputs
           title={title}
           description={description}
-          placeholderColor={theme.colors.mutedForeground}
-          cursorColor={theme.colors.actionTint}
-          inputStyle={inputStyle}
           titleAccessory={titleAccessory}
           onChangeTitle={setTitle}
           onChangeDescription={setDescription}
@@ -429,15 +409,6 @@ export function TaskCreateSheet({
 
 const styles = StyleSheet.create({
   form: { gap: 14, paddingBottom: 20 },
-  input: {
-    minHeight: 46,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 15.5,
-    lineHeight: 20,
-  },
-  notesInput: { minHeight: 78, textAlignVertical: "top" },
   section: { gap: 6 },
   label: { fontSize: 13, lineHeight: 17, fontWeight: "600" },
   syntaxHint: { fontSize: 12, lineHeight: 16, paddingHorizontal: 2 },

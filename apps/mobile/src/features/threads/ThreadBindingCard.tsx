@@ -13,7 +13,7 @@ import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
   MobileBadge,
-  MobileRow,
+  MobileCard,
   NativeInlineMarkdown,
 } from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -46,7 +46,9 @@ function renderStatusGlyph(
     return <CheckCircleIcon size={16} color={theme.colors.statusIconForeground} />;
   }
   if (badgeKind === "failed") return <CloseCircleIcon size={16} color={theme.colors.destructive} />;
-  if (badgeKind === "canceled") return <CloseCircleIcon size={16} color={theme.colors.recessedForeground} />;
+  if (badgeKind === "canceled") {
+    return <CloseCircleIcon size={16} color={theme.colors.recessedForeground} />;
+  }
   if (badgeKind === "expired") return <ClockCircleIcon size={15} color={theme.colors.warning} />;
   return null;
 }
@@ -177,7 +179,7 @@ function resolveThreadPreviewSummary(
 }
 
 /**
- * Style 1 borderless, edge-to-edge Thread row on pure `canvas` separated by inset `hairline`.
+ * Editorial Thread card on pure `canvas`, wrapped in the canonical `MobileCard` primitive.
  */
 export function ThreadBindingCard({
   item,
@@ -210,21 +212,22 @@ export function ThreadBindingCard({
     pendingApproval || badgeKind === "waiting_approval" || badgeKind === "running";
 
   return (
-    <MobileRow
+    <MobileCard
       testID={`thread-card-${item.id}`}
-      density="card"
       surface="canvas"
-      alignLeadingToTop
+      padding={12}
       accessibilityLabel={item.title}
       onPress={() => onSelect(item)}
-      leading={
+      style={{ marginHorizontal: theme.spacing.screenX, marginBottom: 8 }}
+    >
+      <View style={styles.cardRow}>
         <View
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
           style={[
             styles.agentBadge,
             {
-              borderRadius: theme.radii.pill === 0 ? 0 : 6,
+              borderRadius: 6,
               backgroundColor: theme.colors.subtleSurface,
               borderColor: theme.colors.surfaceRim,
             },
@@ -235,19 +238,15 @@ export function ThreadBindingCard({
             color={isAttentionHost ? theme.colors.actionTint : theme.colors.statusIconForeground}
           />
         </View>
-      }
-      title={
-        <ThreadCardHeaderRow
-          item={item}
-          badgeKind={badgeKind}
-          showUnreadDot={showUnreadDot}
-          syncedAgo={syncedAgo}
-          titleColor={titleColor}
-          titleWeight={titleHierarchy.fontWeight}
-        />
-      }
-      subtitle={
-        <View style={styles.bodyCol}>
+        <View style={styles.contentCol}>
+          <ThreadCardHeaderRow
+            item={item}
+            badgeKind={badgeKind}
+            showUnreadDot={showUnreadDot}
+            syncedAgo={syncedAgo}
+            titleColor={titleColor}
+            titleWeight={titleHierarchy.fontWeight}
+          />
           {metadataLine.length > 0 ? (
             <Text
               numberOfLines={1}
@@ -273,12 +272,14 @@ export function ThreadBindingCard({
             />
           ) : null}
         </View>
-      }
-    />
+      </View>
+    </MobileCard>
   );
 }
 
 const styles = StyleSheet.create({
+  cardRow: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+  contentCol: { flex: 1, minWidth: 0, gap: 4 },
   agentBadge: {
     width: 20,
     height: 20,
@@ -288,7 +289,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     flexShrink: 0,
   },
-  bodyCol: { gap: 4 },
   unreadDot: { width: 6.5, height: 6.5, borderRadius: 3.25, flexShrink: 0 },
   headerRow: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 10 },
   rowTitle: { flex: 1, letterSpacing: -0.1 },

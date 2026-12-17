@@ -7,7 +7,6 @@ import {
   MOBILE_READER_FONTS,
   MOBILE_SURFACE_THEMES,
   MOBILE_TYPESET_PRESETS,
-  MOBILE_UI_SKIN_IDS,
   type UserPreferencesRecord,
 } from "@inkade/core";
 import type { ThemePrefKey, ThemePrefsState } from "./theme-prefs.ts";
@@ -94,14 +93,6 @@ export function computeRemoteThemePrefPatch(
     appearance.accentPreset !== currentPrefs.accent
   ) {
     patch.accent = appearance.accentPreset;
-  }
-
-  if (
-    isEnumValue(MOBILE_UI_SKIN_IDS, appearance.uiSkinId) &&
-    !skipLocalOverride("uiSkinId") &&
-    appearance.uiSkinId !== currentPrefs.uiSkinId
-  ) {
-    patch.uiSkinId = appearance.uiSkinId;
   }
 
   if (

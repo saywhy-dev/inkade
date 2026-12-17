@@ -888,4 +888,151 @@ export function ParamEscape(colors: any) {
     );
     expect(realPaletteViolations).toHaveLength(4);
   });
+
+  it("enforces no-raw-mobile-primitives in apps/mobile/src/features and app while exempting tests, type imports, and native primitives", async () => {
+    const featureViolations = await lintSnippet(
+      "inkade-arch/no-raw-mobile-primitives",
+      `import { TextInput, Switch, Alert, View } from "react-native";
+export function Bad() { return <View />; }\n`,
+      "apps/mobile/src/features/daily/BadForm.tsx",
+    );
+    expect(featureViolations).toHaveLength(3);
+    expect(featureViolations[0]).toContain("MobileInput");
+    expect(featureViolations[1]).toContain("MobileSwitch");
+    expect(featureViolations[2]).toContain("ConfirmActionSheet");
+
+    const appAndNamespaceViolations = await lintSnippet(
+      "inkade-arch/no-raw-mobile-primitives",
+      `import * as RN from "react-native";
+const { Switch } = require("react-native");
+export function BadRoute() {
+  RN.Alert.alert("warn");
+  return <RN.TextInput />;
+}\n`,
+      "apps/mobile/app/BadRoute.tsx",
+    );
+    expect(appAndNamespaceViolations).toHaveLength(3);
+
+    const allowedTypeAndNative = await lintSnippet(
+      "inkade-arch/no-raw-mobile-primitives",
+      `import type { TextInput } from "react-native";
+import { View } from "react-native";
+import { MobileInput, MobileSwitch } from "../../components/native/index.ts";
+export function Good({ inputRef }: { inputRef: React.RefObject<TextInput | null> }) {
+  return <View><MobileInput ref={inputRef} value="" onChangeText={() => undefined} /><MobileSwitch value onValueChange={() => undefined} /></View>;
+}\n`,
+      "apps/mobile/src/features/daily/GoodForm.tsx",
+    );
+    expect(allowedTypeAndNative).toEqual([]);
+
+    const allowedInPrimitiveLayer = await lintSnippet(
+      "inkade-arch/no-raw-mobile-primitives",
+      `import { Switch } from "react-native";
+export function MobileSwitch(props: any) { return <Switch {...props} />; }\n`,
+      "apps/mobile/src/components/native/MobileSwitch.tsx",
+    );
+    expect(allowedInPrimitiveLayer).toEqual([]);
+
+    const exemptTest = await lintSnippet(
+      "inkade-arch/no-raw-mobile-primitives",
+      `import { TextInput, Switch, Alert } from "react-native";
+export const refs = [TextInput, Switch, Alert];\n`,
+      "apps/mobile/src/features/daily/Form.test.tsx",
+    );
+    expect(exemptTest).toEqual([]);
+  });
+
+  it("enforces no-mobile-negative-row-margin on and around MobileRow while allowing positive/zero margins and non-row containers", async () => {
+    const violations = await lintSnippet(
+      "inkade-arch/no-mobile-negative-row-margin",
+      `import { StyleSheet, View } from "react-native";
+const styles = StyleSheet.create({
+  negWrap: { marginHorizontal: -18 },
+  negRow: { marginHorizontal: -16 },
+});
+export function Bad({ theme }: any) {
+  return (
+    <>
+      <MobileRow style={{ marginHorizontal: -16 }} title="Direct" />
+      <View style={[{ marginHorizontal: -theme.spacing.screenX }]}><MobileRow title="Anc" /></View>
+      <View style={styles.negWrap}><MobileRow style={styles.negRow} title="Sheet" /></View>
+    </>
+  );
+}\n`,
+      "apps/mobile/src/features/tasks/BadRowMargins.tsx",
+    );
+    expect(violations).toHaveLength(4);
+    expect(violations.every((v) => v.includes("inset="))).toBe(true);
+
+    const validUsages = await lintSnippet(
+      "inkade-arch/no-mobile-negative-row-margin",
+      `import { StyleSheet, Text, View } from "react-native";
+const styles = StyleSheet.create({
+  posWrap: { marginHorizontal: 18 },
+  unrelatedNeg: { marginHorizontal: -8 },
+});
+export function Good({ theme }: any) {
+  return (
+    <>
+      <View style={styles.posWrap}><MobileRow inset="none" style={{ marginHorizontal: 0 }} title="Safe" /></View>
+      <View style={{ marginHorizontal: theme.spacing.screenX }}><MobileRow inset="screen" title="Inset" /></View>
+      <View style={styles.unrelatedNeg}><Text>Chart bleed</Text></View>
+    </>
+  );
+}\n`,
+      "apps/mobile/src/features/tasks/GoodRowMargins.tsx",
+    );
+    expect(validUsages).toEqual([]);
+
+    const exemptTest = await lintSnippet(
+      "inkade-arch/no-mobile-negative-row-margin",
+      `export function RowTest() { return <MobileRow style={{ marginHorizontal: -16 }} title="Test" />; }\n`,
+      "apps/mobile/src/features/tasks/RowMargins.test.tsx",
+    );
+    expect(exemptTest).toEqual([]);
+  });
+
+  it("enforces no-mobile-hardcoded-hex in features/app while exempting src/theme, tests, and non-color tags", async () => {
+    const featureViolations = await lintSnippet(
+      "inkade-arch/no-mobile-hardcoded-hex",
+      `const PILL_BG = "#181A20";
+export function BadPill() {
+  return <View style={{ backgroundColor: PILL_BG, borderColor: "#fff", color: "#abc" }} />;
+}\n`,
+      "apps/mobile/src/features/daily/BadPill.tsx",
+    );
+    expect(featureViolations).toHaveLength(3);
+    expect(featureViolations[0]).toContain("useMobileTheme");
+
+    const appTemplateViolation = await lintSnippet(
+      "inkade-arch/no-mobile-hardcoded-hex",
+      `export function BadRoute() { return <View style={{ backgroundColor: \`#0F172A\` }} />; }\n`,
+      "apps/mobile/app/BadScreen.tsx",
+    );
+    expect(appTemplateViolation).toHaveLength(1);
+
+    const allowedThemeTokensAndTags = await lintSnippet(
+      "inkade-arch/no-mobile-hardcoded-hex",
+      `export function Good({ theme }: any) {
+  const tag = "#cafe";
+  return <View data-tag={tag} style={{ backgroundColor: theme.colors.trough, borderColor: theme.colors.surfaceRim }} />;
+}\n`,
+      "apps/mobile/src/features/daily/GoodPill.tsx",
+    );
+    expect(allowedThemeTokensAndTags).toEqual([]);
+
+    const exemptThemeDir = await lintSnippet(
+      "inkade-arch/no-mobile-hardcoded-hex",
+      `export const PALETTE = { canvas: "#FFFFFF", dark: "#141518" };\n`,
+      "apps/mobile/src/theme/token-palettes.ts",
+    );
+    expect(exemptThemeDir).toEqual([]);
+
+    const exemptTest = await lintSnippet(
+      "inkade-arch/no-mobile-hardcoded-hex",
+      `export const expected = "#181A20";\n`,
+      "apps/mobile/app/__tests__/ThemeCheck.test.tsx",
+    );
+    expect(exemptTest).toEqual([]);
+  });
 });

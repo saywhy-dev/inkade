@@ -13,11 +13,14 @@ import { enUS, zhCN } from "@inkade/i18n";
 import {
   buildThreadDiffViewModel,
   buildThreadRowMetadataLine,
+  canArchiveThreadBinding,
+  canRetryThreadBinding,
   buildUnifiedDiffLines,
   buildUnifiedDiffLinesFromTokens,
   filterAndSortThreadBindings,
   findThreadBindingByDeepLink,
   hasPendingActionableApproval,
+  isThreadSteerable,
   matchesThreadFilter,
   resolveThreadScopePosture,
   resolveThreadScopeSummary,
@@ -327,6 +330,23 @@ describe("threads-helpers line-level diff and duplicate fence stripping", () => 
       expect(zhCN.mobile.threads[key].trim().length).toBeGreaterThan(0);
       expect(enUS.mobile.threads[key].trim().length).toBeGreaterThan(0);
     }
+  });
+
+  test("keeps steering, retry, and archive affordances limited to actionable thread states", () => {
+    expect(isThreadSteerable("queued")).toBe(true);
+    expect(isThreadSteerable("running")).toBe(true);
+    expect(isThreadSteerable("waiting_input")).toBe(true);
+    expect(isThreadSteerable("completed")).toBe(false);
+    expect(isThreadSteerable("failed")).toBe(false);
+    expect(isThreadSteerable("archived")).toBe(false);
+
+    expect(canRetryThreadBinding(makeBinding("thr_retry_failed", "failed"))).toBe(true);
+    expect(canRetryThreadBinding(makeBinding("thr_retry_running", "running"))).toBe(false);
+    expect(canRetryThreadBinding(makeBinding("thr_retry_archived", "archived"))).toBe(false);
+
+    expect(canArchiveThreadBinding(makeBinding("thr_archive_failed", "failed"))).toBe(true);
+    expect(canArchiveThreadBinding(makeBinding("thr_archive_running", "running"))).toBe(true);
+    expect(canArchiveThreadBinding(makeBinding("thr_archive_done", "archived"))).toBe(false);
   });
 
   test("buildThreadRowMetadataLine formats quiet borderless Line 2 metadata cleanly per thread state", () => {

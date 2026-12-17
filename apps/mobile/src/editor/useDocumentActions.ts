@@ -1,6 +1,7 @@
 import {
   asDocumentId,
   isSafeExternalUrl,
+  todayLocalDateString,
   type CommentColor,
   type DocumentRecord,
   type DocumentSummary,
@@ -14,25 +15,36 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import {
+  useCreateShareLinkMutation,
+  useLocalFirstDailyAppend,
   useLocalFirstEntityCommentMutations,
   useLocalFirstPatchDocumentMeta,
   useLocalFirstTaskMutations,
   useLocalFirstTrashRestoreDocument,
+  useOptionalInkadeSdkContext,
 } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
+import type React from "react";
 import { useCallback, useEffect, useRef } from "react";
+import * as ReactNative from "react-native";
 import { Linking } from "react-native";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useAppStore } from "../store/app-store.ts";
+import type { EditorCanvasWebViewHandle } from "./EditorCanvasWebView.tsx";
 import { findMobileWorkspaceDocByTarget } from "./editor-canvas-mappers.ts";
 import { formatMobileWikilinkTarget } from "./document-wikilink-target.ts";
+import { useDocumentAiRewriteCoordinator } from "./useDocumentAiRewriteCoordinator.ts";
 
 export interface UseDocumentActionsParams {
   readonly document: DocumentRecord | undefined;
   readonly displayTitle: string;
   readonly workspaceDocs: readonly DocumentSummary[];
+  readonly canvasRef?: React.RefObject<EditorCanvasWebViewHandle | null> | undefined;
+  readonly onOpenAiAde?:
+    | ((initialTab: "rewrite" | "ask" | "ade", selection: DocumentSelectionAnchor) => void)
+    | undefined;
   readonly onNavigateBack: () => void;
 }
 
@@ -189,7 +201,7 @@ function useDocumentMetaAndTrashActions({
 
 function useDocumentSelectionAndCommentActions(
   document: DocumentRecord | undefined,
-  displayTitle: string,
+  onOpenAiAde?: UseDocumentActionsParams["onOpenAiAde"],
 ) {
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
@@ -202,6 +214,8 @@ function useDocumentSelectionAndCommentActions(
       readonly documentId: string;
       readonly quote: string;
       readonly intent?: MobileSelectionIntent | undefined;
+      readonly prefixContext?: string | undefined;
+      readonly suffixContext?: string | undefined;
     }): void => {
       const cleanQuote = payload.quote.trim();
       if (!cleanQuote) return;
@@ -238,19 +252,14 @@ function useDocumentSelectionAndCommentActions(
       }
 
       void triggerSelectionHaptic(hapticsEnabled);
-      const backlink = document
-        ? formatMobileWikilinkTarget(document, t("common.untitled"))
-        : displayTitle;
-      router.push({
-        pathname: "/capture",
-        params: {
-          target: "inbox",
-          title: displayTitle,
-          text: `> ${cleanQuote}\n\n${backlink}`,
-        },
+      onOpenAiAde?.(payload.intent === "ask_agent" ? "ade" : "rewrite", {
+        documentId: payload.documentId,
+        quote: cleanQuote,
+        ...(payload.prefixContext ? { prefixContext: payload.prefixContext } : {}),
+        ...(payload.suffixContext ? { suffixContext: payload.suffixContext } : {}),
       });
     },
-    [commentMutations.create, displayTitle, document, hapticsEnabled, queryClient, showToast, t],
+    [commentMutations.create, document, hapticsEnabled, onOpenAiAde, queryClient, showToast, t],
   );
 
   const handleToggleResolveComment = useCallback(
@@ -412,14 +421,102 @@ function useDocumentSelectionQuickActions(
   return { handleSaveSelectionNote, handleCopySelectionQuote, handleCreateTaskFromSelection };
 }
 
-/**
- * Manages wikilink navigation, external/ADE links, clipboard copy, selection highlight/capture
- * dispatch, space/pin/trash mutations, and embedded library view jumps.
- */
+function useDocumentShareExportAndDailyActions(
+  document: DocumentRecord | undefined,
+  displayTitle: string,
+) {
+  const { t } = useInkadeTranslation();
+  const sdkCtx = useOptionalInkadeSdkContext();
+  const connectionBaseUrl = useAppStore((s) =>
+    s.connection.status === "connected" || s.connection.status === "connecting"
+      ? s.connection.baseUrl
+      : "",
+  );
+  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+  const showToast = useAppStore((s) => s.showToast);
+  const dailyAppend = useLocalFirstDailyAppend();
+  const createShareLinkMutation = useCreateShareLinkMutation();
+
+  const handleExcerptToDaily = useCallback(async (): Promise<void> => {
+    if (!document) return;
+    const excerptSource = (document.excerpt || document.contentMarkdown)
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 280);
+    const backlink = formatMobileWikilinkTarget(document, t("common.untitled"));
+    const contentMarkdown = excerptSource ? `> ${excerptSource}\n\n— ${backlink}` : backlink;
+    try {
+      await dailyAppend.mutateAsync({
+        date: todayLocalDateString(),
+        input: { contentMarkdown },
+      });
+      void triggerOutcomeHaptic(hapticsEnabled, "success");
+      showToast({ message: t("mobile.doc.selectionNoteSavedToast"), tone: "success" });
+    } catch {
+      void triggerOutcomeHaptic(hapticsEnabled, "error");
+      showToast({ message: t("document.actionFailed"), tone: "error" });
+    }
+  }, [dailyAppend, document, hapticsEnabled, showToast, t]);
+
+  const handleCreateShareLink = useCallback(async (): Promise<void> => {
+    if (!document) return;
+    try {
+      const link = await createShareLinkMutation.mutateAsync({ documentId: document.id });
+      const base = connectionBaseUrl.trim().replace(/\/+$/, "");
+      const encodedToken = encodeURIComponent(link.token);
+      const shareUrl = base ? `${base}/share/${encodedToken}` : `/share/${encodedToken}`;
+      await Clipboard.setStringAsync(shareUrl).catch(() => undefined);
+      void triggerOutcomeHaptic(hapticsEnabled, "success");
+      showToast({ message: t("mobile.doc.shareLinkCreated"), tone: "success" });
+    } catch {
+      void triggerOutcomeHaptic(hapticsEnabled, "error");
+      showToast({ message: t("mobile.doc.shareLinkFailed"), tone: "error" });
+    }
+  }, [connectionBaseUrl, createShareLinkMutation, document, hapticsEnabled, showToast, t]);
+
+  const handleExportMarkdown = useCallback(async (): Promise<void> => {
+    if (!document) return;
+    try {
+      const markdown = sdkCtx?.client
+        ? await sdkCtx.client.documents.exportMarkdown(document.id)
+        : document.contentMarkdown;
+      await Clipboard.setStringAsync(markdown).catch(() => undefined);
+      const shareApi = (
+        ReactNative as {
+          readonly Share?: {
+            readonly share?: (content: { readonly message: string; readonly title?: string }) => Promise<unknown>;
+          };
+        }
+      ).Share;
+      if (typeof shareApi?.share === "function") {
+        await shareApi
+          .share({
+            message: markdown,
+            title: `${displayTitle || t("document.untitledPlaceholder")}.md`,
+          })
+          .catch(() => undefined);
+      }
+      void triggerOutcomeHaptic(hapticsEnabled, "success");
+      showToast({ message: t("mobile.doc.exportMarkdownSuccess"), tone: "success" });
+    } catch {
+      void triggerOutcomeHaptic(hapticsEnabled, "error");
+      showToast({ message: t("mobile.doc.exportMarkdownFailed"), tone: "error" });
+    }
+  }, [displayTitle, document, hapticsEnabled, sdkCtx?.client, showToast, t]);
+
+  return {
+    handleExcerptToDaily,
+    handleCreateShareLink,
+    handleExportMarkdown,
+  };
+}
+
 export function useDocumentActions({
   document,
   displayTitle,
   workspaceDocs,
+  canvasRef,
+  onOpenAiAde,
   onNavigateBack,
 }: UseDocumentActionsParams) {
   const { t } = useInkadeTranslation();
@@ -427,8 +524,10 @@ export function useDocumentActions({
   const showToast = useAppStore((s) => s.showToast);
 
   const metaActions = useDocumentMetaAndTrashActions({ document, displayTitle, onNavigateBack });
-  const commentActions = useDocumentSelectionAndCommentActions(document, displayTitle);
+  const commentActions = useDocumentSelectionAndCommentActions(document, onOpenAiAde);
   const selectionActions = useDocumentSelectionQuickActions(document, displayTitle);
+  const aiRewrite = useDocumentAiRewriteCoordinator(document, canvasRef);
+  const extraActions = useDocumentShareExportAndDailyActions(document, displayTitle);
 
   const handleNavigateWikilink = useCallback(
     (target: string): void => {
@@ -496,6 +595,8 @@ export function useDocumentActions({
     ...metaActions,
     ...commentActions,
     ...selectionActions,
+    ...extraActions,
+    ...aiRewrite,
     handleNavigateWikilink,
     handleOpenExternalUrl,
     handleOpenAdeBinding,

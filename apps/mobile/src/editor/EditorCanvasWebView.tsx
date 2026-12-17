@@ -195,7 +195,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     }, [canvasReady, entry.themePayload, injectMessageNow]);
 
     useEffect(() => {
-      if (canvasReady) injectMessageNow({ kind: "set_mode", mode });
+      if (canvasReady) injectMessageNow({ kind: "set_mode", mode, preserveScroll: true });
     }, [canvasReady, injectMessageNow, mode]);
 
     const updateSig = useMemo(

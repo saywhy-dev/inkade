@@ -37,6 +37,8 @@ function createRecordingCanvas(): EditorCanvasWebViewHandle {
     insertAtTrigger: () => undefined,
     scrollToHeading: () => undefined,
     setMode: () => undefined,
+    applyRewrite: () => undefined,
+    setPdfStudyView: () => undefined,
     setImeSuppressed: () => undefined,
     setKeyboardInset: (insetPx) => {
       publishedInsets.push(insetPx);

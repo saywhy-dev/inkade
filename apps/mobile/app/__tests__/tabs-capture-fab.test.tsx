@@ -371,4 +371,16 @@ describe("Mobile tabs capture FAB — real production entry (P2-29)", () => {
     expect(screen.getByTestId(CAPTURE_FAB_TEST_ID)).toBeTruthy();
     expect(screen.getByTestId("tab-btn-inbox")).toBeTruthy();
   });
+
+  test("TabsStatusBanners inside MobileTabsLayout enforces Budget=1 arbitration when offline overrides thread attention", async () => {
+    const screen = await renderTabsLayout({
+      isOnline: false,
+      routeLocation: { pathname: "/(tabs)/tasks", segmentList: ["(tabs)", "tasks"] },
+    });
+
+    const offlineBanner = await screen.waitFor(() => screen.queryByTestId("tabs-offline-banner"));
+    expect(offlineBanner).toBeTruthy();
+    expect(screen.queryByTestId("tabs-thread-alert-banner")).toBeNull();
+    expect(screen.container.querySelectorAll('[role="alert"]')).toHaveLength(1);
+  });
 });

@@ -232,104 +232,111 @@ export async function renderMobileScreen(
 
   const origFetch = globalThis.fetch;
   const domSession = installMobileJsdomSession();
-  initInkadeI18n(options.locale ?? "en-US");
-  if (options.routeParams) setMockRouteParams(options.routeParams);
-  if (options.routeLocation) setMockRouteLocation(options.routeLocation);
+  try {
+    initInkadeI18n(options.locale ?? "en-US");
+    if (options.routeParams) setMockRouteParams(options.routeParams);
+    if (options.routeLocation) setMockRouteLocation(options.routeLocation);
 
-  const seedState = createMobileSeedState(options.seedData);
-  const mockFetch = createMockInkadeFetch(seedState);
-  globalThis.fetch = mockFetch as typeof globalThis.fetch;
+    const seedState = createMobileSeedState(options.seedData);
+    const mockFetch = createMockInkadeFetch(seedState);
+    globalThis.fetch = mockFetch as typeof globalThis.fetch;
 
-  configureAppStoreForTest(seedState, options);
-  await seedSqliteForTest(seedState, options.seedSqliteDocs, options.seedDeadLetters);
+    configureAppStoreForTest(seedState, options);
+    await seedSqliteForTest(seedState, options.seedSqliteDocs, options.seedDeadLetters);
 
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
-  });
-  const mockClient = new InkadeClient({
-    baseUrl: "https://mock.inkade.test",
-    token: "tok_mobile_test",
-    preferJsonAttachmentUpload: true,
-    fetch: mockFetch,
-  });
-  const replicaStore = new MemoryReplicaStore("ns_mobile_screen_test");
-  await seedReplicaTasksForTest(replicaStore, options.seedReplicaTasks);
-  const outboxStore = new MemoryOutboxStore("ns_mobile_screen_test");
-  for (const record of options.seedOutboxRecords ?? []) {
-    await outboxStore.enqueue(record);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
+    });
+    const mockClient = new InkadeClient({
+      baseUrl: "https://mock.inkade.test",
+      token: "tok_mobile_test",
+      preferJsonAttachmentUpload: true,
+      fetch: mockFetch,
+    });
+    const replicaStore = new MemoryReplicaStore("ns_mobile_screen_test");
+    await seedReplicaTasksForTest(replicaStore, options.seedReplicaTasks);
+    const outboxStore = new MemoryOutboxStore("ns_mobile_screen_test");
+    for (const record of options.seedOutboxRecords ?? []) {
+      await outboxStore.enqueue(record);
+    }
+    const engine = new SyncEngine({
+      namespace: "ns_mobile_screen_test",
+      replicaStore,
+      outboxStore,
+      transport: createSdkSyncTransport(mockClient),
+      leaderElector: new SingleTabLeaderElector(),
+      initialOnline: options.isOnline ?? true,
+      fallbackPullIntervalMs: 0,
+    });
+    const origEnqueueMutation = engine.enqueueMutation.bind(engine);
+    engine.enqueueMutation = async (op) => {
+      applySyncOpToSeedState(seedState, op);
+      return origEnqueueMutation(op);
+    };
+
+    const root = createRoot(domSession.container);
+    act(() => {
+      root.render(
+        <InkadeI18nProvider>
+          <ThemeProviderComponent>
+            <QueryClientProvider client={queryClient}>
+              <InkadeSdkProvider client={mockClient} queryClient={queryClient}>
+                <SyncEngineProvider
+                  engine={engine}
+                  outboxStore={outboxStore}
+                  replicaStore={replicaStore}
+                  queryClient={queryClient}
+                >
+                  {element}
+                  <ToastHost />
+                </SyncEngineProvider>
+              </InkadeSdkProvider>
+            </QueryClientProvider>
+          </ThemeProviderComponent>
+        </InkadeI18nProvider>,
+      );
+    });
+    await flushMicrotasks();
+
+    const helpers = createScreenQueryHelpers(domSession.container, domSession.win);
+    let unmounted = false;
+
+    return {
+      container: domSession.container,
+      document: domSession.win.document,
+      queryClient,
+      seedState,
+      outboxStore,
+      replicaStore,
+      requests: seedState.requests,
+      get routerCalls() {
+        return getRouterCalls();
+      },
+      ...helpers,
+      waitFor: waitForCondition,
+      async unmount(): Promise<void> {
+        if (unmounted) return;
+        unmounted = true;
+        act(() => root.unmount());
+        await flushMicrotasks();
+        await engine.stop().catch((err) => {
+          console.warn("[rn-screen-harness] sync engine stop warning", err);
+        });
+        queryClient.clear();
+        await disposeMobileSyncSession();
+        resetSharedMobileHttpTransport();
+        setActiveLibraryView("documents");
+        useAppStore.getState().clearConnection();
+        useAppStore.setState({ toasts: [], activeModalIds: [] });
+        globalThis.fetch = origFetch;
+        initInkadeI18n("zh-CN");
+        domSession.restore();
+      },
+    };
+  } catch (err) {
+    globalThis.fetch = origFetch;
+    initInkadeI18n("zh-CN");
+    domSession.restore();
+    throw err;
   }
-  const engine = new SyncEngine({
-    namespace: "ns_mobile_screen_test",
-    replicaStore,
-    outboxStore,
-    transport: createSdkSyncTransport(mockClient),
-    leaderElector: new SingleTabLeaderElector(),
-    initialOnline: options.isOnline ?? true,
-    fallbackPullIntervalMs: 0,
-  });
-  const origEnqueueMutation = engine.enqueueMutation.bind(engine);
-  engine.enqueueMutation = async (op) => {
-    applySyncOpToSeedState(seedState, op);
-    return origEnqueueMutation(op);
-  };
-
-  const root = createRoot(domSession.container);
-  act(() => {
-    root.render(
-      <InkadeI18nProvider>
-        <ThemeProviderComponent>
-          <QueryClientProvider client={queryClient}>
-            <InkadeSdkProvider client={mockClient} queryClient={queryClient}>
-              <SyncEngineProvider
-                engine={engine}
-                outboxStore={outboxStore}
-                replicaStore={replicaStore}
-                queryClient={queryClient}
-              >
-                {element}
-                <ToastHost />
-              </SyncEngineProvider>
-            </InkadeSdkProvider>
-          </QueryClientProvider>
-        </ThemeProviderComponent>
-      </InkadeI18nProvider>,
-    );
-  });
-  await flushMicrotasks();
-
-  const helpers = createScreenQueryHelpers(domSession.container, domSession.win);
-  let unmounted = false;
-
-  return {
-    container: domSession.container,
-    document: domSession.win.document,
-    queryClient,
-    seedState,
-    outboxStore,
-    replicaStore,
-    requests: seedState.requests,
-    get routerCalls() {
-      return getRouterCalls();
-    },
-    ...helpers,
-    waitFor: waitForCondition,
-    async unmount(): Promise<void> {
-      if (unmounted) return;
-      unmounted = true;
-      act(() => root.unmount());
-      await flushMicrotasks();
-      await engine.stop().catch((err) => {
-        console.warn("[rn-screen-harness] sync engine stop warning", err);
-      });
-      queryClient.clear();
-      await disposeMobileSyncSession();
-      resetSharedMobileHttpTransport();
-      setActiveLibraryView("documents");
-      useAppStore.getState().clearConnection();
-      useAppStore.setState({ toasts: [], activeModalIds: [] });
-      globalThis.fetch = origFetch;
-      initInkadeI18n("zh-CN");
-      domSession.restore();
-    },
-  };
 }
