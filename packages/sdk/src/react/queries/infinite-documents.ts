@@ -11,9 +11,11 @@ import type { ListDocumentsParams } from "../../client.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useOptionalInkadeSdkContext } from "../provider.tsx";
 import {
-  executeQueryWithReplicaFallback,
+  executeReplicaFirstQuery,
   requireInkadeClient,
+  resolveReplicaFirstStaleTime,
   usePrimeQueryFromReplica,
+  useRealtimeReplicaFresh,
 } from "../replica/replica-fallback.ts";
 import { hasBootstrappedReplica, readReplicaDocuments } from "../replica/replica-readers.ts";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
@@ -55,12 +57,13 @@ async function readReplicaDocumentPage(
   filter: ListDocumentsParams,
   offset: number,
   pageSize: number,
+  engineBootstrapped = false,
 ): Promise<PaginatedDocumentListResponse | null> {
   const [meta, allMatched] = await Promise.all([
     replicaStore.getMeta(),
     readReplicaDocuments(replicaStore, filter),
   ]);
-  if (!hasBootstrappedReplica(meta) && allMatched.length === 0) {
+  if (!engineBootstrapped && !hasBootstrappedReplica(meta) && allMatched.length === 0) {
     return null;
   }
   const slice = allMatched.slice(offset, offset + pageSize);
@@ -94,13 +97,20 @@ export function useInfiniteInkadeDocuments(
     pickDefinedDocumentFilter(params);
   const queryKey = inkadeQueryKeys.infiniteDocuments(filterWithoutPaging);
   const enabled = options?.enabled ?? true;
+  const isReplicaFresh = useRealtimeReplicaFresh(syncCtx);
 
   usePrimeQueryFromReplica<InfiniteData<PaginatedDocumentListResponse, number>>({
     queryKey,
     enabled,
     syncCtx,
     readReplica: async (replicaStore) => {
-      const page0 = await readReplicaDocumentPage(replicaStore, filterWithoutPaging, 0, pageSize);
+      const page0 = await readReplicaDocumentPage(
+        replicaStore,
+        filterWithoutPaging,
+        0,
+        pageSize,
+        syncCtx?.engine?.getState().bootstrapComplete === true,
+      );
       if (!page0) return null;
       return { pages: [page0], pageParams: [0] };
     },
@@ -119,8 +129,9 @@ export function useInfiniteInkadeDocuments(
     ...(options?.keepPreviousData === false ? {} : { placeholderData: keepPreviousData }),
     queryFn: ({ pageParam }) => {
       const offset = Number(pageParam ?? 0);
-      return executeQueryWithReplicaFallback<PaginatedDocumentListResponse>({
+      return executeReplicaFirstQuery<PaginatedDocumentListResponse>({
         syncCtx,
+        entityType: "document",
         fetchRemote: () =>
           requireInkadeClient(client).documents.listPage({
             ...filterWithoutPaging,
@@ -128,7 +139,13 @@ export function useInfiniteInkadeDocuments(
             offset,
           }),
         readReplica: (replicaStore) =>
-          readReplicaDocumentPage(replicaStore, filterWithoutPaging, offset, pageSize),
+          readReplicaDocumentPage(
+            replicaStore,
+            filterWithoutPaging,
+            offset,
+            pageSize,
+            syncCtx?.engine?.getState().bootstrapComplete === true,
+          ),
         emptyErrorMessage: "Documents are not available offline yet",
       });
     },
@@ -136,7 +153,11 @@ export function useInfiniteInkadeDocuments(
       if (!lastPage.hasMore) return undefined;
       return allPages.reduce((sum, page) => sum + page.documents.length, 0);
     },
-    ...applyBaseOptions(options),
+    ...applyBaseOptions(
+      options,
+      true,
+      resolveReplicaFirstStaleTime(isReplicaFresh, "document"),
+    ),
   });
 
   const documents = useMemo(() => {

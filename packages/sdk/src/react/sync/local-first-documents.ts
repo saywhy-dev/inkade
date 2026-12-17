@@ -11,6 +11,7 @@ import {
   type CreateDocumentInput,
   type DocumentId,
   type DocumentRecord,
+  type WorkspaceId,
 } from "@inkade/core";
 import { extractReferencedAttachmentIds } from "@inkade/sync-engine";
 import type { DailyOutlineResponse } from "../../client.ts";
@@ -23,10 +24,15 @@ import { buildReplicaEntityRecord, readReplicaDocument } from "../replica/replic
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
 import {
   applyOptimisticDocToCaches,
+  applyOptimisticDocumentPatchSynchronously,
   persistOptimisticDocumentToReplicaAndCaches,
+  prependDocumentToListCachesSynchronously,
   resolveWorkspaceId,
+  resolveWorkspaceIdSync,
+  rollbackQuerySnapshots,
+  type QuerySnapshotEntry,
 } from "./sync-hook-helpers.ts";
-import { markPendingCreate } from "./pending-create.ts";
+import { clearPendingCreate, markPendingCreate } from "./pending-create.ts";
 
 export interface LocalFirstCreateDocumentInput extends CreateDocumentInput {
   readonly id?: DocumentId | undefined;
@@ -54,6 +60,66 @@ export interface LocalFirstSaveDocumentContentResult {
   readonly mutationId: string | null;
 }
 
+interface CreateDocumentSharedState {
+  readonly docId: DocumentId;
+  readonly nowIso: string;
+  readonly workspaceId: WorkspaceId;
+  readonly optimisticDoc: DocumentRecord;
+}
+
+interface SaveContentSharedState {
+  readonly nowIso: string;
+  readonly preMutateDetail: DocumentRecord | undefined;
+}
+
+const createDocumentSharedMap = new WeakMap<
+  LocalFirstCreateDocumentInput,
+  CreateDocumentSharedState
+>();
+const saveContentSharedMap = new WeakMap<
+  LocalFirstSaveDocumentContentInput,
+  SaveContentSharedState
+>();
+
+function buildOptimisticDocumentRecord(params: {
+  readonly docId: DocumentId;
+  readonly workspaceId: WorkspaceId;
+  readonly nowIso: string;
+  readonly docInput: CreateDocumentInput;
+}): DocumentRecord {
+  const { docId, workspaceId, nowIso, docInput } = params;
+  const contentMarkdown = docInput.contentMarkdown ?? "";
+  const title = docInput.title ?? "";
+  return {
+    id: docId,
+    workspaceId,
+    spaceId: docInput.spaceId,
+    kind: docInput.kind,
+    visibility: "user",
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    title,
+    slug: docInput.slug ?? slugifyTitle(title || "untitled"),
+    dailyDate: docInput.dailyDate ?? null,
+    excerpt: extractExcerpt(contentMarkdown),
+    tags: deduplicateTags(docInput.tags ?? []),
+    ...(docInput.sourceUrl !== undefined ? { sourceUrl: docInput.sourceUrl } : {}),
+    ...(docInput.sourceMeta !== undefined ? { sourceMeta: docInput.sourceMeta } : {}),
+    ...(docInput.properties !== undefined ? { properties: docInput.properties } : {}),
+    version: 1,
+    pinned: docInput.pinned ?? false,
+    unreadAgentUpdate: false,
+    lastEditedByType: "human",
+    trashedAt: null,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    contentMarkdown,
+    contentText: markdownToPlainText(contentMarkdown),
+  };
+}
+
 /** Local-first document creation hook with 0ms optimistic replica/cache write and outbox enqueue. */
 export function useLocalFirstCreateDocument(
   options?: InkadeMutationOptions<LocalFirstCreateDocumentResult, LocalFirstCreateDocumentInput>,
@@ -65,6 +131,42 @@ export function useLocalFirstCreateDocument(
   return useMutation({
     networkMode: "always",
     ...options,
+    onMutate: (vars, mutCtx) => {
+      if (!syncCtx?.engine) {
+        return options?.onMutate?.(vars, mutCtx);
+      }
+      const { id: explicitId, referencedAttachmentIds: _ignoredRefs, ...docInput } = vars;
+      const docId = explicitId ?? createClientDeterministicId(ID_PREFIXES.document);
+      const nowIso = new Date().toISOString();
+      const workspaceId = resolveWorkspaceIdSync(queryClient);
+      const optimisticDoc = buildOptimisticDocumentRecord({
+        docId,
+        workspaceId,
+        nowIso,
+        docInput,
+      });
+      createDocumentSharedMap.set(vars, { docId, nowIso, workspaceId, optimisticDoc });
+
+      const snapshots: QuerySnapshotEntry[] = [
+        [inkadeQueryKeys.document(docId), queryClient.getQueryData(inkadeQueryKeys.document(docId))],
+      ];
+      snapshots.push(...prependDocumentToListCachesSynchronously(queryClient, optimisticDoc));
+      const dailyDate = docInput.dailyDate ?? null;
+      if (dailyDate && optimisticDoc.kind === "outline") {
+        const dailyKey = inkadeQueryKeys.dailyOutline(dailyDate);
+        snapshots.push([dailyKey, queryClient.getQueryData(dailyKey)]);
+        queryClient.setQueryData<DailyOutlineResponse>(dailyKey, {
+          document: optimisticDoc,
+          nodes: [],
+          created: true,
+        });
+      }
+      queryClient.setQueryData(inkadeQueryKeys.document(docId), optimisticDoc);
+      markPendingCreate(docId);
+
+      const userCtx = options?.onMutate?.(vars, mutCtx);
+      return { snapshots, docId, userCtx };
+    },
     mutationFn: async (vars): Promise<LocalFirstCreateDocumentResult> => {
       const { id: explicitId, referencedAttachmentIds: explicitRefs, ...docInput } = vars;
 
@@ -81,44 +183,20 @@ export function useLocalFirstCreateDocument(
       }
 
       const replicaStore = syncCtx.replicaStore;
-      const docId = explicitId ?? createClientDeterministicId(ID_PREFIXES.document);
+      const shared = createDocumentSharedMap.get(vars);
+      const docId = shared?.docId ?? explicitId ?? createClientDeterministicId(ID_PREFIXES.document);
+      const nowIso = shared?.nowIso ?? new Date().toISOString();
       const workspaceId = await resolveWorkspaceId(replicaStore, queryClient);
-      const nowIso = new Date().toISOString();
       const contentMarkdown = docInput.contentMarkdown ?? "";
       const dailyDate = docInput.dailyDate ?? null;
-      const title = docInput.title ?? "";
       const mergedRefs = [
         ...new Set([...(explicitRefs ?? []), ...extractReferencedAttachmentIds(contentMarkdown)]),
       ];
 
-      const optimisticDoc: DocumentRecord = {
-        id: docId,
-        workspaceId,
-        spaceId: docInput.spaceId,
-        kind: docInput.kind,
-        visibility: "user",
-        trustTier: "owner_authored",
-        ownerAttestedAt: null,
-        ownerAttestedBy: null,
-        ownerAttestedHash: null,
-        title,
-        slug: docInput.slug ?? slugifyTitle(title || "untitled"),
-        dailyDate,
-        excerpt: extractExcerpt(contentMarkdown),
-        tags: deduplicateTags(docInput.tags ?? []),
-        ...(docInput.sourceUrl !== undefined ? { sourceUrl: docInput.sourceUrl } : {}),
-        ...(docInput.sourceMeta !== undefined ? { sourceMeta: docInput.sourceMeta } : {}),
-        ...(docInput.properties !== undefined ? { properties: docInput.properties } : {}),
-        version: 1,
-        pinned: docInput.pinned ?? false,
-        unreadAgentUpdate: false,
-        lastEditedByType: "human",
-        trashedAt: null,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-        contentMarkdown,
-        contentText: markdownToPlainText(contentMarkdown),
-      };
+      const optimisticDoc: DocumentRecord =
+        shared && shared.workspaceId === workspaceId
+          ? shared.optimisticDoc
+          : buildOptimisticDocumentRecord({ docId, workspaceId, nowIso, docInput });
 
       const { contentMarkdown: _ignoredContent, ...documentMeta } = docInput;
       const record = await syncCtx.engine.enqueueMutation({
@@ -158,6 +236,23 @@ export function useLocalFirstCreateDocument(
       markPendingCreate(docId);
       return { document: optimisticDoc, mutationId: record.mutationId };
     },
+    onError: (error, vars, context, mutCtx) => {
+      const ctx = context as
+        | { readonly snapshots?: readonly QuerySnapshotEntry[]; readonly docId?: DocumentId; readonly userCtx?: unknown }
+        | undefined;
+      if (ctx?.docId) {
+        clearPendingCreate(ctx.docId);
+      }
+      if (ctx?.snapshots) {
+        rollbackQuerySnapshots(queryClient, ctx.snapshots);
+      }
+      options?.onError?.(error, vars, ctx?.userCtx ?? context, mutCtx);
+    },
+    onSettled: (data, error, vars, context, mutCtx) => {
+      createDocumentSharedMap.delete(vars);
+      const ctx = context as { readonly userCtx?: unknown } | undefined;
+      options?.onSettled?.(data, error, vars, ctx?.userCtx ?? context, mutCtx);
+    },
   });
 }
 
@@ -179,7 +274,32 @@ export function useLocalFirstSaveDocumentContent(
   return useMutation({
     networkMode: "always",
     ...options,
+    onMutate: (vars, mutCtx) => {
+      const nowIso = new Date().toISOString();
+      const detailKey = inkadeQueryKeys.document(vars.documentId);
+      const existingDetail = queryClient.getQueryData<DocumentRecord>(detailKey);
+      const excerpt = extractExcerpt(vars.contentMarkdown);
+      const { snapshots } = applyOptimisticDocumentPatchSynchronously({
+        queryClient,
+        documentId: vars.documentId,
+        patch: { excerpt },
+        nowIso,
+      });
+      if (existingDetail !== undefined) {
+        queryClient.setQueryData<DocumentRecord>(detailKey, {
+          ...existingDetail,
+          contentMarkdown: vars.contentMarkdown,
+          contentText: markdownToPlainText(vars.contentMarkdown),
+          excerpt,
+          updatedAt: nowIso,
+        });
+      }
+      saveContentSharedMap.set(vars, { nowIso, preMutateDetail: existingDetail });
+      const userCtx = options?.onMutate?.(vars, mutCtx);
+      return { snapshots, userCtx };
+    },
     mutationFn: async (vars): Promise<LocalFirstSaveDocumentContentResult> => {
+      const shared = saveContentSharedMap.get(vars);
       const contentSha256 = sha256Hex(vars.contentMarkdown);
       const referencedAttachmentIds = [
         ...new Set([
@@ -212,7 +332,7 @@ export function useLocalFirstSaveDocumentContent(
         : null;
       const existingDoc =
         (replicaStore ? await readReplicaDocument(replicaStore, vars.documentId) : null) ??
-        queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(vars.documentId)) ??
+        shared?.preMutateDetail ??
         null;
 
       const baseVersion = vars.baseVersion ?? existingDoc?.version ?? 1;
@@ -224,7 +344,7 @@ export function useLocalFirstSaveDocumentContent(
               existingEntity.contentSha256.length > 0
             ? existingEntity.contentSha256
             : sha256Hex(existingDoc?.contentMarkdown ?? ""));
-      const nowIso = new Date().toISOString();
+      const nowIso = shared?.nowIso ?? new Date().toISOString();
       const updatedDoc: DocumentRecord | null = existingDoc
         ? {
             ...existingDoc,
@@ -270,6 +390,20 @@ export function useLocalFirstSaveDocumentContent(
       }
 
       return { document: resultDoc, contentSha256, referencedAttachmentIds, mutationId };
+    },
+    onError: (error, vars, context, mutCtx) => {
+      const ctx = context as
+        | { readonly snapshots?: readonly QuerySnapshotEntry[]; readonly userCtx?: unknown }
+        | undefined;
+      if (ctx?.snapshots) {
+        rollbackQuerySnapshots(queryClient, ctx.snapshots);
+      }
+      options?.onError?.(error, vars, ctx?.userCtx ?? context, mutCtx);
+    },
+    onSettled: (data, error, vars, context, mutCtx) => {
+      saveContentSharedMap.delete(vars);
+      const ctx = context as { readonly userCtx?: unknown } | undefined;
+      options?.onSettled?.(data, error, vars, ctx?.userCtx ?? context, mutCtx);
     },
   });
 }

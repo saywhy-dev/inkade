@@ -66,12 +66,17 @@ export function pickDefinedTaskFilter(params: ListTasksParams = {}): ListTasksPa
 }
 
 /** Merges optional React Query flags with an optional readiness gate (`requiredReady`). */
-export function applyBaseOptions(options?: BaseQueryOptions, requiredReady = true) {
+export function applyBaseOptions(
+  options?: BaseQueryOptions,
+  requiredReady = true,
+  fallbackStaleTime?: number,
+) {
+  const staleTime = options?.staleTime ?? fallbackStaleTime;
   return {
     ...(options?.enabled !== undefined || !requiredReady
       ? { enabled: requiredReady && (options?.enabled ?? true) }
       : {}),
-    ...(options?.staleTime !== undefined ? { staleTime: options.staleTime } : {}),
+    ...(staleTime !== undefined ? { staleTime } : {}),
     ...(options?.refetchInterval !== undefined
       ? { refetchInterval: options.refetchInterval }
       : {}),

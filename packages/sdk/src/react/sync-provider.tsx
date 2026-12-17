@@ -205,12 +205,18 @@ function createRealtimeFreshnessController(
   };
 }
 
+export interface SyncRealtimeFreshnessTarget {
+  readonly engine: SyncEngine | null;
+  readonly replicaStore: LocalReplicaStore | null;
+  readonly realtimeFreshness?: SyncRealtimeFreshnessController | undefined;
+}
+
 /**
  * Pure read-only readiness check combining SyncEngine state and the realtime SSE bridge:
  * `replicaStore !== null && bootstrapComplete && realtimeConnected && !pendingCatchupPull && !protocolMismatchBlocked`.
  */
 export function isRealtimeReplicaFresh(
-  syncCtx: SyncEngineContextValue | null | undefined,
+  syncCtx: SyncRealtimeFreshnessTarget | null | undefined,
 ): boolean {
   if (!syncCtx || syncCtx.replicaStore === null || !syncCtx.engine) {
     return false;

@@ -19,8 +19,9 @@ import {
 import { t } from "@inkade/i18n";
 import { inkadeQueryKeys, type ListTasksParams } from "@inkade/sdk";
 import {
-  executeQueryWithReplicaFallback,
+  executeReplicaFirstQuery,
   readReplicaTaskPage,
+  resolveReplicaFirstStaleTime,
   useInkadeClient,
   useInkadeDocuments,
   useInkadeProjects,
@@ -28,6 +29,7 @@ import {
   useInkadeWorkflowStates,
   useInkadeWorkspaceMembers,
   useOptionalSyncEngine,
+  useRealtimeReplicaFresh,
   useSyncEngineSelector,
 } from "@inkade/sdk/react";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
@@ -128,15 +130,18 @@ const selectIsBootstrapIncompleteOffline = (
 function useInfiniteTasksPages(taskFilter: ListTasksParams) {
   const client = useInkadeClient();
   const syncCtx = useOptionalSyncEngine();
+  const isReplicaFresh = useRealtimeReplicaFresh(syncCtx);
 
   const tasksQuery = useInfiniteQuery({
     queryKey: [...inkadeQueryKeys.tasks(taskFilter), "infinite"] as const,
     initialPageParam: 0,
     placeholderData: keepPreviousData,
+    staleTime: resolveReplicaFirstStaleTime(isReplicaFresh, "task"),
     queryFn: async ({ pageParam, signal }): Promise<TaskListPage> => {
       const offset = Number(pageParam ?? 0);
-      const page = await executeQueryWithReplicaFallback<TaskListPage>({
+      const page = await executeReplicaFirstQuery<TaskListPage>({
         syncCtx,
+        entityType: "task",
         fetchRemote: () =>
           client.tasks.listPage({ ...taskFilter, limit: TASKS_PAGE_SIZE, offset }, { signal }),
         readReplica: async (replicaStore) => {

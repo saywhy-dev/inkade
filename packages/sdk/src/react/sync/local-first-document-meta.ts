@@ -4,6 +4,7 @@ import type {
   DocumentId,
   DocumentRecord,
   DocumentStatus,
+  DocumentSummary,
   DocumentTriagePatch,
   SpaceId,
   UpdateDocumentInput,
@@ -18,10 +19,15 @@ import { requireInkadeClient } from "../replica/replica-fallback.ts";
 import { buildReplicaEntityRecord, readReplicaDocument } from "../replica/replica-readers.ts";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
 import {
+  applyOptimisticDocumentPatchSynchronously,
   mergeDocumentProperties,
   mergeDocumentTags,
   mergeDocumentTriage,
   persistOptimisticDocumentToReplicaAndCaches,
+  projectDocumentSummary,
+  replaceDocumentInListCaches,
+  rollbackQuerySnapshots,
+  type QuerySnapshotEntry,
 } from "./sync-hook-helpers.ts";
 
 export interface LocalFirstPatchDocumentMetaInput {
@@ -85,6 +91,32 @@ function buildDirectMetaUpdateInput(
   };
 }
 
+interface PatchMetaSharedState {
+  readonly nowIso: string;
+  readonly prePatchDoc: DocumentRecord | DocumentSummary | null;
+  converged: boolean;
+}
+
+interface TrashRestoreSharedState {
+  readonly nowIso: string;
+  readonly prePatchDetail: DocumentRecord | undefined;
+}
+
+const patchMetaSharedMap = new WeakMap<
+  LocalFirstPatchDocumentMetaInput,
+  PatchMetaSharedState
+>();
+const trashRestoreSharedMap = new WeakMap<
+  LocalFirstTrashRestoreDocumentInput,
+  TrashRestoreSharedState
+>();
+
+function isFullDocumentRecord(
+  doc: DocumentRecord | DocumentSummary | null | undefined,
+): doc is DocumentRecord {
+  return doc !== null && doc !== undefined && "contentMarkdown" in doc && typeof doc.contentMarkdown === "string";
+}
+
 function isVersionConflict(error: unknown): boolean {
   return isInkadeApiError(error) && (error.status === 409 || error.code === "VERSION_CONFLICT");
 }
@@ -94,10 +126,11 @@ async function convergeToAuthoritativeDocument(
   queryClient: ReturnType<typeof useQueryClient>,
   replicaStore: LocalReplicaStore | null,
   documentId: DocumentId,
-): Promise<void> {
+): Promise<boolean> {
   const latest = await client.documents.get(documentId).catch(() => null);
-  if (!latest) return;
+  if (!latest) return false;
   queryClient.setQueryData(inkadeQueryKeys.document(latest.id), latest);
+  replaceDocumentInListCaches(queryClient, projectDocumentSummary(latest));
   if (replicaStore) {
     await replicaStore.applyEntriesMonotonic([
       buildReplicaEntityRecord("document", latest.id, latest, {
@@ -109,6 +142,7 @@ async function convergeToAuthoritativeDocument(
       }),
     ]);
   }
+  return true;
 }
 
 function applyOptimisticMetaPatch(
@@ -156,24 +190,42 @@ export function useLocalFirstPatchDocumentMeta(
   return useMutation({
     networkMode: "always",
     ...options,
+    onMutate: (vars, mutCtx) => {
+      const nowIso = new Date().toISOString();
+      const { snapshots, prePatchDetail, prePatchSummary } =
+        applyOptimisticDocumentPatchSynchronously({
+          queryClient,
+          documentId: vars.documentId,
+          patch: vars,
+          nowIso,
+        });
+      patchMetaSharedMap.set(vars, {
+        nowIso,
+        prePatchDoc: prePatchDetail ?? prePatchSummary,
+        converged: false,
+      });
+      const userCtx = options?.onMutate?.(vars, mutCtx);
+      return { snapshots, userCtx };
+    },
     mutationFn: async (vars): Promise<LocalFirstPatchDocumentMetaResult> => {
       const replicaStore = syncCtx?.replicaStore ?? null;
+      const shared = patchMetaSharedMap.get(vars);
       const existingEntity = replicaStore
         ? await replicaStore.getEntity<DocumentRecord>("document", vars.documentId)
         : null;
-      const existingDoc =
-        (replicaStore ? await readReplicaDocument(replicaStore, vars.documentId) : null) ??
-        queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(vars.documentId)) ??
-        null;
+      const replicaDoc = replicaStore ? await readReplicaDocument(replicaStore, vars.documentId) : null;
+      const prePatchFullDoc = isFullDocumentRecord(shared?.prePatchDoc) ? shared.prePatchDoc : null;
+      const existingDoc = replicaDoc ?? prePatchFullDoc;
 
       if (!syncCtx?.engine) {
         const client = requireInkadeClient(sdkCtx?.client ?? null);
         try {
           const updated = await client.documents.update(
             vars.documentId,
-            buildDirectMetaUpdateInput(vars, existingDoc),
+            buildDirectMetaUpdateInput(vars, replicaDoc ?? (shared?.prePatchDoc as DocumentRecord | null) ?? null),
           );
           queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
+          replaceDocumentInListCaches(queryClient, projectDocumentSummary(updated));
           await Promise.all(
             inkadeInvalidations.documentChanged(queryClient, {
               documentId: updated.id,
@@ -185,13 +237,19 @@ export function useLocalFirstPatchDocumentMeta(
           if (isVersionConflict(error)) {
             // Converge to the server's truth instead of keeping a speculative local value; the
             // caller's onError still surfaces the conflict to the user.
-            await convergeToAuthoritativeDocument(client, queryClient, null, vars.documentId);
+            const converged = await convergeToAuthoritativeDocument(
+              client,
+              queryClient,
+              null,
+              vars.documentId,
+            );
+            if (shared && converged) shared.converged = true;
           }
           throw error;
         }
       }
 
-      const nowIso = new Date().toISOString();
+      const nowIso = shared?.nowIso ?? new Date().toISOString();
       const updatedDoc = applyOptimisticMetaPatch(existingDoc, vars, nowIso);
       let record: Awaited<ReturnType<typeof syncCtx.engine.enqueueMutation>>;
       try {
@@ -219,7 +277,13 @@ export function useLocalFirstPatchDocumentMeta(
           // conflicted metadata patch never leaves speculative title/tags/properties in place.
           const client = sdkCtx?.client ?? null;
           if (client) {
-            await convergeToAuthoritativeDocument(client, queryClient, replicaStore, vars.documentId);
+            const converged = await convergeToAuthoritativeDocument(
+              client,
+              queryClient,
+              replicaStore,
+              vars.documentId,
+            );
+            if (shared && converged) shared.converged = true;
           }
         }
         throw error;
@@ -244,13 +308,24 @@ export function useLocalFirstPatchDocumentMeta(
               await replicaStore.deleteEntity("document", vars.documentId).catch(() => undefined);
             }
           }
-          if (existingDoc) {
-            queryClient.setQueryData(inkadeQueryKeys.document(vars.documentId), existingDoc);
-          }
           throw replicaErr;
         }
       }
       return { document: resultDoc, mutationId: record.mutationId };
+    },
+    onError: (error, vars, context, mutCtx) => {
+      const ctx = context as
+        | { readonly snapshots?: readonly QuerySnapshotEntry[]; readonly userCtx?: unknown }
+        | undefined;
+      if (!patchMetaSharedMap.get(vars)?.converged && ctx?.snapshots) {
+        rollbackQuerySnapshots(queryClient, ctx.snapshots);
+      }
+      options?.onError?.(error, vars, ctx?.userCtx ?? context, mutCtx);
+    },
+    onSettled: (data, error, vars, context, mutCtx) => {
+      patchMetaSharedMap.delete(vars);
+      const ctx = context as { readonly userCtx?: unknown } | undefined;
+      options?.onSettled?.(data, error, vars, ctx?.userCtx ?? context, mutCtx);
     },
   });
 }
@@ -273,7 +348,20 @@ export function useLocalFirstTrashRestoreDocument(
   return useMutation({
     networkMode: "always",
     ...options,
+    onMutate: (vars, mutCtx) => {
+      const nowIso = new Date().toISOString();
+      const { snapshots, prePatchDetail } = applyOptimisticDocumentPatchSynchronously({
+        queryClient,
+        documentId: vars.documentId,
+        patch: { trashedAt: vars.action === "trash" ? nowIso : null },
+        nowIso,
+      });
+      trashRestoreSharedMap.set(vars, { nowIso, prePatchDetail });
+      const userCtx = options?.onMutate?.(vars, mutCtx);
+      return { snapshots, userCtx };
+    },
     mutationFn: async (vars): Promise<LocalFirstTrashRestoreDocumentResult> => {
+      const shared = trashRestoreSharedMap.get(vars);
       if (!syncCtx?.engine) {
         const client = requireInkadeClient(sdkCtx?.client ?? null);
         const updated =
@@ -281,6 +369,7 @@ export function useLocalFirstTrashRestoreDocument(
             ? await client.documents.trash(vars.documentId)
             : await client.documents.restore(vars.documentId);
         queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
+        replaceDocumentInListCaches(queryClient, projectDocumentSummary(updated));
         await Promise.all(
           inkadeInvalidations.documentChanged(queryClient, {
             documentId: updated.id,
@@ -296,10 +385,10 @@ export function useLocalFirstTrashRestoreDocument(
         : null;
       const existingDoc =
         (replicaStore ? await readReplicaDocument(replicaStore, vars.documentId) : null) ??
-        queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(vars.documentId)) ??
+        shared?.prePatchDetail ??
         null;
 
-      const nowIso = new Date().toISOString();
+      const nowIso = shared?.nowIso ?? new Date().toISOString();
       const updatedDoc: DocumentRecord | null = existingDoc
         ? { ...existingDoc, trashedAt: vars.action === "trash" ? nowIso : null, updatedAt: nowIso }
         : null;
@@ -329,6 +418,20 @@ export function useLocalFirstTrashRestoreDocument(
         }),
       );
       return { document: resultDoc, mutationId: record.mutationId };
+    },
+    onError: (error, vars, context, mutCtx) => {
+      const ctx = context as
+        | { readonly snapshots?: readonly QuerySnapshotEntry[]; readonly userCtx?: unknown }
+        | undefined;
+      if (ctx?.snapshots) {
+        rollbackQuerySnapshots(queryClient, ctx.snapshots);
+      }
+      options?.onError?.(error, vars, ctx?.userCtx ?? context, mutCtx);
+    },
+    onSettled: (data, error, vars, context, mutCtx) => {
+      trashRestoreSharedMap.delete(vars);
+      const ctx = context as { readonly userCtx?: unknown } | undefined;
+      options?.onSettled?.(data, error, vars, ctx?.userCtx ?? context, mutCtx);
     },
   });
 }

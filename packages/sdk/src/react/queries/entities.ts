@@ -29,9 +29,11 @@ import {
 } from "../../query-keys.ts";
 import { useInkadeClient, useOptionalInkadeSdkContext } from "../provider.tsx";
 import {
-  executeQueryWithReplicaFallback,
+  executeReplicaFirstQuery,
   requireInkadeClient,
+  resolveReplicaFirstStaleTime,
   usePrimeQueryFromReplica,
+  useRealtimeReplicaFresh,
 } from "../replica/replica-fallback.ts";
 import {
   readReplicaEntityComments,
@@ -121,6 +123,7 @@ export function useInkadeEntityComments(
 
   const queryKey = inkadeQueryKeys.entityComments(filter);
   const enabled = options?.enabled ?? true;
+  const isReplicaFresh = useRealtimeReplicaFresh(syncCtx);
   const replicaFilter = {
     ...(filter.targetType !== undefined ? { targetType: filter.targetType } : {}),
     ...(filter.targetId !== undefined ? { targetId: filter.targetId } : {}),
@@ -142,12 +145,17 @@ export function useInkadeEntityComments(
   return useQuery<readonly EntityCommentListItem[]>({
     queryKey,
     queryFn: () =>
-      executeQueryWithReplicaFallback<readonly EntityCommentListItem[]>({
+      executeReplicaFirstQuery<readonly EntityCommentListItem[]>({
         syncCtx,
+        entityType: "entity_comment",
         fetchRemote: () => requireInkadeClient(client).comments.list(filter),
         readReplica: (replicaStore) => readReplicaEntityComments(replicaStore, replicaFilter),
       }),
-    ...applyBaseOptions(options),
+    ...applyBaseOptions(
+      options,
+      true,
+      resolveReplicaFirstStaleTime(isReplicaFresh, "entity_comment"),
+    ),
   });
 }
 
@@ -203,6 +211,7 @@ export function useInkadeEntityLinks(
 
   const queryKey = inkadeQueryKeys.entityLinks(filter);
   const enabled = options?.enabled ?? true;
+  const isReplicaFresh = useRealtimeReplicaFresh(syncCtx);
   const replicaFilter = {
     ...(filter.srcType !== undefined ? { srcType: filter.srcType } : {}),
     ...(filter.srcId !== undefined ? { srcId: filter.srcId } : {}),
@@ -222,12 +231,17 @@ export function useInkadeEntityLinks(
   return useQuery<readonly EntityLinkRecord[]>({
     queryKey,
     queryFn: () =>
-      executeQueryWithReplicaFallback<readonly EntityLinkRecord[]>({
+      executeReplicaFirstQuery<readonly EntityLinkRecord[]>({
         syncCtx,
+        entityType: "entity_link",
         fetchRemote: () => requireInkadeClient(client).links.list(filter),
         readReplica: (replicaStore) => readReplicaEntityLinks(replicaStore, replicaFilter),
       }),
-    ...applyBaseOptions(options),
+    ...applyBaseOptions(
+      options,
+      true,
+      resolveReplicaFirstStaleTime(isReplicaFresh, "entity_link"),
+    ),
   });
 }
 
@@ -277,6 +291,7 @@ export function useInkadePropertySchemas(
 
   const queryKey = inkadeQueryKeys.propertySchemas(filter);
   const enabled = options?.enabled ?? true;
+  const isReplicaFresh = useRealtimeReplicaFresh(syncCtx);
 
   usePrimeQueryFromReplica({
     queryKey,
@@ -289,12 +304,17 @@ export function useInkadePropertySchemas(
   return useQuery<readonly EntityPropertySchema[]>({
     queryKey,
     queryFn: () =>
-      executeQueryWithReplicaFallback<readonly EntityPropertySchema[]>({
+      executeReplicaFirstQuery<readonly EntityPropertySchema[]>({
         syncCtx,
+        entityType: "entity_property_schema",
         fetchRemote: () => requireInkadeClient(client).propertySchemas.list(filter),
         readReplica: (replicaStore) => readReplicaPropertySchemas(replicaStore, filter),
       }),
-    ...applyBaseOptions(options),
+    ...applyBaseOptions(
+      options,
+      true,
+      resolveReplicaFirstStaleTime(isReplicaFresh, "entity_property_schema"),
+    ),
   });
 }
 

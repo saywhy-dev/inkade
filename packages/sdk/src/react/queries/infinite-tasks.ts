@@ -10,9 +10,11 @@ import type { ListTasksParams } from "../../client.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useOptionalInkadeSdkContext } from "../provider.tsx";
 import {
-  executeQueryWithReplicaFallback,
+  executeReplicaFirstQuery,
   requireInkadeClient,
+  resolveReplicaFirstStaleTime,
   usePrimeQueryFromReplica,
+  useRealtimeReplicaFresh,
 } from "../replica/replica-fallback.ts";
 import { readReplicaTaskPage } from "../replica/replica-tasks.ts";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
@@ -76,6 +78,7 @@ export function useInfiniteInkadeTasks(
   } = pickDefinedTaskFilter(params);
   const queryKey = inkadeQueryKeys.infiniteTasks({ ...filterWithoutPaging, limit: pageSize });
   const enabled = options?.enabled ?? true;
+  const isReplicaFresh = useRealtimeReplicaFresh(syncCtx);
 
   usePrimeQueryFromReplica<InfiniteData<PaginatedTaskListResponse, number>>({
     queryKey,
@@ -105,8 +108,9 @@ export function useInfiniteInkadeTasks(
     ...(options?.keepPreviousData === false ? {} : { placeholderData: keepPreviousData }),
     queryFn: ({ pageParam }) => {
       const offset = Number(pageParam ?? 0);
-      return executeQueryWithReplicaFallback<PaginatedTaskListResponse>({
+      return executeReplicaFirstQuery<PaginatedTaskListResponse>({
         syncCtx,
+        entityType: "task",
         fetchRemote: () =>
           requireInkadeClient(client).tasks.listPage({
             ...filterWithoutPaging,
@@ -126,7 +130,11 @@ export function useInfiniteInkadeTasks(
       if (!lastPage.hasMore) return undefined;
       return allPages.reduce((sum, page) => sum + page.tasks.length, 0);
     },
-    ...applyBaseOptions(options),
+    ...applyBaseOptions(
+      options,
+      true,
+      resolveReplicaFirstStaleTime(isReplicaFresh, "task"),
+    ),
   });
 
   const tasks = useMemo(() => {

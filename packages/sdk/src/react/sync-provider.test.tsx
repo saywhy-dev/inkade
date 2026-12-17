@@ -100,7 +100,7 @@ import {
   type SyncEngineContextValue,
 } from "./sync-provider.tsx";
 import {
-  executeQueryWithReplicaFallback,
+  executeReplicaFirstQuery,
   isOfflineOrNetworkFailure,
 } from "./replica/replica-fallback.ts";
 import { hydrateQueryClientFromReplica } from "./replica/replica-hydrate.ts";
@@ -1541,8 +1541,9 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
     ).toBe(false);
 
     // Direct bridge fallback vs HTTP denial check
-    const netFallbackDoc = await executeQueryWithReplicaFallback({
+    const netFallbackDoc = await executeReplicaFirstQuery({
       syncCtx: { engine, replicaStore, outboxStore },
+      entityType: "document",
       fetchRemote: () => Promise.reject(new TypeError("Failed to fetch")),
       readReplica: (store) => readReplicaDocument(store, docId),
     });
@@ -1550,8 +1551,9 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
 
     let captured403: unknown = null;
     try {
-      await executeQueryWithReplicaFallback({
+      await executeReplicaFirstQuery({
         syncCtx: { engine, replicaStore, outboxStore },
+        entityType: "document",
         fetchRemote: () => Promise.reject(new InkadeApiError(403, "FORBIDDEN", "Scope denied")),
         readReplica: (store) => readReplicaDocument(store, docId),
       });

@@ -48,6 +48,8 @@ export interface SyncedEntityCacheDescriptor {
   readonly collectionTokens: readonly string[];
   /** Whether SSE `entity.changed` events coalesce into `SyncEngine.triggerPoke()` when SyncEngine is active. */
   readonly sseCoalescedViaSyncEngine: boolean;
+  /** Whether steady-state online reads for this entity use SQLite Replica-First + dynamic `Infinity` staleTime. */
+  readonly replicaFirstPrimaryRead: boolean;
   /** Child entity domains requiring cascade fan-out when `deleteByRoot` removes this root. */
   readonly cascadeDeleteDependents?: readonly ReplicaFirstSyncedEntityType[] | undefined;
   /** Emits derived/online-only cache invalidations (e.g., `backlinks`, `revisions`, `search`) when settled. */
@@ -61,6 +63,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   workspace: {
     collectionTokens: ["workspace-summary", "bootstrap"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: false,
     invalidateOnlineDerived: (collector) => {
       inkadeInvalidations.workspaceCounters(collector);
     },
@@ -68,6 +71,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   object_type: {
     collectionTokens: ["schema-discover", "entities-query", "property-schemas"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: false,
     invalidateOnlineDerived: (collector) => {
       inkadeInvalidations.customObjectChanged(collector);
     },
@@ -75,6 +79,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   space: {
     collectionTokens: ["spaces", "space", "space-summary", "workspace-summary"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: true,
     cascadeDeleteDependents: [
       "document",
       "outline_node",
@@ -105,6 +110,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   workflow_state: {
     collectionTokens: ["workflow-states", "workflow-state"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: true,
     invalidateOnlineDerived: (collector) => {
       inkadeInvalidations.workflowStateChanged(collector);
     },
@@ -112,6 +118,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   project: {
     collectionTokens: ["projects", "project", "project-milestones", "project-guidance", "workspace-summary"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: true,
     cascadeDeleteDependents: ["project_milestone", "task"],
     invalidateOnlineDerived: (collector, dirtyIds) => {
       for (const projectId of dirtyIds) {
@@ -126,6 +133,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   project_milestone: {
     collectionTokens: ["project-milestones", "projects", "project"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: true,
     invalidateOnlineDerived: (collector) => {
       inkadeInvalidations.projectMilestonesChanged(collector);
     },
@@ -155,6 +163,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
       "semantic-search",
     ],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: true,
     cascadeDeleteDependents: [
       "outline_node",
       "entity_comment",
@@ -188,6 +197,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   outline_node: {
     collectionTokens: ["outline-nodes", "daily", "inbox-feed", "workspace-summary", "search", "unified-search", "semantic-search"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: true,
     invalidateOnlineDerived: (collector) => {
       inkadeInvalidations.searchIndex(collector);
       inkadeInvalidations.workspaceCounters(collector);
@@ -208,6 +218,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
       "view-query",
     ],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: true,
     invalidateOnlineDerived: (collector, dirtyIds) => {
       for (const taskId of dirtyIds) {
         inkadeInvalidations.taskChanged(collector, taskId as never);
@@ -222,6 +233,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   entity_tag: {
     collectionTokens: ["tags", "entity-tags", "documents", "tasks", "workspace-summary"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: true,
     invalidateOnlineDerived: (collector) => {
       inkadeInvalidations.tagsChanged(collector);
       inkadeInvalidations.workspaceCounters(collector);
@@ -230,6 +242,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   entity_comment: {
     collectionTokens: ["entity-comments", "entity-comment", "entity-comment-threads", "inbox-feed"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: true,
     invalidateOnlineDerived: (collector) => {
       inkadeInvalidations.entityCommentChanged(collector);
       inkadeInvalidations.inboxFeedChanged(collector);
@@ -238,6 +251,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   entity_link: {
     collectionTokens: ["entity-links", "backlinks", "document-graph", "related-documents"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: true,
     invalidateOnlineDerived: (collector) => {
       inkadeInvalidations.entityLinkChanged(collector);
     },
@@ -245,6 +259,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   object_blob: {
     collectionTokens: ["attachments", "attachment", "entity-attachments", "documents", "document"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: false,
     invalidateOnlineDerived: (collector) => {
       inkadeInvalidations.attachmentBound(collector);
     },
@@ -252,6 +267,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   entity_property_schema: {
     collectionTokens: ["property-schemas", "schema-discover", "entities-query", "view-query"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: true,
     invalidateOnlineDerived: (collector) => {
       inkadeInvalidations.propertySchemaChanged(collector);
     },
@@ -259,6 +275,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   document_template: {
     collectionTokens: ["templates"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: true,
     invalidateOnlineDerived: (collector) => {
       collector.invalidateQueries({ queryKey: inkadeQueryKeys.templatesPrefix() });
     },
@@ -266,6 +283,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   saved_view: {
     collectionTokens: ["saved-views", "view-query"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: true,
     invalidateOnlineDerived: (collector) => {
       collector.invalidateQueries({ queryKey: inkadeQueryKeys.savedViews() });
       collector.invalidateQueries({ queryKey: inkadeQueryKeys.viewQueryPrefix() });
@@ -274,6 +292,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   workspace_tag: {
     collectionTokens: ["tags", "entity-tags"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: true,
     invalidateOnlineDerived: (collector) => {
       inkadeInvalidations.tagsChanged(collector);
     },
@@ -281,6 +300,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   user_preferences: {
     collectionTokens: ["preferences"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: false,
     invalidateOnlineDerived: (collector) => {
       collector.invalidateQueries({ queryKey: inkadeQueryKeys.preferences() });
     },
@@ -288,6 +308,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   attachment_meta: {
     collectionTokens: ["attachments", "attachment", "entity-attachments"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: false,
     invalidateOnlineDerived: (collector) => {
       inkadeInvalidations.attachmentBound(collector);
     },
@@ -295,6 +316,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   document_asset: {
     collectionTokens: ["attachments", "entity-attachments", "pdf-assets", "pdf-asset-doc", "pdf-asset"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: false,
     invalidateOnlineDerived: (collector) => {
       inkadeInvalidations.attachmentBound(collector);
       collector.invalidateQueries({ queryKey: inkadeQueryKeys.pdfAssets() });
@@ -304,6 +326,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   document_artifact: {
     collectionTokens: ["artifacts", "artifact"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: false,
     invalidateOnlineDerived: (collector) => {
       collector.invalidateQueries({ queryKey: inkadeQueryKeys.artifactsPrefix() });
       collector.invalidateQueries({ queryKey: inkadeQueryKeys.artifactPrefix() });
@@ -312,6 +335,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   thread_binding: {
     collectionTokens: ["thread-bindings"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: false,
     invalidateOnlineDerived: (collector) => {
       collector.invalidateQueries({ queryKey: inkadeQueryKeys.threadBindingsPrefix() });
     },
@@ -319,6 +343,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   calendar_event: {
     collectionTokens: ["calendar-events", "calendar-subscriptions"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: false,
     invalidateOnlineDerived: (collector) => {
       collector.invalidateQueries({ queryKey: inkadeQueryKeys.calendarEventsPrefix() });
       collector.invalidateQueries({ queryKey: inkadeQueryKeys.calendarSubscriptions() });
@@ -327,6 +352,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   context_pack: {
     collectionTokens: ["context-packs", "context-pack"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: false,
     invalidateOnlineDerived: (collector) => {
       collector.invalidateQueries({ queryKey: inkadeQueryKeys.contextPacks() });
       collector.invalidateQueries({ queryKey: inkadeQueryKeys.contextPackPrefix() });
@@ -335,6 +361,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   task_reminder: {
     collectionTokens: ["task-reminders", "tasks", "task"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: false,
     invalidateOnlineDerived: (collector) => {
       inkadeInvalidations.taskChanged(collector);
     },
@@ -342,6 +369,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
   focus_session: {
     collectionTokens: ["task-focus-sessions", "tasks", "task"],
     sseCoalescedViaSyncEngine: true,
+    replicaFirstPrimaryRead: false,
     invalidateOnlineDerived: (collector) => {
       inkadeInvalidations.taskChanged(collector);
     },
@@ -364,6 +392,19 @@ export function isSyncV3CoveredEntityKind(entityType: string): boolean {
     entityType
   ];
   return entry?.sseCoalescedViaSyncEngine === true;
+}
+
+/**
+ * Single source of truth whitelist for core synced entities eligible for steady-state online
+ * SQLite Replica-First reads and dynamic `Infinity` staleTime. Non-synced/derived endpoints
+ * (`workspaceSummary`, `calendarEvents`, `backlinks`, `relatedDocuments`, `revisions`, `audit`)
+ * are explicitly excluded and always return `false`.
+ */
+export function isReplicaFirstSyncedEntity(entityType: string): boolean {
+  const entry = (SYNCED_ENTITY_CACHE_REGISTRY as Readonly<Record<string, SyncedEntityCacheDescriptor>>)[
+    entityType
+  ];
+  return entry?.replicaFirstPrimaryRead === true;
 }
 
 function addIdToMap(map: Map<OpenEntityType, Set<string>>, type: OpenEntityType, id: string): void {

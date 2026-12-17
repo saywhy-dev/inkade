@@ -33,6 +33,8 @@ import {
   compareOrderKeyAndId,
   computeSiblingOrderKey,
   resolveWorkspaceId,
+  rollbackQuerySnapshots,
+  type QuerySnapshotEntry,
 } from "./sync-hook-helpers.ts";
 
 export interface LocalFirstDailyAppendInput {
@@ -146,6 +148,17 @@ function buildOptimisticDailyNode(params: {
   };
 }
 
+interface DailyAppendSharedState {
+  readonly nodeId: OutlineNodeId;
+  readonly placeholderId: DocumentId;
+  readonly nowIso: string;
+}
+
+const dailyAppendSharedMap = new WeakMap<
+  LocalFirstDailyAppendInput,
+  DailyAppendSharedState
+>();
+
 /** Local-first daily outline append hook updating replica & daily/outline caches optimistically. */
 export function useLocalFirstDailyAppend(
   options?: InkadeMutationOptions<LocalFirstDailyAppendResult, LocalFirstDailyAppendInput>,
@@ -157,6 +170,62 @@ export function useLocalFirstDailyAppend(
   return useMutation({
     networkMode: "always",
     ...options,
+    onMutate: (vars, mutCtx) => {
+      if (!syncCtx?.engine) {
+        return options?.onMutate?.(vars, mutCtx);
+      }
+      const nodeId = vars.nodeId ?? createClientDeterministicId(ID_PREFIXES.outlineNode);
+      const placeholderId = createClientDeterministicId(ID_PREFIXES.document);
+      const nowIso = new Date().toISOString();
+      dailyAppendSharedMap.set(vars, { nodeId, placeholderId, nowIso });
+
+      const dailyKey = inkadeQueryKeys.dailyOutline(vars.date);
+      const cachedDaily = queryClient.getQueryData<DailyOutlineResponse>(dailyKey);
+      const snapshots: QuerySnapshotEntry[] = [[dailyKey, cachedDaily]];
+
+      // Graceful degradation: ONLY compute sibling orderKey & insert optimistically in `onMutate`
+      // when `dailyOutline(date)` is already cached with its daily outline document. If uncached,
+      // leave `dailyOutline(date)` untouched here so `mutationFn` reads replica safely without inventing
+      // a bogus orderKey.
+      const cachedDoc = cachedDaily?.document;
+      if (
+        cachedDaily &&
+        cachedDoc &&
+        cachedDoc.dailyDate === vars.date &&
+        cachedDoc.trashedAt === null &&
+        cachedDoc.kind === "outline"
+      ) {
+        const outlineKey = inkadeQueryKeys.outlineNodes(cachedDoc.id);
+        const cachedOutline = queryClient.getQueryData<readonly OutlineNode[]>(outlineKey);
+        snapshots.push([outlineKey, cachedOutline]);
+        const baseNodes = (cachedOutline ?? cachedDaily.nodes).filter((n) => n.id !== nodeId);
+        const parentNodeId = vars.input.parentNodeId ?? null;
+        const orderKey = computeSiblingOrderKey(
+          new Map(baseNodes.map((n) => [n.id, n])),
+          parentNodeId,
+          null,
+          null,
+          vars.input.orderKey,
+        );
+        const optimisticNode = buildOptimisticDailyNode({
+          nodeId,
+          documentId: cachedDoc.id,
+          parentNodeId,
+          orderKey,
+          input: vars.input,
+          nowIso,
+        });
+        const nextNodes = [...baseNodes, optimisticNode].sort(compareOrderKeyAndId);
+        queryClient.setQueryData(outlineKey, nextNodes);
+        queryClient.setQueryData<DailyOutlineResponse>(dailyKey, {
+          ...cachedDaily,
+          nodes: nextNodes,
+        });
+      }
+
+      const userCtx = options?.onMutate?.(vars, mutCtx);
+      return { snapshots, userCtx };
+    },
     mutationFn: async (vars): Promise<LocalFirstDailyAppendResult> => {
       if (!syncCtx?.engine) {
         const client = requireInkadeClient(sdkCtx?.client ?? null);
@@ -169,8 +238,9 @@ export function useLocalFirstDailyAppend(
       }
 
       const replicaStore = syncCtx.replicaStore;
-      const nodeId = vars.nodeId ?? createClientDeterministicId(ID_PREFIXES.outlineNode);
-      const nowIso = new Date().toISOString();
+      const shared = dailyAppendSharedMap.get(vars);
+      const nodeId = shared?.nodeId ?? vars.nodeId ?? createClientDeterministicId(ID_PREFIXES.outlineNode);
+      const nowIso = shared?.nowIso ?? new Date().toISOString();
       const targetDoc = await resolveDailyTargetDoc(
         replicaStore,
         queryClient,
@@ -183,7 +253,8 @@ export function useLocalFirstDailyAppend(
           resolveWorkspaceId(replicaStore, queryClient),
           resolveDailySpaceId(replicaStore),
         ]);
-        const placeholderId = createClientDeterministicId(ID_PREFIXES.document);
+        const placeholderId =
+          shared?.placeholderId ?? createClientDeterministicId(ID_PREFIXES.document);
         placeholderDoc = {
           id: placeholderId,
           workspaceId,
@@ -212,11 +283,12 @@ export function useLocalFirstDailyAppend(
       }
       const effectiveDoc = targetDoc ?? placeholderDoc;
       const resolvedDocId = effectiveDoc?.id ?? null;
-      const existingNodes =
+      const rawExistingNodes =
         targetDoc && replicaStore
           ? await readReplicaOutlineNodes(replicaStore, targetDoc.id)
           : (queryClient.getQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(vars.date))
               ?.nodes ?? []);
+      const existingNodes = rawExistingNodes.filter((n) => n.id !== nodeId);
 
       const parentNodeId = vars.input.parentNodeId ?? null;
       const orderKey = computeSiblingOrderKey(
@@ -288,6 +360,20 @@ export function useLocalFirstDailyAppend(
         ...(placeholderDoc ? { placeholderDocumentId: placeholderDoc.id } : {}),
         mutationId: record.mutationId,
       };
+    },
+    onError: (error, vars, context, mutCtx) => {
+      const ctx = context as
+        | { readonly snapshots?: readonly QuerySnapshotEntry[]; readonly userCtx?: unknown }
+        | undefined;
+      if (ctx?.snapshots) {
+        rollbackQuerySnapshots(queryClient, ctx.snapshots);
+      }
+      options?.onError?.(error, vars, ctx?.userCtx ?? context, mutCtx);
+    },
+    onSettled: (data, error, vars, context, mutCtx) => {
+      dailyAppendSharedMap.delete(vars);
+      const ctx = context as { readonly userCtx?: unknown } | undefined;
+      options?.onSettled?.(data, error, vars, ctx?.userCtx ?? context, mutCtx);
     },
   });
 }

@@ -2,7 +2,7 @@ import { canPerformHardDelete, type DocumentId, type DocumentKind, type Document
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, isInkadeApiError } from "@inkade/sdk";
 import {
-  executeQueryWithReplicaFallback,
+  executeReplicaFirstQuery,
   readReplicaDocuments,
   useDeleteDocumentMutation,
   useInkadeClient,
@@ -55,8 +55,9 @@ function useTrashDocumentsInfiniteQuery(emptyErrorMessage: string) {
     queryKey: TRASH_QUERY_KEY,
     initialPageParam: 0,
     queryFn: ({ pageParam }) =>
-      executeQueryWithReplicaFallback<TrashPageChunk>({
+      executeReplicaFirstQuery<TrashPageChunk>({
         syncCtx,
+        forceRemote: true,
         fetchRemote: () =>
           fetchOverlapVerifiedTrashPage({
             listPage: (input) => client.documents.listPage(input),

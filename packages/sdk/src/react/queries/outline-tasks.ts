@@ -11,9 +11,11 @@ import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useInkadeClient, useOptionalInkadeSdkContext } from "../provider.tsx";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
 import {
-  executeQueryWithReplicaFallback,
+  executeReplicaFirstQuery,
   requireInkadeClient,
+  resolveReplicaFirstStaleTime,
   usePrimeQueryFromReplica,
+  useRealtimeReplicaFresh,
 } from "../replica/replica-fallback.ts";
 import { readReplicaDailyOutline, readReplicaOutlineNodes } from "../replica/replica-readers.ts";
 import { applyBaseOptions, type BaseQueryOptions } from "./query-helpers.ts";
@@ -59,6 +61,7 @@ export function useInkadeOutlineNodes(
     ? inkadeQueryKeys.outlineNodes(documentId)
     : [...inkadeQueryKeys.outlineNodesPrefix(), null];
   const enabled = Boolean(documentId) && (options?.enabled ?? true);
+  const isReplicaFresh = useRealtimeReplicaFresh(syncCtx);
 
   usePrimeQueryFromReplica({
     queryKey,
@@ -75,13 +78,18 @@ export function useInkadeOutlineNodes(
       if (!documentId) {
         return Promise.reject(new Error("documentId is required"));
       }
-      return executeQueryWithReplicaFallback<readonly OutlineNode[]>({
+      return executeReplicaFirstQuery<readonly OutlineNode[]>({
         syncCtx,
+        entityType: "outline_node",
         fetchRemote: () => requireInkadeClient(client).outlineNodes.list(documentId),
         readReplica: (replicaStore) => readReplicaOutlineNodes(replicaStore, documentId),
       });
     },
-    ...applyBaseOptions(options, Boolean(documentId)),
+    ...applyBaseOptions(
+      options,
+      Boolean(documentId),
+      resolveReplicaFirstStaleTime(isReplicaFresh, "outline_node"),
+    ),
   });
 }
 
@@ -98,6 +106,7 @@ export function useInkadeDailyOutline(
 
   const queryKey = inkadeQueryKeys.dailyOutline(date);
   const enabled = Boolean(date) && (options?.enabled ?? true);
+  const isReplicaFresh = useRealtimeReplicaFresh(syncCtx);
 
   usePrimeQueryFromReplica({
     queryKey,
@@ -110,13 +119,18 @@ export function useInkadeDailyOutline(
   return useQuery({
     queryKey,
     queryFn: () =>
-      executeQueryWithReplicaFallback<DailyOutlineResponse>({
+      executeReplicaFirstQuery<DailyOutlineResponse>({
         syncCtx,
+        entityType: "document",
         fetchRemote: () => requireInkadeClient(client).documents.getDaily(date),
         readReplica: (replicaStore) => readReplicaDailyOutline(replicaStore, date),
         emptyErrorMessage: `Daily outline ${date} is not available offline`,
       }),
-    ...applyBaseOptions(options, Boolean(date)),
+    ...applyBaseOptions(
+      options,
+      Boolean(date),
+      resolveReplicaFirstStaleTime(isReplicaFresh, "document"),
+    ),
   });
 }
 

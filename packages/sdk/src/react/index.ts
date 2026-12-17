@@ -17,10 +17,15 @@ export {
 } from "./sync-provider.tsx";
 export * from "./sync/index.ts";
 export {
-  executeQueryWithReplicaFallback,
+  DEFAULT_REPLICA_FALLBACK_STALE_TIME,
+  executeReplicaFirstQuery,
   isOfflineOrNetworkFailure,
+  resolveReplicaFirstStaleTime,
+  useRealtimeReplicaFresh,
+  type ExecuteReplicaFirstQueryOptions,
   type SyncReplicaQueryContext,
 } from "./replica/replica-fallback.ts";
+export { isReplicaFirstSyncedEntity } from "./replica/synced-entity-registry.ts";
 export {
   hydrateQueryClientFromReplica,
   type HydrateQueryClientFromReplicaOptions,
