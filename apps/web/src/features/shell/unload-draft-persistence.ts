@@ -46,6 +46,7 @@ export {
 };
 
 const EMERGENCY_ARTICLE_DRAFT_PREFIX = "inkade:doc-emergency-draft:v1:";
+let nextEmergencyArticleSnapshotSeq = 0;
 
 export interface StoredEmergencyArticleDraft {
   readonly documentId: DocumentId;
@@ -54,6 +55,7 @@ export interface StoredEmergencyArticleDraft {
   readonly contentMarkdown: string;
   readonly updatedAt: string;
   readonly ownerKey?: string | undefined;
+  readonly snapshotId?: string | undefined;
 }
 
 function emergencyArticleDraftKey(workspaceScope: string, documentId: DocumentId): string {
@@ -91,6 +93,9 @@ export function readStoredEmergencyArticleDraft(
     ...(typeof parsed.ownerKey === "string" && parsed.ownerKey.trim().length > 0
       ? { ownerKey: parsed.ownerKey.trim() }
       : {}),
+    ...(typeof parsed.snapshotId === "string" && parsed.snapshotId.length > 0
+      ? { snapshotId: parsed.snapshotId }
+      : {}),
   };
 }
 
@@ -100,8 +105,13 @@ export function writeStoredEmergencyArticleDraft(
 ): boolean {
   if (typeof window === "undefined") return false;
   const ownerKey = draft.ownerKey?.trim() || resolveCurrentDraftOwnerKey(workspaceScope);
+  const snapshotId =
+    typeof draft.snapshotId === "string" && draft.snapshotId.length > 0
+      ? draft.snapshotId
+      : `${Date.now()}-${++nextEmergencyArticleSnapshotSeq}`;
   return writeLocalStorageJson(emergencyArticleDraftKey(workspaceScope, draft.documentId), {
     ...draft,
+    snapshotId,
     ...(ownerKey ? { ownerKey } : {}),
   });
 }
@@ -112,6 +122,25 @@ export function clearStoredEmergencyArticleDraft(
 ): void {
   if (typeof window === "undefined") return;
   removeLocalStorageKey(emergencyArticleDraftKey(workspaceScope, documentId));
+}
+
+export function clearStoredEmergencyArticleDraftIfUnchanged(
+  workspaceScope: string,
+  documentId: DocumentId,
+  expected: Pick<StoredEmergencyArticleDraft, "updatedAt" | "contentMarkdown" | "snapshotId">,
+): boolean {
+  const current = readStoredEmergencyArticleDraft(workspaceScope, documentId);
+  if (!current) return false;
+  if (expected.snapshotId !== undefined || current.snapshotId !== undefined) {
+    if (current.snapshotId !== expected.snapshotId) return false;
+  } else if (
+    current.updatedAt !== expected.updatedAt ||
+    current.contentMarkdown !== expected.contentMarkdown
+  ) {
+    return false;
+  }
+  clearStoredEmergencyArticleDraft(workspaceScope, documentId);
+  return true;
 }
 
 export function createEmergencyArticleDraftStorageAdapter(

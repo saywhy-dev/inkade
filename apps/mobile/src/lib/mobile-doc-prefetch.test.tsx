@@ -195,6 +195,7 @@ describe("Task 4.3: press-in local replica prefetch (Library & Search)", () => {
       { isOnline: true },
     );
     const screen = activeScreen;
+    screen.queryClient.setDefaultOptions({ queries: { retry: false, gcTime: 60_000 } });
     await screen.replicaStore.applyEntriesMonotonic([
       {
         key: `document:${docId}`,
@@ -271,6 +272,7 @@ describe("Task 4.3: press-in local replica prefetch (Library & Search)", () => {
 
     activeScreen = await renderMobileScreen(React.createElement("div", { "data-testid": "noop" }));
     const screen = activeScreen;
+    screen.queryClient.setDefaultOptions({ queries: { retry: false, gcTime: 60_000 } });
     await screen.replicaStore.applyEntriesMonotonic([
       {
         key: `document:${secretDoc.id}`,
@@ -679,6 +681,7 @@ describe("Task 4.3: press-in local replica prefetch (Library & Search)", () => {
       { isOnline: true },
     );
     const screen = activeScreen;
+    screen.queryClient.setDefaultOptions({ queries: { retry: false, gcTime: 60_000 } });
     await screen.replicaStore.applyEntriesMonotonic([
       {
         key: `document:${externalClipDoc.id}`,

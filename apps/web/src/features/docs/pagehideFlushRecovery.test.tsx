@@ -39,12 +39,14 @@ import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import { createActiveHeadingStore } from "./active-heading-store.ts";
 import {
   clearStoredEmergencyArticleDraft,
+  clearStoredEmergencyArticleDraftIfUnchanged,
   clearStoredEmergencyOutlineOps,
   readStoredEmergencyArticleDraft,
   readStoredEmergencyOutlineOps,
   reconcileEmergencyOutlineOps,
   recordEmergencyOutlineOps,
   useOutlineEmergencyRecovery,
+  writeStoredEmergencyArticleDraft,
 } from "../shell/unload-draft-persistence.ts";
 import {
   type DocumentConflictState,
@@ -596,6 +598,10 @@ describe("pagehide 60ms debounce zero-loss persistence & recovery", () => {
         () => observedDraftOnMount === "Offline edit preserved across close",
         { label: `observedDraftOnMount === recovered (actual=${observedDraftOnMount})` },
       );
+      await waitForCondition(
+        () => readStoredEmergencyArticleDraft(workspaceScope, baseDoc.id) === null,
+        { label: "offline emergency draft cleared once persisted into SyncEngine outbox" },
+      );
       expect(savedOnServer).toHaveLength(0);
     } finally {
       await handleOfflineReload.unmount();
@@ -1115,5 +1121,55 @@ describe("pagehide 60ms debounce zero-loss persistence & recovery", () => {
       }
       await handle.unmount();
     }
+  });
+
+  it("never clears a newer emergency article draft when a stale replay clears an older snapshot", () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const docId = asDocumentId("doc_pagehide_snapshot_guard");
+    const workspaceScope = "https://snapshot-guard.test";
+    const fixedIso = "2026-12-17T15:00:00.000Z";
+    clearStoredEmergencyArticleDraft(workspaceScope, docId);
+
+    expect(
+      writeStoredEmergencyArticleDraft(workspaceScope, {
+        documentId: docId,
+        baseVersion: 1,
+        cleanMarkdown: "base",
+        contentMarkdown: "older draft",
+        updatedAt: fixedIso,
+      }),
+    ).toBe(true);
+    const firstSnapshot = readStoredEmergencyArticleDraft(workspaceScope, docId);
+    expect(firstSnapshot?.snapshotId).toBeTruthy();
+
+    // Newer write within the exact same millisecond (even identical text) gets a distinct snapshotId
+    expect(
+      writeStoredEmergencyArticleDraft(workspaceScope, {
+        documentId: docId,
+        baseVersion: 1,
+        cleanMarkdown: "base",
+        contentMarkdown: "older draft",
+        updatedAt: fixedIso,
+      }),
+    ).toBe(true);
+    const secondSnapshot = readStoredEmergencyArticleDraft(workspaceScope, docId);
+    expect(secondSnapshot?.snapshotId).not.toBe(firstSnapshot?.snapshotId);
+    if (!firstSnapshot || !secondSnapshot) {
+      throw new Error("Expected both emergency article draft snapshots to exist");
+    }
+
+    // Clearing the stale snapshot must leave the newer snapshot intact
+    expect(
+      clearStoredEmergencyArticleDraftIfUnchanged(workspaceScope, docId, firstSnapshot),
+    ).toBe(false);
+    expect(readStoredEmergencyArticleDraft(workspaceScope, docId)?.snapshotId).toBe(
+      secondSnapshot.snapshotId,
+    );
+
+    // Clearing the matching current snapshot succeeds
+    expect(
+      clearStoredEmergencyArticleDraftIfUnchanged(workspaceScope, docId, secondSnapshot),
+    ).toBe(true);
+    expect(readStoredEmergencyArticleDraft(workspaceScope, docId)).toBeNull();
   });
 });

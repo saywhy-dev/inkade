@@ -10,7 +10,8 @@ import type { QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { dispatchKeepaliveDocumentUpdate } from "../../lib/api.ts";
 import {
-  clearStoredEmergencyArticleDraft,
+  clearStoredEmergencyArticleDraftIfUnchanged,
+  readStoredEmergencyArticleDraft,
   writeStoredEmergencyArticleDraft,
   type StoredEmergencyArticleDraft,
 } from "../shell/unload-draft-persistence.ts";
@@ -34,7 +35,7 @@ export function replayEmergencyDraftOnline(args: {
     .then(async (latest) => {
       const latestBody = stripLeadingDuplicateTitle(latest.contentMarkdown, latest.title);
       if (latestBody === emergency.contentMarkdown || latest.contentMarkdown === emergency.contentMarkdown) {
-        clearStoredEmergencyArticleDraft(workspaceScope, documentId);
+        clearStoredEmergencyArticleDraftIfUnchanged(workspaceScope, documentId, emergency);
         queryClient.setQueryData(inkadeQueryKeys.document(latest.id), latest);
         onMarkSynced(latestBody);
         return;
@@ -46,7 +47,7 @@ export function replayEmergencyDraftOnline(args: {
         expectedVersion,
         silent: true,
       });
-      clearStoredEmergencyArticleDraft(workspaceScope, documentId);
+      clearStoredEmergencyArticleDraftIfUnchanged(workspaceScope, documentId, emergency);
       onMarkSynced(emergency.contentMarkdown);
     });
 }
@@ -105,6 +106,9 @@ export function dispatchArticleUnloadBackup(args: {
   };
 
   if (!isSyncOfflineNow(engine)) {
+    const persistedSnapshot = persistedOk
+      ? readStoredEmergencyArticleDraft(workspaceScope, currentDocId)
+      : null;
     const keepaliveResult = dispatchKeepaliveDocumentUpdate(client, {
       documentId: currentDocId,
       contentMarkdown: flushedMarkdown,
@@ -113,7 +117,9 @@ export function dispatchArticleUnloadBackup(args: {
     if (keepaliveResult.dispatched) {
       void keepaliveResult.promise
         .then((updated) => {
-          clearStoredEmergencyArticleDraft(workspaceScope, currentDocId);
+          if (persistedSnapshot) {
+            clearStoredEmergencyArticleDraftIfUnchanged(workspaceScope, currentDocId, persistedSnapshot);
+          }
           queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
           if (latestDraftRef.current === flushedMarkdown && !localPersistFailed) {
             lastCleanServerBodyRef.current = stripLeadingDuplicateTitle(updated.contentMarkdown, updated.title);

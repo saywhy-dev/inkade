@@ -10,6 +10,7 @@ import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import { isSyncOfflineNow } from "../shared/mutation-helpers.ts";
 import {
   clearStoredEmergencyArticleDraft,
+  clearStoredEmergencyArticleDraftIfUnchanged,
   createEmergencyArticleDraftStorageAdapter,
   readStoredEmergencyArticleDraft,
   type StoredEmergencyArticleDraft,
@@ -220,8 +221,11 @@ function replayPersistedEmergencyDraft(args: {
       .mutateAsync({ targetDocId: documentId, markdown: emergency.contentMarkdown, expectedVersion: doc.version, silent: true })
       .then(async () => {
         await engine.flushLocalDraftsNow();
-        clearStoredEmergencyArticleDraft(workspaceScope, documentId);
-        clearConflictedEmergencyDraftMarker(workspaceScope, documentId);
+        if (wroteEmergencyThisMountRef.current) return;
+        const cleared = clearStoredEmergencyArticleDraftIfUnchanged(workspaceScope, documentId, emergency);
+        if (cleared) {
+          clearConflictedEmergencyDraftMarker(workspaceScope, documentId);
+        }
         markSynced(emergency.contentMarkdown);
       })
       .catch(resetRecovery);
@@ -235,10 +239,13 @@ function replayPersistedEmergencyDraft(args: {
     saveMutateAsync: saveMutation.mutateAsync, onMarkSynced: markSynced,
   })
     .then(() => {
-      // Only discard the recoverable local copy after the server accepted the replay. A failed
-      // replay must keep both the emergency draft and its conflict marker on disk for retry.
-      clearStoredEmergencyArticleDraft(workspaceScope, documentId);
-      clearConflictedEmergencyDraftMarker(workspaceScope, documentId);
+      // Only discard the recoverable local copy after the server accepted the replay and no newer
+      // emergency snapshot superseded it. A failed replay keeps both the draft and conflict marker.
+      if (wroteEmergencyThisMountRef.current) return;
+      const cleared = clearStoredEmergencyArticleDraftIfUnchanged(workspaceScope, documentId, emergency);
+      if (cleared) {
+        clearConflictedEmergencyDraftMarker(workspaceScope, documentId);
+      }
     })
     .catch(resetRecovery);
 }
