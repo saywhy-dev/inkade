@@ -345,7 +345,7 @@ export function useDocumentChromeState({
     if (appliedInitialReviewDiffKeyRef.current === document.id) return;
     appliedInitialReviewDiffKeyRef.current = document.id;
     setActiveSheet({ kind: "revisions" });
-  }, [document, initialCommentId, initialReviewDiff]);
+  }, [document, initialCommentId, initialReviewDiff, setActiveSheet]);
 
   const { handleSelectBreadcrumb } = useBreadcrumbAndInitialNodeNav({
     canvasReady: meta.ready,
