@@ -2,14 +2,19 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, CopyButton } from "@inkade/ui";
 import { RefreshIcon, RotateCcwIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { Component, useMemo } from "react";
+import { Component, useEffect, useMemo, useSyncExternalStore } from "react";
 import { ViewLoadErrorCard } from "../features/shell/ViewLoadErrorCard.tsx";
 import {
   getRecentClientErrors,
   recordClientError,
   redactSensitiveErrorText,
 } from "../lib/error-telemetry.ts";
-import { activateWaitingSwAndReload } from "../lib/pwa-update.ts";
+import {
+  activateWaitingSwAndReload,
+  checkForWaitingSwUpdate,
+  getPwaUpdateSnapshot,
+  subscribePwaUpdate,
+} from "../lib/pwa-update.ts";
 
 interface AppErrorFallbackProps {
   readonly error: Error;
@@ -23,6 +28,16 @@ function AppErrorFallback({
   onReload,
 }: AppErrorFallbackProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const pwaUpdate = useSyncExternalStore(
+    subscribePwaUpdate,
+    getPwaUpdateSnapshot,
+    getPwaUpdateSnapshot,
+  );
+  const hasWaitingUpdate = pwaUpdate.updateAvailable;
+
+  useEffect(() => {
+    void checkForWaitingSwUpdate();
+  }, []);
 
   const diagnosticsJson = useMemo(
     () =>
@@ -48,7 +63,7 @@ function AppErrorFallback({
   return (
     <ViewLoadErrorCard
       className="max-w-lg"
-      description={t("common.appCrashDesc")}
+      description={hasWaitingUpdate ? t("common.errorDescWithUpdate") : t("common.appCrashDesc")}
       detail={error.message ? redactSensitiveErrorText(error.message) : undefined}
       detailAsPre
       leadingActions={
@@ -61,17 +76,34 @@ function AppErrorFallback({
             value={diagnosticsJson}
             variant="outline"
           />
-          <Button onClick={onReload} size="sm" type="button" variant="outline">
-            <RefreshIcon className="size-3.5" />
-            <span>{t("common.appCrashReload")}</span>
-          </Button>
+          {hasWaitingUpdate ? (
+            <Button onClick={onRetry} size="sm" type="button" variant="outline">
+              <RotateCcwIcon className="size-3.5" />
+              <span>{t("common.retry")}</span>
+            </Button>
+          ) : (
+            <Button onClick={onReload} size="sm" type="button" variant="outline">
+              <RefreshIcon className="size-3.5" />
+              <span>{t("common.appCrashReload")}</span>
+            </Button>
+          )}
         </>
       }
-      primaryAction={{
-        icon: <RotateCcwIcon className="size-3.5" />,
-        label: t("common.retry"),
-        onClick: onRetry,
-      }}
+      primaryAction={
+        hasWaitingUpdate
+          ? {
+              disabled: pwaUpdate.updating,
+              icon: <RefreshIcon className="size-3.5" />,
+              label: t("common.errorActivateUpdate"),
+              onClick: onReload,
+              testId: "app-error-activate-update",
+            }
+          : {
+              icon: <RotateCcwIcon className="size-3.5" />,
+              label: t("common.retry"),
+              onClick: onRetry,
+            }
+      }
       surface="default"
       testId="app-error-boundary-fallback"
       title={t("common.appCrashTitle")}

@@ -241,7 +241,11 @@ export function useDailyWorkspace({
     [workflowStates],
   );
 
-  const membersQuery = useInkadeWorkspaceMembers(queries.whoamiQuery.data?.workspaceId);
+  const memberWorkspaceId =
+    queries.whoamiQuery.data?.principalKind === "user"
+      ? queries.whoamiQuery.data.workspaceId
+      : undefined;
+  const membersQuery = useInkadeWorkspaceMembers(memberWorkspaceId);
   const members = useMemo(
     () => membersQuery.data?.members ?? [],
     [membersQuery.data?.members],

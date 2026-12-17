@@ -1,9 +1,15 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { RotateCcwIcon } from "@inkade/ui/icons";
+import { Button } from "@inkade/ui";
+import { RefreshIcon, RotateCcwIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { Component, useState } from "react";
+import { Component, useEffect, useState, useSyncExternalStore } from "react";
 import { ViewLoadErrorCard } from "../../features/shell/ViewLoadErrorCard.tsx";
 import { recordClientError } from "../../lib/error-telemetry.ts";
+import {
+  checkForWaitingSwUpdate,
+  getPwaUpdateSnapshot,
+  subscribePwaUpdate,
+} from "../../lib/pwa-update.ts";
 import { isStaleChunkError } from "../../router/lazy-named.ts";
 
 interface ViewErrorFallbackProps {
@@ -21,10 +27,21 @@ export function ViewErrorFallback({
 }: ViewErrorFallbackProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [reloading, setReloading] = useState(false);
+  const pwaUpdate = useSyncExternalStore(
+    subscribePwaUpdate,
+    getPwaUpdateSnapshot,
+    getPwaUpdateSnapshot,
+  );
   const staleChunk = isStaleChunkError(error);
+  const hasWaitingUpdate = !staleChunk && pwaUpdate.updateAvailable;
+  const isUpdating = reloading || pwaUpdate.updating;
+
+  useEffect(() => {
+    void checkForWaitingSwUpdate();
+  }, []);
 
   const handleReload = (): void => {
-    if (reloading) return;
+    if (isUpdating) return;
     setReloading(true);
     if (onReloadApp) {
       void Promise.resolve(onReloadApp()).catch(() => {
@@ -39,23 +56,45 @@ export function ViewErrorFallback({
 
   return (
     <ViewLoadErrorCard
-      description={staleChunk ? t("common.staleChunkDesc") : t("common.errorDesc")}
+      description={
+        staleChunk
+          ? t("common.staleChunkDesc")
+          : hasWaitingUpdate
+            ? t("common.errorDescWithUpdate")
+            : t("common.errorDesc")
+      }
       detail={!staleChunk && error.message ? error.message : undefined}
       detailAsPre
       icon={staleChunk ? <RotateCcwIcon className="text-primary" /> : undefined}
+      leadingActions={
+        hasWaitingUpdate ? (
+          <Button onClick={onReset} size="sm" type="button" variant="outline">
+            <RotateCcwIcon className="size-3.5" />
+            <span>{t("common.retry")}</span>
+          </Button>
+        ) : undefined
+      }
       primaryAction={
         staleChunk
           ? {
-              disabled: reloading,
+              disabled: isUpdating,
               icon: <RotateCcwIcon className="size-3.5" />,
               label: t("common.staleChunkReload"),
               onClick: handleReload,
             }
-          : {
-              icon: <RotateCcwIcon className="size-3.5" />,
-              label: t("common.retry"),
-              onClick: onReset,
-            }
+          : hasWaitingUpdate
+            ? {
+                disabled: isUpdating,
+                icon: <RefreshIcon className="size-3.5" />,
+                label: t("common.errorActivateUpdate"),
+                onClick: handleReload,
+                testId: "view-error-activate-update",
+              }
+            : {
+                icon: <RotateCcwIcon className="size-3.5" />,
+                label: t("common.retry"),
+                onClick: onReset,
+              }
       }
       secondaryAction={
         onGoToday

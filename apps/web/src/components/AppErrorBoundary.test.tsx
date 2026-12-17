@@ -9,6 +9,11 @@ import {
 import type React from "react";
 import { act, useState } from "react";
 import { clearClientErrors, getRecentClientErrors } from "../lib/error-telemetry.ts";
+import {
+  checkForWaitingSwUpdate,
+  resetPwaUpdateStateForTesting,
+  type ServiceWorkerContainerLike,
+} from "../lib/pwa-update.ts";
 import { NotFoundPage } from "../pages/NotFoundPage.tsx";
 import { formatAppDocumentTitle } from "../router/useDocumentTitleSync.ts";
 import { installWebDomHarness, type WebDomHarness } from "../test-utils/dom-harness.ts";
@@ -19,6 +24,7 @@ describe("AppErrorBoundary, NotFoundPage & document title helper", () => {
   let harness: WebDomHarness | null = null;
 
   afterEach(() => {
+    resetPwaUpdateStateForTesting();
     clearClientErrors();
     harness?.cleanup();
     harness = null;
@@ -132,5 +138,58 @@ describe("AppErrorBoundary, NotFoundPage & document title helper", () => {
     expect(formatAppDocumentTitle("Architecture Spec", "Inkade")).toBe("Architecture Spec · Inkade");
     expect(formatAppDocumentTitle("Inkade", "Inkade")).toBe("Inkade");
     expect(formatAppDocumentTitle("  ", "Inkade")).toBe("Inkade");
+  });
+
+  it("promotes one-click waiting SW update action when a cached bundle crashes", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const prevError = console.error;
+    console.error = () => {};
+
+    const waitingSw: ServiceWorkerContainerLike = {
+      controller: { postMessage: () => {} },
+      register: () => Promise.reject(new Error("unused")),
+      getRegistration: () =>
+        Promise.resolve({
+          waiting: { postMessage: () => {} },
+          installing: null,
+          update: () => Promise.resolve(),
+          addEventListener: () => {},
+        }),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    expect(await checkForWaitingSwUpdate(waitingSw)).toBe(true);
+
+    function BrokenRoot(): React.ReactElement {
+      throw new TypeError("Cannot read properties of undefined (reading 'checked')");
+    }
+
+    let reloadCalls = 0;
+    let handle: Awaited<ReturnType<typeof renderWithApp>> | null = null;
+    try {
+      handle = await renderWithApp(
+        <AppErrorBoundary
+          onReload={() => {
+            reloadCalls += 1;
+          }}
+        >
+          <BrokenRoot />
+        </AppErrorBoundary>,
+        { container: harness.container },
+      );
+      const updateBtn = harness.container.querySelector<HTMLButtonElement>(
+        '[data-testid="app-error-activate-update"]',
+      );
+      expect(updateBtn).not.toBeNull();
+      expect(updateBtn?.textContent).toContain("Update to latest version");
+
+      act(() => {
+        updateBtn?.click();
+      });
+      expect(reloadCalls).toBe(1);
+    } finally {
+      console.error = prevError;
+      await handle?.unmount();
+    }
   });
 });

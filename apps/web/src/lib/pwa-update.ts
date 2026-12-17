@@ -136,6 +136,39 @@ export function resetPwaUpdateStateForTesting(): void {
   listeners.clear();
 }
 
+/**
+ * Probes the active Service Worker registration for a waiting update (and triggers a background
+ * update check) so error boundaries can offer one-click activation even if the tab is running
+ * an older cached bundle before `WebSyncProvider` mounted.
+ */
+export async function checkForWaitingSwUpdate(
+  serviceWorker?: ServiceWorkerContainerLike,
+): Promise<boolean> {
+  if (activeRegistration?.waiting) {
+    updateSnapshot({ updateAvailable: true });
+    return true;
+  }
+  const sw = serviceWorker ?? getDefaultServiceWorkerContainer();
+  if (!sw || typeof sw.getRegistration !== "function") {
+    return snapshot.updateAvailable;
+  }
+  try {
+    const reg = await sw.getRegistration(withBasePath("/"));
+    if (!reg) return snapshot.updateAvailable;
+    if (!activeRegistration) {
+      attachRegistrationListeners(reg, sw);
+    } else if (reg.waiting) {
+      updateSnapshot({ updateAvailable: true });
+    }
+    if (reg.waiting) return true;
+    void reg.update().catch(() => undefined);
+    return snapshot.updateAvailable;
+  } catch (err) {
+    console.warn("[pwa-update] Failed probing Service Worker registration for waiting update", err);
+    return snapshot.updateAvailable;
+  }
+}
+
 function getDefaultServiceWorkerContainer(): ServiceWorkerContainerLike | null {
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return null;
   return navigator.serviceWorker;

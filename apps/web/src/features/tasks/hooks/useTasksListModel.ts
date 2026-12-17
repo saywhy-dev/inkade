@@ -234,7 +234,9 @@ function useTaskWorkspaceEntities(spaces: readonly Space[]) {
   const projectsQuery = useInkadeProjects();
   const bindingsQuery = useWorkspaceThreadBindings({});
   const whoamiQuery = useInkadeWhoami();
-  const membersQuery = useInkadeWorkspaceMembers(whoamiQuery.data?.workspaceId);
+  const memberWorkspaceId =
+    whoamiQuery.data?.principalKind === "user" ? whoamiQuery.data.workspaceId : undefined;
+  const membersQuery = useInkadeWorkspaceMembers(memberWorkspaceId);
 
   const workspaceDocs = useMemo(() => (docsQuery.data ?? []).filter((d) => d.trashedAt === null), [docsQuery.data]);
   const workflowStates = useMemo<readonly WorkflowStateRecord[]>(() => [...(workflowStatesQuery.data ?? [])].sort((a, b) => a.position - b.position), [workflowStatesQuery.data]);

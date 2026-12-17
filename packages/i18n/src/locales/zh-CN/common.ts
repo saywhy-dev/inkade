@@ -29,6 +29,8 @@ export const zhCNCommon = {
     pleaseRetry: "请重试",
     errorTitle: "页面渲染出现异常",
     errorDesc: "当前视图遇到意外错误，请尝试重试或返回今日大纲。",
+    errorDescWithUpdate: "检测到新版本已就绪，当前页面可能仍在使用旧缓存。更新到最新版本即可安全激活并刷新，未同步内容将自动保留。",
+    errorActivateUpdate: "更新到最新版本",
     errorBackToday: "返回今日大纲",
     staleChunkTitle: "页面资源已更新",
     staleChunkDesc: "服务端已发布新版本，当前视图引用的旧分包已过期。安全刷新即可加载最新版本，未同步内容将自动保留。",

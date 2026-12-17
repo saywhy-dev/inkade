@@ -2,6 +2,11 @@ import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import type React from "react";
 import { act, Suspense, useState } from "react";
+import {
+  checkForWaitingSwUpdate,
+  resetPwaUpdateStateForTesting,
+  type ServiceWorkerContainerLike,
+} from "../../lib/pwa-update.ts";
 import { isStaleChunkError, lazyNamed, StaleChunkLoadError } from "../../router/lazy-named.ts";
 import {
   installWebDomHarness,
@@ -16,6 +21,7 @@ describe("ViewErrorBoundary & realtime status indicators", () => {
   let harness: WebDomHarness | null = null;
 
   afterEach(() => {
+    resetPwaUpdateStateForTesting();
     harness?.cleanup();
     harness = null;
   });
@@ -254,5 +260,65 @@ describe("ViewErrorBoundary & realtime status indicators", () => {
       ),
     ).toBe(true);
     expect(isStaleChunkError(new Error("Unrelated runtime bug"))).toBe(false);
+  });
+
+  it("offers one-click SW update activation on runtime crashes when a waiting update is ready", async () => {
+    harness = installWebDomHarness({ locale: "zh-CN" });
+    const prevError = console.error;
+    console.error = () => {};
+
+    const waitingSw: ServiceWorkerContainerLike = {
+      controller: { postMessage: () => {} },
+      register: () => Promise.reject(new Error("unused")),
+      getRegistration: () =>
+        Promise.resolve({
+          waiting: { postMessage: () => {} },
+          installing: null,
+          update: () => Promise.resolve(),
+          addEventListener: () => {},
+        }),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    expect(await checkForWaitingSwUpdate(waitingSw)).toBe(true);
+
+    function StaleRuntimeCrash(): React.ReactElement {
+      throw new TypeError("Cannot read properties of undefined (reading 'checked')");
+    }
+
+    let reloadCalls = 0;
+    const handle = await renderWithApp(
+      <ViewErrorBoundary
+        onGoToday={() => {}}
+        onReloadApp={() => {
+          reloadCalls += 1;
+        }}
+        resetKey="/daily"
+      >
+        <StaleRuntimeCrash />
+      </ViewErrorBoundary>,
+      { container: harness.container },
+    );
+
+    try {
+      const fallback = harness.container.querySelector('[data-testid="view-error-boundary-fallback"]');
+      expect(fallback).not.toBeNull();
+      expect(fallback?.textContent).toContain("检测到新版本已就绪");
+      expect(fallback?.textContent).toContain("Cannot read properties of undefined (reading 'checked')");
+
+      const updateBtn = fallback?.querySelector<HTMLButtonElement>(
+        '[data-testid="view-error-activate-update"]',
+      );
+      expect(updateBtn).not.toBeNull();
+      expect(updateBtn?.textContent).toContain("更新到最新版本");
+
+      act(() => {
+        updateBtn?.click();
+      });
+      expect(reloadCalls).toBe(1);
+    } finally {
+      console.error = prevError;
+      await handle.unmount();
+    }
   });
 });

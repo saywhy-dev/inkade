@@ -29,6 +29,8 @@ export const enUSCommon = {
     pleaseRetry: "Please try again",
     errorTitle: "Something went wrong",
     errorDesc: "This view encountered an unexpected error. Try reloading or returning to Today.",
+    errorDescWithUpdate: "A newer version of Inkade is ready while this tab may still be running an older cached bundle. Update to activate it safely — unsaved local edits stay preserved.",
+    errorActivateUpdate: "Update to latest version",
     errorBackToday: "Back to Today",
     staleChunkTitle: "App update available",
     staleChunkDesc: "A newer version of Inkade was deployed and this view's older bundle expired. Reload safely to load the latest version — unsaved local edits stay preserved.",

@@ -1,5 +1,5 @@
 import { formatInkadeDeepLink, type TaskId } from "@inkade/core";
-import type { ClaimedDueReminder } from "@inkade/sdk";
+import { isInkadeApiError, type ClaimedDueReminder } from "@inkade/sdk";
 import { detectTauriRuntime, dispatchDesktopNotification } from "@inkade/desktop";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeClient } from "@inkade/sdk/react";
@@ -101,6 +101,11 @@ export function useTaskReminderPoller(enabled: boolean): void {
   const seenIdsRef = useRef<Set<string>>(new Set());
   const channelRef = useRef<BroadcastChannel | null>(null);
   const inFlightRef = useRef(false);
+  const authDeniedRef = useRef(false);
+
+  useEffect(() => {
+    authDeniedRef.current = false;
+  }, [enabled]);
 
   useEffect(() => {
     if (!enabled || typeof BroadcastChannel === "undefined") return;
@@ -116,7 +121,7 @@ export function useTaskReminderPoller(enabled: boolean): void {
   }, [enabled]);
 
   const poll = useCallback(async (): Promise<void> => {
-    if (!enabled || inFlightRef.current) return;
+    if (!enabled || inFlightRef.current || authDeniedRef.current) return;
     inFlightRef.current = true;
     try {
       const result = await client.tasks.claimDueReminders();
@@ -128,6 +133,10 @@ export function useTaskReminderPoller(enabled: boolean): void {
         await deliverReminder(reminder, t, navigate);
       }
     } catch (err) {
+      if (isInkadeApiError(err) && (err.status === 401 || err.status === 403)) {
+        authDeniedRef.current = true;
+        return;
+      }
       inkadeNotifier.error(t("common.unknownError"), err);
     } finally {
       inFlightRef.current = false;

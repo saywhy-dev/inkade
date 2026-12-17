@@ -9,7 +9,12 @@ export function TaskReminderPollerHost({
 }): null {
   const whoamiQuery = useInkadeWhoami({ enabled });
   const connectivity = useSessionConnectivity();
-  const active = enabled && Boolean(whoamiQuery.data) && connectivity.phase === "online";
+  // `/api/v1/task-reminders/claim-due` is strictly user-session-only on the server;
+  // token principals must not poll it or trigger repeated 403 error toasts.
+  const active =
+    enabled &&
+    whoamiQuery.data?.principalKind === "user" &&
+    connectivity.phase === "online";
   useTaskReminderPoller(active);
   return null;
 }
