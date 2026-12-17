@@ -1,4 +1,11 @@
-import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
+import {
+  InkadeApiError,
+  inkadeQueryKeys,
+  type SessionBootAuthenticatedResponse,
+  type SessionBootResponse,
+  type SessionBootUnauthenticatedStatus,
+  type WhoAmIScopeResponse,
+} from "@inkade/sdk";
 import type { QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";
@@ -23,6 +30,49 @@ export function reconcileForbiddenAccessLocalState(
   clearCachedSessionSnapshot();
   queryClient.removeQueries({ queryKey: inkadeQueryKeys.bootstrap() });
   queryClient.removeQueries({ queryKey: inkadeQueryKeys.whoami() });
+  queryClient.removeQueries({ queryKey: inkadeQueryKeys.spacesPrefix() });
+  queryClient.removeQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+}
+
+export function normalizeSessionBootWhoami(
+  boot: SessionBootAuthenticatedResponse,
+): WhoAmIScopeResponse {
+  if (boot.whoami.serverInstanceId || !boot.bootstrap.serverInstanceId) {
+    return boot.whoami;
+  }
+  return {
+    ...boot.whoami,
+    serverInstanceId: boot.bootstrap.serverInstanceId,
+  };
+}
+
+export function seedSessionBootCaches(
+  queryClient: QueryClient,
+  boot: SessionBootResponse,
+): void {
+  queryClient.setQueryData(inkadeQueryKeys.bootstrap(), boot.bootstrap);
+  if (boot.authenticated && boot.authStatus === "authenticated") {
+    queryClient.setQueryData(inkadeQueryKeys.whoami(), normalizeSessionBootWhoami(boot));
+    queryClient.setQueryData(inkadeQueryKeys.spaces(false), boot.spaces);
+    queryClient.setQueryData(inkadeQueryKeys.workspaceSummary(), boot.workspaceSummary);
+  }
+}
+
+export function sessionBootStatusToAuthError(
+  authStatus: SessionBootUnauthenticatedStatus,
+): InkadeApiError {
+  switch (authStatus) {
+    case "token_revoked":
+      return new InkadeApiError(401, "TOKEN_REVOKED", "API token has been revoked");
+    case "session_expired":
+      return new InkadeApiError(401, "SESSION_EXPIRED", "Session has expired");
+    case "forbidden":
+      return new InkadeApiError(403, "FORBIDDEN", "Access to requested workspace is forbidden");
+    case "invalid_token":
+      return new InkadeApiError(401, "UNAUTHORIZED", "Invalid API token");
+    case "unauthenticated":
+      return new InkadeApiError(401, "UNAUTHORIZED", "Authentication required");
+  }
 }
 
 export function isInPlaceSessionExpiredError(error: unknown): boolean {

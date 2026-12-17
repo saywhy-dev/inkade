@@ -1,0 +1,390 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { asSpaceId, type Space, type WorkspaceSummary } from "@inkade/core";
+import { cleanupAllTestServers, createCookieFetch, startTestServer } from "../../test/harness.ts";
+
+afterEach(cleanupAllTestServers);
+
+function parseSetCookieHeaders(res: Response): readonly string[] {
+  const headersObj = res.headers as unknown as { getSetCookie?: () => string[] };
+  if (typeof headersObj.getSetCookie === "function") {
+    return headersObj.getSetCookie();
+  }
+  const single = res.headers.get("set-cookie");
+  return single ? [single] : [];
+}
+
+function assertPrivateNoStoreHeaders(res: Response): void {
+  expect(res.headers.get("cache-control")).toBe("no-store, private");
+  const varyParts = (res.headers.get("vary") ?? "")
+    .split(",")
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
+  expect(varyParts).toContain("authorization");
+  expect(varyParts).toContain("cookie");
+  expect(varyParts).toContain("x-inkade-workspace");
+}
+
+function assertNoPrivatePayloadLeak(
+  parsed: Record<string, unknown>,
+  rawText: string,
+  secretMarkers: readonly string[],
+): void {
+  expect("whoami" in parsed && parsed.whoami !== undefined && parsed.whoami !== null).toBe(false);
+  expect("spaces" in parsed && parsed.spaces !== undefined && parsed.spaces !== null).toBe(false);
+  expect(
+    "workspaceSummary" in parsed &&
+      parsed.workspaceSummary !== undefined &&
+      parsed.workspaceSummary !== null,
+  ).toBe(false);
+  for (const marker of secretMarkers) {
+    expect(rawText).not.toContain(marker);
+  }
+}
+
+describe("GET /api/v1/session/boot (single-RTT 6-state contract)", () => {
+  test("enforces all 6 authStatus states, cache headers, hint cookie, serverInstanceId parity, and zero leakage", async () => {
+    const { baseUrl, instance } = await startTestServer({
+      prefix: "inkade-session-boot-",
+      localAutoAuth: false,
+      allowSignup: true,
+      trustProxy: true,
+    });
+
+    // Sign up Alice (owner + personal workspace) and Bob (separate workspace)
+    const aliceCookies = new Map<string, string>();
+    const aliceFetch = createCookieFetch(aliceCookies);
+    const aliceSignUp = await aliceFetch(`${baseUrl}/api/auth/sign-up/email`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "Alice Boot",
+        email: "alice-boot@example.test",
+        password: "Password123!",
+      }),
+    });
+    expect(aliceSignUp.status).toBe(200);
+
+    const aliceBootInitial = await aliceFetch(`${baseUrl}/api/v1/session/boot`);
+    expect(aliceBootInitial.status).toBe(200);
+    const aliceBootJsonInitial = (await aliceBootInitial.json()) as {
+      readonly authenticated: boolean;
+      readonly whoami: { readonly workspaceId: string };
+      readonly spaces: readonly Space[];
+    };
+    expect(aliceBootJsonInitial.authenticated).toBe(true);
+    const aliceSpaceId = aliceBootJsonInitial.spaces[0]!.id;
+
+    const aliceSecretTitle = "ALICE_PRIVATE_MANUSCRIPT_CANARY";
+    const aliceDocRes = await aliceFetch(`${baseUrl}/api/v1/documents`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        spaceId: aliceSpaceId,
+        kind: "article",
+        title: aliceSecretTitle,
+        contentMarkdown: "Confidential Alice draft",
+      }),
+    });
+    expect(aliceDocRes.status).toBe(201);
+
+    const bobCookies = new Map<string, string>();
+    const bobFetch = createCookieFetch(bobCookies);
+    const bobSignUp = await bobFetch(`${baseUrl}/api/auth/sign-up/email`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "Bob Boot",
+        email: "bob-boot@example.test",
+        password: "Password123!",
+      }),
+    });
+    expect(bobSignUp.status).toBe(200);
+    const bobWsRes = await bobFetch(`${baseUrl}/api/v1/workspaces`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Bob Secret Vault" }),
+    });
+    expect(bobWsRes.status).toBe(201);
+    const bobWsBody = (await bobWsRes.json()) as { readonly workspace: { readonly workspaceId: string } };
+    const bobWorkspaceId = bobWsBody.workspace.workspaceId;
+    const bobSpaceSecretName = "BOB_RESTRICTED_SPACE_CANARY";
+    const bobSpaceRes = await bobFetch(`${baseUrl}/api/v1/spaces`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-inkade-workspace": bobWorkspaceId,
+      },
+      body: JSON.stringify({ name: bobSpaceSecretName, slug: "bob-restricted-canary" }),
+    });
+    expect(bobSpaceRes.status).toBe(201);
+    const bobSpaceBody = (await bobSpaceRes.json()) as { readonly space: Space };
+    const bobSecretTitle = "BOB_SECRET_DOC_CANARY";
+    const bobDocRes = await bobFetch(`${baseUrl}/api/v1/documents`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-inkade-workspace": bobWorkspaceId,
+      },
+      body: JSON.stringify({
+        spaceId: bobSpaceBody.space.id,
+        kind: "article",
+        title: bobSecretTitle,
+        contentMarkdown: "Confidential Bob content",
+      }),
+    });
+    expect(bobDocRes.status).toBe(201);
+
+    const secretMarkers = [
+      aliceSecretTitle,
+      bobSpaceSecretName,
+      bobSecretTitle,
+      bobWorkspaceId,
+      "alice-boot@example.test",
+      "bob-boot@example.test",
+    ];
+
+    const bootstrapRefRes = await fetch(`${baseUrl}/api/v1/bootstrap`);
+    expect(bootstrapRefRes.status).toBe(200);
+    const bootstrapRef = (await bootstrapRefRes.json()) as Record<string, unknown>;
+    expect(bootstrapRef.serverInstanceId).toBe(instance.services.serverInstanceId);
+
+    // 1. No credentials -> authenticated: false, authStatus: "unauthenticated", zero private fields
+    const unauthRes = await fetch(`${baseUrl}/api/v1/session/boot`);
+    expect(unauthRes.status).toBe(200);
+    assertPrivateNoStoreHeaders(unauthRes);
+    expect(parseSetCookieHeaders(unauthRes)).toEqual([]);
+    const unauthRaw = await unauthRes.text();
+    const unauthParsed = JSON.parse(unauthRaw) as Record<string, unknown>;
+    expect(unauthParsed.authenticated).toBe(false);
+    expect(unauthParsed.authStatus).toBe("unauthenticated");
+    expect(unauthParsed.bootstrap).toEqual(bootstrapRef);
+    assertNoPrivatePayloadLeak(unauthParsed, unauthRaw, secretMarkers);
+
+    // 2. Expired cookie (both stale token & real expired row in `sessions` table) -> "session_expired"
+    const expiredCookies = new Map<string, string>();
+    const expiredFetch = createCookieFetch(expiredCookies);
+    const expiredSignUp = await expiredFetch(`${baseUrl}/api/auth/sign-up/email`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "Expired Cookie User",
+        email: "expired-cookie@example.test",
+        password: "Password123!",
+      }),
+    });
+    expect(expiredSignUp.status).toBe(200);
+    const expiredCookieStr = [...expiredCookies.entries()].map(([k, v]) => `${k}=${v}`).join("; ");
+    instance.sqlite.run(
+      "UPDATE sessions SET expires_at = ? WHERE user_id IN (SELECT id FROM users WHERE email = ?)",
+      [0, "expired-cookie@example.test"],
+    );
+
+    for (const cookieHeader of [
+      expiredCookieStr,
+      "better-auth.session_token=expired_bogus_session_cookie",
+    ]) {
+      const expRes = await fetch(`${baseUrl}/api/v1/session/boot`, {
+        headers: { cookie: cookieHeader },
+      });
+      expect(expRes.status).toBe(200);
+      assertPrivateNoStoreHeaders(expRes);
+      const expRaw = await expRes.text();
+      const expParsed = JSON.parse(expRaw) as Record<string, unknown>;
+      expect(expParsed.authenticated).toBe(false);
+      expect(expParsed.authStatus).toBe("session_expired");
+      expect(expParsed.bootstrap).toEqual(bootstrapRef);
+      assertNoPrivatePayloadLeak(expParsed, expRaw, secretMarkers);
+    }
+
+    // 3. Invalid Bearer Token -> "invalid_token", zero private fields
+    const invalidRes = await fetch(`${baseUrl}/api/v1/session/boot`, {
+      headers: { authorization: "Bearer ink_invalid_nonexistent_token" },
+    });
+    expect(invalidRes.status).toBe(200);
+    assertPrivateNoStoreHeaders(invalidRes);
+    const invalidRaw = await invalidRes.text();
+    const invalidParsed = JSON.parse(invalidRaw) as Record<string, unknown>;
+    expect(invalidParsed.authenticated).toBe(false);
+    expect(invalidParsed.authStatus).toBe("invalid_token");
+    assertNoPrivatePayloadLeak(invalidParsed, invalidRaw, secretMarkers);
+
+    // 4. Revoked Bearer Token -> "token_revoked" (never bypassed even if accompanied by valid Cookie)
+    const tokenCreateRes = await aliceFetch(`${baseUrl}/api/v1/tokens`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "revocable-boot-token",
+        scope: {
+          permission: "write",
+          spaceIds: "*",
+          includeDescendants: true,
+          denyHardDelete: false,
+        },
+      }),
+    });
+    expect(tokenCreateRes.status).toBe(201);
+    const createdToken = (await tokenCreateRes.json()) as {
+      readonly token: { readonly id: string };
+      readonly rawToken: string;
+    };
+    const revokeRes = await aliceFetch(`${baseUrl}/api/v1/tokens/${createdToken.token.id}/revoke`, {
+      method: "POST",
+    });
+    expect(revokeRes.status).toBe(200);
+
+    const aliceCookieHeader = [...aliceCookies.entries()].map(([k, v]) => `${k}=${v}`).join("; ");
+    const revokedRes = await fetch(`${baseUrl}/api/v1/session/boot`, {
+      headers: {
+        authorization: `Bearer ${createdToken.rawToken}`,
+        cookie: aliceCookieHeader,
+      },
+    });
+    expect(revokedRes.status).toBe(200);
+    assertPrivateNoStoreHeaders(revokedRes);
+    const revokedRaw = await revokedRes.text();
+    const revokedParsed = JSON.parse(revokedRaw) as Record<string, unknown>;
+    expect(revokedParsed.authenticated).toBe(false);
+    expect(revokedParsed.authStatus).toBe("token_revoked");
+    assertNoPrivatePayloadLeak(revokedParsed, revokedRaw, secretMarkers);
+
+    // 5. Unauthorized X-Inkade-Workspace header -> "forbidden", zero private fields or cross-workspace leak
+    const forbiddenRes = await aliceFetch(`${baseUrl}/api/v1/session/boot`, {
+      headers: { "x-inkade-workspace": bobWorkspaceId },
+    });
+    expect(forbiddenRes.status).toBe(200);
+    assertPrivateNoStoreHeaders(forbiddenRes);
+    const forbiddenRaw = await forbiddenRes.text();
+    const forbiddenParsed = JSON.parse(forbiddenRaw) as Record<string, unknown>;
+    expect(forbiddenParsed.authenticated).toBe(false);
+    expect(forbiddenParsed.authStatus).toBe("forbidden");
+    assertNoPrivatePayloadLeak(forbiddenParsed, forbiddenRaw, secretMarkers);
+
+    // 6. Authenticated Cookie Session -> exact parity with /bootstrap, /whoami, /spaces, /workspace/summary + inkade_session_hint
+    const [bootAuthRes, whoamiRefRes, spacesRefRes, summaryRefRes] = await Promise.all([
+      aliceFetch(`${baseUrl}/api/v1/session/boot`, {
+        headers: { "x-forwarded-proto": "https" },
+      }),
+      aliceFetch(`${baseUrl}/api/v1/whoami`, {
+        headers: { "x-forwarded-proto": "https" },
+      }),
+      aliceFetch(`${baseUrl}/api/v1/spaces`),
+      aliceFetch(`${baseUrl}/api/v1/workspace/summary`),
+    ]);
+    expect(bootAuthRes.status).toBe(200);
+    assertPrivateNoStoreHeaders(bootAuthRes);
+    const bootHintCookies = parseSetCookieHeaders(bootAuthRes).filter((c) =>
+      c.startsWith("inkade_session_hint="),
+    );
+    const whoamiHintCookies = parseSetCookieHeaders(whoamiRefRes).filter((c) =>
+      c.startsWith("inkade_session_hint="),
+    );
+    expect(bootHintCookies.length).toBe(1);
+    expect(bootHintCookies).toEqual(whoamiHintCookies);
+    expect(bootHintCookies[0]).toContain("; Secure");
+
+    const bootAuthBody = (await bootAuthRes.json()) as {
+      readonly bootstrap: { readonly serverInstanceId?: string };
+      readonly authenticated: boolean;
+      readonly authStatus: string;
+      readonly whoami: Record<string, unknown>;
+      readonly spaces: readonly Space[];
+      readonly workspaceSummary: WorkspaceSummary;
+    };
+    const whoamiRefBody = (await whoamiRefRes.json()) as Record<string, unknown>;
+    const spacesRefBody = (await spacesRefRes.json()) as { readonly spaces: readonly Space[] };
+    const summaryRefBody = (await summaryRefRes.json()) as WorkspaceSummary;
+
+    expect(bootAuthBody.authenticated).toBe(true);
+    expect(bootAuthBody.authStatus).toBe("authenticated");
+    expect(bootAuthBody.bootstrap).toEqual(bootstrapRef);
+    expect(bootAuthBody.bootstrap.serverInstanceId).toBe(instance.services.serverInstanceId);
+    expect(bootAuthBody.whoami).toEqual(whoamiRefBody);
+    expect(bootAuthBody.whoami.serverInstanceId).toBe(instance.services.serverInstanceId);
+    expect(bootAuthBody.spaces).toEqual(spacesRefBody.spaces);
+    expect(bootAuthBody.workspaceSummary).toEqual(summaryRefBody);
+
+    // 7. Scoped Bearer Token with empty space intersection -> spaces: [] and zeroed workspaceSummary matching /spaces & /workspace/summary
+    const emptyIntersectionTokenRes = await aliceFetch(`${baseUrl}/api/v1/tokens`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "empty-space-intersection",
+        scope: {
+          permission: "read",
+          spaceIds: [asSpaceId("spc_nonexistent_intersection")],
+          includeDescendants: true,
+          denyHardDelete: true,
+        },
+      }),
+    });
+    expect(emptyIntersectionTokenRes.status).toBe(201);
+    const emptyToken = (await emptyIntersectionTokenRes.json()) as { readonly rawToken: string };
+    const emptyHeaders = { authorization: `Bearer ${emptyToken.rawToken}` };
+
+    const [emptyBootRes, emptySpacesRes, emptySummaryRes] = await Promise.all([
+      fetch(`${baseUrl}/api/v1/session/boot`, { headers: emptyHeaders }),
+      fetch(`${baseUrl}/api/v1/spaces`, { headers: emptyHeaders }),
+      fetch(`${baseUrl}/api/v1/workspace/summary`, { headers: emptyHeaders }),
+    ]);
+    expect(emptyBootRes.status).toBe(200);
+    expect(emptySpacesRes.status).toBe(200);
+    expect(emptySummaryRes.status).toBe(200);
+    assertPrivateNoStoreHeaders(emptyBootRes);
+    expect(parseSetCookieHeaders(emptyBootRes)).toEqual([]);
+
+    const emptyBootRaw = await emptyBootRes.text();
+    expect(emptyBootRaw).not.toContain(aliceSecretTitle);
+    const emptyBoot = JSON.parse(emptyBootRaw) as {
+      readonly authenticated: boolean;
+      readonly authStatus: string;
+      readonly spaces: readonly Space[];
+      readonly workspaceSummary: WorkspaceSummary;
+    };
+    const emptySpacesRef = (await emptySpacesRes.json()) as { readonly spaces: readonly Space[] };
+    const emptySummaryRef = (await emptySummaryRes.json()) as WorkspaceSummary;
+
+    expect(emptyBoot.authenticated).toBe(true);
+    expect(emptyBoot.authStatus).toBe("authenticated");
+    expect(emptyBoot.spaces).toEqual([]);
+    expect(emptyBoot.spaces).toEqual(emptySpacesRef.spaces);
+    expect(emptyBoot.workspaceSummary.spaces).toEqual([]);
+    expect(emptyBoot.workspaceSummary.inboxCount).toBe(0);
+    expect(emptyBoot.workspaceSummary.openTaskCount ?? 0).toBe(0);
+    expect(emptyBoot.workspaceSummary.unreadDigestDocsCount).toBe(0);
+    expect(emptyBoot.workspaceSummary.pinnedDocuments ?? []).toEqual([]);
+    expect(emptyBoot.workspaceSummary).toEqual(emptySummaryRef);
+  });
+
+  test("localAutoAuth authenticates by default and fails closed with forbidden on non-member workspace header", async () => {
+    const { baseUrl, instance } = await startTestServer({
+      prefix: "inkade-session-boot-local-",
+      localAutoAuth: true,
+    });
+
+    const bootOk = await fetch(`${baseUrl}/api/v1/session/boot`);
+    expect(bootOk.status).toBe(200);
+    assertPrivateNoStoreHeaders(bootOk);
+    const okBody = (await bootOk.json()) as {
+      readonly authenticated: boolean;
+      readonly authStatus: string;
+      readonly bootstrap: { readonly authMode: string; readonly serverInstanceId?: string };
+      readonly whoami: { readonly serverInstanceId?: string };
+    };
+    expect(okBody.authenticated).toBe(true);
+    expect(okBody.authStatus).toBe("authenticated");
+    expect(okBody.bootstrap.authMode).toBe("local-auto");
+    expect(okBody.bootstrap.serverInstanceId).toBe(instance.services.serverInstanceId);
+    expect(okBody.whoami.serverInstanceId).toBe(instance.services.serverInstanceId);
+
+    const bootForbidden = await fetch(`${baseUrl}/api/v1/session/boot`, {
+      headers: { "x-inkade-workspace": "ws_nonexistent_target" },
+    });
+    expect(bootForbidden.status).toBe(200);
+    assertPrivateNoStoreHeaders(bootForbidden);
+    const forbiddenRaw = await bootForbidden.text();
+    const forbiddenBody = JSON.parse(forbiddenRaw) as Record<string, unknown>;
+    expect(forbiddenBody.authenticated).toBe(false);
+    expect(forbiddenBody.authStatus).toBe("forbidden");
+    assertNoPrivatePayloadLeak(forbiddenBody, forbiddenRaw, []);
+  });
+});

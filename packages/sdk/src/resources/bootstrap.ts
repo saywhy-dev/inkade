@@ -1,10 +1,15 @@
 import type {
-  BootstrapWorkspaceSummary as CoreBootstrapWorkspaceSummary,
+  BootstrapResponse as CoreBootstrapResponse,
   SetupOwnerRequest,
   EmbedCommandInput,
   EmbedShellEventInput,
   EmbedTicketExchangeResponse,
   EmbedTicketResponse,
+  SessionBootAuthStatus as CoreSessionBootAuthStatus,
+  SessionBootAuthenticatedResponse as CoreSessionBootAuthenticatedResponse,
+  SessionBootResponse as CoreSessionBootResponse,
+  SessionBootUnauthenticatedResponse as CoreSessionBootUnauthenticatedResponse,
+  SessionBootUnauthenticatedStatus as CoreSessionBootUnauthenticatedStatus,
   UserId,
   WhoAmIResponse,
   Workspace,
@@ -22,15 +27,12 @@ export interface HealthResponse {
  * Unauthenticated-safe projection of the default workspace returned by `GET /api/v1/bootstrap`.
  * The endpoint is public, so it never exposes `ownerUserId` or the internal `slug`/`name`.
  */
-type BootstrapWorkspaceSummary = CoreBootstrapWorkspaceSummary;
-
-export interface BootstrapResponse {
-  readonly initialized: boolean;
-  readonly hasUsers: boolean;
-  readonly allowSignup?: boolean | undefined;
-  readonly authMode: "local-auto" | "better-auth";
-  readonly workspace: BootstrapWorkspaceSummary | null;
-}
+export type BootstrapResponse = CoreBootstrapResponse;
+export type SessionBootAuthStatus = CoreSessionBootAuthStatus;
+export type SessionBootUnauthenticatedStatus = CoreSessionBootUnauthenticatedStatus;
+export type SessionBootAuthenticatedResponse = CoreSessionBootAuthenticatedResponse;
+export type SessionBootUnauthenticatedResponse = CoreSessionBootUnauthenticatedResponse;
+export type SessionBootResponse = CoreSessionBootResponse;
 
 export type SetupOwnerInput = SetupOwnerRequest;
 
@@ -69,6 +71,7 @@ export interface AuthEmailSessionResponse {
 export interface BootstrapResource {
   health(): Promise<HealthResponse>;
   status(): Promise<BootstrapResponse>;
+  sessionBoot(): Promise<SessionBootResponse>;
   setupOwner(input: SetupOwnerInput): Promise<SetupOwnerResponse>;
 }
 
@@ -112,6 +115,7 @@ export function createBootstrapResource(transport: InkadeHttpTransport): Bootstr
   return {
     health: () => transport.requestJson<HealthResponse>("/api/v1/health"),
     status: () => transport.requestJson<BootstrapResponse>("/api/v1/bootstrap"),
+    sessionBoot: () => transport.requestJson<SessionBootResponse>("/api/v1/session/boot"),
     setupOwner: (input) =>
       transport.requestJson<SetupOwnerResponse>("/api/v1/bootstrap/setup", {
         method: "POST",

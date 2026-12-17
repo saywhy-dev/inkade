@@ -1,8 +1,20 @@
 import "../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import { asSpaceId, asWorkspaceId, SYNC_SCHEMA_VERSION } from "@inkade/core";
-import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
-import { InkadeSdkProvider, useInkadeWhoami } from "@inkade/sdk/react";
+import { asSpaceId, asWorkspaceId, SYNC_SCHEMA_VERSION, type WorkspaceSummary } from "@inkade/core";
+import {
+  inkadeQueryKeys,
+  type BootstrapResponse,
+  type SessionBootResponse,
+  type SessionBootUnauthenticatedStatus,
+} from "@inkade/sdk";
+import {
+  InkadeSdkProvider,
+  useInkadeBootstrap,
+  useInkadeSpaces,
+  useInkadeWhoami,
+  useInkadeWorkspaceSummary,
+} from "@inkade/sdk/react";
+import { QueryClient } from "@tanstack/react-query";
 import {
   getNamespaceIdbVfsDbName,
   SyncNamespaceRegistry,
@@ -82,6 +94,64 @@ function makeValidCachedWhoami(overrides?: Record<string, unknown>) {
       denyHardDelete: false,
     },
     ...overrides,
+  };
+}
+
+function makeTestWorkspaceSummary(): WorkspaceSummary {
+  return {
+    spaces: [],
+    pinnedDocuments: [],
+    inboxCount: 0,
+    openTaskCount: 0,
+    attentionThreadsCount: 0,
+    runningThreadsCount: 0,
+    failedThreadsCount: 0,
+    waitingThreadsCount: 0,
+    unreadDigestDocsCount: 0,
+    failedBriefingsCount: 0,
+    tags: [],
+    dailyActivity: [],
+  };
+}
+
+function makeSessionBootOk(
+  whoami: ReturnType<typeof makeValidCachedWhoami> = makeValidCachedWhoami(),
+  bootstrapOverrides: Partial<BootstrapResponse> = {},
+): SessionBootResponse {
+  return {
+    bootstrap: {
+      initialized: true,
+      hasUsers: true,
+      authMode: "better-auth",
+      allowSignup: true,
+      workspace: null,
+      serverInstanceId: "srv_boot_web_test",
+      ...bootstrapOverrides,
+    },
+    authenticated: true,
+    authStatus: "authenticated",
+    whoami: whoami as never,
+    spaces: whoami.visibleSpaces ?? [],
+    workspaceSummary: makeTestWorkspaceSummary(),
+  };
+}
+
+function makeSessionBootUnauth(
+  authStatus: SessionBootUnauthenticatedStatus = "unauthenticated",
+  bootstrapOverrides: Partial<BootstrapResponse> = {},
+): SessionBootResponse {
+  return {
+    bootstrap: {
+      initialized: true,
+      hasUsers: true,
+      authMode: "better-auth",
+      allowSignup: true,
+      workspace: null,
+      serverInstanceId: "srv_boot_web_test",
+      ...bootstrapOverrides,
+    },
+    authenticated: false,
+    authStatus,
   };
 }
 
@@ -215,14 +285,8 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
     resetInkadeClient();
 
     const client = createTestInkadeClient();
-    client.bootstrap.status = () =>
-      Promise.resolve({
-        initialized: true,
-        authMode: "better-auth",
-        allowSignup: false,
-      } as never);
-    client.auth.whoami = () =>
-      Promise.reject(new InkadeApiError(401, "UNAUTHORIZED", "Not authenticated"));
+    client.bootstrap.sessionBoot = () =>
+      Promise.resolve(makeSessionBootUnauth("unauthenticated", { allowSignup: false }));
 
     const handle = await renderWithApp(
       <AuthGate>
@@ -278,12 +342,14 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
   it("renders FirstRunSetupView when bootstrap reports initialized: false (needsSetup)", async () => {
     harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
     const client = createTestInkadeClient();
-    client.bootstrap.status = () =>
-      Promise.resolve({
-        initialized: false,
-        authMode: "better-auth",
-        allowSignup: true,
-      } as never);
+    client.bootstrap.sessionBoot = () =>
+      Promise.resolve(
+        makeSessionBootUnauth("unauthenticated", {
+          initialized: false,
+          hasUsers: false,
+          allowSignup: true,
+        }),
+      );
 
     const handle = await renderWithApp(
       <AuthGate>
@@ -317,8 +383,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
   it("enters offline workspace mode from the cached snapshot when the server is unreachable", async () => {
     harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
     const client = createTestInkadeClient();
-    client.bootstrap.status = () => Promise.reject(new TypeError("Failed to fetch"));
-    client.auth.whoami = () => Promise.reject(new TypeError("Failed to fetch"));
+    client.bootstrap.sessionBoot = () => Promise.reject(new TypeError("Failed to fetch"));
 
     const cachedWhoami = makeValidCachedWhoami({ userId: "usr_offline" });
     setSessionHintForWhoami(cachedWhoami);
@@ -373,8 +438,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
     );
 
     const client = createTestInkadeClient();
-    client.bootstrap.status = () => Promise.reject(new InkadeApiError(401, "UNAUTHORIZED", "gone"));
-    client.auth.whoami = () => Promise.reject(new InkadeApiError(401, "UNAUTHORIZED", "gone"));
+    client.bootstrap.sessionBoot = () => Promise.resolve(makeSessionBootUnauth("session_expired"));
 
     const handle = await renderWithApp(
       <AuthGate>
@@ -402,25 +466,14 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
     let phase: "offline" | "online_ok" | "revoked" = "offline";
 
     const client = createTestInkadeClient();
-    client.bootstrap.status = () => {
+    client.bootstrap.sessionBoot = () => {
       if (phase === "offline") return Promise.reject(new TypeError("Failed to fetch"));
       if (phase === "revoked") {
-        return Promise.reject(new InkadeApiError(401, "TOKEN_REVOKED", "Token revoked"));
-      }
-      return Promise.resolve({
-        initialized: true,
-        authMode: "better-auth",
-        allowSignup: true,
-      } as never);
-    };
-    client.auth.whoami = () => {
-      if (phase === "offline") return Promise.reject(new TypeError("Failed to fetch"));
-      if (phase === "revoked") {
-        return Promise.reject(new InkadeApiError(401, "TOKEN_REVOKED", "Token revoked"));
+        return Promise.resolve(makeSessionBootUnauth("token_revoked"));
       }
       const onlineWhoami = makeValidCachedWhoami({ userId: "usr_online" });
       setSessionHintForWhoami(onlineWhoami);
-      return Promise.resolve(onlineWhoami as never);
+      return Promise.resolve(makeSessionBootOk(onlineWhoami));
     };
 
     const initialCachedWhoami = makeValidCachedWhoami({ userId: "usr_cached" });
@@ -558,6 +611,21 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
         init?.headers ?? (input instanceof Request ? input.headers : undefined),
       );
       seenSecrets.push(headers.get("x-inkade-sidecar-secret"));
+      if (url === "http://127.0.0.1:43210/api/v1/session/boot") {
+        bootstrapRequests += 1;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify(
+              makeSessionBootOk(makeValidCachedWhoami({ userId: "usr_local" }), {
+                hasUsers: false,
+                allowSignup: false,
+                authMode: "local-auto",
+              }),
+            ),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
       if (url === "http://127.0.0.1:43210/api/v1/bootstrap") {
         bootstrapRequests += 1;
         return Promise.resolve(
@@ -690,6 +758,20 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       if (headers.get("x-inkade-sidecar-secret") !== "sec_relaunch_456") {
         return Promise.resolve(new Response(JSON.stringify({ error: { code: "FORBIDDEN" } }), { status: 403 }));
       }
+      if (url === "http://127.0.0.1:44556/api/v1/session/boot") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify(
+              makeSessionBootOk(makeValidCachedWhoami({ userId: "usr_local" }), {
+                hasUsers: false,
+                allowSignup: false,
+                authMode: "local-auto",
+              }),
+            ),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
       if (url === "http://127.0.0.1:44556/api/v1/bootstrap") {
         return Promise.resolve(
           new Response(
@@ -791,6 +873,20 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
         return Promise.resolve(new Response(JSON.stringify({ error: { code: "FORBIDDEN" } }), { status: 403 }));
       }
       statuses.push(200);
+      if (url.endsWith("/api/v1/session/boot")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify(
+              makeSessionBootOk(makeValidCachedWhoami({ userId: "usr_local" }), {
+                hasUsers: false,
+                allowSignup: false,
+                authMode: "local-auto",
+              }),
+            ),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
       if (url.endsWith("/api/v1/bootstrap")) {
         return Promise.resolve(
           new Response(
@@ -844,7 +940,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
         { label: "reloaded page hydrated sidecar secret" },
       );
       expect(startCalls).toBe(0);
-      expect(statuses.length).toBeGreaterThanOrEqual(2);
+      expect(statuses).toEqual([200]);
       expect(statuses.every((s) => s === 200)).toBe(true);
     } finally {
       await handle.unmount();
@@ -875,7 +971,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
     };
 
     const client = createTestInkadeClient();
-    client.bootstrap.status = () => Promise.reject(new TypeError("Failed to fetch"));
+    client.bootstrap.sessionBoot = () => Promise.reject(new TypeError("Failed to fetch"));
 
     const handle = await renderWithApp(
       <AuthGate>
@@ -903,19 +999,11 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
     let unmountCount = 0;
 
     const client = createTestInkadeClient();
-    client.bootstrap.status = () => {
-      if (phase === "offline") return Promise.reject(new TypeError("Failed to fetch"));
-      return Promise.resolve({
-        initialized: true,
-        authMode: "better-auth",
-        allowSignup: true,
-      } as never);
-    };
-    client.auth.whoami = () => {
+    client.bootstrap.sessionBoot = () => {
       if (phase === "offline") return Promise.reject(new TypeError("Failed to fetch"));
       const aliceWhoami = makeValidCachedWhoami({ tokenName: "Alice", userId: "usr_alice" });
       setSessionHintForWhoami(aliceWhoami);
-      return Promise.resolve(aliceWhoami as never);
+      return Promise.resolve(makeSessionBootOk(aliceWhoami));
     };
 
     function StatefulWorkspaceChild() {
@@ -1075,22 +1163,14 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
     let unmountCount = 0;
 
     const client = createTestInkadeClient();
-    client.bootstrap.status = () => {
-      if (serverMode === "offline") return Promise.reject(new TypeError("Failed to fetch"));
-      return Promise.resolve({
-        initialized: true,
-        authMode: "better-auth",
-        allowSignup: true,
-      } as never);
-    };
-    client.auth.whoami = () => {
+    client.bootstrap.sessionBoot = () => {
       if (serverMode === "offline") return Promise.reject(new TypeError("Failed to fetch"));
       if (serverMode === "expired") {
-        return Promise.reject(new InkadeApiError(401, "SESSION_EXPIRED", "Session expired"));
+        return Promise.resolve(makeSessionBootUnauth("session_expired"));
       }
       const okWhoami = makeValidCachedWhoami({ userId: "usr_live" });
       setSessionHintForWhoami(okWhoami);
-      return Promise.resolve(okWhoami as never);
+      return Promise.resolve(makeSessionBootOk(okWhoami));
     };
 
     function ChildEditor() {
@@ -1242,12 +1322,10 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       // Part 1: Cold start plain 401 and single 403 preserve queue & emergency draft (0 DB deletes)
       let authMode: "401" | "403" | "revoked" = "401";
       const client = createTestInkadeClient();
-      client.bootstrap.status = () =>
-        Promise.resolve({ initialized: true, authMode: "better-auth", allowSignup: true } as never);
-      client.auth.whoami = () => {
-        if (authMode === "401") return Promise.reject(new InkadeApiError(401, "UNAUTHORIZED", "Session expired"));
-        if (authMode === "403") return Promise.reject(new InkadeApiError(403, "FORBIDDEN", "Resource denied"));
-        return Promise.reject(new InkadeApiError(401, "TOKEN_REVOKED", "Token revoked"));
+      client.bootstrap.sessionBoot = () => {
+        if (authMode === "401") return Promise.resolve(makeSessionBootUnauth("session_expired"));
+        if (authMode === "403") return Promise.resolve(makeSessionBootUnauth("forbidden"));
+        return Promise.resolve(makeSessionBootUnauth("token_revoked"));
       };
 
       const h401 = await renderWithApp(
@@ -1363,10 +1441,8 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       });
 
       const client = createTestInkadeClient();
-      client.bootstrap.status = () =>
-        Promise.resolve({ initialized: true, authMode: "better-auth", allowSignup: true } as never);
-      client.auth.whoami = () =>
-        Promise.reject(new InkadeApiError(401, "UNAUTHORIZED", "Not authenticated"));
+      client.bootstrap.sessionBoot = () =>
+        Promise.resolve(makeSessionBootUnauth("unauthenticated"));
 
       const mounted = await renderWithApp(
         <AuthGate>
@@ -1393,6 +1469,102 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       resetWebSessionLifecycleForTests();
       if (prevIdbDesc) Object.defineProperty(globalThis, "indexedDB", prevIdbDesc);
       else Reflect.deleteProperty(globalThis, "indexedDB");
+    }
+  });
+
+  it("completes cold boot in a single /api/v1/session/boot RTT and seeds bootstrap, whoami, spaces, and workspaceSummary with zero follow-up requests", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+    const requestedPaths: string[] = [];
+    const whoamiPayload = makeValidCachedWhoami({
+      userId: "usr_single_rtt",
+      visibleSpaces: [
+        {
+          id: asSpaceId("spc_single_rtt"),
+          workspaceId: asWorkspaceId("ws_default"),
+          parentId: null,
+          slug: "single-rtt",
+          name: "Single RTT Space",
+          sortOrder: 0,
+          archivedAt: null,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-01T00:00:00.000Z",
+        },
+      ],
+    });
+    setSessionHintForWhoami(whoamiPayload);
+
+    const bootResponse = makeSessionBootOk(whoamiPayload, {
+      serverInstanceId: "srv_single_rtt_check",
+    });
+
+    const mockFetch: typeof fetch = ((input: RequestInfo | URL) => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const pathname = new URL(rawUrl).pathname;
+      requestedPaths.push(pathname);
+      if (pathname === "/api/v1/session/boot") {
+        return Promise.resolve(
+          new Response(JSON.stringify(bootResponse), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ error: { code: "UNEXPECTED", message: pathname } }), {
+          status: 500,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    }) as typeof fetch;
+
+    const client = createTestInkadeClient(mockFetch);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { staleTime: 15_000, retry: false } },
+    });
+
+    function BootConsumersProbe() {
+      const bootstrap = useInkadeBootstrap();
+      const whoami = useInkadeWhoami();
+      const spaces = useInkadeSpaces();
+      const summary = useInkadeWorkspaceSummary();
+      return (
+        <div data-testid="single-rtt-probe">
+          {`${bootstrap.data?.serverInstanceId ?? "none"}|${whoami.data?.serverInstanceId ?? "none"}|${spaces.data?.length ?? -1}|${summary.data?.inboxCount ?? -1}`}
+        </div>
+      );
+    }
+
+    const handle = await renderWithApp(
+      <AuthGate>
+        <BootConsumersProbe />
+      </AuthGate>,
+      { container: harness.container, client, queryClient },
+    );
+
+    try {
+      await waitForCondition(
+        () =>
+          harness!.container.querySelector('[data-testid="single-rtt-probe"]')?.textContent ===
+          "srv_single_rtt_check|srv_single_rtt_check|1|0",
+        { label: "AuthGate + child queries hydrated from single-RTT sessionBoot" },
+      );
+      await new Promise((r) => setTimeout(r, 25));
+
+      expect(requestedPaths.filter((p) => p === "/api/v1/session/boot")).toHaveLength(1);
+      expect(requestedPaths.filter((p) => p === "/api/v1/whoami")).toHaveLength(0);
+      expect(requestedPaths.filter((p) => p === "/api/v1/bootstrap")).toHaveLength(0);
+      expect(requestedPaths.filter((p) => p === "/api/v1/spaces")).toHaveLength(0);
+      expect(requestedPaths.filter((p) => p === "/api/v1/workspace/summary")).toHaveLength(0);
+      expect(queryClient.getQueryData(inkadeQueryKeys.bootstrap())).toEqual(bootResponse.bootstrap);
+      expect(queryClient.getQueryData(inkadeQueryKeys.spaces(false))).toEqual(
+        whoamiPayload.visibleSpaces,
+      );
+      expect(queryClient.getQueryData(inkadeQueryKeys.workspaceSummary())).toEqual(
+        makeTestWorkspaceSummary(),
+      );
+    } finally {
+      await handle.unmount();
     }
   });
 });

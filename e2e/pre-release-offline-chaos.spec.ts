@@ -727,6 +727,27 @@ test.describe("Pre-Release Offline Chaos: SW Prewarm, Cold Unvisited Routes, Fla
         }
         await route.continue();
       });
+      await page.route("**/api/v1/session/boot*", async (route) => {
+        if (signedOut) {
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              bootstrap: {
+                initialized: true,
+                hasUsers: true,
+                authMode: "better-auth",
+                allowSignup: false,
+                workspace: null,
+              },
+              authenticated: false,
+              authStatus: "unauthenticated",
+            }),
+          });
+          return;
+        }
+        await route.continue();
+      });
 
       // Keep sync push blocked while bringing the browser back online to load the lazy
       // AccountSettings chunk so the pending outbox is deterministically still unsynced when

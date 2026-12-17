@@ -716,6 +716,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     sseHub,
     services,
     principalMiddleware,
+    resolvePrincipal: (req: Request) => resolvePrincipalContextFromRequest(req, principalDeps),
     logger,
     trustProxy,
     configuredBasePath,

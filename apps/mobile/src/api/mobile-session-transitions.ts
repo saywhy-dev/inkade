@@ -141,6 +141,7 @@ export async function handleMobileBootstrapAuthError(
   return runControlledTransition(async () => {
     const outcome = await controller.handleAuthEvent(event);
     if (outcome.handled) {
+      resetSharedMobileHttpTransport();
       if (outcome.action === "paused_session_expired") {
         useAppStore.getState().setSessionExpired(true, message);
       } else if (

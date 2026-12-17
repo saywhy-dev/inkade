@@ -11,7 +11,8 @@ import {
   type WorkspaceMembershipSummary,
   type UserSessionSummary,
 } from "@inkade/core";
-import { createInkadeClient, type FetchLike } from "../client.ts";
+import { createInkadeClient, type FetchLike, type SessionBootResponse } from "../client.ts";
+import { inkadeQueryKeys } from "../query-keys.ts";
 import { isInkadeApiError } from "../errors.ts";
 import { InkadeHttpTransport } from "../http-transport.ts";
 import { subscribeInkadeEvents } from "../sse.ts";
@@ -344,5 +345,92 @@ describe("multi-tenant X-Inkade-Workspace header & SaaS resource clients", () =>
     const signOutReq = rec.requests.find((r) => r.url.endsWith("/api/auth/sign-out"));
     expect(signOutReq?.method).toBe("POST");
     expect(signOutReq?.credentials).toBe("include");
+  });
+
+  test("client.bootstrap.sessionBoot() requests GET /api/v1/session/boot with workspace header and preserves discriminated response", async () => {
+    let phase: "authenticated" | "token_revoked" = "authenticated";
+    const authPayload: SessionBootResponse = {
+      bootstrap: {
+        initialized: true,
+        hasUsers: true,
+        authMode: "better-auth",
+        allowSignup: false,
+        workspace: null,
+        serverInstanceId: "srv_sdk_boot_1",
+      },
+      authenticated: true,
+      authStatus: "authenticated",
+      whoami: {
+        workspaceId: asWorkspaceId("ws_acme"),
+        principalKind: "user",
+        tokenId: null,
+        tokenName: "Owner Session",
+        userId: asUserId("usr_1"),
+        scope: {
+          permission: "write",
+          spaceIds: "*",
+          includeDescendants: true,
+          denyHardDelete: false,
+        },
+        visibleSpaces: [],
+        effectiveSummary: {
+          permission: "write",
+          allowedSpaceIds: "*",
+          includeDescendants: true,
+          tagAllowlist: null,
+          allowedEntityTypes: null,
+          allowedTrustTiers: null,
+          denyHardDelete: false,
+        },
+        serverInstanceId: "srv_sdk_boot_1",
+      },
+      spaces: [],
+      workspaceSummary: {
+        spaces: [],
+        pinnedDocuments: [],
+        inboxCount: 0,
+        openTaskCount: 0,
+        attentionThreadsCount: 0,
+        runningThreadsCount: 0,
+        failedThreadsCount: 0,
+        waitingThreadsCount: 0,
+        unreadDigestDocsCount: 0,
+        failedBriefingsCount: 0,
+        tags: [],
+        dailyActivity: [],
+      },
+    };
+    const revokedPayload: SessionBootResponse = {
+      bootstrap: authPayload.bootstrap,
+      authenticated: false,
+      authStatus: "token_revoked",
+    };
+
+    const rec = createRecordingFetch((req) => {
+      expect(new URL(req.url).pathname).toBe("/api/v1/session/boot");
+      expect(req.method).toBe("GET");
+      return jsonResponse(phase === "authenticated" ? authPayload : revokedPayload);
+    });
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4311",
+      token: "tok_tenant",
+      workspaceId: asWorkspaceId("ws_acme"),
+      fetch: rec.fetch,
+    });
+
+    const okRes = await client.bootstrap.sessionBoot();
+    expect(okRes.authenticated).toBe(true);
+    expect(okRes.authStatus).toBe("authenticated");
+    if (okRes.authenticated) {
+      expect(okRes.bootstrap.serverInstanceId).toBe("srv_sdk_boot_1");
+      expect(okRes.whoami.serverInstanceId).toBe("srv_sdk_boot_1");
+    }
+    expect(rec.requests[0]?.headers["x-inkade-workspace"]).toBe("ws_acme");
+    expect(inkadeQueryKeys.sessionBoot()).toEqual(["inkade", "session-boot"]);
+
+    phase = "token_revoked";
+    const revokedRes = await client.bootstrap.sessionBoot();
+    expect(revokedRes.authenticated).toBe(false);
+    expect(revokedRes.authStatus).toBe("token_revoked");
   });
 });
