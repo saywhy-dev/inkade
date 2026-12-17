@@ -9,8 +9,7 @@ import {
   type Space,
 } from "@inkade/core";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
-import { createTestInkadeClient, makeTestDoc } from "../../test-utils/factories.ts";
-import { runCommandPaletteSearch } from "./command-filters.ts";
+import { makeTestDoc } from "../../test-utils/factories.ts";
 import {
   groupSearchHitsByEntity,
   isBlankDailyDoc,
@@ -95,41 +94,6 @@ describe("command-helpers", () => {
     expect(parseTodoQuickAddQuery("/todo Ship batch cleanup")).toBe("Ship batch cleanup");
     expect(parseTodoQuickAddQuery("待办 整理文档")).toBe("整理文档");
     expect(parseTodoQuickAddQuery("/todo   ")).toBeNull();
-  });
-
-  it("reports semantic fallback errors while still serving keyword hits", async () => {
-    const client = createTestInkadeClient();
-    const semanticBoom = new Error("Embedding worker unavailable");
-    client.search.semantic = () => Promise.reject(semanticBoom);
-    client.search.query = () =>
-      Promise.resolve([
-        {
-          entityType: "document" as const,
-          entityId: "doc_kw",
-          documentId: asDocumentId("doc_kw"),
-          nodeId: null,
-          spaceId: asSpaceId("spc_res"),
-          kind: "article" as const,
-          title: "Fallback Result",
-          snippet: "keyword match",
-          tags: [],
-          score: 1,
-          updatedAt: "2026-12-01T00:00:00.000Z",
-        },
-      ]);
-
-    const outcome = await runCommandPaletteSearch({
-      client,
-      searchMode: "hybrid",
-      q: "fallback",
-      spaceId: undefined,
-      kind: undefined,
-      tag: undefined,
-    });
-
-    expect(outcome.semanticFallbackError).toBe(semanticBoom);
-    expect(outcome.hits).toHaveLength(1);
-    expect(outcome.hits[0]?.matchSource).toBe("keyword");
   });
 
   it("only treats an explicit > or / prefix as a command request", () => {

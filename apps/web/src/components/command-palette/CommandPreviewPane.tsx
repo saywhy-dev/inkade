@@ -183,7 +183,9 @@ export function CommandPaletteFooter({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const fallbackTitle =
-    searchMode === "hybrid" ? t("command.footerTitleHybrid") : t("command.footerTitle");
+    searchMode === "hybrid" || searchMode === "semantic"
+      ? t("command.footerTitleHybrid")
+      : t("command.footerTitle");
 
   return (
     <CommandFooter className="flex-nowrap gap-3">

@@ -147,7 +147,7 @@ export function GlobalCommandPalette({
       bypassDocumentFilter={Boolean(state.lockedSpace) || Boolean(state.quickTagFilter) || state.parsedLive.hasStructuredFilters || state.parsedLive.textQuery.length > 0}
       extraGroups={extraGroups} filterText={state.parsedLive.textQuery}
       hintText={state.t("command.superSyntaxHint")}
-      loading={state.debouncedQuery.length > 0 && state.parsedLive.textQuery.length > 0 && state.searchQuery.isFetching}
+      loading={state.parsedLive.textQuery.length > 0 && state.filteredSearchHits.length === 0 && state.searchQuery.isFetching}
       onBackspaceEmpty={state.handleBackspaceEmpty} onDispatchAde={state.handleDispatchAde}
       onOpenChange={onOpenChange} onOpenInSplit={state.handleOpenInSplit} onQueryChange={state.setQuery}
       onSearchModeChange={state.setSearchMode} onSelectDocument={state.handleSelectDoc}

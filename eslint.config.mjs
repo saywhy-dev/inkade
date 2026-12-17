@@ -156,6 +156,8 @@ export default [
       "inkade-arch/no-mobile-negative-row-margin": "error",
       "inkade-arch/no-mobile-hardcoded-hex": "error",
       "inkade-arch/no-mobile-hardcoded-rgba": "error",
+      "inkade-arch/no-app-n-plus-one-search": "error",
+      "inkade-arch/no-mobile-hot-path-secure-token": "error",
       "boundaries/dependencies": [
         "error",
         {

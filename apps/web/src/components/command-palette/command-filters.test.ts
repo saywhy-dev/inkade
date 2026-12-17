@@ -2,8 +2,6 @@ import "../../test-utils/bootstrap-dom.ts";
 import { describe, expect, it } from "bun:test";
 import { asDocumentId, asSpaceId } from "@inkade/core";
 import { inkadeI18n, initInkadeI18n } from "@inkade/i18n";
-import type { InkadeClient } from "@inkade/sdk";
-import type { SyncSearchIndex } from "@inkade/sync-engine";
 import { parseSuperCommandQuery } from "../../features/shell/super-command-parser.ts";
 import { makeTestDoc, makeTestSpace } from "../../test-utils/factories.ts";
 import {
@@ -11,7 +9,6 @@ import {
   detectClipUrlFromQuery,
   filterCommandRecentDocs,
   filterCommandSearchHits,
-  runCommandPaletteSearch,
 } from "./command-filters.ts";
 import { buildAppearanceCommandActions } from "./command-appearance-actions.tsx";
 import { buildCommandPaletteGroups } from "./command-helpers.ts";
@@ -117,7 +114,7 @@ describe("command filters", () => {
     const base = {
       rawHits: [HIT],
       isCommandMode: false,
-      debouncedTextLength: 3,
+      queryTextLength: 3,
       effectiveScopeSpace: null,
       quickTagFilter: null,
       docById: new Map([[DOC.id, DOC]]),
@@ -127,7 +124,7 @@ describe("command filters", () => {
     };
     expect(filterCommandSearchHits({ ...base, parsedLive: parsed("") })).toEqual([HIT]);
     expect(filterCommandSearchHits({ ...base, parsedLive: parsed(""), isCommandMode: true })).toEqual([]);
-    expect(filterCommandSearchHits({ ...base, parsedLive: parsed(""), debouncedTextLength: 0 })).toEqual([]);
+    expect(filterCommandSearchHits({ ...base, parsedLive: parsed(""), queryTextLength: 0 })).toEqual([]);
     expect(
       filterCommandSearchHits({ ...base, parsedLive: parsed(""), effectiveScopeSpace: OTHER_SPACE }),
     ).toEqual([]);
@@ -175,129 +172,6 @@ describe("command filters", () => {
       { key: "quick-tag:alpha", label: "#alpha" },
       { key: "space:unknown", label: "@unknown" },
     ]);
-  });
-
-  it("runs hybrid and keyword searches returning hits and fallback state without side effects", async () => {
-    let semanticCalls = 0;
-    let keywordCalls = 0;
-    const signals: Array<AbortSignal | undefined> = [];
-    const client = {
-      search: {
-        semantic: (_input: unknown, options?: { readonly signal?: AbortSignal }) => {
-          semanticCalls += 1;
-          signals.push(options?.signal);
-          return Promise.resolve({ hits: [HIT] });
-        },
-        query: (_input: unknown, options?: { readonly signal?: AbortSignal }) => {
-          keywordCalls += 1;
-          signals.push(options?.signal);
-          return Promise.resolve([HIT]);
-        },
-      },
-    } as unknown as InkadeClient;
-    const controller = new AbortController();
-
-    const hybrid = await runCommandPaletteSearch({
-      client,
-      searchMode: "hybrid",
-      q: "alpha",
-      spaceId: SPACE.id,
-      kind: "article",
-      tag: "alpha",
-      signal: controller.signal,
-    });
-    expect(hybrid.hits).toEqual([{ ...HIT, matchSource: undefined }]);
-    expect(hybrid.semanticFallbackError).toBeNull();
-    expect(semanticCalls).toBe(1);
-
-    const keyword = await runCommandPaletteSearch({
-      client,
-      searchMode: "keyword",
-      q: "alpha",
-      spaceId: undefined,
-      kind: undefined,
-      tag: undefined,
-      signal: controller.signal,
-    });
-    expect(keyword.hits).toEqual([{ ...HIT, matchSource: "keyword" }]);
-    expect(keyword.semanticFallbackError).toBeNull();
-    expect(keywordCalls).toBe(1);
-    expect(signals).toEqual([controller.signal, controller.signal]);
-  });
-
-  it("returns semantic fallback errors on the result and rethrows aborted searches", async () => {
-    const semanticBoom = new Error("Embedding worker unavailable");
-    const client = {
-      search: {
-        semantic: () => Promise.reject(semanticBoom),
-        query: () => Promise.resolve([HIT]),
-      },
-    } as unknown as InkadeClient;
-    const outcome = await runCommandPaletteSearch({
-      client,
-      searchMode: "hybrid",
-      q: "fallback",
-      spaceId: undefined,
-      kind: undefined,
-      tag: undefined,
-    });
-    expect(outcome.semanticFallbackError).toBe(semanticBoom);
-    expect(outcome.hits).toEqual([{ ...HIT, matchSource: "keyword" }]);
-
-    const controller = new AbortController();
-    controller.abort();
-    let caught: unknown = null;
-    try {
-      await runCommandPaletteSearch({
-        client,
-        searchMode: "hybrid",
-        q: "cancel",
-        spaceId: undefined,
-        kind: undefined,
-        tag: undefined,
-        signal: controller.signal,
-      });
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught).toMatchObject({ name: "AbortError" });
-  });
-
-  it("rethrows AbortError from offline local palette search instead of returning empty hits", async () => {
-    const controller = new AbortController();
-    const abortError = new Error("The operation was aborted.");
-    abortError.name = "AbortError";
-    const localSearchIndex = {
-      search: () => {
-        controller.abort();
-        return Promise.reject(abortError);
-      },
-    } as unknown as SyncSearchIndex;
-    const client = {
-      search: {
-        semantic: () => Promise.reject(new Error("remote search must not run while offline")),
-        query: () => Promise.reject(new Error("remote search must not run while offline")),
-      },
-    } as unknown as InkadeClient;
-
-    let caught: unknown = null;
-    try {
-      await runCommandPaletteSearch({
-        client,
-        searchMode: "keyword",
-        q: "alpha",
-        spaceId: undefined,
-        kind: undefined,
-        tag: undefined,
-        signal: controller.signal,
-        isOffline: true,
-        localSearchIndex,
-      });
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught).toBe(abortError);
-    expect(caught).toMatchObject({ name: "AbortError" });
   });
 
   it("pins contextual document actions above recent docs and keeps entity hits above settings rows", () => {

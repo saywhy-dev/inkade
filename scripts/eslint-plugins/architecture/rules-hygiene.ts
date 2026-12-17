@@ -66,6 +66,81 @@ function readLegacyPaginationAllowlist(context: EslintRuleContext): readonly str
   return rawList.filter((e): e is string => typeof e === "string" && e.length > 0).map((e) => normalizePath(e).replace(/^\.?\//, ""));
 }
 
+function getMemberPropertyName(node: AstNodeLike): string | null {
+  if (node.type !== "MemberExpression") return null;
+  const prop = unwrapExpr(node.property as AstNodeLike | undefined);
+  if (!node.computed && prop?.type === "Identifier" && typeof prop.name === "string") {
+    return prop.name;
+  }
+  if (node.computed && prop?.type === "Literal" && typeof prop.value === "string") {
+    return prop.value;
+  }
+  return null;
+}
+
+const SEARCH_INDEX_NAME_PATTERN = /(?:searchIndex|ftsIndex|ftsSearch|^fts$)/i;
+
+function isSearchIndexExpr(
+  expr: AstNodeLike | null | undefined,
+  aliasedIndexVars: ReadonlySet<string>,
+): boolean {
+  const target = unwrapExpr(expr);
+  if (!target) return false;
+  if (target.type === "Identifier" && typeof target.name === "string") {
+    return aliasedIndexVars.has(target.name) || SEARCH_INDEX_NAME_PATTERN.test(target.name);
+  }
+  if (target.type === "MemberExpression") {
+    const propName = getMemberPropertyName(target);
+    return propName !== null && SEARCH_INDEX_NAME_PATTERN.test(propName);
+  }
+  return false;
+}
+
+function collectObjectDestructurePropertyIds(
+  pattern: AstNodeLike | null | undefined,
+  propName: string,
+  out: Set<string>,
+): void {
+  if (!pattern || pattern.type !== "ObjectPattern") return;
+  const props = (pattern.properties as readonly AstNodeLike[] | undefined) ?? [];
+  for (const prop of props) {
+    if (prop.type !== "Property" || getObjectPropertyName(prop) !== propName) continue;
+    const val = prop.value as AstNodeLike | undefined;
+    if (val?.type === "Identifier" && typeof val.name === "string") {
+      out.add(val.name);
+    }
+  }
+}
+
+const MOBILE_SECURE_TOKEN_ALLOWLIST = [
+  "/apps/mobile/src/api/mobile-client-factory.ts",
+  "/apps/mobile/src/storage/credentials.ts",
+  "/apps/mobile/src/api/useConnectForm.ts",
+  "/apps/mobile/src/api/mobile-session-storage.ts",
+  "/apps/mobile/src/api/mobile-session-transitions.ts",
+  "/apps/mobile/src/api/mobile-session-adapter.ts",
+  "/apps/mobile/src/api/mobile-session-lifecycle.ts",
+  "/apps/mobile/src/shell/bootstrap-logic.ts",
+] as const;
+
+function isMobileSecureTokenAllowlisted(normalizedPath: string): boolean {
+  return MOBILE_SECURE_TOKEN_ALLOWLIST.some(
+    (suffix) => normalizedPath.endsWith(suffix) || normalizedPath === suffix.slice(1),
+  );
+}
+
+function isNonTestAppSearchTarget(normalizedPath: string): boolean {
+  if (!/(?:^|\/)apps\/(?:web\/src|mobile\/(?:src|app))\//.test(normalizedPath)) return false;
+  if (isTestFilePath(normalizedPath)) return false;
+  return !/(?:^|\/)(?:test-utils|__tests__|__mocks__)\//.test(normalizedPath);
+}
+
+function isNonTestMobileSrcTarget(normalizedPath: string): boolean {
+  if (!/(?:^|\/)apps\/mobile\/src\//.test(normalizedPath)) return false;
+  if (isTestFilePath(normalizedPath)) return false;
+  return !/(?:^|\/)(?:test-utils|__tests__|__mocks__)\//.test(normalizedPath);
+}
+
 export const hygieneRules: Record<string, EslintRuleModule> = {
   "no-raw-sentinel-literals": {
     meta: {
@@ -350,6 +425,110 @@ export const hygieneRules: Record<string, EslintRuleModule> = {
         CallExpression(node: AstNodeLike) {
           const frame = stack[stack.length - 1];
           if (frame && isPaginationSliceZeroCall(node)) frame.sliceNodes.push(node);
+        },
+      };
+    },
+  },
+
+  "no-app-n-plus-one-search": {
+    meta: {
+      type: "problem",
+      docs: {
+        description:
+          "Disallow calling searchIndex.search() in apps/web or apps/mobile non-test code; use single-SQL searchIndex.searchEnriched() or @inkade/sdk/react useInstantHybridSearch.",
+      },
+      schema: [],
+      messages: {
+        nPlusOneSearch:
+          "Do not call searchIndex.search() in app code (triggers N+1 replicaStore.getEntity lookups). Use single-SQL searchIndex.searchEnriched() or @inkade/sdk/react useInstantHybridSearch instead.",
+      },
+    },
+    create(context: EslintRuleContext) {
+      const normalized = normalizePath(getContextFilename(context));
+      if (!isNonTestAppSearchTarget(normalized)) return {};
+      const aliasedIndexVars = new Set<string>();
+      const aliasedSearchFns = new Set<string>();
+      return {
+        VariableDeclarator(node: AstNodeLike) {
+          const init = unwrapExpr(node.init as AstNodeLike | undefined);
+          const id = node.id as AstNodeLike | undefined;
+          if (!init || !id) return;
+          if (id.type === "Identifier" && typeof id.name === "string" && isSearchIndexExpr(init, aliasedIndexVars)) {
+            aliasedIndexVars.add(id.name);
+            return;
+          }
+          if (id.type === "ObjectPattern") {
+            collectObjectDestructurePropertyIds(id, "searchIndex", aliasedIndexVars);
+            collectObjectDestructurePropertyIds(id, "ftsIndex", aliasedIndexVars);
+            if (isSearchIndexExpr(init, aliasedIndexVars)) {
+              collectObjectDestructurePropertyIds(id, "search", aliasedSearchFns);
+            }
+          }
+        },
+        CallExpression(node: AstNodeLike) {
+          const callee = unwrapExpr(node.callee as AstNodeLike | undefined);
+          if (!callee) return;
+          if (
+            callee.type === "MemberExpression" &&
+            getMemberPropertyName(callee) === "search" &&
+            isSearchIndexExpr(callee.object as AstNodeLike | undefined, aliasedIndexVars)
+          ) {
+            context.report({ node, messageId: "nPlusOneSearch" });
+            return;
+          }
+          if (
+            callee.type === "Identifier" &&
+            typeof callee.name === "string" &&
+            aliasedSearchFns.has(callee.name)
+          ) {
+            context.report({ node, messageId: "nPlusOneSearch" });
+          }
+        },
+      };
+    },
+  },
+
+  "no-mobile-hot-path-secure-token": {
+    meta: {
+      type: "problem",
+      docs: {
+        description:
+          "Disallow calling getSecureToken() or loadCredentials() directly in apps/mobile/src/** hot paths outside credential management, session lifecycle, and client factory modules.",
+      },
+      schema: [],
+      messages: {
+        hotPathSecureToken:
+          "Do not call getSecureToken() or loadCredentials() directly on mobile request hot paths (bypasses the in-memory token cache and hits Keychain). Consume the cached client factory / injected options.getSecureToken() instead.",
+      },
+    },
+    create(context: EslintRuleContext) {
+      const normalized = normalizePath(getContextFilename(context));
+      if (!isNonTestMobileSrcTarget(normalized) || isMobileSecureTokenAllowlisted(normalized)) {
+        return {};
+      }
+      const isHttpTransport =
+        normalized.endsWith("/apps/mobile/src/api/mobile-http-transport.ts") ||
+        normalized === "apps/mobile/src/api/mobile-http-transport.ts";
+      return {
+        CallExpression(node: AstNodeLike) {
+          const callee = unwrapExpr(node.callee as AstNodeLike | undefined);
+          if (!callee) return;
+          if (
+            callee.type === "Identifier" &&
+            (callee.name === "getSecureToken" || callee.name === "loadCredentials")
+          ) {
+            context.report({ node, messageId: "hotPathSecureToken" });
+            return;
+          }
+          if (callee.type === "MemberExpression") {
+            const propName = getMemberPropertyName(callee);
+            if (propName !== "getSecureToken" && propName !== "loadCredentials") return;
+            const receiver = unwrapExpr(callee.object as AstNodeLike | undefined);
+            if (isHttpTransport && propName === "getSecureToken" && receiver?.type === "Identifier" && receiver.name === "options") {
+              return;
+            }
+            context.report({ node, messageId: "hotPathSecureToken" });
+          }
         },
       };
     },

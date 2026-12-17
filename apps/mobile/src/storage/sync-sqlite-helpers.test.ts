@@ -307,6 +307,25 @@ describe("@inkade/mobile sync-sqlite-helpers dead-letter formatter", () => {
       },
     ]);
 
+    let getEntityCalls = 0;
+    let legacySearchCalls = 0;
+    let enrichedSearchCalls = 0;
+    const origGetEntity = stores.replicaStore.getEntity.bind(stores.replicaStore);
+    const origLegacySearch = stores.searchIndex.search.bind(stores.searchIndex);
+    const origSearchEnriched = stores.searchIndex.searchEnriched.bind(stores.searchIndex);
+    stores.replicaStore.getEntity = async (...args) => {
+      getEntityCalls += 1;
+      return origGetEntity(...args);
+    };
+    stores.searchIndex.search = async (...args) => {
+      legacySearchCalls += 1;
+      return origLegacySearch(...args);
+    };
+    stores.searchIndex.searchEnriched = async (...args) => {
+      enrichedSearchCalls += 1;
+      return origSearchEnriched(...args);
+    };
+
     const hits = await queryMobileOfflineSearch(stores, "HelperMatchToken");
     const outlineHit = hits.find((h) => h.id === outlineId);
     expect(outlineHit?.kind).toBe("outline");
@@ -316,6 +335,9 @@ describe("@inkade/mobile sync-sqlite-helpers dead-letter formatter", () => {
     const fallbackHit = hits.find((h) => h.id === fallbackId);
     expect(fallbackHit?.kind).toBe("article");
     expect(fallbackHit?.tags).toEqual([]);
+    expect(enrichedSearchCalls).toBe(1);
+    expect(legacySearchCalls).toBe(0);
+    expect(getEntityCalls).toBe(0);
   });
 
   test("truncates oversize dead-letter exports safely without splitting UTF-16 surrogate pairs", () => {

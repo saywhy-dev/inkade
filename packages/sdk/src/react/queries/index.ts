@@ -62,10 +62,18 @@ export {
 } from "./infinite-tasks.ts";
 export {
   useInkadeUnifiedSearch,
+  useInstantHybridSearch,
+  type InstantHybridRemoteHit,
+  type InstantHybridRemoteMode,
+  type InstantHybridSearchResultItem,
+  type InstantSearchLocalStores,
   type LocalUnifiedSearchFn,
   type UseInkadeUnifiedSearchOptions,
   type UseInkadeUnifiedSearchParams,
   type UseInkadeUnifiedSearchResult,
+  type UseInstantHybridSearchOptions,
+  type UseInstantHybridSearchParams,
+  type UseInstantHybridSearchResult,
 } from "./unified-search.ts";
 export {
   useInkadeArtifactRuntimeConfig,
