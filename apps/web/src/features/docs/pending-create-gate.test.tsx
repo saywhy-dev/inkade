@@ -186,6 +186,7 @@ describe("P2-22 pending-create gate keeps seven secondary remote queries at zero
         isReadOnly: false,
         viewModeOverride: "read",
         shareOpen: false,
+        revisionsEnabled: true,
         spacesProp: [],
         workspaceDocsProp: [],
       });
@@ -281,6 +282,7 @@ describe("P2-22 pending-create gate keeps seven secondary remote queries at zero
         isReadOnly: false,
         viewModeOverride: "read",
         shareOpen: false,
+        revisionsEnabled: true,
         spacesProp: [],
         workspaceDocsProp: [],
       });
@@ -338,6 +340,7 @@ describe("P2-22 pending-create gate keeps seven secondary remote queries at zero
         isReadOnly: false,
         viewModeOverride: "read",
         shareOpen: false,
+        revisionsEnabled: true,
         spacesProp: [],
         workspaceDocsProp: [],
       });

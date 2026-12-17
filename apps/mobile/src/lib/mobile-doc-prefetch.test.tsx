@@ -1,8 +1,11 @@
 import {
+  asApprovalId,
   asDocumentId,
   asOutlineNodeId,
   asSpaceId,
+  asThreadBindingId,
   asWorkspaceId,
+  type AdeThreadBinding,
   type DocumentRecord,
   type DocumentSummary,
   type OutlineNode,
@@ -22,9 +25,11 @@ import {
   type RenderedMobileScreen,
 } from "../test-utils/rn-screen-harness.tsx";
 
+import type { MobileInboxEntry } from "../features/inbox/inbox-helpers.ts";
 let MobileRow: typeof import("../components/native/MobileRow.tsx").MobileRow;
 let LibraryDocumentRow: typeof import("../features/library/LibraryDocumentRow.tsx").LibraryDocumentRow;
 let SearchResultRow: typeof import("../features/search/SearchResultRow.tsx").SearchResultRow;
+let InboxTriageList: typeof import("../features/inbox/InboxTriageList.tsx").InboxTriageList;
 let prefetchMobileDocumentFromReplica: typeof import("./mobile-doc-prefetch.ts").prefetchMobileDocumentFromReplica;
 
 let activeScreen: RenderedMobileScreen | null = null;
@@ -89,6 +94,7 @@ beforeAll(async () => {
   ({ MobileRow } = await import("../components/native/MobileRow.tsx"));
   ({ LibraryDocumentRow } = await import("../features/library/LibraryDocumentRow.tsx"));
   ({ SearchResultRow } = await import("../features/search/SearchResultRow.tsx"));
+  ({ InboxTriageList } = await import("../features/inbox/InboxTriageList.tsx"));
   ({ prefetchMobileDocumentFromReplica } = await import("./mobile-doc-prefetch.ts"));
 });
 
@@ -369,5 +375,266 @@ describe("Task 4.3: press-in local replica prefetch (Library & Search)", () => {
     expect(screen.queryClient.getQueryData(inkadeQueryKeys.document(trashedDoc.id))).toBeUndefined();
     expect(useAppStore.getState().toasts).toEqual([]);
     expect(screen.routerCalls).toEqual([]);
+  });
+
+  test("InboxTriageList prewarms clip, digest, and approval document targets on press-in and fails silently when out of scope", async () => {
+    const clipDocId = asDocumentId("doc_inbox_clip_warm");
+    const digestDocId = asDocumentId("doc_inbox_digest_warm");
+    const approvalDocId = asDocumentId("doc_inbox_approval_warm");
+    const deniedDocId = asDocumentId("doc_inbox_denied");
+
+    const clipRecord = makeReplicaDoc({
+      id: clipDocId,
+      title: "Inbox Clip Outline",
+      kind: "outline",
+      contentMarkdown: "",
+      contentText: "",
+    });
+    const clipNode = makeOutlineNode(clipDocId);
+    const digestRecord = makeReplicaDoc({ id: digestDocId, title: "Inbox Digest Doc" });
+    const approvalRecord = makeReplicaDoc({ id: approvalDocId, title: "Approval Target Doc" });
+    const deniedRecord = makeReplicaDoc({
+      id: deniedDocId,
+      spaceId: asSpaceId("spc_forbidden"),
+      title: "Unauthorized Clip",
+    });
+
+    const toSummary = (doc: DocumentRecord): DocumentSummary => ({
+      id: doc.id,
+      workspaceId: doc.workspaceId,
+      spaceId: doc.spaceId,
+      kind: doc.kind,
+      visibility: doc.visibility,
+      title: doc.title,
+      slug: doc.slug,
+      dailyDate: doc.dailyDate,
+      excerpt: doc.excerpt,
+      tags: doc.tags,
+      version: doc.version,
+      pinned: doc.pinned,
+      unreadAgentUpdate: doc.unreadAgentUpdate,
+      lastEditedByType: doc.lastEditedByType,
+      trashedAt: doc.trashedAt,
+      createdAt: doc.createdAt,
+      updatedAt: doc.updatedAt,
+    });
+
+    const approvalBinding: AdeThreadBinding = {
+      id: asThreadBindingId("bnd_inbox_approval_warm"),
+      workspaceId: asWorkspaceId("ws_prefetch"),
+      spaceId: approvalRecord.spaceId,
+      target: { entityType: "document", entityId: approvalDocId },
+      targetTitle: approvalRecord.title,
+      anchor: null,
+      adeKind: "codex",
+      externalWorkspaceId: null,
+      externalThreadId: "thr_approval_1",
+      deepLink: null,
+      title: "Pending write approval",
+      status: "waiting_input",
+      unreadResult: true,
+      lastSummary: null,
+      activities: [],
+      pendingApproval: {
+        id: asApprovalId("apr_1"),
+        action: "Apply patch",
+        risk: "medium",
+        question: "Approve document edit?",
+      },
+      lastAckAt: null,
+      cancelRequestedAt: null,
+      leaseExpiresAt: null,
+      releasedAt: null,
+      lastSyncedAt: "2026-12-08T09:00:00.000Z",
+      createdAt: "2026-12-08T09:00:00.000Z",
+    };
+
+    const entries: MobileInboxEntry[] = [
+      {
+        id: `clip:${clipDocId}`,
+        kind: "clip",
+        bucket: "clips",
+        priority: 2,
+        sortAt: clipRecord.updatedAt,
+        unread: true,
+        snoozedUntil: null,
+        item: {
+          doc: toSummary(clipRecord),
+          isClip: true,
+          isUnread: true,
+          sourceHost: null,
+        },
+        doc: toSummary(clipRecord),
+      },
+      {
+        id: `digest:${digestDocId}`,
+        kind: "digest",
+        bucket: "pending",
+        priority: 1,
+        sortAt: digestRecord.updatedAt,
+        unread: true,
+        snoozedUntil: null,
+        doc: toSummary(digestRecord),
+        batchId: null,
+        batchSummary: "Agent summarized notes",
+      },
+      {
+        id: `approval:${approvalBinding.id}`,
+        kind: "approval",
+        bucket: "pending",
+        priority: 0,
+        sortAt: approvalBinding.lastSyncedAt,
+        unread: true,
+        snoozedUntil: null,
+        binding: approvalBinding,
+      },
+      {
+        id: `clip:${deniedDocId}`,
+        kind: "clip",
+        bucket: "clips",
+        priority: 3,
+        sortAt: deniedRecord.updatedAt,
+        unread: true,
+        snoozedUntil: null,
+        item: {
+          doc: toSummary(deniedRecord),
+          isClip: true,
+          isUnread: true,
+          sourceHost: null,
+        },
+        doc: toSummary(deniedRecord),
+      },
+    ];
+
+    const noop = () => undefined;
+    activeScreen = await renderMobileScreen(
+      React.createElement(InboxTriageList, {
+        isPending: false,
+        isError: false,
+        totalItemsCount: entries.length,
+        visibleItems: entries,
+        spaceById: new Map(),
+        readingProgressMap: {},
+        hapticsEnabled: false,
+        refreshing: false,
+        hasNextPage: false,
+        isFetchingNextPage: false,
+        onRefresh: noop,
+        onRetry: noop,
+        onLoadMore: noop,
+        onOpenClip: noop,
+        onArchive: noop,
+        onMove: noop,
+        onTrash: noop,
+        onOpenDigest: noop,
+        onOpenTarget: noop,
+        onShowAll: noop,
+      }),
+    );
+    const screen = activeScreen;
+    screen.queryClient.setDefaultOptions({ queries: { retry: false, gcTime: 60_000 } });
+
+    await screen.replicaStore.applyEntriesMonotonic([
+      {
+        key: `document:${clipDocId}`,
+        entityType: "document",
+        entityId: clipDocId,
+        spaceId: clipRecord.spaceId,
+        scopeRootType: "document",
+        scopeRootId: clipDocId,
+        syncSeq: 20,
+        version: 1,
+        updatedAt: clipRecord.updatedAt,
+        data: clipRecord,
+      },
+      {
+        key: `outline_node:${clipNode.id}`,
+        entityType: "outline_node",
+        entityId: clipNode.id,
+        spaceId: clipRecord.spaceId,
+        scopeRootType: "document",
+        scopeRootId: clipDocId,
+        syncSeq: 21,
+        version: 1,
+        updatedAt: clipRecord.updatedAt,
+        data: clipNode,
+      },
+      {
+        key: `document:${digestDocId}`,
+        entityType: "document",
+        entityId: digestDocId,
+        spaceId: digestRecord.spaceId,
+        scopeRootType: "document",
+        scopeRootId: digestDocId,
+        syncSeq: 22,
+        version: 1,
+        updatedAt: digestRecord.updatedAt,
+        data: digestRecord,
+      },
+      {
+        key: `document:${approvalDocId}`,
+        entityType: "document",
+        entityId: approvalDocId,
+        spaceId: approvalRecord.spaceId,
+        scopeRootType: "document",
+        scopeRootId: approvalDocId,
+        syncSeq: 23,
+        version: 1,
+        updatedAt: approvalRecord.updatedAt,
+        data: approvalRecord,
+      },
+      {
+        key: `document:${deniedDocId}`,
+        entityType: "document",
+        entityId: deniedDocId,
+        spaceId: deniedRecord.spaceId,
+        scopeRootType: "document",
+        scopeRootId: deniedDocId,
+        syncSeq: 24,
+        version: 1,
+        updatedAt: deniedRecord.updatedAt,
+        data: deniedRecord,
+      },
+    ]);
+
+    act(() => {
+      dispatchMouseDown(screen.getByTestId(`inbox-row-${clipDocId}`));
+      dispatchMouseDown(screen.getByTestId(`inbox-digest-${digestDocId}`));
+      dispatchMouseDown(screen.getByTestId(`inbox-approval-${approvalBinding.id}`));
+    });
+
+    await screen.waitFor(() => screen.queryClient.getQueryData(inkadeQueryKeys.document(clipDocId)));
+    await screen.waitFor(() =>
+      screen.queryClient.getQueryData(inkadeQueryKeys.outlineNodes(clipDocId)),
+    );
+    await screen.waitFor(() => screen.queryClient.getQueryData(inkadeQueryKeys.document(digestDocId)));
+    await screen.waitFor(() =>
+      screen.queryClient.getQueryData(inkadeQueryKeys.document(approvalDocId)),
+    );
+
+    // Narrow scope forbids `spc_forbidden` without caching, navigating, or toasting on aborted press-in.
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://mock.inkade.test",
+      authMode: "token",
+      token: "tok_scoped_inbox",
+      whoami: {
+        ...screen.seedState.whoami,
+        scope: {
+          permission: "read",
+          spaceIds: [clipRecord.spaceId],
+          includeDescendants: true,
+          allowedEntityTypes: ["document"],
+          denyHardDelete: true,
+        },
+      },
+    });
+    act(() => {
+      dispatchMouseDown(screen.getByTestId(`inbox-row-${deniedDocId}`));
+    });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    expect(screen.queryClient.getQueryData(inkadeQueryKeys.document(deniedDocId))).toBeUndefined();
+    expect(screen.routerCalls).toEqual([]);
+    expect(useAppStore.getState().toasts).toEqual([]);
   });
 });

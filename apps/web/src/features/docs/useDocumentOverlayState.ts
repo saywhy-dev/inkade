@@ -14,6 +14,7 @@ export function useDocumentOverlayState(isReadOnly: boolean) {
   const [shareExpiry, setShareExpiry] = useState<ShareExpiryPreset>("7d");
   const [presentationOpen, setPresentationOpen] = useState(false);
   const [typographyOpen, setTypographyOpen] = useState(false);
+  const [backlinksExpanded, setBacklinksExpanded] = useState(false);
 
   const openDispatch = useCallback(
     (target: DispatchAdeTarget) => {
@@ -43,6 +44,8 @@ export function useDocumentOverlayState(isReadOnly: boolean) {
     setPresentationOpen,
     typographyOpen,
     setTypographyOpen,
+    backlinksExpanded,
+    setBacklinksExpanded,
     openDispatch,
     openBindingTarget,
     openInspectorTarget,

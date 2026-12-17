@@ -1,4 +1,4 @@
-import type { EntityCommentId } from "@inkade/core";
+import type { DocumentId, EntityCommentId } from "@inkade/core";
 import type { ArticleEditorHandle, ProseMirrorOutlineEditorHandle } from "@inkade/editor";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeClient, useInkadeWhoami, type DocumentMutationAckTracker, type DocumentSyncStatusSnapshot } from "@inkade/sdk/react";
@@ -220,6 +220,41 @@ function resolveKeepMineMarkdown(
   return editorRef.current?.flushMarkdown() ?? draftMarkdown;
 }
 
+function computeDetailSecondaryFlags(params: {
+  readonly isDraftRoute: boolean;
+  readonly effectiveDocumentId: DocumentId | undefined;
+  readonly isReadOnly: boolean;
+  readonly hasUserInput: boolean;
+  readonly documentReviewRequest: { readonly documentId: DocumentId } | null;
+  readonly initialReviewDiff: boolean | undefined;
+  readonly ui: ReturnType<typeof useDocumentUiState>;
+}) {
+  const { ui, effectiveDocumentId, documentReviewRequest } = params;
+  const showStarterStrip =
+    params.isDraftRoute && !effectiveDocumentId && !params.isReadOnly && !params.hasUserInput;
+  const hasReviewRequest =
+    documentReviewRequest !== null && documentReviewRequest.documentId === effectiveDocumentId;
+  return {
+    revisionsEnabled:
+      ui.showAgentDiff ||
+      ui.historyReviewOpen ||
+      Boolean(params.initialReviewDiff) ||
+      Boolean(ui.undoBatchConflict) ||
+      hasReviewRequest,
+    templatesEnabled: showStarterStrip || ui.showFormatBar,
+    bridgeSessionsEnabled:
+      ui.activeCommentId !== null ||
+      ui.showAgentDiff ||
+      ui.historyReviewOpen ||
+      ui.dispatchTarget !== null,
+    docsListEnabled:
+      ui.presentationOpen ||
+      ui.backlinksExpanded ||
+      showStarterStrip ||
+      ui.draftMarkdown.includes("[["),
+  };
+}
+
 export function useDocumentDetailState(props: DocumentDetailViewProps) {
   const {
     documentId: documentIdProp, isDraftRoute: isDraftRouteProp = false, draftSeed, editorSessionKey: editorSessionKeyProp,
@@ -234,6 +269,7 @@ export function useDocumentDetailState(props: DocumentDetailViewProps) {
   const isReadOnly = useReadOnlyMode(readonlyProp);
   const whoamiQuery = useInkadeWhoami();
   const activeRightRail = useWorkspaceShellStore((s) => s.activeRightRail);
+  const documentReviewRequest = useWorkspaceShellStore((s) => s.documentReviewRequest);
   const effectiveTheme = useResolvedColorScheme(environment.effectiveTheme);
   const queryClient = useQueryClient();
   const { typography: typographyPrefs, setTypography: handleTypographyChange } = useReaderTypography();
@@ -253,9 +289,25 @@ export function useDocumentDetailState(props: DocumentDetailViewProps) {
   });
   const today = useMemo(() => getTodayDailyDate(), []);
   const pdfStudy = useDocumentPdfStudy({ documentId: draftStore.effectiveDocumentId, focusPage, focusAnnotationId });
+  const secondaryFlags = computeDetailSecondaryFlags({
+    isDraftRoute,
+    effectiveDocumentId: draftStore.effectiveDocumentId,
+    isReadOnly,
+    hasUserInput: draftStore.localDraft.hasUserInput,
+    documentReviewRequest,
+    initialReviewDiff: props.initialReviewDiff,
+    ui,
+  });
   const secondary = useDocumentSecondaryQueries({
-    documentId: draftStore.effectiveDocumentId, draftDoc: draftStore.syntheticDraftDoc, today, isReadOnly,
-    viewModeOverride: ui.viewModeOverride, shareOpen: ui.shareOpen, spacesProp, workspaceDocsProp,
+    documentId: draftStore.effectiveDocumentId,
+    draftDoc: draftStore.syntheticDraftDoc,
+    today,
+    isReadOnly,
+    viewModeOverride: ui.viewModeOverride,
+    shareOpen: ui.shareOpen,
+    ...secondaryFlags,
+    spacesProp,
+    workspaceDocsProp,
   });
   const syncActions = useDocumentSyncAndConflictActions({
     documentId: draftStore.effectiveDocumentId, isDirty: ui.isDirty, autosaveStatus: ui.autosaveStatus, hasConflict: Boolean(ui.conflict),
@@ -332,7 +384,8 @@ export function useDocumentDetailState(props: DocumentDetailViewProps) {
       mobileTocOpen: ui.mobileTocOpen, setMobileTocOpen: ui.setMobileTocOpen, shareOpen: ui.shareOpen, setShareOpen: ui.setShareOpen,
       shareExpiry: ui.shareExpiry, setShareExpiry: ui.setShareExpiry,
       presentationOpen: ui.presentationOpen, setPresentationOpen: ui.setPresentationOpen, typographyOpen: ui.typographyOpen,
-      setTypographyOpen: ui.setTypographyOpen, dispatchTarget: ui.dispatchTarget, setDispatchTarget: ui.setDispatchTarget,
+      setTypographyOpen: ui.setTypographyOpen, backlinksExpanded: ui.backlinksExpanded,
+      setBacklinksExpanded: ui.setBacklinksExpanded, dispatchTarget: ui.dispatchTarget, setDispatchTarget: ui.setDispatchTarget,
       shareLinksQuery: secondary.shareLinksQuery, activeShareLinks: secondary.activeShareLinks, shareLinks: secondary.shareLinks,
       buildPublicShareUrl: secondary.buildPublicShareUrl, allTemplatesQuery: secondary.allTemplatesQuery,
       templatesQuery: secondary.templatesQuery, quickShareMutation: wf.mutations.quickShareMutation, revokeShareLinkMutation: wf.mutations.revokeShareLinkMutation,

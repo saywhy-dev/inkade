@@ -15,6 +15,7 @@ import { formatSyncLifecycleError } from "./lib/sync-runtime/web-session-fence.t
 import { reconcileWebPersistedFenceOnBoot } from "./lib/sync-runtime/web-session-lifecycle.ts";
 import { useIconPackPreference, useUiSkinId } from "./features/shell/preferences-store.ts";
 import { router } from "./router.tsx";
+import { createWebRouterContext } from "./router/router-context.ts";
 
 initInkadeI18n();
 
@@ -41,6 +42,7 @@ export function App(): React.ReactElement {
   const { effectiveUiSkinId } = useUiSkinId();
   const { effectiveIconPackId } = useIconPackPreference();
   const inkadeSkin = useMemo(() => createInkadeSkin({ id: effectiveUiSkinId }), [effectiveUiSkinId]);
+  const routerContext = useMemo(() => createWebRouterContext(queryClient), []);
 
   const inkadeClient = useSyncExternalStore(
     subscribeInkadeClient,
@@ -68,7 +70,7 @@ export function App(): React.ReactElement {
             <QueryClientProvider client={queryClient}>
               <InkadeSdkProvider client={inkadeClient} queryClient={queryClient}>
                 <ToastProvider>
-                  <RouterProvider router={router} />
+                  <RouterProvider context={routerContext} router={router} />
                 </ToastProvider>
               </InkadeSdkProvider>
             </QueryClientProvider>

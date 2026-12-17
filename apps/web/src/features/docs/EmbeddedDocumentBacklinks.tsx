@@ -43,6 +43,7 @@ export interface EmbeddedDocumentBacklinksProps {
   readonly isReadOnly: boolean;
   /** When set, backlinks / mentions / related notes outside this allowlist are hidden. */
   readonly scopeDocumentIds?: ReadonlySet<DocumentId> | undefined;
+  readonly onExpandedChange?: ((expanded: boolean) => void) | undefined;
   readonly onNavigate: (sourceDocumentId: DocumentId, sourceNodeId: OutlineNodeId | null) => void;
 }
 
@@ -252,10 +253,15 @@ export function EmbeddedDocumentBacklinks({
   workspaceDocs,
   spaces,
   isReadOnly,
+  onExpandedChange,
   onNavigate,
 }: EmbeddedDocumentBacklinksProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const [expanded, setExpanded] = useState(false);
+  const handleExpandedChange = (nextExpanded: boolean): void => {
+    setExpanded(nextExpanded);
+    onExpandedChange?.(nextExpanded);
+  };
   const [peekOnClick, setPeekOnClick] = useState(false);
   const { links, mentions, backlinkDocumentIds, orderedRelatedDocs, totalCount, isLoading, linkingMentionKey, handleLinkMention } =
     useEmbeddedRelations({ doc, scopeDocumentIds, workspaceDocs, isReadOnly });
@@ -271,7 +277,7 @@ export function EmbeddedDocumentBacklinks({
   };
 
   return (
-    <Collapsible onOpenChange={setExpanded} open={expanded}>
+    <Collapsible onOpenChange={handleExpandedChange} open={expanded}>
       <section className="mt-8 border-t border-border/50 pt-4" data-testid="embedded-document-backlinks">
         <EmbeddedRelationsHeader
           backlinkCount={links.length}

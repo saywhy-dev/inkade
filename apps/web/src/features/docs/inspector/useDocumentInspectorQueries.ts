@@ -30,8 +30,9 @@ export function useDocumentInspectorQueries(options: {
   readonly activeTab: InspectorPrimaryTab;
   readonly backlinksView: "links" | "graph";
   readonly graphDepth: 1 | 2;
+  readonly shareOpen?: boolean | undefined;
 }) {
-  const { open, documentId, fallbackDoc, activeTab, backlinksView, graphDepth } = options;
+  const { open, documentId, fallbackDoc, activeTab, backlinksView, graphDepth, shareOpen = false } = options;
 
   const liveDocQuery = useInkadeDocument(resolveInspectorLiveDocId(open, documentId));
   const doc = resolveInspectorDoc(liveDocQuery.data, fallbackDoc);
@@ -43,6 +44,7 @@ export function useDocumentInspectorQueries(options: {
     docId,
     activeTab,
     backlinksView,
+    shareOpen,
     pendingCreate,
   });
 

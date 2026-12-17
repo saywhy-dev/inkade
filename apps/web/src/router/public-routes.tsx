@@ -12,6 +12,7 @@ import {
   LazyPublicSharePage,
   LazyPublicSitePage,
   LazyQuickCapturePage,
+  withRoutePreload,
 } from "./route-views.tsx";
 
 const PUBLIC_ROUTE_STATIC_DATA: StaticDataRouteOption = {
@@ -25,30 +26,39 @@ const publicShareRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/share/$token",
   staticData: PUBLIC_ROUTE_STATIC_DATA,
-  component: function PublicShareRouteComponent() {
-    const { token } = publicShareRoute.useParams();
-    return <LazyPublicSharePage token={token} />;
-  },
+  component: withRoutePreload(
+    function PublicShareRouteComponent() {
+      const { token } = publicShareRoute.useParams();
+      return <LazyPublicSharePage token={token} />;
+    },
+    LazyPublicSharePage,
+  ),
 });
 
 const publicSiteRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/site/$slug",
   staticData: PUBLIC_ROUTE_STATIC_DATA,
-  component: function PublicSiteRouteComponent() {
-    const { slug } = publicSiteRoute.useParams();
-    return <LazyPublicSitePage slug={slug} />;
-  },
+  component: withRoutePreload(
+    function PublicSiteRouteComponent() {
+      const { slug } = publicSiteRoute.useParams();
+      return <LazyPublicSitePage slug={slug} />;
+    },
+    LazyPublicSitePage,
+  ),
 });
 
 const publicSiteDocRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/site/$slug/$docSlug",
   staticData: PUBLIC_ROUTE_STATIC_DATA,
-  component: function PublicSiteDocRouteComponent() {
-    const { slug, docSlug } = publicSiteDocRoute.useParams();
-    return <LazyPublicSitePage docSlug={docSlug} slug={slug} />;
-  },
+  component: withRoutePreload(
+    function PublicSiteDocRouteComponent() {
+      const { slug, docSlug } = publicSiteDocRoute.useParams();
+      return <LazyPublicSitePage docSlug={docSlug} slug={slug} />;
+    },
+    LazyPublicSitePage,
+  ),
 });
 
 const clipperPairRoute = createRoute({
@@ -57,10 +67,13 @@ const clipperPairRoute = createRoute({
   staticData: PUBLIC_ROUTE_STATIC_DATA,
   validateSearch: (search: Record<string, unknown>): ClipperPairSearchParams =>
     clipperPairSearchSchema.parse(search),
-  component: function ClipperPairRouteComponent() {
-    const { nonce, serverUrl } = clipperPairRoute.useSearch();
-    return <LazyClipperPairPage initialServerUrl={serverUrl} nonce={nonce} />;
-  },
+  component: withRoutePreload(
+    function ClipperPairRouteComponent() {
+      const { nonce, serverUrl } = clipperPairRoute.useSearch();
+      return <LazyClipperPairPage initialServerUrl={serverUrl} nonce={nonce} />;
+    },
+    LazyClipperPairPage,
+  ),
 });
 
 const quickCaptureRoute = createRoute({
@@ -69,20 +82,26 @@ const quickCaptureRoute = createRoute({
   staticData: PUBLIC_ROUTE_STATIC_DATA,
   validateSearch: (search: Record<string, unknown>): QuickCaptureSearchParams =>
     quickCaptureSearchSchema.parse(search),
-  component: function QuickCaptureRouteComponent() {
-    const { chromeless } = quickCaptureRoute.useSearch();
-    return <LazyQuickCapturePage chromeless={chromeless} />;
-  },
+  component: withRoutePreload(
+    function QuickCaptureRouteComponent() {
+      const { chromeless } = quickCaptureRoute.useSearch();
+      return <LazyQuickCapturePage chromeless={chromeless} />;
+    },
+    LazyQuickCapturePage,
+  ),
 });
 
 const inviteAcceptRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/invite/$token",
   staticData: PUBLIC_ROUTE_STATIC_DATA,
-  component: function InviteAcceptRouteComponent() {
-    const { token } = inviteAcceptRoute.useParams();
-    return <LazyInviteAcceptPage token={token} />;
-  },
+  component: withRoutePreload(
+    function InviteAcceptRouteComponent() {
+      const { token } = inviteAcceptRoute.useParams();
+      return <LazyInviteAcceptPage token={token} />;
+    },
+    LazyInviteAcceptPage,
+  ),
 });
 
 export const publicRoutes = [

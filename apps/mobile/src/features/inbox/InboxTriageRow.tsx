@@ -67,6 +67,7 @@ export interface InboxTriageRowProps {
   readonly hapticsEnabled: boolean;
   readonly isOperatorReadOnly?: boolean | undefined;
   readonly readingProgress?: number | undefined;
+  readonly onPressIn?: (() => void) | undefined;
   readonly onOpenClip: (doc: DocumentSummary) => void;
   readonly onArchive: (doc: DocumentSummary) => void;
   readonly onMove: (doc: DocumentSummary) => void;
@@ -181,6 +182,7 @@ function InboxDocumentRow({
   isOperatorReadOnly,
   readingProgress,
   onOpenClip,
+  onPressIn,
   onArchive,
   onMove,
   onTrash,
@@ -194,6 +196,7 @@ function InboxDocumentRow({
   readonly hapticsEnabled: boolean;
   readonly isOperatorReadOnly?: boolean | undefined;
   readonly readingProgress: number | undefined;
+  readonly onPressIn?: (() => void) | undefined;
   readonly onOpenClip: (doc: DocumentSummary) => void;
   readonly onArchive: (doc: DocumentSummary) => void;
   readonly onMove: (doc: DocumentSummary) => void;
@@ -263,6 +266,7 @@ function InboxDocumentRow({
           />
         ) : undefined
       }
+      onPressIn={onPressIn}
       onPress={() => {
         if (DEFAULT_ROW_GESTURE_CONTRACT.tap !== "open_detail") return;
         void triggerSelectionHaptic(hapticsEnabled);
@@ -287,6 +291,7 @@ export function InboxTriageRow({
   hapticsEnabled,
   isOperatorReadOnly,
   readingProgress,
+  onPressIn,
   onOpenClip,
   onArchive,
   onMove,
@@ -317,6 +322,7 @@ export function InboxTriageRow({
         hapticsEnabled={hapticsEnabled}
         isOperatorReadOnly={isOperatorReadOnly}
         readingProgress={readingProgress}
+        onPressIn={onPressIn}
         onOpenClip={onOpenClip}
         onArchive={onArchive}
         onMove={onMove}
@@ -334,6 +340,7 @@ export function InboxTriageRow({
       hapticsEnabled={hapticsEnabled}
       spaces={spaces}
       isOperatorReadOnly={isOperatorReadOnly}
+      onPressIn={onPressIn}
       onApproveBinding={onApproveBinding}
       onAdjustBinding={onAdjustBinding}
       onRejectBinding={onRejectBinding}

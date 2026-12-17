@@ -47,6 +47,7 @@ export interface InboxPendingRowProps {
   readonly hapticsEnabled: boolean;
   readonly spaces?: readonly Space[] | undefined;
   readonly isOperatorReadOnly?: boolean | undefined;
+  readonly onPressIn?: (() => void) | undefined;
   readonly onApproveBinding?: ((binding: AdeThreadBinding, note?: string) => void) | undefined;
   readonly onAdjustBinding?: ((binding: AdeThreadBinding, note: string) => void) | undefined;
   readonly onRejectBinding?: ((binding: AdeThreadBinding) => void) | undefined;
@@ -89,6 +90,7 @@ function ApprovalRow({
   onUndoBindingApproval,
   onCancelBinding,
   onOpenTarget,
+  onPressIn,
 }: {
   readonly entry: MobileInboxApprovalEntry;
   readonly locale: string;
@@ -102,6 +104,7 @@ function ApprovalRow({
   readonly onOpenTarget?:
     | ((target: EntityRef, options?: { readonly reviewDiff?: boolean | undefined }) => void)
     | undefined;
+  readonly onPressIn?: (() => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
@@ -131,6 +134,7 @@ function ApprovalRow({
           tone: "default",
         },
       ]}
+      onPressIn={onPressIn}
       onPress={onOpenTarget ? () => onOpenTarget(entry.binding.target) : undefined}
       subtitle={
         <InboxApprovalControls
@@ -158,6 +162,7 @@ function FailedBindingRow({
   onArchiveBinding,
   onCancelBinding,
   onOpenTarget,
+  onPressIn,
 }: {
   readonly entry: MobileInboxFailedBindingEntry;
   readonly locale: string;
@@ -169,6 +174,7 @@ function FailedBindingRow({
   readonly onOpenTarget?:
     | ((target: EntityRef, options?: { readonly reviewDiff?: boolean | undefined }) => void)
     | undefined;
+  readonly onPressIn?: (() => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
@@ -233,6 +239,7 @@ function FailedBindingRow({
         { key: "kind", label: t("mobile.inbox.failedBindingLabel"), tone: "destructive" },
         { key: "time", label: formatRelativeTime(entry.sortAt, { locale }), tone: "default" },
       ]}
+      onPressIn={onPressIn}
       onPress={onOpenTarget ? () => onOpenTarget(entry.binding.target) : undefined}
     />
   );
@@ -277,6 +284,7 @@ function DigestRow({
   onOpenDigestDiff,
   onUndoDigestBatch,
   onUnsnooze,
+  onPressIn,
 }: {
   readonly entry: MobileInboxDigestEntry;
   readonly locale: string;
@@ -285,6 +293,7 @@ function DigestRow({
   readonly onOpenDigestDiff?: ((doc: DocumentSummary) => void) | undefined;
   readonly onUndoDigestBatch?: ((batchId: AuditBatchId) => void) | undefined;
   readonly onUnsnooze?: ((doc: DocumentSummary) => void) | undefined;
+  readonly onPressIn?: (() => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
@@ -361,6 +370,7 @@ function DigestRow({
         { key: "kind", label: t("mobile.inbox.agentDigestTitle"), tone: "accent" },
         { key: "time", label: formatRelativeTime(entry.sortAt, { locale }), tone: "default" },
       ]}
+      onPressIn={onPressIn}
       onPress={onOpenDigest ? () => onOpenDigest(entry.doc) : undefined}
     />
   );
@@ -370,10 +380,12 @@ function CommentReplyRow({
   entry,
   locale,
   onOpenCommentReply,
+  onPressIn,
 }: {
   readonly entry: MobileInboxCommentReplyEntry;
   readonly locale: string;
   readonly onOpenCommentReply?: ((entry: MobileInboxCommentReplyEntry) => void) | undefined;
+  readonly onPressIn?: (() => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
@@ -416,6 +428,7 @@ function CommentReplyRow({
         { key: "author", label: entry.reply.authorName, tone: "default" },
         { key: "time", label: formatRelativeTime(entry.sortAt, { locale }), tone: "default" },
       ]}
+      onPressIn={onPressIn}
       onPress={open}
     />
   );
@@ -426,6 +439,7 @@ export function InboxPendingRow({
   locale,
   spaces,
   isOperatorReadOnly,
+  onPressIn,
   onApproveBinding,
   onAdjustBinding,
   onRejectBinding,
@@ -449,6 +463,7 @@ export function InboxPendingRow({
           locale={locale}
           spaces={spaces}
           isOperatorReadOnly={isOperatorReadOnly}
+          onPressIn={onPressIn}
           onApproveBinding={onApproveBinding}
           onAdjustBinding={onAdjustBinding}
           onRejectBinding={onRejectBinding}
@@ -464,6 +479,7 @@ export function InboxPendingRow({
           locale={locale}
           spaces={spaces}
           isOperatorReadOnly={isOperatorReadOnly}
+          onPressIn={onPressIn}
           onRetryBinding={onRetryBinding}
           onArchiveBinding={onArchiveBinding}
           onCancelBinding={onCancelBinding}
@@ -476,6 +492,7 @@ export function InboxPendingRow({
           entry={entry}
           locale={locale}
           isOperatorReadOnly={isOperatorReadOnly}
+          onPressIn={onPressIn}
           onOpenConflict={onOpenConflict}
           onCancelBinding={onCancelBinding}
           onArchiveBinding={onArchiveBinding}
@@ -490,6 +507,7 @@ export function InboxPendingRow({
           entry={entry}
           locale={locale}
           isOperatorReadOnly={isOperatorReadOnly}
+          onPressIn={onPressIn}
           onOpenDigest={onOpenDigest}
           onOpenDigestDiff={onOpenDigestDiff}
           onUndoDigestBatch={onUndoDigestBatch}
@@ -501,6 +519,7 @@ export function InboxPendingRow({
         <CommentReplyRow
           entry={entry}
           locale={locale}
+          onPressIn={onPressIn}
           onOpenCommentReply={onOpenCommentReply}
         />
       );

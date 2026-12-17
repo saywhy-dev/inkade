@@ -533,4 +533,68 @@ export const hygieneRules: Record<string, EslintRuleModule> = {
       };
     },
   },
+
+  "no-router-react-lazy": {
+    meta: {
+      type: "problem",
+      docs: {
+        description:
+          "Disallow React.lazy, lazy(), or lazyNamed() in apps/web/src/router* so TanStack Router defaultPreload='intent' can preload route chunks via lazyRouteComponent or .lazy().",
+      },
+      schema: [],
+      messages: {
+        routerReactLazy:
+          "Do not use React.lazy, lazy(), or lazyNamed() in Web router definitions (breaks TanStack Router intent preloading). Use lazyRouteComponent(...) or route.lazy(...) from @tanstack/react-router instead.",
+      },
+    },
+    create(context: EslintRuleContext) {
+      const normalized = normalizePath(getContextFilename(context));
+      if (isTestFilePath(normalized)) {
+        return {};
+      }
+      const isRouterTarget =
+        normalized === "apps/web/src/router.tsx" ||
+        normalized.endsWith("/apps/web/src/router.tsx") ||
+        normalized.startsWith("apps/web/src/router/") ||
+        normalized.includes("/apps/web/src/router/");
+      const isLazyNamedModule =
+        normalized === "apps/web/src/router/lazy-named.ts" ||
+        normalized.endsWith("/apps/web/src/router/lazy-named.ts");
+      if (!isRouterTarget || isLazyNamedModule) {
+        return {};
+      }
+
+      return {
+        ImportDeclaration(node: AstNodeLike) {
+          const source = unwrapExpr(node.source as AstNodeLike | undefined);
+          const sourceVal = source?.type === "Literal" && typeof source.value === "string" ? source.value : "";
+          const specifiers = (node.specifiers as readonly AstNodeLike[] | undefined) ?? [];
+          for (const spec of specifiers) {
+            if (spec.type !== "ImportSpecifier") continue;
+            const imported = spec.imported as AstNodeLike | undefined;
+            const importedName = imported?.type === "Identifier" && typeof imported.name === "string" ? imported.name : "";
+            if (importedName === "lazyNamed" || (importedName === "lazy" && sourceVal === "react")) {
+              context.report({ node: spec, messageId: "routerReactLazy" });
+            }
+          }
+        },
+        CallExpression(node: AstNodeLike) {
+          const callee = unwrapExpr(node.callee as AstNodeLike | undefined);
+          if (!callee) return;
+          if (callee.type === "Identifier" && (callee.name === "lazy" || callee.name === "lazyNamed")) {
+            context.report({ node, messageId: "routerReactLazy" });
+            return;
+          }
+          if (callee.type === "MemberExpression") {
+            const propName = getMemberPropertyName(callee);
+            if (propName !== "lazy") return;
+            const receiver = unwrapExpr(callee.object as AstNodeLike | undefined);
+            if (receiver?.type === "Identifier" && receiver.name === "React") {
+              context.report({ node, messageId: "routerReactLazy" });
+            }
+          }
+        },
+      };
+    },
+  },
 };

@@ -39,6 +39,10 @@ export interface UseDocumentSecondaryQueriesOptions {
   readonly isReadOnly: boolean;
   readonly viewModeOverride: "edit" | "read" | null;
   readonly shareOpen: boolean;
+  readonly revisionsEnabled?: boolean | undefined;
+  readonly templatesEnabled?: boolean | undefined;
+  readonly bridgeSessionsEnabled?: boolean | undefined;
+  readonly docsListEnabled?: boolean | undefined;
   readonly spacesProp?: readonly Space[] | undefined;
   readonly workspaceDocsProp?: readonly DocumentSummary[] | undefined;
 }
@@ -48,12 +52,14 @@ function useDocumentOutlineAndRevisionQueries({
   doc,
   isReadOnly,
   shareOpen,
+  revisionsEnabled,
   pendingCreate,
 }: {
   readonly documentId?: DocumentId | undefined;
   readonly doc: DocumentRecord | null;
   readonly isReadOnly: boolean;
   readonly shareOpen: boolean;
+  readonly revisionsEnabled: boolean;
   readonly pendingCreate: boolean;
 }) {
   const queryClient = useQueryClient();
@@ -83,7 +89,10 @@ function useDocumentOutlineAndRevisionQueries({
     onReplaySuccess: handleOutlineRecoverySuccess,
   });
 
-  const revisionsQuery = useInkadeRevisions(pendingCreate ? undefined : documentId);
+  const revisionsQuery = useInkadeRevisions(
+    pendingCreate || !revisionsEnabled ? undefined : documentId,
+    { enabled: Boolean(documentId && !pendingCreate && revisionsEnabled) },
+  );
   const shareLinksQuery = useInkadeShareLinks(pendingCreate ? undefined : documentId, {
     enabled: Boolean(documentId && shareOpen && !pendingCreate),
   });
@@ -140,6 +149,48 @@ export function partitionEntityComments(allComments: readonly EntityCommentRecor
   return { activeComments: roots, repliesByCommentId: replies };
 }
 
+function resolveSpaceSchemaFields(
+  spaceId: DocumentRecord["spaceId"] | undefined,
+  schemas: ReturnType<typeof useInkadePropertySchemas>["data"],
+) {
+  if (!spaceId || !schemas) return [];
+  const matched = schemas.find(
+    (s) => s.spaceId === spaceId || (s.scopeType === "space" && s.scopeId === spaceId),
+  );
+  return matched?.fields ?? [];
+}
+
+function resolveEditingMode(
+  doc: DocumentRecord | null,
+  isReadOnly: boolean,
+  viewModeOverride: "edit" | "read" | null,
+): boolean {
+  if (!doc || isReadOnly) return false;
+  const kindCaps = DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities;
+  if (!kindCaps.supportsDirectMarkdownEdit) return false;
+  return viewModeOverride !== null ? viewModeOverride === "edit" : kindCaps.supportsYjs;
+}
+
+function shouldEnableWorkspaceDocsList(params: {
+  readonly hasWorkspaceDocsProp: boolean;
+  readonly docsListEnabled: boolean;
+  readonly doc: DocumentRecord | null;
+  readonly isReadOnly: boolean;
+  readonly spaceSchemaFields: ReturnType<typeof resolveSpaceSchemaFields>;
+}): boolean {
+  if (params.hasWorkspaceDocsProp) return false;
+  if (params.docsListEnabled) return true;
+  const { doc } = params;
+  if (!doc) return false;
+  if (doc.kind === "outline" && !params.isReadOnly) return true;
+  if (doc.contentMarkdown.includes("[[")) return true;
+  const props = doc.properties;
+  if (!props) return false;
+  return params.spaceSchemaFields.some(
+    (field) => field.type === "relation_doc" && props[field.key] != null,
+  );
+}
+
 export function useDocumentSecondaryQueries({
   documentId,
   draftDoc,
@@ -147,6 +198,10 @@ export function useDocumentSecondaryQueries({
   isReadOnly,
   viewModeOverride,
   shareOpen,
+  revisionsEnabled = false,
+  templatesEnabled = false,
+  bridgeSessionsEnabled = false,
+  docsListEnabled = false,
   spacesProp,
   workspaceDocsProp,
 }: UseDocumentSecondaryQueriesOptions) {
@@ -154,58 +209,64 @@ export function useDocumentSecondaryQueries({
   const environment = useShellEnvironment();
   const pendingCreate = usePendingCreateEntity(documentId);
 
-  const spacesQuery = useInkadeSpaces({ enabled: spacesProp === undefined });
-  const allDocsQuery = useInkadeDocuments({ limit: 300 }, { enabled: workspaceDocsProp === undefined });
-  const spaces = spacesProp ?? spacesQuery.data ?? EMPTY_SPACES;
-  const workspaceDocs = workspaceDocsProp ?? allDocsQuery.data ?? EMPTY_DOCS;
-
   const docQuery = useInkadeDocument(documentId);
-  const bindingsQuery = useWorkspaceThreadBindings(
-    documentId ? { targetType: "document", targetId: documentId } : {},
-    { enabled: Boolean(documentId) && !pendingCreate },
-  );
-  const commentsQuery = useInkadeEntityComments(
-    documentId ? { targetType: "document", targetId: documentId, limit: 200 } : {},
-    { enabled: Boolean(documentId) && !pendingCreate },
-  );
   const doc = documentId ? (docQuery.data ?? draftDoc ?? null) : (draftDoc ?? null);
+  const spacesQuery = useInkadeSpaces({ enabled: spacesProp === undefined });
   const spaceSchemaQuery = useInkadePropertySchemas(
     doc?.spaceId ? { entityType: "document", scopeType: "space", scopeId: doc.spaceId } : {},
     { enabled: Boolean(doc?.spaceId) },
   );
-  const spaceSchemaFields = useMemo(() => {
-    const list = spaceSchemaQuery.data ?? [];
-    const matched = list.find(
-      (s) => s.spaceId === doc?.spaceId || (s.scopeType === "space" && s.scopeId === doc?.spaceId),
-    );
-    return matched?.fields ?? [];
-  }, [doc?.spaceId, spaceSchemaQuery.data]);
+  const spaceSchemaFields = useMemo(
+    () => resolveSpaceSchemaFields(doc?.spaceId, spaceSchemaQuery.data),
+    [doc?.spaceId, spaceSchemaQuery.data],
+  );
+  const editing = resolveEditingMode(doc, isReadOnly, viewModeOverride);
+  const resolvedDocsListEnabled = shouldEnableWorkspaceDocsList({
+    hasWorkspaceDocsProp: workspaceDocsProp !== undefined,
+    docsListEnabled,
+    doc,
+    isReadOnly,
+    spaceSchemaFields,
+  });
 
-  const kindCaps = doc ? DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities : null;
-  const editing =
-    isReadOnly || !kindCaps?.supportsDirectMarkdownEdit
-      ? false
-      : viewModeOverride !== null
-        ? viewModeOverride === "edit"
-        : kindCaps.supportsYjs;
+  const allDocsQuery = useInkadeDocuments(
+    { limit: 300 },
+    { enabled: resolvedDocsListEnabled },
+  );
+  const spaces = spacesProp ?? spacesQuery.data ?? EMPTY_SPACES;
+  const workspaceDocs = workspaceDocsProp ?? allDocsQuery.data ?? EMPTY_DOCS;
+
+  const targetFilter = documentId ? { targetType: "document" as const, targetId: documentId } : {};
+  const commentsFilter = documentId ? { targetType: "document" as const, targetId: documentId, limit: 200 } : {};
+  const targetEnabled = Boolean(documentId) && !pendingCreate;
+  const bindingsQuery = useWorkspaceThreadBindings(targetFilter, { enabled: targetEnabled });
+  const commentsQuery = useInkadeEntityComments(commentsFilter, { enabled: targetEnabled });
 
   const { activeComments, repliesByCommentId } = useMemo(
     () => partitionEntityComments(commentsQuery.data ?? EMPTY_COMMENTS),
     [commentsQuery.data],
   );
-  const bridgeSessionsQuery = useInkadeBridgeSessions({ status: "online" }, { enabled: !isReadOnly });
-  const attachmentsQuery = useInkadeAttachments(
-    documentId ? { entityType: "document", entityId: documentId } : {},
-    { enabled: Boolean(documentId) && !pendingCreate },
+  const bridgeSessionsQuery = useInkadeBridgeSessions(
+    { status: "online" },
+    { enabled: !isReadOnly && bridgeSessionsEnabled },
   );
+  const attachmentFilter = documentId ? { entityType: "document" as const, entityId: documentId } : {};
+  const attachmentsQuery = useInkadeAttachments(attachmentFilter, { enabled: targetEnabled });
 
-  const allTemplatesQuery = useInkadeTemplates(undefined, { enabled: !isReadOnly });
+  const allTemplatesQuery = useInkadeTemplates(undefined, {
+    enabled: !isReadOnly && templatesEnabled,
+  });
   const templatesQuery = useMemo(
     () => ({ ...allTemplatesQuery, data: (allTemplatesQuery.data ?? []).filter((tpl) => tpl.kind === "article") }),
     [allTemplatesQuery],
   );
   const outlineAndRevisions = useDocumentOutlineAndRevisionQueries({
-    documentId, doc, isReadOnly, shareOpen, pendingCreate,
+    documentId,
+    doc,
+    isReadOnly,
+    shareOpen,
+    revisionsEnabled: Boolean(revisionsEnabled || doc?.unreadAgentUpdate),
+    pendingCreate,
   });
 
   const spaceObj = doc ? (spaces.find((s) => s.id === doc.spaceId) ?? null) : null;

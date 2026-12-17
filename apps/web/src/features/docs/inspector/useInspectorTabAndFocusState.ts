@@ -66,8 +66,13 @@ export function useInspectorTabAndFocusState({
     if (!focusSubTarget) return;
     if (handledFocusSeqRef.current === focusSeq) return;
     handledFocusSeqRef.current = focusSeq;
-    if (focusSubTarget === "share") onOpenShare();
-    else if (focusSubTarget === "revisions") setActivityFilter("revisions");
+    if (focusSubTarget === "share") {
+      setInternalTab("activity");
+      onOpenShare();
+    } else if (focusSubTarget === "revisions") {
+      setInternalTab("activity");
+      setActivityFilter("revisions");
+    }
     else if (focusSubTarget === "threads") setActivityFilter("all");
     else if (focusSubTarget === "all") setActivityFilter("all");
     useWorkspaceShellStore.getState().clearInspectorFocusSubTarget();

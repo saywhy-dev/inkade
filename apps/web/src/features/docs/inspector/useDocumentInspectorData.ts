@@ -122,7 +122,7 @@ export function useDocumentInspectorData({
   };
 
   const queries = useDocumentInspectorQueries({
-    open, documentId, fallbackDoc, activeTab: tabState.activeTab, backlinksView, graphDepth,
+    open, documentId, fallbackDoc, activeTab: tabState.activeTab, backlinksView, graphDepth, shareOpen,
   });
   const annotations = useInspectorAnnotationsData({
     open,

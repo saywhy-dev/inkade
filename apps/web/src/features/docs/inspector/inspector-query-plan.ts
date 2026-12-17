@@ -7,6 +7,7 @@ interface InspectorQueryPlanOptions {
   readonly docId: DocumentId | null;
   readonly activeTab: InspectorPrimaryTab;
   readonly backlinksView: "links" | "graph";
+  readonly shareOpen?: boolean | undefined;
   readonly pendingCreate: boolean;
 }
 
@@ -100,7 +101,7 @@ function buildAuditLogParams(
 export function buildInspectorQueryPlan(
   options: InspectorQueryPlanOptions,
 ): InspectorQueryPlan {
-  const { open, doc, docId, activeTab, backlinksView, pendingCreate } = options;
+  const { open, doc, docId, activeTab, backlinksView, shareOpen = false, pendingCreate } = options;
   const hasDoc = doc !== null;
   const hasDocId = docId !== null;
   const hasSpaceId = Boolean(doc?.spaceId);
@@ -129,6 +130,6 @@ export function buildInspectorQueryPlan(
     auditLogsParams: buildAuditLogParams(docId),
     auditLogsEnabled: allOf(open, hasDocId, activeActivity),
     shareLinksDocId: optionalDocId(docId),
-    shareLinksEnabled: allOf(open, hasDocId, ready),
+    shareLinksEnabled: allOf(open, shareOpen, hasDocId, ready),
   };
 }
