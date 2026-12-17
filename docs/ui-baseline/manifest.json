@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "baselineCommit": "d1d86fe4",
-  "updatedAt": "2026-12-16T06:17:32.469Z",
-  "captureCount": 76,
+  "updatedAt": "2026-12-17T02:05:30.185Z",
+  "captureCount": 82,
   "captures": [
     {
       "id": "daily/board-1440-light",
@@ -456,10 +456,28 @@
       "viewport": "android-15",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 90,
-      "commitSha": "b94ee8f0+glass-plan-b",
-      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "sizeKb": 127,
+      "commitSha": "c076af1b",
+      "capturedAt": "2026-12-17T02:05:30.185Z",
       "path": "captures/mobile-android/capture-light.png",
+      "sourceFiles": [
+        "apps/mobile/app/capture.tsx",
+        "apps/mobile/src/features/capture/CaptureComposerBody.tsx",
+        "apps/mobile/src/features/capture/CaptureAccessoryToolbar.tsx"
+      ]
+    },
+    {
+      "id": "mobile-android/capture-morph-light",
+      "screen": "mobile-android",
+      "route": "/capture",
+      "state": "capture-morph-light",
+      "viewport": "android-15",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 184,
+      "commitSha": "c076af1b",
+      "capturedAt": "2026-12-17T02:05:30.185Z",
+      "path": "captures/mobile-android/capture-morph-light.png",
       "sourceFiles": [
         "apps/mobile/app/capture.tsx",
         "apps/mobile/src/features/capture/CaptureComposerBody.tsx",
@@ -474,9 +492,9 @@
       "viewport": "android-15",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 190,
-      "commitSha": "b94ee8f0+glass-plan-b",
-      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "sizeKb": 189,
+      "commitSha": "c076af1b",
+      "capturedAt": "2026-12-17T02:05:30.185Z",
       "path": "captures/mobile-android/connect-light.png",
       "sourceFiles": [
         "apps/mobile/app/connect.tsx",
@@ -492,9 +510,9 @@
       "viewport": "android-15",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 203,
-      "commitSha": "b94ee8f0+glass-plan-b",
-      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "sizeKb": 204,
+      "commitSha": "c076af1b",
+      "capturedAt": "2026-12-17T02:05:30.185Z",
       "path": "captures/mobile-android/daily-light.png",
       "sourceFiles": [
         "apps/mobile/app/(tabs)/daily.tsx",
@@ -511,9 +529,9 @@
       "viewport": "android-15",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 205,
-      "commitSha": "b94ee8f0+glass-plan-b",
-      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "sizeKb": 200,
+      "commitSha": "c076af1b",
+      "capturedAt": "2026-12-17T02:05:30.185Z",
       "path": "captures/mobile-android/doc-edit-light.png",
       "sourceFiles": [
         "apps/mobile/app/doc/[docId].tsx",
@@ -530,8 +548,8 @@
       "skin": "inkade",
       "theme": "light",
       "sizeKb": 243,
-      "commitSha": "b94ee8f0+glass-plan-b",
-      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "commitSha": "c076af1b",
+      "capturedAt": "2026-12-17T02:05:30.185Z",
       "path": "captures/mobile-android/doc-read-light.png",
       "sourceFiles": [
         "apps/mobile/app/doc/[docId].tsx",
@@ -547,9 +565,9 @@
       "viewport": "android-15",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 385,
-      "commitSha": "b94ee8f0+glass-plan-b",
-      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "sizeKb": 463,
+      "commitSha": "c076af1b",
+      "capturedAt": "2026-12-17T02:05:30.185Z",
       "path": "captures/mobile-android/doc-revisions-light.png",
       "sourceFiles": [
         "apps/mobile/app/doc/[docId].tsx",
@@ -565,9 +583,9 @@
       "viewport": "android-15",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 139,
-      "commitSha": "b94ee8f0+glass-plan-b",
-      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "sizeKb": 148,
+      "commitSha": "c076af1b",
+      "capturedAt": "2026-12-17T02:05:30.185Z",
       "path": "captures/mobile-android/inbox-light.png",
       "sourceFiles": [
         "apps/mobile/app/(tabs)/inbox.tsx",
@@ -583,14 +601,32 @@
       "viewport": "android-15",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 311,
-      "commitSha": "b94ee8f0+glass-plan-b",
-      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "sizeKb": 266,
+      "commitSha": "c076af1b",
+      "capturedAt": "2026-12-17T02:05:30.185Z",
       "path": "captures/mobile-android/library-light.png",
       "sourceFiles": [
         "apps/mobile/app/(tabs)/library.tsx",
         "apps/mobile/src/features/library/LibraryDocumentsList.tsx",
         "apps/mobile/src/features/library/LibraryFilterBar.tsx"
+      ]
+    },
+    {
+      "id": "mobile-android/project-detail-light",
+      "screen": "mobile-android",
+      "route": "/project/$projectId",
+      "state": "project-detail-light",
+      "viewport": "android-15",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 100,
+      "commitSha": "c076af1b",
+      "capturedAt": "2026-12-17T02:05:30.185Z",
+      "path": "captures/mobile-android/project-detail-light.png",
+      "sourceFiles": [
+        "apps/mobile/app/project/[projectId].tsx",
+        "apps/mobile/src/features/projects/MobileProjectDetailScreen.tsx",
+        "apps/mobile/src/features/projects/ProjectOverviewTab.tsx"
       ]
     },
     {
@@ -601,9 +637,9 @@
       "viewport": "android-15",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 175,
-      "commitSha": "b94ee8f0+glass-plan-b",
-      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "sizeKb": 174,
+      "commitSha": "c076af1b",
+      "capturedAt": "2026-12-17T02:05:30.185Z",
       "path": "captures/mobile-android/search-light.png",
       "sourceFiles": [
         "apps/mobile/app/search.tsx",
@@ -614,37 +650,37 @@
     {
       "id": "mobile-android/settings-appearance-dark",
       "screen": "mobile-android",
-      "route": "/settings?section=appearance",
+      "route": "/settings/appearance",
       "state": "settings-appearance-dark",
       "viewport": "android-15",
       "skin": "inkade",
       "theme": "dark",
-      "sizeKb": 258,
-      "commitSha": "b94ee8f0+glass-plan-b",
-      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "sizeKb": 163,
+      "commitSha": "c076af1b",
+      "capturedAt": "2026-12-17T02:05:30.185Z",
       "path": "captures/mobile-android/settings-appearance-dark.png",
       "sourceFiles": [
-        "apps/mobile/app/settings.tsx",
-        "apps/mobile/src/features/settings/AppearanceSettingsSheet.tsx",
-        "apps/mobile/src/features/settings/SettingsHubPrimitives.tsx"
+        "apps/mobile/app/settings/appearance.tsx",
+        "apps/mobile/src/features/settings/AppearanceSettingsContent.tsx",
+        "apps/mobile/src/features/settings/SettingsSubScreenShell.tsx"
       ]
     },
     {
       "id": "mobile-android/settings-appearance-light",
       "screen": "mobile-android",
-      "route": "/settings?section=appearance",
+      "route": "/settings/appearance",
       "state": "settings-appearance-light",
       "viewport": "android-15",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 253,
-      "commitSha": "b94ee8f0+glass-plan-b",
-      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "sizeKb": 164,
+      "commitSha": "c076af1b",
+      "capturedAt": "2026-12-17T02:05:30.185Z",
       "path": "captures/mobile-android/settings-appearance-light.png",
       "sourceFiles": [
-        "apps/mobile/app/settings.tsx",
-        "apps/mobile/src/features/settings/AppearanceSettingsSheet.tsx",
-        "apps/mobile/src/features/settings/SettingsHubPrimitives.tsx"
+        "apps/mobile/app/settings/appearance.tsx",
+        "apps/mobile/src/features/settings/AppearanceSettingsContent.tsx",
+        "apps/mobile/src/features/settings/SettingsSubScreenShell.tsx"
       ]
     },
     {
@@ -655,50 +691,104 @@
       "viewport": "android-15",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 252,
-      "commitSha": "b94ee8f0+glass-plan-b",
-      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "sizeKb": 239,
+      "commitSha": "c076af1b",
+      "capturedAt": "2026-12-17T02:05:30.185Z",
       "path": "captures/mobile-android/settings-hub-light.png",
       "sourceFiles": [
         "apps/mobile/app/settings.tsx",
         "apps/mobile/src/features/settings/SettingsHubContent.tsx",
-        "apps/mobile/src/features/settings/SettingsHubPrimitives.tsx"
+        "apps/mobile/src/features/settings/SettingsSubScreenShell.tsx"
+      ]
+    },
+    {
+      "id": "mobile-android/settings-reading-light",
+      "screen": "mobile-android",
+      "route": "/settings/reading",
+      "state": "settings-reading-light",
+      "viewport": "android-15",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 173,
+      "commitSha": "c076af1b",
+      "capturedAt": "2026-12-17T02:05:30.185Z",
+      "path": "captures/mobile-android/settings-reading-light.png",
+      "sourceFiles": [
+        "apps/mobile/app/settings/reading.tsx",
+        "apps/mobile/src/features/settings/ReadingTypographySettingsContent.tsx",
+        "apps/mobile/src/features/settings/SettingsSubScreenShell.tsx"
       ]
     },
     {
       "id": "mobile-android/settings-sync-health-light",
       "screen": "mobile-android",
-      "route": "/settings?section=sync",
+      "route": "/settings/sync",
       "state": "settings-sync-health-light",
       "viewport": "android-15",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 242,
-      "commitSha": "b94ee8f0+glass-plan-b",
-      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "sizeKb": 235,
+      "commitSha": "c076af1b",
+      "capturedAt": "2026-12-17T02:05:30.185Z",
       "path": "captures/mobile-android/settings-sync-health-light.png",
       "sourceFiles": [
-        "apps/mobile/app/settings.tsx",
-        "apps/mobile/src/features/settings/SyncHealthSheet.tsx",
-        "apps/mobile/src/features/settings/SettingsHubPrimitives.tsx"
+        "apps/mobile/app/settings/sync.tsx",
+        "apps/mobile/src/features/settings/SyncHealthContent.tsx",
+        "apps/mobile/src/features/settings/SettingsTelemetryList.tsx"
       ]
     },
     {
       "id": "mobile-android/settings-workspace-light",
       "screen": "mobile-android",
-      "route": "/settings?section=workspace",
+      "route": "/settings/workspace",
       "state": "settings-workspace-light",
       "viewport": "android-15",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 471,
-      "commitSha": "b94ee8f0+glass-plan-b",
-      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "sizeKb": 75,
+      "commitSha": "c076af1b",
+      "capturedAt": "2026-12-17T02:05:30.185Z",
       "path": "captures/mobile-android/settings-workspace-light.png",
       "sourceFiles": [
-        "apps/mobile/app/settings.tsx",
-        "apps/mobile/src/features/settings/WorkspaceSwitcherSheet.tsx",
-        "apps/mobile/src/features/settings/SettingsHubPrimitives.tsx"
+        "apps/mobile/app/settings/workspace.tsx",
+        "apps/mobile/src/features/settings/WorkspaceSwitcherContent.tsx",
+        "apps/mobile/src/features/settings/SettingsSubScreenShell.tsx"
+      ]
+    },
+    {
+      "id": "mobile-android/space-hub-light",
+      "screen": "mobile-android",
+      "route": "/space/$spaceId",
+      "state": "space-hub-light",
+      "viewport": "android-15",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 115,
+      "commitSha": "c076af1b",
+      "capturedAt": "2026-12-17T02:05:30.185Z",
+      "path": "captures/mobile-android/space-hub-light.png",
+      "sourceFiles": [
+        "apps/mobile/app/space/[spaceId].tsx",
+        "apps/mobile/src/features/spaces/MobileSpaceHubScreen.tsx",
+        "apps/mobile/src/features/spaces/SpaceHubTabs.tsx"
+      ]
+    },
+    {
+      "id": "mobile-android/tasks-agenda-light",
+      "screen": "mobile-android",
+      "route": "/tasks",
+      "state": "tasks-agenda-light",
+      "viewport": "android-15",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 170,
+      "commitSha": "c076af1b",
+      "capturedAt": "2026-12-17T02:05:30.185Z",
+      "path": "captures/mobile-android/tasks-agenda-light.png",
+      "sourceFiles": [
+        "apps/mobile/app/(tabs)/tasks.tsx",
+        "apps/mobile/src/features/tasks/MobileTasksTabScreen.tsx",
+        "apps/mobile/src/features/tasks/agenda/MobileAgendaView.tsx"
       ]
     },
     {
@@ -709,14 +799,32 @@
       "viewport": "android-15",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 154,
-      "commitSha": "b94ee8f0+glass-plan-b",
-      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "sizeKb": 149,
+      "commitSha": "c076af1b",
+      "capturedAt": "2026-12-17T02:05:30.185Z",
       "path": "captures/mobile-android/tasks-light.png",
       "sourceFiles": [
         "apps/mobile/app/(tabs)/tasks.tsx",
         "apps/mobile/src/features/tasks/MobileTasksTabScreen.tsx",
         "apps/mobile/src/features/tasks/NativeTasksList.tsx"
+      ]
+    },
+    {
+      "id": "mobile-android/tasks-unscheduled-light",
+      "screen": "mobile-android",
+      "route": "/tasks",
+      "state": "tasks-unscheduled-light",
+      "viewport": "android-15",
+      "skin": "inkade",
+      "theme": "light",
+      "sizeKb": 167,
+      "commitSha": "c076af1b",
+      "capturedAt": "2026-12-17T02:05:30.185Z",
+      "path": "captures/mobile-android/tasks-unscheduled-light.png",
+      "sourceFiles": [
+        "apps/mobile/app/(tabs)/tasks.tsx",
+        "apps/mobile/src/features/tasks/MobileTasksTabScreen.tsx",
+        "apps/mobile/src/features/tasks/agenda/MobileAgendaUnscheduledSheet.tsx"
       ]
     },
     {
@@ -727,9 +835,9 @@
       "viewport": "android-15",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 103,
-      "commitSha": "b94ee8f0+glass-plan-b",
-      "capturedAt": "2026-12-16T06:15:37.119Z",
+      "sizeKb": 104,
+      "commitSha": "c076af1b",
+      "capturedAt": "2026-12-17T02:05:30.185Z",
       "path": "captures/mobile-android/threads-light.png",
       "sourceFiles": [
         "apps/mobile/app/threads.tsx",

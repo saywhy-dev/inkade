@@ -3,8 +3,8 @@
 > **Showcase 基线快照**：`d1d86fe4`（Wave 0–4B 后的基线，采集源：隔离 Showcase 实例，含 7 Space / 文档 / 任务 / 收件箱 / AI 线程 / 批注）<br>
 > **Wave 1–4 收口复拍**：`db5a1032`（2026-12-13，隔离实例 `127.0.0.1:43210` + 一次性数据目录，复拍 `daily/{desktop-1440-light,desktop-1440-dark}`、`inbox/desktop-1440-light`、`tasks/{board-1440-light,agenda-1440-light,desktop-1440-dark}` 共 6 帧，其余帧沿用 `d1d86fe4`）<br>
 > **Workspace Trust & Continuity + Wave 3A–3D 复拍**：`ff6753de`（v4，2026-12-15，复拍 `daily/mobile-390-light`、`overlays/quick-capture-1440` 共 2 帧）+ `4f69d91a`（v5，2026-12-15，复拍 `graph/desktop-1440-light`、`tasks/agenda-1440-light`、`threads/desktop-1440-light` 共 3 帧）+ `6acc8c4b`（v6，2026-12-15，Tag 高对比柔彩精修后复拍 `library/{table,board,list}-1440-light`、`tasks/{board-1440-light,desktop-1440-dark}`、`inbox/desktop-1440-light`、`daily/desktop-1440-light` 共 7 帧）<br>
-> **原生 Android 15 实机基线**：`bd3cb584+p1-fixes`（2026-12-16，Pixel 7 Android 15 模拟器 Release APK 14/14 全绿，新增 `mobile-android/` 16 张去重代表帧：连接、Daily、Inbox、Library、Tasks、Threads、Search、Capture、文档阅读/编辑/修订、设置 Hub/外观浅暗/同步健康/工作区）<br>
-> **机器清单**：[manifest.json](./manifest.json)（76 张精选代表图：72 张实机页面态 + 4 张 Linear 2026 标杆参考，含 16 张原生 Android 15 基线帧）  
+> **原生 Android 15 实机基线**：`c076af1b`（2026-12-17，Pixel 7 Android 15 模拟器 V2.3 Release APK 14/14 经典主流程 + 7/7 新增 V2.3 屏全绿、0 fatal，更新 `mobile-android/` 共 22 张代表帧：连接、Daily、Inbox、Library、Tasks 列表/Agenda/未排期池、Space Hub、Project 详情、Threads、Search、Capture 常规/多态切换、文档阅读/编辑/修订、设置 Hub/外观浅暗/阅读排版/同步健康/工作区）<br>
+> **机器清单**：[manifest.json](./manifest.json)（82 张精选代表图：78 张实机页面态 + 4 张 Linear 2026 标杆参考，含 22 张原生 Android 15 V2.3 基线帧）  
 > **更新规范**：见 [README.md](./README.md) · **历史视觉专项账本**：[../VISUAL-AND-UX-DEFECT-AUDIT-RECORD.md](../VISUAL-AND-UX-DEFECT-AUDIT-RECORD.md) · **历史视觉专项计划**：[../UIUX-CRAFT-REMEDIATION-PLAN.md](../UIUX-CRAFT-REMEDIATION-PLAN.md)
 
 ---
@@ -74,9 +74,9 @@
 - **Linear 2026 实机参考（`ego-browser` 直连采集）**：
   - [工作区 6 项菜单](./captures/references/linear-2026/workspace-menu.png) · [Create Modal 默认态](./captures/references/linear-2026/create-modal-default.png) · [Create Modal 原地 Expand 态](./captures/references/linear-2026/create-modal-expanded.png) · [文档页与单边框批注卡](./captures/references/linear-2026/document-and-comment.png)
 
-## 12. 原生移动端 Android 15 实机基线（`apps/mobile`）
+## 12. 原生移动端 Android 15 实机基线（`apps/mobile` · V2.3）
 
-> 采集版本：`b94ee8f0+glass-plan-b` · `2026-12-16T06:15:37.119Z` · Pixel 7 Android 15 模拟器 · Release APK 14/14 全绿（0 fatal）。
+> 采集版本：`c076af1b` · `2026-12-17T02:05:30.185Z` · Pixel 7 Android 15 模拟器 · V2.3 Release APK 14/14 主流程 + 7/7 扩展屏全绿（0 fatal）。
 
 | 截图 | Route | 文件 | 核心源码 |
 | :--- | :--- | :--- | :--- |
@@ -84,15 +84,21 @@
 | 今日大纲 Daily（浅色） | `/daily` | [daily-light.png](./captures/mobile-android/daily-light.png) | `apps/mobile/app/(tabs)/daily.tsx`、`apps/mobile/src/features/daily/DailyOutlineStream.tsx`、`apps/mobile/src/features/daily/DailyFocusTasksCard.tsx`、`apps/mobile/src/features/daily/DailySevenDayStrip.tsx` |
 | 收件箱 Inbox（浅色） | `/inbox` | [inbox-light.png](./captures/mobile-android/inbox-light.png) | `apps/mobile/app/(tabs)/inbox.tsx`、`apps/mobile/src/features/inbox/InboxTriageList.tsx`、`apps/mobile/src/features/inbox/InboxFilterBar.tsx` |
 | 知识库 Library（浅色） | `/library` | [library-light.png](./captures/mobile-android/library-light.png) | `apps/mobile/app/(tabs)/library.tsx`、`apps/mobile/src/features/library/LibraryDocumentsList.tsx`、`apps/mobile/src/features/library/LibraryFilterBar.tsx` |
-| 待办 Tasks（浅色） | `/tasks` | [tasks-light.png](./captures/mobile-android/tasks-light.png) | `apps/mobile/app/(tabs)/tasks.tsx`、`apps/mobile/src/features/tasks/MobileTasksTabScreen.tsx`、`apps/mobile/src/features/tasks/NativeTasksList.tsx` |
+| 空间聚合 Space Hub（浅色） | `/space/$spaceId` | [space-hub-light.png](./captures/mobile-android/space-hub-light.png) | `apps/mobile/app/space/[spaceId].tsx`、`apps/mobile/src/features/spaces/MobileSpaceHubScreen.tsx`、`apps/mobile/src/features/spaces/SpaceHubTabs.tsx` |
+| 项目详情 Project（浅色） | `/project/$projectId` | [project-detail-light.png](./captures/mobile-android/project-detail-light.png) | `apps/mobile/app/project/[projectId].tsx`、`apps/mobile/src/features/projects/MobileProjectDetailScreen.tsx`、`apps/mobile/src/features/projects/ProjectOverviewTab.tsx` |
+| 待办列表 Tasks（浅色） | `/tasks` | [tasks-light.png](./captures/mobile-android/tasks-light.png) | `apps/mobile/app/(tabs)/tasks.tsx`、`apps/mobile/src/features/tasks/MobileTasksTabScreen.tsx`、`apps/mobile/src/features/tasks/NativeTasksList.tsx` |
+| 待办日程 Agenda（浅色） | `/tasks` | [tasks-agenda-light.png](./captures/mobile-android/tasks-agenda-light.png) | `apps/mobile/app/(tabs)/tasks.tsx`、`apps/mobile/src/features/tasks/MobileTasksTabScreen.tsx`、`apps/mobile/src/features/tasks/agenda/MobileAgendaView.tsx` |
+| 待办未排期池（浅色） | `/tasks` | [tasks-unscheduled-light.png](./captures/mobile-android/tasks-unscheduled-light.png) | `apps/mobile/app/(tabs)/tasks.tsx`、`apps/mobile/src/features/tasks/MobileTasksTabScreen.tsx`、`apps/mobile/src/features/tasks/agenda/MobileAgendaUnscheduledSheet.tsx` |
 | AI 线程 Threads（浅色） | `/threads` | [threads-light.png](./captures/mobile-android/threads-light.png) | `apps/mobile/app/threads.tsx`、`apps/mobile/src/features/threads/ThreadBindingCard.tsx`、`apps/mobile/src/features/threads/ThreadsFilterBar.tsx` |
 | 搜索 Search（浅色） | `/search?q=Architecture` | [search-light.png](./captures/mobile-android/search-light.png) | `apps/mobile/app/search.tsx`、`apps/mobile/src/features/search/SearchBarHeader.tsx`、`apps/mobile/src/features/search/SearchResultsBody.tsx` |
 | 快记 Capture（浅色） | `/capture?target=inbox&text=Android+E2E+Capture` | [capture-light.png](./captures/mobile-android/capture-light.png) | `apps/mobile/app/capture.tsx`、`apps/mobile/src/features/capture/CaptureComposerBody.tsx`、`apps/mobile/src/features/capture/CaptureAccessoryToolbar.tsx` |
+| 快记多态切换与模板（浅色） | `/capture` | [capture-morph-light.png](./captures/mobile-android/capture-morph-light.png) | `apps/mobile/app/capture.tsx`、`apps/mobile/src/features/capture/CaptureComposerBody.tsx`、`apps/mobile/src/features/capture/CaptureAccessoryToolbar.tsx` |
 | 文档阅读（浅色） | `/doc/$docId` | [doc-read-light.png](./captures/mobile-android/doc-read-light.png) | `apps/mobile/app/doc/[docId].tsx`、`apps/mobile/src/editor/DocumentCanvasSurface.tsx`、`apps/mobile/src/editor/DocumentDetailChromeOverlay.tsx` |
 | 文档编辑（浅色） | `/doc/$docId` | [doc-edit-light.png](./captures/mobile-android/doc-edit-light.png) | `apps/mobile/app/doc/[docId].tsx`、`apps/mobile/src/editor/DocumentEditChrome.tsx`、`apps/mobile/src/editor/DocumentCanvasSurface.tsx` |
 | 版本历史抽屉（浅色） | `/doc/$docId` | [doc-revisions-light.png](./captures/mobile-android/doc-revisions-light.png) | `apps/mobile/app/doc/[docId].tsx`、`apps/mobile/src/editor/DocumentRevisionsSheet.tsx`、`apps/mobile/src/editor/DocumentSheetsHost.tsx` |
-| 外观设置（浅色） | `/settings?section=appearance` | [settings-appearance-light.png](./captures/mobile-android/settings-appearance-light.png) | `apps/mobile/app/settings.tsx`、`apps/mobile/src/features/settings/AppearanceSettingsSheet.tsx`、`apps/mobile/src/features/settings/SettingsHubPrimitives.tsx` |
-| 外观设置（暗色） | `/settings?section=appearance` | [settings-appearance-dark.png](./captures/mobile-android/settings-appearance-dark.png) | `apps/mobile/app/settings.tsx`、`apps/mobile/src/features/settings/AppearanceSettingsSheet.tsx`、`apps/mobile/src/features/settings/SettingsHubPrimitives.tsx` |
-| 设置 Hub（浅色） | `/settings` | [settings-hub-light.png](./captures/mobile-android/settings-hub-light.png) | `apps/mobile/app/settings.tsx`、`apps/mobile/src/features/settings/SettingsHubContent.tsx`、`apps/mobile/src/features/settings/SettingsHubPrimitives.tsx` |
-| 同步健康抽屉（浅色） | `/settings?section=sync` | [settings-sync-health-light.png](./captures/mobile-android/settings-sync-health-light.png) | `apps/mobile/app/settings.tsx`、`apps/mobile/src/features/settings/SyncHealthSheet.tsx`、`apps/mobile/src/features/settings/SettingsHubPrimitives.tsx` |
-| 工作区切换抽屉（浅色） | `/settings?section=workspace` | [settings-workspace-light.png](./captures/mobile-android/settings-workspace-light.png) | `apps/mobile/app/settings.tsx`、`apps/mobile/src/features/settings/WorkspaceSwitcherSheet.tsx`、`apps/mobile/src/features/settings/SettingsHubPrimitives.tsx` |
+| 设置 Hub（浅色） | `/settings` | [settings-hub-light.png](./captures/mobile-android/settings-hub-light.png) | `apps/mobile/app/settings.tsx`、`apps/mobile/src/features/settings/SettingsHubContent.tsx`、`apps/mobile/src/features/settings/SettingsSubScreenShell.tsx` |
+| 外观设置（浅色） | `/settings/appearance` | [settings-appearance-light.png](./captures/mobile-android/settings-appearance-light.png) | `apps/mobile/app/settings/appearance.tsx`、`apps/mobile/src/features/settings/AppearanceSettingsContent.tsx`、`apps/mobile/src/features/settings/SettingsSubScreenShell.tsx` |
+| 外观设置（暗色） | `/settings/appearance` | [settings-appearance-dark.png](./captures/mobile-android/settings-appearance-dark.png) | `apps/mobile/app/settings/appearance.tsx`、`apps/mobile/src/features/settings/AppearanceSettingsContent.tsx`、`apps/mobile/src/features/settings/SettingsSubScreenShell.tsx` |
+| 阅读与排版设置（浅色） | `/settings/reading` | [settings-reading-light.png](./captures/mobile-android/settings-reading-light.png) | `apps/mobile/app/settings/reading.tsx`、`apps/mobile/src/features/settings/ReadingTypographySettingsContent.tsx`、`apps/mobile/src/features/settings/SettingsSubScreenShell.tsx` |
+| 同步健康（浅色） | `/settings/sync` | [settings-sync-health-light.png](./captures/mobile-android/settings-sync-health-light.png) | `apps/mobile/app/settings/sync.tsx`、`apps/mobile/src/features/settings/SyncHealthContent.tsx`、`apps/mobile/src/features/settings/SettingsTelemetryList.tsx` |
+| 工作区切换（浅色） | `/settings/workspace` | [settings-workspace-light.png](./captures/mobile-android/settings-workspace-light.png) | `apps/mobile/app/settings/workspace.tsx`、`apps/mobile/src/features/settings/WorkspaceSwitcherContent.tsx`、`apps/mobile/src/features/settings/SettingsSubScreenShell.tsx` |
