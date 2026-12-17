@@ -792,4 +792,122 @@ describe("Cascade-delete fan-out from root delete deltas", () => {
     unsubErr();
     unsubOutline();
   });
+
+  test("document delta matches tags query and refreshes/invalidates dailyOutline holding a client placeholder for the same date", async () => {
+    const store = new MemoryReplicaStore("delta-daily-placeholder-tags");
+    const targetDate = "2026-12-15";
+    const otherDate = "2026-12-14";
+    const placeholderDocId = asDocumentId("doc_daily_placeholder_15");
+    const canonicalDocId = asDocumentId("doc_daily_canonical_15");
+    const canonicalNodeId = asOutlineNodeId("nod_daily_canonical_15");
+
+    const placeholderDoc = makeTestDocument({
+      id: placeholderDocId,
+      workspaceId: WS_ID,
+      spaceId: SPC_A,
+      kind: "outline",
+      dailyDate: targetDate,
+      title: targetDate,
+      version: 1,
+    });
+    const canonicalDoc = makeTestDocument({
+      id: canonicalDocId,
+      workspaceId: WS_ID,
+      spaceId: SPC_A,
+      kind: "outline",
+      dailyDate: targetDate,
+      title: targetDate,
+      tags: ["inline-daily-tag"],
+      version: 1,
+    });
+    const canonicalNode = makeOutlineNode(canonicalNodeId, canonicalDocId, "Remote canonical item");
+    const otherDailyDoc = makeTestDocument({
+      id: asDocumentId("doc_daily_other_14"),
+      workspaceId: WS_ID,
+      spaceId: SPC_A,
+      kind: "outline",
+      dailyDate: otherDate,
+      title: otherDate,
+      version: 1,
+    });
+
+    await store.applyEntriesMonotonic(
+      [
+        {
+          ...buildReplicaEntityRecord("document", placeholderDocId, placeholderDoc, {
+            spaceId: SPC_A,
+            scopeRootType: "document",
+            scopeRootId: placeholderDocId,
+            version: 1,
+            updatedAt: FIXED_TEST_ISO,
+          }),
+          syncSeq: 0,
+        },
+        {
+          ...buildReplicaEntityRecord("document", canonicalDocId, canonicalDoc, {
+            spaceId: SPC_A,
+            scopeRootType: "document",
+            scopeRootId: canonicalDocId,
+            version: 1,
+            updatedAt: FIXED_TEST_ISO,
+          }),
+          syncSeq: 10,
+        },
+        {
+          ...buildReplicaEntityRecord("outline_node", canonicalNodeId, canonicalNode, {
+            spaceId: SPC_A,
+            scopeRootType: "document",
+            scopeRootId: canonicalDocId,
+            version: 1,
+            updatedAt: FIXED_TEST_ISO,
+          }),
+          syncSeq: 11,
+        },
+      ],
+      [],
+      readyMeta(11),
+    );
+
+    // 1. Inactive dailyOutline placeholder & inactive tags cache both invalidate on remote canonical doc delta;
+    //    unrelated daily date stays fresh.
+    const inactiveQc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const targetDailyKey = inkadeQueryKeys.dailyOutline(targetDate);
+    const otherDailyKey = inkadeQueryKeys.dailyOutline(otherDate);
+    const tagsKey = inkadeQueryKeys.tags();
+    inactiveQc.setQueryData(targetDailyKey, { document: placeholderDoc, nodes: [], created: true });
+    inactiveQc.setQueryData(otherDailyKey, { document: otherDailyDoc, nodes: [], created: false });
+    inactiveQc.setQueryData(tagsKey, []);
+
+    await hydrateQueryClientFromReplica(inactiveQc, store, {
+      online: true,
+      delta: { upserts: [{ entityType: "document", entityId: canonicalDocId }] },
+    });
+
+    expect(inactiveQc.getQueryState(targetDailyKey)?.isInvalidated).toBe(true);
+    expect(inactiveQc.getQueryState(tagsKey)?.isInvalidated).toBe(true);
+    expect(inactiveQc.getQueryState(otherDailyKey)?.isInvalidated).toBe(false);
+
+    // 2. Active dailyOutline holding placeholder refreshes directly to remote canonical daily doc.
+    const activeQc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const unsubDaily = mountActiveQuery(
+      activeQc,
+      targetDailyKey,
+      { document: placeholderDoc, nodes: [], created: true },
+      () => undefined,
+    );
+    await hydrateQueryClientFromReplica(activeQc, store, {
+      online: true,
+      delta: { upserts: [{ entityType: "document", entityId: canonicalDocId }] },
+    });
+    unsubDaily();
+
+    const refreshedDaily = activeQc.getQueryData<{
+      readonly document: DocumentRecord;
+      readonly nodes: readonly OutlineNode[];
+      readonly created: boolean;
+    }>(targetDailyKey);
+    expect(refreshedDaily?.document.id).toBe(canonicalDocId);
+    expect(refreshedDaily?.created).toBe(false);
+    expect(refreshedDaily?.nodes.map((n) => n.id)).toEqual([canonicalNodeId]);
+  });
 });

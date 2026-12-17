@@ -637,4 +637,100 @@ describe("Task 4.3: press-in local replica prefetch (Library & Search)", () => {
     expect(screen.routerCalls).toEqual([]);
     expect(useAppStore.getState().toasts).toEqual([]);
   });
+
+  test("fails closed on press-in prefetch when scope.allowedTrustTiers excludes external_clip document", async () => {
+    const externalClipDoc = makeReplicaDoc({
+      id: asDocumentId("doc_external_clip_trust_1"),
+      spaceId: asSpaceId("spc_research"),
+      kind: "clip",
+      title: "Untrusted Web Clip",
+      trustTier: "external_clip",
+      tags: ["clip"],
+    });
+    const externalClipSummary: DocumentSummary = {
+      id: externalClipDoc.id,
+      workspaceId: externalClipDoc.workspaceId,
+      spaceId: externalClipDoc.spaceId,
+      kind: externalClipDoc.kind,
+      visibility: externalClipDoc.visibility,
+      trustTier: externalClipDoc.trustTier,
+      title: externalClipDoc.title,
+      slug: externalClipDoc.slug,
+      dailyDate: externalClipDoc.dailyDate,
+      excerpt: externalClipDoc.excerpt,
+      tags: externalClipDoc.tags,
+      version: externalClipDoc.version,
+      pinned: externalClipDoc.pinned,
+      unreadAgentUpdate: externalClipDoc.unreadAgentUpdate,
+      lastEditedByType: externalClipDoc.lastEditedByType,
+      trashedAt: externalClipDoc.trashedAt,
+      createdAt: externalClipDoc.createdAt,
+      updatedAt: externalClipDoc.updatedAt,
+    };
+
+    activeScreen = await renderMobileScreen(
+      React.createElement(LibraryDocumentRow, {
+        doc: externalClipSummary,
+        spaceById: new Map(),
+        kindLabels: { article: "Article", outline: "Outline", clip: "Clip" },
+        locale: "en-US",
+        hapticsEnabled: false,
+      }),
+      { isOnline: true },
+    );
+    const screen = activeScreen;
+    await screen.replicaStore.applyEntriesMonotonic([
+      {
+        key: `document:${externalClipDoc.id}`,
+        entityType: "document",
+        entityId: externalClipDoc.id,
+        spaceId: externalClipDoc.spaceId,
+        scopeRootType: "document",
+        scopeRootId: externalClipDoc.id,
+        syncSeq: 30,
+        version: 1,
+        updatedAt: externalClipDoc.updatedAt,
+        data: externalClipDoc,
+      },
+    ]);
+
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://mock.inkade.test",
+      authMode: "token",
+      token: "tok_owner_only",
+      whoami: {
+        ...screen.seedState.whoami,
+        scope: {
+          permission: "read",
+          spaceIds: "*",
+          includeDescendants: true,
+          allowedEntityTypes: ["document"],
+          allowedTrustTiers: ["owner_authored"],
+          denyHardDelete: true,
+        },
+      },
+    });
+
+    // 1. Direct call with no trustTierHint must still fail closed after post-read trustTier verification
+    expect(
+      await prefetchMobileDocumentFromReplica({
+        queryClient: screen.queryClient,
+        documentId: externalClipDoc.id,
+        replicaStore: screen.replicaStore,
+        spaceIdHint: externalClipDoc.spaceId,
+        tagsHint: externalClipDoc.tags,
+      }),
+    ).toBe(false);
+    expect(screen.queryClient.getQueryData(inkadeQueryKeys.document(externalClipDoc.id))).toBeUndefined();
+
+    // 2. Press-in on LibraryDocumentRow must not populate queryClient cache for excluded trustTier
+    act(() => {
+      dispatchMouseDown(screen.getByTestId(`library-doc-row-${externalClipDoc.id}`));
+    });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    expect(screen.queryClient.getQueryData(inkadeQueryKeys.document(externalClipDoc.id))).toBeUndefined();
+    expect(screen.routerCalls).toEqual([]);
+    expect(useAppStore.getState().toasts).toEqual([]);
+  });
 });

@@ -50,6 +50,7 @@ import { useEditorCanvasPool } from "./EditorCanvasPool.tsx";
 import { useEditorCanvasEntry } from "./useEditorCanvasEntry.ts";
 
 export type { EditorCanvasWebViewHandle };
+export type CanvasInitState = "loading" | "ready" | "timeout" | "error";
 
 export interface EditorCanvasWebViewProps extends MobileCanvasHostEventHandlers {
   readonly document: DocumentRecord;
@@ -66,6 +67,7 @@ export interface EditorCanvasWebViewProps extends MobileCanvasHostEventHandlers 
     | ((fromDocId: string, toDocId: string) => Promise<void> | void)
     | undefined;
   readonly onCanvasReset?: (() => void) | undefined;
+  readonly onInitStateChange?: ((state: CanvasInitState) => void) | undefined;
   readonly onLoadError?: ((message: string) => void) | undefined;
   readonly testID?: string | undefined;
 }
@@ -101,6 +103,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       outlineLoading,
       hasDeepLinkAnchor,
       suppressLoadingOverlay,
+      onInitStateChange,
       onLoadError,
       testID,
     } = props;
@@ -135,10 +138,15 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       readonly timer: ReturnType<typeof setTimeout>;
     } | null>(null);
     const [canvasReady, setCanvasReady] = useState(false);
-    type CanvasInitState = "loading" | "ready" | "timeout" | "error";
     const [initState, setInitState] = useState<CanvasInitState>("loading");
     const [reloadAttempt, setReloadAttempt] = useState(0);
     const watchdogRef = useRef<ReturnType<typeof createCanvasHandshakeWatchdog> | null>(null);
+    const onInitStateChangeRef = useRef(onInitStateChange);
+
+    const updateInitState = useCallback((next: CanvasInitState): void => {
+      setInitState(next);
+      onInitStateChangeRef.current?.(next);
+    }, []);
 
     const latestPropsRef = useRef({
       document,
@@ -172,6 +180,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       poolActionsRef.current = {
         recordDocReuse: pool.recordDocReuse,
       };
+      onInitStateChangeRef.current = onInitStateChange;
     });
 
     const clearPendingRotation = useCallback((): void => {
@@ -254,22 +263,22 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       activeTokenRef.current = freshToken;
       setUrlBridgeToken(freshToken);
       setCanvasReady(false);
-      setInitState("loading");
+      updateInitState("loading");
       handlersRef.current.onCanvasReset?.();
-    }, [clearPendingRotation, flushLedger, pool.poolEpoch]);
+    }, [clearPendingRotation, flushLedger, pool.poolEpoch, updateInitState]);
 
     useEffect(() => {
       if (!pool.isReusableInStack || !entry.isReadyToMount || initState !== "loading") return;
       const watchdog = createCanvasHandshakeWatchdog(CANVAS_HANDSHAKE_TIMEOUT_MS);
       watchdogRef.current = watchdog;
       watchdog.arm(() => {
-        if (!canvasReadyRef.current) setInitState("timeout");
+        if (!canvasReadyRef.current) updateInitState("timeout");
       });
       return () => {
         watchdog.clear();
         if (watchdogRef.current === watchdog) watchdogRef.current = null;
       };
-    }, [entry.isReadyToMount, initState, pool.isReusableInStack, reloadAttempt]);
+    }, [entry.isReadyToMount, initState, pool.isReusableInStack, reloadAttempt, updateInitState]);
 
     const retryCanvasLoad = useCallback((): void => {
       switchGenerationRef.current += 1;
@@ -284,10 +293,10 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       activeTokenRef.current = freshToken;
       setUrlBridgeToken(freshToken);
       setCanvasReady(false);
-      setInitState("loading");
+      updateInitState("loading");
       setReloadAttempt((attempt) => attempt + 1);
       handlersRef.current.onCanvasReset?.();
-    }, [clearPendingRotation, flushLedger]);
+    }, [clearPendingRotation, flushLedger, updateInitState]);
 
     useEffect(() => {
       if (canvasReady && initializedDocIdRef.current === document.id) {
@@ -463,7 +472,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
               handshakeGateRef.current.reset();
               flushLedger.settleAll(false);
               setCanvasReady(false);
-              setInitState("error");
+              updateInitState("error");
               handlersRef.current.onCanvasReset?.();
               onLoadError?.(runtimeError.error);
             },
@@ -496,7 +505,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
               for (const message of [...plan.messages, ...plan.drained]) injectMessageNow(message);
               canvasReadyRef.current = true;
               setCanvasReady(true);
-              setInitState("ready");
+              updateInitState("ready");
               handlersRef.current.onReady?.(readyDocId);
             },
           });
@@ -504,7 +513,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
           /* Malformed untrusted WebView payloads are dropped at the bridge boundary. */
         }
       },
-      [clearPendingRotation, flushLedger, injectMessageNow, onLoadError, pool, retryCanvasLoad],
+      [clearPendingRotation, flushLedger, injectMessageNow, onLoadError, pool, retryCanvasLoad, updateInitState],
     );
 
     const canvasBg =
@@ -591,17 +600,17 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
             handshakeGateRef.current.reset();
             flushLedger.settleAll(false);
             setCanvasReady(false);
-            setInitState("loading");
+            updateInitState("loading");
             handlersRef.current.onCanvasReset?.();
           }}
           onMessage={handleWebMessage}
           onError={(evt) => {
-            if (!canvasReadyRef.current) setInitState("error");
+            if (!canvasReadyRef.current) updateInitState("error");
             onLoadError?.(evt.nativeEvent.description || t("mobile.offline.bannerOffline"));
           }}
           onHttpError={(evt) => {
             if (!canvasReadyRef.current && evt.nativeEvent.statusCode >= 400) {
-              setInitState("error");
+              updateInitState("error");
               onLoadError?.(evt.nativeEvent.description || String(evt.nativeEvent.statusCode));
             }
           }}

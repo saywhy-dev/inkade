@@ -263,10 +263,12 @@ async function resolveMobileSecureToken(
     }
     const trimmed = resolved && resolved.trim().length > 0 ? resolved.trim() : null;
     if (
-      trimmed &&
-      startEpoch === bearerTokenCacheEpoch &&
-      lifecycleGenerationProvider() === currentGeneration
+      startEpoch !== bearerTokenCacheEpoch ||
+      lifecycleGenerationProvider() !== currentGeneration
     ) {
+      return null;
+    }
+    if (trimmed) {
       cachedBearerToken = {
         generation: currentGeneration,
         connectionKey,

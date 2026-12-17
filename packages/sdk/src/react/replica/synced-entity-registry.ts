@@ -40,6 +40,7 @@ export interface ResolvedDirtyDelta {
   readonly commentTargetDocIds: ReadonlySet<DocumentId>;
   readonly commentsTypeWide: boolean;
   readonly dailyDirty: boolean;
+  readonly dailyDates: ReadonlySet<string>;
   readonly customTypes: ReadonlySet<OpenEntityType>;
 }
 
@@ -522,6 +523,29 @@ async function resolveDirtyOutlineParents(
   }
 }
 
+async function resolveDirtyDailyDates(
+  replicaStore: LocalReplicaStore,
+  docIds: ReadonlySet<DocumentId>,
+): Promise<Set<string>> {
+  const dates = new Set<string>();
+  if (docIds.size === 0) return dates;
+  const entities = replicaStore.getEntitiesByKeys
+    ? await replicaStore.getEntitiesByKeys([...docIds].map((id) => `document:${id}`))
+    : (await Promise.all([...docIds].map((id) => replicaStore.getEntity("document", id)))).filter(
+        (ent): ent is NonNullable<typeof ent> => ent !== null,
+      );
+  for (const ent of entities) {
+    if (
+      isPlainRecord(ent.data) &&
+      typeof ent.data.dailyDate === "string" &&
+      ent.data.dailyDate.length > 0
+    ) {
+      dates.add(ent.data.dailyDate);
+    }
+  }
+  return dates;
+}
+
 /**
  * Resolves a raw `SyncReplicaHydrationDelta` into normalized entity buckets, resolving dirty
  * `outline_node` upserts to parent `documentId` (without scanning replica tables) and expanding
@@ -561,8 +585,10 @@ export async function resolveDirtyDelta(params: {
   collectUpsertsAndDeletes(delta, acc);
   applyCascadeDeleteFanOut(acc);
 
+  let dailyDates = new Set<string>();
   if (hasOutlineOrDailyQueries) {
     await resolveDirtyOutlineParents(replicaStore, acc.upsertedOutlineNodeIds, acc.outlineDocIds);
+    dailyDates = await resolveDirtyDailyDates(replicaStore, acc.outlineDocIds);
   }
 
   const outlineNodesTypeWide =
@@ -599,6 +625,7 @@ export async function resolveDirtyDelta(params: {
     commentTargetDocIds: acc.commentTargetDocIds,
     commentsTypeWide,
     dailyDirty,
+    dailyDates,
     customTypes: acc.customTypes,
   };
 }
@@ -630,9 +657,11 @@ const matchDocumentDerived: DirtyQueryMatcher = (_q, dirty, key) => {
   return docId ? dirty.documentIds.has(docId) : dirty.dirtyTypes.has("document");
 };
 
-const matchDailyOutline: DirtyQueryMatcher = (query, dirty) => {
+const matchDailyOutline: DirtyQueryMatcher = (query, dirty, key) => {
   if (!dirty.dailyDirty) return false;
   if (dirty.outlineNodesTypeWide || dirty.typeWideDirty.has("document")) return true;
+  const dateKey = typeof key[2] === "string" ? key[2] : null;
+  if (dateKey && dirty.dailyDates.has(dateKey)) return true;
   const cached = query.state.data;
   if (isPlainRecord(cached) && isPlainRecord(cached.document) && typeof cached.document.id === "string") {
     const cachedDocId = cached.document.id as DocumentId;
@@ -736,7 +765,7 @@ const DIRTY_TOKEN_MATCHERS: Readonly<Record<string, DirtyQueryMatcher>> = {
     return targetId ? dirty.commentTargetDocIds.has(targetId as DocumentId) : dirty.deletedDocumentIds.size > 0;
   },
   "entity-links": hasAnyDirtyType(["entity_link"]),
-  tags: hasAnyDirtyType(["workspace_tag", "entity_tag"]),
+  tags: hasAnyDirtyType(["workspace_tag", "entity_tag", "document"]),
   "entity-tags": hasAnyDirtyType(["workspace_tag", "entity_tag"]),
   attachments: hasAnyDirtyType(["attachment_meta", "object_blob", "document_asset"]),
   attachment: hasAnyDirtyType(["attachment_meta", "object_blob", "document_asset"]),

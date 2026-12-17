@@ -25,8 +25,11 @@ import {
   mergeDocumentTriage,
   persistOptimisticDocumentToReplicaAndCaches,
   projectDocumentSummary,
+  pushQueuedState,
+  removeQueuedState,
   replaceDocumentInListCaches,
   rollbackQuerySnapshots,
+  shiftQueuedState,
   type QuerySnapshotEntry,
 } from "./sync-hook-helpers.ts";
 
@@ -104,11 +107,11 @@ interface TrashRestoreSharedState {
 
 const patchMetaSharedMap = new WeakMap<
   LocalFirstPatchDocumentMetaInput,
-  PatchMetaSharedState
+  PatchMetaSharedState[]
 >();
 const trashRestoreSharedMap = new WeakMap<
   LocalFirstTrashRestoreDocumentInput,
-  TrashRestoreSharedState
+  TrashRestoreSharedState[]
 >();
 
 function isFullDocumentRecord(
@@ -199,17 +202,18 @@ export function useLocalFirstPatchDocumentMeta(
           patch: vars,
           nowIso,
         });
-      patchMetaSharedMap.set(vars, {
+      const shared: PatchMetaSharedState = {
         nowIso,
         prePatchDoc: prePatchDetail ?? prePatchSummary,
         converged: false,
-      });
+      };
+      pushQueuedState(patchMetaSharedMap, vars, shared);
       const userCtx = options?.onMutate?.(vars, mutCtx);
-      return { snapshots, userCtx };
+      return { snapshots, shared, userCtx };
     },
     mutationFn: async (vars): Promise<LocalFirstPatchDocumentMetaResult> => {
       const replicaStore = syncCtx?.replicaStore ?? null;
-      const shared = patchMetaSharedMap.get(vars);
+      const shared = shiftQueuedState(patchMetaSharedMap, vars);
       const existingEntity = replicaStore
         ? await replicaStore.getEntity<DocumentRecord>("document", vars.documentId)
         : null;
@@ -315,16 +319,22 @@ export function useLocalFirstPatchDocumentMeta(
     },
     onError: (error, vars, context, mutCtx) => {
       const ctx = context as
-        | { readonly snapshots?: readonly QuerySnapshotEntry[]; readonly userCtx?: unknown }
+        | {
+            readonly snapshots?: readonly QuerySnapshotEntry[];
+            readonly shared?: PatchMetaSharedState;
+            readonly userCtx?: unknown;
+          }
         | undefined;
-      if (!patchMetaSharedMap.get(vars)?.converged && ctx?.snapshots) {
+      if (!ctx?.shared?.converged && ctx?.snapshots) {
         rollbackQuerySnapshots(queryClient, ctx.snapshots);
       }
       options?.onError?.(error, vars, ctx?.userCtx ?? context, mutCtx);
     },
     onSettled: (data, error, vars, context, mutCtx) => {
-      patchMetaSharedMap.delete(vars);
-      const ctx = context as { readonly userCtx?: unknown } | undefined;
+      const ctx = context as
+        | { readonly shared?: PatchMetaSharedState; readonly userCtx?: unknown }
+        | undefined;
+      removeQueuedState(patchMetaSharedMap, vars, ctx?.shared);
       options?.onSettled?.(data, error, vars, ctx?.userCtx ?? context, mutCtx);
     },
   });
@@ -356,12 +366,13 @@ export function useLocalFirstTrashRestoreDocument(
         patch: { trashedAt: vars.action === "trash" ? nowIso : null },
         nowIso,
       });
-      trashRestoreSharedMap.set(vars, { nowIso, prePatchDetail });
+      const shared: TrashRestoreSharedState = { nowIso, prePatchDetail };
+      pushQueuedState(trashRestoreSharedMap, vars, shared);
       const userCtx = options?.onMutate?.(vars, mutCtx);
-      return { snapshots, userCtx };
+      return { snapshots, shared, userCtx };
     },
     mutationFn: async (vars): Promise<LocalFirstTrashRestoreDocumentResult> => {
-      const shared = trashRestoreSharedMap.get(vars);
+      const shared = shiftQueuedState(trashRestoreSharedMap, vars);
       if (!syncCtx?.engine) {
         const client = requireInkadeClient(sdkCtx?.client ?? null);
         const updated =
@@ -429,8 +440,10 @@ export function useLocalFirstTrashRestoreDocument(
       options?.onError?.(error, vars, ctx?.userCtx ?? context, mutCtx);
     },
     onSettled: (data, error, vars, context, mutCtx) => {
-      trashRestoreSharedMap.delete(vars);
-      const ctx = context as { readonly userCtx?: unknown } | undefined;
+      const ctx = context as
+        | { readonly shared?: TrashRestoreSharedState; readonly userCtx?: unknown }
+        | undefined;
+      removeQueuedState(trashRestoreSharedMap, vars, ctx?.shared);
       options?.onSettled?.(data, error, vars, ctx?.userCtx ?? context, mutCtx);
     },
   });

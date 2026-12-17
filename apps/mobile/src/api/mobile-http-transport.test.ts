@@ -830,4 +830,99 @@ describe("@inkade/mobile unified mobile-http-transport", () => {
       resetSharedMobileHttpTransport();
     }
   });
+
+  test("returns null from in-flight resolveMobileSecureToken when resetSharedMobileHttpTransport or lifecycle generation changes mid-read", async () => {
+    installExpoSecureStoreMock();
+    resetSharedMobileHttpTransport();
+    const secureStore = await import("expo-secure-store");
+    let releaseKeychainRead!: (value: string | null) => void;
+    const getItemSpy = spyOn(secureStore, "getItemAsync").mockImplementation(
+      () =>
+        new Promise<string | null>((resolve) => {
+          releaseKeychainRead = resolve;
+        }),
+    );
+
+    let generation = 1;
+    registerMobileLifecycleGenerationProvider(() => generation);
+
+    const prevFetch = globalThis.fetch;
+    const seenAuthHeaders: Array<string | null> = [];
+    let nextStatus = 200;
+    globalThis.fetch = ((_input: string | URL | Request, init?: RequestInit) => {
+      seenAuthHeaders.push(new Headers(init?.headers).get("authorization"));
+      return Promise.resolve(
+        new Response(
+          JSON.stringify(
+            nextStatus === 401
+              ? { error: { code: "TOKEN_REVOKED", message: "Revoked" } }
+              : { ok: true },
+          ),
+          { status: nextStatus, headers: { "content-type": "application/json" } },
+        ),
+      );
+    }) as unknown as typeof fetch;
+
+    try {
+      const baseUrl = "https://notes.example.com";
+      const wsId = asWorkspaceId("ws_race");
+      useAppStore.getState().setActiveWorkspaceId(wsId);
+      useAppStore.getState().setConnectionReady({
+        baseUrl,
+        authMode: "token",
+        token: undefined,
+        whoami: {
+          ...createOfflineFallbackWhoami("token"),
+          workspaceId: wsId,
+          principalKind: "token",
+          tokenId: asApiTokenId("tok_race_1"),
+          userId: null,
+        },
+      });
+
+      // 1. Concurrent resetSharedMobileHttpTransport() while loadCredentials() is awaiting Keychain
+      const transport1 = getSharedMobileHttpTransport();
+      const pendingFetch1 = transport1.fetch("/api/v1/documents?race=reset");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      resetSharedMobileHttpTransport();
+      releaseKeychainRead(JSON.stringify({ baseUrl, authMode: "token", token: "tok_stale_1" }));
+      await pendingFetch1;
+      expect(seenAuthHeaders[0]).toBeNull();
+
+      // 2. Concurrent lifecycle generation bump while loadCredentials() is awaiting Keychain
+      const transport2 = getSharedMobileHttpTransport();
+      const pendingFetch2 = transport2.fetch("/api/v1/documents?race=gen");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      generation = 2;
+      releaseKeychainRead(JSON.stringify({ baseUrl, authMode: "token", token: "tok_stale_2" }));
+      await pendingFetch2;
+      expect(seenAuthHeaders[1]).toBeNull();
+
+      // 3. Concurrent 401 TOKEN_REVOKED callback clearing bearer cache while another read is awaiting Keychain
+      resetSharedMobileHttpTransport();
+      nextStatus = 200;
+      const transport3 = getSharedMobileHttpTransport();
+      const pendingFetch3 = transport3.fetch("/api/v1/documents?race=401");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      // Simulate 401 on another request sharing bearerTokenCacheEpoch via reset/401 path
+      nextStatus = 401;
+      await createMobileHttpTransport({
+        getServerBaseUrl: () => baseUrl,
+        getSecureToken: () => "tok_other",
+        fetchImpl: globalThis.fetch,
+        onAuthError: () => {
+          resetSharedMobileHttpTransport();
+        },
+      }).fetch("/api/v1/whoami");
+      nextStatus = 200;
+      releaseKeychainRead(JSON.stringify({ baseUrl, authMode: "token", token: "tok_stale_3" }));
+      await pendingFetch3;
+      expect(seenAuthHeaders.at(-1)).toBeNull();
+    } finally {
+      registerMobileLifecycleGenerationProvider(() => 0);
+      getItemSpy.mockRestore();
+      Reflect.set(globalThis, "fetch", prevFetch);
+      resetSharedMobileHttpTransport();
+    }
+  });
 });

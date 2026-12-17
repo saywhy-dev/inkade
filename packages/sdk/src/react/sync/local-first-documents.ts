@@ -27,9 +27,12 @@ import {
   applyOptimisticDocumentPatchSynchronously,
   persistOptimisticDocumentToReplicaAndCaches,
   prependDocumentToListCachesSynchronously,
+  pushQueuedState,
+  removeQueuedState,
   resolveWorkspaceId,
   resolveWorkspaceIdSync,
   rollbackQuerySnapshots,
+  shiftQueuedState,
   type QuerySnapshotEntry,
 } from "./sync-hook-helpers.ts";
 import { clearPendingCreate, markPendingCreate } from "./pending-create.ts";
@@ -74,11 +77,11 @@ interface SaveContentSharedState {
 
 const createDocumentSharedMap = new WeakMap<
   LocalFirstCreateDocumentInput,
-  CreateDocumentSharedState
+  CreateDocumentSharedState[]
 >();
 const saveContentSharedMap = new WeakMap<
   LocalFirstSaveDocumentContentInput,
-  SaveContentSharedState
+  SaveContentSharedState[]
 >();
 
 function buildOptimisticDocumentRecord(params: {
@@ -145,7 +148,8 @@ export function useLocalFirstCreateDocument(
         nowIso,
         docInput,
       });
-      createDocumentSharedMap.set(vars, { docId, nowIso, workspaceId, optimisticDoc });
+      const shared: CreateDocumentSharedState = { docId, nowIso, workspaceId, optimisticDoc };
+      pushQueuedState(createDocumentSharedMap, vars, shared);
 
       const snapshots: QuerySnapshotEntry[] = [
         [inkadeQueryKeys.document(docId), queryClient.getQueryData(inkadeQueryKeys.document(docId))],
@@ -165,9 +169,10 @@ export function useLocalFirstCreateDocument(
       markPendingCreate(docId);
 
       const userCtx = options?.onMutate?.(vars, mutCtx);
-      return { snapshots, docId, userCtx };
+      return { snapshots, docId, shared, userCtx };
     },
     mutationFn: async (vars): Promise<LocalFirstCreateDocumentResult> => {
+      const shared = shiftQueuedState(createDocumentSharedMap, vars);
       const { id: explicitId, referencedAttachmentIds: explicitRefs, ...docInput } = vars;
 
       if (!syncCtx?.engine) {
@@ -183,7 +188,6 @@ export function useLocalFirstCreateDocument(
       }
 
       const replicaStore = syncCtx.replicaStore;
-      const shared = createDocumentSharedMap.get(vars);
       const docId = shared?.docId ?? explicitId ?? createClientDeterministicId(ID_PREFIXES.document);
       const nowIso = shared?.nowIso ?? new Date().toISOString();
       const workspaceId = await resolveWorkspaceId(replicaStore, queryClient);
@@ -249,8 +253,10 @@ export function useLocalFirstCreateDocument(
       options?.onError?.(error, vars, ctx?.userCtx ?? context, mutCtx);
     },
     onSettled: (data, error, vars, context, mutCtx) => {
-      createDocumentSharedMap.delete(vars);
-      const ctx = context as { readonly userCtx?: unknown } | undefined;
+      const ctx = context as
+        | { readonly shared?: CreateDocumentSharedState; readonly userCtx?: unknown }
+        | undefined;
+      removeQueuedState(createDocumentSharedMap, vars, ctx?.shared);
       options?.onSettled?.(data, error, vars, ctx?.userCtx ?? context, mutCtx);
     },
   });
@@ -294,12 +300,13 @@ export function useLocalFirstSaveDocumentContent(
           updatedAt: nowIso,
         });
       }
-      saveContentSharedMap.set(vars, { nowIso, preMutateDetail: existingDetail });
+      const shared: SaveContentSharedState = { nowIso, preMutateDetail: existingDetail };
+      pushQueuedState(saveContentSharedMap, vars, shared);
       const userCtx = options?.onMutate?.(vars, mutCtx);
-      return { snapshots, userCtx };
+      return { snapshots, shared, userCtx };
     },
     mutationFn: async (vars): Promise<LocalFirstSaveDocumentContentResult> => {
-      const shared = saveContentSharedMap.get(vars);
+      const shared = shiftQueuedState(saveContentSharedMap, vars);
       const contentSha256 = sha256Hex(vars.contentMarkdown);
       const referencedAttachmentIds = [
         ...new Set([
@@ -401,8 +408,10 @@ export function useLocalFirstSaveDocumentContent(
       options?.onError?.(error, vars, ctx?.userCtx ?? context, mutCtx);
     },
     onSettled: (data, error, vars, context, mutCtx) => {
-      saveContentSharedMap.delete(vars);
-      const ctx = context as { readonly userCtx?: unknown } | undefined;
+      const ctx = context as
+        | { readonly shared?: SaveContentSharedState; readonly userCtx?: unknown }
+        | undefined;
+      removeQueuedState(saveContentSharedMap, vars, ctx?.shared);
       options?.onSettled?.(data, error, vars, ctx?.userCtx ?? context, mutCtx);
     },
   });

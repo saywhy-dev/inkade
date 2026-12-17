@@ -24,7 +24,7 @@ const EMA_ALPHA = 0.35;
  */
 const ISOLATED_PERF_PATTERNS = [
   /\.perf\.test\.(?:ts|tsx)$/,
-  /(?:^|\/)(?:perf-1000-docs|outline-perf|reader-perf|vite-dev-assets)\.test\.(?:ts|tsx)$/,
+  /(?:^|\/)(?:perf-1000-docs|perf-budget-regressions|outline-perf|reader-perf|vite-dev-assets)\.test\.(?:ts|tsx)$/,
 ];
 
 function isIsolatedCpuSensitiveTest(file: string): boolean {

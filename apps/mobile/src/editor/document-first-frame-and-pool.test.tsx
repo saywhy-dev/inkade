@@ -14,6 +14,8 @@ import {
   ensureRnModuleMocks,
   getRecordedWebViewScripts,
 } from "../test-utils/rn-module-mocks.ts";
+import { clearRecordedWebViewScripts } from "../test-utils/rn-mock-primitives.ts";
+import { CANVAS_HANDSHAKE_TIMEOUT_MS } from "./editor-canvas-handshake.ts";
 import {
   renderMobileScreen,
   type RenderedMobileScreen,
@@ -487,5 +489,78 @@ describe("Task 4.3: 0ms native first-frame veil and controlled in-stack EditorCa
       invalidateEditorCanvasPool("manual");
     });
     expect(poolSnapRef.current?.lastDestroyReason).toBe("manual");
+  });
+
+  test("dismisses DocumentFirstFrameVeil on handshake timeout so retry button is visible and recovers on press", async () => {
+    const origSetTimeout = globalThis.setTimeout;
+    const capturedTimeouts: Array<() => void> = [];
+    Reflect.set(
+      globalThis,
+      "setTimeout",
+      ((fn: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+        if (ms === CANVAS_HANDSHAKE_TIMEOUT_MS && typeof fn === "function") {
+          capturedTimeouts.push(() => fn(...args));
+        }
+        return origSetTimeout(fn, ms, ...args);
+      }) as typeof setTimeout,
+    );
+
+    try {
+      activeScreen = await renderMobileScreen(
+        React.createElement(
+          EditorCanvasPreloadProvider,
+          null,
+          React.createElement(NativeDocumentDetailScreen),
+        ),
+        {
+          routeParams: { docId: "doc_article_1", mode: "read" },
+          isOnline: true,
+        },
+      );
+      const screen = activeScreen;
+      await screen.waitFor(() => screen.queryByTestId("doc-native-first-frame"));
+      await screen.waitFor(() => screen.queryByTestId("rn-webview"));
+      await screen.waitFor(() => (capturedTimeouts.length >= 1 ? true : null));
+      expect(screen.queryByTestId("editor-canvas-init-error")).toBeNull();
+
+      // Simulate handshake timeout before WebView emits ready
+      const fireTimeout = capturedTimeouts.shift();
+      expect(fireTimeout).toBeDefined();
+      act(() => {
+        fireTimeout?.();
+      });
+
+      await screen.waitFor(() => screen.queryByTestId("editor-canvas-init-error"));
+      expect(screen.queryByTestId("doc-native-first-frame")).toBeNull();
+      const retryBtn = screen.getByTestId("editor-canvas-retry");
+      expect(retryBtn).toBeTruthy();
+
+      // Clicking retry clears error state, re-arms handshake, and recovers when ready arrives
+      clearRecordedWebViewScripts();
+      await screen.press(retryBtn);
+      await screen.waitFor(() => (screen.queryByTestId("editor-canvas-init-error") === null ? true : null));
+      await screen.waitFor(() => (capturedTimeouts.length >= 1 ? true : null));
+
+      const reloadedWebView = await screen.waitFor(() => screen.queryByTestId("rn-webview"));
+      const onMessage = readMockWebViewOnMessage(reloadedWebView);
+      expect(onMessage).not.toBeNull();
+      act(() => {
+        onMessage?.({
+          nativeEvent: {
+            data: JSON.stringify({
+              kind: "ready",
+              documentId: "doc_article_1",
+              protocolVersion: 2,
+            }),
+          },
+        });
+      });
+
+      await screen.waitFor(() => screen.queryByTestId("doc-native-first-frame") === null);
+      expect(screen.queryByTestId("editor-canvas-init-error")).toBeNull();
+      expect(getRecordedWebViewScripts().some((s) => s.includes('"kind":"init"'))).toBe(true);
+    } finally {
+      Reflect.set(globalThis, "setTimeout", origSetTimeout);
+    }
   });
 });

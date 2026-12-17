@@ -22,6 +22,7 @@ import {
 } from "react";
 import { inkadeQueryKeys } from "../query-keys.ts";
 import { hydrateQueryClientFromReplica } from "./replica/replica-hydrate.ts";
+import { hasPendingOnlineDerivedInvalidations } from "./replica/replica-hydrate-invalidations.ts";
 import type { SyncReplicaHydrationDelta } from "./replica/synced-entity-registry.ts";
 import {
   createActiveEditorRebaseRegistry,
@@ -493,10 +494,12 @@ function useReplicaHydrationSubscription(
         Boolean(previous?.protocolMismatchBlocked) && !nextState.protocolMismatchBlocked;
 
       if (outboxDrained || bootstrapFinished || mismatchRecovered) {
-        if (!hasPendingDelta) {
+        if (hasPendingDelta || pendingNonDeltaFull) {
+          scheduleCoalescedHydration(nextState.online);
+        } else if (inFlight || hasPendingOnlineDerivedInvalidations(resolvedQueryClient)) {
           hasPendingDelta = true;
+          scheduleCoalescedHydration(nextState.online);
         }
-        scheduleCoalescedHydration(nextState.online);
       }
     });
 

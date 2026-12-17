@@ -330,6 +330,46 @@ export type QuerySnapshotEntry = readonly [
   previousData: unknown,
 ];
 
+export interface QueuedKeyMap<K, V> {
+  get(key: K): V[] | undefined;
+  set(key: K, value: V[]): unknown;
+  delete(key: K): boolean;
+}
+
+export function pushQueuedState<K, V>(map: QueuedKeyMap<K, V>, key: K, value: V): void {
+  const queue = map.get(key);
+  if (queue) {
+    queue.push(value);
+  } else {
+    map.set(key, [value]);
+  }
+}
+
+export function shiftQueuedState<K, V>(map: QueuedKeyMap<K, V>, key: K): V | undefined {
+  const queue = map.get(key);
+  if (!queue || queue.length === 0) return undefined;
+  const item = queue.shift();
+  if (queue.length === 0) map.delete(key);
+  return item;
+}
+
+export function removeQueuedState<K, V>(
+  map: QueuedKeyMap<K, V>,
+  key: K,
+  value: V | undefined,
+): void {
+  if (value === undefined) return;
+  const queue = map.get(key);
+  if (!queue) return;
+  const idx = queue.indexOf(value);
+  if (idx >= 0) {
+    queue.splice(idx, 1);
+  }
+  if (queue.length === 0) {
+    map.delete(key);
+  }
+}
+
 export function rollbackQuerySnapshots(
   queryClient: QueryClient,
   snapshots: readonly QuerySnapshotEntry[],
@@ -434,9 +474,9 @@ export function applyOptimisticDocumentPatchSynchronously(params: {
     if (isSimpleDocumentListKey(query.queryKey) && Array.isArray(data)) {
       const list = data as readonly DocumentSummary[];
       const match = list.find((item) => item?.id === documentId);
-      if (match && !prePatchSummary) prePatchSummary = match;
-      snapshots.push([query.queryKey, data]);
       if (match) {
+        if (!prePatchSummary) prePatchSummary = match;
+        snapshots.push([query.queryKey, data]);
         queryClient.setQueryData(
           query.queryKey,
           list.map((item) => (item.id === documentId ? applyDocumentFieldsPatch(item, patch, nowIso) : item)),
@@ -454,8 +494,8 @@ export function applyOptimisticDocumentPatchSynchronously(params: {
           if (!prePatchSummary) prePatchSummary = hit;
         }
       }
-      snapshots.push([query.queryKey, data]);
       if (matchedAny) {
+        snapshots.push([query.queryKey, data]);
         queryClient.setQueryData<InfiniteData<PaginatedDocumentListResponse>>(query.queryKey, {
           ...inf,
           pages: inf.pages.map((page) => ({
@@ -540,8 +580,8 @@ export function prependDocumentToListCachesSynchronously(
 
     if (isSimpleDocumentListKey(query.queryKey) && Array.isArray(data)) {
       const list = data as readonly DocumentSummary[];
-      snapshots.push([query.queryKey, data]);
       if (!list.some((item) => item.id === doc.id)) {
+        snapshots.push([query.queryKey, data]);
         queryClient.setQueryData(query.queryKey, [summary, ...list]);
       }
       continue;
@@ -549,8 +589,8 @@ export function prependDocumentToListCachesSynchronously(
     if (isInfiniteDocumentListQueryKey(query.queryKey) && isInfiniteDocumentListData(data)) {
       const inf = data;
       const firstPage = inf.pages[0];
-      snapshots.push([query.queryKey, data]);
       if (firstPage && !inf.pages.some((p) => p.documents.some((item) => item.id === doc.id))) {
+        snapshots.push([query.queryKey, data]);
         const restPages = inf.pages.slice(1);
         queryClient.setQueryData<InfiniteData<PaginatedDocumentListResponse>>(query.queryKey, {
           ...inf,

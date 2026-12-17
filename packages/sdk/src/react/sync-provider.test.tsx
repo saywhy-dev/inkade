@@ -2720,4 +2720,73 @@ describe("Sync V3 prose.patch & D5 fail-closed guard", () => {
       await engine.stop();
     }
   });
+
+  test("bootstrapFinished without replica changes or deferred invalidations does not schedule an empty delta hydration", async () => {
+    const queryClient = createTrackedQueryClient();
+    const replicaStore = new MemoryReplicaStore(TEST_NAMESPACE);
+    const outboxStore = new MemoryOutboxStore(TEST_NAMESPACE);
+    const engine = new SyncEngine({
+      namespace: TEST_NAMESPACE,
+      replicaStore,
+      outboxStore,
+      leaderElector: new SingleTabLeaderElector(),
+      fallbackPullIntervalMs: 0,
+      localDebounceMs: 0,
+      initialOnline: true,
+      transport: createTestTransport({
+        pull: () =>
+          Promise.resolve({
+            protocolVersion: SYNC_SCHEMA_VERSION,
+            entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
+            serverInstanceId: "srv_empty_bootstrap",
+            syncEpoch: "epoch_empty_boot",
+            serverCurrentSeq: 0,
+            scopeHash: "scope_empty",
+            entries: [],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: 0,
+            workspaceSchemaVersion: 1,
+          }),
+      }),
+    });
+    await engine.start();
+
+    let scheduleHydrationCalls = 0;
+    const scheduleHydration = (run: () => void): (() => void) => {
+      scheduleHydrationCalls += 1;
+      run();
+      return () => undefined;
+    };
+
+    const mount = await mountInDom(
+      <QueryClientProvider client={queryClient}>
+        <SyncEngineProvider
+          engine={engine}
+          replicaStore={replicaStore}
+          outboxStore={outboxStore}
+          queryClient={queryClient}
+          scheduleHydration={scheduleHydration}
+        >
+          <div />
+        </SyncEngineProvider>
+      </QueryClientProvider>,
+    );
+
+    try {
+      expect(engine.getState().bootstrapComplete).toBe(false);
+      await act(async () => {
+        await engine.syncNow();
+      });
+      await waitForCondition(() => engine.getState().bootstrapComplete === true, {
+        label: "empty bootstrap finished",
+      });
+      await flushAct(70);
+      expect(scheduleHydrationCalls).toBe(0);
+    } finally {
+      queryClient.clear();
+      await mount.unmount();
+      await engine.stop();
+    }
+  });
 });

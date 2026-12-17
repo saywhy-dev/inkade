@@ -32,8 +32,11 @@ import { useOptionalSyncEngine } from "../sync-provider.tsx";
 import {
   compareOrderKeyAndId,
   computeSiblingOrderKey,
+  pushQueuedState,
+  removeQueuedState,
   resolveWorkspaceId,
   rollbackQuerySnapshots,
+  shiftQueuedState,
   type QuerySnapshotEntry,
 } from "./sync-hook-helpers.ts";
 
@@ -156,7 +159,7 @@ interface DailyAppendSharedState {
 
 const dailyAppendSharedMap = new WeakMap<
   LocalFirstDailyAppendInput,
-  DailyAppendSharedState
+  DailyAppendSharedState[]
 >();
 
 /** Local-first daily outline append hook updating replica & daily/outline caches optimistically. */
@@ -177,7 +180,8 @@ export function useLocalFirstDailyAppend(
       const nodeId = vars.nodeId ?? createClientDeterministicId(ID_PREFIXES.outlineNode);
       const placeholderId = createClientDeterministicId(ID_PREFIXES.document);
       const nowIso = new Date().toISOString();
-      dailyAppendSharedMap.set(vars, { nodeId, placeholderId, nowIso });
+      const shared: DailyAppendSharedState = { nodeId, placeholderId, nowIso };
+      pushQueuedState(dailyAppendSharedMap, vars, shared);
 
       const dailyKey = inkadeQueryKeys.dailyOutline(vars.date);
       const cachedDaily = queryClient.getQueryData<DailyOutlineResponse>(dailyKey);
@@ -224,9 +228,10 @@ export function useLocalFirstDailyAppend(
       }
 
       const userCtx = options?.onMutate?.(vars, mutCtx);
-      return { snapshots, userCtx };
+      return { snapshots, shared, userCtx };
     },
     mutationFn: async (vars): Promise<LocalFirstDailyAppendResult> => {
+      const shared = shiftQueuedState(dailyAppendSharedMap, vars);
       if (!syncCtx?.engine) {
         const client = requireInkadeClient(sdkCtx?.client ?? null);
         const daily = await client.documents.getDaily(vars.date);
@@ -238,7 +243,6 @@ export function useLocalFirstDailyAppend(
       }
 
       const replicaStore = syncCtx.replicaStore;
-      const shared = dailyAppendSharedMap.get(vars);
       const nodeId = shared?.nodeId ?? vars.nodeId ?? createClientDeterministicId(ID_PREFIXES.outlineNode);
       const nowIso = shared?.nowIso ?? new Date().toISOString();
       const targetDoc = await resolveDailyTargetDoc(
@@ -371,8 +375,10 @@ export function useLocalFirstDailyAppend(
       options?.onError?.(error, vars, ctx?.userCtx ?? context, mutCtx);
     },
     onSettled: (data, error, vars, context, mutCtx) => {
-      dailyAppendSharedMap.delete(vars);
-      const ctx = context as { readonly userCtx?: unknown } | undefined;
+      const ctx = context as
+        | { readonly shared?: DailyAppendSharedState; readonly userCtx?: unknown }
+        | undefined;
+      removeQueuedState(dailyAppendSharedMap, vars, ctx?.shared);
       options?.onSettled?.(data, error, vars, ctx?.userCtx ?? context, mutCtx);
     },
   });

@@ -846,8 +846,8 @@ describe("Task 5.3 Client Quantitative Performance Budgets", () => {
 
     expect(getEntityCalls).toBe(0);
     expect(legacySearchCalls).toBe(0);
-    // Target budget < 25ms; CI safety ceiling < 100ms prevents noisy slow-runner flakes while printing real p95.
-    expect(p95Ms).toBeLessThan(100);
+    // Isolated serial runner enforces strict < 25ms p95 budget (no parallel shard CPU contention).
+    expect(p95Ms).toBeLessThan(25);
 
     console.info(
       `[PERF-BUDGET-3] searchEnriched_1000_docs queries=${samplesMs.length} p50Ms=${p50Ms.toFixed(2)} p95Ms=${p95Ms.toFixed(2)} maxMs=${maxMs.toFixed(2)} getEntityCalls=${getEntityCalls} legacySearchCalls=${legacySearchCalls}`,

@@ -370,6 +370,7 @@ async function hydrateDailyCacheEntries(params: {
     ) {
       const dailyChanged =
         !existingDaily ||
+        existingDaily.document.id !== daily.document.id ||
         existingDaily.document.version !== daily.document.version ||
         outlineNodeSignature(existingDaily.nodes) !== outlineNodeSignature(daily.nodes);
       if (dailyChanged) params.appliedDocumentIds.add(daily.document.id);

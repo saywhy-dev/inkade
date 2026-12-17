@@ -1,47 +1,88 @@
-import type { DocumentId, DocumentRecord, OutlineNode, SpaceId } from "@inkade/core";
+import {
+  evaluateScopeAccess,
+  type ContentTrustTier,
+  type DocumentId,
+  type DocumentRecord,
+  type OutlineNode,
+  type Space,
+  type SpaceId,
+  type TokenScope,
+} from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { readReplicaDocument, readReplicaOutlineNodes, useOptionalSyncEngine } from "@inkade/sdk/react";
+import {
+  readReplicaDocument,
+  readReplicaOutlineNodes,
+  readReplicaSpaces,
+  useOptionalSyncEngine,
+} from "@inkade/sdk/react";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import { QueryClientContext, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useContext } from "react";
 import { mobileQueryClient } from "../api/mobile-client-factory.ts";
-import { useAppStore, type ConnectionState } from "../store/app-store.ts";
+import { useAppStore } from "../store/app-store.ts";
 
-function isSpaceAllowed(
-  allowedSpaces: "*" | readonly SpaceId[],
-  targetSpaceId: SpaceId | null | undefined,
-): boolean {
-  if (allowedSpaces === "*") return true;
-  if (allowedSpaces.length === 0) return false;
-  if (!targetSpaceId) return false;
-  return allowedSpaces.includes(targetSpaceId);
+function readCachedSpaces(queryClient: QueryClient): readonly Pick<Space, "id" | "parentId">[] {
+  return (
+    queryClient.getQueryData<readonly Space[]>(inkadeQueryKeys.spaces(true)) ??
+    queryClient.getQueryData<readonly Space[]>(inkadeQueryKeys.spaces(false)) ??
+    []
+  );
 }
 
-function isDocumentScopePermitted(
-  conn: ConnectionState,
-  spaceId: SpaceId | null | undefined,
-  tags?: readonly string[],
+function resolvePreflightAllowlist<T>(
+  hint: unknown,
+  allowlist: T[] | undefined,
+): T[] | undefined {
+  if (hint !== undefined) return allowlist;
+  if (allowlist !== undefined && allowlist.length === 0) return [];
+  return undefined;
+}
+
+function isPreflightHintPermitted(
+  scope: TokenScope,
+  allSpaces: readonly Pick<Space, "id" | "parentId">[],
+  hints: {
+    readonly spaceIdHint?: SpaceId | null | undefined;
+    readonly tagsHint?: readonly string[] | undefined;
+    readonly trustTierHint?: ContentTrustTier | undefined;
+  },
 ): boolean {
-  if (conn.status !== "connected") return false;
-  const scope = conn.whoami.scope;
-  if (scope.allowedEntityTypes !== undefined && scope.allowedEntityTypes !== null) {
-    if (
-      scope.allowedEntityTypes.length === 0 ||
-      (!scope.allowedEntityTypes.includes("*") && !scope.allowedEntityTypes.includes("document"))
-    ) {
-      return false;
-    }
+  const { spaceIdHint, tagsHint, trustTierHint } = hints;
+  let effectiveSpaceIds: TokenScope["spaceIds"] = "*";
+  if (spaceIdHint !== undefined) {
+    effectiveSpaceIds = scope.spaceIds;
+  } else if (scope.spaceIds !== "*" && scope.spaceIds.length === 0) {
+    effectiveSpaceIds = [];
   }
-  if (spaceId !== undefined && !isSpaceAllowed(scope.spaceIds, spaceId)) {
-    return false;
-  }
-  if (scope.tagAllowlist !== undefined && scope.tagAllowlist !== null) {
-    if (scope.tagAllowlist.length === 0) return false;
-    if (tags !== undefined && !tags.some((tag) => scope.tagAllowlist?.includes(tag))) {
-      return false;
-    }
-  }
-  return true;
+  const effectiveTagAllowlist = resolvePreflightAllowlist(tagsHint, scope.tagAllowlist);
+  const effectiveTrustTiers = resolvePreflightAllowlist(trustTierHint, scope.allowedTrustTiers);
+
+  const preflightScope: TokenScope = {
+    permission: scope.permission,
+    spaceIds: effectiveSpaceIds,
+    includeDescendants: scope.includeDescendants,
+    ...(effectiveTagAllowlist !== undefined ? { tagAllowlist: effectiveTagAllowlist } : {}),
+    ...(scope.allowedEntityTypes !== undefined
+      ? { allowedEntityTypes: scope.allowedEntityTypes }
+      : {}),
+    ...(effectiveTrustTiers !== undefined ? { allowedTrustTiers: effectiveTrustTiers } : {}),
+    denyHardDelete: scope.denyHardDelete,
+    ...(scope.allowGovernanceMutation !== undefined
+      ? { allowGovernanceMutation: scope.allowGovernanceMutation }
+      : {}),
+  };
+
+  return evaluateScopeAccess(
+    preflightScope,
+    "read",
+    {
+      entityType: "document",
+      spaceId: spaceIdHint ?? null,
+      ...(tagsHint !== undefined ? { tags: tagsHint } : {}),
+      ...(trustTierHint !== undefined ? { trustTier: trustTierHint } : {}),
+    },
+    allSpaces,
+  ).allowed;
 }
 
 async function resolveReplicaStoresForPrefetch(
@@ -67,6 +108,7 @@ export interface PrefetchMobileDocumentOptions {
   readonly replicaStore?: LocalReplicaStore | null | undefined;
   readonly spaceIdHint?: SpaceId | null | undefined;
   readonly tagsHint?: readonly string[] | undefined;
+  readonly trustTierHint?: ContentTrustTier | undefined;
 }
 
 /**
@@ -77,16 +119,39 @@ export interface PrefetchMobileDocumentOptions {
 export async function prefetchMobileDocumentFromReplica(
   options: PrefetchMobileDocumentOptions,
 ): Promise<boolean> {
-  const { queryClient, documentId, replicaStore, spaceIdHint, tagsHint } = options;
+  const { queryClient, documentId, replicaStore, spaceIdHint, tagsHint, trustTierHint } = options;
   try {
     const conn = useAppStore.getState().connection;
-    if (!isDocumentScopePermitted(conn, spaceIdHint, tagsHint)) {
+    if (conn.status !== "connected") {
+      return false;
+    }
+    const scope = conn.whoami.scope;
+    let allSpaces = readCachedSpaces(queryClient);
+    const canPreflightSpaceCheck =
+      allSpaces.length > 0 ||
+      scope.spaceIds === "*" ||
+      !scope.includeDescendants ||
+      spaceIdHint === undefined;
+    if (
+      canPreflightSpaceCheck &&
+      !isPreflightHintPermitted(scope, allSpaces, { spaceIdHint, tagsHint, trustTierHint })
+    ) {
       return false;
     }
 
     const docKey = inkadeQueryKeys.document(documentId);
     const existingDoc = queryClient.getQueryData<DocumentRecord>(docKey);
     const candidateStores = await resolveReplicaStoresForPrefetch(replicaStore);
+
+    if (allSpaces.length === 0 && scope.spaceIds !== "*" && scope.includeDescendants) {
+      for (const store of candidateStores) {
+        const replicaSpaces = await readReplicaSpaces(store, { includeArchived: true }).catch(() => []);
+        if (replicaSpaces.length > 0) {
+          allSpaces = replicaSpaces;
+          break;
+        }
+      }
+    }
 
     let resolvedDoc: DocumentRecord | null = existingDoc ?? null;
     let sourceStore: LocalReplicaStore | null = null;
@@ -105,7 +170,18 @@ export async function prefetchMobileDocumentFromReplica(
     if (!resolvedDoc || resolvedDoc.trashedAt !== null) {
       return false;
     }
-    if (!isDocumentScopePermitted(conn, resolvedDoc.spaceId, resolvedDoc.tags)) {
+    const scopeDecision = evaluateScopeAccess(
+      scope,
+      "read",
+      {
+        entityType: "document",
+        spaceId: resolvedDoc.spaceId,
+        tags: resolvedDoc.tags,
+        ...(resolvedDoc.trustTier !== undefined ? { trustTier: resolvedDoc.trustTier } : {}),
+      },
+      allSpaces,
+    );
+    if (!scopeDecision.allowed) {
       return false;
     }
 
@@ -140,6 +216,7 @@ export interface MobileDocumentPrefetchTarget {
   readonly documentId: DocumentId;
   readonly spaceIdHint?: SpaceId | null | undefined;
   readonly tagsHint?: readonly string[] | undefined;
+  readonly trustTierHint?: ContentTrustTier | undefined;
 }
 
 /**
@@ -159,6 +236,7 @@ export function usePrefetchMobileDocument(): (target: MobileDocumentPrefetchTarg
         replicaStore,
         spaceIdHint: target.spaceIdHint,
         tagsHint: target.tagsHint,
+        trustTierHint: target.trustTierHint,
       }),
     [queryClient, replicaStore],
   );

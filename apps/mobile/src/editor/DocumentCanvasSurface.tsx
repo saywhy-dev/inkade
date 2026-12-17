@@ -1,6 +1,6 @@
 import type { DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import React from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import {
   MobileEmptyState,
@@ -14,7 +14,7 @@ import {
 import { DocumentFirstFrameVeil } from "./DocumentFirstFrameVeil.tsx";
 import { DocumentMetadataStrip, DocumentQuickViewCard } from "./DocumentReaderChrome.tsx";
 import { useEditorCanvasPool } from "./EditorCanvasPool.tsx";
-import { EditorCanvasWebView } from "./EditorCanvasWebView.tsx";
+import { EditorCanvasWebView, type CanvasInitState } from "./EditorCanvasWebView.tsx";
 
 type DocumentCanvasWebViewComponent = typeof EditorCanvasWebView;
 
@@ -58,7 +58,22 @@ export function DocumentCanvasSurface({
   const metaSpace = ctrl.spaces.find((space) => space.id === document.spaceId) ?? null;
   const CanvasWebView = canvasWebViewForTesting ?? EditorCanvasWebView;
   const pool = useEditorCanvasPool();
-  const showNativeFirstFrame = !ctrl.canvasReady && !ctrl.canvasError && pool.isReusableInStack;
+  const [canvasInitState, setCanvasInitState] = useState<CanvasInitState>("loading");
+
+  useEffect(() => {
+    setCanvasInitState("loading");
+  }, [document.id, pool.poolEpoch]);
+
+  const handleCanvasReset = useCallback((): void => {
+    setCanvasInitState("loading");
+    ctrl.resetCanvasReady();
+  }, [ctrl]);
+
+  const showNativeFirstFrame =
+    !ctrl.canvasReady &&
+    !ctrl.canvasError &&
+    canvasInitState === "loading" &&
+    pool.isReusableInStack;
 
   return (
     <NativeGlassCanvasHost
@@ -108,6 +123,7 @@ export function DocumentCanvasSurface({
             description={ctrl.canvasError}
             actionLabel={t("mobile.common.retry")}
             onAction={() => {
+              setCanvasInitState("loading");
               ctrl.setCanvasError(null);
               void ctrl.docQuery.refetch();
             }}
@@ -140,7 +156,8 @@ export function DocumentCanvasSurface({
               hasDeepLinkAnchor={ctrl.hasDeepLinkAnchor}
               suppressLoadingOverlay
               onBeforeDocumentSwitch={ctrl.flushDraftBeforeDocumentSwitch}
-              onCanvasReset={ctrl.resetCanvasReady}
+              onCanvasReset={handleCanvasReset}
+              onInitStateChange={setCanvasInitState}
               onReady={ctrl.handleCanvasReady}
             onSaveMarkdown={ctrl.handleSaveMarkdown}
             onOutlineBatch={ctrl.handleOutlineBatch}

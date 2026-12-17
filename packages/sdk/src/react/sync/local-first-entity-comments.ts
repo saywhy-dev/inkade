@@ -33,9 +33,12 @@ import {
 } from "../replica/replica-readers.ts";
 import { useOptionalSyncEngine, type SyncEngineContextValue } from "../sync-provider.tsx";
 import {
+  pushQueuedState,
+  removeQueuedState,
   resolveWorkspaceId,
   resolveWorkspaceIdSync,
   rollbackQuerySnapshots,
+  shiftQueuedState,
   type QuerySnapshotEntry,
 } from "./sync-hook-helpers.ts";
 
@@ -112,17 +115,17 @@ interface SharedCommentIdentity {
 const DEFAULT_SPACE_ID = asSpaceId("spc_default");
 const createCommentSharedMap = new WeakMap<
   LocalFirstCreateEntityCommentInput,
-  SharedCommentIdentity
+  SharedCommentIdentity[]
 >();
 const replyCommentSharedMap = new WeakMap<
   LocalFirstReplyEntityCommentInput,
-  SharedCommentIdentity
+  SharedCommentIdentity[]
 >();
 const updateCommentSharedMap = new WeakMap<
   LocalFirstUpdateEntityCommentInput,
-  { readonly nowIso: string }
+  { readonly nowIso: string }[]
 >();
-const statusTransitionTimestampMap = new Map<EntityCommentId, string>();
+const statusTransitionTimestampMap = new Map<EntityCommentId, string[]>();
 
 function resolveCommentBindingId(
   vars: LocalFirstCreateEntityCommentInput,
@@ -223,10 +226,10 @@ function insertCommentOptimisticallySynchronously(
     const filter = (key[2] ?? {}) as ReadReplicaEntityCommentsFilter;
     if (!matchesCommentListFilter(filter, optimistic)) continue;
 
-    snapshots.push([key, q.state.data]);
     if (isListKey && Array.isArray(q.state.data)) {
       const prev = q.state.data as readonly EntityCommentListItem[];
       if (!prev.some((c) => c.id === optimistic.id)) {
+        snapshots.push([key, q.state.data]);
         queryClient.setQueryData(key, [optimistic, ...prev]);
       }
       continue;
@@ -234,6 +237,7 @@ function insertCommentOptimisticallySynchronously(
     if (isPageKey && isPaginatedEntityCommentsResponse(q.state.data)) {
       const prev = q.state.data;
       if (!prev.comments.some((c) => c.id === optimistic.id)) {
+        snapshots.push([key, q.state.data]);
         const offset = filter.offset !== undefined && filter.offset > 0 ? filter.offset : 0;
         const limit = filter.limit !== undefined && filter.limit > 0 ? filter.limit : 100;
         const nextComments =
@@ -279,10 +283,10 @@ function updateCommentOptimisticallySynchronously(
       (isPlainRecord(key[2]) || key[2] === undefined);
     if (!isListKey && !isPageKey) continue;
 
-    snapshots.push([key, q.state.data]);
     if (isListKey && Array.isArray(q.state.data)) {
       const list = q.state.data as readonly EntityCommentListItem[];
       if (list.some((item) => item.id === commentId)) {
+        snapshots.push([key, q.state.data]);
         queryClient.setQueryData(
           key,
           list.map((item) => (item.id === commentId ? patchCommentFields(item, patch, nowIso) : item)),
@@ -293,6 +297,7 @@ function updateCommentOptimisticallySynchronously(
     if (isPageKey && isPaginatedEntityCommentsResponse(q.state.data)) {
       const page = q.state.data;
       if (page.comments.some((item) => item.id === commentId)) {
+        snapshots.push([key, q.state.data]);
         queryClient.setQueryData<PaginatedEntityCommentsResponse>(key, {
           ...page,
           comments: page.comments.map((item) =>
@@ -324,10 +329,10 @@ function removeCommentOptimisticallySynchronously(
       (isPlainRecord(key[2]) || key[2] === undefined);
     if (!isListKey && !isPageKey) continue;
 
-    snapshots.push([key, q.state.data]);
     if (isListKey && Array.isArray(q.state.data)) {
       const list = q.state.data as readonly EntityCommentListItem[];
       if (list.some((item) => item.id === commentId)) {
+        snapshots.push([key, q.state.data]);
         queryClient.setQueryData(
           key,
           list.filter((item) => item.id !== commentId),
@@ -339,6 +344,7 @@ function removeCommentOptimisticallySynchronously(
       const page = q.state.data;
       const next = page.comments.filter((item) => item.id !== commentId);
       if (next.length !== page.comments.length) {
+        snapshots.push([key, q.state.data]);
         queryClient.setQueryData<PaginatedEntityCommentsResponse>(key, {
           ...page,
           comments: next,
@@ -585,6 +591,25 @@ function buildReplyAsCreateInput(
   };
 }
 
+async function runReplyCommentOnline(
+  deps: CommentRunnerDeps,
+  vars: LocalFirstReplyEntityCommentInput,
+): Promise<LocalFirstEntityCommentResult> {
+  const comment = await requireInkadeClient(deps.client).comments.reply(
+    vars.commentId,
+    vars.input,
+  );
+  deps.queryClient.setQueryData(inkadeQueryKeys.entityComment(comment.id), comment);
+  await Promise.all(
+    inkadeInvalidations.entityCommentChanged(deps.queryClient, {
+      targetType: comment.targetType,
+      targetId: comment.targetId,
+      commentId: comment.id,
+    }),
+  );
+  return { comment, mutationId: null };
+}
+
 /** Local-first Sync V3 entity comment mutations (`create`, `reply`, `update`, `resolve`, `reopen`, `remove`). */
 export function useLocalFirstEntityCommentMutations(): UseLocalFirstEntityCommentMutationsResult {
   const syncCtx = useOptionalSyncEngine();
@@ -604,7 +629,7 @@ export function useLocalFirstEntityCommentMutations(): UseLocalFirstEntityCommen
       const commentId = vars.id ?? createClientDeterministicId(ID_PREFIXES.entityComment);
       const nowIso = new Date().toISOString();
       const shared: SharedCommentIdentity = { commentId, nowIso };
-      createCommentSharedMap.set(vars, shared);
+      pushQueuedState(createCommentSharedMap, vars, shared);
       const optimistic = buildOptimisticCommentRecord({
         commentId,
         workspaceId: resolveWorkspaceIdSync(queryClient),
@@ -612,13 +637,17 @@ export function useLocalFirstEntityCommentMutations(): UseLocalFirstEntityCommen
         vars,
         nowIso,
       });
-      return { snapshots: insertCommentOptimisticallySynchronously(queryClient, optimistic) };
+      return {
+        snapshots: insertCommentOptimisticallySynchronously(queryClient, optimistic),
+        shared,
+      };
     },
     mutationFn: (vars: LocalFirstCreateEntityCommentInput) =>
-      runCreateComment(deps, vars, createCommentSharedMap.get(vars)),
+      runCreateComment(deps, vars, shiftQueuedState(createCommentSharedMap, vars)),
     onError: (_err, _vars, context) => rollback(context),
-    onSettled: (_data, _err, vars) => {
-      createCommentSharedMap.delete(vars);
+    onSettled: (_data, _err, vars, context) => {
+      const ctx = context as { readonly shared?: SharedCommentIdentity } | undefined;
+      removeQueuedState(createCommentSharedMap, vars, ctx?.shared);
     },
   });
 
@@ -629,7 +658,7 @@ export function useLocalFirstEntityCommentMutations(): UseLocalFirstEntityCommen
       const commentId = createClientDeterministicId(ID_PREFIXES.entityComment);
       const nowIso = new Date().toISOString();
       const shared: SharedCommentIdentity = { commentId, nowIso };
-      replyCommentSharedMap.set(vars, shared);
+      pushQueuedState(replyCommentSharedMap, vars, shared);
       const optimistic = buildOptimisticCommentRecord({
         commentId,
         workspaceId: resolveWorkspaceIdSync(queryClient),
@@ -637,17 +666,21 @@ export function useLocalFirstEntityCommentMutations(): UseLocalFirstEntityCommen
         vars: buildReplyAsCreateInput(vars),
         nowIso,
       });
-      return { snapshots: insertCommentOptimisticallySynchronously(queryClient, optimistic) };
+      return {
+        snapshots: insertCommentOptimisticallySynchronously(queryClient, optimistic),
+        shared,
+      };
     },
-    mutationFn: (vars: LocalFirstReplyEntityCommentInput) =>
-      deps.syncCtx?.engine
-        ? runCreateComment(deps, buildReplyAsCreateInput(vars), replyCommentSharedMap.get(vars))
-        : requireInkadeClient(deps.client)
-            .comments.reply(vars.commentId, vars.input)
-            .then((comment) => ({ comment, mutationId: null })),
+    mutationFn: (vars: LocalFirstReplyEntityCommentInput) => {
+      const shared = shiftQueuedState(replyCommentSharedMap, vars);
+      return deps.syncCtx?.engine
+        ? runCreateComment(deps, buildReplyAsCreateInput(vars), shared)
+        : runReplyCommentOnline(deps, vars);
+    },
     onError: (_err, _vars, context) => rollback(context),
-    onSettled: (_data, _err, vars) => {
-      replyCommentSharedMap.delete(vars);
+    onSettled: (_data, _err, vars, context) => {
+      const ctx = context as { readonly shared?: SharedCommentIdentity } | undefined;
+      removeQueuedState(replyCommentSharedMap, vars, ctx?.shared);
     },
   });
 
@@ -655,7 +688,8 @@ export function useLocalFirstEntityCommentMutations(): UseLocalFirstEntityCommen
     networkMode: "always",
     onMutate: (vars: LocalFirstUpdateEntityCommentInput) => {
       const nowIso = new Date().toISOString();
-      updateCommentSharedMap.set(vars, { nowIso });
+      const shared = { nowIso };
+      pushQueuedState(updateCommentSharedMap, vars, shared);
       return {
         snapshots: updateCommentOptimisticallySynchronously(
           queryClient,
@@ -663,13 +697,15 @@ export function useLocalFirstEntityCommentMutations(): UseLocalFirstEntityCommen
           vars.patch,
           nowIso,
         ),
+        shared,
       };
     },
     mutationFn: (vars: LocalFirstUpdateEntityCommentInput) =>
-      runUpdateComment(deps, vars, updateCommentSharedMap.get(vars)?.nowIso),
+      runUpdateComment(deps, vars, shiftQueuedState(updateCommentSharedMap, vars)?.nowIso),
     onError: (_err, _vars, context) => rollback(context),
-    onSettled: (_data, _err, vars) => {
-      updateCommentSharedMap.delete(vars);
+    onSettled: (_data, _err, vars, context) => {
+      const ctx = context as { readonly shared?: { readonly nowIso: string } } | undefined;
+      removeQueuedState(updateCommentSharedMap, vars, ctx?.shared);
     },
   });
 
@@ -677,7 +713,7 @@ export function useLocalFirstEntityCommentMutations(): UseLocalFirstEntityCommen
     networkMode: "always",
     onMutate: (commentId: EntityCommentId) => {
       const nowIso = new Date().toISOString();
-      statusTransitionTimestampMap.set(commentId, nowIso);
+      pushQueuedState(statusTransitionTimestampMap, commentId, nowIso);
       return {
         snapshots: updateCommentOptimisticallySynchronously(
           queryClient,
@@ -685,17 +721,19 @@ export function useLocalFirstEntityCommentMutations(): UseLocalFirstEntityCommen
           { status: "resolved" },
           nowIso,
         ),
+        nowIso,
       };
     },
     mutationFn: (commentId: EntityCommentId) =>
       runUpdateComment(
         deps,
         { commentId, patch: { status: "resolved" } },
-        statusTransitionTimestampMap.get(commentId),
+        shiftQueuedState(statusTransitionTimestampMap, commentId),
       ),
     onError: (_err, _commentId, context) => rollback(context),
-    onSettled: (_data, _err, commentId) => {
-      statusTransitionTimestampMap.delete(commentId);
+    onSettled: (_data, _err, commentId, context) => {
+      const ctx = context as { readonly nowIso?: string } | undefined;
+      removeQueuedState(statusTransitionTimestampMap, commentId, ctx?.nowIso);
     },
   });
 
@@ -703,7 +741,7 @@ export function useLocalFirstEntityCommentMutations(): UseLocalFirstEntityCommen
     networkMode: "always",
     onMutate: (commentId: EntityCommentId) => {
       const nowIso = new Date().toISOString();
-      statusTransitionTimestampMap.set(commentId, nowIso);
+      pushQueuedState(statusTransitionTimestampMap, commentId, nowIso);
       return {
         snapshots: updateCommentOptimisticallySynchronously(
           queryClient,
@@ -711,17 +749,19 @@ export function useLocalFirstEntityCommentMutations(): UseLocalFirstEntityCommen
           { status: "open" },
           nowIso,
         ),
+        nowIso,
       };
     },
     mutationFn: (commentId: EntityCommentId) =>
       runUpdateComment(
         deps,
         { commentId, patch: { status: "open" } },
-        statusTransitionTimestampMap.get(commentId),
+        shiftQueuedState(statusTransitionTimestampMap, commentId),
       ),
     onError: (_err, _commentId, context) => rollback(context),
-    onSettled: (_data, _err, commentId) => {
-      statusTransitionTimestampMap.delete(commentId);
+    onSettled: (_data, _err, commentId, context) => {
+      const ctx = context as { readonly nowIso?: string } | undefined;
+      removeQueuedState(statusTransitionTimestampMap, commentId, ctx?.nowIso);
     },
   });
 

@@ -3,6 +3,7 @@ import {
   asAttachmentId,
   asDocumentId,
   asEntityAttachmentId,
+  asEntityCommentId,
   asEntityPropertySchemaId,
   asEntityTagId,
   asLinkId,
@@ -2873,5 +2874,442 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
     expect(onlineQc.getQueryData<readonly DocumentSummary[]>(listKey)![0]!.title).toBe(
       "Authoritative Server Title",
     );
+  });
+
+  test("concurrent mutations sharing the same vars reference use FIFO queues without ID split-brain or lost 409 convergence", async () => {
+    const replicaStore = new MemoryReplicaStore("sdk_fifo_concurrent");
+    await replicaStore.putMeta(makeBootstrappedMeta());
+    await replicaStore.applyEntriesMonotonic([
+      buildReplicaEntityRecord(
+        "workspace",
+        wsId,
+        { id: wsId, name: "Main", slug: "main", ownerUserId: "usr_1", createdAt: FIXED_TEST_ISO, updatedAt: FIXED_TEST_ISO },
+        { spaceId: null, scopeRootType: "workspace", scopeRootId: wsId, version: 1, updatedAt: FIXED_TEST_ISO },
+      ),
+      buildReplicaEntityRecord(
+        "document",
+        docId,
+        makeTestDocument({ id: docId, workspaceId: wsId, spaceId: spcId, title: "Concurrent Doc", version: 1 }),
+        { spaceId: spcId, scopeRootType: "document", scopeRootId: docId, version: 1, updatedAt: FIXED_TEST_ISO },
+      ),
+    ]);
+    const { engine, outboxStore } = createOfflineEngineWithOutbox("sdk_fifo_concurrent_outbox", replicaStore);
+    const qc = makeQueryClient();
+    const offlineClient = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4513",
+      fetch: () => Promise.reject(new TypeError("offline")),
+    });
+
+    interface FifoBundle {
+      readonly createDoc: ReturnType<typeof useLocalFirstCreateDocument>;
+      readonly patchMeta: ReturnType<typeof useLocalFirstPatchDocumentMeta>;
+      readonly dailyAppend: ReturnType<typeof useLocalFirstDailyAppend>;
+      readonly comments: ReturnType<typeof useLocalFirstEntityCommentMutations>;
+    }
+    function FifoProbe({ onReady }: { readonly onReady: (b: FifoBundle) => void }): null {
+      onReady({
+        createDoc: useLocalFirstCreateDocument(),
+        patchMeta: useLocalFirstPatchDocumentMeta(),
+        dailyAppend: useLocalFirstDailyAppend(),
+        comments: useLocalFirstEntityCommentMutations(),
+      });
+      return null;
+    }
+
+    const hooks = await mountHook<FifoBundle>((onReady) => (
+      <QueryClientProvider client={qc}>
+        <InkadeSdkProvider client={offlineClient}>
+          <SyncEngineProvider engine={engine} replicaStore={replicaStore} outboxStore={outboxStore}>
+            <FifoProbe onReady={onReady} />
+          </SyncEngineProvider>
+        </InkadeSdkProvider>
+      </QueryClientProvider>
+    ));
+
+    // Gate enqueueMutation so both calls overlap between onMutate/mutationFn and completion.
+    const origEnqueue = engine.enqueueMutation.bind(engine);
+    const waiters: Array<() => void> = [];
+    engine.enqueueMutation = async (op, opts) => {
+      await new Promise<void>((resolve) => {
+        waiters.push(resolve);
+      });
+      return origEnqueue(op, opts);
+    };
+
+    const sharedCreateVars = {
+      spaceId: spcId,
+      kind: "article" as const,
+      title: "Same Vars Ref Create",
+    };
+    const createP1 = hooks.createDoc.mutateAsync(sharedCreateVars);
+    const createP2 = hooks.createDoc.mutateAsync(sharedCreateVars);
+    await flushTick();
+    expect(waiters).toHaveLength(2);
+    waiters.shift()?.();
+    waiters.shift()?.();
+    const [created1, created2] = await act(() => Promise.all([createP1, createP2]));
+    expect(created1.document.id).not.toBe(created2.document.id);
+    const outboxAfterCreate = await outboxStore.listMutations();
+    const enqueuedDocIds = outboxAfterCreate
+      .filter((m) => m.op.op === "object.upsert" && m.op.entityType === "document")
+      .map((m) => (m.op.op === "object.upsert" ? m.op.entityId : ""));
+    expect(new Set(enqueuedDocIds)).toEqual(new Set([created1.document.id, created2.document.id]));
+    expect(await replicaStore.getEntity("document", created1.document.id)).not.toBeNull();
+    expect(await replicaStore.getEntity("document", created2.document.id)).not.toBeNull();
+
+    const sharedDailyVars = {
+      date: "2026-12-16",
+      input: { contentMarkdown: "Same vars ref daily" },
+    };
+    const dailyP1 = hooks.dailyAppend.mutateAsync(sharedDailyVars);
+    const dailyP2 = hooks.dailyAppend.mutateAsync(sharedDailyVars);
+    await flushTick();
+    expect(waiters).toHaveLength(2);
+    waiters.shift()?.();
+    waiters.shift()?.();
+    const [daily1, daily2] = await act(() => Promise.all([dailyP1, dailyP2]));
+    expect(daily1.node.id).not.toBe(daily2.node.id);
+    const outboxAfterDaily = await outboxStore.listMutations();
+    const enqueuedDailyNodeIds = outboxAfterDaily
+      .filter((m) => m.op.op === "daily.append")
+      .map((m) => (m.op.op === "daily.append" ? m.op.nodeId : ""));
+    expect(new Set(enqueuedDailyNodeIds)).toEqual(new Set([daily1.node.id, daily2.node.id]));
+    expect(await replicaStore.getEntity("outline_node", daily1.node.id)).not.toBeNull();
+    expect(await replicaStore.getEntity("outline_node", daily2.node.id)).not.toBeNull();
+
+    const sharedCommentVars = {
+      spaceId: spcId,
+      input: {
+        targetType: "document" as const,
+        targetId: docId,
+        bodyMarkdown: "Same vars ref comment",
+      },
+    };
+    const cmtP1 = hooks.comments.create.mutateAsync(sharedCommentVars);
+    const cmtP2 = hooks.comments.create.mutateAsync(sharedCommentVars);
+    await flushTick();
+    expect(waiters).toHaveLength(2);
+    waiters.shift()?.();
+    waiters.shift()?.();
+    const [cmt1, cmt2] = await act(() => Promise.all([cmtP1, cmtP2]));
+    const cmtId1 = cmt1.comment?.id ?? asEntityCommentId("missing_1");
+    const cmtId2 = cmt2.comment?.id ?? asEntityCommentId("missing_2");
+    expect(cmtId1).not.toBe(cmtId2);
+    const outboxAfterComments = await outboxStore.listMutations();
+    const enqueuedCommentIds = outboxAfterComments
+      .filter((m) => m.op.op === "relation.mutate" && m.op.relation === "entity_comment")
+      .map((m) => (m.op.op === "relation.mutate" ? m.op.entityId : ""));
+    expect(new Set(enqueuedCommentIds)).toEqual(new Set([cmtId1, cmtId2]));
+    expect(await replicaStore.getEntity("entity_comment", cmtId1)).not.toBeNull();
+    expect(await replicaStore.getEntity("entity_comment", cmtId2)).not.toBeNull();
+
+    // Concurrent patchMeta sharing one vars reference: request #1 hits 409 & converges AFTER
+    // request #2 settles first, proving #1 never loses its `converged` flag and does not roll back.
+    const conflictQc = makeQueryClient();
+    const conflictDoc = makeTestDocument({
+      id: docId,
+      spaceId: spcId,
+      title: "Initial Client Title",
+      version: 1,
+    });
+    const authoritativeDoc = makeTestDocument({
+      id: docId,
+      spaceId: spcId,
+      title: "Server Authoritative v5",
+      version: 5,
+    });
+    conflictQc.setQueryData(inkadeQueryKeys.document(docId), conflictDoc);
+
+    let patchCallIdx = 0;
+    let releasePatch1!: () => void;
+    const conflictClient = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4514",
+      fetch: (input: string | URL | Request, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if ((init?.method ?? "GET") === "PATCH" && url.endsWith(`/api/v1/documents/${docId}`)) {
+          patchCallIdx += 1;
+          if (patchCallIdx === 1) {
+            return new Promise<Response>((resolve) => {
+              releasePatch1 = () =>
+                resolve(apiErrorResponse(409, "VERSION_CONFLICT", "Stale version"));
+            });
+          }
+          return Promise.resolve(jsonResponse({ document: authoritativeDoc }));
+        }
+        if ((init?.method ?? "GET") === "GET" && url.endsWith(`/api/v1/documents/${docId}`)) {
+          return Promise.resolve(jsonResponse({ document: authoritativeDoc }));
+        }
+        return Promise.resolve(jsonResponse({}));
+      },
+    });
+    const conflictHooks = await mountHook<FifoBundle>((onReady) => (
+      <QueryClientProvider client={conflictQc}>
+        <InkadeSdkProvider client={conflictClient}>
+          <FifoProbe onReady={onReady} />
+        </InkadeSdkProvider>
+      </QueryClientProvider>
+    ));
+
+    const sharedPatchVars = {
+      documentId: docId,
+      title: "Stale Concurrent Patch",
+      expectedVersion: 1,
+    };
+    const patchP1 = conflictHooks.patchMeta.mutateAsync(sharedPatchVars).catch((e: unknown) => e);
+    await flushTick();
+    // Second request settles while #1 is still in flight
+    const patchP2Res = await act(() => conflictHooks.patchMeta.mutateAsync(sharedPatchVars));
+    expect(patchP2Res.document?.title).toBe("Server Authoritative v5");
+    // Now #1 resolves with 409 VERSION_CONFLICT -> converges and MUST NOT rollback to Initial Client Title
+    releasePatch1();
+    const patchP1Err = await act(() => patchP1);
+    expect(patchP1Err).toBeInstanceOf(InkadeApiError);
+    expect(conflictQc.getQueryData<DocumentRecord>(inkadeQueryKeys.document(docId))?.title).toBe(
+      "Server Authoritative v5",
+    );
+  });
+
+  test("online comment reply without SyncEngine sets detail cache and invalidates entityCommentChanged queries", async () => {
+    const qc = makeQueryClient();
+    const parentCommentId = asEntityCommentId("cmt_parent_online_1");
+    const replyCommentId = asEntityCommentId("cmt_reply_online_1");
+    const commentsListKey = inkadeQueryKeys.entityComments({
+      targetType: "document",
+      targetId: docId,
+    });
+    const threadsKey = inkadeQueryKeys.entityCommentThreads("document", docId, "open");
+    qc.setQueryData(commentsListKey, []);
+    qc.setQueryData(threadsKey, []);
+
+    const serverReply: EntityCommentRecord = {
+      id: replyCommentId,
+      workspaceId: wsId,
+      spaceId: spcId,
+      targetType: "document",
+      targetId: docId,
+      parentId: parentCommentId,
+      anchorKind: "entity",
+      color: "amber",
+      anchor: null,
+      bodyMarkdown: "Online reply body",
+      status: "open",
+      trustTier: "owner_authored",
+      authorType: "human",
+      authorId: null,
+      authorName: "Owner",
+      bindingId: null,
+      wakeEventId: null,
+      sentToAgentAt: null,
+      resolvedAt: null,
+      resolvedByType: null,
+      version: 1,
+      createdAt: FIXED_TEST_ISO,
+      updatedAt: FIXED_TEST_ISO,
+      deletedAt: null,
+    };
+
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4515",
+      fetch: (input: string | URL | Request, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if ((init?.method ?? "GET") === "POST" && url.includes(`/comments/${parentCommentId}/replies`)) {
+          return Promise.resolve(jsonResponse({ comment: serverReply }, 201));
+        }
+        return Promise.resolve(jsonResponse({}));
+      },
+    });
+
+    function ReplyProbe({
+      onReady,
+    }: {
+      readonly onReady: (c: ReturnType<typeof useLocalFirstEntityCommentMutations>) => void;
+    }): null {
+      onReady(useLocalFirstEntityCommentMutations());
+      return null;
+    }
+    const commentsHook = await mountHook<ReturnType<typeof useLocalFirstEntityCommentMutations>>(
+      (onReady) => (
+        <QueryClientProvider client={qc}>
+          <InkadeSdkProvider client={client}>
+            <ReplyProbe onReady={onReady} />
+          </InkadeSdkProvider>
+        </QueryClientProvider>
+      ),
+    );
+
+    const res = await act(() =>
+      commentsHook.reply.mutateAsync({
+        commentId: parentCommentId,
+        targetType: "document",
+        targetId: docId,
+        spaceId: spcId,
+        input: { bodyMarkdown: "Online reply body" },
+      }),
+    );
+    expect(res.mutationId).toBeNull();
+    expect(res.comment?.id).toBe(replyCommentId);
+    expect(qc.getQueryData<EntityCommentRecord>(inkadeQueryKeys.entityComment(replyCommentId))).toEqual(
+      serverReply,
+    );
+    expect(qc.getQueryState(commentsListKey)?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(threadsKey)?.isInvalidated).toBe(true);
+  });
+
+  test("optimistic rollback only restores lists that matched the mutated entity, preserving background updates on unrelated lists", async () => {
+    const replicaStore = new MemoryReplicaStore("sdk_selective_snapshot");
+    await replicaStore.putMeta(makeBootstrappedMeta());
+    const { engine, outboxStore } = createOfflineEngineWithOutbox("sdk_selective_outbox", replicaStore);
+    const qc = makeQueryClient();
+
+    const spcOther = asSpaceId("spc_other_list_b");
+    const docAId = asDocumentId("doc_snapshot_a");
+    const docBId = asDocumentId("doc_snapshot_b");
+    const docBDeltaId = asDocumentId("doc_snapshot_b_delta");
+
+    const docASummary: DocumentSummary = {
+      id: docAId,
+      workspaceId: wsId,
+      spaceId: spcId,
+      kind: "article",
+      visibility: "user",
+      trustTier: "owner_authored",
+      title: "Doc A Original",
+      slug: "doc-a",
+      dailyDate: null,
+      excerpt: "A",
+      tags: [],
+      version: 1,
+      pinned: false,
+      unreadAgentUpdate: false,
+      lastEditedByType: "human",
+      trashedAt: null,
+      createdAt: FIXED_TEST_ISO,
+      updatedAt: FIXED_TEST_ISO,
+    };
+    const docBSummary: DocumentSummary = {
+      ...docASummary,
+      id: docBId,
+      spaceId: spcOther,
+      title: "Doc B Initial",
+      slug: "doc-b",
+    };
+    const docBDeltaSummary: DocumentSummary = {
+      ...docBSummary,
+      id: docBDeltaId,
+      title: "Doc B Background Delta",
+      slug: "doc-b-delta",
+    };
+
+    const listAKey = inkadeQueryKeys.documents({ spaceId: spcId });
+    const listBKey = inkadeQueryKeys.documents({ spaceId: spcOther });
+
+    const cmtAId = asEntityCommentId("cmt_snap_a");
+    const cmtBId = asEntityCommentId("cmt_snap_b");
+    const cmtBDeltaId = asEntityCommentId("cmt_snap_b_delta");
+    const mkCmt = (id: ReturnType<typeof asEntityCommentId>, targetId: ReturnType<typeof asDocumentId>, body: string): EntityCommentRecord => ({
+      id,
+      workspaceId: wsId,
+      spaceId: spcId,
+      targetType: "document",
+      targetId,
+      parentId: null,
+      anchorKind: "entity",
+      color: "amber",
+      anchor: null,
+      bodyMarkdown: body,
+      status: "open",
+      trustTier: "owner_authored",
+      authorType: "human",
+      authorId: null,
+      authorName: "Owner",
+      bindingId: null,
+      wakeEventId: null,
+      sentToAgentAt: null,
+      resolvedAt: null,
+      resolvedByType: null,
+      version: 1,
+      createdAt: FIXED_TEST_ISO,
+      updatedAt: FIXED_TEST_ISO,
+      deletedAt: null,
+    });
+    const cmtListAKey = inkadeQueryKeys.entityComments({ targetType: "document", targetId: docAId });
+    const cmtListBKey = inkadeQueryKeys.entityComments({ targetType: "document", targetId: docBId });
+
+    const offlineClient = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4516",
+      fetch: () => Promise.reject(new TypeError("offline")),
+    });
+    interface RollbackBundle {
+      readonly patchMeta: ReturnType<typeof useLocalFirstPatchDocumentMeta>;
+      readonly comments: ReturnType<typeof useLocalFirstEntityCommentMutations>;
+    }
+    function RollbackProbe({ onReady }: { readonly onReady: (b: RollbackBundle) => void }): null {
+      onReady({
+        patchMeta: useLocalFirstPatchDocumentMeta(),
+        comments: useLocalFirstEntityCommentMutations(),
+      });
+      return null;
+    }
+    const hooks = await mountHook<RollbackBundle>((onReady) => (
+      <QueryClientProvider client={qc}>
+        <InkadeSdkProvider client={offlineClient}>
+          <SyncEngineProvider engine={engine} replicaStore={replicaStore} outboxStore={outboxStore}>
+            <RollbackProbe onReady={onReady} />
+          </SyncEngineProvider>
+        </InkadeSdkProvider>
+      </QueryClientProvider>
+    ));
+
+    qc.setQueryData<readonly DocumentSummary[]>(listAKey, [docASummary]);
+    qc.setQueryData<readonly DocumentSummary[]>(listBKey, [docBSummary]);
+    qc.setQueryData<readonly EntityCommentRecord[]>(cmtListAKey, [mkCmt(cmtAId, docAId, "Comment A")]);
+    qc.setQueryData<readonly EntityCommentRecord[]>(cmtListBKey, [mkCmt(cmtBId, docBId, "Comment B")]);
+
+    let rejectPending!: () => void;
+    engine.enqueueMutation = () =>
+      new Promise((_, reject) => {
+        rejectPending = () => reject(new InkadeApiError(403, "FORBIDDEN", "Denied"));
+      });
+
+    // 1. Patch Doc A while unrelated List B receives a background Delta update
+    const patchFailP = hooks.patchMeta
+      .mutateAsync({ documentId: docAId, title: "Doc A Optimistic" })
+      .catch((e: unknown) => e);
+    await flushTick();
+    expect(qc.getQueryData<readonly DocumentSummary[]>(listAKey)?.[0]?.title).toBe("Doc A Optimistic");
+
+    qc.setQueryData<readonly DocumentSummary[]>(listBKey, [docBSummary, docBDeltaSummary]);
+    rejectPending();
+    await act(() => patchFailP);
+
+    expect(qc.getQueryData<readonly DocumentSummary[]>(listAKey)?.[0]?.title).toBe("Doc A Original");
+    expect(qc.getQueryData<readonly DocumentSummary[]>(listBKey)?.map((d) => d.id)).toEqual([
+      docBId,
+      docBDeltaId,
+    ]);
+
+    // 2. Update Comment A while unrelated Comment List B receives a background Delta update
+    const cmtFailP = hooks.comments.update
+      .mutateAsync({ commentId: cmtAId, patch: { bodyMarkdown: "Comment A Edited" } })
+      .catch((e: unknown) => e);
+    await flushTick();
+    expect(qc.getQueryData<readonly EntityCommentRecord[]>(cmtListAKey)?.[0]?.bodyMarkdown).toBe(
+      "Comment A Edited",
+    );
+
+    qc.setQueryData<readonly EntityCommentRecord[]>(cmtListBKey, [
+      mkCmt(cmtBId, docBId, "Comment B"),
+      mkCmt(cmtBDeltaId, docBId, "Comment B Delta"),
+    ]);
+    rejectPending();
+    await act(() => cmtFailP);
+
+    expect(qc.getQueryData<readonly EntityCommentRecord[]>(cmtListAKey)?.[0]?.bodyMarkdown).toBe(
+      "Comment A",
+    );
+    expect(qc.getQueryData<readonly EntityCommentRecord[]>(cmtListBKey)?.map((c) => c.id)).toEqual([
+      cmtBId,
+      cmtBDeltaId,
+    ]);
   });
 });

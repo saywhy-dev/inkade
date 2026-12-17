@@ -77,6 +77,16 @@ const PENDING_NON_DOC_INVALIDATION = new WeakMap<QueryClient, Set<OpenEntityType
 const PENDING_DOC_DELTA_IDS = new WeakMap<QueryClient, Set<DocumentId>>();
 const WAS_PENDING_OUTBOX = new WeakSet<QueryClient>();
 
+/** Returns `true` when `queryClient` has deferred online derived invalidations waiting to flush. */
+export function hasPendingOnlineDerivedInvalidations(queryClient: QueryClient): boolean {
+  return (
+    WAS_PENDING_OUTBOX.has(queryClient) ||
+    PENDING_DERIVED_INVALIDATION.has(queryClient) ||
+    (PENDING_DOC_DELTA_IDS.get(queryClient)?.size ?? 0) > 0 ||
+    (PENDING_NON_DOC_INVALIDATION.get(queryClient)?.size ?? 0) > 0
+  );
+}
+
 export interface OnlineDerivedInvalidationInput {
   readonly hasBootstrap: boolean;
   readonly replicaSteady: boolean;
