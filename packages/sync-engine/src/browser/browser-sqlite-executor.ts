@@ -1,6 +1,8 @@
 import { SqliteRpcError, type RpcDedupErrorCode } from "../sqlite/outbox-dedup.ts";
 import { createSqliteAbortError } from "../sqlite/tx.ts";
 import type {
+  SqliteBatchResult,
+  SqliteBatchStatement,
   SqliteExecutor,
   SqliteIntegrityCheckResult,
   SqliteStatementResult,
@@ -148,6 +150,7 @@ export class BrowserSqliteExecutor implements SqliteExecutor {
     run(sql: string, params?: readonly unknown[]): Promise<SqliteStatementResult>;
     get<T = Record<string, unknown>>(sql: string, params?: readonly unknown[]): Promise<T | null>;
     all<T = Record<string, unknown>>(sql: string, params?: readonly unknown[]): Promise<T[]>;
+    batch(statements: readonly SqliteBatchStatement[]): Promise<readonly SqliteBatchResult[]>;
   } {
     return {
       exec: async (sql: string): Promise<void> => {
@@ -181,6 +184,19 @@ export class BrowserSqliteExecutor implements SqliteExecutor {
             ? { id, kind: "all", sql, params, txId }
             : { id, kind: "all", sql, params },
         ),
+      batch: (statements: readonly SqliteBatchStatement[]): Promise<readonly SqliteBatchResult[]> => {
+        if (this.disposed) {
+          return Promise.reject(createSqliteAbortError("BrowserSqliteExecutor has been disposed"));
+        }
+        if (statements.length === 0) {
+          return Promise.resolve([]);
+        }
+        return this.sendRequest<readonly SqliteBatchResult[]>((id) =>
+          txId !== undefined
+            ? { id, kind: "batch", statements, txId }
+            : { id, kind: "batch", statements },
+        );
+      },
     };
   }
 
@@ -235,6 +251,10 @@ export class BrowserSqliteExecutor implements SqliteExecutor {
     return this.enqueueExclusive(() => Promise.resolve(this.createBoundExecutor().all<T>(sql, params)));
   }
 
+  batch(statements: readonly SqliteBatchStatement[]): Promise<readonly SqliteBatchResult[]> {
+    return this.enqueueExclusive(() => this.createBoundExecutor().batch(statements));
+  }
+
   private createTxBoundExecutor(txId: string): {
     readonly executor: SqliteExecutor;
     readonly drain: () => Promise<void>;
@@ -257,6 +277,7 @@ export class BrowserSqliteExecutor implements SqliteExecutor {
           enqueueTx(() => raw.get<T>(sql, params)),
         all: <T = Record<string, unknown>>(sql: string, params?: readonly unknown[]) =>
           enqueueTx(() => raw.all<T>(sql, params)),
+        batch: (statements) => enqueueTx(() => raw.batch(statements)),
       },
       drain: () => txTail,
     };

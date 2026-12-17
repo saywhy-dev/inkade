@@ -526,4 +526,90 @@ describe("P2-28 Memory and real SQLite replica admission parity", () => {
     }
     await expectStoreParity(bundles, "after stale replay");
   });
+
+  test("appliedEntities, deletedEntities (with cascade closure), and hasAnyEntities stay identical on both real stores", async () => {
+    const bundles = await createRealStores(uniqueNamespace("delta_parity"));
+    const docId = asDocumentId("doc_delta_root");
+    const nodeId = asOutlineNodeId("nod_delta_child");
+    const commentId = asEntityCommentId("cmt_delta_child");
+    const taskId = "tsk_delta_1";
+
+    const sortRefs = (refs: readonly { readonly entityType: string; readonly entityId: string }[]) =>
+      [...refs].sort((a, b) =>
+        `${a.entityType}:${a.entityId}`.localeCompare(`${b.entityType}:${b.entityId}`),
+      );
+
+    for (const bundle of bundles) {
+      expect(await bundle.store.hasAnyEntities?.(), bundle.label).toBe(false);
+      expect(await bundle.store.hasAnyEntities?.([]), bundle.label).toBe(false);
+
+      const upsertRes = await bundle.store.applyEntriesMonotonic([
+        makeEntity("document", docId, 1, 1, { title: "Root V1" }),
+        makeEntity("document", docId, 2, 2, { title: "Root V2" }), // intra-batch newer
+        makeEntity("document", docId, 1, 1, { title: "Stale V1" }), // intra-batch stale skip
+        makeEntity(
+          "outline_node",
+          nodeId,
+          3,
+          1,
+          {
+            parentId: null,
+            documentId: docId,
+            contentMarkdown: "Child",
+          },
+          "document",
+          docId,
+        ),
+        makeEntity(
+          "entity_comment",
+          commentId,
+          4,
+          1,
+          {
+            targetType: "document",
+            targetId: docId,
+            body: "Comment",
+          },
+          "document",
+          docId,
+        ),
+        makeEntity("task", taskId, 5, 1, { title: "Transient Task" }),
+      ]);
+      expect(upsertRes.appliedCount, bundle.label).toBe(5);
+      expect(upsertRes.skippedStaleCount, bundle.label).toBe(1);
+      expect(upsertRes.deletedEntities, bundle.label).toEqual([]);
+      expect(sortRefs(upsertRes.appliedEntities), bundle.label).toEqual(
+        sortRefs([
+          { entityType: "document", entityId: docId },
+          { entityType: "outline_node", entityId: nodeId },
+          { entityType: "entity_comment", entityId: commentId },
+          { entityType: "task", entityId: taskId },
+        ]),
+      );
+
+      expect(await bundle.store.hasAnyEntities?.(["document"]), bundle.label).toBe(true);
+      expect(await bundle.store.hasAnyEntities?.(["space"]), bundle.label).toBe(false);
+
+      // Cascade delete root document + same-batch missing delete + same-batch insert-then-delete net delta
+      const cascadeRes = await bundle.store.applyEntriesMonotonic(
+        [makeEntity("task", "tsk_same_batch_del", 6, 1, { title: "Ephemeral" })],
+        [
+          { entityType: "document", entityId: docId },
+          { entityType: "document", entityId: "doc_missing" },
+          { entityType: "task", entityId: "tsk_same_batch_del" },
+        ],
+      );
+      expect(cascadeRes.appliedEntities, bundle.label).toEqual([]);
+      expect(sortRefs(cascadeRes.deletedEntities), bundle.label).toEqual(
+        sortRefs([
+          { entityType: "document", entityId: docId },
+          { entityType: "outline_node", entityId: nodeId },
+          { entityType: "entity_comment", entityId: commentId },
+          { entityType: "task", entityId: "tsk_same_batch_del" },
+        ]),
+      );
+    }
+
+    await expectStoreParity(bundles, "after delta parity sequence");
+  });
 });

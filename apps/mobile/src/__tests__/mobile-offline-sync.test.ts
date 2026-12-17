@@ -23,7 +23,7 @@ import {
 } from "@inkade/core";
 import { InkadeApiError, InkadeClient, type FetchLike } from "@inkade/sdk";
 import { createSdkSyncTransport, enqueueWithCompaction } from "@inkade/sync-engine";
-import { ensureSqliteSyncSchema } from "@inkade/sync-engine/sqlite-adapter";
+import { ensureSqliteSyncSchema, runInSqliteTransaction } from "@inkade/sync-engine/sqlite-adapter";
 import {
   clearOfflineShellWebViewStorage,
   decodeBase64ToUint8Array,
@@ -1870,6 +1870,154 @@ describe("P0-01 mobile multi-namespace unsynced inspection", () => {
     const safeDataStart = safeLocalOffset + 30 + safeNameLen + safeExtraLen;
     const rawSafePayload = decoder.decode(mixedZip.subarray(safeDataStart, safeDataStart + safeCompSize));
     expect(rawSafePayload).toBe(markerContent);
+  });
+});
+
+describe("Task 2.1 Mobile ExpoSqlite double-layer batch & close-race safety", () => {
+  test("tx.batch reuses active txn without nested transaction deadlock and top-level batch rolls back atomically", async () => {
+    const db = new Database(":memory:");
+    let txEntryCount = 0;
+    let beginSqlCount = 0;
+
+    const target: ExpoSqliteStatementTarget = {
+      execAsync(source) {
+        if (/BEGIN|COMMIT|ROLLBACK/i.test(source)) beginSqlCount += 1;
+        db.exec(source);
+        return Promise.resolve();
+      },
+      runAsync(source, params) {
+        const res = db.query(source).run(...params);
+        return Promise.resolve({
+          changes: res.changes,
+          lastInsertRowId: Number(res.lastInsertRowid),
+        });
+      },
+      getFirstAsync<T>(source: string, params: ExpoSqliteBindValue[]): Promise<T | null> {
+        return Promise.resolve((db.query(source).get(...params) as T | undefined) ?? null);
+      },
+      getAllAsync<T>(source: string, params: ExpoSqliteBindValue[]): Promise<T[]> {
+        return Promise.resolve(db.query(source).all(...params) as T[]);
+      },
+    };
+
+    const expoDb: ExpoSqliteDatabaseLike = {
+      ...target,
+      async withExclusiveTransactionAsync(task) {
+        if (txEntryCount > 0) {
+          throw new Error("Simulated nested transaction deadlock");
+        }
+        txEntryCount += 1;
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          await task(target);
+          db.exec("COMMIT");
+        } catch (err) {
+          db.exec("ROLLBACK");
+          throw err;
+        } finally {
+          txEntryCount -= 1;
+        }
+      },
+    };
+
+    const executor = createExpoSqliteExecutor(expoDb);
+    try {
+      await executor.batch?.([
+        { kind: "exec", sql: "CREATE TABLE m_items (id TEXT PRIMARY KEY, val INTEGER NOT NULL)" },
+        { kind: "run", sql: "INSERT INTO m_items (id, val) VALUES (?, ?)", params: ["m1", 1] },
+      ]);
+
+      // Mid-batch error rolls back cleanly
+      await expectRejectsMatching(
+        executor.batch?.([
+          { kind: "run", sql: "INSERT INTO m_items (id, val) VALUES (?, ?)", params: ["m2", 2] },
+          { kind: "run", sql: "INSERT INTO m_items (id, val) VALUES (?, ?)", params: ["m1", 99] },
+        ]) ?? Promise.resolve(),
+        /UNIQUE/i,
+      );
+      expect(await executor.all("SELECT id FROM m_items")).toEqual([{ id: "m1" }]);
+
+      // In-transaction tx.batch NEVER re-enters withExclusiveTransactionAsync or calls BEGIN/COMMIT
+      const batchOut = await runInSqliteTransaction(executor, async (tx) => {
+        expect(txEntryCount).toBe(1);
+        return tx.batch?.([
+          { kind: "run", sql: "INSERT INTO m_items (id, val) VALUES (?, ?)", params: ["m_tx", 10] },
+          { kind: "get", sql: "SELECT val FROM m_items WHERE id = ?", params: ["m_tx"] },
+        ]);
+      });
+      expect(batchOut?.[1]?.row).toEqual({ val: 10 });
+      expect(beginSqlCount).toBe(0);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("wrapManagedSqliteExecutor tracks active batch and waits before closing SQLite handle", async () => {
+    resetMockSqliteDbs();
+    resetMockOfflineShellState();
+    const targetNs = "ns_mobile_batch_close_race";
+    const targetDbName = resolveMobileSyncDbName(targetNs);
+    const sequence: string[] = [];
+    let batchPaused = false;
+    let releasePause!: () => void;
+
+    installOfflineShellNativeMock({
+      onReleaseSqliteDbPath: () => {
+        sequence.push("releaseSqliteDbPath");
+      },
+    });
+    installExpoSqliteMock({
+      beforeQuery: async (dbName, sql) => {
+        if (dbName === targetDbName && sql.includes("DELAYED_BATCH_RACE")) {
+          batchPaused = true;
+          await new Promise<void>((resolve) => {
+            releasePause = resolve;
+          });
+          sequence.push("settleBatch");
+        }
+      },
+      onClose: (dbName) => {
+        if (dbName === targetDbName) sequence.push("closeAsync");
+      },
+      onDelete: (dbName) => {
+        if (dbName === targetDbName) sequence.push("deleteDatabaseAsync");
+      },
+    });
+
+    const unregisterInterrupter = registerMobileSyncInterrupter(targetNs, {
+      interruptSync: () => {
+        sequence.push("interruptSync");
+        releasePause();
+      },
+    });
+
+    try {
+      const stores = await getSharedMobileSyncStores(targetNs);
+      const inFlightBatch =
+        stores.executor.batch?.([{ kind: "all", sql: "SELECT 1 AS ok /* DELAYED_BATCH_RACE */" }]) ??
+        Promise.resolve([]);
+      while (!batchPaused) {
+        await new Promise((r) => setTimeout(r, 2));
+      }
+
+      await deleteMobileSyncNamespacePhysically(targetNs, { persisted: true });
+      const res = await inFlightBatch;
+      expect(res[0]?.rows).toEqual([{ ok: 1 }]);
+      expect(sequence).toEqual([
+        "releaseSqliteDbPath",
+        "interruptSync",
+        "settleBatch",
+        "closeAsync",
+        "deleteDatabaseAsync",
+      ]);
+
+      await expectRejectsMatching(
+        stores.executor.batch?.([{ kind: "all", sql: "SELECT 1" }]) ?? Promise.resolve(),
+        /closed/i,
+      );
+    } finally {
+      unregisterInterrupter();
+    }
   });
 });
 

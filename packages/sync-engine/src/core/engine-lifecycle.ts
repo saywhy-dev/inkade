@@ -1,11 +1,16 @@
 import {
   SYNC_MAX_PUSH_BATCH_SIZE,
   SYNC_SCHEMA_VERSION,
+  type OpenEntityType,
   type SyncMutationOp,
 } from "@inkade/core";
 import type {
+  EntityDeleteRef,
   LeaderElectionEvent,
+  LocalReplicaStore,
   OutboxMutationRecord,
+  ReplicaSyncMeta,
+  StoredSyncEntity,
   SyncDiagnosticLevel,
   SyncDiagnosticPhase,
   SyncEngineState,
@@ -34,6 +39,7 @@ import type {
   EngineMutableState,
   EngineRuntimeContext,
   SyncEngineOptions,
+  SyncReplicaDeltaEvent,
 } from "./engine-types.ts";
 import { SingleTabLeaderElector } from "./memory-outbox-store.ts";
 import {
@@ -56,6 +62,104 @@ export interface EngineContextCallbacks {
   readonly syncNow: () => Promise<void>;
   readonly getLocalDraftCompatibilityInfos: () => readonly UncommittedDraftCompatibilityInfo[];
   readonly discardLocalDrafts?: () => void;
+  readonly onReplicaDelta?: ((delta: SyncReplicaDeltaEvent) => void) | undefined;
+}
+
+function createObservedReplicaStore(
+  raw: LocalReplicaStore,
+  onReplicaDelta: ((delta: SyncReplicaDeltaEvent) => void) | undefined,
+): LocalReplicaStore {
+  if (!onReplicaDelta) {
+    return raw;
+  }
+
+  const hasAnyFn =
+    typeof raw.hasAnyEntities === "function" ? raw.hasAnyEntities.bind(raw) : undefined;
+  const queryEntitiesFn =
+    typeof raw.queryEntitiesByAst === "function" ? raw.queryEntitiesByAst.bind(raw) : undefined;
+  const queryEntityIdsFn =
+    typeof raw.queryEntityIdsByAst === "function"
+      ? raw.queryEntityIdsByAst.bind(raw)
+      : undefined;
+  const getByKeysFn =
+    typeof raw.getEntitiesByKeys === "function" ? raw.getEntitiesByKeys.bind(raw) : undefined;
+
+  return {
+    namespace: raw.namespace,
+    getMeta: () => raw.getMeta(),
+    putMeta: (meta) => raw.putMeta(meta),
+    getEntity: (entityType, entityId) => raw.getEntity(entityType, entityId),
+    listEntities: (entityType, filter) => raw.listEntities(entityType, filter),
+    listAllEntities: () => raw.listAllEntities(),
+    async applyEntriesMonotonic(
+      entries: readonly StoredSyncEntity[],
+      deletes?: readonly EntityDeleteRef[],
+      metaUpdate?: Partial<ReplicaSyncMeta>,
+    ) {
+      const res = await raw.applyEntriesMonotonic(entries, deletes, metaUpdate);
+      if (res.appliedEntities.length > 0 || res.deletedEntities.length > 0) {
+        onReplicaDelta({
+          upserts: res.appliedEntities,
+          deletes: res.deletedEntities,
+          reset: false,
+          source: "apply",
+        });
+      }
+      return res;
+    },
+    ...(hasAnyFn ? { hasAnyEntities: hasAnyFn } : {}),
+    async deleteByRoot(entityType: OpenEntityType, entityId: string) {
+      const deletedCount = await raw.deleteByRoot(entityType, entityId);
+      if (deletedCount > 0) {
+        onReplicaDelta({
+          upserts: [],
+          deletes: [{ entityType, entityId }],
+          reset: false,
+          source: "delete_root",
+        });
+      }
+      return deletedCount;
+    },
+    async deleteEntity(entityType: OpenEntityType, entityId: string) {
+      const existing = await raw.getEntity(entityType, entityId);
+      await raw.deleteEntity(entityType, entityId);
+      if (existing !== null) {
+        onReplicaDelta({
+          upserts: [],
+          deletes: [{ entityType, entityId }],
+          reset: false,
+          source: "delete",
+        });
+      }
+    },
+    computeLocalBucketChecksums: (entityTypes) => raw.computeLocalBucketChecksums(entityTypes),
+    saveSearchIndexChunks: (generation, seq, chunks) =>
+      raw.saveSearchIndexChunks(generation, seq, chunks),
+    loadSearchIndexChunks: () => raw.loadSearchIndexChunks(),
+    clearSearchIndexChunks: () => raw.clearSearchIndexChunks(),
+    async clearAll() {
+      await raw.clearAll();
+      onReplicaDelta({
+        upserts: [],
+        deletes: [],
+        reset: true,
+        source: "clear",
+      });
+    },
+    ...(queryEntitiesFn ? { queryEntitiesByAst: queryEntitiesFn } : {}),
+    ...(queryEntityIdsFn ? { queryEntityIdsByAst: queryEntityIdsFn } : {}),
+    ...(getByKeysFn ? { getEntitiesByKeys: getByKeysFn } : {}),
+    async selfHealReset() {
+      await raw.selfHealReset();
+      onReplicaDelta({
+        upserts: [],
+        deletes: [],
+        reset: true,
+        source: "self_heal_reset",
+      });
+    },
+    close: () => raw.close(),
+  };
 }
 
 export function createEngineContext(
@@ -100,9 +204,13 @@ export function createEngineContext(
 
   const now = options.now ?? (() => Date.now());
   const requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+  const observedReplicaStore = createObservedReplicaStore(
+    options.replicaStore,
+    callbacks.onReplicaDelta,
+  );
   const attachmentManager = new AttachmentSyncManager({
     outboxStore: options.outboxStore,
-    replicaStore: options.replicaStore,
+    replicaStore: observedReplicaStore,
     transport: options.transport,
     onAttachmentEvicted: options.onAttachmentEvicted,
   });
@@ -110,7 +218,7 @@ export function createEngineContext(
   const ctx: EngineRuntimeContext = {
     clientId: options.clientId ?? createDefaultClientId(),
     namespace: options.namespace,
-    replicaStore: options.replicaStore,
+    replicaStore: observedReplicaStore,
     outboxStore: options.outboxStore,
     transport: options.transport,
     leaderElector,

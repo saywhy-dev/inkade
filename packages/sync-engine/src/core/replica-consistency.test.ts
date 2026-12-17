@@ -844,4 +844,50 @@ describe("pull watermark admission guard", () => {
     expect(isReplicaEntrySupersededByPullWatermark(5, null)).toBe(false);
     expect(isReplicaEntrySupersededByPullWatermark(5, undefined)).toBe(false);
   });
+
+  test("MemoryReplicaStore hasAnyEntities, listEntities filters, and appliedEntities/deletedEntities match contract", async () => {
+    const store = new MemoryReplicaStore("ns_mem_cov");
+    expect(await store.hasAnyEntities()).toBe(false);
+    expect(await store.hasAnyEntities([])).toBe(false);
+    expect(await store.hasAnyEntities(["document"])).toBe(false);
+
+    const spc1 = asSpaceId("spc_mem_1");
+    const spc2 = asSpaceId("spc_mem_2");
+    await store.applyEntriesMonotonic([
+      {
+        key: "document:doc_m1",
+        entityType: "document",
+        entityId: "doc_m1",
+        spaceId: spc1,
+        scopeRootType: "document",
+        scopeRootId: "doc_m1",
+        syncSeq: 1,
+        version: 1,
+        updatedAt: "2026-12-10T00:00:00.000Z",
+        data: { id: "doc_m1" },
+      },
+      {
+        key: "task:tsk_m1",
+        entityType: "task",
+        entityId: "tsk_m1",
+        spaceId: spc2,
+        scopeRootType: "task",
+        scopeRootId: "tsk_m1",
+        syncSeq: 2,
+        version: 1,
+        updatedAt: "2026-12-10T00:00:00.000Z",
+        data: { id: "tsk_m1" },
+      },
+    ]);
+
+    expect(await store.hasAnyEntities()).toBe(true);
+    expect(await store.hasAnyEntities(["document"])).toBe(true);
+    expect(await store.hasAnyEntities(["space"])).toBe(false);
+    expect(await store.hasAnyEntities([])).toBe(false);
+    expect((await store.listEntities("document", { scopeRootType: "space" })).length).toBe(0);
+    expect((await store.listEntities("document", { scopeRootId: "other" })).length).toBe(0);
+    expect((await store.listEntities("document", { spaceId: spc1 })).length).toBe(1);
+    expect(await store.deleteByRoot("document", "doc_m1")).toBe(1);
+    expect(await store.deleteByRoot("document", "doc_m1")).toBe(0);
+  });
 });

@@ -2,6 +2,7 @@ import type {
   AttachmentId,
   DocumentId,
   DocumentKind,
+  EntityRef,
   SpaceId,
   SyncMutationOp,
 } from "@inkade/core";
@@ -44,6 +45,20 @@ export interface SyncLocalProjectionEvent {
     readonly documentId: string;
     readonly nodeId: string;
   } | undefined;
+}
+
+export type SyncReplicaDeltaSource =
+  | "apply"
+  | "delete"
+  | "delete_root"
+  | "clear"
+  | "self_heal_reset";
+
+export interface SyncReplicaDeltaEvent {
+  readonly upserts: readonly EntityRef[];
+  readonly deletes: readonly EntityRef[];
+  readonly reset: boolean;
+  readonly source: SyncReplicaDeltaSource;
 }
 
 export interface SyncEngineOptions {

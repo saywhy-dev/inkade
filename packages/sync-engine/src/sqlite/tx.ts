@@ -1,4 +1,8 @@
-import type { SqliteExecutor } from "../types/index.ts";
+import type {
+  SqliteBatchResult,
+  SqliteBatchStatement,
+  SqliteExecutor,
+} from "../types/index.ts";
 
 const executorMutexTails = new WeakMap<SqliteExecutor, Promise<void>>();
 
@@ -46,6 +50,64 @@ export async function runInSqliteTransaction<T>(
   } finally {
     releaseNext();
   }
+}
+
+/**
+ * Executes parameterized batch statements sequentially against a single statement-bound executor
+ * (never opening a nested transaction). Used inside active transactions on Web/Mobile workers
+ * and as the fallback when an executor does not implement `batch`.
+ */
+export async function executeSqliteBatchStatementsSequentially(
+  executor: Pick<SqliteExecutor, "exec" | "run" | "get" | "all">,
+  statements: readonly SqliteBatchStatement[],
+): Promise<SqliteBatchResult[]> {
+  const results: SqliteBatchResult[] = [];
+  for (const stmt of statements) {
+    const kind = stmt.kind ?? "run";
+    switch (kind) {
+      case "exec":
+        await executor.exec(stmt.sql);
+        results.push({});
+        break;
+      case "run": {
+        const res = await executor.run(stmt.sql, stmt.params);
+        results.push({
+          ...(res.changes !== undefined ? { changes: res.changes } : {}),
+          ...(res.lastInsertRowid !== undefined
+            ? { lastInsertRowid: res.lastInsertRowid }
+            : {}),
+        });
+        break;
+      }
+      case "get": {
+        const row = await executor.get<Record<string, unknown>>(stmt.sql, stmt.params);
+        results.push({ row: row ?? null });
+        break;
+      }
+      case "all": {
+        const rows = await executor.all<Record<string, unknown>>(stmt.sql, stmt.params);
+        results.push({ rows });
+        break;
+      }
+    }
+  }
+  return results;
+}
+
+/**
+ * Runs a statement batch inside an already-active `tx` handle, preferring `tx.batch` when
+ * available so Web Worker / Mobile bridges collapse the batch into a single round-trip without
+ * starting a nested transaction.
+ */
+export async function runSqliteBatchInTx(
+  tx: SqliteExecutor,
+  statements: readonly SqliteBatchStatement[],
+): Promise<readonly SqliteBatchResult[]> {
+  if (statements.length === 0) return [];
+  if (typeof tx.batch === "function") {
+    return tx.batch(statements);
+  }
+  return executeSqliteBatchStatementsSequentially(tx, statements);
 }
 
 export function isSqlitePlainRecord(value: unknown): value is Record<string, unknown> {

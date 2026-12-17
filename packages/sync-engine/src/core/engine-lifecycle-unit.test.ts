@@ -26,6 +26,7 @@ import type {
   LeaderElector,
   SyncTransport,
 } from "../types/index.ts";
+import type { SyncReplicaDeltaEvent } from "./engine-types.ts";
 
 class LifecycleLeaderElector implements LeaderElector {
   isLeader: boolean;
@@ -480,6 +481,151 @@ describe("engine-lifecycle boundaries", () => {
     expect(protoSyncs).toBe(0);
     expect(syncCalls).toBe(0);
     protoTimers.clearAllTimers();
+    timers.clearAllTimers();
+  });
+
+  test("createEngineContext onReplicaDelta proxy skips no-op writes/deletes and forwards optional query methods", async () => {
+    const replica = new MemoryReplicaStore("ns_delta_unit");
+    const outbox = new MemoryOutboxStore("ns_delta_unit");
+    const deltaEvents: SyncReplicaDeltaEvent[] = [];
+    const timers = new EngineTimerController();
+
+    const ctx = createEngineContext(
+      {
+        namespace: "ns_delta_unit",
+        replicaStore: replica,
+        outboxStore: outbox,
+        transport: makeStubTransport(),
+      },
+      timers,
+      {
+        serializeOutboxOp: (fn) => fn(),
+        refreshState: () => Promise.resolve(),
+        flushLocalDraftsNow: () => Promise.resolve(),
+        enqueueMutation: () => Promise.reject(new Error("unused")),
+        syncNow: () => Promise.resolve(),
+        getLocalDraftCompatibilityInfos: () => [],
+        onReplicaDelta: (ev) => deltaEvents.push(ev),
+      },
+    );
+
+    // No-op apply / missing deleteByRoot / missing deleteEntity do NOT emit events
+    await ctx.replicaStore.applyEntriesMonotonic([]);
+    expect(await ctx.replicaStore.deleteByRoot("document", "doc_missing")).toBe(0);
+    await ctx.replicaStore.deleteEntity("document", "doc_missing");
+    expect(deltaEvents).toEqual([]);
+
+    // Real apply / hasAnyEntities / queryEntitiesByAst / deleteEntity / deleteByRoot / clearAll / selfHealReset
+    await ctx.replicaStore.applyEntriesMonotonic([
+      {
+        key: "document:doc_u1",
+        entityType: "document",
+        entityId: "doc_u1",
+        spaceId: null,
+        scopeRootType: "document",
+        scopeRootId: "doc_u1",
+        syncSeq: 1,
+        version: 1,
+        updatedAt: "2026-12-10T00:00:00.000Z",
+        data: { id: "doc_u1", title: "U1", kind: "article", visibility: "user" },
+      },
+      {
+        key: "document:doc_u2",
+        entityType: "document",
+        entityId: "doc_u2",
+        spaceId: null,
+        scopeRootType: "document",
+        scopeRootId: "doc_u2",
+        syncSeq: 2,
+        version: 1,
+        updatedAt: "2026-12-10T00:00:00.000Z",
+        data: { id: "doc_u2", title: "U2", kind: "article", visibility: "user" },
+      },
+    ]);
+    expect(await ctx.replicaStore.hasAnyEntities?.(["document"])).toBe(true);
+    const astPage = await ctx.replicaStore.queryEntitiesByAst?.(
+      { entityTypes: ["document"], limit: 10 },
+      {},
+    );
+    expect(astPage?.items.length).toBe(2);
+
+    await ctx.replicaStore.deleteEntity("document", "doc_u1");
+    expect(await ctx.replicaStore.deleteByRoot("document", "doc_u2")).toBe(1);
+    await ctx.replicaStore.clearAll();
+    await ctx.replicaStore.selfHealReset();
+
+    expect(deltaEvents.map((e) => e.source)).toEqual([
+      "apply",
+      "delete",
+      "delete_root",
+      "clear",
+      "self_heal_reset",
+    ]);
+
+    // Kill conflict & uploading blob counting mutants in refreshEngineState
+    await outbox.enqueue({
+      mutationId: "mut_lc_conflict",
+      clientId: "cli_lc",
+      clientSeq: 1,
+      partitionKey: "doc:doc_lc_c",
+      dependsOn: [],
+      op: {
+        op: "prose.patch",
+        documentId: asDocumentId("doc_lc_c"),
+        baseVersion: 1,
+        baseContentSha256: "0".repeat(64),
+        contentMarkdown: "x",
+        contentSha256: "a".repeat(64),
+        referencedAttachmentIds: [],
+      },
+      status: "conflict",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-10T00:00:00.000Z",
+      updatedAt: "2026-12-10T00:00:00.000Z",
+    });
+    await outbox.putPendingBlob({
+      attachmentId: asAttachmentId("att_lc_uploading"),
+      documentId: asDocumentId("doc_lc_c"),
+      filename: "u.bin",
+      mimeType: "application/octet-stream",
+      byteSize: 1,
+      sha256: "a".repeat(64),
+      bytes: new Uint8Array([1]),
+      status: "uploading",
+      createdAt: "2026-12-10T00:00:00.000Z",
+      orphanedAt: null,
+    });
+    await outbox.putPendingBlob({
+      attachmentId: asAttachmentId("att_lc_uploading_2"),
+      documentId: asDocumentId("doc_lc_c"),
+      filename: "u2.bin",
+      mimeType: "application/octet-stream",
+      byteSize: 1,
+      sha256: "c".repeat(64),
+      bytes: new Uint8Array([3]),
+      status: "uploading",
+      createdAt: "2026-12-10T00:00:00.000Z",
+      orphanedAt: null,
+    });
+    await outbox.putPendingBlob({
+      attachmentId: asAttachmentId("att_lc_uploaded"),
+      documentId: asDocumentId("doc_lc_c"),
+      filename: "d.bin",
+      mimeType: "application/octet-stream",
+      byteSize: 1,
+      sha256: "b".repeat(64),
+      bytes: new Uint8Array([2]),
+      status: "uploaded",
+      createdAt: "2026-12-10T00:00:00.000Z",
+      orphanedAt: null,
+    });
+    await refreshEngineState(ctx, new Set(), () =>
+      buildEngineStateSnapshot(ctx.namespace, ctx.clientId, ctx.state),
+    );
+    expect(ctx.state.cachedCounts.conflictCount).toBe(1);
+    expect(ctx.state.cachedCounts.pendingBlobCount).toBe(2);
+
     timers.clearAllTimers();
   });
 });

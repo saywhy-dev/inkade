@@ -7,9 +7,12 @@ import {
   createSqliteSyncAdapters,
   DROP_REPLICA_ZONE_SQL,
   ensureSqliteSyncSchema,
+  executeSqliteBatchStatementsSequentially,
   SqliteFtsSearchIndex,
   SqliteOutboxStore,
   SqliteReplicaStore,
+  type SqliteBatchResult,
+  type SqliteBatchStatement,
   type SqliteExecutor,
   type SqliteStatementResult,
 } from "@inkade/sync-engine/sqlite-adapter";
@@ -122,9 +125,9 @@ function toStatementResult(res: ExpoSqliteRunResultLike): SqliteStatementResult 
   return { changes: res.changes, lastInsertRowid: res.lastInsertRowId };
 }
 
-/** Binds the four statement primitives to one `expo-sqlite` handle (database or exclusive `txn`). */
+/** Binds the statement primitives to one `expo-sqlite` handle (database or exclusive `txn`). */
 function createExpoStatementExecutor(stmtTarget: ExpoSqliteStatementTarget): SqliteExecutor {
-  return {
+  const base: SqliteExecutor = {
     exec: (sql) => stmtTarget.execAsync(sql),
     run: async (sql, params) =>
       toStatementResult(await stmtTarget.runAsync(sql, normalizeBindParams(params))),
@@ -132,6 +135,10 @@ function createExpoStatementExecutor(stmtTarget: ExpoSqliteStatementTarget): Sql
       stmtTarget.getFirstAsync<T>(sql, normalizeBindParams(params)),
     all: <T = Record<string, unknown>>(sql: string, params?: readonly unknown[]) =>
       stmtTarget.getAllAsync<T>(sql, normalizeBindParams(params)),
+  };
+  return {
+    ...base,
+    batch: (statements) => executeSqliteBatchStatementsSequentially(base, statements),
   };
 }
 
@@ -142,31 +149,59 @@ function createExpoStatementExecutor(stmtTarget: ExpoSqliteStatementTarget): Sql
  */
 export function createExpoSqliteExecutor(db: ExpoSqliteDatabaseLike): SqliteExecutor {
   const base = createExpoStatementExecutor(db);
+  let txQueue: Promise<void> = Promise.resolve();
+  const enqueueQueue = <T>(task: () => Promise<T>): Promise<T> => {
+    const nextRun = txQueue.then(task, task);
+    txQueue = nextRun.then(
+      () => undefined,
+      () => undefined,
+    );
+    return nextRun;
+  };
+
   if (typeof db.withExclusiveTransactionAsync !== "function") {
-    return base;
+    return {
+      ...base,
+      batch: (statements) => {
+        if (statements.length === 0) return Promise.resolve([]);
+        return enqueueQueue(async () => {
+          await base.exec("BEGIN IMMEDIATE");
+          try {
+            const results = await executeSqliteBatchStatementsSequentially(base, statements);
+            await base.exec("COMMIT");
+            return results;
+          } catch (err) {
+            try {
+              await base.exec("ROLLBACK");
+            } catch (rollbackErr) {
+              console.warn("[mobile-sync-sqlite] Batch rollback failed:", rollbackErr);
+            }
+            throw err;
+          }
+        });
+      },
+    };
   }
 
   const withExclusiveTx = db.withExclusiveTransactionAsync.bind(db);
-  let txQueue: Promise<void> = Promise.resolve();
+  const runTransaction = <T>(fn: (tx: SqliteExecutor) => Promise<T> | T): Promise<T> =>
+    enqueueQueue(async () => {
+      const results: T[] = [];
+      await withExclusiveTx(async (txn) => {
+        results.push(await fn(createExpoStatementExecutor(txn)));
+      });
+      for (const value of results) {
+        return value;
+      }
+      throw new Error("SQLite transaction exited without completing");
+    });
+
   return {
     ...base,
-    transaction<T>(fn: (tx: SqliteExecutor) => Promise<T> | T): Promise<T> {
-      const runQueuedTransaction = async (): Promise<T> => {
-        const results: T[] = [];
-        await withExclusiveTx(async (txn) => {
-          results.push(await fn(createExpoStatementExecutor(txn)));
-        });
-        for (const value of results) {
-          return value;
-        }
-        throw new Error("SQLite transaction exited without completing");
-      };
-      const nextRun = txQueue.then(runQueuedTransaction, runQueuedTransaction);
-      txQueue = nextRun.then(
-        () => undefined,
-        () => undefined,
-      );
-      return nextRun;
+    transaction: runTransaction,
+    batch: (statements) => {
+      if (statements.length === 0) return Promise.resolve([]);
+      return runTransaction((tx) => executeSqliteBatchStatementsSequentially(tx, statements));
     },
   };
 }
@@ -192,8 +227,19 @@ function runExecutorTx<T>(exec: SqliteExecutor, fn: (tx: SqliteExecutor) => Prom
   return exec.transaction(fn);
 }
 
+function runExecutorBatch(
+  exec: SqliteExecutor,
+  statements: readonly SqliteBatchStatement[],
+): Promise<readonly SqliteBatchResult[]> {
+  if (typeof exec.batch !== "function") {
+    throw new Error("SQLite executor does not support batch");
+  }
+  return exec.batch(statements);
+}
+
 function wrapManagedSqliteExecutor(entry: MobileSqliteDbEntry, rawExecutor: SqliteExecutor): SqliteExecutor {
   const hasTransaction = typeof rawExecutor.transaction === "function";
+  const hasBatch = typeof rawExecutor.batch === "function";
   return {
     exec: (sql) => trackDbOperation(entry, () => rawExecutor.exec(sql)),
     run: (sql, params) => trackDbOperation(entry, () => rawExecutor.run(sql, params)),
@@ -201,6 +247,12 @@ function wrapManagedSqliteExecutor(entry: MobileSqliteDbEntry, rawExecutor: Sqli
       trackDbOperation(entry, () => rawExecutor.get<T>(sql, params)),
     all: <T = Record<string, unknown>>(sql: string, params?: readonly unknown[]) =>
       trackDbOperation(entry, () => rawExecutor.all<T>(sql, params)),
+    ...(hasBatch
+      ? {
+          batch: (statements: readonly SqliteBatchStatement[]) =>
+            trackDbOperation(entry, () => runExecutorBatch(rawExecutor, statements)),
+        }
+      : {}),
     ...(hasTransaction
       ? {
           transaction: <T>(fn: (tx: SqliteExecutor) => Promise<T> | T) =>

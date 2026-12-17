@@ -301,14 +301,29 @@ describe("SqliteReplicaStore monotonicity, cascades, and checksum parity", () =>
     });
 
     const res1 = await replica.applyEntriesMonotonic([v5]);
-    expect(res1).toEqual({ appliedCount: 1, skippedStaleCount: 0 });
+    expect(res1).toEqual({
+      appliedCount: 1,
+      skippedStaleCount: 0,
+      appliedEntities: [{ entityType: "document", entityId: "doc_mono_1" }],
+      deletedEntities: [],
+    });
 
     const res2 = await replica.applyEntriesMonotonic([staleLowerVer, staleSameVerLowerSeq]);
-    expect(res2).toEqual({ appliedCount: 0, skippedStaleCount: 2 });
+    expect(res2).toEqual({
+      appliedCount: 0,
+      skippedStaleCount: 2,
+      appliedEntities: [],
+      deletedEntities: [],
+    });
     expect((await replica.getEntity("document", "doc_mono_1"))?.syncSeq).toBe(20);
 
     const res3 = await replica.applyEntriesMonotonic([newerSameVerHigherSeq]);
-    expect(res3).toEqual({ appliedCount: 1, skippedStaleCount: 0 });
+    expect(res3).toEqual({
+      appliedCount: 1,
+      skippedStaleCount: 0,
+      appliedEntities: [{ entityType: "document", entityId: "doc_mono_1" }],
+      deletedEntities: [],
+    });
     expect((await replica.getEntity("document", "doc_mono_1"))?.syncSeq).toBe(21);
 
     // Null-version entity uses syncSeq monotonicity
@@ -327,7 +342,12 @@ describe("SqliteReplicaStore monotonicity, cascades, and checksum parity", () =>
     const nodeSeq9: StoredSyncEntity = { ...nodeSeq10, syncSeq: 9, data: { id: "nod_1", contentMarkdown: "stale" } };
     await replica.applyEntriesMonotonic([nodeSeq10]);
     const nodeRes = await replica.applyEntriesMonotonic([nodeSeq9]);
-    expect(nodeRes).toEqual({ appliedCount: 0, skippedStaleCount: 1 });
+    expect(nodeRes).toEqual({
+      appliedCount: 0,
+      skippedStaleCount: 1,
+      appliedEntities: [],
+      deletedEntities: [],
+    });
 
     db.close();
   });
@@ -1270,6 +1290,256 @@ describe("SqliteFtsSearchIndex native FTS5 hybrid search", () => {
         [`custom:invoice:${secondInvoiceId}`],
       );
       expect(stalePropsAfterSchemaDelete).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("Task 2.1 SqliteFtsSearchIndex.searchEnriched, hasAnyEntities & tx.batch", () => {
+  test("searchEnriched uses single-SQL JOIN, returns canonical non-tokenized fields, filters trashed/hidden/space/kind/tag, and handles AbortSignal & edge inputs", async () => {
+    const db = new Database(":memory:");
+    const recordedSql: string[] = [];
+    const baseExec = createBunSqliteExecutor(db);
+    const spyExecutor: SqliteExecutor = {
+      exec(sql) {
+        recordedSql.push(sql);
+        return baseExec.exec(sql);
+      },
+      run(sql, params) {
+        recordedSql.push(sql);
+        return baseExec.run(sql, params);
+      },
+      get<T = Record<string, unknown>>(sql: string, params?: readonly unknown[]) {
+        recordedSql.push(sql);
+        return baseExec.get<T>(sql, params);
+      },
+      all<T = Record<string, unknown>>(sql: string, params?: readonly unknown[]) {
+        recordedSql.push(sql);
+        return baseExec.all<T>(sql, params);
+      },
+    };
+
+    try {
+      const replica = new SqliteReplicaStore(spyExecutor);
+      const search = new SqliteFtsSearchIndex(spyExecutor);
+      const spc1 = asSpaceId("spc_1");
+      const spc2 = asSpaceId("spc_2");
+
+      await replica.applyEntriesMonotonic([
+        {
+          key: "document:doc_rich_1",
+          entityType: "document",
+          entityId: "doc_rich_1",
+          spaceId: spc1,
+          scopeRootType: "document",
+          scopeRootId: "doc_rich_1",
+          syncSeq: 1,
+          version: 1,
+          updatedAt: "2026-12-10T01:00:00.000Z",
+          data: {
+            id: "doc_rich_1",
+            spaceId: spc1,
+            kind: "outline",
+            visibility: "user",
+            title: "camelCaseDoc_v2 Canonical Title",
+            slug: "camel-case-doc-v2",
+            excerpt: "Explicit canonical excerpt",
+            contentText: "Detailed body about syncPerfEngine",
+            tags: ["#Engineering/Perf", "SQLite"],
+            updatedAt: "2026-12-10T01:00:00.000Z",
+          },
+        },
+        {
+          key: "document:doc_rich_fallback",
+          entityType: "document",
+          entityId: "doc_rich_fallback",
+          spaceId: spc2,
+          scopeRootType: "document",
+          scopeRootId: "doc_rich_fallback",
+          syncSeq: 2,
+          version: 1,
+          updatedAt: "2026-12-10T02:00:00.000Z",
+          data: {
+            id: "doc_rich_fallback",
+            spaceId: spc2,
+            visibility: "user",
+            title: "camelCaseDoc_v2 Fallback Kind",
+            contentText: "A".repeat(300),
+            tags: ["engineering_other"],
+            updatedAt: "2026-12-10T02:00:00.000Z",
+          },
+        },
+        {
+          key: "document:doc_rich_trashed",
+          entityType: "document",
+          entityId: "doc_rich_trashed",
+          spaceId: spc1,
+          scopeRootType: "document",
+          scopeRootId: "doc_rich_trashed",
+          syncSeq: 3,
+          version: 1,
+          updatedAt: "2026-12-10T03:00:00.000Z",
+          data: {
+            id: "doc_rich_trashed",
+            spaceId: spc1,
+            kind: "article",
+            visibility: "user",
+            trashedAt: "2026-12-10T03:05:00.000Z",
+            title: "camelCaseDoc_v2 Trashed",
+            contentText: "Should not appear in enriched search",
+            tags: ["Engineering"],
+            updatedAt: "2026-12-10T03:00:00.000Z",
+          },
+        },
+        {
+          key: "document:doc_rich_hidden",
+          entityType: "document",
+          entityId: "doc_rich_hidden",
+          spaceId: spc1,
+          scopeRootType: "document",
+          scopeRootId: "doc_rich_hidden",
+          syncSeq: 4,
+          version: 1,
+          updatedAt: "2026-12-10T04:00:00.000Z",
+          data: {
+            id: "doc_rich_hidden",
+            spaceId: spc1,
+            kind: "article",
+            visibility: "system_hidden",
+            title: "camelCaseDoc_v2 Hidden",
+            contentText: "System hidden document",
+            tags: ["Engineering"],
+            updatedAt: "2026-12-10T04:00:00.000Z",
+          },
+        },
+      ]);
+
+      // Seed direct FTS rows even for trashed & hidden docs to prove SQL JOIN excludes them on e.* columns.
+      await search.upsertDocuments([
+        {
+          id: asDocumentId("doc_rich_trashed"),
+          spaceId: spc1,
+          title: "camelCaseDoc_v2 Trashed",
+          contentText: "camelCaseDoc_v2 trashed body",
+          tags: ["Engineering"],
+          updatedAt: "2026-12-10T03:00:00.000Z",
+        },
+        {
+          id: asDocumentId("doc_rich_hidden"),
+          spaceId: spc1,
+          title: "camelCaseDoc_v2 Hidden",
+          contentText: "camelCaseDoc_v2 hidden body",
+          tags: ["Engineering"],
+          updatedAt: "2026-12-10T04:00:00.000Z",
+        },
+      ]);
+
+      // Confirm local_replica_fts holds augmented tokenized title (never to be surfaced in hit.title).
+      const rawFts = await spyExecutor.get<{ readonly title: string }>(
+        "SELECT title FROM local_replica_fts WHERE doc_id = ?",
+        ["doc_rich_1"],
+      );
+      expect(rawFts?.title).toContain("camel case doc v 2");
+
+      recordedSql.length = 0;
+      const allHits = await search.searchEnriched("camelCaseDoc");
+      expect(recordedSql.length).toBe(1);
+      expect(recordedSql[0]).toContain("JOIN local_replica_entities e");
+      expect(allHits.length).toBe(2);
+
+      const first = allHits.find((h) => h.id === asDocumentId("doc_rich_1"));
+      expect(first).toBeDefined();
+      expect(first?.title).toBe("camelCaseDoc_v2 Canonical Title");
+      expect(first?.slug).toBe("camel-case-doc-v2");
+      expect(first?.kind).toBe("outline");
+      expect(first?.excerpt).toBe("Explicit canonical excerpt");
+      expect(first?.tags).toEqual(["#Engineering/Perf", "SQLite"]);
+      expect(first?.spaceId).toBe(spc1);
+
+      const second = allHits.find((h) => h.id === asDocumentId("doc_rich_fallback"));
+      expect(second?.kind).toBe("article");
+      expect(second?.slug).toBe("");
+      expect(second?.excerpt.length).toBe(240);
+
+      // Filters: spaceIds, kind, hierarchical tag (prefix match without sibling leakage)
+      expect((await search.searchEnriched("camelCaseDoc", { spaceIds: [spc1] })).map((h) => h.id)).toEqual([
+        asDocumentId("doc_rich_1"),
+      ]);
+      expect((await search.searchEnriched("camelCaseDoc", { kind: "outline" })).map((h) => h.id)).toEqual([
+        asDocumentId("doc_rich_1"),
+      ]);
+      expect((await search.searchEnriched("camelCaseDoc", { kind: "clip" }))).toEqual([]);
+      expect((await search.searchEnriched("camelCaseDoc", { tag: "#engineering" })).map((h) => h.id)).toEqual([
+        asDocumentId("doc_rich_1"),
+      ]);
+      expect((await search.searchEnriched("camelCaseDoc", { tag: "engineering" })).map((h) => h.id)).toEqual([
+        asDocumentId("doc_rich_1"),
+      ]);
+
+      // Empty spaceIds: [], limit <= 0, punctuation-only, empty query
+      expect(await search.searchEnriched("camelCaseDoc", { spaceIds: [] })).toEqual([]);
+      expect(await search.searchEnriched("camelCaseDoc", { limit: 0 })).toEqual([]);
+      expect(await search.searchEnriched("!@#$%^&*()")).toEqual([]);
+      expect(await search.searchEnriched("   ")).toEqual([]);
+
+      // AbortSignal fail-closed
+      const aborted = new AbortController();
+      aborted.abort();
+      let abortedError: unknown = null;
+      try {
+        await search.searchEnriched("camelCaseDoc", { signal: aborted.signal });
+      } catch (err) {
+        abortedError = err;
+      }
+      expect(abortedError).toBeInstanceOf(Error);
+      expect((abortedError as Error).name).toBe("AbortError");
+    } finally {
+      db.close();
+    }
+  });
+
+  test("hasAnyEntities runs O(1) LIMIT 1 check across empty, mismatched, and populated replica stores", async () => {
+    const db = new Database(":memory:");
+    const recordedSql: string[] = [];
+    const baseExec = createBunSqliteExecutor(db);
+    const spyExecutor: SqliteExecutor = {
+      exec: (sql) => baseExec.exec(sql),
+      run: (sql, params) => baseExec.run(sql, params),
+      get<T = Record<string, unknown>>(sql: string, params?: readonly unknown[]) {
+        recordedSql.push(sql);
+        return baseExec.get<T>(sql, params);
+      },
+      all: (sql, params) => baseExec.all(sql, params),
+    };
+
+    try {
+      const replica = new SqliteReplicaStore(spyExecutor);
+      expect(await replica.hasAnyEntities()).toBe(false);
+      expect(await replica.hasAnyEntities(["document"])).toBe(false);
+      expect(await replica.hasAnyEntities([])).toBe(false);
+
+      await replica.applyEntriesMonotonic([
+        {
+          key: "task:tsk_1",
+          entityType: "task",
+          entityId: "tsk_1",
+          spaceId: asSpaceId("spc_1"),
+          scopeRootType: "task",
+          scopeRootId: "tsk_1",
+          syncSeq: 1,
+          version: 1,
+          updatedAt: "2026-12-10T00:00:00.000Z",
+          data: { id: "tsk_1", title: "Task Only" },
+        },
+      ]);
+
+      recordedSql.length = 0;
+      expect(await replica.hasAnyEntities(["document"])).toBe(false);
+      expect(await replica.hasAnyEntities(["document", "task"])).toBe(true);
+      expect(await replica.hasAnyEntities()).toBe(true);
+      expect(await replica.hasAnyEntities([])).toBe(false);
+      expect(recordedSql.every((sql) => /\bLIMIT 1\b/i.test(sql))).toBe(true);
     } finally {
       db.close();
     }

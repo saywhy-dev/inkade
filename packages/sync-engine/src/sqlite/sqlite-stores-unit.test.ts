@@ -842,6 +842,169 @@ describe("SqliteReplicaStore boundary branches", () => {
 
       const nonDocLeftover: StoredSyncEntity | null = await replica.getEntity("document", "doc_u2");
       expect(nonDocLeftover).toBeNull();
+
+      // Mutation coverage: hasAnyEntities, meta preservation, FTS trash cleanup, same-batch schema BEFORE props, and missing deletes
+      expect(await replica.hasAnyEntities()).toBe(false);
+      expect(await replica.hasAnyEntities([])).toBe(false);
+      expect(await replica.hasAnyEntities(["document"])).toBe(false);
+
+      await replica.applyEntriesMonotonic(
+        [
+          {
+            key: `document:${asDocumentId("doc_fts_trash")}`,
+            entityType: "document",
+            entityId: asDocumentId("doc_fts_trash"),
+            spaceId: spcA,
+            scopeRootType: "document",
+            scopeRootId: "doc_fts_trash",
+            syncSeq: 10,
+            version: 1,
+            updatedAt: "2026-12-06T00:00:00.000Z",
+            data: { id: "doc_fts_trash", spaceId: spcA, title: "Live Fts", contentText: "fts_trash_body", tags: [] },
+          },
+        ],
+        undefined,
+        { syncEpoch: "epoch_keep", lastSeq: 10 },
+      );
+      expect(await replica.hasAnyEntities()).toBe(true);
+      expect(await replica.hasAnyEntities(["document"])).toBe(true);
+      expect(await replica.hasAnyEntities(["task"])).toBe(false);
+
+      // Update meta while reading existing meta_json, AND transition doc_fts_trash -> trashedAt (deletes existing FTS rowid)
+      const trashRes = await replica.applyEntriesMonotonic(
+        [
+          {
+            key: `document:${asDocumentId("doc_fts_trash")}`,
+            entityType: "document",
+            entityId: asDocumentId("doc_fts_trash"),
+            spaceId: spcA,
+            scopeRootType: "document",
+            scopeRootId: "doc_fts_trash",
+            syncSeq: 11,
+            version: 2,
+            updatedAt: "2026-12-06T01:00:00.000Z",
+            data: {
+              id: "doc_fts_trash",
+              spaceId: spcA,
+              title: "Live Fts",
+              contentText: "fts_trash_body",
+              trashedAt: "2026-12-06T01:00:00.000Z",
+              tags: [],
+            },
+          },
+          {
+            key: "space:spc_mid_drift",
+            entityType: "space",
+            entityId: "spc_mid_drift",
+            spaceId: asSpaceId("spc_mid_drift"),
+            scopeRootType: "space",
+            scopeRootId: "spc_mid_drift",
+            syncSeq: 12,
+            version: 1,
+            updatedAt: "2026-12-06T01:00:00.000Z",
+            data: { id: "spc_mid_drift", name: "Mid Drift" },
+          },
+          {
+            key: "task:tsk_mid_drift",
+            entityType: "task",
+            entityId: "tsk_mid_drift",
+            spaceId: asSpaceId("spc_mid_drift"),
+            scopeRootType: "task",
+            scopeRootId: "tsk_mid_drift",
+            syncSeq: 13,
+            version: 1,
+            updatedAt: "2026-12-06T01:00:00.000Z",
+            data: { id: "tsk_mid_drift", spaceId: "spc_mid_drift", title: "Task Drift", properties: { k: "v" } },
+          },
+        ],
+        [{ entityType: "entity_tag", entityId: "etg_missing_leaf" }],
+        { lastSeq: 13 },
+      );
+      expect(trashRes.appliedCount).toBe(3);
+      expect(trashRes.deletedEntities).toEqual([]);
+      expect((await replica.getMeta())?.syncEpoch).toBe("epoch_keep");
+      expect(
+        await executor.get<{ readonly cnt: number }>("SELECT COUNT(*) AS cnt FROM local_replica_fts_rowid_map"),
+      ).toEqual({ cnt: 0 });
+
+      // Meta-only applyEntriesMonotonic (entries=[], deletes=undefined) preserves existing meta fields (metaIdx === 0)
+      await replica.applyEntriesMonotonic([], undefined, { lastSeq: 15 });
+      expect((await replica.getMeta())?.syncEpoch).toBe("epoch_keep");
+      expect((await replica.getMeta())?.lastSeq).toBe(15);
+      expect(await replica.deleteByRoot("document", "doc_nonexistent_root")).toBe(0);
+
+      // Batch spy confirms empty properties skip schema catalog preload and empty deletes hit single-batch fast path
+      const trackedSql: string[] = [];
+      const batchedCalls: number[] = [];
+      const trackedExecutor: SqliteExecutor = {
+        exec: (sql) => executor.exec(sql),
+        run: (sql, params) => {
+          trackedSql.push(sql);
+          return executor.run(sql, params);
+        },
+        get: (sql, params) => {
+          trackedSql.push(sql);
+          return executor.get(sql, params);
+        },
+        all: (sql, params) => {
+          trackedSql.push(sql);
+          return executor.all(sql, params);
+        },
+        batch: async (stmts) => {
+          batchedCalls.push(stmts.length);
+          const out = [];
+          for (const s of stmts) {
+            trackedSql.push(s.sql);
+            if ((s.kind ?? "run") === "get") {
+              out.push({ row: (await executor.get(s.sql, s.params)) ?? null });
+            } else if (s.kind === "all") {
+              out.push({ rows: await executor.all(s.sql, s.params) });
+            } else if (s.kind === "exec") {
+              await executor.exec(s.sql);
+              out.push({});
+            } else {
+              const r = await executor.run(s.sql, s.params);
+              out.push({ changes: r.changes, lastInsertRowid: r.lastInsertRowid });
+            }
+          }
+          return out;
+        },
+        transaction: async (fn) => {
+          await executor.exec("BEGIN IMMEDIATE");
+          try {
+            const res = await fn(trackedExecutor);
+            await executor.exec("COMMIT");
+            return res;
+          } catch (err) {
+            await executor.exec("ROLLBACK");
+            throw err;
+          }
+        },
+      };
+      const trackedReplica = new SqliteReplicaStore(trackedExecutor);
+      await trackedReplica.hasAnyEntities();
+      trackedSql.length = 0;
+      batchedCalls.length = 0;
+      await trackedReplica.applyEntriesMonotonic(
+        [
+          {
+            key: `document:${asDocumentId("doc_fast_path")}`,
+            entityType: "document",
+            entityId: asDocumentId("doc_fast_path"),
+            spaceId: spcA,
+            scopeRootType: "document",
+            scopeRootId: "doc_fast_path",
+            syncSeq: 16,
+            version: 1,
+            updatedAt: "2026-12-06T02:00:00.000Z",
+            data: { id: "doc_fast_path", spaceId: spcA, title: "Fast", properties: {}, tags: [] },
+          },
+        ],
+        [],
+        { lastSeq: 16 },
+      );
+      expect(batchedCalls.length).toBe(2); // 1 read batch + 1 write batch (including metaUpdate)
+      expect(trackedSql.some((s) => s.includes("entity_property_schema"))).toBe(false);
     } finally {
       db.close();
     }

@@ -23,11 +23,14 @@ import {
   type SqliteExecutor,
 } from "../sqlite-adapter.ts";
 import type {
+  ApplyEntriesMonotonicResult,
   LocalOutboxStore,
   LocalReplicaStore,
   OutboxMutationRecord,
   OutboxTxContext,
   SyncSearchDocInput,
+  SyncSearchEnrichedHit,
+  SyncSearchEnrichedQueryOptions,
   SyncSearchHit,
   SyncSearchIndex,
   SyncTransport,
@@ -102,6 +105,43 @@ class RecordingSearchIndex implements SyncSearchIndex {
 
   search(_query: string): Promise<SyncSearchHit[]> {
     return Promise.resolve([]);
+  }
+
+  searchEnriched(
+    query: string,
+    options?: SyncSearchEnrichedQueryOptions,
+  ): Promise<SyncSearchEnrichedHit[]> {
+    if (options?.signal?.aborted) {
+      const err = new Error("Search operation aborted");
+      err.name = "AbortError";
+      return Promise.reject(err);
+    }
+    const cleanQuery = query.trim().toLowerCase();
+    if (!cleanQuery || (options?.spaceIds !== undefined && options.spaceIds.length === 0)) {
+      return Promise.resolve([]);
+    }
+    const spaceFilter = options?.spaceIds ? new Set(options.spaceIds) : null;
+    const limit = Math.max(0, Math.floor(options?.limit ?? 20));
+    const hits: SyncSearchEnrichedHit[] = [];
+    for (const doc of this.docs.values()) {
+      if (hits.length >= limit) break;
+      if (spaceFilter && !spaceFilter.has(doc.spaceId)) continue;
+      const haystack = `${doc.title}\n${doc.contentText}\n${doc.tags.join(" ")}`.toLowerCase();
+      if (!haystack.includes(cleanQuery)) continue;
+      hits.push({
+        id: doc.id,
+        spaceId: doc.spaceId,
+        updatedAt: doc.updatedAt,
+        score: 1,
+        terms: [cleanQuery],
+        title: doc.title,
+        slug: "",
+        kind: "article",
+        excerpt: doc.contentText.slice(0, 240),
+        tags: [...doc.tags],
+      });
+    }
+    return Promise.resolve(hits);
   }
 
   exportChunks(): Promise<readonly string[]> {
@@ -405,7 +445,7 @@ function withReplicaProjectionFault(
               e: readonly unknown[],
               d?: readonly unknown[],
               m?: unknown,
-            ) => Promise<{ appliedCount: number; skippedStaleCount: number }>
+            ) => Promise<ApplyEntriesMonotonicResult>
           )(entries, deletes, metaUpdate);
         };
       }

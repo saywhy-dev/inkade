@@ -1,6 +1,7 @@
 import {
   computeSyncEntityChecksum,
   SYNC_SCHEMA_VERSION,
+  type EntityRef,
   type ObjectQueryAST,
   type ObjectQueryScopeFilter,
   type OpenEntityType,
@@ -8,6 +9,7 @@ import {
   type SyncChecksumBucket,
 } from "@inkade/core";
 import type {
+  ApplyEntriesMonotonicResult,
   EntityDeleteRef,
   LocalReplicaStore,
   ObjectQueryResult,
@@ -127,9 +129,11 @@ export class MemoryReplicaStore implements LocalReplicaStore {
     entries: readonly StoredSyncEntity[],
     deletes?: readonly EntityDeleteRef[],
     metaUpdate?: Partial<ReplicaSyncMeta>,
-  ): Promise<{ readonly appliedCount: number; readonly skippedStaleCount: number }> {
+  ): Promise<ApplyEntriesMonotonicResult> {
     let appliedCount = 0;
     let skippedStaleCount = 0;
+    const appliedByKey = new Map<string, EntityRef>();
+    const deletedByKey = new Map<string, EntityRef>();
 
     for (const incoming of entries) {
       const key = entityStoreKey(incoming.entityType, incoming.entityId);
@@ -143,11 +147,17 @@ export class MemoryReplicaStore implements LocalReplicaStore {
         key,
         syncSeq: resolveAppliedReplicaSyncSeq(incoming, current),
       });
+      appliedByKey.set(key, { entityType: incoming.entityType, entityId: incoming.entityId });
       appliedCount += 1;
     }
 
     for (const del of deletes ?? []) {
-      this.deleteCascadeSync(del);
+      const deletedRefs = this.deleteCascadeSync(del);
+      for (const ref of deletedRefs) {
+        const key = entityStoreKey(ref.entityType, ref.entityId);
+        deletedByKey.set(key, ref);
+        appliedByKey.delete(key);
+      }
     }
 
     if (metaUpdate) {
@@ -155,20 +165,44 @@ export class MemoryReplicaStore implements LocalReplicaStore {
       this.meta = { ...base, ...metaUpdate, key: "primary" };
     }
 
-    return Promise.resolve({ appliedCount, skippedStaleCount });
+    return Promise.resolve({
+      appliedCount,
+      skippedStaleCount,
+      appliedEntities: [...appliedByKey.values()],
+      deletedEntities: [...deletedByKey.values()],
+    });
   }
 
-  private deleteCascadeSync(del: EntityDeleteRef): number {
-    const keysToDelete = collectCascadeDeleteKeys(del, [...this.entities.values()]);
-    let deleted = 0;
-    for (const key of keysToDelete) {
-      if (this.entities.delete(key)) deleted += 1;
+  hasAnyEntities(entityTypes?: readonly OpenEntityType[]): Promise<boolean> {
+    if (!entityTypes) {
+      return Promise.resolve(this.entities.size > 0);
     }
-    return deleted;
+    const allowed = new Set<OpenEntityType>(entityTypes);
+    for (const entity of this.entities.values()) {
+      if (allowed.has(entity.entityType)) {
+        return Promise.resolve(true);
+      }
+    }
+    return Promise.resolve(false);
+  }
+
+  private deleteCascadeSync(del: EntityDeleteRef): EntityRef[] {
+    const keysToDelete = collectCascadeDeleteKeys(del, [...this.entities.values()]);
+    const deletedRefs: EntityRef[] = [];
+    for (const key of keysToDelete) {
+      const existing = this.entities.get(key);
+      if (existing && this.entities.delete(key)) {
+        deletedRefs.push({
+          entityType: existing.entityType,
+          entityId: existing.entityId,
+        });
+      }
+    }
+    return deletedRefs;
   }
 
   deleteByRoot(entityType: OpenEntityType, entityId: string): Promise<number> {
-    return Promise.resolve(this.deleteCascadeSync({ entityType, entityId }));
+    return Promise.resolve(this.deleteCascadeSync({ entityType, entityId }).length);
   }
 
   deleteEntity(entityType: OpenEntityType, entityId: string): Promise<void> {

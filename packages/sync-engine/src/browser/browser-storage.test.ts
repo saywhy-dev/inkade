@@ -51,10 +51,16 @@ import {
 } from "../browser.ts";
 import { summarizeOutboxDiagnosticRow, type WorkerRpcPortLike } from "./worker-protocol.ts";
 import {
+  createWaSqliteExecutor,
+  describeUnsupportedOpfsOwnershipError,
+  resolveWasmLocateFile,
+} from "./wa-sqlite-backend.ts";
+import {
   applySqlitePragmas,
   checkSqliteIntegrity,
   initializeSqliteSyncSchema,
   resetReplicaZoneSchema,
+  runInSqliteTransaction,
   SqliteFtsSearchIndex,
   SqliteOutboxStore,
   SqliteReplicaStore,
@@ -4064,6 +4070,381 @@ describe("Browser module boundary and resilience coverage", () => {
       expect(firstOpen.options?.locateSyncWasm).toBeUndefined();
       expect(firstOpen.options?.locateAsyncWasm).toBeUndefined();
     } finally {
+      executor.dispose();
+      detach();
+    }
+  });
+});
+
+describe("Task 2.1 Web Worker double-layer batch, rollback, 100-doc RPC budget & WASM searchEnriched", () => {
+  test("tx.batch runs inside active worker tx without nested deadlock, top-level batch rolls back atomically & keeps queue unblocked", async () => {
+    const syncWasmFile = Bun.file(
+      fileURLToPath(new URL(import.meta.resolve("@journeyapps/wa-sqlite/dist/wa-sqlite.wasm"))),
+    );
+    const wasmModule: unknown = await SQLiteESMFactorySync({
+      wasmBinary: await syncWasmFile.arrayBuffer(),
+    });
+    if (typeof wasmModule !== "object" || wasmModule === null) {
+      throw new Error("Failed to load wa-sqlite WASM module");
+    }
+    const sqlite3 = SQLite.Factory(wasmModule);
+    const vfs = new MemoryVFS("inkade-task21-batch", wasmModule);
+    sqlite3.vfs_register(vfs, true);
+    const db = await sqlite3.open_v2(
+      "task21-batch.sqlite",
+      SQLite.SQLITE_OPEN_CREATE | SQLite.SQLITE_OPEN_READWRITE,
+    );
+
+    const { clientPort, workerPort } = createInMemoryWorkerPortPair();
+    const sentMessages: Array<{
+      readonly kind?: string | undefined;
+      readonly txId?: string | undefined;
+    }> = [];
+    const spyingPort: WorkerRpcPortLike = {
+      get onmessage() {
+        return clientPort.onmessage;
+      },
+      set onmessage(handler) {
+        clientPort.onmessage = handler;
+      },
+      postMessage(msg: unknown) {
+        if (typeof msg === "object" && msg !== null) {
+          const rec = msg as Record<string, unknown>;
+          sentMessages.push({
+            kind: typeof rec["kind"] === "string" ? rec["kind"] : undefined,
+            txId: typeof rec["txId"] === "string" ? rec["txId"] : undefined,
+          });
+        }
+        clientPort.postMessage(msg);
+      },
+      close() {
+        clientPort.close?.();
+      },
+    };
+
+    const rawBackendExecutor = createWaSqliteExecutor(sqlite3, db);
+    const detach = attachWaSqliteWorkerHost(workerPort, {
+      probeOpfsSync: async () => Promise.resolve({ ok: true, reason: "ok" }),
+      openSyncOpfsBackend: (opts) =>
+        finalizeBrowserSqliteBackend(
+          rawBackendExecutor,
+          {
+            namespace: opts.namespace,
+            sessionGeneration: opts.sessionGeneration ?? 1,
+            vfsKind: "opfs",
+            wasmKind: "sync",
+            fallbackReason: null,
+            sqliteVersion: sqlite3.libversion(),
+            sqliteFilename: getNamespaceSqliteFilename(opts.namespace),
+            closeHandle: async () => {
+              await sqlite3.close(db);
+            },
+          },
+          opts,
+        ),
+    });
+
+    const executor = new BrowserSqliteExecutor({
+      port: spyingPort,
+      openOptions: { namespace: "ns_task21_wasm_batch", sessionGeneration: 1 },
+    });
+
+    try {
+      await executor.open();
+
+      // 1) Top-level empty batch + multi-kind batch
+      expect(await executor.batch([])).toEqual([]);
+      const setupResults = await executor.batch([
+        { kind: "exec", sql: "CREATE TABLE items (id TEXT PRIMARY KEY, val INTEGER NOT NULL)" },
+        { kind: "run", sql: "INSERT INTO items (id, val) VALUES (?, ?)", params: ["k1", 10] },
+        { kind: "get", sql: "SELECT id, val FROM items WHERE id = ?", params: ["k1"] },
+        { kind: "all", sql: "SELECT id, val FROM items ORDER BY id" },
+      ]);
+      expect(setupResults.length).toBe(4);
+      expect(setupResults[1]?.changes).toBe(1);
+      expect(setupResults[2]?.row).toEqual({ id: "k1", val: 10 });
+      expect(setupResults[3]?.rows).toEqual([{ id: "k1", val: 10 }]);
+
+      // 2) Top-level executor.batch mid-batch error atomically rolls back AND leaves queue unblocked
+      await expectRejectedError(
+        executor.batch([
+          { kind: "run", sql: "INSERT INTO items (id, val) VALUES (?, ?)", params: ["k2", 20] },
+          { kind: "run", sql: "INSERT INTO items (id, val) VALUES (?, ?)", params: ["k1", 99] }, // PK constraint fail
+          { kind: "run", sql: "INSERT INTO items (id, val) VALUES (?, ?)", params: ["k3", 30] },
+        ]),
+      );
+      expect(
+        await executor.all<{ readonly id: string }>("SELECT id FROM items ORDER BY id"),
+      ).toEqual([{ id: "k1" }]);
+
+      // Queue remains completely unblocked after rollback
+      await executor.batch([
+        { kind: "run", sql: "INSERT INTO items (id, val) VALUES (?, ?)", params: ["k_after", 40] },
+      ]);
+
+      // 3) tx.batch inside runInSqliteTransaction routes via txId in ONE RPC, zero nested tx deadlock
+      sentMessages.length = 0;
+      const txResults = await runInSqliteTransaction(executor, async (tx) => {
+        expect(typeof tx.batch).toBe("function");
+        const emptyTxRes = await tx.batch?.([]);
+        expect(emptyTxRes).toEqual([]);
+        return tx.batch?.([
+          { kind: "run", sql: "INSERT INTO items (id, val) VALUES (?, ?)", params: ["tx_1", 100] },
+          { kind: "run", sql: "INSERT INTO items (id, val) VALUES (?, ?)", params: ["tx_2", 200] },
+          { kind: "all", sql: "SELECT id, val FROM items WHERE val >= ? ORDER BY val", params: [40] },
+        ]);
+      });
+      expect(txResults?.[2]?.rows).toEqual([
+        { id: "k_after", val: 40 },
+        { id: "tx_1", val: 100 },
+        { id: "tx_2", val: 200 },
+      ]);
+      expect(sentMessages.map((m) => m.kind)).toEqual(["tx_begin", "batch", "tx_commit"]);
+      expect(typeof sentMessages[1]?.txId).toBe("string");
+
+      // Direct rawBackendExecutor.batch & serializedTx.batch on real wa-sqlite WASM (including rollback)
+      expect(await rawBackendExecutor.batch?.([])).toEqual([]);
+      await expectRejectedError(
+        rawBackendExecutor.batch?.([
+          { kind: "run", sql: "INSERT INTO items (id, val) VALUES (?, ?)", params: ["raw_fail_1", 1] },
+          { kind: "run", sql: "INSERT INTO items (id, val) VALUES (?, ?)", params: ["k1", 2] },
+        ]) ?? Promise.resolve(),
+      );
+      expect(
+        await rawBackendExecutor.get("SELECT val FROM items WHERE id = ?", ["raw_fail_1"]),
+      ).toBeNull();
+      await rawBackendExecutor.batch?.([
+        { kind: "run", sql: "INSERT INTO items (id, val) VALUES (?, ?)", params: ["raw_ok_1", 250] },
+      ]);
+
+      await rawBackendExecutor.transaction?.(async (rawTx) => {
+        expect(await rawTx.batch?.([])).toEqual([]);
+        const directRes = await rawTx.batch?.([
+          { kind: "run", sql: "INSERT INTO items (id, val) VALUES (?, ?)", params: ["raw_tx_1", 300] },
+          { kind: "get", sql: "SELECT val FROM items WHERE id = ?", params: ["raw_tx_1"] },
+        ]);
+        expect(directRes?.[1]?.row).toEqual({ val: 300 });
+      });
+
+      // 4) 100-doc applyEntriesMonotonic (with tags, properties, FTS5, metaUpdate) <= 4 Worker RPCs
+      const replica = new SqliteReplicaStore(executor);
+      const search = new SqliteFtsSearchIndex(executor);
+      const spcId = asSpaceId("spc_wasm_100");
+      await replica.applyEntriesMonotonic([
+        {
+          key: "entity_property_schema:eps_doc_wasm",
+          entityType: "entity_property_schema",
+          entityId: "eps_doc_wasm",
+          spaceId: spcId,
+          scopeRootType: "space",
+          scopeRootId: spcId,
+          syncSeq: 1,
+          version: 1,
+          updatedAt: "2026-12-10T00:00:00.000Z",
+          data: {
+            id: "eps_doc_wasm",
+            entityType: "document",
+            scopeType: "space",
+            scopeId: spcId,
+            schemaVersion: 1,
+            fields: [{ key: "priority_rank", label: "Rank", type: "number", options: [] }],
+          },
+        },
+      ]);
+      await replica.hasAnyEntities();
+
+      const batch100: StoredSyncEntity[] = [];
+      for (let i = 0; i < 100; i += 1) {
+        const docId = asDocumentId(`doc_wasm_${String(i).padStart(3, "0")}`);
+        batch100.push({
+          key: `document:${docId}`,
+          entityType: "document",
+          entityId: docId,
+          spaceId: spcId,
+          scopeRootType: "document",
+          scopeRootId: docId,
+          syncSeq: i + 10,
+          version: 1,
+          updatedAt: "2026-12-10T01:00:00.000Z",
+          data: {
+            id: docId,
+            spaceId: spcId,
+            kind: i % 2 === 0 ? "article" : "outline",
+            visibility: "user",
+            title: `camelCaseWasmDoc_${i} Canonical`,
+            slug: `camel-case-wasm-doc-${i}`,
+            excerpt: `Clean excerpt #${i}`,
+            contentText: `Body text for batchMarker_${i}`,
+            tags: ["perf/batch", `bucket_${i % 5}`],
+            properties: { priority_rank: i + 1 },
+            updatedAt: "2026-12-10T01:00:00.000Z",
+          },
+        });
+      }
+
+      sentMessages.length = 0;
+      const batchRes = await replica.applyEntriesMonotonic(batch100, undefined, {
+        lastSeq: 200,
+        bootstrapComplete: true,
+        bootstrapPhase: "ready",
+      });
+      expect(sentMessages.length).toBeLessThanOrEqual(4);
+      expect(sentMessages.map((m) => m.kind)).toEqual(["tx_begin", "batch", "batch", "tx_commit"]);
+      expect(batchRes.appliedCount).toBe(100);
+      expect(batchRes.appliedEntities.length).toBe(100);
+      expect(batchRes.deletedEntities).toEqual([]);
+
+      // Verify WASM FTS rowid map & single-SQL searchEnriched canonical projection
+      const rowidCount = await executor.get<{ readonly cnt: number }>(
+        "SELECT COUNT(*) AS cnt FROM local_replica_fts_rowid_map",
+      );
+      expect(rowidCount?.cnt).toBe(100);
+
+      const enriched = await search.searchEnriched("batchMarker_042", { spaceIds: [spcId] });
+      expect(enriched.length).toBe(0); // contentText uses batchMarker_42
+      const enrichedHit = await search.searchEnriched("batchMarker_42", {
+        spaceIds: [spcId],
+        tag: "#perf",
+      });
+      expect(enrichedHit.length).toBe(1);
+      expect(enrichedHit[0]).toMatchObject({
+        id: asDocumentId("doc_wasm_042"),
+        spaceId: spcId,
+        title: "camelCaseWasmDoc_42 Canonical",
+        slug: "camel-case-wasm-doc-42",
+        kind: "article",
+        excerpt: "Clean excerpt #42",
+        tags: ["perf/batch", "bucket_2"],
+      });
+
+      // Updating doc_wasm_042 purges old tokens and preserves rowid map count via last_insert_rowid()
+      await search.upsertDocuments([
+        {
+          id: asDocumentId("doc_wasm_042"),
+          spaceId: spcId,
+          title: "camelCaseWasmDoc_42 Updated",
+          contentText: "replacedTokenAlpha",
+          tags: ["perf/batch"],
+          updatedAt: "2026-12-10T02:00:00.000Z",
+        },
+      ]);
+      expect(await search.searchEnriched("batchMarker_42")).toEqual([]);
+      expect((await search.search("replacedTokenAlpha")).map((h) => h.id)).toEqual([
+        asDocumentId("doc_wasm_042"),
+      ]);
+      const rowidCountAfter = await executor.get<{ readonly cnt: number }>(
+        "SELECT COUNT(*) AS cnt FROM local_replica_fts_rowid_map",
+      );
+      expect(rowidCountAfter?.cnt).toBe(100);
+    } finally {
+      await executor.close().catch(() => undefined);
+      executor.dispose();
+      detach();
+    }
+  });
+
+  test("wa-sqlite-worker batch falls back cleanly when backend lacks .batch (top-level & txId)", async () => {
+    const { clientPort, workerPort } = createInMemoryWorkerPortPair();
+    const rawDb = new Database(":memory:");
+    const baseExec = createBunFileExecutor(rawDb);
+    const noBatchExecutor: SqliteExecutor = {
+      exec: (sql) => baseExec.exec(sql),
+      run: (sql, params) => baseExec.run(sql, params),
+      get: (sql, params) => baseExec.get(sql, params),
+      all: (sql, params) => baseExec.all(sql, params),
+      async transaction<T>(fn: (tx: SqliteExecutor) => Promise<T> | T): Promise<T> {
+        await baseExec.exec("BEGIN IMMEDIATE");
+        try {
+          const result = await fn(noBatchExecutor);
+          await baseExec.exec("COMMIT");
+          return result;
+        } catch (err) {
+          await baseExec.exec("ROLLBACK");
+          throw err;
+        }
+      },
+    };
+    const detach = attachWaSqliteWorkerHost(workerPort, {
+      probeOpfsSync: async () => Promise.resolve({ ok: true, reason: "ok" }),
+      openSyncOpfsBackend: (opts) =>
+        Promise.resolve({
+          executor: noBatchExecutor,
+          info: {
+            namespace: opts.namespace,
+            sessionGeneration: opts.sessionGeneration ?? 1,
+            vfsKind: "opfs",
+            wasmKind: "sync",
+            journalMode: "DELETE",
+            pragmas: {
+              journalMode: "DELETE",
+              cacheSize: -8000,
+              tempStore: 2,
+              foreignKeys: 1,
+              synchronous: 1,
+              autoVacuum: 2,
+            },
+            fallbackReason: null,
+            sqliteVersion: "3.53.0",
+            sqliteFilename: "nobatch.sqlite",
+          },
+          inspectDiagnostics: () => Promise.reject(new Error("unused")),
+          incrementalVacuum: () => Promise.resolve(),
+          integrityCheck: () => Promise.resolve({ ok: true, messages: ["ok"] }),
+          close: () => {
+            rawDb.close();
+            return Promise.resolve();
+          },
+        }),
+    });
+
+    const executor = new BrowserSqliteExecutor({
+      port: clientPort,
+      openOptions: { namespace: "ns_worker_fallback_batch", sessionGeneration: 1 },
+    });
+    try {
+      await executor.open();
+      await executor.batch([
+        { kind: "exec", sql: "CREATE TABLE fb (id TEXT PRIMARY KEY)" },
+        { kind: "run", sql: "INSERT INTO fb (id) VALUES (?)", params: ["r1"] },
+      ]);
+      await expectRejectedError(
+        executor.batch([
+          { kind: "run", sql: "INSERT INTO fb (id) VALUES (?)", params: ["r2"] },
+          { kind: "run", sql: "INSERT INTO fb (id) VALUES (?)", params: ["r1"] },
+        ]),
+      );
+      expect(await executor.all<{ readonly id: string }>("SELECT id FROM fb")).toEqual([{ id: "r1" }]);
+
+      await executor.transaction(async (tx) => {
+        const res = await tx.batch?.([
+          { kind: "run", sql: "INSERT INTO fb (id) VALUES (?)", params: ["r3"] },
+          { kind: "get", sql: "SELECT id FROM fb WHERE id = ?", params: ["r3"] },
+        ]);
+        expect(res?.[1]?.row).toEqual({ id: "r3" });
+      });
+      expect(await executor.all<{ readonly id: string }>("SELECT id FROM fb ORDER BY id")).toEqual([
+        { id: "r1" },
+        { id: "r3" },
+      ]);
+
+      // Helper boundary coverage for wa-sqlite-backend
+      const explicitLocate = (f: string) => `/custom/${f}`;
+      expect(resolveWasmLocateFile(explicitLocate, "/ignored.wasm")).toBe(explicitLocate);
+      const urlResolver = resolveWasmLocateFile(undefined, "/assets/wa-sqlite.wasm");
+      expect(urlResolver?.("wa-sqlite.wasm")).toBe("/assets/wa-sqlite.wasm");
+      expect(urlResolver?.("other.js")).toBe("other.js");
+      expect(resolveWasmLocateFile(undefined, undefined)).toBeUndefined();
+
+      const lockErrString = describeUnsupportedOpfsOwnershipError("ns_x", "plain fail");
+      expect(lockErrString.name).toBe("OpfsNamespaceLockedError");
+      expect(lockErrString.message).toContain("Error: plain fail");
+      const lockErrTyped = describeUnsupportedOpfsOwnershipError(
+        "ns_y",
+        Object.assign(new Error("locked"), { name: "NoModificationAllowedError" }),
+      );
+      expect(lockErrTyped.message).toContain("NoModificationAllowedError");
+    } finally {
+      await executor.close().catch(() => undefined);
       executor.dispose();
       detach();
     }

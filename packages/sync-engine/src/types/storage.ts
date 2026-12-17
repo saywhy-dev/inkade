@@ -2,6 +2,7 @@ import type {
   AttachmentId,
   DocumentId,
   EntityCommentId,
+  EntityRef,
   ObjectQueryAST,
   ObjectQueryScopeFilter,
   OpenEntityType,
@@ -228,6 +229,13 @@ export interface EntityDeleteRef {
 
 export type ReplicaDeleteRef = EntityDeleteRef;
 
+export interface ApplyEntriesMonotonicResult {
+  readonly appliedCount: number;
+  readonly skippedStaleCount: number;
+  readonly appliedEntities: readonly EntityRef[];
+  readonly deletedEntities: readonly EntityRef[];
+}
+
 export type ReplicaQueryEntity<T = unknown> = StoredSyncEntity<T>;
 
 export interface ObjectQueryResult<T = ReplicaQueryEntity> {
@@ -272,7 +280,8 @@ export interface LocalReplicaStore {
     entries: readonly StoredSyncEntity[],
     deletes?: readonly EntityDeleteRef[],
     metaUpdate?: Partial<ReplicaSyncMeta>,
-  ): Promise<{ readonly appliedCount: number; readonly skippedStaleCount: number }>;
+  ): Promise<ApplyEntriesMonotonicResult>;
+  hasAnyEntities?(entityTypes?: readonly OpenEntityType[]): Promise<boolean>;
   deleteByRoot(entityType: OpenEntityType, entityId: string): Promise<number>;
   deleteEntity(entityType: OpenEntityType, entityId: string): Promise<void>;
   computeLocalBucketChecksums(

@@ -1,5 +1,13 @@
-import { createSqliteAbortError } from "../sqlite/tx.ts";
-import type { SqliteExecutor } from "../types/index.ts";
+import {
+  createSqliteAbortError,
+  executeSqliteBatchStatementsSequentially,
+  runInSqliteTransaction,
+} from "../sqlite/tx.ts";
+import type {
+  SqliteBatchResult,
+  SqliteBatchStatement,
+  SqliteExecutor,
+} from "../types/index.ts";
 import {
   destroyBrowserNamespaceStorage,
   formatSqliteWorkerErrorText,
@@ -78,6 +86,24 @@ function createHostRequestDispatcher(
       throw new Error("Worker SQLite database is not open");
     }
     return state.backend;
+  }
+
+  async function executeTopLevelBatch(
+    executor: SqliteExecutor,
+    statements: readonly SqliteBatchStatement[],
+  ): Promise<readonly SqliteBatchResult[]> {
+    if (statements.length === 0) return [];
+    if (state.activeTx) {
+      throw new Error(
+        `Top-level batch cannot run while worker transaction "${state.activeTx.txId}" is active`,
+      );
+    }
+    if (typeof executor.batch === "function") {
+      return executor.batch(statements);
+    }
+    return runInSqliteTransaction(executor, (tx) =>
+      executeSqliteBatchStatementsSequentially(tx, statements),
+    );
   }
 
   async function executeStatement<T>(
@@ -268,6 +294,15 @@ function createHostRequestDispatcher(
         return (await executeStatement(msg.txId, (exec) => exec.get(msg.sql, msg.params))) ?? null;
       case "all":
         return executeStatement(msg.txId, (exec) => exec.all(msg.sql, msg.params));
+      case "batch":
+        if (msg.txId !== undefined) {
+          return executeStatement(msg.txId, (txExec) =>
+            typeof txExec.batch === "function"
+              ? txExec.batch(msg.statements)
+              : executeSqliteBatchStatementsSequentially(txExec, msg.statements),
+          );
+        }
+        return executeTopLevelBatch(requireBackend().executor, msg.statements);
       case "tx_begin":
         return handleTxBegin();
       case "tx_commit": {

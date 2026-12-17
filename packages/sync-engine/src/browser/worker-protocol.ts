@@ -1,5 +1,6 @@
 import { isSqlitePlainRecord, parseJsonUnknown } from "../sqlite/tx.ts";
 import type {
+  SqliteBatchStatement,
   SqliteIntegrityCheckResult,
   SqliteJournalMode,
   SqlitePragmaSnapshot,
@@ -141,6 +142,12 @@ export type WorkerRequestMessage =
       readonly kind: "all";
       readonly sql: string;
       readonly params?: readonly unknown[] | undefined;
+      readonly txId?: string | undefined;
+    }
+  | {
+      readonly id: number;
+      readonly kind: "batch";
+      readonly statements: readonly SqliteBatchStatement[];
       readonly txId?: string | undefined;
     }
   | { readonly id: number; readonly kind: "tx_begin" }
