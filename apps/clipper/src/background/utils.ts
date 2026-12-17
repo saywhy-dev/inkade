@@ -53,8 +53,8 @@ export function broadcastClipperStateChanged(payload: {
         ...payload,
       }),
     ).catch(() => { /* content script may not be injected on this tab */ });
-  } catch {
-    // ignore when no UI surface is listening
+  } catch (err) {
+    console.debug("[Inkade Clipper] clipper state broadcast skipped (no listener):", payload.reason, err);
   }
 }
 
@@ -78,8 +78,8 @@ export async function updateTabClipBadge(
     const text = lookup.comments.length > 0 ? String(lookup.comments.length) : "✓";
     await ext.action.setBadgeBackgroundColor({ color: SEMANTIC_BADGE_SUCCESS, tabId });
     await ext.action.setBadgeText({ text, tabId });
-  } catch {
-    // ignore badge errors
+  } catch (err) {
+    console.warn("[Inkade Clipper] failed to update tab clip badge:", tabId, err);
   }
 }
 
@@ -96,8 +96,8 @@ export async function tryFlushOfflineQueue(): Promise<void> {
   try {
     const client = createClipperSdkClient(settings);
     await flushOfflineQueue(client);
-  } catch {
-    // keep offline items until next trigger
+  } catch (err) {
+    console.warn("[Inkade Clipper] offline queue flush failed; items retained for retry:", err);
   }
 }
 
@@ -129,8 +129,8 @@ export async function setTransientBadge(
         void ext.action?.setBadgeText({ text: "", ...(tabId !== undefined ? { tabId } : {}) });
       }
     }, 3000);
-  } catch {
-    // ignore badge errors
+  } catch (err) {
+    console.warn("[Inkade Clipper] failed to set transient tab badge:", tabId, err);
   }
 }
 

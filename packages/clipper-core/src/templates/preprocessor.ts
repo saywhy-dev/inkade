@@ -16,9 +16,9 @@ const DYNAMIC_PREFIX_RE = /^(?:selectorHtml|selector|meta|schema):/;
 const INLINE_DYNAMIC_TOKEN_RE = /\b(selectorHtml|selector|meta|schema):([^\s|"'=!<>&]+)/g;
 
 function findQuoteEnd(input: string, quoteStart: number): number {
-  const quote = input[quoteStart]!;
+  const quote = input.charAt(quoteStart);
   for (let i = quoteStart + 1; i < input.length; i++) {
-    const ch = input[i]!;
+    const ch = input.charAt(i);
     if (ch === "\\" && i + 1 < input.length) {
       i++;
       continue;
@@ -33,7 +33,7 @@ export function splitTopLevelPipes(expr: string): string[] {
   const parts: string[] = [];
   let curr = "";
   for (let i = 0; i < expr.length; i++) {
-    const ch = expr[i]!;
+    const ch = expr.charAt(i);
     if (ch === '"' || ch === "'") {
       const end = findQuoteEnd(expr, i);
       curr += expr.slice(i, end + 1);
@@ -55,7 +55,7 @@ function replaceInlineDynamicTokens(expr: string, registerDynamic: (raw: string)
   let out = "";
   let cursor = 0;
   for (let i = 0; i < expr.length; i++) {
-    const ch = expr[i]!;
+    const ch = expr.charAt(i);
     if (ch === '"' || ch === "'") {
       out += expr.slice(cursor, i).replace(INLINE_DYNAMIC_TOKEN_RE, (full) => registerDynamic(full));
       const end = findQuoteEnd(expr, i);
@@ -152,11 +152,12 @@ function normalizeTagInner(
   if (trimmed.startsWith("for ")) {
     const forMatch = /^([a-zA-Z_][a-zA-Z0-9_]*)\s+in\s+(.+)$/.exec(trimmed.slice(4).trim());
     if (forMatch) {
-      const listExpr = forMatch[2]!.trim();
+      const listExpr = (forMatch[2] ?? "").trim();
+      const loopVar = forMatch[1] ?? "";
       const normalizedList = DYNAMIC_PREFIX_RE.test(listExpr)
         ? registerDynamic(listExpr)
         : replaceInlineDynamicTokens(listExpr, registerDynamic);
-      return `{% for ${forMatch[1]!} in ${normalizedList} %}`;
+      return `{% for ${loopVar} in ${normalizedList} %}`;
     }
   }
   return `{% ${trimmed} %}`;
@@ -164,7 +165,7 @@ function normalizeTagInner(
 
 function findMatchingDelimiter(template: string, startIdx: number, closeSeq: "}}" | "%}"): number {
   for (let i = startIdx; i < template.length - 1; i++) {
-    const ch = template[i]!;
+    const ch = template.charAt(i);
     if (ch === '"' || ch === "'") {
       i = findQuoteEnd(template, i);
       continue;
@@ -253,7 +254,7 @@ export function prepareLiquidTemplate(
         continue;
       }
     }
-    out += template[i]!;
+    out += template.charAt(i);
     i++;
   }
   return { source: out, dynamicScope };

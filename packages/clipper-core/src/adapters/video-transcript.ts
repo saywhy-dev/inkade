@@ -1,4 +1,4 @@
-import { resolveAbsoluteHttpUrl } from "../dom-utils.ts";
+import { resolveAbsoluteHttpUrl, type SiteAdapterExecutionContext } from "../dom-utils.ts";
 import type { SiteAdapter } from "./types.ts";
 import { hostMatches, readMetaContent } from "./types.ts";
 
@@ -123,6 +123,139 @@ function parseBilibiliSubtitleBody(payload: unknown): TranscriptSegment[] {
   return segments;
 }
 
+interface VideoTranscriptMetadata {
+  readonly title: string;
+  readonly author: string;
+  readonly description: string;
+  readonly coverUrl: string | null;
+  readonly segments: TranscriptSegment[];
+}
+
+function parseInlineTranscriptSegments(doc: Document): TranscriptSegment[] {
+  // Optional inline pre-loaded transcript script tag for deterministic extraction / testing
+  const inlineTranscriptEl = doc.querySelector('script[type="application/json"][data-inkade-transcript]');
+  if (!inlineTranscriptEl?.textContent) return [];
+  try {
+    const raw = JSON.parse(inlineTranscriptEl.textContent) as unknown;
+    if (!Array.isArray(raw)) return [];
+    return (raw as unknown[]).filter(
+      (s): s is TranscriptSegment =>
+        typeof s === "object" &&
+        s !== null &&
+        "startSeconds" in s &&
+        typeof s.startSeconds === "number" &&
+        "text" in s &&
+        typeof s.text === "string",
+    );
+  } catch {
+    // ignore invalid inline transcript
+    return [];
+  }
+}
+
+async function extractBilibiliMetadata(
+  doc: Document,
+  pageUrl: string,
+  ctx: SiteAdapterExecutionContext,
+  initialSegments: TranscriptSegment[],
+): Promise<VideoTranscriptMetadata> {
+  let segments = initialSegments;
+  const title =
+    doc.querySelector("h1.video-title, h1")?.textContent?.trim() ||
+    readMetaContent(doc, ['meta[property="og:title"]', 'meta[name="title"]']);
+  const author =
+    doc.querySelector(".up-name, a.username")?.textContent?.trim() ||
+    readMetaContent(doc, ['meta[name="author"]']);
+  const description =
+    doc.querySelector(".basic-desc-info, .desc-info-text")?.textContent?.trim() ||
+    readMetaContent(doc, ['meta[name="description"]', 'meta[property="og:description"]']);
+  const coverUrl = resolveAbsoluteHttpUrl(
+    readMetaContent(doc, ['meta[property="og:image"]']),
+    pageUrl,
+  );
+
+  if (segments.length === 0 && ctx.fetchFn) {
+    const initialState = extractInlineJsonObject(doc, "__INITIAL_STATE__");
+    const videoData = (initialState?.videoData ?? {}) as {
+      bvid?: string;
+      cid?: number;
+      subtitle?: { list?: Array<{ subtitle_url?: string }> };
+    };
+    const subUrl = videoData.subtitle?.list?.[0]?.subtitle_url;
+    const resolvedSubUrl = subUrl
+      ? subUrl.startsWith("//")
+        ? `https:${subUrl}`
+        : subUrl
+      : null;
+    if (resolvedSubUrl) {
+      try {
+        const res = await ctx.fetchFn(resolvedSubUrl);
+        if (res.ok) {
+          segments = parseBilibiliSubtitleBody(await res.json());
+        }
+      } catch {
+        // keep without transcript
+      }
+    }
+  }
+  return { title, author, description, coverUrl, segments };
+}
+
+async function extractYoutubeMetadata(
+  doc: Document,
+  pageUrl: string,
+  ctx: SiteAdapterExecutionContext,
+  initialSegments: TranscriptSegment[],
+): Promise<VideoTranscriptMetadata> {
+  let segments = initialSegments;
+  const playerResponse = extractInlineJsonObject(doc, "ytInitialPlayerResponse");
+  const videoDetails = (playerResponse?.videoDetails ?? {}) as {
+    title?: string;
+    author?: string;
+    shortDescription?: string;
+  };
+  const title =
+    videoDetails.title?.trim() ||
+    doc.querySelector("h1.ytd-watch-metadata, h1")?.textContent?.trim() ||
+    readMetaContent(doc, ['meta[property="og:title"]', 'meta[name="title"]']);
+  const author =
+    videoDetails.author?.trim() ||
+    doc.querySelector("#channel-name a, ytd-channel-name a")?.textContent?.trim() ||
+    "";
+  const description =
+    videoDetails.shortDescription?.trim() ||
+    readMetaContent(doc, ['meta[name="description"]', 'meta[property="og:description"]']);
+  const coverUrl = resolveAbsoluteHttpUrl(
+    readMetaContent(doc, ['meta[property="og:image"]']),
+    pageUrl,
+  );
+
+  if (segments.length === 0 && ctx.fetchFn) {
+    const captions = (playerResponse?.captions as {
+      playerCaptionsTracklistRenderer?: {
+        captionTracks?: Array<{ baseUrl?: string; languageCode?: string }>;
+      };
+    })?.playerCaptionsTracklistRenderer?.captionTracks;
+    const track =
+      captions?.find((c) => c.languageCode?.startsWith("zh")) ??
+      captions?.find((c) => c.languageCode?.startsWith("en")) ??
+      captions?.[0];
+    if (track?.baseUrl) {
+      try {
+        const urlObj = new URL(track.baseUrl);
+        urlObj.searchParams.set("fmt", "json3");
+        const res = await ctx.fetchFn(urlObj.toString());
+        if (res.ok) {
+          segments = parseYoutubeJson3Events(await res.json());
+        }
+      } catch {
+        // ignore subtitle fetch error
+      }
+    }
+  }
+  return { title, author, description, coverUrl, segments };
+}
+
 export const videoTranscriptAdapter: SiteAdapter = {
   id: "video-transcript",
   name: "Video & Transcript (YouTube / Bilibili)",
@@ -139,120 +272,11 @@ export const videoTranscriptAdapter: SiteAdapter = {
   async extract(doc, pageUrl, ctx) {
     const parsedUrl = new URL(pageUrl);
     const isBilibili = hostMatches(parsedUrl.hostname, ["bilibili.com"]);
-
-    let title = "";
-    let author = "";
-    let description = "";
-    let coverUrl: string | null = null;
-    let segments: TranscriptSegment[] = [];
-
-    // Optional inline pre-loaded transcript script tag for deterministic extraction / testing
-    const inlineTranscriptEl = doc.querySelector('script[type="application/json"][data-inkade-transcript]');
-    if (inlineTranscriptEl?.textContent) {
-      try {
-        const raw = JSON.parse(inlineTranscriptEl.textContent) as unknown;
-        if (Array.isArray(raw)) {
-          segments = (raw as unknown[]).filter(
-            (s): s is TranscriptSegment =>
-              typeof s === "object" &&
-              s !== null &&
-              "startSeconds" in s &&
-              typeof s.startSeconds === "number" &&
-              "text" in s &&
-              typeof s.text === "string",
-          );
-        }
-      } catch {
-        // ignore invalid inline transcript
-      }
-    }
-
-    if (isBilibili) {
-      title =
-        doc.querySelector("h1.video-title, h1")?.textContent?.trim() ||
-        readMetaContent(doc, ['meta[property="og:title"]', 'meta[name="title"]']);
-      author =
-        doc.querySelector(".up-name, a.username")?.textContent?.trim() ||
-        readMetaContent(doc, ['meta[name="author"]']);
-      description =
-        doc.querySelector(".basic-desc-info, .desc-info-text")?.textContent?.trim() ||
-        readMetaContent(doc, ['meta[name="description"]', 'meta[property="og:description"]']);
-      coverUrl = resolveAbsoluteHttpUrl(
-        readMetaContent(doc, ['meta[property="og:image"]']),
-        pageUrl,
-      );
-
-      if (segments.length === 0 && ctx.fetchFn) {
-        const initialState = extractInlineJsonObject(doc, "__INITIAL_STATE__");
-        const videoData = (initialState?.videoData ?? {}) as {
-          bvid?: string;
-          cid?: number;
-          subtitle?: { list?: Array<{ subtitle_url?: string }> };
-        };
-        const subUrl = videoData.subtitle?.list?.[0]?.subtitle_url;
-        const resolvedSubUrl = subUrl
-          ? subUrl.startsWith("//")
-            ? `https:${subUrl}`
-            : subUrl
-          : null;
-        if (resolvedSubUrl) {
-          try {
-            const res = await ctx.fetchFn(resolvedSubUrl);
-            if (res.ok) {
-              segments = parseBilibiliSubtitleBody(await res.json());
-            }
-          } catch {
-            // keep without transcript
-          }
-        }
-      }
-    } else {
-      const playerResponse = extractInlineJsonObject(doc, "ytInitialPlayerResponse");
-      const videoDetails = (playerResponse?.videoDetails ?? {}) as {
-        title?: string;
-        author?: string;
-        shortDescription?: string;
-      };
-      title =
-        videoDetails.title?.trim() ||
-        doc.querySelector("h1.ytd-watch-metadata, h1")?.textContent?.trim() ||
-        readMetaContent(doc, ['meta[property="og:title"]', 'meta[name="title"]']);
-      author =
-        videoDetails.author?.trim() ||
-        doc.querySelector("#channel-name a, ytd-channel-name a")?.textContent?.trim() ||
-        "";
-      description =
-        videoDetails.shortDescription?.trim() ||
-        readMetaContent(doc, ['meta[name="description"]', 'meta[property="og:description"]']);
-      coverUrl = resolveAbsoluteHttpUrl(
-        readMetaContent(doc, ['meta[property="og:image"]']),
-        pageUrl,
-      );
-
-      if (segments.length === 0 && ctx.fetchFn) {
-        const captions = (playerResponse?.captions as {
-          playerCaptionsTracklistRenderer?: {
-            captionTracks?: Array<{ baseUrl?: string; languageCode?: string }>;
-          };
-        })?.playerCaptionsTracklistRenderer?.captionTracks;
-        const track =
-          captions?.find((c) => c.languageCode?.startsWith("zh")) ??
-          captions?.find((c) => c.languageCode?.startsWith("en")) ??
-          captions?.[0];
-        if (track?.baseUrl) {
-          try {
-            const urlObj = new URL(track.baseUrl);
-            urlObj.searchParams.set("fmt", "json3");
-            const res = await ctx.fetchFn(urlObj.toString());
-            if (res.ok) {
-              segments = parseYoutubeJson3Events(await res.json());
-            }
-          } catch {
-            // ignore subtitle fetch error
-          }
-        }
-      }
-    }
+    const initialSegments = parseInlineTranscriptSegments(doc);
+    const metadata = isBilibili
+      ? await extractBilibiliMetadata(doc, pageUrl, ctx, initialSegments)
+      : await extractYoutubeMetadata(doc, pageUrl, ctx, initialSegments);
+    const { title, author, description, coverUrl, segments } = metadata;
 
     if (!title && !description && segments.length === 0) return null;
 

@@ -192,32 +192,38 @@ export function getMermaidThemeConfig(theme: "light" | "dark"): MermaidConfig {
   return theme === "dark" ? DARK_MERMAID_CONFIG : LIGHT_MERMAID_CONFIG;
 }
 
+function parseSvgViewBoxParts(svgEl: Element): number[] {
+  return (svgEl.getAttribute("viewBox") ?? "").trim().split(/[\s,]+/).map(Number);
+}
+
+function readPositiveIntrinsicSize(
+  parts: readonly number[],
+): { readonly width: number; readonly height: number } | null {
+  if (parts.length !== 4) return null;
+  const width = parts[2];
+  const height = parts[3];
+  if (width === undefined || height === undefined) return null;
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return null;
+  }
+  return { width: Math.ceil(width), height: Math.ceil(height) };
+}
+
 function normalizeMermaidSvgIntrinsicSize(svgMarkup: string): string {
   if (!svgMarkup || typeof DOMParser === "undefined") return svgMarkup;
   try {
     const parsed = new DOMParser().parseFromString(svgMarkup, "image/svg+xml");
     const svgEl = parsed.documentElement;
     if (!svgEl || svgEl.tagName.toLowerCase() !== "svg") return svgMarkup;
-    const viewBoxParts = (svgEl.getAttribute("viewBox") ?? "")
-      .trim()
-      .split(/[\s,]+/)
-      .map(Number);
-    if (
-      viewBoxParts.length === 4 &&
-      Number.isFinite(viewBoxParts[2]) &&
-      Number.isFinite(viewBoxParts[3]) &&
-      viewBoxParts[2]! > 0 &&
-      viewBoxParts[3]! > 0
-    ) {
-      const vbW = Math.ceil(viewBoxParts[2]!);
-      const vbH = Math.ceil(viewBoxParts[3]!);
-      svgEl.setAttribute("width", String(vbW));
-      svgEl.setAttribute("height", String(vbH));
-      svgEl.setAttribute("style", `max-width: min(100%, ${vbW}px); height: auto;`);
+    const size = readPositiveIntrinsicSize(parseSvgViewBoxParts(svgEl));
+    if (size) {
+      svgEl.setAttribute("width", String(size.width));
+      svgEl.setAttribute("height", String(size.height));
+      svgEl.setAttribute("style", `max-width: min(100%, ${size.width}px); height: auto;`);
       return svgEl.outerHTML;
     }
-  } catch {
-    // Fall back to sanitized raw SVG if DOMParser is unavailable or rejects markup.
+  } catch (err) {
+    console.warn("[mermaid-theme] failed to normalize SVG intrinsic size", err);
   }
   return svgMarkup;
 }
@@ -227,31 +233,35 @@ const MERMAID_VISUAL_SELECTOR =
 const MERMAID_NON_VISUAL_ANCESTORS = "defs, marker, clipPath, mask, pattern, symbol";
 const MERMAID_AUTOFIT_PADDING = 12;
 
-/**
- * Self-heals Mermaid SVG `viewBox` and intrinsic dimensions directly from mounted
- * screen geometry (`getBoundingClientRect()` mapped through `getScreenCTM().inverse()`).
- * Guards against Chromium/Android WebView `svg.getBBox()` bugs that ignore ancestor
- * `<g transform="...">` during off-DOM/initial render and shift or clip nodes.
- */
-export function fitMountedMermaidSvgViewBox(container: HTMLElement | null): void {
-  if (!container || typeof DOMPoint === "undefined" || typeof getComputedStyle === "undefined") {
-    return;
-  }
-  const svg = container.querySelector("svg");
-  if (!svg || typeof svg.getScreenCTM !== "function") return;
-  const svgRect = svg.getBoundingClientRect();
-  if (svgRect.width <= 0 || svgRect.height <= 0) return;
+interface MermaidVisualBounds {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
 
-  const ctm = svg.getScreenCTM();
-  if (!ctm) return;
-  let inv: DOMMatrix;
-  try {
-    inv = ctm.inverse();
-  } catch {
-    // intentional-fallback: best-effort lookup failed; undefined is a valid fallback
-    return;
-  }
+interface SvgViewBox {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
 
+function readSvgViewBox(svg: SVGSVGElement): SvgViewBox | null {
+  const parts = parseSvgViewBoxParts(svg);
+  if (parts.length !== 4 || !parts.every((n) => Number.isFinite(n))) return null;
+  const [x, y, width, height] = parts;
+  if (x === undefined || y === undefined || width === undefined || height === undefined) {
+    return null;
+  }
+  if (width <= 0 || height <= 0) return null;
+  return { x, y, width, height };
+}
+
+function measureMermaidVisualBounds(
+  svg: SVGSVGElement,
+  inv: DOMMatrix,
+): MermaidVisualBounds | null {
   let minX = Number.POSITIVE_INFINITY;
   let minY = Number.POSITIVE_INFINITY;
   let maxX = Number.NEGATIVE_INFINITY;
@@ -283,40 +293,68 @@ export function fitMountedMermaidSvgViewBox(container: HTMLElement | null): void
     measuredCount += 1;
   }
 
-  if (measuredCount === 0 || maxX <= minX || maxY <= minY) return;
+  if (measuredCount === 0 || maxX <= minX || maxY <= minY) return null;
+  return { minX, minY, maxX, maxY };
+}
 
-  const vb = (svg.getAttribute("viewBox") ?? "")
-    .trim()
-    .split(/[\s,]+/)
-    .map(Number);
-  const hasValidVb =
-    vb.length === 4 &&
-    vb.every((n) => Number.isFinite(n)) &&
-    (vb[2] ?? 0) > 0 &&
-    (vb[3] ?? 0) > 0;
+function isSvgViewBoxWithinBounds(vb: SvgViewBox, bounds: MermaidVisualBounds): boolean {
+  const clipped =
+    bounds.minX < vb.x - 2 ||
+    bounds.minY < vb.y - 2 ||
+    bounds.maxX > vb.x + vb.width + 2 ||
+    bounds.maxY > vb.y + vb.height + 2;
+  const shifted =
+    bounds.minX - vb.x > 24 ||
+    bounds.minY - vb.y > 24 ||
+    vb.x + vb.width - bounds.maxX > 32 ||
+    vb.y + vb.height - bounds.maxY > 32;
+  return !clipped && !shifted;
+}
 
-  if (hasValidVb) {
-    const vx = vb[0]!;
-    const vy = vb[1]!;
-    const vw = vb[2]!;
-    const vh = vb[3]!;
-    const clipped =
-      minX < vx - 2 || minY < vy - 2 || maxX > vx + vw + 2 || maxY > vy + vh + 2;
-    const shifted =
-      minX - vx > 24 || minY - vy > 24 || vx + vw - maxX > 32 || vy + vh - maxY > 32;
-    if (!clipped && !shifted) return;
-  }
-
-  const nx = Number((minX - MERMAID_AUTOFIT_PADDING).toFixed(2));
-  const ny = Number((minY - MERMAID_AUTOFIT_PADDING).toFixed(2));
-  const nw = Math.ceil(maxX - minX + MERMAID_AUTOFIT_PADDING * 2);
-  const nh = Math.ceil(maxY - minY + MERMAID_AUTOFIT_PADDING * 2);
+function applyAutoFitSvgViewBox(svg: SVGSVGElement, bounds: MermaidVisualBounds): void {
+  const nx = Number((bounds.minX - MERMAID_AUTOFIT_PADDING).toFixed(2));
+  const ny = Number((bounds.minY - MERMAID_AUTOFIT_PADDING).toFixed(2));
+  const nw = Math.ceil(bounds.maxX - bounds.minX + MERMAID_AUTOFIT_PADDING * 2);
+  const nh = Math.ceil(bounds.maxY - bounds.minY + MERMAID_AUTOFIT_PADDING * 2);
   if (nw <= 0 || nh <= 0) return;
 
   svg.setAttribute("viewBox", `${nx} ${ny} ${nw} ${nh}`);
   svg.setAttribute("width", String(nw));
   svg.setAttribute("height", String(nh));
   svg.setAttribute("style", `max-width: min(100%, ${nw}px); height: auto;`);
+}
+
+/**
+ * Self-heals Mermaid SVG `viewBox` and intrinsic dimensions directly from mounted
+ * screen geometry (`getBoundingClientRect()` mapped through `getScreenCTM().inverse()`).
+ * Guards against Chromium/Android WebView `svg.getBBox()` bugs that ignore ancestor
+ * `<g transform="...">` during off-DOM/initial render and shift or clip nodes.
+ */
+export function fitMountedMermaidSvgViewBox(container: HTMLElement | null): void {
+  if (!container || typeof DOMPoint === "undefined" || typeof getComputedStyle === "undefined") {
+    return;
+  }
+  const svg = container.querySelector("svg");
+  if (!svg || typeof svg.getScreenCTM !== "function") return;
+  const svgRect = svg.getBoundingClientRect();
+  if (svgRect.width <= 0 || svgRect.height <= 0) return;
+
+  const ctm = svg.getScreenCTM();
+  if (!ctm) return;
+  let inv: DOMMatrix;
+  try {
+    inv = ctm.inverse();
+  } catch {
+    // intentional-fallback: best-effort lookup failed; undefined is a valid fallback
+    return;
+  }
+
+  const bounds = measureMermaidVisualBounds(svg, inv);
+  if (!bounds) return;
+
+  const vb = readSvgViewBox(svg);
+  if (vb && isSvgViewBoxWithinBounds(vb, bounds)) return;
+  applyAutoFitSvgViewBox(svg, bounds);
 }
 
 /**

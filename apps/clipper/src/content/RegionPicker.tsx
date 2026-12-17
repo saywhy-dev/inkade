@@ -25,6 +25,19 @@ const EMPTY_NAV_CAPS: RegionNavCapabilities = {
   canNextSibling: false,
 };
 
+type RgbComponents = readonly [number, number, number, number | undefined];
+
+function parseRgbComponents(raw: string | undefined): RgbComponents | null {
+  if (!raw) return null;
+  const parts = raw.split(/[,\s/]+/).filter(Boolean).map(Number);
+  if (parts.length < 3 || parts.some((n) => Number.isNaN(n))) return null;
+  const r = parts[0];
+  const g = parts[1];
+  const b = parts[2];
+  if (r === undefined || g === undefined || b === undefined) return null;
+  return [r, g, b, parts[3]];
+}
+
 function isDarkHostBackground(): boolean {
   if (typeof document === "undefined" || typeof window === "undefined") return false;
   for (const el of [document.body, document.documentElement]) {
@@ -32,11 +45,12 @@ function isDarkHostBackground(): boolean {
     const bg = window.getComputedStyle(el).backgroundColor;
     const match = /rgba?\(([^)]+)\)/.exec(bg);
     if (!match) continue;
-    const parts = match[1]!.split(/[,\s/]+/).filter(Boolean).map(Number);
-    if (parts.length < 3 || parts.some((n) => Number.isNaN(n))) continue;
-    const alpha = parts.length >= 4 ? parts[3]! : 1;
+    const rgb = parseRgbComponents(match[1]);
+    if (!rgb) continue;
+    const [r, g, b, a] = rgb;
+    const alpha = a ?? 1;
     if (alpha <= 0.1) continue;
-    const luminance = 0.2126 * parts[0]! + 0.7152 * parts[1]! + 0.0722 * parts[2]!;
+    const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
     return luminance < 72;
   }
   return false;

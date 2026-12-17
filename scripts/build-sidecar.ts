@@ -86,8 +86,8 @@ function syncVerifiedBinary(sourcePath: string, destPath: string, isWindows: boo
   } catch (err) {
     try {
       rmSync(tmpDest, { force: true });
-    } catch {
-      /* ignore staging cleanup failure */
+    } catch (cleanupErr) {
+      console.warn("[build-sidecar] failed to clean temporary staging binary:", tmpDest, cleanupErr);
     }
     throw err;
   }
@@ -196,7 +196,8 @@ async function drainStreamToString(stream: ReadableStream<Uint8Array> | null): P
   if (!stream) return "";
   try {
     return await new Response(stream).text();
-  } catch {
+  } catch (err) {
+    console.warn("[build-sidecar] failed to drain sidecar output stream:", err);
     return "";
   }
 }
@@ -706,8 +707,8 @@ export async function runSidecarCompileSmoke(
       try {
         proc.kill("SIGKILL");
         await proc.exited;
-      } catch {
-        /* ignore cleanup kill errors */
+      } catch (killErr) {
+        console.warn("[build-sidecar --smoke] failed to terminate sidecar during cleanup:", killErr);
       }
     }
     rmSync(tempRoot, { recursive: true, force: true });

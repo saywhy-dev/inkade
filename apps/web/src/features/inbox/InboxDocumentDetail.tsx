@@ -105,15 +105,17 @@ function InboxDocumentBodySection({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const doc = props.item.doc;
-  if (inlineEditing && props.fullDoc && canEditInline) {
+  const fullDoc = props.fullDoc;
+  const saveQuickEdit = props.onSaveQuickEdit;
+  if (inlineEditing && fullDoc && canEditInline && saveQuickEdit) {
     return (
       <InboxInlineQuickEditPanel
         allDocs={props.allDocs}
-        fullDoc={props.fullDoc}
-        key={props.fullDoc.id}
+        fullDoc={fullDoc}
+        key={fullDoc.id}
         onCancel={closeInlineEditing}
         onSave={(patch) => {
-          void props.onSaveQuickEdit!(props.fullDoc!, patch)
+          void saveQuickEdit(fullDoc, patch)
             .then(closeInlineEditing)
             .catch(() => undefined);
         }}
@@ -122,7 +124,7 @@ function InboxDocumentBodySection({
       />
     );
   }
-  if (props.fullDoc) {
+  if (fullDoc) {
     return (
       <ArticleReader
         agentActions={
@@ -133,14 +135,14 @@ function InboxDocumentBodySection({
             : {
                 onAskAgent: (anchor) =>
                   props.onDispatchTarget({
-                    target: { entityType: "document", entityId: props.fullDoc!.id },
-                    spaceId: props.fullDoc!.spaceId,
-                    title: props.fullDoc!.title,
+                    target: { entityType: "document", entityId: fullDoc.id },
+                    spaceId: fullDoc.spaceId,
+                    title: fullDoc.title,
                     selectionAnchor: anchor,
                     excerpt: anchor.quote,
                     defaultTitle: t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }),
                   }),
-                onMarkAgentUpdateRead: () => props.onMarkRead(props.fullDoc!.id),
+                onMarkAgentUpdateRead: () => props.onMarkRead(fullDoc.id),
                 onViewDiff: () => (props.onOpenDocumentDiff ?? props.onOpenDocument)(doc.id),
               }
         }
@@ -148,7 +150,7 @@ function InboxDocumentBodySection({
           onIssueArtifactTicket: props.onIssueArtifactTicket,
           onSubmitArtifactComment: props.onSubmitArtifactComment,
         }}
-        document={isDigest ? { ...props.fullDoc, unreadAgentUpdate: false } : props.fullDoc}
+        document={isDigest ? { ...fullDoc, unreadAgentUpdate: false } : fullDoc}
         enableKeyboardNav={false}
         navigationActions={{
           onOpenSecuritySettings: props.onOpenSecuritySettings,

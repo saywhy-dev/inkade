@@ -84,16 +84,160 @@ async function fetchAndVerifyOversizeEntity(
   return oversizePayload.data;
 }
 
+interface PullHydrationCollectors {
+  readonly puts: StoredSyncEntity[];
+  readonly deletes: EntityDeleteRef[];
+  readonly searchUpserts: SyncSearchDocInput[];
+  readonly searchDeletes: DocumentId[];
+  readonly pulledDailyDocs: Array<{ readonly entityId: string; readonly dailyDate: string }>;
+}
+
+async function resolvePullPutPayload(
+  ctx: EngineRuntimeContext,
+  entry: Extract<SyncPullEntityRecord, { op: "put" }>,
+): Promise<{
+  readonly resolvedData: unknown;
+  readonly oversizeFlag: boolean | undefined;
+  readonly contentSha256: string | undefined;
+  readonly byteSize: number | undefined;
+}> {
+  let resolvedData: unknown;
+  let oversizeFlag: boolean | undefined;
+  let contentSha256: string | undefined;
+  let byteSize: number | undefined;
+
+  if (entry.oversize === true) {
+    resolvedData = await fetchAndVerifyOversizeEntity(ctx, entry);
+    oversizeFlag = true;
+    contentSha256 = entry.contentSha256;
+    byteSize = entry.byteSize;
+  } else {
+    resolvedData = entry.data;
+  }
+
+  const dataRec = isPlainRecord(resolvedData) ? resolvedData : null;
+  if (
+    entry.oversize === true &&
+    entry.entityType === "document" &&
+    dataRec &&
+    typeof dataRec.contentMarkdown === "string"
+  ) {
+    // `entry.contentSha256` hashes the serialized oversize JSON payload for download integrity;
+    // stored document `contentSha256` must hash `contentMarkdown` so `prose.patch` matches server push.
+    contentSha256 = sha256Hex(dataRec.contentMarkdown);
+  }
+  return { resolvedData, oversizeFlag, contentSha256, byteSize };
+}
+
+async function hydratePutPullEntry(
+  ctx: EngineRuntimeContext,
+  entry: Extract<SyncPullEntityRecord, { op: "put" }>,
+  nowIso: string,
+  collectors: PullHydrationCollectors,
+): Promise<void> {
+  const { resolvedData, oversizeFlag, contentSha256, byteSize } = await resolvePullPutPayload(
+    ctx,
+    entry,
+  );
+  const dataRec = isPlainRecord(resolvedData) ? resolvedData : null;
+  const version = dataRec && typeof dataRec.version === "number" ? dataRec.version : null;
+  const updatedAt = dataRec && typeof dataRec.updatedAt === "string" ? dataRec.updatedAt : nowIso;
+  const spaceId =
+    entry.spaceId ??
+    (dataRec && typeof dataRec.spaceId === "string" ? asSpaceId(dataRec.spaceId) : null);
+  const inferredScope = resolveScopeRootForRecord(
+    entry.entityType,
+    entry.entityId,
+    dataRec ?? {},
+  );
+  const scopeRootType = entry.scopeRootType ?? inferredScope.scopeRootType;
+  const scopeRootId = entry.scopeRootId ?? inferredScope.scopeRootId;
+
+  collectors.puts.push({
+    key: `${entry.entityType}:${entry.entityId}`,
+    entityType: entry.entityType,
+    entityId: entry.entityId,
+    spaceId,
+    scopeRootType,
+    scopeRootId,
+    syncSeq: entry.syncSeq,
+    version,
+    updatedAt,
+    data: resolvedData,
+    ...(oversizeFlag !== undefined ? { oversize: oversizeFlag } : {}),
+    ...(contentSha256 !== undefined ? { contentSha256 } : {}),
+    ...(byteSize !== undefined ? { byteSize } : {}),
+  });
+
+  if (entry.entityType === "document" && dataRec) {
+    if (typeof dataRec.dailyDate === "string" && dataRec.dailyDate.length > 0) {
+      collectors.pulledDailyDocs.push({ entityId: entry.entityId, dailyDate: dataRec.dailyDate });
+    }
+    const docInput = buildSearchDocInputFromRecord(dataRec);
+    if (docInput) {
+      collectors.searchUpserts.push(docInput);
+    }
+  }
+}
+
+async function reconcileDailyPlaceholders(
+  ctx: EngineRuntimeContext,
+  collectors: PullHydrationCollectors,
+  nowIso: string,
+): Promise<void> {
+  const { puts, deletes, searchDeletes, pulledDailyDocs } = collectors;
+  const existingDocs = await ctx.replicaStore.listEntities("document");
+  const canonicalByDate = new Map(pulledDailyDocs.map((d) => [d.dailyDate, d.entityId]));
+  const evictedPlaceholders = new Map<string, string>();
+  for (const d of existingDocs) {
+    if (d.syncSeq !== 0 || !isPlainRecord(d.data)) continue;
+    const dailyDate = d.data.dailyDate;
+    if (typeof dailyDate !== "string") continue;
+    const canonicalId = canonicalByDate.get(dailyDate);
+    if (!canonicalId || canonicalId === d.entityId) continue;
+    evictedPlaceholders.set(d.entityId, canonicalId);
+    deletes.push({ entityType: "document", entityId: d.entityId });
+    searchDeletes.push(asDocumentId(d.entityId));
+  }
+  if (evictedPlaceholders.size === 0) return;
+
+  const putKeys = new Set(puts.map((p) => p.key));
+  const existingNodes = await ctx.replicaStore.listEntities("outline_node");
+  for (const node of existingNodes) {
+    if (node.syncSeq !== 0 || putKeys.has(node.key)) continue;
+    const nodeData = isPlainRecord(node.data) ? node.data : null;
+    const placeholderRef =
+      (node.scopeRootId && evictedPlaceholders.has(node.scopeRootId) ? node.scopeRootId : null) ??
+      (nodeData &&
+      typeof nodeData.documentId === "string" &&
+      evictedPlaceholders.has(nodeData.documentId)
+        ? nodeData.documentId
+        : null);
+    if (!placeholderRef) continue;
+    const canonicalId = evictedPlaceholders.get(placeholderRef);
+    if (!canonicalId) continue;
+    puts.push({
+      ...node,
+      scopeRootType: "document",
+      scopeRootId: canonicalId,
+      updatedAt: node.updatedAt || nowIso,
+      data: nodeData ? { ...nodeData, documentId: canonicalId } : node.data,
+    });
+  }
+}
+
 export async function hydratePullEntries(
   ctx: EngineRuntimeContext,
   entries: readonly SyncPullEntityRecord[],
   options?: HydratePullEntriesOptions,
 ): Promise<EngineHydratedPullBatch> {
-  const puts: StoredSyncEntity[] = [];
-  const deletes: EntityDeleteRef[] = [];
-  const searchUpserts: SyncSearchDocInput[] = [];
-  const searchDeletes: DocumentId[] = [];
-  const pulledDailyDocs: Array<{ readonly entityId: string; readonly dailyDate: string }> = [];
+  const collectors: PullHydrationCollectors = {
+    puts: [],
+    deletes: [],
+    searchUpserts: [],
+    searchDeletes: [],
+    pulledDailyDocs: [],
+  };
   const nowIso = ctx.nowIso();
 
   for (const entry of entries) {
@@ -104,117 +248,22 @@ export async function hydratePullEntries(
       continue;
     }
     if (entry.op === "del") {
-      await collectDeletePullEntry(ctx, entry, deletes, searchDeletes);
+      await collectDeletePullEntry(ctx, entry, collectors.deletes, collectors.searchDeletes);
       continue;
     }
-
-    let resolvedData: unknown;
-    let oversizeFlag: boolean | undefined;
-    let contentSha256: string | undefined;
-    let byteSize: number | undefined;
-
-    if (entry.oversize === true) {
-      resolvedData = await fetchAndVerifyOversizeEntity(ctx, entry);
-      oversizeFlag = true;
-      contentSha256 = entry.contentSha256;
-      byteSize = entry.byteSize;
-    } else {
-      resolvedData = entry.data;
-    }
-
-    const dataRec = isPlainRecord(resolvedData) ? resolvedData : null;
-    if (
-      entry.oversize === true &&
-      entry.entityType === "document" &&
-      dataRec &&
-      typeof dataRec.contentMarkdown === "string"
-    ) {
-      // `entry.contentSha256` hashes the serialized oversize JSON payload for download integrity;
-      // stored document `contentSha256` must hash `contentMarkdown` so `prose.patch` matches server push.
-      contentSha256 = sha256Hex(dataRec.contentMarkdown);
-    }
-    const version = dataRec && typeof dataRec.version === "number" ? dataRec.version : null;
-    const updatedAt =
-      dataRec && typeof dataRec.updatedAt === "string" ? dataRec.updatedAt : nowIso;
-    const spaceId =
-      entry.spaceId ??
-      (dataRec && typeof dataRec.spaceId === "string" ? asSpaceId(dataRec.spaceId) : null);
-    const inferredScope = resolveScopeRootForRecord(
-      entry.entityType,
-      entry.entityId,
-      dataRec ?? {},
-    );
-    const scopeRootType = entry.scopeRootType ?? inferredScope.scopeRootType;
-    const scopeRootId = entry.scopeRootId ?? inferredScope.scopeRootId;
-
-    puts.push({
-      key: `${entry.entityType}:${entry.entityId}`,
-      entityType: entry.entityType,
-      entityId: entry.entityId,
-      spaceId,
-      scopeRootType,
-      scopeRootId,
-      syncSeq: entry.syncSeq,
-      version,
-      updatedAt,
-      data: resolvedData,
-      ...(oversizeFlag !== undefined ? { oversize: oversizeFlag } : {}),
-      ...(contentSha256 !== undefined ? { contentSha256 } : {}),
-      ...(byteSize !== undefined ? { byteSize } : {}),
-    });
-
-    if (entry.entityType === "document" && dataRec) {
-      if (typeof dataRec.dailyDate === "string" && dataRec.dailyDate.length > 0) {
-        pulledDailyDocs.push({ entityId: entry.entityId, dailyDate: dataRec.dailyDate });
-      }
-      const docInput = buildSearchDocInputFromRecord(dataRec);
-      if (docInput) {
-        searchUpserts.push(docInput);
-      }
-    }
+    await hydratePutPullEntry(ctx, entry, nowIso, collectors);
   }
 
-  if (pulledDailyDocs.length > 0) {
-    const existingDocs = await ctx.replicaStore.listEntities("document");
-    const canonicalByDate = new Map(pulledDailyDocs.map((d) => [d.dailyDate, d.entityId]));
-    const evictedPlaceholders = new Map<string, string>();
-    for (const d of existingDocs) {
-      if (d.syncSeq !== 0 || !isPlainRecord(d.data)) continue;
-      const dailyDate = d.data.dailyDate;
-      if (typeof dailyDate !== "string") continue;
-      const canonicalId = canonicalByDate.get(dailyDate);
-      if (!canonicalId || canonicalId === d.entityId) continue;
-      evictedPlaceholders.set(d.entityId, canonicalId);
-      deletes.push({ entityType: "document", entityId: d.entityId });
-      searchDeletes.push(asDocumentId(d.entityId));
-    }
-    if (evictedPlaceholders.size > 0) {
-      const putKeys = new Set(puts.map((p) => p.key));
-      const existingNodes = await ctx.replicaStore.listEntities("outline_node");
-      for (const node of existingNodes) {
-        if (node.syncSeq !== 0 || putKeys.has(node.key)) continue;
-        const nodeData = isPlainRecord(node.data) ? node.data : null;
-        const placeholderRef =
-          (node.scopeRootId && evictedPlaceholders.has(node.scopeRootId)
-            ? node.scopeRootId
-            : null) ??
-          (nodeData && typeof nodeData.documentId === "string" && evictedPlaceholders.has(nodeData.documentId)
-            ? nodeData.documentId
-            : null);
-        if (!placeholderRef) continue;
-        const canonicalId = evictedPlaceholders.get(placeholderRef)!;
-        puts.push({
-          ...node,
-          scopeRootType: "document",
-          scopeRootId: canonicalId,
-          updatedAt: node.updatedAt || nowIso,
-          data: nodeData ? { ...nodeData, documentId: canonicalId } : node.data,
-        });
-      }
-    }
+  if (collectors.pulledDailyDocs.length > 0) {
+    await reconcileDailyPlaceholders(ctx, collectors, nowIso);
   }
 
-  return { puts, deletes, searchUpserts, searchDeletes };
+  return {
+    puts: collectors.puts,
+    deletes: collectors.deletes,
+    searchUpserts: collectors.searchUpserts,
+    searchDeletes: collectors.searchDeletes,
+  };
 }
 
 export async function applyWithQuotaDegradation(

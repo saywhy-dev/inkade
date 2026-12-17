@@ -20,7 +20,7 @@
    - 外部抓取统一走 `apps/server/src/lib/ssrf-fetch.ts`（DNS Pinning + 云元数据 IP 拦截），`@inkade/db` 内严禁硬编码 `/api/v1/` 路由字面量（`inkade-arch/no-http-path-in-db`）。
 4. **文件、函数与圈复杂度阈值（Structural Zeroing · CI 强阻断）**：
    - 逻辑文件硬墙 `<= 1000` 行（声明式数据文件豁免），移动端路由壳（`apps/mobile/app/**`）额外约束 `<= 220` 行；函数 AST 圈复杂度棘轮阈值 `MAX_FUNCTION_CYCLOMATIC_COMPLEXITY = 35`。旧的 400L 文件墙 / 120L 函数墙 / 8 hooks 墙已退役，不再阻断。
-   - `bun run check:health:strict`（`scripts/check-code-health.ts --strict`）已纳入 `bun run check:static`（14 项并发门禁之一）**CI 强阻断**，动态扫描全部 16 个工作区（11 packages + 5 apps，含 `packages/editor-host`）：1000L 墙、220L 路由壳与五项只减不增棘轮（silentCatches、CJK 裸文案、类型断言逃逸、高复杂度函数、最大圈复杂度）同时生效。
+   - `bun run check:health:strict`（`scripts/check-code-health.ts --strict`）已纳入 `bun run check:static`（16 项并发门禁之一）**CI 强阻断**，动态扫描全部 16 个工作区（11 packages + 5 apps，含 `packages/editor-host`）：1000L 墙、220L 路由壳与五项只减不增棘轮（silentCatches、CJK 裸文案、类型断言逃逸、高复杂度函数、最大圈复杂度）同时生效。
    - `scripts/check-code-health.ts` 的 `SIZE_EXEMPT_FILES = new Set()` 保持空集；`DECLARATIVE_DATA_FILE_RE` 命中的纯声明式翻译词典与图标目录仅免于 1000 行逻辑上限，圈复杂度等棘轮仍然生效。
 5. **配置驱动 UI（Two-Layer Config UI）**：
    - 同质化表单行、设置项（如 `apps/web/src/pages/settings/descriptors.ts` 的 `PreferenceSettingDescriptor`）与命令菜单条目（`workspace-commands.ts`、`VIEW_DISPLAY_WIDTH_CONTROL`）通过声明式配置描述驱动渲染与搜索。
@@ -55,7 +55,7 @@
 
 ---
 
-## 2. 机器防回潮门禁总表（`check:static` 14 项并发 + ESLint / Coverage / Mutation / TLA+）
+## 2. 机器防回潮门禁总表（`check:static` 16 项并发 + ESLint / Coverage / Mutation / TLA+）
 
 | 守护域 | 关键不变量 | 强制门禁（CI Blocking） | 正确替代模式 |
 | :--- | :--- | :--- | :--- |
@@ -68,7 +68,7 @@
 | **MCP V2.5 与协议 SSOT** | `<= 42` 工具上限（现役 `40`）100% 键对称、全参数 `.describe()`、49 个 `ID_PREFIXES` 唯一无漂移、单工具 `<= 12` 可选参 & `<= 4000`B 膨胀上限（4 历史工具受 `LEGACY_MCP_BLOAT_BASELINE` 封顶）、7 宿主配置与 `SKILL.template` 对齐 | `bun run check:mcp-ssot`（入 `check:static`）+ `apps/server/src/mcp/drift-guard.test.ts` | 先改 `packages/core/src/mcp/tools/*` 与 `ID_PREFIXES`；新工具严格严守 Schema 体积封顶 |
 | **i18n / Token / 动效 / 依赖** | 双语 key/插值 100% 对称 + `JSXText`/RN 无障碍/Toast 无裸文案；Skin 不覆盖 L1 `--inkade-*`；动效令牌化；100% 宽松协议；无未解析/失联依赖且零死导出 | `check:i18n` + `inkade-i18n/no-hardcoded-ui-string`、`check:css-tokens`、`check:motion`、`check:licenses`、`check:knip`（`files<=1`, `deadExports=0`, 其余 `0`）、`check:test-hygiene` | `t("...")`；`packages/ui/src/theme/tokens.css` 语义令牌；`knip.json` |
 | **构建产物与跨端体积/迁移对账门禁** | Web PWA `injectManifest`；Mobile 独立 `packages/editor-host/dist` `7.00 MiB` 软线 / `8.50 MiB` 硬天花板、`VIRTUAL_NOOP_TASK_EMBED` 隔离与禁 `vendor-datepicker` + 直接同步 `apps/mobile/assets/web-dist` 全量文件 SHA-256；Clipper `15 KB / 650 KB / 1250 KB` 预算 + Per-Chunk 闭包归因与非字符校验；Desktop 18 Class A Tier 0–6 拓扑与 4 Strict Class B 迁移数量双向对账 | `scripts/check-web-bundle-budget.ts`、`bun run prepare:mobile-editor` / `verify:mobile-editor`（`scripts/check-mobile-editor-closure.ts` 审 `packages/editor-host/dist`）、`apps/clipper/scripts/verify-bundles.ts`（含 `bundle-attribution.ts`）、`bun run check:artifacts`（`--strict-freshness`）、`apps/desktop/src/migration/{tiers,reconcile}.ts` | 更新移动端走 `prepare:mobile-editor`（即 `build:mobile-editor && --cwd apps/mobile sync:web-dist && verify:mobile-editor`）；扩展 Clipper 先看 `buildTargetBundleAttribution` |
-| **模块健康与全仓圈复杂度棘轮** | `SIZE_EXEMPT_FILES` 为空（0 豁免逻辑文件，`hardMaxLogicFileLines = 1000`）；`apps/mobile/app/**` 路由壳 `<= 220L`；单函数 AST 圈复杂度 `<= 35` 只减不增 | `bun run check:health:strict`（入 `check:static` 14/14）+ `check:motion`（Web+RN AST） | 超过阈值先拆纯模块与展示组件，路由文件仅保留薄组合壳 |
+| **模块健康与全仓圈复杂度棘轮** | `SIZE_EXEMPT_FILES` 为空（0 豁免逻辑文件，`hardMaxLogicFileLines = 1000`）；`apps/mobile/app/**` 路由壳 `<= 220L`；单函数 AST 圈复杂度 `<= 35` 只减不增 | `bun run check:health:strict`（入 `check:static` 16/16）+ `check:motion`（Web+RN AST） | 超过阈值先拆纯模块与展示组件，路由文件仅保留薄组合壳 |
 | **核心与 UI 回归防线** | 23 桶 LCOV 棘轮（22 现役含 `packages/editor-host/src/` + 1 退役 `apps/web/src/features/mobile-editor/` 的 `replacedBy` 等强替代校验；含 `apps/server/src/{routes,services}` 与 `requireInstrumentedFiles` 防漏插）；**359 个现役 AST 变异目标**（+10 退役，共 369 条；timeout `<= 10%` 且不计击杀，10 个 `PROTECTED_MUTATION_PREFIXES` 目录无匹配时 fail-closed）；TLA+ SyncProtocol 0 违例 | `bun run check:coverage`、`bun run test:mutation`、`bun run test:e2e`（含 `offline-sqlite-chaos.spec.ts` / `enterprise-kernel-v2.spec.ts` / `a11y`）、TLA+ TLC `SyncProtocol.tla`、`e2e/mobile/android-smoke.ts`、`.github/workflows/mobile-ios-smoke.yml` | 在对应领域 `*.test.ts`、`*.property.test.ts` 与 `apps/mobile/app/__tests__/*.test.tsx` 补充行为与边界测试 |
 
 ---
@@ -87,7 +87,7 @@
 
 ## 4. 标准化测试架构规范
 
-- **AST 门禁口径与永久防线**：`check:test-hygiene` 使用 TypeScript Compiler API AST 遍历（别名、下标、`.concurrent.skip`、`const { skip } = test` 全覆盖）；`check:code-health` 同时审计 `.ts` 与 `.tsx` 的 CJK 裸文案与 `MAX_FUNCTION_CYCLOMATIC_COMPLEXITY = 35`，`SIZE_EXEMPT_FILES` 保持空集，1000L 逻辑墙/220L 路由壳零容忍；`check:ratchet-lock` 用 AST 快照锁定健康度、覆盖率、变异目标与 MCP 上限（支持 `retired: true` + `replacedBy` 等强替代校验与 `--ci-auto` / `--require-distinct-base`）；`check:orphans` 除 9 张多态表级联探针外接管 legacy DDL 扫描；`check:artifacts` 以**最旧输出文件**判定目录新鲜度，并校验 `packages/editor-host/dist` ↔ `apps/mobile/assets/web-dist`（全量文件）与 7 套 ADE 插件桥接的 SHA-256 一致性；保留的 `check:ratchet-lock`、`check:orphans`、`check:fts-schema` 随 `check:static`（14 项）并行阻断回潮。
+- **AST 门禁口径与永久防线**：`check:test-hygiene` 使用 TypeScript Compiler API AST 遍历（别名、下标、`.concurrent.skip`、`const { skip } = test` 全覆盖）；`check:code-health` 同时审计 `.ts` 与 `.tsx` 的 CJK 裸文案与 `MAX_FUNCTION_CYCLOMATIC_COMPLEXITY = 35`，`SIZE_EXEMPT_FILES` 保持空集，1000L 逻辑墙/220L 路由壳零容忍；`check:ratchet-lock` 用 AST 快照锁定健康度、覆盖率、变异目标与 MCP 上限（支持 `retired: true` + `replacedBy` 等强替代校验与 `--ci-auto` / `--require-distinct-base`）；`check:orphans` 除 9 张多态表级联探针外接管 legacy DDL 扫描；`check:artifacts` 以**最旧输出文件**判定目录新鲜度，并校验 `packages/editor-host/dist` ↔ `apps/mobile/assets/web-dist`（全量文件）与 7 套 ADE 插件桥接的 SHA-256 一致性；保留的 `check:ratchet-lock`、`check:orphans`、`check:fts-schema` 随 `check:static`（16 项）并行阻断回潮。
 - **Clipper 归因与 Desktop 对账机制**：`apps/clipper/scripts/verify-bundles.ts` 联合 `bundle-attribution.ts` 输出每个资源（`content-loader.js <= 15 KB`、`content-page-ui.js <= 650 KB`、`background.js <= 1250 KB`）的字节占比与入口闭环依赖；`apps/desktop/src/migration/{tiers,reconcile}.ts` 对 `CLASS_A_MIGRATION_MANIFEST`（18 Class A 实体 Tier 0–6）与 `STRICT_CLASS_B_TYPES` 执行严格行数与 SHA-256 校验。
 - **测试命名与反考古纪律**：测试文件一律以领域能力命名（`*.test.ts` / `*.property.test.ts` / `e2e/*.spec.ts`），严禁 `pr99-*`、`phase12-*`、`w4-*`、`hygiene-*`、`*-v2` 等战役/临时命名（由 `check:test-hygiene` 阻断）。
 - **七套共享测试夹具（直接复用，严禁手写重复 Mock / 环境变量污染）**：
@@ -135,7 +135,7 @@
 凡涉及 `packages/core`、`packages/editor`、`packages/editor-host`、`packages/sdk`、`packages/sync-engine`、`packages/i18n`、`apps/web/src/index.css` 或 `apps/mobile/**` 的改动，合并前必须按变更半径执行以下同步验证：
 
 1. **静态与编译双端门禁（必跑）**：
-   - `bun run check:static`（14/14：`licenses`, `i18n`, `motion`, `css-tokens`, `icons`, `test-hygiene`, `mcp-ssot`, `knip`, `deps`, `health:strict`, `artifacts`, `orphans`, `fts-schema`, `ratchet-lock`）
+   - `bun run check:static`（16/16：`licenses`, `privacy-hygiene`, `version-parity`, `i18n`, `motion`, `css-tokens`, `icons`, `test-hygiene`, `mcp-ssot`, `knip`, `deps`, `health:strict`, `artifacts`, `orphans`, `fts-schema`, `ratchet-lock`）
    - `bun run typecheck`（覆盖全 workspace 含 `@inkade/mobile` 与 `apps/server/tsconfig.verify.json`）
    - `bun run lint`（改动验证期可用 `bun run lint:changed`，合入前跑全仓无缓存 `bun run lint`）
 2. **跨端自动化回归（必跑）**：
@@ -170,3 +170,14 @@
 8. **Sync V3 受保护字段矩阵与治理边界（D1）**：`SYNC_PROTECTED_SERVER_FIELDS`（21 个服务端主权字段：`trustTier` / `visibility` / `ownerAttested*` / `syncSeq` / `sequenceNumber` / `version` / `builtIn` / `built_in` / `workspaceId` / `deletedAt` / `createdAt` / `updatedAt` / `author*` / `taskKey` / `treeDepth` / `lastEditedByType` / `unreadAgentUpdate`）必须在 `@inkade/core` `schemas-ops.ts` 与 `apps/server/src/services/sync/protected-fields.ts`（根对象 + 嵌套 `payload/patch/input/transitionParams` + 别名重写后）双重拒收；`object_type` 写入严格限 owner/admin 或 `allowGovernanceMutation`，未注册 `custom:*` 统一返回 `VALIDATION_ERROR`。
 9. **统一查询编译器强制 `scopeFilter` 与 Keyset 规范**：服务端与副本结构化查询统一走 `compileObjectQueryToSql`（`"server"`/`"replica"`）与 `evaluateMemoryQueryByAst`；调用方必须传入有效 `scopeFilter`（空允许集 fail-closed 编译为 `0 = 1`），`custom:*` 走 `[custom:, custom;)` 半开区间 B-Tree 范围，严禁 `offset` 键与未参数化字面值，一律通过 `encodeObjectQueryCursor` / `decodeObjectQueryCursor` keyset 游标与 `?` 参数绑定分页。
 10. **D5 永久 Fail-Closed 协议失配护栏（禁静默 `LEGACY_OP_DROPPED` 死信）**：启动或恢复时若在活跃或非活跃持久化命名空间发现旧协议 V1/V2 未推送变更、冲突、未提交草稿、待传 blob，或无版本标记且存在已同步状态的旧副本，必须经 `protocol-mismatch-guard.ts` 永久 fail-closed 阻断同步与本地写入，并仅提供旧端同步、逃生包导出（`exportAllNamespaceEscapeBundles`）或用户显式确认丢弃重置路径（仅已排空无脏数据的可抛弃旧副本可自动重置副本区）；**严禁**静默丢弃或降级写入 `LEGACY_OP_DROPPED` 死信。
+
+
+---
+
+## 6. 研发节奏与执行轨道纪律
+
+1. **WIP=1 与独立 Worktree 隔离**：主仓 `main` 同一时刻最多承载 1 条在途改动；任何多文件、跨波次或探索性改造（即使不走 Spec Harness）一律在独立 Git Worktree 施工，确保主仓 `main` 随时干净可验。
+2. **单次交付粒度控在 ≤40–60 生产文件**：大重构按契约基座或垂直能力拆分为可独立验证、独立归档提交的小里程碑，杜绝单次 300–500 文件巨型变更。
+3. **跨 ≥3 包大改前置对抗 Spec Review**：凡跨越 ≥3 个 workspace 包或触及核心契约/存储/同步状态机的改造，写第一行代码前先跑一轮独立只读对抗式 Spec Review，钉死跨层契约、类型边界与包体预算后再开工。
+4. **执行轨道分工（防 `openspec-apply-change` 与 `spec-harness` 冲突）**：无人值守长跑 / 多模块并行隔离 / 需要宿主门禁与账本归档时显式走 **Spec Harness**（默认 `standard` 单席异构强审，`strict` 异构双盲审，OpenSpec 优先采用 `external` 存储避免仓内路径污染）；高频人机交互微调或强主模型近身盯盘时走独立 Worktree + 手工 OpenSpec 分波编排 + 独立只读 Diff Review。
+5. **棘轮持续偿还而非贴顶挂靠**：健康棘轮接近上限时安排定向小清理单压降余量，禁止用静默注释或放宽上限绕过。

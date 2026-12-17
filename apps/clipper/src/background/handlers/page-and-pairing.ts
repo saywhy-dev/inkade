@@ -48,8 +48,8 @@ export async function dispatchUiTriggerToTab(
   await ensureScriptInjected(tabId, "content-page-ui.js");
   try {
     await ext.tabs.sendMessage(tabId, { type: messageType });
-  } catch {
-    // ignore
+  } catch (err) {
+    console.warn("[Inkade Clipper] failed to dispatch UI trigger to tab:", tabId, messageType, err);
   }
 }
 
@@ -99,8 +99,8 @@ export async function handlePageReady(tabId: number | undefined, pageUrl: string
         await ensureScriptInjected(tabId, "content-page-ui.js");
       }
     }
-  } catch {
-    // Silent ignore when server is offline
+  } catch (err) {
+    console.debug("[Inkade Clipper] page-ready lookup skipped (server offline?):", lookupUrl, err);
   }
 }
 
@@ -134,8 +134,8 @@ export function handleSelectionChangedMessage(
         selectionMarkdown: msg.selectionMarkdown ?? "",
       }),
     ).catch(() => { /* active tab may not host a clipper content script */ });
-  } catch {
-    // ignore
+  } catch (err) {
+    console.warn("[Inkade Clipper] failed to forward selection-changed message:", senderTabId, err);
   }
   sendResponse({ ok: true });
   return true;

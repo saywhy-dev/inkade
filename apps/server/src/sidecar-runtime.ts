@@ -279,8 +279,10 @@ export function acquireSidecarLock(dataDir: string): SidecarLockHandle {
     } finally {
       try {
         unlinkSync(tmpPath);
-      } catch {
-        /* temp lock staging file already cleaned or never created */
+      } catch (cleanupErr) {
+        if (getErrnoCode(cleanupErr) !== "ENOENT") {
+          console.warn("[sidecar] failed to remove lock staging file:", tmpPath, cleanupErr);
+        }
       }
     }
 
@@ -319,8 +321,8 @@ export function acquireSidecarLock(dataDir: string): SidecarLockHandle {
         if (heldFd !== null) {
           closeSync(heldFd);
         }
-      } catch {
-        /* ignore fd close failure on shutdown */
+      } catch (closeErr) {
+        console.warn("[sidecar] failed to close held lock file descriptor:", lockPath, closeErr);
       }
       try {
         const current = readSidecarLockPayload(lockPath);
@@ -330,8 +332,10 @@ export function acquireSidecarLock(dataDir: string): SidecarLockHandle {
         ) {
           unlinkSync(lockPath);
         }
-      } catch {
-        /* lock already removed */
+      } catch (unlinkErr) {
+        if (getErrnoCode(unlinkErr) !== "ENOENT") {
+          console.warn("[sidecar] failed to remove lock file:", lockPath, unlinkErr);
+        }
       }
     },
   };
@@ -476,14 +480,16 @@ export function writeLocalServerDiscoveryFile(
     if (tmpFd !== null) {
       try {
         closeSync(tmpFd);
-      } catch {
-        /* ignore close failure during discovery write rollback */
+      } catch (closeErr) {
+        console.warn("[sidecar] failed to close discovery staging file descriptor:", tmpPath, closeErr);
       }
     }
     try {
       unlinkSync(tmpPath);
-    } catch {
-      /* ignore temp discovery file cleanup failure */
+    } catch (cleanupErr) {
+      if (getErrnoCode(cleanupErr) !== "ENOENT") {
+        console.warn("[sidecar] failed to remove discovery staging file:", tmpPath, cleanupErr);
+      }
     }
     throw err;
   }
@@ -500,8 +506,10 @@ export function removeLocalServerDiscoveryFile(pid: number, configDir?: string):
     if (parsed.pid === pid) {
       unlinkSync(targetPath);
     }
-  } catch {
-    /* discovery file missing, unreadable, or owned by another process */
+  } catch (err) {
+    if (getErrnoCode(err) !== "ENOENT") {
+      console.warn("[sidecar] failed to remove local-server.json:", targetPath, err);
+    }
   }
 }
 

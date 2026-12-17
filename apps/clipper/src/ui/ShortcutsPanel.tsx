@@ -10,8 +10,8 @@ function isFirefoxRuntime(): boolean {
   try {
     const extUrl = getWebExt()?.runtime?.getURL?.("") ?? "";
     if (extUrl.startsWith("moz-extension://")) return true;
-  } catch {
-    // ignore
+  } catch (err) {
+    console.debug("[Inkade Clipper] runtime URL probe failed; falling back to user agent:", err);
   }
   return typeof navigator !== "undefined" && /firefox/i.test(navigator.userAgent);
 }
@@ -63,13 +63,13 @@ export function ShortcutsPanel() {
         await ext.tabs.create({ url: "chrome://extensions/shortcuts" });
         return;
       }
-    } catch {
-      // ignore restricted URL scheme error
+    } catch (err) {
+      console.warn("[Inkade Clipper] failed to open browser shortcuts page:", err);
     }
     try {
       await navigator.clipboard?.writeText("chrome://extensions/shortcuts");
-    } catch {
-      // ignore clipboard errors
+    } catch (err) {
+      console.warn("[Inkade Clipper] failed to copy browser shortcuts URL:", err);
     }
     setHint(t("clipper.shortcutsManualHint"));
   };

@@ -27,12 +27,13 @@ async function uploadEntryAttachments(
   aliasMap: Map<string, string>,
 ): Promise<void> {
   if (!entry.docId) return;
+  const aliasedDocId = aliasMap.get(entry.docId);
   const resolvedDocId =
     (primaryResult?.canonicalEntityId &&
     isPrefixedId(ID_PREFIXES.document, primaryResult.canonicalEntityId)
       ? asDocumentId(primaryResult.canonicalEntityId)
       : undefined) ??
-    (aliasMap.has(entry.docId) ? asDocumentId(aliasMap.get(entry.docId)!) : entry.docId);
+    (aliasedDocId !== undefined ? asDocumentId(aliasedDocId) : entry.docId);
 
   if (
     primaryResult?.status === "redirected" &&
@@ -81,7 +82,9 @@ async function handlePushBatchError(
     const combinedRemaining: ClipperOfflineQueueItem[] = [];
     let lastError: string | undefined;
     for (let i = 0; i < batch.length; i += 1) {
-      const single = await executePreparedPushBatch(client, [batch[i]!], clientId, nowMs, aliasMap);
+      const batchEntry = batch[i];
+      if (!batchEntry) continue;
+      const single = await executePreparedPushBatch(client, [batchEntry], clientId, nowMs, aliasMap);
       totalSynced += single.synced;
       combinedRemaining.push(...single.remaining);
       if (single.lastError) lastError = single.lastError;
@@ -98,7 +101,10 @@ async function handlePushBatchError(
     return { synced: totalSynced, remaining: combinedRemaining, lastError, stoppedOnRetryWait: false };
   }
 
-  const head = batch[0]!;
+  const head = batch[0];
+  if (!head) {
+    return { synced: 0, remaining: [], stoppedOnRetryWait: false };
+  }
   const updatedHead = buildFailedQueueItemPatch(head.item, err, nowMs);
   const lastError = updatedHead.lastError?.message;
   if (updatedHead.status !== "dead_letter") {
@@ -139,7 +145,8 @@ async function processPushBatchResults(
   let stoppedOnRetryWait = false;
 
   for (let i = 0; i < batch.length; i += 1) {
-    const entry = batch[i]!;
+    const entry = batch[i];
+    if (!entry) continue;
     const failure = findEntryFailureResult(entry, resultByMutationId);
     if (!failure) {
       await uploadEntryAttachments(
@@ -159,7 +166,8 @@ async function processPushBatchResults(
     if (updated.status !== "dead_letter") {
       stoppedOnRetryWait = true;
       for (let j = i + 1; j < batch.length; j += 1) {
-        const later = batch[j]!;
+        const later = batch[j];
+        if (!later) continue;
         const laterFailure = findEntryFailureResult(later, resultByMutationId);
         if (!laterFailure) {
           await uploadEntryAttachments(
@@ -246,7 +254,8 @@ export async function flushSyncEligibleRun(
   };
 
   for (let i = 0; i < runItems.length; i += 1) {
-    const item = runItems[i]!;
+    const item = runItems[i];
+    if (!item) continue;
     let entry: PreparedSyncReplayEntry;
     try {
       entry = await prepareSyncReplayEntry(client, item, allItems, prepState);

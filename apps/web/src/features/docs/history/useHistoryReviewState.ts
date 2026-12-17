@@ -136,6 +136,13 @@ export function useHistoryReviewState(
     // Cold loads have no revision rows yet — consuming the request here would drop the requested
     // version and permanently fall back to an empty/default selection. Wait for the query to settle.
     if (revisionsQuery.isPending) return;
+    // A terminal failure must still consume the request; otherwise `requestPending` stays true
+    // forever and the review surface is stuck on its loading skeleton.
+    if (revisionsQuery.isError) {
+      setHandledSeq(request.seq);
+      clearRequest();
+      return;
+    }
     if (rawRevisions.length === 0 && !revisionsQuery.isSuccess) return;
     setHandledSeq(request.seq);
     initializeSelection(revisions, currentVersion, request.version);
@@ -149,6 +156,7 @@ export function useHistoryReviewState(
     rawRevisions.length,
     request,
     revisions,
+    revisionsQuery.isError,
     revisionsQuery.isPending,
     revisionsQuery.isSuccess,
   ]);
@@ -209,6 +217,7 @@ export function useHistoryReviewState(
   return {
     revisions,
     revisionsPending: revisionsQuery.isPending,
+    revisionsError: revisionsQuery.isError,
     requestPending,
     hasMoreRevisions,
     loadingMoreRevisions,

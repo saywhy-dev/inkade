@@ -94,16 +94,16 @@ export async function readStored<T>(
       const data = await area.get(key);
       const parsed = parse(data[key]);
       if (parsed !== null) return parsed;
-    } catch {
-      // fall through to localStorage
+    } catch (err) {
+      console.warn("[Inkade Clipper] storage area read failed; falling back to localStorage:", key, err);
     }
   }
   if (shouldMirrorToLocalStorage(area, key, options?.mirrorToLocalStorage)) {
     try {
       const raw = globalThis.localStorage.getItem(key);
       if (raw) return parse(JSON.parse(raw) as unknown);
-    } catch {
-      // ignore unreadable or invalid JSON
+    } catch (err) {
+      console.warn("[Inkade Clipper] localStorage read failed:", key, err);
     }
   }
   return null;
@@ -152,21 +152,21 @@ export async function removeStored(
   if (area?.remove) {
     try {
       await area.remove(key);
-    } catch {
-      // ignore
+    } catch (err) {
+      console.warn("[Inkade Clipper] storage area remove failed:", key, err);
     }
   } else if (area) {
     try {
       await area.set({ [key]: null });
-    } catch {
-      // ignore
+    } catch (err) {
+      console.warn("[Inkade Clipper] storage area clear failed:", key, err);
     }
   }
   if (shouldMirrorToLocalStorage(area, key, options?.mirrorToLocalStorage)) {
     try {
       globalThis.localStorage.removeItem(key);
-    } catch {
-      // ignore
+    } catch (err) {
+      console.warn("[Inkade Clipper] localStorage remove failed:", key, err);
     }
   }
 }

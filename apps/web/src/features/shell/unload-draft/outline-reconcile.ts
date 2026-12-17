@@ -261,15 +261,7 @@ function applyOptimisticOutlineOps(
   return nextNodes.filter((n) => n.deletedAt === null);
 }
 
-export function reconcileEmergencyOutlineOps(
-  documentId: DocumentId,
-  snapshot: StoredEmergencyOutlineSnapshot,
-  loadedNodes: readonly OutlineNode[],
-): {
-  readonly pendingOps: OutlineBatchOperation[];
-  readonly optimisticNodes: OutlineNode[];
-} {
-  const nodesById = new Map<OutlineNodeId, OutlineNode>(loadedNodes.map((n) => [n.id, n]));
+function buildLoadedNodeMatchIndex(loadedNodes: readonly OutlineNode[]): Map<string, OutlineNode[]> {
   const loadedMatches = new Map<string, OutlineNode[]>();
   for (const node of loadedNodes) {
     if (node.deletedAt !== null) continue;
@@ -284,6 +276,86 @@ export function reconcileEmergencyOutlineOps(
       loadedMatches.set(tempKey, tempList);
     }
   }
+  return loadedMatches;
+}
+
+function resolvePendingCreateOp(
+  op: Extract<OutlineBatchOperation, { readonly op: "create" }>,
+  snapshot: StoredEmergencyOutlineSnapshot,
+  loadedMatches: ReadonlyMap<string, readonly OutlineNode[]>,
+  accountedCreates: Record<string, number>,
+  resolvedTempIds: Map<string, OutlineNodeId>,
+  pendingCreateTempIds: Set<string>,
+): OutlineBatchOperation | null {
+  const key = createOpMatchKey(op.contentMarkdown, op.parentNodeId ?? null);
+  const baseCount = snapshot.baseCreateCounts[key] ?? 0;
+  const matched = loadedMatches.get(key) ?? [];
+  const accounted = accountedCreates[key] ?? 0;
+  if (matched.length > baseCount + accounted) {
+    accountedCreates[key] = accounted + 1;
+    const matchedNode = matched[matched.length - 1 - accounted] ?? matched[0];
+    if (op.tempId && matchedNode) resolvedTempIds.set(op.tempId, matchedNode.id);
+    return null;
+  }
+  if (op.tempId) pendingCreateTempIds.add(op.tempId);
+  const parentNodeId = resolveBatchNodeRef(op.parentNodeId, resolvedTempIds);
+  const afterNodeId = resolveBatchNodeRef(op.afterNodeId, resolvedTempIds);
+  const beforeNodeId = resolveBatchNodeRef(op.beforeNodeId, resolvedTempIds);
+  const mirrorOfNodeId = resolveBatchNodeRef(op.mirrorOfNodeId, resolvedTempIds);
+  return {
+    ...op,
+    ...(parentNodeId !== undefined ? { parentNodeId } : {}),
+    ...(afterNodeId !== undefined ? { afterNodeId } : {}),
+    ...(beforeNodeId !== undefined ? { beforeNodeId } : {}),
+    ...(mirrorOfNodeId !== undefined ? { mirrorOfNodeId } : {}),
+  };
+}
+
+function resolvePendingUpdateOp(
+  op: Extract<OutlineBatchOperation, { readonly op: "update" }>,
+  nodesById: ReadonlyMap<OutlineNodeId, OutlineNode>,
+  resolvedTempIds: ReadonlyMap<string, OutlineNodeId>,
+): OutlineBatchOperation | null {
+  const node = nodesById.get(op.nodeId);
+  if (!node || node.deletedAt !== null || !doesNodeDifferFromUpdate(node, op)) return null;
+  const mirrorOfNodeId = resolveBatchNodeRef(op.mirrorOfNodeId, resolvedTempIds);
+  return { ...op, ...(mirrorOfNodeId !== undefined ? { mirrorOfNodeId } : {}) };
+}
+
+function resolvePendingMoveOp(
+  op: Extract<OutlineBatchOperation, { readonly op: "move" }>,
+  nodesById: ReadonlyMap<OutlineNodeId, OutlineNode>,
+  resolvedTempIds: ReadonlyMap<string, OutlineNodeId>,
+  pendingCreateTempIds: ReadonlySet<string>,
+): OutlineBatchOperation | null {
+  const node = nodesById.get(op.nodeId);
+  if (!node || node.deletedAt !== null) return null;
+  const parentNodeId = resolveBatchNodeRef(op.parentNodeId, resolvedTempIds) ?? null;
+  const afterNodeId = resolveBatchNodeRef(op.afterNodeId, resolvedTempIds);
+  const beforeNodeId = resolveBatchNodeRef(op.beforeNodeId, resolvedTempIds);
+  const needsReplay =
+    node.parentNodeId !== parentNodeId ||
+    (op.parentNodeId !== null && pendingCreateTempIds.has(op.parentNodeId)) ||
+    (op.orderKey !== undefined && node.orderKey !== op.orderKey);
+  if (!needsReplay) return null;
+  return {
+    ...op,
+    parentNodeId,
+    ...(afterNodeId !== undefined ? { afterNodeId } : {}),
+    ...(beforeNodeId !== undefined ? { beforeNodeId } : {}),
+  };
+}
+
+export function reconcileEmergencyOutlineOps(
+  documentId: DocumentId,
+  snapshot: StoredEmergencyOutlineSnapshot,
+  loadedNodes: readonly OutlineNode[],
+): {
+  readonly pendingOps: OutlineBatchOperation[];
+  readonly optimisticNodes: OutlineNode[];
+} {
+  const nodesById = new Map<OutlineNodeId, OutlineNode>(loadedNodes.map((n) => [n.id, n]));
+  const loadedMatches = buildLoadedNodeMatchIndex(loadedNodes);
 
   const accountedCreates: Record<string, number> = {};
   const resolvedTempIds = new Map<string, OutlineNodeId>();
@@ -291,57 +363,25 @@ export function reconcileEmergencyOutlineOps(
   const pendingOps: OutlineBatchOperation[] = [];
 
   for (const op of snapshot.operations) {
+    let pending: OutlineBatchOperation | null = null;
     if (op.op === "create") {
-      const key = createOpMatchKey(op.contentMarkdown, op.parentNodeId ?? null);
-      const baseCount = snapshot.baseCreateCounts[key] ?? 0;
-      const matched = loadedMatches.get(key) ?? [];
-      const accounted = accountedCreates[key] ?? 0;
-      if (matched.length > baseCount + accounted) {
-        accountedCreates[key] = accounted + 1;
-        const matchedNode = matched[matched.length - 1 - accounted] ?? matched[0];
-        if (op.tempId && matchedNode) resolvedTempIds.set(op.tempId, matchedNode.id);
-        continue;
-      }
-      if (op.tempId) pendingCreateTempIds.add(op.tempId);
-      const parentNodeId = resolveBatchNodeRef(op.parentNodeId, resolvedTempIds);
-      const afterNodeId = resolveBatchNodeRef(op.afterNodeId, resolvedTempIds);
-      const beforeNodeId = resolveBatchNodeRef(op.beforeNodeId, resolvedTempIds);
-      const mirrorOfNodeId = resolveBatchNodeRef(op.mirrorOfNodeId, resolvedTempIds);
-      pendingOps.push({
-        ...op,
-        ...(parentNodeId !== undefined ? { parentNodeId } : {}),
-        ...(afterNodeId !== undefined ? { afterNodeId } : {}),
-        ...(beforeNodeId !== undefined ? { beforeNodeId } : {}),
-        ...(mirrorOfNodeId !== undefined ? { mirrorOfNodeId } : {}),
-      });
+      pending = resolvePendingCreateOp(
+        op,
+        snapshot,
+        loadedMatches,
+        accountedCreates,
+        resolvedTempIds,
+        pendingCreateTempIds,
+      );
     } else if (op.op === "update") {
-      const node = nodesById.get(op.nodeId);
-      if (node && node.deletedAt === null && doesNodeDifferFromUpdate(node, op)) {
-        const mirrorOfNodeId = resolveBatchNodeRef(op.mirrorOfNodeId, resolvedTempIds);
-        pendingOps.push({ ...op, ...(mirrorOfNodeId !== undefined ? { mirrorOfNodeId } : {}) });
-      }
+      pending = resolvePendingUpdateOp(op, nodesById, resolvedTempIds);
     } else if (op.op === "move") {
-      const node = nodesById.get(op.nodeId);
-      if (!node || node.deletedAt !== null) continue;
-      const parentNodeId = resolveBatchNodeRef(op.parentNodeId, resolvedTempIds) ?? null;
-      const afterNodeId = resolveBatchNodeRef(op.afterNodeId, resolvedTempIds);
-      const beforeNodeId = resolveBatchNodeRef(op.beforeNodeId, resolvedTempIds);
-      const needsReplay =
-        node.parentNodeId !== parentNodeId ||
-        (op.parentNodeId !== null && pendingCreateTempIds.has(op.parentNodeId)) ||
-        (op.orderKey !== undefined && node.orderKey !== op.orderKey);
-      if (needsReplay) {
-        pendingOps.push({
-          ...op,
-          parentNodeId,
-          ...(afterNodeId !== undefined ? { afterNodeId } : {}),
-          ...(beforeNodeId !== undefined ? { beforeNodeId } : {}),
-        });
-      }
+      pending = resolvePendingMoveOp(op, nodesById, resolvedTempIds, pendingCreateTempIds);
     } else if (op.op === "delete") {
       const node = nodesById.get(op.nodeId);
-      if (node && node.deletedAt === null) pendingOps.push(op);
+      if (node && node.deletedAt === null) pending = op;
     }
+    if (pending) pendingOps.push(pending);
   }
 
   return {

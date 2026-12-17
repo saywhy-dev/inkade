@@ -34,28 +34,27 @@ export interface UseTasksBatchAndKeyboardOptions {
   readonly onOpenDetail?: ((task: TaskRecord) => void) | undefined;
 }
 
-function handleTasksKeydownShortcut(
-  event: KeyboardEvent,
-  ctx: {
-    readonly isReadOnly: boolean;
-    readonly visibleOrderedTasks: readonly TaskRecord[];
-    readonly dispatchTarget: DispatchAdeTarget | null;
-    readonly whenOpenTaskId: TaskId | null;
-    readonly effectiveSelectedTaskId: TaskId | null;
-    readonly selectedBatchSize: number;
-    readonly clearBatchSelection: () => void;
-    readonly focusQuickAdd: () => void;
-    readonly setSelectedTaskId: (id: TaskId | null) => void;
-    readonly scrollRowIntoView: (id: TaskId) => void;
-    readonly onToggleComplete: (task: TaskRecord, nextCompleted: boolean) => void;
-    readonly handleToggleBatchSelect: (taskId: TaskId, shiftKey: boolean) => void;
-    readonly setWhenOpenTaskId: React.Dispatch<React.SetStateAction<TaskId | null>>;
-    readonly setDispatchTarget: (target: DispatchAdeTarget | null) => void;
-    readonly onJumpToContext: (task: TaskRecord) => void;
-    readonly onOpenDetail?: ((task: TaskRecord) => void) | undefined;
-  },
-): void {
-  if (
+interface TasksKeydownContext {
+  readonly isReadOnly: boolean;
+  readonly visibleOrderedTasks: readonly TaskRecord[];
+  readonly dispatchTarget: DispatchAdeTarget | null;
+  readonly whenOpenTaskId: TaskId | null;
+  readonly effectiveSelectedTaskId: TaskId | null;
+  readonly selectedBatchSize: number;
+  readonly clearBatchSelection: () => void;
+  readonly focusQuickAdd: () => void;
+  readonly setSelectedTaskId: (id: TaskId | null) => void;
+  readonly scrollRowIntoView: (id: TaskId) => void;
+  readonly onToggleComplete: (task: TaskRecord, nextCompleted: boolean) => void;
+  readonly handleToggleBatchSelect: (taskId: TaskId, shiftKey: boolean) => void;
+  readonly setWhenOpenTaskId: React.Dispatch<React.SetStateAction<TaskId | null>>;
+  readonly setDispatchTarget: (target: DispatchAdeTarget | null) => void;
+  readonly onJumpToContext: (task: TaskRecord) => void;
+  readonly onOpenDetail?: ((task: TaskRecord) => void) | undefined;
+}
+
+function isTasksShortcutBlocked(event: KeyboardEvent, ctx: TasksKeydownContext): boolean {
+  return (
     event.defaultPrevented ||
     hasActiveOverlayInDom() ||
     isImeEvent(event) ||
@@ -64,62 +63,77 @@ function handleTasksKeydownShortcut(
     event.ctrlKey ||
     event.altKey ||
     ctx.dispatchTarget !== null
-  ) {
-    return;
-  }
+  );
+}
 
+function handleGlobalTasksShortcut(
+  event: KeyboardEvent,
+  lower: string,
+  ctx: TasksKeydownContext,
+): boolean {
   if (event.key === "Escape" && ctx.selectedBatchSize > 0) {
     event.preventDefault();
     ctx.clearBatchSelection();
-    return;
+    return true;
   }
-
-  const lower = event.key.toLowerCase();
   if (lower === "n" && !ctx.isReadOnly) {
     event.preventDefault();
     ctx.focusQuickAdd();
-    return;
+    return true;
   }
+  return false;
+}
 
-  if (ctx.visibleOrderedTasks.length === 0) return;
-
-  const currentIndex = ctx.effectiveSelectedTaskId
-    ? ctx.visibleOrderedTasks.findIndex((item) => item.id === ctx.effectiveSelectedTaskId)
-    : 0;
-  const activeTask = ctx.visibleOrderedTasks[Math.max(0, currentIndex)] ?? ctx.visibleOrderedTasks[0];
-
-  if (lower === "j" || event.key === "ArrowDown" || lower === "k" || event.key === "ArrowUp") {
-    event.preventDefault();
-    const isForward = lower === "j" || event.key === "ArrowDown";
-    const nextIdx =
-      ctx.effectiveSelectedTaskId === null
-        ? isForward
-          ? 0
-          : ctx.visibleOrderedTasks.length - 1
-        : Math.max(
-            0,
-            Math.min(ctx.visibleOrderedTasks.length - 1, (currentIndex < 0 ? 0 : currentIndex) + (isForward ? 1 : -1)),
-          );
-    const nextItem = ctx.visibleOrderedTasks[nextIdx];
-    if (nextItem) {
-      ctx.setSelectedTaskId(nextItem.id);
-      ctx.scrollRowIntoView(nextItem.id);
-    }
-    return;
+function handleTasksArrowNavigation(
+  event: KeyboardEvent,
+  lower: string,
+  ctx: TasksKeydownContext,
+  currentIndex: number,
+): boolean {
+  const isForward = lower === "j" || event.key === "ArrowDown";
+  const isBackward = lower === "k" || event.key === "ArrowUp";
+  if (!isForward && !isBackward) return false;
+  event.preventDefault();
+  const taskCount = ctx.visibleOrderedTasks.length;
+  const nextIdx =
+    ctx.effectiveSelectedTaskId === null
+      ? isForward
+        ? 0
+        : taskCount - 1
+      : Math.max(
+          0,
+          Math.min(taskCount - 1, (currentIndex < 0 ? 0 : currentIndex) + (isForward ? 1 : -1)),
+        );
+  const nextItem = ctx.visibleOrderedTasks[nextIdx];
+  if (nextItem) {
+    ctx.setSelectedTaskId(nextItem.id);
+    ctx.scrollRowIntoView(nextItem.id);
   }
+  return true;
+}
 
-  if (!activeTask) return;
-
+function handleActiveTaskShortcut(
+  event: KeyboardEvent,
+  lower: string,
+  activeTask: TaskRecord,
+  ctx: TasksKeydownContext,
+): void {
   if (event.key === " " && !ctx.isReadOnly) {
     event.preventDefault();
     ctx.onToggleComplete(activeTask, !isTaskCompleted(activeTask));
-  } else if (lower === "x" && !ctx.isReadOnly) {
+    return;
+  }
+  if (lower === "x" && !ctx.isReadOnly) {
     event.preventDefault();
     ctx.handleToggleBatchSelect(activeTask.id, event.shiftKey);
-  } else if (lower === "s" && !ctx.isReadOnly) {
+    return;
+  }
+  if (lower === "s" && !ctx.isReadOnly) {
     event.preventDefault();
     ctx.setWhenOpenTaskId((prev) => (prev === activeTask.id ? null : activeTask.id));
-  } else if (lower === "d" && !ctx.isReadOnly) {
+    return;
+  }
+  if (lower === "d" && !ctx.isReadOnly) {
     event.preventDefault();
     ctx.setDispatchTarget({
       target: { entityType: "task", entityId: activeTask.id },
@@ -127,11 +141,30 @@ function handleTasksKeydownShortcut(
       title: activeTask.title,
       excerpt: activeTask.descriptionText || activeTask.descriptionMarkdown || activeTask.title,
     });
-  } else if (event.key === "Enter" && ctx.whenOpenTaskId === null) {
+    return;
+  }
+  if (event.key === "Enter" && ctx.whenOpenTaskId === null) {
     event.preventDefault();
     if (event.shiftKey || !ctx.onOpenDetail) ctx.onJumpToContext(activeTask);
     else ctx.onOpenDetail(activeTask);
   }
+}
+
+function handleTasksKeydownShortcut(event: KeyboardEvent, ctx: TasksKeydownContext): void {
+  if (isTasksShortcutBlocked(event, ctx)) return;
+
+  const lower = event.key.toLowerCase();
+  if (handleGlobalTasksShortcut(event, lower, ctx)) return;
+  if (ctx.visibleOrderedTasks.length === 0) return;
+
+  const currentIndex = ctx.effectiveSelectedTaskId
+    ? ctx.visibleOrderedTasks.findIndex((item) => item.id === ctx.effectiveSelectedTaskId)
+    : 0;
+  if (handleTasksArrowNavigation(event, lower, ctx, currentIndex)) return;
+
+  const activeTask = ctx.visibleOrderedTasks[Math.max(0, currentIndex)] ?? ctx.visibleOrderedTasks[0];
+  if (!activeTask) return;
+  handleActiveTaskShortcut(event, lower, activeTask, ctx);
 }
 
 export function useTasksBatchAndKeyboard({

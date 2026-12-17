@@ -83,17 +83,18 @@ export interface HealthRatchetCeilings {
 
 export const HEALTH_RATCHET_CEILINGS: HealthRatchetCeilings = {
   giantLogicFiles: 0,
-  // Tightened in V3.5 with ~5% headroom from measured 191 (Math.ceil(191 * 1.05) = 201).
-  silentCatches: 201,
+  // Tightened with zero slack from the live measurement (200 -> 165).
+  silentCatches: 165,
   // 97 = 68 pre-existing `.ts` literals + 29 `.tsx` UI literals that the old `.ts`-only CJK
   // audit could not even see (DEF-11). Coverage expansion, not a regression: the ceiling is frozen
   // at the newly measured value and may only ever decrease.
   hardcodedCjkStrings: 97,
-  typeAssertionEscapes: 297,
+  // Tightened with zero slack from the live measurement (297 -> 246).
+  typeAssertionEscapes: 246,
   // OPT-02: functions scoring > 35 and the repo-wide worst score, tightened after decomposing
-  // outline-diff-ops (66), deep-link (63), and inline-tokenizer (59).
-  highComplexityFunctions: 32,
-  maxCyclomaticComplexity: 54,
+  // outline-diff-ops (66), deep-link (63), inline-tokenizer (59), and the remaining hot spots.
+  highComplexityFunctions: 23,
+  maxCyclomaticComplexity: 49,
 } as const;
 
 export interface Finding {
@@ -261,6 +262,104 @@ export function cyclomaticComplexity(node: ts.Node): number {
   return score;
 }
 
+interface MeasureAccumulator {
+  readonly relPath: string;
+  readonly sourceFile: ts.SourceFile;
+  readonly auditCjk: boolean;
+  readonly highComplexity: Finding[];
+  readonly silentCatches: Finding[];
+  readonly cjkStrings: Finding[];
+  readonly assertionEscapes: Finding[];
+  readonly rawByLabel: Record<string, number>;
+  readonly boilerplateByLabel: Record<string, number>;
+  readonly lineOf: (node: ts.Node) => number;
+  maxComplexity: number;
+}
+
+function isMeasuredFunctionNode(node: ts.Node): boolean {
+  return (
+    ts.isFunctionDeclaration(node) ||
+    ts.isMethodDeclaration(node) ||
+    ts.isGetAccessor(node) ||
+    ts.isSetAccessor(node) ||
+    (ts.isVariableDeclaration(node) &&
+      node.initializer !== undefined &&
+      (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer)))
+  );
+}
+
+function collectFunctionComplexity(node: ts.Node, acc: MeasureAccumulator): void {
+  if (!isMeasuredFunctionNode(node)) return;
+  const score = cyclomaticComplexity(node);
+  if (score > acc.maxComplexity) acc.maxComplexity = score;
+  if (score > MAX_FUNCTION_CYCLOMATIC_COMPLEXITY) {
+    acc.highComplexity.push({
+      file: acc.relPath,
+      name: functionName(node, acc.sourceFile),
+      lines: score,
+    });
+  }
+}
+
+function collectAssertionEscapes(node: ts.Node, acc: MeasureAccumulator): void {
+  if (
+    ts.isAsExpression(node) &&
+    node.type.kind === ts.SyntaxKind.UnknownKeyword &&
+    ts.isAsExpression(node.parent)
+  ) {
+    acc.assertionEscapes.push({ file: acc.relPath, name: "as unknown as", lines: acc.lineOf(node) });
+  } else if (ts.isNonNullExpression(node)) {
+    acc.assertionEscapes.push({ file: acc.relPath, name: "non-null !", lines: acc.lineOf(node) });
+  }
+}
+
+function isCjkCopyLiteral(node: ts.Node, auditCjk: boolean): boolean {
+  if (!auditCjk) return false;
+  if (!ts.isStringLiteral(node) && !ts.isNoSubstitutionTemplateLiteral(node)) return false;
+  return (
+    CJK_RE.test(node.text) &&
+    CJK_COPY_RE.test(node.text) &&
+    !CJK_BENIGN_TOKEN_ALLOWLIST.has(node.text) &&
+    !isNonCopyStringPosition(node)
+  );
+}
+
+function collectRawPrimitiveMetric(node: ts.Node, acc: MeasureAccumulator): void {
+  if (ts.isCallExpression(node)) {
+    const calleeName = getCalleeName(node.expression);
+    if (calleeName === "unzipSync") {
+      incrementRecord(acc.rawByLabel, "unzipSync(");
+    } else if (calleeName === "decodeURIComponent") {
+      incrementRecord(acc.rawByLabel, "decodeURIComponent(");
+    } else if (calleeName === "postMessage" && hasWildcardOriginArg(node.arguments)) {
+      incrementRecord(acc.rawByLabel, 'postMessage(…"*"');
+    } else if (isUrlCreateObjectUrlCall(node.expression)) {
+      incrementRecord(acc.rawByLabel, "URL.createObjectURL(");
+    }
+  } else if (ts.isNewExpression(node)) {
+    const ctorName = getCalleeName(node.expression);
+    if (ctorName === "RegExp") {
+      incrementRecord(acc.rawByLabel, "new RegExp(");
+    }
+  }
+}
+
+function collectBoilerplateMetric(node: ts.Node, acc: MeasureAccumulator): void {
+  if (
+    (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
+    node.text === ENTITY_CHANGED_EVENT
+  ) {
+    incrementRecord(acc.boilerplateByLabel, ENTITY_CHANGED_EVENT);
+  } else if (
+    ts.isPropertyAccessExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    node.expression.text === "inkadeQueryKeys" &&
+    node.name.text === "all"
+  ) {
+    incrementRecord(acc.boilerplateByLabel, "inkadeQueryKeys.all");
+  }
+}
+
 function measure(
   relPath: string,
   text: string,
@@ -276,7 +375,6 @@ function measure(
   const sourceKind = relPath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const sourceFile = ts.createSourceFile(relPath, text, ts.ScriptTarget.Latest, true, sourceKind);
   const highComplexity: Finding[] = [];
-  let maxComplexity = 1;
   const silentCatches: Finding[] = [];
   const cjkStrings: Finding[] = [];
   const assertionEscapes: Finding[] = [];
@@ -286,79 +384,31 @@ function measure(
 
   const lineOf = (node: ts.Node): number =>
     sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+  const acc: MeasureAccumulator = {
+    relPath,
+    sourceFile,
+    auditCjk,
+    highComplexity,
+    silentCatches,
+    cjkStrings,
+    assertionEscapes,
+    rawByLabel,
+    boilerplateByLabel,
+    lineOf,
+    maxComplexity: 1,
+  };
 
   const visit = (node: ts.Node) => {
-    if (
-      ts.isFunctionDeclaration(node) ||
-      ts.isMethodDeclaration(node) ||
-      ts.isGetAccessor(node) ||
-      ts.isSetAccessor(node) ||
-      (ts.isVariableDeclaration(node) &&
-        node.initializer !== undefined &&
-        (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer)))
-    ) {
-      const score = cyclomaticComplexity(node);
-      if (score > maxComplexity) maxComplexity = score;
-      if (score > MAX_FUNCTION_CYCLOMATIC_COMPLEXITY) {
-        highComplexity.push({ file: relPath, name: functionName(node, sourceFile), lines: score });
-      }
-    }
-
+    collectFunctionComplexity(node, acc);
     if (ts.isCatchClause(node) && isSilentCatch(node, sourceFile)) {
       silentCatches.push({ file: relPath, name: "silent-catch", lines: lineOf(node) });
     }
-
-    if (
-      ts.isAsExpression(node) &&
-      node.type.kind === ts.SyntaxKind.UnknownKeyword &&
-      ts.isAsExpression(node.parent)
-    ) {
-      assertionEscapes.push({ file: relPath, name: "as unknown as", lines: lineOf(node) });
-    } else if (ts.isNonNullExpression(node)) {
-      assertionEscapes.push({ file: relPath, name: "non-null !", lines: lineOf(node) });
-    }
-
-    if (
-      auditCjk &&
-      (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
-      CJK_RE.test(node.text) &&
-      CJK_COPY_RE.test(node.text) &&
-      !CJK_BENIGN_TOKEN_ALLOWLIST.has(node.text) &&
-      !isNonCopyStringPosition(node)
-    ) {
+    collectAssertionEscapes(node, acc);
+    if (isCjkCopyLiteral(node, auditCjk)) {
       cjkStrings.push({ file: relPath, name: "cjk-literal", lines: lineOf(node) });
     }
-
-    if (ts.isCallExpression(node)) {
-      const calleeName = getCalleeName(node.expression);
-      if (calleeName === "unzipSync") {
-        incrementRecord(rawByLabel, "unzipSync(");
-      } else if (calleeName === "decodeURIComponent") {
-        incrementRecord(rawByLabel, "decodeURIComponent(");
-      } else if (calleeName === "postMessage" && hasWildcardOriginArg(node.arguments)) {
-        incrementRecord(rawByLabel, 'postMessage(…"*"');
-      } else if (isUrlCreateObjectUrlCall(node.expression)) {
-        incrementRecord(rawByLabel, "URL.createObjectURL(");
-      }
-    } else if (ts.isNewExpression(node)) {
-      const ctorName = getCalleeName(node.expression);
-      if (ctorName === "RegExp") {
-        incrementRecord(rawByLabel, "new RegExp(");
-      }
-    } else if (
-      (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
-      node.text === ENTITY_CHANGED_EVENT
-    ) {
-      incrementRecord(boilerplateByLabel, ENTITY_CHANGED_EVENT);
-    } else if (
-      ts.isPropertyAccessExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === "inkadeQueryKeys" &&
-      node.name.text === "all"
-    ) {
-      incrementRecord(boilerplateByLabel, "inkadeQueryKeys.all");
-    }
-
+    collectRawPrimitiveMetric(node, acc);
+    collectBoilerplateMetric(node, acc);
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
@@ -367,7 +417,7 @@ function measure(
     cjkStrings,
     assertionEscapes,
     highComplexity,
-    maxComplexity,
+    maxComplexity: acc.maxComplexity,
     rawByLabel,
     boilerplateByLabel,
   };
