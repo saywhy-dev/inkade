@@ -10,11 +10,26 @@ function isEligibleHorizontalScroller(el: HTMLElement): boolean {
   return el.matches("pre");
 }
 
+function resolveOverflowScrollSource(el: HTMLElement): HTMLElement {
+  if (el.matches("pre")) {
+    const parent = el.parentElement;
+    if (
+      parent &&
+      parent.matches("div:not([data-code-header='true'])") &&
+      parent.parentElement?.matches('[data-slot="code-block-card"]:not([data-type="inkade-code-block"])')
+    ) {
+      return parent;
+    }
+  }
+  return el;
+}
+
 /** Applies the right-edge fade cue only while the element actually overflows and stays short of its end. */
 function syncMobileOverflowFade(el: HTMLElement): void {
-  const maxScrollLeft = el.scrollWidth - el.clientWidth;
+  const source = resolveOverflowScrollSource(el);
+  const maxScrollLeft = source.scrollWidth - source.clientWidth;
   const hasOverflow = maxScrollLeft > 1;
-  const atRightEdge = el.scrollLeft >= maxScrollLeft - 1;
+  const atRightEdge = source.scrollLeft >= maxScrollLeft - 1;
   if (hasOverflow && !atRightEdge) {
     el.setAttribute(OVERFLOW_FADE_ATTR, RIGHT_EDGE);
   } else {
@@ -31,26 +46,38 @@ export function observeMobileOverflowFade(container: HTMLElement): () => void {
   const tracked = new Set<HTMLElement>();
   const teardown: Array<() => void> = [];
 
+  const syncAll = (): void => {
+    for (const el of tracked) syncMobileOverflowFade(el);
+  };
+
   const resizeObserver =
     typeof ResizeObserver === "undefined"
       ? null
-      : new ResizeObserver((entries) => {
-          for (const entry of entries) {
-            if (entry.target instanceof HTMLElement) syncMobileOverflowFade(entry.target);
-          }
+      : new ResizeObserver(() => {
+          syncAll();
         });
 
   const attach = (el: HTMLElement): void => {
-    if (tracked.has(el)) return;
+    if (tracked.has(el)) {
+      syncMobileOverflowFade(el);
+      return;
+    }
     tracked.add(el);
+    const source = resolveOverflowScrollSource(el);
     const handleScroll = (): void => {
       syncMobileOverflowFade(el);
     };
-    el.addEventListener("scroll", handleScroll, { passive: true });
-    resizeObserver?.observe(el);
+    source.addEventListener("scroll", handleScroll, { passive: true });
+    resizeObserver?.observe(source);
+    if (source !== el) {
+      resizeObserver?.observe(el);
+    }
     teardown.push(() => {
-      el.removeEventListener("scroll", handleScroll);
-      resizeObserver?.unobserve(el);
+      source.removeEventListener("scroll", handleScroll);
+      resizeObserver?.unobserve(source);
+      if (source !== el) {
+        resizeObserver?.unobserve(el);
+      }
     });
     syncMobileOverflowFade(el);
   };

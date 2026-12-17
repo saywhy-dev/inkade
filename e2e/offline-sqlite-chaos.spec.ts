@@ -399,16 +399,22 @@ test.describe("V3.4b · Real Chromium Web SQLite, OPFS/IDB VFS, Multi-Tab RPC & 
       await privatePage.goto(`/docs/${doc.id}?mode=edit`, { waitUntil: "domcontentloaded" });
       await waitForSwControl(privatePage);
       await waitForReplicaReady(privatePage);
-      // Wait for SW idle lazy prewarm so offline Cmd+K (`GlobalCommandPalette`) is cached before severing network.
+      // Wait for SW idle lazy prewarm manifest to finish caching all lazy chunks (including
+      // `GlobalCommandPalette` and its transitive dependencies) before severing network.
       await expect
         .poll(
           () =>
             privatePage.evaluate(async () => {
+              const res = await fetch("/prewarm-manifest.json", { cache: "no-store" });
+              if (!res.ok) return false;
+              const manifest = (await res.json()) as { readonly urls?: readonly string[] };
+              const urls = manifest.urls ?? [];
+              if (urls.length === 0) return false;
               const cache = await caches.open("inkade-lazy-assets");
-              const keys = await cache.keys();
-              return keys.some((req) => /GlobalCommandPalette-[^/]+\.js$/i.test(new URL(req.url).pathname));
+              const cachedPaths = new Set((await cache.keys()).map((req) => new URL(req.url).pathname));
+              return urls.every((asset) => cachedPaths.has(new URL(asset, location.origin).pathname));
             }),
-          { timeout: 15_000 },
+          { timeout: 20_000 },
         )
         .toBe(true);
 

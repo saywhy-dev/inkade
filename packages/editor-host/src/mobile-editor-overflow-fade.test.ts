@@ -68,6 +68,17 @@ describe("mobile editor conditional overflow fade", () => {
 
       table.dispatchEvent(new Event("scroll", { bubbles: true }));
       expect(table.getAttribute("data-scroll-fade-x")).toBe("right");
+
+      // Re-evaluates overflow fade when lazy syntax highlighting replaces children inside an already-tracked <pre>.
+      setMetrics(code, { scrollWidth: 320, clientWidth: 320, scrollLeft: 0 });
+      code.appendChild(harness.document.createElement("span"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(code.getAttribute("data-scroll-fade-x")).toBeNull();
+
+      setMetrics(code, { scrollWidth: 680, clientWidth: 320, scrollLeft: 0 });
+      code.appendChild(harness.document.createElement("code"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(code.getAttribute("data-scroll-fade-x")).toBe("right");
     } finally {
       stop();
     }
