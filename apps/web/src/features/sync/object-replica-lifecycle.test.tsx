@@ -11,9 +11,11 @@ import { installWebDomHarness, waitForCondition, type WebDomHarness } from "../.
 import { createTestInkadeClient } from "../../test-utils/factories.ts";
 import { createTestQueryClient, renderWithApp } from "../../test-utils/render-with-app.tsx";
 import {
-  useOptionalWebSyncContext,
+  useWebSyncActions,
+  useWebSyncSnapshot,
   WebSyncProvider,
-  type WebSyncContextValue,
+  type WebSyncActionsValue,
+  type WebSyncSnapshotValue,
 } from "./WebSyncProvider.tsx";
 
 describe("Web ObjectReplicaController optimistic lifecycle, canonical ID swap, rollback, conflict & scoped invalidations", () => {
@@ -80,14 +82,17 @@ describe("Web ObjectReplicaController optimistic lifecycle, canonical ID swap, r
       return Promise.resolve();
     });
 
-    const ctxRef: { current: WebSyncContextValue | null } = { current: null };
+    const ctxRef: { current: WebSyncActionsValue | null } = { current: null };
+    const snapRef: { current: WebSyncSnapshotValue | null } = { current: null };
     function Probe() {
-      const current = useOptionalWebSyncContext();
+      const current = useWebSyncActions();
+      const snapshotState = useWebSyncSnapshot();
       ctxRef.current = current;
+      snapRef.current = snapshotState;
       return (
         <div data-testid="replica-probe">
-          {current
-            ? `opt=${current.replicaSnapshot.optimisticCount};ov=${current.replicaSnapshot.pendingOverlayCount};conf=${current.replicaSnapshot.conflictCount}`
+          {snapshotState
+            ? `opt=${snapshotState.replicaSnapshot.optimisticCount};ov=${snapshotState.replicaSnapshot.pendingOverlayCount};conf=${snapshotState.replicaSnapshot.conflictCount}`
             : "none"}
         </div>
       );
@@ -105,7 +110,7 @@ describe("Web ObjectReplicaController optimistic lifecycle, canonical ID swap, r
         label: "WebSyncProvider exposes objectReplica context",
       });
       const ctx = ctxRef.current;
-      if (!ctx) throw new Error("expected WebSyncContextValue");
+      if (!ctx) throw new Error("expected WebSyncActionsValue");
       const { objectReplica, runtime } = ctx;
       const spaceId = asSpaceId("spc_research");
       const tempDocId = asDocumentId("doc_tmp_local_1");
@@ -129,7 +134,7 @@ describe("Web ObjectReplicaController optimistic lifecycle, canonical ID swap, r
         });
       });
 
-      expect(ctxRef.current?.replicaSnapshot.optimisticCount).toBe(1);
+      expect(snapRef.current?.replicaSnapshot.optimisticCount).toBe(1);
       expect(await runtime.replicaStore.getEntity("document", tempDocId)).not.toBeNull();
       expect(invalidatedKeys).toContain(JSON.stringify(inkadeQueryKeys.document(tempDocId)));
       expect(invalidatedKeys).toContain(JSON.stringify(inkadeQueryKeys.documentsPrefix()));
@@ -152,8 +157,8 @@ describe("Web ObjectReplicaController optimistic lifecycle, canonical ID swap, r
         });
       });
       expect(objectReplica.resolveEntityId("document", tempDocId)).toBe(canonicalDocId);
-      expect(ctxRef.current?.replicaSnapshot.optimisticCount).toBe(0);
-      expect(ctxRef.current?.replicaSnapshot.canonicalRedirects[`document:${tempDocId}`]).toBe(canonicalDocId);
+      expect(snapRef.current?.replicaSnapshot.optimisticCount).toBe(0);
+      expect(snapRef.current?.replicaSnapshot.canonicalRedirects[`document:${tempDocId}`]).toBe(canonicalDocId);
       expect(await runtime.replicaStore.getEntity("document", tempDocId)).toBeNull();
       expect(await runtime.replicaStore.getEntity("document", canonicalDocId)).not.toBeNull();
       const settledView = await objectReplica.readEntityWithOverlay<{ title: string }>("document", tempDocId);
@@ -172,12 +177,12 @@ describe("Web ObjectReplicaController optimistic lifecycle, canonical ID swap, r
           data: { id: rollbackDocId, spaceId, title: "Will Roll Back" },
         });
       });
-      expect(ctxRef.current?.replicaSnapshot.optimisticCount).toBe(1);
+      expect(snapRef.current?.replicaSnapshot.optimisticCount).toBe(1);
       invalidatedKeys.length = 0;
       await act(async () => {
         await objectReplica.rollbackOptimistic("document", rollbackDocId);
       });
-      expect(ctxRef.current?.replicaSnapshot.optimisticCount).toBe(0);
+      expect(snapRef.current?.replicaSnapshot.optimisticCount).toBe(0);
       expect(await runtime.replicaStore.getEntity("document", rollbackDocId)).toBeNull();
       expect(invalidatedKeys).toContain(JSON.stringify(inkadeQueryKeys.document(rollbackDocId)));
 
@@ -191,13 +196,13 @@ describe("Web ObjectReplicaController optimistic lifecycle, canonical ID swap, r
           detectedAt: "2026-12-10T01:00:00.000Z",
         });
       });
-      expect(ctxRef.current?.replicaSnapshot.conflictCount).toBe(1);
+      expect(snapRef.current?.replicaSnapshot.conflictCount).toBe(1);
       expect((await objectReplica.readEntityWithOverlay("document", canonicalDocId))?.hasConflict).toBe(true);
 
       act(() => {
         expect(objectReplica.resolveConflict("document", canonicalDocId)).toBe(true);
       });
-      expect(ctxRef.current?.replicaSnapshot.conflictCount).toBe(0);
+      expect(snapRef.current?.replicaSnapshot.conflictCount).toBe(0);
 
       invalidatedKeys.length = 0;
       await act(async () => {
@@ -292,9 +297,9 @@ describe("Web ObjectReplicaController optimistic lifecycle, canonical ID swap, r
       },
     );
 
-    const ctxRef: { current: WebSyncContextValue | null } = { current: null };
+    const ctxRef: { current: WebSyncActionsValue | null } = { current: null };
     function Probe() {
-      ctxRef.current = useOptionalWebSyncContext();
+      ctxRef.current = useWebSyncActions();
       return null;
     }
 

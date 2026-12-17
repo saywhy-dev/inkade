@@ -4,6 +4,7 @@ export {
   useOptionalSyncEngine,
   useRegisterActiveEditorRebase,
   useSyncEngine,
+  useSyncEngineSelector,
   useSyncEngineState,
   useSyncProtocolMismatch,
   type SyncEngineContextValue,

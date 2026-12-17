@@ -36,9 +36,21 @@ import {
 import type { OfflineSyncControlProps } from "./types.ts";
 import { useConflictDrawerControl } from "./useConflictDrawerControl.ts";
 import { useSyncPermissionRevocationSignal } from "./useSyncPermissionRevocation.ts";
-import { useOptionalWebSyncContext, WebSyncContext, type WebSyncContextValue } from "./web-sync-context.ts";
+import {
+  useWebSyncActions,
+  useWebSyncSnapshot,
+  WebSyncActionsContext,
+  WebSyncSnapshotContext,
+  type WebSyncActionsValue,
+  type WebSyncSnapshotValue,
+} from "./web-sync-context.ts";
 
-export { useOptionalWebSyncContext, type WebSyncContextValue };
+export {
+  useWebSyncActions,
+  useWebSyncSnapshot,
+  type WebSyncActionsValue,
+  type WebSyncSnapshotValue,
+};
 
 export interface WebSyncProviderProps {
   readonly client: InkadeClient;
@@ -203,7 +215,7 @@ function useWebSyncRuntimeLifecycle(
   return runtime;
 }
 
-function useWebSyncActions(runtime: WebSyncRuntime, queryClient: QueryClient) {
+function useWebSyncActionHandlers(runtime: WebSyncRuntime, queryClient: QueryClient) {
   const applyPwaUpdateSafely = useCallback(async () => {
     await applySafePwaUpdate({ flushAndCloseStores: () => runtime.flushAndCloseForUpdate() });
   }, [runtime]);
@@ -396,34 +408,27 @@ function useConnectivityStoreSync(
   useEffect(() => () => sessionConnectivityStore.setSyncRuntimeDegraded(null), []);
 }
 
-export function WebSyncProvider({
-  client,
-  queryClient,
+function WebSyncVolatileStateProvider({
+  runtime,
+  embed,
+  conflictDrawerOpen,
+  focusedConflictMutationId,
+  safariItpDismissed,
   children,
-}: WebSyncProviderProps): React.ReactElement {
-  const embedConfig = useMemo(() => resolveCurrentEmbedConfig(), []);
-  const rebaseRegistry = useMemo<ActiveEditorRebaseRegistry>(
-    () => createActiveEditorRebaseRegistry(),
-    [],
-  );
-  const runtime = useWebSyncRuntimeLifecycle(client, queryClient, embedConfig.embed, rebaseRegistry);
-
+}: {
+  readonly runtime: WebSyncRuntime;
+  readonly embed: boolean;
+  readonly conflictDrawerOpen: boolean;
+  readonly focusedConflictMutationId: string | null;
+  readonly safariItpDismissed: boolean;
+  readonly children: React.ReactNode;
+}): React.ReactElement {
   const snapshot = useSyncExternalStore(
     useCallback((listener) => runtime.subscribe(listener), [runtime]),
     useCallback(() => runtime.getSnapshot(), [runtime]),
     useCallback(() => runtime.getSnapshot(), [runtime]),
   );
-  const isLocalStorageDegraded = snapshot.degradedState.degraded;
 
-  // One resolver per runtime so blob URLs are ref-counted exactly once across the whole app.
-  const attachmentResolver = useMemo(
-    () =>
-      createInkadeAttachmentResolver({
-        outboxStore: isLocalStorageDegraded ? null : runtime.outboxStore,
-      }),
-    [isLocalStorageDegraded, runtime.outboxStore],
-  );
-  useEffect(() => () => attachmentResolver.dispose(), [attachmentResolver]);
   const replicaStoreAdapter = useMemo(() => {
     let cached = runtime.objectReplica.getSnapshot();
     return {
@@ -457,6 +462,62 @@ export function WebSyncProvider({
     getPwaUpdateSnapshot,
   );
 
+  useConnectivityStoreSync(snapshot, pwaUpdate, safariItpDismissed, embed);
+
+  const snapshotValue = useMemo<WebSyncSnapshotValue>(
+    () => ({
+      replicaSnapshot,
+      snapshot,
+      pwaUpdate,
+      conflictDrawerOpen,
+      focusedConflictMutationId,
+      safariItpDismissed,
+    }),
+    [
+      conflictDrawerOpen,
+      focusedConflictMutationId,
+      pwaUpdate,
+      replicaSnapshot,
+      safariItpDismissed,
+      snapshot,
+    ],
+  );
+
+  return (
+    <WebSyncSnapshotContext.Provider value={snapshotValue}>
+      {children}
+    </WebSyncSnapshotContext.Provider>
+  );
+}
+
+export function WebSyncProvider({
+  client,
+  queryClient,
+  children,
+}: WebSyncProviderProps): React.ReactElement {
+  const embedConfig = useMemo(() => resolveCurrentEmbedConfig(), []);
+  const rebaseRegistry = useMemo<ActiveEditorRebaseRegistry>(
+    () => createActiveEditorRebaseRegistry(),
+    [],
+  );
+  const runtime = useWebSyncRuntimeLifecycle(client, queryClient, embedConfig.embed, rebaseRegistry);
+
+  const isLocalStorageDegraded = useSyncExternalStore(
+    useCallback((listener) => runtime.subscribe(listener), [runtime]),
+    useCallback(() => runtime.getSnapshot().degradedState.degraded, [runtime]),
+    useCallback(() => runtime.getSnapshot().degradedState.degraded, [runtime]),
+  );
+
+  // One resolver per runtime so blob URLs are ref-counted exactly once across the whole app.
+  const attachmentResolver = useMemo(
+    () =>
+      createInkadeAttachmentResolver({
+        outboxStore: isLocalStorageDegraded ? null : runtime.outboxStore,
+      }),
+    [isLocalStorageDegraded, runtime.outboxStore],
+  );
+  useEffect(() => () => attachmentResolver.dispose(), [attachmentResolver]);
+
   const { conflictDrawerOpen, focusedConflictMutationId, setConflictDrawerOpen, openConflictMutation } =
     useConflictDrawerControl();
   const [safariItpDismissed, setSafariItpDismissed] = useState(false);
@@ -464,39 +525,27 @@ export function WebSyncProvider({
     setSafariItpDismissed(true);
     sessionConnectivityStore.setSafariItp({ dismissed: true });
   }, []);
-  const actions = useWebSyncActions(runtime, queryClient);
+  const actions = useWebSyncActionHandlers(runtime, queryClient);
 
-  useConnectivityStoreSync(snapshot, pwaUpdate, safariItpDismissed, embedConfig.embed);
-
-  const contextValue = useMemo<WebSyncContextValue>(
+  const actionsValue = useMemo<WebSyncActionsValue>(
     () => ({
       runtime,
       objectReplica: runtime.objectReplica,
-      replicaSnapshot,
       attachmentResolver,
-      snapshot,
-      pwaUpdate,
-      conflictDrawerOpen,
-      focusedConflictMutationId,
+      isLocalStorageDegraded,
       setConflictDrawerOpen,
       openConflictMutation,
-      safariItpDismissed,
       dismissSafariItp,
       ...actions,
     }),
     [
       actions,
       attachmentResolver,
-      conflictDrawerOpen,
       dismissSafariItp,
-      focusedConflictMutationId,
+      isLocalStorageDegraded,
       openConflictMutation,
-      pwaUpdate,
-      replicaSnapshot,
       runtime,
-      safariItpDismissed,
       setConflictDrawerOpen,
-      snapshot,
     ],
   );
 
@@ -509,20 +558,32 @@ export function WebSyncProvider({
       replicaStore={isLocalStorageDegraded ? null : runtime.replicaStore}
     >
       {!isLocalStorageDegraded ? <SyncPermissionRevocationWatcher queryClient={queryClient} /> : null}
-      <WebSyncContext.Provider value={contextValue}>{children}</WebSyncContext.Provider>
+      <WebSyncActionsContext.Provider value={actionsValue}>
+        <WebSyncVolatileStateProvider
+          conflictDrawerOpen={conflictDrawerOpen}
+          embed={embedConfig.embed}
+          focusedConflictMutationId={focusedConflictMutationId}
+          runtime={runtime}
+          safariItpDismissed={safariItpDismissed}
+        >
+          {children}
+        </WebSyncVolatileStateProvider>
+      </WebSyncActionsContext.Provider>
     </SyncEngineProvider>
   );
 }
 
 export function useOfflineSyncControlProps(): OfflineSyncControlProps | undefined {
-  const webSync = useOptionalWebSyncContext();
+  const webSyncActions = useWebSyncActions();
+  const webSyncSnapshot = useWebSyncSnapshot();
   const deadLettersState = useSyncDeadLetters();
   const diagnosticsState = useSyncDiagnostics();
   const conflictsState = useSyncConflicts();
 
   return useMemo<OfflineSyncControlProps | undefined>(() => {
-    if (!webSync) return undefined;
-    const { runtime, snapshot } = webSync;
+    if (!webSyncActions || !webSyncSnapshot) return undefined;
+    const { runtime } = webSyncActions;
+    const { snapshot } = webSyncSnapshot;
     const effectiveState =
       conflictsState.conflicts.length !== snapshot.syncState.conflictCount
         ? { ...snapshot.syncState, conflictCount: conflictsState.conflicts.length }
@@ -532,29 +593,30 @@ export function useOfflineSyncControlProps(): OfflineSyncControlProps | undefine
       degraded: snapshot.degradedState,
       deadLetters: deadLettersState.deadLetters,
       diagnostics: diagnosticsState.diagnostics,
-      onSyncNow: webSync.triggerSyncNow,
-      onRetryStart: webSync.retryStart,
-      onVerifyAndRepair: webSync.verifyAndRepairReplica,
-      onExportEscapeZip: webSync.exportEscapeZip,
+      onSyncNow: webSyncActions.triggerSyncNow,
+      onRetryStart: webSyncActions.retryStart,
+      onVerifyAndRepair: webSyncActions.verifyAndRepairReplica,
+      onExportEscapeZip: webSyncActions.exportEscapeZip,
       onRetryDeadLetter: async (mutationId) => {
         await runtime.engine.retryDeadLetter(mutationId);
       },
       onDiscardDeadLetter: async (mutationId) => {
         await runtime.engine.discardDeadLetter(mutationId);
       },
-      onRebuildReplicaOnly: webSync.rebuildReplicaOnly,
+      onRebuildReplicaOnly: webSyncActions.rebuildReplicaOnly,
       onRecheckProtocolCompatibility: async () => {
         await runtime.engine.recheckProtocolCompatibility();
       },
       onConfirmDiscardProtocolMismatchAndResetReplica: async () => {
         await runtime.engine.confirmDiscardProtocolMismatchAndResetReplica({ confirmDiscard: true });
       },
-      onExportAllEscapeBundles: webSync.exportEscapeZip,
+      onExportAllEscapeBundles: webSyncActions.exportEscapeZip,
     };
   }, [
     conflictsState.conflicts.length,
     deadLettersState.deadLetters,
     diagnosticsState.diagnostics,
-    webSync,
+    webSyncActions,
+    webSyncSnapshot,
   ]);
 }

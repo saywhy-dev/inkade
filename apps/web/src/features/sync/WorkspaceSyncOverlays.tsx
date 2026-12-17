@@ -11,7 +11,12 @@ import { isOutlineConflict } from "./conflict-outline.ts";
 import { useConflictDocumentIdentities } from "./conflict-document-identity.ts";
 import { resolveSyncPillTrigger } from "./sync-overlay-focus.ts";
 import { SyncStatusPill } from "./SyncStatusPill.tsx";
-import { useOptionalWebSyncContext, type WebSyncContextValue } from "./WebSyncProvider.tsx";
+import {
+  useWebSyncActions,
+  useWebSyncSnapshot,
+  type WebSyncActionsValue,
+  type WebSyncSnapshotValue,
+} from "./WebSyncProvider.tsx";
 
 export interface ConnectedSyncStatusPillProps {
   readonly onOpenSyncSettings?: (() => void) | undefined;
@@ -21,8 +26,9 @@ export function ConnectedSyncStatusPill({
   onOpenSyncSettings,
 }: ConnectedSyncStatusPillProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
-  const webSync = useOptionalWebSyncContext();
-  if (!webSync) return null;
+  const webSyncActions = useWebSyncActions();
+  const webSyncSnapshot: WebSyncSnapshotValue | null = useWebSyncSnapshot();
+  if (!webSyncActions || !webSyncSnapshot) return null;
 
   const runSafe = (action: () => Promise<void>): void => {
     void action().catch((err) => {
@@ -32,14 +38,14 @@ export function ConnectedSyncStatusPill({
 
   return (
     <SyncStatusPill
-      degraded={webSync.snapshot.degradedState}
-      onExportEscapeZip={() => runSafe(() => webSync.exportEscapeZip())}
-      onOpenConflicts={() => webSync.setConflictDrawerOpen(true)}
+      degraded={webSyncSnapshot.snapshot.degradedState}
+      onExportEscapeZip={() => runSafe(() => webSyncActions.exportEscapeZip())}
+      onOpenConflicts={() => webSyncActions.setConflictDrawerOpen(true)}
       onOpenSyncSettings={onOpenSyncSettings}
-      onRetryStart={() => runSafe(() => webSync.retryStart())}
-      onSyncNow={() => runSafe(() => webSync.triggerSyncNow())}
-      state={webSync.snapshot.syncState}
-      suppressMenu={webSync.conflictDrawerOpen}
+      onRetryStart={() => runSafe(() => webSyncActions.retryStart())}
+      onSyncNow={() => runSafe(() => webSyncActions.triggerSyncNow())}
+      state={webSyncSnapshot.snapshot.syncState}
+      suppressMenu={webSyncSnapshot.conflictDrawerOpen}
     />
   );
 }
@@ -54,7 +60,7 @@ export interface ConflictActionMessages {
  * failure path (conflict + draft preserved, no success toast) stays directly testable.
  */
 export function useConflictResolutionHandlers(
-  webSync: WebSyncContextValue | null,
+  webSync: WebSyncActionsValue | null,
   conflicts: readonly OutboxMutationRecord[],
   defaultSpaceId: SpaceId,
 ) {
@@ -64,7 +70,7 @@ export function useConflictResolutionHandlers(
   const runConflictAction = useCallback(
     async (
       mutationId: string,
-      action: (ctx: WebSyncContextValue) => Promise<void>,
+      action: (ctx: WebSyncActionsValue) => Promise<void>,
       messages: ConflictActionMessages,
     ) => {
       if (!webSync) return;
@@ -174,7 +180,7 @@ export interface WorkspaceSyncBannerActions {
  * `<GlobalStatusBannerHost />`, keeping top-bar banner rendering strictly single-channel.
  */
 export function useWorkspaceSyncBannerActions(): WorkspaceSyncBannerActions | null {
-  const webSync = useOptionalWebSyncContext();
+  const webSync = useWebSyncActions();
   return useMemo<WorkspaceSyncBannerActions | null>(() => {
     if (!webSync) return null;
     return {
@@ -191,7 +197,7 @@ export function useWorkspaceSyncBannerActions(): WorkspaceSyncBannerActions | nu
       },
       resumeAfterRelogin: () => webSync.runtime.resumeAfterRelogin(),
       retryStart: () => webSync.retryStart(),
-      isDegraded: webSync.snapshot.degradedState.degraded,
+      isDegraded: webSync.isLocalStorageDegraded,
       triggerSyncNow: () => webSync.triggerSyncNow(),
     };
   }, [webSync]);
@@ -205,12 +211,13 @@ export interface WorkspaceSyncOverlaysProps {
 export function WorkspaceSyncOverlays(
   _props: WorkspaceSyncOverlaysProps = {},
 ): React.ReactElement | null {
-  const webSync = useOptionalWebSyncContext();
+  const webSyncActions = useWebSyncActions();
+  const webSyncSnapshot = useWebSyncSnapshot();
   const { conflicts } = useSyncConflicts();
   const spacesQuery = useInkadeSpaces();
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
   const documentIdentities = useConflictDocumentIdentities(
-    webSync?.runtime.replicaStore ?? null,
+    webSyncActions?.runtime.replicaStore ?? null,
     conflicts,
     spaces,
   );
@@ -220,21 +227,21 @@ export function WorkspaceSyncOverlays(
     [spaces],
   );
 
-  const conflictHandlers = useConflictResolutionHandlers(webSync, conflicts, defaultSpaceId);
-  if (!webSync) return null;
+  const conflictHandlers = useConflictResolutionHandlers(webSyncActions, conflicts, defaultSpaceId);
+  if (!webSyncActions || !webSyncSnapshot) return null;
 
   return (
     <ConflictResolutionDialog
       busyMutationId={conflictHandlers.busyMutationId}
       conflicts={conflicts}
       documentIdentities={documentIdentities}
-      focusedMutationId={webSync.focusedConflictMutationId}
+      focusedMutationId={webSyncSnapshot.focusedConflictMutationId}
       onAcceptServer={conflictHandlers.handleAcceptServer}
       onDuplicateAsNew={conflictHandlers.handleDuplicateAsNew}
       onKeepLocal={conflictHandlers.handleKeepLocal}
       onManualMerge={conflictHandlers.handleManualMerge}
-      onOpenChange={webSync.setConflictDrawerOpen}
-      open={webSync.conflictDrawerOpen}
+      onOpenChange={webSyncActions.setConflictDrawerOpen}
+      open={webSyncSnapshot.conflictDrawerOpen}
       resolveReturnFocus={resolveSyncPillTrigger}
     />
   );

@@ -255,7 +255,6 @@ describe("native document edit chrome owns the only outline history commands", (
       <MobileSdkSyncProvider
         controller={syncController}
         createClient={(baseUrl, _mode, token) => new InkadeClient({ baseUrl, ...(token ? { token } : {}) })}
-        hydrateReplica={() => Promise.resolve()}
       >
         <QueryProbe />
       </MobileSdkSyncProvider>,
@@ -269,6 +268,66 @@ describe("native document edit chrome owns the only outline history commands", (
       await new Promise((r) => setTimeout(r, 30));
       expect(renderCount).toBeLessThan(30);
       expect(activeScreen.getByTestId("p04-title").textContent).toBeTruthy();
+    } finally {
+      await syncController.disposeSession();
+      useAppStore.getState().clearConnection();
+      await unmountActiveScreen();
+    }
+  });
+
+  test("MobileSdkSyncProvider drives replica hydration once via inner SyncEngineProvider without duplicate mount hydration", async () => {
+    let spaceReadCount = 0;
+    let wrappedReplicaStore = false;
+
+    const syncController = createOfflineSyncController({
+      getStores: async () => {
+        const stores = await getSharedMobileSyncStores("ns_mobile_single_hydration");
+        if (!wrappedReplicaStore) {
+          wrappedReplicaStore = true;
+          const origListEntities = stores.replicaStore.listEntities.bind(stores.replicaStore);
+          Object.defineProperty(stores.replicaStore, "listEntities", {
+            configurable: true,
+            value: (...args: Parameters<typeof stores.replicaStore.listEntities>) => {
+              if (args[0] === "space") {
+                spaceReadCount += 1;
+              }
+              return origListEntities(...args);
+            },
+          });
+        }
+        return stores;
+      },
+      getConnection: () => useAppStore.getState().connection,
+      getIsOnline: () => false,
+      createTransport: (baseUrl, _authMode, token) =>
+        createSdkSyncTransport(new InkadeClient({ baseUrl, ...(token ? { token } : {}) })),
+      setSyncState: () => undefined,
+    });
+    const connection = {
+      status: "connected" as const,
+      baseUrl: "https://mock.inkade.test",
+      authMode: "token" as const,
+      token: "tok_mobile_single_hydrate",
+      whoami: {
+        ...createOfflineFallbackWhoami("token"),
+        workspaceId: asWorkspaceId("ws_default"),
+      },
+    };
+
+    activeScreen = await renderMobileScreen(
+      <MobileSdkSyncProvider
+        controller={syncController}
+        createClient={(baseUrl, _mode, token) => new InkadeClient({ baseUrl, ...(token ? { token } : {}) })}
+      >
+        <span>single-hydration</span>
+      </MobileSdkSyncProvider>,
+    );
+
+    try {
+      useAppStore.getState().setConnectionReady(connection);
+      await syncController.ensureActiveSession();
+      await new Promise((r) => setTimeout(r, 80));
+      expect(spaceReadCount).toBe(1);
     } finally {
       await syncController.disposeSession();
       useAppStore.getState().clearConnection();

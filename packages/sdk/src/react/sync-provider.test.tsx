@@ -93,6 +93,7 @@ import {
   useOptionalSyncEngine,
   useRegisterActiveEditorRebase,
   useSyncEngine,
+  useSyncEngineSelector,
   useSyncEngineState,
   useSyncProtocolMismatch,
   type SyncEngineContextValue,
@@ -1540,7 +1541,7 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
 
     // Direct bridge fallback vs HTTP denial check
     const netFallbackDoc = await executeQueryWithReplicaFallback({
-      syncCtx: { engine, replicaStore, outboxStore, syncState: engine.getState() },
+      syncCtx: { engine, replicaStore, outboxStore },
       fetchRemote: () => Promise.reject(new TypeError("Failed to fetch")),
       readReplica: (store) => readReplicaDocument(store, docId),
     });
@@ -1549,7 +1550,7 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
     let captured403: unknown = null;
     try {
       await executeQueryWithReplicaFallback({
-        syncCtx: { engine, replicaStore, outboxStore, syncState: engine.getState() },
+        syncCtx: { engine, replicaStore, outboxStore },
         fetchRemote: () => Promise.reject(new InkadeApiError(403, "FORBIDDEN", "Scope denied")),
         readReplica: (store) => readReplicaDocument(store, docId),
       });
@@ -1978,10 +1979,6 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
       replicaStore: null,
       outboxStore: null,
       rebaseRegistry: createActiveEditorRebaseRegistry(),
-      syncState: null,
-      protocolMismatchBlocked: false,
-      blockedReason: null,
-      protocolMismatch: null,
       recheckProtocolCompatibility: () => Promise.resolve(null),
       confirmDiscardProtocolMismatchAndResetReplica: () => Promise.resolve(null),
       exportAllNamespaceEscapeBundles: () => Promise.resolve([]),
@@ -2350,6 +2347,202 @@ describe("Sync V3 prose.patch & D5 fail-closed guard", () => {
 
       // Only the valid Root + Child creations should exist in the outbox.
       expect((await outboxStore.listMutations()).length).toBe(2);
+    } finally {
+      queryClient.clear();
+      await mount.unmount();
+      await engine.stop();
+    }
+  });
+
+  test("SyncEngineProvider isolates volatile syncState ticks from handle and online-selector consumers", async () => {
+    const queryClient = createTrackedQueryClient();
+    const replicaStore = new MemoryReplicaStore(TEST_NAMESPACE);
+    const outboxStore = new MemoryOutboxStore(TEST_NAMESPACE);
+    const docIso = asDocumentId("doc_render_isolation_1");
+    await replicaStore.applyEntriesMonotonic(
+      [
+        makeStoredEntity(
+          "document",
+          docIso,
+          makeTestDocument({ id: docIso, spaceId: asSpaceId("spc_1"), version: 1 }),
+          {
+            spaceId: asSpaceId("spc_1"),
+            scopeRootType: "document",
+            scopeRootId: docIso,
+            version: 1,
+            syncSeq: 1,
+          },
+        ),
+      ],
+      [],
+      { syncEpoch: "epoch_1", lastSeq: 1, bootstrapComplete: true, bootstrapPhase: "ready" },
+    );
+
+    let currentSeq = 1;
+    const engine = new SyncEngine({
+      namespace: TEST_NAMESPACE,
+      replicaStore,
+      outboxStore,
+      leaderElector: new SingleTabLeaderElector(),
+      fallbackPullIntervalMs: 0,
+      localDebounceMs: 0,
+      initialOnline: true,
+      transport: createTestTransport({
+        push: (req) => {
+          currentSeq += 1;
+          const mut = expectDefined(req.mutations[0], "pushed mutation");
+          return Promise.resolve({
+            protocolVersion: SYNC_SCHEMA_VERSION,
+            entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
+            syncEpoch: "epoch_1",
+            serverCurrentSeq: currentSeq,
+            results: [
+              {
+                mutationId: mut.mutationId,
+                status: "applied",
+                entityType: "document",
+                entityId: docIso,
+                newVersion: 2,
+                syncSeq: currentSeq,
+                entity: makeTestDocument({ id: docIso, spaceId: asSpaceId("spc_1"), version: 2 }),
+              },
+            ],
+          });
+        },
+        pull: (): Promise<SyncPullResponse> => {
+          currentSeq += 1;
+          return Promise.resolve({
+            protocolVersion: SYNC_SCHEMA_VERSION,
+            entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
+            serverInstanceId: "srv_m3_1",
+            syncEpoch: "epoch_1",
+            serverCurrentSeq: currentSeq,
+            scopeHash: "scope_1",
+            entries: [],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: currentSeq,
+            workspaceSchemaVersion: 1,
+          });
+        },
+      }),
+    });
+    await engine.start();
+
+    const renders = {
+      handle: 0,
+      onlineSelector: 0,
+      stateIndicator: 0,
+      mismatchIndicator: 0,
+    };
+    const observed = {
+      online: true,
+      lastSeq: 0,
+      phases: [] as string[],
+    };
+    const selectOnline = (state: ReturnType<typeof useSyncEngineState>): boolean =>
+      state?.online ?? true;
+
+    function HandleConsumer(): null {
+      renders.handle += 1;
+      useOptionalSyncEngine();
+      useSyncEngine();
+      return null;
+    }
+
+    function OnlineSelectorConsumer(): null {
+      renders.onlineSelector += 1;
+      observed.online = useSyncEngineSelector(selectOnline);
+      return null;
+    }
+
+    function StateIndicator(): null {
+      renders.stateIndicator += 1;
+      const st = useSyncEngineState();
+      if (st) {
+        observed.lastSeq = st.lastSeq;
+        observed.phases.push(st.phase);
+      }
+      return null;
+    }
+
+    function MismatchIndicator(): null {
+      renders.mismatchIndicator += 1;
+      const mismatch = useSyncProtocolMismatch();
+      expect(mismatch.protocolMismatchBlocked).toBe(false);
+      return null;
+    }
+
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4321",
+      fetch: () => Promise.resolve(jsonResponse({}, 200)),
+    });
+
+    const outsideMismatchBox: {
+      current: ReturnType<typeof useSyncProtocolMismatch> | null;
+    } = { current: null };
+    function OutsideMismatchProbe(): null {
+      outsideMismatchBox.current = useSyncProtocolMismatch();
+      expect(useSyncEngineSelector(selectOnline)).toBe(true);
+      return null;
+    }
+    const outsideMount = await mountInDom(<OutsideMismatchProbe />);
+    const outsideMismatch = expectDefined(outsideMismatchBox.current, "outsideMismatch");
+    expect(outsideMismatch.protocolMismatchBlocked).toBe(false);
+    expect(outsideMismatch.blockedReason).toBeNull();
+    expect(outsideMismatch.protocolMismatch).toBeNull();
+    expect(await outsideMismatch.recheckProtocolCompatibility()).toBeNull();
+    expect(
+      await outsideMismatch.confirmDiscardProtocolMismatchAndResetReplica({ confirmDiscard: true }),
+    ).toBeNull();
+    expect(await outsideMismatch.exportAllNamespaceEscapeBundles()).toEqual([]);
+    await outsideMount.unmount();
+
+    const mount = await mountInDom(
+      <QueryClientProvider client={queryClient}>
+        <InkadeSdkProvider client={client} queryClient={queryClient}>
+          <SyncEngineProvider engine={engine} replicaStore={replicaStore} outboxStore={outboxStore}>
+            <HandleConsumer />
+            <OnlineSelectorConsumer />
+            <StateIndicator />
+            <MismatchIndicator />
+          </SyncEngineProvider>
+        </InkadeSdkProvider>
+      </QueryClientProvider>,
+    );
+
+    try {
+      await act(async () => {
+        await engine.syncNow();
+      });
+      await waitForCondition(() => engine.getState().lastSeq >= 1, { label: "initial sync cycle" });
+      const baseHandle = renders.handle;
+      const baseOnline = renders.onlineSelector;
+      const baseIndicator = renders.stateIndicator;
+      const baseMismatch = renders.mismatchIndicator;
+
+      await act(async () => {
+        await engine.enqueueMutation(createOutboxRecord("mut_render_isolation_1", docIso).op);
+        await engine.syncNow();
+      });
+      await waitForCondition(() => engine.getState().lastSeq >= 3 && engine.getState().pendingCount === 0, {
+        label: "second sync cycle completed",
+      });
+
+      // Volatile sync ticks must not re-render handle-only or unchanged online-selector consumers.
+      expect(renders.handle - baseHandle).toBe(0);
+      expect(renders.onlineSelector - baseOnline).toBe(0);
+      expect(renders.stateIndicator).toBeGreaterThan(baseIndicator);
+      expect(renders.mismatchIndicator).toBeGreaterThan(baseMismatch);
+      expect(observed.lastSeq).toBeGreaterThanOrEqual(3);
+
+      // Online transition MUST re-render the online-selector consumer while still keeping handle-only at 0.
+      act(() => {
+        engine.setOnline(false);
+      });
+      await waitForCondition(() => observed.online === false, { label: "online switched false" });
+      expect(renders.onlineSelector).toBe(baseOnline + 1);
+      expect(renders.handle - baseHandle).toBe(0);
     } finally {
       queryClient.clear();
       await mount.unmount();

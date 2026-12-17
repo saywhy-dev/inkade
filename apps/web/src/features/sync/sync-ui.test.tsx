@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { StorageBucketsResponse } from "@inkade/core";
 import { asDocumentId, asEntityCommentId, asSpaceId, ENTITY_TYPE_MANIFEST_HASH, sha256Hex, SYNC_MAX_PROTOCOL_VERSION } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useLocalFirstCreateDocument, useSyncEngineState } from "@inkade/sdk/react";
+import { useLocalFirstCreateDocument, useSyncEngineSelector, useSyncEngineState } from "@inkade/sdk/react";
 import { GlobalStatusBannerHost } from "../shell/GlobalStatusBannerHost.tsx";
 import {
   type AutoMergeReviewRecord,
@@ -37,6 +37,10 @@ import { createTestInkadeClient, WEB_TEST_ISO } from "../../test-utils/factories
 import { createTestQueryClient, renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
 import { createInMemorySqliteWorkerPortFactory } from "../../test-utils/sqlite-test-harness.ts";
 import {
+  ConnectedSyncStatusPill,
+  useWorkspaceSyncBannerActions,
+} from "./WorkspaceSyncOverlays.tsx";
+import {
   AuthSyncBanner,
   AutoMergeReviewBanner,
   ConflictResolutionDialog,
@@ -47,7 +51,8 @@ import {
   QuotaDegradedBanner,
   SafariItpNoticeBanner,
   SyncStatusPill,
-  useOptionalWebSyncContext,
+  useWebSyncActions,
+  useWebSyncSnapshot,
   WebSyncProvider,
 } from "./index.ts";
 import { SessionExitGuardDialog } from "./SessionExitGuardDialog.tsx";
@@ -977,7 +982,8 @@ describe("Wave 3C Sync UI Components", () => {
     let renderCount = 0;
 
     function Probe() {
-      const ctx = useOptionalWebSyncContext();
+      const ctx = useWebSyncActions();
+      const snapshotCtx = useWebSyncSnapshot();
       renderCount += 1;
       if (ctx) {
         const s1 = ctx.runtime.getSnapshot();
@@ -989,7 +995,7 @@ describe("Wave 3C Sync UI Components", () => {
       }
       return (
         <div data-testid="web-sync-probe">
-          {ctx?.snapshot.syncState.phase ?? "missing"}
+          {snapshotCtx?.snapshot.syncState.phase ?? "missing"}
         </div>
       );
     }
@@ -1064,10 +1070,12 @@ describe("Wave 3C Sync UI Components", () => {
     const whoamiQuery = queryClient.getQueryCache().find({ queryKey: inkadeQueryKeys.whoami() });
     expect(whoamiQuery).toBeDefined();
 
-    let capturedCtx: ReturnType<typeof useOptionalWebSyncContext> = null;
+    let capturedCtx: ReturnType<typeof useWebSyncActions> = null;
+    let capturedSnap: ReturnType<typeof useWebSyncSnapshot> = null;
     function Probe() {
-      capturedCtx = useOptionalWebSyncContext();
-      return <div data-testid="sync-bridge-probe">{capturedCtx?.snapshot.syncState.phase ?? "none"}</div>;
+      capturedCtx = useWebSyncActions();
+      capturedSnap = useWebSyncSnapshot();
+      return <div data-testid="sync-bridge-probe">{capturedSnap?.snapshot.syncState.phase ?? "none"}</div>;
     }
 
     mounted = await renderWithApp(
@@ -1249,11 +1257,11 @@ describe("Wave 3C Sync UI Components", () => {
     });
 
     const queryClient = createTestQueryClient();
-    let capturedSyncCtx: ReturnType<typeof useOptionalWebSyncContext> = null;
+    let capturedSyncCtx: ReturnType<typeof useWebSyncActions> = null;
 
     function DraftDocumentPage() {
       const [draft, setDraft] = useState("Keep my unsaved draft!");
-      capturedSyncCtx = useOptionalWebSyncContext();
+      capturedSyncCtx = useWebSyncActions();
       return (
         <div data-testid="doc-editor-page">
           <input
@@ -1415,7 +1423,7 @@ describe("Wave 3C Sync UI Components", () => {
         container.querySelector<HTMLInputElement>('[data-testid="unsaved-draft-input"]')?.value,
       ).toBe("Keep my unsaved draft!");
       // Outbox was preserved through 401 and resumed cleanly after relogin
-      expect(capturedSyncCtx!.snapshot.authAction).toBeNull();
+      expect(capturedSyncCtx!.runtime.getSnapshot().authAction).toBeNull();
     } finally {
       if (origScrollTo) Object.defineProperty(globalThis, "scrollTo", origScrollTo);
       else delete (globalThis as Record<string, unknown>).scrollTo;
@@ -1582,18 +1590,27 @@ describe("Wave 3C Sync UI Components", () => {
       return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
     });
 
-    let capturedWebSync: ReturnType<typeof useOptionalWebSyncContext> = null;
+    const webSyncActionsBox: { current: ReturnType<typeof useWebSyncActions> } = { current: null };
+    let capturedWebSyncSnap: ReturnType<typeof useWebSyncSnapshot> = null;
     let capturedSyncState: ReturnType<typeof useSyncEngineState> = null;
     let createMut: ReturnType<typeof useLocalFirstCreateDocument> | null = null;
 
     function ProbeChild() {
-      capturedWebSync = useOptionalWebSyncContext();
+      webSyncActionsBox.current = useWebSyncActions();
+      capturedWebSyncSnap = useWebSyncSnapshot();
       capturedSyncState = useSyncEngineState();
       createMut = useLocalFirstCreateDocument();
+      const webSyncActions = webSyncActionsBox.current;
       return (
         <div>
-          <GlobalStatusBannerHost onRetryConnection={() => capturedWebSync?.retryStart()} />
-          {capturedWebSync ? <SyncStatusPill state={capturedWebSync.snapshot.syncState} degraded={capturedWebSync.snapshot.degradedState} onRetryStart={capturedWebSync.retryStart} /> : null}
+          <GlobalStatusBannerHost onRetryConnection={() => webSyncActions?.retryStart()} />
+          {webSyncActions && capturedWebSyncSnap ? (
+            <SyncStatusPill
+              degraded={capturedWebSyncSnap.snapshot.degradedState}
+              onRetryStart={webSyncActions.retryStart}
+              state={capturedWebSyncSnap.snapshot.syncState}
+            />
+          ) : null}
         </div>
       );
     }
@@ -1608,13 +1625,14 @@ describe("Wave 3C Sync UI Components", () => {
       );
 
       await waitForCondition(
-        () => Boolean(capturedWebSync?.snapshot.degradedState?.degraded),
+        () => Boolean(capturedWebSyncSnap?.snapshot.degradedState?.degraded),
         { label: "WebSyncProvider exposes degraded state on start() failure" },
       );
 
-      expect(capturedWebSync!.snapshot.syncState.lastError).toContain("held by another tab");
-      expect(capturedWebSync!.snapshot.degradedState.kind).toBe("opfs_locked");
-      expect(capturedWebSync!.snapshot.degradedState.directOnlineFallback).toBe(true);
+      expect(webSyncActionsBox.current?.isLocalStorageDegraded).toBe(true);
+      expect(capturedWebSyncSnap!.snapshot.syncState.lastError).toContain("held by another tab");
+      expect(capturedWebSyncSnap!.snapshot.degradedState.kind).toBe("opfs_locked");
+      expect(capturedWebSyncSnap!.snapshot.degradedState.directOnlineFallback).toBe(true);
       // SyncEngineProvider must have degraded to null engine/stores so mutations use online direct API!
       expect(capturedSyncState).toBeNull();
 
@@ -1710,9 +1728,9 @@ describe("Wave 3C Sync UI Components", () => {
       return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
     });
 
-    let capturedWebSync: ReturnType<typeof useOptionalWebSyncContext> = null;
+    let capturedWebSync: ReturnType<typeof useWebSyncSnapshot> = null;
     function SettingsProbe() {
-      capturedWebSync = useOptionalWebSyncContext();
+      capturedWebSync = useWebSyncSnapshot();
       return <OfflineSyncSettings />;
     }
 
@@ -1928,5 +1946,131 @@ describe("Wave 3C Sync UI Components", () => {
       detachSink();
       await runtime.dispose();
     }
+  });
+
+  it("WebSyncProvider keeps action and banner consumers at 0 extra re-renders while snapshot/status consumers update", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+
+    let seq = 0;
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/sync/pull")) {
+        seq += 1;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+              entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+              serverInstanceId: "srv_split_1",
+              syncEpoch: "ep_split_1",
+              serverCurrentSeq: seq,
+              scopeHash: "scope_split_1",
+              entries: [],
+              hasMore: false,
+              nextCursor: null,
+              appliedSeq: seq,
+              workspaceSchemaVersion: 1,
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    });
+
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(inkadeQueryKeys.whoami(), {
+      workspaceId: "ws_default",
+      principalKind: "user",
+      tokenId: null,
+      tokenName: "",
+      userId: "usr_split_1",
+      scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+      visibleSpaces: [],
+      effectiveSummary: {
+        permission: "write",
+        allowedSpaceIds: "*",
+        includeDescendants: true,
+        tagAllowlist: null,
+        allowedEntityTypes: null,
+        denyHardDelete: false,
+      },
+    });
+
+    const counts = { actions: 0, onlineSelector: 0, snapshot: 0 };
+    let capturedActions: ReturnType<typeof useWebSyncActions> = null;
+    let observedOnline = true;
+    let observedLastSeq = 0;
+    const selectOnline = (state: SyncEngineState | null): boolean => state?.online ?? true;
+
+    function ActionAndBannerConsumer(): null {
+      counts.actions += 1;
+      capturedActions = useWebSyncActions();
+      useWorkspaceSyncBannerActions();
+      return null;
+    }
+
+    function OnlineSelectorConsumer(): null {
+      counts.onlineSelector += 1;
+      observedOnline = useSyncEngineSelector(selectOnline);
+      return null;
+    }
+
+    function SnapshotStatusConsumer(): React.ReactElement | null {
+      counts.snapshot += 1;
+      const snap = useWebSyncSnapshot();
+      if (snap) {
+        observedLastSeq = snap.snapshot.syncState.lastSeq;
+      }
+      return <ConnectedSyncStatusPill />;
+    }
+
+    mounted = await renderWithApp(
+      <WebSyncProvider client={client} queryClient={queryClient}>
+        <ActionAndBannerConsumer />
+        <OnlineSelectorConsumer />
+        <SnapshotStatusConsumer />
+      </WebSyncProvider>,
+      { container, client, queryClient },
+    );
+
+    await waitForCondition(
+      () =>
+        capturedActions !== null &&
+        observedLastSeq >= 1 &&
+        Boolean(container.querySelector('[data-testid="sync-status-pill"]')),
+      { label: "WebSyncProvider initial sync settled" },
+    );
+    await flushUi(4);
+
+    const baseActions = counts.actions;
+    const baseOnline = counts.onlineSelector;
+    const baseSnapshot = counts.snapshot;
+    const initialSeq = observedLastSeq;
+
+    await act(async () => {
+      await capturedActions!.triggerSyncNow();
+    });
+    await waitForCondition(() => observedLastSeq > initialSeq, {
+      label: "snapshot updated on subsequent sync cycle",
+    });
+    await flushUi(4);
+
+    expect(counts.actions - baseActions).toBe(0);
+    expect(counts.onlineSelector - baseOnline).toBe(0);
+    expect(counts.snapshot).toBeGreaterThan(baseSnapshot);
+
+    act(() => {
+      capturedActions!.runtime.engine.setOnline(false);
+    });
+    await waitForCondition(() => observedOnline === false, { label: "online switched false" });
+    expect(counts.onlineSelector).toBe(baseOnline + 1);
+    expect(counts.actions - baseActions).toBe(0);
   });
 });

@@ -804,4 +804,156 @@ describe("@inkade/mobile offline-sync-controller", () => {
     expect(appliedEvents).toContainEqual({ appliedCount: 0, pullProgressed: true });
     await controller.disposeSession();
   });
+
+  test("suppresses sync_engine_state and non-reset bootstrapping invalidations while preserving reset deltas", async () => {
+    const stores = await createInMemorySharedStores("ns_boot_guard");
+    const docBoot = asDocumentId("doc_boot_page_1");
+    const docExtra = asDocumentId("doc_boot_extra");
+    const spaceId = asSpaceId("spc_boot");
+
+    const invalidatedKeys: string[] = [];
+    const invalidationSink: InvalidationSink = {
+      invalidateQueries: (opts) => {
+        if (opts.queryKey) {
+          invalidatedKeys.push(JSON.stringify(opts.queryKey));
+        }
+        return Promise.resolve();
+      },
+    };
+
+    let pullCalls = 0;
+    let releasePage2!: () => void;
+    const page2Gate = new Promise<void>((resolve) => {
+      releasePage2 = resolve;
+    });
+
+    const controller = createOfflineSyncController({
+      getStores: () => stores,
+      getConnection: () => ({
+        status: "connected",
+        baseUrl: "http://127.0.0.1:3456",
+        authMode: "token",
+        token: "tok_boot_guard",
+        whoami: TEST_WHOAMI,
+      }),
+      getIsOnline: () => true,
+      createTransport: (baseUrl, _authMode, token) =>
+        createTestSyncTransport(baseUrl, token, async (input) => {
+          const url =
+            typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+          if (url.includes("/api/v1/sync/pull")) {
+            pullCalls += 1;
+            if (pullCalls === 1) {
+              return new Response(
+                JSON.stringify({
+                  protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+                  workspaceSchemaVersion: 1,
+                  entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+                  serverInstanceId: "srv_1",
+                  syncEpoch: "ep_1",
+                  serverCurrentSeq: 2,
+                  scopeHash: "sc_1",
+                  entries: [
+                    {
+                      key: `document:${docBoot}`,
+                      entityType: "document",
+                      entityId: docBoot,
+                      spaceId,
+                      scopeRootType: "document",
+                      scopeRootId: docBoot,
+                      syncSeq: 1,
+                      version: 1,
+                      updatedAt: "2026-12-01T00:00:00.000Z",
+                      data: { id: docBoot, spaceId, title: "Page 1 Boot" },
+                    },
+                  ],
+                  hasMore: true,
+                  nextCursor: "page_2",
+                  appliedSeq: 1,
+                }),
+                { status: 200, headers: { "content-type": "application/json" } },
+              );
+            }
+            await page2Gate;
+            return new Response(JSON.stringify(buildPullResponse(2)), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            });
+          }
+          return new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }),
+      setSyncState: () => undefined,
+      invalidationSink,
+    });
+
+    const session = await controller.ensureActiveSession();
+    expect(session).not.toBeNull();
+    const syncPromise = controller.flushOfflineQueueNow(true);
+
+    // Wait until bootstrap page 1 has applied and pull is suspended at page 2 with phase="bootstrapping"
+    for (let i = 0; i < 40 && pullCalls < 2; i += 1) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(pullCalls).toBe(2);
+    expect(session!.engine.getState().phase).toBe("bootstrapping");
+
+    // 1. suppressSyncEngineStateInvalidation=true + !isBootstrapping() kept invalidations empty during page 1
+    expect(invalidatedKeys).toEqual([]);
+
+    // 2. Manual settled upserts and deletes during bootstrapping must stay silent
+    await session!.observedReplicaStore.applyEntriesMonotonic([
+      {
+        key: `document:${docExtra}`,
+        entityType: "document",
+        entityId: docExtra,
+        spaceId,
+        scopeRootType: "document",
+        scopeRootId: docExtra,
+        syncSeq: 2,
+        version: 1,
+        updatedAt: "2026-12-01T00:00:00.000Z",
+        data: { id: docExtra, spaceId, title: "Mid-bootstrap extra" },
+      },
+    ]);
+    await session!.observedReplicaStore.deleteByRoot("document", docExtra);
+    await session!.observedReplicaStore.deleteEntity("document", docBoot);
+    expect(invalidatedKeys).toEqual([]);
+
+    // 3. Reset operations during bootstrapping MUST still propagate reset invalidations
+    await session!.observedReplicaStore.selfHealReset();
+    expect(invalidatedKeys).toContain(JSON.stringify(inkadeQueryKeys.documentsPrefix()));
+    expect(invalidatedKeys).toContain(JSON.stringify(inkadeQueryKeys.tasksPrefix()));
+
+    invalidatedKeys.length = 0;
+    await session!.observedReplicaStore.clearAll();
+    expect(invalidatedKeys).toContain(JSON.stringify(inkadeQueryKeys.documentsPrefix()));
+
+    // 4. Finish bootstrap and verify post-bootstrap delta invalidates normally
+    releasePage2();
+    await syncPromise;
+    expect(session!.engine.getState().phase).toBe("idle");
+
+    invalidatedKeys.length = 0;
+    const postDoc = asDocumentId("doc_post_boot");
+    await session!.observedReplicaStore.applyEntriesMonotonic([
+      {
+        key: `document:${postDoc}`,
+        entityType: "document",
+        entityId: postDoc,
+        spaceId,
+        scopeRootType: "document",
+        scopeRootId: postDoc,
+        syncSeq: 10,
+        version: 1,
+        updatedAt: "2026-12-01T00:00:00.000Z",
+        data: { id: postDoc, spaceId, title: "Post-bootstrap delta" },
+      },
+    ]);
+    expect(invalidatedKeys).toContain(JSON.stringify(inkadeQueryKeys.document(postDoc)));
+
+    await controller.disposeSession();
+  });
 });

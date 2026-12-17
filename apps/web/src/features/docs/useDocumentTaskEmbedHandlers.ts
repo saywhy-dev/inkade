@@ -15,14 +15,14 @@ import {
   notifyAttachmentMetaReady,
   stageOfflineImageAttachment,
 } from "../../lib/attachment-resolver.ts";
-import type { useOptionalWebSyncContext } from "../sync/index.ts";
+import type { useWebSyncActions } from "../sync/index.ts";
 import type { DocumentDetailState } from "./useDocumentDetailState.ts";
 
 export async function uploadDocumentAttachmentWithOfflineFallback(options: {
   readonly file: File;
   readonly targetDocId: string | null;
   readonly client: DocumentDetailState["client"];
-  readonly offlineEngine: NonNullable<ReturnType<typeof useOptionalWebSyncContext>>["runtime"]["engine"] | null;
+  readonly offlineEngine: NonNullable<ReturnType<typeof useWebSyncActions>>["runtime"]["engine"] | null;
   readonly queryClient?: QueryClient | undefined;
 }): Promise<{ url: string; filename: string } | null> {
   const { file, targetDocId, client, offlineEngine, queryClient } = options;

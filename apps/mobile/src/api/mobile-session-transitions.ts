@@ -197,6 +197,7 @@ export async function handleMobileAuthLifecycleEvent(
     const outcome = await controller.handleAuthEvent(event);
     if (outcome.handled) {
       if (outcome.action === "paused_session_expired") {
+        resetSharedMobileHttpTransport();
         useAppStore
           .getState()
           .setSessionExpired(true, eventInput.message ?? inkadeT("sync.authExpiredTitle"));
@@ -204,6 +205,7 @@ export async function handleMobileAuthLifecycleEvent(
         outcome.action === "token_revoked" ||
         outcome.action === "token_revoked_cleanup_failed"
       ) {
+        resetSharedMobileHttpTransport();
         clearPendingDeepLink();
         useAppStore.getState().clearConnection();
         useAppStore

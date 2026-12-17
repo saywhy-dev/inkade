@@ -15,7 +15,7 @@ import { saveBlob } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 import { filterMarginaliaComments } from "@inkade/editor/core";
-import { useOptionalWebSyncContext, type WebSyncContextValue } from "../../sync/index.ts";
+import { useWebSyncActions, type WebSyncActionsValue } from "../../sync/index.ts";
 import { computeDocumentReadingStats } from "../../shell/daily-studio.ts";
 import {
   openBindingInHostOrTab,
@@ -57,7 +57,7 @@ async function downloadInspectorAttachment({
 }: {
   readonly att: AttachmentRecord;
   readonly client: InkadeClient;
-  readonly webSync: WebSyncContextValue | null;
+  readonly webSync: WebSyncActionsValue | null;
   readonly errorMessage: string;
 }): Promise<void> {
   try {
@@ -98,7 +98,7 @@ export function useDocumentInspectorData({
 }: UseDocumentInspectorDataOptions) {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
-  const webSync = useOptionalWebSyncContext();
+  const webSync = useWebSyncActions();
   const navigation = useAppNavigation();
   const environment = useShellEnvironment();
   const isReadOnly = useReadOnlyMode(readonlyProp);

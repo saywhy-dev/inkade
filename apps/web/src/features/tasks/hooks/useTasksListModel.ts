@@ -28,6 +28,7 @@ import {
   useInkadeWorkflowStates,
   useInkadeWorkspaceMembers,
   useOptionalSyncEngine,
+  useSyncEngineSelector,
 } from "@inkade/sdk/react";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useWorkspaceThreadBindings } from "../../../lib/useWorkspaceThreadBindings.ts";
@@ -120,6 +121,10 @@ function buildTaskListFilter(input: TaskListFilterInput): ListTasksParams {
   };
 }
 
+const selectIsBootstrapIncompleteOffline = (
+  state: { readonly bootstrapComplete: boolean; readonly online: boolean } | null,
+): boolean => Boolean(state && state.bootstrapComplete === false && state.online === false);
+
 function useInfiniteTasksPages(taskFilter: ListTasksParams) {
   const client = useInkadeClient();
   const syncCtx = useOptionalSyncEngine();
@@ -171,12 +176,8 @@ function useInfiniteTasksPages(taskFilter: ListTasksParams) {
     return pages[pages.length - 1]?.total ?? allTasks.length;
   }, [allTasks.length, tasksQuery.data]);
 
-  const replicaIsPartial = Boolean(
-    syncCtx?.replicaStore &&
-      syncCtx.syncState &&
-      syncCtx.syncState.bootstrapComplete === false &&
-      syncCtx.syncState.online === false,
-  );
+  const isBootstrapIncompleteOffline = useSyncEngineSelector(selectIsBootstrapIncompleteOffline);
+  const replicaIsPartial = Boolean(syncCtx?.replicaStore && isBootstrapIncompleteOffline);
   const isTasksPartiallyScanned =
     tasksQuery.hasNextPage === true ||
     tasksQuery.isFetchingNextPage ||

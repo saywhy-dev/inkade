@@ -15,7 +15,7 @@ import {
 } from "@inkade/ui/icons";
 import type React from "react";
 import { useResolvedAttachmentUrl } from "../../lib/attachment-resolver.ts";
-import { useOptionalWebSyncContext } from "../../features/sync/web-sync-context.ts";
+import { useWebSyncActions } from "../../features/sync/web-sync-context.ts";
 import {
   QuickCaptureDisclosure,
   useQuickCaptureActions,
@@ -51,7 +51,7 @@ function ImageAttachmentPreview({
 }: {
   readonly item: PendingComposerAttachment;
 }): React.ReactElement {
-  const webSync = useOptionalWebSyncContext();
+  const webSync = useWebSyncActions();
   const resolved = useResolvedAttachmentUrl(
     webSync?.attachmentResolver ?? null,
     item.attachmentId ?? null,

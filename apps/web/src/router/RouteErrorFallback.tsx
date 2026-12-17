@@ -2,7 +2,7 @@ import { type ErrorComponentProps, useNavigate, useRouter } from "@tanstack/reac
 import type React from "react";
 import { useEffect, useMemo } from "react";
 import { ViewErrorFallback } from "../components/shell/ViewErrorBoundary.tsx";
-import { useOptionalWebSyncContext } from "../features/sync/web-sync-context.ts";
+import { useWebSyncActions } from "../features/sync/web-sync-context.ts";
 import { recordClientError } from "../lib/error-telemetry.ts";
 import { activateWaitingSwAndReload } from "../lib/pwa-update.ts";
 
@@ -12,7 +12,7 @@ export function InkadeRouteErrorFallback({
 }: ErrorComponentProps): React.ReactElement {
   const router = useRouter();
   const navigate = useNavigate();
-  const webSync = useOptionalWebSyncContext();
+  const webSync = useWebSyncActions();
   const normalizedError = useMemo(
     () => (error instanceof Error ? error : new Error(String(error))),
     [error],

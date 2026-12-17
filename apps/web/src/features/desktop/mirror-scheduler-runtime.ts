@@ -3,7 +3,7 @@ import { detectTauriRuntime } from "@inkade/desktop/bridge";
 import { useInkadeClient, useInkadeSpaces } from "@inkade/sdk/react";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { useOptionalWebSyncContext } from "../sync/index.ts";
+import { useWebSyncActions } from "../sync/index.ts";
 import { shouldDeferTauriSyncStart } from "../../lib/desktop-runtime.ts";
 import { registerScopedClientState } from "../../lib/user-scoped-storage.ts";
 import {
@@ -340,7 +340,7 @@ export function disposeAppMirrorSchedulerRuntime(): void {
 export function useAppMirrorSchedulerRuntime(): MirrorSchedulerRuntime {
   const client = useInkadeClient();
   const spacesQuery = useInkadeSpaces();
-  const webSync = useOptionalWebSyncContext();
+  const webSync = useWebSyncActions();
   const spaces = useMemo(() => toMirrorSpaces(spacesQuery.data ?? []), [spacesQuery.data]);
   const replicaStore: LocalReplicaStore | null = webSync?.runtime.replicaStore ?? null;
   const support: MirrorSchedulerSupport = detectTauriRuntime() !== null ? "desktop" : "web";

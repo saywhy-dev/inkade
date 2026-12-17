@@ -19,10 +19,12 @@ export type {
 export { SyncStatusPill } from "./SyncStatusPill.tsx";
 export {
   useOfflineSyncControlProps,
-  useOptionalWebSyncContext,
+  useWebSyncActions,
+  useWebSyncSnapshot,
   WebSyncProvider,
-  type WebSyncContextValue,
+  type WebSyncActionsValue,
   type WebSyncProviderProps,
+  type WebSyncSnapshotValue,
 } from "./WebSyncProvider.tsx";
 export {
   ConnectedSyncStatusPill,

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gunzipSync } from "node:zlib";
+import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from "node:zlib";
 import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
 
 describe("HTTP response compression middleware", () => {
@@ -117,5 +117,47 @@ describe("HTTP response compression middleware", () => {
     expect(sseRes.headers.get("content-encoding")).toBeNull();
     controller.abort();
     await sseRes.body?.cancel().catch(() => undefined);
+  });
+
+  test("serves precompressed .br/.gz siblings without Hono double-compression and enforces encoding-distinct ETag 304", async () => {
+    const { instance, webDir } = setupAppWithStaticAssets();
+    await instance.ready;
+
+    const jsSource = `export const pre = ${JSON.stringify("precompressed-static-asset-".repeat(60))};\n`;
+    const assetPath = join(webDir, "assets", "precompressed.js");
+    writeFileSync(assetPath, jsSource);
+    writeFileSync(`${assetPath}.br`, brotliCompressSync(Buffer.from(jsSource, "utf8")));
+    writeFileSync(`${assetPath}.gz`, gzipSync(Buffer.from(jsSource, "utf8")));
+
+    const brRes = await instance.fetch(
+      new Request("http://127.0.0.1:3456/assets/precompressed.js", {
+        headers: { "accept-encoding": "gzip, br" },
+      }),
+    );
+    expect(brRes.status).toBe(200);
+    expect(brRes.headers.get("content-encoding")).toBe("br");
+    expect(brRes.headers.get("vary")).toContain("Accept-Encoding");
+    const brEtag = brRes.headers.get("etag")!;
+    expect(brEtag).toContain("-br");
+    expect(brotliDecompressSync(new Uint8Array(await brRes.arrayBuffer())).toString("utf8")).toBe(jsSource);
+
+    const gzRes = await instance.fetch(
+      new Request("http://127.0.0.1:3456/assets/precompressed.js", {
+        headers: { "accept-encoding": "gzip" },
+      }),
+    );
+    expect(gzRes.status).toBe(200);
+    expect(gzRes.headers.get("content-encoding")).toBe("gzip");
+    const gzEtag = gzRes.headers.get("etag")!;
+    expect(gzEtag).toContain("-gz");
+    expect(gzEtag).not.toBe(brEtag);
+    expect(gunzipSync(new Uint8Array(await gzRes.arrayBuffer())).toString("utf8")).toBe(jsSource);
+
+    const cached304 = await instance.fetch(
+      new Request("http://127.0.0.1:3456/assets/precompressed.js", {
+        headers: { "accept-encoding": "br", "if-none-match": brEtag },
+      }),
+    );
+    expect(cached304.status).toBe(304);
   });
 });

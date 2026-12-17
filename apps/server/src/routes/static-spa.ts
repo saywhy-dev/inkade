@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
+import { safeDecodeUriComponent } from "@inkade/core";
 import type { Hono } from "hono";
 import { sanitizeForwardedPrefix } from "../lib/forwarded-origin.ts";
 import type { ServerLogger } from "../logger.ts";
@@ -67,6 +69,14 @@ function resolveRequestSubpath(rawPath: string, reqPrefix: string): string {
   return rawPath;
 }
 
+function extractRawUrlPathname(rawUrl: string): string {
+  const withoutQuery = rawUrl.split(/[?#]/, 1)[0] ?? "/";
+  const schemeIdx = withoutQuery.indexOf("://");
+  if (schemeIdx === -1) return withoutQuery;
+  const slashIdx = withoutQuery.indexOf("/", schemeIdx + 3);
+  return slashIdx === -1 ? "/" : withoutQuery.slice(slashIdx);
+}
+
 function isNonSpaEndpoint(reqPath: string): boolean {
   return (
     reqPath === "/api" ||
@@ -80,6 +90,135 @@ function isNonSpaEndpoint(reqPath: string): boolean {
     reqPath === "/events" ||
     reqPath.startsWith("/events/")
   );
+}
+
+const MAX_STATIC_CACHE_ENTRIES = 64;
+const MAX_STATIC_CACHE_TOTAL_BYTES = 16 * 1024 * 1024;
+const PRECOMPRESSIBLE_ASSET_EXTS = new Set([".js", ".css", ".wasm", ".svg"]);
+
+interface CachedStaticAsset {
+  readonly mtimeMs: number;
+  readonly size: number;
+  readonly rawBytes: Uint8Array<ArrayBuffer>;
+  readonly htmlTemplate: string | null;
+  readonly rawEtag: string;
+  readonly brBytes: Uint8Array<ArrayBuffer> | null;
+  readonly brMtimeMs: number | null;
+  readonly brEtag: string | null;
+  readonly gzBytes: Uint8Array<ArrayBuffer> | null;
+  readonly gzMtimeMs: number | null;
+  readonly gzEtag: string | null;
+  readonly totalBytes: number;
+}
+
+function computeStrongEtag(bytes: Uint8Array, variant: string): string {
+  const digest = createHash("sha256").update(bytes).digest("hex").slice(0, 24);
+  return `"${digest}-${variant}"`;
+}
+
+function matchesIfNoneMatch(ifNoneMatch: string | null | undefined, etag: string): boolean {
+  if (!ifNoneMatch) return false;
+  const trimmed = ifNoneMatch.trim();
+  if (!trimmed) return false;
+  if (trimmed === "*") return true;
+  const normalizeTag = (tag: string): string => tag.trim().replace(/^W\//i, "");
+  const target = normalizeTag(etag);
+  return trimmed.split(",").some((candidate) => normalizeTag(candidate) === target);
+}
+
+function parseAcceptEncodingQuality(header: string | undefined, targetCoding: "br" | "gzip"): number {
+  if (!header) return 0;
+  let explicitQ: number | null = null;
+  let wildcardQ: number | null = null;
+  for (const part of header.split(",")) {
+    const [rawCoding, ...params] = part.trim().split(";");
+    const coding = rawCoding?.trim().toLowerCase();
+    if (!coding) continue;
+    let q = 1;
+    for (const param of params) {
+      const [key, val] = param.trim().split("=");
+      if (key?.trim().toLowerCase() === "q" && val !== undefined) {
+        const parsed = Number.parseFloat(val.trim());
+        q = Number.isFinite(parsed) && parsed >= 0 && parsed <= 1 ? parsed : 0;
+      }
+    }
+    if (coding === targetCoding || (targetCoding === "gzip" && coding === "x-gzip")) {
+      explicitQ = q;
+    } else if (coding === "*") {
+      wildcardQ = q;
+    }
+  }
+  return explicitQ ?? wildcardQ ?? 0;
+}
+
+function negotiatePrecompressedEncoding(
+  acceptEncoding: string | undefined,
+  hasBr: boolean,
+  hasGz: boolean,
+): "br" | "gzip" | null {
+  if (!acceptEncoding || (!hasBr && !hasGz)) return null;
+  const brQ = parseAcceptEncodingQuality(acceptEncoding, "br");
+  const gzQ = parseAcceptEncodingQuality(acceptEncoding, "gzip");
+  if (hasBr && brQ > 0 && (!hasGz || brQ >= gzQ)) {
+    return "br";
+  }
+  if (hasGz && gzQ > 0) {
+    return "gzip";
+  }
+  return null;
+}
+
+async function tryStatRegularFile(
+  filePath: string,
+): Promise<{ readonly mtimeMs: number; readonly size: number } | null> {
+  if (!existsSync(filePath)) return null;
+  const info = await stat(filePath);
+  return info.isFile() ? { mtimeMs: info.mtimeMs, size: info.size } : null;
+}
+
+function isMutableShellPath(targetFile: string): boolean {
+  const normalized = (sep === "\\" ? targetFile.replace(/\\/g, "/") : targetFile).toLowerCase();
+  return (
+    normalized.endsWith("/sw.js") ||
+    normalized.endsWith("/registersw.js") ||
+    normalized.endsWith("/manifest.webmanifest") ||
+    normalized.endsWith("/prewarm-manifest.json")
+  );
+}
+
+async function buildHtmlResponse(args: {
+  readonly template: string;
+  readonly reqPrefix: string;
+  readonly reqPath: string;
+  readonly ifNoneMatch: string | undefined;
+  readonly options: RegisterStaticSpaOptions;
+}): Promise<Response> {
+  const seoMeta = await resolvePublicPageSeoMeta(
+    args.reqPath,
+    args.options.publicSeoServices,
+    args.options.logger,
+  );
+  const html = injectSpaHeadHtml(args.template, args.reqPrefix, seoMeta);
+  const htmlBytes = Buffer.from(html, "utf8");
+  const etag = computeStrongEtag(htmlBytes, "html");
+  const vary =
+    args.options.trustProxy === true ? "X-Forwarded-Prefix, Accept-Encoding" : "Accept-Encoding";
+  const headers: Record<string, string> = {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-cache",
+    etag,
+    vary,
+  };
+  if (matchesIfNoneMatch(args.ifNoneMatch, etag)) {
+    return new Response(null, { status: 304, headers });
+  }
+  return new Response(htmlBytes, {
+    status: 200,
+    headers: {
+      ...headers,
+      "content-length": String(htmlBytes.byteLength),
+    },
+  });
 }
 
 export interface RegisterStaticSpaOptions {
@@ -122,23 +261,100 @@ export function registerStaticSpaRoutes(
       if (isNonSpaEndpoint(reqPath) || extname(reqPath) !== "") {
         return c.notFound();
       }
-      const seoMeta = await resolvePublicPageSeoMeta(
+      return buildHtmlResponse({
+        template: SIDECAR_FALLBACK_HTML,
+        reqPrefix,
         reqPath,
-        options.publicSeoServices,
-        options.logger,
-      );
-      return new Response(injectSpaHeadHtml(SIDECAR_FALLBACK_HTML, reqPrefix, seoMeta), {
-        status: 200,
-        headers: {
-          "content-type": "text/html; charset=utf-8",
-          "cache-control": "no-cache",
-        },
+        ifNoneMatch: c.req.header("if-none-match"),
+        options,
       });
     });
     return;
   }
 
   const webRoot = resolve(webDistRaw);
+  const assetCache = new Map<string, CachedStaticAsset>();
+  let totalCacheBytes = 0;
+
+  const deleteCacheEntry = (key: string): void => {
+    const existing = assetCache.get(key);
+    if (!existing) return;
+    totalCacheBytes -= existing.totalBytes;
+    assetCache.delete(key);
+  };
+
+  const getOrLoadCachedAsset = async (
+    targetFile: string,
+    isHtml: boolean,
+  ): Promise<CachedStaticAsset> => {
+    const rawStat = await stat(targetFile);
+    const ext = extname(targetFile).toLowerCase();
+    const canPrecompress = !isHtml && PRECOMPRESSIBLE_ASSET_EXTS.has(ext);
+    const [brInfo, gzInfo] = canPrecompress
+      ? await Promise.all([
+          tryStatRegularFile(`${targetFile}.br`),
+          tryStatRegularFile(`${targetFile}.gz`),
+        ])
+      : [null, null];
+
+    const cached = assetCache.get(targetFile);
+    if (
+      cached &&
+      cached.mtimeMs === rawStat.mtimeMs &&
+      cached.size === rawStat.size &&
+      cached.brMtimeMs === (brInfo?.mtimeMs ?? null) &&
+      cached.gzMtimeMs === (gzInfo?.mtimeMs ?? null)
+    ) {
+      assetCache.delete(targetFile);
+      assetCache.set(targetFile, cached);
+      return cached;
+    }
+
+    if (cached) {
+      deleteCacheEntry(targetFile);
+    }
+
+    const [rawBuf, brBuf, gzBuf] = await Promise.all([
+      readFile(targetFile),
+      brInfo ? readFile(`${targetFile}.br`) : Promise.resolve(null),
+      gzInfo ? readFile(`${targetFile}.gz`) : Promise.resolve(null),
+    ]);
+
+    const rawBytes = new Uint8Array(rawBuf);
+    const brBytes = brBuf ? new Uint8Array(brBuf) : null;
+    const gzBytes = gzBuf ? new Uint8Array(gzBuf) : null;
+    const entry: CachedStaticAsset = {
+      mtimeMs: rawStat.mtimeMs,
+      size: rawStat.size,
+      rawBytes,
+      htmlTemplate: isHtml ? rawBuf.toString("utf8") : null,
+      rawEtag: isHtml ? "" : computeStrongEtag(rawBytes, "id"),
+      brBytes,
+      brMtimeMs: brInfo?.mtimeMs ?? null,
+      brEtag: brBytes ? computeStrongEtag(brBytes, "br") : null,
+      gzBytes,
+      gzMtimeMs: gzInfo?.mtimeMs ?? null,
+      gzEtag: gzBytes ? computeStrongEtag(gzBytes, "gz") : null,
+      totalBytes:
+        rawBytes.byteLength + (brBytes?.byteLength ?? 0) + (gzBytes?.byteLength ?? 0),
+    };
+
+    if (entry.totalBytes <= MAX_STATIC_CACHE_TOTAL_BYTES) {
+      while (
+        assetCache.size >= MAX_STATIC_CACHE_ENTRIES ||
+        totalCacheBytes + entry.totalBytes > MAX_STATIC_CACHE_TOTAL_BYTES
+      ) {
+        const oldestKey = assetCache.keys().next().value;
+        if (oldestKey === undefined) break;
+        deleteCacheEntry(oldestKey);
+      }
+      assetCache.set(targetFile, entry);
+      totalCacheBytes += entry.totalBytes;
+    }
+
+    return entry;
+  };
+
   app.get("*", async (c) => {
     const reqPrefix = sanitizeForwardedPrefix(
       options.trustProxy === true
@@ -148,6 +364,12 @@ export function registerStaticSpaRoutes(
     const reqPath = resolveRequestSubpath(c.req.path, reqPrefix);
     if (isNonSpaEndpoint(reqPath)) {
       return c.notFound();
+    }
+    const rawPathname = extractRawUrlPathname(c.req.url);
+    for (const candidatePath of [rawPathname, safeDecodeUriComponent(rawPathname), safeDecodeUriComponent(reqPath)]) {
+      if (candidatePath.includes("\0") || candidatePath.split(/[\\/]/).includes("..")) {
+        return c.notFound();
+      }
     }
     const relative = reqPath === "/" ? "index.html" : reqPath.replace(/^\/+/, "");
     const candidate = resolve(webRoot, relative);
@@ -163,7 +385,7 @@ export function registerStaticSpaRoutes(
         targetFile = candidate;
       }
     }
-    if (!targetFile && !extname(reqPath)) {
+    if (!targetFile && !extname(reqPath) && reqPath !== "/assets" && !reqPath.startsWith("/assets/")) {
       targetFile = join(webRoot, "index.html");
     }
     if (!targetFile) {
@@ -171,35 +393,65 @@ export function registerStaticSpaRoutes(
     }
 
     try {
-      const bytes = await readFile(targetFile);
       const lowerTarget = targetFile.toLowerCase();
+      const isHtml = lowerTarget.endsWith(".html");
+      const entry = await getOrLoadCachedAsset(targetFile, isHtml);
+
+      if (isHtml) {
+        return await buildHtmlResponse({
+          template: entry.htmlTemplate ?? Buffer.from(entry.rawBytes).toString("utf8"),
+          reqPrefix,
+          reqPath,
+          ifNoneMatch: c.req.header("if-none-match"),
+          options,
+        });
+      }
+
       const contentType =
         CONTENT_TYPES[extname(targetFile).toLowerCase()] ?? "application/octet-stream";
-      const isHtml = lowerTarget.endsWith(".html");
-      const isMutableShellFile =
-        isHtml ||
-        lowerTarget.endsWith("/sw.js") ||
-        lowerTarget.endsWith("/registersw.js") ||
-        lowerTarget.endsWith("/manifest.webmanifest");
+      const isMutableShellFile = isMutableShellPath(targetFile);
       const cacheControl = reqPath.startsWith("/assets/")
         ? "public, max-age=31536000, immutable"
         : isMutableShellFile
           ? "no-cache"
           : "public, max-age=3600";
-      const seoMeta = isHtml
-        ? await resolvePublicPageSeoMeta(reqPath, options.publicSeoServices, options.logger)
-        : null;
-      const body = isHtml
-        ? injectSpaHeadHtml(bytes.toString("utf8"), reqPrefix, seoMeta)
-        : new Uint8Array(bytes);
-      const contentLength =
-        typeof body === "string" ? Buffer.byteLength(body, "utf8") : body.byteLength;
+
+      const selectedEncoding = negotiatePrecompressedEncoding(
+        c.req.header("accept-encoding"),
+        entry.brBytes !== null,
+        entry.gzBytes !== null,
+      );
+      const body =
+        selectedEncoding === "br"
+          ? entry.brBytes!
+          : selectedEncoding === "gzip"
+            ? entry.gzBytes!
+            : entry.rawBytes;
+      const etag =
+        selectedEncoding === "br"
+          ? entry.brEtag!
+          : selectedEncoding === "gzip"
+            ? entry.gzEtag!
+            : entry.rawEtag;
+
+      const headers: Record<string, string> = {
+        "content-type": contentType,
+        "cache-control": cacheControl,
+        etag,
+        ...(selectedEncoding !== null || entry.brBytes !== null || entry.gzBytes !== null
+          ? { vary: "Accept-Encoding" }
+          : {}),
+        ...(selectedEncoding !== null ? { "content-encoding": selectedEncoding } : {}),
+      };
+
+      if (matchesIfNoneMatch(c.req.header("if-none-match"), etag)) {
+        return new Response(null, { status: 304, headers });
+      }
       return new Response(body, {
         status: 200,
         headers: {
-          "content-type": contentType,
-          "content-length": String(contentLength),
-          "cache-control": cacheControl,
+          ...headers,
+          "content-length": String(body.byteLength),
         },
       });
     } catch (err) {

@@ -133,6 +133,7 @@ function observeReplicaStore(
   raw: LocalReplicaStore,
   controller: ObjectReplicaController,
   hasPendingOutbox: () => boolean,
+  isBootstrapping: () => boolean,
 ): LocalReplicaStore {
   return {
     namespace: raw.namespace,
@@ -149,6 +150,7 @@ function observeReplicaStore(
       const res = await raw.applyEntriesMonotonic(entries, deletes, metaUpdate);
       const settledUpserts = entries.filter((entry) => entry.syncSeq > 0);
       if (
+        !isBootstrapping() &&
         !hasPendingOutbox() &&
         ((res.appliedCount > 0 && settledUpserts.length > 0) || (deletes && deletes.length > 0))
       ) {
@@ -162,7 +164,7 @@ function observeReplicaStore(
     },
     deleteByRoot: async (entityType, entityId) => {
       const deletedCount = await raw.deleteByRoot(entityType, entityId);
-      if (deletedCount > 0 && !hasPendingOutbox()) {
+      if (deletedCount > 0 && !isBootstrapping() && !hasPendingOutbox()) {
         controller.handleReplicaChange({
           deletes: [{ entityType, entityId }],
           reason: "replica_delete_root",
@@ -172,7 +174,7 @@ function observeReplicaStore(
     },
     deleteEntity: async (entityType, entityId) => {
       await raw.deleteEntity(entityType, entityId);
-      if (!hasPendingOutbox()) {
+      if (!isBootstrapping() && !hasPendingOutbox()) {
         controller.handleReplicaChange({
           deletes: [{ entityType, entityId }],
           reason: "replica_delete",
@@ -429,6 +431,7 @@ async function openValidatedSession(params: {
   const replicaController = new ObjectReplicaController({
     replicaStore: rawStores.replicaStore,
     outboxStore: rawStores.outboxStore,
+    suppressSyncEngineStateInvalidation: true,
     ...(deps.invalidationSink ? { invalidationSink: deps.invalidationSink } : {}),
   });
   let engineRef: SyncEngine | null = null;
@@ -440,6 +443,7 @@ async function openValidatedSession(params: {
       const st = engineRef.getState();
       return st.pendingCount > 0 || st.inFlightCount > 0;
     },
+    () => Boolean(engineRef && engineRef.getState().phase === "bootstrapping"),
   );
 
   const engine = buildSessionEngine(

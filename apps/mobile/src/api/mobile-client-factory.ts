@@ -66,9 +66,31 @@ export interface SharedTransportSnapshot {
   readonly transport: MobileHttpTransportController | null;
 }
 
+interface CachedBearerTokenEntry {
+  readonly generation: number;
+  readonly connectionKey: string;
+  readonly token: string;
+}
+
+interface PendingBearerTokenLoad {
+  readonly generation: number;
+  readonly connectionKey: string;
+  readonly epoch: number;
+  readonly promise: Promise<string | null>;
+}
+
 let cachedSharedTransportKey: string | null = null;
 let cachedSharedTransportGeneration: number | null = null;
 let cachedSharedTransport: MobileHttpTransportController | null = null;
+let cachedBearerToken: CachedBearerTokenEntry | null = null;
+let pendingBearerTokenLoad: PendingBearerTokenLoad | null = null;
+let bearerTokenCacheEpoch = 0;
+
+function clearBearerTokenCache(): void {
+  bearerTokenCacheEpoch += 1;
+  cachedBearerToken = null;
+  pendingBearerTokenLoad = null;
+}
 let onTokenRevokedHandler:
   | ((context?: MobileAuthCallbackContext) => void | boolean | Promise<void | boolean>)
   | null = null;
@@ -117,12 +139,14 @@ export function snapshotSharedMobileHttpTransport(): SharedTransportSnapshot {
 }
 
 export function restoreSharedMobileHttpTransport(snapshot: SharedTransportSnapshot): void {
+  clearBearerTokenCache();
   cachedSharedTransportKey = snapshot.key;
   cachedSharedTransportGeneration = snapshot.generation;
   cachedSharedTransport = snapshot.transport;
 }
 
 export function resetSharedMobileHttpTransport(): void {
+  clearBearerTokenCache();
   cachedSharedTransport = null;
   cachedSharedTransportKey = null;
   cachedSharedTransportGeneration = null;
@@ -152,28 +176,117 @@ function buildTransportCacheKey(
   return `${normalizeBaseUrl(baseUrl)}|${authMode}|${authMode === "token" ? (token ?? "") : ""}|${workspaceId ?? ""}`;
 }
 
-async function resolveMobileSecureToken(
+function resolveCurrentTokenScopeKey(
+  explicitBaseUrl?: string,
   explicitAuthMode?: MobileAuthMode,
   explicitToken?: string | null,
+  explicitWorkspaceId?: string | null,
+): string {
+  const conn = useAppStore.getState().connection;
+  const activeConn = conn.status === "connected" || conn.status === "connecting" ? conn : null;
+  const resolvedBaseUrl = explicitBaseUrl ?? activeConn?.baseUrl ?? null;
+  const resolvedAuthMode = explicitAuthMode ?? activeConn?.authMode ?? null;
+  const resolvedWorkspaceId = resolveActiveMobileWorkspaceId(explicitWorkspaceId);
+  const tokenHint =
+    explicitToken !== undefined ? (explicitToken ?? "") : (activeConn?.token ?? "");
+  let principalKey: string = conn.status;
+  if (conn.status === "connected") {
+    principalKey =
+      conn.whoami.principalKind === "user"
+        ? `user:${conn.whoami.userId ?? ""}`
+        : `token:${conn.whoami.tokenId ?? ""}`;
+  }
+  return `${buildTransportCacheKey(
+    resolvedBaseUrl,
+    resolvedAuthMode,
+    tokenHint,
+    resolvedWorkspaceId,
+  )}|${principalKey}`;
+}
+
+async function resolveMobileSecureToken(
+  boundGeneration: number,
+  explicitBaseUrl?: string,
+  explicitAuthMode?: MobileAuthMode,
+  explicitToken?: string | null,
+  explicitWorkspaceId?: string | null,
 ): Promise<string | null> {
   if (explicitAuthMode === "local-auto") {
+    return null;
+  }
+  const currentGeneration = lifecycleGenerationProvider();
+  if (currentGeneration !== boundGeneration) {
+    clearBearerTokenCache();
     return null;
   }
   if (explicitAuthMode === "token" && explicitToken && explicitToken.trim().length > 0) {
     return explicitToken.trim();
   }
-  const creds = await loadCredentials().catch(() => null);
-  if (creds?.authMode === "token" && creds.token) {
-    return creds.token;
-  }
-  const conn = useAppStore.getState().connection;
+
+  const connectionKey = resolveCurrentTokenScopeKey(
+    explicitBaseUrl,
+    explicitAuthMode,
+    explicitToken,
+    explicitWorkspaceId,
+  );
   if (
-    (conn.status === "connected" || conn.status === "connecting") &&
-    conn.authMode === "token"
+    cachedBearerToken &&
+    cachedBearerToken.generation === currentGeneration &&
+    cachedBearerToken.connectionKey === connectionKey
   ) {
-    return conn.token;
+    return cachedBearerToken.token;
   }
-  return null;
+
+  const startEpoch = bearerTokenCacheEpoch;
+  if (
+    pendingBearerTokenLoad &&
+    pendingBearerTokenLoad.generation === currentGeneration &&
+    pendingBearerTokenLoad.connectionKey === connectionKey &&
+    pendingBearerTokenLoad.epoch === startEpoch
+  ) {
+    return pendingBearerTokenLoad.promise;
+  }
+
+  const loadPromise = (async (): Promise<string | null> => {
+    const creds = await loadCredentials().catch(() => null);
+    let resolved: string | null = null;
+    if (creds?.authMode === "token" && creds.token) {
+      resolved = creds.token;
+    } else {
+      const conn = useAppStore.getState().connection;
+      if (
+        (conn.status === "connected" || conn.status === "connecting") &&
+        conn.authMode === "token"
+      ) {
+        resolved = conn.token ?? null;
+      }
+    }
+    const trimmed = resolved && resolved.trim().length > 0 ? resolved.trim() : null;
+    if (
+      trimmed &&
+      startEpoch === bearerTokenCacheEpoch &&
+      lifecycleGenerationProvider() === currentGeneration
+    ) {
+      cachedBearerToken = {
+        generation: currentGeneration,
+        connectionKey,
+        token: trimmed,
+      };
+    }
+    return trimmed;
+  })().finally(() => {
+    if (pendingBearerTokenLoad?.epoch === startEpoch) {
+      pendingBearerTokenLoad = null;
+    }
+  });
+
+  pendingBearerTokenLoad = {
+    generation: currentGeneration,
+    connectionKey,
+    epoch: startEpoch,
+    promise: loadPromise,
+  };
+  return loadPromise;
 }
 
 /**
@@ -212,7 +325,8 @@ export function getSharedMobileHttpTransport(
   cachedSharedTransportKey = key;
   cachedSharedTransportGeneration = boundGeneration;
   let boundIdentity = readConnectedAuthIdentitySnapshot();
-  cachedSharedTransport = createMobileHttpTransport({
+  let transportRevoked = false;
+  const createdTransport = createMobileHttpTransport({
     getServerBaseUrl: () => {
       if (explicitBaseUrl && explicitBaseUrl !== DISCONNECTED_MOBILE_BASE_URL) {
         return explicitBaseUrl;
@@ -222,13 +336,33 @@ export function getSharedMobileHttpTransport(
         ? latest.baseUrl
         : null;
     },
-    getSecureToken: () => resolveMobileSecureToken(explicitAuthMode, explicitToken),
+    getSecureToken: () => {
+      if (transportRevoked) {
+        return null;
+      }
+      return resolveMobileSecureToken(
+        boundGeneration,
+        explicitBaseUrl,
+        explicitAuthMode,
+        explicitToken,
+        explicitWorkspaceId,
+      );
+    },
     getWorkspaceId: () => resolveActiveMobileWorkspaceId(explicitWorkspaceId),
     isOnline: () => useAppStore.getState().isOnline,
     onFetchStatusChange: (status) => {
       useAppStore.getState().setFetchStatus(status);
     },
     onAuthError: async (authErr) => {
+      clearBearerTokenCache();
+      if (authErr.kind === "token_revoked") {
+        transportRevoked = true;
+        if (cachedSharedTransport === createdTransport) {
+          cachedSharedTransport = null;
+          cachedSharedTransportKey = null;
+          cachedSharedTransportGeneration = null;
+        }
+      }
       if (useAppStore.getState().connection.status !== "connected") {
         return;
       }
@@ -257,7 +391,8 @@ export function getSharedMobileHttpTransport(
       });
     },
   });
-  return cachedSharedTransport;
+  cachedSharedTransport = createdTransport;
+  return createdTransport;
 }
 
 export function createConfiguredInkadeClient(

@@ -89,13 +89,13 @@ export interface MobileSdkSyncProviderProps {
   readonly controller?: OfflineSyncController | undefined;
   readonly rebaseRegistry?: ActiveEditorRebaseRegistry | undefined;
   readonly createClient?: MobileClientFactory | undefined;
-  readonly hydrateReplica?: MobileReplicaHydrator | undefined;
 }
 
 /**
  * Root mobile provider mounting `<InkadeSdkProvider>` and `<SyncEngineProvider>` over the EXACT
- * SINGLE `SyncEngine` instance managed by `offline-sync-controller.ts`, hydrating `mobileQueryClient`
- * from SQLite as soon as the session engine is ready, and tearing down cleanly on disconnect/switch.
+ * SINGLE `SyncEngine` instance managed by `offline-sync-controller.ts`, letting the inner
+ * `<SyncEngineProvider>` own SQLite replica hydration in a single coalesced pass, and tearing down
+ * cleanly on disconnect/switch.
  */
 export function MobileSdkSyncProvider({
   children,
@@ -103,7 +103,6 @@ export function MobileSdkSyncProvider({
   controller = mobileOfflineSyncController,
   rebaseRegistry = mobileEditorRebaseRegistry,
   createClient = createConfiguredInkadeClient,
-  hydrateReplica = hydrateQueryClientFromReplica,
 }: MobileSdkSyncProviderProps): React.ReactElement {
   const connection = useAppStore((s) => s.connection);
   const isOnline = useAppStore((s) => s.isOnline);
@@ -163,24 +162,6 @@ export function MobileSdkSyncProvider({
     }
     controller.setOnline(isOnline);
   }, [activeSession, controller, isOnline]);
-
-  useEffect(() => {
-    if (!activeSession) {
-      return;
-    }
-    let cancelled = false;
-    const online = activeSession.engine.getState().online;
-    void hydrateMobileQueryClientFromSession(queryClient, activeSession, online, hydrateReplica).catch(
-      (err) => {
-        if (!cancelled) {
-          console.warn("[mobile-sdk-sync] failed to hydrate query client from SQLite replica", err);
-        }
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [activeSession, hydrateReplica, queryClient]);
 
   useEffect(
     () => () => {

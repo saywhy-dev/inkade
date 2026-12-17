@@ -14,7 +14,7 @@ import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts
 import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
-import { useOptionalWebSyncContext } from "../sync/index.ts";
+import { useWebSyncActions } from "../sync/index.ts";
 import { DocumentArticleEditStage } from "./DocumentArticleEditStage.tsx";
 import { DocumentOutlineStage } from "./DocumentOutlineStage.tsx";
 import {
@@ -82,7 +82,7 @@ function buildArticleEditBridgeActions({
   onOpenSecuritySettings,
   annotationUi,
 }: DocumentDetailStageProps & {
-  readonly offlineEngine: NonNullable<ReturnType<typeof useOptionalWebSyncContext>>["runtime"]["engine"] | null;
+  readonly offlineEngine: NonNullable<ReturnType<typeof useWebSyncActions>>["runtime"]["engine"] | null;
   readonly taskEmbed: ReturnType<typeof useDocumentTaskEmbedHandlers>;
   readonly annotationUi?: ReturnType<typeof useOptionalDocumentAnnotationUi>;
 }): React.ComponentProps<typeof DocumentArticleEditStage>["actions"] {
@@ -208,7 +208,7 @@ function buildArticleEditBridgeActions({
 
 function DocumentArticleEditBridge(
   props: DocumentDetailStageProps & {
-    readonly offlineEngine: NonNullable<ReturnType<typeof useOptionalWebSyncContext>>["runtime"]["engine"] | null;
+    readonly offlineEngine: NonNullable<ReturnType<typeof useWebSyncActions>>["runtime"]["engine"] | null;
     readonly taskEmbed: ReturnType<typeof useDocumentTaskEmbedHandlers>;
   },
 ): React.ReactElement {
@@ -278,9 +278,9 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
   const { client, draft, navigation, stage, review } = state;
   const annotationUi = useOptionalDocumentAnnotationUi();
   const marginaliaUi = useMemo(() => buildMarginaliaSharedUiProps(annotationUi), [annotationUi]);
-  const webSync = useOptionalWebSyncContext();
+  const webSync = useWebSyncActions();
   const offlineEngine =
-    webSync && !webSync.snapshot.degradedState.degraded ? webSync.runtime.engine : null;
+    webSync && !webSync.isLocalStorageDegraded ? webSync.runtime.engine : null;
   const workspaceScope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
   const displayDoc = useMemo<DocumentRecord>(() => {
     const restored = state.documentId

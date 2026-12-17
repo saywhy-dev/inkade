@@ -9,7 +9,7 @@ import {
   type UnifiedSearchHitInput,
   type UnifiedSearchResultItem,
 } from "@inkade/core";
-import type { LocalReplicaStore } from "@inkade/sync-engine";
+import type { LocalReplicaStore, SyncEngineState } from "@inkade/sync-engine";
 import { useCallback, useMemo } from "react";
 import type { InkadeClient } from "../../client.ts";
 import { inkadeQueryKeys, type UnifiedSearchQueryFilter } from "../../query-keys.ts";
@@ -17,7 +17,11 @@ import { useOptionalInkadeSdkContext } from "../provider.tsx";
 import { isOfflineOrNetworkFailure } from "../replica/replica-fallback.ts";
 import { readReplicaDocuments } from "../replica/replica-readers.ts";
 import { readReplicaTasks } from "../replica/replica-tasks.ts";
-import { useOptionalSyncEngine, type SyncEngineContextValue } from "../sync-provider.tsx";
+import {
+  useOptionalSyncEngine,
+  useSyncEngineSelector,
+  type SyncEngineContextValue,
+} from "../sync-provider.tsx";
 import { applyBaseOptions, type BaseQueryOptions } from "./query-helpers.ts";
 
 export type LocalUnifiedSearchFn = (
@@ -64,6 +68,7 @@ export interface UseInkadeUnifiedSearchResult {
 
 const EMPTY_LOCAL_HITS: readonly UnifiedSearchHitInput[] = [];
 const EMPTY_REMOTE_HITS: readonly SearchHit[] = [];
+const selectSyncOnline = (state: SyncEngineState | null): boolean => state?.online ?? true;
 
 async function runLocalSearchQuery(args: {
   readonly searchLocal: LocalUnifiedSearchFn | undefined;
@@ -214,7 +219,7 @@ export function useInkadeUnifiedSearch(
     ...applyBaseOptions(options, isActive && hasLocalSource),
   });
 
-  const isOnline = syncCtx?.syncState?.online ?? true;
+  const isOnline = useSyncEngineSelector(selectSyncOnline);
   const remoteEnabled = isActive && (options?.enableRemote ?? true) && Boolean(client) && isOnline;
   const remoteQuery = useQuery<readonly SearchHit[], Error>({
     queryKey: inkadeQueryKeys.unifiedSearch(keyFilter),

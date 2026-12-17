@@ -16,9 +16,9 @@ import { renderWithApp, type RenderedAppHandle } from "../../test-utils/render-w
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { useConflictResolutionHandlers } from "./WorkspaceSyncOverlays.tsx";
 import {
-  useOptionalWebSyncContext,
-  WebSyncContext,
-  type WebSyncContextValue,
+  useWebSyncActions,
+  WebSyncActionsContext,
+  type WebSyncActionsValue,
 } from "./web-sync-context.ts";
 
 const SPC_A = asSpaceId("spc_01ARZ3NDEKTSV4RRFFQ69G5FA1");
@@ -136,7 +136,7 @@ function makeOutlineConflict(): OutboxMutationRecord {
 }
 
 interface StubWebSync {
-  readonly value: WebSyncContextValue;
+  readonly value: WebSyncActionsValue;
   readonly setConflictDrawerOpenCalls: boolean[];
   readonly duplicateCalls: string[];
 }
@@ -163,13 +163,11 @@ function createStubWebSync(
           }),
       },
     },
-    objectReplica,
-    replicaSnapshot: objectReplica.getSnapshot(),
+    isLocalStorageDegraded: false,
     setConflictDrawerOpen: (open: boolean) => {
       setConflictDrawerOpenCalls.push(open);
     },
-    conflictDrawerOpen: true,
-  } as unknown as WebSyncContextValue;
+  } as unknown as WebSyncActionsValue;
   return { value, setConflictDrawerOpenCalls, duplicateCalls };
 }
 
@@ -178,7 +176,7 @@ function ConflictDuplicateProbe({
 }: {
   readonly conflict?: OutboxMutationRecord | undefined;
 }): React.ReactElement {
-  const webSync = useOptionalWebSyncContext();
+  const webSync = useWebSyncActions();
   const handlers = useConflictResolutionHandlers(webSync, [conflict], SPC_A);
   return (
     <button
@@ -231,9 +229,9 @@ describe("WorkspaceSyncOverlays duplicate-as-new failure path", () => {
     const stub = createStubWebSync(() => Promise.reject(quotaError));
 
     mounted = await renderWithApp(
-      <WebSyncContext.Provider value={stub.value}>
+      <WebSyncActionsContext.Provider value={stub.value}>
         <ConflictDuplicateProbe />
-      </WebSyncContext.Provider>,
+      </WebSyncActionsContext.Provider>,
       { container: harness.container },
     );
     await flushUi();
@@ -277,9 +275,9 @@ describe("WorkspaceSyncOverlays duplicate-as-new failure path", () => {
     const stub = createStubWebSync(() => Promise.resolve());
 
     mounted = await renderWithApp(
-      <WebSyncContext.Provider value={stub.value}>
+      <WebSyncActionsContext.Provider value={stub.value}>
         <ConflictDuplicateProbe />
-      </WebSyncContext.Provider>,
+      </WebSyncActionsContext.Provider>,
       { container: harness.container },
     );
     await flushUi();
@@ -307,9 +305,9 @@ describe("WorkspaceSyncOverlays duplicate-as-new failure path", () => {
     const stub = createStubWebSync(() => Promise.resolve());
 
     mounted = await renderWithApp(
-      <WebSyncContext.Provider value={stub.value}>
+      <WebSyncActionsContext.Provider value={stub.value}>
         <ConflictDuplicateProbe conflict={makeOutlineConflict()} />
-      </WebSyncContext.Provider>,
+      </WebSyncActionsContext.Provider>,
       { container: harness.container },
     );
     await flushUi();
