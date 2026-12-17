@@ -37,6 +37,7 @@ import { createTestQueryClient, renderWithApp } from "../../test-utils/render-wi
 import { getAdeStatusLabel } from "../agents/ade-status-labels.ts";
 import { useThreadBindingControlMutations } from "../agents/useThreadBindingControlMutations.ts";
 import { TopHeaderBar } from "../../components/TopHeaderBar.tsx";
+import { DailyNodeContextMenu } from "./DailyNodeContextMenu.tsx";
 import { DailyOutlineView } from "./DailyOutlineView.tsx";
 import { DailyFocusRail } from "./DailyFocusRail.tsx";
 import { DailyFocusTasksList } from "./DailyFocusTasksList.tsx";
@@ -822,6 +823,105 @@ describe("useThreadBindingControlMutations", () => {
           checkbox?.hasAttribute("data-disabled") ||
           checkbox?.getAttribute("aria-disabled") === "true",
       ).toBe(true);
+    } finally {
+      await handle?.unmount();
+      harness.cleanup();
+    }
+  });
+
+  it("restricts DailyNodeContextMenu task entries strictly to viewMode=tasks and disables focusRootId fallback (M4-P1-6)", async () => {
+    const harness = installWebDomHarness({ locale: "en-US" });
+    let handle: Awaited<ReturnType<typeof renderWithApp>> | null = null;
+    try {
+      const docId = asDocumentId("doc_daily_ctx_mode");
+      const node = makeTestNode({
+        id: asOutlineNodeId("nod_doc_row_1"),
+        documentId: docId,
+        orderKey: "a0",
+        contentMarkdown: "Outline row",
+        contentText: "Outline row",
+        checked: false,
+      });
+      const focusRoot = makeTestNode({
+        id: asOutlineNodeId("nod_focus_root"),
+        documentId: docId,
+        orderKey: "a1",
+        contentMarkdown: "Focus root",
+        contentText: "Focus root",
+        checked: false,
+      });
+      const makeState = (viewMode: "outline" | "document" | "tasks") =>
+        ({
+          dailyDoc: makeTestDoc({ id: docId, kind: "outline", title: "2026-12-11" }),
+          activeDate: "2026-12-11",
+          viewMode,
+          isReadOnly: false,
+          focusRootId: focusRoot.id,
+          nodes: [node, focusRoot],
+          activeNodes: [node, focusRoot],
+          setFocusRootId: () => undefined,
+          setViewMode: () => undefined,
+          openDispatch: () => undefined,
+          promoteOutlineNode: () => Promise.resolve(),
+          updateNodeMutation: { mutate: () => undefined },
+          deleteNodeMutation: { mutate: () => undefined },
+        }) as unknown as DailyWorkspaceState;
+
+      const editorRef = { current: null };
+      handle = await renderWithApp(
+        <DailyNodeContextMenu
+          editorRef={editorRef}
+          onCopyBlockLink={() => undefined}
+          state={makeState("document")}
+        >
+          <div>
+            <div data-node-id={node.id}>Row target</div>
+            <div data-testid="daily-empty-space">Empty canvas</div>
+          </div>
+        </DailyNodeContextMenu>,
+        { container: harness.container },
+      );
+
+      // Right-clicking outside [data-node-id] must not fall back to focusRootId
+      act(() => {
+        harness.container
+          .querySelector('[data-testid="daily-empty-space"]')!
+          .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      });
+      expect(harness.document.body.querySelector('[role="menu"]')).toBeNull();
+
+      // Right-clicking a node in document mode opens outline node actions (not task menu)
+      act(() => {
+        harness.container
+          .querySelector(`[data-node-id="${node.id}"]`)!
+          .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      });
+      const docMenuText = harness.document.body.textContent ?? "";
+      expect(docMenuText).toContain("Zoom into node");
+      expect(docMenuText).not.toContain("Open task details");
+
+      // Switching to tasks mode opens task context menu on [data-node-id]
+      await handle.unmount();
+      handle = await renderWithApp(
+        <DailyNodeContextMenu
+          editorRef={editorRef}
+          onCopyBlockLink={() => undefined}
+          state={makeState("tasks")}
+        >
+          <div>
+            <div data-node-id={node.id}>Task row target</div>
+          </div>
+        </DailyNodeContextMenu>,
+        { container: harness.container },
+      );
+      act(() => {
+        harness.container
+          .querySelector(`[data-node-id="${node.id}"]`)!
+          .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      });
+      const taskMenuText = harness.document.body.textContent ?? "";
+      expect(taskMenuText).toContain("Open details");
+      expect(taskMenuText).not.toContain("Zoom into node");
     } finally {
       await handle?.unmount();
       harness.cleanup();

@@ -1,12 +1,19 @@
-import { describe, expect, it } from "bun:test";
+import "../../test-utils/bootstrap-dom.ts";
+import { afterEach, describe, expect, it } from "bun:test";
 import { asProjectId, asSpaceId, asWorkflowStateId, type SavedViewTaskFilter } from "@inkade/core";
+import React, { act } from "react";
+import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
+import { renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
+import { useTasksFilterAndUrlState } from "./hooks/useTasksFilterAndUrlState.ts";
 import { buildQuickSchedulePresets } from "./schedule-presets.ts";
 import {
   countActiveTaskFilters,
   DEFAULT_TASK_FILTER_STATE,
   deserializeSavedViewTaskFilter,
+  serializeTaskFilterToSavedView,
   serializeTaskFilterToUrl,
 } from "./task-filters.ts";
+import type { TasksViewUrlState } from "./types.ts";
 
 describe("tasks V2 filter model & schedule presets", () => {
   it("serializes and deserializes TaskFilterState without sentinel string leaks", () => {
@@ -104,5 +111,84 @@ describe("tasks V2 filter model & schedule presets", () => {
     expect(presets.find((p) => p.id === "today")?.patch.scheduledDate).toBe("2026-12-16");
     expect(presets.find((p) => p.id === "tomorrow")?.patch.scheduledDate).toBe("2026-12-17");
     expect(presets.find((p) => p.id === "next_week")?.patch.scheduledDate).toBe("2026-12-21");
+  });
+
+  it("round-trips all 4 extended boardGroupBy modes (schedule/status/priority/project) through SavedView", () => {
+    for (const mode of ["schedule", "status", "priority", "project"] as const) {
+      const saved = serializeTaskFilterToSavedView(DEFAULT_TASK_FILTER_STATE, {
+        viewMode: "board",
+        boardGroupBy: mode,
+        groupFilter: "all",
+        statusFilter: "open",
+        filterRules: [],
+      });
+      const restored = deserializeSavedViewTaskFilter(saved);
+      expect(restored.boardGroup).toBe(mode);
+    }
+  });
+});
+
+describe("useTasksFilterAndUrlState URL boardGroup sync (P2-3)", () => {
+  let harness: WebDomHarness | null = null;
+  let rendered: RenderedAppHandle | null = null;
+
+  afterEach(async () => {
+    await rendered?.unmount();
+    rendered = null;
+    harness?.cleanup();
+    harness = null;
+  });
+
+  it("preserves extendedBoardGroup when clearing boardGroup param and resets immediately on browser back", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    let latestState: ReturnType<typeof useTasksFilterAndUrlState> | null = null;
+    const urlPatches: Partial<TasksViewUrlState>[] = [];
+
+    function Probe({
+      urlState,
+      onUrlStateChange,
+    }: {
+      readonly urlState: TasksViewUrlState;
+      readonly onUrlStateChange: (patch: Partial<TasksViewUrlState>) => void;
+    }): null {
+      latestState = useTasksFilterAndUrlState({ urlState, onUrlStateChange });
+      return null;
+    }
+
+    const handleUrlPatch = (patch: Partial<TasksViewUrlState>) => {
+      urlPatches.push(patch);
+    };
+
+    rendered = await renderWithApp(
+      React.createElement(Probe, {
+        urlState: { view: "board", boardGroup: "priority" },
+        onUrlStateChange: handleUrlPatch,
+      }),
+      { container: harness.container },
+    );
+    expect(latestState!.boardGroupBy).toBe("priority");
+
+    // Switching to non-persisted "status" clears urlState.boardGroup -> undefined without wiping extendedBoardGroup.
+    await act(async () => {
+      latestState!.setBoardGroupBy("status");
+      await Promise.resolve();
+    });
+    expect(urlPatches).toEqual([{ boardGroup: undefined }]);
+    await rendered.rerender(
+      React.createElement(Probe, {
+        urlState: { view: "board", boardGroup: undefined },
+        onUrlStateChange: handleUrlPatch,
+      }),
+    );
+    expect(latestState!.boardGroupBy).toBe("status");
+
+    // Browser back to ?boardGroup=priority resets extendedBoardGroup immediately.
+    await rendered.rerender(
+      React.createElement(Probe, {
+        urlState: { view: "board", boardGroup: "priority" },
+        onUrlStateChange: handleUrlPatch,
+      }),
+    );
+    expect(latestState!.boardGroupBy).toBe("priority");
   });
 });

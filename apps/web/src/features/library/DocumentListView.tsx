@@ -39,7 +39,11 @@ import { useLibraryFilterDimensions } from "./library-filter-dimensions.tsx";
 import { LibraryHealthAuditDrawer } from "./LibraryHealthAuditDrawer.tsx";
 import { LibraryHighlightsMode } from "./LibraryHighlightsMode.tsx";
 import { LibraryListMode } from "./LibraryListMode.tsx";
-import type { DocumentListViewProps, LibraryViewUrlState } from "./types.ts";
+import type {
+  DocumentListViewProps,
+  LibraryHighlightsSummary,
+  LibraryViewUrlState,
+} from "./types.ts";
 import { useLibraryWorkspace, type LibraryWorkspaceState } from "./useLibraryWorkspace.ts";
 
 export type { DocumentListViewProps, LibraryViewUrlState };
@@ -121,6 +125,7 @@ function LibraryMainSurface({
   state,
   urlState,
   onUrlStateChange,
+  onHighlightsSummaryChange,
   explicitDocParam,
   scrollToDocIdRef,
   studioScrollRef,
@@ -131,6 +136,7 @@ function LibraryMainSurface({
   readonly state: LibraryWorkspaceState;
   readonly urlState?: LibraryViewUrlState | undefined;
   readonly onUrlStateChange?: ((patch: Partial<LibraryViewUrlState>) => void) | undefined;
+  readonly onHighlightsSummaryChange: (summary: LibraryHighlightsSummary | null) => void;
   readonly explicitDocParam: boolean;
   readonly scrollToDocIdRef: React.MutableRefObject<((docId: DocumentId) => void) | null>;
   readonly studioScrollRef: React.RefObject<HTMLDivElement | null>;
@@ -150,6 +156,7 @@ function LibraryMainSurface({
         }
         onOpenProject={(projectId) => state.navigation.openProject(projectId)}
         onOpenTasks={(opts) => state.navigation.openTasks(opts)}
+        onSummaryChange={onHighlightsSummaryChange}
         onUrlStateChange={onUrlStateChange}
         spaces={state.spaces}
         tagFilter={state.tagFilter}
@@ -170,15 +177,17 @@ function LibraryMainSurface({
   if (!state.displayOptions.showSplitPreview && !explicitDocParam) {
     return (
       <div
-        className={`flex min-h-0 flex-1 flex-col overflow-hidden ${resolveWidthContainerClass({
-          kind: "single-column",
-          canvasWidth: state.canvasWidth,
-        })}`}
+        className="flex min-h-0 w-full flex-1 flex-col"
         data-testid="library-full-width-list"
       >
         <LibraryListMode
+          contentContainerClassName={resolveWidthContainerClass({
+            kind: "single-column",
+            canvasWidth: state.canvasWidth,
+          })}
           listScrollRef={listScrollRef}
           scrollToDocIdRef={scrollToDocIdRef}
+          scrollbarGutter="stable"
           state={state}
         />
       </div>
@@ -278,6 +287,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
   const pdfInputRef = useRef<HTMLInputElement>(null);
   const [schemaDialogOpen, setSchemaDialogOpen] = useState(false);
   const [healthAuditOpen, setHealthAuditOpen] = useState(false);
+  const [highlightsSummary, setHighlightsSummary] = useState<LibraryHighlightsSummary | null>(null);
   const [localSurfaceTab, setLocalSurfaceTab] = useState<"documents" | "highlights">(
     () => props.urlState?.surface ?? "documents",
   );
@@ -369,6 +379,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
               />
             ) : undefined
           }
+          highlightsSummary={surfaceTab === "highlights" ? highlightsSummary : undefined}
           onOpenHealthAudit={() => setHealthAuditOpen(true)}
           onOpenSchemaDialog={() => setSchemaDialogOpen(true)}
           onSurfaceTabChange={handleSurfaceTabChange}
@@ -431,6 +442,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
         <LibraryMainSurface
           explicitDocParam={Boolean(props.urlState?.doc)}
           listScrollRef={listScrollRef}
+          onHighlightsSummaryChange={setHighlightsSummary}
           onOpenSchemaDialog={() => setSchemaDialogOpen(true)}
           onUrlStateChange={props.onUrlStateChange}
           scrollToDocIdRef={scrollToDocIdRef}

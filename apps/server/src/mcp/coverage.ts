@@ -276,6 +276,7 @@ export const REST_ROUTE_MCP_COVERAGE = {
   "PATCH /api/v1/tasks/:taskId": { status: "exposed", mcpTool: "manage_task" },
   "POST /api/v1/tasks/reschedule": REST_OP_MCP_COVERAGE.reschedule_task,
   "POST /api/v1/tasks/batch-update": { status: "exposed", mcpTool: "manage_task", note: "Task updates exposed via manage_task" },
+  "POST /api/v1/tasks/:id/restore": { status: "rest_only", reason: "Human trash restoration in Web UI" },
   "GET /api/v1/calendar-subscriptions": { status: "rest_only", reason: "Owner ICS calendar integration UI" },
   "POST /api/v1/calendar-subscriptions": { status: "rest_only", reason: "Owner ICS calendar integration UI" },
   "PATCH /api/v1/calendar-subscriptions/:subscriptionId": { status: "rest_only", reason: "Owner ICS calendar integration UI" },

@@ -88,6 +88,28 @@ export function sumAgendaPlannedMinutes(
   }, 0);
 }
 
+export interface AgendaPlannedRangeSummary {
+  readonly plannedCount: number;
+  readonly totalPlannedMin: number;
+}
+
+/**
+ * Computes Agenda toolbar count and total planned minutes from the exact same visible-range
+ * projected task list so both numbers always reflect one scope and filter set.
+ */
+export function summarizeAgendaPlannedRange(
+  visibleTasks: readonly AgendaProjectionTask[],
+): AgendaPlannedRangeSummary {
+  let plannedCount = 0;
+  let totalPlannedMin = 0;
+  for (const task of visibleTasks) {
+    if (task.completed) continue;
+    plannedCount += 1;
+    totalPlannedMin += clampAgendaDurationMin(task.durationMin ?? AGENDA_CONFIG.defaultDurationMin);
+  }
+  return { plannedCount, totalPlannedMin };
+}
+
 /**
  * Pool membership: unscheduled work plus overdue work that still has not been planned today.
  * Completed tasks never enter the pool (the grid owns completion, not the backlog).

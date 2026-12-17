@@ -117,6 +117,9 @@ export function LibraryBoardMode({
   const {
     t,
     isReadOnly,
+    isCompact,
+    displayOptions,
+    bindingsByDocId,
     filteredDocs,
     spaceById,
     setBoardGroupByField,
@@ -183,11 +186,14 @@ export function LibraryBoardMode({
       <BoardTrack trackRef={trackRef}>
         {columns.map((column) => (
           <LibraryBoardColumn
+            bindingsByDocId={bindingsByDocId}
             buildMenuItems={rowActions.buildMenuItems}
             cardSchemaFields={cardSchemaFields}
             column={column}
+            displayOptions={displayOptions}
             docs={docsByColumn.get(column.value) ?? []}
             groupFieldKey={effectiveGroupField}
+            isCompact={isCompact}
             key={column.value === null ? "unassigned-bucket" : `val:${column.value}`}
             onMoveDoc={handleMoveDoc}
             onOpenDoc={handleOpenStudioDoc}

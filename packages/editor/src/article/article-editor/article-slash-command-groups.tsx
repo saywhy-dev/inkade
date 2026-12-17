@@ -224,7 +224,9 @@ function buildTaskSlashCommand({
   editor,
   t,
   onQuickCreateTask,
-}: ArticleSlashKnowledgeGroupDeps): SlashCommandItem {
+}: ArticleSlashGroupDeps & {
+  readonly onQuickCreateTask: QuickCreateTaskEmbedHandler;
+}): SlashCommandItem {
   return {
     id: "task",
     category: "knowledge",
@@ -234,47 +236,31 @@ function buildTaskSlashCommand({
     shortcut: "/task",
     icon: <ListCheckIcon className="size-4 text-primary" />,
     run: () => {
-      if (onQuickCreateTask) {
-        void Promise.resolve(onQuickCreateTask())
-          .then((created) => {
-            if (!created || !created.id.trim() || editor.isDestroyed) return;
-            editor
-              .chain()
-              .focus()
-              .insertContent({
-                type: "inkadeTask",
-                attrs: {
-                  taskId: created.id.trim(),
-                  title: created.title ?? "",
-                  display: created.display ?? "card",
-                  rawBody: "",
-                },
-              })
-              .run();
-          })
-          .catch(() => {
-            /* intentional-fallback: host handles task creation error toast */
-          });
-        return;
-      }
-      editor
-        .chain()
-        .focus()
-        .insertContent({
-          type: "inkadeTask",
-          attrs: {
-            taskId: "",
-            title: t("editor.inkadeTaskDraftTitle"),
-            display: "card",
-            rawBody: "",
-          },
+      void Promise.resolve(onQuickCreateTask())
+        .then((created) => {
+          if (!created || !created.id.trim() || editor.isDestroyed) return;
+          editor
+            .chain()
+            .focus()
+            .insertContent({
+              type: "inkadeTask",
+              attrs: {
+                taskId: created.id.trim(),
+                title: created.title ?? "",
+                display: created.display ?? "card",
+                rawBody: "",
+              },
+            })
+            .run();
         })
-        .run();
+        .catch(() => {
+          /* intentional-fallback: host handles task creation error toast */
+        });
     },
   };
 }
 
-/** Group 4 — knowledge & extensions (5): columns, math, mermaid, inkade view, inkade task. */
+/** Group 4 — knowledge & extensions (columns, math, mermaid, inkade view, and optional inkade task). */
 export function buildKnowledgeSlashCommands({
   editor,
   t,
@@ -371,6 +357,6 @@ export function buildKnowledgeSlashCommands({
           })
           .run(),
     },
-    buildTaskSlashCommand({ editor, t, onQuickCreateTask }),
+    ...(onQuickCreateTask ? [buildTaskSlashCommand({ editor, t, onQuickCreateTask })] : []),
   ];
 }

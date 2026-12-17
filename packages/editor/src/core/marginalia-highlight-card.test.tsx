@@ -110,8 +110,12 @@ describe("MarginaliaHighlightCard action hit targets", () => {
     }
     expect(html).toMatch(/<svg[^>]*class="[^"]*size-4/);
     expect(html).toContain('data-slot="marginalia-card-actions"');
-    expect(html).not.toContain("absolute top-1.5 right-1.5");
+    expect(html).toContain("absolute top-1.5 right-1.5");
+    expect(html).not.toContain("md:hidden");
+    expect(html).toContain("bg-popover/95");
     expect(html).toContain('data-inkade-surface="standalone"');
+    expect(html).not.toContain(`data-testid="marginalia-footer-convert-task-${COMMENT.id}"`);
+    expect(html.match(new RegExp(`data-testid="marginalia-convert-task-${COMMENT.id}"`, "g"))).toHaveLength(1);
   });
 
   it("strips outer border and shadow when surface=embedded", () => {
@@ -266,5 +270,59 @@ describe("MarginaliaHighlightCard active collapse & embedded surfaces", () => {
 
     const popoverCard = popover?.querySelector(`[data-marginalia-comment-id="${orphanComment.id}"]`);
     expect(popoverCard?.getAttribute("data-inkade-surface")).toBe("embedded");
+  });
+
+  it("keeps floating header actions hidden while expanded/active until hovered or focused (P1-3)", async () => {
+    domEnv = installEditorDomEnv({ locale: "en-US" });
+    const resolvedComment: EntityCommentRecord = {
+      ...COMMENT,
+      status: "resolved",
+      bodyMarkdown: "Detailed body",
+    };
+
+    root = createRoot(domEnv.container);
+    await act(async () => {
+      root!.render(
+        <InkadeI18nProvider locale="en-US">
+          <MarginaliaHighlightCard
+            actions={ACTIONS}
+            item={{ comment: resolvedComment, replies: [], bindings: [], onlineBridgeSessions: [] }}
+            state={{ ...STATE, isExpanded: true, isActive: true, isDrifted: true, isHovered: false }}
+          />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    const getActionsBar = () =>
+      domEnv!.container.querySelector<HTMLElement>('[data-slot="marginalia-card-actions"]');
+    const actionsBar = getActionsBar();
+    expect(actionsBar).not.toBeNull();
+    expect(actionsBar!.classList.contains("opacity-0")).toBe(true);
+    expect(actionsBar!.classList.contains("pointer-events-none")).toBe(true);
+    expect(actionsBar!.classList.contains("opacity-100")).toBe(false);
+    expect(actionsBar!.className).toContain("group-hover/mcard:opacity-100");
+    expect(actionsBar!.className).toContain("group-focus-within/mcard:opacity-100");
+    expect(actionsBar!.className).toContain("pointer-coarse:opacity-100");
+    expect(domEnv.container.textContent).toContain("Anchor drifted");
+    expect(domEnv.container.textContent).toContain("Resolved");
+
+    await act(async () => {
+      root!.render(
+        <InkadeI18nProvider locale="en-US">
+          <MarginaliaHighlightCard
+            actions={ACTIONS}
+            item={{ comment: resolvedComment, replies: [], bindings: [], onlineBridgeSessions: [] }}
+            state={{ ...STATE, isExpanded: true, isActive: true, isDrifted: true, isHovered: true }}
+          />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    const hoveredBar = getActionsBar();
+    expect(hoveredBar!.classList.contains("opacity-100")).toBe(true);
+    expect(hoveredBar!.classList.contains("pointer-events-auto")).toBe(true);
+    expect(hoveredBar!.classList.contains("opacity-0")).toBe(false);
   });
 });

@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import {
+  asCalendarEventId,
+  asCalendarSubId,
   asDocumentId,
   asEntityCommentId,
   asEntityPropertySchemaId,
@@ -12,6 +14,8 @@ import {
   asWorkflowStateId,
   asWorkspaceId,
   encodeFilterRulesToParam,
+  type CalendarEventInstance,
+  type CalendarScheduleOverview,
   type DocumentRecord,
   type EntityCommentRecord,
   type EntityLinkRecord,
@@ -31,8 +35,11 @@ import {
   type StoredSyncEntity,
 } from "@inkade/sync-engine";
 import { SqliteReplicaStore } from "@inkade/sync-engine/sqlite-adapter";
-import { FIXED_TEST_ISO } from "../../test-helpers.ts";
+import { QueryClient } from "@tanstack/react-query";
+import { inkadeQueryKeys } from "../../query-keys.ts";
+import { FIXED_TEST_ISO, makeTestTask } from "../../test-helpers.ts";
 import { resolveTaskScopeRoot } from "../sync/local-first-task-helpers.ts";
+import { syncTaskCachesFromReplica } from "./replica-cache-sync.ts";
 import { queryAllReplicaEntitiesByAst, queryReplicaSinglePageByAst } from "./replica-ast-query.ts";
 import {
   buildReplicaEntityRecord,
@@ -1698,5 +1705,187 @@ describe("V2 replica entity readers", () => {
     } finally {
       db.close();
     }
+  });
+
+  test("syncTaskCachesFromReplica cascades task updates to mounted calendarEvents overviews and invalidates unsettled entries", async () => {
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    });
+    const store = new MemoryReplicaStore("rep_sync_cal_cascade");
+    const extEvent: CalendarEventInstance = {
+      id: "ext_1",
+      eventId: asCalendarEventId("cev_1"),
+      subscriptionId: asCalendarSubId("csub_1"),
+      subscriptionName: "Work",
+      color: "#3b82f6",
+      uid: "uid_1",
+      title: "Team Sync",
+      description: null,
+      location: null,
+      startAt: "2026-12-10T10:00:00.000Z",
+      endAt: "2026-12-10T11:00:00.000Z",
+      allDay: false,
+      timezone: "UTC",
+      recurring: false,
+      readOnly: true,
+    };
+    const openCalKey = inkadeQueryKeys.calendarEvents({ start: "2026-12-01", end: "2026-12-31" });
+    const unsettledCalKey = inkadeQueryKeys.calendarEvents({ start: "2026-11-01", end: "2026-11-30" });
+    const extArrayKey = inkadeQueryKeys.calendarEvents({
+      start: "2026-12-01",
+      end: "2026-12-31",
+      subscriptionId: asCalendarSubId("csub_1"),
+    });
+
+    const staleServerTask = {
+      taskId: asTaskId("tsk_server_only"),
+      taskKey: null,
+      spaceId: spcA,
+      projectId: null,
+      statusId: asWorkflowStateId("wst_open"),
+      priority: "none" as const,
+      title: "Server Only Task",
+      scheduledDate: "2026-12-15",
+      scheduledEndDate: null,
+      scheduledSlot: null,
+      scheduledStartMin: null,
+      durationMin: null,
+      dueDate: null,
+      dueTimeMin: null,
+      recurrenceRule: null,
+      completedAt: null,
+      canceledAt: null,
+    };
+    qc.setQueryData<CalendarScheduleOverview>(openCalKey, {
+      events: [extEvent],
+      tasks: [staleServerTask],
+    });
+    qc.getQueryCache().build(qc, { queryKey: unsettledCalKey });
+    qc.setQueryData(extArrayKey, [extEvent]);
+
+    const invalidatedKeys: string[] = [];
+    const origInvalidate = qc.invalidateQueries.bind(qc);
+    qc.invalidateQueries = (filters, opts) => {
+      invalidatedKeys.push(JSON.stringify(filters?.queryKey));
+      return origInvalidate(filters, opts);
+    };
+
+    // Unbootstrapped & empty replica: invalidates calendarEvents without wiping cached tasks
+    await syncTaskCachesFromReplica(qc, store);
+    expect(qc.getQueryData<CalendarScheduleOverview>(openCalKey)?.tasks).toEqual([staleServerTask]);
+    expect(invalidatedKeys).toContain(JSON.stringify(openCalKey));
+    expect(invalidatedKeys).toContain(JSON.stringify(unsettledCalKey));
+
+    // Unbootstrapped replica with one local task merges with unknown server tasks
+    const inRangeTask = makeTestTask({
+      id: asTaskId("tsk_cal_in_range"),
+      spaceId: spcA,
+      title: "In Range Task",
+      scheduledDate: "2026-12-12",
+      scheduledStartMin: 540,
+      durationMin: 60,
+    });
+    const spanOverlapTask = makeTestTask({
+      id: asTaskId("tsk_cal_span"),
+      spaceId: spcA,
+      title: "Multi-day Overlap",
+      scheduledDate: "2026-12-28",
+      scheduledEndDate: "2027-01-03",
+    });
+    const outOfRangeTask = makeTestTask({
+      id: asTaskId("tsk_cal_out"),
+      spaceId: spcA,
+      title: "Out of Range",
+      scheduledDate: "2027-02-01",
+    });
+    await store.applyEntriesMonotonic([
+      buildReplicaEntityRecord("task", inRangeTask.id, inRangeTask, {
+        spaceId: spcA,
+        scopeRootType: "task",
+        scopeRootId: inRangeTask.id,
+        version: 1,
+        updatedAt: FIXED_TEST_ISO,
+      }),
+      buildReplicaEntityRecord("task", spanOverlapTask.id, spanOverlapTask, {
+        spaceId: spcA,
+        scopeRootType: "task",
+        scopeRootId: spanOverlapTask.id,
+        version: 1,
+        updatedAt: FIXED_TEST_ISO,
+      }),
+      buildReplicaEntityRecord("task", outOfRangeTask.id, outOfRangeTask, {
+        spaceId: spcA,
+        scopeRootType: "task",
+        scopeRootId: outOfRangeTask.id,
+        version: 1,
+        updatedAt: FIXED_TEST_ISO,
+      }),
+    ]);
+
+    invalidatedKeys.length = 0;
+    await syncTaskCachesFromReplica(qc, store);
+    const mergedOverview = qc.getQueryData<CalendarScheduleOverview>(openCalKey);
+    expect(mergedOverview?.events).toEqual([extEvent]);
+    expect(mergedOverview?.tasks.map((t) => t.taskId)).toEqual([
+      inRangeTask.id,
+      staleServerTask.taskId,
+      spanOverlapTask.id,
+    ]);
+    expect(invalidatedKeys).toContain(JSON.stringify(unsettledCalKey));
+    expect(qc.getQueryData(extArrayKey)).toEqual([extEvent]);
+
+    // Bootstrapped replica is authoritative: default includeCompleted !== false retains completed tasks,
+    // while explicit includeCompleted: false filters completed tasks out and drops unknown server-only tasks.
+    const closedCalKey = inkadeQueryKeys.calendarEvents({
+      start: "2026-12-01",
+      end: "2026-12-31",
+      includeCompleted: false,
+    } as never);
+    qc.setQueryData<CalendarScheduleOverview>(closedCalKey, {
+      events: [extEvent],
+      tasks: [staleServerTask],
+    });
+    await store.putMeta({
+      key: "primary",
+      syncEpoch: "ep_cal",
+      lastSeq: 5,
+      scopeHash: "sc_cal",
+      bootstrapComplete: true,
+      bootstrapPhase: "ready",
+      bootstrapStartSeq: 0,
+      bootstrapCursor: null,
+      lastChecksumAt: null,
+      lastPullAt: 1_700_000_000_000,
+      lastPushAt: null,
+      serverInstanceId: "srv_cal",
+    });
+    const completedInRange = makeTestTask({
+      ...inRangeTask,
+      completedAt: FIXED_TEST_ISO,
+    });
+    await store.applyEntriesMonotonic([
+      buildReplicaEntityRecord("task", completedInRange.id, completedInRange, {
+        spaceId: spcA,
+        scopeRootType: "task",
+        scopeRootId: completedInRange.id,
+        version: 2,
+        updatedAt: "2026-12-12T10:00:00.000Z",
+      }),
+    ]);
+    await syncTaskCachesFromReplica(qc, store);
+    const bootstrappedOverview = qc.getQueryData<CalendarScheduleOverview>(openCalKey);
+    expect(bootstrappedOverview?.tasks.map((t) => t.taskId)).toEqual([
+      inRangeTask.id,
+      spanOverlapTask.id,
+    ]);
+    const closedOverview = qc.getQueryData<CalendarScheduleOverview>(closedCalKey);
+    expect(closedOverview?.tasks.map((t) => t.taskId)).toEqual([spanOverlapTask.id]);
+
+    // skipUnsettled skips error-state queries
+    qc.setQueryData<CalendarScheduleOverview>(openCalKey, { events: [extEvent], tasks: [staleServerTask] });
+    const qEntry = qc.getQueryCache().find({ queryKey: openCalKey, exact: true });
+    qEntry?.setState({ status: "error", error: new Error("boom") } as never);
+    await syncTaskCachesFromReplica(qc, store, { skipUnsettled: true });
+    expect(qc.getQueryData<CalendarScheduleOverview>(openCalKey)?.tasks).toEqual([staleServerTask]);
   });
 });

@@ -13,6 +13,9 @@ import {
   cn,
   ConfirmActionDialog,
   EmptyState,
+  Popover,
+  PopoverPopup,
+  PopoverTrigger,
   SegmentedControl,
   SegmentedControlItem,
   Switch,
@@ -85,15 +88,15 @@ function SubscriptionColorSwatches({
   readonly onSelect: (color: string) => void;
 }): React.ReactElement {
   return (
-    <div className="flex flex-wrap items-center gap-1 pl-4.5">
+    <div className="grid grid-cols-4 gap-1.5" data-agenda-swatch-palette="">
       {AGENDA_SUBSCRIPTION_COLORS.map((color) => (
         <button
           aria-label={color}
           aria-pressed={current.toLowerCase() === color.toLowerCase()}
           className={cn(
-            "size-3 rounded-full border transition-transform duration-[var(--duration-micro)]",
+            "size-4 rounded-full border transition-transform duration-[var(--duration-micro)]",
             current.toLowerCase() === color.toLowerCase()
-              ? "scale-110 border-foreground/70"
+              ? "scale-110 border-foreground/80 ring-1 ring-foreground/40"
               : "border-transparent hover:scale-110",
           )}
           data-agenda-swatch={color}
@@ -224,11 +227,33 @@ export function AgendaCalendarLayers({
               >
                 <div className="flex items-center justify-between gap-1">
                   <div className="flex min-w-0 items-center gap-1.5">
-                    <span
-                      aria-hidden="true"
-                      className="size-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: sub.color }}
-                    />
+                    <Popover>
+                      <PopoverTrigger
+                        render={
+                          <button
+                            aria-label={t("tasks.agendaColorModeLabel")}
+                            className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border/70 transition-transform duration-[var(--duration-micro)] hover:scale-110 disabled:cursor-not-allowed disabled:opacity-60"
+                            data-agenda-swatch-trigger={sub.id}
+                            disabled={readonly || updateMutation.isPending}
+                            title={sub.color}
+                            type="button"
+                          />
+                        }
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="size-2.5 rounded-full"
+                          style={{ backgroundColor: sub.color }}
+                        />
+                      </PopoverTrigger>
+                      <PopoverPopup align="start" className="w-auto p-2">
+                        <SubscriptionColorSwatches
+                          current={sub.color}
+                          disabled={readonly || updateMutation.isPending}
+                          onSelect={(color) => handleRecolor(sub.id, color)}
+                        />
+                      </PopoverPopup>
+                    </Popover>
                     <span className="truncate text-[11px] font-medium text-foreground">{sub.name}</span>
                   </div>
                   <div className="flex shrink-0 items-center">
@@ -263,12 +288,7 @@ export function AgendaCalendarLayers({
                     ) : null}
                   </div>
                 </div>
-                <SubscriptionColorSwatches
-                  current={sub.color}
-                  disabled={readonly || updateMutation.isPending}
-                  onSelect={(color) => handleRecolor(sub.id, color)}
-                />
-                <div className="flex flex-wrap items-center gap-1 pl-4.5 text-[11px] text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-1 pl-5.5 text-[11px] text-muted-foreground">
                   <span data-testid="calendar-subscription-last-synced">
                     {formatCalendarLastSynced(sub.lastSyncedAt, t)}
                   </span>

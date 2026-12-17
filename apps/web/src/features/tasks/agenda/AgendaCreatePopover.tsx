@@ -13,6 +13,7 @@ export interface AgendaCreateSubmitPayload {
   readonly rawText: string;
   readonly dismissedTokenIds: readonly string[];
   readonly contextDefaults: Partial<TaskCreateContextDefaults>;
+  readonly scheduledEndDate?: string | null | undefined;
 }
 
 export interface AgendaCreatePopoverProps {
@@ -54,6 +55,10 @@ export function AgendaCreatePopover({
         durationMin: selection.durationMin,
       };
   const timeLabel = formatAgendaSelectionLabel(selection);
+  const dateHeading =
+    selection.scheduledEndDate && selection.scheduledEndDate > selection.scheduledDate
+      ? `${formatDailyHeading(selection.scheduledDate, locale)} – ${formatDailyHeading(selection.scheduledEndDate, locale)}`
+      : formatDailyHeading(selection.scheduledDate, locale);
 
   return (
     <AgendaAnchoredPopover
@@ -68,7 +73,7 @@ export function AgendaCreatePopover({
         <CalendarIcon className="size-3" />
         <span className="truncate">{t("tasks.agendaCreateInSlot")}</span>
         <span className="ml-auto shrink-0 font-mono tabular-nums text-foreground">
-          {formatDailyHeading(selection.scheduledDate, locale)}
+          {dateHeading}
         </span>
       </div>
       <div className="p-2.5">
@@ -84,6 +89,7 @@ export function AgendaCreatePopover({
               rawText: payload.rawText,
               dismissedTokenIds: payload.dismissedTokenIds,
               contextDefaults,
+              ...(selection.scheduledEndDate ? { scheduledEndDate: selection.scheduledEndDate } : {}),
             });
             onClose();
           }}

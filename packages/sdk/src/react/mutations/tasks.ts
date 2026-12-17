@@ -1,30 +1,49 @@
-import type { UseMutationResult } from "@tanstack/react-query";
-import type {
-  BatchUpdateTasksInput,
-  CancelTaskDelegationInput,
-  CompleteFocusSessionInput,
-  CreateFocusSessionInput,
-  CreateTaskInput,
-  CreateTaskReminderInput,
-  DelegateTaskInput,
-  FocusSessionId,
-  FocusSessionRecord,
-  RescheduleTaskInput,
-  TaskAssignmentId,
-  TaskAssignmentRecord,
-  TaskId,
-  TaskRecord,
-  TaskReminderId,
-  TaskReminderRecord,
-  UpdateTaskInput,
+import {
+  useMutation,
+  useQueryClient,
+  type QueryClient,
+  type UseMutationResult,
+} from "@tanstack/react-query";
+import {
+  createClientDeterministicId,
+  ID_PREFIXES,
+  type BatchUpdateTasksInput,
+  type CancelTaskDelegationInput,
+  type CompleteFocusSessionInput,
+  type CreateFocusSessionInput,
+  type CreateTaskInput,
+  type CreateTaskReminderInput,
+  type DelegateTaskInput,
+  type FocusSessionId,
+  type FocusSessionRecord,
+  type RescheduleTaskInput,
+  type TaskAssignmentId,
+  type TaskAssignmentRecord,
+  type TaskId,
+  type TaskRecord,
+  type TaskReminderId,
+  type TaskReminderRecord,
+  type UpdateTaskInput,
 } from "@inkade/core";
 import type {
   AssignTaskInput,
   BatchUpdateTasksResponse,
   DelegateTaskResponse,
+  InkadeClient,
 } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
+import { useInkadeClient } from "../provider.tsx";
+import {
+  applyOptimisticCreateToTaskCaches,
+  applyOptimisticDeleteToTaskCaches,
+  applyOptimisticPatchToTaskCaches,
+  buildOptimisticTaskMutationCallbacks,
+  invalidateCalendarEventsCaches,
+  reconcileCreatedTaskInCaches,
+  reconcileUpdatedTasksInCaches,
+  type TaskCacheSnapshot,
+} from "../replica/task-cache-optimism.ts";
 import { useInkadeMutation, type InkadeMutationOptions } from "./mutation-helpers.ts";
 
 export interface UpdateTaskMutationVariables {
@@ -95,15 +114,66 @@ export interface UnassignTaskMutationVariables {
   } | undefined;
 }
 
+function useOptimisticTaskMutation<TData, TVariables>(
+  config: {
+    readonly mutationFn: (client: InkadeClient, variables: TVariables) => Promise<TData>;
+    readonly applyOptimistic: (
+      queryClient: QueryClient,
+      variables: TVariables,
+    ) => { readonly snapshot: TaskCacheSnapshot; readonly tempId?: TaskId | undefined };
+    readonly onSuccessInvalidate: (args: {
+      readonly data: TData;
+      readonly variables: TVariables;
+      readonly queryClient: QueryClient;
+      readonly tempId?: TaskId | undefined;
+    }) => readonly unknown[] | Promise<void>;
+  },
+  options?: InkadeMutationOptions<TData, TVariables>,
+): UseMutationResult<TData, Error, TVariables> {
+  const client = useInkadeClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    ...buildOptimisticTaskMutationCallbacks<TData, TVariables>({
+      queryClient,
+      applyOptimistic: (variables) => config.applyOptimistic(queryClient, variables),
+      onSuccessInternal: async ({ data, variables, tempId }) => {
+        const pending = config.onSuccessInvalidate({ data, variables, queryClient, tempId });
+        if (Array.isArray(pending)) {
+          await Promise.all(pending);
+        } else {
+          await pending;
+        }
+      },
+      options,
+    }),
+    mutationFn: (variables) => config.mutationFn(client, variables),
+  });
+}
+
 export function useCreateTaskMutation(
   options?: InkadeMutationOptions<TaskRecord, CreateTaskInput>,
 ): UseMutationResult<TaskRecord, Error, CreateTaskInput> {
-  return useInkadeMutation(
+  return useOptimisticTaskMutation(
     {
       mutationFn: (client, input) => client.tasks.create(input),
-      onSuccessInvalidate: ({ data, queryClient }) => {
-        queryClient.setQueryData(inkadeQueryKeys.task(data.id), data);
-        return inkadeInvalidations.taskChanged(queryClient, data.id);
+      applyOptimistic: (queryClient, input) => {
+        const tempId = createClientDeterministicId(ID_PREFIXES.task);
+        return {
+          snapshot: applyOptimisticCreateToTaskCaches(
+            queryClient,
+            tempId,
+            input,
+            new Date().toISOString(),
+          ),
+          tempId,
+        };
+      },
+      onSuccessInvalidate: ({ data, queryClient, tempId }) => {
+        reconcileCreatedTaskInCaches(queryClient, tempId, data);
+        return [
+          ...inkadeInvalidations.taskChanged(queryClient, data.id),
+          invalidateCalendarEventsCaches(queryClient),
+        ];
       },
     },
     options,
@@ -113,12 +183,22 @@ export function useCreateTaskMutation(
 export function useUpdateTaskMutation(
   options?: InkadeMutationOptions<TaskRecord, UpdateTaskMutationVariables>,
 ): UseMutationResult<TaskRecord, Error, UpdateTaskMutationVariables> {
-  return useInkadeMutation(
+  return useOptimisticTaskMutation(
     {
       mutationFn: (client, { taskId, input }) => client.tasks.update(taskId, input),
+      applyOptimistic: (queryClient, { taskId, input }) => ({
+        snapshot: applyOptimisticPatchToTaskCaches(
+          queryClient,
+          [{ taskId, patch: input }],
+          new Date().toISOString(),
+        ),
+      }),
       onSuccessInvalidate: ({ data, queryClient }) => {
-        queryClient.setQueryData(inkadeQueryKeys.task(data.id), data);
-        return inkadeInvalidations.taskChanged(queryClient, data.id);
+        reconcileUpdatedTasksInCaches(queryClient, [data]);
+        return [
+          ...inkadeInvalidations.taskChanged(queryClient, data.id),
+          invalidateCalendarEventsCaches(queryClient),
+        ];
       },
     },
     options,
@@ -135,11 +215,19 @@ export function useDeleteTaskMutation(
   Error,
   DeleteTaskMutationVariables
 > {
-  return useInkadeMutation(
+  return useOptimisticTaskMutation(
     {
       mutationFn: (client, { taskId, hard }) => client.tasks.delete(taskId, { hard }),
-      onSuccessInvalidate: ({ variables, queryClient }) =>
-        inkadeInvalidations.taskChanged(queryClient, variables.taskId),
+      applyOptimistic: (queryClient, { taskId }) => ({
+        snapshot: applyOptimisticDeleteToTaskCaches(queryClient, taskId),
+      }),
+      onSuccessInvalidate: ({ variables, queryClient }) => {
+        queryClient.removeQueries({ queryKey: inkadeQueryKeys.task(variables.taskId), exact: true });
+        return [
+          ...inkadeInvalidations.taskChanged(queryClient, variables.taskId),
+          invalidateCalendarEventsCaches(queryClient),
+        ];
+      },
     },
     options,
   );
@@ -148,12 +236,22 @@ export function useDeleteTaskMutation(
 export function useCompleteTaskMutation(
   options?: InkadeMutationOptions<TaskRecord, CompleteTaskMutationVariables>,
 ): UseMutationResult<TaskRecord, Error, CompleteTaskMutationVariables> {
-  return useInkadeMutation(
+  return useOptimisticTaskMutation(
     {
       mutationFn: (client, { taskId, completed }) => client.tasks.complete(taskId, completed),
+      applyOptimistic: (queryClient, { taskId, completed }) => ({
+        snapshot: applyOptimisticPatchToTaskCaches(
+          queryClient,
+          [{ taskId, patch: { completed: completed ?? true } }],
+          new Date().toISOString(),
+        ),
+      }),
       onSuccessInvalidate: ({ data, queryClient }) => {
-        queryClient.setQueryData(inkadeQueryKeys.task(data.id), data);
-        return inkadeInvalidations.taskChanged(queryClient, data.id);
+        reconcileUpdatedTasksInCaches(queryClient, [data]);
+        return [
+          ...inkadeInvalidations.taskChanged(queryClient, data.id),
+          invalidateCalendarEventsCaches(queryClient),
+        ];
       },
     },
     options,
@@ -163,16 +261,34 @@ export function useCompleteTaskMutation(
 export function useReorderTaskMutation(
   options?: InkadeMutationOptions<TaskRecord, ReorderTaskMutationVariables>,
 ): UseMutationResult<TaskRecord, Error, ReorderTaskMutationVariables> {
-  return useInkadeMutation(
+  return useOptimisticTaskMutation(
     {
       mutationFn: (client, { taskId, orderKey, parentTaskId }) =>
         client.tasks.reorder(taskId, {
           orderKey,
           ...(parentTaskId !== undefined ? { parentTaskId } : {}),
         }),
+      applyOptimistic: (queryClient, { taskId, orderKey, parentTaskId }) => ({
+        snapshot: applyOptimisticPatchToTaskCaches(
+          queryClient,
+          [
+            {
+              taskId,
+              patch: {
+                orderKey,
+                ...(parentTaskId !== undefined ? { parentTaskId } : {}),
+              },
+            },
+          ],
+          new Date().toISOString(),
+        ),
+      }),
       onSuccessInvalidate: ({ data, queryClient }) => {
-        queryClient.setQueryData(inkadeQueryKeys.task(data.id), data);
-        return inkadeInvalidations.taskChanged(queryClient, data.id);
+        reconcileUpdatedTasksInCaches(queryClient, [data]);
+        return [
+          ...inkadeInvalidations.taskChanged(queryClient, data.id),
+          invalidateCalendarEventsCaches(queryClient),
+        ];
       },
     },
     options,
@@ -182,14 +298,25 @@ export function useReorderTaskMutation(
 export function useBatchUpdateTasksMutation(
   options?: InkadeMutationOptions<BatchUpdateTasksResponse, BatchUpdateTasksInput>,
 ): UseMutationResult<BatchUpdateTasksResponse, Error, BatchUpdateTasksInput> {
-  return useInkadeMutation(
+  return useOptimisticTaskMutation(
     {
       mutationFn: (client, input) => client.tasks.batchUpdate(input),
+      applyOptimistic: (queryClient, input) => {
+        const { taskIds, ...patch } = input;
+        return {
+          snapshot: applyOptimisticPatchToTaskCaches(
+            queryClient,
+            taskIds.map((taskId) => ({ taskId, patch })),
+            new Date().toISOString(),
+          ),
+        };
+      },
       onSuccessInvalidate: ({ data, queryClient }) => {
-        for (const task of data.updated) {
-          queryClient.setQueryData(inkadeQueryKeys.task(task.id), task);
-        }
-        return inkadeInvalidations.taskChanged(queryClient);
+        reconcileUpdatedTasksInCaches(queryClient, data.updated);
+        return [
+          ...inkadeInvalidations.taskChanged(queryClient),
+          invalidateCalendarEventsCaches(queryClient),
+        ];
       },
     },
     options,
@@ -199,12 +326,25 @@ export function useBatchUpdateTasksMutation(
 export function useRescheduleTaskMutation(
   options?: InkadeMutationOptions<TaskRecord, RescheduleTaskInput>,
 ): UseMutationResult<TaskRecord, Error, RescheduleTaskInput> {
-  return useInkadeMutation(
+  return useOptimisticTaskMutation(
     {
       mutationFn: (client, input) => client.tasks.reschedule(input),
+      applyOptimistic: (queryClient, variables) => {
+        const { taskId, ...schedulePatch } = variables;
+        return {
+          snapshot: applyOptimisticPatchToTaskCaches(
+            queryClient,
+            [{ taskId, patch: schedulePatch }],
+            new Date().toISOString(),
+          ),
+        };
+      },
       onSuccessInvalidate: ({ data, queryClient }) => {
-        queryClient.setQueryData(inkadeQueryKeys.task(data.id), data);
-        return inkadeInvalidations.taskChanged(queryClient, data.id);
+        reconcileUpdatedTasksInCaches(queryClient, [data]);
+        return [
+          ...inkadeInvalidations.taskChanged(queryClient, data.id),
+          invalidateCalendarEventsCaches(queryClient),
+        ];
       },
     },
     options,

@@ -187,18 +187,22 @@ describe("AgendaPlanningSidebar", () => {
     expect(pool.querySelectorAll('button[aria-label="All Spaces"], [role="combobox"]')).toHaveLength(0);
   });
 
-  it("exposes Calendar Layers color mode inside the panel", async () => {
-    const dashboard = await mount();
-    const layersToggle = [...harness.container.querySelectorAll<HTMLButtonElement>("button")].find(
+  it("keeps Calendar Layers out of the planning sidebar and highlights Mini Month today + week hover", async () => {
+    await mount();
+    const rail = harness.container.querySelector<HTMLElement>('[data-testid="agenda-anytime-rail"]')!;
+    const layersToggle = [...rail.querySelectorAll<HTMLButtonElement>("button")].find(
       (button) => button.textContent?.trim() === "Calendar layers",
     );
-    expect(layersToggle).toBeDefined();
-    click(layersToggle);
-    const layers = harness.container.querySelector<HTMLElement>('[data-testid="agenda-calendar-layers"]');
-    expect(layers).not.toBeNull();
-    const priorityItem = layers!.querySelector<HTMLElement>('[data-agenda-color-mode="priority"]');
-    click(priorityItem);
-    expect(dashboard.colorModes).toEqual(["priority"]);
+    expect(layersToggle).toBeUndefined();
+    expect(rail.querySelector('[data-testid="agenda-calendar-layers"]')).toBeNull();
+
+    const miniMonth = rail.querySelector<HTMLElement>('[data-testid="agenda-mini-month"]')!;
+    const todayCell = miniMonth.querySelector<HTMLElement>('[data-agenda-mini-day="2026-12-11"]')!;
+    expect(todayCell.className).toContain("ring-1");
+    expect(todayCell.className).toContain("ring-primary/60");
+    const activeWeekCell = miniMonth.querySelector<HTMLElement>('[data-agenda-mini-day="2026-12-08"]')!;
+    expect(activeWeekCell.className).toContain("bg-primary/10");
+    expect(activeWeekCell.className).toContain("hover:bg-primary/18");
   });
 
   it("collapses to a 48px rail that keeps the seam header and re-expands", async () => {

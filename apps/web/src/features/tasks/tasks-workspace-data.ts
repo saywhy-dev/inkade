@@ -10,7 +10,7 @@ import {
   shouldResetGroupForCreatedTask,
   useTasksWorkspaceVisibleTasks,
 } from "./tasks-workspace-derived.ts";
-import { TASK_RULE_STATUS } from "./tasks-filter-rules.ts";
+import { hasTopBarStatusFilter } from "./tasks-filter-rules.ts";
 import { useTaskFilterRules } from "./tasks-filter-rules-state.ts";
 import { useTasksMutations } from "./useTasksMutations.ts";
 import type { TasksViewProps, TaskStatusFilter } from "./types.ts";
@@ -85,7 +85,7 @@ export function useTasksWorkspaceData(options: TasksWorkspaceDataOptions) {
   });
   const { filterRules } = filterRulesLayer;
   const effectiveStatusFilter: TaskStatusFilter = filterRulesLayer.scalars.statusFilter;
-  const hasStatusRule = filterRules.some((r) => r.dimensionId === TASK_RULE_STATUS && r.values.length > 0);
+  const hasStatusRule = hasTopBarStatusFilter(filterRules);
   const savedViews = useTasksSavedViewMutations({
     t,
     activeSavedViewId: filterState.activeSavedViewId,
@@ -93,7 +93,7 @@ export function useTasksWorkspaceData(options: TasksWorkspaceDataOptions) {
     filterState: ruleSeedState,
     filterRules,
     viewMode: filterState.viewMode,
-    boardGroupBy: filterState.persistedBoardGroup,
+    boardGroupBy: filterState.boardGroupBy,
     groupFilter: filterState.groupFilter,
     statusFilter: effectiveStatusFilter,
   });

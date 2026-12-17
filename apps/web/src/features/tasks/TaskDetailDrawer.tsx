@@ -20,6 +20,7 @@ import { RichMarkdownComposer, type RichMarkdownComposerHandle } from "@inkade/e
 import { findWorkspaceDocByTarget } from "@inkade/editor/core";
 import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { useInkadeTask } from "@inkade/sdk/react";
 import {
   Button,
   cn,
@@ -54,6 +55,7 @@ import { TaskDetailHeader } from "./components/TaskDetailHeader.tsx";
 import { TaskDetailLinksAndProperties } from "./components/TaskDetailLinksAndProperties.tsx";
 import { TaskDetailNotesPanel } from "./components/TaskDetailNotesPanel.tsx";
 import { TaskDetailPropertyStrip } from "./components/TaskDetailPropertyStrip.tsx";
+import { RecurrencePropertyPill, TaskMilestoneSelectorField } from "./components/TaskPropertyMoreGroup.tsx";
 import { TaskDetailSubtasksSection } from "./components/TaskDetailSubtasksSection.tsx";
 import { TaskTrackingChip } from "./components/TaskDetailTrackingSection.tsx";
 import { TaskDualTrackSection } from "./components/TaskDualTrackSection.tsx";
@@ -61,6 +63,7 @@ import { useTaskDraftAutosave } from "./hooks/useTaskDraftAutosave.ts";
 
 export interface TaskDetailDrawerProps {
   readonly task: TaskRecord | null;
+  readonly parentTask?: TaskRecord | undefined;
   readonly open: boolean;
   readonly todayDate: string;
   readonly loading?: boolean | undefined;
@@ -93,6 +96,7 @@ export interface TaskDetailDrawerProps {
     | undefined;
   readonly onOpenDocument?: ((docId: DocumentId) => void) | undefined;
   readonly onSelectSubtask?: ((subtask: TaskRecord) => void) | undefined;
+  readonly onSelectParentTask?: ((parentTaskId: TaskId) => void) | undefined;
   readonly finalFocus?: React.ComponentProps<typeof DrawerPopup>["finalFocus"] | undefined;
 }
 
@@ -251,7 +255,9 @@ function TaskDetailDrawerBody({
   readonly openDocInSidePeek: (docId: DocumentId) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const [morePropertiesOpen, setMorePropertiesOpen] = useState(false);
+  const [morePropertiesOpen, setMorePropertiesOpen] = useState(() =>
+    Boolean(task.delegatedBindingId),
+  );
   const morePropertiesSectionRef = useRef<HTMLElement | null>(null);
   // Progressive disclosure at the bottom of a scrollable drawer must reveal what it just opened:
   // without this the assignee / delegate row stays below the 390px viewport edge and is untappable.
@@ -301,7 +307,7 @@ function TaskDetailDrawerBody({
         onSelectStatusId={(statusId) => autosave.applyDiscretePatch({ statusId })}
         milestoneIdDraft={autosave.milestoneIdDraft} onSelectMilestone={(milestoneId) => autosave.applyDiscretePatch({ milestoneId })}
         priorityDraft={autosave.priorityDraft} projectIdDraft={autosave.projectIdDraft} projects={projects} readonly={readonly}
-        recurrenceDraft={autosave.recurrenceDraft} scheduledDateDraft={autosave.scheduledDateDraft} startTimeDraft={autosave.startTimeDraft}
+        recurrenceDraft={autosave.recurrenceDraft} scheduledDateDraft={autosave.scheduledDateDraft} showMoreGroup={false} startTimeDraft={autosave.startTimeDraft}
         statusIdDraft={autosave.statusIdDraft ?? task.statusId} task={task} todayDate={todayDate} workflowStates={workflowStates}
       />
       <TaskLinkedDocumentsStrip linkedDocs={linkedDocs} onOpen={openLinkedDoc} onSidePeek={openDocInSidePeek} />
@@ -324,7 +330,27 @@ function TaskDetailDrawerBody({
           </span>
           <ChevronDownIcon className={cn("size-3.5 transition-transform", morePropertiesOpen && "rotate-180")} />
         </Button>
-        <div className={cn("flex flex-col gap-4", morePropertiesOpen ? undefined : "hidden")} data-testid="task-more-properties-body">
+        <div className={cn("flex flex-col gap-3", morePropertiesOpen ? undefined : "hidden")} data-testid="task-more-properties-body">
+          {!autosave.recurrenceDraft || (!autosave.milestoneIdDraft && autosave.projectIdDraft) ? (
+            <div className="flex flex-wrap items-center gap-1.5" data-testid="task-more-properties-schedule-row">
+              {!autosave.recurrenceDraft ? (
+                <RecurrencePropertyPill
+                  onRecurrenceSelect={(rule) => autosave.applyDiscretePatch({ recurrenceRule: rule })}
+                  recurrenceDraft={autosave.recurrenceDraft}
+                  readonly={readonly}
+                  taskId={task.id}
+                />
+              ) : null}
+              {!autosave.milestoneIdDraft && autosave.projectIdDraft ? (
+                <TaskMilestoneSelectorField
+                  milestoneIdDraft={autosave.milestoneIdDraft}
+                  onSelectMilestone={(milestoneId) => autosave.applyDiscretePatch({ milestoneId })}
+                  projectIdDraft={autosave.projectIdDraft}
+                  readonly={readonly}
+                />
+              ) : null}
+            </div>
+          ) : null}
           <TaskDualTrackSection assigneeIdDraft={autosave.assigneeIdDraft} bindings={bindings} members={members} onOpenBinding={onOpenBinding} onUpdateAssignee={(assigneeId) => autosave.applyDiscretePatch({ assigneeId })} readonly={readonly} task={task} />
           <TaskDetailLinksAndProperties onOpenDocument={openLinkedDoc} onUpdateProperties={(properties) => autosave.applyDiscretePatch({ properties })} readonly={readonly} spaces={spaces} task={task} workspaceDocs={workspaceDocs} />
         </div>
@@ -341,12 +367,12 @@ function TaskDetailDrawerBody({
 
 export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactElement {
   const {
-    task, open, todayDate, loading = false, unavailable = false, focusedCommentId = null,
+    task, parentTask: parentTaskProp, open, todayDate, loading = false, unavailable = false, focusedCommentId = null,
     onBackToSource, readonly = false, pending = false, deleting = false,
     convertingNoteToDoc = false, space, spaces = [], project, projects = [],
     workflowState, workflowStates = [], members = [], subtasks = [], bindings = [], workspaceDocs = [],
     onOpenChange, onSave, onToggleComplete, onDispatchAde, onOpenBinding,
-    onDelete, onJumpToContext, onConvertNoteToDoc, onOpenDocument, onSelectSubtask,
+    onDelete, onJumpToContext, onConvertNoteToDoc, onOpenDocument, onSelectSubtask, onSelectParentTask,
     finalFocus,
   } = props;
   const navigation = useAppNavigation();
@@ -354,6 +380,14 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
   const [blockedTaskId, setBlockedTaskId] = useState<TaskId | null>(null);
   const closingRef = useRef(false);
   const noteComposerRef = useRef<RichMarkdownComposerHandle | null>(null);
+  const parentTaskId = task?.parentTaskId ?? null;
+  const parentTaskQuery = useInkadeTask(
+    parentTaskId && !parentTaskProp ? parentTaskId : undefined,
+    { enabled: open && Boolean(parentTaskId && !parentTaskProp) },
+  );
+  const resolvedParentTask =
+    parentTaskProp ??
+    (parentTaskId && parentTaskQuery.data?.id === parentTaskId ? parentTaskQuery.data : undefined);
   const autosave = useTaskDraftAutosave({
     task, open, todayDate, readonly, onSave, onDelete, onConvertNoteToDoc,
     onClose: () => onOpenChange(false),
@@ -457,8 +491,18 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
           convertingNoteToDoc={convertingNoteToDoc}
           onBeforeNavigate={autosave.flushPendingTextEdits}
           onConvertNoteToDoc={onConvertNoteToDoc ? autosave.handleConvertNote : undefined}
-          onDispatchAde={onDispatchAde} onJumpToContext={onJumpToContext} onRequestDelete={onDelete ? autosave.requestDelete : undefined}
-          onRetrySave={autosave.flushPendingTextEdits} onToggleComplete={onToggleComplete} pending={pending}
+          onDispatchAde={onDispatchAde}
+          onJumpToContext={onJumpToContext}
+          onOpenParentTask={
+            parentTaskId && (onSelectParentTask || (resolvedParentTask && onSelectSubtask))
+              ? (pid) => {
+                  if (onSelectParentTask) onSelectParentTask(pid);
+                  else if (resolvedParentTask && onSelectSubtask) onSelectSubtask(resolvedParentTask);
+                }
+              : undefined
+          }
+          onRequestDelete={onDelete ? autosave.requestDelete : undefined}
+          onRetrySave={autosave.flushPendingTextEdits} onToggleComplete={onToggleComplete} parentTask={resolvedParentTask} pending={pending}
           project={project} readonly={readonly} saveIndicator={autosave.saveIndicator} space={space} task={task} workflowState={workflowState}
         />
         <TaskDetailDrawerBody

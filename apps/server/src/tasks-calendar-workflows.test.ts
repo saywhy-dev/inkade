@@ -698,4 +698,74 @@ describe("V2 First-Class Tasks, Projects, Workflow States, Non-Destructive Sched
     expect(states.find((s) => s.id === promoted?.statusId)?.category).toBe("started");
     expect(promoted?.cancelRevertStatusId).toBe(originalStatusId);
   });
+
+  test("POST /api/v1/tasks/:id/restore restores soft-deleted task with original id, taskKey, and comments/links", async () => {
+    const { baseUrl } = await startTestServer({ prefix: "inkade-task-restore-", inMemory: true });
+    const sdk = createInkadeClient({ baseUrl });
+    const project = await sdk.projects.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      name: "Restore Project",
+      keyPrefix: "RS",
+    });
+    const created = await sdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      projectId: project.id,
+      title: "Preserve original identity on undo",
+      parseQuickSyntax: false,
+    });
+    const sub = await sdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      projectId: project.id,
+      parentTaskId: created.id,
+      title: "Child subtask",
+      parseQuickSyntax: false,
+    });
+    const comment = await sdk.comments.create({
+      targetType: "task",
+      targetId: created.id,
+      anchorKind: "entity",
+      color: "amber",
+      bodyMarkdown: "Keep this comment on restore",
+    });
+
+    const delRes = await sdk.tasks.delete(created.id);
+    expect(delRes.deleted).toBe(true);
+    expect(delRes.id).toBe(created.id);
+
+    const openAfterDelete = await sdk.tasks.list({ projectId: project.id });
+    expect(openAfterDelete.some((t) => t.id === created.id)).toBe(false);
+
+    const restored = await sdk.tasks.restore(created.id);
+    expect(restored.id).toBe(created.id);
+    expect(restored.taskKey).toBe(created.taskKey);
+    expect(restored.trashedAt).toBeNull();
+
+    const fetched = await sdk.tasks.get(created.id);
+    expect(fetched.id).toBe(created.id);
+    expect(fetched.taskKey).toBe(created.taskKey);
+
+    const commentsAfterRestore = await sdk.comments.list({
+      targetType: "task",
+      targetId: created.id,
+    });
+    expect(commentsAfterRestore.map((c) => c.id)).toContain(comment.id);
+    expect(sub.parentTaskId).toBe(created.id);
+
+    // Restricted token outside spc_research cannot restore or probe existence
+    const otherSpace = await sdk.spaces.create({ name: "Other Space", slug: "other-restore" });
+    const scopedToken = await sdk.tokens.create({
+      name: "other-space-writer",
+      scope: {
+        permission: "write",
+        spaceIds: [otherSpace.id],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+    const scopedSdk = createInkadeClient({ baseUrl, token: scopedToken.rawToken });
+    await expectInkadeError(scopedSdk.tasks.restore(created.id), {
+      status: 404,
+      code: "NOT_FOUND",
+    });
+  });
 });

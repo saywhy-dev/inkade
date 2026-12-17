@@ -1,10 +1,20 @@
 import type { AgendaPreferences } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, PaneHeader, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
+import {
+  Badge,
+  Button,
+  PaneHeader,
+  Popover,
+  PopoverPopup,
+  PopoverTrigger,
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@inkade/ui";
 import {
   CalendarIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  LayersIcon,
   PanelLeftIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
@@ -15,6 +25,7 @@ import {
   isSingleDayAgendaView,
   type AgendaCalendarViewType,
 } from "../agenda/agenda-view-config.ts";
+import { AgendaCalendarLayers } from "../agenda/AgendaCalendarLayers.tsx";
 import { AgendaViewOptionsPopover } from "../agenda/AgendaViewOptionsPopover.tsx";
 
 export interface AgendaToolbarProps {
@@ -26,6 +37,9 @@ export interface AgendaToolbarProps {
   readonly totalPlannedMin: number;
   readonly externalCount: number;
   readonly sidebarCollapsed: boolean;
+  readonly readonly?: boolean | undefined;
+  readonly showCompletedOverride?: boolean | undefined;
+  readonly statusFilterOverridesCompleted?: boolean | undefined;
   readonly agenda: AgendaPreferences;
   readonly onPatchAgenda: (patch: Partial<AgendaPreferences>) => void;
   readonly onToggleSidebar: () => void;
@@ -71,6 +85,9 @@ export function AgendaCalendarToolbar({
   totalPlannedMin,
   externalCount,
   sidebarCollapsed,
+  readonly = false,
+  showCompletedOverride,
+  statusFilterOverridesCompleted = false,
   agenda,
   onPatchAgenda,
   onToggleSidebar,
@@ -99,7 +116,38 @@ export function AgendaCalendarToolbar({
               </SegmentedControlItem>
             ))}
           </SegmentedControl>
-          <AgendaViewOptionsPopover agenda={agenda} onPatch={onPatchAgenda} />
+          <Popover>
+            <PopoverTrigger
+              render={
+                <Button
+                  aria-label={t("tasks.agendaLayersTitle")}
+                  data-testid="agenda-layers-trigger"
+                  size="icon-xs"
+                  title={t("tasks.agendaLayersTitle")}
+                  type="button"
+                  variant="ghost"
+                />
+              }
+            >
+              <LayersIcon className="size-3.5 text-muted-foreground" />
+            </PopoverTrigger>
+            <PopoverPopup
+              align="end"
+              className="max-h-[75vh] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto p-1"
+            >
+              <AgendaCalendarLayers
+                colorMode={agenda.colorMode}
+                onColorModeChange={(mode) => onPatchAgenda({ colorMode: mode })}
+                readonly={readonly}
+              />
+            </PopoverPopup>
+          </Popover>
+          <AgendaViewOptionsPopover
+            agenda={agenda}
+            onPatch={onPatchAgenda}
+            showCompletedOverride={showCompletedOverride}
+            statusFilterOverridesCompleted={statusFilterOverridesCompleted}
+          />
           <div className="flex shrink-0 items-center gap-0.5">
             <Button
               aria-label={t("tasks.agendaPrevRange")}

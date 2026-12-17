@@ -431,7 +431,7 @@ export function ViewDisplayPopover({
   widthControl = { kind: "none" },
   extraContent,
   footerActions,
-}: ViewDisplayPopoverProps): React.ReactElement {
+}: ViewDisplayPopoverProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const hasLayout = Boolean(layoutOptions && layoutOptions.length > 0 && onLayoutChange);
   const hasGroupBy = Boolean(groupByOptions && groupByOptions.length > 0 && onGroupByChange);
@@ -440,6 +440,10 @@ export function ViewDisplayPopover({
   const hasDensity = Boolean(densityValue && onDensityChange);
   const resolvedAriaLabel = triggerAriaLabel ?? t("display.triggerAria");
   const hasAboveWidth = hasLayout || hasGroupBy || hasSort || hasToggles || hasDensity;
+  const hasFooterActions = Boolean(footerActions && footerActions.length > 0);
+  if (!hasAboveWidth && widthControl.kind === "none" && !extraContent && !hasFooterActions) {
+    return null;
+  }
 
   return (
     <Popover onOpenChange={onOpenChange} open={open}>

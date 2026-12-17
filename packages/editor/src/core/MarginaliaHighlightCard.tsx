@@ -138,7 +138,7 @@ function CommentCardHeader({
   const quote = comment.anchor?.quote ?? "";
   const quoteLabel = comment.anchorKind === "entity" && !quote ? t("document.discussionsTitle") : quote;
 
-  const floatingActionsVisible = isBodyExpanded || state.isActive || state.isHovered;
+  const floatingActionsVisible = Boolean(state.isHovered);
   const hasActions =
     !state.readOnly &&
     Boolean(
@@ -151,31 +151,29 @@ function CommentCardHeader({
     );
 
   return (
-    <div className="mb-1 flex flex-col gap-1">
-      <div className="flex items-center justify-between gap-1.5">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          {state.selectable && !state.readOnly && !isResolved && (
-            <Checkbox aria-label={t("reader.selectHighlightForBatchAria")} checked={Boolean(state.isSelected)} data-testid={`marginalia-select-${comment.id}`} onCheckedChange={() => actions.onToggleSelected?.(comment.id)} />
-          )}
-          <button aria-expanded={isBodyExpanded} className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left" onClick={() => { actions.onSelectComment?.(comment.id); actions.onToggleExpand?.(); }} title={comment.anchorKind === "entity" ? quoteLabel : t("reader.jumpToHighlight")} type="button">
-            <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", colorSpec.dotClass)} />
-            <span className="min-w-0 flex-1 truncate font-medium text-muted-foreground">{quoteLabel}</span>
-          </button>
-        </div>
-        {(state.isDrifted || isResolved) && (
-          <div className="flex shrink-0 items-center gap-1">
-            {state.isDrifted && <Badge size="sm" variant="warning">{t("reader.anchorDriftedBadge")}</Badge>}
-            {isResolved && <Badge size="sm" variant="secondary">{t("reader.commentResolvedBadge")}</Badge>}
-          </div>
+    <div className="mb-1 flex items-center justify-between gap-1.5">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        {state.selectable && !state.readOnly && !isResolved && (
+          <Checkbox aria-label={t("reader.selectHighlightForBatchAria")} checked={Boolean(state.isSelected)} data-testid={`marginalia-select-${comment.id}`} onCheckedChange={() => actions.onToggleSelected?.(comment.id)} />
         )}
+        <button aria-expanded={isBodyExpanded} className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left" onClick={() => { actions.onSelectComment?.(comment.id); actions.onToggleExpand?.(); }} title={comment.anchorKind === "entity" ? quoteLabel : t("reader.jumpToHighlight")} type="button">
+          <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", colorSpec.dotClass)} />
+          <span className="min-w-0 flex-1 truncate font-medium text-muted-foreground">{quoteLabel}</span>
+        </button>
       </div>
+      {(state.isDrifted || isResolved) && (
+        <div className="flex shrink-0 items-center gap-1">
+          {state.isDrifted && <Badge size="sm" variant="warning">{t("reader.anchorDriftedBadge")}</Badge>}
+          {isResolved && <Badge size="sm" variant="secondary">{t("reader.commentResolvedBadge")}</Badge>}
+        </div>
+      )}
       {hasActions && (
         <div
           className={cn(
-            "flex flex-wrap items-center justify-end gap-0.5 transition-opacity duration-[var(--duration-quick)]",
+            "absolute top-1.5 right-1.5 z-10 flex items-center gap-0.5 rounded-md border border-border/60 bg-popover/95 p-0.5 shadow-xs backdrop-blur-xs transition-opacity duration-[var(--duration-quick)]",
             floatingActionsVisible
-              ? "flex opacity-100"
-              : "flex opacity-100 md:hidden md:opacity-0 md:group-hover/mcard:flex md:group-hover/mcard:opacity-100 md:group-focus-within/mcard:flex md:group-focus-within/mcard:opacity-100",
+              ? "pointer-events-auto opacity-100"
+              : "pointer-events-none opacity-0 group-hover/mcard:pointer-events-auto group-hover/mcard:opacity-100 group-focus-within/mcard:pointer-events-auto group-focus-within/mcard:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100",
           )}
           data-slot="marginalia-card-actions"
         >
@@ -386,18 +384,11 @@ export function MarginaliaHighlightCard({
       ) : null}
       <GridDisclosure duration="quick" open={isBodyExpanded}>
         <div className="flex flex-col gap-1.5">
-          {!state.isEditing && (actions.onToggleExpand || (!state.readOnly && actions.onConvertToTask)) ? (
-            <div className="flex items-center justify-between gap-2">
-              {!state.readOnly && actions.onConvertToTask ? (
-                <button className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground" data-testid={`marginalia-footer-convert-task-${comment.id}`} onClick={() => void actions.onConvertToTask?.(comment)} type="button">
-                  <CheckSquareIcon className="size-4" />{t("document.convertToTask")}
-                </button>
-              ) : <span />}
-              {actions.onToggleExpand ? (
-                <button className="inline-flex cursor-pointer items-center gap-0.5 text-[11px] text-muted-foreground hover:text-foreground" onClick={actions.onToggleExpand} type="button">
-                  <ChevronDownIcon className="size-3" />{t("reader.expandResolved")}
-                </button>
-              ) : null}
+          {!state.isEditing && actions.onToggleExpand ? (
+            <div className="flex items-center justify-end">
+              <button className="inline-flex cursor-pointer items-center gap-0.5 text-[11px] text-muted-foreground hover:text-foreground" onClick={actions.onToggleExpand} type="button">
+                <ChevronDownIcon className="size-3" />{t("reader.expandResolved")}
+              </button>
             </div>
           ) : null}
           <CommentNoteBody actions={actions} comment={comment} hasReplies={replies.length > 0} showBodyText={showBodyText} slots={slots} state={state} />

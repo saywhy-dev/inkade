@@ -2,6 +2,7 @@ import {
   COMMENT_COLORS,
   type CommentColor,
   type EntityCommentId,
+  type EntityCommentListItem,
   type OpenEntityType,
   type PaginatedEntityCommentsResponse,
   type ParsedListEntityCommentsQuery,
@@ -18,6 +19,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 import { useDebouncedSearchText } from "./useDebouncedSearchText.ts";
+
+const EMPTY_HIGHLIGHT_ITEMS: readonly EntityCommentListItem[] = [];
 
 export function useLibraryHighlightsFeed({
   activeSpaceId,
@@ -86,7 +89,7 @@ export function useLibraryHighlightsFeed({
   });
 
   return {
-    items: commentsQuery.data?.comments ?? [],
+    items: commentsQuery.data?.comments ?? EMPTY_HIGHLIGHT_ITEMS,
     total: commentsQuery.data?.total ?? 0,
     colorCounts,
     isPending: commentsQuery.isPending,

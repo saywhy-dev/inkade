@@ -51,6 +51,7 @@ export interface TaskDetailPropertyStripProps {
   readonly durationDraft: number | null;
   readonly dueDateDraft: string;
   readonly recurrenceDraft: string;
+  readonly showMoreGroup?: boolean | undefined;
   readonly onSelectStatusId: (statusId: WorkflowStateId) => void;
   readonly onSelectProjectId: (projectId: ProjectId | null) => void;
   readonly onSelectMilestone: (milestoneId: ProjectMilestoneId | null) => void;
@@ -142,6 +143,7 @@ export function TaskDetailPropertyStrip({
   durationDraft,
   dueDateDraft,
   recurrenceDraft,
+  showMoreGroup = true,
   onSelectStatusId,
   onSelectProjectId,
   onSelectMilestone,
@@ -208,6 +210,7 @@ export function TaskDetailPropertyStrip({
         projectIdDraft={projectIdDraft}
         readonly={readonly}
         recurrenceDraft={recurrenceDraft}
+        showAdvancedToggle={showMoreGroup}
         taskId={task.id}
       />
     </div>

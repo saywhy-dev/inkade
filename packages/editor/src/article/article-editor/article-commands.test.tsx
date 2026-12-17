@@ -310,9 +310,22 @@ describe("Article slash catalog Linear parity", () => {
     domEnv = null;
   });
 
-  it("keeps 19 commands in 4 contiguous groups while exact-id search still wins", () => {
+  it("omits /task when onQuickCreateTask is absent and keeps 19 commands in 4 contiguous groups when provided", () => {
     const editor = createFullArticleEditor("Hello");
     activeEditor = editor;
+    const withoutTaskCommands = buildArticleSlashCommands({
+      editor,
+      t,
+      docTitle: "Doc",
+      bindings: [],
+      onOpenImageDialog: () => undefined,
+      onOpenTemplatePicker: () => undefined,
+      onOpenChipPicker: () => undefined,
+      onInsertBindingChip: () => undefined,
+    });
+    expect(withoutTaskCommands).toHaveLength(18);
+    expect(withoutTaskCommands.some((cmd) => cmd.id === "task")).toBe(false);
+
     const commands = buildArticleSlashCommands({
       editor,
       t,
@@ -322,6 +335,7 @@ describe("Article slash catalog Linear parity", () => {
       onOpenTemplatePicker: () => undefined,
       onOpenChipPicker: () => undefined,
       onInsertBindingChip: () => undefined,
+      onQuickCreateTask: () => Promise.resolve({ id: "tsk_slash_1", title: "Created" }),
     });
 
     expect(commands).toHaveLength(19);

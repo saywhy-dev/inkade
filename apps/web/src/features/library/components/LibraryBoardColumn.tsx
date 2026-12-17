@@ -1,6 +1,7 @@
 import {
   asDocumentId,
   formatPropertyScalar,
+  type AdeThreadBinding,
   type DocumentId,
   type DocumentSummary,
   type PropertyFieldDefinition,
@@ -33,7 +34,9 @@ import {
 import type { BuildLibraryDocMenuOptions } from "../hooks/useLibraryDocRowActions.ts";
 import { EntityContextMenu, type EntityContextMenuEntry } from "../../shell/EntityContextMenu.tsx";
 import { getTaskPriorityLabelKey, getTaskPriorityStyle } from "../../shared/task-presenters.ts";
-import { extractDocPriority, presentLibraryExcerpt } from "../document-presenters.ts";
+import { extractDocPriority, presentLibraryExcerpt, summarizeDocAde } from "../document-presenters.ts";
+import { DocAdeBadge } from "../LibrarySharedControls.tsx";
+import type { LibraryDisplayOptions } from "../types.ts";
 
 const CARD_SOURCE_TYPE = "library-board-card";
 
@@ -69,6 +72,9 @@ function DraggableBoardCard({
   fromBucket,
   readOnly,
   cardSchemaFields,
+  displayOptions,
+  isCompact = false,
+  bindings,
   spaceColor,
   spaceIcon,
   spaceName,
@@ -83,6 +89,11 @@ function DraggableBoardCard({
   readonly fromBucket: string | null;
   readonly readOnly: boolean;
   readonly cardSchemaFields: readonly PropertyFieldDefinition[];
+  readonly displayOptions?:
+    | Pick<LibraryDisplayOptions, "showExcerpt" | "showTags" | "showAdeBadge" | "showProperties">
+    | undefined;
+  readonly isCompact?: boolean | undefined;
+  readonly bindings?: readonly AdeThreadBinding[] | undefined;
   readonly spaceColor?: string | null | undefined;
   readonly spaceIcon?: string | null | undefined;
   readonly spaceName?: string | undefined;
@@ -102,14 +113,30 @@ function DraggableBoardCard({
     return () => registerRef?.(doc.id, null);
   }, [doc.id, registerRef]);
   const [dragging, setDragging] = useState(false);
+  const showExcerpt = displayOptions?.showExcerpt ?? true;
+  const showTags = displayOptions?.showTags ?? true;
+  const showProperties = displayOptions?.showProperties ?? true;
+  const showAdeBadge = displayOptions?.showAdeBadge ?? false;
   const docPriority = extractDocPriority(doc);
   const priorityStyle = getTaskPriorityStyle(docPriority);
-  const cleanExcerpt = presentLibraryExcerpt(doc, 140);
+  const cleanExcerpt = showExcerpt ? presentLibraryExcerpt(doc, 140) : "";
+  const adeSummary = showAdeBadge ? summarizeDocAde(bindings) : null;
   const hasSchemaPriority =
     cardSchemaFields.some((f) => f.key === "priority") &&
     doc.properties?.priority !== undefined &&
     doc.properties?.priority !== null &&
     doc.properties?.priority !== "";
+  const visibleSchemaBadges = showProperties
+    ? cardSchemaFields
+        .filter((f) => f.key !== groupFieldKey)
+        .slice(0, 3)
+        .map((field) => renderCardSchemaProperty(doc, field))
+        .filter((badge): badge is React.ReactElement => badge !== null)
+    : [];
+  const showPriorityBadge =
+    showProperties && groupFieldKey !== "priority" && docPriority !== "none" && !hasSchemaPriority;
+  const hasMetaRow =
+    showPriorityBadge || visibleSchemaBadges.length > 0 || Boolean(spaceName) || Boolean(adeSummary);
 
   useEffect(() => {
     const el = cardRef.current;
@@ -146,9 +173,11 @@ function DraggableBoardCard({
     <EntityContextMenu items={contextMenuItems}>
     <div
       className={cn(
-        "group flex cursor-pointer flex-col gap-1.5 rounded-lg border border-border/80 bg-background p-2.5 shadow-xs transition-[border-color,opacity,transform] duration-[var(--duration-quick)] hover:border-primary/45 focus-visible:outline-2 focus-visible:outline-ring",
+        "group flex cursor-pointer flex-col rounded-lg border border-border/80 bg-background shadow-xs transition-[border-color,opacity,transform] duration-[var(--duration-quick)] hover:border-primary/45 focus-visible:outline-2 focus-visible:outline-ring",
+        isCompact ? "gap-1 p-2" : "gap-1.5 p-2.5",
         dragging && "border-dashed border-primary/55 bg-muted/20 [&>*]:invisible",
       )}
+      data-density={isCompact ? "compact" : "comfortable"}
       data-doc-id={doc.id}
       data-testid={`board-card-${doc.id}`}
       onClick={(e) => onOpen(doc, e)}
@@ -174,31 +203,36 @@ function DraggableBoardCard({
       </div>
 
       {cleanExcerpt && (
-        <p className="line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
+        <p
+          className={cn(
+            "text-[11px] text-muted-foreground",
+            isCompact ? "line-clamp-1 leading-snug" : "line-clamp-2 leading-relaxed",
+          )}
+        >
           {cleanExcerpt}
         </p>
       )}
 
-      <div className="flex flex-wrap items-center gap-1">
-        {groupFieldKey !== "priority" && docPriority !== "none" && !hasSchemaPriority && (
-          <Badge className={priorityStyle.pillClass} size="sm" variant="outline">
-            <StatusDot className={priorityStyle.dotClass} size="xs" />
-            <span>{t(getTaskPriorityLabelKey(docPriority, true))}</span>
-          </Badge>
-        )}
-        {cardSchemaFields
-          .filter((f) => f.key !== groupFieldKey)
-          .slice(0, 3)
-          .map((field) => renderCardSchemaProperty(doc, field))}
-        {spaceName && (
-          <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-            <SpaceIcon color={spaceColor ?? undefined} icon={spaceIcon ?? undefined} size="xs" />
-            <span className="max-w-24 truncate">{spaceName}</span>
-          </span>
-        )}
-      </div>
+      {hasMetaRow ? (
+        <div className="flex flex-wrap items-center gap-1">
+          {showPriorityBadge && (
+            <Badge className={priorityStyle.pillClass} size="sm" variant="outline">
+              <StatusDot className={priorityStyle.dotClass} size="xs" />
+              <span>{t(getTaskPriorityLabelKey(docPriority, true))}</span>
+            </Badge>
+          )}
+          {visibleSchemaBadges}
+          {spaceName && (
+            <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+              <SpaceIcon color={spaceColor ?? undefined} icon={spaceIcon ?? undefined} size="xs" />
+              <span className="max-w-24 truncate">{spaceName}</span>
+            </span>
+          )}
+          {adeSummary && <DocAdeBadge summary={adeSummary} />}
+        </div>
+      ) : null}
 
-      {doc.tags.length > 0 && <TagList maxFallbackVisible={2} size="sm" tags={doc.tags} />}
+      {showTags && doc.tags.length > 0 && <TagList maxFallbackVisible={2} size="sm" tags={doc.tags} />}
     </div>
     </EntityContextMenu>
   );
@@ -232,6 +266,9 @@ export function LibraryBoardColumn({
   groupFieldKey,
   readOnly,
   cardSchemaFields,
+  displayOptions,
+  isCompact = false,
+  bindingsByDocId,
   spaceById,
   onMoveDoc,
   onOpenDoc,
@@ -243,6 +280,11 @@ export function LibraryBoardColumn({
   readonly groupFieldKey: string;
   readonly readOnly: boolean;
   readonly cardSchemaFields: readonly PropertyFieldDefinition[];
+  readonly displayOptions?:
+    | Pick<LibraryDisplayOptions, "showExcerpt" | "showTags" | "showAdeBadge" | "showProperties">
+    | undefined;
+  readonly isCompact?: boolean | undefined;
+  readonly bindingsByDocId?: ReadonlyMap<DocumentId, readonly AdeThreadBinding[]> | undefined;
   readonly spaceById: ReadonlyMap<
     DocumentSummary["spaceId"],
     Pick<Space, "name" | "color" | "icon">
@@ -316,6 +358,7 @@ export function LibraryBoardColumn({
 
   return (
     <BoardLane
+      bodyClassName={isCompact ? "gap-1.5 p-1.5" : undefined}
       bodyRef={bodyRef} count={docs.length} countLabel={t("board.columnCount", { count: docs.length })}
       data-testid={`board-column-${column.key}`} emptyRef={emptyRef}
       emptyLabel={emptyActive ? <DropIndicator placement="standalone" /> : t("board.emptyColumn")}
@@ -348,11 +391,14 @@ export function LibraryBoardColumn({
           <Fragment key={doc.id}>
             {dropHint?.docId === doc.id && dropHint.edge === "top" ? <DropIndicator placement="standalone" /> : null}
             <DraggableBoardCard
+              bindings={bindingsByDocId?.get(doc.id)}
               cardSchemaFields={cardSchemaFields}
               contextMenuItems={buildMenuItems(doc, { canOpenEnterShortcut: true })}
+              displayOptions={displayOptions}
               doc={doc}
               fromBucket={column.value}
               groupFieldKey={groupFieldKey}
+              isCompact={isCompact}
               onCardDrop={droppable ? handleCardDrop : undefined}
               onCardEdgeChange={droppable ? handleCardEdgeChange : undefined}
               onOpen={onOpenDoc}

@@ -22,7 +22,7 @@ import { useAgendaTaskDuplicate } from "../hooks/useAgendaTaskDuplicate.ts";
 import { TasksAgendaView } from "../TasksAgendaView.tsx";
 import { TasksBoardView } from "../TasksBoardView.tsx";
 import { TasksVirtualList } from "../TasksVirtualList.tsx";
-import { TASK_RULE_SPACE } from "../tasks-filter-rules.ts";
+import { resolveAgendaShowCompletedOverride, TASK_RULE_SPACE } from "../tasks-filter-rules.ts";
 import type { TasksWorkspaceState } from "../useTasksWorkspace.ts";
 
 function TasksLoadingSkeleton(): React.ReactElement {
@@ -256,6 +256,7 @@ export function TasksWorkspaceContent({
           onJumpToContext={state.handleJumpToContext}
           onOpenDetail={(task) => state.setDetailTaskId(task.id)}
           onQuickAddToSlot={state.isReadOnly ? undefined : (opts) => state.quickAddMutation.mutate({ ...opts })}
+          onSelectTaskId={(taskId) => state.setDetailTaskId(taskId)}
           onToggleComplete={(task, nextCompleted) =>
             state.toggleTodoMutation.mutate({ task, nextCompleted })
           }
@@ -267,9 +268,8 @@ export function TasksWorkspaceContent({
           schedulePendingTaskId={schedulePendingTaskId}
           // Agenda applies the top-bar unified filters while keeping showCompleted independent
           // whenever no explicit status rule is present.
-          showCompletedOverride={
-            state.hasStatusRule ? state.effectiveStatusFilter !== "open" : undefined
-          }
+          showCompletedOverride={resolveAgendaShowCompletedOverride(state.filterRules)}
+          statusFilterOverridesCompleted={state.hasStatusRule}
           tasks={state.agendaFilteredTasks}
           todayDate={state.todayStr}
           visibleTaskIds={agendaVisibleTaskIds}

@@ -2,6 +2,7 @@ import {
   isTaskCompleted,
   type ProjectRecord,
   type Space,
+  type TaskId,
   type TaskRecord,
   type WorkflowStateRecord,
 } from "@inkade/core";
@@ -17,6 +18,7 @@ import {
 } from "@inkade/ui";
 import {
   ArrowRightIcon,
+  ChevronLeftIcon,
   FileTextIcon,
   FolderKanbanIcon,
   SendIcon,
@@ -29,6 +31,7 @@ import { getWorkflowStateCategoryStyle } from "../../shared/task-presenters.ts";
 
 export interface TaskDetailHeaderProps {
   readonly task: TaskRecord;
+  readonly parentTask?: TaskRecord | undefined;
   readonly space?: Space | undefined;
   readonly project?: ProjectRecord | undefined;
   readonly workflowState?: WorkflowStateRecord | undefined;
@@ -39,6 +42,7 @@ export interface TaskDetailHeaderProps {
   readonly canConvertNote: boolean;
   readonly convertingNoteToDoc: boolean;
   readonly onToggleComplete?: ((task: TaskRecord, nextCompleted: boolean) => void) | undefined;
+  readonly onOpenParentTask?: ((parentTaskId: TaskId) => void) | undefined;
   readonly onJumpToContext?: ((task: TaskRecord) => void) | undefined;
   readonly onBeforeNavigate: () => void;
   readonly onConvertNoteToDoc?: (() => void) | undefined;
@@ -149,6 +153,7 @@ function TaskDetailMoreActionsMenu({
 
 export function TaskDetailHeader({
   task,
+  parentTask,
   space,
   project,
   workflowState,
@@ -159,6 +164,7 @@ export function TaskDetailHeader({
   canConvertNote,
   convertingNoteToDoc,
   onToggleComplete,
+  onOpenParentTask,
   onJumpToContext,
   onBeforeNavigate,
   onConvertNoteToDoc,
@@ -172,6 +178,25 @@ export function TaskDetailHeader({
 
   return (
     <DrawerHeader className="border-b border-[var(--inkade-divider)] pb-3">
+      {task.parentTaskId ? (
+        <div className="mb-1.5 flex min-w-0 items-center pr-7">
+          <button
+            aria-label={t("tasks.parentTaskBreadcrumbAria")}
+            className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-default disabled:hover:bg-transparent"
+            data-testid="task-detail-parent-breadcrumb"
+            disabled={!onOpenParentTask}
+            onClick={() => {
+              if (!task.parentTaskId || !onOpenParentTask) return;
+              onBeforeNavigate();
+              onOpenParentTask(task.parentTaskId);
+            }}
+            type="button"
+          >
+            <ChevronLeftIcon className="size-3 shrink-0" />
+            <span className="truncate">{parentTask?.title || t("tasks.parentTaskFallback")}</span>
+          </button>
+        </div>
+      ) : null}
       <div className="flex min-w-0 items-center justify-between gap-2 pr-7">
         <div className="flex min-w-0 items-center gap-2">
           {onToggleComplete ? (

@@ -1,7 +1,7 @@
 import type { TaskId } from "@inkade/core";
 import { ConfirmActionDialog } from "@inkade/ui";
 import type React from "react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { SavedViewCreateDialog } from "../../components/SavedViewCreateDialog.tsx";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
@@ -91,11 +91,17 @@ function TasksViewOverlays({ state }: { readonly state: TasksWorkspaceState }): 
         onSave={async (task, patch) => {
           await state.updateDetailMutation.mutateAsync({ task, patch });
         }}
+        onSelectParentTask={(parentId) => state.setDetailTaskId(parentId)}
         onSelectSubtask={(sub) => state.setDetailTaskId(sub.id)}
         onToggleComplete={(task, nextCompleted) =>
           state.toggleTodoMutation.mutate({ task, nextCompleted })
         }
         open={state.detailTaskId !== null}
+        parentTask={
+          detailTask?.parentTaskId
+            ? state.allTasks.find((item) => item.id === detailTask.parentTaskId)
+            : undefined
+        }
         pending={state.updateDetailMutation.isPending}
         project={detailTask?.projectId ? state.projectById.get(detailTask.projectId) : undefined}
         projects={state.projects}
@@ -171,6 +177,16 @@ function useTasksViewModel(props: TasksViewProps): TasksViewModel {
   const state = useTasksWorkspace({ ...props, scrollToTaskIdRef });
   const filterModel = useTasksUnifiedFilterModel(state);
   useTaskFocusRequest(state.setDetailTaskId);
+
+  const { clearBatchSelection, viewMode } = state;
+  const prevViewModeRef = useRef(viewMode);
+  useEffect(() => {
+    const prev = prevViewModeRef.current;
+    prevViewModeRef.current = viewMode;
+    if (prev === "list" && viewMode !== "list") {
+      clearBatchSelection();
+    }
+  }, [clearBatchSelection, viewMode]);
 
   return { state, filterModel, scrollToTaskIdRef, saveViewOpen, setSaveViewOpen };
 }
@@ -258,7 +274,12 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
       onShowCardDetailsChange={(next) => state.setShowCardDetails(next)}
       onShowCompletedInAllChange={(next) => state.setShowCompletedInAll(next)}
       onOpenQuickAdd={state.openQuickAdd}
-      onViewModeChange={state.setViewMode}
+      onViewModeChange={(next) => {
+        if (state.viewMode === "list" && next !== "list" && state.selectedBatchIds.size > 0) {
+          state.clearBatchSelection();
+        }
+        state.setViewMode(next);
+      }}
       savedViewDeletePending={state.deleteTaskSavedViewMutation.isPending}
       showCardDetails={state.showCardDetails}
       showCompletedInAll={state.showCompletedInAll}

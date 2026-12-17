@@ -11,6 +11,8 @@ import {
   asUserId,
   asWorkflowStateId,
   asWorkspaceId,
+  type BridgeSessionId,
+  type BridgeSessionRecord,
   type TaskId,
   type TaskRecord,
   type UpdateTaskInput,
@@ -23,6 +25,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
+import { inkadeQueryKeys } from "@inkade/sdk";
 import { act } from "react";
 import {
   installWebDomHarness,
@@ -191,7 +194,41 @@ describe("TaskDetailDrawer V2 lossless behavior, dual-track delegation, subtasks
     let focusStarted = false;
     let focusStopped = false;
 
-    const client = createTestInkadeClient();
+    const queryClient = createTestQueryClient();
+    const ownerWhoami = {
+      workspaceId: "ws_default",
+      principalKind: "user",
+      tokenId: null,
+      tokenName: "",
+      userId: member.userId,
+      scope: {
+        permission: "admin",
+        spaceIds: "*",
+        includeDescendants: true,
+        denyHardDelete: false,
+      },
+      visibleSpaces: [],
+      effectiveSummary: {
+        permission: "admin",
+        allowedSpaceIds: "*",
+        includeDescendants: true,
+        tagAllowlist: null,
+        allowedEntityTypes: null,
+        denyHardDelete: false,
+      },
+    };
+    queryClient.setQueryData(inkadeQueryKeys.bridgeSessions({ status: "online" }), []);
+    queryClient.setQueryData(inkadeQueryKeys.whoami(), ownerWhoami);
+    const client = createTestInkadeClient((url) => {
+      const path = new URL(typeof url === "string" ? url : url instanceof URL ? url.toString() : url.url).pathname;
+      if (path === "/api/v1/whoami") {
+        return Promise.resolve(new Response(JSON.stringify(ownerWhoami), { status: 200 }));
+      }
+      if (path === "/api/v1/bridge-sessions") {
+        return Promise.resolve(new Response(JSON.stringify({ sessions: [] }), { status: 200 }));
+      }
+      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    });
     client.tasks.listSubtasks = () => Promise.resolve([subtask1, subtask2]);
     client.tasks.reorder = (id, input) => {
       reorderCalledWith = `${id}:${input.orderKey}`;
@@ -319,7 +356,7 @@ describe("TaskDetailDrawer V2 lossless behavior, dual-track delegation, subtasks
         workflowState={wf}
         workflowStates={[wf]}
       />,
-      { container: harness.container, client },
+      { container: harness.container, client, queryClient },
     );
 
     try {
@@ -378,13 +415,21 @@ describe("TaskDetailDrawer V2 lossless behavior, dual-track delegation, subtasks
       });
       await waitForCondition(() => releaseCalled, { label: "releaseDelegate called" });
 
-      // Subtasks reorder
-      const moveUpBtn = body.querySelector<HTMLButtonElement>(
-        `[data-testid="task-subtask-row-${subtask2.id}"] button[aria-label="Move subtask up"]`,
+      // Subtasks reorder (via more-actions menu)
+      const subtaskMoreBtn = body.querySelector<HTMLButtonElement>(
+        `[data-testid="task-subtask-more-${subtask2.id}"]`,
       );
-      expect(moveUpBtn).not.toBeNull();
+      expect(subtaskMoreBtn).not.toBeNull();
       await act(async () => {
-        moveUpBtn!.click();
+        subtaskMoreBtn!.click();
+        await Promise.resolve();
+      });
+      const moveUpBtn = await waitForCondition(
+        () => body.querySelector<HTMLElement>(`[data-testid="task-subtask-move-up-${subtask2.id}"]`),
+        { label: "subtask move up menu item" },
+      );
+      await act(async () => {
+        moveUpBtn.click();
         await Promise.resolve();
       });
       await waitForCondition(() => reorderCalledWith !== null, { label: "subtask reordered" });
@@ -1613,9 +1658,10 @@ describe("TaskDetailDrawer V2 lossless behavior, dual-track delegation, subtasks
       expect(strip.querySelector('[data-testid="task-tracking-chip"]')).toBeNull();
       expect(harness.document.body.querySelector('[data-testid="task-tracking-chip"]')).not.toBeNull();
 
-      // Only one visible "More properties" label across the drawer
+      // Only one visible "More properties" label across the drawer & duplicate strip panel removed
       const morePropCount = (harness.document.body.textContent ?? "").match(/More properties/g)?.length ?? 0;
       expect(morePropCount).toBe(1);
+      expect(harness.document.body.querySelector('[data-testid="task-detail-more-properties"]')).toBeNull();
 
       // Reminder DatePicker is not clipped to narrow w-32
       const remSection = harness.document.body.querySelector<HTMLElement>('[data-testid="task-reminders-section"]')!;
@@ -1646,6 +1692,184 @@ describe("TaskDetailDrawer V2 lossless behavior, dual-track delegation, subtasks
         { label: "task B more properties toggle" },
       );
       expect(resetToggle.getAttribute("aria-expanded")).toBe("false");
+    } finally {
+      await app.unmount();
+    }
+  });
+
+  it("renders parent task breadcrumb, guards Escape rename against blur commit, and gates online BridgeSession + ThreadSteeringBar on capabilities", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const space = makeTestSpace({ id: asSpaceId("spc_p3"), name: "Workspace" });
+    const wf = makeTestWorkflowState({ id: asWorkflowStateId("wfs_p3"), name: "Todo", category: "unstarted" });
+    const parentTask = makeTestTask({
+      id: asTaskId("tsk_parent_ref"),
+      spaceId: space.id,
+      statusId: wf.id,
+      taskKey: "KRN-10",
+      title: "Parent Epic Task",
+    });
+    const activeBinding = makeTestBinding({
+      id: asThreadBindingId("bnd_online_1"),
+      spaceId: space.id,
+      target: { entityType: "task", entityId: asTaskId("tsk_child_ref") },
+      adeKind: "codex",
+      externalThreadId: "thr_live_1",
+      title: "Active Worker",
+      status: "running",
+    });
+    const childTask = makeTestTask({
+      id: asTaskId("tsk_child_ref"),
+      spaceId: space.id,
+      statusId: wf.id,
+      parentTaskId: parentTask.id,
+      delegatedBindingId: activeBinding.id,
+      title: "Child Subtask",
+    });
+    const subtask = makeTestTask({
+      id: asTaskId("tsk_sub_esc"),
+      parentTaskId: childTask.id,
+      spaceId: space.id,
+      title: "Original Subtask Title",
+    });
+    const onlineBridge: BridgeSessionRecord = {
+      id: "brs_online_1" as BridgeSessionId,
+      workspaceId: space.workspaceId,
+      harnessName: "codex",
+      adeKind: "codex",
+      externalThreadId: "thr_live_1",
+      workspacePath: "/repo",
+      pid: 1234,
+      capabilities: {},
+      status: "online",
+      lastSeenAt: WEB_TEST_ISO,
+      createdAt: WEB_TEST_ISO,
+    };
+
+    const updatedTitles: string[] = [];
+    const selectedParents: TaskId[] = [];
+    let currentWhoami: Record<string, unknown> = {
+      workspaceId: "ws_default",
+      principalKind: "user",
+      tokenId: null,
+      tokenName: "",
+      userId: "usr_owner",
+      scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+      visibleSpaces: [],
+      effectiveSummary: {
+        permission: "admin",
+        allowedSpaceIds: "*",
+        includeDescendants: true,
+        tagAllowlist: null,
+        allowedEntityTypes: null,
+        denyHardDelete: false,
+      },
+    };
+    const client = createTestInkadeClient((url) => {
+      const path = new URL(typeof url === "string" ? url : url instanceof URL ? url.toString() : url.url).pathname;
+      if (path === "/api/v1/whoami") {
+        return Promise.resolve(new Response(JSON.stringify(currentWhoami), { status: 200 }));
+      }
+      if (path === "/api/v1/bridge-sessions") {
+        return Promise.resolve(new Response(JSON.stringify({ sessions: [onlineBridge] }), { status: 200 }));
+      }
+      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    });
+    client.tasks.listSubtasks = () => Promise.resolve([subtask]);
+    client.tasks.update = (_id, input) => {
+      if (input.title) updatedTitles.push(input.title);
+      return Promise.resolve({ ...subtask, ...(input.title !== undefined ? { title: input.title } : {}) });
+    };
+    client.links.list = () => Promise.resolve([]);
+    client.propertySchemas.list = () => Promise.resolve([]);
+    client.comments.list = () => Promise.resolve([]);
+
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(inkadeQueryKeys.bridgeSessions({ status: "online" }), [onlineBridge]);
+    queryClient.setQueryData(inkadeQueryKeys.whoami(), currentWhoami);
+
+    const app = await renderWithApp(
+      <TaskDetailDrawer
+        bindings={[activeBinding]}
+        onOpenChange={() => {}}
+        onSave={() => {}}
+        onSelectParentTask={(id) => selectedParents.push(id)}
+        open
+        parentTask={parentTask}
+        space={space}
+        spaces={[space]}
+        subtasks={[subtask]}
+        task={childTask}
+        todayDate="2026-12-05"
+        workflowState={wf}
+        workflowStates={[wf]}
+      />,
+      { container: harness.container, client, queryClient },
+    );
+    try {
+      const body = harness.document.body;
+      const breadcrumb = await waitForCondition(
+        () => body.querySelector<HTMLButtonElement>('[data-testid="task-detail-parent-breadcrumb"]'),
+        { label: "parent breadcrumb rendered" },
+      );
+      expect(breadcrumb.textContent).toContain("Parent Epic Task");
+      await act(async () => {
+        breadcrumb.click();
+        await Promise.resolve();
+      });
+      expect(selectedParents).toEqual([parentTask.id]);
+
+      // Online bridge green dot & embedded ThreadSteeringBar visible when writable
+      await waitForCondition(
+        () => body.querySelector<HTMLElement>('[data-testid="task-bridge-online-indicator"]'),
+        { label: "bridge online indicator rendered" },
+      );
+      expect(body.querySelector('[data-testid="task-delegate-steering-bar"]')).not.toBeNull();
+
+      // Escape during subtask rename cancels without blur committing
+      const renameBtn = body.querySelector<HTMLButtonElement>(`[data-testid="task-subtask-rename-${subtask.id}"]`)!;
+      await act(async () => {
+        renameBtn.click();
+        await Promise.resolve();
+      });
+      const renameInput = await waitForCondition(
+        () => body.querySelector<HTMLInputElement>(`[data-testid="task-subtask-rename-input-${subtask.id}"]`),
+        { label: "subtask rename input rendered" },
+      );
+      await act(async () => {
+        renameInput.value = "Draft Should Not Save";
+        renameInput.dispatchEvent(new harness!.window.Event("input", { bubbles: true }));
+        renameInput.dispatchEvent(new harness!.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        renameInput.dispatchEvent(new harness!.window.FocusEvent("blur", { bubbles: true }));
+        await Promise.resolve();
+      });
+      expect(updatedTitles).toEqual([]);
+
+      // Fail-closed capability gating hides ThreadSteeringBar when readonly
+      await act(async () => {
+        currentWhoami = {
+          workspaceId: "ws_default",
+          principalKind: "api_token",
+          tokenId: "tok_ro",
+          tokenName: "RO",
+          userId: null,
+          scope: { permission: "read", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
+          visibleSpaces: [],
+          effectiveSummary: {
+            permission: "read",
+            allowedSpaceIds: "*",
+            includeDescendants: true,
+            tagAllowlist: null,
+            allowedEntityTypes: null,
+            denyHardDelete: true,
+          },
+        };
+        queryClient.setQueryData(inkadeQueryKeys.whoami(), currentWhoami);
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () => (body.querySelector('[data-testid="task-delegate-steering-bar"]') === null ? true : null),
+        { label: "steering bar hidden when readonly" },
+      );
     } finally {
       await app.unmount();
     }

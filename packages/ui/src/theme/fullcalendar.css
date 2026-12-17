@@ -50,11 +50,11 @@
   --fc-classic-now: var(--destructive);
   --fc-classic-today: color-mix(in srgb, var(--primary) 6%, transparent);
   --fc-classic-event: var(--primary);
-  --fc-classic-event-contrast: var(--foreground);
+  --fc-classic-event-contrast: var(--primary-foreground);
   --fc-classic-background-event: var(--foreground);
   --fc-classic-background-event-opacity: 8%;
   --fc-classic-background-event-foreground-opacity: 60%;
-  --fc-event-contrast-color: var(--foreground);
+  --fc-event-contrast-color: var(--primary-foreground);
 }
 
 .inkade-fc-container[data-agenda-density="compact"] {
@@ -84,22 +84,13 @@
   cursor: pointer;
   font-size: 11px;
   line-height: 1.25;
-  overflow: hidden;
+  overflow: visible;
   transition:
     background-color var(--duration-micro) var(--ease-out-strong),
     border-color var(--duration-micro) var(--ease-out-strong);
 }
 
-.inkade-fc-container .inkade-fc-task-event:hover {
-  background-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 20%, var(--card));
-  border-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 42%, transparent);
-}
-
-.inkade-fc-container .inkade-fc-task-completed {
-  opacity: 0.72;
-}
-
-/* Unslotted / all-day chips stay lighter than timed focus blocks. */
+/* Unslotted / all-day chips stay lighter than timed focus blocks and precede :hover rules. */
 .inkade-fc-container .inkade-fc-untimed-event {
   --inkade-event-accent: var(--fc-event-color, var(--primary));
 
@@ -107,6 +98,87 @@
   border: 1px solid color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 20%, transparent);
   border-radius: var(--radius-sm);
   color: var(--foreground);
+  overflow: hidden;
+}
+
+.inkade-fc-container .inkade-fc-task-event:hover {
+  background-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 20%, var(--card));
+  border-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 42%, transparent);
+}
+
+.inkade-fc-container .inkade-fc-untimed-event:hover {
+  background-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 15%, var(--card));
+  border-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 36%, transparent);
+}
+
+.inkade-fc-container .inkade-fc-task-completed {
+  opacity: 0.72;
+}
+
+.dark .inkade-fc-container .inkade-fc-task-event {
+  background-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 18%, var(--card));
+  border-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 36%, transparent);
+}
+
+.dark .inkade-fc-container .inkade-fc-task-event:hover {
+  background-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 26%, var(--card));
+  border-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 50%, transparent);
+}
+
+.dark .inkade-fc-container .inkade-fc-untimed-event {
+  background-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 14%, var(--card));
+  border-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 32%, transparent);
+}
+
+.dark .inkade-fc-container .inkade-fc-untimed-event:hover {
+  background-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 22%, var(--card));
+  border-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 46%, transparent);
+}
+
+.inkade-fc-container .inkade-fc-resizer {
+  align-items: center;
+  cursor: ns-resize;
+  display: flex;
+  height: 6px;
+  inset-inline: 0;
+  justify-content: center;
+  position: absolute;
+  z-index: 2;
+}
+
+.inkade-fc-container .inkade-fc-resizer-start {
+  top: -4px;
+}
+
+.inkade-fc-container .inkade-fc-resizer-end {
+  bottom: -4px;
+}
+
+.inkade-fc-container .inkade-fc-resizer::after {
+  background-color: color-mix(
+    in srgb,
+    var(--inkade-event-accent, var(--primary)) 58%,
+    var(--foreground) 22%
+  );
+  border-radius: 999px;
+  content: "";
+  height: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--duration-micro) var(--ease-out-strong),
+    width var(--duration-micro) var(--ease-out-strong);
+  width: 24px;
+}
+
+.inkade-fc-container .inkade-fc-task-event:hover .inkade-fc-resizer::after,
+.inkade-fc-container .inkade-fc-task-event:focus-within .inkade-fc-resizer::after {
+  opacity: 0.85;
+}
+
+.inkade-fc-container .inkade-fc-resizer:hover::after {
+  opacity: 1;
+  width: 32px;
 }
 
 /* --- External read-only meetings: neutral body + faint diagonal hatch ------ */
@@ -129,6 +201,11 @@
   line-height: 1.25;
 }
 
+.dark .inkade-fc-container .inkade-fc-external-event {
+  background-color: color-mix(in srgb, var(--muted) 44%, var(--card));
+  border-color: color-mix(in srgb, var(--inkade-event-accent, var(--muted-foreground)) 34%, transparent);
+}
+
 /* --- Virtual recurrence previews: dashed, clearly not materialized --------- */
 
 .inkade-fc-container .inkade-fc-recurrence-preview {
@@ -144,13 +221,18 @@
   opacity: 0.68;
 }
 
+.dark .inkade-fc-container .inkade-fc-recurrence-preview {
+  background-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 14%, var(--card));
+  border-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 42%, transparent);
+}
+
 /* --- Drag mirror: the clone lands on document.body, outside the skin tree -- */
 
 body > .inkade-fc-task-event,
 body > .inkade-fc-untimed-event,
 body > .inkade-fc-recurrence-preview {
   /* The clone cannot inherit `--fc-classic-*`, so re-pin the accent and full surface colors it needs. */
-  --inkade-event-accent: var(--primary);
+  --inkade-event-accent: var(--fc-event-color, var(--primary));
   --fc-event-contrast-color: var(--foreground);
 
   background-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 14%, var(--card));
@@ -188,7 +270,9 @@ body > .inkade-fc-external-event {
 }
 
 .inkade-fc-event-card {
-  color: var(--foreground);
+  color: inherit;
+  max-height: 100%;
+  overflow: hidden;
 }
 
 .dark body > .inkade-fc-task-event {
@@ -239,8 +323,8 @@ body > .inkade-fc-external-event {
 }
 
 .inkade-fc-slot-header-secondary {
-  color: color-mix(in srgb, var(--muted-foreground) 70%, transparent);
-  font-size: 9px;
+  color: color-mix(in srgb, var(--muted-foreground) 85%, transparent);
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -276,7 +360,7 @@ body > .inkade-fc-external-event {
   border-radius: 999px;
   color: var(--destructive-foreground);
   display: inline-flex;
-  font-size: 9px;
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   line-height: 1;
@@ -288,7 +372,7 @@ body > .inkade-fc-external-event {
 .inkade-fc-more-link {
   border-radius: var(--radius-sm);
   color: var(--primary);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   padding-inline: 3px;
 }

@@ -19,7 +19,9 @@ import {
   buildTaskSeedRules,
   computeTaskFilterOptionCounts,
   deriveTaskRuleScalars,
+  hasTopBarStatusFilter,
   parseTaskFilterUrlParam,
+  resolveAgendaShowCompletedOverride,
   serializeTaskFilterUrlParam,
   TASK_PRIORITY_NONE_VALUE,
   TASK_RULE_PRIORITY,
@@ -89,12 +91,12 @@ describe("tasks V2 status rule <-> scalar contract", () => {
       viewMode: "list",
       boardGroupBy: "schedule",
       groupFilter: "all",
-      statusFilter: "all",
+      statusFilter: "open",
       filterRules: multiAndExcludeRules,
     });
 
     expect(saved.priority).toBeUndefined();
-    expect(saved.status).toBe("all");
+    expect(saved.status).toBe("open");
     expect(saved.rules).toEqual([
       { dimId: "priority", operator: "is_any_of", values: ["p1", "p2"] },
       { dimId: "status", operator: "is_not", values: ["completed"] },
@@ -102,7 +104,7 @@ describe("tasks V2 status rule <-> scalar contract", () => {
 
     const restored = deserializeSavedViewTaskFilter(saved);
     expect(restored.filterRules).toEqual(multiAndExcludeRules);
-    expect(restored.resolvedStatus).toBe("all");
+    expect(restored.resolvedStatus).toBe("open");
   });
 
   it("encodes and decodes ActiveFilterRule[] via canonical @inkade/core ?filter=", () => {
@@ -138,5 +140,18 @@ describe("tasks V2 status rule <-> scalar contract", () => {
     expect(counts.space).toEqual({ spc_a: 2, spc_b: 1 });
     expect(counts.project).toEqual({ prj_1: 1, prj_2: 1 });
     expect(counts.statusId).toEqual({ wfs_todo: 2, wfs_done: 1 });
+  });
+
+  it("detects top-bar status filters and computes Agenda showCompleted override", () => {
+    expect(hasTopBarStatusFilter([])).toBe(false);
+    expect(hasTopBarStatusFilter([{ dimensionId: TASK_RULE_PRIORITY, operator: "is", values: ["p1"] }])).toBe(false);
+    expect(hasTopBarStatusFilter([statusRule(["open"])])).toBe(true);
+    expect(hasTopBarStatusFilter([statusRule(["completed"], "is_not")])).toBe(true);
+
+    expect(resolveAgendaShowCompletedOverride([])).toBeUndefined();
+    expect(resolveAgendaShowCompletedOverride([statusRule(["open"])])).toBe(false);
+    expect(resolveAgendaShowCompletedOverride([statusRule(["completed"], "is_not")])).toBe(false);
+    expect(resolveAgendaShowCompletedOverride([statusRule(["completed"])])).toBe(true);
+    expect(resolveAgendaShowCompletedOverride([statusRule(["open", "completed"])])).toBe(true);
   });
 });

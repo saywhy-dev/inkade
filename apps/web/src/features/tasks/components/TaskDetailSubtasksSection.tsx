@@ -13,8 +13,10 @@ import {
 import { Button, Checkbox, cn, ConfirmActionDialog, Input } from "@inkade/ui";
 import { ArrowDownIcon, ArrowUpIcon, ListCheckIcon, PencilIcon, PlusIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { isImeReactKeyEvent } from "../../../lib/shortcuts.ts";
+import type { EntityActionSpec } from "../../shell/entity-actions.ts";
+import { EntityMoreActionsMenu } from "../../shell/EntityContextMenu.tsx";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 
 export type SubtaskId = TaskId;
@@ -39,6 +41,7 @@ function SubtaskListRow({
   onRename,
   onDelete,
   onStartRename,
+  onCancelRename,
   renaming,
 }: {
   readonly subtask: TaskRecord;
@@ -54,19 +57,66 @@ function SubtaskListRow({
   readonly onRename: (sub: TaskRecord, title: string) => void;
   readonly onDelete: (sub: TaskRecord) => void;
   readonly onStartRename: (sub: TaskRecord) => void;
+  readonly onCancelRename: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [titleDraft, setTitleDraft] = useState(subtask.title);
+  const cancelingRenameRef = useRef(false);
   const done = isTaskCompleted(subtask);
+
+  useEffect(() => {
+    if (renaming) {
+      cancelingRenameRef.current = false;
+      setTitleDraft(subtask.title);
+    }
+  }, [renaming, subtask.title]);
 
   const commitRename = (): void => {
     const trimmed = titleDraft.trim();
     if (trimmed && trimmed !== subtask.title) onRename(subtask, trimmed);
-    else setTitleDraft(subtask.title);
+    else {
+      setTitleDraft(subtask.title);
+      onCancelRename();
+    }
   };
 
+  const moreItems: EntityActionSpec[] = [];
+  if (totalCount > 1) {
+    moreItems.push(
+      {
+        kind: "item",
+        id: "move-up",
+        testId: `task-subtask-move-up-${subtask.id}`,
+        label: t("tasks.subtaskMoveUp"),
+        icon: <ArrowUpIcon className="size-3.5" />,
+        disabled: index === 0 || reordering,
+        onSelect: () => onMove(index, -1),
+      },
+      {
+        kind: "item",
+        id: "move-down",
+        testId: `task-subtask-move-down-${subtask.id}`,
+        label: t("tasks.subtaskMoveDown"),
+        icon: <ArrowDownIcon className="size-3.5" />,
+        disabled: index === totalCount - 1 || reordering,
+        onSelect: () => onMove(index, 1),
+      },
+      { kind: "separator", id: "sep-danger" },
+    );
+  }
+  moreItems.push({
+    kind: "item",
+    id: "delete",
+    testId: `task-subtask-delete-${subtask.id}`,
+    label: t("tasks.subtaskDelete"),
+    icon: <TrashIcon className="size-3.5" />,
+    variant: "destructive",
+    disabled: deleting,
+    onSelect: () => onDelete(subtask),
+  });
+
   return (
-    <div className="flex items-center justify-between gap-1.5 rounded-md px-1.5 py-1 text-xs hover:bg-muted/40" data-testid={`task-subtask-row-${subtask.id}`}>
+    <div className="group flex items-center justify-between gap-1.5 rounded-md px-1.5 py-1 text-xs hover:bg-muted/40" data-testid={`task-subtask-row-${subtask.id}`}>
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <Checkbox aria-label={t("tasks.toggleTaskAria", { title: subtask.title })} checked={done} disabled={readonly} onCheckedChange={(checked) => onToggle(subtask, Boolean(checked))} />
         {renaming ? (
@@ -74,14 +124,28 @@ function SubtaskListRow({
             aria-label={t("tasks.subtaskRename")}
             autoFocus
             data-testid={`task-subtask-rename-input-${subtask.id}`}
-            onBlur={commitRename}
+            onBlur={() => {
+              if (cancelingRenameRef.current) {
+                cancelingRenameRef.current = false;
+                return;
+              }
+              commitRename();
+            }}
             onChange={(e) => setTitleDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 if (isImeReactKeyEvent(e)) return;
+                e.preventDefault();
                 commitRename();
+                return;
               }
-              if (e.key === "Escape") setTitleDraft(subtask.title);
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                cancelingRenameRef.current = true;
+                setTitleDraft(subtask.title);
+                onCancelRename();
+              }
             }}
             size="xs"
             value={titleDraft}
@@ -92,20 +156,29 @@ function SubtaskListRow({
           </button>
         )}
       </div>
-      {!readonly ? (
-        <div className="flex shrink-0 items-center gap-0.5">
-          <Button aria-label={t("tasks.subtaskRename")} data-testid={`task-subtask-rename-${subtask.id}`} onClick={() => { setTitleDraft(subtask.title); onStartRename(subtask); }} size="icon-xs" type="button" variant="ghost">
+      {!readonly && !renaming ? (
+        <div className="flex shrink-0 items-center gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+          <Button
+            aria-label={t("tasks.subtaskRename")}
+            data-testid={`task-subtask-rename-${subtask.id}`}
+            onClick={() => {
+              cancelingRenameRef.current = false;
+              setTitleDraft(subtask.title);
+              onStartRename(subtask);
+            }}
+            size="icon-xs"
+            type="button"
+            variant="ghost"
+          >
             <PencilIcon className="size-3" />
           </Button>
-          <Button aria-label={t("tasks.subtaskDelete")} data-testid={`task-subtask-delete-${subtask.id}`} disabled={deleting} onClick={() => onDelete(subtask)} size="icon-xs" type="button" variant="ghost">
-            <TrashIcon className="size-3" />
-          </Button>
-        </div>
-      ) : null}
-      {!readonly && totalCount > 1 ? (
-        <div className="flex shrink-0 items-center gap-0.5">
-          <Button aria-label={t("tasks.subtaskMoveUp")} disabled={index === 0 || reordering} onClick={() => onMove(index, -1)} size="icon-xs" type="button" variant="ghost"><ArrowUpIcon className="size-3" /></Button>
-          <Button aria-label={t("tasks.subtaskMoveDown")} disabled={index === totalCount - 1 || reordering} onClick={() => onMove(index, 1)} size="icon-xs" type="button" variant="ghost"><ArrowDownIcon className="size-3" /></Button>
+          <EntityMoreActionsMenu
+            items={moreItems}
+            label={t("tasks.subtaskMoreActionsAria")}
+            size="icon-xs"
+            stopPropagation
+            testId={`task-subtask-more-${subtask.id}`}
+          />
         </div>
       ) : null}
     </div>
@@ -172,9 +245,13 @@ export function TaskDetailSubtasksSection({ task, fallbackSubtasks = [], readonl
 
   return (
     <>
-    <div className="flex flex-col gap-2" data-testid="task-detail-subtasks">
-      <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
-        <span className="inline-flex items-center gap-1.5"><ListCheckIcon className="size-3.5" /><span>{t("tasks.subtasksProgress", { done: doneCount, total: subtasks.length })}</span></span>
+    <div className="flex flex-col gap-2 border-t border-[var(--inkade-divider)] pt-3" data-testid="task-detail-subtasks">
+      <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+        <ListCheckIcon className="size-3.5 text-muted-foreground" />
+        <span>{t("tasks.subtasksTitle")}</span>
+        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+          {t("tasks.subtasksProgress", { done: doneCount, total: subtasks.length })}
+        </span>
       </div>
       {subtasks.length > 0 ? (
         <div className="flex flex-col gap-1 border-l-2 border-border/70 pl-2.5">
@@ -183,6 +260,7 @@ export function TaskDetailSubtasksSection({ task, fallbackSubtasks = [], readonl
               deleting={localTaskMutations.remove.isPending}
               index={idx}
               key={sub.id}
+              onCancelRename={() => setRenamingId(null)}
               onDelete={setPendingDeleteSubtask}
               onMove={handleMoveSubtask}
               onRename={handleRenameSubtask}

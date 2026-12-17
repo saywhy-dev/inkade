@@ -164,6 +164,23 @@ function createTaskRouteCommands(services: InkadeServices) {
       },
     }),
 
+    restore: restWriteCommand<
+      { readonly taskId: Parameters<InkadeServices["task"]["restoreTask"]>[1] },
+      { readonly task: TaskRecord }
+    >({
+      kind: "task.restore",
+      auditAction: "restore_task",
+      mutatesSync: true,
+      write: async (principal, input, execCtx) => {
+        const { taskId } = input;
+        try {
+          return { task: await task.restoreTask(principal, taskId, execCtx) };
+        } catch (err) {
+          rethrowAsResourceNotFound(err, `Task "${taskId}" not found`);
+        }
+      },
+    }),
+
     complete: restWriteCommand<
       {
         readonly taskId: Parameters<InkadeServices["task"]["completeTask"]>[1];
@@ -366,6 +383,20 @@ function registerTaskCrudRoutes(
         commands.remove,
         c.get("principal"),
         { taskId: c.req.valid("param").id, hard: c.req.valid("query").hard ?? false },
+        c.get("execCtx"),
+      );
+      return c.json(result);
+    },
+  );
+
+  router.post(
+    "/tasks/:id/restore",
+    zValidate("param", taskIdParamSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.restore,
+        c.get("principal"),
+        { taskId: c.req.valid("param").id },
         c.get("execCtx"),
       );
       return c.json(result);

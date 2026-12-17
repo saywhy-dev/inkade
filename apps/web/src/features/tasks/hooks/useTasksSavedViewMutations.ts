@@ -11,8 +11,8 @@ import type { ActiveFilterRule } from "../../shell/unified-filter-logic.ts";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 import { serializeTaskFilterToSavedView, type TaskFilterState } from "../task-filters.ts";
 import type {
+  ExtendedTasksBoardGroupMode,
   TaskGroupFilter,
-  TasksBoardGroupMode,
   TaskStatusFilter,
   TasksWorkspaceMode,
 } from "../types.ts";
@@ -34,7 +34,7 @@ export function useTasksSavedViewMutations({
   readonly filterState: TaskFilterState;
   readonly filterRules?: readonly ActiveFilterRule[] | undefined;
   readonly viewMode: TasksWorkspaceMode;
-  readonly boardGroupBy: TasksBoardGroupMode;
+  readonly boardGroupBy: ExtendedTasksBoardGroupMode;
   readonly groupFilter: TaskGroupFilter;
   readonly statusFilter: TaskStatusFilter;
 }) {

@@ -18,8 +18,10 @@ import {
 import {
   collectAgendaBusyDates,
   resolveAgendaCapacity,
+  summarizeAgendaPlannedRange,
   sumAgendaPlannedMinutes,
   type AgendaCapacity,
+  type AgendaPlannedRangeSummary,
 } from "./agenda/agenda-planning-derivations.ts";
 import { isSingleDayAgendaView, type AgendaCalendarViewType } from "./agenda/agenda-view-config.ts";
 import { resolveUserTimeZone } from "./agenda/agenda-timezone.ts";
@@ -44,6 +46,7 @@ export interface AgendaEventProjection {
   readonly tasksById: ReadonlyMap<string, TaskRecord>;
   readonly anytimeTasks: readonly TaskRecord[];
   readonly dayTasks: readonly AgendaProjectionTask[];
+  readonly rangeSummary: AgendaPlannedRangeSummary;
   readonly busyDates: ReadonlySet<string>;
   readonly capacity: AgendaCapacity;
   readonly externalEvents: readonly CalendarEventInstance[];
@@ -146,13 +149,26 @@ export function useAgendaEventProjection({
 
   const dayTasks = useMemo(() => {
     if (isSingleDayAgendaView(calendarView)) {
-      return projectionTasks.filter((task) => task.scheduledDate === activeDate);
+      return projectionTasks.filter((task) => {
+        const scheduledDate = task.scheduledDate ?? null;
+        if (!scheduledDate) return false;
+        if (scheduledDate === activeDate) return true;
+        return Boolean(
+          task.scheduledEndDate && scheduledDate <= activeDate && task.scheduledEndDate >= activeDate,
+        );
+      });
     }
     return projectionTasks.filter((task) => {
       const scheduledDate = task.scheduledDate ?? null;
-      return scheduledDate !== null && scheduledDate >= rangeStart && scheduledDate <= rangeEnd;
+      if (!scheduledDate) return false;
+      if (scheduledDate >= rangeStart && scheduledDate <= rangeEnd) return true;
+      return Boolean(
+        task.scheduledEndDate && scheduledDate <= rangeEnd && task.scheduledEndDate >= rangeStart,
+      );
     });
   }, [activeDate, calendarView, projectionTasks, rangeEnd, rangeStart]);
+
+  const rangeSummary = useMemo(() => summarizeAgendaPlannedRange(dayTasks), [dayTasks]);
 
   const busyDates = useMemo(
     () =>
@@ -178,6 +194,7 @@ export function useAgendaEventProjection({
     tasksById,
     anytimeTasks,
     dayTasks,
+    rangeSummary,
     busyDates,
     capacity,
     externalEvents: overviewQuery.overview.events,

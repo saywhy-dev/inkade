@@ -11,7 +11,10 @@ import {
   type AgendaKernelEventClick,
 } from "./agenda/AgendaCalendarKernel.tsx";
 import { AgendaCreatePopover } from "./agenda/AgendaCreatePopover.tsx";
-import { AgendaEventPopover } from "./agenda/AgendaEventPopover.tsx";
+import {
+  AgendaEventPopover,
+  type AgendaEventPopoverTarget,
+} from "./agenda/AgendaEventPopover.tsx";
 import { AgendaPlanningSidebar } from "./agenda/AgendaPlanningSidebar.tsx";
 import { selectAgendaBacklogTasks } from "./agenda/agenda-planning-derivations.ts";
 import { resolveAgendaCalendarHeight } from "./agenda/agenda-responsive.ts";
@@ -33,6 +36,7 @@ export interface TasksAgendaQuickAddDraft {
   readonly rawText: string;
   readonly dismissedTokenIds: readonly string[];
   readonly contextDefaults?: Partial<TaskCreateContextDefaults> | undefined;
+  readonly scheduledEndDate?: string | null | undefined;
 }
 
 export interface TasksAgendaViewProps {
@@ -40,6 +44,7 @@ export interface TasksAgendaViewProps {
   readonly todayDate: string;
   readonly visibleTaskIds?: ReadonlySet<TaskId> | undefined;
   readonly showCompletedOverride?: boolean | undefined;
+  readonly statusFilterOverridesCompleted?: boolean | undefined;
   readonly readonly?: boolean | undefined;
   readonly schedulePendingTaskId?: TaskId | null | undefined;
   readonly onToggleComplete: (task: TaskRecord, nextCompleted: boolean) => void;
@@ -52,6 +57,7 @@ export interface TasksAgendaViewProps {
   readonly onDuplicateTask?: ((task: TaskRecord) => void) | undefined;
   readonly onJumpToContext?: ((task: TaskRecord) => void) | undefined;
   readonly onOpenDetail?: ((task: TaskRecord) => void) | undefined;
+  readonly onSelectTaskId?: ((taskId: TaskId) => void) | undefined;
 }
 
 /**
@@ -64,6 +70,7 @@ export function TasksAgendaView({
   todayDate,
   visibleTaskIds,
   showCompletedOverride,
+  statusFilterOverridesCompleted = false,
   readonly = false,
   schedulePendingTaskId = null,
   onToggleComplete,
@@ -73,6 +80,7 @@ export function TasksAgendaView({
   onDuplicateTask,
   onJumpToContext,
   onOpenDetail,
+  onSelectTaskId,
 }: TasksAgendaViewProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { locale } = useInkadeLocale();
@@ -85,7 +93,7 @@ export function TasksAgendaView({
   const calendarHeight = resolveAgendaCalendarHeight(isLgUp, isMdUp);
   const colorMode: AgendaColorMode = agenda.colorMode;
 
-  const [popoverTarget, setPopoverTarget] = useState<AgendaKernelEventClick | null>(null);
+  const [popoverTarget, setPopoverTarget] = useState<AgendaEventPopoverTarget | null>(null);
   const completion = useAgendaTaskCompletion(tasks, onToggleComplete);
 
   const notifyUndo = useMemo(() => createAgendaUndoNotifier(inkadeNotifier), []);
@@ -168,6 +176,7 @@ export function TasksAgendaView({
     anytimeRef: navigation.anytimeRef,
     readonly,
     tasksById: projection.tasksById,
+    colorMode,
     onApplySchedule: ({ task, patch }) => applySchedule(task, patch),
     dragSourceKey: agenda.sidebarCollapsed ? "collapsed" : "expanded",
     notifySchedulePastDeadline: false,
@@ -175,6 +184,17 @@ export function TasksAgendaView({
 
   const handleEventClick = (click: AgendaKernelEventClick): void => {
     navigation.setSelection(null);
+    if (click.kind === "task_summary") {
+      const live =
+        projection.tasksById.get(click.taskId) ?? completion.findLatestTask(click.taskId);
+      if (live) {
+        setPopoverTarget({ kind: "task", task: live, anchorEl: click.anchorEl });
+        return;
+      }
+      setPopoverTarget(null);
+      onSelectTaskId?.(click.taskId);
+      return;
+    }
     setPopoverTarget(click);
   };
 
@@ -187,7 +207,7 @@ export function TasksAgendaView({
   };
 
   // Keep the open quick-edit popover bound to the live record (completion, duration, title).
-  const resolvedPopoverTarget = useMemo((): AgendaKernelEventClick | null => {
+  const resolvedPopoverTarget = useMemo((): AgendaEventPopoverTarget | null => {
     if (!popoverTarget || popoverTarget.kind === "external") return popoverTarget;
     const live =
       projection.tasksById.get(popoverTarget.task.id) ??
@@ -205,10 +225,8 @@ export function TasksAgendaView({
         backlogTasks={backlogTasks}
         busyDates={projection.busyDates}
         collapsed={agenda.sidebarCollapsed}
-        colorMode={colorMode}
         dragActive={navigation.dragState !== null}
         locale={locale}
-        onColorModeChange={(mode) => patchAgenda({ colorMode: mode })}
         onOpenDetail={onOpenDetail}
         onQuickAdd={(draft) => onQuickAddToSlot?.(draft)}
         onSelectDate={navigation.goToDate}
@@ -238,10 +256,13 @@ export function TasksAgendaView({
           onSwitchView={handleSwitchView}
           onToday={navigation.handleToday}
           onToggleSidebar={() => patchAgenda({ sidebarCollapsed: !agenda.sidebarCollapsed })}
-          plannedCount={projection.dayTasks.filter((task) => !task.completed).length}
+          plannedCount={projection.rangeSummary.plannedCount}
+          readonly={readonly}
           sidebarCollapsed={agenda.sidebarCollapsed}
+          showCompletedOverride={showCompletedOverride}
+          statusFilterOverridesCompleted={statusFilterOverridesCompleted}
           todayDate={todayDate}
-          totalPlannedMin={projection.capacity.plannedMin}
+          totalPlannedMin={projection.rangeSummary.totalPlannedMin}
           visibleRange={navigation.visibleRange}
         />
         {!isMdUp ? (

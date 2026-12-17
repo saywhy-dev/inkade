@@ -24,6 +24,7 @@ import {
   filterAgendaBacklogTasks,
   resolveAgendaCapacity,
   selectAgendaBacklogTasks,
+  summarizeAgendaPlannedRange,
   sumAgendaPlannedMinutes,
 } from "./agenda-planning-derivations.ts";
 import { instantToWallClock, zonedWallClockToInstant } from "./agenda-timezone.ts";
@@ -297,6 +298,10 @@ describe("Agenda planning derivations", () => {
     ];
     const projection = resolveAgendaProjectionTasks({ tasks, overviewTasks: [], userTimeZone: "UTC" });
     expect(sumAgendaPlannedMinutes(projection, "2026-12-11")).toBe(90);
+    expect(summarizeAgendaPlannedRange(projection)).toEqual({
+      plannedCount: 3,
+      totalPlannedMin: 210,
+    });
   });
 
   it("keeps unscheduled and overdue work in the pool, and filters it by bucket", () => {

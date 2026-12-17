@@ -147,6 +147,8 @@ describe("AgendaEventPopover anchored quick edit", () => {
     const input = popover!.querySelector<HTMLInputElement>('[data-testid="agenda-popover-title"]');
     expect(input?.value).toBe("Deep work");
     expect(popover!.textContent).toContain("09:00 – 09:45");
+    expect(popover!.querySelectorAll('[data-slot="segmented-control"]')).toHaveLength(2);
+    expect(popover!.querySelector('[data-agenda-priority-option="p1"] svg, [data-agenda-priority-option="p1"] span.rounded-full')).not.toBeNull();
 
     click(findButton(popover!, "1h"));
     expect(dashboard.updates[0]?.patch).toEqual({ durationMin: 60 });

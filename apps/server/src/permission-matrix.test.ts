@@ -1609,6 +1609,12 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         actors: ALL_ACTORS,
       },
       {
+        name: "POST /tasks/:id/restore on secret task",
+        method: "POST",
+        path: `/api/v1/tasks/${secretTask.id}/restore`,
+        actors: ALL_ACTORS,
+      },
+      {
         name: "POST /tasks/:id/complete on secret task",
         method: "POST",
         path: `/api/v1/tasks/${secretTask.id}/complete`,
@@ -2240,6 +2246,7 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       ["POST /attachments/:id/unbind from secret article", new Set(["appendOnly", "wrongKind"])],
       ["GET /tasks/:id on secret task", RESTRICTED_SCOPE_ACTORS],
       ["DELETE /tasks/:id on secret task", new Set(["appendOnly", "wrongKind"])],
+      ["POST /tasks/:id/restore on secret task", new Set(["appendOnly", "wrongKind"])],
       ["POST /tasks/:id/complete on secret task", new Set(["appendOnly", "wrongKind"])],
       ["POST /tasks/:id/reorder on secret task", new Set(["appendOnly", "wrongKind"])],
       ["POST /tasks/:id/delegate on secret task", new Set(["appendOnly", "wrongKind"])],
