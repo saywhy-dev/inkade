@@ -278,6 +278,7 @@ export function useInkadeRealtimeSync(
   const [activeTools, setActiveTools] = useState<readonly ActiveAgentToolCall[]>([]);
   const onEventRef = useRef(options.onEvent);
   const syncEngineRef = useRef(syncContext?.engine ?? null);
+  const realtimeFreshnessRef = useRef(syncContext?.realtimeFreshness);
   /**
    * Last applied event seq, kept across effect teardown. Embed tickets rotate short-lived tokens, so
    * the subscription is rebuilt often; without resuming `last-event-id` every rebuild silently drops
@@ -292,7 +293,8 @@ export function useInkadeRealtimeSync(
 
   useEffect(() => {
     syncEngineRef.current = syncContext?.engine ?? null;
-  }, [syncContext?.engine]);
+    realtimeFreshnessRef.current = syncContext?.realtimeFreshness;
+  }, [syncContext?.engine, syncContext?.realtimeFreshness]);
 
   useEffect(() => {
     const freshness = syncContext?.realtimeFreshness;
@@ -331,6 +333,9 @@ export function useInkadeRealtimeSync(
     // coalesce them so SyncEngine runs one pull cycle instead of two back-to-back pulls.
     let pokeTimer: ReturnType<typeof setTimeout> | null = null;
     const schedulePoke = (): void => {
+      if (syncEngineRef.current) {
+        realtimeFreshnessRef.current?.markCatchupPending();
+      }
       if (pokeTimer !== null) return;
       pokeTimer = setTimeout(() => {
         pokeTimer = null;
@@ -359,7 +364,18 @@ export function useInkadeRealtimeSync(
       onSyncPoke: schedulePoke,
       onSyncGap: schedulePoke,
       onDomainMutation: schedulePoke,
-      hasSyncEngine: () => syncEngineRef.current !== null,
+      hasSyncEngine: () => {
+        const engine = syncEngineRef.current;
+        if (!engine) return false;
+        const engineState = engine.getState();
+        const freshness = realtimeFreshnessRef.current?.getSnapshot();
+        return (
+          engineState.bootstrapComplete &&
+          engineState.online &&
+          engineState.phase === "idle" &&
+          !freshness?.pendingCatchupPull
+        );
+      },
     });
 
     return () => {

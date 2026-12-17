@@ -84,7 +84,7 @@ bun run lint:fast       # 缓存 ESLint（-- <paths>）
 bun run lint:changed    # 仅本次改动
 bun run typecheck       # 增量 TS 检查
 bun run test            # 分片并行测试 + 隔离 perf 套件
-bun run test:mutation   # AST 变异测试（380 现役目标 + 10 退役，共 390 条；timeout 不算击杀）
+bun run test:mutation   # AST 变异测试（382 现役目标 + 10 退役，共 392 条；timeout 不算击杀）
 bun run test:e2e        # Playwright E2E（含 a11y）
 bun run build:plugins   # ADE 插件产物
 bun run db:reset        # 重建 Drizzle 基线

@@ -957,4 +957,110 @@ describe("Task 3.1: Replica-First online primary reads & dynamic Infinity staleT
       DEFAULT_REPLICA_FALLBACK_STALE_TIME,
     );
   });
+
+  test("offline -> online reconnect arms catchup barrier and marks non-bootstrap queries stale with zero immediate HTTP burst", async () => {
+    const ns = "ns_rf_reconnect_1";
+    const replicaStore = new MemoryReplicaStore(ns);
+    const outboxStore = new MemoryOutboxStore(ns);
+    await replicaStore.applyEntriesMonotonic([], [], {
+      syncEpoch: "epoch_1",
+      lastSeq: 1,
+      bootstrapComplete: true,
+      bootstrapPhase: "ready",
+    });
+
+    let releasePull!: () => void;
+    const pullGate = new Promise<void>((resolve) => {
+      releasePull = resolve;
+    });
+    const engine = new SyncEngine({
+      namespace: ns,
+      replicaStore,
+      outboxStore,
+      leaderElector: new SingleTabLeaderElector(),
+      fallbackPullIntervalMs: 0,
+      localDebounceMs: 0,
+      initialOnline: true,
+      transport: createMockTransport({
+        pull: async () => {
+          await pullGate;
+          return {
+            protocolVersion: SYNC_SCHEMA_VERSION,
+            entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
+            serverInstanceId: "srv_rec_1",
+            syncEpoch: "epoch_1",
+            serverCurrentSeq: 2,
+            scopeHash: "scope_1",
+            entries: [],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: 2,
+            workspaceSchemaVersion: 1,
+          };
+        },
+      }),
+    });
+    await engine.start();
+    cleanups.push(async () => {
+      releasePull();
+      await engine.stop();
+    });
+
+    const queryClient = makeQueryClient();
+    queryClient.setQueryData(inkadeQueryKeys.savedViews(), []);
+    queryClient.setQueryData(inkadeQueryKeys.bootstrap(), { workspaceId: "ws_default" });
+    const ctxRef: { current: SyncEngineContextValue | null } = { current: null };
+
+    function Reader(): null {
+      ctxRef.current = useOptionalSyncEngine();
+      return null;
+    }
+
+    const mount = mountInDom(
+      <QueryClientProvider client={queryClient}>
+        <SyncEngineProvider engine={engine} replicaStore={replicaStore} outboxStore={outboxStore} queryClient={queryClient}>
+          <Reader />
+        </SyncEngineProvider>
+      </QueryClientProvider>,
+    );
+    cleanups.push(() => mount.unmount());
+
+    const syncCtx = await waitForCondition(() => ctxRef.current, { label: "reconnect ctx" });
+    act(() => {
+      syncCtx.realtimeFreshness?.setRealtimeConnected(true);
+    });
+    expect(isRealtimeReplicaFresh(syncCtx)).toBe(true);
+    expect(queryClient.getQueryState(inkadeQueryKeys.savedViews())?.isInvalidated).toBe(false);
+
+    let sawOfflineEvent = false;
+    const unsubProbe = engine.subscribe((s) => {
+      if (!s.online) sawOfflineEvent = true;
+    });
+    cleanups.push(unsubProbe);
+
+    act(() => {
+      engine.setOnline(false);
+    });
+    await waitForCondition(() => sawOfflineEvent && !isRealtimeReplicaFresh(syncCtx), {
+      label: "engine emitted offline state",
+    });
+
+    act(() => {
+      engine.setOnline(true);
+    });
+    await waitForCondition(
+      () => {
+        const svState = queryClient.getQueryState(inkadeQueryKeys.savedViews());
+        const isStale = svState?.isInvalidated === true || svState?.dataUpdatedAt === 0;
+        return !isRealtimeReplicaFresh(syncCtx) && isStale;
+      },
+      { label: "reconnect armed catchup barrier and marked non-bootstrap queries stale" },
+    );
+    expect(queryClient.getQueryState(inkadeQueryKeys.bootstrap())?.isInvalidated).toBe(false);
+
+    releasePull();
+    await waitForCondition(() => isRealtimeReplicaFresh(syncCtx) === true, {
+      label: "freshness restored after reconnect pull settles",
+    });
+  });
 });

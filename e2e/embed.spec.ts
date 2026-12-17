@@ -77,7 +77,11 @@ function startSubpathReverseProxy(
         const outHeaders: Record<string, string> = {};
         upstreamRes.headers.forEach((value, key) => {
           const lower = key.toLowerCase();
-          if (lower === "transfer-encoding" || lower === "content-encoding") {
+          if (
+            lower === "transfer-encoding" ||
+            lower === "content-encoding" ||
+            lower === "content-length"
+          ) {
             return;
           }
           outHeaders[key] = value;

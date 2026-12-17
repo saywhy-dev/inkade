@@ -837,6 +837,8 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   { file: "packages/sdk/src/react/queries/tasks.ts", tests: ["packages/sdk/src/react/replica/replica-fallback.test.tsx", "packages/sdk/src/react/shared-hooks.test.tsx"], minKillRatePct: 0, sampleLimit: 8 },
   { file: "packages/sdk/src/react/queries/workflows.ts", tests: ["packages/sdk/src/react/replica/replica-fallback.test.tsx", "packages/sdk/src/react/shared-hooks.test.tsx"], minKillRatePct: 0, sampleLimit: 8 },
   { file: "packages/sdk/src/react/queries/workspace.ts", tests: ["packages/sdk/src/react/replica/replica-fallback.test.tsx", "packages/sdk/src/react/shared-hooks.test.tsx"], minKillRatePct: 0, sampleLimit: 8 },
+  { file: "packages/sdk/src/react/mutations/mutation-helpers.ts", tests: ["packages/sdk/src/react/mutations/mutation-helpers.test.tsx", "packages/sdk/src/react/shared-hooks.test.tsx"], minKillRatePct: 50, sampleLimit: 20 },
+  { file: "apps/server/src/routes/v1/spaces.ts", tests: ["apps/server/src/template-input-validation.test.ts", "apps/server/src/permission-matrix.test.ts"], minKillRatePct: 20, sampleLimit: 8 },
 ];
 
 /**

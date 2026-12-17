@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import type { InkadeClient } from "../../client.ts";
 import { useInkadeClient } from "../provider.tsx";
+import { useOptionalSyncEngine, type SyncEngineContextValue } from "../sync-provider.tsx";
 
 export type InkadeMutationOptions<TData, TVariables> = Omit<
   UseMutationOptions<TData, Error, TVariables>,
@@ -35,8 +36,12 @@ async function runInvalidationBatch<TData, TVariables>(
     readonly variables: TVariables;
     readonly queryClient: QueryClient;
   },
+  syncCtx: SyncEngineContextValue | null,
 ): Promise<void> {
   if (!config.onSuccessInvalidate) return;
+  if (syncCtx?.engine && syncCtx.engine.getState().online !== false) {
+    syncCtx.realtimeFreshness?.requestCatchupPull();
+  }
   const pending = config.onSuccessInvalidate(args);
   if (Array.isArray(pending)) {
     await Promise.all(pending);
@@ -55,16 +60,17 @@ export function useInkadeMutation<TData, TVariables>(
 ): UseMutationResult<TData, Error, TVariables> {
   const client = useInkadeClient();
   const queryClient = useQueryClient();
+  const syncCtx = useOptionalSyncEngine();
   return useMutation({
     ...options,
     mutationFn: (variables) => config.mutationFn(client, variables),
     onSuccess: async (data, variables, onMutateResult, context) => {
       if (config.invalidateOrder === "afterOnSuccess") {
         await options?.onSuccess?.(data, variables, onMutateResult, context);
-        await runInvalidationBatch(config, { data, variables, queryClient });
+        await runInvalidationBatch(config, { data, variables, queryClient }, syncCtx);
         return;
       }
-      await runInvalidationBatch(config, { data, variables, queryClient });
+      await runInvalidationBatch(config, { data, variables, queryClient }, syncCtx);
       await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
   });

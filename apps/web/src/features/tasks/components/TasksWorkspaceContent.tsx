@@ -13,17 +13,23 @@ import {
 } from "@inkade/ui";
 import { CheckSquareIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { Suspense } from "react";
+import { lazyNamed } from "../../../router/lazy-named.ts";
 import { WorkspacePaginationFooter } from "../../shared/WorkspacePaginationFooter.tsx";
 import { canResetEmptyKind, resolveEmptyKind } from "../../shell/empty-state-resolver.ts";
 import { ViewLoadErrorCard } from "../../shell/ViewLoadErrorCard.tsx";
 import { openBindingInHostOrTab } from "../../shell/embed-host-bridge.ts";
 import { useWorkspaceShellStore } from "../../shell/workspace-shell-store.ts";
 import { useAgendaTaskDuplicate } from "../hooks/useAgendaTaskDuplicate.ts";
-import { TasksAgendaView } from "../TasksAgendaView.tsx";
 import { TasksBoardView } from "../TasksBoardView.tsx";
 import { TasksVirtualList } from "../TasksVirtualList.tsx";
 import { TASK_RULE_SPACE } from "../tasks-filter-rules.ts";
 import type { TasksWorkspaceState } from "../useTasksWorkspace.ts";
+
+const LazyTasksAgendaView = lazyNamed(
+  () => import("../TasksAgendaView.tsx"),
+  "TasksAgendaView",
+);
 
 function TasksLoadingSkeleton(): React.ReactElement {
   return (
@@ -251,29 +257,31 @@ export function TasksWorkspaceContent({
       : undefined;
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-3 lg:overflow-hidden">
-        <TasksAgendaView
-          onDuplicateTask={state.isReadOnly ? undefined : agendaDuplicate.duplicateTask}
-          onJumpToContext={state.handleJumpToContext}
-          onOpenDetail={(task) => state.setDetailTaskId(task.id)}
-          onQuickAddToSlot={state.isReadOnly ? undefined : (opts) => state.quickAddMutation.mutate({ ...opts })}
-          onToggleComplete={(task, nextCompleted) =>
-            state.toggleTodoMutation.mutate({ task, nextCompleted })
-          }
-          onUpdateSchedule={(task, patch) =>
-            state.updateScheduleMutation.mutateAsync({ task, patch })
-          }
-          onUpdateTask={(task, patch) => state.updateDetailMutation.mutateAsync({ task, patch })}
-          readonly={state.isReadOnly}
-          schedulePendingTaskId={schedulePendingTaskId}
-          // Agenda applies the top-bar unified filters while keeping showCompleted independent
-          // whenever no explicit status rule is present.
-          showCompletedOverride={
-            state.hasStatusRule ? state.effectiveStatusFilter !== "open" : undefined
-          }
-          tasks={state.agendaFilteredTasks}
-          todayDate={state.todayStr}
-          visibleTaskIds={agendaVisibleTaskIds}
-        />
+        <Suspense fallback={<TasksLoadingSkeleton />}>
+          <LazyTasksAgendaView
+            onDuplicateTask={state.isReadOnly ? undefined : agendaDuplicate.duplicateTask}
+            onJumpToContext={state.handleJumpToContext}
+            onOpenDetail={(task) => state.setDetailTaskId(task.id)}
+            onQuickAddToSlot={state.isReadOnly ? undefined : (opts) => state.quickAddMutation.mutate({ ...opts })}
+            onToggleComplete={(task, nextCompleted) =>
+              state.toggleTodoMutation.mutate({ task, nextCompleted })
+            }
+            onUpdateSchedule={(task, patch) =>
+              state.updateScheduleMutation.mutateAsync({ task, patch })
+            }
+            onUpdateTask={(task, patch) => state.updateDetailMutation.mutateAsync({ task, patch })}
+            readonly={state.isReadOnly}
+            schedulePendingTaskId={schedulePendingTaskId}
+            // Agenda applies the top-bar unified filters while keeping showCompleted independent
+            // whenever no explicit status rule is present.
+            showCompletedOverride={
+              state.hasStatusRule ? state.effectiveStatusFilter !== "open" : undefined
+            }
+            tasks={state.agendaFilteredTasks}
+            todayDate={state.todayStr}
+            visibleTaskIds={agendaVisibleTaskIds}
+          />
+        </Suspense>
       </div>
     );
   }

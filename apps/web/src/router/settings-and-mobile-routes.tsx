@@ -1,6 +1,7 @@
-import { createRoute, lazyRouteComponent, Navigate, type StaticDataRouteOption } from "@tanstack/react-router";
+import { createRoute, Navigate, type StaticDataRouteOption } from "@tanstack/react-router";
 import { settingsSearchSchema, type SettingsSearchParams } from "../features/shell/route-search.ts";
 import { resolveSettingsSection } from "../pages/settings/types.ts";
+import { lazyRouteNamed } from "./lazy-route-named.ts";
 import { rootRoute } from "./root-route.tsx";
 import { LazySettingsPage, withRoutePreload } from "./route-views.tsx";
 
@@ -20,7 +21,7 @@ const MOBILE_EDITOR_ROUTE_STATIC_DATA: StaticDataRouteOption = {
   rightRailCapabilities: [],
 };
 
-const LazyMobileEditorCanvasPage = lazyRouteComponent(
+const LazyMobileEditorCanvasPage = lazyRouteNamed(
   () => import("@inkade/editor-host"),
   "MobileEditorCanvasPage",
 );

@@ -102,4 +102,63 @@ describe("template input hardening", () => {
       }
     }
   });
+
+  test("template and saved-view create/update/delete routes emit sync.poke matching sync_changelog writes", async () => {
+    const { baseUrl, instance } = await startTestServer({ prefix: "inkade-spaces-poke-" });
+    const pokes: string[] = [];
+    const unsubscribe = instance.sseHub.onPublish((event) => {
+      if (event.type === "sync.poke") {
+        pokes.push(event.payload.reason ?? "poke");
+      }
+    });
+    try {
+      const createViewRes = await fetch(`${baseUrl}/api/v1/saved-views`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Sync Poke View", filter: {} }),
+      });
+      expect(createViewRes.status).toBe(201);
+      const { savedView } = (await createViewRes.json()) as { readonly savedView: { readonly id: string } };
+
+      const patchViewRes = await fetch(`${baseUrl}/api/v1/saved-views/${savedView.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Sync Poke View Renamed" }),
+      });
+      expect(patchViewRes.status).toBe(200);
+
+      const delViewRes = await fetch(`${baseUrl}/api/v1/saved-views/${savedView.id}`, {
+        method: "DELETE",
+      });
+      expect(delViewRes.status).toBe(200);
+
+      const createTplRes = await fetch(`${baseUrl}/api/v1/templates`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Sync Poke Tpl", kind: "article", contentMarkdown: "# Hello" }),
+      });
+      expect(createTplRes.status).toBe(201);
+      const { template } = (await createTplRes.json()) as { readonly template: { readonly id: string } };
+
+      const patchTplRes = await fetch(`${baseUrl}/api/v1/templates/${template.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Sync Poke Tpl Updated" }),
+      });
+      expect(patchTplRes.status).toBe(200);
+
+      const delTplRes = await fetch(`${baseUrl}/api/v1/templates/${template.id}`, {
+        method: "DELETE",
+      });
+      expect(delTplRes.status).toBe(200);
+
+      const deadline = Date.now() + 2_000;
+      while (pokes.length < 6 && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      expect(pokes.length).toBeGreaterThanOrEqual(6);
+    } finally {
+      unsubscribe();
+    }
+  });
 });

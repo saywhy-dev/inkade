@@ -17,7 +17,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, Suspense } from "react";
+import { act, Component, Suspense, type ReactNode } from "react";
 import {
   graphSearchSchema,
   inboxSearchSchema,
@@ -45,6 +45,8 @@ import {
   renderWithApp,
   type RenderedAppHandle,
 } from "../test-utils/render-with-app.tsx";
+import { lazyRouteNamed } from "./lazy-route-named.ts";
+import { StaleChunkLoadError } from "./lazy-named.ts";
 import { router as appRouter } from "../router.tsx";
 import { preloadDailyRoute } from "./route-preload.ts";
 import { DEFAULT_WEB_ROUTER_CONTEXT } from "./router-context.ts";
@@ -723,5 +725,68 @@ describe("route-views concurrent functional URL search updates", () => {
         context: prevContext ?? DEFAULT_WEB_ROUTER_CONTEXT,
       });
     }
+  });
+
+  it("lazyRouteNamed surfaces StaleChunkLoadError when Vite preload error resolves undefined or rejects with chunk load error", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+    const caught: unknown[] = [];
+
+    class CatchBoundary extends Component<
+      { readonly children: ReactNode },
+      { readonly hasError: boolean }
+    > {
+      override state = { hasError: false };
+      static getDerivedStateFromError(): { readonly hasError: boolean } {
+        return { hasError: true };
+      }
+      override componentDidCatch(error: unknown): void {
+        caught.push(error);
+      }
+      override render(): ReactNode {
+        return this.state.hasError ? null : this.props.children;
+      }
+    }
+
+    const UndefLazy = lazyRouteNamed(
+      () => Promise.resolve(undefined as unknown as { readonly GraphPage: () => null }),
+      "GraphPage",
+    );
+    const FailedFetchLazy = lazyRouteNamed(
+      () =>
+        Promise.reject(
+          new TypeError(
+            "Failed to fetch dynamically imported module: https://example.test/GraphPage-old.js",
+          ),
+        ),
+      "GraphPage",
+    );
+
+    const prevConsoleError = console.error;
+    console.error = () => {};
+    try {
+      rendered = await renderWithApp(
+        <>
+          <CatchBoundary>
+            <Suspense fallback={null}>
+              <UndefLazy />
+            </Suspense>
+          </CatchBoundary>
+          <CatchBoundary>
+            <Suspense fallback={null}>
+              <FailedFetchLazy />
+            </Suspense>
+          </CatchBoundary>
+        </>,
+        { container: harness.container, client: createRouteTestClient() },
+      );
+      await waitForCondition(() => caught.length === 2, {
+        label: "both stale chunk errors caught by error boundary",
+      });
+    } finally {
+      console.error = prevConsoleError;
+    }
+
+    expect(caught[0]).toBeInstanceOf(StaleChunkLoadError);
+    expect(caught[1]).toBeInstanceOf(StaleChunkLoadError);
   });
 });

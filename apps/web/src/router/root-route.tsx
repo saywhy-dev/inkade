@@ -1,6 +1,5 @@
 import {
   createRootRouteWithContext,
-  lazyRouteComponent,
   Outlet,
   useRouterState,
 } from "@tanstack/react-router";
@@ -8,11 +7,12 @@ import { Suspense } from "react";
 import { AuthLoadingSkeleton } from "../components/auth/AuthLoadingSkeleton.tsx";
 import { AuthGate } from "../components/AuthGate.tsx";
 import { RouteContentFallback } from "../components/RouteContentFallback.tsx";
+import { lazyRouteNamed } from "./lazy-route-named.ts";
 import { InkadeRouteErrorFallback } from "./RouteErrorFallback.tsx";
 import type { WebRouterContext } from "./router-context.ts";
 import { useDocumentTitleSync } from "./useDocumentTitleSync.ts";
 
-const LazyAuthenticatedWorkspaceRoot = lazyRouteComponent(
+const LazyAuthenticatedWorkspaceRoot = lazyRouteNamed(
   () => import("./AuthenticatedWorkspaceRoot.tsx"),
   "AuthenticatedWorkspaceRoot",
 );

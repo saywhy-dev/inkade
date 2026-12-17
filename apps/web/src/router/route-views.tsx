@@ -4,9 +4,10 @@ import type {
   SavedViewId,
   SpaceId,
 } from "@inkade/core";
-import { lazyRouteComponent, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback } from "react";
+import { lazyRouteNamed } from "./lazy-route-named.ts";
 import type { DailyViewUrlState } from "../features/daily/DailyOutlineView.tsx";
 import type { InboxViewUrlState, ShareTargetParams } from "../features/inbox/InboxView.tsx";
 import type {
@@ -43,61 +44,61 @@ export function withRoutePreload<P extends object>(
   });
 }
 
-const LazyDailyOutlineView = lazyRouteComponent(
+const LazyDailyOutlineView = lazyRouteNamed(
   () => import("../features/daily/DailyOutlineView.tsx"),
   "DailyOutlineView",
 );
-const LazyTasksView = lazyRouteComponent(
+const LazyTasksView = lazyRouteNamed(
   () => import("../features/tasks/TasksView.tsx"),
   "TasksView",
 );
-const LazyProjectsView = lazyRouteComponent(
+const LazyProjectsView = lazyRouteNamed(
   () => import("../features/projects/ProjectsView.tsx"),
   "ProjectsView",
 );
-export const LazyProjectDetailView = lazyRouteComponent(
+export const LazyProjectDetailView = lazyRouteNamed(
   () => import("../features/projects/ProjectDetailView.tsx"),
   "ProjectDetailView",
 );
-const LazyDocumentListView = lazyRouteComponent(
+const LazyDocumentListView = lazyRouteNamed(
   () => import("../features/library/DocumentListView.tsx"),
   "DocumentListView",
 );
-const LazySpaceHubView = lazyRouteComponent(
+const LazySpaceHubView = lazyRouteNamed(
   () => import("../features/spaces/SpaceHubView.tsx"),
   "SpaceHubView",
 );
-export const LazyDocumentWorkspaceHost = lazyRouteComponent(
+export const LazyDocumentWorkspaceHost = lazyRouteNamed(
   () => import("../features/docs/DocumentWorkspaceHost.tsx"),
   "DocumentWorkspaceHost",
 );
-const LazyInboxView = lazyRouteComponent(
+const LazyInboxView = lazyRouteNamed(
   () => import("../features/inbox/InboxView.tsx"),
   "InboxView",
 );
-export const LazyTrashPage = lazyRouteComponent(() => import("../pages/TrashPage.tsx"), "TrashPage");
-export const LazySettingsPage = lazyRouteComponent(
+export const LazyTrashPage = lazyRouteNamed(() => import("../pages/TrashPage.tsx"), "TrashPage");
+export const LazySettingsPage = lazyRouteNamed(
   () => import("../pages/SettingsPage.tsx"),
   "SettingsPage",
 );
-export const LazyInviteAcceptPage = lazyRouteComponent(
+export const LazyInviteAcceptPage = lazyRouteNamed(
   () => import("../pages/InviteAcceptPage.tsx"),
   "InviteAcceptPage",
 );
-export const LazyPublicSharePage = lazyRouteComponent(
+export const LazyPublicSharePage = lazyRouteNamed(
   () => import("../pages/PublicSharePage.tsx"),
   "PublicSharePage",
 );
-export const LazyPublicSitePage = lazyRouteComponent(
+export const LazyPublicSitePage = lazyRouteNamed(
   () => import("../pages/PublicSitePage.tsx"),
   "PublicSitePage",
 );
-const LazyGraphPage = lazyRouteComponent(() => import("../pages/GraphPage.tsx"), "GraphPage");
-export const LazyClipperPairPage = lazyRouteComponent(
+const LazyGraphPage = lazyRouteNamed(() => import("../pages/GraphPage.tsx"), "GraphPage");
+export const LazyClipperPairPage = lazyRouteNamed(
   () => import("../pages/ClipperPairPage.tsx"),
   "ClipperPairPage",
 );
-export const LazyQuickCapturePage = lazyRouteComponent(
+export const LazyQuickCapturePage = lazyRouteNamed(
   () => import("../pages/QuickCapturePage.tsx"),
   "QuickCapturePage",
 );

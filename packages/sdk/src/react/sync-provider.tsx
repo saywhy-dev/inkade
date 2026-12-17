@@ -62,6 +62,7 @@ export interface SyncRealtimeFreshnessController {
   subscribe(listener: () => void): () => void;
   setRealtimeConnected(connected: boolean): void;
   setPendingCatchupPull(pending: boolean): void;
+  markCatchupPending(): void;
   requestCatchupPull(): void;
   onEngineState(state: SyncEngineState): void;
   onHydrationSettled(): void;
@@ -108,6 +109,7 @@ function createRealtimeFreshnessController(
   let awaitingPullSettled = false;
   let clearWhenHydrationFinishes = false;
   let sawActivePullPhase = false;
+  let prevOnline = engine ? engine.getState().online : true;
   let baselineSeq = engine ? engine.getState().lastSeq : 0;
   let baselineSyncAt = engine ? engine.getState().lastSyncAt : null;
 
@@ -121,6 +123,22 @@ function createRealtimeFreshnessController(
     if (snapshot.pendingCatchupPull === pending) return;
     snapshot = { ...snapshot, pendingCatchupPull: pending };
     notify();
+  };
+
+  const armCatchupBarrier = (): void => {
+    if (!engine) {
+      awaitingPullSettled = false;
+      clearWhenHydrationFinishes = false;
+      setPending(false);
+      return;
+    }
+    const state = engine.getState();
+    baselineSeq = state.lastSeq;
+    baselineSyncAt = state.lastSyncAt;
+    sawActivePullPhase = state.phase === "syncing" || state.phase === "bootstrapping";
+    awaitingPullSettled = true;
+    clearWhenHydrationFinishes = false;
+    setPending(true);
   };
 
   return {
@@ -143,23 +161,19 @@ function createRealtimeFreshnessController(
       }
       setPending(pending);
     },
+    markCatchupPending: () => {
+      armCatchupBarrier();
+    },
     requestCatchupPull: () => {
-      if (!engine) {
-        awaitingPullSettled = false;
-        clearWhenHydrationFinishes = false;
-        setPending(false);
-        return;
-      }
-      const state = engine.getState();
-      baselineSeq = state.lastSeq;
-      baselineSyncAt = state.lastSyncAt;
-      sawActivePullPhase = false;
-      awaitingPullSettled = true;
-      clearWhenHydrationFinishes = false;
-      setPending(true);
-      engine.triggerPoke();
+      armCatchupBarrier();
+      engine?.triggerPoke();
     },
     onEngineState: (nextState) => {
+      const becameOnline = !prevOnline && nextState.online;
+      prevOnline = nextState.online;
+      if (becameOnline) {
+        armCatchupBarrier();
+      }
       if (!awaitingPullSettled) return;
       if (nextState.phase === "syncing" || nextState.phase === "bootstrapping") {
         sawActivePullPhase = true;
@@ -199,6 +213,7 @@ function createRealtimeFreshnessController(
       awaitingPullSettled = false;
       clearWhenHydrationFinishes = false;
       sawActivePullPhase = false;
+      prevOnline = engine ? engine.getState().online : true;
       if (!snapshot.realtimeConnected && !snapshot.pendingCatchupPull) return;
       snapshot = { realtimeConnected: false, pendingCatchupPull: false };
       notify();
@@ -214,7 +229,7 @@ export interface SyncRealtimeFreshnessTarget {
 
 /**
  * Pure read-only readiness check combining SyncEngine state and the realtime SSE bridge:
- * `replicaStore !== null && bootstrapComplete && realtimeConnected && !pendingCatchupPull && !protocolMismatchBlocked`.
+ * `replicaStore !== null && bootstrapComplete && phase === "idle" && realtimeConnected && !pendingCatchupPull && !protocolMismatchBlocked`.
  */
 export function isRealtimeReplicaFresh(
   syncCtx: SyncRealtimeFreshnessTarget | null | undefined,
@@ -229,7 +244,14 @@ export function isRealtimeReplicaFresh(
   if (engineState.protocolMismatchBlocked || engineState.protocolMismatch?.blocked) {
     return false;
   }
-  if (engineState.phase === "revoked" || engineState.phase === "paused_session_expired") {
+  if (
+    !engineState.online ||
+    engineState.phase === "offline" ||
+    engineState.phase === "revoked" ||
+    engineState.phase === "paused_session_expired" ||
+    engineState.phase === "syncing" ||
+    engineState.phase === "bootstrapping"
+  ) {
     return false;
   }
   const freshness = syncCtx.realtimeFreshness?.getSnapshot();
@@ -252,6 +274,26 @@ function purgeNonBootstrapQueries(queryClient: QueryClient): void {
     },
   });
   void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+}
+
+function markNonBootstrapQueriesStale(queryClient: QueryClient): void {
+  const rootKey = inkadeQueryKeys.all[0];
+  void queryClient.invalidateQueries(
+    {
+      predicate: (query) => {
+        const key = query.queryKey;
+        return (
+          Array.isArray(key) &&
+          key[0] === rootKey &&
+          key[1] !== "bootstrap" &&
+          key[1] !== "whoami" &&
+          key[1] !== "session-boot"
+        );
+      },
+      refetchType: "none",
+    },
+    { cancelRefetch: false },
+  );
 }
 
 /**
@@ -483,6 +525,10 @@ function useReplicaHydrationSubscription(
       if (previous?.online !== nextState.online && !nextState.online) {
         scheduleCoalescedHydration(false, { immediate: true, nonDelta: true });
         return;
+      }
+
+      if (previous?.online === false && nextState.online) {
+        markNonBootstrapQueriesStale(resolvedQueryClient);
       }
 
       const wasPending =

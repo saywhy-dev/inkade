@@ -27,8 +27,8 @@ import { restWriteCommand } from "./write-command.ts";
 
 /**
  * Mutating space / template / saved-view / public-site routes, each bound to the pipeline.
- * `sync.poke` is requested only for space tree writes: templates, saved views and public sites
- * never append `sync_changelog` rows.
+ * Spaces, templates, and saved views all append `sync_changelog` rows via `recordSyncChangeSync`,
+ * so they request `sync.poke`; public sites are online-only and omit `mutatesSync`.
  */
 function createSpaceRouteCommands(services: InkadeServices) {
   const { space, template, savedView, publicSite } = services;
@@ -96,6 +96,7 @@ function createSpaceRouteCommands(services: InkadeServices) {
     >({
       kind: "template.create",
       auditAction: "create_template",
+      mutatesSync: true,
       write: async (principal, input, execCtx) => ({
         template: await template.createTemplate(principal, input, execCtx),
       }),
@@ -109,6 +110,7 @@ function createSpaceRouteCommands(services: InkadeServices) {
     >({
       kind: "template.update",
       auditAction: "update_template",
+      mutatesSync: true,
       write: async (principal, input, execCtx) => {
         const { templateId, ...patch } = input;
         return { template: await template.updateTemplate(principal, templateId, patch, execCtx) };
@@ -121,6 +123,7 @@ function createSpaceRouteCommands(services: InkadeServices) {
     >({
       kind: "template.delete",
       auditAction: "delete_template",
+      mutatesSync: true,
       write: async (principal, input, execCtx) => {
         await template.deleteTemplate(principal, input.templateId, execCtx);
         return { deleted: true, id: input.templateId };
@@ -149,6 +152,7 @@ function createSpaceRouteCommands(services: InkadeServices) {
     >({
       kind: "saved_view.create",
       auditAction: "create_saved_view",
+      mutatesSync: true,
       write: async (principal, input, execCtx) => ({
         savedView: await savedView.createView(principal, input, execCtx),
       }),
@@ -162,6 +166,7 @@ function createSpaceRouteCommands(services: InkadeServices) {
     >({
       kind: "saved_view.update",
       auditAction: "update_saved_view",
+      mutatesSync: true,
       write: async (principal, input, execCtx) => {
         const { savedViewId, ...patch } = input;
         return { savedView: await savedView.updateView(principal, savedViewId, patch, execCtx) };
@@ -174,6 +179,7 @@ function createSpaceRouteCommands(services: InkadeServices) {
     >({
       kind: "saved_view.delete",
       auditAction: "delete_saved_view",
+      mutatesSync: true,
       write: async (principal, input, execCtx) => {
         await savedView.deleteView(principal, input.savedViewId, execCtx);
         return { deleted: true, id: input.savedViewId };

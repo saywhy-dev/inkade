@@ -399,6 +399,18 @@ test.describe("V3.4b · Real Chromium Web SQLite, OPFS/IDB VFS, Multi-Tab RPC & 
       await privatePage.goto(`/docs/${doc.id}?mode=edit`, { waitUntil: "domcontentloaded" });
       await waitForSwControl(privatePage);
       await waitForReplicaReady(privatePage);
+      // Wait for SW idle lazy prewarm so offline Cmd+K (`GlobalCommandPalette`) is cached before severing network.
+      await expect
+        .poll(
+          () =>
+            privatePage.evaluate(async () => {
+              const cache = await caches.open("inkade-lazy-assets");
+              const keys = await cache.keys();
+              return keys.some((req) => /GlobalCommandPalette-[^/]+\.js$/i.test(new URL(req.url).pathname));
+            }),
+          { timeout: 15_000 },
+        )
+        .toBe(true);
 
       const sqliteOnline = await inspectSyncSqlite(privatePage);
       const idbBackend = sqliteOnline.entries.find((e) => e.sqlite !== null)?.sqlite;
