@@ -294,6 +294,20 @@ describe("native document edit chrome owns the only outline history commands", (
               return origListEntities(...args);
             },
           });
+          if (typeof stores.replicaStore.queryEntitiesByAst === "function") {
+            const origQueryByAst = stores.replicaStore.queryEntitiesByAst.bind(stores.replicaStore);
+            Object.defineProperty(stores.replicaStore, "queryEntitiesByAst", {
+              configurable: true,
+              value: (
+                ...args: Parameters<NonNullable<typeof stores.replicaStore.queryEntitiesByAst>>
+              ) => {
+                if (args[0].entityTypes?.includes("space")) {
+                  spaceReadCount += 1;
+                }
+                return origQueryByAst(...args);
+              },
+            });
+          }
         }
         return stores;
       },
@@ -321,13 +335,16 @@ describe("native document edit chrome owns the only outline history commands", (
       >
         <span>single-hydration</span>
       </MobileSdkSyncProvider>,
+      { connected: false, isOnline: false },
     );
 
     try {
       useAppStore.getState().setConnectionReady(connection);
       await syncController.ensureActiveSession();
-      await new Promise((r) => setTimeout(r, 80));
-      expect(spaceReadCount).toBe(1);
+      await new Promise((r) => setTimeout(r, 120));
+      // Inner SyncEngineProvider drives exactly one coalesced offline hydration pass
+      // (reading active + archived space collections once each = 2, vs 4 if outer mount duplicated).
+      expect(spaceReadCount).toBe(2);
     } finally {
       await syncController.disposeSession();
       useAppStore.getState().clearConnection();

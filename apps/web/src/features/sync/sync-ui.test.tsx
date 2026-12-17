@@ -1129,6 +1129,7 @@ describe("Wave 3C Sync UI Components", () => {
     let reloginCompleted = false;
 
     const whoamiPayload = {
+      serverInstanceId: "srv_triple_1",
       workspaceId: "ws_default",
       principalKind: "user",
       tokenId: null,
@@ -1142,6 +1143,46 @@ describe("Wave 3C Sync UI Components", () => {
     const client = createTestInkadeClient((input) => {
       const url =
         typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/session/boot")) {
+        if (reloginCompleted) whoamiCallsAfterRelogin += 1;
+        const bootstrap = {
+          initialized: true,
+          authMode: "better-auth",
+          allowSignup: false,
+          serverInstanceId: "srv_triple_1",
+        };
+        if (sessionExpired) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                bootstrap,
+                authenticated: false,
+                authStatus: "session_expired",
+              }),
+              { status: 200, headers: { "content-type": "application/json" } },
+            ),
+          );
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              bootstrap,
+              authenticated: true,
+              authStatus: "authenticated",
+              whoami: whoamiPayload,
+              spaces: [],
+              workspaceSummary: {
+                inboxCount: 0,
+                openTaskCount: 0,
+                overdueTaskCount: 0,
+                tagCount: 0,
+                recentDocumentsCount: 0,
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
       if (url.includes("/api/v1/bootstrap")) {
         return Promise.resolve(
           new Response(JSON.stringify({ initialized: true, authMode: "better-auth", allowSignup: false }), {

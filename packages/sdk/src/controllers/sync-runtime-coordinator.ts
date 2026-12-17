@@ -159,15 +159,13 @@ export class SyncRuntimeCoordinator {
   }
 
   assertWriteAllowed(): void {
-    if (this.disposed) {
-      throw new Error("SyncRuntimeCoordinator has been disposed");
-    }
     if (this.options.assertWriteAllowed) {
       this.options.assertWriteAllowed();
-      return;
-    }
-    if (this.options.isWriteAllowed && !this.options.isWriteAllowed()) {
+    } else if (this.options.isWriteAllowed && !this.options.isWriteAllowed()) {
       throw new Error("Stale sync runtime blocked by session generation fence");
+    }
+    if (this.disposed) {
+      throw new Error("SyncRuntimeCoordinator has been disposed");
     }
   }
 
