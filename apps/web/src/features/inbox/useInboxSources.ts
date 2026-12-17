@@ -20,9 +20,9 @@ import {
   useInkadeOutlineNodes,
   useInkadeRevisions,
   useInkadeSpaces,
-  useInkadeWhoami,
   useInkadeWorkspaceSummary,
   useOptionalSyncEngine,
+  useSessionCapabilities,
 } from "@inkade/sdk/react";
 import { type InfiniteData, useInfiniteQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
@@ -104,9 +104,7 @@ export function useInboxSources(t: ReturnType<typeof useInkadeTranslation>["t"])
   const isOffline =
     syncCtx?.engine?.getState().online === false ||
     (typeof navigator !== "undefined" && navigator.onLine === false);
-  const whoamiQuery = useInkadeWhoami();
-  const isAdminPrincipal =
-    whoamiQuery.data?.scope?.permission === "admin" && whoamiQuery.data?.scope?.spaceIds === "*";
+  const capabilities = useSessionCapabilities();
   const spacesQuery = useInkadeSpaces();
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
   const inboxSpaceId = useMemo(
@@ -120,7 +118,7 @@ export function useInboxSources(t: ReturnType<typeof useInkadeTranslation>["t"])
   const seededDocsQuery = useInkadeDocuments({ limit: 300 }, { enabled: isOffline });
   const bindingsQuery = useWorkspaceThreadBindings({});
   const briefingRunsQuery = useInkadeBriefingRuns({ limit: 50 });
-  const auditBatchesQuery = useInkadeAuditBatches(20, { enabled: isAdminPrincipal });
+  const auditBatchesQuery = useInkadeAuditBatches(20, { enabled: capabilities.isUnrestrictedAdmin });
   const docLatestBatchMap = useMemo(
     () => buildDocLatestBatchMap(auditBatchesQuery.data ?? [], briefingRunsQuery.data ?? [], t),
     [auditBatchesQuery.data, briefingRunsQuery.data, t],
@@ -195,6 +193,9 @@ export function useInboxSources(t: ReturnType<typeof useInkadeTranslation>["t"])
     allBindings,
     docsById,
     docTitlesRecord,
+    capabilities,
+    isOperatorReadOnly: capabilities.isOperatorReadOnly,
+    isUnrestrictedAdmin: capabilities.isUnrestrictedAdmin,
   };
 }
 

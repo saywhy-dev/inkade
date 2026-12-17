@@ -8,6 +8,7 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import {
+  useInkadeBridgeSessions,
   useInkadeDocuments,
   useInkadeMutation,
   useInkadeSpaces,
@@ -41,17 +42,18 @@ import {
   type AgentComposerSubmitPayload,
 } from "../agents/AgentComposerPanel.tsx";
 import {
+  buildDispatchAdeFullPrompt,
   buildDispatchAdeSchema,
   buildDispatchComposerDocuments,
   buildDispatchInitialMentionedDocs,
-  buildTargetDispatchPrompt,
+  executeDispatchAde,
   resolveDispatchTargetScopeKeys,
-  upsertDispatchBinding,
   type DispatchAdeFormValues,
 } from "./dispatch-ade/dispatch-ade-helpers.ts";
 import { DispatchAdePromptPreview } from "./dispatch-ade/DispatchAdePromptPreview.tsx";
 import {
   copyTextWithHostFallback,
+  getEmbedHostBridgeAdapter,
   openExternalUrlWithHostFallback,
   resolveThreadDispatchDefaultTitle,
 } from "./embed-host-bridge.ts";
@@ -72,14 +74,23 @@ function useDispatchAdeContext(target: DispatchAdeTarget | null) {
   const docsQuery = useInkadeDocuments({ limit: 150 }, { enabled });
   const spacesQuery = useInkadeSpaces({ enabled });
   const whoamiQuery = useInkadeWhoami({ enabled });
+  const onlineBridgeSessionsQuery = useInkadeBridgeSessions({ status: "online" }, { enabled });
+
+  const onlineBridgeSessions = useMemo(
+    () => onlineBridgeSessionsQuery.data ?? [],
+    [onlineBridgeSessionsQuery.data],
+  );
 
   const knownHosts = useMemo(() => {
     const hosts: string[] = [];
     for (const binding of bindingsQuery.data ?? []) {
       if (binding.adeKind && !hosts.includes(binding.adeKind)) hosts.push(binding.adeKind);
     }
+    for (const session of onlineBridgeSessions) {
+      if (session.adeKind && !hosts.includes(session.adeKind)) hosts.push(session.adeKind);
+    }
     return hosts;
-  }, [bindingsQuery.data]);
+  }, [bindingsQuery.data, onlineBridgeSessions]);
 
   const composerDocuments = useMemo(
     () => buildDispatchComposerDocuments(docsQuery.data, target),
@@ -99,6 +110,7 @@ function useDispatchAdeContext(target: DispatchAdeTarget | null) {
     composerDocuments,
     initialMentionedDocs,
     docsById,
+    onlineBridgeSessions,
     spaces: spacesQuery.data ?? [],
     scopeSummary: whoamiQuery.data?.effectiveSummary ?? null,
   };
@@ -110,6 +122,7 @@ interface DispatchAdeFormBodyProps {
   readonly ctx: ReturnType<typeof useDispatchAdeContext>;
   readonly adeKind: AdeKind;
   readonly onAdeKindChange: (kind: AdeKind) => void;
+  readonly onDraftChange: (draft: AgentComposerSubmitPayload) => void;
   readonly onSubmit: (payload: AgentComposerSubmitPayload) => Promise<void>;
   readonly submitting: boolean;
   readonly badgeLabel: string;
@@ -124,6 +137,7 @@ function DispatchAdeFormBody({
   ctx,
   adeKind,
   onAdeKindChange,
+  onDraftChange,
   onSubmit,
   submitting,
   badgeLabel,
@@ -156,6 +170,7 @@ function DispatchAdeFormBody({
           initialMentionedDocs={ctx.initialMentionedDocs}
           key={target ? `${target.target.entityType}:${target.target.entityId}:${target.nodeId ?? "entity"}` : "empty"}
           onAdeKindChange={onAdeKindChange}
+          onDraftChange={onDraftChange}
           onSubmit={onSubmit}
           scopeSummary={ctx.scopeSummary}
           selectedAdeKind={adeKind}
@@ -192,32 +207,66 @@ function useDispatchAdeMutation(args: {
   readonly target: DispatchAdeTarget | null;
   readonly getFormValues: () => DispatchAdeFormValues;
   readonly docsById: ReturnType<typeof useDispatchAdeContext>["docsById"];
+  readonly onlineBridgeSessions: ReturnType<typeof useDispatchAdeContext>["onlineBridgeSessions"];
   readonly copyTextSafe: (text: string) => Promise<boolean>;
   readonly onDispatched?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onClose: () => void;
 }) {
   const { t } = useInkadeTranslation();
-  const { target, getFormValues, docsById, copyTextSafe, onDispatched, onClose } = args;
+  const {
+    target,
+    getFormValues,
+    docsById,
+    onlineBridgeSessions,
+    copyTextSafe,
+    onDispatched,
+    onClose,
+  } = args;
 
   return useInkadeMutation(
     {
       mutationFn: async (client, payload: AgentComposerSubmitPayload) => {
         if (!target) throw new Error("No target");
-        return upsertDispatchBinding(client, {
-          target,
-          formValues: getFormValues(),
-          payload,
-          docsById,
-        });
+        const formValues = getFormValues();
+        const result = await executeDispatchAde(
+          {
+            target,
+            payload,
+            docsById,
+            title: formValues.title,
+            deepLink: formValues.deepLink,
+          },
+          {
+            client,
+            embedHost: getEmbedHostBridgeAdapter(),
+            onlineBridgeSessions,
+            copyText: copyTextSafe,
+          },
+        );
+        if (result.route === "copy" && !result.copied) {
+          throw new Error(t("dialogs.contextCopyFailed"));
+        }
+        return result;
       },
-      onSuccessInvalidate: ({ queryClient }) =>
-        inkadeInvalidations.threadBindingChanged(queryClient),
+      onSuccessInvalidate: ({ data, queryClient }) => [
+        ...inkadeInvalidations.threadBindingChanged(queryClient),
+        ...(data?.route === "bridge" ? inkadeInvalidations.wakeChanged(queryClient) : []),
+      ],
     },
     {
-      onSuccess: async ({ binding, fullPrompt }) => {
-        if (fullPrompt) await copyTextSafe(fullPrompt).catch(() => undefined);
-        inkadeNotifier.success(t("dialogs.bindingCreated"), t("dialogs.bindingCreatedDesc"));
-        onDispatched?.(binding);
+      onSuccess: (result) => {
+        if (result.route === "copy") {
+          inkadeNotifier.success(t("dialogs.bindingCreated"), t("dialogs.bindingCreatedDesc"));
+          onClose();
+          return;
+        }
+        if (result.route === "embed") {
+          inkadeNotifier.success(t("dialogs.dispatchedToHost"), t("dialogs.dispatchedToHostDesc"));
+          onClose();
+          return;
+        }
+        inkadeNotifier.success(t("dialogs.dispatchedToBridge"), t("dialogs.dispatchedToBridgeDesc"));
+        if (result.binding) onDispatched?.(result.binding);
         onClose();
       },
       onError: (err) => {
@@ -234,6 +283,7 @@ export function DispatchAdeDialog({
 }: DispatchAdeDialogProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [adeKind, setAdeKind] = useState<AdeKind>(DEFAULT_HOST_KIND);
+  const [composerDraft, setComposerDraft] = useState<AgentComposerSubmitPayload | null>(null);
   const [copied, setCopied] = useState(false);
   const [, copyToClipboard] = useCopyToClipboard();
   const resetCopied = useCallback(() => setCopied(false), []);
@@ -258,12 +308,31 @@ export function DispatchAdeDialog({
   useEffect(() => {
     if (!target) return;
     resetDispatchForm({ title: resolveThreadDispatchDefaultTitle(target), deepLink: "" });
+    setComposerDraft(null);
     setCopied(false);
   }, [target, resetDispatchForm]);
 
-  const basePromptPreview = useMemo(
-    () => (target ? buildTargetDispatchPrompt(target, adeKind) : ""),
-    [target, adeKind],
+  const effectiveDraft = useMemo<AgentComposerSubmitPayload>(
+    () =>
+      composerDraft ?? {
+        prompt: "",
+        mentionedDocIds: ctx.initialMentionedDocs.map((doc) => doc.id),
+        templateId: null,
+        suggestionMode: true,
+        adeKind,
+      },
+    [composerDraft, ctx.initialMentionedDocs, adeKind],
+  );
+  const fullPromptPreview = useMemo(
+    () =>
+      target
+        ? buildDispatchAdeFullPrompt({
+            target,
+            payload: { ...effectiveDraft, adeKind },
+            docsById: ctx.docsById,
+          })
+        : "",
+    [target, effectiveDraft, adeKind, ctx.docsById],
   );
   const copyTextSafe = useCallback(
     async (text: string): Promise<boolean> =>
@@ -275,15 +344,16 @@ export function DispatchAdeDialog({
     target,
     getFormValues: form.getValues,
     docsById: ctx.docsById,
+    onlineBridgeSessions: ctx.onlineBridgeSessions,
     copyTextSafe,
     onDispatched,
     onClose,
   });
 
   const handleCopyPrompt = async (): Promise<void> => {
-    if (!basePromptPreview) return;
+    if (!fullPromptPreview) return;
     try {
-      await copyTextSafe(basePromptPreview);
+      await copyTextSafe(fullPromptPreview);
       setCopied(true);
       inkadeNotifier.success(t("dialogs.bindingCreatedDesc"));
       scheduleResetCopied();
@@ -310,11 +380,12 @@ export function DispatchAdeDialog({
           form={form}
           onAdeKindChange={setAdeKind}
           onCopyPrompt={() => void handleCopyPrompt()}
+          onDraftChange={setComposerDraft}
           onSubmit={async (payload) => {
             if (!(await form.trigger())) return;
             await mutation.mutateAsync(payload);
           }}
-          promptPreview={basePromptPreview}
+          promptPreview={fullPromptPreview}
           submitting={mutation.isPending}
           target={target}
         />

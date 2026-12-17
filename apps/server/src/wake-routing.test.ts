@@ -846,4 +846,41 @@ describe("V2 Wake Routing: 3-tier mention routing, task_delegated/cancel_request
     expect(sweepResult.sweptWorkspaces).toBeGreaterThanOrEqual(1);
     expect(sweepResult.skippedTrashedCount).toBeGreaterThanOrEqual(1);
   });
+
+  test("sweep reverts a claimed delegated task via cancelRevertStatusId after cancel-ack timeout", async () => {
+    const { baseUrl, instance } = await startPhase48Server();
+    const ownerSdk = createInkadeClient({ baseUrl });
+    const ownerPrincipal = makeOwnerPrincipal();
+
+    const task = await ownerSdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Sweep revert delegated task",
+      parseQuickSyntax: false,
+    });
+    const priorStatusId = task.statusId;
+    const delegated = await ownerSdk.tasks.delegate(task.id, {
+      adeKind: "codex",
+      title: "Claim for sweep",
+    });
+    await instance.services.threadBinding.claimBinding(ownerPrincipal, delegated.binding.id, {
+      externalThreadId: "thr_wake_sweep_claimed_1",
+    });
+    const promoted = await ownerSdk.tasks.get(task.id);
+    expect(promoted.statusId).not.toBe(priorStatusId);
+    expect(promoted.cancelRevertStatusId).toBe(priorStatusId);
+
+    await instance.services.threadBinding.requestCancel(
+      ownerPrincipal,
+      delegated.binding.id,
+    );
+    const futureMs = Date.now() + 24 * 60 * 60 * 1000;
+    const sweep = await instance.services.wake.runMaintenanceSweep(undefined, futureMs);
+    expect(sweep.forceReleasedBindings).toBeGreaterThanOrEqual(1);
+    expect(sweep.revertedTasks).toBeGreaterThanOrEqual(1);
+
+    const reverted = await ownerSdk.tasks.get(task.id);
+    expect(reverted.statusId).toBe(priorStatusId);
+    expect(reverted.cancelRevertStatusId).toBeNull();
+    expect(reverted.delegatedBindingId).toBeNull();
+  });
 });

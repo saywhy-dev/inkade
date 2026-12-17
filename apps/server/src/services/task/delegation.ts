@@ -1,10 +1,12 @@
 import {
+  asTaskId,
   cancelTaskDelegationInputSchema,
   createId,
   DEFAULT_HOST_KIND,
   delegateTaskInputSchema,
   ID_PREFIXES,
   InkadeError,
+  PENDING_THREAD_PREFIX,
   TASK_ASSIGNMENT_RELEASE_REASONS,
   type AdeThreadBinding,
   type CancelTaskDelegationInput,
@@ -15,7 +17,9 @@ import {
   type TaskRecord,
   type ThreadBindingId,
   type UserId,
+  type WorkspaceId,
 } from "@inkade/core";
+import type { InkadeDbKernel } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import { assertNonEmptyWritePrincipal, loadAuthorizedTask } from "../scope-guard.ts";
@@ -43,6 +47,53 @@ function addSecondsIso(seconds: number): string {
 
 function shouldMoveToStartedState(category: string | undefined): boolean {
   return category === "triage" || category === "backlog" || category === "unstarted";
+}
+
+export interface PromoteDelegatedTaskOptions {
+  readonly task?: TaskRecord | undefined;
+  readonly requireExistingDelegation?: boolean | undefined;
+  readonly expectedVersion?: number | undefined;
+}
+
+/**
+ * Shared transactional helper that promotes a delegated task to its `started` workflow state and
+ * records `cancelRevertStatusId` in the same transaction as the binding transition into `running`.
+ * Callers must invoke this inside their existing database transaction.
+ */
+export async function promoteDelegatedTaskToStartedInTx(
+  kernel: Pick<InkadeDbKernel, "work">,
+  workspaceId: WorkspaceId,
+  binding: Pick<AdeThreadBinding, "id" | "target" | "status">,
+  options: PromoteDelegatedTaskOptions = {},
+): Promise<TaskRecord | null> {
+  if (binding.status !== "running" || binding.target.entityType !== "task") return null;
+  const taskId = asTaskId(binding.target.entityId);
+  const task = options.task ?? (await kernel.work.getTaskById(workspaceId, taskId));
+  if (!task || task.trashedAt !== null) return null;
+  if (
+    options.requireExistingDelegation !== false &&
+    task.delegatedBindingId !== binding.id
+  ) {
+    return null;
+  }
+  const currentState = await kernel.work.getWorkflowStateById(workspaceId, task.statusId);
+  if (!shouldMoveToStartedState(currentState?.category)) return null;
+  const startedState = await pickApplicableWorkflowState(
+    kernel,
+    workspaceId,
+    task.spaceId,
+    task.projectId,
+    ["started"],
+  );
+  if (!startedState || startedState.id === task.statusId) return null;
+  return kernel.work.setTaskDelegation(workspaceId, task.id, {
+    bindingId: binding.id,
+    nextStatusId: startedState.id,
+    cancelRevertStatusId: task.cancelRevertStatusId ?? task.statusId,
+    ...(options.expectedVersion !== undefined
+      ? { expectedVersion: options.expectedVersion }
+      : {}),
+  });
 }
 
 async function resolveBindingForDelegation(
@@ -74,17 +125,22 @@ async function resolveBindingForDelegation(
     return existing;
   }
 
-  return deps.kernel.object.upsertThreadBinding(principal.workspaceId, {
-    adeKind: parsed.adeKind ?? DEFAULT_HOST_KIND,
-    externalWorkspaceId: parsed.externalWorkspaceId ?? null,
-    externalThreadId:
-      parsed.externalThreadId ?? `task-thread-${task.id}-${createId(ID_PREFIXES.threadBinding)}`,
-    target: { entityType: "task", entityId: task.id },
-    spaceId: task.spaceId,
-    title: parsed.title ?? task.title,
-    status: "queued",
-    leaseExpiresAt: addSecondsIso(parsed.leaseDurationSec ?? 1800),
-  });
+  return deps.kernel.object.upsertThreadBinding(
+    principal.workspaceId,
+    {
+      adeKind: parsed.adeKind ?? DEFAULT_HOST_KIND,
+      externalWorkspaceId: parsed.externalWorkspaceId ?? null,
+      externalThreadId:
+        parsed.externalThreadId ??
+        `${PENDING_THREAD_PREFIX}${createId(ID_PREFIXES.threadBinding)}`,
+      target: { entityType: "task", entityId: task.id },
+      spaceId: task.spaceId,
+      title: parsed.title ?? task.title,
+      status: "queued",
+      leaseExpiresAt: addSecondsIso(parsed.leaseDurationSec ?? 1800),
+    },
+    { createdByTokenId: principal.kind === "token" ? principal.tokenId : null },
+  );
 }
 
 export async function delegateToAgentOp(
@@ -105,32 +161,36 @@ export async function delegateToAgentOp(
 
   const outcome = await deps.kernel.withTx(async () => {
     const binding = await resolveBindingForDelegation(deps, principal, task, parsed);
-    const currentState = await deps.kernel.work.getWorkflowStateById(
-      principal.workspaceId,
-      task.statusId,
-    );
-    let nextStatusId: TaskRecord["statusId"] | undefined;
-    let cancelRevertStatusId: TaskRecord["statusId"] | null | undefined;
-    if (shouldMoveToStartedState(currentState?.category)) {
-      const startedState = await pickApplicableWorkflowState(
+    let updatedTask: TaskRecord;
+    if (binding.status === "running") {
+      const promoted = await promoteDelegatedTaskToStartedInTx(
         deps.kernel,
         principal.workspaceId,
-        task.spaceId,
-        task.projectId,
-        ["started"],
+        binding,
+        {
+          task,
+          requireExistingDelegation: false,
+          ...(parsed.expectedVersion !== undefined
+            ? { expectedVersion: parsed.expectedVersion }
+            : {}),
+        },
       );
-      if (startedState && startedState.id !== task.statusId) {
-        nextStatusId = startedState.id;
-        cancelRevertStatusId = task.statusId;
-      }
+      updatedTask =
+        promoted ??
+        (await deps.kernel.work.setTaskDelegation(principal.workspaceId, task.id, {
+          bindingId: binding.id,
+          ...(parsed.expectedVersion !== undefined
+            ? { expectedVersion: parsed.expectedVersion }
+            : {}),
+        }));
+    } else {
+      updatedTask = await deps.kernel.work.setTaskDelegation(principal.workspaceId, task.id, {
+        bindingId: binding.id,
+        ...(parsed.expectedVersion !== undefined
+          ? { expectedVersion: parsed.expectedVersion }
+          : {}),
+      });
     }
-
-    const updatedTask = await deps.kernel.work.setTaskDelegation(principal.workspaceId, task.id, {
-      bindingId: binding.id,
-      ...(nextStatusId ? { nextStatusId } : {}),
-      ...(cancelRevertStatusId !== undefined ? { cancelRevertStatusId } : {}),
-      ...(parsed.expectedVersion !== undefined ? { expectedVersion: parsed.expectedVersion } : {}),
-    });
     const assignment = await deps.kernel.work.recordAssignment(principal.workspaceId, {
       taskId: task.id,
       bindingId: binding.id,

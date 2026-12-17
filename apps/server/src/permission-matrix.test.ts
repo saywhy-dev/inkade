@@ -4077,4 +4077,78 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
     });
     expect(unauthAudio.status).toBe(401);
   });
+
+  test("thread binding created_by_token_id is server-derived, read-only tokens stay forbidden, and hashes never leak", async () => {
+    const { baseUrl } = await startTestServer({ prefix: "inkade-matrix-binding-provenance-" });
+    const adminSdk = createInkadeClient({ baseUrl });
+    const doc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Matrix Provenance Document",
+      contentMarkdown: "# Provenance",
+    });
+
+    const readToken = await adminSdk.tokens.create({
+      name: "matrix-read-only",
+      scope: {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+    const readRes = await fetch(`${baseUrl}/api/v1/thread-bindings`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${readToken.rawToken}`,
+      },
+      body: JSON.stringify({
+        target: { entityType: "document", entityId: doc.id },
+        adeKind: "codex",
+        externalThreadId: "thr_matrix_read_forbidden",
+        title: "Read token cannot bind",
+      }),
+    });
+    expect(readRes.status).toBe(403);
+
+    const writeToken = await adminSdk.tokens.create({
+      name: "matrix-write-provenance",
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+    const createRes = await fetch(`${baseUrl}/api/v1/thread-bindings`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${writeToken.rawToken}`,
+      },
+      body: JSON.stringify({
+        target: { entityType: "document", entityId: doc.id },
+        adeKind: "codex",
+        externalThreadId: "thr_matrix_write_provenance",
+        title: "Server derived provenance",
+        createdByTokenId: "tok_forged_matrix",
+        created_by_token_id: "tok_forged_matrix",
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      readonly binding: {
+        readonly createdByTokenId: string | null;
+        readonly tokenScopeSummary: { readonly permission: string; readonly readOnly: boolean } | null;
+      };
+    };
+    expect(created.binding.createdByTokenId).toBe(writeToken.token.id);
+    expect(created.binding.tokenScopeSummary?.permission).toBe("write");
+    expect(created.binding.tokenScopeSummary?.readOnly).toBe(false);
+    const rawBody = JSON.stringify(created);
+    expect(rawBody).not.toContain(writeToken.rawToken);
+    expect(rawBody).not.toContain("tokenHash");
+    expect(rawBody).not.toContain("token_hash");
+  });
 });

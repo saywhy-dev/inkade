@@ -25,7 +25,6 @@ import {
   type MutationBatchRecord,
   type ProjectScopeRule,
   type TokenScope,
-
 } from "@inkade/core";
 import type {
   adeThreadBindings,
@@ -34,6 +33,7 @@ import type {
   mutationBatches,
   projectScopeRules,
 } from "../../../schema/sqlite.ts";
+import type { ThreadTokenScopeSummaryMap } from "../helpers/thread-tokens.ts";
 
 const EMPTY_TOKEN_SCOPE_FALLBACK: TokenScope = {
   permission: "read",
@@ -59,15 +59,20 @@ function parseActivitiesArray(raw: string | null | undefined): AgentActivityItem
   }
 }
 
-export function mapThreadBindingRow(row: typeof adeThreadBindings.$inferSelect): AdeThreadBinding {
+export function mapThreadBindingRow(
+  row: typeof adeThreadBindings.$inferSelect,
+  tokenScopeSummaries?: ThreadTokenScopeSummaryMap,
+): AdeThreadBinding {
+  const createdByTokenId = row.createdByTokenId ? asApiTokenId(row.createdByTokenId) : null;
+  const tokenScopeSummary = row.createdByTokenId
+    ? (tokenScopeSummaries?.get(row.createdByTokenId) ?? null)
+    : null;
   const progressSteps = row.progressStepsJson
-    ? parseJsonWithSchema(row.progressStepsJson, agentStepsListSchema, undefined)
+    ? parseJsonWithSchema(row.progressStepsJson, agentStepsListSchema, [])
     : undefined;
-  const pendingApproval = parseJsonWithSchema(
-    row.pendingApprovalJson,
-    nullablePendingApprovalSchema,
-    null,
-  );
+  const pendingApproval = row.pendingApprovalJson
+    ? parseJsonWithSchema(row.pendingApprovalJson, nullablePendingApprovalSchema, null)
+    : undefined;
   const steeringQueue = row.steeringQueueJson
     ? parseJsonWithSchema(row.steeringQueueJson, agentSteeringListSchema, undefined)
     : undefined;
@@ -88,14 +93,16 @@ export function mapThreadBindingRow(row: typeof adeThreadBindings.$inferSelect):
     title: row.title,
     status: row.status,
     lastSummary: row.lastSummary,
-    unreadResult: row.unreadResult,
+    unreadResult: Boolean(row.unreadResult),
     lastSyncedAt: row.lastSyncedAt,
     createdAt: row.createdAt,
-    ...(row.runningSince !== null ? { runningSince: row.runningSince } : {}),
+    createdByTokenId,
+    tokenScopeSummary,
+    runningSince: row.runningSince,
     parentBindingId: row.parentBindingId ? asThreadBindingId(row.parentBindingId) : null,
     ...(progressSteps !== undefined ? { progressSteps } : {}),
     activities: parseActivitiesArray(row.activitiesJson),
-    pendingApproval,
+    ...(pendingApproval !== undefined ? { pendingApproval } : {}),
     ...(steeringQueue !== undefined ? { steeringQueue } : {}),
     lastAckAt: row.lastAckAt,
     cancelRequestedAt: row.cancelRequestedAt,

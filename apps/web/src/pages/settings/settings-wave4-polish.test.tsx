@@ -6,6 +6,7 @@ import {
   asDocumentId,
   asProjectRuleId,
   asSpaceId,
+  asUserId,
   asWorkspaceId,
   asIngestWebhookId,
   asPublicSiteId,
@@ -15,6 +16,7 @@ import {
   type PublicSite,
   type RssFeedRecord,
 } from "@inkade/core";
+import { t } from "@inkade/i18n";
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import type React from "react";
 import { act } from "react";
@@ -41,6 +43,8 @@ import { RssPanel } from "./backup/RssPanel.tsx";
 import { WebhookPanel } from "./backup/WebhookPanel.tsx";
 import { TokenListGroup } from "./tokens/TokenListGroup.tsx";
 import { TokensAndScopeSettings } from "./TokensAndScopeSettings.tsx";
+import { WorkspaceInvitationsCard } from "./WorkspaceInvitationsCard.tsx";
+import { WorkspaceMembersCard } from "./WorkspaceMembersCard.tsx";
 import { WorkspaceSettings } from "./WorkspaceSettings.tsx";
 
 function jsonResponse(data: unknown, status = 200): Response {
@@ -936,5 +940,158 @@ describe("Wave 4.1 settings dual-track, danger guard, adaptive selects, mobile f
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  it("never elevates an admin API token to owner or exposes workspace/member mutations in WorkspaceSettings", async () => {
+    const requests: Array<{ readonly method: string; readonly path: string }> = [];
+    const workspaces = [
+      makeWorkspaceEntry("ws_default", "Personal Studio", "owner"),
+      makeWorkspaceEntry("ws_team", "Team Studio", "owner"),
+    ];
+    const client = createTestInkadeClient((input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const path = new URL(url).pathname;
+      const method = (init?.method ?? "GET").toUpperCase();
+      requests.push({ method, path });
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(
+          jsonResponse({
+            principalKind: "token",
+            userId: null,
+            tokenId: asApiTokenId("tok_admin_session"),
+            tokenName: "Admin Automation Token",
+            workspaceId: asWorkspaceId("ws_default"),
+            workspaceRole: null,
+            workspaces,
+            scope: {
+              permission: "admin",
+              spaceIds: "*",
+              includeDescendants: true,
+              denyHardDelete: false,
+              allowGovernanceMutation: true,
+            },
+            effectiveSummary: {
+              permission: "admin",
+              allowedSpaceIds: "*",
+              includeDescendants: true,
+              tagAllowlist: null,
+              allowedEntityTypes: null,
+              allowedTrustTiers: null,
+              denyHardDelete: false,
+              allowGovernanceMutation: true,
+            },
+            visibleSpaces: [],
+          }),
+        );
+      }
+      if (url.includes("/api/v1/workflow-states")) return Promise.resolve(jsonResponse({ states: [] }));
+      return Promise.resolve(jsonResponse({ ok: true }));
+    });
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(wrapInMemoryRouter(<WorkspaceSettings />), { container, client });
+    await waitForDom(() => Boolean(container.querySelector('[data-testid="workspace-token-principal-badge"]')));
+
+    const renameRow = container.querySelector('[data-setting-id="workspace-rename"]');
+    expect(renameRow).not.toBeNull();
+    expect(renameRow!.textContent).toContain(t("common.roleViewer"));
+    expect(renameRow!.textContent).not.toContain(t("common.roleOwner"));
+    expect(container.querySelector('[data-testid="workspace-token-principal-badge"]')?.textContent).toContain(
+      t("settings.principalToken"),
+    );
+
+    const nameInput = container.querySelector<HTMLInputElement>(
+      `input[aria-label="${t("settings.workspaceNameTitle")}"]`,
+    );
+    expect(nameInput?.disabled).toBe(true);
+    expect(renameRow?.querySelector('button[type="submit"]')).toBeNull();
+
+    const createBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((btn) =>
+      btn.textContent?.includes(t("settings.workspaceCreateNewAction")),
+    );
+    expect(createBtn).toBeUndefined();
+    expect(container.querySelector('[data-testid="workspace-delete-btn"]')).toBeNull();
+
+    expect(container.querySelector('[data-testid="workspace-members-token-hint"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="workspace-invitations-readonly-hint"]')).not.toBeNull();
+    expect(requests.some((r) => r.path.includes("/members"))).toBe(false);
+    expect(requests.some((r) => r.path.includes("/invitations"))).toBe(false);
+    expect(requests.some((r) => r.method !== "GET")).toBe(false);
+  });
+
+  it("renders alert error and retry action on WorkspaceMembersCard and WorkspaceInvitationsCard query failure", async () => {
+    let failMembers = true;
+    let failInvitations = true;
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/members")) {
+        if (failMembers) return Promise.resolve(jsonResponse({ error: "members boom" }, 500));
+        return Promise.resolve(
+          jsonResponse({
+            members: [
+              {
+                workspaceId: asWorkspaceId("ws_default"),
+                userId: asUserId("usr_1"),
+                role: "owner",
+                name: "Alice Owner",
+                email: "alice@example.test",
+                createdAt: WEB_TEST_ISO,
+                updatedAt: WEB_TEST_ISO,
+              },
+            ],
+          }),
+        );
+      }
+      if (url.includes("/invitations")) {
+        if (failInvitations) return Promise.resolve(jsonResponse({ error: "invites boom" }, 500));
+        return Promise.resolve(jsonResponse({ invitations: [] }));
+      }
+      return Promise.resolve(jsonResponse({ ok: true }));
+    });
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(
+      <>
+        <WorkspaceMembersCard
+          canManageMembers
+          currentRole="owner"
+          currentUserId={asUserId("usr_1")}
+          workspaceId={asWorkspaceId("ws_default")}
+        />
+        <WorkspaceInvitationsCard
+          canManageInvitations
+          currentRole="owner"
+          workspaceId={asWorkspaceId("ws_default")}
+        />
+      </>,
+      { container, client },
+    );
+
+    await waitForDom(
+      () =>
+        Boolean(container.querySelector('[data-testid="workspace-members-error"]')) &&
+        Boolean(container.querySelector('[data-testid="workspace-invitations-error"]')),
+    );
+    expect(container.querySelector('[data-testid="workspace-invites-empty"]')).toBeNull();
+    expect(container.textContent).not.toContain(t("settings.workspaceMembersEmpty"));
+
+    failMembers = false;
+    failInvitations = false;
+    const membersRetry = container.querySelector<HTMLButtonElement>('[data-testid="workspace-members-error"] button');
+    const invitesRetry = container.querySelector<HTMLButtonElement>('[data-testid="workspace-invitations-error"] button');
+    act(() => {
+      membersRetry?.click();
+      invitesRetry?.click();
+    });
+
+    await waitForDom(
+      () =>
+        Boolean(container.querySelector('[data-testid="workspace-invites-empty"]')) &&
+        Boolean(container.textContent?.includes("Alice Owner")),
+    );
+    expect(container.querySelector('[data-testid="workspace-members-error"]')).toBeNull();
+    expect(container.querySelector('[data-testid="workspace-invitations-error"]')).toBeNull();
   });
 });

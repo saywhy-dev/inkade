@@ -1,4 +1,11 @@
-import { truncateText, type DocumentId, type OutlineNodeId, type Space, type SpaceId } from "@inkade/core";
+import {
+  truncateText,
+  type BridgeSessionRecord,
+  type DocumentId,
+  type OutlineNodeId,
+  type Space,
+  type SpaceId,
+} from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import type { useInkadeClient } from "@inkade/sdk/react";
@@ -7,6 +14,15 @@ import type { DrawerCaptureSubmission } from "../../features/capture/quick-captu
 import { resolveDrawerTargetSpaceId } from "../../features/capture/quick-capture-core.ts";
 import { buildQuickCaptureReceipt } from "../../features/capture/quick-capture-receipt.ts";
 import { clearQuickCaptureDraft } from "../../features/capture/quick-capture-storage.ts";
+import {
+  executeDispatchAde,
+  type DispatchAdeEmbedHost,
+  type DispatchAdeExecutionResult,
+} from "../../features/shell/dispatch-ade/dispatch-ade-helpers.ts";
+import {
+  copyTextWithHostFallback,
+  getEmbedHostBridgeAdapter,
+} from "../../features/shell/embed-host-bridge.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 
 export interface CaptureCommitReceipt {
@@ -59,47 +75,56 @@ export function resolveCaptureCommitReceipt(params: {
   };
 }
 
-export interface CaptureAdeBindingInput {
+export interface CaptureExternalAiInput {
   readonly docId: DocumentId;
   readonly nodeId?: OutlineNodeId | null | undefined;
   readonly title: string;
   readonly excerpt: string;
 }
 
-/**
- * Attaches the "queued for ADE" thread binding *after* the capture document already exists.
- *
- * The binding write is a secondary side effect: when it fails the capture is still committed, so the
- * caller must never surface this as a capture failure (that would invite a duplicate retry).
- */
-export async function attachCaptureAdeBinding(params: {
+export interface DispatchCaptureContextParams {
+  readonly input: CaptureExternalAiInput;
   readonly client: ReturnType<typeof useInkadeClient>;
-  readonly queryClient: QueryClient;
-  readonly input: CaptureAdeBindingInput;
-}): Promise<boolean> {
-  const { client, queryClient, input } = params;
-  try {
-    await client.threadBindings.upsert({
-      target: { entityType: "document", entityId: input.docId },
-      anchor: input.nodeId ? { nodeId: input.nodeId } : null,
-      adeKind: "any",
-      externalThreadId: `thr_pending_${Date.now().toString(36)}`,
-      title: input.title,
-      status: "queued",
-      lastSummary: input.excerpt,
-      unreadResult: false,
-    });
-    await Promise.all(inkadeInvalidations.threadBindingChanged(queryClient));
-    return true;
-  } catch {
-    // intentional-fallback: the capture document already committed; a failed optional ADE binding
-    // must degrade to a warning toast instead of surfacing a failed capture (which invites a retry
-    // and duplicates the document).
-    return false;
-  }
+  readonly embedHost?: DispatchAdeEmbedHost | null | undefined;
+  readonly onlineBridgeSessions?: readonly BridgeSessionRecord[] | undefined;
+  readonly copyText?: ((text: string) => Promise<boolean>) | undefined;
 }
 
-/** Closes the committed capture and attaches the optional ADE pickup binding. */
+/**
+ * Hands a committed capture off to external AI without fabricating an unclaimed pending binding.
+ * It routes to a live Embed host spawn, a live online Bridge session, or a structured clipboard copy.
+ */
+export async function dispatchCaptureContextToExternalAi(
+  params: DispatchCaptureContextParams,
+): Promise<DispatchAdeExecutionResult> {
+  const { input } = params;
+  return executeDispatchAde(
+    {
+      target: {
+        target: { entityType: "document", entityId: input.docId },
+        title: input.title,
+        ...(input.nodeId ? { nodeId: input.nodeId } : {}),
+        excerpt: input.excerpt,
+      },
+      payload: {
+        prompt: "",
+        mentionedDocIds: [],
+        templateId: null,
+        suggestionMode: true,
+        adeKind: "any",
+      },
+      docsById: new Map(),
+    },
+    {
+      client: params.client,
+      embedHost: params.embedHost ?? getEmbedHostBridgeAdapter(),
+      onlineBridgeSessions: params.onlineBridgeSessions ?? [],
+      copyText: params.copyText ?? copyTextWithHostFallback,
+    },
+  );
+}
+
+/** Closes the committed capture and hands it off to external AI when requested. */
 export async function finalizeCaptureCommit(params: {
   readonly values: DrawerCaptureSubmission;
   readonly result: {
@@ -111,6 +136,9 @@ export async function finalizeCaptureCommit(params: {
   readonly isOffline: boolean;
   readonly client: ReturnType<typeof useInkadeClient>;
   readonly queryClient: QueryClient;
+  readonly embedHost?: DispatchAdeEmbedHost | null | undefined;
+  readonly onlineBridgeSessions?: readonly BridgeSessionRecord[] | undefined;
+  readonly copyText?: ((text: string) => Promise<boolean>) | undefined;
   readonly clearAttachments?: (() => void) | undefined;
   readonly onClose: () => void;
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
@@ -119,15 +147,37 @@ export async function finalizeCaptureCommit(params: {
   params.clearAttachments?.();
   params.onClose();
   if (!params.values.markForAde || !params.result.docId || params.isOffline) return;
-  const bound = await attachCaptureAdeBinding({
-    client: params.client,
-    queryClient: params.queryClient,
+  const embedHost = params.embedHost ?? getEmbedHostBridgeAdapter();
+  let onlineBridgeSessions = params.onlineBridgeSessions;
+  if (!onlineBridgeSessions && !embedHost?.canSpawnThread) {
+    try {
+      onlineBridgeSessions = await params.client.threadBindings.listBridgeSessions({
+        status: "online",
+      });
+    } catch {
+      onlineBridgeSessions = [];
+    }
+  }
+  const outcome = await dispatchCaptureContextToExternalAi({
     input: {
       docId: params.result.docId,
       nodeId: params.result.nodeId,
       title: params.result.title,
       excerpt: truncateText(params.trimmed || params.result.title, 240),
     },
+    client: params.client,
+    embedHost,
+    onlineBridgeSessions: onlineBridgeSessions ?? [],
+    copyText: params.copyText,
   });
-  if (!bound) inkadeNotifier.error(params.t("quickCapture.adeBindingFailed"));
+  if (outcome.route === "copy" && !outcome.copied) {
+    inkadeNotifier.error(params.t("quickCapture.adeBindingFailed"));
+    return;
+  }
+  if (outcome.route === "bridge") {
+    await Promise.all([
+      ...inkadeInvalidations.threadBindingChanged(params.queryClient),
+      ...inkadeInvalidations.wakeChanged(params.queryClient),
+    ]).catch(() => undefined);
+  }
 }

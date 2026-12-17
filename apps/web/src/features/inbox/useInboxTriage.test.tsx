@@ -1,16 +1,19 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import {
+  asApiTokenId,
   asAuditBatchId,
   asAuditLogId,
   asDocumentId,
   asSpaceId,
+  asUserId,
   asWorkspaceId,
   BATCH_TRIAGE_DOCUMENTS_MAX_ITEMS,
   type BatchRollbackResult,
   type DocumentRecord,
   type Space,
 } from "@inkade/core";
+import { t } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { SyncEngineProvider } from "@inkade/sdk/react";
 import {
@@ -43,6 +46,7 @@ import {
 import { InboxQueuePane } from "./InboxQueuePane.tsx";
 import { InboxView } from "./InboxView.tsx";
 import { useBriefingJobs } from "./useBriefingJobs.ts";
+import { useInboxSources } from "./useInboxSources.ts";
 import { resolveDefaultInboxTab, useInboxTriage } from "./useInboxTriage.ts";
 
 function makeClip(id: string, title: string, snoozedUntil: string | null = null): DocumentRecord {
@@ -1363,5 +1367,112 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
 
     expect(syncNowCalls).toBe(1);
     expect(invalidatedKeys).toContainEqual(inkadeQueryKeys.workspaceSummary());
+  });
+
+  it("blocks audit batch queries for space-restricted admin tokens in useInboxSources", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const requestedPaths: string[] = [];
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      requestedPaths.push(new URL(url).pathname);
+      return createInboxMockFetch()(input);
+    });
+    const queryClient = createTestQueryClient();
+    queryClient.setDefaultOptions({ queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 0 } });
+    queryClient.setQueryData(inkadeQueryKeys.whoami(), {
+      principalKind: "token",
+      userId: null,
+      tokenId: asApiTokenId("tok_restricted_inbox"),
+      workspaceId: asWorkspaceId("ws_1"),
+      scope: {
+        permission: "admin",
+        spaceIds: [asSpaceId("spc_inbox")],
+        includeDescendants: true,
+        denyHardDelete: true,
+        allowGovernanceMutation: false,
+      },
+    });
+    queryClient.setQueryData(inkadeQueryKeys.spaces(false), [makeInboxSpace()]);
+    queryClient.setQueryData(inkadeQueryKeys.threadBindings({}), []);
+    queryClient.setQueryData(inkadeQueryKeys.briefingRuns({ limit: 50 }), []);
+
+    let capturedSources!: ReturnType<typeof useInboxSources>;
+    function SourcesProbe() {
+      capturedSources = useInboxSources(t);
+      return null;
+    }
+
+    const handle = await renderWithApp(<SourcesProbe />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+    try {
+      expect(capturedSources.isUnrestrictedAdmin).toBe(false);
+      expect(requestedPaths.some((p) => p.includes("/audit-logs/batches"))).toBe(false);
+    } finally {
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
+
+  it("enforces isOperatorReadOnly === true in useInboxTriage for viewer, read token, and append token", async () => {
+    const cases: ReadonlyArray<Record<string, unknown>> = [
+      {
+        principalKind: "user",
+        userId: asUserId("usr_viewer"),
+        workspaceId: asWorkspaceId("ws_1"),
+        workspaceRole: "viewer",
+        scope: { permission: "read", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
+      },
+      {
+        principalKind: "token",
+        userId: null,
+        tokenId: asApiTokenId("tok_read"),
+        workspaceId: asWorkspaceId("ws_1"),
+        scope: { permission: "read", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
+      },
+      {
+        principalKind: "token",
+        userId: null,
+        tokenId: asApiTokenId("tok_append"),
+        workspaceId: asWorkspaceId("ws_1"),
+        scope: { permission: "append", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
+      },
+    ];
+
+    for (const whoamiPayload of cases) {
+      harness = installWebDomHarness({ locale: "en-US" });
+      const client = createTestInkadeClient(createInboxMockFetch());
+      const queryClient = createTestQueryClient();
+      queryClient.setDefaultOptions({ queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 0 } });
+      queryClient.setQueryData(inkadeQueryKeys.whoami(), whoamiPayload);
+      queryClient.setQueryData(inkadeQueryKeys.spaces(false), [makeInboxSpace()]);
+      queryClient.setQueryData(inkadeQueryKeys.documents({ limit: 300 }), []);
+      queryClient.setQueryData(inkadeQueryKeys.threadBindings({}), []);
+      queryClient.setQueryData(inkadeQueryKeys.briefingRuns({ limit: 50 }), []);
+
+      let triageState!: ReturnType<typeof useInboxTriage>;
+      function TriageProbe() {
+        const scrollToIndexRef = useRef<((idx: number) => void) | null>(null);
+        triageState = useInboxTriage({ scrollToIndexRef });
+        return null;
+      }
+
+      const handle = await renderWithApp(<TriageProbe />, {
+        container: harness.container,
+        client,
+        queryClient,
+      });
+      try {
+        expect(triageState.isOperatorReadOnly).toBe(true);
+        expect(triageState.isReadOnly).toBe(true);
+      } finally {
+        await queryClient.cancelQueries();
+        await handle.unmount();
+        harness.cleanup();
+        harness = null;
+      }
+    }
   });
 });

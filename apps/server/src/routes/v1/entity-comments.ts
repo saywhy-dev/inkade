@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import { z } from "zod";
 import {
+  bridgeSessionIdSchema,
   commentAuthorTypeSchema,
   createEntityCommentInputSchema,
   dispatchEntityCommentInputSchema,
@@ -28,6 +29,7 @@ const replyEntityCommentBodySchema = z.object({
   authorName: z.string().trim().min(1).max(120).optional(),
   bindingId: threadBindingIdSchema.nullable().optional(),
   mentionBindingId: threadBindingIdSchema.nullable().optional(),
+  bridgeSessionId: bridgeSessionIdSchema.nullable().optional(),
 });
 
 /** Entity comments are sync-tracked across every target entity type. */

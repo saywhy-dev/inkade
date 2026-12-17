@@ -2,10 +2,14 @@ import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import { act } from "react";
 import {
+  asApiTokenId,
   asSpaceId,
+  asUserId,
+  asWorkspaceId,
   CONNECT_PRESET_TEMPLATES,
   type CreateApiTokenInput,
 } from "@inkade/core";
+import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   installWebDomHarness,
   type WebDomHarness,
@@ -168,6 +172,87 @@ describe("Connect AI TokenPresetSection & fail-closed space boundaries", () => {
     } finally {
       await queryClient.cancelQueries();
       await view.unmount();
+    }
+  });
+
+  it("gates useConnectAiWorkspaceState token admin vs context pack admin via useSessionCapabilities", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    let captured!: ReturnType<typeof useConnectAiWorkspaceState>;
+
+    function Probe() {
+      captured = useConnectAiWorkspaceState();
+      return null;
+    }
+
+    const makeClient = () =>
+      createTestInkadeClient((input) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes("/api/v1/spaces")) return Promise.resolve(new Response(JSON.stringify({ spaces: [] }), { status: 200 }));
+        if (url.includes("/api/v1/projects")) return Promise.resolve(new Response(JSON.stringify({ projects: [] }), { status: 200 }));
+        if (url.includes("/api/v1/tasks")) return Promise.resolve(new Response(JSON.stringify({ tasks: [] }), { status: 200 }));
+        if (url.includes("/api/v1/documents")) return Promise.resolve(new Response(JSON.stringify({ documents: [], total: 0 }), { status: 200 }));
+        if (url.includes("/api/v1/wake/sessions")) return Promise.resolve(new Response(JSON.stringify({ sessions: [] }), { status: 200 }));
+        return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+      });
+
+    // 1. Space-restricted admin token: neither unrestricted admin nor token admin
+    const qc1 = createTestQueryClient();
+    qc1.setDefaultOptions({ queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 0 } });
+    qc1.setQueryData(inkadeQueryKeys.whoami(), {
+      principalKind: "token",
+      userId: null,
+      tokenId: asApiTokenId("tok_scoped_adm"),
+      workspaceId: asWorkspaceId("ws_1"),
+      scope: { permission: "admin", spaceIds: [asSpaceId("spc_daily")], includeDescendants: true, denyHardDelete: true, allowGovernanceMutation: true },
+    });
+    const view1 = await renderWithApp(<Probe />, { client: makeClient(), queryClient: qc1 });
+    try {
+      expect(captured.canAdminTokens).toBe(false);
+      expect(captured.isAdmin).toBe(false);
+      expect(captured.canManageContextPacks).toBe(false);
+    } finally {
+      await qc1.cancelQueries();
+      await view1.unmount();
+    }
+
+    // 2. Unrestricted admin token without allowGovernanceMutation: can manage context packs but cannot mint/manage tokens
+    const qc2 = createTestQueryClient();
+    qc2.setDefaultOptions({ queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 0 } });
+    qc2.setQueryData(inkadeQueryKeys.whoami(), {
+      principalKind: "token",
+      userId: null,
+      tokenId: asApiTokenId("tok_no_gov"),
+      workspaceId: asWorkspaceId("ws_1"),
+      scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: true, allowGovernanceMutation: false },
+    });
+    const view2 = await renderWithApp(<Probe />, { client: makeClient(), queryClient: qc2 });
+    try {
+      expect(captured.canAdminTokens).toBe(false);
+      expect(captured.isAdmin).toBe(false);
+      expect(captured.canManageContextPacks).toBe(true);
+    } finally {
+      await qc2.cancelQueries();
+      await view2.unmount();
+    }
+
+    // 3. Human workspace admin: both enabled
+    const qc3 = createTestQueryClient();
+    qc3.setDefaultOptions({ queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 0 } });
+    qc3.setQueryData(inkadeQueryKeys.whoami(), {
+      principalKind: "user",
+      userId: asUserId("usr_admin"),
+      workspaceId: asWorkspaceId("ws_1"),
+      workspaceRole: "admin",
+      scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false, allowGovernanceMutation: true },
+    });
+    const view3 = await renderWithApp(<Probe />, { client: makeClient(), queryClient: qc3 });
+    try {
+      expect(captured.canAdminTokens).toBe(true);
+      expect(captured.isAdmin).toBe(true);
+      expect(captured.canManageContextPacks).toBe(true);
+    } finally {
+      await qc3.cancelQueries();
+      await view3.unmount();
     }
   });
 });

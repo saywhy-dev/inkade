@@ -1,52 +1,12 @@
 import { and, desc, eq, isNotNull, isNull, lte } from "drizzle-orm";
-import { agentActivityItemSchema, agentPendingApprovalSchema, agentSteeringNoteSchema, agentStepItemSchema, asSpaceId, asThreadBindingId, asWorkspaceId, createId, DEFAULT_HOST_KIND, ID_PREFIXES, InkadeError, isPendingExternalThreadId, jsonRecordSchema, parseJsonWithSchema, PENDING_THREAD_PREFIX, type AdeThreadBinding, type AdeThreadStatus, type AgentActivityItem, type ClaimThreadBindingInput, type CreateThreadBindingInput, type OpenEntityType, type SyncEntityType, type ThreadBindingId, type UpdateThreadBindingInput, type WorkspaceId } from "@inkade/core";
+import { agentActivityItemSchema, asSpaceId, createId, DEFAULT_HOST_KIND, ID_PREFIXES, InkadeError, isPendingExternalThreadId, parseJsonWithSchema, PENDING_THREAD_PREFIX, type AdeThreadBinding, type AdeThreadStatus, type AgentActivityItem, type ApiTokenId, type ClaimThreadBindingInput, type CreateThreadBindingInput, type OpenEntityType, type SyncEntityType, type ThreadBindingId, type UpdateThreadBindingInput, type WorkspaceId } from "@inkade/core";
 import { adeThreadBindings, objects, outlineNodes } from "../../../../schema/sqlite.ts";
 import type { ListThreadBindingsOptions } from "../object.store.ts";
-import { escapeSqlLike, nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/common.ts";
+import { escapeSqlLike, loadThreadTokenScopeSummariesSync, nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/index.ts";
+import { mapThreadBindingRow } from "../../mappers/automation.ts";
 import { recordSyncChangeSync } from "./sync-tracker.ts";
 
-const stepArraySchema = agentStepItemSchema.array();
 const activityArraySchema = agentActivityItemSchema.array();
-const steeringArraySchema = agentSteeringNoteSchema.array();
-
-function mapThreadBindingRowLocal(row: typeof adeThreadBindings.$inferSelect): AdeThreadBinding {
-  const progressSteps = row.progressStepsJson
-    ? parseJsonWithSchema(row.progressStepsJson, stepArraySchema, [])
-    : undefined;
-  const pendingApproval = row.pendingApprovalJson
-    ? parseJsonWithSchema(row.pendingApprovalJson, agentPendingApprovalSchema.nullable(), null)
-    : undefined;
-  const steeringQueue = row.steeringQueueJson
-    ? parseJsonWithSchema(row.steeringQueueJson, steeringArraySchema, [])
-    : undefined;
-  return {
-    id: asThreadBindingId(row.id),
-    workspaceId: asWorkspaceId(row.workspaceId),
-    spaceId: asSpaceId(row.spaceId),
-    target: { entityType: row.targetType, entityId: row.targetId },
-    anchor: parseJsonWithSchema(row.anchorJson, jsonRecordSchema.nullable(), null),
-    adeKind: row.adeKind,
-    externalWorkspaceId: row.externalWorkspaceId,
-    externalThreadId: row.externalThreadId,
-    deepLink: row.deepLink,
-    title: row.title,
-    status: row.status,
-    lastSummary: row.lastSummary,
-    unreadResult: Boolean(row.unreadResult),
-    lastSyncedAt: row.lastSyncedAt,
-    createdAt: row.createdAt,
-    runningSince: row.runningSince,
-    parentBindingId: row.parentBindingId ? asThreadBindingId(row.parentBindingId) : null,
-    ...(progressSteps !== undefined ? { progressSteps } : {}),
-    activities: parseJsonWithSchema(row.activitiesJson, activityArraySchema, []),
-    ...(pendingApproval !== undefined ? { pendingApproval } : {}),
-    ...(steeringQueue !== undefined ? { steeringQueue } : {}),
-    lastAckAt: row.lastAckAt,
-    cancelRequestedAt: row.cancelRequestedAt,
-    leaseExpiresAt: row.leaseExpiresAt,
-    releasedAt: row.releasedAt,
-  };
-}
 
 function resolveSyncScopeRootSync(
   ctx: SqliteRepoContext,
@@ -99,6 +59,14 @@ function requireBindingRowSync(ctx: SqliteRepoContext, workspaceId: string, bind
   return row;
 }
 
+function mapBindingRowSync(
+  ctx: SqliteRepoContext,
+  row: typeof adeThreadBindings.$inferSelect,
+): AdeThreadBinding {
+  const summaries = loadThreadTokenScopeSummariesSync(ctx.db, row.workspaceId, [row.createdByTokenId]);
+  return mapThreadBindingRow(row, summaries);
+}
+
 export function createThreadBindingStore(ctx: SqliteRepoContext) {
   return {
     listThreadBindings(workspaceId: WorkspaceId, options?: ListThreadBindingsOptions): Promise<readonly AdeThreadBinding[]> {
@@ -109,8 +77,14 @@ export function createThreadBindingStore(ctx: SqliteRepoContext) {
         if (options?.spaceId) conds.push(eq(adeThreadBindings.spaceId, options.spaceId));
         if (options?.status) conds.push(eq(adeThreadBindings.status, options.status));
         if (!options?.includeReleased) conds.push(isNull(adeThreadBindings.releasedAt));
-        return ctx.db.select().from(adeThreadBindings).where(and(...conds))
-          .orderBy(desc(adeThreadBindings.lastSyncedAt)).all().map(mapThreadBindingRowLocal);
+        const rows = ctx.db.select().from(adeThreadBindings).where(and(...conds))
+          .orderBy(desc(adeThreadBindings.lastSyncedAt)).all();
+        const summaries = loadThreadTokenScopeSummariesSync(
+          ctx.db,
+          workspaceId,
+          rows.map((row) => row.createdByTokenId),
+        );
+        return rows.map((row) => mapThreadBindingRow(row, summaries));
       });
     },
 
@@ -118,7 +92,7 @@ export function createThreadBindingStore(ctx: SqliteRepoContext) {
       return syncToPromise(() => {
         const row = ctx.db.select().from(adeThreadBindings)
           .where(and(eq(adeThreadBindings.workspaceId, workspaceId), eq(adeThreadBindings.id, bindingId))).get();
-        return row ? mapThreadBindingRowLocal(row) : null;
+        return row ? mapBindingRowSync(ctx, row) : null;
       });
     },
 
@@ -127,12 +101,17 @@ export function createThreadBindingStore(ctx: SqliteRepoContext) {
         const row = ctx.db.select().from(adeThreadBindings).where(
           and(eq(adeThreadBindings.workspaceId, workspaceId), eq(adeThreadBindings.adeKind, adeKind), eq(adeThreadBindings.externalThreadId, externalThreadId)),
         ).get();
-        return row ? mapThreadBindingRowLocal(row) : null;
+        return row ? mapBindingRowSync(ctx, row) : null;
       });
     },
 
     upsertThreadBinding(
-      workspaceId: WorkspaceId, input: CreateThreadBindingInput, options?: { readonly id?: ThreadBindingId | undefined },
+      workspaceId: WorkspaceId,
+      input: CreateThreadBindingInput,
+      options?: {
+        readonly id?: ThreadBindingId | undefined;
+        readonly createdByTokenId?: ApiTokenId | null | undefined;
+      },
     ): Promise<AdeThreadBinding> {
       return ctx.tx.runAtomic(() => {
         const root = ctx.db.select({ spaceId: objects.spaceId, trashedAt: objects.trashedAt })
@@ -148,9 +127,22 @@ export function createThreadBindingStore(ctx: SqliteRepoContext) {
         if (!spaceId) throw new InkadeError("VALIDATION_ERROR", "Thread binding requires a valid spaceId");
 
         const adeKind = input.adeKind ?? DEFAULT_HOST_KIND;
-        const existing = ctx.db.select().from(adeThreadBindings).where(
+        const byExternal = ctx.db.select().from(adeThreadBindings).where(
           and(eq(adeThreadBindings.workspaceId, workspaceId), eq(adeThreadBindings.adeKind, adeKind), eq(adeThreadBindings.externalThreadId, input.externalThreadId)),
         ).get();
+        if (options?.id && byExternal && byExternal.id !== options.id) {
+          throw new InkadeError(
+            "CONFLICT",
+            `External thread "${input.externalThreadId}" is already bound to "${byExternal.id}"`,
+          );
+        }
+        const byId = options?.id
+          ? ctx.db.select().from(adeThreadBindings).where(eq(adeThreadBindings.id, options.id)).get()
+          : undefined;
+        if (byId && byId.workspaceId !== workspaceId) {
+          throw new InkadeError("FORBIDDEN", `Thread binding "${options?.id}" belongs to another workspace`);
+        }
+        const existing = byExternal ?? byId;
 
         const ts = nowIso();
         if (existing) {
@@ -160,7 +152,9 @@ export function createThreadBindingStore(ctx: SqliteRepoContext) {
             targetType: input.target.entityType,
             targetId: input.target.entityId,
             anchorJson: serializeOptionalJson(input.anchor, existing.anchorJson),
+            adeKind,
             externalWorkspaceId: input.externalWorkspaceId !== undefined ? input.externalWorkspaceId : existing.externalWorkspaceId,
+            externalThreadId: input.externalThreadId,
             deepLink: input.deepLink !== undefined ? input.deepLink : existing.deepLink,
             title: input.title,
             status: nextStatus,
@@ -178,7 +172,7 @@ export function createThreadBindingStore(ctx: SqliteRepoContext) {
           }).where(eq(adeThreadBindings.id, existing.id)).run();
           const refreshed = requireBindingRowSync(ctx, workspaceId, existing.id);
           emitBindingSync(ctx, workspaceId, refreshed, "put", ts);
-          return mapThreadBindingRowLocal(refreshed);
+          return mapBindingRowSync(ctx, refreshed);
         }
 
         const initialStatus = input.status ?? "queued";
@@ -191,6 +185,7 @@ export function createThreadBindingStore(ctx: SqliteRepoContext) {
           externalThreadId: input.externalThreadId, deepLink: input.deepLink ?? null,
           title: input.title, status: initialStatus, lastSummary: input.lastSummary ?? null,
           unreadResult: input.unreadResult ?? false, lastSyncedAt: ts, createdAt: ts,
+          createdByTokenId: options?.createdByTokenId ?? null,
           runningSince: initialStatus === "running" ? (input.runningSince ?? ts) : null,
           parentBindingId: input.parentBindingId ?? null,
           progressStepsJson: input.progressSteps ? JSON.stringify(input.progressSteps) : null,
@@ -202,7 +197,7 @@ export function createThreadBindingStore(ctx: SqliteRepoContext) {
         };
         ctx.db.insert(adeThreadBindings).values(row).run();
         emitBindingSync(ctx, workspaceId, row, "put", ts);
-        return mapThreadBindingRowLocal(row);
+        return mapBindingRowSync(ctx, row);
       });
     },
 
@@ -238,7 +233,7 @@ export function createThreadBindingStore(ctx: SqliteRepoContext) {
         }).where(eq(adeThreadBindings.id, bindingId)).run();
         const updated = requireBindingRowSync(ctx, workspaceId, bindingId);
         emitBindingSync(ctx, workspaceId, updated, "put", ts);
-        return mapThreadBindingRowLocal(updated);
+        return mapBindingRowSync(ctx, updated);
       });
     },
 
@@ -277,7 +272,7 @@ export function createThreadBindingStore(ctx: SqliteRepoContext) {
       if (res.changes !== 1) throw new InkadeError("CONFLICT", `Thread binding "${bindingId}" was claimed concurrently`);
         const updated = requireBindingRowSync(ctx, workspaceId, bindingId);
         emitBindingSync(ctx, workspaceId, updated, "put", ts);
-        return mapThreadBindingRowLocal(updated);
+        return mapBindingRowSync(ctx, updated);
       });
     },
 
@@ -289,7 +284,7 @@ export function createThreadBindingStore(ctx: SqliteRepoContext) {
           .where(and(eq(adeThreadBindings.workspaceId, workspaceId), eq(adeThreadBindings.id, bindingId))).run();
         const updated = requireBindingRowSync(ctx, workspaceId, bindingId);
         emitBindingSync(ctx, workspaceId, updated, "put", ts);
-        return mapThreadBindingRowLocal(updated);
+        return mapBindingRowSync(ctx, updated);
       });
     },
 
@@ -302,7 +297,7 @@ export function createThreadBindingStore(ctx: SqliteRepoContext) {
             isNotNull(adeThreadBindings.leaseExpiresAt),
             lte(adeThreadBindings.leaseExpiresAt, asOfIso),
           ),
-        ).all().map(mapThreadBindingRowLocal),
+        ).all().map((row) => mapBindingRowSync(ctx, row)),
       );
     },
 
@@ -315,7 +310,7 @@ export function createThreadBindingStore(ctx: SqliteRepoContext) {
             isNotNull(adeThreadBindings.cancelRequestedAt),
             lte(adeThreadBindings.cancelRequestedAt, beforeCancelRequestedAtIso),
           ),
-        ).all().map(mapThreadBindingRowLocal),
+        ).all().map((row) => mapBindingRowSync(ctx, row)),
       );
     },
 

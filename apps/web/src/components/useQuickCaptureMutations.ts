@@ -38,10 +38,6 @@ import {
   finalizeCaptureCommit,
   resolveCaptureCommitReceipt,
 } from "./quick-capture/quick-capture-commit-receipt.ts";
-export {
-  attachCaptureAdeBinding,
-  type CaptureAdeBindingInput,
-} from "./quick-capture/quick-capture-commit-receipt.ts";
 import {
   formatUninsertedAttachmentLinks,
   type AttachmentBindOutcome,
@@ -122,7 +118,8 @@ async function performCaptureSubmit(deps: CaptureSubmitDeps): Promise<void> {
     }
     return;
   }
-  const description = values.markForAde ? t("dialogs.queuedForAdeHint") : receipt.description;
+  const description =
+    values.markForAde && !deps.isOffline ? t("dialogs.queuedForAdeHint") : receipt.description;
   if (openTarget) {
     inkadeNotifier.withAction({
       title: receipt.title,

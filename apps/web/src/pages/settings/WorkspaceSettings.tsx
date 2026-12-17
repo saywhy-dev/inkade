@@ -1,9 +1,9 @@
-import type { WorkspaceRole } from "@inkade/core";
+import { resolveSessionCapabilities, type WorkspaceRole } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useDeleteWorkspaceMutation,
-  useInkadeWhoami,
   useInkadeWorkspaces,
+  useSessionCapabilities,
   useUpdateWorkspaceMutation,
 } from "@inkade/sdk/react";
 import {
@@ -34,6 +34,7 @@ interface WorkspaceGeneralCardProps {
   readonly workspaceId: string;
   readonly currentRole: WorkspaceRole;
   readonly canManage: boolean;
+  readonly isTokenPrincipal?: boolean | undefined;
   readonly nameInput: string;
   readonly resolvedName: string;
   readonly highlighted: boolean;
@@ -46,6 +47,7 @@ function WorkspaceGeneralCard({
   workspaceId,
   currentRole,
   canManage,
+  isTokenPrincipal = false,
   nameInput,
   resolvedName,
   highlighted,
@@ -65,6 +67,11 @@ function WorkspaceGeneralCard({
             <Badge size="sm" variant="info">
               {getWorkspaceRoleLabel(currentRole, t)}
             </Badge>
+            {isTokenPrincipal ? (
+              <Badge data-testid="workspace-token-principal-badge" size="sm" variant="outline">
+                {t("settings.principalToken")}
+              </Badge>
+            ) : null}
             <Badge size="sm" variant="outline">
               <span className="font-mono">{workspaceId}</span>
             </Badge>
@@ -177,24 +184,26 @@ function WorkspaceDangerZoneCard({
 
 function useWorkspaceSettingsController() {
   const { t } = useInkadeTranslation();
-  const whoamiQuery = useInkadeWhoami();
+  const sessionCaps = useSessionCapabilities();
+  const whoamiQuery = sessionCaps.whoamiQuery;
+  const whoami = sessionCaps.whoami;
   const workspacesQuery = useInkadeWorkspaces({
-    enabled: whoamiQuery.data?.principalKind === "user",
+    enabled: sessionCaps.isUserPrincipal,
   });
 
   const [nameInput, setNameInput] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
 
-  const whoami = whoamiQuery.data;
   const workspaces = workspacesQuery.data?.workspaces ?? whoami?.workspaces ?? [];
+  const capabilities = whoami
+    ? resolveSessionCapabilities({
+        ...whoami,
+        workspaces,
+      })
+    : sessionCaps.capabilities;
   const activeWorkspace = workspaces.find((ws) => ws.workspaceId === whoami?.workspaceId);
   const resolvedName = activeWorkspace?.name ?? "";
-  const currentRole: WorkspaceRole =
-    whoami?.workspaceRole ?? activeWorkspace?.role ?? (whoami?.scope.permission === "admin" ? "owner" : "viewer");
-  const canManage = currentRole === "owner" || currentRole === "admin";
-  const isOwner = currentRole === "owner";
-  const canDeleteWorkspace = isOwner && workspaces.length > 1;
 
   useEffect(() => {
     setNameInput(resolvedName);
@@ -217,7 +226,7 @@ function useWorkspaceSettingsController() {
 
   const handleRenameSubmit = (event: React.FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
-    if (!whoami) return;
+    if (!whoami || !capabilities.canRenameWorkspace) return;
     const trimmed = nameInput.trim();
     if (!trimmed || trimmed === resolvedName) return;
     updateMutation.mutate({ workspaceId: whoami.workspaceId, input: { name: trimmed } });
@@ -226,6 +235,7 @@ function useWorkspaceSettingsController() {
   return {
     whoamiQuery,
     whoami,
+    capabilities,
     nameInput,
     setNameInput,
     createOpen,
@@ -233,10 +243,6 @@ function useWorkspaceSettingsController() {
     deleteDialogOpen,
     setDeleteDialogOpen,
     resolvedName,
-    currentRole,
-    canManage,
-    isOwner,
-    canDeleteWorkspace,
     updateMutation,
     deleteMutation,
     handleRenameSubmit,
@@ -249,6 +255,7 @@ export function WorkspaceSettings(): React.ReactElement {
   const {
     whoamiQuery,
     whoami,
+    capabilities,
     nameInput,
     setNameInput,
     createOpen,
@@ -256,10 +263,6 @@ export function WorkspaceSettings(): React.ReactElement {
     deleteDialogOpen,
     setDeleteDialogOpen,
     resolvedName,
-    currentRole,
-    canManage,
-    isOwner,
-    canDeleteWorkspace,
     updateMutation,
     deleteMutation,
     handleRenameSubmit,
@@ -300,7 +303,7 @@ export function WorkspaceSettings(): React.ReactElement {
     <div className="flex flex-col gap-6">
       <SettingsSectionHeader
         actions={
-          whoami.principalKind === "user" ? (
+          capabilities.canCreateWorkspace ? (
             <Button onClick={() => setCreateOpen(true)} size="sm" type="button" variant="outline">
               <PlusIcon className="size-3.5" />
               <span>{t("settings.workspaceCreateNewAction")}</span>
@@ -312,10 +315,11 @@ export function WorkspaceSettings(): React.ReactElement {
       />
 
       <WorkspaceGeneralCard
-        canManage={canManage}
-        currentRole={currentRole}
+        canManage={capabilities.canRenameWorkspace}
+        currentRole={capabilities.effectiveWorkspaceRole}
         highlighted={highlightedSettingId === "workspace-rename"}
         isPending={updateMutation.isPending}
+        isTokenPrincipal={capabilities.isTokenPrincipal}
         nameInput={nameInput}
         onNameChange={setNameInput}
         onSubmit={handleRenameSubmit}
@@ -324,25 +328,29 @@ export function WorkspaceSettings(): React.ReactElement {
       />
 
       <WorkspaceMembersCard
-        currentRole={currentRole}
+        canManageMembers={capabilities.canManageMembers}
+        currentRole={capabilities.effectiveWorkspaceRole}
         currentUserId={whoami.userId}
         highlighted={highlightedSettingId === "workspace-members"}
+        isTokenPrincipal={capabilities.isTokenPrincipal}
         workspaceId={whoami.workspaceId}
       />
 
       <WorkspaceInvitationsCard
-        currentRole={currentRole}
+        canManageInvitations={capabilities.canManageInvitations}
+        currentRole={capabilities.effectiveWorkspaceRole}
         highlighted={highlightedSettingId === "workspace-invitations"}
+        isTokenPrincipal={capabilities.isTokenPrincipal}
         workspaceId={whoami.workspaceId}
       />
 
       <WorkflowStatesPanel />
 
-      {isOwner ? (
+      {capabilities.isWorkspaceOwner ? (
         <WorkspaceDangerZoneCard
-          canDeleteWorkspace={canDeleteWorkspace}
+          canDeleteWorkspace={capabilities.canDeleteWorkspace}
           onRequestDelete={() => {
-            if (canDeleteWorkspace) setDeleteDialogOpen(true);
+            if (capabilities.canDeleteWorkspace) setDeleteDialogOpen(true);
           }}
         />
       ) : null}
@@ -350,7 +358,11 @@ export function WorkspaceSettings(): React.ReactElement {
       <CreateWorkspaceDialog onOpenChange={setCreateOpen} open={createOpen} />
       <WorkspaceDeleteDialog
         isPending={deleteMutation.isPending}
-        onConfirm={() => deleteMutation.mutate(whoami.workspaceId)}
+        onConfirm={() => {
+          if (capabilities.canDeleteWorkspace) {
+            deleteMutation.mutate(whoami.workspaceId);
+          }
+        }}
         onOpenChange={setDeleteDialogOpen}
         open={deleteDialogOpen}
         workspaceName={resolvedName}

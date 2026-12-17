@@ -8,7 +8,7 @@ import {
 } from "@inkade/core";
 import type { RichMarkdownComposerHandle } from "@inkade/editor/composer";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { buildDefaultComposerTemplates } from "./AgentComposerActionsBar.tsx";
 import {
   type AgentComposerSubmitPayload,
@@ -34,6 +34,7 @@ export interface UseAgentComposerStateInput {
   readonly defaultCollapsed: boolean;
   readonly submitting: boolean;
   readonly onSubmit: (payload: AgentComposerSubmitPayload) => void | Promise<void>;
+  readonly onDraftChange?: ((draft: AgentComposerSubmitPayload) => void) | undefined;
 }
 
 function useComposerDerivedData(params: {
@@ -99,6 +100,26 @@ export function useAgentComposerState(input: UseAgentComposerStateInput) {
   const [inlineMentionIds, setInlineMentionIds] = useState<readonly string[]>([]);
   const [submitFailed, setSubmitFailed] = useState(false);
   const composerRef = useRef<RichMarkdownComposerHandle | null>(null);
+
+  const allMentionedDocIds = useMemo(
+    () => [
+      ...new Set([
+        ...mentionedDocs.map((d) => d.id),
+        ...inlineMentionIds.map((id) => asDocumentId(id)),
+      ]),
+    ],
+    [mentionedDocs, inlineMentionIds],
+  );
+  const onDraftChange = input.onDraftChange;
+  useEffect(() => {
+    onDraftChange?.({
+      prompt: prompt.trim(),
+      mentionedDocIds: allMentionedDocIds,
+      templateId: activeTemplateId,
+      suggestionMode,
+      adeKind,
+    });
+  }, [onDraftChange, prompt, allMentionedDocIds, activeTemplateId, suggestionMode, adeKind]);
 
   const derived = useComposerDerivedData({
     adeKind,

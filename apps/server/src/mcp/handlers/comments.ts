@@ -70,6 +70,7 @@ async function handleManageCommentWrite(
         ...(args.mentionBindingId !== undefined
           ? { bindingId: args.mentionBindingId, mentionBindingId: args.mentionBindingId }
           : {}),
+        ...(args.bridgeSessionId !== undefined ? { bridgeSessionId: args.bridgeSessionId } : {}),
       },
       ctx,
     );
@@ -85,6 +86,7 @@ async function handleManageCommentWrite(
       ...(args.mentionBindingId !== undefined
         ? { bindingId: args.mentionBindingId, mentionBindingId: args.mentionBindingId }
         : {}),
+      ...(args.bridgeSessionId !== undefined ? { bridgeSessionId: args.bridgeSessionId } : {}),
     },
     ctx,
   );

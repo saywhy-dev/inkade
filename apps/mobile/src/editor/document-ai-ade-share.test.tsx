@@ -336,7 +336,7 @@ describe("Wave 3.3 Calibrated Inline AI, ADE Dispatch, Public Share & Markdown E
     expect(rewriteCalls[0]?.requestId).toBeTruthy();
     await screen.waitFor(() => screen.queryByTestId("doc-ai-ade-sheet") === null);
 
-    // 4. Trigger dispatch_selection ask_agent -> opens ADE sheet NEVER /capture -> upserts threadBindings
+    // 4. dispatch_selection opens the honest standalone copy path: never POSTs thread-bindings
     await act(async () => {
       latestCanvasProps.onDispatchSelection?.({
         documentId: "doc_article_1",
@@ -364,16 +364,14 @@ describe("Wave 3.3 Calibrated Inline AI, ADE Dispatch, Public Share & Markdown E
       "Verify invariant in this doc",
     );
     await screen.press(screen.getByTestId("doc-ade-submit-btn"));
-    await screen.waitFor(() => upsertedPayload !== null);
-    const savedUpsert = requireRecord(upsertedPayload);
-    expect(savedUpsert.target).toEqual({
-      entityType: "document",
-      entityId: "doc_article_1",
-    });
-    expect(
-      ((savedUpsert.anchor as Record<string, unknown>)?.selectionAnchor as Record<string, unknown>)
-        ?.quote,
-    ).toBe("Offline-first sync notes.");
+    await screen.waitFor(async () => (await Clipboard.getStringAsync()).length > 0);
+    const copiedContext = await Clipboard.getStringAsync();
+    expect(copiedContext).toContain("Offline-first sync notes.");
+    expect(copiedContext).toContain("Verify invariant in this doc");
+    expect(copiedContext).toContain("Track Changes");
+    expect(copiedContext).toContain("doc_article_1");
+    expect(copiedContext).not.toContain("thr_pending_");
+    expect(upsertedPayload).toBeNull();
     expect(
       screen.routerCalls.filter((c) => JSON.stringify(c.target ?? "").includes("/capture")),
     ).toHaveLength(0);

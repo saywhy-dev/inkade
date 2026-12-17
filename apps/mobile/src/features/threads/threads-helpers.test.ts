@@ -8,6 +8,7 @@ import {
   type AdeThreadBinding,
   type AdeThreadStatus,
   type Space,
+  type ThreadTokenScopeSummary,
 } from "@inkade/core";
 import { enUS, zhCN } from "@inkade/i18n";
 import {
@@ -216,7 +217,7 @@ describe("threads-helpers line-level diff and duplicate fence stripping", () => 
     });
   });
 
-  test("resolveThreadScopePosture & resolveThreadScopeSummary expose truthful 3-state posture (read_only / approval_gated / writable)", () => {
+  test("resolveThreadScopePosture & resolveThreadScopeSummary project binding.tokenScopeSummary honestly and omit null", () => {
     const makeSpace = (id: string, name: string, archivedAt: string | null = null): Space => ({
       id: asSpaceId(id),
       workspaceId: asWorkspaceId("ws_1"),
@@ -231,11 +232,68 @@ describe("threads-helpers line-level diff and duplicate fence stripping", () => 
       updatedAt: "2026-12-01T00:00:00.000Z",
     });
 
+    const writableAllSpaces: ThreadTokenScopeSummary = {
+      permission: "write",
+      readOnly: false,
+      allSpaces: true,
+      spaceCount: null,
+      includeDescendants: true,
+      tagAllowlistCount: null,
+      allowedEntityTypes: null,
+      allowedTrustTiers: null,
+      denyHardDelete: false,
+      allowGovernanceMutation: false,
+    };
+    const writableSingleSpace: ThreadTokenScopeSummary = {
+      permission: "write",
+      readOnly: false,
+      allSpaces: false,
+      spaceCount: 1,
+      includeDescendants: true,
+      tagAllowlistCount: null,
+      allowedEntityTypes: null,
+      allowedTrustTiers: null,
+      denyHardDelete: false,
+      allowGovernanceMutation: false,
+    };
+    const writableMultiSpace: ThreadTokenScopeSummary = {
+      ...writableSingleSpace,
+      spaceCount: 2,
+    };
+    const readOnlySummary: ThreadTokenScopeSummary = {
+      permission: "read",
+      readOnly: true,
+      allSpaces: true,
+      spaceCount: null,
+      includeDescendants: true,
+      tagAllowlistCount: null,
+      allowedEntityTypes: null,
+      allowedTrustTiers: null,
+      denyHardDelete: true,
+      allowGovernanceMutation: false,
+    };
+    const appendSummary: ThreadTokenScopeSummary = {
+      ...readOnlySummary,
+      permission: "append",
+      readOnly: true,
+    };
+
     const research = makeSpace("spc_research", "Research");
     const product = makeSpace("spc_product", "Product");
     const archived = makeSpace("spc_old", "Legacy", "2026-12-02T00:00:00.000Z");
 
+    const unattributedWaiting = makeBinding("th_scope_unattributed", "waiting_input", {
+      tokenScopeSummary: null,
+      pendingApproval: {
+        id: asApprovalId("apr_scope_null"),
+        action: "update_document",
+        risk: "low",
+        decision: null,
+        decidedAt: null,
+      },
+    });
     const waiting = makeBinding("th_scope_wait", "waiting_input", {
+      tokenScopeSummary: writableAllSpaces,
       pendingApproval: {
         id: asApprovalId("apr_scope"),
         action: "update_document",
@@ -244,9 +302,14 @@ describe("threads-helpers line-level diff and duplicate fence stripping", () => 
         decidedAt: null,
       },
     });
-    const running = makeBinding("th_scope_run", "running");
-    const completedPlain = makeBinding("th_scope_plain", "completed");
+    const running = makeBinding("th_scope_run", "running", {
+      tokenScopeSummary: writableSingleSpace,
+    });
+    const completedPlain = makeBinding("th_scope_plain", "completed", {
+      tokenScopeSummary: writableAllSpaces,
+    });
     const approvedDone = makeBinding("th_scope_ok", "completed", {
+      tokenScopeSummary: writableAllSpaces,
       pendingApproval: {
         id: asApprovalId("apr_ok"),
         action: "update_document",
@@ -256,6 +319,7 @@ describe("threads-helpers line-level diff and duplicate fence stripping", () => 
       },
     });
     const deniedDone = makeBinding("th_scope_no", "completed", {
+      tokenScopeSummary: writableAllSpaces,
       pendingApproval: {
         id: asApprovalId("apr_no"),
         action: "update_document",
@@ -265,34 +329,38 @@ describe("threads-helpers line-level diff and duplicate fence stripping", () => 
       },
     });
 
-    // Writable token + waiting/undecided pending approval -> approval_gated (never misleading read_only)
-    expect(resolveThreadScopePosture(waiting, "write")).toBe("approval_gated");
+    // Missing tokenScopeSummary must return null so viewer whoami is never projected as external scope
+    expect(resolveThreadScopePosture(unattributedWaiting)).toBeNull();
+    expect(resolveThreadScopeSummary(unattributedWaiting, [research])).toBeNull();
+
+    // Writable token + waiting/undecided pending approval -> approval_gated
+    expect(resolveThreadScopePosture(waiting)).toBe("approval_gated");
     expect(resolveThreadScopeSummary(waiting, [research, product, archived])).toEqual({
       posture: "approval_gated",
       postureLabelKey: "mobile.threads.scopeApprovalGated",
       spaceTitle: null,
+      allSpaces: true,
+      spaceCount: null,
+      denyHardDelete: false,
       spaceFallbackKey: "mobile.threads.scopeAllSpaces",
     });
 
-    // Read-only token ALWAYS resolves to read_only (even with waiting_input / pending approval or running)
-    expect(resolveThreadScopePosture(waiting, "read")).toBe("read_only");
-    expect(
-      resolveThreadScopeSummary(waiting, [research], {
-        tokenPermission: "read",
-      }),
-    ).toEqual({
+    // Read-only / append token summary ALWAYS resolves to read_only (even with waiting_input or running)
+    const waitingReadOnly = { ...waiting, tokenScopeSummary: readOnlySummary };
+    const runningAppend = { ...running, tokenScopeSummary: appendSummary };
+    expect(resolveThreadScopePosture(waitingReadOnly)).toBe("read_only");
+    expect(resolveThreadScopeSummary(waitingReadOnly, [research])).toEqual({
       posture: "read_only",
       postureLabelKey: "mobile.threads.scopeReadOnly",
-      spaceTitle: "Research",
+      spaceTitle: null,
+      allSpaces: true,
+      spaceCount: null,
+      denyHardDelete: true,
       spaceFallbackKey: "mobile.threads.scopeAllSpaces",
     });
-    expect(
-      resolveThreadScopeSummary(running, [research], {
-        tokenPermission: "read",
-      }).posture,
-    ).toBe("read_only");
+    expect(resolveThreadScopeSummary(runningAppend, [research])?.posture).toBe("read_only");
 
-    // Executing thread -> writable posture; exact targetSpaceId resolves its space title
+    // Executing single-space thread -> writable posture; exact targetSpaceId resolves its space title
     expect(
       resolveThreadScopeSummary(running, [research, product], {
         targetSpaceId: product.id,
@@ -301,21 +369,43 @@ describe("threads-helpers line-level diff and duplicate fence stripping", () => 
       posture: "writable",
       postureLabelKey: "mobile.threads.scopeWritable",
       spaceTitle: "Product",
+      allSpaces: false,
+      spaceCount: 1,
+      denyHardDelete: false,
       spaceFallbackKey: "mobile.threads.scopeAllSpaces",
     });
 
-    // Single active space (ignoring archived spaces) automatically names that space
+    // Single-space token + single active space (ignoring archived spaces) automatically names that space
     expect(resolveThreadScopeSummary(running, [research, archived])).toEqual({
       posture: "writable",
       postureLabelKey: "mobile.threads.scopeWritable",
       spaceTitle: "Research",
+      allSpaces: false,
+      spaceCount: 1,
+      denyHardDelete: false,
+      spaceFallbackKey: "mobile.threads.scopeAllSpaces",
+    });
+
+    // Multi-space summary without a matching active space exposes numeric spaceCount
+    expect(
+      resolveThreadScopeSummary(
+        { ...running, spaceId: asSpaceId("spc_other"), tokenScopeSummary: writableMultiSpace },
+        [research, product],
+      ),
+    ).toEqual({
+      posture: "writable",
+      postureLabelKey: "mobile.threads.scopeWritable",
+      spaceTitle: null,
+      allSpaces: false,
+      spaceCount: 2,
+      denyHardDelete: false,
       spaceFallbackKey: "mobile.threads.scopeAllSpaces",
     });
 
     // Completed / historical threads under writable token stay truthfully writable
-    expect(resolveThreadScopeSummary(completedPlain, [research]).posture).toBe("writable");
-    expect(resolveThreadScopeSummary(approvedDone, [research]).posture).toBe("writable");
-    expect(resolveThreadScopeSummary(deniedDone, [research]).posture).toBe("writable");
+    expect(resolveThreadScopeSummary(completedPlain, [research])?.posture).toBe("writable");
+    expect(resolveThreadScopeSummary(approvedDone, [research])?.posture).toBe("writable");
+    expect(resolveThreadScopeSummary(deniedDone, [research])?.posture).toBe("writable");
 
     // Verify all scope shield & detail action i18n keys exist symmetrically in zh-CN & en-US
     for (const key of [

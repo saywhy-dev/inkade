@@ -23,6 +23,8 @@ export * from "./hosts.ts";
 export * from "./types/index.ts";
 export * from "./open-objects/index.ts";
 export * from "./scope.ts";
+export * from "./thread-token-scope.ts";
+export * from "./session-capabilities.ts";
 export * from "./project-task-stats.ts";
 export * from "./ordering.ts";
 export * from "./query/index.ts";

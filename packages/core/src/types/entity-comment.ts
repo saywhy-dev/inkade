@@ -109,6 +109,7 @@ export const createEntityCommentInputSchema = z
     authorType: commentAuthorTypeSchema.optional(),
     authorName: z.string().trim().min(1).max(120).optional(),
     bindingId: threadBindingIdSchema.nullable().optional(),
+    bridgeSessionId: bridgeSessionIdSchema.nullable().optional(),
   })
   .superRefine((data, ctx) => {
     if (data.anchorKind === "text_quote" && !data.anchor?.quote?.trim()) {

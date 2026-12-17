@@ -4261,6 +4261,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "created_by_token_id": {
+          "name": "created_by_token_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "running_since": {
           "name": "running_since",
           "type": "text",
@@ -4411,6 +4418,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "ade_thread_bindings_created_by_token_id_api_tokens_id_fk": {
+          "name": "ade_thread_bindings_created_by_token_id_api_tokens_id_fk",
+          "tableFrom": "ade_thread_bindings",
+          "tableTo": "api_tokens",
+          "columnsFrom": [
+            "created_by_token_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },

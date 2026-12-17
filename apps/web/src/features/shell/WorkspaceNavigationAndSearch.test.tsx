@@ -360,7 +360,16 @@ describe("Workspace Search & Return Navigation Unification (Tasks 4.1 & 4.2)", (
     const client = createTestInkadeClient((input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes("/whoami")) {
-        return Promise.resolve(new Response(JSON.stringify({ scope: { permission: "write" } }), { status: 200 }));
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              principalKind: "user",
+              workspaceRole: "editor",
+              scope: { permission: "write", spaceIds: "*" },
+            }),
+            { status: 200 },
+          ),
+        );
       }
       if (url.includes("/audit-logs")) {
         auditRequests.push(url);

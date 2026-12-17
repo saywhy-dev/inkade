@@ -16,6 +16,7 @@ import {
   Button,
   ConfirmActionDialog,
   CopyButton,
+  InlineCallout,
   Input,
   Select,
   SelectItem,
@@ -42,6 +43,8 @@ const EXPIRY_DAY_OPTIONS = [1, 3, 7, 14, 30] as const;
 export interface WorkspaceInvitationsCardProps {
   readonly workspaceId: WorkspaceId;
   readonly currentRole: WorkspaceRole;
+  readonly canManageInvitations?: boolean | undefined;
+  readonly isTokenPrincipal?: boolean | undefined;
   readonly highlighted?: boolean | undefined;
 }
 
@@ -244,6 +247,8 @@ function InvitationListItem({
 export function WorkspaceInvitationsCard({
   workspaceId,
   currentRole,
+  canManageInvitations,
+  isTokenPrincipal = false,
   highlighted = false,
 }: WorkspaceInvitationsCardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -252,7 +257,9 @@ export function WorkspaceInvitationsCard({
   const [expiresInDays, setExpiresInDays] = useState<number>(7);
   const [latestInviteUrl, setLatestInviteUrl] = useState<string | null>(null);
 
-  const canManage = currentRole === "owner" || currentRole === "admin";
+  const canManage =
+    !isTokenPrincipal &&
+    (canManageInvitations ?? (currentRole === "owner" || currentRole === "admin"));
   const invitationsQuery = useInkadeWorkspaceInvitations(workspaceId, { enabled: canManage });
 
   const createMutation = useCreateWorkspaceInvitationMutation({
@@ -281,8 +288,17 @@ export function WorkspaceInvitationsCard({
         description={t("settings.workspaceInvitationsDesc")}
         title={t("settings.workspaceInvitationsTitle")}
       >
-        <div className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5">
-          <MailIcon className="size-4 shrink-0 text-muted-foreground/70" />
+        <div
+          className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5"
+          data-testid="workspace-invitations-readonly-hint"
+        >
+          {isTokenPrincipal ? (
+            <Badge size="sm" variant="outline">
+              {t("settings.principalToken")}
+            </Badge>
+          ) : (
+            <MailIcon className="size-4 shrink-0 text-muted-foreground/70" />
+          )}
           <span>{t("settings.workspaceAdminOnlyHint")}</span>
         </div>
       </SettingsGroup>
@@ -291,6 +307,39 @@ export function WorkspaceInvitationsCard({
 
   if (invitationsQuery.isPending) {
     return <SettingsGroupSkeleton rows={2} showGroupHeader variant="account" />;
+  }
+
+  if (invitationsQuery.isError) {
+    return (
+      <SettingsGroup
+        description={t("settings.workspaceInvitationsDesc")}
+        title={t("settings.workspaceInvitationsTitle")}
+      >
+        <div className="px-4 py-3 sm:px-5">
+          <InlineCallout
+            actions={
+              <Button
+                onClick={() => {
+                  void invitationsQuery.refetch();
+                }}
+                size="sm"
+                type="button"
+                variant="outline"
+              >
+                {t("common.retry")}
+              </Button>
+            }
+            role="alert"
+            surface="embedded"
+            testId="workspace-invitations-error"
+            title={t("settings.workspaceLoadFailedTitle")}
+            tone="danger"
+          >
+            {t("settings.workspaceLoadFailedDesc")}
+          </InlineCallout>
+        </div>
+      </SettingsGroup>
+    );
   }
 
   const invitations = invitationsQuery.data?.invitations ?? [];

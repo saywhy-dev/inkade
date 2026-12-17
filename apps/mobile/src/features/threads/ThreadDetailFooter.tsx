@@ -6,7 +6,7 @@ import { MobileButton } from "../../components/native/index.ts";
 export interface ThreadDetailFooterProps {
   readonly mode: "pending" | "decided";
   readonly submittingAction: "approved" | "denied" | "undo" | null;
-  readonly isReadOnlyScope: boolean;
+  readonly isOperatorReadOnly: boolean;
   readonly onApprove: () => void;
   readonly onReject: () => void;
   readonly onUndoApproval: () => void;
@@ -41,7 +41,7 @@ function DecidedApprovalFooter({
 export function ThreadDetailFooter({
   mode,
   submittingAction,
-  isReadOnlyScope,
+  isOperatorReadOnly,
   onApprove,
   onReject,
   onUndoApproval,
@@ -53,7 +53,7 @@ export function ThreadDetailFooter({
     return (
       <DecidedApprovalFooter
         submittingUndo={submittingAction === "undo"}
-        disabled={isBusy || isReadOnlyScope}
+        disabled={isBusy || isOperatorReadOnly}
         onUndoApproval={onUndoApproval}
       />
     );
@@ -66,7 +66,7 @@ export function ThreadDetailFooter({
         variant="destructive"
         size="md"
         loading={submittingAction === "denied"}
-        disabled={isBusy}
+        disabled={isBusy || isOperatorReadOnly}
         label={t("mobile.threads.rejectApproval")}
         onPress={onReject}
         style={styles.flexButton}
@@ -76,7 +76,7 @@ export function ThreadDetailFooter({
         variant="primary"
         size="md"
         loading={submittingAction === "approved"}
-        disabled={isBusy || isReadOnlyScope}
+        disabled={isBusy || isOperatorReadOnly}
         label={t("mobile.threads.approveAndApply")}
         onPress={onApprove}
         style={styles.flexButton}

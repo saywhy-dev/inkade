@@ -1472,7 +1472,7 @@ export const enUSWorkspace = {
     presetCreatedToast: "Briefing created from preset",
   },
   quickCapture: {
-    adeBindingFailed: "Saved, but it could not be queued for ADE — dispatch it again from the document",
+    adeBindingFailed: "Saved, but couldn't copy the structured context for external AI — dispatch it again from the document",
   },
   healthAudit: {
     drawerTitle: "Library Health Audit",

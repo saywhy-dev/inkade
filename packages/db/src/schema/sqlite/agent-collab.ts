@@ -51,6 +51,9 @@ export const adeThreadBindings = sqliteTable(
     unreadResult: integer("unread_result", { mode: "boolean" }).notNull().default(false),
     lastSyncedAt: text("last_synced_at").notNull(),
     createdAt: text("created_at").notNull(),
+    createdByTokenId: text("created_by_token_id").references(() => apiTokens.id, {
+      onDelete: "set null",
+    }),
     runningSince: text("running_since"),
     parentBindingId: text("parent_binding_id"),
     progressStepsJson: text("progress_steps_json"),
