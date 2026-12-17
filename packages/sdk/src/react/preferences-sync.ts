@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { UserPreferences, UserPreferencesPatch, UserPreferencesRecord } from "@inkade/core";
+import type { SyncEngineState } from "@inkade/sync-engine";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { InkadeClient } from "../client.ts";
 import { inkadeQueryKeys } from "../query-keys.ts";
@@ -11,7 +12,9 @@ import {
   type PreferencesStorageAdapter,
 } from "./preferences-sync-core.ts";
 import { useOptionalInkadeSdkContext } from "./provider.tsx";
-import { useOptionalSyncEngine } from "./sync-provider.tsx";
+import { useSyncEngineSelector } from "./sync-provider.tsx";
+
+const selectSyncOnline = (state: SyncEngineState | null): boolean => state?.online ?? true;
 
 export interface UsePreferencesBidirectionalSyncOptions {
   readonly adapter: PreferencesStorageAdapter;
@@ -156,10 +159,10 @@ export function usePreferencesBidirectionalSync(
   options: UsePreferencesBidirectionalSyncOptions,
 ): UsePreferencesBidirectionalSyncResult {
   const sdkCtx = useOptionalInkadeSdkContext();
-  const syncCtx = useOptionalSyncEngine();
   const queryClient = useQueryClient();
   const enabled = options.enabled ?? true;
-  const isOnline = options.isOnline ?? syncCtx?.syncState?.online ?? true;
+  const syncOnline = useSyncEngineSelector(selectSyncOnline);
+  const isOnline = options.isOnline ?? syncOnline;
   const debounceMs = Math.max(0, options.debounceMs ?? DEFAULT_PREFERENCES_DEBOUNCE_MS);
   const client = sdkCtx?.client ?? null;
 

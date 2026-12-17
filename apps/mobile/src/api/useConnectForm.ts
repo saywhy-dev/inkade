@@ -20,6 +20,7 @@ import {
   purgeMobileLocalSessionData,
   resumeMobileSessionAfterRelogin,
 } from "./client.ts";
+import { resetSharedMobileHttpTransport } from "./mobile-client-factory.ts";
 import { getMobileSessionLifecycleController } from "./mobile-session-lifecycle.ts";
 import { resolveReconnectDisposition } from "./reconnect-disposition.ts";
 
@@ -177,6 +178,7 @@ export function useConnectForm() {
         authMode: form.authMode,
         ...(tokenOpt ? { token: tokenOpt } : {}),
       });
+      resetSharedMobileHttpTransport();
       if (disposition === "purge_and_connect") {
         mobileQueryClient.clear();
       }

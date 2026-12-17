@@ -9,7 +9,7 @@ import type React from "react";
 import { useRef, useState } from "react";
 import { useResolvedAttachmentUrl } from "../../lib/attachment-resolver.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
-import { useOptionalWebSyncContext } from "../sync/index.ts";
+import { useWebSyncActions } from "../sync/index.ts";
 import { buildAttachmentDownloadUrl } from "./inspector/helpers.ts";
 
 export interface DocumentAttachmentsPillProps {
@@ -56,7 +56,7 @@ function HeroAttachmentItemRow({
   readonly onDownload?: ((e: React.MouseEvent<HTMLAnchorElement>, att: AttachmentRecord) => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const webSync = useOptionalWebSyncContext();
+  const webSync = useWebSyncActions();
   const resolved = useResolvedAttachmentUrl(trayOpen ? webSync?.attachmentResolver : null, att.id);
   const href = resolved.status === "ready" ? resolved.url : buildAttachmentDownloadUrl(attachmentBaseUrl, att.id);
 

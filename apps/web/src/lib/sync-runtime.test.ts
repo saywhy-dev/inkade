@@ -1,5 +1,7 @@
 import "../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   asAttachmentId,
   asDocumentId,
@@ -49,6 +51,7 @@ import {
   type ServiceWorkerContainerLike,
   type ServiceWorkerRegistrationLike,
 } from "./pwa-update.ts";
+import { collectPrewarmManifestUrls } from "./pwa-prewarm-manifest.ts";
 import { createWebSyncRuntime, detectSafariItpRisk } from "./sync-runtime.ts";
 
 function toUtf8Text(bytes: Uint8Array | undefined): string {
@@ -1096,5 +1099,106 @@ describe("Wave 3B Web Runtime Infrastructure", () => {
       if (prevSelfDesc) Object.defineProperty(globalThis, "self", prevSelfDesc);
       else Reflect.deleteProperty(globalThis, "self");
     }
+  });
+
+  test("prewarm manifest rules exclude heavy on-demand/settings chunks, retain markdown/structured, and built manifest satisfies invariants", async () => {
+    const manifestUrls = collectPrewarmManifestUrls({
+      "assets/AppShell-1111aaaa.js": {
+        type: "chunk",
+        imports: [
+          "assets/vendor-react-2222bbbb.js",
+          "assets/vendor-markdown-3333cccc.js",
+          "assets/vendor-structured-4444dddd.js",
+          "assets/vendor-mermaid-5555eeee.js",
+          "assets/vendor-katex-6666ffff.js",
+          "assets/vendor-calendar-7777gggg.js",
+          "assets/vendor-temporal-8888hhhh.js",
+          "assets/SettingsPage-9999iiii.js",
+          "assets/OfflineSyncSettings-0000jjjj.js",
+        ],
+        viteMetadata: {
+          importedCss: new Set([
+            "assets/AppShell-1111aaaa.css",
+            "assets/vendor-katex-6666ffff.css",
+            "assets/index-aaaabbbb.css",
+          ]),
+        },
+      },
+      "assets/vendor-markdown-3333cccc.js": { type: "chunk", imports: [] },
+      "assets/vendor-structured-4444dddd.js": { type: "chunk", imports: [] },
+      "assets/vendor-tiptap-1234abcd.js": { type: "chunk", imports: [] },
+      "assets/vendor-mermaid-5555eeee.js": { type: "chunk", imports: [] },
+      "assets/vendor-katex-6666ffff.js": { type: "chunk", imports: [] },
+      "assets/vendor-calendar-7777gggg.js": { type: "chunk", imports: [] },
+      "assets/vendor-temporal-8888hhhh.js": { type: "chunk", imports: [] },
+      "assets/SettingsPage-9999iiii.js": { type: "chunk", imports: [] },
+      "assets/OfflineSyncSettings-0000jjjj.js": { type: "chunk", imports: [] },
+      "assets/SyncAndMirrorSettings-1111kkkk.js": { type: "chunk", imports: [] },
+      "assets/vendor-react-2222bbbb.js": { type: "chunk", imports: [] },
+    });
+
+    expect(manifestUrls).toContain("./assets/vendor-markdown-3333cccc.js");
+    expect(manifestUrls).toContain("./assets/vendor-structured-4444dddd.js");
+    expect(manifestUrls).toContain("./assets/vendor-tiptap-1234abcd.js");
+    for (const forbidden of [
+      "vendor-mermaid",
+      "vendor-katex",
+      "vendor-calendar",
+      "vendor-temporal",
+      "SettingsPage",
+      "OfflineSyncSettings",
+      "SyncAndMirrorSettings",
+      "vendor-react",
+      "assets/index-",
+    ]) {
+      expect(manifestUrls.some((url) => url.includes(forbidden))).toBe(false);
+    }
+
+    const builtManifestPath = resolve(import.meta.dir, "../../dist/prewarm-manifest.json");
+    if (existsSync(builtManifestPath)) {
+      const parsed = (await Bun.file(builtManifestPath).json()) as {
+        readonly urls?: readonly string[];
+      };
+      const builtUrls = parsed.urls ?? [];
+      expect(builtUrls.some((url) => url.includes("assets/vendor-markdown-"))).toBe(true);
+      expect(builtUrls.some((url) => url.includes("assets/vendor-structured-"))).toBe(true);
+      for (const forbidden of [
+        "vendor-mermaid",
+        "vendor-katex",
+        "vendor-calendar",
+        "vendor-temporal",
+        "Settings",
+      ]) {
+        expect(builtUrls.some((url) => url.includes(forbidden))).toBe(false);
+      }
+    }
+  });
+
+  test("discoverEditorPrewarmUrls degrades silently on 404 and malformed prewarm-manifest.json", async () => {
+    const prevFetch = globalThis.fetch;
+    cleanups.push(() => {
+      globalThis.fetch = prevFetch;
+    });
+
+    const harness = installWebDomHarness({ url: "https://host.example/daily" });
+    cleanups.push(() => harness.cleanup());
+
+    globalThis.fetch = Object.assign(
+      () => Promise.resolve(new Response("Not Found", { status: 404 })),
+      { preconnect: prevFetch.preconnect },
+    );
+    expect(await discoverEditorPrewarmUrls()).toEqual([]);
+
+    globalThis.fetch = Object.assign(
+      () =>
+        Promise.resolve(
+          new Response("{not-valid-json", {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        ),
+      { preconnect: prevFetch.preconnect },
+    );
+    expect(await discoverEditorPrewarmUrls()).toEqual([]);
   });
 });

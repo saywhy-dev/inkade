@@ -1,6 +1,6 @@
 import { useInkadeClient, useInkadeSpaces } from "@inkade/sdk/react";
 import { useCallback, useState } from "react";
-import { useOptionalWebSyncContext } from "../sync/index.ts";
+import { useWebSyncActions } from "../sync/index.ts";
 import {
   executeWebMarkdownExport,
   type WebMirrorExportBaselineScope,
@@ -19,7 +19,7 @@ export interface WebMirrorExportController {
 export function useWebMirrorExport(): WebMirrorExportController {
   const client = useInkadeClient();
   const spacesQuery = useInkadeSpaces();
-  const webSync = useOptionalWebSyncContext();
+  const webSync = useWebSyncActions();
   const [exporting, setExporting] = useState(false);
   const [lastExport, setLastExport] = useState<MarkdownMirrorExportStatus | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);

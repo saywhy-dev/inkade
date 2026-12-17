@@ -7,14 +7,20 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
+import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from "node:zlib";
+import { Hono } from "hono";
 import { createSqliteDatabase, DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeApp } from "./app.ts";
+import { createServerLogger } from "./logger.ts";
+import { registerStaticSpaRoutes } from "./routes/static-spa.ts";
+import type { InkadeAppEnv } from "./types.ts";
 import {
   acquireSidecarLock,
   bindSidecarServer,
@@ -678,6 +684,185 @@ describe("Sidecar Runtime, Lock, Cloud Guard & Security Hardening", () => {
         }
       } finally {
         app.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("static-spa negotiates precompressed br/gz siblings with encoding-distinct ETags, bounded mtimeMs LRU cache, mutable prewarm-manifest.json, and post-rewrite HTML ETags", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-spa-cache-"));
+    try {
+      const distDir = join(dir, "dist");
+      const assetsDir = join(distDir, "assets");
+      mkdirSync(assetsDir, { recursive: true });
+
+      writeFileSync(
+        join(distDir, "index.html"),
+        '<!doctype html><html><head><title>Inkade</title></head><body><div id="root"></div></body></html>',
+      );
+      writeFileSync(join(distDir, "prewarm-manifest.json"), JSON.stringify({ urls: ["./assets/chunk-main.js"] }));
+
+      const jsSource = `export const v = ${JSON.stringify("chunk-payload-".repeat(80))};\n`;
+      const jsBytes = Buffer.from(jsSource, "utf8");
+      const jsBr = brotliCompressSync(jsBytes);
+      const jsGz = gzipSync(jsBytes);
+      writeFileSync(join(assetsDir, "chunk-main.js"), jsBytes);
+      writeFileSync(join(assetsDir, "chunk-main.js.br"), jsBr);
+      writeFileSync(join(assetsDir, "chunk-main.js.gz"), jsGz);
+
+      const wasmBytes = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+      writeFileSync(join(assetsDir, "raw-only.wasm"), wasmBytes);
+
+      let seoTitle = "Initial SEO Doc";
+      const seoDescription = "First summary";
+      const app = new Hono<InkadeAppEnv>();
+      registerStaticSpaRoutes(app, {
+        webDistDir: distDir,
+        configuredBasePath: "/",
+        trustProxy: true,
+        logger: createServerLogger({ level: "silent" }),
+        publicSeoServices: {
+          share: {
+            getPublicShare: () =>
+              Promise.resolve({
+                document: {
+                  title: seoTitle,
+                  excerpt: seoDescription,
+                  contentMarkdown: seoDescription,
+                },
+              }),
+          } as never,
+          publicSite: {} as never,
+        },
+      });
+
+      // 1. Precompressed negotiation (br > gzip > identity) and encoding-distinct ETags
+      const brRes = await app.request("http://127.0.0.1/assets/chunk-main.js", {
+        headers: { "accept-encoding": "gzip, deflate, br" },
+      });
+      expect(brRes.status).toBe(200);
+      expect(brRes.headers.get("content-encoding")).toBe("br");
+      expect(brRes.headers.get("vary")).toContain("Accept-Encoding");
+      expect(brRes.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+      const brEtag = brRes.headers.get("etag")!;
+      expect(brEtag).toContain("-br");
+      expect(brotliDecompressSync(new Uint8Array(await brRes.arrayBuffer())).toString("utf8")).toBe(jsSource);
+
+      const gzRes = await app.request("http://127.0.0.1/assets/chunk-main.js", {
+        headers: { "accept-encoding": "gzip, br;q=0" },
+      });
+      expect(gzRes.status).toBe(200);
+      expect(gzRes.headers.get("content-encoding")).toBe("gzip");
+      const gzEtag = gzRes.headers.get("etag")!;
+      expect(gzEtag).toContain("-gz");
+      expect(gunzipSync(new Uint8Array(await gzRes.arrayBuffer())).toString("utf8")).toBe(jsSource);
+
+      const rawRes = await app.request("http://127.0.0.1/assets/chunk-main.js");
+      expect(rawRes.status).toBe(200);
+      expect(rawRes.headers.get("content-encoding")).toBeNull();
+      const rawEtag = rawRes.headers.get("etag")!;
+      expect(rawEtag).toContain("-id");
+      expect(await rawRes.text()).toBe(jsSource);
+
+      expect(new Set([brEtag, gzEtag, rawEtag]).size).toBe(3);
+
+      // 304 for matching variant ETag, 200 if variant mismatches or ETag stale
+      const br304 = await app.request("http://127.0.0.1/assets/chunk-main.js", {
+        headers: { "accept-encoding": "br", "if-none-match": brEtag },
+      });
+      expect(br304.status).toBe(304);
+
+      const crossVariant200 = await app.request("http://127.0.0.1/assets/chunk-main.js", {
+        headers: { "accept-encoding": "gzip", "if-none-match": brEtag },
+      });
+      expect(crossVariant200.status).toBe(200);
+
+      const mismatched200 = await app.request("http://127.0.0.1/assets/chunk-main.js", {
+        headers: { "accept-encoding": "br", "if-none-match": '"stale-etag"' },
+      });
+      expect(mismatched200.status).toBe(200);
+
+      // Missing precompressed siblings safely fall back to raw bytes
+      const rawWasm = await app.request("http://127.0.0.1/assets/raw-only.wasm", {
+        headers: { "accept-encoding": "br, gzip" },
+      });
+      expect(rawWasm.status).toBe(200);
+      expect(rawWasm.headers.get("content-encoding")).toBeNull();
+      expect(rawWasm.headers.get("content-type")).toBe("application/wasm");
+      expect(new Uint8Array(await rawWasm.arrayBuffer())).toEqual(wasmBytes);
+
+      // 2. Path traversal attempts and missing /assets/* paths must return 404
+      expect((await app.request("http://127.0.0.1/%2e%2e%2fpackage.json")).status).toBe(404);
+      expect((await app.request("http://127.0.0.1/assets/%2e%2e%2fsecret")).status).toBe(404);
+      expect((await app.request("http://127.0.0.1/%2e%2e%2fsecret")).status).toBe(404);
+      expect((await app.request("http://127.0.0.1/assets/missing-extensionless")).status).toBe(404);
+      expect((await app.request("http://127.0.0.1/assets/missing-chunk.js")).status).toBe(404);
+
+      // 3. prewarm-manifest.json uses mutable shell no-cache + 304 revalidation
+      const manifest200 = await app.request("http://127.0.0.1/prewarm-manifest.json");
+      expect(manifest200.status).toBe(200);
+      expect(manifest200.headers.get("cache-control")).toBe("no-cache");
+      const manifestEtag = manifest200.headers.get("etag")!;
+      const manifest304 = await app.request("http://127.0.0.1/prewarm-manifest.json", {
+        headers: { "if-none-match": manifestEtag },
+      });
+      expect(manifest304.status).toBe(304);
+
+      // 4. mtimeMs invalidation evicts updated asset on disk
+      const updatedSource = 'export const v = "updated-hot-chunk";\n';
+      writeFileSync(join(assetsDir, "hot.js"), 'export const v = "initial-hot-chunk";\n');
+      const hotInitial = await app.request("http://127.0.0.1/assets/hot.js");
+      const hotInitialEtag = hotInitial.headers.get("etag")!;
+      expect(await hotInitial.text()).toContain("initial-hot-chunk");
+
+      const nextTime = new Date(Date.now() + 5_000);
+      writeFileSync(join(assetsDir, "hot.js"), updatedSource);
+      utimesSync(join(assetsDir, "hot.js"), nextTime, nextTime);
+      const hotUpdated = await app.request("http://127.0.0.1/assets/hot.js", {
+        headers: { "if-none-match": hotInitialEtag },
+      });
+      expect(hotUpdated.status).toBe(200);
+      expect(await hotUpdated.text()).toBe(updatedSource);
+
+      // 5. Post-rewrite HTML ETag invalidates cleanly when SEO metadata or X-Forwarded-Prefix changes
+      const shareInitial = await app.request("http://127.0.0.1/alpha/share/tok_post_etag", {
+        headers: { "x-forwarded-prefix": "/alpha" },
+      });
+      expect(shareInitial.status).toBe(200);
+      expect(shareInitial.headers.get("cache-control")).toBe("no-cache");
+      const shareEtagAlpha = shareInitial.headers.get("etag")!;
+      expect(await shareInitial.text()).toContain("Initial SEO Doc");
+
+      // Exact same prefix + SEO -> 304
+      const share304 = await app.request("http://127.0.0.1/alpha/share/tok_post_etag", {
+        headers: { "x-forwarded-prefix": "/alpha", "if-none-match": shareEtagAlpha },
+      });
+      expect(share304.status).toBe(304);
+
+      // Different X-Forwarded-Prefix with old ETag -> MUST return 200, never stale 304
+      const sharePrefixChanged = await app.request("http://127.0.0.1/beta/share/tok_post_etag", {
+        headers: { "x-forwarded-prefix": "/beta", "if-none-match": shareEtagAlpha },
+      });
+      expect(sharePrefixChanged.status).toBe(200);
+      const betaHtml = await sharePrefixChanged.text();
+      expect(betaHtml).toContain('<meta name="inkade-base-path" content="/beta" />');
+      expect(sharePrefixChanged.headers.get("etag")).not.toBe(shareEtagAlpha);
+
+      // Updated SEO metadata with old ETag -> MUST return 200, never stale 304
+      seoTitle = "Updated SEO Title v2";
+      const shareSeoChanged = await app.request("http://127.0.0.1/alpha/share/tok_post_etag", {
+        headers: { "x-forwarded-prefix": "/alpha", "if-none-match": shareEtagAlpha },
+      });
+      expect(shareSeoChanged.status).toBe(200);
+      expect(await shareSeoChanged.text()).toContain("Updated SEO Title v2");
+      expect(shareSeoChanged.headers.get("etag")).not.toBe(shareEtagAlpha);
+
+      // 6. Bounded LRU (> 64 entries) stays healthy without throwing
+      for (let idx = 0; idx < 70; idx += 1) {
+        writeFileSync(join(assetsDir, `lru-${idx}.js`), `export const idx = ${idx};`);
+        const res = await app.request(`http://127.0.0.1/assets/lru-${idx}.js`);
+        expect(res.status).toBe(200);
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });

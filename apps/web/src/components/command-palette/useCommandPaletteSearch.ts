@@ -13,12 +13,13 @@ import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   useInkadeClient,
   useInkadeUnifiedSearch,
+  useSyncEngineSelector,
   type LocalUnifiedSearchFn,
 } from "@inkade/sdk/react";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
-import { useOptionalWebSyncContext } from "../../features/sync/index.ts";
+import { useWebSyncActions } from "../../features/sync/index.ts";
 import { runCommandPaletteSearch, type CommandPaletteSearchOutcome } from "./command-filters.ts";
 import type { CommandPaletteSearchHit, CommandSearchMode } from "./command-palette-types.tsx";
 
@@ -47,8 +48,10 @@ interface HybridCommandPaletteResult extends CommandPaletteSearchOutcome {
   readonly requestTag: string | undefined;
 }
 
-type WebSyncRuntime = NonNullable<ReturnType<typeof useOptionalWebSyncContext>>["runtime"];
+type WebSyncRuntime = NonNullable<ReturnType<typeof useWebSyncActions>>["runtime"];
 type UnifiedKeywordResult = ReturnType<typeof useInkadeUnifiedSearch>;
+const selectSyncIsOffline = (state: { readonly online: boolean } | null): boolean =>
+  state?.online === false;
 
 async function executeLocalPaletteSearch(
   q: string,
@@ -128,7 +131,8 @@ export function useCommandPaletteSearch({
 }: UseCommandPaletteSearchParams) {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
-  const webSync = useOptionalWebSyncContext();
+  const webSync = useWebSyncActions();
+  const isOffline = useSyncEngineSelector(selectSyncIsOffline);
   const [semanticFallbackError, setSemanticFallbackError] = useState<string | null>(null);
   const notifiedSemanticFailureRef = useRef(false);
 
@@ -141,7 +145,7 @@ export function useCommandPaletteSearch({
 
   const active = open && !isCommandMode && query.length > 0;
   const activeSearchIdentity = `${query}\u0000${spaceId ?? ""}\u0000${kind ?? ""}\u0000${tag ?? ""}`;
-  const isLocalStorageDegraded = Boolean(webSync?.snapshot.degradedState.degraded);
+  const isLocalStorageDegraded = Boolean(webSync?.isLocalStorageDegraded);
   const localSearchIndex = !isLocalStorageDegraded ? (webSync?.runtime.searchIndex ?? null) : null;
   const replicaStore = !isLocalStorageDegraded ? (webSync?.runtime.replicaStore ?? null) : null;
 
@@ -164,7 +168,7 @@ export function useCommandPaletteSearch({
       const outcome = await runCommandPaletteSearch({
         client, searchMode: "hybrid", q: query, spaceId, kind, tag,
         signal,
-        isOffline: webSync?.snapshot.syncState.online === false,
+        isOffline,
         localSearchIndex, replicaStore,
       });
       return {

@@ -3,7 +3,6 @@ import type {
   LocalOutboxStore,
   LocalReplicaStore,
   SyncEngine,
-  SyncEngineState,
 } from "@inkade/sync-engine";
 import { useEffect, useRef } from "react";
 import type { InkadeClient } from "../../client.ts";
@@ -14,7 +13,6 @@ export interface SyncReplicaQueryContext {
   readonly engine: SyncEngine | null;
   readonly replicaStore: LocalReplicaStore | null;
   readonly outboxStore: LocalOutboxStore | null;
-  readonly syncState: SyncEngineState | null;
 }
 
 /**

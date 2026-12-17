@@ -34,7 +34,7 @@ import {
 import { usePersistedPaneWidth } from "../features/shell/use-persisted-pane-width.ts";
 import { PANE_WIDTH_BOUNDS } from "../features/shell/workspace-commands.ts";
 import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
-import { useOptionalWebSyncContext, WorkspaceSyncOverlays } from "../features/sync/index.ts";
+import { useWebSyncActions, WorkspaceSyncOverlays } from "../features/sync/index.ts";
 import { useWorkspaceSyncBannerActions } from "../features/sync/WorkspaceSyncOverlays.tsx";
 import { useEmbedConfig } from "../lib/embed-config.ts";
 import { sessionConnectivityStore } from "../lib/session-connectivity-store.ts";
@@ -285,7 +285,7 @@ function AppShellInner(): React.ReactElement {
   const { effectiveTheme, toggleLightDark } = useThemePreference();
   const { shellStyle } = useShellStyle();
   const embedConfig = useEmbedConfig();
-  const webSync = useOptionalWebSyncContext();
+  const webSync = useWebSyncActions();
   const enableWorkspaceTabs = useUserPreferences().preferences.layout.enableWorkspaceTabs;
   // Owned by the app shell, never by the settings route: closing settings must not stop it.
   useAppMirrorSchedulerRuntime();

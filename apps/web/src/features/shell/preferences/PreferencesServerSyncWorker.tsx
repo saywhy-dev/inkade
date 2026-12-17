@@ -2,8 +2,8 @@ import { type UserPreferencesPatch } from "@inkade/core";
 import {
   useInkadeWhoami,
   useOptionalInkadeSdkContext,
-  useOptionalSyncEngine,
   usePreferencesBidirectionalSync,
+  useSyncEngineSelector,
   type PreferencesLocalSnapshot,
   type PreferencesStorageAdapter,
 } from "@inkade/sdk/react";
@@ -16,12 +16,14 @@ interface PreferencesServerSyncWorkerProps {
   readonly useStore: PreferencesStoreHook;
 }
 
+const selectSyncOnline = (state: { readonly online: boolean } | null): boolean =>
+  state?.online ?? true;
+
 export default function PreferencesServerSyncWorker({
   useStore,
 }: PreferencesServerSyncWorkerProps): null {
   const sdkCtx = useOptionalInkadeSdkContext();
   const whoami = useInkadeWhoami({ enabled: false }).data;
-  const syncCtx = useOptionalSyncEngine();
   const pendingServerPatch = useStore((s) => s.pendingServerPatch);
   const setSyncing = useStore((s) => s.setSyncing);
   const lastForwardedPatchRef = useRef<UserPreferencesPatch | null>(null);
@@ -52,7 +54,8 @@ export default function PreferencesServerSyncWorker({
   const [browserOnline, setBrowserOnline] = useState(
     () => typeof navigator === "undefined" || navigator.onLine !== false,
   );
-  const isOnline = browserOnline && (syncCtx?.syncState?.online ?? true);
+  const syncOnline = useSyncEngineSelector(selectSyncOnline);
+  const isOnline = browserOnline && syncOnline;
 
   const adapter = useMemo<PreferencesStorageAdapter>(
     () => ({

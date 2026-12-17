@@ -1,4 +1,9 @@
+import { existsSync } from "node:fs";
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import { extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { brotliCompress, constants as zlibConstants, gzip } from "node:zlib";
 import { Scanner } from "@tailwindcss/oxide";
 import react from "@vitejs/plugin-react";
 import { compile } from "tailwindcss";
@@ -6,6 +11,7 @@ import type { PluginOption } from "vite";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { createInkadeTailwindVitePlugin } from "../../scripts/tailwind-v4-compiler.ts";
+import { collectPrewarmManifestUrls } from "./src/lib/pwa-prewarm-manifest.ts";
 
 function devCspRelaxPlugin(): PluginOption {
   return {
@@ -21,56 +27,12 @@ function devCspRelaxPlugin(): PluginOption {
   };
 }
 
-const CORE_PREWARM_CHUNK_RE =
-  /(?:^|\/)assets\/(?:vendor-(?:tiptap|markdown|structured|temporal)-|(?:AuthenticatedWorkspaceRoot|DailyOutlineView|DocumentListView|TasksView|InboxView|TrashPage|DocumentWorkspaceHost|DocumentDetailView|DocumentDetailStage|GlobalCommandPalette|SettingsPage|OfflineSyncSettings|SyncAndMirrorSettings|AppShell)[^/]*-)[^/]+\.(?:js|css)$/;
-const HEAVY_ON_DEMAND_PREWARM_EXCLUDE_RE =
-  /(?:^|\/)assets\/(?:vendor-(?:pdf|graph|tokenizer|shiki-)|icon-pack-|pdf\.worker|locale-en-us-)/;
-// Already precached during SW install by Workbox `injectManifest.globPatterns`; omitting them from
-// `prewarm-manifest.json` avoids downloading ~3 MB of shell assets a second time into `inkade-lazy-assets`.
-const ALREADY_PRECACHED_SHELL_RE =
-  /(?:^|\/)assets\/(?:index|vendor-(?:react|tanstack|base-ui|icons|i18n|forms)|preload-helper|sync-sqlite\.worker|wa-sqlite|OPFSCoopSyncVFS|FacadeVFS)-[^/]+\.(?:js|css|wasm)$/;
-
 function prewarmManifestPlugin(): PluginOption {
   return {
     name: "inkade-prewarm-manifest",
     apply: "build",
     generateBundle(_outputOptions, bundle) {
-      const urls = new Set<string>();
-      const visited = new Set<string>();
-      const addChunkClosure = (fileName: string): void => {
-        if (visited.has(fileName) || HEAVY_ON_DEMAND_PREWARM_EXCLUDE_RE.test(fileName)) {
-          return;
-        }
-        visited.add(fileName);
-        const asset = bundle[fileName];
-        if (!asset || asset.type !== "chunk") return;
-        if (!ALREADY_PRECACHED_SHELL_RE.test(fileName)) {
-          urls.add(`./${fileName.replace(/^\.?\//, "")}`);
-        }
-        for (const dep of asset.imports) {
-          addChunkClosure(dep);
-        }
-        const meta = (asset as { readonly viteMetadata?: { readonly importedCss?: ReadonlySet<string> } })
-          .viteMetadata;
-        if (meta?.importedCss) {
-          for (const cssFile of meta.importedCss) {
-            if (
-              !HEAVY_ON_DEMAND_PREWARM_EXCLUDE_RE.test(cssFile) &&
-              !ALREADY_PRECACHED_SHELL_RE.test(cssFile)
-            ) {
-              urls.add(`./${cssFile.replace(/^\.?\//, "")}`);
-            }
-          }
-        }
-      };
-
-      for (const [fileName, asset] of Object.entries(bundle)) {
-        if (asset.type === "chunk" && CORE_PREWARM_CHUNK_RE.test(fileName)) {
-          addChunkClosure(fileName);
-        }
-      }
-
-      const sortedUrls = [...urls].sort();
+      const sortedUrls = collectPrewarmManifestUrls(bundle);
       this.emitFile({
         type: "asset",
         fileName: "prewarm-manifest.json",
@@ -114,6 +76,59 @@ function devMissingAssets404Plugin(): PluginOption {
           next();
         });
       };
+    },
+  };
+}
+
+const brotliCompressAsync = promisify(brotliCompress);
+const gzipAsync = promisify(gzip);
+const PRECOMPRESS_ASSET_EXTS = new Set([".js", ".css", ".wasm", ".svg"]);
+
+function postBuildPrecompressPlugin(): PluginOption {
+  let outDir = "dist";
+  return {
+    name: "inkade-post-pwa-precompress",
+    apply: "build",
+    enforce: "post",
+    configResolved(config) {
+      outDir = config.build.outDir;
+    },
+    closeBundle: {
+      sequential: true,
+      order: "post",
+      async handler() {
+        const assetsDir = resolve(outDir, "assets");
+        if (!existsSync(assetsDir)) return;
+        const entries = await readdir(assetsDir, { withFileTypes: true });
+        const targets = entries
+          .filter(
+            (entry) =>
+              entry.isFile() && PRECOMPRESS_ASSET_EXTS.has(extname(entry.name).toLowerCase()),
+          )
+          .map((entry) => join(assetsDir, entry.name));
+
+        const concurrency = 4;
+        for (let i = 0; i < targets.length; i += concurrency) {
+          const batch = targets.slice(i, i + concurrency);
+          await Promise.all(
+            batch.map(async (filePath) => {
+              const raw = await readFile(filePath);
+              const [br, gz] = await Promise.all([
+                brotliCompressAsync(raw, {
+                  params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 9 },
+                }),
+                gzipAsync(raw, { level: 9 }),
+              ]);
+              if (br.byteLength < raw.byteLength) {
+                await writeFile(`${filePath}.br`, br);
+              }
+              if (gz.byteLength < raw.byteLength) {
+                await writeFile(`${filePath}.gz`, gz);
+              }
+            }),
+          );
+        }
+      },
     },
   };
 }
@@ -226,6 +241,7 @@ const plugins: PluginOption[] = [
       ],
     },
   }),
+  postBuildPrecompressPlugin(),
 ];
 
 const VENDOR_CHUNK_RULES: ReadonlyArray<readonly [string, readonly string[]]> = [

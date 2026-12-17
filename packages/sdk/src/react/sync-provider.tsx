@@ -24,10 +24,18 @@ import { hydrateQueryClientFromReplica } from "./replica/replica-hydrate.ts";
 import {
   createActiveEditorRebaseRegistry,
   didSyncProgressChange,
+  useEngineStateSelector,
   useEngineStateSubscription,
   type ActiveEditorRebaseHandler,
   type ActiveEditorRebaseRegistry,
 } from "./sync/sync-engine-store.ts";
+
+const RECHECK_PROTOCOL_COMPATIBILITY_NOOP = (): Promise<ProtocolMismatchReport | null> =>
+  Promise.resolve(null);
+const CONFIRM_DISCARD_PROTOCOL_MISMATCH_NOOP = (): Promise<ProtocolMismatchReport | null> =>
+  Promise.resolve(null);
+const EXPORT_NAMESPACE_ESCAPE_BUNDLES_NOOP = (): Promise<readonly OutboxEscapeBundle[]> =>
+  Promise.resolve([]);
 
 export interface SyncProtocolMismatchController {
   readonly protocolMismatchBlocked: boolean;
@@ -41,12 +49,17 @@ export interface SyncProtocolMismatchController {
   readonly exportAllNamespaceEscapeBundles: () => Promise<readonly OutboxEscapeBundle[]>;
 }
 
-export interface SyncEngineContextValue extends SyncProtocolMismatchController {
+export interface SyncEngineContextValue {
   readonly engine: SyncEngine | null;
   readonly replicaStore: LocalReplicaStore | null;
   readonly outboxStore: LocalOutboxStore | null;
   readonly rebaseRegistry: ActiveEditorRebaseRegistry;
-  readonly syncState: SyncEngineState | null;
+  readonly recheckProtocolCompatibility: () => Promise<ProtocolMismatchReport | null>;
+  readonly confirmDiscardProtocolMismatchAndResetReplica: (input: {
+    readonly confirmDiscard: true;
+    readonly includeInactiveNamespaces?: boolean | undefined;
+  }) => Promise<ProtocolMismatchReport | null>;
+  readonly exportAllNamespaceEscapeBundles: () => Promise<readonly OutboxEscapeBundle[]>;
 }
 
 export const SyncEngineContext = createContext<SyncEngineContextValue | null>(null);
@@ -201,15 +214,8 @@ export function SyncEngineProvider({
     createActiveEditorRebaseRegistry(),
   );
   const resolvedRegistry = rebaseRegistry ?? fallbackRegistry;
-  const syncState = useEngineStateSubscription(engine);
 
   useReplicaHydrationSubscription(engine, replicaStore, resolvedQueryClient);
-
-  const protocolMismatchBlocked = Boolean(
-    syncState?.protocolMismatchBlocked || syncState?.protocolMismatch?.blocked,
-  );
-  const blockedReason = syncState?.blockedReason ?? syncState?.protocolMismatch?.primaryReason ?? null;
-  const protocolMismatch = syncState?.protocolMismatch ?? null;
 
   const recheckProtocolCompatibility = useCallback((): Promise<ProtocolMismatchReport | null> => {
     return engine ? engine.recheckProtocolCompatibility() : Promise.resolve(null);
@@ -235,26 +241,18 @@ export function SyncEngineProvider({
       replicaStore,
       outboxStore,
       rebaseRegistry: resolvedRegistry,
-      syncState,
-      protocolMismatchBlocked,
-      blockedReason,
-      protocolMismatch,
       recheckProtocolCompatibility,
       confirmDiscardProtocolMismatchAndResetReplica,
       exportAllNamespaceEscapeBundles,
     }),
     [
-      blockedReason,
       confirmDiscardProtocolMismatchAndResetReplica,
       engine,
       exportAllNamespaceEscapeBundles,
       outboxStore,
-      protocolMismatch,
-      protocolMismatchBlocked,
       recheckProtocolCompatibility,
       replicaStore,
       resolvedRegistry,
-      syncState,
     ],
   );
 
@@ -281,48 +279,48 @@ export function useSyncEngineState(): SyncEngineState | null {
   return useEngineStateSubscription(ctx?.engine ?? null);
 }
 
+/** Subscribes reactively via `useSyncExternalStore` to a selected slice of `SyncEngineState`. */
+export function useSyncEngineSelector<T>(selector: (state: SyncEngineState | null) => T): T {
+  const ctx = useContext(SyncEngineContext);
+  return useEngineStateSelector(ctx?.engine ?? null, selector);
+}
+
 /** Exposes D5 fail-closed protocol mismatch status and recovery actions from `<SyncEngineProvider>`. */
 export function useSyncProtocolMismatch(): SyncProtocolMismatchController {
   const ctx = useContext(SyncEngineContext);
   const syncState = useEngineStateSubscription(ctx?.engine ?? null);
-  const engine = ctx?.engine ?? null;
 
-  const recheckProtocolCompatibility = useCallback((): Promise<ProtocolMismatchReport | null> => {
-    if (ctx?.recheckProtocolCompatibility) return ctx.recheckProtocolCompatibility();
-    return engine ? engine.recheckProtocolCompatibility() : Promise.resolve(null);
-  }, [ctx, engine]);
-
-  const confirmDiscardProtocolMismatchAndResetReplica = useCallback(
-    (input: {
-      readonly confirmDiscard: true;
-      readonly includeInactiveNamespaces?: boolean | undefined;
-    }): Promise<ProtocolMismatchReport | null> => {
-      if (ctx?.confirmDiscardProtocolMismatchAndResetReplica) {
-        return ctx.confirmDiscardProtocolMismatchAndResetReplica(input);
-      }
-      return engine ? engine.confirmDiscardProtocolMismatchAndResetReplica(input) : Promise.resolve(null);
-    },
-    [ctx, engine],
+  const protocolMismatchBlocked = Boolean(
+    syncState?.protocolMismatchBlocked || syncState?.protocolMismatch?.blocked,
   );
+  const blockedReason = syncState?.blockedReason ?? syncState?.protocolMismatch?.primaryReason ?? null;
+  const protocolMismatch = syncState?.protocolMismatch ?? null;
 
-  const exportAllNamespaceEscapeBundles = useCallback((): Promise<readonly OutboxEscapeBundle[]> => {
-    if (ctx?.exportAllNamespaceEscapeBundles) return ctx.exportAllNamespaceEscapeBundles();
-    return engine ? engine.exportAllNamespaceEscapeBundles() : Promise.resolve([]);
-  }, [ctx, engine]);
+  const recheckProtocolCompatibility =
+    ctx?.recheckProtocolCompatibility ?? RECHECK_PROTOCOL_COMPATIBILITY_NOOP;
+  const confirmDiscardProtocolMismatchAndResetReplica =
+    ctx?.confirmDiscardProtocolMismatchAndResetReplica ?? CONFIRM_DISCARD_PROTOCOL_MISMATCH_NOOP;
+  const exportAllNamespaceEscapeBundles =
+    ctx?.exportAllNamespaceEscapeBundles ?? EXPORT_NAMESPACE_ESCAPE_BUNDLES_NOOP;
 
-  return {
-    protocolMismatchBlocked: Boolean(
-      syncState?.protocolMismatchBlocked ||
-        syncState?.protocolMismatch?.blocked ||
-        ctx?.protocolMismatchBlocked,
-    ),
-    blockedReason:
-      syncState?.blockedReason ?? syncState?.protocolMismatch?.primaryReason ?? ctx?.blockedReason ?? null,
-    protocolMismatch: syncState?.protocolMismatch ?? ctx?.protocolMismatch ?? null,
-    recheckProtocolCompatibility,
-    confirmDiscardProtocolMismatchAndResetReplica,
-    exportAllNamespaceEscapeBundles,
-  };
+  return useMemo<SyncProtocolMismatchController>(
+    () => ({
+      protocolMismatchBlocked,
+      blockedReason,
+      protocolMismatch,
+      recheckProtocolCompatibility,
+      confirmDiscardProtocolMismatchAndResetReplica,
+      exportAllNamespaceEscapeBundles,
+    }),
+    [
+      blockedReason,
+      confirmDiscardProtocolMismatchAndResetReplica,
+      exportAllNamespaceEscapeBundles,
+      protocolMismatch,
+      protocolMismatchBlocked,
+      recheckProtocolCompatibility,
+    ],
+  );
 }
 
 /** Registers an active document editor's non-destructive rebase handler in `SyncEngineProvider`. */

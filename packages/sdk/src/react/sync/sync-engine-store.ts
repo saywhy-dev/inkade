@@ -204,6 +204,30 @@ export function useEngineStateSubscription(engine: SyncEngine | null): SyncEngin
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
+/**
+ * Subscribes to a selected slice of `SyncEngineState`, re-rendering only when
+ * `Object.is` changes for the selected value.
+ */
+export function useEngineStateSelector<T>(
+  engine: SyncEngine | null,
+  selector: (state: SyncEngineState | null) => T,
+): T {
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (!engine) return NOOP_SUBSCRIBE(onStoreChange);
+      return getEngineSnapshotAdapter(engine).subscribe(onStoreChange);
+    },
+    [engine],
+  );
+
+  const getSnapshot = useCallback((): T => {
+    if (!engine) return selector(null);
+    return selector(getEngineSnapshotAdapter(engine).getSnapshot());
+  }, [engine, selector]);
+
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
 export function didSyncProgressChange(
   prev: SyncEngineState | null,
   next: SyncEngineState,

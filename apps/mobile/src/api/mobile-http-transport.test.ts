@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import {
+  asApiTokenId,
   asAttachmentId,
   asDocumentId,
   asWorkspaceId,
@@ -15,7 +16,17 @@ import {
 } from "@inkade/sdk";
 import { createSdkSyncTransport } from "@inkade/sync-engine";
 import { decodeBase64ToUint8Array } from "../../modules/inkade-offline-shell/index.ts";
+import { MOBILE_KV_KEYS } from "../storage/keys.ts";
 import { useAppStore } from "../store/app-store.ts";
+import { createOfflineFallbackWhoami } from "../store/whoami-cache.ts";
+import {
+  installExpoSecureStoreMock,
+  setMockSecureStoreValue,
+} from "../test-utils/rn-module-mocks.ts";
+import {
+  registerMobileLifecycleGenerationProvider,
+  resetSharedMobileHttpTransport,
+} from "./mobile-client-factory.ts";
 import {
   createMobileHttpTransport,
   type MobileBridgeAuthError,
@@ -683,5 +694,140 @@ describe("@inkade/mobile unified mobile-http-transport", () => {
     }
     expect(midErr).toBeInstanceOf(Error);
     expect(midTokenTransport.getFetchStatus()).toBe("idle");
+  });
+
+  test("caches Keychain Bearer token per lifecycleGeneration + connectionKey and invalidates on rotation, workspace switch, and 401 TOKEN_REVOKED", async () => {
+    installExpoSecureStoreMock();
+    resetSharedMobileHttpTransport();
+    const secureStore = await import("expo-secure-store");
+    const getItemSpy = spyOn(secureStore, "getItemAsync");
+
+    let generation = 1;
+    registerMobileLifecycleGenerationProvider(() => generation);
+
+    const prevFetch = globalThis.fetch;
+    const seenRequests: Array<{
+      readonly auth: string | null;
+      readonly ws: string | null;
+      readonly url: string;
+    }> = [];
+    let respond401Revoked = false;
+
+    globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const headers = new Headers(init?.headers);
+      seenRequests.push({
+        auth: headers.get("authorization"),
+        ws: headers.get("x-inkade-workspace"),
+        url,
+      });
+      if (respond401Revoked) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ error: { code: "TOKEN_REVOKED", message: "Revoked token" } }),
+            { status: 401, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    }) as unknown as typeof fetch;
+
+    try {
+      const baseUrl = "https://notes.example.com";
+      const wsA = asWorkspaceId("ws_alpha");
+      const wsB = asWorkspaceId("ws_beta");
+      useAppStore.getState().setActiveWorkspaceId(wsA);
+      useAppStore.getState().setConnectionReady({
+        baseUrl,
+        authMode: "token",
+        token: undefined,
+        whoami: {
+          ...createOfflineFallbackWhoami("token"),
+          workspaceId: wsA,
+          principalKind: "token",
+          tokenId: asApiTokenId("tok_cache_1"),
+          userId: null,
+        },
+      });
+      setMockSecureStoreValue(
+        MOBILE_KV_KEYS.credentials,
+        JSON.stringify({ baseUrl, authMode: "token", token: "tok_kc_v1" }),
+      );
+
+      // 1. Consecutive + concurrent steady-state requests read Keychain ONLY once
+      const transportA = getSharedMobileHttpTransport();
+      await Promise.all([
+        transportA.fetch("/api/v1/documents?a=1"),
+        transportA.fetch("/api/v1/documents?a=2"),
+        transportA.fetch("/api/v1/documents?a=3"),
+      ]);
+      await transportA.fetch("/api/v1/documents?a=4");
+      await transportA.fetch("/api/v1/documents?a=5");
+      expect(getItemSpy).toHaveBeenCalledTimes(1);
+      expect(seenRequests.every((r) => r.auth === "Bearer tok_kc_v1" && r.ws === "ws_alpha")).toBe(true);
+
+      // 2. Token rotation + reset invalidates cache and reads new token cleanly once
+      setMockSecureStoreValue(
+        MOBILE_KV_KEYS.credentials,
+        JSON.stringify({ baseUrl, authMode: "token", token: "tok_kc_v2_rotated" }),
+      );
+      resetSharedMobileHttpTransport();
+      const transportRotated = getSharedMobileHttpTransport();
+      await transportRotated.fetch("/api/v1/documents?b=1");
+      await transportRotated.fetch("/api/v1/documents?b=2");
+      expect(getItemSpy).toHaveBeenCalledTimes(2);
+      expect(seenRequests.at(-1)?.auth).toBe("Bearer tok_kc_v2_rotated");
+
+      // 3. Workspace switch breaks old connectionKey cache without cross-workspace leakage
+      useAppStore.getState().setActiveWorkspaceId(wsB);
+      const transportWsB = getSharedMobileHttpTransport();
+      await transportWsB.fetch("/api/v1/documents?c=1");
+      await transportWsB.fetch("/api/v1/documents?c=2");
+      expect(getItemSpy).toHaveBeenCalledTimes(3);
+      expect(seenRequests.at(-1)?.ws).toBe("ws_beta");
+
+      // 4. Lifecycle generation increment rejects old-generation transport credentials
+      generation = 2;
+      seenRequests.length = 0;
+      await transportWsB.fetch("/api/v1/documents?stale=1");
+      expect(seenRequests[0]?.auth).toBeNull();
+      expect(getItemSpy).toHaveBeenCalledTimes(3);
+
+      // Fresh generation 2 transport reads Keychain once for gen 2
+      const transportGen2 = getSharedMobileHttpTransport();
+      expect(transportGen2).not.toBe(transportWsB);
+      await transportGen2.fetch("/api/v1/documents?gen2=1");
+      await transportGen2.fetch("/api/v1/documents?gen2=2");
+      expect(getItemSpy).toHaveBeenCalledTimes(4);
+      expect(seenRequests.at(-1)?.auth).toBe("Bearer tok_kc_v2_rotated");
+
+      // 5. HTTP 401 TOKEN_REVOKED synchronously evicts cached token and refuses future use on revoked transport
+      respond401Revoked = true;
+      const errResp = await transportGen2.fetch("/api/v1/documents?revoked=1");
+      expect(errResp.status).toBe(401);
+
+      // Even if Keychain hasn't been wiped yet by external handler, the revoked transport refuses old token;
+      // and rebuilding transport after revocation must re-read Keychain rather than returning stale memory cache.
+      respond401Revoked = false;
+      seenRequests.length = 0;
+      setMockSecureStoreValue(MOBILE_KV_KEYS.credentials, "");
+      await transportGen2.fetch("/api/v1/documents?after_revoked_same_transport=1");
+      expect(seenRequests[0]?.auth).toBeNull();
+
+      const freshAfter401 = getSharedMobileHttpTransport();
+      await freshAfter401.fetch("/api/v1/documents?after_revoked_new_transport=1");
+      expect(getItemSpy).toHaveBeenCalledTimes(5);
+      expect(seenRequests[1]?.auth).toBeNull();
+    } finally {
+      registerMobileLifecycleGenerationProvider(() => 0);
+      getItemSpy.mockRestore();
+      Reflect.set(globalThis, "fetch", prevFetch);
+      resetSharedMobileHttpTransport();
+    }
   });
 });

@@ -6,7 +6,7 @@ import {
   type DocumentSyncStatusSnapshot,
 } from "@inkade/sdk/react";
 import { useEffect, useMemo, useRef } from "react";
-import { useOptionalWebSyncContext } from "../sync/index.ts";
+import { useWebSyncActions } from "../sync/index.ts";
 
 export interface DocumentSyncAndConflictActions {
   readonly documentSync: DocumentSyncStatusSnapshot;
@@ -37,7 +37,7 @@ export function useDocumentSyncAndConflictActions(options: {
   useEffect(() => {
     hasSyncConflictRef.current = documentSync.status === "conflict";
   }, [documentSync.status]);
-  const webSync = useOptionalWebSyncContext();
+  const webSync = useWebSyncActions();
   const openDocumentConflict = useMemo(
     () => (): void => {
       if (documentSync.conflictMutationId && webSync) {

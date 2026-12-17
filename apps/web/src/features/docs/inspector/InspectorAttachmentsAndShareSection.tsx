@@ -16,7 +16,7 @@ import {
 import { ChevronDownIcon, DownloadIcon, PaperclipIcon, ShareIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useResolvedAttachmentUrl } from "../../../lib/attachment-resolver.ts";
-import { useOptionalWebSyncContext } from "../../sync/index.ts";
+import { useWebSyncActions } from "../../sync/index.ts";
 import { ShareLinkRow } from "../share/ShareLinkRow.tsx";
 import {
   buildAttachmentDownloadUrl,
@@ -56,7 +56,7 @@ function InspectorAttachmentItem({
   readonly onDownloadAttachment: (event: React.MouseEvent<HTMLAnchorElement>, att: AttachmentRecord) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const webSync = useOptionalWebSyncContext();
+  const webSync = useWebSyncActions();
   const resolved = useResolvedAttachmentUrl(attachmentsOpen ? webSync?.attachmentResolver : null, att.id);
   const href = resolved.status === "ready" ? resolved.url : buildAttachmentDownloadUrl(attachmentBaseUrl, att.id);
 

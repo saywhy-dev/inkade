@@ -15,7 +15,7 @@ import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import type { WorkspaceRightRailKind } from "../../features/shell/route-meta.ts";
 import { PANE_WIDTH_BOUNDS } from "../../features/shell/workspace-commands.ts";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
-import { useOptionalWebSyncContext } from "../../features/sync/index.ts";
+import { useWebSyncActions } from "../../features/sync/index.ts";
 import { getInkadeClient } from "../../lib/api.ts";
 import { downloadBinaryFile } from "../../lib/download.ts";
 import { lazyNamed } from "../../router/lazy-named.ts";
@@ -106,7 +106,7 @@ export function RightRailManager({
   onResizeDelta, onResizeStart, onResizeEnd, onResetWidth, onCloseRightRail, onMobileOpenChange,
 }: RightRailManagerProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
-  const webSync = useOptionalWebSyncContext();
+  const webSync = useWebSyncActions();
   const setActiveRightRail = useWorkspaceShellStore((s) => s.setActiveRightRail);
 
   useEffect(() => {
