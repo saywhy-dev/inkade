@@ -30,6 +30,12 @@ Inkade 的服务端 SQLite/Bun 内核在 1,000 篇文档压测下热查询仅 `0
   - **Web 真 `intent` 路由预载（`4.2`，阻塞在 Phase 2 物理删除 `/threads` 与 `/connect` 之后）**：在 `apps/web/src/App.tsx` 注入 Router Context（`queryClient` + 运行时 `replicaStore` 访问器），将最新路由树迁移至 TanStack Router 原生 `.lazy()` + 本地副本预热 `loader`，真正激活 `defaultPreload: "intent"`。
   - **Mobile 0ms 原生首帧 + 同栈 WebView 复用 + 按压预热（`4.3`）**：在 `DocumentCanvasSurface.tsx` + `EditorCanvasWebView.tsx` 为阅读模式提供 **0ms 原生首帧正文**（`article`/`clip` 复用 `NativeRichTextFallbackBlock`，`outline` 使用 `ctrl.outlineNodes` 原生缩进预览，遇 `?nodeId=`/`?commentId=` 深链锚点或 `"edit"` 直达自动切轻量过渡卡避跳动）；将 `EditorCanvasPool` 收敛为**同详情栈内跳转（如双链 `docA -> docB`）受控复用**，并在 `packages/editor-host/src/{bridge-contract,mobile-editor-host-dispatch}.ts` 补齐跨文档清空 Undo 历史、`scrollTo(0, 0)`、同步 `mode` 与旧令牌鉴权的 `rotate_session_token`（切后台/切工作区/登出/401 立刻销毁）；为 `MobileRow` 及 `LibraryDocumentRow` / `SearchResultRow`（`InboxTriageRow` 待 Phase 2 收口）透传 `onPressIn` 预热，并接入 `InteractionManager.runAfterInteractions` 水合让帧。
 
+- **机械防腐蚀与同构守门（融入 W2–W4 与 `AGENTS.md`）**：
+  - `.dependency-cruiser.cjs` 禁止 `apps/{web,mobile}` 直接 import `ObjectReplicaController` 绕开 `SyncRuntimeCoordinator`；
+  - `packages/sdk` 建立 TypeScript 穷举注册表（`satisfies Record<SyncedEntityType, ...>`），将 Sync V3 核心实体白名单、Replica-First 策略与 Delta 脏集映射统一到单一事实源，漏配直接编译报错；
+  - `eslint.config.mjs`（`inkade-arch/*`）禁止 `apps/{web,mobile}` 手写 `search + getEntity` N+1 循环、禁止 `apps/mobile` 请求热路径绕开 `mobile-client-factory.ts` 裸调 `getSecureToken()`、禁止 `apps/web/src/router/**` 新增 `React.lazy`/`lazyNamed` 路由包装；
+  - 将 Task `5.3` 量化性能预算固化为常驻单测（纳入 `bun run test`）并将上述同构守门规则沉淀进 `AGENTS.md`。
+
 ### Explicit Non-Goals & Forbidden Touch Zones (Cut List)
 
 - **明确不做（Non-Goals）**：

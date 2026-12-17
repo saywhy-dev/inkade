@@ -121,6 +121,13 @@
      - **`packages/editor-host` 补齐切换与令牌协议**：在 `packages/editor-host/src/{bridge-contract,mobile-editor-host-dispatch}.ts` 补齐跨文档 `document_update` 时清空 TipTap Undo 历史、`scrollTo(0, 0)`、同步 `mode`，并新增经旧令牌鉴权后才能执行的 `rotate_session_token` 指令（绝不静默替换挂载期固定的 `sessionToken`）；同步执行 `prepare:mobile-editor && verify:mobile-editor` 更新 `apps/mobile/assets/web-dist`；切后台/切工作区/登出/`401 TOKEN_REVOKED` 立即强制销毁；
      - **列表按压预热 + 凭证内存缓存 + 转场让帧**：在 `MobileRow.tsx` 及 `LibraryDocumentRow` / `SearchResultRow`（`InboxTriageRow` 待 Phase 2 收口）透传 `onPressIn` 触发本地副本预热；在 `mobile-client-factory.ts` 增加按 `lifecycleGeneration + connectionKey` 索引的内存 Token 缓存；在 `MobileSdkSyncProvider` 注入 `InteractionManager.runAfterInteractions` 让帧。
 
+### Decision 9: 四道机械防腐蚀门禁（防止未来写歪退化成两套）（W2–W4 & `AGENTS.md`）
+- **方案**：在零兼容物理删除旧分支的基础上，补齐 4 道本地与 CI 强制执行的机械护栏，让后续新功能天然沿唯一同构架构演进：
+  1. **`.dependency-cruiser.cjs` 协调器单入口铁律（W2 `2.3`）**：新增 `apps-sync-via-runtime-coordinator` 规则，禁止 `apps/web` 与 `apps/mobile` 直接 import `packages/sdk/src/controllers/object-replica.ts`（`ObjectReplicaController`）绕开 `SyncRuntimeCoordinator` 手写双端同步胶水。
+  2. **TS 穷举注册表单一事实源（W2 `2.3` → W3 `3.1`）**：在 `packages/sdk/src/react/replica/` 新增统一实体配置表（`SYNCED_ENTITY_CACHE_REGISTRY satisfies Record<ReplicaFirstSyncedEntityType, ...>`），同时驱动在线 Replica-First 白名单、Delta 脏集路由与 `queryKey` 映射；未来新增同步实体时漏配即触发 TypeScript 编译报错。
+  3. **ESLint `inkade-arch/*` 性能防回退规则（W3 `3.3` & W4 `4.2`）**：在既有 `inkade-arch` 插件与 `eslint.config.mjs` 中新增静态规则，禁止：(a) `apps/{web,mobile}` 手写 `searchIndex.search` + `getEntity` N+1 搜索循环；(b) `apps/mobile` 除 `mobile-client-factory.ts` 与凭证模块外在请求热路径直接调用 `getSecureToken()`；(c) `apps/web/src/router/**` 引入 `React.lazy` / `lazyNamed` 包装破坏 `intent` 预载。
+  4. **常驻性能预算回归测试 + `AGENTS.md` 施工规范固化（Task `5.3`）**：将 1,000 文档增量水合 RPC 上限、100 篇批写 `<= 4` RPC、`searchEnriched` 零 N+1 与 p95、冷启动 `<= 1` 请求、进文档 `0` 非展开次级请求与 `prewarm-manifest.json` 禁用 chunk 清单全部固化为常驻测试文件纳入 `bun run test`，并将这 4 条同构架构约束写入 `AGENTS.md`。
+
 ## Parallel Worktree Scheduling & Phase 0–4 Alignment
 
 基于已提交的 `main` 基线 `M0`（`375aeea1` Phase 0 + `cc520cb0` Phase 1–4 OpenSpec），按与 Phase 1–4 的文件与语义冲突矩阵分 3 批推进：
