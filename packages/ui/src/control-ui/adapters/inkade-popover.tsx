@@ -54,7 +54,42 @@ export const PopoverTitle = CuPopoverTitle;
 export const PopoverDescription = CuPopoverDescription;
 export const PopoverHeader = CuPopoverHeader;
 
-export type PopoverPopupProps = Omit<CuPopoverContentProps, "padding"> & {
+export type PopoverPopupPadding = NonNullable<CuPopoverContentProps["padding"]>;
+export type PopoverPopupDensity = "default" | "compact" | "flush";
+
+const DENSITY_TO_PADDING: Readonly<Record<PopoverPopupDensity, PopoverPopupPadding>> = {
+  default: "default",
+  compact: "sm",
+  flush: "none",
+};
+
+const EXPLICIT_PADDING_UTILITY_RE = /(?:^|\s)(?:[a-z0-9-]+:)*p(?:[xytrblse])?-(?:\d|px|\[)/;
+
+function resolvePopoverPadding(options: {
+  readonly density?: PopoverPopupDensity | undefined;
+  readonly padding?: PopoverPopupPadding | undefined;
+  readonly className?: PopoverPopupProps["className"];
+  readonly viewportClassName?: string | undefined;
+}): PopoverPopupPadding {
+  if (options.density !== undefined) {
+    return DENSITY_TO_PADDING[options.density];
+  }
+  if (options.padding !== undefined) {
+    return options.padding;
+  }
+  if (
+    (typeof options.className === "string" && EXPLICIT_PADDING_UTILITY_RE.test(options.className)) ||
+    (options.viewportClassName && EXPLICIT_PADDING_UTILITY_RE.test(options.viewportClassName))
+  ) {
+    return "none";
+  }
+  return "default";
+}
+
+export type PopoverPopupProps = CuPopoverContentProps & {
+  /** Single-channel density preset (`default` = 16px, `compact` = 8px, `flush` = 0px). */
+  density?: PopoverPopupDensity | undefined;
+  /** @deprecated Prefer `className` + `density` / `padding`; kept for caller flex layout compatibility. */
   viewportClassName?: string | undefined;
   tooltipStyle?: boolean | undefined;
   alignOffset?: PopoverPrimitive.Positioner.Props["alignOffset"];
@@ -66,6 +101,8 @@ export type PopoverPopupProps = Omit<CuPopoverContentProps, "padding"> & {
 export function PopoverPopup({
   className,
   viewportClassName,
+  density,
+  padding,
   tooltipStyle = false,
   side = "bottom",
   align = "center",
@@ -88,6 +125,26 @@ export function PopoverPopup({
         : null,
   });
   const { sepiaClassName, dataAttrs, portalProps } = splitInkadePortalScopeAttrs(scopeAttrs);
+  const resolvedPadding = resolvePopoverPadding({ density, padding, className, viewportClassName });
+  const usesExplicitDensityChannel = density !== undefined || padding !== undefined;
+  const resolvedViewportClassName =
+    usesExplicitDensityChannel && viewportClassName
+      ? viewportClassName
+          .split(/\s+/)
+          .filter((token) => token.length > 0 && !EXPLICIT_PADDING_UTILITY_RE.test(token))
+          .join(" ")
+      : viewportClassName;
+  const baseClasses = cn(
+    "w-72",
+    tooltipStyle && "w-fit text-balance text-xs shadow-[var(--shadow-raised)]",
+    sepiaClassName,
+    resolvedViewportClassName && "flex flex-col",
+    resolvedViewportClassName,
+  );
+  const resolvedClassName =
+    typeof className === "function"
+      ? (state: PopoverPrimitive.Popup.State) => cn(baseClasses, className(state))
+      : cn(baseClasses, className);
 
   return (
     <PopoverPrimitive.Portal {...portalProps}>
@@ -108,21 +165,14 @@ export function PopoverPopup({
           data-control-family="popup"
           data-control-ui="popover"
           data-inkade-slot="popover-popup"
-          data-padding="default"
+          data-padding={resolvedPadding}
           data-popup-kind="popover"
           data-popup-part="surface"
           data-slot="content"
           data-surface="floating"
           {...dataAttrs}
           {...props}
-          className={cn(
-            "w-72",
-            tooltipStyle && "w-fit text-balance text-xs shadow-[var(--shadow-raised)]",
-            sepiaClassName,
-            className,
-            viewportClassName && "flex flex-col",
-            viewportClassName,
-          )}
+          className={resolvedClassName}
           style={style}
         >
           {children}

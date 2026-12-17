@@ -12,6 +12,7 @@ import {
   FormLabel,
   FormMessage,
   Input,
+  resolveUserFacingError,
   SegmentedControl,
   SegmentedControlItem,
   Separator,
@@ -91,20 +92,39 @@ export function ClipperManualPairCard({
   readonly onBackToWorkspace: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const ackTimeoutLabel = t("clipper.webPairAckTimeout");
+  const rawHandshakeError = pairedResult.handshakeError;
+  const resolvedHandshakeError =
+    rawHandshakeError && rawHandshakeError !== ackTimeoutLabel
+      ? resolveUserFacingError(rawHandshakeError)
+      : null;
+  const displayHandshakeError = rawHandshakeError
+    ? resolvedHandshakeError
+      ? resolvedHandshakeError.description
+      : rawHandshakeError
+    : null;
   return (
     <>
       <CardContent className="flex flex-col gap-4">
         <div className="flex flex-col gap-1 rounded-lg border border-border bg-muted/45 p-3.5 text-xs">
           <strong className="text-sm font-semibold text-foreground">
-            {pairedResult.handshakeError
+            {displayHandshakeError
               ? t("clipper.webPairFallbackTitle")
               : t("clipper.webPairManualReadyTitle")}
           </strong>
           <span className="text-muted-foreground">
-            {pairedResult.handshakeError
-              ? t("clipper.webPairFallbackDesc", { error: pairedResult.handshakeError })
+            {displayHandshakeError
+              ? t("clipper.webPairFallbackDesc", { error: displayHandshakeError })
               : t("clipper.webPairManualReadyDesc")}
           </span>
+          {resolvedHandshakeError?.technicalDetail ? (
+            <details className="mt-1 text-[11px] text-muted-foreground">
+              <summary className="cursor-pointer select-none">{t("common.errorTechnicalDetails")}</summary>
+              <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-words font-mono">
+                {resolvedHandshakeError.technicalDetail}
+              </pre>
+            </details>
+          ) : null}
         </div>
         <CopyableField label={t("clipper.serverUrlLabel")} value={pairedResult.serverUrl} />
         <CopyableField label={t("clipper.tokenLabel")} value={pairedResult.rawToken} />

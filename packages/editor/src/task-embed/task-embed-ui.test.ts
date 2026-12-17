@@ -96,6 +96,7 @@ describe("@inkade/editor/task-embed UI & checklist promotion menus", () => {
         locale: "en-US",
         children: React.createElement(InkadeTaskBlock, {
           display: "compact",
+          onOpenTask: () => undefined,
           task: {
             id: "tsk_live_2",
             taskKey: "INK-109",
@@ -111,6 +112,9 @@ describe("@inkade/editor/task-embed UI & checklist promotion menus", () => {
     );
     expect(compactHtml).toContain('data-task-display="compact"');
     expect(compactHtml).toContain('data-task-completed="true"');
+    expect(compactHtml).toContain("rounded-full");
+    expect(compactHtml).toContain("pointer-coarse:opacity-70");
+    expect(compactHtml).toContain("[@media(hover:none)]:opacity-70");
     expect(compactHtml).not.toContain("2026-12-15");
 
     const missingHtml = renderToStaticMarkup(

@@ -18,6 +18,7 @@ import {
   getTaskPriorityStyle,
 } from "../../shared/task-presenters.ts";
 import { inkadeNotifier } from "../../shell/notifier.ts";
+import { isImeReactKeyEvent } from "../../../lib/shortcuts.ts";
 import {
   AGENDA_DURATION_STEPS,
   resolveAgendaDurationStepPatch,
@@ -98,6 +99,7 @@ export function AgendaTaskQuickEditor({
           onBlur={commitTitle}
           onChange={(event) => setTitle(event.target.value)}
           onKeyDown={(event) => {
+            if (isImeReactKeyEvent(event)) return;
             if (event.key === "Enter") {
               event.preventDefault();
               commitTitle();

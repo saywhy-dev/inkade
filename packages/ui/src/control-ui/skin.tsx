@@ -307,6 +307,7 @@ export function InkadeSkinBoundary({
           className="contents"
           data-fixed-light={fixedLight ? "true" : undefined}
           data-icon-pack={packId}
+          data-inkade-skin-boundary="true"
           data-skin={activeSkinId}
         >
           {activeSkinId === "sketch" ? <SketchStrokeRuntime /> : null}

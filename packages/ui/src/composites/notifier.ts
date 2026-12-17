@@ -50,7 +50,11 @@ function resolveErrorToastDescription(
   }
   if (typeof error === "string") {
     const trimmed = error.trim();
-    return trimmed.length > 0 ? trimmed : fallbackDescription;
+    if (trimmed.length === 0) return fallbackDescription;
+    if (classifyErrorCode(trimmed) !== "UNKNOWN") {
+      return resolveUserFacingError(trimmed, { title, fallbackDescription }).description;
+    }
+    return trimmed;
   }
   return resolveUserFacingError(error, { title, fallbackDescription }).description;
 }
@@ -173,6 +177,7 @@ export interface ResolvedUserFacingError {
   readonly code: string;
   readonly title: string;
   readonly description: string;
+  readonly technicalDetail?: string | undefined;
 }
 
 const ERROR_CODE_KEY_MAP = {
@@ -180,18 +185,25 @@ const ERROR_CODE_KEY_MAP = {
   SESSION_EXPIRED: "errors.sessionExpired",
   TOKEN_REVOKED: "errors.tokenRevoked",
   FORBIDDEN: "errors.forbidden",
+  SCOPE_DENIED: "common.errorScopeDenied",
   NOT_FOUND: "errors.notFound",
+  BLOB_NOT_FOUND: "common.errorBlobNotFound",
   VALIDATION_ERROR: "errors.validationError",
   CONFLICT: "errors.conflict",
   VERSION_CONFLICT: "errors.versionConflict",
   INVALID_PARENT_CYCLE: "errors.invalidParentCycle",
   SECTION_NOT_FOUND: "errors.sectionNotFound",
   HARD_DELETE_BLOCKED: "errors.hardDeleteBlocked",
+  PAYLOAD_TOO_LARGE: "common.errorPayloadTooLarge",
   RATE_LIMITED: "errors.rateLimited",
   PROTOCOL_VERSION_MISMATCH: "errors.protocolVersionMismatch",
   INTERNAL_ERROR: "errors.internalError",
   NETWORK_ERROR: "errors.networkError",
   TIMEOUT: "errors.timeout",
+  SYNC_TIMEOUT: "common.errorSyncTimeout",
+  GROUP_ABORTED: "common.errorGroupAborted",
+  CONFLICT_DUPLICATED_DEPENDENCY: "common.errorConflictDependency",
+  CONFLICT_DISCARDED_DEPENDENCY: "common.errorConflictDependency",
   OPFS_LOCKED: "errors.storageLocked",
   STORAGE_LOCKED: "errors.storageLocked",
   STORAGE_QUOTA_EXCEEDED: "errors.storageQuotaExceeded",
@@ -207,16 +219,98 @@ const HTTP_STATUS_ERROR_CODE: Readonly<Record<number, string>> = {
   408: "TIMEOUT",
   409: "CONFLICT",
   412: "VERSION_CONFLICT",
+  413: "PAYLOAD_TOO_LARGE",
   422: "VALIDATION_ERROR",
   429: "RATE_LIMITED",
+  500: "INTERNAL_ERROR",
+  502: "INTERNAL_ERROR",
+  503: "INTERNAL_ERROR",
   504: "TIMEOUT",
 };
+
+const MAX_TECHNICAL_DETAIL_CHARS = 800;
+
+const SENSITIVE_DETAIL_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]"],
+  [/\bink_(?:emb_)?[A-Za-z0-9_-]{6,}\b/g, "[REDACTED_TOKEN]"],
+  [/((?:authorization|cookie|set-cookie|x-inkade-sidecar-secret|x-api-key)\s*[:=]\s*)([^\r\n;,"'}\]]+)/gi, "$1[REDACTED]"],
+  [/([?&](?:token|access_token|embedTicket|ticket|secret|password|key|cookie)=)([^&#\s"']+)/gi, "$1[REDACTED]"],
+  [/("(?:token|accessToken|password|currentPassword|newPassword|secret|cookie|authorization)"\s*:\s*")([^"]*)(")/gi, "$1[REDACTED]$3"],
+];
+
+function redactTechnicalDetail(raw: string): string {
+  let sanitized = raw.trim();
+  for (const [pattern, replacement] of SENSITIVE_DETAIL_PATTERNS) {
+    sanitized = sanitized.replace(pattern, replacement);
+  }
+  return sanitized.length > MAX_TECHNICAL_DETAIL_CHARS
+    ? `${sanitized.slice(0, MAX_TECHNICAL_DETAIL_CHARS)}…`
+    : sanitized;
+}
+
+function extractTechnicalDetail(error: unknown, localizedDescription: string): string | undefined {
+  let raw = "";
+  if (typeof error === "string") {
+    raw = error;
+  } else if (error && typeof error === "object") {
+    const record = error as { code?: unknown; status?: unknown; name?: unknown; message?: unknown };
+    const parts: string[] = [];
+    if (typeof record.status === "number") parts.push(`HTTP ${record.status}`);
+    if (typeof record.code === "string" && record.code.trim()) parts.push(record.code.trim());
+    if (typeof record.message === "string" && record.message.trim()) {
+      parts.push(record.message.trim());
+    } else if (typeof record.name === "string" && record.name.trim() && record.name !== "Error") {
+      parts.push(record.name.trim());
+    }
+    raw = parts.join(" · ");
+  }
+  const redacted = redactTechnicalDetail(raw);
+  if (!redacted || redacted === localizedDescription) return undefined;
+  return redacted;
+}
 
 function isKnownErrorCode(code: string): code is keyof typeof ERROR_CODE_KEY_MAP {
   return Object.hasOwn(ERROR_CODE_KEY_MAP, code);
 }
 
+const STRING_ERROR_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/protocol_version_mismatch|protocol version mismatch|legacy_outbox_mutations|legacy_pending_blobs|legacy_uncommitted_drafts/i, "PROTOCOL_VERSION_MISMATCH"],
+  [/sync[_\s-]*timeout|sync.*timed?\s*out/i, "SYNC_TIMEOUT"],
+  [/signal timed out|request timed out|timeout|timed out|etimedout|err_timed_out/i, "TIMEOUT"],
+  [/quotaexceeded|quota exceeded|storage_quota_exceeded/i, "STORAGE_QUOTA_EXCEEDED"],
+  [/opfs|access handle|locked by another tab|storage_locked|nomodificationallowed/i, "STORAGE_LOCKED"],
+  [/wa-sqlite|wasm|locatefile/i, "WASM_INIT_FAILED"],
+  [/payload_too_large|\b413\b|payload too large|entity too large|body too large/i, "PAYLOAD_TOO_LARGE"],
+  [/token_revoked|token revoked/i, "TOKEN_REVOKED"],
+  [/session_expired|session expired/i, "SESSION_EXPIRED"],
+  [/\b401\b|unauthorized/i, "UNAUTHORIZED"],
+  [/scope_denied|scope denied|insufficient scope|tagallowlist|spaceids/i, "SCOPE_DENIED"],
+  [/\b403\b|forbidden|access denied|permission denied/i, "FORBIDDEN"],
+  [/version_conflict|version conflict/i, "VERSION_CONFLICT"],
+  [/\b409\b|\b412\b/i, "CONFLICT"],
+  [/blob_not_found/i, "BLOB_NOT_FOUND"],
+  [/\b404\b|not found/i, "NOT_FOUND"],
+  [/\b400\b|\b422\b|validation_error/i, "VALIDATION_ERROR"],
+  [/\b429\b|rate limit|too many requests|cooldown/i, "RATE_LIMITED"],
+  [/\b500\b|internal server error/i, "INTERNAL_ERROR"],
+  [/networkerror|failed to fetch|fetch failed|econnrefused|enotfound|enetunreach|err_network|err_internet_disconnected|offline|load failed/i, "NETWORK_ERROR"],
+];
+
+function classifyErrorMessage(rawMsg: string): string {
+  const trimmed = rawMsg.trim();
+  if (!trimmed) return "UNKNOWN";
+  const upper = trimmed.toUpperCase();
+  if (isKnownErrorCode(upper)) return upper;
+  for (const [pattern, code] of STRING_ERROR_PATTERNS) {
+    if (pattern.test(trimmed)) return code;
+  }
+  return "UNKNOWN";
+}
+
 function classifyErrorCode(error: unknown): string {
+  if (typeof error === "string") {
+    return classifyErrorMessage(error);
+  }
   if (error && typeof error === "object") {
     const record = error as { code?: unknown; status?: unknown; name?: unknown; message?: unknown };
     if (typeof record.code === "string" && isKnownErrorCode(record.code)) {
@@ -229,25 +323,20 @@ function classifyErrorCode(error: unknown): string {
     }
     const name = typeof record.name === "string" ? record.name : "";
     const rawMsg = typeof record.message === "string" ? record.message : "";
-    if (name === "AbortError" || name === "TimeoutError" || /timeout|timed out/i.test(rawMsg)) {
+    if (name === "AbortError" || name === "TimeoutError") {
       return "TIMEOUT";
     }
     if (name === "QuotaExceededError") {
       return "STORAGE_QUOTA_EXCEEDED";
     }
-    if (
-      name === "NoModificationAllowedError" ||
-      /opfs|access handle|locked by another tab/i.test(rawMsg)
-    ) {
+    if (name === "NoModificationAllowedError") {
       return "STORAGE_LOCKED";
     }
-    if (/wa-sqlite|wasm|locatefile/i.test(rawMsg)) {
-      return "WASM_INIT_FAILED";
+    const byMsg = classifyErrorMessage(rawMsg);
+    if (byMsg !== "UNKNOWN") {
+      return byMsg;
     }
-    if (
-      (error instanceof TypeError && /fetch|network|load/i.test(rawMsg)) ||
-      /networkerror|failed to fetch|econnrefused|offline/i.test(rawMsg)
-    ) {
+    if (error instanceof TypeError && /fetch|network|load/i.test(rawMsg)) {
       return "NETWORK_ERROR";
     }
   }
@@ -255,8 +344,9 @@ function classifyErrorCode(error: unknown): string {
 }
 
 /**
- * Resolves any thrown value into localized user-facing copy by structured `code`/`status`/`name`,
- * never exposing raw `error.message`, SQL diagnostics, or stack strings to users.
+ * Resolves any thrown value into localized user-facing copy by structured `code`/`status`/`name`
+ * or plain string error pattern, never exposing raw `error.message`, SQL diagnostics, or stack
+ * strings in primary copy while keeping redacted diagnostics available for collapsible `<details>`.
  */
 export function resolveUserFacingError(
   error: unknown,
@@ -267,10 +357,12 @@ export function resolveUserFacingError(
   const description = mappedKey
     ? String(t(mappedKey))
     : (options?.fallbackDescription ?? String(t("errors.unknown")));
+  const technicalDetail = extractTechnicalDetail(error, description);
   return {
     code,
     title: options?.title ?? String(t("errors.defaultTitle")),
     description,
+    ...(technicalDetail ? { technicalDetail } : {}),
   };
 }
 

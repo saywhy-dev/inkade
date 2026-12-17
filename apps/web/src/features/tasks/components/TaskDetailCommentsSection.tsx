@@ -28,6 +28,7 @@ import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatTimestamp } from "../../shell/dates.ts";
 import { inkadeNotifier } from "../../shell/notifier.ts";
+import { isImeReactKeyEvent } from "../../../lib/shortcuts.ts";
 
 export interface TaskDetailCommentsSectionProps {
   readonly task: TaskRecord;
@@ -192,7 +193,18 @@ export function TaskDetailCommentsSection({
       {!readonly ? (
         <form className="flex flex-col gap-1.5" onSubmit={(e) => void handleSubmit(e)}>
           <div className="flex items-center gap-1.5">
-            <Input aria-label={commentPlaceholder} className="min-w-0 flex-1" data-testid="task-comment-input" onChange={(e) => setDraft(e.target.value)} placeholder={commentPlaceholder} size="sm" value={draft} />
+            <Input
+              aria-label={commentPlaceholder}
+              className="min-w-0 flex-1"
+              data-testid="task-comment-input"
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && isImeReactKeyEvent(e)) e.preventDefault();
+              }}
+              placeholder={commentPlaceholder}
+              size="sm"
+              value={draft}
+            />
             {mentionCandidates.length > 0 ? (
               <AgentMentionPickerTriggerButton
                 onToggle={() => setMentionPickerOpen((prev) => !prev)}

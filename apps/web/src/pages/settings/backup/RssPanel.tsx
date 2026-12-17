@@ -1,7 +1,7 @@
 import type { RssFeedId, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient, useInkadeMutation } from "@inkade/sdk/react";
+import { useInkadeClient, useInkadeMutation, useSessionCapabilities } from "@inkade/sdk/react";
 import {
   Badge,
   Button,
@@ -25,6 +25,8 @@ import { SpacePicker } from "../../../features/shell/pickers/SpacePicker.tsx";
 import { inkadeNotifier } from "../../../features/shell/notifier.ts";
 import { usePendingConfirm } from "../../../lib/use-pending-confirm.ts";
 import { useHighlightedSettingId, useSettingsSearchRegistry } from "../settings-search-context.tsx";
+import { SettingsPanelStateShell, SettingsReadOnlyNotice } from "../SettingsPanelStateShell.tsx";
+import { SettingsGroupSkeleton } from "../SettingsSkeletons.tsx";
 
 export interface RssPanelProps {
   readonly activeSpaces: readonly Space[];
@@ -100,12 +102,14 @@ function useRssFeedMutations(
 
 function RssFeedsList({
   feeds,
+  canManage,
   syncingTarget,
   deleting,
   onSync,
   onDelete,
 }: {
   readonly feeds: readonly RssFeedItem[];
+  readonly canManage: boolean;
   readonly syncingTarget: RssFeedId | "all" | null;
   readonly deleting: boolean;
   readonly onSync: (feedId: RssFeedId) => void;
@@ -116,11 +120,6 @@ function RssFeedsList({
     (feed) => onDelete(feed.id),
     { externalPending: deleting },
   );
-  if (feeds.length === 0) {
-    return (
-      <p className="text-xs text-muted-foreground">{t("ingestHub.rssEmpty")}</p>
-    );
-  }
   return (
     <>
     <div className="divide-y divide-border/70">
@@ -137,31 +136,33 @@ function RssFeedsList({
                 : t("ingestHub.rssNeverSynced")}
             </p>
           </div>
-          <div className="flex items-center gap-1.5">
-            <Button
-              disabled={syncingTarget === feed.id}
-              loading={syncingTarget === feed.id}
-              onClick={() => onSync(feed.id)}
-              size="xs"
-              type="button"
-              variant="outline"
-            >
-              <RefreshIcon />
-              <span>
-                {syncingTarget === feed.id ? t("ingestHub.rssSyncingBtn") : t("ingestHub.rssSyncNowBtn")}
-              </span>
-            </Button>
-            <Button
-              aria-label={t("ingestHub.rssDeleteBtn")}
-              disabled={deleteConfirm.pending}
-              onClick={() => deleteConfirm.requestOpen(feed)}
-              size="icon-xs"
-              type="button"
-              variant="ghost"
-            >
-              <TrashIcon className="text-destructive" />
-            </Button>
-          </div>
+          {canManage ? (
+            <div className="flex items-center gap-1.5">
+              <Button
+                disabled={syncingTarget === feed.id}
+                loading={syncingTarget === feed.id}
+                onClick={() => onSync(feed.id)}
+                size="xs"
+                type="button"
+                variant="outline"
+              >
+                <RefreshIcon />
+                <span>
+                  {syncingTarget === feed.id ? t("ingestHub.rssSyncingBtn") : t("ingestHub.rssSyncNowBtn")}
+                </span>
+              </Button>
+              <Button
+                aria-label={t("ingestHub.rssDeleteBtn")}
+                disabled={deleteConfirm.pending}
+                onClick={() => deleteConfirm.requestOpen(feed)}
+                size="icon-xs"
+                type="button"
+                variant="ghost"
+              >
+                <TrashIcon className="text-destructive" />
+              </Button>
+            </div>
+          ) : null}
         </div>
       ))}
     </div>
@@ -261,6 +262,8 @@ function RssAddFeedDialog({
 export function RssPanel({ activeSpaces }: RssPanelProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
+  const capabilities = useSessionCapabilities();
+  const canManageFeeds = !capabilities.isOperatorReadOnly;
   const highlightedSettingId = useHighlightedSettingId();
   const registry = useSettingsSearchRegistry();
 
@@ -310,35 +313,59 @@ export function RssPanel({ activeSpaces }: RssPanelProps): React.ReactElement {
               <RssIcon className="size-4 text-muted-foreground" />
               <span>{t("ingestHub.tabRss")}</span>
             </span>
-            <div className="flex items-center gap-1.5">
-              {feeds.length > 0 ? (
-                <Button
-                  disabled={syncingTarget === "all"}
-                  loading={syncingTarget === "all"}
-                  onClick={() => syncMutation.mutate("all")}
-                  size="xs"
-                  type="button"
-                  variant="outline"
-                >
-                  <RefreshIcon />
-                  <span>{t("ingestHub.rssSyncAllBtn")}</span>
+            {canManageFeeds ? (
+              <div className="flex items-center gap-1.5">
+                {feeds.length > 0 ? (
+                  <Button
+                    disabled={syncingTarget === "all"}
+                    loading={syncingTarget === "all"}
+                    onClick={() => syncMutation.mutate("all")}
+                    size="xs"
+                    type="button"
+                    variant="outline"
+                  >
+                    <RefreshIcon />
+                    <span>{t("ingestHub.rssSyncAllBtn")}</span>
+                  </Button>
+                ) : null}
+                <Button onClick={() => setDialogOpen(true)} size="xs" type="button" variant="outline">
+                  <PlusIcon className="size-3.5" />
+                  <span>{t("ingestHub.rssAddBtn")}</span>
                 </Button>
-              ) : null}
-              <Button onClick={() => setDialogOpen(true)} size="xs" type="button" variant="outline">
-                <PlusIcon className="size-3.5" />
-                <span>{t("ingestHub.rssAddBtn")}</span>
-              </Button>
-            </div>
+              </div>
+            ) : null}
           </div>
         }
       >
-        <RssFeedsList
-          deleting={deleteMutation.isPending}
-          feeds={feeds}
-          onDelete={(feedId) => deleteMutation.mutateAsync(feedId)}
-          onSync={(feedId) => syncMutation.mutate(feedId)}
-          syncingTarget={syncingTarget}
-        />
+        {!canManageFeeds && !rssFeedsQuery.isPending && !rssFeedsQuery.isError ? (
+          <SettingsReadOnlyNotice testId="rss-panel-readonly-hint" />
+        ) : null}
+        <SettingsPanelStateShell
+          embedded={false}
+          emptyContent={
+            <p className="text-xs text-muted-foreground" data-testid="rss-panel-empty">
+              {t("ingestHub.rssEmpty")}
+            </p>
+          }
+          error={rssFeedsQuery.error}
+          errorTestId="rss-panel-error"
+          isEmpty={feeds.length === 0}
+          isError={rssFeedsQuery.isError}
+          isPending={rssFeedsQuery.isPending}
+          onRetry={() => {
+            void rssFeedsQuery.refetch();
+          }}
+          skeleton={<SettingsGroupSkeleton rows={2} variant="share" />}
+        >
+          <RssFeedsList
+            canManage={canManageFeeds}
+            deleting={deleteMutation.isPending}
+            feeds={feeds}
+            onDelete={(feedId) => deleteMutation.mutateAsync(feedId)}
+            onSync={(feedId) => syncMutation.mutate(feedId)}
+            syncingTarget={syncingTarget}
+          />
+        </SettingsPanelStateShell>
       </SettingRow>
 
       <RssAddFeedDialog

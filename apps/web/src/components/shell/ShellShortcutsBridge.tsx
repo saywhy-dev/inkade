@@ -1,10 +1,18 @@
+import { detectTauriRuntime } from "@inkade/desktop/bridge";
 import { type ReactNode, useCallback, useEffect, useRef } from "react";
 import type { WorkspaceRightRailKind } from "../../features/shell/route-meta.ts";
 import {
   WORKSPACE_NAV_ITEMS,
   WORKSPACE_SHORTCUT_SPECS,
 } from "../../features/shell/workspace-commands.ts";
-import { useWorkspaceTabsStore } from "../../features/shell/workspace-tabs-store.ts";
+import {
+  clearUnsavedNavigationBlocker,
+  getUnsavedNavigationBlocker,
+} from "../../features/shell/workspace-shell-store.ts";
+import {
+  registerTabCloseDirtyResolver,
+  useWorkspaceTabsStore,
+} from "../../features/shell/workspace-tabs-store.ts";
 import {
   flushActiveSaveHandlers,
   isEditableEventTarget,
@@ -19,6 +27,7 @@ export interface ShellShortcutsBridgeProps {
   readonly pathname: string;
   readonly searchStr: string;
   readonly isDesktop: boolean;
+  readonly isTauriDesktop?: boolean | undefined;
   readonly isSettingsRoute: boolean;
   readonly enableWorkspaceTabs: boolean;
   readonly hideQuickCapture: boolean;
@@ -43,6 +52,28 @@ function resolveTinykeysBinding(specId: string, fallback: string): string {
   return TINYKEYS_BY_SPEC_ID.get(specId) ?? fallback;
 }
 
+export function registerShellDirtyTabCloseGuard(): () => void {
+  return registerTabCloseDirtyResolver(() => {
+    const blocker = getUnsavedNavigationBlocker();
+    const onSaveAndLeave = blocker.options?.onSaveAndLeave;
+    return {
+      shouldBlock: blocker.shouldBlock,
+      confirmMessage: blocker.confirmMessage,
+      onSaveAndClose: onSaveAndLeave
+        ? async () => {
+            const ok = await Promise.resolve(onSaveAndLeave());
+            if (ok) clearUnsavedNavigationBlocker();
+            return ok;
+          }
+        : undefined,
+      onDiscardAndClose: () => {
+        blocker.options?.onDiscardAndLeave?.();
+        clearUnsavedNavigationBlocker();
+      },
+    };
+  });
+}
+
 function registerWorkspaceTabShortcuts(
   keymap: ShortcutBindingMap,
   pathname: string,
@@ -55,8 +86,10 @@ function registerWorkspaceTabShortcuts(
     if (store.tabs.length === 0) return;
     event.preventDefault();
     const currentFull = searchStr ? `${pathname}${searchStr}` : pathname;
-    const next = store.closeTab();
-    if (next && next.path !== currentFull) onNavigateRawPath(next.path);
+    store.requestCloseTab(undefined, {
+      currentPath: currentFull,
+      onNavigatePath: onNavigateRawPath,
+    });
   };
   keymap["$mod+Shift+t"] = (event) => {
     event.preventDefault();
@@ -102,7 +135,8 @@ function buildAlwaysOnModBindings(props: ShellShortcutsBridgeProps): ShortcutBin
       props.onOpenShortcuts();
     },
   };
-  if (props.isDesktop && props.enableWorkspaceTabs) {
+  const isTauriDesktop = props.isTauriDesktop ?? detectTauriRuntime() !== null;
+  if (isTauriDesktop && props.isDesktop && props.enableWorkspaceTabs) {
     registerWorkspaceTabShortcuts(keymap, props.pathname, props.searchStr, props.onNavigateRawPath);
   }
   return keymap;
@@ -166,7 +200,9 @@ export function ShellShortcutsBridge(props: ShellShortcutsBridgeProps): ReactNod
   const navChordSuppressedEventRef = useRef<KeyboardEvent | null>(null);
 
   useEffect(() => {
+    const unregisterGuard = registerShellDirtyTabCloseGuard();
     return () => {
+      unregisterGuard();
       navChordDeadlineRef.current = 0;
       navChordStartEventRef.current = null;
       navChordSuppressedEventRef.current = null;

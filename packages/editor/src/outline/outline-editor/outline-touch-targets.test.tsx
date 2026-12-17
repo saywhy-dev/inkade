@@ -70,6 +70,31 @@ describe("Outline item touch targets", () => {
       expect(grip?.className).toContain("pointer-coarse:min-h-6");
       expect(grip?.className).toContain("pointer-coarse:min-w-6");
       expect(grip?.hasAttribute("data-touch-expand")).toBe(false);
+
+      const menuTrigger = container.querySelector<HTMLButtonElement>("[data-outline-menu-trigger]");
+      expect(menuTrigger).not.toBeNull();
+      expect(menuTrigger?.getAttribute("aria-haspopup")).toBe("menu");
+      await act(async () => {
+        menuTrigger?.click();
+        await Promise.resolve();
+      });
+      expect(env.document.querySelector('[data-inkade-node-menu="true"]')).not.toBeNull();
+
+      await act(async () => {
+        root.render(
+          <ProseMirrorOutlineEditor
+            documentId={asDocumentId("doc_touch_1")}
+            nodes={[makeNode()]}
+            onBatchMutate={() => Promise.resolve()}
+            readOnly
+            syncDebounceMs={0}
+          />,
+        );
+        await Promise.resolve();
+      });
+      expect(
+        container.querySelector<HTMLButtonElement>("[data-outline-menu-trigger]")?.style.display,
+      ).toBe("none");
     } finally {
       act(() => {
         root.unmount();

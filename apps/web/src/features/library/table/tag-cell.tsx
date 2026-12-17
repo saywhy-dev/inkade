@@ -4,6 +4,7 @@ import { Button, Input, Popover, PopoverPopup, PopoverTrigger, TagList, TagPill 
 import { CloseIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
+import { isImeReactKeyEvent } from "../../../lib/shortcuts.ts";
 
 export interface LibraryTagChange {
   readonly addTags?: readonly string[] | undefined;
@@ -84,6 +85,9 @@ export function InlineTagEditorCell({
               <Input
                 className="min-w-0 flex-1 text-xs"
                 onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && isImeReactKeyEvent(e)) e.preventDefault();
+                }}
                 placeholder={t("library.addTagPlaceholder")}
                 size="sm"
                 type="text"

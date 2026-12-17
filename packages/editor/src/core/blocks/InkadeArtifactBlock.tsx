@@ -27,6 +27,7 @@ import {
   artifactFallbackUrlTransform,
 } from "./artifact-sandbox-utils.ts";
 import { ArtifactFullscreenDialog, ArtifactSourcesDialog } from "./ArtifactDialogs.tsx";
+import { TechnicalErrorDetails } from "../UserFacingErrorNotice.tsx";
 import { useArtifactSandboxFrame } from "./useArtifactSandboxFrame.ts";
 
 export interface InkadeArtifactBlockProps {
@@ -174,7 +175,8 @@ function ArtifactStaticFallbackCard({
           role="alert"
           tone="danger"
         >
-          {frame.loadError}
+          <p>{frame.loadError}</p>
+          <TechnicalErrorDetails detail={frame.loadErrorDetail} />
         </InlineCallout>
       ) : isSandboxDegraded ? (
         <InlineCallout

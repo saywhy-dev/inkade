@@ -119,7 +119,7 @@ function DateFieldControl({ field, value, onChangeValue }: SchemaFieldRenderCont
       ariaLabel={field.label}
       className="w-36"
       onChange={(nextDate) => onChangeValue(nextDate ? nextDate : undefined)}
-      size="xs"
+      size="sm"
       value={dateVal}
     />
   );

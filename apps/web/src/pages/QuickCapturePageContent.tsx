@@ -18,6 +18,9 @@ import {
   cn,
   InlineCallout,
   Input,
+  resolveUserFacingError,
+  SegmentedControl,
+  SegmentedControlItem,
   TagChipsInput,
   type TagChipsInputHandle,
   type TagSuggestionItem,
@@ -49,7 +52,11 @@ interface ComposerState {
   readonly tagsCsv: string;
   readonly submitting: boolean;
   readonly voiceOpen: boolean;
-  readonly status: { readonly kind: "success" | "error"; readonly text: string } | null;
+  readonly status: {
+    readonly kind: "success" | "error";
+    readonly text: string;
+    readonly technicalDetail?: string | undefined;
+  } | null;
 }
 
 const MODE_ICON_BY_ID: Readonly<Record<QuickCaptureMode, React.ComponentType<{ readonly className?: string }>>> = {
@@ -141,7 +148,7 @@ function useQuickCapturePageSubmit(
       vars: { readonly url: string; readonly spaceId?: SpaceId; readonly title?: string; readonly tags: readonly string[]; readonly mirrorImages?: boolean; readonly saveHtmlSnapshot?: boolean },
     ) => {
       if (isCaptureCurrentlyOffline(syncCtx?.engine?.getState().online)) {
-        throw new Error(t("sync.statusOffline"));
+        throw Object.assign(new Error("offline"), { code: "NETWORK_ERROR" });
       }
       return sdkClient.clips.ingestUrl({
         url: vars.url,
@@ -194,7 +201,13 @@ function useQuickCapturePageSubmit(
         successText = isOffline ? t("desktop.offlineQueuedStatus") : t("desktop.captureSuccessDaily");
       } else {
         const targetSpaceId = session.connState.spaceId || session.spaces[0]?.id;
-        if (!targetSpaceId) throw new Error(t("desktop.connectionNotSet"));
+        if (!targetSpaceId) {
+          setComposer((prev) => ({
+            ...prev,
+            status: { kind: "error", text: t("desktop.connectionNotSet") },
+          }));
+          return;
+        }
         const res = await localFirstCreateDoc.mutateAsync({
           spaceId: targetSpaceId, kind: "article",
           title: inferCaptureTitle(rawContent, composer.title, t("common.untitled"), 80),
@@ -204,7 +217,15 @@ function useQuickCapturePageSubmit(
       }
       setComposer((prev) => ({ ...prev, title: "", content: "", tagsCsv: "", status: { kind: "success", text: successText } }));
     } catch (err) {
-      setComposer((prev) => ({ ...prev, status: { kind: "error", text: t("desktop.captureFailed", { error: err instanceof Error ? err.message : String(err) }) } }));
+      const resolved = resolveUserFacingError(err);
+      setComposer((prev) => ({
+        ...prev,
+        status: {
+          kind: "error",
+          text: t("desktop.captureFailed", { error: resolved.description }),
+          technicalDetail: resolved.technicalDetail,
+        },
+      }));
     } finally {
       setComposer((prev) => ({ ...prev, submitting: false }));
     }
@@ -267,17 +288,21 @@ export function QuickCapturePageContent({
             serverUrl={connState.serverUrl} token={connState.token}
           />
         ) : null}
-        <div className="grid grid-cols-3 gap-1.5" role="group">
+        <SegmentedControl aria-label={t("desktop.quickCaptureTitle")} className="grid w-full grid-cols-3" role="group" size="sm">
           {modeOptions.map((option) => {
             const Icon = MODE_ICON_BY_ID[option.value];
             return (
-              <Button key={option.value} onClick={() => setComposer((prev) => ({ ...prev, mode: option.value }))} size="sm" type="button" variant={composer.mode === option.value ? "secondary" : "outline"}>
-                <Icon className="size-3.5" />
+              <SegmentedControlItem
+                key={option.value}
+                onClick={() => setComposer((prev) => ({ ...prev, mode: option.value }))}
+                pressed={composer.mode === option.value}
+              >
+                <Icon className="size-3.5 shrink-0" />
                 <span>{option.label}</span>
-              </Button>
+              </SegmentedControlItem>
             );
           })}
-        </div>
+        </SegmentedControl>
         <form className="flex flex-1 flex-col gap-2" onSubmit={(e) => void handleSubmit(e)}>
           {composer.mode !== "daily" ? <Input onChange={(e) => setComposer((prev) => ({ ...prev, title: e.target.value }))} placeholder={t("desktop.titlePlaceholder")} size="sm" type="text" value={composer.title} /> : null}
           <RichMarkdownComposer
@@ -318,7 +343,7 @@ export function QuickCapturePageContent({
           ) : null}
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
-              <Button aria-expanded={composer.voiceOpen} data-testid="quick-capture-page-voice-toggle" onClick={() => setComposer((prev) => ({ ...prev, voiceOpen: !prev.voiceOpen }))} size="xs" type="button" variant={composer.voiceOpen ? "secondary" : "ghost"}>
+              <Button aria-expanded={composer.voiceOpen} data-testid="quick-capture-page-voice-toggle" onClick={() => setComposer((prev) => ({ ...prev, voiceOpen: !prev.voiceOpen }))} size="sm" type="button" variant={composer.voiceOpen ? "secondary" : "ghost"}>
                 <MicrophoneAltIcon className="size-3.5" />
                 <span>{t("voice.quickCaptureVoiceBtn")}</span>
               </Button>
@@ -328,9 +353,9 @@ export function QuickCapturePageContent({
                 <span className="truncate text-[11px] text-muted-foreground">{t("desktop.quickCaptureSubtitle")}</span>
               )}
             </div>
-            <Button disabled={composer.submitting || !composer.content.trim()} size="sm" type="submit" variant="default">
+            <Button disabled={!composer.content.trim()} loading={composer.submitting} size="sm" type="submit" variant="default">
               <SendIcon className="size-3.5" />
-              <span>{composer.submitting ? t("desktop.submittingCapture") : t("desktop.submitCapture")}</span>
+              <span>{t("desktop.submitCapture")}</span>
             </Button>
           </div>
           {composer.voiceOpen ? (
@@ -348,9 +373,20 @@ export function QuickCapturePageContent({
           <InlineCallout
             className="px-2.5 py-1.5"
             role="status"
+            testId="quick-capture-status"
             tone={composer.status.kind === "success" ? "success" : "danger"}
           >
-            {composer.status.text}
+            <div className="flex flex-col gap-1">
+              <span>{composer.status.text}</span>
+              {composer.status.kind === "error" && composer.status.technicalDetail ? (
+                <details className="text-[11px] opacity-85">
+                  <summary className="cursor-pointer select-none">{t("common.errorTechnicalDetails")}</summary>
+                  <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-words font-mono">
+                    {composer.status.technicalDetail}
+                  </pre>
+                </details>
+              ) : null}
+            </div>
           </InlineCallout>
         ) : null}
       </div>

@@ -25,6 +25,7 @@ import { ChatIcon, SendIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { shouldSubmitWithSendKey, useSendMessageKey } from "../../../lib/send-key.ts";
+import { isImeReactKeyEvent } from "../../../lib/shortcuts.ts";
 import type { useInspectorAnnotationsData } from "./useInspectorAnnotationsData.ts";
 
 export interface InspectorAnnotationsTabProps {
@@ -119,7 +120,7 @@ function DocumentDiscussionComposer({
         className="min-h-16 resize-y text-xs"
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return;
+          if (isImeReactKeyEvent(e)) return;
           if (shouldSubmitWithSendKey(e, sendMessageKey)) {
             e.preventDefault();
             submitNow();

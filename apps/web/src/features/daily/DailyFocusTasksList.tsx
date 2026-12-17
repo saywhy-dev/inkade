@@ -139,6 +139,7 @@ function DailyFocusTaskRow({
     <div className="flex items-start gap-3 px-3.5 py-2.5 transition-colors hover:bg-muted/35" data-testid={`daily-focus-task-${task.id}`}>
       <div className="flex h-5 shrink-0 items-center">
         <Checkbox
+          aria-label={t("daily.completeTaskAria", { title: task.title || t("common.untitled") })}
           checked={completed}
           disabled={isReadOnly}
           onCheckedChange={(checked) => toggleFocusTaskMutation.mutate({ task, nextCompleted: Boolean(checked) })}
@@ -206,6 +207,7 @@ function DailyFocusTaskRow({
         )}
         {!isReadOnly && (
           <Button
+            aria-label={t("daily.dispatchAde")}
             onClick={() =>
               openDispatch({
                 target: { entityType: "task", entityId: task.id },
@@ -215,6 +217,7 @@ function DailyFocusTaskRow({
               })
             }
             size="xs"
+            title={t("daily.dispatchAde")}
             variant="ghost"
           >
             <SendIcon className="size-3.5" />

@@ -249,7 +249,8 @@ describe("GlobalStatusBannerHost", () => {
       });
       const mismatchBanner = harness.container.querySelector('[data-banner-kind="protocol_mismatch"]');
       expect(mismatchBanner?.getAttribute("data-tone")).toBe("danger");
-      expect(mismatchBanner?.textContent).toContain("legacy_outbox_mutations");
+      expect(mismatchBanner?.textContent).toContain("Legacy pending edits");
+      expect(mismatchBanner?.textContent).not.toContain("legacy_outbox_mutations");
       act(() => {
         sessionConnectivityStore.setProtocolMismatch({ blocked: false, reason: null, totalCount: 0 });
       });

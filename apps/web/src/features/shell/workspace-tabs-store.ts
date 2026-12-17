@@ -1,6 +1,8 @@
 import { clamp, type DocumentId, type DocumentKind } from "@inkade/core";
+import { t } from "@inkade/i18n";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { flushActiveSaveHandlers } from "../../lib/shortcuts.ts";
 import { createSafeWebStorage } from "../../lib/storage.ts";
 import { registerScopedClientState } from "../../lib/user-scoped-storage.ts";
 import {
@@ -10,7 +12,7 @@ import {
   reduceOpenTab,
   reduceReopenLastClosedTab,
   reduceSyncRouteToActiveTab,
-  shouldShowWorkspaceTabStrip,
+  shouldShowWorkspaceTabStrip as reduceShouldShowWorkspaceTabStrip,
   type SplitPaneMode,
   type WorkspaceTabInput,
   type WorkspaceTabItem,
@@ -19,12 +21,108 @@ import {
 
 export {
   matchWorkspaceTab,
-  shouldShowWorkspaceTabStrip,
   type SplitPaneMode,
   type WorkspaceTabInput,
   type WorkspaceTabItem,
   type WorkspaceTabRouteKind,
 };
+
+/**
+ * Shows the internal tab strip in Web browsers only when 2+ tabs are open (collapsing single-tab
+ * chrome to reclaim vertical writing canvas), while Tauri Desktop keeps even a single tab visible.
+ */
+export function shouldShowWorkspaceTabStrip(
+  enableWorkspaceTabs: boolean,
+  tabCount: number,
+  isTauriDesktop = false,
+): boolean {
+  if (!enableWorkspaceTabs) return false;
+  return isTauriDesktop ? tabCount > 0 : reduceShouldShowWorkspaceTabStrip(enableWorkspaceTabs, tabCount);
+}
+
+export interface TabCloseDirtyState {
+  readonly shouldBlock: boolean;
+  readonly confirmMessage?: string | undefined;
+  readonly onSaveAndClose?: (() => Promise<boolean> | boolean) | undefined;
+  readonly onDiscardAndClose?: (() => void) | undefined;
+}
+
+export interface CloseTabOptions {
+  readonly force?: boolean | undefined;
+  readonly skipFlush?: boolean | undefined;
+  readonly confirmDiscard?: ((confirmMessage: string) => boolean) | undefined;
+}
+
+export interface RequestCloseTabOptions {
+  readonly currentPath?: string | undefined;
+  readonly onNavigatePath?: ((nextPath: string) => void) | undefined;
+}
+
+export interface PendingTabClosePrompt {
+  readonly mode: "single" | "others" | "right";
+  readonly tabId: string;
+  readonly confirmMessage: string;
+  readonly hasSaveAndClose: boolean;
+  readonly currentPath?: string | undefined;
+  readonly navigateAfterClose?: ((nextPath: string) => void) | undefined;
+}
+
+const activeDirtyTabResolvers = new Set<() => TabCloseDirtyState>();
+let activeDialogHostCount = 0;
+
+export function registerTabCloseDirtyResolver(
+  resolver: () => TabCloseDirtyState,
+): () => void {
+  activeDirtyTabResolvers.add(resolver);
+  return () => {
+    activeDirtyTabResolvers.delete(resolver);
+  };
+}
+
+export function registerTabCloseDialogHost(): () => void {
+  activeDialogHostCount += 1;
+  return () => {
+    activeDialogHostCount = Math.max(0, activeDialogHostCount - 1);
+  };
+}
+
+function hasTabCloseDialogHost(): boolean {
+  return activeDialogHostCount > 0;
+}
+
+function resolveDirtyTabCloseState(): TabCloseDirtyState | null {
+  for (const resolver of activeDirtyTabResolvers) {
+    const state = resolver();
+    if (state.shouldBlock) return state;
+  }
+  return null;
+}
+
+function confirmOrBlockDirtyTabClose(
+  options: CloseTabOptions | undefined,
+): { readonly allowed: boolean; readonly dirtyState: TabCloseDirtyState | null } {
+  if (!options?.skipFlush) {
+    flushActiveSaveHandlers();
+  }
+  if (options?.force) {
+    return { allowed: true, dirtyState: null };
+  }
+  const dirtyState = resolveDirtyTabCloseState();
+  if (!dirtyState?.shouldBlock) {
+    return { allowed: true, dirtyState: null };
+  }
+  const message = dirtyState.confirmMessage || t("document.unsavedConfirmMessage");
+  const confirmed = options?.confirmDiscard
+    ? options.confirmDiscard(message)
+    : typeof window !== "undefined" && typeof window.confirm === "function"
+      ? window.confirm(message)
+      : false;
+  if (!confirmed) {
+    return { allowed: false, dirtyState };
+  }
+  dirtyState.onDiscardAndClose?.();
+  return { allowed: true, dirtyState };
+}
 
 export const WORKSPACE_TABS_STORAGE_KEY = "inkade:workspace-tabs";
 export const DEFAULT_SPLIT_PRIMARY_RATIO = 62;
@@ -41,6 +139,9 @@ export interface WorkspaceTabsState {
   readonly splitDocId: DocumentId | null;
   readonly splitPrimaryRatio: number;
 
+  readonly pendingClosePrompt: PendingTabClosePrompt | null;
+  readonly pendingCloseSaving: boolean;
+
   readonly syncRouteToActiveTab: (input: WorkspaceTabInput) => void;
   readonly openTab: (
     input: WorkspaceTabInput,
@@ -48,8 +149,13 @@ export interface WorkspaceTabsState {
   ) => WorkspaceTabItem;
   readonly activateTab: (tabId: string) => WorkspaceTabItem | null;
   readonly switchToTabIndex: (zeroBasedIndex: number) => WorkspaceTabItem | null;
-  readonly closeTab: (tabId?: string) => WorkspaceTabItem | null;
-  readonly closeOtherTabs: (keepTabId: string) => WorkspaceTabItem | null;
+  readonly closeTab: (tabId?: string, options?: CloseTabOptions) => WorkspaceTabItem | null;
+  readonly closeOtherTabs: (keepTabId: string, options?: CloseTabOptions) => WorkspaceTabItem | null;
+  readonly closeTabsToRight: (tabId: string, options?: CloseTabOptions) => WorkspaceTabItem | null;
+  readonly requestCloseTab: (tabId?: string, options?: RequestCloseTabOptions) => WorkspaceTabItem | null;
+  readonly cancelPendingClosePrompt: () => void;
+  readonly discardPendingClosePrompt: () => WorkspaceTabItem | null;
+  readonly saveAndClosePendingPrompt: () => Promise<boolean>;
   readonly reopenLastClosedTab: () => WorkspaceTabItem | null;
   readonly updateTabTitle: (
     matcher: { readonly path?: string | undefined; readonly docId?: DocumentId | undefined },
@@ -77,6 +183,8 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
       splitMode: "doc",
       splitDocId: null,
       splitPrimaryRatio: DEFAULT_SPLIT_PRIMARY_RATIO,
+      pendingClosePrompt: null,
+      pendingCloseSaving: false,
 
       syncRouteToActiveTab: (input) => {
         const patch = reduceSyncRouteToActiveTab(get(), input);
@@ -110,21 +218,149 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
         return found;
       },
 
-      closeTab: (tabId) => {
-        const result = reduceCloseTab(get(), tabId);
+      closeTab: (tabId, options) => {
+        const state = get();
+        const targetId = tabId ?? state.activeTabId;
+        if (!targetId || !state.tabs.some((tab) => tab.id === targetId)) return null;
+        if (targetId === state.activeTabId) {
+          const check = confirmOrBlockDirtyTabClose(options);
+          if (!check.allowed) return null;
+        }
+        const result = reduceCloseTab(get(), targetId);
         if (!result) return null;
         set(result.patch);
         return result.active;
       },
 
-      closeOtherTabs: (keepTabId) => {
+      closeOtherTabs: (keepTabId, options) => {
         const state = get();
         const kept = state.tabs.find((tab) => tab.id === keepTabId);
         if (!kept) return null;
-        const dropped = state.tabs.filter((tab) => tab.id !== keepTabId).reverse();
-        const nextClosed = [...dropped, ...state.closedTabs].slice(0, MAX_CLOSED_TABS);
-        set({ tabs: [kept], activeTabId: kept.id, closedTabs: nextClosed });
-        return kept;
+        if (state.tabs.length <= 1) return kept;
+        if (state.activeTabId !== null && state.activeTabId !== keepTabId) {
+          const check = confirmOrBlockDirtyTabClose(options);
+          if (!check.allowed) return null;
+        }
+        const latest = get();
+        const latestKept = latest.tabs.find((tab) => tab.id === keepTabId);
+        if (!latestKept) return null;
+        const dropped = latest.tabs.filter((tab) => tab.id !== keepTabId).reverse();
+        const nextClosed = [...dropped, ...latest.closedTabs].slice(0, MAX_CLOSED_TABS);
+        set({ tabs: [latestKept], activeTabId: latestKept.id, closedTabs: nextClosed });
+        return latestKept;
+      },
+
+      closeTabsToRight: (tabId, options) => {
+        const state = get();
+        const idx = state.tabs.findIndex((tab) => tab.id === tabId);
+        if (idx < 0 || idx === state.tabs.length - 1) return null;
+        const dropped = state.tabs.slice(idx + 1);
+        const closesActive =
+          state.activeTabId !== null && dropped.some((tab) => tab.id === state.activeTabId);
+        if (closesActive) {
+          const check = confirmOrBlockDirtyTabClose(options);
+          if (!check.allowed) return null;
+        }
+        const latest = get();
+        const latestIdx = latest.tabs.findIndex((tab) => tab.id === tabId);
+        if (latestIdx < 0 || latestIdx === latest.tabs.length - 1) return null;
+        const remaining = latest.tabs.slice(0, latestIdx + 1);
+        const latestDropped = latest.tabs.slice(latestIdx + 1).reverse();
+        const nextClosed = [...latestDropped, ...latest.closedTabs].slice(0, MAX_CLOSED_TABS);
+        const nextActive =
+          remaining.find((tab) => tab.id === latest.activeTabId) ?? remaining[remaining.length - 1]!;
+        set({ tabs: remaining, activeTabId: nextActive.id, closedTabs: nextClosed });
+        return nextActive;
+      },
+
+      requestCloseTab: (tabId, options) => {
+        const state = get();
+        const targetId = tabId ?? state.activeTabId;
+        if (!targetId || !state.tabs.some((tab) => tab.id === targetId)) return null;
+        const isClosingActive = targetId === state.activeTabId;
+        if (isClosingActive) {
+          flushActiveSaveHandlers();
+          const dirtyState = resolveDirtyTabCloseState();
+          if (dirtyState?.shouldBlock) {
+            if (hasTabCloseDialogHost()) {
+              set({
+                pendingClosePrompt: {
+                  mode: "single",
+                  tabId: targetId,
+                  confirmMessage: dirtyState.confirmMessage || t("document.unsavedConfirmMessage"),
+                  hasSaveAndClose: Boolean(dirtyState.onSaveAndClose),
+                  currentPath: options?.currentPath,
+                  navigateAfterClose: options?.onNavigatePath,
+                },
+                pendingCloseSaving: false,
+              });
+              return null;
+            }
+            const next = get().closeTab(targetId, { skipFlush: true });
+            if (next && next.path !== options?.currentPath) {
+              options?.onNavigatePath?.(next.path);
+            }
+            return next;
+          }
+        }
+        const next = get().closeTab(targetId, { force: true, skipFlush: true });
+        if (isClosingActive && next && next.path !== options?.currentPath) {
+          options?.onNavigatePath?.(next.path);
+        }
+        return next;
+      },
+
+      cancelPendingClosePrompt: () => {
+        set({ pendingClosePrompt: null, pendingCloseSaving: false });
+      },
+
+      discardPendingClosePrompt: () => {
+        const prompt = get().pendingClosePrompt;
+        if (!prompt) return null;
+        resolveDirtyTabCloseState()?.onDiscardAndClose?.();
+        set({ pendingClosePrompt: null, pendingCloseSaving: false });
+        const next =
+          prompt.mode === "others"
+            ? get().closeOtherTabs(prompt.tabId, { force: true, skipFlush: true })
+            : prompt.mode === "right"
+              ? get().closeTabsToRight(prompt.tabId, { force: true, skipFlush: true })
+              : get().closeTab(prompt.tabId, { force: true, skipFlush: true });
+        if (next && next.path !== prompt.currentPath) {
+          prompt.navigateAfterClose?.(next.path);
+        }
+        return next;
+      },
+
+      saveAndClosePendingPrompt: async () => {
+        const prompt = get().pendingClosePrompt;
+        if (!prompt) return false;
+        const dirtyState = resolveDirtyTabCloseState();
+        if (!dirtyState?.onSaveAndClose) {
+          set({ pendingClosePrompt: null, pendingCloseSaving: false });
+          return false;
+        }
+        set({ pendingCloseSaving: true });
+        try {
+          const ok = await Promise.resolve(dirtyState.onSaveAndClose());
+          if (!ok) {
+            set({ pendingClosePrompt: null, pendingCloseSaving: false });
+            return false;
+          }
+          set({ pendingClosePrompt: null, pendingCloseSaving: false });
+          const next =
+            prompt.mode === "others"
+              ? get().closeOtherTabs(prompt.tabId, { force: true, skipFlush: true })
+              : prompt.mode === "right"
+                ? get().closeTabsToRight(prompt.tabId, { force: true, skipFlush: true })
+                : get().closeTab(prompt.tabId, { force: true, skipFlush: true });
+          if (next && next.path !== prompt.currentPath) {
+            prompt.navigateAfterClose?.(next.path);
+          }
+          return true;
+        } catch {
+          set({ pendingClosePrompt: null, pendingCloseSaving: false });
+          return false;
+        }
       },
 
       reopenLastClosedTab: () => {
@@ -199,6 +435,8 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
           splitMode: "doc",
           splitDocId: null,
           splitPrimaryRatio: DEFAULT_SPLIT_PRIMARY_RATIO,
+          pendingClosePrompt: null,
+          pendingCloseSaving: false,
         }),
     }),
     {

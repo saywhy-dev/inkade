@@ -16,6 +16,7 @@ import {
   useInkadeMutation,
   useInkadeTokens,
   useRollbackAuditBatchMutation,
+  useSessionCapabilities,
 } from "@inkade/sdk/react";
 import {
   Badge,
@@ -76,12 +77,14 @@ function AuditBatchesStrip({
   batches,
   selectedBatchId,
   rollingBackBatchId,
+  canRollback,
   onSelectBatch,
   onRollbackBatch,
 }: {
   readonly batches: readonly AuditBatchDigestSummary[];
   readonly selectedBatchId: AuditBatchId | null;
   readonly rollingBackBatchId: AuditBatchId | null;
+  readonly canRollback: boolean;
   readonly onSelectBatch: (batchId: AuditBatchId | null) => void;
   readonly onRollbackBatch: (batchId: AuditBatchId) => void;
 }): React.ReactElement | null {
@@ -135,7 +138,7 @@ function AuditBatchesStrip({
                 >
                   {isSelected ? t("settings.auditBatchClearFilterBtn") : t("settings.auditBatchFilterBtn")}
                 </Button>
-                {batch.reversible && !batch.reversed ? (
+                {canRollback && batch.reversible && !batch.reversed ? (
                   <Button
                     data-testid={`rollback-batch-${batch.batchId}`}
                     loading={rollingBackBatchId === batch.batchId}
@@ -233,6 +236,8 @@ function updateOptionalRouterSearchQuery(router: unknown, nextQuery: string): vo
 
 function useAuditLogsController() {
   const { t } = useInkadeTranslation();
+  const capabilities = useSessionCapabilities();
+  const canRollback = capabilities.isUnrestrictedAdmin;
   const router = useRouter({ warn: false }) as unknown;
   const [viewMode, setViewMode] = useState<"timeline" | "table">("timeline");
   const [hoveredAuditId, setHoveredAuditId] = useState<AuditLogId | null>(null);
@@ -314,7 +319,8 @@ function useAuditLogsController() {
     batchFilter, setBatchFilter,
     actionFilter, setActionFilter,
     includeReadOnly, setIncludeReadOnly,
-    logsQuery, rollbackMutation, rollbackBatchMutation,
+    canRollback,
+    logsQuery, batchesQuery, rollbackMutation, rollbackBatchMutation,
     tokens, batches, visibleLogs, docTitleById,
     affectedCascadeIdSet, ledgerSummaryText, decisionLabels,
   };
@@ -365,6 +371,7 @@ export function AuditLogsSection(): React.ReactElement {
         />
         <AuditBatchesStrip
           batches={ctrl.batches}
+          canRollback={ctrl.canRollback}
           onRollbackBatch={(batchId) => ctrl.rollbackBatchMutation.mutate({ batchId })}
           onSelectBatch={ctrl.setBatchFilter}
           rollingBackBatchId={
@@ -374,12 +381,19 @@ export function AuditLogsSection(): React.ReactElement {
         />
         <AuditLogsListBody
           affectedCascadeIdSet={ctrl.affectedCascadeIdSet}
+          canRollback={ctrl.canRollback}
           decisionLabels={ctrl.decisionLabels}
           docTitleById={ctrl.docTitleById}
+          error={ctrl.logsQuery.error ?? ctrl.batchesQuery.error}
           hoveredAuditId={ctrl.hoveredAuditId}
+          isError={ctrl.logsQuery.isError || ctrl.batchesQuery.isError}
           isPending={ctrl.logsQuery.isPending}
           logs={ctrl.visibleLogs}
           onHoverRollback={ctrl.setHoveredAuditId}
+          onRetry={() => {
+            void ctrl.logsQuery.refetch();
+            void ctrl.batchesQuery.refetch();
+          }}
           onRollback={(id) => ctrl.rollbackMutation.mutate(id)}
           rollingBackId={ctrl.rollbackMutation.isPending ? (ctrl.rollbackMutation.variables ?? null) : null}
           viewMode={ctrl.viewMode}

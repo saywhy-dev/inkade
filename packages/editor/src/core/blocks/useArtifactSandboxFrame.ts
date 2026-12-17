@@ -9,9 +9,10 @@ import {
 } from "@inkade/core";
 import type { DispatchEntityCommentResult } from "../marginalia-helpers.ts";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeNotifier, useResolvedTheme } from "@inkade/ui";
+import { inkadeNotifier, resolveUserFacingError, useResolvedTheme } from "@inkade/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { InkadeTranslate } from "../editor-formatters.ts";
+import { resolveEditorError } from "../UserFacingErrorNotice.tsx";
 import {
   buildSandboxThemePayload,
   isRemoteProxyLoopbackSandbox,
@@ -42,7 +43,11 @@ type SandboxStatusState =
       readonly handshakeReady: boolean;
       readonly handshakeTimedOut: boolean;
     }
-  | { readonly phase: "error"; readonly loadError: string };
+  | {
+      readonly phase: "error";
+      readonly loadError: string;
+      readonly loadErrorDetail: string | null;
+    };
 
 interface FrameUiState {
   readonly refreshNonce: number;
@@ -87,7 +92,9 @@ function handleArtifactCommentMessage(params: {
       sendReply(true, { payload: result });
     })
     .catch((err: unknown) => {
-      const msg = err instanceof Error ? err.message : t("inkadeArtifact.commentFailedToast");
+      const msg = resolveUserFacingError(err, {
+        fallbackDescription: t("inkadeArtifact.commentFailedToast"),
+      }).description;
       inkadeNotifier.error(t("inkadeArtifact.commentFailedToast"), err);
       sendReply(false, { error: msg });
     });
@@ -134,6 +141,7 @@ export function useArtifactSandboxFrame({
     sandbox.phase === "ready" || sandbox.phase === "loading" ? sandbox.ticket : null;
   const loading = sandbox.phase === "loading";
   const loadError = sandbox.phase === "error" ? sandbox.loadError : null;
+  const loadErrorDetail = sandbox.phase === "error" ? sandbox.loadErrorDetail : null;
   const handshakeReady = sandbox.phase === "ready" ? sandbox.handshakeReady : false;
   const handshakeTimedOut = sandbox.phase === "ready" ? sandbox.handshakeTimedOut : false;
   const remoteSandboxUnreachable = Boolean(
@@ -172,9 +180,11 @@ export function useArtifactSandboxFrame({
       })
       .catch((err: unknown) => {
         if (!cancelled) {
+          const resolved = resolveEditorError(err, t("inkadeArtifact.loadFailed"));
           setSandbox({
             phase: "error",
-            loadError: err instanceof Error ? err.message : t("inkadeArtifact.loadFailed"),
+            loadError: resolved.message,
+            loadErrorDetail: resolved.detail,
           });
         }
       });
@@ -264,6 +274,7 @@ export function useArtifactSandboxFrame({
     ticket,
     loading,
     loadError,
+    loadErrorDetail,
     handshakeReady,
     handshakeTimedOut,
     remoteSandboxUnreachable,

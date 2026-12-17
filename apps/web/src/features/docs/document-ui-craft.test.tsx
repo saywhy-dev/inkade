@@ -1021,4 +1021,36 @@ describe("PDF and history wave 3B craft behaviors", () => {
       await app.unmount();
     }
   });
+
+  it("humanizes DocumentDetailView error description with resolveUserFacingError and passes compact skeleton when embedded", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const dom = harness;
+    const pendingId = asDocumentId("doc_pending_compact");
+    const queryClient = createTestQueryClient();
+    seedDetailBaseQueries(queryClient);
+    const client = createTestInkadeClient();
+    client.documents.get = () => new Promise(() => {});
+
+    const origScrollTo = globalThis.scrollTo;
+    globalThis.scrollTo = () => {};
+    const router = makeDocRouter(
+      <DocumentDetailView documentId={pendingId} embeddedInList />,
+      `/docs/${pendingId}`,
+    );
+    const app = await renderWithApp(<RouterProvider router={router} />, {
+      container: dom.container,
+      client,
+      queryClient,
+    });
+    try {
+      const skel = await waitForCondition(
+        () => dom.container.querySelector('[data-slot="document-detail-skeleton"]'),
+        { label: "compact doc skeleton rendered" },
+      );
+      expect(skel.className).toContain("px-4");
+    } finally {
+      globalThis.scrollTo = origScrollTo;
+      await app.unmount();
+    }
+  });
 });

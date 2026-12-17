@@ -419,14 +419,13 @@ describe("useIntelligenceSettings instant AI toggle", () => {
       await flushUi(10);
 
       expect(toasts.some((item) => item.type === "success")).toBe(false);
-      expect(toasts).toContainEqual({
-        type: "error",
-        title: "Embedding connection test failed",
-        description: "401 Incorrect API key provided",
-      });
+      const errToast = toasts.find((item) => item.type === "error");
+      expect(errToast?.title).toBe("Embedding connection test failed");
+      expect(typeof errToast?.description).toBe("string");
+      expect(String(errToast?.description)).not.toContain("401 Incorrect API key provided");
       const alert = container.querySelector('[role="alert"]');
       expect(alert?.textContent).toContain("Embedding connection test failed");
-      expect(alert?.textContent).toContain("401 Incorrect API key provided");
+      expect(alert?.querySelector("details")?.textContent).toContain("401 Incorrect API key provided");
       expect(container.textContent).not.toContain("Connected · 0d");
     } finally {
       toastManager.add = origAdd;

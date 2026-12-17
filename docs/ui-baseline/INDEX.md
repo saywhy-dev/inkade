@@ -4,7 +4,8 @@
 > **Wave 1–4 收口复拍**：`db5a1032`（2026-12-13，隔离实例 `127.0.0.1:43210` + 一次性数据目录，复拍 `daily/{desktop-1440-light,desktop-1440-dark}`、`inbox/desktop-1440-light`、`tasks/{board-1440-light,agenda-1440-light,desktop-1440-dark}` 共 6 帧，其余帧沿用 `d1d86fe4`）<br>
 > **Workspace Trust & Continuity + Wave 3A–3D 复拍**：`ff6753de`（v4，2026-12-15，复拍 `daily/mobile-390-light`、`overlays/quick-capture-1440` 共 2 帧）+ `4f69d91a`（v5，2026-12-15，复拍 `graph/desktop-1440-light`、`tasks/agenda-1440-light`、`threads/desktop-1440-light` 共 3 帧）+ `6acc8c4b`（v6，2026-12-15，Tag 高对比柔彩精修后复拍 `library/{table,board,list}-1440-light`、`tasks/{board-1440-light,desktop-1440-dark}`、`inbox/desktop-1440-light`、`daily/desktop-1440-light` 共 7 帧）<br>
 > **原生 Android 15 实机基线**：`6600fee5`+P2（2026-12-17，Android 15 `g1scan` 模拟器 · Expo SDK 58 Release APK 14/14 经典主流程 + 6/6 扩展 V2.3 屏全绿、0 fatal、22/22 视觉复检通过，更新 `mobile-android/` 共 22 张代表帧：连接、Daily、Inbox、Library、Tasks 列表/Agenda 含定时块/未排期池、Space Hub、Project 详情、Threads、Search、Capture 常规/多态切换、文档阅读/编辑/修订、设置 Hub/外观浅暗/阅读排版/同步健康/工作区）<br>
-> **机器清单**：[manifest.json](./manifest.json)（82 张精选代表图：78 张实机页面态 + 4 张 Linear 2026 标杆参考，含 22 张原生 Android 15 V2.3 基线帧）  
+> **Phase 0–4 全站 UI/UX 与 Agent IA 合并收口复拍**：`phase4-ux-ia`（2026-12-17，隔离 Showcase 实例，复拍受影响的 16 帧代表图：`daily/{desktop-1440-light,desktop-1440-dark}`、`inbox/desktop-1440-light`、`tasks/{list,board,agenda,desktop}-1440-*`、`library/{list,grid}-1440-light`、`document/{article-1440-inkade-light,header-more-menu-1440,inspector-open-1440}`、`settings/{workspace-1440-light,sync-1280-light,integrations-1440-light,capture-1440-light}`；原 `/threads` 路由已于 Phase 2 物理退役，旧帧保留作历史对照）<br>
+> **机器清单**：[manifest.json](./manifest.json)（84 张精选代表图：80 张实机页面态 + 4 张 Linear 2026 标杆参考，含 22 张原生 Android 15 V2.3 基线帧）  
 > **更新规范**：见 [README.md](./README.md) · **历史视觉专项账本**：[../VISUAL-AND-UX-DEFECT-AUDIT-RECORD.md](../VISUAL-AND-UX-DEFECT-AUDIT-RECORD.md) · **历史视觉专项计划**：[../UIUX-CRAFT-REMEDIATION-PLAN.md](../UIUX-CRAFT-REMEDIATION-PLAN.md)
 
 ---
@@ -45,17 +46,17 @@
   - [长文+批注轨 1440 Inkade 浅色](./captures/document/article-1440-inkade-light.png) · [长文 1440 Linear 暗色](./captures/document/article-1440-linear-dark.png) · [表格 1024 窄桌面](./captures/document/article-table-1024-light.png) · [Inspector 打开态](./captures/document/inspector-open-1440.png) · [Inspector 批注 Tab](./captures/document/inspector-annotations-1440.png) · [行内属性表展开态](./captures/document/properties-grid-1440.png) · [顶栏 ··· 菜单](./captures/document/header-more-menu-1440.png) · [移动端 390](./captures/document/mobile-390-light.png)
 - **缺失待补状态**：`⬜ Side Peek 轻侧预览抽屉` · `⬜ Split Pane 双栏对照` · `⬜ Clip 网页剪藏只读/解锁态` · `⬜ PDF 精读视图` · `⬜ Slash / 与 [[ 双链触发菜单及 Wikilink HoverCard` · `⬜ 加载骨架 DocumentDetailSkeleton`
 
-## 7. AI 线程、知识图谱与废纸篓（`/threads`、`/graph`、`/trash`）
-- **核心源码**：`apps/web/src/features/threads/ThreadsView.tsx`、`apps/web/src/pages/graph/{GraphCanvas.tsx,GraphToolbar.tsx}`、`apps/web/src/pages/TrashPage.tsx`
+## 7. 知识图谱与废纸篓（`/graph`、`/trash`；原 `/threads` 已于 Phase 2 退役并收口至 `/inbox`）
+- **核心源码**：`apps/web/src/pages/graph/{GraphCanvas.tsx,GraphToolbar.tsx}`、`apps/web/src/pages/TrashPage.tsx`（原 `apps/web/src/features/threads/` 已物理删除）
 - **已归档截图**：
-  - [AI 线程主态 1440](./captures/threads/desktop-1440-light.png) · [等待我处理矛盾空态](./captures/threads/waiting-empty-1440.png) · [定时简报弹窗](./captures/threads/briefings-1440.png) · [知识图谱 1440](./captures/graph/desktop-1440-light.png) · [废纸篓空态 1440](./captures/trash/empty-1440-light.png)
-- **缺失待补状态**：`⬜ Threads 冲突审阅态` · `⬜ Graph 节点选中抽屉与暗色态` · `⬜ Trash 含已删文档恢复/彻底删除态`
+  - [知识图谱 1440](./captures/graph/desktop-1440-light.png) · [废纸篓空态 1440](./captures/trash/empty-1440-light.png) · *历史归档对照（已退役 `/threads`）*：[AI 线程主态 1440](./captures/threads/desktop-1440-light.png) · [等待我处理矛盾空态](./captures/threads/waiting-empty-1440.png) · [定时简报弹窗](./captures/threads/briefings-1440.png)
+- **缺失待补状态**：`⬜ Graph 节点选中抽屉与暗色态` · `⬜ Trash 含已删文档恢复/彻底删除态`
 
-## 8. 全站设置体系（`/settings/*` 10 页 + 个人偏好弹窗 4 Tab）
-- **核心源码**：`apps/web/src/pages/settings/{SettingsLayout.tsx,registry.ts,WorkspaceSettings.tsx,AppearanceSettings.tsx,TokensAndScopeSettings.tsx,SyncAndMirrorSettings.tsx,SecurityAndAuditSettings.tsx}`、`apps/web/src/components/SettingsModal.tsx`
+## 8. 全站设置体系（`/settings/*` 11 页 + 个人偏好弹窗 4 Tab）
+- **核心源码**：`apps/web/src/pages/settings/{SettingsLayout.tsx,registry.ts,WorkspaceSettings.tsx,AppearanceSettings.tsx,TokensAndScopeSettings.tsx,IntegrationsSettings.tsx,CaptureSettings.tsx,SyncAndMirrorSettings.tsx,SecurityAndAuditSettings.tsx}`、`apps/web/src/components/SettingsModal.tsx`
 - **已归档截图**：
-  - [工作区与成员 1440](./captures/settings/workspace-1440-light.png) · [外观设置 1440](./captures/settings/appearance-1440-light.png) · [令牌与作用域 Linear 皮肤](./captures/settings/tokens-1440-linear-light.png) · [离线同步与镜像 1280](./captures/settings/sync-1280-light.png) · [安全与审计 1280](./captures/settings/security-1280-light.png) · [设置移动端 390](./captures/settings/mobile-390-light.png)
-- **缺失待补状态**：`⬜ 空间管理 / 标签与模板 / 公开站点 / AI 检索 / AI 接入 / 存储迁移 其余 6 页 1440 截图` · `⬜ 暗色设置全页` · `⬜ 表单校验报错态`
+  - [工作区与成员 1440](./captures/settings/workspace-1440-light.png) · [外观设置 1440](./captures/settings/appearance-1440-light.png) · [令牌与作用域 Linear 皮肤](./captures/settings/tokens-1440-linear-light.png) · [外部 Agent 与连接 1440](./captures/settings/integrations-1440-light.png) · [采集与导入 1440](./captures/settings/capture-1440-light.png) · [离线同步与镜像 1280](./captures/settings/sync-1280-light.png) · [安全与审计 1280](./captures/settings/security-1280-light.png) · [设置移动端 390](./captures/settings/mobile-390-light.png)
+- **缺失待补状态**：`⬜ 空间管理 / 标签与模板 / 公开站点 / AI 检索 / 存储迁移 其余 5 页 1440 截图` · `⬜ 暗色设置全页` · `⬜ 表单校验报错态`
 
 ## 9. 全局浮层与导航 chrome
 - **核心源码**：`apps/web/src/components/{QuickCaptureDrawer.tsx,CommandPalette.tsx,SettingsModal.tsx}`、`apps/web/src/components/workspace-sidebar/SidebarWorkspaceMenu.tsx`

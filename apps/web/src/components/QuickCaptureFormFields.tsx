@@ -4,7 +4,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeTags, useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import {
   Badge, Button, cn, FormControl, FormField, FormItem, FormMessage, Input,
-  SpaceIcon, Spinner, TagChipsInput, TagPill, isSemanticHue, type SemanticHue, type TagSuggestionItem,
+  isImeReactKeyEvent, SpaceIcon, Spinner, TagChipsInput, TagPill, isSemanticHue, type SemanticHue, type TagSuggestionItem,
 } from "@inkade/ui";
 import {
   ArrowRightIcon, CheckCircleIcon, GlobeIcon, Link2Icon, SparklesIcon,
@@ -90,6 +90,7 @@ function QuickCaptureTitleField({ showTitle }: { readonly showTitle: boolean }):
                   }
                 }}
                 onKeyDown={(event) => {
+                  if (isImeReactKeyEvent(event)) return;
                   if (event.key === "Enter") {
                     event.preventDefault();
                     actions.composerRef.current?.focus();

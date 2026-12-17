@@ -15,6 +15,7 @@ import {
 import { PlusIcon, TagIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 
 export function WorkspaceTagRegistryReader({
   onTags,
@@ -230,7 +231,7 @@ export function DocumentTagComboPicker({
             onCompositionEnd={() => { composingRef.current = false; }}
             onCompositionStart={() => { composingRef.current = true; }}
             onKeyDown={(e) => {
-              if (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (composingRef.current || isImeReactKeyEvent(e)) return;
               if (e.key === "ArrowDown" && options.length > 0) {
                 e.preventDefault();
                 setActiveIdx((prev) => (prev + 1) % options.length);

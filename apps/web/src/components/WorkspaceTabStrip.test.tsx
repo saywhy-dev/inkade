@@ -8,13 +8,18 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import React, { act } from "react";
 import {
   installWebDomHarness,
   waitForCondition,
   type WebDomHarness,
 } from "../test-utils/dom-harness.ts";
 import { renderWithApp } from "../test-utils/render-with-app.tsx";
+import { registerSaveFlushHandler } from "@inkade/ui";
+import {
+  clearUnsavedNavigationBlocker,
+  setUnsavedNavigationBlocker,
+} from "../features/shell/workspace-shell-store.ts";
 import {
   useWorkspaceTabsStore,
   type WorkspaceTabItem,
@@ -48,9 +53,10 @@ describe("WorkspaceTabStrip", () => {
   let harness: WebDomHarness | null = null;
 
   afterEach(() => {
+    clearUnsavedNavigationBlocker();
     harness?.cleanup();
     harness = null;
-    useWorkspaceTabsStore.setState({ activeTabId: null, closedTabs: [], tabs: [] });
+    useWorkspaceTabsStore.getState().resetAll();
   });
 
   it("renders tabs, activates them and closes/reopens tabs", async () => {
@@ -120,6 +126,150 @@ describe("WorkspaceTabStrip", () => {
     try {
       expect(harness.container.querySelector('[data-testid="workspace-tab-strip"]')).toBeNull();
     } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("auto-collapses single tab in Web browser mode while keeping single tab visible in Tauri Desktop mode", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    harness.window.HTMLElement.prototype.scrollTo = () => {};
+    harness.window.scrollTo = () => {};
+    useWorkspaceTabsStore.setState({
+      activeTabId: "tab_doc",
+      closedTabs: [],
+      tabs: [TABS[0]!],
+    });
+
+    let setTauriMode: ((next: boolean) => void) | null = null;
+    function StripModeHost(): React.ReactElement {
+      const [tauri, setTauri] = React.useState(false);
+      setTauriMode = setTauri;
+      return (
+        <WorkspaceTabStrip
+          enabled
+          isDesktop
+          isTauriDesktop={tauri}
+          onNavigatePath={() => {}}
+          onOpenCommandPalette={() => {}}
+          pathname="/docs/doc_strip"
+          searchStr=""
+        />
+      );
+    }
+    const router = createStripRouter(<StripModeHost />);
+    const handle = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+    });
+    try {
+      expect(harness.container.querySelector('[data-testid="workspace-tab-strip"]')).toBeNull();
+
+      // Expanding to 2 tabs on Web reveals the strip
+      act(() => {
+        useWorkspaceTabsStore.setState({ tabs: TABS });
+      });
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="workspace-tab-strip"]'),
+        { label: "web strip expands when tabs.length >= 2" },
+      );
+
+      // Single tab on Tauri Desktop stays visible
+      act(() => {
+        useWorkspaceTabsStore.setState({ tabs: [TABS[0]!] });
+        setTauriMode?.(true);
+      });
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="workspace-tab-strip"]'),
+        { label: "desktop strip visible for single tab" },
+      );
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("flushes active save handlers and confirms before closing a dirty active tab", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    harness.window.HTMLElement.prototype.scrollTo = () => {};
+    harness.window.scrollTo = () => {};
+    useWorkspaceTabsStore.setState({
+      activeTabId: "tab_doc",
+      closedTabs: [],
+      tabs: TABS,
+    });
+
+    const events: string[] = [];
+    const unregisterFlush = registerSaveFlushHandler(() => {
+      events.push("flush");
+    });
+    setUnsavedNavigationBlocker({
+      shouldBlock: true,
+      confirmMessage: "You have unsaved edits",
+      options: {
+        onSaveAndLeave: () => {
+          events.push("save");
+          return Promise.resolve(true);
+        },
+        onDiscardAndLeave: () => {
+          events.push("discard");
+        },
+      },
+    });
+
+    const navigated: string[] = [];
+    const router = createStripRouter(
+      <WorkspaceTabStrip
+        enabled
+        isDesktop
+        isTauriDesktop
+        onNavigatePath={(path) => navigated.push(path)}
+        onOpenCommandPalette={() => {}}
+        pathname="/docs/doc_strip"
+        searchStr=""
+      />,
+    );
+    const handle = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+    });
+    try {
+      const strip = await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="workspace-tab-strip"]'),
+        { label: "workspace tab strip mounted for dirty close" },
+      );
+      const closeBtn = strip.querySelector<HTMLButtonElement>('button[aria-label="Close tab"]');
+      click(closeBtn);
+
+      expect(events).toEqual(["flush"]);
+      expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(2);
+
+      const dialog = await waitForCondition(
+        () => harness!.document.body.querySelector('[data-testid="tab-close-unsaved-dialog"]'),
+        { label: "tab close unsaved confirmation dialog" },
+      );
+      const keepBtn = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+        b.textContent?.includes("Keep Editing"),
+      );
+      click(keepBtn);
+      expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(2);
+
+      click(closeBtn);
+      const dialog2 = await waitForCondition(
+        () => harness!.document.body.querySelector('[data-testid="tab-close-unsaved-dialog"]'),
+        { label: "tab close unsaved dialog reopened" },
+      );
+      const saveBtn = [...dialog2.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+        b.textContent?.includes("Save & Leave"),
+      );
+      await act(async () => {
+        saveBtn?.click();
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () => (useWorkspaceTabsStore.getState().tabs.length === 1 ? true : null),
+        { label: "tab closed after Save & Leave" },
+      );
+      expect(events).toEqual(["flush", "flush", "save"]);
+      expect(navigated).toEqual(["/daily"]);
+    } finally {
+      unregisterFlush();
       await handle.unmount();
     }
   });

@@ -352,10 +352,12 @@ test.describe("UI/UX Craft & Anti-Regression Gates", () => {
     const groupAddBtn = page.locator('[data-testid^="tasks-group-add-"]').first();
     await expect(groupAddBtn).toBeVisible();
     await groupAddBtn.click();
-    const groupAddForm = page.locator('[data-testid^="tasks-group-add-form-"]').first();
-    await expect(groupAddForm).toBeVisible();
-    await expect(groupAddForm.getByRole("textbox")).toBeFocused();
-    await expect(page.locator('input[placeholder*="快速新增"]')).toHaveCount(0);
+    const captureDialog = page.getByRole("dialog");
+    await expect(captureDialog).toBeVisible();
+    await expect(captureDialog.getByTestId("quick-capture-title-input")).toBeFocused();
+    await expect(page.locator('[data-testid^="tasks-group-add-form-"]')).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(captureDialog).toHaveCount(0);
 
     // Mock /api/v1/tasks 500 -> truthful "无法加载待办" copy (never "无法加载文档")
     await page.route("**/api/v1/tasks**", (route) => {

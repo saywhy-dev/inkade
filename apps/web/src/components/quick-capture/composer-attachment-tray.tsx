@@ -1,6 +1,6 @@
 import { formatBytes } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, InlineCallout, Spinner } from "@inkade/ui";
+import { Button, InlineCallout, resolveUserFacingError, Spinner } from "@inkade/ui";
 import {
   AlertCircleIcon,
   BookOpenIcon,
@@ -83,6 +83,7 @@ function AttachmentTrayItem({
   const isImage = isImageAttachment(item.mimeType, item.filename);
   const isUploading = item.status === "uploading";
   const isError = item.status === "error";
+  const resolvedError = isError ? resolveUserFacingError(item.errorMessage) : null;
 
   return (
     <div
@@ -105,8 +106,12 @@ function AttachmentTrayItem({
         <div className="flex items-center gap-1 text-[11px] text-muted-foreground tabular-nums">
           <span>{formatBytes(item.byteSize)}</span>
           {isUploading ? <Spinner className="size-3 text-primary" /> : null}
-          {isError ? (
-            <span className="inline-flex items-center text-destructive-text" title={item.errorMessage}>
+          {isError && resolvedError ? (
+            <span
+              aria-label={resolvedError.description}
+              className="inline-flex items-center text-destructive-text"
+              title={resolvedError.description}
+            >
               <AlertCircleIcon className="size-3" />
             </span>
           ) : null}
@@ -157,6 +162,10 @@ export function ComposerAttachmentTray(): React.ReactElement {
   const actions = useQuickCaptureActions();
   const hasAttachments = attachments.items.length > 0;
   const hasPendingBind = attachments.pendingBindRecovery !== null;
+  const failedAttachment = attachments.items.find((item) => item.status === "error");
+  const resolvedFailedAttachment = failedAttachment
+    ? resolveUserFacingError(failedAttachment.errorMessage)
+    : null;
   const showPdfStudyCta = Boolean(
     !hasPendingBind && attachments.singlePdfCandidate && !draft.title.trim() && !draft.text.trim(),
   );
@@ -189,6 +198,26 @@ export function ComposerAttachmentTray(): React.ReactElement {
             </Button>
           ) : null}
         </div>
+        {resolvedFailedAttachment ? (
+          <InlineCallout
+            className="px-2 py-1.5"
+            role="status"
+            testId="quick-capture-attachment-upload-error"
+            tone="danger"
+          >
+            <div className="flex flex-col gap-1">
+              <span>{resolvedFailedAttachment.description}</span>
+              {resolvedFailedAttachment.technicalDetail ? (
+                <details className="text-[11px] opacity-85">
+                  <summary className="cursor-pointer select-none">{t("common.errorTechnicalDetails")}</summary>
+                  <pre className="mt-1 max-h-20 overflow-auto whitespace-pre-wrap break-words font-mono">
+                    {resolvedFailedAttachment.technicalDetail}
+                  </pre>
+                </details>
+              ) : null}
+            </div>
+          </InlineCallout>
+        ) : null}
         {hasPendingBind ? (
           <InlineCallout
             actions={

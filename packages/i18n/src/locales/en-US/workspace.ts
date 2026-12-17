@@ -9,6 +9,7 @@ export const enUSWorkspace = {
     dispatchAde: "Send to External AI",
     loadFailedTitle: "Unable to load outline for {{date}}",
     loadFailedFallback: "Please check your access scope or network status.",
+    technicalDetails: "Technical details",
     invalidDateTitle: "Invalid date: {{date}}",
     invalidDateDescription: "\"{{date}}\" is not a real calendar date, so no daily notes were loaded. Check the date in the address bar, or jump back to today to keep writing.",
     invalidDateBackToToday: "Back to today",

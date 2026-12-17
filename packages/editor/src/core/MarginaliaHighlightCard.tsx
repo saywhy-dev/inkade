@@ -170,7 +170,7 @@ function CommentCardHeader({
       {hasActions && (
         <div
           className={cn(
-            "absolute top-1.5 right-1.5 z-10 flex items-center gap-0.5 rounded-md border border-border/60 bg-popover/95 p-0.5 shadow-xs backdrop-blur-xs transition-opacity duration-[var(--duration-quick)]",
+            "absolute -top-3.5 right-1.5 z-10 flex items-center gap-0.5 rounded-md border border-border/60 bg-popover/95 p-0.5 shadow-xs backdrop-blur-xs transition-opacity duration-[var(--duration-quick)]",
             floatingActionsVisible
               ? "pointer-events-auto opacity-100"
               : "pointer-events-none opacity-0 group-hover/mcard:pointer-events-auto group-hover/mcard:opacity-100 group-focus-within/mcard:pointer-events-auto group-focus-within/mcard:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100",
@@ -178,22 +178,22 @@ function CommentCardHeader({
           data-slot="marginalia-card-actions"
         >
           {!isResolved && actions.onResolveComment && (
-            <Button aria-label={t("reader.resolveThread")} onClick={() => actions.onResolveComment?.(comment.id)} size="icon-sm" title={t("reader.resolveThread")} variant="ghost"><CheckCircleIcon className="size-4" /></Button>
+            <Button aria-label={t("reader.resolveThread")} onClick={() => actions.onResolveComment?.(comment.id)} size="icon-xs" title={t("reader.resolveThread")} variant="ghost"><CheckCircleIcon className="size-3.5" /></Button>
           )}
           {isResolved && actions.onReopenComment && (
-            <Button aria-label={t("reader.reopenThread")} onClick={() => actions.onReopenComment?.(comment.id)} size="icon-sm" title={t("reader.reopenThread")} variant="ghost"><RotateCcwIcon className="size-4" /></Button>
+            <Button aria-label={t("reader.reopenThread")} onClick={() => actions.onReopenComment?.(comment.id)} size="icon-xs" title={t("reader.reopenThread")} variant="ghost"><RotateCcwIcon className="size-3.5" /></Button>
           )}
           {actions.onUpdateComment && (
-            <Button aria-label={t("reader.editNote")} onClick={actions.onToggleEdit} size="icon-sm" variant="ghost"><PencilIcon className="size-4" /></Button>
+            <Button aria-label={t("reader.editNote")} onClick={actions.onToggleEdit} size="icon-xs" variant="ghost"><PencilIcon className="size-3.5" /></Button>
           )}
           {actions.onAskFromComment && (
-            <Button aria-label={t("reader.askAgent")} onClick={() => actions.onAskFromComment?.(comment)} size="icon-sm" variant="ghost"><SparklesIcon className="size-4" /></Button>
+            <Button aria-label={t("reader.askAgent")} onClick={() => actions.onAskFromComment?.(comment)} size="icon-xs" variant="ghost"><SparklesIcon className="size-3.5" /></Button>
           )}
           {actions.onConvertToTask && (
-            <Button aria-label={t("document.convertToTask")} data-testid={`marginalia-convert-task-${comment.id}`} onClick={() => void actions.onConvertToTask?.(comment)} size="icon-sm" title={t("document.convertToTask")} variant="ghost"><CheckSquareIcon className="size-4" /></Button>
+            <Button aria-label={t("document.convertToTask")} data-testid={`marginalia-convert-task-${comment.id}`} onClick={() => void actions.onConvertToTask?.(comment)} size="icon-xs" title={t("document.convertToTask")} variant="ghost"><CheckSquareIcon className="size-3.5" /></Button>
           )}
           {actions.onDeleteComment && (
-            <Button aria-label={t("reader.deleteHighlight")} onClick={() => actions.onDeleteComment?.(comment.id)} size="icon-sm" variant="ghost"><TrashIcon className="size-4 text-muted-foreground hover:text-destructive-text" /></Button>
+            <Button aria-label={t("reader.deleteHighlight")} onClick={() => actions.onDeleteComment?.(comment.id)} size="icon-xs" variant="ghost"><TrashIcon className="size-3.5 text-muted-foreground hover:text-destructive-text" /></Button>
           )}
         </div>
       )}

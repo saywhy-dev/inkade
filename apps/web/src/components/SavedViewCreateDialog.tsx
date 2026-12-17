@@ -47,6 +47,7 @@ import { z } from "zod";
 import { reconcileSavedViewScalarRules } from "../features/library/hooks/saved-view-filter-reconcile.ts";
 import { DraftDiscardCallout, useDraftCloseGuard } from "./quick-capture/quick-capture-surface.tsx";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
+import { isImeReactKeyEvent } from "../lib/shortcuts.ts";
 import { SpacePicker } from "../features/shell/pickers/SpacePicker.tsx";
 import type { SavedViewDialogDraft } from "../features/shell/workspace-shell-types.ts";
 import {
@@ -515,7 +516,13 @@ export function SavedViewCreateDialog({
           </DialogTitle>
           <DialogDescription>{description ?? t("nav.savedViewDialogDesc")}</DialogDescription>
         </DialogHeader>
-        <form noValidate onSubmit={(e) => void handleSubmit(e)}>
+        <form
+          noValidate
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && isImeReactKeyEvent(e)) e.preventDefault();
+          }}
+          onSubmit={(e) => void handleSubmit(e)}
+        >
           <Form {...form}>
             <SavedViewFormFields
               advancedOpen={advancedOpen}

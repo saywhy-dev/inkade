@@ -2,7 +2,7 @@
 
 import { asDocumentId, resolveDocumentDisplayTitle } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, cn, EditorPopoverSurface, Input } from "@inkade/ui";
+import { Badge, Button, cn, EditorPopoverSurface, Input, isImeReactKeyEvent } from "@inkade/ui";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import { CheckIcon, CopyIcon, ExternalLinkIcon, PencilIcon, UnlinkIcon } from "@inkade/ui/icons";
@@ -146,6 +146,7 @@ export function LinkBubblePopover({
                   if (hrefError) setHrefError(null);
                 }}
                 onKeyDown={(e) => {
+                  if (isImeReactKeyEvent(e)) return;
                   if (e.key === "Escape") {
                     e.preventDefault();
                     setEditing(false);

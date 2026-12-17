@@ -47,6 +47,10 @@ describe("settings Layer 1 single section registry", () => {
   test("resolveSettingsSection redirects legacy slugs cleanly to canonical dual-track sections", () => {
     expect(resolveSettingsSection("intelligence")).toBe("ai");
     expect(resolveSettingsSection("rag")).toBe("ai");
+    expect(resolveSettingsSection("capture")).toBe("capture");
+    expect(resolveSettingsSection("clipper")).toBe("capture");
+    expect(resolveSettingsSection("rss")).toBe("capture");
+    expect(resolveSettingsSection("briefings")).toBe("capture");
     expect(resolveSettingsSection("tokens")).toBe("tokens-scope");
     expect(resolveSettingsSection("scope-rules")).toBe("tokens-scope");
     expect(resolveSettingsSection("backup")).toBe("storage-data");
@@ -94,10 +98,14 @@ describe("settings Layer 2A homogeneous preference descriptors & item catalog", 
 
   test("indexes every merged-card search anchor with an exact section target", () => {
     const expected: Readonly<Record<string, SettingsSectionId>> = {
-      "integrations-clipper": "integrations",
-      "integrations-rss": "integrations",
-      "integrations-webhook": "integrations",
-      "integrations-audio": "integrations",
+      "integrations-mcp": "integrations",
+      "integrations-connected-agents": "integrations",
+      "integrations-bridge-diagnostics": "integrations",
+      "integrations-clipper": "capture",
+      "integrations-briefings": "capture",
+      "integrations-rss": "capture",
+      "integrations-webhook": "capture",
+      "integrations-audio": "capture",
       "sync-markdown-mirror": "sync",
       "publishing-share-links": "publishing",
       "security-audit-logs": "security-audit",

@@ -4,6 +4,7 @@ import {
   useInkadeSpaces,
   useInkadeWorkspaceSummary,
   useLocalFirstSpaceMutations,
+  useSessionCapabilities,
 } from "@inkade/sdk/react";
 import {
   Badge,
@@ -34,6 +35,7 @@ import { getDocumentKindLabel } from "../../features/shell/document-kind-ui-regi
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { flattenSpaceHierarchy } from "../../features/shell/space-hierarchy.ts";
 import { useSettingsDisclosureAutoExpand } from "./settings-search-context.tsx";
+import { SettingsPanelStateShell, SettingsReadOnlyNotice } from "./SettingsPanelStateShell.tsx";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 
 const ARCHIVED_SPACE_SETTING_IDS = ["archive-space", "archived-spaces"] as const;
@@ -44,6 +46,7 @@ function ActiveSpacesGroup({
   rows,
   countBySpaceId,
   spaceNameById,
+  canManage,
   onEdit,
   onOpenSchema,
   onArchive,
@@ -51,6 +54,7 @@ function ActiveSpacesGroup({
   readonly rows: readonly FlattenedSpaceRow[];
   readonly countBySpaceId: ReadonlyMap<string, number>;
   readonly spaceNameById: ReadonlyMap<SpaceId, string>;
+  readonly canManage: boolean;
   readonly onEdit: (spaceId: SpaceId) => void;
   readonly onOpenSchema: (space: Space) => void;
   readonly onArchive: (space: Space) => void;
@@ -58,7 +62,16 @@ function ActiveSpacesGroup({
   const { t } = useInkadeTranslation();
   return (
     <SettingsGroup title={t("settings.spacesTitle")}>
-      {rows.map(({ space, depth }) => {
+      {!canManage ? <SettingsReadOnlyNotice testId="spaces-panel-readonly-hint" /> : null}
+      <SettingsPanelStateShell
+        emptyLabel={t("scope.noSpaces")}
+        emptyTestId="spaces-panel-empty"
+        isEmpty={rows.length === 0}
+        isError={false}
+        isPending={false}
+        onRetry={() => undefined}
+      >
+        {rows.map(({ space, depth }) => {
         const docCount = countBySpaceId.get(space.id);
         return (
           <div
@@ -117,48 +130,53 @@ function ActiveSpacesGroup({
               </div>
             </div>
 
-            <Menu>
-              <MenuTrigger
-                render={
-                  <Button
-                    aria-label={t("nav.spaceActions")}
-                    size="icon-xs"
-                    title={t("nav.spaceActions")}
-                    variant="ghost"
-                  />
-                }
-              >
-                <MoreHorizontalIcon />
-              </MenuTrigger>
-              <MenuPopup align="end">
-                <MenuItem onClick={() => onEdit(space.id)}>
-                  <PencilIcon />
-                  <span>{t("common.edit")}</span>
-                </MenuItem>
-                <MenuItem onClick={() => onOpenSchema(space)}>
-                  <DatabaseIcon />
-                  <span>{t("settings.spaceSchemaMenu")}</span>
-                </MenuItem>
-                <MenuSeparator />
-                <MenuItem onClick={() => onArchive(space)} variant="destructive">
-                  <ArchiveIcon />
-                  <span>{t("nav.archiveSpace")}</span>
-                </MenuItem>
-              </MenuPopup>
-            </Menu>
+            {canManage ? (
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <Button
+                      aria-label={t("nav.spaceActions")}
+                      size="icon-xs"
+                      title={t("nav.spaceActions")}
+                      variant="ghost"
+                    />
+                  }
+                >
+                  <MoreHorizontalIcon />
+                </MenuTrigger>
+                <MenuPopup align="end">
+                  <MenuItem onClick={() => onEdit(space.id)}>
+                    <PencilIcon />
+                    <span>{t("common.edit")}</span>
+                  </MenuItem>
+                  <MenuItem onClick={() => onOpenSchema(space)}>
+                    <DatabaseIcon />
+                    <span>{t("settings.spaceSchemaMenu")}</span>
+                  </MenuItem>
+                  <MenuSeparator />
+                  <MenuItem onClick={() => onArchive(space)} variant="destructive">
+                    <ArchiveIcon />
+                    <span>{t("nav.archiveSpace")}</span>
+                  </MenuItem>
+                </MenuPopup>
+              </Menu>
+            ) : null}
           </div>
         );
-      })}
+        })}
+      </SettingsPanelStateShell>
     </SettingsGroup>
   );
 }
 
 function ArchivedSpacesGroup({
   archivedSpaces,
+  canManage,
   onUnarchive,
   unarchivePendingSpaceId,
 }: {
   readonly archivedSpaces: readonly Space[];
+  readonly canManage: boolean;
   readonly onUnarchive: (space: Space) => void;
   readonly unarchivePendingSpaceId: SpaceId | null;
 }): React.ReactElement | null {
@@ -201,32 +219,34 @@ function ArchivedSpacesGroup({
               </Badge>
             </div>
           </div>
-          <Menu>
-            <MenuTrigger
-              render={
-                <Button
-                  aria-label={t("nav.spaceActions")}
-                  size="icon-xs"
-                  title={t("nav.spaceActions")}
-                  variant="ghost"
-                />
-              }
-            >
-              <MoreHorizontalIcon />
-            </MenuTrigger>
-            <MenuPopup align="end">
-              <MenuItem
-                data-pending={unarchivePendingSpaceId === space.id ? "true" : undefined}
-                onClick={() => {
-                  if (unarchivePendingSpaceId === space.id) return;
-                  onUnarchive(space);
-                }}
+          {canManage ? (
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button
+                    aria-label={t("nav.spaceActions")}
+                    size="icon-xs"
+                    title={t("nav.spaceActions")}
+                    variant="ghost"
+                  />
+                }
               >
-                <ArchiveRestoreIcon />
-                <span>{t("settings.unarchiveSpace")}</span>
-              </MenuItem>
-            </MenuPopup>
-          </Menu>
+                <MoreHorizontalIcon />
+              </MenuTrigger>
+              <MenuPopup align="end">
+                <MenuItem
+                  data-pending={unarchivePendingSpaceId === space.id ? "true" : undefined}
+                  onClick={() => {
+                    if (unarchivePendingSpaceId === space.id) return;
+                    onUnarchive(space);
+                  }}
+                >
+                  <ArchiveRestoreIcon />
+                  <span>{t("settings.unarchiveSpace")}</span>
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
+          ) : null}
         </div>
       ))}
     </SettingsDisclosure>
@@ -287,6 +307,8 @@ function useSpaceArchiveActions(
 
 export function SpacesSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const capabilities = useSessionCapabilities();
+  const canManageSpaces = !capabilities.isOperatorReadOnly;
   const spacesQuery = useInkadeSpaces({ includeArchived: true });
   const summaryQuery = useInkadeWorkspaceSummary();
   const { archive: archiveSpaceMutation } = useLocalFirstSpaceMutations();
@@ -316,16 +338,18 @@ export function SpacesSettings(): React.ReactElement {
     >
       <SettingsSectionHeader
         actions={
-          <Button
-            onClick={() => {
-              setEditingSpaceId(null);
-              setSpaceDialogOpen(true);
-            }}
-            size="sm"
-          >
-            <PlusIcon />
-            {t("settings.createSpace")}
-          </Button>
+          canManageSpaces ? (
+            <Button
+              onClick={() => {
+                setEditingSpaceId(null);
+                setSpaceDialogOpen(true);
+              }}
+              size="sm"
+            >
+              <PlusIcon />
+              {t("settings.createSpace")}
+            </Button>
+          ) : undefined
         }
         description={t("settings.sectionSpacesDesc")}
         title={t("settings.sectionSpacesLabel")}
@@ -333,8 +357,23 @@ export function SpacesSettings(): React.ReactElement {
 
       {spacesQuery.isPending ? (
         <SettingsGroupSkeleton rows={4} showGroupHeader variant="space" />
+      ) : spacesQuery.isError ? (
+        <SettingsGroup title={t("settings.spacesTitle")}>
+          <SettingsPanelStateShell
+            error={spacesQuery.error}
+            errorTestId="spaces-panel-error"
+            isError
+            isPending={false}
+            onRetry={() => {
+              void spacesQuery.refetch();
+            }}
+          >
+            {null}
+          </SettingsPanelStateShell>
+        </SettingsGroup>
       ) : (
         <ActiveSpacesGroup
+          canManage={canManageSpaces}
           countBySpaceId={countBySpaceId}
           onArchive={archiveWithUndo}
           onEdit={(spaceId) => {
@@ -349,6 +388,7 @@ export function SpacesSettings(): React.ReactElement {
 
       <ArchivedSpacesGroup
         archivedSpaces={archivedSpaces}
+        canManage={canManageSpaces}
         onUnarchive={unarchive}
         unarchivePendingSpaceId={pendingSpaceId}
       />

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { t } from "@inkade/i18n";
-import { Editor } from "@tiptap/react";
+import { InkadeI18nProvider, t } from "@inkade/i18n";
+import { Editor, EditorContent } from "@tiptap/react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { flushEditorTasks, installEditorDomEnv, type EditorDomEnv } from "../../test-utils/dom-env.ts";
@@ -389,5 +389,50 @@ describe("Article editor Linear-parity menus & table edge geometry", () => {
     expect(scrollBox.className).toContain("max-h-[min(460px,62vh)]");
     expect(menu.textContent).not.toContain("插入 3×3 Markdown 表格");
     expect(menu.textContent).not.toContain("Esc");
+  });
+
+  it("keeps CalloutNodeView kind chevron visible on touch/coarse pointers and omits text label on table touch menu trigger", async () => {
+    editor = new Editor({
+      extensions: createArticleEditorExtensions({
+        emptyDocPlaceholder: "Write...",
+        focusedLinePlaceholder: "Slash...",
+        getBindingById: () => undefined,
+      }),
+      content: "> [!note]\n> Touch test body",
+      contentType: "markdown",
+    });
+
+    root = createRoot(domEnv!.container);
+    await act(async () => {
+      root!.render(
+        <InkadeI18nProvider locale="zh-CN">
+          <EditorContent editor={editor} />
+          <TableEdgeRailButtons
+            bounds={{
+              wrapperLeft: 16,
+              wrapperTop: 180,
+              wrapperRight: 374,
+              wrapperBottom: 360,
+              containerTop: 52,
+              containerRight: 374,
+              hasHorizontalOverflow: false,
+            }}
+            isTouchOrNarrow
+            onAddColumn={() => undefined}
+            onAddRow={() => undefined}
+            onOpenMenu={() => undefined}
+            rect={{ left: 16, top: 180, right: 374, bottom: 360, width: 358, height: 180 }}
+            viewport={{ width: 390, height: 844 }}
+          />
+        </InkadeI18nProvider>,
+      );
+      await flushEditorTasks();
+    });
+
+    const calloutChevron = domEnv!.container.querySelector(".inkade-callout button svg:last-of-type");
+    expect(calloutChevron?.getAttribute("class") ?? "").toContain("pointer-coarse:opacity-75");
+    expect(calloutChevron?.getAttribute("class") ?? "").toContain("[@media(hover:none)]:opacity-75");
+    const menuTrigger = domEnv!.container.querySelector('[data-testid="table-edge-menu-trigger"]')!;
+    expect(menuTrigger.textContent?.trim()).toBe("");
   });
 });

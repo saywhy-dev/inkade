@@ -6,6 +6,7 @@ import {
   Popover,
   PopoverPopup,
   PopoverTrigger,
+  resolveUserFacingError,
   Separator,
   Spinner,
 } from "@inkade/ui";
@@ -27,7 +28,7 @@ import type { SyncStatusPillProps, SyncStatusPillTone } from "./types.ts";
 
 const PILL_TONE_CLASS: Readonly<Record<SyncStatusPillTone, string>> = {
   quiet:
-    "size-7 justify-center border-transparent bg-transparent px-0 text-muted-foreground opacity-40 transition-opacity hover:bg-muted/60 hover:text-foreground hover:opacity-100",
+    "size-7 justify-center border-transparent bg-transparent px-0 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground",
   syncing:
     "size-7 justify-center border-info/35 bg-info/10 px-0 text-info-text hover:bg-info/15",
   warning:
@@ -48,6 +49,63 @@ function renderStatusIcon(
   if (!online || phase === "offline") return <WifiOffIcon className="size-3.5 shrink-0" />;
   if (tone === "destructive") return <AlertCircleIcon className="size-3.5 shrink-0" />;
   return <AlertTriangleIcon className="size-3.5 shrink-0" />;
+}
+
+function resolveOutcomeLines(
+  state: SyncStatusPillProps["state"],
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): readonly string[] {
+  const lines: string[] = [];
+  if (state.conflictCount > 0) {
+    lines.push(t("sync.pillOutcomeConflicts", { count: state.conflictCount }));
+  }
+  if (state.deadLetterCount > 0) {
+    lines.push(t("sync.pillOutcomeDeadLetters", { count: state.deadLetterCount }));
+  }
+  if (!state.online || state.phase === "offline") {
+    lines.push(t("sync.pillOutcomeOffline"));
+  }
+  if (state.pendingCount > 0) {
+    lines.push(t("sync.pillOutcomePending", { count: state.pendingCount }));
+  }
+  if (state.pendingBlobCount > 0) {
+    lines.push(t("sync.pillOutcomeBlobs", { count: state.pendingBlobCount }));
+  }
+  if (lines.length === 0 && !state.lastError && !state.protocolMismatchBlocked) {
+    lines.push(t("sync.pillOutcomeHealthy"));
+  } else if (lines.length === 0) {
+    lines.push(t("sync.pillOutcomeError"));
+  }
+  return lines;
+}
+
+function SyncStatusOutcomeSummary({
+  state,
+}: {
+  readonly state: SyncStatusPillProps["state"];
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const outcomeLines = resolveOutcomeLines(state, t);
+
+  return (
+    <div className="flex flex-col gap-1.5 text-xs">
+      <div className="flex flex-col gap-1 text-foreground">
+        {outcomeLines.map((line) => (
+          <p className="leading-snug" key={line}>
+            {line}
+          </p>
+        ))}
+      </div>
+      <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+        <span>{t("sync.metricLastSync")}</span>
+        <span>
+          {state.lastSyncAt
+            ? formatTimestamp(state.lastSyncAt, { variant: "short" })
+            : t("sync.neverSynced")}
+        </span>
+      </div>
+    </div>
+  );
 }
 
 function SyncStatusMetricsGrid({
@@ -278,7 +336,7 @@ export function SyncStatusPill({
         )}
       </PopoverTrigger>
 
-      <PopoverPopup align="end" className="w-76" viewportClassName="p-3">
+      <PopoverPopup align="end" className="w-76" density="default">
         <div className="flex flex-col gap-3" data-testid="sync-status-popover">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-foreground">{t("sync.popoverTitle")}</span>
@@ -299,11 +357,11 @@ export function SyncStatusPill({
             </div>
           </div>
 
-          <SyncStatusMetricsGrid state={state} />
+          <SyncStatusOutcomeSummary state={state} />
 
           {degraded?.degraded ? (
             <p
-              className="break-words rounded-md border border-warning/35 bg-warning/10 px-2.5 py-1.5 text-[11px] text-warning-text"
+              className="break-words rounded-md border border-warning/35 bg-warning/10 px-2.5 py-2 text-[11px] leading-relaxed text-warning-text"
               data-testid="sync-degraded-recovery-hint"
             >
               {degraded.kind === "opfs_locked"
@@ -312,11 +370,37 @@ export function SyncStatusPill({
             </p>
           ) : null}
 
-          {state.lastError || (state.protocolMismatchBlocked && state.blockedReason) ? (
-            <p className="break-words rounded-md border border-destructive/25 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive-text">
-              {state.lastError ?? state.blockedReason}
-            </p>
-          ) : null}
+          {state.lastError || (state.protocolMismatchBlocked && state.blockedReason) ? (() => {
+            const rawErr = state.lastError ?? state.blockedReason;
+            const resolved = resolveUserFacingError(rawErr);
+            return (
+              <div
+                className="flex flex-col gap-1.5 rounded-md border border-destructive/25 bg-destructive/10 px-2.5 py-2 text-[11px] leading-relaxed text-destructive-text"
+                data-testid="sync-pill-error-summary"
+              >
+                <p className="break-words">{resolved.description}</p>
+                {resolved.technicalDetail ? (
+                  <details className="text-[11px] text-destructive-text/80">
+                    <summary className="cursor-pointer select-none font-medium">
+                      {t("common.errorTechnicalDetails")}
+                    </summary>
+                    <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-words font-mono">
+                      {resolved.technicalDetail}
+                    </pre>
+                  </details>
+                ) : null}
+              </div>
+            );
+          })() : null}
+
+          <details className="rounded-md border border-border/60 bg-muted/25 px-2.5 py-2 text-xs" data-testid="sync-pill-diagnostics">
+            <summary className="cursor-pointer select-none text-[11px] font-medium text-muted-foreground hover:text-foreground">
+              {t("sync.pillDiagnosticsToggle")}
+            </summary>
+            <div className="mt-2 border-t border-border/50 pt-2">
+              <SyncStatusMetricsGrid state={state} />
+            </div>
+          </details>
 
           <Separator />
 

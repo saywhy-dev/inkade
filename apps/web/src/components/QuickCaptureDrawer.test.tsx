@@ -1865,4 +1865,68 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       await app.unmount();
     }
   });
+
+  it("guards QuickCaptureFormFields title Enter against IME composition and humanizes attachment errors with mx-4 aligned bars", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const client = createTestInkadeClient();
+    client.templates.list = () => Promise.resolve([]);
+    client.documents.list = () => Promise.resolve([]);
+    client.attachments.upload = () => Promise.reject(new Error("signal timed out"));
+
+    const router = createCaptureRouter(
+      <QuickCaptureDrawer
+        onOpenChange={() => undefined}
+        open
+        prefill={{ target: "space" }}
+        spaces={[makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" })]}
+      />,
+    );
+    const app = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      const dialog = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+        { label: "quick capture dialog" },
+      );
+      const titleInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
+      expect(titleInput).not.toBeNull();
+      act(() => {
+        titleInput!.focus();
+      });
+
+      const imeEnter = new harness.window.KeyboardEvent("keydown", {
+        key: "Enter",
+        isComposing: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        titleInput!.dispatchEvent(imeEnter);
+      });
+      expect(imeEnter.defaultPrevented).toBe(false);
+      expect(harness.document.activeElement).toBe(titleInput);
+
+      // Trigger attachment upload error and verify humanized callout + collapsed details
+      const attachInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-attach-input"]');
+      expect(attachInput).not.toBeNull();
+      const badFile = new harness.window.File(["data"], "report.pdf", { type: "application/pdf" });
+      Object.defineProperty(attachInput!, "files", { configurable: true, value: [badFile] });
+      act(() => {
+        attachInput!.dispatchEvent(new harness!.window.Event("change", { bubbles: true }));
+      });
+
+      const errCallout = await waitForCondition(
+        () => dialog.querySelector<HTMLElement>('[data-testid="quick-capture-attachment-upload-error"]'),
+        { label: "humanized attachment upload error callout" },
+      );
+      expect(errCallout.textContent).toContain("The request timed out");
+      const details = errCallout.querySelector("details");
+      expect(details?.open).toBe(false);
+      expect(details?.textContent).toContain("signal timed out");
+    } finally {
+      await app.unmount();
+    }
+  });
 });

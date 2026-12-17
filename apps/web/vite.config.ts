@@ -21,6 +21,8 @@ function devCspRelaxPlugin(): PluginOption {
   };
 }
 
+const CRITICAL_OFFLINE_PREWARM_RE =
+  /(?:^|\/)assets\/(?:GlobalCommandPalette|SettingsPage|OfflineSyncSettings|SyncAndMirrorSettings|SettingsPanelStateShell)[^/]*-[^/]+\.(?:js|css)$/;
 const CORE_PREWARM_CHUNK_RE =
   /(?:^|\/)assets\/(?:vendor-(?:tiptap|markdown|structured|temporal)-|(?:AuthenticatedWorkspaceRoot|DailyOutlineView|DocumentListView|TasksView|InboxView|TrashPage|DocumentWorkspaceHost|DocumentDetailView|DocumentDetailStage|GlobalCommandPalette|SettingsPage|OfflineSyncSettings|SyncAndMirrorSettings|AppShell)[^/]*-)[^/]+\.(?:js|css)$/;
 const HEAVY_ON_DEMAND_PREWARM_EXCLUDE_RE =
@@ -35,9 +37,10 @@ function prewarmManifestPlugin(): PluginOption {
     name: "inkade-prewarm-manifest",
     apply: "build",
     generateBundle(_outputOptions, bundle) {
-      const urls = new Set<string>();
+      const priorityUrls = new Set<string>();
+      const remainingUrls = new Set<string>();
       const visited = new Set<string>();
-      const addChunkClosure = (fileName: string): void => {
+      const addChunkClosure = (fileName: string, target: Set<string>): void => {
         if (visited.has(fileName) || HEAVY_ON_DEMAND_PREWARM_EXCLUDE_RE.test(fileName)) {
           return;
         }
@@ -45,10 +48,10 @@ function prewarmManifestPlugin(): PluginOption {
         const asset = bundle[fileName];
         if (!asset || asset.type !== "chunk") return;
         if (!ALREADY_PRECACHED_SHELL_RE.test(fileName)) {
-          urls.add(`./${fileName.replace(/^\.?\//, "")}`);
+          target.add(`./${fileName.replace(/^\.?\//, "")}`);
         }
         for (const dep of asset.imports) {
-          addChunkClosure(dep);
+          addChunkClosure(dep, target);
         }
         const meta = (asset as { readonly viteMetadata?: { readonly importedCss?: ReadonlySet<string> } })
           .viteMetadata;
@@ -58,23 +61,28 @@ function prewarmManifestPlugin(): PluginOption {
               !HEAVY_ON_DEMAND_PREWARM_EXCLUDE_RE.test(cssFile) &&
               !ALREADY_PRECACHED_SHELL_RE.test(cssFile)
             ) {
-              urls.add(`./${cssFile.replace(/^\.?\//, "")}`);
+              target.add(`./${cssFile.replace(/^\.?\//, "")}`);
             }
           }
         }
       };
 
       for (const [fileName, asset] of Object.entries(bundle)) {
+        if (asset.type === "chunk" && CRITICAL_OFFLINE_PREWARM_RE.test(fileName)) {
+          addChunkClosure(fileName, priorityUrls);
+        }
+      }
+      for (const [fileName, asset] of Object.entries(bundle)) {
         if (asset.type === "chunk" && CORE_PREWARM_CHUNK_RE.test(fileName)) {
-          addChunkClosure(fileName);
+          addChunkClosure(fileName, remainingUrls);
         }
       }
 
-      const sortedUrls = [...urls].sort();
+      const orderedUrls = [...[...priorityUrls].sort(), ...[...remainingUrls].sort()];
       this.emitFile({
         type: "asset",
         fileName: "prewarm-manifest.json",
-        source: JSON.stringify({ urls: sortedUrls }),
+        source: JSON.stringify({ urls: orderedUrls }),
       });
     },
   };

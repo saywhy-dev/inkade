@@ -9,6 +9,7 @@ export const zhCNWorkspace = {
     dispatchAde: "发送给外部 AI",
     loadFailedTitle: "无法加载 {{date}} 的大纲",
     loadFailedFallback: "请检查当前访问权限或网络状态。",
+    technicalDetails: "技术详情",
     invalidDateTitle: "日期无效：{{date}}",
     invalidDateDescription: "「{{date}}」不是一个真实存在的日历日期，因此没有加载任何日记数据。请检查地址栏中的日期，或回到今天继续记录。",
     invalidDateBackToToday: "回到今天",

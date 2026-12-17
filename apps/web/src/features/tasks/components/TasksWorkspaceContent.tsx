@@ -1,7 +1,6 @@
 import type { TaskId } from "@inkade/core";
 import {
   Button,
-  Card,
   cn,
   Empty,
   EmptyContent,
@@ -9,13 +8,17 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-  Skeleton,
 } from "@inkade/ui";
 import { CheckSquareIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { WorkspacePaginationFooter } from "../../shared/WorkspacePaginationFooter.tsx";
 import { canResetEmptyKind, resolveEmptyKind } from "../../shell/empty-state-resolver.ts";
 import { ViewLoadErrorCard } from "../../shell/ViewLoadErrorCard.tsx";
+import {
+  TasksAgendaSkeleton,
+  TasksBoardSkeleton,
+  TasksListSkeleton,
+} from "../../shell/ViewSkeletons.tsx";
 import { openBindingInHostOrTab } from "../../shell/embed-host-bridge.ts";
 import { useWorkspaceShellStore } from "../../shell/workspace-shell-store.ts";
 import { useAgendaTaskDuplicate } from "../hooks/useAgendaTaskDuplicate.ts";
@@ -25,28 +28,14 @@ import { TasksVirtualList } from "../TasksVirtualList.tsx";
 import { resolveAgendaShowCompletedOverride, TASK_RULE_SPACE } from "../tasks-filter-rules.ts";
 import type { TasksWorkspaceState } from "../useTasksWorkspace.ts";
 
-function TasksLoadingSkeleton(): React.ReactElement {
-  return (
-    <div aria-busy="true" className="min-h-0 flex-1 overflow-y-auto pb-4">
-      <div className="flex flex-col gap-2.5">
-        {["w-3/4", "w-2/3", "w-4/5", "w-3/5"].map((wClass, idx) => (
-          <Card className="gap-2 p-3.5" key={idx}>
-            <div className="flex items-start gap-3">
-              <Skeleton className="mt-0.5 size-4 shrink-0 rounded-sm" />
-              <div className="min-w-0 flex-1">
-                <Skeleton className={`h-4 max-w-full ${wClass}`} />
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                  <Skeleton className="h-5 w-20 rounded-md" />
-                  <Skeleton className="h-5 w-24 rounded-full" />
-                  <Skeleton className="h-4 w-14 rounded-full" />
-                </div>
-              </div>
-            </div>
-          </Card>
-        ))}
-      </div>
-    </div>
-  );
+function TasksLoadingSkeleton({
+  viewMode,
+}: {
+  readonly viewMode: TasksWorkspaceState["viewMode"];
+}): React.ReactElement {
+  if (viewMode === "board") return <TasksBoardSkeleton />;
+  if (viewMode === "agenda") return <TasksAgendaSkeleton />;
+  return <TasksListSkeleton />;
 }
 
 function TasksErrorState({ state }: { readonly state: TasksWorkspaceState }): React.ReactElement {
@@ -229,7 +218,7 @@ export function TasksWorkspaceContent({
   readonly scrollToTaskIdRef: React.MutableRefObject<((taskId: TaskId) => void) | null>;
 }): React.ReactElement {
   const agendaDuplicate = useAgendaTaskDuplicate();
-  if (state.isTasksPending) return <TasksLoadingSkeleton />;
+  if (state.isTasksPending) return <TasksLoadingSkeleton viewMode={state.viewMode} />;
   if (state.tasksQuery.isError && state.allTasksCount === 0) return <TasksErrorState state={state} />;
 
   const schedulePendingTaskId = state.updateScheduleMutation.isPending

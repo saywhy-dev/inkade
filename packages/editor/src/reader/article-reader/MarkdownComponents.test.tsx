@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { InkadeI18nProvider, initInkadeI18n } from "@inkade/i18n";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { installEditorDomEnv } from "../../test-utils/dom-env.ts";
 import { MemoizedMarkdownProse } from "./MarkdownComponents.tsx";
+import { toggleMarkdownChecklistAtIndex } from "./reader-utils.ts";
 
 beforeAll(() => {
   initInkadeI18n("en-US");
@@ -132,5 +136,75 @@ describe("MarkdownComponents safe URI decoding", () => {
     expect(html).toContain('data-testid="inkade-task-fallback"');
     expect(html).toContain("Missing or unauthorized task");
     expect(html).toContain("Task not found or no access");
+  });
+
+  it("aligns GFM task checkboxes in gutter, respects readOnly policy, and toggles real checklist items while ignoring fences", async () => {
+    const md = [
+      "```md",
+      "- [ ] fake fenced item",
+      "```",
+      "",
+      "- [ ] Open item",
+      "- [x] Completed item",
+    ].join("\n");
+
+    const toggled = toggleMarkdownChecklistAtIndex(md, 0, true);
+    expect(toggled).toContain("- [ ] fake fenced item");
+    expect(toggled).toContain("- [x] Open item");
+
+    const readOnlyHtml = renderToStaticMarkup(
+      <InkadeI18nProvider>
+        <MemoizedMarkdownProse
+          bindings={[]}
+          docsByKey={new Map()}
+          readOnly
+          renderedMarkdown={md}
+          spaceById={new Map()}
+          theme="light"
+        />
+      </InkadeI18nProvider>,
+    );
+    expect(readOnlyHtml).toContain("-ml-[1.5rem]");
+    expect(readOnlyHtml).toContain('data-checked="true"');
+    expect(readOnlyHtml).toContain("line-through");
+
+    const domEnv = installEditorDomEnv({ locale: "en-US" });
+    const root = createRoot(domEnv.container);
+    const events: Array<{ index: number; next: boolean }> = [];
+    try {
+      await act(async () => {
+        root.render(
+          <InkadeI18nProvider>
+            <MemoizedMarkdownProse
+              bindings={[]}
+              docsByKey={new Map()}
+              onToggleChecklistItem={(index, next) => {
+                events.push({ index, next });
+              }}
+              readOnly={false}
+              renderedMarkdown={md}
+              spaceById={new Map()}
+              theme="light"
+            />
+          </InkadeI18nProvider>,
+        );
+        await Promise.resolve();
+      });
+
+      const checkboxes = domEnv.container.querySelectorAll<HTMLElement>('[role="checkbox"]');
+      expect(checkboxes).toHaveLength(2);
+      expect(checkboxes[0]!.getAttribute("aria-disabled")).not.toBe("true");
+      await act(async () => {
+        checkboxes[0]!.click();
+        await Promise.resolve();
+      });
+      expect(events).toEqual([{ index: 0, next: true }]);
+    } finally {
+      await act(async () => {
+        root.unmount();
+        await Promise.resolve();
+      });
+      domEnv.cleanup();
+    }
   });
 });

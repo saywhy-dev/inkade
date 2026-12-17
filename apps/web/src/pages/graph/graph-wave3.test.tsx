@@ -346,4 +346,49 @@ describe("Knowledge Graph Wave 3.3 remediation (h1, legend spaces, switches, lab
     expect(options.styles.nodes.labelBackgroundPadding).toBeGreaterThanOrEqual(2);
     expect(options.settings.stagePadding).toBeGreaterThanOrEqual(100);
   });
+
+  it("scopes GraphNodeDrawer semantic link spinner strictly to pendingTargetId", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const h = harness;
+    const queryClient = createTestQueryClient();
+    const selected = { ...makeNode("doc_center", "spc_res"), title: "Center" };
+    const semA = { ...makeNode("doc_sem_a", "spc_res"), title: "Semantic A" };
+    const semB = { ...makeNode("doc_sem_b", "spc_res"), title: "Semantic B" };
+
+    const handle = await renderWithApp(
+      <GraphNodeDrawer
+        directNeighbors={[]}
+        excerpt={null}
+        excerptPending={false}
+        kindLabels={{ article: "Article", outline: "Outline", clip: "Clip" }}
+        linkPending
+        onClose={() => {}}
+        onLinkSemantic={() => {}}
+        onOpenPrimary={() => {}}
+        onOpenSplit={() => {}}
+        onSelectNode={() => {}}
+        pendingTargetId={semA.id}
+        selectedNode={selected}
+        semanticNeighbors={[
+          { node: semA, weight: 0.9, direction: "out" },
+          { node: semB, weight: 0.8, direction: "in" },
+        ]}
+        spaceNameMap={new Map([[asSpaceId("spc_res"), "Research"]])}
+      />,
+      { container: h.container, queryClient },
+    );
+    try {
+      const btnA = h.container.querySelector<HTMLButtonElement>(
+        `[data-testid="graph-link-semantic-${semA.id}"]`,
+      );
+      const btnB = h.container.querySelector<HTMLButtonElement>(
+        `[data-testid="graph-link-semantic-${semB.id}"]`,
+      );
+      expect(btnA?.hasAttribute("data-loading")).toBe(true);
+      expect(btnB?.hasAttribute("data-loading")).toBe(false);
+      expect(btnB?.disabled).toBe(true);
+    } finally {
+      await handle.unmount();
+    }
+  });
 });

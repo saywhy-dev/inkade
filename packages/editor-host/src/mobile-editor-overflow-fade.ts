@@ -1,4 +1,6 @@
-const HORIZONTAL_SCROLLER_SELECTOR = "pre, .inkade-table-wrap, .tableWrapper";
+const CODE_WRAPPER_SELECTOR =
+  '[data-slot="code-block-card"]:not([data-type="inkade-code-block"]) > div:not([data-code-header="true"])';
+const HORIZONTAL_SCROLLER_SELECTOR = `pre, ${CODE_WRAPPER_SELECTOR}, .inkade-table-wrap, .tableWrapper`;
 const EXCLUDED_HINT_CONTAINER_SELECTOR = ".not-typeset";
 const TABLE_SCROLLER_SELECTOR = ".inkade-table-wrap, .tableWrapper";
 const OVERFLOW_FADE_ATTR = "data-scroll-fade-x";
@@ -7,7 +9,7 @@ const RIGHT_EDGE = "right";
 function isEligibleHorizontalScroller(el: HTMLElement): boolean {
   if (el.closest(EXCLUDED_HINT_CONTAINER_SELECTOR)) return false;
   if (el.matches(TABLE_SCROLLER_SELECTOR)) return Boolean(el.closest(".inkade-prose"));
-  return el.matches("pre");
+  return el.matches("pre") || el.matches(CODE_WRAPPER_SELECTOR);
 }
 
 /** Applies the right-edge fade cue only while the element actually overflows and stays short of its end. */

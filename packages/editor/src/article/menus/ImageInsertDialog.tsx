@@ -15,6 +15,11 @@ import { ImageIcon, UploadIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useRef, useState } from "react";
 import { normalizeImageUrl } from "../../core/url-utils.ts";
+import {
+  resolveEditorError,
+  TechnicalErrorDetails,
+  type EditorResolvedError,
+} from "../../core/UserFacingErrorNotice.tsx";
 
 export interface ImageInsertDialogProps {
   readonly open: boolean;
@@ -37,7 +42,7 @@ export function ImageInsertDialog({
   const [urlDraft, setUrlDraft] = useState("");
   const [captionDraft, setCaptionDraft] = useState("");
   const [urlError, setUrlError] = useState<string | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<EditorResolvedError | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const resetForm = (): void => {
@@ -101,9 +106,7 @@ export function ImageInsertDialog({
                           handleClose();
                         })
                         .catch((err) => {
-                          setUploadError(
-                            err instanceof Error ? err.message : t("editor.imageLoadError"),
-                          );
+                          setUploadError(resolveEditorError(err, t("editor.imageLoadError")));
                         });
                     }}
                     ref={fileInputRef}
@@ -121,7 +124,10 @@ export function ImageInsertDialog({
                     {t("editor.imageUploadLocal")}
                   </Button>
                   {uploadError && (
-                    <p className="mt-1.5 text-xs text-destructive-text">{uploadError}</p>
+                    <div className="mt-1.5 text-xs text-destructive-text" role="alert">
+                      <p>{uploadError.message}</p>
+                      <TechnicalErrorDetails detail={uploadError.detail} />
+                    </div>
                   )}
                 </div>
               )}

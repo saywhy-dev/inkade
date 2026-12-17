@@ -125,7 +125,8 @@ html[data-mobile-editor="true"] :is(pre, .inkade-table-wrap, .tableWrapper):not(
   touch-action: pan-x pan-y;
 }
 
-html[data-mobile-editor="true"] pre:not(.not-typeset, .not-typeset *)[data-scroll-fade-x="right"] {
+html[data-mobile-editor="true"] pre:not(.not-typeset, .not-typeset *)[data-scroll-fade-x="right"],
+html[data-mobile-editor="true"] [data-slot="code-block-card"]:not([data-type="inkade-code-block"]) > div:not([data-code-header="true"])[data-scroll-fade-x="right"] > pre {
   -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent 100%);
   mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent 100%);
 }

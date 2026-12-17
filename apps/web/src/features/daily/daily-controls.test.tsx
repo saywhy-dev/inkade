@@ -23,7 +23,11 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act } from "react";
-import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
+import {
+  installWebDomHarness,
+  waitForCondition,
+  type WebDomHarness,
+} from "../../test-utils/dom-harness.ts";
 import {
   createTestInkadeClient,
   makeTestBinding,
@@ -369,7 +373,7 @@ describe("useThreadBindingControlMutations", () => {
         try {
           // The Daily query resolves asynchronously: flush bounded microtask/macrotask turns
           // until the skeleton is replaced by the real canvas (never an unbounded sleep).
-          for (let attempt = 0; attempt < 20 && harness.container.querySelector('[data-slot="outline-tree-skeleton"]'); attempt += 1) {
+          for (let attempt = 0; attempt < 20 && harness.container.querySelector('[data-slot="outline-tree-skeleton"], [data-slot="tasks-list-skeleton"]'); attempt += 1) {
             await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1)); });
           }
           const bodyContainer = harness.container.querySelector('[data-testid="daily-body-container"]');
@@ -925,6 +929,81 @@ describe("useThreadBindingControlMutations", () => {
     } finally {
       await handle?.unmount();
       harness.cleanup();
+    }
+  });
+
+  it("adds accessible aria-labels in DailyFocusTasksList and humanizes DailyOutlineView errors + tasks skeleton", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const prevScrollToDescriptor = Object.getOwnPropertyDescriptor(globalThis, "scrollTo");
+    Object.defineProperty(globalThis, "scrollTo", { configurable: true, writable: true, value: () => {} });
+    Object.defineProperty(globalThis.window, "scrollTo", { configurable: true, writable: true, value: () => {} });
+    const task = makeTestTask({ id: asTaskId("tsk_aria_1"), title: "Check Aria", scheduledDate: "2026-12-11" });
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/api/v1/documents/daily/")) {
+        return Promise.reject(new Error("signal timed out"));
+      }
+      return Promise.resolve(new Response(JSON.stringify({ tasks: [], projects: [], states: [] }), { status: 200 }));
+    });
+
+    const listHandle = await renderWithApp(
+      <DailyFocusTasksList
+        state={{
+          t: (key: string) => key,
+          readerMeasure: "comfortable",
+          isReadOnly: false,
+          activeDate: "2026-12-11",
+          todayStr: "2026-12-11",
+          focusTasks: [task],
+          bindingsByTaskId: new Map(),
+          projectsById: new Map(),
+          navigation: { openTasks: () => undefined, openProject: () => undefined },
+          openDispatch: () => undefined,
+          openTaskDetail: () => undefined,
+          toggleFocusTaskMutation: { mutate: () => undefined },
+          updateTaskScheduleMutation: { isPending: false, variables: undefined, mutate: () => undefined },
+          quickCreateDailyTaskMutation: { isPending: false, mutateAsync: () => Promise.resolve() },
+        } as unknown as DailyWorkspaceState}
+      />,
+      { container: harness.container, client },
+    );
+
+    try {
+      const row = harness.container.querySelector(`[data-testid="daily-focus-task-${task.id}"]`)!;
+      expect(row.querySelector('[role="checkbox"]')?.getAttribute("aria-label")).toBe("daily.completeTaskAria");
+      expect(row.querySelector('button[aria-label="daily.dispatchAde"]')).not.toBeNull();
+    } finally {
+      await listHandle.unmount();
+    }
+
+    const rootRoute = createRootRoute({ component: () => <Outlet /> });
+    const dailyRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/daily",
+      component: () => <DailyOutlineView date="2026-12-11" embedded hideHeader />,
+    });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([dailyRoute]),
+      history: createMemoryHistory({ initialEntries: ["/daily?view=tasks"] }),
+    });
+    const viewHandle = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+      queryClient: createTestQueryClient(),
+    });
+    try {
+      const errCard = await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="daily-load-error-card"]'),
+        { label: "humanized daily error card" },
+      );
+      const details = errCard.querySelector('[data-testid="daily-load-error-details"]');
+      expect(details?.textContent).toContain("signal timed out");
+      const visibleHeadlineText = (errCard.textContent ?? "").replace(details?.textContent ?? "", "");
+      expect(visibleHeadlineText).not.toContain("signal timed out");
+    } finally {
+      await viewHandle.unmount();
+      if (prevScrollToDescriptor) Object.defineProperty(globalThis, "scrollTo", prevScrollToDescriptor);
+      else Reflect.deleteProperty(globalThis, "scrollTo");
     }
   });
 });

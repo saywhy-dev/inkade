@@ -184,7 +184,8 @@ describe("Wave 3C Sync UI Components", () => {
     expect(trigger()?.getAttribute("data-sync-tone")).toBe("quiet");
     expect(trigger()?.getAttribute("data-touch-expand")).toBe("true");
     expect(trigger()?.textContent).toBe("");
-    expect(trigger()?.className).toContain("opacity-40");
+    expect(trigger()?.className).not.toContain("opacity-40");
+    expect(trigger()?.className).toContain("text-muted-foreground");
     expect(trigger()?.querySelector(".bg-success")).toBeNull();
     expect(trigger()?.querySelector("span.rounded-full")).toBeNull();
     expect(trigger()?.querySelector("svg")).not.toBeNull();
@@ -267,6 +268,16 @@ describe("Wave 3C Sync UI Components", () => {
     expect(popover).not.toBeNull();
     expect(popover!.textContent).toContain("Follower Tab");
     expect(popover!.textContent).toContain("Resolve conflicts (2)");
+    // Outcome-oriented primary summary; internal Outbox/DeadLetter/Blob counters live inside collapsible diagnostics.
+    expect(popover!.textContent).toContain("2 edit conflicts need review");
+    expect(popover!.textContent).toContain("3 local edits waiting to sync");
+    expect(popover!.textContent).toContain("1 attachments uploading in background");
+    const diagnosticsDetails = popover!.querySelector<HTMLDetailsElement>('[data-testid="sync-pill-diagnostics"]');
+    expect(diagnosticsDetails).not.toBeNull();
+    expect(diagnosticsDetails!.open).toBe(false);
+    expect(diagnosticsDetails!.textContent).toContain("Pending outbox");
+    expect(diagnosticsDetails!.textContent).toContain("Dead letters");
+    expect(diagnosticsDetails!.textContent).toContain("Pending blobs");
 
     const buttons = Array.from(popover!.querySelectorAll<HTMLButtonElement>("button"));
     const syncBtn = buttons.find((b) => b.textContent?.includes("Sync now"));
@@ -845,7 +856,13 @@ describe("Wave 3C Sync UI Components", () => {
     expect(verifiedReplica).toBe(1);
     expect(exportedEscape).toBe(1);
 
-    // When dead letters exist, the warning group surfaces them immediately with Retry / Discard actions.
+    // When dead letters exist, the warning group surfaces them immediately with humanized copy + Retry / Discard actions.
+    expect(container.textContent).toContain("You do not have permission to perform this action.");
+    const deadLetterDetails = Array.from(container.querySelectorAll<HTMLDetailsElement>("details")).find((el) =>
+      el.textContent?.includes("Space access denied"),
+    );
+    expect(deadLetterDetails).toBeDefined();
+    expect(deadLetterDetails?.open).toBe(false);
     const retryBtn = findButton(container, (label) => label === "Retry");
     const discardBtn = findButton(container, (label) => label === "Discard");
     expect(retryBtn).toBeDefined();
@@ -940,6 +957,17 @@ describe("Wave 3C Sync UI Components", () => {
     expect(pill?.dataset.syncTone).toBe("warning");
     expect(pill?.textContent).not.toContain("Synced");
     expect(pill?.textContent).not.toContain("已同步");
+
+    await act(async () => {
+      pill?.click();
+      await Promise.resolve();
+    });
+    await flushUi(3);
+    const pillErrorSummary = document.body.querySelector<HTMLElement>('[data-testid="sync-pill-error-summary"]');
+    expect(pillErrorSummary).not.toBeNull();
+    expect(pillErrorSummary?.querySelector("p")?.textContent).toContain("Too many requests");
+    expect(pillErrorSummary?.querySelector("details")?.open).toBe(false);
+    expect(pillErrorSummary?.querySelector("details")?.textContent).toContain("429 Rate limited");
 
     const moreActionsBtn = container.querySelector<HTMLButtonElement>('button[aria-label="More actions"]');
     expect(moreActionsBtn).not.toBeNull();

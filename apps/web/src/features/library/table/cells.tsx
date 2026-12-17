@@ -10,6 +10,7 @@ import type React from "react";
 import { useState } from "react";
 import { SchemaMultiSelectCell, SchemaSelectCell } from "./choice-cells.tsx";
 import { formatSchemaPropertyCellValue } from "./property-field-strategies.ts";
+import { isImeReactKeyEvent } from "../../../lib/shortcuts.ts";
 
 function SchemaInlineTextInput({
   field,
@@ -45,7 +46,7 @@ function SchemaInlineTextInput({
         }}
         onChange={(e) => onDraftChange(e.target.value)}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return;
+          if (isImeReactKeyEvent(e)) return;
           if (e.key === "Enter") {
             e.preventDefault();
             e.currentTarget.blur();

@@ -199,6 +199,59 @@ describe("AgendaEventPopover anchored quick edit", () => {
     expect(dashboard.focus[1]).toEqual({ mode: "deep_work", plannedMinutes: 50 });
   });
 
+  it("ignores Enter during CJK IME composition (isComposing or keyCode 229) without committing or blurring", async () => {
+    const { dashboard } = await mount();
+    const popover = harness.document.body.querySelector<HTMLElement>(
+      '[data-testid="agenda-event-popover"]',
+    )!;
+    const input = popover.querySelector<HTMLInputElement>('[data-testid="agenda-popover-title"]')!;
+    input.focus();
+    const descriptor = Object.getOwnPropertyDescriptor(
+      harness.window.HTMLInputElement.prototype,
+      "value",
+    );
+    act(() => {
+      descriptor?.set?.call(input, "中文标题");
+      input.dispatchEvent(new harness.window.Event("input", { bubbles: true }));
+    });
+
+    const composingEnter = new harness.window.KeyboardEvent("keydown", {
+      key: "Enter",
+      isComposing: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    const keyCode229Enter = new harness.window.KeyboardEvent("keydown", {
+      key: "Enter",
+      isComposing: false,
+      keyCode: 229,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      input.dispatchEvent(composingEnter);
+      input.dispatchEvent(keyCode229Enter);
+    });
+    expect(composingEnter.defaultPrevented).toBe(false);
+    expect(keyCode229Enter.defaultPrevented).toBe(false);
+    expect(dashboard.titles).toHaveLength(0);
+    expect(harness.document.activeElement).toBe(input);
+
+    act(() => {
+      input.dispatchEvent(
+        new harness.window.KeyboardEvent("keydown", {
+          key: "Enter",
+          isComposing: false,
+          keyCode: 13,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(dashboard.titles[0]?.patch.title).toBe("中文标题");
+    expect(harness.document.activeElement).not.toBe(input);
+  });
+
   it("unschedules, duplicates, and escalates to the full detail drawer", async () => {
     const { dashboard, task } = await mount();
     const popover = harness.document.body.querySelector<HTMLElement>(

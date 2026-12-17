@@ -600,7 +600,7 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await expect(svDialog).toBeVisible();
     await svDialog.getByPlaceholder("例如：未读调研文章").fill(viewName);
     await svDialog.getByTestId("saved-view-advanced-toggle").click();
-    await svDialog.getByPlaceholder("例如：research 或 eng/ai").fill(`studio-${suffix}`);
+    await expect(svDialog.getByText(`studio-${suffix}`, { exact: true })).toBeVisible();
     await svDialog.getByRole("button", { name: "保存", exact: true }).click();
     await expect(svDialog).toHaveCount(0);
 

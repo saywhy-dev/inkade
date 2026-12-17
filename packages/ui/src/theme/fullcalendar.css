@@ -75,6 +75,7 @@
 
 .inkade-fc-container .inkade-fc-task-event {
   --inkade-event-accent: var(--fc-event-color, var(--primary));
+  --fc-event-contrast-color: var(--foreground);
 
   background-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 13%, var(--card));
   border: 1px solid color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 28%, transparent);
@@ -93,6 +94,7 @@
 /* Unslotted / all-day chips stay lighter than timed focus blocks and precede :hover rules. */
 .inkade-fc-container .inkade-fc-untimed-event {
   --inkade-event-accent: var(--fc-event-color, var(--primary));
+  --fc-event-contrast-color: var(--foreground);
 
   background-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 7%, var(--card));
   border: 1px solid color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 20%, transparent);
@@ -185,6 +187,7 @@
 
 .inkade-fc-container .inkade-fc-external-event {
   --inkade-event-accent: var(--fc-event-color, var(--muted-foreground));
+  --fc-event-contrast-color: var(--foreground);
 
   background-color: color-mix(in srgb, var(--muted) 34%, var(--card));
   background-image: repeating-linear-gradient(
@@ -210,6 +213,7 @@
 
 .inkade-fc-container .inkade-fc-recurrence-preview {
   --inkade-event-accent: var(--fc-event-color, var(--primary));
+  --fc-event-contrast-color: var(--foreground);
 
   background-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 8%, var(--card));
   border: 1px dashed color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 36%, transparent);
@@ -270,7 +274,7 @@ body > .inkade-fc-external-event {
 }
 
 .inkade-fc-event-card {
-  color: inherit;
+  color: var(--foreground);
   max-height: 100%;
   overflow: hidden;
 }

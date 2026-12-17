@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { asDocumentId } from "@inkade/core";
-import { InkadeI18nProvider } from "@inkade/i18n";
+import { InkadeI18nProvider, initInkadeI18n } from "@inkade/i18n";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DocumentHoverPreviewCard } from "./DocumentHoverPreviewCard.tsx";
 
@@ -68,5 +68,37 @@ describe("DocumentHoverPreviewCard", () => {
     expect(html).toContain("alpha");
     expect(html).toContain("gamma");
     expect(html).not.toContain("delta");
+  });
+
+  it("renders compact variant, docStatus badge, icon, and side-peek action cleanly", () => {
+    initInkadeI18n("en-US");
+    try {
+      const html = renderToStaticMarkup(
+        <InkadeI18nProvider locale="en-US">
+          <DocumentHoverPreviewCard
+            compact
+            doc={{
+              id: asDocumentId("doc_compact"),
+              kind: "outline",
+              title: "Compact Notes",
+              icon: "🧩",
+              docStatus: "evergreen",
+              excerpt: "Trimmed compact excerpt with two lines max.",
+            }}
+            onOpenDocument={() => {}}
+            onSidePeek={() => {}}
+          />
+        </InkadeI18nProvider>,
+      );
+
+      expect(html).toContain('data-compact="true"');
+      expect(html).toContain("line-clamp-2");
+      expect(html).toContain("text-[13px]");
+      expect(html).toContain("Evergreen");
+      expect(html).toContain("🧩");
+      expect(html).toContain('data-side-peek="true"');
+    } finally {
+      initInkadeI18n("zh-CN");
+    }
   });
 });

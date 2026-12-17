@@ -15,6 +15,7 @@ import {
   FormMessage,
   GridDisclosure,
   Input,
+  resolveUserFacingError,
   Select,
   SelectItem,
   SelectPopup,
@@ -115,6 +116,10 @@ function EmbeddingFooterBar({
   readonly onDiscard: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const resolvedEmbError =
+    lastEmbTest && !lastEmbTest.ok && lastEmbTest.message?.trim()
+      ? resolveUserFacingError(lastEmbTest.message.trim())
+      : null;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
       <div className="flex flex-wrap items-center gap-2">
@@ -140,17 +145,27 @@ function EmbeddingFooterBar({
               })}
             </span>
           ) : (
-            <span
-              className="inline-flex items-center gap-1.5 text-xs text-destructive"
+            <div
+              className="flex flex-col gap-1 text-xs text-destructive-text"
               role="alert"
             >
-              <AlertTriangleIcon className="size-3.5 shrink-0" />
-              <span>
-                {lastEmbTest.message?.trim()
-                  ? `${t("settings.embTestFailedToast")}: ${lastEmbTest.message.trim()}`
-                  : t("settings.embTestFailedToast")}
+              <span className="inline-flex items-center gap-1.5">
+                <AlertTriangleIcon className="size-3.5 shrink-0" />
+                <span>
+                  {resolvedEmbError
+                    ? `${t("settings.embTestFailedToast")}: ${resolvedEmbError.description}`
+                    : t("settings.embTestFailedToast")}
+                </span>
               </span>
-            </span>
+              {resolvedEmbError?.technicalDetail ? (
+                <details className="pl-5 text-[11px] text-muted-foreground">
+                  <summary className="cursor-pointer select-none">{t("common.errorTechnicalDetails")}</summary>
+                  <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-words font-mono">
+                    {resolvedEmbError.technicalDetail}
+                  </pre>
+                </details>
+              ) : null}
+            </div>
           )
         ) : null}
       </div>

@@ -158,7 +158,7 @@ export function TypographySettingsPanel({
 
   return (
     <div className="flex flex-col gap-3.5" data-testid="typography-popover-panel">
-      <div className="flex items-center justify-between gap-2 pr-8">
+      <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-foreground">
           {t("reader.typographyPanelTitle")}
         </span>

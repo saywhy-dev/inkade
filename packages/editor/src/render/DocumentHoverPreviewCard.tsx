@@ -4,6 +4,7 @@ import {
   formatRelativeTime,
   resolveDocumentDisplayTitle,
   type DocumentKind,
+  type DocumentStatus,
   type Space,
 } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
@@ -12,10 +13,11 @@ import {
   Button,
   cn,
   DocumentKindIcon,
+  PreviewCardPopup,
   SpaceIcon,
   TagPill,
 } from "@inkade/ui";
-import { ExternalLinkIcon, FilePlusIcon } from "@inkade/ui/icons";
+import { ExternalLinkIcon, FilePlusIcon, SidebarRightIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { formatDocumentKindLabel } from "../core/document-kind-labels.ts";
 import { InkadeInlineMarkdown } from "./InkadeInlineMarkdown.tsx";
@@ -29,6 +31,8 @@ export interface DocumentHoverPreviewDoc {
   readonly tags?: readonly string[] | undefined;
   readonly excerpt?: string | null | undefined;
   readonly updatedAt?: string | undefined;
+  readonly icon?: string | null | undefined;
+  readonly docStatus?: DocumentStatus | null | undefined;
 }
 
 export interface DocumentHoverPreviewCardProps {
@@ -36,25 +40,53 @@ export interface DocumentHoverPreviewCardProps {
   readonly space?: Pick<Space, "id" | "name" | "color" | "icon"> | null | undefined;
   readonly missingTargetTitle?: string | undefined;
   readonly onOpenDocument?: ((docId: string, event?: React.MouseEvent) => void) | undefined;
+  readonly onSidePeek?: ((event?: React.MouseEvent) => void) | undefined;
   readonly onCreateMissingDoc?: ((title: string) => void) | undefined;
   readonly onClickTag?: ((tag: string) => void) | undefined;
   readonly compact?: boolean | undefined;
   readonly className?: string | undefined;
 }
 
+export interface DocumentHoverPreviewPopupProps extends DocumentHoverPreviewCardProps {
+  readonly align?: React.ComponentProps<typeof PreviewCardPopup>["align"] | undefined;
+  readonly side?: React.ComponentProps<typeof PreviewCardPopup>["side"] | undefined;
+  readonly sideOffset?: number | undefined;
+  readonly popupClassName?: string | undefined;
+}
+
+const DOC_STATUS_BADGE_MAP: Readonly<
+  Record<
+    DocumentStatus,
+    {
+      readonly key:
+        | "document.statusDraft"
+        | "document.statusActive"
+        | "document.statusEvergreen"
+        | "document.statusArchived";
+      readonly variant: "outline" | "info" | "success" | "secondary";
+    }
+  >
+> = {
+  draft: { key: "document.statusDraft", variant: "outline" },
+  active: { key: "document.statusActive", variant: "info" },
+  evergreen: { key: "document.statusEvergreen", variant: "success" },
+  archived: { key: "document.statusArchived", variant: "secondary" },
+} as const;
+
 /**
  * Shared calm object preview card rendered across hover popovers (`WikilinkNodeView`,
- * `MarkdownComponents`, `OutlineHoverPreviewCard`, `BacklinksPanel`) and dual-column
- * `@`/`[[` trigger menus (`FloatingTriggerMenu`).
+ * `MarkdownComponents`, `OutlineHoverPreviewCard`, `UnlinkedMentionsSection`, `BacklinksPanel`)
+ * and dual-column `@`/`[[` trigger menus (`FloatingTriggerMenu`).
  */
 export function DocumentHoverPreviewCard({
   doc,
   space,
   missingTargetTitle,
   onOpenDocument,
+  onSidePeek,
   onCreateMissingDoc,
   onClickTag,
-  compact: _compact = false,
+  compact = false,
   className,
 }: DocumentHoverPreviewCardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -63,7 +95,11 @@ export function DocumentHoverPreviewCard({
   if (!doc) {
     const missingLabel = missingTargetTitle?.trim() || t("common.untitled");
     return (
-      <div className={cn("flex w-full min-w-0 flex-col gap-2", className)} data-slot="doc-hover-preview">
+      <div
+        className={cn("flex w-full min-w-0 flex-col", compact ? "gap-1.5" : "gap-2", className)}
+        data-compact={compact ? "true" : undefined}
+        data-slot="doc-hover-preview"
+      >
         <p className="text-xs leading-relaxed text-muted-foreground">
           {t("reader.missingDocHint", { title: missingLabel })}
         </p>
@@ -85,6 +121,8 @@ export function DocumentHoverPreviewCard({
   }
 
   const displayTitle = resolveDocumentDisplayTitle(doc, t("common.untitled"));
+  const icon = typeof doc.icon === "string" && doc.icon.trim() ? doc.icon.trim() : null;
+  const statusMeta = doc.docStatus ? DOC_STATUS_BADGE_MAP[doc.docStatus] : null;
   const updatedLabel = doc.updatedAt
     ? formatRelativeTime(doc.updatedAt, { locale, maxRelativeDays: 30 })
     : "";
@@ -99,13 +137,22 @@ export function DocumentHoverPreviewCard({
     rawExcerpt.length > 0 && normalizedExcerpt !== normalizedTitle ? rawExcerpt : "";
 
   return (
-    <div className={cn("flex w-full min-w-0 flex-col gap-2", className)} data-slot="doc-hover-preview">
+    <div
+      className={cn("flex w-full min-w-0 flex-col", compact ? "gap-1.5" : "gap-2", className)}
+      data-compact={compact ? "true" : undefined}
+      data-slot="doc-hover-preview"
+    >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <Badge className="shrink-0" size="sm" variant="secondary">
             <DocumentKindIcon kind={doc.kind} size="xs" />
             <span>{formatDocumentKindLabel(doc.kind, t)}</span>
           </Badge>
+          {statusMeta && (
+            <Badge className="shrink-0" size="sm" variant={statusMeta.variant}>
+              {t(statusMeta.key)}
+            </Badge>
+          )}
           {space && (
             <span className="inline-flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
               <SpaceIcon color={space.color} icon={space.icon} size="xs" />
@@ -120,12 +167,27 @@ export function DocumentHoverPreviewCard({
         )}
       </div>
 
-      <p className="text-sm leading-snug font-semibold text-foreground [overflow-wrap:anywhere]">
-        {displayTitle}
+      <p
+        className={cn(
+          "flex items-center gap-1.5 leading-snug font-semibold text-foreground [overflow-wrap:anywhere]",
+          compact ? "text-[13px]" : "text-sm",
+        )}
+      >
+        {icon && (
+          <span aria-hidden="true" className="shrink-0">
+            {icon}
+          </span>
+        )}
+        <span>{displayTitle}</span>
       </p>
 
       {distinctExcerpt ? (
-        <div className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
+        <div
+          className={cn(
+            "text-xs leading-relaxed text-muted-foreground",
+            compact ? "line-clamp-2" : "line-clamp-3",
+          )}
+        >
           <InkadeInlineMarkdown compact hideTags text={distinctExcerpt} />
         </div>
       ) : !rawExcerpt ? (
@@ -145,22 +207,72 @@ export function DocumentHoverPreviewCard({
         </div>
       )}
 
-      {onOpenDocument && (
-        <div className="flex justify-end border-t border-border/45 pt-1.5">
-          <Button
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenDocument(doc.id, e);
-            }}
-            size="xs"
-            type="button"
-            variant="ghost"
-          >
-            <ExternalLinkIcon className="size-3.5" />
-            {t("reader.openDocumentAction")}
-          </Button>
+      {(onSidePeek || onOpenDocument) && (
+        <div
+          className={cn(
+            "flex items-center justify-end gap-1 border-t border-border/45",
+            compact ? "pt-1" : "pt-1.5",
+          )}
+        >
+          {onSidePeek && (
+            <Button
+              data-side-peek="true"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSidePeek(e);
+              }}
+              size="xs"
+              type="button"
+              variant="ghost"
+            >
+              <SidebarRightIcon className="size-3.5" />
+              {t("document.openInSidePeek")}
+            </Button>
+          )}
+          {onOpenDocument && (
+            <Button
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenDocument(doc.id, e);
+              }}
+              size="xs"
+              type="button"
+              variant="ghost"
+            >
+              <ExternalLinkIcon className="size-3.5" />
+              {t("reader.openDocumentAction")}
+            </Button>
+          )}
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Single-source-of-truth floating preview popup wrapping `PreviewCardPopup` and
+ * `DocumentHoverPreviewCard` with uniform dimensions and balanced bottom spacing.
+ */
+export function DocumentHoverPreviewPopup({
+  align = "start",
+  side,
+  sideOffset,
+  popupClassName,
+  compact = false,
+  ...cardProps
+}: DocumentHoverPreviewPopupProps): React.ReactElement {
+  return (
+    <PreviewCardPopup
+      align={align}
+      className={cn(
+        "not-typeset flex-col",
+        compact ? "w-72 gap-1.5 p-2.5 pb-2" : "w-80 gap-2 p-3 pb-2.5",
+        popupClassName,
+      )}
+      side={side}
+      sideOffset={sideOffset}
+    >
+      <DocumentHoverPreviewCard compact={compact} {...cardProps} />
+    </PreviewCardPopup>
   );
 }

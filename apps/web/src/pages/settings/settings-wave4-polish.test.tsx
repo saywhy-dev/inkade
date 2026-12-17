@@ -483,7 +483,7 @@ describe("Wave 4.1 settings dual-track, danger guard, adaptive selects, mobile f
     expect(badgeContainer.querySelectorAll('[data-control-family="badge"][data-color="primary"]')).toHaveLength(0);
     expect(badgeContainer.textContent).toContain("Pinned");
     expect(badgeContainer.textContent).toContain("Write");
-    expect(badgeContainer.textContent).toContain("repo_name");
+    expect(badgeContainer.textContent).toContain("repo_name (Repository)");
   });
 
   it("keeps delete confirmation dialogs open while pending and on rejection in PublicSitesSection, RssPanel, and WebhookPanel", async () => {
@@ -547,7 +547,21 @@ describe("Wave 4.1 settings dual-track, danger guard, adaptive selects, mobile f
     let webhookResolve!: ReturnType<typeof makeDeferred>;
     let webhookCalls = 0;
 
-    const client = createTestInkadeClient();
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(
+          jsonResponse({
+            principalKind: "user",
+            userId: "usr_owner",
+            workspaceId: "ws_default",
+            workspaceRole: "owner",
+            scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false, allowGovernanceMutation: true },
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse({ ok: true }));
+    });
     client.publicSites.list = () => Promise.resolve([site]);
     client.publicSites.delete = () => {
       siteCalls += 1;
@@ -1025,6 +1039,17 @@ describe("Wave 4.1 settings dual-track, danger guard, adaptive selects, mobile f
     let failInvitations = true;
     const client = createTestInkadeClient((input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(
+          jsonResponse({
+            principalKind: "user",
+            userId: asUserId("usr_1"),
+            workspaceId: asWorkspaceId("ws_default"),
+            workspaceRole: "owner",
+            scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false, allowGovernanceMutation: true },
+          }),
+        );
+      }
       if (url.includes("/members")) {
         if (failMembers) return Promise.resolve(jsonResponse({ error: "members boom" }, 500));
         return Promise.resolve(

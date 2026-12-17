@@ -14,7 +14,6 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-  Skeleton,
 } from "@inkade/ui";
 import { QueryClientContext } from "@tanstack/react-query";
 import {
@@ -32,6 +31,7 @@ import type React from "react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EntityActionSpec } from "../../features/shell/entity-actions.ts";
 import { EntityAnchoredMenu } from "../../features/shell/EntityContextMenu.tsx";
+import { GraphCanvasSkeleton } from "../../features/shell/ViewSkeletons.tsx";
 import {
   buildGraphologyInstance,
   type GraphEdgeAttr,
@@ -215,12 +215,7 @@ export function GraphCanvas(props: GraphCanvasProps): React.ReactElement {
 
   const renderStage = (): React.ReactElement => {
     if (isPending) {
-      return (
-        <div className="flex h-full flex-col items-center justify-center gap-3 p-6">
-          <Skeleton className="h-64 w-full max-w-2xl rounded-xl" />
-          <p className="text-xs text-muted-foreground">{t("graph.loading")}</p>
-        </div>
-      );
+      return <GraphCanvasSkeleton label={t("graph.loading")} />;
     }
     if (isError) {
       return (

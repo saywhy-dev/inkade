@@ -25,6 +25,7 @@ import { useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { setStoredBearerToken } from "../../lib/api.ts";
+import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 import { AuthEntrySplitLayout } from "./AuthEntrySplitLayout.tsx";
 
 export interface FirstRunSetupViewProps {
@@ -77,7 +78,14 @@ export function FirstRunSetupView({ onComplete }: FirstRunSetupViewProps): React
           </CardHeader>
           <CardPanel>
             <Form {...form}>
-              <form className="flex flex-col gap-4" noValidate onSubmit={(e) => void handleSubmit(e)}>
+              <form
+                className="flex flex-col gap-4"
+                noValidate
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && isImeReactKeyEvent(e)) e.preventDefault();
+                }}
+                onSubmit={(e) => void handleSubmit(e)}
+              >
                 <FormField
                   control={form.control}
                   name="name"

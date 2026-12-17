@@ -279,7 +279,7 @@ function QuickCaptureDraftBar({
             </Button>
           </>
         }
-        className="mx-3.5 mb-1 flex-wrap justify-between px-2.5 py-2"
+        className="mx-4 mb-1 flex-wrap justify-between px-2.5 py-2"
         role="status"
         testId="quick-capture-draft-bar"
         tone="warning"
@@ -320,7 +320,7 @@ function QuickCaptureModeSwitchConfirmBar(): React.ReactElement {
             </Button>
           </>
         }
-        className="mx-3.5 mb-1 flex-wrap justify-between px-2.5 py-2"
+        className="mx-4 mb-1 flex-wrap justify-between px-2.5 py-2"
         role="status"
         testId="quick-capture-mode-switch-bar"
         title={<span className="text-foreground">{t("composer.modeSwitchWarningTitle")}</span>}

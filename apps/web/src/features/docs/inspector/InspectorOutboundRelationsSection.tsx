@@ -41,7 +41,7 @@ export function InspectorOutboundRelationsSection({
         <div className="flex flex-col gap-1">
           {outboundRelations.map((item) => (
             <button
-              className="group relative flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-accent"
+              className="group flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-accent"
               key={item.key}
               onClick={() => onNavigateDoc(item.targetId, null)}
               type="button"
@@ -58,7 +58,7 @@ export function InspectorOutboundRelationsSection({
                     {item.label}
                   </span>
                 )}
-                <ArrowUpRightIcon className="pointer-events-none absolute top-1/2 right-2 size-3 -translate-y-1/2 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+                <ArrowUpRightIcon className="pointer-events-none size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100" />
               </span>
             </button>
           ))}

@@ -21,6 +21,7 @@ import {
 import type React from "react";
 import { useRef, useState } from "react";
 import { VoiceCaptureBar } from "../../components/VoiceCaptureBar.tsx";
+import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 
 export interface NewDocStarterStripProps {
   readonly activeKind: "article" | "outline";
@@ -123,7 +124,13 @@ function StarterClipUrlForm({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
-    <form className="flex max-w-xl items-center gap-1.5 rounded-lg border border-border/75 bg-muted/25 p-1.5" onSubmit={onSubmit}>
+    <form
+      className="flex max-w-xl items-center gap-1.5 rounded-lg border border-border/75 bg-muted/25 p-1.5"
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && isImeReactKeyEvent(e)) e.preventDefault();
+      }}
+      onSubmit={onSubmit}
+    >
       <Input
         autoFocus
         className="h-7 flex-1 border-0 bg-transparent text-xs shadow-none focus-visible:ring-0"

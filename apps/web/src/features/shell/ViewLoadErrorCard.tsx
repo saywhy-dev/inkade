@@ -9,6 +9,7 @@ import {
   EmptyMedia,
   type EmptySurface,
   EmptyTitle,
+  resolveUserFacingError,
 } from "@inkade/ui";
 import { AlertTriangleIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
@@ -104,6 +105,12 @@ export function ViewLoadErrorCard({
   const { t } = useInkadeTranslation();
   const isNotFound = kind === "not-found";
   const Icon = isNotFound ? SearchIcon : AlertTriangleIcon;
+  const resolvedDetail = detail && !isNotFound ? resolveUserFacingError(detail) : null;
+  const detailHint =
+    resolvedDetail && resolvedDetail.code !== "UNKNOWN" && resolvedDetail.description !== description
+      ? resolvedDetail.description
+      : null;
+  const collapsedDetail = resolvedDetail ? (resolvedDetail.technicalDetail ?? detail) : detail;
   const retryAction = resolveRetryAction(onRetry, retryLabel ?? t("common.retry"));
   const resolvedPrimary = primaryAction ?? (isNotFound ? undefined : retryAction);
   const resolvedSecondary = secondaryAction ?? (isNotFound ? retryAction : undefined);
@@ -132,20 +139,39 @@ export function ViewLoadErrorCard({
           </EmptyMedia>
           <EmptyTitle render={<h2 />}>{title}</EmptyTitle>
           <EmptyDescription>{description}</EmptyDescription>
-          {detail && detailAsPre ? (
-            <pre
-              className="max-h-36 w-full overflow-auto rounded-md border border-border/70 bg-muted/40 px-3 py-2 text-left font-mono text-[11px] whitespace-pre-wrap break-words text-muted-foreground"
-              data-slot="view-load-error-detail"
-            >
-              {detail}
-            </pre>
+          {detailHint ? (
+            <p className="max-w-full break-words text-center text-xs text-muted-foreground">
+              {detailHint}
+            </p>
           ) : null}
-          {detail && !detailAsPre ? (
+          {collapsedDetail && !isNotFound ? (
+            <details className="w-full text-left" data-slot="view-load-error-details">
+              <summary className="cursor-pointer select-none text-center text-xs text-muted-foreground hover:text-foreground">
+                {t("common.errorTechnicalDetails")}
+              </summary>
+              {detailAsPre ? (
+                <pre
+                  className="mt-1.5 max-h-36 w-full overflow-auto rounded-md border border-border/70 bg-muted/40 px-3 py-2 text-left font-mono text-[11px] whitespace-pre-wrap break-words text-muted-foreground"
+                  data-slot="view-load-error-detail"
+                >
+                  {collapsedDetail}
+                </pre>
+              ) : (
+                <p
+                  className="mt-1.5 max-w-full break-words text-center font-mono text-xs text-muted-foreground"
+                  data-slot="view-load-error-detail"
+                >
+                  {collapsedDetail}
+                </p>
+              )}
+            </details>
+          ) : null}
+          {collapsedDetail && isNotFound ? (
             <p
               className="max-w-full break-words text-center font-mono text-xs text-muted-foreground"
               data-slot="view-load-error-detail"
             >
-              {detail}
+              {collapsedDetail}
             </p>
           ) : null}
         </EmptyHeader>

@@ -1,7 +1,12 @@
 import type { DocumentTemplate, TemplateId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
-import { useInkadeMutation, useInkadeSpaces, useInkadeTemplates } from "@inkade/sdk/react";
+import {
+  useInkadeMutation,
+  useInkadeSpaces,
+  useInkadeTemplates,
+  useSessionCapabilities,
+} from "@inkade/sdk/react";
 import {
   Badge,
   Button,
@@ -29,6 +34,7 @@ import { useMemo, useState } from "react";
 import { getDocumentKindLabel } from "../../features/shell/document-kind-ui-registry.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { useHighlightedSettingId } from "./settings-search-context.tsx";
+import { SettingsPanelStateShell, SettingsReadOnlyNotice } from "./SettingsPanelStateShell.tsx";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 import {
   TemplateFormDialog,
@@ -45,6 +51,10 @@ function summarizeTemplateBody(markdown: string): string | undefined {
 
 interface TemplatesListGroupProps {
   readonly isPending: boolean;
+  readonly isError: boolean;
+  readonly error?: unknown;
+  readonly onRetry: () => void;
+  readonly canManage: boolean;
   readonly templates: readonly DocumentTemplate[];
   readonly settingDefaultPending: boolean;
   readonly headerAction?: React.ReactNode | undefined;
@@ -57,6 +67,10 @@ interface TemplatesListGroupProps {
 
 function TemplatesListGroup({
   isPending,
+  isError,
+  error,
+  onRetry,
+  canManage,
   templates,
   settingDefaultPending,
   headerAction,
@@ -72,17 +86,28 @@ function TemplatesListGroup({
   return (
     <div data-setting-id="delete-template">
       <SettingsGroup
-        action={headerAction}
+        action={canManage ? headerAction : undefined}
         description={groupDescription}
         title={t("settings.templatesGroupTitle")}
       >
-        {templates.length === 0 ? (
-          <div className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5">
-            <CodeFileIcon className="size-4 shrink-0 text-muted-foreground/70" />
-            <span>{t("settings.noTemplates")}</span>
-          </div>
-        ) : (
-          templates.map((tpl, index) => {
+        {!canManage && !isError ? (
+          <SettingsReadOnlyNotice
+            message={t("settings.panelAdminRequiredHint")}
+            testId="templates-panel-readonly-hint"
+          />
+        ) : null}
+        <SettingsPanelStateShell
+          emptyIcon={<CodeFileIcon className="size-4 shrink-0 text-muted-foreground/70" />}
+          emptyLabel={t("settings.noTemplates")}
+          emptyTestId="templates-panel-empty"
+          error={error}
+          errorTestId="templates-panel-error"
+          isEmpty={templates.length === 0}
+          isError={isError}
+          isPending={false}
+          onRetry={onRetry}
+        >
+          {templates.map((tpl, index) => {
             const summary = tpl.description?.trim() || summarizeTemplateBody(tpl.contentMarkdown);
             return (
               <SettingRow
@@ -111,48 +136,50 @@ function TemplatesListGroup({
                   </span>
                 }
               >
-                <div className="flex shrink-0 items-center gap-1">
-                  <Button onClick={() => onEdit(tpl)} size="xs" variant="outline">
-                    <PencilIcon />
-                    <span>{t("common.edit")}</span>
-                  </Button>
-                  <Menu>
-                    <MenuTrigger
-                      render={
-                        <Button
-                          aria-label={t("common.moreActions")}
-                          size="icon-xs"
-                          title={t("common.moreActions")}
-                          variant="ghost"
-                        />
-                      }
-                    >
-                      <MoreHorizontalIcon />
-                    </MenuTrigger>
-                    <MenuPopup align="end">
-                      {tpl.kind === "outline" ? (
-                        <>
-                          <MenuItem
-                            disabled={settingDefaultPending}
-                            onClick={() => onSetDefaultDaily(tpl)}
-                          >
-                            <SparklesIcon />
-                            <span>{t("settings.setDefaultDaily")}</span>
-                          </MenuItem>
-                          <MenuSeparator />
-                        </>
-                      ) : null}
-                      <MenuItem onClick={() => onRequestDelete(tpl)} variant="destructive">
-                        <TrashIcon />
-                        <span>{t("common.delete")}</span>
-                      </MenuItem>
-                    </MenuPopup>
-                  </Menu>
-                </div>
+                {canManage ? (
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button onClick={() => onEdit(tpl)} size="xs" variant="outline">
+                      <PencilIcon />
+                      <span>{t("common.edit")}</span>
+                    </Button>
+                    <Menu>
+                      <MenuTrigger
+                        render={
+                          <Button
+                            aria-label={t("common.moreActions")}
+                            size="icon-xs"
+                            title={t("common.moreActions")}
+                            variant="ghost"
+                          />
+                        }
+                      >
+                        <MoreHorizontalIcon />
+                      </MenuTrigger>
+                      <MenuPopup align="end">
+                        {tpl.kind === "outline" ? (
+                          <>
+                            <MenuItem
+                              disabled={settingDefaultPending}
+                              onClick={() => onSetDefaultDaily(tpl)}
+                            >
+                              <SparklesIcon />
+                              <span>{t("settings.setDefaultDaily")}</span>
+                            </MenuItem>
+                            <MenuSeparator />
+                          </>
+                        ) : null}
+                        <MenuItem onClick={() => onRequestDelete(tpl)} variant="destructive">
+                          <TrashIcon />
+                          <span>{t("common.delete")}</span>
+                        </MenuItem>
+                      </MenuPopup>
+                    </Menu>
+                  </div>
+                ) : null}
               </SettingRow>
             );
-          })
-        )}
+          })}
+        </SettingsPanelStateShell>
       </SettingsGroup>
     </div>
   );
@@ -215,6 +242,8 @@ function TemplatesSectionBody({
   readonly showPageHeader: boolean;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const capabilities = useSessionCapabilities();
+  const canManageTemplates = capabilities.isUnrestrictedAdmin;
   const highlightedSettingId = useHighlightedSettingId();
   const templatesQuery = useInkadeTemplates();
   const spacesQuery = useInkadeSpaces();
@@ -231,7 +260,7 @@ function TemplatesSectionBody({
     () => setConfirmDeleteTarget(null),
   );
 
-  const createTemplateAction = (
+  const createTemplateAction = canManageTemplates ? (
     <Button
       onClick={() => {
         setEditingTemplate(null);
@@ -243,7 +272,7 @@ function TemplatesSectionBody({
       <PlusIcon />
       <span>{t("settings.createTemplate")}</span>
     </Button>
-  );
+  ) : undefined;
 
   return (
     <div className="flex flex-col gap-6">
@@ -256,15 +285,21 @@ function TemplatesSectionBody({
       ) : null}
 
       <TemplatesListGroup
+        canManage={canManageTemplates}
+        error={templatesQuery.error}
         groupDescription={showPageHeader ? undefined : t("settings.templatesDesc")}
         headerAction={showPageHeader ? undefined : createTemplateAction}
         highlighted={highlightedSettingId === "delete-template"}
+        isError={templatesQuery.isError}
         isPending={templatesQuery.isPending}
         onEdit={(tpl) => {
           setEditingTemplate(tpl);
           setDialogOpen(true);
         }}
         onRequestDelete={setConfirmDeleteTarget}
+        onRetry={() => {
+          void templatesQuery.refetch();
+        }}
         onSetDefaultDaily={(tpl) => setDefaultDailyMutation.mutate(tpl)}
         settingDefaultPending={setDefaultDailyMutation.isPending}
         templates={templates}

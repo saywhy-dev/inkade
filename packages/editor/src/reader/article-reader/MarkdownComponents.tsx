@@ -2,20 +2,17 @@
 
 import {
   asDocumentId,
-  formatRelativeTime,
   INKADE_ARTIFACT_FENCE_LANG,
   INKADE_PENDING_FENCE_LANG,
   INKADE_TASK_FENCE_LANG,
   parseInkadeArtifactPayload,
   parseInkadePendingPayload,
   parseInkadeTaskPayload,
-  resolveDocumentDisplayTitle,
   safeDecodeUriComponent,
   type AdeThreadBinding,
   type ArtifactSandboxTicket,
   type DocumentArtifactId,
   type DocumentId,
-  type DocumentStatus,
   type ReaderPaperModePref,
   type Space,
   type SubmitArtifactCommentInput,
@@ -23,26 +20,18 @@ import {
   type ViewQueryResponse,
 } from "@inkade/core";
 import {
-  Badge,
-  Button,
   Checkbox,
   cn,
-  DocumentKindIcon,
   PreviewCard,
-  PreviewCardPopup,
   PreviewCardTrigger,
-  SpaceIcon,
-  TagPill,
 } from "@inkade/ui";
-import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
+import { useInkadeTranslation } from "@inkade/i18n";
 import {
   AlertCircleIcon,
   AlertTriangleIcon,
-  ExternalLinkIcon,
   InfoCircleIcon,
   LightbulbIcon,
   ShieldWarningIcon,
-  SidebarRightIcon,
   SparklesIcon,
 } from "@inkade/ui/icons";
 import React, {
@@ -56,9 +45,7 @@ import React, {
 import Markdown from "react-markdown";
 import rehypeSlug from "rehype-slug";
 import type { PluggableList } from "unified";
-import { formatDocumentKindLabel } from "../../core/document-kind-labels.ts";
-import { DocumentHoverPreviewCard } from "../../render/DocumentHoverPreviewCard.tsx";
-import { InkadeInlineMarkdown } from "../../render/InkadeInlineMarkdown.tsx";
+import { DocumentHoverPreviewPopup } from "../../render/DocumentHoverPreviewCard.tsx";
 import { InkadeArtifactBlock } from "../../core/blocks/InkadeArtifactBlock.tsx";
 import { InkadePendingBlock } from "../../core/blocks/InkadePendingBlock.tsx";
 import { InkadeViewBlock } from "../../core/blocks/InkadeViewBlock.tsx";
@@ -73,7 +60,11 @@ import {
 } from "../../markdown/syntax.ts";
 import { MermaidBlock } from "./MermaidBlock.tsx";
 import type { ReaderWorkspaceDoc } from "./reader-dom-helpers.ts";
-import { lookupDocByKey, parseInternalDocHref } from "./reader-utils.ts";
+import {
+  findChecklistItemLineNumbers,
+  lookupDocByKey,
+  parseInternalDocHref,
+} from "./reader-utils.ts";
 import { ShikiCodeBlock } from "./ShikiCodeBlock.tsx";
 
 export interface MemoizedProseProps {
@@ -91,6 +82,7 @@ export interface MemoizedProseProps {
   readonly resolveTask?: ((taskId: string) => TaskEmbedSummary | null | undefined) | undefined;
   readonly embeddedTaskSnapshots?: Readonly<Record<string, TaskEmbedSummary>> | undefined;
   readonly onToggleTaskComplete?: ((taskId: string, nextCompleted: boolean) => void | Promise<unknown>) | undefined;
+  readonly onToggleChecklistItem?: ((itemIndex: number, nextChecked: boolean) => void | Promise<unknown>) | undefined;
   readonly onOpenTask?: ((taskId: string) => void) | undefined;
   readonly readOnly?: boolean | undefined;
   readonly onIssueArtifactTicket?: ((artifactId: DocumentArtifactId) => Promise<ArtifactSandboxTicket>) | undefined;
@@ -127,6 +119,7 @@ interface MarkdownCallbacks {
   readonly onQueryInkadeView?: ((spec: ViewQueryRequestInput) => Promise<ViewQueryResponse>) | undefined;
   readonly resolveTask?: ((taskId: string) => TaskEmbedSummary | null | undefined) | undefined;
   readonly onToggleTaskComplete?: ((taskId: string, nextCompleted: boolean) => void | Promise<unknown>) | undefined;
+  readonly onToggleChecklistItem?: ((itemIndex: number, nextChecked: boolean) => void | Promise<unknown>) | undefined;
   readonly onOpenTask?: ((taskId: string) => void) | undefined;
   readonly onIssueArtifactTicket?: ((artifactId: DocumentArtifactId) => Promise<ArtifactSandboxTicket>) | undefined;
   readonly onSubmitArtifactComment?: ((artifactId: DocumentArtifactId, input: SubmitArtifactCommentInput) => Promise<DispatchEntityCommentResult>) | undefined;
@@ -145,11 +138,13 @@ interface MarkdownRenderContextValue {
   readonly spaces: readonly Pick<Space, "id" | "name" | "color" | "icon">[];
   readonly embeddedViewSnapshots?: Readonly<Record<string, ViewQueryResponse>> | undefined;
   readonly embeddedTaskSnapshots?: Readonly<Record<string, TaskEmbedSummary>> | undefined;
+  readonly checklistLineIndexByLine: ReadonlyMap<number, number>;
   readonly calloutTitles: Readonly<Record<GfmCalloutKind, string>>;
   readonly callbacksRef: React.RefObject<MarkdownCallbacks>;
 }
 
 const MarkdownRenderContext = createContext<MarkdownRenderContextValue | null>(null);
+const ChecklistItemIndexContext = createContext<number | undefined>(undefined);
 
 function MarkdownPre({ children }: React.ComponentPropsWithoutRef<"pre">): React.ReactElement {
   return <>{children}</>;
@@ -312,129 +307,131 @@ function MarkdownTable({
   );
 }
 
+interface HastPositionNode {
+  readonly position?: { readonly start?: { readonly line?: number } } | undefined;
+  readonly tagName?: string | undefined;
+  readonly properties?: Readonly<Record<string, unknown>> | undefined;
+  readonly children?: readonly HastPositionNode[] | undefined;
+}
+
+function readTaskCheckboxChecked(node: HastPositionNode | undefined): boolean {
+  if (!node?.children) return false;
+  for (const child of node.children) {
+    if (child.tagName === "input" && child.properties?.type === "checkbox") {
+      return Boolean(child.properties.checked);
+    }
+    if (child.tagName === "p" && readTaskCheckboxChecked(child)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function MarkdownInput(
-  props: React.ComponentPropsWithoutRef<"input"> & { readonly node?: unknown },
+  props: React.ComponentPropsWithoutRef<"input"> & { readonly node?: HastPositionNode | undefined },
 ): React.ReactElement | null {
+  const ctx = useContext(MarkdownRenderContext);
+  const itemIndex = useContext(ChecklistItemIndexContext);
   const { t } = useInkadeTranslation();
   const { node: _node, ...domProps } = props;
   if (domProps.type === "checkbox") {
+    const checked = Boolean(domProps.checked);
+    const toggleChecklist = ctx?.callbacksRef.current.onToggleChecklistItem;
+    const resolvedItemIndex =
+      ctx && !ctx.readOnly && toggleChecklist && itemIndex !== undefined ? itemIndex : undefined;
+    const interactive = resolvedItemIndex !== undefined;
     const label =
       domProps["aria-label"] ??
-      (domProps.checked
+      (checked
         ? t("reader.taskCheckboxCheckedAria")
         : t("reader.taskCheckboxUncheckedAria"));
     return (
       <Checkbox
         aria-label={label}
-        checked={Boolean(domProps.checked)}
-        className="mr-1.5 inline-flex align-middle"
-        disabled
+        checked={checked}
+        className="-ml-[1.5rem] mr-2 mt-[0.22em] inline-flex align-top"
+        disabled={!interactive}
+        onCheckedChange={
+          resolvedItemIndex !== undefined
+            ? (nextChecked) => {
+                void toggleChecklist?.(resolvedItemIndex, Boolean(nextChecked));
+              }
+            : undefined
+        }
       />
     );
   }
   return null;
 }
 
-const READER_STATUS_BADGE_MAP: Readonly<
-  Record<
-    DocumentStatus,
-    {
-      readonly key: "document.statusDraft" | "document.statusActive" | "document.statusEvergreen" | "document.statusArchived";
-      readonly variant: "outline" | "info" | "success" | "secondary";
+function MarkdownListItem({
+  children,
+  className,
+  node,
+  ...rest
+}: React.ComponentPropsWithoutRef<"li"> & { readonly node?: HastPositionNode | undefined }): React.ReactElement {
+  const ctx = useContext(MarkdownRenderContext);
+  const isTaskItem = typeof className === "string" && className.split(/\s+/).includes("task-list-item");
+  if (!isTaskItem) {
+    return (
+      <li className={className} {...rest}>
+        {children}
+      </li>
+    );
+  }
+  const startLine = node?.position?.start?.line;
+  const itemIndex =
+    typeof startLine === "number" ? ctx?.checklistLineIndexByLine.get(startLine) : undefined;
+  const checked = readTaskCheckboxChecked(node);
+  if (!checked) {
+    return (
+      <ChecklistItemIndexContext.Provider value={itemIndex}>
+        <li className={className} {...rest}>
+          {children}
+        </li>
+      </ChecklistItemIndexContext.Provider>
+    );
+  }
+  const parts = React.Children.toArray(children);
+  const hasBlockParagraph = parts.some(
+    (child) => React.isValidElement(child) && child.type === "p",
+  );
+  if (hasBlockParagraph) {
+    return (
+      <ChecklistItemIndexContext.Provider value={itemIndex}>
+        <li
+          className={cn(
+            className,
+            "[&>p]:text-muted-foreground [&>p]:line-through [&>p]:decoration-muted-foreground/50",
+          )}
+          data-checked="true"
+          {...rest}
+        >
+          {children}
+        </li>
+      </ChecklistItemIndexContext.Provider>
+    );
+  }
+  const head = parts[0];
+  const inlineParts: React.ReactNode[] = [];
+  const trailingLists: React.ReactNode[] = [];
+  for (const child of parts.slice(1)) {
+    if (React.isValidElement(child) && (child.type === "ul" || child.type === "ol")) {
+      trailingLists.push(child);
+    } else {
+      inlineParts.push(child);
     }
-  >
-> = {
-  draft: { key: "document.statusDraft", variant: "outline" },
-  active: { key: "document.statusActive", variant: "info" },
-  evergreen: { key: "document.statusEvergreen", variant: "success" },
-  archived: { key: "document.statusArchived", variant: "secondary" },
-} as const;
-
-function readReaderDocMeta(doc: object): {
-  readonly icon: string | null;
-  readonly docStatus: DocumentStatus | null;
-  readonly updatedAt: string | null;
-} {
-  const rec: Readonly<Record<string, unknown>> = { ...doc };
-  const icon = typeof rec.icon === "string" && rec.icon.trim() ? rec.icon.trim() : null;
-  const raw = rec.docStatus;
-  const docStatus =
-    raw === "draft" || raw === "active" || raw === "evergreen" || raw === "archived" ? raw : null;
-  const updatedAt = typeof rec.updatedAt === "string" ? rec.updatedAt : null;
-  return { icon, docStatus, updatedAt };
-}
-
-function ResolvedWikilinkPreviewContent({
-  matchedDoc,
-  matchedSpace,
-  onOpenPreviewDoc,
-  onSidePeek,
-}: {
-  readonly matchedDoc: ReaderWorkspaceDoc;
-  readonly matchedSpace?: Pick<Space, "id" | "name" | "color" | "icon"> | undefined;
-  readonly onOpenPreviewDoc?: ((docId: string, event?: React.MouseEvent) => void) | undefined;
-  readonly onSidePeek?: ((event?: React.MouseEvent) => void) | undefined;
-}): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const { locale } = useInkadeLocale();
-  const { icon, docStatus, updatedAt } = readReaderDocMeta(matchedDoc);
-  const statusMeta = docStatus ? READER_STATUS_BADGE_MAP[docStatus] : null;
-  const displayTitle = resolveDocumentDisplayTitle(matchedDoc, t("common.untitled"));
-  const updatedLabel = updatedAt ? formatRelativeTime(updatedAt, { locale, maxRelativeDays: 30 }) : "";
-  const rawExcerpt = matchedDoc.excerpt?.trim() ?? "";
-  const normalizedTitle = displayTitle.trim().replace(/\s+/g, " ").toLowerCase();
-  const normalizedExcerpt = rawExcerpt.replace(/^#+\s+/, "").trim().replace(/\s+/g, " ").toLowerCase();
-  const distinctExcerpt = rawExcerpt.length > 0 && normalizedExcerpt !== normalizedTitle ? rawExcerpt : "";
-
+  }
   return (
-    <div className="flex w-full min-w-0 flex-col gap-2" data-slot="doc-hover-preview">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <Badge className="shrink-0" size="sm" variant="secondary">
-            <DocumentKindIcon kind={matchedDoc.kind} size="xs" />
-            <span>{formatDocumentKindLabel(matchedDoc.kind, t)}</span>
-          </Badge>
-          {statusMeta && <Badge className="shrink-0" size="sm" variant={statusMeta.variant}>{t(statusMeta.key)}</Badge>}
-          {matchedSpace && (
-            <span className="inline-flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
-              <SpaceIcon color={matchedSpace.color} icon={matchedSpace.icon} size="xs" />
-              <span className="truncate">{matchedSpace.name}</span>
-            </span>
-          )}
-        </div>
-        {updatedLabel && <span className="shrink-0 text-[10.5px] text-muted-foreground tabular-nums">{updatedLabel}</span>}
-      </div>
-      <p className="flex items-center gap-1.5 text-sm leading-snug font-semibold text-foreground [overflow-wrap:anywhere]">
-        {icon && <span aria-hidden="true" className="shrink-0">{icon}</span>}
-        <span>{displayTitle}</span>
-      </p>
-      {distinctExcerpt ? (
-        <div className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
-          <InkadeInlineMarkdown compact hideTags text={distinctExcerpt} />
-        </div>
-      ) : !rawExcerpt ? (
-        <p className="text-xs italic text-muted-foreground">{t("outline.noExcerpt")}</p>
-      ) : null}
-      {matchedDoc.tags && matchedDoc.tags.length > 0 && (
-        <div className="flex flex-wrap gap-1">
-          {matchedDoc.tags.slice(0, 3).map((tag) => <TagPill key={tag} size="sm" tag={tag} />)}
-        </div>
-      )}
-      {(onSidePeek || onOpenPreviewDoc) && (
-        <div className="flex items-center justify-end gap-1 border-t border-border/45 pt-1.5">
-          {onSidePeek && (
-            <Button data-side-peek="true" onClick={onSidePeek} size="xs" type="button" variant="ghost">
-              <SidebarRightIcon className="size-3.5" />{t("document.openInSidePeek")}
-            </Button>
-          )}
-          {onOpenPreviewDoc && (
-            <Button onClick={(e) => { e.stopPropagation(); onOpenPreviewDoc(matchedDoc.id, e); }} size="xs" type="button" variant="ghost">
-              <ExternalLinkIcon className="size-3.5" />{t("reader.openDocumentAction")}
-            </Button>
-          )}
-        </div>
-      )}
-    </div>
+    <ChecklistItemIndexContext.Provider value={itemIndex}>
+      <li className={className} data-checked="true" {...rest}>
+        {head}
+        <span className="text-muted-foreground line-through decoration-muted-foreground/50">
+          {inlineParts}
+        </span>
+        {trailingLists}
+      </li>
+    </ChecklistItemIndexContext.Provider>
   );
 }
 
@@ -487,14 +484,14 @@ function WikilinkPreviewAnchor({
         >
           {children}
         </PreviewCardTrigger>
-        <PreviewCardPopup align="start" className="w-80 flex-col gap-2.5 p-3.5">
-          <ResolvedWikilinkPreviewContent
-            matchedDoc={matchedDoc}
-            matchedSpace={matchedSpace}
-            onOpenPreviewDoc={onOpenPreviewDoc}
-            onSidePeek={onSidePeek}
-          />
-        </PreviewCardPopup>
+        <DocumentHoverPreviewPopup
+          align="start"
+          compact={false}
+          doc={matchedDoc}
+          onOpenDocument={onOpenPreviewDoc}
+          onSidePeek={onSidePeek}
+          space={matchedSpace}
+        />
       </PreviewCard>
     );
   }
@@ -518,9 +515,12 @@ function WikilinkPreviewAnchor({
       >
         {children}
       </PreviewCardTrigger>
-      <PreviewCardPopup align="start" className="w-72 flex-col gap-2 p-3">
-        <DocumentHoverPreviewCard compact missingTargetTitle={targetTitle} onCreateMissingDoc={ctx.callbacksRef.current.onCreateMissingDoc} />
-      </PreviewCardPopup>
+      <DocumentHoverPreviewPopup
+        align="start"
+        compact
+        missingTargetTitle={targetTitle}
+        onCreateMissingDoc={ctx.callbacksRef.current.onCreateMissingDoc}
+      />
     </PreviewCard>
   );
 }
@@ -667,6 +667,7 @@ const MARKDOWN_COMPONENTS = {
   blockquote: MarkdownBlockquote,
   code: MarkdownCode,
   input: MarkdownInput,
+  li: MarkdownListItem,
   table: MarkdownTable,
   a: MarkdownAnchor,
   details: MarkdownDetails,
@@ -689,6 +690,7 @@ export const MemoizedMarkdownProse = React.memo(function MemoizedMarkdownProse({
   resolveTask,
   embeddedTaskSnapshots,
   onToggleTaskComplete,
+  onToggleChecklistItem,
   onOpenTask,
   readOnly = true,
   onIssueArtifactTicket,
@@ -725,6 +727,7 @@ export const MemoizedMarkdownProse = React.memo(function MemoizedMarkdownProse({
     onQueryInkadeView,
     resolveTask,
     onToggleTaskComplete,
+    onToggleChecklistItem,
     onOpenTask,
     onIssueArtifactTicket,
     onSubmitArtifactComment,
@@ -741,6 +744,7 @@ export const MemoizedMarkdownProse = React.memo(function MemoizedMarkdownProse({
       onQueryInkadeView,
       resolveTask,
       onToggleTaskComplete,
+      onToggleChecklistItem,
       onOpenTask,
       onIssueArtifactTicket,
       onSubmitArtifactComment,
@@ -764,6 +768,15 @@ export const MemoizedMarkdownProse = React.memo(function MemoizedMarkdownProse({
     [t],
   );
 
+  const checklistLineIndexByLine = useMemo(() => {
+    const lineNumbers = findChecklistItemLineNumbers(renderedMarkdown);
+    const map = new Map<number, number>();
+    lineNumbers.forEach((lineNumber, index) => {
+      map.set(lineNumber, index);
+    });
+    return map;
+  }, [renderedMarkdown]);
+
   const contextValue = useMemo<MarkdownRenderContextValue>(
     () => ({
       theme,
@@ -777,10 +790,11 @@ export const MemoizedMarkdownProse = React.memo(function MemoizedMarkdownProse({
       spaces,
       embeddedViewSnapshots,
       embeddedTaskSnapshots,
+      checklistLineIndexByLine,
       calloutTitles,
       callbacksRef,
     }),
-    [theme, paperMode, readOnly, docsByKey, spaceById, bindingById, bindings, workspaceDocs, spaces, embeddedViewSnapshots, embeddedTaskSnapshots, calloutTitles],
+    [theme, paperMode, readOnly, docsByKey, spaceById, bindingById, bindings, workspaceDocs, spaces, embeddedViewSnapshots, embeddedTaskSnapshots, checklistLineIndexByLine, calloutTitles],
   );
 
   return (

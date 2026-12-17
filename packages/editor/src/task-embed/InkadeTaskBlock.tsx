@@ -8,7 +8,7 @@ import type {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { ChevronRightIcon, ClockIcon, FlagIcon } from "@inkade/ui/icons";
-import { Badge, Checkbox, cn, type BadgeVariant } from "@inkade/ui/primitives";
+import { Badge, cn, TaskCheckbox, type BadgeVariant } from "@inkade/ui/primitives";
 import type React from "react";
 import type { TaskEmbedSummary } from "../core/task-embed-types.ts";
 import {
@@ -162,14 +162,15 @@ export function InkadeTaskBlock({
       data-testid="inkade-task-block"
     >
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-        <Checkbox
-          aria-label={t("editor.inkadeTaskToggleAria", { title: resolvedTitle })}
+        <TaskCheckbox
+          ariaLabel={t("editor.inkadeTaskToggleAria", { title: resolvedTitle })}
           checked={isCompleted}
           data-testid={`inkade-task-checkbox-${activeTask.id}`}
           disabled={!canToggle}
           onCheckedChange={(checked) =>
             invokeSafeToggle(onToggleComplete, activeTask.id, Boolean(checked))
           }
+          variant="complete"
         />
 
         {activeTask.taskKey && (
@@ -190,7 +191,7 @@ export function InkadeTaskBlock({
             type="button"
           >
             <span className="truncate">{resolvedTitle}</span>
-            <ChevronRightIcon className="size-3.5 shrink-0 opacity-0 transition-opacity group-hover/taskembed:opacity-70" />
+            <ChevronRightIcon className="size-3.5 shrink-0 opacity-0 transition-opacity group-hover/taskembed:opacity-70 group-focus-visible/taskembed:opacity-70 pointer-coarse:opacity-70 [@media(hover:none)]:opacity-70" />
           </button>
         ) : (
           <span

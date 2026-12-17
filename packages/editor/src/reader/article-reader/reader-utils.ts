@@ -282,3 +282,52 @@ export function buildCursorBlockAnchor(
     left: 12,
   };
 }
+
+const GFM_TASK_ITEM_LINE_RE = /^(\s*(?:[-*+]|\d+\.)\s+\[)([ xX])(\](?:\s|$).*)$/;
+const FENCE_OPEN_RE = /^\s{0,3}(`{3,}|~{3,})/;
+
+export function findChecklistItemLineNumbers(markdown: string): number[] {
+  const lines = markdown.split("\n");
+  const result: number[] = [];
+  let activeFence: { char: string; length: number } | null = null;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = (lines[i] ?? "").replace(/\r$/, "");
+    if (activeFence) {
+      const closeRe = new RegExp(`^\\s{0,3}${activeFence.char}{${activeFence.length},}\\s*$`);
+      if (closeRe.test(line)) {
+        activeFence = null;
+      }
+      continue;
+    }
+    const fenceToken = FENCE_OPEN_RE.exec(line)?.[1];
+    const fenceChar = fenceToken?.[0];
+    if (fenceToken && fenceChar) {
+      activeFence = { char: fenceChar, length: fenceToken.length };
+      continue;
+    }
+    if (GFM_TASK_ITEM_LINE_RE.test(line)) {
+      result.push(i + 1);
+    }
+  }
+  return result;
+}
+
+export function toggleMarkdownChecklistAtIndex(
+  markdown: string,
+  targetIndex: number,
+  nextChecked: boolean,
+): string | null {
+  if (targetIndex < 0) return null;
+  const lineNumbers = findChecklistItemLineNumbers(markdown);
+  const lineNumber = lineNumbers[targetIndex];
+  if (lineNumber === undefined) return null;
+  const lines = markdown.split("\n");
+  const lineIndex = lineNumber - 1;
+  const rawLine = lines[lineIndex];
+  if (rawLine === undefined) return null;
+  const trailingCr = rawLine.endsWith("\r") ? "\r" : "";
+  const match = GFM_TASK_ITEM_LINE_RE.exec(rawLine.slice(0, rawLine.length - trailingCr.length));
+  if (!match) return null;
+  lines[lineIndex] = `${match[1]}${nextChecked ? "x" : " "}${match[3]}${trailingCr}`;
+  return lines.join("\n");
+}

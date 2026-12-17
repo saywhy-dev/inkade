@@ -7,6 +7,7 @@ import type React from "react";
 import { useState } from "react";
 import { formatTimestamp } from "../shell/dates.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 
 export function ProjectDiscussionSection({
   project,
@@ -64,6 +65,9 @@ export function ProjectDiscussionSection({
             aria-label={t("projects.commentPlaceholder")}
             className="min-w-0 flex-1"
             onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && isImeReactKeyEvent(e)) e.preventDefault();
+            }}
             placeholder={t("projects.commentPlaceholder")}
             size="sm"
             value={draft}

@@ -249,8 +249,22 @@ describe("Wave 3A settings diffusion: endAddon circles, close hit target, narrow
       name: "Waiting for external review",
       isDefault: true,
     });
-    const client = createTestInkadeClient();
-    client.workflows.listStates = () => Promise.resolve([state]);
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(
+          jsonResponse({
+            principalKind: "user",
+            userId: "usr_owner",
+            workspaceId: "ws_default",
+            workspaceRole: "owner",
+            scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false, allowGovernanceMutation: true },
+          }),
+        );
+      }
+      if (url.includes("/api/v1/workflow-states")) return Promise.resolve(jsonResponse({ states: [state] }));
+      return Promise.resolve(jsonResponse({ ok: true }));
+    });
     rendered = await renderWithApp(<WorkflowStatesPanel />, { container: dom.container, client });
     const row = await waitForCondition(
       () => dom.container.querySelector<HTMLElement>(`[data-workflow-state-id="${state.id}"]`),

@@ -6,8 +6,9 @@ import {
   useInkadeEntityAttachments,
   useInkadeMutation,
   useInkadeStorageBuckets,
+  useSessionCapabilities,
 } from "@inkade/sdk/react";
-import { ConfirmActionDialog, CopyButton, SettingsSectionHeader } from "@inkade/ui";
+import { ConfirmActionDialog, CopyButton, SettingsGroup, SettingsSectionHeader } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
@@ -16,6 +17,8 @@ import {
   useSettingsDisclosureAutoExpand,
   useSettingsSearchRegistry,
 } from "./settings-search-context.tsx";
+import { SettingsPanelStateShell } from "./SettingsPanelStateShell.tsx";
+import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 import { buildStorageMetricsSummary } from "./storage-metrics.ts";
 import { StorageAttachmentsDisclosure, StorageQuotaGroup } from "./storage/StorageCards.tsx";
 import { useStorageBucketSegments } from "./use-storage-bucket-segments.ts";
@@ -111,6 +114,16 @@ function useStorageSettingsData(onCleanupSuccess: () => void) {
     bucketSegments,
     storageDiagnosticsText,
     attachmentsPending: attachmentsQuery.isPending,
+    attachmentsError: attachmentsQuery.isError || orphansQuery.isError,
+    attachmentsErrorObj: attachmentsQuery.error ?? orphansQuery.error,
+    storageLoading: attachmentsQuery.isPending || bucketsQuery.isPending,
+    storageError: attachmentsQuery.isError || orphansQuery.isError || bucketsQuery.isError,
+    storageErrorObj: attachmentsQuery.error ?? orphansQuery.error ?? bucketsQuery.error,
+    refetchStorage: () => {
+      void attachmentsQuery.refetch();
+      void orphansQuery.refetch();
+      void bucketsQuery.refetch();
+    },
   };
 }
 
@@ -122,6 +135,8 @@ function StorageOverviewView({
   readonly showSectionHeader: boolean;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const capabilities = useSessionCapabilities();
+  const canAdminStorage = capabilities.isUnrestrictedAdmin;
   const highlightedSettingId = useHighlightedSettingId();
   const registry = useSettingsSearchRegistry();
   const [filterMode, setFilterMode] = useState<"all" | "orphans">("all");
@@ -155,26 +170,56 @@ function StorageOverviewView({
         />
       ) : null}
 
-      <StorageQuotaGroup
-        bucketsData={s.bucketsData}
-        bucketSegments={s.bucketSegments}
-        cleanupPending={s.cleanupMutation.isPending}
-        highlightedSettingId={highlightedSettingId}
-        metrics={s.metrics}
-        onOpenCleanupConfirm={() => setConfirmCleanupOpen(true)}
-        onRegisterOrphansAnchor={(el) => registry?.registerSettingAnchor("cleanup-orphans", el)}
-        orphanBytes={s.orphanBytes}
-        orphanCount={s.orphanAttachments.length}
-        storageDiagnosticsText={s.storageDiagnosticsText}
-      />
+      <SettingsGroup
+        action={
+          <CopyButton
+            copiedLabel={t("settings.diagnosticsCopied")}
+            label={t("settings.copyDiagnosticsBtn")}
+            size="xs"
+            value={s.storageDiagnosticsText}
+            variant="ghost"
+          />
+        }
+        description={t("settings.storageQuotaCardDesc")}
+        title={t("settings.storageQuotaCardTitle")}
+      >
+        <SettingsPanelStateShell
+          error={s.storageErrorObj}
+          errorTestId="storage-panel-error"
+          isError={s.storageError}
+          isPending={s.storageLoading}
+          onRetry={s.refetchStorage}
+          skeleton={<SettingsGroupSkeleton rows={2} variant="account" />}
+        >
+          <StorageQuotaGroup
+            bare
+            bucketsData={s.bucketsData}
+            bucketSegments={s.bucketSegments}
+            canAdminStorage={canAdminStorage}
+            cleanupPending={s.cleanupMutation.isPending}
+            highlightedSettingId={highlightedSettingId}
+            metrics={s.metrics}
+            onOpenCleanupConfirm={() => {
+              if (canAdminStorage) setConfirmCleanupOpen(true);
+            }}
+            onRegisterOrphansAnchor={(el) => registry?.registerSettingAnchor("cleanup-orphans", el)}
+            orphanBytes={s.orphanBytes}
+            orphanCount={s.orphanAttachments.length}
+            storageDiagnosticsText={s.storageDiagnosticsText}
+          />
+        </SettingsPanelStateShell>
+      </SettingsGroup>
 
       <StorageAttachmentsDisclosure
         allCount={s.allAttachments.length}
         bindingByAttachmentId={s.bindingByAttachmentId}
+        error={s.attachmentsErrorObj}
         filterMode={filterMode}
+        isError={s.attachmentsError}
         isPending={s.attachmentsPending}
         onFilterModeChange={setFilterMode}
         onOpenChange={setAttachmentsOpen}
+        onRetry={s.refetchStorage}
         open={attachmentsOpen}
         orphanCount={s.orphanAttachments.length}
         orphanIdSet={s.orphanIdSet}

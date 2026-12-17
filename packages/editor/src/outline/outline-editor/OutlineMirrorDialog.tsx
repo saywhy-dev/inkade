@@ -15,6 +15,7 @@ import {
   DialogPopup,
   DialogTitle,
   Input,
+  isImeReactKeyEvent,
   ScrollArea,
 } from "@inkade/ui";
 import type { ProseMirrorWorkspaceDocSummary, WorkspaceOutlineSearchMatch } from "./types.ts";
@@ -241,7 +242,7 @@ function OutlineMirrorDialogBody({
               setSelectedIndex(0);
             }}
             onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return;
+              if (isImeReactKeyEvent(e)) return;
               if (e.key === "Escape") {
                 e.preventDefault();
                 onClose();

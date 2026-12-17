@@ -12,7 +12,7 @@ import { useReadOnlyMode } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
 import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
-import { LibraryListSkeleton } from "../shell/ViewSkeletons.tsx";
+import { LibraryListSkeleton, TasksListSkeleton } from "../shell/ViewSkeletons.tsx";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import type { TasksViewUrlState } from "../tasks/types.ts";
 import { SpaceCollaborationTab } from "./SpaceCollaborationTab.tsx";
@@ -154,7 +154,7 @@ function SpaceHubBody({
       return <>{renderTasksTab(effectiveTaskUrlState, onTaskUrlStateChange)}</>;
     }
     return (
-      <Suspense fallback={<LibraryListSkeleton />}>
+      <Suspense fallback={<TasksListSkeleton className="px-4 pt-3 lg:px-6" />}>
         <LazyTasksView
           embeddedInSpaceHub
           onUrlStateChange={onTaskUrlStateChange}

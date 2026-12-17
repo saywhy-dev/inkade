@@ -4,7 +4,8 @@ import { isScrollAreaViewport } from "@inkade/ui";
 export type ReaderWorkspaceDoc = Pick<
   DocumentRecord,
   "id" | "title" | "slug" | "kind" | "spaceId" | "excerpt" | "tags"
->;
+> &
+  Partial<Pick<DocumentRecord, "updatedAt" | "icon" | "docStatus">>;
 
 export type FloatingSelectionState = {
   readonly anchor: SelectionAnchor;

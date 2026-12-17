@@ -71,6 +71,17 @@ describe("WorkflowStatesPanel V2 two-step safe delete & CRUD", () => {
     const client = createTestInkadeClient((input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const method = (init?.method ?? "GET").toUpperCase();
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(
+          jsonRes({
+            principalKind: "user",
+            userId: "usr_owner",
+            workspaceId: "ws_default",
+            workspaceRole: "owner",
+            scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false, allowGovernanceMutation: true },
+          }),
+        );
+      }
       if (url.includes("/api/v1/workflow-states/wfs_doing") && method === "DELETE") {
         deleteCalls.push({
           url,
@@ -143,6 +154,17 @@ describe("WorkflowStatesPanel V2 two-step safe delete & CRUD", () => {
     const states: WorkflowStateRecord[] = [makeState("wfs_only", "Only State", "unstarted", 0, true)];
     const client = createTestInkadeClient((input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(
+          jsonRes({
+            principalKind: "user",
+            userId: "usr_owner",
+            workspaceId: "ws_default",
+            workspaceRole: "owner",
+            scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false, allowGovernanceMutation: true },
+          }),
+        );
+      }
       if (url.includes("/api/v1/workflow-states")) return Promise.resolve(jsonRes({ states }));
       if (url.includes("/api/v1/spaces")) return Promise.resolve(jsonRes({ spaces: [] }));
       if (url.includes("/api/v1/projects")) return Promise.resolve(jsonRes({ projects: [] }));

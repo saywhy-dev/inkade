@@ -332,7 +332,7 @@ describe("AgendaCalendarLayers", () => {
       expect(toasts).toContainEqual({
         type: "error",
         title: "Calendar operation failed",
-        description: "HTTP 404 Not Found",
+        description: "The requested item could not be found. It may have been moved or deleted.",
       });
     } finally {
       toastManager.add = origAdd;

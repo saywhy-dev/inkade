@@ -150,7 +150,6 @@ export function EditorBubbleMenu({
               />
             ) : (
               <BubbleMenuDrawer
-                bindings={bindings}
                 drawer={drawer}
                 editor={editor}
                 hasActiveLink={editorState.link}

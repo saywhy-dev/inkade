@@ -245,7 +245,9 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
       // Verify shared Control UI skin switching (10 skins) on Clipper Options
       await optionsPage.locator("#setting-ui-skin button[role='combobox']").click();
       await optionsPage.getByRole("option", { name: /Linear/ }).click();
-      await expect(optionsPage.locator("[data-skin='linear'][data-icon-pack]")).toHaveCount(1);
+      await expect(
+        optionsPage.locator("[data-inkade-skin-boundary='true'][data-skin='linear'][data-icon-pack]"),
+      ).toHaveCount(1);
       await optionsPage.locator("#setting-ui-skin button[role='combobox']").click();
       await optionsPage.getByRole("option", { name: /Inkade/ }).click();
 

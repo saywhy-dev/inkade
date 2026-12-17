@@ -28,6 +28,7 @@ import {
 import type React from "react";
 import { useMemo, useState } from "react";
 import type { EditorWorkspaceDocSummary } from "../editor-surface-context.tsx";
+import { TechnicalErrorDetails } from "../UserFacingErrorNotice.tsx";
 import { InkadeViewBoard } from "./InkadeViewBoard.tsx";
 import { InkadeViewCards } from "./InkadeViewCards.tsx";
 import { InkadeViewTable } from "./InkadeViewTable.tsx";
@@ -79,6 +80,7 @@ export function InkadeViewBlock({
     effectiveResponse,
     loading,
     queryError,
+    queryErrorDetail,
     spaceById,
     schemaByKey,
     columnKeys,
@@ -118,7 +120,8 @@ export function InkadeViewBlock({
         title={t("editor.inkadeViewInvalidYaml")}
         tone="danger"
       >
-        <p className="mt-0.5 font-mono text-[11px] opacity-85">{parsed.error}</p>
+        <p className="mt-0.5 text-xs">{t("editor.inkadeViewInvalidYamlDesc")}</p>
+        <TechnicalErrorDetails detail={parsed.error} />
       </InlineCallout>
     );
   }
@@ -153,7 +156,14 @@ export function InkadeViewBlock({
       );
     }
     if (queryError) {
-      return <div className="px-4 py-4 text-xs text-destructive-text">{queryError}</div>;
+      return (
+        <div className="p-3">
+          <InlineCallout icon={<AlertTriangleIcon className="mt-0.5" />} role="alert" tone="danger">
+            <p>{queryError}</p>
+            <TechnicalErrorDetails detail={queryErrorDetail} />
+          </InlineCallout>
+        </div>
+      );
     }
     if (effectiveResponse.documents.length === 0) {
       return (

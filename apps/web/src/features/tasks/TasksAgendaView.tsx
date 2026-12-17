@@ -265,6 +265,17 @@ export function TasksAgendaView({
           totalPlannedMin={projection.rangeSummary.totalPlannedMin}
           visibleRange={navigation.visibleRange}
         />
+        {projection.overviewLoading ? (
+          <div
+            aria-busy="true"
+            aria-label={t("common.loading")}
+            className="h-0.5 w-full shrink-0 overflow-hidden bg-muted/40"
+            data-testid="agenda-overview-loading"
+            role="progressbar"
+          >
+            <div className="h-full w-full animate-pulse bg-primary/70" />
+          </div>
+        ) : null}
         {!isMdUp ? (
           <p className="border-b border-border/60 bg-muted/20 px-3.5 py-1.5 text-[11px] text-muted-foreground">
             {t("tasks.agendaTapHint")}

@@ -21,6 +21,7 @@ import {
 import { useLibraryCsvExport } from "./table/useLibraryCsvExport.ts";
 import { useLibraryTableState } from "./table/useLibraryTableState.ts";
 import type { LibraryWorkspaceState } from "./useLibraryWorkspace.ts";
+import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 
 export interface LibraryPowerTableProps {
   readonly state: LibraryWorkspaceState;
@@ -85,7 +86,7 @@ function LibraryPowerDataRow({
         state.handleOpenStudioDoc(doc, e);
       }}
       onKeyDown={(e) => {
-        if (e.target !== e.currentTarget) return;
+        if (e.target !== e.currentTarget || isImeReactKeyEvent(e)) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           state.handleOpenStudioDoc(doc);

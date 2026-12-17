@@ -68,33 +68,19 @@ export async function discoverEditorPrewarmUrls(): Promise<string[]> {
   return [...urls];
 }
 
-const PREWARM_INITIAL_DEFER_MS = 2_000;
-
 export function scheduleIdleCallback(cb: () => void): () => void {
-  let idleId: number | null = null;
-  const winWithIdle =
-    typeof window !== "undefined"
-      ? (window as Window & {
-          requestIdleCallback?: (fn: () => void, opts?: { readonly timeout: number }) => number;
-          cancelIdleCallback?: (id: number) => void;
-        })
-      : null;
-
-  const timer = setTimeout(() => {
-    if (winWithIdle && typeof winWithIdle.requestIdleCallback === "function") {
-      idleId = winWithIdle.requestIdleCallback(cb, { timeout: 5_000 });
-      return;
+  if (typeof window !== "undefined") {
+    const winWithIdle = window as Window & {
+      requestIdleCallback?: (fn: () => void, opts?: { readonly timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof winWithIdle.requestIdleCallback === "function") {
+      const id = winWithIdle.requestIdleCallback(cb, { timeout: 1_500 });
+      return () => winWithIdle.cancelIdleCallback?.(id);
     }
-    cb();
-  }, PREWARM_INITIAL_DEFER_MS);
-
-  return () => {
-    clearTimeout(timer);
-    if (idleId !== null) {
-      winWithIdle?.cancelIdleCallback?.(idleId);
-      idleId = null;
-    }
-  };
+  }
+  const timer = setTimeout(cb, 500);
+  return () => clearTimeout(timer);
 }
 
 export function isBundledNativeOfflineShell(): boolean {

@@ -15,10 +15,15 @@ import type React from "react";
 import { ScopeSentence } from "../../../features/agents/ScopeSentence.tsx";
 import { formatTimestamp } from "../../../features/shell/dates.ts";
 import { getPermissionLabel } from "../../../features/shell/document-kind-ui-registry.ts";
+import { SettingsPanelStateShell, SettingsReadOnlyNotice } from "../SettingsPanelStateShell.tsx";
 import { SettingsGroupSkeleton } from "../SettingsSkeletons.tsx";
 
 export interface TokenListGroupProps {
   readonly isPending: boolean;
+  readonly isError?: boolean | undefined;
+  readonly error?: unknown;
+  readonly onRetry?: (() => void) | undefined;
+  readonly canManage?: boolean | undefined;
   readonly tokens: readonly ApiTokenRecord[];
   readonly spaces: readonly Space[];
   readonly onEditScope: (token: ApiTokenRecord) => void;
@@ -30,6 +35,10 @@ export interface TokenListGroupProps {
 
 export function TokenListGroup({
   isPending,
+  isError = false,
+  error,
+  onRetry,
+  canManage = true,
   tokens,
   spaces,
   onEditScope,
@@ -45,13 +54,24 @@ export function TokenListGroup({
   }
 
   return (
-    <SettingsGroup action={action} description={description} title={title}>
-      {tokens.length === 0 ? (
-        <div className="px-4 py-4 text-xs text-muted-foreground sm:px-5">
-          {t("settings.noTokens")}
-        </div>
-      ) : (
-        tokens.map((tok) => {
+    <SettingsGroup action={canManage ? action : undefined} description={description} title={title}>
+      {!canManage && !isError ? (
+        <SettingsReadOnlyNotice
+          message={t("connect.adminRequiredNote")}
+          testId="tokens-panel-readonly-hint"
+        />
+      ) : null}
+      <SettingsPanelStateShell
+        emptyLabel={t("settings.noTokens")}
+        emptyTestId="tokens-panel-empty"
+        error={error}
+        errorTestId="tokens-panel-error"
+        isEmpty={tokens.length === 0}
+        isError={isError}
+        isPending={false}
+        onRetry={onRetry ?? (() => undefined)}
+      >
+        {tokens.map((tok) => {
           const isRevoked = tok.revokedAt !== null;
           return (
             <div
@@ -105,7 +125,7 @@ export function TokenListGroup({
                 </p>
               </div>
 
-              {!isRevoked ? (
+              {canManage && !isRevoked ? (
                 onRequestRevoke ? (
                   <Menu>
                     <MenuTrigger
@@ -141,8 +161,8 @@ export function TokenListGroup({
               ) : null}
             </div>
           );
-        })
-      )}
+        })}
+      </SettingsPanelStateShell>
     </SettingsGroup>
   );
 }

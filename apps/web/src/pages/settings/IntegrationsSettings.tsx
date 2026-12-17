@@ -1,24 +1,17 @@
-import { CONNECT_HOST_KINDS, formatHostDisplayName } from "@inkade/core";
+import { CONNECT_HOST_KINDS } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
-  Button,
-  SettingRow,
   SettingsDisclosure,
-  SettingsGroup,
   SettingsSectionHeader,
-  cn,
 } from "@inkade/ui";
-import { CalendarMarkIcon, RefreshIcon, ScissorsIcon } from "@inkade/ui/icons";
-import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback, useState } from "react";
-import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import { BridgeDiagnosticsSection } from "../connect-ai/BridgeDiagnosticsSection.tsx";
+import { ConnectedAgentsAndGuardrailsSection } from "../connect-ai/ConnectedAgentsAndGuardrailsSection.tsx";
 import { ContextPackSection } from "../connect-ai/ContextPackSection.tsx";
 import { TokenPresetSection } from "../connect-ai/TokenPresetSection.tsx";
 import { useConnectAiWorkspaceState } from "../connect-ai/useConnectAiWorkspaceState.ts";
-import { BackupIngestTab } from "./BackupIngestTab.tsx";
 import {
   useHighlightedSettingId,
   useSettingsDisclosureAutoExpand,
@@ -27,97 +20,8 @@ import {
 
 const BRIDGE_DIAGNOSTICS_SETTING_IDS = ["integrations-bridge-diagnostics"] as const;
 
-function ClipperAndBridgeGroup({
-  highlightedSettingId,
-  onlineBridgeCount,
-  bridgeSessionsCount,
-  healthyTools,
-  onlineHostsSummary,
-  isFetchingSessions,
-  onRegisterClipperAnchor,
-  onPairClipper,
-  onRefreshSessions,
-}: {
-  readonly highlightedSettingId: string | null;
-  readonly onlineBridgeCount: number;
-  readonly bridgeSessionsCount: number;
-  readonly healthyTools: number | null;
-  readonly onlineHostsSummary: string;
-  readonly isFetchingSessions: boolean;
-  readonly onRegisterClipperAnchor: (el: HTMLElement | null) => void;
-  readonly onPairClipper: () => void;
-  readonly onRefreshSessions: () => void;
-}): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  return (
-    <SettingsGroup
-      description={t("settings.itemsClipperDesc")}
-      title={t("settings.itemsClipperTitle")}
-    >
-      <div ref={onRegisterClipperAnchor}>
-        <SettingRow
-          description={t("clipper.webPairSettingsHint")}
-          highlighted={highlightedSettingId === "integrations-clipper"}
-          settingId="integrations-clipper"
-          title={
-            <span className="inline-flex items-center gap-2">
-              <ScissorsIcon className="size-4 text-muted-foreground" />
-              <span>{t("clipper.extensionTitle")}</span>
-            </span>
-          }
-        >
-          <Button onClick={onPairClipper} size="sm" variant="outline">
-            <ScissorsIcon className="size-3.5" />
-            <span>{t("clipper.webPairSettingsCta")}</span>
-          </Button>
-        </SettingRow>
-      </div>
-
-      <SettingRow
-        badge={
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Badge size="sm" variant={onlineBridgeCount > 0 ? "success" : "secondary"}>
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "mr-1 size-1.5 rounded-full",
-                  onlineBridgeCount > 0 ? "bg-success" : "bg-muted-foreground/45",
-                )}
-              />
-              {t("connect.bridgeSessionsCount", {
-                online: onlineBridgeCount,
-                total: bridgeSessionsCount,
-              })}
-            </Badge>
-            {healthyTools !== null ? (
-              <Badge size="sm" variant="outline">
-                {t("connect.statusHealthy")} · {t("connect.endpointSummaryBadge", { tools: healthyTools })}
-              </Badge>
-            ) : null}
-          </div>
-        }
-        description={onlineBridgeCount > 0 ? onlineHostsSummary : t("connect.bridgeSessionsEmpty")}
-        title={t("connect.bridgeSessionsTitle")}
-      >
-        <Button
-          loading={isFetchingSessions}
-          onClick={onRefreshSessions}
-          size="sm"
-          type="button"
-          variant="outline"
-        >
-          <RefreshIcon className="size-3.5" />
-          <span>{t("connect.refreshSessionsBtn")}</span>
-        </Button>
-      </SettingRow>
-    </SettingsGroup>
-  );
-}
-
 export function IntegrationsSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const navigate = useNavigate();
-  const setBriefingsDialogOpen = useWorkspaceShellStore((s) => s.setBriefingsDialogOpen);
   const highlightedSettingId = useHighlightedSettingId();
   const registry = useSettingsSearchRegistry();
   const s = useConnectAiWorkspaceState();
@@ -128,10 +32,6 @@ export function IntegrationsSettings(): React.ReactElement {
 
   useSettingsDisclosureAutoExpand(BRIDGE_DIAGNOSTICS_SETTING_IDS, expandBridgeDiagnostics);
 
-  const onlineHostsSummary = s.bridgeSessions
-    .filter((session) => session.status === "online")
-    .map((session) => formatHostDisplayName(session.harnessName))
-    .join(" · ");
   const healthyTools = s.statusQuery.data?.ok ? s.statusQuery.data.totalTools : null;
 
   return (
@@ -163,24 +63,26 @@ export function IntegrationsSettings(): React.ReactElement {
         />
       </div>
 
-      <ClipperAndBridgeGroup
-        bridgeSessionsCount={s.bridgeSessions.length}
-        healthyTools={healthyTools}
-        highlightedSettingId={highlightedSettingId}
-        isFetchingSessions={s.bridgeSessionsQuery.isFetching}
-        onPairClipper={() => void navigate({ to: "/clipper/pair" })}
-        onRefreshSessions={() => void s.bridgeSessionsQuery.refetch()}
-        onRegisterClipperAnchor={(el) => registry?.registerSettingAnchor("integrations-clipper", el)}
+      <ConnectedAgentsAndGuardrailsSection
+        bridgeSessions={s.bridgeSessions}
+        canAdminTokens={s.canAdminTokens}
         onlineBridgeCount={s.onlineBridgeCount}
-        onlineHostsSummary={onlineHostsSummary}
+        spaces={s.spaces}
       />
 
       <SettingsDisclosure
-        description={t("connect.companionDesc")}
+        badge={
+          healthyTools !== null ? (
+            <Badge size="sm" variant="outline">
+              {t("connect.statusHealthy")} · {t("connect.endpointSummaryBadge", { tools: healthyTools })}
+            </Badge>
+          ) : undefined
+        }
+        description={t("settings.integrationsDiagnosticsDesc")}
         onOpenChange={setDiagOpen}
         open={diagOpen}
         settingId="integrations-bridge-diagnostics"
-        title={t("connect.tabs.bridgeDiagnostics")}
+        title={t("settings.integrationsDiagnosticsTitle")}
       >
         <BridgeDiagnosticsSection
           baseUrl={s.baseUrl}
@@ -196,20 +98,6 @@ export function IntegrationsSettings(): React.ReactElement {
         spaces={s.spaces}
         tasks={s.tasks}
       />
-
-      <SettingsGroup title={t("briefings.integrationsEntryTitle")}>
-        <SettingRow
-          description={t("briefings.integrationsEntryDesc")}
-          title={t("briefings.integrationsEntryTitle")}
-        >
-          <Button onClick={() => setBriefingsDialogOpen(true)} size="sm" variant="outline">
-            <CalendarMarkIcon className="size-3.5" />
-            <span>{t("briefings.integrationsOpenBtn")}</span>
-          </Button>
-        </SettingRow>
-      </SettingsGroup>
-
-      <BackupIngestTab activeSpaces={s.spaces} />
     </div>
   );
 }

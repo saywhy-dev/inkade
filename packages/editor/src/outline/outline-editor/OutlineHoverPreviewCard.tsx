@@ -27,17 +27,12 @@ function WikilinkHoverBody({
   readonly docsByKey: ReadonlyMap<string, ProseMirrorWorkspaceDocSummary>;
   readonly spaces: readonly Pick<Space, "id" | "name" | "color" | "icon">[];
 }): React.ReactElement {
-  const { t } = useInkadeTranslation();
   const doc = lookupDocByKey(docsByKey, target);
   if (!doc) {
-    return (
-      <p className="text-xs text-muted-foreground">
-        {t("outline.unresolvedLink", { target })}
-      </p>
-    );
+    return <DocumentHoverPreviewCard missingTargetTitle={target} />;
   }
   const matchedSpace = doc.spaceId ? spaces.find((s) => s.id === doc.spaceId) : undefined;
-  return <DocumentHoverPreviewCard compact doc={doc} space={matchedSpace} />;
+  return <DocumentHoverPreviewCard doc={doc} space={matchedSpace} />;
 }
 
 function BlockRefHoverBody({
@@ -78,7 +73,7 @@ export function OutlineHoverPreviewCard({
 }: OutlineHoverPreviewCardProps): React.ReactElement {
   return (
     <EditorPopoverSurface
-      className="pointer-events-none fixed w-72 p-3"
+      className="pointer-events-none fixed w-80 p-3 pb-2.5"
       density="panel"
       style={
         coords

@@ -12,6 +12,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createInkadeBaseExtensions } from "../../index.ts";
 import { COMMENT_COLOR_SPECS } from "../../core/marginalia-colors.ts";
+import { ReaderSelectionToolbar } from "../../reader/article-reader/ReaderSelectionToolbar.tsx";
 import {
   flushEditorTasks,
   installEditorDomEnv,
@@ -63,7 +64,7 @@ describe("BubbleMenuDrawers and AdeInlineResultBody", () => {
     domEnv = null;
   });
 
-  it("drives BubbleMenuDrawer across turn, highlight, link validation/apply/remove, and note panels", async () => {
+  it("drives BubbleMenuDrawer across turn, highlight, and link validation/apply/remove", async () => {
     const editorHost = domEnv!.document.createElement("div");
     domEnv!.document.body.appendChild(editorHost);
     editor = new Editor({
@@ -192,32 +193,7 @@ describe("BubbleMenuDrawers and AdeInlineResultBody", () => {
       await Promise.resolve();
     });
 
-    // 4. Note panel (color select, input, submit, Escape)
-    await renderState({
-      kind: "note",
-      quote: "Selected",
-      prefixContext: "",
-      suffixContext: " text",
-      color: COMMENT_COLOR_SPECS[0]!.color,
-      draft: "",
-    });
-    const noteInput = domEnv!.container.querySelector<HTMLInputElement>(
-      `input[placeholder="${enUS.reader.notePlaceholder}"]`,
-    );
-    expect(noteInput).not.toBeNull();
-    await act(async () => {
-      setNativeInputValue(noteInput!, "Verify benchmark citation");
-      await Promise.resolve();
-    });
-    await act(async () => {
-      noteInput!.closest("form")!.dispatchEvent(
-        new Event("submit", { bubbles: true, cancelable: true }),
-      );
-      await Promise.resolve();
-    });
-    expect(createdComments.some((c) => c.bodyMarkdown === "Verify benchmark citation")).toBe(true);
-
-    // 5. Note panel supports structured @agent selection when bindings exist
+    // 4. Unified ReaderSelectionToolbar shares BubbleHighlightPanel (multiline textarea + @agent + IME Enter guard)
     const noteBinding: AdeThreadBinding = {
       id: asThreadBindingId("bnd_note_1"),
       workspaceId: asWorkspaceId("ws_default"),
@@ -242,39 +218,50 @@ describe("BubbleMenuDrawers and AdeInlineResultBody", () => {
       releasedAt: null,
     };
     const mentionCreated: unknown[] = [];
-    function MentionNoteHarness() {
-      const [drawer, setDrawer] = React.useState<BubbleDrawerState>({
-        kind: "note",
-        quote: "Selected",
-        prefixContext: "",
-        suffixContext: " text",
-        color: COMMENT_COLOR_SPECS[0]!.color,
-        draft: "",
-      });
+    function ReaderNoteHarness() {
+      const [noteInput, setNoteInput] = React.useState("");
+      const [noteColor, setNoteColor] = React.useState(COMMENT_COLOR_SPECS[0]!.color);
       return (
-        <BubbleMenuDrawer
+        <ReaderSelectionToolbar
           bindings={[noteBinding]}
-          drawer={drawer}
-          editor={editor!}
-          hasActiveLink={false}
+          docTitle="Doc 1"
+          onClose={() => undefined}
+          onCopyQuote={() => undefined}
           onCreateComment={(payload) => mentionCreated.push(payload)}
-          setDrawer={setDrawer}
+          onNoteColorChange={setNoteColor}
+          onNoteInputChange={setNoteInput}
+          onToggleComposer={() => undefined}
+          overlayState={{
+            mode: "composer",
+            anchor: { quote: "Selected" },
+            prefixContext: "",
+            suffixContext: " text",
+            top: 0,
+            left: 0,
+            noteInput,
+            noteColor,
+          }}
         />
       );
     }
     await act(async () => {
       mountRoot.render(
         <InkadeI18nProvider locale="en-US">
-          <MentionNoteHarness />
+          <ReaderNoteHarness />
         </InkadeI18nProvider>,
       );
       await Promise.resolve();
     });
-    const mentionNoteInput = domEnv!.container.querySelector<HTMLInputElement>(
-      `input[placeholder="${enUS.reader.notePlaceholder}"]`,
+    const mentionTextarea = domEnv!.container.querySelector<HTMLTextAreaElement>(
+      `textarea[placeholder="${enUS.reader.notePlaceholder}"]`,
     )!;
+    expect(mentionTextarea).not.toBeNull();
     await act(async () => {
-      setNativeInputValue(mentionNoteInput, "Check @note");
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+        mentionTextarea,
+        "Check @note",
+      );
+      mentionTextarea.dispatchEvent(new Event("input", { bubbles: true }));
       await Promise.resolve();
     });
     const mentionOpt = domEnv!.container.querySelector<HTMLButtonElement>(
@@ -285,9 +272,17 @@ describe("BubbleMenuDrawers and AdeInlineResultBody", () => {
       mentionOpt?.click();
       await Promise.resolve();
     });
+    // IME composition Enter must not prematurely submit
+    await act(async () => {
+      const imeEvent = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+      Object.defineProperty(imeEvent, "isComposing", { value: true });
+      mentionTextarea.dispatchEvent(imeEvent);
+      await Promise.resolve();
+    });
+    expect(mentionCreated).toHaveLength(0);
     await act(async () => {
       domEnv!.container
-        .querySelector("form[data-slot='editor-bubble-note-panel']")!
+        .querySelector("[data-slot='editor-bubble-highlight-panel'] form")!
         .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
       await Promise.resolve();
     });
@@ -339,15 +334,19 @@ describe("BubbleMenuDrawers and AdeInlineResultBody", () => {
       });
     };
 
-    // Error state with settings CTA
+    // Error state with settings CTA and collapsible technical details
     await renderPreview({
       phase: "error",
       action: "polish",
       instruction: "Polish",
-      message: "API key missing",
+      message: "AI request failed",
+      technicalDetail: "HTTP 502 Bad Gateway at /api/v1/ai/rewrite",
       needsSettings: true,
     });
-    expect(domEnv!.container.textContent).toContain("API key missing");
+    expect(domEnv!.container.textContent).toContain("AI request failed");
+    const techDetails = domEnv!.container.querySelector('[data-slot="error-technical-details"]');
+    expect(techDetails).not.toBeNull();
+    expect(techDetails?.textContent).toContain("HTTP 502 Bad Gateway");
     await act(async () => {
       findButtonByText(domEnv!.container, enUS.editor.aiOpenSettingsCta)?.click();
       await Promise.resolve();

@@ -1,6 +1,7 @@
 "use client";
 
 import { detectEditorTrigger, triggersEqual, type TriggerMatch } from "@inkade/core";
+import { isImeEvent } from "@inkade/ui";
 import type { Editor } from "@tiptap/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useEventListener } from "usehooks-ts";
@@ -100,6 +101,7 @@ export function useTriggerNavigation({
   );
 
   const handleTriggerKeyDown = useCallback((event: KeyboardEvent): boolean => {
+    if (isImeEvent(event)) return false;
     const trig = triggerStateRef.current;
     if (!trig.match) return false;
 

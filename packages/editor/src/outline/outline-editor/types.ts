@@ -4,6 +4,7 @@ import type {
   DocumentId,
   DocumentKind,
   DocumentRecord,
+  DocumentStatus,
   OutlineBatchOperation,
   OutlineNode,
   OutlineNodeId,
@@ -19,6 +20,8 @@ export type ProseMirrorWorkspaceDocSummary = Pick<
 > & {
   readonly spaceId?: string | undefined;
   readonly tags?: readonly string[] | undefined;
+  readonly icon?: string | null | undefined;
+  readonly docStatus?: DocumentStatus | null | undefined;
 };
 
 export interface WorkspaceOutlineSearchMatch {

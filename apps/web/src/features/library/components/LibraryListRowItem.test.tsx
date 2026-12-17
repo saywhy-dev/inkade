@@ -116,12 +116,12 @@ describe("LibraryListRowItem compact Linear-grade row", () => {
     expect(iconClass).not.toMatch(/dark:text-(?:amber|indigo|teal)-/);
 
     const peekBtn = container.querySelector<HTMLElement>('[data-testid="library-list-row-peek-doc_touch_pill"]');
-    expect(peekBtn?.className).toContain("absolute");
-    expect(peekBtn?.className).toContain("right-0");
-    expect(peekBtn?.className).toContain("-translate-y-1/2");
+    expect(peekBtn?.className).not.toContain("absolute");
+    expect(peekBtn?.className).toContain("shrink-0");
     expect(peekBtn?.className).toContain("pointer-events-none");
     expect(peekBtn?.className).toContain("group-hover/row:opacity-100");
     expect(peekBtn?.className).toContain("group-hover/row:pointer-events-auto");
+    expect(peekBtn?.className).toContain("[@media(hover:none)]:opacity-100");
   });
 
   it("renders PinIcon for pinned docs, preserves >= / > / -> in excerpts, and formats compact dates", async () => {

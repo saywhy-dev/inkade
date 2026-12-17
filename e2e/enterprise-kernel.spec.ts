@@ -238,9 +238,11 @@ test.describe("Inkade Enterprise Kernel V2 Full-Stack Closures (M8-02)", () => {
     );
     expect(reattestRes.status).toBe(200);
 
-    const guidanceCombo = page.getByTestId("project-guidance-section").getByRole("combobox");
-    await guidanceCombo.click();
-    await page.getByRole("option", { name: `V2 Guidance ${suffix}` }).click();
+    const guidancePicker = page
+      .getByTestId("project-guidance-section")
+      .getByRole("button", { name: /过程记忆规范/ });
+    await guidancePicker.click();
+    await page.getByRole("option", { name: new RegExp(`V2 Guidance ${suffix}`) }).click();
     await expect(page.getByTestId("project-guidance-attested-badge")).toBeVisible();
 
     await expect

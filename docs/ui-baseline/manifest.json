@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "baselineCommit": "d1d86fe4",
-  "updatedAt": "2026-12-17T02:05:30.185Z",
-  "captureCount": 82,
+  "updatedAt": "2026-12-17T16:30:37.086Z",
+  "captureCount": 84,
   "captures": [
     {
       "id": "daily/board-1440-light",
@@ -29,9 +29,9 @@
       "viewport": "1440",
       "skin": "inkade",
       "theme": "dark",
-      "sizeKb": 124,
-      "commitSha": "db5a1032",
-      "capturedAt": "2026-12-13T16:41:05Z",
+      "sizeKb": 103,
+      "commitSha": "phase4-ux-ia",
+      "capturedAt": "2026-12-17T16:30:37.086Z",
       "path": "captures/daily/desktop-1440-dark.png",
       "sourceFiles": [
         "apps/web/src/features/daily/DailyOutlineView.tsx",
@@ -46,9 +46,9 @@
       "viewport": "1440",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 184,
-      "commitSha": "6acc8c4b",
-      "capturedAt": "2026-12-15T05:07:57.175Z",
+      "sizeKb": 102,
+      "commitSha": "phase4-ux-ia",
+      "capturedAt": "2026-12-17T16:30:37.086Z",
       "path": "captures/daily/desktop-1440-light.png",
       "sourceFiles": [
         "apps/web/src/features/daily/DailyOutlineView.tsx",
@@ -80,9 +80,9 @@
       "viewport": "1440",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 173,
-      "commitSha": "d1d86fe4",
-      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "sizeKb": 180,
+      "commitSha": "phase4-ux-ia",
+      "capturedAt": "2026-12-17T16:30:37.086Z",
       "path": "captures/document/article-1440-inkade-light.png",
       "sourceFiles": [
         "apps/web/src/features/docs/DocumentDetailView.tsx",
@@ -131,9 +131,9 @@
       "viewport": "1440",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 186,
-      "commitSha": "d1d86fe4",
-      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "sizeKb": 191,
+      "commitSha": "phase4-ux-ia",
+      "capturedAt": "2026-12-17T16:30:37.086Z",
       "path": "captures/document/header-more-menu-1440.png",
       "sourceFiles": [
         "apps/web/src/features/docs/DocumentDetailView.tsx",
@@ -165,9 +165,9 @@
       "viewport": "1440",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 161,
-      "commitSha": "d1d86fe4",
-      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "sizeKb": 229,
+      "commitSha": "phase4-ux-ia",
+      "capturedAt": "2026-12-17T16:30:37.086Z",
       "path": "captures/document/inspector-open-1440.png",
       "sourceFiles": [
         "apps/web/src/features/docs/DocumentDetailView.tsx",
@@ -286,9 +286,9 @@
       "viewport": "1440",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 164,
-      "commitSha": "6acc8c4b",
-      "capturedAt": "2026-12-15T05:07:55.320Z",
+      "sizeKb": 180,
+      "commitSha": "phase4-ux-ia",
+      "capturedAt": "2026-12-17T16:30:37.086Z",
       "path": "captures/inbox/desktop-1440-light.png",
       "sourceFiles": [
         "apps/web/src/features/inbox/InboxView.tsx",
@@ -371,9 +371,9 @@
       "viewport": "1440",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 209,
-      "commitSha": "d1d86fe4",
-      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "sizeKb": 231,
+      "commitSha": "phase4-ux-ia",
+      "capturedAt": "2026-12-17T16:30:37.086Z",
       "path": "captures/library/grid-1440-light.png",
       "sourceFiles": [
         "apps/web/src/features/library/DocumentListView.tsx",
@@ -405,9 +405,9 @@
       "viewport": "1440",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 223,
-      "commitSha": "6acc8c4b",
-      "capturedAt": "2026-12-15T05:07:48.549Z",
+      "sizeKb": 239,
+      "commitSha": "phase4-ux-ia",
+      "capturedAt": "2026-12-17T16:30:37.086Z",
       "path": "captures/library/list-1440-light.png",
       "sourceFiles": [
         "apps/web/src/features/library/DocumentListView.tsx",
@@ -1049,9 +1049,9 @@
       "viewport": "1280",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 145,
-      "commitSha": "d1d86fe4",
-      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "sizeKb": 166,
+      "commitSha": "phase4-ux-ia",
+      "capturedAt": "2026-12-17T16:30:37.086Z",
       "path": "captures/settings/sync-1280-light.png",
       "sourceFiles": [
         "apps/web/src/pages/settings/SettingsLayout.tsx",
@@ -1083,9 +1083,9 @@
       "viewport": "1440",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 133,
-      "commitSha": "d1d86fe4",
-      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "sizeKb": 143,
+      "commitSha": "phase4-ux-ia",
+      "capturedAt": "2026-12-17T16:30:37.086Z",
       "path": "captures/settings/workspace-1440-light.png",
       "sourceFiles": [
         "apps/web/src/pages/settings/SettingsLayout.tsx",
@@ -1240,9 +1240,9 @@
       "sourceFiles": [
         "apps/web/src/features/tasks/TasksAgendaView.tsx"
       ],
-      "sizeKb": 125,
-      "commitSha": "4f69d91a",
-      "capturedAt": "2026-12-15T03:18:24.373Z"
+      "sizeKb": 102,
+      "commitSha": "phase4-ux-ia",
+      "capturedAt": "2026-12-17T16:30:37.086Z"
     },
     {
       "id": "tasks/board-1440-light",
@@ -1252,9 +1252,9 @@
       "viewport": "1440",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 146,
-      "commitSha": "6acc8c4b",
-      "capturedAt": "2026-12-15T05:07:51.325Z",
+      "sizeKb": 144,
+      "commitSha": "phase4-ux-ia",
+      "capturedAt": "2026-12-17T16:30:37.086Z",
       "path": "captures/tasks/board-1440-light.png",
       "sourceFiles": [
         "apps/web/src/features/tasks/TasksView.tsx",
@@ -1270,9 +1270,9 @@
       "viewport": "1440",
       "skin": "inkade",
       "theme": "dark",
-      "sizeKb": 123,
-      "commitSha": "6acc8c4b",
-      "capturedAt": "2026-12-15T05:07:52.932Z",
+      "sizeKb": 102,
+      "commitSha": "phase4-ux-ia",
+      "capturedAt": "2026-12-17T16:30:37.086Z",
       "path": "captures/tasks/desktop-1440-dark.png",
       "sourceFiles": [
         "apps/web/src/features/tasks/TasksView.tsx",
@@ -1288,9 +1288,9 @@
       "viewport": "1440",
       "skin": "inkade",
       "theme": "light",
-      "sizeKb": 134,
-      "commitSha": "d1d86fe4",
-      "capturedAt": "2026-12-11T11:58:49.536Z",
+      "sizeKb": 124,
+      "commitSha": "phase4-ux-ia",
+      "capturedAt": "2026-12-17T16:30:37.086Z",
       "path": "captures/tasks/list-1440-light.png",
       "sourceFiles": [
         "apps/web/src/features/tasks/TasksView.tsx",
@@ -1415,6 +1415,39 @@
       "sourceFiles": [
         "apps/web/src/pages/TrashPage.tsx"
       ]
+    },
+    {
+      "id": "settings/integrations-1440-light",
+      "screen": "settings",
+      "route": "/settings/integrations",
+      "state": "integrations-1440-light",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "path": "captures/settings/integrations-1440-light.png",
+      "sourceFiles": [
+        "apps/web/src/pages/settings/IntegrationsSettings.tsx",
+        "apps/web/src/pages/connect-ai/ConnectedAgentsAndGuardrailsSection.tsx"
+      ],
+      "sizeKb": 181,
+      "commitSha": "phase4-ux-ia",
+      "capturedAt": "2026-12-17T16:30:37.086Z"
+    },
+    {
+      "id": "settings/capture-1440-light",
+      "screen": "settings",
+      "route": "/settings/capture",
+      "state": "capture-1440-light",
+      "viewport": "1440",
+      "skin": "inkade",
+      "theme": "light",
+      "path": "captures/settings/capture-1440-light.png",
+      "sourceFiles": [
+        "apps/web/src/pages/settings/CaptureSettings.tsx"
+      ],
+      "sizeKb": 150,
+      "commitSha": "phase4-ux-ia",
+      "capturedAt": "2026-12-17T16:30:37.086Z"
     }
   ]
 }

@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, CaseSensitiveIcon, cn, EditorPopoverSurface, Input } from "@inkade/ui";
+import { Button, CaseSensitiveIcon, cn, EditorPopoverSurface, Input, isImeReactKeyEvent } from "@inkade/ui";
 import type { EditorView } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/react";
 import {
@@ -170,6 +170,7 @@ export function DocumentFindBar({
             autoFocus
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
+              if (isImeReactKeyEvent(e)) return;
               if (e.key === "Escape") {
                 e.preventDefault();
                 handleClose();

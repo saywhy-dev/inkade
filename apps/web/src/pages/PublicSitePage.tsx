@@ -2,12 +2,13 @@ import { normalizeBaseUrl } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { isInkadeApiError } from "@inkade/sdk";
 import { useInkadePublicSite, useInkadePublicSiteDoc } from "@inkade/sdk/react";
-import { Button, cn, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Skeleton } from "@inkade/ui";
+import { Button, cn, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@inkade/ui";
 import { AlertTriangleIcon, GlobeIcon } from "@inkade/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { usePaperMode, useReaderTypography, useThemePreference } from "../features/shell/preferences-store.ts";
+import { PublicSiteSkeleton } from "../features/shell/ViewSkeletons.tsx";
 import { getApiBaseUrl } from "../lib/api.ts";
 import { useKatexStylesheet } from "@inkade/editor/katex-css";
 import {
@@ -128,14 +129,7 @@ export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.Re
   usePublicSiteTabTitle(site?.title, activeDocument?.title);
 
   if (isPending) {
-    return (
-      <div className="min-h-screen bg-background p-6">
-        <div className="mx-auto flex max-w-5xl flex-col gap-4">
-          <Skeleton className="h-12 w-64" />
-          <Skeleton className="h-96 w-full rounded-xl" />
-        </div>
-      </div>
-    );
+    return <PublicSiteSkeleton />;
   }
 
   if (isTransient) {

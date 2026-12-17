@@ -17,6 +17,7 @@ import {
   useInkadeSpaces,
   useInkadeTokens,
   useRevokeTokenMutation,
+  useSessionCapabilities,
 } from "@inkade/sdk/react";
 import { useMemo, useReducer } from "react";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
@@ -58,6 +59,8 @@ function uiReducer(
 
 export function useTokensAndScopeState() {
   const { t } = useInkadeTranslation();
+  const capabilities = useSessionCapabilities();
+  const canAdminTokens = capabilities.canAdminTokens;
   const [ui, patchUi] = useReducer(uiReducer, INITIAL_UI);
   const spacesQuery = useInkadeSpaces({ includeArchived: true });
   const tokensQuery = useInkadeTokens();
@@ -149,7 +152,15 @@ export function useTokensAndScopeState() {
 
   return {
     ui, patchUi, spaces, activeSpaces, spaceById, tokens, activeTokens, rules, availableTags,
-    tokensPending: tokensQuery.isPending, rulesPending: rulesQuery.isPending,
+    canAdminTokens,
+    tokensPending: tokensQuery.isPending,
+    tokensError: tokensQuery.isError,
+    tokensErrorObj: tokensQuery.error,
+    refetchTokens: () => void tokensQuery.refetch(),
+    rulesPending: rulesQuery.isPending,
+    rulesError: rulesQuery.isError,
+    rulesErrorObj: rulesQuery.error,
+    refetchRules: () => void rulesQuery.refetch(),
     quickTargetToken, quickTargetSummary, matchedRules, matchedRuleIds,
     createTokenMutation, updateTokenMutation, revokeTokenMutation, saveRuleMutation, deleteRuleMutation,
   };

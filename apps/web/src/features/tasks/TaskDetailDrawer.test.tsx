@@ -1870,8 +1870,37 @@ describe("TaskDetailDrawer V2 lossless behavior, dual-track delegation, subtasks
         () => (body.querySelector('[data-testid="task-delegate-steering-bar"]') === null ? true : null),
         { label: "steering bar hidden when readonly" },
       );
+
+      // More properties section uses GridDisclosure instead of raw hidden toggle
+      const moreBody = body.querySelector<HTMLElement>('[data-testid="task-more-properties-body"]');
+      expect(moreBody?.closest('[data-slot="grid-disclosure"]')).not.toBeNull();
     } finally {
       await app.unmount();
+    }
+  });
+
+  it("renders a structured 3-section skeleton while TaskDetailDrawer is loading", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const handle = await renderWithApp(
+      <TaskDetailDrawer
+        loading
+        onOpenChange={() => {}}
+        onSave={() => Promise.resolve()}
+        open
+        task={null}
+        todayDate="2026-12-05"
+      />,
+      { container: harness.container },
+    );
+    try {
+      const loadingEl = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="task-detail-loading"]'),
+        { label: "task detail 3-section loading skeleton" },
+      );
+      expect(loadingEl.getAttribute("aria-busy")).toBe("true");
+      expect(loadingEl.children.length).toBe(3);
+    } finally {
+      await handle.unmount();
     }
   });
 });

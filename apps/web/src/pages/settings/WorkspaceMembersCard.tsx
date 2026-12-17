@@ -9,13 +9,13 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useInkadeWorkspaceMembers,
   useRemoveWorkspaceMemberMutation,
+  useSessionCapabilities,
   useUpdateWorkspaceMemberRoleMutation,
 } from "@inkade/sdk/react";
 import {
   Badge,
   Button,
   ConfirmActionDialog,
-  InlineCallout,
   Select,
   SelectItem,
   SelectPopup,
@@ -30,6 +30,7 @@ import { useState } from "react";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { getWorkspaceRoleLabel } from "../../features/shell/workspace-role-labels.ts";
 import { IdentityAvatar } from "./AccountSecurityCards.tsx";
+import { SettingsPanelStateShell, SettingsReadOnlyNotice } from "./SettingsPanelStateShell.tsx";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 
 export interface WorkspaceMembersCardProps {
@@ -113,7 +114,7 @@ function WorkspaceMemberRow({
             }}
             value={member.role}
           >
-            <SelectTrigger className="h-8 w-28 text-xs">
+            <SelectTrigger className="w-28 text-xs" size="sm">
               <SelectValue>{getWorkspaceRoleLabel(member.role, t)}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
@@ -134,7 +135,7 @@ function WorkspaceMemberRow({
             aria-label={t("settings.workspaceRemoveMemberTitle")}
             disabled={removePending}
             onClick={() => onRequestRemove(member)}
-            size="icon-xs"
+            size="icon-sm"
             title={t("common.remove")}
             variant="ghost"
           >
@@ -155,12 +156,15 @@ export function WorkspaceMembersCard({
   highlighted = false,
 }: WorkspaceMembersCardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const sessionCaps = useSessionCapabilities();
   const [pendingRemove, setPendingRemove] = useState<WorkspaceMember | null>(null);
 
-  const canReadMembers = !isTokenPrincipal;
+  const effectiveIsTokenPrincipal = isTokenPrincipal || sessionCaps.isTokenPrincipal;
+  const canReadMembers = !effectiveIsTokenPrincipal;
   const allowManage =
-    !isTokenPrincipal &&
-    (canManageMembers ?? (currentRole === "owner" || currentRole === "admin"));
+    !effectiveIsTokenPrincipal &&
+    sessionCaps.canManageWorkspaceAsUser &&
+    (canManageMembers ?? true);
   const membersQuery = useInkadeWorkspaceMembers(workspaceId, { enabled: canReadMembers });
   const updateRoleMutation = useUpdateWorkspaceMemberRoleMutation({
     onSuccess: () => {
@@ -183,58 +187,17 @@ export function WorkspaceMembersCard({
   const members = membersQuery.data?.members ?? [];
   const assignableRoles = getAssignableRoles(currentRole);
 
-  if (isTokenPrincipal) {
+  if (effectiveIsTokenPrincipal) {
     return (
       <SettingsGroup
         description={t("settings.workspaceMembersDesc")}
         title={t("settings.workspaceMembersTitle")}
       >
-        <div
-          className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5"
-          data-testid="workspace-members-token-hint"
-        >
-          <Badge size="sm" variant="outline">
-            {t("settings.principalToken")}
-          </Badge>
-          <span>{t("settings.workspaceAdminOnlyHint")}</span>
-        </div>
-      </SettingsGroup>
-    );
-  }
-
-  if (membersQuery.isPending) {
-    return <SettingsGroupSkeleton rows={2} showGroupHeader variant="account" />;
-  }
-
-  if (membersQuery.isError) {
-    return (
-      <SettingsGroup
-        description={t("settings.workspaceMembersDesc")}
-        title={t("settings.workspaceMembersTitle")}
-      >
-        <div className="px-4 py-3 sm:px-5">
-          <InlineCallout
-            actions={
-              <Button
-                onClick={() => {
-                  void membersQuery.refetch();
-                }}
-                size="sm"
-                type="button"
-                variant="outline"
-              >
-                {t("common.retry")}
-              </Button>
-            }
-            role="alert"
-            surface="embedded"
-            testId="workspace-members-error"
-            title={t("settings.workspaceLoadFailedTitle")}
-            tone="danger"
-          >
-            {t("settings.workspaceLoadFailedDesc")}
-          </InlineCallout>
-        </div>
+        <SettingsReadOnlyNotice
+          isTokenPrincipal
+          message={t("settings.workspaceAdminOnlyHint")}
+          testId="workspace-members-token-hint"
+        />
       </SettingsGroup>
     );
   }
@@ -245,13 +208,29 @@ export function WorkspaceMembersCard({
         description={t("settings.workspaceMembersDesc")}
         title={t("settings.workspaceMembersTitle")}
       >
-        {members.length === 0 ? (
-          <div className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5">
-            <UsersIcon className="size-4 shrink-0 text-muted-foreground/70" />
-            <span>{t("settings.workspaceMembersEmpty")}</span>
-          </div>
-        ) : (
-          members.map((member, index) => (
+        {!allowManage && !membersQuery.isPending && !membersQuery.isError ? (
+          <SettingsReadOnlyNotice
+            message={t("settings.workspaceAdminOnlyHint")}
+            testId="workspace-members-readonly-hint"
+          />
+        ) : null}
+        <SettingsPanelStateShell
+          emptyIcon={<UsersIcon className="size-4 shrink-0 text-muted-foreground/70" />}
+          emptyLabel={t("settings.workspaceMembersEmpty")}
+          emptyTestId="workspace-members-empty"
+          error={membersQuery.error}
+          errorDescription={t("settings.workspaceLoadFailedDesc")}
+          errorTestId="workspace-members-error"
+          errorTitle={t("settings.workspaceLoadFailedTitle")}
+          isEmpty={members.length === 0}
+          isError={membersQuery.isError}
+          isPending={membersQuery.isPending}
+          onRetry={() => {
+            void membersQuery.refetch();
+          }}
+          skeleton={<SettingsGroupSkeleton rows={2} variant="account" />}
+        >
+          {members.map((member, index) => (
             <WorkspaceMemberRow
               assignableRoles={assignableRoles}
               editable={allowManage && canEditMemberRole(currentRole, member, currentUserId)}
@@ -266,8 +245,8 @@ export function WorkspaceMembersCard({
               }
               removePending={removeMutation.isPending}
             />
-          ))
-        )}
+          ))}
+        </SettingsPanelStateShell>
       </SettingsGroup>
 
       <ConfirmActionDialog

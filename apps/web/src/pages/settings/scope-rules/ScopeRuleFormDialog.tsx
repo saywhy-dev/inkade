@@ -3,7 +3,6 @@ import {
   asSpaceId,
   PROJECT_SCOPE_RULE_MATCH_TYPES,
   type ProjectScopeRule,
-  type ProjectScopeRuleMatchType,
   type Space,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -35,6 +34,7 @@ import { useEffect, useMemo } from "react";
 import { type UseFormReturn, useForm, useWatch } from "react-hook-form";
 import {
   createScopeRuleSchema,
+  getMatchTypeLabels,
   type RuleFormSubmitPayload,
   type ScopeRuleFormValues,
   toRuleSubmitPayload,
@@ -170,11 +170,7 @@ export function ScopeRuleFormDialog({
 }: ScopeRuleFormDialogProps): React.ReactElement {
   const { t } = useInkadeTranslation();
 
-  const matchTypeLabels: Readonly<Record<ProjectScopeRuleMatchType, string>> = {
-    repo_name: t("settings.matchTypeRepoName"),
-    git_remote: t("settings.matchTypeGitRemote"),
-    path_glob: t("settings.matchTypePathGlob"),
-  };
+  const matchTypeLabels = useMemo(() => getMatchTypeLabels(t), [t]);
 
   const ruleSchema = useMemo(() => createScopeRuleSchema(t), [t]);
   const form = useForm<ScopeRuleFormValues>({

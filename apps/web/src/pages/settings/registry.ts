@@ -1,6 +1,7 @@
 import {
   ArchiveRestoreIcon,
   BoltIcon,
+  CloudDownloadIcon,
   CodeFileIcon,
   FolderKanbanIcon,
   KeyIcon,
@@ -32,6 +33,7 @@ const LazyAccountSettings = lazyNamed(() => import("./AccountSettings.tsx"), "Ac
 const LazyWorkspaceSettings = lazyNamed(() => import("./WorkspaceSettings.tsx"), "WorkspaceSettings");
 const LazySpacesSettings = lazyNamed(() => import("./SpacesSettings.tsx"), "SpacesSettings");
 const LazyTagsTemplatesSettings = lazyNamed(() => import("./TagsTemplatesSettings.tsx"), "TagsTemplatesSettings");
+const LazyCaptureSettings = lazyNamed(() => import("./CaptureSettings.tsx"), "CaptureSettings");
 const LazyShareLinksSettings = lazyNamed(() => import("./ShareLinksSettings.tsx"), "ShareLinksSettings");
 const LazyIntelligenceSettings = lazyNamed(() => import("./IntelligenceSettings.tsx"), "IntelligenceSettings");
 const LazyIntegrationsSettings = lazyNamed(() => import("./IntegrationsSettings.tsx"), "IntegrationsSettings");
@@ -60,7 +62,7 @@ export const GROUP_LABEL_KEYS: Readonly<Record<SettingsGroupId, SettingsTranslat
 /**
  * Dual-track Single Section Registry:
  * - Track A (`personal`, 4 tabs): lightweight Preferences modal (General / Appearance / Behavior / Account)
- * - Track B (`workspace`, 10 pages): full-page Workspace Settings (Workspace / Content / AI & Integrations / Data & Security)
+ * - Track B (`workspace`, 11 pages): full-page Workspace Settings (Workspace / Content / AI & Integrations / Data & Security)
  */
 export const SETTINGS_SECTION_REGISTRY: readonly SettingsSectionEntry[] = [
   // Track A — Personal Preferences (Modal)
@@ -141,6 +143,16 @@ export const SETTINGS_SECTION_REGISTRY: readonly SettingsSectionEntry[] = [
     render: () => createElement(LazyTagsTemplatesSettings),
   },
   {
+    id: "capture",
+    track: "workspace",
+    group: "contentOrg",
+    labelKey: "settings.sectionCaptureLabel",
+    descriptionKey: "settings.sectionCaptureDesc",
+    keywords: ["capture", "ingest", "clipper", "rss", "webhook", "audio", "transcribe", "briefings", "采集", "导入", "剪藏", "订阅", "简报", "语音"],
+    Icon: CloudDownloadIcon,
+    render: () => createElement(LazyCaptureSettings),
+  },
+  {
     id: "publishing",
     track: "workspace",
     group: "contentOrg",
@@ -156,7 +168,7 @@ export const SETTINGS_SECTION_REGISTRY: readonly SettingsSectionEntry[] = [
     group: "aiIntegrations",
     labelKey: "settings.sectionRagLabel",
     descriptionKey: "settings.sectionRagDesc",
-    keywords: ["ai", "rag", "hybrid", "semantic", "embedding", "vector", "llm", "gateway", "reindex", "智能", "检索", "向量", "模型"],
+    keywords: ["ai", "rag", "hybrid", "semantic", "embedding", "vector", "llm", "gateway", "reindex", "builtin", "智能", "内置", "检索", "向量", "模型"],
     Icon: SparklesIcon,
     render: () => createElement(LazyIntelligenceSettings),
   },
@@ -166,7 +178,7 @@ export const SETTINGS_SECTION_REGISTRY: readonly SettingsSectionEntry[] = [
     group: "aiIntegrations",
     labelKey: "settings.sectionIntegrationsLabel",
     descriptionKey: "settings.sectionIntegrationsDesc",
-    keywords: ["connect", "mcp", "claude", "codex", "cursor", "clipper", "rss", "webhook", "audio", "ingest", "连接", "集成", "采集", "剪藏"],
+    keywords: ["connect", "agent", "mcp", "claude", "codex", "cursor", "opencode", "guardrail", "kill switch", "context pack", "外部", "连接", "集成", "熔断"],
     Icon: BoltIcon,
     render: () => createElement(LazyIntegrationsSettings),
   },

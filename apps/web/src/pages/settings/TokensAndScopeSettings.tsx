@@ -149,13 +149,14 @@ function QuickAutonomyGroup({
             title={token.name}
           >
             <AutonomyDial
-              disabled={s.updateTokenMutation.isPending}
+              disabled={!s.canAdminTokens || s.updateTokenMutation.isPending}
               onChange={(mode: ExecutionMode) =>
                 s.updateTokenMutation.mutate({
                   id: token.id,
                   scope: { ...token.scope, ...quietModeToScopePatch(mode) },
                 })
               }
+              readOnly={!s.canAdminTokens}
               summary={summary}
               value={summary.mode}
               variant="embedded"
@@ -185,15 +186,21 @@ export function TokensAndScopeSettings(): React.ReactElement {
 
       <TokenListGroup
         action={
-          <Button onClick={() => s.patchUi({ createTokenOpen: true })} size="sm">
-            <PlusIcon />
-            {t("settings.createToken")}
-          </Button>
+          s.canAdminTokens ? (
+            <Button onClick={() => s.patchUi({ createTokenOpen: true })} size="sm">
+              <PlusIcon />
+              {t("settings.createToken")}
+            </Button>
+          ) : undefined
         }
+        canManage={s.canAdminTokens}
         description={t("settings.sectionTokensDesc")}
+        error={s.tokensErrorObj}
+        isError={s.tokensError}
         isPending={s.tokensPending}
         onEditScope={(tok) => s.patchUi({ editingToken: tok })}
         onRequestRevoke={(tok) => s.patchUi({ confirmRevokeToken: tok })}
+        onRetry={s.refetchTokens}
         spaces={s.spaces}
         title={t("settings.tokensTitle")}
         tokens={s.tokens}
@@ -203,20 +210,26 @@ export function TokensAndScopeSettings(): React.ReactElement {
 
       <ScopeRuleRowList
         action={
-          <Button
-            onClick={() => s.patchUi({ editingRule: null, ruleDialogOpen: true })}
-            size="sm"
-            variant="outline"
-          >
-            <PlusIcon />
-            {t("settings.createRule")}
-          </Button>
+          s.canAdminTokens ? (
+            <Button
+              onClick={() => s.patchUi({ editingRule: null, ruleDialogOpen: true })}
+              size="sm"
+              variant="outline"
+            >
+              <PlusIcon />
+              {t("settings.createRule")}
+            </Button>
+          ) : undefined
         }
+        canManage={s.canAdminTokens}
         description={t("settings.rulesDesc")}
+        error={s.rulesErrorObj}
+        isError={s.rulesError}
         isPending={s.rulesPending}
         matchedRuleIds={s.matchedRuleIds}
         onEdit={(rule) => s.patchUi({ editingRule: rule, ruleDialogOpen: true })}
         onRequestDelete={(rule) => s.patchUi({ confirmDeleteRule: rule })}
+        onRetry={s.refetchRules}
         rules={s.rules}
         spaceById={s.spaceById}
         title={t("settings.rulesTitle")}

@@ -1,4 +1,5 @@
 import type React from "react";
+import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 import {
   type CommandPaletteProps,
   type CommandSearchMode,
@@ -95,7 +96,7 @@ function handleEnterKey(event: KeydownEvent, ctx: CommandPaletteKeyDownContext):
 }
 
 export function handleCommandPaletteKeyDown(event: KeydownEvent, ctx: CommandPaletteKeyDownContext): void {
-  if (event.nativeEvent.isComposing) return;
+  if (isImeReactKeyEvent(event)) return;
   if (handleSubPanelEscape(event, ctx)) return;
   if (handleEmptyQueryBackspace(event, ctx)) return;
   if (ctx.hasSubPanel) return;

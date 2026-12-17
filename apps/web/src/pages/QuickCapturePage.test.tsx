@@ -549,8 +549,8 @@ describe("QuickCapturePage — Desktop Local Standalone Sidecar (no Bearer token
       submitBtn!.click();
       await Promise.resolve();
     });
-    await waitForCondition(() => (host.querySelector('[role="status"]')?.textContent ?? "").length > 0);
-    const noteStatusText = host.querySelector('[role="status"]')?.textContent ?? "";
+    await waitForCondition(() => (host.querySelector('[data-testid="quick-capture-status"]')?.textContent ?? "").length > 0);
+    const noteStatusText = host.querySelector('[data-testid="quick-capture-status"]')?.textContent ?? "";
     expect(noteStatusText).toContain("Desktop local standalone quick capture note");
 
     // 5. A networked mutation really reaches the sidecar, signed with the secret header.

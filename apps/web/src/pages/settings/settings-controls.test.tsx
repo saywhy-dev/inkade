@@ -233,10 +233,12 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
       if (url.includes("/api/v1/whoami")) {
         return Promise.resolve(
           jsonResponse({
-            principalKind: "owner",
+            principalKind: "user",
+            userId: "usr_owner",
             tokenId: null,
             workspaceId: "ws_default",
-            scope: existingToken.scope,
+            workspaceRole: "owner",
+            scope: { ...existingToken.scope, permission: "admin", allowGovernanceMutation: true },
             visibleSpaces: [space],
           }),
         );
@@ -373,10 +375,12 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
       if (url.includes("/api/v1/whoami")) {
         return Promise.resolve(
           jsonResponse({
-            principalKind: "owner",
+            principalKind: "user",
+            userId: "usr_owner",
             tokenId: null,
             workspaceId: "ws_default",
-            scope: existingToken.scope,
+            workspaceRole: "owner",
+            scope: { ...existingToken.scope, permission: "admin", allowGovernanceMutation: true },
             visibleSpaces: [space],
           }),
         );
@@ -1074,14 +1078,17 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
       if (url.includes("/api/v1/whoami")) {
         return Promise.resolve(
           jsonResponse({
-            principalKind: "owner",
+            principalKind: "user",
+            userId: "usr_owner",
             tokenId: null,
             workspaceId: "ws_default",
+            workspaceRole: "owner",
             scope: {
               permission: "admin",
               spaceIds: "*",
               includeDescendants: true,
               denyHardDelete: true,
+              allowGovernanceMutation: true,
             },
             visibleSpaces: [],
           }),
@@ -1208,6 +1215,17 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
     });
     const client = createTestInkadeClient((input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(
+          jsonResponse({
+            principalKind: "user",
+            userId: "usr_owner",
+            workspaceId: asWorkspaceId("ws_default"),
+            workspaceRole: "owner",
+            scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false, allowGovernanceMutation: true },
+          }),
+        );
+      }
       if (url.includes("/api/v1/spaces")) {
         return Promise.resolve(jsonResponse({ spaces: [activeSpace, archivedSpace] }));
       }
@@ -1563,6 +1581,17 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const method = (init?.method ?? "GET").toUpperCase();
       requests.push({ method, url, body: undefined });
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(
+          jsonResponse({
+            principalKind: "user",
+            userId: "usr_owner",
+            workspaceId: asWorkspaceId("ws_default"),
+            workspaceRole: "owner",
+            scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false, allowGovernanceMutation: true },
+          }),
+        );
+      }
       if (url.includes("/api/v1/share-links/shr_1") && method === "DELETE") {
         return Promise.resolve(jsonResponse({ shareLink: { ...activeLink, revokedAt: WEB_TEST_ISO } }));
       }
@@ -1621,6 +1650,17 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
     };
     const client = createTestInkadeClient((input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(
+          jsonResponse({
+            principalKind: "user",
+            userId: localOwner.userId,
+            workspaceId: asWorkspaceId("ws_default"),
+            workspaceRole: "owner",
+            scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false, allowGovernanceMutation: true },
+          }),
+        );
+      }
       if (url.includes("/members")) return Promise.resolve(jsonResponse({ members: [localOwner] }));
       if (url.includes("/invitations")) return Promise.resolve(jsonResponse({ invitations: [] }));
       return Promise.resolve(jsonResponse({ ok: true }));

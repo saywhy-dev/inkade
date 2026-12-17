@@ -216,4 +216,59 @@ describe("createInkadeNotifier", () => {
       expect(resolved.description).not.toContain("internal detail");
     }
   });
+
+  it("humanizes plain string errors and sync dead-letter/protocol codes in both zh-CN and en-US with redacted technicalDetail", () => {
+    const plainStringCases: ReadonlyArray<readonly [string, string]> = [
+      ["signal timed out", "TIMEOUT"],
+      ["Failed to fetch", "NETWORK_ERROR"],
+      ["401 Unauthorized", "UNAUTHORIZED"],
+      ["403 Forbidden", "FORBIDDEN"],
+      ["429 Rate limit", "RATE_LIMITED"],
+      ["500 Internal Server Error", "INTERNAL_ERROR"],
+    ];
+
+    const syncCodeCases: ReadonlyArray<readonly [string, string]> = [
+      ["PROTOCOL_VERSION_MISMATCH", "PROTOCOL_VERSION_MISMATCH"],
+      ["VERSION_CONFLICT", "VERSION_CONFLICT"],
+      ["SCOPE_DENIED", "SCOPE_DENIED"],
+      ["STORAGE_LOCKED", "STORAGE_LOCKED"],
+      ["PAYLOAD_TOO_LARGE", "PAYLOAD_TOO_LARGE"],
+      ["SYNC_TIMEOUT", "SYNC_TIMEOUT"],
+      ["legacy_outbox_mutations", "PROTOCOL_VERSION_MISMATCH"],
+    ];
+
+    for (const locale of ["zh-CN", "en-US"] as const) {
+      initInkadeI18n(locale);
+      for (const [raw, expectedCode] of [...plainStringCases, ...syncCodeCases]) {
+        const resolved = resolveUserFacingError(raw);
+        expect(resolved.code).toBe(expectedCode);
+        expect(resolved.description.trim().length).toBeGreaterThan(0);
+        expect(resolved.description).not.toContain(raw);
+        if (locale === "zh-CN") {
+          expect(resolved.description).toMatch(/[\u4e00-\u9fff]/);
+        }
+        expect(resolved.technicalDetail).toBe(raw);
+      }
+    }
+
+    initInkadeI18n("zh-CN");
+    const secretErr = new Error(
+      "401 Unauthorized Bearer secret_abc123 ink_token_secret_xyz ?token=mysecret",
+    );
+    const redacted = resolveUserFacingError(secretErr);
+    expect(redacted.code).toBe("UNAUTHORIZED");
+    expect(redacted.description).toBe("登录状态已失效，请重新登录后再试。");
+    expect(redacted.technicalDetail).toContain("Bearer [REDACTED]");
+    expect(redacted.technicalDetail).toContain("[REDACTED_TOKEN]");
+    expect(redacted.technicalDetail).toContain("?token=[REDACTED]");
+    expect(redacted.technicalDetail).not.toContain("secret_abc123");
+    expect(redacted.technicalDetail).not.toContain("ink_token_secret_xyz");
+    expect(redacted.technicalDetail).not.toContain("mysecret");
+
+    const { manager, added } = createFakeToastManager();
+    const notifier = createInkadeNotifier(manager);
+    notifier.error("同步失败", "signal timed out");
+    expect(added[0]?.description).toBe("请求响应超时，请稍后再试。");
+    expect(added[0]?.description).not.toContain("signal timed out");
+  });
 });

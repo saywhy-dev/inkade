@@ -1,7 +1,7 @@
 import type { AudioTranscribeResult, AudioTranscribeTarget } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
-import { useInkadeMutation } from "@inkade/sdk/react";
+import { useInkadeMutation, useSessionCapabilities } from "@inkade/sdk/react";
 import {
   Button,
   Dialog,
@@ -187,6 +187,8 @@ function AudioTranscribeDialog({
 
 export function BackupIngestAudioPanel(): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const capabilities = useSessionCapabilities();
+  const canIngestAudio = !capabilities.isOperatorReadOnly;
   const navigate = useNavigate();
   const highlightedSettingId = useHighlightedSettingId();
   const registry = useSettingsSearchRegistry();
@@ -235,7 +237,13 @@ export function BackupIngestAudioPanel(): React.ReactElement {
           </span>
         }
       >
-        <Button onClick={() => setDialogOpen(true)} size="sm" type="button" variant="outline">
+        <Button
+          disabled={!canIngestAudio}
+          onClick={() => setDialogOpen(true)}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
           <FileAudioIcon className="size-3.5" />
           <span>{t("ingestHub.audioUploadBtn")}</span>
         </Button>

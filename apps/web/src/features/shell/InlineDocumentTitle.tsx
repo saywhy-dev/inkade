@@ -5,6 +5,7 @@ import { cn, useSaveFlushHandler } from "@inkade/ui";
 import type React from "react";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef } from "react";
 import { useDebounceCallback } from "usehooks-ts";
+import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 
 export interface InlineDocumentTitleHandle {
   readonly focusEnd: () => void;
@@ -261,7 +262,7 @@ export const InlineDocumentTitle = forwardRef<InlineDocumentTitleHandle, InlineD
           scheduleCommit();
         }}
         onKeyDown={(e) => {
-          if (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
+          if (composingRef.current || isImeReactKeyEvent(e)) return;
           if (e.key === "Enter") {
             e.preventDefault();
             flushCommit();

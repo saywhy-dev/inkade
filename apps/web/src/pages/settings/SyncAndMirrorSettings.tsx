@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { SettingsGroup, SettingsSectionHeader, cn } from "@inkade/ui";
+import { SettingsGroup, SettingsSectionHeader, cn, resolveUserFacingError } from "@inkade/ui";
 import type React from "react";
 import {
   MarkdownMirrorPanel,
@@ -19,6 +19,8 @@ export function SyncAndMirrorSettings(): React.ReactElement {
   const scheduler = useAppMirrorSchedulerState();
   const webExport = useWebMirrorExport();
   const isDesktop = scheduler.support === "desktop";
+  const rawMirrorError = isDesktop ? scheduler.lastError : webExport.errorMessage;
+  const resolvedMirrorError = rawMirrorError ? resolveUserFacingError(rawMirrorError) : null;
 
   const mirrorGroup = (
     <div
@@ -37,7 +39,7 @@ export function SyncAndMirrorSettings(): React.ReactElement {
           bare
           config={scheduler.config}
           conflictCount={scheduler.conflictCount}
-          errorMessage={isDesktop ? scheduler.lastError : webExport.errorMessage}
+          errorMessage={resolvedMirrorError?.description ?? null}
           exporting={webExport.exporting}
           lastExport={webExport.lastExport}
           lastMirroredAt={scheduler.lastMirroredAt}
@@ -48,6 +50,14 @@ export function SyncAndMirrorSettings(): React.ReactElement {
           running={scheduler.status === "running"}
           support={scheduler.support}
         />
+        {resolvedMirrorError?.technicalDetail ? (
+          <details className="border-t border-border/70 px-4 py-2.5 text-[11px] text-muted-foreground sm:px-5">
+            <summary className="cursor-pointer select-none">{t("common.errorTechnicalDetails")}</summary>
+            <pre className="mt-1 max-h-28 overflow-auto whitespace-pre-wrap break-words font-mono">
+              {resolvedMirrorError.technicalDetail}
+            </pre>
+          </details>
+        ) : null}
       </SettingsGroup>
     </div>
   );

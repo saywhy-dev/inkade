@@ -24,6 +24,7 @@ import {
 import { PinIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { isImeReactKeyEvent } from "../../../lib/shortcuts.ts";
 import {
   bindPragmaticCardDropTarget,
   bindPragmaticDraggable,
@@ -182,7 +183,7 @@ function DraggableBoardCard({
       data-testid={`board-card-${doc.id}`}
       onClick={(e) => onOpen(doc, e)}
       onKeyDown={(e) => {
-        if (e.target !== e.currentTarget) return;
+        if (e.target !== e.currentTarget || isImeReactKeyEvent(e)) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           e.currentTarget.click();
