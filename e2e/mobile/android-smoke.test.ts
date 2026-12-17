@@ -108,12 +108,12 @@ describe("Android 14-step smoke harness contract", () => {
     expect(unresolved).toEqual([]);
   });
 
-  test("settings steps drive the new Hub sheets, the retired shell redirect, and the hold-to-confirm danger zone", () => {
+  test("settings steps drive the new Hub Stack screens, the retired shell redirect, and the hold-to-confirm danger zone", () => {
     expect(SMOKE_SCRIPT).toContain('"settings-appearance-row"');
-    expect(SMOKE_SCRIPT).toContain('"settings-appearance-sheet"');
+    expect(SMOKE_SCRIPT).toContain('"settings-appearance-screen"');
     expect(SMOKE_SCRIPT).toContain('"settings-surface-card-dark"');
     expect(SMOKE_SCRIPT).toContain('"settings-surface-card-light"');
-    expect(SMOKE_SCRIPT).toContain('"settings-sync-health-sheet"');
+    expect(SMOKE_SCRIPT).toContain('"settings-sync-health-screen"');
     expect(SMOKE_SCRIPT).toContain('"settings-sync-telemetry-card"');
     expect(SMOKE_SCRIPT).toContain('"settings-danger-zone"');
     expect(SMOKE_SCRIPT).toContain('driver.openDeepLink("inkade://shell"');

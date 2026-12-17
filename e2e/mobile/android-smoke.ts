@@ -137,22 +137,32 @@ async function authenticateViaConnectScreen(
   }
 
   const editNodes = driver.dumpUiNodes().filter((n) => n.className === "android.widget.EditText");
-  const urlInput = editNodes[0];
+  const urlInput =
+    editNodes.find((n) => hasId(n, "connect-server-url-input")) ?? editNodes[0];
   if (!urlInput) throw new Error("Server URL EditText not found on Connect screen.");
   driver.tapNode(urlInput);
   driver.typeText(serverUrl, { clearFirst: true });
+  // Hide soft keyboard so lower fields (token input & CTA) are never occluded by IME
+  // even when a clipboard-URL banner expands the Connect form vertically.
+  driver.pressKey("KEYCODE_BACK");
 
   if (mode === "token") {
-    const tokenInput = editNodes[1] ?? driver.dumpUiNodes().filter((n) => n.className === "android.widget.EditText")[1];
+    const freshEdits = driver.dumpUiNodes().filter((n) => n.className === "android.widget.EditText");
+    const tokenInput =
+      freshEdits.find((n) => hasId(n, "connect-token-input")) ?? freshEdits[1];
     if (!tokenInput || !token) throw new Error("API Token EditText not found on Connect screen.");
     driver.tapNode(tokenInput);
     driver.typeText(token, { clearFirst: true });
+    driver.pressKey("KEYCODE_BACK");
   }
 
   let connectBtn = driver.dumpUiNodes().find((n) => matchesLabel(n, /Verify & Connect|验证并连接/));
   if (!connectBtn) {
-    driver.pressKey("KEYCODE_BACK");
-    connectBtn = await waitForUiNode(driver, (n) => matchesLabel(n, /Verify & Connect|验证并连接/), { label: "Connect CTA" });
+    connectBtn = await revealUiNode(
+      driver,
+      (n) => matchesLabel(n, /Verify & Connect|验证并连接/),
+      "Connect CTA",
+    );
   }
   driver.tapNode(connectBtn);
   dismissAndroidAutofillIfPresent(driver);
@@ -311,9 +321,9 @@ async function runDocumentAndSettingsSteps(
         { timeoutMs: 15_000, label: "Appearance row" },
       );
       driver.tapNode(appearanceRow);
-      await waitForUiNode(driver, (n) => hasId(n, "settings-appearance-sheet"), {
+      await waitForUiNode(driver, (n) => hasId(n, "settings-appearance-screen"), {
         timeoutMs: 12_000,
-        label: "Appearance sheet",
+        label: "Appearance screen",
       });
       const isDarkCard = (n: UiNode): boolean => hasId(n, "settings-surface-card-dark");
       const isLightCard = (n: UiNode): boolean => hasId(n, "settings-surface-card-light");
@@ -349,21 +359,19 @@ async function runDocumentAndSettingsSteps(
       return driver.dumpUiNodes();
     }),
     await runStep(driver, outDir, "settings-sync-health", "13-settings-sync-health.png", async () => {
-      // Retired `inkade://shell` must now redirect to `/settings?section=sync`.
+      // Retired `inkade://shell` must now redirect to `/settings/sync`.
       driver.openDeepLink("inkade://shell", APP_PACKAGE);
-      await waitForUiNode(driver, (n) => hasId(n, "settings-sync-health-sheet"), {
+      await waitForUiNode(driver, (n) => hasId(n, "settings-sync-health-screen"), {
         timeoutMs: 15_000,
-        label: "Sync health sheet",
+        label: "Sync health screen",
       });
       await waitForUiNode(driver, (n) => hasId(n, "settings-sync-telemetry-card"), {
         timeoutMs: 10_000,
         label: "Sync telemetry card",
       });
-      // Capture the open sheet itself; `runStep` only records the post-action hub state.
+      // Capture the Stack sub-screen itself; `runStep` records the hub danger-zone state.
       driver.captureScreenshot(join(outDir, "13a-settings-sync-health-sheet.png"));
-      // The backdrop also exposes the close label with full-screen bounds, so tapping the first
-      // matching node would hit sheet content. Android back closes the modal via onRequestClose.
-      driver.pressKey("KEYCODE_BACK");
+      driver.openDeepLink("inkade://settings", APP_PACKAGE);
       await revealUiNode(driver, (n) => hasId(n, "settings-danger-zone"), "Danger zone");
       return driver.dumpUiNodes();
     }),
