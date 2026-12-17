@@ -52,6 +52,21 @@ export function SettingsMobileHeader({
         <Input
           aria-label={t("settings.filterSectionsPlaceholder")}
           className="min-w-0 flex-1"
+          endAddon={
+            filterQuery ? (
+              <Button
+                aria-label={t("settings.clearFilter")}
+                className="size-5 rounded-full p-0 text-muted-foreground hover:bg-muted-foreground/15 hover:text-foreground sm:size-5"
+                onClick={() => onFilterChange("")}
+                size="icon-xs"
+                title={t("settings.clearFilter")}
+                type="button"
+                variant="ghost"
+              >
+                <CloseIcon className="size-3" />
+              </Button>
+            ) : undefined
+          }
           onChange={(e) => onFilterChange(e.target.value)}
           placeholder={t("settings.filterSectionsPlaceholder")}
           size="sm"

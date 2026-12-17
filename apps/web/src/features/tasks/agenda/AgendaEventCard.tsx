@@ -24,6 +24,8 @@ export interface AgendaEventCardModel {
   readonly priority: TaskPriority | null;
   /** External calendar name, shown on roomy read-only blocks. */
   readonly calendarName: string | null;
+  /** Drag or selection mirror preview: hides interactive completion checkbox. */
+  readonly isMirror?: boolean | undefined;
 }
 
 export interface AgendaEventCardProps {
@@ -55,11 +57,19 @@ function resolveTaskCompletion(
 export function resolveAgendaEventCardModel(info: EventDisplayInfo): AgendaEventCardModel {
   const extended = info.event.extendedProps as {
     readonly kind?: string | undefined;
+    readonly priority?: TaskPriority | null | undefined;
     readonly task?:
       | {
           readonly priority?: TaskPriority | null;
           readonly completedAt?: string | null;
           readonly canceledAt?: string | null;
+        }
+      | null
+      | undefined;
+    readonly projection?:
+      | {
+          readonly priority?: TaskPriority | null;
+          readonly completed?: boolean;
         }
       | undefined;
     readonly subscriptionName?: string | undefined;
@@ -70,15 +80,21 @@ export function resolveAgendaEventCardModel(info: EventDisplayInfo): AgendaEvent
     start !== null && end !== null && !info.event.allDay
       ? Math.max(0, Math.round((end.getTime() - start.getTime()) / 60_000))
       : null;
+  const isMirror = Boolean(
+    info.isMirror || (info as { readonly isSelectMirror?: boolean | undefined }).isSelectMirror,
+  );
   return {
     kind: resolveEventKind(extended.kind),
     title: info.event.title,
     startMin: info.event.allDay || start === null ? null : getAgendaMinutesOfDay(start),
     durationMin: timedSpan,
     allDay: info.event.allDay,
-    completed: resolveTaskCompletion(extended.task),
-    priority: extended.task?.priority ?? null,
+    completed: extended.task
+      ? resolveTaskCompletion(extended.task)
+      : Boolean(extended.projection?.completed),
+    priority: extended.task?.priority ?? extended.priority ?? extended.projection?.priority ?? null,
     calendarName: extended.subscriptionName ?? null,
+    isMirror,
   };
 }
 
@@ -112,7 +128,9 @@ export function AgendaEventCard({
           duration: formatTaskDurationLabel(model.durationMin, t),
         })
       : time;
-  const interactive = model.kind === "task" && !readonly && onToggleComplete !== undefined;
+  const isMirror = Boolean(model.isMirror);
+  const interactive = !isMirror && model.kind === "task" && !readonly && onToggleComplete !== undefined;
+  const metaToneClass = isMirror && !model.title ? "text-current opacity-80" : "text-muted-foreground";
 
   return (
     <div
@@ -124,7 +142,7 @@ export function AgendaEventCard({
       data-agenda-event-layout={layout}
     >
       <div className={cn("flex min-w-0 items-center gap-1", layout === "roomy" ? "w-full" : "flex-1")}>
-        {model.kind === "task" ? (
+        {model.kind === "task" && !isMirror ? (
           <span
             className="flex shrink-0 items-center"
             data-agenda-event-checkbox=""
@@ -165,11 +183,11 @@ export function AgendaEventCard({
           {model.title}
         </span>
         {layout === "compact" && meta ? (
-          <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{meta}</span>
+          <span className={cn("shrink-0 font-mono text-[11px]", metaToneClass)}>{meta}</span>
         ) : null}
       </div>
       {layout === "roomy" && meta ? (
-        <span className="w-full truncate pl-0.5 font-mono text-[11px] text-muted-foreground">{meta}</span>
+        <span className={cn("w-full truncate pl-0.5 font-mono text-[11px]", metaToneClass)}>{meta}</span>
       ) : null}
       {layout === "roomy" && model.calendarName ? (
         <span className="w-full truncate pl-0.5 text-[11px] text-muted-foreground">

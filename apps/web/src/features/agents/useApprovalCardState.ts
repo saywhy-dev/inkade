@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   hasActiveOverlayInDom,
   isEditableEventTarget,
+  isImeEvent,
   useAppShortcut,
 } from "../../lib/shortcuts.ts";
 import { computeRemainingApprovalMs } from "./ApprovalResolvedRow.tsx";
@@ -12,6 +13,8 @@ export interface ApprovalKeyEventLike {
   readonly metaKey: boolean;
   readonly ctrlKey: boolean;
   readonly isComposing?: boolean;
+  readonly keyCode?: number;
+  readonly nativeEvent?: Pick<KeyboardEvent, "isComposing" | "keyCode"> | undefined;
   readonly defaultPrevented: boolean;
   readonly target: EventTarget | null;
   preventDefault: () => void;
@@ -133,7 +136,10 @@ export function useApprovalCardState({
 
   const handleApprovalKeyDown = useCallback(
     (event: ApprovalKeyEventLike, isGlobalListener: boolean) => {
-      if (resolvedDecision || expired || event.isComposing) return;
+      const isIme =
+        (event.nativeEvent ? isImeEvent(event.nativeEvent) : false) ||
+        isImeEvent({ isComposing: Boolean(event.isComposing), keyCode: event.keyCode ?? 0 });
+      if (resolvedDecision || expired || isIme) return;
       if (isGlobalListener !== autoFocusShortcuts) return;
 
       if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {

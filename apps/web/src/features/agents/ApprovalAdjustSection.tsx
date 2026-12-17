@@ -4,6 +4,7 @@ import type { AgentApprovalDecision, AgentPendingApproval } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, GridDisclosure, InlineCallout, Input, Kbd } from "@inkade/ui";
 import type React from "react";
+import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 
 export interface ApprovalAdjustSectionProps {
   readonly approval: AgentPendingApproval;
@@ -104,6 +105,9 @@ function ApprovalAdjustForm({
               onChange={(e) => {
                 onAdjustNoteChange(e.target.value);
                 if (adjustError) onSetAdjustError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && isImeReactKeyEvent(e)) e.preventDefault();
               }}
               placeholder={t("agentControl.adjustPlaceholder")}
               ref={adjustInputRef}

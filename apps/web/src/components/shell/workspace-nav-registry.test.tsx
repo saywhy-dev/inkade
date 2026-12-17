@@ -198,7 +198,7 @@ describe("workspace navigation & command registry integration", () => {
     }
   });
 
-  it("arbitrates global `c` vs Agenda `c`, guards `$mod+w` inside inputs, and flushes `$mod+s`", async () => {
+  it("arbitrates global `c` vs Agenda `c`, guards `$mod+w` inside inputs on Desktop, and flushes `$mod+s`", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     expect(WORKSPACE_SHORTCUT_SPECS.some((spec) => spec.id === "daily-toggle-edit")).toBe(false);
     expect(WORKSPACE_SHORTCUT_SPECS.find((spec) => spec.id === "editor-save")?.tinykeysBinding).toBe("$mod+s");
@@ -229,6 +229,7 @@ describe("workspace navigation & command registry integration", () => {
           hideQuickCapture={false}
           isDesktop
           isSettingsRoute={false}
+          isTauriDesktop
           onNavigate={(to) => events.push(`nav:${to}`)}
           onNavigateRawPath={(raw) => events.push(`nav-raw:${raw}`)}
           onOpenQuickCapture={() => events.push("global:quick-capture")}
@@ -288,6 +289,142 @@ describe("workspace navigation & command registry integration", () => {
       });
       expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(1);
     } finally {
+      useWorkspaceTabsStore.getState().resetAll();
+      await handle.unmount();
+    }
+  });
+
+  it("never hijacks native browser $mod+w, $mod+Shift+T, or $mod+1..9 in Web browser mode", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    useWorkspaceTabsStore.setState({
+      tabs: [
+        { id: "t1", path: "/daily", title: "Daily", routeKind: "daily" },
+        { id: "t2", path: "/inbox", title: "Inbox", routeKind: "inbox" },
+      ],
+      activeTabId: "t2",
+      closedTabs: [{ id: "t3", path: "/graph", title: "Graph", routeKind: "graph" }],
+    });
+    const navigated: string[] = [];
+    const parsedModKeys = parseKeybinding("$mod+w")[0]?.[0] ?? [];
+    const modKey = parsedModKeys.includes("Meta") ? { metaKey: true } : { ctrlKey: true };
+
+    const handle = await renderWithApp(
+      <ShellShortcutsBridge
+        enableWorkspaceTabs
+        hideQuickCapture={false}
+        isDesktop
+        isSettingsRoute={false}
+        isTauriDesktop={false}
+        onNavigate={(to) => navigated.push(to)}
+        onNavigateRawPath={(raw) => navigated.push(raw)}
+        onOpenQuickCapture={() => {}}
+        onOpenShortcuts={() => {}}
+        onSetSidebarCollapsed={() => {}}
+        onToggleCommandPalette={() => {}}
+        onToggleRightRail={() => {}}
+        onToggleSettingsModal={() => {}}
+        pathname="/inbox"
+        searchStr=""
+        sidebarCollapsed={false}
+      />,
+      { container: harness.container },
+    );
+
+    try {
+      const closeEv = new harness.window.KeyboardEvent("keydown", {
+        key: "w",
+        ...modKey,
+        bubbles: true,
+        cancelable: true,
+      });
+      const reopenEv = new harness.window.KeyboardEvent("keydown", {
+        key: "t",
+        ...modKey,
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      const switchEv = new harness.window.KeyboardEvent("keydown", {
+        key: "1",
+        ...modKey,
+        bubbles: true,
+        cancelable: true,
+      });
+
+      act(() => {
+        harness!.window.dispatchEvent(closeEv);
+        harness!.window.dispatchEvent(reopenEv);
+        harness!.window.dispatchEvent(switchEv);
+      });
+
+      expect(closeEv.defaultPrevented).toBe(false);
+      expect(reopenEv.defaultPrevented).toBe(false);
+      expect(switchEv.defaultPrevented).toBe(false);
+      expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(2);
+      expect(useWorkspaceTabsStore.getState().activeTabId).toBe("t2");
+      expect(navigated).toEqual([]);
+    } finally {
+      useWorkspaceTabsStore.getState().resetAll();
+      await handle.unmount();
+    }
+  });
+
+  it("auto-detects Tauri runtime via __TAURI__ for $mod+w when isTauriDesktop prop is omitted", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const origTauriDesc = Object.getOwnPropertyDescriptor(globalThis, "__TAURI__");
+    Object.defineProperty(globalThis, "__TAURI__", {
+      configurable: true,
+      writable: true,
+      value: { core: { invoke: () => Promise.resolve(null) } },
+    });
+    useWorkspaceTabsStore.setState({
+      tabs: [
+        { id: "t1", path: "/daily", title: "Daily", routeKind: "daily" },
+        { id: "t2", path: "/inbox", title: "Inbox", routeKind: "inbox" },
+      ],
+      activeTabId: "t2",
+      closedTabs: [],
+    });
+    const parsedModKeys = parseKeybinding("$mod+w")[0]?.[0] ?? [];
+    const modKey = parsedModKeys.includes("Meta") ? { metaKey: true } : { ctrlKey: true };
+    const handle = await renderWithApp(
+      <ShellShortcutsBridge
+        enableWorkspaceTabs
+        hideQuickCapture={false}
+        isDesktop
+        isSettingsRoute={false}
+        onNavigate={() => {}}
+        onNavigateRawPath={() => {}}
+        onOpenQuickCapture={() => {}}
+        onOpenShortcuts={() => {}}
+        onSetSidebarCollapsed={() => {}}
+        onToggleCommandPalette={() => {}}
+        onToggleRightRail={() => {}}
+        onToggleSettingsModal={() => {}}
+        pathname="/inbox"
+        searchStr=""
+        sidebarCollapsed={false}
+      />,
+      { container: harness.container },
+    );
+    try {
+      const closeEv = new harness.window.KeyboardEvent("keydown", {
+        key: "w",
+        ...modKey,
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        harness!.window.dispatchEvent(closeEv);
+      });
+      expect(closeEv.defaultPrevented).toBe(true);
+      expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(1);
+    } finally {
+      if (origTauriDesc) {
+        Object.defineProperty(globalThis, "__TAURI__", origTauriDesc);
+      } else {
+        delete (globalThis as Record<string, unknown>).__TAURI__;
+      }
       useWorkspaceTabsStore.getState().resetAll();
       await handle.unmount();
     }
@@ -367,7 +504,7 @@ describe("workspace navigation & command registry integration", () => {
       for (const section of SETTINGS_SECTION_REGISTRY) {
         expect(capturedActionIds).toContain(`go-settings-${section.id}`);
       }
-      expect(SETTINGS_SECTION_REGISTRY.length).toBe(14);
+      expect(SETTINGS_SECTION_REGISTRY.length).toBe(15);
       expect(capturedActionIds).toContain("go-settings-workspace");
       expect(capturedActionIds).toContain("go-settings-ai");
       expect(capturedActionIds).toContain("go-settings-sync");

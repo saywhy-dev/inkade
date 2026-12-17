@@ -26,6 +26,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
 import { setActiveWorkspaceId } from "../lib/api.ts";
+import { isImeReactKeyEvent } from "../lib/shortcuts.ts";
 
 export interface CreateWorkspaceDialogProps {
   readonly open: boolean;
@@ -91,7 +92,13 @@ export function CreateWorkspaceDialog({
           </DialogTitle>
           <DialogDescription>{t("dialogs.createWorkspaceDesc")}</DialogDescription>
         </DialogHeader>
-        <form noValidate onSubmit={(e) => void handleSubmit(e)}>
+        <form
+          noValidate
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && isImeReactKeyEvent(e)) e.preventDefault();
+          }}
+          onSubmit={(e) => void handleSubmit(e)}
+        >
           <Form {...form}>
             <DialogPanel className="flex flex-col gap-4">
               <FormField

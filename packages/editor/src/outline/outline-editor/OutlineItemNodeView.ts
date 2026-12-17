@@ -23,6 +23,7 @@ export class OutlineItemNodeView implements NodeView {
   private readonly chevronBtn: HTMLButtonElement;
   private readonly bulletBtn: HTMLButtonElement;
   private readonly bulletDot: HTMLSpanElement;
+  private readonly touchMenuBtn: HTMLButtonElement;
   private readonly collapsedPill: HTMLButtonElement;
   private readonly todoBtn: HTMLButtonElement;
   private readonly guideBtn: HTMLButtonElement;
@@ -218,7 +219,23 @@ export class OutlineItemNodeView implements NodeView {
     this.contentDOM = document.createElement("div");
     this.contentDOM.className = "inkade-pm-content min-w-0 flex flex-col";
 
-    this.dom.append(gutter, this.guideBtn, this.contentDOM);
+    this.touchMenuBtn = document.createElement("button");
+    this.touchMenuBtn.type = "button";
+    this.touchMenuBtn.tabIndex = -1;
+    this.touchMenuBtn.contentEditable = "false";
+    this.touchMenuBtn.setAttribute("data-outline-menu-trigger", "true");
+    this.touchMenuBtn.setAttribute("aria-haspopup", "menu");
+    this.touchMenuBtn.className =
+      "inkade-outline-touch-menu absolute top-[3px] right-1 z-10 hidden size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground/80 select-none transition-colors hover:bg-accent hover:text-foreground active:bg-accent";
+    this.touchMenuBtn.innerHTML =
+      '<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>';
+    this.touchMenuBtn.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    this.touchMenuBtn.addEventListener("click", openNodeMenuForTarget(this.touchMenuBtn));
+
+    this.dom.append(gutter, this.guideBtn, this.contentDOM, this.touchMenuBtn);
     this.syncDomFromNode(node);
     this.setupDnd();
     inkadeI18n.on("languageChanged", this.handleLanguageChanged);
@@ -281,6 +298,10 @@ export class OutlineItemNodeView implements NodeView {
     this.gripBtn.style.display = isReadOnly || isMobileCanvas ? "none" : "inline-flex";
     this.gripBtn.title = translate("outline.nodeActionsMenu");
     this.gripBtn.setAttribute("aria-label", translate("outline.nodeActionsMenu"));
+
+    this.touchMenuBtn.style.display = isReadOnly ? "none" : "";
+    this.touchMenuBtn.title = translate("outline.nodeActionsTitle");
+    this.touchMenuBtn.setAttribute("aria-label", translate("outline.nodeActionsTitle"));
 
     this.chevronBtn.style.visibility = hasChildren ? "visible" : "hidden";
     this.chevronBtn.style.transform = hasChildren && !attrs.collapsed ? "rotate(90deg)" : "";
@@ -364,6 +385,7 @@ export class OutlineItemNodeView implements NodeView {
     if (
       target instanceof Element &&
       (target.closest('[data-outline-handle="true"]') ||
+        target.closest('[data-outline-menu-trigger="true"]') ||
         target.closest('[data-outline-collapsed-pill="true"]'))
     ) {
       return true;

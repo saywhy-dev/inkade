@@ -7,6 +7,7 @@ import {
   Button,
   cn,
   Input,
+  isImeReactKeyEvent,
   Popover,
   PopoverPopup,
   PopoverTrigger,
@@ -139,6 +140,7 @@ export function InlineMathNodeView({
               className="flex-1 font-mono text-xs"
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
+                if (isImeReactKeyEvent(e)) return;
                 if (e.key === "Escape") {
                   e.preventDefault();
                   setDraft(latex);

@@ -362,6 +362,7 @@ describe("Projects V2 domain", () => {
     const workflow = makeTestWorkflowState({ id: asWorkflowStateId("wfs_tab_todo"), name: "Todo" });
     const task = makeTestTask({
       id: asTaskId("tsk_tab_1"),
+      spaceId: space.id,
       projectId: project.id,
       title: "Default tab task",
       statusId: workflow.id,

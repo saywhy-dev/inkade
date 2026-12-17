@@ -23,10 +23,23 @@ import {
 import type { InkadeClient } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
+import type { InkadeMutationOptions } from "../mutations/mutation-helpers.ts";
 import { useOptionalInkadeSdkContext } from "../provider.tsx";
 import { syncEntityLinkCachesFromReplica } from "../replica/replica-cache-sync.ts";
 import { requireInkadeClient } from "../replica/replica-fallback.ts";
 import { buildReplicaEntityRecord } from "../replica/replica-readers.ts";
+import { readReplicaTask } from "../replica/replica-tasks.ts";
+import {
+  applyOptimisticCreateToTaskCaches,
+  applyOptimisticDeleteToTaskCaches,
+  applyOptimisticPatchToTaskCaches,
+  buildOptimisticTaskMutationCallbacks,
+  invalidateCalendarEventsCaches,
+  reconcileCreatedTaskInCaches,
+  reconcileUpdatedTasksInCaches,
+  type ConcurrentTaskRollbackRefreshArgs,
+  type TaskCacheSnapshot,
+} from "../replica/task-cache-optimism.ts";
 import { useOptionalSyncEngine, type SyncEngineContextValue } from "../sync-provider.tsx";
 import {
   applyOptimisticTaskPatch,
@@ -119,19 +132,26 @@ interface TaskRunnerDeps {
   readonly queryClient: QueryClient;
 }
 
+const pendingClientTaskIds = new WeakMap<object, TaskId>();
+
 async function runCreateTask(
   deps: TaskRunnerDeps,
   vars: LocalFirstCreateTaskInput,
 ): Promise<LocalFirstTaskResult> {
   if (!deps.syncCtx?.engine) {
+    pendingClientTaskIds.delete(vars);
     const created = await requireInkadeClient(deps.client).tasks.create(vars.input);
     deps.queryClient.setQueryData(inkadeQueryKeys.task(created.id), created);
-    await Promise.all(inkadeInvalidations.taskChanged(deps.queryClient, created.id));
+    await Promise.all([
+      ...inkadeInvalidations.taskChanged(deps.queryClient, created.id),
+      invalidateCalendarEventsCaches(deps.queryClient),
+    ]);
     return { task: created, mutationId: null };
   }
 
   const replicaStore = deps.syncCtx.replicaStore;
-  const taskId = vars.id ?? createClientDeterministicId(ID_PREFIXES.task);
+  const taskId = vars.id ?? pendingClientTaskIds.get(vars) ?? createClientDeterministicId(ID_PREFIXES.task);
+  pendingClientTaskIds.delete(vars);
   const nowIso = new Date().toISOString();
   const optimistic = await buildOptimisticTaskRecord(
     replicaStore,
@@ -165,8 +185,11 @@ async function runUpdateTask(
 ): Promise<LocalFirstTaskResult> {
   if (!deps.syncCtx?.engine) {
     const updated = await requireInkadeClient(deps.client).tasks.update(vars.taskId, vars.patch);
-    deps.queryClient.setQueryData(inkadeQueryKeys.task(updated.id), updated);
-    await Promise.all(inkadeInvalidations.taskChanged(deps.queryClient, updated.id));
+    reconcileUpdatedTasksInCaches(deps.queryClient, [updated]);
+    await Promise.all([
+      ...inkadeInvalidations.taskChanged(deps.queryClient, updated.id),
+      invalidateCalendarEventsCaches(deps.queryClient),
+    ]);
     return { task: updated, mutationId: null };
   }
 
@@ -223,8 +246,11 @@ async function runCompleteTask(
   const completed = vars.completed ?? true;
   if (!deps.syncCtx?.engine) {
     const updated = await requireInkadeClient(deps.client).tasks.complete(vars.taskId, completed);
-    deps.queryClient.setQueryData(inkadeQueryKeys.task(updated.id), updated);
-    await Promise.all(inkadeInvalidations.taskChanged(deps.queryClient, updated.id));
+    reconcileUpdatedTasksInCaches(deps.queryClient, [updated]);
+    await Promise.all([
+      ...inkadeInvalidations.taskChanged(deps.queryClient, updated.id),
+      invalidateCalendarEventsCaches(deps.queryClient),
+    ]);
     return { task: updated, mutationId: null };
   }
   const replicaStore = deps.syncCtx.replicaStore;
@@ -241,11 +267,15 @@ async function runCompleteTask(
     patch: { completed, ...(statusId ? { statusId } : {}) },
   });
   if ((existing?.recurrenceRule || existing?.spawnedNextTaskId) && deps.syncCtx.engine.getState().online) {
-    await deps.syncCtx.engine.syncNow().catch(() => undefined);
-    const settled = await loadExistingTask(replicaStore, deps.queryClient, vars.taskId);
-    if (replicaStore) await syncTaskListCaches(deps.queryClient, replicaStore);
-    if (settled) deps.queryClient.setQueryData(inkadeQueryKeys.task(vars.taskId), settled);
-    return { task: settled ?? result.task, mutationId: result.mutationId };
+    const syncEngine = deps.syncCtx.engine;
+    void syncEngine
+      .syncNow()
+      .then(async () => {
+        const settled = await loadExistingTask(replicaStore, deps.queryClient, vars.taskId);
+        if (replicaStore) await syncTaskListCaches(deps.queryClient, replicaStore);
+        if (settled) deps.queryClient.setQueryData(inkadeQueryKeys.task(vars.taskId), settled);
+      })
+      .catch(() => undefined);
   }
   return result;
 }
@@ -256,7 +286,11 @@ async function runRemoveTask(
 ): Promise<{ readonly mutationId: string | null }> {
   if (!deps.syncCtx?.engine) {
     await requireInkadeClient(deps.client).tasks.delete(vars.taskId, { hard: vars.hard });
-    await Promise.all(inkadeInvalidations.taskChanged(deps.queryClient, vars.taskId));
+    deps.queryClient.removeQueries({ queryKey: inkadeQueryKeys.task(vars.taskId), exact: true });
+    await Promise.all([
+      ...inkadeInvalidations.taskChanged(deps.queryClient, vars.taskId),
+      invalidateCalendarEventsCaches(deps.queryClient),
+    ]);
     return { mutationId: null };
   }
   const replicaStore = deps.syncCtx.replicaStore;
@@ -300,6 +334,7 @@ async function runPromoteChecklistWithLink(
   const relationKind = vars.relationKind ?? "derived_from";
   const anchor: EntityLinkAnchor | null = vars.anchor ?? (vars.outlineNodeId ? { nodeId: vars.outlineNodeId } : null);
   if (!deps.syncCtx?.engine) {
+    pendingClientTaskIds.delete(vars);
     const client = requireInkadeClient(deps.client);
     const createdTask = await client.tasks.create(vars.input);
     const createdLink = await client.links.create({
@@ -314,12 +349,14 @@ async function runPromoteChecklistWithLink(
     await Promise.all([
       ...inkadeInvalidations.taskChanged(deps.queryClient, createdTask.id),
       ...inkadeInvalidations.entityLinkChanged(deps.queryClient, vars.sourceDocumentId),
+      invalidateCalendarEventsCaches(deps.queryClient),
     ]);
     return { task: createdTask, link: createdLink, mutationIds: [] };
   }
 
   const replicaStore = deps.syncCtx.replicaStore;
-  const taskId = vars.taskId ?? createClientDeterministicId(ID_PREFIXES.task);
+  const taskId = vars.taskId ?? pendingClientTaskIds.get(vars) ?? createClientDeterministicId(ID_PREFIXES.task);
+  pendingClientTaskIds.delete(vars);
   const linkId = vars.linkId ?? createClientDeterministicId(ID_PREFIXES.link);
   const nowIso = new Date().toISOString();
   const optimisticTask = await buildOptimisticTaskRecord(
@@ -398,10 +435,11 @@ async function runBatchUpdateTasks(
 ): Promise<LocalFirstBatchUpdateTasksResult> {
   if (!deps.syncCtx?.engine) {
     const res = await requireInkadeClient(deps.client).tasks.batchUpdate(vars.input);
-    for (const task of res.updated) {
-      deps.queryClient.setQueryData(inkadeQueryKeys.task(task.id), task);
-    }
-    await Promise.all(inkadeInvalidations.taskChanged(deps.queryClient));
+    reconcileUpdatedTasksInCaches(deps.queryClient, res.updated);
+    await Promise.all([
+      ...inkadeInvalidations.taskChanged(deps.queryClient),
+      invalidateCalendarEventsCaches(deps.queryClient),
+    ]);
     return { updated: res.updated, mutationIds: [] };
   }
 
@@ -477,22 +515,17 @@ async function runBatchUpdateTasks(
   }
 
   if (hasRecurringCompletion && deps.syncCtx.engine.getState().online) {
-    await deps.syncCtx.engine.syncNow().catch(() => undefined);
-    const settledTasks: TaskRecord[] = [];
-    for (const taskId of taskIds) {
-      const settled = await loadExistingTask(replicaStore, deps.queryClient, taskId);
-      if (settled) {
-        deps.queryClient.setQueryData(inkadeQueryKeys.task(taskId), settled);
-        settledTasks.push(settled);
-      }
-    }
-    if (replicaStore) await syncTaskListCaches(deps.queryClient, replicaStore);
-    if (settledTasks.length > 0) {
-      return {
-        updated: settledTasks,
-        mutationIds: records.map((r) => r.mutationId),
-      };
-    }
+    const syncEngine = deps.syncCtx.engine;
+    void syncEngine
+      .syncNow()
+      .then(async () => {
+        for (const taskId of taskIds) {
+          const settled = await loadExistingTask(replicaStore, deps.queryClient, taskId);
+          if (settled) deps.queryClient.setQueryData(inkadeQueryKeys.task(taskId), settled);
+        }
+        if (replicaStore) await syncTaskListCaches(deps.queryClient, replicaStore);
+      })
+      .catch(() => undefined);
   }
 
   return {
@@ -501,37 +534,197 @@ async function runBatchUpdateTasks(
   };
 }
 
+interface LocalFirstTaskMutationHookOptions {
+  readonly create?: InkadeMutationOptions<LocalFirstTaskResult, LocalFirstCreateTaskInput> | undefined;
+  readonly update?: InkadeMutationOptions<LocalFirstTaskResult, LocalFirstUpdateTaskInput> | undefined;
+  readonly complete?: InkadeMutationOptions<LocalFirstTaskResult, LocalFirstCompleteTaskInput> | undefined;
+  readonly batchUpdate?:
+    | InkadeMutationOptions<LocalFirstBatchUpdateTasksResult, LocalFirstBatchUpdateTasksInput>
+    | undefined;
+  readonly remove?:
+    | InkadeMutationOptions<{ readonly mutationId: string | null }, LocalFirstDeleteTaskInput>
+    | undefined;
+  readonly promoteChecklistWithLink?:
+    | InkadeMutationOptions<LocalFirstPromoteChecklistResult, LocalFirstPromoteChecklistInput>
+    | undefined;
+}
+
+async function refreshTaskCachesAfterConcurrentRollback(
+  deps: TaskRunnerDeps,
+  affectedTaskIds: readonly TaskId[],
+  tempId?: TaskId,
+): Promise<void> {
+  if (deps.syncCtx?.engine && deps.syncCtx.replicaStore) {
+    for (const taskId of affectedTaskIds) {
+      if (taskId === tempId) continue;
+      const latest = await readReplicaTask(deps.syncCtx.replicaStore, taskId);
+      if (latest) {
+        deps.queryClient.setQueryData(inkadeQueryKeys.task(taskId), latest);
+      }
+    }
+    await syncTaskListCaches(deps.queryClient, deps.syncCtx.replicaStore);
+    return;
+  }
+  const singleTaskId =
+    affectedTaskIds.length === 1 && affectedTaskIds[0] !== tempId ? affectedTaskIds[0] : undefined;
+  await Promise.all([
+    ...inkadeInvalidations.taskChanged(deps.queryClient, singleTaskId),
+    invalidateCalendarEventsCaches(deps.queryClient),
+  ]);
+}
+
+function buildLocalFirstTaskCallbacks<TData, TVariables>(
+  deps: TaskRunnerDeps,
+  params: {
+    readonly applyOptimistic: (variables: TVariables) => {
+      readonly snapshot: TaskCacheSnapshot;
+      readonly tempId?: TaskId | undefined;
+    };
+    readonly onSuccessInternal?: (args: {
+      readonly data: TData;
+      readonly variables: TVariables;
+      readonly tempId?: TaskId | undefined;
+    }) => Promise<void> | void;
+    readonly onErrorInternal?: (variables: TVariables) => void;
+    readonly options?: InkadeMutationOptions<TData, TVariables> | undefined;
+  },
+) {
+  return buildOptimisticTaskMutationCallbacks<TData, TVariables>({
+    queryClient: deps.queryClient,
+    ...params,
+    onConcurrentRollbackRefresh: ({
+      affectedTaskIds,
+      tempId,
+    }: ConcurrentTaskRollbackRefreshArgs<TVariables>) =>
+      refreshTaskCachesAfterConcurrentRollback(deps, affectedTaskIds, tempId),
+  });
+}
+
 /**
  * Local-first Sync V3 task lifecycle mutations (`create`, `update`, `complete`, `batchUpdate`,
  * `remove`, and atomic `promoteChecklistWithLink` via `enqueueMutationGroup`).
  */
-export function useLocalFirstTaskMutations(): UseLocalFirstTaskMutationsResult {
+export function useLocalFirstTaskMutations(
+  options?: LocalFirstTaskMutationHookOptions,
+): UseLocalFirstTaskMutationsResult {
   const syncCtx = useOptionalSyncEngine();
   const sdkCtx = useOptionalInkadeSdkContext();
   const queryClient = useQueryClient();
   const deps: TaskRunnerDeps = { syncCtx, client: sdkCtx?.client ?? null, queryClient };
 
   const create = useMutation({
+    ...buildLocalFirstTaskCallbacks<LocalFirstTaskResult, LocalFirstCreateTaskInput>(deps, {
+      applyOptimistic: (vars) => {
+        const tempId = vars.id ?? createClientDeterministicId(ID_PREFIXES.task);
+        if (!vars.id) pendingClientTaskIds.set(vars, tempId);
+        return {
+          snapshot: applyOptimisticCreateToTaskCaches(
+            queryClient,
+            tempId,
+            vars.input,
+            new Date().toISOString(),
+          ),
+          tempId,
+        };
+      },
+      onSuccessInternal: ({ data, tempId }) => {
+        if (data.task) reconcileCreatedTaskInCaches(queryClient, tempId, data.task);
+      },
+      onErrorInternal: (vars) => {
+        pendingClientTaskIds.delete(vars);
+      },
+      options: options?.create,
+    }),
     networkMode: "always",
     mutationFn: (vars: LocalFirstCreateTaskInput) => runCreateTask(deps, vars),
   });
   const update = useMutation({
+    ...buildLocalFirstTaskCallbacks<LocalFirstTaskResult, LocalFirstUpdateTaskInput>(deps, {
+      applyOptimistic: (vars) => ({
+        snapshot: applyOptimisticPatchToTaskCaches(
+          queryClient,
+          [{ taskId: vars.taskId, patch: vars.patch }],
+          new Date().toISOString(),
+        ),
+      }),
+      options: options?.update,
+    }),
     networkMode: "always",
     mutationFn: (vars: LocalFirstUpdateTaskInput) => runUpdateTask(deps, vars),
   });
   const complete = useMutation({
+    ...buildLocalFirstTaskCallbacks<LocalFirstTaskResult, LocalFirstCompleteTaskInput>(deps, {
+      applyOptimistic: (vars) => ({
+        snapshot: applyOptimisticPatchToTaskCaches(
+          queryClient,
+          [{ taskId: vars.taskId, patch: { completed: vars.completed ?? true } }],
+          new Date().toISOString(),
+        ),
+      }),
+      options: options?.complete,
+    }),
     networkMode: "always",
     mutationFn: (vars: LocalFirstCompleteTaskInput) => runCompleteTask(deps, vars),
   });
   const batchUpdate = useMutation({
+    ...buildLocalFirstTaskCallbacks<
+      LocalFirstBatchUpdateTasksResult,
+      LocalFirstBatchUpdateTasksInput
+    >(deps, {
+      applyOptimistic: (vars) => {
+        const { taskIds, ...patch } = vars.input;
+        return {
+          snapshot: applyOptimisticPatchToTaskCaches(
+            queryClient,
+            taskIds.map((taskId) => ({ taskId, patch })),
+            new Date().toISOString(),
+          ),
+        };
+      },
+      options: options?.batchUpdate,
+    }),
     networkMode: "always",
     mutationFn: (vars: LocalFirstBatchUpdateTasksInput) => runBatchUpdateTasks(deps, vars),
   });
   const remove = useMutation({
+    ...buildLocalFirstTaskCallbacks<
+      { readonly mutationId: string | null },
+      LocalFirstDeleteTaskInput
+    >(deps, {
+      applyOptimistic: (vars) => ({
+        snapshot: applyOptimisticDeleteToTaskCaches(queryClient, vars.taskId),
+      }),
+      options: options?.remove,
+    }),
     networkMode: "always",
     mutationFn: (vars: LocalFirstDeleteTaskInput) => runRemoveTask(deps, vars),
   });
   const promoteChecklistWithLink = useMutation({
+    ...buildLocalFirstTaskCallbacks<
+      LocalFirstPromoteChecklistResult,
+      LocalFirstPromoteChecklistInput
+    >(deps, {
+      applyOptimistic: (vars) => {
+        const tempId = vars.taskId ?? createClientDeterministicId(ID_PREFIXES.task);
+        if (!vars.taskId) pendingClientTaskIds.set(vars, tempId);
+        return {
+          snapshot: applyOptimisticCreateToTaskCaches(
+            queryClient,
+            tempId,
+            vars.input,
+            new Date().toISOString(),
+          ),
+          tempId,
+        };
+      },
+      onSuccessInternal: ({ data, tempId }) => {
+        reconcileCreatedTaskInCaches(queryClient, tempId, data.task);
+      },
+      onErrorInternal: (vars) => {
+        pendingClientTaskIds.delete(vars);
+      },
+      options: options?.promoteChecklistWithLink,
+    }),
     networkMode: "always",
     mutationFn: (vars: LocalFirstPromoteChecklistInput) => runPromoteChecklistWithLink(deps, vars),
   });

@@ -145,7 +145,7 @@ export function TrashDocumentRow({
             disabled={isDeleting}
             loading={isRestoring}
             onClick={() => onRestore(doc.id)}
-            size="xs"
+            size="sm"
             variant="outline"
           >
             <RotateCcwIcon />

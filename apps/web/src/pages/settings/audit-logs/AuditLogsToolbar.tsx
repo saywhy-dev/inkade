@@ -19,6 +19,7 @@ import type React from "react";
 import { useId, useMemo } from "react";
 import { AgentLedgerRow } from "../../../features/agents/AgentLedgerRow.tsx";
 import { WorkspaceSearchInput } from "../../../features/shell/WorkspaceSearchInput.tsx";
+import { SettingsPanelStateShell, SettingsReadOnlyNotice } from "../SettingsPanelStateShell.tsx";
 import {
   SettingsTableSkeleton,
   SettingsTimelineSkeleton,
@@ -151,6 +152,10 @@ export function AuditLogsFilterToolbar({
 
 export function AuditLogsListBody({
   isPending,
+  isError = false,
+  error,
+  onRetry,
+  canRollback = true,
   viewMode,
   logs,
   decisionLabels,
@@ -162,6 +167,10 @@ export function AuditLogsListBody({
   onRollback,
 }: {
   readonly isPending: boolean;
+  readonly isError?: boolean | undefined;
+  readonly error?: unknown;
+  readonly onRetry?: (() => void) | undefined;
+  readonly canRollback?: boolean | undefined;
   readonly viewMode: "timeline" | "table";
   readonly logs: readonly AuditLogRecord[];
   readonly decisionLabels: Readonly<Record<AuditDecision, string>>;
@@ -173,36 +182,65 @@ export function AuditLogsListBody({
   readonly onRollback: (id: AuditLogId) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  if (isPending) {
-    return viewMode === "timeline" ? (
-      <SettingsTimelineSkeleton rows={4} />
-    ) : (
-      <SettingsTableSkeleton columns={5} rows={5} />
-    );
-  }
-  if (logs.length === 0) {
-    return (
-      <div className="px-4 py-6 text-center text-xs text-muted-foreground sm:px-5">
-        {viewMode === "timeline" ? t("settings.ledgerNoTargetEntries") : t("settings.noAuditLogs")}
-      </div>
-    );
-  }
-  if (viewMode === "table") {
-    return <AuditLogsTable decisionLabels={decisionLabels} logs={logs} />;
-  }
+  const emptyText =
+    viewMode === "timeline" ? t("settings.ledgerNoTargetEntries") : t("settings.noAuditLogs");
+
   return (
-    <div className="divide-y divide-border/70" data-slot="audit-ledger-timeline">
-      {logs.map((entry: AuditLogRecord) => (
-        <AgentLedgerRow
-          cascadeStatus={resolveCascadeStatus(entry.id, hoveredAuditId, affectedCascadeIdSet)}
-          documentLabel={entry.documentId ? docTitleById.get(entry.documentId) : undefined}
-          entry={entry}
-          key={entry.id}
-          onHoverRollback={onHoverRollback}
-          onRollback={(targetEntry) => onRollback(targetEntry.id)}
-          rollingBack={rollingBackId === entry.id}
+    <>
+      {!canRollback && !isPending && !isError ? (
+        <SettingsReadOnlyNotice
+          message={t("settings.panelAdminRequiredHint")}
+          testId="audit-logs-panel-readonly-hint"
         />
-      ))}
-    </div>
+      ) : null}
+      <SettingsPanelStateShell
+        emptyContent={
+          <div
+            className="px-4 py-6 text-center text-xs text-muted-foreground sm:px-5"
+            data-testid="audit-logs-panel-empty"
+          >
+            {emptyText}
+          </div>
+        }
+        error={error}
+        errorTestId="audit-logs-panel-error"
+        isEmpty={logs.length === 0}
+        isError={isError}
+        isPending={isPending}
+        onRetry={onRetry ?? (() => undefined)}
+        skeleton={
+          viewMode === "timeline" ? (
+            <SettingsTimelineSkeleton rows={4} />
+          ) : (
+            <SettingsTableSkeleton columns={5} rows={5} />
+          )
+        }
+      >
+        {viewMode === "table" ? (
+          <AuditLogsTable decisionLabels={decisionLabels} logs={logs} />
+        ) : (
+          <div
+            className={
+              canRollback
+                ? "divide-y divide-border/70"
+                : "divide-y divide-border/70 [&_[data-slot=agent-ledger-rollback]]:hidden"
+            }
+            data-slot="audit-ledger-timeline"
+          >
+            {logs.map((entry: AuditLogRecord) => (
+              <AgentLedgerRow
+                cascadeStatus={resolveCascadeStatus(entry.id, hoveredAuditId, affectedCascadeIdSet)}
+                documentLabel={entry.documentId ? docTitleById.get(entry.documentId) : undefined}
+                entry={entry}
+                key={entry.id}
+                onHoverRollback={canRollback ? onHoverRollback : undefined}
+                onRollback={canRollback ? (targetEntry) => onRollback(targetEntry.id) : undefined}
+                rollingBack={rollingBackId === entry.id}
+              />
+            ))}
+          </div>
+        )}
+      </SettingsPanelStateShell>
+    </>
   );
 }

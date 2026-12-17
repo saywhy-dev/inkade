@@ -15,6 +15,7 @@ import {
 import { CloseIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
+import { isImeReactKeyEvent } from "../../../lib/shortcuts.ts";
 
 export interface LibraryTagEditDialogProps {
   readonly doc: DocumentSummary | null;
@@ -57,7 +58,7 @@ export function LibraryTagEditDialog({
         <DialogPanel
           onKeyDown={(event) => {
             if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
-            if (event.nativeEvent.isComposing) return;
+            if (isImeReactKeyEvent(event)) return;
             event.preventDefault();
             onCommit(tagInputRef.current?.flushPending() ?? tags);
           }}

@@ -374,7 +374,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await taskCard.hover();
     await taskCard.getByRole("button", { name: "查看与编辑待办详情" }).click();
 
-    const drawer = page.getByRole("dialog");
+    const drawer = page.getByRole("dialog", { name: "待办详情" });
     await expect(drawer).toBeVisible();
 
     const waitTaskPatch = () =>
@@ -437,13 +437,8 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
       page.getByTestId("tasks-agenda-view").locator(".inkade-fc-container").getByText(taskTitle),
     ).toBeVisible();
 
-    // Subscribe to mock ICS external calendar through the enterprise planning sidebar layers panel
-    const planningRail = page.getByTestId("agenda-anytime-rail");
-    await expect(planningRail).toBeVisible();
-    if ((await planningRail.getAttribute("data-agenda-sidebar-state")) === "collapsed") {
-      await planningRail.getByRole("button", { name: "展开侧栏" }).click();
-    }
-    await planningRail.getByRole("button", { name: "日历图层" }).click();
+    // Subscribe to mock ICS external calendar through the toolbar calendar layers popover
+    await agendaView.getByTestId("agenda-layers-trigger").click();
     const calendarLayers = page.getByTestId("agenda-calendar-layers");
     await expect(calendarLayers).toBeVisible();
     await calendarLayers.getByRole("button", { name: "订阅", exact: true }).click();
@@ -468,7 +463,9 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     });
     await expect(externalEvent).toBeVisible();
     await externalEvent.click();
-    await expect(agendaView.getByText("外部只读").first()).toBeVisible();
+    const externalDialog = page.getByRole("dialog", { name: "外部日程" });
+    await expect(externalDialog).toBeVisible();
+    await expect(externalDialog).toContainText("Inkade E2E External Standup");
   });
 
   test("T42: Space schema builder, @tanstack/react-table inline editing, Board DnD & ```inkade-view``` + YAML export", async ({

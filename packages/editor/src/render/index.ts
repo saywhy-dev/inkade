@@ -1,7 +1,9 @@
 export {
   DocumentHoverPreviewCard,
+  DocumentHoverPreviewPopup,
   type DocumentHoverPreviewCardProps,
   type DocumentHoverPreviewDoc,
+  type DocumentHoverPreviewPopupProps,
 } from "./DocumentHoverPreviewCard.tsx";
 export {
   InkadeInlineMarkdown,

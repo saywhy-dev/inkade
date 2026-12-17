@@ -8,6 +8,7 @@ import {
   TASK_PRIORITY_STYLES,
 } from "../../shared/task-presenters.ts";
 import { TASK_PRIORITY_PICKER_OPTIONS } from "../tasks-priority.ts";
+import { isImeReactKeyEvent } from "../../../lib/shortcuts.ts";
 
 export interface TaskPriorityPickerPopoverProps {
   readonly open: boolean;
@@ -79,6 +80,7 @@ export function TaskPriorityPickerPopover({
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (isImeReactKeyEvent(event)) return;
     const action = resolvePriorityPickerKeyAction(event.key);
     if (!action) return;
     event.preventDefault();

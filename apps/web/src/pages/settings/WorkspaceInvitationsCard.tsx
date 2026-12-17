@@ -10,13 +10,13 @@ import {
   useCreateWorkspaceInvitationMutation,
   useInkadeWorkspaceInvitations,
   useRevokeWorkspaceInvitationMutation,
+  useSessionCapabilities,
 } from "@inkade/sdk/react";
 import {
   Badge,
   Button,
   ConfirmActionDialog,
   CopyButton,
-  InlineCallout,
   Input,
   Select,
   SelectItem,
@@ -26,7 +26,7 @@ import {
   SettingRow,
   SettingsGroup,
 } from "@inkade/ui";
-import { Link2Icon, MailIcon, TrashIcon } from "@inkade/ui/icons";
+import { Link2Icon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 import { formatTimestamp } from "../../features/shell/dates.ts";
@@ -36,6 +36,7 @@ import {
   buildWorkspaceInviteUrl,
   getWorkspaceRoleLabel,
 } from "../../features/shell/workspace-role-labels.ts";
+import { SettingsPanelStateShell, SettingsReadOnlyNotice } from "./SettingsPanelStateShell.tsx";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 
 const EXPIRY_DAY_OPTIONS = [1, 3, 7, 14, 30] as const;
@@ -124,7 +125,7 @@ function InvitationCreateRow({
             }}
             value={role}
           >
-            <SelectTrigger aria-label={t("settings.workspaceInviteRoleLabel")} className="h-8 w-full text-xs">
+            <SelectTrigger aria-label={t("settings.workspaceInviteRoleLabel")} className="w-full text-xs" size="sm">
               <SelectValue>{getWorkspaceRoleLabel(role, t)}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
@@ -143,7 +144,7 @@ function InvitationCreateRow({
             }}
             value={String(expiresInDays)}
           >
-            <SelectTrigger aria-label={t("settings.workspaceInviteExpiryLabel")} className="h-8 w-full text-xs">
+            <SelectTrigger aria-label={t("settings.workspaceInviteExpiryLabel")} className="w-full text-xs" size="sm">
               <SelectValue>{`${expiresInDays}d`}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
@@ -252,14 +253,17 @@ export function WorkspaceInvitationsCard({
   highlighted = false,
 }: WorkspaceInvitationsCardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const sessionCaps = useSessionCapabilities();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<WorkspaceRole>("editor");
   const [expiresInDays, setExpiresInDays] = useState<number>(7);
   const [latestInviteUrl, setLatestInviteUrl] = useState<string | null>(null);
 
+  const effectiveIsTokenPrincipal = isTokenPrincipal || sessionCaps.isTokenPrincipal;
   const canManage =
-    !isTokenPrincipal &&
-    (canManageInvitations ?? (currentRole === "owner" || currentRole === "admin"));
+    !effectiveIsTokenPrincipal &&
+    sessionCaps.canManageWorkspaceAsUser &&
+    (canManageInvitations ?? true);
   const invitationsQuery = useInkadeWorkspaceInvitations(workspaceId, { enabled: canManage });
 
   const createMutation = useCreateWorkspaceInvitationMutation({
@@ -288,56 +292,11 @@ export function WorkspaceInvitationsCard({
         description={t("settings.workspaceInvitationsDesc")}
         title={t("settings.workspaceInvitationsTitle")}
       >
-        <div
-          className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5"
-          data-testid="workspace-invitations-readonly-hint"
-        >
-          {isTokenPrincipal ? (
-            <Badge size="sm" variant="outline">
-              {t("settings.principalToken")}
-            </Badge>
-          ) : (
-            <MailIcon className="size-4 shrink-0 text-muted-foreground/70" />
-          )}
-          <span>{t("settings.workspaceAdminOnlyHint")}</span>
-        </div>
-      </SettingsGroup>
-    );
-  }
-
-  if (invitationsQuery.isPending) {
-    return <SettingsGroupSkeleton rows={2} showGroupHeader variant="account" />;
-  }
-
-  if (invitationsQuery.isError) {
-    return (
-      <SettingsGroup
-        description={t("settings.workspaceInvitationsDesc")}
-        title={t("settings.workspaceInvitationsTitle")}
-      >
-        <div className="px-4 py-3 sm:px-5">
-          <InlineCallout
-            actions={
-              <Button
-                onClick={() => {
-                  void invitationsQuery.refetch();
-                }}
-                size="sm"
-                type="button"
-                variant="outline"
-              >
-                {t("common.retry")}
-              </Button>
-            }
-            role="alert"
-            surface="embedded"
-            testId="workspace-invitations-error"
-            title={t("settings.workspaceLoadFailedTitle")}
-            tone="danger"
-          >
-            {t("settings.workspaceLoadFailedDesc")}
-          </InlineCallout>
-        </div>
+        <SettingsReadOnlyNotice
+          isTokenPrincipal={effectiveIsTokenPrincipal}
+          message={t("settings.workspaceAdminOnlyHint")}
+          testId="workspace-invitations-readonly-hint"
+        />
       </SettingsGroup>
     );
   }
@@ -366,38 +325,65 @@ export function WorkspaceInvitationsCard({
       description={t("settings.workspaceInvitationsDesc")}
       title={t("settings.workspaceInvitationsTitle")}
     >
-      <InvitationCreateRow
-        email={email}
-        expiresInDays={expiresInDays}
-        highlighted={highlighted}
-        isPending={createMutation.isPending}
-        latestInviteUrl={latestInviteUrl}
-        onEmailChange={setEmail}
-        onExpiryChange={setExpiresInDays}
-        onRoleChange={setRole}
-        onSubmit={handleCreate}
-        role={role}
-        selectableRoles={selectableRoles}
-      />
-
-      {invitations.length === 0 ? (
-        <div
-          className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5"
-          data-testid="workspace-invites-empty"
-        >
-          <Link2Icon className="size-4 shrink-0 text-muted-foreground/70" />
-          <span>{t("settings.workspaceInvitesEmpty")}</span>
-        </div>
-      ) : (
-        invitations.map((inv) => (
+      <SettingsPanelStateShell
+        emptyContent={
+          <>
+            <InvitationCreateRow
+              email={email}
+              expiresInDays={expiresInDays}
+              highlighted={highlighted}
+              isPending={createMutation.isPending}
+              latestInviteUrl={latestInviteUrl}
+              onEmailChange={setEmail}
+              onExpiryChange={setExpiresInDays}
+              onRoleChange={setRole}
+              onSubmit={handleCreate}
+              role={role}
+              selectableRoles={selectableRoles}
+            />
+            <div
+              className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5"
+              data-testid="workspace-invites-empty"
+            >
+              <Link2Icon className="size-4 shrink-0 text-muted-foreground/70" />
+              <span>{t("settings.workspaceInvitesEmpty")}</span>
+            </div>
+          </>
+        }
+        error={invitationsQuery.error}
+        errorDescription={t("settings.workspaceLoadFailedDesc")}
+        errorTestId="workspace-invitations-error"
+        errorTitle={t("settings.workspaceLoadFailedTitle")}
+        isEmpty={invitations.length === 0}
+        isError={invitationsQuery.isError}
+        isPending={invitationsQuery.isPending}
+        onRetry={() => {
+          void invitationsQuery.refetch();
+        }}
+        skeleton={<SettingsGroupSkeleton rows={2} variant="account" />}
+      >
+        <InvitationCreateRow
+          email={email}
+          expiresInDays={expiresInDays}
+          highlighted={highlighted}
+          isPending={createMutation.isPending}
+          latestInviteUrl={latestInviteUrl}
+          onEmailChange={setEmail}
+          onExpiryChange={setExpiresInDays}
+          onRoleChange={setRole}
+          onSubmit={handleCreate}
+          role={role}
+          selectableRoles={selectableRoles}
+        />
+        {invitations.map((inv) => (
           <InvitationListItem
             invitation={inv}
             key={inv.id}
             onRevoke={(invitationId) => revokeMutation.mutateAsync({ workspaceId, invitationId })}
             revokePending={revokeMutation.isPending}
           />
-        ))
-      )}
+        ))}
+      </SettingsPanelStateShell>
     </SettingsGroup>
   );
 }

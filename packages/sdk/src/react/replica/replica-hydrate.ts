@@ -497,7 +497,12 @@ async function reconcileActiveNonDocDomains(params: {
     setDataOpts,
   });
 
-  if (targets.tokens.has("tasks") || targets.tokens.has("task") || targets.tokens.has("task-subtasks")) {
+  if (
+    targets.tokens.has("tasks") ||
+    targets.tokens.has("task") ||
+    targets.tokens.has("task-subtasks") ||
+    targets.tokens.has("calendar-events")
+  ) {
     const cascadeRemoveTasks =
       dirty.reset ||
       dirty.deletedSpaceIds.size > 0 ||

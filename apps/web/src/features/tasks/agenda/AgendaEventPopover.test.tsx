@@ -147,6 +147,8 @@ describe("AgendaEventPopover anchored quick edit", () => {
     const input = popover!.querySelector<HTMLInputElement>('[data-testid="agenda-popover-title"]');
     expect(input?.value).toBe("Deep work");
     expect(popover!.textContent).toContain("09:00 – 09:45");
+    expect(popover!.querySelectorAll('[data-slot="segmented-control"]')).toHaveLength(2);
+    expect(popover!.querySelector('[data-agenda-priority-option="p1"] svg, [data-agenda-priority-option="p1"] span.rounded-full')).not.toBeNull();
 
     click(findButton(popover!, "1h"));
     expect(dashboard.updates[0]?.patch).toEqual({ durationMin: 60 });
@@ -195,6 +197,59 @@ describe("AgendaEventPopover anchored quick edit", () => {
       await Promise.resolve();
     });
     expect(dashboard.focus[1]).toEqual({ mode: "deep_work", plannedMinutes: 50 });
+  });
+
+  it("ignores Enter during CJK IME composition (isComposing or keyCode 229) without committing or blurring", async () => {
+    const { dashboard } = await mount();
+    const popover = harness.document.body.querySelector<HTMLElement>(
+      '[data-testid="agenda-event-popover"]',
+    )!;
+    const input = popover.querySelector<HTMLInputElement>('[data-testid="agenda-popover-title"]')!;
+    input.focus();
+    const descriptor = Object.getOwnPropertyDescriptor(
+      harness.window.HTMLInputElement.prototype,
+      "value",
+    );
+    act(() => {
+      descriptor?.set?.call(input, "中文标题");
+      input.dispatchEvent(new harness.window.Event("input", { bubbles: true }));
+    });
+
+    const composingEnter = new harness.window.KeyboardEvent("keydown", {
+      key: "Enter",
+      isComposing: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    const keyCode229Enter = new harness.window.KeyboardEvent("keydown", {
+      key: "Enter",
+      isComposing: false,
+      keyCode: 229,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      input.dispatchEvent(composingEnter);
+      input.dispatchEvent(keyCode229Enter);
+    });
+    expect(composingEnter.defaultPrevented).toBe(false);
+    expect(keyCode229Enter.defaultPrevented).toBe(false);
+    expect(dashboard.titles).toHaveLength(0);
+    expect(harness.document.activeElement).toBe(input);
+
+    act(() => {
+      input.dispatchEvent(
+        new harness.window.KeyboardEvent("keydown", {
+          key: "Enter",
+          isComposing: false,
+          keyCode: 13,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(dashboard.titles[0]?.patch.title).toBe("中文标题");
+    expect(harness.document.activeElement).not.toBe(input);
   });
 
   it("unschedules, duplicates, and escalates to the full detail drawer", async () => {

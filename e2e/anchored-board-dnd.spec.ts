@@ -66,7 +66,10 @@ test("tasks board within-column reorder persists through orderKey", async ({
 
   const reorder = page.waitForResponse(
     (response) =>
-      response.url().includes("/reorder") && response.request().method() === "POST",
+      response.status() === 200 &&
+      ((response.url().includes("/api/v1/sync/push") && response.request().method() === "POST") ||
+        (response.url().includes("/api/v1/tasks/") && response.request().method() === "PATCH") ||
+        (response.url().includes("/reorder") && response.request().method() === "POST")),
   );
   // `dragTo` starts from the card center by default and completes a native HTML5 drop.
   await source.dragTo(target, {

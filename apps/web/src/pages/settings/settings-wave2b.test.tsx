@@ -18,6 +18,7 @@ import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-h
 import { createTestInkadeClient, makeTestDoc, makeTestSpace, WEB_TEST_ISO } from "../../test-utils/factories.ts";
 import { renderWithApp } from "../../test-utils/render-with-app.tsx";
 import { AuditLogsSettings, isReadOnlyAuditPollingEntry } from "./AuditLogsSettings.tsx";
+import { CaptureSettings } from "./CaptureSettings.tsx";
 import { IntegrationsSettings } from "./IntegrationsSettings.tsx";
 import { OfflineSyncSections } from "./OfflineSyncSettings.tsx";
 import { SecurityAndAuditSettings } from "./SecurityAndAuditSettings.tsx";
@@ -75,7 +76,7 @@ const MOCK_TOKENS: readonly ApiTokenRecord[] = [
 ];
 
 const MOCK_ROUTE_PAYLOADS: ReadonlyArray<readonly [string, unknown]> = [
-  ["/whoami", { principalKind: "human", tokenId: null, name: "owner", scope: { spaceIds: "*", tagAllowlist: "*", allowedEntityTypes: "*", permission: "admin", denyHardDelete: false } }],
+  ["/whoami", { principalKind: "user", userId: "usr_owner", tokenId: null, name: "owner", workspaceId: "ws_default", workspaceRole: "owner", scope: { spaceIds: "*", includeDescendants: true, tagAllowlist: null, allowedEntityTypes: null, allowedTrustTiers: null, permission: "admin", denyHardDelete: false, allowGovernanceMutation: true } }],
   ["/spaces", { spaces: [makeTestSpace({ id: asSpaceId("spc_research"), name: "Research", slug: "research" })] }],
   ["/documents", { documents: [makeTestDoc()], total: 1, hasMore: false }],
   ["/connect/status", { ok: true, mcpEndpoint: "http://127.0.0.1:3456/mcp", totalTools: 28, activeTokensCount: 1, contextPacksCount: 0, recentMcpCalls: [] }],
@@ -184,7 +185,7 @@ afterEach(() => {
 });
 
 describe("Wave 2B settings pages grammar convergence", () => {
-  test("IntegrationsSettings dismantles nested tabs and uses 2x2 role cards", async () => {
+  test("IntegrationsSettings focuses on External Agents and delegates Clipper/RSS/Webhook/Audio/Briefings to CaptureSettings", async () => {
     const dom = setupDom("zh-CN");
     const app = await renderWithRouter(<IntegrationsSettings />, dom);
     await waitForDom(() => Boolean(dom.container.querySelector('[data-testid="connect-preset-grid"]')));
@@ -192,8 +193,11 @@ describe("Wave 2B settings pages grammar convergence", () => {
     const grid = dom.container.querySelector('[data-testid="connect-preset-grid"]');
     expect(grid?.className).toContain("sm:grid-cols-2");
     expect(grid?.className).not.toContain("sm:grid-cols-4");
-    for (const id of ["integrations-mcp", "integrations-clipper", "integrations-rss", "integrations-webhook", "integrations-audio"]) {
+    for (const id of ["integrations-mcp", "integrations-connected-agents", "integrations-bridge-diagnostics"]) {
       expect(dom.container.querySelector(`[data-setting-id="${id}"]`)).not.toBeNull();
+    }
+    for (const id of ["integrations-clipper", "integrations-rss", "integrations-webhook", "integrations-audio"]) {
+      expect(dom.container.querySelector(`[data-setting-id="${id}"]`)).toBeNull();
     }
     const diagTrigger = dom.container.querySelector('[data-setting-id="integrations-bridge-diagnostics"] button[aria-expanded]');
     expect(diagTrigger?.getAttribute("aria-expanded")).toBe("false");
@@ -201,6 +205,14 @@ describe("Wave 2B settings pages grammar convergence", () => {
     await waitForDom(() => diagTrigger?.getAttribute("aria-expanded") === "true");
     await waitForDom(() => dom.container.textContent?.includes("MCP 端点") ?? false);
     await app.unmount();
+    dom.reset();
+
+    const captureApp = await renderWithRouter(<CaptureSettings />, dom);
+    await waitForDom(() => Boolean(dom.container.querySelector('[data-setting-id="integrations-clipper"]')));
+    for (const id of ["integrations-clipper", "integrations-briefings", "integrations-rss", "integrations-webhook", "integrations-audio"]) {
+      expect(dom.container.querySelector(`[data-setting-id="${id}"]`)).not.toBeNull();
+    }
+    await captureApp.unmount();
   });
 
   test("TokensAndScopeSettings renders uniform SettingsGroup headers and collapsed MatchTester disclosure", async () => {
@@ -268,8 +280,10 @@ describe("Wave 2B settings pages grammar convergence", () => {
   test("StorageAndDataSettings folds attachments & migration and opens import inside Dialog", async () => {
     const dom = setupDom("zh-CN");
     const app = await renderWithRouter(<StorageAndDataSettings />, dom);
-    await waitForDom(() => Boolean(dom.container.querySelector('[data-setting-id="export-zip"]')));
-    expect(dom.container.querySelector('[data-setting-id="cleanup-orphans"]')).not.toBeNull();
+    await waitForDom(() =>
+      Boolean(dom.container.querySelector('[data-setting-id="export-zip"]')) &&
+      Boolean(dom.container.querySelector('[data-setting-id="cleanup-orphans"]')),
+    );
     expect(dom.container.querySelector('[data-setting-id="storage-attachments"] button[aria-expanded]')?.getAttribute("aria-expanded")).toBe("false");
     expect(dom.container.querySelector('[data-setting-id="storage-migration"] button[aria-expanded]')?.getAttribute("aria-expanded")).toBe("false");
     const openImportBtn = Array.from(dom.container.querySelectorAll("button")).find((btn) => btn.textContent?.includes("导入外部数据"));

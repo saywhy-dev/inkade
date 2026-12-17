@@ -19,6 +19,24 @@ export interface RuleFormSubmitPayload {
   readonly priority: number;
 }
 
+export function getMatchTypeLabels(
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): Readonly<Record<ProjectScopeRuleMatchType, string>> {
+  return {
+    repo_name: t("settings.matchTypeRepoName"),
+    git_remote: t("settings.matchTypeGitRemote"),
+    path_glob: t("settings.matchTypePathGlob"),
+  };
+}
+
+export function formatMatchTypeLabel(
+  matchType: string,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  const labels: Readonly<Record<string, string>> = getMatchTypeLabels(t);
+  return labels[matchType] ?? matchType;
+}
+
 export function createScopeRuleSchema(t: ReturnType<typeof useInkadeTranslation>["t"]) {
   return z.object({
     matchType: z.enum(PROJECT_SCOPE_RULE_MATCH_TYPES),

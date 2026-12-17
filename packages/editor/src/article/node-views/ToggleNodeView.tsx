@@ -6,7 +6,7 @@ import { NodeViewContent, NodeViewWrapper, type ReactNodeViewProps } from "@tipt
 import { ChevronRightIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useLayoutEffect, useRef, useState } from "react";
-import { Button, cn, GridDisclosure } from "@inkade/ui";
+import { Button, cn, GridDisclosure, isImeReactKeyEvent } from "@inkade/ui";
 import { useEditorSurface } from "../../core/editor-surface-context.tsx";
 
 export function ToggleNodeView({
@@ -115,7 +115,7 @@ export function ToggleNodeView({
           className="min-w-0 flex-1 bg-transparent text-sm font-semibold text-foreground outline-none placeholder:text-muted-foreground/70"
           onChange={(e) => updateAttributes({ summary: e.target.value })}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
+            if (isImeReactKeyEvent(e)) return;
             if (e.key === "Enter" || e.key === "ArrowDown" || e.key === "Escape") {
               e.preventDefault();
               focusBody();

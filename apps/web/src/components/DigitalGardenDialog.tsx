@@ -29,6 +29,7 @@ import { GlobeIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
+import { isImeReactKeyEvent } from "../lib/shortcuts.ts";
 import {
   createInitialGardenFormState,
   DigitalGardenFormFields,
@@ -169,7 +170,12 @@ export function DigitalGardenDialog({
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogPopup className="max-w-lg">
-        <form onSubmit={handleSubmit}>
+        <form
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && isImeReactKeyEvent(e)) e.preventDefault();
+          }}
+          onSubmit={handleSubmit}
+        >
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2"><GlobeIcon className="size-4 text-primary" /><span>{t("garden.modalTitle")}</span></DialogTitle>
             <DialogDescription>{t("garden.modalSubtitle")}</DialogDescription>

@@ -31,6 +31,10 @@ export {
   type HydrateQueryClientFromReplicaOptions,
 } from "./replica/replica-hydrate.ts";
 export {
+  syncTaskCachesFromReplica,
+  type CacheSyncSetOptions,
+} from "./replica/replica-cache-sync.ts";
+export {
   buildReplicaEntityRecord,
   readReplicaDailyOutline,
   readReplicaDocument,

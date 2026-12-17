@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, cn, InlineCallout } from "@inkade/ui";
+import { Button, cn, InlineCallout, resolveUserFacingError } from "@inkade/ui";
 import {
   AlertCircleIcon,
   AlertTriangleIcon,
@@ -288,6 +288,26 @@ export function DomainMigrationBanner({
   );
 }
 
+function resolveFriendlyBlockReason(
+  blockedReason: string,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string | null {
+  switch (blockedReason) {
+    case "legacy_outbox_mutations":
+      return t("sync.protocolReasonLegacyOutbox");
+    case "legacy_pending_blobs":
+      return t("sync.protocolReasonLegacyBlobs");
+    case "legacy_uncommitted_drafts":
+      return t("sync.protocolReasonLegacyDrafts");
+    case "protocol_version_mismatch":
+      return t("sync.protocolMismatchWorkspaceSchemaDesc");
+    default: {
+      const resolved = resolveUserFacingError(blockedReason);
+      return resolved.code === "UNKNOWN" ? null : resolved.description;
+    }
+  }
+}
+
 /**
  * Permanent fail-closed D5 banner shown when persisted local data cannot sync under Sync V3.
  * Never auto-drops local edits; offers escape ZIP export, recheck, and explicit reset.
@@ -303,6 +323,7 @@ export function ProtocolMismatchBanner({
 }: ProtocolMismatchBannerProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   if (!blocked) return null;
+  const friendlyReason = blockedReason ? resolveFriendlyBlockReason(blockedReason, t) : null;
 
   return (
     <InlineCallout
@@ -352,11 +373,12 @@ export function ProtocolMismatchBanner({
     >
       <span className="flex flex-col gap-0.5">
         <span>{t("sync.protocolMismatchDesc")}</span>
-        {blockedReason === "protocol_version_mismatch" ? (
-          <span>{t("sync.protocolMismatchWorkspaceSchemaDesc")}</span>
-        ) : null}
+        {friendlyReason ? <span>{friendlyReason}</span> : null}
         {blockedReason ? (
-          <span className="font-mono text-[11px]">{blockedReason}</span>
+          <details className="mt-1 text-[11px] opacity-85">
+            <summary className="cursor-pointer select-none">{t("common.errorTechnicalDetails")}</summary>
+            <span className="mt-0.5 block font-mono">{blockedReason}</span>
+          </details>
         ) : null}
       </span>
     </InlineCallout>

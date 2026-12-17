@@ -4,6 +4,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Input, SettingRow } from "@inkade/ui";
 import { SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { formatMatchTypeLabel } from "./rule-form-schema.ts";
 import { SpaceBadgesPair } from "./SpaceBadgesPair.tsx";
 
 export interface MatchTesterProps {
@@ -60,7 +61,7 @@ export function MatchTester({
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium text-foreground">{t("settings.topMatchLabel")}</span>
               <Badge size="sm" variant="outline">
-                {topMatch.matchType}
+                {formatMatchTypeLabel(topMatch.matchType, t)}
               </Badge>
               <code className="font-mono font-semibold text-foreground">{topMatch.pattern}</code>
               <Badge size="sm" variant="secondary">

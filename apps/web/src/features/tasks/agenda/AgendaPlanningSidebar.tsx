@@ -5,12 +5,11 @@ import type {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, cn, PaneHeader } from "@inkade/ui";
-import { ChevronDownIcon, InboxIcon, PanelLeftIcon } from "@inkade/ui/icons";
+import { InboxIcon, PanelLeftIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useState } from "react";
 import type { TaskSchedulePatch } from "../schedule-presets.ts";
 import { AgendaBacklogSection } from "./AgendaBacklogSection.tsx";
-import { AgendaCalendarLayers } from "./AgendaCalendarLayers.tsx";
 import { AgendaMiniMonth } from "./AgendaMiniMonth.tsx";
 
 export interface AgendaPlanningSidebarProps {
@@ -25,7 +24,8 @@ export interface AgendaPlanningSidebarProps {
   readonly plannedMin: number;
   readonly workHoursStart: string;
   readonly workHoursEnd: string;
-  readonly colorMode: AgendaColorMode;
+  /** @deprecated Moved to AgendaCalendarToolbar; kept optional for legacy test callers. */
+  readonly colorMode?: AgendaColorMode | undefined;
   readonly locale: "zh-CN" | "en-US";
   readonly weekStartsOn: 0 | 1;
   /** Backlog container; FullCalendar's `Draggable` mounts here and drops back to unschedule. */
@@ -44,7 +44,8 @@ export interface AgendaPlanningSidebarProps {
         readonly contextDefaults?: { readonly scheduledDate: null; readonly scheduledSlot: null };
       }) => void)
     | undefined;
-  readonly onColorModeChange: (mode: AgendaColorMode) => void;
+  /** @deprecated Moved to AgendaCalendarToolbar; kept optional for legacy test callers. */
+  readonly onColorModeChange?: ((mode: AgendaColorMode) => void) | undefined;
 }
 
 const COLLAPSED_RAIL_STYLE = { paddingLeft: 2, paddingRight: 2 } as const;
@@ -77,7 +78,6 @@ export function AgendaPlanningSidebar({
   plannedMin,
   workHoursStart,
   workHoursEnd,
-  colorMode,
   locale,
   weekStartsOn,
   unscheduleDropZoneRef,
@@ -89,11 +89,9 @@ export function AgendaPlanningSidebar({
   onUpdateSchedule,
   onOpenDetail,
   onQuickAdd,
-  onColorModeChange,
 }: AgendaPlanningSidebarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [monthAnchor, setMonthAnchor] = useAgendaMonthAnchor(activeDate);
-  const [layersOpen, setLayersOpen] = useState(false);
 
   if (collapsed) {
     return (
@@ -207,28 +205,6 @@ export function AgendaPlanningSidebar({
             workHoursEnd={workHoursEnd}
             workHoursStart={workHoursStart}
           />
-        </div>
-        <div className="shrink-0 border-t border-[var(--inkade-divider)]">
-          <Button
-            aria-expanded={layersOpen}
-            className="flex h-7 w-full items-center justify-between rounded-none px-2 text-[11px] font-medium text-muted-foreground"
-            onClick={() => setLayersOpen((previous) => !previous)}
-            size="xs"
-            type="button"
-            variant="ghost"
-          >
-            <span>{t("tasks.agendaLayersTitle")}</span>
-            <ChevronDownIcon className={cn("size-3 transition-transform", layersOpen && "rotate-180")} />
-          </Button>
-          {layersOpen ? (
-            <div className="max-h-72 overflow-y-auto border-t border-[var(--inkade-divider)]">
-              <AgendaCalendarLayers
-                colorMode={colorMode}
-                onColorModeChange={onColorModeChange}
-                readonly={readonly}
-              />
-            </div>
-          ) : null}
         </div>
       </div>
     </aside>

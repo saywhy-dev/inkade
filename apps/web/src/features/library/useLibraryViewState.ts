@@ -241,7 +241,15 @@ export function useLibraryViewState({
       const nextDir = typeof updater === "function" ? updater(sortDir) : updater;
       commit({ sortDir: nextDir }, { dir: nextDir });
       setLayout((prev) =>
-        prev.tableSortRules ? { ...prev, tableSortRules: [{ field: sortBy, dir: nextDir }] } : prev,
+        prev.tableSortRules
+          ? {
+              ...prev,
+              tableSortRules: [
+                { field: prev.tableSortRules[0]?.field ?? sortBy, dir: nextDir },
+                ...prev.tableSortRules.slice(1),
+              ],
+            }
+          : prev,
       );
     },
     [commit, setLayout, sortBy, sortDir],

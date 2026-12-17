@@ -1,6 +1,6 @@
 "use client";
 
-import { cn, Textarea } from "@inkade/ui";
+import { cn, isImeReactKeyEvent, Textarea } from "@inkade/ui";
 import type React from "react";
 import Markdown from "react-markdown";
 import {
@@ -76,6 +76,7 @@ function FallbackMarginaliaComposer({
       )}
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(e) => {
+        if (isImeReactKeyEvent(e)) return;
         if (e.key === "Escape" && onCancel) {
           e.preventDefault();
           onCancel();

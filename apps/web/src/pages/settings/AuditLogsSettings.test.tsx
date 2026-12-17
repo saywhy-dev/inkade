@@ -95,6 +95,17 @@ describe("AuditLogsSettings V2 batchId filtering & batch rollback", () => {
           }),
         );
       }
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(
+          jsonRes({
+            principalKind: "user",
+            userId: "usr_owner",
+            workspaceId: "ws_default",
+            workspaceRole: "owner",
+            scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false, allowGovernanceMutation: true },
+          }),
+        );
+      }
       if (url.includes("/api/v1/audit-batches")) return Promise.resolve(jsonRes({ batches }));
       if (url.includes("/api/v1/audit-logs")) return Promise.resolve(jsonRes({ auditLogs: logs }));
       if (url.includes("/api/v1/tokens")) return Promise.resolve(jsonRes({ tokens: [] }));

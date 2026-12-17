@@ -247,6 +247,12 @@ describe("DocumentTasksPopover (V2 TaskRecord + EntityLinkRecord)", () => {
       '[data-testid="doc-tasks-quick-add-input"]',
     );
     if (!inputEl) throw new Error("Expected quick-add input");
+    expect(inputEl.getAttribute("placeholder")).toBe("Add linked task (#tag / !p1)…");
+    expect(inputEl.getAttribute("placeholder")).not.toContain("Add todo to Today");
+    const composerForm = inputEl.closest("form");
+    expect(composerForm?.className).toContain("rounded-md");
+    const fieldGroup = inputEl.closest('[data-control-family="field"][data-control="true"]');
+    expect(fieldGroup?.getAttribute("data-size")).toBe("xs");
     act(() => {
       const valueDescriptor = Object.getOwnPropertyDescriptor(
         harness!.window.HTMLInputElement.prototype,

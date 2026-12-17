@@ -1,7 +1,7 @@
 "use client";
 
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, cn, Menu, MenuTrigger } from "@inkade/ui";
+import { Button, cn, isImeReactKeyEvent, Menu, MenuTrigger } from "@inkade/ui";
 import DragHandle from "@tiptap/extension-drag-handle-react";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { GripVerticalIcon, PlusIcon } from "@inkade/ui/icons";
@@ -173,6 +173,7 @@ export function EditorDragHandle({
               handleMenuOpenChange(true);
             }}
             onKeyDown={(e) => {
+              if (isImeReactKeyEvent(e)) return;
               if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
                 handleMenuOpenChange(true);

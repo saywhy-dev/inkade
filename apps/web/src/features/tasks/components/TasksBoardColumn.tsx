@@ -365,7 +365,7 @@ export function TasksBoardColumn(props: {
             hideRepeatedDate={scheduleColumnRepeatsDate} hideRepeatedStatus={columnRepeatsStatusTarget}
             bindings={bindingsByTaskId?.get(task.id)} onCardDrop={droppable ? handleCardDrop : undefined}
             onCardEdgeChange={droppable ? handleCardEdgeChange : undefined}
-            onConvertToDoc={props.onConvertToDoc} onDeleteTask={props.onDeleteTask} onDispatchAde={props.onDispatchAde}
+            onClickTag={props.onClickTag} onConvertToDoc={props.onConvertToDoc} onDeleteTask={props.onDeleteTask} onDispatchAde={props.onDispatchAde}
             onJumpToContext={props.onJumpToContext} onMarkBindingRead={props.onMarkBindingRead} onOpenBinding={props.onOpenBinding}
             onOpenDetail={props.onOpenDetail} onPriorityPickerOpenChange={props.onPriorityPickerOpenChange}
             onSchedulePopoverOpenChange={props.onSchedulePopoverOpenChange} onSelectTask={props.onSelectTask}

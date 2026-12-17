@@ -7,6 +7,7 @@ import {
   useCreateWorkflowStateMutation,
   useDeleteWorkflowStateMutation,
   useInkadeWorkflowStates,
+  useSessionCapabilities,
   useUpdateWorkflowStateMutation,
 } from "@inkade/sdk/react";
 import {
@@ -26,6 +27,7 @@ import type React from "react";
 import { useMemo, useState } from "react";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { useSettingsSearchRegistry } from "./settings-search-context.tsx";
+import { SettingsPanelStateShell, SettingsReadOnlyNotice } from "./SettingsPanelStateShell.tsx";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 import {
   WORKFLOW_CATEGORY_LABEL_KEYS,
@@ -36,10 +38,12 @@ import {
 
 function WorkflowStateRow({
   state,
+  canManage,
   onEdit,
   onDelete,
 }: {
   readonly state: WorkflowStateRecord;
+  readonly canManage: boolean;
   readonly onEdit: (state: WorkflowStateRecord) => void;
   readonly onDelete: (state: WorkflowStateRecord) => void;
 }): React.ReactElement {
@@ -71,37 +75,39 @@ function WorkflowStateRow({
         ) : null}
       </div>
 
-      <Menu>
-        <MenuTrigger
-          render={
-            <Button
-              aria-label={t("common.moreActions")}
-              className="shrink-0"
-              data-testid={`workflow-state-menu-${state.id}`}
-              size="icon-xs"
-              title={t("common.moreActions")}
-              variant="ghost"
-            />
-          }
-        >
-          <MoreHorizontalIcon />
-        </MenuTrigger>
-        <MenuPopup align="end">
-          <MenuItem onClick={() => onEdit(state)}>
-            <PencilIcon />
-            <span>{t("common.edit")}</span>
-          </MenuItem>
-          <MenuSeparator />
-          <MenuItem
-            data-testid={`workflow-state-delete-${state.id}`}
-            onClick={() => onDelete(state)}
-            variant="destructive"
+      {canManage ? (
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button
+                aria-label={t("common.moreActions")}
+                className="shrink-0"
+                data-testid={`workflow-state-menu-${state.id}`}
+                size="icon-xs"
+                title={t("common.moreActions")}
+                variant="ghost"
+              />
+            }
           >
-            <TrashIcon />
-            <span>{t("common.delete")}</span>
-          </MenuItem>
-        </MenuPopup>
-      </Menu>
+            <MoreHorizontalIcon />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuItem onClick={() => onEdit(state)}>
+              <PencilIcon />
+              <span>{t("common.edit")}</span>
+            </MenuItem>
+            <MenuSeparator />
+            <MenuItem
+              data-testid={`workflow-state-delete-${state.id}`}
+              onClick={() => onDelete(state)}
+              variant="destructive"
+            >
+              <TrashIcon />
+              <span>{t("common.delete")}</span>
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+      ) : null}
     </div>
   );
 }
@@ -172,6 +178,8 @@ function useWorkflowStateMutations({
 
 export function WorkflowStatesPanel(): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const capabilities = useSessionCapabilities();
+  const canManageStates = !capabilities.isOperatorReadOnly;
   const registry = useSettingsSearchRegistry();
   const statesQuery = useInkadeWorkflowStates();
   const states = useMemo(
@@ -197,31 +205,43 @@ export function WorkflowStatesPanel(): React.ReactElement {
     <div data-setting-id="workflow-states" ref={(el) => registry?.registerSettingAnchor("workflow-states", el)}>
       <SettingsGroup
         action={
-          <Button
-            data-testid="workflow-state-add-btn"
-            onClick={() => {
-              setEditingState(null);
-              setFormOpen(true);
-            }}
-            size="sm"
-            variant="outline"
-          >
-            <PlusIcon />
-            <span>{t("settings.workflowStateAddBtn")}</span>
-          </Button>
+          canManageStates ? (
+            <Button
+              data-testid="workflow-state-add-btn"
+              onClick={() => {
+                setEditingState(null);
+                setFormOpen(true);
+              }}
+              size="sm"
+              variant="outline"
+            >
+              <PlusIcon />
+              <span>{t("settings.workflowStateAddBtn")}</span>
+            </Button>
+          ) : undefined
         }
         description={t("settings.workflowStatesDesc")}
         title={t("settings.workflowStatesTitle")}
       >
-        {statesQuery.isPending ? (
-          <SettingsGroupSkeleton rows={3} variant="space" />
-        ) : states.length === 0 ? (
-          <div className="px-4 py-4 text-xs text-muted-foreground sm:px-5">
-            {t("settings.workflowStateEmpty")}
-          </div>
-        ) : (
-          states.map((state) => (
+        {!canManageStates && !statesQuery.isPending && !statesQuery.isError ? (
+          <SettingsReadOnlyNotice testId="workflow-states-panel-readonly-hint" />
+        ) : null}
+        <SettingsPanelStateShell
+          emptyLabel={t("settings.workflowStateEmpty")}
+          emptyTestId="workflow-states-panel-empty"
+          error={statesQuery.error}
+          errorTestId="workflow-states-panel-error"
+          isEmpty={states.length === 0}
+          isError={statesQuery.isError}
+          isPending={statesQuery.isPending}
+          onRetry={() => {
+            void statesQuery.refetch();
+          }}
+          skeleton={<SettingsGroupSkeleton rows={3} variant="space" />}
+        >
+          {states.map((state) => (
             <WorkflowStateRow
+              canManage={canManageStates}
               key={state.id}
               onDelete={setDeleteTarget}
               onEdit={(item) => {
@@ -230,8 +250,8 @@ export function WorkflowStatesPanel(): React.ReactElement {
               }}
               state={state}
             />
-          ))
-        )}
+          ))}
+        </SettingsPanelStateShell>
       </SettingsGroup>
 
       <WorkflowStateFormDialog

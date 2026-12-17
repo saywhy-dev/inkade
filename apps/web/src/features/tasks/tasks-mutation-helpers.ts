@@ -52,6 +52,7 @@ function resolveQuickAddPresetDefaults(
 export function buildQuickAddCreateInput(options: {
   readonly rawText: string;
   readonly contextDefaults?: Partial<TaskCreateContextDefaults> | undefined;
+  readonly scheduledEndDate?: string | null | undefined;
   readonly dismissedTokenIds?: readonly string[] | undefined;
   readonly descriptionMarkdown?: string | undefined;
   readonly spaceId?: SpaceId | undefined;
@@ -66,6 +67,7 @@ export function buildQuickAddCreateInput(options: {
   const {
     rawText,
     contextDefaults,
+    scheduledEndDate,
     dismissedTokenIds,
     descriptionMarkdown,
     spaceId,
@@ -105,6 +107,7 @@ export function buildQuickAddCreateInput(options: {
     // it back into the exact instant instead of assuming UTC and shifting every block.
     timezone: resolveUserTimeZone(),
     scheduledDate: fields.scheduledDate,
+    ...(scheduledEndDate ? { scheduledEndDate } : {}),
     scheduledSlot: fields.scheduledSlot,
     scheduledStartMin: fields.scheduledStartMin,
     durationMin: fields.durationMin,

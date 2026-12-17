@@ -178,8 +178,11 @@ export function AgendaMiniMonth({
               // Out-of-month days stay at full muted-foreground: any opacity drops 11px text
               // below WCAG AA (verified by the a11y-contrast gate).
               day.inMonth ? "text-foreground" : "bg-muted/25 text-muted-foreground",
-              day.inActiveRange && day.inMonth ? "bg-primary/10" : "",
-              day.isSelected ? "bg-primary/20 font-semibold text-primary" : "hover:bg-muted/60",
+              day.inActiveRange && day.inMonth
+                ? "bg-primary/10 hover:bg-primary/18"
+                : "hover:bg-muted/60",
+              day.isSelected && "bg-primary/20 font-semibold text-primary hover:bg-primary/25",
+              day.isToday && "ring-1 ring-primary/60 font-semibold",
             )}
             data-agenda-mini-day={day.date}
             data-agenda-mini-in-range={day.inActiveRange ? "true" : "false"}

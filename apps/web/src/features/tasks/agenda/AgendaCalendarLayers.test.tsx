@@ -9,7 +9,11 @@ import {
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { toastManager } from "@inkade/ui";
 import { act } from "react";
-import { installWebDomHarness, type WebDomHarness } from "../../../test-utils/dom-harness.ts";
+import {
+  installWebDomHarness,
+  waitForCondition,
+  type WebDomHarness,
+} from "../../../test-utils/dom-harness.ts";
 import { createTestInkadeClient } from "../../../test-utils/factories.ts";
 import {
   createTestQueryClient,
@@ -133,10 +137,18 @@ describe("AgendaCalendarLayers", () => {
       "Last refreshed",
     );
 
+    expect(layers.querySelector("[data-agenda-swatch]")).toBeNull();
+    const swatchTrigger = layers.querySelector<HTMLButtonElement>(
+      '[data-agenda-swatch-trigger="cal_layers"]',
+    );
+    expect(swatchTrigger).not.toBeNull();
+    click(swatchTrigger);
+    const blueSwatch = await waitForCondition(
+      () => harness.document.body.querySelector<HTMLButtonElement>('[data-agenda-swatch="#3b82f6"]'),
+      { label: "subscription color swatch popover" },
+    );
     await act(async () => {
-      layers.querySelector('[data-agenda-swatch="#3b82f6"]')?.dispatchEvent(
-        new MouseEvent("click", { bubbles: true, cancelable: true }),
-      );
+      blueSwatch.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
       await Promise.resolve();
     });
     expect(dashboard.updates[0]).toEqual({ id: "cal_layers", input: { color: "#3b82f6" } });
@@ -320,7 +332,7 @@ describe("AgendaCalendarLayers", () => {
       expect(toasts).toContainEqual({
         type: "error",
         title: "Calendar operation failed",
-        description: "HTTP 404 Not Found",
+        description: "The requested item could not be found. It may have been moved or deleted.",
       });
     } finally {
       toastManager.add = origAdd;

@@ -198,7 +198,7 @@ export function LibraryListRowItem({
           <LibraryListRowTrailingMeta card={card} displayOptions={displayOptions} />
           <Button
             aria-label={t("document.openInSidePeek")}
-            className="absolute top-1/2 right-0 z-10 -translate-y-1/2 border border-border/60 bg-popover/95 opacity-0 shadow-xs backdrop-blur-xs transition-opacity pointer-events-none group-hover/row:pointer-events-auto group-hover/row:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+            className="shrink-0 opacity-0 transition-opacity pointer-events-none group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
             data-testid={`library-list-row-peek-${doc.id}`}
             onClick={(event) => {
               event.stopPropagation();

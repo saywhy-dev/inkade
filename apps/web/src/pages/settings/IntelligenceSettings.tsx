@@ -44,6 +44,11 @@ export function IntelligenceSettings(): React.ReactElement {
   return (
     <div className="flex flex-col gap-6">
       <SettingsSectionHeader
+        actions={
+          <Badge size="sm" variant="info">
+            {t("settings.builtinCapabilityBadge")}
+          </Badge>
+        }
         description={t("settings.sectionRagDesc")}
         title={t("settings.sectionRagLabel")}
       />

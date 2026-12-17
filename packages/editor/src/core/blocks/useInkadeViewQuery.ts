@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type React from "react";
 import type { InkadeTranslate } from "../editor-formatters.ts";
 import type { EditorWorkspaceDocSummary } from "../editor-surface-context.tsx";
+import { resolveEditorError } from "../UserFacingErrorNotice.tsx";
 import { toFallbackDocumentSummaries } from "./view-block-viewmodel.tsx";
 
 export interface UseInkadeViewQueryOptions {
@@ -46,6 +47,7 @@ export function useInkadeViewQuery({
   );
   const [loading, setLoading] = useState(false);
   const [queryError, setQueryError] = useState<string | null>(null);
+  const [queryErrorDetail, setQueryErrorDetail] = useState<string | null>(null);
 
   const onQueryRef = useRef(onQueryInkadeView);
   const tRef = useRef(t);
@@ -74,6 +76,7 @@ export function useInkadeViewQuery({
     if (embeddedSnapshot) {
       setServerResponse(embeddedSnapshot);
       setQueryError(null);
+      setQueryErrorDetail(null);
       return;
     }
     const queryFn = onQueryRef.current;
@@ -81,6 +84,7 @@ export function useInkadeViewQuery({
     let cancelled = false;
     setLoading(true);
     setQueryError(null);
+    setQueryErrorDetail(null);
     void queryFn(parsed.spec)
       .then((res) => {
         if (!cancelled) {
@@ -90,7 +94,9 @@ export function useInkadeViewQuery({
       })
       .catch((err) => {
         if (!cancelled) {
-          setQueryError(err instanceof Error ? err.message : tRef.current("inkadeView.error"));
+          const resolved = resolveEditorError(err, tRef.current("inkadeView.error"));
+          setQueryError(resolved.message);
+          setQueryErrorDetail(resolved.detail);
           setLoading(false);
         }
       });
@@ -152,6 +158,7 @@ export function useInkadeViewQuery({
     effectiveResponse,
     loading,
     queryError,
+    queryErrorDetail,
     spaceById,
     schemaByKey,
     columnKeys,

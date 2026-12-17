@@ -4,6 +4,7 @@ import {
   useInkadeDocuments,
   useInkadeShareLinks,
   useRevokeShareLinkMutation,
+  useSessionCapabilities,
 } from "@inkade/sdk/react";
 import {
   Badge,
@@ -29,11 +30,16 @@ import { openExternalUrlWithHostFallback } from "../../features/shell/embed-host
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { getApiBaseUrl } from "../../lib/api.ts";
 import { buildPublicShareUrl } from "../../lib/public-urls.ts";
+import { SettingsPanelStateShell, SettingsReadOnlyNotice } from "./SettingsPanelStateShell.tsx";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 import { PublicSitesSection } from "./share-links/PublicSitesSection.tsx";
 
 interface ShareLinksListGroupProps {
   readonly isPending: boolean;
+  readonly isError: boolean;
+  readonly error?: unknown;
+  readonly onRetry: () => void;
+  readonly canManage: boolean;
   readonly links: readonly ShareLink[];
   readonly docTitleById: ReadonlyMap<string, string>;
   readonly baseUrl: string;
@@ -55,6 +61,10 @@ function ShareLinkStatusBadge({
 
 function ShareLinksListGroup({
   isPending,
+  isError,
+  error,
+  onRetry,
+  canManage,
   links,
   docTitleById,
   baseUrl,
@@ -65,13 +75,21 @@ function ShareLinksListGroup({
 
   return (
     <SettingsGroup title={t("settings.shareLinksTitle")}>
-      {links.length === 0 ? (
-        <div className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5">
-          <Link2Icon className="size-4 shrink-0 text-muted-foreground/70" />
-          <span>{t("settings.noShareLinks")}</span>
-        </div>
-      ) : (
-        links.map((link) => {
+      {!canManage && !isError ? (
+        <SettingsReadOnlyNotice testId="share-links-panel-readonly-hint" />
+      ) : null}
+      <SettingsPanelStateShell
+        emptyIcon={<Link2Icon className="size-4 shrink-0 text-muted-foreground/70" />}
+        emptyLabel={t("settings.noShareLinks")}
+        emptyTestId="share-links-panel-empty"
+        error={error}
+        errorTestId="share-links-panel-error"
+        isEmpty={links.length === 0}
+        isError={isError}
+        isPending={false}
+        onRetry={onRetry}
+      >
+        {links.map((link) => {
           const revoked = link.revokedAt !== null;
           const expired = !revoked && isShareLinkExpired(link);
           const docTitle = docTitleById.get(link.documentId) ?? link.documentId;
@@ -115,7 +133,7 @@ function ShareLinksListGroup({
                 </span>
               }
             >
-              {!revoked ? (
+              {!revoked && (!expired || canManage) ? (
                 <div className="flex shrink-0 items-center gap-1.5">
                   {!expired ? (
                     <CopyButton
@@ -126,47 +144,51 @@ function ShareLinksListGroup({
                       variant="outline"
                     />
                   ) : null}
-                  <Menu>
-                    <MenuTrigger
-                      render={
-                        <Button
-                          aria-label={t("common.moreActions")}
-                          size="icon-xs"
-                          title={t("common.moreActions")}
-                          variant="ghost"
-                        />
-                      }
-                    >
-                      <MoreHorizontalIcon />
-                    </MenuTrigger>
-                    <MenuPopup align="end">
-                      {!expired ? (
-                        <>
-                          <MenuItem onClick={() => openExternalUrlWithHostFallback(shareUrl)}>
-                            <ExternalLinkIcon />
-                            <span>{t("inspector.openSharePage")}</span>
-                          </MenuItem>
-                          <MenuSeparator />
-                        </>
-                      ) : null}
-                      <MenuItem onClick={() => onRequestRevoke(link)} variant="destructive">
-                        <TrashIcon />
-                        <span>{t("settings.revoke")}</span>
-                      </MenuItem>
-                    </MenuPopup>
-                  </Menu>
+                  {canManage ? (
+                    <Menu>
+                      <MenuTrigger
+                        render={
+                          <Button
+                            aria-label={t("common.moreActions")}
+                            size="icon-xs"
+                            title={t("common.moreActions")}
+                            variant="ghost"
+                          />
+                        }
+                      >
+                        <MoreHorizontalIcon />
+                      </MenuTrigger>
+                      <MenuPopup align="end">
+                        {!expired ? (
+                          <>
+                            <MenuItem onClick={() => openExternalUrlWithHostFallback(shareUrl)}>
+                              <ExternalLinkIcon />
+                              <span>{t("inspector.openSharePage")}</span>
+                            </MenuItem>
+                            <MenuSeparator />
+                          </>
+                        ) : null}
+                        <MenuItem onClick={() => onRequestRevoke(link)} variant="destructive">
+                          <TrashIcon />
+                          <span>{t("settings.revoke")}</span>
+                        </MenuItem>
+                      </MenuPopup>
+                    </Menu>
+                  ) : null}
                 </div>
               ) : null}
             </SettingRow>
           );
-        })
-      )}
+        })}
+      </SettingsPanelStateShell>
     </SettingsGroup>
   );
 }
 
 export function ShareLinksSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const capabilities = useSessionCapabilities();
+  const canManageShares = !capabilities.isOperatorReadOnly;
   const [revokeTarget, setRevokeTarget] = useState<ShareLink | null>(null);
 
   const shareLinksQuery = useInkadeShareLinks();
@@ -197,10 +219,16 @@ export function ShareLinksSettings(): React.ReactElement {
 
       <ShareLinksListGroup
         baseUrl={baseUrl}
+        canManage={canManageShares}
         docTitleById={docTitleById}
+        error={shareLinksQuery.error}
+        isError={shareLinksQuery.isError}
         isPending={shareLinksQuery.isPending}
         links={links}
         onRequestRevoke={setRevokeTarget}
+        onRetry={() => {
+          void shareLinksQuery.refetch();
+        }}
       />
 
       <PublicSitesSection />

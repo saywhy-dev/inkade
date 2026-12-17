@@ -10,8 +10,9 @@ import { act } from "react";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { makeTestTask } from "../../test-utils/factories.ts";
 import { renderWithApp } from "../../test-utils/render-with-app.tsx";
+import { resolveAgendaAccent } from "./agenda/agenda-event-colors.ts";
 import type { TaskSchedulePatch } from "./schedule-presets.ts";
-import { useAgendaDragDrop } from "./useAgendaDragDrop.ts";
+import { resolveAgendaDragEventData, useAgendaDragDrop } from "./useAgendaDragDrop.ts";
 
 const TASK_ID = asTaskId("tsk_agenda_task");
 
@@ -225,5 +226,30 @@ describe("useAgendaDragDrop V2 rollback wiring", () => {
     });
     expect(event.remove).toHaveBeenCalledTimes(1);
     await unmount();
+  });
+
+  test("resolveAgendaDragEventData preserves inkade pill className and semantic color", () => {
+    const task = makeAgendaTask();
+    const draggedEl = document.createElement("div");
+    draggedEl.setAttribute("data-fc-task-id", task.id);
+    draggedEl.setAttribute("data-fc-title", task.title);
+    draggedEl.setAttribute("data-fc-duration-min", "45");
+
+    const data = resolveAgendaDragEventData(draggedEl, {
+      tasksById: new Map([[task.id, task]]),
+      colorMode: "space",
+    });
+
+    expect(data.className).toContain("inkade-fc-task-event");
+    expect(data.color).toBe(
+      resolveAgendaAccent({
+        mode: "space",
+        taskId: task.id,
+        spaceId: task.spaceId,
+        projectId: task.projectId,
+        priority: task.priority,
+      }),
+    );
+    expect(data.duration).toEqual({ minutes: 45 });
   });
 });

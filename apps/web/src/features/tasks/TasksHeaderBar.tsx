@@ -12,7 +12,7 @@ import { BookmarkIcon, CalendarMarkIcon, Columns3Icon, ListIcon, PlusIcon } from
 import type React from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
-import { ViewDisplayPopover } from "../shell/ViewDisplayPopover.tsx";
+import { ViewDisplayPopover, type ViewDisplayToggleItem } from "../shell/ViewDisplayPopover.tsx";
 import { TasksSavedViewsControl } from "./components/TasksSavedViewsControl.tsx";
 import type {
   ExtendedTasksBoardGroupMode,
@@ -45,10 +45,6 @@ export interface TasksHeaderBarProps {
   readonly showCompletedInAll: boolean;
   readonly showCardDetails?: boolean | undefined;
   readonly viewMode: TasksWorkspaceMode;
-}
-
-function isExtendedBoardGroupMode(value: string): value is ExtendedTasksBoardGroupMode {
-  return value === "schedule" || value === "priority" || value === "status" || value === "project";
 }
 
 function resolveKpiCountToneClass(active: boolean, grp: TaskKpiGroup): string {
@@ -97,11 +93,10 @@ function TasksHeaderKpiTabs({
 }
 
 function TasksHeaderActions({
-  boardGroupBy,
   canvasWidth,
   filterSlot,
+  groupFilter,
   isReadOnly,
-  onBoardGroupByChange,
   onCanvasWidthChange,
   onShowCompletedInAllChange,
   onShowCardDetailsChange,
@@ -116,8 +111,34 @@ function TasksHeaderActions({
   onApplySavedView,
   onDeleteSavedView,
   onCreateSavedView,
-}: Omit<TasksHeaderBarProps, "embeddedInSpaceHub" | "groupFilter" | "kpiGroups" | "onGroupFilterChange">): React.ReactElement {
+}: Omit<
+  TasksHeaderBarProps,
+  "boardGroupBy" | "embeddedInSpaceHub" | "kpiGroups" | "onBoardGroupByChange" | "onGroupFilterChange"
+>): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const displayToggles: ViewDisplayToggleItem[] = [
+    ...(viewMode === "list" && groupFilter === "all"
+      ? [
+          {
+            key: "showCompletedInAll",
+            label: t("tasks.bucketCompleted"),
+            checked: showCompletedInAll,
+            onCheckedChange: onShowCompletedInAllChange,
+          },
+        ]
+      : []),
+    ...(viewMode === "list" && onShowCardDetailsChange
+      ? [
+          {
+            key: "showCardDetails",
+            label: t("tasks.showCardDetailsToggle"),
+            checked: Boolean(showCardDetails),
+            onCheckedChange: onShowCardDetailsChange,
+          },
+        ]
+      : []),
+  ];
+
   return (
     <div className="flex items-center gap-1.5 [--inkade-touch-expand-block-pad:6px] [--inkade-touch-expand-inline-pad:4px]">
       {filterSlot}
@@ -159,30 +180,7 @@ function TasksHeaderActions({
                 },
               ]
         }
-        groupByOptions={
-          viewMode === "board"
-            ? [
-                { value: "schedule", label: t("tasks.boardGroupSchedule") },
-                { value: "status", label: t("tasks.boardGroupStatus") },
-                { value: "priority", label: t("tasks.boardGroupPriority") },
-                { value: "project", label: t("tasks.boardGroupProject") },
-              ]
-            : undefined
-        }
-        groupByValue={viewMode === "board" ? boardGroupBy : undefined}
-        onGroupByChange={
-          viewMode === "board"
-            ? (next) => {
-                if (isExtendedBoardGroupMode(next)) onBoardGroupByChange(next);
-              }
-            : undefined
-        }
-        toggles={[
-          { key: "showCompletedInAll", label: t("tasks.bucketCompleted"), checked: showCompletedInAll, onCheckedChange: onShowCompletedInAllChange },
-          ...(onShowCardDetailsChange
-            ? [{ key: "showCardDetails", label: t("tasks.showCardDetailsToggle"), checked: Boolean(showCardDetails), onCheckedChange: onShowCardDetailsChange }]
-            : []),
-        ]}
+        toggles={displayToggles}
         widthControl={
           viewMode === "list"
             ? { kind: "canvas", value: canvasWidth, onChange: onCanvasWidthChange }
@@ -209,25 +207,28 @@ function TasksHeaderActions({
 }
 
 export function TasksHeaderBar({
+  boardGroupBy: _boardGroupBy,
   embeddedInSpaceHub = false,
   groupFilter,
   kpiGroups,
+  onBoardGroupByChange: _onBoardGroupByChange,
   onGroupFilterChange,
   showCardDetails = false,
   ...actionProps
 }: TasksHeaderBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const isDesktop = useMediaQuery(INKADE_MEDIA_QUERIES.md);
-  const kpiTabs = (
+  const showKpiGroupTabs = actionProps.viewMode !== "agenda";
+  const kpiTabs = showKpiGroupTabs ? (
     <TasksHeaderKpiTabs groupFilter={groupFilter} kpiGroups={kpiGroups} onGroupFilterChange={onGroupFilterChange} />
-  );
+  ) : null;
 
   let headerTitle: React.ReactNode = (
     <div className="flex min-w-0 flex-1 items-center gap-2.5">
       <h1 className="shrink-0 whitespace-nowrap text-sm font-semibold tracking-tight text-foreground">
         {t("tasks.title")}
       </h1>
-      {isDesktop && (
+      {isDesktop && kpiTabs && (
         <>
           <span aria-hidden="true" className="h-3.5 w-px bg-border" />
           <div className="flex min-w-0 flex-1 items-center">{kpiTabs}</div>
@@ -236,19 +237,20 @@ export function TasksHeaderBar({
     </div>
   );
   if (embeddedInSpaceHub) {
-    headerTitle = isDesktop ? (
-      <div className="flex min-w-0 flex-1 items-center">{kpiTabs}</div>
-    ) : null;
+    headerTitle =
+      isDesktop && kpiTabs ? (
+        <div className="flex min-w-0 flex-1 items-center">{kpiTabs}</div>
+      ) : null;
   }
 
   return (
     <>
       <ViewHeaderBar
-        actions={<TasksHeaderActions {...actionProps} showCardDetails={showCardDetails} />}
+        actions={<TasksHeaderActions {...actionProps} groupFilter={groupFilter} showCardDetails={showCardDetails} />}
         testId="tasks-header"
         title={headerTitle}
       />
-      {!isDesktop && (
+      {!isDesktop && kpiTabs && (
         <div className="flex w-full min-w-0 shrink-0 items-center border-b border-[var(--inkade-divider)] bg-background px-3">
           {kpiTabs}
         </div>

@@ -1,5 +1,5 @@
 import { asDocumentId, type DocumentId, type DocumentSummary, type OutlineNodeId, type Space, type UnlinkedMentionItem } from "@inkade/core";
-import { DocumentHoverPreviewCard, InkadeInlineMarkdown } from "@inkade/editor/render";
+import { DocumentHoverPreviewPopup, InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
@@ -7,7 +7,6 @@ import {
   cn,
   DocumentKindIcon,
   PreviewCard,
-  PreviewCardPopup,
   PreviewCardTrigger,
 } from "@inkade/ui";
 import { LinkIcon } from "@inkade/ui/icons";
@@ -72,14 +71,11 @@ export function UnlinkedMentionsSection({
                   {mentionDoc ? (
                     <PreviewCard>
                       <PreviewCardTrigger render={mentionTriggerBtn} />
-                      <PreviewCardPopup className="w-80 p-3">
-                        <DocumentHoverPreviewCard
-                          compact
-                          doc={mentionDoc}
-                          onOpenDocument={onNavigate ? (id) => onNavigate(asDocumentId(id), null) : undefined}
-                          space={mentionSpace}
-                        />
-                      </PreviewCardPopup>
+                      <DocumentHoverPreviewPopup
+                        doc={mentionDoc}
+                        onOpenDocument={onNavigate ? (id) => onNavigate(asDocumentId(id), null) : undefined}
+                        space={mentionSpace}
+                      />
                     </PreviewCard>
                   ) : (
                     mentionTriggerBtn

@@ -93,5 +93,6 @@ export interface ArticleReaderTaskActions {
   readonly resolveTask?: ((taskId: string) => TaskEmbedSummary | null | undefined) | undefined;
   readonly embeddedTaskSnapshots?: Readonly<Record<string, TaskEmbedSummary>> | undefined;
   readonly onToggleTaskComplete?: ((taskId: string, nextCompleted: boolean) => void | Promise<unknown>) | undefined;
+  readonly onToggleChecklistItem?: ((itemIndex: number, nextChecked: boolean) => void | Promise<unknown>) | undefined;
   readonly onOpenTask?: ((taskId: string) => void) | undefined;
 }

@@ -29,7 +29,7 @@ function buildDailyContextEntries(
   const documentTitle = state.dailyDoc?.title ?? state.activeDate;
   const spaceId = state.dailyDoc?.spaceId;
 
-  if (state.viewMode !== "outline") {
+  if (state.viewMode === "tasks") {
     return buildTaskContextMenuEntries(
       {
         completed: node.checked === true,
@@ -133,7 +133,7 @@ export function DailyNodeContextMenu({
         if (!(target instanceof Element)) return;
         if (target.closest("[data-outline-handle], .inkade-bullet-halo")) return;
         const row = target.closest("[data-node-id]");
-        const resolved = row?.getAttribute("data-node-id") ?? state.focusRootId ?? null;
+        const resolved = row?.getAttribute("data-node-id") ?? null;
         setNodeId(resolved ? (resolved as OutlineNodeId) : null);
       }}
     >

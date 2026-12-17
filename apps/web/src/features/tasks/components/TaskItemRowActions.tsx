@@ -47,21 +47,20 @@ export function TaskItemRowActions({
   onOpenDetail,
 }: TaskItemRowActionsProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const listOverlayClass = !compact
+  const listSlotClass = !compact
     ? cn(
-        "sm:absolute sm:right-1.5 sm:z-10 sm:rounded-md sm:border sm:border-border/60 sm:bg-popover/95 sm:px-1 sm:py-0.5 sm:shadow-xs sm:backdrop-blur-xs",
-        singleLine ? "sm:top-1/2 sm:-translate-y-1/2" : "sm:top-1.5",
         schedulePopoverOpen
           ? "sm:pointer-events-auto sm:opacity-100"
-          : "sm:pointer-events-none sm:opacity-0 sm:transition-opacity sm:duration-[var(--duration-micro)] sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100 [@media(hover:none)]:sm:pointer-events-auto [@media(hover:none)]:sm:opacity-100",
+          : "sm:opacity-0 sm:transition-opacity sm:duration-[var(--duration-micro)] sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 [@media(hover:none)]:sm:opacity-100",
       )
     : "";
 
   return (
     <div
       className={cn(
-        "flex shrink-0 flex-wrap items-center justify-end gap-1 self-end sm:self-start",
-        listOverlayClass,
+        "flex shrink-0 flex-wrap items-center justify-end gap-1",
+        singleLine ? "self-center" : "self-end sm:self-start",
+        listSlotClass,
       )}
       onClick={(e) => e.stopPropagation()}
     >

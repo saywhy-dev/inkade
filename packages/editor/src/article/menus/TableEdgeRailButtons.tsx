@@ -2,7 +2,7 @@
 
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn } from "@inkade/ui";
-import { MoreHorizontalIcon, PlusIcon } from "@inkade/ui/icons";
+import { Columns2Icon, MoreHorizontalIcon, Rows3Icon } from "@inkade/ui/icons";
 import type React from "react";
 import {
   resolveDesktopTableRailLayout,
@@ -75,7 +75,7 @@ export function TableEdgeRailButtons({
           onMouseDown={(event) => event.preventDefault()}
           type="button"
         >
-          <PlusIcon className="size-3" />
+          <Rows3Icon className="size-3.5" />
           <span>{t("editor.tableTouchAddRow")}</span>
         </button>
         <button
@@ -86,19 +86,19 @@ export function TableEdgeRailButtons({
           onMouseDown={(event) => event.preventDefault()}
           type="button"
         >
-          <PlusIcon className="size-3" />
+          <Columns2Icon className="size-3.5" />
           <span>{t("editor.tableTouchAddCol")}</span>
         </button>
         <button
           aria-label={t("editor.tableEdgeMenuAria")}
-          className={TOUCH_PILL_BUTTON_CLASS}
+          className={cn(TOUCH_PILL_BUTTON_CLASS, "px-1.5")}
           data-testid="table-edge-menu-trigger"
           onClick={onOpenMenu}
           onMouseDown={(event) => event.preventDefault()}
+          title={t("editor.tableEdgeMenuAria")}
           type="button"
         >
           <MoreHorizontalIcon className="size-3.5" />
-          <span>{t("editor.tableTouchMenu")}</span>
         </button>
       </div>
     );
@@ -123,7 +123,7 @@ export function TableEdgeRailButtons({
           title={t("editor.tableEdgeAddRowAria")}
           type="button"
         >
-          <PlusIcon className="size-3" />
+          <Rows3Icon className="size-3.5" />
         </button>
       ) : null}
 
@@ -143,7 +143,7 @@ export function TableEdgeRailButtons({
             title={t("editor.tableEdgeAddColAria")}
             type="button"
           >
-            <PlusIcon className="size-3" />
+            <Columns2Icon className="size-3.5" />
           </button>
 
           <button
@@ -182,7 +182,7 @@ export function TableEdgeRailButtons({
             title={t("editor.tableEdgeAddColAria")}
             type="button"
           >
-            <PlusIcon className="size-3" />
+            <Columns2Icon className="size-3.5" />
             <span>{t("editor.tableTouchAddCol")}</span>
           </button>
           <button

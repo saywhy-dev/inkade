@@ -20,6 +20,12 @@ export type AgendaKernelEventClick =
       readonly anchorEl: HTMLElement;
     }
   | {
+      readonly kind: "task_summary";
+      readonly taskId: TaskId;
+      readonly title: string;
+      readonly anchorEl: HTMLElement;
+    }
+  | {
       readonly kind: "external";
       readonly instance: CalendarEventInstance;
       readonly subscriptionName: string;
@@ -59,6 +65,7 @@ export interface AgendaCalendarKernelProps {
   readonly onDatesSet?: ((info: DatesSetInfo) => void) | undefined;
   readonly onSelectTimeRange?: ((selection: AgendaTimeRangeSelection) => void) | undefined;
   readonly onEventClick?: ((info: AgendaKernelEventClick) => void) | undefined;
+  readonly onOpenTaskSummary?: ((taskId: TaskId) => void) | undefined;
   readonly onEventDrop?: ((info: EventDropInfo) => void) | undefined;
   readonly onEventResize?: ((info: EventResizeDoneInfo) => void) | undefined;
   readonly onEventReceive?: ((info: EventReceiveInfo) => void) | undefined;

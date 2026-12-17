@@ -40,6 +40,7 @@ import {
   getDocumentKindOptions,
   getSpaceColorLabels,
 } from "./shell/domain-labels.ts";
+import { isImeReactKeyEvent } from "../lib/shortcuts.ts";
 
 export interface CreateSpaceDialogProps {
   readonly open: boolean;
@@ -271,7 +272,13 @@ export function CreateSpaceDialog({
           </DialogTitle>
           <DialogDescription>{t("dialogs.createSpaceDesc")}</DialogDescription>
         </DialogHeader>
-        <form noValidate onSubmit={(e) => void handleSubmit(e)}>
+        <form
+          noValidate
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && isImeReactKeyEvent(e)) e.preventDefault();
+          }}
+          onSubmit={(e) => void handleSubmit(e)}
+        >
           <Form {...form}>
             <CreateSpaceFormFields
               excludedParentIds={excludedParentIds}

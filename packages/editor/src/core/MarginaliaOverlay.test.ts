@@ -384,10 +384,11 @@ describe("EntityComment marginalia helpers", () => {
       }),
     );
     expect(html).toContain(`data-testid="marginalia-convert-task-${comment.id}"`);
-    expect(html).toContain(`data-testid="marginalia-footer-convert-task-${comment.id}"`);
+    expect(html).not.toContain(`data-testid="marginalia-footer-convert-task-${comment.id}"`);
     expect(html).toContain(`data-testid="marginalia-linked-tasks-${comment.id}"`);
     expect(html).toContain('data-slot="marginalia-card-actions"');
-    expect(html).not.toContain("absolute top-1.5 right-1.5");
+    expect(html).toContain("absolute top-1.5 right-1.5");
+    expect(html).not.toContain("md:hidden");
     expect(html).toContain("Audit sync push path");
     expect(html).toContain("Ship Wave 3B badge");
   });

@@ -67,7 +67,7 @@ function LibraryGridCardHeader({
   const shiftClick = useShiftClickCapture();
 
   return (
-    <div className="relative flex items-start justify-between gap-2">
+    <div className="flex items-start justify-between gap-2">
       <div className="flex min-w-0 flex-1 items-start gap-2">
         <div
           className="relative mt-0.5 flex size-4 shrink-0 items-center justify-center"
@@ -108,19 +108,14 @@ function LibraryGridCardHeader({
             tone="primary"
           />
         )}
-        <h2
-          className={cn(
-            "line-clamp-2 min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-sm font-semibold leading-snug text-foreground",
-            doc.pinned && "pr-7",
-          )}
-        >
+        <h2 className="line-clamp-2 min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-sm font-semibold leading-snug text-foreground">
           {doc.title}
         </h2>
         {doc.unreadAgentUpdate ? <span className="sr-only">{t("library.unreadAgentUpdate")}</span> : null}
       </div>
 
       <div
-        className="absolute top-0 right-0 z-10 flex items-center gap-1"
+        className="flex shrink-0 items-center gap-1"
         onClick={(e) => e.stopPropagation()}
       >
         <Button

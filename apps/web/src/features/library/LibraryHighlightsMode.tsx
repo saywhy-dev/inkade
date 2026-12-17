@@ -52,7 +52,7 @@ import {
 } from "./hooks/useLibraryExtrasMutations.ts";
 import { useLibraryHighlightInsert } from "./hooks/useLibraryHighlightInsert.ts";
 import { useLibraryHighlightsFeed } from "./hooks/useLibraryHighlightsFeed.ts";
-import type { LibraryViewUrlState } from "./types.ts";
+import type { LibraryHighlightsSummary, LibraryViewUrlState } from "./types.ts";
 
 export interface LibraryHighlightsModeProps {
   readonly activeSpaceId?: SpaceId | undefined;
@@ -61,6 +61,7 @@ export interface LibraryHighlightsModeProps {
   readonly isReadOnly: boolean;
   readonly urlState?: LibraryViewUrlState | undefined;
   readonly onUrlStateChange?: ((patch: Partial<LibraryViewUrlState>) => void) | undefined;
+  readonly onSummaryChange?: ((summary: LibraryHighlightsSummary | null) => void) | undefined;
   readonly onOpenDocument: (
     docId: DocumentId,
     options?: { readonly commentId?: EntityCommentId },
@@ -386,6 +387,7 @@ export function LibraryHighlightsMode({
   isReadOnly,
   urlState,
   onUrlStateChange,
+  onSummaryChange,
   onOpenDocument,
   onOpenProject,
   onOpenTasks,
@@ -503,6 +505,42 @@ export function LibraryHighlightsMode({
       }),
     );
   }, [items, openContextPackExport, t]);
+  const handleResetFilters = useCallback(() => {
+    setSearchText("");
+    setStatusFilter("all");
+    setColorFilter(null);
+  }, [setColorFilter, setSearchText, setStatusFilter]);
+  const hasActiveFilters =
+    statusFilter !== "all" || colorFilter !== null || searchText.trim().length > 0;
+  const onSummaryChangeRef = useRef(onSummaryChange);
+  const handleResetFiltersRef = useRef(handleResetFilters);
+  const handleExportFilteredRef = useRef(handleExportFiltered);
+  useEffect(() => {
+    onSummaryChangeRef.current = onSummaryChange;
+    handleResetFiltersRef.current = handleResetFilters;
+    handleExportFilteredRef.current = handleExportFiltered;
+  });
+  const stableResetFilters = useCallback(() => {
+    handleResetFiltersRef.current();
+  }, []);
+  const stableExportContextPack = useCallback(() => {
+    handleExportFilteredRef.current();
+  }, []);
+  useEffect(() => {
+    onSummaryChangeRef.current?.({
+      total,
+      loadedCount: items.length,
+      hasFilters: hasActiveFilters,
+      onResetFilters: stableResetFilters,
+      onExportContextPack: stableExportContextPack,
+    });
+  }, [hasActiveFilters, items.length, stableExportContextPack, stableResetFilters, total]);
+  useEffect(
+    () => () => {
+      onSummaryChangeRef.current?.(null);
+    },
+    [],
+  );
   const insertHighlight = useLibraryHighlightInsert({
     selectedItems,
     onInserted: () => setSelectedIds(new Set()),
@@ -545,7 +583,7 @@ export function LibraryHighlightsMode({
       />
       <ScrollArea className="min-h-0 flex-1" lockAxis="x" scrollFade viewportRef={scrollViewportRef}>
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 p-4 lg:p-6">
-          <HighlightsFeedBody canResetFilters={canResetFilters} convertingHighlightId={convertingHighlightId} isError={isError} isPending={isPending} isReadOnly={isReadOnly} items={items} onConvertToTask={handleConvertToTask} onOpenTarget={handleOpenTarget} onQuoteToDaily={(target) => quoteToDailyMutation.mutate(target)} onReopen={reopenComment} onResetFilters={() => { setSearchText(""); setStatusFilter("all"); setColorFilter(null); }} onResolve={resolveComment} onRetry={refetch} onToggleSelect={toggleSelect} quotingId={quotingId} selectedIds={selectedIds} spaceById={spaceById} />
+          <HighlightsFeedBody canResetFilters={canResetFilters} convertingHighlightId={convertingHighlightId} isError={isError} isPending={isPending} isReadOnly={isReadOnly} items={items} onConvertToTask={handleConvertToTask} onOpenTarget={handleOpenTarget} onQuoteToDaily={(target) => quoteToDailyMutation.mutate(target)} onReopen={reopenComment} onResetFilters={handleResetFilters} onResolve={resolveComment} onRetry={refetch} onToggleSelect={toggleSelect} quotingId={quotingId} selectedIds={selectedIds} spaceById={spaceById} />
         </div>
       </ScrollArea>
       <HighlightsBulkBar

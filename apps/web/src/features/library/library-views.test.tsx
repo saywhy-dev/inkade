@@ -2,11 +2,14 @@ import "../../test-utils/bootstrap-dom.ts";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
   asDocumentId,
+  asEntityCommentId,
   asEntityPropertySchemaId,
   asSpaceId,
+  asThreadBindingId,
   asWorkspaceId,
   type ArticleDocument,
   type DocumentSummary,
+  type EntityCommentListItem,
   type PropertyFieldDefinition,
   type Space,
 } from "@inkade/core";
@@ -21,6 +24,7 @@ import {
 } from "../../test-utils/dom-harness.ts";
 import {
   createTestInkadeClient,
+  makeTestBinding,
   makeTestDoc,
   makeTestSpace,
 } from "../../test-utils/factories.ts";
@@ -29,7 +33,9 @@ import {
   renderWithApp,
 } from "../../test-utils/render-with-app.tsx";
 import { DocumentPropertiesGrid } from "../docs/DocumentPropertiesGrid.tsx";
+import { useUserPreferences } from "../shell/preferences-store.ts";
 import { SpaceSchemaEditor, validateSpaceSchemaDrafts } from "../shell/SpaceSchemaEditor.tsx";
+import { LibraryBoardColumn } from "./components/LibraryBoardColumn.tsx";
 import { DocumentListView } from "./DocumentListView.tsx";
 import type { LibraryViewUrlState } from "./types.ts";
 
@@ -401,6 +407,308 @@ describe("Library views: SpaceSchemaEditor, DocumentPropertiesGrid & interactive
       }, { label: "table reversed to descending from ViewDisplayPopover" });
     } finally {
       await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
+
+  it("hoists ScrollArea outside max-w-[960px] in full-width list and syncs Highlights/Board/Table toolbar (M4 P0-9, M4-P1-4)", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const space = makeTestSpace({ id: asSpaceId("spc_sync"), name: "Sync Space" });
+    const docs: DocumentSummary[] = [
+      {
+        ...makeTestDoc({
+          id: asDocumentId("doc_p3"),
+          spaceId: space.id,
+          title: "Low Priority Doc",
+          excerpt: "Low excerpt",
+          tags: ["low"],
+        }),
+        properties: { priority: "p3" },
+      },
+      {
+        ...makeTestDoc({
+          id: asDocumentId("doc_p1"),
+          spaceId: space.id,
+          title: "High Priority Doc",
+          excerpt: "High excerpt",
+          tags: ["urgent"],
+        }),
+        properties: { priority: "p1" },
+      },
+    ];
+    const highlight: EntityCommentListItem = {
+      id: asEntityCommentId("cmt_hl_sync_1"),
+      workspaceId: asWorkspaceId("ws_default"),
+      spaceId: space.id,
+      targetType: "document",
+      targetId: docs[0]!.id,
+      parentId: null,
+      anchorKind: "text_quote",
+      color: "amber",
+      anchor: { quote: "Synced highlight quote", prefixContext: "", suffixContext: "" },
+      bodyMarkdown: "",
+      status: "open",
+      trustTier: "owner_authored",
+      authorType: "human",
+      authorId: null,
+      authorName: "Owner",
+      bindingId: null,
+      wakeEventId: null,
+      sentToAgentAt: null,
+      resolvedAt: null,
+      resolvedByType: null,
+      version: 1,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+      deletedAt: null,
+      targetTitle: "Low Priority Doc",
+      targetTags: [],
+    };
+
+    const queryClient = createTestQueryClient();
+    queryClient.setDefaultOptions({
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 5 * 60_000 },
+    });
+    queryClient.setQueryData(inkadeQueryKeys.spaces(false), [space]);
+    queryClient.setQueryData(inkadeQueryKeys.propertySchemas({ entityType: "document" }), []);
+    queryClient.setQueryData(inkadeQueryKeys.threadBindings({}), []);
+    queryClient.setQueryData(inkadeQueryKeys.savedViews(), []);
+
+    const client = createTestInkadeClient((input) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/documents")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ documents: docs, total: docs.length, hasMore: false }), {
+            status: 200,
+          }),
+        );
+      }
+      if (url.includes("/api/v1/comments")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ comments: [highlight], total: 1, hasMore: false }), {
+            status: 200,
+          }),
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+
+    function SyncHarness() {
+      const [urlState, setUrlState] = useState<LibraryViewUrlState>({ view: "list" });
+      const { preferences, updatePreferences } = useUserPreferences();
+      return (
+        <div
+          data-canvas-width={preferences.layout.workspaceCanvasWidth}
+          data-split={String(preferences.library.displayOptions.showSplitPreview)}
+        >
+          <button
+            data-testid="force-full-width-list"
+            onClick={() =>
+              updatePreferences({
+                layout: { workspaceCanvasWidth: "centered" },
+                library: {
+                  displayOptions: { ...preferences.library.displayOptions, showSplitPreview: false },
+                },
+              })
+            }
+            type="button"
+          />
+          <DocumentListView
+            onUrlStateChange={(patch) => setUrlState((prev) => ({ ...prev, ...patch }))}
+            urlState={urlState}
+          />
+        </div>
+      );
+    }
+
+    const handle = await renderWithApp(<SyncHarness />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+
+    try {
+      const container = harness.container;
+      act(() => {
+        container.querySelector<HTMLButtonElement>('[data-testid="force-full-width-list"]')?.click();
+      });
+
+      const fullWidthWrapper = await waitForCondition(
+        () => container.querySelector<HTMLElement>('[data-testid="library-full-width-list"]'),
+        { label: "full width list wrapper" },
+      );
+      expect(fullWidthWrapper.className).toContain("w-full");
+      expect(fullWidthWrapper.className).not.toContain("max-w-[960px]");
+      expect(fullWidthWrapper.closest('[data-control-ui="scroll-area"]')).toBeNull();
+      const scrollRoots = fullWidthWrapper.querySelectorAll(
+        '[data-control-ui="scroll-area"][data-slot="root"]',
+      );
+      expect(scrollRoots).toHaveLength(1);
+      expect(
+        fullWidthWrapper.querySelectorAll('[data-control-ui="scroll-area"][data-slot="viewport"]'),
+      ).toHaveLength(1);
+      const outerScrollRoot = scrollRoots[0];
+      expect(outerScrollRoot?.getAttribute("data-lock-axis")).toBe("x");
+      expect(outerScrollRoot?.getAttribute("data-scrollbar-gutter")).toBe("stable");
+      const contentContainer = fullWidthWrapper.querySelector<HTMLElement>(
+        '[data-slot="library-list-content-container"]',
+      );
+      expect(contentContainer).not.toBeNull();
+      expect(contentContainer?.className).toContain("max-w-[960px]");
+      expect(contentContainer?.className).toContain("mx-auto");
+
+      // Highlights tab header counter & more menu reflect highlights instead of docs
+      act(() => {
+        container.querySelector<HTMLButtonElement>('[data-testid="library-surface-highlights"]')?.click();
+      });
+      await waitForCondition(
+        () =>
+          container.querySelector('[data-testid="library-header-count"]')?.textContent?.includes("1 highlights")
+            ? true
+            : null,
+        { label: "highlights header count synced" },
+      );
+      act(() => {
+        container.querySelector<HTMLButtonElement>('[data-testid="library-header-more-menu"]')?.click();
+      });
+      await waitForCondition(
+        () => harness!.document.body.querySelector('[data-testid="library-menu-export-highlights-pack"]'),
+        { label: "highlights export action in more menu" },
+      );
+      expect(harness.document.body.querySelector('[data-testid="library-menu-export-context-pack"]')).toBeNull();
+
+      // Switch back to documents -> table view and test non-persistable Priority sort bidirectional sync
+      act(() => {
+        container.querySelector<HTMLButtonElement>('[data-testid="library-surface-documents"]')?.click();
+      });
+      const tableBtn = await waitForCondition(
+        () => container.querySelector<HTMLButtonElement>('button[aria-label="Table"]'),
+        { label: "table view button" },
+      );
+      act(() => {
+        tableBtn.click();
+      });
+      const tableEl = await waitForCondition(
+        () => container.querySelector("table"),
+        { label: "table rendered" },
+      );
+
+      // Show Priority column via LibraryTableToolbar or open display options after clicking Priority column
+      const colsPopoverBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
+        (btn) => btn.textContent?.includes("Columns"),
+      );
+      act(() => {
+        colsPopoverBtn?.click();
+      });
+      const priorityCheckbox = await waitForCondition(
+        () => {
+          const labels = Array.from(harness!.document.body.querySelectorAll("label"));
+          return labels.find((l) => l.textContent?.includes("Priority"))?.querySelector('[role="checkbox"]') ?? null;
+        },
+        { label: "priority column toggle" },
+      );
+      act(() => {
+        (priorityCheckbox as HTMLElement).click();
+      });
+
+      const priorityHeaderBtn = await waitForCondition(
+        () =>
+          Array.from(tableEl.querySelectorAll("thead button")).find((b) =>
+            b.textContent?.includes("Priority"),
+          ) ?? null,
+        { label: "priority column header" },
+      );
+      act(() => {
+        (priorityHeaderBtn as HTMLButtonElement).click();
+      });
+      await waitForCondition(
+        () =>
+          tableEl.querySelector("tbody tr[data-doc-id]")?.getAttribute("data-doc-id") === "doc_p1"
+            ? true
+            : null,
+        { label: "table sorted by priority asc" },
+      );
+
+      const displayTrigger = container.querySelector<HTMLButtonElement>('[data-testid="view-display-trigger"]')!;
+      act(() => {
+        displayTrigger.click();
+      });
+      const sortDirBtn = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLButtonElement>('[data-testid="library-sort-dir-toggle"]'),
+        { label: "sort direction toggle reflects priority asc" },
+      );
+      expect(sortDirBtn.getAttribute("data-value")).toBe("asc");
+      expect(harness.document.body.textContent).toContain("Priority");
+
+      act(() => {
+        sortDirBtn.click();
+      });
+      await waitForCondition(
+        () =>
+          tableEl.querySelector("tbody tr[data-doc-id]")?.getAttribute("data-doc-id") === "doc_p3"
+            ? true
+            : null,
+        { label: "table reversed to priority desc from ViewDisplayPopover" },
+      );
+    } finally {
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
+
+  it("applies displayOptions and density to LibraryBoardColumn cards (M4-P1-4)", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const space = makeTestSpace({ id: asSpaceId("spc_board_disp"), name: "Board Space" });
+    const doc: DocumentSummary = {
+      ...makeTestDoc({
+        id: asDocumentId("doc_board_card_1"),
+        spaceId: space.id,
+        title: "Board Card",
+        excerpt: "Board hidden excerpt",
+        tags: ["alpha"],
+      }),
+      properties: { priority: "p1" },
+    };
+    const binding = makeTestBinding({
+      id: asThreadBindingId("bnd_board_1"),
+      spaceId: space.id,
+      target: { entityType: "document", entityId: doc.id },
+      status: "running",
+    });
+
+    const handle = await renderWithApp(
+      <LibraryBoardColumn
+        bindingsByDocId={new Map([[doc.id, [binding]]])}
+        buildMenuItems={() => []}
+        cardSchemaFields={[]}
+        column={{ key: space.id, value: space.id, label: space.name }}
+        displayOptions={{
+          showExcerpt: false,
+          showTags: false,
+          showProperties: false,
+          showAdeBadge: true,
+        }}
+        docs={[doc]}
+        groupFieldKey="__space__"
+        isCompact
+        onMoveDoc={() => undefined}
+        onOpenDoc={() => undefined}
+        readOnly={false}
+        spaceById={new Map([[space.id, space]])}
+      />,
+      { container: harness.container },
+    );
+
+    try {
+      const card = harness.container.querySelector('[data-testid="board-card-doc_board_card_1"]');
+      expect(card).not.toBeNull();
+      expect(card?.getAttribute("data-density")).toBe("compact");
+      expect(card?.textContent).not.toContain("Board hidden excerpt");
+      expect(card?.textContent).not.toContain("alpha");
+      expect(card?.textContent).not.toContain("P1");
+      expect(card?.textContent).toContain("1 session");
+    } finally {
       await handle.unmount();
     }
   });

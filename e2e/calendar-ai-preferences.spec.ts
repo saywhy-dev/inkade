@@ -138,8 +138,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     });
 
     await page.goto(`/docs/${docId}`);
-    await page.getByRole("button", { name: "更多文档操作" }).click();
-    await page.getByRole("menuitem", { name: "查看 Diff" }).click();
+    await page.getByTestId("doc-header-history-review").click();
     const diffViewer = page.locator('[data-slot="inline-track-changes-viewer"]');
     await expect(diffViewer).toBeVisible();
     await diffViewer.getByRole("button", { name: "源码对比" }).click();
@@ -772,8 +771,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
 
     // Non-empty InlineTrackChangesViewer per-hunk accept/reject + Apply
     await page.goto(`/docs/${docId}`);
-    await page.getByRole("button", { name: "更多文档操作" }).click();
-    await page.getByRole("menuitem", { name: "查看 Diff" }).click();
+    await page.getByTestId("doc-header-history-review").click();
     const inlineDiff = page.locator('[data-slot="inline-track-changes-viewer"]');
     await expect(inlineDiff).toBeVisible();
     const hunks = inlineDiff.locator('[data-hunk-id]');

@@ -22,6 +22,14 @@ export interface LibraryDisplayOptions {
   readonly density: "compact" | "comfortable";
 }
 
+export interface LibraryHighlightsSummary {
+  readonly total: number;
+  readonly loadedCount: number;
+  readonly hasFilters: boolean;
+  readonly onResetFilters: () => void;
+  readonly onExportContextPack: () => void;
+}
+
 export interface LibraryViewUrlState {
   readonly view?: LibraryViewMode | undefined;
   readonly sort?: DocumentSortField | undefined;

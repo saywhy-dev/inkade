@@ -4,7 +4,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient, useInkadeMutation } from "@inkade/sdk/react";
+import { useInkadeClient, useInkadeMutation, useSessionCapabilities } from "@inkade/sdk/react";
 import {
   Badge,
   Button,
@@ -30,15 +30,19 @@ import { copyTextWithHostFallback } from "../../../features/shell/embed-host-bri
 import { inkadeNotifier } from "../../../features/shell/notifier.ts";
 import { usePendingConfirm } from "../../../lib/use-pending-confirm.ts";
 import { useHighlightedSettingId, useSettingsSearchRegistry } from "../settings-search-context.tsx";
+import { SettingsPanelStateShell, SettingsReadOnlyNotice } from "../SettingsPanelStateShell.tsx";
+import { SettingsGroupSkeleton } from "../SettingsSkeletons.tsx";
 
 type IngestWebhookItem = Awaited<ReturnType<ReturnType<typeof useInkadeClient>["webhooks"]["list"]>>[number];
 
 function WebhookList({
   webhooks,
+  canManage,
   deleting,
   onDelete,
 }: {
   readonly webhooks: readonly IngestWebhookItem[];
+  readonly canManage: boolean;
   readonly deleting: boolean;
   readonly onDelete: (id: IngestWebhookId) => Promise<unknown>;
 }): React.ReactElement {
@@ -47,11 +51,6 @@ function WebhookList({
     (wh) => onDelete(wh.id),
     { externalPending: deleting },
   );
-  if (webhooks.length === 0) {
-    return (
-      <p className="text-xs text-muted-foreground">{t("ingestHub.webhookEmpty")}</p>
-    );
-  }
   return (
     <>
     <div className="divide-y divide-border/70">
@@ -72,16 +71,18 @@ function WebhookList({
                 : t("ingestHub.webhookNeverUsed")}
             </p>
           </div>
-          <Button
-            aria-label={t("ingestHub.webhookDeleteBtn")}
-            disabled={deleteConfirm.pending}
-            onClick={() => deleteConfirm.requestOpen(wh)}
-            size="icon-xs"
-            type="button"
-            variant="ghost"
-          >
-            <TrashIcon className="text-destructive" />
-          </Button>
+          {canManage ? (
+            <Button
+              aria-label={t("ingestHub.webhookDeleteBtn")}
+              disabled={deleteConfirm.pending}
+              onClick={() => deleteConfirm.requestOpen(wh)}
+              size="icon-xs"
+              type="button"
+              variant="ghost"
+            >
+              <TrashIcon className="text-destructive" />
+            </Button>
+          ) : null}
         </div>
       ))}
     </div>
@@ -190,6 +191,8 @@ function WebhookCreateDialog({
 export function WebhookPanel(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
+  const capabilities = useSessionCapabilities();
+  const canManageWebhooks = capabilities.isUnrestrictedAdmin;
   const highlightedSettingId = useHighlightedSettingId();
   const registry = useSettingsSearchRegistry();
 
@@ -275,10 +278,12 @@ export function WebhookPanel(): React.ReactElement {
               <WebhookIcon className="size-4 text-muted-foreground" />
               <span>{t("ingestHub.tabWebhooks")}</span>
             </span>
-            <Button onClick={() => setDialogOpen(true)} size="xs" type="button" variant="outline">
-              <PlusIcon className="size-3.5" />
-              <span>{t("ingestHub.webhookCreateBtn")}</span>
-            </Button>
+            {canManageWebhooks ? (
+              <Button onClick={() => setDialogOpen(true)} size="xs" type="button" variant="outline">
+                <PlusIcon className="size-3.5" />
+                <span>{t("ingestHub.webhookCreateBtn")}</span>
+              </Button>
+            ) : null}
           </div>
         }
       >
@@ -289,11 +294,37 @@ export function WebhookPanel(): React.ReactElement {
           />
         ) : null}
 
-        <WebhookList
-          deleting={deleteMutation.isPending}
-          onDelete={(id) => deleteMutation.mutateAsync(id)}
-          webhooks={webhooks}
-        />
+        {!canManageWebhooks && !webhooksQuery.isPending && !webhooksQuery.isError ? (
+          <SettingsReadOnlyNotice
+            message={t("settings.panelAdminRequiredHint")}
+            testId="webhook-panel-readonly-hint"
+          />
+        ) : null}
+
+        <SettingsPanelStateShell
+          embedded={false}
+          emptyContent={
+            <p className="text-xs text-muted-foreground" data-testid="webhook-panel-empty">
+              {t("ingestHub.webhookEmpty")}
+            </p>
+          }
+          error={webhooksQuery.error}
+          errorTestId="webhook-panel-error"
+          isEmpty={webhooks.length === 0}
+          isError={webhooksQuery.isError}
+          isPending={webhooksQuery.isPending}
+          onRetry={() => {
+            void webhooksQuery.refetch();
+          }}
+          skeleton={<SettingsGroupSkeleton rows={2} variant="share" />}
+        >
+          <WebhookList
+            canManage={canManageWebhooks}
+            deleting={deleteMutation.isPending}
+            onDelete={(id) => deleteMutation.mutateAsync(id)}
+            webhooks={webhooks}
+          />
+        </SettingsPanelStateShell>
       </SettingRow>
 
       <WebhookCreateDialog

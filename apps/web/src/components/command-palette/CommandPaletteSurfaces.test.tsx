@@ -227,7 +227,14 @@ describe("command palette shared surfaces", () => {
     );
     try {
       expect(harness!.container.querySelector('[data-testid="command-scope-lock-pill"]')).not.toBeNull();
-      expect(harness!.container.querySelector('[data-testid="command-semantic-fallback-warning"]')).not.toBeNull();
+      const fallbackWarning = harness!.container.querySelector<HTMLElement>('[data-testid="command-semantic-fallback-warning"]');
+      expect(fallbackWarning).not.toBeNull();
+      expect(fallbackWarning?.className).toContain("mx-3");
+      expect(fallbackWarning?.className).toContain("rounded-md");
+      expect(fallbackWarning?.className).not.toContain("rounded-none");
+      expect(fallbackWarning?.textContent).toContain("Something went wrong");
+      expect(fallbackWarning?.querySelector("details")?.open).toBe(false);
+      expect(fallbackWarning?.querySelector("details")?.textContent).toContain("Semantic unavailable");
       expect(harness!.container.textContent).toContain("Article");
       const spaceChip = harness!.container.querySelector<HTMLButtonElement>(
         '[data-testid="command-quick-filter-chips"] button[aria-pressed="true"]',

@@ -36,6 +36,7 @@ import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DraftDiscardCallout, useDraftCloseGuard } from "../../components/quick-capture/quick-capture-surface.tsx";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 import { SpacePicker } from "../shell/pickers/SpacePicker.tsx";
 import {
   deriveProjectKeyPrefix,
@@ -343,7 +344,12 @@ export function CreateProjectDialog({
           if (event.key === "Escape") guard.markEscape();
         }}
       >
-        <form onSubmit={(e) => void handleSubmit(e)}>
+        <form
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && isImeReactKeyEvent(e)) e.preventDefault();
+          }}
+          onSubmit={(e) => void handleSubmit(e)}
+        >
           <DialogHeader>
             <DialogTitle>{t("projects.createTitle")}</DialogTitle>
             <DialogDescription>{t("projects.createDesc")}</DialogDescription>

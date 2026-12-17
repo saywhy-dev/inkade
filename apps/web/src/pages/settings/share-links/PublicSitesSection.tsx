@@ -4,6 +4,7 @@ import {
   useDeletePublicSiteMutation,
   useInkadeMutation,
   useInkadePublicSites,
+  useSessionCapabilities,
 } from "@inkade/sdk/react";
 import {
   Badge,
@@ -42,10 +43,12 @@ import {
 import { inkadeNotifier } from "../../../features/shell/notifier.ts";
 import { downloadBinaryFile } from "../../../lib/download.ts";
 import { usePendingConfirm } from "../../../lib/use-pending-confirm.ts";
+import { SettingsPanelStateShell, SettingsReadOnlyNotice } from "../SettingsPanelStateShell.tsx";
 import { SettingsGroupSkeleton } from "../SettingsSkeletons.tsx";
 
 interface PublicSiteRowProps {
   readonly site: PublicSite;
+  readonly canManage: boolean;
   readonly exporting: boolean;
   readonly deleting: boolean;
   readonly onExportZip: (site: PublicSite) => void;
@@ -55,6 +58,7 @@ interface PublicSiteRowProps {
 
 function PublicSiteRow({
   site,
+  canManage,
   exporting,
   deleting,
   onExportZip,
@@ -105,10 +109,12 @@ function PublicSiteRow({
     >
       <div className="flex shrink-0 items-center gap-1.5">
         <CopyButton label={t("garden.copyUrlButton")} showLabel size="xs" value={publicUrl} variant="outline" />
-        <Button onClick={() => onEdit(site)} size="xs" variant="outline">
-          <PencilIcon />
-          <span>{t("garden.editButton")}</span>
-        </Button>
+        {canManage ? (
+          <Button onClick={() => onEdit(site)} size="xs" variant="outline">
+            <PencilIcon />
+            <span>{t("garden.editButton")}</span>
+          </Button>
+        ) : null}
         <Menu>
           <MenuTrigger
             render={
@@ -137,11 +143,15 @@ function PublicSiteRow({
               <DownloadIcon />
               <span>{t("garden.exportZipButton")}</span>
             </MenuItem>
-            <MenuSeparator />
-            <MenuItem disabled={deleting} onClick={() => onDelete(site)} variant="destructive">
-              <TrashIcon />
-              <span>{t("garden.deleteButton")}</span>
-            </MenuItem>
+            {canManage ? (
+              <>
+                <MenuSeparator />
+                <MenuItem disabled={deleting} onClick={() => onDelete(site)} variant="destructive">
+                  <TrashIcon />
+                  <span>{t("garden.deleteButton")}</span>
+                </MenuItem>
+              </>
+            ) : null}
           </MenuPopup>
         </Menu>
       </div>
@@ -151,6 +161,8 @@ function PublicSiteRow({
 
 export function PublicSitesSection(): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const capabilities = useSessionCapabilities();
+  const canManageSites = capabilities.isUnrestrictedAdmin;
   const [gardenDialogOpen, setGardenDialogOpen] = useState(false);
   const [editingSite, setEditingSite] = useState<PublicSite | null>(null);
 
@@ -183,44 +195,59 @@ export function PublicSitesSection(): React.ReactElement {
     <>
       <SettingsGroup
         action={
-          <Button
-            onClick={() => {
-              setEditingSite(null);
-              setGardenDialogOpen(true);
-            }}
-            size="xs"
-            variant="outline"
-          >
-            <PlusIcon />
-            <span>{t("garden.createButton")}</span>
-          </Button>
+          canManageSites ? (
+            <Button
+              onClick={() => {
+                setEditingSite(null);
+                setGardenDialogOpen(true);
+              }}
+              size="xs"
+              variant="outline"
+            >
+              <PlusIcon />
+              <span>{t("garden.createButton")}</span>
+            </Button>
+          ) : undefined
         }
         description={t("garden.sectionDesc")}
         title={t("garden.sectionTitle")}
       >
-        {publicSitesQuery.isPending ? <SettingsGroupSkeleton rows={2} variant="share" /> : null}
-        {!publicSitesQuery.isPending && publicSites.length === 0 ? (
-          <div className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5">
-            <GlobeIcon className="size-4 shrink-0 text-muted-foreground/70" />
-            <span>{t("garden.emptyList")}</span>
-          </div>
+        {!canManageSites && !publicSitesQuery.isPending && !publicSitesQuery.isError ? (
+          <SettingsReadOnlyNotice
+            message={t("settings.panelAdminRequiredHint")}
+            testId="public-sites-panel-readonly-hint"
+          />
         ) : null}
-        {!publicSitesQuery.isPending && publicSites.length > 0
-          ? publicSites.map((site) => (
-              <PublicSiteRow
-                deleting={deleteConfirm.pending}
-                exporting={exportZipMutation.isPending && exportZipMutation.variables?.id === site.id}
-                key={site.id}
-                onDelete={deleteConfirm.requestOpen}
-                onEdit={(target) => {
-                  setEditingSite(target);
-                  setGardenDialogOpen(true);
-                }}
-                onExportZip={(target) => exportZipMutation.mutate(target)}
-                site={site}
-              />
-            ))
-          : null}
+        <SettingsPanelStateShell
+          emptyIcon={<GlobeIcon className="size-4 shrink-0 text-muted-foreground/70" />}
+          emptyLabel={t("garden.emptyList")}
+          emptyTestId="public-sites-panel-empty"
+          error={publicSitesQuery.error}
+          errorTestId="public-sites-panel-error"
+          isEmpty={publicSites.length === 0}
+          isError={publicSitesQuery.isError}
+          isPending={publicSitesQuery.isPending}
+          onRetry={() => {
+            void publicSitesQuery.refetch();
+          }}
+          skeleton={<SettingsGroupSkeleton rows={2} variant="share" />}
+        >
+          {publicSites.map((site) => (
+            <PublicSiteRow
+              canManage={canManageSites}
+              deleting={deleteConfirm.pending}
+              exporting={exportZipMutation.isPending && exportZipMutation.variables?.id === site.id}
+              key={site.id}
+              onDelete={deleteConfirm.requestOpen}
+              onEdit={(target) => {
+                setEditingSite(target);
+                setGardenDialogOpen(true);
+              }}
+              onExportZip={(target) => exportZipMutation.mutate(target)}
+              site={site}
+            />
+          ))}
+        </SettingsPanelStateShell>
       </SettingsGroup>
 
       <DigitalGardenDialog initialSite={editingSite} onOpenChange={setGardenDialogOpen} open={gardenDialogOpen} />

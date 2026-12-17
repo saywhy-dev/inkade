@@ -130,7 +130,7 @@ describe("Loop 2A D4 settings polish regressions", () => {
       const [lazyReady, setLazyReady] = useState(false);
 
       useEffect(() => {
-        if (section !== "integrations") return;
+        if (section !== "capture") return;
         const id = window.setTimeout(() => setLazyReady(true), 25);
         return () => window.clearTimeout(id);
       }, [section]);
@@ -138,7 +138,7 @@ describe("Loop 2A D4 settings polish regressions", () => {
       return (
         <SettingsLayout activeSection={section} mode="modal" onSelectSection={setSection} track="workspace">
           <CollapsedDisclosureSection />
-          {section === "integrations" && lazyReady ? (
+          {section === "capture" && lazyReady ? (
             <AsyncWebhookAnchor />
           ) : (
             <div data-testid="async-skeleton">Loading</div>
@@ -256,6 +256,17 @@ describe("Loop 2A D4 settings polish regressions", () => {
     ];
     const client = createTestInkadeClient((input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(
+          jsonResponse({
+            principalKind: "user",
+            userId: "usr_1",
+            workspaceId: asWorkspaceId("ws_default"),
+            workspaceRole: "owner",
+            scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false, allowGovernanceMutation: true },
+          }),
+        );
+      }
       if (url.includes("/api/v1/templates")) return Promise.resolve(jsonResponse({ templates }));
       if (url.includes("/api/v1/spaces")) return Promise.resolve(jsonResponse({ spaces: [] }));
       return Promise.resolve(jsonResponse({}));
@@ -395,6 +406,17 @@ describe("Loop 2A D4 settings polish regressions", () => {
 
     const wsClient = createTestInkadeClient((input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(
+          jsonResponse({
+            principalKind: "user",
+            userId: "usr_1",
+            workspaceId: asWorkspaceId("ws_inv_1"),
+            workspaceRole: "admin",
+            scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false, allowGovernanceMutation: true },
+          }),
+        );
+      }
       if (url.includes("/invitations")) return Promise.resolve(jsonResponse({ invitations: [] }));
       return Promise.resolve(jsonResponse({}));
     });

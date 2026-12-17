@@ -57,10 +57,10 @@ function useTaskCoreMutations({ t, isReadOnly, todayStr }: {
     isPending: localTaskMutations.complete.isPending,
     mutate: (vars: { readonly task: TaskRecord; readonly nextCompleted: boolean; readonly skipUndo?: boolean }): void => {
       if (isReadOnly) return;
+      markRecentlyCompleted(vars.task.id, vars.nextCompleted);
       void localTaskMutations.complete
         .mutateAsync({ taskId: vars.task.id, completed: vars.nextCompleted, baseVersion: vars.task.version })
         .then((res) => {
-          markRecentlyCompleted(vars.task.id, vars.nextCompleted);
           if (vars.nextCompleted && !vars.skipUndo) {
             const title = vars.task.title || t("common.untitled");
             const resolved = res.task ?? vars.task;
@@ -79,15 +79,22 @@ function useTaskCoreMutations({ t, isReadOnly, todayStr }: {
               : t("tasks.completedUndoToast", { title });
             inkadeNotifier.withUndo({
               title: toastTitle,
-              onUndo: () => {
+              timeout: 5000,
+              undoLabel: t("common.undo"),
+              undoErrorTitle: t("tasks.toggleFailed"),
+              onUndo: async () => {
                 const latest =
                   queryClient.getQueryData<TaskRecord>(inkadeQueryKeys.task(vars.task.id)) ??
                   resolved;
-                toggleTodoMutation.mutate({
-                  task: latest,
-                  nextCompleted: false,
-                  skipUndo: true,
+                const undoRes = await localTaskMutations.complete.mutateAsync({
+                  taskId: latest.id,
+                  completed: false,
+                  baseVersion: latest.version,
                 });
+                markRecentlyCompleted(vars.task.id, false);
+                if (!undoRes.mutationId) {
+                  await Promise.all(invalidateAllTaskDomainCaches(queryClient, vars.task.id));
+                }
               },
             });
           }
@@ -95,7 +102,10 @@ function useTaskCoreMutations({ t, isReadOnly, todayStr }: {
             void Promise.all(invalidateAllTaskDomainCaches(queryClient, vars.task.id));
           }
         })
-        .catch((err: unknown) => inkadeNotifier.error(t("tasks.toggleFailed"), err));
+        .catch((err: unknown) => {
+          markRecentlyCompleted(vars.task.id, false);
+          inkadeNotifier.error(t("tasks.toggleFailed"), err);
+        });
     },
   };
 

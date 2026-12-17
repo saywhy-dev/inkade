@@ -1,11 +1,12 @@
 import {
   asDocumentId,
+  stripLeadingDuplicateTitle,
   type DocumentRecord,
   type EntityCommentId,
   type ViewQueryRequestInput,
 } from "@inkade/core";
 import type { MarginaliaAnchorPosition } from "@inkade/editor/core";
-import { ArticleReader } from "@inkade/editor/reader";
+import { ArticleReader, toggleMarkdownChecklistAtIndex } from "@inkade/editor/reader";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import type React from "react";
 import { useMemo } from "react";
@@ -389,6 +390,18 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
       taskActions={{
         resolveTask: taskEmbed.resolveTask,
         onToggleTaskComplete: state.isReadOnly ? undefined : taskEmbed.onToggleTaskComplete,
+        onToggleChecklistItem: state.isReadOnly
+          ? undefined
+          : (itemIndex, nextChecked) => {
+              const canonicalBody = stripLeadingDuplicateTitle(
+                displayDoc.contentMarkdown,
+                displayDoc.title,
+              );
+              const nextBody = toggleMarkdownChecklistAtIndex(canonicalBody, itemIndex, nextChecked);
+              if (nextBody === null || nextBody === canonicalBody) return;
+              draft.handleDraftMarkdownChange(nextBody);
+              stage.handleImmediateSave(nextBody, doc.version);
+            },
         onOpenTask: taskEmbed.onOpenTask,
       }}
       theme={stage.effectiveTheme} typographyPrefs={stage.typographyPrefs} workspaceDocs={state.workspaceDocs}

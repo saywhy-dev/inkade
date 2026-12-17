@@ -74,6 +74,7 @@ export interface TasksResource {
     taskId: TaskId,
     options?: { readonly hard?: boolean | undefined },
   ): Promise<{ readonly deleted: boolean; readonly id: TaskId }>;
+  restore(taskId: TaskId): Promise<TaskRecord>;
   complete(taskId: TaskId, completed?: boolean): Promise<TaskRecord>;
   reorder(
     taskId: TaskId,
@@ -187,6 +188,13 @@ function createTaskCrudActions(transport: InkadeHttpTransport) {
         `/api/v1/tasks/${encodeURIComponent(taskId)}${query}`,
         { method: "DELETE" },
       );
+    },
+    async restore(taskId: TaskId) {
+      const res = await transport.requestJson<{ readonly task?: TaskRecord } & Partial<TaskRecord>>(
+        `/api/v1/tasks/${encodeURIComponent(taskId)}/restore`,
+        { method: "POST" },
+      );
+      return unwrapTask(res);
     },
     async complete(taskId: TaskId, completed = true) {
       const res = await transport.requestJson<{ readonly task?: TaskRecord } & Partial<TaskRecord>>(

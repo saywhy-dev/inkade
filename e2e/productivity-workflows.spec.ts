@@ -203,21 +203,24 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
       await route.continue();
     });
 
-    // Press N to focus inline Quick-Add, pin the target space, attach the project, choose Tonight, submit.
+    // Press N to open Quick Capture in task mode, pin the target space, attach the project, choose Tonight, submit.
     await page.keyboard.press("n");
-    const quickInput = page.getByPlaceholder("快速新增今日待办（按 N 聚焦，支持内联 #标签）…");
+    const captureDialog = page.getByTestId("quick-capture-dialog");
+    await expect(captureDialog).toBeVisible();
+    const quickInput = captureDialog.getByTestId("quick-capture-title-input");
     await expect(quickInput).toBeFocused();
     await quickInput.fill(`${taskTitle} #craft`);
-    await page.locator("form").getByLabel("所属空间").click();
-    await page.getByRole("option", { name: "Daily", exact: true }).click();
-    await page.locator("form").getByLabel("项目").click();
+    await captureDialog.getByTestId("quick-capture-space-picker").click();
+    await page.getByRole("option", { name: /^Daily$/ }).click();
+    await captureDialog.getByTestId("quick-capture-project-picker").click();
     await page
       .getByRole("option", {
-        name: new RegExp(`^${projectKeyPrefix} · ${escapeRegexLiteral(projectName)}$`),
+        name: new RegExp(`${escapeRegexLiteral(projectName)}`),
       })
       .click();
-    await page.locator("form").getByRole("button", { name: "今晚", exact: true }).click();
-    await page.getByRole("button", { name: "添加", exact: true }).click();
+    await captureDialog.getByRole("button", { name: "排期" }).click();
+    await page.getByRole("option", { name: /今晚/ }).click();
+    await captureDialog.getByRole("button", { name: "创建待办", exact: true }).click();
 
     const taskCard = cardByExactTitle(taskTitle);
     await expect(taskCard).toBeVisible();
@@ -259,12 +262,14 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
     // Second scenario: the same Quick-Add without a project yields the workspace-scoped key.
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press("n");
-    await expect(quickInput).toBeFocused();
-    await quickInput.fill(unprojectedTitle);
-    await page.locator("form").getByLabel("项目").click();
-    await page.getByRole("option", { name: "未关联项目", exact: true }).click();
-    await page.locator("form").getByRole("button", { name: "今晚", exact: true }).click();
-    await page.getByRole("button", { name: "添加", exact: true }).click();
+    const secondDialog = page.getByTestId("quick-capture-dialog");
+    await expect(secondDialog).toBeVisible();
+    const secondInput = secondDialog.getByTestId("quick-capture-title-input");
+    await expect(secondInput).toBeFocused();
+    await secondInput.fill(unprojectedTitle);
+    await secondDialog.getByRole("button", { name: "排期" }).click();
+    await page.getByRole("option", { name: /今晚/ }).click();
+    await secondDialog.getByRole("button", { name: "创建待办", exact: true }).click();
 
     const unprojectedCard = cardByExactTitle(unprojectedTitle);
     await expect(unprojectedCard).toBeVisible();
@@ -394,8 +399,12 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
     await expect(page.locator("button", { hasText: clipOneTitle }).first()).toBeVisible();
     await expect(page.locator("button", { hasText: clipTwoTitle }).first()).toBeVisible();
 
-    // Clear Read via Shift+Backspace -> clipTwoTitle archived while unread clipOneTitle remains!
+    // Clear Read via Shift+Backspace -> opens preview confirmation -> clipTwoTitle archived while unread clipOneTitle remains!
     await page.keyboard.press("Shift+Backspace");
+    const clearReadDialog = page.getByTestId("inbox-batch-preview-dialog");
+    await expect(clearReadDialog).toBeVisible();
+    await clearReadDialog.getByTestId("inbox-batch-preview-confirm").click();
+    await expect(clearReadDialog).toHaveCount(0);
     await expect(page.locator("button", { hasText: clipTwoTitle })).toHaveCount(0);
     await expect(page.locator("button", { hasText: clipOneTitle }).first()).toBeVisible();
   });
@@ -466,12 +475,23 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
     const morningGroup = focusRail.locator("div.flex.flex-col.gap-1", { hasText: "上午" });
     await expect(morningGroup.getByText(todoText)).toBeVisible();
     const morningTaskRow = morningGroup.locator("div.group", { hasText: todoText }).first();
-    await morningTaskRow.getByRole("button", { name: "安排日程时段与时长" }).click({ force: true });
+    const scheduleTrigger = morningTaskRow.getByRole("button", { name: "安排日程时段与时长" });
+    if ((await scheduleTrigger.getAttribute("aria-expanded")) !== "true") {
+      await scheduleTrigger.click({ force: true });
+    }
+    const durationPushPromise = page.waitForResponse(
+      (res) =>
+        res.status() === 200 &&
+        res.request().method() !== "GET" &&
+        (res.url().includes("/api/v1/sync/push") || res.url().includes("/api/v1/tasks/")) &&
+        (res.request().postData() ?? "").includes('"durationMin":30'),
+    );
     await page.getByRole("button", { name: "30m", exact: true }).click();
     await page.keyboard.press("Escape");
 
     await expect(morningTaskRow.getByText("30m", { exact: true })).toBeVisible();
     await expect(focusRail.getByText(`Σ ${beforeMinutes + 30}m`)).toBeVisible();
+    await durationPushPromise;
 
     await page.reload();
     await expect(page.locator(".inkade-pm-outliner .ProseMirror")).toBeVisible();

@@ -132,13 +132,13 @@ export function DocumentShareDialog({
               <Button
                 loading={creatingLink}
                 onClick={onCreateShareLink}
-                size="xs"
+                size="sm"
                 variant="default"
               >
                 {t("document.shareCreateQuick")}
               </Button>
             </div>
-            <Button onClick={onOpenInspector} size="xs" variant="ghost">
+            <Button onClick={onOpenInspector} size="sm" variant="ghost">
               {t("document.shareOpenInspector")}
             </Button>
           </div>
@@ -174,7 +174,7 @@ export function DocumentShareDialog({
           )}
         </DialogPanel>
         <DialogFooter variant="bare">
-          <Button onClick={() => onOpenChange(false)} size="xs" variant="outline">
+          <Button onClick={() => onOpenChange(false)} size="sm" variant="outline">
             {t("common.cancel")}
           </Button>
         </DialogFooter>

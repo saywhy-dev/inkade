@@ -31,6 +31,7 @@ import {
   TaskSlotButtonsGrid,
   TaskTimePresetsRow,
 } from "./components/TaskScheduleFields.tsx";
+import { TasksHeaderBar } from "./TasksHeaderBar.tsx";
 import { TasksBoardColumn } from "./components/TasksBoardColumn.tsx";
 import { buildTasksVirtualRows } from "./tasks-list-rows.ts";
 import type { BoardColumnDef } from "./tasks-board-helpers.ts";
@@ -445,6 +446,193 @@ describe("tasks UI components interactive rendering", () => {
       const pureCol = harness.container.querySelector('[data-testid="pure-today-col"]')!;
       expect(mixedCol.querySelector('[data-slot="task-scheduled-date-badge"]')).not.toBeNull();
       expect(pureCol.querySelector('[data-slot="task-scheduled-date-badge"]')).toBeNull();
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  test("TasksBoardColumn forwards onClickTag and TasksHeaderBar hides groupFilter in agenda & whitelists display options", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const space = makeTestSpace({ id: asSpaceId("spc_board_tag"), name: "Board" });
+    const todo = makeTestWorkflowState({ id: asWorkflowStateId("wfs_board_tag"), name: "Todo", category: "unstarted" });
+    const taggedTask = makeTestTask({
+      id: asTaskId("tsk_board_tag"),
+      spaceId: space.id,
+      statusId: todo.id,
+      title: "Click Tag Card",
+      tags: ["urgent"],
+    });
+    const column: BoardColumnDef = {
+      id: "status:unstarted",
+      title: "Todo",
+      accentClass: "bg-blue-500",
+      droppable: true,
+      items: [taggedTask],
+    };
+
+    const clickedTags: string[] = [];
+    const handle = await renderWithApp(
+      <div>
+        <TasksHeaderBar
+          activeSavedViewId={null}
+          boardGroupBy="schedule"
+          canvasWidth="fluid"
+          groupFilter="all"
+          isReadOnly={false}
+          kpiGroups={[
+            { key: "all", label: "All", count: 3 },
+            { key: "today", label: "Today", count: 1 },
+          ]}
+          onApplySavedView={() => undefined}
+          onBoardGroupByChange={() => undefined}
+          onCanvasWidthChange={() => undefined}
+          onCreateSavedView={() => undefined}
+          onDeleteSavedView={() => undefined}
+          onGroupFilterChange={() => undefined}
+          onOpenQuickAdd={() => undefined}
+          onShowCardDetailsChange={() => undefined}
+          onShowCompletedInAllChange={() => undefined}
+          onViewModeChange={() => undefined}
+          savedViewDeletePending={false}
+          showCardDetails={false}
+          showCompletedInAll={false}
+          taskSavedViews={[]}
+          viewMode="list"
+        />
+        <TasksBoardColumn
+          column={column}
+          onClickTag={(tag) => clickedTags.push(tag)}
+          onDropTask={() => undefined}
+          onToggleComplete={() => undefined}
+          onUpdateSchedule={() => undefined}
+          projectById={new Map()}
+          readonly={false}
+          spacesById={new Map([[space.id, space]])}
+          todayDate="2026-12-12"
+          workflowStateById={new Map([[todo.id, todo]])}
+        />
+      </div>,
+      { container: harness.container },
+    );
+
+    try {
+      const body = harness.document.body;
+      // 1) Tag badge click on board card propagates via onClickTag
+      const tagBtn = [...body.querySelectorAll<HTMLButtonElement>("button")].find((btn) =>
+        btn.textContent?.includes("urgent"),
+      );
+      expect(tagBtn).toBeDefined();
+      act(() => {
+        tagBtn!.click();
+      });
+      expect(clickedTags).toEqual(["urgent"]);
+
+      // 2) List + "all" shows KPI tabs and display popover (without duplicate boardGroupBy)
+      const kpiGroupList = body.querySelector(`[role="group"][aria-label="${translate("tasks.groupAll")}"]`);
+      expect(kpiGroupList).not.toBeNull();
+      expect(kpiGroupList!.textContent).toContain("Today");
+      const displayTrigger = body.querySelector<HTMLButtonElement>('[data-testid="view-display-trigger"]');
+      expect(displayTrigger).not.toBeNull();
+      await act(async () => {
+        displayTrigger!.click();
+        await Promise.resolve();
+      });
+      expect(body.textContent).toContain(translate("tasks.showCardDetailsToggle"));
+      expect(body.textContent).toContain(translate("tasks.bucketCompleted"));
+      expect(body.querySelector('[data-testid="view-display-group-by"]')).toBeNull();
+
+      // 3) List + "today" hides showCompletedInAll while keeping showCardDetails
+      await handle.rerender(
+        <TasksHeaderBar
+          activeSavedViewId={null}
+          boardGroupBy="schedule"
+          canvasWidth="fluid"
+          groupFilter="today"
+          isReadOnly={false}
+          kpiGroups={[{ key: "all", label: "All", count: 3 }, { key: "today", label: "Today", count: 1 }]}
+          onApplySavedView={() => undefined}
+          onBoardGroupByChange={() => undefined}
+          onCanvasWidthChange={() => undefined}
+          onCreateSavedView={() => undefined}
+          onDeleteSavedView={() => undefined}
+          onGroupFilterChange={() => undefined}
+          onOpenQuickAdd={() => undefined}
+          onShowCardDetailsChange={() => undefined}
+          onShowCompletedInAllChange={() => undefined}
+          onViewModeChange={() => undefined}
+          savedViewDeletePending={false}
+          showCardDetails={false}
+          showCompletedInAll={false}
+          taskSavedViews={[]}
+          viewMode="list"
+        />,
+      );
+      const todayDisplayTrigger = body.querySelector<HTMLButtonElement>('[data-testid="view-display-trigger"]');
+      expect(todayDisplayTrigger).not.toBeNull();
+      await act(async () => {
+        todayDisplayTrigger!.click();
+        await Promise.resolve();
+      });
+      expect(body.textContent).toContain(translate("tasks.showCardDetailsToggle"));
+      expect(body.textContent).not.toContain(translate("tasks.bucketCompleted"));
+
+      // 4) Board hides list-only display toggles while keeping KPI tabs (and ViewDisplayPopover is omitted when readonly has no footer actions)
+      await handle.rerender(
+        <TasksHeaderBar
+          activeSavedViewId={null}
+          boardGroupBy="schedule"
+          canvasWidth="fluid"
+          groupFilter="all"
+          isReadOnly
+          kpiGroups={[{ key: "all", label: "All", count: 3 }, { key: "today", label: "Today", count: 1 }]}
+          onApplySavedView={() => undefined}
+          onBoardGroupByChange={() => undefined}
+          onCanvasWidthChange={() => undefined}
+          onCreateSavedView={() => undefined}
+          onDeleteSavedView={() => undefined}
+          onGroupFilterChange={() => undefined}
+          onOpenQuickAdd={() => undefined}
+          onShowCardDetailsChange={() => undefined}
+          onShowCompletedInAllChange={() => undefined}
+          onViewModeChange={() => undefined}
+          savedViewDeletePending={false}
+          showCardDetails={false}
+          showCompletedInAll={false}
+          taskSavedViews={[]}
+          viewMode="board"
+        />,
+      );
+      expect(body.querySelector(`[role="group"][aria-label="${translate("tasks.groupAll")}"]`)).not.toBeNull();
+      expect(body.querySelector('[data-testid="view-display-trigger"]')).toBeNull();
+
+      // 5) Agenda hides KPI tabs (and display popover when readonly)
+      await handle.rerender(
+        <TasksHeaderBar
+          activeSavedViewId={null}
+          boardGroupBy="schedule"
+          canvasWidth="fluid"
+          groupFilter="all"
+          isReadOnly
+          kpiGroups={[{ key: "all", label: "All", count: 3 }, { key: "today", label: "Today", count: 1 }]}
+          onApplySavedView={() => undefined}
+          onBoardGroupByChange={() => undefined}
+          onCanvasWidthChange={() => undefined}
+          onCreateSavedView={() => undefined}
+          onDeleteSavedView={() => undefined}
+          onGroupFilterChange={() => undefined}
+          onOpenQuickAdd={() => undefined}
+          onShowCardDetailsChange={() => undefined}
+          onShowCompletedInAllChange={() => undefined}
+          onViewModeChange={() => undefined}
+          savedViewDeletePending={false}
+          showCardDetails={false}
+          showCompletedInAll={false}
+          taskSavedViews={[]}
+          viewMode="agenda"
+        />,
+      );
+      expect(body.querySelector(`[role="group"][aria-label="${translate("tasks.groupAll")}"]`)).toBeNull();
+      expect(body.querySelector('[data-testid="view-display-trigger"]')).toBeNull();
     } finally {
       await handle.unmount();
     }

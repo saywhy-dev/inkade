@@ -163,10 +163,12 @@ export function ProjectMilestonesSection({
   return (
     <section className="flex flex-col gap-3" data-testid="project-milestones-section">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-foreground">{t("projects.milestonesTitle")}</h2>
-        <span className="font-mono text-xs text-muted-foreground tabular-nums">
-          {milestones.filter((m) => m.completedAt !== null).length}/{milestones.length}
-        </span>
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="text-sm font-semibold text-foreground">{t("projects.milestonesTitle")}</h2>
+          <span className="font-mono text-xs text-muted-foreground tabular-nums">
+            {milestones.filter((m) => m.completedAt !== null).length}/{milestones.length}
+          </span>
+        </div>
         <Select onValueChange={(next) => next && setFilter(next)} value={filter}>
           <SelectTrigger className="h-7 w-auto text-xs" data-testid="project-milestone-filter" size="sm">
             <SelectValue>{t(`projects.milestoneFilter.${filter}`)}</SelectValue>

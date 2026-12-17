@@ -356,7 +356,7 @@ function TaskContextBadgesGroup({
 
       {!singleLine && showDetails && mergedTags.length > 0 && (
         <span className="min-w-12 max-w-full" onClick={(e) => e.stopPropagation()}>
-          <TagList activeTag={activeTagFilter || undefined} formatOverflow={(count) => t("library.moreTagsCount", { count })} maxFallbackVisible={1} onTagClick={(tag) => onClickTag?.(tag)} size="sm" tags={mergedTags} />
+          <TagList activeTag={activeTagFilter || undefined} formatOverflow={(count) => t("library.moreTagsCount", { count })} maxFallbackVisible={1} onTagClick={onClickTag ? (tag) => onClickTag(tag) : undefined} size="sm" tags={mergedTags} />
         </span>
       )}
 

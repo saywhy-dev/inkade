@@ -17,6 +17,7 @@ import {
 } from "@inkade/ui/primitives";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
+import { TechnicalErrorDetails } from "../core/UserFacingErrorNotice.tsx";
 import { LiquidTemplateEditor } from "./LiquidTemplateEditor.tsx";
 import type { TemplateEditorPreset, TemplateVariableSpec } from "./template-catalog.ts";
 
@@ -142,10 +143,12 @@ export function TemplatePropertiesBuilder({
 
   const jsonErrorText =
     parsed.errorKind === "syntax"
-      ? t("templateEditor.propertyJsonInvalid", { error: parsed.errorMessage ?? "" })
+      ? t("templateEditor.propertyJsonInvalidSummary")
       : parsed.errorKind === "not-array"
         ? t("templateEditor.propertyJsonArrayRequired")
         : null;
+  const jsonErrorDetail =
+    parsed.errorKind === "syntax" ? (parsed.errorMessage ?? null) : null;
 
   return (
     <div className="flex w-full flex-col gap-2">
@@ -186,7 +189,8 @@ export function TemplatePropertiesBuilder({
           role="alert"
           tone="danger"
         >
-          {jsonErrorText}
+          <p>{jsonErrorText}</p>
+          <TechnicalErrorDetails detail={jsonErrorDetail} />
         </InlineCallout>
       ) : null}
 

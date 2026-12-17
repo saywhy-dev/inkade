@@ -6,7 +6,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useStartFocusSessionMutation } from "@inkade/sdk/react";
-import { Button, Checkbox, Input } from "@inkade/ui";
+import { Button, Checkbox, Input, SegmentedControl, SegmentedControlItem, StatusDot } from "@inkade/ui";
 import { ArrowUpRightIcon, ClockIcon, CopyIcon, PlayIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useState } from "react";
@@ -15,8 +15,10 @@ import {
   AGENDA_CONFIG,
   clampAgendaDurationMin,
   getTaskPriorityLabelKey,
+  getTaskPriorityStyle,
 } from "../../shared/task-presenters.ts";
 import { inkadeNotifier } from "../../shell/notifier.ts";
+import { isImeReactKeyEvent } from "../../../lib/shortcuts.ts";
 import {
   AGENDA_DURATION_STEPS,
   resolveAgendaDurationStepPatch,
@@ -97,6 +99,7 @@ export function AgendaTaskQuickEditor({
           onBlur={commitTitle}
           onChange={(event) => setTitle(event.target.value)}
           onKeyDown={(event) => {
+            if (isImeReactKeyEvent(event)) return;
             if (event.key === "Enter") {
               event.preventDefault();
               commitTitle();
@@ -115,42 +118,46 @@ export function AgendaTaskQuickEditor({
         <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
           {t("tasks.agendaEventDurationLabel")}
         </span>
-        <div className="flex flex-wrap gap-1">
+        <SegmentedControl className="grid w-full grid-cols-5" size="sm">
           {AGENDA_DURATION_STEPS.map((step) => (
-            <Button
+            <SegmentedControlItem
+              className="min-w-0 justify-center px-1 text-[11px] tabular-nums"
+              data-agenda-duration-step={step}
               disabled={readonly}
               key={step}
               onClick={() => void Promise.resolve(onUpdateSchedule(task, resolveAgendaDurationStepPatch(step)))}
-              size="xs"
-              type="button"
-              variant={durationMin === step ? "secondary" : "outline"}
+              pressed={durationMin === step}
             >
               {formatTaskDurationLabel(step, t)}
-            </Button>
+            </SegmentedControlItem>
           ))}
-        </div>
+        </SegmentedControl>
       </div>
       <div className="flex flex-col gap-1">
         <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
           {t("tasks.agendaEventPriorityLabel")}
         </span>
-        <div className="flex flex-wrap gap-1">
+        <SegmentedControl className="grid w-full grid-cols-5" size="sm">
           {PRIORITY_CHOICES.map((priority) => {
             const choice = priority ?? "none";
+            const priorityStyle = choice !== "none" ? getTaskPriorityStyle(choice) : null;
             return (
-              <Button
+              <SegmentedControlItem
+                className="min-w-0 justify-center gap-1 px-1 text-[11px]"
+                data-agenda-priority-option={choice}
                 disabled={readonly}
                 key={choice}
                 onClick={() => void Promise.resolve(onUpdateSchedule(task, { priority: choice }))}
-                size="xs"
-                type="button"
-                variant={task.priority === choice ? "secondary" : "outline"}
+                pressed={task.priority === choice}
               >
-                {t(getTaskPriorityLabelKey(choice, true))}
-              </Button>
+                {priorityStyle ? (
+                  <StatusDot aria-hidden="true" className={priorityStyle.dotClass} size="xs" />
+                ) : null}
+                <span>{t(getTaskPriorityLabelKey(choice, true))}</span>
+              </SegmentedControlItem>
             );
           })}
-        </div>
+        </SegmentedControl>
       </div>
       {!readonly ? (
         <div className="flex flex-wrap gap-1.5">
@@ -180,13 +187,25 @@ export function AgendaTaskQuickEditor({
           </Button>
         </div>
       ) : null}
-      <div className="flex flex-wrap items-center gap-1.5 border-t border-border/70 pt-2">
+      <div className="flex flex-wrap items-center gap-1 border-t border-border/70 pt-2">
         {!readonly ? (
           <>
-            <Button onClick={() => onUnschedule(task)} size="xs" type="button" variant="outline">
+            <Button
+              className="text-muted-foreground hover:text-foreground"
+              onClick={() => onUnschedule(task)}
+              size="xs"
+              type="button"
+              variant="ghost"
+            >
               {t("tasks.agendaUnscheduleAction")}
             </Button>
-            <Button onClick={() => onDuplicate(task)} size="xs" type="button" variant="outline">
+            <Button
+              className="text-muted-foreground hover:text-foreground"
+              onClick={() => onDuplicate(task)}
+              size="xs"
+              type="button"
+              variant="ghost"
+            >
               <CopyIcon className="size-3" />
               {t("tasks.agendaDuplicateAction")}
             </Button>
@@ -197,7 +216,7 @@ export function AgendaTaskQuickEditor({
           onClick={() => onOpenDetail(task)}
           size="xs"
           type="button"
-          variant="ghost"
+          variant="secondary"
         >
           {t("tasks.agendaOpenDetailsAction")}
           <ArrowUpRightIcon className="size-3" />

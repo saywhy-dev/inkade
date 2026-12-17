@@ -22,6 +22,7 @@ import {
 import type React from "react";
 import { BriefingSourcesSection, BriefingTargetSection } from "./BriefingDialogSections.tsx";
 import type { BriefingDraftState, useBriefingJobs } from "./useBriefingJobs.ts";
+import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 
 export interface BriefingJobDialogProps {
   readonly open: boolean;
@@ -152,6 +153,9 @@ export function BriefingJobDialog({
       <DialogPopup className="max-w-2xl">
         <form
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && isImeReactKeyEvent(e)) e.preventDefault();
+          }}
           onSubmit={(e) => {
             if (missingSourceSpaces) {
               e.preventDefault();

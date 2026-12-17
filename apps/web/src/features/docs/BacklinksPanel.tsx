@@ -13,7 +13,7 @@ import {
   type Space,
   type UnlinkedMentionItem,
 } from "@inkade/core";
-import { DocumentHoverPreviewCard, InkadeInlineMarkdown } from "@inkade/editor/render";
+import { DocumentHoverPreviewPopup, InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useOptionalInkadeSdkContext, useOptionalSyncEngine } from "@inkade/sdk/react";
@@ -27,7 +27,6 @@ import {
   EmptyState,
   EmptyTitle,
   PreviewCard,
-  PreviewCardPopup,
   PreviewCardTrigger,
 } from "@inkade/ui";
 import { ArrowUpRightIcon, Link2Icon, ListTreeIcon } from "@inkade/ui/icons";
@@ -293,9 +292,12 @@ function BacklinkGroupCard({
         {group.doc ? (
           <PreviewCard>
             <PreviewCardTrigger render={triggerBtn} />
-            <PreviewCardPopup className="w-80 p-3">
-              <DocumentHoverPreviewCard compact doc={group.doc} onOpenDocument={onNavigate ? (id) => onNavigate(asDocumentId(id), null) : undefined} space={matchedSpace} />
-            </PreviewCardPopup>
+            <DocumentHoverPreviewPopup
+              compact
+              doc={group.doc}
+              onOpenDocument={onNavigate ? (id) => onNavigate(asDocumentId(id), null) : undefined}
+              space={matchedSpace}
+            />
           </PreviewCard>
         ) : (
           triggerBtn
@@ -313,7 +315,7 @@ function BacklinkGroupCard({
           const anchorText = item.anchor?.anchorText;
           return (
             <button
-              className="group relative flex w-full cursor-pointer flex-col gap-1 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted/50 disabled:cursor-default disabled:hover:bg-transparent"
+              className="group flex w-full cursor-pointer flex-col gap-1 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted/50 disabled:cursor-default disabled:hover:bg-transparent"
               disabled={!targetDocId}
               key={item.id}
               onClick={() => {
@@ -321,13 +323,13 @@ function BacklinkGroupCard({
               }}
               type="button"
             >
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <div className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+              <div className="flex w-full items-center justify-between gap-2 text-xs">
+                <div className="flex min-w-0 flex-1 items-center gap-1.5 text-muted-foreground">
                   {sourceNodeId ? <ListTreeIcon className="size-3.5 shrink-0" /> : <Link2Icon className="size-3.5 shrink-0" />}
                   <span className="truncate">{sourceNode?.contentText || (anchorText ? `#${anchorText}` : t("reader.documentMention"))}</span>
                 </div>
                 {targetDocId ? (
-                  <ArrowUpRightIcon className="pointer-events-none absolute top-3 right-2 size-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+                  <ArrowUpRightIcon className="pointer-events-none size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100" />
                 ) : null}
               </div>
               {snippet ? (

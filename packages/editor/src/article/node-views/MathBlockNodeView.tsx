@@ -4,7 +4,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Selection } from "@tiptap/pm/state";
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
 import { CheckIcon, TrashIcon } from "@inkade/ui/icons";
-import { Button, cn, GridDisclosure, SigmaIcon, Textarea } from "@inkade/ui";
+import { Button, cn, GridDisclosure, isImeReactKeyEvent, SigmaIcon, Textarea } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEditorSurface } from "../../core/editor-surface-context.tsx";
@@ -116,6 +116,7 @@ export function MathBlockNodeView({
         role={readOnly ? undefined : "button"}
         tabIndex={readOnly ? undefined : 0}
         onKeyDown={(e) => {
+          if (isImeReactKeyEvent(e)) return;
           if (!readOnly && !editing && (e.key === "Enter" || e.key === " ")) {
             e.preventDefault();
             setEditing(true);
@@ -148,7 +149,7 @@ export function MathBlockNodeView({
             className="min-h-16 font-mono text-xs"
             onChange={(e) => updateAttributes({ latex: e.target.value })}
             onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return;
+              if (isImeReactKeyEvent(e)) return;
               if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                 e.preventDefault();
                 finishEditing();

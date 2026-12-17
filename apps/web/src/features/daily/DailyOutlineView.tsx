@@ -3,10 +3,12 @@ import {
   Button,
   cn,
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
+  resolveUserFacingError,
 } from "@inkade/ui";
 import { CalendarIcon } from "@inkade/ui/icons";
 import type React from "react";
@@ -16,8 +18,9 @@ import { DocumentHistoryReviewView } from "../docs/history/DocumentHistoryReview
 import { useDocumentReviewRequestHost } from "../docs/history/useDocumentReviewRequestHost.ts";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
 import { openBindingInHostOrTab } from "../shell/embed-host-bridge.ts";
+import { resolveWidthContainerClass } from "../shell/geometry.ts";
 import { ViewHeaderVariantProvider } from "../shell/ViewHeaderBar.tsx";
-import { OutlineTreeSkeleton } from "../shell/ViewSkeletons.tsx";
+import { OutlineTreeSkeleton, TasksListSkeleton } from "../shell/ViewSkeletons.tsx";
 import { TaskDetailDrawer } from "../tasks/TaskDetailDrawer.tsx";
 import { DailyContinueLastBanner } from "./DailyContinueLastBanner.tsx";
 import { DailyFocusRail } from "./DailyFocusRail.tsx";
@@ -52,6 +55,15 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
   } = state;
   const reviewHost = useDocumentReviewRequestHost(dailyDoc?.id ?? null);
 
+  const dailyError: unknown = dailyQuery.isError ? dailyQuery.error : null;
+  const resolvedError = dailyError
+    ? resolveUserFacingError(dailyError, {
+        title: t("daily.loadFailedTitle", { date: activeDate }),
+        fallbackDescription: t("daily.loadFailedFallback"),
+      })
+    : null;
+  const redactedErrorDetail = resolvedError?.technicalDetail?.trim() ?? "";
+
   const canvasBody = (
     <>
       <DailyTemplateOfferBanner state={state} />
@@ -59,26 +71,49 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
       <div className="flex min-h-0 flex-1 flex-col items-stretch gap-6 overflow-hidden lg:flex-row">
         <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col gap-3 overflow-hidden">
           {dailyQuery.isPending ? (
-            <div className="min-h-0 flex-1 overflow-y-auto pb-4">
-              <OutlineTreeSkeleton rows={7} showToolbar={viewMode !== "tasks"} />
-            </div>
+            viewMode === "tasks" ? (
+              <TasksListSkeleton
+                className={cn(
+                  "w-full",
+                  resolveWidthContainerClass({ kind: "reader", measure: readerMeasure }),
+                )}
+                showComposer
+              />
+            ) : (
+              <div className="min-h-0 flex-1 overflow-y-auto pb-4">
+                <OutlineTreeSkeleton rows={7} showToolbar />
+              </div>
+            )
           ) : dailyQuery.isError || !dailyDoc ? (
             <div className="min-h-0 flex-1 overflow-y-auto pb-4">
-              <Empty className="rounded-lg py-12" surface="dashed">
+              <Empty className="rounded-lg py-12" data-testid="daily-load-error-card" surface="dashed">
                 <EmptyHeader>
                   <EmptyMedia variant="icon">
                     <CalendarIcon />
                   </EmptyMedia>
                   <EmptyTitle>{t("daily.loadFailedTitle", { date: activeDate })}</EmptyTitle>
                   <EmptyDescription>
-                    {dailyQuery.error instanceof Error
-                      ? dailyQuery.error.message
-                      : t("daily.loadFailedFallback")}
+                    {resolvedError?.description ?? t("daily.loadFailedFallback")}
                   </EmptyDescription>
+                  {redactedErrorDetail ? (
+                    <details
+                      className="mt-2 w-full max-w-md rounded-md border border-border/70 bg-muted/25 px-2.5 py-1.5 text-left"
+                      data-testid="daily-load-error-details"
+                    >
+                      <summary className="cursor-pointer text-[11px] font-medium text-muted-foreground">
+                        {t("daily.technicalDetails")}
+                      </summary>
+                      <p className="mt-1 break-words font-mono text-[11px] text-muted-foreground">
+                        {redactedErrorDetail}
+                      </p>
+                    </details>
+                  ) : null}
                 </EmptyHeader>
-                <Button onClick={() => void dailyQuery.refetch()} size="sm" variant="outline">
-                  {t("common.retry")}
-                </Button>
+                <EmptyContent>
+                  <Button onClick={() => void dailyQuery.refetch()} size="sm" variant="outline">
+                    {t("common.retry")}
+                  </Button>
+                </EmptyContent>
               </Empty>
             </div>
           ) : (

@@ -7,11 +7,11 @@ import {
   CodeFileIcon,
   Columns2Icon,
   DownloadIcon,
+  ExportIcon,
   EyeIcon,
   EyeOffIcon,
   FileTextIcon,
   FolderMoveIcon,
-  GitDiffIcon,
   Link2Icon,
   PinIcon,
   PinOffIcon,
@@ -72,7 +72,7 @@ function buildViewGroupItems(
   supportsDirectMarkdown: boolean,
   t: DocumentMenuTranslateFn,
 ): EntityActionSpec[] {
-  const { doc, isReadOnly, editing, isLgUp, splitMode, shareViewerContext } = props;
+  const { isReadOnly, editing, isLgUp, splitMode, shareViewerContext } = props;
   const items: EntityActionSpec[] = [
     {
       kind: "item",
@@ -89,15 +89,6 @@ function buildViewGroupItems(
       label: t("editor.findActionAria"),
       icon: <SearchIcon className="size-3.5" />,
       onSelect: props.onToggleFind,
-    });
-  }
-  if (doc.version > 1) {
-    items.push({
-      kind: "item",
-      id: "history-review",
-      label: t("reader.viewDiff"),
-      icon: <GitDiffIcon className="size-3.5" />,
-      onSelect: props.onOpenHistoryReview ?? props.onToggleAgentDiff,
     });
   }
   if (supportsDirectMarkdown) {
@@ -235,7 +226,7 @@ function buildFileGroupItems(
       kind: "sub",
       id: "export-sub",
       label: t("common.contextExport"),
-      icon: <DownloadIcon className="size-3.5" />,
+      icon: <ExportIcon className="size-3.5" />,
       items: [
         { kind: "item", id: "md", label: t("document.exportMarkdownLabel"), icon: <DownloadIcon className="size-3.5" />, onSelect: props.onExportMd },
         { kind: "item", id: "html", label: t("editor.exportHtmlAction"), icon: <CodeFileIcon className="size-3.5" />, onSelect: props.onExportHtml },

@@ -8,7 +8,7 @@ import type {
   ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button } from "@inkade/ui";
+import { Badge, Button, isImeReactKeyEvent } from "@inkade/ui";
 import { SendIcon } from "@inkade/ui/icons";
 import type React from "react";
 import type { StructuredCommentMentionOutput } from "./agent-mention.ts";
@@ -110,6 +110,7 @@ export function MarginaliaReplyComposer({
     <div className="mt-2 flex flex-col gap-1.5 border-t border-border/60 pt-2">
       <div
         onKeyDown={(event) => {
+          if (isImeReactKeyEvent(event)) return;
           if (!shouldSubmitOnKeyDown || !shouldSubmitOnKeyDown(event) || !replyDraft.trim() || !canAddComment) return;
           event.preventDefault();
           submitReply();

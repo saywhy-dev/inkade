@@ -554,4 +554,28 @@ describe("Projects V2 presenters and components", () => {
       label: "related doc created and linked",
     });
   });
+
+  it("keeps ProjectMilestonesSection heading and count left-aligned away from the filter select", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const project = makeTestProject({ id: asProjectId("prj_align_1"), name: "Align" });
+    const client = createTestInkadeClient();
+    client.projects.listMilestones = () => Promise.resolve([]);
+    const app = await renderWithApp(
+      <ProjectMilestonesSection projectId={project.id} readonly={false} />,
+      { container: harness.container, client },
+    );
+    try {
+      const section = await waitForCondition(
+        () => harness!.container.querySelector<HTMLElement>('[data-testid="project-milestones-section"]'),
+        { label: "milestones section rendered" },
+      );
+      const headerRow = section.firstElementChild as HTMLElement;
+      expect(headerRow.firstElementChild?.tagName).toBe("DIV");
+      expect(headerRow.firstElementChild?.querySelector("h2")?.textContent).toBe("Milestones");
+      expect(headerRow.firstElementChild?.textContent).toContain("0/0");
+      expect(headerRow.querySelector('[data-testid="project-milestone-filter"]')).not.toBeNull();
+    } finally {
+      await app.unmount();
+    }
+  });
 });

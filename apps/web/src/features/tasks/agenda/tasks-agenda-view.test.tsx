@@ -3,7 +3,11 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { asSpaceId, asTaskId, type TaskRecord } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { act } from "react";
-import { installWebDomHarness, type WebDomHarness } from "../../../test-utils/dom-harness.ts";
+import {
+  installWebDomHarness,
+  waitForCondition,
+  type WebDomHarness,
+} from "../../../test-utils/dom-harness.ts";
 import { makeTestTask } from "../../../test-utils/factories.ts";
 import { createTestInkadeClient } from "../../../test-utils/factories.ts";
 import {
@@ -14,6 +18,7 @@ import {
 import { usePreferencesStore } from "../../shell/preferences-store.ts";
 import { TasksAgendaView, type TasksAgendaQuickAddDraft } from "../TasksAgendaView.tsx";
 import type { TaskSchedulePatch } from "../schedule-presets.ts";
+import { useAgendaTaskCompletion } from "./useAgendaTaskCompletion.ts";
 
 const TODAY = "2026-12-11";
 
@@ -208,5 +213,144 @@ describe("TasksAgendaView assembly", () => {
     expect(usePreferencesStore.getState().preferences.agenda.sidebarCollapsed).toBe(true);
     const headers = harness.container.querySelectorAll('[data-pane-header="true"][data-pane-seam-group="tasks-agenda"]');
     expect(headers.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("opens Calendar Layers from the top-right toolbar popover", async () => {
+    await mount();
+    const layersTrigger = harness.container.querySelector<HTMLButtonElement>(
+      '[data-testid="agenda-layers-trigger"]',
+    );
+    expect(layersTrigger).not.toBeNull();
+    click(layersTrigger);
+    const layers = await waitForCondition(
+      () => harness.document.body.querySelector<HTMLElement>('[data-testid="agenda-calendar-layers"]'),
+      { label: "toolbar calendar layers popover" },
+    );
+    click(layers.querySelector('[data-agenda-color-mode="priority"]'));
+    expect(usePreferencesStore.getState().preferences.agenda.colorMode).toBe("priority");
+  });
+
+  it("opens detail drawer on cross-page summary click and matches week toolbar count/duration scope", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    usePreferencesStore.getState().updatePreferences({
+      agenda: { defaultView: "timeGridWeek", sidebarCollapsed: false },
+    });
+    const openedIds: string[] = [];
+    const client = createTestInkadeClient();
+    client.calendar.listSubscriptions = () => Promise.resolve([]);
+    const queryClient = createTestQueryClient();
+    const summaryId = asTaskId("tsk_week_summary");
+    const mondayTask = makeTestTask({
+      id: asTaskId("tsk_monday"),
+      title: "Monday task",
+      spaceId: asSpaceId("spc_work"),
+      scheduledDate: "2026-12-07",
+      scheduledStartMin: 9 * 60,
+      scheduledSlot: "morning",
+      durationMin: 45,
+      timezone: "UTC",
+    });
+    queryClient.setQueryData(inkadeQueryKeys.calendarEvents({ start: "2026-12-07", end: "2026-12-13" }), {
+      events: [],
+      tasks: [
+        {
+          taskId: summaryId,
+          taskKey: "TSK-88",
+          spaceId: asSpaceId("spc_work"),
+          projectId: null,
+          statusId: "wfs_todo",
+          priority: "p2",
+          title: "Summary week block",
+          scheduledDate: "2026-12-09",
+          scheduledStartMin: 11 * 60,
+          scheduledSlot: "morning",
+          durationMin: 60,
+          dueDate: null,
+          dueTimeMin: null,
+          recurrenceRule: null,
+          completedAt: null,
+          canceledAt: null,
+        },
+      ],
+    });
+    queryClient.setQueryData(inkadeQueryKeys.calendarSubscriptions(), []);
+    rendered = await renderWithApp(
+      <TasksAgendaView
+        onOpenDetail={(next) => openedIds.push(next.id)}
+        onSelectTaskId={(taskId) => openedIds.push(taskId)}
+        onToggleComplete={() => undefined}
+        onUpdateSchedule={() => undefined}
+        showCompletedOverride={false}
+        statusFilterOverridesCompleted
+        tasks={[mondayTask]}
+        todayDate={TODAY}
+      />,
+      { client, queryClient, container: harness.container },
+    );
+
+    const toolbar = harness.container.querySelector<HTMLElement>('[data-testid="agenda-toolbar"]')!;
+    expect(toolbar.textContent).toContain("2 planned · 105m total");
+
+    const summaryPill = [...harness.container.querySelectorAll<HTMLElement>(".inkade-fc-task-event")].find(
+      (el) => el.textContent?.includes("Summary week block"),
+    );
+    expect(summaryPill).toBeDefined();
+    click(summaryPill);
+    expect(openedIds).toEqual([summaryId]);
+
+    // When onSelectTaskId is omitted, clicking a cross-page task_summary pill is a safe no-op
+    // and never invokes onOpenDetail with a partial TaskRecord cast.
+    await rendered.rerender(
+      <TasksAgendaView
+        onOpenDetail={(next) => openedIds.push(next.id)}
+        onToggleComplete={() => undefined}
+        onUpdateSchedule={() => undefined}
+        showCompletedOverride={false}
+        statusFilterOverridesCompleted
+        tasks={[mondayTask]}
+        todayDate={TODAY}
+      />,
+    );
+    click(summaryPill);
+    expect(openedIds).toEqual([summaryId]);
+
+    const optionsTrigger = harness.container.querySelector<HTMLButtonElement>(
+      '[data-testid="agenda-view-options-trigger"]',
+    );
+    click(optionsTrigger);
+    const optionsPanel = await waitForCondition(
+      () => harness.document.body.querySelector<HTMLElement>('[data-testid="agenda-view-options"]'),
+      { label: "agenda options popover with override" },
+    );
+    const completedSwitch = optionsPanel.querySelector<HTMLElement>(
+      '[data-testid="agenda-show-completed-switch"]',
+    );
+    expect(completedSwitch?.hasAttribute("data-disabled") || completedSwitch?.getAttribute("aria-disabled") === "true").toBe(true);
+    expect(completedSwitch?.getAttribute("aria-checked")).toBe("false");
+    expect(optionsPanel.querySelector("[data-agenda-completed-override-hint]")).not.toBeNull();
+  });
+
+  it("useAgendaTaskCompletion delegates directly to SDK without local optimistic overrides while keeping latestByIdRef", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const first = makeTask();
+    const calls: boolean[] = [];
+    let latestState: ReturnType<typeof useAgendaTaskCompletion> | null = null;
+    function Probe({ items }: { readonly items: readonly TaskRecord[] }): null {
+      latestState = useAgendaTaskCompletion(items, (_t, next) => calls.push(next));
+      return null;
+    }
+    rendered = await renderWithApp(<Probe items={[first]} />, { container: harness.container });
+    expect(latestState!.tasks).toEqual([first]);
+    expect(latestState!.findLatestTask(first.id)).toBe(first);
+
+    act(() => {
+      latestState!.toggleComplete(first, true);
+    });
+    expect(calls).toEqual([true]);
+    // No duplicate local optimistic mutation: `tasks` stays identical to the input prop.
+    expect(latestState!.tasks[0]?.completedAt).toBeNull();
+
+    await rendered.rerender(<Probe items={[]} />);
+    expect(latestState!.findLatestTask(first.id)).toBe(first);
   });
 });

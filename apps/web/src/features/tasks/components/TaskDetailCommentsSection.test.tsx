@@ -164,4 +164,81 @@ describe("TaskDetailCommentsSection unified @agent mentions & idle guard", () =>
     expect(createdInputs[0]?.bindingId ?? null).toBeNull();
     expect(dispatchedIds).toHaveLength(0);
   });
+
+  it("ignores Enter during CJK IME composition (isComposing or keyCode 229) without submitting", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const dom = harness;
+    const task = makeTestTask({ id: asDocumentId("tsk_cmt_ime") as unknown as ReturnType<typeof makeTestTask>["id"] });
+    const createdInputs: Array<Record<string, unknown>> = [];
+    const client = createTestInkadeClient((input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/comments") && init?.method === "POST") {
+        createdInputs.push({ url });
+        return Promise.resolve(
+          new Response(JSON.stringify({ comment: makeTestComment({ id: asEntityCommentId("cmt_ime") }) }), {
+            status: 201,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ comments: [], sessions: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    });
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(inkadeQueryKeys.entityComments({ targetType: "task", targetId: task.id }), []);
+    queryClient.setQueryData(inkadeQueryKeys.bridgeSessions({ status: "online" }), []);
+
+    handle = await renderWithApp(
+      <TaskDetailCommentsSection bindings={[]} readonly={false} task={task} />,
+      { container: dom.container, client, queryClient },
+    );
+    const input = await waitForCondition(
+      () => dom.container.querySelector<HTMLInputElement>('[data-testid="task-comment-input"]'),
+      { label: "task comment input mounted for IME" },
+    );
+    act(() => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value")?.set?.call(
+        input,
+        "nihao",
+      );
+      input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    });
+
+    const composingEvent = new dom.window.KeyboardEvent("keydown", {
+      key: "Enter",
+      isComposing: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    const safari229Event = new dom.window.KeyboardEvent("keydown", {
+      key: "Enter",
+      isComposing: false,
+      keyCode: 229,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      input.dispatchEvent(composingEvent);
+      input.dispatchEvent(safari229Event);
+    });
+    expect(composingEvent.defaultPrevented).toBe(true);
+    expect(safari229Event.defaultPrevented).toBe(true);
+    expect(createdInputs).toHaveLength(0);
+
+    const normalEnterEvent = new dom.window.KeyboardEvent("keydown", {
+      key: "Enter",
+      isComposing: false,
+      keyCode: 13,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      input.dispatchEvent(normalEnterEvent);
+    });
+    expect(normalEnterEvent.defaultPrevented).toBe(false);
+  });
 });

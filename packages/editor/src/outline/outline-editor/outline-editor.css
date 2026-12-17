@@ -140,6 +140,10 @@
 
 /* Document flow preset: the very same stable-nodeId outline, rendered as an article.
  * Top-level items read like paragraphs; nested items stay collapsible indented blocks. */
+.inkade-pm-outliner[data-outline-view-mode="document"] {
+  padding-left: 1.5rem;
+}
+
 .inkade-pm-outliner[data-outline-view-mode="document"] .ProseMirror {
   gap: 0.625rem;
 }
@@ -186,4 +190,38 @@
   > [data-outline-gutter="true"]
   > [data-outline-handle="true"] {
   opacity: 0.5;
+}
+
+/* Touch / narrow / mobile-editor parity: expose dedicated node menu trigger without requiring hover,
+ * and reserve trailing padding so the menu button never obscures node text. */
+@media (hover: none), (pointer: coarse), (max-width: 767px) {
+  .inkade-pm-outliner [data-outline-item]:not([data-readonly="true"]) > [data-outline-menu-trigger="true"] {
+    display: inline-flex;
+  }
+
+  .inkade-pm-outliner [data-outline-item]:not([data-readonly="true"]) [data-outline-paragraph] {
+    padding-right: 2.25rem;
+  }
+
+  .inkade-pm-outliner [data-outline-item] > [data-outline-gutter="true"] > [data-outline-handle="true"],
+  .inkade-pm-outliner[data-outline-view-mode="document"]
+    [data-outline-item][data-document-top-level="true"]
+    > [data-outline-gutter="true"]
+    > [data-outline-handle="true"] {
+    opacity: 0.7;
+  }
+}
+
+:root[data-mobile-editor="true"]
+  .inkade-pm-outliner
+  [data-outline-item]:not([data-readonly="true"])
+  > [data-outline-menu-trigger="true"] {
+  display: inline-flex;
+}
+
+:root[data-mobile-editor="true"]
+  .inkade-pm-outliner
+  [data-outline-item]:not([data-readonly="true"])
+  [data-outline-paragraph] {
+  padding-right: 2.25rem;
 }

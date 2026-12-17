@@ -17,7 +17,7 @@ import {
   useOptionalSyncEngine,
   useSyncMergeReviews,
 } from "@inkade/sdk/react";
-import { cn, ScrollArea } from "@inkade/ui";
+import { cn, resolveUserFacingError, ScrollArea } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
@@ -32,7 +32,7 @@ import { DailyOutlineView } from "../daily/DailyOutlineView.tsx";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
-import { DocumentDetailSkeleton } from "../shell/ViewSkeletons.tsx";
+import { DocumentDetailHeaderSkeleton, DocumentDetailSkeleton } from "../shell/ViewSkeletons.tsx";
 import { AutoMergeReviewBanner } from "../sync/index.ts";
 import { renderDetailDialogs, type DetailClientCallbacks } from "./document-detail-dialogs.tsx";
 import { buildDocumentHeaderProps, buildDocumentReviewProps } from "./document-detail-view-props.ts";
@@ -422,15 +422,29 @@ function DocumentDetailViewWithState({
     return <DocumentAnnotationUiProvider value={providerValue}>{layout}</DocumentAnnotationUiProvider>;
   };
 
-  if (!doc && docQuery.isPending) return wrapWorkspace(<DocumentDetailSkeleton isSplitOpen={state.isLgUp && stage.splitMode !== "closed"} />);
+  if (!doc && docQuery.isPending) {
+    return wrapWorkspace(
+      <DocumentDetailSkeleton
+        compact={state.embeddedInList}
+        isSplitOpen={state.isLgUp && stage.splitMode !== "closed"}
+      />,
+      state.embeddedInList ? undefined : <DocumentDetailHeaderSkeleton />,
+    );
+  }
   if (!doc) {
     const isError = docQuery.isError;
     const notFound = !isError || isDocumentNotFoundError(docQuery.error);
+    const resolvedError = isError && !notFound
+      ? resolveUserFacingError(docQuery.error, {
+          title: t("document.loadFailedTitle"),
+          fallbackDescription: t("document.loadFailedDesc"),
+        })
+      : null;
     const detail = isError && docQuery.error instanceof Error && docQuery.error.message.trim() ? docQuery.error.message : state.documentId;
     const backToLibrary = { label: t("document.backToLibrary"), onClick: () => navigation.openLibrary() };
     return wrapWorkspace(
       <ViewLoadErrorCard
-        description={notFound ? t("document.notFoundDesc") : t("document.loadFailedDesc")}
+        description={notFound ? t("document.notFoundDesc") : (resolvedError?.description ?? t("document.loadFailedDesc"))}
         detail={detail}
         kind={notFound ? "not-found" : "error"}
         onRetry={isError ? () => void docQuery.refetch() : undefined}

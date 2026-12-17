@@ -7,17 +7,20 @@ import {
   SYSTEM_SPACE_ID,
   type AttachmentId,
   type AttachmentRecord,
+  type CalendarScheduledTaskItem,
   type EntityAttachmentRecord,
   type ObjectBlobRecord,
   type OpenEntityType,
   type PaginatedEntityCommentsResponse,
   type PaginatedTaskListResponse,
+  type ProjectId,
   type SpaceId,
   type TaskId,
   type TaskRecord,
 } from "@inkade/core";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import type { ListTasksParams } from "../../client.ts";
+import { invalidateQueryKeyPreservingActiveFetchMore } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import {
   buildReplicaEntityRecord,
@@ -29,7 +32,13 @@ import {
   type ReadReplicaEntityCommentsFilter,
   type ReadReplicaEntityLinksParams,
 } from "./replica-readers.ts";
+import { hasBootstrappedReplica } from "./replica-reader-primitives.ts";
 import { readReplicaTask, readReplicaTasks, readReplicaTaskSubtasks } from "./replica-tasks.ts";
+import {
+  buildProjectedCalendarTasks,
+  resolveCalendarOverviewTarget,
+  sortCalendarScheduledTaskItems,
+} from "./calendar-projection-helpers.ts";
 
 const DEFAULT_TASK_PAGE_SIZE = 200;
 const DEFAULT_COMMENT_PAGE_SIZE = 100;
@@ -107,7 +116,82 @@ function buildTaskInfinitePagesData(
   return { pages, pageParams };
 }
 
-/** Projects mounted task lists, infinite task pages, and task subtask caches from `replicaStore`. */
+async function syncCalendarEventCachesFromReplica(
+  queryClient: QueryClient,
+  replicaStore: LocalReplicaStore,
+  readUnpaginated: (filter: ListTasksParams) => Promise<TaskRecord[] | null>,
+  options: CacheSyncSetOptions | undefined,
+  setOpts: { readonly updatedAt: number } | undefined,
+): Promise<void> {
+  const queryType = options?.activeOnly ? "active" : "all";
+  const queries = queryClient
+    .getQueryCache()
+    .findAll({ queryKey: inkadeQueryKeys.calendarEventsPrefix(), type: queryType });
+  if (queries.length === 0) return;
+
+  const meta = await replicaStore.getMeta();
+  const bootstrapped = hasBootstrappedReplica(meta);
+  const knownTaskIds = bootstrapped
+    ? null
+    : new Set((await replicaStore.listEntities("task")).map((entity) => entity.entityId));
+
+  for (const q of queries) {
+    if (shouldSkipSyncTarget(q, options)) continue;
+    const key = q.queryKey;
+    if (key.length !== 3 || (!isPlainRecord(key[2]) && key[2] !== undefined)) continue;
+    if (Array.isArray(q.state.data)) continue;
+
+    const overview = resolveCalendarOverviewTarget(q.state.data);
+    if (!overview) {
+      invalidateQueryKeyPreservingActiveFetchMore(queryClient, key);
+      continue;
+    }
+
+    const filter = (key[2] ?? {}) as {
+      readonly start?: unknown;
+      readonly end?: unknown;
+      readonly spaceId?: unknown;
+      readonly projectId?: unknown;
+      readonly includeCompleted?: unknown;
+    };
+    const replicaTasks = await readUnpaginated({
+      ...(typeof filter.spaceId === "string" ? { spaceId: filter.spaceId as SpaceId } : {}),
+      ...(typeof filter.projectId === "string" ? { projectId: filter.projectId as ProjectId } : {}),
+      includeCompleted: filter.includeCompleted !== false,
+    });
+    if (replicaTasks === null) {
+      invalidateQueryKeyPreservingActiveFetchMore(queryClient, key);
+      continue;
+    }
+
+    const projected = buildProjectedCalendarTasks(replicaTasks, filter);
+    let nextTasks: CalendarScheduledTaskItem[];
+    if (bootstrapped || !knownTaskIds) {
+      nextTasks = projected;
+    } else {
+      const projectedById = new Map(projected.map((item) => [item.taskId, item] as const));
+      const merged: CalendarScheduledTaskItem[] = [];
+      for (const existingItem of overview.tasks) {
+        if (!knownTaskIds.has(existingItem.taskId)) {
+          merged.push(existingItem);
+          continue;
+        }
+        const replacement = projectedById.get(existingItem.taskId);
+        if (replacement) {
+          merged.push(replacement);
+          projectedById.delete(existingItem.taskId);
+        }
+      }
+      for (const remaining of projectedById.values()) {
+        merged.push(remaining);
+      }
+      nextTasks = sortCalendarScheduledTaskItems(merged);
+    }
+    queryClient.setQueryData(key, { ...overview, tasks: nextTasks }, setOpts);
+  }
+}
+
+/** Projects mounted task lists, infinite task pages, task subtasks, and calendar overview caches from `replicaStore`. */
 export async function syncTaskCachesFromReplica(
   queryClient: QueryClient,
   replicaStore: LocalReplicaStore | null,
@@ -192,6 +276,14 @@ export async function syncTaskCachesFromReplica(
       queryClient.removeQueries({ queryKey: key, exact: true });
     }
   }
+
+  await syncCalendarEventCachesFromReplica(
+    queryClient,
+    replicaStore,
+    readUnpaginated,
+    options,
+    setOpts,
+  );
 }
 
 function collectCachedCommentTargetTitles(existingData: unknown): ReadonlyMap<string, string> {

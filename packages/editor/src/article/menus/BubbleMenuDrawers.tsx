@@ -1,25 +1,26 @@
 "use client";
 
 import type {
-  AdeThreadBinding,
   CommentColor,
   HighlightColor,
   ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, cn, EditorPopoverSurface, GlideHighlight, Input, Separator } from "@inkade/ui";
+import {
+  Button,
+  cn,
+  EditorPopoverSurface,
+  GlideHighlight,
+  Input,
+  isImeReactKeyEvent,
+  Separator,
+} from "@inkade/ui";
 import type { Editor } from "@tiptap/react";
 import { EraserIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ARTICLE_BLOCK_TYPES } from "../../core/editor-actions.ts";
 import { COMMENT_COLOR_SPECS } from "../../core/marginalia-colors.ts";
-import {
-  AgentMentionInlineMenu,
-  AgentMentionPickerTriggerButton,
-  AgentMentionSelectedPill,
-} from "../../core/MarginaliaReplyParts.tsx";
-import { useAgentMentionComposer } from "../../core/useAgentMentionComposer.ts";
 import { normalizeExternalUrl } from "../../core/url-utils.ts";
 import {
   BUBBLE_MENU_PLUGIN_KEYS,
@@ -33,15 +34,7 @@ export type BubbleDrawerState =
   | { readonly kind: "closed" }
   | { readonly kind: "turn" }
   | { readonly kind: "highlight" }
-  | { readonly kind: "link"; readonly draft: string; readonly error: string | null }
-  | {
-      readonly kind: "note";
-      readonly quote: string;
-      readonly prefixContext: string;
-      readonly suffixContext: string;
-      readonly color: CommentColor;
-      readonly draft: string;
-    };
+  | { readonly kind: "link"; readonly draft: string; readonly error: string | null };
 
 export const CLOSED_BUBBLE_DRAWER: BubbleDrawerState = { kind: "closed" };
 
@@ -137,7 +130,6 @@ export interface BubbleMenuDrawerProps {
   readonly editor: Editor;
   readonly drawer: BubbleDrawerState;
   readonly hasActiveLink: boolean;
-  readonly bindings?: readonly AdeThreadBinding[] | undefined;
   readonly setDrawer: React.Dispatch<React.SetStateAction<BubbleDrawerState>>;
   readonly onHighlightSelection?:
     | ((input: { readonly quote: string; readonly color: HighlightColor }) => void)
@@ -155,137 +147,11 @@ export interface BubbleMenuDrawerProps {
 }
 
 const BUBBLE_TURN_SPECS = ARTICLE_BLOCK_TYPES.filter((spec) => spec.includeInBubbleTurn);
-const EMPTY_DRAWER_BINDINGS: readonly AdeThreadBinding[] = [];
-
-function BubbleNotePanel({
-  bindings,
-  drawer,
-  setDrawer,
-  onCreateComment,
-}: {
-  readonly bindings: readonly AdeThreadBinding[];
-  readonly drawer: Extract<BubbleDrawerState, { readonly kind: "note" }>;
-  readonly setDrawer: React.Dispatch<React.SetStateAction<BubbleDrawerState>>;
-  readonly onCreateComment: NonNullable<BubbleMenuDrawerProps["onCreateComment"]>;
-}): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const {
-    mentionCandidates,
-    filteredMentionCandidates,
-    selectedMentionCandidate,
-    structuredPayload,
-    mentionPickerOpen,
-    setMentionPickerOpen,
-    showMentionMenu,
-    handleSelectMentionCandidate,
-    clearMentionSelection,
-  } = useAgentMentionComposer({
-    draft: drawer.draft,
-    onDraftChange: (nextDraft) =>
-      setDrawer((prev) => (prev.kind === "note" ? { ...prev, draft: nextDraft } : prev)),
-    bindings,
-  });
-
-  return (
-    <EditorPopoverSurface
-      as="form"
-      className="w-80"
-      data-slot="editor-bubble-note-panel"
-      density="panel"
-      noValidate
-      onSubmit={(e) => {
-        e.preventDefault();
-        onCreateComment({
-          quote: drawer.quote,
-          prefixContext: drawer.prefixContext,
-          suffixContext: drawer.suffixContext,
-          color: drawer.color,
-          bodyMarkdown: structuredPayload.bodyMarkdown.trim(),
-          ...(structuredPayload.mentionBindingId
-            ? { mentionBindingId: structuredPayload.mentionBindingId }
-            : {}),
-        });
-        clearMentionSelection();
-        setDrawer(CLOSED_BUBBLE_DRAWER);
-      }}
-    >
-      <div className="flex items-center gap-1.5">
-        {COMMENT_COLOR_SPECS.map((spec) => (
-          <button
-            aria-label={t(spec.i18nKey)}
-            className={cn(
-              "size-4 cursor-pointer rounded-full border border-black/10 transition-transform hover:scale-110 dark:border-white/15",
-              spec.swatchClass,
-              drawer.color === spec.color &&
-                "outline-2 outline-offset-1 outline-foreground/75",
-            )}
-            key={spec.color}
-            onClick={() => setDrawer({ ...drawer, color: spec.color })}
-            type="button"
-          />
-        ))}
-      </div>
-      <Input
-        autoFocus
-        onChange={(e) => setDrawer({ ...drawer, draft: e.target.value })}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.preventDefault();
-            clearMentionSelection();
-            setDrawer(CLOSED_BUBBLE_DRAWER);
-          }
-        }}
-        placeholder={t("reader.notePlaceholder")}
-        size="sm"
-        value={drawer.draft}
-      />
-      {showMentionMenu && (
-        <AgentMentionInlineMenu
-          candidates={filteredMentionCandidates}
-          onSelectCandidate={handleSelectMentionCandidate}
-        />
-      )}
-      {selectedMentionCandidate && (
-        <AgentMentionSelectedPill
-          candidate={selectedMentionCandidate}
-          onClear={clearMentionSelection}
-        />
-      )}
-      <div className="flex items-center justify-between gap-1.5">
-        <div>
-          {mentionCandidates.length > 0 && (
-            <AgentMentionPickerTriggerButton
-              onToggle={() => setMentionPickerOpen((prev) => !prev)}
-              open={mentionPickerOpen}
-            />
-          )}
-        </div>
-        <div className="flex items-center gap-1.5">
-          <Button
-            onClick={() => {
-              clearMentionSelection();
-              setDrawer(CLOSED_BUBBLE_DRAWER);
-            }}
-            size="sm"
-            type="button"
-            variant="ghost"
-          >
-            {t("common.cancel")}
-          </Button>
-          <Button size="sm" type="submit">
-            {t("reader.saveNote")}
-          </Button>
-        </div>
-      </div>
-    </EditorPopoverSurface>
-  );
-}
 
 export function BubbleMenuDrawer({
   editor,
   drawer,
   hasActiveLink,
-  bindings = EMPTY_DRAWER_BINDINGS,
   setDrawer,
   onHighlightSelection,
   onCreateComment,
@@ -413,6 +279,7 @@ export function BubbleMenuDrawer({
               className="w-52 max-w-[55vw] text-xs"
               onChange={(e) => setDrawer({ ...drawer, draft: e.target.value, error: null })}
               onKeyDown={(e) => {
+                if (isImeReactKeyEvent(e)) return;
                 if (e.key === "Escape") {
                   e.preventDefault();
                   setDrawer(CLOSED_BUBBLE_DRAWER);
@@ -441,17 +308,6 @@ export function BubbleMenuDrawer({
           </div>
           {drawer.error && <p className="px-1 text-xs text-destructive-text">{drawer.error}</p>}
         </EditorPopoverSurface>
-      );
-
-    case "note":
-      if (!onCreateComment) return null;
-      return (
-        <BubbleNotePanel
-          bindings={bindings}
-          drawer={drawer}
-          onCreateComment={onCreateComment}
-          setDrawer={setDrawer}
-        />
       );
   }
 }

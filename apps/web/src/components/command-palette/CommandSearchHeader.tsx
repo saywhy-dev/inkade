@@ -1,6 +1,6 @@
 import type { Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, CommandInput, FilterChip, InlineCallout, Kbd, SpaceIcon } from "@inkade/ui";
+import { Badge, Button, CommandInput, FilterChip, InlineCallout, Kbd, resolveUserFacingError, SpaceIcon } from "@inkade/ui";
 import { CloseIcon, SearchIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useRef } from "react";
@@ -46,7 +46,7 @@ function CommandQuickFilterChips({
   useOverflowFadeX(chipsRef);
   return (
     <div
-      className="inkade-scroll-fade-x flex items-center gap-1 overflow-x-auto border-b border-border/50 px-3.5 py-1.5 pe-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className="inkade-scroll-fade-x flex items-center gap-1 overflow-x-auto border-b border-border/50 px-3 py-1.5 pe-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       data-testid="command-quick-filter-chips"
       ref={chipsRef}
     >
@@ -167,6 +167,10 @@ export function CommandSearchHeader({
     ((Boolean(onToggleSpace) && spaces.length > 0) ||
       (Boolean(onToggleTag) && availableTags.length > 0));
 
+  const resolvedFallbackError = semanticFallbackError
+    ? resolveUserFacingError(semanticFallbackError)
+    : null;
+
   return (
     <>
       <div
@@ -218,24 +222,34 @@ export function CommandSearchHeader({
       )}
 
       {!inSubPanel && activeFilters.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 px-3.5 pt-1.5 pb-1">
+        <div className="flex flex-wrap items-center gap-1.5 px-3 pt-1.5 pb-1">
           {activeFilters.map((chip) => (
             <Badge key={chip.key} size="sm" variant="info">{chip.label}</Badge>
           ))}
         </div>
       )}
 
-      {!inSubPanel && semanticFallbackError && !isCommandMode && (
+      {!inSubPanel && resolvedFallbackError && !isCommandMode && (
         <InlineCallout
-          className="rounded-none border-x-0 border-t-0 px-3.5 py-1.5"
+          className="mx-3 my-1.5 rounded-md px-3 py-2"
           role="status"
           testId="command-semantic-fallback-warning"
           tone="warning"
         >
-          <span className="flex min-w-0 items-center gap-2">
-            <Badge size="sm" variant="secondary">{t("command.modeKeyword")}</Badge>
-            <span className="min-w-0 truncate">{semanticFallbackError}</span>
-          </span>
+          <div className="flex min-w-0 flex-col gap-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <Badge size="sm" variant="secondary">{t("command.modeKeyword")}</Badge>
+              <span className="min-w-0 break-words">{resolvedFallbackError.description}</span>
+            </div>
+            {resolvedFallbackError.technicalDetail ? (
+              <details className="text-[11px] opacity-85">
+                <summary className="cursor-pointer select-none">{t("common.errorTechnicalDetails")}</summary>
+                <pre className="mt-1 max-h-20 overflow-auto whitespace-pre-wrap break-words font-mono">
+                  {resolvedFallbackError.technicalDetail}
+                </pre>
+              </details>
+            ) : null}
+          </div>
         </InlineCallout>
       )}
     </>

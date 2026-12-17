@@ -1,15 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import {
-  asSpaceId,
-  asThreadBindingId,
-  asWorkspaceId,
-  type AdeThreadBinding,
-} from "@inkade/core";
+import { asDocumentId, asSpaceId, asThreadBindingId, asWorkspaceId, type AdeThreadBinding } from "@inkade/core";
 import { initInkadeI18n, InkadeI18nProvider } from "@inkade/i18n";
 import { Editor } from "@tiptap/react";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ArticleEditor } from "../article/ArticleEditor.tsx";
 import { createArticleEditorExtensions } from "../article/extensions/create-extensions.ts";
 import { BubbleMenuControls } from "../article/menus/editor-bubble-menu-controls.tsx";
 import { EditorContextMenu } from "../article/menus/EditorContextMenu.tsx";
@@ -100,6 +96,7 @@ describe("@inkade/editor/task-embed UI & checklist promotion menus", () => {
         locale: "en-US",
         children: React.createElement(InkadeTaskBlock, {
           display: "compact",
+          onOpenTask: () => undefined,
           task: {
             id: "tsk_live_2",
             taskKey: "INK-109",
@@ -115,6 +112,9 @@ describe("@inkade/editor/task-embed UI & checklist promotion menus", () => {
     );
     expect(compactHtml).toContain('data-task-display="compact"');
     expect(compactHtml).toContain('data-task-completed="true"');
+    expect(compactHtml).toContain("rounded-full");
+    expect(compactHtml).toContain("pointer-coarse:opacity-70");
+    expect(compactHtml).toContain("[@media(hover:none)]:opacity-70");
     expect(compactHtml).not.toContain("2026-12-15");
 
     const missingHtml = renderToStaticMarkup(
@@ -232,5 +232,42 @@ describe("@inkade/editor/task-embed UI & checklist promotion menus", () => {
     } finally {
       editor.destroy();
     }
+  });
+
+  it("omits the display-mode toggle button in InkadeTaskNodeView when taskId is missing (M3 P0-3)", async () => {
+    domEnv = installEditorDomEnv({ locale: "en-US" });
+    root = createRoot(domEnv.container);
+
+    await act(async () => {
+      root!.render(
+        React.createElement(InkadeI18nProvider, {
+          locale: "en-US",
+          children: React.createElement(ArticleEditor, {
+            document: {
+              id: asDocumentId("doc_task_invalid_nodeview"),
+              kind: "article",
+              title: "Legacy Doc",
+              contentMarkdown: "```inkade-task\ntitle: Legacy broken task\n```\n\n```inkade-task\nid: tsk_valid_9\ntitle: Valid task\n```",
+              version: 1,
+            },
+            onChangeMarkdown: () => undefined,
+          }),
+        }),
+      );
+      await flushEditorTasks();
+    });
+
+    const invalidNode = domEnv.container.querySelector('[data-testid="inkade-task-invalid"]');
+    expect(invalidNode).not.toBeNull();
+    expect(
+      invalidNode?.querySelector('button[aria-label="Toggle task embed display mode"]'),
+    ).toBeNull();
+    expect(invalidNode?.querySelector('button[aria-label="Delete"]')).not.toBeNull();
+
+    const validNode = domEnv.container.querySelector('[data-testid="inkade-task-fallback"]');
+    expect(validNode).not.toBeNull();
+    expect(
+      validNode?.querySelector('button[aria-label="Toggle task embed display mode"]'),
+    ).not.toBeNull();
   });
 });

@@ -103,10 +103,15 @@ export function PublicSiteNavSidebar({
           <ChevronDownIcon className={cn("size-3.5 text-muted-foreground transition-transform duration-[var(--duration-quick)] md:hidden", mobileNavOpen && "rotate-180")} />
         </button>
         <div className={cn("flex-col gap-3", mobileNavOpen ? "flex" : "hidden md:flex")}>
-          <div className="relative">
-            <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input aria-label={t("garden.publicSearchPlaceholder")} className="h-8 pl-8 text-xs" onChange={(e) => onNavSearchChange(e.target.value)} placeholder={t("garden.publicSearchPlaceholder")} value={navSearch} />
-          </div>
+          <Input
+            aria-label={t("garden.publicSearchPlaceholder")}
+            className="text-xs"
+            onChange={(e) => onNavSearchChange(e.target.value)}
+            placeholder={t("garden.publicSearchPlaceholder")}
+            size="sm"
+            startAddon={<SearchIcon />}
+            value={navSearch}
+          />
           <ScrollArea className="max-h-60 md:max-h-[calc(100vh-12rem)]" lockAxis="x" overscrollContain scrollbarGutter="auto">
             <nav className="flex flex-col gap-1 pr-1">
               {filteredDocuments.map((doc) => (

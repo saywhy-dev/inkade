@@ -139,6 +139,7 @@ export function TaskPropertyMoreGroup({
   recurrenceDraft,
   readonly,
   taskId,
+  showAdvancedToggle = true,
   onRecurrenceSelect,
   onSelectMilestone,
 }: {
@@ -147,14 +148,19 @@ export function TaskPropertyMoreGroup({
   readonly recurrenceDraft: string;
   readonly readonly: boolean;
   readonly taskId: TaskRecord["id"];
+  readonly showAdvancedToggle?: boolean | undefined;
   readonly onRecurrenceSelect: (rule: TaskRecurrenceRule | null) => void;
   readonly onSelectMilestone: (milestoneId: ProjectMilestoneId | null) => void;
-}): React.ReactElement {
+}): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const [open, setOpen] = useState(false);
   const milestonesQuery = useInkadeProjectMilestones(projectIdDraft ?? undefined);
   const milestones = milestonesQuery.data ?? [];
   const advancedCount = (recurrenceDraft ? 0 : 1) + (!milestoneIdDraft && projectIdDraft ? 1 : 0);
+
+  if (!milestoneIdDraft && (!showAdvancedToggle || advancedCount === 0)) {
+    return null;
+  }
 
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -166,7 +172,7 @@ export function TaskPropertyMoreGroup({
           readonly={readonly}
         />
       ) : null}
-      {advancedCount > 0 ? (
+      {showAdvancedToggle && advancedCount > 0 ? (
         <>
           <Button
             aria-expanded={open}
@@ -231,6 +237,30 @@ function MilestonePropertyPill({
       size="sm"
       testId="task-detail-milestone-select"
       value={selected?.id ?? null}
+    />
+  );
+}
+
+export function TaskMilestoneSelectorField({
+  milestoneIdDraft,
+  projectIdDraft,
+  readonly,
+  onSelectMilestone,
+}: {
+  readonly milestoneIdDraft: ProjectMilestoneId | null;
+  readonly projectIdDraft: ProjectId | null;
+  readonly readonly: boolean;
+  readonly onSelectMilestone: (milestoneId: ProjectMilestoneId | null) => void;
+}): React.ReactElement | null {
+  const milestonesQuery = useInkadeProjectMilestones(projectIdDraft ?? undefined);
+  const milestones = milestonesQuery.data ?? [];
+  if (!projectIdDraft && !milestoneIdDraft) return null;
+  return (
+    <MilestonePropertyPill
+      milestoneIdDraft={milestoneIdDraft}
+      milestones={milestones}
+      onSelectMilestone={onSelectMilestone}
+      readonly={readonly}
     />
   );
 }

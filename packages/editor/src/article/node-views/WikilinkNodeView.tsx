@@ -3,24 +3,30 @@
 import { asDocumentId, resolveDocumentDisplayTitle } from "@inkade/core";
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
 import type React from "react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   cn,
   PreviewCard,
-  PreviewCardPopup,
   PreviewCardTrigger,
 } from "@inkade/ui";
 import { useEditorSurface } from "../../core/editor-surface-context.tsx";
 import { findWorkspaceDocByTarget } from "../../core/editor-formatters.ts";
 import { parseWikilinkInner } from "../../markdown/syntax.ts";
-import { DocumentHoverPreviewCard } from "../../render/DocumentHoverPreviewCard.tsx";
+import { DocumentHoverPreviewPopup } from "../../render/DocumentHoverPreviewCard.tsx";
 
 export function WikilinkNodeView({
   node,
   selected,
 }: ReactNodeViewProps): React.ReactElement {
-  const { onCreateMissingDoc, onOpenDocument, onOpenWikilink, spaces, workspaceDocs } =
-    useEditorSurface();
+  const {
+    onCreateMissingDoc,
+    onOpenDocument,
+    onOpenWikilink,
+    onSidePeekDocument,
+    spaces,
+    workspaceDocs,
+  } = useEditorSurface();
+  const [open, setOpen] = useState(false);
   const target = String(node.attrs?.target ?? "");
   const parsed = parseWikilinkInner(target);
   const cleanTarget = parsed?.target ?? (target.split("|")[0]?.split("#")[0]?.trim() ?? target);
@@ -40,6 +46,35 @@ export function WikilinkNodeView({
     [matchedDoc?.spaceId, spaces],
   );
 
+  const handleOpenChange = (nextOpen: boolean): void => {
+    if (nextOpen && typeof document !== "undefined" && document.documentElement?.dataset?.hoverPeek === "false") {
+      return;
+    }
+    setOpen(nextOpen);
+  };
+
+  const onOpenPreviewDoc = onOpenWikilink
+    ? (_docId: string, e?: React.MouseEvent) => onOpenWikilink(navTarget, e)
+    : onOpenDocument
+      ? (docId: string) => onOpenDocument(asDocumentId(docId))
+      : undefined;
+
+  const onSidePeek = matchedDoc
+    ? onSidePeekDocument
+      ? (e?: React.MouseEvent) => {
+          e?.stopPropagation();
+          setOpen(false);
+          onSidePeekDocument(matchedDoc.id);
+        }
+      : onOpenWikilink
+        ? (e?: React.MouseEvent) => {
+            e?.stopPropagation();
+            setOpen(false);
+            onOpenWikilink(navTarget, e);
+          }
+        : undefined
+    : undefined;
+
   return (
     <NodeViewWrapper
       as="span"
@@ -48,7 +83,7 @@ export function WikilinkNodeView({
       data-target={target}
       data-type="inkade-wikilink"
     >
-      <PreviewCard>
+      <PreviewCard onOpenChange={handleOpenChange} open={open}>
         <PreviewCardTrigger
           delay={200}
           render={
@@ -81,18 +116,14 @@ export function WikilinkNodeView({
         >
           {displayText}
         </PreviewCardTrigger>
-        <PreviewCardPopup align="start" className="not-typeset w-76">
-          <DocumentHoverPreviewCard
-            compact
-            doc={matchedDoc}
-            missingTargetTitle={cleanTarget}
-            onCreateMissingDoc={onCreateMissingDoc}
-            onOpenDocument={
-              onOpenDocument ? (docId) => onOpenDocument(asDocumentId(docId)) : undefined
-            }
-            space={matchedSpace}
-          />
-        </PreviewCardPopup>
+        <DocumentHoverPreviewPopup
+          doc={matchedDoc}
+          missingTargetTitle={cleanTarget}
+          onCreateMissingDoc={onCreateMissingDoc}
+          onOpenDocument={onOpenPreviewDoc}
+          onSidePeek={onSidePeek}
+          space={matchedSpace}
+        />
       </PreviewCard>
     </NodeViewWrapper>
   );

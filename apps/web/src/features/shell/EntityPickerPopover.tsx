@@ -11,6 +11,7 @@ import {
 import { CloseIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 
 export interface EntityPickerOption<T extends string = string> {
   readonly value: T;
@@ -162,7 +163,7 @@ function useEntityPickerState<T extends string>(props: EntityPickerPopoverProps<
   }, [isMultiple, onCreateOption, setOpen, trimmedQuery]);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLElement>): void => {
-    if (event.nativeEvent.isComposing) return;
+    if (isImeReactKeyEvent(event)) return;
     const digitIndex = resolveDigitQuickPickIndex(event, query);
     if (digitIndex !== null) {
       const digitTarget = filteredOptions[digitIndex];
@@ -227,7 +228,7 @@ export function EntityPickerPopover<T extends string = string>(
   const handleContainerKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
     s.handleKeyDown(event);
-    if (event.defaultPrevented || event.nativeEvent.isComposing || showExplicitSearch) return;
+    if (event.defaultPrevented || isImeReactKeyEvent(event) || showExplicitSearch) return;
     if (event.key === "Backspace" && s.query.length > 0) {
       event.preventDefault();
       s.setQuery((prev) => prev.slice(0, -1));

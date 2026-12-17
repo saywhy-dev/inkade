@@ -6,6 +6,7 @@ import type {
   DocumentArtifactId,
   DocumentId,
   DocumentRecord,
+  DocumentStatus,
   ReaderPaperModePref,
   Space,
   SubmitArtifactCommentInput,
@@ -23,6 +24,9 @@ export type EditorWorkspaceDocSummary = Pick<
 > & {
   readonly spaceId?: string | undefined;
   readonly tags?: readonly string[] | undefined;
+  readonly updatedAt?: string | undefined;
+  readonly icon?: string | null | undefined;
+  readonly docStatus?: DocumentStatus | null | undefined;
 };
 
 export interface EditorSurfaceContextValue {
@@ -35,6 +39,7 @@ export interface EditorSurfaceContextValue {
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onOpenWikilink?: ((target: string, event?: MouseEvent | React.MouseEvent) => void) | undefined;
   readonly onOpenDocument?: ((docId: DocumentId, publicShareToken?: string | null) => void) | undefined;
+  readonly onSidePeekDocument?: ((docId: DocumentId) => void) | undefined;
   readonly onCreateMissingDoc?: ((title: string) => void) | undefined;
   readonly onQueryInkadeView?: ((spec: ViewQueryRequestInput) => Promise<ViewQueryResponse>) | undefined;
   readonly embeddedViewSnapshots?: Readonly<Record<string, ViewQueryResponse>> | undefined;
@@ -57,6 +62,7 @@ const DEFAULT_SURFACE_CTX: EditorSurfaceContextValue = {
   onOpenBinding: undefined,
   onOpenWikilink: undefined,
   onOpenDocument: undefined,
+  onSidePeekDocument: undefined,
   onCreateMissingDoc: undefined,
   onQueryInkadeView: undefined,
   embeddedViewSnapshots: undefined,

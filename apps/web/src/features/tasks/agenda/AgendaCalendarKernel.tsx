@@ -88,6 +88,7 @@ export function AgendaCalendarKernel({
   onDatesSet,
   onSelectTimeRange,
   onEventClick,
+  onOpenTaskSummary,
   onEventDrop,
   onEventResize,
   onEventReceive,
@@ -193,6 +194,22 @@ export function AgendaCalendarKernel({
     }
     if (extended.task) {
       onEventClick?.({ kind: "task", task: extended.task, anchorEl: info.el });
+      return;
+    }
+    if (extended.kind === "task_summary" || extended.kind === "task") {
+      const rawId = info.event.id;
+      const fallbackId = rawId
+        ? ((rawId.startsWith("task:") ? rawId.slice(5) : rawId) as TaskId)
+        : undefined;
+      const summaryTaskId = extended.projection?.taskId ?? extended.taskId ?? fallbackId;
+      if (!summaryTaskId) return;
+      onEventClick?.({
+        kind: "task_summary",
+        taskId: summaryTaskId,
+        title: extended.projection?.title ?? info.event.title ?? "",
+        anchorEl: info.el,
+      });
+      onOpenTaskSummary?.(summaryTaskId);
     }
   };
 
@@ -260,11 +277,22 @@ export function AgendaCalendarKernel({
         dayMaxEvents={3}
         droppable={!readonly}
         editable={!readonly}
+        eventAfterClass={(info) =>
+          !info.isMirror && info.isEndResizable && info.view.type.startsWith("timeGrid")
+            ? "inkade-fc-resizer inkade-fc-resizer-end"
+            : ""
+        }
+        eventBeforeClass={(info) =>
+          !info.isMirror && info.isStartResizable && info.view.type.startsWith("timeGrid")
+            ? "inkade-fc-resizer inkade-fc-resizer-start"
+            : ""
+        }
         eventClick={handleEventClick}
         eventContent={(info) => renderAgendaEventCardContent(info, { readonly, onToggleComplete })}
         eventDragStart={handleEventDragStart}
         eventDragStop={handleEventDragStop}
         eventDrop={handleEventDrop}
+        eventResizableFromStart={!readonly}
         events={events}
         firstDay={weekStartsOn}
         headerToolbar={false}

@@ -7,11 +7,14 @@ import type {
 import {
   formatLocalIsoDate,
   type CalendarEventInstance,
+  type TaskId,
   type TaskRecord,
 } from "@inkade/core";
 import type React from "react";
 import { useEffect, useState } from "react";
 import { AGENDA_CONFIG, clampAgendaDurationMin } from "../../shared/task-presenters.ts";
+import { shiftDailyDate } from "../../shell/dates.ts";
+import type { AgendaProjectionTask } from "./agenda-event-projection.ts";
 import {
   AgendaEventCard,
   resolveAgendaEventCardModel,
@@ -36,6 +39,7 @@ interface AgendaAnchorRect {
 
 export interface AgendaTimeRangeSelection {
   readonly scheduledDate: string;
+  readonly scheduledEndDate?: string | null | undefined;
   readonly scheduledStartMin: number;
   readonly durationMin: number;
   readonly allDay: boolean;
@@ -87,8 +91,23 @@ export function resolveAgendaSelection(
           height: containerRect.bottom - containerRect.top,
         }
       : rectFromClientPoint(clientX, clientY);
+  const scheduledDate = formatLocalIsoDate(start);
+  let scheduledEndDate: string | null = null;
+  if (allDay) {
+    // FullCalendar sets all-day `end` exclusively at 00:00 of the day after the last selected cell.
+    const isMidnightExclusiveEnd =
+      end.getHours() === 0 &&
+      end.getMinutes() === 0 &&
+      end.getSeconds() === 0 &&
+      end.getMilliseconds() === 0;
+    const inclusiveEnd = isMidnightExclusiveEnd
+      ? shiftDailyDate(formatLocalIsoDate(end), -1)
+      : formatLocalIsoDate(end);
+    if (inclusiveEnd > scheduledDate) scheduledEndDate = inclusiveEnd;
+  }
   return {
-    scheduledDate: formatLocalIsoDate(start),
+    scheduledDate,
+    scheduledEndDate,
     scheduledStartMin: allDay ? 0 : getAgendaMinutesOfDay(start),
     durationMin: allDay
       ? clampAgendaDurationMin(AGENDA_CONFIG.defaultDurationMin)
@@ -242,8 +261,10 @@ export function useAgendaKernelHeight(
 }
 
 export interface AgendaKernelExtendedProps {
-  readonly kind?: "task" | "external" | "task_recurrence_preview" | undefined;
-  readonly task?: TaskRecord | undefined;
+  readonly kind?: "task" | "task_summary" | "external" | "task_recurrence_preview" | undefined;
+  readonly task?: TaskRecord | null | undefined;
+  readonly taskId?: TaskId | undefined;
+  readonly projection?: AgendaProjectionTask | undefined;
   readonly instance?: CalendarEventInstance | undefined;
   readonly subscriptionName?: string | undefined;
   readonly occurrenceDate?: string | undefined;

@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient, useInkadeSpaces } from "@inkade/sdk/react";
+import { useInkadeClient, useInkadeSpaces, useSessionCapabilities } from "@inkade/sdk/react";
 import {
   Button,
   Dialog,
@@ -27,6 +27,8 @@ import {
   useHighlightedSettingId,
   useSettingsDisclosureAutoExpand,
 } from "./settings-search-context.tsx";
+import { SettingsPanelStateShell, SettingsReadOnlyNotice } from "./SettingsPanelStateShell.tsx";
+import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 import { StorageOverviewSections } from "./StorageSettings.tsx";
 
 const MIGRATION_SETTING_IDS = ["storage-migration"] as const;
@@ -35,6 +37,8 @@ export function StorageAndDataSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
   const queryClient = useQueryClient();
+  const capabilities = useSessionCapabilities();
+  const canImportData = capabilities.isUnrestrictedAdmin;
   const highlightedSettingId = useHighlightedSettingId();
   const spacesQuery = useInkadeSpaces();
   const activeSpaces = (spacesQuery.data ?? []).filter((s) => s.archivedAt === null);
@@ -59,16 +63,38 @@ export function StorageAndDataSettings(): React.ReactElement {
         description={t("settings.sectionBackupDesc")}
         title={t("settings.sectionBackupLabel")}
       >
+        {!canImportData ? (
+          <SettingsReadOnlyNotice
+            message={t("settings.panelAdminRequiredHint")}
+            testId="storage-import-readonly-hint"
+          />
+        ) : null}
         <BackupExportRow />
-        <SettingRow
-          description={t("importHub.sectionDesc")}
-          title={t("importHub.sectionTitle")}
+        <SettingsPanelStateShell
+          error={spacesQuery.error}
+          errorTestId="storage-import-error"
+          isError={spacesQuery.isError}
+          isPending={spacesQuery.isPending}
+          onRetry={() => {
+            void spacesQuery.refetch();
+          }}
+          skeleton={<SettingsGroupSkeleton rows={1} variant="account" />}
         >
-          <Button onClick={() => setImportDialogOpen(true)} size="sm" variant="outline">
-            <FolderMoveIcon className="size-3.5" />
-            <span>{t("settings.openImportDialogBtn")}</span>
-          </Button>
-        </SettingRow>
+          <SettingRow
+            description={t("importHub.sectionDesc")}
+            title={t("importHub.sectionTitle")}
+          >
+            <Button
+              disabled={!canImportData}
+              onClick={() => setImportDialogOpen(true)}
+              size="sm"
+              variant="outline"
+            >
+              <FolderMoveIcon className="size-3.5" />
+              <span>{t("settings.openImportDialogBtn")}</span>
+            </Button>
+          </SettingRow>
+        </SettingsPanelStateShell>
       </SettingsGroup>
 
       <SettingsDisclosure
@@ -78,15 +104,24 @@ export function StorageAndDataSettings(): React.ReactElement {
         settingId="storage-migration"
         title={t("settings.migrationDisclosureTitle")}
       >
-        <LocalToRemoteMigrationWizard
-          bare
-          initialRemoteUrl={/^https?:\/\//i.test(configuredRemoteUrl) ? configuredRemoteUrl : ""}
-          localClient={client}
-          onCompleted={() => {
-            inkadeNotifier.success(t("desktop.migrationCompleteTitle"));
-            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.all });
-          }}
-        />
+        {canImportData ? (
+          <LocalToRemoteMigrationWizard
+            bare
+            initialRemoteUrl={/^https?:\/\//i.test(configuredRemoteUrl) ? configuredRemoteUrl : ""}
+            localClient={client}
+            onCompleted={() => {
+              inkadeNotifier.success(t("desktop.migrationCompleteTitle"));
+              void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.all });
+            }}
+          />
+        ) : (
+          <div className="px-4 py-3 sm:px-5">
+            <SettingsReadOnlyNotice
+              message={t("settings.panelAdminRequiredHint")}
+              testId="storage-migration-readonly-hint"
+            />
+          </div>
+        )}
       </SettingsDisclosure>
 
       <Dialog onOpenChange={setImportDialogOpen} open={importDialogOpen}>

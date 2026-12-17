@@ -73,10 +73,11 @@ export const OutlineTickScrubber = memo(function OutlineTickScrubber({
       </div>
       <div
         className={cn(
-          "pointer-events-none invisible absolute top-1/2 z-30 max-h-[65vh] w-60 -translate-y-1/2 overflow-y-auto rounded-lg border border-[var(--border-overlay)] bg-popover/95 p-2.5 opacity-0 shadow-[var(--inkade-shadow-overlay)] backdrop-blur-md transition-[opacity,visibility,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] [scrollbar-gutter:stable] group-hover/scrubber:pointer-events-auto group-hover/scrubber:visible group-hover/scrubber:translate-x-0 group-hover/scrubber:opacity-100 group-focus-within/scrubber:pointer-events-auto group-focus-within/scrubber:visible group-focus-within/scrubber:translate-x-0 group-focus-within/scrubber:opacity-100",
-          isLeft ? "left-full ml-2 -translate-x-1" : "right-full mr-2 translate-x-1",
+          "pointer-events-none invisible absolute top-0 z-30 opacity-0 transition-[opacity,visibility,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] group-hover/scrubber:pointer-events-auto group-hover/scrubber:visible group-hover/scrubber:translate-x-0 group-hover/scrubber:opacity-100 group-focus-within/scrubber:pointer-events-auto group-focus-within/scrubber:visible group-focus-within/scrubber:translate-x-0 group-focus-within/scrubber:opacity-100",
+          isLeft ? "left-full pl-2 -translate-x-1" : "right-full pr-2 translate-x-1",
         )}
       >
+        <div className="max-h-[65vh] w-60 overflow-y-auto rounded-lg border border-[var(--border-overlay)] bg-popover/95 p-2.5 shadow-[var(--inkade-shadow-overlay)] backdrop-blur-md [scrollbar-gutter:stable]">
         <div className="mb-1.5 flex items-center justify-between gap-2 px-2">
           <p className="shrink-0 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             {outlineTitle}
@@ -113,6 +114,7 @@ export const OutlineTickScrubber = memo(function OutlineTickScrubber({
             );
           })}
         </GlideHighlight>
+        </div>
       </div>
     </nav>
   );

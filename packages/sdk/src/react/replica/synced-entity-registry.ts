@@ -215,6 +215,7 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
       "projects",
       "project",
       "inbox-feed",
+      "calendar-events",
       "workspace-summary",
       "view-query",
     ],
@@ -792,7 +793,12 @@ const DIRTY_TOKEN_MATCHERS: Readonly<Record<string, DirtyQueryMatcher>> = {
     dirty.dirtyTypes.has("thread_binding") ||
     dirty.deletedSpaceIds.size > 0 ||
     dirty.deletedDocumentIds.size > 0,
-  "calendar-events": (_q, dirty) => dirty.dirtyTypes.has("calendar_event"),
+  "calendar-events": (_q, dirty) =>
+    dirty.dirtyTypes.has("calendar_event") ||
+    dirty.dirtyTypes.has("task") ||
+    dirty.deletedSpaceIds.size > 0 ||
+    dirty.deletedDocumentIds.size > 0 ||
+    dirty.deletedProjectIds.size > 0,
   "calendar-subscriptions": (_q, dirty) => dirty.dirtyTypes.has("calendar_event"),
   "context-packs": (_q, dirty) => dirty.dirtyTypes.has("context_pack"),
   "context-pack": (_q, dirty) => dirty.dirtyTypes.has("context_pack"),

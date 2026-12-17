@@ -43,6 +43,12 @@ import { buildLibraryPropertyToggles } from "../library-display-toggles.tsx";
 import { LibraryViewSwitcher } from "../LibrarySharedControls.tsx";
 import type { LibraryWorkspaceState } from "../useLibraryWorkspace.ts";
 import { formatLibraryCountLabel, resolveLibraryTotalCount } from "../library-count-label.ts";
+import {
+  BUILTIN_COLUMN_IDS,
+  isPersistableSortField,
+  RESERVED_BUILT_IN_COLS,
+} from "../table/column-registry.ts";
+import type { LibraryHighlightsSummary } from "../types.ts";
 
 const LIBRARY_SORT_FIELDS: readonly DocumentSortField[] = [
   "updatedAt",
@@ -51,6 +57,89 @@ const LIBRARY_SORT_FIELDS: readonly DocumentSortField[] = [
   "kind",
   "space",
 ];
+
+function buildLibrarySortControl(state: LibraryWorkspaceState): ViewDisplayPopoverProps["sortControl"] {
+  const {
+    t,
+    viewMode,
+    sortBy,
+    sortDir,
+    setSortBy,
+    setSortDir,
+    applyLibrarySort,
+    tableSortRules,
+    setTableSortRules,
+    activeSchemaFields,
+    allSchemaFields,
+  } = state;
+
+  const sortLabels: Readonly<Record<DocumentSortField, string>> = {
+    updatedAt: t("library.sortUpdatedAt"),
+    createdAt: t("library.sortCreatedAt"),
+    title: t("library.sortTitle"),
+    kind: t("library.sortKind"),
+    space: t("library.sortSpace"),
+  };
+
+  const primaryTableSort = viewMode === "table" ? tableSortRules?.[0] : undefined;
+  const activeField = primaryTableSort?.field ?? sortBy;
+  const activeDir = primaryTableSort?.dir ?? sortDir;
+  const nextActiveDir = activeDir === "asc" ? "desc" : "asc";
+  const dirLabel = activeDir === "asc" ? t("library.sortDirAsc") : t("library.sortDirDesc");
+
+  const options: ViewDisplayOptionItem[] = LIBRARY_SORT_FIELDS.map((field) => ({
+    value: field,
+    label: sortLabels[field],
+  }));
+
+  if (viewMode === "table") {
+    const schemaFields = activeSchemaFields.length > 0 ? activeSchemaFields : allSchemaFields;
+    const priorityField = schemaFields.find((f) => f.key === BUILTIN_COLUMN_IDS.priority);
+    options.push({
+      value: BUILTIN_COLUMN_IDS.priority,
+      label: priorityField?.label ?? t("library.colPriority"),
+    });
+    for (const field of schemaFields) {
+      if (field.showInTable && !RESERVED_BUILT_IN_COLS.has(field.key)) {
+        options.push({ value: field.key, label: field.label });
+      }
+    }
+    if (primaryTableSort && !options.some((opt) => opt.value === primaryTableSort.field)) {
+      options.push({ value: primaryTableSort.field, label: primaryTableSort.field });
+    }
+  }
+
+  return {
+    sectionLabel: t("library.sortSection"),
+    fieldAriaLabel: t("library.sortLabel"),
+    value: activeField,
+    options,
+    onValueChange: (next) => {
+      if (viewMode === "table") {
+        if (isPersistableSortField(next)) {
+          applyLibrarySort(next, activeDir);
+        }
+        setTableSortRules([{ field: next, dir: activeDir }]);
+        return;
+      }
+      setSortBy(next as DocumentSortField);
+    },
+    direction: activeDir,
+    directionAriaLabel: `${t("library.sortDirectionAria")}: ${dirLabel}`,
+    directionTitle: dirLabel,
+    directionTestId: "library-sort-dir-toggle",
+    onToggleDirection: () => {
+      if (viewMode === "table" && primaryTableSort) {
+        if (isPersistableSortField(primaryTableSort.field)) {
+          applyLibrarySort(primaryTableSort.field, nextActiveDir);
+        }
+        setTableSortRules([{ field: primaryTableSort.field, dir: nextActiveDir }]);
+        return;
+      }
+      setSortDir(nextActiveDir);
+    },
+  };
+}
 
 function buildLibraryDisplayPopoverProps(state: LibraryWorkspaceState): ViewDisplayPopoverProps {
   const {
@@ -63,10 +152,6 @@ function buildLibraryDisplayPopoverProps(state: LibraryWorkspaceState): ViewDisp
     displayPopoverOpen,
     setDisplayPopoverOpen,
     updateDisplayOptions,
-    sortBy,
-    sortDir,
-    setSortBy,
-    setSortDir,
     spaceFilterId,
     kindFilter,
     tagFilter,
@@ -84,15 +169,17 @@ function buildLibraryDisplayPopoverProps(state: LibraryWorkspaceState): ViewDisp
     tableColumnWidths,
   } = state;
 
-  const sortLabels: Readonly<Record<DocumentSortField, string>> = {
-    updatedAt: t("library.sortUpdatedAt"),
-    createdAt: t("library.sortCreatedAt"),
-    title: t("library.sortTitle"),
-    kind: t("library.sortKind"),
-    space: t("library.sortSpace"),
-  };
-  const nextDir = sortDir === "asc" ? "desc" : "asc";
-  const dirLabel = sortDir === "asc" ? t("library.sortDirAsc") : t("library.sortDirDesc");
+  const propertyToggles = buildLibraryPropertyToggles({
+    displayOptions,
+    onUpdateDisplayOptions: updateDisplayOptions,
+    labels: {
+      showExcerpt: t("library.showExcerpt"),
+      showTags: t("library.showTags"),
+      showAdeBadge: t("library.showAdeBadge"),
+      showProperties: t("library.showProperties"),
+      showEmptyDailies: t("library.showEmptyDailies"),
+    },
+  }).filter((item) => viewMode !== "table" || item.key !== "showExcerpt");
 
   const toggles: ViewDisplayToggleItem[] = [
     ...(viewMode === "list"
@@ -106,17 +193,7 @@ function buildLibraryDisplayPopoverProps(state: LibraryWorkspaceState): ViewDisp
           },
         ]
       : []),
-    ...buildLibraryPropertyToggles({
-      displayOptions,
-      onUpdateDisplayOptions: updateDisplayOptions,
-      labels: {
-        showExcerpt: t("library.showExcerpt"),
-        showTags: t("library.showTags"),
-        showAdeBadge: t("library.showAdeBadge"),
-        showProperties: t("library.showProperties"),
-        showEmptyDailies: t("library.showEmptyDailies"),
-      },
-    }),
+    ...propertyToggles,
   ];
 
   const usesSplitPreview = viewMode === "list" && Boolean(displayOptions.showSplitPreview);
@@ -193,18 +270,7 @@ function buildLibraryDisplayPopoverProps(state: LibraryWorkspaceState): ViewDisp
           onGroupByChange: setBoardGroupByField,
         }
       : {}),
-    sortControl: {
-      sectionLabel: t("library.sortSection"),
-      fieldAriaLabel: t("library.sortLabel"),
-      value: sortBy,
-      options: LIBRARY_SORT_FIELDS.map((field) => ({ value: field, label: sortLabels[field] })),
-      onValueChange: (next) => setSortBy(next as DocumentSortField),
-      direction: sortDir,
-      directionAriaLabel: `${t("library.sortDirectionAria")}: ${dirLabel}`,
-      directionTitle: dirLabel,
-      directionTestId: "library-sort-dir-toggle",
-      onToggleDirection: () => setSortDir(nextDir),
-    },
+    sortControl: buildLibrarySortControl(state),
     togglesLabel: t("library.displaySectionProperties"),
     toggles,
     densityValue: displayOptions.density,
@@ -226,6 +292,7 @@ export interface LibraryToolbarHeaderProps {
   readonly surfaceTab: "documents" | "highlights";
   readonly onSurfaceTabChange: (tab: "documents" | "highlights") => void;
   readonly filterSlot?: React.ReactNode | undefined;
+  readonly highlightsSummary?: LibraryHighlightsSummary | null | undefined;
   readonly uploadingPdf: boolean;
   readonly onTriggerPdfUpload: () => void;
   readonly onOpenHealthAudit: () => void;
@@ -239,6 +306,7 @@ function LibraryHeaderTitleHeading({
   filteredCount,
   totalCount,
   hasNextPage,
+  highlightsSummary,
   surfaceTab,
   onSurfaceTabChange,
 }: {
@@ -248,12 +316,19 @@ function LibraryHeaderTitleHeading({
   readonly filteredCount: number;
   readonly totalCount?: number | null | undefined;
   readonly hasNextPage: boolean;
+  readonly highlightsSummary?: LibraryHighlightsSummary | null | undefined;
   readonly surfaceTab: "documents" | "highlights";
   readonly onSurfaceTabChange: (tab: "documents" | "highlights") => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const headingTitle = activeSavedView?.name ?? activeSpace?.name ?? t("library.title");
   const hideHeadingOnCompact = !activeSavedView && !activeSpace;
+  const countText =
+    surfaceTab === "highlights"
+      ? highlightsSummary
+        ? t("library.highlightsCountLabel", { count: highlightsSummary.total })
+        : null
+      : formatLibraryCountLabel({ loadedCount: filteredCount, hasNextPage, total: totalCount });
 
   return (
     <div className="flex min-w-0 shrink-0 items-center gap-2">
@@ -270,14 +345,17 @@ function LibraryHeaderTitleHeading({
           >
             {headingTitle}
           </h1>
-          <span
-            className={cn(
-              "shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums",
-              hideHeadingOnCompact && "sr-only md:not-sr-only",
-            )}
-          >
-            {formatLibraryCountLabel({ loadedCount: filteredCount, hasNextPage, total: totalCount })}
-          </span>
+          {countText !== null ? (
+            <span
+              className={cn(
+                "shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums",
+                hideHeadingOnCompact && "sr-only md:not-sr-only",
+              )}
+              data-testid="library-header-count"
+            >
+              {countText}
+            </span>
+          ) : null}
         </>
       ) : null}
       <SegmentedControl
@@ -307,11 +385,15 @@ function LibraryHeaderTitleHeading({
 
 function LibraryHeaderMoreMenu({
   state,
+  surfaceTab,
+  highlightsSummary,
   uploadingPdf,
   onTriggerPdfUpload,
   onOpenSchemaDialog,
 }: {
   readonly state: LibraryWorkspaceState;
+  readonly surfaceTab: "documents" | "highlights";
+  readonly highlightsSummary?: LibraryHighlightsSummary | null | undefined;
   readonly uploadingPdf: boolean;
   readonly onTriggerPdfUpload: () => void;
   readonly onOpenSchemaDialog: () => void;
@@ -361,46 +443,78 @@ function LibraryHeaderMoreMenu({
         <MoreHorizontalIcon />
       </MenuTrigger>
       <MenuPopup align="end">
-        <MenuItem data-testid="library-menu-export-context-pack" onClick={handleExportContextPack}>
-          <SparklesIcon />
-          <span>{t("connect.packExportLibraryViewLabel")}</span>
-        </MenuItem>
-        {canOpenGraph ? (
-          <MenuItem
-            data-testid="library-menu-open-graph"
-            onClick={() => navigation.openGraph(activeSpace?.id ?? null)}
-          >
-            <StructureIcon />
-            <span>{t("library.openGraphLink")}</span>
-          </MenuItem>
-        ) : null}
-        {!isReadOnly && (
-          <MenuItem disabled={uploadingPdf} onClick={onTriggerPdfUpload}>
-            <FileSendIcon />
-            <span>{t("pdfStudy.uploadPdfBtn")}</span>
-          </MenuItem>
-        )}
-        {activeSpace && !isReadOnly && (
-          <MenuItem onClick={onOpenSchemaDialog}>
-            <DatabaseIcon />
-            <span>{t("library.schemaSettingsButton")}</span>
-          </MenuItem>
-        )}
-        {activeSavedView && isSavedViewModified && (
-          <MenuItem
-            disabled={saveViewLayoutMutation.isPending}
-            onClick={() => saveViewLayoutMutation.mutate()}
-          >
-            <BookmarkCheckIcon />
-            <span>{t("library.saveViewLayout")}</span>
-          </MenuItem>
-        )}
-        {hasExtraFilters && (
+        {surfaceTab === "highlights" ? (
           <>
-            <MenuSeparator />
-            <MenuItem onClick={handleResetFilters}>
-              <span>{t("library.clearFilters")}</span>
+            {highlightsSummary ? (
+              <MenuItem
+                data-testid="library-menu-export-highlights-pack"
+                disabled={highlightsSummary.loadedCount === 0}
+                onClick={highlightsSummary.onExportContextPack}
+              >
+                <SparklesIcon />
+                <span>
+                  {t("connect.packExportHighlightFilterLabel", {
+                    count: highlightsSummary.loadedCount,
+                  })}
+                </span>
+              </MenuItem>
+            ) : null}
+            {highlightsSummary?.hasFilters ? (
+              <>
+                <MenuSeparator />
+                <MenuItem
+                  data-testid="library-menu-clear-highlights-filters"
+                  onClick={highlightsSummary.onResetFilters}
+                >
+                  <span>{t("library.clearFilters")}</span>
+                </MenuItem>
+              </>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <MenuItem data-testid="library-menu-export-context-pack" onClick={handleExportContextPack}>
+              <SparklesIcon />
+              <span>{t("connect.packExportLibraryViewLabel")}</span>
             </MenuItem>
+            {canOpenGraph ? (
+              <MenuItem
+                data-testid="library-menu-open-graph"
+                onClick={() => navigation.openGraph(activeSpace?.id ?? null)}
+              >
+                <StructureIcon />
+                <span>{t("library.openGraphLink")}</span>
+              </MenuItem>
+            ) : null}
+            {!isReadOnly && (
+              <MenuItem disabled={uploadingPdf} onClick={onTriggerPdfUpload}>
+                <FileSendIcon />
+                <span>{t("pdfStudy.uploadPdfBtn")}</span>
+              </MenuItem>
+            )}
+            {activeSpace && !isReadOnly && (
+              <MenuItem onClick={onOpenSchemaDialog}>
+                <DatabaseIcon />
+                <span>{t("library.schemaSettingsButton")}</span>
+              </MenuItem>
+            )}
+            {activeSavedView && isSavedViewModified && (
+              <MenuItem
+                disabled={saveViewLayoutMutation.isPending}
+                onClick={() => saveViewLayoutMutation.mutate()}
+              >
+                <BookmarkCheckIcon />
+                <span>{t("library.saveViewLayout")}</span>
+              </MenuItem>
+            )}
+            {hasExtraFilters && (
+              <>
+                <MenuSeparator />
+                <MenuItem onClick={handleResetFilters}>
+                  <span>{t("library.clearFilters")}</span>
+                </MenuItem>
+              </>
+            )}
           </>
         )}
       </MenuPopup>
@@ -440,6 +554,7 @@ export function LibraryToolbarHeader({
   surfaceTab,
   onSurfaceTabChange,
   filterSlot,
+  highlightsSummary,
   uploadingPdf,
   onTriggerPdfUpload,
   onOpenHealthAudit,
@@ -459,19 +574,21 @@ export function LibraryToolbarHeader({
   const displayPopoverProps = buildLibraryDisplayPopoverProps(state);
 
   const showActionsMenu =
-    !isReadOnly ||
-    typeof navigation.openGraph === "function" ||
-    (Boolean(activeSavedView) && isSavedViewModified) ||
-    hasExtraFilters;
+    surfaceTab === "highlights"
+      ? Boolean(highlightsSummary)
+      : !isReadOnly ||
+        typeof navigation.openGraph === "function" ||
+        (Boolean(activeSavedView) && isSavedViewModified) ||
+        hasExtraFilters;
 
   return (
     <ViewHeaderBar
       actions={
         <div className="flex shrink-0 items-center gap-1.5">
           {filterSlot}
-          {isReadOnly ? null : <LibraryHealthAuditAction onOpenHealthAudit={onOpenHealthAudit} />}
           {surfaceTab === "documents" ? (
             <>
+              {isReadOnly ? null : <LibraryHealthAuditAction onOpenHealthAudit={onOpenHealthAudit} />}
               <LibraryViewSwitcher
                 compact
                 onViewModeChange={handleViewModeChange}
@@ -482,9 +599,11 @@ export function LibraryToolbarHeader({
           ) : null}
           {showActionsMenu && (
             <LibraryHeaderMoreMenu
+              highlightsSummary={highlightsSummary}
               onOpenSchemaDialog={onOpenSchemaDialog}
               onTriggerPdfUpload={onTriggerPdfUpload}
               state={state}
+              surfaceTab={surfaceTab}
               uploadingPdf={uploadingPdf}
             />
           )}
@@ -498,6 +617,7 @@ export function LibraryToolbarHeader({
           embeddedInSpaceHub={embeddedInSpaceHub}
           filteredCount={filteredDocs.length}
           hasNextPage={Boolean(state.docsQuery.hasNextPage)}
+          highlightsSummary={highlightsSummary}
           totalCount={resolveLibraryTotalCount(state.docsQuery.data?.pages)}
           onSurfaceTabChange={onSurfaceTabChange}
           surfaceTab={surfaceTab}

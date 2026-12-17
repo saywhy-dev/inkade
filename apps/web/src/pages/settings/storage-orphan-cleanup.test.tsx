@@ -108,6 +108,17 @@ describe("StorageSettings orphan preview and cleanup feedback (P1-15)", () => {
       const url =
         typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const method = init?.method ?? "GET";
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(
+          json({
+            principalKind: "user",
+            userId: "usr_owner",
+            workspaceId: "ws_default",
+            workspaceRole: "owner",
+            scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false, allowGovernanceMutation: true },
+          }),
+        );
+      }
       if (url.includes("/api/v1/attachments/cleanup-orphans") && method === "POST") {
         cleanupBodies.push(typeof init?.body === "string" ? init.body : "");
         orphanStillListed = false;

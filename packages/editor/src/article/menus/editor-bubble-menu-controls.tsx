@@ -13,11 +13,11 @@ import {
   SigmaIcon,
 } from "@inkade/ui";
 import {
-  CheckSquareIcon,
   ChevronDownIcon,
   ExportIcon,
   HighlighterIcon,
   Link2Icon,
+  ListCheckIcon,
   MoreHorizontalIcon,
   SparklesIcon,
   TextUnderlineIcon,
@@ -295,7 +295,7 @@ export function BubbleMenuControls({
           type="button"
           variant="ghost"
         >
-          <CheckSquareIcon className="size-3.5 text-primary" />
+          <ListCheckIcon className="size-3.5 text-primary" />
           <span>{t("editor.inkadeTaskPromoteAction")}</span>
         </Button>
       ) : null}

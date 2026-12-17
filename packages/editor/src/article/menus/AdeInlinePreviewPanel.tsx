@@ -9,6 +9,10 @@ import { CheckIcon, RotateCwIcon, SettingsIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { InkadeTranslate } from "../../core/editor-formatters.ts";
+import {
+  resolveEditorError,
+  TechnicalErrorDetails,
+} from "../../core/UserFacingErrorNotice.tsx";
 
 export type IntentId = "polish" | "concise" | "expand" | "translate" | "summarize" | "custom";
 
@@ -123,14 +127,17 @@ export function useAdeRewriteRunner({
         const unconfigured =
           (typeof rawCode === "string" && rawCode === "VALIDATION_ERROR") ||
           /disabled|not configured|api key|base url/i.test(rawMessage);
+        const resolved = resolveEditorError(err, t("editor.aiRewriteFailed"));
+        const message = unconfigured ? t("editor.aiUnconfiguredMessage") : resolved.message;
+        const technicalDetail =
+          resolved.detail && resolved.detail !== message ? resolved.detail : undefined;
         setRequestState({
           phase: "error",
           action,
           instruction: instructionLabel,
           needsSettings: unconfigured,
-          message: unconfigured
-            ? t("editor.aiUnconfiguredMessage")
-            : rawMessage || t("editor.aiRewriteFailed"),
+          message,
+          ...(technicalDetail ? { technicalDetail } : {}),
         });
       } finally {
         if (abortControllerRef.current === controller) {
@@ -170,6 +177,7 @@ export type AiActionRequestState =
       readonly action: IntentId;
       readonly instruction: string;
       readonly message: string;
+      readonly technicalDetail?: string | undefined;
       readonly needsSettings: boolean;
     };
 
@@ -287,7 +295,8 @@ export function AdeInlineResultBody({
         role="alert"
         tone="danger"
       >
-        {requestState.message}
+        <p>{requestState.message}</p>
+        <TechnicalErrorDetails detail={requestState.technicalDetail} />
       </InlineCallout>
     );
   }

@@ -7,12 +7,11 @@ Defines an enterprise-grade, keyboard-first time-blocking calendar and schedulin
 ## Requirements
 
 ### Requirement: Calendar events SHALL use clean tinted pills without decorative left border stripes
-Calendar events and untimed all-day chips SHALL NOT render thick vertical left-edge border stripes. Events SHALL use soft semantic surface tinting with a uniform translucent hairline border, rounded corners, inline completion/priority/duration affordances, and distinct visual styling separating Inkade tasks from read-only external meetings across all 10 Inkade skins in light and dark modes.
+Calendar events, untimed all-day chips, and drag/select mirrors SHALL NOT render thick left border stripes or black-on-black contrast fallbacks, using `var(--primary-foreground)` contrast tokens, soft semantic tints (boosted in dark mode), clean hover transitions on untimed chips, `>= 10px` legible micro-typography, and no checkboxes on drag/select mirrors.
 
 #### Scenario: Rendering scheduled tasks and external events in light and dark themes
-- **WHEN** a user views `/tasks?view=agenda` across any Inkade skin in light or dark mode
-- **THEN** task blocks display soft tinted surfaces with uniform borders, inline completion checkboxes, priority indicators, and duration labels with zero vertical left-edge stripe artifacts
-- **AND** external calendar events display a visually distinct read-only treatment (subtle surface pattern/muted tone and lock/calendar badge) so users immediately distinguish imposed meetings from owned focus blocks
+- **WHEN** a user views, drag-selects, or drags a backlog item onto `/tasks?view=agenda` across any Inkade skin in light or dark mode
+- **THEN** task blocks, untimed chips, and drag/select mirrors render legible surface tints and contrast tokens (zero black-on-black fallback and zero Checkbox inside mirror previews), with untimed chips showing distinct hover contrast
 
 #### Scenario: Time-axis labels render cleanly without top-edge clipping
 - **WHEN** the Agenda view initializes scrolled to working hours (such as 08:00)
@@ -35,12 +34,16 @@ Users SHALL be able to click or drag-select an empty time range on the calendar 
 - **AND** submitting creates a task scheduled at that exact slot and renders it immediately on the grid
 
 ### Requirement: Users SHALL move, resize, unschedule, and undo timeblocks bidirectionally
-Users SHALL be able to drag unscheduled tasks from the sidebar onto any slot, move and top/bottom-resize scheduled blocks in 15-minute increments, drag scheduled blocks back onto the unscheduled sidebar rail to clear their schedule, and undo schedule mutations via Toast Undo or `Cmd/Ctrl+Z`.
+Users SHALL move, top/bottom-resize (`eventResizableFromStart` with visible resize grip and `ns-resize` cursor without `overflow: hidden` clipping), drag-select multi-day month spans forwarding `scheduledEndDate`, inspect cross-page projected items (`task === null`), and unschedule/undo timeblocks bidirectionally.
 
 #### Scenario: Dragging a scheduled task back to the unscheduled rail and undoing
 - **WHEN** a user drags a scheduled 10:00 task block onto the left unscheduled backlog rail and drops it
 - **THEN** the task is removed from the time grid, appears in the unscheduled rail, and displays a Toast with an Undo button
 - **AND** clicking Undo (or pressing `Cmd/Ctrl+Z`) restores the task to 10:00 on its previous date
+
+#### Scenario: Resizing a timed block or clicking a cross-page projected summary block
+- **WHEN** a user drags the top or bottom grip of a timed block or clicks a cross-page `task === null` summary block on Agenda
+- **THEN** top/bottom resize adjusts the scheduled duration cleanly with `ns-resize` feedback, and clicking the cross-page summary opens the task detail surface
 
 ### Requirement: Clicking a calendar event SHALL open a lightweight anchored quick-edit popover
 Clicking a scheduled task block SHALL open a compact anchored popover supporting inline completion, quick title/time/duration/priority edits, launching a Focus/Pomodoro session bound to that task, unscheduling, duplicating, and escalating to the full detail drawer. Clicking an external event SHALL open a compact anchored read-only details popover.
@@ -57,12 +60,11 @@ The collapsible left planning sidebar SHALL combine a Mini Month calendar with b
 - **THEN** only matching unscheduled tasks appear in the rail and the daily planned-hours capacity bar updates immediately
 
 ### Requirement: Calendar Layers SHALL control task color mode and external calendar appearance
-The planning sidebar SHALL provide a Calendar Layers panel allowing users to choose task color-coding mode (by Space, Project, or Priority), toggle individual external ICS subscriptions on or off, customize each subscription's color, inspect last-synced timestamps, and trigger manual refresh.
+A dedicated top-right toolbar Calendar Layers popover SHALL hold task color-coding mode, color swatches inside the popover, external ICS subscriptions, sync timestamps, and manual refresh without crowding the left planning sidebar.
 
 #### Scenario: Customizing external calendar visibility and color
-- **WHEN** a user changes an ICS subscription's color and toggles another subscription off in Calendar Layers
-- **THEN** the color persists via the calendar subscription API and updates all rendered events from that calendar immediately
-- **AND** events from the disabled calendar disappear from the grid without deleting the subscription
+- **WHEN** a user opens Calendar Layers from the Agenda toolbar popover, changes an ICS subscription's color, and toggles another subscription off
+- **THEN** the color persists via the calendar subscription API and updates all rendered events immediately while events from the disabled calendar disappear from the grid
 
 ### Requirement: Agenda time ergonomics SHALL support working hours, timezones, and overflow control
 The calendar SHALL visually dim non-working hours based on user preferences, display a semantic red current-time line with a floating axis clock label, support an optional secondary timezone column, and collapse overflowing all-day items via `+N more` popovers.
@@ -96,3 +98,10 @@ The Mobile application SHALL provide a dedicated native Day and 3-Day timeline A
 #### Scenario: Reviewing and adjusting daily schedule on Mobile
 - **WHEN** a mobile user switches to the Agenda tab in Tasks
 - **THEN** a native scrollable hourly timeline displays today's scheduled tasks and external events with touch-friendly completion, quick-reschedule, and swipe navigation between days
+
+### Requirement: Agenda Quick Editor, Mini Month Contrast, and Toolbar Count Parity
+`AgendaTaskQuickEditor` SHALL use `SegmentedControl` with priority color dots and layered actions, `AgendaMiniMonth` SHALL darken weekday hover and highlight Today with a primary ring, and `AgendaToolbar` SHALL match count and planned-duration scope.
+
+#### Scenario: Hovering Mini Month today/week cells and editing in Agenda quick popover
+- **WHEN** a user hovers Today or a current-week day in `AgendaMiniMonth` or adjusts duration/priority in `AgendaTaskQuickEditor`
+- **THEN** current-week hover darkens clearly (`hover:bg-primary/18`) instead of washing out, Today shows a subtle ring, quick-editor selections use `SegmentedControl` + color dots, and `AgendaToolbar` counts match the visible range

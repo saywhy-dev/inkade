@@ -11,6 +11,7 @@ import { ChevronDownIcon, ChevronRightIcon, CloseIcon, PlusIcon } from "@inkade/
 import type React from "react";
 import { useMemo, useRef, useState } from "react";
 import { getPropertyPresets } from "../shell/typed-properties.ts";
+import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 import { SchemaTypedFieldControl } from "./inspector/SchemaTypedFieldControl.tsx";
 import { getMissingRequiredSchemaFields, isSchemaFieldValueMissing } from "./inspector/helpers.ts";
 
@@ -125,7 +126,7 @@ function CustomPropertyRowValue({
           }}
           onChange={(e) => setEditingVal(e.target.value)}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
+            if (isImeReactKeyEvent(e)) return;
             if (e.key === "Enter") {
               e.preventDefault();
               cancelledRef.current = false;
@@ -265,6 +266,9 @@ function DocumentPropertyAddForm({
       className="mt-1 flex flex-col gap-1.5 rounded-md border border-border/50 bg-muted/20 p-2"
       data-testid="doc-props-add-form"
       noValidate
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && isImeReactKeyEvent(e)) e.preventDefault();
+      }}
       onSubmit={(e) => {
         e.preventDefault();
         const k = newPropKey.trim();

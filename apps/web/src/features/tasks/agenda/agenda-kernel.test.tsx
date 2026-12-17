@@ -1,6 +1,6 @@
 import "../../../test-utils/bootstrap-dom.ts";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import type { DateSelectInfo, EventInput } from "@fullcalendar/react";
+import type { DateSelectInfo, EventDisplayInfo, EventInput } from "@fullcalendar/react";
 import { asTaskId, type TaskId, type TaskRecord } from "@inkade/core";
 import { t as translate } from "@inkade/i18n";
 import { act } from "react";
@@ -11,7 +11,11 @@ import { ShellShortcutsBridge } from "../../../components/shell/ShellShortcutsBr
 import { shiftDailyDate } from "../../shell/dates.ts";
 import { resolveAgendaToolbarTitle } from "../components/AgendaToolbar.tsx";
 import { AgendaCalendarKernel } from "./AgendaCalendarKernel.tsx";
-import { AgendaEventCard, type AgendaEventCardModel } from "./AgendaEventCard.tsx";
+import {
+  AgendaEventCard,
+  resolveAgendaEventCardModel,
+  type AgendaEventCardModel,
+} from "./AgendaEventCard.tsx";
 import {
   formatAgendaSelectionLabel,
   isClientPointInsideRect,
@@ -222,6 +226,39 @@ describe("Agenda event card", () => {
     expect(checkbox?.hasAttribute("data-disabled")).toBe(true);
     expect(card.textContent).toContain("Deep work block");
     expect(card.querySelector(".line-through")).not.toBeNull();
+  });
+
+  it("hides the completion checkbox on drag and selection mirrors", async () => {
+    const mirrorModel = resolveAgendaEventCardModel({
+      event: {
+        title: "Mirror preview",
+        start: new Date(2026, 11, 11, 9, 0),
+        end: new Date(2026, 11, 11, 9, 30),
+        allDay: false,
+        extendedProps: { kind: "task", task: makeKernelTask() },
+      },
+      isMirror: true,
+    } as unknown as EventDisplayInfo);
+    expect(mirrorModel.isMirror).toBe(true);
+    const mirrorCard = await mountCard(mirrorModel, { onToggleComplete: () => undefined });
+    expect(mirrorCard.querySelector("[role='checkbox']")).toBeNull();
+    expect(mirrorCard.querySelector("[data-agenda-event-checkbox]")).toBeNull();
+
+    await rendered?.unmount();
+    const selectMirrorModel = resolveAgendaEventCardModel({
+      event: {
+        title: "",
+        start: new Date(2026, 11, 11, 10, 0),
+        end: new Date(2026, 11, 11, 11, 0),
+        allDay: false,
+        extendedProps: {},
+      },
+      isMirror: false,
+      isSelectMirror: true,
+    } as unknown as EventDisplayInfo);
+    expect(selectMirrorModel.isMirror).toBe(true);
+    const selectCard = await mountCard(selectMirrorModel);
+    expect(selectCard.querySelector("[role='checkbox']")).toBeNull();
   });
 
   it("keeps 30m blocks on one line and expands 45m+ blocks", async () => {
@@ -653,9 +690,68 @@ describe("AgendaCalendarKernel engine boundary", () => {
     expect(kernel).not.toBeNull();
     expect(kernel?.getAttribute("data-agenda-density")).toBe("compact");
     expect(kernel?.querySelector(".inkade-fc-task-event")).not.toBeNull();
+    expect(kernel?.querySelector(".inkade-fc-resizer-start")).not.toBeNull();
+    expect(kernel?.querySelector(".inkade-fc-resizer-end")).not.toBeNull();
     expect(kernel?.querySelectorAll(".inkade-fc-slot-lane").length).toBeGreaterThan(0);
     expect(kernel?.querySelectorAll(".inkade-fc-slot-header").length).toBeGreaterThan(0);
     expect(selected).toEqual([]);
+  });
+
+  it("opens cross-page task_summary events when extended.task is null", async () => {
+    const summaryId = asTaskId("tsk_cross_page_summary");
+    const clicked: string[] = [];
+    const openedSummary: TaskId[] = [];
+    rendered = await renderWithApp(
+      <AgendaCalendarKernel
+        events={[
+          {
+            id: `task:${summaryId}`,
+            title: "Cross-page scheduled task",
+            start: "2026-12-11T10:00:00",
+            end: "2026-12-11T11:00:00",
+            editable: false,
+            className: "inkade-fc-task-event",
+            extendedProps: {
+              kind: "task_summary",
+              task: null,
+              projection: {
+                taskId: summaryId,
+                task: null,
+                taskKey: "TSK-42",
+                title: "Cross-page scheduled task",
+                spaceId: "spc_default",
+                projectId: null,
+                priority: "p2",
+                scheduledDate: "2026-12-11",
+                scheduledEndDate: null,
+                scheduledStartMin: 600,
+                scheduledSlot: "morning",
+                durationMin: 60,
+                timezone: "UTC",
+                completed: false,
+                recurrenceRule: null,
+              },
+            },
+          },
+        ]}
+        height={560}
+        initialDate="2026-12-11"
+        locale="en-US"
+        onEventClick={(info) => {
+          if (info.kind === "task_summary") clicked.push(`${info.kind}:${info.taskId}`);
+        }}
+        onOpenTaskSummary={(taskId) => openedSummary.push(taskId)}
+        viewType="timeGridDay"
+        workHoursStart="09:00"
+        workHoursEnd="18:00"
+      />,
+    );
+
+    const pill = rendered.container.querySelector<HTMLElement>(".inkade-fc-task-event");
+    expect(pill).not.toBeNull();
+    clickElement(pill);
+    expect(clicked).toEqual([`task_summary:${summaryId}`]);
+    expect(openedSummary).toEqual([summaryId]);
   });
 
 });
@@ -709,10 +805,24 @@ describe("Agenda grid selection → composer patch", () => {
       { top: 10, left: 20, right: 420, bottom: 310 },
     );
     expect(selection.scheduledStartMin).toBe(0);
+    expect(selection.scheduledEndDate).toBeNull();
     expect(selection.durationMin).toBe(30);
     expect(selection.allDay).toBe(true);
     expect(selection.anchorRect).toMatchObject({ left: 20, width: 400, height: 300 });
     expect(formatAgendaSelectionLabel(selection)).toBe("");
+  });
+
+  it("forwards inclusive scheduledEndDate for multi-day month drag selections", () => {
+    const selection = resolveAgendaSelection(
+      makeSelectInfo({
+        start: new Date(2026, 11, 11, 0, 0, 0),
+        end: new Date(2026, 11, 14, 0, 0, 0),
+        allDay: true,
+      }),
+    );
+    expect(selection.scheduledDate).toBe("2026-12-11");
+    expect(selection.scheduledEndDate).toBe("2026-12-13");
+    expect(selection.allDay).toBe(true);
   });
 
   it("detects when a dragged block is released over the backlog rail", () => {

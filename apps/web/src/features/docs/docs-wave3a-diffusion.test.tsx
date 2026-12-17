@@ -189,7 +189,7 @@ describe("Wave 3A docs menu alignment and zero-width hover actions", () => {
     expect(nextProps).toBeNull();
   });
 
-  it("overlays BacklinksPanel and outbound relation arrows instead of reserving width", async () => {
+  it("reserves inline slots for BacklinksPanel and outbound relation arrows without overlapping text", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const dom = harness;
     const srcDoc = makeTestDoc({
@@ -234,20 +234,23 @@ describe("Wave 3A docs menu alignment and zero-width hover actions", () => {
       </div>,
       { container: dom.container },
     );
-    const backlinkButton = dom.container.querySelector<HTMLButtonElement>(
-      "button.group.relative",
-    );
+    const backlinkButton = dom.container.querySelector<HTMLButtonElement>("button.group");
     expect(backlinkButton).not.toBeNull();
-    const backlinkArrow = backlinkButton?.querySelector("svg.absolute");
+    const backlinkArrow = backlinkButton?.querySelector("svg.shrink-0:last-child");
+    expect(backlinkArrow?.getAttribute("class")).not.toContain("absolute");
     expect(backlinkArrow?.getAttribute("class")).toContain("opacity-0");
     expect(backlinkArrow?.getAttribute("class")).toContain("group-hover:opacity-100");
+    expect(backlinkArrow?.getAttribute("class")).toContain("[@media(hover:none)]:opacity-100");
 
     const relationButton = Array.from(dom.container.querySelectorAll<HTMLButtonElement>("button")).find(
       (button) => button.textContent?.includes("Outbound Target"),
     );
     expect(relationButton).not.toBeNull();
-    const relationArrow = relationButton?.querySelector('svg[class*="absolute"]');
+    const relationArrow = relationButton?.querySelector("span.shrink-0 > svg");
+    expect(relationArrow?.getAttribute("class")).not.toContain("absolute");
+    expect(relationArrow?.getAttribute("class")).toContain("shrink-0");
     expect(relationArrow?.getAttribute("class")).toContain("opacity-0");
+    expect(relationArrow?.getAttribute("class")).toContain("[@media(hover:none)]:opacity-100");
   });
 
   it("renders DocumentHeroIdentityControls clear-status button centered inside a straight separator", async () => {

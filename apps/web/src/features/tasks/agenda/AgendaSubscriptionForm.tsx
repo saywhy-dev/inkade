@@ -4,6 +4,7 @@ import { Button, InlineCallout, Input } from "@inkade/ui";
 import type React from "react";
 import { useState } from "react";
 import { inkadeNotifier } from "../../shell/notifier.ts";
+import { isImeReactKeyEvent } from "../../../lib/shortcuts.ts";
 
 export function AddSubscriptionForm({
   readonly,
@@ -47,7 +48,13 @@ export function AddSubscriptionForm({
   };
 
   return (
-    <form className="flex flex-col gap-1.5 border-t border-border/60 pt-2" onSubmit={(event) => void handleAdd(event)}>
+    <form
+      className="flex flex-col gap-1.5 border-t border-border/60 pt-2"
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && isImeReactKeyEvent(event)) event.preventDefault();
+      }}
+      onSubmit={(event) => void handleAdd(event)}
+    >
       <Input
         onChange={(event) => setName(event.target.value)}
         placeholder={t("tasks.agendaCalendarNamePlaceholder")}

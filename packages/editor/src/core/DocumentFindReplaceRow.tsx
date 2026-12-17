@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, Input } from "@inkade/ui";
+import { Button, Input, isImeReactKeyEvent } from "@inkade/ui";
 import { TransferHorizontalCircleIcon, TransferHorizontalIcon } from "@inkade/ui/icons";
 import type React from "react";
 
@@ -29,6 +29,7 @@ export function DocumentFindReplaceRow({
           aria-label={t("editor.replaceInputAria")}
           onChange={(e) => onChangeReplaceText(e.target.value)}
           onKeyDown={(e) => {
+            if (isImeReactKeyEvent(e)) return;
             if (e.key === "Escape") {
               e.preventDefault();
               onClose();

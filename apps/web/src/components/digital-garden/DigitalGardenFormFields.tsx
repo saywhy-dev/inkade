@@ -242,6 +242,7 @@ export function DigitalGardenFormFields({
             }}
             placeholder={t("garden.fieldTitlePlaceholder")}
             required
+            size="sm"
             value={formState.title}
           />
         </div>
@@ -252,6 +253,7 @@ export function DigitalGardenFormFields({
             onChange={(e) => onPatch({ slugTouched: true, slug: e.target.value.toLowerCase() })}
             placeholder={t("garden.fieldSlugPlaceholder")}
             required
+            size="sm"
             value={formState.slug}
           />
         </div>
@@ -263,6 +265,7 @@ export function DigitalGardenFormFields({
           id="garden-subtitle"
           onChange={(e) => onPatch({ subtitle: e.target.value })}
           placeholder={t("garden.fieldSubtitlePlaceholder")}
+          size="sm"
           value={formState.subtitle}
         />
       </div>

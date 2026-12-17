@@ -2,7 +2,7 @@
 
 import type { SelectionAnchor } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, EditorPopoverSurface, Input, ThinkingIndicator } from "@inkade/ui";
+import { Button, EditorPopoverSurface, Input, isImeReactKeyEvent, ThinkingIndicator } from "@inkade/ui";
 import type { Editor } from "@tiptap/react";
 import { CloseIcon, SendIcon, SparklesIcon, StopIcon, WandIcon } from "@inkade/ui/icons";
 import type React from "react";
@@ -141,6 +141,7 @@ export function AdeInlineActionMenu({
           className="flex-1"
           onChange={(e) => setPrompt(e.target.value)}
           onKeyDown={(e) => {
+            if (isImeReactKeyEvent(e)) return;
             if (e.key === "Escape") {
               e.preventDefault();
               handleClose();

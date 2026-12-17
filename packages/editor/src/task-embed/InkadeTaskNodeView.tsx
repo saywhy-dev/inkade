@@ -34,8 +34,9 @@ export function InkadeTaskNodeView({
   const taskId = readStringAttr(node.attrs, "taskId");
   const fallbackTitle = readStringAttr(node.attrs, "title");
   const display = normalizeDisplayAttr(node.attrs?.display) ?? "card";
+  const hasValidTaskId = taskId.trim().length > 0;
 
-  const resolvedTask = taskId
+  const resolvedTask = hasValidTaskId
     ? opts.resolveTask?.(taskId) ??
       surface.resolveTask?.(taskId) ??
       surface.embeddedTaskSnapshots?.[taskId] ??
@@ -48,18 +49,20 @@ export function InkadeTaskNodeView({
 
   const headerExtra = !surface.readOnly ? (
     <div className="flex items-center gap-0.5">
-      <Button
-        aria-label={t("editor.inkadeTaskSwitchDisplayAria")}
-        onClick={() =>
-          updateAttributes({ display: display === "compact" ? "card" : "compact" })
-        }
-        size="icon-xs"
-        title={t("editor.inkadeTaskSwitchDisplayAria")}
-        type="button"
-        variant="ghost"
-      >
-        <Columns2Icon className="size-3.5" />
-      </Button>
+      {hasValidTaskId ? (
+        <Button
+          aria-label={t("editor.inkadeTaskSwitchDisplayAria")}
+          onClick={() =>
+            updateAttributes({ display: display === "compact" ? "card" : "compact" })
+          }
+          size="icon-xs"
+          title={t("editor.inkadeTaskSwitchDisplayAria")}
+          type="button"
+          variant="ghost"
+        >
+          <Columns2Icon className="size-3.5" />
+        </Button>
+      ) : null}
       <Button
         aria-label={t("common.delete")}
         className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive-text"

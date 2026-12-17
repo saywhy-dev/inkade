@@ -25,6 +25,12 @@ import {
 import { renderWithApp } from "../../test-utils/render-with-app.tsx";
 import type { AppNavigationAdapter } from "../shell/navigation.ts";
 import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
+import { inkadeQueryKeys } from "@inkade/sdk";
+import { useQueryClient } from "@tanstack/react-query";
+import { spyOn } from "bun:test";
+import { inkadeNotifier, type UndoToastActionOptions } from "../shell/notifier.ts";
+import { useTasksListModel } from "./hooks/useTasksListModel.ts";
+import { useTasksMutations } from "./useTasksMutations.ts";
 import {
   useTaskBatchAndBindingMutations,
   useTaskConvertNoteMutation,
@@ -327,6 +333,26 @@ describe("tasks-mutation-helpers & tasks-board-helpers", () => {
     });
     expect(explicitToday.scheduledDate).toBe(todayDate);
     expect(explicitToday.title).toBe("Pay rent");
+
+    // Multi-day month drag selection forwards scheduledDate + scheduledEndDate
+    const multiDayInput = buildQuickAddCreateInput({
+      rawText: "Offsite Sprint",
+      todayStr: todayDate,
+      tomorrowStr: "2026-12-13",
+      quickAddPreset: "today",
+      contextDefaults: {
+        scheduledDate: "2026-12-11",
+        scheduledStartMin: null,
+        scheduledSlot: null,
+        durationMin: null,
+      },
+      scheduledEndDate: "2026-12-13",
+      spaceFilter: space.id,
+      spaces: [space],
+    });
+    expect(multiDayInput.scheduledDate).toBe("2026-12-11");
+    expect(multiDayInput.scheduledEndDate).toBe("2026-12-13");
+    expect(multiDayInput.title).toBe("Offsite Sprint");
   });
 });
 
@@ -747,6 +773,248 @@ describe("tasks hooks: batch/keyboard, draft flusher, and lifecycle mutations", 
       expect(requests).toContain("POST /api/v1/tasks/batch");
       expect(requests).toContain("DELETE /api/v1/tasks/tsk_lc_new");
       expect(requests).toContain("POST /api/v1/documents");
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  test("Task 1.2 withUndo triggers 5s undo for delete, batch update snapshot rollback, and task completion", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const space = makeTestSpace({ id: asSpaceId("spc_undo"), slug: "undo", name: "Undo" });
+    const taskA = makeTestTask({
+      id: asTaskId("tsk_undo_a"),
+      spaceId: space.id,
+      title: "Task Alpha",
+      priority: "p3",
+      completedAt: null,
+      scheduledDate: "2026-12-12",
+      version: 2,
+    });
+    const taskB = makeTestTask({
+      id: asTaskId("tsk_undo_b"),
+      spaceId: space.id,
+      title: "Task Beta",
+      priority: "p2",
+      completedAt: "2026-12-12T00:00:00.000Z",
+      scheduledDate: null,
+      version: 5,
+    });
+
+    const capturedUndo: UndoToastActionOptions[] = [];
+    const undoSpy = spyOn(inkadeNotifier, "withUndo").mockImplementation((opts) => {
+      capturedUndo.push(opts);
+      return "toast_undo";
+    });
+
+    const patchPayloads: Array<{ path: string; body: Record<string, unknown> }> = [];
+    const createPayloads: Array<Record<string, unknown>> = [];
+    const restorePaths: string[] = [];
+    const completePayloads: Array<Record<string, unknown>> = [];
+
+    const client = createTestInkadeClient((url, init) => {
+      const path = new URL(typeof url === "string" ? url : url instanceof URL ? url.toString() : url.url).pathname;
+      const method = init?.method ?? "GET";
+      const parsed = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+      if (path === "/api/v1/tasks/batch" && method === "POST") {
+        return Promise.resolve(
+          new Response(JSON.stringify({ updated: [{ ...taskA, priority: "p1" }, { ...taskB, priority: "p1" }] }), {
+            status: 200,
+          }),
+        );
+      }
+      if (path.endsWith("/restore") && method === "POST") {
+        restorePaths.push(path);
+        return Promise.resolve(new Response(JSON.stringify({ task: taskA }), { status: 200 }));
+      }
+      if (path.endsWith("/complete") && method === "POST") {
+        completePayloads.push(parsed);
+        return Promise.resolve(
+          new Response(JSON.stringify({ task: { ...taskA, completed: Boolean(parsed.completed), version: 3 } }), {
+            status: 200,
+          }),
+        );
+      }
+      if (path === "/api/v1/tasks" && method === "POST") {
+        createPayloads.push(parsed);
+        return Promise.resolve(new Response(JSON.stringify({ task: taskA }), { status: 201 }));
+      }
+      if (path.startsWith("/api/v1/tasks/") && method === "PATCH") {
+        patchPayloads.push({ path, body: parsed });
+        return Promise.resolve(new Response(JSON.stringify({ task: taskA }), { status: 200 }));
+      }
+      return Promise.resolve(new Response(JSON.stringify({ ok: true, tasks: [] }), { status: 200 }));
+    });
+
+    let batchApi: ReturnType<typeof useTaskBatchAndBindingMutations> | null = null;
+    let qaApi: ReturnType<typeof useTaskQuickAddAndDeleteMutations> | null = null;
+    let tasksMutationsApi: ReturnType<typeof useTasksMutations> | null = null;
+
+    function UndoProbe(): null {
+      const qc = useQueryClient();
+      React.useEffect(() => {
+        qc.setQueryData(inkadeQueryKeys.tasks({ includeCompleted: true }), {
+          pages: [{ tasks: [taskA, taskB], hasMore: false }],
+          pageParams: [undefined],
+        });
+      }, [qc]);
+      batchApi = useTaskBatchAndBindingMutations({
+        t: translate,
+        isReadOnly: false,
+        onClearBatchSelection: () => undefined,
+      });
+      qaApi = useTaskQuickAddAndDeleteMutations({
+        t: translate,
+        isReadOnly: false,
+        todayStr: "2026-12-12",
+        tomorrowStr: "2026-12-13",
+        quickAddPreset: "today",
+        spaceFilter: space.id,
+        projectFilter: null,
+        spaces: [space],
+        onCreatedTask: () => undefined,
+      });
+      tasksMutationsApi = useTasksMutations({
+        t: translate,
+        isReadOnly: false,
+        todayStr: "2026-12-12",
+        tomorrowStr: "2026-12-13",
+        quickAddPreset: "today",
+        spaceFilter: space.id,
+        projectFilter: null,
+        spaces: [space],
+        navigation: { openDocument: () => undefined } as unknown as AppNavigationAdapter,
+        onCreatedTask: () => undefined,
+        onClearBatchSelection: () => undefined,
+      });
+      return null;
+    }
+
+    const handle = await renderWithApp(<UndoProbe />, { container: harness.container, client });
+    try {
+      // 1) Batch update snapshot rollback
+      await act(async () => {
+        await batchApi!.batchUpdateMutation.mutateAsync({
+          taskIds: [taskA.id, taskB.id],
+          priority: "p1",
+        });
+      });
+      expect(capturedUndo).toHaveLength(1);
+      expect(capturedUndo[0]?.timeout).toBe(5000);
+      await act(async () => {
+        await capturedUndo[0]!.onUndo();
+      });
+      expect(patchPayloads).toEqual([
+        { path: `/api/v1/tasks/${taskA.id}`, body: { priority: "p3" } },
+        { path: `/api/v1/tasks/${taskB.id}`, body: { priority: "p2" } },
+      ]);
+
+      // 2) Soft delete task -> undo restores original task ID via POST /tasks/:id/restore without recreating
+      await act(async () => {
+        await qaApi!.deleteTaskMutation.mutateAsync(taskA);
+      });
+      expect(capturedUndo).toHaveLength(2);
+      expect(capturedUndo[1]?.timeout).toBe(5000);
+      await act(async () => {
+        await capturedUndo[1]!.onUndo();
+      });
+      expect(restorePaths).toEqual([`/api/v1/tasks/${taskA.id}/restore`]);
+      expect(createPayloads).toEqual([]);
+
+      // 3) Complete task -> undo uncompletes
+      await act(async () => {
+        tasksMutationsApi!.toggleTodoMutation.mutate({ task: taskA, nextCompleted: true });
+        await new Promise((r) => setTimeout(r, 30));
+      });
+      expect(capturedUndo).toHaveLength(3);
+      expect(capturedUndo[2]?.timeout).toBe(5000);
+      await act(async () => {
+        await capturedUndo[2]!.onUndo();
+      });
+      expect(completePayloads.some((p) => p.completed === true)).toBe(true);
+      expect(completePayloads.some((p) => p.completed === false)).toBe(true);
+    } finally {
+      undoSpy.mockRestore();
+      await handle.unmount();
+    }
+  });
+
+  test("useTasksListModel enforces spaceFilter + tagFilter and decouples KPI stats from active groupFilter", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const spaceA = makeTestSpace({ id: asSpaceId("spc_lm_a"), name: "Alpha" });
+    const spaceB = makeTestSpace({ id: asSpaceId("spc_lm_b"), name: "Beta" });
+    const todayAlpha = makeTestTask({
+      id: asTaskId("tsk_lm_1"),
+      spaceId: spaceA.id,
+      title: "Today Alpha",
+      tags: ["ops"],
+      scheduledDate: "2026-12-12",
+    });
+    const anytimeAlpha = makeTestTask({
+      id: asTaskId("tsk_lm_2"),
+      spaceId: spaceA.id,
+      title: "Anytime Alpha",
+      tags: ["ops"],
+      scheduledDate: null,
+    });
+    const todayBeta = makeTestTask({
+      id: asTaskId("tsk_lm_3"),
+      spaceId: spaceB.id,
+      title: "Today Beta",
+      tags: ["design"],
+      scheduledDate: "2026-12-12",
+    });
+
+    const client = createTestInkadeClient((url) => {
+      const parsedUrl = new URL(typeof url === "string" ? url : url instanceof URL ? url.toString() : url.url);
+      if (parsedUrl.pathname === "/api/v1/tasks") {
+        const group = parsedUrl.searchParams.get("group");
+        const tasks = group === "today" ? [todayAlpha, todayBeta] : [todayAlpha, anytimeAlpha];
+        return Promise.resolve(
+          new Response(JSON.stringify({ tasks, totalCount: tasks.length, hasMore: false }), { status: 200 }),
+        );
+      }
+      if (parsedUrl.pathname === "/api/v1/projects") return Promise.resolve(new Response(JSON.stringify({ projects: [] }), { status: 200 }));
+      if (parsedUrl.pathname === "/api/v1/workflow-states") return Promise.resolve(new Response(JSON.stringify({ states: [] }), { status: 200 }));
+      if (parsedUrl.pathname === "/api/v1/workspace-members") return Promise.resolve(new Response(JSON.stringify({ members: [] }), { status: 200 }));
+      if (parsedUrl.pathname === "/api/v1/documents") return Promise.resolve(new Response(JSON.stringify({ documents: [], hasMore: false }), { status: 200 }));
+      if (parsedUrl.pathname === "/api/v1/thread-bindings") return Promise.resolve(new Response(JSON.stringify({ bindings: [] }), { status: 200 }));
+      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    });
+
+    let latestModel: ReturnType<typeof useTasksListModel> | null = null;
+    function ListModelProbe(): null {
+      latestModel = useTasksListModel({
+        t: translate,
+        todayStr: "2026-12-12",
+        spaces: [spaceA, spaceB],
+        viewMode: "list",
+        boardGroupBy: "schedule",
+        groupFilter: "today",
+        statusFilter: "open",
+        showCompletedInAll: false,
+        statusIdFilter: null,
+        priorityFilter: null,
+        projectFilter: null,
+        spaceFilter: spaceA.id,
+        tagFilter: "ops",
+        searchQuery: "",
+        filterRules: [],
+        recentlyCompletedIds: new Set(),
+      });
+      return null;
+    }
+
+    const handle = await renderWithApp(<ListModelProbe />, { container: harness.container, client });
+    try {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 40));
+      });
+      // Active filtered list respects both spaceFilter (spaceA) and tagFilter ("ops") inside "today" group
+      expect(latestModel!.filteredTasks.map((t) => t.id)).toEqual([todayAlpha.id]);
+      // Decoupled KPI stats still include unscheduled/anytime task in spaceA+ops ("open": 2, "today": 1, "anytime": 1)
+      expect(latestModel!.stats.open).toBe(2);
+      expect(latestModel!.stats.today).toBe(1);
+      expect(latestModel!.stats.anytime).toBe(1);
     } finally {
       await handle.unmount();
     }

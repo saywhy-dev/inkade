@@ -85,6 +85,7 @@ describe("settings/types helpers", () => {
     expect(allGrouped[2]?.items.map((i) => i.id)).toEqual([
       "spaces",
       "tags-templates",
+      "capture",
       "publishing",
     ]);
     expect(allGrouped[3]?.items.map((i) => i.id)).toEqual([

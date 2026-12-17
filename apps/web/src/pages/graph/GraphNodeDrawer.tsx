@@ -14,6 +14,7 @@ import {
   Link2Icon,
   SparklesIcon,
 } from "@inkade/ui/icons";
+import { useState } from "react";
 import type React from "react";
 import type { EntityActionSpec } from "../../features/shell/entity-actions.ts";
 import { EntityContextMenu } from "../../features/shell/EntityContextMenu.tsx";
@@ -32,6 +33,7 @@ export interface GraphNodeDrawerProps {
   readonly directNeighbors: readonly GraphDirectNeighbor[];
   readonly semanticNeighbors: readonly GraphSemanticNeighbor[];
   readonly linkPending: boolean;
+  readonly pendingTargetId?: string | null | undefined;
   readonly onClose: () => void;
   readonly onSelectNode: (nodeId: string) => void;
   readonly onOpenPrimary: (nodeId: string) => void;
@@ -44,6 +46,7 @@ interface GraphDrawerNeighborsProps {
   readonly directNeighbors: GraphNodeDrawerProps["directNeighbors"];
   readonly semanticNeighbors: GraphNodeDrawerProps["semanticNeighbors"];
   readonly linkPending: boolean;
+  readonly pendingTargetId?: string | null | undefined;
   readonly onSelectNode: (nodeId: string) => void;
   readonly onLinkSemantic: (targetNode: WorkspaceGraphNode) => void;
   readonly buildNodeMenuItems?: ((node: WorkspaceGraphNode) => readonly EntityActionSpec[]) | undefined;
@@ -62,11 +65,20 @@ function GraphDrawerNeighbors({
   directNeighbors,
   semanticNeighbors,
   linkPending,
+  pendingTargetId,
   onSelectNode,
   onLinkSemantic,
   buildNodeMenuItems,
 }: GraphDrawerNeighborsProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const [activeTargetId, setActiveTargetId] = useState<string | null>(null);
+  const [prevLinkPending, setPrevLinkPending] = useState(linkPending);
+  if (linkPending !== prevLinkPending) {
+    setPrevLinkPending(linkPending);
+    if (!linkPending) setActiveTargetId(null);
+  }
+  const effectivePendingTargetId =
+    pendingTargetId !== undefined ? pendingTargetId : (linkPending ? activeTargetId : null);
   return (
     <>
       {directNeighbors.length > 0 ? (
@@ -145,7 +157,19 @@ function GraphDrawerNeighbors({
                       <span>{t("graph.similarityScore", { percent: Math.round(weight * 100) })}</span>
                     </span>
                   </div>
-                  <Button loading={linkPending} onClick={() => onLinkSemantic(node)} size="xs" variant="secondary">
+                  <Button
+                    data-testid={`graph-link-semantic-${node.id}`}
+                    disabled={
+                      effectivePendingTargetId !== null && effectivePendingTargetId !== node.id
+                    }
+                    loading={effectivePendingTargetId === node.id}
+                    onClick={() => {
+                      setActiveTargetId(node.id);
+                      onLinkSemantic(node);
+                    }}
+                    size="xs"
+                    variant="secondary"
+                  >
                     <Link2Icon />
                     <span>{t("graph.linkAction")}</span>
                   </Button>
@@ -170,6 +194,7 @@ export function GraphNodeDrawer(props: GraphNodeDrawerProps): React.ReactElement
     directNeighbors,
     semanticNeighbors,
     linkPending,
+    pendingTargetId,
     onClose,
     onSelectNode,
     onOpenPrimary,
@@ -259,6 +284,7 @@ export function GraphNodeDrawer(props: GraphNodeDrawerProps): React.ReactElement
             linkPending={linkPending}
             onLinkSemantic={onLinkSemantic}
             onSelectNode={onSelectNode}
+            pendingTargetId={pendingTargetId}
             semanticNeighbors={semanticNeighbors}
           />
         </div>

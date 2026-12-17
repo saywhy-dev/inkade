@@ -23,6 +23,8 @@ export interface LibraryListModeProps {
   readonly state: LibraryWorkspaceState;
   readonly scrollToDocIdRef: React.MutableRefObject<((docId: DocumentId) => void) | null>;
   readonly listScrollRef?: React.RefObject<HTMLDivElement | null> | undefined;
+  readonly contentContainerClassName?: string | undefined;
+  readonly scrollbarGutter?: "auto" | "stable" | undefined;
 }
 
 function LibraryListVirtualContent({
@@ -124,6 +126,8 @@ export function LibraryListMode({
   state,
   scrollToDocIdRef,
   listScrollRef,
+  contentContainerClassName,
+  scrollbarGutter = "auto",
 }: LibraryListModeProps): React.ReactElement {
   const { navigation, isCompact, docsQuery, filteredDocs, activeSpace, itemRefs, searchText, setSearchText } = state;
   const localViewportRef = useRef<HTMLDivElement>(null);
@@ -169,31 +173,42 @@ export function LibraryListMode({
         open={inlineFilterOpen}
         value={searchText}
       />
-      <ScrollArea className="min-h-0 flex-1" lockAxis="x" scrollbarGutter="auto" scrollFade viewportRef={viewportRef}>
-        {docsQuery.isPending ? (
-          <LibraryListSkeleton compact={isCompact} />
-        ) : docsQuery.isError && filteredDocs.length === 0 ? (
-          <LibraryErrorState onRetry={() => void docsQuery.refetch()} />
-        ) : filteredDocs.length === 0 ? (
-          <LibraryEmptyState
-            canResetFilters={canResetEmptyKind(emptyKind)}
-            isReadOnly={state.isReadOnly}
-            onCreateArticle={() =>
-              navigation.openNewDocument?.({
-                spaceId: activeSpace?.id,
-                kind: activeSpace?.defaultKind === "outline" ? "outline" : "article",
-              })
-            }
-            onResetFilters={state.handleResetFilters}
-          />
-        ) : (
-          <LibraryListVirtualContent
-            buildMenuItems={rowActions.buildMenuItems}
-            state={state}
-            virtualItems={virtualItems}
-            virtualizer={virtualizer}
-          />
-        )}
+      <ScrollArea
+        className="min-h-0 flex-1"
+        lockAxis="x"
+        scrollbarGutter={scrollbarGutter}
+        scrollFade
+        viewportRef={viewportRef}
+      >
+        <div
+          className={cn("w-full", contentContainerClassName)}
+          data-slot="library-list-content-container"
+        >
+          {docsQuery.isPending ? (
+            <LibraryListSkeleton compact={isCompact} />
+          ) : docsQuery.isError && filteredDocs.length === 0 ? (
+            <LibraryErrorState onRetry={() => void docsQuery.refetch()} />
+          ) : filteredDocs.length === 0 ? (
+            <LibraryEmptyState
+              canResetFilters={canResetEmptyKind(emptyKind)}
+              isReadOnly={state.isReadOnly}
+              onCreateArticle={() =>
+                navigation.openNewDocument?.({
+                  spaceId: activeSpace?.id,
+                  kind: activeSpace?.defaultKind === "outline" ? "outline" : "article",
+                })
+              }
+              onResetFilters={state.handleResetFilters}
+            />
+          ) : (
+            <LibraryListVirtualContent
+              buildMenuItems={rowActions.buildMenuItems}
+              state={state}
+              virtualItems={virtualItems}
+              virtualizer={virtualizer}
+            />
+          )}
+        </div>
       </ScrollArea>
       <LibraryTagEditDialog {...rowActions.tagEditorProps} />
     </>

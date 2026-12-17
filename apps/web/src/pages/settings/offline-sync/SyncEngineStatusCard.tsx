@@ -9,6 +9,7 @@ import {
   MenuPopup,
   MenuSeparator,
   MenuTrigger,
+  resolveUserFacingError,
   SettingRow,
   SettingsGroup,
   Skeleton,
@@ -44,17 +45,21 @@ function resolveSyncSummary(
   readonly dotClass: string;
   readonly summaryText: string;
   readonly detailText: string;
+  readonly technicalDetail?: string | undefined;
 } {
+  const rawError = engineState.lastError ?? degraded?.errorMessage ?? null;
+  const resolvedError = rawError ? resolveUserFacingError(rawError) : null;
+
   if (degraded?.degraded) {
     return {
       dotClass: "bg-warning",
       summaryText: t("sync.degradedDirectOnlineBadge"),
       detailText:
-        engineState.lastError ??
-        degraded.errorMessage ??
+        resolvedError?.description ??
         (degraded.kind === "opfs_locked"
           ? t("connectivity.opfsLockedBanner")
           : t("connectivity.degradedStorageBanner")),
+      technicalDetail: resolvedError?.technicalDetail,
     };
   }
 
@@ -94,10 +99,15 @@ function resolveSyncSummary(
       : `${phaseText} · ${timeLabel}`;
 
   const detailText =
-    engineState.lastError ??
+    resolvedError?.description ??
     (engineState.isLeader ? t("sync.roleLeader") : t("sync.roleFollower"));
 
-  return { dotClass, summaryText, detailText };
+  return {
+    dotClass,
+    summaryText,
+    detailText,
+    technicalDetail: resolvedError?.technicalDetail,
+  };
 }
 
 function resolveStorageEngineLabel(
@@ -237,13 +247,19 @@ function SyncSummaryRow({
   const { t } = useInkadeTranslation();
   const degraded = syncProps?.degraded;
   const isDegraded = Boolean(degraded?.degraded && degraded.kind);
-  const { dotClass, summaryText, detailText } = resolveSyncSummary(engineState, t, degraded);
+  const { dotClass, summaryText, detailText, technicalDetail } = resolveSyncSummary(engineState, t, degraded);
   const degradedHint =
     degraded?.degraded && degraded.kind
       ? degraded.kind === "opfs_locked"
         ? t("sync.opfsLockedRecoveryHint")
         : t("sync.storageInitFailedRecoveryHint")
       : null;
+  const technicalNode = technicalDetail ? (
+    <details className="mt-1 text-[11px] text-muted-foreground">
+      <summary className="cursor-pointer select-none">{t("common.errorTechnicalDetails")}</summary>
+      <pre className="mt-1 max-h-28 overflow-auto whitespace-pre-wrap break-words font-mono">{technicalDetail}</pre>
+    </details>
+  ) : null;
   return (
     <SettingRow
       badge={
@@ -268,6 +284,12 @@ function SyncSummaryRow({
           <span className="flex flex-col gap-1" data-testid="sync-settings-degraded-hint">
             <span>{detailText}</span>
             <span className="text-warning-text">{degradedHint}</span>
+            {technicalNode}
+          </span>
+        ) : technicalNode ? (
+          <span className="flex flex-col gap-0.5">
+            <span>{detailText}</span>
+            {technicalNode}
           </span>
         ) : (
           detailText

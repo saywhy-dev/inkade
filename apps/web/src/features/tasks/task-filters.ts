@@ -12,12 +12,13 @@ import {
   buildTaskSeedRules,
   deriveTaskRuleScalars,
   fromSavedViewFilterRules,
+  hasTopBarStatusFilter,
   normalizeTaskRules,
   toSavedViewFilterRules,
 } from "./tasks-filter-rules.ts";
 import type {
+  ExtendedTasksBoardGroupMode,
   TaskGroupFilter,
-  TasksBoardGroupMode,
   TaskStatusFilter,
   TasksViewUrlState,
   TasksWorkspaceMode,
@@ -70,7 +71,7 @@ export function serializeTaskFilterToSavedView(
   filters: TaskFilterState,
   options: {
     readonly viewMode: TasksWorkspaceMode;
-    readonly boardGroupBy: TasksBoardGroupMode;
+    readonly boardGroupBy: ExtendedTasksBoardGroupMode;
     readonly groupFilter: TaskGroupFilter;
     readonly statusFilter: TaskStatusFilter;
     readonly filterRules?: readonly ActiveFilterRule[] | undefined;
@@ -99,13 +100,15 @@ export function serializeTaskFilterToSavedView(
   };
 }
 
-function toTasksBoardGroupMode(raw: SavedViewTaskFilter["boardGroup"]): TasksBoardGroupMode {
-  return raw === "priority" ? "priority" : "schedule";
+function toExtendedBoardGroupMode(
+  raw: SavedViewTaskFilter["boardGroup"],
+): ExtendedTasksBoardGroupMode {
+  return raw === "priority" || raw === "status" || raw === "project" ? raw : "schedule";
 }
 
 export function deserializeSavedViewTaskFilter(tf: SavedViewTaskFilter): {
   readonly viewMode: TasksWorkspaceMode;
-  readonly boardGroup: TasksBoardGroupMode;
+  readonly boardGroup: ExtendedTasksBoardGroupMode;
   readonly group: TaskGroupFilter;
   readonly resolvedStatus: TasksStatusFilter;
   readonly filterState: TaskFilterState;
@@ -115,7 +118,7 @@ export function deserializeSavedViewTaskFilter(tf: SavedViewTaskFilter): {
   if (hasExplicitRules) {
     const filterRules = fromSavedViewFilterRules(tf.rules);
     const scalars = deriveTaskRuleScalars(filterRules);
-    const hasStatusRule = filterRules.some((r) => r.dimensionId === "status" && r.values.length > 0);
+    const hasStatusRule = hasTopBarStatusFilter(filterRules);
     const rawStatus: TaskStatusFilter = hasStatusRule
       ? scalars.statusFilter
       : (tf.status ?? "open");
@@ -124,7 +127,7 @@ export function deserializeSavedViewTaskFilter(tf: SavedViewTaskFilter): {
 
     return {
       viewMode: tf.viewMode ?? "list",
-      boardGroup: toTasksBoardGroupMode(tf.boardGroup),
+      boardGroup: toExtendedBoardGroupMode(tf.boardGroup),
       group: tf.group ?? "all",
       resolvedStatus,
       filterState: {
@@ -153,7 +156,7 @@ export function deserializeSavedViewTaskFilter(tf: SavedViewTaskFilter): {
   };
   return {
     viewMode: tf.viewMode ?? "list",
-    boardGroup: toTasksBoardGroupMode(tf.boardGroup),
+    boardGroup: toExtendedBoardGroupMode(tf.boardGroup),
     group: tf.group ?? "all",
     resolvedStatus,
     filterState,

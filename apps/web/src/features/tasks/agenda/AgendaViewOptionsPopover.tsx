@@ -69,6 +69,8 @@ export interface AgendaViewOptionsPopoverProps {
   readonly agenda: AgendaPreferences;
   readonly onPatch: (patch: Partial<AgendaPreferences>) => void;
   readonly disabled?: boolean | undefined;
+  readonly showCompletedOverride?: boolean | undefined;
+  readonly statusFilterOverridesCompleted?: boolean | undefined;
 }
 
 /**
@@ -80,6 +82,8 @@ export function AgendaViewOptionsPopover({
   agenda,
   onPatch,
   disabled = false,
+  showCompletedOverride,
+  statusFilterOverridesCompleted = false,
 }: AgendaViewOptionsPopoverProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const patch = (next: Partial<AgendaPreferences>): void => {
@@ -158,14 +162,29 @@ export function AgendaViewOptionsPopover({
               onCheckedChange={(checked) => patch({ showWeekends: checked === true })}
             />
           </label>
-          <label className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-            <span>{t("tasks.agendaShowCompleted")}</span>
-            <Switch
-              checked={agenda.showCompleted}
-              disabled={disabled}
-              onCheckedChange={(checked) => patch({ showCompleted: checked === true })}
-            />
-          </label>
+          <div className="flex flex-col gap-1">
+            <label className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+              <span>{t("tasks.agendaShowCompleted")}</span>
+              <Switch
+                checked={
+                  statusFilterOverridesCompleted
+                    ? (showCompletedOverride ?? agenda.showCompleted)
+                    : agenda.showCompleted
+                }
+                data-testid="agenda-show-completed-switch"
+                disabled={disabled || statusFilterOverridesCompleted}
+                onCheckedChange={(checked) => patch({ showCompleted: checked === true })}
+              />
+            </label>
+            {statusFilterOverridesCompleted ? (
+              <p
+                className="text-[11px] leading-snug text-muted-foreground"
+                data-agenda-completed-override-hint=""
+              >
+                {t("tasks.agendaShowCompletedOverriddenHint")}
+              </p>
+            ) : null}
+          </div>
           <div className="flex min-w-0 flex-col gap-1.5">
             <span className="text-[11px] font-medium text-muted-foreground">
               {t("tasks.agendaSecondaryTimezoneLabel")}

@@ -24,7 +24,6 @@ import {
   ScrollArea,
   SegmentedControl,
   SegmentedControlItem,
-  Skeleton,
   SpaceColorBadge,
   SpaceIcon,
 } from "@inkade/ui";
@@ -41,6 +40,7 @@ import {
 } from "../shell/useWorkspaceListReturnRestore.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
+import { ProjectDetailSkeleton } from "../shell/ViewSkeletons.tsx";
 import { SpaceEntitySchemaDialog } from "../spaces/SpaceEntitySchemaDialog.tsx";
 import { TasksViewBody } from "../tasks/TasksView.tsx";
 import type { TasksViewUrlState } from "../tasks/types.ts";
@@ -293,11 +293,7 @@ export function ProjectDetailView({
   if (!project) {
     return (
       <WorkspaceLayout paneManaged>
-        <div aria-busy="true" className="flex flex-col gap-4 p-6">
-          <Skeleton className="h-6 w-56" />
-          <Skeleton className="h-24 w-full rounded-lg" />
-          <Skeleton className="h-40 w-full rounded-lg" />
-        </div>
+        <ProjectDetailSkeleton />
       </WorkspaceLayout>
     );
   }

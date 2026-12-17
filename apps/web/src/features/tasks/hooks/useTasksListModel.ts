@@ -21,6 +21,7 @@ import { inkadeQueryKeys, type ListTasksParams } from "@inkade/sdk";
 import {
   executeReplicaFirstQuery,
   readReplicaTaskPage,
+  readReplicaTasks,
   resolveReplicaFirstStaleTime,
   useInkadeClient,
   useInkadeDocuments,
@@ -32,7 +33,7 @@ import {
   useRealtimeReplicaFresh,
   useSyncEngineSelector,
 } from "@inkade/sdk/react";
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useWorkspaceThreadBindings } from "../../../lib/useWorkspaceThreadBindings.ts";
 import { useMemo } from "react";
 import { toCanonicalFilterRules, type FilterRuleInput } from "../../shell/use-view-filter-controller.ts";
@@ -192,6 +193,61 @@ function useInfiniteTasksPages(taskFilter: ListTasksParams) {
   return { tasksQuery, allTasks, totalTasksCount, isTasksPartiallyScanned };
 }
 
+function useDecoupledKpiTasks(
+  kpiTaskFilter: ListTasksParams,
+  enabled: boolean,
+): readonly TaskRecord[] | undefined {
+  const client = useInkadeClient();
+  const syncCtx = useOptionalSyncEngine();
+  const isReplicaFresh = useRealtimeReplicaFresh(syncCtx);
+  const queryClient = useQueryClient();
+
+  const query = useQuery({
+    queryKey: inkadeQueryKeys.tasks(kpiTaskFilter),
+    enabled,
+    staleTime: resolveReplicaFirstStaleTime(isReplicaFresh, "task"),
+    placeholderData: keepPreviousData,
+    initialData: () => {
+      const cachedInfinite = queryClient.getQueryData<{
+        readonly pages?: readonly TaskListPage[];
+      }>([...inkadeQueryKeys.tasks(kpiTaskFilter), "infinite"]);
+      if (!cachedInfinite?.pages?.length) return undefined;
+      const deduped = new Map<string, TaskRecord>();
+      for (const page of cachedInfinite.pages) {
+        for (const task of page.tasks) {
+          const key = getTaskProjectionRowKey(task);
+          if (!deduped.has(key)) deduped.set(key, task);
+        }
+      }
+      return [...deduped.values()];
+    },
+    queryFn: async ({ signal }): Promise<readonly TaskRecord[]> => {
+      const tasks = await executeReplicaFirstQuery<readonly TaskRecord[]>({
+        syncCtx,
+        entityType: "task",
+        fetchRemote: async () =>
+          (
+            await client.tasks.listPage(
+              { ...kpiTaskFilter, limit: TASKS_PAGE_SIZE, offset: 0 },
+              { signal },
+            )
+          ).tasks,
+        readReplica: async (replicaStore) => {
+          const local = await readReplicaTasks(replicaStore, kpiTaskFilter);
+          if (local === null) return null;
+          if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+          return local;
+        },
+        emptyErrorMessage: t("inbox.offlineTasksUnavailable"),
+      });
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      return tasks;
+    },
+  });
+
+  return enabled ? query.data : undefined;
+}
+
 function buildBindingsByTaskIdMap(
   allTasks: readonly TaskRecord[],
   bindings: readonly AdeThreadBinding[] | undefined,
@@ -284,16 +340,87 @@ export function useTasksListModel(opts: UseTasksListModelOptions) {
       todayStr,
     ],
   );
+  const kpiTaskFilter = useMemo<ListTasksParams>(
+    () =>
+      buildTaskListFilter({
+        todayStr,
+        groupFilter: "all",
+        statusFilter,
+        statusIdFilter,
+        priorityFilter,
+        projectFilter,
+        spaceFilter,
+        tagFilter,
+        searchQuery,
+        filterRules,
+      }),
+    [
+      filterRules,
+      priorityFilter,
+      projectFilter,
+      searchQuery,
+      spaceFilter,
+      statusFilter,
+      statusIdFilter,
+      tagFilter,
+      todayStr,
+    ],
+  );
   const { tasksQuery, allTasks, totalTasksCount, isTasksPartiallyScanned } = useInfiniteTasksPages(taskFilter);
+  const decoupledKpiTasks = useDecoupledKpiTasks(
+    kpiTaskFilter,
+    groupFilter !== "all" && viewMode !== "agenda",
+  );
   const bindingsByTaskId = useMemo(() => buildBindingsByTaskIdMap(allTasks, entities.bindingsQuery.data), [allTasks, entities.bindingsQuery.data]);
   const subtasksByTaskId = useMemo(() => buildSubtasksByTaskIdMap(allTasks), [allTasks]);
   const topLevelTasks = useMemo(() => allTasks.filter((tItem) => tItem.parentTaskId === null), [allTasks]);
-  const stats = useMemo(() => computeTasksStats(topLevelTasks, todayStr, entities.workflowStateById, bindingsByTaskId), [bindingsByTaskId, entities.workflowStateById, todayStr, topLevelTasks]);
+  const kpiTopLevelTasks = useMemo(
+    () =>
+      decoupledKpiTasks
+        ? decoupledKpiTasks.filter((tItem) => tItem.parentTaskId === null)
+        : topLevelTasks,
+    [decoupledKpiTasks, topLevelTasks],
+  );
+  const stats = useMemo(
+    () => computeTasksStats(kpiTopLevelTasks, todayStr, entities.workflowStateById, bindingsByTaskId),
+    [bindingsByTaskId, entities.workflowStateById, kpiTopLevelTasks, todayStr],
+  );
   const kpiGroups = useMemo(() => buildTaskKpiGroups(stats, t), [stats, t]);
   const availableTags = useMemo(() => collectTaskAvailableTags(allTasks), [allTasks]);
   const filteredTasks = useMemo(
-    () => filterWorkspaceTasks({ allTasks: topLevelTasks, todayStr, groupFilter, statusFilter, statusIdFilter, priorityFilter, projectFilter, searchQuery, recentlyCompletedIds, workflowStateById: entities.workflowStateById, bindingsByTaskId, projectById: entities.projectById }),
-    [bindingsByTaskId, entities.projectById, entities.workflowStateById, groupFilter, priorityFilter, projectFilter, recentlyCompletedIds, searchQuery, statusFilter, statusIdFilter, todayStr, topLevelTasks],
+    () =>
+      filterWorkspaceTasks({
+        allTasks: topLevelTasks,
+        todayStr,
+        groupFilter,
+        statusFilter,
+        statusIdFilter,
+        priorityFilter,
+        projectFilter,
+        spaceFilter,
+        tagFilter,
+        searchQuery,
+        recentlyCompletedIds,
+        workflowStateById: entities.workflowStateById,
+        bindingsByTaskId,
+        projectById: entities.projectById,
+      }),
+    [
+      bindingsByTaskId,
+      entities.projectById,
+      entities.workflowStateById,
+      groupFilter,
+      priorityFilter,
+      projectFilter,
+      recentlyCompletedIds,
+      searchQuery,
+      spaceFilter,
+      statusFilter,
+      statusIdFilter,
+      tagFilter,
+      todayStr,
+      topLevelTasks,
+    ],
   );
   const bucketedGroups = useMemo(
     () => groupTasksIntoBuckets({ filteredTasks, recentlyCompletedIds, statusFilter, todayStr, workflowStateById: entities.workflowStateById }),

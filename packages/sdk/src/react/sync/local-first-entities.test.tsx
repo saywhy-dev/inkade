@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   asAttachmentId,
+  asCalendarEventId,
+  asCalendarSubId,
   asDocumentId,
   asEntityAttachmentId,
   asEntityCommentId,
@@ -17,6 +19,8 @@ import {
   asWorkspaceId,
   sha256Hex,
   type AttachmentRecord,
+  type CalendarEventInstance,
+  type CalendarScheduleOverview,
   type DocumentRecord,
   type DocumentSummary,
   type EntityCommentRecord,
@@ -3311,5 +3315,825 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
       cmtBId,
       cmtBDeltaId,
     ]);
+  });
+
+  test("useLocalFirstTaskMutations applies synchronous onMutate across !syncCtx?.engine and rolls back tasks + calendarEvents on 409/network errors", async () => {
+    const task1Id = asTaskId("tsk_lf_opt_1");
+    const task2Id = asTaskId("tsk_lf_opt_2");
+    const wstOpen = asWorkflowStateId("wst_lf_opt_open");
+    const wstDone = asWorkflowStateId("wst_lf_opt_done");
+    const openState: WorkflowStateRecord = {
+      id: wstOpen,
+      workspaceId: wsId,
+      scopeType: "workspace",
+      scopeId: null,
+      name: "Todo",
+      category: "unstarted",
+      color: "#6b7280",
+      position: 0,
+      isDefault: true,
+      createdAt: FIXED_TEST_ISO,
+      updatedAt: FIXED_TEST_ISO,
+    };
+    const doneState: WorkflowStateRecord = {
+      ...openState,
+      id: wstDone,
+      name: "Done",
+      category: "completed",
+      position: 1,
+      isDefault: true,
+    };
+    const baseTask1 = makeTestTask({
+      id: task1Id,
+      spaceId: spcId,
+      statusId: wstOpen,
+      title: "Base One",
+      priority: "p3",
+      scheduledDate: "2026-12-10",
+      scheduledStartMin: 540,
+      durationMin: 30,
+    });
+    const baseTask2 = makeTestTask({
+      id: task2Id,
+      spaceId: spcId,
+      statusId: wstOpen,
+      title: "Base Two",
+      priority: "p3",
+      scheduledDate: "2026-12-11",
+    });
+    const extEvent: CalendarEventInstance = {
+      id: "ext_lf_1",
+      eventId: asCalendarEventId("cev_lf_1"),
+      subscriptionId: asCalendarSubId("csub_lf_1"),
+      subscriptionName: "Cal",
+      color: "#3b82f6",
+      uid: "uid_lf_1",
+      title: "Sync Call",
+      description: null,
+      location: null,
+      startAt: "2026-12-10T12:00:00.000Z",
+      endAt: "2026-12-10T12:30:00.000Z",
+      allDay: false,
+      timezone: "UTC",
+      recurring: false,
+      readOnly: true,
+    };
+
+    let resolveFetch!: (res: Response) => void;
+    let rejectFetch!: (err: Error) => void;
+    let mode: "defer" | "promote_ok" = "defer";
+    const fetchMock: FetchLike = (input, init) => {
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url,
+      );
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (mode === "promote_ok") {
+        if (method === "POST" && url.pathname === "/api/v1/tasks") {
+          return Promise.resolve(
+            jsonResponse({
+              task: makeTestTask({
+                id: asTaskId("tsk_promoted_server"),
+                spaceId: spcId,
+                statusId: wstOpen,
+                title: "Promoted Server",
+                scheduledDate: "2026-12-13",
+              }),
+            }),
+          );
+        }
+        if (method === "POST" && url.pathname === "/api/v1/entity-links") {
+          return Promise.resolve(
+            jsonResponse({
+              link: {
+                id: lnkId,
+                workspaceId: wsId,
+                srcType: "task",
+                srcId: "tsk_promoted_server",
+                srcSpaceId: spcId,
+                dstType: "document",
+                dstId: docId,
+                dstSpaceId: spcId,
+                dstUnresolvedKey: null,
+                relationKind: "derived_from",
+                anchor: null,
+                reanchorStatus: "anchored",
+                version: 1,
+                createdAt: FIXED_TEST_ISO,
+                updatedAt: FIXED_TEST_ISO,
+              },
+            }),
+          );
+        }
+      }
+      return new Promise<Response>((resolve, reject) => {
+        resolveFetch = resolve;
+        rejectFetch = reject;
+      });
+    };
+
+    const qc = makeQueryClient();
+    const listKey = inkadeQueryKeys.tasks({ includeCompleted: true });
+    const calKey = inkadeQueryKeys.calendarEvents({ start: "2026-12-01", end: "2026-12-31" });
+    qc.setQueryData(inkadeQueryKeys.workflowStates({}), [openState, doneState]);
+    qc.setQueryData(inkadeQueryKeys.task(task1Id), baseTask1);
+    qc.setQueryData(inkadeQueryKeys.task(task2Id), baseTask2);
+    qc.setQueryData(listKey, [baseTask1, baseTask2]);
+    qc.setQueryData<CalendarScheduleOverview>(calKey, {
+      events: [extEvent],
+      tasks: [baseTask1, baseTask2].map((t) => ({
+        taskId: t.id,
+        taskKey: t.taskKey,
+        spaceId: t.spaceId,
+        projectId: t.projectId,
+        statusId: t.statusId,
+        priority: t.priority,
+        title: t.title,
+        scheduledDate: t.scheduledDate,
+        scheduledEndDate: null,
+        scheduledSlot: t.scheduledSlot,
+        scheduledStartMin: t.scheduledStartMin,
+        durationMin: t.durationMin,
+        dueDate: t.dueDate,
+        dueTimeMin: t.dueTimeMin,
+        recurrenceRule: t.recurrenceRule,
+        completedAt: t.completedAt,
+        canceledAt: t.canceledAt,
+      })),
+    });
+
+    const callerTrace: string[] = [];
+    const client = createInkadeClient({ baseUrl: "http://127.0.0.1:4520", fetch: fetchMock });
+    let hook!: ReturnType<typeof useLocalFirstTaskMutations>;
+    function Probe(): null {
+      hook = useLocalFirstTaskMutations({
+        update: {
+          onMutate: () => {
+            callerTrace.push("update:onMutate");
+            return { k: "u1" };
+          },
+          onError: (_err, _vars, ctx) => {
+            callerTrace.push(`update:onError:${String((ctx as { k?: string } | undefined)?.k)}`);
+          },
+          onSettled: (_d, _e, _v, ctx) => {
+            callerTrace.push(`update:onSettled:${String((ctx as { k?: string } | undefined)?.k)}`);
+          },
+        },
+      });
+      return null;
+    }
+
+    await mountHook<null>((onReady) => {
+      onReady(null);
+      return (
+        <QueryClientProvider client={qc}>
+          <InkadeSdkProvider client={client}>
+            <Probe />
+          </InkadeSdkProvider>
+        </QueryClientProvider>
+      );
+    });
+
+    // Update: synchronous optimistic patch + 409 rollback
+    let pendingPromise!: Promise<unknown>;
+    act(() => {
+      pendingPromise = hook.update
+        .mutateAsync({ taskId: task1Id, patch: { title: "Optimistic Rename", priority: "p1" } })
+        .catch((err: unknown) => err);
+    });
+    expect(qc.getQueryData<TaskRecord>(inkadeQueryKeys.task(task1Id))?.title).toBe("Optimistic Rename");
+    expect(
+      qc.getQueryData<CalendarScheduleOverview>(calKey)?.tasks.find((t) => t.taskId === task1Id)?.title,
+    ).toBe("Optimistic Rename");
+    await act(async () => {
+      await Promise.resolve();
+      resolveFetch(apiErrorResponse(409, "CONFLICT", "stale"));
+      await pendingPromise;
+    });
+    expect(qc.getQueryData<TaskRecord>(inkadeQueryKeys.task(task1Id))?.title).toBe("Base One");
+    expect(
+      qc.getQueryData<CalendarScheduleOverview>(calKey)?.tasks.find((t) => t.taskId === task1Id)?.title,
+    ).toBe("Base One");
+    expect(callerTrace).toEqual(["update:onMutate", "update:onError:u1", "update:onSettled:u1"]);
+
+    // Complete: default calendarEvents (includeCompleted !== false) retains completed item while
+    // explicit includeCompleted: false removes it optimistically; network failure rolls both back
+    const closedCalKey = inkadeQueryKeys.calendarEvents({
+      start: "2026-12-01",
+      end: "2026-12-31",
+      includeCompleted: false,
+    } as never);
+    qc.setQueryData<CalendarScheduleOverview>(
+      closedCalKey,
+      qc.getQueryData<CalendarScheduleOverview>(calKey),
+    );
+    act(() => {
+      pendingPromise = hook.complete
+        .mutateAsync({ taskId: task1Id, completed: true })
+        .catch((err: unknown) => err);
+    });
+    expect(qc.getQueryData<TaskRecord>(inkadeQueryKeys.task(task1Id))?.completedAt).not.toBeNull();
+    expect(
+      qc.getQueryData<CalendarScheduleOverview>(calKey)?.tasks.find((t) => t.taskId === task1Id)
+        ?.completedAt,
+    ).not.toBeNull();
+    expect(
+      qc.getQueryData<CalendarScheduleOverview>(closedCalKey)?.tasks.some((t) => t.taskId === task1Id),
+    ).toBe(false);
+    await act(async () => {
+      await Promise.resolve();
+      rejectFetch(new TypeError("network down"));
+      await pendingPromise;
+    });
+    expect(qc.getQueryData<TaskRecord>(inkadeQueryKeys.task(task1Id))?.completedAt).toBeNull();
+    expect(
+      qc.getQueryData<CalendarScheduleOverview>(calKey)?.tasks.find((t) => t.taskId === task1Id)
+        ?.completedAt,
+    ).toBeNull();
+    expect(
+      qc.getQueryData<CalendarScheduleOverview>(closedCalKey)?.tasks.some((t) => t.taskId === task1Id),
+    ).toBe(true);
+    qc.removeQueries({ queryKey: closedCalKey, exact: true });
+
+    // BatchUpdate: synchronous patch + 409 rollback
+    act(() => {
+      pendingPromise = hook.batchUpdate
+        .mutateAsync({ input: { taskIds: [task1Id, task2Id], priority: "p1" } })
+        .catch((err: unknown) => err);
+    });
+    expect(qc.getQueryData<TaskRecord[]>(listKey)?.every((t) => t.priority === "p1")).toBe(true);
+    expect(
+      qc.getQueryData<CalendarScheduleOverview>(calKey)?.tasks.every((t) => t.priority === "p1"),
+    ).toBe(true);
+    await act(async () => {
+      await Promise.resolve();
+      resolveFetch(apiErrorResponse(409, "CONFLICT", "batch conflict"));
+      await pendingPromise;
+    });
+    expect(qc.getQueryData<TaskRecord[]>(listKey)?.every((t) => t.priority === "p3")).toBe(true);
+    expect(
+      qc.getQueryData<CalendarScheduleOverview>(calKey)?.tasks.every((t) => t.priority === "p3"),
+    ).toBe(true);
+
+    // Create + Remove: synchronous patch + 409 rollback
+    act(() => {
+      pendingPromise = hook.create
+        .mutateAsync({ input: { spaceId: spcId, title: "Temp Task", scheduledDate: "2026-12-12" } })
+        .catch((err: unknown) => err);
+    });
+    expect(qc.getQueryData<TaskRecord[]>(listKey)?.some((t) => t.title === "Temp Task")).toBe(true);
+    expect(
+      qc.getQueryData<CalendarScheduleOverview>(calKey)?.tasks.some((t) => t.title === "Temp Task"),
+    ).toBe(true);
+    await act(async () => {
+      await Promise.resolve();
+      resolveFetch(apiErrorResponse(409, "CONFLICT", "create conflict"));
+      await pendingPromise;
+    });
+    expect(qc.getQueryData<TaskRecord[]>(listKey)?.some((t) => t.title === "Temp Task")).toBe(false);
+    expect(
+      qc.getQueryData<CalendarScheduleOverview>(calKey)?.tasks.some((t) => t.title === "Temp Task"),
+    ).toBe(false);
+
+    act(() => {
+      pendingPromise = hook.remove.mutateAsync({ taskId: task2Id }).catch((err: unknown) => err);
+    });
+    expect(qc.getQueryData(inkadeQueryKeys.task(task2Id))).toBeUndefined();
+    expect(
+      qc.getQueryData<CalendarScheduleOverview>(calKey)?.tasks.some((t) => t.taskId === task2Id),
+    ).toBe(false);
+    await act(async () => {
+      await Promise.resolve();
+      resolveFetch(apiErrorResponse(409, "CONFLICT", "delete conflict"));
+      await pendingPromise;
+    });
+    expect(qc.getQueryData<TaskRecord>(inkadeQueryKeys.task(task2Id))?.title).toBe("Base Two");
+    expect(
+      qc.getQueryData<CalendarScheduleOverview>(calKey)?.tasks.some((t) => t.taskId === task2Id),
+    ).toBe(true);
+
+    // promoteChecklistWithLink online REST fallback reconciles canonical server task ID
+    mode = "promote_ok";
+    await act(async () => {
+      const promoted = await hook.promoteChecklistWithLink.mutateAsync({
+        sourceDocumentId: docId,
+        input: { spaceId: spcId, title: "Promoted Server", scheduledDate: "2026-12-13" },
+      });
+      expect(promoted.task.id).toBe(asTaskId("tsk_promoted_server"));
+    });
+    expect(
+      qc.getQueryData<TaskRecord[]>(listKey)?.some((t) => t.id === asTaskId("tsk_promoted_server")),
+    ).toBe(true);
+  });
+
+  test("recurring task completion & batchUpdate run syncNow() non-blockingly and Sync enqueue failures roll back caches", async () => {
+    const replicaStore = new MemoryReplicaStore("sdk_recur_nonblock");
+    await replicaStore.putMeta(makeBootstrappedMeta());
+    const recurTaskId = asTaskId("tsk_recur_nonblock_1");
+    const wstTodo = asWorkflowStateId("wst_recur_todo");
+    const wstDone = asWorkflowStateId("wst_recur_done");
+    const todoState: WorkflowStateRecord = {
+      id: wstTodo,
+      workspaceId: wsId,
+      scopeType: "workspace",
+      scopeId: null,
+      name: "Todo",
+      category: "unstarted",
+      color: "#6b7280",
+      position: 0,
+      isDefault: true,
+      createdAt: FIXED_TEST_ISO,
+      updatedAt: FIXED_TEST_ISO,
+    };
+    const doneState: WorkflowStateRecord = {
+      ...todoState,
+      id: wstDone,
+      name: "Done",
+      category: "completed",
+      position: 1,
+      isDefault: true,
+    };
+    const recurTask = makeTestTask({
+      id: recurTaskId,
+      spaceId: spcId,
+      statusId: wstTodo,
+      title: "Recurring Sync Task",
+      recurrenceRule: "daily",
+      scheduledDate: "2026-12-10",
+      version: 1,
+    });
+    await replicaStore.applyEntriesMonotonic([
+      buildReplicaEntityRecord("workflow_state", wstTodo, todoState, {
+        spaceId: null,
+        scopeRootType: null,
+        scopeRootId: null,
+        version: 1,
+        updatedAt: FIXED_TEST_ISO,
+      }),
+      buildReplicaEntityRecord("workflow_state", wstDone, doneState, {
+        spaceId: null,
+        scopeRootType: null,
+        scopeRootId: null,
+        version: 1,
+        updatedAt: FIXED_TEST_ISO,
+      }),
+      buildReplicaEntityRecord("task", recurTaskId, recurTask, {
+        spaceId: spcId,
+        scopeRootType: "task",
+        scopeRootId: recurTaskId,
+        version: 1,
+        updatedAt: FIXED_TEST_ISO,
+      }),
+    ]);
+
+    const outboxStore = new MemoryOutboxStore("sdk_recur_nonblock");
+    let syncNowInvocations = 0;
+    let resolveSyncNow!: () => void;
+    let syncNowPromise!: Promise<void>;
+    const engine = new SyncEngine({
+      namespace: "sdk_recur_nonblock",
+      clientId: "cli_recur_nonblock",
+      replicaStore,
+      outboxStore,
+      leaderElector: new SingleTabLeaderElector(),
+      transport: {
+        whoami: () => Promise.reject(new TypeError("unused")),
+        pull: () => Promise.reject(new TypeError("unused")),
+        push: () => Promise.reject(new TypeError("unused")),
+        checksums: () => Promise.reject(new TypeError("unused")),
+        uploadBlobChunk: () => Promise.reject(new TypeError("unused")),
+        getOversizeEntity: () => Promise.reject(new TypeError("unused")),
+        uploadAttachment: () => Promise.reject(new TypeError("unused")),
+      },
+      initialOnline: true,
+    });
+    Object.defineProperty(engine, "syncNow", {
+      value: () => {
+        syncNowInvocations += 1;
+        syncNowPromise = new Promise<void>((resolve) => {
+          resolveSyncNow = resolve;
+        });
+        return syncNowPromise.then(() => ({
+          pushed: 0,
+          pulled: 0,
+          conflicts: 0,
+          deadLetters: 0,
+        }));
+      },
+      configurable: true,
+    });
+
+    const qc = makeQueryClient();
+    qc.setQueryData(inkadeQueryKeys.workflowStates({}), [todoState, doneState]);
+    qc.setQueryData(inkadeQueryKeys.task(recurTaskId), recurTask);
+    qc.setQueryData(inkadeQueryKeys.tasks({ includeCompleted: true }), [recurTask]);
+    const calKey = inkadeQueryKeys.calendarEvents({ start: "2026-12-01", end: "2026-12-31" });
+    qc.setQueryData<CalendarScheduleOverview>(calKey, {
+      events: [],
+      tasks: [
+        {
+          taskId: recurTaskId,
+          taskKey: null,
+          spaceId: spcId,
+          projectId: null,
+          statusId: wstTodo,
+          priority: "none",
+          title: "Recurring Sync Task",
+          scheduledDate: "2026-12-10",
+          scheduledEndDate: null,
+          scheduledSlot: null,
+          scheduledStartMin: null,
+          durationMin: null,
+          dueDate: null,
+          dueTimeMin: null,
+          recurrenceRule: "daily",
+          completedAt: null,
+          canceledAt: null,
+        },
+      ],
+    });
+
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4521",
+      fetch: () => Promise.reject(new Error("unused")),
+    });
+    let hook!: ReturnType<typeof useLocalFirstTaskMutations>;
+    function Probe(): null {
+      hook = useLocalFirstTaskMutations();
+      return null;
+    }
+    await mountHook<null>((onReady) => {
+      onReady(null);
+      return (
+        <QueryClientProvider client={qc}>
+          <InkadeSdkProvider client={client}>
+            <SyncEngineProvider engine={engine} replicaStore={replicaStore} outboxStore={outboxStore}>
+              <Probe />
+            </SyncEngineProvider>
+          </InkadeSdkProvider>
+        </QueryClientProvider>
+      );
+    });
+
+    // complete.mutateAsync resolves IMMEDIATELY without awaiting slow syncNow()
+    let syncSettled = false;
+    await act(async () => {
+      const completed = await hook.complete.mutateAsync({ taskId: recurTaskId, completed: true });
+      void syncNowPromise.then(() => {
+        syncSettled = true;
+      });
+      expect(completed.task?.completedAt).not.toBeNull();
+      expect(syncNowInvocations).toBe(1);
+      expect(syncSettled).toBe(false);
+    });
+    expect(
+      qc.getQueryData<CalendarScheduleOverview>(calKey)?.tasks.find((t) => t.taskId === recurTaskId)
+        ?.completedAt,
+    ).not.toBeNull();
+
+    // Let background syncNow() resolve after spawning next occurrence in replicaStore
+    const nextOccId = asTaskId("tsk_recur_next_occ");
+    const nextOcc = makeTestTask({
+      id: nextOccId,
+      spaceId: spcId,
+      statusId: wstTodo,
+      title: "Recurring Sync Task",
+      recurrenceRule: "daily",
+      scheduledDate: "2026-12-11",
+    });
+    await replicaStore.applyEntriesMonotonic([
+      buildReplicaEntityRecord("task", nextOccId, nextOcc, {
+        spaceId: spcId,
+        scopeRootType: "task",
+        scopeRootId: nextOccId,
+        version: 1,
+        updatedAt: FIXED_TEST_ISO,
+      }),
+    ]);
+    await act(async () => {
+      resolveSyncNow();
+      await new Promise((r) => setTimeout(r, 15));
+    });
+    expect(syncSettled).toBe(true);
+    expect(
+      qc.getQueryData<CalendarScheduleOverview>(calKey)?.tasks.some((t) => t.taskId === nextOccId),
+    ).toBe(true);
+
+    // batchUpdate on recurring task also triggers non-blocking syncNow(), resolves statusId, carries expectedVersion, and handles uncached IDs cleanly
+    const nextOccBeforeBatch = await replicaStore.getEntity<TaskRecord>("task", nextOccId);
+    expect(nextOccBeforeBatch).not.toBeNull();
+    let batchSyncSettled = false;
+    await act(async () => {
+      const res = await hook.batchUpdate.mutateAsync({
+        input: { taskIds: [nextOccId], completed: true },
+      });
+      void syncNowPromise.then(() => {
+        batchSyncSettled = true;
+      });
+      expect(res.updated).toHaveLength(1);
+      expect(res.updated[0]?.statusId).toBe(wstDone);
+      expect(syncNowInvocations).toBe(2);
+      expect(batchSyncSettled).toBe(false);
+    });
+    const outboxAfterBatch = await outboxStore.listMutations();
+    const batchPatchMut = outboxAfterBatch.find(
+      (m) => m.op.op === "object.patch" && m.op.entityId === nextOccId,
+    );
+    expect(batchPatchMut?.op.op === "object.patch" ? batchPatchMut.op.expectedVersion : null).toBe(1);
+    expect(
+      batchPatchMut?.op.op === "object.patch" && batchPatchMut.op.entityType === "task"
+        ? batchPatchMut.op.patch.statusId
+        : null,
+    ).toBe(wstDone);
+    await act(async () => {
+      resolveSyncNow();
+      await new Promise((r) => setTimeout(r, 15));
+    });
+    expect(batchSyncSettled).toBe(true);
+
+    // Explicit statusId in batchUpdate must NOT be overwritten by completed category resolution
+    const explicitStateId = asWorkflowStateId("wst_recur_explicit");
+    await act(async () => {
+      const res = await hook.batchUpdate.mutateAsync({
+        input: { taskIds: [nextOccId], completed: false, statusId: explicitStateId },
+      });
+      expect(res.updated[0]?.statusId).toBe(explicitStateId);
+    });
+
+    // batchUpdate on uncached taskId skips empty replica applyEntriesMonotonic
+    let applyCount = 0;
+    const origApply = replicaStore.applyEntriesMonotonic.bind(replicaStore);
+    Object.defineProperty(replicaStore, "applyEntriesMonotonic", {
+      value: (entries: Parameters<typeof origApply>[0]) => {
+        applyCount += 1;
+        return origApply(entries);
+      },
+      configurable: true,
+    });
+    await act(async () => {
+      const res = await hook.batchUpdate.mutateAsync({
+        input: { taskIds: [asTaskId("tsk_missing_from_replica")], priority: "p2" },
+      });
+      expect(res.updated).toHaveLength(0);
+    });
+    expect(applyCount).toBe(0);
+
+    // Sync enqueue failure rolls back synchronous optimistic patch on task + calendarEvents
+    engine.enqueueMutation = () => Promise.reject(new InkadeApiError(409, "VERSION_CONFLICT", "stale"));
+    let caughtErr: unknown;
+    await act(async () => {
+      try {
+        await hook.update.mutateAsync({ taskId: nextOccId, patch: { title: "Should Rollback" } });
+      } catch (err) {
+        caughtErr = err;
+      }
+    });
+    expect(caughtErr).toBeInstanceOf(InkadeApiError);
+    expect(qc.getQueryData<TaskRecord>(inkadeQueryKeys.task(nextOccId))?.title).toBe(
+      "Recurring Sync Task",
+    );
+  });
+
+  test("concurrent useLocalFirstTaskMutations: task B succeeds while task A fails -> A rolls back to old value and B stays intact in both !syncCtx and Sync modes", async () => {
+    const taskAId = asTaskId("tsk_conc_a");
+    const taskBId = asTaskId("tsk_conc_b");
+    const taskA = makeTestTask({
+      id: taskAId,
+      spaceId: spcId,
+      title: "Conc A Old",
+      scheduledDate: "2026-12-10",
+      orderKey: "a0",
+      version: 1,
+    });
+    const taskB = makeTestTask({
+      id: taskBId,
+      spaceId: spcId,
+      title: "Conc B Old",
+      scheduledDate: "2026-12-11",
+      orderKey: "a1",
+      version: 1,
+    });
+
+    // 1. !syncCtx?.engine online mode
+    const resolvers = new Map<string, (resp: Response) => void>();
+    const fetchMock: FetchLike = (input, init) => {
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url,
+      );
+      if ((init?.method ?? "GET").toUpperCase() === "PATCH" && url.pathname.startsWith("/api/v1/tasks/")) {
+        const id = url.pathname.split("/").pop()!;
+        return new Promise<Response>((resolve) => {
+          resolvers.set(id, resolve);
+        });
+      }
+      return Promise.resolve(jsonResponse({}));
+    };
+    const qcOnline = makeQueryClient();
+    const listKey = inkadeQueryKeys.tasks({ includeCompleted: true });
+    const calKey = inkadeQueryKeys.calendarEvents({ start: "2026-12-01", end: "2026-12-31" });
+    qcOnline.setQueryData(inkadeQueryKeys.task(taskAId), taskA);
+    qcOnline.setQueryData(inkadeQueryKeys.task(taskBId), taskB);
+    qcOnline.setQueryData(listKey, [taskA, taskB]);
+    qcOnline.setQueryData<CalendarScheduleOverview>(calKey, {
+      events: [],
+      tasks: [taskA, taskB].map((t) => ({
+        taskId: t.id,
+        taskKey: t.taskKey,
+        spaceId: t.spaceId,
+        projectId: t.projectId,
+        statusId: t.statusId,
+        priority: t.priority,
+        title: t.title,
+        scheduledDate: t.scheduledDate,
+        scheduledEndDate: null,
+        scheduledSlot: t.scheduledSlot,
+        scheduledStartMin: t.scheduledStartMin,
+        durationMin: t.durationMin,
+        dueDate: t.dueDate,
+        dueTimeMin: t.dueTimeMin,
+        recurrenceRule: t.recurrenceRule,
+        completedAt: t.completedAt,
+        canceledAt: t.canceledAt,
+      })),
+    });
+    const onlineClient = createInkadeClient({ baseUrl: "http://127.0.0.1:4522", fetch: fetchMock });
+    let onlineHook!: ReturnType<typeof useLocalFirstTaskMutations>;
+    function OnlineProbe(): null {
+      onlineHook = useLocalFirstTaskMutations();
+      return null;
+    }
+    await mountHook<null>((onReady) => {
+      onReady(null);
+      return (
+        <QueryClientProvider client={qcOnline}>
+          <InkadeSdkProvider client={onlineClient}>
+            <OnlineProbe />
+          </InkadeSdkProvider>
+        </QueryClientProvider>
+      );
+    });
+
+    let pA!: Promise<unknown>;
+    let pB!: Promise<unknown>;
+    act(() => {
+      pA = onlineHook.update
+        .mutateAsync({ taskId: taskAId, patch: { title: "Conc A Optimistic" } })
+        .catch((e: unknown) => e);
+      pB = onlineHook.update
+        .mutateAsync({ taskId: taskBId, patch: { title: "Conc B Optimistic" } })
+        .catch((e: unknown) => e);
+    });
+    await act(async () => {
+      await Promise.resolve();
+      resolvers.get(taskBId)!(jsonResponse({ task: { ...taskB, title: "Conc B Committed", version: 2 } }));
+      await pB;
+    });
+    await act(async () => {
+      await Promise.resolve();
+      resolvers.get(taskAId)!(apiErrorResponse(409, "CONFLICT", "Version mismatch"));
+      await pA;
+    });
+    expect(qcOnline.getQueryData<TaskRecord>(inkadeQueryKeys.task(taskAId))?.title).toBe("Conc A Old");
+    expect(qcOnline.getQueryData<TaskRecord>(inkadeQueryKeys.task(taskBId))?.title).toBe("Conc B Committed");
+    expect(qcOnline.getQueryData<TaskRecord[]>(listKey)?.find((t) => t.id === taskBId)?.title).toBe(
+      "Conc B Committed",
+    );
+    expect(
+      qcOnline.getQueryData<CalendarScheduleOverview>(calKey)?.tasks.find((t) => t.taskId === taskBId)
+        ?.title,
+    ).toBe("Conc B Committed");
+
+    // 2. Sync-enabled mode: task B enqueues + persists to replica while task A enqueue fails -> A rolls back to replica old value and B stays new
+    const replicaStore = new MemoryReplicaStore("sdk_conc_sync");
+    await replicaStore.putMeta(makeBootstrappedMeta());
+    await replicaStore.applyEntriesMonotonic([
+      buildReplicaEntityRecord("task", taskAId, taskA, {
+        spaceId: spcId,
+        scopeRootType: "task",
+        scopeRootId: taskAId,
+        version: 1,
+        updatedAt: FIXED_TEST_ISO,
+      }),
+      buildReplicaEntityRecord("task", taskBId, taskB, {
+        spaceId: spcId,
+        scopeRootType: "task",
+        scopeRootId: taskBId,
+        version: 1,
+        updatedAt: FIXED_TEST_ISO,
+      }),
+    ]);
+    const outboxStore = new MemoryOutboxStore("sdk_conc_sync");
+    const engine = new SyncEngine({
+      namespace: "sdk_conc_sync",
+      clientId: "cli_conc_sync",
+      replicaStore,
+      outboxStore,
+      leaderElector: new SingleTabLeaderElector(),
+      transport: {
+        whoami: () => Promise.reject(new TypeError("unused")),
+        pull: () => Promise.reject(new TypeError("unused")),
+        push: () => Promise.reject(new TypeError("unused")),
+        checksums: () => Promise.reject(new TypeError("unused")),
+        uploadBlobChunk: () => Promise.reject(new TypeError("unused")),
+        getOversizeEntity: () => Promise.reject(new TypeError("unused")),
+        uploadAttachment: () => Promise.reject(new TypeError("unused")),
+      },
+      initialOnline: false,
+    });
+    const origEnqueue = engine.enqueueMutation.bind(engine);
+    const deferredEnqueue = new Map<
+      string,
+      { readonly resolve: () => void; readonly reject: (err: Error) => void }
+    >();
+    Object.defineProperty(engine, "enqueueMutation", {
+      value: (op: SyncMutationOp, opts?: { readonly groupId?: string }) => {
+        if ("entityId" in op && op.entityId === taskAId) {
+          return new Promise<OutboxMutationRecord>((resolve, reject) => {
+            deferredEnqueue.set(taskAId, {
+              resolve: () => void origEnqueue(op, opts).then(resolve, reject),
+              reject,
+            });
+          });
+        }
+        return origEnqueue(op, opts);
+      },
+      configurable: true,
+    });
+
+    const qcSync = makeQueryClient();
+    qcSync.setQueryData(inkadeQueryKeys.task(taskAId), taskA);
+    qcSync.setQueryData(inkadeQueryKeys.task(taskBId), taskB);
+    qcSync.setQueryData(listKey, [taskA, taskB]);
+    qcSync.setQueryData<CalendarScheduleOverview>(calKey, {
+      events: [],
+      tasks: [taskA, taskB].map((t) => ({
+        taskId: t.id,
+        taskKey: t.taskKey,
+        spaceId: t.spaceId,
+        projectId: t.projectId,
+        statusId: t.statusId,
+        priority: t.priority,
+        title: t.title,
+        scheduledDate: t.scheduledDate,
+        scheduledEndDate: null,
+        scheduledSlot: t.scheduledSlot,
+        scheduledStartMin: t.scheduledStartMin,
+        durationMin: t.durationMin,
+        dueDate: t.dueDate,
+        dueTimeMin: t.dueTimeMin,
+        recurrenceRule: t.recurrenceRule,
+        completedAt: t.completedAt,
+        canceledAt: t.canceledAt,
+      })),
+    });
+
+    let syncHook!: ReturnType<typeof useLocalFirstTaskMutations>;
+    function SyncProbe(): null {
+      syncHook = useLocalFirstTaskMutations();
+      return null;
+    }
+    await mountHook<null>((onReady) => {
+      onReady(null);
+      return (
+        <QueryClientProvider client={qcSync}>
+          <InkadeSdkProvider client={onlineClient}>
+            <SyncEngineProvider engine={engine} replicaStore={replicaStore} outboxStore={outboxStore}>
+              <SyncProbe />
+            </SyncEngineProvider>
+          </InkadeSdkProvider>
+        </QueryClientProvider>
+      );
+    });
+
+    let syncPA!: Promise<unknown>;
+    let syncPB!: Promise<unknown>;
+    act(() => {
+      syncPA = syncHook.update
+        .mutateAsync({ taskId: taskAId, patch: { title: "Sync A Optimistic" } })
+        .catch((e: unknown) => e);
+      syncPB = syncHook.update
+        .mutateAsync({ taskId: taskBId, patch: { title: "Sync B Optimistic" } })
+        .catch((e: unknown) => e);
+    });
+    await act(async () => {
+      await syncPB;
+    });
+    await act(async () => {
+      await Promise.resolve();
+      deferredEnqueue.get(taskAId)!.reject(new InkadeApiError(409, "VERSION_CONFLICT", "stale"));
+      await syncPA;
+    });
+
+    expect(qcSync.getQueryData<TaskRecord>(inkadeQueryKeys.task(taskAId))?.title).toBe("Conc A Old");
+    expect(qcSync.getQueryData<TaskRecord>(inkadeQueryKeys.task(taskBId))?.title).toBe("Sync B Optimistic");
+    expect(qcSync.getQueryData<TaskRecord[]>(listKey)?.find((t) => t.id === taskAId)?.title).toBe(
+      "Conc A Old",
+    );
+    expect(qcSync.getQueryData<TaskRecord[]>(listKey)?.find((t) => t.id === taskBId)?.title).toBe(
+      "Sync B Optimistic",
+    );
+    expect(
+      qcSync.getQueryData<CalendarScheduleOverview>(calKey)?.tasks.find((t) => t.taskId === taskBId)
+        ?.title,
+    ).toBe("Sync B Optimistic");
   });
 });

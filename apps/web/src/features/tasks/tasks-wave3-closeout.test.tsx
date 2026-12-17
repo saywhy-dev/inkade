@@ -117,7 +117,12 @@ describe("Wave 3 tasks closeout: A6 / A7 / A10 and milestone binding", () => {
       await waitForCondition(() => updates.length === 1, { label: "inline rename saved" });
       expect(updates[0]).toEqual({ id: "tsk_sub_inline", title: "Renamed inline" });
 
-      click(harness.container.querySelector('[data-testid="task-subtask-delete-tsk_sub_inline"]'));
+      click(harness.container.querySelector('[data-testid="task-subtask-more-tsk_sub_inline"]'));
+      const deleteMenuItem = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="task-subtask-delete-tsk_sub_inline"]'),
+        { label: "inline subtask delete menu item rendered" },
+      );
+      click(deleteMenuItem);
       const confirmDialog = await waitForCondition(
         () => harness!.document.body.querySelector<HTMLElement>('[data-testid="task-subtask-delete-confirm"]'),
         { label: "inline subtask delete confirmation rendered" },

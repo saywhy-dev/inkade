@@ -6,6 +6,7 @@ import {
   ConfirmActionDialog,
   CopyButton,
   InlineCallout,
+  resolveUserFacingError,
   SettingRow,
   SettingsGroup,
 } from "@inkade/ui";
@@ -62,15 +63,27 @@ export function SyncDeadLettersCard({
         const itemBusy =
           syncProps?.busyDeadLetterId === item.mutationId ||
           (discardConfirm.target === item.mutationId && discardConfirm.pending);
+        const resolved = resolveUserFacingError({
+          code: item.errorCode,
+          message: item.errorMessage,
+        });
         return (
           <SettingRow
-            badge={<Badge size="sm" variant="destructive">{item.errorCode}</Badge>}
+            badge={<Badge size="sm" variant="destructive">{t("sync.deadLetterFailedBadge")}</Badge>}
             description={
-              <span className="flex flex-col gap-0.5">
-                <span className="break-words">{item.errorMessage}</span>
+              <span className="flex flex-col gap-1">
+                <span className="break-words">{resolved.description}</span>
                 <span className="text-[11px] text-muted-foreground">
                   {formatTimestamp(item.failedAt, { variant: "short" })}
                 </span>
+                {resolved.technicalDetail ? (
+                  <details className="text-[11px] text-muted-foreground">
+                    <summary className="cursor-pointer select-none">{t("common.errorTechnicalDetails")}</summary>
+                    <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-words font-mono">
+                      {resolved.technicalDetail}
+                    </pre>
+                  </details>
+                ) : null}
               </span>
             }
             key={item.mutationId}

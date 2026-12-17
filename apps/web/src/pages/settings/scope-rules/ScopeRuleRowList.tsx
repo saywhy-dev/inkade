@@ -12,11 +12,17 @@ import {
 } from "@inkade/ui";
 import { MoreHorizontalIcon, PencilIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { SettingsPanelStateShell, SettingsReadOnlyNotice } from "../SettingsPanelStateShell.tsx";
 import { SettingsGroupSkeleton } from "../SettingsSkeletons.tsx";
+import { formatMatchTypeLabel } from "./rule-form-schema.ts";
 import { SpaceBadgesPair } from "./SpaceBadgesPair.tsx";
 
 export interface ScopeRuleRowListProps {
   readonly isPending: boolean;
+  readonly isError?: boolean | undefined;
+  readonly error?: unknown;
+  readonly onRetry?: (() => void) | undefined;
+  readonly canManage?: boolean | undefined;
   readonly rules: readonly ProjectScopeRule[];
   readonly matchedRuleIds: ReadonlySet<string>;
   readonly spaceById: ReadonlyMap<SpaceId, Space>;
@@ -29,6 +35,10 @@ export interface ScopeRuleRowListProps {
 
 export function ScopeRuleRowList({
   isPending,
+  isError = false,
+  error,
+  onRetry,
+  canManage = true,
   rules,
   matchedRuleIds,
   spaceById,
@@ -45,13 +55,24 @@ export function ScopeRuleRowList({
   }
 
   return (
-    <SettingsGroup action={action} description={description} title={title}>
-      {rules.length === 0 ? (
-        <div className="px-4 py-4 text-xs text-muted-foreground sm:px-5">
-          {t("settings.noRules")}
-        </div>
-      ) : (
-        rules.map((rule) => (
+    <SettingsGroup action={canManage ? action : undefined} description={description} title={title}>
+      {!canManage && !isError ? (
+        <SettingsReadOnlyNotice
+          message={t("connect.adminRequiredNote")}
+          testId="scope-rules-panel-readonly-hint"
+        />
+      ) : null}
+      <SettingsPanelStateShell
+        emptyLabel={t("settings.noRules")}
+        emptyTestId="scope-rules-panel-empty"
+        error={error}
+        errorTestId="scope-rules-panel-error"
+        isEmpty={rules.length === 0}
+        isError={isError}
+        isPending={false}
+        onRetry={onRetry ?? (() => undefined)}
+      >
+        {rules.map((rule) => (
           <div
             className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5 ${
               matchedRuleIds.has(rule.id) ? "bg-success/[0.06]" : ""
@@ -60,7 +81,7 @@ export function ScopeRuleRowList({
           >
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge size="sm" variant="outline">{rule.matchType}</Badge>
+                <Badge size="sm" variant="outline">{formatMatchTypeLabel(rule.matchType, t)}</Badge>
                 <code className="font-mono text-xs font-semibold text-foreground">{rule.pattern}</code>
                 <Badge size="sm" variant="secondary">
                   {t("settings.priorityBadge", { priority: rule.priority })}
@@ -73,41 +94,43 @@ export function ScopeRuleRowList({
               />
             </div>
 
-            {onRequestDelete ? (
-              <Menu>
-                <MenuTrigger
-                  render={
-                    <Button
-                      aria-label={t("common.moreActions")}
-                      size="icon-xs"
-                      title={t("common.moreActions")}
-                      variant="ghost"
-                    />
-                  }
-                >
-                  <MoreHorizontalIcon />
-                </MenuTrigger>
-                <MenuPopup align="end">
-                  <MenuItem onClick={() => onEdit(rule)}>
-                    <PencilIcon />
-                    <span>{t("common.edit")}</span>
-                  </MenuItem>
-                  <MenuSeparator />
-                  <MenuItem onClick={() => onRequestDelete(rule)} variant="destructive">
-                    <TrashIcon />
-                    <span>{t("common.delete")}</span>
-                  </MenuItem>
-                </MenuPopup>
-              </Menu>
-            ) : (
-              <Button onClick={() => onEdit(rule)} size="xs" variant="outline">
-                <PencilIcon />
-                {t("common.edit")}
-              </Button>
-            )}
+            {canManage ? (
+              onRequestDelete ? (
+                <Menu>
+                  <MenuTrigger
+                    render={
+                      <Button
+                        aria-label={t("common.moreActions")}
+                        size="icon-xs"
+                        title={t("common.moreActions")}
+                        variant="ghost"
+                      />
+                    }
+                  >
+                    <MoreHorizontalIcon />
+                  </MenuTrigger>
+                  <MenuPopup align="end">
+                    <MenuItem onClick={() => onEdit(rule)}>
+                      <PencilIcon />
+                      <span>{t("common.edit")}</span>
+                    </MenuItem>
+                    <MenuSeparator />
+                    <MenuItem onClick={() => onRequestDelete(rule)} variant="destructive">
+                      <TrashIcon />
+                      <span>{t("common.delete")}</span>
+                    </MenuItem>
+                  </MenuPopup>
+                </Menu>
+              ) : (
+                <Button onClick={() => onEdit(rule)} size="xs" variant="outline">
+                  <PencilIcon />
+                  {t("common.edit")}
+                </Button>
+              )
+            ) : null}
           </div>
-        ))
-      )}
+        ))}
+      </SettingsPanelStateShell>
     </SettingsGroup>
   );
 }

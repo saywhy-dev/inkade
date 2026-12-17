@@ -40,3 +40,4 @@ export {
   useReaderInteractions,
   type UseReaderInteractionsOptions,
 } from "./article-reader/use-reader-interactions.ts";
+export { toggleMarkdownChecklistAtIndex } from "./article-reader/reader-utils.ts";

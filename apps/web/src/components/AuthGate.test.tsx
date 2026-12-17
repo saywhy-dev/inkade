@@ -59,7 +59,11 @@ import {
 } from "../lib/session-snapshot.ts";
 import { AuthGate } from "./AuthGate.tsx";
 import { useOptionalAuthRetryOnline } from "./auth/AuthGateSupport.tsx";
-import { readAuthSkeletonChrome } from "./auth/AuthLoadingSkeleton.tsx";
+import {
+  AuthLoadingSkeleton,
+  readAuthSkeletonChrome,
+  resolveAuthSkeletonVariant,
+} from "./auth/AuthLoadingSkeleton.tsx";
 import { GlobalStatusBannerHost } from "../features/shell/GlobalStatusBannerHost.tsx";
 import { isAuthOfflineFallbackActive } from "../lib/auth-reachability.ts";
 import { sessionConnectivityStore } from "../lib/session-connectivity-store.ts";
@@ -1465,7 +1469,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       } finally {
         await mounted.unmount();
       }
-    } finally {
+      } finally {
       resetWebSessionLifecycleForTests();
       if (prevIdbDesc) Object.defineProperty(globalThis, "indexedDB", prevIdbDesc);
       else Reflect.deleteProperty(globalThis, "indexedDB");
@@ -1565,6 +1569,37 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       );
     } finally {
       await handle.unmount();
+    }
+  });
+
+  it("dispatches route-matched AuthLoadingSkeleton variants instead of one outline template", async () => {
+    expect(resolveAuthSkeletonVariant("/daily")).toBe("daily");
+    expect(resolveAuthSkeletonVariant("/tasks")).toBe("tasks");
+    expect(resolveAuthSkeletonVariant("/library")).toBe("library");
+    expect(resolveAuthSkeletonVariant("/docs/doc_1")).toBe("document");
+    expect(resolveAuthSkeletonVariant("/projects/prj_1")).toBe("projects");
+    expect(resolveAuthSkeletonVariant("/graph")).toBe("graph");
+    expect(resolveAuthSkeletonVariant("/site/garden")).toBe("public-site");
+
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+    const tasksApp = await renderWithApp(<AuthLoadingSkeleton pathname="/tasks" />, {
+      container: harness.container,
+    });
+    try {
+      expect(harness.container.querySelector('[data-slot="tasks-list-skeleton"]')).not.toBeNull();
+      expect(harness.container.querySelector('[data-slot="outline-tree-skeleton"]')).toBeNull();
+    } finally {
+      await tasksApp.unmount();
+    }
+
+    const siteApp = await renderWithApp(<AuthLoadingSkeleton pathname="/site/garden" />, {
+      container: harness.container,
+    });
+    try {
+      expect(harness.container.querySelector('[data-testid="public-site-skeleton"]')).not.toBeNull();
+      expect(harness.container.querySelector('[data-testid="auth-skeleton-sidebar"]')).toBeNull();
+    } finally {
+      await siteApp.unmount();
     }
   });
 });

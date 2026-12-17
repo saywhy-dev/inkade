@@ -40,6 +40,15 @@ function useTasksDisplayModeState(params: {
   const { embedded = false, initialViewMode, urlState, onUrlStateChange } = params;
   const { preferences, updatePreferences: rawUpdatePreferences } = useUserPreferences();
   const [extendedBoardGroup, setExtendedBoardGroup] = useState<ExtendedTasksBoardGroupMode | null>(null);
+  const [prevUrlBoardGroup, setPrevUrlBoardGroup] = useState<TasksBoardGroupMode | undefined>(
+    urlState?.boardGroup,
+  );
+  if (urlState?.boardGroup !== prevUrlBoardGroup) {
+    setPrevUrlBoardGroup(urlState?.boardGroup);
+    if (urlState?.boardGroup !== undefined && extendedBoardGroup !== null) {
+      setExtendedBoardGroup(null);
+    }
+  }
   // Embedded Tasks bodies own their display state so a Project campaign home never mutates
   // the user's global /tasks view preferences.
   const [embeddedDisplay, setEmbeddedDisplay] = useState(() => ({ ...preferences.tasks }));
@@ -77,9 +86,12 @@ function useTasksDisplayModeState(params: {
         onUrlStateChange?.({ boardGroup: next });
       } else {
         setExtendedBoardGroup(next);
+        if (urlState?.boardGroup !== undefined) {
+          onUrlStateChange?.({ boardGroup: undefined });
+        }
       }
     },
-    [onUrlStateChange, updatePreferences],
+    [onUrlStateChange, updatePreferences, urlState?.boardGroup],
   );
   const setGroupFilter = useCallback(
     (next: TaskGroupFilter) => onUrlStateChange?.({ group: next }),
@@ -117,6 +129,7 @@ function useTasksDisplayModeState(params: {
       boardGroupBy,
       persistedBoardGroup,
       setBoardGroupBy,
+      setExtendedBoardGroup,
       groupFilter,
       setGroupFilter,
       statusFilter,
@@ -215,12 +228,18 @@ function useTasksFilterFieldSetters(params: {
   );
 }
 
+function isPersistedBoardGroup(
+  mode: ExtendedTasksBoardGroupMode,
+): mode is TasksBoardGroupMode {
+  return mode === "schedule" || mode === "priority";
+}
+
 function buildSavedViewNavigationPatch(
   restored: ReturnType<typeof deserializeSavedViewTaskFilter>,
 ): Partial<TasksViewUrlState> {
   return {
     view: restored.viewMode,
-    boardGroup: restored.boardGroup,
+    boardGroup: isPersistedBoardGroup(restored.boardGroup) ? restored.boardGroup : undefined,
     group: restored.group,
     status: restored.resolvedStatus,
     filter: serializeTaskFilterUrlParam(restored.filterRules),
@@ -234,7 +253,10 @@ function useTaskSavedViewActions({
   setActiveSavedViewId,
   setLocalFilters,
 }: {
-  readonly display: { readonly updatePreferences: (patch: UserPreferencesPatch) => void };
+  readonly display: {
+    readonly updatePreferences: (patch: UserPreferencesPatch) => void;
+    readonly setExtendedBoardGroup: (next: ExtendedTasksBoardGroupMode | null) => void;
+  };
   readonly onUrlStateChange?: ((patch: Partial<TasksViewUrlState>) => void) | undefined;
   readonly setActiveSavedViewId: (viewId: SavedViewId | null) => void;
   readonly setLocalFilters: React.Dispatch<React.SetStateAction<TaskFilterState>>;
@@ -244,6 +266,7 @@ function useTaskSavedViewActions({
       if (!view) {
         setActiveSavedViewId(null);
         setLocalFilters(DEFAULT_TASK_FILTER_STATE);
+        display.setExtendedBoardGroup(null);
         display.updatePreferences({
           tasks: { viewMode: "list", boardGroupBy: "schedule", groupFilter: "today", statusFilter: "open" },
         });
@@ -260,14 +283,26 @@ function useTaskSavedViewActions({
       const restored = deserializeSavedViewTaskFilter(view.filter.taskFilter ?? {});
       setActiveSavedViewId(view.id);
       setLocalFilters(restored.filterState);
-      display.updatePreferences({
-        tasks: {
-          viewMode: restored.viewMode,
-          boardGroupBy: restored.boardGroup,
-          groupFilter: restored.group,
-          statusFilter: restored.resolvedStatus,
-        },
-      });
+      if (isPersistedBoardGroup(restored.boardGroup)) {
+        display.setExtendedBoardGroup(null);
+        display.updatePreferences({
+          tasks: {
+            viewMode: restored.viewMode,
+            boardGroupBy: restored.boardGroup,
+            groupFilter: restored.group,
+            statusFilter: restored.resolvedStatus,
+          },
+        });
+      } else {
+        display.setExtendedBoardGroup(restored.boardGroup);
+        display.updatePreferences({
+          tasks: {
+            viewMode: restored.viewMode,
+            groupFilter: restored.group,
+            statusFilter: restored.resolvedStatus,
+          },
+        });
+      }
       onUrlStateChange?.(buildSavedViewNavigationPatch(restored));
       return restored.filterRules;
     },

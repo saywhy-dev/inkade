@@ -68,4 +68,45 @@ describe("Wave 3A Agenda view options narrow popover", () => {
     const workHoursRow = panel.firstElementChild;
     expect(workHoursRow?.className).toContain("flex-wrap");
   });
+
+  it("disables Show completed with a clear hint and mirrors showCompletedOverride when overridden", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const dom = harness;
+    rendered = await renderWithApp(
+      <AgendaViewOptionsPopover
+        agenda={{ ...AGENDA, showCompleted: true }}
+        onPatch={() => undefined}
+        showCompletedOverride={false}
+        statusFilterOverridesCompleted
+      />,
+      { container: dom.container },
+    );
+    const trigger = dom.container.querySelector<HTMLButtonElement>(
+      '[data-testid="agenda-view-options-trigger"]',
+    );
+    act(() => {
+      trigger?.click();
+    });
+    const panel = await waitForCondition(
+      () => dom.document.body.querySelector<HTMLElement>('[data-testid="agenda-view-options"]'),
+      { label: "agenda options popover override" },
+    );
+    const switchEl = panel.querySelector<HTMLElement>('[data-testid="agenda-show-completed-switch"]');
+    expect(switchEl?.hasAttribute("data-disabled") || switchEl?.getAttribute("aria-disabled") === "true").toBe(true);
+    expect(switchEl?.getAttribute("aria-checked")).toBe("false");
+    expect(panel.querySelector("[data-agenda-completed-override-hint]")).not.toBeNull();
+
+    await rendered.rerender(
+      <AgendaViewOptionsPopover
+        agenda={{ ...AGENDA, showCompleted: false }}
+        onPatch={() => undefined}
+        showCompletedOverride
+        statusFilterOverridesCompleted
+      />,
+    );
+    const updatedSwitch = dom.document.body.querySelector<HTMLElement>(
+      '[data-testid="agenda-show-completed-switch"]',
+    );
+    expect(updatedSwitch?.getAttribute("aria-checked")).toBe("true");
+  });
 });

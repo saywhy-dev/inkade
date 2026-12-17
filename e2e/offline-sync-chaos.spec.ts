@@ -138,7 +138,10 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
     await expect(pill).toHaveAttribute("data-sync-quiet", "false");
     const popoverText = await readPopoverRoleText(page);
     expect(popoverText).toContain("已断网");
-    expect(popoverText).toContain("待推送队列");
+    expect(popoverText).toContain("等待同步");
+    const diagnosticsSummary = page.getByTestId("sync-pill-diagnostics").locator("summary");
+    await diagnosticsSummary.click();
+    await expect(page.getByTestId("sync-pill-diagnostics")).toContainText("待推送队列");
     await page.keyboard.press("Escape");
 
     // Full page reload while still offline (served from Workbox injectManifest precache)

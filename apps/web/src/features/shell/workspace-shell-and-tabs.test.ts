@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { registerSaveFlushHandler } from "@inkade/ui";
 import { asDocumentId } from "@inkade/core";
 import {
   usePreferencesStore,
@@ -16,6 +17,7 @@ import {
   DEFAULT_SPLIT_PRIMARY_RATIO,
   MAX_SPLIT_PRIMARY_RATIO,
   MIN_SPLIT_PRIMARY_RATIO,
+  registerTabCloseDirtyResolver,
   shouldShowWorkspaceTabStrip,
   useWorkspaceTabsStore,
   WORKSPACE_TABS_STORAGE_KEY,
@@ -325,14 +327,76 @@ describe("Workspace declarative shell, route metadata & right rail", () => {
 });
 
 describe("Workspace Tabs & Split View store", () => {
-  test("shouldShowWorkspaceTabStrip auto-hides unless explicitly enabled AND more than 1 tab exists", () => {
+  test("shouldShowWorkspaceTabStrip auto-hides single tab on Web while keeping single tab visible on Desktop", () => {
     expect(shouldShowWorkspaceTabStrip(false, 0)).toBe(false);
     expect(shouldShowWorkspaceTabStrip(false, 1)).toBe(false);
     expect(shouldShowWorkspaceTabStrip(false, 4)).toBe(false);
+    expect(shouldShowWorkspaceTabStrip(false, 1, true)).toBe(false);
     expect(shouldShowWorkspaceTabStrip(true, 0)).toBe(false);
     expect(shouldShowWorkspaceTabStrip(true, 1)).toBe(false);
     expect(shouldShowWorkspaceTabStrip(true, 2)).toBe(true);
     expect(shouldShowWorkspaceTabStrip(true, 5)).toBe(true);
+    expect(shouldShowWorkspaceTabStrip(true, 0, true)).toBe(false);
+    expect(shouldShowWorkspaceTabStrip(true, 1, true)).toBe(true);
+    expect(shouldShowWorkspaceTabStrip(true, 2, true)).toBe(true);
+  });
+
+  test("closeTab flushes active save handlers and blocks closing dirty active tab unless confirmed", () => {
+    const store = useWorkspaceTabsStore.getState();
+    store.syncRouteToActiveTab({ path: "/daily", title: "Daily", routeKind: "daily" });
+    const tabAlpha = store.openTab(
+      {
+        path: "/docs/doc_alpha",
+        title: "Alpha",
+        routeKind: "doc",
+        docId: asDocumentId("doc_alpha"),
+        kind: "article",
+      },
+      { inNewTab: true },
+    );
+
+    const events: string[] = [];
+    let isDirty = true;
+    const unregisterFlush = registerSaveFlushHandler(() => {
+      events.push("flush");
+    });
+    const unregisterDirty = registerTabCloseDirtyResolver(() => ({
+      shouldBlock: isDirty,
+      confirmMessage: "Unsaved draft",
+      onDiscardAndClose: () => {
+        events.push("discard");
+        isDirty = false;
+      },
+    }));
+
+    try {
+      // Closing active dirty tab flushes save handlers first, then blocks when confirmDiscard returns false.
+      const blocked = store.closeTab(tabAlpha.id, {
+        confirmDiscard: (msg) => {
+          events.push(`confirm:${msg}`);
+          return false;
+        },
+      });
+      expect(blocked).toBeNull();
+      expect(events).toEqual(["flush", "confirm:Unsaved draft"]);
+      expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(2);
+
+      // Closing an inactive background tab is never blocked by the active tab's dirty state.
+      const dailyTabId = useWorkspaceTabsStore.getState().tabs[0]!.id;
+      const afterInactiveClose = store.closeTab(dailyTabId);
+      expect(afterInactiveClose?.id).toBe(tabAlpha.id);
+      expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(1);
+
+      // Confirming discard runs onDiscardAndClose and closes the dirty active tab cleanly.
+      const afterConfirm = store.closeTab(tabAlpha.id, {
+        confirmDiscard: () => true,
+      });
+      expect(afterConfirm?.path).toBe("/daily");
+      expect(events).toEqual(["flush", "confirm:Unsaved draft", "flush", "discard"]);
+    } finally {
+      unregisterDirty();
+      unregisterFlush();
+    }
   });
 
   test("manages multi-tab navigation, Cmd+W close, Cmd+Shift+T reopen, and keeps splitDocId intact across tab close", () => {

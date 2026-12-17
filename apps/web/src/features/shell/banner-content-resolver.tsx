@@ -1,5 +1,5 @@
 import type { useInkadeTranslation } from "@inkade/i18n";
-import { Button } from "@inkade/ui";
+import { Button, resolveUserFacingError } from "@inkade/ui";
 import {
   AlertCircleIcon,
   AlertTriangleIcon,
@@ -136,6 +136,26 @@ type AdvisoryBanner = Extract<
   }
 >;
 
+function resolveProtocolMismatchBannerReason(
+  reason: string | null | undefined,
+  t: BannerTranslateFn,
+): string {
+  switch (reason) {
+    case "legacy_outbox_mutations":
+      return t("sync.protocolReasonLegacyOutbox");
+    case "legacy_pending_blobs":
+      return t("sync.protocolReasonLegacyBlobs");
+    case "legacy_uncommitted_drafts":
+      return t("sync.protocolReasonLegacyDrafts");
+    case "protocol_version_mismatch":
+      return t("sync.protocolReasonVersionMismatch");
+    default:
+      return reason
+        ? resolveUserFacingError(reason).description
+        : t("sync.quotaOutboxProtectedHint");
+  }
+}
+
 function resolvePrimaryPhaseBanner(banner: PrimaryPhaseBanner, params: BannerActionParams): BannerViewContent {
   const { t, busy } = params;
   switch (banner.kind) {
@@ -143,16 +163,14 @@ function resolvePrimaryPhaseBanner(banner: PrimaryPhaseBanner, params: BannerAct
       return {
         icon: <ShieldWarningIcon className="size-3.5 shrink-0" />,
         message: banner.purgeError
-          ? `${t("connectivity.authRevokedBanner")} · ${t("sync.statusError")}: ${banner.purgeError}`
+          ? `${t("connectivity.authRevokedBanner")} · ${resolveUserFacingError(banner.purgeError, { fallbackDescription: t("auth.revokedSessionPurgeFailed") }).description}`
           : t("connectivity.authRevokedBanner"),
         actions: renderExportEscapeAction(params, "destructive-outline"),
       };
     case "protocol_mismatch":
       return {
         icon: <ShieldWarningIcon className="size-3.5 shrink-0" />,
-        message: banner.reason
-          ? `${t("sync.statusError")} · ${banner.reason}`
-          : `${t("sync.statusError")} · ${t("sync.quotaOutboxProtectedHint")}`,
+        message: `${t("sync.protocolMismatchTitle")} · ${resolveProtocolMismatchBannerReason(banner.reason, t)}`,
         actions: (
           <>
             {renderExportEscapeAction(params, "destructive-outline")}

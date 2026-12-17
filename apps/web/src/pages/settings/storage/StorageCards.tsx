@@ -15,6 +15,7 @@ import {
 import { TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { BucketMeter } from "../BucketMeter.tsx";
+import { SettingsPanelStateShell, SettingsReadOnlyNotice } from "../SettingsPanelStateShell.tsx";
 import { SettingsTableSkeleton } from "../SettingsSkeletons.tsx";
 import type { StorageMetricsSummary } from "../storage-metrics.ts";
 import type { useStorageBucketSegments } from "../use-storage-bucket-segments.ts";
@@ -63,6 +64,9 @@ export function StorageAttachmentsDisclosure({
   allCount,
   orphanCount,
   isPending,
+  isError = false,
+  error,
+  onRetry,
   visibleAttachments,
   orphanIdSet,
   bindingByAttachmentId,
@@ -74,6 +78,9 @@ export function StorageAttachmentsDisclosure({
   readonly allCount: number;
   readonly orphanCount: number;
   readonly isPending: boolean;
+  readonly isError?: boolean | undefined;
+  readonly error?: unknown;
+  readonly onRetry?: (() => void) | undefined;
   readonly visibleAttachments: readonly AttachmentRecord[];
   readonly orphanIdSet: ReadonlySet<AttachmentId>;
   readonly bindingByAttachmentId: ReadonlyMap<AttachmentId, EntityAttachmentRecord>;
@@ -82,24 +89,28 @@ export function StorageAttachmentsDisclosure({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
 
-  let listContent: React.ReactElement;
-  if (isPending) {
-    listContent = <SettingsTableSkeleton columns={5} rows={4} />;
-  } else if (visibleAttachments.length === 0) {
-    listContent = (
-      <div className="px-4 py-4 text-xs text-muted-foreground sm:px-5">
-        {filterMode === "orphans" ? t("settings.noOrphanAttachments") : t("settings.noAttachments")}
-      </div>
-    );
-  } else {
-    listContent = (
+  const listContent = (
+    <SettingsPanelStateShell
+      emptyContent={
+        <div className="px-4 py-4 text-xs text-muted-foreground sm:px-5">
+          {filterMode === "orphans" ? t("settings.noOrphanAttachments") : t("settings.noAttachments")}
+        </div>
+      }
+      error={error}
+      errorTestId="storage-attachments-error"
+      isEmpty={visibleAttachments.length === 0}
+      isError={isError}
+      isPending={isPending}
+      onRetry={onRetry ?? (() => undefined)}
+      skeleton={<SettingsTableSkeleton columns={5} rows={4} />}
+    >
       <AttachmentsTable
         attachments={visibleAttachments}
         bindingByAttachmentId={bindingByAttachmentId}
         orphanIdSet={orphanIdSet}
       />
-    );
-  }
+    </SettingsPanelStateShell>
+  );
 
   return (
     <SettingsDisclosure
@@ -129,43 +140,41 @@ export function StorageAttachmentsDisclosure({
 }
 
 export function StorageQuotaGroup({
+  bare = false,
   bucketsData,
   bucketSegments,
   metrics,
   orphanCount,
   orphanBytes,
   storageDiagnosticsText,
+  canAdminStorage = true,
   cleanupPending,
   highlightedSettingId,
   onRegisterOrphansAnchor,
   onOpenCleanupConfirm,
 }: {
+  readonly bare?: boolean | undefined;
   readonly bucketsData: ReturnType<typeof useInkadeStorageBuckets>["data"];
   readonly bucketSegments: ReturnType<typeof useStorageBucketSegments>;
   readonly metrics: StorageMetricsSummary;
   readonly orphanCount: number;
   readonly orphanBytes: number;
   readonly storageDiagnosticsText: string;
+  readonly canAdminStorage?: boolean | undefined;
   readonly cleanupPending: boolean;
   readonly highlightedSettingId: string | null;
   readonly onRegisterOrphansAnchor: (el: HTMLElement | null) => void;
   readonly onOpenCleanupConfirm: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  return (
-    <SettingsGroup
-      action={
-        <CopyButton
-          copiedLabel={t("settings.diagnosticsCopied")}
-          label={t("settings.copyDiagnosticsBtn")}
-          size="xs"
-          value={storageDiagnosticsText}
-          variant="ghost"
+  const body = (
+    <>
+      {!canAdminStorage ? (
+        <SettingsReadOnlyNotice
+          message={t("settings.panelAdminRequiredHint")}
+          testId="storage-panel-readonly-hint"
         />
-      }
-      description={t("settings.storageQuotaCardDesc")}
-      title={t("settings.storageQuotaCardTitle")}
-    >
+      ) : null}
       <div className="flex flex-col gap-3 px-4 py-3.5 sm:px-5">
         {bucketsData ? (
           <>
@@ -205,7 +214,7 @@ export function StorageQuotaGroup({
           title={t("settings.cleanupOrphansTitle")}
         >
           <Button
-            disabled={orphanCount === 0 || cleanupPending}
+            disabled={!canAdminStorage || orphanCount === 0 || cleanupPending}
             onClick={onOpenCleanupConfirm}
             size="sm"
             type="button"
@@ -216,6 +225,26 @@ export function StorageQuotaGroup({
           </Button>
         </SettingRow>
       </div>
+    </>
+  );
+
+  if (bare) return body;
+
+  return (
+    <SettingsGroup
+      action={
+        <CopyButton
+          copiedLabel={t("settings.diagnosticsCopied")}
+          label={t("settings.copyDiagnosticsBtn")}
+          size="xs"
+          value={storageDiagnosticsText}
+          variant="ghost"
+        />
+      }
+      description={t("settings.storageQuotaCardDesc")}
+      title={t("settings.storageQuotaCardTitle")}
+    >
+      {body}
     </SettingsGroup>
   );
 }

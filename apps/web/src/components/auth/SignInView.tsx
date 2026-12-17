@@ -420,15 +420,42 @@ export function SignInView({
                 <span>{t("sync.identitySwitchQuarantineFailed")}</span>
               </span>
             </InlineCallout>
-          ) : authMutation.error ? (
-            <InlineCallout role="alert" tone="danger">
-              {resolveUserFacingError(authMutation.error).description}
-            </InlineCallout>
-          ) : initialError ? (
-            <InlineCallout role="alert" tone="danger">
-              {initialError}
-            </InlineCallout>
-          ) : null}
+          ) : authMutation.error ? (() => {
+            const resolved = resolveUserFacingError(authMutation.error);
+            return (
+              <InlineCallout role="alert" tone="danger">
+                <div className="flex flex-col gap-1">
+                  <span>{resolved.description}</span>
+                  {resolved.technicalDetail ? (
+                    <details className="text-[11px] opacity-85">
+                      <summary className="cursor-pointer select-none">{t("common.errorTechnicalDetails")}</summary>
+                      <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-words font-mono">
+                        {resolved.technicalDetail}
+                      </pre>
+                    </details>
+                  ) : null}
+                </div>
+              </InlineCallout>
+            );
+          })() : initialError ? (() => {
+            const isLocalizedAuthFailed = initialError === t("auth.authFailed");
+            const resolved = isLocalizedAuthFailed ? null : resolveUserFacingError(initialError);
+            return (
+              <InlineCallout role="alert" tone="danger">
+                <div className="flex flex-col gap-1">
+                  <span>{resolved ? resolved.description : initialError}</span>
+                  {resolved?.technicalDetail ? (
+                    <details className="text-[11px] opacity-85">
+                      <summary className="cursor-pointer select-none">{t("common.errorTechnicalDetails")}</summary>
+                      <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-words font-mono">
+                        {resolved.technicalDetail}
+                      </pre>
+                    </details>
+                  ) : null}
+                </div>
+              </InlineCallout>
+            );
+          })() : null}
           <Button loading={authMutation.isPending} type="submit">{submitLabels[tab]}</Button>
         </form>
       </Form>

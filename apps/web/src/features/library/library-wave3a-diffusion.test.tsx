@@ -39,7 +39,7 @@ describe("Wave 3A library zero-width actions and table overflow fade", () => {
     harness = null;
   });
 
-  it("floats grid card hover actions without reserving header width and keeps pinned pins visible", async () => {
+  it("reserves a flex slot for grid card hover actions without overlapping titles and keeps pinned pins visible", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const dom = harness;
     const doc = makeTestDoc({
@@ -66,20 +66,21 @@ describe("Wave 3A library zero-width actions and table overflow fade", () => {
     const heading = dom.container.querySelector<HTMLHeadingElement>("h2");
     expect(heading).not.toBeNull();
     expect(heading?.className).toContain("flex-1");
+    expect(heading?.className).not.toContain("pr-7");
     const header = heading?.parentElement?.parentElement;
-    expect(header?.className).toContain("relative");
     const actions = header?.children[1] as HTMLElement | undefined;
-    expect(actions?.className).toContain("absolute");
-    expect(actions?.className).toContain("right-0");
+    expect(actions?.className).not.toContain("absolute");
+    expect(actions?.className).toContain("shrink-0");
     const peek = dom.container.querySelector<HTMLButtonElement>(
       '[data-testid="library-grid-card-peek-doc_grid_overlay"]',
     );
     expect(peek?.className).toContain("pointer-events-none");
     expect(peek?.className).toContain("opacity-0");
     expect(peek?.className).toContain("group-hover:pointer-events-auto");
+    expect(peek?.className).toContain("[@media(hover:none)]:opacity-100");
   });
 
-  it("shows pinned grid card pin persistently with title clearance", async () => {
+  it("shows pinned grid card pin persistently in its dedicated header slot", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const dom = harness;
     const doc = makeTestDoc({
@@ -105,7 +106,7 @@ describe("Wave 3A library zero-width actions and table overflow fade", () => {
       { container: dom.container },
     );
     const heading = dom.container.querySelector<HTMLHeadingElement>("h2");
-    expect(heading?.className).toContain("pr-7");
+    expect(heading?.className).not.toContain("pr-7");
     const pinButton = dom.container.querySelector<HTMLButtonElement>(
       'button[aria-label="Unpin"]',
     );

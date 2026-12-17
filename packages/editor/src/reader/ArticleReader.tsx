@@ -250,6 +250,7 @@ function ArticleReaderBodySection({
             onOpenWikilink={navigationActions?.onOpenWikilink}
             onQueryInkadeView={artifactActions?.onQueryInkadeView}
             onSubmitArtifactComment={artifactActions?.onSubmitArtifactComment}
+            onToggleChecklistItem={taskActions?.onToggleChecklistItem}
             onToggleTaskComplete={taskActions?.onToggleTaskComplete}
             paperMode={paperMode}
             readOnly={readOnly}
