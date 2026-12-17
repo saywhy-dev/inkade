@@ -14,7 +14,9 @@ import type {
   SelectionAnchor,
   Space,
   SpaceId,
+  TaskPriority,
   TaskScheduleSlot,
+  WorkflowStateId,
 } from "@inkade/core";
 
 export interface SavedViewDialogDraft {
@@ -58,6 +60,8 @@ export interface ShellQuickCapturePrefill {
   readonly projectId?: ProjectId | undefined;
   readonly scheduledDate?: string | undefined;
   readonly scheduledSlot?: TaskScheduleSlot | undefined;
+  readonly priority?: TaskPriority | undefined;
+  readonly statusId?: WorkflowStateId | undefined;
   readonly title?: string | undefined;
   readonly text?: string | undefined;
   readonly sourceUrl?: string | undefined;

@@ -64,6 +64,7 @@ function HealthAuditFindingCard({
     <Card
       className="gap-2 p-3"
       data-testid={`health-finding-${finding.kind}`}
+      surface="embedded"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
@@ -154,17 +155,18 @@ function HealthAuditScanContent({
     <>
       <div className="grid grid-cols-3 gap-2">
         {WORKSPACE_HEALTH_ISSUE_KINDS.map((issueKind) => (
-          <div
-            className="rounded-lg border border-border/75 bg-muted/25 px-3 py-2"
+          <Card
+            className="gap-0.5 px-3 py-2"
             key={issueKind}
+            surface="embedded"
           >
             <div className="text-[11px] text-muted-foreground">
               {t(HEALTH_FINDING_KIND_META[issueKind].labelKey)}
             </div>
-            <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-foreground">
+            <div className="font-mono text-base font-semibold tabular-nums text-foreground">
               {scanResult.counts[issueKind]}
             </div>
-          </div>
+          </Card>
         ))}
       </div>
 

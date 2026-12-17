@@ -14,6 +14,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { BoardLane, StatusDot } from "@inkade/ui";
+import { PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { BoardDropIndicatorLine } from "../../shared/board-drop-indicator.tsx";
@@ -24,7 +25,6 @@ import {
   bindPragmaticEdgeAutoScroll,
   type PragmaticDropEdge,
 } from "../../shared/pragmatic-dnd.ts";
-import { BoardQuickAddFooter, type BoardQuickAddDraft } from "../../shared/BoardQuickAddFooter.tsx";
 import { TaskItemCard } from "../TaskItemCard.tsx";
 import type { TaskSchedulePatch } from "../schedule-presets.ts";
 import type { BoardColumnDef } from "../tasks-board-helpers.ts";
@@ -262,7 +262,7 @@ export function TasksBoardColumn(props: {
   readonly onToggleComplete: (task: TaskRecord, nextCompleted: boolean) => void;
   readonly onToggleSubtask?: ((subtaskId: TaskId, nextCompleted: boolean) => void) | undefined;
   readonly onUpdateSchedule: (task: TaskRecord, patch: TaskSchedulePatch) => void | Promise<void>;
-  readonly onQuickAdd?: ((column: BoardColumnDef, draft: BoardQuickAddDraft) => void) | undefined;
+  readonly onQuickAdd?: ((column: BoardColumnDef) => void) | undefined;
   readonly onDispatchAde?: ((task: TaskRecord) => void) | undefined;
   readonly onConvertToDoc?: ((task: TaskRecord) => void) | undefined;
   readonly onDeleteTask?: ((task: TaskRecord) => void) | undefined;
@@ -342,7 +342,19 @@ export function TasksBoardColumn(props: {
       bodyClassName="gap-1.5" bodyRef={bodyRef} className="min-w-[296px] shrink-0"
       count={column.items.length} data-board-column={column.id} emptyRef={emptyRef}
       emptyLabel={emptyActive ? <BoardDropIndicatorLine /> : t("tasks.boardEmptyColumn")}
-      footer={!readonly && onQuickAdd && column.droppable ? <BoardQuickAddFooter addLabel={t("tasks.boardAddButton")} onSubmit={(draft) => onQuickAdd(column, draft)} placeholder={t("tasks.boardQuickAddPlaceholder")} referenceDate={todayDate} triggerLabel={t("tasks.boardAddTrigger")} /> : undefined}
+      footer={
+        !readonly && onQuickAdd && column.droppable ? (
+          <button
+            className="inline-flex w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+            data-testid={`tasks-board-column-add-${column.id}`}
+            onClick={() => onQuickAdd(column)}
+            type="button"
+          >
+            <PlusIcon className="size-3.5" />
+            <span>{t("tasks.boardAddTrigger")}</span>
+          </button>
+        ) : undefined
+      }
       isDragOver={emptyActive} isEmpty={column.items.length === 0} laneRef={colRef}
       title={<><StatusDot className={column.accentClass} size="sm" /><h3 className="truncate text-xs font-semibold tracking-tight text-foreground">{column.title}</h3></>}
     >

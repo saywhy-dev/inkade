@@ -505,7 +505,7 @@ function WikilinkPreviewAnchor({
         delay={250}
         render={
           <button
-            className="inline cursor-pointer rounded border-b border-dashed border-muted-foreground/60 px-0.5 text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+            className="inline cursor-pointer px-0.5 text-muted-foreground underline decoration-dashed decoration-muted-foreground/60 underline-offset-3 transition-colors hover:text-primary hover:decoration-primary"
             data-wikilink={fullTarget}
             data-wikilink-state="unresolved"
             onClick={(e) => {

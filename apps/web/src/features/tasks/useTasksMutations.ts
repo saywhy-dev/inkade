@@ -20,7 +20,6 @@ import {
   useTaskConvertNoteMutation,
   useTaskQuickAddAndDeleteMutations,
 } from "./hooks/useTaskLifecycleMutations.ts";
-import { useTasksQuickAddScopeState } from "./hooks/useTasksQuickAddScopeState.ts";
 import type { TaskSchedulePatch } from "./schedule-presets.ts";
 import { invalidateAllTaskDomainCaches } from "./tasks-local-first-helpers.ts";
 import {
@@ -148,14 +147,12 @@ function useTaskCoreMutations({ t, isReadOnly, todayStr }: {
 
 export function useTasksMutations(options: UseTasksMutationsOptions) {
   const { t, isReadOnly, todayStr } = options;
-  const quickAddScope = useTasksQuickAddScopeState();
   const coreMutations = useTaskCoreMutations({ t, isReadOnly, todayStr });
   const batchAndBinding = useTaskBatchAndBindingMutations({ t, isReadOnly, onClearBatchSelection: options.onClearBatchSelection });
   const quickAddAndDelete = useTaskQuickAddAndDeleteMutations(options);
   const convertNoteToDocMutation = useTaskConvertNoteMutation({ t, isReadOnly, spaces: options.spaces, navigation: options.navigation });
 
   return {
-    ...quickAddScope,
     ...coreMutations,
     ...batchAndBinding,
     ...quickAddAndDelete,

@@ -19,7 +19,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { bindPragmaticEdgeAutoScroll, type PragmaticDropEdge } from "../shared/pragmatic-dnd.ts";
 import { TasksBoardColumn } from "./components/TasksBoardColumn.tsx";
 import type { TaskSchedulePatch } from "./schedule-presets.ts";
-import type { BoardQuickAddDraft } from "../shared/BoardQuickAddFooter.tsx";
 import {
   buildTasksBoardColumns,
   computeBoardDropPlan,
@@ -59,11 +58,7 @@ export interface TasksBoardViewProps {
     patch: TaskSchedulePatch,
   ) => void | Promise<void>;
   readonly onQuickAddToColumn?:
-    | ((options: {
-        readonly rawText: string;
-        readonly dismissedTokenIds: readonly string[];
-        readonly contextDefaults: Partial<TaskCreateContextDefaults>;
-      }) => void)
+    | ((contextDefaults: Partial<TaskCreateContextDefaults>) => void)
     | undefined;
   readonly onDispatchAde?: ((task: TaskRecord) => void) | undefined;
   readonly onConvertToDoc?: ((task: TaskRecord) => void) | undefined;
@@ -164,12 +159,7 @@ export function TasksBoardView(props: TasksBoardViewProps): React.ReactElement {
             onPriorityPickerOpenChange={props.onPriorityPickerOpenChange}
             onQuickAdd={
               onQuickAddToColumn
-                ? (col, draft: BoardQuickAddDraft) =>
-                    onQuickAddToColumn({
-                      rawText: draft.rawText,
-                      dismissedTokenIds: draft.dismissedTokenIds,
-                      contextDefaults: resolveQuickAddColumnContextDefaults(col),
-                    })
+                ? (col) => onQuickAddToColumn(resolveQuickAddColumnContextDefaults(col))
                 : undefined
             }
             onSchedulePopoverOpenChange={props.onSchedulePopoverOpenChange} onSelectTask={props.onSelectTask}

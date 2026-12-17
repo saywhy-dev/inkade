@@ -25,6 +25,7 @@ import {
 } from "../../test-utils/render-with-app.tsx";
 import { BacklinksPanel } from "./BacklinksPanel.tsx";
 import { DocumentHeaderMenu, type DocumentHeaderMenuProps } from "./DocumentHeaderMenu.tsx";
+import { DocumentHeroIdentityControls } from "./DocumentHeroIdentityControls.tsx";
 import { DocumentPropertiesGrid } from "./DocumentPropertiesGrid.tsx";
 import { InlineDocumentMetaStrip } from "./InlineDocumentMetaStrip.tsx";
 import { InspectorOutboundRelationsSection } from "./inspector/InspectorOutboundRelationsSection.tsx";
@@ -247,5 +248,44 @@ describe("Wave 3A docs menu alignment and zero-width hover actions", () => {
     expect(relationButton).not.toBeNull();
     const relationArrow = relationButton?.querySelector('svg[class*="absolute"]');
     expect(relationArrow?.getAttribute("class")).toContain("opacity-0");
+  });
+
+  it("renders DocumentHeroIdentityControls clear-status button centered inside a straight separator", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const dom = harness;
+    let clearedStatus: unknown = "unchanged";
+    const doc = makeTestDoc({
+      id: asDocumentId("doc_status_clear"),
+      docStatus: "active",
+    });
+    rendered = await renderWithApp(
+      <DocumentHeroIdentityControls
+        doc={doc}
+        isReadOnly={false}
+        onUpdateIdentity={(patch) => {
+          clearedStatus = patch.docStatus;
+        }}
+      />,
+      { container: dom.container },
+    );
+    const trigger = dom.container.querySelector<HTMLButtonElement>('[data-testid="doc-hero-status-trigger"]');
+    expect(trigger).not.toBeNull();
+    act(() => {
+      trigger?.click();
+    });
+    const clearBtn = await waitForCondition(
+      () => dom.document.body.querySelector<HTMLButtonElement>('[data-testid="doc-hero-clear-status-btn"]'),
+      { label: "clear status button" },
+    );
+    const btnClasses = clearBtn.className.split(/\s+/);
+    expect(btnClasses).not.toContain("border-t");
+    expect(btnClasses).not.toContain("pt-1.5");
+    const wrapperClasses = (clearBtn.parentElement?.className ?? "").split(/\s+/);
+    expect(wrapperClasses).toContain("border-t");
+    expect(wrapperClasses.some((cls) => cls.startsWith("rounded"))).toBe(false);
+    act(() => {
+      clearBtn.click();
+    });
+    expect(clearedStatus).toBeNull();
   });
 });

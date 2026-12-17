@@ -2,14 +2,9 @@ import type { Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
-  Menu,
-  MenuItem,
-  MenuPopup,
-  MenuTrigger,
   Popover,
   PopoverPopup,
   PopoverTrigger,
-  SpaceIcon,
   TagChipsInput,
 } from "@inkade/ui";
 import {
@@ -22,6 +17,7 @@ import {
   TrashIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
+import { SpacePicker } from "../shell/pickers/SpacePicker.tsx";
 
 export interface LibraryBulkActionBarProps {
   readonly activeSpaces: readonly Space[];
@@ -55,20 +51,20 @@ function BulkMoveSpaceMenu({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
-    <Menu>
-      <MenuTrigger render={<Button disabled={movePending} size="xs" variant="ghost" />}>
-        <FolderMoveIcon className="size-3.5" />
-        <span>{t("library.bulkMoveSpace")}</span>
-      </MenuTrigger>
-      <MenuPopup align="center" side="top">
-        {activeSpaces.map((s) => (
-          <MenuItem key={s.id} onClick={() => onBulkMoveSpace(s.id)}>
-            <SpaceIcon color={s.color} icon={s.icon} size="xs" tone="mono" />
-            <span>{s.name}</span>
-          </MenuItem>
-        ))}
-      </MenuPopup>
-    </Menu>
+    <SpacePicker
+      align="center"
+      disabled={movePending}
+      onChange={onBulkMoveSpace}
+      side="top"
+      spaces={activeSpaces}
+      trigger={
+        <Button disabled={movePending} size="xs" type="button" variant="ghost">
+          <FolderMoveIcon className="size-3.5" />
+          <span>{t("library.bulkMoveSpace")}</span>
+        </Button>
+      }
+      value={null}
+    />
   );
 }
 

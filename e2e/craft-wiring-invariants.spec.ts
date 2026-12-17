@@ -182,12 +182,14 @@ test.describe("Web Fullstack Craft & Wiring Invariants (W4)", () => {
     await go(page, "/tasks");
     await expect(page.getByTestId("tasks-header")).toBeVisible();
     await page.keyboard.press("n");
-    const inlineForm = page.locator('form[data-testid="tasks-quick-add-form"]');
-    const spaceBtn = inlineForm.getByRole("button", { name: "所属空间" });
+    const qcFromKey = page.getByTestId("quick-capture-dialog");
+    await expect(qcFromKey).toBeVisible();
+    const spaceBtn = qcFromKey.getByTestId("quick-capture-space-picker");
     await spaceBtn.click();
     await page.locator('[data-inkade-ui-overlay="true"] [role="listbox"]').first().getByRole("option", { name: /Research/i }).click();
-    await expect(inlineForm).toBeVisible();
+    await expect(qcFromKey).toBeVisible();
     await expect(spaceBtn).toContainText("Research");
+    await page.keyboard.press("Escape");
 
     const seedTask = await apiJson<{ readonly task: { readonly id: string } }>(request, "POST", "/api/v1/tasks", { data: { spaceId: "spc_daily", title: `Seed-${suffix}`, scheduledDate: getTodayLocalDate(), parseQuickSyntax: false } });
     expect(seedTask.status).toBe(201);

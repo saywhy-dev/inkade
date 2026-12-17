@@ -181,7 +181,7 @@ describe("@inkade/i18n", () => {
     expect(t("connect.statPacks")).toBe("上下文包");
     expect(t("connect.statTokens")).toBe("活跃令牌");
     expect(t("tasks.groupAddTask")).toBe("添加待办");
-    expect(t("tasks.boardQuickAddPlaceholder")).toBe("待办标题…");
+    expect(t("tasks.boardAddTrigger")).toBe("添加待办");
     expect(t("settings.allSpacesWildcard")).toBe("全部空间");
     expect(t("command.goSettingsLabel")).toBe("打开设置");
     expect(t("scope.allWorkspaceSpaces")).toBe("全部工作区空间");

@@ -9,17 +9,12 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
   Button,
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-  SpaceIcon,
   cn,
 } from "@inkade/ui";
 import { PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
+import { SpacePicker } from "../shell/pickers/SpacePicker.tsx";
 import { DocumentHeroAttachmentsPill } from "./DocumentAttachmentsStrip.tsx";
 import { DocumentTasksPopover } from "./DocumentTasksPopover.tsx";
 import { InlineTagPillEditor } from "./InlineTagPillEditor.tsx";
@@ -43,47 +38,27 @@ export interface InlineDocumentMetaStripProps {
 
 function InlineMetaSpaceSelect({
   spaceId,
-  currentSpace,
   activeSpaces,
   onChangeSpace,
 }: {
   readonly spaceId: SpaceId;
-  readonly currentSpace: Space | null;
   readonly activeSpaces: readonly Space[];
   readonly onChangeSpace: (spaceId: SpaceId) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
-    <Select<string>
-      onValueChange={(nextSpaceId) => {
-        if (nextSpaceId && nextSpaceId !== spaceId) onChangeSpace(nextSpaceId as SpaceId);
+    <SpacePicker
+      ariaLabel={t("document.metaChangeSpaceAria")}
+      className="h-6 w-auto max-w-[160px] shrink-0 gap-1 border-transparent bg-muted/45 px-2 text-xs font-medium text-foreground/85 shadow-none hover:border-border/60 hover:bg-muted/75 sm:h-6"
+      onChange={(nextSpaceId) => {
+        if (nextSpaceId !== spaceId) onChangeSpace(nextSpaceId);
       }}
+      size="xs"
+      spaces={activeSpaces}
+      testId="doc-meta-space-select"
       value={spaceId}
-    >
-      <SelectTrigger
-        aria-label={t("document.metaChangeSpaceAria")}
-        className="w-auto max-w-[160px] shrink-0 gap-1 border-transparent bg-muted/45 px-2 text-xs font-medium text-foreground/85 shadow-none hover:border-border/60 hover:bg-muted/75"
-        data-testid="doc-meta-space-select"
-        size="xs"
-      >
-        <SelectValue>
-          <span className="inline-flex min-w-0 items-center gap-1.5">
-            {currentSpace ? <SpaceIcon color={currentSpace.color} icon={currentSpace.icon} size="xs" /> : null}
-            <span className="truncate">{currentSpace?.name ?? spaceId}</span>
-          </span>
-        </SelectValue>
-      </SelectTrigger>
-      <SelectPopup>
-        {activeSpaces.map((space) => (
-          <SelectItem key={space.id} value={space.id}>
-            <span className="inline-flex items-center gap-1.5">
-              <SpaceIcon color={space.color} icon={space.icon} size="xs" />
-              <span>{space.name}</span>
-            </span>
-          </SelectItem>
-        ))}
-      </SelectPopup>
-    </Select>
+      variant="ghost"
+    />
   );
 }
 
@@ -163,7 +138,6 @@ export function InlineDocumentMetaStrip({
     [doc.id],
   );
 
-  const currentSpace = useMemo(() => activeSpaces.find((s) => s.id === doc.spaceId) ?? null, [activeSpaces, doc.spaceId]);
   const visiblePropsCount = useMemo(() => {
     const customCount = Object.keys(doc.properties ?? {}).filter((key) => !INTERNAL_HIDDEN_PROPERTY_KEYS.has(key)).length;
     return Math.max(spaceSchemaFields.length, customCount);
@@ -207,7 +181,7 @@ export function InlineDocumentMetaStrip({
           data-testid="doc-meta-strip-controls"
         >
           {!isReadOnly && activeSpaces.length > 0 ? (
-            <InlineMetaSpaceSelect activeSpaces={activeSpaces} currentSpace={currentSpace} onChangeSpace={onChangeSpace} spaceId={doc.spaceId} />
+            <InlineMetaSpaceSelect activeSpaces={activeSpaces} onChangeSpace={onChangeSpace} spaceId={doc.spaceId} />
           ) : null}
           <InlineTagPillEditor
             addButtonTestId="doc-meta-add-tag-btn"

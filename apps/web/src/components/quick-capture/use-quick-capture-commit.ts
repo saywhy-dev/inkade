@@ -1,6 +1,7 @@
 import {
   asProjectId,
   asSpaceId,
+  asWorkflowStateId,
   type CreateTaskInput,
   type EntityRef,
   type ProjectRecord,
@@ -144,7 +145,11 @@ function useQuickCaptureTaskCreation(params: Pick<
       bodyMarkdown: liveMarkdown,
       tagsText: values.tagsText,
     });
-    const input: CreateTaskInput = { spaceId: targetSpaceId, ...payload.input };
+    const input: CreateTaskInput = {
+      spaceId: targetSpaceId,
+      ...(values.statusId.trim() ? { statusId: asWorkflowStateId(values.statusId.trim()) } : {}),
+      ...payload.input,
+    };
     try {
       const res = await localFirstTasks.create.mutateAsync({ input });
       let bindOutcome: AttachmentBindOutcome | null = null;

@@ -105,6 +105,7 @@ function assembleQuickCaptureContext(params: {
       captureAsTodo: values.captureAsTodo,
       markForAde: values.markForAde,
       priority: values.priority,
+      statusId: values.statusId,
       scheduledDate: values.scheduledDate,
       scheduledSlot: values.scheduledSlot,
       docKind: values.docKind,

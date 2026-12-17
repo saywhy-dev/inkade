@@ -21,9 +21,6 @@ export const TASK_COMPOSER_CONTROL_SIZES: Readonly<
   xs: { input: "xs", button: "xs", iconButton: "icon-xs" },
 };
 
-/** `SelectTrigger` has no `xs` tier; `sm` (h-8 / sm:h-7) is the only tier that matches `sm` controls. */
-export const TASK_COMPOSER_SELECT_SIZE = "sm" as const;
-
 export interface TaskComposerSubmitPayload {
   readonly rawText: string;
   readonly intent: ResolvedTaskCreateIntent;

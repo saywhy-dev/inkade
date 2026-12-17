@@ -39,6 +39,8 @@ function hasPrefillContent(prefill: QuickCapturePrefill | null): boolean {
       prefill?.sourceUrl?.trim() ||
       prefill?.target ||
       prefill?.projectId ||
+      prefill?.priority ||
+      prefill?.statusId ||
       prefill?.scheduledDate ||
       prefill?.scheduledSlot,
   );
@@ -55,6 +57,8 @@ function getPrefillSignature(prefill: QuickCapturePrefill | null): string {
     prefill.sourceUrl ?? "",
     prefill.scheduledDate ?? "",
     prefill.scheduledSlot ?? "",
+    prefill.priority ?? "",
+    prefill.statusId ?? "",
   ]);
 }
 
@@ -70,6 +74,7 @@ function buildQuickCaptureSchema(t: ReturnType<typeof useInkadeTranslation>["t"]
     captureAsTodo: z.boolean(),
     markForAde: z.boolean(),
     priority: z.enum(["p1", "p2", "p3", "p4", "none"]),
+    statusId: z.string(),
     scheduledDate: z.string(),
     scheduledSlot: z.enum(["morning", "afternoon", "evening", ""]),
     docKind: z.enum(["article", "outline"]),
@@ -92,7 +97,7 @@ export function useQuickCaptureFormState({
     resolver: zodResolver(schema),
     defaultValues: {
       mode: routePresetMode, spaceId: "", projectId: "", title: "", text: "", sourceUrl: "", tagsText: "",
-      captureAsTodo: false, markForAde: false, priority: "none", scheduledDate: "", scheduledSlot: "",
+      captureAsTodo: false, markForAde: false, priority: "none", statusId: "", scheduledDate: "", scheduledSlot: "",
       docKind: "article", templateId: "",
     },
   });
@@ -108,6 +113,7 @@ export function useQuickCaptureFormState({
   const watchedCaptureAsTodo = watched.captureAsTodo ?? false;
   const watchedMarkForAde = watched.markForAde ?? false;
   const watchedPriority = watched.priority ?? "none";
+  const watchedStatusId = watched.statusId ?? "";
   const watchedScheduledDate = watched.scheduledDate ?? "";
   const watchedScheduledSlot = watched.scheduledSlot ?? "";
   const watchedDocKind = watched.docKind ?? "article";
@@ -125,6 +131,7 @@ export function useQuickCaptureFormState({
       captureAsTodo: watchedCaptureAsTodo,
       markForAde: watchedMarkForAde,
       priority: watchedPriority,
+      statusId: watchedStatusId,
       scheduledDate: watchedScheduledDate,
       scheduledSlot: watchedScheduledSlot,
       docKind: watchedDocKind,
@@ -133,7 +140,7 @@ export function useQuickCaptureFormState({
     [
       watchedCaptureAsTodo, watchedDocKind, watchedMarkForAde, watchedMode, watchedPriority,
       watchedProjectId, watchedScheduledDate, watchedScheduledSlot, watchedSourceUrl, watchedSpaceId,
-      watchedTagsText, watchedTemplateId, watchedText, watchedTitle,
+      watchedStatusId, watchedTagsText, watchedTemplateId, watchedText, watchedTitle,
     ],
   );
 

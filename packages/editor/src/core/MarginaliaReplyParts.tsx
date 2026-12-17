@@ -154,13 +154,15 @@ export function BridgeSessionPickerPopover({
       <PopoverPopup align="end" className="w-72 bg-popover p-1.5 shadow-[var(--inkade-shadow-overlay)]" sideOffset={6}>
         <SelectPopoverList
           footer={
-            <button
-              className="mt-1 flex w-full cursor-pointer items-center rounded-md border-t border-border/60 px-2 py-1.5 text-left text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-              onClick={() => void onDispatchToAgent()}
-              type="button"
-            >
-              {t("reader.unownedQueueOption")}
-            </button>
+            <div className="mt-1 border-t border-border/60 pt-1">
+              <button
+                className="flex w-full cursor-pointer items-center rounded-md px-2 py-1.5 text-left text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                onClick={() => void onDispatchToAgent()}
+                type="button"
+              >
+                {t("reader.unownedQueueOption")}
+              </button>
+            </div>
           }
           onSelect={(opt) => void onDispatchToAgent({ bridgeSessionId: opt.value })}
           options={onlineBridgeSessions.map((session) => ({

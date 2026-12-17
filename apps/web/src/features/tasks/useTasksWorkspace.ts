@@ -181,13 +181,13 @@ export function useTasksWorkspace({
     filterState,
     filterRulesLayer: data.filterRulesLayer,
     mutations,
+    projectById: listModel.projectById,
+    todayStr,
     requestDeleteTask: setPendingDeleteTask,
     setDetailTaskId: (nextId) => {
       if (nextId) openDetailById(nextId);
       else closeDetailDrawer();
     },
-    setQuickAddExpanded: selection.setQuickAddExpanded,
-    quickAddInputRef: selection.quickAddInputRef,
   });
 
   const batch = useTasksBatchAndKeyboard({
@@ -205,10 +205,9 @@ export function useTasksWorkspace({
     setSelectedBatchIds: selection.setSelectedBatchIds,
     detailTaskId: selection.detailTaskId,
     clearBatchSelection,
-    quickAddInputRef: selection.quickAddInputRef,
     rowRefs: selection.rowRefs,
     scrollToTaskIdRef,
-    setQuickAddExpanded: selection.setQuickAddExpanded,
+    onOpenQuickAdd: actions.openQuickAdd,
     onJumpToContext: handleJumpToContext,
     onOpenDetail: actions.handleOpenDetail,
     onToggleComplete: (task, nextCompleted) =>
@@ -268,7 +267,6 @@ export function useTasksWorkspace({
     setTagFilter: data.filterRulesLayer.setTagFilter,
     applyTaskSavedView: actions.applyTaskSavedView, clearAllTaskFilters: actions.clearAllTaskFilters,
     dispatchTarget: selection.dispatchTarget, setDispatchTarget: selection.setDispatchTarget,
-    quickAddExpanded: selection.quickAddExpanded, setQuickAddExpanded: selection.setQuickAddExpanded,
     selectedTaskId: batch.selectedTaskId, setSelectedTaskId: selection.setSelectedTaskId,
     detailTaskId: selection.detailTaskId,
     setDetailTaskId: (nextId: TaskId | null) => {
@@ -282,10 +280,9 @@ export function useTasksWorkspace({
     priorityPickerTaskId: selection.priorityPickerTaskId, setPriorityPickerTaskId: selection.setPriorityPickerTaskId,
     detailTask: resolvedDetailTask, selectedBatchIds: selection.selectedBatchIds, setSelectedBatchIds: selection.setSelectedBatchIds,
     clearBatchSelection, selectedAllCompleted: batch.selectedAllCompleted, selectedIdsArray: batch.selectedIdsArray,
-    handleToggleBatchSelect: batch.handleToggleBatchSelect, quickAddInputRef: selection.quickAddInputRef, rowRefs: selection.rowRefs,
+    handleToggleBatchSelect: batch.handleToggleBatchSelect, rowRefs: selection.rowRefs,
     ...listModel, filteredTasks: data.filteredTasks, bucketedGroups: data.bucketedGroups, visibleOrderedTasks,
     agendaFilteredTasks: data.agendaFilteredTasks,
-    showQuickAddRow: !isReadOnly && selection.quickAddExpanded,
     handleJumpToContext, handleOpenDetail: actions.handleOpenDetail, handleCyclePriority: actions.handleCyclePriority,
     openQuickAdd: actions.openQuickAdd, handleConvertTaskToDoc: actions.handleConvertTaskToDoc, handleDeleteTask: actions.handleDeleteTask,
     pendingDeleteTask, clearPendingDeleteTask: () => setPendingDeleteTask(null),

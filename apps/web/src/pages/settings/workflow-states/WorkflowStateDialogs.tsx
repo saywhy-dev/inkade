@@ -79,11 +79,6 @@ export function WorkflowStateFormDialog({
 
   const spaces = useMemo(() => (spacesQuery.data ?? []).filter((s) => !s.archivedAt), [spacesQuery.data]);
   const projects = useMemo(() => (projectsQuery.data ?? []).filter((p) => !p.archivedAt), [projectsQuery.data]);
-  const scopeOptions = useMemo(() => {
-    if (draft.scopeType === "space") return spaces.map((s) => ({ id: s.id, label: s.name }));
-    if (draft.scopeType === "project") return projects.map((p) => ({ id: p.id, label: p.name }));
-    return [];
-  }, [draft.scopeType, projects, spaces]);
 
   const canSubmit =
     Boolean(draft.name.trim()) &&
@@ -111,7 +106,8 @@ export function WorkflowStateFormDialog({
               firstProjectId={projects[0]?.id ?? ""}
               firstSpaceId={spaces[0]?.id ?? ""}
               onPatchDraft={setDraft}
-              scopeOptions={scopeOptions}
+              projects={projects}
+              spaces={spaces}
             />
           </DialogPanel>
           <DialogFooter>

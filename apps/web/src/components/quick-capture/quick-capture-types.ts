@@ -10,6 +10,7 @@ import type {
   SpaceId,
   TaskPriority,
   TaskScheduleSlot,
+  WorkflowStateId,
 } from "@inkade/core";
 import type { RichMarkdownComposerHandle } from "@inkade/editor/composer";
 import type { TagChipsInputHandle } from "@inkade/ui";
@@ -76,6 +77,8 @@ export interface QuickCapturePrefill {
   readonly projectId?: ProjectId | undefined;
   readonly scheduledDate?: string | undefined;
   readonly scheduledSlot?: TaskScheduleSlot | undefined;
+  readonly priority?: TaskPriority | undefined;
+  readonly statusId?: WorkflowStateId | undefined;
   readonly title?: string | undefined;
   readonly text?: string | undefined;
   readonly sourceUrl?: string | undefined;
@@ -92,6 +95,7 @@ export interface QuickCaptureFormValues {
   captureAsTodo: boolean;
   markForAde: boolean;
   priority: TaskPriority;
+  statusId: string;
   scheduledDate: string;
   scheduledSlot: TaskScheduleSlot | "";
   docKind: "article" | "outline";
@@ -151,6 +155,7 @@ export interface QuickCaptureDraftSlice {
   readonly captureAsTodo: boolean;
   readonly markForAde: boolean;
   readonly priority: TaskPriority;
+  readonly statusId: string;
   readonly scheduledDate: string;
   readonly scheduledSlot: TaskScheduleSlot | "";
   readonly docKind: "article" | "outline";
@@ -313,7 +318,8 @@ export function resolveInitialQuickCaptureDraft(
       tagsText: restored?.tagsText ?? "",
       captureAsTodo: restored?.captureAsTodo ?? false,
       markForAde: restored?.markForAde ?? false,
-      priority: "none",
+      priority: prefill?.priority ?? "none",
+      statusId: prefill?.statusId ?? "",
       scheduledDate: prefill?.scheduledDate ?? "",
       scheduledSlot: prefill?.scheduledSlot ?? "",
       docKind: restored?.docKind ?? "article",

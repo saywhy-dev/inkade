@@ -1,18 +1,14 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, test } from "bun:test";
-import { asProjectId, asSpaceId } from "@inkade/core";
+import { asProjectId, asSpaceId, asWorkflowStateId } from "@inkade/core";
 import { act } from "react";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { makeTestProject, makeTestSpace } from "../../test-utils/factories.ts";
 import { renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
+import { resolveInitialQuickCaptureDraft } from "../../components/quick-capture/quick-capture-types.ts";
 import { TasksHeaderBar } from "./TasksHeaderBar.tsx";
-import {
-  filterProjectsForSpace,
-  resolveProjectSelectionAfterSpaceChange,
-  resolveSpaceAfterProjectSelection,
-} from "./tasks-quick-add-scope.ts";
 
-describe("Wave 1A tasks fixes", () => {
+describe("Tasks header & QuickCapture prefill unification", () => {
   let harness: WebDomHarness | null = null;
   let rendered: RenderedAppHandle | null = null;
 
@@ -23,19 +19,7 @@ describe("Wave 1A tasks fixes", () => {
     harness = null;
   });
 
-  test("quick-add project scope helpers never keep a cross-space selection", () => {
-    const spaceA = asSpaceId("spc_a");
-    const spaceB = asSpaceId("spc_b");
-    const projectA = makeTestProject({ id: asProjectId("prj_a"), spaceId: spaceA });
-    const projectB = makeTestProject({ id: asProjectId("prj_b"), spaceId: spaceB });
-    const projects = [projectA, projectB];
-
-    expect(filterProjectsForSpace(projects, spaceA).map((p) => p.id)).toEqual([projectA.id]);
-    expect(resolveProjectSelectionAfterSpaceChange(projects, projectA.id, spaceB)).toBeNull();
-    expect(resolveSpaceAfterProjectSelection(projects, projectB.id)).toBe(spaceB);
-  });
-
-  test("TasksHeaderBar + button calls the inline quick-add callback", async () => {
+  test("TasksHeaderBar + button triggers QuickCapture callback", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     let clicks = 0;
     rendered = await renderWithApp(
@@ -52,12 +36,11 @@ describe("Wave 1A tasks fixes", () => {
         onCreateSavedView={() => undefined}
         onDeleteSavedView={() => undefined}
         onGroupFilterChange={() => undefined}
-        onShowCompletedInAllChange={() => undefined}
-        onToggleQuickAdd={() => {
+        onOpenQuickAdd={() => {
           clicks += 1;
         }}
+        onShowCompletedInAllChange={() => undefined}
         onViewModeChange={() => undefined}
-        quickAddExpanded={false}
         savedViewDeletePending={false}
         showCompletedInAll={false}
         taskSavedViews={[]}
@@ -74,13 +57,28 @@ describe("Wave 1A tasks fixes", () => {
     expect(clicks).toBe(1);
   });
 
-  test("space-scoped quick-add options exclude projects from other spaces", () => {
-    const spaceA = makeTestSpace({ id: asSpaceId("spc_a") });
-    const projectA = makeTestProject({ id: asProjectId("prj_a"), spaceId: spaceA.id });
-    const projectB = makeTestProject({
-      id: asProjectId("prj_b"),
-      spaceId: asSpaceId("spc_b"),
-    });
-    expect(filterProjectsForSpace([projectA, projectB], spaceA.id)).toEqual([projectA]);
+  test("QuickCapture prefill preserves board column priority, workflow status, project, and schedule", () => {
+    const space = makeTestSpace({ id: asSpaceId("spc_a") });
+    const project = makeTestProject({ id: asProjectId("prj_a"), spaceId: space.id });
+    const statusId = asWorkflowStateId("wfs_started");
+    const init = resolveInitialQuickCaptureDraft(
+      {
+        target: "task",
+        spaceId: space.id,
+        projectId: project.id,
+        priority: "p1",
+        statusId,
+        scheduledDate: "2026-12-17",
+      },
+      asSpaceId("spc_default"),
+      "note",
+      null,
+    );
+    expect(init.formValues.mode).toBe("task");
+    expect(init.formValues.spaceId).toBe(space.id);
+    expect(init.formValues.projectId).toBe(project.id);
+    expect(init.formValues.priority).toBe("p1");
+    expect(init.formValues.statusId).toBe(statusId);
+    expect(init.formValues.scheduledDate).toBe("2026-12-17");
   });
 });
