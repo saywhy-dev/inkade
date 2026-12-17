@@ -421,18 +421,13 @@ export function registerStaticSpaRoutes(
         entry.brBytes !== null,
         entry.gzBytes !== null,
       );
-      const body =
-        selectedEncoding === "br"
-          ? entry.brBytes!
-          : selectedEncoding === "gzip"
-            ? entry.gzBytes!
-            : entry.rawBytes;
-      const etag =
-        selectedEncoding === "br"
-          ? entry.brEtag!
-          : selectedEncoding === "gzip"
-            ? entry.gzEtag!
-            : entry.rawEtag;
+      const variant =
+        selectedEncoding === "br" && entry.brBytes !== null && entry.brEtag !== null
+          ? { body: entry.brBytes, etag: entry.brEtag }
+          : selectedEncoding === "gzip" && entry.gzBytes !== null && entry.gzEtag !== null
+            ? { body: entry.gzBytes, etag: entry.gzEtag }
+            : { body: entry.rawBytes, etag: entry.rawEtag };
+      const { body, etag } = variant;
 
       const headers: Record<string, string> = {
         "content-type": contentType,

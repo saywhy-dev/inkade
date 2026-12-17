@@ -444,8 +444,8 @@ export function applyOptimisticDocumentPatchSynchronously(params: {
       }
       continue;
     }
-    if (isInfiniteDocumentListQueryKey(query.queryKey) && isPlainRecord(data) && Array.isArray(data.pages)) {
-      const inf = data as unknown as InfiniteData<PaginatedDocumentListResponse>;
+    if (isInfiniteDocumentListQueryKey(query.queryKey) && isInfiniteDocumentListData(data)) {
+      const inf = data;
       let matchedAny = false;
       for (const page of inf.pages) {
         const hit = page.documents.find((item) => item.id === documentId);
@@ -472,6 +472,12 @@ export function applyOptimisticDocumentPatchSynchronously(params: {
   return { snapshots, prePatchDetail, prePatchSummary };
 }
 
+function isInfiniteDocumentListData(
+  value: unknown,
+): value is InfiniteData<PaginatedDocumentListResponse> {
+  return isPlainRecord(value) && Array.isArray(value.pages);
+}
+
 /** Updates matching cached document list items with an authoritative `DocumentSummary` without touching `document(id)`. */
 export function replaceDocumentInListCaches(
   queryClient: QueryClient,
@@ -491,8 +497,8 @@ export function replaceDocumentInListCaches(
       }
       continue;
     }
-    if (isInfiniteDocumentListQueryKey(query.queryKey) && isPlainRecord(data) && Array.isArray(data.pages)) {
-      const inf = data as unknown as InfiniteData<PaginatedDocumentListResponse>;
+    if (isInfiniteDocumentListQueryKey(query.queryKey) && isInfiniteDocumentListData(data)) {
+      const inf = data;
       if (inf.pages.some((p) => p.documents.some((item) => item.id === summary.id))) {
         queryClient.setQueryData<InfiniteData<PaginatedDocumentListResponse>>(query.queryKey, {
           ...inf,
@@ -540,8 +546,8 @@ export function prependDocumentToListCachesSynchronously(
       }
       continue;
     }
-    if (isInfiniteDocumentListQueryKey(query.queryKey) && isPlainRecord(data) && Array.isArray(data.pages)) {
-      const inf = data as unknown as InfiniteData<PaginatedDocumentListResponse>;
+    if (isInfiniteDocumentListQueryKey(query.queryKey) && isInfiniteDocumentListData(data)) {
+      const inf = data;
       const firstPage = inf.pages[0];
       snapshots.push([query.queryKey, data]);
       if (firstPage && !inf.pages.some((p) => p.documents.some((item) => item.id === doc.id))) {

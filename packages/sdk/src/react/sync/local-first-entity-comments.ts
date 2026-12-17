@@ -231,8 +231,8 @@ function insertCommentOptimisticallySynchronously(
       }
       continue;
     }
-    if (isPageKey && isPlainRecord(q.state.data) && Array.isArray(q.state.data.comments)) {
-      const prev = q.state.data as unknown as PaginatedEntityCommentsResponse;
+    if (isPageKey && isPaginatedEntityCommentsResponse(q.state.data)) {
+      const prev = q.state.data;
       if (!prev.comments.some((c) => c.id === optimistic.id)) {
         const offset = filter.offset !== undefined && filter.offset > 0 ? filter.offset : 0;
         const limit = filter.limit !== undefined && filter.limit > 0 ? filter.limit : 100;
@@ -247,6 +247,12 @@ function insertCommentOptimisticallySynchronously(
     }
   }
   return snapshots;
+}
+
+function isPaginatedEntityCommentsResponse(
+  value: unknown,
+): value is PaginatedEntityCommentsResponse {
+  return isPlainRecord(value) && Array.isArray(value.comments) && typeof value.total === "number";
 }
 
 function updateCommentOptimisticallySynchronously(
@@ -284,8 +290,8 @@ function updateCommentOptimisticallySynchronously(
       }
       continue;
     }
-    if (isPageKey && isPlainRecord(q.state.data) && Array.isArray(q.state.data.comments)) {
-      const page = q.state.data as unknown as PaginatedEntityCommentsResponse;
+    if (isPageKey && isPaginatedEntityCommentsResponse(q.state.data)) {
+      const page = q.state.data;
       if (page.comments.some((item) => item.id === commentId)) {
         queryClient.setQueryData<PaginatedEntityCommentsResponse>(key, {
           ...page,
@@ -329,8 +335,8 @@ function removeCommentOptimisticallySynchronously(
       }
       continue;
     }
-    if (isPageKey && isPlainRecord(q.state.data) && Array.isArray(q.state.data.comments)) {
-      const page = q.state.data as unknown as PaginatedEntityCommentsResponse;
+    if (isPageKey && isPaginatedEntityCommentsResponse(q.state.data)) {
+      const page = q.state.data;
       const next = page.comments.filter((item) => item.id !== commentId);
       if (next.length !== page.comments.length) {
         queryClient.setQueryData<PaginatedEntityCommentsResponse>(key, {
