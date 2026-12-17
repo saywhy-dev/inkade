@@ -18,10 +18,10 @@ import { requireInkadeClient } from "../replica/replica-fallback.ts";
 import { buildReplicaEntityRecord, readReplicaDocument } from "../replica/replica-readers.ts";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
 import {
-  applyOptimisticDocToCaches,
   mergeDocumentProperties,
   mergeDocumentTags,
   mergeDocumentTriage,
+  persistOptimisticDocumentToReplicaAndCaches,
 } from "./sync-hook-helpers.ts";
 
 export interface LocalFirstPatchDocumentMetaInput {
@@ -225,21 +225,17 @@ export function useLocalFirstPatchDocumentMeta(
         throw error;
       }
 
+      let resultDoc = updatedDoc;
       if (updatedDoc) {
         try {
-          if (replicaStore) {
-            await replicaStore.applyEntriesMonotonic([
-              buildReplicaEntityRecord("document", vars.documentId, updatedDoc, {
-                existing: existingEntity,
-                spaceId: updatedDoc.spaceId,
-                scopeRootType: "document",
-                scopeRootId: updatedDoc.id,
-                version: updatedDoc.version,
-                updatedAt: nowIso,
-              }),
-            ]);
-          }
-          await applyOptimisticDocToCaches(queryClient, updatedDoc, replicaStore);
+          resultDoc = await persistOptimisticDocumentToReplicaAndCaches({
+            queryClient,
+            replicaStore,
+            documentId: vars.documentId,
+            existingEntity,
+            updatedDoc,
+            nowIso,
+          });
         } catch (replicaErr) {
           if (replicaStore) {
             if (existingEntity) {
@@ -254,7 +250,7 @@ export function useLocalFirstPatchDocumentMeta(
           throw replicaErr;
         }
       }
-      return { document: updatedDoc, mutationId: record.mutationId };
+      return { document: resultDoc, mutationId: record.mutationId };
     },
   });
 }
@@ -315,28 +311,24 @@ export function useLocalFirstTrashRestoreDocument(
         transition: vars.action,
       });
 
+      let resultDoc = updatedDoc;
       if (updatedDoc) {
-        if (replicaStore) {
-          await replicaStore.applyEntriesMonotonic([
-            buildReplicaEntityRecord("document", vars.documentId, updatedDoc, {
-              existing: existingEntity,
-              spaceId: updatedDoc.spaceId,
-              scopeRootType: "document",
-              scopeRootId: updatedDoc.id,
-              version: updatedDoc.version,
-              updatedAt: nowIso,
-            }),
-          ]);
-        }
-        await applyOptimisticDocToCaches(queryClient, updatedDoc, replicaStore);
+        resultDoc = await persistOptimisticDocumentToReplicaAndCaches({
+          queryClient,
+          replicaStore,
+          documentId: vars.documentId,
+          existingEntity,
+          updatedDoc,
+          nowIso,
+        });
       }
       await Promise.all(
         inkadeInvalidations.documentChanged(queryClient, {
           documentId: vars.documentId,
-          kind: updatedDoc?.kind ?? existingDoc?.kind,
+          kind: resultDoc?.kind ?? existingDoc?.kind,
         }),
       );
-      return { document: updatedDoc, mutationId: record.mutationId };
+      return { document: resultDoc, mutationId: record.mutationId };
     },
   });
 }

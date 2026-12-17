@@ -112,6 +112,7 @@ export function MobileInput({
     footnoteNode = (
       <Text
         testID={testID ? `${testID}-error` : undefined}
+        accessibilityLiveRegion="polite"
         maxFontSizeMultiplier={1.25}
         style={[styles.helper, { color: theme.colors.destructive }]}
       >
@@ -177,6 +178,7 @@ export function MobileInput({
           returnKeyType={returnKeyType}
           maxLength={maxLength}
           numberOfLines={numberOfLines}
+          maxFontSizeMultiplier={theme.typography.rowTitle.maxFontSizeMultiplier}
           onSubmitEditing={onSubmitEditing}
           onFocus={() => {
             setFocused(true);
@@ -192,6 +194,7 @@ export function MobileInput({
           }}
           accessibilityLabel={accessibilityLabel ?? label ?? placeholder}
           accessibilityHint={accessibilityHint}
+          accessibilityState={{ disabled: !editable }}
           style={[
             styles.input,
             {

@@ -97,20 +97,18 @@ export default function LibraryTabScreen(): React.ReactElement {
           <NativeProjectsList
             spaceId={state.selectedSpaceId}
             spaceById={state.spaceById}
-            bottomPadding={112}
           />
         ) : null}
         {state.viewMode === "highlights" ? (
           <LibraryHighlightsFeed
             spaceId={state.selectedSpaceId}
             spaceById={state.spaceById}
-            bottomPadding={112}
           />
         ) : null}
         {state.viewMode === "trash" ? (
           // Trash has no space filter row (Design §2.2), so it always spans the whole workspace
           // instead of silently inheriting the space chip hidden by LibraryFilterBar.
-          <LibraryTrashList spaceId={null} spaceById={state.spaceById} bottomPadding={112} />
+          <LibraryTrashList spaceId={null} spaceById={state.spaceById} />
         ) : null}
       </View>
 

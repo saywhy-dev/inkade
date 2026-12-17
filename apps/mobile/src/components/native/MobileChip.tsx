@@ -92,6 +92,7 @@ export function MobileChip({
               backgroundColor: dotStyle.backgroundColor,
               borderColor: dotStyle.borderColor,
               borderWidth: dotStyle.borderWidth,
+              borderRadius: theme.radii.pill,
             },
           ]}
         />
@@ -139,7 +140,6 @@ const styles = StyleSheet.create({
   dot: {
     width: 7,
     height: 7,
-    borderRadius: 3.5,
   },
   label: {
     fontSize: 13.5,

@@ -305,8 +305,12 @@ async function settlePushBatchResults(
     }
 
     if (ctx.searchIndex) {
-      if (outcome.searchDeleteDocId) {
-        await ctx.searchIndex.removeDocuments([outcome.searchDeleteDocId]);
+      const removeDocIds = [
+        ...(outcome.searchDeleteDocId ? [outcome.searchDeleteDocId] : []),
+        ...(outcome.searchDeleteDocIds ?? []),
+      ];
+      if (removeDocIds.length > 0) {
+        await ctx.searchIndex.removeDocuments(removeDocIds);
       }
       if (outcome.searchUpsertDoc) {
         const searchInput = buildSearchDocInputFromRecord(outcome.searchUpsertDoc);

@@ -6,6 +6,7 @@ import WebKit
 
 private let inkadeOfflineScheme = "inkade-app"
 private let inkadeOfflineHost = "localhost"
+private let maxNativeHttpResponseBytes = 16 * 1024 * 1024
 private let attachmentDownloadRegex = try? NSRegularExpression(
   pattern: "^/api/v1/attachments/([A-Za-z0-9_-]+)/download$",
   options: []
@@ -109,30 +110,63 @@ public final class InkadeOfflineSchemeHandler: NSObject, WKURLSchemeHandler {
     }
   }
 
-  public func verifyDatabaseFilesRemoved(dbNameOrPath: String, defaultDir: String?) -> [String] {
+  public func verifyDatabaseFilesRemoved(dbNameOrPath: String, defaultDir: String?) throws -> [String] {
     let trimmed = dbNameOrPath.trimmingCharacters(in: .whitespacesAndNewlines)
     if trimmed.isEmpty { return [] }
-    let basePath: String
-    if trimmed.hasPrefix("file:"), let fileUrl = URL(string: trimmed) {
-      basePath = fileUrl.path
-    } else if trimmed.hasPrefix("/") {
-      basePath = trimmed
-    } else if let dir = defaultDir, !dir.isEmpty {
-      basePath = URL(fileURLWithPath: dir, isDirectory: true).appendingPathComponent(trimmed).path
+    let rootUrl: URL
+    if let dir = defaultDir, !dir.isEmpty {
+      rootUrl = URL(fileURLWithPath: dir, isDirectory: true)
     } else if let docDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
-      basePath = docDir.appendingPathComponent("SQLite", isDirectory: true).appendingPathComponent(trimmed).path
+      rootUrl = docDir.appendingPathComponent("SQLite", isDirectory: true)
     } else {
       return []
     }
+    let canonicalRoot = rootUrl.resolvingSymlinksInPath().standardizedFileURL.path
+    let rootPrefix = canonicalRoot.hasSuffix("/") ? canonicalRoot : canonicalRoot + "/"
+
+    let candidateUrl: URL
+    if trimmed.hasPrefix("file:") {
+      guard let fileUrl = URL(string: trimmed) else {
+        throw NSError(
+          domain: "InkadeOfflineShell",
+          code: 403,
+          userInfo: [NSLocalizedDescriptionKey: "Invalid database file URL"]
+        )
+      }
+      candidateUrl = fileUrl
+    } else if trimmed.hasPrefix("/") {
+      candidateUrl = URL(fileURLWithPath: trimmed)
+    } else {
+      candidateUrl = rootUrl.appendingPathComponent(trimmed)
+    }
+
+    let canonicalBaseUrl = candidateUrl.resolvingSymlinksInPath().standardizedFileURL
+    let basePath = canonicalBaseUrl.path
+    guard basePath.hasPrefix(rootPrefix) else {
+      throw NSError(
+        domain: "InkadeOfflineShell",
+        code: 403,
+        userInfo: [NSLocalizedDescriptionKey: "Database path escapes SQLite directory"]
+      )
+    }
+
     let fileManager = FileManager.default
     var remaining: [String] = []
     for candidate in [basePath, basePath + "-wal", basePath + "-shm"] {
-      if fileManager.fileExists(atPath: candidate) {
-        if candidate != basePath {
-          try? fileManager.removeItem(atPath: candidate)
+      let resolvedCandidate = URL(fileURLWithPath: candidate).resolvingSymlinksInPath().standardizedFileURL.path
+      guard resolvedCandidate.hasPrefix(rootPrefix) else {
+        throw NSError(
+          domain: "InkadeOfflineShell",
+          code: 403,
+          userInfo: [NSLocalizedDescriptionKey: "Database sidecar path escapes SQLite directory"]
+        )
+      }
+      if fileManager.fileExists(atPath: resolvedCandidate) {
+        if resolvedCandidate != basePath {
+          try? fileManager.removeItem(atPath: resolvedCandidate)
         }
-        if fileManager.fileExists(atPath: candidate) {
-          remaining.append(candidate)
+        if fileManager.fileExists(atPath: resolvedCandidate) {
+          remaining.append(resolvedCandidate)
         }
       }
     }
@@ -255,9 +289,10 @@ public final class InkadeOfflineSchemeHandler: NSObject, WKURLSchemeHandler {
     lock.unlock()
 
     if let dir = cachedDir {
-      let cachedFile = dir.appendingPathComponent(attachmentId).standardizedFileURL
-      let canonicalDir = dir.standardizedFileURL.path
-      if cachedFile.path.hasPrefix(canonicalDir + "/"),
+      let canonicalRoot = dir.resolvingSymlinksInPath().standardizedFileURL.path
+      let rootPrefix = canonicalRoot.hasSuffix("/") ? canonicalRoot : canonicalRoot + "/"
+      let cachedFile = dir.appendingPathComponent(attachmentId).resolvingSymlinksInPath().standardizedFileURL
+      if cachedFile.path.hasPrefix(rootPrefix),
          let data = try? Data(contentsOf: cachedFile) {
         let headers: [String: String] = [
           "Content-Type": "application/octet-stream",
@@ -419,7 +454,7 @@ public class InkadeOfflineShellModule: Module {
 
     AsyncFunction("verifyDatabaseFilesRemoved") { (dbNameOrPath: String) -> [String] in
       let defaultDir = self.appContext?.config.documentDirectory?.appendingPathComponent("SQLite").standardized.path
-      return InkadeOfflineSchemeHandler.shared.verifyDatabaseFilesRemoved(
+      return try InkadeOfflineSchemeHandler.shared.verifyDatabaseFilesRemoved(
         dbNameOrPath: dbNameOrPath,
         defaultDir: defaultDir
       )
@@ -470,31 +505,99 @@ public class InkadeOfflineShellModule: Module {
         request.httpBody = bodyData
       }
 
-      let task = URLSession.shared.dataTask(with: request) { data, response, error in
-        if let error = error {
-          promise.reject("ERR_NETWORK", error.localizedDescription)
-          return
-        }
-        guard let httpResponse = response as? HTTPURLResponse else {
-          promise.reject("ERR_INVALID_RESPONSE", "Expected HTTPURLResponse")
-          return
-        }
-
-        var normalizedHeaders: [String: String] = [:]
-        for (k, v) in httpResponse.allHeaderFields {
-          if let keyStr = k as? String, let valStr = v as? String {
-            normalizedHeaders[keyStr.lowercased()] = valStr
-          }
-        }
-
-        let responseBase64 = (data ?? Data()).base64EncodedString()
-        promise.resolve([
-          "status": httpResponse.statusCode,
-          "headers": normalizedHeaders,
-          "bodyBase64": responseBase64
-        ])
-      }
+      let delegate = BoundedHttpRequestDelegate(maxBytes: maxNativeHttpResponseBytes, promise: promise)
+      let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
+      delegate.bindSession(session)
+      let task = session.dataTask(with: request)
       task.resume()
     }
+  }
+}
+
+private final class BoundedHttpRequestDelegate: NSObject, URLSessionDataDelegate {
+  private let maxBytes: Int
+  private let promise: Promise
+  private var session: URLSession?
+  private var httpResponse: HTTPURLResponse?
+  private var buffer = Data()
+  private var settled = false
+
+  init(maxBytes: Int, promise: Promise) {
+    self.maxBytes = maxBytes
+    self.promise = promise
+  }
+
+  func bindSession(_ session: URLSession) {
+    self.session = session
+  }
+
+  private func finishWithError(code: String, message: String) {
+    guard !settled else { return }
+    settled = true
+    promise.reject(code, message)
+    session?.invalidateAndCancel()
+    session = nil
+  }
+
+  func urlSession(
+    _ session: URLSession,
+    dataTask: URLSessionDataTask,
+    didReceive response: URLResponse,
+    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+  ) {
+    guard let httpResp = response as? HTTPURLResponse else {
+      completionHandler(.cancel)
+      finishWithError(code: "ERR_INVALID_RESPONSE", message: "Expected HTTPURLResponse")
+      return
+    }
+    if httpResp.expectedContentLength > Int64(maxBytes) {
+      completionHandler(.cancel)
+      finishWithError(
+        code: "ERR_RESPONSE_TOO_LARGE",
+        message: "Native HTTP response exceeds \(maxBytes) byte limit"
+      )
+      return
+    }
+    self.httpResponse = httpResp
+    completionHandler(.allow)
+  }
+
+  func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+    guard !settled else { return }
+    if buffer.count + data.count > maxBytes {
+      dataTask.cancel()
+      finishWithError(
+        code: "ERR_RESPONSE_TOO_LARGE",
+        message: "Native HTTP response exceeds \(maxBytes) byte limit"
+      )
+      return
+    }
+    buffer.append(data)
+  }
+
+  func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    guard !settled else { return }
+    if let error = error {
+      finishWithError(code: "ERR_NETWORK", message: error.localizedDescription)
+      return
+    }
+    guard let httpResp = httpResponse else {
+      finishWithError(code: "ERR_INVALID_RESPONSE", message: "Expected HTTPURLResponse")
+      return
+    }
+    settled = true
+    var normalizedHeaders: [String: String] = [:]
+    for (k, v) in httpResp.allHeaderFields {
+      if let keyStr = k as? String, let valStr = v as? String {
+        normalizedHeaders[keyStr.lowercased()] = valStr
+      }
+    }
+    promise.resolve([
+      "status": httpResp.statusCode,
+      "headers": normalizedHeaders,
+      "bodyBase64": buffer.base64EncodedString()
+    ])
+    session.finishTasksAndInvalidate()
+    self.session = nil
   }
 }

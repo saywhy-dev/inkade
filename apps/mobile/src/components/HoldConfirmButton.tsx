@@ -48,7 +48,7 @@ export function HoldConfirmButton({
 
   const visibleLabel = holding ? (holdingLabel ?? t("mobile.common.keepHolding")) : label;
   const resolvedAriaLabel = accessibilityLabel ?? label;
-  const pillRadius = theme.radii.pill === 0 ? 0 : 16;
+  const pillRadius = theme.radii.group;
   const chargeFillOpacity = theme.isDark ? 0.22 : 0.14;
   const holdScale = holding && !theme.effectiveReducedMotion ? 0.985 : 1;
 
@@ -110,7 +110,6 @@ const styles = StyleSheet.create({
     position: "relative",
     overflow: "hidden",
     minHeight: 48,
-    borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 14,
     paddingVertical: 11,

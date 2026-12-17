@@ -97,6 +97,34 @@ export interface MobileBorderlessTokens {
   readonly actionTint: string;
   readonly actionTintOnSolid: string;
   readonly actionTintSubtle: string;
+  readonly shadowColor: string;
+  readonly scrimBackdrop: string;
+  readonly pressWash: string;
+  readonly pressWashStrong: string;
+  readonly rowPressWash: string;
+  readonly sheetGrabber: string;
+  readonly sheetTopRim: string;
+  readonly closeWellBg: string;
+  readonly segmentedThumbBg: string;
+  readonly switchOffThumb: string;
+  readonly switchOffTrack: string;
+  readonly blockquoteForeground: string;
+  readonly blockquoteSepiaForeground: string;
+  readonly activeTabPillBg: string;
+  readonly ringTrack: string;
+  readonly warningWash: string;
+  readonly warningBorder: string;
+  readonly diffDeleteBg: string;
+  readonly diffInsertBg: string;
+}
+
+export interface MobileToastThemeTokens {
+  readonly surface: string;
+  readonly foreground: string;
+  readonly actionText: string;
+  readonly border: string;
+  readonly buttonBg: string;
+  readonly buttonPressedBg: string;
 }
 
 export interface MobileThemeColors extends SurfacePalette, AccentPalette, MobileBorderlessTokens {
@@ -110,6 +138,7 @@ export interface MobileThemeColors extends SurfacePalette, AccentPalette, Mobile
   readonly successSubtle: string;
   readonly warning: string;
   readonly warningSubtle: string;
+  readonly toast: MobileToastThemeTokens;
   readonly paper: PaperPalette;
   readonly ade: Readonly<
     Record<AdeThreadStatus, { readonly dot: string; readonly bg: string; readonly text: string }>

@@ -34,9 +34,17 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
   });
 
   test("preserves query parameters across search, library, daily, settings, doc, and threads deep links", () => {
-    expect(redirectSystemPath({ path: "inkade://search?q=%23mobile", initial: false })).toBe(
-      "/search?q=%23mobile",
-    );
+    const prevConnection = useAppStore.getState().connection;
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://notes.example.com",
+      authMode: "token",
+      token: "tok_native_intent",
+      whoami: createOfflineFallbackWhoami("token"),
+    });
+    try {
+      expect(redirectSystemPath({ path: "inkade://search?q=%23mobile", initial: false })).toBe(
+        "/search?q=%23mobile",
+      );
     expect(redirectSystemPath({ path: "inkade://library?view=trash", initial: false })).toBe(
       "/(tabs)/library?view=trash",
     );
@@ -76,12 +84,16 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
     expect(
       redirectSystemPath({ path: "inkade://doc/doc_42?nodeId=nod_8&mode=edit", initial: false }),
     ).toBe("/doc/doc_42?nodeId=nod_8&mode=edit");
-    expect(
-      redirectSystemPath({
-        path: "inkade://threads?ade=codex&threadId=thr_99",
-        initial: false,
-      }),
-    ).toBe("/threads?ade=codex&threadId=thr_99");
+      expect(
+        redirectSystemPath({
+          path: "inkade://threads?ade=codex&threadId=thr_99",
+          initial: false,
+        }),
+      ).toBe("/threads?ade=codex&threadId=thr_99");
+    } finally {
+      useAppStore.setState({ connection: prevConnection });
+      clearPendingDeepLink();
+    }
     expect(mapDeepLinkToShellAction("inkade://ask?q=sync")).toEqual({
       kind: "native_route",
       path: "/search?q=sync",
@@ -354,6 +366,14 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
         initial: false,
       }),
     ).toBe("/doc/doc_pdf_10?page=5");
+
+    // Connecting state MUST capture pendingDeepLink and route to '/' rather than returning targetPath directly
+    useAppStore.getState().setConnectionConnecting("https://notes.example.com", "token");
+    expect(
+      redirectSystemPath({ path: "inkade://doc/doc_connecting_1?mode=edit", initial: true }),
+    ).toBe("/");
+    expect(consumePendingDeepLink()).toBe("/doc/doc_connecting_1?mode=edit");
+
     useAppStore.getState().clearConnection();
     clearPendingDeepLink();
   });

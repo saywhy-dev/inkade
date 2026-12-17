@@ -832,6 +832,15 @@ export function BadParam({ colors }: any) {
     );
     expect(editorViolations).toHaveLength(1);
 
+    const libAndShellViolations = await lintSnippet(
+      "inkade-arch/no-raw-mobile-palette-tokens",
+      `export function BadHelper(theme: any) {
+  return { bg: theme.colors.card, fg: theme.colors.onPrimary };
+}\n`,
+      "apps/mobile/src/lib/BadThemeHelper.ts",
+    );
+    expect(libAndShellViolations).toHaveLength(2);
+
     const semanticValid = await lintSnippet(
       "inkade-arch/no-raw-mobile-palette-tokens",
       `export function GoodCard({ theme, accentMap, resolveChipColors }: any) {
@@ -889,29 +898,51 @@ export function ParamEscape(colors: any) {
     expect(realPaletteViolations).toHaveLength(4);
   });
 
-  it("enforces no-raw-mobile-primitives in apps/mobile/src/features and app while exempting tests, type imports, and native primitives", async () => {
+  it("enforces no-raw-mobile-primitives across UI/lib/app dirs including raw Modal while exempting canonical wrappers, type imports, and tests", async () => {
     const featureViolations = await lintSnippet(
       "inkade-arch/no-raw-mobile-primitives",
-      `import { TextInput, Switch, Alert, View } from "react-native";
+      `import { TextInput, Switch, Alert, Modal, View } from "react-native";
 export function Bad() { return <View />; }\n`,
       "apps/mobile/src/features/daily/BadForm.tsx",
     );
-    expect(featureViolations).toHaveLength(3);
+    expect(featureViolations).toHaveLength(4);
     expect(featureViolations[0]).toContain("MobileInput");
     expect(featureViolations[1]).toContain("MobileSwitch");
     expect(featureViolations[2]).toContain("ConfirmActionSheet");
+    expect(featureViolations[3]).toContain("MobileBottomSheet");
+
+    const componentAndLibViolations = await lintSnippet(
+      "inkade-arch/no-raw-mobile-primitives",
+      `import { Modal, TextInput } from "react-native";
+export function CustomSheet() { return <Modal visible><TextInput /></Modal>; }\n`,
+      "apps/mobile/src/components/CustomSheet.tsx",
+    );
+    expect(componentAndLibViolations).toHaveLength(2);
+
+    const libModalViolation = await lintSnippet(
+      "inkade-arch/no-raw-mobile-primitives",
+      `import { Modal, Alert } from "react-native";
+export function LibHelper() { Alert.alert("no"); return <Modal visible={false} />; }\n`,
+      "apps/mobile/src/lib/modal-helper.tsx",
+    );
+    expect(libModalViolation).toHaveLength(2);
 
     const appAndNamespaceViolations = await lintSnippet(
       "inkade-arch/no-raw-mobile-primitives",
       `import * as RN from "react-native";
-const { Switch } = require("react-native");
+const { Switch, Modal } = require("react-native");
 export function BadRoute() {
   RN.Alert.alert("warn");
-  return <RN.TextInput />;
+  return (
+    <>
+      <RN.Modal visible />
+      <RN.TextInput />
+    </>
+  );
 }\n`,
       "apps/mobile/app/BadRoute.tsx",
     );
-    expect(appAndNamespaceViolations).toHaveLength(3);
+    expect(appAndNamespaceViolations).toHaveLength(5);
 
     const allowedTypeAndNative = await lintSnippet(
       "inkade-arch/no-raw-mobile-primitives",
@@ -925,18 +956,34 @@ export function Good({ inputRef }: { inputRef: React.RefObject<TextInput | null>
     );
     expect(allowedTypeAndNative).toEqual([]);
 
-    const allowedInPrimitiveLayer = await lintSnippet(
+    const allowedInSwitchWrapper = await lintSnippet(
       "inkade-arch/no-raw-mobile-primitives",
       `import { Switch } from "react-native";
 export function MobileSwitch(props: any) { return <Switch {...props} />; }\n`,
       "apps/mobile/src/components/native/MobileSwitch.tsx",
     );
-    expect(allowedInPrimitiveLayer).toEqual([]);
+    expect(allowedInSwitchWrapper).toEqual([]);
+
+    const allowedInModalWrapper = await lintSnippet(
+      "inkade-arch/no-raw-mobile-primitives",
+      `import { Modal } from "react-native";
+export function MobileBottomSheet(props: any) { return <Modal {...props} />; }\n`,
+      "apps/mobile/src/components/native/MobileBottomSheet.tsx",
+    );
+    expect(allowedInModalWrapper).toEqual([]);
+
+    const allowedInSearchWrapper = await lintSnippet(
+      "inkade-arch/no-raw-mobile-primitives",
+      `import { TextInput } from "react-native";
+export function MobileSearchInput(props: any) { return <TextInput {...props} />; }\n`,
+      "apps/mobile/src/components/native/MobileSearchInput.tsx",
+    );
+    expect(allowedInSearchWrapper).toEqual([]);
 
     const exemptTest = await lintSnippet(
       "inkade-arch/no-raw-mobile-primitives",
-      `import { TextInput, Switch, Alert } from "react-native";
-export const refs = [TextInput, Switch, Alert];\n`,
+      `import { TextInput, Switch, Alert, Modal } from "react-native";
+export const refs = [TextInput, Switch, Alert, Modal];\n`,
       "apps/mobile/src/features/daily/Form.test.tsx",
     );
     expect(exemptTest).toEqual([]);
@@ -992,7 +1039,7 @@ export function Good({ theme }: any) {
     expect(exemptTest).toEqual([]);
   });
 
-  it("enforces no-mobile-hardcoded-hex in features/app while exempting src/theme, tests, and non-color tags", async () => {
+  it("enforces no-mobile-hardcoded-hex across components/features/lib/app while exempting src/theme, tests, and non-color tags", async () => {
     const featureViolations = await lintSnippet(
       "inkade-arch/no-mobile-hardcoded-hex",
       `const PILL_BG = "#181A20";
@@ -1003,6 +1050,22 @@ export function BadPill() {
     );
     expect(featureViolations).toHaveLength(3);
     expect(featureViolations[0]).toContain("useMobileTheme");
+
+    const componentViolations = await lintSnippet(
+      "inkade-arch/no-mobile-hardcoded-hex",
+      `export function BadBadge() {
+  return <View style={{ backgroundColor: "#141518", shadowColor: "#000000" }} />;
+}\n`,
+      "apps/mobile/src/components/native/BadBadge.tsx",
+    );
+    expect(componentViolations).toHaveLength(2);
+
+    const libViolation = await lintSnippet(
+      "inkade-arch/no-mobile-hardcoded-hex",
+      `export const DEFAULT_TINT = "#2563EB";\n`,
+      "apps/mobile/src/lib/colors.ts",
+    );
+    expect(libViolation).toHaveLength(1);
 
     const appTemplateViolation = await lintSnippet(
       "inkade-arch/no-mobile-hardcoded-hex",
@@ -1032,6 +1095,48 @@ export function BadPill() {
       "inkade-arch/no-mobile-hardcoded-hex",
       `export const expected = "#181A20";\n`,
       "apps/mobile/app/__tests__/ThemeCheck.test.tsx",
+    );
+    expect(exemptTest).toEqual([]);
+  });
+
+  it("enforces no-mobile-hardcoded-rgba across components/features/shell/lib/app while exempting src/theme, tests, and dynamic template interpolation", async () => {
+    const componentViolations = await lintSnippet(
+      "inkade-arch/no-mobile-hardcoded-rgba",
+      `export function BadToast() {
+  return <View style={{ backgroundColor: "rgba(24, 24, 27, 0.96)", borderColor: \`rgb(0, 0, 0)\` }} />;
+}\n`,
+      "apps/mobile/src/components/BadToast.tsx",
+    );
+    expect(componentViolations).toHaveLength(2);
+    expect(componentViolations[0]).toContain("useMobileTheme");
+
+    const featureAndLibViolations = await lintSnippet(
+      "inkade-arch/no-mobile-hardcoded-rgba",
+      `export const WASH = "rgba(255, 255, 255, 0.08)";\n`,
+      "apps/mobile/src/features/tasks/Wash.ts",
+    );
+    expect(featureAndLibViolations).toHaveLength(1);
+
+    const dynamicInterpolationAllowed = await lintSnippet(
+      "inkade-arch/no-mobile-hardcoded-rgba",
+      `export function withAlpha(r: number, g: number, b: number, a: number) {
+  return \`rgba(\${r}, \${g}, \${b}, \${a})\`;
+}\n`,
+      "apps/mobile/src/features/tasks/agenda/agenda-palette.ts",
+    );
+    expect(dynamicInterpolationAllowed).toEqual([]);
+
+    const exemptThemeDir = await lintSnippet(
+      "inkade-arch/no-mobile-hardcoded-rgba",
+      `export const SCRIM = "rgba(15, 23, 42, 0.45)";\n`,
+      "apps/mobile/src/theme/token-palettes.ts",
+    );
+    expect(exemptThemeDir).toEqual([]);
+
+    const exemptTest = await lintSnippet(
+      "inkade-arch/no-mobile-hardcoded-rgba",
+      `export const expected = "rgba(244, 246, 250, 0.22)";\n`,
+      "apps/mobile/src/components/native/native-primitives-polish.test.ts",
     );
     expect(exemptTest).toEqual([]);
   });

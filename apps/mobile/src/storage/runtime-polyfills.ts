@@ -1,3 +1,4 @@
+import type * as ExpoCryptoTypes from "expo-crypto";
 import { getSecureRandomBytes } from "../../modules/inkade-offline-shell/index.ts";
 import {
   decodeUtf8Pure,
@@ -14,6 +15,8 @@ const MAX_CRYPTO_RANDOM_BYTES = 65_536;
 export interface RuntimePolyfillsOptions {
   readonly target?: Record<string, unknown> | undefined;
   readonly getRandomBytes?: ((size: number) => Uint8Array | null) | undefined;
+  readonly useExpoCrypto?: boolean | undefined;
+  readonly allowTestFallback?: boolean | undefined;
 }
 
 export interface RuntimePolyfillsInstallResult {
@@ -43,28 +46,33 @@ function isIntegerTypedArray(value: unknown): value is ArrayBufferView {
   return ctorName !== "Float16Array";
 }
 
-let fallbackCounter = 0;
-let fallbackStateA = 0x9e3779b9;
-let fallbackStateB = 0x243f6a88;
+function isTestRuntime(): boolean {
+  if (typeof process === "undefined") return false;
+  return Boolean(process.versions?.bun || process.env.NODE_ENV === "test");
+}
 
-function fillFallbackPseudoRandomBytes(target: Uint8Array): void {
-  // Only reached in bare JS test harnesses lacking both WebCrypto and the native Expo module.
-  const seedTime = Date.now() | 0;
-  let a = (fallbackStateA ^ seedTime ^ (++fallbackCounter * 0x85ebca6b)) >>> 0;
-  let b = (fallbackStateB ^ ((Date.now() * 2654435761) >>> 0)) >>> 0;
-  if (a === 0 && b === 0) {
-    a = 0x6d2b79f5;
-    b = 0x1b873593;
+function fillViaExpoCrypto(view: Uint8Array): boolean {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const expoCrypto = require("expo-crypto") as Partial<typeof ExpoCryptoTypes>;
+    if (typeof expoCrypto?.getRandomValues === "function") {
+      expoCrypto.getRandomValues(view);
+      return true;
+    }
+  } catch {
+    // intentional-fallback: expo-crypto is unavailable outside Expo runtime.
   }
-  for (let i = 0; i < target.length; i += 1) {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    b = (b ^ (t >>> 14)) >>> 0;
-    target[i] = ((t ^ (t >>> 14) ^ b) >>> ((i & 3) * 8)) & 0xff;
+  return false;
+}
+
+function fillViaTestCsprng(view: Uint8Array): boolean {
+  if (!isTestRuntime()) return false;
+  const hostCrypto = globalThis.crypto;
+  if (typeof hostCrypto?.getRandomValues === "function") {
+    hostCrypto.getRandomValues(view);
+    return true;
   }
-  fallbackStateA = a;
-  fallbackStateB = b;
+  return false;
 }
 
 function setGlobalPropertySafe(target: Record<string, unknown>, key: string, value: unknown): void {
@@ -82,13 +90,17 @@ function setGlobalPropertySafe(target: Record<string, unknown>, key: string, val
 
 /**
  * Idempotently installs Hermes runtime polyfills for `crypto.getRandomValues` (backed by native OS
- * CSPRNG via `InkadeOfflineShellModule`), `TextEncoder` (with `encodeInto`), and `TextDecoder`.
+ * CSPRNG via `InkadeOfflineShellModule` or `expo-crypto`, failing closed outside tests if missing),
+ * `TextEncoder` (with `encodeInto`), and `TextDecoder`.
  */
 export function installMobileRuntimePolyfills(
   options?: RuntimePolyfillsOptions,
 ): RuntimePolyfillsInstallResult {
   const target: Record<string, unknown> = options?.target ?? globalThis;
-  const readNativeRandomBytes = options?.getRandomBytes ?? ((size: number) => getSecureRandomBytes(size));
+  const readNativeRandomBytes =
+    options?.getRandomBytes ?? ((size: number) => getSecureRandomBytes(size));
+  const useExpoCrypto = options?.useExpoCrypto ?? true;
+  const allowTestFallback = options?.allowTestFallback ?? true;
 
   let cryptoInstalled = false;
   const existingCrypto = target.crypto as Record<string, unknown> | undefined;
@@ -114,10 +126,18 @@ export function installMobileRuntimePolyfills(
       const nativeBytes = readNativeRandomBytes(array.byteLength);
       if (nativeBytes && nativeBytes.byteLength === array.byteLength) {
         view.set(nativeBytes);
-      } else {
-        fillFallbackPseudoRandomBytes(view);
+        return array;
       }
-      return array;
+      if (useExpoCrypto && fillViaExpoCrypto(view)) {
+        return array;
+      }
+      if (allowTestFallback && fillViaTestCsprng(view)) {
+        return array;
+      }
+      throw createNamedError(
+        "NotSupportedError",
+        "Cryptographically secure CSPRNG unavailable (InkadeOfflineShellModule and expo-crypto missing)",
+      );
     };
 
     if (existingCrypto && typeof existingCrypto === "object") {

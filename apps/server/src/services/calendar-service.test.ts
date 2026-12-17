@@ -149,5 +149,12 @@ describe("CalendarService timezone & UTC instant window boundaries", () => {
       "shanghai-early-morning@example.com",
       "allday-june15@example.com",
     ]);
+
+    // Offset-only exclusive midnight boundary without explicit timezone query must also subtract 1ns
+    const offsetTasks = await instance.services.calendar.listScheduledTasks(owner, {
+      start: "2026-06-15T00:00:00+08:00",
+      end: "2026-06-16T00:00:00+08:00",
+    });
+    expect(offsetTasks.map((t) => t.title)).toEqual(["June 15 Target Task"]);
   });
 });

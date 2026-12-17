@@ -395,6 +395,80 @@ describe("3A.1 Daily cross-day guard, state reset, midnight refresh & write acce
     }
   });
 
+  test("useTodayLocalIso re-arms midnight timer when an early timer wakeup fires before date rolls over", async () => {
+    const realNow = Date;
+    const realSetTimeout = globalThis.setTimeout;
+    const realClearTimeout = globalThis.clearTimeout;
+    let fakeHour = 23;
+    let fakeMin = 59;
+    let fakeSec = 50;
+    let fakeDay = 8;
+    const scheduledCallbacks: Array<() => void> = [];
+
+    const FakeDate = class extends Date {
+      constructor(...args: unknown[]) {
+        if (args.length === 0) {
+          super(2026, 11, fakeDay, fakeHour, fakeMin, fakeSec);
+        } else {
+          super(...(args as [number, number, number]));
+        }
+      }
+      static override now(): number {
+        return new realNow(2026, 11, fakeDay, fakeHour, fakeMin, fakeSec).getTime();
+      }
+    };
+    globalThis.Date = FakeDate as DateConstructor;
+    globalThis.setTimeout = ((cb: TimerHandler, delay?: number, ...args: unknown[]) => {
+      if (typeof cb === "function" && typeof delay === "number" && delay >= 500) {
+        scheduledCallbacks.push(() => {
+          Reflect.apply(cb, undefined, args);
+        });
+        return scheduledCallbacks.length as unknown as ReturnType<typeof setTimeout>;
+      }
+      return realSetTimeout(cb, delay, ...args);
+    }) as typeof setTimeout;
+    globalThis.clearTimeout = ((id?: ReturnType<typeof setTimeout>) => {
+      if (typeof id === "number" && id <= scheduledCallbacks.length) return;
+      realClearTimeout(id);
+    }) as typeof clearTimeout;
+
+    let latestToday = "";
+    function TimerProbe(): React.ReactElement | null {
+      latestToday = useTodayLocalIso();
+      return null;
+    }
+
+    try {
+      const screen = await renderMobileScreen(<TimerProbe />);
+      activeScreen = screen;
+      expect(latestToday).toBe("2026-12-08");
+      expect(scheduledCallbacks.length).toBeGreaterThanOrEqual(1);
+
+      // Simulate early wake still on 2026-12-08 23:59:59 -> must schedule a follow-up timer
+      const beforeCount = scheduledCallbacks.length;
+      fakeSec = 59;
+      act(() => {
+        scheduledCallbacks[scheduledCallbacks.length - 1]?.();
+      });
+      expect(latestToday).toBe("2026-12-08");
+      expect(scheduledCallbacks.length).toBeGreaterThan(beforeCount);
+
+      // Advance past midnight and fire the re-armed timer -> must flip to 2026-12-09
+      fakeDay = 9;
+      fakeHour = 0;
+      fakeMin = 0;
+      fakeSec = 1;
+      act(() => {
+        scheduledCallbacks[scheduledCallbacks.length - 1]?.();
+      });
+      expect(latestToday).toBe("2026-12-09");
+    } finally {
+      globalThis.Date = realNow;
+      globalThis.setTimeout = realSetTimeout;
+      globalThis.clearTimeout = realClearTimeout;
+    }
+  });
+
   test("read-only scope blocks Daily QuickAppend, outline todo toggle, focus task toggle, and rollover", async () => {
     const baseSeed = createMobileSeedState();
     const todayIso = todayLocalDateString();

@@ -106,7 +106,7 @@ export function resolveToastAccentColor(
     success: theme.colors.success,
     warning: theme.colors.warning,
     error: theme.colors.destructive,
-    default: theme.colors.primary,
+    default: theme.colors.actionTint,
   };
 }
 

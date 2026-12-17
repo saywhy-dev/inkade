@@ -265,7 +265,6 @@ export function NativeTasksListOverlays({
     [activeSpaces, writeAccess],
   );
   const canCreate =
-    writeAccess.canWrite &&
     writableSpaces.length > 0 &&
     (!selectedProject || writeAccess.canWriteInSpace(selectedProject.spaceId));
 
@@ -287,7 +286,7 @@ export function NativeTasksListOverlays({
     }
   }, [taskDetail.status]);
   const canWriteSelectedTask = selectedTask
-    ? writeAccess.canWrite && writeAccess.canWriteInSpace(selectedTask.spaceId)
+    ? writeAccess.canWriteInSpace(selectedTask.spaceId)
     : false;
   const writableProjects = useMemo(
     () => activeProjects.filter((proj) => writeAccess.canWriteInSpace(proj.spaceId)),
@@ -387,11 +386,11 @@ export function NativeTasksListBody({
     ? (lookups.tasksQuery.tasks.find((task) => task.id === quickTaskId) ?? null)
     : null;
   const canWriteQuickTask = quickTask
-    ? effectiveWriteAccess.canWrite && effectiveWriteAccess.canWriteInSpace(quickTask.spaceId)
+    ? effectiveWriteAccess.canWriteInSpace(quickTask.spaceId)
     : false;
   const handleOpenQuickActions = useCallback(
     (task: TaskRecord) => {
-      if (!effectiveWriteAccess.canWrite || !effectiveWriteAccess.canWriteInSpace(task.spaceId)) {
+      if (!effectiveWriteAccess.canWriteInSpace(task.spaceId)) {
         return;
       }
       setQuickTaskId(task.id);
@@ -401,9 +400,7 @@ export function NativeTasksListBody({
   const renderRow = useCallback(
     ({ item: row }: { readonly item: MobileTaskListRow }) => {
       const task = row.kind === "task" ? row.item : null;
-      const canWriteRow = task
-        ? effectiveWriteAccess.canWrite && effectiveWriteAccess.canWriteInSpace(task.spaceId)
-        : false;
+      const canWriteRow = task ? effectiveWriteAccess.canWriteInSpace(task.spaceId) : false;
       return (
         <TaskListRowItem
           row={row}

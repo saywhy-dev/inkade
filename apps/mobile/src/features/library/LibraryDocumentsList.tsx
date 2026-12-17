@@ -4,7 +4,11 @@ import { LegendList } from "@legendapp/list/react-native";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import React, { useCallback, useMemo } from "react";
 import { StyleSheet, View } from "react-native";
-import { MobileBanner, MobileEmptyState } from "../../components/native/index.ts";
+import {
+  MobileBanner,
+  MobileEmptyState,
+  useTabDockBottomPadding,
+} from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { buildThemeListExtraData } from "../../theme/tokens.ts";
 import { LibraryDocumentRow } from "./LibraryDocumentRow.tsx";
@@ -71,6 +75,7 @@ export function LibraryDocumentsList({
   );
 
   const themeExtraData = buildThemeListExtraData(theme);
+  const resolvedBottomPadding = useTabDockBottomPadding();
   const listExtraData = useMemo(
     () => ({
       themeKey: themeExtraData,
@@ -176,7 +181,7 @@ export function LibraryDocumentsList({
       }}
       ListHeaderComponent={headerElement}
       renderItem={renderDocRow}
-      contentContainerStyle={styles.listContent}
+      contentContainerStyle={{ paddingBottom: resolvedBottomPadding }}
       ListEmptyComponent={
         <MobileEmptyState
           title={t("mobile.common.empty")}
@@ -191,8 +196,5 @@ const styles = StyleSheet.create({
   savedViewBannerWrap: {
     paddingTop: 8,
     paddingBottom: 4,
-  },
-  listContent: {
-    paddingBottom: 112,
   },
 });

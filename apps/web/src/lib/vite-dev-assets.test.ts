@@ -1,7 +1,25 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createServer as createNetServer } from "node:net";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer, type ViteDevServer } from "vite";
+
+function allocateLoopbackPort(): Promise<number> {
+  return new Promise((resolvePort, rejectPort) => {
+    const probe = createNetServer();
+    probe.unref();
+    probe.once("error", rejectPort);
+    probe.listen(0, "127.0.0.1", () => {
+      const addr = probe.address();
+      if (!addr || typeof addr === "string") {
+        probe.close(() => rejectPort(new Error("Failed to allocate ephemeral loopback port")));
+        return;
+      }
+      const { port } = addr;
+      probe.close((err) => (err ? rejectPort(err) : resolvePort(port)));
+    });
+  });
+}
 
 describe("Vite dev middleware missing asset 404 boundaries", () => {
   let server: ViteDevServer;
@@ -9,6 +27,7 @@ describe("Vite dev middleware missing asset 404 boundaries", () => {
 
   beforeAll(async () => {
     const webRoot = resolve(import.meta.dir, "../..");
+    const port = await allocateLoopbackPort();
     server = await createServer({
       root: webRoot,
       configFile: resolve(webRoot, "vite.config.ts"),
@@ -18,8 +37,9 @@ describe("Vite dev middleware missing asset 404 boundaries", () => {
         include: [],
       },
       server: {
-        port: 0,
-        strictPort: false,
+        host: "127.0.0.1",
+        port,
+        strictPort: true,
         watch: null,
       },
     });

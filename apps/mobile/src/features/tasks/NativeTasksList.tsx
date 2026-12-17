@@ -2,7 +2,7 @@ import type { AdeThreadBinding, EntityCommentId, ProjectId, SpaceId, TaskId } fr
 import { router } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useTabDockBottomPadding } from "../../components/native/index.ts";
 import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { buildMobileThreadsRoutePath } from "../../shell/deep-link-mapper.ts";
 import { useAppStore } from "../../store/app-store.ts";
@@ -39,14 +39,13 @@ export function NativeTasksList({
   onDetailClosed,
 }: NativeTasksListProps): React.ReactElement {
   const { theme } = useMobileTheme();
-  const insets = useSafeAreaInsets();
+  const resolvedBottomPadding = useTabDockBottomPadding(bottomPadding);
   const connection = useAppStore((s) => s.connection);
   const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
   const isOnline = useAppStore((s) => s.isOnline);
   const isConnected = connection.status === "connected";
   const workspaceId =
     activeWorkspaceId ?? (connection.status === "connected" ? connection.whoami.workspaceId : null);
-  const resolvedBottomPadding = bottomPadding ?? Math.max(112, Math.max(insets.bottom, 10) + 96);
 
   const [selectedProjectId, setSelectedProjectId] = useState<ProjectId | null>(projectId);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(initialTaskId);
@@ -113,7 +112,6 @@ export function NativeTasksList({
     ? (lookups.projectsById.get(selectedProjectId) ?? null)
     : null;
   const canCreate =
-    writeAccess.canWrite &&
     lookups.activeSpaces.some((s) => writeAccess.canWriteInSpace(s.id)) &&
     (!selectedProject || writeAccess.canWriteInSpace(selectedProject.spaceId));
 

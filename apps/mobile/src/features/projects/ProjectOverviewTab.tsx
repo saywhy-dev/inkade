@@ -133,9 +133,7 @@ export function ProjectOverviewTab({
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       router.push(buildMobileDocumentRoutePath(created.id));
     } catch (err) {
-      const formatted = formatErrorMessage(err, t);
-      const msg =
-        formatted === t("common.unknownError") ? t("projects.mainDocumentCreateFailed") : formatted;
+      const msg = formatErrorMessage(err, t, "projects.mainDocumentCreateFailed");
       void triggerOutcomeHaptic(hapticsEnabled, "error");
       showToast({ message: msg, tone: "error" });
     } finally {
@@ -158,9 +156,7 @@ export function ProjectOverviewTab({
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       showToast({ message: t("projects.milestoneCreatedToast"), tone: "success", haptic: "none" });
     } catch (err) {
-      const formatted = formatErrorMessage(err, t);
-      const msg =
-        formatted === t("common.unknownError") ? t("projects.milestoneActionFailed") : formatted;
+      const msg = formatErrorMessage(err, t, "projects.milestoneActionFailed");
       void triggerOutcomeHaptic(hapticsEnabled, "error");
       showToast({ message: msg, tone: "error" });
     }
@@ -179,9 +175,7 @@ export function ProjectOverviewTab({
       });
       void triggerSelectionHaptic(hapticsEnabled);
     } catch (err) {
-      const formatted = formatErrorMessage(err, t);
-      const msg =
-        formatted === t("common.unknownError") ? t("projects.milestoneActionFailed") : formatted;
+      const msg = formatErrorMessage(err, t, "projects.milestoneActionFailed");
       showToast({ message: msg, tone: "error" });
     }
   };
@@ -208,9 +202,7 @@ export function ProjectOverviewTab({
       setMilestoneDeleteError(null);
       setPendingDeleteMilestone(null);
     } catch (err) {
-      const formatted = formatErrorMessage(err, t);
-      const msg =
-        formatted === t("common.unknownError") ? t("mobile.projects.milestoneDeleteFailed") : formatted;
+      const msg = formatErrorMessage(err, t, "mobile.projects.milestoneDeleteFailed");
       void triggerOutcomeHaptic(hapticsEnabled, "error");
       setMilestoneDeleteError(msg);
       showToast({ message: msg, tone: "error" });
@@ -234,9 +226,7 @@ export function ProjectOverviewTab({
       await linksQuery.refetch();
       showToast({ message: t("projects.relatedDocLinkedToast"), tone: "success" });
     } catch (err) {
-      const formatted = formatErrorMessage(err, t);
-      const msg =
-        formatted === t("common.unknownError") ? t("projects.relatedDocActionFailed") : formatted;
+      const msg = formatErrorMessage(err, t, "projects.relatedDocActionFailed");
       showToast({ message: msg, tone: "error" });
     }
   };
@@ -247,9 +237,7 @@ export function ProjectOverviewTab({
       await linkMutations.remove.mutateAsync({ linkId });
       await linksQuery.refetch();
     } catch (err) {
-      const formatted = formatErrorMessage(err, t);
-      const msg =
-        formatted === t("common.unknownError") ? t("projects.relatedDocActionFailed") : formatted;
+      const msg = formatErrorMessage(err, t, "projects.relatedDocActionFailed");
       showToast({ message: msg, tone: "error" });
     }
   };

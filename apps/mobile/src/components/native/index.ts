@@ -1,5 +1,9 @@
 export { useSerialSheetTransition } from "./useSerialSheetTransition.ts";
 export {
+  resolveTabDockBottomPadding,
+  useTabDockBottomPadding,
+} from "./useTabDockBottomPadding.ts";
+export {
   MOBILE_NATIVE_I18N_KEYS,
 } from "./i18n-keys.ts";
 export {

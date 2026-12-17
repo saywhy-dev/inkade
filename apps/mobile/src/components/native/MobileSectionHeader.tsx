@@ -83,6 +83,8 @@ export function MobileSectionHeader({
   const titleColor = tone === "eyebrow" ? theme.colors.mutedForeground : theme.colors.foreground;
   const minTouch = resolveMobileTouchTarget(theme);
   const actionHitSlop = resolveCompactHitSlop(SECTION_ACTION_HEIGHT, minTouch, 8);
+  const toggleVisualHeight = tone === "eyebrow" ? 17 : 20;
+  const toggleHitSlop = resolveCompactHitSlop(toggleVisualHeight, minTouch, 6);
 
   const leftContent = (
     <View style={styles.leftGroup}>
@@ -107,7 +109,7 @@ export function MobileSectionHeader({
           accessibilityRole="button"
           accessibilityLabel={toggleAccessibilityLabel ?? title}
           accessibilityState={{ expanded: !collapsed }}
-          hitSlop={6}
+          hitSlop={toggleHitSlop}
           onPress={() => {
             void triggerSelectionHaptic(hapticsEnabled);
             onToggleCollapse();

@@ -54,7 +54,7 @@ export function MobileEmptyState({
             styles.iconWrap,
             {
               backgroundColor: theme.colors.subtleSurface,
-              borderRadius: 22,
+              borderRadius: theme.radii.pill,
             },
           ]}
         >

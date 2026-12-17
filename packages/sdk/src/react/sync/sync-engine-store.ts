@@ -216,6 +216,7 @@ export function didSyncProgressChange(
     prev.pendingCount !== next.pendingCount ||
     prev.inFlightCount !== next.inFlightCount ||
     prev.conflictCount !== next.conflictCount ||
+    prev.blockedCount !== next.blockedCount ||
     prev.mergeReviewCount !== next.mergeReviewCount ||
     prev.deadLetterCount !== next.deadLetterCount
   ) {

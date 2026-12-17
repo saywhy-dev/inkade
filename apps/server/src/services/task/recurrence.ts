@@ -6,7 +6,7 @@ import {
   type WorkspaceId,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
-import { sanitizeTimeZone } from "../calendar-service-ics.ts";
+import { sanitizeTimeZone } from "../calendar-timezone.ts";
 import { pickApplicableWorkflowState } from "./types.ts";
 
 export interface ReconcileTaskRecurrenceResult {

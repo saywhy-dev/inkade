@@ -1,5 +1,9 @@
 import { isVisibleReadingProgress } from "../../storage/reading-progress.ts";
-import type { MobileTheme } from "../../theme/tokens.ts";
+import {
+  MOBILE_CHIP_DOT_RING_COLORS,
+  MOBILE_SWIPE_ACTION_BG_COLORS,
+  type MobileTheme,
+} from "../../theme/tokens.ts";
 
 export type MobileChipTone = "default" | "accent" | "warning" | "destructive";
 export type MobileRowSurface = "canvas" | "card" | "popover" | "ground" | "trough" | "elevated";
@@ -120,7 +124,7 @@ export function resolveRowBackground(
   surface: MobileRowSurface = "canvas",
 ): string {
   if (pressed) {
-    return theme.isDark ? "rgba(255, 255, 255, 0.045)" : "rgba(15, 23, 42, 0.035)";
+    return theme.colors.rowPressWash;
   }
   if (selected) return theme.colors.actionTintSubtle;
   return resolveRowSurfaceColor(theme, surface);
@@ -172,7 +176,9 @@ export function resolveChipDotStyle(
       const chipIsLight = relativeLuminance(bgRgb) > 0.5;
       return {
         backgroundColor: dotColor,
-        borderColor: chipIsLight ? "rgba(15, 23, 42, 0.18)" : "rgba(255, 255, 255, 0.28)",
+        borderColor: chipIsLight
+          ? MOBILE_CHIP_DOT_RING_COLORS.lightIdle
+          : MOBILE_CHIP_DOT_RING_COLORS.darkIdle,
         borderWidth: 1,
       };
     }
@@ -190,7 +196,9 @@ export function resolveChipDotStyle(
     const textRgb = parseHexRgb(colors.textColor);
     chipIsLight = textRgb !== null ? relativeLuminance(textRgb) < 0.25 : true;
   }
-  const ringColor = chipIsLight ? "rgba(15, 23, 42, 0.20)" : "rgba(255, 255, 255, 0.36)";
+  const ringColor = chipIsLight
+    ? MOBILE_CHIP_DOT_RING_COLORS.lightSelected
+    : MOBILE_CHIP_DOT_RING_COLORS.darkSelected;
 
   return {
     backgroundColor: blendsWithOpaqueChip ? colors.textColor : dotColor,
@@ -220,18 +228,22 @@ export function resolveSwipeCircleColors(
   switch (tone) {
     case "primary":
       return {
-        bg: theme.isDark ? "rgba(96, 165, 250, 0.16)" : "rgba(59, 114, 222, 0.16)",
+        bg: theme.isDark
+          ? MOBILE_SWIPE_ACTION_BG_COLORS.primaryDark
+          : MOBILE_SWIPE_ACTION_BG_COLORS.primaryLight,
         fg: theme.colors.actionTint,
       };
     case "success":
-      return { bg: "rgba(16, 185, 129, 0.16)", fg: theme.colors.success };
+      return { bg: MOBILE_SWIPE_ACTION_BG_COLORS.success, fg: theme.colors.success };
     case "warning":
-      return { bg: "rgba(245, 158, 11, 0.16)", fg: theme.colors.warning };
+      return { bg: MOBILE_SWIPE_ACTION_BG_COLORS.warning, fg: theme.colors.warning };
     case "destructive":
-      return { bg: "rgba(239, 68, 68, 0.16)", fg: theme.colors.destructive };
+      return { bg: MOBILE_SWIPE_ACTION_BG_COLORS.destructive, fg: theme.colors.destructive };
     default:
       return {
-        bg: theme.isDark ? "rgba(255, 255, 255, 0.09)" : "rgba(15, 23, 42, 0.07)",
+        bg: theme.isDark
+          ? MOBILE_SWIPE_ACTION_BG_COLORS.defaultDark
+          : MOBILE_SWIPE_ACTION_BG_COLORS.defaultLight,
         fg: theme.colors.statusIconForeground,
       };
   }

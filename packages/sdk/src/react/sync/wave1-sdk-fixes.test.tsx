@@ -7,6 +7,8 @@ import {
   asTaskId,
   asWorkflowStateId,
   asWorkspaceId,
+  ENTITY_TYPE_MANIFEST_HASH,
+  SYNC_SCHEMA_VERSION,
   type ProjectMilestoneRecord,
   type Space,
 } from "@inkade/core";
@@ -28,6 +30,7 @@ import { InkadeSdkProvider } from "../provider.tsx";
 import { useInkadeDailyOutline } from "../queries/outline-tasks.ts";
 import { useInkadeProjectMilestones } from "../queries/projects.ts";
 import { useInkadeUnifiedSearch } from "../queries/unified-search.ts";
+import { hydrateQueryClientFromReplica } from "../replica/replica-hydrate.ts";
 import { hydrateDocumentListsFromReplica } from "../replica/replica-hydrate-lists.ts";
 import { buildReplicaEntityRecord, readReplicaDailyOutline } from "../replica/replica-readers.ts";
 import { SyncEngineProvider } from "../sync-provider.tsx";
@@ -572,5 +575,228 @@ describe("Wave 1 SDK correctness regressions", () => {
     );
     expect(canceled.completedAt).toBeNull();
     expect(canceled.canceledAt).toBe("2026-12-13T00:00:00.000Z");
+  });
+
+  test("offline daily.append placeholder doc cache is evicted/aliased across settle, pull, reject, and discard", async () => {
+    const spcDaily = asSpaceId("spc_daily");
+    const wsId = asWorkspaceId("ws_default");
+    const dailySpace: Space = {
+      id: spcDaily,
+      workspaceId: wsId,
+      parentId: null,
+      slug: "daily",
+      name: "Daily",
+      defaultKind: "outline",
+      sortOrder: 0,
+      archivedAt: null,
+      createdAt: FIXED_TEST_ISO,
+      updatedAt: FIXED_TEST_ISO,
+    };
+
+    const runScenario = async (mode: "settle" | "pull" | "reject" | "discard"): Promise<void> => {
+      const date = "2026-12-20";
+      const canonicalId = asDocumentId(`doc_${mode}_canonical`);
+      const replica = new MemoryReplicaStore(`sdk_daily_${mode}`);
+      await replica.putMeta({
+        key: "primary",
+        protocolVersion: SYNC_SCHEMA_VERSION,
+        syncEpoch: "epoch_1",
+        lastSeq: 10,
+        scopeHash: `scope_daily_${mode}`,
+        bootstrapComplete: true,
+        bootstrapPhase: "full",
+        bootstrapStartSeq: 0,
+        bootstrapCursor: null,
+        lastChecksumAt: Date.now(),
+        lastPullAt: Date.now(),
+        lastPushAt: null,
+        serverInstanceId: "srv_1",
+      });
+      await replica.applyEntriesMonotonic([
+        buildReplicaEntityRecord("space", spcDaily, dailySpace, { updatedAt: FIXED_TEST_ISO }),
+      ]);
+      const outboxStore = new MemoryOutboxStore(`sdk_daily_${mode}`);
+      let queuedMutationId = "";
+      let pullEntries: unknown[] = [];
+
+      const transport: SyncTransport = {
+        whoami: () => Promise.resolve({ workspaceId: wsId, actorKey: "owner", serverInstanceId: "srv_1" }),
+        pull: () =>
+          Promise.resolve({
+            protocolVersion: SYNC_SCHEMA_VERSION,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            workspaceSchemaVersion: 1,
+            serverInstanceId: "srv_1",
+            syncEpoch: "epoch_1",
+            serverCurrentSeq: 20,
+            scopeHash: `scope_daily_${mode}`,
+            entries: pullEntries as never,
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: 20,
+          }),
+        push: (req) => {
+          const item = req.mutations[0]!;
+          queuedMutationId = item.mutationId;
+          if (mode === "reject") {
+            return Promise.resolve({
+              protocolVersion: SYNC_SCHEMA_VERSION,
+              entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+              workspaceSchemaVersion: 1,
+              syncEpoch: "epoch_1",
+              serverCurrentSeq: 20,
+              results: [{ mutationId: item.mutationId, status: "rejected", errorCode: "FORBIDDEN", errorMessage: "No" }],
+            });
+          }
+          return Promise.resolve({
+            protocolVersion: SYNC_SCHEMA_VERSION,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            workspaceSchemaVersion: 1,
+            syncEpoch: "epoch_1",
+            serverCurrentSeq: 20,
+            results: [
+              {
+                mutationId: item.mutationId,
+                status: "applied",
+                syncSeq: 15,
+                canonicalEntityId: canonicalId,
+                entityType: "document",
+                entity: makeTestDocument({
+                  id: canonicalId,
+                  spaceId: spcDaily,
+                  kind: "outline",
+                  dailyDate: date,
+                  title: date,
+                }),
+              },
+            ],
+          });
+        },
+        checksums: (req) =>
+          Promise.resolve({ syncEpoch: req.syncEpoch, serverCurrentSeq: req.clientSyncSeq, stale: false, buckets: [] }),
+        uploadBlobChunk: () => Promise.reject(new Error("unused")),
+        getOversizeEntity: () => Promise.reject(new Error("unused")),
+        uploadAttachment: () => Promise.reject(new Error("unused")),
+      };
+
+      const engine = new SyncEngine({
+        namespace: `sdk_daily_${mode}`,
+        clientId: `cli_${mode}`,
+        replicaStore: replica,
+        outboxStore,
+        leaderElector: new SingleTabLeaderElector(),
+        transport,
+      });
+      engine.setOnline(false);
+
+      const qc = makeQueryClient();
+      const client = createInkadeClient({
+        baseUrl: "http://127.0.0.1:9998",
+        fetch: () => Promise.reject(new TypeError("offline")),
+      });
+      let appendHook!: ReturnType<typeof useLocalFirstDailyAppend>;
+      function Probe(): null {
+        appendHook = useLocalFirstDailyAppend();
+        return null;
+      }
+      await mountComponent(
+        <QueryClientProvider client={qc}>
+          <InkadeSdkProvider client={client}>
+            <SyncEngineProvider engine={engine} replicaStore={replica} outboxStore={outboxStore}>
+              <Probe />
+            </SyncEngineProvider>
+          </InkadeSdkProvider>
+        </QueryClientProvider>,
+      );
+
+      let placeholderId!: NonNullable<ReturnType<typeof asDocumentId>>;
+      await act(async () => {
+        const res = await appendHook.mutateAsync({
+          date,
+          input: { contentMarkdown: `Note ${mode}` },
+        });
+        placeholderId = res.placeholderDocumentId!;
+        queuedMutationId = res.mutationId!;
+      });
+      expect(placeholderId).toBeTruthy();
+      expect(qc.getQueryData(inkadeQueryKeys.document(placeholderId))).toBeDefined();
+      expect(qc.getQueryData(inkadeQueryKeys.outlineNodes(placeholderId))).toBeDefined();
+
+      if (mode === "settle" || mode === "reject") {
+        await act(async () => {
+          await engine.start();
+          engine.setOnline(true);
+          await engine.syncNow();
+        });
+      } else if (mode === "pull") {
+        // Hold outbox mutation back during pull to exercise pull-before-push placeholder eviction.
+        await outboxStore.runAtomicOutboxTx(async (tx) => {
+          const rec = (await tx.getAllMutations()).find((m) => m.mutationId === queuedMutationId)!;
+          await tx.putMutation({ ...rec, nextRetryAt: Date.now() + 60_000 });
+        });
+        pullEntries = [
+          {
+            op: "put",
+            entityType: "document",
+            entityId: canonicalId,
+            spaceId: spcDaily,
+            syncSeq: 18,
+            data: makeTestDocument({
+              id: canonicalId,
+              spaceId: spcDaily,
+              kind: "outline",
+              dailyDate: date,
+              title: date,
+            }),
+          },
+        ];
+        await act(async () => {
+          await engine.start();
+          engine.setOnline(true);
+          await engine.syncNow();
+        });
+      } else if (mode === "discard") {
+        await outboxStore.runAtomicOutboxTx(async (tx) => {
+          const rec = (await tx.getAllMutations()).find((m) => m.mutationId === queuedMutationId)!;
+          await tx.deleteMutation(rec.mutationId);
+          await tx.putDeadLetter({
+            mutationId: rec.mutationId,
+            clientId: rec.clientId,
+            clientSeq: rec.clientSeq,
+            partitionKey: rec.partitionKey,
+            dependsOn: rec.dependsOn,
+            op: rec.op,
+            errorCode: "FORBIDDEN",
+            errorMessage: "Denied",
+            failedAt: FIXED_TEST_ISO,
+            retryable: false,
+          });
+        });
+        await engine.discardDeadLetter(queuedMutationId);
+      }
+
+      await act(async () => {
+        await hydrateQueryClientFromReplica(qc, replica, { online: mode !== "discard" });
+        await new Promise((r) => setTimeout(r, 60));
+      });
+      await engine.stop();
+
+      expect(qc.getQueryData(inkadeQueryKeys.document(placeholderId))).toBeUndefined();
+      expect(qc.getQueryData(inkadeQueryKeys.outlineNodes(placeholderId))).toBeUndefined();
+      expect(await replica.getEntity("document", placeholderId)).toBeNull();
+
+      const dailyCached = qc.getQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(date));
+      if (mode === "settle" || mode === "pull") {
+        expect(dailyCached?.document.id).toBe(canonicalId);
+        expect(dailyCached?.nodes.map((n) => n.contentMarkdown)).toEqual([`Note ${mode}`]);
+      } else {
+        expect(dailyCached).toBeUndefined();
+      }
+    };
+
+    await runScenario("settle");
+    await runScenario("pull");
+    await runScenario("reject");
+    await runScenario("discard");
   });
 });

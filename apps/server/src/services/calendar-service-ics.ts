@@ -2,6 +2,7 @@ import { RRuleTemporal } from "rrule-temporal";
 import { Temporal } from "temporal-polyfill";
 import type { IcsDuration, IcsEvent, IcsRecurrenceRule } from "ts-ics";
 import type { CalendarEventCacheRecord, CalendarEventInstance } from "@inkade/core";
+import { sanitizeTimeZone } from "./calendar-timezone.ts";
 
 export const MAX_ICS_BYTES = 5 * 1024 * 1024;
 export const ICS_FETCH_TIMEOUT_MS = 15_000;
@@ -100,18 +101,6 @@ function toAllDayZoneInterval(
     start: startPlain.toZonedDateTime(tz).toInstant(),
     end: endPlain.toZonedDateTime(tz).toInstant(),
   };
-}
-
-export function sanitizeTimeZone(tz: string | null | undefined): string {
-  const candidate = tz?.trim();
-  if (!candidate) return "UTC";
-  try {
-    Temporal.Now.zonedDateTimeISO(candidate);
-    return candidate;
-  } catch {
-    // intentional-fallback: caller-supplied timezones are untrusted; fallback to UTC
-    return "UTC";
-  }
 }
 
 function computeEventDurationMs(

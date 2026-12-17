@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import React, { useEffect, useId } from "react";
+import React, { useEffect, useId, useState } from "react";
 import {
   Animated,
   KeyboardAvoidingView,
@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useKeyboardInset } from "../../shell/useKeyboardInset.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { ToastHost } from "../ToastHost.tsx";
@@ -21,6 +22,7 @@ import {
   BottomSheetHeader,
 } from "./MobileBottomSheetChrome.tsx";
 import {
+  resolveBottomSheetMaxHeight,
   resolveBottomSheetOuterBottomPadding,
   resolveBottomSheetScrollBottomPadding,
   resolveBottomSheetSurfaceColor,
@@ -42,12 +44,6 @@ export interface MobileBottomSheetProps {
   readonly dismissOnBackdropPress?: boolean | undefined;
   readonly testID?: string | undefined;
   readonly children: React.ReactNode;
-}
-
-function resolveDetentRatio(detent: MobileBottomSheetDetent): number {
-  if (detent === "compact") return 0.42;
-  if (detent === "tall") return 0.9;
-  return 0.62;
 }
 
 function BottomSheetBody({
@@ -95,14 +91,16 @@ export function MobileBottomSheet({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
-  const { height: windowHeight } = useWindowDimensions();
+  const { height: windowHeight, fontScale } = useWindowDimensions();
+  const keyboardInset = useKeyboardInset();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const pushActiveModal = useAppStore((s) => s.pushActiveModal);
   const removeActiveModal = useAppStore((s) => s.removeActiveModal);
   const topModalId = useAppStore((s) => s.activeModalIds[s.activeModalIds.length - 1]);
   const modalId = useId();
+  const [footerHeight, setFooterHeight] = useState(0);
 
-  const maxSheetHeight = Math.max(240, Math.round(windowHeight * resolveDetentRatio(detent)));
+  const maxSheetHeight = resolveBottomSheetMaxHeight({ windowHeight, detent, fontScale });
   const offscreenY = Math.min(maxSheetHeight, 360);
   const { mounted, translateY, coupledBackdropOpacity, panResponder } = useBottomSheetMotion({
     visible,
@@ -119,7 +117,10 @@ export function MobileBottomSheet({
   });
 
   useEffect(() => {
-    if (!mounted) return;
+    if (!mounted) {
+      setFooterHeight(0);
+      return;
+    }
     pushActiveModal(modalId);
     return () => {
       removeActiveModal(modalId);
@@ -139,7 +140,6 @@ export function MobileBottomSheet({
     insetBottom: insets.bottom,
     hasFooter: Boolean(footer),
   });
-  const grabberColor = theme.isDark ? "rgba(255, 255, 255, 0.22)" : "rgba(15, 23, 42, 0.16)";
   const closeLabel = t("mobile.common.close");
 
   return (
@@ -152,8 +152,8 @@ export function MobileBottomSheet({
     >
       <GestureHandlerRootView style={styles.gestureRoot}>
         <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          style={styles.root}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={[styles.root, keyboardInset > 0 ? { paddingBottom: keyboardInset } : undefined]}
         >
           <BottomSheetBackdrop
             coupledBackdropOpacity={coupledBackdropOpacity}
@@ -169,7 +169,8 @@ export function MobileBottomSheet({
               {
                 maxHeight: maxSheetHeight,
                 backgroundColor: sheetBg,
-                borderTopColor: theme.isDark ? "rgba(255, 255, 255, 0.14)" : theme.colors.surfaceRim,
+                shadowColor: theme.colors.shadowColor,
+                borderTopColor: theme.colors.sheetTopRim,
                 borderTopWidth: theme.isDark ? 1 : 0,
                 borderTopLeftRadius: theme.radii.sheet,
                 borderTopRightRadius: theme.radii.sheet,
@@ -179,7 +180,15 @@ export function MobileBottomSheet({
             ]}
           >
             <View {...panResponder.panHandlers} style={styles.dragZone}>
-              <View style={[styles.grabber, { backgroundColor: grabberColor }]} />
+              <View
+                style={[
+                  styles.grabber,
+                  {
+                    backgroundColor: theme.colors.sheetGrabber,
+                    borderRadius: theme.radii.pill,
+                  },
+                ]}
+              />
               {title || headerRight ? (
                 <BottomSheetHeader
                   title={title}
@@ -207,11 +216,17 @@ export function MobileBottomSheet({
                 sheetBg={sheetBg}
                 bottomSafePadding={bottomSafePadding}
                 theme={theme}
+                onFooterLayout={setFooterHeight}
               />
             ) : null}
           </Animated.View>
+          <ToastHost
+            insideModal
+            active={topModalId === modalId}
+            hasFooter={Boolean(footer)}
+            footerHeight={footerHeight}
+          />
         </KeyboardAvoidingView>
-        <ToastHost insideModal active={topModalId === modalId} />
       </GestureHandlerRootView>
     </Modal>
   );
@@ -223,7 +238,6 @@ const styles = StyleSheet.create({
   sheet: {
     width: "100%",
     overflow: "hidden",
-    shadowColor: "#000000",
     shadowOpacity: 0.24,
     shadowRadius: 18,
     shadowOffset: { width: 0, height: -4 },
@@ -234,7 +248,6 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     width: 36,
     height: 4.5,
-    borderRadius: 2.25,
     marginTop: 10,
     marginBottom: 6,
   },

@@ -177,7 +177,7 @@ export function ProjectFormSheet({
         setErrorText(t("validation.required"));
         return;
       }
-      if (!writeAccess.canWrite || !writeAccess.canWriteInSpace(targetSpaceId)) {
+      if (!writeAccess.canWriteInSpace(targetSpaceId)) {
         const msg = writeAccess.sessionExpired
           ? t("mobile.offline.errorSessionExpired")
           : t("mobile.offline.errorPermissionDenied");
@@ -204,8 +204,7 @@ export function ProjectFormSheet({
         onClose();
         if (res.project) onCreated?.(res.project);
       } catch (err) {
-        const formatted = formatErrorMessage(err, t);
-        const msg = formatted === t("common.unknownError") ? t("mobile.projects.createFailed") : formatted;
+        const msg = formatErrorMessage(err, t, "mobile.projects.createFailed");
         void triggerOutcomeHaptic(hapticsEnabled, "error");
         showToast({ message: msg, tone: "error" });
       }
@@ -243,8 +242,7 @@ export function ProjectFormSheet({
       onClose();
       if (res.project) onUpdated?.(res.project);
     } catch (err) {
-      const formatted = formatErrorMessage(err, t);
-      const msg = formatted === t("common.unknownError") ? t("mobile.projects.updateFailed") : formatted;
+      const msg = formatErrorMessage(err, t, "mobile.projects.updateFailed");
       void triggerOutcomeHaptic(hapticsEnabled, "error");
       showToast({ message: msg, tone: "error" });
     }
@@ -274,8 +272,7 @@ export function ProjectFormSheet({
       onClose();
       onDeleted?.();
     } catch (err) {
-      const formatted = formatErrorMessage(err, t);
-      const msg = formatted === t("common.unknownError") ? t("projects.deleteFailed") : formatted;
+      const msg = formatErrorMessage(err, t, "projects.deleteFailed");
       void triggerOutcomeHaptic(hapticsEnabled, "error");
       setDeleteError(msg);
       showToast({ message: msg, tone: "error" });

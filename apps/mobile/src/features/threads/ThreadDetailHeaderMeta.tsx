@@ -161,10 +161,10 @@ export function ThreadApprovalCallout({
       style={[
         styles.approvalPrompt,
         {
-          backgroundColor: theme.isDark ? "rgba(251, 191, 36, 0.09)" : "rgba(217, 119, 6, 0.07)",
+          backgroundColor: theme.colors.warningWash,
           borderRadius: theme.radii.pill === 0 ? 0 : 14,
           borderWidth: StyleSheet.hairlineWidth,
-          borderColor: theme.isDark ? "rgba(251, 191, 36, 0.20)" : "rgba(217, 119, 6, 0.18)",
+          borderColor: theme.colors.warningBorder,
         },
       ]}
     >

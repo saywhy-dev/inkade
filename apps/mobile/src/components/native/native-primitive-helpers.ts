@@ -166,6 +166,26 @@ export function resolveBottomSheetSurfaceColor(theme: MobileTheme): string {
   return theme.isDark ? theme.colors.subtleSurface : theme.colors.canvas;
 }
 
+export function resolveBottomSheetMaxHeight(input: {
+  readonly windowHeight: number;
+  readonly detent: "compact" | "half" | "tall";
+  readonly fontScale?: number | undefined;
+}): number {
+  const safeScale =
+    typeof input.fontScale === "number" && Number.isFinite(input.fontScale)
+      ? Math.min(2.2, Math.max(1, input.fontScale))
+      : 1;
+  let ratio: number;
+  if (input.detent === "tall") {
+    ratio = 0.9;
+  } else if (input.detent === "compact") {
+    ratio = Math.min(0.82, 0.42 + (safeScale - 1) * 0.32);
+  } else {
+    ratio = Math.min(0.9, 0.62 + (safeScale - 1) * 0.24);
+  }
+  return Math.max(240, Math.round(input.windowHeight * ratio));
+}
+
 export function resolveBottomSheetOuterBottomPadding(input: {
   readonly insetBottom: number;
   readonly hasFooter: boolean;
@@ -183,48 +203,69 @@ export function resolveBottomSheetScrollBottomPadding(input: {
   return input.hasFooter ? 16 : 20;
 }
 
-export function resolvePillSegmentRadii(_theme: Pick<MobileTheme, "radii">): PillSegmentRadii {
-  return { trackRadius: 11, thumbRadius: 8, trackPadding: 3 };
+export function resolvePillSegmentRadii(theme: Pick<MobileTheme, "radii">): PillSegmentRadii {
+  const trackRadius = theme.radii.control > 0 ? theme.radii.control + 1 : 0;
+  const thumbRadius = theme.radii.control > 2 ? theme.radii.control - 2 : 0;
+  return { trackRadius, thumbRadius, trackPadding: 3 };
 }
 
-export function resolveUndoToastRadii(_theme: Pick<MobileTheme, "radii">): UndoToastRadii {
-  return { containerRadius: 14, buttonRadius: 9, paddingRight: 5, paddingVertical: 5 };
+export function resolveUndoToastRadii(theme: Pick<MobileTheme, "radii">): UndoToastRadii {
+  const containerRadius = theme.radii.card;
+  const buttonRadius = containerRadius > 5 ? containerRadius - 5 : 0;
+  return { containerRadius, buttonRadius, paddingRight: 5, paddingVertical: 5 };
 }
 
 /**
  * Computes global toast bottom clearance so floating tab docks, Daily's
- * Quick-Append composer, and Document Reader's floating dock stay unobstructed.
+ * Quick-Append composer, modal footers, and Document Reader's floating dock stay unobstructed.
  */
 export function resolveToastHostBottomOffset(input: {
   readonly bottomInset: number;
   readonly pathname: string;
   readonly segments: readonly string[];
   readonly insideModal?: boolean | undefined;
+  readonly hasFooter?: boolean | undefined;
+  readonly footerHeight?: number | undefined;
+  readonly keyboardHeight?: number | undefined;
 }): number {
+  let baseOffset: number;
   if (input.insideModal) {
-    return Math.max(input.bottomInset, 12) + 16;
+    if (input.hasFooter || (input.footerHeight ?? 0) > 0) {
+      const resolvedFooterHeight =
+        input.footerHeight && input.footerHeight > 0
+          ? input.footerHeight
+          : Math.max(input.bottomInset, 16) + 76;
+      baseOffset = resolvedFooterHeight + 12;
+    } else {
+      baseOffset = Math.max(input.bottomInset, 12) + 16;
+    }
+  } else {
+    const firstSeg = input.segments[0]?.toLowerCase() ?? "";
+    const cleanPath = input.pathname.trim().toLowerCase().replace(/\/+$/, "");
+    const isTabDockRoute =
+      firstSeg === "(tabs)" ||
+      cleanPath === "/daily" ||
+      cleanPath === "/inbox" ||
+      cleanPath === "/library" ||
+      cleanPath === "/tasks" ||
+      cleanPath.startsWith("/(tabs)");
+    if (isTabDockRoute) {
+      const activeTab = resolveActiveMobileTab(input.segments, input.pathname);
+      const baseClearance = computeFloatingDockClearance(input.bottomInset);
+      baseOffset = activeTab === "daily" ? baseClearance + 60 : baseClearance + 4;
+    } else if (firstSeg === "doc" || cleanPath.startsWith("/doc/")) {
+      baseOffset = Math.max(input.bottomInset, 12) + 76;
+    } else if (firstSeg === "capture" || cleanPath === "/capture") {
+      baseOffset = Math.max(input.bottomInset, 12) + 116;
+    } else {
+      baseOffset = Math.max(input.bottomInset, 12) + 16;
+    }
   }
-  const firstSeg = input.segments[0]?.toLowerCase() ?? "";
-  const cleanPath = input.pathname.trim().toLowerCase().replace(/\/+$/, "");
-  const isTabDockRoute =
-    firstSeg === "(tabs)" ||
-    cleanPath === "/daily" ||
-    cleanPath === "/inbox" ||
-    cleanPath === "/library" ||
-    cleanPath === "/tasks" ||
-    cleanPath.startsWith("/(tabs)");
-  if (isTabDockRoute) {
-    const activeTab = resolveActiveMobileTab(input.segments, input.pathname);
-    const baseClearance = computeFloatingDockClearance(input.bottomInset);
-    return activeTab === "daily" ? baseClearance + 60 : baseClearance + 4;
+
+  if (!input.insideModal && input.keyboardHeight && input.keyboardHeight > 0) {
+    return Math.max(baseOffset, input.keyboardHeight + 12);
   }
-  if (firstSeg === "doc" || cleanPath.startsWith("/doc/")) {
-    return Math.max(input.bottomInset, 12) + 76;
-  }
-  if (firstSeg === "capture" || cleanPath === "/capture") {
-    return Math.max(input.bottomInset, 12) + 116;
-  }
-  return Math.max(input.bottomInset, 12) + 16;
+  return baseOffset;
 }
 
 export function resolveUnderlineIndicatorWidth(
@@ -261,8 +302,9 @@ export function resolveBlockquoteTextColor(
   usePaperPalette: boolean,
 ): string {
   const isSepia = usePaperPalette && theme.paperMode === "sepia";
-  if (theme.isDark) return isSepia ? "#cfc6b2" : "#c2c6ce";
-  return isSepia ? "#4a4035" : "#45484f";
+  return isSepia
+    ? theme.colors.blockquoteSepiaForeground
+    : theme.colors.blockquoteForeground;
 }
 
 export function resolveInlineMarkdownSpanPalette(

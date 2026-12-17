@@ -12,7 +12,11 @@ import { InboxIcon } from "@solar-icons/react-native/linear/inbox";
 import { router } from "expo-router";
 import React, { useCallback, useMemo } from "react";
 import { StyleSheet, View } from "react-native";
-import { MobileButton, MobileEmptyState } from "../../components/native/index.ts";
+import {
+  MobileButton,
+  MobileEmptyState,
+  useTabDockBottomPadding,
+} from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { buildThemeListExtraData } from "../../theme/tokens.ts";
 import type {
@@ -93,6 +97,7 @@ export function InboxTriageList({
 }: InboxTriageListProps): React.ReactElement {
   const { t, i18n } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const resolvedBottomPadding = useTabDockBottomPadding();
 
   const handleStartCapture = useCallback(() => {
     if (onStartCapture) onStartCapture();
@@ -192,7 +197,7 @@ export function InboxTriageList({
         }
       }}
       renderItem={renderInboxRow}
-      contentContainerStyle={styles.listContent}
+      contentContainerStyle={{ paddingBottom: resolvedBottomPadding }}
       ListEmptyComponent={
         totalItemsCount > 0 ? (
           <MobileEmptyState
@@ -224,8 +229,5 @@ export function InboxTriageList({
 }
 
 const styles = StyleSheet.create({
-  listContent: {
-    paddingBottom: 112,
-  },
   emptyWrap: { alignItems: "center", gap: 6 },
 });

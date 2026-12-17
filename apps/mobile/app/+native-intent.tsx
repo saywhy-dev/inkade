@@ -68,5 +68,5 @@ export function redirectSystemPath({
   }
 
   capturePendingDeepLink(targetPath);
-  return isUnauthenticated ? "/connect" : targetPath;
+  return isUnauthenticated ? "/connect" : "/";
 }

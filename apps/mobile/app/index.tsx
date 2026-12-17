@@ -2,6 +2,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Redirect } from "expo-router";
 import React from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { useConnectedDeepLinkRedirect } from "../src/shell/useConnectedRedirect.ts";
 import { useAppStore } from "../src/store/app-store.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 
@@ -9,12 +10,20 @@ export default function IndexGateScreen(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const status = useAppStore((s) => s.connection.status);
+  const sessionExpired = useAppStore((s) => s.sessionExpired);
+  const resolvedTarget = useConnectedDeepLinkRedirect({
+    isReady: status === "connected" && !sessionExpired,
+  });
 
-  if (status === "connected") {
-    return <Redirect href="/(tabs)/daily" />;
+  if (status === "connected" && !sessionExpired) {
+    return resolvedTarget ? (
+      <Redirect href={resolvedTarget} />
+    ) : (
+      <View style={[styles.container, { backgroundColor: theme.colors.canvas }]} />
+    );
   }
 
-  if (status === "unconfigured" || status === "error") {
+  if (status === "unconfigured" || status === "error" || (status === "connected" && sessionExpired)) {
     return <Redirect href="/connect" />;
   }
 

@@ -4,6 +4,7 @@ import { usePathname, useSegments } from "expo-router";
 import React, { useEffect, useRef } from "react";
 import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useActiveKeyboardHeight } from "../editor/useActiveKeyboardHeight.ts";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../lib/haptics.ts";
 import { resolveToastAccentColor } from "../lib/view-models.ts";
 import {
@@ -20,21 +21,6 @@ import {
   resolveUndoToastRadii,
 } from "./native/native-primitive-helpers.ts";
 
-const TOAST_SURFACE_DARK = "#23252B";
-const TOAST_SURFACE_LIGHT = "#1C1E23";
-const TOAST_TEXT_COLOR = "#F4F5F7";
-const TOAST_ACTION_TEXT_COLOR = "#93C5FD";
-
-function resolveToastOutcomeHaptic(
-  tone: MobileToastTone,
-  haptic: MobileToastHapticMode | undefined,
-): "success" | "warning" | "error" | null {
-  if (haptic === "none") return null;
-  if (haptic && haptic !== "auto") return haptic;
-  if (tone === "success" || tone === "warning" || tone === "error") return tone;
-  return null;
-}
-
 function ToastCapsuleActionButton({
   label,
   icon,
@@ -42,6 +28,9 @@ function ToastCapsuleActionButton({
   radius,
   pressScale,
   accent,
+  buttonBg,
+  buttonPressedBg,
+  textColor,
   testID,
   onPress,
 }: {
@@ -51,6 +40,9 @@ function ToastCapsuleActionButton({
   readonly radius: number;
   readonly pressScale: number;
   readonly accent?: string | undefined;
+  readonly buttonBg: string;
+  readonly buttonPressedBg: string;
+  readonly textColor: string;
   readonly testID?: string | undefined;
   readonly onPress: () => void;
 }): React.ReactElement {
@@ -67,7 +59,7 @@ function ToastCapsuleActionButton({
           minHeight: minSize,
           minWidth: minSize,
           borderRadius: radius,
-          backgroundColor: pressed ? "rgba(255, 255, 255, 0.14)" : "rgba(255, 255, 255, 0.08)",
+          backgroundColor: pressed ? buttonPressedBg : buttonBg,
           transform: [{ scale: pressed ? pressScale : 1 }],
         },
       ]}
@@ -76,12 +68,22 @@ function ToastCapsuleActionButton({
       <Text
         numberOfLines={1}
         maxFontSizeMultiplier={1.2}
-        style={[styles.actionText, { color: accent ?? TOAST_TEXT_COLOR }]}
+        style={[styles.actionText, { color: accent ?? textColor }]}
       >
         {label}
       </Text>
     </Pressable>
   );
+}
+
+function resolveToastOutcomeHaptic(
+  tone: MobileToastTone,
+  haptic: MobileToastHapticMode | undefined,
+): "success" | "warning" | "error" | null {
+  if (haptic === "none") return null;
+  if (haptic && haptic !== "auto") return haptic;
+  if (tone === "success" || tone === "warning" || tone === "error") return tone;
+  return null;
 }
 
 function ToastCard({
@@ -172,24 +174,31 @@ function ToastCard({
       <Animated.View
         testID={item.testID ?? "global-toast-card"}
         accessibilityRole="alert"
+        accessibilityLiveRegion={item.tone === "error" ? "assertive" : "polite"}
         style={[
           styles.toast,
           {
-            backgroundColor: theme.isDark ? TOAST_SURFACE_DARK : TOAST_SURFACE_LIGHT,
+            backgroundColor: theme.colors.toast.surface,
             borderRadius: toastRadii.containerRadius,
             paddingRight: toastRadii.paddingRight,
             paddingVertical: toastRadii.paddingVertical,
-            borderColor: "rgba(255, 255, 255, 0.10)",
+            borderColor: theme.colors.toast.border,
+            shadowColor: theme.colors.shadowColor,
             opacity,
             transform: [{ translateY }],
           },
         ]}
       >
-        <View style={[styles.statusDot, { backgroundColor: accentColor }]} />
+        <View
+          style={[
+            styles.statusDot,
+            { backgroundColor: accentColor, borderRadius: theme.radii.pill },
+          ]}
+        />
         <Text
           numberOfLines={2}
           maxFontSizeMultiplier={1.25}
-          style={[styles.message, { color: TOAST_TEXT_COLOR }]}
+          style={[styles.message, { color: theme.colors.toast.foreground }]}
         >
           {item.message}
         </Text>
@@ -200,7 +209,10 @@ function ToastCard({
             minSize={minTouch}
             radius={toastRadii.buttonRadius}
             pressScale={pressScale}
-            accent={TOAST_ACTION_TEXT_COLOR}
+            accent={theme.colors.toast.actionText}
+            buttonBg={theme.colors.toast.buttonBg}
+            buttonPressedBg={theme.colors.toast.buttonPressedBg}
+            textColor={theme.colors.toast.foreground}
             onPress={() => runCallback(item.onAction, "action")}
           />
         ) : null}
@@ -208,10 +220,13 @@ function ToastCard({
           <ToastCapsuleActionButton
             testID="global-toast-undo-btn"
             label={item.undoLabel ?? t(MOBILE_NATIVE_I18N_KEYS.common.undo)}
-            icon={<UndoLeftRoundIcon size={15} color={TOAST_TEXT_COLOR} />}
+            icon={<UndoLeftRoundIcon size={15} color={theme.colors.toast.foreground} />}
             minSize={minTouch}
             radius={toastRadii.buttonRadius}
             pressScale={pressScale}
+            buttonBg={theme.colors.toast.buttonBg}
+            buttonPressedBg={theme.colors.toast.buttonPressedBg}
+            textColor={theme.colors.toast.foreground}
             onPress={() => runCallback(item.onUndo, "undo")}
           />
         ) : null}
@@ -223,6 +238,8 @@ function ToastCard({
 export interface ToastHostProps {
   readonly insideModal?: boolean | undefined;
   readonly active?: boolean | undefined;
+  readonly hasFooter?: boolean | undefined;
+  readonly footerHeight?: number | undefined;
 }
 
 /**
@@ -232,6 +249,8 @@ export interface ToastHostProps {
 export function ToastHost({
   insideModal = false,
   active = true,
+  hasFooter = false,
+  footerHeight,
 }: ToastHostProps = {}): React.ReactElement | null {
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
@@ -240,6 +259,9 @@ export function ToastHost({
   const activeModalCount = useAppStore((s) => s.activeModalIds.length);
   const dismissToast = useAppStore((s) => s.dismissToast);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+  const keyboardHeight = useActiveKeyboardHeight({
+    enabled: !insideModal && activeModalCount === 0 && toasts.length > 0,
+  });
 
   if (insideModal && !active) return null;
   if (!insideModal && activeModalCount > 0) return null;
@@ -252,6 +274,9 @@ export function ToastHost({
     pathname,
     segments,
     insideModal,
+    hasFooter,
+    footerHeight,
+    keyboardHeight,
   });
 
   return (
@@ -281,7 +306,6 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingLeft: 14,
     borderWidth: StyleSheet.hairlineWidth,
-    shadowColor: "#000000",
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.22,
     shadowRadius: 16,
@@ -290,7 +314,6 @@ const styles = StyleSheet.create({
   statusDot: {
     width: 8,
     height: 8,
-    borderRadius: 4,
     flexShrink: 0,
   },
   message: {

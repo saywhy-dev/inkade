@@ -15,7 +15,11 @@ import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
 import { MOBILE_NATIVE_I18N_KEYS } from "./i18n-keys.ts";
-import { resolveMobilePressScale } from "./native-primitive-helpers.ts";
+import {
+  resolveCompactHitSlop,
+  resolveMobilePressScale,
+  resolveMobileTouchTarget,
+} from "./native-primitive-helpers.ts";
 
 export type MobileSearchInputVariant = "header" | "sheet" | "find" | "shell";
 
@@ -37,6 +41,7 @@ export interface MobileSearchInputProps {
   readonly clearTestID?: string | undefined;
   readonly accessibilityLabel?: string | undefined;
   readonly clearAccessibilityLabel?: string | undefined;
+  readonly accessibilityLiveRegion?: "none" | "polite" | "assertive" | undefined;
 }
 
 interface SearchVariantMetrics {
@@ -49,14 +54,14 @@ interface SearchVariantMetrics {
 
 const SEARCH_VARIANT_CONFIG: Readonly<Record<MobileSearchInputVariant, SearchVariantMetrics>> = {
   header: {
-    minHeight: 42,
+    minHeight: 44,
     paddingHorizontal: 12,
     iconSize: 16,
     radiusKind: "pill",
     bgKind: "subtleSurface",
   },
   sheet: {
-    minHeight: 40,
+    minHeight: 44,
     paddingHorizontal: 12,
     iconSize: 15,
     radiusKind: "control",
@@ -70,7 +75,7 @@ const SEARCH_VARIANT_CONFIG: Readonly<Record<MobileSearchInputVariant, SearchVar
     bgKind: "elevatedSurface",
   },
   shell: {
-    minHeight: 42,
+    minHeight: 44,
     paddingHorizontal: 12,
     iconSize: 16,
     radiusKind: "control",
@@ -79,7 +84,7 @@ const SEARCH_VARIANT_CONFIG: Readonly<Record<MobileSearchInputVariant, SearchVar
 };
 
 function resolveSearchContainerRadius(theme: Pick<MobileTheme, "radii">, kind: "pill" | "control"): number {
-  return kind === "pill" ? 14 : theme.radii.control;
+  return kind === "pill" ? theme.radii.card : theme.radii.control;
 }
 
 function resolveSearchBackground(
@@ -118,11 +123,18 @@ export function MobileSearchInput({
   clearTestID,
   accessibilityLabel,
   clearAccessibilityLabel,
+  accessibilityLiveRegion,
 }: MobileSearchInputProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const metrics = SEARCH_VARIANT_CONFIG[variant];
+  const minTouch = resolveMobileTouchTarget(theme);
+  const clearHitSlop = resolveCompactHitSlop(
+    32,
+    minTouch,
+    Math.max(8, Math.ceil((minTouch - 32) / 2)),
+  );
 
   const handleClear = (): void => {
     void triggerSelectionHaptic(hapticsEnabled);
@@ -167,7 +179,9 @@ export function MobileSearchInput({
         autoCapitalize="none"
         autoCorrect={false}
         autoFocus={autoFocus}
+        maxFontSizeMultiplier={theme.typography.rowTitle.maxFontSizeMultiplier}
         accessibilityLabel={accessibilityLabel ?? placeholder}
+        accessibilityLiveRegion={accessibilityLiveRegion}
         style={[
           styles.input,
           { color: theme.colors.foreground, fontSize: variant === "find" ? 14 : 15 },
@@ -178,7 +192,7 @@ export function MobileSearchInput({
           testID={clearTestID}
           accessibilityRole="button"
           accessibilityLabel={clearAccessibilityLabel ?? t(MOBILE_NATIVE_I18N_KEYS.shell.clearSearchAria)}
-          hitSlop={8}
+          hitSlop={clearHitSlop}
           onPress={handleClear}
           style={({ pressed }) => [
             styles.clearBtn,

@@ -46,12 +46,23 @@ export function resolveCommonAttrs(props: MockAnyProps): Record<string, unknown>
   const attrs: Record<string, unknown> = {};
   const serializedStyle = serializeMockStyle(props.style);
   if (serializedStyle !== undefined) attrs[SERIALIZED_STYLE_ATTR] = serializedStyle;
+  const serializedContentStyle = serializeMockStyle(props.contentContainerStyle);
+  if (serializedContentStyle !== undefined) attrs["data-content-style"] = serializedContentStyle;
   if (typeof props.testID === "string") attrs["data-testid"] = props.testID;
   if (typeof props.accessibilityLabel === "string") attrs["aria-label"] = props.accessibilityLabel;
   if (typeof props.accessibilityHint === "string") {
     attrs["aria-description"] = props.accessibilityHint;
   }
   if (typeof props.accessibilityRole === "string") attrs.role = props.accessibilityRole;
+  if (typeof props.accessibilityLiveRegion === "string") {
+    attrs["aria-live"] = props.accessibilityLiveRegion;
+  }
+  if (typeof props.maxFontSizeMultiplier === "number") {
+    attrs["data-max-font-size-multiplier"] = String(props.maxFontSizeMultiplier);
+  }
+  if (props.hitSlop !== undefined && props.hitSlop !== null) {
+    attrs["data-hit-slop"] = JSON.stringify(props.hitSlop);
+  }
   const state = props.accessibilityState as Record<string, unknown> | undefined;
   if (state) {
     if (typeof state.selected === "boolean") attrs["aria-selected"] = state.selected;
@@ -62,7 +73,16 @@ export function resolveCommonAttrs(props: MockAnyProps): Record<string, unknown>
   return attrs;
 }
 
-const SVG_PASSTHROUGH_ATTRS = ["color", "fill", "stroke", "width", "height", "viewBox"] as const;
+const SVG_PASSTHROUGH_ATTRS = [
+  "color",
+  "fill",
+  "stroke",
+  "stopColor",
+  "stopOpacity",
+  "width",
+  "height",
+  "viewBox",
+] as const;
 
 /** Forwards the handful of SVG paint/size props that assertions need on mocked `<svg>` nodes. */
 export function resolveSvgPassthroughAttrs(props: MockAnyProps): Record<string, string> {

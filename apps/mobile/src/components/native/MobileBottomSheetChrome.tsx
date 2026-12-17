@@ -1,9 +1,10 @@
 import { CloseIcon } from "@solar-icons/react-native/linear/close";
-import React from "react";
+import React, { useId } from "react";
 import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import { Defs, LinearGradient, Rect, Stop, Svg } from "react-native-svg";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
+import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
 import { resolveMobilePressScale } from "./native-primitive-helpers.ts";
 
@@ -18,8 +19,14 @@ export function BottomSheetBackdrop({
   readonly closeLabel: string;
   readonly onClose: () => void;
 }): React.ReactElement {
+  const { theme } = useMobileTheme();
   return (
-    <Animated.View style={[styles.backdrop, { opacity: coupledBackdropOpacity }]}>
+    <Animated.View
+      style={[
+        styles.backdrop,
+        { backgroundColor: theme.colors.scrimBackdrop, opacity: coupledBackdropOpacity },
+      ]}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={closeLabel}
@@ -48,8 +55,8 @@ export function BottomSheetHeader({
 }): React.ReactElement {
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const closeButtonSize = Math.max(44, theme.spacing.touchTarget);
-  const closeWellBg = theme.isDark ? "rgba(255, 255, 255, 0.09)" : "#EFEFF3";
-  const closeWellRadius = 15;
+  const closeWellBg = theme.colors.closeWellBg;
+  const closeWellRadius = theme.radii.pill;
 
   return (
     <View style={[styles.header, { paddingHorizontal: theme.spacing.screenX }]}>
@@ -132,25 +139,38 @@ export function BottomSheetFooter({
   sheetBg,
   bottomSafePadding,
   theme,
+  onFooterLayout,
 }: {
   readonly footer: React.ReactNode;
   readonly scrollable: boolean;
   readonly sheetBg: string;
   readonly bottomSafePadding: number;
   readonly theme: MobileTheme;
+  readonly onFooterLayout?: ((height: number) => void) | undefined;
 }): React.ReactElement {
+  const rawId = useId();
+  const gradientId = `inkade-sheet-footer-fade-${rawId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
   return (
-    <View style={styles.footerWrap}>
+    <View
+      style={styles.footerWrap}
+      onLayout={
+        onFooterLayout
+          ? (event) => {
+              onFooterLayout(Math.round(event.nativeEvent.layout.height));
+            }
+          : undefined
+      }
+    >
       {scrollable ? (
         <View pointerEvents="none" style={styles.footerTopFade}>
           <Svg width="100%" height="100%">
             <Defs>
-              <LinearGradient id="inkade-sheet-footer-fade" x1="0" y1="0" x2="0" y2="1">
+              <LinearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
                 <Stop offset="0%" stopColor={sheetBg} stopOpacity="0" />
                 <Stop offset="100%" stopColor={sheetBg} stopOpacity="1" />
               </LinearGradient>
             </Defs>
-            <Rect x="0" y="0" width="100%" height="100%" fill="url(#inkade-sheet-footer-fade)" />
+            <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${gradientId})`} />
           </Svg>
         </View>
       ) : null}
@@ -173,7 +193,7 @@ export function BottomSheetFooter({
 }
 
 const styles = StyleSheet.create({
-  backdrop: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "#000000" },
+  backdrop: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
   backdropFill: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
   header: {
     flexDirection: "row",
@@ -189,13 +209,12 @@ const styles = StyleSheet.create({
   closeBtn: {
     minWidth: 48,
     minHeight: 48,
-    borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
     marginTop: -6,
     marginRight: -10,
   },
-  closeWell: { width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center" },
+  closeWell: { width: 30, height: 30, alignItems: "center", justifyContent: "center" },
   footerWrap: { position: "relative" },
   footerTopFade: { position: "absolute", left: 0, right: 0, top: -16, height: 16, zIndex: 4 },
   footer: { paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },

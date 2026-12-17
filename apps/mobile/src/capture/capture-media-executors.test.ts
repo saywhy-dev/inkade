@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { join } from "node:path";
 import { asAttachmentId, asAuditBatchId, asSpaceId } from "@inkade/core";
 import { t as inkadeT } from "@inkade/i18n";
 import { InkadeClient, type FetchLike } from "@inkade/sdk";
@@ -19,11 +18,15 @@ import {
   type VoiceCaptureResult,
 } from "./capture-media-executors.ts";
 import {
+  CaptureMediaTooLargeError,
+  MAX_CAPTURE_IMAGE_DIMENSION,
+  MAX_CAPTURE_MEDIA_BYTES,
   resetCaptureMediaAdapterCache,
   resolveCaptureMediaAdapter,
   type CaptureFileAdapter,
   type CapturePhotoAdapter,
   type CaptureVoiceAdapter,
+  type ExpoMediaRuntimeDeps,
   type NativeMediaAsset,
   type NativeVoiceRecording,
 } from "./native-media-adapter.ts";
@@ -42,22 +45,93 @@ interface RecordedRequest {
 }
 
 const PHOTO_ASSET: NativeMediaAsset = {
-  filename: "capture-photo.png",
-  mimeType: "image/png",
-  data: new Uint8Array([1, 2, 3, 4]),
+  filename: "capture-photo.jpg",
+  mimeType: "image/jpeg",
+  uri: "file:///mock-sandbox/cache/capture-photo.jpg",
+  byteSize: 4,
 };
 
 const FILE_ASSET: NativeMediaAsset = {
   filename: "vault.md",
   mimeType: "text/markdown",
-  data: new Uint8Array([35, 32, 86, 97, 117, 108, 116]),
+  uri: "file:///mock-sandbox/cache/vault.md",
+  byteSize: 7,
 };
 
 const VOICE_ASSET: NativeMediaAsset = {
   filename: "voice-memo.m4a",
   mimeType: "audio/mp4",
-  data: new Uint8Array([5, 6, 7]),
+  uri: "file:///mock-sandbox/document/inkade-voice-recordings/voice-memo.m4a",
+  persistedUri: "file:///mock-sandbox/document/inkade-voice-recordings/voice-memo.m4a",
+  byteSize: 3,
 };
+
+function createUriUploaderForTest(
+  requests: RecordedRequest[],
+): (req: {
+  readonly uri: string;
+  readonly url: string;
+  readonly filename: string;
+  readonly mimeType: string;
+  readonly parameters: Readonly<Record<string, string>>;
+}) => Promise<{ readonly status: number; readonly body: string }> {
+  return (req) => {
+    const pathname = new URL(req.url).pathname;
+    requests.push({
+      path: pathname,
+      method: "POST",
+      body: JSON.stringify({ uri: req.uri, filename: req.filename, ...req.parameters }),
+    });
+    if (pathname === "/api/v1/attachments") {
+      return Promise.resolve({
+        status: 201,
+        body: JSON.stringify({
+          attachment: {
+            id: "att_capture_1",
+            workspaceId: "ws_1",
+            mimeType: req.mimeType,
+            byteSize: 4,
+            sha256: "sha",
+            storageKey: "attachments/capture-photo.jpg",
+            filename: req.filename,
+            createdAt: "2026-12-08T09:00:00.000Z",
+          },
+          downloadUrl: "/api/v1/attachments/att_capture_1/download",
+        }),
+      });
+    }
+    if (pathname === "/api/v1/import/commit") {
+      return Promise.resolve({
+        status: 201,
+        body: JSON.stringify({
+          batchId: "bat_import_1",
+          format: req.parameters.format ?? "obsidian",
+          createdDocumentIds: ["doc_import_1"],
+          updatedDocumentIds: [],
+          skippedCount: 0,
+          createdSpaceIds: [],
+          attachmentIds: [],
+          schemaUpdatedSpaceIds: [],
+          wikilinksReboundCount: 0,
+          warnings: [],
+        }),
+      });
+    }
+    if (pathname === "/api/v1/ingest/audio") {
+      return Promise.resolve({
+        status: 201,
+        body: JSON.stringify({
+          text: "Transcribed voice memo",
+          language: "en",
+          durationSec: 4,
+          attachmentId: "att_voice_1",
+          assetId: "ast_voice_1",
+        }),
+      });
+    }
+    return Promise.resolve({ status: 404, body: "{}" });
+  };
+}
 
 function createToastSpy(): {
   readonly showToast: (input: ShowToastInput) => string;
@@ -185,63 +259,172 @@ describe("native capture media adapters degrade deterministically", () => {
     expect(await adapter.voice.startRecording()).toBeNull();
   });
 
-  test("resolves default native media adapter from InkadeMediaModule and aligns Swift/Kotlin Expo module contracts", async () => {
-    let cancelled = 0;
-    const adapter = resolveCaptureMediaAdapter(undefined, {
-      nativeModule: {
-        isPhotoPickerSupported: true,
-        isFilePickerSupported: true,
-        isVoiceRecorderSupported: true,
-        pickPhotoAsync: () =>
-          Promise.resolve({ filename: "shot.png", mimeType: "image/png", dataBase64: "AQIDBA==" }),
-        pickFileAsync: () =>
-          Promise.resolve({ filename: "doc.md", mimeType: "text/markdown", dataBase64: "IyBIaQ==" }),
-        startVoiceRecordingAsync: () => Promise.resolve(true),
-        stopVoiceRecordingAsync: () =>
-          Promise.resolve({ filename: "memo.m4a", mimeType: "audio/mp4", dataBase64: "BQYH" }),
-        cancelVoiceRecordingAsync: () => {
-          cancelled += 1;
-          return Promise.resolve();
+  test("resolves Expo SDK 58 media adapter with 2048px downsample, <=10 MiB limit, offline voice persistence, and temp cleanup", async () => {
+    const virtualSizes = new Map<string, number>([
+      ["file:///cache/picked-shot.heic", 14_000_000],
+      ["file:///cache/downsampled-shot.jpg", 42_000],
+      ["file:///cache/picked-doc.md", 128],
+      ["file:///cache/oversized.bin", MAX_CAPTURE_MEDIA_BYTES + 1],
+      ["file:///cache/voice-temp.m4a", 8_192],
+    ]);
+    const deletedUris: string[] = [];
+    const manipulateCalls: Array<{ readonly uri: string; readonly maxWidth?: number; readonly maxHeight?: number }> = [];
+    const audioModeCalls: boolean[] = [];
+
+    class StubDirectory {
+      readonly uri: string;
+      constructor(...parts: Array<string | { readonly uri: string }>) {
+        this.uri = parts.map((p) => (typeof p === "string" ? p : p.uri)).join("/");
+      }
+      get exists(): boolean {
+        return true;
+      }
+      create(): void {}
+    }
+    class StubFile {
+      readonly uri: string;
+      constructor(...parts: Array<string | { readonly uri: string }>) {
+        this.uri = parts.map((p) => (typeof p === "string" ? p : p.uri)).join("/");
+      }
+      get exists(): boolean {
+        return virtualSizes.has(this.uri);
+      }
+      get size(): number {
+        return virtualSizes.get(this.uri) ?? 0;
+      }
+      delete(): void {
+        deletedUris.push(this.uri);
+        virtualSizes.delete(this.uri);
+      }
+      copy(dest: StubFile): Promise<void> {
+        virtualSizes.set(dest.uri, virtualSizes.get(this.uri) ?? 0);
+        return Promise.resolve();
+      }
+    }
+
+    let docMode: "ok" | "oversized" = "ok";
+    const expoDeps: ExpoMediaRuntimeDeps = {
+      imagePicker: {
+        requestMediaLibraryPermissionsAsync: () =>
+          Promise.resolve({ granted: true, status: "granted", canAskAgain: true, expires: "never" }) as never,
+        launchImageLibraryAsync: () =>
+          Promise.resolve({
+            canceled: false,
+            assets: [{ uri: "file:///cache/picked-shot.heic", fileName: "IMG_001.heic", width: 4032, height: 3024 }],
+          }) as never,
+      },
+      imageManipulator: {
+        SaveFormat: { JPEG: "jpeg", PNG: "png", WEBP: "webp" } as never,
+        ImageManipulator: {
+          manipulate: ((uri: string, opts?: { readonly maxWidth?: number; readonly maxHeight?: number }) => {
+            manipulateCalls.push({
+              uri,
+              ...(opts?.maxWidth !== undefined ? { maxWidth: opts.maxWidth } : {}),
+              ...(opts?.maxHeight !== undefined ? { maxHeight: opts.maxHeight } : {}),
+            });
+            return {
+              renderAsync: () =>
+                Promise.resolve({
+                  saveAsync: () =>
+                    Promise.resolve({
+                      uri: "file:///cache/downsampled-shot.jpg",
+                      width: 2048,
+                      height: 1536,
+                    }),
+                  release: () => undefined,
+                }),
+              release: () => undefined,
+            };
+          }) as never,
         },
       },
-    });
+      documentPicker: {
+        getDocumentAsync: () =>
+          Promise.resolve(
+            docMode === "ok"
+              ? {
+                  canceled: false,
+                  assets: [{ uri: "file:///cache/picked-doc.md", name: "doc.md", mimeType: "text/markdown", size: 128, lastModified: 1 }],
+                }
+              : {
+                  canceled: false,
+                  assets: [{ uri: "file:///cache/oversized.bin", name: "huge.bin", mimeType: "application/octet-stream", size: MAX_CAPTURE_MEDIA_BYTES + 1, lastModified: 1 }],
+                },
+          ) as never,
+      },
+      audio: {
+        RecordingPresets: { HIGH_QUALITY: {} as never, LOW_QUALITY: {} as never },
+        requestRecordingPermissionsAsync: () =>
+          Promise.resolve({ granted: true, status: "granted", canAskAgain: true, expires: "never" }) as never,
+        setAudioModeAsync: (mode) => {
+          audioModeCalls.push(Boolean(mode.allowsRecording));
+          return Promise.resolve();
+        },
+        AudioModule: {
+          AudioRecorder: class {
+            uri: string | null = "file:///cache/voice-temp.m4a";
+            prepareToRecordAsync(): Promise<void> { return Promise.resolve(); }
+            record(): void {}
+            stop(): Promise<void> { return Promise.resolve(); }
+          } as never,
+        } as unknown as NonNullable<ExpoMediaRuntimeDeps["audio"]>["AudioModule"],
+      },
+      fileSystem: {
+        File: StubFile as never,
+        Directory: StubDirectory as never,
+        Paths: {
+          cache: new StubDirectory("file:///cache"),
+          document: new StubDirectory("file:///document"),
+        } as unknown as NonNullable<ExpoMediaRuntimeDeps["fileSystem"]>["Paths"],
+        UploadType: { BINARY_CONTENT: 0, MULTIPART: 1 },
+      },
+    };
+
+    const adapter = resolveCaptureMediaAdapter(undefined, { expoDeps });
     expect(adapter.photo.isAvailable).toBe(true);
     expect(adapter.file.isAvailable).toBe(true);
     expect(adapter.voice.isAvailable).toBe(true);
 
     const photo = await adapter.photo.pickPhoto();
-    expect(photo?.filename).toBe("shot.png");
-    expect(photo?.data instanceof Uint8Array).toBe(true);
-    expect(Array.from(photo?.data as Uint8Array)).toEqual([1, 2, 3, 4]);
+    expect(manipulateCalls).toEqual([
+      {
+        uri: "file:///cache/picked-shot.heic",
+        maxWidth: MAX_CAPTURE_IMAGE_DIMENSION,
+        maxHeight: MAX_CAPTURE_IMAGE_DIMENSION,
+      },
+    ]);
+    expect(photo?.filename).toBe("IMG_001.jpg");
+    expect(photo?.mimeType).toBe("image/jpeg");
+    expect(photo?.uri).toBe("file:///cache/downsampled-shot.jpg");
+    expect(photo?.byteSize).toBe(42_000);
+    expect(deletedUris).toContain("file:///cache/picked-shot.heic");
+    await Promise.resolve(photo?.cleanup?.());
+    expect(deletedUris).toContain("file:///cache/downsampled-shot.jpg");
 
     const file = await adapter.file.pickFile();
     expect(file?.filename).toBe("doc.md");
-    expect(file?.data instanceof Uint8Array).toBe(true);
-    expect(Array.from(file?.data as Uint8Array)).toEqual([35, 32, 72, 105]);
+    expect(file?.uri).toBe("file:///cache/picked-doc.md");
+    await Promise.resolve(file?.cleanup?.());
+    expect(deletedUris).toContain("file:///cache/picked-doc.md");
+
+    docMode = "oversized";
+    let oversizedErr: unknown = null;
+    try {
+      await adapter.file.pickFile();
+    } catch (err) {
+      oversizedErr = err;
+    }
+    expect(oversizedErr).toBeInstanceOf(CaptureMediaTooLargeError);
+    expect(deletedUris).toContain("file:///cache/oversized.bin");
 
     const rec = await adapter.voice.startRecording();
     expect(rec).not.toBeNull();
     const voice = await rec?.stop();
     expect(voice?.mimeType).toBe("audio/mp4");
-    expect(voice?.data instanceof Uint8Array).toBe(true);
-    expect(Array.from(voice?.data as Uint8Array)).toEqual([5, 6, 7]);
-    await rec?.cancel();
-    expect(cancelled).toBe(1);
-
-    const mediaRoot = join(import.meta.dir, "../../modules/inkade-media");
-    const cfg = JSON.parse(await Bun.file(join(mediaRoot, "expo-module.config.json")).text()) as {
-      readonly apple: { readonly modules: readonly string[] };
-      readonly android: { readonly modules: readonly string[] };
-    };
-    expect(cfg.apple.modules).toEqual(["InkadeMediaModule"]);
-    expect(cfg.android.modules).toEqual(["app.inkade.mobile.media.InkadeMediaModule"]);
-    const swiftSrc = await Bun.file(join(mediaRoot, "ios/InkadeMediaModule.swift")).text();
-    const kotlinSrc = await Bun.file(
-      join(mediaRoot, "android/src/main/java/app/inkade/mobile/media/InkadeMediaModule.kt"),
-    ).text();
-    expect(swiftSrc).toContain('Name("InkadeMediaModule")');
-    expect(kotlinSrc).toContain('Name("InkadeMediaModule")');
-    expect(kotlinSrc).toContain("PermissionsStatus.GRANTED");
+    expect(voice?.uri.startsWith("file:///document/inkade-voice-recordings/")).toBe(true);
+    expect(voice?.persistedUri).toBe(voice?.uri);
+    expect(deletedUris).toContain("file:///cache/voice-temp.m4a");
+    expect(audioModeCalls).toEqual([true, false]);
   });
 
   test("unavailable photo/file/voice actions show localized feedback without SDK calls", async () => {
@@ -332,7 +515,7 @@ describe("native capture media adapters degrade deterministically", () => {
 });
 
 describe("photo and file media adapters call exact @inkade/sdk resources", () => {
-  test("photo upload calls client.attachments.upload and returns image Markdown", async () => {
+  test("photo upload streams file URI multipart and returns image Markdown", async () => {
     const toasts = createToastSpy();
     const { client, requests } = createClientWithRoutes();
 
@@ -342,22 +525,23 @@ describe("photo and file media adapters call exact @inkade/sdk resources", () =>
       isOnline: true,
       showToast: toasts.showToast,
       t: inkadeT,
+      uploadFileUri: createUriUploaderForTest(requests),
     });
 
     expect(result.ok).toBe(true);
     expect(result.attachment).toEqual({
       attachmentId: asAttachmentId("att_capture_1"),
-      filename: "capture-photo.png",
-      mimeType: "image/png",
+      filename: "capture-photo.jpg",
+      mimeType: "image/jpeg",
       downloadUrl: "/api/v1/attachments/att_capture_1/download",
     });
     expect(result.markdown).toBe(
-      "![capture-photo.png](/api/v1/attachments/att_capture_1/download)",
+      "![capture-photo.jpg](/api/v1/attachments/att_capture_1/download)",
     );
     expect(requests).toHaveLength(1);
     expect(requests[0]?.path).toBe("/api/v1/attachments");
     expect(requests[0]?.method).toBe("POST");
-    expect(requests[0]?.body).toContain("capture-photo.png");
+    expect(requests[0]?.body).toContain("capture-photo.jpg");
   });
 
   test("pending photo attachments bind through client.attachments.bindEntity after document/task creation", async () => {
@@ -369,6 +553,7 @@ describe("photo and file media adapters call exact @inkade/sdk resources", () =>
       isOnline: true,
       showToast: toasts.showToast,
       t: inkadeT,
+      uploadFileUri: createUriUploaderForTest(requests),
     });
     if (!uploaded.attachment) throw new Error("expected uploaded attachment");
 
@@ -393,7 +578,7 @@ describe("photo and file media adapters call exact @inkade/sdk resources", () =>
     expect(bindRequest?.body).toContain('"role":"inline"');
   });
 
-  test("file import calls client.importHub.commit with the resolved format and filename", async () => {
+  test("file import streams file URI multipart to /api/v1/import/commit", async () => {
     const toasts = createToastSpy();
     const { client, requests } = createClientWithRoutes();
 
@@ -405,6 +590,7 @@ describe("photo and file media adapters call exact @inkade/sdk resources", () =>
       tags: ["import"],
       showToast: toasts.showToast,
       t: inkadeT,
+      uploadFileUri: createUriUploaderForTest(requests),
     });
 
     expect(result.ok).toBe(true);
@@ -464,9 +650,16 @@ describe("voice media adapter calls client.ingestAudio.transcribe", () => {
   test("injected voice session transcribes through client.ingestAudio.transcribe", async () => {
     const toasts = createToastSpy();
     const { client, requests } = createClientWithRoutes();
+    let cleanedOnSuccess = 0;
     const session = await startVoiceRecording({
       adapter: voiceAdapter({
-        stop: () => Promise.resolve(VOICE_ASSET),
+        stop: () =>
+          Promise.resolve({
+            ...VOICE_ASSET,
+            cleanup: () => {
+              cleanedOnSuccess += 1;
+            },
+          }),
         cancel: () => Promise.resolve(),
       }),
       showToast: toasts.showToast,
@@ -486,9 +679,11 @@ describe("voice media adapter calls client.ingestAudio.transcribe", () => {
       tags: ["voice"],
       showToast: toasts.showToast,
       t: inkadeT,
+      uploadFileUri: createUriUploaderForTest(requests),
     });
 
     expect(result.ok).toBe(true);
+    expect(cleanedOnSuccess).toBe(1);
     expect(result.result?.text).toBe("Transcribed voice memo");
     expect(requests).toHaveLength(1);
     expect(requests[0]?.path).toBe("/api/v1/ingest/audio");
@@ -498,7 +693,7 @@ describe("voice media adapter calls client.ingestAudio.transcribe", () => {
     expect(resolveVoiceTranscribeTarget("daily")).toBe("daily");
   });
 
-  test("transcription failure surfaces the localized voice failure toast", async () => {
+  test("transcription failure retains persisted voice file and surfaces localized failure toast", async () => {
     const toasts = createToastSpy();
     const failingClient = new InkadeClient({
       baseUrl: "https://mock.inkade.test",
@@ -506,9 +701,15 @@ describe("voice media adapter calls client.ingestAudio.transcribe", () => {
       fetch: () =>
         Promise.resolve(new Response(JSON.stringify({ error: "boom" }), { status: 500 })),
     });
+    let cleanedOnFailure = 0;
 
     const result = await transcribeVoiceCapture({
-      asset: VOICE_ASSET,
+      asset: {
+        ...VOICE_ASSET,
+        cleanup: () => {
+          cleanedOnFailure += 1;
+        },
+      },
       client: failingClient,
       isOnline: true,
       target: "clip",
@@ -517,9 +718,12 @@ describe("voice media adapter calls client.ingestAudio.transcribe", () => {
       tags: [],
       showToast: toasts.showToast,
       t: inkadeT,
+      uploadFileUri: () => Promise.resolve({ status: 500, body: JSON.stringify({ error: "boom" }) }),
     });
 
     expect(result.ok).toBe(false);
+    expect(cleanedOnFailure).toBe(0);
+    expect(result.persistedAsset?.persistedUri).toBe(VOICE_ASSET.persistedUri);
     expect(toasts.toasts[0]).toEqual({
       message: inkadeT("mobile.capture.voiceFailed"),
       tone: "error",

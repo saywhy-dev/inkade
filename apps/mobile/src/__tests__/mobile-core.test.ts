@@ -76,7 +76,11 @@ import {
   createOfflineFallbackWhoami,
   loadCachedWhoami,
 } from "../store/whoami-cache.ts";
-import { resolveMobileWriteAccess } from "../lib/useMobileWriteAccess.ts";
+import {
+  isEntityTypePermitted,
+  isSpacePermitted,
+  resolveMobileWriteAccess,
+} from "../lib/useMobileWriteAccess.ts";
 import {
   createMobileSeedState,
   createMockInkadeFetch,
@@ -833,7 +837,7 @@ describe("apps/mobile thin-shell core logic", () => {
       success: darkTheme.colors.success,
       warning: darkTheme.colors.warning,
       error: darkTheme.colors.destructive,
-      default: darkTheme.colors.primary,
+      default: darkTheme.colors.actionTint,
     });
 
     expect(formatPrincipalDisplayName(makeTestWhoami({ tokenName: "Phone" }), "None")).toBe("Phone");
@@ -897,6 +901,9 @@ describe("apps/mobile thin-shell core logic", () => {
     expect(deriveCaptureTitle("", "First line\nSecond line", "Fallback")).toBe("First line");
     expect(formatErrorMessage(new Error("Boom"), () => "Unknown error")).toBe("Boom");
     expect(formatErrorMessage({ weird: true }, () => "Unknown error")).toBe("Unknown error");
+    expect(formatErrorMessage({ weird: true }, (k) => `tr:${k}`, "trash.restoreFailed")).toBe(
+      "tr:trash.restoreFailed",
+    );
     expect(
       formatErrorMessage(
         new Error("CLEARTEXT communication to 127.0.0.1 not permitted by network security policy"),
@@ -1323,8 +1330,67 @@ describe("apps/mobile thin-shell core logic", () => {
     });
     expect(appendAccess.canAppend).toBe(false);
     expect(appendAccess.isReadOnly).toBe(true);
-    expect(appendAccess.canWriteEntityType("document")).toBe(true);
-    expect(appendAccess.canWriteEntityType("task")).toBe(false);
+    expect(appendAccess.canAppendEntityType("document")).toBe(true);
+    expect(appendAccess.canAppendEntityType("task")).toBe(false);
+    expect(appendAccess.canWriteEntityType("document")).toBe(false);
+
+    // Restricted spaceId allowlist MUST fail closed when spaceId is omitted
+    const restrictedAccess = resolveMobileWriteAccess({
+      connection: {
+        status: "connected",
+        baseUrl: "https://notes.example.com",
+        authMode: "token",
+        token: "tok_restricted",
+        whoami: makeTestWhoami({
+          scope: { permission: "write", spaceIds: [asSpaceId("spc_allowed")], includeDescendants: true, denyHardDelete: false },
+          effectiveSummary: {
+            permission: "write",
+            allowedSpaceIds: [asSpaceId("spc_allowed")],
+            includeDescendants: true,
+            tagAllowlist: null,
+            allowedEntityTypes: null,
+            allowedTrustTiers: null,
+            denyHardDelete: false,
+          },
+        }),
+      },
+      isOnline: true,
+      sessionExpired: false,
+    });
+    expect(restrictedAccess.canWrite).toBe(false);
+    expect(restrictedAccess.canWriteInSpace(undefined)).toBe(false);
+    expect(restrictedAccess.canWriteInSpace(null)).toBe(false);
+    expect(restrictedAccess.canWriteInSpace("spc_other")).toBe(false);
+    expect(restrictedAccess.canWriteInSpace("spc_allowed")).toBe(true);
+    expect(restrictedAccess.canHardDeleteInSpace("spc_allowed")).toBe(false);
+
+    const adminRestrictedAccess = resolveMobileWriteAccess({
+      connection: {
+        status: "connected",
+        baseUrl: "https://notes.example.com",
+        authMode: "token",
+        token: "tok_admin_restricted",
+        whoami: makeTestWhoami({
+          scope: { permission: "admin", spaceIds: [asSpaceId("spc_allowed")], includeDescendants: true, denyHardDelete: false },
+          effectiveSummary: {
+            permission: "admin",
+            allowedSpaceIds: [asSpaceId("spc_allowed")],
+            includeDescendants: true,
+            tagAllowlist: null,
+            allowedEntityTypes: null,
+            allowedTrustTiers: null,
+            denyHardDelete: false,
+          },
+        }),
+      },
+      isOnline: true,
+      sessionExpired: false,
+    });
+    expect(adminRestrictedAccess.canHardDelete).toBe(false);
+    expect(adminRestrictedAccess.canHardDeleteInSpace("spc_allowed")).toBe(true);
+    expect(adminRestrictedAccess.canHardDeleteInSpace("spc_other")).toBe(false);
+    expect(isSpacePermitted(adminRestrictedAccess.effectiveSummary!, undefined)).toBe(false);
+    expect(isEntityTypePermitted(adminRestrictedAccess.effectiveSummary!, "document")).toBe(true);
 
     const adminAccess = resolveMobileWriteAccess({
       connection: {

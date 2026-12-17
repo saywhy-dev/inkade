@@ -53,6 +53,24 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     "expo-router",
     "expo-secure-store",
     "expo-sqlite",
+    [
+      "expo-image-picker",
+      {
+        photosPermission:
+          "Inkade accesses your photo library so you can attach images to notes.",
+        cameraPermission: false,
+        microphonePermission: false,
+      },
+    ],
+    [
+      "expo-audio",
+      {
+        microphonePermission:
+          "Inkade accesses your microphone to record voice notes for transcription.",
+        enableBackgroundPlayback: false,
+        enableBackgroundRecording: false,
+      },
+    ],
     "./plugins/with-android-share-intent.js",
     // Plain HTTP is HTTPS-only by default; only loopback/emulator aliases (and any explicit
     // `INKADE_ANDROID_CLEARTEXT_DOMAINS` / `cleartextDomains` self-hosted LAN hosts) stay cleartext.

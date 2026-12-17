@@ -128,11 +128,11 @@ export function MobileAgendaView({
     [projects, writeAccess],
   );
   const workflowStates = useMemo(() => workflowQuery.data ?? [], [workflowQuery.data]);
-  const canCreate = writeAccess.canWrite && writableSpaces.length > 0;
+  const canCreate = writableSpaces.length > 0;
   const canWriteTask = useCallback(
     (taskId: string): boolean => {
       const task = taskById.get(taskId);
-      return Boolean(task && writeAccess.canWrite && writeAccess.canWriteInSpace(task.spaceId));
+      return Boolean(task && writeAccess.canWriteInSpace(task.spaceId));
     },
     [taskById, writeAccess],
   );

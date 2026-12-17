@@ -82,7 +82,7 @@ function HeaderBackControl({
   readonly onBack: () => void;
 }): React.ReactElement {
   const actionSize = Math.max(44, theme.spacing.touchTarget);
-  const pressedTint = theme.isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(15, 23, 42, 0.06)";
+  const pressedTint = theme.colors.pressWash;
 
   if (!isRoot) {
     return (
@@ -140,7 +140,7 @@ function HeaderActionsCapsule({
   readonly actions: readonly MobileHeaderAction[];
   readonly theme: MobileTheme;
 }): React.ReactElement {
-  const pressedTint = theme.isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(15, 23, 42, 0.06)";
+  const pressedTint = theme.colors.pressWash;
   const badgeRingColor = theme.isDark ? theme.colors.elevatedSurface : theme.colors.canvas;
 
   return (
@@ -181,7 +181,11 @@ function HeaderActionsCapsule({
               <View
                 style={[
                   styles.badgeDot,
-                  { backgroundColor: theme.colors.actionTint, borderColor: badgeRingColor },
+                  {
+                    backgroundColor: theme.colors.actionTint,
+                    borderColor: badgeRingColor,
+                    borderRadius: theme.radii.pill,
+                  },
                 ]}
               />
             ) : null}
@@ -278,7 +282,10 @@ export function MobileHeader({
                 <View
                   style={[
                     styles.syncDot,
-                    { backgroundColor: resolveSyncDotColor(theme, visibleSyncStatus) },
+                    {
+                      backgroundColor: resolveSyncDotColor(theme, visibleSyncStatus),
+                      borderRadius: theme.radii.pill,
+                    },
                   ]}
                 />
               ) : null}
@@ -324,7 +331,6 @@ const styles = StyleSheet.create({
   backBtn: {
     minWidth: 48,
     minHeight: 48,
-    borderRadius: 24,
     marginLeft: -12,
     alignItems: "center",
     justifyContent: "center",
@@ -333,7 +339,7 @@ const styles = StyleSheet.create({
   rootTitle: { letterSpacing: -0.5 },
   detailTitle: { letterSpacing: -0.2 },
   metaRow: { flexDirection: "row", alignItems: "center", gap: 5, flexWrap: "nowrap" },
-  syncDot: { width: 7, height: 7, borderRadius: 3.5 },
+  syncDot: { width: 7, height: 7 },
   metaText: { flexShrink: 1 },
   singleActionCapsule: {
     width: 40,
@@ -369,7 +375,6 @@ const styles = StyleSheet.create({
     right: 8,
     width: 8,
     height: 8,
-    borderRadius: 4,
     borderWidth: 1.5,
   },
 });

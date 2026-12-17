@@ -15,6 +15,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { resolveGlassOpticalParams } from "../../../modules/inkade-glass/index.ts";
+import { MOBILE_GLASS_SURFACE_TOKENS } from "../../theme/tokens.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { useSystemReduceTransparency } from "../../theme/theme-native-effects.ts";
 import {
@@ -167,20 +168,19 @@ export interface AndroidBlurSurfaceMetrics {
 }
 
 export function resolveAndroidBlurScrim(isDark: boolean, strong: boolean): string {
-  if (isDark) {
-    return strong ? "rgba(18, 20, 26, 0.26)" : "rgba(18, 20, 26, 0.20)";
-  }
-  return strong ? "rgba(244, 246, 250, 0.28)" : "rgba(244, 246, 250, 0.22)";
+  const tokens = isDark ? MOBILE_GLASS_SURFACE_TOKENS.dark : MOBILE_GLASS_SURFACE_TOKENS.light;
+  return strong ? tokens.scrimStrong : tokens.scrimRegular;
 }
 
 export function resolveAndroidBlurSurfaceMetrics(
   isDark: boolean,
   strong: boolean,
 ): AndroidBlurSurfaceMetrics {
+  const tokens = isDark ? MOBILE_GLASS_SURFACE_TOKENS.dark : MOBILE_GLASS_SURFACE_TOKENS.light;
   return {
     scrimColor: resolveAndroidBlurScrim(isDark, strong),
     borderWidth: 1,
-    borderColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(15, 23, 42, 0.11)",
+    borderColor: tokens.blurBorder,
     elevation: 0,
   };
 }
@@ -213,11 +213,14 @@ export function resolveNativeGlassFallbackStyle(input: {
   readonly surfaceRim: string;
   readonly hairlineWidth: number;
 }): NativeGlassFallbackSurfaceStyle {
+  const tokens = input.isDark
+    ? MOBILE_GLASS_SURFACE_TOKENS.dark
+    : MOBILE_GLASS_SURFACE_TOKENS.light;
   if (input.platformOs === "android") {
     return {
-      backgroundColor: input.isDark ? "#181A20" : "#F6F7FA",
+      backgroundColor: tokens.androidFallbackBg,
       borderWidth: 1,
-      borderColor: input.isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(15, 23, 42, 0.10)",
+      borderColor: tokens.androidFallbackBorder,
       elevation: 0,
       overflow: "hidden",
     };
@@ -229,7 +232,7 @@ export function resolveNativeGlassFallbackStyle(input: {
       backgroundColor: fallbackBg,
       borderWidth: input.hairlineWidth,
       borderColor: input.surfaceRim,
-      shadowColor: "#000000",
+      shadowColor: MOBILE_GLASS_SURFACE_TOKENS.shadowColor,
       shadowOpacity: input.isDark ? 0.32 : 0.1,
       shadowRadius: 12,
       shadowOffset: { width: 0, height: 4 },
@@ -267,6 +270,7 @@ function renderIosBlurSurface(
       style={[
         styles.iosShadow,
         {
+          shadowColor: MOBILE_GLASS_SURFACE_TOKENS.shadowColor,
           shadowOpacity: common.isDark ? 0.34 : 0.12,
           borderRadius: common.resolvedRadius,
           borderWidth: StyleSheet.hairlineWidth,
@@ -291,8 +295,8 @@ function renderIosBlurSurface(
               borderRadius: common.resolvedRadius,
               borderTopWidth: StyleSheet.hairlineWidth,
               borderTopColor: common.isDark
-                ? "rgba(255, 255, 255, 0.28)"
-                : "rgba(255, 255, 255, 0.7)",
+                ? MOBILE_GLASS_SURFACE_TOKENS.dark.iosSpecularTopBorder
+                : MOBILE_GLASS_SURFACE_TOKENS.light.iosSpecularTopBorder,
             },
           ]}
         />
@@ -352,7 +356,9 @@ function renderAndroidNativeGlassSurface(
   refractionEnabled: boolean,
 ): React.ReactElement {
   const optical = resolveGlassOpticalParams({ isDark: common.isDark, strong: common.strong });
-  const shadowColor = common.isDark ? "rgba(0, 0, 0, 0.34)" : "rgba(15, 23, 42, 0.085)";
+  const shadowColor = common.isDark
+    ? MOBILE_GLASS_SURFACE_TOKENS.dark.androidShadow
+    : MOBILE_GLASS_SURFACE_TOKENS.light.androidShadow;
   return (
     <AndroidGlassView
       testID={common.testID}
@@ -498,7 +504,6 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   iosShadow: {
-    shadowColor: "#000000",
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 4 },
   },

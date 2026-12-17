@@ -9,7 +9,12 @@ import { router } from "expo-router";
 import React from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { flushOfflineQueueNow } from "../../api/client.ts";
-import { MobileButton, MobileEmptyState, MobileRow } from "../../components/native/index.ts";
+import {
+  MobileButton,
+  MobileEmptyState,
+  MobileRow,
+  useTabDockBottomPadding,
+} from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -137,6 +142,7 @@ function InboxSyncStatusRows({
 export function InboxSyncPanel(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const resolvedBottomPadding = useTabDockBottomPadding();
   const isOnline = useAppStore((s) => s.isOnline);
   const pendingMutationCount = useAppStore((s) => s.pendingMutationCount);
   const deadLetterMutationCount = useAppStore((s) => s.deadLetterMutationCount);
@@ -153,7 +159,7 @@ export function InboxSyncPanel(): React.ReactElement {
   const hasIssues = conflictCount > 0 || effectiveDeadLetterCount > 0;
 
   return (
-    <ScrollView contentContainerStyle={styles.content}>
+    <ScrollView contentContainerStyle={[styles.content, { paddingBottom: resolvedBottomPadding }]}>
       <InboxSyncStatusRows
         isOnline={isOnline}
         effectivePendingCount={effectivePendingCount}
@@ -189,7 +195,7 @@ export function InboxSyncPanel(): React.ReactElement {
 }
 
 const styles = StyleSheet.create({
-  content: { gap: 16, paddingTop: 4, paddingBottom: 96 },
+  content: { gap: 16, paddingTop: 4 },
   rowsSection: { width: "100%" },
   metricValue: {
     fontSize: 14.5,

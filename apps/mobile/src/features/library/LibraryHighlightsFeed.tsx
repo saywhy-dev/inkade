@@ -20,6 +20,7 @@ import {
   MobileFilterBar,
   NativeInlineMarkdown,
   NativeRichText,
+  useTabDockBottomPadding,
   type MobileFilterOption,
 } from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -204,10 +205,11 @@ const COMMENT_COLORS: readonly CommentColor[] = [
 export function LibraryHighlightsFeed({
   spaceId,
   spaceById,
-  bottomPadding = 96,
+  bottomPadding,
 }: LibraryHighlightsFeedProps): React.ReactElement {
   const { t, i18n } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const resolvedBottomPadding = useTabDockBottomPadding(bottomPadding);
   const [selectedColor, setSelectedColor] = useState<CommentColor | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -260,11 +262,31 @@ export function LibraryHighlightsFeed({
     [i18n.language, spaceById],
   );
 
+  let listBody: React.ReactElement;
   if (feed.isPending && feed.items.length === 0) {
-    return <MobileEmptyState variant="loading" />;
-  }
-  if (feed.isError && feed.items.length === 0) {
-    return <MobileEmptyState variant="error" onAction={() => void feed.refetch()} />;
+    listBody = <MobileEmptyState variant="loading" />;
+  } else if (feed.isError && feed.items.length === 0) {
+    listBody = <MobileEmptyState variant="error" onAction={() => void feed.refetch()} />;
+  } else {
+    listBody = (
+      <LegendList
+        data={feed.items}
+        extraData={themeExtraData}
+        keyExtractor={(item) => item.id}
+        estimatedItemSize={150}
+        recycleItems
+        refreshing={refreshing}
+        onRefresh={handleRefresh}
+        renderItem={renderCommentCard}
+        contentContainerStyle={[styles.listContent, { paddingBottom: resolvedBottomPadding }]}
+        ListEmptyComponent={
+          <MobileEmptyState
+            title={t("mobile.library.highlightsEmpty")}
+            icon={<HighlighterIcon size={24} color={theme.colors.mutedForeground} />}
+          />
+        }
+      />
+    );
   }
 
   return (
@@ -285,23 +307,7 @@ export function LibraryHighlightsFeed({
         />
       </View>
 
-      <LegendList
-        data={feed.items}
-        extraData={themeExtraData}
-        keyExtractor={(item) => item.id}
-        estimatedItemSize={150}
-        recycleItems
-        refreshing={refreshing}
-        onRefresh={handleRefresh}
-        renderItem={renderCommentCard}
-        contentContainerStyle={[styles.listContent, { paddingBottom: bottomPadding }]}
-        ListEmptyComponent={
-          <MobileEmptyState
-            title={t("mobile.library.highlightsEmpty")}
-            icon={<HighlighterIcon size={24} color={theme.colors.mutedForeground} />}
-          />
-        }
-      />
+      {listBody}
     </View>
   );
 }

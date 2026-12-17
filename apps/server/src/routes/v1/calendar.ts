@@ -10,7 +10,7 @@ import {
   updateCalendarSubscriptionInputSchema,
 } from "@inkade/core";
 import type { InkadeServices } from "../../services/index.ts";
-import { sanitizeTimeZone } from "../../services/calendar-service-ics.ts";
+import { sanitizeTimeZone } from "../../services/calendar-timezone.ts";
 import { serializeTasksToIcsFeed } from "../../services/calendar-ics-export.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { defineCommand } from "../../application/command-contract.ts";

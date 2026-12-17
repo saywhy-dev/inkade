@@ -42,7 +42,11 @@ import {
   getRouterCalls,
   resetMockSqliteDbs,
   resetRnMocks,
+  setMockModalDelayedExit,
+  setMockReduceMotion,
   setMockRouteParams,
+  setMockWindowMetrics,
+  type MockWindowMetrics,
   type RouterCall,
 } from "./rn-module-mocks.ts";
 import { setMockRouteLocation } from "./rn-mock-host-env.ts";
@@ -68,6 +72,9 @@ export interface RenderMobileScreenOptions {
   readonly seedReplicaTasks?: readonly TaskRecord[] | undefined;
   readonly seedDeadLetters?: readonly DeadLetterRecord[] | undefined;
   readonly seedOutboxRecords?: readonly OutboxMutationRecord[] | undefined;
+  readonly delayedModalExit?: boolean | { readonly enabled: boolean; readonly delayMs?: number | undefined } | undefined;
+  readonly reduceMotion?: boolean | undefined;
+  readonly windowMetrics?: Partial<MockWindowMetrics> | undefined;
 }
 
 export interface RenderedMobileScreen {
@@ -231,11 +238,15 @@ export async function renderMobileScreen(
   mobileQueryClient.clear();
 
   const origFetch = globalThis.fetch;
+  const prevConnection = useAppStore.getState().connection;
   const domSession = installMobileJsdomSession();
   try {
     initInkadeI18n(options.locale ?? "en-US");
     if (options.routeParams) setMockRouteParams(options.routeParams);
     if (options.routeLocation) setMockRouteLocation(options.routeLocation);
+    if (options.windowMetrics) setMockWindowMetrics(options.windowMetrics);
+    if (typeof options.reduceMotion === "boolean") setMockReduceMotion(options.reduceMotion);
+    if (options.delayedModalExit !== undefined) setMockModalDelayedExit(options.delayedModalExit);
 
     const seedState = createMobileSeedState(options.seedData);
     const mockFetch = createMockInkadeFetch(seedState);
@@ -327,7 +338,7 @@ export async function renderMobileScreen(
         resetSharedMobileHttpTransport();
         setActiveLibraryView("documents");
         useAppStore.getState().clearConnection();
-        useAppStore.setState({ toasts: [], activeModalIds: [] });
+        useAppStore.setState({ connection: prevConnection, toasts: [], activeModalIds: [] });
         globalThis.fetch = origFetch;
         initInkadeI18n("zh-CN");
         domSession.restore();

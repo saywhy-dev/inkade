@@ -129,6 +129,10 @@ export {
   type SemanticSearchResult,
 } from "./ai-search.ts";
 export {
+  isInfiniteDocumentListQueryKey,
+  updateInfiniteTrashedDocumentsCache,
+} from "./document-cache-helpers.ts";
+export {
   useInkadeBootstrap,
   useInkadeInboxFeed,
   useInkadePreferences,

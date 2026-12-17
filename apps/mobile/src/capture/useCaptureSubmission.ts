@@ -56,9 +56,11 @@ import {
   executeTaskCapture,
 } from "./capture-submit-executors.ts";
 import {
+  CaptureMediaTooLargeError,
   resolveCaptureMediaAdapter,
   type CaptureMediaAction,
   type CaptureMediaAdapter,
+  type NativeMediaAsset,
   type NativeVoiceRecording,
 } from "./native-media-adapter.ts";
 
@@ -302,8 +304,10 @@ export function useCaptureSubmission(
   const formState = useCaptureFormState(params);
   const [submitting, setSubmitting] = useState(false);
   const [mediaBusyAction, setMediaBusyAction] = useState<CaptureMediaAction | null>(null);
+  const mediaBusyRef = useRef<CaptureMediaAction | null>(null);
   const [voiceSession, setVoiceSession] = useState<NativeVoiceRecording | null>(null);
   const voiceSessionRef = useRef<NativeVoiceRecording | null>(null);
+  const offlineQueuedVoiceAssetRef = useRef<NativeMediaAsset | null>(null);
   const isMountedRef = useRef(true);
   const [pendingAttachments, setPendingAttachments] = useState<readonly CaptureUploadedAttachment[]>([]);
   const mutations = useCaptureMutations();
@@ -335,6 +339,42 @@ export function useCaptureSubmission(
     () => resolveDefaultCaptureSpaceId(formState.selectedSpaceId, visibleSpaces),
     [formState.selectedSpaceId, visibleSpaces],
   );
+
+  const latestVoiceContextRef = useRef({
+    client,
+    isOnline,
+    target: formState.form.target,
+    spaceId: defaultSpaceId,
+    title: formState.form.title.trim() || undefined,
+    tags: parseTagListInput(formState.form.tagsRaw),
+    hapticsEnabled,
+    hasDraftContentOrAttachments:
+      formState.form.content.trim().length > 0 || pendingAttachments.length > 0,
+  });
+
+  useEffect(() => {
+    latestVoiceContextRef.current = {
+      client,
+      isOnline,
+      target: formState.form.target,
+      spaceId: defaultSpaceId,
+      title: formState.form.title.trim() || undefined,
+      tags: parseTagListInput(formState.form.tagsRaw),
+      hapticsEnabled,
+      hasDraftContentOrAttachments:
+        formState.form.content.trim().length > 0 || pendingAttachments.length > 0,
+    };
+  }, [
+    client,
+    defaultSpaceId,
+    formState.form.content,
+    formState.form.tagsRaw,
+    formState.form.target,
+    formState.form.title,
+    hapticsEnabled,
+    isOnline,
+    pendingAttachments.length,
+  ]);
 
   const setField = useCallback(
     <K extends keyof CaptureFormState>(field: K, value: CaptureFormState[K]) => {
@@ -460,30 +500,33 @@ export function useCaptureSubmission(
     voiceSession,
   ]);
 
-  const handleToggleVoice = useCallback(async (): Promise<void> => {
-    if (mediaBusyAction !== null) return;
-
-    if (voiceSession) {
-      setMediaBusyAction("voice");
+  const runVoiceTranscription = useCallback(
+    async (asset: NativeMediaAsset): Promise<void> => {
+      if (mediaBusyRef.current !== null || voiceSessionRef.current !== null) return;
+      mediaBusyRef.current = "voice";
+      if (isMountedRef.current) setMediaBusyAction("voice");
       try {
-        const asset = await voiceSession.stop();
-        voiceSessionRef.current = null;
-        if (isMountedRef.current) setVoiceSession(null);
-        if (!asset) return;
+        const latest = latestVoiceContextRef.current;
         const result = await transcribeVoiceCapture({
           asset,
-          client,
-          isOnline,
-          target: formState.form.target,
-          spaceId: defaultSpaceId,
-          title: formState.form.title.trim() || undefined,
-          tags: parseTagListInput(formState.form.tagsRaw),
+          client: latest.client,
+          isOnline: latest.isOnline,
+          target: latest.target,
+          spaceId: latest.spaceId,
+          title: latest.title,
+          tags: latest.tags,
           showToast,
           t,
+          onRetry: () => {
+            void runVoiceTranscription(asset);
+          },
         });
         if (result.ok && result.result) {
+          if (offlineQueuedVoiceAssetRef.current === asset) {
+            offlineQueuedVoiceAssetRef.current = null;
+          }
           const invalidations =
-            formState.form.target === "daily"
+            latest.target === "daily"
               ? [
                   ...inkadeInvalidations.documentChanged(queryClient, { kind: "outline" }),
                   ...inkadeInvalidations.outlineChanged(queryClient),
@@ -496,34 +539,73 @@ export function useCaptureSubmission(
           useAppStore.getState().bumpWebRefresh();
           showToast({
             message:
-              formState.form.target === "daily"
+              latest.target === "daily"
                 ? t("mobile.capture.savedDailyToast")
                 : t("mobile.capture.savedInboxToast"),
             tone: "success",
           });
-          void triggerOutcomeHaptic(hapticsEnabled, "success");
-          if (!formState.form.content.trim() && pendingAttachments.length === 0) {
+          void triggerOutcomeHaptic(latest.hapticsEnabled, "success");
+          const currentLatest = latestVoiceContextRef.current;
+          if (!currentLatest.hasDraftContentOrAttachments) {
             dismissCaptureScreen();
           }
+          return;
         }
+        if (result.persistedAsset && (!latest.isOnline || !latest.client)) {
+          offlineQueuedVoiceAssetRef.current = result.persistedAsset;
+        }
+      } finally {
+        mediaBusyRef.current = null;
+        if (isMountedRef.current) setMediaBusyAction(null);
+      }
+    },
+    [queryClient, showToast, t],
+  );
+
+  useEffect(() => {
+    if (!isOnline || !client || mediaBusyAction !== null || voiceSession !== null) return;
+    const queuedAsset = offlineQueuedVoiceAssetRef.current;
+    if (!queuedAsset) return;
+    offlineQueuedVoiceAssetRef.current = null;
+    void runVoiceTranscription(queuedAsset);
+  }, [client, isOnline, mediaBusyAction, runVoiceTranscription, voiceSession]);
+
+  const handleToggleVoice = useCallback(async (): Promise<void> => {
+    if (mediaBusyAction !== null || mediaBusyRef.current !== null) return;
+
+    if (voiceSession) {
+      mediaBusyRef.current = "voice";
+      setMediaBusyAction("voice");
+      let asset: NativeMediaAsset | null = null;
+      try {
+        asset = await voiceSession.stop();
+        voiceSessionRef.current = null;
+        if (isMountedRef.current) setVoiceSession(null);
       } catch (error) {
         voiceSessionRef.current = null;
         if (isMountedRef.current) {
           setVoiceSession(null);
-          showToast({ message: t("mobile.capture.voiceFailed"), tone: "error" });
+          showToast({
+            message:
+              error instanceof CaptureMediaTooLargeError
+                ? t("mobile.capture.voiceTooLarge")
+                : t("mobile.capture.voiceFailed"),
+            tone: "error",
+          });
         }
         console.warn("[mobile-capture] voice recording stop failed", error);
+        return;
       } finally {
+        mediaBusyRef.current = null;
         if (isMountedRef.current) setMediaBusyAction(null);
+      }
+      if (asset) {
+        await runVoiceTranscription(asset);
       }
       return;
     }
 
-    if (!isOnline || !client) {
-      showToast({ message: t("mobile.offline.bannerOffline"), tone: "warning" });
-      return;
-    }
-
+    mediaBusyRef.current = "voice";
     setMediaBusyAction("voice");
     try {
       const session = await startVoiceRecording({
@@ -543,21 +625,14 @@ export function useCaptureSubmission(
         void triggerSelectionHaptic(hapticsEnabled);
       }
     } finally {
+      mediaBusyRef.current = null;
       if (isMountedRef.current) setMediaBusyAction(null);
     }
   }, [
-    client,
-    defaultSpaceId,
-    formState.form.content,
-    formState.form.tagsRaw,
-    formState.form.target,
-    formState.form.title,
     hapticsEnabled,
-    isOnline,
     mediaAdapter.voice,
     mediaBusyAction,
-    pendingAttachments.length,
-    queryClient,
+    runVoiceTranscription,
     showToast,
     t,
     voiceSession,

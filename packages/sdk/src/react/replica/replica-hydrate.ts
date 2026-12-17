@@ -10,6 +10,7 @@ import type { LocalReplicaStore, StoredSyncEntity } from "@inkade/sync-engine";
 import type { DailyOutlineResponse } from "../../client.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { queryAllReplicaEntitiesByAst } from "./replica-ast-query.ts";
+import { reconcileTrackedDailyPlaceholders } from "./daily-placeholder-tracker.ts";
 import {
   syncCommentCachesFromReplica,
   syncNonDocCachesFromReplica,
@@ -363,6 +364,7 @@ export async function hydrateQueryClientFromReplica(
   const setDataOpts =
     options.updatedAt !== undefined ? { updatedAt: options.updatedAt } : undefined;
   const isOffline = options.online === false;
+  await reconcileTrackedDailyPlaceholders(queryClient, replicaStore, setDataOpts);
 
   const setListSafely = <T,>(queryKey: readonly unknown[], value: T): void => {
     if (isOffline) { queryClient.setQueryData(queryKey, value, setDataOpts); return; }

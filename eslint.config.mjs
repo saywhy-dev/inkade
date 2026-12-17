@@ -155,6 +155,7 @@ export default [
       "inkade-arch/no-raw-mobile-primitives": "error",
       "inkade-arch/no-mobile-negative-row-margin": "error",
       "inkade-arch/no-mobile-hardcoded-hex": "error",
+      "inkade-arch/no-mobile-hardcoded-rgba": "error",
       "boundaries/dependencies": [
         "error",
         {
@@ -603,6 +604,33 @@ export default [
               allowTypeImports: true,
               message:
                 "Do not import runtime values from the @inkade/editor barrel; use @inkade/editor/core, @inkade/editor/render, @inkade/editor/composer, @inkade/editor/template, @inkade/editor/article, @inkade/editor/outline, or @inkade/editor/reader.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["apps/mobile/src/components/**/*.{ts,tsx}", "apps/mobile/src/lib/**/*.{ts,tsx}"],
+    ignores: ["**/*.test.ts", "**/*.test.tsx"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: [
+                "../features/*",
+                "../../features/*",
+                "../../../features/*",
+                "**/features/**",
+                "../app/*",
+                "../../app/*",
+                "../../../app/**",
+                "**/app/**",
+              ],
+              message:
+                "Shared mobile components and lib modules must remain layer-independent and cannot import from features/ or app/.",
             },
           ],
         },

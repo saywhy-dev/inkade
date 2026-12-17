@@ -738,7 +738,7 @@ export const uiPrimitiveRules: Record<string, EslintRuleModule> = {
     create(context: EslintRuleContext) {
       const normalized = normalizePath(getContextFilename(context));
       const inMobileUiScope =
-        /(?:^|\/)apps\/mobile\/(?:src\/(?:features|components|editor)|app)\/.*\.(?:ts|tsx)$/.test(
+        /(?:^|\/)apps\/mobile\/(?:src\/(?:features|components|lib|shell|capture|editor)|app)\/.*\.(?:ts|tsx)$/.test(
           normalized,
         );
       const allowlisted =

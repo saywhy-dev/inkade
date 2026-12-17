@@ -1,7 +1,7 @@
 import { Temporal } from "temporal-polyfill";
 import { normalizeTaskRecurrenceRruleBody } from "@inkade/core";
 
-import { sanitizeTimeZone } from "./calendar-service-ics.ts";
+import { sanitizeTimeZone } from "./calendar-timezone.ts";
 
 /** Prodid stamped on every outbound feed so subscribing clients can attribute the payload. */
 const INKADE_ICS_PRODID = "-//Inkade//Agenda//EN";

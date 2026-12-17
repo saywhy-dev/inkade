@@ -1,4 +1,5 @@
 import { safeDecodeUriComponent } from "@inkade/core";
+import { toByteArray } from "base64-js";
 
 export const OFFLINE_SHELL_IOS_ORIGIN = "inkade-app://localhost" as const;
 export const OFFLINE_SHELL_ANDROID_ORIGIN = "https://appassets.androidplatform.net" as const;
@@ -7,45 +8,19 @@ export const ALLOWED_OFFLINE_SCHEME_METHODS = ["GET", "HEAD"] as const;
 export const MAX_SECURE_RANDOM_BYTES = 65_536 as const;
 
 const ATTACHMENT_DOWNLOAD_PATH_PATTERN = /^\/api\/v1\/attachments\/[A-Za-z0-9_-]+\/download$/;
-
-const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-const BASE64_REVERSE_TABLE = new Int16Array(256).fill(-1);
-for (let i = 0; i < BASE64_ALPHABET.length; i += 1) {
-  BASE64_REVERSE_TABLE[BASE64_ALPHABET.charCodeAt(i)] = i;
-}
+const VALID_BASE64_RE = /^(?:[A-Za-z0-9+/_-]{4})*(?:[A-Za-z0-9+/_-]{2}==|[A-Za-z0-9+/_-]{3}=|[A-Za-z0-9+/_-]{4})$/;
 
 /**
- * Pure-JS RFC 4648 base64 decoder with zero `Buffer` or `atob` dependency (Hermes-safe).
+ * RFC 4648 base64 decoder backed by `base64-js` with strict character & padding validation
+ * (Hermes-safe; zero `Buffer` or `atob` dependency).
  */
 export function decodeBase64ToUint8Array(base64: string): Uint8Array {
   const clean = base64.replace(/\s+/g, "");
   if (clean.length === 0) return new Uint8Array(0);
-
-  let padding = 0;
-  if (clean.endsWith("==")) padding = 2;
-  else if (clean.endsWith("=")) padding = 1;
-
-  const outputLength = Math.max(0, Math.floor((clean.length * 3) / 4) - padding);
-  const out = new Uint8Array(outputLength);
-  let outIdx = 0;
-
-  for (let i = 0; i < clean.length; i += 4) {
-    const c0 = BASE64_REVERSE_TABLE[clean.charCodeAt(i)] ?? 0;
-    const c1 = BASE64_REVERSE_TABLE[clean.charCodeAt(i + 1)] ?? 0;
-    const c2Char = clean.charAt(i + 2);
-    const c3Char = clean.charAt(i + 3);
-    const c2 =
-      c2Char === "=" || c2Char === "" ? 0 : (BASE64_REVERSE_TABLE[c2Char.charCodeAt(0)] ?? 0);
-    const c3 =
-      c3Char === "=" || c3Char === "" ? 0 : (BASE64_REVERSE_TABLE[c3Char.charCodeAt(0)] ?? 0);
-
-    const triple = (c0 << 18) | (c1 << 12) | (c2 << 6) | c3;
-    if (outIdx < outputLength) out[outIdx++] = (triple >>> 16) & 0xff;
-    if (outIdx < outputLength) out[outIdx++] = (triple >>> 8) & 0xff;
-    if (outIdx < outputLength) out[outIdx++] = triple & 0xff;
+  if (clean.length % 4 !== 0 || !VALID_BASE64_RE.test(clean)) {
+    throw new Error("Invalid base64 string");
   }
-
-  return out;
+  return toByteArray(clean);
 }
 
 export interface NativeHttpRequestInput {
@@ -103,6 +78,7 @@ function resolveNativeModuleSync(): InkadeOfflineShellNativeModule | null {
     }
     return null;
   } catch {
+    // intentional-fallback: non-Expo runtime has no synchronous native bridge.
     return null;
   }
 }
@@ -126,7 +102,7 @@ async function resolveNativeModule(): Promise<InkadeOfflineShellNativeModule | n
     }
     return null;
   } catch {
-    // Non-native test runtimes (Bun/Node) do not mount Expo native modules or Metro transforms.
+    // intentional-fallback: non-native test runtimes do not mount Expo native modules.
     return null;
   }
 }
@@ -258,7 +234,7 @@ export async function hasBundledWebDist(): Promise<boolean> {
   try {
     return await nativeMod.hasBundledWebDist();
   } catch {
-    // Graceful fallback to remote shell if bundled asset inspection fails.
+    // intentional-fallback: graceful fallback to remote shell if bundled asset inspection fails.
     return false;
   }
 }

@@ -31,10 +31,14 @@ function readErrorStatusAndCode(error: unknown): {
 
 /**
  * Formats an unknown thrown error into a user-displayable message using `@inkade/i18n` fallback
- * and maps raw Android/fetch transport and HTTP auth/scope/server exceptions into concise,
- * localized hints.
+ * (or optional context-specific `fallbackKey`) and maps raw Android/fetch transport and HTTP
+ * auth/scope/server exceptions into concise, localized hints.
  */
-export function formatErrorMessage(error: unknown, t: UnknownErrorTranslator): string {
+export function formatErrorMessage<K extends string = MobileErrorTranslationKey>(
+  error: unknown,
+  t: (key: MobileErrorTranslationKey | K) => string,
+  fallbackKey?: K,
+): string {
   const { status, code } = readErrorStatusAndCode(error);
   if (
     status === 401 ||
@@ -63,7 +67,7 @@ export function formatErrorMessage(error: unknown, t: UnknownErrorTranslator): s
     raw = error.trim();
   }
   if (!raw) {
-    return t("common.unknownError");
+    return t(fallbackKey ?? "common.unknownError");
   }
   if (CLEARTEXT_ERROR_RE.test(raw)) {
     return t("mobile.connect.cleartextBlockedHint");

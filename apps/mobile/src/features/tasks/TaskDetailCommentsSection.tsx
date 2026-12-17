@@ -54,7 +54,7 @@ export function TaskDetailCommentsSection({
   const [replyTargetId, setReplyTargetId] = useState<EntityCommentId | null>(null);
   const [replyDraft, setReplyDraft] = useState("");
   const commentAccess = useMobileWriteAccess({ spaceId, entityType: "entity_comment" });
-  const canWriteComment = commentAccess.canAppend && commentAccess.canWriteInSpace(spaceId);
+  const canWriteComment = commentAccess.canAppendInSpace(spaceId);
   const commentsQuery = useInkadeEntityComments(
     { targetType: "task", targetId: taskId },
     { enabled: visible && isConnected },

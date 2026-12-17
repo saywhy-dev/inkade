@@ -14,6 +14,7 @@ import type {
   MobileBorderlessTokens,
   MobileNumericTextStyle,
   MobileThemeColors,
+  MobileToastThemeTokens,
   MobileTypographyTokens,
   PaperPalette,
   SurfacePalette,
@@ -73,6 +74,52 @@ export const LIGHT_DIMMED_SWATCH_TOKENS = {
   primary: "#EDE4D0",
   card: "#FBF7EE",
   border: "#B8A484",
+} as const;
+
+export const SURFACE_SWATCH_BORDER_TOKENS = {
+  system: "rgba(128, 128, 128, 0.45)",
+  light: "rgba(0, 0, 0, 0.24)",
+  dark: "rgba(255, 255, 255, 0.32)",
+  "dark-dimmed": "rgba(255, 255, 255, 0.30)",
+} as const;
+
+export const MOBILE_GLASS_SURFACE_TOKENS = {
+  dark: {
+    scrimRegular: "rgba(18, 20, 26, 0.20)",
+    scrimStrong: "rgba(18, 20, 26, 0.26)",
+    blurBorder: "rgba(255, 255, 255, 0.12)",
+    androidFallbackBg: "#181A20",
+    androidFallbackBorder: "rgba(255, 255, 255, 0.12)",
+    iosSpecularTopBorder: "rgba(255, 255, 255, 0.28)",
+    androidShadow: "rgba(0, 0, 0, 0.34)",
+  },
+  light: {
+    scrimRegular: "rgba(244, 246, 250, 0.22)",
+    scrimStrong: "rgba(244, 246, 250, 0.28)",
+    blurBorder: "rgba(15, 23, 42, 0.11)",
+    androidFallbackBg: "#F6F7FA",
+    androidFallbackBorder: "rgba(15, 23, 42, 0.10)",
+    iosSpecularTopBorder: "rgba(255, 255, 255, 0.7)",
+    androidShadow: "rgba(15, 23, 42, 0.085)",
+  },
+  shadowColor: "#000000",
+} as const;
+
+export const MOBILE_CHIP_DOT_RING_COLORS = {
+  lightIdle: "rgba(15, 23, 42, 0.18)",
+  darkIdle: "rgba(255, 255, 255, 0.28)",
+  lightSelected: "rgba(15, 23, 42, 0.20)",
+  darkSelected: "rgba(255, 255, 255, 0.36)",
+} as const;
+
+export const MOBILE_SWIPE_ACTION_BG_COLORS = {
+  primaryLight: "rgba(59, 114, 222, 0.16)",
+  primaryDark: "rgba(96, 165, 250, 0.16)",
+  success: "rgba(16, 185, 129, 0.16)",
+  warning: "rgba(245, 158, 11, 0.16)",
+  destructive: "rgba(239, 68, 68, 0.16)",
+  defaultLight: "rgba(15, 23, 42, 0.07)",
+  defaultDark: "rgba(255, 255, 255, 0.09)",
 } as const;
 
 export const MOBILE_DARK_GROUND_WARM = "#111215";
@@ -203,9 +250,42 @@ export function resolveMobileBorderlessTokens(
     checkboxBorder: palette.isDark ? STYLE1_CHECKBOX_BORDER_DARK : STYLE1_CHECKBOX_BORDER_LIGHT,
     statusIconForeground: palette.isDark ? STYLE1_STATUS_ICON_DARK : STYLE1_STATUS_ICON_LIGHT,
     todayFlag: palette.isDark ? STYLE1_TODAY_FLAG_DARK : STYLE1_TODAY_FLAG_LIGHT,
+    shadowColor: "#000000",
+    scrimBackdrop: "#000000",
+    pressWash: palette.isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(15, 23, 42, 0.06)",
+    pressWashStrong: palette.isDark ? "rgba(255, 255, 255, 0.09)" : "rgba(15, 23, 42, 0.06)",
+    rowPressWash: palette.isDark ? "rgba(255, 255, 255, 0.045)" : "rgba(15, 23, 42, 0.035)",
+    sheetGrabber: palette.isDark ? "rgba(255, 255, 255, 0.22)" : "rgba(15, 23, 42, 0.16)",
+    sheetTopRim: palette.isDark ? "rgba(255, 255, 255, 0.14)" : STYLE1_SURFACE_RIM_LIGHT,
+    closeWellBg: palette.isDark ? "rgba(255, 255, 255, 0.09)" : "#EFEFF3",
+    segmentedThumbBg: palette.isDark ? elevatedSurface : "#FFFFFF",
+    switchOffThumb: palette.isDark ? "#E4E6EC" : "#FFFFFF",
+    switchOffTrack: palette.isDark ? "#4B5162" : "#D4D7DE",
+    blockquoteForeground: palette.isDark ? "#c2c6ce" : "#45484f",
+    blockquoteSepiaForeground: palette.isDark ? "#cfc6b2" : "#4a4035",
+    activeTabPillBg: palette.isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(15, 23, 42, 0.07)",
+    ringTrack: palette.isDark ? "rgba(255, 255, 255, 0.28)" : "rgba(15, 23, 42, 0.10)",
+    warningWash: palette.isDark ? "rgba(251, 191, 36, 0.09)" : "rgba(217, 119, 6, 0.07)",
+    warningBorder: palette.isDark ? "rgba(251, 191, 36, 0.20)" : "rgba(217, 119, 6, 0.18)",
+    diffDeleteBg: palette.isDark ? "rgba(248, 113, 113, 0.12)" : "rgba(220, 38, 38, 0.075)",
+    diffInsertBg: palette.isDark ? "rgba(52, 211, 153, 0.12)" : "rgba(5, 150, 105, 0.085)",
     ...resolveActionTintTokens(palette.isDark, accentPreset, accent),
   };
 }
+
+const MOBILE_TOAST_TOKENS_DARK: MobileToastThemeTokens = {
+  surface: "#23252B",
+  foreground: "#F4F5F7",
+  actionText: "#93C5FD",
+  border: "rgba(255, 255, 255, 0.10)",
+  buttonBg: "rgba(255, 255, 255, 0.08)",
+  buttonPressedBg: "rgba(255, 255, 255, 0.14)",
+};
+
+const MOBILE_TOAST_TOKENS_LIGHT: MobileToastThemeTokens = {
+  ...MOBILE_TOAST_TOKENS_DARK,
+  surface: "#1C1E23",
+};
 
 type MobileSemanticColorTokens = Pick<
   MobileThemeColors,
@@ -218,6 +298,7 @@ type MobileSemanticColorTokens = Pick<
   | "successSubtle"
   | "warning"
   | "warningSubtle"
+  | "toast"
   | "ade"
   | "highlights"
   | "commentColors"
@@ -233,6 +314,7 @@ export const MOBILE_SEMANTIC_COLORS_DARK: MobileSemanticColorTokens = {
   successSubtle: "rgba(52, 211, 153, 0.16)",
   warning: "#fbbf24",
   warningSubtle: "rgba(251, 191, 36, 0.18)",
+  toast: MOBILE_TOAST_TOKENS_DARK,
   ade: {
     queued: { dot: "#9ca3af", bg: "rgba(156,163,175,0.14)", text: "#d1d5db" },
     running: { dot: "#60a5fa", bg: "rgba(96,165,250,0.16)", text: "#93c5fd" },
@@ -269,6 +351,7 @@ const MOBILE_SEMANTIC_COLORS_LIGHT: MobileSemanticColorTokens = {
   successSubtle: "rgba(4, 120, 87, 0.1)",
   warning: "#92400e",
   warningSubtle: "rgba(180, 83, 9, 0.12)",
+  toast: MOBILE_TOAST_TOKENS_LIGHT,
   ade: {
     queued: { dot: "#6b7280", bg: "rgba(107,114,128,0.1)", text: "#4b5563" },
     running: { dot: "#2563eb", bg: "rgba(37,99,235,0.1)", text: "#1d4ed8" },

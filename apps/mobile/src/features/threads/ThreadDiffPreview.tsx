@@ -104,8 +104,8 @@ export function ThreadDiffPreview({
   if (resolved.lines.length === 0) return null;
 
   const containerRadius = theme.radii.pill === 0 ? 0 : 14;
-  const deleteRowBg = theme.isDark ? "rgba(248, 113, 113, 0.12)" : "rgba(220, 38, 38, 0.075)";
-  const insertRowBg = theme.isDark ? "rgba(52, 211, 153, 0.12)" : "rgba(5, 150, 105, 0.085)";
+  const deleteRowBg = theme.colors.diffDeleteBg;
+  const insertRowBg = theme.colors.diffInsertBg;
 
   return (
     <View

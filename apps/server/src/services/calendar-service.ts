@@ -46,13 +46,13 @@ import {
   createCalendarRefreshErrorCommand,
   type CalendarIcsFetchResult,
 } from "./calendar/commands.ts";
+import { sanitizeTimeZone } from "./calendar-timezone.ts";
 import {
   expandCachedCalendarEvents,
   ICS_FETCH_TIMEOUT_MS,
   MAX_ICS_BYTES,
   normalizeCalendarFeedUrl,
   parseWindowBoundary,
-  sanitizeTimeZone,
 } from "./calendar-service-ics.ts";
 import {
   assertAdminPrincipal,
@@ -563,10 +563,9 @@ export class CalendarService {
     let endKey: string;
     if (isPlain(endTrimmed)) {
       endKey = endTrimmed;
-    } else if (!explicitTz && hasOffset(endTrimmed)) {
-      endKey = endTrimmed.slice(0, 10);
     } else {
-      const tz = explicitTz ?? "UTC";
+      const offsetMatch = !explicitTz ? endTrimmed.match(/([+-]\d{2}:\d{2})$/) : null;
+      const tz = explicitTz ?? offsetMatch?.[1] ?? "UTC";
       const endInstant = Temporal.Instant.from(endTrimmed);
       if (Temporal.Instant.compare(endInstant, startInstant) < 0) {
         return null;

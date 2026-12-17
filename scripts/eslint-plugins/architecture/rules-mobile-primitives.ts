@@ -11,7 +11,24 @@ const RAW_MOBILE_PRIMITIVE_REPLACEMENTS: Readonly<Record<string, string>> = {
   TextInput: "MobileInput or MobileSearchInput from src/components/native",
   Switch: "MobileSwitch from src/components/native",
   Alert: "ConfirmActionSheet or ToastHost",
+  Modal: "MobileBottomSheet or ConfirmActionSheet from src/components/native",
 };
+
+const ALLOWED_RAW_MOBILE_PRIMITIVE_FILES: Readonly<Record<string, readonly string[]>> = {
+  TextInput: [
+    "/apps/mobile/src/components/native/MobileInput.tsx",
+    "/apps/mobile/src/components/native/MobileSearchInput.tsx",
+  ],
+  Switch: ["/apps/mobile/src/components/native/MobileSwitch.tsx"],
+  Modal: ["/apps/mobile/src/components/native/MobileBottomSheet.tsx"],
+};
+
+function isAllowedRawPrimitiveInFile(normalizedPath: string, primitiveName: string): boolean {
+  const allowedSuffixes = ALLOWED_RAW_MOBILE_PRIMITIVE_FILES[primitiveName];
+  return allowedSuffixes ? allowedSuffixes.some((suffix) => normalizedPath.endsWith(suffix)) : false;
+}
+
+const RGBA_LITERAL_RE = /\brgba?\(\s*\d+/i;
 
 const HEX_LONG_RE = /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const HEX_SHORT_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4})$/;
@@ -303,22 +320,32 @@ export const mobilePrimitiveRules: Record<string, EslintRuleModule> = {
       type: "problem",
       docs: {
         description:
-          "Disallow direct TextInput, Switch, and Alert runtime imports from react-native in apps/mobile/src/features/** and apps/mobile/app/** (tests exempt).",
+          "Disallow direct TextInput, Switch, Alert, and Modal runtime imports from react-native in Mobile app/src UI layers outside canonical primitive wrappers (tests exempt).",
       },
       schema: [],
       messages: {
         rawMobilePrimitive:
-          "Do not import raw '{{name}}' from react-native in Mobile features/app; use {{replacement}} instead.",
+          "Do not import raw '{{name}}' from react-native in Mobile UI/app modules; use {{replacement}} instead.",
       },
     },
     create(context: EslintRuleContext) {
       const normalized = normalizePath(getContextFilename(context));
       const inScope =
-        /(?:^|\/)apps\/mobile\/(?:src\/features|app)\/.*\.(?:ts|tsx)$/.test(normalized) &&
-        !isTestOrHarnessPath(normalized);
+        /(?:^|\/)apps\/mobile\/(?:src\/(?:features|components|lib|shell|capture|editor)|app)\/.*\.(?:ts|tsx)$/.test(
+          normalized,
+        ) && !isTestOrHarnessPath(normalized);
       if (!inScope) return {};
 
       const rnNamespaces = new Set<string>();
+      const reportIfForbidden = (node: AstNodeLike, primitiveName: string): void => {
+        const replacement = RAW_MOBILE_PRIMITIVE_REPLACEMENTS[primitiveName];
+        if (!replacement || isAllowedRawPrimitiveInFile(normalized, primitiveName)) return;
+        context.report({
+          node,
+          messageId: "rawMobilePrimitive",
+          data: { name: primitiveName, replacement },
+        });
+      };
 
       return {
         ImportDeclaration(node: AstNodeLike) {
@@ -334,14 +361,7 @@ export const mobilePrimitiveRules: Record<string, EslintRuleModule> = {
             if (spec.type !== "ImportSpecifier" || spec.importKind === "type") continue;
             const imported = spec.imported as AstNodeLike | undefined;
             const importedName = typeof imported?.name === "string" ? imported.name : "";
-            const replacement = RAW_MOBILE_PRIMITIVE_REPLACEMENTS[importedName];
-            if (replacement) {
-              context.report({
-                node: spec,
-                messageId: "rawMobilePrimitive",
-                data: { name: importedName, replacement },
-              });
-            }
+            reportIfForbidden(spec, importedName);
           }
         },
         VariableDeclarator(node: AstNodeLike) {
@@ -355,14 +375,7 @@ export const mobilePrimitiveRules: Record<string, EslintRuleModule> = {
           for (const prop of (id.properties as readonly AstNodeLike[] | undefined) ?? []) {
             if (prop.type !== "Property") continue;
             const keyName = resolveKeyName(prop.key as AstNodeLike | undefined, Boolean(prop.computed));
-            const replacement = RAW_MOBILE_PRIMITIVE_REPLACEMENTS[keyName];
-            if (replacement) {
-              context.report({
-                node: prop,
-                messageId: "rawMobilePrimitive",
-                data: { name: keyName, replacement },
-              });
-            }
+            reportIfForbidden(prop, keyName);
           }
         },
         MemberExpression(node: AstNodeLike) {
@@ -378,14 +391,7 @@ export const mobilePrimitiveRules: Record<string, EslintRuleModule> = {
           ) {
             return;
           }
-          const replacement = RAW_MOBILE_PRIMITIVE_REPLACEMENTS[prop.name];
-          if (replacement) {
-            context.report({
-              node,
-              messageId: "rawMobilePrimitive",
-              data: { name: prop.name, replacement },
-            });
-          }
+          reportIfForbidden(node, prop.name);
         },
         JSXMemberExpression(node: AstNodeLike) {
           const obj = node.object as AstNodeLike | undefined;
@@ -399,14 +405,7 @@ export const mobilePrimitiveRules: Record<string, EslintRuleModule> = {
           ) {
             return;
           }
-          const replacement = RAW_MOBILE_PRIMITIVE_REPLACEMENTS[prop.name];
-          if (replacement) {
-            context.report({
-              node,
-              messageId: "rawMobilePrimitive",
-              data: { name: prop.name, replacement },
-            });
-          }
+          reportIfForbidden(node, prop.name);
         },
       };
     },
@@ -428,7 +427,7 @@ export const mobilePrimitiveRules: Record<string, EslintRuleModule> = {
     create(context: EslintRuleContext) {
       const normalized = normalizePath(getContextFilename(context));
       const inScope =
-        /(?:^|\/)apps\/mobile\/(?:src\/(?:features|components|editor)|app)\/.*\.(?:ts|tsx)$/.test(
+        /(?:^|\/)apps\/mobile\/(?:src\/(?:features|components|lib|shell|capture|editor)|app)\/.*\.(?:ts|tsx)$/.test(
           normalized,
         ) && !isTestOrHarnessPath(normalized);
       if (!inScope) return {};
@@ -527,7 +526,7 @@ export const mobilePrimitiveRules: Record<string, EslintRuleModule> = {
         return {};
       }
       const inScope =
-        /(?:^|\/)apps\/mobile\/(?:src\/(?:features|shell|capture|lib)|app)\/.*\.(?:ts|tsx)$/.test(
+        /(?:^|\/)apps\/mobile\/(?:src\/(?:features|components|shell|capture|lib)|app)\/.*\.(?:ts|tsx)$/.test(
           normalized,
         );
       if (!inScope) return {};
@@ -552,6 +551,60 @@ export const mobilePrimitiveRules: Record<string, EslintRuleModule> = {
           const text = getStaticTemplateString(node);
           if (text !== null) {
             checkHex(node, text);
+          }
+        },
+      };
+    },
+  },
+
+  "no-mobile-hardcoded-rgba": {
+    meta: {
+      type: "problem",
+      docs: {
+        description:
+          "Disallow hardcoded rgb()/rgba() color literals in Mobile UI/lib/app files outside apps/mobile/src/theme/** (tests exempt).",
+      },
+      schema: [],
+      messages: {
+        hardcodedMobileRgba:
+          "Do not hardcode rgba()/rgb() color '{{rgba}}' outside apps/mobile/src/theme/**; read semantic colors from useMobileTheme() or theme/tokens.ts.",
+      },
+    },
+    create(context: EslintRuleContext) {
+      const normalized = normalizePath(getContextFilename(context));
+      if (
+        isTestOrHarnessPath(normalized) ||
+        /(?:^|\/)apps\/mobile\/src\/theme\//.test(normalized)
+      ) {
+        return {};
+      }
+      const inScope =
+        /(?:^|\/)apps\/mobile\/(?:src\/(?:features|components|shell|capture|lib)|app)\/.*\.(?:ts|tsx)$/.test(
+          normalized,
+        );
+      if (!inScope) return {};
+
+      const checkRgba = (node: AstNodeLike, value: string): void => {
+        const trimmed = value.trim();
+        if (RGBA_LITERAL_RE.test(trimmed)) {
+          context.report({
+            node,
+            messageId: "hardcodedMobileRgba",
+            data: { rgba: trimmed },
+          });
+        }
+      };
+
+      return {
+        Literal(node: AstNodeLike) {
+          if (typeof node.value === "string") {
+            checkRgba(node, node.value);
+          }
+        },
+        TemplateLiteral(node: AstNodeLike) {
+          const text = getStaticTemplateString(node);
+          if (text !== null) {
+            checkRgba(node, text);
           }
         },
       };

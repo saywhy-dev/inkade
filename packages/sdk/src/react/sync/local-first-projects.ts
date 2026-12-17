@@ -21,7 +21,7 @@ import {
   type UpdateMilestoneInput,
   type UpdateProjectInput,
 } from "@inkade/core";
-import type { LocalReplicaStore } from "@inkade/sync-engine";
+import type { LocalReplicaStore, StoredSyncEntity } from "@inkade/sync-engine";
 import type { InkadeClient } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
@@ -34,7 +34,7 @@ import {
 } from "../replica/replica-project-stats.ts";
 import { buildReplicaEntityRecord } from "../replica/replica-readers.ts";
 import { useOptionalSyncEngine, type SyncEngineContextValue } from "../sync-provider.tsx";
-import { resolveWorkspaceId } from "./sync-hook-helpers.ts";
+import { hasReplicaEntityAdvanced, resolveWorkspaceId } from "./sync-hook-helpers.ts";
 
 export interface LocalFirstCreateProjectInput {
   readonly id?: ProjectId | undefined;
@@ -182,6 +182,92 @@ async function runCreateProject(
   return { project: optimisticWithStats, mutationId: record.mutationId };
 }
 
+const DIRECT_PROJECT_PATCH_KEYS = [
+  "spaceId",
+  "slug",
+  "name",
+  "summary",
+  "icon",
+  "color",
+  "status",
+  "descriptionDocId",
+  "guidanceDocId",
+  "startDate",
+  "targetDate",
+  "properties",
+  "sortOrder",
+] as const satisfies readonly (keyof UpdateProjectInput & keyof ProjectRecord)[];
+
+function buildOptimisticProjectUpdate(
+  existing: ProjectRecord | null,
+  patch: UpdateProjectInput,
+  nowIso: string,
+): ProjectRecord | null {
+  if (!existing) return null;
+  const patched: Partial<ProjectRecord> = {};
+  for (const key of DIRECT_PROJECT_PATCH_KEYS) {
+    if (patch[key] !== undefined) {
+      Object.assign(patched, { [key]: patch[key] });
+    }
+  }
+  return {
+    ...existing,
+    ...patched,
+    ...(patch.leadId !== undefined
+      ? { leadId: patch.leadId ? asUserId(patch.leadId) : null }
+      : {}),
+    ...(patch.archived !== undefined
+      ? { archivedAt: patch.archived ? nowIso : null }
+      : {}),
+    updatedAt: nowIso,
+  };
+}
+
+async function persistUpdatedProjectToReplicaAndCaches(params: {
+  readonly queryClient: QueryClient;
+  readonly replicaStore: LocalReplicaStore | null;
+  readonly projectId: ProjectId;
+  readonly existingEntity: StoredSyncEntity<ProjectRecord> | null;
+  readonly updated: ProjectRecord | null;
+  readonly nowIso: string;
+}): Promise<ProjectRecord | null> {
+  const { queryClient, replicaStore, projectId, existingEntity, updated, nowIso } = params;
+  if (!replicaStore) {
+    if (updated) {
+      queryClient.setQueryData(
+        inkadeQueryKeys.project(projectId),
+        withPreservedProjectTaskStats(queryClient, updated),
+      );
+    }
+    return updated;
+  }
+  const latestEntity = await replicaStore.getEntity<ProjectRecord>("project", projectId);
+  if (updated && !hasReplicaEntityAdvanced(latestEntity, existingEntity)) {
+    await replicaStore.applyEntriesMonotonic([
+      buildReplicaEntityRecord("project", projectId, updated, {
+        existing: latestEntity ?? existingEntity,
+        spaceId: updated.spaceId,
+        scopeRootType: "space",
+        scopeRootId: updated.spaceId,
+        version: updated.version,
+        updatedAt: nowIso,
+      }),
+    ]);
+  }
+  await syncProjectListCaches(queryClient, replicaStore);
+  const enriched = await readReplicaProjectWithTaskStats(replicaStore, projectId);
+  if (enriched) {
+    queryClient.setQueryData(inkadeQueryKeys.project(projectId), enriched);
+    return enriched;
+  }
+  if (updated) {
+    const fallback = withPreservedProjectTaskStats(queryClient, updated);
+    queryClient.setQueryData(inkadeQueryKeys.project(projectId), fallback);
+    return fallback;
+  }
+  return null;
+}
+
 async function runUpdateProject(
   deps: ProjectRunnerDeps,
   vars: LocalFirstUpdateProjectInput,
@@ -203,34 +289,7 @@ async function runUpdateProject(
     deps.queryClient.getQueryData<ProjectRecord>(inkadeQueryKeys.project(vars.projectId)) ??
     null;
   const nowIso = new Date().toISOString();
-  const updated: ProjectRecord | null = existing
-    ? {
-        ...existing,
-        ...(vars.patch.spaceId !== undefined ? { spaceId: vars.patch.spaceId } : {}),
-        ...(vars.patch.slug !== undefined ? { slug: vars.patch.slug } : {}),
-        ...(vars.patch.name !== undefined ? { name: vars.patch.name } : {}),
-        ...(vars.patch.summary !== undefined ? { summary: vars.patch.summary } : {}),
-        ...(vars.patch.icon !== undefined ? { icon: vars.patch.icon } : {}),
-        ...(vars.patch.color !== undefined ? { color: vars.patch.color } : {}),
-        ...(vars.patch.status !== undefined ? { status: vars.patch.status } : {}),
-        ...(vars.patch.leadId !== undefined
-          ? { leadId: vars.patch.leadId ? asUserId(vars.patch.leadId) : null }
-          : {}),
-        ...(vars.patch.descriptionDocId !== undefined ? { descriptionDocId: vars.patch.descriptionDocId } : {}),
-        ...(vars.patch.guidanceDocId !== undefined ? { guidanceDocId: vars.patch.guidanceDocId } : {}),
-        ...(vars.patch.startDate !== undefined ? { startDate: vars.patch.startDate } : {}),
-        ...(vars.patch.targetDate !== undefined ? { targetDate: vars.patch.targetDate } : {}),
-        ...(vars.patch.properties !== undefined ? { properties: vars.patch.properties } : {}),
-        ...(vars.patch.sortOrder !== undefined ? { sortOrder: vars.patch.sortOrder } : {}),
-        archivedAt:
-          vars.patch.archived === undefined
-            ? existing.archivedAt
-            : vars.patch.archived
-              ? nowIso
-              : null,
-        updatedAt: nowIso,
-      }
-    : null;
+  const updated = buildOptimisticProjectUpdate(existing, vars.patch, nowIso);
 
   const baseVersion = vars.baseVersion ?? existing?.version;
   const record = await deps.syncCtx.engine.enqueueMutation({
@@ -241,28 +300,14 @@ async function runUpdateProject(
     patch: vars.patch,
   });
 
-  if (updated && replicaStore) {
-    await replicaStore.applyEntriesMonotonic([
-      buildReplicaEntityRecord("project", vars.projectId, updated, {
-        existing: existingEntity,
-        spaceId: updated.spaceId,
-        scopeRootType: "space",
-        scopeRootId: updated.spaceId,
-        version: updated.version,
-        updatedAt: nowIso,
-      }),
-    ]);
-    await syncProjectListCaches(deps.queryClient, replicaStore);
-    const enriched =
-      (await readReplicaProjectWithTaskStats(replicaStore, vars.projectId)) ??
-      withPreservedProjectTaskStats(deps.queryClient, updated);
-    deps.queryClient.setQueryData(inkadeQueryKeys.project(vars.projectId), enriched);
-  } else if (updated) {
-    deps.queryClient.setQueryData(
-      inkadeQueryKeys.project(vars.projectId),
-      withPreservedProjectTaskStats(deps.queryClient, updated),
-    );
-  }
+  const resultProject = await persistUpdatedProjectToReplicaAndCaches({
+    queryClient: deps.queryClient,
+    replicaStore,
+    projectId: vars.projectId,
+    existingEntity,
+    updated,
+    nowIso,
+  });
   if (
     vars.patch.guidanceDocId !== undefined ||
     vars.patch.descriptionDocId !== undefined ||
@@ -270,7 +315,7 @@ async function runUpdateProject(
   ) {
     await Promise.all(inkadeInvalidations.guidanceChanged(deps.queryClient, vars.projectId));
   }
-  return { project: updated, mutationId: record.mutationId };
+  return { project: resultProject, mutationId: record.mutationId };
 }
 
 async function runRemoveProject(

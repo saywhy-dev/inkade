@@ -101,7 +101,6 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   itemCard: {
-    borderRadius: 12,
     padding: 12,
     gap: 8,
   },

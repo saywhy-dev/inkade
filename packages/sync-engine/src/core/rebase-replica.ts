@@ -4,6 +4,7 @@ import {
   isCustomEntityType,
   isKnownSyncEntityType,
   isPlainRecord,
+  resolveSyncOpMetadata,
   type DocumentId,
   type OpenEntityType,
   type PdfAnnotation,
@@ -177,6 +178,141 @@ function getOpPrimaryEntityId(op: SyncMutationOp): string {
   return op.op === "prose.patch" ? op.documentId : op.entityId;
 }
 
+async function reconcileDailyPlaceholdersForCanonicalDoc(
+  replicaStore: LocalReplicaStore,
+  canonicalDocId: string,
+  dailyDate: string,
+  nowIso: string,
+): Promise<DocumentId[]> {
+  if (dailyDate.length === 0) return [];
+  const docs = await replicaStore.listEntities("document");
+  const placeholders = docs.filter(
+    (d) =>
+      d.syncSeq === 0 &&
+      d.entityId !== canonicalDocId &&
+      isPlainRecord(d.data) &&
+      d.data.dailyDate === dailyDate,
+  );
+  if (placeholders.length === 0) return [];
+
+  const placeholderIds = new Set(placeholders.map((p) => p.entityId));
+  const allNodes = await replicaStore.listEntities("outline_node");
+  const repointedNodes: StoredSyncEntity[] = [];
+  for (const node of allNodes) {
+    const nodeData = isPlainRecord(node.data) ? node.data : null;
+    const isChildOfPlaceholder =
+      (node.scopeRootId !== null && placeholderIds.has(node.scopeRootId)) ||
+      (nodeData !== null &&
+        typeof nodeData.documentId === "string" &&
+        placeholderIds.has(nodeData.documentId));
+    if (!isChildOfPlaceholder) continue;
+    repointedNodes.push({
+      ...node,
+      scopeRootType: "document",
+      scopeRootId: canonicalDocId,
+      updatedAt: node.updatedAt || nowIso,
+      data: nodeData ? { ...nodeData, documentId: canonicalDocId } : node.data,
+    });
+  }
+  const deletes: EntityDeleteRef[] = placeholders.map((p) => ({
+    entityType: "document",
+    entityId: p.entityId,
+  }));
+  await replicaStore.applyEntriesMonotonic(repointedNodes, deletes);
+  return placeholders.map((p) => asDocumentId(p.entityId));
+}
+
+export async function pruneDiscardedDailyAppendOptimistic(
+  replicaStore: LocalReplicaStore,
+  op: Extract<SyncMutationOp, { op: "daily.append" }>,
+): Promise<{ readonly pruned: boolean; readonly deletedDocIds: DocumentId[] }> {
+  let pruned = false;
+  const existingNode = await replicaStore.getEntity("outline_node", op.nodeId);
+  if (existingNode && existingNode.syncSeq === 0) {
+    await replicaStore.deleteEntity("outline_node", op.nodeId);
+    pruned = true;
+  }
+
+  const docs = await replicaStore.listEntities("document");
+  const placeholders = docs.filter(
+    (d) =>
+      d.syncSeq === 0 &&
+      isPlainRecord(d.data) &&
+      d.data.dailyDate === op.date,
+  );
+  if (placeholders.length === 0) {
+    return { pruned, deletedDocIds: [] };
+  }
+
+  const remainingNodes = await replicaStore.listEntities("outline_node");
+  const referencedDocIds = new Set<string>();
+  for (const node of remainingNodes) {
+    if (node.scopeRootId) referencedDocIds.add(node.scopeRootId);
+    if (isPlainRecord(node.data) && typeof node.data.documentId === "string") {
+      referencedDocIds.add(node.data.documentId);
+    }
+  }
+
+  const deletedDocIds: DocumentId[] = [];
+  for (const placeholder of placeholders) {
+    if (referencedDocIds.has(placeholder.entityId)) continue;
+    await replicaStore.deleteByRoot("document", placeholder.entityId);
+    deletedDocIds.push(asDocumentId(placeholder.entityId));
+    pruned = true;
+  }
+  return { pruned, deletedDocIds };
+}
+
+const OPTIMISTIC_ROOT_DELETE_TYPES = new Set<OpenEntityType>([
+  "document",
+  "space",
+  "project",
+  "task",
+]);
+
+function isOptimisticRelationCreate(
+  op: SyncMutationOp,
+): op is Extract<SyncMutationOp, { readonly op: "relation.mutate" }> {
+  return (
+    op.op === "relation.mutate" &&
+    (op.action === "create" || op.action === "attach" || op.action === "bind")
+  );
+}
+
+/**
+ * Prunes a local-only (`syncSeq === 0`) optimistic entity created by a non-daily sync op when
+ * that op is discarded or rejected without authoritative server state.
+ */
+export async function pruneDiscardedNonDailyOptimistic(
+  replicaStore: LocalReplicaStore,
+  op: SyncMutationOp,
+): Promise<{ readonly pruned: boolean; readonly deletedDocId?: DocumentId | undefined }> {
+  if (isOptimisticRelationCreate(op)) {
+    const existing = await replicaStore.getEntity(op.relation, op.entityId);
+    if (existing && existing.syncSeq === 0) {
+      await replicaStore.deleteEntity(op.relation, op.entityId);
+      return { pruned: true };
+    }
+    return { pruned: false };
+  }
+  const metadata = resolveSyncOpMetadata(op);
+  const entityType = metadata.entityType;
+  if (metadata.optimisticCreatePrune && op.op !== "prose.patch" && op.op !== "outline.batch") {
+    const existing = await replicaStore.getEntity(entityType, op.entityId);
+    if (existing && existing.syncSeq === 0) {
+      if (OPTIMISTIC_ROOT_DELETE_TYPES.has(entityType) || isCustomEntityType(entityType)) {
+        await replicaStore.deleteByRoot(entityType, op.entityId);
+      } else {
+        await replicaStore.deleteEntity(entityType, op.entityId);
+      }
+      return entityType === "document"
+        ? { pruned: true, deletedDocId: asDocumentId(op.entityId) }
+        : { pruned: true };
+    }
+  }
+  return { pruned: false };
+}
+
 async function buildAndApplyReplicaPut(
   replicaStore: LocalReplicaStore,
   op: SyncMutationOp,
@@ -185,7 +321,10 @@ async function buildAndApplyReplicaPut(
   rawEntity: Record<string, unknown> | null,
   result: SyncPushMutationResult,
   nowIso: string,
-): Promise<{ readonly searchUpsertDoc?: Record<string, unknown> | undefined }> {
+): Promise<{
+  readonly searchUpsertDoc?: Record<string, unknown> | undefined;
+  readonly searchDeleteDocIds?: readonly DocumentId[] | undefined;
+}> {
   const opEntityId = getOpPrimaryEntityId(op);
   const existingCanonical = await replicaStore.getEntity(entityType, entityId);
   const existingOptimistic = opEntityId !== entityId
@@ -240,7 +379,25 @@ async function buildAndApplyReplicaPut(
     ? [{ entityType, entityId: opEntityId }]
     : undefined;
   const applyRes = await replicaStore.applyEntriesMonotonic([entry], deletes);
-  return applyRes.appliedCount > 0 && entityType === "document" ? { searchUpsertDoc: data } : {};
+  let evictedDailyPlaceholders: DocumentId[] = [];
+  if (
+    entityType === "document" &&
+    typeof data.dailyDate === "string" &&
+    data.dailyDate.length > 0
+  ) {
+    evictedDailyPlaceholders = await reconcileDailyPlaceholdersForCanonicalDoc(
+      replicaStore,
+      entityId,
+      data.dailyDate,
+      nowIso,
+    );
+  }
+  return {
+    ...(applyRes.appliedCount > 0 && entityType === "document" ? { searchUpsertDoc: data } : {}),
+    ...(evictedDailyPlaceholders.length > 0
+      ? { searchDeleteDocIds: evictedDailyPlaceholders }
+      : {}),
+  };
 }
 
 export async function applySettledEntityToReplica(
@@ -251,6 +408,7 @@ export async function applySettledEntityToReplica(
 ): Promise<{
   readonly searchUpsertDoc?: Record<string, unknown> | undefined;
   readonly searchDeleteDocId?: DocumentId | undefined;
+  readonly searchDeleteDocIds?: readonly DocumentId[] | undefined;
 }> {
   const opEntityId = getOpPrimaryEntityId(op);
   if (result.entityType !== undefined && !isKnownSyncEntityType(result.entityType)) {

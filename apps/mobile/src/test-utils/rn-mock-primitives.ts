@@ -1,4 +1,12 @@
-import React, { createContext, forwardRef, useContext, useImperativeHandle } from "react";
+import React, {
+  createContext,
+  forwardRef,
+  useContext,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import {
   flattenMockStyle,
   resolveCommonAttrs,
@@ -54,28 +62,131 @@ interface MockAnimationHandle {
   reset(): void;
 }
 
+export interface MockModalDelayedExitOptions {
+  readonly enabled: boolean;
+  readonly delayMs?: number | undefined;
+}
+
+const modalDelayedExitState: { enabled: boolean; delayMs: number | null } = {
+  enabled: false,
+  delayMs: null,
+};
+
+interface PendingExitFlusher {
+  flush(finished: boolean): void;
+  cancelTimer(): void;
+}
+
+const pendingDelayedExitFlushers = new Set<PendingExitFlusher>();
+
+function registerDelayedExitFlusher(
+  onFlush: (finished: boolean) => void,
+): PendingExitFlusher {
+  let completed = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const entry: PendingExitFlusher = {
+    flush(finished: boolean) {
+      if (completed) return;
+      completed = true;
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      pendingDelayedExitFlushers.delete(entry);
+      onFlush(finished);
+    },
+    cancelTimer() {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      pendingDelayedExitFlushers.delete(entry);
+    },
+  };
+  pendingDelayedExitFlushers.add(entry);
+  if (modalDelayedExitState.delayMs !== null) {
+    timer = setTimeout(() => entry.flush(true), modalDelayedExitState.delayMs);
+  }
+  return entry;
+}
+
+export function setMockModalDelayedExit(
+  options: boolean | MockModalDelayedExitOptions,
+): void {
+  const enabled = typeof options === "boolean" ? options : options.enabled;
+  const delayMs =
+    typeof options === "object" && typeof options.delayMs === "number" ? options.delayMs : null;
+  modalDelayedExitState.enabled = enabled;
+  modalDelayedExitState.delayMs = delayMs;
+  if (!enabled) {
+    flushPendingMockModalExits();
+  }
+}
+
+export function flushPendingMockModalExits(): void {
+  for (const entry of [...pendingDelayedExitFlushers]) {
+    entry.flush(true);
+  }
+}
+
+export function resetMockModalDelayedExit(): void {
+  modalDelayedExitState.enabled = false;
+  modalDelayedExitState.delayMs = null;
+  for (const entry of [...pendingDelayedExitFlushers]) {
+    entry.cancelTimer();
+  }
+  pendingDelayedExitFlushers.clear();
+}
+
 function makeInstantAnimation(target?: MockAnimatedValue, toValue?: number): MockAnimationHandle {
+  let activeFlusher: PendingExitFlusher | null = null;
   return {
     start(cb) {
+      if (modalDelayedExitState.enabled && cb) {
+        activeFlusher = registerDelayedExitFlusher((finished) => {
+          activeFlusher = null;
+          if (finished && target && typeof toValue === "number") target.setValue(toValue);
+          cb({ finished });
+        });
+        return;
+      }
       if (target && typeof toValue === "number") target.setValue(toValue);
       cb?.({ finished: true });
     },
-    stop() {},
-    reset() {},
+    stop() {
+      activeFlusher?.flush(false);
+      activeFlusher = null;
+    },
+    reset() {
+      activeFlusher?.cancelTimer();
+      activeFlusher = null;
+    },
   };
 }
 
 function makeCompositeAnimation(anims: readonly MockAnimationHandle[]): MockAnimationHandle {
+  let activeFlusher: PendingExitFlusher | null = null;
   return {
     start(cb) {
       for (const anim of anims) anim.start();
+      if (modalDelayedExitState.enabled && cb) {
+        activeFlusher = registerDelayedExitFlusher((finished) => {
+          activeFlusher = null;
+          cb({ finished });
+        });
+        return;
+      }
       cb?.({ finished: true });
     },
     stop() {
       for (const anim of anims) anim.stop();
+      activeFlusher?.flush(false);
+      activeFlusher = null;
     },
     reset() {
       for (const anim of anims) anim.reset();
+      activeFlusher?.cancelTimer();
+      activeFlusher = null;
     },
   };
 }
@@ -237,11 +348,62 @@ export function MockActivityIndicator(props: AnyProps): React.ReactElement {
 }
 
 export function MockModal(props: AnyProps): React.ReactElement | null {
-  if (props.visible === false) return null;
+  const isVisible = props.visible !== false;
+  const prevVisibleRef = useRef(isVisible);
+  const lastChildrenRef = useRef<React.ReactNode>(props.children as React.ReactNode);
+  const onDismissRef = useRef(props.onDismiss as (() => void) | undefined);
+  onDismissRef.current = props.onDismiss as (() => void) | undefined;
+  if (isVisible) {
+    lastChildrenRef.current = props.children as React.ReactNode;
+  }
+
+  const [exiting, setExiting] = useState(false);
+  const activeExitFlusherRef = useRef<PendingExitFlusher | null>(null);
+
+  useEffect(() => {
+    const wasVisible = prevVisibleRef.current;
+    prevVisibleRef.current = isVisible;
+
+    if (isVisible) {
+      activeExitFlusherRef.current?.cancelTimer();
+      activeExitFlusherRef.current = null;
+      if (exiting) setExiting(false);
+      return;
+    }
+
+    if (wasVisible && modalDelayedExitState.enabled) {
+      setExiting(true);
+      activeExitFlusherRef.current?.cancelTimer();
+      activeExitFlusherRef.current = registerDelayedExitFlusher((finished) => {
+        activeExitFlusherRef.current = null;
+        setExiting(false);
+        if (finished) onDismissRef.current?.();
+      });
+    } else if (!modalDelayedExitState.enabled && exiting) {
+      setExiting(false);
+    }
+  }, [exiting, isVisible]);
+
+  useEffect(
+    () => () => {
+      activeExitFlusherRef.current?.cancelTimer();
+      activeExitFlusherRef.current = null;
+    },
+    [],
+  );
+
+  const shouldRenderAsExiting =
+    !isVisible && (exiting || (prevVisibleRef.current && modalDelayedExitState.enabled));
+  if (!isVisible && !shouldRenderAsExiting) return null;
+
   return React.createElement(
     "div",
-    { ...resolveCommonAttrs(props), "data-rn-modal": "true" },
-    props.children as React.ReactNode,
+    {
+      ...resolveCommonAttrs(props),
+      "data-rn-modal": "true",
+      ...(shouldRenderAsExiting ? { "data-rn-modal-exiting": "true" } : {}),
+    },
+    (isVisible ? props.children : lastChildrenRef.current) as React.ReactNode,
   );
 }
 

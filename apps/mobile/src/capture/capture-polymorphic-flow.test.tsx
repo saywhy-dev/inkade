@@ -3,7 +3,7 @@ import { asDocumentId, type DocumentId } from "@inkade/core";
 import { enUS } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import React from "react";
-import { ensureRnModuleMocks, setInkadeMediaNativeMockModule } from "../test-utils/rn-module-mocks.ts";
+import { ensureRnModuleMocks, setExpoMediaMocksForTesting } from "../test-utils/rn-module-mocks.ts";
 import {
   renderMobileScreen,
   type RenderedMobileScreen,
@@ -24,7 +24,7 @@ beforeAll(async () => {
 });
 
 afterEach(async () => {
-  setInkadeMediaNativeMockModule(null);
+  setExpoMediaMocksForTesting(null);
   if (activeScreen) {
     await activeScreen.unmount();
     activeScreen = null;
@@ -244,31 +244,22 @@ describe("polymorphic capture task mode uses local-first task creation", () => {
 });
 
 describe("Capture default native media resolution, query invalidation & voice lifecycle", () => {
-  test("default non-injected CaptureModalScreen reaches upload, import.commit, and ingestAudio.transcribe and invalidates caches without duplicate voice writes", async () => {
-    setInkadeMediaNativeMockModule({
-      isPhotoPickerSupported: true,
-      isFilePickerSupported: true,
-      isVoiceRecorderSupported: true,
-      pickPhotoAsync: () =>
-        Promise.resolve({
-          filename: "native-shot.png",
-          mimeType: "image/png",
-          dataBase64: "AQIDBA==",
-        }),
-      pickFileAsync: () =>
-        Promise.resolve({
-          filename: "notes.md",
-          mimeType: "text/markdown",
-          dataBase64: "IyBOb3Rlcw==",
-        }),
-      startVoiceRecordingAsync: () => Promise.resolve(true),
-      stopVoiceRecordingAsync: () =>
-        Promise.resolve({
-          filename: "voice.m4a",
-          mimeType: "audio/mp4",
-          dataBase64: "BQYHCA==",
-        }),
-      cancelVoiceRecordingAsync: () => Promise.resolve(),
+  test("default non-injected CaptureModalScreen reaches upload, import.commit, and ingestAudio.transcribe via Expo SDK 58 URIs and invalidates caches without duplicate voice writes", async () => {
+    setExpoMediaMocksForTesting({
+      pickedPhoto: {
+        uri: "file:///mock-sandbox/cache/native-shot.png",
+        fileName: "native-shot.png",
+        width: 4032,
+        height: 3024,
+        fileSize: 4096,
+      },
+      pickedFile: {
+        uri: "file:///mock-sandbox/cache/notes.md",
+        name: "notes.md",
+        mimeType: "text/markdown",
+        size: 1024,
+      },
+      voiceSupported: true,
     });
 
     const screen = await renderCapture();
@@ -279,13 +270,13 @@ describe("Capture default native media resolution, query invalidation & voice li
       return origInvalidate(filters);
     };
 
-    // 1. Photo uses default InkadeMediaModule -> POST /api/v1/attachments
+    // 1. Photo uses Expo ImagePicker + ImageManipulator + File.upload -> POST /api/v1/attachments
     await screen.press(screen.getByTestId("capture-media-photo"));
     await screen.waitFor(() =>
       screen.requests.some((r) => r.method === "POST" && r.path === "/api/v1/attachments"),
     );
 
-    // 2. File import uses default InkadeMediaModule -> POST /api/v1/import/commit + invalidates documents/inbox
+    // 2. File import uses Expo DocumentPicker + File.upload -> POST /api/v1/import/commit + invalidates documents/inbox
     await screen.press(screen.getByTestId("capture-media-file"));
     await screen.waitFor(() =>
       screen.requests.some((r) => r.method === "POST" && r.path === "/api/v1/import/commit"),
@@ -327,15 +318,11 @@ describe("Capture default native media resolution, query invalidation & voice li
 
   test("unmounting CaptureModalScreen while voice recording is active cancels the native voice session", async () => {
     let cancelCount = 0;
-    setInkadeMediaNativeMockModule({
-      isPhotoPickerSupported: false,
-      isFilePickerSupported: false,
-      isVoiceRecorderSupported: true,
-      startVoiceRecordingAsync: () => Promise.resolve(true),
-      stopVoiceRecordingAsync: () => Promise.resolve(null),
-      cancelVoiceRecordingAsync: () => {
+    setExpoMediaMocksForTesting({
+      voiceSupported: true,
+      onStopRecording: () => {
         cancelCount += 1;
-        return Promise.resolve();
+        return Promise.resolve(null);
       },
     });
 
@@ -361,17 +348,13 @@ describe("Capture default native media resolution, query invalidation & voice li
   });
 
   test("unmounting CaptureModalScreen during in-flight voice transcription suppresses post-unmount toast and dismiss", async () => {
-    let resolveStop!: (payload: { filename: string; mimeType: string; dataBase64: string } | null) => void;
-    setInkadeMediaNativeMockModule({
-      isPhotoPickerSupported: false,
-      isFilePickerSupported: false,
-      isVoiceRecorderSupported: true,
-      startVoiceRecordingAsync: () => Promise.resolve(true),
-      stopVoiceRecordingAsync: () =>
+    let resolveStop!: (payload: { readonly uri: string; readonly byteSize: number } | null) => void;
+    setExpoMediaMocksForTesting({
+      voiceSupported: true,
+      onStopRecording: () =>
         new Promise((resolve) => {
           resolveStop = resolve;
         }),
-      cancelVoiceRecordingAsync: () => Promise.resolve(),
     });
 
     const screen = await renderCapture();
@@ -391,14 +374,84 @@ describe("Capture default native media resolution, query invalidation & voice li
 
     await React.act(async () => {
       resolveStop({
-        filename: "voice-late.m4a",
-        mimeType: "audio/mp4",
-        dataBase64: "BQYHCA==",
+        uri: "file:///mock-sandbox/cache/voice-late.m4a",
+        byteSize: 2048,
       });
       await new Promise((r) => setTimeout(r, 30));
     });
 
     expect(screen.routerCalls.some((c) => c.method === "back" || c.method === "replace")).toBe(false);
     expect(useAppStore.getState().toasts).toHaveLength(0);
+  });
+
+  test("failed voice transcription wires toast retry action over the persisted asset and succeeds on retry", async () => {
+    setExpoMediaMocksForTesting({
+      voiceSupported: true,
+    });
+
+    const screen = await renderCapture();
+    const baseFetch = globalThis.fetch;
+    let audioAttempts = 0;
+    globalThis.fetch = ((input, init) => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (new URL(rawUrl).pathname === "/api/v1/ingest/audio") {
+        audioAttempts += 1;
+        if (audioAttempts === 1) {
+          return Promise.resolve(new Response(JSON.stringify({ error: "temporary failure" }), { status: 500 }));
+        }
+      }
+      return baseFetch(input, init);
+    }) as typeof globalThis.fetch;
+
+    try {
+      await screen.press(screen.getByTestId("capture-media-voice"));
+      await screen.waitFor(
+        () => screen.getByTestId("capture-media-voice").getAttribute("aria-selected") === "true",
+      );
+      await screen.press(screen.getByTestId("capture-media-voice"));
+
+      const retryBtn = await screen.waitFor(() => screen.queryByTestId("global-toast-action-btn"));
+      expect(audioAttempts).toBe(1);
+      expect(retryBtn.textContent).toContain(enUS.mobile.capture.voiceRetryTranscribe);
+      expect(screen.routerCalls.some((c) => c.method === "back")).toBe(false);
+
+      await screen.press(retryBtn);
+      await screen.waitFor(() => (audioAttempts >= 2 ? true : null));
+      await screen.waitFor(() => screen.routerCalls.find((c) => c.method === "back"));
+    } finally {
+      globalThis.fetch = baseFetch;
+    }
+  });
+
+  test("offline voice recording starts without blocking, queues persisted audio, and auto-transcribes when back online", async () => {
+    setExpoMediaMocksForTesting({
+      voiceSupported: true,
+    });
+
+    const screen = await renderCapture({ isOnline: false });
+    await screen.press(screen.getByTestId("capture-media-voice"));
+    await screen.waitFor(
+      () => screen.getByTestId("capture-media-voice").getAttribute("aria-selected") === "true",
+    );
+    await screen.press(screen.getByTestId("capture-media-voice"));
+
+    await screen.waitFor(() =>
+      useAppStore
+        .getState()
+        .toasts.some((toast) => toast.message === enUS.mobile.capture.voiceOfflineQueued),
+    );
+    expect(screen.requests.some((r) => r.path === "/api/v1/ingest/audio")).toBe(false);
+    expect(screen.routerCalls.some((c) => c.method === "back")).toBe(false);
+
+    await React.act(async () => {
+      useAppStore.getState().setIsOnline(true);
+      await Promise.resolve();
+    });
+
+    await screen.waitFor(() =>
+      screen.requests.some((r) => r.method === "POST" && r.path === "/api/v1/ingest/audio"),
+    );
+    await screen.waitFor(() => screen.routerCalls.find((c) => c.method === "back"));
   });
 });

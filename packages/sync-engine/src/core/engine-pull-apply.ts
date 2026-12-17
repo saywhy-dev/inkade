@@ -93,6 +93,7 @@ export async function hydratePullEntries(
   const deletes: EntityDeleteRef[] = [];
   const searchUpserts: SyncSearchDocInput[] = [];
   const searchDeletes: DocumentId[] = [];
+  const pulledDailyDocs: Array<{ readonly entityId: string; readonly dailyDate: string }> = [];
   const nowIso = ctx.nowIso();
 
   for (const entry of entries) {
@@ -163,9 +164,52 @@ export async function hydratePullEntries(
     });
 
     if (entry.entityType === "document" && dataRec) {
+      if (typeof dataRec.dailyDate === "string" && dataRec.dailyDate.length > 0) {
+        pulledDailyDocs.push({ entityId: entry.entityId, dailyDate: dataRec.dailyDate });
+      }
       const docInput = buildSearchDocInputFromRecord(dataRec);
       if (docInput) {
         searchUpserts.push(docInput);
+      }
+    }
+  }
+
+  if (pulledDailyDocs.length > 0) {
+    const existingDocs = await ctx.replicaStore.listEntities("document");
+    const canonicalByDate = new Map(pulledDailyDocs.map((d) => [d.dailyDate, d.entityId]));
+    const evictedPlaceholders = new Map<string, string>();
+    for (const d of existingDocs) {
+      if (d.syncSeq !== 0 || !isPlainRecord(d.data)) continue;
+      const dailyDate = d.data.dailyDate;
+      if (typeof dailyDate !== "string") continue;
+      const canonicalId = canonicalByDate.get(dailyDate);
+      if (!canonicalId || canonicalId === d.entityId) continue;
+      evictedPlaceholders.set(d.entityId, canonicalId);
+      deletes.push({ entityType: "document", entityId: d.entityId });
+      searchDeletes.push(asDocumentId(d.entityId));
+    }
+    if (evictedPlaceholders.size > 0) {
+      const putKeys = new Set(puts.map((p) => p.key));
+      const existingNodes = await ctx.replicaStore.listEntities("outline_node");
+      for (const node of existingNodes) {
+        if (node.syncSeq !== 0 || putKeys.has(node.key)) continue;
+        const nodeData = isPlainRecord(node.data) ? node.data : null;
+        const placeholderRef =
+          (node.scopeRootId && evictedPlaceholders.has(node.scopeRootId)
+            ? node.scopeRootId
+            : null) ??
+          (nodeData && typeof nodeData.documentId === "string" && evictedPlaceholders.has(nodeData.documentId)
+            ? nodeData.documentId
+            : null);
+        if (!placeholderRef) continue;
+        const canonicalId = evictedPlaceholders.get(placeholderRef)!;
+        puts.push({
+          ...node,
+          scopeRootType: "document",
+          scopeRootId: canonicalId,
+          updatedAt: node.updatedAt || nowIso,
+          data: nodeData ? { ...nodeData, documentId: canonicalId } : node.data,
+        });
       }
     }
   }

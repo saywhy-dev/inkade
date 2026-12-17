@@ -19,6 +19,7 @@ import {
   MobileEmptyState,
   MobileProgressBar,
   MobileSectionHeader,
+  useTabDockBottomPadding,
 } from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
@@ -152,11 +153,12 @@ function ProjectCardRow({
 export function NativeProjectsList({
   spaceId = null,
   spaceById,
-  bottomPadding = 112,
+  bottomPadding,
   onSelectProject,
 }: NativeProjectsListProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const resolvedBottomPadding = useTabDockBottomPadding(bottomPadding);
   const isConnected = useAppStore((s) => s.connection.status === "connected");
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const [refreshing, setRefreshing] = useState(false);
@@ -179,6 +181,10 @@ export function NativeProjectsList({
     if (fromQuery.length > 0) return fromQuery;
     return spaceById ? [...spaceById.values()] : [];
   }, [spaceById, spacesQuery.data]);
+
+  const canCreateProject = spaceId
+    ? writeAccess.canWriteInSpace(spaceId)
+    : activeSpaces.some((space) => writeAccess.canWriteInSpace(space.id));
 
   const models = useMemo(
     () => buildProjectSummaryModels(projectsQuery.data ?? []),
@@ -221,7 +227,7 @@ export function NativeProjectsList({
         recycleItems
         refreshing={refreshing}
         onRefresh={handleRefresh}
-        contentContainerStyle={{ paddingTop: 6, paddingBottom: bottomPadding }}
+        contentContainerStyle={{ paddingTop: 6, paddingBottom: resolvedBottomPadding }}
         ListHeaderComponent={
           <View style={[styles.listHeader, { paddingHorizontal: theme.spacing.screenX }]}>
             <MobileSectionHeader
@@ -229,7 +235,7 @@ export function NativeProjectsList({
               count={models.length}
               icon={<FolderIcon size={14} color={theme.colors.statusIconForeground} />}
             />
-            {writeAccess.canWrite ? (
+            {canCreateProject ? (
               <MobileButton
                 testID="projects-create-btn"
                 variant="tonal"

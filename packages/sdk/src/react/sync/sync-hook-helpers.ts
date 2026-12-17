@@ -7,6 +7,7 @@ import {
   deduplicateTags,
   isPlainRecord,
   normalizeTagKey,
+  type DocumentId,
   type DocumentRecord,
   type DocumentTriagePatch,
   type DocumentTriageState,
@@ -18,10 +19,14 @@ import {
   type WorkflowStateRecord,
   type WorkspaceId,
 } from "@inkade/core";
-import type { LocalReplicaStore } from "@inkade/sync-engine";
+import type { LocalReplicaStore, StoredSyncEntity } from "@inkade/sync-engine";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { hydrateDocumentListsFromReplica } from "../replica/replica-hydrate.ts";
-import { readReplicaSpaces } from "../replica/replica-readers.ts";
+import {
+  buildReplicaEntityRecord,
+  readReplicaDocument,
+  readReplicaSpaces,
+} from "../replica/replica-readers.ts";
 
 const DEFAULT_WORKSPACE_ID = asWorkspaceId("ws_default");
 
@@ -137,16 +142,85 @@ export function collectSubtreeNodeIds(
   return collected;
 }
 
-export function applyOptimisticDocToCaches(
+/**
+ * Returns `true` when `latest` in `LocalReplicaStore` has moved past the `previous` snapshot
+ * (by higher `version` or higher `syncSeq`), so a pre-enqueue optimistic payload must not overwrite it.
+ */
+export function hasReplicaEntityAdvanced(
+  latest: StoredSyncEntity | null | undefined,
+  previous: StoredSyncEntity | null | undefined,
+): boolean {
+  if (!latest) return false;
+  if (!previous) return true;
+  const latestVersion =
+    isPlainRecord(latest.data) && typeof latest.data.version === "number"
+      ? latest.data.version
+      : latest.version;
+  const previousVersion =
+    isPlainRecord(previous.data) && typeof previous.data.version === "number"
+      ? previous.data.version
+      : previous.version;
+  if (latestVersion !== null && previousVersion !== null) {
+    if (latestVersion > previousVersion) return true;
+    if (latestVersion < previousVersion) return false;
+  } else if (latestVersion !== null && previousVersion === null) {
+    return true;
+  }
+  return latest.syncSeq > previous.syncSeq;
+}
+
+export async function applyOptimisticDocToCaches(
   queryClient: QueryClient,
   doc: DocumentRecord,
   replicaStore: LocalReplicaStore | null,
 ): Promise<void> {
   queryClient.setQueryData(inkadeQueryKeys.document(doc.id), doc);
   if (replicaStore) {
-    return hydrateDocumentListsFromReplica(queryClient, replicaStore);
+    await hydrateDocumentListsFromReplica(queryClient, replicaStore);
   }
-  return Promise.resolve();
+  // TanStack Query's default notifyManager batches observer notifications on `setTimeout(cb, 0)`.
+  // Yield one macrotask tick so mounted subscribers observe the updated cache before `mutateAsync` resolves.
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
+/**
+ * Writes an optimistic `DocumentRecord` to `replicaStore` (unless the replica already advanced
+ * past `existingEntity` during `enqueueMutation`) and flushes document/list/feed caches.
+ */
+export async function persistOptimisticDocumentToReplicaAndCaches(params: {
+  readonly queryClient: QueryClient;
+  readonly replicaStore: LocalReplicaStore | null;
+  readonly documentId: DocumentId;
+  readonly existingEntity: StoredSyncEntity<DocumentRecord> | null;
+  readonly updatedDoc: DocumentRecord;
+  readonly nowIso: string;
+}): Promise<DocumentRecord> {
+  const { queryClient, replicaStore, documentId, existingEntity, updatedDoc, nowIso } = params;
+  let resultDoc = updatedDoc;
+  if (replicaStore) {
+    const latestEntity = await replicaStore.getEntity<DocumentRecord>("document", documentId);
+    if (hasReplicaEntityAdvanced(latestEntity, existingEntity)) {
+      const latestDoc = await readReplicaDocument(replicaStore, documentId);
+      if (latestDoc) {
+        resultDoc = latestDoc;
+      }
+    } else {
+      await replicaStore.applyEntriesMonotonic([
+        buildReplicaEntityRecord("document", documentId, updatedDoc, {
+          existing: latestEntity ?? existingEntity,
+          spaceId: updatedDoc.spaceId,
+          scopeRootType: "document",
+          scopeRootId: updatedDoc.id,
+          version: updatedDoc.version,
+          updatedAt: nowIso,
+        }),
+      ]);
+    }
+  }
+  await applyOptimisticDocToCaches(queryClient, resultDoc, replicaStore);
+  return resultDoc;
 }
 
 const FALLBACK_TASK_STATUS_ID = asWorkflowStateId("wst_unstarted");

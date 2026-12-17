@@ -43,6 +43,12 @@ describe("@inkade/mobile Hermes runtime polyfills & CSPRNG bridge", () => {
     expect(getSecureRandomBytes(1.5, stub)).toBeNull();
     expect(getSecureRandomBytes(MAX_SECURE_RANDOM_BYTES + 1, stub)).toBeNull();
 
+    // Strict base64 decoding rejects malformed lengths and invalid characters (<0 / non-base64)
+    expect(() => decodeBase64ToUint8Array("bad!!")).toThrow();
+    expect(() => decodeBase64ToUint8Array("abc")).toThrow();
+    expect(() => decodeBase64ToUint8Array("=aaa")).toThrow();
+    expect(getSecureRandomBytes(4, makeStubNativeModule(() => "bad!!"))).toBeNull();
+
     // Missing or malformed native output
     expect(getSecureRandomBytes(4, null)).toBeNull();
     expect(getSecureRandomBytes(4, makeStubNativeModule())).toBeNull();
@@ -135,6 +141,18 @@ describe("@inkade/mobile Hermes runtime polyfills & CSPRNG bridge", () => {
     const buf = new Uint8Array(16);
     (bareTarget.crypto as Crypto).getRandomValues(buf);
     expect(buf.some((b) => b !== 0)).toBe(true);
+
+    // Fails closed with NotSupportedError when all CSPRNG sources are unavailable and test fallback is disabled
+    const failClosedTarget: Record<string, unknown> = {};
+    installMobileRuntimePolyfills({
+      target: failClosedTarget,
+      allowTestFallback: false,
+      useExpoCrypto: false,
+      getRandomBytes: () => null,
+    });
+    expect(() => (failClosedTarget.crypto as Crypto).getRandomValues(new Uint8Array(8))).toThrow(
+      /not supported|CSPRNG unavailable/i,
+    );
   });
 
   test("PureJsTextEncoder and PureJsTextDecoder handle CJK, 4-byte emoji surrogates, encodeInto bounds, BOM, and streaming", () => {

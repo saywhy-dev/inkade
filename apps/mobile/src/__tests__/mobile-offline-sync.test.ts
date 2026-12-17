@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import { zipSync } from "fflate";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -72,7 +73,11 @@ import {
   getMobileDraftSafetyController,
   setMobileDraftSafetyControllerForTesting,
 } from "../storage/draft-safety-store.ts";
-import { mobileZipArchiveCodec } from "../storage/zip-archive-codec.ts";
+import {
+  DEFAULT_MOBILE_ZIP_LIMITS,
+  mobileZipArchiveCodec,
+  unzipMobileZipArchive,
+} from "../storage/zip-archive-codec.ts";
 import { MOBILE_KV_KEYS, MOBILE_KV_PREFIXES } from "../storage/keys.ts";
 import { removeKvKeysByPrefix, writeKvString } from "../storage/kv.ts";
 import {
@@ -1719,6 +1724,152 @@ describe("P0-01 mobile multi-namespace unsynced inspection", () => {
     // 6. Valid decoded object uses null prototype
     const ok = mobileZipArchiveCodec.unzip(valid);
     expect(Object.getPrototypeOf(ok)).toBeNull();
+  });
+
+  test("[P1-ZIP] mobileZipArchiveCodec defends against DEFLATE zip bombs, forged/0x0008 streaming overflows, entry/size caps, and __proto__ payload corruption", () => {
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+
+    expect(DEFAULT_MOBILE_ZIP_LIMITS.maxCompressedBytes).toBe(64 * 1024 * 1024);
+    expect(DEFAULT_MOBILE_ZIP_LIMITS.maxEntries).toBe(2_000);
+    expect(DEFAULT_MOBILE_ZIP_LIMITS.maxEntryBytes).toBe(32 * 1024 * 1024);
+    expect(DEFAULT_MOBILE_ZIP_LIMITS.maxTotalBytes).toBe(64 * 1024 * 1024);
+    expect(DEFAULT_MOBILE_ZIP_LIMITS.maxCompressionRatio).toBe(1_000);
+
+    // 1. Valid DEFLATE (level 6) and empty archive round-trip via streaming Unzip
+    const deflated = zipSync(
+      {
+        "notes/a.md": encoder.encode("Hello deflated mobile backup ".repeat(20)),
+        "empty.txt": new Uint8Array(0),
+      },
+      { level: 6 },
+    );
+    const unzippedDeflated = mobileZipArchiveCodec.unzip(deflated);
+    expect(decoder.decode(unzippedDeflated["notes/a.md"])).toBe(
+      "Hello deflated mobile backup ".repeat(20),
+    );
+    expect(unzippedDeflated["empty.txt"]?.byteLength).toBe(0);
+    expect(mobileZipArchiveCodec.unzip(mobileZipArchiveCodec.zip({}))).toEqual({});
+
+    // 2. Central-directory declared size overflow + high compression ratio bomb rejection
+    const zeroBomb = zipSync({ "bomb.bin": new Uint8Array(2 * 1024 * 1024) }, { level: 6 });
+    expect(() =>
+      unzipMobileZipArchive(zeroBomb, { maxEntryBytes: 512 * 1024, maxTotalBytes: 4 * 1024 * 1024 }),
+    ).toThrow(/exceeds .* byte limit/i);
+    expect(() =>
+      unzipMobileZipArchive(zeroBomb, {
+        maxEntryBytes: 4 * 1024 * 1024,
+        maxTotalBytes: 4 * 1024 * 1024,
+        maxCompressionRatio: 10,
+      }),
+    ).toThrow(/compression ratio/i);
+
+    // 3. Forged header + localFlags 0x0008 (data descriptor) streaming overflow abort
+    const forgeSizesAndOptionalDataDescriptor = (
+      archive: Uint8Array,
+      declaredSize: number,
+      withDataDescriptor: boolean,
+    ): Uint8Array => {
+      const out = archive.slice();
+      const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+      if (withDataDescriptor) {
+        const flags = view.getUint16(6, true);
+        view.setUint16(6, flags | 0x0008, true);
+        view.setUint32(14, 0, true);
+        view.setUint32(18, 0, true);
+        view.setUint32(22, 0, true);
+      } else {
+        view.setUint32(22, declaredSize, true);
+      }
+      for (let i = 0; i + 4 <= out.byteLength; i += 1) {
+        if (view.getUint32(i, true) === 0x02014b50) {
+          view.setUint32(i + 24, declaredSize, true);
+          return out;
+        }
+      }
+      throw new Error("missing central directory");
+    };
+
+    const forgedNoDdBomb = forgeSizesAndOptionalDataDescriptor(zeroBomb, 64, false);
+    expect(() =>
+      unzipMobileZipArchive(forgedNoDdBomb, {
+        maxEntryBytes: 4 * 1024 * 1024,
+        maxTotalBytes: 4 * 1024 * 1024,
+      }),
+    ).toThrow(/inflated past declared uncompressed size/i);
+
+    const forgedDdBomb = forgeSizesAndOptionalDataDescriptor(zeroBomb, 64, true);
+    expect(() =>
+      unzipMobileZipArchive(forgedDdBomb, {
+        maxEntryBytes: 4 * 1024 * 1024,
+        maxTotalBytes: 4 * 1024 * 1024,
+      }),
+    ).toThrow(/inflated past declared uncompressed size/i);
+
+    const ddBudgetBomb = forgeSizesAndOptionalDataDescriptor(zeroBomb, 2 * 1024 * 1024, true);
+    expect(() =>
+      unzipMobileZipArchive(ddBudgetBomb, {
+        maxEntryBytes: 512 * 1024,
+        maxTotalBytes: 4 * 1024 * 1024,
+      }),
+    ).toThrow(/exceeds .* byte limit/i);
+
+    // 4. Entry-count, compressed-size, and cumulative total-size caps
+    const multiEntry = zipSync(
+      {
+        "1.txt": new Uint8Array(600).fill(0x41),
+        "2.txt": new Uint8Array(600).fill(0x42),
+        "3.txt": new Uint8Array(600).fill(0x43),
+      },
+      { level: 0 },
+    );
+    expect(() => unzipMobileZipArchive(multiEntry, { maxEntries: 2 })).toThrow(/entry count/i);
+    expect(() =>
+      unzipMobileZipArchive(multiEntry, { maxCompressedBytes: multiEntry.byteLength - 1 }),
+    ).toThrow(/compressed size/i);
+    expect(() =>
+      unzipMobileZipArchive(multiEntry, { maxEntryBytes: 1024, maxTotalBytes: 1024 }),
+    ).toThrow(/total uncompressed size/i);
+
+    // 5. zip() with __proto__ entry ONLY rewrites header filename offsets, never file payload bytes containing "__p_r_o__"
+    const markerContent = 'payload keeps "__p_r_o__" verbatim inside file body';
+    const mixedFiles = Object.defineProperty(
+      { "safe.txt": encoder.encode(markerContent) },
+      "__proto__",
+      {
+        value: new Uint8Array([9, 8, 7]),
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      },
+    ) as Record<string, Uint8Array>;
+    const mixedZip = mobileZipArchiveCodec.zip(mixedFiles);
+    expect(() => mobileZipArchiveCodec.unzip(mixedZip)).toThrow(/unsafe entry name "__proto__"/i);
+
+    // Inspect raw ZIP bytes for safe.txt payload and verify "__p_r_o__" was NOT overwritten by "__proto__"
+    const mixedView = new DataView(mixedZip.buffer, mixedZip.byteOffset, mixedZip.byteLength);
+    const mixedCdOffset = mixedView.getUint32(mixedZip.length - 22 + 16, true);
+    const mixedCdCount = mixedView.getUint16(mixedZip.length - 22 + 10, true);
+    let safeLocalOffset = -1;
+    let cursor = mixedCdOffset;
+    for (let idx = 0; idx < mixedCdCount; idx += 1) {
+      const nameLen = mixedView.getUint16(cursor + 28, true);
+      const extraLen = mixedView.getUint16(cursor + 30, true);
+      const commentLen = mixedView.getUint16(cursor + 32, true);
+      const entryName = decoder.decode(mixedZip.subarray(cursor + 46, cursor + 46 + nameLen));
+      if (entryName === "safe.txt") {
+        safeLocalOffset = mixedView.getUint32(cursor + 42, true);
+        break;
+      }
+      cursor += 46 + nameLen + extraLen + commentLen;
+    }
+    expect(safeLocalOffset).toBeGreaterThanOrEqual(0);
+    const safeNameLen = mixedView.getUint16(safeLocalOffset + 26, true);
+    const safeExtraLen = mixedView.getUint16(safeLocalOffset + 28, true);
+    const safeCompSize = mixedView.getUint32(safeLocalOffset + 18, true);
+    const safeDataStart = safeLocalOffset + 30 + safeNameLen + safeExtraLen;
+    const rawSafePayload = decoder.decode(mixedZip.subarray(safeDataStart, safeDataStart + safeCompSize));
+    expect(rawSafePayload).toBe(markerContent);
   });
 });
 

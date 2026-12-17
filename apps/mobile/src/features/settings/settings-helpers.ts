@@ -15,6 +15,7 @@ import {
 import type { OutboxMutationRecord, SyncEnginePhase } from "@inkade/sync-engine";
 import {
   LIGHT_DIMMED_SWATCH_TOKENS,
+  SURFACE_SWATCH_BORDER_TOKENS,
   type SurfacePreference,
 } from "../../theme/tokens.ts";
 
@@ -159,13 +160,13 @@ export function resolveSurfaceSwatchDot(surface: SurfacePreference): SurfaceSwat
         primary: CANONICAL_SURFACE_PALETTES.light.background,
         secondary: CANONICAL_SURFACE_PALETTES.dark.ground,
         isSplit: true,
-        border: "rgba(128, 128, 128, 0.45)",
+        border: SURFACE_SWATCH_BORDER_TOKENS.system,
       };
     case "light":
       return {
         primary: CANONICAL_SURFACE_PALETTES.light.background,
         isSplit: false,
-        border: "rgba(0, 0, 0, 0.24)",
+        border: SURFACE_SWATCH_BORDER_TOKENS.light,
       };
     case "light-dimmed":
       return {
@@ -177,13 +178,13 @@ export function resolveSurfaceSwatchDot(surface: SurfacePreference): SurfaceSwat
       return {
         primary: CANONICAL_SURFACE_PALETTES.dark.ground,
         isSplit: false,
-        border: "rgba(255, 255, 255, 0.32)",
+        border: SURFACE_SWATCH_BORDER_TOKENS.dark,
       };
     case "dark-dimmed":
       return {
         primary: CANONICAL_SURFACE_PALETTES["dark-dimmed"].card,
         isSplit: false,
-        border: "rgba(255, 255, 255, 0.30)",
+        border: SURFACE_SWATCH_BORDER_TOKENS["dark-dimmed"],
       };
   }
 }

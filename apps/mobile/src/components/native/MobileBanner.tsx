@@ -13,6 +13,7 @@ import {
 } from "./native-primitive-helpers.ts";
 
 const BANNER_ACTION_HEIGHT = 28;
+const BANNER_DISMISS_VISUAL_SIZE = 25;
 
 export type MobileBannerTone = "info" | "success" | "warning" | "destructive";
 
@@ -142,6 +143,11 @@ export function MobileBanner({
   const palette = resolveBannerPalette(theme, tone);
   const minTouch = resolveMobileTouchTarget(theme);
   const actionHitSlop = resolveCompactHitSlop(BANNER_ACTION_HEIGHT, minTouch, 8);
+  const dismissHitSlop = resolveCompactHitSlop(
+    BANNER_DISMISS_VISUAL_SIZE,
+    minTouch,
+    Math.max(8, Math.ceil((minTouch - BANNER_DISMISS_VISUAL_SIZE) / 2)),
+  );
   const rootTestID = active.testID ?? testID ?? "mobile-banner";
 
   return (
@@ -157,7 +163,12 @@ export function MobileBanner({
         },
       ]}
     >
-      <View style={[styles.dot, { backgroundColor: palette.accentColor }]} />
+      <View
+        style={[
+          styles.dot,
+          { backgroundColor: palette.accentColor, borderRadius: theme.radii.pill },
+        ]}
+      />
       {active.icon}
       <View style={styles.textBlock}>
         {active.title ? (
@@ -208,7 +219,7 @@ export function MobileBanner({
           testID={`${rootTestID}-dismiss`}
           accessibilityRole="button"
           accessibilityLabel={active.dismissLabel ?? t("mobile.common.close")}
-          hitSlop={8}
+          hitSlop={dismissHitSlop}
           onPress={() => {
             void triggerSelectionHaptic(hapticsEnabled);
             active.onDismiss?.();
@@ -234,7 +245,7 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  dot: { width: 7, height: 7, borderRadius: 3.5, flexShrink: 0 },
+  dot: { width: 7, height: 7, flexShrink: 0 },
   textBlock: { flex: 1, gap: 1 },
   title: { fontSize: 13.5, lineHeight: 18, fontWeight: "600" },
   message: { fontSize: 13, lineHeight: 18, fontWeight: "500" },

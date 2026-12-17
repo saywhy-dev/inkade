@@ -1,19 +1,23 @@
-import type {
-  AttachmentId,
-  AudioTranscribeResult,
-  ImportCommitResult,
-  ImportFormat,
-  SpaceId,
+import type * as ExpoFileSystemTypes from "expo-file-system";
+import {
+  isPlainRecord,
+  type AttachmentId,
+  type AudioTranscribeResult,
+  type ImportCommitResult,
+  type ImportFormat,
+  type SpaceId,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
-import type { InkadeClient } from "@inkade/sdk";
+import { InkadeApiError, type InkadeClient, type UploadAttachmentResponse } from "@inkade/sdk";
 import { useAppStore } from "../store/app-store.ts";
-import type {
-  CaptureFileAdapter,
-  CapturePhotoAdapter,
-  CaptureVoiceAdapter,
-  NativeMediaAsset,
-  NativeVoiceRecording,
+import {
+  CaptureMediaTooLargeError,
+  MAX_CAPTURE_MEDIA_BYTES,
+  type CaptureFileAdapter,
+  type CapturePhotoAdapter,
+  type CaptureVoiceAdapter,
+  type NativeMediaAsset,
+  type NativeVoiceRecording,
 } from "./native-media-adapter.ts";
 
 type TranslateFn = ReturnType<typeof useInkadeTranslation>["t"];
@@ -42,6 +46,7 @@ export interface FileImportCaptureResult {
 export interface VoiceCaptureResult {
   readonly ok: boolean;
   readonly result?: AudioTranscribeResult | undefined;
+  readonly persistedAsset?: NativeMediaAsset | undefined;
 }
 
 export interface CaptureAttachmentBindTarget {
@@ -54,7 +59,23 @@ export interface BindCaptureAttachmentsResult {
   readonly failureCount: number;
 }
 
+export interface MultipartUriUploadRequest {
+  readonly uri: string;
+  readonly url: string;
+  readonly filename: string;
+  readonly mimeType: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly parameters: Readonly<Record<string, string>>;
+}
+
+export type MultipartUriUploader = (
+  request: MultipartUriUploadRequest,
+) => Promise<{ readonly status: number; readonly body: string }>;
+
 function mediaBytesToBlob(asset: NativeMediaAsset): Blob {
+  if (!asset.data) {
+    throw new Error("Expected in-memory media bytes when fallback upload is invoked");
+  }
   if (asset.data instanceof Blob) return asset.data;
   if (
     asset.data.buffer instanceof ArrayBuffer &&
@@ -66,6 +87,97 @@ function mediaBytesToBlob(asset: NativeMediaAsset): Blob {
   const copy = new Uint8Array(asset.data.byteLength);
   copy.set(asset.data);
   return new Blob([copy.buffer], { type: asset.mimeType });
+}
+
+function buildAuthAndWorkspaceHeaders(client: InkadeClient): Record<string, string> {
+  const conn = client.getConnectionConfig();
+  const headers: Record<string, string> = {};
+  if (conn.token) {
+    headers.authorization = `Bearer ${conn.token}`;
+  }
+  if (conn.workspaceId) {
+    headers["X-Inkade-Workspace"] = conn.workspaceId;
+  }
+  return headers;
+}
+
+function compactStringParams(
+  raw: Readonly<Record<string, string | undefined>>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (value !== undefined) {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+function parseMultipartErrorResponse(status: number, bodyText: string): InkadeApiError {
+  let code = "HTTP_ERROR";
+  let message = `Request failed with status ${status}`;
+  let details: Record<string, unknown> | undefined;
+  if (bodyText.trim().length > 0) {
+    try {
+      const parsed: unknown = JSON.parse(bodyText);
+      if (isPlainRecord(parsed) && isPlainRecord(parsed.error)) {
+        if (typeof parsed.error.code === "string") code = parsed.error.code;
+        if (typeof parsed.error.message === "string") message = parsed.error.message;
+        if (isPlainRecord(parsed.error.details)) details = parsed.error.details;
+      } else if (isPlainRecord(parsed) && typeof parsed.message === "string") {
+        message = parsed.message;
+      }
+    } catch {
+      // intentional-fallback: non-JSON server error bodies still surface the HTTP status message.
+    }
+  }
+  return new InkadeApiError(status, code, message, details);
+}
+
+async function performExpoFileUriUpload(
+  request: MultipartUriUploadRequest,
+): Promise<{ readonly status: number; readonly body: string }> {
+  const fs: typeof ExpoFileSystemTypes = await import("expo-file-system");
+  const file = new fs.File(request.uri);
+  const result = await file.upload(request.url, {
+    httpMethod: "POST",
+    uploadType: fs.UploadType.MULTIPART,
+    fieldName: "file",
+    mimeType: request.mimeType,
+    headers: { ...request.headers },
+    parameters: { ...request.parameters },
+  });
+  return { status: result.status, body: result.body };
+}
+
+async function uploadAssetViaUriOrSdk<T>(params: {
+  readonly client: InkadeClient;
+  readonly asset: NativeMediaAsset;
+  readonly path: string;
+  readonly parameters: Readonly<Record<string, string | undefined>>;
+  readonly uploadFileUri?: MultipartUriUploader | undefined;
+  readonly sdkInMemoryFallback: () => Promise<T>;
+}): Promise<T> {
+  if (params.asset.byteSize > MAX_CAPTURE_MEDIA_BYTES) {
+    throw new CaptureMediaTooLargeError(params.asset.byteSize);
+  }
+  if (params.asset.data !== undefined) {
+    return params.sdkInMemoryFallback();
+  }
+  const conn = params.client.getConnectionConfig();
+  const uploader = params.uploadFileUri ?? performExpoFileUriUpload;
+  const res = await uploader({
+    uri: params.asset.uri,
+    url: `${conn.baseUrl}${params.path}`,
+    filename: params.asset.filename,
+    mimeType: params.asset.mimeType,
+    headers: buildAuthAndWorkspaceHeaders(params.client),
+    parameters: compactStringParams(params.parameters),
+  });
+  if (res.status < 200 || res.status >= 300) {
+    throw parseMultipartErrorResponse(res.status, res.body);
+  }
+  return JSON.parse(res.body) as T;
 }
 
 export function formatCaptureMediaMarkdown(
@@ -118,6 +230,7 @@ export async function pickAndUploadPhoto(ctx: {
   readonly isOnline: boolean;
   readonly showToast: ShowToastFn;
   readonly t: TranslateFn;
+  readonly uploadFileUri?: MultipartUriUploader | undefined;
 }): Promise<PhotoCaptureResult> {
   if (!ctx.isOnline || !ctx.client) {
     warnOffline(ctx);
@@ -131,17 +244,29 @@ export async function pickAndUploadPhoto(ctx: {
   let asset: NativeMediaAsset | null;
   try {
     asset = await ctx.adapter.pickPhoto();
-  } catch {
+  } catch (err) {
+    console.warn("[capture-media] pickPhoto failed", err);
     ctx.showToast({ message: ctx.t("mobile.capture.mediaPhotoFailed"), tone: "error" });
     return { ok: false };
   }
   if (!asset) return { ok: false, cancelled: true };
 
   try {
-    const upload = await ctx.client.attachments.upload({
-      filename: asset.filename,
-      mimeType: asset.mimeType,
-      data: asset.data,
+    const upload = await uploadAssetViaUriOrSdk<UploadAttachmentResponse>({
+      client: ctx.client,
+      asset,
+      path: "/api/v1/attachments",
+      parameters: {
+        filename: asset.filename,
+        mimeType: asset.mimeType,
+      },
+      uploadFileUri: ctx.uploadFileUri,
+      sdkInMemoryFallback: () =>
+        ctx.client!.attachments.upload({
+          filename: asset.filename,
+          mimeType: asset.mimeType,
+          data: asset.data!,
+        }),
     });
     const attachment: CaptureUploadedAttachment = {
       attachmentId: upload.attachment.id,
@@ -159,9 +284,14 @@ export async function pickAndUploadPhoto(ctx: {
         ctx.t("mobile.capture.mediaPhoto"),
       ),
     };
-  } catch {
+  } catch (err) {
+    console.warn("[capture-media] photo upload failed", err);
     ctx.showToast({ message: ctx.t("mobile.capture.mediaPhotoFailed"), tone: "error" });
     return { ok: false };
+  } finally {
+    await Promise.resolve(asset.cleanup?.()).catch((cleanupErr) => {
+      console.warn("[capture-media] photo temp cleanup failed", cleanupErr);
+    });
   }
 }
 
@@ -173,6 +303,7 @@ export async function pickAndImportFile(ctx: {
   readonly tags: readonly string[];
   readonly showToast: ShowToastFn;
   readonly t: TranslateFn;
+  readonly uploadFileUri?: MultipartUriUploader | undefined;
 }): Promise<FileImportCaptureResult> {
   if (!ctx.isOnline || !ctx.client) {
     warnOffline(ctx);
@@ -186,24 +317,44 @@ export async function pickAndImportFile(ctx: {
   let asset: NativeMediaAsset | null;
   try {
     asset = await ctx.adapter.pickFile();
-  } catch {
+  } catch (err) {
+    console.warn("[capture-media] pickFile failed", err);
     ctx.showToast({ message: ctx.t("mobile.capture.mediaFileFailed"), tone: "error" });
     return { ok: false };
   }
   if (!asset) return { ok: false, cancelled: true };
 
+  const format = resolveCaptureImportFormat(asset.filename, asset.mimeType);
   try {
-    const result = await ctx.client.importHub.commit({
-      format: resolveCaptureImportFormat(asset.filename, asset.mimeType),
-      file: mediaBytesToBlob(asset),
-      filename: asset.filename,
-      ...(ctx.spaceId ? { targetSpaceId: ctx.spaceId } : {}),
-      ...(ctx.tags.length > 0 ? { defaultTags: [...ctx.tags] } : {}),
+    const result = await uploadAssetViaUriOrSdk<ImportCommitResult>({
+      client: ctx.client,
+      asset,
+      path: "/api/v1/import/commit",
+      parameters: {
+        format,
+        filename: asset.filename,
+        targetSpaceId: ctx.spaceId,
+        defaultTags: ctx.tags.length > 0 ? JSON.stringify([...ctx.tags]) : undefined,
+      },
+      uploadFileUri: ctx.uploadFileUri,
+      sdkInMemoryFallback: () =>
+        ctx.client!.importHub.commit({
+          format,
+          file: mediaBytesToBlob(asset),
+          filename: asset.filename,
+          ...(ctx.spaceId ? { targetSpaceId: ctx.spaceId } : {}),
+          ...(ctx.tags.length > 0 ? { defaultTags: [...ctx.tags] } : {}),
+        }),
     });
     return { ok: true, result };
-  } catch {
+  } catch (err) {
+    console.warn("[capture-media] file import failed", err);
     ctx.showToast({ message: ctx.t("mobile.capture.mediaFileFailed"), tone: "error" });
     return { ok: false };
+  } finally {
+    await Promise.resolve(asset.cleanup?.()).catch((cleanupErr) => {
+      console.warn("[capture-media] file temp cleanup failed", cleanupErr);
+    });
   }
 }
 
@@ -223,7 +374,8 @@ export async function startVoiceRecording(ctx: {
       return null;
     }
     return session;
-  } catch {
+  } catch (err) {
+    console.warn("[capture-media] startRecording failed", err);
     ctx.showToast({ message: ctx.t("mobile.capture.mediaUnavailable"), tone: "warning" });
     return null;
   }
@@ -239,24 +391,66 @@ export async function transcribeVoiceCapture(ctx: {
   readonly tags: readonly string[];
   readonly showToast: ShowToastFn;
   readonly t: TranslateFn;
+  readonly uploadFileUri?: MultipartUriUploader | undefined;
+  readonly onRetry?: (() => void) | undefined;
 }): Promise<VoiceCaptureResult> {
   if (!ctx.isOnline || !ctx.client) {
-    warnOffline(ctx);
-    return { ok: false };
+    if (ctx.asset.persistedUri) {
+      ctx.showToast({ message: ctx.t("mobile.capture.voiceOfflineQueued"), tone: "warning" });
+    } else {
+      warnOffline(ctx);
+    }
+    return { ok: false, persistedAsset: ctx.asset };
   }
+
+  const resolvedTarget = resolveVoiceTranscribeTarget(ctx.target);
   try {
-    const result = await ctx.client.ingestAudio.transcribe({
-      file: mediaBytesToBlob(ctx.asset),
-      filename: ctx.asset.filename,
-      target: resolveVoiceTranscribeTarget(ctx.target),
-      ...(ctx.spaceId ? { spaceId: ctx.spaceId } : {}),
-      ...(ctx.title ? { title: ctx.title } : {}),
-      ...(ctx.tags.length > 0 ? { tags: [...ctx.tags] } : {}),
+    const result = await uploadAssetViaUriOrSdk<AudioTranscribeResult>({
+      client: ctx.client,
+      asset: ctx.asset,
+      path: "/api/v1/ingest/audio",
+      parameters: {
+        filename: ctx.asset.filename,
+        target: resolvedTarget,
+        spaceId: ctx.spaceId,
+        title: ctx.title,
+        tags: ctx.tags.length > 0 ? JSON.stringify([...ctx.tags]) : undefined,
+      },
+      uploadFileUri: ctx.uploadFileUri,
+      sdkInMemoryFallback: () =>
+        ctx.client!.ingestAudio.transcribe({
+          file: mediaBytesToBlob(ctx.asset),
+          filename: ctx.asset.filename,
+          target: resolvedTarget,
+          ...(ctx.spaceId ? { spaceId: ctx.spaceId } : {}),
+          ...(ctx.title ? { title: ctx.title } : {}),
+          ...(ctx.tags.length > 0 ? { tags: [...ctx.tags] } : {}),
+        }),
+    });
+    await Promise.resolve(ctx.asset.cleanup?.()).catch((cleanupErr) => {
+      console.warn("[capture-media] voice cleanup failed after upload", cleanupErr);
     });
     return { ok: true, result };
-  } catch {
-    ctx.showToast({ message: ctx.t("mobile.capture.voiceFailed"), tone: "error" });
-    return { ok: false };
+  } catch (error) {
+    if (error instanceof CaptureMediaTooLargeError) {
+      await Promise.resolve(ctx.asset.cleanup?.()).catch((cleanupErr) => {
+        console.warn("[capture-media] oversized voice cleanup failed", cleanupErr);
+      });
+      ctx.showToast({ message: ctx.t("mobile.capture.voiceTooLarge"), tone: "error" });
+      return { ok: false };
+    }
+    // Keep persisted offline voice recording intact on disk so the user can retry.
+    ctx.showToast({
+      message: ctx.t("mobile.capture.voiceFailed"),
+      tone: "error",
+      ...(ctx.onRetry
+        ? {
+            actionLabel: ctx.t("mobile.capture.voiceRetryTranscribe"),
+            onAction: ctx.onRetry,
+          }
+        : {}),
+    });
+    return { ok: false, persistedAsset: ctx.asset };
   }
 }
 

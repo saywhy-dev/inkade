@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Redirect, type Href } from "expo-router";
+import { Redirect } from "expo-router";
 import React, { useEffect, useRef } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -8,7 +8,7 @@ import {
   ConnectFormFields,
   ConnectHeroHeader,
 } from "../src/features/connect/ConnectFormFields.tsx";
-import { consumePendingDeepLink } from "../src/shell/pending-deep-link.ts";
+import { useConnectedDeepLinkRedirect } from "../src/shell/useConnectedRedirect.ts";
 import { useKeyboardInset } from "../src/shell/useKeyboardInset.ts";
 import { useAppStore } from "../src/store/app-store.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
@@ -30,6 +30,10 @@ export default function ConnectScreen(): React.ReactElement {
     handleConnect,
   } = useConnectForm();
   const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  const resolvedTarget = useConnectedDeepLinkRedirect({
+    isReady: connectionStatus === "connected" && !sessionExpired,
+    preferredTarget: postConnectRoute,
+  });
 
   useEffect(() => {
     if (displayedError) {
@@ -38,8 +42,7 @@ export default function ConnectScreen(): React.ReactElement {
   }, [displayedError]);
 
   if (connectionStatus === "connected" && !sessionExpired) {
-    const target = (postConnectRoute ?? consumePendingDeepLink() ?? "/(tabs)/daily") as Href;
-    return <Redirect href={target} />;
+    return resolvedTarget ? <Redirect href={resolvedTarget} /> : <View style={styles.flex} />;
   }
 
   return (

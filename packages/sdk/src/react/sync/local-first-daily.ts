@@ -27,6 +27,7 @@ import {
   readReplicaOutlineNodes,
   readReplicaSpaces,
 } from "../replica/replica-readers.ts";
+import { registerDailyPlaceholder } from "../replica/daily-placeholder-tracker.ts";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
 import {
   compareOrderKeyAndId,
@@ -44,6 +45,7 @@ export interface LocalFirstDailyAppendInput {
 export interface LocalFirstDailyAppendResult {
   readonly node: OutlineNode;
   readonly documentId: DocumentId | null;
+  readonly placeholderDocumentId?: DocumentId | undefined;
   readonly mutationId: string | null;
 }
 
@@ -269,6 +271,7 @@ export function useLocalFirstDailyAppend(
         queryClient.setQueryData(inkadeQueryKeys.outlineNodes(resolvedDocId), nextNodes);
       }
       if (placeholderDoc) {
+        registerDailyPlaceholder(queryClient, placeholderDoc.id, vars.date);
         queryClient.setQueryData(inkadeQueryKeys.document(placeholderDoc.id), placeholderDoc);
       }
       queryClient.setQueryData<DailyOutlineResponse | undefined>(
@@ -279,7 +282,12 @@ export function useLocalFirstDailyAppend(
         },
       );
 
-      return { node: optimisticNode, documentId: resolvedDocId, mutationId: record.mutationId };
+      return {
+        node: optimisticNode,
+        documentId: resolvedDocId,
+        ...(placeholderDoc ? { placeholderDocumentId: placeholderDoc.id } : {}),
+        mutationId: record.mutationId,
+      };
     },
   });
 }

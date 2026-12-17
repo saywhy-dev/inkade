@@ -1,9 +1,15 @@
-import React from "react";
+import React, { createContext, useContext } from "react";
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
 
 export type MobileScreenSurface = "canvas" | "grouped" | "groupedCanvas" | "paper";
+
+const MobileScreenSurfaceContext = createContext<MobileScreenSurface>("canvas");
+
+export function useMobileScreenSurface(): MobileScreenSurface {
+  return useContext(MobileScreenSurfaceContext);
+}
 
 export interface MobileScreenProps {
   readonly surface?: MobileScreenSurface | undefined;
@@ -14,7 +20,7 @@ export interface MobileScreenProps {
   readonly accessibilityLabel?: string | undefined;
 }
 
-function resolveMobileScreenBackground(
+export function resolveMobileScreenBackground(
   theme: Pick<MobileTheme, "colors">,
   surface: MobileScreenSurface,
 ): string {
@@ -45,20 +51,22 @@ export function MobileScreen({
   const backgroundColor = resolveMobileScreenBackground(theme, surface);
 
   return (
-    <View
-      testID={testID}
-      accessibilityLabel={accessibilityLabel}
-      style={[
-        styles.screen,
-        {
-          backgroundColor,
-          paddingHorizontal: padded ? theme.spacing.screenX : 0,
-        },
-        style,
-      ]}
-    >
-      {children}
-    </View>
+    <MobileScreenSurfaceContext.Provider value={surface}>
+      <View
+        testID={testID}
+        accessibilityLabel={accessibilityLabel}
+        style={[
+          styles.screen,
+          {
+            backgroundColor,
+            paddingHorizontal: padded ? theme.spacing.screenX : 0,
+          },
+          style,
+        ]}
+      >
+        {children}
+      </View>
+    </MobileScreenSurfaceContext.Provider>
   );
 }
 

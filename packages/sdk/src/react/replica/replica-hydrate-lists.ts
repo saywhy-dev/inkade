@@ -7,6 +7,7 @@ import {
   buildHydratedInfinitePages,
   mergeMonotonicOnlineDocumentList,
 } from "./replica-hydrate-pages.ts";
+import { isInfiniteDocumentListQueryKey } from "../queries/document-cache-helpers.ts";
 import { readReplicaDocuments } from "./replica-readers.ts";
 import { syncInboxFeedCachesFromReplica } from "./replica-inbox-feed-sync.ts";
 
@@ -14,15 +15,6 @@ function isDocumentListFilterQueryKey(
   queryKey: readonly unknown[],
 ): queryKey is readonly ["inkade", "documents", ListDocumentsParams] {
   return queryKey.length === 3 && queryKey[0] === "inkade" && queryKey[1] === "documents" && isPlainRecord(queryKey[2]);
-}
-
-function isInfiniteDocumentListQueryKey(
-  queryKey: readonly unknown[],
-): queryKey is readonly ["inkade", "documents", ListDocumentsParams, "infinite"] {
-  return (
-    queryKey.length === 4 && queryKey[0] === "inkade" && queryKey[1] === "documents" &&
-    isPlainRecord(queryKey[2]) && queryKey[3] === "infinite"
-  );
 }
 
 /**

@@ -94,7 +94,14 @@ export function MobileBadge({
         style,
       ]}
     >
-      {dotColor ? <View style={[styles.dot, { backgroundColor: dotColor }]} /> : null}
+      {dotColor ? (
+        <View
+          style={[
+            styles.dot,
+            { backgroundColor: dotColor, borderRadius: theme.radii.pill },
+          ]}
+        />
+      ) : null}
       {icon}
       <Text
         numberOfLines={1}
@@ -130,7 +137,6 @@ const styles = StyleSheet.create({
   dot: {
     width: 6,
     height: 6,
-    borderRadius: 3,
   },
   label: {
     flexShrink: 1,

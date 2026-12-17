@@ -1,17 +1,16 @@
 import {
-  isCustomEntityType,
   isPlainRecord,
-  resolveSyncOpMetadata,
   sha256Hex,
-  type OpenEntityType,
   type SyncMutationOp,
 } from "@inkade/core";
 import type { DeadLetterRecord, OutboxMutationRecord } from "../types/index.ts";
 import { extractReferencedAttachmentIds } from "./attachment-refs.ts";
 import { projectDocumentMarkdownToReplicaAndSearch } from "./conflict-resolution-helpers.ts";
 import type { DiscardDeadLetterOptions, EngineRuntimeContext } from "./engine-types.ts";
-
-const ROOT_DELETE_ENTITY_TYPES = new Set<OpenEntityType>(["document", "space", "project", "task"]);
+import {
+  pruneDiscardedDailyAppendOptimistic,
+  pruneDiscardedNonDailyOptimistic,
+} from "./rebase-replica.ts";
 
 async function pruneDiscardedOptimisticEntity(
   ctx: EngineRuntimeContext,
@@ -37,52 +36,56 @@ async function pruneDiscardedOptimisticEntity(
     return false;
   }
   if (op.op === "daily.append") {
-    const existing = await ctx.replicaStore.getEntity("outline_node", op.nodeId);
-    if (existing && existing.syncSeq === 0) {
-      await ctx.replicaStore.deleteEntity("outline_node", op.nodeId);
-      return true;
+    const dailyPrune = await pruneDiscardedDailyAppendOptimistic(ctx.replicaStore, op);
+    if (ctx.searchIndex && dailyPrune.deletedDocIds.length > 0) {
+      await ctx.searchIndex.removeDocuments(dailyPrune.deletedDocIds);
     }
-    return false;
+    return dailyPrune.pruned;
   }
-  if (
-    op.op === "relation.mutate" &&
-    (op.action === "create" || op.action === "attach" || op.action === "bind")
-  ) {
-    const existing = await ctx.replicaStore.getEntity(op.relation, op.entityId);
-    if (existing && existing.syncSeq === 0) {
-      await ctx.replicaStore.deleteEntity(op.relation, op.entityId);
-      return true;
-    }
-    return false;
-  }
-  const metadata = resolveSyncOpMetadata(op);
-  const entityType = metadata.entityType;
-  if (metadata.optimisticCreatePrune && op.op !== "prose.patch" && op.op !== "outline.batch") {
-    const existing = await ctx.replicaStore.getEntity(entityType, op.entityId);
-    if (existing && existing.syncSeq === 0) {
-      if (ROOT_DELETE_ENTITY_TYPES.has(entityType) || isCustomEntityType(entityType)) {
-        await ctx.replicaStore.deleteByRoot(entityType, op.entityId);
-      } else {
-        await ctx.replicaStore.deleteEntity(entityType, op.entityId);
-      }
-      return true;
-    }
-  }
-  return false;
+  const nonDailyPrune = await pruneDiscardedNonDailyOptimistic(ctx.replicaStore, op);
+  return nonDailyPrune.pruned;
 }
 
-async function scheduleChecksumRepairForDiscardedMutation(
+async function scheduleChecksumRepairForDiscardedMutations(
   ctx: EngineRuntimeContext,
-  op: SyncMutationOp,
+  ops: readonly SyncMutationOp[],
 ): Promise<void> {
-  const pruned = await pruneDiscardedOptimisticEntity(ctx, op);
-  if (pruned) return;
+  let needsChecksumRepair = false;
+  for (const op of ops) {
+    const pruned = await pruneDiscardedOptimisticEntity(ctx, op);
+    if (!pruned) {
+      needsChecksumRepair = true;
+    }
+  }
+  if (!needsChecksumRepair) return;
   const meta = await ctx.replicaStore.getMeta();
   if (meta && meta.lastChecksumAt !== null) {
     await ctx.replicaStore.putMeta({ ...meta, lastChecksumAt: null });
   }
   if (ctx.state.started && ctx.state.online && ctx.state.isLeader && ctx.canHitNetwork()) {
     ctx.schedulePushOrPoke();
+  }
+}
+
+async function stripDeletedMutationRefsInTx(
+  tx: { putMutation(record: OutboxMutationRecord): Promise<void> },
+  survivors: readonly OutboxMutationRecord[],
+  deletedIds: ReadonlySet<string>,
+  nowIso: string,
+): Promise<void> {
+  for (const m of survivors) {
+    if (deletedIds.has(m.mutationId)) continue;
+    const nextDependsOn = m.dependsOn.filter((dep) => !deletedIds.has(dep));
+    const derivedDeleted = Boolean(
+      m.derivedFromMutationId && deletedIds.has(m.derivedFromMutationId),
+    );
+    if (nextDependsOn.length === m.dependsOn.length && !derivedDeleted) continue;
+    await tx.putMutation({
+      ...m,
+      dependsOn: nextDependsOn,
+      ...(derivedDeleted ? { derivedFromMutationId: null } : {}),
+      updatedAt: nowIso,
+    });
   }
 }
 
@@ -117,7 +120,9 @@ function computeStillBlockedIds(
   all: readonly OutboxMutationRecord[],
   remainingDeadLetters: readonly DeadLetterRecord[],
   candidateIds: ReadonlySet<string>,
+  options?: { readonly ignoreDiscardedConflictForCandidates?: boolean },
 ): Set<string> {
+  const ignoreDiscardedConflict = options?.ignoreDiscardedConflictForCandidates ?? false;
   const blockerIds = new Set<string>();
   const blockerGroups = new Set<string>();
   for (const dl of remainingDeadLetters) {
@@ -128,7 +133,8 @@ function computeStillBlockedIds(
     const isExternalBlocker =
       m.status === "conflict" ||
       (m.status === "blocked_by_dependency" &&
-        (!candidateIds.has(m.mutationId) || m.lastErrorCode === "CONFLICT_DISCARDED_DEPENDENCY"));
+        (!candidateIds.has(m.mutationId) ||
+          (!ignoreDiscardedConflict && m.lastErrorCode === "CONFLICT_DISCARDED_DEPENDENCY")));
     if (isExternalBlocker) {
       blockerIds.add(m.mutationId);
       if (m.groupId) blockerGroups.add(m.groupId);
@@ -219,7 +225,7 @@ export async function discardDeadLetter(
   options?: DiscardDeadLetterOptions,
 ): Promise<void> {
   const dependentAction = options?.dependentAction ?? "drop";
-  const discardedTarget = await ctx.serializeOutboxOp(async () => {
+  const discardedOutcome = await ctx.serializeOutboxOp(async () => {
     const deadLetters = await ctx.outboxStore.listDeadLetters();
     const target = deadLetters.find((d) => d.mutationId === mutationId);
     if (!target) {
@@ -227,6 +233,7 @@ export async function discardDeadLetter(
     }
     const remainingDeadList = deadLetters.filter((d) => d.mutationId !== mutationId);
     const nowIso = ctx.nowIso();
+    const discardedOps: SyncMutationOp[] = [target.op];
 
     await ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
       await tx.deleteDeadLetter(mutationId);
@@ -236,13 +243,17 @@ export async function discardDeadLetter(
       affectedIds.delete(mutationId);
 
       if (dependentAction === "drop") {
+        const deletedIds = new Set<string>([mutationId]);
         for (const m of all) {
           if (!affectedIds.has(m.mutationId)) continue;
           const isGroupSibling = Boolean(target.groupId && m.groupId === target.groupId);
           if (m.status === "blocked_by_dependency" || (isGroupSibling && m.status === "pending")) {
             await tx.deleteMutation(m.mutationId);
+            deletedIds.add(m.mutationId);
+            discardedOps.push(m.op);
           }
         }
+        await stripDeletedMutationRefsInTx(tx, all, deletedIds, nowIso);
         return;
       }
 
@@ -270,11 +281,11 @@ export async function discardDeadLetter(
         }
       }
     });
-    return target;
+    return { target, discardedOps };
   });
 
-  if (discardedTarget) {
-    await scheduleChecksumRepairForDiscardedMutation(ctx, discardedTarget.op);
+  if (discardedOutcome) {
+    await scheduleChecksumRepairForDiscardedMutations(ctx, discardedOutcome.discardedOps);
   }
   await ctx.refreshState();
 }
@@ -389,36 +400,53 @@ export async function discardBlockedMutation(
 ): Promise<void> {
   const discarded = await ctx.serializeOutboxOp(async () => {
     const deadLetters = await ctx.outboxStore.listDeadLetters();
+    const nowIso = ctx.nowIso();
     return ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
       const all = await tx.getAllMutations();
       const target = all.find((m) => m.mutationId === mutationId);
       if (!target || target.status !== "blocked_by_dependency") {
         return null;
       }
-      await tx.deleteMutation(mutationId);
-      const affectedIds = collectTransitiveMutationClosure(all, new Set([mutationId]), new Set());
+      const seedGroups = new Set<string>(target.groupId ? [target.groupId] : []);
+      const affectedIds = collectTransitiveMutationClosure(
+        all,
+        new Set([mutationId]),
+        seedGroups,
+      );
       affectedIds.delete(mutationId);
-      for (const m of all) {
+
+      await tx.deleteMutation(mutationId);
+      const survivors = all.filter((entry) => entry.mutationId !== mutationId);
+      const stillBlocked = computeStillBlockedIds(survivors, deadLetters, affectedIds, {
+        ignoreDiscardedConflictForCandidates: true,
+      });
+
+      const deletedIds = new Set<string>([mutationId]);
+      const discardedOps: SyncMutationOp[] = [target.op];
+      for (const m of survivors) {
         if (!affectedIds.has(m.mutationId) || m.status !== "blocked_by_dependency") continue;
-        const stillBlocked = computeStillBlockedIds(
-          all.filter((entry) => entry.mutationId !== mutationId),
-          deadLetters,
-          new Set([m.mutationId]),
-        );
         if (!stillBlocked.has(m.mutationId)) {
           await tx.deleteMutation(m.mutationId);
+          deletedIds.add(m.mutationId);
+          discardedOps.push(m.op);
         }
       }
-      return target;
+      await stripDeletedMutationRefsInTx(tx, survivors, deletedIds, nowIso);
+      return { target, discardedOps };
     });
   });
   if (discarded) {
-    await scheduleChecksumRepairForDiscardedMutation(ctx, discarded.op);
+    await scheduleChecksumRepairForDiscardedMutations(ctx, discarded.discardedOps);
     await ctx.recordDiagnostic(
       "info",
       "push",
       `Discarded blocked dependent mutation ${mutationId}`,
-      { entityId: discarded.op.op === "prose.patch" ? discarded.op.documentId : discarded.op.entityId },
+      {
+        entityId:
+          discarded.target.op.op === "prose.patch"
+            ? discarded.target.op.documentId
+            : discarded.target.op.entityId,
+      },
     );
   }
   await ctx.refreshState();

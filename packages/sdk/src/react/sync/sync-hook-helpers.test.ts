@@ -9,7 +9,10 @@ import { MemoryReplicaStore } from "@inkade/sync-engine";
 import { QueryClient } from "@tanstack/react-query";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { buildReplicaEntityRecord } from "../replica/replica-readers.ts";
-import { resolveTaskStatusIdForCategory } from "./sync-hook-helpers.ts";
+import {
+  hasReplicaEntityAdvanced,
+  resolveTaskStatusIdForCategory,
+} from "./sync-hook-helpers.ts";
 
 function makeState(
   id: string,
@@ -107,5 +110,38 @@ describe("resolveTaskStatusIdForCategory", () => {
     expect(
       await resolveTaskStatusIdForCategory(store, queryClient, ["unstarted", "backlog", "triage"]),
     ).toBe(asWorkflowStateId("wst_todo"));
+  });
+});
+
+describe("hasReplicaEntityAdvanced", () => {
+  it("detects when replica version or syncSeq advanced past the pre-enqueue snapshot", () => {
+    const prev = buildReplicaEntityRecord(
+      "project",
+      "prj_1",
+      { id: "prj_1", version: 3 },
+      { version: 3, updatedAt: "2026-12-01T00:00:00.000Z" },
+    );
+    const same = buildReplicaEntityRecord(
+      "project",
+      "prj_1",
+      { id: "prj_1", version: 3 },
+      { existing: prev, version: 3, updatedAt: "2026-12-01T00:01:00.000Z" },
+    );
+    const higherVersion = buildReplicaEntityRecord(
+      "project",
+      "prj_1",
+      { id: "prj_1", version: 4 },
+      { version: 4, updatedAt: "2026-12-01T00:01:00.000Z" },
+    );
+    const higherSeq = {
+      ...prev,
+      syncSeq: 5,
+    };
+
+    expect(hasReplicaEntityAdvanced(null, prev)).toBe(false);
+    expect(hasReplicaEntityAdvanced(same, prev)).toBe(false);
+    expect(hasReplicaEntityAdvanced(higherVersion, prev)).toBe(true);
+    expect(hasReplicaEntityAdvanced(higherSeq, prev)).toBe(true);
+    expect(hasReplicaEntityAdvanced(prev, null)).toBe(true);
   });
 });

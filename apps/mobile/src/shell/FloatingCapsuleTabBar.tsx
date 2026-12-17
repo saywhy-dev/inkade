@@ -25,7 +25,6 @@ import {
   animateDockSpringScale,
   CAPTURE_BUTTON_SIZE,
   FADE_ABOVE_DOCK_HEIGHT,
-  resolveActiveTabPillBg,
   TAB_ICON_SIZE,
   useFloatingDockVisibility,
   type FloatingCapsuleTabBarProps,
@@ -94,9 +93,9 @@ function FloatingDockTabButton({
       mass: 0.6,
     });
 
-  const innerRadius = 25;
+  const innerRadius = (FLOATING_DOCK_HEIGHT - 8) / 2;
   const contentColor = focused ? theme.colors.actionTint : theme.colors.mutedForeground;
-  const activePillBg = focused ? resolveActiveTabPillBg(theme.isDark) : "transparent";
+  const activePillBg = focused ? theme.colors.activeTabPillBg : "transparent";
 
   return (
     <Pressable
@@ -123,7 +122,11 @@ function FloatingDockTabButton({
             <View
               style={[
                 styles.badge,
-                { backgroundColor: theme.colors.actionTint, borderColor: theme.colors.canvas },
+                {
+                  backgroundColor: theme.colors.actionTint,
+                  borderColor: theme.colors.canvas,
+                  borderRadius: theme.radii.pill,
+                },
               ]}
             >
               <Text
@@ -242,7 +245,7 @@ export function FloatingCapsuleTabBar({
     activeTab === "library" ? theme.colors.groupedCanvas : theme.colors.canvas;
   const solidBackdropHeight = dockBottomOffset + Math.round(FLOATING_DOCK_HEIGHT * 0.58);
   const fadeHeight = solidBackdropHeight + FADE_ABOVE_DOCK_HEIGHT;
-  const capsuleRadius = 29;
+  const capsuleRadius = FLOATING_DOCK_HEIGHT / 2;
   const tabs: readonly TabItemSpec[] = [
     { key: "daily", label: t("mobile.tabs.daily") },
     { key: "tasks", label: t("mobile.tabs.tasks") },
@@ -354,7 +357,6 @@ const styles = StyleSheet.create({
     right: 0,
     minWidth: 15,
     height: 15,
-    borderRadius: 7.5,
     paddingHorizontal: 3.5,
     borderWidth: 1.5,
     alignItems: "center",

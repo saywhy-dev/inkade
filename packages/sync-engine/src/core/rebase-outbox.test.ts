@@ -349,7 +349,7 @@ describe("settleRejectedInTx", () => {
     await outbox.enqueue(taskRec);
     await outbox.enqueue(tokenFreeTask);
 
-    const docBlocked = await withTx(outbox, async (tx) =>
+    const docOutcome = await withTx(outbox, async (tx) =>
       settleRejectedInTx(
         tx,
         await tx.getAllMutations(),
@@ -358,10 +358,10 @@ describe("settleRejectedInTx", () => {
         "2026-12-07T00:00:01.000Z",
       ),
     );
-    expect(docBlocked).toEqual([]);
+    expect(docOutcome).toEqual({ blockedMutationIds: [], rebased: false });
     expect((await outbox.listMutations()).find((m) => m.mutationId === docRec.mutationId)).toBeUndefined();
 
-    const taskBlocked = await withTx(outbox, async (tx) =>
+    const taskOutcome = await withTx(outbox, async (tx) =>
       settleRejectedInTx(
         tx,
         await tx.getAllMutations(),
@@ -370,7 +370,7 @@ describe("settleRejectedInTx", () => {
         "2026-12-07T00:00:01.000Z",
       ),
     );
-    expect(taskBlocked).toEqual([]);
+    expect(taskOutcome).toEqual({ blockedMutationIds: [], rebased: true });
     const rebased = (await outbox.listMutations()).find((m) => m.mutationId === taskRec.mutationId);
     expect(rebased?.status).toBe("pending");
     expect(rebased?.op).toEqual(taskPatch(taskId, { completed: false }));

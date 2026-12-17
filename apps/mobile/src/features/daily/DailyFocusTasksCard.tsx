@@ -52,7 +52,7 @@ function DailyFocusProgressRing({
   const { theme } = useMobileTheme();
   if (progress.total <= 0) return null;
 
-  const ringTrackColor = theme.isDark ? "rgba(255, 255, 255, 0.28)" : "rgba(15, 23, 42, 0.10)";
+  const ringTrackColor = theme.colors.ringTrack;
   const ringStrokeColor =
     progress.completed >= progress.total ? theme.colors.success : theme.colors.actionTint;
   const ringDashOffset = PROGRESS_RING_CIRCUMFERENCE * (1 - progress.ratio);
@@ -257,7 +257,7 @@ export function DailyFocusTasksCard({
   const workflowQuery = useInkadeWorkflowStates();
   const taskWriteAccess = useMobileWriteAccess({ entityType: "task" });
   const canToggleTask = (item: TaskProjectionItem): boolean =>
-    taskWriteAccess.canWrite && taskWriteAccess.canWriteInSpace(item.spaceId);
+    taskWriteAccess.canWriteInSpace(item.spaceId);
   const workflowStatesById = useMemo(
     () => new Map<WorkflowStateId, WorkflowStateRecord>((workflowQuery.data ?? []).map((wf) => [wf.id, wf])),
     [workflowQuery.data],

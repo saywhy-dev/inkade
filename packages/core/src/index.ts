@@ -3,6 +3,7 @@ export * from "./version.ts";
 export * from "./entity-registry.ts";
 export * from "./contracts.ts";
 export * from "./interaction-contracts.ts";
+export * from "./write-access.ts";
 export * from "./json.ts";
 export * from "./dates.ts";
 export * from "./format.ts";

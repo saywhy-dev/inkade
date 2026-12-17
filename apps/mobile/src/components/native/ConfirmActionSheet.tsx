@@ -80,45 +80,11 @@ export function ConfirmActionSheet({
       onClose={loading ? () => undefined : onClose}
       onDismissed={onDismissed}
       detent="compact"
-      scrollable={false}
+      scrollable
       dismissOnBackdropPress={!loading}
       title={title}
       testID={testID}
-    >
-      <View style={styles.body}>
-        {description ? (
-          <Text
-            maxFontSizeMultiplier={theme.typography.bodySecondary.maxFontSizeMultiplier}
-            style={[
-              styles.description,
-              {
-                color: theme.colors.mutedForeground,
-                fontSize: theme.typography.bodySecondary.fontSize,
-                lineHeight: theme.typography.bodySecondary.lineHeight,
-              },
-            ]}
-          >
-            {description}
-          </Text>
-        ) : null}
-
-        {resolvedError ? (
-          <View
-            testID="confirm-action-error"
-            style={[
-              styles.errorBox,
-              {
-                backgroundColor: theme.colors.destructiveSubtle,
-                borderRadius: theme.radii.control,
-              },
-            ]}
-          >
-            <Text style={[styles.errorText, { color: theme.colors.destructive }]}>
-              {resolvedError}
-            </Text>
-          </View>
-        ) : null}
-
+      footer={
         <View style={styles.actions}>
           <MobileButton
             testID={confirmTestID}
@@ -146,7 +112,50 @@ export function ConfirmActionSheet({
             onPress={onClose}
           />
         </View>
-      </View>
+      }
+    >
+      {description || resolvedError ? (
+        <View style={styles.body}>
+          {description ? (
+            <Text
+              maxFontSizeMultiplier={theme.typography.bodySecondary.maxFontSizeMultiplier}
+              style={[
+                styles.description,
+                {
+                  color: theme.colors.mutedForeground,
+                  fontSize: theme.typography.bodySecondary.fontSize,
+                  lineHeight: theme.typography.bodySecondary.lineHeight,
+                },
+              ]}
+            >
+              {description}
+            </Text>
+          ) : null}
+
+          {resolvedError ? (
+            <View
+              testID="confirm-action-error"
+              style={[
+                styles.errorBox,
+                {
+                  backgroundColor: theme.colors.destructiveSubtle,
+                  borderRadius: theme.radii.control,
+                },
+              ]}
+            >
+              <Text
+                accessibilityLiveRegion="polite"
+                maxFontSizeMultiplier={theme.typography.bodySecondary.maxFontSizeMultiplier}
+                style={[styles.errorText, { color: theme.colors.destructive }]}
+              >
+                {resolvedError}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      ) : (
+        <View />
+      )}
     </MobileBottomSheet>
   );
 }
@@ -154,7 +163,6 @@ export function ConfirmActionSheet({
 const styles = StyleSheet.create({
   body: {
     gap: 14,
-    paddingBottom: 12,
   },
   description: {
     fontSize: 14.5,
@@ -171,6 +179,5 @@ const styles = StyleSheet.create({
   },
   actions: {
     gap: 8,
-    paddingTop: 4,
   },
 });

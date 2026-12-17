@@ -96,7 +96,7 @@ function SegmentedActiveIndicator({
           transform: [{ translateX: indicatorX }],
           ...Platform.select({
             ios: {
-              shadowColor: "#000000",
+              shadowColor: theme.colors.shadowColor,
               shadowOpacity: theme.isDark ? 0 : 0.08,
               shadowRadius: 4,
               shadowOffset: { width: 0, height: 1 },
@@ -286,7 +286,7 @@ export function MobileSegmentedControl<T extends string>({
 
   const selectedContentWidth = hasSelection ? (contentWidths[value] ?? 0) : 0;
   const underlineBarWidth = resolveUnderlineIndicatorWidth(selectedContentWidth, segmentWidth);
-  const pillThumbBg = theme.isDark ? theme.colors.elevatedSurface : "#FFFFFF";
+  const pillThumbBg = theme.colors.segmentedThumbBg;
 
   return (
     <View

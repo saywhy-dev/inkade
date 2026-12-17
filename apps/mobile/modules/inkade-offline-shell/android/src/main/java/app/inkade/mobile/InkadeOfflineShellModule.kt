@@ -22,6 +22,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -30,6 +31,7 @@ import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
 
 private const val OFFLINE_SHELL_ANDROID_HOST = "appassets.androidplatform.net"
+private const val MAX_NATIVE_HTTP_RESPONSE_BYTES = 16 * 1024 * 1024
 private val ATTACHMENT_DOWNLOAD_REGEX = Regex("^/api/v1/attachments/([A-Za-z0-9_-]+)/download$")
 
 private fun mimeTypeForPath(path: String): String {
@@ -116,21 +118,36 @@ class InkadeOfflineAssetHandler(private val context: Context) {
   }
 
   fun verifyDatabaseFilesRemoved(dbNameOrPath: String): List<String> {
-    if (dbNameOrPath.isBlank()) return emptyList()
-    val dbFile = if (dbNameOrPath.contains(File.separatorChar)) {
-      File(dbNameOrPath)
-    } else {
-      File(File(context.filesDir.canonicalFile, "SQLite"), dbNameOrPath)
+    val trimmed = dbNameOrPath.trim()
+    if (trimmed.isEmpty()) return emptyList()
+    val sqliteRoot = File(context.filesDir.canonicalFile, "SQLite").canonicalFile
+    val sqlitePrefix = sqliteRoot.path.let { if (it.endsWith(File.separator)) it else it + File.separator }
+    val rawFile = when {
+      trimmed.startsWith("file:") -> {
+        val parsedPath = runCatching { Uri.parse(trimmed).path }.getOrNull()
+        if (parsedPath.isNullOrBlank()) throw SecurityException("Database URI missing path")
+        File(parsedPath)
+      }
+      trimmed.contains(File.separatorChar) -> File(trimmed)
+      else -> File(sqliteRoot, trimmed)
+    }
+    val dbFile = rawFile.canonicalFile
+    if (!dbFile.path.startsWith(sqlitePrefix)) {
+      throw SecurityException("Database path escapes SQLite directory")
     }
     val remaining = mutableListOf<String>()
     val candidates = listOf(dbFile, File(dbFile.path + "-wal"), File(dbFile.path + "-shm"))
     for (candidate in candidates) {
-      if (candidate.exists()) {
-        if (candidate != dbFile) {
-          runCatching { candidate.delete() }
+      val canonicalCandidate = candidate.canonicalFile
+      if (!canonicalCandidate.path.startsWith(sqlitePrefix)) {
+        throw SecurityException("Database sidecar path escapes SQLite directory")
+      }
+      if (canonicalCandidate.exists()) {
+        if (canonicalCandidate != dbFile) {
+          runCatching { canonicalCandidate.delete() }
         }
-        if (candidate.exists()) {
-          remaining.add(candidate.path)
+        if (canonicalCandidate.exists()) {
+          remaining.add(canonicalCandidate.path)
         }
       }
     }
@@ -416,7 +433,35 @@ class InkadeOfflineShellModule : Module() {
         override fun onResponse(call: Call, response: Response) {
           try {
             response.use { resp ->
-              val respBytes = resp.body?.bytes() ?: ByteArray(0)
+              val contentLen = resp.header("Content-Length")?.toLongOrNull()
+              if (contentLen != null && contentLen > MAX_NATIVE_HTTP_RESPONSE_BYTES.toLong()) {
+                promise.reject(
+                  "ERR_RESPONSE_TOO_LARGE",
+                  "Native HTTP response exceeds $MAX_NATIVE_HTTP_RESPONSE_BYTES byte limit",
+                  null
+                )
+                return
+              }
+              val respBytes = resp.body?.byteStream()?.use { stream ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                  val read = stream.read(buf)
+                  if (read == -1) break
+                  total += read
+                  if (total > MAX_NATIVE_HTTP_RESPONSE_BYTES) {
+                    promise.reject(
+                      "ERR_RESPONSE_TOO_LARGE",
+                      "Native HTTP response exceeds $MAX_NATIVE_HTTP_RESPONSE_BYTES byte limit",
+                      null
+                    )
+                    return
+                  }
+                  out.write(buf, 0, read)
+                }
+                out.toByteArray()
+              } ?: ByteArray(0)
               val respHeaders = buildMap<String, String> {
                 for (i in 0 until resp.headers.size) {
                   put(resp.headers.name(i).lowercase(), resp.headers.value(i))

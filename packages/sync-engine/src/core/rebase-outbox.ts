@@ -368,17 +368,22 @@ export async function blockTransitiveDependentsInTx(
   return [...blockedIds];
 }
 
+export interface SettleRejectedResult {
+  readonly blockedMutationIds: string[];
+  readonly rebased: boolean;
+}
+
 export async function settleRejectedInTx(
   tx: OutboxTxContext,
   all: readonly OutboxMutationRecord[],
   mutation: OutboxMutationRecord,
   result: SyncPushMutationResult,
   nowIso: string,
-): Promise<string[]> {
+): Promise<SettleRejectedResult> {
   const errorCode = result.errorCode ?? "INTERNAL_ERROR";
   const errorMessage = result.errorMessage ?? "Sync mutation rejected by server";
   if (await tryRebaseStaleLwwPatchInTx(tx, mutation, errorCode, nowIso)) {
-    return [];
+    return { blockedMutationIds: [], rebased: true };
   }
   const retryable = !PERMANENT_REJECTION_ERROR_CODES.has(errorCode);
 
@@ -400,10 +405,11 @@ export async function settleRejectedInTx(
     retryable,
   });
 
-  return blockTransitiveDependentsInTx(tx, all, {
+  const blockedMutationIds = await blockTransitiveDependentsInTx(tx, all, {
     seeds: [mutation],
     nowIso,
     errorCode: "DEPENDENCY_DEAD_LETTERED",
     errorMessage: `Blocked by dead-lettered dependency ${mutation.mutationId}`,
   });
+  return { blockedMutationIds, rebased: false };
 }

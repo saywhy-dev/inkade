@@ -1,9 +1,7 @@
 import {
-  isCustomEntityType,
   isKnownSyncEntityType,
   isPlainRecord,
   markdownToPlainText,
-  resolveSyncOpMetadata,
   type DocumentId,
   type OpenEntityType,
   type SyncMutationOp,
@@ -22,23 +20,12 @@ import {
   settleRedirectedInTx,
   settleRejectedInTx,
 } from "./rebase-outbox.ts";
-import { applySettledEntityToReplica, isDeleteSyncMutationOp } from "./rebase-replica.ts";
-
-const OPTIMISTIC_ROOT_DELETE_TYPES = new Set<OpenEntityType>([
-  "document",
-  "space",
-  "project",
-  "task",
-]);
-
-function isOptimisticRelationCreate(
-  op: SyncMutationOp,
-): op is Extract<SyncMutationOp, { readonly op: "relation.mutate" }> {
-  return (
-    op.op === "relation.mutate" &&
-    (op.action === "create" || op.action === "attach" || op.action === "bind")
-  );
-}
+import {
+  applySettledEntityToReplica,
+  isDeleteSyncMutationOp,
+  pruneDiscardedDailyAppendOptimistic,
+  pruneDiscardedNonDailyOptimistic,
+} from "./rebase-replica.ts";
 
 async function reconcileRejectedReplica(input: {
   readonly replicaStore: LocalReplicaStore;
@@ -48,6 +35,7 @@ async function reconcileRejectedReplica(input: {
 }): Promise<{
   readonly searchUpsertDoc?: Record<string, unknown> | undefined;
   readonly searchDeleteDocId?: DocumentId | undefined;
+  readonly searchDeleteDocIds?: readonly DocumentId[] | undefined;
 }> {
   const { replicaStore, op, result, nowIso } = input;
   const meta = await replicaStore.getMeta();
@@ -76,30 +64,16 @@ async function reconcileRejectedReplica(input: {
   }
 
   if (op.op === "daily.append") {
-    const existing = await replicaStore.getEntity("outline_node", op.nodeId);
-    if (existing && existing.syncSeq === 0) {
-      await replicaStore.deleteEntity("outline_node", op.nodeId);
-      return {};
-    }
-  } else if (isOptimisticRelationCreate(op)) {
-    const existing = await replicaStore.getEntity(op.relation, op.entityId);
-    if (existing && existing.syncSeq === 0) {
-      await replicaStore.deleteEntity(op.relation, op.entityId);
-      return {};
+    const dailyPrune = await pruneDiscardedDailyAppendOptimistic(replicaStore, op);
+    if (dailyPrune.pruned) {
+      return dailyPrune.deletedDocIds.length > 0
+        ? { searchDeleteDocIds: dailyPrune.deletedDocIds }
+        : {};
     }
   } else {
-    const metadata = resolveSyncOpMetadata(op);
-    const entityType = metadata.entityType;
-    if (metadata.optimisticCreatePrune && op.op !== "prose.patch" && op.op !== "outline.batch") {
-      const existing = await replicaStore.getEntity(entityType, op.entityId);
-      if (existing && existing.syncSeq === 0) {
-        if (OPTIMISTIC_ROOT_DELETE_TYPES.has(entityType) || isCustomEntityType(entityType)) {
-          await replicaStore.deleteByRoot(entityType, op.entityId);
-        } else {
-          await replicaStore.deleteEntity(entityType, op.entityId);
-        }
-        return entityType === "document" ? { searchDeleteDocId: op.entityId as DocumentId } : {};
-      }
+    const nonDailyPrune = await pruneDiscardedNonDailyOptimistic(replicaStore, op);
+    if (nonDailyPrune.pruned) {
+      return nonDailyPrune.deletedDocId ? { searchDeleteDocId: nonDailyPrune.deletedDocId } : {};
     }
   }
 
@@ -131,6 +105,7 @@ export interface SettlePushResultOutcome {
     | undefined;
   readonly searchUpsertDoc?: Record<string, unknown> | undefined;
   readonly searchDeleteDocId?: DocumentId | undefined;
+  readonly searchDeleteDocIds?: readonly DocumentId[] | undefined;
   readonly blockedMutationIds?: readonly string[] | undefined;
 }
 
@@ -145,6 +120,7 @@ export async function settlePushResult(
   const { replicaStore, outboxStore, mutation, result, nowIso } = input;
   let searchUpsertDoc: Record<string, unknown> | undefined;
   let searchDeleteDocId: DocumentId | undefined;
+  let searchDeleteDocIds: DocumentId[] | undefined;
 
   // STEP 1: Write Replica FIRST with monotonic guard before mutating Outbox.
   const shouldApplyReplica =
@@ -164,6 +140,9 @@ export async function settlePushResult(
     );
     searchUpsertDoc = replicaOutcome.searchUpsertDoc;
     searchDeleteDocId = replicaOutcome.searchDeleteDocId;
+    if (replicaOutcome.searchDeleteDocIds?.length) {
+      searchDeleteDocIds = [...replicaOutcome.searchDeleteDocIds];
+    }
   }
 
   let editorRebase: ActiveEditorRebaseEvent | undefined;
@@ -188,11 +167,9 @@ export async function settlePushResult(
         await settleConflictInTx(tx, all, mutation, result, nowIso);
         return;
       case "rejected": {
-        blockedMutationIds = await settleRejectedInTx(tx, all, mutation, result, nowIso);
-        const updatedRows = await tx.getAllMutations();
-        rejectedDidRebase = updatedRows.some(
-          (m) => m.mutationId === mutation.mutationId && m.status === "pending",
-        );
+        const rejectedOutcome = await settleRejectedInTx(tx, all, mutation, result, nowIso);
+        blockedMutationIds = rejectedOutcome.blockedMutationIds;
+        rejectedDidRebase = rejectedOutcome.rebased;
         return;
       }
     }
@@ -207,6 +184,9 @@ export async function settlePushResult(
     });
     searchUpsertDoc = rollbackOutcome.searchUpsertDoc ?? searchUpsertDoc;
     searchDeleteDocId = rollbackOutcome.searchDeleteDocId ?? searchDeleteDocId;
+    if (rollbackOutcome.searchDeleteDocIds?.length) {
+      searchDeleteDocIds = [...(searchDeleteDocIds ?? []), ...rollbackOutcome.searchDeleteDocIds];
+    }
   }
 
   if (
@@ -226,6 +206,7 @@ export async function settlePushResult(
     ...(redirectAlias !== undefined ? { redirectAlias } : {}),
     ...(searchUpsertDoc !== undefined ? { searchUpsertDoc } : {}),
     ...(searchDeleteDocId !== undefined ? { searchDeleteDocId } : {}),
+    ...(searchDeleteDocIds !== undefined ? { searchDeleteDocIds } : {}),
     ...(blockedMutationIds !== undefined ? { blockedMutationIds } : {}),
   };
 }

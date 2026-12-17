@@ -3,6 +3,11 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { Defs, LinearGradient, Rect, Stop, Svg } from "react-native-svg";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { MobileChip } from "./MobileChip.tsx";
+import {
+  resolveMobileScreenBackground,
+  useMobileScreenSurface,
+  type MobileScreenSurface,
+} from "./MobileScreen.tsx";
 
 export interface MobileFilterOption<T extends string = string> {
   readonly key: T;
@@ -22,6 +27,8 @@ export interface MobileFilterBarProps<T extends string = string> {
   readonly onSelect: (nextKey: T | null) => void;
   readonly leadingAction?: React.ReactNode | undefined;
   readonly horizontalPadding?: number | undefined;
+  readonly surface?: MobileScreenSurface | undefined;
+  readonly fadeColor?: string | undefined;
   readonly testID?: string | undefined;
 }
 
@@ -74,10 +81,15 @@ export function MobileFilterBar<T extends string>({
   onSelect,
   leadingAction,
   horizontalPadding,
+  surface,
+  fadeColor,
   testID,
 }: MobileFilterBarProps<T>): React.ReactElement {
   const { theme } = useMobileTheme();
+  const contextSurface = useMobileScreenSurface();
   const padX = horizontalPadding ?? theme.spacing.screenX;
+  const resolvedFadeColor =
+    fadeColor ?? resolveMobileScreenBackground(theme, surface ?? contextSurface);
 
   return (
     <View testID={testID} style={styles.wrapper}>
@@ -117,7 +129,7 @@ export function MobileFilterBar<T extends string>({
           );
         })}
       </ScrollView>
-      <FilterBarRightFade canvasColor={theme.colors.canvas} />
+      <FilterBarRightFade canvasColor={resolvedFadeColor} />
     </View>
   );
 }

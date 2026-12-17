@@ -86,7 +86,7 @@ export function MobileTaskCheckbox({
   }, [boxScale, checkScale, checked, theme.effectiveReducedMotion]);
 
   const resolvedHitSize = hitAreaSize ?? resolveMobileTouchTarget(theme);
-  const boxRadius = 6;
+  const boxRadius = Math.max(4, theme.radii.control - 4);
   const uncheckedBorder = overdue ? theme.colors.todayFlag : theme.colors.checkboxBorder;
   const boxBorderColor = checked ? theme.colors.actionTint : uncheckedBorder;
   const boxBg = checked ? theme.colors.actionTint : "transparent";

@@ -267,10 +267,8 @@ export function CaptureAccessoryToolbar({
   const isClipTarget = isCaptureClipUrlMode(mode, target);
   const showSpaceSlot = mode !== "note" || target !== "daily";
 
-  const pressedTint = theme.isDark ? "rgba(255, 255, 255, 0.09)" : "rgba(15, 23, 42, 0.06)";
-  const verticalDividerColor = theme.isDark
-    ? "rgba(255, 255, 255, 0.14)"
-    : "rgba(15, 23, 42, 0.10)";
+  const pressedTint = theme.colors.pressWashStrong;
+  const verticalDividerColor = theme.colors.sheetTopRim;
   const toolBtnRadius = 14;
   const fire = (fn: () => void): void => {
     void triggerSelectionHaptic(hapticsEnabled);

@@ -21,7 +21,11 @@ import { useOptionalInkadeSdkContext } from "../provider.tsx";
 import { requireInkadeClient } from "../replica/replica-fallback.ts";
 import { buildReplicaEntityRecord, readReplicaDocument } from "../replica/replica-readers.ts";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
-import { applyOptimisticDocToCaches, resolveWorkspaceId } from "./sync-hook-helpers.ts";
+import {
+  applyOptimisticDocToCaches,
+  persistOptimisticDocumentToReplicaAndCaches,
+  resolveWorkspaceId,
+} from "./sync-hook-helpers.ts";
 import { markPendingCreate } from "./pending-create.ts";
 
 export interface LocalFirstCreateDocumentInput extends CreateDocumentInput {
@@ -253,23 +257,19 @@ export function useLocalFirstSaveDocumentContent(
         });
       }
 
+      let resultDoc = updatedDoc;
       if (updatedDoc) {
-        if (replicaStore) {
-          await replicaStore.applyEntriesMonotonic([
-            buildReplicaEntityRecord("document", vars.documentId, updatedDoc, {
-              existing: existingEntity,
-              spaceId: updatedDoc.spaceId,
-              scopeRootType: "document",
-              scopeRootId: updatedDoc.id,
-              version: updatedDoc.version,
-              updatedAt: nowIso,
-            }),
-          ]);
-        }
-        await applyOptimisticDocToCaches(queryClient, updatedDoc, replicaStore);
+        resultDoc = await persistOptimisticDocumentToReplicaAndCaches({
+          queryClient,
+          replicaStore,
+          documentId: vars.documentId,
+          existingEntity,
+          updatedDoc,
+          nowIso,
+        });
       }
 
-      return { document: updatedDoc, contentSha256, referencedAttachmentIds, mutationId };
+      return { document: resultDoc, contentSha256, referencedAttachmentIds, mutationId };
     },
   });
 }

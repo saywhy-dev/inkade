@@ -22,10 +22,6 @@ export interface TabItemSpec {
   readonly badge?: string | number | undefined;
 }
 
-export function resolveActiveTabPillBg(isDark: boolean): string {
-  return isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(15, 23, 42, 0.07)";
-}
-
 export function animateDockSpringScale(
   scaleValue: Animated.Value,
   toValue: number,
