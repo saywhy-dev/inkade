@@ -1,25 +1,7 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import {
-  asDocumentId,
-  asFocusSessionId,
-  asProjectId,
-  asProjectMilestoneId,
   asSpaceId,
-  asTaskId,
-  asTaskReminderId,
-  asThreadBindingId,
-  asUserId,
-  asWorkflowStateId,
-  asWorkspaceId,
-  jsonRecordSchema,
-  parseJsonWithSchema,
-  type FocusSessionRecord,
-  type ProjectMilestoneRecord,
-  type ProjectRecord,
   type SyncEntityType,
-  type TaskRecord,
-  type TaskReminderRecord,
-  type WorkflowStateRecord,
 } from "@inkade/core";
 import {
   adeThreadBindings,
@@ -33,97 +15,16 @@ import {
 import type { SyncHydratedEntityItem } from "./stores/sync-audit/types.ts";
 import { loadTagsForEntitiesSync, loadThreadTokenScopeSummariesSync } from "./helpers/index.ts";
 import { mapThreadBindingRow } from "./mappers/automation.ts";
+import {
+  mapFocusSessionRow,
+  mapProjectMilestoneRow,
+  mapProjectRow,
+  mapTaskReminderRow,
+  mapTaskRow,
+  mapWorkflowStateRow,
+} from "./mappers/work-items.ts";
 import { loadAllowedTargetRoots, loadRowsByIds, type SyncHydrateContext, type SyncSeqMap } from "./sync-hydrate-core.ts";
 import { isEntitySpaceAllowed, isEntityTypeAllowed, isTagsAllowed, isTrustTierAllowed } from "./sync-hydrate-scope.ts";
-
-function mapWorkflowStateToSync(row: typeof workflowStates.$inferSelect): WorkflowStateRecord {
-  const scopeId = row.scopeId ? (row.scopeType === "project" ? asProjectId(row.scopeId) : asSpaceId(row.scopeId)) : null;
-  return {
-    id: asWorkflowStateId(row.id),
-    workspaceId: asWorkspaceId(row.workspaceId),
-    scopeType: row.scopeType,
-    scopeId,
-    name: row.name,
-    category: row.category,
-    color: row.color,
-    position: row.position,
-    isDefault: Boolean(row.isDefault),
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-}
-
-function mapProjectToSync(row: typeof projects.$inferSelect): ProjectRecord {
-  return {
-    id: asProjectId(row.id),
-    workspaceId: asWorkspaceId(row.workspaceId),
-    spaceId: asSpaceId(row.spaceId),
-    slug: row.slug,
-    keyPrefix: row.keyPrefix,
-    name: row.name,
-    summary: row.summary,
-    icon: row.icon,
-    color: row.color,
-    status: row.status,
-    leadId: row.leadId ? asUserId(row.leadId) : null,
-    descriptionDocId: row.descriptionDocId ? asDocumentId(row.descriptionDocId) : null,
-    guidanceDocId: row.guidanceDocId ? asDocumentId(row.guidanceDocId) : null,
-    startDate: row.startDate,
-    targetDate: row.targetDate,
-    properties: parseJsonWithSchema(row.propertiesJson, jsonRecordSchema.nullable(), null),
-    sortOrder: row.sortOrder,
-    version: row.version,
-    archivedAt: row.archivedAt,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-}
-
-function mapTaskToSync(row: typeof tasks.$inferSelect, tags: readonly string[]): TaskRecord {
-  return {
-    id: asTaskId(row.id),
-    workspaceId: asWorkspaceId(row.workspaceId),
-    spaceId: asSpaceId(row.spaceId),
-    projectId: row.projectId ? asProjectId(row.projectId) : null,
-    milestoneId: row.milestoneId ? asProjectMilestoneId(row.milestoneId) : null,
-    parentTaskId: row.parentTaskId ? asTaskId(row.parentTaskId) : null,
-    treeDepth: row.treeDepth,
-    sequenceNumber: row.sequenceNumber,
-    taskKey: row.taskKey,
-    orderKey: row.orderKey,
-    title: row.title,
-    descriptionMarkdown: row.descriptionMarkdown,
-    descriptionText: row.descriptionText,
-    statusId: asWorkflowStateId(row.statusId),
-    cancelRevertStatusId: row.cancelRevertStatusId ? asWorkflowStateId(row.cancelRevertStatusId) : null,
-    priority: row.priority,
-    assigneeId: row.assigneeId ? asUserId(row.assigneeId) : null,
-    delegatedBindingId: row.delegatedBindingId ? asThreadBindingId(row.delegatedBindingId) : null,
-    reporterId: row.reporterId ? asUserId(row.reporterId) : null,
-    estimate: row.estimate,
-    scheduledDate: row.scheduledDate,
-    scheduledEndDate: row.scheduledEndDate ?? null,
-    scheduledSlot: row.scheduledSlot,
-    scheduledStartMin: row.scheduledStartMin,
-    durationMin: row.durationMin,
-    dueDate: row.dueDate,
-    dueTimeMin: row.dueTimeMin,
-    timezone: row.timezone,
-    recurrenceRule: row.recurrenceRule,
-    recurrenceMode: row.recurrenceMode,
-    spawnedNextTaskId: row.spawnedNextTaskId ? asTaskId(row.spawnedNextTaskId) : null,
-    sourceKind: row.sourceKind,
-    trustTier: row.trustTier,
-    properties: parseJsonWithSchema(row.propertiesJson, jsonRecordSchema.nullable(), null),
-    tags,
-    version: row.version,
-    completedAt: row.completedAt,
-    canceledAt: row.canceledAt,
-    trashedAt: row.trashedAt,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-}
 
 function hydrateParentedRows<TRow extends { readonly id: string }>(
   hydrate: SyncHydrateContext,
@@ -171,7 +72,7 @@ export function hydrateWorkflowStateEntities(hydrate: SyncHydrateContext, wsMap:
     const projInfo = row.scopeType === "project" && row.scopeId ? allowedProjects.get(`project:${row.scopeId}`) : undefined;
     const scopeRootType = row.scopeType === "space" || row.scopeType === "project" ? row.scopeType : "workflow_state";
     const spaceId = row.scopeType === "space" && row.scopeId ? asSpaceId(row.scopeId) : projInfo ? projInfo.spaceId : null;
-    results.push({ entityType: "workflow_state", entityId: row.id, syncSeq, scopeRootType, scopeRootId: row.scopeId ?? row.id, spaceId, data: mapWorkflowStateToSync(row) });
+    results.push({ entityType: "workflow_state", entityId: row.id, syncSeq, scopeRootType, scopeRootId: row.scopeId ?? row.id, spaceId, data: mapWorkflowStateRow(row) });
   }
   return results;
 }
@@ -187,7 +88,7 @@ export function hydrateProjectEntities(hydrate: SyncHydrateContext, projMap: Syn
     const syncSeq = projMap.get(row.id);
     if (syncSeq === undefined) continue;
     if (!isEntitySpaceAllowed(row.spaceId, hydrate.scope) || !isTagsAllowed(tagsMap.get(row.id) ?? [], hydrate.scope)) continue;
-    results.push({ entityType: "project", entityId: row.id, syncSeq, scopeRootType: "project", scopeRootId: row.id, spaceId: asSpaceId(row.spaceId), data: mapProjectToSync(row) });
+    results.push({ entityType: "project", entityId: row.id, syncSeq, scopeRootType: "project", scopeRootId: row.id, spaceId: asSpaceId(row.spaceId), data: mapProjectRow(row) });
   }
   return results;
 }
@@ -200,19 +101,7 @@ export function hydrateProjectMilestoneEntities(hydrate: SyncHydrateContext, msM
     (chunk) => hydrate.ctx.db.select().from(projectMilestones).where(and(eq(projectMilestones.workspaceId, hydrate.workspaceId), inArray(projectMilestones.id, chunk))).all(),
     "project",
     (r) => r.projectId,
-    (row): ProjectMilestoneRecord => ({
-      id: asProjectMilestoneId(row.id),
-      workspaceId: asWorkspaceId(row.workspaceId),
-      projectId: asProjectId(row.projectId),
-      name: row.name,
-      description: row.description,
-      targetDate: row.targetDate,
-      sortOrder: row.sortOrder,
-      completedAt: row.completedAt,
-      version: row.version,
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
-    }),
+    mapProjectMilestoneRow,
   );
 }
 
@@ -228,7 +117,7 @@ export function hydrateTaskEntities(hydrate: SyncHydrateContext, taskMap: SyncSe
     if (syncSeq === undefined) continue;
     const tags = tagsMap.get(row.id) ?? [];
     if (!isEntitySpaceAllowed(row.spaceId, hydrate.scope) || !isTagsAllowed(tags, hydrate.scope) || !isTrustTierAllowed("task", row.trustTier, hydrate.scope)) continue;
-    results.push({ entityType: "task", entityId: row.id, syncSeq, scopeRootType: "task", scopeRootId: row.id, spaceId: asSpaceId(row.spaceId), data: mapTaskToSync(row, tags) });
+    results.push({ entityType: "task", entityId: row.id, syncSeq, scopeRootType: "task", scopeRootId: row.id, spaceId: asSpaceId(row.spaceId), data: mapTaskRow(row, tags) });
   }
   return results;
 }
@@ -241,16 +130,7 @@ export function hydrateTaskReminderEntities(hydrate: SyncHydrateContext, remMap:
     (chunk) => hydrate.ctx.db.select().from(taskReminders).where(and(eq(taskReminders.workspaceId, hydrate.workspaceId), inArray(taskReminders.id, chunk))).all(),
     "task",
     (r) => r.taskId,
-    (row): TaskReminderRecord => ({
-      id: asTaskReminderId(row.id),
-      workspaceId: asWorkspaceId(row.workspaceId),
-      taskId: asTaskId(row.taskId),
-      fireAt: row.fireAt,
-      firedAt: row.firedAt,
-      channel: row.channel,
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
-    }),
+    mapTaskReminderRow,
   );
 }
 
@@ -262,21 +142,7 @@ export function hydrateFocusSessionEntities(hydrate: SyncHydrateContext, focusMa
     (chunk) => hydrate.ctx.db.select().from(focusSessions).where(and(eq(focusSessions.workspaceId, hydrate.workspaceId), inArray(focusSessions.id, chunk))).all(),
     "task",
     (r) => r.taskId,
-    (row): FocusSessionRecord => ({
-      id: asFocusSessionId(row.id),
-      workspaceId: asWorkspaceId(row.workspaceId),
-      taskId: asTaskId(row.taskId),
-      userId: asUserId(row.userId),
-      mode: row.mode,
-      plannedMinutes: row.plannedMinutes,
-      actualSeconds: row.actualSeconds,
-      startedAt: row.startedAt,
-      endedAt: row.endedAt,
-      completed: Boolean(row.completed),
-      note: row.note,
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
-    }),
+    mapFocusSessionRow,
   );
 }
 

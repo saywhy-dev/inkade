@@ -1294,4 +1294,376 @@ export const MockLazy = lazy(() => Promise.resolve({ default: () => null }));
     );
     expect(exemptRouterTest).toEqual([]);
   });
+  it("enforces no-inline-route-zod-schema in v1 routes while allowing built-in parsers, contract validators, tests, and core validators", async () => {
+    const zodImport = await lintSnippet(
+      "inkade-arch/no-inline-route-zod-schema",
+      `import { z } from "zod";\n`,
+      "apps/server/src/routes/v1/foo.ts",
+    );
+    expect(zodImport).toHaveLength(1);
+    expect(zodImport[0]).toContain("@inkade/core/validators");
+
+    const zodObject = await lintSnippet(
+      "inkade-arch/no-inline-route-zod-schema",
+      `export const bodySchema = z.object({ id: z.string() });\n`,
+      "apps/server/src/routes/v1/foo.ts",
+    );
+    // Both the `z.object` container and the nested `z.string()` leaf are reported.
+    expect(zodObject).toHaveLength(2);
+    expect(zodObject[0]).toContain("validateContractJson");
+
+    const zodCoerce = await lintSnippet(
+      "inkade-arch/no-inline-route-zod-schema",
+      `export const page = z.coerce.number();\n`,
+      "apps/server/src/routes/v1/foo.ts",
+    );
+    expect(zodCoerce).toHaveLength(1);
+
+    const zodPrimitiveFactories = await lintSnippet(
+      "inkade-arch/no-inline-route-zod-schema",
+      `export const id = z.string();\nexport const ids = z.array(z.string());\n`,
+      "apps/server/src/routes/v1/foo.ts",
+    );
+    expect(zodPrimitiveFactories.length).toBeGreaterThan(0);
+
+    const dynamicZodImport = await lintSnippet(
+      "inkade-arch/no-inline-route-zod-schema",
+      `export const load = () => import("zod");\n`,
+      "apps/server/src/routes/v1/foo.ts",
+    );
+    expect(dynamicZodImport).toHaveLength(1);
+    expect(dynamicZodImport[0]).toContain("@inkade/core/validators");
+
+    const requireZodImport = await lintSnippet(
+      "inkade-arch/no-inline-route-zod-schema",
+      `const zod = require("zod");\n`,
+      "apps/server/src/routes/v1/foo.ts",
+    );
+    expect(requireZodImport).toHaveLength(1);
+    expect(requireZodImport[0]).toContain("@inkade/core/validators");
+
+    const inlineSafeParse = await lintSnippet(
+      "inkade-arch/no-inline-route-zod-schema",
+      `schema.safeParse(payload);\n`,
+      "apps/server/src/routes/v1/foo.ts",
+    );
+    expect(inlineSafeParse).toHaveLength(1);
+
+    const builtinParsersAllowed = await lintSnippet(
+      "inkade-arch/no-inline-route-zod-schema",
+      `export const a = JSON.parse(raw);
+export const b = Date.parse(iso);
+export const n = Number.parseInt("42", 10);
+export const u = URL.parse("https://example.com");\n`,
+      "apps/server/src/routes/v1/good-builtin.ts",
+    );
+    expect(builtinParsersAllowed).toEqual([]);
+
+    const contractValidationAllowed = await lintSnippet(
+      "inkade-arch/no-inline-route-zod-schema",
+      `import { fooSchema } from "@inkade/core/validators";
+import { validateContractJson } from "../contract-route.ts";
+export const handler = () => validateContractJson(fooSchema);\n`,
+      "apps/server/src/routes/v1/good-contract.ts",
+    );
+    expect(contractValidationAllowed).toEqual([]);
+
+    const importedCoreSchemaAllowed = await lintSnippet(
+      "inkade-arch/no-inline-route-zod-schema",
+      `import { runBriefingJobInputSchema } from "@inkade/core";
+export const parsed = runBriefingJobInputSchema.safeParse(rawBody);\n`,
+      "apps/server/src/routes/v1/good-core-schema.ts",
+    );
+    expect(importedCoreSchemaAllowed).toEqual([]);
+
+    const testFileIgnored = await lintSnippet(
+      "inkade-arch/no-inline-route-zod-schema",
+      `import { z } from "zod";
+export const s = z.object({});\n`,
+      "apps/server/src/routes/v1/foo.test.ts",
+    );
+    expect(testFileIgnored).toEqual([]);
+
+    const apiV1MountFileZod = await lintSnippet(
+      "inkade-arch/no-inline-route-zod-schema",
+      `export const bodySchema = z.object({ id: z.string() });\n`,
+      "apps/server/src/routes/api-v1.ts",
+    );
+    expect(apiV1MountFileZod.length).toBeGreaterThan(0);
+
+    const validatorsPackageIgnored = await lintSnippet(
+      "inkade-arch/no-inline-route-zod-schema",
+      `import { z } from "zod";
+export const s = z.object({});\n`,
+      "packages/core/src/validators/foo.ts",
+    );
+    expect(validatorsPackageIgnored).toEqual([]);
+  });
+
+  it("enforces no-sdk-handwritten-request-dto while allowing core aliases, multipart wrappers, Better Auth inputs, transport options, and tests", async () => {
+    const exportedInterface = await lintSnippet(
+      "inkade-arch/no-sdk-handwritten-request-dto",
+      `export interface UpdateFooInput { readonly title: string; }\n`,
+      "packages/sdk/src/resources/foo.ts",
+    );
+    expect(exportedInterface).toHaveLength(1);
+    expect(exportedInterface[0]).toContain("@inkade/core/contracts");
+
+    const exportedObjectAlias = await lintSnippet(
+      "inkade-arch/no-sdk-handwritten-request-dto",
+      `export type ListFooQuery = { readonly q?: string };\n`,
+      "packages/sdk/src/resources/foo.ts",
+    );
+    expect(exportedObjectAlias).toHaveLength(1);
+
+    const inlineMethodParam = await lintSnippet(
+      "inkade-arch/no-sdk-handwritten-request-dto",
+      `export interface FooResource { update(id: string, input: { title: string }): Promise<void>; }\n`,
+      "packages/sdk/src/resources/foo.ts",
+    );
+    expect(inlineMethodParam).toHaveLength(1);
+    expect(inlineMethodParam[0]).toContain('Inline request object parameter "input"');
+
+    const exportedFunctionParam = await lintSnippet(
+      "inkade-arch/no-sdk-handwritten-request-dto",
+      `export function updateFoo(input: { title: string }) { return input; }\n`,
+      "packages/sdk/src/resources/foo.ts",
+    );
+    expect(exportedFunctionParam).toHaveLength(1);
+
+    const queryKeysInterface = await lintSnippet(
+      "inkade-arch/no-sdk-handwritten-request-dto",
+      `export interface FooListFilter { readonly q?: string; }\n`,
+      "packages/sdk/src/query-keys.ts",
+    );
+    expect(queryKeysInterface).toHaveLength(1);
+
+    const queryKeysInlineObjectParam = await lintSnippet(
+      "inkade-arch/no-sdk-handwritten-request-dto",
+      `export const keys = { attachments: (filter: { entityId?: string } = {}) => filter };\n`,
+      "packages/sdk/src/query-keys.ts",
+    );
+    expect(queryKeysInlineObjectParam).toHaveLength(1);
+
+    const indexSignatureIntersection = await lintSnippet(
+      "inkade-arch/no-sdk-handwritten-request-dto",
+      `import type { Base } from "@inkade/core/contracts";\nexport type BadFilter = Base & { readonly [key: string]: unknown };\n`,
+      "packages/sdk/src/query-keys.ts",
+    );
+    expect(indexSignatureIntersection).toHaveLength(1);
+
+    const oversizedIntersection = await lintSnippet(
+      "inkade-arch/no-sdk-handwritten-request-dto",
+      `import type { Base } from "@inkade/core/contracts";\nexport type WideFilter = Base & {
+  readonly a?: string;
+  readonly b?: string;
+  readonly c?: string;
+  readonly d?: string;
+  readonly e?: string;
+};\n`,
+      "packages/sdk/src/query-keys.ts",
+    );
+    expect(oversizedIntersection).toHaveLength(1);
+
+    const requestSuffixInterface = await lintSnippet(
+      "inkade-arch/no-sdk-handwritten-request-dto",
+      `export interface RenameFooRequest { readonly title: string; }\n`,
+      "packages/sdk/src/resources/foo.ts",
+    );
+    expect(requestSuffixInterface).toHaveLength(1);
+
+    const betterAuthCommentCannotExempt = await lintSnippet(
+      "inkade-arch/no-sdk-handwritten-request-dto",
+      `// Better Auth /api/auth/* protocol type
+export interface CustomAuthInput { readonly email: string; readonly password: string; }\n`,
+      "packages/sdk/src/resources/bootstrap.ts",
+    );
+    expect(betterAuthCommentCannotExempt).toHaveLength(1);
+
+    const renamedInlineRequestParam = await lintSnippet(
+      "inkade-arch/no-sdk-handwritten-request-dto",
+      `export interface FooResource { update(id: string, req: { title: string }): Promise<void>; }\n`,
+      "packages/sdk/src/resources/foo.ts",
+    );
+    expect(renamedInlineRequestParam).toHaveLength(1);
+    expect(renamedInlineRequestParam[0]).toContain('Inline request object parameter "req"');
+
+    const binaryDtoOutsideMultipartFile = await lintSnippet(
+      "inkade-arch/no-sdk-handwritten-request-dto",
+      `export interface UploadBytesInput { readonly bytes: Uint8Array; }\n`,
+      "packages/sdk/src/resources/sync.ts",
+    );
+    expect(binaryDtoOutsideMultipartFile).toHaveLength(1);
+
+    const scalarOverridesAllowed = await lintSnippet(
+      "inkade-arch/no-sdk-handwritten-request-dto",
+      `import type { ClientQueryInput } from "@inkade/core/contracts";
+import type { ListTasksQuery } from "@inkade/core";
+export type TaskListFilter = ClientQueryInput<
+  Omit<ListTasksQuery, "includeCompleted" | "includeTrashed" | "limit" | "offset">
+> & {
+  readonly includeCompleted?: boolean | undefined;
+  readonly includeTrashed?: boolean | undefined;
+  readonly limit?: number | undefined;
+  readonly offset?: number | undefined;
+};\n`,
+      "packages/sdk/src/query-keys.ts",
+    );
+    expect(scalarOverridesAllowed).toEqual([]);
+
+    const minimalTransportOptionsAllowed = await lintSnippet(
+      "inkade-arch/no-sdk-handwritten-request-dto",
+      `export interface FooResource {
+  watch(id: string, options?: { readonly signal?: AbortSignal | undefined }): Promise<void>;
+}\n`,
+      "packages/sdk/src/resources/foo.ts",
+    );
+    expect(minimalTransportOptionsAllowed).toEqual([]);
+
+    const nonTransportOptionsFlagged = await lintSnippet(
+      "inkade-arch/no-sdk-handwritten-request-dto",
+      `export interface FooResource {
+  update(id: string, options?: { readonly title?: string }): Promise<void>;
+}\n`,
+      "packages/sdk/src/resources/foo.ts",
+    );
+    expect(nonTransportOptionsFlagged).toHaveLength(1);
+
+    const multipartBytesAllowed = await lintSnippet(
+      "inkade-arch/no-sdk-handwritten-request-dto",
+      `export interface UploadBytesInput { readonly bytes: Uint8Array; }\n`,
+      "packages/sdk/src/resources/ingest-pdf.ts",
+    );
+    expect(multipartBytesAllowed).toEqual([]);
+
+    const pureCoreAlias = await lintSnippet(
+      "inkade-arch/no-sdk-handwritten-request-dto",
+      `import type { UpdateFooInput as CoreUpdateFooInput } from "@inkade/core/contracts";
+export type UpdateFooInput = CoreUpdateFooInput;\n`,
+      "packages/sdk/src/resources/foo.ts",
+    );
+    expect(pureCoreAlias).toEqual([]);
+
+    const utilityMappedCoreAlias = await lintSnippet(
+      "inkade-arch/no-sdk-handwritten-request-dto",
+      `import type { ClientQueryInput } from "@inkade/core/contracts";
+import type { ListFooQuery } from "@inkade/core";
+export type ListFooFilter = ClientQueryInput<ListFooQuery> & { readonly limit?: number };\n`,
+      "packages/sdk/src/query-keys.ts",
+    );
+    expect(utilityMappedCoreAlias).toEqual([]);
+
+    const multipartWrapperAllowed = await lintSnippet(
+      "inkade-arch/no-sdk-handwritten-request-dto",
+      `export interface UploadFooInput { readonly file: Blob; readonly bytes: Uint8Array; }\n`,
+      "packages/sdk/src/resources/ingest-pdf.ts",
+    );
+    expect(multipartWrapperAllowed).toEqual([]);
+
+    const betterAuthAllowed = await lintSnippet(
+      "inkade-arch/no-sdk-handwritten-request-dto",
+      `export interface AuthEmailSignInInput { readonly email: string; readonly password: string; }\n`,
+      "packages/sdk/src/resources/bootstrap.ts",
+    );
+    expect(betterAuthAllowed).toEqual([]);
+
+    const transportOptionsAllowed = await lintSnippet(
+      "inkade-arch/no-sdk-handwritten-request-dto",
+      `export interface FooResource {
+  update(id: string, options?: { readonly signal?: AbortSignal; readonly idempotencyKey?: string }): Promise<void>;
+}\n`,
+      "packages/sdk/src/resources/foo.ts",
+    );
+    expect(transportOptionsAllowed).toEqual([]);
+
+    const contractTypeReferenceAllowed = await lintSnippet(
+      "inkade-arch/no-sdk-handwritten-request-dto",
+      `import type { UpdateFooInput as CoreUpdateFooInput } from "@inkade/core/contracts";
+export interface FooResource { update(id: string, input: CoreUpdateFooInput): Promise<void>; }\n`,
+      "packages/sdk/src/resources/foo.ts",
+    );
+    expect(contractTypeReferenceAllowed).toEqual([]);
+
+    const testFileIgnored = await lintSnippet(
+      "inkade-arch/no-sdk-handwritten-request-dto",
+      `export interface UpdateFooInput { readonly title: string; }\n`,
+      "packages/sdk/src/resources/foo.test.ts",
+    );
+    expect(testFileIgnored).toEqual([]);
+  });
+
+  it("upgrades require-zod-route-params to accept validateContractParam and catch unvalidated v1Subpath params", async () => {
+    expect(
+      await lintSnippet(
+        "inkade-arch/require-zod-route-params",
+        `app.get("/docs/:id", validateContractParam(schema), (c: any) => c.text("ok"));\n`,
+        "apps/server/src/routes/v1/good-contract.ts",
+      ),
+    ).toEqual([]);
+
+    expect(
+      (
+        await lintSnippet(
+          "inkade-arch/require-zod-route-params",
+          `app.get(v1Subpath(GET_FOO_ENDPOINT), (c: any) => c.req.param("id"));\n`,
+          "apps/server/src/routes/v1/bad-subpath.ts",
+        )
+      ).length,
+    ).toBe(1);
+
+    expect(
+      await lintSnippet(
+        "inkade-arch/require-zod-route-params",
+        `app.get(v1Subpath(GET_FOO_ENDPOINT), validateContractParam(schema), (c: any) => c.req.valid("param").id);\n`,
+        "apps/server/src/routes/v1/good-subpath.ts",
+      ),
+    ).toEqual([]);
+
+    expect(
+      (
+        await lintSnippet(
+          "inkade-arch/require-zod-route-params",
+          `app.get(v1Subpath(GET_FOO_ENDPOINT), (c: any) => c.req.valid("param").id);\n`,
+          "apps/server/src/routes/v1/bad-subpath-valid.ts",
+        )
+      ).length,
+    ).toBe(1);
+
+    expect(
+      (
+        await lintSnippet(
+          "inkade-arch/require-zod-route-params",
+          `const GET_FOO_ENDPOINT = { method: "GET", path: "/api/v1/foo/:id" };
+app.get(v1Subpath(GET_FOO_ENDPOINT), (c: any) => c.text("ok"));\n`,
+          "apps/server/src/routes/v1/bad-subpath-const.ts",
+        )
+      ).length,
+    ).toBe(1);
+
+    expect(
+      await lintSnippet(
+        "inkade-arch/require-zod-route-params",
+        `app.get("/docs", (c: any) => c.text("ok"));\n`,
+        "apps/server/src/routes/v1/good-static.ts",
+      ),
+    ).toEqual([]);
+
+    expect(
+      (
+        await lintSnippet(
+          "inkade-arch/require-zod-route-params",
+          `router.get("/embed/command/:id", (c: any) => c.req.param("id"));\n`,
+          "apps/server/src/routes/api-v1.ts",
+        )
+      ).length,
+    ).toBe(1);
+
+    expect(
+      await lintSnippet(
+        "inkade-arch/require-zod-route-params",
+        `router.post("/embed/command", zValidate("json", schema), (c: any) => c.req.valid("json"));\n`,
+        "apps/server/src/routes/api-v1.ts",
+      ),
+    ).toEqual([]);
+  });
 });

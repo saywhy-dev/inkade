@@ -83,7 +83,10 @@ function makeTasks(projectId: ProjectId, total: number, completedCount: number):
   });
 }
 
-function pageTasks(all: readonly TaskRecord[], params: { readonly limit?: number; readonly offset?: number } = {}) {
+function pageTasks(
+  all: readonly TaskRecord[],
+  params: { readonly limit?: number | undefined; readonly offset?: number | undefined } = {},
+) {
   const limit = params.limit ?? 100;
   const offset = params.offset ?? 0;
   const tasks = all.slice(offset, offset + limit);

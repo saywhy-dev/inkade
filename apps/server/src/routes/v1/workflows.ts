@@ -1,5 +1,4 @@
 import type { Hono } from "hono";
-import { z } from "zod";
 import {
   asProjectId,
   asSpaceId,
@@ -8,17 +7,27 @@ import {
   listWorkflowStatesQuerySchema,
   updateWorkflowStateInputSchema,
   workflowStateIdParamSchema,
-  workflowStateIdSchema,
 } from "@inkade/core";
+import {
+  WORKFLOW_STATES_CREATE_ENDPOINT,
+  WORKFLOW_STATES_DELETE_ENDPOINT,
+  WORKFLOW_STATES_GET_ENDPOINT,
+  WORKFLOW_STATES_LIST_ENDPOINT,
+  WORKFLOW_STATES_REORDER_ENDPOINT,
+  WORKFLOW_STATES_UPDATE_ENDPOINT,
+} from "@inkade/core/contracts";
+import { reorderWorkflowStatesBodySchema } from "@inkade/core/validators";
 import type { InkadeServices } from "../../services/index.ts";
 import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { zValidate } from "../validation.ts";
+import {
+  contractJson,
+  validateContractJson,
+  validateContractParam,
+  validateContractQuery,
+  v1Subpath,
+} from "../contract-route.ts";
 import { restWriteCommand } from "./write-command.ts";
-
-const reorderWorkflowStatesBodySchema = z.object({
-  stateIds: z.array(workflowStateIdSchema).min(1).max(200),
-});
 
 function createWorkflowRouteCommands(services: InkadeServices) {
   const { workflowState } = services;
@@ -85,8 +94,8 @@ export function registerWorkflowRoutes(
   const { commandPipeline } = services;
 
   router.get(
-    "/workflow-states",
-    zValidate("query", listWorkflowStatesQuerySchema),
+    v1Subpath(WORKFLOW_STATES_LIST_ENDPOINT),
+    validateContractQuery(listWorkflowStatesQuerySchema),
     async (c) => {
       const query = c.req.valid("query");
       const states = await services.workflowState.listStates(c.get("principal"), {
@@ -100,13 +109,13 @@ export function registerWorkflowRoutes(
             }
           : {}),
       });
-      return c.json({ states });
+      return contractJson(c, WORKFLOW_STATES_LIST_ENDPOINT, { states });
     },
   );
 
   router.post(
-    "/workflow-states",
-    zValidate("json", createWorkflowStateInputSchema),
+    v1Subpath(WORKFLOW_STATES_CREATE_ENDPOINT),
+    validateContractJson(createWorkflowStateInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.create,
@@ -114,13 +123,13 @@ export function registerWorkflowRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return c.json(result, 201);
+      return contractJson(c, WORKFLOW_STATES_CREATE_ENDPOINT, result, 201);
     },
   );
 
   router.post(
-    "/workflow-states/reorder",
-    zValidate("json", reorderWorkflowStatesBodySchema),
+    v1Subpath(WORKFLOW_STATES_REORDER_ENDPOINT),
+    validateContractJson(reorderWorkflowStatesBodySchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.reorder,
@@ -128,18 +137,18 @@ export function registerWorkflowRoutes(
         { stateIds: c.req.valid("json").stateIds },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, WORKFLOW_STATES_REORDER_ENDPOINT, result);
     },
   );
 
   router.get(
-    "/workflow-states/:id",
-    zValidate("param", workflowStateIdParamSchema),
+    v1Subpath(WORKFLOW_STATES_GET_ENDPOINT),
+    validateContractParam(workflowStateIdParamSchema),
     async (c) => {
       const stateId = c.req.valid("param").id;
       try {
         const state = await services.workflowState.getState(c.get("principal"), stateId);
-        return c.json({ state });
+        return contractJson(c, WORKFLOW_STATES_GET_ENDPOINT, { state });
       } catch (err) {
         rethrowAsResourceNotFound(err, `Workflow state "${stateId}" not found`);
       }
@@ -147,9 +156,9 @@ export function registerWorkflowRoutes(
   );
 
   router.patch(
-    "/workflow-states/:id",
-    zValidate("param", workflowStateIdParamSchema),
-    zValidate("json", updateWorkflowStateInputSchema),
+    v1Subpath(WORKFLOW_STATES_UPDATE_ENDPOINT),
+    validateContractParam(workflowStateIdParamSchema),
+    validateContractJson(updateWorkflowStateInputSchema),
     async (c) => {
       const stateId = c.req.valid("param").id;
       try {
@@ -162,7 +171,7 @@ export function registerWorkflowRoutes(
           },
           c.get("execCtx"),
         );
-        return c.json(result);
+        return contractJson(c, WORKFLOW_STATES_UPDATE_ENDPOINT, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Workflow state "${stateId}" not found`);
       }
@@ -170,9 +179,9 @@ export function registerWorkflowRoutes(
   );
 
   router.delete(
-    "/workflow-states/:id",
-    zValidate("param", workflowStateIdParamSchema),
-    zValidate("json", deleteWorkflowStateInputSchema),
+    v1Subpath(WORKFLOW_STATES_DELETE_ENDPOINT),
+    validateContractParam(workflowStateIdParamSchema),
+    validateContractJson(deleteWorkflowStateInputSchema),
     async (c) => {
       const stateId = c.req.valid("param").id;
       const { fallbackStateId } = c.req.valid("json");
@@ -183,7 +192,7 @@ export function registerWorkflowRoutes(
           { stateId, fallbackStateId },
           c.get("execCtx"),
         );
-        return c.json(result);
+        return contractJson(c, WORKFLOW_STATES_DELETE_ENDPOINT, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Workflow state "${stateId}" not found`);
       }

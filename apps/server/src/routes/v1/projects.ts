@@ -8,10 +8,29 @@ import {
   updateMilestoneInputSchema,
   updateProjectInputSchema,
 } from "@inkade/core";
+import {
+  DELETE_MILESTONE_ENDPOINT,
+  DELETE_PROJECT_ENDPOINT,
+  GET_PROJECTS_ENDPOINT,
+  GET_PROJECT_ENDPOINT,
+  GET_PROJECT_GUIDANCE_ENDPOINT,
+  GET_PROJECT_MILESTONES_ENDPOINT,
+  PATCH_MILESTONE_ENDPOINT,
+  PATCH_PROJECT_ENDPOINT,
+  POST_PROJECTS_ENDPOINT,
+  POST_PROJECT_ARCHIVE_ENDPOINT,
+  POST_PROJECT_MILESTONES_ENDPOINT,
+} from "@inkade/core/contracts";
 import type { InkadeServices } from "../../services/index.ts";
 import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { zValidate } from "../validation.ts";
+import {
+  contractJson,
+  v1Subpath,
+  validateContractJson,
+  validateContractParam,
+  validateContractQuery,
+} from "../contract-route.ts";
 import { restWriteCommand } from "./write-command.ts";
 
 /**
@@ -121,38 +140,50 @@ export function registerProjectRoutes(
   const commands = createProjectRouteCommands(services);
   const { commandPipeline } = services;
 
-  router.get("/projects", zValidate("query", listProjectsQuerySchema), async (c) => {
-    const projects = await services.project.listProjects(
-      c.get("principal"),
-      c.req.valid("query"),
-    );
-    return c.json({ projects });
-  });
+  router.get(
+    v1Subpath(GET_PROJECTS_ENDPOINT),
+    validateContractQuery(listProjectsQuerySchema),
+    async (c) => {
+      const projects = await services.project.listProjects(
+        c.get("principal"),
+        c.req.valid("query"),
+      );
+      return contractJson(c, GET_PROJECTS_ENDPOINT, { projects });
+    },
+  );
 
-  router.get("/projects/:id", zValidate("param", projectIdParamSchema), async (c) => {
-    const projectId = c.req.valid("param").id;
-    try {
-      const project = await services.project.getProject(c.get("principal"), projectId);
-      return c.json({ project });
-    } catch (err) {
-      rethrowAsResourceNotFound(err, `Project "${projectId}" not found`);
-    }
-  });
+  router.get(
+    v1Subpath(GET_PROJECT_ENDPOINT),
+    validateContractParam(projectIdParamSchema),
+    async (c) => {
+      const projectId = c.req.valid("param").id;
+      try {
+        const project = await services.project.getProject(c.get("principal"), projectId);
+        return contractJson(c, GET_PROJECT_ENDPOINT, { project });
+      } catch (err) {
+        rethrowAsResourceNotFound(err, `Project "${projectId}" not found`);
+      }
+    },
+  );
 
-  router.post("/projects", zValidate("json", createProjectInputSchema), async (c) => {
-    const result = await commandPipeline.run(
-      commands.create,
-      c.get("principal"),
-      c.req.valid("json"),
-      c.get("execCtx"),
-    );
-    return c.json(result, 201);
-  });
+  router.post(
+    v1Subpath(POST_PROJECTS_ENDPOINT),
+    validateContractJson(createProjectInputSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.create,
+        c.get("principal"),
+        c.req.valid("json"),
+        c.get("execCtx"),
+      );
+      return contractJson(c, POST_PROJECTS_ENDPOINT, result, 201);
+    },
+  );
 
   router.patch(
-    "/projects/:id",
-    zValidate("param", projectIdParamSchema),
-    zValidate("json", updateProjectInputSchema),
+    v1Subpath(PATCH_PROJECT_ENDPOINT),
+    validateContractParam(projectIdParamSchema),
+    validateContractJson(updateProjectInputSchema),
     async (c) => {
       const projectId = c.req.valid("param").id;
       try {
@@ -165,54 +196,7 @@ export function registerProjectRoutes(
           },
           c.get("execCtx"),
         );
-        return c.json(result);
-      } catch (err) {
-        rethrowAsResourceNotFound(err, `Project "${projectId}" not found`);
-      }
-    },
-  );
-
-  router.post("/projects/:id/archive", zValidate("param", projectIdParamSchema), async (c) => {
-    const projectId = c.req.valid("param").id;
-    try {
-      const result = await commandPipeline.run(
-        commands.archive,
-        c.get("principal"),
-        { projectId },
-        c.get("execCtx"),
-      );
-      return c.json(result);
-    } catch (err) {
-      rethrowAsResourceNotFound(err, `Project "${projectId}" not found`);
-    }
-  });
-
-  router.delete("/projects/:id", zValidate("param", projectIdParamSchema), async (c) => {
-    const projectId = c.req.valid("param").id;
-    try {
-      const result = await commandPipeline.run(
-        commands.remove,
-        c.get("principal"),
-        { projectId },
-        c.get("execCtx"),
-      );
-      return c.json(result);
-    } catch (err) {
-      rethrowAsResourceNotFound(err, `Project "${projectId}" not found`);
-    }
-  });
-
-  router.get(
-    "/projects/:id/milestones",
-    zValidate("param", projectIdParamSchema),
-    async (c) => {
-      const projectId = c.req.valid("param").id;
-      try {
-        const milestones = await services.project.listMilestones(
-          c.get("principal"),
-          projectId,
-        );
-        return c.json({ milestones });
+        return contractJson(c, PATCH_PROJECT_ENDPOINT, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Project "${projectId}" not found`);
       }
@@ -220,9 +204,64 @@ export function registerProjectRoutes(
   );
 
   router.post(
-    "/projects/:id/milestones",
-    zValidate("param", projectIdParamSchema),
-    zValidate("json", createMilestoneInputSchema),
+    v1Subpath(POST_PROJECT_ARCHIVE_ENDPOINT),
+    validateContractParam(projectIdParamSchema),
+    async (c) => {
+      const projectId = c.req.valid("param").id;
+      try {
+        const result = await commandPipeline.run(
+          commands.archive,
+          c.get("principal"),
+          { projectId },
+          c.get("execCtx"),
+        );
+        return contractJson(c, POST_PROJECT_ARCHIVE_ENDPOINT, result);
+      } catch (err) {
+        rethrowAsResourceNotFound(err, `Project "${projectId}" not found`);
+      }
+    },
+  );
+
+  router.delete(
+    v1Subpath(DELETE_PROJECT_ENDPOINT),
+    validateContractParam(projectIdParamSchema),
+    async (c) => {
+      const projectId = c.req.valid("param").id;
+      try {
+        const result = await commandPipeline.run(
+          commands.remove,
+          c.get("principal"),
+          { projectId },
+          c.get("execCtx"),
+        );
+        return contractJson(c, DELETE_PROJECT_ENDPOINT, result);
+      } catch (err) {
+        rethrowAsResourceNotFound(err, `Project "${projectId}" not found`);
+      }
+    },
+  );
+
+  router.get(
+    v1Subpath(GET_PROJECT_MILESTONES_ENDPOINT),
+    validateContractParam(projectIdParamSchema),
+    async (c) => {
+      const projectId = c.req.valid("param").id;
+      try {
+        const milestones = await services.project.listMilestones(
+          c.get("principal"),
+          projectId,
+        );
+        return contractJson(c, GET_PROJECT_MILESTONES_ENDPOINT, { milestones });
+      } catch (err) {
+        rethrowAsResourceNotFound(err, `Project "${projectId}" not found`);
+      }
+    },
+  );
+
+  router.post(
+    v1Subpath(POST_PROJECT_MILESTONES_ENDPOINT),
+    validateContractParam(projectIdParamSchema),
+    validateContractJson(createMilestoneInputSchema),
     async (c) => {
       const projectId = c.req.valid("param").id;
       try {
@@ -235,7 +274,7 @@ export function registerProjectRoutes(
           },
           c.get("execCtx"),
         );
-        return c.json(result, 201);
+        return contractJson(c, POST_PROJECT_MILESTONES_ENDPOINT, result, 201);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Project "${projectId}" not found`);
       }
@@ -243,9 +282,9 @@ export function registerProjectRoutes(
   );
 
   router.patch(
-    "/milestones/:id",
-    zValidate("param", milestoneIdParamSchema),
-    zValidate("json", updateMilestoneInputSchema),
+    v1Subpath(PATCH_MILESTONE_ENDPOINT),
+    validateContractParam(milestoneIdParamSchema),
+    validateContractJson(updateMilestoneInputSchema),
     async (c) => {
       const milestoneId = c.req.valid("param").id;
       try {
@@ -258,38 +297,42 @@ export function registerProjectRoutes(
           },
           c.get("execCtx"),
         );
-        return c.json(result);
+        return contractJson(c, PATCH_MILESTONE_ENDPOINT, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Milestone "${milestoneId}" not found`);
       }
     },
   );
 
-  router.delete("/milestones/:id", zValidate("param", milestoneIdParamSchema), async (c) => {
-    const milestoneId = c.req.valid("param").id;
-    try {
-      const result = await commandPipeline.run(
-        commands.removeMilestone,
-        c.get("principal"),
-        { milestoneId },
-        c.get("execCtx"),
-      );
-      return c.json(result);
-    } catch (err) {
-      rethrowAsResourceNotFound(err, `Milestone "${milestoneId}" not found`);
-    }
-  });
+  router.delete(
+    v1Subpath(DELETE_MILESTONE_ENDPOINT),
+    validateContractParam(milestoneIdParamSchema),
+    async (c) => {
+      const milestoneId = c.req.valid("param").id;
+      try {
+        const result = await commandPipeline.run(
+          commands.removeMilestone,
+          c.get("principal"),
+          { milestoneId },
+          c.get("execCtx"),
+        );
+        return contractJson(c, DELETE_MILESTONE_ENDPOINT, result);
+      } catch (err) {
+        rethrowAsResourceNotFound(err, `Milestone "${milestoneId}" not found`);
+      }
+    },
+  );
 
   router.get(
-    "/projects/:id/guidance",
-    zValidate("param", projectIdParamSchema),
+    v1Subpath(GET_PROJECT_GUIDANCE_ENDPOINT),
+    validateContractParam(projectIdParamSchema),
     async (c) => {
       const projectId = c.req.valid("param").id;
       try {
         const guidance = await services.guidance.resolveGuidance(c.get("principal"), {
           projectId,
         });
-        return c.json(guidance);
+        return contractJson(c, GET_PROJECT_GUIDANCE_ENDPOINT, guidance);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Project "${projectId}" not found`);
       }

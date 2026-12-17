@@ -5,6 +5,7 @@ import {
   asFocusSessionId,
   asProjectId,
   asSpaceId,
+  asTaskAssignmentId,
   asTaskId,
   asTaskReminderId,
   asThreadBindingId,
@@ -327,6 +328,15 @@ describe("TaskDetailDrawer V2 lossless behavior, dual-track delegation, subtasks
       return Promise.resolve({
         task: { ...initialTask, delegatedBindingId: binding.id },
         binding,
+        assignment: {
+          id: asTaskAssignmentId("tas_1"),
+          workspaceId: initialTask.workspaceId,
+          taskId: initialTask.id,
+          bindingId: binding.id,
+          assignedAt: WEB_TEST_ISO,
+          releasedAt: null,
+          releaseReason: null,
+        },
       });
     };
     client.tasks.cancelDelegate = () => {

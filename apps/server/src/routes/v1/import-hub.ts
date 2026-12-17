@@ -8,6 +8,10 @@ import {
   InkadeError,
   type ImportCommitInput,
 } from "@inkade/core";
+import {
+  POST_IMPORT_COMMIT_ENDPOINT,
+  POST_IMPORT_PREVIEW_ENDPOINT,
+} from "@inkade/core/contracts";
 import { defineCommand } from "../../application/command-contract.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
@@ -17,6 +21,7 @@ import {
   readCappedFormData,
   readMultipartFile,
 } from "../http-io.ts";
+import { contractJson, v1Subpath } from "../contract-route.ts";
 import { UPLOAD_BODY_MAX_BYTES } from "../http-body-limit.ts";
 
 async function parseImportMultipartOrJson(c: Context<InkadeAppEnv>) {
@@ -109,13 +114,13 @@ export function registerImportHubRoutes(
       services.importHub.commitImport(principal, input, execCtx),
   });
 
-  router.post("/import/preview", async (c) => {
+  router.post(v1Subpath(POST_IMPORT_PREVIEW_ENDPOINT), async (c) => {
     const input = await parseImportMultipartOrJson(c);
     const preview = await services.importHub.previewImport(c.get("principal"), input);
-    return c.json(preview);
+    return contractJson(c, POST_IMPORT_PREVIEW_ENDPOINT, preview);
   });
 
-  router.post("/import/commit", async (c) => {
+  router.post(v1Subpath(POST_IMPORT_COMMIT_ENDPOINT), async (c) => {
     const input = await parseImportMultipartOrJson(c);
     const parsed = importCommitInputSchema.parse(input);
     const result = await services.commandPipeline.run(
@@ -124,6 +129,6 @@ export function registerImportHubRoutes(
       parsed,
       c.get("execCtx"),
     );
-    return c.json(result, 201);
+    return contractJson(c, POST_IMPORT_COMMIT_ENDPOINT, result, 201);
   });
 }

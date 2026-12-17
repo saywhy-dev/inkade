@@ -1,17 +1,16 @@
 import type { UpsertWorkspaceTagInput, WorkspaceTagEntry } from "@inkade/core";
+import {
+  deleteTagEndpoint,
+  listTagsEndpoint,
+  updateTagEndpoint,
+  type DeleteWorkspaceTagResponse as CoreDeleteWorkspaceTagResponse,
+  type UpdateWorkspaceTagResponse as CoreUpdateWorkspaceTagResponse,
+} from "@inkade/core/contracts";
 import type { InkadeHttpTransport } from "../http-transport.ts";
 
-export interface UpdateWorkspaceTagResponse {
-  readonly tag: WorkspaceTagEntry;
-  readonly renamedFrom?: string | undefined;
-  readonly affectedDocumentCount?: number | undefined;
-}
+export type UpdateWorkspaceTagResponse = CoreUpdateWorkspaceTagResponse;
 
-export interface DeleteWorkspaceTagResponse {
-  readonly deleted: boolean;
-  readonly tag: string;
-  readonly affectedDocumentCount: number;
-}
+export type DeleteWorkspaceTagResponse = CoreDeleteWorkspaceTagResponse;
 
 export interface TagsResource {
   list(): Promise<readonly WorkspaceTagEntry[]>;
@@ -22,27 +21,21 @@ export interface TagsResource {
 export function createTagsResource(transport: InkadeHttpTransport): TagsResource {
   return {
     async list() {
-      const res = await transport.requestJson<{ readonly tags: readonly WorkspaceTagEntry[] }>(
-        "/api/v1/tags",
-      );
+      const res = await transport.requestContract(listTagsEndpoint, {});
       return res.tags;
     },
 
     update(tag, input) {
-      return transport.requestJson<UpdateWorkspaceTagResponse>(
-        `/api/v1/tags/${encodeURIComponent(tag)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify(input),
-        },
-      );
+      return transport.requestContract(updateTagEndpoint, {
+        params: { tag },
+        body: input,
+      });
     },
 
     delete(tag) {
-      return transport.requestJson<DeleteWorkspaceTagResponse>(
-        `/api/v1/tags/${encodeURIComponent(tag)}`,
-        { method: "DELETE" },
-      );
+      return transport.requestContract(deleteTagEndpoint, {
+        params: { tag },
+      });
     },
   };
 }

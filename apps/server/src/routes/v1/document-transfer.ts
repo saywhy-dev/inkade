@@ -1,21 +1,33 @@
 import type { Hono } from "hono";
 import {
   asSpaceId,
-  documentIdParamSchema,
   DOCX_MIME_TYPE,
-  exportDocumentQuerySchema,
-  importConflictPolicySchema,
   INKADE_EXPORT_RECEIPT_HEADERS,
 } from "@inkade/core";
+import {
+  exportDocumentEndpoint,
+  exportWorkspaceZipEndpoint,
+  importDocxEndpoint,
+} from "@inkade/core/contracts";
+import {
+  documentIdParamSchema,
+  exportDocumentQuerySchema,
+  importConflictPolicySchema,
+} from "@inkade/core/validators";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
+import {
+  contractJson,
+  v1Subpath,
+  validateContractParam,
+  validateContractQuery,
+} from "../contract-route.ts";
 import {
   buildDownloadHeaders,
   multipartTagsFieldSchema,
   normalizeTagValues,
   readMultipartFileOrBase64,
 } from "../http-io.ts";
-import { zValidate } from "../validation.ts";
 
 function buildDocxImportPayloadFromFields(params: {
   readonly filename: string;
@@ -49,9 +61,9 @@ export function registerDocumentTransferRoutes(
   services: InkadeServices,
 ): void {
   router.get(
-    "/documents/:id/export",
-    zValidate("param", documentIdParamSchema),
-    zValidate("query", exportDocumentQuerySchema),
+    v1Subpath(exportDocumentEndpoint),
+    validateContractParam(documentIdParamSchema),
+    validateContractQuery(exportDocumentQuerySchema),
     async (c) => {
       const { format } = c.req.valid("query");
       const docId = c.req.valid("param").id;
@@ -91,7 +103,7 @@ export function registerDocumentTransferRoutes(
     },
   );
 
-  router.post("/documents/import-docx", async (c) => {
+  router.post(v1Subpath(importDocxEndpoint), async (c) => {
     const principal = c.get("principal");
     const upload = await readMultipartFileOrBase64(c, {
       defaultFilename: "document.docx",
@@ -121,10 +133,10 @@ export function registerDocumentTransferRoutes(
             conflictRaw: upload.json.conflictPolicy,
           });
     const result = await services.importHub.importSingleDocx(principal, payload, c.get("execCtx"));
-    return c.json(result, 201);
+    return contractJson(c, importDocxEndpoint, result, 201);
   });
 
-  router.get("/export/zip", async (c) => {
+  router.get(v1Subpath(exportWorkspaceZipEndpoint), async (c) => {
     const result = await services.export.exportWorkspaceZip(
       c.get("principal"),
       c.get("execCtx"),

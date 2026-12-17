@@ -1,29 +1,14 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import {
-  asCalendarEventId,
-  asCalendarSubId,
-  asContextPackId,
-  asSavedViewId,
   asSpaceId,
-  asTemplateId,
-  asWorkspaceId,
   cloneDefaultUserPreferences,
-  columnWidthsSchema,
-  contextPackRulesSchema,
   isKnownSyncEntityType,
   jsonRecordSchema,
   parseJsonWithSchema,
   parseUserPreferences,
-  savedViewFilterSchema,
-  savedViewSortRuleSchema,
-  stringArraySchema,
   tagMatchesHierarchyFilter,
-  type CalendarEventCacheRecord,
   type ContextPack,
-  type DocumentTemplate,
   type OpenEntityType,
-  type SavedView,
-
 } from "@inkade/core";
 import {
   calendarEventsCache,
@@ -39,6 +24,12 @@ import {
 import type { SyncHydratedEntityItem } from "./stores/sync-audit/types.ts";
 import { loadTagsForEntitiesSync } from "./helpers/index.ts";
 import { mapEntityPropertySchemaRow, mapObjectRow, mapObjectTypeRow, mapWorkspaceTagRow } from "./mappers/entities.ts";
+import {
+  mapCalendarEventCacheRow,
+  mapContextPackRow,
+  mapSavedViewRow,
+  mapTemplateRow,
+} from "./mappers/workspace.ts";
 import {
   loadAllowedTargetRoots,
   loadRowsByIds,
@@ -57,83 +48,6 @@ import {
 } from "./sync-hydrate-scope.ts";
 
 const CALENDAR_EVENT_WINDOW_MS = 60 * 24 * 3600 * 1000;
-const savedViewSortRulesArraySchema = savedViewSortRuleSchema.array();
-const DEFAULT_CONTEXT_PACK_RULES = contextPackRulesSchema.parse({});
-
-function mapTemplateToSync(row: typeof documentTemplates.$inferSelect): DocumentTemplate {
-  return {
-    id: asTemplateId(row.id),
-    workspaceId: asWorkspaceId(row.workspaceId),
-    name: row.name,
-    kind: row.kind,
-    description: row.description,
-    contentMarkdown: row.contentMarkdown,
-    isDefaultDaily: row.isDefaultDaily,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-}
-
-function mapSavedViewToSync(row: typeof savedViews.$inferSelect): SavedView {
-  return {
-    id: asSavedViewId(row.id),
-    workspaceId: asWorkspaceId(row.workspaceId),
-    targetEntityType: row.targetEntityType,
-    name: row.name,
-    icon: row.icon ?? undefined,
-    color: row.color ?? undefined,
-    filter: parseJsonWithSchema(row.filterJson, savedViewFilterSchema, {}),
-    displayMode: row.displayMode,
-    groupByField: row.groupByField ?? null,
-    visibleColumns: row.visibleColumnsJson
-      ? parseJsonWithSchema(row.visibleColumnsJson, stringArraySchema, [])
-      : null,
-    columnWidths: row.columnWidthsJson
-      ? parseJsonWithSchema(row.columnWidthsJson, columnWidthsSchema, {})
-      : null,
-    sortRules: row.sortRulesJson
-      ? parseJsonWithSchema(row.sortRulesJson, savedViewSortRulesArraySchema, [])
-      : null,
-    sortOrder: row.sortOrder,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-}
-
-function mapCalendarEventToSync(
-  row: typeof calendarEventsCache.$inferSelect,
-): CalendarEventCacheRecord {
-  return {
-    id: asCalendarEventId(row.id),
-    subscriptionId: asCalendarSubId(row.subscriptionId),
-    workspaceId: asWorkspaceId(row.workspaceId),
-    uid: row.uid,
-    title: row.title,
-    description: row.description,
-    location: row.location,
-    startAt: row.startAt,
-    endAt: row.endAt,
-    allDay: Boolean(row.allDay),
-    timezone: row.timezone,
-    rrule: row.rrule,
-    exdates: parseJsonWithSchema(row.exdatesJson, stringArraySchema, []),
-    updatedAt: row.updatedAt,
-  };
-}
-
-function mapContextPackToSync(row: typeof contextPacks.$inferSelect): ContextPack {
-  return {
-    id: asContextPackId(row.id),
-    workspaceId: asWorkspaceId(row.workspaceId),
-    slug: row.slug,
-    name: row.name,
-    description: row.description,
-    rules: parseJsonWithSchema(row.rulesJson, contextPackRulesSchema, DEFAULT_CONTEXT_PACK_RULES),
-    maxTokens: row.maxTokens,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-}
 
 export function hydrateTemplateEntities(
   hydrate: SyncHydrateContext,
@@ -158,7 +72,7 @@ export function hydrateTemplateEntities(
       scopeRootType: "document_template",
       scopeRootId: row.id,
       spaceId: null,
-      data: mapTemplateToSync(row),
+      data: mapTemplateRow(row),
     }));
 }
 
@@ -177,7 +91,7 @@ export function hydrateSavedViewEntities(
   const results: SyncHydratedEntityItem[] = [];
   for (const row of rows) {
     if (!isEntityTypeAllowed("saved_view", row.targetEntityType, hydrate.scope)) continue;
-    const mapped = mapSavedViewToSync(row);
+    const mapped = mapSavedViewRow(row);
     const filterSpaceId = mapped.filter.spaceId ?? mapped.filter.taskFilter?.spaceId;
     if (!isEntityOrNullableSpaceAllowed(filterSpaceId ?? null, hydrate.scope)) continue;
     results.push({
@@ -341,7 +255,7 @@ export function hydrateCalendarEventEntities(
       scopeRootType: "calendar_event",
       scopeRootId: row.id,
       spaceId: null,
-      data: mapCalendarEventToSync(row),
+      data: mapCalendarEventCacheRow(row),
     }));
 }
 
@@ -381,7 +295,7 @@ export function hydrateContextPackEntities(
       .where(and(eq(contextPacks.workspaceId, hydrate.workspaceId), inArray(contextPacks.id, chunk)))
       .all(),
   );
-  const mappedPacks = rows.map((row) => ({ row, mapped: mapContextPackToSync(row) }));
+  const mappedPacks = rows.map((row) => ({ row, mapped: mapContextPackRow(row) }));
   const isRestricted = isScopeRestricted(hydrate.scope);
   const allRefs = isRestricted
     ? mappedPacks.flatMap(({ mapped }) => [

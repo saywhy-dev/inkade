@@ -5,20 +5,28 @@ import type {
   ProjectMilestoneId,
   ProjectMilestoneRecord,
   ProjectRecord,
-  ProjectStatus,
   ProjectWithTaskStats,
   ResolvedHierarchicalGuidance,
-  SpaceId,
   UpdateMilestoneInput,
   UpdateProjectInput,
 } from "@inkade/core";
-import { buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
+import {
+  DELETE_MILESTONE_ENDPOINT,
+  DELETE_PROJECT_ENDPOINT,
+  GET_PROJECTS_ENDPOINT,
+  GET_PROJECT_ENDPOINT,
+  GET_PROJECT_GUIDANCE_ENDPOINT,
+  GET_PROJECT_MILESTONES_ENDPOINT,
+  PATCH_MILESTONE_ENDPOINT,
+  PATCH_PROJECT_ENDPOINT,
+  POST_PROJECTS_ENDPOINT,
+  POST_PROJECT_ARCHIVE_ENDPOINT,
+  POST_PROJECT_MILESTONES_ENDPOINT,
+  type ProjectsListQuery,
+} from "@inkade/core/contracts";
+import type { InkadeHttpTransport } from "../http-transport.ts";
 
-export interface ListProjectsParams {
-  readonly spaceId?: SpaceId | undefined;
-  readonly status?: ProjectStatus | undefined;
-  readonly includeArchived?: boolean | undefined;
-}
+export type ListProjectsParams = ProjectsListQuery;
 
 export interface ProjectsResource {
   list(params?: ListProjectsParams): Promise<readonly ProjectWithTaskStats[]>;
@@ -43,89 +51,80 @@ export interface ProjectsResource {
 export function createProjectsResource(transport: InkadeHttpTransport): ProjectsResource {
   return {
     async list(params = {}) {
-      const query = buildQuery({
-        spaceId: params.spaceId,
-        status: params.status,
-        includeArchived: params.includeArchived,
+      const res = await transport.requestContract(GET_PROJECTS_ENDPOINT, {
+        query: params,
       });
-      const res = await transport.requestJson<{ readonly projects: readonly ProjectWithTaskStats[] }>(
-        `/api/v1/projects${query}`,
-      );
       return res.projects;
     },
 
     async get(projectId) {
-      const res = await transport.requestJson<{ readonly project: ProjectWithTaskStats }>(
-        `/api/v1/projects/${encodeURIComponent(projectId)}`,
-      );
+      const res = await transport.requestContract(GET_PROJECT_ENDPOINT, {
+        params: { id: projectId },
+      });
       return res.project;
     },
 
     async create(input) {
-      const res = await transport.requestJson<{ readonly project: ProjectRecord }>(
-        "/api/v1/projects",
-        { method: "POST", body: JSON.stringify(input) },
-      );
+      const res = await transport.requestContract(POST_PROJECTS_ENDPOINT, {
+        body: input,
+      });
       return res.project;
     },
 
     async update(projectId, input) {
-      const res = await transport.requestJson<{ readonly project: ProjectRecord }>(
-        `/api/v1/projects/${encodeURIComponent(projectId)}`,
-        { method: "PATCH", body: JSON.stringify(input) },
-      );
+      const res = await transport.requestContract(PATCH_PROJECT_ENDPOINT, {
+        params: { id: projectId },
+        body: input,
+      });
       return res.project;
     },
 
     async archive(projectId) {
-      const res = await transport.requestJson<{ readonly project: ProjectRecord }>(
-        `/api/v1/projects/${encodeURIComponent(projectId)}/archive`,
-        { method: "POST" },
-      );
+      const res = await transport.requestContract(POST_PROJECT_ARCHIVE_ENDPOINT, {
+        params: { id: projectId },
+      });
       return res.project;
     },
 
     delete(projectId) {
-      return transport.requestJson<{ readonly deleted: boolean; readonly id: ProjectId }>(
-        `/api/v1/projects/${encodeURIComponent(projectId)}`,
-        { method: "DELETE" },
-      );
+      return transport.requestContract(DELETE_PROJECT_ENDPOINT, {
+        params: { id: projectId },
+      });
     },
 
     async listMilestones(projectId) {
-      const res = await transport.requestJson<{
-        readonly milestones: readonly ProjectMilestoneRecord[];
-      }>(`/api/v1/projects/${encodeURIComponent(projectId)}/milestones`);
+      const res = await transport.requestContract(GET_PROJECT_MILESTONES_ENDPOINT, {
+        params: { id: projectId },
+      });
       return res.milestones;
     },
 
     async createMilestone(projectId, input) {
-      const res = await transport.requestJson<{ readonly milestone: ProjectMilestoneRecord }>(
-        `/api/v1/projects/${encodeURIComponent(projectId)}/milestones`,
-        { method: "POST", body: JSON.stringify({ ...input, projectId }) },
-      );
+      const res = await transport.requestContract(POST_PROJECT_MILESTONES_ENDPOINT, {
+        params: { id: projectId },
+        body: { ...input, projectId },
+      });
       return res.milestone;
     },
 
     async updateMilestone(milestoneId, input) {
-      const res = await transport.requestJson<{ readonly milestone: ProjectMilestoneRecord }>(
-        `/api/v1/milestones/${encodeURIComponent(milestoneId)}`,
-        { method: "PATCH", body: JSON.stringify(input) },
-      );
+      const res = await transport.requestContract(PATCH_MILESTONE_ENDPOINT, {
+        params: { id: milestoneId },
+        body: input,
+      });
       return res.milestone;
     },
 
     async deleteMilestone(milestoneId) {
-      await transport.requestJson<{ readonly deleted: boolean }>(
-        `/api/v1/milestones/${encodeURIComponent(milestoneId)}`,
-        { method: "DELETE" },
-      );
+      await transport.requestContract(DELETE_MILESTONE_ENDPOINT, {
+        params: { id: milestoneId },
+      });
     },
 
     getGuidance(projectId) {
-      return transport.requestJson<ResolvedHierarchicalGuidance>(
-        `/api/v1/projects/${encodeURIComponent(projectId)}/guidance`,
-      );
+      return transport.requestContract(GET_PROJECT_GUIDANCE_ENDPOINT, {
+        params: { id: projectId },
+      });
     },
   };
 }

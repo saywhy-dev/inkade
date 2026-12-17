@@ -20,17 +20,25 @@ import {
 } from "../types/common.ts";
 import { contentTrustTierSchema, type ContentTrustTier } from "../types/trust.ts";
 import { isPlainRecord } from "../utils/object.ts";
+import {
+  CUSTOM_ENTITY_TYPE_RE,
+  CUSTOM_ENTITY_TYPE_SLUG_RE,
+  isCustomEntityType,
+  type CustomEntityType,
+} from "./custom-entity-type-pure.ts";
+
+export {
+  CUSTOM_ENTITY_TYPE_RE,
+  CUSTOM_ENTITY_TYPE_SLUG_RE,
+  isCustomEntityType,
+};
+export type { CustomEntityType };
 
 /**
  * Open-object contracts. These types intentionally widen ONLY the external/open-world surface:
  * `CORE_ENTITY_TYPES`, `EntityType`, `SyncEntityType`, `ENTITY_REGISTRY` and the sync manifest
  * hash remain untouched, so Sync V2 stays byte-for-byte stable.
  */
-
-export const CUSTOM_ENTITY_TYPE_SLUG_RE = /^[a-z][a-z0-9_]{0,63}$/;
-export const CUSTOM_ENTITY_TYPE_RE = /^custom:[a-z][a-z0-9_]{0,63}$/;
-
-export type CustomEntityType = `custom:${string}`;
 
 export const customEntityTypeSchema = z
   .string()
@@ -44,10 +52,6 @@ export const openEntityTypeSchema = z.union([
   entityTypeSchema,
   customEntityTypeSchema,
 ]) as unknown as z.ZodType<OpenEntityType, OpenEntityType>;
-
-export function isCustomEntityType(value: string): value is CustomEntityType {
-  return CUSTOM_ENTITY_TYPE_RE.test(value);
-}
 
 export function isOpenEntityType(value: string): value is OpenEntityType {
   return entityTypeSchema.safeParse(value).success || isCustomEntityType(value);

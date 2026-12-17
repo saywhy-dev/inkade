@@ -118,6 +118,7 @@ function TaskLinksSubSection({
   const [pendingDeleteLink, setPendingDeleteLink] = useState<{
     readonly id: EntityLinkRecord["id"];
     readonly label: string;
+    readonly targetDocumentId: DocumentId | null;
   } | null>(null);
   const createLink = useCreateEntityLinkMutation({ onSuccess: () => { inkadeNotifier.success(t("tasks.linksAddedToast")); setSelectedDocId(null); }, onError: (err) => inkadeNotifier.error(t("tasks.linksFailedToast"), err) });
   const deleteLink = useDeleteEntityLinkMutation({ onSuccess: () => inkadeNotifier.success(t("tasks.linksRemovedToast")), onError: (err) => inkadeNotifier.error(t("tasks.linksFailedToast"), err) });
@@ -149,7 +150,7 @@ function TaskLinksSubSection({
                   )}
                 </div>
                 {!readonly ? (
-                  <Button aria-label={t("common.delete")} disabled={deleteLink.isPending} onClick={() => setPendingDeleteLink({ id: link.id, label })} size="icon-xs" type="button" variant="ghost">
+                  <Button aria-label={t("common.delete")} disabled={deleteLink.isPending} onClick={() => setPendingDeleteLink({ id: link.id, label, targetDocumentId: targetType === "document" && targetId ? asDocumentId(targetId) : null })} size="icon-xs" type="button" variant="ghost">
                     <TrashIcon className="size-3 text-muted-foreground hover:text-destructive" />
                   </Button>
                 ) : null}
@@ -190,9 +191,9 @@ function TaskLinksSubSection({
         destructive
         onConfirm={() => {
           if (!pendingDeleteLink || deleteLink.isPending) return;
-          const linkId = pendingDeleteLink.id;
+          const { id: linkId, targetDocumentId } = pendingDeleteLink;
           void deleteLink
-            .mutateAsync({ linkId })
+            .mutateAsync({ linkId, targetDocumentId })
             .then(() => setPendingDeleteLink(null))
             .catch(() => undefined);
         }}

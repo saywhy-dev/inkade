@@ -8,7 +8,14 @@ import type {
   SemanticSearchRequestInput,
   SemanticSearchResult,
 } from "@inkade/core";
-import { buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
+import {
+  GET_SEARCH_ENDPOINT,
+  GET_SEARCH_INDEX_STATUS_ENDPOINT,
+  POST_SEARCH_CONTEXTUAL_RELATED_ENDPOINT,
+  POST_SEARCH_REINDEX_ENDPOINT,
+  POST_SEARCH_SEMANTIC_ENDPOINT,
+} from "@inkade/core/contracts";
+import type { InkadeHttpTransport } from "../http-transport.ts";
 
 interface SearchRequestOptions {
   readonly signal?: AbortSignal | undefined;
@@ -28,49 +35,46 @@ export interface SearchResource {
 export function createSearchResource(transport: InkadeHttpTransport): SearchResource {
   return {
     async query(input, options) {
-      const query = buildQuery({
-        q: input.q,
-        spaceId: input.spaceId,
-        projectId: input.projectId,
-        entityType: input.entityType,
-        kind: input.kind,
-        tag: input.tag,
-        cursor: input.cursor,
-        limit: input.limit,
-      });
-      const res = await transport.requestJson<{ readonly hits: readonly SearchHit[] }>(
-        `/api/v1/search${query}`,
+      const res = await transport.requestContract(
+        GET_SEARCH_ENDPOINT,
+        {
+          query: {
+            q: input.q,
+            spaceId: input.spaceId,
+            projectId: input.projectId,
+            entityType: input.entityType,
+            kind: input.kind,
+            tag: input.tag,
+            cursor: input.cursor,
+            limit: input.limit,
+          },
+        },
         options?.signal ? { signal: options.signal } : undefined,
       );
       return res.hits;
     },
 
     semantic(input, options) {
-      return transport.requestJson<SemanticSearchResult>("/api/v1/search/semantic", {
-        method: "POST",
-        body: JSON.stringify(input),
-        ...(options?.signal ? { signal: options.signal } : {}),
-      });
+      return transport.requestContract(
+        POST_SEARCH_SEMANTIC_ENDPOINT,
+        { body: input },
+        options?.signal ? { signal: options.signal } : undefined,
+      );
     },
 
     contextualRelated(input) {
-      return transport.requestJson<ContextualRelatedResponse>("/api/v1/search/contextual-related", {
-        method: "POST",
-        body: JSON.stringify(input),
+      return transport.requestContract(POST_SEARCH_CONTEXTUAL_RELATED_ENDPOINT, {
+        body: input,
       });
     },
 
     async indexStatus() {
-      const res = await transport.requestJson<{ readonly status: SearchIndexStatus }>(
-        "/api/v1/search/index-status",
-      );
+      const res = await transport.requestContract(GET_SEARCH_INDEX_STATUS_ENDPOINT, {});
       return res.status;
     },
 
     reindex() {
-      return transport.requestJson<ReindexSearchResult>("/api/v1/search/reindex", {
-        method: "POST",
-      });
+      return transport.requestContract(POST_SEARCH_REINDEX_ENDPOINT, {});
     },
   };
 }

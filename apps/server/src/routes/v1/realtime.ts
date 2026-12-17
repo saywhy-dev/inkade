@@ -1,11 +1,18 @@
 import type { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import {
+  embedCommandInputSchema,
   embedShellEventInputSchema,
   InkadeError,
   updateViewerContextInputSchema,
   type InkadeEvent,
 } from "@inkade/core";
+import {
+  GET_VIEWER_CONTEXT_ENDPOINT,
+  POST_EMBED_COMMAND_ENDPOINT,
+  POST_EMBED_SHELL_EVENT_ENDPOINT,
+  POST_VIEWER_CONTEXT_ENDPOINT,
+} from "@inkade/core/contracts";
 import type { InkadeDbKernel } from "@inkade/db";
 import {
   authorizeEmbedMessageTarget,
@@ -16,7 +23,11 @@ import { resolveCurrentPrincipalScope } from "../../auth/principal.ts";
 import type { SseHub } from "../../realtime/sse-hub.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { zValidate } from "../validation.ts";
+import {
+  contractJson,
+  v1Subpath,
+  validateContractJson,
+} from "../contract-route.ts";
 import { restWriteCommand } from "./write-command.ts";
 
 export interface RealtimeRouteDeps {
@@ -41,14 +52,14 @@ export function registerRealtimeRoutes(
       deps.services.viewerContext.updateContext(principal, input),
   });
 
-  router.get("/viewer-context", async (c) => {
+  router.get(v1Subpath(GET_VIEWER_CONTEXT_ENDPOINT), async (c) => {
     const context = await deps.services.viewerContext.getContext(c.get("principal"));
-    return c.json(context);
+    return contractJson(c, GET_VIEWER_CONTEXT_ENDPOINT, context);
   });
 
   router.post(
-    "/viewer-context",
-    zValidate("json", updateViewerContextInputSchema),
+    v1Subpath(POST_VIEWER_CONTEXT_ENDPOINT),
+    validateContractJson(updateViewerContextInputSchema),
     async (c) => {
       const result = await deps.services.commandPipeline.run(
         updateViewerContextCommand,
@@ -56,13 +67,13 @@ export function registerRealtimeRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, POST_VIEWER_CONTEXT_ENDPOINT, result);
     },
   );
 
   router.post(
-    "/embed/shell-event",
-    zValidate("json", embedShellEventInputSchema),
+    v1Subpath(POST_EMBED_SHELL_EVENT_ENDPOINT),
+    validateContractJson(embedShellEventInputSchema),
     async (c) => {
       const principal = c.get("principal");
       const body = c.req.valid("json");
@@ -103,11 +114,62 @@ export function registerRealtimeRoutes(
         },
       });
 
-      return c.json({
+      return contractJson(c, POST_EMBED_SHELL_EVENT_ENDPOINT, {
         ok: true,
         eventId: evt.eventId,
         seq: evt.seq,
         embedSessionId: effectiveEmbedSessionId,
+      });
+    },
+  );
+
+  router.post(
+    v1Subpath(POST_EMBED_COMMAND_ENDPOINT),
+    validateContractJson(embedCommandInputSchema),
+    async (c) => {
+      const body = c.req.valid("json");
+      const principal = c.get("principal");
+      const resolvedEmbedSessionId = await resolveAuthorizedEmbedSessionId({
+        embedTickets: deps.embedTickets,
+        kernel: deps.kernel,
+        principal,
+        authenticatedEmbedSessionId: c.get("embedSessionId") ?? null,
+        requestedEmbedSessionId: body.embedSessionId,
+      });
+
+      // Host → Inkade direction only resolves document/space targets: the host owns the task and
+      // project surfaces, so those targets are not addressable over this channel.
+      const { doc, spaceId } = await authorizeEmbedMessageTarget(
+        {
+          getDocument: (p, id) => deps.services.document.getDocument(p, id),
+          getSpace: (p, id) => deps.services.space.getSpace(p, id),
+        },
+        principal,
+        body.message,
+      );
+
+      const evt = deps.sseHub.publish({
+        type: "embed.shell_event",
+        workspaceId: principal.workspaceId,
+        spaceId,
+        documentId: doc?.id,
+        documentKind: doc?.kind,
+        tags: doc?.tags,
+        actorType: principal.actorType,
+        payload: {
+          direction: "host_to_inkade",
+          embedSessionId: resolvedEmbedSessionId,
+          targetTokenId: principal.kind === "token" ? principal.tokenId : null,
+          targetUserId: principal.kind === "user" ? principal.userId : null,
+          message: body.message,
+        },
+      });
+
+      return contractJson(c, POST_EMBED_COMMAND_ENDPOINT, {
+        ok: true,
+        eventId: evt.eventId,
+        seq: evt.seq,
+        embedSessionId: resolvedEmbedSessionId,
       });
     },
   );

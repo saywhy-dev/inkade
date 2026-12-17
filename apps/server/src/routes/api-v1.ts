@@ -1,18 +1,12 @@
 import { Hono, type MiddlewareHandler } from "hono";
-import { embedCommandInputSchema } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { InkadeAuth } from "../auth/better-auth.ts";
 import type { PrincipalResolutionResult } from "../auth/principal.ts";
-import {
-  authorizeEmbedMessageTarget,
-  resolveAuthorizedEmbedSessionId,
-} from "../auth/embed-session-guard.ts";
 import type { EmbedTicketManager } from "../auth/embed-ticket.ts";
 import type { ServerLogger } from "../logger.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { InkadeServices } from "../services/index.ts";
 import type { InkadeAppEnv } from "../types.ts";
-import { zValidate } from "./validation.ts";
 import { registerAccountRoutes } from "./v1/account.ts";
 import { registerAdminRoutes } from "./v1/admin.ts";
 import { registerAiRoutes } from "./v1/ai.ts";
@@ -92,55 +86,6 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
 
   router.use("*", deps.principalMiddleware);
   router.use("*", createRestAuditMiddleware(services.audit, services.wake, deps.logger));
-
-  router.post(
-    "/embed/command",
-    zValidate("json", embedCommandInputSchema),
-    async (c) => {
-      const body = c.req.valid("json");
-      const principal = c.get("principal");
-      const resolvedEmbedSessionId = await resolveAuthorizedEmbedSessionId({
-        embedTickets: deps.embedTickets,
-        kernel: deps.kernel,
-        principal,
-        authenticatedEmbedSessionId: c.get("embedSessionId") ?? null,
-        requestedEmbedSessionId: body.embedSessionId,
-      });
-
-      const { doc, spaceId } = await authorizeEmbedMessageTarget(
-        {
-          getDocument: (p, id) => services.document.getDocument(p, id),
-          getSpace: (p, id) => services.space.getSpace(p, id),
-        },
-        principal,
-        body.message,
-      );
-
-      const evt = deps.sseHub.publish({
-        type: "embed.shell_event",
-        workspaceId: principal.workspaceId,
-        spaceId,
-        documentId: doc?.id,
-        documentKind: doc?.kind,
-        tags: doc?.tags,
-        actorType: principal.actorType,
-        payload: {
-          direction: "host_to_inkade",
-          embedSessionId: resolvedEmbedSessionId,
-          targetTokenId: principal.kind === "token" ? principal.tokenId : null,
-          targetUserId: principal.kind === "user" ? principal.userId : null,
-          message: body.message,
-        },
-      });
-
-      return c.json({
-        ok: true,
-        eventId: evt.eventId,
-        seq: evt.seq,
-        embedSessionId: resolvedEmbedSessionId,
-      });
-    },
-  );
 
   registerAuthenticatedWorkspaceRoutes(router, {
     services,

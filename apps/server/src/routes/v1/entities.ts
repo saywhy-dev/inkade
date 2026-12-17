@@ -1,65 +1,42 @@
 import type { Hono } from "hono";
-import { z } from "zod";
+import {
+  attachEntityTagEndpoint,
+  deletePropertySchemaEndpoint,
+  detachEntityTagEndpoint,
+  discoverSchemaEndpoint,
+  listEntityAttachmentsEndpoint,
+  listEntityTagsEndpoint,
+  listPropertySchemasEndpoint,
+  postPropertySchemaEndpoint,
+  putPropertySchemaEndpoint,
+  queryEntitiesEndpoint,
+  replaceEntityTagsEndpoint,
+  resolveGuidanceEndpoint,
+} from "@inkade/core/contracts";
 import {
   attachEntityTagInputSchema,
-  attachmentIdSchema,
   detachEntityTagInputSchema,
+  discoverSchemaQuerySchema,
   entityPropertySchemaIdParamSchema,
   entityPropertySchemaQuerySchema,
+  listEntityAttachmentsQuerySchema,
   listEntityTagsQuerySchema,
-  openEntityTypeSchema,
-  optionalBooleanQuerySchema,
-  projectIdSchema,
-  spaceIdSchema,
+  queryEntitiesBodySchema,
+  replaceEntityTagsBodySchema,
+  resolveGuidanceQuerySchema,
   upsertEntityPropertySchemaInputSchema,
-} from "@inkade/core";
+} from "@inkade/core/validators";
 import type { InkadeServices } from "../../services/index.ts";
 import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { zValidate } from "../validation.ts";
+import {
+  contractJson,
+  v1Subpath,
+  validateContractJson,
+  validateContractParam,
+  validateContractQuery,
+} from "../contract-route.ts";
 import { restWriteCommand } from "./write-command.ts";
-
-const replaceEntityTagsBodySchema = z.object({
-  targetType: openEntityTypeSchema,
-  targetId: z.string().trim().min(1).max(160),
-  tags: z.array(z.string().trim().min(1).max(120)).max(200),
-});
-
-const listEntityAttachmentsQuerySchema = z.object({
-  entityType: openEntityTypeSchema.optional(),
-  entityId: z.string().trim().min(1).max(160).optional(),
-  attachmentId: attachmentIdSchema.optional(),
-});
-
-const queryEntitiesBodySchema = z.object({
-  entityTypes: z.array(openEntityTypeSchema).min(1).max(20).optional(),
-  spaceId: spaceIdSchema.optional(),
-  projectId: projectIdSchema.optional(),
-  statusId: z.string().trim().min(1).max(128).optional(),
-  tags: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
-  q: z.string().trim().max(300).optional(),
-  propertyFilters: z.record(z.string(), z.unknown()).optional(),
-  sortBy: z.string().trim().min(1).max(64).optional(),
-  sortDir: z.enum(["asc", "desc"]).optional(),
-  cursor: z.string().trim().min(1).max(500).optional(),
-  limit: z.coerce.number().int().min(1).max(200).optional(),
-});
-
-const discoverSchemaQuerySchema = z.object({
-  spaceId: spaceIdSchema.optional(),
-  projectId: projectIdSchema.optional(),
-  entityType: openEntityTypeSchema.optional(),
-  includeGuidanceMeta: optionalBooleanQuerySchema,
-  includeWorkflowStates: optionalBooleanQuerySchema,
-  includePropertySchemas: optionalBooleanQuerySchema,
-});
-
-const resolveGuidanceQuerySchema = z.object({
-  spaceId: spaceIdSchema.optional(),
-  projectId: projectIdSchema.optional(),
-  maxTokensPerLayer: z.coerce.number().int().positive().max(10_000).optional(),
-  maxTotalTokens: z.coerce.number().int().positive().max(50_000).optional(),
-});
 
 /** Entity tag and property-schema writes are sync-tracked cross-entity metadata. */
 function createEntityTagRouteCommands(services: InkadeServices) {
@@ -153,37 +130,49 @@ function registerEntityTagRoutes(
 ): void {
   const { commandPipeline } = services;
 
-  router.get("/entity-tags", zValidate("query", listEntityTagsQuerySchema), async (c) => {
-    const tags = await services.tag.listEntityTags(
-      c.get("principal"),
-      c.req.valid("query"),
-    );
-    return c.json({ tags });
-  });
+  router.get(
+    v1Subpath(listEntityTagsEndpoint),
+    validateContractQuery(listEntityTagsQuerySchema),
+    async (c) => {
+      const tags = await services.tag.listEntityTags(
+        c.get("principal"),
+        c.req.valid("query"),
+      );
+      return contractJson(c, listEntityTagsEndpoint, { tags });
+    },
+  );
 
-  router.post("/entity-tags", zValidate("json", attachEntityTagInputSchema), async (c) => {
-    const result = await commandPipeline.run(
-      commands.attach,
-      c.get("principal"),
-      c.req.valid("json"),
-      c.get("execCtx"),
-    );
-    return c.json(result, 201);
-  });
+  router.post(
+    v1Subpath(attachEntityTagEndpoint),
+    validateContractJson(attachEntityTagInputSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.attach,
+        c.get("principal"),
+        c.req.valid("json"),
+        c.get("execCtx"),
+      );
+      return contractJson(c, attachEntityTagEndpoint, result, 201);
+    },
+  );
 
-  router.delete("/entity-tags", zValidate("json", detachEntityTagInputSchema), async (c) => {
-    const result = await commandPipeline.run(
-      commands.detach,
-      c.get("principal"),
-      c.req.valid("json"),
-      c.get("execCtx"),
-    );
-    return c.json(result);
-  });
+  router.delete(
+    v1Subpath(detachEntityTagEndpoint),
+    validateContractJson(detachEntityTagInputSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.detach,
+        c.get("principal"),
+        c.req.valid("json"),
+        c.get("execCtx"),
+      );
+      return contractJson(c, detachEntityTagEndpoint, result);
+    },
+  );
 
   router.put(
-    "/entity-tags/replace",
-    zValidate("json", replaceEntityTagsBodySchema),
+    v1Subpath(replaceEntityTagsEndpoint),
+    validateContractJson(replaceEntityTagsBodySchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.replace,
@@ -191,7 +180,7 @@ function registerEntityTagRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, replaceEntityTagsEndpoint, result);
     },
   );
 }
@@ -204,20 +193,20 @@ function registerPropertySchemaRoutes(
   const { commandPipeline } = services;
 
   router.get(
-    "/property-schemas",
-    zValidate("query", entityPropertySchemaQuerySchema),
+    v1Subpath(listPropertySchemasEndpoint),
+    validateContractQuery(entityPropertySchemaQuerySchema),
     async (c) => {
       const schemas = await services.entityPropertySchema.listSchemas(
         c.get("principal"),
         c.req.valid("query"),
       );
-      return c.json({ schemas });
+      return contractJson(c, listPropertySchemasEndpoint, { schemas });
     },
   );
 
   router.put(
-    "/property-schemas",
-    zValidate("json", upsertEntityPropertySchemaInputSchema),
+    v1Subpath(putPropertySchemaEndpoint),
+    validateContractJson(upsertEntityPropertySchemaInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.upsertSchema,
@@ -225,13 +214,13 @@ function registerPropertySchemaRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, putPropertySchemaEndpoint, result);
     },
   );
 
   router.post(
-    "/property-schemas",
-    zValidate("json", upsertEntityPropertySchemaInputSchema),
+    v1Subpath(postPropertySchemaEndpoint),
+    validateContractJson(upsertEntityPropertySchemaInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.upsertSchema,
@@ -239,13 +228,13 @@ function registerPropertySchemaRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return c.json(result, 201);
+      return contractJson(c, postPropertySchemaEndpoint, result, 201);
     },
   );
 
   router.delete(
-    "/property-schemas/:id",
-    zValidate("param", entityPropertySchemaIdParamSchema),
+    v1Subpath(deletePropertySchemaEndpoint),
+    validateContractParam(entityPropertySchemaIdParamSchema),
     async (c) => {
       const schemaId = c.req.valid("param").id;
       try {
@@ -255,7 +244,7 @@ function registerPropertySchemaRoutes(
           { schemaId },
           c.get("execCtx"),
         );
-        return c.json(result);
+        return contractJson(c, deletePropertySchemaEndpoint, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Property schema "${schemaId}" not found`);
       }
@@ -272,36 +261,44 @@ export function registerEntityRoutes(
   registerPropertySchemaRoutes(router, services, commands);
 
   router.get(
-    "/entity-attachments",
-    zValidate("query", listEntityAttachmentsQuerySchema),
+    v1Subpath(listEntityAttachmentsEndpoint),
+    validateContractQuery(listEntityAttachmentsQuerySchema),
     async (c) => {
       const attachments = await services.attachment.listEntityAttachments(
         c.get("principal"),
         c.req.valid("query"),
       );
-      return c.json({ attachments });
+      return contractJson(c, listEntityAttachmentsEndpoint, { attachments });
     },
   );
 
-  router.post("/entities/query", zValidate("json", queryEntitiesBodySchema), async (c) => {
-    const result = await services.viewQuery.queryEntities(
-      c.get("principal"),
-      c.req.valid("json"),
-    );
-    return c.json(result);
-  });
-
-  router.get("/schema/discover", zValidate("query", discoverSchemaQuerySchema), async (c) => {
-    const result = await services.viewQuery.discoverSchema(
-      c.get("principal"),
-      c.req.valid("query"),
-    );
-    return c.json(result);
-  });
+  router.post(
+    v1Subpath(queryEntitiesEndpoint),
+    validateContractJson(queryEntitiesBodySchema),
+    async (c) => {
+      const result = await services.viewQuery.queryEntities(
+        c.get("principal"),
+        c.req.valid("json"),
+      );
+      return contractJson(c, queryEntitiesEndpoint, result);
+    },
+  );
 
   router.get(
-    "/guidance/resolve",
-    zValidate("query", resolveGuidanceQuerySchema),
+    v1Subpath(discoverSchemaEndpoint),
+    validateContractQuery(discoverSchemaQuerySchema),
+    async (c) => {
+      const result = await services.viewQuery.discoverSchema(
+        c.get("principal"),
+        c.req.valid("query"),
+      );
+      return contractJson(c, discoverSchemaEndpoint, result);
+    },
+  );
+
+  router.get(
+    v1Subpath(resolveGuidanceEndpoint),
+    validateContractQuery(resolveGuidanceQuerySchema),
     async (c) => {
       const { spaceId, projectId, maxTotalTokens } = c.req.valid("query");
       const result = await services.guidance.resolveGuidance(c.get("principal"), {
@@ -309,7 +306,7 @@ export function registerEntityRoutes(
         ...(projectId !== undefined ? { projectId } : {}),
         ...(maxTotalTokens !== undefined ? { maxTotalTokens } : {}),
       });
-      return c.json(result);
+      return contractJson(c, resolveGuidanceEndpoint, result);
     },
   );
 }

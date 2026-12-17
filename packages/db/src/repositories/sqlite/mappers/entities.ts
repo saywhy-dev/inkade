@@ -10,7 +10,6 @@ import {
   asEntityTagId,
   asLinkId,
   asObjectId,
-  asOutlineNodeId,
   asRevisionId,
   asSpaceId,
   asThreadBindingId,
@@ -34,7 +33,6 @@ import {
   type ObjectRecord,
   type ObjectTypeIcon,
   type ObjectTypeRecord,
-  type OutlineNode,
   type WorkspaceTagMeta,
 
   type EntityType,
@@ -50,7 +48,6 @@ import type {
   entityPropertyIndex,
   entityPropertySchemas,
   entityTags,
-  outlineNodes,
   workspaceTags,
 } from "../../../schema/sqlite.ts";
 
@@ -310,33 +307,6 @@ export function mapWorkspaceTagRow(row: typeof workspaceTags.$inferSelect): Work
     description: row.description,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
-  };
-}
-
-export function mapOutlineNodeRow(row: typeof outlineNodes.$inferSelect): OutlineNode {
-  return {
-    id: asOutlineNodeId(row.id),
-    documentId: asDocumentId(row.documentId),
-    parentNodeId: row.parentNodeId ? asOutlineNodeId(row.parentNodeId) : null,
-    orderKey: row.orderKey,
-    contentMarkdown: row.contentMarkdown,
-    contentText: row.contentText,
-    noteMarkdown: row.noteMarkdown,
-    noteText: row.noteText,
-    checked: row.checked,
-    collapsed: Boolean(row.collapsed),
-    authorType: row.authorType === "agent" ? "agent" : "human",
-    authorId: row.authorId ? asActorId(row.authorId) : null,
-    sourceBindingId: row.sourceBindingId ? asThreadBindingId(row.sourceBindingId) : null,
-    mirrorOfNodeId: row.mirrorOfNodeId ? asOutlineNodeId(row.mirrorOfNodeId) : null,
-    rolledOverToDocId: row.rolledOverToDocId ? asDocumentId(row.rolledOverToDocId) : null,
-    embeddedEntity:
-      row.embeddedEntityType && row.embeddedEntityId
-        ? { entityType: row.embeddedEntityType as EntityType, entityId: row.embeddedEntityId }
-        : null,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-    deletedAt: row.deletedAt,
   };
 }
 

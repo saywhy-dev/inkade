@@ -1,5 +1,4 @@
 import {
-  isCustomEntityType,
   isPlainRecord,
   type AttachmentId,
   type DocumentArtifactId,
@@ -13,6 +12,7 @@ import {
   type SyncMutationOp,
   type TaskId,
 } from "@inkade/core";
+import { isCustomEntityType } from "@inkade/core/contracts";
 import type {
   ClientAliasMapping,
   DeadLetterRecord,

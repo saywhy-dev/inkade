@@ -1,27 +1,27 @@
 import type { QueryClient, UseMutationResult } from "@tanstack/react-query";
+import type { AdeThreadBinding, ThreadBindingId } from "@inkade/core";
 import type {
-  AdeThreadBinding,
-  ApproveThreadBindingInput,
-  SteerThreadBindingRequestInput,
-  ThreadBindingId,
-} from "@inkade/core";
+  ApproveThreadBindingBodyInput,
+  CancelThreadBindingInput,
+  SteerThreadBindingBodyInput,
+} from "@inkade/core/contracts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useInkadeMutation, type InkadeMutationOptions } from "./mutation-helpers.ts";
 
 export interface ApproveThreadBindingVariables {
   readonly bindingId: ThreadBindingId;
-  readonly input: ApproveThreadBindingInput;
+  readonly input: ApproveThreadBindingBodyInput;
 }
 
 export interface SteerThreadBindingVariables {
   readonly bindingId: ThreadBindingId;
-  readonly input: SteerThreadBindingRequestInput;
+  readonly input: SteerThreadBindingBodyInput;
 }
 
 export interface CancelThreadBindingVariables {
   readonly bindingId: ThreadBindingId;
-  readonly input?: { readonly lastSummary?: string | undefined } | undefined;
+  readonly input?: CancelThreadBindingInput | undefined;
 }
 
 function patchBindingInCaches(queryClient: QueryClient, updated: AdeThreadBinding): void {

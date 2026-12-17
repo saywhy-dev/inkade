@@ -1,4 +1,10 @@
 import type { WorkspaceId } from "@inkade/core";
+import {
+  interpolateEndpointPath,
+  type AnyEndpointDescriptor,
+  type ContractRequestInput,
+  type DescriptorWireResponse,
+} from "@inkade/core/contracts";
 import { InkadeApiError, isLikelyNetworkError } from "./errors.ts";
 
 export { isLikelyNetworkError };
@@ -164,12 +170,36 @@ function normalizeWorkspaceId(raw: WorkspaceId | string | null | undefined): str
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+export type QueryParamValue =
+  | string
+  | number
+  | boolean
+  | readonly string[]
+  | null
+  | undefined;
+
+export interface BuildQueryOptions {
+  /** `"csv"` (default) matches `objects.ts` tags serialization; `"repeat"` emits `?k=a&k=b`. */
+  readonly arrayFormat?: "csv" | "repeat" | undefined;
+}
+
 export function buildQuery(
-  params: Record<string, string | number | boolean | undefined>,
+  params: Readonly<Record<string, QueryParamValue>>,
+  options?: BuildQueryOptions,
 ): string {
+  const arrayFormat = options?.arrayFormat ?? "csv";
   const qs = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined) {
+    if (value === undefined || value === null) continue;
+    if (Array.isArray(value)) {
+      const items = value as readonly string[];
+      if (items.length === 0) continue;
+      if (arrayFormat === "repeat") {
+        for (const item of items) qs.append(key, item);
+      } else {
+        qs.set(key, items.join(","));
+      }
+    } else {
       qs.set(key, String(value));
     }
   }
@@ -246,5 +276,29 @@ export class InkadeHttpTransport {
     }
     const response = await this.requestRaw(path, { ...init, headers });
     return (await response.json()) as T;
+  }
+
+  /**
+   * Executes a Zod-free `EndpointDescriptor`: interpolates and encodes `:param` placeholders,
+   * serializes query/body values, and returns the HTTP wire envelope unchanged.
+   */
+  async requestContract<D extends AnyEndpointDescriptor>(
+    descriptor: D,
+    input: ContractRequestInput<D>,
+    requestInit?: Omit<RequestInit, "method" | "body">,
+  ): Promise<DescriptorWireResponse<D>> {
+    const request = input as unknown as {
+      readonly params?: Readonly<Record<string, string | number | null | undefined>>;
+      readonly query?: Readonly<Record<string, QueryParamValue>>;
+      readonly body?: unknown;
+    };
+    const path = interpolateEndpointPath(descriptor.path, request.params ?? {});
+    const query =
+      request.query === undefined ? "" : buildQuery(request.query);
+    const init: RequestInit = { ...requestInit, method: descriptor.method };
+    if (request.body !== undefined) {
+      init.body = JSON.stringify(request.body);
+    }
+    return this.requestJson<DescriptorWireResponse<D>>(`${path}${query}`, init);
   }
 }

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { asSpaceId, type Space, type WorkspaceSummary } from "@inkade/core";
+import { createInkadeClient } from "@inkade/sdk";
 import { cleanupAllTestServers, createCookieFetch, startTestServer } from "../../test/harness.ts";
 
 afterEach(cleanupAllTestServers);
@@ -353,6 +354,30 @@ describe("GET /api/v1/session/boot (single-RTT 6-state contract)", () => {
     expect(emptyBoot.workspaceSummary.unreadDigestDocsCount).toBe(0);
     expect(emptyBoot.workspaceSummary.pinnedDocuments ?? []).toEqual([]);
     expect(emptyBoot.workspaceSummary).toEqual(emptySummaryRef);
+  });
+
+  test("SDK sessionBoot requestContract preserves server cache headers and cookie side effects", async () => {
+    const { baseUrl } = await startTestServer({
+      prefix: "inkade-session-boot-sdk-",
+      localAutoAuth: true,
+    });
+    const capturedHeaders: Headers[] = [];
+    const client = createInkadeClient({
+      baseUrl: "http://inkade.test",
+      fetch: async (input: string | URL | Request, init?: RequestInit) => {
+        const req = input instanceof Request ? input : new Request(input, init);
+        const response = await fetch(`${baseUrl}${new URL(req.url).pathname}`);
+        capturedHeaders.push(response.headers);
+        return response;
+      },
+    });
+
+    const boot = await client.bootstrap.sessionBoot();
+    expect(boot.authenticated).toBe(true);
+    expect(boot.authStatus).toBe("authenticated");
+    expect(capturedHeaders[0]?.get("cache-control")).toBe("no-store, private");
+    expect(capturedHeaders[0]?.get("vary")?.toLowerCase()).toContain("authorization");
+    expect(capturedHeaders[0]?.get("vary")?.toLowerCase()).toContain("cookie");
   });
 
   test("localAutoAuth authenticates by default and fails closed with forbidden on non-member workspace header", async () => {

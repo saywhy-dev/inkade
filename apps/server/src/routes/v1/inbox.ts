@@ -1,18 +1,23 @@
 import type { Hono } from "hono";
 import { inboxFeedQuerySchema } from "@inkade/core";
+import { INBOX_FEED_ENDPOINT } from "@inkade/core/contracts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { zValidate } from "../validation.ts";
+import { contractJson, validateContractQuery, v1Subpath } from "../contract-route.ts";
 
 export function registerInboxRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
 ): void {
-  router.get("/inbox/feed", zValidate("query", inboxFeedQuerySchema), async (c) => {
-    const result = await services.inboxFeed.getInboxFeed(
-      c.get("principal"),
-      c.req.valid("query"),
-    );
-    return c.json(result);
-  });
+  router.get(
+    v1Subpath(INBOX_FEED_ENDPOINT),
+    validateContractQuery(inboxFeedQuerySchema),
+    async (c) => {
+      const result = await services.inboxFeed.getInboxFeed(
+        c.get("principal"),
+        c.req.valid("query"),
+      );
+      return contractJson(c, INBOX_FEED_ENDPOINT, result);
+    },
+  );
 }

@@ -1,36 +1,36 @@
 import type { Hono } from "hono";
-import { z } from "zod";
 import {
-  bridgeSessionIdSchema,
-  commentAuthorTypeSchema,
   createEntityCommentInputSchema,
   dispatchEntityCommentInputSchema,
   entityCommentIdParamSchema,
   listEntityCommentsQuerySchema,
-  openEntityTypeSchema,
-  threadBindingIdSchema,
   updateEntityCommentInputSchema,
 } from "@inkade/core";
+import {
+  ENTITY_COMMENT_DISPATCH_ENDPOINT,
+  ENTITY_COMMENT_REPLIES_CREATE_ENDPOINT,
+  ENTITY_COMMENT_THREADS_LIST_ENDPOINT,
+  ENTITY_COMMENTS_CREATE_ENDPOINT,
+  ENTITY_COMMENTS_DELETE_ENDPOINT,
+  ENTITY_COMMENTS_GET_ENDPOINT,
+  ENTITY_COMMENTS_LIST_ENDPOINT,
+  ENTITY_COMMENTS_UPDATE_ENDPOINT,
+} from "@inkade/core/contracts";
+import {
+  listCommentThreadsRouteQuerySchema,
+  replyEntityCommentBodySchema,
+} from "@inkade/core/validators";
 import type { InkadeServices } from "../../services/index.ts";
 import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { zValidate } from "../validation.ts";
+import {
+  contractJson,
+  validateContractJson,
+  validateContractParam,
+  validateContractQuery,
+  v1Subpath,
+} from "../contract-route.ts";
 import { restWriteCommand } from "./write-command.ts";
-
-const listCommentThreadsRouteQuerySchema = z.object({
-  targetType: openEntityTypeSchema,
-  targetId: z.string().trim().min(1).max(160),
-  status: z.enum(["open", "resolved", "all"]).default("all"),
-});
-
-const replyEntityCommentBodySchema = z.object({
-  bodyMarkdown: z.string().trim().min(1).max(20_000),
-  authorType: commentAuthorTypeSchema.optional(),
-  authorName: z.string().trim().min(1).max(120).optional(),
-  bindingId: threadBindingIdSchema.nullable().optional(),
-  mentionBindingId: threadBindingIdSchema.nullable().optional(),
-  bridgeSessionId: bridgeSessionIdSchema.nullable().optional(),
-});
 
 /** Entity comments are sync-tracked across every target entity type. */
 function createEntityCommentRouteCommands(services: InkadeServices) {
@@ -114,17 +114,17 @@ export function registerEntityCommentRoutes(
   const commands = createEntityCommentRouteCommands(services);
   const { commandPipeline } = services;
 
-  router.get("/comments", zValidate("query", listEntityCommentsQuerySchema), async (c) => {
+  router.get(v1Subpath(ENTITY_COMMENTS_LIST_ENDPOINT), validateContractQuery(listEntityCommentsQuerySchema), async (c) => {
     const result = await services.entityComment.listComments(
       c.get("principal"),
       c.req.valid("query"),
     );
-    return c.json(result);
+    return contractJson(c, ENTITY_COMMENTS_LIST_ENDPOINT, result);
   });
 
   router.get(
-    "/comments/threads",
-    zValidate("query", listCommentThreadsRouteQuerySchema),
+    v1Subpath(ENTITY_COMMENT_THREADS_LIST_ENDPOINT),
+    validateContractQuery(listCommentThreadsRouteQuerySchema),
     async (c) => {
       const { targetType, targetId, status } = c.req.valid("query");
       const threads = await services.entityComment.listCommentThreads(
@@ -133,34 +133,34 @@ export function registerEntityCommentRoutes(
         targetId,
         status,
       );
-      return c.json({ threads });
+      return contractJson(c, ENTITY_COMMENT_THREADS_LIST_ENDPOINT, { threads });
     },
   );
 
-  router.get("/comments/:id", zValidate("param", entityCommentIdParamSchema), async (c) => {
+  router.get(v1Subpath(ENTITY_COMMENTS_GET_ENDPOINT), validateContractParam(entityCommentIdParamSchema), async (c) => {
     const commentId = c.req.valid("param").id;
     try {
       const comment = await services.entityComment.getComment(c.get("principal"), commentId);
-      return c.json({ comment });
+      return contractJson(c, ENTITY_COMMENTS_GET_ENDPOINT, { comment });
     } catch (err) {
       rethrowAsResourceNotFound(err, `Entity comment "${commentId}" not found`);
     }
   });
 
-  router.post("/comments", zValidate("json", createEntityCommentInputSchema), async (c) => {
+  router.post(v1Subpath(ENTITY_COMMENTS_CREATE_ENDPOINT), validateContractJson(createEntityCommentInputSchema), async (c) => {
     const result = await commandPipeline.run(
       commands.create,
       c.get("principal"),
       c.req.valid("json"),
       c.get("execCtx"),
     );
-    return c.json(result, 201);
+    return contractJson(c, ENTITY_COMMENTS_CREATE_ENDPOINT, result, 201);
   });
 
   router.patch(
-    "/comments/:id",
-    zValidate("param", entityCommentIdParamSchema),
-    zValidate("json", updateEntityCommentInputSchema),
+    v1Subpath(ENTITY_COMMENTS_UPDATE_ENDPOINT),
+    validateContractParam(entityCommentIdParamSchema),
+    validateContractJson(updateEntityCommentInputSchema),
     async (c) => {
       const commentId = c.req.valid("param").id;
       try {
@@ -173,14 +173,14 @@ export function registerEntityCommentRoutes(
           },
           c.get("execCtx"),
         );
-        return c.json(result);
+        return contractJson(c, ENTITY_COMMENTS_UPDATE_ENDPOINT, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Entity comment "${commentId}" not found`);
       }
     },
   );
 
-  router.delete("/comments/:id", zValidate("param", entityCommentIdParamSchema), async (c) => {
+  router.delete(v1Subpath(ENTITY_COMMENTS_DELETE_ENDPOINT), validateContractParam(entityCommentIdParamSchema), async (c) => {
     const commentId = c.req.valid("param").id;
     try {
       const result = await commandPipeline.run(
@@ -189,16 +189,16 @@ export function registerEntityCommentRoutes(
         { commentId },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, ENTITY_COMMENTS_DELETE_ENDPOINT, result);
     } catch (err) {
       rethrowAsResourceNotFound(err, `Entity comment "${commentId}" not found`);
     }
   });
 
   router.post(
-    "/comments/:id/replies",
-    zValidate("param", entityCommentIdParamSchema),
-    zValidate("json", replyEntityCommentBodySchema),
+    v1Subpath(ENTITY_COMMENT_REPLIES_CREATE_ENDPOINT),
+    validateContractParam(entityCommentIdParamSchema),
+    validateContractJson(replyEntityCommentBodySchema),
     async (c) => {
       const commentId = c.req.valid("param").id;
       try {
@@ -211,7 +211,7 @@ export function registerEntityCommentRoutes(
           },
           c.get("execCtx"),
         );
-        return c.json(result, 201);
+        return contractJson(c, ENTITY_COMMENT_REPLIES_CREATE_ENDPOINT, result, 201);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Entity comment "${commentId}" not found`);
       }
@@ -219,9 +219,9 @@ export function registerEntityCommentRoutes(
   );
 
   router.post(
-    "/comments/:id/dispatch",
-    zValidate("param", entityCommentIdParamSchema),
-    zValidate("json", dispatchEntityCommentInputSchema),
+    v1Subpath(ENTITY_COMMENT_DISPATCH_ENDPOINT),
+    validateContractParam(entityCommentIdParamSchema),
+    validateContractJson(dispatchEntityCommentInputSchema),
     async (c) => {
       const commentId = c.req.valid("param").id;
       try {
@@ -234,7 +234,7 @@ export function registerEntityCommentRoutes(
           },
           c.get("execCtx"),
         );
-        return c.json(result);
+        return contractJson(c, ENTITY_COMMENT_DISPATCH_ENDPOINT, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Entity comment "${commentId}" not found`);
       }

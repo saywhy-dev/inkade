@@ -1,6 +1,4 @@
 import type {
-  AttachmentId,
-  AuditBatchId,
   BatchTriageDocumentsInput,
   BatchTriageDocumentsResponse,
   CreateDocumentInput,
@@ -11,74 +9,74 @@ import type {
   DocumentSummary,
   EntityLinkRecord,
   GetViewerContextResult,
-  ImportConflictPolicy,
-  OutlineNode,
-  OutlineNodeId,
   PaginatedDocumentListResponse,
   PatchDocumentSectionInput,
   RelatedDocumentHit,
-  RevisionDiffResult,
   ScaffoldDocumentInput,
-  SpaceId,
   UnlinkedMentionItem,
   UpdateDocumentInput,
   UpdateViewerContextInput,
   ViewerContextSnapshot,
 } from "@inkade/core";
+import {
+  attestDocumentEndpoint,
+  batchTriageDocumentsEndpoint,
+  createDocumentEndpoint,
+  deleteDocumentEndpoint,
+  ensureDailyDocumentEndpoint,
+  exportDocumentEndpoint,
+  getDailyDocumentEndpoint,
+  getDocumentEndpoint,
+  getDocumentGraphEndpoint,
+  getDocumentRevisionDiffEndpoint,
+  GET_VIEWER_CONTEXT_ENDPOINT,
+  getRelatedDocumentsEndpoint,
+  importDocxEndpoint,
+  interpolateEndpointPath,
+  linkDocumentTargetEndpoint,
+  listDocumentBacklinksEndpoint,
+  listDocumentRevisionsEndpoint,
+  listDocumentUnlinkedMentionsEndpoint,
+  listDocumentsEndpoint,
+  patchDocumentSectionEndpoint,
+  readAgentUpdateDocumentEndpoint,
+  restoreDocumentEndpoint,
+  POST_VIEWER_CONTEXT_ENDPOINT,
+  restoreDocumentRevisionEndpoint,
+  scaffoldDocumentEndpoint,
+  trashDocumentEndpoint,
+  updateDocumentEndpoint,
+  type AttestDocumentInput,
+  type ContractRequestInput,
+  type CreateDocumentRequestOptions,
+  type DailyOutlineResponse as CoreDailyOutlineResponse,
+  type DeleteDocumentQueryInput,
+  type ImportDocxInput,
+  type ImportDocxResponse,
+  type LinkDocumentTargetResponse as CoreLinkDocumentTargetResponse,
+  type ListDocumentsQueryInput,
+  type ListRevisionsQueryInput,
+  type RestoreDocumentRevisionInput,
+  type RevisionDiffResponse as CoreRevisionDiffResponse,
+  type UpdateDocumentRequestOptions,
+} from "@inkade/core/contracts";
 import { isInkadeApiError } from "../errors.ts";
 import { buildMultipartBody, buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
-import type { DocumentListFilter } from "../query-keys.ts";
 
-export interface ListDocumentsParams extends DocumentListFilter {
-  readonly trashedOnly?: boolean | undefined;
-  readonly unreadOnly?: boolean | undefined;
-  readonly q?: string | undefined;
-}
+export type ListDocumentsParams = ListDocumentsQueryInput;
 
-export interface ListRevisionsParams {
-  readonly limit?: number | undefined;
-  readonly offset?: number | undefined;
-}
+export type ListRevisionsParams = ListRevisionsQueryInput;
 
-export interface DailyOutlineResponse {
-  readonly document: DocumentRecord;
-  readonly nodes: readonly OutlineNode[];
-  readonly created: boolean;
-}
+export type DailyOutlineResponse = CoreDailyOutlineResponse;
 
-export interface RevisionDiffResponse {
-  readonly documentId: DocumentId;
-  readonly fromVersion: number;
-  readonly toVersion: number;
-  readonly diff: RevisionDiffResult;
-}
+export type RevisionDiffResponse = CoreRevisionDiffResponse;
 
-export interface LinkDocumentTargetResponse {
-  readonly document: DocumentRecord;
-  readonly linked: boolean;
-  readonly alreadyLinked: boolean;
-  readonly createdNodeId: OutlineNodeId | null;
-}
+export type LinkDocumentTargetResponse = CoreLinkDocumentTargetResponse;
 
 export interface UpdateViewerContextResponse {
   readonly cleared: boolean;
   readonly context: ViewerContextSnapshot | null;
 }
-
-interface ImportDocxResponse {
-  readonly document: DocumentRecord;
-  readonly attachmentIds: readonly AttachmentId[];
-  readonly batchId: AuditBatchId;
-  readonly warnings: readonly string[];
-}
-
-type ImportDocxInput = {
-  readonly filename?: string | undefined;
-  readonly spaceId?: SpaceId | undefined;
-  readonly title?: string | undefined;
-  readonly tags?: readonly string[] | undefined;
-  readonly conflictPolicy?: ImportConflictPolicy | undefined;
-} & ({ readonly file: Blob } | { readonly contentBase64: string });
 
 export interface DocumentsResource {
   list(params?: ListDocumentsParams): Promise<readonly DocumentSummary[]>;
@@ -87,31 +85,22 @@ export interface DocumentsResource {
   getDaily(date: string): Promise<DailyOutlineResponse>;
   create(
     input: CreateDocumentInput,
-    options?: {
-      readonly keepalive?: boolean | undefined;
-      readonly idempotencyKey?: string | undefined;
-    },
+    options?: CreateDocumentRequestOptions,
   ): Promise<DocumentRecord>;
   scaffold(input: ScaffoldDocumentInput): Promise<DocumentRecord>;
   update(
     documentId: DocumentId,
     input: UpdateDocumentInput,
-    options?: { readonly keepalive?: boolean | undefined },
+    options?: UpdateDocumentRequestOptions,
   ): Promise<DocumentRecord>;
   batchTriage(input: BatchTriageDocumentsInput): Promise<BatchTriageDocumentsResponse>;
   patchSection(documentId: DocumentId, input: PatchDocumentSectionInput): Promise<DocumentRecord>;
   trash(documentId: DocumentId): Promise<DocumentRecord>;
   restore(documentId: DocumentId): Promise<DocumentRecord>;
-  attestOwner(
-    documentId: DocumentId,
-    input?: {
-      readonly expectedVersion?: number | undefined;
-      readonly expectedContentHash?: string | undefined;
-    },
-  ): Promise<DocumentRecord>;
+  attestOwner(documentId: DocumentId, input?: AttestDocumentInput): Promise<DocumentRecord>;
   delete(
     documentId: DocumentId,
-    options?: { readonly hard?: boolean | undefined },
+    options?: DeleteDocumentQueryInput,
   ): Promise<
     { readonly deleted: boolean; readonly id: DocumentId } | { readonly document: DocumentRecord }
   >;
@@ -128,7 +117,7 @@ export interface DocumentsResource {
   restoreRevision(
     documentId: DocumentId,
     version: number,
-    options?: { readonly expectedVersion?: number | undefined },
+    options?: RestoreDocumentRevisionInput,
   ): Promise<DocumentRecord>;
   listBacklinks(documentId: DocumentId): Promise<readonly EntityLinkRecord[]>;
   unlinkedMentions(documentId: DocumentId): Promise<readonly UnlinkedMentionItem[]>;
@@ -145,32 +134,16 @@ export interface DocumentsResource {
   updateViewerContext(input: UpdateViewerContextInput): Promise<UpdateViewerContextResponse>;
 }
 
-function buildDocumentsQuery(params: ListDocumentsParams = {}): string {
-  return buildQuery({
-    spaceId: params.spaceId,
-    kind: params.kind,
-    tag: params.tag,
-    pinnedOnly: params.pinnedOnly,
-    includeTrashed: params.includeTrashed,
-    trashedOnly: params.trashedOnly,
-    unreadOnly: params.unreadOnly,
-    q: params.q,
-    limit: params.limit,
-    offset: params.offset,
-  });
-}
-
 async function fetchOrEnsureDailyDocument(
   transport: InkadeHttpTransport,
   date: string,
 ): Promise<DailyOutlineResponse> {
-  const path = `/api/v1/documents/daily/${encodeURIComponent(date)}`;
   try {
-    return await transport.requestJson<DailyOutlineResponse>(path);
+    return await transport.requestContract(getDailyDocumentEndpoint, { params: { date } });
   } catch (err) {
     if (!isInkadeApiError(err) || err.status !== 404) throw err;
     try {
-      return await transport.requestJson<DailyOutlineResponse>(path, { method: "POST" });
+      return await transport.requestContract(ensureDailyDocumentEndpoint, { params: { date } });
     } catch (ensureErr) {
       // Read-only callers keep the original anti-existence-oracle 404 instead of a 403 that
       // would reveal that the Daily space exists but requires append permission.
@@ -202,9 +175,7 @@ function createDocumentCrudMethods(
   const listPage = async (
     params: ListDocumentsParams = {},
   ): Promise<PaginatedDocumentListResponse> => {
-    const res = await transport.requestJson<Partial<PaginatedDocumentListResponse>>(
-      `/api/v1/documents${buildDocumentsQuery(params)}`,
-    );
+    const res = await transport.requestContract(listDocumentsEndpoint, { query: params });
     const documents = res.documents ?? [];
     return { documents, total: res.total ?? documents.length, hasMore: Boolean(res.hasMore) };
   };
@@ -215,18 +186,19 @@ function createDocumentCrudMethods(
     },
     listPage,
     async get(documentId) {
-      const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
-        `/api/v1/documents/${encodeURIComponent(documentId)}`,
-      );
+      const res = await transport.requestContract(getDocumentEndpoint, {
+        params: { id: documentId },
+      });
       return res.document;
     },
     getDaily: (date) => fetchOrEnsureDailyDocument(transport, date),
     async create(input, options) {
-      const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
-        "/api/v1/documents",
+      const res = await transport.requestContract(
+        createDocumentEndpoint,
         {
-          method: "POST",
-          body: JSON.stringify({ contentMarkdown: "", tags: [], pinned: false, ...input }),
+          body: { contentMarkdown: "", tags: [], pinned: false, ...input },
+        },
+        {
           ...(options?.keepalive ? { keepalive: true } : {}),
           ...(options?.idempotencyKey
             ? { headers: { "Idempotency-Key": options.idempotencyKey } }
@@ -236,52 +208,61 @@ function createDocumentCrudMethods(
       return res.document;
     },
     async scaffold(input) {
-      const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
-        "/api/v1/documents/scaffold",
-        { method: "POST", body: JSON.stringify({ tags: [], pinned: false, ...input }) },
-      );
+      const res = await transport.requestContract(scaffoldDocumentEndpoint, {
+        body: { tags: [], pinned: false, ...input },
+      });
       return res.document;
     },
     async update(documentId, input, options) {
-      const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
-        `/api/v1/documents/${encodeURIComponent(documentId)}`,
+      const res = await transport.requestContract(
+        updateDocumentEndpoint,
         {
-          method: "PATCH",
-          body: JSON.stringify(input),
-          ...(options?.keepalive ? { keepalive: true } : {}),
+          params: { id: documentId },
+          body: input,
         },
+        options?.keepalive ? { keepalive: true } : undefined,
       );
       return res.document;
     },
     batchTriage(input) {
-      return transport.requestJson<BatchTriageDocumentsResponse>("/api/v1/documents/batch-triage", {
-        method: "POST",
-        body: JSON.stringify(input),
-      });
+      return transport.requestContract(batchTriageDocumentsEndpoint, { body: input });
     },
     async patchSection(documentId, input) {
-      const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
-        `/api/v1/documents/${encodeURIComponent(documentId)}/patch-section`,
-        { method: "POST", body: JSON.stringify({ createIfMissing: false, ...input }) },
-      );
+      const res = await transport.requestContract(patchDocumentSectionEndpoint, {
+        params: { id: documentId },
+        body: { createIfMissing: false, ...input },
+      });
       return res.document;
     },
     async trash(documentId) {
-      return (await transport.requestJson<{ readonly document: DocumentRecord }>(`/api/v1/documents/${encodeURIComponent(documentId)}/trash`, { method: "POST" })).document;
+      const res = await transport.requestContract(trashDocumentEndpoint, {
+        params: { id: documentId },
+      });
+      return res.document;
     },
     async restore(documentId) {
-      return (await transport.requestJson<{ readonly document: DocumentRecord }>(`/api/v1/documents/${encodeURIComponent(documentId)}/restore`, { method: "POST" })).document;
+      const res = await transport.requestContract(restoreDocumentEndpoint, {
+        params: { id: documentId },
+      });
+      return res.document;
     },
     async attestOwner(documentId, input = {}) {
-      return (await transport.requestJson<{ readonly document: DocumentRecord }>(`/api/v1/documents/${encodeURIComponent(documentId)}/attest`, { method: "POST", body: JSON.stringify(input) })).document;
+      const res = await transport.requestContract(attestDocumentEndpoint, {
+        params: { id: documentId },
+        body: input,
+      });
+      return res.document;
     },
     delete: (documentId, options) =>
-      transport.requestJson(
-        `/api/v1/documents/${encodeURIComponent(documentId)}${buildQuery({ hard: options?.hard })}`,
-        { method: "DELETE" },
-      ),
+      transport.requestContract(deleteDocumentEndpoint, {
+        params: { id: documentId },
+        query: { hard: options?.hard },
+      }),
     async markAgentUpdateRead(documentId) {
-      return (await transport.requestJson<{ readonly document: DocumentRecord }>(`/api/v1/documents/${encodeURIComponent(documentId)}/read-agent-update`, { method: "POST" })).document;
+      const res = await transport.requestContract(readAgentUpdateDocumentEndpoint, {
+        params: { id: documentId },
+      });
+      return res.document;
     },
   };
 }
@@ -301,55 +282,54 @@ function createDocumentRelationMethods(
 > {
   return {
     async listRevisions(documentId, options) {
-      const res = await transport.requestJson<{ readonly revisions: readonly DocumentRevision[] }>(
-        `/api/v1/documents/${encodeURIComponent(documentId)}/revisions${buildQuery({
-          limit: options?.limit,
-          offset: options?.offset,
-        })}`,
-      );
+      const res = await transport.requestContract(listDocumentRevisionsEndpoint, {
+        params: { id: documentId },
+        query: options,
+      });
       return res.revisions;
     },
     getRevisionDiff: (documentId, fromVersion, toVersion) =>
-      transport.requestJson<RevisionDiffResponse>(
-        `/api/v1/documents/${encodeURIComponent(documentId)}/revisions/diff${buildQuery({ from: fromVersion, to: toVersion })}`,
-      ),
+      transport.requestContract(getDocumentRevisionDiffEndpoint, {
+        params: { id: documentId },
+        query: { from: fromVersion, to: toVersion },
+      }),
     async restoreRevision(documentId, version, options) {
-      const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
-        `/api/v1/documents/${encodeURIComponent(documentId)}/revisions/${version}/restore`,
-        {
-          method: "POST",
-          ...(options?.expectedVersion !== undefined
-            ? { body: JSON.stringify({ expectedVersion: options.expectedVersion }) }
-            : {}),
-        },
-      );
+      const input: ContractRequestInput<typeof restoreDocumentRevisionEndpoint> = {
+        params: { id: documentId, version: String(version) },
+        ...(options?.expectedVersion !== undefined
+          ? { body: { expectedVersion: options.expectedVersion } }
+          : {}),
+      };
+      const res = await transport.requestContract(restoreDocumentRevisionEndpoint, input);
       return res.document;
     },
     async listBacklinks(documentId) {
-      const res = await transport.requestJson<{ readonly backlinks: readonly EntityLinkRecord[] }>(
-        `/api/v1/documents/${encodeURIComponent(documentId)}/backlinks`,
-      );
+      const res = await transport.requestContract(listDocumentBacklinksEndpoint, {
+        params: { id: documentId },
+      });
       return res.backlinks;
     },
     async unlinkedMentions(documentId) {
-      const res = await transport.requestJson<{ readonly mentions: readonly UnlinkedMentionItem[] }>(
-        `/api/v1/documents/${encodeURIComponent(documentId)}/unlinked-mentions`,
-      );
+      const res = await transport.requestContract(listDocumentUnlinkedMentionsEndpoint, {
+        params: { id: documentId },
+      });
       return res.mentions;
     },
     graph: (documentId, depth = 2) =>
-      transport.requestJson<DocumentGraph>(
-        `/api/v1/documents/${encodeURIComponent(documentId)}/graph${buildQuery({ depth })}`,
-      ),
+      transport.requestContract(getDocumentGraphEndpoint, {
+        params: { id: documentId },
+        query: { depth },
+      }),
     linkTarget: (documentId, targetDocumentId) =>
-      transport.requestJson<LinkDocumentTargetResponse>(
-        `/api/v1/documents/${encodeURIComponent(documentId)}/link-target`,
-        { method: "POST", body: JSON.stringify({ targetDocumentId }) },
-      ),
+      transport.requestContract(linkDocumentTargetEndpoint, {
+        params: { id: documentId },
+        body: { targetDocumentId },
+      }),
     async related(documentId, limit) {
-      const res = await transport.requestJson<{ readonly related: readonly RelatedDocumentHit[] }>(
-        `/api/v1/documents/${encodeURIComponent(documentId)}/related${buildQuery({ limit })}`,
-      );
+      const res = await transport.requestContract(getRelatedDocumentsEndpoint, {
+        params: { id: documentId },
+        query: { limit },
+      });
       return res.related;
     },
   };
@@ -364,13 +344,17 @@ function createDocumentIoMethods(
   return {
     async exportMarkdown(documentId) {
       const response = await transport.requestRaw(
-        `/api/v1/documents/${encodeURIComponent(documentId)}/export?format=markdown`,
+        `${interpolateEndpointPath(exportDocumentEndpoint.path, { id: documentId })}${buildQuery({
+          format: "markdown",
+        })}`,
       );
       return response.text();
     },
     async exportDocx(documentId) {
       const response = await transport.requestRaw(
-        `/api/v1/documents/${encodeURIComponent(documentId)}/export?format=docx`,
+        `${interpolateEndpointPath(exportDocumentEndpoint.path, { id: documentId })}${buildQuery({
+          format: "docx",
+        })}`,
       );
       return new Uint8Array(await response.arrayBuffer());
     },
@@ -386,22 +370,16 @@ function createDocumentIoMethods(
             tags: input.tags,
           },
         );
-        return transport.requestJson<ImportDocxResponse>("/api/v1/documents/import-docx", {
+        return transport.requestJson<ImportDocxResponse>(importDocxEndpoint.path, {
           method: "POST",
           body: fd,
         });
       }
-      return transport.requestJson<ImportDocxResponse>("/api/v1/documents/import-docx", {
-        method: "POST",
-        body: JSON.stringify(input),
-      });
+      return transport.requestContract(importDocxEndpoint, { body: input });
     },
-    getViewerContext: () => transport.requestJson<GetViewerContextResult>("/api/v1/viewer-context"),
+    getViewerContext: () => transport.requestContract(GET_VIEWER_CONTEXT_ENDPOINT, {}),
     updateViewerContext: (input) =>
-      transport.requestJson<UpdateViewerContextResponse>("/api/v1/viewer-context", {
-        method: "POST",
-        body: JSON.stringify(input),
-      }),
+      transport.requestContract(POST_VIEWER_CONTEXT_ENDPOINT, { body: input }),
   };
 }
 

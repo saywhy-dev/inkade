@@ -6,6 +6,16 @@ import type {
   PublicSitePayload,
   UpdatePublicSiteInput,
 } from "@inkade/core";
+import {
+  DELETE_PUBLIC_SITE_ENDPOINT,
+  GET_PUBLIC_SITES_ENDPOINT,
+  GET_PUBLIC_SITE_DOC_ENDPOINT,
+  GET_PUBLIC_SITE_ENDPOINT,
+  GET_PUBLIC_SITE_EXPORT_ZIP_ENDPOINT,
+  PATCH_PUBLIC_SITE_ENDPOINT,
+  POST_PUBLIC_SITES_ENDPOINT,
+  interpolateEndpointPath,
+} from "@inkade/core/contracts";
 import type { InkadeHttpTransport } from "../http-transport.ts";
 
 export interface PublicSitesResource {
@@ -21,60 +31,48 @@ export interface PublicSitesResource {
 export function createPublicSitesResource(transport: InkadeHttpTransport): PublicSitesResource {
   return {
     async list() {
-      const res = await transport.requestJson<{ readonly sites: readonly PublicSite[] }>(
-        "/api/v1/public-sites",
-      );
+      const res = await transport.requestContract(GET_PUBLIC_SITES_ENDPOINT, {});
       return res.sites;
     },
 
     async create(input) {
-      const res = await transport.requestJson<{ readonly site: PublicSite }>(
-        "/api/v1/public-sites",
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-        },
-      );
+      const res = await transport.requestContract(POST_PUBLIC_SITES_ENDPOINT, {
+        body: input,
+      });
       return res.site;
     },
 
     async update(siteId, input) {
-      const res = await transport.requestJson<{ readonly site: PublicSite }>(
-        `/api/v1/public-sites/${encodeURIComponent(siteId)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify(input),
-        },
-      );
+      const res = await transport.requestContract(PATCH_PUBLIC_SITE_ENDPOINT, {
+        params: { id: siteId },
+        body: input,
+      });
       return res.site;
     },
 
     async delete(siteId) {
-      await transport.requestJson<{ readonly deleted: boolean }>(
-        `/api/v1/public-sites/${encodeURIComponent(siteId)}`,
-        {
-          method: "DELETE",
-        },
-      );
+      await transport.requestContract(DELETE_PUBLIC_SITE_ENDPOINT, {
+        params: { id: siteId },
+      });
     },
 
     async exportZip(siteId) {
       const response = await transport.requestRaw(
-        `/api/v1/public-sites/${encodeURIComponent(siteId)}/export.zip`,
+        interpolateEndpointPath(GET_PUBLIC_SITE_EXPORT_ZIP_ENDPOINT.path, { id: siteId }),
       );
       return new Uint8Array(await response.arrayBuffer());
     },
 
     getPublic(slug) {
-      return transport.requestJson<PublicSitePayload>(
-        `/api/v1/public/sites/${encodeURIComponent(slug)}`,
-      );
+      return transport.requestContract(GET_PUBLIC_SITE_ENDPOINT, {
+        params: { slug },
+      });
     },
 
     getPublicDoc(slug, docSlug) {
-      return transport.requestJson<PublicSiteDocumentPayload>(
-        `/api/v1/public/sites/${encodeURIComponent(slug)}/docs/${encodeURIComponent(docSlug)}`,
-      );
+      return transport.requestContract(GET_PUBLIC_SITE_DOC_ENDPOINT, {
+        params: { slug, docSlug },
+      });
     },
   };
 }

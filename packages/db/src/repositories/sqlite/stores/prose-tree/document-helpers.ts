@@ -288,7 +288,8 @@ export function finalizeCreatedDocumentSync(
       occurredAt: row.createdAt,
     },
   ]);
-  return mapDocumentRow(row, params.tags);
+  // Freshly created document has no document_triage row yet; pass explicit null context.
+  return mapDocumentRow(row, params.tags, null);
 }
 
 const GUIDANCE_HASH_HEX_RE = /^[0-9a-f]{64}$/;

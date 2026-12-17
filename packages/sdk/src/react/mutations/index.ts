@@ -132,6 +132,7 @@ export {
   useUpdateEntityLinkMutation,
   useUpsertPropertySchemaMutation,
   type BindEntityAttachmentVariables,
+  type DeleteEntityCommentVariables,
   type DeleteEntityLinkVariables,
   type DispatchEntityCommentVariables,
   type EntityCommentActionVariables,

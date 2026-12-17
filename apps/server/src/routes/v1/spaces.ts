@@ -17,12 +17,41 @@ import {
   updateSpaceInputSchema,
   viewQueryRequestSchema,
 } from "@inkade/core";
+import {
+  DELETE_PUBLIC_SITE_ENDPOINT,
+  DELETE_SAVED_VIEW_ENDPOINT,
+  DELETE_TEMPLATE_ENDPOINT,
+  GET_PUBLIC_SITES_ENDPOINT,
+  GET_PUBLIC_SITE_EXPORT_ZIP_ENDPOINT,
+  GET_SAVED_VIEWS_ENDPOINT,
+  GET_SPACES_ENDPOINT,
+  GET_SPACE_ENDPOINT,
+  GET_SPACE_SUMMARY_ENDPOINT,
+  GET_TEMPLATES_ENDPOINT,
+  PATCH_PUBLIC_SITE_ENDPOINT,
+  PATCH_SAVED_VIEW_ENDPOINT,
+  PATCH_SPACE_ENDPOINT,
+  PATCH_TEMPLATE_ENDPOINT,
+  POST_PUBLIC_SITES_ENDPOINT,
+  POST_SAVED_VIEWS_ENDPOINT,
+  POST_SPACES_ENDPOINT,
+  POST_SPACE_ARCHIVE_ENDPOINT,
+  POST_TEMPLATES_ENDPOINT,
+  POST_TEMPLATE_APPLY_ENDPOINT,
+  POST_VIEWS_QUERY_ENDPOINT,
+} from "@inkade/core/contracts";
 import { resolveForwardedBaseUrl, type ForwardedTrust } from "../../lib/forwarded-origin.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
+import {
+  contractJson,
+  v1Subpath,
+  validateContractJson,
+  validateContractParam,
+  validateContractQuery,
+} from "../contract-route.ts";
 import { buildDownloadHeaders } from "../http-io.ts";
-import { zValidate } from "../validation.ts";
 import { restWriteCommand } from "./write-command.ts";
 
 /**
@@ -119,7 +148,7 @@ function createSpaceRouteCommands(services: InkadeServices) {
 
     deleteTemplate: restWriteCommand<
       { readonly templateId: Parameters<InkadeServices["template"]["deleteTemplate"]>[1] },
-      { readonly deleted: true; readonly id: string }
+      { readonly deleted: true; readonly id: Parameters<InkadeServices["template"]["deleteTemplate"]>[1] }
     >({
       kind: "template.delete",
       auditAction: "delete_template",
@@ -175,7 +204,7 @@ function createSpaceRouteCommands(services: InkadeServices) {
 
     deleteSavedView: restWriteCommand<
       { readonly savedViewId: Parameters<InkadeServices["savedView"]["deleteView"]>[1] },
-      { readonly deleted: true; readonly id: string }
+      { readonly deleted: true; readonly id: Parameters<InkadeServices["savedView"]["deleteView"]>[1] }
     >({
       kind: "saved_view.delete",
       auditAction: "delete_saved_view",
@@ -213,7 +242,7 @@ function createSpaceRouteCommands(services: InkadeServices) {
 
     deletePublicSite: restWriteCommand<
       { readonly siteId: Parameters<InkadeServices["publicSite"]["deletePublicSite"]>[1] },
-      { readonly deleted: true; readonly id: string }
+      { readonly deleted: true; readonly id: Parameters<InkadeServices["publicSite"]["deletePublicSite"]>[1] }
     >({
       kind: "public_site.delete",
       auditAction: "delete_public_site",
@@ -234,47 +263,63 @@ export function registerSpaceRoutes(
   const commands = createSpaceRouteCommands(services);
   const { commandPipeline } = services;
 
-  router.get("/spaces", zValidate("query", listSpacesQuerySchema), async (c) => {
-    const spaces = await services.space.listSpaces(c.get("principal"), {
-      includeArchived: c.req.valid("query").includeArchived,
-    });
-    return c.json({ spaces });
-  });
+  router.get(
+    v1Subpath(GET_SPACES_ENDPOINT),
+    validateContractQuery(listSpacesQuerySchema),
+    async (c) => {
+      const spaces = await services.space.listSpaces(c.get("principal"), {
+        includeArchived: c.req.valid("query").includeArchived,
+      });
+      return contractJson(c, GET_SPACES_ENDPOINT, { spaces });
+    },
+  );
 
-  router.post("/spaces", zValidate("json", createSpaceInputSchema), async (c) => {
-    const result = await commandPipeline.run(
-      commands.create,
-      c.get("principal"),
-      c.req.valid("json"),
-      c.get("execCtx"),
-    );
-    return c.json(result, 201);
-  });
+  router.post(
+    v1Subpath(POST_SPACES_ENDPOINT),
+    validateContractJson(createSpaceInputSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.create,
+        c.get("principal"),
+        c.req.valid("json"),
+        c.get("execCtx"),
+      );
+      return contractJson(c, POST_SPACES_ENDPOINT, result, 201);
+    },
+  );
 
-  router.get("/spaces/:id", zValidate("param", spaceIdParamSchema), async (c) => {
-    const spaceId = c.req.valid("param").id;
-    try {
-      const space = await services.space.getSpace(c.get("principal"), spaceId);
-      return c.json({ space });
-    } catch (err) {
-      rethrowAsResourceNotFound(err, `Space "${spaceId}" not found`);
-    }
-  });
+  router.get(
+    v1Subpath(GET_SPACE_ENDPOINT),
+    validateContractParam(spaceIdParamSchema),
+    async (c) => {
+      const spaceId = c.req.valid("param").id;
+      try {
+        const space = await services.space.getSpace(c.get("principal"), spaceId);
+        return contractJson(c, GET_SPACE_ENDPOINT, { space });
+      } catch (err) {
+        rethrowAsResourceNotFound(err, `Space "${spaceId}" not found`);
+      }
+    },
+  );
 
-  router.get("/spaces/:id/summary", zValidate("param", spaceIdParamSchema), async (c) => {
-    const spaceId = c.req.valid("param").id;
-    try {
-      const summary = await services.space.getSpaceSummary(c.get("principal"), spaceId);
-      return c.json(summary);
-    } catch (err) {
-      rethrowAsResourceNotFound(err, `Space "${spaceId}" not found`);
-    }
-  });
+  router.get(
+    v1Subpath(GET_SPACE_SUMMARY_ENDPOINT),
+    validateContractParam(spaceIdParamSchema),
+    async (c) => {
+      const spaceId = c.req.valid("param").id;
+      try {
+        const summary = await services.space.getSpaceSummary(c.get("principal"), spaceId);
+        return contractJson(c, GET_SPACE_SUMMARY_ENDPOINT, summary);
+      } catch (err) {
+        rethrowAsResourceNotFound(err, `Space "${spaceId}" not found`);
+      }
+    },
+  );
 
   router.patch(
-    "/spaces/:id",
-    zValidate("param", spaceIdParamSchema),
-    zValidate("json", updateSpaceInputSchema),
+    v1Subpath(PATCH_SPACE_ENDPOINT),
+    validateContractParam(spaceIdParamSchema),
+    validateContractJson(updateSpaceInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.update,
@@ -285,42 +330,54 @@ export function registerSpaceRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, PATCH_SPACE_ENDPOINT, result);
     },
   );
 
-  router.post("/spaces/:id/archive", zValidate("param", spaceIdParamSchema), async (c) => {
-    const result = await commandPipeline.run(
-      commands.archive,
-      c.get("principal"),
-      { spaceId: c.req.valid("param").id },
-      c.get("execCtx"),
-    );
-    return c.json(result);
-  });
+  router.post(
+    v1Subpath(POST_SPACE_ARCHIVE_ENDPOINT),
+    validateContractParam(spaceIdParamSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.archive,
+        c.get("principal"),
+        { spaceId: c.req.valid("param").id },
+        c.get("execCtx"),
+      );
+      return contractJson(c, POST_SPACE_ARCHIVE_ENDPOINT, result);
+    },
+  );
 
-  router.get("/templates", zValidate("query", listTemplatesQuerySchema), async (c) => {
-    const templates = await services.template.listTemplates(
-      c.get("principal"),
-      c.req.valid("query").kind,
-    );
-    return c.json({ templates });
-  });
+  router.get(
+    v1Subpath(GET_TEMPLATES_ENDPOINT),
+    validateContractQuery(listTemplatesQuerySchema),
+    async (c) => {
+      const templates = await services.template.listTemplates(
+        c.get("principal"),
+        c.req.valid("query").kind,
+      );
+      return contractJson(c, GET_TEMPLATES_ENDPOINT, { templates });
+    },
+  );
 
-  router.post("/templates", zValidate("json", createDocumentTemplateInputSchema), async (c) => {
-    const result = await commandPipeline.run(
-      commands.createTemplate,
-      c.get("principal"),
-      c.req.valid("json"),
-      c.get("execCtx"),
-    );
-    return c.json(result, 201);
-  });
+  router.post(
+    v1Subpath(POST_TEMPLATES_ENDPOINT),
+    validateContractJson(createDocumentTemplateInputSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.createTemplate,
+        c.get("principal"),
+        c.req.valid("json"),
+        c.get("execCtx"),
+      );
+      return contractJson(c, POST_TEMPLATES_ENDPOINT, result, 201);
+    },
+  );
 
   router.patch(
-    "/templates/:id",
-    zValidate("param", templateIdParamSchema),
-    zValidate("json", updateDocumentTemplateInputSchema),
+    v1Subpath(PATCH_TEMPLATE_ENDPOINT),
+    validateContractParam(templateIdParamSchema),
+    validateContractJson(updateDocumentTemplateInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.updateTemplate,
@@ -331,25 +388,29 @@ export function registerSpaceRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, PATCH_TEMPLATE_ENDPOINT, result);
     },
   );
 
-  router.delete("/templates/:id", zValidate("param", templateIdParamSchema), async (c) => {
-    const templateId = c.req.valid("param").id;
-    const result = await commandPipeline.run(
-      commands.deleteTemplate,
-      c.get("principal"),
-      { templateId },
-      c.get("execCtx"),
-    );
-    return c.json(result);
-  });
+  router.delete(
+    v1Subpath(DELETE_TEMPLATE_ENDPOINT),
+    validateContractParam(templateIdParamSchema),
+    async (c) => {
+      const templateId = c.req.valid("param").id;
+      const result = await commandPipeline.run(
+        commands.deleteTemplate,
+        c.get("principal"),
+        { templateId },
+        c.get("execCtx"),
+      );
+      return contractJson(c, DELETE_TEMPLATE_ENDPOINT, result);
+    },
+  );
 
   router.post(
-    "/templates/:id/apply",
-    zValidate("param", templateIdParamSchema),
-    zValidate("json", applyDocumentTemplateInputSchema),
+    v1Subpath(POST_TEMPLATE_APPLY_ENDPOINT),
+    validateContractParam(templateIdParamSchema),
+    validateContractJson(applyDocumentTemplateInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.applyTemplate,
@@ -360,29 +421,33 @@ export function registerSpaceRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result, 201);
+      return contractJson(c, POST_TEMPLATE_APPLY_ENDPOINT, result, 201);
     },
   );
 
-  router.get("/saved-views", async (c) => {
+  router.get(v1Subpath(GET_SAVED_VIEWS_ENDPOINT), async (c) => {
     const savedViews = await services.savedView.listViews(c.get("principal"));
-    return c.json({ savedViews });
+    return contractJson(c, GET_SAVED_VIEWS_ENDPOINT, { savedViews });
   });
 
-  router.post("/saved-views", zValidate("json", createSavedViewInputSchema), async (c) => {
-    const result = await commandPipeline.run(
-      commands.createSavedView,
-      c.get("principal"),
-      c.req.valid("json"),
-      c.get("execCtx"),
-    );
-    return c.json(result, 201);
-  });
+  router.post(
+    v1Subpath(POST_SAVED_VIEWS_ENDPOINT),
+    validateContractJson(createSavedViewInputSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.createSavedView,
+        c.get("principal"),
+        c.req.valid("json"),
+        c.get("execCtx"),
+      );
+      return contractJson(c, POST_SAVED_VIEWS_ENDPOINT, result, 201);
+    },
+  );
 
   router.patch(
-    "/saved-views/:id",
-    zValidate("param", savedViewIdParamSchema),
-    zValidate("json", updateSavedViewInputSchema),
+    v1Subpath(PATCH_SAVED_VIEW_ENDPOINT),
+    validateContractParam(savedViewIdParamSchema),
+    validateContractJson(updateSavedViewInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.updateSavedView,
@@ -393,45 +458,57 @@ export function registerSpaceRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, PATCH_SAVED_VIEW_ENDPOINT, result);
     },
   );
 
-  router.delete("/saved-views/:id", zValidate("param", savedViewIdParamSchema), async (c) => {
-    const savedViewId = c.req.valid("param").id;
-    const result = await commandPipeline.run(
-      commands.deleteSavedView,
-      c.get("principal"),
-      { savedViewId },
-      c.get("execCtx"),
-    );
-    return c.json(result);
-  });
+  router.delete(
+    v1Subpath(DELETE_SAVED_VIEW_ENDPOINT),
+    validateContractParam(savedViewIdParamSchema),
+    async (c) => {
+      const savedViewId = c.req.valid("param").id;
+      const result = await commandPipeline.run(
+        commands.deleteSavedView,
+        c.get("principal"),
+        { savedViewId },
+        c.get("execCtx"),
+      );
+      return contractJson(c, DELETE_SAVED_VIEW_ENDPOINT, result);
+    },
+  );
 
-  router.post("/views/query", zValidate("json", viewQueryRequestSchema), async (c) => {
-    const result = await services.viewQuery.queryView(c.get("principal"), c.req.valid("json"));
-    return c.json(result);
-  });
+  router.post(
+    v1Subpath(POST_VIEWS_QUERY_ENDPOINT),
+    validateContractJson(viewQueryRequestSchema),
+    async (c) => {
+      const result = await services.viewQuery.queryView(c.get("principal"), c.req.valid("json"));
+      return contractJson(c, POST_VIEWS_QUERY_ENDPOINT, result);
+    },
+  );
 
-  router.get("/public-sites", async (c) => {
+  router.get(v1Subpath(GET_PUBLIC_SITES_ENDPOINT), async (c) => {
     const sites = await services.publicSite.listPublicSites(c.get("principal"));
-    return c.json({ sites });
+    return contractJson(c, GET_PUBLIC_SITES_ENDPOINT, { sites });
   });
 
-  router.post("/public-sites", zValidate("json", createPublicSiteInputSchema), async (c) => {
-    const result = await commandPipeline.run(
-      commands.createPublicSite,
-      c.get("principal"),
-      c.req.valid("json"),
-      c.get("execCtx"),
-    );
-    return c.json(result, 201);
-  });
+  router.post(
+    v1Subpath(POST_PUBLIC_SITES_ENDPOINT),
+    validateContractJson(createPublicSiteInputSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.createPublicSite,
+        c.get("principal"),
+        c.req.valid("json"),
+        c.get("execCtx"),
+      );
+      return contractJson(c, POST_PUBLIC_SITES_ENDPOINT, result, 201);
+    },
+  );
 
   router.patch(
-    "/public-sites/:id",
-    zValidate("param", publicSiteIdParamSchema),
-    zValidate("json", updatePublicSiteInputSchema),
+    v1Subpath(PATCH_PUBLIC_SITE_ENDPOINT),
+    validateContractParam(publicSiteIdParamSchema),
+    validateContractJson(updatePublicSiteInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.updatePublicSite,
@@ -442,24 +519,28 @@ export function registerSpaceRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, PATCH_PUBLIC_SITE_ENDPOINT, result);
     },
   );
 
-  router.delete("/public-sites/:id", zValidate("param", publicSiteIdParamSchema), async (c) => {
-    const siteId = c.req.valid("param").id;
-    const result = await commandPipeline.run(
-      commands.deletePublicSite,
-      c.get("principal"),
-      { siteId },
-      c.get("execCtx"),
-    );
-    return c.json(result);
-  });
+  router.delete(
+    v1Subpath(DELETE_PUBLIC_SITE_ENDPOINT),
+    validateContractParam(publicSiteIdParamSchema),
+    async (c) => {
+      const siteId = c.req.valid("param").id;
+      const result = await commandPipeline.run(
+        commands.deletePublicSite,
+        c.get("principal"),
+        { siteId },
+        c.get("execCtx"),
+      );
+      return contractJson(c, DELETE_PUBLIC_SITE_ENDPOINT, result);
+    },
+  );
 
   router.get(
-    "/public-sites/:id/export.zip",
-    zValidate("param", publicSiteIdParamSchema),
+    v1Subpath(GET_PUBLIC_SITE_EXPORT_ZIP_ENDPOINT),
+    validateContractParam(publicSiteIdParamSchema),
     async (c) => {
       const { origin, prefix } = resolveForwardedBaseUrl(
         c.req.raw,

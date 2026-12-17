@@ -8,40 +8,64 @@ import {
   syncPullRequestSchema,
   syncPushRequestSchema,
 } from "@inkade/core";
+import {
+  GET_SYNC_OVERSIZE_ENTITY_ENDPOINT,
+  POST_SYNC_BLOB_CHUNK_ENDPOINT,
+  POST_SYNC_CHECKSUMS_ENDPOINT,
+  POST_SYNC_PULL_ENDPOINT,
+  POST_SYNC_PUSH_ENDPOINT,
+} from "@inkade/core/contracts";
 import type { InkadeServices } from "../../services/index.ts";
 import {
   assertNonEmptyWritePrincipal,
   resolvePrincipalActorKey,
 } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
+import {
+  contractJson,
+  v1Subpath,
+  validateContractJson,
+  validateContractParam,
+} from "../contract-route.ts";
 import { readRequestBytesWithLimit } from "../http-body-limit.ts";
-import { zValidate } from "../validation.ts";
 
 export function registerSyncRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
 ): void {
-  router.post("/sync/push", zValidate("json", syncPushRequestSchema), async (c) => {
-    const result = await services.syncPush.push(c.get("principal"), c.req.valid("json"));
-    return c.json(result);
-  });
-
-  router.post("/sync/pull", zValidate("json", syncPullRequestSchema), async (c) => {
-    const result = await services.syncPull.pull(c.get("principal"), c.req.valid("json"));
-    return c.json(result);
-  });
-
-  router.post("/sync/checksums", zValidate("json", syncChecksumsRequestSchema), async (c) => {
-    const result = await services.syncChecksums.computeChecksums(
-      c.get("principal"),
-      c.req.valid("json"),
-    );
-    return c.json(result);
-  });
+  router.post(
+    v1Subpath(POST_SYNC_PUSH_ENDPOINT),
+    validateContractJson(syncPushRequestSchema),
+    async (c) => {
+      const result = await services.syncPush.push(c.get("principal"), c.req.valid("json"));
+      return contractJson(c, POST_SYNC_PUSH_ENDPOINT, result);
+    },
+  );
 
   router.post(
-    "/sync/blobs/:sha256/chunks/:index",
-    zValidate("param", syncBlobChunkParamsSchema),
+    v1Subpath(POST_SYNC_PULL_ENDPOINT),
+    validateContractJson(syncPullRequestSchema),
+    async (c) => {
+      const result = await services.syncPull.pull(c.get("principal"), c.req.valid("json"));
+      return contractJson(c, POST_SYNC_PULL_ENDPOINT, result);
+    },
+  );
+
+  router.post(
+    v1Subpath(POST_SYNC_CHECKSUMS_ENDPOINT),
+    validateContractJson(syncChecksumsRequestSchema),
+    async (c) => {
+      const result = await services.syncChecksums.computeChecksums(
+        c.get("principal"),
+        c.req.valid("json"),
+      );
+      return contractJson(c, POST_SYNC_CHECKSUMS_ENDPOINT, result);
+    },
+  );
+
+  router.post(
+    v1Subpath(POST_SYNC_BLOB_CHUNK_ENDPOINT),
+    validateContractParam(syncBlobChunkParamsSchema),
     async (c) => {
       const principal = c.get("principal");
       assertNonEmptyWritePrincipal(principal, "upload sync blob chunks");
@@ -66,13 +90,18 @@ export function registerSyncRoutes(
         bytes,
         { principalKey: resolvePrincipalActorKey(principal) },
       );
-      return c.json(result, result.complete ? 201 : 200);
+      return contractJson(
+        c,
+        POST_SYNC_BLOB_CHUNK_ENDPOINT,
+        result,
+        result.complete ? 201 : 200,
+      );
     },
   );
 
   router.get(
-    "/sync/entities/:entityType/:entityId",
-    zValidate("param", syncOversizeEntityParamsSchema),
+    v1Subpath(GET_SYNC_OVERSIZE_ENTITY_ENDPOINT),
+    validateContractParam(syncOversizeEntityParamsSchema),
     async (c) => {
       const { entityType, entityId } = c.req.valid("param");
       const result = await services.syncPull.getOversizeEntity(
@@ -82,7 +111,7 @@ export function registerSyncRoutes(
       );
       c.header("X-Inkade-Content-Sha256", result.contentSha256);
       c.header("Cache-Control", "no-store");
-      return c.json(result);
+      return contractJson(c, GET_SYNC_OVERSIZE_ENTITY_ENDPOINT, result);
     },
   );
 }

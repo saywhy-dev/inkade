@@ -25,7 +25,7 @@ export type DocumentSummaryRow = Omit<
 export function mapDocumentSummaryRow(
   row: DocumentSummaryRow,
   tags: readonly string[],
-  triage?: DocumentTriageState,
+  triage: DocumentTriageState | null,
 ): DocumentSummary {
   return {
     id: asDocumentId(row.id),
@@ -61,12 +61,30 @@ export function mapDocumentSummaryRow(
 export function mapDocumentRow(
   row: typeof documents.$inferSelect,
   tags: readonly string[],
-  triage?: DocumentTriageState,
+  triage: DocumentTriageState | null,
 ): DocumentRecord {
   return {
     ...mapDocumentSummaryRow(row, tags, triage),
     contentMarkdown: row.contentMarkdown,
     contentText: row.contentText,
+  };
+}
+
+/**
+ * Sync V3 down-wire projection: canonical document mapping with attestation fields
+ * normalized to explicit `null` so the down-wire payload shape stays stable.
+ */
+export function mapDocumentSyncRow(
+  row: typeof documents.$inferSelect,
+  tags: readonly string[],
+  triage: DocumentTriageState | null,
+): DocumentRecord {
+  const mapped = mapDocumentRow(row, tags, triage);
+  return {
+    ...mapped,
+    ownerAttestedAt: mapped.ownerAttestedAt ?? null,
+    ownerAttestedBy: mapped.ownerAttestedBy ?? null,
+    ownerAttestedHash: mapped.ownerAttestedHash ?? null,
   };
 }
 
@@ -81,8 +99,8 @@ export function mapOutlineNodeRow(row: typeof outlineNodes.$inferSelect): Outlin
     noteMarkdown: row.noteMarkdown,
     noteText: row.noteText,
     checked: row.checked,
-    collapsed: row.collapsed,
-    authorType: row.authorType,
+    collapsed: Boolean(row.collapsed),
+    authorType: row.authorType === "agent" ? "agent" : "human",
     authorId: row.authorId ? asActorId(row.authorId) : null,
     sourceBindingId: row.sourceBindingId ? asThreadBindingId(row.sourceBindingId) : null,
     mirrorOfNodeId: row.mirrorOfNodeId ? asOutlineNodeId(row.mirrorOfNodeId) : null,

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { OpenEntityType } from "../open-objects/types.ts";
+import { openEntityTypeSchema, type OpenEntityType } from "../open-objects/types.ts";
 import {
   apiTokenIdSchema,
   auditBatchIdSchema,
@@ -246,7 +246,7 @@ export type AuditLogEntry = AuditLogRecord;
 export const listAuditLogsQuerySchema = z.object({
   tokenId: apiTokenIdSchema.optional(),
   documentId: documentIdSchema.optional(),
-  entityType: entityTypeSchema.optional(),
+  entityType: openEntityTypeSchema.optional(),
   entityId: boundedEntityIdSchema.optional(),
   batchId: auditBatchIdSchema.optional(),
   decision: auditDecisionSchema.optional(),

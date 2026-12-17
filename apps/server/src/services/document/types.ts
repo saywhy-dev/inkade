@@ -37,6 +37,7 @@ export type DocumentServiceKernel = Pick<
 >;
 
 export interface AttestOwnerDocumentInput {
+  readonly expectedVersion?: number | undefined;
   readonly expectedContentHash?: string | undefined;
 }
 

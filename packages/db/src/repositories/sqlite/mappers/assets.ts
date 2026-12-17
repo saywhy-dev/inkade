@@ -23,10 +23,11 @@ export type DocumentArtifactSummaryRow = Omit<
 >;
 
 type BlobDerivativeRow = typeof blobDerivatives.$inferSelect;
+type BlobRow = typeof blobs.$inferSelect;
 
 /** Extracted text is a recomputable derivative, never a column on `blobs`. */
 function extractedProjection(
-  derivative: BlobDerivativeRow | undefined,
+  derivative: BlobDerivativeRow | null,
 ): Pick<AttachmentRecord, "extractedText" | "extractionStatus"> & { extractionError: string | null } {
   if (!derivative) {
     return { extractedText: null, extractionStatus: "none", extractionError: null };
@@ -41,8 +42,8 @@ function extractedProjection(
 }
 
 export function mapAttachmentRow(
-  row: typeof blobs.$inferSelect,
-  derivative?: BlobDerivativeRow | null,
+  row: BlobRow,
+  derivative: BlobDerivativeRow | null,
 ): AttachmentRecord {
   return {
     id: asAttachmentId(row.id),
@@ -52,7 +53,7 @@ export function mapAttachmentRow(
     sha256: row.sha256,
     storageKey: row.storageKey,
     filename: row.filename,
-    ...extractedProjection(derivative ?? undefined),
+    ...extractedProjection(derivative),
     uploadedByActorKey: row.uploadedByActorKey ?? null,
     createdAt: row.createdAt,
     draftLeaseExpiresAt: row.draftLeaseExpiresAt ?? null,
@@ -60,14 +61,10 @@ export function mapAttachmentRow(
   };
 }
 
-/**
- * Maps a persisted `document_assets` row to `DocumentAsset`.
- * Transport URLs (e.g. download endpoints) belong to the HTTP layer, never SQLite mappers.
- */
-export function mapDocumentAssetRow(
+function projectDocumentAssetRow(
   row: typeof documentAssets.$inferSelect,
-  att?: typeof blobs.$inferSelect | null,
-): DocumentAsset {
+  att: BlobRow | null,
+): Omit<DocumentAsset, "extractedPages"> {
   return {
     id: asDocumentAssetId(row.id),
     workspaceId: asWorkspaceId(row.workspaceId),
@@ -76,11 +73,6 @@ export function mapDocumentAssetRow(
     assetKind: row.assetKind,
     pageCount: row.pageCount,
     annotations: parseJsonWithSchema(row.annotationsJson, pdfAnnotationArraySchema, []),
-    extractedPages: parseJsonWithSchema(
-      row.extractedPagesJson,
-      pdfExtractedPageArraySchema,
-      [],
-    ),
     ...(att
       ? {
           filename: att.filename,
@@ -91,6 +83,35 @@ export function mapDocumentAssetRow(
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
+}
+
+/**
+ * Maps a persisted `document_assets` row to `DocumentAsset`.
+ * Transport URLs (e.g. download endpoints) belong to the HTTP layer, never SQLite mappers.
+ */
+export function mapDocumentAssetRow(
+  row: typeof documentAssets.$inferSelect,
+  att: BlobRow | null,
+): DocumentAsset {
+  return {
+    ...projectDocumentAssetRow(row, att),
+    extractedPages: parseJsonWithSchema(
+      row.extractedPagesJson,
+      pdfExtractedPageArraySchema,
+      [],
+    ),
+  };
+}
+
+/**
+ * Sync V3 down-wire projection: matches `mapDocumentAssetRow` minus the large
+ * `extractedPages` payload that the sync protocol explicitly strips.
+ */
+export function mapDocumentAssetSyncRow(
+  row: typeof documentAssets.$inferSelect,
+  att: BlobRow | null,
+): Omit<DocumentAsset, "extractedPages"> {
+  return projectDocumentAssetRow(row, att);
 }
 
 export function mapDocumentArtifactSummaryRow(

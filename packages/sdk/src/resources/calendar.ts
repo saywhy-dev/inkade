@@ -1,59 +1,55 @@
 import type {
-  ApiTokenId,
   CalendarEventInstance,
   CalendarScheduleOverview,
   CalendarScheduledTaskItem,
   CalendarSubId,
   CalendarSubscription,
-  CreateCalendarSubscriptionInput,
-  ListCalendarEventsQuery,
   ListScheduledTasksQuery,
-  ProjectId,
-  SpaceId,
-  UpdateCalendarSubscriptionInput,
 } from "@inkade/core";
+import {
+  CALENDAR_EVENTS_LIST_ENDPOINT,
+  CALENDAR_FEED_ICS_ENDPOINT,
+  CALENDAR_FEED_TOKEN_CREATE_ENDPOINT,
+  CALENDAR_SCHEDULE_OVERVIEW_ENDPOINT,
+  CALENDAR_SUBSCRIPTIONS_CREATE_ENDPOINT,
+  CALENDAR_SUBSCRIPTIONS_DELETE_ENDPOINT,
+  CALENDAR_SUBSCRIPTIONS_LIST_ENDPOINT,
+  CALENDAR_SUBSCRIPTIONS_REFRESH_ENDPOINT,
+  CALENDAR_SUBSCRIPTIONS_UPDATE_ENDPOINT,
+  type CalendarEventsListQuery,
+  type CalendarFeedIcsUrlOptions as CoreCalendarFeedIcsUrlOptions,
+  type CalendarScheduleOverviewClientQuery,
+  type CreateCalendarFeedTokenWireResponse,
+  type CreateCalendarSubscriptionBodyInput,
+  type SyncCalendarSubscriptionResponse as CoreSyncCalendarSubscriptionResponse,
+  type UpdateCalendarSubscriptionBodyInput,
+} from "@inkade/core/contracts";
 import { buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
 
-export interface SyncCalendarSubscriptionResponse {
-  readonly subscription: CalendarSubscription;
-  readonly syncedCount: number;
-}
+export type SyncCalendarSubscriptionResponse = CoreSyncCalendarSubscriptionResponse;
 
 /** Query for `GET /api/v1/calendar/schedule-overview` (tasks + external events). */
-export interface CalendarScheduleOverviewQuery extends ListScheduledTasksQuery {
-  readonly subscriptionId?: CalendarSubId | undefined;
-}
+export type CalendarScheduleOverviewQuery = CalendarScheduleOverviewClientQuery;
 
 /** Optional bounds/scope for the outbound ICS subscription URL. */
-export interface CalendarFeedIcsUrlOptions {
-  readonly start?: string | undefined;
-  readonly end?: string | undefined;
-  readonly spaceId?: SpaceId | undefined;
-  readonly projectId?: ProjectId | undefined;
-  readonly includeCompleted?: boolean | undefined;
-  readonly timezone?: string | undefined;
-  readonly token?: string | undefined;
-}
+export type CalendarFeedIcsUrlOptions = CoreCalendarFeedIcsUrlOptions;
 
-export interface CreateCalendarFeedTokenResponse {
-  readonly tokenId: ApiTokenId;
-  readonly rawToken: string;
-  readonly expiresAt: string;
+export type CreateCalendarFeedTokenResponse = CreateCalendarFeedTokenWireResponse & {
   readonly feedUrl: string;
-}
+};
 
 export interface CalendarResource {
   listSubscriptions(): Promise<readonly CalendarSubscription[]>;
   createSubscription(
-    input: CreateCalendarSubscriptionInput,
+    input: CreateCalendarSubscriptionBodyInput,
   ): Promise<SyncCalendarSubscriptionResponse>;
   updateSubscription(
     subscriptionId: CalendarSubId,
-    input: UpdateCalendarSubscriptionInput,
+    input: UpdateCalendarSubscriptionBodyInput,
   ): Promise<CalendarSubscription>;
   deleteSubscription(subscriptionId: CalendarSubId): Promise<void>;
   refreshSubscription(subscriptionId: CalendarSubId): Promise<SyncCalendarSubscriptionResponse>;
-  listEvents(query: ListCalendarEventsQuery): Promise<readonly CalendarEventInstance[]>;
+  listEvents(query: CalendarEventsListQuery): Promise<readonly CalendarEventInstance[]>;
   /** Scoped tasks scheduled/due inside the inclusive `YYYY-MM-DD` window. */
   listScheduledTasks(
     query: ListScheduledTasksQuery,
@@ -72,20 +68,8 @@ export interface CalendarResource {
 export function createCalendarResource(transport: InkadeHttpTransport): CalendarResource {
   const getScheduleOverview = (
     queryParams: CalendarScheduleOverviewQuery,
-  ): Promise<CalendarScheduleOverview> => {
-    const query = buildQuery({
-      start: queryParams.start,
-      end: queryParams.end,
-      spaceId: queryParams.spaceId,
-      projectId: queryParams.projectId,
-      includeCompleted: queryParams.includeCompleted,
-      subscriptionId: queryParams.subscriptionId,
-      timezone: queryParams.timezone,
-    });
-    return transport.requestJson<CalendarScheduleOverview>(
-      `/api/v1/calendar/schedule-overview${query}`,
-    );
-  };
+  ): Promise<CalendarScheduleOverview> =>
+    transport.requestContract(CALENDAR_SCHEDULE_OVERVIEW_ENDPOINT, { query: queryParams });
 
   const getFeedIcsUrl = (options: CalendarFeedIcsUrlOptions = {}): string => {
     const config = transport.getConnectionConfig();
@@ -99,62 +83,45 @@ export function createCalendarResource(transport: InkadeHttpTransport): Calendar
       timezone: options.timezone,
       token: authToken,
     });
-    return `${config.baseUrl}/api/v1/calendar/feed.ics${query}`;
+    return `${config.baseUrl}${CALENDAR_FEED_ICS_ENDPOINT.path}${query}`;
   };
 
   return {
     async listSubscriptions() {
-      const res = await transport.requestJson<{
-        readonly subscriptions: readonly CalendarSubscription[];
-      }>("/api/v1/calendar-subscriptions");
+      const res = await transport.requestContract(CALENDAR_SUBSCRIPTIONS_LIST_ENDPOINT, {});
       return res.subscriptions;
     },
 
     createSubscription(input) {
-      return transport.requestJson<SyncCalendarSubscriptionResponse>(
-        "/api/v1/calendar-subscriptions",
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-        },
-      );
+      return transport.requestContract(CALENDAR_SUBSCRIPTIONS_CREATE_ENDPOINT, {
+        body: input,
+      });
     },
 
     async updateSubscription(subscriptionId, input) {
-      const res = await transport.requestJson<{ readonly subscription: CalendarSubscription }>(
-        `/api/v1/calendar-subscriptions/${encodeURIComponent(subscriptionId)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify(input),
-        },
-      );
+      const res = await transport.requestContract(CALENDAR_SUBSCRIPTIONS_UPDATE_ENDPOINT, {
+        params: { subscriptionId },
+        body: input,
+      });
       return res.subscription;
     },
 
     async deleteSubscription(subscriptionId) {
-      await transport.requestJson<{ readonly deleted: boolean }>(
-        `/api/v1/calendar-subscriptions/${encodeURIComponent(subscriptionId)}`,
-        { method: "DELETE" },
-      );
+      await transport.requestContract(CALENDAR_SUBSCRIPTIONS_DELETE_ENDPOINT, {
+        params: { subscriptionId },
+      });
     },
 
     refreshSubscription(subscriptionId) {
-      return transport.requestJson<SyncCalendarSubscriptionResponse>(
-        `/api/v1/calendar-subscriptions/${encodeURIComponent(subscriptionId)}/refresh`,
-        { method: "POST" },
-      );
+      return transport.requestContract(CALENDAR_SUBSCRIPTIONS_REFRESH_ENDPOINT, {
+        params: { subscriptionId },
+      });
     },
 
     async listEvents(queryParams) {
-      const query = buildQuery({
-        start: queryParams.start,
-        end: queryParams.end,
-        subscriptionId: queryParams.subscriptionId,
-        timezone: queryParams.timezone,
+      const res = await transport.requestContract(CALENDAR_EVENTS_LIST_ENDPOINT, {
+        query: queryParams,
       });
-      const res = await transport.requestJson<{
-        readonly events: readonly CalendarEventInstance[];
-      }>(`/api/v1/calendar-events${query}`);
       return res.events;
     },
 
@@ -168,14 +135,7 @@ export function createCalendarResource(transport: InkadeHttpTransport): Calendar
     getFeedIcsUrl,
 
     async createFeedToken(options = {}) {
-      const issued = await transport.requestJson<{
-        readonly tokenId: ApiTokenId;
-        readonly rawToken: string;
-        readonly expiresAt: string;
-      }>("/api/v1/calendar/feed-token", {
-        method: "POST",
-        body: JSON.stringify({}),
-      });
+      const issued = await transport.requestContract(CALENDAR_FEED_TOKEN_CREATE_ENDPOINT, {});
       const authToken = issued.rawToken.trim();
       if (!authToken) {
         throw new Error("Calendar feed token response did not include rawToken");

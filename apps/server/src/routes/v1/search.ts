@@ -4,13 +4,25 @@ import {
   searchRouteQuerySchema,
   semanticSearchInputSchema,
 } from "@inkade/core";
+import {
+  GET_SEARCH_ENDPOINT,
+  GET_SEARCH_INDEX_STATUS_ENDPOINT,
+  POST_SEARCH_CONTEXTUAL_RELATED_ENDPOINT,
+  POST_SEARCH_REINDEX_ENDPOINT,
+  POST_SEARCH_SEMANTIC_ENDPOINT,
+} from "@inkade/core/contracts";
 import type { InkadeDbKernel } from "@inkade/db";
 import { defineCommand } from "../../application/command-contract.ts";
 import { annotateHitsWithTrust } from "../../lib/trust.ts";
 import type { ServerLogger } from "../../logger.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { zValidate } from "../validation.ts";
+import {
+  contractJson,
+  v1Subpath,
+  validateContractJson,
+  validateContractQuery,
+} from "../contract-route.ts";
 
 /**
  * Search is a read surface: every handler queries typed services directly. Only the admin
@@ -38,74 +50,88 @@ export function registerSearchRoutes(
     commit: ({ principal }) => services.semanticSearch.reindexWorkspace(principal),
   });
 
-  router.get("/search", zValidate("query", searchRouteQuerySchema), async (c) => {
-    const query = c.req.valid("query");
-    const hits = await services.search.search(c.get("principal"), {
-      q: query.q,
-      spaceId: query.spaceId,
-      projectId: query.projectId,
-      entityType: query.entityType,
-      kind: query.kind,
-      tag: query.tag,
-      limit: query.limit ?? 25,
-    });
-    return c.json({ ...(await annotateHitsWithTrust(kernel.proseTree, c.get("principal"), hits, logger)) });
-  });
-
-  router.post("/search/semantic", zValidate("json", semanticSearchInputSchema), async (c) => {
-    const input = c.req.valid("json");
-    const result = await services.semanticSearch.hybridSearch(
-      c.get("principal"),
-      {
-        q: input.q,
-        spaceId: input.spaceId,
-        projectId: input.projectId,
-        entityType: input.entityType,
-        kind: input.kind,
-        tag: input.tag,
-        allowedTrustTiers: input.allowedTrustTiers,
-        limit: input.limit ?? 20,
-        mode: input.mode ?? "hybrid",
-      },
-      c.get("execCtx"),
-    );
-    const hits = result.hits.map((hit) => ({
-      ...hit,
-      documentId: hit.documentId ?? null,
-    }));
-    const annotated = await annotateHitsWithTrust(
-      kernel.proseTree,
-      c.get("principal"),
-      hits,
-      logger,
-    );
-    return c.json({ ...result, ...annotated });
-  });
+  router.get(
+    v1Subpath(GET_SEARCH_ENDPOINT),
+    validateContractQuery(searchRouteQuerySchema),
+    async (c) => {
+      const query = c.req.valid("query");
+      const hits = await services.search.search(c.get("principal"), {
+        q: query.q,
+        spaceId: query.spaceId,
+        projectId: query.projectId,
+        entityType: query.entityType,
+        kind: query.kind,
+        tag: query.tag,
+        limit: query.limit ?? 25,
+      });
+      const annotated = await annotateHitsWithTrust(
+        kernel.proseTree,
+        c.get("principal"),
+        hits,
+        logger,
+      );
+      return contractJson(c, GET_SEARCH_ENDPOINT, { ...annotated });
+    },
+  );
 
   router.post(
-    "/search/contextual-related",
-    zValidate("json", contextualRelatedInputSchema),
+    v1Subpath(POST_SEARCH_SEMANTIC_ENDPOINT),
+    validateContractJson(semanticSearchInputSchema),
+    async (c) => {
+      const input = c.req.valid("json");
+      const result = await services.semanticSearch.hybridSearch(
+        c.get("principal"),
+        {
+          q: input.q,
+          spaceId: input.spaceId,
+          projectId: input.projectId,
+          entityType: input.entityType,
+          kind: input.kind,
+          tag: input.tag,
+          allowedTrustTiers: input.allowedTrustTiers,
+          limit: input.limit ?? 20,
+          mode: input.mode ?? "hybrid",
+        },
+        c.get("execCtx"),
+      );
+      const hits = result.hits.map((hit) => ({
+        ...hit,
+        documentId: hit.documentId ?? null,
+      }));
+      const annotated = await annotateHitsWithTrust(
+        kernel.proseTree,
+        c.get("principal"),
+        hits,
+        logger,
+      );
+      return contractJson(c, POST_SEARCH_SEMANTIC_ENDPOINT, { ...result, ...annotated });
+    },
+  );
+
+  router.post(
+    v1Subpath(POST_SEARCH_CONTEXTUAL_RELATED_ENDPOINT),
+    validateContractJson(contextualRelatedInputSchema),
     async (c) => {
       const result = await services.semanticSearch.findContextualRelated(
         c.get("principal"),
         c.req.valid("json"),
       );
-      return c.json(result);
+      return contractJson(c, POST_SEARCH_CONTEXTUAL_RELATED_ENDPOINT, result);
     },
   );
 
-  router.get("/search/index-status", async (c) => {
+  router.get(v1Subpath(GET_SEARCH_INDEX_STATUS_ENDPOINT), async (c) => {
     const status = await services.semanticSearch.getIndexStatus(c.get("principal"));
-    return c.json({ status });
+    return contractJson(c, GET_SEARCH_INDEX_STATUS_ENDPOINT, { status });
   });
 
-  router.post("/search/reindex", async (c) => {
+  router.post(v1Subpath(POST_SEARCH_REINDEX_ENDPOINT), async (c) => {
     const result = await services.commandPipeline.run(
       reindexCommand,
       c.get("principal"),
       {},
       c.get("execCtx"),
     );
-    return c.json(result);
+    return contractJson(c, POST_SEARCH_REINDEX_ENDPOINT, result);
   });
 }

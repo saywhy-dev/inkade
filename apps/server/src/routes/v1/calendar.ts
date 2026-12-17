@@ -1,25 +1,39 @@
 import type { Hono } from "hono";
-import { z } from "zod";
 import { Temporal } from "temporal-polyfill";
 import {
-  calendarSubIdSchema,
-  calendarIcsFeedQuerySchema,
-  calendarScheduleOverviewQuerySchema,
   createCalendarSubscriptionInputSchema,
   listCalendarEventsQuerySchema,
   updateCalendarSubscriptionInputSchema,
 } from "@inkade/core";
+import {
+  CALENDAR_EVENTS_LIST_ENDPOINT,
+  CALENDAR_FEED_ICS_ENDPOINT,
+  CALENDAR_FEED_TOKEN_CREATE_ENDPOINT,
+  CALENDAR_SCHEDULE_OVERVIEW_ENDPOINT,
+  CALENDAR_SUBSCRIPTIONS_CREATE_ENDPOINT,
+  CALENDAR_SUBSCRIPTIONS_DELETE_ENDPOINT,
+  CALENDAR_SUBSCRIPTIONS_LIST_ENDPOINT,
+  CALENDAR_SUBSCRIPTIONS_REFRESH_ENDPOINT,
+  CALENDAR_SUBSCRIPTIONS_UPDATE_ENDPOINT,
+} from "@inkade/core/contracts";
+import {
+  calendarIcsFeedRouteQuerySchema,
+  calendarScheduleOverviewRouteQuerySchema,
+  calendarSubParamSchema,
+} from "@inkade/core/validators";
 import type { InkadeServices } from "../../services/index.ts";
 import { sanitizeTimeZone } from "../../services/calendar-timezone.ts";
 import { serializeTasksToIcsFeed } from "../../services/calendar-ics-export.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { defineCommand } from "../../application/command-contract.ts";
-import { zValidate } from "../validation.ts";
+import {
+  contractJson,
+  validateContractJson,
+  validateContractParam,
+  validateContractQuery,
+  v1Subpath,
+} from "../contract-route.ts";
 import { restWriteCommand } from "./write-command.ts";
-
-const calendarSubParamSchema = z.object({
-  subscriptionId: calendarSubIdSchema,
-});
 
 /** Outbound feed window when the client does not pin explicit bounds. */
 const FEED_WINDOW_PAST_DAYS = 30;
@@ -119,14 +133,14 @@ export function registerCalendarRoutes(
     write: (principal) => services.calendar.createFeedToken(principal),
   });
 
-  router.get("/calendar-subscriptions", async (c) => {
+  router.get(v1Subpath(CALENDAR_SUBSCRIPTIONS_LIST_ENDPOINT), async (c) => {
     const subscriptions = await services.calendar.listSubscriptions(c.get("principal"));
-    return c.json({ subscriptions });
+    return contractJson(c, CALENDAR_SUBSCRIPTIONS_LIST_ENDPOINT, { subscriptions });
   });
 
   router.post(
-    "/calendar-subscriptions",
-    zValidate("json", createCalendarSubscriptionInputSchema),
+    v1Subpath(CALENDAR_SUBSCRIPTIONS_CREATE_ENDPOINT),
+    validateContractJson(createCalendarSubscriptionInputSchema),
     async (c) => {
       const principal = c.get("principal");
       const created = await commandPipeline.run(
@@ -139,7 +153,9 @@ export function registerCalendarRoutes(
         principal,
         created.subscription.id,
       );
-      return c.json(
+      return contractJson(
+        c,
+        CALENDAR_SUBSCRIPTIONS_CREATE_ENDPOINT,
         { subscription: refreshed.subscription, syncedCount: refreshed.syncedCount },
         201,
       );
@@ -147,9 +163,9 @@ export function registerCalendarRoutes(
   );
 
   router.patch(
-    "/calendar-subscriptions/:subscriptionId",
-    zValidate("param", calendarSubParamSchema),
-    zValidate("json", updateCalendarSubscriptionInputSchema),
+    v1Subpath(CALENDAR_SUBSCRIPTIONS_UPDATE_ENDPOINT),
+    validateContractParam(calendarSubParamSchema),
+    validateContractJson(updateCalendarSubscriptionInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         updateSubscriptionCommand,
@@ -160,13 +176,13 @@ export function registerCalendarRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, CALENDAR_SUBSCRIPTIONS_UPDATE_ENDPOINT, result);
     },
   );
 
   router.delete(
-    "/calendar-subscriptions/:subscriptionId",
-    zValidate("param", calendarSubParamSchema),
+    v1Subpath(CALENDAR_SUBSCRIPTIONS_DELETE_ENDPOINT),
+    validateContractParam(calendarSubParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         deleteSubscriptionCommand,
@@ -174,30 +190,30 @@ export function registerCalendarRoutes(
         { subscriptionId: c.req.valid("param").subscriptionId },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, CALENDAR_SUBSCRIPTIONS_DELETE_ENDPOINT, result);
     },
   );
 
   // Already a lock-free `DomainCommand` internally: never wrap it in an outer `openTx: true`.
   router.post(
-    "/calendar-subscriptions/:subscriptionId/refresh",
-    zValidate("param", calendarSubParamSchema),
+    v1Subpath(CALENDAR_SUBSCRIPTIONS_REFRESH_ENDPOINT),
+    validateContractParam(calendarSubParamSchema),
     async (c) => {
       const { subscriptionId } = c.req.valid("param");
       const result = await services.calendar.refreshSubscription(
         c.get("principal"),
         subscriptionId,
       );
-      return c.json(result);
+      return contractJson(c, CALENDAR_SUBSCRIPTIONS_REFRESH_ENDPOINT, result);
     },
   );
 
   router.get(
-    "/calendar-events",
-    zValidate("query", listCalendarEventsQuerySchema),
+    v1Subpath(CALENDAR_EVENTS_LIST_ENDPOINT),
+    validateContractQuery(listCalendarEventsQuerySchema),
     async (c) => {
       const events = await services.calendar.listEvents(c.get("principal"), c.req.valid("query"));
-      return c.json({ events });
+      return contractJson(c, CALENDAR_EVENTS_LIST_ENDPOINT, { events });
     },
   );
 
@@ -206,8 +222,8 @@ export function registerCalendarRoutes(
    * events. Scope enforcement lives entirely inside `CalendarService`.
    */
   router.get(
-    "/calendar/schedule-overview",
-    zValidate("query", calendarScheduleOverviewQuerySchema),
+    v1Subpath(CALENDAR_SCHEDULE_OVERVIEW_ENDPOINT),
+    validateContractQuery(calendarScheduleOverviewRouteQuerySchema),
     async (c) => {
       const query = c.req.valid("query");
       const overview = await services.calendar.getScheduleOverview(c.get("principal"), {
@@ -215,11 +231,11 @@ export function registerCalendarRoutes(
         end: query.end,
         spaceId: query.spaceId,
         projectId: query.projectId,
-        includeCompleted: query.includeCompleted !== "false",
+        includeCompleted: query.includeCompleted !== false,
         subscriptionId: query.subscriptionId,
         timezone: query.timezone,
       });
-      return c.json(overview);
+      return contractJson(c, CALENDAR_SCHEDULE_OVERVIEW_ENDPOINT, overview);
     },
   );
 
@@ -228,8 +244,8 @@ export function registerCalendarRoutes(
    * 6-mouth fail-closed SQL scope pushdown, so an out-of-scope space/tag/trust tier can never leak.
    */
   router.get(
-    "/calendar/feed.ics",
-    zValidate("query", calendarIcsFeedQuerySchema),
+    v1Subpath(CALENDAR_FEED_ICS_ENDPOINT),
+    validateContractQuery(calendarIcsFeedRouteQuerySchema),
     async (c) => {
       const query = c.req.valid("query");
       const window = resolveFeedWindow(query);
@@ -238,7 +254,7 @@ export function registerCalendarRoutes(
         end: window.end,
         spaceId: query.spaceId,
         projectId: query.projectId,
-        includeCompleted: query.includeCompleted !== "false",
+        includeCompleted: query.includeCompleted !== false,
         timezone: query.timezone,
       });
       const ics = serializeTasksToIcsFeed(tasks, {
@@ -253,13 +269,13 @@ export function registerCalendarRoutes(
     },
   );
 
-  router.post("/calendar/feed-token", async (c) => {
+  router.post(v1Subpath(CALENDAR_FEED_TOKEN_CREATE_ENDPOINT), async (c) => {
     const issued = await commandPipeline.run(
       createFeedTokenCommand,
       c.get("principal"),
       {},
       c.get("execCtx"),
     );
-    return c.json(issued, 201);
+    return contractJson(c, CALENDAR_FEED_TOKEN_CREATE_ENDPOINT, issued, 201);
   });
 }

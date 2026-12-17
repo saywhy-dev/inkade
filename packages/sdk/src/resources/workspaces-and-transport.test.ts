@@ -11,10 +11,11 @@ import {
   type WorkspaceMembershipSummary,
   type UserSessionSummary,
 } from "@inkade/core";
+import { GET_SESSION_BOOT_ENDPOINT, defineEndpointDescriptor } from "@inkade/core/contracts";
 import { createInkadeClient, type FetchLike, type SessionBootResponse } from "../client.ts";
 import { inkadeQueryKeys } from "../query-keys.ts";
-import { isInkadeApiError } from "../errors.ts";
-import { InkadeHttpTransport } from "../http-transport.ts";
+import { InkadeApiError, isInkadeApiError } from "../errors.ts";
+import { buildQuery, InkadeHttpTransport } from "../http-transport.ts";
 import { subscribeInkadeEvents } from "../sse.ts";
 import { apiErrorResponse, FIXED_TEST_ISO, jsonResponse, waitForCondition } from "../test-helpers.ts";
 
@@ -58,7 +59,84 @@ function createRecordingFetch(
   return { fetch: fetchFn, requests };
 }
 
+const taskContractDescriptor = defineEndpointDescriptor<
+  "PATCH",
+  "/api/v1/tasks/:taskId",
+  { readonly taskId: string },
+  { readonly tags?: readonly string[] | undefined; readonly includeCompleted?: boolean | undefined },
+  { readonly title: string; readonly completed?: boolean | undefined },
+  { readonly task: { readonly id: string; readonly title: string } },
+  readonly [200]
+>({
+  method: "PATCH",
+  path: "/api/v1/tasks/:taskId",
+  statuses: [200] as const,
+});
+
 describe("multi-tenant X-Inkade-Workspace header & SaaS resource clients", () => {
+  test("buildQuery serializes arrays and omits undefined/null and empty arrays", () => {
+    const tags: readonly string[] = ["work", "urgent"];
+    expect(buildQuery({ q: undefined, tags: [], skipped: null, offset: 0 })).toBe(
+      "?offset=0",
+    );
+    expect(buildQuery({ tags, single: ["x"], zero: 0, flag: false, missing: undefined })).toBe(
+      "?tags=work%2Curgent&single=x&zero=0&flag=false",
+    );
+    expect(buildQuery({ tags, empty: [] }, { arrayFormat: "repeat" })).toBe(
+      "?tags=work&tags=urgent",
+    );
+  });
+
+  test("requestContract interpolates encoded path params, serializes query/body, and returns wire envelope", async () => {
+    const rec = createRecordingFetch(() => jsonResponse({ task: { id: "tsk_1", title: "Updated" } }));
+    const transport = new InkadeHttpTransport({
+      baseUrl: "http://127.0.0.1:4311",
+      token: "tok_contract",
+      fetch: rec.fetch,
+    });
+
+    const result = await transport.requestContract(taskContractDescriptor, {
+      params: { taskId: "tsk/1" },
+      query: { tags: ["work", "urgent"], includeCompleted: true },
+      body: { title: "Updated", completed: false },
+    });
+
+    expect(result).toEqual({ task: { id: "tsk_1", title: "Updated" } });
+    expect(rec.requests[0]?.method).toBe("PATCH");
+    expect(rec.requests[0]?.url).toBe(
+      "http://127.0.0.1:4311/api/v1/tasks/tsk%2F1?tags=work%2Curgent&includeCompleted=true",
+    );
+    expect(rec.requests[0]?.headers.authorization).toBe("Bearer tok_contract");
+    expect(rec.requests[0]?.body).toEqual({ title: "Updated", completed: false });
+  });
+
+  test("requestContract rejects with InkadeApiError on non-OK responses", async () => {
+    const rec = createRecordingFetch(() =>
+      apiErrorResponse(404, "TASK_NOT_FOUND", "Task missing", { taskId: "tsk_missing" }),
+    );
+    const transport = new InkadeHttpTransport({
+      baseUrl: "http://127.0.0.1:4311",
+      fetch: rec.fetch,
+    });
+
+    let caught: unknown;
+    try {
+      await transport.requestContract(taskContractDescriptor, {
+        params: { taskId: "tsk_missing" },
+        body: { title: "Nope" },
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(InkadeApiError);
+    expect(isInkadeApiError(caught)).toBe(true);
+    expect((caught as InkadeApiError).status).toBe(404);
+    expect((caught as InkadeApiError).code).toBe("TASK_NOT_FOUND");
+    expect((caught as InkadeApiError).message).toBe("Task missing");
+    expect((caught as InkadeApiError).details).toEqual({ taskId: "tsk_missing" });
+  });
+
   test("injects X-Inkade-Workspace when configured, exposes it in connection config, and respects overrides", async () => {
     const rec = createRecordingFetch(() => jsonResponse({ ok: true }));
     const wsId = asWorkspaceId("ws_acme");
@@ -432,5 +510,20 @@ describe("multi-tenant X-Inkade-Workspace header & SaaS resource clients", () =>
     const revokedRes = await client.bootstrap.sessionBoot();
     expect(revokedRes.authenticated).toBe(false);
     expect(revokedRes.authStatus).toBe("token_revoked");
+
+    const transport = new InkadeHttpTransport({
+      baseUrl: "http://127.0.0.1:4311",
+      token: "tok_tenant",
+      workspaceId: asWorkspaceId("ws_acme"),
+      fetch: rec.fetch,
+    });
+    phase = "authenticated";
+    const directAuth = await transport.requestContract(GET_SESSION_BOOT_ENDPOINT, {});
+    expect(directAuth.authenticated).toBe(true);
+    expect(directAuth.authStatus).toBe("authenticated");
+    phase = "token_revoked";
+    const directRevoked = await transport.requestContract(GET_SESSION_BOOT_ENDPOINT, {});
+    expect(directRevoked.authenticated).toBe(false);
+    expect(directRevoked.authStatus).toBe("token_revoked");
   });
 });

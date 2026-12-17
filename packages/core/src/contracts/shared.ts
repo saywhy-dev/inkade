@@ -1,7 +1,7 @@
-import type { AttachmentId, DocumentId, WorkspaceId } from "./ids.ts";
-import type { WorkspaceSummary } from "./types/search.ts";
-import type { Space } from "./types/space.ts";
-import type { WhoAmIResponse } from "./types/workspace-saas.ts";
+import type { AttachmentId, DocumentId, WorkspaceId } from "../ids.ts";
+import type { WorkspaceSummary } from "../types/search.ts";
+import type { Space } from "../types/space.ts";
+import type { WhoAmIResponse } from "../types/workspace-saas.ts";
 
 /**
  * Cross-boundary request contracts. These are the API-layer shapes shared by SDK clients and

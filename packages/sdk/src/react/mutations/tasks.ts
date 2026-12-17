@@ -7,17 +7,9 @@ import {
 import {
   createClientDeterministicId,
   ID_PREFIXES,
-  type BatchUpdateTasksInput,
-  type CancelTaskDelegationInput,
-  type CompleteFocusSessionInput,
   type CreateFocusSessionInput,
-  type CreateTaskInput,
-  type CreateTaskReminderInput,
-  type DelegateTaskInput,
   type FocusSessionId,
   type FocusSessionRecord,
-  type RescheduleTaskInput,
-  type TaskAssignmentId,
   type TaskAssignmentRecord,
   type TaskId,
   type TaskRecord,
@@ -27,10 +19,20 @@ import {
 } from "@inkade/core";
 import type {
   AssignTaskInput,
+  BatchUpdateTasksBodyInput,
   BatchUpdateTasksResponse,
+  CancelTaskDelegateBodyInput,
+  CompleteFocusSessionBodyInput,
+  CreateTaskBodyInput,
+  CreateTaskReminderBodyInput,
+  DelegateTaskBodyInput,
   DelegateTaskResponse,
-  InkadeClient,
-} from "../../client.ts";
+  ReleaseDelegateBodyInput,
+  RescheduleTaskBodyInput,
+  UnassignTaskBodyInput,
+  UpdateTaskBodyInput,
+} from "@inkade/core/contracts";
+import type { InkadeClient } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useInkadeClient } from "../provider.tsx";
@@ -48,7 +50,7 @@ import { useInkadeMutation, type InkadeMutationOptions } from "./mutation-helper
 
 export interface UpdateTaskMutationVariables {
   readonly taskId: TaskId;
-  readonly input: UpdateTaskInput;
+  readonly input: UpdateTaskBodyInput;
 }
 
 export interface DeleteTaskMutationVariables {
@@ -69,36 +71,33 @@ export interface ReorderTaskMutationVariables {
 
 export interface DelegateTaskMutationVariables {
   readonly taskId: TaskId;
-  readonly input: DelegateTaskInput;
+  readonly input: DelegateTaskBodyInput;
 }
 
 export interface ReleaseTaskDelegateVariables {
   readonly taskId: TaskId;
-  readonly input?: {
-    readonly reason?: string | undefined;
-    readonly expectedVersion?: number | undefined;
-  } | undefined;
+  readonly input?: ReleaseDelegateBodyInput | undefined;
 }
 
 export interface CancelTaskDelegateVariables {
   readonly taskId: TaskId;
-  readonly input?: CancelTaskDelegationInput | undefined;
+  readonly input?: CancelTaskDelegateBodyInput | undefined;
 }
 
 export interface CreateTaskReminderVariables {
   readonly taskId: TaskId;
-  readonly input: CreateTaskReminderInput;
+  readonly input: CreateTaskReminderBodyInput;
 }
 
 export interface DeleteTaskReminderVariables {
   readonly reminderId: TaskReminderId;
-  readonly taskId?: TaskId | undefined;
+  readonly taskId: TaskId | null;
 }
 
 export interface StopFocusSessionVariables {
   readonly sessionId: FocusSessionId;
   readonly taskId?: TaskId | undefined;
-  readonly input: CompleteFocusSessionInput;
+  readonly input: CompleteFocusSessionBodyInput;
 }
 
 export interface AssignTaskMutationVariables {
@@ -108,10 +107,7 @@ export interface AssignTaskMutationVariables {
 
 export interface UnassignTaskMutationVariables {
   readonly taskId: TaskId;
-  readonly input?: {
-    readonly assignmentId?: TaskAssignmentId | undefined;
-    readonly reason?: string | undefined;
-  } | undefined;
+  readonly input?: UnassignTaskBodyInput | undefined;
 }
 
 function useOptimisticTaskMutation<TData, TVariables>(
@@ -151,8 +147,8 @@ function useOptimisticTaskMutation<TData, TVariables>(
 }
 
 export function useCreateTaskMutation(
-  options?: InkadeMutationOptions<TaskRecord, CreateTaskInput>,
-): UseMutationResult<TaskRecord, Error, CreateTaskInput> {
+  options?: InkadeMutationOptions<TaskRecord, CreateTaskBodyInput>,
+): UseMutationResult<TaskRecord, Error, CreateTaskBodyInput> {
   return useOptimisticTaskMutation(
     {
       mutationFn: (client, input) => client.tasks.create(input),
@@ -186,13 +182,20 @@ export function useUpdateTaskMutation(
   return useOptimisticTaskMutation(
     {
       mutationFn: (client, { taskId, input }) => client.tasks.update(taskId, input),
-      applyOptimistic: (queryClient, { taskId, input }) => ({
-        snapshot: applyOptimisticPatchToTaskCaches(
-          queryClient,
-          [{ taskId, patch: input }],
-          new Date().toISOString(),
-        ),
-      }),
+      applyOptimistic: (queryClient, { taskId, input }) => {
+        const { tags, ...rest } = input;
+        const patch: UpdateTaskInput = {
+          ...rest,
+          ...(tags !== undefined ? { tags: [...tags] } : {}),
+        };
+        return {
+          snapshot: applyOptimisticPatchToTaskCaches(
+            queryClient,
+            [{ taskId, patch }],
+            new Date().toISOString(),
+          ),
+        };
+      },
       onSuccessInvalidate: ({ data, queryClient }) => {
         reconcileUpdatedTasksInCaches(queryClient, [data]);
         return [
@@ -296,8 +299,8 @@ export function useReorderTaskMutation(
 }
 
 export function useBatchUpdateTasksMutation(
-  options?: InkadeMutationOptions<BatchUpdateTasksResponse, BatchUpdateTasksInput>,
-): UseMutationResult<BatchUpdateTasksResponse, Error, BatchUpdateTasksInput> {
+  options?: InkadeMutationOptions<BatchUpdateTasksResponse, BatchUpdateTasksBodyInput>,
+): UseMutationResult<BatchUpdateTasksResponse, Error, BatchUpdateTasksBodyInput> {
   return useOptimisticTaskMutation(
     {
       mutationFn: (client, input) => client.tasks.batchUpdate(input),
@@ -324,8 +327,8 @@ export function useBatchUpdateTasksMutation(
 }
 
 export function useRescheduleTaskMutation(
-  options?: InkadeMutationOptions<TaskRecord, RescheduleTaskInput>,
-): UseMutationResult<TaskRecord, Error, RescheduleTaskInput> {
+  options?: InkadeMutationOptions<TaskRecord, RescheduleTaskBodyInput>,
+): UseMutationResult<TaskRecord, Error, RescheduleTaskBodyInput> {
   return useOptimisticTaskMutation(
     {
       mutationFn: (client, input) => client.tasks.reschedule(input),
@@ -425,9 +428,9 @@ export function useDeleteTaskReminderMutation(
   return useInkadeMutation(
     {
       mutationFn: (client, { reminderId, taskId }) =>
-        client.tasks.deleteReminder(reminderId, taskId),
+        client.tasks.deleteReminder(reminderId, taskId ?? undefined),
       onSuccessInvalidate: ({ variables, queryClient }) =>
-        inkadeInvalidations.taskChanged(queryClient, variables.taskId),
+        inkadeInvalidations.taskChanged(queryClient, variables.taskId ?? undefined),
     },
     options,
   );

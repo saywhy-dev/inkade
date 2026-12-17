@@ -1,14 +1,15 @@
 import type { Hono } from "hono";
-import { z } from "zod";
-import { safeDecodeUriComponent, tagParamSchema, upsertWorkspaceTagInputSchema } from "@inkade/core";
+import { deleteTagEndpoint, listTagsEndpoint, updateTagEndpoint } from "@inkade/core/contracts";
+import { tagRouteParamSchema, upsertWorkspaceTagInputSchema } from "@inkade/core/validators";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { zValidate } from "../validation.ts";
+import {
+  contractJson,
+  v1Subpath,
+  validateContractJson,
+  validateContractParam,
+} from "../contract-route.ts";
 import { restWriteCommand } from "./write-command.ts";
-
-const tagRouteParamSchema = z.object({
-  tag: z.string().transform(safeDecodeUriComponent).pipe(tagParamSchema),
-});
 
 /** Workspace tag writes rewrite `entity_tags`, so peers must re-pull. */
 function createTagRouteCommands(services: InkadeServices) {
@@ -47,15 +48,15 @@ export function registerTagRoutes(
   const commands = createTagRouteCommands(services);
   const { commandPipeline } = services;
 
-  router.get("/tags", async (c) => {
+  router.get(v1Subpath(listTagsEndpoint), async (c) => {
     const tags = await services.tag.listTags(c.get("principal"));
-    return c.json({ tags });
+    return contractJson(c, listTagsEndpoint, { tags });
   });
 
   router.patch(
-    "/tags/:tag",
-    zValidate("param", tagRouteParamSchema),
-    zValidate("json", upsertWorkspaceTagInputSchema),
+    v1Subpath(updateTagEndpoint),
+    validateContractParam(tagRouteParamSchema),
+    validateContractJson(upsertWorkspaceTagInputSchema),
     async (c) => {
       const { tag } = c.req.valid("param");
       const result = await commandPipeline.run(
@@ -67,18 +68,22 @@ export function registerTagRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, updateTagEndpoint, result);
     },
   );
 
-  router.delete("/tags/:tag", zValidate("param", tagRouteParamSchema), async (c) => {
-    const { tag } = c.req.valid("param");
-    const result = await commandPipeline.run(
-      commands.remove,
-      c.get("principal"),
-      { tag },
-      c.get("execCtx"),
-    );
-    return c.json(result);
-  });
+  router.delete(
+    v1Subpath(deleteTagEndpoint),
+    validateContractParam(tagRouteParamSchema),
+    async (c) => {
+      const { tag } = c.req.valid("param");
+      const result = await commandPipeline.run(
+        commands.remove,
+        c.get("principal"),
+        { tag },
+        c.get("execCtx"),
+      );
+      return contractJson(c, deleteTagEndpoint, result);
+    },
+  );
 }

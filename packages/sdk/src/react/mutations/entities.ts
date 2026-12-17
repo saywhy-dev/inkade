@@ -3,10 +3,8 @@ import type {
   AttachEntityTagInput,
   AttachmentId,
   BindEntityAttachmentInput,
-  CreateEntityCommentInput,
   CreateEntityLinkInput,
   DetachEntityTagInput,
-  DispatchEntityCommentInput,
   DocumentId,
   EntityAttachmentRecord,
   EntityCommentId,
@@ -18,11 +16,16 @@ import type {
   OpenEntityType,
   LinkId,
   UnbindEntityAttachmentInput,
-  UpdateEntityCommentInput,
   UpdateEntityLinkInput,
   UpsertEntityPropertySchemaInput,
 } from "@inkade/core";
-import type { DispatchEntityCommentResponse, ReplyEntityCommentInput } from "../../client.ts";
+import type {
+  CreateEntityCommentBodyInput,
+  DispatchEntityCommentBodyInput,
+  DispatchEntityCommentResponse,
+  ReplyEntityCommentBodyInput,
+  UpdateEntityCommentBodyInput,
+} from "@inkade/core/contracts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useInkadeMutation, type InkadeMutationOptions } from "./mutation-helpers.ts";
@@ -31,12 +34,12 @@ export interface ReplyEntityCommentVariables {
   readonly commentId: EntityCommentId;
   readonly targetType?: OpenEntityType | undefined;
   readonly targetId?: string | undefined;
-  readonly input: ReplyEntityCommentInput;
+  readonly input: ReplyEntityCommentBodyInput;
 }
 
 export interface UpdateEntityCommentVariables {
   readonly commentId: EntityCommentId;
-  readonly input: UpdateEntityCommentInput;
+  readonly input: UpdateEntityCommentBodyInput;
 }
 
 export interface EntityCommentActionVariables {
@@ -45,8 +48,14 @@ export interface EntityCommentActionVariables {
   readonly targetId?: string | undefined;
 }
 
+export interface DeleteEntityCommentVariables {
+  readonly commentId: EntityCommentId;
+  readonly targetType: OpenEntityType | null;
+  readonly targetId: string | null;
+}
+
 export interface DispatchEntityCommentVariables extends EntityCommentActionVariables {
-  readonly input?: DispatchEntityCommentInput | undefined;
+  readonly input?: DispatchEntityCommentBodyInput | undefined;
 }
 
 export interface UpdateEntityLinkVariables {
@@ -57,7 +66,7 @@ export interface UpdateEntityLinkVariables {
 
 export interface DeleteEntityLinkVariables {
   readonly linkId: LinkId;
-  readonly targetDocumentId?: DocumentId | undefined;
+  readonly targetDocumentId: DocumentId | null;
 }
 
 export interface ReplaceEntityTagsVariables {
@@ -77,8 +86,8 @@ export interface UnbindEntityAttachmentVariables {
 }
 
 export function useCreateEntityCommentMutation(
-  options?: InkadeMutationOptions<EntityCommentRecord, CreateEntityCommentInput>,
-): UseMutationResult<EntityCommentRecord, Error, CreateEntityCommentInput> {
+  options?: InkadeMutationOptions<EntityCommentRecord, CreateEntityCommentBodyInput>,
+): UseMutationResult<EntityCommentRecord, Error, CreateEntityCommentBodyInput> {
   return useInkadeMutation(
     {
       mutationFn: (client, input) => client.comments.create(input),
@@ -168,20 +177,20 @@ export function useReopenEntityCommentMutation(
 export function useDeleteEntityCommentMutation(
   options?: InkadeMutationOptions<
     { readonly deleted: boolean; readonly id: EntityCommentId },
-    EntityCommentActionVariables
+    DeleteEntityCommentVariables
   >,
 ): UseMutationResult<
   { readonly deleted: boolean; readonly id: EntityCommentId },
   Error,
-  EntityCommentActionVariables
+  DeleteEntityCommentVariables
 > {
   return useInkadeMutation(
     {
       mutationFn: (client, { commentId }) => client.comments.delete(commentId),
       onSuccessInvalidate: ({ variables, queryClient }) =>
         inkadeInvalidations.entityCommentChanged(queryClient, {
-          targetType: variables.targetType,
-          targetId: variables.targetId,
+          targetType: variables.targetType ?? undefined,
+          targetId: variables.targetId ?? undefined,
           commentId: variables.commentId,
         }),
     },
@@ -249,7 +258,10 @@ export function useDeleteEntityLinkMutation(
     {
       mutationFn: (client, { linkId }) => client.links.delete(linkId),
       onSuccessInvalidate: ({ variables, queryClient }) =>
-        inkadeInvalidations.entityLinkChanged(queryClient, variables.targetDocumentId),
+        inkadeInvalidations.entityLinkChanged(
+          queryClient,
+          variables.targetDocumentId ?? undefined,
+        ),
     },
     options,
   );

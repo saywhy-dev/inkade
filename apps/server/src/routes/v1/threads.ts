@@ -1,16 +1,12 @@
 import type { Hono } from "hono";
-import { z } from "zod";
 import {
   ackWakeEventInputSchema,
-  adeThreadStatusSchema,
-  agentActivityItemSchema,
   approveThreadBindingInputSchema,
   claimThreadBindingInputSchema,
   createThreadBindingInputSchema,
   getThreadBindingQuerySchema,
   heartbeatBridgeSessionInputSchema,
   INKADE_TOOL_DEFINITIONS_BY_NAME,
-  isoTimestampSchema,
   listBridgeSessionsQuerySchema,
   listThreadBindingsQuerySchema,
   pollWakeEventsInputSchema,
@@ -23,29 +19,46 @@ import {
   type PatchThreadBindingInput,
   type PollWakeEventsInput,
 } from "@inkade/core";
+import {
+  THREAD_BINDINGS_ACTIVITIES_ENDPOINT,
+  THREAD_BINDINGS_APPROVE_ENDPOINT,
+  THREAD_BINDINGS_ARCHIVE_ENDPOINT,
+  THREAD_BINDINGS_CANCEL_ENDPOINT,
+  THREAD_BINDINGS_CLAIM_ENDPOINT,
+  THREAD_BINDINGS_COMPLETE_ENDPOINT,
+  THREAD_BINDINGS_CREATE_ENDPOINT,
+  THREAD_BINDINGS_DELETE_ENDPOINT,
+  THREAD_BINDINGS_GET_ENDPOINT,
+  THREAD_BINDINGS_LIST_ENDPOINT,
+  THREAD_BINDINGS_RELEASE_ENDPOINT,
+  THREAD_BINDINGS_REQUEST_DECISION_ENDPOINT,
+  THREAD_BINDINGS_RETRY_ENDPOINT,
+  THREAD_BINDINGS_STEER_ENDPOINT,
+  THREAD_BINDINGS_UNDO_APPROVAL_ENDPOINT,
+  THREAD_BINDINGS_UPDATE_ENDPOINT,
+  WAKE_ACK_ENDPOINT,
+  WAKE_POLL_ENDPOINT,
+  WAKE_SESSIONS_HEARTBEAT_ENDPOINT,
+  WAKE_SESSIONS_LIST_ENDPOINT,
+  WAKE_WAIT_ENDPOINT,
+} from "@inkade/core/contracts";
+import {
+  appendThreadActivityBodySchema,
+  cancelThreadBindingBodySchema,
+  releaseThreadBindingBodySchema,
+} from "@inkade/core/validators";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv, Principal } from "../../types.ts";
-import { zValidate } from "../validation.ts";
+import {
+  contractJson,
+  validateContractJson,
+  validateContractParam,
+  validateContractQuery,
+  v1Subpath,
+} from "../contract-route.ts";
 import { restWriteCommand } from "./write-command.ts";
-
-const appendThreadActivityBodySchema = agentActivityItemSchema.extend({
-  id: agentActivityItemSchema.shape.id.optional(),
-  createdAt: agentActivityItemSchema.shape.createdAt.optional(),
-});
-
-const releaseThreadBindingBodySchema = z.object({
-  status: adeThreadStatusSchema.optional(),
-  lastSummary: z.string().nullable().optional(),
-  releasedAt: isoTimestampSchema.optional(),
-});
-
-const cancelThreadBindingBodySchema = z.object({
-  reason: z.string().trim().min(1).max(500).optional(),
-  lastSummary: z.string().trim().min(1).max(1000).optional(),
-  force: z.boolean().optional(),
-});
 
 /**
  * Thread bindings, wake delivery and bridge heartbeats. None of these rows append
@@ -327,18 +340,18 @@ export function registerThreadRoutes(
   const commands = createThreadRouteCommands(services);
   const { commandPipeline } = services;
 
-  router.get("/thread-bindings", zValidate("query", listThreadBindingsQuerySchema), async (c) => {
+  router.get(v1Subpath(THREAD_BINDINGS_LIST_ENDPOINT), validateContractQuery(listThreadBindingsQuerySchema), async (c) => {
     const bindings = await services.threadBinding.listBindings(
       c.get("principal"),
       c.req.valid("query"),
     );
-    return c.json({ bindings });
+    return contractJson(c, THREAD_BINDINGS_LIST_ENDPOINT, { bindings });
   });
 
   router.get(
-    "/thread-bindings/:id",
-    zValidate("param", threadBindingIdParamSchema),
-    zValidate("query", getThreadBindingQuerySchema),
+    v1Subpath(THREAD_BINDINGS_GET_ENDPOINT),
+    validateContractParam(threadBindingIdParamSchema),
+    validateContractQuery(getThreadBindingQuerySchema),
     async (c) => {
       const bindingId = c.req.valid("param").id;
       try {
@@ -351,7 +364,7 @@ export function registerThreadRoutes(
           },
           c.get("execCtx"),
         );
-        return c.json(result);
+        return contractJson(c, THREAD_BINDINGS_GET_ENDPOINT, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Thread binding "${bindingId}" not found`);
       }
@@ -359,8 +372,8 @@ export function registerThreadRoutes(
   );
 
   router.post(
-    "/thread-bindings",
-    zValidate("json", createThreadBindingInputSchema),
+    v1Subpath(THREAD_BINDINGS_CREATE_ENDPOINT),
+    validateContractJson(createThreadBindingInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.bind,
@@ -368,14 +381,14 @@ export function registerThreadRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return c.json(result, 201);
+      return contractJson(c, THREAD_BINDINGS_CREATE_ENDPOINT, result, 201);
     },
   );
 
   router.patch(
-    "/thread-bindings/:id",
-    zValidate("param", threadBindingIdParamSchema),
-    zValidate("json", patchThreadBindingInputSchema),
+    v1Subpath(THREAD_BINDINGS_UPDATE_ENDPOINT),
+    validateContractParam(threadBindingIdParamSchema),
+    validateContractJson(patchThreadBindingInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.update,
@@ -386,13 +399,13 @@ export function registerThreadRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, THREAD_BINDINGS_UPDATE_ENDPOINT, result);
     },
   );
 
   router.delete(
-    "/thread-bindings/:id",
-    zValidate("param", threadBindingIdParamSchema),
+    v1Subpath(THREAD_BINDINGS_DELETE_ENDPOINT),
+    validateContractParam(threadBindingIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.remove,
@@ -400,13 +413,13 @@ export function registerThreadRoutes(
         { bindingId: c.req.valid("param").id },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, THREAD_BINDINGS_DELETE_ENDPOINT, result);
     },
   );
 
   router.post(
-    "/thread-bindings/request-decision",
-    zValidate("json", INKADE_TOOL_DEFINITIONS_BY_NAME.request_human_decision.inputSchema),
+    v1Subpath(THREAD_BINDINGS_REQUEST_DECISION_ENDPOINT),
+    validateContractJson(INKADE_TOOL_DEFINITIONS_BY_NAME.request_human_decision.inputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.requestDecision,
@@ -414,14 +427,14 @@ export function registerThreadRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return c.json(result, 201);
+      return contractJson(c, THREAD_BINDINGS_REQUEST_DECISION_ENDPOINT, result, 201);
     },
   );
 
   router.post(
-    "/thread-bindings/:id/claim",
-    zValidate("param", threadBindingIdParamSchema),
-    zValidate("json", claimThreadBindingInputSchema),
+    v1Subpath(THREAD_BINDINGS_CLAIM_ENDPOINT),
+    validateContractParam(threadBindingIdParamSchema),
+    validateContractJson(claimThreadBindingInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.claim,
@@ -432,14 +445,14 @@ export function registerThreadRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, THREAD_BINDINGS_CLAIM_ENDPOINT, result);
     },
   );
 
   router.post(
-    "/thread-bindings/:id/approve",
-    zValidate("param", threadBindingIdParamSchema),
-    zValidate("json", approveThreadBindingInputSchema),
+    v1Subpath(THREAD_BINDINGS_APPROVE_ENDPOINT),
+    validateContractParam(threadBindingIdParamSchema),
+    validateContractJson(approveThreadBindingInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.approve,
@@ -450,14 +463,14 @@ export function registerThreadRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, THREAD_BINDINGS_APPROVE_ENDPOINT, result);
     },
   );
 
   router.post(
-    "/thread-bindings/:id/steer",
-    zValidate("param", threadBindingIdParamSchema),
-    zValidate("json", steerThreadBindingInputSchema),
+    v1Subpath(THREAD_BINDINGS_STEER_ENDPOINT),
+    validateContractParam(threadBindingIdParamSchema),
+    validateContractJson(steerThreadBindingInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.steer,
@@ -468,14 +481,14 @@ export function registerThreadRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, THREAD_BINDINGS_STEER_ENDPOINT, result);
     },
   );
 
   router.post(
-    "/thread-bindings/:id/activities",
-    zValidate("param", threadBindingIdParamSchema),
-    zValidate("json", appendThreadActivityBodySchema),
+    v1Subpath(THREAD_BINDINGS_ACTIVITIES_ENDPOINT),
+    validateContractParam(threadBindingIdParamSchema),
+    validateContractJson(appendThreadActivityBodySchema),
     async (c) => {
       const bindingId = c.req.valid("param").id;
       try {
@@ -485,7 +498,7 @@ export function registerThreadRoutes(
           { bindingId, item: c.req.valid("json") },
           c.get("execCtx"),
         );
-        return c.json(result);
+        return contractJson(c, THREAD_BINDINGS_ACTIVITIES_ENDPOINT, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Thread binding "${bindingId}" not found`);
       }
@@ -493,9 +506,9 @@ export function registerThreadRoutes(
   );
 
   router.post(
-    "/thread-bindings/:id/release",
-    zValidate("param", threadBindingIdParamSchema),
-    zValidate("json", releaseThreadBindingBodySchema),
+    v1Subpath(THREAD_BINDINGS_RELEASE_ENDPOINT),
+    validateContractParam(threadBindingIdParamSchema),
+    validateContractJson(releaseThreadBindingBodySchema),
     async (c) => {
       const bindingId = c.req.valid("param").id;
       try {
@@ -505,7 +518,7 @@ export function registerThreadRoutes(
           { bindingId, input: c.req.valid("json") },
           c.get("execCtx"),
         );
-        return c.json(result);
+        return contractJson(c, THREAD_BINDINGS_RELEASE_ENDPOINT, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Thread binding "${bindingId}" not found`);
       }
@@ -513,9 +526,9 @@ export function registerThreadRoutes(
   );
 
   router.post(
-    "/thread-bindings/:id/cancel",
-    zValidate("param", threadBindingIdParamSchema),
-    zValidate("json", cancelThreadBindingBodySchema),
+    v1Subpath(THREAD_BINDINGS_CANCEL_ENDPOINT),
+    validateContractParam(threadBindingIdParamSchema),
+    validateContractJson(cancelThreadBindingBodySchema),
     async (c) => {
       const bindingId = c.req.valid("param").id;
       const body = c.req.valid("json");
@@ -534,7 +547,7 @@ export function registerThreadRoutes(
           },
           c.get("execCtx"),
         );
-        return c.json(result);
+        return contractJson(c, THREAD_BINDINGS_CANCEL_ENDPOINT, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Thread binding "${bindingId}" not found`);
       }
@@ -542,8 +555,8 @@ export function registerThreadRoutes(
   );
 
   router.post(
-    "/thread-bindings/:id/retry",
-    zValidate("param", threadBindingIdParamSchema),
+    v1Subpath(THREAD_BINDINGS_RETRY_ENDPOINT),
+    validateContractParam(threadBindingIdParamSchema),
     async (c) => {
       const bindingId = c.req.valid("param").id;
       try {
@@ -553,7 +566,7 @@ export function registerThreadRoutes(
           { bindingId },
           c.get("execCtx"),
         );
-        return c.json(result);
+        return contractJson(c, THREAD_BINDINGS_RETRY_ENDPOINT, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Thread binding "${bindingId}" not found`);
       }
@@ -561,8 +574,8 @@ export function registerThreadRoutes(
   );
 
   router.post(
-    "/thread-bindings/:id/undo-approval",
-    zValidate("param", threadBindingIdParamSchema),
+    v1Subpath(THREAD_BINDINGS_UNDO_APPROVAL_ENDPOINT),
+    validateContractParam(threadBindingIdParamSchema),
     async (c) => {
       const bindingId = c.req.valid("param").id;
       try {
@@ -572,7 +585,7 @@ export function registerThreadRoutes(
           { bindingId },
           c.get("execCtx"),
         );
-        return c.json(result);
+        return contractJson(c, THREAD_BINDINGS_UNDO_APPROVAL_ENDPOINT, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Thread binding "${bindingId}" not found`);
       }
@@ -580,8 +593,8 @@ export function registerThreadRoutes(
   );
 
   router.post(
-    "/thread-bindings/:id/complete",
-    zValidate("param", threadBindingIdParamSchema),
+    v1Subpath(THREAD_BINDINGS_COMPLETE_ENDPOINT),
+    validateContractParam(threadBindingIdParamSchema),
     async (c) => {
       const bindingId = c.req.valid("param").id;
       try {
@@ -591,7 +604,7 @@ export function registerThreadRoutes(
           { bindingId },
           c.get("execCtx"),
         );
-        return c.json(result);
+        return contractJson(c, THREAD_BINDINGS_COMPLETE_ENDPOINT, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Thread binding "${bindingId}" not found`);
       }
@@ -599,8 +612,8 @@ export function registerThreadRoutes(
   );
 
   router.post(
-    "/thread-bindings/:id/archive",
-    zValidate("param", threadBindingIdParamSchema),
+    v1Subpath(THREAD_BINDINGS_ARCHIVE_ENDPOINT),
+    validateContractParam(threadBindingIdParamSchema),
     async (c) => {
       const bindingId = c.req.valid("param").id;
       try {
@@ -610,7 +623,7 @@ export function registerThreadRoutes(
           { bindingId },
           c.get("execCtx"),
         );
-        return c.json(result);
+        return contractJson(c, THREAD_BINDINGS_ARCHIVE_ENDPOINT, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Thread binding "${bindingId}" not found`);
       }
@@ -618,8 +631,8 @@ export function registerThreadRoutes(
   );
 
   router.post(
-    "/wake/sessions/heartbeat",
-    zValidate("json", heartbeatBridgeSessionInputSchema),
+    v1Subpath(WAKE_SESSIONS_HEARTBEAT_ENDPOINT),
+    validateContractJson(heartbeatBridgeSessionInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.heartbeat,
@@ -627,25 +640,30 @@ export function registerThreadRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return c.json({ session: result.session }, result.created ? 201 : 200);
+      return contractJson(
+        c,
+        WAKE_SESSIONS_HEARTBEAT_ENDPOINT,
+        { session: result.session },
+        result.created ? 201 : 200,
+      );
     },
   );
 
   router.get(
-    "/wake/sessions",
-    zValidate("query", listBridgeSessionsQuerySchema),
+    v1Subpath(WAKE_SESSIONS_LIST_ENDPOINT),
+    validateContractQuery(listBridgeSessionsQuerySchema),
     async (c) => {
       const sessions = await services.wake.listBridgeSessions(
         c.get("principal"),
         c.req.valid("query"),
       );
-      return c.json({ sessions });
+      return contractJson(c, WAKE_SESSIONS_LIST_ENDPOINT, { sessions });
     },
   );
 
   router.post(
-    "/wake/poll",
-    zValidate("json", pollWakeEventsInputSchema),
+    v1Subpath(WAKE_POLL_ENDPOINT),
+    validateContractJson(pollWakeEventsInputSchema),
     async (c) => {
       const principal = c.get("principal");
       const execCtx = c.get("execCtx");
@@ -658,20 +676,20 @@ export function registerThreadRoutes(
         { input: { ...input, timeoutMs: 0 } },
         execCtx,
       );
-      if (immediate.wakes.length > 0 || (input.timeoutMs ?? 0) <= 0) return c.json(immediate);
+      if (immediate.wakes.length > 0 || (input.timeoutMs ?? 0) <= 0) return contractJson(c, WAKE_POLL_ENDPOINT, immediate);
       const wakes = await services.wake.waitWakeEvents(
         principal,
         input,
         c.req.raw.signal,
         execCtx.bridgeContext,
       );
-      return c.json({ wakes });
+      return contractJson(c, WAKE_POLL_ENDPOINT, { wakes });
     },
   );
 
   router.get(
-    "/wake/wait",
-    zValidate("query", waitWakeEventsQuerySchema),
+    v1Subpath(WAKE_WAIT_ENDPOINT),
+    validateContractQuery(waitWakeEventsQuerySchema),
     async (c) => {
       const principal = c.get("principal");
       const execCtx = c.get("execCtx");
@@ -685,21 +703,21 @@ export function registerThreadRoutes(
         { input: { ...input, timeoutMs: 0 } },
         execCtx,
       );
-      if (immediate.wakes.length > 0) return c.json(immediate);
+      if (immediate.wakes.length > 0) return contractJson(c, WAKE_WAIT_ENDPOINT, immediate);
       const wakes = await services.wake.waitWakeEvents(
         principal,
         input,
         c.req.raw.signal,
         execCtx.bridgeContext,
       );
-      return c.json({ wakes });
+      return contractJson(c, WAKE_WAIT_ENDPOINT, { wakes });
     },
   );
 
   router.post(
-    "/wake/:id/ack",
-    zValidate("param", wakeEventIdParamSchema),
-    zValidate("json", ackWakeEventInputSchema),
+    v1Subpath(WAKE_ACK_ENDPOINT),
+    validateContractParam(wakeEventIdParamSchema),
+    validateContractJson(ackWakeEventInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.ackWake,
@@ -707,7 +725,7 @@ export function registerThreadRoutes(
         { wakeId: c.req.valid("param").id, input: c.req.valid("json") },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, WAKE_ACK_ENDPOINT, result);
     },
   );
 }

@@ -1,5 +1,5 @@
 import { and, desc, eq, sql } from "drizzle-orm";
-import { asApiTokenId, asBriefingJobId, asThreadBindingId, asWorkspaceId, briefingSourcesConfigSchema, briefingTargetConfigSchema, createId, DEFAULT_BRIEFING_SOURCES_CONFIG, DEFAULT_BRIEFING_TARGET_CONFIG, ID_PREFIXES, InkadeError, parseJsonWithSchema, tokenScopeSchema, type AgentBriefingJobRecord, type AgentBriefingRunRecord, type ApiTokenId, type BriefingJobId, type BriefingRunId, type BriefingRunStatus, type OpenEntityType, type ParsedCreateBriefingJobInput, type UpdateBriefingJobInput, type UserId, type WorkspaceId } from "@inkade/core";
+import { asApiTokenId, asBriefingJobId, asThreadBindingId, asWorkspaceId, briefingSourcesConfigSchema, briefingTargetConfigSchema, createId, DEFAULT_BRIEFING_SOURCES_CONFIG, DEFAULT_BRIEFING_TARGET_CONFIG, ID_PREFIXES, InkadeError, parseJsonWithSchema, tokenScopeSchema, type AgentBriefingJobRecord, type AgentBriefingRunRecord, type ApiTokenId, type BriefingJobId, type BriefingRunId, type BriefingRunStatus, type OpenEntityType, type ParsedCreateBriefingJobInput, type ParsedUpdateBriefingJobInput, type UserId, type WorkspaceId } from "@inkade/core";
 import { adeThreadBindings, agentBriefingJobs, apiTokens, objects, spaces } from "../../../../schema/sqlite.ts";
 import type { BriefingJobCreationAudit, CreateBriefingRunInput, ListBriefingRunsOptions, UpdateBriefingRunInput } from "../object.store.ts";
 import { createBriefingRunSync, getBriefingRunByIdSync, listBriefingRunsSync, updateBriefingRunSync } from "./briefing-runs.ts";
@@ -205,7 +205,7 @@ export function createBriefingStore(ctx: SqliteRepoContext) {
     updateBriefingJob(
       workspaceId: WorkspaceId,
       jobId: BriefingJobId | string,
-      input: UpdateBriefingJobInput &
+      input: ParsedUpdateBriefingJobInput &
         BriefingJobCreationAudit & {
           readonly lastRunAt?: string | null | undefined;
           readonly lastStatus?: BriefingRunStatus | null | undefined;

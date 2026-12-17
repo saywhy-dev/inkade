@@ -1,20 +1,27 @@
 import type { Hono } from "hono";
 import {
+  createEntityLinkEndpoint,
+  deleteEntityLinkEndpoint,
+  listEntityLinksEndpoint,
+  updateEntityLinkEndpoint,
+} from "@inkade/core/contracts";
+import {
   createEntityLinkInputSchema,
   entityLinkIdParamSchema,
-  listEntityLinksQuerySchema,
-  optionalBooleanQuerySchema,
+  listEntityLinksRouteQuerySchema,
   updateEntityLinkInputSchema,
-} from "@inkade/core";
+} from "@inkade/core/validators";
 import type { InkadeServices } from "../../services/index.ts";
 import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { zValidate } from "../validation.ts";
+import {
+  contractJson,
+  v1Subpath,
+  validateContractJson,
+  validateContractParam,
+  validateContractQuery,
+} from "../contract-route.ts";
 import { restWriteCommand } from "./write-command.ts";
-
-const listEntityLinksRouteQuerySchema = listEntityLinksQuerySchema.extend({
-  includeUnresolved: optionalBooleanQuerySchema,
-});
 
 function createEntityLinkRouteCommands(services: InkadeServices) {
   const { entityLink } = services;
@@ -68,32 +75,36 @@ export function registerEntityLinkRoutes(
   const { commandPipeline } = services;
 
   router.get(
-    "/entity-links",
-    zValidate("query", listEntityLinksRouteQuerySchema),
+    v1Subpath(listEntityLinksEndpoint),
+    validateContractQuery(listEntityLinksRouteQuerySchema),
     async (c) => {
       const query = c.req.valid("query");
       const links = await services.entityLink.listLinks(c.get("principal"), {
         ...query,
         includeUnresolved: query.includeUnresolved ?? true,
       });
-      return c.json({ links });
+      return contractJson(c, listEntityLinksEndpoint, { links });
     },
   );
 
-  router.post("/entity-links", zValidate("json", createEntityLinkInputSchema), async (c) => {
-    const result = await commandPipeline.run(
-      commands.create,
-      c.get("principal"),
-      c.req.valid("json"),
-      c.get("execCtx"),
-    );
-    return c.json(result, 201);
-  });
+  router.post(
+    v1Subpath(createEntityLinkEndpoint),
+    validateContractJson(createEntityLinkInputSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.create,
+        c.get("principal"),
+        c.req.valid("json"),
+        c.get("execCtx"),
+      );
+      return contractJson(c, createEntityLinkEndpoint, result, 201);
+    },
+  );
 
   router.patch(
-    "/entity-links/:id",
-    zValidate("param", entityLinkIdParamSchema),
-    zValidate("json", updateEntityLinkInputSchema),
+    v1Subpath(updateEntityLinkEndpoint),
+    validateContractParam(entityLinkIdParamSchema),
+    validateContractJson(updateEntityLinkInputSchema),
     async (c) => {
       const linkId = c.req.valid("param").id;
       try {
@@ -106,25 +117,29 @@ export function registerEntityLinkRoutes(
           },
           c.get("execCtx"),
         );
-        return c.json(result);
+        return contractJson(c, updateEntityLinkEndpoint, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Entity link "${linkId}" not found`);
       }
     },
   );
 
-  router.delete("/entity-links/:id", zValidate("param", entityLinkIdParamSchema), async (c) => {
-    const linkId = c.req.valid("param").id;
-    try {
-      const result = await commandPipeline.run(
-        commands.remove,
-        c.get("principal"),
-        { linkId },
-        c.get("execCtx"),
-      );
-      return c.json(result);
-    } catch (err) {
-      rethrowAsResourceNotFound(err, `Entity link "${linkId}" not found`);
-    }
-  });
+  router.delete(
+    v1Subpath(deleteEntityLinkEndpoint),
+    validateContractParam(entityLinkIdParamSchema),
+    async (c) => {
+      const linkId = c.req.valid("param").id;
+      try {
+        const result = await commandPipeline.run(
+          commands.remove,
+          c.get("principal"),
+          { linkId },
+          c.get("execCtx"),
+        );
+        return contractJson(c, deleteEntityLinkEndpoint, result);
+      } catch (err) {
+        rethrowAsResourceNotFound(err, `Entity link "${linkId}" not found`);
+      }
+    },
+  );
 }

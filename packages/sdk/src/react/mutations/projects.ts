@@ -33,7 +33,7 @@ export interface UpdateProjectMilestoneVariables {
 
 export interface DeleteProjectMilestoneVariables {
   readonly milestoneId: ProjectMilestoneId;
-  readonly projectId?: ProjectId | undefined;
+  readonly projectId: ProjectId | null;
 }
 
 export function useCreateProjectMutation(
@@ -138,7 +138,7 @@ export function useDeleteProjectMilestoneMutation(
     {
       mutationFn: (client, { milestoneId }) => client.projects.deleteMilestone(milestoneId),
       onSuccessInvalidate: ({ variables, queryClient }) =>
-        inkadeInvalidations.projectChanged(queryClient, variables.projectId),
+        inkadeInvalidations.projectChanged(queryClient, variables.projectId ?? undefined),
     },
     options,
   );

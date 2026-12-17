@@ -1,89 +1,77 @@
-import type {
-  CreateWorkflowStateInput,
-  DeleteWorkflowStateInput,
-  UpdateWorkflowStateInput,
-  WorkflowScopeType,
-  WorkflowStateId,
-  WorkflowStateRecord,
-} from "@inkade/core";
-import { buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
+import type { WorkflowStateId, WorkflowStateRecord } from "@inkade/core";
+import {
+  WORKFLOW_STATES_CREATE_ENDPOINT,
+  WORKFLOW_STATES_DELETE_ENDPOINT,
+  WORKFLOW_STATES_GET_ENDPOINT,
+  WORKFLOW_STATES_LIST_ENDPOINT,
+  WORKFLOW_STATES_REORDER_ENDPOINT,
+  WORKFLOW_STATES_UPDATE_ENDPOINT,
+  type CreateWorkflowStateBodyInput,
+  type DeleteWorkflowStateBodyInput,
+  type DeleteWorkflowStateResponse as CoreDeleteWorkflowStateResponse,
+  type UpdateWorkflowStateBodyInput,
+  type WorkflowStatesListQuery,
+} from "@inkade/core/contracts";
+import type { InkadeHttpTransport } from "../http-transport.ts";
 
-export interface ListWorkflowStatesParams {
-  readonly scopeType?: WorkflowScopeType | undefined;
-  readonly scopeId?: string | undefined;
-}
-
-export interface DeleteWorkflowStateResponse {
-  readonly deleted: boolean;
-  readonly id: WorkflowStateId;
-  readonly fallbackStateId: WorkflowStateId;
-  readonly reassignedCount?: number | undefined;
-}
+export type ListWorkflowStatesParams = WorkflowStatesListQuery;
+export type DeleteWorkflowStateResponse = CoreDeleteWorkflowStateResponse;
 
 export interface WorkflowsResource {
   listStates(params?: ListWorkflowStatesParams): Promise<readonly WorkflowStateRecord[]>;
   getState(stateId: WorkflowStateId): Promise<WorkflowStateRecord>;
-  createState(input: CreateWorkflowStateInput): Promise<WorkflowStateRecord>;
-  updateState(stateId: WorkflowStateId, input: UpdateWorkflowStateInput): Promise<WorkflowStateRecord>;
+  createState(input: CreateWorkflowStateBodyInput): Promise<WorkflowStateRecord>;
+  updateState(stateId: WorkflowStateId, input: UpdateWorkflowStateBodyInput): Promise<WorkflowStateRecord>;
   reorderStates(stateIds: readonly WorkflowStateId[]): Promise<readonly WorkflowStateRecord[]>;
   deleteState(
     stateId: WorkflowStateId,
-    input: DeleteWorkflowStateInput,
+    input: DeleteWorkflowStateBodyInput,
   ): Promise<DeleteWorkflowStateResponse>;
 }
 
 export function createWorkflowsResource(transport: InkadeHttpTransport): WorkflowsResource {
   return {
     async listStates(params = {}) {
-      const query = buildQuery({
-        scopeType: params.scopeType,
-        scopeId: params.scopeId,
+      const res = await transport.requestContract(WORKFLOW_STATES_LIST_ENDPOINT, {
+        query: params,
       });
-      const res = await transport.requestJson<{ readonly states: readonly WorkflowStateRecord[] }>(
-        `/api/v1/workflow-states${query}`,
-      );
       return res.states;
     },
 
     async getState(stateId) {
-      const res = await transport.requestJson<{ readonly state: WorkflowStateRecord }>(
-        `/api/v1/workflow-states/${encodeURIComponent(stateId)}`,
-      );
+      const res = await transport.requestContract(WORKFLOW_STATES_GET_ENDPOINT, {
+        params: { id: stateId },
+      });
       return res.state;
     },
 
     async createState(input) {
-      const res = await transport.requestJson<{ readonly state: WorkflowStateRecord }>(
-        "/api/v1/workflow-states",
-        { method: "POST", body: JSON.stringify(input) },
-      );
+      const res = await transport.requestContract(WORKFLOW_STATES_CREATE_ENDPOINT, {
+        body: input,
+      });
       return res.state;
     },
 
     async updateState(stateId, input) {
-      const res = await transport.requestJson<{ readonly state: WorkflowStateRecord }>(
-        `/api/v1/workflow-states/${encodeURIComponent(stateId)}`,
-        { method: "PATCH", body: JSON.stringify(input) },
-      );
+      const res = await transport.requestContract(WORKFLOW_STATES_UPDATE_ENDPOINT, {
+        params: { id: stateId },
+        body: input,
+      });
       return res.state;
     },
 
     async reorderStates(stateIds) {
-      const res = await transport.requestJson<{ readonly states: readonly WorkflowStateRecord[] }>(
-        "/api/v1/workflow-states/reorder",
-        { method: "POST", body: JSON.stringify({ stateIds }) },
-      );
+      const res = await transport.requestContract(WORKFLOW_STATES_REORDER_ENDPOINT, {
+        body: { stateIds },
+      });
       return res.states;
     },
 
     deleteState(stateId, input) {
-      return transport.requestJson<DeleteWorkflowStateResponse>(
-        `/api/v1/workflow-states/${encodeURIComponent(stateId)}`,
-        {
-          method: "DELETE",
-          body: JSON.stringify(input),
-        },
-      );
+      return transport.requestContract(WORKFLOW_STATES_DELETE_ENDPOINT, {
+        params: { id: stateId },
+        body: input,
+      });
     },
   };
 }

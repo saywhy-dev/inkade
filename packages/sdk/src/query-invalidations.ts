@@ -343,7 +343,9 @@ export const inkadeInvalidations = {
     return invalidate(sink, [
       inkadeQueryKeys.guidancePrefix(),
       inkadeQueryKeys.schemaDiscoveryPrefix(),
-      ...(projectId ? [inkadeQueryKeys.projectGuidance(projectId)] : []),
+      ...(projectId
+        ? [inkadeQueryKeys.projectGuidance(projectId)]
+        : [inkadeQueryKeys.projectGuidancePrefix()]),
     ]);
   },
 

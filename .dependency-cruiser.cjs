@@ -30,6 +30,23 @@ module.exports = {
       },
     },
     {
+      name: "validators-server-only",
+      severity: "error",
+      comment:
+        "@inkade/core/validators is server/test-only: every non-server workspace (all packages except core/db, and every client app including apps/mobile/app/**) must never import Zod query coercion schemas.",
+      from: {
+        path: "^(?:packages/(?!core/|db/)[^/]+/src|apps/(?!server/)[^/]+/(?:src|app))/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: [
+          "^@inkade/core/validators(?:/|$)",
+          "(?:^|/)packages/core/src/validators/",
+          "^node_modules/@inkade/core/src/validators/",
+        ],
+      },
+    },
+    {
       name: "core-and-i18n-zero-internal-deps",
       severity: "error",
       comment:

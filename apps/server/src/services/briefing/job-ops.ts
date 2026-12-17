@@ -10,6 +10,7 @@ import {
   type CreateBriefingJobInput,
   type OpenEntityType,
   type ParsedCreateBriefingJobInput,
+  type ParsedUpdateBriefingJobInput,
   type Space,
   type SpaceId,
   type UpdateBriefingJobInput,
@@ -304,7 +305,7 @@ export async function updateBriefingJobOp(
   scheduleSingleJob: (job: AgentBriefingJobRecord) => void,
   ctx?: ExecutionContext,
 ): Promise<AgentBriefingJobRecord> {
-  const input = updateBriefingJobInputSchema.parse(rawInput);
+  const input: ParsedUpdateBriefingJobInput = updateBriefingJobInputSchema.parse(rawInput);
   const [existing, allSpaces] = await Promise.all([
     deps.kernel.object.getBriefingJobById(principal.workspaceId, jobId),
     getAllWorkspaceSpaces(deps.kernel, principal.workspaceId),

@@ -211,6 +211,13 @@ export async function attestOwnerDocumentOp(
       "System hidden documents cannot be owner-attested as guidance",
     );
   }
+  if (input?.expectedVersion !== undefined && doc.version !== input.expectedVersion) {
+    throw new InkadeError(
+      "CONFLICT",
+      `Document "${documentId}" changed before owner attestation could be recorded`,
+      { expectedVersion: input.expectedVersion, actualVersion: doc.version },
+    );
+  }
 
   const contentHash = computeGuidanceContentHash(doc.title, doc.contentMarkdown);
   if (

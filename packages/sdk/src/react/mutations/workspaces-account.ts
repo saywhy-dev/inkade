@@ -4,9 +4,9 @@ import type {
   AcceptWorkspaceInvitationResponse,
   ChangePasswordRequestInput,
   ChangePasswordResponse,
-  CreateWorkspaceInput,
   CreateWorkspaceInvitationRequestInput,
   CreateWorkspaceInvitationResponse,
+  CreateWorkspaceRequest,
   CreateWorkspaceResponse,
   DeleteWorkspaceResponse,
   RemoveWorkspaceMemberResponse,
@@ -15,7 +15,7 @@ import type {
   UpdateWorkspaceInput,
   UpdateWorkspaceMemberRoleResponse,
   UpdateWorkspaceResponse,
-} from "../../client.ts";
+} from "@inkade/core/contracts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { useInkadeMutation, type InkadeMutationOptions } from "./mutation-helpers.ts";
 
@@ -46,8 +46,8 @@ export interface RevokeWorkspaceInvitationVariables {
 }
 
 export function useCreateWorkspaceMutation(
-  options?: InkadeMutationOptions<CreateWorkspaceResponse, CreateWorkspaceInput>,
-): UseMutationResult<CreateWorkspaceResponse, Error, CreateWorkspaceInput> {
+  options?: InkadeMutationOptions<CreateWorkspaceResponse, CreateWorkspaceRequest>,
+): UseMutationResult<CreateWorkspaceResponse, Error, CreateWorkspaceRequest> {
   return useInkadeMutation(
     {
       mutationFn: (client, input) => client.workspaces.create(input),

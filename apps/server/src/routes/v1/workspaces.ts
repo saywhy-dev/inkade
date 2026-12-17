@@ -1,62 +1,54 @@
 import type { Hono } from "hono";
-import { z } from "zod";
 import {
   createWorkspaceRequestSchema,
-  ID_PREFIXES,
-  idSchema,
   updateWorkspaceMemberRoleInputSchema,
   updateWorkspaceRequestSchema,
-  workspaceIdSchema,
-  workspaceInvitationIdSchema,
-  workspaceRoleSchema,
 } from "@inkade/core";
+import {
+  DELETE_WORKSPACE_ENDPOINT,
+  DELETE_WORKSPACE_INVITATION_ENDPOINT,
+  DELETE_WORKSPACE_MEMBER_ENDPOINT,
+  GET_WORKSPACES_ENDPOINT,
+  GET_WORKSPACE_INVITATIONS_ENDPOINT,
+  GET_WORKSPACE_INVITATION_ENDPOINT,
+  GET_WORKSPACE_MEMBERS_ENDPOINT,
+  PATCH_WORKSPACE_ENDPOINT,
+  PATCH_WORKSPACE_MEMBER_ENDPOINT,
+  POST_WORKSPACES_ENDPOINT,
+  POST_WORKSPACE_INVITATIONS_ENDPOINT,
+  POST_WORKSPACE_INVITATION_ACCEPT_ENDPOINT,
+} from "@inkade/core/contracts";
+import {
+  createWorkspaceInvitationBodySchema,
+  invitationTokenParamSchema,
+  workspaceIdParamSchema,
+  workspaceInvitationParamSchema,
+  workspaceMemberParamSchema,
+} from "@inkade/core/validators";
 import type { InkadeAuth } from "../../auth/better-auth.ts";
 import { defineCommand } from "../../application/command-contract.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { zValidate } from "../validation.ts";
+import {
+  contractJson,
+  v1Subpath,
+  validateContractJson,
+  validateContractParam,
+} from "../contract-route.ts";
 import { restWriteCommand } from "./write-command.ts";
-
-const workspaceIdParamSchema = z.object({
-  id: workspaceIdSchema,
-});
-
-const workspaceMemberParamSchema = z.object({
-  id: workspaceIdSchema,
-  userId: idSchema(ID_PREFIXES.user, { enforcePrefix: false }),
-});
-
-const workspaceInvitationParamSchema = z.object({
-  id: workspaceIdSchema,
-  invitationId: workspaceInvitationIdSchema,
-});
-
-const invitationTokenParamSchema = z.object({
-  token: z.string().trim().min(8).max(256),
-});
-
-const createWorkspaceInvitationBodySchema = z.object({
-  email: z
-    .union([z.literal(""), z.string().trim().email().max(320)])
-    .optional()
-    .transform((value) => (value ? value.trim() : "")),
-  role: workspaceRoleSchema.default("editor"),
-  expiresInHours: z.number().int().min(1).max(24 * 30).optional(),
-  expiresInDays: z.number().int().min(1).max(30).optional(),
-});
 
 export function registerPublicInvitationRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
 ): void {
   router.get(
-    "/invitations/:token",
-    zValidate("param", invitationTokenParamSchema),
+    v1Subpath(GET_WORKSPACE_INVITATION_ENDPOINT),
+    validateContractParam(invitationTokenParamSchema),
     async (c) => {
       const invitation = await services.workspaceSaas.previewInvitation(
         c.req.valid("param").token,
       );
-      return c.json({ invitation });
+      return contractJson(c, GET_WORKSPACE_INVITATION_ENDPOINT, { invitation });
     },
   );
 }
@@ -97,7 +89,10 @@ function createWorkspaceRouteCommands(services: InkadeServices, auth: InkadeAuth
 
     deleteWorkspace: restWriteCommand<
       { readonly workspaceId: Parameters<InkadeServices["workspaceSaas"]["deleteWorkspace"]>[1] },
-      { readonly deleted: true; readonly workspaceId: string }
+      {
+        readonly deleted: true;
+        readonly workspaceId: Parameters<InkadeServices["workspaceSaas"]["deleteWorkspace"]>[1];
+      }
     >({
       kind: "workspace.delete",
       auditAction: "delete_workspace",
@@ -134,7 +129,10 @@ function createWorkspaceRouteCommands(services: InkadeServices, auth: InkadeAuth
         readonly workspaceId: Parameters<InkadeServices["workspaceSaas"]["removeMember"]>[1];
         readonly userId: Parameters<InkadeServices["workspaceSaas"]["removeMember"]>[2];
       },
-      { readonly removed: true; readonly userId: string }
+      {
+        readonly removed: true;
+        readonly userId: Parameters<InkadeServices["workspaceSaas"]["removeMember"]>[2];
+      }
     >({
       kind: "workspace.member.remove",
       auditAction: "remove_workspace_member",
@@ -165,7 +163,12 @@ function createWorkspaceRouteCommands(services: InkadeServices, auth: InkadeAuth
           InkadeServices["workspaceSaas"]["revokeInvitation"]
         >[2];
       },
-      { readonly revoked: true; readonly invitationId: string }
+      {
+        readonly revoked: true;
+        readonly invitationId: Parameters<
+          InkadeServices["workspaceSaas"]["revokeInvitation"]
+        >[2];
+      }
     >({
       kind: "workspace.invitation.revoke",
       auditAction: "revoke_workspace_invitation",
@@ -211,25 +214,29 @@ function registerWorkspaceLifecycleAndMemberRoutes(
 ): void {
   const { commandPipeline } = services;
 
-  router.get("/workspaces", async (c) => {
+  router.get(v1Subpath(GET_WORKSPACES_ENDPOINT), async (c) => {
     const workspaces = await services.workspaceSaas.listWorkspaces(c.get("principal"));
-    return c.json({ workspaces });
+    return contractJson(c, GET_WORKSPACES_ENDPOINT, { workspaces });
   });
 
-  router.post("/workspaces", zValidate("json", createWorkspaceRequestSchema), async (c) => {
-    const result = await commandPipeline.run(
-      commands.createWorkspace,
-      c.get("principal"),
-      c.req.valid("json"),
-      c.get("execCtx"),
-    );
-    return c.json(result, 201);
-  });
+  router.post(
+    v1Subpath(POST_WORKSPACES_ENDPOINT),
+    validateContractJson(createWorkspaceRequestSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.createWorkspace,
+        c.get("principal"),
+        c.req.valid("json"),
+        c.get("execCtx"),
+      );
+      return contractJson(c, POST_WORKSPACES_ENDPOINT, result, 201);
+    },
+  );
 
   router.patch(
-    "/workspaces/:id",
-    zValidate("param", workspaceIdParamSchema),
-    zValidate("json", updateWorkspaceRequestSchema),
+    v1Subpath(PATCH_WORKSPACE_ENDPOINT),
+    validateContractParam(workspaceIdParamSchema),
+    validateContractJson(updateWorkspaceRequestSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.updateWorkspace,
@@ -240,13 +247,13 @@ function registerWorkspaceLifecycleAndMemberRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, PATCH_WORKSPACE_ENDPOINT, result);
     },
   );
 
   router.delete(
-    "/workspaces/:id",
-    zValidate("param", workspaceIdParamSchema),
+    v1Subpath(DELETE_WORKSPACE_ENDPOINT),
+    validateContractParam(workspaceIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.deleteWorkspace,
@@ -254,26 +261,26 @@ function registerWorkspaceLifecycleAndMemberRoutes(
         { workspaceId: c.req.valid("param").id },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, DELETE_WORKSPACE_ENDPOINT, result);
     },
   );
 
   router.get(
-    "/workspaces/:id/members",
-    zValidate("param", workspaceIdParamSchema),
+    v1Subpath(GET_WORKSPACE_MEMBERS_ENDPOINT),
+    validateContractParam(workspaceIdParamSchema),
     async (c) => {
       const members = await services.workspaceSaas.listMembers(
         c.get("principal"),
         c.req.valid("param").id,
       );
-      return c.json({ members });
+      return contractJson(c, GET_WORKSPACE_MEMBERS_ENDPOINT, { members });
     },
   );
 
   router.patch(
-    "/workspaces/:id/members/:userId",
-    zValidate("param", workspaceMemberParamSchema),
-    zValidate("json", updateWorkspaceMemberRoleInputSchema),
+    v1Subpath(PATCH_WORKSPACE_MEMBER_ENDPOINT),
+    validateContractParam(workspaceMemberParamSchema),
+    validateContractJson(updateWorkspaceMemberRoleInputSchema),
     async (c) => {
       const { id, userId } = c.req.valid("param");
       const result = await commandPipeline.run(
@@ -282,13 +289,13 @@ function registerWorkspaceLifecycleAndMemberRoutes(
         { workspaceId: id, userId, role: c.req.valid("json").role },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, PATCH_WORKSPACE_MEMBER_ENDPOINT, result);
     },
   );
 
   router.delete(
-    "/workspaces/:id/members/:userId",
-    zValidate("param", workspaceMemberParamSchema),
+    v1Subpath(DELETE_WORKSPACE_MEMBER_ENDPOINT),
+    validateContractParam(workspaceMemberParamSchema),
     async (c) => {
       const { id, userId } = c.req.valid("param");
       const result = await commandPipeline.run(
@@ -297,7 +304,7 @@ function registerWorkspaceLifecycleAndMemberRoutes(
         { workspaceId: id, userId },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, DELETE_WORKSPACE_MEMBER_ENDPOINT, result);
     },
   );
 }
@@ -310,21 +317,21 @@ function registerWorkspaceInvitationRoutes(
   const { commandPipeline } = services;
 
   router.get(
-    "/workspaces/:id/invitations",
-    zValidate("param", workspaceIdParamSchema),
+    v1Subpath(GET_WORKSPACE_INVITATIONS_ENDPOINT),
+    validateContractParam(workspaceIdParamSchema),
     async (c) => {
       const invitations = await services.workspaceSaas.listInvitations(
         c.get("principal"),
         c.req.valid("param").id,
       );
-      return c.json({ invitations });
+      return contractJson(c, GET_WORKSPACE_INVITATIONS_ENDPOINT, { invitations });
     },
   );
 
   router.post(
-    "/workspaces/:id/invitations",
-    zValidate("param", workspaceIdParamSchema),
-    zValidate("json", createWorkspaceInvitationBodySchema),
+    v1Subpath(POST_WORKSPACE_INVITATIONS_ENDPOINT),
+    validateContractParam(workspaceIdParamSchema),
+    validateContractJson(createWorkspaceInvitationBodySchema),
     async (c) => {
       const created = await commandPipeline.run(
         commands.createInvitation,
@@ -335,13 +342,13 @@ function registerWorkspaceInvitationRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(created, 201);
+      return contractJson(c, POST_WORKSPACE_INVITATIONS_ENDPOINT, created, 201);
     },
   );
 
   router.delete(
-    "/workspaces/:id/invitations/:invitationId",
-    zValidate("param", workspaceInvitationParamSchema),
+    v1Subpath(DELETE_WORKSPACE_INVITATION_ENDPOINT),
+    validateContractParam(workspaceInvitationParamSchema),
     async (c) => {
       const { id, invitationId } = c.req.valid("param");
       const result = await commandPipeline.run(
@@ -350,13 +357,13 @@ function registerWorkspaceInvitationRoutes(
         { workspaceId: id, invitationId },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, DELETE_WORKSPACE_INVITATION_ENDPOINT, result);
     },
   );
 
   router.post(
-    "/invitations/:token/accept",
-    zValidate("param", invitationTokenParamSchema),
+    v1Subpath(POST_WORKSPACE_INVITATION_ACCEPT_ENDPOINT),
+    validateContractParam(invitationTokenParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.acceptInvitation,
@@ -368,7 +375,7 @@ function registerWorkspaceInvitationRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, POST_WORKSPACE_INVITATION_ACCEPT_ENDPOINT, result);
     },
   );
 }

@@ -29,6 +29,27 @@ import type {
   UpdatePdfAnnotationInput,
   UploadPdfWorkspaceResult,
 } from "@inkade/core";
+import {
+  DELETE_PDF_ASSET_ANNOTATION_ENDPOINT,
+  DELETE_INGEST_WEBHOOK_ENDPOINT,
+  DELETE_RSS_FEED_ENDPOINT,
+  GET_DOCUMENT_PDF_ASSET_ENDPOINT,
+  GET_INGEST_WEBHOOKS_ENDPOINT,
+  GET_PDF_ASSET_FILE_ENDPOINT,
+  GET_RSS_FEEDS_ENDPOINT,
+  PATCH_PDF_ASSET_ANNOTATION_ENDPOINT,
+  POST_IMPORT_COMMIT_ENDPOINT,
+  POST_IMPORT_PREVIEW_ENDPOINT,
+  POST_INGEST_AUDIO_ENDPOINT,
+  POST_INGEST_WEBHOOKS_ENDPOINT,
+  POST_PDF_ASSET_ANNOTATION_ENDPOINT,
+  POST_PDF_ASSET_DISTILL_PAGE_ENDPOINT,
+  POST_PDF_UPLOAD_ENDPOINT,
+  POST_RSS_FEEDS_ENDPOINT,
+  POST_RSS_FEEDS_SYNC_ALL_ENDPOINT,
+  POST_RSS_FEED_SYNC_ENDPOINT,
+  interpolateEndpointPath,
+} from "@inkade/core/contracts";
 import { buildMultipartBody, type InkadeHttpTransport } from "../http-transport.ts";
 
 export interface ImportMultipartInput {
@@ -93,28 +114,22 @@ export function createImportResource(transport: InkadeHttpTransport): ImportReso
   return {
     preview(input) {
       if ("file" in input) {
-        return transport.requestJson<ImportPreviewResult>("/api/v1/import/preview", {
+        return transport.requestJson<ImportPreviewResult>(POST_IMPORT_PREVIEW_ENDPOINT.path, {
           method: "POST",
           body: buildImportFormData(input),
         });
       }
-      return transport.requestJson<ImportPreviewResult>("/api/v1/import/preview", {
-        method: "POST",
-        body: JSON.stringify(input),
-      });
+      return transport.requestContract(POST_IMPORT_PREVIEW_ENDPOINT, { body: input });
     },
 
     commit(input) {
       if ("file" in input) {
-        return transport.requestJson<ImportCommitResult>("/api/v1/import/commit", {
+        return transport.requestJson<ImportCommitResult>(POST_IMPORT_COMMIT_ENDPOINT.path, {
           method: "POST",
           body: buildImportFormData(input),
         });
       }
-      return transport.requestJson<ImportCommitResult>("/api/v1/import/commit", {
-        method: "POST",
-        body: JSON.stringify(input),
-      });
+      return transport.requestContract(POST_IMPORT_COMMIT_ENDPOINT, { body: input });
     },
   };
 }
@@ -154,63 +169,53 @@ export function createPdfResource(transport: InkadeHttpTransport): PdfResource {
           tags: input.tags,
         },
       );
-      return transport.requestJson<UploadPdfWorkspaceResult>("/api/v1/pdf/upload", {
+      return transport.requestJson<UploadPdfWorkspaceResult>(POST_PDF_UPLOAD_ENDPOINT.path, {
         method: "POST",
         body: fd,
       });
     },
 
     getByDocument(documentId) {
-      return transport.requestJson<{ readonly asset: DocumentAsset | null }>(
-        `/api/v1/documents/${encodeURIComponent(documentId)}/pdf-asset`,
-      );
+      return transport.requestContract(GET_DOCUMENT_PDF_ASSET_ENDPOINT, {
+        params: { id: documentId },
+      });
     },
 
     async fetchBytes(assetId, headers) {
       const res = await transport.requestRaw(
-        `/api/v1/pdf-assets/${encodeURIComponent(assetId)}/file`,
+        interpolateEndpointPath(GET_PDF_ASSET_FILE_ENDPOINT.path, { assetId }),
         headers ? { headers } : {},
       );
       return new Uint8Array(await res.arrayBuffer());
     },
 
     createAnnotation(assetId, input) {
-      return transport.requestJson<PdfAnnotationMutationResult>(
-        `/api/v1/pdf-assets/${encodeURIComponent(assetId)}/annotations`,
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-        },
-      );
+      return transport.requestContract(POST_PDF_ASSET_ANNOTATION_ENDPOINT, {
+        params: { assetId },
+        body: input,
+      });
     },
 
     async updateAnnotation(assetId, annotationId, input) {
-      const res = await transport.requestJson<{ readonly asset: DocumentAsset }>(
-        `/api/v1/pdf-assets/${encodeURIComponent(assetId)}/annotations/${encodeURIComponent(annotationId)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify(input),
-        },
-      );
+      const res = await transport.requestContract(PATCH_PDF_ASSET_ANNOTATION_ENDPOINT, {
+        params: { assetId, annotationId },
+        body: input,
+      });
       return res.asset;
     },
 
     async deleteAnnotation(assetId, annotationId) {
-      const res = await transport.requestJson<{ readonly asset: DocumentAsset }>(
-        `/api/v1/pdf-assets/${encodeURIComponent(assetId)}/annotations/${encodeURIComponent(annotationId)}`,
-        { method: "DELETE" },
-      );
+      const res = await transport.requestContract(DELETE_PDF_ASSET_ANNOTATION_ENDPOINT, {
+        params: { assetId, annotationId },
+      });
       return res.asset;
     },
 
     distillPage(assetId, input) {
-      return transport.requestJson<PdfDistillPageResult>(
-        `/api/v1/pdf-assets/${encodeURIComponent(assetId)}/distill-page`,
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-        },
-      );
+      return transport.requestContract(POST_PDF_ASSET_DISTILL_PAGE_ENDPOINT, {
+        params: { assetId },
+        body: input,
+      });
     },
   };
 }
@@ -226,42 +231,31 @@ export interface RssFeedsResource {
 export function createRssFeedsResource(transport: InkadeHttpTransport): RssFeedsResource {
   return {
     async list() {
-      const res = await transport.requestJson<{ readonly feeds: readonly RssFeedRecord[] }>(
-        "/api/v1/rss-feeds",
-      );
+      const res = await transport.requestContract(GET_RSS_FEEDS_ENDPOINT, {});
       return res.feeds;
     },
 
     async create(input) {
-      const res = await transport.requestJson<{ readonly feed: RssFeedRecord }>(
-        "/api/v1/rss-feeds",
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-        },
-      );
+      const res = await transport.requestContract(POST_RSS_FEEDS_ENDPOINT, {
+        body: input,
+      });
       return res.feed;
     },
 
     async delete(id) {
-      await transport.requestJson<{ readonly deleted: boolean }>(
-        `/api/v1/rss-feeds/${encodeURIComponent(id)}`,
-        { method: "DELETE" },
-      );
+      await transport.requestContract(DELETE_RSS_FEED_ENDPOINT, {
+        params: { id },
+      });
     },
 
     sync(id) {
-      return transport.requestJson<RssSyncResult>(
-        `/api/v1/rss-feeds/${encodeURIComponent(id)}/sync`,
-        { method: "POST" },
-      );
+      return transport.requestContract(POST_RSS_FEED_SYNC_ENDPOINT, {
+        params: { id },
+      });
     },
 
     async syncAll() {
-      const res = await transport.requestJson<{ readonly results: readonly RssSyncResult[] }>(
-        "/api/v1/rss-feeds/sync",
-        { method: "POST" },
-      );
+      const res = await transport.requestContract(POST_RSS_FEEDS_SYNC_ALL_ENDPOINT, {});
       return res.results;
     },
   };
@@ -276,24 +270,18 @@ export interface WebhooksResource {
 export function createWebhooksResource(transport: InkadeHttpTransport): WebhooksResource {
   return {
     async list() {
-      const res = await transport.requestJson<{
-        readonly webhooks: readonly IngestWebhookRecord[];
-      }>("/api/v1/ingest-webhooks");
+      const res = await transport.requestContract(GET_INGEST_WEBHOOKS_ENDPOINT, {});
       return res.webhooks;
     },
 
     create(input) {
-      return transport.requestJson<CreateIngestWebhookResponse>("/api/v1/ingest-webhooks", {
-        method: "POST",
-        body: JSON.stringify(input),
-      });
+      return transport.requestContract(POST_INGEST_WEBHOOKS_ENDPOINT, { body: input });
     },
 
     async delete(id) {
-      await transport.requestJson<{ readonly deleted: boolean }>(
-        `/api/v1/ingest-webhooks/${encodeURIComponent(id)}`,
-        { method: "DELETE" },
-      );
+      await transport.requestContract(DELETE_INGEST_WEBHOOK_ENDPOINT, {
+        params: { id },
+      });
     },
   };
 }
@@ -331,15 +319,12 @@ export function createIngestAudioResource(transport: InkadeHttpTransport): Inges
             transcriptionModel: input.transcriptionModel,
           },
         );
-        return transport.requestJson<AudioTranscribeResult>("/api/v1/ingest/audio", {
+        return transport.requestJson<AudioTranscribeResult>(POST_INGEST_AUDIO_ENDPOINT.path, {
           method: "POST",
           body: fd,
         });
       }
-      return transport.requestJson<AudioTranscribeResult>("/api/v1/ingest/audio", {
-        method: "POST",
-        body: JSON.stringify(input),
-      });
+      return transport.requestContract(POST_INGEST_AUDIO_ENDPOINT, { body: input });
     },
   };
 }

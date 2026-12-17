@@ -1,9 +1,15 @@
 import type { Hono } from "hono";
-import { clipLookupQuerySchema, ingestClipUrlInputSchema } from "@inkade/core";
+import { ingestClipUrlEndpoint, lookupClipEndpoint } from "@inkade/core/contracts";
+import { clipLookupQuerySchema, ingestClipUrlInputSchema } from "@inkade/core/validators";
 import { defineCommand } from "../../application/command-contract.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { zValidate } from "../validation.ts";
+import {
+  contractJson,
+  v1Subpath,
+  validateContractJson,
+  validateContractQuery,
+} from "../contract-route.ts";
 
 export function registerClipRoutes(
   router: Hono<InkadeAppEnv>,
@@ -27,19 +33,27 @@ export function registerClipRoutes(
       services.clipper.commitClipIngest(principal, input, prepared, execCtx),
   });
 
-  router.get("/clips/lookup", zValidate("query", clipLookupQuerySchema), async (c) => {
-    const { url } = c.req.valid("query");
-    const result = await services.clipper.lookupByUrl(c.get("principal"), url);
-    return c.json(result);
-  });
+  router.get(
+    v1Subpath(lookupClipEndpoint),
+    validateContractQuery(clipLookupQuerySchema),
+    async (c) => {
+      const { url } = c.req.valid("query");
+      const result = await services.clipper.lookupByUrl(c.get("principal"), url);
+      return contractJson(c, lookupClipEndpoint, result);
+    },
+  );
 
-  router.post("/clips/ingest-url", zValidate("json", ingestClipUrlInputSchema), async (c) => {
-    const result = await services.commandPipeline.run(
-      ingestCommand,
-      c.get("principal"),
-      c.req.valid("json"),
-      c.get("execCtx"),
-    );
-    return c.json(result, 201);
-  });
+  router.post(
+    v1Subpath(ingestClipUrlEndpoint),
+    validateContractJson(ingestClipUrlInputSchema),
+    async (c) => {
+      const result = await services.commandPipeline.run(
+        ingestCommand,
+        c.get("principal"),
+        c.req.valid("json"),
+        c.get("execCtx"),
+      );
+      return contractJson(c, ingestClipUrlEndpoint, result, 201);
+    },
+  );
 }

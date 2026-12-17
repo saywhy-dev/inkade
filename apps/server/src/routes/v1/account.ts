@@ -1,29 +1,30 @@
 import type { Hono } from "hono";
-import { z } from "zod";
 import {
-  changePasswordInputSchema,
   DEFAULT_LOCAL_OWNER_ID,
   InkadeError,
+  type ApiTokenId,
 } from "@inkade/core";
+import {
+  DELETE_ACCOUNT_SESSION_ENDPOINT,
+  GET_ACCOUNT_SESSIONS_ENDPOINT,
+  POST_ACCOUNT_CHANGE_PASSWORD_ENDPOINT,
+  POST_TOKEN_SELF_REVOKE_ENDPOINT,
+} from "@inkade/core/contracts";
+import {
+  accountSessionIdParamSchema,
+  changePasswordBodySchema,
+} from "@inkade/core/validators";
 import type { InkadeAuth } from "../../auth/better-auth.ts";
 import { defineCommand } from "../../application/command-contract.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { zValidate } from "../validation.ts";
+import {
+  contractJson,
+  v1Subpath,
+  validateContractJson,
+  validateContractParam,
+} from "../contract-route.ts";
 import { restWriteCommand } from "./write-command.ts";
-
-const accountSessionIdParamSchema = z.object({
-  sessionId: z
-    .string()
-    .trim()
-    .min(1)
-    .max(128)
-    .regex(/^[^\r\n\0/\\]+$/, "Invalid session ID"),
-});
-
-const changePasswordBodySchema = changePasswordInputSchema.extend({
-  revokeOtherSessions: z.boolean().optional(),
-});
 
 async function extractAuthErrorMessage(response: Response): Promise<string> {
   let raw = "";
@@ -79,7 +80,7 @@ export function registerAccountRoutes(
 
   const revokeSelfTokenCommand = restWriteCommand<
     Record<string, never>,
-    { readonly revoked: true; readonly tokenId: string }
+    { readonly revoked: true; readonly tokenId: ApiTokenId }
   >({
     kind: "token.self_revoke",
     auditAction: "revoke_self_token",
@@ -154,7 +155,7 @@ export function registerAccountRoutes(
   });
 
   // Keep this before the admin `/tokens/:id/revoke` route so "self" is never parsed as a token ID.
-  router.post("/tokens/self/revoke", async (c) => {
+  router.post(v1Subpath(POST_TOKEN_SELF_REVOKE_ENDPOINT), async (c) => {
     if (c.get("embedSessionId")) {
       throw new InkadeError(
         "FORBIDDEN",
@@ -167,20 +168,20 @@ export function registerAccountRoutes(
       {},
       c.get("execCtx"),
     );
-    return c.json(result);
+    return contractJson(c, POST_TOKEN_SELF_REVOKE_ENDPOINT, result);
   });
 
-  router.get("/account/sessions", async (c) => {
+  router.get(v1Subpath(GET_ACCOUNT_SESSIONS_ENDPOINT), async (c) => {
     const sessions = await services.workspaceSaas.listAccountSessions(
       c.get("principal"),
       c.get("authSessionId") ?? null,
     );
-    return c.json({ sessions });
+    return contractJson(c, GET_ACCOUNT_SESSIONS_ENDPOINT, { sessions });
   });
 
   router.delete(
-    "/account/sessions/:sessionId",
-    zValidate("param", accountSessionIdParamSchema),
+    v1Subpath(DELETE_ACCOUNT_SESSION_ENDPOINT),
+    validateContractParam(accountSessionIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         revokeAccountSessionCommand,
@@ -188,13 +189,13 @@ export function registerAccountRoutes(
         { sessionId: c.req.valid("param").sessionId },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, DELETE_ACCOUNT_SESSION_ENDPOINT, result);
     },
   );
 
   router.post(
-    "/account/change-password",
-    zValidate("json", changePasswordBodySchema),
+    v1Subpath(POST_ACCOUNT_CHANGE_PASSWORD_ENDPOINT),
+    validateContractJson(changePasswordBodySchema),
     async (c) => {
       const principal = c.get("principal");
       if (principal.kind !== "user") {
@@ -216,7 +217,7 @@ export function registerAccountRoutes(
       for (const cookie of result.setCookies) {
         c.header("Set-Cookie", cookie, { append: true });
       }
-      return c.json({ changed: true });
+      return contractJson(c, POST_ACCOUNT_CHANGE_PASSWORD_ENDPOINT, { changed: true });
     },
   );
 }

@@ -11,8 +11,25 @@ import {
   matchProjectScopeRulesInputSchema,
   projectRuleIdParamSchema,
   projectScopeRuleInputSchema,
+  type ProjectRuleId,
   updateApiTokenInputSchema,
 } from "@inkade/core";
+import {
+  DELETE_SCOPE_RULE_ENDPOINT,
+  GET_API_TOKENS_ENDPOINT,
+  GET_AUDIT_BATCHES_ENDPOINT,
+  GET_AUDIT_LOGS_ENDPOINT,
+  GET_SCOPE_RULES_ENDPOINT,
+  PATCH_API_TOKEN_ENDPOINT,
+  PATCH_SCOPE_RULE_ENDPOINT,
+  POST_API_TOKENS_ENDPOINT,
+  POST_API_TOKEN_REVOKE_ENDPOINT,
+  POST_AUDIT_BATCH_ROLLBACK_ENDPOINT,
+  POST_AUDIT_LOG_ROLLBACK_ENDPOINT,
+  POST_SCOPE_RULES_ENDPOINT,
+  POST_SCOPE_RULES_MATCH_ENDPOINT,
+} from "@inkade/core/contracts";
+import { projectScopeRulePatchSchema } from "@inkade/core/validators";
 import {
   DEFAULT_TOKEN_MUTATION_MAX_REQUESTS,
   DEFAULT_TOKEN_MUTATION_WINDOW_MS,
@@ -23,7 +40,13 @@ import {
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv, Principal } from "../../types.ts";
 import { parseOptionalJsonBody } from "../http-io.ts";
-import { zValidate } from "../validation.ts";
+import {
+  contractJson,
+  v1Subpath,
+  validateContractJson,
+  validateContractParam,
+  validateContractQuery,
+} from "../contract-route.ts";
 import { restWriteCommand } from "./write-command.ts";
 
 /**
@@ -93,7 +116,7 @@ function createAdminRouteCommands(services: InkadeServices) {
 
     deleteRule: restWriteCommand<
       { readonly ruleId: Parameters<InkadeServices["scopeRule"]["deleteRule"]>[1] },
-      { readonly deleted: true; readonly id: string }
+      { readonly deleted: true; readonly id: ProjectRuleId }
     >({
       kind: "scope_rule.delete",
       auditAction: "delete_scope_rule",
@@ -132,27 +155,31 @@ export function registerAdminRoutes(
     );
   };
 
-  router.get("/tokens", async (c) => {
+  router.get(v1Subpath(GET_API_TOKENS_ENDPOINT), async (c) => {
     const tokens = await services.token.listTokens(c.get("principal"));
-    return c.json({ tokens });
+    return contractJson(c, GET_API_TOKENS_ENDPOINT, { tokens });
   });
 
-  router.post("/tokens", zValidate("json", createApiTokenInputSchema), async (c) => {
-    const principal = c.get("principal");
-    consumeTokenMutationBudget(principal);
-    const created = await commandPipeline.run(
-      commands.createToken,
-      principal,
-      c.req.valid("json"),
-      c.get("execCtx"),
-    );
-    return c.json(created, 201);
-  });
+  router.post(
+    v1Subpath(POST_API_TOKENS_ENDPOINT),
+    validateContractJson(createApiTokenInputSchema),
+    async (c) => {
+      const principal = c.get("principal");
+      consumeTokenMutationBudget(principal);
+      const created = await commandPipeline.run(
+        commands.createToken,
+        principal,
+        c.req.valid("json"),
+        c.get("execCtx"),
+      );
+      return contractJson(c, POST_API_TOKENS_ENDPOINT, created, 201);
+    },
+  );
 
   router.patch(
-    "/tokens/:id",
-    zValidate("param", apiTokenIdParamSchema),
-    zValidate("json", updateApiTokenInputSchema),
+    v1Subpath(PATCH_API_TOKEN_ENDPOINT),
+    validateContractParam(apiTokenIdParamSchema),
+    validateContractJson(updateApiTokenInputSchema),
     async (c) => {
       const principal = c.get("principal");
       consumeTokenMutationBudget(principal);
@@ -165,50 +192,58 @@ export function registerAdminRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, PATCH_API_TOKEN_ENDPOINT, result);
     },
   );
 
-  router.post("/tokens/:id/revoke", zValidate("param", apiTokenIdParamSchema), async (c) => {
-    const principal = c.get("principal");
-    consumeTokenMutationBudget(principal);
-    const result = await commandPipeline.run(
-      commands.revokeToken,
-      principal,
-      { tokenId: c.req.valid("param").id },
-      c.get("execCtx"),
-    );
-    return c.json(result);
-  });
+  router.post(
+    v1Subpath(POST_API_TOKEN_REVOKE_ENDPOINT),
+    validateContractParam(apiTokenIdParamSchema),
+    async (c) => {
+      const principal = c.get("principal");
+      consumeTokenMutationBudget(principal);
+      const result = await commandPipeline.run(
+        commands.revokeToken,
+        principal,
+        { tokenId: c.req.valid("param").id },
+        c.get("execCtx"),
+      );
+      return contractJson(c, POST_API_TOKEN_REVOKE_ENDPOINT, result);
+    },
+  );
 
-  router.get("/scope-rules", async (c) => {
+  router.get(v1Subpath(GET_SCOPE_RULES_ENDPOINT), async (c) => {
     const rules = await services.scopeRule.listRules(c.get("principal"));
-    return c.json({ rules });
+    return contractJson(c, GET_SCOPE_RULES_ENDPOINT, { rules });
   });
 
   router.post(
-    "/scope-rules/match",
-    zValidate("json", matchProjectScopeRulesInputSchema),
+    v1Subpath(POST_SCOPE_RULES_MATCH_ENDPOINT),
+    validateContractJson(matchProjectScopeRulesInputSchema),
     async (c) => {
       const result = await services.scopeRule.matchRules(c.get("principal"), c.req.valid("json"));
-      return c.json(result);
+      return contractJson(c, POST_SCOPE_RULES_MATCH_ENDPOINT, result);
     },
   );
 
-  router.post("/scope-rules", zValidate("json", projectScopeRuleInputSchema), async (c) => {
-    const result = await commandPipeline.run(
-      commands.createRule,
-      c.get("principal"),
-      c.req.valid("json"),
-      c.get("execCtx"),
-    );
-    return c.json(result, 201);
-  });
+  router.post(
+    v1Subpath(POST_SCOPE_RULES_ENDPOINT),
+    validateContractJson(projectScopeRuleInputSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.createRule,
+        c.get("principal"),
+        c.req.valid("json"),
+        c.get("execCtx"),
+      );
+      return contractJson(c, POST_SCOPE_RULES_ENDPOINT, result, 201);
+    },
+  );
 
   router.patch(
-    "/scope-rules/:id",
-    zValidate("param", projectRuleIdParamSchema),
-    zValidate("json", projectScopeRuleInputSchema.partial()),
+    v1Subpath(PATCH_SCOPE_RULE_ENDPOINT),
+    validateContractParam(projectRuleIdParamSchema),
+    validateContractJson(projectScopeRulePatchSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.updateRule,
@@ -219,45 +254,61 @@ export function registerAdminRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, PATCH_SCOPE_RULE_ENDPOINT, result);
     },
   );
 
-  router.delete("/scope-rules/:id", zValidate("param", projectRuleIdParamSchema), async (c) => {
-    const result = await commandPipeline.run(
-      commands.deleteRule,
-      c.get("principal"),
-      { ruleId: c.req.valid("param").id },
-      c.get("execCtx"),
-    );
-    return c.json(result);
-  });
+  router.delete(
+    v1Subpath(DELETE_SCOPE_RULE_ENDPOINT),
+    validateContractParam(projectRuleIdParamSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.deleteRule,
+        c.get("principal"),
+        { ruleId: c.req.valid("param").id },
+        c.get("execCtx"),
+      );
+      return contractJson(c, DELETE_SCOPE_RULE_ENDPOINT, result);
+    },
+  );
 
-  router.get("/audit-logs", zValidate("query", listAuditLogsQuerySchema), async (c) => {
-    const auditLogs = await services.audit.listLogs(c.get("principal"), c.req.valid("query"));
-    return c.json({ auditLogs });
-  });
-
-  router.post("/audit-logs/:id/rollback", zValidate("param", auditLogIdParamSchema), async (c) => {
-    const result = await services.auditRollback.rollback(
-      c.get("principal"),
-      c.req.valid("param").id,
-      c.get("execCtx"),
-    );
-    return c.json(result);
-  });
-
-  router.get("/audit-batches", zValidate("query", listAuditBatchesQuerySchema), async (c) => {
-    const { limit } = c.req.valid("query");
-    const batches = await services.audit.listBatchSummaries(c.get("principal"), limit);
-    return c.json({ batches });
-  });
+  router.get(
+    v1Subpath(GET_AUDIT_LOGS_ENDPOINT),
+    validateContractQuery(listAuditLogsQuerySchema),
+    async (c) => {
+      const auditLogs = await services.audit.listLogs(c.get("principal"), c.req.valid("query"));
+      return contractJson(c, GET_AUDIT_LOGS_ENDPOINT, { auditLogs });
+    },
+  );
 
   router.post(
-    "/audit/batches/:batchId/rollback",
-    zValidate("param", auditBatchIdParamSchema),
+    v1Subpath(POST_AUDIT_LOG_ROLLBACK_ENDPOINT),
+    validateContractParam(auditLogIdParamSchema),
     async (c) => {
-      const rawBody = await parseOptionalJsonBody<unknown>(c.req);
+      const result = await services.auditRollback.rollback(
+        c.get("principal"),
+        c.req.valid("param").id,
+        c.get("execCtx"),
+      );
+      return contractJson(c, POST_AUDIT_LOG_ROLLBACK_ENDPOINT, result);
+    },
+  );
+
+  router.get(
+    v1Subpath(GET_AUDIT_BATCHES_ENDPOINT),
+    validateContractQuery(listAuditBatchesQuerySchema),
+    async (c) => {
+      const { limit } = c.req.valid("query");
+      const batches = await services.audit.listBatchSummaries(c.get("principal"), limit);
+      return contractJson(c, GET_AUDIT_BATCHES_ENDPOINT, { batches });
+    },
+  );
+
+  router.post(
+    v1Subpath(POST_AUDIT_BATCH_ROLLBACK_ENDPOINT),
+    validateContractParam(auditBatchIdParamSchema),
+    async (c) => {
+      const rawBody = await parseOptionalJsonBody<unknown>(c.req.raw);
       const parsed = batchRollbackInputSchema.safeParse(rawBody);
       if (!parsed.success) {
         throw new InkadeError("VALIDATION_ERROR", "Invalid batch rollback payload", {
@@ -270,7 +321,7 @@ export function registerAdminRoutes(
         parsed.data,
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, POST_AUDIT_BATCH_ROLLBACK_ENDPOINT, result);
     },
   );
 }

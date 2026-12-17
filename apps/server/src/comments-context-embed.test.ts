@@ -890,6 +890,163 @@ describe("V2 Entity Comments, 1-hop ContextPacks, Viewer Context, and Embed v1 r
     expect(downloaded).toEqual(TINY_PNG_BYTES);
   });
 
+  test("dispatchCommentToAgent reconciles inline blob refs on body update identically to updateComment", async () => {
+    let clockNow = Date.now();
+    const harness = await startTestServer({
+      prefix: "inkade-dispatch-inline-blob-",
+      now: () => clockNow,
+    });
+    const ownerSdk = createInkadeClient({ baseUrl: harness.baseUrl });
+    const doc = await ownerSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Dispatch inline ref host",
+      contentMarkdown: "host body",
+    });
+    const upload = (name: string, content: string) =>
+      ownerSdk.attachments.upload({
+        filename: name,
+        mimeType: "application/octet-stream",
+        data: new TextEncoder().encode(content),
+      });
+    const inlineRef = (attachmentId: string) =>
+      `![inline](/api/v1/attachments/${attachmentId}/download)`;
+
+    const updateOld = await upload("update-old.bin", "update-old-bytes");
+    const updateNew = await upload("update-new.bin", "update-new-bytes");
+    const dispatchOld = await upload("dispatch-old.bin", "dispatch-old-bytes");
+    const dispatchNew = await upload("dispatch-new.bin", "dispatch-new-bytes");
+
+    const updateTarget = await ownerSdk.comments.create({
+      targetType: "document",
+      targetId: doc.id,
+      anchorKind: "entity",
+      bodyMarkdown: inlineRef(updateOld.attachment.id),
+    });
+    const dispatchTarget = await ownerSdk.comments.create({
+      targetType: "document",
+      targetId: doc.id,
+      anchorKind: "entity",
+      bodyMarkdown: inlineRef(dispatchOld.attachment.id),
+    });
+
+    await ownerSdk.comments.update(updateTarget.id, {
+      bodyMarkdown: inlineRef(updateNew.attachment.id),
+    });
+    const dispatched = await ownerSdk.comments.dispatch(dispatchTarget.id, {
+      bodyMarkdown: inlineRef(dispatchNew.attachment.id),
+    });
+    expect(dispatched.comment.bodyMarkdown).toBe(inlineRef(dispatchNew.attachment.id));
+
+    const bindingSnapshot = async (commentId: string, oldBlobId: string, newBlobId: string) => {
+      const rows = await harness.instance.kernel.blob.listObjectBlobs(
+        DEFAULT_WORKSPACE_ID,
+        "document",
+        doc.id,
+        { sourceRefId: commentId, includeDeleted: true },
+      );
+      return rows
+        .map((row) => ({
+          role: row.role,
+          source: row.source,
+          sourceRefIdMatches: row.sourceRefId === commentId,
+          blob: row.blobId === oldBlobId ? "old" : row.blobId === newBlobId ? "new" : row.blobId,
+          retired: row.deletedAt !== null,
+        }))
+        .sort((a, b) => `${a.blob}:${a.retired}`.localeCompare(`${b.blob}:${b.retired}`));
+    };
+
+    const updateSnapshot = await bindingSnapshot(
+      updateTarget.id,
+      updateOld.attachment.id,
+      updateNew.attachment.id,
+    );
+    const dispatchSnapshot = await bindingSnapshot(
+      dispatchTarget.id,
+      dispatchOld.attachment.id,
+      dispatchNew.attachment.id,
+    );
+    expect(dispatchSnapshot).toEqual(updateSnapshot);
+    expect(
+      dispatchSnapshot.some(
+        (row) => row.blob === "new" && row.source === "inline_ref" && !row.retired,
+      ),
+    ).toBe(true);
+    expect(dispatchSnapshot.some((row) => row.blob === "old" && row.retired)).toBe(true);
+
+    const liveDispatchBindings = await harness.instance.kernel.blob.listObjectBlobs(
+      DEFAULT_WORKSPACE_ID,
+      "document",
+      doc.id,
+      { sourceRefId: dispatchTarget.id },
+    );
+    expect(liveDispatchBindings.map((row) => row.blobId)).toEqual([dispatchNew.attachment.id]);
+
+    clockNow += 3 * 60 * 60 * 1000;
+    const orphans = await ownerSdk.attachments.list({ orphanOnly: true });
+    const orphanIds = orphans.map((item) => item.id);
+    expect(orphanIds).toContain(dispatchOld.attachment.id);
+    expect(orphanIds).not.toContain(dispatchNew.attachment.id);
+    await ownerSdk.attachments.cleanupOrphans([dispatchOld.attachment.id]);
+    const downloaded = await ownerSdk.attachments.download(
+      asAttachmentId(dispatchNew.attachment.id),
+    );
+    expect(new TextDecoder().decode(downloaded)).toBe("dispatch-new-bytes");
+  });
+
+  test("dispatchCommentToAgent skips comment writes and inline blob reconciliation when bodyMarkdown is unchanged", async () => {
+    const { baseUrl, instance } = await startTestServer({ prefix: "inkade-dispatch-noop-" });
+    const ownerSdk = createInkadeClient({ baseUrl });
+    const doc = await ownerSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Dispatch noop host",
+      contentMarkdown: "host body",
+    });
+    const uploaded = await ownerSdk.attachments.upload({
+      filename: "noop-inline.bin",
+      mimeType: "application/octet-stream",
+      data: new TextEncoder().encode("noop-inline-bytes"),
+    });
+    const bodyMarkdown = `![inline](/api/v1/attachments/${uploaded.attachment.id}/download)`;
+    const created = await ownerSdk.comments.create({
+      targetType: "document",
+      targetId: doc.id,
+      anchorKind: "entity",
+      bodyMarkdown,
+    });
+
+    const objectStore = instance.kernel.object;
+    const originalUpdateComment = objectStore.updateComment.bind(objectStore);
+    let updateCommentCalls = 0;
+    objectStore.updateComment = async (...args) => {
+      updateCommentCalls += 1;
+      return originalUpdateComment(...args);
+    };
+    const blobStore = instance.kernel.blob;
+    const originalReconcileInlineBlobRefs = blobStore.reconcileInlineBlobRefs.bind(blobStore);
+    let reconcileCalls = 0;
+    blobStore.reconcileInlineBlobRefs = (input) => {
+      reconcileCalls += 1;
+      return originalReconcileInlineBlobRefs(input);
+    };
+
+    try {
+      const sameBody = await ownerSdk.comments.dispatch(created.id, { bodyMarkdown });
+      const omittedBody = await ownerSdk.comments.dispatch(created.id, {});
+      expect(sameBody.comment.bodyMarkdown).toBe(bodyMarkdown);
+      expect(omittedBody.comment.bodyMarkdown).toBe(bodyMarkdown);
+      expect(updateCommentCalls).toBe(0);
+      expect(reconcileCalls).toBe(0);
+      expect(sameBody.comment.version).toBe(created.version);
+      expect(omittedBody.comment.version).toBe(created.version);
+      expect(omittedBody.comment.updatedAt).toBe(created.updatedAt);
+    } finally {
+      objectStore.updateComment = originalUpdateComment;
+      blobStore.reconcileInlineBlobRefs = originalReconcileInlineBlobRefs;
+    }
+  });
+
   test("comment creation degrades stale mention bindings to null without 409, forwards bridgeSessionId, and explicit dispatch stays fail-closed", async () => {
     const { baseUrl, instance } = await startPhase49Server();
     const ownerSdk = createInkadeClient({ baseUrl });

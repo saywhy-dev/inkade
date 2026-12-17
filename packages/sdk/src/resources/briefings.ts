@@ -2,27 +2,28 @@ import type {
   AgentBriefingJobRecord,
   AgentBriefingRunRecord,
   BriefingJobId,
-  BriefingPresetTemplate,
   BriefingRunId,
-  BriefingRunStatus,
   CreateBriefingJobInput,
   RunBriefingJobInput,
   UpdateBriefingJobInput,
 } from "@inkade/core";
-import { buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
+import {
+  DELETE_BRIEFING_JOB_ENDPOINT,
+  GET_BRIEFING_JOBS_ENDPOINT,
+  GET_BRIEFING_JOB_ENDPOINT,
+  GET_BRIEFING_RUNS_ENDPOINT,
+  PATCH_BRIEFING_JOB_ENDPOINT,
+  POST_BRIEFING_JOBS_ENDPOINT,
+  POST_BRIEFING_JOB_RUN_ENDPOINT,
+  POST_BRIEFING_RUN_DISMISS_ENDPOINT,
+  type BriefingRunsListQuery,
+  type ListBriefingJobsResponse as CoreListBriefingJobsResponse,
+} from "@inkade/core/contracts";
+import type { InkadeHttpTransport } from "../http-transport.ts";
 
-export interface ListBriefingJobsResponse {
-  readonly jobs: readonly AgentBriefingJobRecord[];
-  readonly presets: readonly BriefingPresetTemplate[];
-}
+export type ListBriefingJobsResponse = CoreListBriefingJobsResponse;
 
-export interface ListBriefingRunsParams {
-  readonly jobId?: BriefingJobId | undefined;
-  readonly status?: BriefingRunStatus | undefined;
-  readonly undismissedOnly?: boolean | undefined;
-  readonly limit?: number | undefined;
-  readonly offset?: number | undefined;
-}
+export type ListBriefingRunsParams = BriefingRunsListQuery;
 
 export interface BriefingsResource {
   listJobs(): Promise<ListBriefingJobsResponse>;
@@ -38,76 +39,55 @@ export interface BriefingsResource {
 export function createBriefingsResource(transport: InkadeHttpTransport): BriefingsResource {
   return {
     listJobs() {
-      return transport.requestJson<ListBriefingJobsResponse>("/api/v1/briefings/jobs");
+      return transport.requestContract(GET_BRIEFING_JOBS_ENDPOINT, {});
     },
 
     async getJob(jobId) {
-      const res = await transport.requestJson<{ readonly job: AgentBriefingJobRecord }>(
-        `/api/v1/briefings/jobs/${encodeURIComponent(jobId)}`,
-      );
+      const res = await transport.requestContract(GET_BRIEFING_JOB_ENDPOINT, {
+        params: { id: jobId },
+      });
       return res.job;
     },
 
     async createJob(input) {
-      const res = await transport.requestJson<{ readonly job: AgentBriefingJobRecord }>(
-        "/api/v1/briefings/jobs",
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-        },
-      );
+      const res = await transport.requestContract(POST_BRIEFING_JOBS_ENDPOINT, {
+        body: input,
+      });
       return res.job;
     },
 
     async updateJob(jobId, input) {
-      const res = await transport.requestJson<{ readonly job: AgentBriefingJobRecord }>(
-        `/api/v1/briefings/jobs/${encodeURIComponent(jobId)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify(input),
-        },
-      );
+      const res = await transport.requestContract(PATCH_BRIEFING_JOB_ENDPOINT, {
+        params: { id: jobId },
+        body: input,
+      });
       return res.job;
     },
 
     deleteJob(jobId) {
-      return transport.requestJson<{ readonly deleted: true; readonly id: BriefingJobId }>(
-        `/api/v1/briefings/jobs/${encodeURIComponent(jobId)}`,
-        { method: "DELETE" },
-      );
+      return transport.requestContract(DELETE_BRIEFING_JOB_ENDPOINT, {
+        params: { id: jobId },
+      });
     },
 
     async runJobNow(jobId, input) {
-      const res = await transport.requestJson<{ readonly run: AgentBriefingRunRecord }>(
-        `/api/v1/briefings/jobs/${encodeURIComponent(jobId)}/run`,
-        {
-          method: "POST",
-          ...(input !== undefined ? { body: JSON.stringify(input) } : {}),
-        },
-      );
+      const res = await transport.requestContract(POST_BRIEFING_JOB_RUN_ENDPOINT, {
+        params: { id: jobId },
+        body: input,
+      });
       return res.run;
     },
 
     listRuns(params = {}) {
-      const qs = buildQuery({
-        jobId: params.jobId,
-        status: params.status,
-        undismissedOnly: params.undismissedOnly,
-        limit: params.limit,
-        offset: params.offset,
-      });
       return transport
-        .requestJson<{ readonly runs: readonly AgentBriefingRunRecord[] }>(
-          `/api/v1/briefings/runs${qs}`,
-        )
+        .requestContract(GET_BRIEFING_RUNS_ENDPOINT, { query: params })
         .then((res) => res.runs);
     },
 
     async dismissRun(runId) {
-      const res = await transport.requestJson<{ readonly run: AgentBriefingRunRecord }>(
-        `/api/v1/briefings/runs/${encodeURIComponent(runId)}/dismiss`,
-        { method: "POST" },
-      );
+      const res = await transport.requestContract(POST_BRIEFING_RUN_DISMISS_ENDPOINT, {
+        params: { runId },
+      });
       return res.run;
     },
   };

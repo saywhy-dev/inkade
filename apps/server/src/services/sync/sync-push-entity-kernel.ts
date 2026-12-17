@@ -31,7 +31,7 @@ import {
   loadAuthorizedProject,
   rethrowAsResourceNotFound,
 } from "../scope-guard.ts";
-import { promoteDelegatedTaskToStartedInTx } from "../task/delegation.ts";
+import { promoteDelegatedTaskOnRunningBindingInTx } from "../task/delegation.ts";
 import { assertNoProtectedSyncFields } from "./protected-fields.ts";
 import {
   handleCommentLinkSyncOp,
@@ -421,9 +421,7 @@ async function handleThreadBindingSyncOp(
       });
       const updated = await deps.kernel.withTx(async () => {
         const row = await deps.kernel.object.upsertThreadBinding(wsId, parsed, { id: existing.id });
-        if (existing.status === "queued" && row.status === "running") {
-          await promoteDelegatedTaskToStartedInTx(deps.kernel, wsId, row);
-        }
+        await promoteDelegatedTaskOnRunningBindingInTx(deps.kernel, wsId, row);
         return row;
       });
       return { status: "applied", canonicalEntityId: updated.id, entity: updated, mutated: true };
@@ -431,9 +429,7 @@ async function handleThreadBindingSyncOp(
     const parsedPatch = updateThreadBindingInputSchema.parse(op.input);
     const updated = await deps.kernel.withTx(async () => {
       const row = await deps.kernel.object.updateThreadBinding(wsId, existing.id, parsedPatch);
-      if (existing.status === "queued" && row.status === "running") {
-        await promoteDelegatedTaskToStartedInTx(deps.kernel, wsId, row);
-      }
+      await promoteDelegatedTaskOnRunningBindingInTx(deps.kernel, wsId, row);
       return row;
     });
     return { status: "applied", canonicalEntityId: updated.id, entity: updated, mutated: true };
@@ -449,9 +445,7 @@ async function handleThreadBindingSyncOp(
       id: op.entityId,
       createdByTokenId: principal.kind === "token" ? principal.tokenId : null,
     });
-    if (row.status === "running") {
-      await promoteDelegatedTaskToStartedInTx(deps.kernel, wsId, row);
-    }
+    await promoteDelegatedTaskOnRunningBindingInTx(deps.kernel, wsId, row);
     return row;
   });
   return { status: "applied", canonicalEntityId: created.id, entity: created, mutated: true };

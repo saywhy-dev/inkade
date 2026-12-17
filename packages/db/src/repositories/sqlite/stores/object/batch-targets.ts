@@ -130,7 +130,7 @@ function loadOutlineNodeRowsSync(
 
 interface DocumentRowWithTriage {
   readonly document: typeof documents.$inferSelect;
-  readonly triage: DocumentTriageState | undefined;
+  readonly triage: DocumentTriageState | null;
 }
 
 /**
@@ -154,7 +154,7 @@ function loadDocumentRowsSync(
     for (const row of rows) {
       map.set(row.document.id, {
         document: row.document,
-        triage: row.triage ? mapTriageRow(row.triage) : undefined,
+        triage: row.triage ? mapTriageRow(row.triage) : null,
       });
     }
   }

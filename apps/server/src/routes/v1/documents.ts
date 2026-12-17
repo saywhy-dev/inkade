@@ -1,14 +1,58 @@
 import type { Hono } from "hono";
-import { z } from "zod";
 import {
-  asDocumentId, batchTriageDocumentsInputSchema, createDocumentInputSchema, dailyDateSchema,
-  deleteDocumentQuerySchema, documentGraphQuerySchema, documentIdParamSchema,
-  type BatchTriageDocumentsInput, type BatchTriageDocumentsResponse, type DocumentRecord,
-  documentRevisionRestoreParamSchema, InkadeError, type PropertySchemaValidationResult,
-  linkDocumentTargetInputSchema, listDocumentsQuerySchema, listRevisionsQuerySchema, parseDocumentOnceCached,
-  patchDocumentSectionInputSchema, relatedDocumentsQuerySchema, revisionDiffQuerySchema,
-  scaffoldDocumentInputSchema, updateDocumentInputSchema,
+  asDocumentId,
+  InkadeError,
+  parseDocumentOnceCached,
+  type BatchTriageDocumentsInput,
+  type BatchTriageDocumentsResponse,
+  type DocumentRecord,
+  type PropertySchemaValidationResult,
 } from "@inkade/core";
+import {
+  attestDocumentEndpoint,
+  batchTriageDocumentsEndpoint,
+  createDocumentEndpoint,
+  deleteDocumentEndpoint,
+  ensureDailyDocumentEndpoint,
+  getDailyDocumentEndpoint,
+  getDocumentEndpoint,
+  getDocumentGraphEndpoint,
+  getDocumentRevisionDiffEndpoint,
+  getRelatedDocumentsEndpoint,
+  linkDocumentTargetEndpoint,
+  listDocumentBacklinksEndpoint,
+  listDocumentNodesEndpoint,
+  listDocumentRevisionsEndpoint,
+  listDocumentUnlinkedMentionsEndpoint,
+  listDocumentsEndpoint,
+  patchDocumentSectionEndpoint,
+  readAgentUpdateDocumentEndpoint,
+  restoreDocumentEndpoint,
+  restoreDocumentRevisionEndpoint,
+  scaffoldDocumentEndpoint,
+  trashDocumentEndpoint,
+  updateDocumentEndpoint,
+  type DailyOutlineResponse,
+} from "@inkade/core/contracts";
+import {
+  attestDocumentBodySchema,
+  batchTriageDocumentsInputSchema,
+  createDocumentInputSchema,
+  dailyDateParamSchema,
+  deleteDocumentQuerySchema,
+  documentGraphQuerySchema,
+  documentIdParamSchema,
+  documentRevisionRestoreParamSchema,
+  linkDocumentTargetInputSchema,
+  listDocumentsQuerySchema,
+  listRevisionsQuerySchema,
+  patchDocumentSectionInputSchema,
+  relatedDocumentsQuerySchema,
+  restoreRevisionBodySchema,
+  revisionDiffQuerySchema,
+  scaffoldDocumentInputSchema,
+  updateDocumentInputSchema,
+} from "@inkade/core/validators";
 import { defineCommand } from "../../application/command-contract.ts";
 import { buildUntrustedDataNotice, deriveDocumentTrustTier } from "../../lib/trust.ts";
 import { computeRequestHash, readIdempotencyKey } from "../../services/idempotency-service.ts";
@@ -16,16 +60,16 @@ import type { PreparedBatchTriageDocuments } from "../../services/document-servi
 import type { InkadeServices } from "../../services/index.ts";
 import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { Principal, InkadeAppEnv } from "../../types.ts";
+import {
+  contractJson,
+  v1Subpath,
+  validateContractJson,
+  validateContractParam,
+  validateContractQuery,
+} from "../contract-route.ts";
 import { parseOptionalJsonBody } from "../http-io.ts";
-import { zValidate } from "../validation.ts";
 import { registerDocumentTransferRoutes } from "./document-transfer.ts";
 import { replayOrNull, restWriteCommand } from "./write-command.ts";
-
-const restoreRevisionBodySchema = z
-  .object({
-    expectedVersion: z.number().int().positive().optional(),
-  })
-  .strict();
 
 type DocumentCreateResponse = {
   readonly document: DocumentRecord;
@@ -59,11 +103,6 @@ async function prepareLargeDocumentBody(contentMarkdown: string | undefined): Pr
   parseDocumentOnceCached(contentMarkdown ?? "");
   await Bun.sleep(0);
 }
-
-const attestDocumentBodySchema = z.object({
-  expectedVersion: z.number().int().positive().optional(),
-  expectedContentHash: z.string().trim().min(1).max(128).optional(),
-});
 
 async function summarizeDocumentWrite(
   services: InkadeServices,
@@ -144,7 +183,7 @@ function createDocumentRouteCommands(services: InkadeServices) {
         ),
     }),
 
-    ensureDaily: restWriteCommand<{ readonly date: string }, { readonly created?: boolean }>({
+    ensureDaily: restWriteCommand<{ readonly date: string }, DailyOutlineResponse>({
       kind: "outline.ensure_daily",
       auditAction: "ensure_daily_outline",
       mutatesSync: true,
@@ -265,7 +304,11 @@ function createDocumentRouteCommands(services: InkadeServices) {
     }),
 
     attest: restWriteCommand<
-      { readonly documentId: DocumentRecord["id"]; readonly expectedContentHash?: string | undefined },
+      {
+        readonly documentId: DocumentRecord["id"];
+        readonly expectedVersion?: number | undefined;
+        readonly expectedContentHash?: string | undefined;
+      },
       { readonly document: DocumentRecord }
     >({
       kind: "document.attest",
@@ -277,8 +320,11 @@ function createDocumentRouteCommands(services: InkadeServices) {
           const attested = await document.attestOwnerDocument(
             principal,
             input.documentId,
-            input.expectedContentHash !== undefined
-              ? { expectedContentHash: input.expectedContentHash }
+            input.expectedVersion !== undefined || input.expectedContentHash !== undefined
+              ? {
+                  expectedVersion: input.expectedVersion,
+                  expectedContentHash: input.expectedContentHash,
+                }
               : undefined,
             execCtx,
           );
@@ -322,60 +368,68 @@ function registerDocumentReadRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
 ): void {
-  router.get("/documents", zValidate("query", listDocumentsQuerySchema), async (c) => {
-    const result = await services.document.listDocumentsPage(
-      c.get("principal"),
-      c.req.valid("query"),
-    );
-    return c.json(result);
-  });
+  router.get(
+    v1Subpath(listDocumentsEndpoint),
+    validateContractQuery(listDocumentsQuerySchema),
+    async (c) => {
+      const result = await services.document.listDocumentsPage(
+        c.get("principal"),
+        c.req.valid("query"),
+      );
+      return contractJson(c, listDocumentsEndpoint, result);
+    },
+  );
 
   router.get(
-    "/documents/daily/:date",
-    zValidate("param", z.object({ date: dailyDateSchema })),
+    v1Subpath(getDailyDocumentEndpoint),
+    validateContractParam(dailyDateParamSchema),
     async (c) => {
       const result = await services.outline.getDailyOutline(
         c.get("principal"),
         c.req.valid("param").date,
       );
-      return c.json(result);
+      return contractJson(c, getDailyDocumentEndpoint, result);
     },
   );
 
-  router.get("/documents/:id", zValidate("param", documentIdParamSchema), async (c) => {
-    const principal = c.get("principal");
-    const document = await services.document.getDocument(principal, c.req.valid("param").id);
-    const nodes =
-      document.kind === "outline"
-        ? await services.outline.listNodes(principal, document.id)
-        : undefined;
-    const trustTier = deriveDocumentTrustTier(document);
-    const untrustedDataNotice = buildUntrustedDataNotice(trustTier, document.sourceMeta);
-    return c.json({
-      ...(nodes ? { document, nodes } : { document }),
-      trustTier,
-      ...(untrustedDataNotice ? { untrustedDataNotice } : {}),
-    });
-  });
+  router.get(
+    v1Subpath(getDocumentEndpoint),
+    validateContractParam(documentIdParamSchema),
+    async (c) => {
+      const principal = c.get("principal");
+      const document = await services.document.getDocument(principal, c.req.valid("param").id);
+      const nodes =
+        document.kind === "outline"
+          ? await services.outline.listNodes(principal, document.id)
+          : undefined;
+      const trustTier = deriveDocumentTrustTier(document);
+      const untrustedDataNotice = buildUntrustedDataNotice(trustTier, document.sourceMeta);
+      return contractJson(c, getDocumentEndpoint, {
+        ...(nodes ? { document, nodes } : { document }),
+        trustTier,
+        ...(untrustedDataNotice ? { untrustedDataNotice } : {}),
+      });
+    },
+  );
 
   router.get(
-    "/documents/:id/revisions",
-    zValidate("param", documentIdParamSchema),
-    zValidate("query", listRevisionsQuerySchema),
+    v1Subpath(listDocumentRevisionsEndpoint),
+    validateContractParam(documentIdParamSchema),
+    validateContractQuery(listRevisionsQuerySchema),
     async (c) => {
       const revisions = await services.document.listRevisions(
         c.get("principal"),
         c.req.valid("param").id,
         c.req.valid("query"),
       );
-      return c.json({ revisions });
+      return contractJson(c, listDocumentRevisionsEndpoint, { revisions });
     },
   );
 
   router.get(
-    "/documents/:id/revisions/diff",
-    zValidate("param", documentIdParamSchema),
-    zValidate("query", revisionDiffQuerySchema),
+    v1Subpath(getDocumentRevisionDiffEndpoint),
+    validateContractParam(documentIdParamSchema),
+    validateContractQuery(revisionDiffQuerySchema),
     async (c) => {
       const { from, to } = c.req.valid("query");
       const diff = await services.document.getRevisionDiff(
@@ -384,7 +438,7 @@ function registerDocumentReadRoutes(
         from,
         to,
       );
-      return c.json(diff);
+      return contractJson(c, getDocumentRevisionDiffEndpoint, diff);
     },
   );
 }
@@ -396,37 +450,45 @@ function registerDocumentCrudRoutes(
 ): void {
   const { commandPipeline } = services;
 
-  router.post("/documents", zValidate("json", createDocumentInputSchema), async (c) => {
-    const idempotencyKey = readIdempotencyKey(c.req.raw.headers);
-    const input = c.req.valid("json");
-    const outcome = await commandPipeline.run(
-      commands.create,
-      c.get("principal"),
-      {
-        input,
-        ...(idempotencyKey !== null
-          ? { idempotencyKey, requestHash: computeRequestHash(input) }
-          : {}),
-      },
-      c.get("execCtx"),
-    );
-    const { replayed, ...body } = outcome;
-    return c.json(body, replayed ? 200 : 201);
-  });
-
-  router.post("/documents/scaffold", zValidate("json", scaffoldDocumentInputSchema), async (c) => {
-    const result = await commandPipeline.run(
-      commands.scaffold,
-      c.get("principal"),
-      c.req.valid("json"),
-      c.get("execCtx"),
-    );
-    return c.json(result, 201);
-  });
+  router.post(
+    v1Subpath(createDocumentEndpoint),
+    validateContractJson(createDocumentInputSchema),
+    async (c) => {
+      const idempotencyKey = readIdempotencyKey(c.req.raw.headers);
+      const input = c.req.valid("json");
+      const outcome = await commandPipeline.run(
+        commands.create,
+        c.get("principal"),
+        {
+          input,
+          ...(idempotencyKey !== null
+            ? { idempotencyKey, requestHash: computeRequestHash(input) }
+            : {}),
+        },
+        c.get("execCtx"),
+      );
+      const { replayed, ...body } = outcome;
+      return contractJson(c, createDocumentEndpoint, body, replayed ? 200 : 201);
+    },
+  );
 
   router.post(
-    "/documents/batch-triage",
-    zValidate("json", batchTriageDocumentsInputSchema),
+    v1Subpath(scaffoldDocumentEndpoint),
+    validateContractJson(scaffoldDocumentInputSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.scaffold,
+        c.get("principal"),
+        c.req.valid("json"),
+        c.get("execCtx"),
+      );
+      return contractJson(c, scaffoldDocumentEndpoint, result, 201);
+    },
+  );
+
+  router.post(
+    v1Subpath(batchTriageDocumentsEndpoint),
+    validateContractJson(batchTriageDocumentsInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.batchTriage,
@@ -434,13 +496,13 @@ function registerDocumentCrudRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, batchTriageDocumentsEndpoint, result);
     },
   );
 
   router.post(
-    "/documents/daily/:date",
-    zValidate("param", z.object({ date: dailyDateSchema })),
+    v1Subpath(ensureDailyDocumentEndpoint),
+    validateContractParam(dailyDateParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.ensureDaily,
@@ -448,14 +510,19 @@ function registerDocumentCrudRoutes(
         { date: c.req.valid("param").date },
         c.get("execCtx"),
       );
-      return c.json(result, result.created === true ? 201 : 200);
+      return contractJson(
+        c,
+        ensureDailyDocumentEndpoint,
+        result,
+        result.created === true ? 201 : 200,
+      );
     },
   );
 
   router.patch(
-    "/documents/:id",
-    zValidate("param", documentIdParamSchema),
-    zValidate("json", updateDocumentInputSchema),
+    v1Subpath(updateDocumentEndpoint),
+    validateContractParam(documentIdParamSchema),
+    validateContractJson(updateDocumentInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.update,
@@ -466,14 +533,14 @@ function registerDocumentCrudRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, updateDocumentEndpoint, result);
     },
   );
 
   router.delete(
-    "/documents/:id",
-    zValidate("param", documentIdParamSchema),
-    zValidate("query", deleteDocumentQuerySchema),
+    v1Subpath(deleteDocumentEndpoint),
+    validateContractParam(documentIdParamSchema),
+    validateContractQuery(deleteDocumentQuerySchema),
     async (c) => {
       const { hard } = c.req.valid("query");
       const { id } = c.req.valid("param");
@@ -486,7 +553,7 @@ function registerDocumentCrudRoutes(
           { documentId: id },
           execCtx,
         );
-        return c.json(result);
+        return contractJson(c, deleteDocumentEndpoint, result);
       }
       const result = await commandPipeline.run(
         commands.trash,
@@ -494,14 +561,14 @@ function registerDocumentCrudRoutes(
         { documentId: id },
         execCtx,
       );
-      return c.json(result);
+      return contractJson(c, deleteDocumentEndpoint, result);
     },
   );
 
   router.post(
-    "/documents/:id/patch-section",
-    zValidate("param", documentIdParamSchema),
-    zValidate("json", patchDocumentSectionInputSchema),
+    v1Subpath(patchDocumentSectionEndpoint),
+    validateContractParam(documentIdParamSchema),
+    validateContractJson(patchDocumentSectionInputSchema),
     async (c) => {
       const document = await commandPipeline.run(
         commands.patchSection,
@@ -512,7 +579,7 @@ function registerDocumentCrudRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json({ document });
+      return contractJson(c, patchDocumentSectionEndpoint, { document });
     },
   );
 }
@@ -525,8 +592,8 @@ function registerDocumentRevisionRoutes(
   const { commandPipeline } = services;
 
   router.post(
-    "/documents/:id/revisions/:version/restore",
-    zValidate("param", documentRevisionRestoreParamSchema),
+    v1Subpath(restoreDocumentRevisionEndpoint),
+    validateContractParam(documentRevisionRestoreParamSchema),
     async (c) => {
       const { id, version } = c.req.valid("param");
       const rawBody = await parseOptionalJsonBody(c.req.raw);
@@ -548,34 +615,42 @@ function registerDocumentRevisionRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, restoreDocumentRevisionEndpoint, result);
     },
   );
 
-  router.post("/documents/:id/trash", zValidate("param", documentIdParamSchema), async (c) => {
-    const result = await commandPipeline.run(
-      commands.trash,
-      c.get("principal"),
-      { documentId: c.req.valid("param").id },
-      c.get("execCtx"),
-    );
-    return c.json(result);
-  });
-
-  router.post("/documents/:id/restore", zValidate("param", documentIdParamSchema), async (c) => {
-    const result = await commandPipeline.run(
-      commands.restore,
-      c.get("principal"),
-      { documentId: c.req.valid("param").id },
-      c.get("execCtx"),
-    );
-    return c.json(result);
-  });
+  router.post(
+    v1Subpath(trashDocumentEndpoint),
+    validateContractParam(documentIdParamSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.trash,
+        c.get("principal"),
+        { documentId: c.req.valid("param").id },
+        c.get("execCtx"),
+      );
+      return contractJson(c, trashDocumentEndpoint, result);
+    },
+  );
 
   router.post(
-    "/documents/:id/attest",
-    zValidate("param", documentIdParamSchema),
-    zValidate("json", attestDocumentBodySchema),
+    v1Subpath(restoreDocumentEndpoint),
+    validateContractParam(documentIdParamSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.restore,
+        c.get("principal"),
+        { documentId: c.req.valid("param").id },
+        c.get("execCtx"),
+      );
+      return contractJson(c, restoreDocumentEndpoint, result);
+    },
+  );
+
+  router.post(
+    v1Subpath(attestDocumentEndpoint),
+    validateContractParam(documentIdParamSchema),
+    validateContractJson(attestDocumentBodySchema),
     async (c) => {
       const body = c.req.valid("json");
       const result = await commandPipeline.run(
@@ -583,19 +658,22 @@ function registerDocumentRevisionRoutes(
         c.get("principal"),
         {
           documentId: c.req.valid("param").id,
+          ...(body.expectedVersion !== undefined
+            ? { expectedVersion: body.expectedVersion }
+            : {}),
           ...(body.expectedContentHash !== undefined
             ? { expectedContentHash: body.expectedContentHash }
             : {}),
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, attestDocumentEndpoint, result);
     },
   );
 
   router.post(
-    "/documents/:id/read-agent-update",
-    zValidate("param", documentIdParamSchema),
+    v1Subpath(readAgentUpdateDocumentEndpoint),
+    validateContractParam(documentIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.readAgentUpdate,
@@ -603,7 +681,7 @@ function registerDocumentRevisionRoutes(
         { documentId: c.req.valid("param").id },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, readAgentUpdateDocumentEndpoint, result);
     },
   );
 }
@@ -617,40 +695,48 @@ function registerDocumentGraphRoutes(
 
   // Registered before outline.ts so existence-hidden documents normalize their 403 marker to
   // the same 404 the document loader returns for absent IDs.
-  router.get("/documents/:id/nodes", zValidate("param", documentIdParamSchema), async (c) => {
-    const documentId = c.req.valid("param").id;
-    try {
-      const nodes = await services.outline.listNodes(c.get("principal"), documentId);
-      return c.json({ nodes });
-    } catch (err) {
-      rethrowAsResourceNotFound(err, `Document "${documentId}" not found`);
-    }
-  });
-
-  router.get("/documents/:id/backlinks", zValidate("param", documentIdParamSchema), async (c) => {
-    const backlinks = await services.document.listBacklinks(
-      c.get("principal"),
-      c.req.valid("param").id,
-    );
-    return c.json({ backlinks });
-  });
+  router.get(
+    v1Subpath(listDocumentNodesEndpoint),
+    validateContractParam(documentIdParamSchema),
+    async (c) => {
+      const documentId = c.req.valid("param").id;
+      try {
+        const nodes = await services.outline.listNodes(c.get("principal"), documentId);
+        return contractJson(c, listDocumentNodesEndpoint, { nodes });
+      } catch (err) {
+        rethrowAsResourceNotFound(err, `Document "${documentId}" not found`);
+      }
+    },
+  );
 
   router.get(
-    "/documents/:id/unlinked-mentions",
-    zValidate("param", documentIdParamSchema),
+    v1Subpath(listDocumentBacklinksEndpoint),
+    validateContractParam(documentIdParamSchema),
+    async (c) => {
+      const backlinks = await services.document.listBacklinks(
+        c.get("principal"),
+        c.req.valid("param").id,
+      );
+      return contractJson(c, listDocumentBacklinksEndpoint, { backlinks });
+    },
+  );
+
+  router.get(
+    v1Subpath(listDocumentUnlinkedMentionsEndpoint),
+    validateContractParam(documentIdParamSchema),
     async (c) => {
       const mentions = await services.graph.findUnlinkedMentions(
         c.get("principal"),
         c.req.valid("param").id,
       );
-      return c.json({ mentions });
+      return contractJson(c, listDocumentUnlinkedMentionsEndpoint, { mentions });
     },
   );
 
   router.get(
-    "/documents/:id/graph",
-    zValidate("param", documentIdParamSchema),
-    zValidate("query", documentGraphQuerySchema),
+    v1Subpath(getDocumentGraphEndpoint),
+    validateContractParam(documentIdParamSchema),
+    validateContractQuery(documentGraphQuerySchema),
     async (c) => {
       const { depth } = c.req.valid("query");
       const graph = await services.graph.getDocumentGraph(
@@ -658,14 +744,14 @@ function registerDocumentGraphRoutes(
         c.req.valid("param").id,
         depth,
       );
-      return c.json(graph);
+      return contractJson(c, getDocumentGraphEndpoint, graph);
     },
   );
 
   router.post(
-    "/documents/:id/link-target",
-    zValidate("param", documentIdParamSchema),
-    zValidate("json", linkDocumentTargetInputSchema),
+    v1Subpath(linkDocumentTargetEndpoint),
+    validateContractParam(documentIdParamSchema),
+    validateContractJson(linkDocumentTargetInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.linkTarget,
@@ -676,14 +762,14 @@ function registerDocumentGraphRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, linkDocumentTargetEndpoint, result);
     },
   );
 
   router.get(
-    "/documents/:id/related",
-    zValidate("param", documentIdParamSchema),
-    zValidate("query", relatedDocumentsQuerySchema),
+    v1Subpath(getRelatedDocumentsEndpoint),
+    validateContractParam(documentIdParamSchema),
+    validateContractQuery(relatedDocumentsQuerySchema),
     async (c) => {
       const { limit } = c.req.valid("query");
       const related = await services.semanticSearch.getRelatedDocuments(
@@ -691,7 +777,7 @@ function registerDocumentGraphRoutes(
         c.req.valid("param").id,
         limit,
       );
-      return c.json({ related });
+      return contractJson(c, getRelatedDocumentsEndpoint, { related });
     },
   );
 }

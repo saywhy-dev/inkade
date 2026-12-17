@@ -11,17 +11,40 @@ import {
   publicSiteSlugParamSchema,
   setupOwnerBodySchema,
   sha256Hex,
-  workspaceGraphQuerySchema,
   type BootstrapResponse,
   type SessionBootResponse,
   type SessionBootUnauthenticatedStatus,
 } from "@inkade/core";
+import {
+  GET_BOOTSTRAP_ENDPOINT,
+  GET_HEALTH_ENDPOINT,
+  GET_PUBLIC_SHARE_ATTACHMENT_ENDPOINT,
+  GET_PUBLIC_SHARE_ENDPOINT,
+  GET_PUBLIC_SITE_ATTACHMENT_ENDPOINT,
+  GET_PUBLIC_SITE_DOC_ENDPOINT,
+  GET_PUBLIC_SITE_ENDPOINT,
+  GET_SESSION_BOOT_ENDPOINT,
+  GET_WHOAMI_ENDPOINT,
+  GET_WORKSPACE_GRAPH_ENDPOINT,
+  GET_WORKSPACE_STORAGE_BUCKETS_ENDPOINT,
+  GET_WORKSPACE_SUMMARY_ENDPOINT,
+  POST_AUTH_EMBED_TICKET_ENDPOINT,
+  POST_BOOTSTRAP_SETUP_ENDPOINT,
+  POST_EMBED_TICKET_EXCHANGE_ENDPOINT,
+} from "@inkade/core/contracts";
+import { workspaceGraphRouteQuerySchema } from "@inkade/core/validators";
 import type { EmbedTicketManager } from "../../auth/embed-ticket.ts";
 import type { PrincipalResolutionResult } from "../../auth/principal.ts";
 import { resolveForwardedBaseUrl, type ForwardedTrust } from "../../lib/forwarded-origin.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv, Principal } from "../../types.ts";
-import { zValidate } from "../validation.ts";
+import {
+  contractJson,
+  v1Subpath,
+  validateContractJson,
+  validateContractParam,
+  validateContractQuery,
+} from "../contract-route.ts";
 import { buildAttachmentStreamResponse } from "./attachments.ts";
 
 export interface BootstrapRouteDeps {
@@ -198,20 +221,27 @@ export function registerPublicBootstrapRoutes(
   router: Hono<InkadeAppEnv>,
   deps: BootstrapRouteDeps,
 ): void {
-  router.get("/health", async (c) => {
+  router.get(v1Subpath(GET_HEALTH_ENDPOINT), async (c) => {
     try {
       await deps.services.bootstrap.checkDbHealth();
-      return c.json({
-        ok: true,
-        service: "inkade-server",
-        version: INKADE_VERSION,
-        // Single-baseline SQLite is the only dialect the kernel speaks; the wire field is frozen.
-        dialect: "sqlite",
-        timestamp: new Date().toISOString(),
-      });
+      return contractJson(
+        c,
+        GET_HEALTH_ENDPOINT,
+        {
+          ok: true,
+          service: "inkade-server",
+          version: INKADE_VERSION,
+          // Single-baseline SQLite is the only dialect the kernel speaks; the wire field is frozen.
+          dialect: "sqlite",
+          timestamp: new Date().toISOString(),
+        },
+        200,
+      );
     } catch {
       // intentional-fallback: best-effort operation failed; use safe fallback value
-      return c.json(
+      return contractJson(
+        c,
+        GET_HEALTH_ENDPOINT,
         {
           ok: false,
           service: "inkade-server",
@@ -223,12 +253,12 @@ export function registerPublicBootstrapRoutes(
     }
   });
 
-  router.get("/bootstrap", async (c) => {
+  router.get(v1Subpath(GET_BOOTSTRAP_ENDPOINT), async (c) => {
     const status = await buildBootstrapPayload(deps.services);
-    return c.json(status);
+    return contractJson(c, GET_BOOTSTRAP_ENDPOINT, status);
   });
 
-  router.get("/session/boot", async (c) => {
+  router.get(v1Subpath(GET_SESSION_BOOT_ENDPOINT), async (c) => {
     if (!deps.resolvePrincipal) {
       throw new InkadeError("INTERNAL_ERROR", "Session boot principal resolver is not configured");
     }
@@ -249,7 +279,7 @@ export function registerPublicBootstrapRoutes(
         authenticated: false,
         authStatus,
       };
-      return c.json(payload);
+      return contractJson(c, GET_SESSION_BOOT_ENDPOINT, payload);
     }
 
     const { principal } = resolved;
@@ -269,28 +299,36 @@ export function registerPublicBootstrapRoutes(
       spaces,
       workspaceSummary,
     };
-    return c.json(payload);
+    return contractJson(c, GET_SESSION_BOOT_ENDPOINT, payload);
   });
 
-  router.post("/bootstrap/setup", zValidate("json", setupOwnerBodySchema), async (c) => {
-    return deps.services.bootstrap.setupOwner(c.req.valid("json"), c.req.raw.headers);
-  });
-
-  router.get("/public/shares/:token", zValidate("param", publicShareTokenParamSchema), async (c) => {
-    const basePath = resolveRequestPublicPrefix(
-      c.req.raw,
-      deps.configuredBasePath,
-      deps.forwardedTrust,
-    );
-    const shared = await deps.services.share.getPublicShare(c.req.valid("param").token, {
-      basePath,
-    });
-    return c.json(shared);
-  });
+  router.post(
+    v1Subpath(POST_BOOTSTRAP_SETUP_ENDPOINT),
+    validateContractJson(setupOwnerBodySchema),
+    async (c) => {
+      return deps.services.bootstrap.setupOwner(c.req.valid("json"), c.req.raw.headers);
+    },
+  );
 
   router.get(
-    "/public/shares/:token/attachments/:id",
-    zValidate("param", publicShareAttachmentParamSchema),
+    v1Subpath(GET_PUBLIC_SHARE_ENDPOINT),
+    validateContractParam(publicShareTokenParamSchema),
+    async (c) => {
+      const basePath = resolveRequestPublicPrefix(
+        c.req.raw,
+        deps.configuredBasePath,
+        deps.forwardedTrust,
+      );
+      const shared = await deps.services.share.getPublicShare(c.req.valid("param").token, {
+        basePath,
+      });
+      return contractJson(c, GET_PUBLIC_SHARE_ENDPOINT, shared);
+    },
+  );
+
+  router.get(
+    v1Subpath(GET_PUBLIC_SHARE_ATTACHMENT_ENDPOINT),
+    validateContractParam(publicShareAttachmentParamSchema),
     async (c) => {
       const { token, id } = c.req.valid("param");
       const resolved = await deps.services.share.resolvePublicShareAttachment(
@@ -304,26 +342,30 @@ export function registerPublicBootstrapRoutes(
     },
   );
 
-  router.get("/public/sites/:slug", zValidate("param", publicSiteSlugParamSchema), async (c) => {
-    const basePath = resolveRequestPublicPrefix(
-      c.req.raw,
-      deps.configuredBasePath,
-      deps.forwardedTrust,
-    );
-    const cached = await deps.services.publicSite.getPublicSiteCached(c.req.valid("param").slug, {
-      basePath,
-    });
-    return buildPublicCachedResponse(
-      cached.jsonBody,
-      "application/json; charset=utf-8",
-      cached.etag,
-      c.req.header("if-none-match"),
-    );
-  });
+  router.get(
+    v1Subpath(GET_PUBLIC_SITE_ENDPOINT),
+    validateContractParam(publicSiteSlugParamSchema),
+    async (c) => {
+      const basePath = resolveRequestPublicPrefix(
+        c.req.raw,
+        deps.configuredBasePath,
+        deps.forwardedTrust,
+      );
+      const cached = await deps.services.publicSite.getPublicSiteCached(c.req.valid("param").slug, {
+        basePath,
+      });
+      return buildPublicCachedResponse(
+        cached.jsonBody,
+        "application/json; charset=utf-8",
+        cached.etag,
+        c.req.header("if-none-match"),
+      );
+    },
+  );
 
   router.get(
-    "/public/sites/:slug/docs/:docSlug",
-    zValidate("param", publicSiteDocSlugParamSchema),
+    v1Subpath(GET_PUBLIC_SITE_DOC_ENDPOINT),
+    validateContractParam(publicSiteDocSlugParamSchema),
     async (c) => {
       const { slug, docSlug } = c.req.valid("param");
       const basePath = resolveRequestPublicPrefix(
@@ -344,8 +386,8 @@ export function registerPublicBootstrapRoutes(
   );
 
   router.get(
-    "/public/sites/:slug/docs/:docSlug/attachments/:id",
-    zValidate("param", publicSiteAttachmentParamSchema),
+    v1Subpath(GET_PUBLIC_SITE_ATTACHMENT_ENDPOINT),
+    validateContractParam(publicSiteAttachmentParamSchema),
     async (c) => {
       const { slug, docSlug, id } = c.req.valid("param");
       const resolved = await deps.services.publicSite.resolvePublicSiteAttachment(
@@ -361,15 +403,15 @@ export function registerPublicBootstrapRoutes(
   );
 
   router.post(
-    "/auth/embed-ticket/exchange",
-    zValidate("json", embedTicketExchangeInputSchema),
+    v1Subpath(POST_EMBED_TICKET_EXCHANGE_ENDPOINT),
+    validateContractJson(embedTicketExchangeInputSchema),
     async (c) => {
       const { ticket } = c.req.valid("json");
       const exchanged = await deps.embedTickets.exchangeTicket(ticket);
       if (!exchanged) {
         throw new InkadeError("UNAUTHORIZED", "Invalid or expired embed ticket");
       }
-      return c.json(exchanged);
+      return contractJson(c, POST_EMBED_TICKET_EXCHANGE_ENDPOINT, exchanged);
     },
   );
 }
@@ -381,33 +423,37 @@ export function registerAuthenticatedWorkspaceRoutes(
     readonly trustProxy?: boolean | undefined;
   },
 ): void {
-  router.get("/whoami", async (c) => {
+  router.get(v1Subpath(GET_WHOAMI_ENDPOINT), async (c) => {
     const principal = c.get("principal");
     const result = await buildWhoamiPayload(deps.services, principal);
     applySessionHintCookie(c, principal, deps.trustProxy);
-    return c.json(result);
+    return contractJson(c, GET_WHOAMI_ENDPOINT, result);
   });
 
-  router.post("/auth/embed-ticket", async (c) => {
+  router.post(v1Subpath(POST_AUTH_EMBED_TICKET_ENDPOINT), async (c) => {
     const ticket = await deps.embedTickets.issueTicket(c.get("principal"));
-    return c.json(ticket, 201);
+    return contractJson(c, POST_AUTH_EMBED_TICKET_ENDPOINT, ticket, 201);
   });
 
-  router.get("/workspace/summary", async (c) => {
+  router.get(v1Subpath(GET_WORKSPACE_SUMMARY_ENDPOINT), async (c) => {
     const summary = await deps.services.workspaceStats.getSummary(c.get("principal"));
-    return c.json(summary);
+    return contractJson(c, GET_WORKSPACE_SUMMARY_ENDPOINT, summary);
   });
 
-  router.get("/workspace/storage-buckets", async (c) => {
+  router.get(v1Subpath(GET_WORKSPACE_STORAGE_BUCKETS_ENDPOINT), async (c) => {
     const buckets = await deps.services.workspaceStats.getStorageBuckets(c.get("principal"));
-    return c.json(buckets);
+    return contractJson(c, GET_WORKSPACE_STORAGE_BUCKETS_ENDPOINT, buckets);
   });
 
-  router.get("/workspace/graph", zValidate("query", workspaceGraphQuerySchema), async (c) => {
-    const graph = await deps.services.graph.getWorkspaceGraph(
-      c.get("principal"),
-      c.req.valid("query"),
-    );
-    return c.json(graph);
-  });
+  router.get(
+    v1Subpath(GET_WORKSPACE_GRAPH_ENDPOINT),
+    validateContractQuery(workspaceGraphRouteQuerySchema),
+    async (c) => {
+      const graph = await deps.services.graph.getWorkspaceGraph(
+        c.get("principal"),
+        c.req.valid("query"),
+      );
+      return contractJson(c, GET_WORKSPACE_GRAPH_ENDPOINT, graph);
+    },
+  );
 }

@@ -1,10 +1,5 @@
 import type {
-  AdeThreadStatus,
-  ApiTokenId,
   AttachmentId,
-  AuditBatchId,
-  AuditDecision,
-  AuditTransport,
   DocumentArtifactId,
   DocumentAssetId,
   DocumentId,
@@ -14,24 +9,33 @@ import type {
   InboxFeedQuery,
   ListBridgeSessionsInput,
   ListCalendarEventsQuery,
+  ListEntityCommentsQuery,
+  ListTasksQuery,
   OutlineNodeId,
-  ParsedListEntityCommentsQuery,
-  ParsedListEntityLinksQuery,
-  ParsedListTasksQuery,
   PollWakeEventsInput,
   ProjectId,
-  ProjectStatus,
-  PropertySchemaScopeType,
   RenderAdhocContextPackInput,
+  SearchQueryInput,
   SemanticSearchMode,
   SpaceId,
   TaskId,
   ViewQueryRequestInput,
-  WorkflowScopeType,
   WorkflowStateId,
   WorkspaceGraphQuery,
   WorkspaceId,
 } from "@inkade/core";
+import type {
+  AttachmentsListQuery,
+  AuditLogListQuery,
+  ClientQueryInput,
+  ListDocumentsQueryInput,
+  ListEntityAttachmentsQueryInput,
+  ListEntityLinksQueryInput,
+  ListPropertySchemasQueryInput,
+  ProjectsListQuery,
+  ThreadBindingsListQuery,
+  WorkflowStatesListQuery,
+} from "@inkade/core/contracts";
 import type { ListBriefingRunsParams } from "./resources/briefings.ts";
 import type {
   DiscoverSchemaInput,
@@ -39,76 +43,44 @@ import type {
   ResolveGuidanceInput,
 } from "./resources/entities.ts";
 
-export interface DocumentListFilter {
-  readonly spaceId?: SpaceId | undefined;
-  readonly kind?: DocumentKind | undefined;
-  readonly tag?: string | undefined;
-  readonly pinnedOnly?: boolean | undefined;
-  readonly includeTrashed?: boolean | undefined;
-  readonly trashedOnly?: boolean | undefined;
-  readonly unreadOnly?: boolean | undefined;
-  readonly q?: string | undefined;
-  readonly limit?: number | undefined;
-  readonly offset?: number | undefined;
-}
+export type DocumentListFilter = ListDocumentsQueryInput;
 
-export interface UnifiedSearchQueryFilter {
+export type UnifiedSearchQueryFilter = Omit<
+  SearchQueryInput,
+  "q" | "allowedTrustTiers" | "cursor"
+> & {
   readonly query: string;
-  readonly spaceId?: SpaceId | undefined;
-  readonly projectId?: ProjectId | undefined;
-  readonly entityType?: OpenEntityType | undefined;
-  readonly kind?: DocumentKind | undefined;
-  readonly tag?: string | undefined;
-  readonly limit?: number | undefined;
-}
+};
 
-export interface ThreadBindingListFilter {
-  readonly targetType?: OpenEntityType | undefined;
-  readonly targetId?: string | undefined;
-  readonly spaceId?: SpaceId | undefined;
-  readonly status?: AdeThreadStatus | undefined;
-}
+export type ThreadBindingListFilter = ThreadBindingsListQuery;
 
-export type TaskListFilter = Partial<ParsedListTasksQuery>;
-
-export interface ProjectListFilter {
-  readonly spaceId?: SpaceId | undefined;
-  readonly status?: ProjectStatus | undefined;
-  readonly includeArchived?: boolean | undefined;
-}
-
-export interface WorkflowStateListFilter {
-  readonly scopeType?: WorkflowScopeType | undefined;
-  readonly scopeId?: string | undefined;
-}
-
-export type EntityCommentsListFilter = Partial<ParsedListEntityCommentsQuery>;
-export type EntityLinksListFilter = Partial<ParsedListEntityLinksQuery>;
-
-export interface PropertySchemasListFilter {
-  readonly entityType?: OpenEntityType | undefined;
-  readonly scopeType?: PropertySchemaScopeType | undefined;
-  readonly scopeId?: string | undefined;
-}
-
-export interface EntityAttachmentsListFilter {
-  readonly entityType?: OpenEntityType | undefined;
-  readonly entityId?: string | undefined;
-  readonly attachmentId?: AttachmentId | undefined;
-}
-
-export interface AuditLogListFilter {
-  readonly tokenId?: ApiTokenId | undefined;
-  readonly entityType?: OpenEntityType | undefined;
-  readonly entityId?: string | undefined;
-  readonly documentId?: DocumentId | undefined;
-  readonly batchId?: AuditBatchId | undefined;
-  readonly decision?: AuditDecision | undefined;
-  readonly transport?: AuditTransport | undefined;
-  readonly action?: string | undefined;
+export type TaskListFilter = ClientQueryInput<
+  Omit<ListTasksQuery, "includeCompleted" | "includeTrashed" | "limit" | "offset">
+> & {
+  readonly includeCompleted?: boolean | undefined;
+  readonly includeTrashed?: boolean | undefined;
   readonly limit?: number | undefined;
   readonly offset?: number | undefined;
-}
+};
+
+export type ProjectListFilter = ProjectsListQuery;
+
+export type WorkflowStateListFilter = WorkflowStatesListQuery;
+
+export type EntityCommentsListFilter = ClientQueryInput<
+  Omit<ListEntityCommentsQuery, "limit" | "offset">
+> & {
+  readonly limit?: number | undefined;
+  readonly offset?: number | undefined;
+};
+
+export type EntityLinksListFilter = ListEntityLinksQueryInput;
+
+export type PropertySchemasListFilter = ListPropertySchemasQueryInput;
+
+export type EntityAttachmentsListFilter = ListEntityAttachmentsQueryInput;
+
+export type AuditLogListFilter = AuditLogListQuery;
 
 const QUERY_ROOT = ["inkade"] as const;
 
@@ -202,7 +174,7 @@ export const inkadeQueryKeys = {
   scopeRules: () => queryCollectionKey("scope-rules"),
   attachment: (attachmentId: AttachmentId) => queryCollectionKey("attachment", attachmentId),
   attachmentsPrefix: () => queryCollectionKey("attachments"),
-  attachments: (filter: { entityType?: OpenEntityType; entityId?: string; orphanOnly?: boolean } = {}) =>
+  attachments: (filter: AttachmentsListQuery = {}) =>
     queryCollectionKey("attachments", filter),
   workspaceSummary: () => queryCollectionKey("workspace-summary"),
   storageBuckets: () => queryCollectionKey("storage-buckets"),

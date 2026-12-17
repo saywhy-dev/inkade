@@ -1,27 +1,50 @@
 import type { Hono } from "hono";
-import { z } from "zod";
 import {
   asTaskId,
   batchUpdateTasksInputSchema,
-  cancelTaskDelegationInputSchema,
   createTaskInputSchema,
   delegateTaskInputSchema,
   deleteDocumentQuerySchema,
-  listTasksQuerySchema,
-  optionalBooleanQuerySchema,
   rescheduleTaskInputSchema,
   taskIdParamSchema,
-  taskIdSchema,
-  taskOrderKeySchema,
   type TaskRecord,
   updateTaskInputSchema,
 } from "@inkade/core";
+import {
+  TASKS_BATCH_UPDATE_ENDPOINT,
+  TASKS_CANCEL_DELEGATE_ENDPOINT,
+  TASKS_COMPLETE_ENDPOINT,
+  TASKS_CREATE_ENDPOINT,
+  TASKS_DELETE_ENDPOINT,
+  TASKS_DELEGATE_ENDPOINT,
+  TASKS_GET_ENDPOINT,
+  TASKS_LIST_ENDPOINT,
+  TASKS_RELEASE_DELEGATE_ENDPOINT,
+  TASKS_REORDER_ENDPOINT,
+  TASKS_RESCHEDULE_ENDPOINT,
+  TASKS_RESTORE_ENDPOINT,
+  TASKS_SUBTASKS_ENDPOINT,
+  TASKS_UPDATE_ENDPOINT,
+} from "@inkade/core/contracts";
+import {
+  cancelTaskDelegateBodySchema,
+  completeTaskBodySchema,
+  listTasksRouteQuerySchema,
+  releaseDelegateBodySchema,
+  reorderTaskBodySchema,
+} from "@inkade/core/validators";
 import { defineCommand } from "../../application/command-contract.ts";
 import { computeRequestHash, readIdempotencyKey } from "../../services/idempotency-service.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { zValidate } from "../validation.ts";
+import {
+  contractJson,
+  validateContractJson,
+  validateContractParam,
+  validateContractQuery,
+  v1Subpath,
+} from "../contract-route.ts";
 import { registerCalendarRoutes } from "./calendar.ts";
 import { registerTaskTrackingRoutes } from "./task-tracking.ts";
 import { replayOrNull, restWriteCommand } from "./write-command.ts";
@@ -37,31 +60,6 @@ interface TaskCreateRestInput {
   readonly idempotencyKey?: string | null | undefined;
   readonly requestHash?: string | undefined;
 }
-
-const listTasksRouteQuerySchema = listTasksQuerySchema.extend({
-  includeCompleted: optionalBooleanQuerySchema,
-  includeTrashed: optionalBooleanQuerySchema,
-});
-
-const completeTaskBodySchema = z.object({
-  completed: z.boolean().default(true),
-  expectedVersion: z.number().int().positive().optional(),
-});
-
-const reorderTaskBodySchema = z.object({
-  orderKey: taskOrderKeySchema,
-  parentTaskId: taskIdSchema.nullable().optional(),
-  expectedVersion: z.number().int().positive().optional(),
-});
-
-const releaseDelegateBodySchema = z.object({
-  reason: z.string().trim().min(1).max(500).optional(),
-  expectedVersion: z.number().int().positive().optional(),
-});
-
-const cancelTaskDelegateBodySchema = cancelTaskDelegationInputSchema.extend({
-  force: z.boolean().optional(),
-});
 
 /**
  * Mutating task routes as domain commands. Task rows are sync-tracked, so each write asks the
@@ -291,17 +289,17 @@ function registerTaskListAndBatchRoutes(
 ): void {
   const { commandPipeline } = services;
 
-  router.get("/tasks", zValidate("query", listTasksRouteQuerySchema), async (c) => {
+  router.get(v1Subpath(TASKS_LIST_ENDPOINT), validateContractQuery(listTasksRouteQuerySchema), async (c) => {
     const query = c.req.valid("query");
     const result = await services.task.listTasksPage(c.get("principal"), {
       ...query,
       includeCompleted: query.includeCompleted ?? false,
       includeTrashed: query.includeTrashed ?? false,
     });
-    return c.json(result);
+    return contractJson(c, TASKS_LIST_ENDPOINT, result);
   });
 
-  router.post("/tasks", zValidate("json", createTaskInputSchema), async (c) => {
+  router.post(v1Subpath(TASKS_CREATE_ENDPOINT), validateContractJson(createTaskInputSchema), async (c) => {
     const idempotencyKey = readIdempotencyKey(c.req.raw.headers);
     const input = c.req.valid("json");
     const outcome = await commandPipeline.run(
@@ -315,27 +313,27 @@ function registerTaskListAndBatchRoutes(
       },
       c.get("execCtx"),
     );
-    return c.json({ task: outcome.task }, outcome.replayed ? 200 : 201);
+    return contractJson(c, TASKS_CREATE_ENDPOINT, { task: outcome.task }, outcome.replayed ? 200 : 201);
   });
 
-  router.post("/tasks/batch", zValidate("json", batchUpdateTasksInputSchema), async (c) => {
+  router.post(v1Subpath(TASKS_BATCH_UPDATE_ENDPOINT), validateContractJson(batchUpdateTasksInputSchema), async (c) => {
     const result = await commandPipeline.run(
       commands.batchUpdate,
       c.get("principal"),
       c.req.valid("json"),
       c.get("execCtx"),
     );
-    return c.json(result);
+    return contractJson(c, TASKS_BATCH_UPDATE_ENDPOINT, result);
   });
 
-  router.post("/tasks/reschedule", zValidate("json", rescheduleTaskInputSchema), async (c) => {
+  router.post(v1Subpath(TASKS_RESCHEDULE_ENDPOINT), validateContractJson(rescheduleTaskInputSchema), async (c) => {
     const result = await commandPipeline.run(
       commands.reschedule,
       c.get("principal"),
       c.req.valid("json"),
       c.get("execCtx"),
     );
-    return c.json(result);
+    return contractJson(c, TASKS_RESCHEDULE_ENDPOINT, result);
   });
 }
 
@@ -346,20 +344,20 @@ function registerTaskCrudRoutes(
 ): void {
   const { commandPipeline } = services;
 
-  router.get("/tasks/:id", zValidate("param", taskIdParamSchema), async (c) => {
+  router.get(v1Subpath(TASKS_GET_ENDPOINT), validateContractParam(taskIdParamSchema), async (c) => {
     const taskId = c.req.valid("param").id;
     try {
       const task = await services.task.getTask(c.get("principal"), taskId);
-      return c.json({ task });
+      return contractJson(c, TASKS_GET_ENDPOINT, { task });
     } catch (err) {
       rethrowAsResourceNotFound(err, `Task "${taskId}" not found`);
     }
   });
 
   router.patch(
-    "/tasks/:id",
-    zValidate("param", taskIdParamSchema),
-    zValidate("json", updateTaskInputSchema),
+    v1Subpath(TASKS_UPDATE_ENDPOINT),
+    validateContractParam(taskIdParamSchema),
+    validateContractJson(updateTaskInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.update,
@@ -370,14 +368,14 @@ function registerTaskCrudRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, TASKS_UPDATE_ENDPOINT, result);
     },
   );
 
   router.delete(
-    "/tasks/:id",
-    zValidate("param", taskIdParamSchema),
-    zValidate("query", deleteDocumentQuerySchema),
+    v1Subpath(TASKS_DELETE_ENDPOINT),
+    validateContractParam(taskIdParamSchema),
+    validateContractQuery(deleteDocumentQuerySchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.remove,
@@ -385,13 +383,13 @@ function registerTaskCrudRoutes(
         { taskId: c.req.valid("param").id, hard: c.req.valid("query").hard ?? false },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, TASKS_DELETE_ENDPOINT, result);
     },
   );
 
   router.post(
-    "/tasks/:id/restore",
-    zValidate("param", taskIdParamSchema),
+    v1Subpath(TASKS_RESTORE_ENDPOINT),
+    validateContractParam(taskIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.restore,
@@ -399,14 +397,14 @@ function registerTaskCrudRoutes(
         { taskId: c.req.valid("param").id },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, TASKS_RESTORE_ENDPOINT, result);
     },
   );
 
   router.post(
-    "/tasks/:id/complete",
-    zValidate("param", taskIdParamSchema),
-    zValidate("json", completeTaskBodySchema),
+    v1Subpath(TASKS_COMPLETE_ENDPOINT),
+    validateContractParam(taskIdParamSchema),
+    validateContractJson(completeTaskBodySchema),
     async (c) => {
       const { completed, expectedVersion } = c.req.valid("json");
       const result = await commandPipeline.run(
@@ -419,14 +417,14 @@ function registerTaskCrudRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, TASKS_COMPLETE_ENDPOINT, result);
     },
   );
 
   router.post(
-    "/tasks/:id/reorder",
-    zValidate("param", taskIdParamSchema),
-    zValidate("json", reorderTaskBodySchema),
+    v1Subpath(TASKS_REORDER_ENDPOINT),
+    validateContractParam(taskIdParamSchema),
+    validateContractJson(reorderTaskBodySchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.reorder,
@@ -437,7 +435,7 @@ function registerTaskCrudRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, TASKS_REORDER_ENDPOINT, result);
     },
   );
 }
@@ -450,9 +448,9 @@ function registerTaskDelegationRoutes(
   const { commandPipeline } = services;
 
   router.post(
-    "/tasks/:id/delegate",
-    zValidate("param", taskIdParamSchema),
-    zValidate("json", delegateTaskInputSchema),
+    v1Subpath(TASKS_DELEGATE_ENDPOINT),
+    validateContractParam(taskIdParamSchema),
+    validateContractJson(delegateTaskInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.delegate,
@@ -463,14 +461,14 @@ function registerTaskDelegationRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, TASKS_DELEGATE_ENDPOINT, result);
     },
   );
 
   router.post(
-    "/tasks/:id/release-delegate",
-    zValidate("param", taskIdParamSchema),
-    zValidate("json", releaseDelegateBodySchema),
+    v1Subpath(TASKS_RELEASE_DELEGATE_ENDPOINT),
+    validateContractParam(taskIdParamSchema),
+    validateContractJson(releaseDelegateBodySchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.releaseDelegate,
@@ -481,14 +479,14 @@ function registerTaskDelegationRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, TASKS_RELEASE_DELEGATE_ENDPOINT, result);
     },
   );
 
   router.post(
-    "/tasks/:id/cancel-delegate",
-    zValidate("param", taskIdParamSchema),
-    zValidate("json", cancelTaskDelegateBodySchema),
+    v1Subpath(TASKS_CANCEL_DELEGATE_ENDPOINT),
+    validateContractParam(taskIdParamSchema),
+    validateContractJson(cancelTaskDelegateBodySchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.cancelDelegate,
@@ -499,15 +497,15 @@ function registerTaskDelegationRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, TASKS_CANCEL_DELEGATE_ENDPOINT, result);
     },
   );
 
-  router.get("/tasks/:id/subtasks", zValidate("param", taskIdParamSchema), async (c) => {
+  router.get(v1Subpath(TASKS_SUBTASKS_ENDPOINT), validateContractParam(taskIdParamSchema), async (c) => {
     const taskId = c.req.valid("param").id;
     try {
       const subtasks = await services.task.listSubtasks(c.get("principal"), taskId);
-      return c.json({ subtasks });
+      return contractJson(c, TASKS_SUBTASKS_ENDPOINT, { subtasks });
     } catch (err) {
       rethrowAsResourceNotFound(err, `Task "${taskId}" not found`);
     }

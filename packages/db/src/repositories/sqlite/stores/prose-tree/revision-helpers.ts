@@ -16,7 +16,7 @@ import {
   MAX_RETAINED_REVISIONS_PER_DOCUMENT,
   MIN_CONFIGURABLE_RETAINED_REVISIONS,
 } from "./types.ts";
-import { mapOutlineNodeRow } from "../../mappers/entities.ts";
+import { mapOutlineNodeRow } from "../../mappers/documents.ts";
 
 export function resolveMaxRetainedRevisionsPerDocument(
   rawEnv: string | undefined = process.env.INKADE_MAX_RETAINED_REVISIONS,

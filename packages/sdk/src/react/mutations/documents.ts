@@ -6,7 +6,7 @@ import type {
   DocumentId,
   DocumentRecord,
 } from "@inkade/core";
-import type { LinkDocumentTargetResponse } from "../../client.ts";
+import type { AttestDocumentInput, LinkDocumentTargetResponse } from "@inkade/core/contracts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useInkadeMutation, type InkadeMutationOptions } from "./mutation-helpers.ts";
@@ -28,10 +28,7 @@ export interface LinkDocumentTargetVariables {
 
 export interface AttestDocumentOwnerVariables {
   readonly documentId: DocumentId;
-  readonly input?: {
-    readonly expectedVersion?: number | undefined;
-    readonly expectedContentHash?: string | undefined;
-  } | undefined;
+  readonly input?: AttestDocumentInput | undefined;
 }
 
 export function useRestoreDocumentMutation(

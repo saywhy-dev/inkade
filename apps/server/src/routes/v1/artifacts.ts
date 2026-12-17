@@ -1,12 +1,23 @@
 import type { Hono } from "hono";
 import {
+  createDocumentArtifactEndpoint,
+  deleteArtifactEndpoint,
+  getArtifactEndpoint,
+  getArtifactRuntimeConfigEndpoint,
+  issueArtifactSandboxTicketEndpoint,
+  listDocumentArtifactsEndpoint,
+  submitArtifactCommentEndpoint,
+  updateArtifactEndpoint,
+  validateArtifactEndpoint,
+} from "@inkade/core/contracts";
+import {
   createDocumentArtifactInputSchema,
   documentArtifactIdParamSchema,
   documentIdParamSchema,
   submitArtifactCommentInputSchema,
   updateDocumentArtifactInputSchema,
   validateDocumentArtifactInputSchema,
-} from "@inkade/core";
+} from "@inkade/core/validators";
 import {
   extractClientOriginFromHeaders,
   resolveForwardedOrigin,
@@ -14,7 +25,12 @@ import {
 } from "../../lib/forwarded-origin.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { zValidate } from "../validation.ts";
+import {
+  contractJson,
+  v1Subpath,
+  validateContractJson,
+  validateContractParam,
+} from "../contract-route.ts";
 import { restWriteCommand } from "./write-command.ts";
 
 function createArtifactRouteCommands(services: InkadeServices) {
@@ -93,18 +109,22 @@ export function registerArtifactRoutes(
   const commands = createArtifactRouteCommands(services);
   const { commandPipeline } = services;
 
-  router.get("/documents/:id/artifacts", zValidate("param", documentIdParamSchema), async (c) => {
-    const artifacts = await services.artifact.listArtifacts(
-      c.get("principal"),
-      c.req.valid("param").id,
-    );
-    return c.json({ artifacts });
-  });
+  router.get(
+    v1Subpath(listDocumentArtifactsEndpoint),
+    validateContractParam(documentIdParamSchema),
+    async (c) => {
+      const artifacts = await services.artifact.listArtifacts(
+        c.get("principal"),
+        c.req.valid("param").id,
+      );
+      return contractJson(c, listDocumentArtifactsEndpoint, { artifacts });
+    },
+  );
 
   router.post(
-    "/documents/:id/artifacts",
-    zValidate("param", documentIdParamSchema),
-    zValidate("json", createDocumentArtifactInputSchema),
+    v1Subpath(createDocumentArtifactEndpoint),
+    validateContractParam(documentIdParamSchema),
+    validateContractJson(createDocumentArtifactInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.create,
@@ -115,35 +135,39 @@ export function registerArtifactRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result, 201);
+      return contractJson(c, createDocumentArtifactEndpoint, result, 201);
     },
   );
 
-  router.get("/artifacts/runtime-config", (c) => {
-    return c.json(services.artifact.getRuntimeConfigStatus());
+  router.get(v1Subpath(getArtifactRuntimeConfigEndpoint), (c) => {
+    return contractJson(c, getArtifactRuntimeConfigEndpoint, services.artifact.getRuntimeConfigStatus());
   });
 
   router.post(
-    "/artifacts/validate",
-    zValidate("json", validateDocumentArtifactInputSchema),
+    v1Subpath(validateArtifactEndpoint),
+    validateContractJson(validateDocumentArtifactInputSchema),
     (c) => {
       const result = services.artifact.validateArtifact(c.req.valid("json"));
-      return c.json(result);
+      return contractJson(c, validateArtifactEndpoint, result);
     },
   );
 
-  router.get("/artifacts/:id", zValidate("param", documentArtifactIdParamSchema), async (c) => {
-    const artifact = await services.artifact.getArtifact(
-      c.get("principal"),
-      c.req.valid("param").id,
-    );
-    return c.json({ artifact });
-  });
+  router.get(
+    v1Subpath(getArtifactEndpoint),
+    validateContractParam(documentArtifactIdParamSchema),
+    async (c) => {
+      const artifact = await services.artifact.getArtifact(
+        c.get("principal"),
+        c.req.valid("param").id,
+      );
+      return contractJson(c, getArtifactEndpoint, { artifact });
+    },
+  );
 
   router.patch(
-    "/artifacts/:id",
-    zValidate("param", documentArtifactIdParamSchema),
-    zValidate("json", updateDocumentArtifactInputSchema),
+    v1Subpath(updateArtifactEndpoint),
+    validateContractParam(documentArtifactIdParamSchema),
+    validateContractJson(updateDocumentArtifactInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.update,
@@ -154,23 +178,27 @@ export function registerArtifactRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, updateArtifactEndpoint, result);
     },
   );
 
-  router.delete("/artifacts/:id", zValidate("param", documentArtifactIdParamSchema), async (c) => {
-    const result = await commandPipeline.run(
-      commands.remove,
-      c.get("principal"),
-      { artifactId: c.req.valid("param").id },
-      c.get("execCtx"),
-    );
-    return c.json(result);
-  });
+  router.delete(
+    v1Subpath(deleteArtifactEndpoint),
+    validateContractParam(documentArtifactIdParamSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.remove,
+        c.get("principal"),
+        { artifactId: c.req.valid("param").id },
+        c.get("execCtx"),
+      );
+      return contractJson(c, deleteArtifactEndpoint, result);
+    },
+  );
 
   router.post(
-    "/artifacts/:id/sandbox-ticket",
-    zValidate("param", documentArtifactIdParamSchema),
+    v1Subpath(issueArtifactSandboxTicketEndpoint),
+    validateContractParam(documentArtifactIdParamSchema),
     async (c) => {
       const serverOrigin = resolveForwardedOrigin(c.req.raw, undefined, forwardedTrust);
       const clientOrigin = extractClientOriginFromHeaders(
@@ -182,14 +210,14 @@ export function registerArtifactRoutes(
         c.req.valid("param").id,
         { serverOrigin, clientOrigin },
       );
-      return c.json(ticket, 201);
+      return contractJson(c, issueArtifactSandboxTicketEndpoint, ticket, 201);
     },
   );
 
   router.post(
-    "/artifacts/:id/comments",
-    zValidate("param", documentArtifactIdParamSchema),
-    zValidate("json", submitArtifactCommentInputSchema),
+    v1Subpath(submitArtifactCommentEndpoint),
+    validateContractParam(documentArtifactIdParamSchema),
+    validateContractJson(submitArtifactCommentInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.comment,
@@ -197,7 +225,7 @@ export function registerArtifactRoutes(
         { artifactId: c.req.valid("param").id, input: c.req.valid("json") },
         c.get("execCtx"),
       );
-      return c.json(result, 201);
+      return contractJson(c, submitArtifactCommentEndpoint, result, 201);
     },
   );
 }

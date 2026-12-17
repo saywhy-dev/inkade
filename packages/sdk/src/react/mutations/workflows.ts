@@ -1,29 +1,28 @@
 import type { UseMutationResult } from "@tanstack/react-query";
+import type { WorkflowStateId, WorkflowStateRecord } from "@inkade/core";
 import type {
-  CreateWorkflowStateInput,
-  DeleteWorkflowStateInput,
-  UpdateWorkflowStateInput,
-  WorkflowStateId,
-  WorkflowStateRecord,
-} from "@inkade/core";
-import type { DeleteWorkflowStateResponse } from "../../client.ts";
+  CreateWorkflowStateBodyInput,
+  DeleteWorkflowStateBodyInput,
+  DeleteWorkflowStateResponse,
+  UpdateWorkflowStateBodyInput,
+} from "@inkade/core/contracts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useInkadeMutation, type InkadeMutationOptions } from "./mutation-helpers.ts";
 
 export interface UpdateWorkflowStateVariables {
   readonly stateId: WorkflowStateId;
-  readonly input: UpdateWorkflowStateInput;
+  readonly input: UpdateWorkflowStateBodyInput;
 }
 
 export interface DeleteWorkflowStateVariables {
   readonly stateId: WorkflowStateId;
-  readonly input: DeleteWorkflowStateInput;
+  readonly input: DeleteWorkflowStateBodyInput;
 }
 
 export function useCreateWorkflowStateMutation(
-  options?: InkadeMutationOptions<WorkflowStateRecord, CreateWorkflowStateInput>,
-): UseMutationResult<WorkflowStateRecord, Error, CreateWorkflowStateInput> {
+  options?: InkadeMutationOptions<WorkflowStateRecord, CreateWorkflowStateBodyInput>,
+): UseMutationResult<WorkflowStateRecord, Error, CreateWorkflowStateBodyInput> {
   return useInkadeMutation(
     {
       mutationFn: (client, input) => client.workflows.createState(input),

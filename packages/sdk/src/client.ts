@@ -69,7 +69,6 @@ import {
 import { type PreferencesResource, createPreferencesResource } from "./resources/preferences.ts";
 import { type ProjectsResource, createProjectsResource } from "./resources/projects.ts";
 import { type PublicSitesResource, createPublicSitesResource } from "./resources/public-sites.ts";
-import { type RealtimeResource, type SyncTicketResponse, createRealtimeResource } from "./resources/realtime.ts";
 import { type SearchResource, createSearchResource } from "./resources/search.ts";
 import { type SpacesResource, createSpacesResource } from "./resources/spaces.ts";
 import { type SyncResource, createSyncResource } from "./resources/sync.ts";
@@ -194,7 +193,6 @@ export type { PreferencesResource } from "./resources/preferences.ts";
 export type { ListObjectsResponse, ObjectTypesResource, ObjectsResource } from "./resources/objects.ts";
 export type { ListProjectsParams, ProjectsResource } from "./resources/projects.ts";
 export type { PublicSitesResource } from "./resources/public-sites.ts";
-export type { RealtimeResource, SyncTicketResponse } from "./resources/realtime.ts";
 export type { SearchResource } from "./resources/search.ts";
 export type { SpacesResource } from "./resources/spaces.ts";
 export type { SyncOversizeEntityResponse, SyncRequestOptions, SyncResource } from "./resources/sync.ts";
@@ -286,7 +284,6 @@ export class InkadeClient {
   readonly publicSites: PublicSitesResource;
   readonly briefings: BriefingsResource;
   readonly maintenance: MaintenanceResource;
-  readonly realtime: RealtimeResource;
   readonly sync: SyncResource;
   readonly migration: MigrationResource;
   readonly tags: TagsResource;
@@ -340,19 +337,12 @@ export class InkadeClient {
     this.publicSites = createPublicSitesResource(this.transport);
     this.briefings = createBriefingsResource(this.transport);
     this.maintenance = createMaintenanceResource(this.transport);
-    this.realtime = createRealtimeResource(this.transport);
     this.sync = createSyncResource(this.transport);
     this.migration = createMigrationResource(this.transport);
     this.tags = createTagsResource(this.transport);
     this.objectTypes = createObjectTypesResource(this.transport);
     this.objects = createObjectsResource(this.transport);
     this.inbox = createInboxResource(this.transport);
-  }
-
-  requestSyncTicket(
-    docId: Parameters<RealtimeResource["requestSyncTicket"]>[0],
-  ): Promise<SyncTicketResponse> {
-    return this.realtime.requestSyncTicket(docId);
   }
 
   getConnectionConfig(): InkadeConnectionConfig {

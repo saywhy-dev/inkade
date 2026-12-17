@@ -39,7 +39,7 @@ import {
   type ThreadBindingServiceKernel,
 } from "./wake/binding-ops.ts";
 import { requestHumanDecisionOp, type RequestHumanDecisionInput } from "./wake/decision-ops.ts";
-import { promoteDelegatedTaskToStartedInTx } from "./task/delegation.ts";
+import { promoteDelegatedTaskOnRunningBindingInTx } from "./task/delegation.ts";
 import {
   authorizeTargetEntity,
   batchLoadEntityTargets,
@@ -287,9 +287,7 @@ export class ThreadBindingService {
         },
         { createdByTokenId: principal.kind === "token" ? principal.tokenId : null },
       );
-      if (row.status === "running" && (!existing || existing.status === "queued")) {
-        await promoteDelegatedTaskToStartedInTx(this.kernel, principal.workspaceId, row);
-      }
+      await promoteDelegatedTaskOnRunningBindingInTx(this.kernel, principal.workspaceId, row);
       return row;
     });
     emitBindingSseOp(
@@ -330,9 +328,7 @@ export class ThreadBindingService {
         bindingId,
         normalizedInput,
       );
-      if (binding.status === "queued" && row.status === "running") {
-        await promoteDelegatedTaskToStartedInTx(this.kernel, principal.workspaceId, row);
-      }
+      await promoteDelegatedTaskOnRunningBindingInTx(this.kernel, principal.workspaceId, row);
       return row;
     });
     await auditBindingMutationOp(this.auditService, principal, loaded, bindingId, {
@@ -400,9 +396,7 @@ export class ThreadBindingService {
         ...(input.status !== undefined ? { status: input.status } : {}),
         ...(input.lastSummary !== undefined ? { lastSummary: input.lastSummary } : {}),
       });
-      if (binding.status === "queued" && row.status === "running") {
-        await promoteDelegatedTaskToStartedInTx(this.kernel, principal.workspaceId, row);
-      }
+      await promoteDelegatedTaskOnRunningBindingInTx(this.kernel, principal.workspaceId, row);
       return row;
     });
     await auditBindingMutationOp(this.auditService, principal, loaded, bindingId, {
@@ -528,9 +522,7 @@ export class ThreadBindingService {
         bindingId,
         input,
       );
-      if (claimedRow.status === "running") {
-        await promoteDelegatedTaskToStartedInTx(this.kernel, principal.workspaceId, claimedRow);
-      }
+      await promoteDelegatedTaskOnRunningBindingInTx(this.kernel, principal.workspaceId, claimedRow);
       const wakes = this.wakeService
         ? await this.wakeService.claimUnownedForBinding(
             principal,

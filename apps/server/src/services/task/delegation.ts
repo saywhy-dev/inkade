@@ -59,6 +59,10 @@ export interface PromoteDelegatedTaskOptions {
  * Shared transactional helper that promotes a delegated task to its `started` workflow state and
  * records `cancelRevertStatusId` in the same transaction as the binding transition into `running`.
  * Callers must invoke this inside their existing database transaction.
+ *
+ * Idempotency: only tasks still in a pre-start category (`triage` / `backlog` / `unstarted`) move;
+ * already started/completed/canceled, trashed, or foreign-delegated tasks are left untouched, and
+ * an existing `cancelRevertStatusId` is preserved instead of being overwritten.
  */
 export async function promoteDelegatedTaskToStartedInTx(
   kernel: Pick<InkadeDbKernel, "work">,
@@ -69,7 +73,9 @@ export async function promoteDelegatedTaskToStartedInTx(
   if (binding.status !== "running" || binding.target.entityType !== "task") return null;
   const taskId = asTaskId(binding.target.entityId);
   const task = options.task ?? (await kernel.work.getTaskById(workspaceId, taskId));
-  if (!task || task.trashedAt !== null) return null;
+  if (!task || task.trashedAt !== null || task.completedAt !== null || task.canceledAt !== null) {
+    return null;
+  }
   if (
     options.requireExistingDelegation !== false &&
     task.delegatedBindingId !== binding.id
@@ -94,6 +100,23 @@ export async function promoteDelegatedTaskToStartedInTx(
       ? { expectedVersion: options.expectedVersion }
       : {}),
   });
+}
+
+/**
+ * Single eligibility gate shared by all thread-binding write paths that may move a binding into
+ * `running` (`upsertBinding`, `updateBinding`, `renewLease`, `claimBinding`, `approveBindingOp`,
+ * and Sync V3 `thread_binding.upsert`). Eligibility is decided solely by the persisted target
+ * status, never by the previous status, so recovery from `waiting_input`/`failed` promotes exactly
+ * like `queued -> running`. Callers must invoke this inside the same database transaction as the
+ * binding write.
+ */
+export async function promoteDelegatedTaskOnRunningBindingInTx(
+  kernel: Pick<InkadeDbKernel, "work">,
+  workspaceId: WorkspaceId,
+  binding: Pick<AdeThreadBinding, "id" | "target" | "status">,
+): Promise<TaskRecord | null> {
+  if (binding.status !== "running") return null;
+  return promoteDelegatedTaskToStartedInTx(kernel, workspaceId, binding);
 }
 
 async function resolveBindingForDelegation(

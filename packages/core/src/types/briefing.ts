@@ -194,7 +194,8 @@ export const updateBriefingJobInputSchema = z.object({
   target: briefingTargetConfigSchema.optional(),
   enabled: z.boolean().optional(),
 });
-export type UpdateBriefingJobInput = z.infer<typeof updateBriefingJobInputSchema>;
+export type UpdateBriefingJobInput = z.input<typeof updateBriefingJobInputSchema>;
+export type ParsedUpdateBriefingJobInput = z.infer<typeof updateBriefingJobInputSchema>;
 
 export const runBriefingJobInputSchema = z.object({
   simulateError: z.string().trim().min(1).max(500).optional(),

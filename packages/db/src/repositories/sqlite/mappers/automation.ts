@@ -61,12 +61,13 @@ function parseActivitiesArray(raw: string | null | undefined): AgentActivityItem
 
 export function mapThreadBindingRow(
   row: typeof adeThreadBindings.$inferSelect,
-  tokenScopeSummaries?: ThreadTokenScopeSummaryMap,
+  tokenScopeSummaries: ThreadTokenScopeSummaryMap | null,
 ): AdeThreadBinding {
   const createdByTokenId = row.createdByTokenId ? asApiTokenId(row.createdByTokenId) : null;
-  const tokenScopeSummary = row.createdByTokenId
-    ? (tokenScopeSummaries?.get(row.createdByTokenId) ?? null)
-    : null;
+  const tokenScopeSummary =
+    row.createdByTokenId && tokenScopeSummaries
+      ? (tokenScopeSummaries.get(row.createdByTokenId) ?? null)
+      : null;
   const progressSteps = row.progressStepsJson
     ? parseJsonWithSchema(row.progressStepsJson, agentStepsListSchema, [])
     : undefined;

@@ -1,5 +1,4 @@
 import type {
-  AdeThreadBinding,
   ArtifactHtmlValidationResult,
   ArtifactSandboxTicket,
   CreateDocumentArtifactInput,
@@ -7,38 +6,35 @@ import type {
   DocumentArtifactId,
   DocumentArtifactSummary,
   DocumentId,
-  DocumentRecord,
-  EntityCommentRecord,
   SandboxRuntimeConfigStatus,
   SubmitArtifactCommentInput,
   UpdateDocumentArtifactInput,
   ValidateDocumentArtifactInput,
-  WakeEnvelope,
 } from "@inkade/core";
+import {
+  createDocumentArtifactEndpoint,
+  deleteArtifactEndpoint,
+  getArtifactEndpoint,
+  getArtifactRuntimeConfigEndpoint,
+  issueArtifactSandboxTicketEndpoint,
+  listDocumentArtifactsEndpoint,
+  submitArtifactCommentEndpoint,
+  updateArtifactEndpoint,
+  validateArtifactEndpoint,
+  type CreateDocumentArtifactResponse as CoreCreateDocumentArtifactResponse,
+  type DeleteDocumentArtifactResponse as CoreDeleteDocumentArtifactResponse,
+  type SubmitArtifactCommentResponse as CoreSubmitArtifactCommentResponse,
+  type UpdateDocumentArtifactResponse as CoreUpdateDocumentArtifactResponse,
+} from "@inkade/core/contracts";
 import type { InkadeHttpTransport } from "../http-transport.ts";
 
-export interface SubmitArtifactCommentResponse {
-  readonly comment: EntityCommentRecord;
-  readonly binding?: AdeThreadBinding | null | undefined;
-  readonly wakeEvent?: WakeEnvelope | null | undefined;
-}
+export type SubmitArtifactCommentResponse = CoreSubmitArtifactCommentResponse;
 
-export interface CreateDocumentArtifactResponse {
-  readonly artifact: DocumentArtifact;
-  readonly validation: ArtifactHtmlValidationResult;
-  readonly fenceMarkdown: string;
-  readonly document?: DocumentRecord | undefined;
-}
+export type CreateDocumentArtifactResponse = CoreCreateDocumentArtifactResponse;
 
-export interface UpdateDocumentArtifactResponse {
-  readonly artifact: DocumentArtifact;
-  readonly validation: ArtifactHtmlValidationResult;
-}
+export type UpdateDocumentArtifactResponse = CoreUpdateDocumentArtifactResponse;
 
-export interface DeleteDocumentArtifactResponse {
-  readonly deleted: boolean;
-  readonly id: DocumentArtifactId;
-}
+export type DeleteDocumentArtifactResponse = CoreDeleteDocumentArtifactResponse;
 
 export interface ArtifactsResource {
   list(documentId: DocumentId): Promise<readonly DocumentArtifactSummary[]>;
@@ -64,70 +60,50 @@ export interface ArtifactsResource {
 export function createArtifactsResource(transport: InkadeHttpTransport): ArtifactsResource {
   return {
     async list(documentId) {
-      const res = await transport.requestJson<{
-        readonly artifacts: readonly DocumentArtifactSummary[];
-      }>(`/api/v1/documents/${encodeURIComponent(documentId)}/artifacts`);
+      const res = await transport.requestContract(listDocumentArtifactsEndpoint, {
+        params: { id: documentId },
+      });
       return res.artifacts;
     },
     async get(artifactId) {
-      const res = await transport.requestJson<{ readonly artifact: DocumentArtifact }>(
-        `/api/v1/artifacts/${encodeURIComponent(artifactId)}`,
-      );
+      const res = await transport.requestContract(getArtifactEndpoint, {
+        params: { id: artifactId },
+      });
       return res.artifact;
     },
     create(documentId, input) {
-      return transport.requestJson<CreateDocumentArtifactResponse>(
-        `/api/v1/documents/${encodeURIComponent(documentId)}/artifacts`,
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-        },
-      );
-    },
-    update(artifactId, input) {
-      return transport.requestJson<UpdateDocumentArtifactResponse>(
-        `/api/v1/artifacts/${encodeURIComponent(artifactId)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify(input),
-        },
-      );
-    },
-    delete(artifactId) {
-      return transport.requestJson<DeleteDocumentArtifactResponse>(
-        `/api/v1/artifacts/${encodeURIComponent(artifactId)}`,
-        {
-          method: "DELETE",
-        },
-      );
-    },
-    validate(input) {
-      return transport.requestJson<ArtifactHtmlValidationResult>("/api/v1/artifacts/validate", {
-        method: "POST",
-        body: JSON.stringify(input),
+      return transport.requestContract(createDocumentArtifactEndpoint, {
+        params: { id: documentId },
+        body: input,
       });
     },
+    update(artifactId, input) {
+      return transport.requestContract(updateArtifactEndpoint, {
+        params: { id: artifactId },
+        body: input,
+      });
+    },
+    delete(artifactId) {
+      return transport.requestContract(deleteArtifactEndpoint, {
+        params: { id: artifactId },
+      });
+    },
+    validate(input) {
+      return transport.requestContract(validateArtifactEndpoint, { body: input });
+    },
     getRuntimeConfig() {
-      return transport.requestJson<SandboxRuntimeConfigStatus>(
-        "/api/v1/artifacts/runtime-config",
-      );
+      return transport.requestContract(getArtifactRuntimeConfigEndpoint, {});
     },
     issueSandboxTicket(artifactId) {
-      return transport.requestJson<ArtifactSandboxTicket>(
-        `/api/v1/artifacts/${encodeURIComponent(artifactId)}/sandbox-ticket`,
-        {
-          method: "POST",
-        },
-      );
+      return transport.requestContract(issueArtifactSandboxTicketEndpoint, {
+        params: { id: artifactId },
+      });
     },
     submitComment(artifactId, input) {
-      return transport.requestJson<SubmitArtifactCommentResponse>(
-        `/api/v1/artifacts/${encodeURIComponent(artifactId)}/comments`,
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-        },
-      );
+      return transport.requestContract(submitArtifactCommentEndpoint, {
+        params: { id: artifactId },
+        body: input,
+      });
     },
   };
 }

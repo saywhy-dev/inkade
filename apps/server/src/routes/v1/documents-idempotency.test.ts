@@ -75,6 +75,65 @@ describe("POST /api/v1/documents declarative idempotency", () => {
   });
 });
 
+describe("POST /api/v1/documents/:id/attest optimistic locking", () => {
+  test("stale expectedVersion is rejected with 409 and the current version attests with 200", async () => {
+    const server = await startServer();
+    try {
+      const created = await server.app.app.request("http://localhost/api/v1/documents", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          spaceId: DEFAULT_SPACE_IDS.research,
+          kind: "article",
+          title: "Guidance Target",
+          contentMarkdown: "Prefer small, verifiable commits.",
+        }),
+      });
+      expect(created.status).toBe(201);
+      const { document } = (await created.json()) as DocumentCreateBody;
+
+      const attest = (body: unknown) =>
+        server.app.app.request(`http://localhost/api/v1/documents/${document.id}/attest`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+
+      const stale = await attest({ expectedVersion: document.version + 1 });
+      expect(stale.status).toBe(409);
+      const staleBody = (await stale.json()) as {
+        error: { code: string; details?: { expectedVersion?: number; actualVersion?: number } };
+      };
+      expect(staleBody.error.code).toBe("CONFLICT");
+      expect(staleBody.error.details).toEqual({
+        expectedVersion: document.version + 1,
+        actualVersion: document.version,
+      });
+
+      // The rejected attempt must not have written an attestation or bumped the version.
+      const unchanged = await server.app.app.request(
+        `http://localhost/api/v1/documents/${document.id}`,
+      );
+      expect(unchanged.status).toBe(200);
+      const unchangedDoc = (await unchanged.json()) as {
+        document: { readonly version: number; readonly ownerAttestedAt?: string | null | undefined };
+      };
+      expect(unchangedDoc.document.version).toBe(document.version);
+      expect(unchangedDoc.document.ownerAttestedAt ?? null).toBeNull();
+
+      const matching = await attest({ expectedVersion: document.version });
+      expect(matching.status).toBe(200);
+      const matchingBody = (await matching.json()) as {
+        document: { readonly version: number; readonly ownerAttestedAt: string | null };
+      };
+      expect(matchingBody.document.version).toBe(document.version + 1);
+      expect(matchingBody.document.ownerAttestedAt).not.toBeNull();
+    } finally {
+      server.close();
+    }
+  });
+});
+
 /**
  * Regression: a multi-megabyte body must be parsed and yielded in the lock-free `prepare` phase.
  * When the parse ran inside `BEGIN IMMEDIATE`, a 2 MiB PATCH blocked the event loop long enough for

@@ -5,10 +5,19 @@ import type {
   SpaceSummaryResponse,
   UpdateSpaceInput,
 } from "@inkade/core";
-import { buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
+import {
+  GET_SPACES_ENDPOINT,
+  GET_SPACE_ENDPOINT,
+  GET_SPACE_SUMMARY_ENDPOINT,
+  PATCH_SPACE_ENDPOINT,
+  POST_SPACES_ENDPOINT,
+  POST_SPACE_ARCHIVE_ENDPOINT,
+  type SpacesListQuery,
+} from "@inkade/core/contracts";
+import type { InkadeHttpTransport } from "../http-transport.ts";
 
 export interface SpacesResource {
-  list(options?: { readonly includeArchived?: boolean | undefined }): Promise<readonly Space[]>;
+  list(options?: SpacesListQuery): Promise<readonly Space[]>;
   get(spaceId: SpaceId): Promise<Space>;
   getSummary(spaceId: SpaceId): Promise<SpaceSummaryResponse>;
   create(input: CreateSpaceInput): Promise<Space>;
@@ -19,50 +28,44 @@ export interface SpacesResource {
 export function createSpacesResource(transport: InkadeHttpTransport): SpacesResource {
   return {
     async list(options) {
-      const query = buildQuery({ includeArchived: options?.includeArchived });
-      const res = await transport.requestJson<{ readonly spaces: readonly Space[] }>(
-        `/api/v1/spaces${query}`,
-      );
+      const res = await transport.requestContract(GET_SPACES_ENDPOINT, {
+        query: { includeArchived: options?.includeArchived },
+      });
       return res.spaces;
     },
 
     async get(spaceId) {
-      const res = await transport.requestJson<{ readonly space: Space }>(
-        `/api/v1/spaces/${encodeURIComponent(spaceId)}`,
-      );
+      const res = await transport.requestContract(GET_SPACE_ENDPOINT, {
+        params: { id: spaceId },
+      });
       return res.space;
     },
 
     getSummary(spaceId) {
-      return transport.requestJson<SpaceSummaryResponse>(
-        `/api/v1/spaces/${encodeURIComponent(spaceId)}/summary`,
-      );
+      return transport.requestContract(GET_SPACE_SUMMARY_ENDPOINT, {
+        params: { id: spaceId },
+      });
     },
 
     async create(input) {
-      const res = await transport.requestJson<{ readonly space: Space }>("/api/v1/spaces", {
-        method: "POST",
-        body: JSON.stringify({ parentId: null, ...input }),
+      const res = await transport.requestContract(POST_SPACES_ENDPOINT, {
+        body: { parentId: null, ...input },
       });
       return res.space;
     },
 
     async update(spaceId, input) {
-      const res = await transport.requestJson<{ readonly space: Space }>(
-        `/api/v1/spaces/${encodeURIComponent(spaceId)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify(input),
-        },
-      );
+      const res = await transport.requestContract(PATCH_SPACE_ENDPOINT, {
+        params: { id: spaceId },
+        body: input,
+      });
       return res.space;
     },
 
     async archive(spaceId) {
-      const res = await transport.requestJson<{ readonly space: Space }>(
-        `/api/v1/spaces/${encodeURIComponent(spaceId)}/archive`,
-        { method: "POST" },
-      );
+      const res = await transport.requestContract(POST_SPACE_ARCHIVE_ENDPOINT, {
+        params: { id: spaceId },
+      });
       return res.space;
     },
   };

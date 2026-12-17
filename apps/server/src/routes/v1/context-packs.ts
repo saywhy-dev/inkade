@@ -9,12 +9,29 @@ import {
   InkadeError,
   readContextPackQuerySchema,
   renderAdhocContextPackInputSchema,
+  type ContextPackId,
   updateContextPackInputSchema,
 } from "@inkade/core";
+import {
+  DELETE_CONTEXT_PACK_ENDPOINT,
+  GET_CONNECT_PLUGINS_ARCHIVE_ENDPOINT,
+  GET_CONNECT_STATUS_ENDPOINT,
+  GET_CONTEXT_PACKS_ENDPOINT,
+  GET_CONTEXT_PACK_BY_SLUG_ENDPOINT,
+  PATCH_CONTEXT_PACK_ENDPOINT,
+  POST_CONTEXT_PACKS_ENDPOINT,
+  POST_CONTEXT_PACK_RENDER_ADHOC_ENDPOINT,
+} from "@inkade/core/contracts";
 import { resolveForwardedBaseUrl, type ForwardedTrust } from "../../lib/forwarded-origin.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { zValidate } from "../validation.ts";
+import {
+  contractJson,
+  v1Subpath,
+  validateContractJson,
+  validateContractParam,
+  validateContractQuery,
+} from "../contract-route.ts";
 import { restWriteCommand } from "./write-command.ts";
 
 function createContextPackRouteCommands(services: InkadeServices) {
@@ -47,8 +64,8 @@ function createContextPackRouteCommands(services: InkadeServices) {
     }),
 
     remove: restWriteCommand<
-      { readonly packId: Parameters<InkadeServices["contextPack"]["deletePack"]>[1] },
-      { readonly deleted: true; readonly id: string }
+      { readonly packId: ContextPackId },
+      { readonly deleted: true; readonly id: ContextPackId }
     >({
       kind: "context_pack.delete",
       auditAction: "delete_context_pack",
@@ -69,34 +86,38 @@ export function registerContextPackRoutes(
   const commands = createContextPackRouteCommands(services);
   const { commandPipeline } = services;
 
-  router.get("/context-packs", async (c) => {
+  router.get(v1Subpath(GET_CONTEXT_PACKS_ENDPOINT), async (c) => {
     const packs = await services.contextPack.listPacks(c.get("principal"));
-    return c.json({ packs });
-  });
-
-  router.post("/context-packs", zValidate("json", createContextPackInputSchema), async (c) => {
-    const result = await commandPipeline.run(
-      commands.create,
-      c.get("principal"),
-      c.req.valid("json"),
-      c.get("execCtx"),
-    );
-    return c.json(result, 201);
+    return contractJson(c, GET_CONTEXT_PACKS_ENDPOINT, { packs });
   });
 
   router.post(
-    "/context-packs/render-adhoc",
-    zValidate("json", renderAdhocContextPackInputSchema),
+    v1Subpath(POST_CONTEXT_PACKS_ENDPOINT),
+    validateContractJson(createContextPackInputSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.create,
+        c.get("principal"),
+        c.req.valid("json"),
+        c.get("execCtx"),
+      );
+      return contractJson(c, POST_CONTEXT_PACKS_ENDPOINT, result, 201);
+    },
+  );
+
+  router.post(
+    v1Subpath(POST_CONTEXT_PACK_RENDER_ADHOC_ENDPOINT),
+    validateContractJson(renderAdhocContextPackInputSchema),
     async (c) => {
       const rendered = await services.contextPack.renderAdhoc(c.get("principal"), c.req.valid("json"));
-      return c.json(rendered);
+      return contractJson(c, POST_CONTEXT_PACK_RENDER_ADHOC_ENDPOINT, rendered);
     },
   );
 
   router.get(
-    "/context-packs/:slug",
-    zValidate("param", contextPackSlugParamSchema),
-    zValidate("query", readContextPackQuerySchema),
+    v1Subpath(GET_CONTEXT_PACK_BY_SLUG_ENDPOINT),
+    validateContractParam(contextPackSlugParamSchema),
+    validateContractQuery(readContextPackQuerySchema),
     async (c) => {
       const result = await services.contextPack.renderPackBySlug(
         c.get("principal"),
@@ -104,14 +125,14 @@ export function registerContextPackRoutes(
         c.req.valid("query").maxTokens,
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, GET_CONTEXT_PACK_BY_SLUG_ENDPOINT, result);
     },
   );
 
   router.patch(
-    "/context-packs/:id",
-    zValidate("param", contextPackIdParamSchema),
-    zValidate("json", updateContextPackInputSchema),
+    v1Subpath(PATCH_CONTEXT_PACK_ENDPOINT),
+    validateContractParam(contextPackIdParamSchema),
+    validateContractJson(updateContextPackInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.update,
@@ -122,21 +143,25 @@ export function registerContextPackRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, PATCH_CONTEXT_PACK_ENDPOINT, result);
     },
   );
 
-  router.delete("/context-packs/:id", zValidate("param", contextPackIdParamSchema), async (c) => {
-    const result = await commandPipeline.run(
-      commands.remove,
-      c.get("principal"),
-      { packId: c.req.valid("param").id },
-      c.get("execCtx"),
-    );
-    return c.json(result);
-  });
+  router.delete(
+    v1Subpath(DELETE_CONTEXT_PACK_ENDPOINT),
+    validateContractParam(contextPackIdParamSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.remove,
+        c.get("principal"),
+        { packId: c.req.valid("param").id },
+        c.get("execCtx"),
+      );
+      return contractJson(c, DELETE_CONTEXT_PACK_ENDPOINT, result);
+    },
+  );
 
-  router.get("/connect/status", async (c) => {
+  router.get(v1Subpath(GET_CONNECT_STATUS_ENDPOINT), async (c) => {
     const { baseUrl } = resolveForwardedBaseUrl(
       c.req.raw,
       configuredBasePath,
@@ -144,10 +169,10 @@ export function registerContextPackRoutes(
       forwardedTrust,
     );
     const status = await services.contextPack.getConnectStatus(c.get("principal"), baseUrl);
-    return c.json(status);
+    return contractJson(c, GET_CONNECT_STATUS_ENDPOINT, status);
   });
 
-  router.get("/connect/plugins/archive", async () => {
+  router.get(v1Subpath(GET_CONNECT_PLUGINS_ARCHIVE_ENDPOINT), async () => {
     const configuredPath = process.env.INKADE_PLUGINS_ZIP_PATH?.trim();
     const candidatePaths = [
       ...(configuredPath ? [resolve(configuredPath)] : []),

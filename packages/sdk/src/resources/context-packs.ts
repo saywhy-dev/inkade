@@ -8,11 +8,20 @@ import type {
   RenderAdhocContextPackInput,
   UpdateContextPackInput,
 } from "@inkade/core";
-import { buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
+import {
+  DELETE_CONTEXT_PACK_ENDPOINT,
+  GET_CONNECT_PLUGINS_ARCHIVE_ENDPOINT,
+  GET_CONNECT_STATUS_ENDPOINT,
+  GET_CONTEXT_PACKS_ENDPOINT,
+  GET_CONTEXT_PACK_BY_SLUG_ENDPOINT,
+  PATCH_CONTEXT_PACK_ENDPOINT,
+  POST_CONTEXT_PACKS_ENDPOINT,
+  POST_CONTEXT_PACK_RENDER_ADHOC_ENDPOINT,
+  type ContextPackReadQuery,
+} from "@inkade/core/contracts";
+import type { InkadeHttpTransport } from "../http-transport.ts";
 
-export interface GetContextPackOptions {
-  readonly maxTokens?: number | undefined;
-}
+export type GetContextPackOptions = ContextPackReadQuery;
 
 export interface ContextPacksResource {
   list(): Promise<readonly ContextPack[]>;
@@ -31,57 +40,42 @@ export interface ConnectResource {
 export function createContextPacksResource(transport: InkadeHttpTransport): ContextPacksResource {
   return {
     async list() {
-      const res = await transport.requestJson<{ readonly packs: readonly ContextPack[] }>(
-        "/api/v1/context-packs",
-      );
+      const res = await transport.requestContract(GET_CONTEXT_PACKS_ENDPOINT, {});
       return res.packs;
     },
 
     async create(input) {
-      const res = await transport.requestJson<{ readonly pack: ContextPack }>(
-        "/api/v1/context-packs",
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-        },
-      );
+      const res = await transport.requestContract(POST_CONTEXT_PACKS_ENDPOINT, {
+        body: input,
+      });
       return res.pack;
     },
 
     renderAdhoc(input) {
-      return transport.requestJson<AdhocContextPackRender>("/api/v1/context-packs/render-adhoc", {
-        method: "POST",
-        body: JSON.stringify(input),
+      return transport.requestContract(POST_CONTEXT_PACK_RENDER_ADHOC_ENDPOINT, {
+        body: input,
       });
     },
 
     getBySlug(slug, options) {
-      const query = buildQuery({
-        maxTokens: options?.maxTokens,
+      return transport.requestContract(GET_CONTEXT_PACK_BY_SLUG_ENDPOINT, {
+        params: { slug },
+        query: { maxTokens: options?.maxTokens },
       });
-      return transport.requestJson<RenderedContextPack>(
-        `/api/v1/context-packs/${encodeURIComponent(slug)}${query}`,
-      );
     },
 
     async update(packId, input) {
-      const res = await transport.requestJson<{ readonly pack: ContextPack }>(
-        `/api/v1/context-packs/${encodeURIComponent(packId)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify(input),
-        },
-      );
+      const res = await transport.requestContract(PATCH_CONTEXT_PACK_ENDPOINT, {
+        params: { id: packId },
+        body: input,
+      });
       return res.pack;
     },
 
     async delete(packId) {
-      await transport.requestJson<{ readonly deleted: boolean }>(
-        `/api/v1/context-packs/${encodeURIComponent(packId)}`,
-        {
-          method: "DELETE",
-        },
-      );
+      await transport.requestContract(DELETE_CONTEXT_PACK_ENDPOINT, {
+        params: { id: packId },
+      });
     },
   };
 }
@@ -89,11 +83,11 @@ export function createContextPacksResource(transport: InkadeHttpTransport): Cont
 export function createConnectResource(transport: InkadeHttpTransport): ConnectResource {
   return {
     status() {
-      return transport.requestJson<ConnectPingStatus>("/api/v1/connect/status");
+      return transport.requestContract(GET_CONNECT_STATUS_ENDPOINT, {});
     },
 
     async downloadPluginsArchive() {
-      const response = await transport.requestRaw("/api/v1/connect/plugins/archive");
+      const response = await transport.requestRaw(GET_CONNECT_PLUGINS_ARCHIVE_ENDPOINT.path);
       return new Uint8Array(await response.arrayBuffer());
     },
   };

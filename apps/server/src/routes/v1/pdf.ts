@@ -10,6 +10,17 @@ import {
   spaceIdSchema,
   updatePdfAnnotationInputSchema,
 } from "@inkade/core";
+import {
+  DELETE_PDF_ASSET_ANNOTATION_ENDPOINT,
+  GET_DOCUMENT_PDF_ASSET_ENDPOINT,
+  GET_PDF_ASSETS_ENDPOINT,
+  GET_PDF_ASSET_ENDPOINT,
+  GET_PDF_ASSET_FILE_ENDPOINT,
+  PATCH_PDF_ASSET_ANNOTATION_ENDPOINT,
+  POST_PDF_ASSET_ANNOTATION_ENDPOINT,
+  POST_PDF_ASSET_DISTILL_PAGE_ENDPOINT,
+  POST_PDF_UPLOAD_ENDPOINT,
+} from "@inkade/core/contracts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import {
@@ -19,18 +30,23 @@ import {
   parseByteRangeHeader,
   readMultipartFileOrBase64,
 } from "../http-io.ts";
-import { zValidate } from "../validation.ts";
+import {
+  contractJson,
+  v1Subpath,
+  validateContractJson,
+  validateContractParam,
+} from "../contract-route.ts";
 
 export function registerPdfRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
 ): void {
-  router.get("/pdf-assets", async (c) => {
+  router.get(v1Subpath(GET_PDF_ASSETS_ENDPOINT), async (c) => {
     const assets = await services.pdf.listPdfAssets(c.get("principal"));
-    return c.json({ assets });
+    return contractJson(c, GET_PDF_ASSETS_ENDPOINT, { assets });
   });
 
-  router.post("/pdf/upload", async (c) => {
+  router.post(v1Subpath(POST_PDF_UPLOAD_ENDPOINT), async (c) => {
     const principal = c.get("principal");
     const upload = await readMultipartFileOrBase64(c, {
       defaultFilename: "document.pdf",
@@ -80,7 +96,7 @@ export function registerPdfRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result, 201);
+      return contractJson(c, POST_PDF_UPLOAD_ENDPOINT, result, 201);
     }
 
     const rawJson = upload.json;
@@ -122,28 +138,36 @@ export function registerPdfRoutes(
       },
       c.get("execCtx"),
     );
-    return c.json(result, 201);
-  });
-
-  router.get("/documents/:id/pdf-asset", zValidate("param", documentIdParamSchema), async (c) => {
-    const asset = await services.pdf.getPdfAssetByDocumentId(
-      c.get("principal"),
-      c.req.valid("param").id,
-    );
-    return c.json({ asset });
-  });
-
-  router.get("/pdf-assets/:assetId", zValidate("param", documentAssetParamSchema), async (c) => {
-    const asset = await services.pdf.getPdfAssetById(
-      c.get("principal"),
-      c.req.valid("param").assetId,
-    );
-    return c.json({ asset });
+    return contractJson(c, POST_PDF_UPLOAD_ENDPOINT, result, 201);
   });
 
   router.get(
-    "/pdf-assets/:assetId/file",
-    zValidate("param", documentAssetParamSchema),
+    v1Subpath(GET_DOCUMENT_PDF_ASSET_ENDPOINT),
+    validateContractParam(documentIdParamSchema),
+    async (c) => {
+      const asset = await services.pdf.getPdfAssetByDocumentId(
+        c.get("principal"),
+        c.req.valid("param").id,
+      );
+      return contractJson(c, GET_DOCUMENT_PDF_ASSET_ENDPOINT, { asset });
+    },
+  );
+
+  router.get(
+    v1Subpath(GET_PDF_ASSET_ENDPOINT),
+    validateContractParam(documentAssetParamSchema),
+    async (c) => {
+      const asset = await services.pdf.getPdfAssetById(
+        c.get("principal"),
+        c.req.valid("param").assetId,
+      );
+      return contractJson(c, GET_PDF_ASSET_ENDPOINT, { asset });
+    },
+  );
+
+  router.get(
+    v1Subpath(GET_PDF_ASSET_FILE_ENDPOINT),
+    validateContractParam(documentAssetParamSchema),
     async (c) => {
       const { asset, bytes } = await services.pdf.downloadPdfBytes(
         c.get("principal"),
@@ -187,9 +211,9 @@ export function registerPdfRoutes(
   );
 
   router.post(
-    "/pdf-assets/:assetId/annotations",
-    zValidate("param", documentAssetParamSchema),
-    zValidate("json", createPdfAnnotationInputSchema),
+    v1Subpath(POST_PDF_ASSET_ANNOTATION_ENDPOINT),
+    validateContractParam(documentAssetParamSchema),
+    validateContractJson(createPdfAnnotationInputSchema),
     async (c) => {
       const result = await services.pdf.createAnnotation(
         c.get("principal"),
@@ -197,14 +221,14 @@ export function registerPdfRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return c.json(result, 201);
+      return contractJson(c, POST_PDF_ASSET_ANNOTATION_ENDPOINT, result, 201);
     },
   );
 
   router.patch(
-    "/pdf-assets/:assetId/annotations/:annotationId",
-    zValidate("param", pdfAnnotationParamSchema),
-    zValidate("json", updatePdfAnnotationInputSchema),
+    v1Subpath(PATCH_PDF_ASSET_ANNOTATION_ENDPOINT),
+    validateContractParam(pdfAnnotationParamSchema),
+    validateContractJson(updatePdfAnnotationInputSchema),
     async (c) => {
       const { assetId, annotationId } = c.req.valid("param");
       const asset = await services.pdf.updateAnnotation(
@@ -214,13 +238,13 @@ export function registerPdfRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return c.json({ asset });
+      return contractJson(c, PATCH_PDF_ASSET_ANNOTATION_ENDPOINT, { asset });
     },
   );
 
   router.delete(
-    "/pdf-assets/:assetId/annotations/:annotationId",
-    zValidate("param", pdfAnnotationParamSchema),
+    v1Subpath(DELETE_PDF_ASSET_ANNOTATION_ENDPOINT),
+    validateContractParam(pdfAnnotationParamSchema),
     async (c) => {
       const { assetId, annotationId } = c.req.valid("param");
       const asset = await services.pdf.deleteAnnotation(
@@ -229,14 +253,14 @@ export function registerPdfRoutes(
         annotationId,
         c.get("execCtx"),
       );
-      return c.json({ asset });
+      return contractJson(c, DELETE_PDF_ASSET_ANNOTATION_ENDPOINT, { asset });
     },
   );
 
   router.post(
-    "/pdf-assets/:assetId/distill-page",
-    zValidate("param", documentAssetParamSchema),
-    zValidate("json", pdfDistillPageInputSchema),
+    v1Subpath(POST_PDF_ASSET_DISTILL_PAGE_ENDPOINT),
+    validateContractParam(documentAssetParamSchema),
+    validateContractJson(pdfDistillPageInputSchema),
     async (c) => {
       const result = await services.pdf.distillPage(
         c.get("principal"),
@@ -244,7 +268,7 @@ export function registerPdfRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return c.json(result, 201);
+      return contractJson(c, POST_PDF_ASSET_DISTILL_PAGE_ENDPOINT, result, 201);
     },
   );
 }

@@ -10,18 +10,27 @@ import type {
   SessionBootResponse as CoreSessionBootResponse,
   SessionBootUnauthenticatedResponse as CoreSessionBootUnauthenticatedResponse,
   SessionBootUnauthenticatedStatus as CoreSessionBootUnauthenticatedStatus,
-  UserId,
   WhoAmIResponse,
-  Workspace,
 } from "@inkade/core";
+import {
+  GET_BOOTSTRAP_ENDPOINT,
+  GET_HEALTH_ENDPOINT,
+  GET_SESSION_BOOT_ENDPOINT,
+  GET_WHOAMI_ENDPOINT,
+  POST_AUTH_EMBED_TICKET_ENDPOINT,
+  POST_BOOTSTRAP_SETUP_ENDPOINT,
+  POST_EMBED_COMMAND_ENDPOINT,
+  POST_EMBED_SHELL_EVENT_ENDPOINT,
+  POST_EMBED_TICKET_EXCHANGE_ENDPOINT,
+} from "@inkade/core/contracts";
+import type {
+  EmbedChannelAckResponse as CoreEmbedChannelAckResponse,
+  HealthResponse as CoreHealthResponse,
+  SetupOwnerResponse as CoreSetupOwnerResponse,
+} from "@inkade/core/contracts";
 import type { InkadeHttpTransport } from "../http-transport.ts";
 
-export interface HealthResponse {
-  readonly ok: boolean;
-  readonly service: string;
-  readonly dialect: string;
-  readonly timestamp: string;
-}
+export type HealthResponse = CoreHealthResponse;
 
 /**
  * Unauthenticated-safe projection of the default workspace returned by `GET /api/v1/bootstrap`.
@@ -36,23 +45,17 @@ export type SessionBootResponse = CoreSessionBootResponse;
 
 export type SetupOwnerInput = SetupOwnerRequest;
 
-export interface SetupOwnerResponse {
-  readonly initialized: boolean;
-  readonly user: {
-    readonly id: UserId;
-    readonly name: string;
-    readonly email: string;
-  };
-  readonly workspace: Workspace;
-}
+export type SetupOwnerResponse = CoreSetupOwnerResponse;
 
 export type WhoAmIScopeResponse = WhoAmIResponse;
 
+// Better Auth `/api/auth/*` protocol types (not part of the `/api/v1/*` endpoint contracts).
 export interface AuthEmailSignInInput {
   readonly email: string;
   readonly password: string;
 }
 
+// Better Auth `/api/auth/*` protocol types (not part of the `/api/v1/*` endpoint contracts).
 export interface AuthEmailSignUpInput {
   readonly email: string;
   readonly password: string;
@@ -75,12 +78,7 @@ export interface BootstrapResource {
   setupOwner(input: SetupOwnerInput): Promise<SetupOwnerResponse>;
 }
 
-export interface EmbedChannelAckResponse {
-  readonly ok: boolean;
-  readonly eventId: string;
-  readonly seq: number;
-  readonly embedSessionId: string | null;
-}
+export type EmbedChannelAckResponse = CoreEmbedChannelAckResponse;
 
 export interface AuthResource {
   whoami(): Promise<WhoAmIScopeResponse>;
@@ -113,20 +111,17 @@ async function postBetterAuthJson(
 
 export function createBootstrapResource(transport: InkadeHttpTransport): BootstrapResource {
   return {
-    health: () => transport.requestJson<HealthResponse>("/api/v1/health"),
-    status: () => transport.requestJson<BootstrapResponse>("/api/v1/bootstrap"),
-    sessionBoot: () => transport.requestJson<SessionBootResponse>("/api/v1/session/boot"),
+    health: () => transport.requestContract(GET_HEALTH_ENDPOINT, {}),
+    status: () => transport.requestContract(GET_BOOTSTRAP_ENDPOINT, {}),
+    sessionBoot: () => transport.requestContract(GET_SESSION_BOOT_ENDPOINT, {}),
     setupOwner: (input) =>
-      transport.requestJson<SetupOwnerResponse>("/api/v1/bootstrap/setup", {
-        method: "POST",
-        body: JSON.stringify(input),
-      }),
+      transport.requestContract(POST_BOOTSTRAP_SETUP_ENDPOINT, { body: input }),
   };
 }
 
 export function createAuthResource(transport: InkadeHttpTransport): AuthResource {
   return {
-    whoami: () => transport.requestJson<WhoAmIScopeResponse>("/api/v1/whoami"),
+    whoami: () => transport.requestContract(GET_WHOAMI_ENDPOINT, {}),
     signInEmail: (input) => postBetterAuthJson(transport, "/api/auth/sign-in/email", { ...input }),
     signUpEmail: (input) => postBetterAuthJson(transport, "/api/auth/sign-up/email", { ...input }),
     async signOut() {
@@ -138,24 +133,14 @@ export function createAuthResource(transport: InkadeHttpTransport): AuthResource
       });
     },
     createEmbedTicket: () =>
-      transport.requestJson<EmbedTicketResponse>("/api/v1/auth/embed-ticket", {
-        method: "POST",
-        body: JSON.stringify({}),
-      }),
+      transport.requestContract(POST_AUTH_EMBED_TICKET_ENDPOINT, { body: {} }),
     exchangeEmbedTicket: (ticket) =>
-      transport.requestJson<EmbedTicketExchangeResponse>("/api/v1/auth/embed-ticket/exchange", {
-        method: "POST",
-        body: JSON.stringify({ ticket }),
+      transport.requestContract(POST_EMBED_TICKET_EXCHANGE_ENDPOINT, {
+        body: { ticket },
       }),
     sendEmbedCommand: (input) =>
-      transport.requestJson<EmbedChannelAckResponse>("/api/v1/embed/command", {
-        method: "POST",
-        body: JSON.stringify(input),
-      }),
+      transport.requestContract(POST_EMBED_COMMAND_ENDPOINT, { body: input }),
     emitEmbedShellEvent: (input) =>
-      transport.requestJson<EmbedChannelAckResponse>("/api/v1/embed/shell-event", {
-        method: "POST",
-        body: JSON.stringify(input),
-      }),
+      transport.requestContract(POST_EMBED_SHELL_EVENT_ENDPOINT, { body: input }),
   };
 }

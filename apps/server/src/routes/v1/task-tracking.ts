@@ -1,51 +1,42 @@
 import type { Hono } from "hono";
-import { z } from "zod";
 import {
   asUserId,
   completeFocusSessionInputSchema,
-  createFocusSessionInputSchema,
   createTaskReminderInputSchema,
   focusSessionIdParamSchema,
-  taskAssignmentIdSchema,
-  taskAssignmentReleaseReasonSchema,
   taskIdParamSchema,
-  taskIdSchema,
   taskReminderIdParamSchema,
-  threadBindingIdSchema,
 } from "@inkade/core";
+import {
+  FOCUS_SESSIONS_STOP_ENDPOINT,
+  TASK_ASSIGNMENTS_ASSIGN_ENDPOINT,
+  TASK_ASSIGNMENTS_LIST_ENDPOINT,
+  TASK_ASSIGNMENTS_UNASSIGN_ENDPOINT,
+  TASK_FOCUS_SESSIONS_LIST_ENDPOINT,
+  TASK_FOCUS_SESSIONS_START_ENDPOINT,
+  TASK_REMINDERS_CLAIM_DUE_ENDPOINT,
+  TASK_REMINDERS_CREATE_ENDPOINT,
+  TASK_REMINDERS_DELETE_ENDPOINT,
+  TASK_REMINDERS_LIST_ENDPOINT,
+} from "@inkade/core/contracts";
+import {
+  assignTaskBodySchema,
+  claimDueRemindersBodySchema,
+  deleteTaskReminderQuerySchema,
+  startFocusSessionBodySchema,
+  unassignTaskBodySchema,
+} from "@inkade/core/validators";
 import type { InkadeServices } from "../../services/index.ts";
 import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { zValidate } from "../validation.ts";
+import {
+  contractJson,
+  validateContractJson,
+  validateContractParam,
+  validateContractQuery,
+  v1Subpath,
+} from "../contract-route.ts";
 import { restWriteCommand } from "./write-command.ts";
-
-const startFocusSessionBodySchema = createFocusSessionInputSchema
-  .omit({ taskId: true })
-  .extend({ taskId: taskIdSchema.optional() });
-
-const claimDueRemindersBodySchema = z
-  .object({
-    asOfIso: z.string().datetime().optional(),
-    catchupSinceIso: z.string().datetime().optional(),
-  })
-  .default({});
-
-const assignTaskBodySchema = z.object({
-  assigneeId: z.string().trim().min(1).max(128).nullable().optional(),
-  bindingId: threadBindingIdSchema.nullable().optional(),
-  expectedVersion: z.number().int().positive().optional(),
-});
-
-const deleteTaskReminderQuerySchema = z.object({
-  taskId: taskIdSchema.optional(),
-});
-
-const unassignTaskBodySchema = z.object({
-  assignmentId: taskAssignmentIdSchema.optional(),
-  releaseDelegate: z.boolean().optional(),
-  reason: taskAssignmentReleaseReasonSchema.optional(),
-  expectedVersion: z.number().int().positive().optional(),
-});
 
 /**
  * Task sub-resource writes. Mutations addressed through `/tasks/:id/*` keep the historical
@@ -158,8 +149,8 @@ function registerTaskReminderAndFocusRoutes(
   const { commandPipeline } = services;
 
   router.post(
-    "/task-reminders/claim-due",
-    zValidate("json", claimDueRemindersBodySchema),
+    v1Subpath(TASK_REMINDERS_CLAIM_DUE_ENDPOINT),
+    validateContractJson(claimDueRemindersBodySchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.claimDue,
@@ -167,24 +158,24 @@ function registerTaskReminderAndFocusRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, TASK_REMINDERS_CLAIM_DUE_ENDPOINT, result);
     },
   );
 
-  router.get("/tasks/:id/reminders", zValidate("param", taskIdParamSchema), async (c) => {
+  router.get(v1Subpath(TASK_REMINDERS_LIST_ENDPOINT), validateContractParam(taskIdParamSchema), async (c) => {
     const taskId = c.req.valid("param").id;
     try {
       const reminders = await services.task.listReminders(c.get("principal"), taskId);
-      return c.json({ reminders });
+      return contractJson(c, TASK_REMINDERS_LIST_ENDPOINT, { reminders });
     } catch (err) {
       rethrowAsResourceNotFound(err, `Task "${taskId}" not found`);
     }
   });
 
   router.post(
-    "/tasks/:id/reminders",
-    zValidate("param", taskIdParamSchema),
-    zValidate("json", createTaskReminderInputSchema),
+    v1Subpath(TASK_REMINDERS_CREATE_ENDPOINT),
+    validateContractParam(taskIdParamSchema),
+    validateContractJson(createTaskReminderInputSchema),
     async (c) => {
       const taskId = c.req.valid("param").id;
       try {
@@ -197,7 +188,7 @@ function registerTaskReminderAndFocusRoutes(
           },
           c.get("execCtx"),
         );
-        return c.json(result, 201);
+        return contractJson(c, TASK_REMINDERS_CREATE_ENDPOINT, result, 201);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Task "${taskId}" not found`);
       }
@@ -205,9 +196,9 @@ function registerTaskReminderAndFocusRoutes(
   );
 
   router.delete(
-    "/task-reminders/:id",
-    zValidate("param", taskReminderIdParamSchema),
-    zValidate("query", deleteTaskReminderQuerySchema),
+    v1Subpath(TASK_REMINDERS_DELETE_ENDPOINT),
+    validateContractParam(taskReminderIdParamSchema),
+    validateContractQuery(deleteTaskReminderQuerySchema),
     async (c) => {
       const reminderId = c.req.valid("param").id;
       const { taskId } = c.req.valid("query");
@@ -218,7 +209,7 @@ function registerTaskReminderAndFocusRoutes(
           { reminderId, ...(taskId !== undefined ? { taskId } : {}) },
           c.get("execCtx"),
         );
-        return c.json(result);
+        return contractJson(c, TASK_REMINDERS_DELETE_ENDPOINT, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Task reminder "${reminderId}" not found`);
       }
@@ -226,13 +217,13 @@ function registerTaskReminderAndFocusRoutes(
   );
 
   router.get(
-    "/tasks/:id/focus-sessions",
-    zValidate("param", taskIdParamSchema),
+    v1Subpath(TASK_FOCUS_SESSIONS_LIST_ENDPOINT),
+    validateContractParam(taskIdParamSchema),
     async (c) => {
       const taskId = c.req.valid("param").id;
       try {
         const sessions = await services.task.listFocusSessions(c.get("principal"), taskId);
-        return c.json({ sessions });
+        return contractJson(c, TASK_FOCUS_SESSIONS_LIST_ENDPOINT, { sessions });
       } catch (err) {
         rethrowAsResourceNotFound(err, `Task "${taskId}" not found`);
       }
@@ -240,9 +231,9 @@ function registerTaskReminderAndFocusRoutes(
   );
 
   router.post(
-    "/tasks/:id/focus-sessions",
-    zValidate("param", taskIdParamSchema),
-    zValidate("json", startFocusSessionBodySchema),
+    v1Subpath(TASK_FOCUS_SESSIONS_START_ENDPOINT),
+    validateContractParam(taskIdParamSchema),
+    validateContractJson(startFocusSessionBodySchema),
     async (c) => {
       const taskId = c.req.valid("param").id;
       try {
@@ -255,7 +246,7 @@ function registerTaskReminderAndFocusRoutes(
           },
           c.get("execCtx"),
         );
-        return c.json(result, 201);
+        return contractJson(c, TASK_FOCUS_SESSIONS_START_ENDPOINT, result, 201);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Task "${taskId}" not found`);
       }
@@ -263,9 +254,9 @@ function registerTaskReminderAndFocusRoutes(
   );
 
   router.post(
-    "/focus-sessions/:id/stop",
-    zValidate("param", focusSessionIdParamSchema),
-    zValidate("json", completeFocusSessionInputSchema),
+    v1Subpath(FOCUS_SESSIONS_STOP_ENDPOINT),
+    validateContractParam(focusSessionIdParamSchema),
+    validateContractJson(completeFocusSessionInputSchema),
     async (c) => {
       const sessionId = c.req.valid("param").id;
       try {
@@ -278,7 +269,7 @@ function registerTaskReminderAndFocusRoutes(
           },
           c.get("execCtx"),
         );
-        return c.json(result);
+        return contractJson(c, FOCUS_SESSIONS_STOP_ENDPOINT, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Focus session "${sessionId}" not found`);
       }
@@ -293,20 +284,20 @@ function registerTaskAssignmentRoutes(
   const commands = createTaskTrackingRouteCommands(services);
   const { commandPipeline } = services;
 
-  router.get("/tasks/:id/assignments", zValidate("param", taskIdParamSchema), async (c) => {
+  router.get(v1Subpath(TASK_ASSIGNMENTS_LIST_ENDPOINT), validateContractParam(taskIdParamSchema), async (c) => {
     const taskId = c.req.valid("param").id;
     try {
       const assignments = await services.task.listAssignments(c.get("principal"), taskId);
-      return c.json({ assignments });
+      return contractJson(c, TASK_ASSIGNMENTS_LIST_ENDPOINT, { assignments });
     } catch (err) {
       rethrowAsResourceNotFound(err, `Task "${taskId}" not found`);
     }
   });
 
   router.post(
-    "/tasks/:id/assignments",
-    zValidate("param", taskIdParamSchema),
-    zValidate("json", assignTaskBodySchema),
+    v1Subpath(TASK_ASSIGNMENTS_ASSIGN_ENDPOINT),
+    validateContractParam(taskIdParamSchema),
+    validateContractJson(assignTaskBodySchema),
     async (c) => {
       const taskId = c.req.valid("param").id;
       const body = c.req.valid("json");
@@ -326,7 +317,7 @@ function registerTaskAssignmentRoutes(
           },
           c.get("execCtx"),
         );
-        return c.json(result);
+        return contractJson(c, TASK_ASSIGNMENTS_ASSIGN_ENDPOINT, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Task "${taskId}" not found`);
       }
@@ -334,9 +325,9 @@ function registerTaskAssignmentRoutes(
   );
 
   router.post(
-    "/tasks/:id/unassign",
-    zValidate("param", taskIdParamSchema),
-    zValidate("json", unassignTaskBodySchema),
+    v1Subpath(TASK_ASSIGNMENTS_UNASSIGN_ENDPOINT),
+    validateContractParam(taskIdParamSchema),
+    validateContractJson(unassignTaskBodySchema),
     async (c) => {
       const taskId = c.req.valid("param").id;
       const body = c.req.valid("json");
@@ -350,7 +341,7 @@ function registerTaskAssignmentRoutes(
           },
           c.get("execCtx"),
         );
-        return c.json(result);
+        return contractJson(c, TASK_ASSIGNMENTS_UNASSIGN_ENDPOINT, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Task "${taskId}" not found`);
       }

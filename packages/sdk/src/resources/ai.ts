@@ -10,6 +10,11 @@ import type {
   TestEmbeddingResult,
   UpdateAiSettingsInput,
 } from "@inkade/core";
+import {
+  GET_AI_SETTINGS_ENDPOINT,
+  POST_AI_TEST_EMBEDDING_ENDPOINT,
+  PUT_AI_SETTINGS_ENDPOINT,
+} from "@inkade/core/contracts";
 import { createParser } from "eventsource-parser";
 import { InkadeApiError } from "../errors.ts";
 import type { InkadeHttpTransport } from "../http-transport.ts";
@@ -184,21 +189,15 @@ async function runAiAskStream(
 export function createAiResource(transport: InkadeHttpTransport): AiResource {
   return {
     async getSettings() {
-      const res = await transport.requestJson<{ settings: AiSettingsRecord }>("/api/v1/ai/settings");
+      const res = await transport.requestContract(GET_AI_SETTINGS_ENDPOINT, {});
       return res.settings;
     },
     async updateSettings(input) {
-      const res = await transport.requestJson<{ settings: AiSettingsRecord }>(
-        "/api/v1/ai/settings",
-        { method: "PUT", body: JSON.stringify(input) },
-      );
+      const res = await transport.requestContract(PUT_AI_SETTINGS_ENDPOINT, { body: input });
       return res.settings;
     },
     testEmbedding: (input = {}) =>
-      transport.requestJson<TestEmbeddingResult>("/api/v1/ai/test-embedding", {
-        method: "POST",
-        body: JSON.stringify(input),
-      }),
+      transport.requestContract(POST_AI_TEST_EMBEDDING_ENDPOINT, { body: input }),
     rewriteStream: (input, options) => runAiRewriteStream(transport, input, options),
     askStream: (input, options) => runAiAskStream(transport, input, options),
   };

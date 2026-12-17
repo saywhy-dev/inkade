@@ -1,4 +1,5 @@
-import { isCustomEntityType, type OpenEntityType } from "../open-objects/types.ts";
+import { isCustomEntityType } from "../open-objects/custom-entity-type-pure.ts";
+import type { OpenEntityType } from "../open-objects/types.ts";
 import type { EntityType } from "../types/common.ts";
 import type {
   ObjectLifecycleOp,

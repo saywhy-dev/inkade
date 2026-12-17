@@ -11,6 +11,7 @@ import {
   type SavedView,
   type TaskRecord,
 } from "@inkade/core";
+import type { UpdateTaskBodyInput } from "@inkade/core/contracts";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { act } from "react";
 import {
@@ -52,7 +53,7 @@ function makeTask(params: {
 }
 
 function seedTasksClient(tasks: readonly TaskRecord[], savedViews: readonly SavedView[] = []) {
-  const patches: Array<{ id: string; patch: Record<string, unknown> }> = [];
+  const patches: Array<{ id: string; patch: UpdateTaskBodyInput }> = [];
   const client = createTestInkadeClient(() =>
     Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 })),
   );

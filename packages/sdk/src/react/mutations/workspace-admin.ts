@@ -25,7 +25,7 @@ import type {
   CreateTokenResponse,
   DeleteWorkspaceTagResponse,
   UpdateWorkspaceTagResponse,
-} from "../../client.ts";
+} from "@inkade/core/contracts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useInkadeMutation, type InkadeMutationOptions } from "./mutation-helpers.ts";

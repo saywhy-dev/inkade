@@ -1,4 +1,8 @@
 import type { UserPreferencesPatch, UserPreferencesRecord } from "@inkade/core";
+import {
+  GET_PREFERENCES_ENDPOINT,
+  PATCH_PREFERENCES_ENDPOINT,
+} from "@inkade/core/contracts";
 import type { InkadeHttpTransport } from "../http-transport.ts";
 
 export interface PreferencesResource {
@@ -8,11 +12,8 @@ export interface PreferencesResource {
 
 export function createPreferencesResource(transport: InkadeHttpTransport): PreferencesResource {
   return {
-    get: () => transport.requestJson<UserPreferencesRecord>("/api/v1/preferences"),
+    get: () => transport.requestContract(GET_PREFERENCES_ENDPOINT, {}),
     update: (patch) =>
-      transport.requestJson<UserPreferencesRecord>("/api/v1/preferences", {
-        method: "PATCH",
-        body: JSON.stringify(patch),
-      }),
+      transport.requestContract(PATCH_PREFERENCES_ENDPOINT, { body: patch }),
   };
 }

@@ -4,46 +4,39 @@ import type {
   CreateMirrorNodeInput,
   CreateOutlineNodeInput,
   DocumentId,
-  DocumentKind,
-  DocumentRecord,
   MoveOutlineNodeInput,
   OutlineNode,
   OutlineNodeId,
-  SpaceId,
   UpdateOutlineNodeInput,
 } from "@inkade/core";
-import { buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
+import {
+  batchOutlineNodesEndpoint,
+  createOutlineNodeEndpoint,
+  deleteOutlineNodeEndpoint,
+  listDocumentNodesEndpoint,
+  mirrorOutlineNodeEndpoint,
+  moveOutlineNodeEndpoint,
+  promoteOutlineNodeEndpoint,
+  rolloverOutlineNodesEndpoint,
+  searchOutlineNodesEndpoint,
+  updateOutlineNodeEndpoint,
+  type CreateMirrorNodeResponse as CoreCreateMirrorNodeResponse,
+  type OutlineBatchRequestOptions as CoreOutlineBatchRequestOptions,
+  type PromoteOutlineNodeInput as CorePromoteOutlineNodeInput,
+  type PromoteOutlineNodeResponse as CorePromoteOutlineNodeResponse,
+  type WorkspaceOutlineNodeMatchDto as CoreWorkspaceOutlineNodeMatchDto,
+} from "@inkade/core/contracts";
+import type { InkadeHttpTransport } from "../http-transport.ts";
 
-export interface PromoteOutlineNodeInput {
-  readonly documentId?: DocumentId | undefined;
-  readonly targetSpaceId: SpaceId;
-  readonly title?: string | undefined;
-  readonly tags?: readonly string[] | undefined;
-  readonly keepLinkInNode?: boolean | undefined;
-}
+export type PromoteOutlineNodeInput = CorePromoteOutlineNodeInput;
 
-export interface PromoteOutlineNodeResponse {
-  readonly article: DocumentRecord;
-  readonly updatedNode: OutlineNode | null;
-}
+export type PromoteOutlineNodeResponse = CorePromoteOutlineNodeResponse;
 
-export interface CreateMirrorNodeResponse {
-  readonly node: OutlineNode;
-  readonly canonicalSourceNodeId: OutlineNodeId;
-  readonly sourceDocumentId: DocumentId;
-}
+export type CreateMirrorNodeResponse = CoreCreateMirrorNodeResponse;
 
-export interface WorkspaceOutlineNodeMatchDto {
-  readonly node: OutlineNode;
-  readonly documentId: DocumentId;
-  readonly documentTitle: string;
-  readonly spaceId: SpaceId;
-  readonly documentKind: DocumentKind;
-}
+export type WorkspaceOutlineNodeMatchDto = CoreWorkspaceOutlineNodeMatchDto;
 
-export interface OutlineBatchRequestOptions {
-  readonly keepalive?: boolean | undefined;
-}
+export type OutlineBatchRequestOptions = CoreOutlineBatchRequestOptions;
 
 /**
  * `batchOutlineNodesInputSchema` hard-caps a batch at 500 operations server-side; stay well under it
@@ -115,11 +108,11 @@ function requestOutlineBatch(
   input: BatchOutlineNodesRequestInput,
   options?: OutlineBatchRequestOptions,
 ): Promise<BatchOutlineNodesResult> {
-  return transport.requestJson<BatchOutlineNodesResult>("/api/v1/outline-nodes/batch", {
-    method: "POST",
-    body: JSON.stringify(input),
-    ...(options?.keepalive ? { keepalive: true } : {}),
-  });
+  return transport.requestContract(
+    batchOutlineNodesEndpoint,
+    { body: input },
+    options?.keepalive ? { keepalive: true } : undefined,
+  );
 }
 
 async function executeOutlineBatch(
@@ -207,82 +200,76 @@ export interface OutlineNodesResource {
 export function createOutlineNodesResource(transport: InkadeHttpTransport): OutlineNodesResource {
   return {
     async list(documentId) {
-      const res = await transport.requestJson<{ readonly nodes: readonly OutlineNode[] }>(
-        `/api/v1/documents/${encodeURIComponent(documentId)}/nodes`,
-      );
+      const res = await transport.requestContract(listDocumentNodesEndpoint, {
+        params: { id: documentId },
+      });
       return res.nodes;
     },
 
     async search(query, limit) {
-      const res = await transport.requestJson<{
-        readonly matches: readonly WorkspaceOutlineNodeMatchDto[];
-      }>(`/api/v1/outline-nodes/search${buildQuery({ q: query, limit })}`);
+      const res = await transport.requestContract(searchOutlineNodesEndpoint, {
+        query: { q: query, limit },
+      });
       return res.matches;
     },
 
     batch: (input, options) => executeOutlineBatch(transport, input, options),
 
     async create(input) {
-      const res = await transport.requestJson<{ readonly node: OutlineNode }>(
-        "/api/v1/outline-nodes",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            parentNodeId: null,
-            checked: null,
-            collapsed: false,
-            authorType: "human",
-            ...input,
-          }),
+      const res = await transport.requestContract(createOutlineNodeEndpoint, {
+        body: {
+          parentNodeId: null,
+          checked: null,
+          collapsed: false,
+          authorType: "human",
+          ...input,
         },
-      );
+      });
       return res.node;
     },
 
     async update(nodeId, input) {
-      const res = await transport.requestJson<{ readonly node: OutlineNode }>(
-        `/api/v1/outline-nodes/${encodeURIComponent(nodeId)}`,
-        { method: "PATCH", body: JSON.stringify(input) },
-      );
+      const res = await transport.requestContract(updateOutlineNodeEndpoint, {
+        params: { id: nodeId },
+        body: input,
+      });
       return res.node;
     },
 
     async delete(nodeId) {
-      const res = await transport.requestJson<{ readonly deleted: readonly OutlineNode[] }>(
-        `/api/v1/outline-nodes/${encodeURIComponent(nodeId)}`,
-        { method: "DELETE" },
-      );
+      const res = await transport.requestContract(deleteOutlineNodeEndpoint, {
+        params: { id: nodeId },
+      });
       return res.deleted;
     },
 
     async move(nodeId, input) {
-      const res = await transport.requestJson<{ readonly node: OutlineNode }>(
-        `/api/v1/outline-nodes/${encodeURIComponent(nodeId)}/move`,
-        { method: "POST", body: JSON.stringify(input) },
-      );
+      const res = await transport.requestContract(moveOutlineNodeEndpoint, {
+        params: { id: nodeId },
+        body: input,
+      });
       return res.node;
     },
 
     async rollover(fromDocumentId, toDocumentId) {
-      const res = await transport.requestJson<{ readonly nodes: readonly OutlineNode[] }>(
-        "/api/v1/outline-nodes/rollover",
-        { method: "POST", body: JSON.stringify({ fromDocumentId, toDocumentId }) },
-      );
+      const res = await transport.requestContract(rolloverOutlineNodesEndpoint, {
+        body: { fromDocumentId, toDocumentId },
+      });
       return res.nodes;
     },
 
     promote(nodeId, input) {
-      return transport.requestJson<PromoteOutlineNodeResponse>(
-        `/api/v1/outline-nodes/${encodeURIComponent(nodeId)}/promote`,
-        { method: "POST", body: JSON.stringify(input) },
-      );
+      return transport.requestContract(promoteOutlineNodeEndpoint, {
+        params: { id: nodeId },
+        body: input,
+      });
     },
 
     mirror(nodeId, input) {
-      return transport.requestJson<CreateMirrorNodeResponse>(
-        `/api/v1/outline-nodes/${encodeURIComponent(nodeId)}/mirror`,
-        { method: "POST", body: JSON.stringify(input) },
-      );
+      return transport.requestContract(mirrorOutlineNodeEndpoint, {
+        params: { id: nodeId },
+        body: input,
+      });
     },
   };
 }

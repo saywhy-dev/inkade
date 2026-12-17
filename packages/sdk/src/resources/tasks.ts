@@ -1,62 +1,70 @@
 import type {
-  AdeThreadBinding,
-  BatchUpdateTasksInput,
-  CancelTaskDelegationInput,
-  CompleteFocusSessionInput,
   CreateFocusSessionInput,
-  CreateTaskInput,
-  CreateTaskReminderInput,
-  DelegateTaskInput,
   FocusSessionId,
   FocusSessionRecord,
   PaginatedTaskListResponse,
-  RescheduleTaskInput,
-  TaskAssignmentId,
   TaskAssignmentRecord,
   TaskId,
   TaskRecord,
   TaskReminderId,
   TaskReminderRecord,
-  ThreadBindingId,
-  UpdateTaskInput,
-  UserId,
 } from "@inkade/core";
-import { buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
+import {
+  FOCUS_SESSIONS_STOP_ENDPOINT,
+  TASKS_BATCH_UPDATE_ENDPOINT,
+  TASKS_CANCEL_DELEGATE_ENDPOINT,
+  TASKS_COMPLETE_ENDPOINT,
+  TASKS_CREATE_ENDPOINT,
+  TASKS_DELETE_ENDPOINT,
+  TASKS_DELEGATE_ENDPOINT,
+  TASKS_GET_ENDPOINT,
+  TASKS_LIST_ENDPOINT,
+  TASKS_RELEASE_DELEGATE_ENDPOINT,
+  TASKS_REORDER_ENDPOINT,
+  TASKS_RESCHEDULE_ENDPOINT,
+  TASKS_RESTORE_ENDPOINT,
+  TASKS_SUBTASKS_ENDPOINT,
+  TASKS_UPDATE_ENDPOINT,
+  TASK_ASSIGNMENTS_ASSIGN_ENDPOINT,
+  TASK_ASSIGNMENTS_LIST_ENDPOINT,
+  TASK_ASSIGNMENTS_UNASSIGN_ENDPOINT,
+  TASK_FOCUS_SESSIONS_LIST_ENDPOINT,
+  TASK_FOCUS_SESSIONS_START_ENDPOINT,
+  TASK_REMINDERS_CLAIM_DUE_ENDPOINT,
+  TASK_REMINDERS_CREATE_ENDPOINT,
+  TASK_REMINDERS_DELETE_ENDPOINT,
+  TASK_REMINDERS_LIST_ENDPOINT,
+  type AssignTaskInput as CoreAssignTaskInput,
+  type BatchUpdateTasksBodyInput,
+  type BatchUpdateTasksResponse as CoreBatchUpdateTasksResponse,
+  type CancelTaskDelegateBodyInput,
+  type ClaimDueRemindersInput as CoreClaimDueRemindersInput,
+  type ClaimDueRemindersResponse as CoreClaimDueRemindersResponse,
+  type ClaimedDueReminder as CoreClaimedDueReminder,
+  type CompleteFocusSessionBodyInput,
+  type CompleteTaskBodyInput,
+  type CreateTaskBodyInput,
+  type CreateTaskReminderBodyInput,
+  type DelegateTaskBodyInput,
+  type DelegateTaskResponse as CoreDelegateTaskResponse,
+  type DeleteTaskQueryInput,
+  type DeleteTaskReminderQueryInput,
+  type ReleaseDelegateBodyInput,
+  type ReorderTaskBodyInput,
+  type RescheduleTaskBodyInput,
+  type UnassignTaskBodyInput,
+  type UpdateTaskBodyInput,
+} from "@inkade/core/contracts";
+import type { InkadeHttpTransport } from "../http-transport.ts";
 import type { TaskListFilter } from "../query-keys.ts";
 
 export type ListTasksParams = TaskListFilter;
-
-export interface DelegateTaskResponse {
-  readonly task: TaskRecord;
-  readonly binding: AdeThreadBinding;
-}
-
-export interface BatchUpdateTasksResponse {
-  readonly updated: readonly TaskRecord[];
-}
-
-export interface ClaimDueRemindersInput {
-  readonly asOfIso?: string | undefined;
-  readonly catchupSinceIso?: string | undefined;
-}
-
-export interface ClaimedDueReminder {
-  readonly id: string;
-  readonly taskId: string;
-  readonly taskTitle: string;
-  readonly fireAt: string;
-  readonly channel: "in_app" | "push";
-  readonly firedAt: string;
-}
-
-export interface ClaimDueRemindersResponse {
-  readonly reminders: readonly ClaimedDueReminder[];
-}
-
-export interface AssignTaskInput {
-  readonly assigneeId?: UserId | null | undefined;
-  readonly bindingId?: ThreadBindingId | null | undefined;
-}
+export type DelegateTaskResponse = CoreDelegateTaskResponse;
+export type BatchUpdateTasksResponse = CoreBatchUpdateTasksResponse;
+export type ClaimedDueReminder = CoreClaimedDueReminder;
+export type ClaimDueRemindersResponse = CoreClaimDueRemindersResponse;
+export type ClaimDueRemindersInput = CoreClaimDueRemindersInput;
+export type AssignTaskInput = CoreAssignTaskInput;
 
 export interface TasksResource {
   list(params?: ListTasksParams): Promise<readonly TaskRecord[]>;
@@ -66,45 +74,36 @@ export interface TasksResource {
   ): Promise<PaginatedTaskListResponse>;
   get(taskId: TaskId): Promise<TaskRecord>;
   create(
-    input: CreateTaskInput,
+    input: CreateTaskBodyInput,
     options?: { readonly idempotencyKey?: string | undefined },
   ): Promise<TaskRecord>;
-  update(taskId: TaskId, input: UpdateTaskInput): Promise<TaskRecord>;
+  update(taskId: TaskId, input: UpdateTaskBodyInput): Promise<TaskRecord>;
   delete(
     taskId: TaskId,
-    options?: { readonly hard?: boolean | undefined },
+    options?: DeleteTaskQueryInput,
   ): Promise<{ readonly deleted: boolean; readonly id: TaskId }>;
   restore(taskId: TaskId): Promise<TaskRecord>;
   complete(taskId: TaskId, completed?: boolean): Promise<TaskRecord>;
-  reorder(
-    taskId: TaskId,
-    input: { readonly orderKey: string; readonly parentTaskId?: TaskId | null | undefined },
-  ): Promise<TaskRecord>;
-  batchUpdate(input: BatchUpdateTasksInput): Promise<BatchUpdateTasksResponse>;
-  reschedule(input: RescheduleTaskInput): Promise<TaskRecord>;
-  delegate(taskId: TaskId, input: DelegateTaskInput): Promise<DelegateTaskResponse>;
-  releaseDelegate(
-    taskId: TaskId,
-    input?: { readonly reason?: string | undefined; readonly expectedVersion?: number | undefined },
-  ): Promise<TaskRecord>;
-  cancelDelegate(taskId: TaskId, input?: CancelTaskDelegationInput): Promise<TaskRecord>;
+  reorder(taskId: TaskId, input: ReorderTaskBodyInput): Promise<TaskRecord>;
+  batchUpdate(input: BatchUpdateTasksBodyInput): Promise<BatchUpdateTasksResponse>;
+  reschedule(input: RescheduleTaskBodyInput): Promise<TaskRecord>;
+  delegate(taskId: TaskId, input: DelegateTaskBodyInput): Promise<DelegateTaskResponse>;
+  releaseDelegate(taskId: TaskId, input?: ReleaseDelegateBodyInput): Promise<TaskRecord>;
+  cancelDelegate(taskId: TaskId, input?: CancelTaskDelegateBodyInput): Promise<TaskRecord>;
   listSubtasks(taskId: TaskId): Promise<readonly TaskRecord[]>;
   claimDueReminders(input?: ClaimDueRemindersInput): Promise<ClaimDueRemindersResponse>;
   listReminders(taskId: TaskId): Promise<readonly TaskReminderRecord[]>;
-  createReminder(taskId: TaskId, input: CreateTaskReminderInput): Promise<TaskReminderRecord>;
+  createReminder(taskId: TaskId, input: CreateTaskReminderBodyInput): Promise<TaskReminderRecord>;
   deleteReminder(reminderId: TaskReminderId, taskId?: TaskId): Promise<void>;
   listFocusSessions(taskId: TaskId): Promise<readonly FocusSessionRecord[]>;
   startFocusSession(input: CreateFocusSessionInput): Promise<FocusSessionRecord>;
   stopFocusSession(
     sessionId: FocusSessionId,
-    input: CompleteFocusSessionInput,
+    input: CompleteFocusSessionBodyInput,
   ): Promise<FocusSessionRecord>;
   listAssignments(taskId: TaskId): Promise<readonly TaskAssignmentRecord[]>;
   assign(taskId: TaskId, input: AssignTaskInput): Promise<TaskAssignmentRecord>;
-  unassign(
-    taskId: TaskId,
-    input?: { readonly assignmentId?: TaskAssignmentId | undefined; readonly reason?: string | undefined },
-  ): Promise<void>;
+  unassign(taskId: TaskId, input?: UnassignTaskBodyInput): Promise<void>;
 }
 
 function unwrapTask(res: { readonly task?: TaskRecord | undefined } & Partial<TaskRecord>): TaskRecord {
@@ -116,32 +115,11 @@ async function listTaskPage(
   params: ListTasksParams = {},
   options?: { readonly signal?: AbortSignal | undefined },
 ): Promise<PaginatedTaskListResponse> {
-  const query = buildQuery({
-    spaceId: params.spaceId,
-    projectId: params.projectId,
-    milestoneId: params.milestoneId,
-    parentTaskId: params.parentTaskId,
-    statusId: params.statusId,
-    statusCategory: params.statusCategory,
-    priority: params.priority,
-    assigneeId: params.assigneeId,
-    delegatedBindingId: params.delegatedBindingId,
-    tag: params.tag,
-    scheduledDate: params.scheduledDate,
-    dueDate: params.dueDate,
-    includeCompleted: params.includeCompleted,
-    includeTrashed: params.includeTrashed,
-    q: params.q,
-    filterRules: params.filterRules,
-    dateBucket: params.dateBucket,
-    today: params.today,
-    cursor: params.cursor,
-    limit: params.limit,
-    offset: params.offset,
-  });
-  const res = await transport.requestJson<Partial<PaginatedTaskListResponse>>(`/api/v1/tasks${query}`, {
-    ...(options?.signal ? { signal: options.signal } : {}),
-  });
+  const res = await transport.requestContract(
+    TASKS_LIST_ENDPOINT,
+    { query: params },
+    options?.signal ? { signal: options.signal } : undefined,
+  );
   const tasks = res.tasks ?? [];
   return {
     tasks,
@@ -159,71 +137,61 @@ function createTaskCrudActions(transport: InkadeHttpTransport) {
     listPage: (params?: ListTasksParams, options?: { readonly signal?: AbortSignal | undefined }) =>
       listTaskPage(transport, params, options),
     async get(taskId: TaskId) {
-      const res = await transport.requestJson<{ readonly task?: TaskRecord } & Partial<TaskRecord>>(
-        `/api/v1/tasks/${encodeURIComponent(taskId)}`,
+      const res = await transport.requestContract(TASKS_GET_ENDPOINT, {
+        params: { id: taskId },
+      });
+      return unwrapTask(res);
+    },
+    async create(input: CreateTaskBodyInput, options?: { readonly idempotencyKey?: string | undefined }) {
+      const res = await transport.requestContract(
+        TASKS_CREATE_ENDPOINT,
+        { body: input },
+        options?.idempotencyKey
+          ? { headers: { "Idempotency-Key": options.idempotencyKey } }
+          : undefined,
       );
       return unwrapTask(res);
     },
-    async create(input: CreateTaskInput, options?: { readonly idempotencyKey?: string | undefined }) {
-      const res = await transport.requestJson<{ readonly task?: TaskRecord } & Partial<TaskRecord>>(
-        "/api/v1/tasks",
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-          ...(options?.idempotencyKey ? { headers: { "Idempotency-Key": options.idempotencyKey } } : {}),
-        },
-      );
+    async update(taskId: TaskId, input: UpdateTaskBodyInput) {
+      const res = await transport.requestContract(TASKS_UPDATE_ENDPOINT, {
+        params: { id: taskId },
+        body: input,
+      });
       return unwrapTask(res);
     },
-    async update(taskId: TaskId, input: UpdateTaskInput) {
-      const res = await transport.requestJson<{ readonly task?: TaskRecord } & Partial<TaskRecord>>(
-        `/api/v1/tasks/${encodeURIComponent(taskId)}`,
-        { method: "PATCH", body: JSON.stringify(input) },
-      );
-      return unwrapTask(res);
-    },
-    delete(taskId: TaskId, options?: { readonly hard?: boolean | undefined }) {
-      const query = buildQuery({ hard: options?.hard });
-      return transport.requestJson<{ readonly deleted: boolean; readonly id: TaskId }>(
-        `/api/v1/tasks/${encodeURIComponent(taskId)}${query}`,
-        { method: "DELETE" },
-      );
-    },
-    async restore(taskId: TaskId) {
-      const res = await transport.requestJson<{ readonly task?: TaskRecord } & Partial<TaskRecord>>(
-        `/api/v1/tasks/${encodeURIComponent(taskId)}/restore`,
-        { method: "POST" },
-      );
-      return unwrapTask(res);
-    },
-    async complete(taskId: TaskId, completed = true) {
-      const res = await transport.requestJson<{ readonly task?: TaskRecord } & Partial<TaskRecord>>(
-        `/api/v1/tasks/${encodeURIComponent(taskId)}/complete`,
-        { method: "POST", body: JSON.stringify({ completed }) },
-      );
-      return unwrapTask(res);
-    },
-    async reorder(
-      taskId: TaskId,
-      input: { readonly orderKey: string; readonly parentTaskId?: TaskId | null | undefined },
-    ) {
-      const res = await transport.requestJson<{ readonly task?: TaskRecord } & Partial<TaskRecord>>(
-        `/api/v1/tasks/${encodeURIComponent(taskId)}/reorder`,
-        { method: "POST", body: JSON.stringify(input) },
-      );
-      return unwrapTask(res);
-    },
-    batchUpdate(input: BatchUpdateTasksInput) {
-      return transport.requestJson<BatchUpdateTasksResponse>("/api/v1/tasks/batch", {
-        method: "POST",
-        body: JSON.stringify(input),
+    async delete(taskId: TaskId, options?: DeleteTaskQueryInput) {
+      const query = options?.hard !== undefined ? { hard: options.hard } : {};
+      return transport.requestContract(TASKS_DELETE_ENDPOINT, {
+        params: { id: taskId },
+        query,
       });
     },
-    async reschedule(input: RescheduleTaskInput) {
-      const res = await transport.requestJson<{ readonly task?: TaskRecord } & Partial<TaskRecord>>(
-        "/api/v1/tasks/reschedule",
-        { method: "POST", body: JSON.stringify(input) },
-      );
+    async restore(taskId: TaskId) {
+      const res = await transport.requestContract(TASKS_RESTORE_ENDPOINT, {
+        params: { id: taskId },
+      });
+      return unwrapTask(res);
+    },
+    async complete(taskId: TaskId, completed?: boolean) {
+      const body: CompleteTaskBodyInput = completed === undefined ? {} : { completed };
+      const res = await transport.requestContract(TASKS_COMPLETE_ENDPOINT, {
+        params: { id: taskId },
+        body,
+      });
+      return unwrapTask(res);
+    },
+    async reorder(taskId: TaskId, input: ReorderTaskBodyInput) {
+      const res = await transport.requestContract(TASKS_REORDER_ENDPOINT, {
+        params: { id: taskId },
+        body: input,
+      });
+      return unwrapTask(res);
+    },
+    batchUpdate(input: BatchUpdateTasksBodyInput) {
+      return transport.requestContract(TASKS_BATCH_UPDATE_ENDPOINT, { body: input });
+    },
+    async reschedule(input: RescheduleTaskBodyInput) {
+      const res = await transport.requestContract(TASKS_RESCHEDULE_ENDPOINT, { body: input });
       return unwrapTask(res);
     },
   };
@@ -231,33 +199,30 @@ function createTaskCrudActions(transport: InkadeHttpTransport) {
 
 function createTaskDelegationActions(transport: InkadeHttpTransport) {
   return {
-    delegate(taskId: TaskId, input: DelegateTaskInput) {
-      return transport.requestJson<DelegateTaskResponse>(
-        `/api/v1/tasks/${encodeURIComponent(taskId)}/delegate`,
-        { method: "POST", body: JSON.stringify(input) },
-      );
+    delegate(taskId: TaskId, input: DelegateTaskBodyInput) {
+      return transport.requestContract(TASKS_DELEGATE_ENDPOINT, {
+        params: { id: taskId },
+        body: input,
+      });
     },
-    async releaseDelegate(
-      taskId: TaskId,
-      input?: { readonly reason?: string | undefined; readonly expectedVersion?: number | undefined },
-    ) {
-      const res = await transport.requestJson<{ readonly task?: TaskRecord } & Partial<TaskRecord>>(
-        `/api/v1/tasks/${encodeURIComponent(taskId)}/release-delegate`,
-        { method: "POST", body: JSON.stringify(input ?? {}) },
-      );
+    async releaseDelegate(taskId: TaskId, input?: ReleaseDelegateBodyInput) {
+      const res = await transport.requestContract(TASKS_RELEASE_DELEGATE_ENDPOINT, {
+        params: { id: taskId },
+        body: input ?? {},
+      });
       return unwrapTask(res);
     },
-    async cancelDelegate(taskId: TaskId, input?: CancelTaskDelegationInput) {
-      const res = await transport.requestJson<{ readonly task?: TaskRecord } & Partial<TaskRecord>>(
-        `/api/v1/tasks/${encodeURIComponent(taskId)}/cancel-delegate`,
-        { method: "POST", body: JSON.stringify(input ?? {}) },
-      );
+    async cancelDelegate(taskId: TaskId, input?: CancelTaskDelegateBodyInput) {
+      const res = await transport.requestContract(TASKS_CANCEL_DELEGATE_ENDPOINT, {
+        params: { id: taskId },
+        body: input ?? {},
+      });
       return unwrapTask(res);
     },
     async listSubtasks(taskId: TaskId) {
-      const res = await transport.requestJson<{ readonly subtasks: readonly TaskRecord[] }>(
-        `/api/v1/tasks/${encodeURIComponent(taskId)}/subtasks`,
-      );
+      const res = await transport.requestContract(TASKS_SUBTASKS_ENDPOINT, {
+        params: { id: taskId },
+      });
       return res.subtasks;
     },
   };
@@ -266,72 +231,66 @@ function createTaskDelegationActions(transport: InkadeHttpTransport) {
 function createTaskTrackingActions(transport: InkadeHttpTransport) {
   return {
     async listReminders(taskId: TaskId) {
-      const res = await transport.requestJson<{
-        readonly reminders: readonly TaskReminderRecord[];
-      }>(`/api/v1/tasks/${encodeURIComponent(taskId)}/reminders`);
+      const res = await transport.requestContract(TASK_REMINDERS_LIST_ENDPOINT, {
+        params: { id: taskId },
+      });
       return res.reminders;
     },
-    async createReminder(taskId: TaskId, input: CreateTaskReminderInput) {
-      const res = await transport.requestJson<{ readonly reminder: TaskReminderRecord }>(
-        `/api/v1/tasks/${encodeURIComponent(taskId)}/reminders`,
-        { method: "POST", body: JSON.stringify(input) },
-      );
+    async createReminder(taskId: TaskId, input: CreateTaskReminderBodyInput) {
+      const res = await transport.requestContract(TASK_REMINDERS_CREATE_ENDPOINT, {
+        params: { id: taskId },
+        body: input,
+      });
       return res.reminder;
     },
     async claimDueReminders(input: ClaimDueRemindersInput = {}) {
-      return transport.requestJson<ClaimDueRemindersResponse>("/api/v1/task-reminders/claim-due", {
-        method: "POST",
-        body: JSON.stringify(input),
-      });
+      return transport.requestContract(TASK_REMINDERS_CLAIM_DUE_ENDPOINT, { body: input });
     },
     async deleteReminder(reminderId: TaskReminderId, taskId?: TaskId) {
-      const query = buildQuery(taskId !== undefined ? { taskId } : {});
-      await transport.requestJson<{ readonly deleted: boolean }>(
-        `/api/v1/task-reminders/${encodeURIComponent(reminderId)}${query}`,
-        { method: "DELETE" },
-      );
+      const query: DeleteTaskReminderQueryInput = taskId !== undefined ? { taskId } : {};
+      await transport.requestContract(TASK_REMINDERS_DELETE_ENDPOINT, {
+        params: { id: reminderId },
+        query,
+      });
     },
     async listFocusSessions(taskId: TaskId) {
-      const res = await transport.requestJson<{
-        readonly sessions: readonly FocusSessionRecord[];
-      }>(`/api/v1/tasks/${encodeURIComponent(taskId)}/focus-sessions`);
+      const res = await transport.requestContract(TASK_FOCUS_SESSIONS_LIST_ENDPOINT, {
+        params: { id: taskId },
+      });
       return res.sessions;
     },
     async startFocusSession(input: CreateFocusSessionInput) {
-      const res = await transport.requestJson<{ readonly session: FocusSessionRecord }>(
-        `/api/v1/tasks/${encodeURIComponent(input.taskId)}/focus-sessions`,
-        { method: "POST", body: JSON.stringify(input) },
-      );
+      const res = await transport.requestContract(TASK_FOCUS_SESSIONS_START_ENDPOINT, {
+        params: { id: input.taskId },
+        body: input,
+      });
       return res.session;
     },
-    async stopFocusSession(sessionId: FocusSessionId, input: CompleteFocusSessionInput) {
-      const res = await transport.requestJson<{ readonly session: FocusSessionRecord }>(
-        `/api/v1/focus-sessions/${encodeURIComponent(sessionId)}/stop`,
-        { method: "POST", body: JSON.stringify(input) },
-      );
+    async stopFocusSession(sessionId: FocusSessionId, input: CompleteFocusSessionBodyInput) {
+      const res = await transport.requestContract(FOCUS_SESSIONS_STOP_ENDPOINT, {
+        params: { id: sessionId },
+        body: input,
+      });
       return res.session;
     },
     async listAssignments(taskId: TaskId) {
-      const res = await transport.requestJson<{
-        readonly assignments: readonly TaskAssignmentRecord[];
-      }>(`/api/v1/tasks/${encodeURIComponent(taskId)}/assignments`);
+      const res = await transport.requestContract(TASK_ASSIGNMENTS_LIST_ENDPOINT, {
+        params: { id: taskId },
+      });
       return res.assignments;
     },
     async assign(taskId: TaskId, input: AssignTaskInput) {
-      const res = await transport.requestJson<{ readonly assignment: TaskAssignmentRecord }>(
-        `/api/v1/tasks/${encodeURIComponent(taskId)}/assignments`,
-        { method: "POST", body: JSON.stringify(input) },
-      );
-      return res.assignment;
+      const res = await transport.requestContract(TASK_ASSIGNMENTS_ASSIGN_ENDPOINT, {
+        params: { id: taskId },
+        body: input,
+      });
+      return res.assignment as TaskAssignmentRecord;
     },
-    async unassign(
-      taskId: TaskId,
-      input?: { readonly assignmentId?: TaskAssignmentId | undefined; readonly reason?: string | undefined },
-    ) {
-      await transport.requestJson<{ readonly released: boolean }>(
-        `/api/v1/tasks/${encodeURIComponent(taskId)}/unassign`,
-        { method: "POST", body: JSON.stringify(input ?? {}) },
-      );
+    async unassign(taskId: TaskId, input?: UnassignTaskBodyInput) {
+      await transport.requestContract(TASK_ASSIGNMENTS_UNASSIGN_ENDPOINT, {
+        params: { id: taskId },
+        body: input ?? {},
+      });
     },
   };
 }

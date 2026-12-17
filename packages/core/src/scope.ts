@@ -1,6 +1,6 @@
 import { InkadeError } from "./errors.ts";
 import type { SpaceId } from "./ids.ts";
-import { CUSTOM_ENTITY_TYPE_RE } from "./open-objects/types.ts";
+import { CUSTOM_ENTITY_TYPE_RE } from "./open-objects/custom-entity-type-pure.ts";
 import {
   CORE_ENTITY_TYPES,
   TOKEN_SCOPE_FIELDS,

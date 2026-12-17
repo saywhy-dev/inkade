@@ -1,101 +1,69 @@
 import type {
-  CreateWorkspaceRequest,
   UserId,
-  UserSessionSummary,
-  Workspace,
   WorkspaceId,
-  WorkspaceInvitation,
   WorkspaceInvitationId,
-  WorkspaceInvitationPreview,
-  WorkspaceMember,
-  WorkspaceMembershipSummary,
   WorkspaceRole,
 } from "@inkade/core";
+import {
+  DELETE_ACCOUNT_SESSION_ENDPOINT,
+  DELETE_WORKSPACE_ENDPOINT,
+  DELETE_WORKSPACE_INVITATION_ENDPOINT,
+  DELETE_WORKSPACE_MEMBER_ENDPOINT,
+  GET_ACCOUNT_SESSIONS_ENDPOINT,
+  GET_WORKSPACES_ENDPOINT,
+  GET_WORKSPACE_INVITATIONS_ENDPOINT,
+  GET_WORKSPACE_INVITATION_ENDPOINT,
+  GET_WORKSPACE_MEMBERS_ENDPOINT,
+  PATCH_WORKSPACE_ENDPOINT,
+  PATCH_WORKSPACE_MEMBER_ENDPOINT,
+  POST_ACCOUNT_CHANGE_PASSWORD_ENDPOINT,
+  POST_WORKSPACES_ENDPOINT,
+  POST_WORKSPACE_INVITATIONS_ENDPOINT,
+  POST_WORKSPACE_INVITATION_ACCEPT_ENDPOINT,
+  type AcceptWorkspaceInvitationResponse,
+  type ChangePasswordRequestInput as CoreChangePasswordRequestInput,
+  type ChangePasswordResponse,
+  type CreateWorkspaceInvitationRequestInput as CoreCreateWorkspaceInvitationRequestInput,
+  type CreateWorkspaceInvitationResponse,
+  type CreateWorkspaceRequest,
+  type CreateWorkspaceResponse,
+  type DeleteWorkspaceResponse,
+  type ListAccountSessionsResponse,
+  type ListWorkspaceInvitationsResponse,
+  type ListWorkspaceMembersResponse,
+  type ListWorkspacesResponse,
+  type PreviewWorkspaceInvitationResponse,
+  type RemoveWorkspaceMemberResponse,
+  type RevokeAccountSessionResponse,
+  type RevokeWorkspaceInvitationResponse,
+  type UpdateWorkspaceInput as CoreUpdateWorkspaceInput,
+  type UpdateWorkspaceMemberRoleResponse,
+  type UpdateWorkspaceResponse,
+} from "@inkade/core/contracts";
 import type { InkadeHttpTransport } from "../http-transport.ts";
 
 export type CreateWorkspaceInput = CreateWorkspaceRequest;
+export type UpdateWorkspaceInput = CoreUpdateWorkspaceInput;
+export type CreateWorkspaceInvitationRequestInput = CoreCreateWorkspaceInvitationRequestInput;
+export type ChangePasswordRequestInput = CoreChangePasswordRequestInput;
 
-export interface UpdateWorkspaceInput {
-  readonly name: string;
-}
-
-export interface CreateWorkspaceInvitationRequestInput {
-  readonly email?: string | undefined;
-  readonly role: WorkspaceRole;
-  readonly expiresInHours?: number | undefined;
-  readonly expiresInDays?: number | undefined;
-}
-
-export interface ChangePasswordRequestInput {
-  readonly currentPassword: string;
-  readonly newPassword: string;
-  readonly revokeOtherSessions?: boolean | undefined;
-}
-
-export interface ListWorkspacesResponse {
-  readonly workspaces: readonly WorkspaceMembershipSummary[];
-}
-
-export interface CreateWorkspaceResponse {
-  readonly workspace: WorkspaceMembershipSummary;
-}
-
-export interface UpdateWorkspaceResponse {
-  readonly workspace: Workspace;
-}
-
-export interface DeleteWorkspaceResponse {
-  readonly deleted: true;
-  readonly workspaceId: WorkspaceId;
-}
-
-export interface ListWorkspaceMembersResponse {
-  readonly members: readonly WorkspaceMember[];
-}
-
-export interface UpdateWorkspaceMemberRoleResponse {
-  readonly member: WorkspaceMember;
-}
-
-export interface RemoveWorkspaceMemberResponse {
-  readonly removed: true;
-  readonly userId: UserId;
-}
-
-export interface ListWorkspaceInvitationsResponse {
-  readonly invitations: readonly WorkspaceInvitation[];
-}
-
-export interface CreateWorkspaceInvitationResponse {
-  readonly invitation: WorkspaceInvitation;
-  readonly inviteToken: string;
-}
-
-export interface RevokeWorkspaceInvitationResponse {
-  readonly revoked: true;
-  readonly invitationId: WorkspaceInvitationId;
-}
-
-export interface PreviewWorkspaceInvitationResponse {
-  readonly invitation: WorkspaceInvitationPreview;
-}
-
-export interface AcceptWorkspaceInvitationResponse {
-  readonly workspace: WorkspaceMembershipSummary;
-}
-
-export interface ListAccountSessionsResponse {
-  readonly sessions: readonly UserSessionSummary[];
-}
-
-export interface RevokeAccountSessionResponse {
-  readonly revoked: true;
-  readonly sessionId: string;
-}
-
-export interface ChangePasswordResponse {
-  readonly changed: true;
-}
+export type {
+  AcceptWorkspaceInvitationResponse,
+  ChangePasswordResponse,
+  CreateWorkspaceInvitationResponse,
+  CreateWorkspaceResponse,
+  DeleteWorkspaceResponse,
+  ListAccountSessionsResponse,
+  ListWorkspaceInvitationsResponse,
+  ListWorkspaceMembersResponse,
+  ListWorkspacesResponse,
+  PreviewWorkspaceInvitationResponse,
+  RemoveWorkspaceMemberResponse,
+  RevokeAccountSessionResponse,
+  RevokeWorkspaceInvitationResponse,
+  UpdateWorkspaceMemberRoleResponse,
+  UpdateWorkspaceResponse,
+};
 
 export interface WorkspacesResource {
   list(): Promise<ListWorkspacesResponse>;
@@ -133,103 +101,81 @@ export interface AccountResource {
 
 export function createWorkspacesResource(transport: InkadeHttpTransport): WorkspacesResource {
   return {
-    list: () => transport.requestJson<ListWorkspacesResponse>("/api/v1/workspaces"),
+    list: () => transport.requestContract(GET_WORKSPACES_ENDPOINT, {}),
 
     create: (input) =>
-      transport.requestJson<CreateWorkspaceResponse>("/api/v1/workspaces", {
-        method: "POST",
-        body: JSON.stringify(input),
-      }),
+      transport.requestContract(POST_WORKSPACES_ENDPOINT, { body: input }),
 
     update: (workspaceId, input) =>
-      transport.requestJson<UpdateWorkspaceResponse>(
-        `/api/v1/workspaces/${encodeURIComponent(workspaceId)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify(input),
-        },
-      ),
+      transport.requestContract(PATCH_WORKSPACE_ENDPOINT, {
+        params: { id: workspaceId },
+        body: input,
+      }),
 
     delete: (workspaceId) =>
-      transport.requestJson<DeleteWorkspaceResponse>(
-        `/api/v1/workspaces/${encodeURIComponent(workspaceId)}`,
-        { method: "DELETE" },
-      ),
+      transport.requestContract(DELETE_WORKSPACE_ENDPOINT, {
+        params: { id: workspaceId },
+      }),
 
     listMembers: (workspaceId) =>
-      transport.requestJson<ListWorkspaceMembersResponse>(
-        `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/members`,
-      ),
+      transport.requestContract(GET_WORKSPACE_MEMBERS_ENDPOINT, {
+        params: { id: workspaceId },
+      }),
 
     updateMemberRole: (workspaceId, userId, role) =>
-      transport.requestJson<UpdateWorkspaceMemberRoleResponse>(
-        `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(userId)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({ role }),
-        },
-      ),
+      transport.requestContract(PATCH_WORKSPACE_MEMBER_ENDPOINT, {
+        params: { id: workspaceId, userId },
+        body: { role },
+      }),
 
     removeMember: (workspaceId, userId) =>
-      transport.requestJson<RemoveWorkspaceMemberResponse>(
-        `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(userId)}`,
-        { method: "DELETE" },
-      ),
+      transport.requestContract(DELETE_WORKSPACE_MEMBER_ENDPOINT, {
+        params: { id: workspaceId, userId },
+      }),
 
     listInvitations: (workspaceId) =>
-      transport.requestJson<ListWorkspaceInvitationsResponse>(
-        `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/invitations`,
-      ),
+      transport.requestContract(GET_WORKSPACE_INVITATIONS_ENDPOINT, {
+        params: { id: workspaceId },
+      }),
 
     createInvitation: (workspaceId, input) =>
-      transport.requestJson<CreateWorkspaceInvitationResponse>(
-        `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/invitations`,
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-        },
-      ),
+      transport.requestContract(POST_WORKSPACE_INVITATIONS_ENDPOINT, {
+        params: { id: workspaceId },
+        body: input,
+      }),
 
     revokeInvitation: (workspaceId, invitationId) =>
-      transport.requestJson<RevokeWorkspaceInvitationResponse>(
-        `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/invitations/${encodeURIComponent(invitationId)}`,
-        { method: "DELETE" },
-      ),
+      transport.requestContract(DELETE_WORKSPACE_INVITATION_ENDPOINT, {
+        params: { id: workspaceId, invitationId },
+      }),
   };
 }
 
 export function createInvitationsResource(transport: InkadeHttpTransport): InvitationsResource {
   return {
     preview: (token) =>
-      transport.requestJson<PreviewWorkspaceInvitationResponse>(
-        `/api/v1/invitations/${encodeURIComponent(token)}`,
-      ),
+      transport.requestContract(GET_WORKSPACE_INVITATION_ENDPOINT, {
+        params: { token },
+      }),
 
     accept: (token) =>
-      transport.requestJson<AcceptWorkspaceInvitationResponse>(
-        `/api/v1/invitations/${encodeURIComponent(token)}/accept`,
-        {
-          method: "POST",
-          body: JSON.stringify({}),
-        },
-      ),
+      transport.requestContract(POST_WORKSPACE_INVITATION_ACCEPT_ENDPOINT, {
+        params: { token },
+        body: {},
+      }),
   };
 }
 
 export function createAccountResource(transport: InkadeHttpTransport): AccountResource {
   return {
-    listSessions: () => transport.requestJson<ListAccountSessionsResponse>("/api/v1/account/sessions"),
+    listSessions: () => transport.requestContract(GET_ACCOUNT_SESSIONS_ENDPOINT, {}),
 
     revokeSession: (sessionId) =>
-      transport.requestJson<RevokeAccountSessionResponse>(
-        `/api/v1/account/sessions/${encodeURIComponent(sessionId)}`,
-        { method: "DELETE" },
-      ),
+      transport.requestContract(DELETE_ACCOUNT_SESSION_ENDPOINT, {
+        params: { sessionId },
+      }),
 
     changePassword: (input) =>
-      transport.requestJson<ChangePasswordResponse>("/api/v1/account/change-password", {
-        method: "POST",
-        body: JSON.stringify(input),
-      }),
+      transport.requestContract(POST_ACCOUNT_CHANGE_PASSWORD_ENDPOINT, { body: input }),
   };
 }

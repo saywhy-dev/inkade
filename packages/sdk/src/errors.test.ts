@@ -1,4 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   InkadeApiError,
   isInkadeApiError,
@@ -90,6 +95,42 @@ describe("packages/sdk errors", () => {
       "toJSONSchema",
     ]) {
       expect(bundledCode).not.toContain(forbiddenSymbol);
+    }
+  });
+
+  test("client and http-transport bundles stay free of zod runtime without @inkade/core external", () => {
+    const entrypoints = ["./client.ts", "./http-transport.ts"].map((entrypoint) =>
+      fileURLToPath(new URL(entrypoint, import.meta.url)),
+    );
+    const forbiddenSymbols = ["_zod", "$Zod", "zod/v4", "ZodError", "toJSONSchema"] as const;
+    const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
+    // Bun 1.3's in-test module resolver ignores isolated package node_modules for nested
+    // `Bun.build` calls; invoke `bun build` in a clean child process and inspect the emitted file.
+    const outDir = mkdtempSync(join(tmpdir(), "inkade-sdk-zod-probe-"));
+    try {
+      for (const [index, entrypoint] of entrypoints.entries()) {
+        const outFile = join(outDir, `bundle-${index}.js`);
+        const proc = spawnSync(
+          process.execPath,
+          ["build", entrypoint, "--target=bun", `--outfile=${outFile}`],
+          {
+            cwd: repoRoot,
+            encoding: "utf8",
+            timeout: 60_000,
+          },
+        );
+        if (proc.status !== 0) {
+          throw new Error(
+            `bun build probe failed for ${entrypoint} (status=${String(proc.status)}): ${proc.stderr}`,
+          );
+        }
+        const bundledCode = readFileSync(outFile, "utf8");
+        expect(bundledCode.length).toBeGreaterThan(100);
+        const found = forbiddenSymbols.filter((marker) => bundledCode.includes(marker));
+        expect(found).toEqual([]);
+      }
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
     }
   });
 });

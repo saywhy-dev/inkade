@@ -19,7 +19,12 @@ import {
 import { blobs, entityComments, objectBlobs, objects } from "../../../../schema/sqlite.ts";
 import { claimAttachmentRowSync } from "../../attachment-claim.ts";
 import { clearCoverBlobSync } from "./attachment-ops.ts";
-import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/index.ts";
+import {
+  loadExtractedTextDerivativeMapSync,
+  nowIso,
+  syncToPromise,
+  type SqliteRepoContext,
+} from "../../helpers/index.ts";
 import { mapAttachmentRow, mapObjectBlobRow } from "../../mappers/entities.ts";
 import { recordSyncChangeSync } from "../../sync-tracker.ts";
 import type {
@@ -335,12 +340,17 @@ export function createEntityAttachmentOps(ctx: SqliteRepoContext) {
         ))
         .orderBy(asc(objectBlobs.createdAt), asc(blobs.id))
         .all();
+      const derivatives = loadExtractedTextDerivativeMapSync(
+        ctx.db,
+        workspaceId,
+        rows.map((row) => row.blob.id),
+      );
       const seen = new Set<string>();
       const attachments: AttachmentRecord[] = [];
       for (const row of rows) {
         if (seen.has(row.blob.id)) continue;
         seen.add(row.blob.id);
-        attachments.push(mapAttachmentRow(row.blob));
+        attachments.push(mapAttachmentRow(row.blob, derivatives.get(row.blob.id) ?? null));
       }
       return attachments;
     });

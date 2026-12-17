@@ -4,7 +4,6 @@ import type {
   CalendarSubscription,
   ContextPack,
   ContextPackId,
-  CreateCalendarSubscriptionInput,
   CreateContextPackInput,
   CreatePublicSiteInput,
   CreateShareLinkInput,
@@ -12,17 +11,20 @@ import type {
   PublicSiteId,
   ShareLink,
   ShareLinkId,
-  UpdateCalendarSubscriptionInput,
   UpdateContextPackInput,
   UpdatePublicSiteInput,
 } from "@inkade/core";
-import type { SyncCalendarSubscriptionResponse } from "../../client.ts";
+import type {
+  CreateCalendarSubscriptionBodyInput,
+  SyncCalendarSubscriptionResponse,
+  UpdateCalendarSubscriptionBodyInput,
+} from "@inkade/core/contracts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { useInkadeMutation, type InkadeMutationOptions } from "./mutation-helpers.ts";
 
 export interface UpdateCalendarSubscriptionVariables {
   readonly subscriptionId: CalendarSubId;
-  readonly input: UpdateCalendarSubscriptionInput;
+  readonly input: UpdateCalendarSubscriptionBodyInput;
 }
 
 export interface UpdateContextPackVariables {
@@ -96,8 +98,8 @@ export function useDeleteContextPackMutation(
 }
 
 export function useCreateCalendarSubscriptionMutation(
-  options?: InkadeMutationOptions<SyncCalendarSubscriptionResponse, CreateCalendarSubscriptionInput>,
-): UseMutationResult<SyncCalendarSubscriptionResponse, Error, CreateCalendarSubscriptionInput> {
+  options?: InkadeMutationOptions<SyncCalendarSubscriptionResponse, CreateCalendarSubscriptionBodyInput>,
+): UseMutationResult<SyncCalendarSubscriptionResponse, Error, CreateCalendarSubscriptionBodyInput> {
   return useInkadeMutation(
     {
       mutationFn: (client, input) => client.calendar.createSubscription(input),

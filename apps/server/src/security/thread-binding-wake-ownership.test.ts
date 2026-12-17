@@ -534,7 +534,7 @@ describe("Sync V3 thread_binding:upsert cross-space hijack protection and in-pla
     expect(promotedTask.cancelRevertStatusId).toBe(priorStatusId);
   });
 
-  test("append token cannot tamper with pendingApproval.decisionNote or bypass approval-gated status, and renewLease promotes only queued->running", async () => {
+  test("append token cannot tamper with pendingApproval.decisionNote or bypass approval-gated status, and renewLease promotes on transition to running", async () => {
     const { baseUrl, instance } = await startServer();
     const ownerSdk = createInkadeClient({ baseUrl });
 

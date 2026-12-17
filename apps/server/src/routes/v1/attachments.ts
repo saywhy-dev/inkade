@@ -2,7 +2,6 @@ import type { Hono } from "hono";
 import {
   attachmentExtractTextBodySchema,
   attachmentIdParamSchema,
-  attachmentJsonBodySchema,
   type BindEntityAttachmentInput,
   bindEntityAttachmentInputSchema,
   cleanupOrphansBodySchema,
@@ -15,6 +14,17 @@ import {
   unbindEntityAttachmentInputSchema,
   type AttachmentId,
 } from "@inkade/core";
+import {
+  GET_ATTACHMENTS_ENDPOINT,
+  GET_ATTACHMENT_DOWNLOAD_ENDPOINT,
+  GET_ATTACHMENT_ENDPOINT,
+  POST_ATTACHMENTS_CLEANUP_ORPHANS_ENDPOINT,
+  POST_ATTACHMENTS_UPLOAD_ENDPOINT,
+  POST_ATTACHMENT_BIND_ENDPOINT,
+  POST_ATTACHMENT_EXTRACT_TEXT_ENDPOINT,
+  POST_ATTACHMENT_UNBIND_ENDPOINT,
+} from "@inkade/core/contracts";
+import { attachmentUploadJsonBodySchema } from "@inkade/core/validators";
 import type { InkadeServices } from "../../services/index.ts";
 import {
   isUnrestrictedAdmin,
@@ -27,7 +37,13 @@ import {
   parseByteRangeHeader,
   readMultipartFileOrBase64,
 } from "../http-io.ts";
-import { zValidate } from "../validation.ts";
+import {
+  contractJson,
+  v1Subpath,
+  validateContractJson,
+  validateContractParam,
+  validateContractQuery,
+} from "../contract-route.ts";
 import { restWriteCommand } from "./write-command.ts";
 
 const SAFE_INLINE_ATTACHMENT_MIMES = new Set([
@@ -81,10 +97,6 @@ function parseCleanupOrphansBody(raw: string): {
   }
   return parsed.data;
 }
-
-const attachmentUploadJsonBodySchema = attachmentJsonBodySchema.extend({
-  documentId: documentIdSchema.nullable().optional(),
-});
 
 function resolveUploadBindTarget(input: {
   readonly entityType?: unknown;
@@ -216,13 +228,17 @@ export function registerAttachmentRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
 ): void {
-  router.get("/attachments", zValidate("query", listAttachmentsQuerySchema), async (c) => {
-    const items = await services.attachment.listAttachments(
-      c.get("principal"),
-      c.req.valid("query"),
-    );
-    return c.json({ attachments: items });
-  });
+  router.get(
+    v1Subpath(GET_ATTACHMENTS_ENDPOINT),
+    validateContractQuery(listAttachmentsQuerySchema),
+    async (c) => {
+      const items = await services.attachment.listAttachments(
+        c.get("principal"),
+        c.req.valid("query"),
+      );
+      return contractJson(c, GET_ATTACHMENTS_ENDPOINT, { attachments: items });
+    },
+  );
 
   const cleanupOrphansCommand = restWriteCommand<
     { readonly attachmentIds: Parameters<InkadeServices["attachment"]["cleanupOrphans"]>[1] },
@@ -291,7 +307,7 @@ export function registerAttachmentRoutes(
     }),
   });
 
-  router.post("/attachments/cleanup-orphans", async (c) => {
+  router.post(v1Subpath(POST_ATTACHMENTS_CLEANUP_ORPHANS_ENDPOINT), async (c) => {
     const body = parseCleanupOrphansBody(await c.req.text().catch(() => ""));
     const result = await services.commandPipeline.run(
       cleanupOrphansCommand,
@@ -299,10 +315,10 @@ export function registerAttachmentRoutes(
       { attachmentIds: body.attachmentIds },
       c.get("execCtx"),
     );
-    return c.json(result);
+    return contractJson(c, POST_ATTACHMENTS_CLEANUP_ORPHANS_ENDPOINT, result);
   });
 
-  router.post("/attachments", async (c) => {
+  router.post(v1Subpath(POST_ATTACHMENTS_UPLOAD_ENDPOINT), async (c) => {
     const principal = c.get("principal");
     const input = await readMultipartFileOrBase64(c, {
       defaultFilename: "attachment.bin",
@@ -357,7 +373,9 @@ export function registerAttachmentRoutes(
           })()
         : parseJsonAttachmentUpload(input.json);
     const result = await services.attachment.uploadAttachment(principal, upload, c.get("execCtx"));
-    return c.json(
+    return contractJson(
+      c,
+      POST_ATTACHMENTS_UPLOAD_ENDPOINT,
       {
         attachment: result.attachment,
         downloadUrl: result.downloadUrl,
@@ -367,24 +385,28 @@ export function registerAttachmentRoutes(
     );
   });
 
-  router.get("/attachments/:id", zValidate("param", attachmentIdParamSchema), async (c) => {
-    const principal = c.get("principal");
-    const attachmentId = c.req.valid("param").id;
-    try {
-      const attachment = await services.attachment.getAttachment(principal, attachmentId);
-      return c.json({ attachment });
-    } catch (err) {
-      if (isInkadeError(err) && err.code === "FORBIDDEN" && !isUnrestrictedAdmin(principal)) {
-        throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
+  router.get(
+    v1Subpath(GET_ATTACHMENT_ENDPOINT),
+    validateContractParam(attachmentIdParamSchema),
+    async (c) => {
+      const principal = c.get("principal");
+      const attachmentId = c.req.valid("param").id;
+      try {
+        const attachment = await services.attachment.getAttachment(principal, attachmentId);
+        return contractJson(c, GET_ATTACHMENT_ENDPOINT, { attachment });
+      } catch (err) {
+        if (isInkadeError(err) && err.code === "FORBIDDEN" && !isUnrestrictedAdmin(principal)) {
+          throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
+        }
+        rethrowAsResourceNotFound(err, `Attachment "${attachmentId}" not found`);
       }
-      rethrowAsResourceNotFound(err, `Attachment "${attachmentId}" not found`);
-    }
-  });
+    },
+  );
 
   router.post(
-    "/attachments/:id/bind",
-    zValidate("param", attachmentIdParamSchema),
-    zValidate("json", bindEntityAttachmentInputSchema),
+    v1Subpath(POST_ATTACHMENT_BIND_ENDPOINT),
+    validateContractParam(attachmentIdParamSchema),
+    validateContractJson(bindEntityAttachmentInputSchema),
     async (c) => {
       const principal = c.get("principal");
       const attachmentId = c.req.valid("param").id;
@@ -395,7 +417,7 @@ export function registerAttachmentRoutes(
           { attachmentId, binding: c.req.valid("json") },
           c.get("execCtx"),
         );
-        return c.json(result);
+        return contractJson(c, POST_ATTACHMENT_BIND_ENDPOINT, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Attachment "${attachmentId}" not found`);
       }
@@ -403,9 +425,9 @@ export function registerAttachmentRoutes(
   );
 
   router.post(
-    "/attachments/:id/unbind",
-    zValidate("param", attachmentIdParamSchema),
-    zValidate("json", unbindEntityAttachmentInputSchema),
+    v1Subpath(POST_ATTACHMENT_UNBIND_ENDPOINT),
+    validateContractParam(attachmentIdParamSchema),
+    validateContractJson(unbindEntityAttachmentInputSchema),
     async (c) => {
       const principal = c.get("principal");
       const attachmentId = c.req.valid("param").id;
@@ -416,7 +438,7 @@ export function registerAttachmentRoutes(
           { attachmentId, binding: c.req.valid("json") },
           c.get("execCtx"),
         );
-        return c.json(result);
+        return contractJson(c, POST_ATTACHMENT_UNBIND_ENDPOINT, result);
       } catch (err) {
         rethrowAsResourceNotFound(err, `Attachment "${attachmentId}" not found`);
       }
@@ -424,9 +446,9 @@ export function registerAttachmentRoutes(
   );
 
   router.post(
-    "/attachments/:id/extract-text",
-    zValidate("param", attachmentIdParamSchema),
-    zValidate("json", attachmentExtractTextBodySchema),
+    v1Subpath(POST_ATTACHMENT_EXTRACT_TEXT_ENDPOINT),
+    validateContractParam(attachmentIdParamSchema),
+    validateContractJson(attachmentExtractTextBodySchema),
     async (c) => {
       const principal = c.get("principal");
       const attachmentId = c.req.valid("param").id;
@@ -437,7 +459,7 @@ export function registerAttachmentRoutes(
           { attachmentId, extractedText: c.req.valid("json").extractedText },
           c.get("execCtx"),
         );
-        return c.json(result);
+        return contractJson(c, POST_ATTACHMENT_EXTRACT_TEXT_ENDPOINT, result);
       } catch (err) {
         // An attachment whose parent document is hidden or trashed is already a NOT_FOUND from the
         // service; visible-but-insufficient permissions keep their 403 denial.
@@ -446,7 +468,10 @@ export function registerAttachmentRoutes(
     },
   );
 
-  router.get("/attachments/:id/download", zValidate("param", attachmentIdParamSchema), async (c) => {
+  router.get(
+    v1Subpath(GET_ATTACHMENT_DOWNLOAD_ENDPOINT),
+    validateContractParam(attachmentIdParamSchema),
+    async (c) => {
     const principal = c.get("principal");
     const attachmentId = c.req.valid("param").id;
     let resolved: Awaited<
@@ -480,6 +505,7 @@ export function registerAttachmentRoutes(
       }
       rethrowAsResourceNotFound(err, `Attachment "${attachmentId}" not found`);
     }
-    return buildAttachmentStreamResponse(c.req.header("range"), resolved);
-  });
+      return buildAttachmentStreamResponse(c.req.header("range"), resolved);
+    },
+  );
 }

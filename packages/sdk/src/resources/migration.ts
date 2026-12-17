@@ -3,6 +3,10 @@ import type {
   PurgePristineSeedsRequest,
   PurgePristineSeedsResult,
 } from "@inkade/core";
+import {
+  GET_MIGRATION_TARGET_PREFLIGHT_ENDPOINT,
+  POST_MIGRATION_PURGE_PRISTINE_SEEDS_ENDPOINT,
+} from "@inkade/core/contracts";
 import type { InkadeHttpTransport } from "../http-transport.ts";
 
 export interface MigrationRequestOptions {
@@ -20,19 +24,18 @@ export interface MigrationResource {
 export function createMigrationResource(transport: InkadeHttpTransport): MigrationResource {
   return {
     preflight(options) {
-      return transport.requestJson<MigrationTargetPreflight>("/api/v1/migration/target-preflight", {
-        ...(options?.signal ? { signal: options.signal } : {}),
-      });
+      return transport.requestContract(
+        GET_MIGRATION_TARGET_PREFLIGHT_ENDPOINT,
+        {},
+        options?.signal ? { signal: options.signal } : undefined,
+      );
     },
 
     purgePristineSeeds(input, options) {
-      return transport.requestJson<PurgePristineSeedsResult>(
-        "/api/v1/migration/pristine-seeds/purge",
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-          ...(options?.signal ? { signal: options.signal } : {}),
-        },
+      return transport.requestContract(
+        POST_MIGRATION_PURGE_PRISTINE_SEEDS_ENDPOINT,
+        { body: input },
+        options?.signal ? { signal: options.signal } : undefined,
       );
     },
   };

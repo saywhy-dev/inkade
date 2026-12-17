@@ -1,23 +1,11 @@
 import type { Hono } from "hono";
-import { z } from "zod";
 import { audioTranscribeJsonInputSchema, InkadeError } from "@inkade/core";
+import { POST_INGEST_AUDIO_ENDPOINT } from "@inkade/core/contracts";
+import { audioMultipartMetadataSchema } from "@inkade/core/validators";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
+import { contractJson, v1Subpath } from "../contract-route.ts";
 import { multipartTagsFieldSchema, readMultipartFileOrBase64 } from "../http-io.ts";
-
-const audioMultipartMetadataSchema = z.object({
-  target: audioTranscribeJsonInputSchema.shape.target.optional(),
-  mode: audioTranscribeJsonInputSchema.shape.mode,
-  languageHint: audioTranscribeJsonInputSchema.shape.languageHint,
-  language: audioTranscribeJsonInputSchema.shape.language,
-  title: audioTranscribeJsonInputSchema.shape.title,
-  userNotesMarkdown: audioTranscribeJsonInputSchema.shape.userNotesMarkdown,
-  spaceId: audioTranscribeJsonInputSchema.shape.spaceId,
-  documentId: audioTranscribeJsonInputSchema.shape.documentId,
-  targetDocumentId: audioTranscribeJsonInputSchema.shape.targetDocumentId,
-  dailyDate: audioTranscribeJsonInputSchema.shape.dailyDate,
-  transcriptionModel: audioTranscribeJsonInputSchema.shape.transcriptionModel,
-});
 
 function nonEmptyFormString(fd: FormData, key: string): string | undefined {
   const val = fd.get(key);
@@ -30,7 +18,7 @@ export function registerAudioIngestRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
 ): void {
-  router.post("/ingest/audio", async (c) => {
+  router.post(v1Subpath(POST_INGEST_AUDIO_ENDPOINT), async (c) => {
     const principal = c.get("principal");
     const upload = await readMultipartFileOrBase64(c, {
       defaultFilename: "voice-memo.webm",
@@ -85,7 +73,7 @@ export function registerAudioIngestRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result, 201);
+      return contractJson(c, POST_INGEST_AUDIO_ENDPOINT, result, 201);
     }
 
     const parsed = audioTranscribeJsonInputSchema.safeParse(upload.json);
@@ -102,6 +90,6 @@ export function registerAudioIngestRoutes(
       },
       c.get("execCtx"),
     );
-    return c.json(result, 201);
+    return contractJson(c, POST_INGEST_AUDIO_ENDPOINT, result, 201);
   });
 }

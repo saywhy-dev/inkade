@@ -1,8 +1,16 @@
 import type { Hono } from "hono";
 import { purgePristineSeedsRequestSchema } from "@inkade/core";
+import {
+  GET_MIGRATION_TARGET_PREFLIGHT_ENDPOINT,
+  POST_MIGRATION_PURGE_PRISTINE_SEEDS_ENDPOINT,
+} from "@inkade/core/contracts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { zValidate } from "../validation.ts";
+import {
+  contractJson,
+  v1Subpath,
+  validateContractJson,
+} from "../contract-route.ts";
 import { restWriteCommand } from "./write-command.ts";
 
 export function registerMigrationRoutes(
@@ -21,13 +29,14 @@ export function registerMigrationRoutes(
       services.migrationTarget.purgePristineSeeds(principal, input),
   });
 
-  router.get("/migration/target-preflight", async (c) => {
-    return c.json(await services.migrationTarget.preflight(c.get("principal")));
+  router.get(v1Subpath(GET_MIGRATION_TARGET_PREFLIGHT_ENDPOINT), async (c) => {
+    const preflight = await services.migrationTarget.preflight(c.get("principal"));
+    return contractJson(c, GET_MIGRATION_TARGET_PREFLIGHT_ENDPOINT, preflight);
   });
 
   router.post(
-    "/migration/pristine-seeds/purge",
-    zValidate("json", purgePristineSeedsRequestSchema),
+    v1Subpath(POST_MIGRATION_PURGE_PRISTINE_SEEDS_ENDPOINT),
+    validateContractJson(purgePristineSeedsRequestSchema),
     async (c) => {
       const result = await services.commandPipeline.run(
         purgeCommand,
@@ -35,7 +44,7 @@ export function registerMigrationRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, POST_MIGRATION_PURGE_PRISTINE_SEEDS_ENDPOINT, result);
     },
   );
 }

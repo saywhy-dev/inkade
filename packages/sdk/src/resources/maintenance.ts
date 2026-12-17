@@ -4,6 +4,10 @@ import type {
   WorkspaceHealthScanInput,
   WorkspaceHealthScanResult,
 } from "@inkade/core";
+import {
+  POST_MAINTENANCE_HEALTH_APPLY_ENDPOINT,
+  POST_MAINTENANCE_HEALTH_SCAN_ENDPOINT,
+} from "@inkade/core/contracts";
 import type { InkadeHttpTransport } from "../http-transport.ts";
 
 export interface MaintenanceResource {
@@ -14,16 +18,14 @@ export interface MaintenanceResource {
 export function createMaintenanceResource(transport: InkadeHttpTransport): MaintenanceResource {
   return {
     scanHealth(input = {}) {
-      return transport.requestJson<WorkspaceHealthScanResult>("/api/v1/maintenance/health-scan", {
-        method: "POST",
-        body: JSON.stringify(input),
+      return transport.requestContract(POST_MAINTENANCE_HEALTH_SCAN_ENDPOINT, {
+        body: input,
       });
     },
 
     applyHealthAction(input) {
-      return transport.requestJson<WorkspaceHealthApplyResult>("/api/v1/maintenance/health-apply", {
-        method: "POST",
-        body: JSON.stringify(input),
+      return transport.requestContract(POST_MAINTENANCE_HEALTH_APPLY_ENDPOINT, {
+        body: input,
       });
     },
   };

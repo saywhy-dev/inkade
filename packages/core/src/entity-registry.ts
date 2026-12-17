@@ -2,8 +2,8 @@ import { ID_PREFIXES, type IdPrefix } from "./ids-pure.ts";
 import {
   isCustomEntityType,
   type CustomEntityType,
-  type OpenEntityType,
-} from "./open-objects/types.ts";
+} from "./open-objects/custom-entity-type-pure.ts";
+import type { OpenEntityType } from "./open-objects/types.ts";
 import {
   PROTOCOL_LITE_CLASS_A_ENTITY_TYPES,
   PROTOCOL_LITE_CLASS_B_ENTITY_TYPES,

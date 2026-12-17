@@ -5,11 +5,22 @@ import {
   testEmbeddingInputSchema,
   updateAiSettingsInputSchema,
 } from "@inkade/core";
+import {
+  GET_AI_SETTINGS_ENDPOINT,
+  POST_AI_REWRITE_STREAM_ENDPOINT,
+  POST_AI_TEST_EMBEDDING_ENDPOINT,
+  POST_ASK_ENDPOINT,
+  PUT_AI_SETTINGS_ENDPOINT,
+} from "@inkade/core/contracts";
 import { defineCommand } from "../../application/command-contract.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
+import {
+  contractJson,
+  v1Subpath,
+  validateContractJson,
+} from "../contract-route.ts";
 import { streamJsonSseEvents } from "../http-io.ts";
-import { zValidate } from "../validation.ts";
 
 export function registerAiRoutes(
   router: Hono<InkadeAppEnv>,
@@ -31,44 +42,56 @@ export function registerAiRoutes(
       services.aiRewrite.commitUpdateSettings(principal, input, execCtx),
   });
 
-  router.get("/ai/settings", async (c) => {
+  router.get(v1Subpath(GET_AI_SETTINGS_ENDPOINT), async (c) => {
     const settings = await services.aiRewrite.getSettings(c.get("principal"));
-    return c.json({ settings });
+    return contractJson(c, GET_AI_SETTINGS_ENDPOINT, { settings });
   });
 
-  router.put("/ai/settings", zValidate("json", updateAiSettingsInputSchema), async (c) => {
-    const settings = await services.commandPipeline.run(
-      updateSettingsCommand,
-      c.get("principal"),
-      c.req.valid("json"),
-      c.get("execCtx"),
-    );
-    return c.json({ settings });
-  });
+  router.put(
+    v1Subpath(PUT_AI_SETTINGS_ENDPOINT),
+    validateContractJson(updateAiSettingsInputSchema),
+    async (c) => {
+      const settings = await services.commandPipeline.run(
+        updateSettingsCommand,
+        c.get("principal"),
+        c.req.valid("json"),
+        c.get("execCtx"),
+      );
+      return contractJson(c, PUT_AI_SETTINGS_ENDPOINT, { settings });
+    },
+  );
 
-  router.post("/ai/test-embedding", zValidate("json", testEmbeddingInputSchema), async (c) => {
-    const result = await services.semanticSearch.testEmbeddingConnection(
-      c.get("principal"),
-      c.req.valid("json"),
-    );
-    return c.json(result);
-  });
+  router.post(
+    v1Subpath(POST_AI_TEST_EMBEDDING_ENDPOINT),
+    validateContractJson(testEmbeddingInputSchema),
+    async (c) => {
+      const result = await services.semanticSearch.testEmbeddingConnection(
+        c.get("principal"),
+        c.req.valid("json"),
+      );
+      return contractJson(c, POST_AI_TEST_EMBEDDING_ENDPOINT, result);
+    },
+  );
 
-  router.post("/ai/rewrite/stream", zValidate("json", aiRewriteStreamInputSchema), async (c) => {
-    const prepared = await services.aiRewrite.prepareRewrite(
-      c.get("principal"),
-      c.req.valid("json"),
-    );
+  router.post(
+    v1Subpath(POST_AI_REWRITE_STREAM_ENDPOINT),
+    validateContractJson(aiRewriteStreamInputSchema),
+    async (c) => {
+      const prepared = await services.aiRewrite.prepareRewrite(
+        c.get("principal"),
+        c.req.valid("json"),
+      );
 
-    return streamJsonSseEvents(
-      c,
-      (signal) => services.aiRewrite.streamPreparedRewrite(prepared, signal),
-      "AI stream error",
-      { initialComment: ": connected\n\n" },
-    );
-  });
+      return streamJsonSseEvents(
+        c,
+        (signal) => services.aiRewrite.streamPreparedRewrite(prepared, signal),
+        "AI stream error",
+        { initialComment: ": connected\n\n" },
+      );
+    },
+  );
 
-  router.post("/ask", zValidate("json", askRequestInputSchema), async (c) => {
+  router.post(v1Subpath(POST_ASK_ENDPOINT), validateContractJson(askRequestInputSchema), async (c) => {
     const validated = await services.ask.validateAsk(c.get("principal"), c.req.valid("json"));
 
     return streamJsonSseEvents(

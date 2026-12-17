@@ -518,6 +518,46 @@ export class EntityCommentService {
     );
   }
 
+  /**
+   * Shared comment mutation path: `prepareInlineBlobRefs` runs lock-free outside the transaction,
+   * then the comment row update and inline blob reconciliation commit atomically together so any
+   * mutation of `bodyMarkdown` (PATCH or agent dispatch) preserves `object_blobs` ownership.
+   */
+  private async updateCommentWithInlineBlobRefs(
+    principal: Principal,
+    existing: EntityCommentRecord,
+    patch: UpdateEntityCommentInput,
+    allSpaces: readonly Space[],
+    options?: { readonly resolvedByType?: ActorType | null | undefined },
+  ): Promise<EntityCommentRecord> {
+    const prepared = await prepareInlineBlobRefs(
+      this.deps.kernel,
+      principal,
+      [patch.bodyMarkdown ?? existing.bodyMarkdown],
+      allSpaces,
+      [],
+      [existing.bodyMarkdown],
+    );
+    return this.deps.kernel.withTx(async () => {
+      const comment = await this.deps.kernel.object.updateComment(
+        principal.workspaceId,
+        existing.id,
+        patch,
+        options,
+      );
+      await reconcileInlineBlobRefsInTx(this.deps.kernel, {
+        workspaceId: principal.workspaceId,
+        objectType: existing.targetType,
+        objectId: existing.targetId,
+        prepared,
+        sourceRefId: existing.id,
+        spaceId: existing.spaceId,
+        callerActorKey: resolvePrincipalActorKey(principal),
+      });
+      return comment;
+    });
+  }
+
   async updateComment(
     principal: Principal,
     commentId: EntityCommentId,
@@ -538,39 +578,20 @@ export class EntityCommentService {
     if (parsed.bindingId) {
       await this.resolveActiveBinding(principal, parsed.bindingId, allSpaces);
     }
-    const prepared = await prepareInlineBlobRefs(
-      this.deps.kernel,
+    const updated = await this.updateCommentWithInlineBlobRefs(
       principal,
-      [parsed.bodyMarkdown ?? existing.bodyMarkdown],
+      existing,
+      parsed,
       allSpaces,
-      [],
-      [existing.bodyMarkdown],
+      {
+        resolvedByType:
+          parsed.status === "resolved"
+            ? principal.actorType
+            : parsed.status === "open"
+              ? null
+              : undefined,
+      },
     );
-    const updated = await this.deps.kernel.withTx(async () => {
-      const comment = await this.deps.kernel.object.updateComment(
-        principal.workspaceId,
-        commentId,
-        parsed,
-        {
-          resolvedByType:
-            parsed.status === "resolved"
-              ? principal.actorType
-              : parsed.status === "open"
-                ? null
-                : undefined,
-        },
-      );
-      await reconcileInlineBlobRefsInTx(this.deps.kernel, {
-        workspaceId: principal.workspaceId,
-        objectType: existing.targetType,
-        objectId: existing.targetId,
-        prepared,
-        sourceRefId: commentId,
-        spaceId: existing.spaceId,
-        callerActorKey: resolvePrincipalActorKey(principal),
-      });
-      return comment;
-    });
     this.publishCommentEvent(principal, "updated", updated, ctx);
     return updated;
   }
@@ -697,10 +718,11 @@ export class EntityCommentService {
 
     let comment = existing;
     if (parsed.bodyMarkdown && parsed.bodyMarkdown !== existing.bodyMarkdown) {
-      comment = await this.deps.kernel.withTx(() =>
-        this.deps.kernel.object.updateComment(principal.workspaceId, existing.id, {
-          bodyMarkdown: parsed.bodyMarkdown,
-        }),
+      comment = await this.updateCommentWithInlineBlobRefs(
+        principal,
+        existing,
+        { bodyMarkdown: parsed.bodyMarkdown },
+        allSpaces,
       );
     }
 

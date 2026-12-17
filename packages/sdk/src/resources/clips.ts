@@ -21,12 +21,28 @@ import type {
   ViewQueryRequestInput,
   ViewQueryResponse,
 } from "@inkade/core";
-import { buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
+import {
+  createShareLinkEndpoint,
+  DELETE_SAVED_VIEW_ENDPOINT,
+  DELETE_TEMPLATE_ENDPOINT,
+  deleteShareLinkEndpoint,
+  GET_PUBLIC_SHARE_ENDPOINT,
+  GET_SAVED_VIEWS_ENDPOINT,
+  GET_TEMPLATES_ENDPOINT,
+  ingestClipUrlEndpoint,
+  listShareLinksEndpoint,
+  lookupClipEndpoint,
+  PATCH_SAVED_VIEW_ENDPOINT,
+  PATCH_TEMPLATE_ENDPOINT,
+  POST_SAVED_VIEWS_ENDPOINT,
+  POST_TEMPLATE_APPLY_ENDPOINT,
+  POST_TEMPLATES_ENDPOINT,
+  POST_VIEWS_QUERY_ENDPOINT,
+  type IngestClipUrlResponse as CoreIngestClipUrlResponse,
+} from "@inkade/core/contracts";
+import type { InkadeHttpTransport } from "../http-transport.ts";
 
-export interface IngestClipUrlResponse {
-  readonly document: DocumentRecord;
-  readonly mirroredImages: number;
-}
+export type IngestClipUrlResponse = CoreIngestClipUrlResponse;
 
 export interface ApplyTemplateResponse {
   readonly document: DocumentRecord;
@@ -67,19 +83,17 @@ export interface ViewsResource {
 export function createClipsResource(transport: InkadeHttpTransport): ClipsResource {
   return {
     lookup(url) {
-      const query = buildQuery({ url });
-      return transport.requestJson<ClipLookupResult>(`/api/v1/clips/lookup${query}`);
+      return transport.requestContract(lookupClipEndpoint, { query: { url } });
     },
 
     ingestUrl(input) {
-      return transport.requestJson<IngestClipUrlResponse>("/api/v1/clips/ingest-url", {
-        method: "POST",
-        body: JSON.stringify({
+      return transport.requestContract(ingestClipUrlEndpoint, {
+        body: {
           tags: [],
           mirrorImages: true,
           saveHtmlSnapshot: true,
           ...input,
-        }),
+        },
       });
     },
   };
@@ -88,55 +102,39 @@ export function createClipsResource(transport: InkadeHttpTransport): ClipsResour
 export function createTemplatesResource(transport: InkadeHttpTransport): TemplatesResource {
   return {
     async list(kind) {
-      const query = buildQuery({ kind });
-      const res = await transport.requestJson<{ readonly templates: readonly DocumentTemplate[] }>(
-        `/api/v1/templates${query}`,
-      );
+      const res = await transport.requestContract(GET_TEMPLATES_ENDPOINT, { query: { kind } });
       return res.templates;
     },
 
     async create(input) {
-      const res = await transport.requestJson<{ readonly template: DocumentTemplate }>(
-        "/api/v1/templates",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            description: "",
-            contentMarkdown: "",
-            isDefaultDaily: false,
-            ...input,
-          }),
+      const res = await transport.requestContract(POST_TEMPLATES_ENDPOINT, {
+        body: {
+          description: "",
+          contentMarkdown: "",
+          isDefaultDaily: false,
+          ...input,
         },
-      );
+      });
       return res.template;
     },
 
     async update(templateId, input) {
-      const res = await transport.requestJson<{ readonly template: DocumentTemplate }>(
-        `/api/v1/templates/${encodeURIComponent(templateId)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify(input),
-        },
-      );
+      const res = await transport.requestContract(PATCH_TEMPLATE_ENDPOINT, {
+        params: { id: templateId },
+        body: input,
+      });
       return res.template;
     },
 
     async delete(templateId) {
-      await transport.requestJson<{ readonly deleted: boolean }>(
-        `/api/v1/templates/${encodeURIComponent(templateId)}`,
-        { method: "DELETE" },
-      );
+      await transport.requestContract(DELETE_TEMPLATE_ENDPOINT, { params: { id: templateId } });
     },
 
-    apply(templateId, input = {}) {
-      return transport.requestJson<ApplyTemplateResponse>(
-        `/api/v1/templates/${encodeURIComponent(templateId)}/apply`,
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-        },
-      );
+    async apply(templateId, input = {}) {
+      return transport.requestContract(POST_TEMPLATE_APPLY_ENDPOINT, {
+        params: { id: templateId },
+        body: input,
+      });
     },
   };
 }
@@ -144,36 +142,28 @@ export function createTemplatesResource(transport: InkadeHttpTransport): Templat
 export function createShareLinksResource(transport: InkadeHttpTransport): ShareLinksResource {
   return {
     async list(documentId) {
-      const query = buildQuery({ documentId });
-      const res = await transport.requestJson<{ readonly shareLinks: readonly ShareLink[] }>(
-        `/api/v1/share-links${query}`,
-      );
+      const res = await transport.requestContract(listShareLinksEndpoint, {
+        query: { documentId },
+      });
       return res.shareLinks;
     },
 
     async create(input) {
-      const res = await transport.requestJson<{ readonly shareLink: ShareLink }>(
-        "/api/v1/share-links",
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-        },
-      );
+      const res = await transport.requestContract(createShareLinkEndpoint, { body: input });
       return res.shareLink;
     },
 
     async revoke(shareLinkId) {
-      const res = await transport.requestJson<{ readonly shareLink: ShareLink }>(
-        `/api/v1/share-links/${encodeURIComponent(shareLinkId)}`,
-        { method: "DELETE" },
-      );
+      const res = await transport.requestContract(deleteShareLinkEndpoint, {
+        params: { id: shareLinkId },
+      });
       return res.shareLink;
     },
 
     getPublic(token) {
-      return transport.requestJson<PublicSharedDocument>(
-        `/api/v1/public/shares/${encodeURIComponent(token)}`,
-      );
+      return transport.requestContract(GET_PUBLIC_SHARE_ENDPOINT, {
+        params: { token },
+      });
     },
   };
 }
@@ -181,10 +171,7 @@ export function createShareLinksResource(transport: InkadeHttpTransport): ShareL
 export function createViewsResource(transport: InkadeHttpTransport): ViewsResource {
   return {
     query(input) {
-      return transport.requestJson<ViewQueryResponse>("/api/v1/views/query", {
-        method: "POST",
-        body: JSON.stringify(input),
-      });
+      return transport.requestContract(POST_VIEWS_QUERY_ENDPOINT, { body: input });
     },
   };
 }
@@ -192,43 +179,31 @@ export function createViewsResource(transport: InkadeHttpTransport): ViewsResour
 export function createSavedViewsResource(transport: InkadeHttpTransport): SavedViewsResource {
   return {
     async list() {
-      const res = await transport.requestJson<{ readonly savedViews: readonly SavedView[] }>(
-        "/api/v1/saved-views",
-      );
+      const res = await transport.requestContract(GET_SAVED_VIEWS_ENDPOINT, {});
       return res.savedViews;
     },
 
     async create(input) {
-      const res = await transport.requestJson<{ readonly savedView: SavedView }>(
-        "/api/v1/saved-views",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            filter: {},
-            sortOrder: 0,
-            ...input,
-          }),
+      const res = await transport.requestContract(POST_SAVED_VIEWS_ENDPOINT, {
+        body: {
+          filter: {},
+          sortOrder: 0,
+          ...input,
         },
-      );
+      });
       return res.savedView;
     },
 
     async update(viewId, input) {
-      const res = await transport.requestJson<{ readonly savedView: SavedView }>(
-        `/api/v1/saved-views/${encodeURIComponent(viewId)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify(input),
-        },
-      );
+      const res = await transport.requestContract(PATCH_SAVED_VIEW_ENDPOINT, {
+        params: { id: viewId },
+        body: input,
+      });
       return res.savedView;
     },
 
     async delete(viewId) {
-      await transport.requestJson<{ readonly deleted: boolean }>(
-        `/api/v1/saved-views/${encodeURIComponent(viewId)}`,
-        { method: "DELETE" },
-      );
+      await transport.requestContract(DELETE_SAVED_VIEW_ENDPOINT, { params: { id: viewId } });
     },
   };
 }

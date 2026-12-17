@@ -4,16 +4,30 @@ import type {
   ObjectRecord,
   ObjectTypeRecord,
   OpenEntityType,
-  ParsedQueryObjectsInput,
   UpdateObjectInput,
   UpdateObjectTypeInput,
 } from "@inkade/core";
+import {
+  createObjectEndpoint,
+  createObjectTypeEndpoint,
+  deleteObjectTypeEndpoint,
+  getObjectEndpoint,
+  getObjectTypeEndpoint,
+  hardDeleteObjectEndpoint,
+  listObjectTypesEndpoint,
+  listObjectsEndpoint,
+  restoreObjectEndpoint,
+  trashObjectEndpoint,
+  updateObjectEndpoint,
+  updateObjectTypeEndpoint,
+  type ListObjectsResponse as CoreListObjectsResponse,
+  type ObjectsListQuery as CoreObjectsListQuery,
+} from "@inkade/core/contracts";
 import type { InkadeHttpTransport } from "../http-transport.ts";
 
-export interface ListObjectsResponse {
-  readonly objects: readonly ObjectRecord[];
-  readonly nextCursor: string | null;
-}
+export type ListObjectsResponse = CoreListObjectsResponse;
+
+export type ObjectsListQuery = CoreObjectsListQuery;
 
 export interface ObjectTypesResource {
   list(): Promise<readonly ObjectTypeRecord[]>;
@@ -22,10 +36,6 @@ export interface ObjectTypesResource {
   update(typeId: OpenEntityType, input: UpdateObjectTypeInput): Promise<ObjectTypeRecord>;
   delete(typeId: OpenEntityType, expectedVersion?: number): Promise<boolean>;
 }
-
-export type ObjectsListQuery = {
-  readonly [K in keyof ParsedQueryObjectsInput]?: ParsedQueryObjectsInput[K] | null;
-};
 
 export interface ObjectsResource {
   list(query?: ObjectsListQuery): Promise<ListObjectsResponse>;
@@ -37,52 +47,34 @@ export interface ObjectsResource {
   hardDelete(objectId: string): Promise<boolean>;
 }
 
-function queryString(query?: ObjectsListQuery): string {
-  if (!query) return "";
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query)) {
-    if (value === undefined || value === null) continue;
-    params.set(key, Array.isArray(value) ? value.join(",") : String(value));
-  }
-  const serialized = params.toString();
-  return serialized.length > 0 ? `?${serialized}` : "";
-}
-
 export function createObjectTypesResource(transport: InkadeHttpTransport): ObjectTypesResource {
   return {
     async list() {
-      const res = await transport.requestJson<{ readonly objectTypes: readonly ObjectTypeRecord[] }>(
-        "/api/v1/object-types",
-      );
+      const res = await transport.requestContract(listObjectTypesEndpoint, {});
       return res.objectTypes;
     },
     async get(typeId) {
-      const res = await transport.requestJson<{ readonly objectType: ObjectTypeRecord }>(
-        `/api/v1/object-types/${encodeURIComponent(typeId)}`,
-      );
+      const res = await transport.requestContract(getObjectTypeEndpoint, {
+        params: { typeId },
+      });
       return res.objectType;
     },
     async create(input) {
-      const res = await transport.requestJson<{ readonly objectType: ObjectTypeRecord }>(
-        "/api/v1/object-types",
-        { method: "POST", body: JSON.stringify(input) },
-      );
+      const res = await transport.requestContract(createObjectTypeEndpoint, { body: input });
       return res.objectType;
     },
     async update(typeId, input) {
-      const res = await transport.requestJson<{ readonly objectType: ObjectTypeRecord }>(
-        `/api/v1/object-types/${encodeURIComponent(typeId)}`,
-        { method: "PATCH", body: JSON.stringify(input) },
-      );
+      const res = await transport.requestContract(updateObjectTypeEndpoint, {
+        params: { typeId },
+        body: input,
+      });
       return res.objectType;
     },
     async delete(typeId, expectedVersion) {
-      const suffix =
-        expectedVersion === undefined ? "" : `?expectedVersion=${encodeURIComponent(String(expectedVersion))}`;
-      const res = await transport.requestJson<{ readonly deleted: boolean }>(
-        `/api/v1/object-types/${encodeURIComponent(typeId)}${suffix}`,
-        { method: "DELETE" },
-      );
+      const res = await transport.requestContract(deleteObjectTypeEndpoint, {
+        params: { typeId },
+        query: { expectedVersion },
+      });
       return res.deleted;
     },
   };
@@ -91,49 +83,41 @@ export function createObjectTypesResource(transport: InkadeHttpTransport): Objec
 export function createObjectsResource(transport: InkadeHttpTransport): ObjectsResource {
   return {
     list(query) {
-      return transport.requestJson<ListObjectsResponse>(
-        `/api/v1/objects${queryString(query)}`,
-      );
+      return transport.requestContract(listObjectsEndpoint, { query });
     },
     async get(objectId) {
-      const res = await transport.requestJson<{ readonly object: ObjectRecord }>(
-        `/api/v1/objects/${encodeURIComponent(objectId)}`,
-      );
+      const res = await transport.requestContract(getObjectEndpoint, {
+        params: { id: objectId },
+      });
       return res.object;
     },
     async create(input) {
-      const res = await transport.requestJson<{ readonly object: ObjectRecord }>(
-        "/api/v1/objects",
-        { method: "POST", body: JSON.stringify(input) },
-      );
+      const res = await transport.requestContract(createObjectEndpoint, { body: input });
       return res.object;
     },
     async update(objectId, input) {
-      const res = await transport.requestJson<{ readonly object: ObjectRecord }>(
-        `/api/v1/objects/${encodeURIComponent(objectId)}`,
-        { method: "PATCH", body: JSON.stringify(input) },
-      );
+      const res = await transport.requestContract(updateObjectEndpoint, {
+        params: { id: objectId },
+        body: input,
+      });
       return res.object;
     },
     async trash(objectId) {
-      const res = await transport.requestJson<{ readonly object: ObjectRecord }>(
-        `/api/v1/objects/${encodeURIComponent(objectId)}`,
-        { method: "DELETE" },
-      );
+      const res = await transport.requestContract(trashObjectEndpoint, {
+        params: { id: objectId },
+      });
       return res.object;
     },
     async restore(objectId) {
-      const res = await transport.requestJson<{ readonly object: ObjectRecord }>(
-        `/api/v1/objects/${encodeURIComponent(objectId)}/restore`,
-        { method: "POST", body: "{}" },
-      );
+      const res = await transport.requestContract(restoreObjectEndpoint, {
+        params: { id: objectId },
+      });
       return res.object;
     },
     async hardDelete(objectId) {
-      const res = await transport.requestJson<{ readonly deleted: boolean }>(
-        `/api/v1/objects/${encodeURIComponent(objectId)}/hard-delete`,
-        { method: "POST", body: "{}" },
-      );
+      const res = await transport.requestContract(hardDeleteObjectEndpoint, {
+        params: { id: objectId },
+      });
       return res.deleted;
     },
   };

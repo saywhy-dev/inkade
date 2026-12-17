@@ -5,16 +5,36 @@ import {
   ingestWebhookIdParamSchema,
   InkadeError,
   rssFeedIdParamSchema,
+  type IngestWebhookId,
+  type RssFeedId,
   updateIngestWebhookInputSchema,
   updateRssFeedInputSchema,
   webhookIngestPayloadSchema,
   webhookTokenParamSchema,
 } from "@inkade/core";
+import {
+  DELETE_INGEST_WEBHOOK_ENDPOINT,
+  DELETE_RSS_FEED_ENDPOINT,
+  GET_INGEST_WEBHOOKS_ENDPOINT,
+  GET_RSS_FEEDS_ENDPOINT,
+  PATCH_INGEST_WEBHOOK_ENDPOINT,
+  PATCH_RSS_FEED_ENDPOINT,
+  POST_INGEST_WEBHOOKS_ENDPOINT,
+  POST_INGEST_WEBHOOK_ENDPOINT,
+  POST_RSS_FEEDS_ENDPOINT,
+  POST_RSS_FEEDS_SYNC_ALL_ENDPOINT,
+  POST_RSS_FEED_SYNC_ENDPOINT,
+} from "@inkade/core/contracts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { defineCommand } from "../../application/command-contract.ts";
+import {
+  contractJson,
+  v1Subpath,
+  validateContractJson,
+  validateContractParam,
+} from "../contract-route.ts";
 import { readRequestTextWithLimit } from "../http-body-limit.ts";
-import { zValidate } from "../validation.ts";
 import { restWriteCommand } from "./write-command.ts";
 
 const MAX_WEBHOOK_BODY_BYTES = 1024 * 1024;
@@ -23,7 +43,10 @@ export function registerPublicIngestRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
 ): void {
-  router.post("/ingest/:webhookToken", zValidate("param", webhookTokenParamSchema), async (c, next) => {
+  router.post(
+    v1Subpath(POST_INGEST_WEBHOOK_ENDPOINT),
+    validateContractParam(webhookTokenParamSchema),
+    async (c, next) => {
     const { webhookToken } = c.req.valid("param");
     if (webhookToken === "audio") {
       return next();
@@ -53,8 +76,9 @@ export function registerPublicIngestRoutes(
     }
 
     const result = await services.ingest.ingestByWebhookToken(webhookToken, parsed.data);
-    return c.json(result, 201);
-  });
+    return contractJson(c, POST_INGEST_WEBHOOK_ENDPOINT, result, 201);
+    },
+  );
 }
 
 export function registerIngestFeedsAndWebhooksRoutes(
@@ -101,7 +125,7 @@ export function registerIngestFeedsAndWebhooksRoutes(
 
   const deleteFeedCommand = restWriteCommand<
     { readonly feedId: Parameters<InkadeServices["ingest"]["deleteFeed"]>[1] },
-    { readonly deleted: true; readonly id: string }
+    { readonly deleted: true; readonly id: RssFeedId }
   >({
     kind: "rss_feed.delete",
     auditAction: "delete_rss_feed",
@@ -137,7 +161,7 @@ export function registerIngestFeedsAndWebhooksRoutes(
 
   const deleteWebhookCommand = restWriteCommand<
     { readonly webhookId: Parameters<InkadeServices["ingest"]["deleteWebhook"]>[1] },
-    { readonly deleted: true; readonly id: string }
+    { readonly deleted: true; readonly id: IngestWebhookId }
   >({
     kind: "ingest_webhook.delete",
     auditAction: "delete_ingest_webhook",
@@ -148,25 +172,29 @@ export function registerIngestFeedsAndWebhooksRoutes(
   });
 
   // RSS / Atom / JSON Feeds
-  router.get("/rss-feeds", async (c) => {
+  router.get(v1Subpath(GET_RSS_FEEDS_ENDPOINT), async (c) => {
     const feeds = await services.ingest.listFeeds(c.get("principal"));
-    return c.json({ feeds });
+    return contractJson(c, GET_RSS_FEEDS_ENDPOINT, { feeds });
   });
 
-  router.post("/rss-feeds", zValidate("json", createRssFeedInputSchema), async (c) => {
-    const result = await commandPipeline.run(
-      createFeedCommand,
-      c.get("principal"),
-      c.req.valid("json"),
-      c.get("execCtx"),
-    );
-    return c.json(result, 201);
-  });
+  router.post(
+    v1Subpath(POST_RSS_FEEDS_ENDPOINT),
+    validateContractJson(createRssFeedInputSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        createFeedCommand,
+        c.get("principal"),
+        c.req.valid("json"),
+        c.get("execCtx"),
+      );
+      return contractJson(c, POST_RSS_FEEDS_ENDPOINT, result, 201);
+    },
+  );
 
   router.patch(
-    "/rss-feeds/:id",
-    zValidate("param", rssFeedIdParamSchema),
-    zValidate("json", updateRssFeedInputSchema),
+    v1Subpath(PATCH_RSS_FEED_ENDPOINT),
+    validateContractParam(rssFeedIdParamSchema),
+    validateContractJson(updateRssFeedInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         updateFeedCommand,
@@ -177,47 +205,55 @@ export function registerIngestFeedsAndWebhooksRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, PATCH_RSS_FEED_ENDPOINT, result);
     },
   );
 
-  router.delete("/rss-feeds/:id", zValidate("param", rssFeedIdParamSchema), async (c) => {
-    const result = await commandPipeline.run(
-      deleteFeedCommand,
-      c.get("principal"),
-      { feedId: c.req.valid("param").id },
-      c.get("execCtx"),
-    );
-    return c.json(result);
-  });
+  router.delete(
+    v1Subpath(DELETE_RSS_FEED_ENDPOINT),
+    validateContractParam(rssFeedIdParamSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        deleteFeedCommand,
+        c.get("principal"),
+        { feedId: c.req.valid("param").id },
+        c.get("execCtx"),
+      );
+      return contractJson(c, DELETE_RSS_FEED_ENDPOINT, result);
+    },
+  );
 
   // Already lock-free `DomainCommand`s internally: never wrap them in an outer `openTx: true`.
-  router.post("/rss-feeds/:id/sync", zValidate("param", rssFeedIdParamSchema), async (c) => {
-    const result = await services.ingest.syncFeed(
-      c.get("principal"),
-      c.req.valid("param").id,
-      c.get("execCtx"),
-    );
-    return c.json(result);
-  });
+  router.post(
+    v1Subpath(POST_RSS_FEED_SYNC_ENDPOINT),
+    validateContractParam(rssFeedIdParamSchema),
+    async (c) => {
+      const result = await services.ingest.syncFeed(
+        c.get("principal"),
+        c.req.valid("param").id,
+        c.get("execCtx"),
+      );
+      return contractJson(c, POST_RSS_FEED_SYNC_ENDPOINT, result);
+    },
+  );
 
-  router.post("/rss-feeds/sync", async (c) => {
+  router.post(v1Subpath(POST_RSS_FEEDS_SYNC_ALL_ENDPOINT), async (c) => {
     const results = await services.ingest.syncAllEnabledFeeds(
       c.get("principal"),
       c.get("execCtx"),
     );
-    return c.json({ results });
+    return contractJson(c, POST_RSS_FEEDS_SYNC_ALL_ENDPOINT, { results });
   });
 
   // Private Ingest Webhooks
-  router.get("/ingest-webhooks", async (c) => {
+  router.get(v1Subpath(GET_INGEST_WEBHOOKS_ENDPOINT), async (c) => {
     const webhooks = await services.ingest.listWebhooks(c.get("principal"));
-    return c.json({ webhooks });
+    return contractJson(c, GET_INGEST_WEBHOOKS_ENDPOINT, { webhooks });
   });
 
   router.post(
-    "/ingest-webhooks",
-    zValidate("json", createIngestWebhookInputSchema),
+    v1Subpath(POST_INGEST_WEBHOOKS_ENDPOINT),
+    validateContractJson(createIngestWebhookInputSchema),
     async (c) => {
       const created = await commandPipeline.run(
         createWebhookCommand,
@@ -225,14 +261,14 @@ export function registerIngestFeedsAndWebhooksRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
-      return c.json(created, 201);
+      return contractJson(c, POST_INGEST_WEBHOOKS_ENDPOINT, created, 201);
     },
   );
 
   router.patch(
-    "/ingest-webhooks/:id",
-    zValidate("param", ingestWebhookIdParamSchema),
-    zValidate("json", updateIngestWebhookInputSchema),
+    v1Subpath(PATCH_INGEST_WEBHOOK_ENDPOINT),
+    validateContractParam(ingestWebhookIdParamSchema),
+    validateContractJson(updateIngestWebhookInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         updateWebhookCommand,
@@ -243,17 +279,21 @@ export function registerIngestFeedsAndWebhooksRoutes(
         },
         c.get("execCtx"),
       );
-      return c.json(result);
+      return contractJson(c, PATCH_INGEST_WEBHOOK_ENDPOINT, result);
     },
   );
 
-  router.delete("/ingest-webhooks/:id", zValidate("param", ingestWebhookIdParamSchema), async (c) => {
-    const result = await commandPipeline.run(
-      deleteWebhookCommand,
-      c.get("principal"),
-      { webhookId: c.req.valid("param").id },
-      c.get("execCtx"),
-    );
-    return c.json(result);
-  });
+  router.delete(
+    v1Subpath(DELETE_INGEST_WEBHOOK_ENDPOINT),
+    validateContractParam(ingestWebhookIdParamSchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        deleteWebhookCommand,
+        c.get("principal"),
+        { webhookId: c.req.valid("param").id },
+        c.get("execCtx"),
+      );
+      return contractJson(c, DELETE_INGEST_WEBHOOK_ENDPOINT, result);
+    },
+  );
 }

@@ -30,7 +30,12 @@ import {
   pendingBlobUnlinks,
 } from "../../../../schema/sqlite.ts";
 import { claimAttachmentRowSync } from "../../attachment-claim.ts";
-import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/index.ts";
+import {
+  loadExtractedTextDerivativeMapSync,
+  nowIso,
+  syncToPromise,
+  type SqliteRepoContext,
+} from "../../helpers/index.ts";
 import {
   mapAttachmentRow,
   mapDocumentArtifactRow,
@@ -143,23 +148,17 @@ function remainingLiveRowsSync(ctx: SqliteRepoContext, workspaceId: WorkspaceId,
   return Number(row?.cnt ?? 0);
 }
 
-function derivativeMapSync(ctx: SqliteRepoContext, blobIds: readonly string[]): Map<string, DerivativeRow> {
-  if (blobIds.length === 0) return new Map();
-  return new Map(
-    ctx.db
-      .select()
-      .from(blobDerivatives)
-      .where(and(inArray(blobDerivatives.blobId, [...blobIds]), eq(blobDerivatives.kind, "extracted_text")))
-      .all()
-      .map((row) => [row.blobId, row]),
-  );
-}
-
 function mapBlobWithDerivative(ctx: SqliteRepoContext, row: BlobRow): AttachmentRecord {
   const derivative = ctx.db
     .select()
     .from(blobDerivatives)
-    .where(and(eq(blobDerivatives.blobId, row.id), eq(blobDerivatives.kind, "extracted_text")))
+    .where(
+      and(
+        eq(blobDerivatives.workspaceId, row.workspaceId),
+        eq(blobDerivatives.blobId, row.id),
+        eq(blobDerivatives.kind, "extracted_text"),
+      ),
+    )
     .get();
   return mapAttachmentRow(row, derivative ?? null);
 }
@@ -263,9 +262,8 @@ export function createAttachmentOps(ctx: SqliteRepoContext) {
           .where(eq(blobs.id, attachmentId))
           .returning()
           .get();
-        ctx.db.delete(blobDerivatives).where(eq(blobDerivatives.blobId, attachmentId)).run();
         emitAttachmentMetaSync(ctx, workspaceId, attachmentId, "put", ts);
-        return mapAttachmentRow(revived);
+        return mapBlobWithDerivative(ctx, revived);
       }
       const row: typeof blobs.$inferSelect = {
         id: attachmentId, workspaceId, mimeType: input.mimeType, byteSize: input.byteSize,
@@ -276,7 +274,8 @@ export function createAttachmentOps(ctx: SqliteRepoContext) {
       };
       ctx.db.insert(blobs).values(row).run();
       emitAttachmentMetaSync(ctx, workspaceId, row.id, "put", ts);
-      return mapAttachmentRow(row);
+      // Fresh insert: no blob_derivatives row can exist yet.
+      return mapAttachmentRow(row, null);
     });
   },
 
@@ -300,7 +299,7 @@ export function createAttachmentOps(ctx: SqliteRepoContext) {
         .get();
       if (!renewed) return null;
       emitAttachmentMetaSync(ctx, workspaceId, attachmentId, "put", ts);
-      return mapAttachmentRow(renewed);
+      return mapBlobWithDerivative(ctx, renewed);
     });
   },
 
@@ -334,8 +333,12 @@ export function createAttachmentOps(ctx: SqliteRepoContext) {
       const rows = options?.orphanOnly
         ? findOrphanCandidateRowsSync(ctx, workspaceId, new Date().toISOString())
         : ctx.db.select().from(blobs).where(and(eq(blobs.workspaceId, workspaceId), isNull(blobs.deletedAt))).orderBy(desc(blobs.createdAt)).all();
-      const derivatives = derivativeMapSync(ctx, rows.map((row) => row.id));
-      return rows.map((row) => mapAttachmentRow(row, derivatives.get(row.id)));
+      const derivatives = loadExtractedTextDerivativeMapSync(
+        ctx.db,
+        workspaceId,
+        rows.map((row) => row.id),
+      );
+      return rows.map((row) => mapAttachmentRow(row, derivatives.get(row.id) ?? null));
     });
   },
 
@@ -360,8 +363,12 @@ export function createAttachmentOps(ctx: SqliteRepoContext) {
   findOrphanCandidates(workspaceId: WorkspaceId, nowIsoValue: string, options?: FindOrphanCandidatesOptions): Promise<readonly AttachmentRecord[]> {
     return syncToPromise(() => {
       const rows = findOrphanCandidateRowsSync(ctx, workspaceId, nowIsoValue, options);
-      const derivatives = derivativeMapSync(ctx, rows.map((row) => row.id));
-      return rows.map((row) => mapAttachmentRow(row, derivatives.get(row.id)));
+      const derivatives = loadExtractedTextDerivativeMapSync(
+        ctx.db,
+        workspaceId,
+        rows.map((row) => row.id),
+      );
+      return rows.map((row) => mapAttachmentRow(row, derivatives.get(row.id) ?? null));
     });
   },
 
@@ -372,6 +379,11 @@ export function createAttachmentOps(ctx: SqliteRepoContext) {
   reclaimOrphanCandidates(workspaceId: WorkspaceId, nowIsoValue: string, attachmentIds: readonly AttachmentId[]): Promise<ReclaimOrphanCandidatesResult> {
     return ctx.tx.runAtomic(() => {
       const verified = findOrphanCandidateRowsSync(ctx, workspaceId, nowIsoValue, { attachmentIds });
+      const derivatives = loadExtractedTextDerivativeMapSync(
+        ctx.db,
+        workspaceId,
+        verified.map((row) => row.id),
+      );
       const reclaimed: AttachmentRecord[] = [];
       const releasableStorageKeys: string[] = [];
       let freedBytes = 0;
@@ -389,7 +401,7 @@ export function createAttachmentOps(ctx: SqliteRepoContext) {
         if (!tombstoned) continue;
         clearCoverBlobSync(ctx, workspaceId, [tombstoned.id], nowIsoValue);
         emitAttachmentMetaSync(ctx, workspaceId, tombstoned.id, "del", nowIsoValue);
-        reclaimed.push(mapAttachmentRow(tombstoned));
+        reclaimed.push(mapAttachmentRow(tombstoned, derivatives.get(tombstoned.id) ?? null));
         if (!seenKeys.has(tombstoned.storageKey) && remainingLiveRowsSync(ctx, workspaceId, tombstoned.storageKey) === 0) {
           seenKeys.add(tombstoned.storageKey);
           releasableStorageKeys.push(tombstoned.storageKey);

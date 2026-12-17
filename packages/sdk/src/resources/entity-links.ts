@@ -4,13 +4,19 @@ import type {
   EntityLinkRelationKind,
   OpenEntityType,
   LinkId,
-  ParsedListEntityLinksQuery,
   UpdateEntityLinkInput,
 } from "@inkade/core";
-import { buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
+import {
+  createEntityLinkEndpoint,
+  deleteEntityLinkEndpoint,
+  listEntityLinksEndpoint,
+  updateEntityLinkEndpoint,
+  type ListEntityLinksQueryInput,
+} from "@inkade/core/contracts";
+import type { InkadeHttpTransport } from "../http-transport.ts";
 
 export interface EntityLinksResource {
-  list(params?: Partial<ParsedListEntityLinksQuery>): Promise<readonly EntityLinkRecord[]>;
+  list(params?: ListEntityLinksQueryInput): Promise<readonly EntityLinkRecord[]>;
   listOutgoing(
     srcType: OpenEntityType,
     srcId: string,
@@ -29,20 +35,19 @@ export interface EntityLinksResource {
 
 export function createEntityLinksResource(transport: InkadeHttpTransport): EntityLinksResource {
   const list = async (
-    params: Partial<ParsedListEntityLinksQuery> = {},
+    params: ListEntityLinksQueryInput = {},
   ): Promise<readonly EntityLinkRecord[]> => {
-    const query = buildQuery({
-      srcType: params.srcType,
-      srcId: params.srcId,
-      dstType: params.dstType,
-      dstId: params.dstId,
-      relationKind: params.relationKind,
-      includeUnresolved: params.includeUnresolved,
-      limit: params.limit,
+    const res = await transport.requestContract(listEntityLinksEndpoint, {
+      query: {
+        srcType: params.srcType,
+        srcId: params.srcId,
+        dstType: params.dstType,
+        dstId: params.dstId,
+        relationKind: params.relationKind,
+        includeUnresolved: params.includeUnresolved,
+        limit: params.limit,
+      },
     });
-    const res = await transport.requestJson<{ readonly links: readonly EntityLinkRecord[] }>(
-      `/api/v1/entity-links${query}`,
-    );
     return res.links;
   };
 
@@ -70,26 +75,22 @@ export function createEntityLinksResource(transport: InkadeHttpTransport): Entit
     },
 
     async create(input) {
-      const res = await transport.requestJson<{ readonly link: EntityLinkRecord }>(
-        "/api/v1/entity-links",
-        { method: "POST", body: JSON.stringify(input) },
-      );
+      const res = await transport.requestContract(createEntityLinkEndpoint, { body: input });
       return res.link;
     },
 
     async update(linkId, input) {
-      const res = await transport.requestJson<{ readonly link: EntityLinkRecord }>(
-        `/api/v1/entity-links/${encodeURIComponent(linkId)}`,
-        { method: "PATCH", body: JSON.stringify(input) },
-      );
+      const res = await transport.requestContract(updateEntityLinkEndpoint, {
+        params: { id: linkId },
+        body: input,
+      });
       return res.link;
     },
 
     async delete(linkId) {
-      await transport.requestJson<{ readonly deleted: boolean }>(
-        `/api/v1/entity-links/${encodeURIComponent(linkId)}`,
-        { method: "DELETE" },
-      );
+      await transport.requestContract(deleteEntityLinkEndpoint, {
+        params: { id: linkId },
+      });
     },
   };
 }

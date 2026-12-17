@@ -1,17 +1,7 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import {
-  artifactCapabilitiesSchema,
-  artifactSourcesArraySchema,
-  asDocumentArtifactId,
-  asDocumentAssetId,
-  asDocumentId,
   asSpaceId,
-  asWorkspaceId,
-  jsonRecordSchema,
-  parseJsonWithSchema,
-  pdfAnnotationArraySchema,
   type ContentTrustTier,
-  type DocumentRecord,
   type DocumentTriageState,
   type EntityRef,
   type SyncEntityType,
@@ -29,15 +19,20 @@ import {
   outlineNodes,
 } from "../../schema/sqlite.ts";
 import type { SyncHydratedEntityItem } from "./stores/sync-audit/types.ts";
-import { chunkIdsForInArray, loadTagsForEntitiesSync } from "./helpers/index.ts";
+import {
+  chunkIdsForInArray,
+  loadExtractedTextDerivativeMapSync,
+  loadTagsForEntitiesSync,
+} from "./helpers/index.ts";
+import { mapDocumentArtifactRow, mapDocumentAssetSyncRow } from "./mappers/assets.ts";
 import {
   mapAttachmentRow,
   mapEntityCommentRow,
   mapEntityLinkRow,
   mapEntityTagRow,
   mapObjectBlobRow,
-  mapOutlineNodeRow,
 } from "./mappers/entities.ts";
+import { mapDocumentSyncRow, mapOutlineNodeRow } from "./mappers/documents.ts";
 import {
   loadAllowedDocumentMeta,
   loadAllowedTargetRoots,
@@ -47,44 +42,6 @@ import {
   type SyncSeqMap,
 } from "./sync-hydrate-core.ts";
 import { isDocAllowedByScope, isEntitySpaceAllowed, isEntityTypeAllowed, isTrustTierAllowed } from "./sync-hydrate-scope.ts";
-
-function mapSyncDocumentRow(
-  row: typeof documents.$inferSelect,
-  tags: readonly string[],
-  triage?: DocumentTriageState,
-): DocumentRecord {
-  return {
-    id: asDocumentId(row.id),
-    workspaceId: asWorkspaceId(row.workspaceId),
-    spaceId: asSpaceId(row.spaceId),
-    kind: row.kind,
-    visibility: row.visibility,
-    trustTier: row.trustTier,
-    ownerAttestedAt: row.ownerAttestedAt,
-    ownerAttestedBy: row.ownerAttestedBy ? (row.ownerAttestedBy as DocumentRecord["ownerAttestedBy"]) : null,
-    ownerAttestedHash: row.ownerAttestedHash,
-    ...(triage ? { triage } : {}),
-    title: row.title,
-    ...(row.icon !== null && row.icon !== undefined ? { icon: row.icon } : {}),
-    ...(row.docStatus !== null && row.docStatus !== undefined ? { docStatus: row.docStatus } : {}),
-    slug: row.slug,
-    dailyDate: row.dailyDate,
-    excerpt: row.excerpt,
-    tags,
-    sourceUrl: row.sourceUrl ?? undefined,
-    sourceMeta: parseJsonWithSchema(row.sourceMetaJson, jsonRecordSchema.nullable(), null),
-    properties: parseJsonWithSchema(row.propertiesJson, jsonRecordSchema.nullable(), null),
-    version: row.version,
-    pinned: row.pinned,
-    unreadAgentUpdate: row.unreadAgentUpdate,
-    lastEditedByType: row.lastEditedByType,
-    trashedAt: row.trashedAt,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-    contentMarkdown: row.contentMarkdown,
-    contentText: row.contentText,
-  };
-}
 
 function loadDocumentTriageMap(hydrate: SyncHydrateContext, docIds: readonly string[]): Map<string, DocumentTriageState> {
   const map = new Map<string, DocumentTriageState>();
@@ -158,7 +115,7 @@ export function hydrateDocumentEntities(hydrate: SyncHydrateContext, docMap: Syn
         scopeRootType: "document",
         scopeRootId: row.id,
         spaceId: asSpaceId(row.spaceId),
-        data: mapSyncDocumentRow(row, tags, triageMap.get(row.id)),
+        data: mapDocumentSyncRow(row, tags, triageMap.get(row.id) ?? null),
       });
     }
   }
@@ -263,6 +220,11 @@ export function hydrateAttachmentEntities(hydrate: SyncHydrateContext, attMap: S
   const rows = loadRowsByIds(attIds, (chunk) =>
     hydrate.ctx.db.select().from(blobs).where(and(eq(blobs.workspaceId, hydrate.workspaceId), isNull(blobs.deletedAt), inArray(blobs.id, chunk))).all(),
   );
+  const derivatives = loadExtractedTextDerivativeMapSync(
+    hydrate.ctx.db,
+    hydrate.workspaceId,
+    rows.map((row) => row.id),
+  );
   const bindings = loadRowsByIds(attIds, (chunk) =>
     hydrate.ctx.db.select().from(objectBlobs).where(and(eq(objectBlobs.workspaceId, hydrate.workspaceId), inArray(objectBlobs.blobId, chunk), isNull(objectBlobs.deletedAt))).all(),
   );
@@ -278,10 +240,11 @@ export function hydrateAttachmentEntities(hydrate: SyncHydrateContext, attMap: S
   for (const row of rows) {
     const syncSeq = attMap.get(row.id);
     if (syncSeq === undefined) continue;
+    const derivative = derivatives.get(row.id) ?? null;
     const attBindings = bindingsByBlob.get(row.id) ?? [];
     if (attBindings.length === 0) {
       if (hydrate.scope.allowedSpaceIds !== "*") continue;
-      results.push({ entityType: "attachment_meta", entityId: row.id, syncSeq, scopeRootType: "attachment_meta", scopeRootId: row.id, spaceId: null, data: mapAttachmentRow(row) });
+      results.push({ entityType: "attachment_meta", entityId: row.id, syncSeq, scopeRootType: "attachment_meta", scopeRootId: row.id, spaceId: null, data: mapAttachmentRow(row, derivative) });
       continue;
     }
     let root: AllowedTargetRootInfo | undefined;
@@ -293,7 +256,7 @@ export function hydrateAttachmentEntities(hydrate: SyncHydrateContext, attMap: S
       }
     }
     if (!root) continue;
-    results.push({ entityType: "attachment_meta", entityId: row.id, syncSeq, scopeRootType: root.scopeRootType, scopeRootId: root.scopeRootId, spaceId: root.spaceId, data: mapAttachmentRow(row) });
+    results.push({ entityType: "attachment_meta", entityId: row.id, syncSeq, scopeRootType: root.scopeRootType, scopeRootId: root.scopeRootId, spaceId: root.spaceId, data: mapAttachmentRow(row, derivative) });
   }
   return results;
 }
@@ -316,7 +279,6 @@ export function hydrateDocumentAssetEntities(hydrate: SyncHydrateContext, assetM
     if (syncSeq === undefined) continue;
     const docMeta = row.companionDocumentId ? allowedDocs.get(row.companionDocumentId) : null;
     if ((row.companionDocumentId && !docMeta) || (!row.companionDocumentId && !isEntitySpaceAllowed(null, hydrate.scope))) continue;
-    const att = attById.get(row.attachmentId);
     results.push({
       entityType: "document_asset",
       entityId: row.id,
@@ -324,18 +286,7 @@ export function hydrateDocumentAssetEntities(hydrate: SyncHydrateContext, assetM
       scopeRootType: docMeta ? "document" : "document_asset",
       scopeRootId: row.companionDocumentId ?? row.id,
       spaceId: docMeta ? asSpaceId(docMeta.spaceId) : null,
-      data: {
-        id: asDocumentAssetId(row.id),
-        workspaceId: asWorkspaceId(row.workspaceId),
-        attachmentId: row.attachmentId,
-        companionDocumentId: row.companionDocumentId ? asDocumentId(row.companionDocumentId) : null,
-        assetKind: row.assetKind,
-        pageCount: row.pageCount,
-        annotations: parseJsonWithSchema(row.annotationsJson, pdfAnnotationArraySchema, []),
-        ...(att ? { filename: att.filename, mimeType: att.mimeType, byteSize: att.byteSize } : {}),
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-      },
+      data: mapDocumentAssetSyncRow(row, attById.get(row.attachmentId) ?? null),
     });
   }
   return results;
@@ -358,22 +309,7 @@ export function hydrateDocumentArtifactEntities(hydrate: SyncHydrateContext, art
       scopeRootType: "document",
       scopeRootId: row.documentId,
       spaceId: asSpaceId(docMeta.spaceId),
-      data: {
-        id: asDocumentArtifactId(row.id),
-        workspaceId: asWorkspaceId(row.workspaceId),
-        documentId: asDocumentId(row.documentId),
-        title: row.title,
-        htmlSource: row.htmlSource,
-        capabilities: parseJsonWithSchema(row.capabilitiesJson, artifactCapabilitiesSchema, {}),
-        sources: parseJsonWithSchema(row.sourcesJson, artifactSourcesArraySchema, []),
-        fallbackMarkdown: row.fallbackMarkdown,
-        heightPx: row.heightPx,
-        sha256: row.sha256,
-        version: row.version,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-        deletedAt: row.deletedAt,
-      },
+      data: mapDocumentArtifactRow(row),
     }];
   });
 }

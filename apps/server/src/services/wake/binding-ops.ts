@@ -29,6 +29,7 @@ import {
   publishTargetEntityChanged,
   type LoadedEntityTarget,
 } from "../entity-target-auth.ts";
+import { promoteDelegatedTaskOnRunningBindingInTx } from "../task/delegation.ts";
 import { resolvePrincipalSenderId, type ThreadBindingServiceKernel } from "./types.ts";
 export type { ThreadBindingServiceKernel } from "./types.ts";
 
@@ -274,11 +275,15 @@ export async function approveBindingOp(
     ? isBlockingQuestion ? input.note.trim() : `${input.decision}: ${input.note.trim()}`
     : `Decision: ${input.decision}${input.alwaysAllow ? " (alwaysAllow)" : ""}`;
 
-  const updated = await deps.kernel.object.updateThreadBinding(principal.workspaceId, bindingId, {
-    status: nextStatus,
-    unreadResult: false,
-    pendingApproval: nextPendingApproval,
-    lastSyncedAt: now,
+  const updated = await deps.kernel.tx.runInTx(async () => {
+    const row = await deps.kernel.object.updateThreadBinding(principal.workspaceId, bindingId, {
+      status: nextStatus,
+      unreadResult: false,
+      pendingApproval: nextPendingApproval,
+      lastSyncedAt: now,
+    });
+    await promoteDelegatedTaskOnRunningBindingInTx(deps.kernel, principal.workspaceId, row);
+    return row;
   });
   await auditBindingMutationOp(deps.auditService, principal, loaded, bindingId, {
     action: "thread.binding.approve",

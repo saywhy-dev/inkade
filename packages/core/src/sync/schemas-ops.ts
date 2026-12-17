@@ -22,9 +22,9 @@ import {
   workflowStateIdSchema,
 } from "../ids.ts";
 import { normalizedTagSchema } from "../normalizers.ts";
+import { isCustomEntityType } from "../open-objects/custom-entity-type-pure.ts";
 import {
   customEntityTypeSchema,
-  isCustomEntityType,
   objectBlobRoleSchema,
   objectBlobSourceSchema,
   objectCapabilitySchema,
