@@ -265,7 +265,7 @@ function OutlineMirrorDialogBody({
             value={query}
           />
 
-          <ScrollArea className="max-h-64 rounded-lg border border-border/70">
+          <ScrollArea className="max-h-64 rounded-lg border border-border/70" lockAxis="x">
             <div className="flex flex-col divide-y divide-border/50 p-1">
               {renderPickerList()}
             </div>

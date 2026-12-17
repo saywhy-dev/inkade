@@ -5,8 +5,10 @@ import { PopupArrowShape } from "@ctrl-ui/react/popup-parts";
 import { TooltipProvider as CuTooltipProvider } from "@ctrl-ui/react/ui/tooltip";
 import React, { createContext, useContext, useEffect, useId, useMemo, useState } from "react";
 import {
+  DEFAULT_COLLISION_PADDING,
   getStackedTooltipZStyle,
   InkadeOverlayAnchorProvider,
+  splitInkadePortalScopeAttrs,
   useInkadePortalScope,
   useRegisterOverlayTriggerRef,
 } from "../../lib/overlay-scope.tsx";
@@ -98,7 +100,7 @@ export function TooltipContent({
   anchor,
   positionMethod,
   collisionBoundary,
-  collisionPadding,
+  collisionPadding = DEFAULT_COLLISION_PADDING,
   sticky,
   disableAnchorTracking,
   collisionAvoidance,
@@ -117,11 +119,11 @@ export function TooltipContent({
 
   if (hidden) return null;
 
-  const { className: sepiaClassName, ...dataAttrs } = scopeAttrs;
+  const { sepiaClassName, dataAttrs, portalProps } = splitInkadePortalScopeAttrs(scopeAttrs);
   const tooltipStyle = getStackedTooltipZStyle(modalDepth);
 
   return (
-    <TooltipPrimitive.Portal {...(sepiaClassName ? { className: sepiaClassName } : {})}>
+    <TooltipPrimitive.Portal {...portalProps}>
       <TooltipPrimitive.Positioner
         {...dataAttrs}
         align={align}

@@ -54,6 +54,12 @@ export {
 } from "@ctrl-ui/react/ui/collapsible";
 export { CopyButton, type CopyButtonProps } from "./copy-button.tsx";
 export {
+  DropIndicator,
+  type DropIndicatorOrientation,
+  type DropIndicatorPlacement,
+  type DropIndicatorProps,
+} from "./drop-indicator.tsx";
+export {
   FilterChip,
   type FilterChipProps,
   type FilterChipShape,

@@ -234,7 +234,7 @@ export function GraphNodeDrawer(props: GraphNodeDrawerProps): React.ReactElement
         ) : null}
       </div>
 
-      <ScrollArea className="min-h-0 flex-1" overscrollContain>
+      <ScrollArea className="min-h-0 flex-1" lockAxis="x" overscrollContain>
         <div className="flex flex-col gap-4 p-4">
           {excerptPending ? <Skeleton className="h-16 w-full" /> : null}
           {!excerptPending && excerpt ? (

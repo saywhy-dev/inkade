@@ -289,7 +289,7 @@ export function WorkspaceSplitPane({
         splitDocId={splitDocId}
         splitMode={splitMode}
       />
-      <ScrollArea className="min-h-0 flex-1" overscrollContain>
+      <ScrollArea className="min-h-0 flex-1" lockAxis="x" overscrollContain>
         <div className="p-4">
           <SplitPaneBody
             effectiveTheme={effectiveTheme}

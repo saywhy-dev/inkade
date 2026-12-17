@@ -15,6 +15,8 @@ import {
   DialogPopup,
   DialogTitle,
   INKADE_MEDIA_QUERIES,
+  InkadeOverlayAnchorProvider,
+  InkadePaperScopeProvider,
 } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -67,9 +69,17 @@ export interface ShellUnsavedBlockerState {
 
 export interface ShellDialogsRegistryProps {
   readonly unsavedBlocker: ShellUnsavedBlockerState;
+  readonly anchor?: HTMLElement | null | React.RefObject<HTMLElement | null> | undefined;
+  readonly paperSepia?: boolean | undefined;
 }
 
-function OnboardingModalDialog(): React.ReactElement {
+function OnboardingModalDialog({
+  anchor,
+  paperSepia,
+}: {
+  readonly anchor?: HTMLElement | null | React.RefObject<HTMLElement | null> | undefined;
+  readonly paperSepia?: boolean | undefined;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -81,7 +91,7 @@ function OnboardingModalDialog(): React.ReactElement {
 
   return (
     <Dialog onOpenChange={setOnboardingOpen} open={onboardingOpen}>
-      <DialogPopup className="max-w-2xl p-0" showCloseButton={false}>
+      <DialogPopup anchor={anchor} className="max-w-2xl p-0" paperSepia={paperSepia} showCloseButton={false}>
         <DialogTitle className="sr-only">{t("library.onboarding.title")}</DialogTitle>
         <DialogDescription className="sr-only">{t("library.onboarding.subtitle")}</DialogDescription>
         <LazyDialogGate open={onboardingOpen}>
@@ -114,14 +124,22 @@ function OnboardingModalDialog(): React.ReactElement {
   );
 }
 
-function UnsavedBlockerAlertDialog({ unsavedBlocker }: { readonly unsavedBlocker: ShellUnsavedBlockerState }): React.ReactElement {
+function UnsavedBlockerAlertDialog({
+  unsavedBlocker,
+  anchor,
+  paperSepia,
+}: {
+  readonly unsavedBlocker: ShellUnsavedBlockerState;
+  readonly anchor?: HTMLElement | null | React.RefObject<HTMLElement | null> | undefined;
+  readonly paperSepia?: boolean | undefined;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
     <AlertDialog
       onOpenChange={(nextOpen) => { if (!nextOpen && !unsavedBlocker.leavingSavePending) unsavedBlocker.onKeepEditing(); }}
       open={unsavedBlocker.blocked}
     >
-      <AlertDialogPopup>
+      <AlertDialogPopup anchor={anchor} paperSepia={paperSepia}>
         <AlertDialogHeader>
           <AlertDialogTitle>{t("document.unsavedDialogTitle")}</AlertDialogTitle>
           <AlertDialogDescription>{unsavedBlocker.confirmMessage || t("document.unsavedConfirmMessage")}</AlertDialogDescription>
@@ -138,7 +156,11 @@ function UnsavedBlockerAlertDialog({ unsavedBlocker }: { readonly unsavedBlocker
   );
 }
 
-export function ShellDialogsRegistry({ unsavedBlocker }: ShellDialogsRegistryProps): React.ReactElement {
+export function ShellDialogsRegistry({
+  unsavedBlocker,
+  anchor,
+  paperSepia,
+}: ShellDialogsRegistryProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const navigation = useAppNavigation();
   const isDesktop = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
@@ -181,7 +203,7 @@ export function ShellDialogsRegistry({ unsavedBlocker }: ShellDialogsRegistryPro
     );
   };
 
-  return (
+  const dialogsContent = (
     <>
       <SessionExitGuardHost />
       <LazyDialogGate open={commandOpen}>
@@ -217,12 +239,22 @@ export function ShellDialogsRegistry({ unsavedBlocker }: ShellDialogsRegistryPro
       <LazyDialogGate open={contextPackExportDraft !== null}>
         <LazyContextPackExportDialog open={contextPackExportDraft !== null} />
       </LazyDialogGate>
-      <OnboardingModalDialog />
+      <OnboardingModalDialog anchor={anchor} paperSepia={paperSepia} />
       <LazyDialogGate open={settingsModalOpen}>
         <LazySettingsModal initialSection={settingsModalSection} onOpenChange={setSettingsModalOpen} open={settingsModalOpen} />
       </LazyDialogGate>
       <SidePeekDrawer />
-      <UnsavedBlockerAlertDialog unsavedBlocker={unsavedBlocker} />
+      <UnsavedBlockerAlertDialog anchor={anchor} paperSepia={paperSepia} unsavedBlocker={unsavedBlocker} />
     </>
+  );
+
+  return (
+    <InkadeOverlayAnchorProvider anchor={anchor}>
+      {paperSepia !== undefined ? (
+        <InkadePaperScopeProvider sepia={paperSepia}>{dialogsContent}</InkadePaperScopeProvider>
+      ) : (
+        dialogsContent
+      )}
+    </InkadeOverlayAnchorProvider>
   );
 }

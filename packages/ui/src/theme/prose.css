@@ -664,11 +664,34 @@
   margin-block-start: var(--typeset-flow, 0.95rem);
 }
 
-.inkade-block-drop-indicator {
-  height: 2px;
-  background: var(--primary);
-  border-radius: 9999px;
+/* Override TipTap's default solid cursor bar with the shared Inkade dot-capped drop indicator. */
+.prosemirror-dropcursor-block {
   pointer-events: none;
+  color: var(--primary);
+  background-color: var(--primary) !important;
+  height: 2px !important;
+  border-radius: 0 !important;
+}
+
+.prosemirror-dropcursor-block::before,
+.prosemirror-dropcursor-block::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background-color: var(--primary);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.prosemirror-dropcursor-block::before {
+  left: 0;
+}
+
+.prosemirror-dropcursor-block::after {
+  right: 0;
 }
 
 /* Seamless Inline Editable Document Title placeholder */

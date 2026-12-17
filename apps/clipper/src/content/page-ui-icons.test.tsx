@@ -36,5 +36,12 @@ describe("injected page UI icon subset", () => {
     );
     expect(accessible).toContain("<title>Copy highlight</title>");
     expect(accessible).not.toContain("aria-hidden");
+
+    const bare = renderToStaticMarkup(createElement(pageUiIcons.CloseIcon, { className: "size-3.5" }));
+    expect(bare).toContain('width="1em"');
+    expect(bare).toContain('height="1em"');
+    expect(bare).not.toContain("--solar-size");
+    expect(bare).not.toContain("24px");
+    expect(bare).not.toMatch(/style="[^"]*(?:width|height)\s*:/);
   });
 });

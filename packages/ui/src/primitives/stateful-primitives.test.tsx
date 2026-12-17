@@ -332,6 +332,27 @@ describe("@inkade/ui stateful primitives & composites DOM behavior", () => {
 
     expect(deltas).toEqual([8, -8, 8, -8]);
     expect(resets).toBe(1);
+
+    // Pointer hover updates the cursor-following sheen offset relative to handle center; focus re-centers it.
+    vertical!.getBoundingClientRect = () => ({
+      top: 100,
+      height: 400,
+      left: 0,
+      width: 1,
+      bottom: 500,
+      right: 1,
+      x: 0,
+      y: 100,
+      toJSON: () => ({}),
+    });
+    act(() => {
+      vertical!.dispatchEvent(new window.MouseEvent("pointermove", { bubbles: true, clientY: 240 }));
+    });
+    expect(vertical!.style.getPropertyValue("--inkade-resize-offset")).toBe("-60px");
+    act(() => {
+      vertical!.focus();
+    });
+    expect(vertical!.style.getPropertyValue("--inkade-resize-offset")).toBe("");
   });
 
   it("ScrubInput clamps keyboard steps (including Shift x10) and direct input values", async () => {

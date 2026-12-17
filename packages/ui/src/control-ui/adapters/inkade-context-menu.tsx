@@ -22,6 +22,7 @@ import {
 import { CheckIcon } from "../../icons/index.ts";
 import type React from "react";
 import {
+  DEFAULT_COLLISION_PADDING,
   InkadeOverlayAnchorProvider,
   splitInkadePortalScopeAttrs,
   useInkadePortalScope,
@@ -108,7 +109,7 @@ function ContextMenuPopupSurface({
   align,
   alignOffset,
   collisionBoundary,
-  collisionPadding,
+  collisionPadding = DEFAULT_COLLISION_PADDING,
   collisionAvoidance,
   popupSlot,
   style,
@@ -161,14 +162,18 @@ export function ContextMenuPopup(props: ContextMenuContentProps): React.ReactEle
 }
 
 export function ContextMenuSubPopup({
+  side = "inline-end",
+  align = "start",
   sideOffset = -4,
   alignOffset = -5,
   ...props
 }: ContextMenuContentProps): React.ReactElement {
   return (
     <ContextMenuPopupSurface
+      align={align}
       alignOffset={alignOffset}
       popupSlot="sub-content"
+      side={side}
       sideOffset={sideOffset}
       {...props}
     />

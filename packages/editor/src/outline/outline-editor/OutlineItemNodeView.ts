@@ -70,14 +70,22 @@ export class OutlineItemNodeView implements NodeView {
     });
 
     this.dropTop = document.createElement("span");
+    this.dropTop.setAttribute("aria-hidden", "true");
+    this.dropTop.setAttribute("data-orientation", "horizontal");
+    this.dropTop.setAttribute("data-placement", "before");
+    this.dropTop.setAttribute("data-slot", "drop-indicator");
     this.dropTop.className =
-      "pointer-events-none absolute inset-x-2 -top-px z-20 hidden h-0.5 rounded-full bg-primary";
+      "inkade-drop-indicator pointer-events-none absolute inset-x-2 -top-px z-20 hidden";
     this.dropBottom = document.createElement("span");
+    this.dropBottom.setAttribute("aria-hidden", "true");
+    this.dropBottom.setAttribute("data-orientation", "horizontal");
+    this.dropBottom.setAttribute("data-placement", "after");
+    this.dropBottom.setAttribute("data-slot", "drop-indicator");
     this.dropBottom.className =
-      "pointer-events-none absolute inset-x-2 -bottom-px z-20 hidden h-0.5 rounded-full bg-primary";
+      "inkade-drop-indicator pointer-events-none absolute inset-x-2 -bottom-px z-20 hidden";
     this.dropChild = document.createElement("span");
     this.dropChild.className =
-      "pointer-events-none absolute inset-y-1 right-1 left-7 hidden rounded-md border-2 border-dashed border-info/70";
+      "pointer-events-none absolute inset-y-1 right-1 left-7 hidden rounded-md border-2 border-dashed border-primary/65";
     this.dom.append(this.dropTop, this.dropBottom, this.dropChild);
 
     const gutter = document.createElement("div");

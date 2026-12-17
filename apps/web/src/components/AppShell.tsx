@@ -118,7 +118,7 @@ function AppShellGlobalBanner({
       onOpenSyncSettings={handleOpenSyncSettings}
       onRetryConnection={handleRetryConnection}
       renderReauthContent={({ close }) => (
-        <Suspense fallback={<div className="flex items-center justify-center py-8"><Spinner className="size-5" /></div>}>
+        <Suspense fallback={<div className="flex items-center justify-center py-8"><Spinner className="size-5" size="md" /></div>}>
           <LazySignInView
             allowSignup={false}
             compact

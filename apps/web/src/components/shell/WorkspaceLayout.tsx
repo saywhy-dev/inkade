@@ -101,11 +101,19 @@ function WorkspaceMainCanvas({
     </main>
   ) : (
     <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <ScrollArea className="min-h-0 flex-1" onViewportScroll={(e) => onScrolledChange(e.currentTarget.scrollTop > 4)} overscrollContain viewportRef={mainScrollRef}>
+      <ScrollArea className="min-h-0 flex-1" lockAxis="x" onViewportScroll={(e) => onScrolledChange(e.currentTarget.scrollTop > 4)} overscrollContain viewportRef={mainScrollRef}>
         <div className={cn("min-h-full", nonManagedPaddingClass)}>{children}</div>
       </ScrollArea>
     </main>
   );
+
+  const trackSplitHandleSheen = (event: React.PointerEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.height <= 0) return;
+    const center = rect.top + rect.height / 2;
+    const offset = Math.max(-rect.height / 2, Math.min(rect.height / 2, event.clientY - center));
+    event.currentTarget.style.setProperty("--inkade-resize-offset", `${Math.round(offset)}px`);
+  };
 
   if (!showWorkspaceSplit) return mainElement;
   return (
@@ -123,8 +131,17 @@ function WorkspaceMainCanvas({
       </ResizablePanel>
       <ResizableHandle
         aria-label={t("document.splitPaneHeader")}
-        className="hidden shrink-0 after:absolute after:inset-y-0 after:-inset-x-1 after:z-10 after:content-[''] focus-visible:outline-none lg:flex"
-      />
+        className="hidden shrink-0 overflow-visible after:absolute after:inset-y-0 after:-inset-x-1 after:z-10 after:content-[''] focus-visible:outline-none lg:flex"
+        onFocus={(event) => {
+          event.currentTarget.style.removeProperty("--inkade-resize-offset");
+        }}
+        onPointerEnter={trackSplitHandleSheen}
+        onPointerMove={trackSplitHandleSheen}
+      >
+        <span aria-hidden="true" className="inkade-resize-rail" data-orientation="vertical" data-slot="resize-handle-rail">
+          <span className="inkade-resize-sheen" data-orientation="vertical" data-slot="resize-handle-grip" />
+        </span>
+      </ResizableHandle>
       <ResizablePanel className="hidden min-h-0 min-w-0 flex-col lg:flex" defaultSize={`${100 - splitPrimaryRatio}%`} id="split" maxSize="65%" minSize="25%">
         <Suspense fallback={<RouteContentFallback />}>
           <LazyWorkspaceSplitPane

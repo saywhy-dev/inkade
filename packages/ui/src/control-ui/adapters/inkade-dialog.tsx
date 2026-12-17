@@ -17,6 +17,7 @@ import {
 } from "@ctrl-ui/react/ui/dialog";
 import React, { createContext, useContext } from "react";
 import {
+  type InkadeElementRefOrTarget,
   InkadeModalDepthContext,
   InkadeOverlayAnchorProvider,
   resolveStackedModalStyles,
@@ -63,7 +64,13 @@ export function DialogFooter({
   return (
     <CuDialogFooter
       {...props}
-      className={cn(variant === "bare" && "border-t-0 bg-transparent", className)}
+      className={cn(
+        variant === "bare"
+          ? "border-t-0 bg-transparent pt-0"
+          : "border-t border-[var(--inkade-divider)] pt-3",
+        className,
+      )}
+      data-variant={variant}
     />
   );
 }
@@ -73,6 +80,8 @@ export const DialogDescription = CuDialogDescription;
 export type DialogPopupProps = CuDialogContentProps & {
   bottomStickOnMobile?: boolean | undefined;
   backdropClassName?: string | undefined;
+  anchor?: InkadeElementRefOrTarget;
+  paperSepia?: boolean | undefined;
 };
 
 /** Inkade calls this `DialogPopup`; Control UI calls it `DialogContent`. */
@@ -80,6 +89,8 @@ export function DialogPopup({
   className,
   bottomStickOnMobile = true,
   backdropClassName,
+  anchor,
+  paperSepia,
   closeLabel,
   showCloseButton = true,
   style,
@@ -89,7 +100,7 @@ export function DialogPopup({
   const skin = useSkin();
   const labels = useControlUiLabels();
   const modal = useContext(DialogModalContext);
-  const { scopeAttrs, modalDepth } = useInkadePortalScope();
+  const { scopeAttrs, modalDepth } = useInkadePortalScope({ anchor, paperSepia });
   const hideBackdrop = Boolean(backdropClassName?.includes("bg-transparent"));
   const { backdropStyle, popupStyle } = resolveStackedModalStyles(
     modalDepth,
@@ -121,7 +132,7 @@ export function DialogPopup({
         {...dataAttrs}
         {...props}
         className={cn(
-          "fixed left-1/2 top-[12vh] z-(--z-modal) flex w-[calc(100%-2rem)] -translate-x-1/2 flex-col",
+          "fixed left-1/2 z-(--z-modal) flex w-[calc(100%-2rem)] -translate-x-1/2 flex-col",
           sepiaClassName,
           popupSurfaceClassName({ bottomStickOnMobile, className }),
         )}

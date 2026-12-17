@@ -72,6 +72,7 @@ export { INKADE_BREAKPOINTS, INKADE_MEDIA_QUERIES } from "./lib/breakpoints.ts";
 export { saveBlob } from "./lib/download.ts";
 export {
   INKADE_UI_OVERLAY_ATTR,
+  InkadeOverlayAnchorProvider,
   InkadePaperScopeProvider,
   InkadePortal,
   isInsideInkadeOverlay,
@@ -160,6 +161,12 @@ export {
   CollapsibleTrigger,
 } from "./primitives/index.ts";
 export { CopyButton, type CopyButtonProps } from "./primitives/copy-button.tsx";
+export {
+  DropIndicator,
+  type DropIndicatorOrientation,
+  type DropIndicatorPlacement,
+  type DropIndicatorProps,
+} from "./primitives/drop-indicator.tsx";
 export {
   Field,
   FieldControl,

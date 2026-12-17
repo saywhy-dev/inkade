@@ -35,7 +35,7 @@ export function InboxDetailShell({
         {headerLeft}
       </PaneHeader>
 
-      <ScrollArea className="min-h-0 flex-1" scrollFade>
+      <ScrollArea className="min-h-0 flex-1" lockAxis="x" scrollFade>
         <div
           className={cn(
             "mx-auto flex w-full flex-col gap-4 px-4 py-6 lg:px-8",

@@ -251,7 +251,7 @@ export function AgendaBacklogSection({
         </SegmentedControl>
       </div>
       <div
-        className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-2 pt-2 pb-1"
+        className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-2 pt-2 pb-1 [scrollbar-gutter:stable]"
         data-testid="agenda-backlog-list"
       >
         {visibleTasks.length === 0 ? (

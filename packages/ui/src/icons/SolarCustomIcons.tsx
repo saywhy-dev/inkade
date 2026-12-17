@@ -35,8 +35,6 @@ function buildSvgBaseProps(
     const dim = typeof size === "number" ? `${size}px` : size;
     mergedStyle.width = dim;
     mergedStyle.height = dim;
-  } else if (!("fontSize" in mergedStyle)) {
-    mergedStyle.fontSize = "var(--solar-size, 24px)";
   }
   if (strokeWidth !== undefined) {
     mergedStyle.strokeWidth = String(strokeWidth);

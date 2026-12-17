@@ -65,9 +65,6 @@ function createPageUiIcon(
       mergedStyle.height = dimension;
     }
     if (strokeWidth !== undefined) mergedStyle.strokeWidth = String(strokeWidth);
-    if (size === undefined && !("fontSize" in mergedStyle)) {
-      mergedStyle.fontSize = "var(--solar-size, 24px)";
-    }
     const classes = ["solar", `solar-${solarSlug}-linear`, "inkade-icon", "inkade-icon--solar-linear"];
     if (className) classes.push(className);
     return (

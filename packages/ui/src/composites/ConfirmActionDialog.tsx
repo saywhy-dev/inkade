@@ -11,6 +11,7 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "../control-ui/adapters/inkade-alert-dialog.tsx";
+import type { InkadeElementRefOrTarget } from "../lib/overlay-scope.tsx";
 import { Button } from "../control-ui/adapters/inkade-button.tsx";
 import { Input } from "../control-ui/adapters/inkade-input.tsx";
 
@@ -29,6 +30,8 @@ export interface ConfirmActionDialogProps {
    */
   readonly confirmTextMatch?: string | undefined;
   readonly onConfirm: () => void;
+  readonly anchor?: InkadeElementRefOrTarget;
+  readonly paperSepia?: boolean | undefined;
   readonly testId?: string | undefined;
 }
 
@@ -43,6 +46,8 @@ export function ConfirmActionDialog({
   destructive = false,
   confirmTextMatch,
   onConfirm,
+  anchor,
+  paperSepia,
   testId,
 }: ConfirmActionDialogProps): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -64,7 +69,7 @@ export function ConfirmActionDialog({
 
   return (
     <AlertDialog onOpenChange={handleOpenChange} open={open}>
-      <AlertDialogPopup data-testid={testId}>
+      <AlertDialogPopup anchor={anchor} data-testid={testId} paperSepia={paperSepia}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           {description ? (

@@ -156,7 +156,7 @@ function ThreadsDetailPane({
         </div>
       ) : null}
       {selectedBinding ? (
-        <ScrollArea className="min-h-0 flex-1" scrollFade>
+        <ScrollArea className="min-h-0 flex-1" lockAxis="x" scrollFade>
           <div className="mx-auto flex w-full max-w-[var(--inkade-measure-default)] flex-col gap-4 p-4 lg:p-6">
             <ThreadBindingCard binding={selectedBinding} key={selectedBinding.id} state={state} variant="detail" />
             <ThreadBindingProperties

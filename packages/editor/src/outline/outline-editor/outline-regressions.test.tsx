@@ -928,6 +928,14 @@ describe("Outline editor regression guards", () => {
 
       expect(handleBtn()?.getAttribute("aria-label")).toContain("节点操作");
       expect(collapsedPill()?.getAttribute("aria-label")).toBe("已折叠 1 个子节点");
+
+      const dropMarkers = container.querySelectorAll<HTMLElement>('[data-slot="drop-indicator"]');
+      expect(dropMarkers.length).toBeGreaterThanOrEqual(2);
+      expect(dropMarkers[0]?.className).toContain("inkade-drop-indicator");
+      expect(dropMarkers[0]?.getAttribute("data-placement")).toBe("before");
+      expect(dropMarkers[1]?.getAttribute("data-placement")).toBe("after");
+      expect(container.querySelector('[class*="border-primary/65"]')).not.toBeNull();
+      expect(container.querySelector('[class*="border-info/70"]')).toBeNull();
     } finally {
       initInkadeI18n("en-US");
       act(() => {

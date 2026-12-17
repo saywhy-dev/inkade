@@ -77,6 +77,7 @@ function hasHigherOrNestedOpenPopup(
 
 export {
   INKADE_UI_OVERLAY_ATTR,
+  InkadeOverlayAnchorProvider,
   InkadePaperScopeProvider,
   InkadePortal,
   isInsideInkadeOverlay,

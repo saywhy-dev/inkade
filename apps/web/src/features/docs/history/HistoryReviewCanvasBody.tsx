@@ -56,7 +56,7 @@ function RevisionSnapshotView({
       <p className="px-3 pt-2 text-[11px] text-muted-foreground">
         {t("diff.firstVersionSnapshotDesc")}
       </p>
-      <ScrollArea className="min-h-0 flex-1" contentClassName="px-4 pb-4">
+      <ScrollArea className="min-h-0 flex-1" contentClassName="px-4 pb-4" lockAxis="x" scrollbarGutter="auto">
         <div className="inkade-prose max-w-none">
           <InkadeRichText markdown={markdown} />
         </div>

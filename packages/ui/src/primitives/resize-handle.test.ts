@@ -39,6 +39,8 @@ describe("resize-handle", () => {
     expect(html).toContain("tabindex=\"0\"");
     expect(html).toContain("cursor-col-resize");
     expect(html).toContain("data-slot=\"resize-handle-grip\"");
+    expect(html).toContain("inkade-resize-sheen");
+    expect(html).not.toContain("border-border bg-background/95");
     expect(html).not.toContain("shadow-[0_0_");
 
     const horizontalHtml = renderToStaticMarkup(
@@ -50,6 +52,7 @@ describe("resize-handle", () => {
     );
     expect(horizontalHtml).toContain("cursor-row-resize");
     expect(horizontalHtml).toContain("data-slot=\"resize-handle-grip\"");
+    expect(horizontalHtml).toContain("inkade-resize-sheen");
   });
 
   it("exposes the Control UI ScrollArea contract, layered CopyButton, and essential-pulse Spinner", () => {

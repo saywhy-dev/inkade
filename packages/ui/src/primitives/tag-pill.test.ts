@@ -112,8 +112,21 @@ describe("tag-pill", () => {
     expect(btnHtml).toContain('data-tone="tinted"');
     expect(btnHtml).toContain('data-active="true"');
     expect(btnHtml).toContain("border-current/25!");
+    expect(btnHtml).toContain("hover:brightness-90 dark:hover:brightness-125");
     expect(btnHtml).toContain("aria-pressed=\"true\"");
     expect(btnHtml).toContain("size-2.5 shrink-0");
+
+    const activeNeutralBtnHtml = renderToStaticMarkup(
+      React.createElement(TagPill, {
+        tag: "ops",
+        tone: "neutral",
+        active: true,
+        onClick: () => {},
+      }),
+    );
+    expect(activeNeutralBtnHtml).toContain("bg-foreground/8");
+    expect(activeNeutralBtnHtml).toContain("hover:bg-foreground/12");
+    expect(activeNeutralBtnHtml).not.toContain("hover:bg-muted");
 
     const removableHtml = renderToStaticMarkup(
       React.createElement(TagPill, {

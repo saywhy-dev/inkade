@@ -129,7 +129,7 @@ export function VersionTimelinePanel({
         </Button>
       </div>
 
-      <ScrollArea className="min-h-0 flex-1" contentClassName="flex flex-col gap-2 p-3">
+      <ScrollArea className="min-h-0 flex-1" contentClassName="flex flex-col gap-2 p-3" lockAxis="x">
         {pending ? (
           <div aria-busy="true" className="flex flex-col gap-2">
             {[0, 1, 2, 3].map((idx) => (

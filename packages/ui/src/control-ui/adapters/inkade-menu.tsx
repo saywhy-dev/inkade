@@ -23,6 +23,7 @@ import {
 import { CheckIcon } from "../../icons/index.ts";
 import React, { isValidElement } from "react";
 import {
+  DEFAULT_COLLISION_PADDING,
   InkadeOverlayAnchorProvider,
   splitInkadePortalScopeAttrs,
   useInkadePortalScope,
@@ -141,7 +142,7 @@ function MenuPopupSurface({
   sideOffset = 6,
   alignOffset,
   collisionBoundary,
-  collisionPadding,
+  collisionPadding = DEFAULT_COLLISION_PADDING,
   collisionAvoidance,
   popupSlot,
   style,
@@ -191,8 +192,8 @@ function MenuPopupSurface({
 
 export function MenuPopup({
   side = "bottom",
-  align = "center",
-  sideOffset = 4,
+  align = "start",
+  sideOffset = 6,
   ...props
 }: MenuPopupProps): React.ReactElement {
   return (
@@ -207,14 +208,18 @@ export function MenuPopup({
 }
 
 export function MenuSubPopup({
+  side = "inline-end",
+  align = "start",
   sideOffset = 0,
   alignOffset = -3,
   ...props
 }: MenuPopupProps): React.ReactElement {
   return (
     <MenuPopupSurface
+      align={align}
       alignOffset={alignOffset}
       popupSlot="sub-content"
+      side={side}
       sideOffset={sideOffset}
       {...props}
     />

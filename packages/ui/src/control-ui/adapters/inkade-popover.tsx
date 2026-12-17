@@ -13,6 +13,7 @@ import {
 } from "@ctrl-ui/react/ui/popover";
 import React from "react";
 import {
+  DEFAULT_COLLISION_PADDING,
   InkadeOverlayAnchorProvider,
   splitInkadePortalScopeAttrs,
   useInkadePortalScope,
@@ -56,6 +57,9 @@ export const PopoverHeader = CuPopoverHeader;
 export type PopoverPopupProps = Omit<CuPopoverContentProps, "padding"> & {
   viewportClassName?: string | undefined;
   tooltipStyle?: boolean | undefined;
+  alignOffset?: PopoverPrimitive.Positioner.Props["alignOffset"];
+  collisionBoundary?: PopoverPrimitive.Positioner.Props["collisionBoundary"];
+  collisionAvoidance?: PopoverPrimitive.Positioner.Props["collisionAvoidance"];
 };
 
 /** Inkade calls this `PopoverPopup`; Control UI calls it `PopoverContent`. */
@@ -66,8 +70,11 @@ export function PopoverPopup({
   side = "bottom",
   align = "center",
   sideOffset = 6,
+  alignOffset,
   anchor,
-  collisionPadding,
+  collisionBoundary,
+  collisionPadding = DEFAULT_COLLISION_PADDING,
+  collisionAvoidance,
   style,
   children,
   ...props
@@ -87,8 +94,11 @@ export function PopoverPopup({
       <PopoverPrimitive.Positioner
         {...dataAttrs}
         align={align}
+        alignOffset={alignOffset}
         anchor={anchor}
         className="z-(--z-popup)"
+        collisionAvoidance={collisionAvoidance}
+        collisionBoundary={collisionBoundary}
         collisionPadding={collisionPadding}
         side={side}
         sideOffset={sideOffset}

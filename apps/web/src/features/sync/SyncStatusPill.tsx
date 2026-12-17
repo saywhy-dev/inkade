@@ -44,7 +44,7 @@ function renderStatusIcon(
   if (tone === "quiet") {
     return <CheckCircleIcon aria-hidden="true" className="size-3.5 shrink-0" />;
   }
-  if (tone === "syncing") return <Spinner className="size-3 shrink-0" />;
+  if (tone === "syncing") return <Spinner className="size-3.5 shrink-0" />;
   if (!online || phase === "offline") return <WifiOffIcon className="size-3.5 shrink-0" />;
   if (tone === "destructive") return <AlertCircleIcon className="size-3.5 shrink-0" />;
   return <AlertTriangleIcon className="size-3.5 shrink-0" />;

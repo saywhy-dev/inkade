@@ -266,7 +266,7 @@ export function SpaceCollaborationTab({
   }
 
   return (
-    <ScrollArea className="min-h-0 flex-1">
+    <ScrollArea className="min-h-0 flex-1" lockAxis="x">
       <div
         className="mx-auto flex w-full max-w-4xl flex-col gap-3 p-4 lg:p-6"
         data-testid="space-collab-list"

@@ -543,7 +543,7 @@ export function LibraryHighlightsMode({
         statusFilter={statusFilter}
         total={total}
       />
-      <ScrollArea className="min-h-0 flex-1" scrollFade viewportRef={scrollViewportRef}>
+      <ScrollArea className="min-h-0 flex-1" lockAxis="x" scrollFade viewportRef={scrollViewportRef}>
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 p-4 lg:p-6">
           <HighlightsFeedBody canResetFilters={canResetFilters} convertingHighlightId={convertingHighlightId} isError={isError} isPending={isPending} isReadOnly={isReadOnly} items={items} onConvertToTask={handleConvertToTask} onOpenTarget={handleOpenTarget} onQuoteToDaily={(target) => quoteToDailyMutation.mutate(target)} onReopen={reopenComment} onResetFilters={() => { setSearchText(""); setStatusFilter("all"); setColorFilter(null); }} onResolve={resolveComment} onRetry={refetch} onToggleSelect={toggleSelect} quotingId={quotingId} selectedIds={selectedIds} spaceById={spaceById} />
         </div>

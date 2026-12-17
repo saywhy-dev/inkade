@@ -17,6 +17,7 @@ import {
 import type React from "react";
 import { useId } from "react";
 import {
+  DEFAULT_COLLISION_PADDING,
   InkadeOverlayAnchorProvider,
   splitInkadePortalScopeAttrs,
   useInkadePortalScope,
@@ -109,6 +110,7 @@ export const SelectGroupLabel = CuSelectGroupLabel;
 export const SelectSeparator = CuSelectSeparator;
 
 export type SelectPopupProps = Omit<CuSelectContentProps, "ref"> & {
+  readonly collisionAvoidance?: BaseSelect.Positioner.Props["collisionAvoidance"];
   /**
    * Optional Portal container (e.g. a Fullscreen API root element) so Select
    * popups stay visible inside top-layer fullscreen stages.
@@ -137,7 +139,8 @@ export function SelectPopup({
   align = "start",
   alignOffset,
   collisionBoundary,
-  collisionPadding,
+  collisionPadding = DEFAULT_COLLISION_PADDING,
+  collisionAvoidance,
   style,
   ...props
 }: SelectPopupProps): React.ReactElement {
@@ -158,6 +161,7 @@ export function SelectPopup({
         alignItemWithTrigger={alignItemWithTrigger ?? skin.selectAlignItemWithTrigger ?? false}
         alignOffset={alignOffset}
         className="z-[var(--z-popup)]"
+        collisionAvoidance={collisionAvoidance}
         collisionBoundary={collisionBoundary}
         collisionPadding={collisionPadding}
         side={side}
@@ -180,7 +184,11 @@ export function SelectPopup({
           )}
           style={style}
         >
-          <ScrollArea lockAxis="x" viewportProps={{ render: renderListAsScrollViewport }}>
+          <ScrollArea
+            lockAxis="x"
+            scrollbarGutter="auto"
+            viewportProps={{ render: renderListAsScrollViewport }}
+          >
             {children}
           </ScrollArea>
         </BaseSelect.Popup>

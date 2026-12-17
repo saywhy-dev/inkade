@@ -452,6 +452,261 @@ html.inkade-theme-switching *::after {
   }
 }
 
+@layer components {
+  :where(.inkade-drop-indicator) {
+    display: block;
+    position: relative;
+  }
+
+  .inkade-drop-indicator {
+    pointer-events: none;
+    color: var(--primary);
+    background-color: currentColor;
+  }
+
+  .inkade-drop-indicator:not([data-orientation="vertical"]) {
+    height: 2px;
+  }
+
+  .inkade-drop-indicator:not([data-orientation="vertical"])::before,
+  .inkade-drop-indicator:not([data-orientation="vertical"])::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    background-color: currentColor;
+    transform: translateY(-50%);
+    pointer-events: none;
+  }
+
+  .inkade-drop-indicator:not([data-orientation="vertical"])::before {
+    left: 0;
+  }
+
+  .inkade-drop-indicator:not([data-orientation="vertical"])::after {
+    right: 0;
+  }
+
+  .inkade-drop-indicator[data-orientation="vertical"] {
+    width: 2px;
+  }
+
+  .inkade-drop-indicator[data-orientation="vertical"]::before,
+  .inkade-drop-indicator[data-orientation="vertical"]::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    background-color: currentColor;
+    transform: translateX(-50%);
+    pointer-events: none;
+  }
+
+  .inkade-drop-indicator[data-orientation="vertical"]::before {
+    top: 0;
+  }
+
+  .inkade-drop-indicator[data-orientation="vertical"]::after {
+    bottom: 0;
+  }
+
+  /* Split-pane resize handle: Linear-inspired 1.5px soft-faded rail + 200% GPU-translated quadratic sheen (no 6-dot pill). */
+  .inkade-resize-rail {
+    pointer-events: none;
+    position: absolute;
+    overflow: hidden;
+    border-radius: 9999px;
+    opacity: 0;
+    background-color: color-mix(in oklab, var(--foreground) 7%, transparent);
+    transition-property: opacity, background-color;
+    transition-duration: var(--duration-glide);
+    transition-timing-function: var(--ease-smooth-out);
+    transition-delay: var(--duration-micro);
+  }
+
+  .inkade-resize-rail[data-orientation="vertical"] {
+    inset-block: 6px;
+    inset-inline-start: 50%;
+    inline-size: 1.5px;
+    transform: translateX(-50%);
+    -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 12%, #000 88%, transparent 100%);
+    mask-image: linear-gradient(180deg, transparent 0%, #000 12%, #000 88%, transparent 100%);
+  }
+
+  .inkade-resize-rail[data-orientation="horizontal"] {
+    inset-inline: 6px;
+    inset-block-start: 50%;
+    block-size: 1.5px;
+    transform: translateY(-50%);
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 12%, #000 88%, transparent 100%);
+    mask-image: linear-gradient(90deg, transparent 0%, #000 12%, #000 88%, transparent 100%);
+  }
+
+  .inkade-resize-sheen {
+    pointer-events: none;
+    position: absolute;
+    background-color: color-mix(in oklab, var(--primary) 22%, transparent);
+    transition-property: background-color;
+    transition-duration: var(--duration-glide);
+    transition-timing-function: var(--ease-smooth-out);
+  }
+
+  .inkade-resize-sheen[data-orientation="vertical"] {
+    inset-inline: 0;
+    inset-block-start: -50%;
+    block-size: 200%;
+    transform: translate3d(0, var(--inkade-resize-offset, 0px), 0);
+    -webkit-mask-image: linear-gradient(
+      180deg,
+      transparent 10%,
+      rgb(0 0 0 / 0.1) 16.08%,
+      rgb(0 0 0 / 0.2) 21.52%,
+      rgb(0 0 0 / 0.3) 26.32%,
+      rgb(0 0 0 / 0.4) 30.48%,
+      rgb(0 0 0 / 0.5) 34%,
+      rgb(0 0 0 / 0.6) 36.88%,
+      rgb(0 0 0 / 0.7) 39.12%,
+      rgb(0 0 0 / 0.8) 40.72%,
+      rgb(0 0 0 / 0.9) 41.68%,
+      #000 42%,
+      #000 58%,
+      rgb(0 0 0 / 0.9) 58.32%,
+      rgb(0 0 0 / 0.8) 59.28%,
+      rgb(0 0 0 / 0.7) 60.88%,
+      rgb(0 0 0 / 0.6) 63.12%,
+      rgb(0 0 0 / 0.5) 66%,
+      rgb(0 0 0 / 0.4) 69.52%,
+      rgb(0 0 0 / 0.3) 73.68%,
+      rgb(0 0 0 / 0.2) 78.48%,
+      rgb(0 0 0 / 0.1) 83.92%,
+      transparent 90%
+    );
+    mask-image: linear-gradient(
+      180deg,
+      transparent 10%,
+      rgb(0 0 0 / 0.1) 16.08%,
+      rgb(0 0 0 / 0.2) 21.52%,
+      rgb(0 0 0 / 0.3) 26.32%,
+      rgb(0 0 0 / 0.4) 30.48%,
+      rgb(0 0 0 / 0.5) 34%,
+      rgb(0 0 0 / 0.6) 36.88%,
+      rgb(0 0 0 / 0.7) 39.12%,
+      rgb(0 0 0 / 0.8) 40.72%,
+      rgb(0 0 0 / 0.9) 41.68%,
+      #000 42%,
+      #000 58%,
+      rgb(0 0 0 / 0.9) 58.32%,
+      rgb(0 0 0 / 0.8) 59.28%,
+      rgb(0 0 0 / 0.7) 60.88%,
+      rgb(0 0 0 / 0.6) 63.12%,
+      rgb(0 0 0 / 0.5) 66%,
+      rgb(0 0 0 / 0.4) 69.52%,
+      rgb(0 0 0 / 0.3) 73.68%,
+      rgb(0 0 0 / 0.2) 78.48%,
+      rgb(0 0 0 / 0.1) 83.92%,
+      transparent 90%
+    );
+  }
+
+  .inkade-resize-sheen[data-orientation="horizontal"] {
+    inset-block: 0;
+    inset-inline-start: -50%;
+    inline-size: 200%;
+    transform: translate3d(var(--inkade-resize-offset, 0px), 0, 0);
+    -webkit-mask-image: linear-gradient(
+      90deg,
+      transparent 10%,
+      rgb(0 0 0 / 0.1) 16.08%,
+      rgb(0 0 0 / 0.2) 21.52%,
+      rgb(0 0 0 / 0.3) 26.32%,
+      rgb(0 0 0 / 0.4) 30.48%,
+      rgb(0 0 0 / 0.5) 34%,
+      rgb(0 0 0 / 0.6) 36.88%,
+      rgb(0 0 0 / 0.7) 39.12%,
+      rgb(0 0 0 / 0.8) 40.72%,
+      rgb(0 0 0 / 0.9) 41.68%,
+      #000 42%,
+      #000 58%,
+      rgb(0 0 0 / 0.9) 58.32%,
+      rgb(0 0 0 / 0.8) 59.28%,
+      rgb(0 0 0 / 0.7) 60.88%,
+      rgb(0 0 0 / 0.6) 63.12%,
+      rgb(0 0 0 / 0.5) 66%,
+      rgb(0 0 0 / 0.4) 69.52%,
+      rgb(0 0 0 / 0.3) 73.68%,
+      rgb(0 0 0 / 0.2) 78.48%,
+      rgb(0 0 0 / 0.1) 83.92%,
+      transparent 90%
+    );
+    mask-image: linear-gradient(
+      90deg,
+      transparent 10%,
+      rgb(0 0 0 / 0.1) 16.08%,
+      rgb(0 0 0 / 0.2) 21.52%,
+      rgb(0 0 0 / 0.3) 26.32%,
+      rgb(0 0 0 / 0.4) 30.48%,
+      rgb(0 0 0 / 0.5) 34%,
+      rgb(0 0 0 / 0.6) 36.88%,
+      rgb(0 0 0 / 0.7) 39.12%,
+      rgb(0 0 0 / 0.8) 40.72%,
+      rgb(0 0 0 / 0.9) 41.68%,
+      #000 42%,
+      #000 58%,
+      rgb(0 0 0 / 0.9) 58.32%,
+      rgb(0 0 0 / 0.8) 59.28%,
+      rgb(0 0 0 / 0.7) 60.88%,
+      rgb(0 0 0 / 0.6) 63.12%,
+      rgb(0 0 0 / 0.5) 66%,
+      rgb(0 0 0 / 0.4) 69.52%,
+      rgb(0 0 0 / 0.3) 73.68%,
+      rgb(0 0 0 / 0.2) 78.48%,
+      rgb(0 0 0 / 0.1) 83.92%,
+      transparent 90%
+    );
+  }
+
+  [data-slot="resize-handle"]:is(:hover, :focus-visible, [data-resizing="true"]) .inkade-resize-rail,
+  [data-control-family="resizable"][data-slot="handle"]:is(
+      :hover,
+      [data-separator="hover"],
+      [data-separator="focus"]:focus-visible,
+      [data-separator="active"]
+    )
+    .inkade-resize-rail {
+    opacity: 1;
+  }
+
+  [data-slot="resize-handle"]:is(:focus-visible, [data-resizing="true"]) .inkade-resize-rail,
+  [data-control-family="resizable"][data-slot="handle"]:is(
+      [data-separator="focus"]:focus-visible,
+      [data-separator="active"]
+    )
+    .inkade-resize-rail {
+    transition-delay: 0s;
+    background-color: color-mix(in oklab, var(--foreground) 12%, transparent);
+  }
+
+  [data-slot="resize-handle"]:is(:focus-visible, [data-resizing="true"]) .inkade-resize-sheen,
+  [data-control-family="resizable"][data-slot="handle"]:is(
+      [data-separator="focus"]:focus-visible,
+      [data-separator="active"]
+    )
+    .inkade-resize-sheen {
+    background-color: color-mix(in oklab, var(--primary) 42%, transparent);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .inkade-resize-rail,
+    .inkade-resize-sheen {
+      transition: none;
+    }
+  }
+}
+
 :root[data-inkade-resizing="vertical"],
 :root[data-inkade-resizing="vertical"] * {
   cursor: col-resize !important;

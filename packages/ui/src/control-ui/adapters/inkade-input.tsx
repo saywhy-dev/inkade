@@ -66,7 +66,11 @@ export function Input({
   if (hasAddon) {
     return (
       <InputGroup
-        className={unstyled ? className : cn(sizing.box, sizing.text, className)}
+        className={
+          unstyled
+            ? className
+            : cn(sizing.box, sizing.text, startAddon && "ps-0", endAddon && "pe-0", className)
+        }
         size={sizing.size}
       >
         {startAddon ? (
@@ -77,7 +81,7 @@ export function Input({
             {startAddon}
           </InputGroupAddon>
         ) : null}
-        <CuInput size={sizing.size} {...props} />
+        <CuInput className="px-0" size={sizing.size} {...props} />
         {endAddon ? (
           <InputGroupAddon className="pe-1.5 text-muted-foreground">{endAddon}</InputGroupAddon>
         ) : null}

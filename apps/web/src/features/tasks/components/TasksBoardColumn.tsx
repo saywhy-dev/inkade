@@ -13,11 +13,10 @@ import {
   type WorkspaceMember,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { BoardLane, StatusDot } from "@inkade/ui";
+import { BoardLane, DropIndicator, StatusDot } from "@inkade/ui";
 import { PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { BoardDropIndicatorLine } from "../../shared/board-drop-indicator.tsx";
 import {
   bindPragmaticCardDropTarget,
   bindPragmaticDraggable,
@@ -341,7 +340,7 @@ export function TasksBoardColumn(props: {
     <BoardLane
       bodyClassName="gap-1.5" bodyRef={bodyRef} className="min-w-[296px] shrink-0"
       count={column.items.length} data-board-column={column.id} emptyRef={emptyRef}
-      emptyLabel={emptyActive ? <BoardDropIndicatorLine /> : t("tasks.boardEmptyColumn")}
+      emptyLabel={emptyActive ? <DropIndicator placement="standalone" /> : t("tasks.boardEmptyColumn")}
       footer={
         !readonly && onQuickAdd && column.droppable ? (
           <button
@@ -360,7 +359,7 @@ export function TasksBoardColumn(props: {
     >
       {column.items.map((task) => (
         <Fragment key={task.id}>
-          {dropHint?.taskId === task.id && dropHint.edge === "top" ? <BoardDropIndicatorLine /> : null}
+          {dropHint?.taskId === task.id && dropHint.edge === "top" ? <DropIndicator placement="standalone" /> : null}
           <BoardTaskCardWrapper
             activeTagFilter={props.activeTagFilter} assignee={task.assigneeId ? memberById?.get(task.assigneeId) : undefined}
             hideRepeatedDate={scheduleColumnRepeatsDate} hideRepeatedStatus={columnRepeatsStatusTarget}
@@ -377,11 +376,11 @@ export function TasksBoardColumn(props: {
             space={spacesById.get(task.spaceId)} subtasks={subtasksByTaskId?.get(task.id)} task={task} todayDate={todayDate}
             workflowState={workflowStateById?.get(task.statusId)}
           />
-          {dropHint?.taskId === task.id && dropHint.edge === "bottom" ? <BoardDropIndicatorLine /> : null}
+          {dropHint?.taskId === task.id && dropHint.edge === "bottom" ? <DropIndicator placement="standalone" /> : null}
         </Fragment>
       ))}
       <div className="min-h-8 flex-1" data-board-column-tail ref={tailRef}>
-        {tailActive && column.items.length > 0 ? <BoardDropIndicatorLine /> : null}
+        {tailActive && column.items.length > 0 ? <DropIndicator placement="standalone" /> : null}
       </div>
     </BoardLane>
   );

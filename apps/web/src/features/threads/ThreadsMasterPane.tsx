@@ -199,7 +199,7 @@ function ThreadsMasterListBody({
   }
 
   return (
-    <ScrollArea className="min-h-0 flex-1" scrollFade viewportRef={listViewportRef}>
+    <ScrollArea className="min-h-0 flex-1" lockAxis="x" scrollFade viewportRef={listViewportRef}>
       <MasterListBody>
         <div className="relative w-full" style={{ height: `${virtualizer.getTotalSize()}px` }}>
           {virtualizer.getVirtualItems().map((virtualRow) => {

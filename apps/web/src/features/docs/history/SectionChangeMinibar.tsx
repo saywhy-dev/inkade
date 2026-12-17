@@ -39,7 +39,7 @@ export function SectionChangeMinibar({
         </div>
       </div>
 
-      <ScrollArea className="min-h-0 flex-1" contentClassName="flex flex-col gap-1.5 p-2.5">
+      <ScrollArea className="min-h-0 flex-1" contentClassName="flex flex-col gap-1.5 p-2.5" lockAxis="x">
         {stats.length === 0 ? (
           <p className="py-4 text-center text-xs text-muted-foreground">{t("diff.noSectionChanges")}</p>
         ) : (

@@ -3,6 +3,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
   cn,
+  DropIndicator,
   Menu,
   MenuPopup,
   MenuTrigger,
@@ -24,17 +25,6 @@ import {
 import { buildSpaceContextMenuEntries } from "../../../features/shell/EntityContextMenus.tsx";
 import type { SpaceTreeItem } from "../../../features/shell/space-hierarchy.ts";
 import type { SpaceTreeRowProps } from "./space-tree-row-props.ts";
-
-function DropIndicatorLine({ position, depth }: { readonly position: "before" | "after"; readonly depth: number }): React.ReactElement {
-  return (
-    <span
-      aria-hidden="true"
-      className={cn("pointer-events-none absolute z-20 h-0.5 rounded-full bg-primary", position === "before" ? "-top-[2px]" : "-bottom-[2px]")}
-      data-slot="drop-indicator"
-      style={{ left: `${depth * 14 + 8}px`, right: "8px" }}
-    />
-  );
-}
 
 function SpaceTreeRowDisclosure({
   space,
@@ -195,8 +185,8 @@ function SpaceTreeRow(props: SpaceTreeRowProps): React.ReactElement {
           }}
           style={{ paddingLeft: `${depth * 12 + 10}px` }}
         >
-          {isDropBefore ? <DropIndicatorLine depth={depth} position="before" /> : null}
-          {isDropAfter ? <DropIndicatorLine depth={depth} position="after" /> : null}
+          {isDropBefore ? <DropIndicator insetEnd={8} insetStart={depth * 14 + 8} placement="before" /> : null}
+          {isDropAfter ? <DropIndicator insetEnd={8} insetStart={depth * 14 + 8} placement="after" /> : null}
 
           <SpaceTreeRowDisclosure
             hasChildren={hasChildren}

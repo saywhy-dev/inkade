@@ -28,8 +28,21 @@ describe("scrub-input", () => {
     );
 
     expect(html).toContain('data-slot="scrub-input"');
+    expect(html).toContain('data-inkade-field="surface"');
     expect(html).toContain('data-modified="true"');
     expect(html).toContain('role="slider"');
+
+    const idleHtml = renderToStaticMarkup(
+      React.createElement(ScrubInput, {
+        label: "W",
+        value: 240,
+        min: 220,
+        max: 380,
+        onChange: () => {},
+      }),
+    );
+    expect(idleHtml).toContain('data-inkade-field="surface"');
+    expect(idleHtml).toContain('data-modified="false"');
     expect(html).toContain('aria-label="Sidebar width"');
     expect(html).toContain('aria-valuemin="220"');
     expect(html).toContain('aria-valuemax="380"');

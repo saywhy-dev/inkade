@@ -26,8 +26,9 @@ export function findClosestScrollAreaViewport(el: Element | null): HTMLElement |
 
 export type ScrollAreaProps = Omit<
   CuScrollAreaProps,
-  "mask" | "viewportRef" | "viewportClassName" | "contentClassName" | "scrollbarGutter"
+  "mask" | "viewportRef" | "viewportClassName" | "contentClassName" | "scrollbarGutter" | "lockAxis"
 > & {
+  lockAxis?: CuScrollAreaProps["lockAxis"] | undefined;
   scrollFade?: boolean | undefined;
   opticalFade?: boolean | undefined;
   fill?: boolean | undefined;
@@ -42,6 +43,7 @@ export type ScrollAreaProps = Omit<
 export function ScrollArea({
   className,
   children,
+  lockAxis,
   scrollFade = false,
   opticalFade = false,
   fill = false,
@@ -53,18 +55,22 @@ export function ScrollArea({
   scrollbarGutter,
   ...props
 }: ScrollAreaProps): React.ReactElement {
+  const resolvedScrollbarGutter =
+    typeof scrollbarGutter === "boolean"
+      ? scrollbarGutter
+        ? ("stable" as const)
+        : ("auto" as const)
+      : scrollbarGutter ?? (lockAxis === "x" ? ("stable" as const) : undefined);
+
   return (
     <CuScrollArea
       {...(props)}
+      {...(lockAxis ? { lockAxis } : {})}
       blur={false}
       className={cn("relative size-full min-h-0", className)}
       contentClassName={cn(fill && "size-full", contentClassName)}
       mask={scrollFade || opticalFade}
-      {...(typeof scrollbarGutter === "boolean"
-        ? { scrollbarGutter: scrollbarGutter ? ("stable" as const) : ("auto" as const) }
-        : scrollbarGutter
-          ? { scrollbarGutter }
-          : {})}
+      {...(resolvedScrollbarGutter ? { scrollbarGutter: resolvedScrollbarGutter } : {})}
       viewportClassName={cn(
         overscrollContain && "overscroll-contain",
         viewportClassName,

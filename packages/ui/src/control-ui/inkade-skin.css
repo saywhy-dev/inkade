@@ -193,13 +193,11 @@
 @layer components {
   [data-skin="inkade"] :where([data-control-family="button"][data-control="true"]) {
     --cui-button-gap: calc(var(--spacing) * 1.25);
-    --cui-button-icon: 0.875rem;
     --cui-button-press-scale: 0.97;
   }
 
   [data-skin="inkade"] :where([data-control-family="button"][data-size="xs"]) {
     --cui-button-gap: var(--spacing);
-    --cui-button-icon: 0.75rem;
     --cui-button-padding-inline: calc(var(--padding-x) * 5 / 6);
     --cui-button-icon-padding-inline: max(0px, calc(var(--cui-button-padding-inline) - var(--spacing)));
   }

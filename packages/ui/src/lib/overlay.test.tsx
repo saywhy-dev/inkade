@@ -10,6 +10,7 @@ import {
   CommandDialog,
   CommandInput,
   CommandList,
+  ConfirmActionDialog,
   ContextMenu,
   ContextMenuItem,
   ContextMenuPopup,
@@ -20,10 +21,15 @@ import {
   Drawer,
   DrawerPanel,
   DrawerPopup,
+  InkadeOverlayAnchorProvider,
   Menu,
   MenuCheckboxItem,
   MenuItem,
   MenuPopup,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+  MenuTrigger,
   ContextMenuCheckboxItem,
   Popover,
   PopoverPopup,
@@ -63,6 +69,12 @@ describe("useOverlayDismiss", () => {
     dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
       url: "http://localhost/",
     });
+    if (!("getAnimations" in dom.window.Element.prototype)) {
+      Object.defineProperty(dom.window.Element.prototype, "getAnimations", {
+        value: () => [],
+        configurable: true,
+      });
+    }
     const globals: Record<string, unknown> = {
       window: dom.window,
       document: dom.window.document,
@@ -646,6 +658,122 @@ describe("useOverlayDismiss", () => {
       Object.defineProperty(dom.window, "innerWidth", { value: prevInnerWidth, configurable: true });
       Object.defineProperty(dom.window, "innerHeight", { value: prevInnerHeight, configurable: true });
       sepiaHost.remove();
+    }
+  });
+
+  it("propagates TooltipPrimitive.Portal attrs, defaults MenuSubPopup inline-end & MenuPopup start, and scopes triggerless dialogs via anchor/provider", async () => {
+    const iconPack = await loadIconPack("pixel");
+    const win98 = createInkadeSkin({ id: "windows-98" });
+    const sepiaAnchor = dom.window.document.createElement("div");
+    sepiaAnchor.className = "inkade-paper-sepia";
+    sepiaAnchor.setAttribute("data-skin", "windows-98");
+    sepiaAnchor.setAttribute("data-fixed-light", "true");
+    sepiaAnchor.setAttribute("data-icon-pack", "pixel");
+    dom.window.document.body.appendChild(sepiaAnchor);
+
+    const container = dom.window.document.getElementById("root") as HTMLElement;
+    activeRoot = createRoot(container);
+
+    try {
+      act(() => {
+        activeRoot!.render(
+          <IconPackProvider initialPack={iconPack} packId="pixel">
+            <SkinProvider skin={win98}>
+              <InkadePaperScopeProvider sepia>
+                <TooltipProvider>
+                  <Tooltip open>
+                    <TooltipTrigger>Trigger</TooltipTrigger>
+                    <TooltipContent data-testid="scoped-tooltip">Tooltip body</TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+                <Menu open>
+                  <MenuTrigger>Open menu</MenuTrigger>
+                  <MenuPopup data-testid="default-menu-popup">
+                    <MenuItem>First</MenuItem>
+                    <MenuSub open>
+                      <MenuSubTrigger>Submenu</MenuSubTrigger>
+                      <MenuSubPopup data-testid="default-submenu-popup">
+                        <MenuItem>Child</MenuItem>
+                      </MenuSubPopup>
+                    </MenuSub>
+                  </MenuPopup>
+                </Menu>
+                <PreviewCard open>
+                  <PreviewCardPopup
+                    collisionAvoidance={{ side: "flip", align: "shift" }}
+                    collisionBoundary={sepiaAnchor}
+                    collisionPadding={16}
+                    data-testid="passed-preview"
+                    side="right"
+                  >
+                    Preview body
+                  </PreviewCardPopup>
+                </PreviewCard>
+                <Autocomplete items={["alpha"]} open>
+                  <AutocompletePopup
+                    collisionAvoidance={{ side: "flip", align: "shift" }}
+                    collisionBoundary={sepiaAnchor}
+                    collisionPadding={16}
+                    data-testid="passed-autocomplete"
+                    side="top"
+                  >
+                    <AutocompleteList>
+                      <AutocompleteItem value="alpha">alpha</AutocompleteItem>
+                    </AutocompleteList>
+                  </AutocompletePopup>
+                </Autocomplete>
+              </InkadePaperScopeProvider>
+            </SkinProvider>
+          </IconPackProvider>,
+        );
+      });
+
+      const tooltipPopup = dom.window.document.querySelector('[data-testid="scoped-tooltip"]');
+      const tooltipPositioner = tooltipPopup?.closest('[data-slot="positioner"]');
+      const tooltipPortal = tooltipPositioner?.parentElement;
+      expect(tooltipPortal?.getAttribute("data-skin")).toBe("windows-98");
+      expect(tooltipPortal?.getAttribute("data-fixed-light")).toBe("true");
+      expect(tooltipPortal?.getAttribute("data-icon-pack")).toBe("pixel");
+      expect(tooltipPortal?.classList.contains("inkade-paper-sepia")).toBe(true);
+
+      const menuPopup = dom.window.document.querySelector('[data-testid="default-menu-popup"]');
+      expect(menuPopup?.getAttribute("data-align")).toBe("start");
+      const subMenuPopup = dom.window.document.querySelector('[data-testid="default-submenu-popup"]');
+      expect(subMenuPopup?.getAttribute("data-side")).toBe("inline-end");
+      expect(subMenuPopup?.getAttribute("data-align")).toBe("start");
+
+      act(() => {
+        activeRoot!.render(
+          <IconPackProvider initialPack={iconPack} packId="pixel">
+            <SkinProvider skin={win98}>
+              <ConfirmActionDialog
+                anchor={sepiaAnchor}
+                onConfirm={() => {}}
+                onOpenChange={() => {}}
+                open
+                testId="triggerless-confirm"
+                title="Confirm delete"
+              />
+              <InkadeOverlayAnchorProvider anchor={sepiaAnchor}>
+                <Dialog open>
+                  <DialogPopup data-testid="triggerless-dialog">Controlled body</DialogPopup>
+                </Dialog>
+              </InkadeOverlayAnchorProvider>
+            </SkinProvider>
+          </IconPackProvider>,
+        );
+      });
+
+      const confirmPopup = dom.window.document.querySelector('[data-testid="triggerless-confirm"]');
+      expect(confirmPopup?.getAttribute("data-skin")).toBe("windows-98");
+      expect(confirmPopup?.classList.contains("inkade-paper-sepia")).toBe(true);
+
+      const controlledDialog = dom.window.document.querySelector('[data-testid="triggerless-dialog"]');
+      expect(controlledDialog?.getAttribute("data-skin")).toBe("windows-98");
+      expect(controlledDialog?.classList.contains("inkade-paper-sepia")).toBe(true);
+      expect(controlledDialog?.className).not.toContain("top-[12vh]");
+    } finally {
+      sepiaAnchor.remove();
     }
   });
 });

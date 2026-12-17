@@ -133,7 +133,7 @@ export function TaskDualTrackSection({
           <span className="shrink-0 text-xs font-medium text-muted-foreground">{t("tasks.assigneeLabel")}</span>
           <MemberPicker
             ariaLabel={t("tasks.assigneeLabel")}
-            className="h-7 min-w-0 flex-1 text-xs"
+            className="min-w-0 flex-1 text-xs"
             clearLabel={t("tasks.unassignedOption")}
             disabled={readonly}
             members={members}

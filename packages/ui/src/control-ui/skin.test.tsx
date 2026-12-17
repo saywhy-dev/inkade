@@ -962,4 +962,35 @@ describe("SEMANTIC_PALETTE chip contrast across 10 skins and surfaces", () => {
       }
     }
   });
+
+  it("keeps tapered DropIndicator, Dialog single-scroll, and Button outline vs secondary CSS contracts intact", () => {
+    const tokensBaseCss = readFileSync(resolve(controlUiDir, "..", "theme/tokens-base.css"), "utf8");
+    const proseCss = readFileSync(resolve(controlUiDir, "..", "theme/prose.css"), "utf8");
+    const baseCss = readFileSync(resolve(controlUiDir, "control-ui-base.css"), "utf8");
+
+    expect(tokensBaseCss).toContain(".inkade-drop-indicator");
+    expect(tokensBaseCss).toContain("border-radius: 9999px;");
+    expect(tokensBaseCss).toContain(".inkade-resize-rail");
+    expect(tokensBaseCss).toContain(".inkade-resize-sheen");
+    expect(tokensBaseCss).toContain("translate3d(0, var(--inkade-resize-offset, 0px), 0)");
+    expect(tokensBaseCss).not.toContain(".inkade-resize-beam");
+    expect(proseCss).not.toContain(".inkade-block-drop-indicator");
+    expect(proseCss).toContain(".prosemirror-dropcursor-block");
+    expect(baseCss).toContain('[data-inkade-variant="outline"]');
+    expect(baseCss).toContain('[data-inkade-variant="secondary"]');
+    expect(baseCss).toContain('[data-field-kind="input-group"][data-slot="input"]');
+    // Negative boundary: never emit an unguarded :where(...) fallback that leaks into excluded retro/chamfer skins or inverse toolbars.
+    expect(baseCss).not.toContain(
+      ':where([data-control-family="button"][data-control="true"][data-variant="surface"]:not([data-tone="danger"])[data-inkade-variant="outline"])',
+    );
+    expect(baseCss).not.toContain(
+      ':where([data-control-family="button"][data-control="true"][data-variant="surface"]:not([data-tone="danger"])[data-inkade-variant="secondary"])',
+    );
+    expect(baseCss).toContain('[data-skin="windows-98"] *');
+    expect(baseCss).toContain('[data-skin="xp"] *');
+    expect(baseCss).toContain('[data-skin="sketch"] *');
+    expect(baseCss).toContain('[data-skin="rig"] *');
+    expect(baseCss).toContain('[data-variant="inverse"][data-control-family="toolbar"] *');
+    expect(baseCss).toContain("--cui-button-border-width: 0px;");
+  });
 });

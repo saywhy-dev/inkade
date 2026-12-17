@@ -4,7 +4,9 @@ import { Autocomplete as AutocompletePrimitive } from "@base-ui/react/autocomple
 import { ChevronsUpDownIcon, CloseIcon } from "../icons/index.ts";
 import React from "react";
 import {
+  DEFAULT_COLLISION_PADDING,
   InkadeOverlayAnchorProvider,
+  splitInkadePortalScopeAttrs,
   useInkadePortalScope,
   useRegisterOverlayTriggerRef,
 } from "../lib/overlay-scope.tsx";
@@ -107,6 +109,9 @@ export function AutocompletePopup({
   sideOffset = 4,
   alignOffset,
   align = "start",
+  collisionPadding = DEFAULT_COLLISION_PADDING,
+  collisionBoundary,
+  collisionAvoidance,
   anchor,
   portalProps,
   style,
@@ -116,6 +121,9 @@ export function AutocompletePopup({
   sideOffset?: AutocompletePrimitive.Positioner.Props["sideOffset"];
   alignOffset?: AutocompletePrimitive.Positioner.Props["alignOffset"];
   side?: AutocompletePrimitive.Positioner.Props["side"];
+  collisionPadding?: AutocompletePrimitive.Positioner.Props["collisionPadding"];
+  collisionBoundary?: AutocompletePrimitive.Positioner.Props["collisionBoundary"];
+  collisionAvoidance?: AutocompletePrimitive.Positioner.Props["collisionAvoidance"];
   anchor?: AutocompletePrimitive.Positioner.Props["anchor"];
   portalProps?: AutocompletePrimitive.Portal.Props;
 }): React.ReactElement {
@@ -123,14 +131,14 @@ export function AutocompletePopup({
   const { scopeAttrs, popupZStyle } = useInkadePortalScope({
     anchor: typeof Element !== "undefined" && anchorEl instanceof Element ? (anchorEl as HTMLElement) : null,
   });
-  const { className: sepiaClassName, ...dataAttrs } = scopeAttrs;
-  const { "data-inkade-ui-overlay": _overlayAttr, ...portalDataAttrs } = dataAttrs;
+  const { sepiaClassName, dataAttrs, portalProps: scopePortalProps } = splitInkadePortalScopeAttrs(scopeAttrs);
+  const mergedPortalClassName = cn(scopePortalProps.className, portalProps?.className) || undefined;
 
   return (
     <AutocompletePrimitive.Portal
-      {...portalDataAttrs}
-      {...(sepiaClassName ? { className: sepiaClassName } : {})}
+      {...scopePortalProps}
       {...portalProps}
+      {...(mergedPortalClassName ? { className: mergedPortalClassName } : {})}
     >
       <AutocompletePrimitive.Positioner
         {...dataAttrs}
@@ -138,6 +146,9 @@ export function AutocompletePopup({
         alignOffset={alignOffset}
         anchor={anchor}
         className="z-[var(--z-popup)] select-none"
+        collisionAvoidance={collisionAvoidance}
+        collisionBoundary={collisionBoundary}
+        collisionPadding={collisionPadding}
         data-control-family="popup"
         data-popup-kind="autocomplete"
         data-slot="autocomplete-positioner"
@@ -273,7 +284,7 @@ export function AutocompleteList({
   ...props
 }: AutocompletePrimitive.List.Props): React.ReactElement {
   return (
-    <ScrollArea opticalFade overscrollContain scrollbarGutter>
+    <ScrollArea lockAxis="x" opticalFade overscrollContain scrollbarGutter>
       <AutocompletePrimitive.List
         className={cn(
           "not-empty:scroll-py-1 not-empty:p-1 in-data-has-overflow-y:pe-3",

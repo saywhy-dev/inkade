@@ -104,7 +104,7 @@ function AttachmentTrayItem({
         </p>
         <div className="flex items-center gap-1 text-[11px] text-muted-foreground tabular-nums">
           <span>{formatBytes(item.byteSize)}</span>
-          {isUploading ? <Spinner className="size-2.5 text-primary" size="xs" /> : null}
+          {isUploading ? <Spinner className="size-3 text-primary" /> : null}
           {isError ? (
             <span className="inline-flex items-center text-destructive-text" title={item.errorMessage}>
               <AlertCircleIcon className="size-3" />

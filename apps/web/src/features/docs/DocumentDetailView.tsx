@@ -117,7 +117,7 @@ function DetailScrollCanvas({
   const { t, navigation, stage } = state;
   return (
     <div className="relative min-h-0 min-w-0 flex-1">
-      <ScrollArea className="h-full min-h-0 w-full min-w-0" contentClassName="w-full min-w-0 max-w-full" overscrollContain viewportClassName="overflow-x-hidden" viewportRef={stage.primaryScrollRef}>
+      <ScrollArea className="h-full min-h-0 w-full min-w-0" contentClassName="w-full min-w-0 max-w-full" lockAxis="x" overscrollContain viewportClassName="overflow-x-hidden" viewportRef={stage.primaryScrollRef}>
         <DocumentCanvasFrame
           compactTop={Boolean(stage.pdfAsset || state.embeddedInList)}
           fontFamily={stage.typographyPrefs.fontFamily}

@@ -185,6 +185,9 @@
 
 [data-skin] [data-control-family="resizable"][data-slot="handle"][data-variant="solid"] {
   --cui-resizable-handle-background: var(--inkade-divider);
+  --cui-resizable-handle-hover-background: var(--inkade-divider);
+  --cui-resizable-handle-active-background: var(--inkade-divider);
+  overflow: visible;
 }
 
 /* Lock vertical layout metrics in Settings Appearance while the skin dropdown is open

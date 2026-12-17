@@ -63,7 +63,7 @@ export function TasksSavedViewsControl({
         <span className="font-mono text-[11px] tabular-nums">{savedViews.length}</span>
       </PopoverTrigger>
       <PopoverPopup align="end" className="w-60" sideOffset={4} viewportClassName="p-1.5">
-        <ScrollArea className="max-h-72" scrollFade>
+        <ScrollArea className="max-h-72" lockAxis="x" scrollFade>
           <div className="flex flex-col gap-0.5">
             {savedViews.map((view) => {
               const active = view.id === activeSavedViewId;

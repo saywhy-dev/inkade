@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { Card } from "../control-ui/adapters/inkade-card.tsx";
+import { DialogFooter } from "../control-ui/adapters/inkade-dialog.tsx";
 import { ScrollArea } from "../control-ui/adapters/inkade-scroll-area.tsx";
 import {
   Select,
@@ -9,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../control-ui/adapters/inkade-select.tsx";
+import { Spinner } from "../control-ui/adapters/inkade-spinner.tsx";
 import { Tabs, TabsList, TabsTab } from "../control-ui/adapters/inkade-tabs.tsx";
 import {
   Badge,
@@ -18,6 +21,7 @@ import {
   ContextMenuItem,
   DialogHeader,
   DialogPanel,
+  DropIndicator,
   Field,
   FieldLabel,
   FilterChip,
@@ -44,9 +48,18 @@ describe("controls semantic & ARIA contracts", () => {
     );
     expect(outlineHtml).toContain('data-control-ui="button"');
     expect(outlineHtml).toContain('data-variant="surface"');
+    expect(outlineHtml).toContain('data-inkade-variant="outline"');
     expect(outlineHtml).toContain('data-tone="neutral"');
     expect(outlineHtml).toContain('data-size="xs"');
     expect(outlineHtml).toContain('type="button"');
+    expect(outlineHtml).toContain("[&amp;&gt;svg]:-mx-0.5");
+
+    const secondaryHtml = renderToStaticMarkup(
+      React.createElement(Button, { size: "xs", variant: "secondary" }, "Selected"),
+    );
+    expect(secondaryHtml).toContain('data-variant="surface"');
+    expect(secondaryHtml).toContain('data-inkade-variant="secondary"');
+    expect(secondaryHtml).toContain('data-tone="neutral"');
 
     const primaryHtml = renderToStaticMarkup(
       React.createElement(Button, { variant: "default" }, "Save"),
@@ -74,6 +87,7 @@ describe("controls semantic & ARIA contracts", () => {
     expect(loadingHtml).toContain("disabled");
     expect(loadingHtml).toContain('data-control-ui="spinner"');
     expect(loadingHtml).toContain('data-slot="button-loading-indicator"');
+    expect(loadingHtml).toContain("size-[var(--cui-button-icon)]");
   });
 
   it("wires Input and Textarea semantic field slots, addons, unstyled and native size props", () => {
@@ -94,6 +108,9 @@ describe("controls semantic & ARIA contracts", () => {
     expect(xsAddonInputHtml).toContain('data-control-ui="input-group"');
     expect(xsAddonInputHtml).toContain('data-slot="addon"');
     expect(xsAddonInputHtml).toContain('data-size="xs"');
+    expect(xsAddonInputHtml).toContain("ps-0");
+    expect(xsAddonInputHtml).toContain("pe-0");
+    expect(xsAddonInputHtml).toContain('px-0');
 
     const unstyledHtml = renderToStaticMarkup(
       React.createElement(Input, { unstyled: true, placeholder: "Inline" }),
@@ -300,6 +317,80 @@ describe("controls semantic & ARIA contracts", () => {
     expect(scrollHtml).toContain("qa-clean-vp");
     expect(scrollHtml).not.toContain("opticalFade");
     expect(scrollHtml).not.toContain("overscrollContain");
+    expect(scrollHtml).not.toContain('data-scrollbar-gutter="stable"');
+
+    const lockedScrollHtml = renderToStaticMarkup(
+      React.createElement(
+        ScrollArea,
+        { lockAxis: "x" },
+        React.createElement("div", null, "Content"),
+      ),
+    );
+    expect(lockedScrollHtml).toContain('data-scrollbar-gutter="stable"');
+
+    const autoGutterScrollHtml = renderToStaticMarkup(
+      React.createElement(
+        ScrollArea,
+        { lockAxis: "x", scrollbarGutter: "auto" },
+        React.createElement("div", null, "Content"),
+      ),
+    );
+    expect(autoGutterScrollHtml).toContain('data-scrollbar-gutter="auto"');
+
+    const spinnerLgHtml = renderToStaticMarkup(
+      React.createElement(Spinner, { size: "lg" }),
+    );
+    expect(spinnerLgHtml).toContain("items-center justify-center shrink-0");
+    expect(spinnerLgHtml).toContain("[&amp;&gt;[data-slot=indicator]]:size-full");
+    expect(spinnerLgHtml).toContain("size-6");
+
+    const customSpinnerHtml = renderToStaticMarkup(
+      React.createElement(Spinner, { className: "size-3.5 text-primary" }),
+    );
+    expect(customSpinnerHtml).toContain("size-3.5");
+    expect(customSpinnerHtml).not.toContain("size-4");
+
+    const footerBareHtml = renderToStaticMarkup(
+      React.createElement(DialogFooter, { variant: "bare" }, "Actions"),
+    );
+    expect(footerBareHtml).toContain('data-variant="bare"');
+    expect(footerBareHtml).toContain("border-t-0 bg-transparent pt-0");
+
+    const footerDefaultHtml = renderToStaticMarkup(
+      React.createElement(DialogFooter, null, "Actions"),
+    );
+    expect(footerDefaultHtml).toContain('data-variant="default"');
+
+    const embeddedCardHtml = renderToStaticMarkup(
+      React.createElement(Card, { surface: "embedded" }, "Nested"),
+    );
+    expect(embeddedCardHtml).toContain("--cui-card-padding-block");
+    expect(embeddedCardHtml).toContain("--cui-card-padding-inline");
+
+    const dropHtml = renderToStaticMarkup(
+      React.createElement(DropIndicator, {
+        insetEnd: 8,
+        insetStart: 22,
+        orientation: "horizontal",
+        placement: "before",
+      }),
+    );
+    expect(dropHtml).toContain("inkade-drop-indicator");
+    expect(dropHtml).toContain('data-slot="drop-indicator"');
+    expect(dropHtml).toContain('data-orientation="horizontal"');
+    expect(dropHtml).toContain('data-placement="before"');
+    expect(dropHtml).toContain("left:22px");
+    expect(dropHtml).toContain("right:8px");
+
+    const verticalDropHtml = renderToStaticMarkup(
+      React.createElement(DropIndicator, {
+        orientation: "vertical",
+        placement: "standalone",
+      }),
+    );
+    expect(verticalDropHtml).toContain('data-orientation="vertical"');
+    expect(verticalDropHtml).toContain('data-placement="standalone"');
+    expect(verticalDropHtml).toContain("h-full");
 
     const resizeHtml = renderToStaticMarkup(
       React.createElement(ResizeHandle, { ariaLabel: "Resize pane", onResizeDelta: () => {} }),

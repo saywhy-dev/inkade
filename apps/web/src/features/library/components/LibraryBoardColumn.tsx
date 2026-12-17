@@ -13,6 +13,7 @@ import {
   BoardLane,
   cn,
   DocumentKindIcon,
+  DropIndicator,
   getPropertyOptionColorStyle,
   PropertyOptionPill,
   SpaceIcon,
@@ -22,7 +23,6 @@ import {
 import { PinIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { BoardDropIndicatorLine } from "../../shared/board-drop-indicator.tsx";
 import {
   bindPragmaticCardDropTarget,
   bindPragmaticDraggable,
@@ -318,7 +318,7 @@ export function LibraryBoardColumn({
     <BoardLane
       bodyRef={bodyRef} count={docs.length} countLabel={t("board.columnCount", { count: docs.length })}
       data-testid={`board-column-${column.key}`} emptyRef={emptyRef}
-      emptyLabel={emptyActive ? <BoardDropIndicatorLine /> : t("board.emptyColumn")}
+      emptyLabel={emptyActive ? <DropIndicator placement="standalone" /> : t("board.emptyColumn")}
       isDragOver={emptyActive} isEmpty={docs.length === 0} laneRef={colRef}
       tintClassName={colorStyle?.laneTintClass}
       title={
@@ -346,7 +346,7 @@ export function LibraryBoardColumn({
         const sp = spaceById.get(doc.spaceId);
         return (
           <Fragment key={doc.id}>
-            {dropHint?.docId === doc.id && dropHint.edge === "top" ? <BoardDropIndicatorLine /> : null}
+            {dropHint?.docId === doc.id && dropHint.edge === "top" ? <DropIndicator placement="standalone" /> : null}
             <DraggableBoardCard
               cardSchemaFields={cardSchemaFields}
               contextMenuItems={buildMenuItems(doc, { canOpenEnterShortcut: true })}
@@ -362,12 +362,12 @@ export function LibraryBoardColumn({
               spaceIcon={sp?.icon}
               spaceName={sp?.name}
             />
-            {dropHint?.docId === doc.id && dropHint.edge === "bottom" ? <BoardDropIndicatorLine /> : null}
+            {dropHint?.docId === doc.id && dropHint.edge === "bottom" ? <DropIndicator placement="standalone" /> : null}
           </Fragment>
         );
       })}
       <div className="min-h-8 flex-1" data-board-column-tail ref={tailRef}>
-        {tailActive && docs.length > 0 ? <BoardDropIndicatorLine /> : null}
+        {tailActive && docs.length > 0 ? <DropIndicator placement="standalone" /> : null}
       </div>
     </BoardLane>
   );

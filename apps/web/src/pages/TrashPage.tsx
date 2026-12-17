@@ -520,7 +520,7 @@ export function TrashPage(): React.ReactElement {
 
   return (
     <WorkspaceLayout header={header} paneManaged>
-      <ScrollArea className="min-h-0 flex-1" scrollFade>
+      <ScrollArea className="min-h-0 flex-1" lockAxis="x" scrollFade>
         <div
           className={cn(
             "flex w-full flex-col gap-3.5 px-4 py-3.5 lg:px-6",

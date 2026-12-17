@@ -31,8 +31,14 @@ export function Empty({
     <CuEmpty
       {...(props as CuEmptyProps)}
       className={cn(
-        density === "compact" ? "gap-2 px-4 py-6" : "gap-6 px-6 py-12 md:py-20",
-        surface === "dashed" && "rounded-xl border border-dashed border-border/80 bg-card/30 py-10",
+        surface === "dashed"
+          ? cn(
+              "rounded-xl border border-dashed border-border/80 bg-card/30",
+              density === "compact" ? "gap-2 px-4 py-6" : "gap-6 px-6 py-10 md:py-16",
+            )
+          : density === "compact"
+            ? "gap-2 px-4 py-6"
+            : "gap-6 px-6 py-12 md:py-20",
         className,
       )}
       data-density={density}

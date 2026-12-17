@@ -29,6 +29,7 @@ import { SidebarCustomizePopover } from "./SidebarCustomizePopover.tsx";
 import { SidebarNavLink, useWorkspacePermissionLabels } from "./SidebarNavLink.tsx";
 import { SidebarPrimaryNavSection } from "./SidebarPrimaryNavSection.tsx";
 import { SidebarSpacesAndPinnedSection } from "./SidebarSpacesAndPinnedSection.tsx";
+import { SpaceTreeChildren } from "./space-tree/space-tree-row.tsx";
 import { SidebarViewsAndTagsSection } from "./SidebarTagTree.tsx";
 import { SidebarWorkspaceMenu } from "./SidebarWorkspaceMenu.tsx";
 
@@ -383,6 +384,65 @@ describe("workspace sidebar sections", () => {
       expect(calls).toContain("close");
     } finally {
       await handle.unmount();
+    }
+  });
+
+  it("renders shared DropIndicator on SpaceTreeRow before/after drop targets with depth inset", async () => {
+    const harness = installWebDomHarness({ locale: "en-US" });
+    const treeItem = { space: SPACE, children: [] };
+    const noop = () => {};
+    const noopContext = () => ({
+      space: SPACE,
+      isReadOnly: false,
+      onCreateDoc: noop,
+      onEditSpace: noop,
+      onOpenFieldSchema: noop,
+      onPublishGarden: noop,
+      onArchiveSpace: noop,
+    });
+    const renderPosition = async (position: "before" | "after", depth: number) => {
+      const handle = await renderWithApp(
+        <RouterProvider
+          router={createSidebarRouter(
+            <SpaceTreeChildren
+              activeSpaceId={null}
+              contextHandlers={noopContext}
+              depth={depth}
+              dragSpaceState={{ spaceId: asSpaceId("spc_other"), parentId: null }}
+              dropTargetSpace={{ spaceId: SPACE.id, position }}
+              expandedSpaceIds={new Set()}
+              isReadOnly={false}
+              items={[treeItem]}
+              onCreateDoc={noop}
+              onDragEnd={noop}
+              onDragLeave={noop}
+              onDragOverTarget={noop}
+              onDragStart={noop}
+              onDropSibling={noop}
+              onSelectSpace={noop}
+              onToggleExpand={noop}
+              spaceDocCountMap={new Map()}
+            />,
+          )}
+        />,
+        { container: harness.container },
+      );
+      try {
+        const indicatorEl = harness.container.querySelector<HTMLElement>('[data-slot="drop-indicator"]');
+        expect(indicatorEl?.className).toContain("inkade-drop-indicator");
+        expect(indicatorEl?.getAttribute("data-placement")).toBe(position);
+        expect(indicatorEl?.style.left).toBe(`${depth * 14 + 8}px`);
+        expect(indicatorEl?.style.right).toBe("8px");
+      } finally {
+        await handle.unmount();
+      }
+    };
+
+    try {
+      await renderPosition("before", 1);
+      await renderPosition("after", 0);
+    } finally {
+      harness.cleanup();
     }
   });
 });

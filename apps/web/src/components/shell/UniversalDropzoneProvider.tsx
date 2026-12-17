@@ -63,7 +63,7 @@ function DropzoneProgressToast({
   let statusIcon: React.ReactElement = <AlertCircleIcon className="size-4 shrink-0 text-destructive-text" />;
   let statusDescription = job.errorMessage || t("dropzone.statusFailed");
   if (job.status === "uploading") {
-    statusIcon = <Spinner className="size-3.5 shrink-0 text-primary" size="xs" />;
+    statusIcon = <Spinner className="size-4 shrink-0 text-primary" />;
     statusDescription = t("dropzone.statusIngesting");
   } else if (job.status === "done") {
     statusIcon = <CheckCircleIcon className="size-4 shrink-0 text-success-text" />;

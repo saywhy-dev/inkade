@@ -283,7 +283,7 @@ function InboxQueueScrollContent({ props, filterTabs, scrollViewportRef }: {
     : undefined;
 
   return (
-    <ScrollArea className="min-h-0 flex-1" scrollFade viewportRef={scrollViewportRef}>
+    <ScrollArea className="min-h-0 flex-1" lockAxis="x" scrollFade viewportRef={scrollViewportRef}>
       <div className="sticky top-0 z-10 bg-background px-2 pt-1.5 pb-1" data-slot="inbox-queue-filters">
         <InboxQueuePillTabs activeTab={activeTab} filterTabs={filterTabs} onChangeTab={onChangeTab} />
       </div>

@@ -194,7 +194,7 @@ function AboutInkadeDialog({
             </DialogDescription>
           </div>
         </div>
-        <ScrollArea className="max-h-[52vh]" overscrollContain scrollFade viewportClassName="max-h-[52vh]">
+        <ScrollArea className="max-h-[52vh]" lockAxis="x" overscrollContain scrollFade viewportClassName="max-h-[52vh]">
           <div className="px-4 py-3">
             <OpenSourceAttributions />
           </div>
@@ -345,7 +345,7 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactEleme
           <LazyCreateWorkspaceDialog onCreated={() => void navigate({ to: "/daily" })} onOpenChange={setCreateWorkspaceOpen} open={createWorkspaceOpen} />
         </Suspense>
       ) : null}
-      <ScrollArea className="min-h-0 flex-1" scrollFade>
+      <ScrollArea className="min-h-0 flex-1" lockAxis="x" scrollFade>
         <div className="flex flex-col gap-4 px-2.5 py-2.5">
           <SidebarPrimaryNavSection
             badgeStyle={sidebarPrefs.badgeStyle} badgedNavSet={badgedNavSet}

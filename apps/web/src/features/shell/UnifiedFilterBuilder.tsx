@@ -77,7 +77,7 @@ function FilterDimensionListStep({
         startAddon={<SearchIcon />}
         value={query}
       />
-      <ScrollArea className="max-h-60" scrollFade>
+      <ScrollArea className="max-h-60" lockAxis="x" scrollFade>
         <div className="flex flex-col gap-0.5 py-0.5">
           {visible.length === 0 ? (
             <p className="px-2 py-4 text-center text-xs text-muted-foreground">{t("common.pickerEmpty")}</p>
@@ -208,7 +208,7 @@ function FilterDimensionValuesStep({
         onChangeExcluded={onChangeExcluded}
         selectedCount={selectedValues.size}
       />
-      <ScrollArea className="max-h-60" scrollFade>
+      <ScrollArea className="max-h-60" lockAxis="x" scrollFade>
         <div className="flex flex-col gap-0.5 py-0.5">
           {visibleOptions.length === 0 ? (
             <p className="px-2 py-4 text-center text-xs text-muted-foreground">{t("common.pickerEmpty")}</p>

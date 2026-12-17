@@ -47,7 +47,7 @@ const VARIANT_MAP: Readonly<Record<ButtonVariant, VariantMapping>> = {
 };
 
 const SVG_CLASSES =
-  "[&_svg:not([class*='opacity-'])]:opacity-80 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0";
+  "[&_svg:not([class*='opacity-'])]:opacity-80 [&_svg]:pointer-events-none [&>svg]:-mx-0.5 [&_svg]:shrink-0";
 
 /** Inkade's pre-Control-UI density ramp, kept so 143 call sites do not resize. */
 const SIZE_MAP: Readonly<
@@ -127,6 +127,7 @@ export function Button({
         appearance.className,
         className,
       )}
+      data-inkade-variant={variant ?? "default"}
       data-loading={loading ? "" : undefined}
       disabled={loading || disabled}
       aria-disabled={loading || undefined}
@@ -149,7 +150,7 @@ export function Button({
             className="pointer-events-none absolute inset-0 inline-flex items-center justify-center"
             data-slot="button-loading-indicator"
           >
-            <Spinner size="xs" />
+            <Spinner className="size-[var(--cui-button-icon)]" size="xs" />
           </span>
         </>
       ) : (
@@ -179,6 +180,7 @@ export function ButtonLabel({
     <CuButtonLabel
       {...props}
       className={cn("cursor-pointer", SVG_CLASSES, appearance.className, className)}
+      data-inkade-variant={variant ?? "default"}
       iconOnly={appearance.iconOnly}
       size={appearance.size}
       tone={appearance.tone}

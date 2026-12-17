@@ -228,7 +228,7 @@ function ProjectOverviewCanvas({
   readonly tasks: readonly TaskRecord[];
 }): React.ReactElement {
   return (
-    <ScrollArea className="min-h-0 flex-1">
+    <ScrollArea className="min-h-0 flex-1" lockAxis="x">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-5 lg:px-6">
         <ProjectMainDocumentSection
           creating={creatingMainDoc}

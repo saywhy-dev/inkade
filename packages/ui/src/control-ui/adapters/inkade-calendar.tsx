@@ -9,6 +9,7 @@ import { cn } from "../../lib/utils.ts";
 import { Button } from "./inkade-button.tsx";
 import { Input } from "./inkade-input.tsx";
 import { Popover, PopoverPopup, PopoverTrigger } from "./inkade-popover.tsx";
+import { ScrollArea } from "./inkade-scroll-area.tsx";
 
 export type CalendarProps = CuCalendarProps;
 export const Calendar = CuCalendar;
@@ -68,9 +69,9 @@ export interface DatePickerProps {
 }
 
 const TRIGGER_SIZE_CLASSES: Readonly<Record<"xs" | "sm" | "default", string>> = {
-  xs: "h-7 px-2 text-xs gap-1.5",
-  sm: "h-8 px-2.5 text-xs gap-1.5",
-  default: "h-9 px-3 text-sm gap-2",
+  xs: "h-7 px-2 text-xs gap-1.5 sm:h-6",
+  sm: "h-8 px-2.5 text-xs gap-1.5 sm:h-7",
+  default: "h-9 px-3 text-sm gap-2 sm:h-8",
 };
 
 interface PickerTriggerButtonProps {
@@ -396,31 +397,33 @@ export function TimePicker({
             ) : null}
           </div>
 
-          <div className="grid max-h-48 grid-cols-3 gap-1 overflow-y-auto pr-0.5">
-            {slots.map((slot) => {
-              const isSelected = slot === value;
-              const isDefaultFocus = !value && slot === "09:00";
-              return (
-                <button
-                  className={cn(
-                    "cursor-pointer rounded-[var(--radius-menu-item)] px-2 py-1 text-center font-mono text-xs tabular-nums transition-colors",
-                    isSelected
-                      ? "bg-primary text-primary-foreground font-medium"
-                      : "text-foreground/85 hover:bg-accent hover:text-accent-foreground",
-                  )}
-                  key={slot}
-                  onClick={() => {
-                    onChange(slot);
-                    setOpen(false);
-                  }}
-                  ref={isSelected || isDefaultFocus ? activeSlotRef : undefined}
-                  type="button"
-                >
-                  {slot}
-                </button>
-              );
-            })}
-          </div>
+          <ScrollArea className="max-h-48" lockAxis="x" overscrollContain viewportClassName="pr-1">
+            <div className="grid grid-cols-3 gap-1">
+              {slots.map((slot) => {
+                const isSelected = slot === value;
+                const isDefaultFocus = !value && slot === "09:00";
+                return (
+                  <button
+                    className={cn(
+                      "cursor-pointer rounded-[var(--radius-menu-item)] px-2 py-1 text-center font-mono text-xs tabular-nums transition-colors",
+                      isSelected
+                        ? "bg-primary text-primary-foreground font-medium"
+                        : "text-foreground/85 hover:bg-accent hover:text-accent-foreground",
+                    )}
+                    key={slot}
+                    onClick={() => {
+                      onChange(slot);
+                      setOpen(false);
+                    }}
+                    ref={isSelected || isDefaultFocus ? activeSlotRef : undefined}
+                    type="button"
+                  >
+                    {slot}
+                  </button>
+                );
+              })}
+            </div>
+          </ScrollArea>
         </div>
       </PopoverPopup>
     </Popover>

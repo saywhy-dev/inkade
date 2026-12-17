@@ -28,7 +28,7 @@ export function WorkspacePaginationFooter({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-2 text-xs text-muted-foreground",
+        "flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-2 py-2 text-xs text-muted-foreground",
         className,
       )}
       data-testid={testId}

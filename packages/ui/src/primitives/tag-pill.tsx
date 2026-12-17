@@ -142,14 +142,25 @@ export function TagPill({
           "inkade-tinted-tag border-transparent",
           token.chipBg,
           token.chipText,
-          active && "border-current/25! brightness-95 dark:brightness-115",
-          clickable && "cursor-pointer active:scale-[0.96] hover:brightness-95 dark:hover:brightness-115",
+          clickable && "cursor-pointer active:scale-[0.96]",
+          active
+            ? cn(
+                "border-current/25! brightness-95 dark:brightness-115",
+                clickable && "hover:brightness-90 dark:hover:brightness-125",
+              )
+            : clickable && "hover:brightness-95 dark:hover:brightness-115",
         )
       : cn(
+          clickable && "cursor-pointer active:scale-[0.96]",
           active
-            ? "border-border bg-foreground/8 text-foreground"
-            : "border-transparent bg-muted/65 text-muted-foreground",
-          clickable && "cursor-pointer active:scale-[0.96] hover:bg-muted hover:text-foreground",
+            ? cn(
+                "border-border bg-foreground/8 text-foreground",
+                clickable && "hover:bg-foreground/12",
+              )
+            : cn(
+                "border-transparent bg-muted/65 text-muted-foreground",
+                clickable && "hover:bg-muted hover:text-foreground",
+              ),
         ),
     clickable &&
       !onRemove &&

@@ -139,7 +139,12 @@ function SettingsDesktopSidebarRail({
           size="sm" startAddon={<SearchIcon />} value={filterQuery}
         />
       </div>
-      <ScrollArea className="min-h-0 flex-1" scrollFade>
+      <ScrollArea
+        className="min-h-0 flex-1"
+        lockAxis="x"
+        scrollbarGutter={isModal ? undefined : "auto"}
+        scrollFade
+      >
         <nav aria-label={t("settings.settingsNavAria")} className="flex flex-col gap-2.5 px-2.5 py-2">
           <SettingsSearchMatchesList
             highlightedSettingId={highlightedSettingId}
@@ -284,7 +289,7 @@ export function SettingsLayout({
                   </Button>
                 </div>
               ) : null}
-              <ScrollArea className="min-h-0 flex-1" opticalFade scrollFade viewportRef={contentViewportRef}>
+              <ScrollArea className="min-h-0 flex-1" lockAxis="x" opticalFade scrollFade viewportRef={contentViewportRef}>
                 <div className={cn("mx-auto flex w-full max-w-2xl flex-col gap-5 px-6 pb-5", onClose ? "pt-1" : "pt-5", MODAL_COMPACT_CLASSES, CARD_HIGHLIGHT_CLASSES)}>{children}</div>
               </ScrollArea>
             </div>

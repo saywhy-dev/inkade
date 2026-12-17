@@ -300,7 +300,7 @@ export function SelectPopoverList<T extends string = string>({
   return (
     <div className={cn("flex flex-col", className)}>
       {scrollable ? (
-        <ScrollArea className={maxHeightClassName} scrollFade>
+        <ScrollArea className={maxHeightClassName} lockAxis="x" scrollFade>
           {rowsNode}
         </ScrollArea>
       ) : (

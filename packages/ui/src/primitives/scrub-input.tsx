@@ -69,7 +69,7 @@ export function ScrubInput({
         className,
       )}
       data-disabled={disabled ? "true" : undefined}
-      data-inkade-field={modified || scrubbing ? undefined : "surface"}
+      data-inkade-field="surface"
       data-modified={modified ? "true" : "false"}
       data-slot="scrub-input"
     >

@@ -3,7 +3,9 @@
 import { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview-card";
 import type React from "react";
 import {
+  DEFAULT_COLLISION_PADDING,
   InkadeOverlayAnchorProvider,
+  splitInkadePortalScopeAttrs,
   useInkadePortalScope,
   useRegisterOverlayTriggerRef,
 } from "../lib/overlay-scope.tsx";
@@ -38,15 +40,25 @@ export function PreviewCardTrigger({
 export function PreviewCardPopup({
   className,
   children,
+  side = "bottom",
   align = "center",
   sideOffset = 4,
+  alignOffset,
+  collisionPadding = DEFAULT_COLLISION_PADDING,
+  collisionBoundary,
+  collisionAvoidance,
   anchor,
   portalProps,
   style,
   ...props
 }: PreviewCardPrimitive.Popup.Props & {
+  side?: PreviewCardPrimitive.Positioner.Props["side"];
   align?: PreviewCardPrimitive.Positioner.Props["align"];
   sideOffset?: PreviewCardPrimitive.Positioner.Props["sideOffset"];
+  alignOffset?: PreviewCardPrimitive.Positioner.Props["alignOffset"];
+  collisionPadding?: PreviewCardPrimitive.Positioner.Props["collisionPadding"];
+  collisionBoundary?: PreviewCardPrimitive.Positioner.Props["collisionBoundary"];
+  collisionAvoidance?: PreviewCardPrimitive.Positioner.Props["collisionAvoidance"];
   anchor?: PreviewCardPrimitive.Positioner.Props["anchor"];
   portalProps?: PreviewCardPrimitive.Portal.Props;
 }): React.ReactElement {
@@ -54,23 +66,28 @@ export function PreviewCardPopup({
   const { scopeAttrs, popupZStyle } = useInkadePortalScope({
     anchor: typeof Element !== "undefined" && anchorEl instanceof Element ? (anchorEl as HTMLElement) : null,
   });
-  const { className: sepiaClassName, ...dataAttrs } = scopeAttrs;
-  const { "data-inkade-ui-overlay": _overlayAttr, ...portalDataAttrs } = dataAttrs;
+  const { sepiaClassName, dataAttrs, portalProps: scopePortalProps } = splitInkadePortalScopeAttrs(scopeAttrs);
+  const mergedPortalClassName = cn(scopePortalProps.className, portalProps?.className) || undefined;
 
   return (
     <PreviewCardPrimitive.Portal
-      {...portalDataAttrs}
-      {...(sepiaClassName ? { className: sepiaClassName } : {})}
+      {...scopePortalProps}
       {...portalProps}
+      {...(mergedPortalClassName ? { className: mergedPortalClassName } : {})}
     >
       <PreviewCardPrimitive.Positioner
         {...dataAttrs}
         align={align}
+        alignOffset={alignOffset}
         anchor={anchor}
         className="z-[var(--z-popup)]"
+        collisionAvoidance={collisionAvoidance}
+        collisionBoundary={collisionBoundary}
+        collisionPadding={collisionPadding}
         data-control-family="popup"
         data-popup-kind="preview-card"
         data-slot="preview-card-positioner"
+        side={side}
         sideOffset={sideOffset}
         style={popupZStyle}
       >

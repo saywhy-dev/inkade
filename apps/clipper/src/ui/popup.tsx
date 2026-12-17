@@ -96,6 +96,7 @@ function PopupView() {
           className="h-auto min-h-0 w-full flex-initial"
           lockAxis="x"
           overscrollContain
+          scrollbarGutter="auto"
           viewportClassName="max-h-full"
         >
           <div className="flex flex-col gap-2.5 px-[14px] pt-2.5 pb-[14px]">

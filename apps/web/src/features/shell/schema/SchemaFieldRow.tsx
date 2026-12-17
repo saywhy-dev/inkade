@@ -7,6 +7,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
   cn,
+  DropIndicator,
   Input,
   PropertyOptionPill,
   Select,
@@ -20,7 +21,11 @@ import {
 import { GripVerticalIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { bindPragmaticDraggable, bindPragmaticDropTarget } from "../../shared/pragmatic-dnd.ts";
+import {
+  bindPragmaticCardDropTarget,
+  bindPragmaticDraggable,
+  type PragmaticDropEdge,
+} from "../../shared/pragmatic-dnd.ts";
 import {
   NUMBER_FORMAT_VALUES,
   parseOptionsLines,
@@ -39,10 +44,21 @@ export interface SchemaFieldRowProps {
   readonly onReorder: (fromIndex: number, toIndex: number) => void;
 }
 
-function resolveSchemaRowBorderClass(error: string | undefined, dragOver: boolean): string {
-  if (error) return "border-destructive/70";
-  if (dragOver) return "border-primary bg-brand-subtle/30";
-  return "border-border/80";
+function resolveSchemaRowBorderClass(error: string | undefined): string {
+  return error ? "border-destructive/70" : "border-border/80";
+}
+
+export function resolveSchemaDropTargetIndex(
+  fromIndex: number,
+  targetIndex: number,
+  edge: PragmaticDropEdge,
+): number | null {
+  if (!Number.isInteger(fromIndex) || !Number.isInteger(targetIndex) || fromIndex === targetIndex) {
+    return null;
+  }
+  const rawInsertIndex = edge === "top" ? targetIndex : targetIndex + 1;
+  const adjustedIndex = fromIndex < rawInsertIndex ? rawInsertIndex - 1 : rawInsertIndex;
+  return adjustedIndex === fromIndex ? null : adjustedIndex;
 }
 
 function SchemaFieldTypeOptions({
@@ -190,9 +206,9 @@ function useSchemaFieldRowDnd(args: {
   readonly index: number;
   readonly readOnly: boolean;
   readonly onReorder: (fromIndex: number, toIndex: number) => void;
-}): boolean {
+}): PragmaticDropEdge | null {
   const { rowRef, handleRef, index, readOnly, onReorder } = args;
-  const [dragOver, setDragOver] = useState(false);
+  const [dropEdge, setDropEdge] = useState<PragmaticDropEdge | null>(null);
 
   useEffect(() => {
     const rowEl = rowRef.current;
@@ -200,16 +216,16 @@ function useSchemaFieldRowDnd(args: {
     if (!rowEl || readOnly) return;
     const binding = buildSchemaRowDragBinding({ rowEl, handleEl, index });
     const cleanDrag = binding ? bindPragmaticDraggable(binding) : undefined;
-    const cleanDrop = bindPragmaticDropTarget({
+    const cleanDrop = bindPragmaticCardDropTarget({
       element: rowEl,
-      canDrop: ({ sourceData }) =>
-        sourceData.type === "schema-field-row" && sourceData.index !== index,
-      onDragEnter: () => setDragOver(true),
-      onDragLeave: () => setDragOver(false),
-      onDrop: ({ sourceData }) => {
-        setDragOver(false);
+      sourceType: "schema-field-row",
+      canDrop: ({ sourceData }) => sourceData.index !== index,
+      onEdgeChange: setDropEdge,
+      onDrop: ({ sourceData, edge }) => {
+        setDropEdge(null);
         const fromIdx = Number(sourceData.index);
-        if (Number.isInteger(fromIdx) && fromIdx !== index) onReorder(fromIdx, index);
+        const toIndex = resolveSchemaDropTargetIndex(fromIdx, index, edge);
+        if (toIndex !== null) onReorder(fromIdx, toIndex);
       },
     });
     return () => {
@@ -218,7 +234,7 @@ function useSchemaFieldRowDnd(args: {
     };
   }, [handleRef, index, onReorder, readOnly, rowRef]);
 
-  return dragOver;
+  return dropEdge;
 }
 
 export function SchemaFieldRow({
@@ -234,16 +250,18 @@ export function SchemaFieldRow({
   const { t } = useInkadeTranslation();
   const rowRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<HTMLButtonElement>(null);
-  const dragOver = useSchemaFieldRowDnd({ rowRef, handleRef, index, readOnly, onReorder });
+  const dropEdge = useSchemaFieldRowDnd({ rowRef, handleRef, index, readOnly, onReorder });
 
   return (
     <div
       className={cn(
-        "flex flex-col gap-2.5 rounded-xl border bg-background p-3 transition-colors",
-        resolveSchemaRowBorderClass(error, dragOver),
+        "relative flex flex-col gap-2.5 rounded-xl border bg-background p-3 transition-colors",
+        resolveSchemaRowBorderClass(error),
       )}
       ref={rowRef}
     >
+      {dropEdge === "top" ? <DropIndicator placement="before" /> : null}
+      {dropEdge === "bottom" ? <DropIndicator placement="after" /> : null}
       <div className="flex flex-wrap items-center gap-2">
         {!readOnly && (
           <Button

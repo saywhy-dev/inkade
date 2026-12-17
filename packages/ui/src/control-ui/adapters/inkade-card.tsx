@@ -34,7 +34,7 @@ export function Card({
       className={cn(
         elevation === "raised" && surface !== "embedded" && "shadow-[var(--shadow-card)]",
         surface === "embedded" &&
-          "rounded-[var(--nest-radius,var(--radius-control))] border-0 bg-muted/35 shadow-none",
+          "rounded-[var(--nest-radius,var(--radius-control))] border-0 bg-muted/35 shadow-none [--cui-card-gap:calc(var(--spacing)*3)] [--cui-card-padding-block:calc(var(--spacing)*3)] [--cui-card-padding-inline:calc(var(--spacing)*4)]",
         className,
       )}
       data-elevation={elevation}

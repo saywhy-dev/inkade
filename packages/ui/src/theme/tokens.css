@@ -36,6 +36,7 @@
      half of their own inter-control gap, so adjacent invisible hit boxes touch but never overlap. */
   --inkade-touch-expand-inline-pad: 0px;
   --inkade-touch-expand-block-pad: 0px;
+  --inkade-resize-offset: 0px;
   --z-raised: 10;
   --z-sticky: 20;
   --z-rail: 25;

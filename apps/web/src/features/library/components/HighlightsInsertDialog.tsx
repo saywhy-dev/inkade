@@ -76,7 +76,7 @@ export function HighlightsInsertDialog({
             type="text"
             value={searchText}
           />
-          <ScrollArea className="max-h-64" scrollFade>
+          <ScrollArea className="max-h-64" lockAxis="x" scrollFade>
             <SelectPopoverList<DocumentId>
               ariaLabel={t("library.highlightsInsertTargetLabel")}
               emptyLabel={t("library.highlightsInsertTargetEmpty")}

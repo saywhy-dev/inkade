@@ -34,11 +34,18 @@ export function adaptSolarIcon<P extends object>(
   defaultStrokeWidth?: number,
 ): InkadeIconComponent {
   function AdaptedSolarIcon(props: InkadeIconProps): React.ReactElement {
-    const { duotone: _duotone, className, title, strokeWidth, ...rest } = props;
+    const { duotone: _duotone, className, title, strokeWidth, style, ...rest } = props;
     const accessible = hasAccessibleName(props);
     const resolvedStrokeWidth = strokeWidth ?? defaultStrokeWidth;
+    // Prevent @solar-icons/react IconBase from injecting `fontSize: "var(--solar-size, 24px)"` when `size` is omitted,
+    // without setting inline width/height so Tailwind `size-*` and `--cui-button-icon` always win.
+    const resolvedStyle: React.CSSProperties | undefined =
+      rest.size === undefined && !(style && "fontSize" in style)
+        ? { ...style, fontSize: "inherit" }
+        : style;
     return renderAdaptedIcon(Comp, {
       ...rest,
+      ...(resolvedStyle !== undefined ? { style: resolvedStyle } : {}),
       ...(resolvedStrokeWidth !== undefined ? { strokeWidth: resolvedStrokeWidth } : {}),
       ...(title !== undefined && rest.alt === undefined ? { alt: title } : {}),
       ...(!accessible && rest["aria-hidden"] === undefined ? { "aria-hidden": true } : {}),

@@ -40,7 +40,7 @@ function DailyOutlineScrollCanvas({
   readonly displayNodes: readonly OutlineNode[];
 }): React.ReactElement {
   return (
-    <ScrollArea className="min-h-0 flex-1" opticalFade>
+    <ScrollArea className="min-h-0 flex-1" lockAxis="x" opticalFade>
       <div
         className={cn(
           "relative flex flex-col gap-6 pb-8 transition-opacity duration-[var(--duration-quick)]",

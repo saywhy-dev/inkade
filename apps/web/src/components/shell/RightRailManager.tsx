@@ -93,7 +93,7 @@ function RightRailBody({
     return (
       <div className="flex h-full flex-col bg-sidebar text-foreground">
         <RailHeader closeAriaLabel={t("nav.closeRightRail")} isDrawer={isDrawer} onClose={onCloseRightRail} title={t("nav.sidebarModeDoc")} />
-        <ScrollArea className="min-h-0 flex-1" scrollFade><div className="p-3.5">{tocPanel}</div></ScrollArea>
+        <ScrollArea className="min-h-0 flex-1" lockAxis="x" scrollFade><div className="p-3.5">{tocPanel}</div></ScrollArea>
       </div>
     );
   }

@@ -31,5 +31,18 @@ describe("DatePicker & TimePicker contracts", () => {
     expect(html).toContain("2026-12-05");
     expect(html).toContain('data-testid="tp-1"');
     expect(html).toContain("09:30");
+
+    const sizesHtml = renderToStaticMarkup(
+      <InkadeI18nProvider locale="zh-CN">
+        <div>
+          <DatePicker onChange={() => {}} size="xs" testId="dp-xs" value="" />
+          <DatePicker onChange={() => {}} size="sm" testId="dp-sm" value="" />
+          <DatePicker onChange={() => {}} size="default" testId="dp-default" value="" />
+        </div>
+      </InkadeI18nProvider>,
+    );
+    expect(sizesHtml).toContain("h-7 px-2 text-xs gap-1.5 sm:h-6");
+    expect(sizesHtml).toContain("h-8 px-2.5 text-xs gap-1.5 sm:h-7");
+    expect(sizesHtml).toContain("h-9 px-3 text-sm gap-2 sm:h-8");
   });
 });

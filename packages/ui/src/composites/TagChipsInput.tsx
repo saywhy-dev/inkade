@@ -469,8 +469,8 @@ export function TagChipsInput({
           <SelectPopoverList
             activeIndex={activeIndex}
             className="rounded-[var(--radius-menu)] border border-border bg-popover p-1 text-xs text-popover-foreground shadow-[var(--elevation-raised)]"
-            listClassName="max-h-40 overflow-y-auto"
             listboxId={listboxId}
+            maxHeightClassName="max-h-40"
             onActiveIndexChange={setActiveIndex}
             onOptionMouseDown={(e) => e.preventDefault()}
             onSelect={(opt) => addSingleTag(opt.value)}

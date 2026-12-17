@@ -314,6 +314,8 @@ export function LibraryStudioContentPane({
       ) : (
         <ScrollArea
           className="min-h-0 flex-1"
+          lockAxis={viewMode === "table" ? undefined : "x"}
+          scrollbarGutter={viewMode === "table" ? "auto" : undefined}
           scrollFade
           viewportClassName={viewMode === "table" ? "inkade-scroll-fade-x overflow-x-auto scroll-px-3" : undefined}
           viewportRef={studioScrollRef}

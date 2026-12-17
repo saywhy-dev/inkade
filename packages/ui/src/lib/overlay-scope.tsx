@@ -23,6 +23,8 @@ export interface InkadeSkinScopeValue {
 }
 
 export const InkadeSkinScopeContext = createContext<InkadeSkinScopeValue | null>(null);
+export const DEFAULT_COLLISION_PADDING = 12;
+
 const InkadePaperScopeContext = createContext<boolean>(false);
 export const InkadeModalDepthContext = createContext<number>(0);
 
@@ -36,12 +38,17 @@ const InkadeOverlayAnchorContext = createContext<InkadeOverlayAnchorContextValue
 );
 
 export function InkadeOverlayAnchorProvider({
+  anchor: explicitAnchor,
   children,
 }: {
+  readonly anchor?: InkadeElementRefOrTarget;
   readonly children: React.ReactNode;
 }): React.ReactElement {
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const value = useMemo(() => ({ anchor, setAnchor }), [anchor]);
+  const parentCtx = useContext(InkadeOverlayAnchorContext);
+  const [triggerAnchor, setTriggerAnchor] = useState<HTMLElement | null>(null);
+  const resolvedExplicitAnchor = resolveElementTarget(explicitAnchor);
+  const anchor = resolvedExplicitAnchor ?? triggerAnchor ?? parentCtx?.anchor ?? null;
+  const value = useMemo(() => ({ anchor, setAnchor: setTriggerAnchor }), [anchor]);
   return <InkadeOverlayAnchorContext value={value}>{children}</InkadeOverlayAnchorContext>;
 }
 

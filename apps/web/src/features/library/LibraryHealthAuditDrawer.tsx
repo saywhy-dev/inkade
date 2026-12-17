@@ -279,7 +279,7 @@ export function LibraryHealthAuditDrawer({
           </div>
         )}
 
-        <ScrollArea className="min-h-0 flex-1">
+        <ScrollArea className="min-h-0 flex-1" lockAxis="x">
           <div className="flex flex-col gap-3 p-4">
             <HealthAuditScanContent
               applyingFindingId={applyingFindingId}

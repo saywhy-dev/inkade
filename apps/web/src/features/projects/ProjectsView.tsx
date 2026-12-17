@@ -217,7 +217,7 @@ function ProjectsBodyGrid({
     );
   }
   return (
-    <ScrollArea className="min-h-0 flex-1" scrollFade viewportRef={scrollViewportRef}>
+    <ScrollArea className="min-h-0 flex-1" lockAxis="x" scrollFade viewportRef={scrollViewportRef}>
       <div className="grid grid-cols-1 gap-3 p-4 md:grid-cols-2 lg:grid-cols-3 lg:p-6" data-testid="projects-grid">
         {projects.map((project) => (
           <ProjectListCard

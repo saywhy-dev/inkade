@@ -104,7 +104,7 @@ export function BoardLane({
 
       <div
         className={cn(
-          "flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2 [&>*]:shrink-0 [&>.contents>*]:shrink-0",
+          "flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2 [scrollbar-gutter:stable] [&>*]:shrink-0 [&>.contents>*]:shrink-0",
           bodyClassName,
         )}
         data-slot="board-lane-body"

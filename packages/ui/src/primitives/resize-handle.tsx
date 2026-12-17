@@ -1,6 +1,5 @@
 "use client";
 
-import { GripHorizontalIcon, GripVerticalIcon } from "../icons/index.ts";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useIsomorphicLayoutEffect, useLocalStorage } from "usehooks-ts";
@@ -99,8 +98,9 @@ export interface ResizeHandleProps {
 const KEYBOARD_STEP_PX = 8;
 
 /**
- * Hairline 1px split handle with an 8px hit target, bold centered rail and grip pill on
- * hover/drag, self-healing window-scoped pointer capture, double-click reset, and arrow nudging.
+ * Hairline 1px split handle with an 8px hit target, full-height soft-faded 1.5px rail with a
+ * GPU-translated quadratic cursor-following sheen, self-healing pointer capture, double-click
+ * reset, and arrow nudging.
  */
 export function ResizeHandle({
   orientation = "vertical",
@@ -129,6 +129,34 @@ export function ResizeHandle({
   });
 
   const isVertical = orientation === "vertical";
+
+  const updatePointerSheen = useCallback(
+    (clientX: number, clientY: number) => {
+      const el = handleElRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const span = isVertical ? rect.height : rect.width;
+      if (span <= 0) return;
+      const center = isVertical ? rect.top + rect.height / 2 : rect.left + rect.width / 2;
+      const coord = isVertical ? clientY : clientX;
+      const offset = clamp(coord - center, -span / 2, span / 2);
+      el.style.setProperty("--inkade-resize-offset", `${Math.round(offset)}px`);
+    },
+    [isVertical],
+  );
+
+  const handlePointerHover = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      updatePointerSheen(event.clientX, event.clientY);
+    },
+    [updatePointerSheen],
+  );
+
+  const handleFocus = useCallback(() => {
+    if (!isDraggingRef.current) {
+      handleElRef.current?.style.removeProperty("--inkade-resize-offset");
+    }
+  }, []);
 
   const endDrag = useCallback(() => {
     if (cleanupWindowListenersRef.current) {
@@ -168,6 +196,7 @@ export function ResizeHandle({
       isDraggingRef.current = true;
       activePointerIdRef.current = event.pointerId;
       lastCoordRef.current = isVertical ? event.clientX : event.clientY;
+      updatePointerSheen(event.clientX, event.clientY);
       setDragging(true);
 
       trySetPointerCapture(event.currentTarget, event.pointerId);
@@ -187,6 +216,7 @@ export function ResizeHandle({
             return;
           }
           if (lastCoordRef.current === null) return;
+          updatePointerSheen(moveEvent.clientX, moveEvent.clientY);
           const current = isVertical ? moveEvent.clientX : moveEvent.clientY;
           const delta = current - lastCoordRef.current;
           if (delta !== 0) {
@@ -227,7 +257,7 @@ export function ResizeHandle({
 
       onResizeStart?.();
     },
-    [endDrag, isVertical, onResizeStart],
+    [endDrag, isVertical, onResizeStart, updatePointerSheen],
   );
 
   const handleKeyDown = useCallback(
@@ -261,49 +291,39 @@ export function ResizeHandle({
       aria-valuemin={valueMin}
       aria-valuenow={valueNow}
       className={cn(
-        "group relative z-10 shrink-0 select-none touch-none overflow-visible bg-[var(--inkade-divider)] outline-none transition-colors duration-[var(--duration-quick)] hover:z-20 hover:bg-[var(--inkade-divider-strong)] focus-visible:z-20 data-[resizing=true]:z-30",
+        "group relative z-10 shrink-0 select-none touch-none overflow-visible bg-[var(--inkade-divider)] outline-none hover:z-20 focus-visible:z-20 data-[resizing=true]:z-30",
         isVertical
           ? "h-full w-px cursor-col-resize after:absolute after:inset-y-0 after:-left-[4px] after:-right-[4px] after:content-['']"
           : "h-px w-full cursor-row-resize after:absolute after:inset-x-0 after:-top-[4px] after:-bottom-[4px] after:content-['']",
-        "focus-visible:bg-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)]",
+        "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)]",
         className,
       )}
       data-orientation={orientation}
       data-resizing={dragging ? "true" : undefined}
       data-slot="resize-handle"
       onDoubleClick={onReset}
+      onFocus={handleFocus}
       onKeyDown={handleKeyDown}
       onLostPointerCapture={endDrag}
       onPointerCancel={endDrag}
       onPointerDown={handlePointerDown}
+      onPointerEnter={handlePointerHover}
+      onPointerMove={handlePointerHover}
       ref={handleElRef}
       role="separator"
       tabIndex={0}
     >
       <span
         aria-hidden="true"
-        className={cn(
-          "pointer-events-none absolute rounded-full bg-transparent transition-[background-color,width,height] duration-[var(--duration-quick)]",
-          isVertical
-            ? "inset-y-0 left-1/2 w-[2px] -translate-x-1/2 group-hover:bg-foreground/30 group-focus-visible:bg-primary/70"
-            : "inset-x-0 top-1/2 h-[2px] -translate-y-1/2 group-hover:bg-foreground/30 group-focus-visible:bg-primary/70",
-          dragging && (isVertical ? "w-[2.5px] bg-primary" : "h-[2.5px] bg-primary"),
-        )}
-      />
-      <span
-        aria-hidden="true"
-        className={cn(
-          "pointer-events-none absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-background/95 text-muted-foreground opacity-0 shadow-xs transition-[opacity,border-color,color,background-color] duration-[var(--duration-quick)] group-hover:opacity-100 group-focus-visible:opacity-100",
-          isVertical ? "h-7 w-3" : "h-3 w-7",
-          dragging && "border-primary/60 bg-background text-primary opacity-100",
-        )}
-        data-slot="resize-handle-grip"
+        className="inkade-resize-rail"
+        data-orientation={orientation}
+        data-slot="resize-handle-rail"
       >
-        {isVertical ? (
-          <GripVerticalIcon className="size-2.5 shrink-0" />
-        ) : (
-          <GripHorizontalIcon className="size-2.5 shrink-0" />
-        )}
+        <span
+          className="inkade-resize-sheen"
+          data-orientation={orientation}
+          data-slot="resize-handle-grip"
+        />
       </span>
     </div>
   );

@@ -32,7 +32,7 @@ export function DailyFocusRail({
       className="flex h-full w-full flex-col overflow-hidden"
       data-testid="daily-focus-rail"
     >
-      <ScrollArea className="min-h-0 flex-1" scrollFade>
+      <ScrollArea className="min-h-0 flex-1" lockAxis="x" scrollFade>
         <div className="flex flex-col divide-y divide-border/60 p-3.5">
           <DailyFocusTasksSection state={state} />
           {unreadAgentDocsCount > 0 && (

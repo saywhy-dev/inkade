@@ -106,5 +106,29 @@ describe("Inkade switchable icon pack engine", () => {
     expect(phosphorDuotoneHtml).toContain("inkade-icon--phosphor");
     expect(phosphorDuotoneHtml).toContain('opacity="0.2"');
     expect(phosphorDuotoneHtml).not.toContain("duotone=");
+
+    // Solar default & custom icons without explicit size use 1em attributes and never inject a 24px fallback or inline width/height
+    const bareSolarHtml = renderToStaticMarkup(<SearchIcon className="size-3.5" />);
+    expect(bareSolarHtml).toContain('width="1em"');
+    expect(bareSolarHtml).toContain('height="1em"');
+    expect(bareSolarHtml).toContain("size-3.5");
+    expect(bareSolarHtml).not.toContain("--solar-size");
+    expect(bareSolarHtml).not.toContain("24px");
+    expect(bareSolarHtml).not.toMatch(/style="[^"]*(?:width|height)\s*:/);
+
+    const customSlashHtml = renderToStaticMarkup(<InkadeIcon className="size-3.5" name="slash" />);
+    expect(customSlashHtml).toContain('width="1em"');
+    expect(customSlashHtml).toContain('height="1em"');
+    expect(customSlashHtml).not.toContain("--solar-size");
+    expect(customSlashHtml).not.toContain("24px");
+    expect(customSlashHtml).not.toMatch(/style="[^"]*(?:width|height)\s*:/);
+
+    const inheritedSolarHtml = renderToStaticMarkup(<SearchIcon />);
+    expect(inheritedSolarHtml).toContain("font-size:inherit");
+    expect(inheritedSolarHtml).not.toContain("24px");
+
+    const explicitFontSizeHtml = renderToStaticMarkup(<SearchIcon style={{ fontSize: "18px" }} />);
+    expect(explicitFontSizeHtml).toContain("font-size:18px");
+    expect(explicitFontSizeHtml).not.toContain("font-size:inherit");
   });
 });

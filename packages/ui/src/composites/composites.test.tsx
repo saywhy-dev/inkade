@@ -169,6 +169,8 @@ describe("EmptyState family", () => {
 
     const settingsHtml = renderToStaticMarkup(<SettingsEmptyCard title="No tokens" />);
     expect(settingsHtml).toContain("border-dashed");
+    expect(settingsHtml).toContain("py-6");
+    expect(settingsHtml).not.toContain("py-10");
     expect(settingsHtml).toContain("No tokens");
   });
 });
@@ -365,6 +367,8 @@ describe("EmptyState dashed surface & SelectPopoverList", () => {
     );
     expect(emptyHtml).toContain('data-surface="dashed"');
     expect(emptyHtml).toContain("border-dashed");
+    expect(emptyHtml).toContain("py-6");
+    expect(emptyHtml).not.toContain("py-10");
     expect(emptyHtml).toContain("Nothing here");
 
     const options: SelectPopoverOption[] = [
@@ -410,6 +414,8 @@ describe("Wave 2A container surface, geometry, menu alignment, and CSS token upg
     expect(html).toContain('data-inkade-surface="standalone"');
     expect(html).toContain('data-inkade-surface="embedded"');
     expect(html).toContain("border-0");
+    expect(html).toContain("[scrollbar-gutter:stable]");
+    expect(html).toContain("--cui-card-padding-block");
     expect(html).toContain("[&amp;&gt;*]:shrink-0");
     expect(html).toContain("Card 25");
   });
