@@ -14,6 +14,7 @@ export function DailyFocusRail({
   const {
     t,
     navigation,
+    isReadOnly,
     focusRailOpen,
     allDocsQuery,
     unreadAgentDocsCount,
@@ -68,7 +69,7 @@ export function DailyFocusRail({
               items={serendipityPicks}
               loading={allDocsQuery.isPending}
               onOpenDoc={(docId) => navigation.openDocument(docId)}
-              onQuoteToToday={(doc) => void handleQuoteToToday(doc)}
+              onQuoteToToday={!isReadOnly ? (doc) => void handleQuoteToToday(doc) : undefined}
               quotingDocId={quotingDocId}
             />
           </div>

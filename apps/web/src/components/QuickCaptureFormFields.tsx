@@ -4,27 +4,26 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeTags, useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import {
   Badge, Button, cn, FormControl, FormField, FormItem, FormMessage, Input,
-  SpaceIcon, Spinner, TagPill, isSemanticHue, type SemanticHue,
+  SpaceIcon, Spinner, TagChipsInput, TagPill, isSemanticHue, type SemanticHue, type TagSuggestionItem,
 } from "@inkade/ui";
 import {
-  ArrowRightIcon, CheckCircleIcon, CloseIcon, GlobeIcon, HashtagIcon, Link2Icon, SparklesIcon,
+  ArrowRightIcon, CheckCircleIcon, GlobeIcon, Link2Icon, SparklesIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { parseCaptureTags } from "../features/capture/quick-capture-core.ts";
 import { getTodayDailyDate } from "../features/shell/dates.ts";
+import { SpacePicker } from "../features/shell/pickers/SpacePicker.tsx";
 import { TaskComposerTokenChips } from "../features/tasks/composer/TaskComposerTokenChips.tsx";
-import { EntityPickerPopover } from "../features/shell/EntityPickerPopover.tsx";
 import { aggregateTagCounts } from "./shell/workspace-documents.ts";
 import { VoiceCaptureBar } from "./VoiceCaptureBar.tsx";
 import { ComposerAttachmentTray } from "./quick-capture/composer-attachment-tray.tsx";
-import { TagsPickerChip } from "./quick-capture/composer-chips.tsx";
 import { QuickCaptureChipBar } from "./quick-capture/composer-controls.tsx";
 import { resolveQuickCaptureTaskIntent } from "./quick-capture/quick-capture-task-intent.ts";
 import {
   QuickCaptureDisclosure, useQuickCaptureActions, useQuickCaptureAttachments, useQuickCaptureDraft,
 } from "./quick-capture/quick-capture-context.tsx";
-import { isImageAttachment, removeTagText } from "./quick-capture/quick-capture-types.ts";
+import { isImageAttachment } from "./quick-capture/quick-capture-types.ts";
 
 function QuickCaptureTaskTokenChips(): React.ReactElement | null {
   const draft = useQuickCaptureDraft();
@@ -206,10 +205,10 @@ function resolveQuickCaptureTagColor(tag: string, workspaceTags: readonly Worksp
 }
 
 function QuickCaptureOptionalFields({
-  tagsFieldVisible, urlFieldVisible, tagOptions, workspaceTags,
+  tagsFieldVisible, urlFieldVisible, tagSuggestions, workspaceTags,
 }: {
   readonly tagsFieldVisible: boolean; readonly urlFieldVisible: boolean;
-  readonly tagOptions: readonly string[]; readonly workspaceTags: readonly WorkspaceTagEntry[];
+  readonly tagSuggestions: readonly TagSuggestionItem[]; readonly workspaceTags: readonly WorkspaceTagEntry[];
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const draft = useQuickCaptureDraft();
@@ -219,38 +218,34 @@ function QuickCaptureOptionalFields({
   return (
     <>
       <QuickCaptureDisclosure open={tagsFieldVisible}>
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-1">
-            {selectedTags.map((tag) => (
-              <span className="group/tag inline-flex items-center gap-0.5" key={tag}>
-                <TagPill color={resolveQuickCaptureTagColor(tag, workspaceTags)} size="sm" tag={tag} />
-                <Button
-                  aria-label={t("document.removeTagAria", { tag })}
-                  className="size-4 rounded-full"
-                  onClick={() => draft.form.setValue("tagsText", removeTagText(draft.tagsText, tag), { shouldDirty: true })}
-                  size="icon-xs"
-                  type="button"
-                  variant="ghost"
-                >
-                  <CloseIcon />
-                </Button>
-              </span>
-            ))}
-            <TagsPickerChip tagOptions={tagOptions} />
-          </div>
-          <FormField
-            control={draft.form.control}
-            name="tagsText"
-            render={({ field }) => (
-              <FormItem className="w-full gap-1">
-                <FormControl>
-                  <Input {...field} aria-label={t("dialogs.tagsOptionalLabel")} className="w-full" placeholder={t("dialogs.quickCaptureTagsPlaceholder")} size="sm" startAddon={<HashtagIcon />} />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-        </div>
+        <FormField
+          control={draft.form.control}
+          name="tagsText"
+          render={() => (
+            <FormItem className="w-full gap-1">
+              <FormControl>
+                <TagChipsInput
+                  id="quick-capture-tags-input"
+                  onChange={(next) => draft.form.setValue("tagsText", next.join(", "), { shouldDirty: true })}
+                  placeholder={t("dialogs.quickCaptureTagsPlaceholder")}
+                  ref={actions.tagsInputRef}
+                  renderTag={(tag, onRemove) => (
+                    <TagPill
+                      color={resolveQuickCaptureTagColor(tag, workspaceTags)}
+                      onRemove={onRemove}
+                      removeLabel={t("document.removeTagAria", { tag })}
+                      size="sm"
+                      tag={tag}
+                    />
+                  )}
+                  suggestions={tagSuggestions}
+                  tags={selectedTags}
+                />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
       </QuickCaptureDisclosure>
 
       <QuickCaptureDisclosure open={urlFieldVisible}>
@@ -292,13 +287,12 @@ function QuickCaptureUrlBanner({ onNavigateDoc }: { readonly onNavigateDoc: (doc
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             {draft.mode !== "inbox" ? (
-              <EntityPickerPopover<SpaceId>
+              <SpacePicker
                 align="end"
+                ariaLabel={t("dialogs.ingestTargetSpaceLabel")}
                 onChange={(val) => actions.setIngestSpaceId(val)}
-                options={draft.activeSpaces.map((s) => ({
-                  value: s.id, label: s.name, icon: <SpaceIcon color={s.color} icon={s.icon} size="xs" />,
-                }))}
                 side="top"
+                spaces={draft.activeSpaces}
                 trigger={
                   <Button aria-label={t("dialogs.ingestTargetSpaceLabel")} size="xs" type="button" variant="outline">
                     {selectedIngestSpace ? (
@@ -410,14 +404,16 @@ export function QuickCaptureFormFields({
       ? asSpaceId(draft.spaceId)
       : draft.defaultInboxSpaceId;
   const showTitle = draft.mode === "note" || draft.mode === "task";
-  const tagOptions = useMemo(() => {
+  const tagSuggestions = useMemo<readonly TagSuggestionItem[]>(() => {
     if (workspaceTags.length > 0) {
       return [...workspaceTags]
         .sort((a, b) => (b.count !== a.count ? b.count - a.count : a.tagKey.localeCompare(b.tagKey)))
         .slice(0, 24)
-        .map((entry) => entry.displayName || entry.tagKey);
+        .map((entry) => ({ tag: entry.displayName || entry.tagKey, count: entry.count }));
     }
-    return aggregateTagCounts(draft.composerDocs).slice(0, 24).map((item) => item.tag);
+    return aggregateTagCounts(draft.composerDocs)
+      .slice(0, 24)
+      .map((item) => ({ tag: item.tag, count: item.count }));
   }, [draft.composerDocs, workspaceTags]);
 
   return (
@@ -467,7 +463,7 @@ export function QuickCaptureFormFields({
       </QuickCaptureDisclosure>
 
       <QuickCaptureOptionalFields
-        tagOptions={tagOptions}
+        tagSuggestions={tagSuggestions}
         tagsFieldVisible={tagsFieldVisible}
         urlFieldVisible={urlFieldVisible}
         workspaceTags={workspaceTags}

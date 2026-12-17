@@ -91,7 +91,7 @@ export interface TasksResource {
   claimDueReminders(input?: ClaimDueRemindersInput): Promise<ClaimDueRemindersResponse>;
   listReminders(taskId: TaskId): Promise<readonly TaskReminderRecord[]>;
   createReminder(taskId: TaskId, input: CreateTaskReminderInput): Promise<TaskReminderRecord>;
-  deleteReminder(reminderId: TaskReminderId): Promise<void>;
+  deleteReminder(reminderId: TaskReminderId, taskId?: TaskId): Promise<void>;
   listFocusSessions(taskId: TaskId): Promise<readonly FocusSessionRecord[]>;
   startFocusSession(input: CreateFocusSessionInput): Promise<FocusSessionRecord>;
   stopFocusSession(
@@ -276,9 +276,10 @@ function createTaskTrackingActions(transport: InkadeHttpTransport) {
         body: JSON.stringify(input),
       });
     },
-    async deleteReminder(reminderId: TaskReminderId) {
+    async deleteReminder(reminderId: TaskReminderId, taskId?: TaskId) {
+      const query = buildQuery(taskId !== undefined ? { taskId } : {});
       await transport.requestJson<{ readonly deleted: boolean }>(
-        `/api/v1/task-reminders/${encodeURIComponent(reminderId)}`,
+        `/api/v1/task-reminders/${encodeURIComponent(reminderId)}${query}`,
         { method: "DELETE" },
       );
     },

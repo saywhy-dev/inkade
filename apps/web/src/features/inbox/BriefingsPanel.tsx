@@ -10,6 +10,7 @@ import { useBriefingJobs } from "./useBriefingJobs.ts";
 
 export interface BriefingsPanelProps {
   readonly className?: string | undefined;
+  readonly embedded?: boolean | undefined;
 }
 
 function BriefingPresetsBar({
@@ -66,28 +67,39 @@ function BriefingPresetsBar({
   );
 }
 
-export function BriefingsPanel({ className }: BriefingsPanelProps): React.ReactElement {
+export function BriefingsPanel({ className, embedded = false }: BriefingsPanelProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const state = useBriefingJobs();
 
-  return (
-    <Card className={cn("gap-4 p-5", className)} data-testid="briefings-panel">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-2">
-            <CalendarMarkIcon className="size-4 text-primary" />
-            <h2 className="text-base font-semibold tracking-tight text-foreground">{t("briefings.sectionTitle")}</h2>
-            {state.jobs.length > 0 ? <Badge size="sm" variant="secondary">{state.jobs.length}</Badge> : null}
+  const body = (
+    <>
+      {embedded ? (
+        !state.isReadOnly ? (
+          <div className="flex items-center justify-end gap-2">
+            <Button onClick={() => state.openCreateDialog()} size="sm" variant="default">
+              <PlusIcon />
+              <span>{t("briefings.newJobBtn")}</span>
+            </Button>
           </div>
-          <p className="text-xs text-muted-foreground">{t("briefings.sectionDesc")}</p>
+        ) : null
+      ) : (
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-2">
+              <CalendarMarkIcon className="size-4 text-primary" />
+              <h2 className="text-base font-semibold tracking-tight text-foreground">{t("briefings.sectionTitle")}</h2>
+              {state.jobs.length > 0 ? <Badge size="sm" variant="secondary">{state.jobs.length}</Badge> : null}
+            </div>
+            <p className="text-xs text-muted-foreground">{t("briefings.sectionDesc")}</p>
+          </div>
+          {!state.isReadOnly ? (
+            <Button onClick={() => state.openCreateDialog()} size="sm" variant="default">
+              <PlusIcon />
+              <span>{t("briefings.newJobBtn")}</span>
+            </Button>
+          ) : null}
         </div>
-        {!state.isReadOnly ? (
-          <Button onClick={() => state.openCreateDialog()} size="sm" variant="default">
-            <PlusIcon />
-            <span>{t("briefings.newJobBtn")}</span>
-          </Button>
-        ) : null}
-      </div>
+      )}
 
       {!state.isReadOnly ? (
         <BriefingPresetsBar
@@ -126,6 +138,7 @@ export function BriefingsPanel({ className }: BriefingsPanelProps): React.ReactE
               deletingPending={state.deletingJobPending}
               isReadOnly={state.isReadOnly}
               isRunningThis={state.runningJobId === job.id}
+              isTogglingThis={state.togglingJobId === job.id}
               job={job}
               key={job.id}
               onDelete={state.handleDeleteJob}
@@ -135,6 +148,7 @@ export function BriefingsPanel({ className }: BriefingsPanelProps): React.ReactE
               onToggleEnabled={state.handleToggleEnabled}
               onUndoBatch={state.handleUndoBatch}
               runs={state.runsByJobId.get(job.id) ?? []}
+              surface={embedded ? "standalone" : "embedded"}
               undoingBatchId={state.undoingBatchId}
             />
           ))}
@@ -156,6 +170,20 @@ export function BriefingsPanel({ className }: BriefingsPanelProps): React.ReactE
         savingPending={state.savingPending}
         setDraft={state.setDraft}
       />
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className={cn("flex flex-col gap-4", className)} data-testid="briefings-panel">
+        {body}
+      </div>
+    );
+  }
+
+  return (
+    <Card className={cn("gap-4 p-5", className)} data-testid="briefings-panel">
+      {body}
     </Card>
   );
 }

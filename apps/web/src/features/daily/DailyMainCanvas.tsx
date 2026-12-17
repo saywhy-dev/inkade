@@ -100,19 +100,28 @@ function DailyOutlineScrollCanvas({
               }
               onFindOpenChange={setFindOpen}
               onFocusRootChange={state.setFocusRootId}
-              onMarkBindingRead={(binding) => state.markBindingReadMutation.mutate(binding.id)}
+              onMarkBindingRead={
+                state.isReadOnly
+                  ? undefined
+                  : (binding) => state.markBindingReadMutation.mutate(binding.id)
+              }
               onOpenBinding={state.openBindingTarget}
               onOpenBlockDeepLink={mirrorActions.handleOpenBlockDeepLink}
               onOpenDate={state.goDate}
               onOpenDocument={state.handleOpenDocument}
               onOpenMirroredSource={(mirrorId) => void mirrorActions.handleOpenMirroredSource(mirrorId)}
-              onPromoteToArticle={(rootNode, subtree) =>
-                void state.promoteOutlineNode({ documentId: dailyDoc.id, rootNode, subtree })
+              onPromoteToArticle={
+                state.isReadOnly
+                  ? undefined
+                  : (rootNode, subtree) =>
+                      void state.promoteOutlineNode({ documentId: dailyDoc.id, rootNode, subtree })
               }
               onRolloverAll={() => state.rolloverAllMutation.mutate()}
               onRolloverSelected={(ids) => state.rolloverSelectedMutation.mutate(ids)}
               onSearchWorkspaceNodes={mirrorActions.handleSearchWorkspaceNodes}
-              onUnbindBinding={(binding) => state.unbindMutation.mutate(binding.id)}
+              onUnbindBinding={
+                state.isReadOnly ? undefined : (binding) => state.unbindMutation.mutate(binding.id)
+              }
               readOnly={state.isReadOnly || state.dailyQuery.isPlaceholderData}
               rolloverDocDatesById={state.rolloverDocDatesById}
               rolloverTodos={state.rolloverTodos}

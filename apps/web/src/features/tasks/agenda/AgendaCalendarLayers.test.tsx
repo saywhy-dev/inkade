@@ -7,6 +7,7 @@ import {
   type UpdateCalendarSubscriptionInput,
 } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
+import { toastManager } from "@inkade/ui";
 import { act } from "react";
 import { installWebDomHarness, type WebDomHarness } from "../../../test-utils/dom-harness.ts";
 import { createTestInkadeClient } from "../../../test-utils/factories.ts";
@@ -52,7 +53,14 @@ describe("AgendaCalendarLayers", () => {
     harness.cleanup();
   });
 
-  async function mount(subscriptions: readonly CalendarSubscription[]) {
+  async function mount(
+    subscriptions: readonly CalendarSubscription[],
+    overrides?: {
+      readonly refreshResult?: { readonly subscription: CalendarSubscription; readonly syncedCount: number };
+      readonly createResult?: { readonly subscription: CalendarSubscription; readonly syncedCount: number };
+      readonly feedTokenError?: Error;
+    },
+  ) {
     harness = installWebDomHarness({ locale: "en-US" });
     const dashboard = {
       updates: [] as { readonly id: string; readonly input: UpdateCalendarSubscriptionInput }[],
@@ -60,9 +68,22 @@ describe("AgendaCalendarLayers", () => {
       deleted: [] as string[],
       colorModes: [] as string[],
       clipboard: [] as string[],
+      feedTokenMints: 0,
     };
     const client = createTestInkadeClient();
+    const origCreateFeedToken = client.calendar.createFeedToken.bind(client.calendar);
+    client.calendar.createFeedToken = (opts) => {
+      dashboard.feedTokenMints += 1;
+      return overrides?.feedTokenError ? Promise.reject(overrides.feedTokenError) : origCreateFeedToken(opts);
+    };
     client.calendar.listSubscriptions = () => Promise.resolve(subscriptions);
+    client.calendar.createSubscription = (input) =>
+      Promise.resolve(
+        overrides?.createResult ?? {
+          subscription: makeSubscription({ name: input.name, url: input.url }),
+          syncedCount: 2,
+        },
+      );
     client.calendar.updateSubscription = (id, input: UpdateCalendarSubscriptionInput) => {
       dashboard.updates.push({ id, input });
       return Promise.resolve(
@@ -76,7 +97,7 @@ describe("AgendaCalendarLayers", () => {
     };
     client.calendar.refreshSubscription = (id: Parameters<typeof client.calendar.refreshSubscription>[0]) => {
       dashboard.refreshed.push(id);
-      return Promise.resolve({ subscription: makeSubscription(), syncedCount: 3 });
+      return Promise.resolve(overrides?.refreshResult ?? { subscription: makeSubscription(), syncedCount: 3 });
     };
     client.calendar.deleteSubscription = (id: Parameters<typeof client.calendar.deleteSubscription>[0]) => {
       dashboard.deleted.push(id);
@@ -165,19 +186,36 @@ describe("AgendaCalendarLayers", () => {
     expect(dashboard.deleted).toEqual(["cal_layers"]);
   });
 
-  it("copies the outbound Inkade ICS feed URL", async () => {
+  it("mints an expiring ink_feed_ credential and copies the authenticated ICS feed URL", async () => {
     const dashboard = await mount([]);
     const layers = harness.container.querySelector<HTMLElement>('[data-testid="agenda-calendar-layers"]')!;
     const copyButton = [...layers.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
       button.textContent?.includes("Copy Inkade feed link"),
     );
-    click(copyButton);
     await act(async () => {
+      copyButton?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
       await Promise.resolve();
       await Promise.resolve();
     });
+    expect(dashboard.feedTokenMints).toBe(1);
     expect(dashboard.clipboard).toHaveLength(1);
     expect(dashboard.clipboard[0]).toContain("/api/v1/calendar/feed.ics");
+    expect(dashboard.clipboard[0]).toContain("token=ink_feed_test_secret");
+  });
+
+  it("shows localized error toast without copying when createFeedToken fails with 403", async () => {
+    const toasts: { readonly type?: string | undefined; readonly title?: unknown; readonly description?: unknown }[] = [];
+    const origAdd = toastManager.add.bind(toastManager);
+    toastManager.add = ((opts: Parameters<typeof toastManager.add>[0]) => { toasts.push({ type: opts.type, title: opts.title, description: opts.description }); return origAdd(opts); }) as typeof toastManager.add;
+    try {
+      const dashboard = await mount([], { feedTokenError: Object.assign(new Error("Internal ACL table denied"), { status: 403, code: "FORBIDDEN" }) });
+      const copyButton = [...harness.container.querySelector<HTMLElement>('[data-testid="agenda-calendar-layers"]')!.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Copy Inkade feed link"));
+      await act(async () => { copyButton?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); await Promise.resolve(); await Promise.resolve(); });
+      expect(dashboard.feedTokenMints).toBe(1);
+      expect(dashboard.clipboard).toHaveLength(0);
+      expect(toasts.some((item) => item.type === "success")).toBe(false);
+      expect(toasts).toContainEqual({ type: "error", title: "Calendar operation failed", description: "You do not have permission to perform this action." });
+    } finally { toastManager.add = origAdd; }
   });
 
   it("switches the task color mode and reports sync errors", async () => {
@@ -199,5 +237,93 @@ describe("AgendaCalendarLayers", () => {
     const layers = harness.container.querySelector<HTMLElement>('[data-testid="agenda-calendar-layers"]')!;
     expect(layers.querySelector('button[aria-label="Remove calendar"]')).toBeNull();
     expect(layers.textContent).toContain("Team ICS");
+  });
+
+  it("emits an error toast instead of fake 0-event success when manual refresh returns lastError", async () => {
+    const toasts: { readonly type?: string | undefined; readonly title?: unknown; readonly description?: unknown }[] = [];
+    const origAdd = toastManager.add.bind(toastManager);
+    toastManager.add = ((opts: Parameters<typeof toastManager.add>[0]) => {
+      toasts.push({ type: opts.type, title: opts.title, description: opts.description });
+      return origAdd(opts);
+    }) as typeof toastManager.add;
+
+    try {
+      await mount([makeSubscription()], {
+        refreshResult: {
+          subscription: makeSubscription({ lastError: "HTTP 502 Bad Gateway" }),
+          syncedCount: 0,
+        },
+      });
+      const row = harness.container.querySelector<HTMLElement>('[data-agenda-subscription="cal_layers"]')!;
+      await act(async () => {
+        row.querySelector('button[aria-label="Refresh feed"]')?.dispatchEvent(
+          new MouseEvent("click", { bubbles: true, cancelable: true }),
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(toasts.some((item) => item.type === "success")).toBe(false);
+      expect(toasts).toContainEqual({
+        type: "error",
+        title: "Calendar operation failed",
+        description: "HTTP 502 Bad Gateway",
+      });
+    } finally {
+      toastManager.add = origAdd;
+    }
+  });
+
+  it("emits an error toast instead of fake 0-event success when initial subscription sync returns lastError", async () => {
+    const toasts: { readonly type?: string | undefined; readonly title?: unknown; readonly description?: unknown }[] = [];
+    const origAdd = toastManager.add.bind(toastManager);
+    toastManager.add = ((opts: Parameters<typeof toastManager.add>[0]) => {
+      toasts.push({ type: opts.type, title: opts.title, description: opts.description });
+      return origAdd(opts);
+    }) as typeof toastManager.add;
+
+    try {
+      await mount([], {
+        createResult: {
+          subscription: makeSubscription({ lastError: "HTTP 404 Not Found" }),
+          syncedCount: 0,
+        },
+      });
+      const layers = harness.container.querySelector<HTMLElement>('[data-testid="agenda-calendar-layers"]')!;
+      const addButton = [...layers.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+        button.textContent?.includes("Subscribe"),
+      );
+      click(addButton);
+
+      const form = layers.querySelector("form")!;
+      const nameInput = form.querySelector<HTMLInputElement>('input[placeholder*="Team"]')!;
+      const urlInput = form.querySelector<HTMLInputElement>('input[type="url"]')!;
+      const setVal = (input: HTMLInputElement, val: string) => {
+        const proto = Object.getPrototypeOf(input) as HTMLInputElement;
+        Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(input, val);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+
+      await act(async () => {
+        setVal(nameInput, "Broken Feed");
+        setVal(urlInput, "https://example.com/broken.ics");
+        await Promise.resolve();
+      });
+      await act(async () => {
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(toasts.some((item) => item.type === "success")).toBe(false);
+      expect(toasts).toContainEqual({
+        type: "error",
+        title: "Calendar operation failed",
+        description: "HTTP 404 Not Found",
+      });
+    } finally {
+      toastManager.add = origAdd;
+    }
   });
 });

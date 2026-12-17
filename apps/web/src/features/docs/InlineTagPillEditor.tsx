@@ -1,8 +1,7 @@
 import type { WorkspaceTagEntry } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
-import { Button, TagPill } from "@inkade/ui";
-import { CloseIcon } from "@inkade/ui/icons";
+import { TagPill } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useState } from "react";
 import {
@@ -65,29 +64,22 @@ export function InlineTagPillEditor({
       {visibleTags.map((tag) => {
         const hue = resolveTagSemanticHue(tag, workspaceTags);
         return (
-          <span className="group/tag relative inline-flex shrink-0 items-center" key={tag}>
-            <TagPill
-              color={hue}
-              onClick={onNavigateTag ? () => onNavigateTag(tag) : undefined}
-              size="sm"
-              tag={tag}
-            />
-            {canEdit && (
-              <Button
-                aria-label={t("document.removeTagAria", { tag })}
-                className="relative ml-0.5 size-6 rounded-full opacity-100 transition-opacity duration-[var(--duration-quick)] [--inkade-touch-expand-block-pad:10px] [--inkade-touch-expand-inline-pad:10px] focus-visible:opacity-100 md:-ml-0.5 md:size-4 md:opacity-0 md:group-hover/tag:opacity-100 md:group-focus-within/tag:opacity-100 [@media(pointer:coarse)]:ml-0.5 [@media(pointer:coarse)]:size-6 [@media(pointer:coarse)]:opacity-100"
-                data-touch-expand="true"
-                onClick={() =>
-                  onUpdateTags?.(tags.filter((item) => normalizeTagLookupKey(item) !== normalizeTagLookupKey(tag)))
-                }
-                size="icon-xs"
-                type="button"
-                variant="ghost"
-              >
-                <CloseIcon />
-              </Button>
-            )}
-          </span>
+          <TagPill
+            color={hue}
+            key={tag}
+            onClick={onNavigateTag ? () => onNavigateTag(tag) : undefined}
+            onRemove={
+              canEdit
+                ? () =>
+                    onUpdateTags?.(
+                      tags.filter((item) => normalizeTagLookupKey(item) !== normalizeTagLookupKey(tag)),
+                    )
+                : undefined
+            }
+            removeLabel={canEdit ? t("document.removeTagAria", { tag }) : undefined}
+            size="sm"
+            tag={tag}
+          />
         );
       })}
       {hiddenStripTagCount > 0 ? (
@@ -106,6 +98,17 @@ export function InlineTagPillEditor({
           inputTestId={inputTestId}
           isStrip={isStrip}
           onSelectTag={(nextTag) => onUpdateTags?.([...tags, nextTag])}
+          onSelectTags={(nextTags) => {
+            const existingKeys = new Set(tags.map(normalizeTagLookupKey));
+            const appended: string[] = [];
+            for (const candidate of nextTags) {
+              const key = normalizeTagLookupKey(candidate);
+              if (!key || existingKeys.has(key)) continue;
+              existingKeys.add(key);
+              appended.push(candidate);
+            }
+            if (appended.length > 0) onUpdateTags?.([...tags, ...appended]);
+          }}
           workspaceTags={workspaceTags}
         />
       )}

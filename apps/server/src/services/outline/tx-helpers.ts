@@ -236,6 +236,7 @@ export async function restoreOutlineRevisionInTx(
   targetRevisionId: RevisionId,
   options: OutlineTxActorOptions & {
     readonly changeSummary?: string | undefined;
+    readonly expectedVersion?: number | undefined;
     readonly scope?: TokenScope | undefined;
     readonly enforceWriteScope?: boolean | undefined;
     readonly syncMirrorCluster?: ((
@@ -277,6 +278,14 @@ export async function restoreOutlineRevisionInTx(
       if (!allowed) {
         throw new InkadeError("FORBIDDEN", "Caller lacks write scope to restore revision");
       }
+    }
+
+    if (options.expectedVersion !== undefined && currentDoc.version !== options.expectedVersion) {
+      throw new InkadeError(
+        "CONFLICT",
+        `Document version mismatch: expected v${options.expectedVersion}, actual v${currentDoc.version}`,
+        { expectedVersion: options.expectedVersion, actualVersion: currentDoc.version },
+      );
     }
 
     const beforeRevision = await kernel.proseTree.getLatestRevision(currentDoc.id);

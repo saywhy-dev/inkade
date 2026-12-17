@@ -34,9 +34,8 @@ export interface TasksHeaderBarProps {
   readonly onGroupFilterChange: (next: TaskGroupFilter) => void;
   readonly onShowCompletedInAllChange: (next: boolean) => void;
   readonly onShowCardDetailsChange?: ((next: boolean) => void) | undefined;
-  readonly onToggleQuickAdd: () => void;
+  readonly onOpenQuickAdd: () => void;
   readonly onViewModeChange: (next: TasksWorkspaceMode) => void;
-  readonly quickAddExpanded: boolean;
   readonly taskSavedViews: readonly SavedView[];
   readonly activeSavedViewId: SavedViewId | null;
   readonly savedViewDeletePending: boolean;
@@ -106,9 +105,8 @@ function TasksHeaderActions({
   onCanvasWidthChange,
   onShowCompletedInAllChange,
   onShowCardDetailsChange,
-  onToggleQuickAdd,
+  onOpenQuickAdd,
   onViewModeChange,
-  quickAddExpanded,
   showCompletedInAll,
   showCardDetails,
   viewMode,
@@ -198,10 +196,10 @@ function TasksHeaderActions({
           className="hidden md:inline-flex"
           data-testid="tasks-header-new-task"
           data-touch-expand="true"
-          onClick={onToggleQuickAdd}
+          onClick={onOpenQuickAdd}
           size="icon-sm"
           title={t("tasks.quickAddToggleAria")}
-          variant={quickAddExpanded ? "secondary" : "ghost"}
+          variant="ghost"
         >
           <PlusIcon className="size-3.5" />
         </Button>

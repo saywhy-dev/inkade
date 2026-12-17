@@ -7,6 +7,7 @@ import {
 import {
   createClientDeterministicId,
   ID_PREFIXES,
+  type BatchUpdateTasksInput,
   type CreateTaskInput,
   type DocumentId,
   type EntityLinkAnchor,
@@ -84,10 +85,25 @@ export interface LocalFirstPromoteChecklistResult {
   readonly mutationIds: readonly string[];
 }
 
+export interface LocalFirstBatchUpdateTasksInput {
+  readonly input: BatchUpdateTasksInput;
+  readonly groupId?: string | undefined;
+}
+
+export interface LocalFirstBatchUpdateTasksResult {
+  readonly updated: readonly TaskRecord[];
+  readonly mutationIds: readonly string[];
+}
+
 export interface UseLocalFirstTaskMutationsResult {
   readonly create: UseMutationResult<LocalFirstTaskResult, Error, LocalFirstCreateTaskInput>;
   readonly update: UseMutationResult<LocalFirstTaskResult, Error, LocalFirstUpdateTaskInput>;
   readonly complete: UseMutationResult<LocalFirstTaskResult, Error, LocalFirstCompleteTaskInput>;
+  readonly batchUpdate: UseMutationResult<
+    LocalFirstBatchUpdateTasksResult,
+    Error,
+    LocalFirstBatchUpdateTasksInput
+  >;
   readonly remove: UseMutationResult<{ readonly mutationId: string | null }, Error, LocalFirstDeleteTaskInput>;
   readonly promoteChecklistWithLink: UseMutationResult<
     LocalFirstPromoteChecklistResult,
@@ -368,9 +384,111 @@ async function runPromoteChecklistWithLink(
   };
 }
 
+async function runBatchUpdateTasks(
+  deps: TaskRunnerDeps,
+  vars: LocalFirstBatchUpdateTasksInput,
+): Promise<LocalFirstBatchUpdateTasksResult> {
+  if (!deps.syncCtx?.engine) {
+    const res = await requireInkadeClient(deps.client).tasks.batchUpdate(vars.input);
+    for (const task of res.updated) {
+      deps.queryClient.setQueryData(inkadeQueryKeys.task(task.id), task);
+    }
+    await Promise.all(inkadeInvalidations.taskChanged(deps.queryClient));
+    return { updated: res.updated, mutationIds: [] };
+  }
+
+  const replicaStore = deps.syncCtx.replicaStore;
+  const { taskIds, ...basePatch } = vars.input;
+  const statusId =
+    basePatch.completed !== undefined && basePatch.statusId === undefined
+      ? await resolveTaskStatusIdForCategory(
+          replicaStore,
+          deps.queryClient,
+          basePatch.completed ? ["completed"] : ["unstarted", "backlog", "triage"],
+        )
+      : undefined;
+  const patch: UpdateTaskInput = {
+    ...basePatch,
+    ...(statusId ? { statusId } : {}),
+  };
+
+  const nowIso = new Date().toISOString();
+  const ops: SyncMutationOp[] = [];
+  const optimisticEntries: ReturnType<typeof buildReplicaEntityRecord>[] = [];
+  const updatedTasks: TaskRecord[] = [];
+  let hasRecurringCompletion = false;
+
+  for (const taskId of taskIds) {
+    const existingEntity = replicaStore
+      ? await replicaStore.getEntity<TaskRecord>("task", taskId)
+      : null;
+    const existing = await loadExistingTask(replicaStore, deps.queryClient, taskId);
+    const updated = existing ? applyOptimisticTaskPatch(existing, patch, nowIso) : null;
+    const knownVersion = existingEntity?.version ?? existing?.version;
+    if (
+      patch.completed === true &&
+      (existing?.recurrenceRule || existing?.spawnedNextTaskId)
+    ) {
+      hasRecurringCompletion = true;
+    }
+    ops.push({
+      op: "object.patch",
+      entityType: "task",
+      entityId: taskId,
+      ...(knownVersion !== undefined ? { expectedVersion: knownVersion } : {}),
+      patch,
+    });
+    if (updated) {
+      updatedTasks.push(updated);
+      optimisticEntries.push(
+        buildReplicaEntityRecord("task", taskId, updated, {
+          existing: existingEntity,
+          spaceId: updated.spaceId,
+          ...resolveTaskScopeRoot(updated),
+          version: updated.version,
+          updatedAt: nowIso,
+        }),
+      );
+    }
+  }
+
+  const records = ops.length > 0 ? await deps.syncCtx.engine.enqueueMutationGroup(ops, vars.groupId) : [];
+  if (replicaStore && optimisticEntries.length > 0) {
+    await replicaStore.applyEntriesMonotonic(optimisticEntries);
+    await syncTaskListCaches(deps.queryClient, replicaStore);
+  }
+  for (const updated of updatedTasks) {
+    deps.queryClient.setQueryData(inkadeQueryKeys.task(updated.id), updated);
+  }
+
+  if (hasRecurringCompletion && deps.syncCtx.engine.getState().online) {
+    await deps.syncCtx.engine.syncNow().catch(() => undefined);
+    const settledTasks: TaskRecord[] = [];
+    for (const taskId of taskIds) {
+      const settled = await loadExistingTask(replicaStore, deps.queryClient, taskId);
+      if (settled) {
+        deps.queryClient.setQueryData(inkadeQueryKeys.task(taskId), settled);
+        settledTasks.push(settled);
+      }
+    }
+    if (replicaStore) await syncTaskListCaches(deps.queryClient, replicaStore);
+    if (settledTasks.length > 0) {
+      return {
+        updated: settledTasks,
+        mutationIds: records.map((r) => r.mutationId),
+      };
+    }
+  }
+
+  return {
+    updated: updatedTasks,
+    mutationIds: records.map((r) => r.mutationId),
+  };
+}
+
 /**
- * Local-first Sync V3 task lifecycle mutations (`create`, `update`, `complete`, `remove`, and atomic
- * `promoteChecklistWithLink` via `enqueueMutationGroup`).
+ * Local-first Sync V3 task lifecycle mutations (`create`, `update`, `complete`, `batchUpdate`,
+ * `remove`, and atomic `promoteChecklistWithLink` via `enqueueMutationGroup`).
  */
 export function useLocalFirstTaskMutations(): UseLocalFirstTaskMutationsResult {
   const syncCtx = useOptionalSyncEngine();
@@ -390,6 +508,10 @@ export function useLocalFirstTaskMutations(): UseLocalFirstTaskMutationsResult {
     networkMode: "always",
     mutationFn: (vars: LocalFirstCompleteTaskInput) => runCompleteTask(deps, vars),
   });
+  const batchUpdate = useMutation({
+    networkMode: "always",
+    mutationFn: (vars: LocalFirstBatchUpdateTasksInput) => runBatchUpdateTasks(deps, vars),
+  });
   const remove = useMutation({
     networkMode: "always",
     mutationFn: (vars: LocalFirstDeleteTaskInput) => runRemoveTask(deps, vars),
@@ -399,5 +521,5 @@ export function useLocalFirstTaskMutations(): UseLocalFirstTaskMutationsResult {
     mutationFn: (vars: LocalFirstPromoteChecklistInput) => runPromoteChecklistWithLink(deps, vars),
   });
 
-  return { create, update, complete, remove, promoteChecklistWithLink };
+  return { create, update, complete, batchUpdate, remove, promoteChecklistWithLink };
 }

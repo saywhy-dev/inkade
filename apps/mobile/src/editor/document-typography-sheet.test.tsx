@@ -215,11 +215,11 @@ describe("lean document typography sheet", () => {
     expect(payloads[2]?.paperMode).toBe("sepia");
     expect(readKvString(MOBILE_KV_KEYS.surface)).toBe("dark");
 
-    await screen.waitFor(() => (preferenceUpdates(screen).length === 3 ? true : null));
+    // Only reader typography mutations sync to server; surface stays strictly device-local.
+    await screen.waitFor(() => (preferenceUpdates(screen).length === 2 ? true : null));
     expect(preferenceUpdates(screen)).toEqual([
       { reader: { fontSize: "lg" } },
       { reader: { paper: "sepia" } },
-      { appearance: { themePreference: "dark", surfaceTheme: "dark" } },
     ]);
   });
 });

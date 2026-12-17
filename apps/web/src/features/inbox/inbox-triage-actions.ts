@@ -124,7 +124,7 @@ export function useInboxSelectionSync(params: {
     }
     const keepsCurrent = filteredItems.some((item) => item.id === selectedItemId);
     if (selectedItemId && keepsCurrent) return;
-    setLocalSelectedItemId(isMdUp ? (filteredItems[0]?.id ?? null) : null);
+    setSelectedItemId(isMdUp ? (filteredItems[0]?.id ?? null) : null);
   }, [
     effectiveUrlItemId,
     filteredItems,

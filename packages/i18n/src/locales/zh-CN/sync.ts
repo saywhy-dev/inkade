@@ -25,6 +25,12 @@ export const zhCNSync = {
     metricLastSync: "最近同步",
     neverSynced: "尚未同步",
     actionSyncNow: "立即同步",
+    actionRetryLocalStorage: "重试启动本地存储",
+    degradedDirectOnlineBadge: "在线直连降级",
+    opfsLockedRecoveryHint:
+      "当前工作区 OPFS 存储被同一浏览器的另一个标签页锁住。请关闭其他 Inkade 标签页后点击「重试启动本地存储」或刷新本页；在此期间你的在线编辑仍会直接保存至服务端。",
+    storageInitFailedRecoveryHint:
+      "本地 SQLite 离线存储初始化失败，已回退至在线直连模式（编辑将直接保存至服务端）。可点击重试或检查浏览器存储权限。",
     actionResolveConflicts: "解决冲突 ({{count}})",
     actionExportEscapeZip: "导出逃生包 (.zip)",
     actionOpenSettings: "打开同步设置",
@@ -205,6 +211,10 @@ export const zhCNSync = {
     reconnectingBanner: "实时连接已断开，正在重连（第 {{attempt}} 次）…",
     authExpiredBanner: "登录会话已过期，本地草稿已安全保留。",
     authRevokedBanner: "访问凭证已被吊销，当前已锁定只读，请导出逃生包或切换账号。",
+    opfsLockedBanner:
+      "本地存储正被另一标签页占用，已切换在线直连模式；请关闭占用标签页后重试或刷新。",
+    degradedStorageBanner:
+      "本地离线存储初始化失败，已降级为在线直连模式（编辑将直接保存至服务端）。",
     retryNowBtn: "重试连接",
     reloginResumeBtn: "重新登录并恢复同步",
     exportEscapeBtn: "导出逃生包",

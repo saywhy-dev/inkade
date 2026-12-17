@@ -6,7 +6,9 @@ import {
   importFormatSchema,
   importPreviewInputSchema,
   InkadeError,
+  type ImportCommitInput,
 } from "@inkade/core";
+import { defineCommand } from "../../application/command-contract.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import {
@@ -90,6 +92,23 @@ export function registerImportHubRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
 ): void {
+  // Multi-stage import runs preflight + chunked pipeline commits (`openTx: false`) so it never
+  // holds an outer `BEGIN IMMEDIATE` write lock across blob/prepare stages while still sharing
+  // the single CommandPipeline decision, audit, and telemetry envelope.
+  const commitImportCommand = defineCommand<
+    ImportCommitInput,
+    undefined,
+    Awaited<ReturnType<InkadeServices["importHub"]["commitImport"]>>
+  >({
+    kind: "import.commit",
+    auditAction: "commit_import",
+    mutating: true,
+    mutatesSync: false,
+    openTx: false,
+    commit: ({ principal, input, execCtx }) =>
+      services.importHub.commitImport(principal, input, execCtx),
+  });
+
   router.post("/import/preview", async (c) => {
     const input = await parseImportMultipartOrJson(c);
     const preview = await services.importHub.previewImport(c.get("principal"), input);
@@ -99,7 +118,8 @@ export function registerImportHubRoutes(
   router.post("/import/commit", async (c) => {
     const input = await parseImportMultipartOrJson(c);
     const parsed = importCommitInputSchema.parse(input);
-    const result = await services.importHub.commitImport(
+    const result = await services.commandPipeline.run(
+      commitImportCommand,
       c.get("principal"),
       parsed,
       c.get("execCtx"),

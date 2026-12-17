@@ -46,6 +46,7 @@ export function useDailyKeyboardShortcuts(params: {
 export function useDailyEffectsAndNav(params: {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
   readonly navigation: ReturnType<typeof useAppNavigation>;
+  readonly isReadOnly: boolean;
   readonly activeDate: string;
   readonly dailyDoc: DocumentRecord | null;
   readonly dailyCreated: boolean;
@@ -57,7 +58,7 @@ export function useDailyEffectsAndNav(params: {
   readonly serendipitySectionRef: React.RefObject<HTMLDivElement | null>;
 }) {
   const {
-    t, navigation, activeDate, dailyDoc, dailyCreated, activeNodes, defaultDailyTemplateId, applyTemplateMutate,
+    t, navigation, isReadOnly, activeDate, dailyDoc, dailyCreated, activeNodes, defaultDailyTemplateId, applyTemplateMutate,
     allDocs, setFocusRailOpen, serendipitySectionRef,
   } = params;
 
@@ -66,12 +67,12 @@ export function useDailyEffectsAndNav(params: {
   const lastSerendipitySeqRef = useRef(useWorkspaceShellStore.getState().dailySerendipitySeq);
 
   useEffect(() => {
-    if (!dailyCreated || !dailyDoc || !defaultDailyTemplateId || activeNodes.length > 0) return;
+    if (isReadOnly || !dailyCreated || !dailyDoc || !defaultDailyTemplateId || activeNodes.length > 0) return;
     if (autoAppliedDocsRef.current.has(dailyDoc.id)) return;
     if (hasAppliedDailyTemplate(dailyDoc.id)) return;
     autoAppliedDocsRef.current.add(dailyDoc.id);
     applyTemplateMutate(defaultDailyTemplateId);
-  }, [activeNodes.length, applyTemplateMutate, dailyDoc, dailyCreated, defaultDailyTemplateId]);
+  }, [activeNodes.length, applyTemplateMutate, dailyDoc, dailyCreated, defaultDailyTemplateId, isReadOnly]);
 
   const goDate = useCallback((targetDate: string): void => navigation.openDaily(targetDate), [navigation]);
   useDailyKeyboardShortcuts({ activeDate, goDate, setFocusRailOpen });

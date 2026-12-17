@@ -1,7 +1,6 @@
 import {
   CANONICAL_SURFACE_PALETTES,
   computeLineAwareDiffTokens,
-  isDarkSurfaceTheme,
   MOBILE_PAPER_MODES,
   MOBILE_READER_FONTS,
   MOBILE_READER_FONT_SIZES,
@@ -338,25 +337,6 @@ export function resolveSyncPhaseLabelKey(phase: SyncEnginePhase | null | undefin
     default:
       return "sync.phaseIdle";
   }
-}
-
-/**
- * Maps a mobile `SurfacePreference` into a canonical `UserPreferencesPatch` for server persistence.
- */
-export function buildSurfacePreferencesPatch(surface: SurfacePreference): UserPreferencesPatch {
-  if (surface === "system") {
-    return { appearance: { themePreference: "system" } };
-  }
-  return {
-    appearance: {
-      themePreference: isDarkSurfaceTheme(surface) ? "dark" : "light",
-      surfaceTheme: surface,
-    },
-  };
-}
-
-export function buildAccentPreferencesPatch(accent: MobileAccentPreset): UserPreferencesPatch {
-  return { appearance: { accentPreset: accent } };
 }
 
 export function buildFontSizePreferencesPatch(

@@ -10,6 +10,7 @@ import {
   updateEntityLinkInputSchema,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
+import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import { authorizeTargetEntity } from "../entity-target-auth.ts";
 import {
@@ -60,6 +61,7 @@ async function handleEntityCommentCreate(
   deps: SyncEntityHandlerDeps,
   principal: Principal,
   op: Extract<SyncCommentLinkOp, { relation: "entity_comment"; action: "create" }>,
+  execCtx?: ExecutionContext,
 ): Promise<SyncOpHandledResult> {
   const wsId = principal.workspaceId;
   assertNonEmptyWritePrincipal(principal, "create entity comment");
@@ -167,11 +169,22 @@ async function handleEntityCommentCreate(
       spaceId: target.spaceId,
     });
   }
+  let finalComment = created;
+  if (parsed.bindingId && deps.entityCommentService) {
+    finalComment = await deps.entityCommentService.dispatchMentionWakeForSyncedComment(
+      principal,
+      created,
+      target.title,
+      parsed.bindingId,
+      allSpaces,
+      execCtx,
+    );
+  }
   return {
     status: "applied",
-    canonicalEntityId: created.id,
-    newVersion: created.version,
-    entity: created,
+    canonicalEntityId: finalComment.id,
+    newVersion: finalComment.version,
+    entity: finalComment,
     mutated: true,
   };
 }
@@ -228,7 +241,14 @@ async function handleEntityCommentUpdate(
       ? { expectedVersion: op.expectedVersion }
       : {}),
   });
-  const updated = await deps.kernel.object.updateComment(wsId, existing.id, parsed);
+  const updated = await deps.kernel.object.updateComment(wsId, existing.id, parsed, {
+    resolvedByType:
+      parsed.status === "resolved"
+        ? principal.actorType
+        : parsed.status === "open"
+          ? null
+          : undefined,
+  });
   const commentRefs = deps.preparedInlineRefs?.get(
     syncInlineRefsKey(existing.targetType, existing.targetId, existing.id),
   );
@@ -420,10 +440,11 @@ export async function handleCommentLinkSyncOp(
   deps: SyncEntityHandlerDeps,
   principal: Principal,
   op: SyncCommentLinkOp,
+  execCtx?: ExecutionContext,
 ): Promise<SyncOpHandledResult> {
   assertNoProtectedSyncFields(op);
   if (op.relation === "entity_comment") {
-    if (op.action === "create") return handleEntityCommentCreate(deps, principal, op);
+    if (op.action === "create") return handleEntityCommentCreate(deps, principal, op, execCtx);
     if (op.action === "update") return handleEntityCommentUpdate(deps, principal, op);
     return handleEntityCommentDelete(deps, principal, op);
   }

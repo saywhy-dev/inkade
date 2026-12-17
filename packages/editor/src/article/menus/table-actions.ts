@@ -32,23 +32,22 @@ export interface ActiveTableColumnStats {
 }
 
 /**
- * Moves the selection into the right-clicked cell before a table context menu opens.
- * `posAtCoords` is preferred (it lands on the exact clicked text), with `posAtDOM` as the
- * deterministic fallback for virtual or zero-layout table hosts. Existing selections inside
- * the same cell are preserved so right-clicking a highlighted phrase keeps its range.
+ * Moves the selection into a specific ProseMirror container node (`tableCell`, `tableHeader`,
+ * `taskItem`) before a context menu opens. Prefers `posAtCoords` and falls back to `posAtDOM`
+ * for virtual/zero-layout hosts while preserving any existing selection already inside that node.
  */
-export function placeSelectionInTableCell(
+function placeSelectionInNodeContainer(
   editor: Editor,
-  cellEl: HTMLElement,
+  containerEl: HTMLElement,
+  nodeTypeNames: ReadonlySet<string>,
   clientX: number,
   clientY: number,
 ): boolean {
   const { view, state } = editor;
-  const resolveCellDepth = (pos: number): number => {
+  const resolveContainerDepth = (pos: number): number => {
     const $pos = state.doc.resolve(pos);
     for (let depth = $pos.depth; depth >= 0; depth -= 1) {
-      const name = $pos.node(depth).type.name;
-      if (name === "tableCell" || name === "tableHeader") return depth;
+      if (nodeTypeNames.has($pos.node(depth).type.name)) return depth;
     }
     return -1;
   };
@@ -57,28 +56,60 @@ export function placeSelectionInTableCell(
   try {
     pos = view.posAtCoords({ left: clientX, top: clientY })?.pos ?? null;
   } catch {
-    // intentional-fallback: pointer coordinates can miss virtual table DOM; try posAtDOM below
+    // intentional-fallback: pointer coordinates can miss virtual DOM; try posAtDOM below
     pos = null;
   }
-  let cellDepth = pos === null ? -1 : resolveCellDepth(pos);
-  if (cellDepth < 0) {
+  let containerDepth = pos === null ? -1 : resolveContainerDepth(pos);
+  if (containerDepth < 0) {
     try {
-      pos = view.posAtDOM(cellEl, 0);
-      cellDepth = resolveCellDepth(pos);
+      pos = view.posAtDOM(containerEl, 0);
+      containerDepth = resolveContainerDepth(pos);
+      if (containerDepth < 0 && pos + 1 <= state.doc.content.size) {
+        const directNode = state.doc.nodeAt(pos);
+        if (directNode && nodeTypeNames.has(directNode.type.name)) {
+          pos += 1;
+          containerDepth = resolveContainerDepth(pos);
+        }
+      }
     } catch {
-      // intentional-fallback: detached or virtual cell DOM; leaving the selection untouched is safe
+      // intentional-fallback: detached or virtual container DOM; leaving selection untouched is safe
       return false;
     }
   }
-  if (pos === null || cellDepth < 0) return false;
+  if (pos === null || containerDepth < 0) return false;
 
   const $pos = state.doc.resolve(pos);
-  const cellStart = $pos.before(cellDepth);
-  const cellEnd = cellStart + $pos.node(cellDepth).nodeSize;
-  if (state.selection.from >= cellStart && state.selection.to <= cellEnd) return true;
+  const start = $pos.before(containerDepth);
+  const end = start + $pos.node(containerDepth).nodeSize;
+  if (state.selection.from >= start && state.selection.to <= end) return true;
 
   view.dispatch(state.tr.setSelection(TextSelection.near($pos, 1)));
   return true;
+}
+
+const TABLE_CELL_NODE_NAMES = new Set(["tableCell", "tableHeader"]);
+const TASK_ITEM_NODE_NAMES = new Set(["taskItem"]);
+
+export function placeSelectionInTableCell(
+  editor: Editor,
+  cellEl: HTMLElement,
+  clientX: number,
+  clientY: number,
+): boolean {
+  return placeSelectionInNodeContainer(editor, cellEl, TABLE_CELL_NODE_NAMES, clientX, clientY);
+}
+
+/**
+ * Moves the selection into the right-clicked checklist `taskItem` before the context menu opens
+ * so checklist promotion targets the clicked item instead of a stale prior caret position.
+ */
+export function placeSelectionInTaskItem(
+  editor: Editor,
+  taskItemEl: HTMLElement,
+  clientX: number,
+  clientY: number,
+): boolean {
+  return placeSelectionInNodeContainer(editor, taskItemEl, TASK_ITEM_NODE_NAMES, clientX, clientY);
 }
 
 export function locateActiveTableCell(editor: Editor): TableSelectionLocation | null {

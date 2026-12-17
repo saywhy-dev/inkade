@@ -1,4 +1,5 @@
-import { InputRule, mergeAttributes, Node, ReactNodeViewRenderer } from "@tiptap/react";
+import { InputRule, mergeAttributes, Node } from "@tiptap/react";
+import { createAtomNodeViewRenderer } from "../../core/extensions/atom-node-view-helpers.ts";
 import {
   readStringAttr,
   readTokenString,
@@ -82,7 +83,7 @@ export const InkadeMathBlockExtension = Node.create({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(MathBlockNodeView);
+    return createAtomNodeViewRenderer(MathBlockNodeView);
   },
 });
 
@@ -213,6 +214,6 @@ export const InkadeInlineMathExtension = Node.create({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(InlineMathNodeView);
+    return createAtomNodeViewRenderer(InlineMathNodeView);
   },
 });

@@ -348,6 +348,7 @@ export async function restoreRevisionSnapshotOp(
   changeSummary?: string,
   options?: {
     readonly suppressSse?: boolean | undefined;
+    readonly expectedVersion?: number | undefined;
     /** Outermost pipeline context; forwarded by `DocumentService.restoreRevision` for outline docs. */
     readonly ctx?: ExecutionContext | undefined;
   },
@@ -389,6 +390,7 @@ export async function restoreRevisionSnapshotOp(
       actorType: principal.actorType,
       actorId: principal.actorId,
       changeSummary,
+      ...(options?.expectedVersion !== undefined ? { expectedVersion: options.expectedVersion } : {}),
       scope: principal.scope,
       enforceWriteScope:
         principal.scope.permission !== "admin" || principal.scope.spaceIds !== "*",

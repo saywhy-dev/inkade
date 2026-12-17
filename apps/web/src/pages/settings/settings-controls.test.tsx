@@ -1277,7 +1277,7 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
     expect(menuLabels.some((label) => label.includes("Archive"))).toBe(true);
   });
 
-  it("OfflineSyncSettings mounts DesktopModeOnboarding cleanly", async () => {
+  it("renders DesktopModeOnboarding only when a Tauri runtime is detected", async () => {
     const client = createTestInkadeClient((input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes("/api/v1/workspace/storage-buckets")) {
@@ -1289,8 +1289,25 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
     document.body.appendChild(container);
     mounted = await renderWithApp(<OfflineSyncSettings />, { container, client });
     await flushUi(8);
+    expect(container.querySelector('[data-testid="desktop-mode-onboarding"]')).toBeNull();
 
-    expect(container.querySelector('[data-testid="desktop-mode-onboarding"]')).not.toBeNull();
+    await mounted.unmount();
+    mounted = null;
+    (globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
+      invoke: () => Promise.resolve(null),
+      transformCallback: () => 1,
+    };
+    try {
+      const tauriContainer = document.createElement("div");
+      document.body.appendChild(tauriContainer);
+      mounted = await renderWithApp(<OfflineSyncSettings />, { container: tauriContainer, client });
+      await flushUi(8);
+      expect(
+        tauriContainer.querySelector('[data-testid="desktop-mode-onboarding"]'),
+      ).not.toBeNull();
+    } finally {
+      delete (globalThis as Record<string, unknown>).__TAURI_INTERNALS__;
+    }
   });
 
   it("TagsTemplatesSettings uses /api/v1/tags, filters & expands 40+ tags, and governs via atomic server API + 10-hue color swatches", async () => {

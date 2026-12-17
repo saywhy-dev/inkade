@@ -36,10 +36,60 @@ const USER_SCOPED_CACHE_STORAGE_PREFIXES = [
  * accounting.
  */
 const USER_SCOPED_UI_STORAGE_KEYS = [
+  "inkade:preferences:v1",
   "inkade:workspace-tabs",
+  "inkade:desktop:markdown-mirror-config:v1",
   "inkade:command:recent-visits:v1",
   "inkade:web:markdown-export-baseline:v1",
 ] as const;
+
+const WORKSPACE_SCOPED_UI_STORAGE_KEYS = [
+  "inkade:workspace-tabs",
+] as const;
+
+export type ClientStateScope = "identity" | "workspace";
+
+export interface ScopedClientStateDescriptor {
+  readonly scope: ClientStateScope;
+  readonly storageKey?: string | undefined;
+  readonly reset: () => void;
+}
+
+const scopedClientStateRegistry = new Map<string, ScopedClientStateDescriptor>();
+
+/**
+ * Registers an in-memory client store (and optional localStorage persistence key) for
+ * deterministic reset + persistence cleanup when switching identity or active workspace.
+ */
+export function registerScopedClientState(
+  id: string,
+  descriptor: ScopedClientStateDescriptor,
+): () => void {
+  scopedClientStateRegistry.set(id, descriptor);
+  return () => {
+    if (scopedClientStateRegistry.get(id) === descriptor) {
+      scopedClientStateRegistry.delete(id);
+    }
+  };
+}
+
+function clearRegisteredClientStates(scopeFilter?: ClientStateScope): void {
+  const storage = backingStorage();
+  const keysToRemove: string[] = [];
+  for (const descriptor of scopedClientStateRegistry.values()) {
+    if (scopeFilter && descriptor.scope !== scopeFilter) continue;
+    // Reset in-memory Zustand/store state BEFORE removing persisted keys so synchronous persist
+    // middleware re-writes from reset() are removed right after and never linger in localStorage.
+    descriptor.reset();
+    if (descriptor.storageKey) {
+      keysToRemove.push(descriptor.storageKey);
+    }
+  }
+  if (!storage) return;
+  for (const key of keysToRemove) {
+    removeStorageKey(storage, key);
+  }
+}
 
 /**
  * Prefixes whose value is a JSON array of queued items; every entry is one recoverable item.
@@ -111,8 +161,19 @@ export function inspectLocalDraftRisk(): LocalDraftRiskSummary {
   return { drafts, queuedItems, total: drafts + queuedItems };
 }
 
-/** Removes every user-scoped draft/queue key plus the user-scoped UI keys. */
+/** Resets workspace-scoped in-memory stores and removes workspace-scoped persistence keys. */
+export function resetAllWorkspaceScopedClientState(): void {
+  clearRegisteredClientStates("workspace");
+  const storage = backingStorage();
+  if (!storage) return;
+  for (const key of WORKSPACE_SCOPED_UI_STORAGE_KEYS) {
+    removeStorageKey(storage, key);
+  }
+}
+
+/** Resets every identity + workspace store and removes every user-scoped draft/queue/UI key. */
 export function clearUserScopedLocalStorage(): void {
+  clearRegisteredClientStates();
   const storage = backingStorage();
   if (!storage) return;
   removeStorageKeysByPrefix(storage, [...USER_SCOPED_DRAFT_STORAGE_PREFIXES]);

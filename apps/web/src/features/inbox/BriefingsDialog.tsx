@@ -25,7 +25,7 @@ export function BriefingsDialog({ open, onOpenChange }: BriefingsDialogProps): R
           <DialogDescription>{t("briefings.sectionDesc")}</DialogDescription>
         </DialogHeader>
         <DialogPanel className="max-h-[70vh] overflow-y-auto">
-          <BriefingsPanel />
+          <BriefingsPanel embedded />
         </DialogPanel>
       </DialogPopup>
     </Dialog>

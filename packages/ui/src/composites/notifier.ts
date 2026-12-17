@@ -40,16 +40,19 @@ export interface InkadeNotifier {
   withUndo(options: UndoToastActionOptions): void;
 }
 
-function formatErrorDescription(error: unknown): string | undefined {
-  if (error instanceof Error) {
-    const trimmed = error.message.trim();
-    return trimmed.length > 0 ? trimmed : undefined;
+function resolveErrorToastDescription(
+  title: string,
+  error?: unknown,
+  fallbackDescription?: string,
+): string | undefined {
+  if (error === undefined || error === null) {
+    return fallbackDescription;
   }
   if (typeof error === "string") {
     const trimmed = error.trim();
-    return trimmed.length > 0 ? trimmed : undefined;
+    return trimmed.length > 0 ? trimmed : fallbackDescription;
   }
-  return undefined;
+  return resolveUserFacingError(error, { title, fallbackDescription }).description;
 }
 
 function resolveDescription(
@@ -69,7 +72,7 @@ function resolveDescription(
  */
 export function createInkadeNotifier(manager: ToastManagerLike = toastManager): InkadeNotifier {
   const showError = (title: string, error?: unknown): void => {
-    const description = formatErrorDescription(error);
+    const description = resolveErrorToastDescription(title, error);
     manager.add({
       title,
       ...(description ? { description } : {}),
@@ -142,16 +145,148 @@ export function createInkadeNotifier(manager: ToastManagerLike = toastManager): 
           onClick: () => {
             close();
             void Promise.resolve(onUndo()).catch((err: unknown) => {
-              showError(
-                undoErrorTitle ?? t("common.undoFailed"),
-                formatErrorDescription(err) ?? t("common.pleaseRetry"),
+              const undoTitle = undoErrorTitle ?? t("common.undoFailed");
+              const description = resolveErrorToastDescription(
+                undoTitle,
+                err,
+                t("common.pleaseRetry"),
               );
+              showError(undoTitle, description);
             });
           },
         },
       });
     },
   };
+}
+
+export interface PresentUserFacingErrorOptions {
+  /** Localized action context title (e.g. "Failed to save note"). Defaults to localized generic title. */
+  readonly title?: string | undefined;
+  /** Safe localized fallback description used ONLY when error cannot be mapped to a known error code/category. */
+  readonly fallbackDescription?: string | undefined;
+  readonly notifier?: InkadeNotifier | undefined;
+  readonly manager?: ToastManagerLike | undefined;
+}
+
+export interface ResolvedUserFacingError {
+  readonly code: string;
+  readonly title: string;
+  readonly description: string;
+}
+
+const ERROR_CODE_KEY_MAP = {
+  UNAUTHORIZED: "errors.unauthorized",
+  SESSION_EXPIRED: "errors.sessionExpired",
+  TOKEN_REVOKED: "errors.tokenRevoked",
+  FORBIDDEN: "errors.forbidden",
+  NOT_FOUND: "errors.notFound",
+  VALIDATION_ERROR: "errors.validationError",
+  CONFLICT: "errors.conflict",
+  VERSION_CONFLICT: "errors.versionConflict",
+  INVALID_PARENT_CYCLE: "errors.invalidParentCycle",
+  SECTION_NOT_FOUND: "errors.sectionNotFound",
+  HARD_DELETE_BLOCKED: "errors.hardDeleteBlocked",
+  RATE_LIMITED: "errors.rateLimited",
+  PROTOCOL_VERSION_MISMATCH: "errors.protocolVersionMismatch",
+  INTERNAL_ERROR: "errors.internalError",
+  NETWORK_ERROR: "errors.networkError",
+  TIMEOUT: "errors.timeout",
+  OPFS_LOCKED: "errors.storageLocked",
+  STORAGE_LOCKED: "errors.storageLocked",
+  STORAGE_QUOTA_EXCEEDED: "errors.storageQuotaExceeded",
+  QUOTA_EXCEEDED: "errors.storageQuotaExceeded",
+  WASM_INIT_FAILED: "errors.storageInitFailed",
+} as const;
+
+const HTTP_STATUS_ERROR_CODE: Readonly<Record<number, string>> = {
+  400: "VALIDATION_ERROR",
+  401: "UNAUTHORIZED",
+  403: "FORBIDDEN",
+  404: "NOT_FOUND",
+  408: "TIMEOUT",
+  409: "CONFLICT",
+  412: "VERSION_CONFLICT",
+  422: "VALIDATION_ERROR",
+  429: "RATE_LIMITED",
+  504: "TIMEOUT",
+};
+
+function isKnownErrorCode(code: string): code is keyof typeof ERROR_CODE_KEY_MAP {
+  return Object.hasOwn(ERROR_CODE_KEY_MAP, code);
+}
+
+function classifyErrorCode(error: unknown): string {
+  if (error && typeof error === "object") {
+    const record = error as { code?: unknown; status?: unknown; name?: unknown; message?: unknown };
+    if (typeof record.code === "string" && isKnownErrorCode(record.code)) {
+      return record.code;
+    }
+    if (typeof record.status === "number") {
+      const mappedByStatus = HTTP_STATUS_ERROR_CODE[record.status];
+      if (mappedByStatus) return mappedByStatus;
+      if (record.status >= 500) return "INTERNAL_ERROR";
+    }
+    const name = typeof record.name === "string" ? record.name : "";
+    const rawMsg = typeof record.message === "string" ? record.message : "";
+    if (name === "AbortError" || name === "TimeoutError" || /timeout|timed out/i.test(rawMsg)) {
+      return "TIMEOUT";
+    }
+    if (name === "QuotaExceededError") {
+      return "STORAGE_QUOTA_EXCEEDED";
+    }
+    if (
+      name === "NoModificationAllowedError" ||
+      /opfs|access handle|locked by another tab/i.test(rawMsg)
+    ) {
+      return "STORAGE_LOCKED";
+    }
+    if (/wa-sqlite|wasm|locatefile/i.test(rawMsg)) {
+      return "WASM_INIT_FAILED";
+    }
+    if (
+      (error instanceof TypeError && /fetch|network|load/i.test(rawMsg)) ||
+      /networkerror|failed to fetch|econnrefused|offline/i.test(rawMsg)
+    ) {
+      return "NETWORK_ERROR";
+    }
+  }
+  return "UNKNOWN";
+}
+
+/**
+ * Resolves any thrown value into localized user-facing copy by structured `code`/`status`/`name`,
+ * never exposing raw `error.message`, SQL diagnostics, or stack strings to users.
+ */
+export function resolveUserFacingError(
+  error: unknown,
+  options?: Pick<PresentUserFacingErrorOptions, "title" | "fallbackDescription">,
+): ResolvedUserFacingError {
+  const code = classifyErrorCode(error);
+  const mappedKey = isKnownErrorCode(code) ? ERROR_CODE_KEY_MAP[code] : undefined;
+  const description = mappedKey
+    ? String(t(mappedKey))
+    : (options?.fallbackDescription ?? String(t("errors.unknown")));
+  return {
+    code,
+    title: options?.title ?? String(t("errors.defaultTitle")),
+    description,
+  };
+}
+
+/**
+ * Maps an error strictly via `@inkade/i18n` error keys and displays a consistent toast notification,
+ * blocking raw `error.message` leakage across Web, Clipper, and Desktop surfaces.
+ */
+export function presentUserFacingError(
+  error: unknown,
+  options?: PresentUserFacingErrorOptions,
+): ResolvedUserFacingError {
+  const resolved = resolveUserFacingError(error, options);
+  const targetNotifier =
+    options?.notifier ?? (options?.manager ? createInkadeNotifier(options.manager) : inkadeNotifier);
+  targetNotifier.error(resolved.title, resolved.description);
+  return resolved;
 }
 
 export const inkadeNotifier: InkadeNotifier = createInkadeNotifier(toastManager);

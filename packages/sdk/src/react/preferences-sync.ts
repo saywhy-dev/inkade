@@ -174,6 +174,7 @@ export function usePreferencesBidirectionalSync(
   const onSyncErrorRef = useRef(options.onSyncError);
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flushInFlightRef = useRef<Promise<UserPreferencesRecord | null> | null>(null);
+  const prevPrincipalKeyRef = useRef(options.principalKey);
 
   useEffect(() => {
     adapterRef.current = options.adapter;
@@ -192,6 +193,11 @@ export function usePreferencesBidirectionalSync(
   );
 
   useEffect(() => {
+    if (prevPrincipalKeyRef.current !== options.principalKey) {
+      prevPrincipalKeyRef.current = options.principalKey;
+      resetFlushTimer(flushTimerRef);
+      queryClient.removeQueries({ queryKey: inkadeQueryKeys.preferences(), exact: true });
+    }
     let active = true;
     void hydratePreferencesFromAdapter({
       adapter: adapterRef.current,
@@ -203,7 +209,7 @@ export function usePreferencesBidirectionalSync(
     return () => {
       active = false;
     };
-  }, [options.principalKey]);
+  }, [options.principalKey, queryClient]);
 
   const prefsQuery = useQuery<UserPreferencesRecord>({
     queryKey: inkadeQueryKeys.preferences(),

@@ -23,6 +23,11 @@ import {
 import { createInkadeClient, type InkadeClient } from "../packages/sdk/src/index.ts";
 
 interface ShowcaseManifest {
+  readonly heroTitle?: string;
+  readonly heroArtifactTitle?: string;
+  readonly roadmapTitle?: string;
+  readonly tokenNames?: readonly [string, string];
+  readonly rootSpaceNames?: Readonly<Record<string, string>>;
   readonly subSpaces: ReadonlyArray<{ readonly key: string; readonly parentKey: "research" | "projects"; readonly slug: string; readonly name: string; readonly icon: string; readonly color: string; readonly defaultKind: DocumentKind }>;
   readonly bridgeSessions: ReadonlyArray<{ readonly harnessName: "claude-code" | "codex"; readonly adeKind: "claude-code" | "codex"; readonly externalThreadId: string; readonly capabilities: { readonly wake: boolean; readonly nudge: boolean; readonly monitor: boolean } }>;
   readonly documents: ReadonlyArray<{ readonly key: string; readonly spaceKey: string; readonly kind: DocumentKind; readonly title: string; readonly tags: string[]; readonly pinned?: boolean; readonly sourceUrl?: string; readonly contentLines: readonly string[] }>;
@@ -109,8 +114,9 @@ async function seedHeroDoc(
   spaceId: SpaceId,
   refs: Readonly<Record<string, DocumentSummary>>,
   manifest: ShowcaseManifest,
+  fixturesDir: string,
 ): Promise<DocumentSummary> {
-  const title = "Dual-Origin Agent Workspace Architecture";
+  const title = manifest.heroTitle ?? "Dual-Origin Agent Workspace Architecture";
   let heroDoc = existingDocs.find((d) => d.title === title);
   if (heroDoc && (await client.artifacts.list(heroDoc.id)).length > 0) {
     await ensureHeroBindings(client, heroDoc.id, manifest.heroBindings);
@@ -126,10 +132,10 @@ async function seedHeroDoc(
     contentMarkdown: "Initializing architecture showcase...",
   });
   const fullDoc = await client.documents.get(heroDoc.id);
-  const artifactHtml = readFileSync(join(FIXTURES_DIR, "sandbox-simulator.html"), "utf8");
-  const heroTemplate = readFileSync(join(FIXTURES_DIR, "hero-architecture.md"), "utf8");
+  const artifactHtml = readFileSync(join(fixturesDir, "sandbox-simulator.html"), "utf8");
+  const heroTemplate = readFileSync(join(fixturesDir, "hero-architecture.md"), "utf8");
   const artRes = await client.artifacts.create(fullDoc.id, {
-    title: "Scope & Latency Sandbox Simulator",
+    title: manifest.heroArtifactTitle ?? "Scope & Latency Sandbox Simulator",
     htmlSource: artifactHtml,
     heightPx: 212,
     capabilities: { theme: true, sources: true, comment: true, network: "none" },
@@ -166,10 +172,12 @@ async function seedDailyAndRoadmap(
   projectsSpaceId: SpaceId,
   todayIso: string,
   sections: ShowcaseManifest["dailySections"],
+  manifest: ShowcaseManifest,
 ): Promise<DocumentSummary["id"]> {
-  const roadmapDoc = await ensureDocument(client, existingDocs, { spaceId: projectsSpaceId, kind: "outline", title: "Engineering Roadmap & Triage", tags: ["roadmap", "infra"], contentMarkdown: "" });
+  const releaseTitle = manifest.documents.find((d) => d.key === "releaseDoc")?.title ?? "Release v1.0 Readiness";
+  const roadmapDoc = await ensureDocument(client, existingDocs, { spaceId: projectsSpaceId, kind: "outline", title: manifest.roadmapTitle ?? "Engineering Roadmap & Triage", tags: ["roadmap", "infra"], contentMarkdown: "" });
   if ((await client.outlineNodes.list(roadmapDoc.id)).length === 0) {
-    await client.outlineNodes.create({ documentId: roadmapDoc.id, contentMarkdown: "Milestone checklist synced from [[Release v1.0 Readiness]] & Daily Focus" });
+    await client.outlineNodes.create({ documentId: roadmapDoc.id, contentMarkdown: `Milestone checklist synced from [[${releaseTitle}]] & Daily Focus` });
   }
   const dailyDocId = (await client.documents.getDaily(todayIso)).document.id;
   if ((await client.outlineNodes.list(dailyDocId)).length > 1) return dailyDocId;
@@ -199,8 +207,9 @@ async function seedDailyAndRoadmap(
   return dailyDocId;
 }
 
-export async function seedShowcase(options: { readonly baseUrl: string; readonly token?: string | undefined; readonly workspacePath: string }): Promise<Record<string, unknown>> {
-  const manifest = JSON.parse(readFileSync(join(FIXTURES_DIR, "showcase-manifest.json"), "utf8")) as ShowcaseManifest;
+export async function seedShowcase(options: { readonly baseUrl: string; readonly token?: string | undefined; readonly workspacePath: string; readonly locale?: "en-US" | "zh-CN" | undefined }): Promise<Record<string, unknown>> {
+  const fixturesDir = options.locale === "zh-CN" ? join(FIXTURES_DIR, "zh-CN") : FIXTURES_DIR;
+  const manifest = JSON.parse(readFileSync(join(fixturesDir, "showcase-manifest.json"), "utf8")) as ShowcaseManifest;
   const client = createInkadeClient({ baseUrl: options.baseUrl, token: options.token });
   if (!(await client.bootstrap.health()).ok) throw new Error(`Inkade health check failed on ${options.baseUrl}`);
 
@@ -210,6 +219,14 @@ export async function seedShowcase(options: { readonly baseUrl: string; readonly
     if (!found) throw new Error(`Missing required root space "${slug}"`);
     return found;
   };
+  for (const [slug, name] of Object.entries(manifest.rootSpaceNames ?? {})) {
+    const space = allSpaces.find((s) => s.slug === slug);
+    if (space && space.name !== name) {
+      const updated = await client.spaces.update(space.id, { name });
+      const index = allSpaces.findIndex((s) => s.id === updated.id);
+      if (index >= 0) allSpaces[index] = updated;
+    }
+  }
   const researchSpace = findSpace("research", "spc_research");
   const projectsSpace = findSpace("projects", "spc_projects");
   const inboxSpace = findSpace("inbox", "spc_inbox");
@@ -232,12 +249,14 @@ export async function seedShowcase(options: { readonly baseUrl: string; readonly
     spaces[sub.key] = created;
   }
 
+  const firstTokenName = manifest.tokenNames?.[0] ?? "Claude Code · Research Agent";
+  const secondTokenName = manifest.tokenNames?.[1] ?? "Codex · Nightly Digest Reader";
   const sampleToken = await ensureTokenByName(client, {
-    name: "Claude Code · Research Agent",
+    name: firstTokenName,
     scope: { permission: "write", spaceIds: [researchSpace.id, requireSpace("rfcs").id, projectsSpace.id, requireSpace("release").id], includeDescendants: true, denyHardDelete: true },
   });
   await ensureTokenByName(client, {
-    name: "Codex · Nightly Digest Reader",
+    name: secondTokenName,
     scope: { permission: "read", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
   });
   for (const session of manifest.bridgeSessions) {
@@ -253,10 +272,10 @@ export async function seedShowcase(options: { readonly baseUrl: string; readonly
     });
   }
 
-  const heroDoc = await seedHeroDoc(client, existingDocs, researchSpace.id, docsByKey, manifest);
+  const heroDoc = await seedHeroDoc(client, existingDocs, researchSpace.id, docsByKey, manifest, fixturesDir);
   const now = new Date();
   const todayIso = formatLocalIsoDate(now);
-  const dailyDocId = await seedDailyAndRoadmap(client, existingDocs, projectsSpace.id, todayIso, manifest.dailySections);
+  const dailyDocId = await seedDailyAndRoadmap(client, existingDocs, projectsSpace.id, todayIso, manifest.dailySections, manifest);
 
   const existingTaskTitles = new Set((await client.tasks.list()).map((t) => t.title));
   for (const item of manifest.kanbanTasks) {
@@ -266,13 +285,16 @@ export async function seedShowcase(options: { readonly baseUrl: string; readonly
       priority: item.priority, durationMin: item.durationMin, parseQuickSyntax: true, referenceDate: todayIso,
     });
   }
-  return { baseUrl: options.baseUrl, heroDocId: heroDoc.id, dailyDocId, spaces: allSpaces.length, documents: existingDocs.length, sampleTokenPrefix: sampleToken.tokenPrefix };
+  const docIds: Record<string, string> = { hero: heroDoc.id };
+  for (const [key, doc] of Object.entries(docsByKey)) docIds[key] = doc.id;
+  return { baseUrl: options.baseUrl, locale: options.locale ?? "en-US", heroDocId: heroDoc.id, dailyDocId, docIds, spaces: allSpaces.length, documents: existingDocs.length, sampleTokenPrefix: sampleToken.tokenPrefix };
 }
 
 if (import.meta.main) {
-  const { values } = parseArgs({ args: Bun.argv.slice(2), options: { url: { type: "string" }, token: { type: "string" }, workspace: { type: "string" } }, strict: false });
+  const { values } = parseArgs({ args: Bun.argv.slice(2), options: { url: { type: "string" }, token: { type: "string" }, workspace: { type: "string" }, locale: { type: "string" } }, strict: false });
   const baseUrl = ((typeof values.url === "string" ? values.url : undefined) ?? process.env.INKADE_SHOWCASE_URL ?? "http://localhost:3498").replace(/\/+$/, "");
   const token = (typeof values.token === "string" ? values.token : undefined) ?? process.env.INKADE_TOKEN;
   const workspacePath = (typeof values.workspace === "string" ? values.workspace : undefined) ?? process.cwd();
-  console.log(JSON.stringify(await seedShowcase({ baseUrl, token, workspacePath }), null, 2));
+  const locale = values.locale === "zh-CN" ? "zh-CN" : "en-US";
+  console.log(JSON.stringify(await seedShowcase({ baseUrl, token, workspacePath, locale }), null, 2));
 }

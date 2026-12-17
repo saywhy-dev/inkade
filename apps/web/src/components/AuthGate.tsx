@@ -1,7 +1,15 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
-import { Button, Card, CardDescription, CardHeader, CardPanel, CardTitle } from "@inkade/ui";
+import {
+  Button,
+  Card,
+  CardDescription,
+  CardHeader,
+  CardPanel,
+  CardTitle,
+  resolveUserFacingError,
+} from "@inkade/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { Suspense, useCallback, useEffect, useState } from "react";
@@ -36,14 +44,13 @@ function WhoamiErrorCard({
   readonly onRetry: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const message = resolveUserFacingError(error).description;
   return (
     <div className="flex min-h-svh items-center justify-center bg-background p-4">
       <Card className="w-full max-w-md">
         <CardHeader>
           <CardTitle>{t("auth.sessionVerifyFailed")}</CardTitle>
-          <CardDescription>
-            {error instanceof Error ? error.message : t("common.unknownError")}
-          </CardDescription>
+          <CardDescription>{message}</CardDescription>
         </CardHeader>
         <CardPanel>
           <Button onClick={onRetry}>{t("common.retry")}</Button>

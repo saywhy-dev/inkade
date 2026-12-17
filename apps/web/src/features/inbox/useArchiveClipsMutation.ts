@@ -16,6 +16,7 @@ import {
 } from "@inkade/sdk/react";
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
+import { resolveUserFacingError } from "@inkade/ui";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { notifyWithUndo } from "./inbox-mutation-helpers.ts";
 
@@ -248,7 +249,7 @@ export function notifyPartialBatchTriageUndo(params: {
       if (!syncCtx?.engine) invalidateAllTriageQueries();
       inkadeNotifier.success(t("inbox.restoredClip"));
     },
-    error.message,
+    resolveUserFacingError(error.cause ?? error).description,
   );
 }
 

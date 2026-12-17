@@ -1,5 +1,9 @@
 import {
+  asProjectId,
+  asSpaceId,
   WORKFLOW_STATE_CATEGORIES,
+  type ProjectRecord,
+  type Space,
   type WorkflowScopeType,
   type WorkflowStateCategory,
 } from "@inkade/core";
@@ -18,6 +22,8 @@ import {
 } from "@inkade/ui";
 import { CheckIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { ProjectPicker } from "../../../features/shell/pickers/ProjectPicker.tsx";
+import { SpacePicker } from "../../../features/shell/pickers/SpacePicker.tsx";
 
 export const WORKFLOW_CATEGORY_LABEL_KEYS: Readonly<
   Record<WorkflowStateCategory, `settings.workflowStateCategory${Capitalize<WorkflowStateCategory>}`>
@@ -39,22 +45,19 @@ export interface WorkflowStateFormDraft {
   readonly isDefault: boolean;
 }
 
-interface ScopeTargetOption {
-  readonly id: string;
-  readonly label: string;
-}
-
 function WorkflowStateScopeFields({
   draft,
   editing,
-  scopeOptions,
+  spaces,
+  projects,
   firstSpaceId,
   firstProjectId,
   onPatchDraft,
 }: {
   readonly draft: WorkflowStateFormDraft;
   readonly editing: boolean;
-  readonly scopeOptions: readonly ScopeTargetOption[];
+  readonly spaces: readonly Space[];
+  readonly projects: readonly ProjectRecord[];
   readonly firstSpaceId: string;
   readonly firstProjectId: string;
   readonly onPatchDraft: (updater: (prev: WorkflowStateFormDraft) => WorkflowStateFormDraft) => void;
@@ -114,30 +117,38 @@ function WorkflowStateScopeFields({
         ) : null}
       </div>
 
-      {!editing && draft.scopeType !== "workspace" && scopeOptions.length > 0 ? (
+      {!editing && draft.scopeType === "space" && spaces.length > 0 ? (
         <div className="flex flex-col gap-1">
           <span className="text-xs font-medium text-foreground">
-            {t(`entities.${draft.scopeType}`)}
+            {t("entities.space")}
           </span>
-          <Select
-            onValueChange={(v) => {
-              if (v) onPatchDraft((p) => ({ ...p, scopeId: v }));
+          <SpacePicker
+            ariaLabel={t("entities.space")}
+            className="w-full"
+            onChange={(nextSpaceId) => onPatchDraft((p) => ({ ...p, scopeId: nextSpaceId }))}
+            size="sm"
+            spaces={spaces}
+            value={draft.scopeId ? asSpaceId(draft.scopeId) : null}
+          />
+        </div>
+      ) : null}
+
+      {!editing && draft.scopeType === "project" && projects.length > 0 ? (
+        <div className="flex flex-col gap-1">
+          <span className="text-xs font-medium text-foreground">
+            {t("entities.project")}
+          </span>
+          <ProjectPicker
+            allowClear={false}
+            ariaLabel={t("entities.project")}
+            className="w-full"
+            onChange={(nextProjectId) => {
+              if (nextProjectId) onPatchDraft((p) => ({ ...p, scopeId: nextProjectId }));
             }}
-            value={draft.scopeId}
-          >
-            <SelectTrigger size="sm">
-              <SelectValue>
-                {scopeOptions.find((o) => o.id === draft.scopeId)?.label ?? ""}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              {scopeOptions.map((opt) => (
-                <SelectItem key={opt.id} value={opt.id}>
-                  {opt.label}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
+            projects={projects}
+            size="sm"
+            value={draft.scopeId ? asProjectId(draft.scopeId) : null}
+          />
         </div>
       ) : null}
     </>
@@ -184,14 +195,16 @@ function WorkflowStateColorPicker({
 export function WorkflowStateFormFields({
   draft,
   editing,
-  scopeOptions,
+  spaces,
+  projects,
   firstSpaceId,
   firstProjectId,
   onPatchDraft,
 }: {
   readonly draft: WorkflowStateFormDraft;
   readonly editing: boolean;
-  readonly scopeOptions: readonly ScopeTargetOption[];
+  readonly spaces: readonly Space[];
+  readonly projects: readonly ProjectRecord[];
   readonly firstSpaceId: string;
   readonly firstProjectId: string;
   readonly onPatchDraft: (updater: (prev: WorkflowStateFormDraft) => WorkflowStateFormDraft) => void;
@@ -221,7 +234,8 @@ export function WorkflowStateFormFields({
         firstProjectId={firstProjectId}
         firstSpaceId={firstSpaceId}
         onPatchDraft={onPatchDraft}
-        scopeOptions={scopeOptions}
+        projects={projects}
+        spaces={spaces}
       />
 
       <WorkflowStateColorPicker

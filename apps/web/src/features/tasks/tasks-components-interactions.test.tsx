@@ -18,7 +18,6 @@ import {
   makeTestWorkflowState,
 } from "../../test-utils/factories.ts";
 import { renderWithApp } from "../../test-utils/render-with-app.tsx";
-import { TasksQuickAddBar } from "./TasksQuickAddBar.tsx";
 import { TaskComposerTokenChips } from "./composer/TaskComposerTokenChips.tsx";
 import {
   TaskPriorityButtonsList,
@@ -135,7 +134,7 @@ describe("tasks UI components interactive rendering", () => {
     }
   });
 
-  test("TaskComposerTokenChips, TasksQuickAddBar, and TasksBoardColumn render & submit actions", async () => {
+  test("TaskComposerTokenChips and TasksBoardColumn footer QuickCapture trigger work cleanly", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const space = makeTestSpace({ id: asSpaceId("spc_daily"), name: "Daily" });
     const project = makeTestProject({ id: asProjectId("prj_1"), name: "Kernel", keyPrefix: "KRN" });
@@ -163,7 +162,6 @@ describe("tasks UI components interactive rendering", () => {
     const actions: string[] = [];
 
     function QuickAddHarness(): React.ReactElement {
-      const inputRef = React.useRef<HTMLInputElement | null>(null);
       const parsed = parseQuickTaskSyntax("Ship release !p1 @09:00 30m @weekly", new Date(2026, 11, 12));
       return (
         <div>
@@ -171,30 +169,11 @@ describe("tasks UI components interactive rendering", () => {
             onDismiss={(tokenId) => actions.push(`dismiss:${tokenId}`)}
             tokens={parsed.tokens}
           />
-          <TasksQuickAddBar
-            inputRef={inputRef}
-            isPending={false}
-            onPresetChange={(p) => actions.push(`preset:${p}`)}
-            onSelectProjectId={(id) => actions.push(`proj:${String(id)}`)}
-            onSelectSpaceId={(id) => actions.push(`spc:${String(id)}`)}
-            onSelectStatusId={(id) => actions.push(`st:${String(id)}`)}
-            onSubmit={(payload) => {
-              actions.push(`qa_submit:${payload.rawText}`);
-            }}
-            projects={[project]}
-            quickAddPreset="today"
-            referenceDate="2026-12-12"
-            selectedProjectId={project.id}
-            selectedSpaceId={space.id}
-            selectedStatusId={state.id}
-            spaces={[space]}
-            workflowStates={[state]}
-          />
           <TasksBoardColumn
             column={boardCol}
             onDropTask={(id, col) => actions.push(`drop:${id}:${col.id}`)}
             onOpenDetail={(task) => actions.push(`board_detail:${task.id}`)}
-            onQuickAdd={(col, draft) => actions.push(`board_add:${col.id}:${draft.rawText}`)}
+            onQuickAdd={(col) => actions.push(`board_add:${col.id}`)}
             onSelectTask={(id) => actions.push(`board_sel:${id}`)}
             onToggleComplete={(task, next) => actions.push(`board_toggle:${task.id}:${String(next)}`)}
             onUpdateSchedule={() => {
@@ -224,52 +203,17 @@ describe("tasks UI components interactive rendering", () => {
       const col = harness.document.body.querySelector(`[data-board-column="status:${state.id}"]`);
       expect(col).not.toBeNull();
 
-      // One control tier: space Select, preset buttons, and submit all render at `h-8`.
-      const quickAddForm = harness.document.body.querySelector<HTMLFormElement>(
-        'form[data-testid="tasks-quick-add-form"]',
-      );
-      if (!quickAddForm) throw new Error("Expected the tasks quick-add form");
-      const spaceTrigger = quickAddForm.querySelector<HTMLElement>('[aria-label="Space"]');
-      const submit = quickAddForm.querySelector<HTMLButtonElement>('button[type="submit"]');
-      const presets = [...quickAddForm.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")];
-      expect(spaceTrigger?.className).toContain("h-8");
-      expect(submit?.className).toContain("h-8");
-      expect(presets).toHaveLength(4);
-      for (const preset of presets) expect(preset.className).toContain("h-8");
-
-      // Board column footer delegates to the same inline composer: live chips + draft submit.
-      const footerTrigger = [...harness.document.body.querySelectorAll<HTMLButtonElement>("button")].find(
-        (button) => button.textContent?.trim() === "Add task",
+      // Board column footer invokes prefilled QuickCapture directly (no nested inline form).
+      const footerTrigger = harness.document.body.querySelector<HTMLButtonElement>(
+        `[data-testid="tasks-board-column-add-status:${state.id}"]`,
       );
       if (!footerTrigger) throw new Error("Expected the board quick-add trigger");
       await act(async () => {
         footerTrigger.click();
         await Promise.resolve();
       });
-      const boardForm = harness.document.body.querySelector<HTMLFormElement>(
-        'form[data-testid="board-quick-add-form"]',
-      );
-      if (!boardForm) throw new Error("Expected the board quick-add composer");
-      const boardInput = boardForm.querySelector<HTMLInputElement>("input");
-      if (!boardInput) throw new Error("Expected the board quick-add input");
-      await act(async () => {
-        const valueDescriptor = Object.getOwnPropertyDescriptor(
-          harness!.window.HTMLInputElement.prototype,
-          "value",
-        );
-        valueDescriptor?.set?.call(boardInput, "Board task !p1 30m");
-        boardInput.dispatchEvent(new harness!.window.Event("input", { bubbles: true }));
-        await Promise.resolve();
-      });
-      const boardStrip = boardForm.querySelector('[data-testid="quick-syntax-preview"]');
-      expect(boardStrip).not.toBeNull();
-      expect(boardStrip!.textContent).toContain("P1");
-      expect(boardStrip!.textContent).toContain("30m");
-      await act(async () => {
-        boardForm.dispatchEvent(new harness!.window.Event("submit", { bubbles: true, cancelable: true }));
-        await Promise.resolve();
-      });
-      expect(actions).toContain(`board_add:status:${state.id}:Board task !p1 30m`);
+      expect(harness.document.body.querySelector('form[data-testid="board-quick-add-form"]')).toBeNull();
+      expect(actions).toContain(`board_add:status:${state.id}`);
     } finally {
       await handle.unmount();
     }

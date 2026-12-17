@@ -24,11 +24,15 @@ import { getAllWorkspaceSpaces } from "./scope-guard.ts";
 import {
   ackCancelBindingOp,
   approveBindingOp,
+  archiveBindingOp,
   auditBindingMutationOp,
+  completeBindingOp,
   emitBindingSseOp,
   requestCancelBindingOp,
   requireAuthorizedBindingOp,
+  retryBindingOp,
   steerBindingOp,
+  undoApprovalOp,
   type AckCancelBindingInput,
   type BindingOpsDeps,
   type RequestCancelBindingInput,
@@ -56,6 +60,79 @@ type ListThreadBindingsOptions = Parameters<ObjectStore["listThreadBindings"]>[1
 const DEFAULT_STEER_RATE_LIMIT_MAX_PER_MIN = 20;
 const DEFAULT_STEER_RATE_LIMIT_WINDOW_MS = 60_000;
 const DEFAULT_LEASE_DURATION_SEC = 1_800;
+
+function isReadOrAppendPrincipal(principal: Principal): boolean {
+  return principal.scope.permission === "read" || principal.scope.permission === "append";
+}
+
+function hasPendingApprovalDecisionFields(
+  pendingApproval: CreateThreadBindingInput["pendingApproval"],
+): boolean {
+  if (!pendingApproval) return false;
+  return (
+    (pendingApproval.decision !== undefined && pendingApproval.decision !== null) ||
+    (pendingApproval.decisionNote !== undefined && pendingApproval.decisionNote !== null) ||
+    (pendingApproval.decidedAt !== undefined && pendingApproval.decidedAt !== null)
+  );
+}
+
+function isApprovalGatedBinding(binding: AdeThreadBinding): boolean {
+  return (
+    binding.status === "waiting_input" ||
+    (binding.pendingApproval !== undefined &&
+      binding.pendingApproval !== null &&
+      binding.pendingApproval.decision == null)
+  );
+}
+
+function assertAppendCallerBindingMutationAllowed(
+  principal: Principal,
+  existing: AdeThreadBinding | null | undefined,
+  mutation: {
+    readonly status?: AdeThreadStatus | undefined;
+    readonly pendingApproval?: CreateThreadBindingInput["pendingApproval"];
+  },
+): void {
+  if (!isReadOrAppendPrincipal(principal)) return;
+
+  if (hasPendingApprovalDecisionFields(mutation.pendingApproval)) {
+    throw new InkadeError(
+      "FORBIDDEN",
+      `token permission "${principal.scope.permission}" cannot record or alter approval decisions on thread bindings`,
+    );
+  }
+
+  if (!existing) return;
+
+  if (
+    existing.pendingApproval &&
+    existing.pendingApproval.decision == null &&
+    mutation.pendingApproval !== undefined
+  ) {
+    throw new InkadeError(
+      "FORBIDDEN",
+      `token permission "${principal.scope.permission}" cannot clear or replace an unresolved pendingApproval`,
+    );
+  }
+
+  if (existing.pendingApproval != null && mutation.pendingApproval === null) {
+    throw new InkadeError(
+      "FORBIDDEN",
+      `token permission "${principal.scope.permission}" cannot clear existing pendingApproval`,
+    );
+  }
+
+  if (
+    isApprovalGatedBinding(existing) &&
+    mutation.status !== undefined &&
+    mutation.status !== "waiting_input"
+  ) {
+    throw new InkadeError(
+      "FORBIDDEN",
+      `token permission "${principal.scope.permission}" cannot transition an approval-gated thread binding from "${existing.status}" to "${mutation.status}"`,
+    );
+  }
+}
 
 export interface AppendThreadActivityInput {
   readonly id?: string | undefined;
@@ -195,6 +272,10 @@ export class ThreadBindingService {
         allSpaces,
       });
     }
+    assertAppendCallerBindingMutationAllowed(principal, existing, {
+      status: input.status,
+      pendingApproval: input.pendingApproval,
+    });
     const binding = await this.kernel.object.upsertThreadBinding(principal.workspaceId, {
       ...input,
       target: loaded.target,
@@ -218,11 +299,20 @@ export class ThreadBindingService {
     input: UpdateThreadBindingInput,
     ctx?: ExecutionContext,
   ): Promise<AdeThreadBinding> {
-    const { loaded } = await requireAuthorizedBindingOp(this.kernel, principal, bindingId, "append");
+    const { binding, loaded } = await requireAuthorizedBindingOp(
+      this.kernel,
+      principal,
+      bindingId,
+      "append",
+    );
     const normalizedInput: UpdateThreadBindingInput =
       input.status === undefined && input.pendingApproval && !input.pendingApproval.decision
         ? { ...input, status: "waiting_input" }
         : input;
+    assertAppendCallerBindingMutationAllowed(principal, binding, {
+      status: normalizedInput.status,
+      pendingApproval: normalizedInput.pendingApproval,
+    });
     const updated = await this.kernel.object.updateThreadBinding(
       principal.workspaceId,
       bindingId,
@@ -279,6 +369,7 @@ export class ThreadBindingService {
     if (binding.releasedAt !== null) {
       throw new InkadeError("CONFLICT", `Thread binding "${bindingId}" has already been released`);
     }
+    assertAppendCallerBindingMutationAllowed(principal, binding, { status: input.status });
     const durationSec = input.leaseDurationSec ?? DEFAULT_LEASE_DURATION_SEC;
     if (!Number.isFinite(durationSec) || durationSec <= 0) {
       throw new InkadeError("VALIDATION_ERROR", "leaseDurationSec must be a positive number");
@@ -306,9 +397,10 @@ export class ThreadBindingService {
     input: ReleaseThreadBindingInput = {},
     ctx?: ExecutionContext,
   ): Promise<AdeThreadBinding> {
-    const { loaded } = await requireAuthorizedBindingOp(this.kernel, principal, bindingId, "append", {
+    const { binding, loaded } = await requireAuthorizedBindingOp(this.kernel, principal, bindingId, "append", {
       allowTrashed: true,
     });
+    assertAppendCallerBindingMutationAllowed(principal, binding, { status: input.status });
     const releasedAt = input.releasedAt ?? new Date().toISOString();
     const updated = await this.kernel.tx.runInTx(async () => {
       if (input.status !== undefined || input.lastSummary !== undefined) {
@@ -365,6 +457,38 @@ export class ThreadBindingService {
     return steerBindingOp(this.opsDeps(), principal, bindingId, input, ctx);
   }
 
+  retryBinding(
+    principal: Principal,
+    bindingId: ThreadBindingId,
+    ctx?: ExecutionContext,
+  ): Promise<AdeThreadBinding> {
+    return retryBindingOp(this.opsDeps(), principal, bindingId, ctx);
+  }
+
+  undoApproval(
+    principal: Principal,
+    bindingId: ThreadBindingId,
+    ctx?: ExecutionContext,
+  ): Promise<AdeThreadBinding> {
+    return undoApprovalOp(this.opsDeps(), principal, bindingId, ctx);
+  }
+
+  completeBinding(
+    principal: Principal,
+    bindingId: ThreadBindingId,
+    ctx?: ExecutionContext,
+  ): Promise<AdeThreadBinding> {
+    return completeBindingOp(this.opsDeps(), principal, bindingId, ctx);
+  }
+
+  archiveBinding(
+    principal: Principal,
+    bindingId: ThreadBindingId,
+    ctx?: ExecutionContext,
+  ): Promise<AdeThreadBinding> {
+    return archiveBindingOp(this.opsDeps(), principal, bindingId, ctx);
+  }
+
   async claimBinding(
     principal: Principal,
     bindingId: ThreadBindingId,
@@ -373,6 +497,9 @@ export class ThreadBindingService {
   ): Promise<AdeThreadBinding> {
     const { loaded, claimed, transferredWakes } = await this.kernel.tx.runInTx(async () => {
       const auth = await requireAuthorizedBindingOp(this.kernel, principal, bindingId, "append");
+      assertAppendCallerBindingMutationAllowed(principal, auth.binding, {
+        status: input.status ?? "running",
+      });
       const claimedRow = await this.kernel.object.claimThreadBinding(
         principal.workspaceId,
         bindingId,

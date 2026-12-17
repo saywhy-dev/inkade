@@ -72,9 +72,16 @@ export { INKADE_BREAKPOINTS, INKADE_MEDIA_QUERIES } from "./lib/breakpoints.ts";
 export { saveBlob } from "./lib/download.ts";
 export {
   INKADE_UI_OVERLAY_ATTR,
+  InkadePaperScopeProvider,
+  InkadePortal,
+  isInsideInkadeOverlay,
   OVERLAY_OWNER_ATTR,
   useOverlayDismiss,
+  useSkinScopeAttributes,
+  type InkadePortalProps,
+  type InkadeSkinScopeAttributes,
   type UseOverlayDismissOptions,
+  type UseSkinScopeAttributesOptions,
 } from "./lib/overlay.ts";
 export {
   flushActiveSaveHandlers,
@@ -358,6 +365,7 @@ export {
   CardHeader,
   CardPanel,
   type CardProps,
+  type CardSurface,
   CardTitle,
 } from "./primitives/index.ts";
 export {
@@ -377,6 +385,7 @@ export {
 export {
   ContextMenu,
   ContextMenuCheckboxItem,
+  type ContextMenuCheckboxItemProps,
   ContextMenuGroup,
   ContextMenuGroupLabel,
   ContextMenuItem,
@@ -412,6 +421,7 @@ export {
   DrawerHeader,
   DrawerPanel,
   type DrawerPanelProps,
+  type DrawerPanelScroll,
   DrawerPopup,
   type DrawerPopupProps,
   type DrawerPosition,
@@ -435,6 +445,7 @@ export {
 export {
   Menu,
   MenuCheckboxItem,
+  type MenuCheckboxItemProps,
   MenuGroup,
   MenuGroupLabel,
   MenuItem,
@@ -535,9 +546,13 @@ export {
   type KeyValueRow,
   createInkadeNotifier,
   inkadeNotifier,
+  presentUserFacingError,
+  resolveUserFacingError,
   MonoPreviewBlock,
   type ActionToastOptions,
   type InkadeNotifier,
+  type PresentUserFacingErrorOptions,
+  type ResolvedUserFacingError,
   type MonoPreviewBlockProps,
   type ToastManagerLike,
   type UndoToastActionOptions,

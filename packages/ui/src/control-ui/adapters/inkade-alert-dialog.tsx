@@ -1,10 +1,10 @@
 "use client";
 
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
+import { popupBackdropStyle } from "@ctrl-ui/react/popup-parts";
 import {
   AlertDialog as CuAlertDialog,
   AlertDialogBody as CuAlertDialogBody,
-  AlertDialogContent as CuAlertDialogContent,
   AlertDialogDescription as CuAlertDialogDescription,
   AlertDialogFooter as CuAlertDialogFooter,
   AlertDialogHeader as CuAlertDialogHeader,
@@ -13,11 +13,37 @@ import {
   type AlertDialogContentProps as CuAlertDialogContentProps,
 } from "@ctrl-ui/react/ui/alert-dialog";
 import type React from "react";
+import {
+  InkadeModalDepthContext,
+  InkadeOverlayAnchorProvider,
+  resolveStackedModalStyles,
+  splitInkadePortalScopeAttrs,
+  useInkadePortalScope,
+  useRegisterOverlayTriggerRef,
+} from "../../lib/overlay-scope.tsx";
 import { cn } from "../../lib/utils.ts";
 import { popupSurfaceClassName } from "../popup-surface.ts";
 
-export const AlertDialog = CuAlertDialog;
-export const AlertDialogTrigger = CuAlertDialogTrigger;
+export function AlertDialog(
+  props: React.ComponentProps<typeof CuAlertDialog>,
+): React.ReactElement {
+  return (
+    <InkadeOverlayAnchorProvider>
+      <CuAlertDialog {...props} />
+    </InkadeOverlayAnchorProvider>
+  );
+}
+
+export function AlertDialogTrigger({
+  ref,
+  ...props
+}: React.ComponentProps<typeof CuAlertDialogTrigger> & {
+  ref?: React.Ref<HTMLButtonElement> | undefined;
+}): React.ReactElement {
+  const triggerRef = useRegisterOverlayTriggerRef(ref);
+  return <CuAlertDialogTrigger {...props} ref={triggerRef} />;
+}
+
 export const AlertDialogHeader = CuAlertDialogHeader;
 export const AlertDialogFooter = CuAlertDialogFooter;
 export const AlertDialogTitle = CuAlertDialogTitle;
@@ -31,13 +57,49 @@ export type AlertDialogPopupProps = CuAlertDialogContentProps & {
 export function AlertDialogPopup({
   className,
   bottomStickOnMobile = true,
+  style,
+  children,
   ...props
 }: AlertDialogPopupProps): React.ReactElement {
+  const { scopeAttrs, modalDepth } = useInkadePortalScope();
+  const { backdropStyle, popupStyle } = resolveStackedModalStyles(
+    modalDepth,
+    style,
+    popupBackdropStyle(style),
+  );
+  const { sepiaClassName, dataAttrs, portalProps } = splitInkadePortalScopeAttrs(scopeAttrs);
+
   return (
-    <CuAlertDialogContent
-      {...(props)}
-      className={popupSurfaceClassName({ bottomStickOnMobile, className })}
-    />
+    <AlertDialogPrimitive.Portal {...portalProps}>
+      <AlertDialogPrimitive.Backdrop
+        className="fixed inset-0 z-(--z-overlay)"
+        data-control-family="popup"
+        data-control-ui="alert-dialog"
+        data-popup-kind="alert-dialog"
+        data-popup-part="backdrop"
+        data-slot="backdrop"
+        style={backdropStyle}
+      />
+      <AlertDialogPrimitive.Popup
+        aria-modal
+        data-control-family="popup"
+        data-control-ui="alert-dialog"
+        data-popup-kind="alert-dialog"
+        data-popup-part="surface"
+        data-slot="content"
+        data-surface="modal"
+        {...dataAttrs}
+        {...props}
+        className={cn(
+          "fixed left-1/2 top-[12vh] z-(--z-modal) flex w-[calc(100%-2rem)] -translate-x-1/2 flex-col",
+          sepiaClassName,
+          popupSurfaceClassName({ bottomStickOnMobile, className }),
+        )}
+        style={popupStyle}
+      >
+        <InkadeModalDepthContext value={modalDepth + 1}>{children}</InkadeModalDepthContext>
+      </AlertDialogPrimitive.Popup>
+    </AlertDialogPrimitive.Portal>
   );
 }
 

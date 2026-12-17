@@ -1,17 +1,17 @@
-import type { Space, SpaceId } from "@inkade/core";
+import { parseTagListInput, type Space, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { useInkadeTags } from "@inkade/sdk/react";
 import {
   Button,
   Checkbox,
   Input,
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
   Switch,
+  TagChipsInput,
+  type TagSuggestionItem,
 } from "@inkade/ui";
 import type React from "react";
+import { useMemo } from "react";
+import { SpacePicker } from "../shell/pickers/SpacePicker.tsx";
 import type { BriefingDraftState, useBriefingJobs } from "./useBriefingJobs.ts";
 
 export function BriefingSourcesSection({
@@ -68,23 +68,33 @@ export function BriefingSourcesSection({
       </label>
 
       {!draft.sourceAllSpaces ? (
-        <div className="flex flex-wrap gap-2 pl-5">
-          {activeSpaces.map((space) => (
-            <label className="flex items-center gap-1.5 text-[11px]" key={space.id}>
-              <Checkbox
-                checked={draft.sourceSpaceIds.includes(space.id)}
-                onCheckedChange={(next) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    sourceSpaceIds: next
-                      ? [...prev.sourceSpaceIds, space.id]
-                      : prev.sourceSpaceIds.filter((id) => id !== space.id),
-                  }))
-                }
-              />
-              <span>{space.name}</span>
-            </label>
-          ))}
+        <div className="flex flex-col gap-1.5 pl-5">
+          <div className="flex flex-wrap gap-2">
+            {activeSpaces.map((space) => (
+              <label className="flex items-center gap-1.5 text-[11px]" key={space.id}>
+                <Checkbox
+                  checked={draft.sourceSpaceIds.includes(space.id)}
+                  onCheckedChange={(next) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      sourceSpaceIds: next
+                        ? [...prev.sourceSpaceIds, space.id]
+                        : prev.sourceSpaceIds.filter((id) => id !== space.id),
+                    }))
+                  }
+                />
+                <span>{space.name}</span>
+              </label>
+            ))}
+          </div>
+          {draft.sourceSpaceIds.length === 0 ? (
+            <span
+              className="text-[11px] font-medium text-destructive"
+              data-testid="briefing-source-spaces-required"
+            >
+              {t("briefings.sourceSpacesRequired")}
+            </span>
+          ) : null}
         </div>
       ) : null}
 
@@ -120,15 +130,23 @@ export function BriefingTargetSection({
   setDraft,
   activeSpaces,
   defaultArticleSpaceId,
-  selectedTargetSpaceLabel,
 }: {
   readonly draft: BriefingDraftState;
   readonly setDraft: React.Dispatch<React.SetStateAction<BriefingDraftState>>;
   readonly activeSpaces: readonly Space[];
   readonly defaultArticleSpaceId: SpaceId | null;
-  readonly selectedTargetSpaceLabel: string;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const tagsQuery = useInkadeTags();
+  const tagSuggestions = useMemo<readonly TagSuggestionItem[]>(
+    () =>
+      (tagsQuery.data ?? []).map((entry) => ({
+        tag: entry.displayName || entry.tagKey,
+        count: entry.count,
+      })),
+    [tagsQuery.data],
+  );
+  const parsedTags = useMemo(() => parseTagListInput(draft.tagsText), [draft.tagsText]);
 
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-muted/20 p-3 text-xs">
@@ -166,21 +184,14 @@ export function BriefingTargetSection({
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="flex flex-col gap-1">
             <span className="text-muted-foreground">{t("briefings.fieldTargetSpace")}</span>
-            <Select
-              onValueChange={(value) =>
-                setDraft((prev) => ({ ...prev, targetSpaceId: value || null }))
-              }
-              value={draft.targetSpaceId ?? defaultArticleSpaceId ?? ""}
-            >
-              <SelectTrigger size="sm">
-                <SelectValue>{selectedTargetSpaceLabel}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup>
-                {activeSpaces.map((space) => (
-                  <SelectItem key={space.id} value={space.id}>{space.name}</SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
+            <SpacePicker
+              ariaLabel={t("briefings.fieldTargetSpace")}
+              onChange={(next) => setDraft((prev) => ({ ...prev, targetSpaceId: next }))}
+              placeholder={t("briefings.fieldTargetSpace")}
+              size="sm"
+              spaces={activeSpaces}
+              value={draft.targetSpaceId ?? defaultArticleSpaceId}
+            />
           </div>
           <label className="flex flex-col gap-1">
             <span className="text-muted-foreground">{t("briefings.fieldTitleTemplate")}</span>
@@ -191,15 +202,15 @@ export function BriefingTargetSection({
               value={draft.titleTemplate}
             />
           </label>
-          <label className="flex flex-col gap-1 sm:col-span-2">
+          <div className="flex flex-col gap-1 sm:col-span-2">
             <span className="text-muted-foreground">{t("briefings.fieldTags")}</span>
-            <Input
-              onChange={(e) => setDraft((prev) => ({ ...prev, tagsText: e.target.value }))}
+            <TagChipsInput
+              onChange={(next) => setDraft((prev) => ({ ...prev, tagsText: next.join(", ") }))}
               placeholder={t("briefings.fieldTagsPlaceholder")}
-              size="sm"
-              value={draft.tagsText}
+              suggestions={tagSuggestions}
+              tags={parsedTags}
             />
-          </label>
+          </div>
         </div>
       )}
 

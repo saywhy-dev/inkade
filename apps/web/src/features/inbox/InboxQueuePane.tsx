@@ -58,6 +58,7 @@ export interface InboxQueuePaneProps {
   readonly onMoveToSpaceItem?: ((item: UnifiedInboxItem, spaceId: SpaceId) => void) | undefined;
   readonly onTrashItem?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly onOpenItemDocument?: ((item: UnifiedInboxItem) => void) | undefined;
+  readonly onOpenThreadsItem?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly approvePending?: boolean | undefined;
   readonly onApproveItem?: ((item: UnifiedInboxItem, decision: "approved" | "denied", note?: string) => void) | undefined;
   readonly hasMoreFeed?: boolean | undefined;

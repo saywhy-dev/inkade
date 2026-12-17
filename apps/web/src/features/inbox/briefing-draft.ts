@@ -145,10 +145,7 @@ export function buildBriefingJobPayload(
     tokenRuleId: draft.tokenRuleId,
     promptTemplate: draft.promptTemplate.trim(),
     sources: {
-      spaceIds:
-        draft.sourceAllSpaces || draft.sourceSpaceIds.length === 0
-          ? ("*" as const)
-          : [...draft.sourceSpaceIds],
+      spaceIds: draft.sourceAllSpaces ? ("*" as const) : [...draft.sourceSpaceIds],
       projectIds: [] as ProjectId[],
       includeClipsLastDays,
       includeRssFeeds: draft.includeRssFeeds,

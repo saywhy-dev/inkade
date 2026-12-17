@@ -5,6 +5,7 @@ import type React from "react";
 import { useState } from "react";
 import { AgentStepsLog } from "../agents/AgentStepsLog.tsx";
 import { ApprovalCard } from "../agents/ApprovalCard.tsx";
+import { inkadeNotifier } from "../shell/notifier.ts";
 import type { BindingActionDescriptor } from "./thread-binding-actions.ts";
 import {
   getBindingEntityKey,
@@ -30,9 +31,18 @@ function dispatchBindingAction(
   action: BindingActionDescriptor,
   bindingId: AdeThreadBinding["id"],
   state: ThreadsWorkspaceState,
+  onStartRename: () => void,
 ): void {
-  if (action.patch) {
+  if (action.id === "rename") {
+    onStartRename();
+  } else if (action.patch) {
     state.updateBindingMutation.mutate({ id: bindingId, patch: action.patch });
+  } else if (action.id === "retry") {
+    state.retryBindingMutation.mutate(bindingId);
+  } else if (action.id === "mark_completed") {
+    state.completeBindingMutation.mutate(bindingId);
+  } else if (action.id === "archive") {
+    state.archiveBindingMutation.mutate(bindingId);
   } else if (action.id === "cancel") {
     state.cancelBindingMutation.mutate(bindingId);
   } else if (action.id === "release") {
@@ -144,6 +154,8 @@ export function ThreadBindingCard({ binding, state, variant = "card" }: ThreadBi
 
   const { t } = useInkadeTranslation();
   const [unbindOpen, setUnbindOpen] = useState(false);
+  const [isRenaming, setIsRenaming] = useState(false);
+  const [draftTitle, setDraftTitle] = useState(binding.title);
   const isRunning = binding.status === "running";
   const isCompletedCalm =
     (binding.status === "completed" ||
@@ -157,19 +169,52 @@ export function ThreadBindingCard({ binding, state, variant = "card" }: ThreadBi
   const isDetail = variant === "detail";
   const scopePosture = resolveThreadScopePosture({ scopePermission, isReadOnly, binding });
   const entityKey = getBindingEntityKey(binding);
-  const invokeBindingAction = (action: BindingActionDescriptor): void =>
-    dispatchBindingAction(action, binding.id, state);
+  const startRename = (): void => {
+    setDraftTitle(binding.title);
+    setIsRenaming(true);
+  };
+  const cancelRename = (): void => {
+    setDraftTitle(binding.title);
+    setIsRenaming(false);
+  };
+  const confirmRename = (): void => {
+    const trimmed = draftTitle.trim();
+    if (!trimmed || trimmed === binding.title) {
+      setIsRenaming(false);
+      return;
+    }
+    void updateBindingMutation
+      .mutateAsync({ id: binding.id, patch: { title: trimmed } })
+      .then(() => {
+        setIsRenaming(false);
+        inkadeNotifier.success(t("threads.renamedToast"));
+      })
+      .catch(() => undefined);
+  };
+  const invokeBindingAction = (action: BindingActionDescriptor): void => {
+    if (action.id === "unbind") {
+      setUnbindOpen(true);
+      return;
+    }
+    dispatchBindingAction(action, binding.id, state, startRename);
+  };
   const handleOpenTarget = (): void => openBindingTarget(binding, navigation);
 
   const cardContent = (
     <>
       <ThreadBindingCardHeader
         binding={binding}
+        draftTitle={draftTitle}
         isCompletedCalm={isCompletedCalm}
         isDetail={isDetail}
+        isRenaming={isRenaming}
+        onCancelRename={cancelRename}
+        onConfirmRename={confirmRename}
+        onDraftTitleChange={setDraftTitle}
         onInvokeAction={invokeBindingAction}
         onMarkRead={(item) => updateBindingMutation.mutate({ id: item.id, patch: { unreadResult: false } })}
         onUnbind={() => setUnbindOpen(true)}
+        renamePending={updateBindingMutation.isPending}
         scopePosture={scopePosture}
       />
 

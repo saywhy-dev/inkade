@@ -41,6 +41,16 @@ export interface DomainMigrationCandidate {
   readonly needsOutboxTransfer: boolean;
 }
 
+export type WebSyncStartupErrorKind = "opfs_locked" | "storage_init_failed";
+
+export interface WebSyncDegradedState {
+  readonly degraded: boolean;
+  readonly kind: WebSyncStartupErrorKind | null;
+  readonly errorName: string | null;
+  readonly errorMessage: string | null;
+  readonly directOnlineFallback: boolean;
+}
+
 export interface WebSyncRuntimeSnapshot {
   readonly syncState: SyncEngineState;
   readonly authAction: SyncAuthAction | null;
@@ -48,6 +58,7 @@ export interface WebSyncRuntimeSnapshot {
   readonly quotaDegradedLevel: 0 | 1 | 2 | 3;
   readonly safariItpRisk: boolean;
   readonly persistentStorage: PersistentStorageStatus | null;
+  readonly degradedState: WebSyncDegradedState;
 }
 
 export interface WebSyncRuntimeDiagnostics {

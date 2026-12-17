@@ -31,6 +31,11 @@ export {
 } from "./DocumentCanvasFrame.tsx";
 export { DocumentFindBar, type DocumentFindBarProps } from "./DocumentFindBar.tsx";
 export {
+  EditorPortal,
+  type EditorPortalAnchor,
+  type EditorPortalProps,
+} from "./EditorPortal.tsx";
+export {
   FloatingTriggerMenu,
   toDomRect,
   type FloatingTriggerMenuProps,

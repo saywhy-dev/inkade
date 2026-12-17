@@ -30,8 +30,7 @@ export interface BatchSendResult {
 
 export function useCommentBatchSendMutation(
   t: ReturnType<typeof useInkadeTranslation>["t"],
-  setShowAgentDiff: React.Dispatch<React.SetStateAction<boolean>>,
-  setReviewMode: React.Dispatch<React.SetStateAction<"inline" | "diff">> | undefined,
+  setShowAgentDiff: React.Dispatch<React.SetStateAction<boolean>> | undefined,
   onBatchRevisionReady:
     | ((input: {
         readonly updatedDocument: DocumentRecord;
@@ -112,8 +111,7 @@ export function useCommentBatchSendMutation(
             updatedDocument: result.updatedDocument,
             matchedCommentIds: result.matchedCommentIds,
           });
-          setReviewMode?.("inline");
-          setShowAgentDiff(true);
+          setShowAgentDiff?.(true);
           inkadeNotifier.success(t("document.batchAiReviseReadyToast", { count: result.matchedCommentIds.length }));
           return;
         }

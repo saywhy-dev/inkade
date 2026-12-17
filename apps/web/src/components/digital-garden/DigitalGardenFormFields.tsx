@@ -1,4 +1,4 @@
-import { slugifyTitle, type PublicSite, type PublicSiteSourceType } from "@inkade/core";
+import { asSpaceId, slugifyTitle, type PublicSite, type PublicSiteSourceType, type Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Checkbox,
@@ -13,6 +13,7 @@ import {
   Switch,
 } from "@inkade/ui";
 import type React from "react";
+import { SpacePicker } from "../../features/shell/pickers/SpacePicker.tsx";
 
 export interface GardenFormState {
   readonly sourceType: PublicSiteSourceType;
@@ -146,6 +147,7 @@ function GardenExposedFieldsAndToggles({
 export function DigitalGardenFormFields({
   formState,
   matchedExistingSite,
+  spaces,
   targetChoices,
   availableFields,
   onPatch,
@@ -153,6 +155,7 @@ export function DigitalGardenFormFields({
 }: {
   readonly formState: GardenFormState;
   readonly matchedExistingSite: PublicSite | null;
+  readonly spaces: readonly Space[];
   readonly targetChoices: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   readonly availableFields: ReadonlyArray<{ readonly key: string; readonly label: string }>;
   readonly onPatch: (patch: Partial<GardenFormState>) => void;
@@ -176,29 +179,53 @@ export function DigitalGardenFormFields({
 
       <div className="flex flex-col gap-1.5">
         <span className="text-xs font-medium text-foreground">{t("garden.fieldSourceTarget")}</span>
-        <Select
-          onValueChange={(next) => {
-            if (!next) return;
-            const chosen = targetChoices.find((item) => item.id === next);
-            onPatch({
-              sourceId: next,
-              title: chosen && !matchedExistingSite ? chosen.name : formState.title,
-              slug: chosen && !matchedExistingSite && !formState.slugTouched ? slugifyTitle(chosen.name) : formState.slug,
-            });
-          }}
-          value={formState.sourceId}
-        >
-          <SelectTrigger size="sm">
-            <SelectValue placeholder={t("garden.fieldSourceTarget")}>
-              {targetChoices.find((item) => item.id === formState.sourceId)?.name ?? t("garden.fieldSourceTarget")}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectPopup>
-            {targetChoices.map((item) => (
-              <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
+        {formState.sourceType === "space" ? (
+          <SpacePicker
+            onChange={(nextSpaceId) => {
+              const chosen = spaces.find((space) => space.id === nextSpaceId);
+              onPatch({
+                sourceId: nextSpaceId,
+                title: chosen && !matchedExistingSite ? chosen.name : formState.title,
+                slug:
+                  chosen && !matchedExistingSite && !formState.slugTouched
+                    ? slugifyTitle(chosen.name)
+                    : formState.slug,
+              });
+            }}
+            spaces={spaces}
+            value={formState.sourceId ? asSpaceId(formState.sourceId) : null}
+          />
+        ) : (
+          <Select
+            onValueChange={(next) => {
+              if (!next) return;
+              const chosen = targetChoices.find((item) => item.id === next);
+              onPatch({
+                sourceId: next,
+                title: chosen && !matchedExistingSite ? chosen.name : formState.title,
+                slug:
+                  chosen && !matchedExistingSite && !formState.slugTouched
+                    ? slugifyTitle(chosen.name)
+                    : formState.slug,
+              });
+            }}
+            value={formState.sourceId}
+          >
+            <SelectTrigger size="sm">
+              <SelectValue placeholder={t("garden.fieldSourceTarget")}>
+                {targetChoices.find((item) => item.id === formState.sourceId)?.name ??
+                  t("garden.fieldSourceTarget")}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              {targetChoices.map((item) => (
+                <SelectItem key={item.id} value={item.id}>
+                  {item.name}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        )}
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

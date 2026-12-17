@@ -16,7 +16,7 @@ import {
 import { DEFAULT_LOCAL_OWNER_ID, InkadeError } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
-import { generateRawApiToken, sha256Hex } from "../auth/tokens.ts";
+import { CALENDAR_FEED_TOKEN_PREFIX, generateRawApiToken, sha256Hex } from "../auth/tokens.ts";
 import { publishWorkspaceEntityChanged, type EntityChange } from "../realtime/entity-events.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
@@ -236,6 +236,14 @@ export class TokenService {
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
+
+    const current = await this.kernel.workspaceAuth.getApiTokenById(principal.workspaceId, tokenId);
+    if (current?.tokenPrefix.startsWith(CALENDAR_FEED_TOKEN_PREFIX)) {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        "Calendar ICS feed credentials cannot be renamed or modified; revoke and issue a new feed token instead",
+      );
+    }
 
     const token = await this.kernel.workspaceAuth.updateApiToken(principal.workspaceId, tokenId, input);
     this.publishTokenChange(

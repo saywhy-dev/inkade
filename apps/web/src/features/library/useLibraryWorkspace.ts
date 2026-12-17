@@ -9,11 +9,13 @@ import { getDocumentKindLabels } from "../shell/document-kind-ui-registry.ts";
 import { useReadOnlyMode, useShellEnvironment } from "../shell/embed-host-bridge.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { computeIsSavedViewModified } from "./hooks/saved-view-diff.ts";
+import { stripSavedViewScalarRules } from "./hooks/saved-view-filter-reconcile.ts";
 import type { DocumentListViewProps } from "./types.ts";
 import { useLibraryFilters } from "./useLibraryFilters.ts";
 import { useLibraryMutations } from "./useLibraryMutations.ts";
 import { useLibrarySelection } from "./useLibrarySelection.ts";
 import { useLibraryViewState } from "./useLibraryViewState.ts";
+import { toCanonicalFilterRules } from "../shell/use-view-filter-controller.ts";
 
 export interface UseLibraryWorkspaceOptions extends DocumentListViewProps {
   readonly scrollToDocIdRef: React.MutableRefObject<((docId: DocumentId) => void) | null>;
@@ -37,7 +39,13 @@ function groupBindingsByDocumentId(
 function buildViewFilterSnapshot(
   filters: Pick<
     ReturnType<typeof useLibraryFilters>,
-    "searchText" | "spaceFilterId" | "kindFilter" | "tagFilter" | "pinnedOnly" | "unreadOnly"
+    | "searchText"
+    | "spaceFilterId"
+    | "kindFilter"
+    | "tagFilter"
+    | "pinnedOnly"
+    | "unreadOnly"
+    | "filterRules"
   >,
   viewState: Pick<
     ReturnType<typeof useLibraryViewState>,
@@ -45,6 +53,16 @@ function buildViewFilterSnapshot(
   >,
 ): SavedViewFilter {
   const cleanQuery = filters.searchText.trim();
+  const nonScalarRules = stripSavedViewScalarRules(
+    toCanonicalFilterRules(filters.filterRules),
+    {
+      spaceId: filters.spaceFilterId,
+      kind: filters.kindFilter === "all" ? null : filters.kindFilter,
+      tag: filters.tagFilter,
+      pinnedOnly: filters.pinnedOnly,
+      unreadOnly: filters.unreadOnly,
+    },
+  );
   return {
     ...(filters.spaceFilterId ? { spaceId: filters.spaceFilterId } : {}),
     ...(filters.kindFilter !== "all" ? { kind: filters.kindFilter } : {}),
@@ -52,6 +70,7 @@ function buildViewFilterSnapshot(
     ...(filters.pinnedOnly ? { pinnedOnly: true } : {}),
     ...(filters.unreadOnly ? { unreadOnly: true } : {}),
     ...(cleanQuery ? { query: cleanQuery } : {}),
+    ...(nonScalarRules.length > 0 ? { rules: nonScalarRules } : {}),
     viewMode: viewState.viewMode,
     ...(viewState.persistableSortBy ? { sortBy: viewState.persistableSortBy } : {}),
     sortDir: viewState.sortDir,
@@ -121,7 +140,7 @@ export function useLibraryWorkspace(options: UseLibraryWorkspaceOptions) {
   const is2xlUp = useMediaQuery(INKADE_MEDIA_QUERIES["2xl"]);
 
   const [bulkTagPopoverOpen, setBulkTagPopoverOpen] = useState(false);
-  const [bulkTagDraft, setBulkTagDraft] = useState("");
+  const [bulkTagDraft, setBulkTagDraft] = useState<readonly string[]>([]);
   const [openPriorityEditorDocId, setOpenPriorityEditorDocId] = useState<DocumentId | null>(null);
 
   const viewState = useLibraryViewState({
@@ -175,7 +194,7 @@ export function useLibraryWorkspace(options: UseLibraryWorkspaceOptions) {
   const clearSelectedDoc = useCallback(() => setSelectedDocId(null), [setSelectedDocId]);
   const clearPriorityEditor = useCallback(() => setOpenPriorityEditorDocId(null), []);
   const handleBulkTagApplied = useCallback(() => {
-    setBulkTagDraft("");
+    setBulkTagDraft([]);
     setBulkTagPopoverOpen(false);
   }, []);
 

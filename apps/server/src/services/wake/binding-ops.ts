@@ -15,6 +15,7 @@ import {
   type Space,
   type SteerThreadBindingInput,
   type ThreadBindingId,
+  type UpdateThreadBindingInput,
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { SlidingWindowRateLimiter } from "../../lib/rate-limiter.ts";
@@ -361,4 +362,223 @@ export async function steerBindingOp(
     ctx,
   );
   return { ...updated, targetTitle: loaded.title };
+}
+
+function assertWritePermissionForBindingTransition(principal: Principal, verb: string): void {
+  if (principal.scope.permission === "read" || principal.scope.permission === "append") {
+    throw new InkadeError(
+      "FORBIDDEN",
+      `token permission "${principal.scope.permission}" cannot ${verb} thread bindings`,
+    );
+  }
+}
+
+async function transitionHumanBindingStateOp(
+  deps: BindingOpsDeps,
+  principal: Principal,
+  bindingId: ThreadBindingId,
+  opts: {
+    readonly verb: string;
+    readonly action: string;
+    readonly summary: (title: string) => string;
+    readonly reason: string;
+    readonly validate?: ((binding: AdeThreadBinding, loaded: LoadedEntityTarget) => Promise<void> | void) | undefined;
+    readonly patch: (binding: AdeThreadBinding, now: string) => UpdateThreadBindingInput;
+    readonly sseMeta?: ((binding: AdeThreadBinding) => Readonly<Record<string, unknown>>) | undefined;
+  },
+  ctx?: ExecutionContext,
+): Promise<{ readonly updated: AdeThreadBinding; readonly loaded: LoadedEntityTarget }> {
+  const { binding, loaded } = await requireAuthorizedBindingOp(
+    deps.kernel,
+    principal,
+    bindingId,
+    "write",
+  );
+  assertWritePermissionForBindingTransition(principal, opts.verb);
+  await opts.validate?.(binding, loaded);
+  const now = new Date().toISOString();
+  const updated = await deps.kernel.tx.runInTx(() =>
+    deps.kernel.object.updateThreadBinding(principal.workspaceId, bindingId, opts.patch(binding, now)),
+  );
+  await auditBindingMutationOp(
+    deps.auditService,
+    principal,
+    loaded,
+    bindingId,
+    {
+      action: opts.action,
+      summary: opts.summary(binding.title),
+      reason: opts.reason,
+      direct: true,
+    },
+    ctx,
+  );
+  emitBindingSseOp(
+    deps.sseHub,
+    principal,
+    loaded,
+    "updated",
+    updated.id,
+    opts.sseMeta?.(binding),
+    ctx,
+  );
+  return { updated: { ...updated, targetTitle: loaded.title }, loaded };
+}
+
+export async function retryBindingOp(
+  deps: BindingOpsDeps,
+  principal: Principal,
+  bindingId: ThreadBindingId,
+  ctx?: ExecutionContext,
+): Promise<AdeThreadBinding> {
+  const { updated, loaded } = await transitionHumanBindingStateOp(
+    deps,
+    principal,
+    bindingId,
+    {
+      verb: "retry",
+      action: "thread.binding.retry",
+      summary: (title) => `Retried thread binding "${title}"`,
+      reason: "Thread binding manually retried",
+      validate: async (binding, loaded) => {
+        if (binding.status === "running") {
+          throw new InkadeError("CONFLICT", `Thread binding "${binding.id}" is already running`);
+        }
+        if (binding.pendingApproval && binding.pendingApproval.decision == null) {
+          throw new InkadeError(
+            "CONFLICT",
+            `Thread binding "${binding.id}" is waiting on an unresolved approval`,
+          );
+        }
+        await deps.wakeService?.assertRateLimitAvailable(principal.workspaceId, {
+          bindingId: binding.id,
+          target: loaded.target,
+          senderPrincipalId: resolvePrincipalSenderId(principal),
+        });
+      },
+      patch: (_binding, now) => ({
+        status: "queued",
+        runningSince: null,
+        cancelRequestedAt: null,
+        leaseExpiresAt: null,
+        releasedAt: null,
+        unreadResult: false,
+        lastSyncedAt: now,
+      }),
+      sseMeta: () => ({ retried: true }),
+    },
+    ctx,
+  );
+  await deps.wakeService?.enqueueWake(
+    principal,
+    {
+      target: loaded.target,
+      bindingId: updated.id,
+      reason: loaded.target.entityType === "task" ? "task_delegated" : "steering",
+      senderKind: principal.kind === "user" ? "owner" : "system",
+      senderName: principal.kind === "user" ? "Owner" : principal.tokenName,
+      senderPrincipalId: resolvePrincipalSenderId(principal),
+      nodeId: nodeIdForTarget(loaded.target),
+      summary: `Retry: ${updated.title}`.slice(0, 120),
+      messageText: `Retry requested for thread binding "${updated.title}".`,
+    },
+    ctx,
+  );
+  return updated;
+}
+
+export async function undoApprovalOp(
+  deps: BindingOpsDeps,
+  principal: Principal,
+  bindingId: ThreadBindingId,
+  ctx?: ExecutionContext,
+): Promise<AdeThreadBinding> {
+  const { updated } = await transitionHumanBindingStateOp(
+    deps,
+    principal,
+    bindingId,
+    {
+      verb: "undo approval on",
+      action: "thread.binding.undo_approval",
+      summary: (title) => `Undid approval decision on "${title}"`,
+      reason: "Approval decision undone by authorized writer",
+      validate: (binding) => {
+        if (!binding.pendingApproval || binding.pendingApproval.decision == null) {
+          throw new InkadeError(
+            "CONFLICT",
+            `Thread binding "${binding.id}" has no decided approval to undo`,
+          );
+        }
+      },
+      patch: (binding, now) => ({
+        status: "waiting_input",
+        runningSince: null,
+        lastSyncedAt: now,
+        pendingApproval: {
+          ...binding.pendingApproval!,
+          decision: null,
+          decisionNote: null,
+          decidedAt: null,
+        },
+      }),
+      sseMeta: (binding) => ({
+        undoneDecision: binding.pendingApproval?.decision ?? null,
+      }),
+    },
+    ctx,
+  );
+  return updated;
+}
+
+export async function completeBindingOp(
+  deps: BindingOpsDeps,
+  principal: Principal,
+  bindingId: ThreadBindingId,
+  ctx?: ExecutionContext,
+): Promise<AdeThreadBinding> {
+  const { updated } = await transitionHumanBindingStateOp(
+    deps,
+    principal,
+    bindingId,
+    {
+      verb: "complete",
+      action: "thread.binding.complete",
+      summary: (title) => `Marked thread binding "${title}" completed`,
+      reason: "Thread binding marked completed",
+      patch: (_binding, now) => ({
+        status: "completed",
+        unreadResult: false,
+        runningSince: null,
+        lastSyncedAt: now,
+      }),
+    },
+    ctx,
+  );
+  return updated;
+}
+
+export async function archiveBindingOp(
+  deps: BindingOpsDeps,
+  principal: Principal,
+  bindingId: ThreadBindingId,
+  ctx?: ExecutionContext,
+): Promise<AdeThreadBinding> {
+  const { updated } = await transitionHumanBindingStateOp(
+    deps,
+    principal,
+    bindingId,
+    {
+      verb: "archive",
+      action: "thread.binding.archive",
+      summary: (title) => `Archived thread binding "${title}"`,
+      reason: "Thread binding archived",
+      patch: (_binding, now) => ({
+        status: "archived",
+        runningSince: null,
+        lastSyncedAt: now,
+      }),
+    },
+    ctx,
+  );
+  return updated;
 }

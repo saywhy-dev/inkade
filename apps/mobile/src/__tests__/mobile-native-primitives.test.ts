@@ -166,13 +166,6 @@ describe("useMobilePreferencesSync pure reconciliation", () => {
       updatedAt,
       preferences: {
         ...prefs,
-        appearance: {
-          ...prefs.appearance,
-          themePreference: "dark",
-          surfaceTheme: "dark-dimmed",
-          accentPreset: "terracotta",
-          uiSkinId: "linear",
-        },
         reader: {
           ...prefs.reader,
           fontFamily: "serif",
@@ -206,25 +199,23 @@ describe("useMobilePreferencesSync pure reconciliation", () => {
     expect(defaultOnlyResult.patch).toEqual({});
   });
 
-  test("preserves cold-start local overrides while syncing untouched remote fields and ignoring Web uiSkinId", () => {
-    const localOverrides = new Set<ThemePrefKey>(["accent"]);
+  test("preserves cold-start local overrides and device-local appearance while syncing reader fields", () => {
+    const localOverrides = new Set<ThemePrefKey>(["accent", "paper"]);
     const remote = makeRemoteRecord("2026-12-07T12:00:00.000Z");
 
     const firstSync = computeRemoteThemePrefPatch({
       isConnected: true,
       isOnline: true,
       remoteRecord: remote,
-      currentPrefs: { ...basePrefs, accent: "sage" },
+      currentPrefs: { ...basePrefs, accent: "sage", paper: "default" },
       lastAppliedUpdatedAt: null,
       locallyOverriddenKeys: localOverrides,
     });
     expect(firstSync.shouldApply).toBe(true);
     expect(firstSync.nextAppliedUpdatedAt).toBe("2026-12-07T12:00:00.000Z");
     expect(firstSync.patch).toEqual({
-      surface: "dark-dimmed",
       readerFont: "serif",
       fontSize: "lg",
-      paper: "sepia",
     });
     expect(Object.hasOwn(firstSync.patch, "uiSkinId")).toBe(false);
 
@@ -240,7 +231,7 @@ describe("useMobilePreferencesSync pure reconciliation", () => {
     expect(sameVersion.shouldApply).toBe(false);
     expect(sameVersion.patch).toEqual({});
 
-    // A genuinely newer remote revision applies cleanly but still ignores remote Web uiSkinId
+    // A genuinely newer remote revision applies synced reader fields without touching device appearance
     const newerSync = computeRemoteThemePrefPatch({
       isConnected: true,
       isOnline: true,
@@ -251,7 +242,8 @@ describe("useMobilePreferencesSync pure reconciliation", () => {
     });
     expect(newerSync.shouldApply).toBe(true);
     expect(Object.hasOwn(newerSync.patch, "uiSkinId")).toBe(false);
-    expect(newerSync.patch.surface).toBe("dark-dimmed");
+    expect(newerSync.patch.surface).toBeUndefined();
+    expect(newerSync.patch.paper).toBe("sepia");
   });
 });
 

@@ -23,7 +23,7 @@ import {
   SettingRow,
   SettingsGroup,
 } from "@inkade/ui";
-import { CheckCircleIcon, PlugIcon } from "@inkade/ui/icons";
+import { AlertTriangleIcon, CheckCircleIcon, PlugIcon } from "@inkade/ui/icons";
 import type React from "react";
 import type { UseFormReturn } from "react-hook-form";
 import type { AiFormValues } from "./intelligence-form.ts";
@@ -130,14 +130,28 @@ function EmbeddingFooterBar({
           <span>{testEmbPending ? t("settings.embTestingAction") : t("settings.embTestAction")}</span>
         </Button>
         {lastEmbTest ? (
-          <span className="inline-flex items-center gap-1.5 text-xs text-success-text tabular-nums">
-            <CheckCircleIcon className="size-3.5" />
-            {t("settings.embTestSuccess", {
-              dimensions: lastEmbTest.dimensions,
-              latencyMs: lastEmbTest.latencyMs,
-              model: lastEmbTest.model,
-            })}
-          </span>
+          lastEmbTest.ok ? (
+            <span className="inline-flex items-center gap-1.5 text-xs text-success-text tabular-nums">
+              <CheckCircleIcon className="size-3.5" />
+              {t("settings.embTestSuccess", {
+                dimensions: lastEmbTest.dimensions,
+                latencyMs: lastEmbTest.latencyMs,
+                model: lastEmbTest.model,
+              })}
+            </span>
+          ) : (
+            <span
+              className="inline-flex items-center gap-1.5 text-xs text-destructive"
+              role="alert"
+            >
+              <AlertTriangleIcon className="size-3.5 shrink-0" />
+              <span>
+                {lastEmbTest.message?.trim()
+                  ? `${t("settings.embTestFailedToast")}: ${lastEmbTest.message.trim()}`
+                  : t("settings.embTestFailedToast")}
+              </span>
+            </span>
+          )
         ) : null}
       </div>
 

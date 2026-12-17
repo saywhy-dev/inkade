@@ -4,12 +4,14 @@ import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 import { dispatchOrOpenThreadDialog, openBindingInHostOrTab } from "../shell/embed-host-bridge.ts";
 import type { InspectorOpenTarget } from "../shell/route-meta.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
+import type { ShareExpiryPreset } from "./inspector/helpers.ts";
 
 export function useDocumentOverlayState(isReadOnly: boolean) {
   const [findOpen, setFindOpen] = useState(false);
   const [dispatchTarget, setDispatchTarget] = useState<DispatchAdeTarget | null>(null);
   const [mobileTocOpen, setMobileTocOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [shareExpiry, setShareExpiry] = useState<ShareExpiryPreset>("7d");
   const [presentationOpen, setPresentationOpen] = useState(false);
   const [typographyOpen, setTypographyOpen] = useState(false);
 
@@ -35,6 +37,8 @@ export function useDocumentOverlayState(isReadOnly: boolean) {
     setMobileTocOpen,
     shareOpen,
     setShareOpen,
+    shareExpiry,
+    setShareExpiry,
     presentationOpen,
     setPresentationOpen,
     typographyOpen,

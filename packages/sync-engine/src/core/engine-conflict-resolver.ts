@@ -113,9 +113,9 @@ export async function resolveConflictKeepLocal(
   ctx: EngineRuntimeContext,
   mutationId: string,
 ): Promise<void> {
-  await ctx.serializeOutboxOp(async () => {
+  const resolved = await ctx.serializeOutboxOp(async () => {
     const nowIso = ctx.nowIso();
-    await ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
+    return ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
       const all = await tx.getAllMutations();
       const target = all.find((m) => m.mutationId === mutationId);
       if (!target || target.status !== "conflict" || !target.conflictDetail) {
@@ -155,9 +155,18 @@ export async function resolveConflictKeepLocal(
       }
 
       await replaceConflictWithPendingMutation(tx, all, target, followup, nextOp, nowIso);
+      return detail;
     });
   });
   await ctx.refreshState();
+  await ctx.emitLocalProjection({
+    kind: "conflict_resolution",
+    action: "keep_local",
+    documentIds: [resolved.entityId],
+    ...(resolved.outline
+      ? { outlineNode: { documentId: resolved.entityId, nodeId: resolved.outline.nodeId } }
+      : {}),
+  });
   ctx.schedulePushOrPoke();
 }
 
@@ -226,6 +235,21 @@ export async function resolveConflictAcceptServer(
   }
 
   await ctx.refreshState();
+  if (appliedDoc.detail) {
+    await ctx.emitLocalProjection({
+      kind: "conflict_resolution",
+      action: "accept_server",
+      documentIds: [appliedDoc.detail.entityId],
+      ...(appliedDoc.detail.outline
+        ? {
+            outlineNode: {
+              documentId: appliedDoc.detail.entityId,
+              nodeId: appliedDoc.detail.outline.nodeId,
+            },
+          }
+        : {}),
+    });
+  }
 }
 
 export async function resolveConflictManualMerge(
@@ -313,6 +337,21 @@ export async function resolveConflictManualMerge(
   }
 
   await ctx.refreshState();
+  if (resolved.detail) {
+    await ctx.emitLocalProjection({
+      kind: "conflict_resolution",
+      action: "manual_merge",
+      documentIds: [resolved.detail.entityId],
+      ...(resolved.detail.outline
+        ? {
+            outlineNode: {
+              documentId: resolved.detail.entityId,
+              nodeId: resolved.detail.outline.nodeId,
+            },
+          }
+        : {}),
+    });
+  }
   ctx.schedulePushOrPoke();
 }
 
@@ -372,6 +411,18 @@ export async function resolveConflictDuplicateAsNew(
 
   // `refreshState` also replays unfinished duplicate projections from the outbox.
   await ctx.refreshState();
+  const duplicateDocId =
+    outcome.record.op.op === "object.upsert" ? outcome.record.op.entityId : undefined;
+  const projectedDocIds = [outcome.detail?.entityId, duplicateDocId].filter(
+    (id): id is string => typeof id === "string" && id.length > 0,
+  );
+  if (projectedDocIds.length > 0) {
+    await ctx.emitLocalProjection({
+      kind: "conflict_resolution",
+      action: "duplicate_as_new",
+      documentIds: projectedDocIds,
+    });
+  }
   ctx.schedulePushOrPoke();
 
   if (projectionErrors.length > 0 && !(await isConflictDuplicateProjected(ctx, outcome.record))) {

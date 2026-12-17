@@ -32,17 +32,32 @@ import {
   type BrowserStorageHealthSnapshot,
   type OfflineSyncControlProps,
 } from "../../../features/sync/index.ts";
+import type { WebSyncDegradedState } from "../../../lib/sync-runtime/types.ts";
 import { BucketMeter, type BucketMeterSegment } from "../BucketMeter.tsx";
 import { useSettingsSearchRegistry } from "../settings-search-context.tsx";
 
 function resolveSyncSummary(
   engineState: SyncEngineState,
   t: ReturnType<typeof useInkadeTranslation>["t"],
+  degraded?: WebSyncDegradedState,
 ): {
   readonly dotClass: string;
   readonly summaryText: string;
   readonly detailText: string;
 } {
+  if (degraded?.degraded) {
+    return {
+      dotClass: "bg-warning",
+      summaryText: t("sync.degradedDirectOnlineBadge"),
+      detailText:
+        engineState.lastError ??
+        degraded.errorMessage ??
+        (degraded.kind === "opfs_locked"
+          ? t("connectivity.opfsLockedBanner")
+          : t("connectivity.degradedStorageBanner")),
+    };
+  }
+
   const isHealthy =
     engineState.online &&
     engineState.lastError === null &&
@@ -220,19 +235,39 @@ function SyncSummaryRow({
   readonly onVerify: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const { dotClass, summaryText, detailText } = resolveSyncSummary(engineState, t);
+  const degraded = syncProps?.degraded;
+  const isDegraded = Boolean(degraded?.degraded && degraded.kind);
+  const { dotClass, summaryText, detailText } = resolveSyncSummary(engineState, t, degraded);
+  const degradedHint =
+    degraded?.degraded && degraded.kind
+      ? degraded.kind === "opfs_locked"
+        ? t("sync.opfsLockedRecoveryHint")
+        : t("sync.storageInitFailedRecoveryHint")
+      : null;
   return (
     <SettingRow
       badge={
-        <Badge size="sm" variant={engineState.online ? "success" : "warning"}>
-          {engineState.online ? t("sync.connectionOnline") : t("sync.connectionOffline")}
-        </Badge>
+        <div className="flex items-center gap-1.5">
+          {isDegraded ? (
+            <Badge size="sm" variant="warning">
+              {t("sync.degradedDirectOnlineBadge")}
+            </Badge>
+          ) : null}
+          <Badge size="sm" variant={engineState.online ? "success" : "warning"}>
+            {engineState.online ? t("sync.connectionOnline") : t("sync.connectionOffline")}
+          </Badge>
+        </div>
       }
       description={
         showVerifyDone ? (
           <span className="inline-flex items-center gap-1.5 text-success-text" role="status">
             <CheckCircleIcon className="size-3.5 shrink-0" />
             <span>{t("sync.settingsVerifySuccessToast")}</span>
+          </span>
+        ) : degradedHint ? (
+          <span className="flex flex-col gap-1" data-testid="sync-settings-degraded-hint">
+            <span>{detailText}</span>
+            <span className="text-warning-text">{degradedHint}</span>
           </span>
         ) : (
           detailText
@@ -246,7 +281,18 @@ function SyncSummaryRow({
       }
     >
       <div className="flex items-center gap-1.5">
-        {syncProps?.onSyncNow ? (
+        {isDegraded && syncProps?.onRetryStart ? (
+          <Button
+            disabled={syncProps.syncing}
+            loading={syncProps.syncing}
+            onClick={() => runSyncCallback(syncProps.onRetryStart, t("common.unknownError"))}
+            size="sm"
+            variant="default"
+          >
+            <RefreshIcon className="size-3.5" />
+            <span>{t("sync.actionRetryLocalStorage")}</span>
+          </Button>
+        ) : !isDegraded && syncProps?.onSyncNow ? (
           <Button
             disabled={
               syncProps.syncing ||

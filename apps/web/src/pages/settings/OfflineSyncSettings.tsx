@@ -1,3 +1,4 @@
+import { detectTauriRuntime } from "@inkade/desktop/bridge";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeMutation, useInkadeStorageBuckets } from "@inkade/sdk/react";
 import type { DeadLetterRecord, SyncDiagnosticEntry, SyncEngineState } from "@inkade/sync-engine";
@@ -205,6 +206,7 @@ export function OfflineSyncSections({
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
   const queryClient = useQueryClient();
+  const isTauriRuntime = useMemo(() => detectTauriRuntime() !== null, []);
   const [verifyDone, setVerifyDone] = useState(false);
   const [confirmRebuildOpen, setConfirmRebuildOpen] = useState(false);
   const [confirmProtocolDiscardOpen, setConfirmProtocolDiscardOpen] = useState(false);
@@ -273,16 +275,22 @@ export function OfflineSyncSections({
         open={techOpen}
         syncDiagnosticsJson={syncDiagnosticsJson}
       />
-      <DesktopModeOnboarding
-        initialDataDir={readDesktopDataDirPreference() ?? ""}
-        initialMode={readDesktopModePreference() ?? "local"}
-        initialRemoteUrl={/^https?:\/\//i.test(getEffectiveServerBaseUrl()) ? getEffectiveServerBaseUrl() : ""}
-        onConnectedRemote={async (remoteUrl) => {
-          applyRemoteDesktopConnection(remoteUrl);
-          await queryClient.invalidateQueries();
-        }}
-        onLocalStarted={async () => { await queryClient.invalidateQueries(); }}
-      />
+      {isTauriRuntime ? (
+        <DesktopModeOnboarding
+          initialDataDir={readDesktopDataDirPreference() ?? ""}
+          initialMode={readDesktopModePreference() ?? "local"}
+          initialRemoteUrl={
+            /^https?:\/\//i.test(getEffectiveServerBaseUrl()) ? getEffectiveServerBaseUrl() : ""
+          }
+          onConnectedRemote={async (remoteUrl) => {
+            applyRemoteDesktopConnection(remoteUrl);
+            await queryClient.invalidateQueries();
+          }}
+          onLocalStarted={async () => {
+            await queryClient.invalidateQueries();
+          }}
+        />
+      ) : null}
       <ConfirmActionDialog
         confirmLabel={t("settings.syncRebuildConfirmAction")}
         description={t("settings.syncRebuildConfirmDesc")}
@@ -295,15 +303,15 @@ export function OfflineSyncSections({
         title={t("settings.syncRebuildConfirmTitle")}
       />
       <ConfirmActionDialog
-        confirmLabel={t("settings.syncRebuildConfirmAction")}
-        description={t("sync.settingsDeadLettersDesc")}
+        confirmLabel={t("settings.syncProtocolDiscardConfirmAction")}
+        description={t("settings.syncProtocolDiscardConfirmDesc")}
         destructive
         onConfirm={() => { protocolDiscardMutation.mutate(undefined, { onSettled: () => setConfirmProtocolDiscardOpen(false) }); }}
         onOpenChange={setConfirmProtocolDiscardOpen}
         open={confirmProtocolDiscardOpen}
         pending={protocolDiscardMutation.isPending}
         testId="sync-protocol-discard-confirm"
-        title={t("settings.syncRebuildConfirmTitle")}
+        title={t("settings.syncProtocolDiscardConfirmTitle")}
       />
     </div>
   );

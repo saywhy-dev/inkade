@@ -249,15 +249,21 @@ describe("Unified Inbox pending triage buckets", () => {
     await screen.waitFor(() =>
       screen.queryByTestId("inbox-approve-thr_inbox_approval"),
     );
+    expect(
+      screen.requests.some(
+        (request) =>
+          request.method === "POST" &&
+          request.path === "/api/v1/thread-bindings/thr_inbox_approval/undo-approval",
+      ),
+    ).toBe(true);
 
     await screen.press(screen.getByTestId("inbox-retry-thr_inbox_failed"));
     await screen.waitFor(() => screen.queryByText(enUS.mobile.threads.retrySuccess));
     expect(
       screen.requests.some(
         (request) =>
-          request.method === "PATCH" &&
-          request.path === "/api/v1/thread-bindings/thr_inbox_failed" &&
-          JSON.stringify(request.body).includes('"status":"queued"'),
+          request.method === "POST" &&
+          request.path === "/api/v1/thread-bindings/thr_inbox_failed/retry",
       ),
     ).toBe(true);
 

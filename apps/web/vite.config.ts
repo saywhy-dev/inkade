@@ -71,8 +71,47 @@ function prewarmManifestPlugin(): PluginOption {
   };
 }
 
+function isMissingDevBinaryOrManifestPath(rawUrl: string): boolean {
+  const pathname = (rawUrl.split("?", 1)[0] ?? "").toLowerCase();
+  return (
+    pathname.endsWith(".wasm") ||
+    pathname === "/prewarm-manifest.json" ||
+    pathname.endsWith("/prewarm-manifest.json")
+  );
+}
+
+function devMissingAssets404Plugin(): PluginOption {
+  return {
+    name: "inkade-dev-missing-assets-404",
+    apply: "serve",
+    configureServer(server) {
+      const originalRequestUrls = new WeakMap<object, string>();
+      server.middlewares.use((req, _res, next) => {
+        if (typeof req.url === "string") {
+          originalRequestUrls.set(req, req.url);
+        }
+        next();
+      });
+
+      return () => {
+        server.middlewares.use((req, res, next) => {
+          const origUrl = originalRequestUrls.get(req) ?? req.originalUrl ?? req.url;
+          if (typeof origUrl === "string" && isMissingDevBinaryOrManifestPath(origUrl)) {
+            res.statusCode = 404;
+            res.setHeader("Content-Type", "text/plain; charset=utf-8");
+            res.end("Not Found");
+            return;
+          }
+          next();
+        });
+      };
+    },
+  };
+}
+
 const plugins: PluginOption[] = [
   devCspRelaxPlugin(),
+  devMissingAssets404Plugin(),
   createInkadeTailwindVitePlugin({ compile, Scanner }),
   react(),
   prewarmManifestPlugin(),

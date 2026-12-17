@@ -194,7 +194,7 @@ export interface CreateEditorExtensionsOptions {
   readonly onToggleTaskComplete?: ((taskId: string, nextCompleted: boolean) => void | Promise<unknown>) | undefined;
   readonly onOpenTask?: ((taskId: string) => void) | undefined;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
-  readonly onOpenWikilink?: ((target: string, event?: React.MouseEvent) => void) | undefined;
+  readonly onOpenWikilink?: ((target: string, event?: MouseEvent | React.MouseEvent) => void) | undefined;
   readonly onFilesDroppedOrPasted?: ((files: File[], pos?: number) => void) | undefined;
 }
 

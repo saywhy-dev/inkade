@@ -95,6 +95,7 @@ describe("tasks V2 filter model & schedule presets", () => {
       scheduledDate: null,
       scheduledSlot: null,
       scheduledStartMin: null,
+      durationMin: null,
     });
   });
 

@@ -463,7 +463,7 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
 
     const serverPatches: unknown[] = [];
     let serverRecord: UserPreferencesRecord = {
-      preferences: { ...basePrefs, appearance: { ...basePrefs.appearance, accentPreset: "sage" } },
+      preferences: { ...basePrefs, tasks: { ...basePrefs.tasks, viewMode: "board" } },
       updatedAt: "2026-12-01T12:00:00.000Z",
     };
 
@@ -478,7 +478,7 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
         serverRecord = {
           preferences: {
             ...serverRecord.preferences,
-            appearance: { ...serverRecord.preferences.appearance, ...(patch.appearance ?? {}) },
+            layout: { ...serverRecord.preferences.layout, ...(patch.layout ?? {}) },
             reader: { ...serverRecord.preferences.reader, ...(patch.reader ?? {}) },
           },
           updatedAt: "2026-12-01T15:00:00.000Z",
@@ -514,7 +514,7 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
 
     // 1. Newer server snapshot reconciles into local state & adapter
     await waitForCondition(
-      () => box.current?.preferences.appearance.accentPreset === "sage" && box.current.updatedAt === "2026-12-01T12:00:00.000Z",
+      () => box.current?.preferences.tasks.viewMode === "board" && box.current.updatedAt === "2026-12-01T12:00:00.000Z",
       { label: "remote preferences reconciled" },
     );
     expect(appliedSnapshots.length).toBeGreaterThanOrEqual(2);
@@ -529,16 +529,16 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
     );
 
     await act(async () => {
-      await box.current!.updatePreferences({ appearance: { surfaceTheme: "dark" } });
+      await box.current!.updatePreferences({ layout: { workspaceCanvasWidth: "centered" } });
       await box.current!.updatePreferences({ reader: { fontSize: "lg" } });
     });
     expect(serverPatches).toHaveLength(0);
     expect(box.current?.pendingPatch).toEqual({
-      appearance: { surfaceTheme: "dark" },
+      layout: { workspaceCanvasWidth: "centered" },
       reader: { fontSize: "lg" },
     });
     expect(persisted?.pendingPatch).toEqual({
-      appearance: { surfaceTheme: "dark" },
+      layout: { workspaceCanvasWidth: "centered" },
       reader: { fontSize: "lg" },
     });
 
@@ -555,10 +555,10 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
       label: "offline preferences flushed on reconnect",
     });
     expect(serverPatches[0]).toEqual({
-      appearance: { surfaceTheme: "dark" },
+      layout: { workspaceCanvasWidth: "centered" },
       reader: { fontSize: "lg" },
     });
-    expect(box.current?.preferences.appearance.surfaceTheme).toBe("dark");
+    expect(box.current?.preferences.layout.workspaceCanvasWidth).toBe("centered");
     expect(box.current?.preferences.reader.fontSize).toBe("lg");
     expect(persisted?.pendingPatch).toBeNull();
   });
@@ -677,7 +677,7 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
       await actions.runAll?.();
     });
     expect(called).toContain(`POST /api/v1/thread-bindings/${bindingId}/approve`);
-    expect(called).toContain(`PATCH /api/v1/thread-bindings/${bindingId}`);
+    expect(called).toContain(`POST /api/v1/thread-bindings/${bindingId}/undo-approval`);
     expect(called).toContain(`POST /api/v1/thread-bindings/${bindingId}/steer`);
     expect(called).toContain("POST /api/v1/tokens");
     expect(called).toContain(`POST /api/v1/tokens/${tokenId}/revoke`);

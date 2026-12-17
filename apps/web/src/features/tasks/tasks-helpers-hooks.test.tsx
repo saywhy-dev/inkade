@@ -298,6 +298,8 @@ describe("tasks-mutation-helpers & tasks-board-helpers", () => {
     expect(computeBoardDropSchedulePatch(tToday, anytimeCol, "schedule", todayDate)).toEqual({
       scheduledDate: null,
       scheduledSlot: null,
+      scheduledStartMin: null,
+      durationMin: null,
     });
 
     // A bare time inherits the surrounding context date instead of collapsing to "today"...
@@ -360,8 +362,6 @@ describe("tasks hooks: batch/keyboard, draft flusher, and lifecycle mutations", 
       const [selectedBatchIds, setSelectedBatchIds] = useState<ReadonlySet<TaskId>>(new Set());
       const [dispatchTarget, setDispatchTarget] = useState<DispatchAdeTarget | null>(null);
       const [whenOpenTaskId, setWhenOpenTaskId] = useState<TaskId | null>(null);
-      const [, setQuickAddExpanded] = useState(false);
-      const quickAddInputRef = React.useRef<HTMLInputElement | null>(null);
       const rowRefs = React.useRef(new Map<TaskId, HTMLDivElement>());
       const scrollToTaskIdRef = React.useRef<((id: TaskId) => void) | null>((id) => {
         scrolled.push(id);
@@ -380,11 +380,10 @@ describe("tasks hooks: batch/keyboard, draft flusher, and lifecycle mutations", 
         setSelectedBatchIds,
         detailTaskId: t2.id,
         clearBatchSelection: () => setSelectedBatchIds(new Set()),
-        quickAddInputRef,
         rowRefs,
         scrollToTaskIdRef,
         setDispatchTarget,
-        setQuickAddExpanded,
+        onOpenQuickAdd: () => undefined,
         setWhenOpenTaskId,
         onToggleComplete: (task, nextCompleted) => toggled.push({ id: task.id, done: nextCompleted }),
         onJumpToContext: (task) => jumped.push(task.id),
@@ -398,7 +397,7 @@ describe("tasks hooks: batch/keyboard, draft flusher, and lifecycle mutations", 
         whenOpenTaskId,
         dispatchTarget,
       };
-      return <input ref={quickAddInputRef} />;
+      return <div />;
     }
 
     const handle = await renderWithApp(<Probe />, { container: harness.container });
@@ -465,8 +464,6 @@ describe("tasks hooks: batch/keyboard, draft flusher, and lifecycle mutations", 
       const [selectedBatchIds, setSelectedBatchIds] = useState<ReadonlySet<TaskId>>(new Set());
       const [dispatchTarget, setDispatchTarget] = useState<DispatchAdeTarget | null>(null);
       const [whenOpenTaskId, setWhenOpenTaskId] = useState<TaskId | null>(null);
-      const [, setQuickAddExpanded] = useState(false);
-      const quickAddInputRef = React.useRef<HTMLInputElement | null>(null);
       const rowRefs = React.useRef(new Map<TaskId, HTMLDivElement>());
       const scrollToTaskIdRef = React.useRef<((id: TaskId) => void) | null>(null);
       const res = useTasksBatchAndKeyboard({
@@ -482,11 +479,10 @@ describe("tasks hooks: batch/keyboard, draft flusher, and lifecycle mutations", 
         setSelectedBatchIds,
         detailTaskId: null,
         clearBatchSelection: () => setSelectedBatchIds(new Set()),
-        quickAddInputRef,
         rowRefs,
         scrollToTaskIdRef,
         setDispatchTarget,
-        setQuickAddExpanded,
+        onOpenQuickAdd: () => undefined,
         setWhenOpenTaskId,
         onToggleComplete: () => undefined,
         onJumpToContext: () => undefined,
@@ -503,7 +499,7 @@ describe("tasks hooks: batch/keyboard, draft flusher, and lifecycle mutations", 
         onOpenPriorityPicker: (task) => priorityOpened.push(task.id),
       });
       latest = { dispatchTarget };
-      return <input ref={quickAddInputRef} />;
+      return <div />;
     }
 
     const handle = await renderWithApp(

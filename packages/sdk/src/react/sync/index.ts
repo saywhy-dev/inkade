@@ -69,6 +69,8 @@ export {
 } from "./local-first-daily.ts";
 export {
   useLocalFirstTaskMutations,
+  type LocalFirstBatchUpdateTasksInput,
+  type LocalFirstBatchUpdateTasksResult,
   type LocalFirstCompleteTaskInput,
   type LocalFirstCreateTaskInput,
   type LocalFirstDeleteTaskInput,

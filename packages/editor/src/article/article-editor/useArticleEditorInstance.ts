@@ -27,7 +27,7 @@ export interface LatestArticleEditorPropsSnapshot {
   onSave: ((markdown: string, expectedVersion: number) => void) | undefined;
   onFocusTitle: (() => void) | undefined;
   onOpenBinding: ((binding: AdeThreadBinding) => void) | undefined;
-  onOpenWikilink: ((target: string, event?: React.MouseEvent) => void) | undefined;
+  onOpenWikilink: ((target: string, event?: MouseEvent | React.MouseEvent) => void) | undefined;
   resolveTask: ((taskId: string) => TaskEmbedSummary | null | undefined) | undefined;
   onToggleTaskComplete: ((taskId: string, nextCompleted: boolean) => void | Promise<unknown>) | undefined;
   onOpenTask: ((taskId: string) => void) | undefined;
@@ -71,7 +71,7 @@ export interface UseArticleEditorInstanceOptions {
   readonly onSave?: ((markdown: string, expectedVersion: number) => void) | undefined;
   readonly onFocusTitle?: (() => void) | undefined;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
-  readonly onOpenWikilink?: ((target: string, event?: React.MouseEvent) => void) | undefined;
+  readonly onOpenWikilink?: ((target: string, event?: MouseEvent | React.MouseEvent) => void) | undefined;
 }
 
 export function useArticleEditorInstance({

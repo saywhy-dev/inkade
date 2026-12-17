@@ -22,6 +22,7 @@ import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
 export function DailyHeaderMenu({ state }: { readonly state: DailyWorkspaceState }): React.ReactElement {
   const {
     t,
+    isReadOnly,
     todayStr,
     isToday,
     reviewedAt,
@@ -51,7 +52,7 @@ export function DailyHeaderMenu({ state }: { readonly state: DailyWorkspaceState
             <span>{t("daily.todayButton")}</span>
           </MenuItem>
         )}
-        {dailyDoc && (
+        {!isReadOnly && dailyDoc && (
           <MenuItem onClick={() => toggleReviewedMutation.mutate(!reviewedAt)}>
             {reviewedAt ? (
               <CheckCircleIcon className="text-success-text" />
@@ -67,7 +68,7 @@ export function DailyHeaderMenu({ state }: { readonly state: DailyWorkspaceState
           <PanelRightOpenIcon />
           <span>{t("daily.focusRailToggleAria")}</span>
         </MenuItem>
-        {dailyDoc && (
+        {!isReadOnly && dailyDoc && (
           <MenuItem
             onClick={() =>
               openDispatch({

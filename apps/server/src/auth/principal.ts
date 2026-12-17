@@ -1,13 +1,17 @@
 import type { MiddlewareHandler } from "hono";
 import {
   ADMIN_USER_SCOPE,
+  assertGovernanceAllowed,
   asUserId,
   DEFAULT_LOCAL_OWNER_ID,
+  evaluateScopeAccess,
   ID_PREFIXES,
   InkadeError,
   isPrefixedId,
   resolveScopeForWorkspaceRole,
   safeDecodeUriComponent,
+  WORKSPACE_ROLE_RANK,
+  type ApiTokenRecord,
   type TokenScope,
   type UserId,
   type WorkspaceId,
@@ -18,7 +22,7 @@ import type { InkadeAppEnv, Principal } from "../types.ts";
 import type { InkadeAuth } from "./better-auth.ts";
 import { assertEmbedPrincipalActive, type WorkspaceAuthKernel } from "./embed-session-guard.ts";
 import type { EmbedTicketManager } from "./embed-ticket.ts";
-import { sha256Hex } from "./tokens.ts";
+import { CALENDAR_FEED_TOKEN_PREFIX, sha256Hex } from "./tokens.ts";
 
 const LAST_USED_TOUCH_INTERVAL_MS = 30_000;
 const WORKSPACE_COOKIE_NAME = "inkade_workspace_id";
@@ -103,6 +107,135 @@ export function parseBearerHeader(authorization: string | null | undefined): str
   return credential;
 }
 
+const CALENDAR_FEED_ISSUER_REF_RE = /^(user|token):(.+)$/;
+
+async function validateCalendarFeedCredential(
+  token: ApiTokenRecord,
+  deps: PrincipalResolverDeps,
+): Promise<void> {
+  if (token.expiresAt === null) {
+    throw new InkadeError("UNAUTHORIZED", "Calendar feed credential must define an expiration");
+  }
+  const match =
+    typeof token.issuerRef === "string" ? CALENDAR_FEED_ISSUER_REF_RE.exec(token.issuerRef) : null;
+  if (!match) {
+    throw new InkadeError("UNAUTHORIZED", "Calendar feed credential is missing active issuer binding");
+  }
+  const [, issuerType, issuerId] = match;
+  if (issuerType === "token") {
+    const parent = await deps.kernel.workspaceAuth.getApiTokenById(token.workspaceId, issuerId!);
+    if (
+      !parent ||
+      parent.revokedAt !== null ||
+      (parent.expiresAt !== null && Date.parse(parent.expiresAt) <= Date.now())
+    ) {
+      throw new InkadeError(
+        "UNAUTHORIZED",
+        "Parent API token for calendar feed credential is no longer active",
+      );
+    }
+    assertGovernanceAllowed("token", parent.scope, "calendar.feed_token.create");
+    const isUnrestrictedAdminScope =
+      parent.scope.permission === "admin" &&
+      parent.scope.spaceIds === "*" &&
+      parent.scope.tagAllowlist === undefined &&
+      parent.scope.allowedEntityTypes === undefined &&
+      parent.scope.allowedTrustTiers === undefined;
+    if (!isUnrestrictedAdminScope) {
+      throw new InkadeError(
+        "FORBIDDEN",
+        "Parent API token for calendar feed credential no longer holds unrestricted admin scope",
+      );
+    }
+    const allSpaces = await deps.kernel.workspaceAuth.listSpaces(token.workspaceId, {
+      includeArchived: true,
+    });
+    const decision = evaluateScopeAccess(
+      parent.scope,
+      "admin",
+      { entityType: "space", spaceId: null },
+      allSpaces,
+    );
+    if (!decision.allowed) {
+      throw new InkadeError(
+        "FORBIDDEN",
+        decision.reason ??
+          "Parent API token for calendar feed credential no longer holds admin access",
+      );
+    }
+    return;
+  }
+
+  if (issuerId !== DEFAULT_LOCAL_OWNER_ID) {
+    const membership = await deps.kernel.workspaceAuth.getWorkspaceMembership(
+      token.workspaceId,
+      asUserId(issuerId!),
+    );
+    if (!membership || WORKSPACE_ROLE_RANK[membership.role] < WORKSPACE_ROLE_RANK.admin) {
+      throw new InkadeError(
+        "FORBIDDEN",
+        "Workspace membership for calendar feed credential issuer is no longer active",
+      );
+    }
+  }
+}
+
+async function resolveApiTokenPrincipal(
+  rawToken: string,
+  deps: PrincipalResolverDeps,
+  options?: { readonly requireFeedOnly?: boolean | undefined },
+): Promise<PrincipalResolutionResult> {
+  const tokenHash = await sha256Hex(rawToken);
+  const found = await deps.kernel.workspaceAuth.findApiTokenByHash(tokenHash);
+  if (!found) {
+    throw new InkadeError("UNAUTHORIZED", "Invalid API token");
+  }
+  const { token } = found;
+  if (token.revokedAt !== null) {
+    throw new InkadeError("TOKEN_REVOKED", "API token has been revoked");
+  }
+  if (token.expiresAt !== null && Date.parse(token.expiresAt) <= Date.now()) {
+    throw new InkadeError("UNAUTHORIZED", "API token has expired");
+  }
+
+  const isFeedCredential =
+    rawToken.startsWith(CALENDAR_FEED_TOKEN_PREFIX) ||
+    token.tokenPrefix.startsWith(CALENDAR_FEED_TOKEN_PREFIX);
+  if (isFeedCredential && !options?.requireFeedOnly) {
+    throw new InkadeError(
+      "UNAUTHORIZED",
+      "Calendar feed credentials can only authenticate GET /calendar/feed.ics",
+    );
+  }
+  if (options?.requireFeedOnly && !isFeedCredential) {
+    throw new InkadeError(
+      "UNAUTHORIZED",
+      "Query parameter ?token= only accepts ink_feed_ calendar feed credentials",
+    );
+  }
+  if (isFeedCredential) {
+    await validateCalendarFeedCredential(token, deps);
+  }
+
+  if (shouldTouchLastUsed(deps.lastTouchedByTokenId, token.id)) {
+    void deps.kernel.workspaceAuth.touchApiTokenLastUsed(token.id).catch((err) => {
+      console.warn("touchApiTokenLastUsed failed:", err);
+    });
+  }
+
+  return {
+    principal: {
+      kind: "token",
+      tokenId: token.id,
+      tokenName: token.name,
+      workspaceId: token.workspaceId,
+      scope: token.scope,
+      actorType: "agent",
+      actorId: token.id,
+    },
+  };
+}
+
 /**
  * Resolves the authenticated Principal (plus optional embed session ID) directly from SQLite/session/embed state.
  */
@@ -127,36 +260,30 @@ export async function resolvePrincipalContextFromRequest(
       };
     }
 
-    const tokenHash = await sha256Hex(bearerToken);
-    const found = await deps.kernel.workspaceAuth.findApiTokenByHash(tokenHash);
-    if (!found) {
-      throw new InkadeError("UNAUTHORIZED", "Invalid API token");
-    }
-    const { token } = found;
-    if (token.revokedAt !== null) {
-      throw new InkadeError("TOKEN_REVOKED", "API token has been revoked");
-    }
-    if (token.expiresAt !== null && Date.parse(token.expiresAt) <= Date.now()) {
-      throw new InkadeError("UNAUTHORIZED", "API token has expired");
-    }
+    return resolveApiTokenPrincipal(bearerToken, deps);
+  }
 
-    if (shouldTouchLastUsed(deps.lastTouchedByTokenId, token.id)) {
-      void deps.kernel.workspaceAuth.touchApiTokenLastUsed(token.id).catch((err) => {
-        console.warn("touchApiTokenLastUsed failed:", err);
-      });
+  const reqUrl = new URL(req.url);
+  if (req.method.toUpperCase() === "GET" && reqUrl.pathname.endsWith("/calendar/feed.ics")) {
+    const queryToken = reqUrl.searchParams.get("token")?.trim() ?? "";
+    if (queryToken.length > 0) {
+      if (!queryToken.startsWith(CALENDAR_FEED_TOKEN_PREFIX)) {
+        throw new InkadeError(
+          "UNAUTHORIZED",
+          "Query parameter ?token= only accepts ink_feed_ calendar feed credentials",
+        );
+      }
+      const resolved = await resolveApiTokenPrincipal(queryToken, deps, { requireFeedOnly: true });
+      return {
+        principal: {
+          ...resolved.principal,
+          scope: {
+            ...resolved.principal.scope,
+            permission: "read",
+          },
+        },
+      };
     }
-
-    return {
-      principal: {
-        kind: "token",
-        tokenId: token.id,
-        tokenName: token.name,
-        workspaceId: token.workspaceId,
-        scope: token.scope,
-        actorType: "agent",
-        actorId: token.id,
-      },
-    };
   }
 
   const sessionResult = await deps.auth.api.getSession({ headers: req.headers });
@@ -166,7 +293,7 @@ export async function resolvePrincipalContextFromRequest(
 
   if (
     req.method.toUpperCase() === "POST" &&
-    new URL(req.url).pathname.endsWith("/embed/command")
+    reqUrl.pathname.endsWith("/embed/command")
   ) {
     const clonedBody = (await req.clone().json().catch(() => null)) as {
       readonly embedSessionId?: unknown;

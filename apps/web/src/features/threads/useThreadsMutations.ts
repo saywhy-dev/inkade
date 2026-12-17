@@ -1,8 +1,8 @@
 import type {
   AdeThreadBinding,
-  AdeThreadStatus,
   AgentApprovalDecision,
   AgentSteeringMode,
+  PatchThreadBindingInput,
   ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -59,15 +59,7 @@ function useThreadApprovalAndUndoMutations(
       mutationFn: async (client, binding) => {
         if (isReadOnly) throw new Error("Read-only mode");
         if (!binding.pendingApproval) return binding;
-        return client.threadBindings.update(binding.id, {
-          status: "waiting_input",
-          pendingApproval: {
-            ...binding.pendingApproval,
-            decision: null,
-            decisionNote: null,
-            decidedAt: null,
-          },
-        });
+        return client.threadBindings.undoApproval(binding.id);
       },
       onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.threadBindingChanged(queryClient),
     },
@@ -102,13 +94,52 @@ export function useThreadsMutations({
     AdeThreadBinding,
     {
       readonly id: ThreadBindingId;
-      readonly patch: { readonly status?: AdeThreadStatus; readonly unreadResult?: boolean };
+      readonly patch: PatchThreadBindingInput;
     }
   >(
     {
       mutationFn: (client, vars) => {
         if (isReadOnly) throw new Error("Read-only mode");
         return client.threadBindings.update(vars.id, vars.patch);
+      },
+      onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.threadBindingChanged(queryClient),
+    },
+    { onError: (err) => inkadeNotifier.error(t("threads.updateFailed"), err) },
+  );
+
+  const retryBindingMutation = useInkadeMutation<AdeThreadBinding, ThreadBindingId>(
+    {
+      mutationFn: (client, id) => {
+        if (isReadOnly) throw new Error("Read-only mode");
+        return client.threadBindings.retry(id);
+      },
+      onSuccessInvalidate: ({ queryClient }) => [
+        ...inkadeInvalidations.threadBindingChanged(queryClient),
+        ...inkadeInvalidations.wakeChanged(queryClient),
+      ],
+    },
+    {
+      onSuccess: () => inkadeNotifier.success(t("agentControl.threadsRetrySuccess")),
+      onError: (err) => inkadeNotifier.error(t("threads.updateFailed"), err),
+    },
+  );
+
+  const completeBindingMutation = useInkadeMutation<AdeThreadBinding, ThreadBindingId>(
+    {
+      mutationFn: (client, id) => {
+        if (isReadOnly) throw new Error("Read-only mode");
+        return client.threadBindings.complete(id);
+      },
+      onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.threadBindingChanged(queryClient),
+    },
+    { onError: (err) => inkadeNotifier.error(t("threads.updateFailed"), err) },
+  );
+
+  const archiveBindingMutation = useInkadeMutation<AdeThreadBinding, ThreadBindingId>(
+    {
+      mutationFn: (client, id) => {
+        if (isReadOnly) throw new Error("Read-only mode");
+        return client.threadBindings.archive(id);
       },
       onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.threadBindingChanged(queryClient),
     },
@@ -185,6 +216,9 @@ export function useThreadsMutations({
 
   return {
     updateBindingMutation,
+    retryBindingMutation,
+    completeBindingMutation,
+    archiveBindingMutation,
     approveBindingMutation,
     undoApprovalMutation,
     steerBindingMutation,

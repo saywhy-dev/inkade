@@ -36,6 +36,7 @@ export interface SettingsLayoutProps {
   readonly onSelectSection?: ((section: SettingsSectionId) => void) | undefined;
   readonly onClose?: (() => void) | undefined;
   readonly onOpenWorkspaceSettings?: (() => void) | undefined;
+  readonly onOpenFullPage?: (() => void) | undefined;
 }
 
 function SettingsSearchMatchesList({
@@ -188,7 +189,14 @@ function SettingsDesktopSidebarRail({
 }
 
 export function SettingsLayout({
-  activeSection, children, mode = "page", track, onSelectSection, onClose, onOpenWorkspaceSettings,
+  activeSection,
+  children,
+  mode = "page",
+  track,
+  onSelectSection,
+  onClose,
+  onOpenWorkspaceSettings,
+  onOpenFullPage,
 }: SettingsLayoutProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const navigate = useNavigate();
@@ -256,6 +264,7 @@ export function SettingsLayout({
           <SettingsMobileHeader
             activeSection={activeSection} filteredSections={searchVm.filteredSections} filterQuery={filterQuery}
             isModal={isModal} onClose={onClose} onFilterChange={setFilterQuery}
+            onOpenFullPage={onOpenFullPage}
             onSelectSection={onSelectSection}
           />
           {isModal ? (

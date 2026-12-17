@@ -117,7 +117,7 @@ export function AgendaEventCard({
   return (
     <div
       className={cn(
-        "inkade-fc-event-card flex min-w-0 gap-1.5 py-0.5 pr-1.5",
+        "inkade-fc-event-card flex min-w-0 gap-1.5 py-0.5 pl-1.5 pr-1.5",
         layout === "roomy" ? "flex-col items-stretch justify-start" : "items-center",
       )}
       data-agenda-event-kind={model.kind}

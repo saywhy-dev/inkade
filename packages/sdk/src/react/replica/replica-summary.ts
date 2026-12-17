@@ -1,6 +1,7 @@
 import {
   deduplicateTags,
   type DocumentId,
+  type DocumentRecord,
   type SpaceId,
   type WorkflowStateId,
   type WorkflowStateRecord,
@@ -50,10 +51,18 @@ function accumulateDocumentStats(
   readonly unreadDigestDocsCount: number;
   readonly dailyDocByDate: Map<string, DocumentId>;
   readonly dailyDateByDocId: Map<DocumentId, string>;
+  readonly pinnedDocuments: readonly NonNullable<WorkspaceSummary["pinnedDocuments"]>[number][];
 } {
   const countBySpace = new Map<SpaceId, number>();
   const dailyDocByDate = new Map<string, DocumentId>();
   const dailyDateByDocId = new Map<DocumentId, string>();
+  const pinnedCandidates: Array<{
+    readonly id: DocumentId;
+    readonly spaceId: SpaceId;
+    readonly kind: DocumentRecord["kind"];
+    readonly title: string;
+    readonly updatedAt: string;
+  }> = [];
   let unreadDigestDocsCount = 0;
 
   for (const entity of docEntities) {
@@ -63,6 +72,15 @@ function accumulateDocumentStats(
       continue;
     }
     countBySpace.set(doc.spaceId, (countBySpace.get(doc.spaceId) ?? 0) + 1);
+    if (doc.pinned) {
+      pinnedCandidates.push({
+        id: doc.id,
+        spaceId: doc.spaceId,
+        kind: doc.kind,
+        title: doc.title,
+        updatedAt: typeof doc.updatedAt === "string" ? doc.updatedAt : "",
+      });
+    }
     if (doc.unreadAgentUpdate) unreadDigestDocsCount += 1;
     const inlineTags: readonly string[] = doc.tags ?? [];
     for (const tagKey of deduplicateTags(inlineTags)) {
@@ -77,7 +95,10 @@ function accumulateDocumentStats(
       dailyDateByDocId.set(doc.id, doc.dailyDate);
     }
   }
-  return { countBySpace, unreadDigestDocsCount, dailyDocByDate, dailyDateByDocId };
+  const pinnedDocuments = pinnedCandidates
+    .sort((a, b) => compareLexicalDesc(a.updatedAt, b.updatedAt) || compareLexicalAsc(a.id, b.id))
+    .map(({ id, spaceId, kind, title }) => ({ id, spaceId, kind, title }));
+  return { countBySpace, unreadDigestDocsCount, dailyDocByDate, dailyDateByDocId, pinnedDocuments };
 }
 
 function accumulateDailyActivity(
@@ -145,7 +166,7 @@ export async function readReplicaWorkspaceSummary(
   }
 
   const { tagCounts, seenTagEntities } = collectReplicaTagCounts(entityTagEntities);
-  const { countBySpace, unreadDigestDocsCount, dailyDocByDate, dailyDateByDocId } =
+  const { countBySpace, unreadDigestDocsCount, dailyDocByDate, dailyDateByDocId, pinnedDocuments } =
     accumulateDocumentStats(docEntities, seenTagEntities, tagCounts);
   const { openTaskCount, dailyStats } = accumulateDailyActivity(
     nodeEntities,
@@ -163,6 +184,7 @@ export async function readReplicaWorkspaceSummary(
       name: s.name,
       activeCount: countBySpace.get(s.id) ?? 0,
     })),
+    pinnedDocuments,
     inboxCount: inboxSpace ? (countBySpace.get(inboxSpace.id) ?? 0) : 0,
     openTaskCount,
     attentionThreadsCount: 0,

@@ -101,7 +101,7 @@ export interface DocumentArticleEditActions {
   readonly onOpenDocument: (targetId: DocumentRecord["id"]) => void;
   readonly onOpenSecuritySettings: () => void;
   readonly onOpenTask?: React.ComponentProps<typeof ArticleEditor>["onOpenTask"];
-  readonly onOpenWikilink: (slugOrTitle: string, event?: React.MouseEvent) => void;
+  readonly onOpenWikilink: (slugOrTitle: string, event?: MouseEvent | React.MouseEvent) => void;
   readonly onPromoteChecklistToTask?: React.ComponentProps<typeof ArticleEditor>["onPromoteChecklistToTask"];
   readonly onQueryInkadeView: (spec: ViewQueryRequestInput) => Promise<ViewQueryResponse>;
   readonly onQuickCreateTask?: React.ComponentProps<typeof ArticleEditor>["onQuickCreateTask"];

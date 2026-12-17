@@ -234,7 +234,7 @@ export function computeBoardDropSchedulePatch(
     if (colBucket === "upcoming" && UPCOMING_COMBINED_BUCKETS.has(currentBucket)) return null;
     if (currentBucket === colBucket) return null;
     return column.targetScheduledDate === null
-      ? { scheduledDate: null, scheduledSlot: null }
+      ? { scheduledDate: null, scheduledSlot: null, scheduledStartMin: null, durationMin: null }
       : { scheduledDate: column.targetScheduledDate };
   }
   return null;

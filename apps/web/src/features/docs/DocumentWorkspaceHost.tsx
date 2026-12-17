@@ -78,6 +78,7 @@ export function DocumentWorkspaceHost(): React.ReactElement {
           }}
           editorSessionKey={editorSessionKey}
           isDraftRoute
+          key={editorSessionKey}
           onDraftMaterialized={handleDraftMaterialized}
         />
       ) : activeRouteInfo.docId ? (
@@ -89,6 +90,7 @@ export function DocumentWorkspaceHost(): React.ReactElement {
           focusHeading={activeRouteInfo.docSearch?.heading}
           focusNodeId={activeRouteInfo.docSearch?.nodeId}
           focusPage={activeRouteInfo.docSearch?.page}
+          key={editorSessionKey}
         />
       ) : null}
       <Outlet />

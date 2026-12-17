@@ -486,13 +486,13 @@ describe("Inkade Server & SDK Integration", () => {
     });
     expect(binding.status).toBe("running");
 
-    const updatedBinding = await sdk.threadBindings.update(binding.id, {
-      status: "completed",
+    const patchedBinding = await sdk.threadBindings.update(binding.id, {
       lastSummary: "Verified SSE replay",
       unreadResult: true,
     });
+    expect(patchedBinding.unreadResult).toBe(true);
+    const updatedBinding = await sdk.threadBindings.complete(binding.id);
     expect(updatedBinding.status).toBe("completed");
-    expect(updatedBinding.unreadResult).toBe(true);
 
     const bindings = await sdk.threadBindings.list({
       targetType: "outline_node",

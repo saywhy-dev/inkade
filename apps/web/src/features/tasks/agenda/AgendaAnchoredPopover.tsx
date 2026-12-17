@@ -1,7 +1,6 @@
-import { cn, useOverlayDismiss } from "@inkade/ui";
+import { cn, InkadePortal, useOverlayDismiss } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 
 const VIEWPORT_MARGIN = 8;
 const ANCHOR_GAP = 6;
@@ -115,27 +114,28 @@ export function AgendaAnchoredPopover({
 
   if (!open || typeof document === "undefined") return null;
 
-  return createPortal(
-    <div
-      aria-label={ariaLabel}
-      className={cn(
-        "fixed z-[var(--z-popup)] flex flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-[var(--shadow-overlay)]",
-        className,
-      )}
-      data-agenda-anchored-popover=""
-      data-inkade-ui-overlay="true"
-      data-testid={testId}
-      ref={surfaceRef}
-      role="dialog"
-      style={{
-        top: position?.top ?? -9999,
-        left: position?.left ?? -9999,
-        width,
-        maxHeight: Math.max(240, (window.innerHeight || 800) - 2 * VIEWPORT_MARGIN),
-      }}
-    >
-      {children}
-    </div>,
-    document.body,
+  return (
+    <InkadePortal anchor={anchorEl}>
+      <div
+        aria-label={ariaLabel}
+        className={cn(
+          "fixed z-[var(--z-popup)] flex flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-[var(--shadow-overlay)]",
+          className,
+        )}
+        data-agenda-anchored-popover=""
+        data-inkade-ui-overlay="true"
+        data-testid={testId}
+        ref={surfaceRef}
+        role="dialog"
+        style={{
+          top: position?.top ?? -9999,
+          left: position?.left ?? -9999,
+          width,
+          maxHeight: Math.max(240, (window.innerHeight || 800) - 2 * VIEWPORT_MARGIN),
+        }}
+      >
+        {children}
+      </div>
+    </InkadePortal>
   );
 }

@@ -1260,7 +1260,7 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
           op: "object.patch",
           entityType: "user_preferences",
           entityId: `token:${scopedWriter.kind === "token" ? scopedWriter.tokenId : ""}`,
-          patch: { appearance: { accentPreset: "sage" } },
+          patch: { reader: { paper: "sepia" } },
         }),
       ]),
     );
@@ -1273,7 +1273,7 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
           op: "object.patch",
           entityType: "user_preferences",
           entityId: `user:${owner.kind === "user" ? owner.userId : owner.actorId}`,
-          patch: { appearance: { accentPreset: "terracotta" } },
+          patch: { layout: { workspaceCanvasWidth: "centered" } },
         }),
       ]),
     );

@@ -2,7 +2,7 @@
 
 import { asDocumentId, resolveDocumentDisplayTitle } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, EditorPopoverSurface, Input } from "@inkade/ui";
+import { Badge, Button, cn, EditorPopoverSurface, Input } from "@inkade/ui";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import { CheckIcon, CopyIcon, ExternalLinkIcon, PencilIcon, UnlinkIcon } from "@inkade/ui/icons";
@@ -14,8 +14,9 @@ import { normalizeExternalUrl, parseInternalDocumentHref } from "../../core/url-
 import {
   BUBBLE_MENU_PLUGIN_KEYS,
   dispatchBubbleMenuMeta,
-  useBubbleMenuPortalTarget,
   isEditorDragging,
+  shouldAllowFloatingMenuFocus,
+  useEditorBubblePortalScope,
   useEditorScrollTarget,
   useInstantBubbleScrollSync,
 } from "./floating-menu-helpers.ts";
@@ -41,7 +42,8 @@ export function LinkBubblePopover({
     selector: (ctx) => String(ctx.editor.getAttributes("link").href ?? ""),
   });
   const scrollTarget = useEditorScrollTarget(editor);
-  const bubbleMenuPortalTarget = useBubbleMenuPortalTarget(editor);
+  const { scopeAttrs, appendToBody } = useEditorBubblePortalScope(editor);
+  const { className: sepiaClassName, ...portalDataAttrs } = scopeAttrs;
   useInstantBubbleScrollSync(editor, BUBBLE_MENU_PLUGIN_KEYS.link, scrollTarget, !disabled);
 
   useEffect(() => {
@@ -108,8 +110,9 @@ export function LinkBubblePopover({
 
   return (
     <BubbleMenu
-      appendTo={bubbleMenuPortalTarget}
-      className="top-0 left-0 z-[var(--z-popup)]"
+      {...portalDataAttrs}
+      appendTo={appendToBody}
+      className={cn("top-0 left-0 z-[var(--z-popup)]", sepiaClassName)}
       editor={editor}
       options={bubbleOptions}
       pluginKey={BUBBLE_MENU_PLUGIN_KEYS.link}
@@ -123,7 +126,7 @@ export function LinkBubblePopover({
         data-testid="editor-link-popover"
         density="toolbar"
         onMouseDown={(e) => {
-          if ((e.target as HTMLElement).tagName !== "INPUT") {
+          if (!shouldAllowFloatingMenuFocus(e.target)) {
             e.preventDefault();
           }
         }}

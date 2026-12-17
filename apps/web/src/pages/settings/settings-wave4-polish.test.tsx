@@ -1,5 +1,5 @@
 import "../../test-utils/bootstrap-dom.ts";
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import {
   asApiTokenId,
   asContextPackId,
@@ -20,10 +20,15 @@ import type React from "react";
 import { act } from "react";
 import { SettingsModal } from "../../components/SettingsModal.tsx";
 import { resetInkadeClient } from "../../lib/api.ts";
+import { InkadeApiError } from "@inkade/sdk";
+import { VoiceCaptureBar } from "../../components/VoiceCaptureBar.tsx";
+import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
-import { createTestInkadeClient, makeTestSpace, WEB_TEST_ISO } from "../../test-utils/factories.ts";
+import { createTestInkadeClient, makeTestDoc, makeTestSpace, WEB_TEST_ISO } from "../../test-utils/factories.ts";
 import { renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
+import { BridgeDiagnosticsSection } from "../connect-ai/BridgeDiagnosticsSection.tsx";
 import { ContextPackPreviewPanel } from "../connect-ai/ContextPackPreviewPanel.tsx";
+import { ContextPackPinnedEntitiesSelector } from "../connect-ai/ContextPackScopeFields.tsx";
 import { SettingsPage } from "../SettingsPage.tsx";
 import { AccountSettings } from "./AccountSettings.tsx";
 import { AppearanceSettings } from "./AppearanceSettings.tsx";
@@ -691,5 +696,245 @@ describe("Wave 4.1 settings dual-track, danger guard, adaptive selects, mobile f
       },
     });
     expect(webhookCalls).toBe(1);
+  });
+
+  it("WorkspaceSettings renders retryable error card on whoami failure and switches activeWorkspaceId BEFORE invalidating whoami on delete", async () => {
+    let failWhoami = true;
+    let deleted = false;
+    const whoamiWorkspaceHeaders: Array<string | null> = [];
+    const client = createTestInkadeClient((input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const method = (init?.method ?? "GET").toUpperCase();
+      const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+      if (url.includes("/api/v1/whoami")) {
+        const wsHeader = headers.get("x-inkade-workspace-id");
+        whoamiWorkspaceHeaders.push(wsHeader);
+        if (failWhoami) {
+          return Promise.resolve(jsonResponse({ error: { message: "whoami failed" } }, 500));
+        }
+        const activeWs = deleted ? "ws_fallback" : (wsHeader ?? "ws_primary");
+        return Promise.resolve(
+          jsonResponse({
+            workspaceId: activeWs,
+            principalKind: "user",
+            tokenId: null,
+            tokenName: "Owner",
+            userId: "usr_owner",
+            scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+            visibleSpaces: [],
+            effectiveSummary: {
+              permission: "admin",
+              allowedSpaceIds: "*",
+              includeDescendants: true,
+              tagAllowlist: null,
+              allowedEntityTypes: null,
+              allowedTrustTiers: null,
+              denyHardDelete: false,
+            },
+            workspaceRole: "owner",
+            workspaces: deleted
+              ? [makeWorkspaceEntry("ws_fallback", "Fallback Studio")]
+              : [
+                  makeWorkspaceEntry("ws_primary", "Primary Studio"),
+                  makeWorkspaceEntry("ws_fallback", "Fallback Studio"),
+                ],
+          }),
+        );
+      }
+      if (url.includes("/api/v1/workspaces/ws_primary") && method === "DELETE") {
+        deleted = true;
+        return Promise.resolve(jsonResponse({ deleted: true, workspaceId: "ws_primary" }));
+      }
+      if (url.includes("/api/v1/workspaces")) {
+        return Promise.resolve(
+          jsonResponse({
+            workspaces: deleted
+              ? [makeWorkspaceEntry("ws_fallback", "Fallback Studio")]
+              : [
+                  makeWorkspaceEntry("ws_primary", "Primary Studio"),
+                  makeWorkspaceEntry("ws_fallback", "Fallback Studio"),
+                ],
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse({ spaces: [], projects: [], workflowStates: [], members: [], invitations: [] }));
+    });
+
+    mounted = await renderWithApp(wrapInMemoryRouter(<WorkspaceSettings />), {
+      container: harness!.container,
+      client,
+    });
+    await waitForDom(() => Boolean(harness?.container.querySelector('[data-testid="workspace-settings-error"]')));
+    const errorCard = harness!.container.querySelector('[data-testid="workspace-settings-error"]');
+    expect(errorCard).not.toBeNull();
+    const retryBtn = errorCard?.querySelector<HTMLButtonElement>("button");
+    expect(retryBtn?.textContent).toContain("Retry");
+
+    failWhoami = false;
+    act(() => {
+      retryBtn?.click();
+    });
+    await waitForDom(() => Boolean(harness?.container.querySelector('[data-testid="workspace-delete-btn"]')));
+
+    whoamiWorkspaceHeaders.length = 0;
+    act(() => {
+      harness!.container.querySelector<HTMLButtonElement>('[data-testid="workspace-delete-btn"]')?.click();
+    });
+    await waitForDom(() => Boolean(document.body.querySelector<HTMLElement>('[role="alertdialog"]')));
+    const dialog = document.body.querySelector<HTMLElement>('[role="alertdialog"]');
+    expect(dialog).not.toBeNull();
+    const input = dialog!.querySelector<HTMLInputElement>("input");
+    expect(input).not.toBeNull();
+    const proto = Object.getPrototypeOf(input!) as HTMLInputElement;
+    Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(input, "Primary Studio");
+    input!.dispatchEvent(new Event("input", { bubbles: true }));
+    input!.dispatchEvent(new Event("change", { bubbles: true }));
+    await flushUi(3);
+
+    const confirmBtn = Array.from(dialog!.querySelectorAll<HTMLButtonElement>("button")).find(
+      (b) => !b.disabled && b.textContent?.includes("Delete"),
+    );
+    expect(confirmBtn).toBeDefined();
+    act(() => {
+      confirmBtn!.click();
+    });
+    await waitForDom(() => whoamiWorkspaceHeaders.length > 0 && deleted);
+    // The invalidated whoami refetch MUST already carry the fallback workspace or updated activeWorkspaceId, NEVER ws_primary!
+    const { getActiveWorkspaceId } = await import("../../lib/api.ts");
+    expect(getActiveWorkspaceId()).toBe(asWorkspaceId("ws_fallback"));
+    expect(whoamiWorkspaceHeaders).not.toContain("ws_primary");
+  });
+
+  it("wires M7 error retries, un-truncated domain pickers, bundle HTTP 404 vs network toast, and VoiceCaptureBar mergeWithNotes toggle", async () => {
+    const client = createTestInkadeClient();
+    type TranscribeFn = typeof client.ingestAudio.transcribe;
+    type TranscribeInput = Parameters<TranscribeFn>[0];
+    type TranscribeResult = Awaited<ReturnType<TranscribeFn>>;
+    const calls: TranscribeInput[] = [];
+    Object.defineProperty(client.ingestAudio, "transcribe", {
+      configurable: true,
+      value: (input: TranscribeInput) => {
+        calls.push(input);
+        return Promise.resolve({} as TranscribeResult);
+      },
+    });
+    let failNotBuilt = true;
+    Object.defineProperty(client.connect, "downloadPluginsArchive", {
+      configurable: true,
+      value: () =>
+        Promise.reject(
+          failNotBuilt
+            ? new InkadeApiError(404, "NOT_FOUND", "not built")
+            : new InkadeApiError(500, "INTERNAL_ERROR", "server error"),
+        ),
+    });
+
+    const errors: string[] = [];
+    const errorSpy = spyOn(inkadeNotifier, "error").mockImplementation((title: string) => {
+      errors.push(title);
+    });
+
+    try {
+      let retried = 0;
+      const docs = Array.from({ length: 26 }, (_, i) =>
+        makeTestDoc({ id: asDocumentId(`doc_p_${i + 1}`), title: `Doc ${i + 1}` }),
+      );
+      mounted = await renderWithApp(
+        <>
+          <ContextPackPreviewPanel
+            data={null}
+            isAdmin
+            isError
+            isFetching={false}
+            onRetry={() => {
+              retried += 1;
+            }}
+            onToggleEntityMode={() => undefined}
+          />
+          <ContextPackPinnedEntitiesSelector
+            docs={docs}
+            onTogglePinnedEntity={() => undefined}
+            packPinnedEntities={[{ entityType: "document", entityId: docs[25]!.id }]}
+            projects={[]}
+            tasks={[]}
+          />
+          <BridgeDiagnosticsSection
+            baseUrl="http://127.0.0.1:4500"
+            hostLabelMap={{
+              claude_code: "Claude Code",
+              cursor: "Cursor",
+              codex: "Codex",
+              antigravity: "Antigravity",
+              copilot: "GitHub Copilot",
+              opencode: "OpenCode",
+              pi: "Pi",
+              bb_paseo: "BB / Paseo",
+              http_url: "HTTP / MCP URL",
+            }}
+            selectedHost="codex"
+          />
+          <VoiceCaptureBar
+            target="daily"
+            userNotesMarkdown="Existing draft notes"
+          />
+        </>,
+        { container: harness!.container, client },
+      );
+      await flushUi();
+
+      const retryBtn = harness!.container.querySelector<HTMLButtonElement>(
+        '[data-testid="context-pack-preview-retry-btn"]',
+      );
+      expect(retryBtn).not.toBeNull();
+      act(() => {
+        retryBtn!.click();
+      });
+      expect(retried).toBe(1);
+
+      expect(harness!.container.textContent).toContain("Doc 26");
+      expect(harness!.container.querySelector('[data-testid="pack-pin-doc-picker"]')).not.toBeNull();
+
+      const dlBtn = Array.from(harness!.container.querySelectorAll<HTMLButtonElement>("button")).find(
+        (b) => b.textContent?.includes("Download Plugins"),
+      );
+      expect(dlBtn).toBeDefined();
+      await act(async () => {
+        dlBtn!.click();
+        await Promise.resolve();
+      });
+      failNotBuilt = false;
+      await act(async () => {
+        dlBtn!.click();
+        await Promise.resolve();
+      });
+      expect(errors).toHaveLength(2);
+      expect(errors[0]).toContain("not built");
+      expect(errors[1]).not.toContain("not built");
+
+      const mergeBtn = harness!.container.querySelector<HTMLButtonElement>(
+        '[data-testid="voice-merge-mode-toggle"]',
+      );
+      expect(mergeBtn?.getAttribute("aria-pressed")).toBe("true");
+      act(() => {
+        mergeBtn!.click();
+      });
+      expect(mergeBtn?.getAttribute("aria-pressed")).toBe("false");
+
+      const fileInput = harness!.container.querySelector<HTMLInputElement>('input[type="file"]');
+      expect(fileInput).not.toBeNull();
+      Object.defineProperty(fileInput!, "files", {
+        configurable: true,
+        value: [new File(["data"], "clip.webm", { type: "audio/webm" })],
+      });
+      await act(async () => {
+        fileInput!.dispatchEvent(new Event("change", { bubbles: true }));
+        await Promise.resolve();
+      });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.mode).toBe("raw_only");
+      expect(calls[0]?.userNotesMarkdown).toBeUndefined();
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

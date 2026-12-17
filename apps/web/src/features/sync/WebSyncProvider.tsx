@@ -185,8 +185,8 @@ function useWebSyncRuntimeLifecycle(
         }
         return undefined;
       })
-      .catch(() => {
-        // Sync runtime records diagnostics and degrades safely offline or when unauthenticated.
+      .catch((error: unknown) => {
+        console.warn("[WebSyncProvider] Sync runtime startup degraded to online direct mode:", error);
       });
     const syncEffectiveOnline = (): void => {
       const browserOnline = typeof navigator === "undefined" || navigator.onLine !== false;
@@ -207,9 +207,20 @@ function useWebSyncActions(runtime: WebSyncRuntime, queryClient: QueryClient) {
   const applyPwaUpdateSafely = useCallback(async () => {
     await applySafePwaUpdate({ flushAndCloseStores: () => runtime.flushAndCloseForUpdate() });
   }, [runtime]);
+  const retryStart = useCallback(async () => {
+    await runtime.start();
+    if (!runtime.engine.getState().online) {
+      await hydrateQueryClientFromReplica(queryClient, runtime.replicaStore, {
+        online: false,
+      });
+    }
+  }, [queryClient, runtime]);
   const triggerSyncNow = useCallback(async () => {
+    if (runtime.getSnapshot().degradedState.degraded) {
+      await retryStart();
+    }
     await runtime.engine.syncNow();
-  }, [runtime]);
+  }, [retryStart, runtime]);
   const verifyAndRepairReplica = useCallback(async () => {
     await runtime.engine.verifyAndRepairReplica();
     await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
@@ -240,6 +251,7 @@ function useWebSyncActions(runtime: WebSyncRuntime, queryClient: QueryClient) {
 
   return {
     applyPwaUpdateSafely,
+    retryStart,
     triggerSyncNow,
     verifyAndRepairReplica,
     rebuildReplicaOnly,
@@ -263,6 +275,7 @@ function SyncPermissionRevocationWatcher({ queryClient }: { readonly queryClient
 interface ConnectivitySyncState {
   authAction: WebSyncRuntimeSnapshot["authAction"];
   quota: 0 | 1 | 2 | 3;
+  degraded: { kind: "opfs_locked" | "storage_init_failed"; message: string } | null;
   protocolMismatch: {
     blocked: boolean;
     reason: ProtocolMismatchBlockedReason | null;
@@ -306,6 +319,21 @@ function syncConnectivitySignals(
   if (prev.quota !== snapshot.quotaDegradedLevel) {
     prev.quota = snapshot.quotaDegradedLevel;
     sessionConnectivityStore.setQuotaDegradedLevel(snapshot.quotaDegradedLevel);
+  }
+
+  const nextDegraded =
+    !embed && snapshot.degradedState.degraded && snapshot.degradedState.kind
+      ? {
+          kind: snapshot.degradedState.kind,
+          message: snapshot.degradedState.errorMessage ?? "",
+        }
+      : null;
+  if (
+    prev.degraded?.kind !== nextDegraded?.kind ||
+    prev.degraded?.message !== nextDegraded?.message
+  ) {
+    prev.degraded = nextDegraded;
+    sessionConnectivityStore.setSyncRuntimeDegraded(nextDegraded);
   }
 
   const nextMismatch = resolveProtocolMismatchSignal(snapshot);
@@ -354,6 +382,7 @@ function useConnectivityStoreSync(
   const prevRef = useRef<ConnectivitySyncState>({
     authAction: null,
     quota: 0,
+    degraded: null,
     protocolMismatch: { blocked: false, reason: null, totalCount: 0 },
     pwa: { available: false, hasPendingOrDirty: false, updating: false },
     safari: { risk: false, hasPendingOutbox: false, dismissed: false },
@@ -363,6 +392,8 @@ function useConnectivityStoreSync(
   useEffect(() => {
     syncConnectivitySignals(prevRef.current, snapshot, pwaUpdate, safariItpDismissed, embed);
   }, [embed, pwaUpdate, safariItpDismissed, snapshot]);
+
+  useEffect(() => () => sessionConnectivityStore.setSyncRuntimeDegraded(null), []);
 }
 
 export function WebSyncProvider({
@@ -377,18 +408,22 @@ export function WebSyncProvider({
   );
   const runtime = useWebSyncRuntimeLifecycle(client, queryClient, embedConfig.embed, rebaseRegistry);
 
-  // One resolver per runtime so blob URLs are ref-counted exactly once across the whole app.
-  const attachmentResolver = useMemo(
-    () => createInkadeAttachmentResolver({ outboxStore: runtime.outboxStore }),
-    [runtime.outboxStore],
-  );
-  useEffect(() => () => attachmentResolver.dispose(), [attachmentResolver]);
-
   const snapshot = useSyncExternalStore(
     useCallback((listener) => runtime.subscribe(listener), [runtime]),
     useCallback(() => runtime.getSnapshot(), [runtime]),
     useCallback(() => runtime.getSnapshot(), [runtime]),
   );
+  const isLocalStorageDegraded = snapshot.degradedState.degraded;
+
+  // One resolver per runtime so blob URLs are ref-counted exactly once across the whole app.
+  const attachmentResolver = useMemo(
+    () =>
+      createInkadeAttachmentResolver({
+        outboxStore: isLocalStorageDegraded ? null : runtime.outboxStore,
+      }),
+    [isLocalStorageDegraded, runtime.outboxStore],
+  );
+  useEffect(() => () => attachmentResolver.dispose(), [attachmentResolver]);
   const replicaStoreAdapter = useMemo(() => {
     let cached = runtime.objectReplica.getSnapshot();
     return {
@@ -467,13 +502,13 @@ export function WebSyncProvider({
 
   return (
     <SyncEngineProvider
-      engine={runtime.engine}
-      outboxStore={runtime.outboxStore}
+      engine={isLocalStorageDegraded ? null : runtime.engine}
+      outboxStore={isLocalStorageDegraded ? null : runtime.outboxStore}
       queryClient={queryClient}
       rebaseRegistry={rebaseRegistry}
-      replicaStore={runtime.replicaStore}
+      replicaStore={isLocalStorageDegraded ? null : runtime.replicaStore}
     >
-      <SyncPermissionRevocationWatcher queryClient={queryClient} />
+      {!isLocalStorageDegraded ? <SyncPermissionRevocationWatcher queryClient={queryClient} /> : null}
       <WebSyncContext.Provider value={contextValue}>{children}</WebSyncContext.Provider>
     </SyncEngineProvider>
   );
@@ -494,9 +529,11 @@ export function useOfflineSyncControlProps(): OfflineSyncControlProps | undefine
         : snapshot.syncState;
     return {
       state: effectiveState,
+      degraded: snapshot.degradedState,
       deadLetters: deadLettersState.deadLetters,
       diagnostics: diagnosticsState.diagnostics,
       onSyncNow: webSync.triggerSyncNow,
+      onRetryStart: webSync.retryStart,
       onVerifyAndRepair: webSync.verifyAndRepairReplica,
       onExportEscapeZip: webSync.exportEscapeZip,
       onRetryDeadLetter: async (mutationId) => {

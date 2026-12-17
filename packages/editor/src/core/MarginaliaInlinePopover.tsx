@@ -11,7 +11,7 @@ import { Button, cn, EditorPopoverSurface } from "@inkade/ui";
 import { CloseIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { EditorPortal } from "./EditorPortal.tsx";
 import { toDomRect, type RectLike } from "./FloatingTriggerMenu.tsx";
 import { filterMarginaliaComments, resolveClickedCommentMark } from "./marginalia-helpers.ts";
 import type { MarginaliaOverlayProps } from "./marginalia-overlay-props.ts";
@@ -310,6 +310,7 @@ function MarginaliaInlinePopoverCardBody({
     expandedIds, onToggleExpandedId: handleToggleExpandedId,
     bodyDraftsById, onBodyDraftChange, onBodyDraftClear,
     replyDraftsById, onReplyDraftChange,
+    surface: "embedded",
   });
 
   return renderCard(comment);
@@ -354,10 +355,12 @@ export function MarginaliaInlinePopover({
     </EditorPopoverSurface>
   );
 
-  if (portal && typeof document !== "undefined" && document.body) {
-    const activeSkin = document.querySelector<HTMLElement>("[data-skin]:not([role='radio'])")?.getAttribute("data-skin") ?? undefined;
-    const isSepia = Boolean(containerRef?.current?.closest('.inkade-paper-sepia, [data-paper="sepia"]'));
-    return createPortal(<div className={cn("contents", isSepia && "inkade-paper-sepia")} data-skin={activeSkin}>{surface}</div>, document.body);
+  if (portal) {
+    return (
+      <EditorPortal anchor={anchorElement ?? containerRef}>
+        {surface}
+      </EditorPortal>
+    );
   }
   return surface;
 }

@@ -30,7 +30,6 @@ import {
   RecurrencePropertyPill,
   TaskPropertyMoreGroup,
 } from "./TaskPropertyMoreGroup.tsx";
-import { TaskTrackingChip } from "./TaskDetailTrackingSection.tsx";
 import {
   TaskDateAndTimePickers,
   TaskDurationButtonsGrid,
@@ -107,7 +106,7 @@ function SchedulePropertyPill({
       <PopoverPopup align="start" className="w-80" viewportClassName="gap-3 p-3">
         <TaskScheduleHeaderRow
           disabled={readonly}
-          onClearToAnytime={() => onScheduleChange({ date: "", time: "" })}
+          onClearToAnytime={() => onScheduleChange({ date: "", time: "", duration: null })}
           scheduledDate={scheduledDateDraft}
         />
         <TaskDateAndTimePickers
@@ -168,6 +167,7 @@ export function TaskDetailPropertyStrip({
     <div
       className="flex min-w-0 w-full flex-wrap items-center gap-1.5 border-y border-[var(--inkade-divider)] py-2.5"
       data-testid="task-detail-property-strip"
+      key={task.id}
     >
       <TaskPrimaryPropertySelects
         onSelectProjectId={onSelectProjectId}
@@ -201,13 +201,10 @@ export function TaskDetailPropertyStrip({
           taskId={task.id}
         />
       ) : null}
-      <TaskTrackingChip readonly={readonly} task={task} />
       <TaskPropertyMoreGroup
         milestoneIdDraft={milestoneIdDraft}
         onRecurrenceSelect={onRecurrenceSelect}
         onSelectMilestone={onSelectMilestone}
-        onSelectPriority={onSelectPriority}
-        priorityDraft={priorityDraft}
         projectIdDraft={projectIdDraft}
         readonly={readonly}
         recurrenceDraft={recurrenceDraft}

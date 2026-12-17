@@ -248,12 +248,29 @@ export function createTestInkadeClient(
     baseUrl: "http://localhost:3456",
     fetch:
       fetchImpl ??
-      (() =>
-        Promise.resolve(
+      ((input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes("/api/v1/calendar/feed-token")) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                tokenId: "tok_feed_test",
+                rawToken: "ink_feed_test_secret",
+                expiresAt: "2027-01-01T00:00:00.000Z",
+              }),
+              {
+                status: 200,
+                headers: { "content-type": "application/json" },
+              },
+            ),
+          );
+        }
+        return Promise.resolve(
           new Response(JSON.stringify({ ok: true }), {
             status: 200,
             headers: { "content-type": "application/json" },
           }),
-        )),
+        );
+      }),
   });
 }

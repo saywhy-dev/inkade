@@ -36,6 +36,10 @@ const assignTaskBodySchema = z.object({
   expectedVersion: z.number().int().positive().optional(),
 });
 
+const deleteTaskReminderQuerySchema = z.object({
+  taskId: taskIdSchema.optional(),
+});
+
 const unassignTaskBodySchema = z.object({
   assignmentId: taskAssignmentIdSchema.optional(),
   releaseDelegate: z.boolean().optional(),
@@ -76,12 +80,16 @@ function createTaskTrackingRouteCommands(services: InkadeServices) {
     }),
 
     deleteReminder: restWriteCommand<
-      { readonly reminderId: Parameters<InkadeServices["task"]["deleteReminder"]>[1] },
+      {
+        readonly reminderId: Parameters<InkadeServices["task"]["deleteReminder"]>[1];
+        readonly taskId?: Parameters<InkadeServices["task"]["deleteReminder"]>[2];
+      },
       Awaited<ReturnType<InkadeServices["task"]["deleteReminder"]>>
     >({
       kind: "task_reminder.delete",
       auditAction: "delete_task_reminder",
-      write: (principal, input) => task.deleteReminder(principal, input.reminderId),
+      mutatesSync: true,
+      write: (principal, input) => task.deleteReminder(principal, input.reminderId, input.taskId),
     }),
 
     startFocusSession: restWriteCommand<
@@ -199,13 +207,15 @@ function registerTaskReminderAndFocusRoutes(
   router.delete(
     "/task-reminders/:id",
     zValidate("param", taskReminderIdParamSchema),
+    zValidate("query", deleteTaskReminderQuerySchema),
     async (c) => {
       const reminderId = c.req.valid("param").id;
+      const { taskId } = c.req.valid("query");
       try {
         const result = await commandPipeline.run(
           commands.deleteReminder,
           c.get("principal"),
-          { reminderId },
+          { reminderId, ...(taskId !== undefined ? { taskId } : {}) },
           c.get("execCtx"),
         );
         return c.json(result);

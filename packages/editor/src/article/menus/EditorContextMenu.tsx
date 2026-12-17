@@ -27,7 +27,7 @@ export interface EditorContextMenuProps {
   readonly menuState: EditorContextMenuState | null;
   readonly onClose: () => void;
   readonly onOpenDocument?: ((docId: DocumentId) => void) | undefined;
-  readonly onOpenWikilink?: ((target: string, event?: React.MouseEvent) => void) | undefined;
+  readonly onOpenWikilink?: ((target: string, event?: MouseEvent | React.MouseEvent) => void) | undefined;
   readonly onPromoteChecklistToTask?: PromoteChecklistToTaskHandler | undefined;
   readonly onExtractBlockToDocument?: ((payload: {
     readonly markdown: string;
@@ -161,7 +161,7 @@ function EditorContextNonTableItems({
   readonly hasLinkTarget: boolean;
   readonly onClose: () => void;
   readonly onOpenDocument?: ((docId: DocumentId) => void) | undefined;
-  readonly onOpenWikilink?: ((target: string, event?: React.MouseEvent) => void) | undefined;
+  readonly onOpenWikilink?: ((target: string, event?: MouseEvent | React.MouseEvent) => void) | undefined;
   readonly onPromoteChecklistToTask?: PromoteChecklistToTaskHandler | undefined;
   readonly onExtractBlockToDocument?: EditorContextMenuProps["onExtractBlockToDocument"];
 }): React.ReactElement {

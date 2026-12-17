@@ -1,4 +1,5 @@
 import "../../test-utils/bootstrap-dom.ts";
+import { act } from "react";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
   asApprovalId,
@@ -305,6 +306,124 @@ describe("ThreadBindingCard & InspectorActivityThreadsTab deepLink sanitization"
       expect(shields[0]?.textContent).toContain("Approval-Gated Write");
       expect(shields[1]?.getAttribute("data-scope-mode")).toBe("writable");
       expect(shields[1]?.textContent).toContain("Writable");
+    } finally {
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
+
+  it("dispatches inline rename via PATCH title and lifecycle actions via dedicated POST endpoints", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const requests: Array<{ method: string; path: string; body: string }> = [];
+    const failedBinding = makeTestBinding({
+      id: asThreadBindingId("bnd_failed_actions"),
+      workspaceId: asWorkspaceId("ws_1"),
+      target: { entityType: "document", entityId: asDocumentId("doc_1") },
+      externalThreadId: "thr_failed_1",
+      title: "Original Thread Title",
+      status: "failed",
+      lastSyncedAt: "2026-12-08T00:00:00.000Z",
+      createdAt: "2026-12-08T00:00:00.000Z",
+    });
+
+    const queryClient = createTestQueryClient();
+    queryClient.setDefaultOptions({
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 0 },
+    });
+    queryClient.setQueryData(inkadeQueryKeys.whoami(), {
+      principalId: "usr_owner",
+      scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
+    });
+    queryClient.setQueryData(inkadeQueryKeys.documents({ limit: 300 }), []);
+    queryClient.setQueryData(inkadeQueryKeys.threadBindings({}), [failedBinding]);
+
+    const client = createTestInkadeClient((input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const path = new URL(url).pathname;
+      const method = init?.method ?? "GET";
+      if (method === "GET") {
+        if (path.endsWith("/documents")) return Promise.resolve(new Response(JSON.stringify({ documents: [] }), { status: 200 }));
+        if (path.endsWith("/projects")) return Promise.resolve(new Response(JSON.stringify({ projects: [] }), { status: 200 }));
+        if (path.endsWith("/tasks")) return Promise.resolve(new Response(JSON.stringify({ tasks: [] }), { status: 200 }));
+        if (path.endsWith("/workflows/states")) return Promise.resolve(new Response(JSON.stringify({ states: [] }), { status: 200 }));
+        if (path.endsWith("/thread-bindings")) return Promise.resolve(new Response(JSON.stringify({ bindings: [failedBinding] }), { status: 200 }));
+        if (path.endsWith("/spaces")) return Promise.resolve(new Response(JSON.stringify({ spaces: [] }), { status: 200 }));
+        return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+      }
+      const body = typeof init?.body === "string" ? init.body : "";
+      requests.push({ method, path, body });
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({ binding: { ...failedBinding, title: "Updated Title", status: "queued" } }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+    });
+
+    function ActionsHarness() {
+      const state = useThreadsWorkspace();
+      return <ThreadBindingCard binding={failedBinding} state={state} />;
+    }
+
+    const handle = await renderWithApp(<ActionsHarness />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+
+    try {
+      const moreButton = harness.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="More actions"]',
+      );
+      expect(moreButton).toBeTruthy();
+      await act(async () => {
+        moreButton?.click();
+        await Promise.resolve();
+      });
+
+      const menuRenameBtn = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
+        (el) => el.textContent?.includes("Rename"),
+      );
+      expect(menuRenameBtn).toBeTruthy();
+      await act(async () => {
+        menuRenameBtn?.click();
+        await Promise.resolve();
+      });
+
+      const renameForm = harness.container.querySelector('[data-testid="thread-rename-form"]');
+      expect(renameForm).not.toBeNull();
+      const input = renameForm?.querySelector("input") as HTMLInputElement | null;
+      expect(input).not.toBeNull();
+      await act(async () => {
+        if (input) {
+          const descriptor = Object.getOwnPropertyDescriptor(
+            HTMLInputElement.prototype,
+            "value",
+          ) as { readonly set?: (this: void, value: string) => void } | undefined;
+          if (descriptor?.set) {
+            Reflect.apply(descriptor.set, input, ["Updated Title"]);
+          }
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        await Promise.resolve();
+      });
+      const saveBtn = Array.from(renameForm?.querySelectorAll("button") ?? []).find((b) =>
+        b.textContent?.includes("Save"),
+      );
+      await act(async () => {
+        saveBtn?.click();
+        await Promise.resolve();
+      });
+      expect(
+        requests.some((r) => {
+          if (r.method !== "PATCH" || r.path !== `/api/v1/thread-bindings/${failedBinding.id}`) {
+            return false;
+          }
+          const parsedBody = JSON.parse(r.body) as { readonly title?: string };
+          return parsedBody.title === "Updated Title";
+        }),
+      ).toBe(true);
     } finally {
       await queryClient.cancelQueries();
       await handle.unmount();

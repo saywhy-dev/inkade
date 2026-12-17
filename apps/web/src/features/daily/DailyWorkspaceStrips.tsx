@@ -10,6 +10,7 @@ export function DailyTemplateOfferBanner({
 }): React.ReactElement | null {
   const {
     t,
+    isReadOnly,
     showManualTemplateOffer,
     defaultDailyTemplate,
     dailyDoc,
@@ -17,7 +18,7 @@ export function DailyTemplateOfferBanner({
     setDismissedTemplateDocIds,
   } = state;
 
-  if (!showManualTemplateOffer || !defaultDailyTemplate || !dailyDoc) return null;
+  if (isReadOnly || !showManualTemplateOffer || !defaultDailyTemplate || !dailyDoc) return null;
 
   return (
     <InlineCallout

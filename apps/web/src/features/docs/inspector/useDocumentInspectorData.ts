@@ -26,7 +26,7 @@ import { useAppNavigation } from "../../shell/navigation.ts";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 import { useWorkspaceShellStore } from "../../shell/workspace-shell-store.ts";
 import type { InspectorFocusSubTarget, InspectorPrimaryTab } from "../../shell/route-meta.ts";
-import { filterActiveShareLinks } from "../share/ShareLinkRow.tsx";
+import { filterActiveShareLinks, filterVisibleShareLinks } from "../share/ShareLinkRow.tsx";
 import { EMPTY_DOCS } from "../types.ts";
 import { buildOutboundRelations, type ShareExpiryPreset } from "./helpers.ts";
 import { useDocumentInspectorQueries } from "./useDocumentInspectorQueries.ts";
@@ -126,6 +126,7 @@ export function useDocumentInspectorData({
   });
   const annotations = useInspectorAnnotationsData({
     open,
+    doc: queries.doc,
     documentId: queries.docId,
     spaceId: queries.doc?.spaceId,
     isReadOnly,
@@ -152,6 +153,7 @@ export function useDocumentInspectorData({
   );
   const hasUrgentActivity = filteredBindings.some((b) => b.status === "waiting_input" || b.status === "failed");
   const activeShareLinks = useMemo<readonly ShareLink[]>(() => filterActiveShareLinks(queries.shareLinksQuery.data), [queries.shareLinksQuery.data]);
+  const shareLinks = useMemo<readonly ShareLink[]>(() => filterVisibleShareLinks(queries.shareLinksQuery.data), [queries.shareLinksQuery.data]);
   const allDocs = useMemo(() => queries.allDocsQuery.data ?? EMPTY_DOCS, [queries.allDocsQuery.data]);
 
   const handleNavigateDoc = (targetDocumentId: DocumentId, sourceNodeId?: OutlineNodeId | null): void => {
@@ -207,7 +209,7 @@ export function useDocumentInspectorData({
     backlinksQuery: queries.backlinksQuery, unlinkedMentionsQuery: queries.unlinkedMentionsQuery,
     graphQuery: queries.graphQuery, relatedQuery: queries.relatedQuery, attachmentsQuery: queries.attachmentsQuery,
     revisionsQuery: queries.revisionsQuery, auditLogsQuery: queries.auditLogsQuery, handleOpenInCanvas,
-    ...mutations, handleOpenBinding, filteredBindings, hasActivityAttention, hasUrgentActivity, activeShareLinks,
+    ...mutations, handleOpenBinding, filteredBindings, hasActivityAttention, hasUrgentActivity, activeShareLinks, shareLinks,
     handleOpenRelatedDoc, handleNavigateDoc, baseUrl, handleAttachmentClick, readingStats,
     schemaFields, allDocs, backlinks, outboundRelations, relatedDocs, docAttachments,
     annotations,

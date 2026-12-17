@@ -5,6 +5,7 @@ import {
   agendaSlotDensitySchema,
   agendaViewModeSchema,
   agendaWallClockSchema,
+  appearanceSectionSchema,
   DEFAULT_APPEARANCE_PREFERENCES,
   DEFAULT_USER_PREFERENCES,
   dailyViewModeSchema,
@@ -36,7 +37,14 @@ describe("UserPreferences domain schema & helpers", () => {
         tasks: { viewMode: "bogus", boardGroupBy: "priority" },
         reader: { measure: "full", paper: "invalid" },
         library: { displayOptions: { density: "compact", showTags: "nope" } },
-        appearance: { themePreference: "dark", legacyDeprecatedFlag: false },
+        appearance: {
+          themePreference: "dark",
+          surfaceTheme: "dark",
+          accentPreset: "sage",
+          uiSkinId: "linear",
+          iconPackPreference: "lucide",
+          legacyDeprecatedFlag: false,
+        },
         legacyUnknownSection: { staleKey: true },
       }),
     ).toEqual({
@@ -56,11 +64,21 @@ describe("UserPreferences domain schema & helpers", () => {
           density: "compact",
         },
       },
-      appearance: {
-        ...DEFAULT_USER_PREFERENCES.appearance,
-        themePreference: "dark",
-      },
+      appearance: {},
     });
+    expect(appearanceSectionSchema.parse({})).toEqual({});
+    expect(DEFAULT_USER_PREFERENCES.appearance).toEqual({});
+    expect(
+      userPreferencesPatchSchema.parse({
+        appearance: {
+          themePreference: "dark",
+          surfaceTheme: "dark",
+          accentPreset: "sage",
+          uiSkinId: "linear",
+          iconPackPreference: "lucide",
+        },
+      }),
+    ).toEqual({ appearance: {} });
 
     expect(parseUserPreferences({ inbox: { defaultTab: "exceptions" } }).inbox.defaultTab).toBe(
       "exceptions",

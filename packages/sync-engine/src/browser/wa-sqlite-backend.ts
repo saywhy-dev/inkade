@@ -589,6 +589,15 @@ export async function finalizeBrowserSqliteBackend(
   };
 }
 
+function resolveWasmLocateFile(
+  explicitLocate: ((file: string) => string) | undefined,
+  wasmUrl: string | undefined,
+): ((file: string) => string) | undefined {
+  if (explicitLocate) return explicitLocate;
+  if (!wasmUrl) return undefined;
+  return (file: string) => (file.endsWith(".wasm") ? wasmUrl : file);
+}
+
 function assertWasmModuleObject(wasmModule: unknown, label: "sync" | "async"): object {
   if (typeof wasmModule !== "object" || wasmModule === null) {
     throw new Error(`wa-sqlite ${label} module failed to initialize`);
@@ -605,7 +614,8 @@ async function openNativeSyncOpfsBackend(
     import("@journeyapps/wa-sqlite/src/examples/OPFSCoopSyncVFS.js"),
   ]);
 
-  const moduleConfig = options.locateSyncWasm ? { locateFile: options.locateSyncWasm } : undefined;
+  const locateFile = resolveWasmLocateFile(options.locateSyncWasm, options.syncWasmUrl);
+  const moduleConfig = locateFile ? { locateFile } : undefined;
   const wasmModule = assertWasmModuleObject(await SQLiteESMFactorySync(moduleConfig), "sync");
   const sqlite3 = SQLite.Factory(wasmModule);
   patchWaSqliteEmptyBlobBind(sqlite3, wasmModule);
@@ -673,7 +683,8 @@ async function openNativeAsyncIdbBackend(
     import("@journeyapps/wa-sqlite/src/examples/IDBBatchAtomicVFS.js"),
   ]);
 
-  const moduleConfig = options.locateAsyncWasm ? { locateFile: options.locateAsyncWasm } : undefined;
+  const locateFile = resolveWasmLocateFile(options.locateAsyncWasm, options.asyncWasmUrl);
+  const moduleConfig = locateFile ? { locateFile } : undefined;
   const wasmModule = assertWasmModuleObject(await SQLiteESMFactoryAsync(moduleConfig), "async");
   const sqlite3 = SQLite.Factory(wasmModule);
   patchWaSqliteEmptyBlobBind(sqlite3, wasmModule);

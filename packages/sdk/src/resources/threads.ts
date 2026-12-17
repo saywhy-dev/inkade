@@ -8,10 +8,10 @@ import type {
   CreateThreadBindingInput,
   HeartbeatBridgeSessionInput,
   ListBridgeSessionsInput,
+  PatchThreadBindingInput,
   PollWakeEventsInput,
   SteerThreadBindingRequestInput,
   ThreadBindingId,
-  UpdateThreadBindingInput,
   WakeEnvelope,
   WakeEventId,
 } from "@inkade/core";
@@ -27,7 +27,11 @@ export interface ThreadBindingsResource {
     options?: { readonly consumeSteering?: boolean | undefined },
   ): Promise<AdeThreadBinding>;
   upsert(input: CreateThreadBindingInput): Promise<AdeThreadBinding>;
-  update(bindingId: ThreadBindingId, input: UpdateThreadBindingInput): Promise<AdeThreadBinding>;
+  update(bindingId: ThreadBindingId, input: PatchThreadBindingInput): Promise<AdeThreadBinding>;
+  retry(bindingId: ThreadBindingId): Promise<AdeThreadBinding>;
+  undoApproval(bindingId: ThreadBindingId): Promise<AdeThreadBinding>;
+  complete(bindingId: ThreadBindingId): Promise<AdeThreadBinding>;
+  archive(bindingId: ThreadBindingId): Promise<AdeThreadBinding>;
   claim(bindingId: ThreadBindingId, input: ClaimThreadBindingInput): Promise<AdeThreadBinding>;
   approve(bindingId: ThreadBindingId, input: ApproveThreadBindingInput): Promise<AdeThreadBinding>;
   steer(
@@ -166,6 +170,38 @@ export function createThreadBindingsResource(
       const res = await transport.requestJson<{ readonly binding: AdeThreadBinding }>(
         `/api/v1/thread-bindings/${encodeURIComponent(bindingId)}`,
         { method: "PATCH", body: JSON.stringify(input) },
+      );
+      return res.binding;
+    },
+
+    async retry(bindingId) {
+      const res = await transport.requestJson<{ readonly binding: AdeThreadBinding }>(
+        `/api/v1/thread-bindings/${encodeURIComponent(bindingId)}/retry`,
+        { method: "POST", body: JSON.stringify({}) },
+      );
+      return res.binding;
+    },
+
+    async undoApproval(bindingId) {
+      const res = await transport.requestJson<{ readonly binding: AdeThreadBinding }>(
+        `/api/v1/thread-bindings/${encodeURIComponent(bindingId)}/undo-approval`,
+        { method: "POST", body: JSON.stringify({}) },
+      );
+      return res.binding;
+    },
+
+    async complete(bindingId) {
+      const res = await transport.requestJson<{ readonly binding: AdeThreadBinding }>(
+        `/api/v1/thread-bindings/${encodeURIComponent(bindingId)}/complete`,
+        { method: "POST", body: JSON.stringify({}) },
+      );
+      return res.binding;
+    },
+
+    async archive(bindingId) {
+      const res = await transport.requestJson<{ readonly binding: AdeThreadBinding }>(
+        `/api/v1/thread-bindings/${encodeURIComponent(bindingId)}/archive`,
+        { method: "POST", body: JSON.stringify({}) },
       );
       return res.binding;
     },

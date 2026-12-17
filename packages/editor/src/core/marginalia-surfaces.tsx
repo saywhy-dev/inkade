@@ -34,6 +34,7 @@ export interface MarginaliaSurfaceProps {
     comment: EntityCommentRecord,
     style?: React.CSSProperties,
     isDrifted?: boolean,
+    surface?: "standalone" | "embedded",
   ) => React.ReactElement;
   readonly getCardRefCallback: (cardKey: string) => (node: HTMLDivElement | null) => void;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
@@ -70,8 +71,8 @@ function OrphanMarginaliaDisclosure({
         <Badge size="sm" variant="warning">{orphanComments.length}</Badge>
       </button>
       <GridDisclosure duration="quick" open={open}>
-        <div className="mt-2 flex flex-col gap-2">
-          {orphanComments.map((comment) => renderCard(comment, undefined, true))}
+        <div className="mt-2 flex flex-col divide-y divide-border/50 border-t border-warning/20 pt-1.5">
+          {orphanComments.map((comment) => renderCard(comment, undefined, true, "embedded"))}
         </div>
       </GridDisclosure>
     </div>

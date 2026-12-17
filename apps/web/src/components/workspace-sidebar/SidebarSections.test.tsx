@@ -150,22 +150,6 @@ describe("workspace sidebar sections", () => {
       <SidebarViewsAndTagsSection
         activeLibraryTag="work"
         activeSavedViewId={VIEW.id}
-        expandedTagPaths={new Set(["work"])}
-        nestedTagTree={[
-          {
-            segment: "work",
-            fullPath: "work",
-            directCount: 1,
-            totalCount: 2,
-            children: [{
-              segment: "deep",
-              fullPath: "work/deep",
-              directCount: 1,
-              totalCount: 1,
-              children: [],
-            }],
-          },
-        ]}
         onDeleteSavedView={(id) => {
           deleted.push(id);
         }}
@@ -173,10 +157,13 @@ describe("workspace sidebar sections", () => {
         onOpenSavedViewDialog={() => toggled.push("dialog")}
         onPublishSavedView={(view) => published.push(view.id)}
         onSelectTag={(tag) => selectedTags.push(tag)}
-        onToggleTagExpand={(tag) => toggled.push(tag)}
         onToggleTagsExpanded={() => toggled.push("tags")}
         onToggleViewsExpanded={() => toggled.push("views")}
         savedViews={[VIEW]}
+        tags={Array.from({ length: 10 }, (_, idx) => ({
+          tag: idx === 0 ? "work/deep" : `tag-${idx + 1}`,
+          count: 10 - idx,
+        }))}
         tagsExpanded
         viewsExpanded
       />,
@@ -187,7 +174,7 @@ describe("workspace sidebar sections", () => {
       const deleteSavedView = harness.container.querySelector<HTMLButtonElement>(
         'button[aria-label="Delete saved view Sidebar View"]',
       );
-      expect(deleteSavedView?.parentElement?.className).toContain("absolute");
+      expect(deleteSavedView?.parentElement?.className).not.toContain("absolute");
       expect(deleteSavedView?.parentElement?.className).toContain("opacity-0");
       expect(deleteSavedView?.parentElement?.className).toContain("group-hover:opacity-100");
       click(
@@ -210,14 +197,19 @@ describe("workspace sidebar sections", () => {
       expect(deleted).toEqual([VIEW.id]);
       click(harness.container.querySelector('button[aria-label="Publish Digital Garden"]'));
       expect(published).toEqual([VIEW.id]);
+      expect(harness.container.querySelectorAll('[data-testid="sidebar-tag-pill"]').length).toBe(8);
+      const showAllBtn = harness.container.querySelector<HTMLButtonElement>(
+        '[data-testid="sidebar-tags-show-all"]',
+      );
+      expect(showAllBtn).not.toBeNull();
+      click(showAllBtn);
+      expect(harness.container.querySelectorAll('[data-testid="sidebar-tag-pill"]').length).toBe(10);
       click(
-        [...harness.container.querySelectorAll<HTMLButtonElement>("button")].find(
-          (button) => button.textContent?.includes("deep"),
+        [...harness.container.querySelectorAll<HTMLButtonElement>('[data-testid="sidebar-tag-pill"]')].find(
+          (button) => button.textContent?.includes("work/deep"),
         ),
       );
       expect(selectedTags).toEqual(["work/deep"]);
-      click(harness.container.querySelector('button[aria-label*="Collapse child tags for work"]'));
-      expect(toggled).toContain("work");
     } finally {
       await handle.unmount();
     }
@@ -337,7 +329,7 @@ describe("workspace sidebar sections", () => {
       const shortcut = Array.from(harness.container.querySelectorAll<HTMLElement>("kbd")).find(
         (el) => el.textContent?.includes("G D"),
       );
-      expect(shortcut?.className).toContain("absolute");
+      expect(shortcut?.className).not.toContain("absolute");
       expect(shortcut?.className).toContain("opacity-0");
       expect(shortcut?.className).toContain("group-hover/nav:opacity-100");
       expect(harness.container.querySelector('[data-testid="permission-labels"]')?.textContent).toContain(

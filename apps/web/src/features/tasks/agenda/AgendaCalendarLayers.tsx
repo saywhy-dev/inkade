@@ -131,6 +131,7 @@ export function AgendaCalendarLayers({
   const deleteMutation = useDeleteCalendarSubscriptionMutation();
   const refreshMutation = useRefreshCalendarSubscriptionMutation();
   const [refreshingId, setRefreshingId] = useState<CalendarSubId | null>(null);
+  const [copyingFeed, setCopyingFeed] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [pendingDeleteSub, setPendingDeleteSub] = useState<{
     readonly id: CalendarSubId;
@@ -155,6 +156,10 @@ export function AgendaCalendarLayers({
     setRefreshingId(id);
     try {
       const res = await refreshMutation.mutateAsync(id);
+      if (res.subscription.lastError) {
+        inkadeNotifier.error(t("tasks.agendaCalendarActionFailed"), res.subscription.lastError);
+        return;
+      }
       inkadeNotifier.success(t("tasks.agendaCalendarRefreshedToast", { count: res.syncedCount }));
     } catch (error) {
       inkadeNotifier.error(t("tasks.agendaCalendarActionFailed"), error);
@@ -174,9 +179,18 @@ export function AgendaCalendarLayers({
   };
 
   const handleCopyFeed = async (): Promise<void> => {
-    const copied = await copyTextToClipboard(client.calendar.getFeedIcsUrl());
-    if (copied) inkadeNotifier.success(t("tasks.agendaFeedCopiedToast"));
-    else inkadeNotifier.error(t("tasks.agendaFeedCopyFailed"));
+    if (copyingFeed) return;
+    setCopyingFeed(true);
+    try {
+      const { feedUrl } = await client.calendar.createFeedToken();
+      const copied = await copyTextToClipboard(feedUrl);
+      if (copied) inkadeNotifier.success(t("tasks.agendaFeedCopiedToast"));
+      else inkadeNotifier.error(t("tasks.agendaFeedCopyFailed"));
+    } catch (error) {
+      inkadeNotifier.error(t("tasks.agendaCalendarActionFailed"), error);
+    } finally {
+      setCopyingFeed(false);
+    }
   };
 
   return (
@@ -279,11 +293,8 @@ export function AgendaCalendarLayers({
           )
         ) : null}
         <Button
-          onClick={() =>
-            void handleCopyFeed().catch((error: unknown) =>
-              inkadeNotifier.error(t("tasks.agendaFeedCopyFailed"), error),
-            )
-          }
+          loading={copyingFeed}
+          onClick={() => void handleCopyFeed()}
           size="xs"
           type="button"
           variant="ghost"

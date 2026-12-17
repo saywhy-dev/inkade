@@ -2,6 +2,7 @@ import {
   extractExcerpt,
   isPlainRecord,
   markdownToPlainText,
+  sha256Hex,
   type DocumentId,
 } from "@inkade/core";
 import type {
@@ -34,6 +35,54 @@ export function findPendingFollowupUpdate(
   );
 }
 
+export async function projectDocumentMarkdownToReplicaAndSearch(
+  ctx: EngineRuntimeContext,
+  input: {
+    readonly documentId: DocumentId;
+    readonly version: number;
+    readonly contentMarkdown: string;
+    readonly includeExcerpt: boolean;
+    readonly nowIso: string;
+    readonly forceMonotonicZeroSeq?: boolean | undefined;
+  },
+): Promise<void> {
+  const existing = await ctx.replicaStore.getEntity<Record<string, unknown>>(
+    "document",
+    input.documentId,
+  );
+  const baseData = isPlainRecord(existing?.data)
+    ? existing.data
+    : { id: input.documentId, kind: "article", title: "", tags: [] };
+  const nextData: Record<string, unknown> = {
+    ...baseData,
+    contentMarkdown: input.contentMarkdown,
+    contentText: markdownToPlainText(input.contentMarkdown),
+    ...(input.includeExcerpt ? { excerpt: extractExcerpt(input.contentMarkdown) } : {}),
+    version: input.version,
+    updatedAt: input.nowIso,
+  };
+  await ctx.replicaStore.applyEntriesMonotonic([
+    {
+      key: `document:${input.documentId}`,
+      entityType: "document",
+      entityId: input.documentId,
+      spaceId: existing?.spaceId ?? null,
+      scopeRootType: "document",
+      scopeRootId: input.documentId,
+      syncSeq: input.forceMonotonicZeroSeq ? 0 : (existing?.syncSeq ?? 0),
+      version: input.version,
+      updatedAt: input.nowIso,
+      data: nextData,
+      ...(existing?.oversize ? { oversize: true } : {}),
+      contentSha256: sha256Hex(input.contentMarkdown),
+    },
+  ]);
+  const searchDoc = buildSearchDocInputFromRecord(nextData);
+  if (searchDoc && ctx.searchIndex) {
+    await ctx.searchIndex.upsertDocuments([searchDoc]);
+  }
+}
+
 export async function applyConflictDocumentToReplicaAndSearch(
   ctx: EngineRuntimeContext,
   detail: SyncConflictDetail,
@@ -41,39 +90,13 @@ export async function applyConflictDocumentToReplicaAndSearch(
   includeExcerpt: boolean,
   nowIso: string,
 ): Promise<void> {
-  const existing = await ctx.replicaStore.getEntity<Record<string, unknown>>(
-    "document",
-    detail.entityId,
-  );
-  const baseData = isPlainRecord(existing?.data)
-    ? existing.data
-    : { id: detail.entityId, kind: "article", title: "", tags: [] };
-  const nextData: Record<string, unknown> = {
-    ...baseData,
-    contentMarkdown,
-    contentText: markdownToPlainText(contentMarkdown),
-    ...(includeExcerpt ? { excerpt: extractExcerpt(contentMarkdown) } : {}),
+  await projectDocumentMarkdownToReplicaAndSearch(ctx, {
+    documentId: detail.entityId,
     version: detail.serverVersion,
-    updatedAt: nowIso,
-  };
-  await ctx.replicaStore.applyEntriesMonotonic([
-    {
-      key: `document:${detail.entityId}`,
-      entityType: "document",
-      entityId: detail.entityId,
-      spaceId: existing?.spaceId ?? null,
-      scopeRootType: "document",
-      scopeRootId: detail.entityId,
-      syncSeq: existing?.syncSeq ?? 0,
-      version: detail.serverVersion,
-      updatedAt: nowIso,
-      data: nextData,
-    },
-  ]);
-  const searchDoc = buildSearchDocInputFromRecord(nextData);
-  if (searchDoc && ctx.searchIndex) {
-    await ctx.searchIndex.upsertDocuments([searchDoc]);
-  }
+    contentMarkdown,
+    includeExcerpt,
+    nowIso,
+  });
 }
 
 export interface DuplicateAsNewTxOutcome {

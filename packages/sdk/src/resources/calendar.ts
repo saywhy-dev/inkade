@@ -1,4 +1,5 @@
 import type {
+  ApiTokenId,
   CalendarEventInstance,
   CalendarScheduleOverview,
   CalendarScheduledTaskItem,
@@ -31,6 +32,14 @@ export interface CalendarFeedIcsUrlOptions {
   readonly projectId?: ProjectId | undefined;
   readonly includeCompleted?: boolean | undefined;
   readonly timezone?: string | undefined;
+  readonly token?: string | undefined;
+}
+
+export interface CreateCalendarFeedTokenResponse {
+  readonly tokenId: ApiTokenId;
+  readonly rawToken: string;
+  readonly expiresAt: string;
+  readonly feedUrl: string;
 }
 
 export interface CalendarResource {
@@ -56,6 +65,8 @@ export interface CalendarResource {
    * into Apple Calendar / Google Calendar / Thunderbird.
    */
   getFeedIcsUrl(options?: CalendarFeedIcsUrlOptions): string;
+  /** Issues a dedicated read-only, task-scoped subscription token and returns its ICS URL. */
+  createFeedToken(options?: Omit<CalendarFeedIcsUrlOptions, "token">): Promise<CreateCalendarFeedTokenResponse>;
 }
 
 export function createCalendarResource(transport: InkadeHttpTransport): CalendarResource {
@@ -73,6 +84,21 @@ export function createCalendarResource(transport: InkadeHttpTransport): Calendar
     return transport.requestJson<CalendarScheduleOverview>(
       `/api/v1/calendar/schedule-overview${query}`,
     );
+  };
+
+  const getFeedIcsUrl = (options: CalendarFeedIcsUrlOptions = {}): string => {
+    const config = transport.getConnectionConfig();
+    const authToken = options.token?.trim() || undefined;
+    const query = buildQuery({
+      start: options.start,
+      end: options.end,
+      spaceId: options.spaceId,
+      projectId: options.projectId,
+      includeCompleted: options.includeCompleted,
+      timezone: options.timezone,
+      token: authToken,
+    });
+    return `${config.baseUrl}/api/v1/calendar/feed.ics${query}`;
   };
 
   return {
@@ -137,16 +163,25 @@ export function createCalendarResource(transport: InkadeHttpTransport): Calendar
 
     getScheduleOverview,
 
-    getFeedIcsUrl(options = {}) {
-      const query = buildQuery({
-        start: options.start,
-        end: options.end,
-        spaceId: options.spaceId,
-        projectId: options.projectId,
-        includeCompleted: options.includeCompleted,
-        timezone: options.timezone,
+    getFeedIcsUrl,
+
+    async createFeedToken(options = {}) {
+      const issued = await transport.requestJson<{
+        readonly tokenId: ApiTokenId;
+        readonly rawToken: string;
+        readonly expiresAt: string;
+      }>("/api/v1/calendar/feed-token", {
+        method: "POST",
+        body: JSON.stringify({}),
       });
-      return `${transport.getConnectionConfig().baseUrl}/api/v1/calendar/feed.ics${query}`;
+      const authToken = issued.rawToken.trim();
+      if (!authToken) {
+        throw new Error("Calendar feed token response did not include rawToken");
+      }
+      return {
+        ...issued,
+        feedUrl: getFeedIcsUrl({ ...options, token: authToken }),
+      };
     },
   };
 }

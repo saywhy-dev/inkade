@@ -1,4 +1,5 @@
 import type {
+  CanonicalFilterRule,
   LibraryViewMode,
   SavedView,
   SavedViewDisplayMode,
@@ -7,6 +8,7 @@ import type {
   SortDirection,
 } from "@inkade/core";
 import type { DocumentSortField } from "../../shell/typed-properties.ts";
+import { stripSavedViewScalarRules } from "./saved-view-filter-reconcile.ts";
 
 export type ViewPrefsSlice = {
   readonly viewMode: LibraryViewMode;
@@ -41,6 +43,22 @@ function areNumberRecordsEqual(
   const rightKeys = Object.keys(right);
   if (leftKeys.length !== rightKeys.length) return false;
   return leftKeys.every((key) => left[key] === right[key]);
+}
+
+function areFilterRulesEqual(
+  a: readonly CanonicalFilterRule[] | null | undefined,
+  b: readonly CanonicalFilterRule[] | null | undefined,
+): boolean {
+  const left = a ?? null;
+  const right = b ?? null;
+  if (left === right) return true;
+  if (!left || !right || left.length !== right.length) return false;
+  return left.every((rule, idx) => {
+    const other = right[idx];
+    if (!other || rule.dimId !== other.dimId || rule.operator !== other.operator) return false;
+    if (rule.values.length !== other.values.length) return false;
+    return rule.values.every((value, valueIdx) => value === other.values[valueIdx]);
+  });
 }
 
 function areSortRulesEqual(
@@ -87,6 +105,10 @@ export function computeIsSavedViewModified({
     saved.viewMode !== currentViewFilterSnapshot.viewMode ||
     saved.sortBy !== currentViewFilterSnapshot.sortBy ||
     saved.sortDir !== currentViewFilterSnapshot.sortDir ||
+    !areFilterRulesEqual(
+      stripSavedViewScalarRules(saved.rules ?? [], saved),
+      stripSavedViewScalarRules(currentViewFilterSnapshot.rules ?? [], currentViewFilterSnapshot),
+    ) ||
     activeSavedView.displayMode !== currentDisplayMode ||
     (activeSavedView.groupByField ?? null) !== boardGroupByField ||
     !areStringArraysEqual(activeSavedView.visibleColumns, tableVisibleColumns) ||

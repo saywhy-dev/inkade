@@ -118,8 +118,7 @@ export function MobileViewSwitcherDrawer({
           </DrawerDescription>
         </DrawerHeader>
         <DrawerPanel
-          className="flex max-h-[75dvh] flex-col gap-3 overflow-y-auto pt-1 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
-          scrollable={false}
+          className="flex max-h-[75dvh] flex-col gap-3 pt-1 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
         >
           <div className="grid grid-cols-2 gap-2">
             {MOBILE_SWITCHER_SPECS.map((spec) => {

@@ -1,7 +1,7 @@
 import type { TaskId } from "@inkade/core";
 import { ConfirmActionDialog } from "@inkade/ui";
 import type React from "react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { SavedViewCreateDialog } from "../../components/SavedViewCreateDialog.tsx";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
@@ -14,7 +14,6 @@ import {
 import { TaskDetailDrawer } from "./TaskDetailDrawer.tsx";
 import { TasksBulkActionBar } from "./TasksBulkActionBar.tsx";
 import { TasksHeaderBar } from "./TasksHeaderBar.tsx";
-import { TasksQuickAddBar } from "./TasksQuickAddBar.tsx";
 import { TasksWorkspaceContent } from "./components/TasksWorkspaceContent.tsx";
 import type {
   TaskGroupFilter,
@@ -133,39 +132,6 @@ function TasksViewMainBody({
       className={`flex min-h-0 w-full flex-1 flex-col overflow-hidden pb-0 ${state.viewMode === "agenda" ? "gap-0 px-0 pt-0" : "gap-2.5 px-4 pt-3 lg:px-6"} ${resolveWidthContainerClass(resolvedScope)}`}
       data-testid="tasks-body-container"
     >
-      {state.showQuickAddRow ? (
-        <div className="shrink-0">
-          <TasksQuickAddBar
-            inputRef={state.quickAddInputRef}
-            isPending={state.quickAddMutation.isPending}
-            onPresetChange={state.setQuickAddPreset}
-            onSelectProjectId={state.setQuickAddProjectId}
-            onSelectSpaceId={state.setQuickAddSpaceId}
-            onSelectStatusId={state.setQuickAddStatusId}
-            onSubmit={(payload) =>
-              state.quickAddMutation
-                .mutateAsync({
-                  rawText: payload.rawText,
-                  dismissedTokenIds: payload.dismissedTokenIds,
-                  descriptionMarkdown: payload.descriptionMarkdown,
-                  spaceId: state.quickAddSpaceId ?? state.spaceFilter ?? undefined,
-                  projectId: state.quickAddProjectId ?? state.projectFilter ?? undefined,
-                  statusId: state.quickAddStatusId ?? undefined,
-                })
-                .then(() => undefined)
-            }
-            projects={state.projects}
-            quickAddPreset={state.quickAddPreset}
-            referenceDate={state.todayStr}
-            selectedProjectId={state.quickAddProjectId ?? state.projectFilter}
-            selectedSpaceId={state.quickAddSpaceId ?? state.spaceFilter}
-            selectedStatusId={state.quickAddStatusId ?? state.statusIdFilter}
-            spaces={state.spaces}
-            workflowStates={state.workflowStates}
-          />
-        </div>
-      ) : null}
-
       <TasksWorkspaceContent scrollToTaskIdRef={scrollToTaskIdRef} state={state} />
 
       {!state.isReadOnly && state.selectedBatchIds.size > 0 ? (
@@ -197,36 +163,16 @@ interface TasksViewModel {
   readonly scrollToTaskIdRef: React.MutableRefObject<((taskId: TaskId) => void) | null>;
   readonly saveViewOpen: boolean;
   readonly setSaveViewOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  readonly handleToggleQuickAdd: () => void;
 }
 
 function useTasksViewModel(props: TasksViewProps): TasksViewModel {
   const scrollToTaskIdRef = useRef<((taskId: TaskId) => void) | null>(null);
-  const quickAddFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [saveViewOpen, setSaveViewOpen] = useState(false);
   const state = useTasksWorkspace({ ...props, scrollToTaskIdRef });
   const filterModel = useTasksUnifiedFilterModel(state);
   useTaskFocusRequest(state.setDetailTaskId);
 
-  useEffect(() => () => {
-    if (quickAddFocusTimerRef.current !== null) clearTimeout(quickAddFocusTimerRef.current);
-  }, []);
-
-  const handleToggleQuickAdd = (): void => {
-    state.setQuickAddExpanded((prev) => {
-      const next = !prev;
-      if (next) {
-        if (quickAddFocusTimerRef.current !== null) clearTimeout(quickAddFocusTimerRef.current);
-        quickAddFocusTimerRef.current = setTimeout(() => {
-          quickAddFocusTimerRef.current = null;
-          state.quickAddInputRef.current?.focus();
-        }, 0);
-      }
-      return next;
-    });
-  };
-
-  return { state, filterModel, scrollToTaskIdRef, saveViewOpen, setSaveViewOpen, handleToggleQuickAdd };
+  return { state, filterModel, scrollToTaskIdRef, saveViewOpen, setSaveViewOpen };
 }
 
 function TasksWorkspaceBody({
@@ -282,7 +228,7 @@ export function TasksViewBody(
 
 export function TasksView(props: TasksViewProps = {}): React.ReactElement {
   const model = useTasksViewModel(props);
-  const { filterModel, handleToggleQuickAdd, setSaveViewOpen, state } = model;
+  const { filterModel, setSaveViewOpen, state } = model;
   const header = (
     <TasksHeaderBar
       activeSavedViewId={state.activeSavedViewId}
@@ -311,9 +257,8 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
       onGroupFilterChange={state.setGroupFilter}
       onShowCardDetailsChange={(next) => state.setShowCardDetails(next)}
       onShowCompletedInAllChange={(next) => state.setShowCompletedInAll(next)}
-      onToggleQuickAdd={handleToggleQuickAdd}
+      onOpenQuickAdd={state.openQuickAdd}
       onViewModeChange={state.setViewMode}
-      quickAddExpanded={state.quickAddExpanded}
       savedViewDeletePending={state.deleteTaskSavedViewMutation.isPending}
       showCardDetails={state.showCardDetails}
       showCompletedInAll={state.showCompletedInAll}

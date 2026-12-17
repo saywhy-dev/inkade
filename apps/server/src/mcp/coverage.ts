@@ -284,6 +284,7 @@ export const REST_ROUTE_MCP_COVERAGE = {
   "GET /api/v1/calendar-events": { status: "rest_only", reason: "Daily schedule ICS grid for Web/Desktop UI" },
   "GET /api/v1/calendar/schedule-overview": { status: "rest_only", reason: "Unified Agenda range projection (scoped tasks + external ICS events) for Web/Desktop UI" },
   "GET /api/v1/calendar/feed.ics": { status: "rest_only", reason: "Outbound read-only ICS subscription feed; external calendar clients cannot call MCP tools" },
+  "POST /api/v1/calendar/feed-token": { status: "rest_only", reason: "Admin-governed issuance of expiring, feed-only ICS subscription credentials" },
 
   // Outline nodes
   "GET /api/v1/documents/:id/nodes": REST_OP_MCP_COVERAGE.get_document,
@@ -306,6 +307,10 @@ export const REST_ROUTE_MCP_COVERAGE = {
   "POST /api/v1/thread-bindings/request-decision": REST_OP_MCP_COVERAGE.request_human_decision,
   "POST /api/v1/thread-bindings/:id/claim": REST_OP_MCP_COVERAGE.claim_thread_binding,
   "POST /api/v1/thread-bindings/:id/approve": { status: "rest_only", reason: "Human-only approval resolution surface (prevent self-approval by agent)" },
+  "POST /api/v1/thread-bindings/:id/undo-approval": { status: "rest_only", reason: "Human-only approval reversal surface with write permission and audit" },
+  "POST /api/v1/thread-bindings/:id/retry": { status: "rest_only", reason: "Human retry transition that queues thread binding and dispatches wake" },
+  "POST /api/v1/thread-bindings/:id/complete": { status: "rest_only", reason: "Human completion transition in Threads UI" },
+  "POST /api/v1/thread-bindings/:id/archive": { status: "rest_only", reason: "Human archive transition in Threads/Inbox UI" },
   "POST /api/v1/thread-bindings/:id/steer": { status: "rest_only", reason: "Human steering note delivery into bound thread" },
   "POST /api/v1/wake/sessions/heartbeat": { status: "rest_only", reason: "ADE host bridge daemon heartbeat" },
   "GET /api/v1/wake/sessions": { status: "rest_only", reason: "UI display of connected ADE host daemons" },

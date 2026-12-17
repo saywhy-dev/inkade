@@ -4,6 +4,7 @@ import {
   asProjectMilestoneId,
   asProjectId,
   asSavedViewId,
+  asSpaceId,
   asTaskId,
   type TaskRecord,
 } from "@inkade/core";
@@ -16,6 +17,7 @@ import {
 import {
   createTestInkadeClient,
   makeTestProject,
+  makeTestSpace,
   makeTestTask,
   makeTestWorkflowState,
   WEB_TEST_ISO,
@@ -289,6 +291,95 @@ describe("Wave 3 tasks closeout: A6 / A7 / A10 and milestone binding", () => {
       );
       expect(harness.container.querySelector('[data-testid="tasks-list-select-all-header"]')).toBeNull();
     } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("opens prefilled QuickCapture modal in task mode when clicking group + Add task (#19)", async () => {
+    const { useWorkspaceShellStore } = await import("../shell/workspace-shell-store.ts");
+    const { resolveInitialQuickCaptureDraft } = await import(
+      "../../components/quick-capture/quick-capture-types.ts"
+    );
+    const { getTodayDailyDate } = await import("../shell/dates.ts");
+    useWorkspaceShellStore.getState().setQuickCaptureOpen(false);
+
+    harness = installWebDomHarness({
+      url: "http://localhost/tasks",
+      locale: "en-US",
+    });
+    const space = makeTestSpace({ id: asSpaceId("spc_grp"), name: "Product" });
+    const project = makeTestProject({
+      id: asProjectId("prj_grp"),
+      spaceId: space.id,
+      name: "Roadmap",
+      keyPrefix: "RDM",
+    });
+    const today = getTodayDailyDate();
+    const todayTask = makeTestTask({
+      id: asTaskId("tsk_grp_1"),
+      spaceId: space.id,
+      projectId: project.id,
+      scheduledDate: today,
+      title: "Review roadmap",
+    });
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      let payload: unknown = { ok: true };
+      if (url.includes("/whoami")) {
+        payload = {
+          principalId: "usr_rw",
+          workspaceId: "ws_default",
+          scope: { permission: "admin", spaceIds: "*" },
+        };
+      } else if (url.includes("/api/v1/spaces")) payload = { spaces: [space] };
+      else if (url.includes("/api/v1/projects")) payload = { projects: [project] };
+      else if (url.includes("/workflow-states")) payload = { states: [makeTestWorkflowState()] };
+      else if (url.includes("/api/v1/tasks")) payload = { tasks: [todayTask], total: 1 };
+      else if (url.includes("/api/v1/documents")) payload = { documents: [], total: 0, hasMore: false };
+      else if (url.includes("/api/v1/saved-views")) payload = { savedViews: [] };
+      else if (url.includes("/thread-bindings")) payload = { bindings: [] };
+      return Promise.resolve(
+        new Response(JSON.stringify(payload), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    });
+
+    const handle = await renderWithApp(<TasksView urlState={{ project: project.id }} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      const groupAddBtn = await waitForCondition(
+        () => harness!.container.querySelector<HTMLButtonElement>('[data-testid="tasks-group-add-today"]'),
+        { label: "today group add button" },
+      );
+      act(() => {
+        groupAddBtn.click();
+      });
+      expect(harness.container.querySelector('[data-testid^="tasks-group-add-form-"]')).toBeNull();
+      const shellState = useWorkspaceShellStore.getState();
+      expect(shellState.quickCaptureOpen).toBe(true);
+      expect(shellState.quickCapturePrefill).toEqual({
+        target: "task",
+        spaceId: space.id,
+        projectId: project.id,
+        scheduledDate: today,
+      });
+
+      const resolved = resolveInitialQuickCaptureDraft(
+        shellState.quickCapturePrefill,
+        space.id,
+        "note",
+        null,
+      );
+      expect(resolved.formValues.mode).toBe("task");
+      expect(resolved.formValues.spaceId).toBe(space.id);
+      expect(resolved.formValues.projectId).toBe(project.id);
+      expect(resolved.formValues.scheduledDate).toBe(today);
+    } finally {
+      useWorkspaceShellStore.getState().setQuickCaptureOpen(false);
       await handle.unmount();
     }
   });

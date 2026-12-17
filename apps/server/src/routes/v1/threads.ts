@@ -14,12 +14,13 @@ import {
   listBridgeSessionsQuerySchema,
   listThreadBindingsQuerySchema,
   pollWakeEventsInputSchema,
+  patchThreadBindingInputSchema,
   steerThreadBindingInputSchema,
   threadBindingIdParamSchema,
-  updateThreadBindingInputSchema,
   waitWakeEventsQuerySchema,
   wakeEventIdParamSchema,
   type AdeThreadBinding,
+  type PatchThreadBindingInput,
   type PollWakeEventsInput,
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
@@ -87,17 +88,60 @@ function createThreadRouteCommands(services: InkadeServices) {
     }),
 
     update: restWriteCommand<
-      { readonly bindingId: AdeThreadBinding["id"] } & Parameters<
-        InkadeServices["threadBinding"]["updateBinding"]
-      >[2],
+      { readonly bindingId: AdeThreadBinding["id"] } & PatchThreadBindingInput,
       { readonly binding: AdeThreadBinding }
     >({
       kind: "thread.binding.update",
       auditAction: "update_thread_binding",
       write: async (principal, input, execCtx) => {
         const { bindingId, ...patch } = input;
-        return { binding: await threadBinding.updateBinding(principal, bindingId, patch, execCtx) };
+        const safePatch = patchThreadBindingInputSchema.parse(patch);
+        return { binding: await threadBinding.updateBinding(principal, bindingId, safePatch, execCtx) };
       },
+    }),
+
+    retry: restWriteCommand<
+      { readonly bindingId: AdeThreadBinding["id"] },
+      { readonly binding: AdeThreadBinding }
+    >({
+      kind: "thread.binding.retry",
+      auditAction: "retry_thread_binding",
+      write: async (principal, input, execCtx) => ({
+        binding: await threadBinding.retryBinding(principal, input.bindingId, execCtx),
+      }),
+    }),
+
+    undoApproval: restWriteCommand<
+      { readonly bindingId: AdeThreadBinding["id"] },
+      { readonly binding: AdeThreadBinding }
+    >({
+      kind: "thread.binding.undo_approval",
+      auditAction: "undo_thread_approval",
+      write: async (principal, input, execCtx) => ({
+        binding: await threadBinding.undoApproval(principal, input.bindingId, execCtx),
+      }),
+    }),
+
+    complete: restWriteCommand<
+      { readonly bindingId: AdeThreadBinding["id"] },
+      { readonly binding: AdeThreadBinding }
+    >({
+      kind: "thread.binding.complete",
+      auditAction: "complete_thread_binding",
+      write: async (principal, input, execCtx) => ({
+        binding: await threadBinding.completeBinding(principal, input.bindingId, execCtx),
+      }),
+    }),
+
+    archive: restWriteCommand<
+      { readonly bindingId: AdeThreadBinding["id"] },
+      { readonly binding: AdeThreadBinding }
+    >({
+      kind: "thread.binding.archive",
+      auditAction: "archive_thread_binding",
+      write: async (principal, input, execCtx) => ({
+        binding: await threadBinding.archiveBinding(principal, input.bindingId, execCtx),
+      }),
     }),
 
     remove: restWriteCommand<
@@ -331,7 +375,7 @@ export function registerThreadRoutes(
   router.patch(
     "/thread-bindings/:id",
     zValidate("param", threadBindingIdParamSchema),
-    zValidate("json", updateThreadBindingInputSchema),
+    zValidate("json", patchThreadBindingInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.update,
@@ -488,6 +532,82 @@ export function registerThreadRoutes(
               ...(body.force !== undefined ? { force: body.force } : {}),
             },
           },
+          c.get("execCtx"),
+        );
+        return c.json(result);
+      } catch (err) {
+        rethrowAsResourceNotFound(err, `Thread binding "${bindingId}" not found`);
+      }
+    },
+  );
+
+  router.post(
+    "/thread-bindings/:id/retry",
+    zValidate("param", threadBindingIdParamSchema),
+    async (c) => {
+      const bindingId = c.req.valid("param").id;
+      try {
+        const result = await commandPipeline.run(
+          commands.retry,
+          c.get("principal"),
+          { bindingId },
+          c.get("execCtx"),
+        );
+        return c.json(result);
+      } catch (err) {
+        rethrowAsResourceNotFound(err, `Thread binding "${bindingId}" not found`);
+      }
+    },
+  );
+
+  router.post(
+    "/thread-bindings/:id/undo-approval",
+    zValidate("param", threadBindingIdParamSchema),
+    async (c) => {
+      const bindingId = c.req.valid("param").id;
+      try {
+        const result = await commandPipeline.run(
+          commands.undoApproval,
+          c.get("principal"),
+          { bindingId },
+          c.get("execCtx"),
+        );
+        return c.json(result);
+      } catch (err) {
+        rethrowAsResourceNotFound(err, `Thread binding "${bindingId}" not found`);
+      }
+    },
+  );
+
+  router.post(
+    "/thread-bindings/:id/complete",
+    zValidate("param", threadBindingIdParamSchema),
+    async (c) => {
+      const bindingId = c.req.valid("param").id;
+      try {
+        const result = await commandPipeline.run(
+          commands.complete,
+          c.get("principal"),
+          { bindingId },
+          c.get("execCtx"),
+        );
+        return c.json(result);
+      } catch (err) {
+        rethrowAsResourceNotFound(err, `Thread binding "${bindingId}" not found`);
+      }
+    },
+  );
+
+  router.post(
+    "/thread-bindings/:id/archive",
+    zValidate("param", threadBindingIdParamSchema),
+    async (c) => {
+      const bindingId = c.req.valid("param").id;
+      try {
+        const result = await commandPipeline.run(
+          commands.archive,
+          c.get("principal"),
+          { bindingId },
           c.get("execCtx"),
         );
         return c.json(result);

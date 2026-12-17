@@ -22,6 +22,13 @@ export function filterActiveShareLinks(
   return links.filter((link) => link.revokedAt === null && !isShareLinkExpired(link, nowMs));
 }
 
+export function filterVisibleShareLinks(
+  links: readonly ShareLink[] | undefined,
+): ShareLink[] {
+  if (!links) return [];
+  return links.filter((link) => link.revokedAt === null);
+}
+
 export interface ShareLinkRowProps {
   readonly link: ShareLink;
   readonly url: string;

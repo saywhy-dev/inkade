@@ -3,7 +3,8 @@ import {
   INKADE_ARTIFACT_FENCE_LANG,
   parseInkadeArtifactPayload,
 } from "@inkade/core";
-import { mergeAttributes, Node, ReactNodeViewRenderer } from "@tiptap/react";
+import { mergeAttributes, Node } from "@tiptap/react";
+import { createAtomNodeViewRenderer } from "../../core/extensions/atom-node-view-helpers.ts";
 import {
   readNumberAttr,
   readStringAttr,
@@ -108,6 +109,6 @@ export const InkadeArtifactExtension = Node.create({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(InkadeArtifactNodeView);
+    return createAtomNodeViewRenderer(InkadeArtifactNodeView);
   },
 });

@@ -5,7 +5,7 @@ import { TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import type React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { EditorPortal } from "../core/EditorPortal.tsx";
 
 export interface EditorMarqueeSelectionProps {
   readonly editor: Editor;
@@ -351,22 +351,23 @@ export function EditorMarqueeSelection({
     };
   }, [editor, surfaceRef]);
 
-  if (!marqueeRect || typeof document === "undefined") {
+  if (!marqueeRect) {
     return null;
   }
 
-  return createPortal(
-    <div
-      aria-hidden="true"
-      className="pointer-events-none fixed z-30 rounded-md border border-primary/55 bg-primary/10"
-      data-testid="editor-marquee-box"
-      style={{
-        left: `${marqueeRect.left}px`,
-        top: `${marqueeRect.top}px`,
-        width: `${marqueeRect.width}px`,
-        height: `${marqueeRect.height}px`,
-      }}
-    />,
-    document.body,
+  return (
+    <EditorPortal anchor={surfaceRef}>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed z-30 rounded-md border border-primary/55 bg-primary/10"
+        data-testid="editor-marquee-box"
+        style={{
+          left: `${marqueeRect.left}px`,
+          top: `${marqueeRect.top}px`,
+          width: `${marqueeRect.width}px`,
+          height: `${marqueeRect.height}px`,
+        }}
+      />
+    </EditorPortal>
   );
 }

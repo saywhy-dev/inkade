@@ -263,6 +263,13 @@ async function runUpdateProject(
     ...(baseVersion !== undefined ? { expectedVersion: baseVersion } : {}),
     patch: vars.patch,
   });
+  if (
+    vars.patch.guidanceDocId !== undefined ||
+    vars.patch.descriptionDocId !== undefined ||
+    vars.patch.spaceId !== undefined
+  ) {
+    await Promise.all(inkadeInvalidations.guidanceChanged(deps.queryClient, vars.projectId));
+  }
   return { project: updated, mutationId: record.mutationId };
 }
 
@@ -360,6 +367,19 @@ async function runUpsertMilestone(
     entityId: milestoneId,
     payload: { ...vars.input, projectId: vars.projectId },
   });
+  if (milestone) {
+    deps.queryClient.setQueryData<readonly ProjectMilestoneRecord[]>(
+      inkadeQueryKeys.projectMilestones(vars.projectId),
+      (prev) => {
+        if (!prev) return prev;
+        const next = prev.some((m) => m.id === milestone.id)
+          ? prev.map((m) => (m.id === milestone.id ? milestone : m))
+          : [...prev, milestone];
+        return [...next].sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt));
+      },
+    );
+  }
+  await Promise.all(inkadeInvalidations.projectMilestonesChanged(deps.queryClient, vars.projectId));
   return { milestone, mutationId: record.mutationId };
 }
 
@@ -380,6 +400,11 @@ async function runRemoveMilestone(
     transition: "delete",
     transitionParams: { projectId: vars.projectId },
   });
+  deps.queryClient.setQueryData<readonly ProjectMilestoneRecord[]>(
+    inkadeQueryKeys.projectMilestones(vars.projectId),
+    (prev) => (prev ? prev.filter((m) => m.id !== vars.milestoneId) : prev),
+  );
+  await Promise.all(inkadeInvalidations.projectMilestonesChanged(deps.queryClient, vars.projectId));
   return { mutationId: record.mutationId };
 }
 

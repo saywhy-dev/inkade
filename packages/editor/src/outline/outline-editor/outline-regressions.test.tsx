@@ -6,7 +6,7 @@ import {
   type OutlineBatchOperation,
   type OutlineNode,
 } from "@inkade/core";
-import { useInkadeTranslation } from "@inkade/i18n";
+import { initInkadeI18n, useInkadeTranslation } from "@inkade/i18n";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { EditorView } from "@tiptap/pm/view";
 import React, { act } from "react";
@@ -880,6 +880,56 @@ describe("Outline editor regression guards", () => {
       ).toBe("false");
       expect(historyButton("Redo")?.disabled).toBe(false);
     } finally {
+      act(() => {
+        root.unmount();
+      });
+    }
+  });
+
+  it("OutlineItemNodeView reactively updates control labels and collapsed badge when locale switches", async () => {
+    const env = setupOutlineDom();
+    const container = env.document.getElementById("outline-root")!;
+    const root = createRoot(container);
+    const parentNode = makeOutlineNode({
+      id: "nod_i18n_parent",
+      contentMarkdown: "Parent item",
+      collapsed: true,
+      checked: false,
+    });
+    const childNode = makeOutlineNode({
+      id: "nod_i18n_child",
+      parentNodeId: parentNode.id,
+      contentMarkdown: "Child item",
+    });
+
+    try {
+      await act(async () => {
+        root.render(
+          <ProseMirrorOutlineEditor
+            documentId={asDocumentId("doc_i18n_1")}
+            nodes={[parentNode, childNode]}
+            onBatchMutate={() => Promise.resolve()}
+            syncDebounceMs={60_000}
+          />,
+        );
+        await Promise.resolve();
+      });
+
+      const handleBtn = () => container.querySelector<HTMLButtonElement>('[data-outline-handle="true"]');
+      const collapsedPill = () =>
+        container.querySelector<HTMLButtonElement>('[data-outline-collapsed-pill="true"]');
+      expect(handleBtn()?.getAttribute("aria-label")).toContain("Node actions");
+      expect(collapsedPill()?.getAttribute("aria-label")).toBe("1 hidden descendants");
+
+      await act(async () => {
+        initInkadeI18n("zh-CN");
+        await Promise.resolve();
+      });
+
+      expect(handleBtn()?.getAttribute("aria-label")).toContain("节点操作");
+      expect(collapsedPill()?.getAttribute("aria-label")).toBe("已折叠 1 个子节点");
+    } finally {
+      initInkadeI18n("en-US");
       act(() => {
         root.unmount();
       });

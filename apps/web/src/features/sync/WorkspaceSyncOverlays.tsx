@@ -32,9 +32,11 @@ export function ConnectedSyncStatusPill({
 
   return (
     <SyncStatusPill
+      degraded={webSync.snapshot.degradedState}
       onExportEscapeZip={() => runSafe(() => webSync.exportEscapeZip())}
       onOpenConflicts={() => webSync.setConflictDrawerOpen(true)}
       onOpenSyncSettings={onOpenSyncSettings}
+      onRetryStart={() => runSafe(() => webSync.retryStart())}
       onSyncNow={() => runSafe(() => webSync.triggerSyncNow())}
       state={webSync.snapshot.syncState}
       suppressMenu={webSync.conflictDrawerOpen}
@@ -162,6 +164,8 @@ export interface WorkspaceSyncBannerActions {
   readonly migrateFromPreviousNamespace: () => Promise<void>;
   readonly ignoreDomainMigration: () => void;
   readonly resumeAfterRelogin: () => Promise<void>;
+  readonly retryStart: () => Promise<void>;
+  readonly isDegraded: boolean;
   readonly triggerSyncNow: () => Promise<void>;
 }
 
@@ -186,6 +190,8 @@ export function useWorkspaceSyncBannerActions(): WorkspaceSyncBannerActions | nu
         if (current) sessionConnectivityStore.setDomainMigration({ ...current, ignored: true });
       },
       resumeAfterRelogin: () => webSync.runtime.resumeAfterRelogin(),
+      retryStart: () => webSync.retryStart(),
+      isDegraded: webSync.snapshot.degradedState.degraded,
       triggerSyncNow: () => webSync.triggerSyncNow(),
     };
   }, [webSync]);

@@ -35,8 +35,12 @@ export interface UseDocumentHighlightMutationsOptions {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
   readonly documentId?: DocumentId | undefined;
   readonly spaceId?: SpaceId | undefined;
-  readonly setShowAgentDiff: React.Dispatch<React.SetStateAction<boolean>>;
-  readonly setReviewMode?: React.Dispatch<React.SetStateAction<"inline" | "diff">> | undefined;
+  readonly ensureMaterializedDoc?: (() => Promise<DocumentRecord | null>) | undefined;
+  readonly setShowAgentDiff?: React.Dispatch<React.SetStateAction<boolean>> | undefined;
+  readonly deliveryReceipts?: Readonly<Record<string, MarginaliaDeliveryReceipt>> | undefined;
+  readonly setDeliveryReceipts?:
+    | React.Dispatch<React.SetStateAction<Readonly<Record<string, MarginaliaDeliveryReceipt>>>>
+    | undefined;
   readonly onBatchRevisionReady?:
     | ((input: {
         readonly updatedDocument: DocumentRecord;
@@ -64,21 +68,24 @@ function useLocalCommentCreateAndUpdateMutations(
   t: ReturnType<typeof useInkadeTranslation>["t"],
   documentId?: DocumentId,
   spaceId?: SpaceId,
+  ensureMaterializedDoc?: () => Promise<DocumentRecord | null>,
 ) {
   const localComments = useLocalFirstEntityCommentMutations();
-  const dispatchComment = useDispatchEntityCommentMutation();
 
   const createCommentMutation = useInkadeMutation<EntityCommentRecord, CreateCommentPayload>(
     {
       mutationFn: async (_client, input) => {
-        if (!documentId) throw new Error("Missing documentId");
+        const materialized = documentId ? null : await ensureMaterializedDoc?.();
+        const targetDocumentId = documentId ?? materialized?.id;
+        const targetSpaceId = spaceId ?? materialized?.spaceId;
+        if (!targetDocumentId) throw new Error("Missing documentId");
         const anchorKind: CommentAnchorKind = input.anchorKind ?? (input.quote.trim() ? "text_quote" : "entity");
         const created = (
           await localComments.create.mutateAsync({
-            ...(spaceId ? { spaceId } : {}),
+            ...(targetSpaceId ? { spaceId: targetSpaceId } : {}),
             input: {
               targetType: "document",
-              targetId: documentId,
+              targetId: targetDocumentId,
               anchorKind,
               color: input.color,
               anchor: anchorKind === "text_quote" ? { quote: input.quote, prefixContext: input.prefixContext, suffixContext: input.suffixContext } : null,
@@ -88,14 +95,6 @@ function useLocalCommentCreateAndUpdateMutations(
           })
         ).comment;
         if (!created) throw new Error("Comment creation returned null");
-        if (input.mentionBindingId) {
-          await dispatchComment.mutateAsync({
-            commentId: created.id,
-            targetType: "document",
-            targetId: documentId,
-            input: { bindingId: input.mentionBindingId, ...(input.bodyMarkdown ? { bodyMarkdown: input.bodyMarkdown } : {}) },
-          });
-        }
         return created;
       },
     },
@@ -120,7 +119,6 @@ function useLocalCommentDeleteAndReplyMutations(
   spaceId?: SpaceId,
 ) {
   const localComments = useLocalFirstEntityCommentMutations();
-  const dispatchComment = useDispatchEntityCommentMutation();
 
   const deleteCommentMutation = useInkadeMutation<{ readonly mutationId: string | null }, EntityCommentId>(
     {
@@ -146,9 +144,6 @@ function useLocalCommentDeleteAndReplyMutations(
             input: { bodyMarkdown: vars.bodyMarkdown, ...(vars.mention?.mentionBindingId ? { mentionBindingId: vars.mention.mentionBindingId } : {}) },
           })
         ).comment;
-        if (vars.mention?.mentionBindingId) {
-          await dispatchComment.mutateAsync({ commentId: vars.commentId, targetType: "document", targetId: documentId, input: { bindingId: vars.mention.mentionBindingId, bodyMarkdown: vars.bodyMarkdown } });
-        }
         return reply;
       },
     },
@@ -161,9 +156,10 @@ function useLocalCommentCrudMutations(
   t: ReturnType<typeof useInkadeTranslation>["t"],
   documentId?: DocumentId,
   spaceId?: SpaceId,
+  ensureMaterializedDoc?: () => Promise<DocumentRecord | null>,
 ) {
   return {
-    ...useLocalCommentCreateAndUpdateMutations(t, documentId, spaceId),
+    ...useLocalCommentCreateAndUpdateMutations(t, documentId, spaceId, ensureMaterializedDoc),
     ...useLocalCommentDeleteAndReplyMutations(t, documentId, spaceId),
   };
 }
@@ -251,15 +247,37 @@ export function useDocumentHighlightMutations({
   t,
   documentId,
   spaceId,
+  ensureMaterializedDoc,
   setShowAgentDiff,
-  setReviewMode,
+  deliveryReceipts: externalDeliveryReceipts,
+  setDeliveryReceipts: externalSetDeliveryReceipts,
   onBatchRevisionReady,
 }: UseDocumentHighlightMutationsOptions) {
   const syncCtx = useOptionalSyncEngine();
-  const [deliveryReceipts, setDeliveryReceipts] = useState<
-    Readonly<Record<string, MarginaliaDeliveryReceipt>>
-  >({});
-  const crud = useLocalCommentCrudMutations(t, documentId, spaceId);
+  const docKey = documentId ?? null;
+  const [receiptSnapshot, setReceiptSnapshot] = useState<{
+    readonly documentId: DocumentId | null;
+    readonly receipts: Readonly<Record<string, MarginaliaDeliveryReceipt>>;
+  }>(() => ({ documentId: docKey, receipts: {} }));
+  const localDeliveryReceipts =
+    receiptSnapshot.documentId === docKey ? receiptSnapshot.receipts : {};
+  const setLocalDeliveryReceipts = useCallback<
+    React.Dispatch<React.SetStateAction<Readonly<Record<string, MarginaliaDeliveryReceipt>>>>
+  >(
+    (next) => {
+      setReceiptSnapshot((prev) => {
+        const base = prev.documentId === docKey ? prev.receipts : {};
+        const resolved = typeof next === "function" ? next(base) : next;
+        return resolved === base && prev.documentId === docKey
+          ? prev
+          : { documentId: docKey, receipts: resolved };
+      });
+    },
+    [docKey],
+  );
+  const deliveryReceipts = externalDeliveryReceipts ?? localDeliveryReceipts;
+  const setDeliveryReceipts = externalSetDeliveryReceipts ?? setLocalDeliveryReceipts;
+  const crud = useLocalCommentCrudMutations(t, documentId, spaceId, ensureMaterializedDoc);
 
   const flushPendingLocalComments = useCallback(async () => {
     const engine = syncCtx?.engine;
@@ -278,7 +296,7 @@ export function useDocumentHighlightMutations({
     { externalPending: crud.deleteCommentMutation.isPending },
   );
   const batchSendCommentsMutation = useCommentBatchSendMutation(
-    t, setShowAgentDiff, setReviewMode, onBatchRevisionReady, flushPendingLocalComments,
+    t, setShowAgentDiff, onBatchRevisionReady, flushPendingLocalComments,
   );
   const { convertCommentToTaskMutation, toggleLinkedTaskMutation } = useCommentTaskMutations(
     t,
@@ -352,6 +370,7 @@ export function useDocumentHighlightMutations({
   return {
     ...crud,
     deliveryReceipts,
+    setDeliveryReceipts,
     sendCommentToAgentMutation,
     resolveCommentMutation,
     reopenCommentMutation,

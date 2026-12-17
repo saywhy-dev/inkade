@@ -190,7 +190,7 @@ export function WorkspaceSwitcher({
   const handleSelectWorkspace = (workspace: WorkspaceMembershipSummary): void => {
     onCloseDrawers?.();
     if (workspace.workspaceId === activeWorkspaceId) return;
-    setActiveWorkspaceId(workspace.workspaceId);
+    setActiveWorkspaceId(workspace.workspaceId, { forceReset: true });
     inkadeNotifier.success(t("nav.workspaceSwitchedToast", { name: workspace.name }));
     onSwitchWorkspace?.(workspace);
   };

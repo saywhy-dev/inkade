@@ -294,11 +294,9 @@ export function buildAgendaEventInputs(options: BuildAgendaEventsOptions): Event
       }),
     );
   }
-  if (options.showCompleted) {
-    for (const instance of options.virtualRecurrences) {
-      const input = buildRecurrencePreviewInput(instance, { colorMode: options.colorMode });
-      if (input) result.push(input);
-    }
+  for (const instance of options.virtualRecurrences) {
+    const input = buildRecurrencePreviewInput(instance, { colorMode: options.colorMode });
+    if (input) result.push(input);
   }
   result.push(...buildExternalEventInputs(options.externalEvents, options.subscriptionMetaById));
   return result;

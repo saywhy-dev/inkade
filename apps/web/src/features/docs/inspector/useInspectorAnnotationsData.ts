@@ -1,4 +1,4 @@
-import type { DocumentId, EntityCommentRecord, SpaceId } from "@inkade/core";
+import type { DocumentId, DocumentRecord, EntityCommentRecord, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeBridgeSessions, useInkadeEntityComments, usePendingCreateEntity } from "@inkade/sdk/react";
 import { useCallback, useMemo } from "react";
@@ -6,18 +6,19 @@ import {
   useFallbackDocumentAnnotationUiState,
   useOptionalDocumentAnnotationUi,
 } from "../../shared/document-annotation-ui-context.tsx";
+import { useLinkedTasksByCommentId } from "../document-marginalia-bridge.ts";
 import { useDocumentHighlightMutations } from "../useDocumentHighlightMutations.ts";
 import { partitionEntityComments } from "../useDocumentSecondaryQueries.ts";
 
-const NOOP_SET_DIFF = (): void => {};
-
 export function useInspectorAnnotationsData({
   open,
+  doc = null,
   documentId,
   spaceId,
   isReadOnly,
 }: {
   readonly open: boolean;
+  readonly doc?: DocumentRecord | null | undefined;
   readonly documentId: DocumentId | null;
   readonly spaceId?: SpaceId | undefined;
   readonly isReadOnly: boolean;
@@ -36,12 +37,20 @@ export function useInspectorAnnotationsData({
     { status: "online" },
     { enabled: Boolean(open && !isReadOnly) },
   );
+  const linkedTasksByCommentId = useLinkedTasksByCommentId(
+    doc,
+    Boolean(open && documentId),
+    t("common.untitled"),
+  );
 
   const mutations = useDocumentHighlightMutations({
     t,
     documentId: documentId ?? undefined,
     spaceId,
-    setShowAgentDiff: NOOP_SET_DIFF,
+    setShowAgentDiff: annotationUi.setShowAgentDiff,
+    deliveryReceipts: annotationUi.deliveryReceipts,
+    setDeliveryReceipts: annotationUi.setDeliveryReceipts,
+    onBatchRevisionReady: annotationUi.onBatchRevisionReady,
   });
 
   const { activeComments, repliesByCommentId } = useMemo(
@@ -97,6 +106,8 @@ export function useInspectorAnnotationsData({
       ? (mutations.addReplyMutation.variables?.commentId ?? null)
       : null,
     deliveryReceipts: mutations.deliveryReceipts,
+    linkedTasksByCommentId,
+    onAskFromComment: annotationUi.onAskFromComment,
     convertToTask: (comment: EntityCommentRecord) =>
       mutations.handleConvertCommentToTask(comment, spaceId),
     toggleLinkedTask: mutations.handleToggleLinkedTask,

@@ -187,6 +187,7 @@ export const calendarIcsFeedQuerySchema = z.object({
   projectId: projectIdSchema.optional(),
   includeCompleted: z.enum(["true", "false"]).optional(),
   timezone: z.string().trim().min(1).max(64).optional(),
+  token: z.string().trim().min(1).max(256).optional(),
 });
 export type CalendarIcsFeedQuery = z.input<typeof calendarIcsFeedQuerySchema>;
 

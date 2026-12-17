@@ -4,6 +4,7 @@ import {
   buildInlineReviewModel,
   computeRevisionDiff,
   reconstructMarkdownFromSuggestions,
+  type RevisionDiffHunk,
   type SuggestionDecision,
   type SuggestionHunk,
 } from "@inkade/core";
@@ -65,6 +66,37 @@ export interface InlineTrackChangesViewerProps {
   readonly overlayOwnerId?: string | undefined;
   readonly defaultViewMode?: SuggestionViewMode | undefined;
   readonly applyLabel?: string | undefined;
+}
+
+function mapSuggestionAnchorsToSourceHunks(
+  sourceHunks: readonly RevisionDiffHunk[],
+  suggestionHunks: readonly SuggestionHunk[],
+): ReadonlyArray<readonly string[]> {
+  if (sourceHunks.length === 0) return [];
+  const buckets: string[][] = sourceHunks.map(() => []);
+  for (const sHunk of suggestionHunks) {
+    let targetIdx = sourceHunks.findIndex((dHunk) => {
+      const newEnd = dHunk.newStart + Math.max(1, dHunk.newLines) - 1;
+      const oldEnd = dHunk.oldStart + Math.max(1, dHunk.oldLines) - 1;
+      return (
+        (sHunk.newStartLine >= dHunk.newStart && sHunk.newStartLine <= newEnd) ||
+        (sHunk.oldStartLine >= dHunk.oldStart && sHunk.oldStartLine <= oldEnd)
+      );
+    });
+    if (targetIdx < 0) {
+      let bestDist = Number.POSITIVE_INFINITY;
+      sourceHunks.forEach((dHunk, idx) => {
+        const dist = Math.abs(dHunk.newStart - sHunk.newStartLine);
+        if (dist < bestDist) {
+          bestDist = dist;
+          targetIdx = idx;
+        }
+      });
+    }
+    const bucket = buckets[targetIdx];
+    if (bucket) bucket.push(sHunk.id);
+  }
+  return buckets.map((ids, idx) => (ids.length > 0 ? ids : [`hunk-${idx + 1}`]));
 }
 
 function hasDeletedTokens(hunks: readonly SuggestionHunk[]): boolean {
@@ -227,6 +259,7 @@ export function InlineTrackChangesViewer({
   };
 
   const handleApply = (): void => {
+    if (pendingCount > 0) return;
     const resolved = reconstructMarkdownFromSuggestions(segments, decisions, "new");
     onApplyResolvedMarkdown?.(resolved);
   };
@@ -239,9 +272,9 @@ export function InlineTrackChangesViewer({
     setCommentDraft("");
   };
 
-  const cleanMarkdown = useMemo(
-    () => reconstructMarkdownFromSuggestions(segments, decisions, "new"),
-    [decisions, segments],
+  const sourceHunkAnchorIds = useMemo(
+    () => (sourceDiff ? mapSuggestionAnchorsToSourceHunks(sourceDiff.hunks, hunks) : undefined),
+    [hunks, sourceDiff],
   );
 
   return (
@@ -300,19 +333,47 @@ export function InlineTrackChangesViewer({
         </div>
       ) : viewMode === "clean" ? (
         <div className="inkade-prose mx-auto w-full max-w-[var(--inkade-measure-default)] px-6 py-5" data-slot="review-clean-draft">
-          <Markdown
-            rehypePlugins={REVIEW_REHYPE_PLUGINS}
-            remarkPlugins={REVIEW_REMARK_PLUGINS}
-            urlTransform={REVIEW_URL_TRANSFORM}
-          >
-            {cleanMarkdown}
-          </Markdown>
+          {segments.map((seg, idx) => {
+            if (seg.type === "unchanged") {
+              return (
+                <Markdown
+                  key={`clean-unchanged-${idx}`}
+                  rehypePlugins={REVIEW_REHYPE_PLUGINS}
+                  remarkPlugins={REVIEW_REMARK_PLUGINS}
+                  urlTransform={REVIEW_URL_TRANSFORM}
+                >
+                  {seg.text}
+                </Markdown>
+              );
+            }
+            const { hunk } = seg;
+            const decision = decisions[hunk.id] ?? "pending";
+            const chosen = decision === "rejected" ? hunk.oldText : hunk.newText;
+            return (
+              <div
+                data-hunk-decision={decision}
+                data-hunk-id={hunk.id}
+                key={hunk.id}
+              >
+                {chosen.trim().length > 0 ? (
+                  <Markdown
+                    rehypePlugins={REVIEW_REHYPE_PLUGINS}
+                    remarkPlugins={REVIEW_REMARK_PLUGINS}
+                    urlTransform={REVIEW_URL_TRANSFORM}
+                  >
+                    {chosen}
+                  </Markdown>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
       ) : viewMode === "source" && sourceDiff ? (
         <div className="p-3" data-slot="review-source-diff">
           <DiffViewer
             changeSummary={null}
             diff={sourceDiff}
+            hunkAnchorIds={sourceHunkAnchorIds}
             newLabel={newLabel}
             oldLabel={oldLabel}
           />

@@ -136,30 +136,25 @@ export function RecurrencePropertyPill({
 export function TaskPropertyMoreGroup({
   milestoneIdDraft,
   projectIdDraft,
-  priorityDraft,
   recurrenceDraft,
   readonly,
   taskId,
   onRecurrenceSelect,
   onSelectMilestone,
-  onSelectPriority,
 }: {
   readonly milestoneIdDraft: ProjectMilestoneId | null;
   readonly projectIdDraft: ProjectId | null;
-  readonly priorityDraft: TaskPriority;
   readonly recurrenceDraft: string;
   readonly readonly: boolean;
   readonly taskId: TaskRecord["id"];
   readonly onRecurrenceSelect: (rule: TaskRecurrenceRule | null) => void;
   readonly onSelectMilestone: (milestoneId: ProjectMilestoneId | null) => void;
-  readonly onSelectPriority: (priority: TaskPriority) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [open, setOpen] = useState(false);
   const milestonesQuery = useInkadeProjectMilestones(projectIdDraft ?? undefined);
   const milestones = milestonesQuery.data ?? [];
-  const advancedCount =
-    (priorityDraft === "none" ? 1 : 0) + (recurrenceDraft ? 0 : 1) + (milestoneIdDraft ? 0 : 1);
+  const advancedCount = (recurrenceDraft ? 0 : 1) + (!milestoneIdDraft && projectIdDraft ? 1 : 0);
 
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -171,42 +166,42 @@ export function TaskPropertyMoreGroup({
           readonly={readonly}
         />
       ) : null}
-      <Button
-        aria-expanded={open}
-        aria-label={t("tasks.morePropertiesLabel")}
-        className="h-7 gap-1.5 px-2 text-xs font-normal"
-        data-testid="task-detail-more-properties"
-        onClick={() => setOpen((prev) => !prev)}
-        size="xs"
-        type="button"
-        variant="outline"
-      >
-        <SlidersHorizontalIcon className="size-3.5 text-muted-foreground" />
-        <span>{t("tasks.morePropertiesLabel")}</span>
-        {advancedCount > 0 ? <span className="font-mono text-[11px] tabular-nums">{advancedCount}</span> : null}
-        <ChevronDownIcon className={cn("size-3 transition-transform", open && "rotate-180")} />
-      </Button>
-      <div className={cn("flex min-w-0 flex-wrap items-center gap-1.5", open ? undefined : "hidden")} data-testid="task-detail-more-properties-body">
-        {priorityDraft === "none" ? (
-          <PriorityPropertyPill onSelectPriority={onSelectPriority} priorityDraft={priorityDraft} readonly={readonly} />
-        ) : null}
-        {!recurrenceDraft ? (
-          <RecurrencePropertyPill
-            onRecurrenceSelect={onRecurrenceSelect}
-            recurrenceDraft={recurrenceDraft}
-            readonly={readonly}
-            taskId={taskId}
-          />
-        ) : null}
-        {!milestoneIdDraft && projectIdDraft ? (
-          <MilestonePropertyPill
-            milestoneIdDraft={milestoneIdDraft}
-            milestones={milestones}
-            onSelectMilestone={onSelectMilestone}
-            readonly={readonly}
-          />
-        ) : null}
-      </div>
+      {advancedCount > 0 ? (
+        <>
+          <Button
+            aria-expanded={open}
+            aria-label={t("tasks.morePropertiesLabel")}
+            className="h-7 gap-1 px-2 text-xs font-normal"
+            data-testid="task-detail-more-properties"
+            onClick={() => setOpen((prev) => !prev)}
+            size="xs"
+            type="button"
+            variant="outline"
+          >
+            <SlidersHorizontalIcon className="size-3.5 text-muted-foreground" />
+            <span className="font-mono text-[11px] tabular-nums">+{advancedCount}</span>
+            <ChevronDownIcon className={cn("size-3 transition-transform", open && "rotate-180")} />
+          </Button>
+          <div className={cn("flex min-w-0 flex-wrap items-center gap-1.5", open ? undefined : "hidden")} data-testid="task-detail-more-properties-body">
+            {!recurrenceDraft ? (
+              <RecurrencePropertyPill
+                onRecurrenceSelect={onRecurrenceSelect}
+                recurrenceDraft={recurrenceDraft}
+                readonly={readonly}
+                taskId={taskId}
+              />
+            ) : null}
+            {!milestoneIdDraft && projectIdDraft ? (
+              <MilestonePropertyPill
+                milestoneIdDraft={milestoneIdDraft}
+                milestones={milestones}
+                onSelectMilestone={onSelectMilestone}
+                readonly={readonly}
+              />
+            ) : null}
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }

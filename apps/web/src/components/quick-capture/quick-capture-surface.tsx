@@ -448,7 +448,7 @@ export function QuickCaptureSurface({
                 <QuickCaptureModeTabs />
                 <QuickCaptureTopBarActions guard={guard} showExpand={false} />
               </div>
-              <DrawerPanel className="flex flex-col pt-9">
+              <DrawerPanel className="flex flex-col">
                 <div className="flex flex-col gap-2.5" data-testid="quick-capture-composer-body">
                   {fields}
                 </div>
@@ -490,7 +490,7 @@ export function QuickCaptureSurface({
               <QuickCaptureModeTabs />
               <QuickCaptureTopBarActions guard={guard} showExpand />
             </div>
-            <DialogPanel className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-9 pb-3">
+            <DialogPanel className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3">
               <div
                 className={cn("flex flex-col gap-2.5", expanded && "min-h-0 flex-1")}
                 data-testid="quick-capture-composer-body"

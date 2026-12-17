@@ -18,6 +18,7 @@ export interface WebSyncContextValue {
   readonly safariItpDismissed: boolean;
   readonly dismissSafariItp: () => void;
   readonly applyPwaUpdateSafely: () => Promise<void>;
+  readonly retryStart: () => Promise<void>;
   readonly triggerSyncNow: () => Promise<void>;
   readonly verifyAndRepairReplica: () => Promise<void>;
   readonly rebuildReplicaOnly: () => Promise<void>;

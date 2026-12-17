@@ -703,29 +703,16 @@ function buildInboxFeedResponse(state: MutableMobileSeedState): {
   };
 }
 
-function handleThreadBindingRoutes(
-  state: MutableMobileSeedState,
+function applyThreadBindingAction(
+  current: AdeThreadBinding,
   method: string,
-  path: string,
+  action: string | undefined,
   body: Record<string, unknown>,
-): Response | null {
-  const match = /^\/api\/v1\/thread-bindings\/([^/]+)(?:\/(approve|steer))?$/.exec(path);
-  if (!match) return null;
-  const bindingId = safeDecodeUriComponent(match[1] ?? "");
-  const action = match[2];
-  const index = state.threadBindings.findIndex((binding) => binding.id === bindingId);
-  if (index < 0) {
-    return jsonResp({ error: { code: "NOT_FOUND", message: "Thread binding not found" } }, 404);
-  }
-  const current = state.threadBindings[index];
-  if (!current) {
-    return jsonResp({ error: { code: "NOT_FOUND", message: "Thread binding not found" } }, 404);
-  }
-  let updated: AdeThreadBinding = current;
+): AdeThreadBinding | null {
   if (method === "PATCH" && !action) {
     const status = isAdeThreadStatus(body.status) ? body.status : current.status;
     const pendingApproval = agentPendingApprovalSchema.safeParse(body.pendingApproval);
-    updated = {
+    return {
       ...current,
       status,
       unreadResult:
@@ -733,12 +720,29 @@ function handleThreadBindingRoutes(
       ...(pendingApproval.success ? { pendingApproval: pendingApproval.data } : {}),
       lastSyncedAt: SEED_FIXED_ISO,
     };
-  } else if (method === "POST" && action === "approve") {
+  }
+  if (method !== "POST") return null;
+  if (action === "retry") {
+    return { ...current, status: "queued", lastSyncedAt: SEED_FIXED_ISO };
+  }
+  if (action === "archive") {
+    return { ...current, status: "archived", lastSyncedAt: SEED_FIXED_ISO };
+  }
+  if (action === "undo-approval") {
+    return {
+      ...current,
+      lastSyncedAt: SEED_FIXED_ISO,
+      ...(current.pendingApproval
+        ? { pendingApproval: { ...current.pendingApproval, decision: null, decidedAt: null } }
+        : {}),
+    };
+  }
+  if (action === "approve") {
     const decision =
       body.decision === "approved" || body.decision === "denied" || body.decision === "adjusted"
         ? body.decision
         : null;
-    updated = {
+    return {
       ...current,
       lastSyncedAt: SEED_FIXED_ISO,
       ...(current.pendingApproval
@@ -751,10 +755,11 @@ function handleThreadBindingRoutes(
           }
         : {}),
     };
-  } else if (method === "POST" && action === "steer") {
+  }
+  if (action === "steer") {
     const text = typeof body.text === "string" ? body.text.trim() : "";
     const mode = body.mode === "interrupt" ? "interrupt" : "queued";
-    updated = {
+    return {
       ...current,
       lastSyncedAt: SEED_FIXED_ISO,
       steeringQueue: [
@@ -767,9 +772,29 @@ function handleThreadBindingRoutes(
         }),
       ],
     };
-  } else {
-    return null;
   }
+  return null;
+}
+
+function handleThreadBindingRoutes(
+  state: MutableMobileSeedState,
+  method: string,
+  path: string,
+  body: Record<string, unknown>,
+): Response | null {
+  const match =
+    /^\/api\/v1\/thread-bindings\/([^/]+)(?:\/(approve|undo-approval|retry|archive|steer))?$/.exec(
+      path,
+    );
+  if (!match) return null;
+  const bindingId = safeDecodeUriComponent(match[1] ?? "");
+  const index = state.threadBindings.findIndex((binding) => binding.id === bindingId);
+  const current = index >= 0 ? state.threadBindings[index] : undefined;
+  if (!current) {
+    return jsonResp({ error: { code: "NOT_FOUND", message: "Thread binding not found" } }, 404);
+  }
+  const updated = applyThreadBindingAction(current, method, match[2], body);
+  if (!updated) return null;
   state.threadBindings = state.threadBindings.map((binding, idx) =>
     idx === index ? updated : binding,
   );

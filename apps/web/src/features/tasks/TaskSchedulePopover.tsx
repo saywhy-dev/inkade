@@ -104,7 +104,7 @@ function SchedulePrimarySection({
           <button
             className="cursor-pointer text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
             disabled={isDisabled}
-            onClick={() => applyPatch({ scheduledDate: null, scheduledSlot: null, scheduledStartMin: null })}
+            onClick={() => applyPatch({ scheduledDate: null, scheduledSlot: null, scheduledStartMin: null, durationMin: null })}
             type="button"
           >
             {t("tasks.whenClearToAnytime")}
@@ -135,7 +135,7 @@ function SchedulePrimarySection({
           className="w-full"
           disabled={isDisabled}
           onChange={(nextDate) =>
-            applyPatch({ scheduledDate: nextDate || null, ...(nextDate ? {} : { scheduledSlot: null, scheduledStartMin: null }) }, true)
+            applyPatch({ scheduledDate: nextDate || null, ...(nextDate ? {} : { scheduledSlot: null, scheduledStartMin: null, durationMin: null }) }, true)
           }
           placeholder={t("tasks.whenCustomDate")}
           size="xs"

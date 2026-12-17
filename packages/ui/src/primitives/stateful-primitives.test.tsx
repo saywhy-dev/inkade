@@ -827,6 +827,85 @@ describe("@inkade/ui stateful primitives & composites DOM behavior", () => {
     expect(latestTags).toEqual(["research", "pending-tag", "deferred-blur-tag"]);
   });
 
+  it("TagChipsInput splits /[,，\\n\\s]+/ and # prefixes, portals suggestions via InkadePortal, and keeps focus when moving into overlay", async () => {
+    const { TagChipsInput } = await import("../composites/TagChipsInput.tsx");
+    const { InkadePaperScopeProvider, isInsideInkadeOverlay } = await import("../lib/overlay.ts");
+    const { createInkadeSkin } = await import("../control-ui/skin.tsx");
+    const { IconPackProvider, loadIconPack } = await import("../icons/packs.tsx");
+    const { SkinProvider } = await import("@ctrl-ui/react/skin-provider");
+    await loadIconPack("pixel");
+    const root = getCreateRoot()(document.getElementById("root")!);
+    activeRoot = root;
+
+    let latestTags: string[] = [];
+    function Wrapper() {
+      const [tags, setTags] = useState<string[]>([]);
+      return (
+        <InkadeI18nProvider locale="en-US">
+          <IconPackProvider packId="pixel">
+            <SkinProvider skin={createInkadeSkin({ id: "windows-98" })}>
+              <InkadePaperScopeProvider>
+                <TagChipsInput
+                  onChange={(next) => {
+                    latestTags = next;
+                    setTags(next);
+                  }}
+                  suggestions={[{ tag: "design" }, { tag: "backlog", count: 3 }]}
+                  tags={tags}
+                />
+              </InkadePaperScopeProvider>
+            </SkinProvider>
+          </IconPackProvider>
+        </InkadeI18nProvider>
+      );
+    }
+
+    act(() => {
+      root.render(<Wrapper />);
+    });
+
+    const input = document.querySelector<HTMLInputElement>("input")!;
+    act(() => {
+      input.focus();
+    });
+
+    // Suggestions portal outside the component root into document.body with full skin scope
+    const rootContainer = document.getElementById("root")!;
+    expect(rootContainer.querySelector('[role="listbox"]')).toBeNull();
+    const portaledListbox = document.body.querySelector('[role="listbox"]');
+    expect(portaledListbox).not.toBeNull();
+    const portalSurface = portaledListbox?.closest<HTMLElement>('[data-inkade-portal="true"]');
+    expect(portalSurface?.getAttribute("data-skin")).toBe("windows-98");
+    expect(portalSurface?.getAttribute("data-fixed-light")).toBe("true");
+    expect(portalSurface?.getAttribute("data-icon-pack")).toBe("pixel");
+    expect(portalSurface?.getAttribute("data-inkade-ui-overlay")).toBe("true");
+    expect(portalSurface?.classList.contains("inkade-paper-sepia")).toBe(true);
+
+    // Moving focus (relatedTarget) into the portaled listbox passes isInsideInkadeOverlay without closing
+    const optionEl = portaledListbox?.querySelector<HTMLElement>('[role="option"]') ?? portaledListbox!;
+    expect(isInsideInkadeOverlay(optionEl)).toBe(true);
+    act(() => {
+      input.dispatchEvent(
+        new window.FocusEvent("blur", { bubbles: true, relatedTarget: optionEl }),
+      );
+    });
+    expect(document.body.querySelector('[role="listbox"]')).not.toBeNull();
+
+    // Multi-tag paste / delimiter change splits `#design, #ux system` on /[,，\n\s]+/
+    act(() => {
+      setNativeInputValue(input, "#design, #ux system");
+    });
+    expect(latestTags).toEqual(["design", "ux", "system"]);
+
+    // Clicking TagPill remove button removes the tag
+    const removeButtons = document.querySelectorAll<HTMLButtonElement>('[data-slot="tag-pill-remove"]');
+    expect(removeButtons.length).toBe(3);
+    act(() => {
+      removeButtons[1]!.click();
+    });
+    expect(latestTags).toEqual(["design", "system"]);
+  });
+
   it("StepperNumberInput allows typing multi-digit numbers without mid-keystroke clamping and clamps on blur", async () => {
     const { StepperNumberInput } = await import("../composites/StepperNumberInput.tsx");
     const root = getCreateRoot()(document.getElementById("root")!);

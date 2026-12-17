@@ -6,6 +6,7 @@ import type React from "react";
 import { createElement, useCallback } from "react";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import type { UnifiedInboxEntry } from "./inbox-engine.ts";
+import { getBindingDocumentId, getConflictDocumentId } from "./inbox-binding-helpers.ts";
 import { isDocBackedInboxItem } from "./inbox-kind-registry.ts";
 import { setBindingInboxSnooze, setBindingInboxUnread } from "./inbox-local-state.ts";
 import { formatSnoozeUntilShort } from "./inbox-presenter.ts";
@@ -245,24 +246,44 @@ function useInboxSnoozeAndUnreadMutations(ctx: InboxTriageMutationsOptions, help
   );
 
   const toggleUnreadMutation = useInkadeMutation<
-    { readonly nextUnread: boolean; readonly docId: DocumentId | undefined },
+    { readonly nextUnread: boolean; readonly docId: DocumentId | undefined; readonly syncedBinding: boolean },
     UnifiedInboxEntry
   >(
     {
-      mutationFn: async (_client, item) => {
+      mutationFn: async (client, item) => {
         const nextUnread = !item.unread;
         if (isDocBackedInboxItem(item)) {
           await patchDocMeta.mutateAsync({ documentId: item.doc.id, triagePatch: { markedUnread: nextUnread } });
-          return { nextUnread, docId: item.doc.id };
+          return { nextUnread, docId: item.doc.id, syncedBinding: false };
         }
-        setBindingInboxUnread(item.id, nextUnread);
-        return { nextUnread, docId: undefined };
+        if (item.kind === "briefing_failed") {
+          setBindingInboxUnread(item.id, nextUnread);
+          return { nextUnread, docId: undefined, syncedBinding: false };
+        }
+        if (item.kind === "conflict") {
+          await Promise.all(
+            item.conflict.bindings.map((binding) =>
+              client.threadBindings.update(binding.id, { unreadResult: nextUnread }),
+            ),
+          );
+          return {
+            nextUnread,
+            docId: getConflictDocumentId(item.conflict) ?? undefined,
+            syncedBinding: true,
+          };
+        }
+        await client.threadBindings.update(item.binding.id, { unreadResult: nextUnread });
+        return {
+          nextUnread,
+          docId: getBindingDocumentId(item.binding) ?? undefined,
+          syncedBinding: true,
+        };
       },
     },
     {
       networkMode: "always",
-      onSuccess: ({ nextUnread, docId }) => {
-        if (docId && !syncCtx?.engine) helpers.invalidateAllTriageQueries(docId);
+      onSuccess: ({ nextUnread, docId, syncedBinding }) => {
+        if (syncedBinding || (docId && !syncCtx?.engine)) helpers.invalidateAllTriageQueries(docId);
         inkadeNotifier.success(nextUnread ? t("inbox.markedUnreadToast") : t("inbox.markedReadToast"));
       },
       onError: (err) => inkadeNotifier.error(t("inbox.unreadToggleFailed"), err),

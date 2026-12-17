@@ -133,6 +133,7 @@ export function createEngineContext(
     persistedNamespaces: options.persistedNamespaces,
     tabRpcForwarder: options.tabRpcForwarder,
     onLeaderChange: options.onLeaderChange,
+    onLocalProjection: options.onLocalProjection,
     state,
     getLocalDraftCompatibilityInfos: callbacks.getLocalDraftCompatibilityInfos,
     discardLocalDrafts: callbacks.discardLocalDrafts,
@@ -157,6 +158,11 @@ export function createEngineContext(
         ...(detail !== undefined ? { detail } : {}),
       }),
     refreshState: callbacks.refreshState,
+    emitLocalProjection: async (event) => {
+      if (options.onLocalProjection) {
+        await options.onLocalProjection(event);
+      }
+    },
     clearTimers: () => timers.clearAllTimers(),
     stopFallbackPullTimer: () => timers.stopFallbackPullTimer(),
     schedulePushOrPoke: () => timers.schedulePushOrPoke(ctx, callbacks.syncNow),
@@ -391,10 +397,12 @@ export async function startEngineLifecycle(
   timers: EngineTimerController,
   syncNow: () => Promise<void>,
   triggerPoke: () => void,
+  notifyListeners?: () => void,
 ): Promise<void> {
   const { state } = ctx;
   if (state.started) return;
   state.started = true;
+  state.lastError = null;
   if (state.stopController.signal.aborted) {
     state.stopController = new AbortController();
   }
@@ -404,58 +412,68 @@ export async function startEngineLifecycle(
     state.onlineController.abort(new Error("SyncEngine started offline"));
   }
 
-  const mismatchReport = await runProtocolMismatchPreflight(ctx);
-  if (!mismatchReport.blocked) {
-    await recoverOrphanedInFlightMutations(ctx);
-    await recoverOrphanedPendingBlobs(ctx);
-  }
-  state.cachedMeta = await ctx.replicaStore.getMeta();
+  try {
+    const mismatchReport = await runProtocolMismatchPreflight(ctx);
+    if (!mismatchReport.blocked) {
+      await recoverOrphanedInFlightMutations(ctx);
+      await recoverOrphanedPendingBlobs(ctx);
+    }
+    state.cachedMeta = await ctx.replicaStore.getMeta();
 
-  await ctx.leaderElector.start(
-    (nextLeader) => {
-      const changed = state.isLeader !== nextLeader;
-      state.isLeader = nextLeader;
-      if (changed) {
-        ctx.onLeaderChange?.(nextLeader);
-      }
-      if (nextLeader && ctx.canHitNetwork()) {
-        timers.startFallbackPullTimer(ctx, syncNow);
-        if (changed && state.started && state.online && ctx.canHitNetwork()) {
-          void syncNow().catch((err) => {
-            void ctx.recordDiagnostic(
-              "warn",
-              "leader",
-              `Leader promotion sync failed: ${extractErrorMessage(err)}`,
-            );
-          });
+    await ctx.leaderElector.start(
+      (nextLeader) => {
+        const changed = state.isLeader !== nextLeader;
+        state.isLeader = nextLeader;
+        if (changed) {
+          ctx.onLeaderChange?.(nextLeader);
         }
-      } else {
-        timers.stopFallbackPullTimer();
-      }
-      if (changed) {
-        void ctx.recordDiagnostic(
-          "info",
-          "leader",
-          nextLeader ? "Acquired sync leader lock" : "Released sync leader lock",
-        );
-        void ctx.refreshState();
-      }
-    },
-    (event: LeaderElectionEvent) => {
-      if (event.type === "sync_poke" && state.isLeader && state.started) {
-        void ctx.refreshState();
-        triggerPoke();
-      } else if (event.type === "state_updated" && !state.isLeader) {
-        void ctx.refreshState();
-      }
-    },
-  );
+        if (nextLeader && ctx.canHitNetwork()) {
+          timers.startFallbackPullTimer(ctx, syncNow);
+          if (changed && state.started && state.online && ctx.canHitNetwork()) {
+            void syncNow().catch((err) => {
+              void ctx.recordDiagnostic(
+                "warn",
+                "leader",
+                `Leader promotion sync failed: ${extractErrorMessage(err)}`,
+              );
+            });
+          }
+        } else {
+          timers.stopFallbackPullTimer();
+        }
+        if (changed) {
+          void ctx.recordDiagnostic(
+            "info",
+            "leader",
+            nextLeader ? "Acquired sync leader lock" : "Released sync leader lock",
+          );
+          void ctx.refreshState();
+        }
+      },
+      (event: LeaderElectionEvent) => {
+        if (event.type === "sync_poke" && state.isLeader && state.started) {
+          void ctx.refreshState();
+          triggerPoke();
+        } else if (event.type === "state_updated" && !state.isLeader) {
+          void ctx.refreshState();
+        }
+      },
+    );
 
-  state.isLeader = ctx.leaderElector.isLeader;
-  if (state.isLeader && ctx.canHitNetwork()) {
-    timers.startFallbackPullTimer(ctx, syncNow);
+    state.isLeader = ctx.leaderElector.isLeader;
+    if (state.isLeader && ctx.canHitNetwork()) {
+      timers.startFallbackPullTimer(ctx, syncNow);
+    }
+    await ctx.refreshState();
+  } catch (err) {
+    state.started = false;
+    timers.clearAllTimers();
+    state.lastError = extractErrorMessage(err);
+    await ctx.leaderElector.release().catch(() => undefined);
+    state.isLeader = ctx.leaderElector.isLeader;
+    notifyListeners?.();
+    throw err;
   }
-  await ctx.refreshState();
 }
 
 export function applyOnlineTransition(
@@ -463,10 +481,21 @@ export function applyOnlineTransition(
   timers: EngineTimerController,
   online: boolean,
   syncNow: () => Promise<void>,
+  notifyListeners?: () => void,
 ): void {
   const { state } = ctx;
   const wasOnline = state.online;
   state.online = online;
+  const syncOnlineStateSnapshot = (): void => {
+    if (!state.started) {
+      notifyListeners?.();
+      return;
+    }
+    void ctx.refreshState().catch(() => {
+      // Background online/offline transitions must not emit unhandled rejections if storage is degraded.
+      notifyListeners?.();
+    });
+  };
   if (!online) {
     timers.clearPushAndRetryTimers();
     if (!state.onlineController.signal.aborted) {
@@ -475,7 +504,7 @@ export function applyOnlineTransition(
     if (state.phase !== "paused_session_expired" && state.phase !== "revoked") {
       state.phase = "offline";
     }
-    void ctx.refreshState();
+    syncOnlineStateSnapshot();
     return;
   }
 
@@ -485,7 +514,7 @@ export function applyOnlineTransition(
   if (state.phase === "offline") {
     state.phase = "idle";
   }
-  void ctx.refreshState();
+  syncOnlineStateSnapshot();
 
   if (!wasOnline && state.started) {
     void clearPendingRetryBackoffInOutbox(ctx, timers)

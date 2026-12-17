@@ -14,6 +14,7 @@ import {
   type Space,
   type SpaceId,
 } from "@inkade/core";
+import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import {
   assertCanBindExistingAttachment,
@@ -416,12 +417,13 @@ export async function handleEntityKernelSyncOp(
   deps: SyncEntityHandlerDeps,
   principal: Principal,
   op: SyncEntityKernelOp,
+  execCtx?: ExecutionContext,
 ): Promise<SyncOpHandledResult> {
   assertNoProtectedSyncFields(op);
   switch (op.relation) {
     case "entity_comment":
     case "entity_link":
-      return handleCommentLinkSyncOp(deps, principal, op);
+      return handleCommentLinkSyncOp(deps, principal, op, execCtx);
     case "entity_tag":
       return handleTagAttachOrDetach(deps, principal, op);
     case "object_blob":

@@ -4,9 +4,12 @@ import {
   asWorkspaceId,
   type AiSettingsRecord,
   type StorageBucketsResponse,
+  type TestEmbeddingResult,
   type WorkspaceSummary,
 } from "@inkade/core";
+import { toastManager } from "@inkade/ui";
 import { act } from "react";
+import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import { resetInkadeClient } from "../../lib/api.ts";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { createTestInkadeClient, WEB_TEST_ISO } from "../../test-utils/factories.ts";
@@ -98,6 +101,7 @@ function makeFetch(
     readonly aiSettings?: () => AiSettingsRecord;
     readonly patchStatus?: number;
     readonly patchSettings?: () => AiSettingsRecord;
+    readonly testEmbeddingResult?: () => TestEmbeddingResult;
   },
 ): (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> {
   const aiSettings = options.aiSettings ?? (() => makeAiSettings());
@@ -123,6 +127,22 @@ function makeFetch(
       }
       return Promise.resolve(
         jsonResponse({ settings: options.patchSettings ? options.patchSettings() : aiSettings() }),
+      );
+    }
+    if (url.includes("/api/v1/ai/test-embedding") && method === "POST") {
+      return Promise.resolve(
+        jsonResponse(
+          options.testEmbeddingResult
+            ? options.testEmbeddingResult()
+            : {
+                ok: true,
+                provider: "local",
+                model: "local-128",
+                modelKey: "local:local-128",
+                dimensions: 128,
+                latencyMs: 5,
+              },
+        ),
       );
     }
     if (url.includes("/api/v1/workspace/summary")) return Promise.resolve(jsonResponse(SUMMARY));
@@ -284,6 +304,22 @@ describe("useIntelligenceSettings instant AI toggle", () => {
     expect(findDiscard()).toBeUndefined();
   });
 
+  it("registers an unsaved-changes blocker while AI gateway credentials are dirty", async () => {
+    const requests: RecordedFetch[] = [];
+    const container = await mountSettings(requests);
+    expect(useWorkspaceShellStore.getState().activeUnsavedBlocker.shouldBlock).toBe(false);
+
+    const baseUrlInput = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Base URL"]',
+    );
+    await setInput(baseUrlInput!, "https://dirty-leave.example.com/v1");
+    await flushUi(4);
+
+    const blocker = useWorkspaceShellStore.getState().activeUnsavedBlocker;
+    expect(blocker.shouldBlock).toBe(true);
+    expect(blocker.confirmMessage).toContain("unsaved AI gateway");
+  });
+
   it("collapses AI gateway when disabled, reveals external embedding inputs only for non-local providers, and folds tech diagnostics in SettingsDisclosure", async () => {
     const requests: RecordedFetch[] = [];
     const container = await mountSettings(requests, {
@@ -348,5 +384,92 @@ describe("useIntelligenceSettings instant AI toggle", () => {
       (btn) => btn.textContent?.trim() === "Save",
     );
     expect(embSaveBtn).toBeDefined();
+  });
+
+  it("shows error toast and alert banner when embedding test resolves with ok=false instead of fake success", async () => {
+    const requests: RecordedFetch[] = [];
+    const toasts: { readonly type?: string | undefined; readonly title?: unknown; readonly description?: unknown }[] = [];
+    const origAdd = toastManager.add.bind(toastManager);
+    toastManager.add = ((opts: Parameters<typeof toastManager.add>[0]) => {
+      toasts.push({ type: opts.type, title: opts.title, description: opts.description });
+      return origAdd(opts);
+    }) as typeof toastManager.add;
+
+    try {
+      const container = await mountSettings(requests, {
+        testEmbeddingResult: () => ({
+          ok: false,
+          provider: "openai",
+          model: "text-embedding-3-small",
+          modelKey: "openai:text-embedding-3-small",
+          dimensions: 0,
+          latencyMs: 42,
+          message: "401 Incorrect API key provided",
+        }),
+      });
+
+      const testBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((btn) =>
+        btn.textContent?.includes("Test Connection"),
+      );
+      expect(testBtn).toBeDefined();
+      await act(async () => {
+        testBtn!.click();
+        await Promise.resolve();
+      });
+      await flushUi(10);
+
+      expect(toasts.some((item) => item.type === "success")).toBe(false);
+      expect(toasts).toContainEqual({
+        type: "error",
+        title: "Embedding connection test failed",
+        description: "401 Incorrect API key provided",
+      });
+      const alert = container.querySelector('[role="alert"]');
+      expect(alert?.textContent).toContain("Embedding connection test failed");
+      expect(alert?.textContent).toContain("401 Incorrect API key provided");
+      expect(container.textContent).not.toContain("Connected · 0d");
+    } finally {
+      toastManager.add = origAdd;
+    }
+  });
+
+  it("shows success toast and Connected status when embedding test resolves with ok=true", async () => {
+    const requests: RecordedFetch[] = [];
+    const toasts: { readonly type?: string | undefined; readonly title?: unknown; readonly description?: unknown }[] = [];
+    const origAdd = toastManager.add.bind(toastManager);
+    toastManager.add = ((opts: Parameters<typeof toastManager.add>[0]) => {
+      toasts.push({ type: opts.type, title: opts.title, description: opts.description });
+      return origAdd(opts);
+    }) as typeof toastManager.add;
+
+    try {
+      const container = await mountSettings(requests, {
+        testEmbeddingResult: () => ({
+          ok: true,
+          provider: "local",
+          model: "local-128",
+          modelKey: "local:local-128",
+          dimensions: 128,
+          latencyMs: 7,
+        }),
+      });
+
+      const testBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((btn) =>
+        btn.textContent?.includes("Test Connection"),
+      );
+      expect(testBtn).toBeDefined();
+      await act(async () => {
+        testBtn!.click();
+        await Promise.resolve();
+      });
+      await flushUi(10);
+
+      expect(toasts.some((item) => item.type === "error")).toBe(false);
+      expect(toasts.some((item) => item.type === "success" && String(item.title).includes("Connected · 128d · 7 ms"))).toBe(true);
+      expect(container.textContent).toContain("Connected · 128d · 7 ms (local-128)");
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+    } finally {
+      toastManager.add = origAdd;
+    }
   });
 });

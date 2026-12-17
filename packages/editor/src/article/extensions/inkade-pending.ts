@@ -3,7 +3,8 @@ import {
   serializeInkadePendingPayload,
   type InkadePendingStatus,
 } from "@inkade/core";
-import { mergeAttributes, Node, ReactNodeViewRenderer } from "@tiptap/react";
+import { mergeAttributes, Node } from "@tiptap/react";
+import { createAtomNodeViewRenderer } from "../../core/extensions/atom-node-view-helpers.ts";
 import {
   readStringAttr,
   readTokenString,
@@ -117,6 +118,6 @@ export const InkadePendingExtension = Node.create({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(InkadePendingNodeView);
+    return createAtomNodeViewRenderer(InkadePendingNodeView);
   },
 });

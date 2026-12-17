@@ -130,9 +130,19 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
         bindings={
           state.detailTask ? (state.bindingsByTaskId.get(state.detailTask.id) ?? []) : []
         }
+        convertingNoteToDoc={state.convertNoteToDocMutation.isPending}
         deleting={state.deleteTaskDetailMutation.isPending}
         loading={state.detailTaskLoading}
+        members={state.members}
         onBackToSource={state.closeTaskDetail}
+        onConvertNoteToDoc={
+          state.isReadOnly
+            ? undefined
+            : async (task, noteMarkdown) => {
+                const res = await state.convertNoteToDocMutation.mutateAsync({ task, noteMarkdown });
+                return res.nextNote;
+              }
+        }
         onDelete={async (task) => {
           await state.deleteTaskDetailMutation.mutateAsync(task);
           state.closeTaskDetail();

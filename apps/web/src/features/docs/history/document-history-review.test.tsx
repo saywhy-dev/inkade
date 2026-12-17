@@ -44,7 +44,10 @@ const REVISIONS = [
 
 interface FetchOptions {
   readonly revisions?: readonly DocumentRevision[];
+  readonly revisionsByOffset?: Readonly<Record<number, readonly DocumentRevision[]>>;
   readonly revisionsGate?: Promise<void>;
+  readonly patchGate?: Promise<void>;
+  readonly onPatch?: (body: unknown) => void;
 }
 
 function makeFetch(diffUrls: string[], fetchOptions?: FetchOptions) {
@@ -64,7 +67,10 @@ function makeFetch(diffUrls: string[], fetchOptions?: FetchOptions) {
         },
       };
     } else if (url.includes("/revisions?") || url.endsWith("/revisions")) {
-      body = { revisions: fetchOptions?.revisions ?? REVISIONS };
+      const parsedUrl = new URL(url, "http://inkade.test");
+      const offset = Number(parsedUrl.searchParams.get("offset") ?? "0");
+      const page = fetchOptions?.revisionsByOffset?.[offset] ?? fetchOptions?.revisions ?? REVISIONS;
+      body = { revisions: page };
       const makeResponse = () => new Response(JSON.stringify(body), {
         status: 200,
         headers: { "content-type": "application/json" },
@@ -73,7 +79,13 @@ function makeFetch(diffUrls: string[], fetchOptions?: FetchOptions) {
     } else if (url.includes("/revisions/")) {
       body = { document: makeTestDoc() };
     } else if (url.includes("/documents/") && init?.method === "PATCH") {
+      fetchOptions?.onPatch?.(typeof init.body === "string" ? JSON.parse(init.body) : init.body);
       body = { document: makeTestDoc({ version: 8 }) };
+      const makePatchResponse = () => new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+      return fetchOptions?.patchGate ? fetchOptions.patchGate.then(makePatchResponse) : Promise.resolve(makePatchResponse());
     }
     void init;
     return Promise.resolve(
@@ -108,7 +120,10 @@ describe("DocumentHistoryReviewView dual-engine boundary", () => {
       readonly reviewRequest?: { readonly documentId: DocumentRecord["id"]; readonly version: number; readonly seq: number } | null;
       readonly onClearReviewRequest?: () => void;
       readonly revisions?: readonly DocumentRevision[];
+      readonly revisionsByOffset?: Readonly<Record<number, readonly DocumentRevision[]>>;
       readonly revisionsGate?: Promise<void>;
+      readonly patchGate?: Promise<void>;
+      readonly onPatch?: (body: unknown) => void;
     },
   ): Promise<RenderedAppHandle> {
     const container = globalThis.document.createElement("div");
@@ -194,6 +209,8 @@ describe("DocumentHistoryReviewView dual-engine boundary", () => {
     });
     const mounted = await mount(doc, diffUrls, () => {
       closeCount += 1;
+    }, {
+      reviewRequest: { documentId: doc.id, version: 7, seq: 1 },
     });
     const findButtonByText = (label: string): HTMLButtonElement | undefined =>
       [...mounted.container.querySelectorAll("button")].find((candidate) =>
@@ -321,5 +338,161 @@ describe("DocumentHistoryReviewView dual-engine boundary", () => {
   it("workspace id brand is preserved on the document under review", () => {
     const doc = makeTestDoc();
     expect(doc.workspaceId).toBe(asWorkspaceId("ws_default"));
+  });
+
+  it("synthesizes current doc version node when doc.version lacks a revision row (no v1 vs empty diff) and enables middle-pane vertical scrolling", async () => {
+    const diffUrls: string[] = [];
+    const doc = makeTestDoc({
+      version: 6,
+      contentMarkdown: "# Title\n\nOriginal body.\n\nAdded v6 paragraph.",
+    });
+    const mounted = await mount(doc, diffUrls, () => {}, {
+      reviewRequest: null,
+      revisions: [makeRevision(1, "# Title\n\nOriginal body.")],
+    });
+
+    await waitForCondition(
+      () => [...mounted.container.querySelectorAll<HTMLElement>("[data-review-version]")].length >= 2,
+      { label: "synthetic v6 + v1 timeline loaded" },
+    );
+
+    expect(mounted.container.textContent).toContain("From version v1");
+    expect(mounted.container.textContent).toContain("To version v6");
+    expect(mounted.container.textContent).toContain("Added v6 paragraph.");
+    expect(diffUrls.some((url) => url.includes("from=1") && url.includes("to=6"))).toBe(true);
+
+    // Middle pane must scroll vertically rather than clipping tall diffs
+    const middlePane = mounted.container.querySelector<HTMLElement>('[data-slot="version-timeline-panel"]')?.nextElementSibling as HTMLElement | null;
+    expect(middlePane).not.toBeNull();
+    expect(middlePane?.className).toContain("overflow-y-auto");
+    expect(middlePane?.className).not.toContain("overflow-hidden");
+
+    // Switching source/target still works with synthetic v6 as `from`
+    const v6Row = mounted.container.querySelector<HTMLElement>('[data-review-version="6"]');
+    const v1Row = mounted.container.querySelector<HTMLElement>('[data-review-version="1"]');
+    const fromV6 = [...(v6Row?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.includes("From version"));
+    const toV1 = [...(v1Row?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.includes("To version"));
+    await act(async () => {
+      fromV6?.click();
+      toV1?.click();
+      await Promise.resolve();
+    });
+    await waitForCondition(
+      () => diffUrls.some((url) => url.includes("from=6") && url.includes("to=1")),
+      { label: "synthetic from=6 to=1 diff request" },
+    );
+  });
+
+  it("guards historical target Apply with overwrite confirmation, disables Apply while hunks are pending, and shows Applying copy", async () => {
+    const diffUrls: string[] = [];
+    const patchCalls: unknown[] = [];
+    let releasePatch: (() => void) | null = null;
+    const patchGate = new Promise<void>((resolve) => {
+      releasePatch = resolve;
+    });
+    const doc = makeTestDoc({
+      version: 7,
+      contentMarkdown: "# Title\n\nOriginal body.\n\nSection v3.\n\nAI change.\n\nFinal change.",
+    });
+    const mounted = await mount(doc, diffUrls, () => {}, {
+      reviewRequest: null,
+      patchGate,
+      onPatch: (body) => patchCalls.push(body),
+    });
+
+    await waitForCondition(
+      () => [...mounted.container.querySelectorAll<HTMLElement>("[data-review-version]")].length >= 4,
+      { label: "timeline loaded for historical apply guard" },
+    );
+
+    const v3Row = mounted.container.querySelector<HTMLElement>('[data-review-version="3"]');
+    const v5Row = mounted.container.querySelector<HTMLElement>('[data-review-version="5"]');
+    const fromV3 = [...(v3Row?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.includes("From version"));
+    const toV5 = [...(v5Row?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.includes("To version"));
+    await act(async () => {
+      fromV3?.click();
+      toV5?.click();
+      await Promise.resolve();
+    });
+
+    await waitForCondition(
+      () => mounted.container.querySelector('[data-testid="historical-target-overwrite-warning"]') !== null,
+      { label: "historical target overwrite warning visible" },
+    );
+
+    const applyButton = [...mounted.container.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.textContent?.includes("Apply selected changes"),
+    );
+    expect(applyButton).toBeDefined();
+    expect(applyButton?.disabled).toBe(true);
+
+    const acceptAll = [...mounted.container.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.textContent?.includes("Accept All"),
+    );
+    await act(async () => {
+      acceptAll?.click();
+      await Promise.resolve();
+    });
+    expect(applyButton?.disabled).toBe(false);
+
+    await act(async () => {
+      applyButton?.click();
+      await Promise.resolve();
+    });
+    expect(patchCalls).toHaveLength(0);
+
+    await waitForCondition(
+      () => globalThis.document.body.textContent?.includes("Overwrite newer revisions?") ?? false,
+      { label: "historical overwrite AlertDialog opened" },
+    );
+    const confirmBtn = [...globalThis.document.body.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.textContent?.includes("Confirm overwrite"),
+    );
+    expect(confirmBtn).toBeDefined();
+    await act(async () => {
+      confirmBtn?.click();
+      await Promise.resolve();
+    });
+
+    await waitForCondition(
+      () => patchCalls.length === 1 && (mounted.container.textContent?.includes("Applying…") ?? false),
+      { label: "applying label shown while PATCH is pending" },
+    );
+    expect(mounted.container.textContent).not.toContain("Restoring…");
+
+    await act(async () => {
+      releasePatch?.();
+      await Promise.resolve();
+    });
+  });
+
+  it("loads older revision pages when clicking Load older revisions", async () => {
+    const diffUrls: string[] = [];
+    const page1 = Array.from({ length: 50 }, (_, idx) => makeRevision(52 - idx, `# Title\n\nBody v${52 - idx}`));
+    const page2 = [makeRevision(2, "# Title\n\nBody v2"), makeRevision(1, "# Title\n\nBody v1")];
+    const doc = makeTestDoc({
+      version: 52,
+      contentMarkdown: "# Title\n\nBody v52",
+    });
+    const mounted = await mount(doc, diffUrls, () => {}, {
+      reviewRequest: null,
+      revisionsByOffset: { 0: page1, 50: page2 },
+    });
+
+    await waitForCondition(
+      () => mounted.container.textContent?.includes("Load older revisions") ?? false,
+      { label: "pagination trigger visible for 50-item page" },
+    );
+    const loadMoreBtn = [...mounted.container.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.textContent?.includes("Load older revisions"),
+    );
+    await act(async () => {
+      loadMoreBtn?.click();
+      await Promise.resolve();
+    });
+    await waitForCondition(
+      () => mounted.container.querySelector('[data-review-version="1"]') !== null,
+      { label: "page 2 older revision rendered" },
+    );
   });
 });

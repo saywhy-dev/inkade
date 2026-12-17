@@ -3,6 +3,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
   Button,
+  Checkbox,
   ConfirmActionDialog,
   DocumentKindIcon,
   Empty,
@@ -60,6 +61,8 @@ export interface TrashDocumentRowProps {
   readonly canHardDelete: boolean;
   readonly isRestoring: boolean;
   readonly isDeleting: boolean;
+  readonly selected: boolean;
+  readonly onToggleSelected: (docId: DocumentId) => void;
   readonly onRestore: (docId: DocumentId) => void;
   readonly onHardDelete: (docId: DocumentId) => Promise<unknown> | void;
 }
@@ -72,6 +75,8 @@ export function TrashDocumentRow({
   canHardDelete,
   isRestoring,
   isDeleting,
+  selected,
+  onToggleSelected,
   onRestore,
   onHardDelete,
 }: TrashDocumentRowProps): React.ReactElement {
@@ -98,7 +103,15 @@ export function TrashDocumentRow({
           className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-3.5 py-2.5 text-card-foreground transition-colors duration-[var(--duration-fast)] ease-[var(--ease-smooth-out)] hover:border-foreground/20"
           data-testid={`trash-row-${doc.id}`}
         >
-      <div className="min-w-0 flex-1 space-y-1.5">
+      <div className="flex min-w-0 flex-1 items-start gap-2">
+        <Checkbox
+          aria-label={t("trash.selectRowAria", { title: doc.title })}
+          checked={selected}
+          className="mt-0.5"
+          disabled={isReadOnly}
+          onCheckedChange={() => onToggleSelected(doc.id)}
+        />
+        <div className="min-w-0 flex-1 space-y-1.5">
         <div className="flex flex-wrap items-center gap-2">
           <DocumentKindIcon kind={doc.kind} />
           <span className="truncate font-semibold">{doc.title}</span>
@@ -121,6 +134,7 @@ export function TrashDocumentRow({
               })}
             </span>
           )}
+        </div>
         </div>
       </div>
 

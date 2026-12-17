@@ -1,15 +1,16 @@
+import { parseWikilinkInner } from "@inkade/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import {
   mergeAttributes,
   Node,
-  ReactNodeViewRenderer,
   type ReactNodeViewProps,
 } from "@tiptap/react";
 import type React from "react";
+import { createAtomNodeViewRenderer } from "./atom-node-view-helpers.ts";
 import { readStringAttr, readTokenString } from "./markdown-node-helpers.ts";
 
 export interface InkadeWikilinkOptions {
-  readonly onOpenWikilink?: ((target: string, event?: React.MouseEvent) => void) | undefined;
+  readonly onOpenWikilink?: ((target: string, event?: MouseEvent | React.MouseEvent) => void) | undefined;
 }
 
 const WIKILINK_CLICK_PLUGIN_KEY = new PluginKey("inkadeWikilinkClick");
@@ -108,9 +109,12 @@ export const InkadeWikilinkExtension = Node.create<InkadeWikilinkOptions>({
         props: {
           handleClickOn: (_view, _pos, node, _nodePos, event) => {
             if (node.type.name !== this.name) return false;
-            const target = readStringAttr(node.attrs, "target");
-            if (!target || !onOpenWikilink) return false;
-            onOpenWikilink(target, event as unknown as React.MouseEvent);
+            const rawTarget = readStringAttr(node.attrs, "target");
+            const navTarget =
+              parseWikilinkInner(rawTarget)?.fullTarget ??
+              (rawTarget.split("|")[0]?.trim() || rawTarget);
+            if (!navTarget || !onOpenWikilink) return false;
+            onOpenWikilink(navTarget, event);
             return true;
           },
         },
@@ -124,7 +128,7 @@ export function withWikilinkNodeView(
 ) {
   return InkadeWikilinkExtension.extend({
     addNodeView() {
-      return ReactNodeViewRenderer(nodeView);
+      return createAtomNodeViewRenderer(nodeView);
     },
   });
 }

@@ -293,6 +293,10 @@ function InboxQueueAndDetailSplit({
 
 export function InboxView(props: InboxViewProps = {}): React.ReactElement {
   const scrollToIndexRef = useRef<((index: number) => void) | null>(null);
+  const clearReadPreviewRef = useRef<(() => void) | null>(null);
+  const handleRequestClearReadPreview = useCallback(() => {
+    clearReadPreviewRef.current?.();
+  }, []);
   const [customSnoozeItem, setCustomSnoozeItem] = useState<UnifiedInboxItem | null>(null);
   const [batchPreview, setBatchPreview] = useState<{
     readonly mode: InboxBatchPreviewMode;
@@ -300,7 +304,11 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
     readonly docs: readonly DocumentSummary[];
   } | null>(null);
   const [batchConfirming, setBatchConfirming] = useState(false);
-  const triage = useInboxTriage({ ...props, scrollToIndexRef });
+  const triage = useInboxTriage({
+    ...props,
+    scrollToIndexRef,
+    onRequestClearReadPreview: handleRequestClearReadPreview,
+  });
   const { t, hasMoreFeed, loadingMoreFeed, loadMoreFeed } = triage;
   const openQuickCapture = useWorkspaceShellStore((s) => s.openQuickCapture);
   const filterDimensions = useInboxFilterDimensions(triage.spaces, getDocumentKindLabels(t));
@@ -386,6 +394,9 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
     },
     [filteredDocs, readFilteredDocs, scopeSnapshotKey],
   );
+  useEffect(() => {
+    clearReadPreviewRef.current = () => openBatchPreview("clear_read");
+  }, [openBatchPreview]);
   const handleConfirmBatchPreview = useCallback(
     (docs: readonly DocumentSummary[]) => {
       if (!activeBatchPreview || docs.length === 0) return;

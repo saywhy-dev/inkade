@@ -5,7 +5,10 @@ import type { LocalReplicaStore } from "@inkade/sync-engine";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useOptionalWebSyncContext } from "../sync/index.ts";
 import { shouldDeferTauriSyncStart } from "../../lib/desktop-runtime.ts";
+import { registerScopedClientState } from "../../lib/user-scoped-storage.ts";
 import {
+  DEFAULT_MIRROR_STATE,
+  MIRROR_CONFIG_STORAGE_KEY,
   readPersistedMirrorState,
   resolveMirrorIntervalMs,
   writePersistedMirrorState,
@@ -211,15 +214,12 @@ function reschedule(core: MirrorRuntimeCore): void {
   notify(core);
 }
 
-/**
- * Application-lifetime mirror scheduler. It deliberately knows nothing about React panels:
- * closing settings, navigating elsewhere, or re-rendering the shell cannot stop its timer.
- */
-export function createMirrorSchedulerRuntime(
-  initialOptions: MirrorSchedulerRuntimeOptions,
-): MirrorSchedulerRuntime {
+function buildMirrorSchedulerRuntime(initialOptions: MirrorSchedulerRuntimeOptions): {
+  readonly runtime: MirrorSchedulerRuntime;
+  readonly resetToDefaults: () => void;
+} {
   const core = createRuntimeCore(initialOptions);
-  return {
+  const runtime: MirrorSchedulerRuntime = {
     start: () => {
       if (core.disposed) return;
       if (core.timerHandle !== null) {
@@ -278,16 +278,48 @@ export function createMirrorSchedulerRuntime(
       return () => core.listeners.delete(listener);
     },
   };
+  const resetToDefaults = (): void => {
+    clearTimer(core);
+    core.config = { ...DEFAULT_MIRROR_STATE };
+    core.lastMirroredAt = null;
+    core.lastSummary = null;
+    core.conflictCount = 0;
+    core.lastError = null;
+    core.runCount = 0;
+    notify(core);
+  };
+  return { runtime, resetToDefaults };
+}
+
+/**
+ * Application-lifetime mirror scheduler. It deliberately knows nothing about React panels:
+ * closing settings, navigating elsewhere, or re-rendering the shell cannot stop its timer.
+ */
+export function createMirrorSchedulerRuntime(
+  initialOptions: MirrorSchedulerRuntimeOptions,
+): MirrorSchedulerRuntime {
+  return buildMirrorSchedulerRuntime(initialOptions).runtime;
 }
 
 let sharedRuntime: MirrorSchedulerRuntime | null = null;
+let resetSharedRuntimeToDefaults: (() => void) | null = null;
+
+registerScopedClientState("desktop-mirror-config", {
+  scope: "identity",
+  storageKey: MIRROR_CONFIG_STORAGE_KEY,
+  reset: () => {
+    resetSharedRuntimeToDefaults?.();
+  },
+});
 
 /** Idempotent app-level singleton: settings panels only update its config, never own its timer. */
 export function ensureAppMirrorSchedulerRuntime(
   options: MirrorSchedulerRuntimeOptions,
 ): MirrorSchedulerRuntime {
   if (!sharedRuntime) {
-    sharedRuntime = createMirrorSchedulerRuntime(options);
+    const created = buildMirrorSchedulerRuntime(options);
+    sharedRuntime = created.runtime;
+    resetSharedRuntimeToDefaults = created.resetToDefaults;
   } else {
     sharedRuntime.updateOptions(options);
   }
@@ -298,6 +330,7 @@ export function ensureAppMirrorSchedulerRuntime(
 export function disposeAppMirrorSchedulerRuntime(): void {
   sharedRuntime?.dispose();
   sharedRuntime = null;
+  resetSharedRuntimeToDefaults = null;
 }
 
 /**

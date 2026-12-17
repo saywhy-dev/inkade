@@ -1,0 +1,406 @@
+{
+  "heroTitle": "双源 Agent 工作空间架构",
+  "heroArtifactTitle": "作用域与延迟沙盒模拟器",
+  "roadmapTitle": "工程路线图与分诊",
+  "tokenNames": [
+    "Claude Code · 研究 Agent",
+    "Codex · 夜间摘要阅读器"
+  ],
+  "subSpaces": [
+    {
+      "key": "rfcs",
+      "parentKey": "research",
+      "slug": "architecture-rfcs",
+      "name": "架构 RFC",
+      "icon": "Layers",
+      "color": "emerald",
+      "defaultKind": "article"
+    },
+    {
+      "key": "evals",
+      "parentKey": "research",
+      "slug": "agent-evals",
+      "name": "Agent 评测",
+      "icon": "Cpu",
+      "color": "purple",
+      "defaultKind": "article"
+    },
+    {
+      "key": "release",
+      "parentKey": "projects",
+      "slug": "release-v1",
+      "name": "版本 v1.0",
+      "icon": "Rocket",
+      "color": "blue",
+      "defaultKind": "article"
+    }
+  ],
+  "bridgeSessions": [
+    {
+      "harnessName": "claude-code",
+      "adeKind": "claude-code",
+      "externalThreadId": "claude_code_arch_review_01",
+      "capabilities": {
+        "wake": true,
+        "nudge": false,
+        "monitor": true
+      }
+    },
+    {
+      "harnessName": "claude-code",
+      "adeKind": "claude-code",
+      "externalThreadId": "claude_code_scope_audit_04",
+      "capabilities": {
+        "wake": true,
+        "nudge": true,
+        "monitor": true
+      }
+    },
+    {
+      "harnessName": "codex",
+      "adeKind": "codex",
+      "externalThreadId": "codex_proxy_audit_02",
+      "capabilities": {
+        "wake": true,
+        "nudge": true,
+        "monitor": false
+      }
+    },
+    {
+      "harnessName": "codex",
+      "adeKind": "codex",
+      "externalThreadId": "codex_sandbox_audit_03",
+      "capabilities": {
+        "wake": true,
+        "nudge": true,
+        "monitor": true
+      }
+    }
+  ],
+  "documents": [
+    {
+      "key": "rfcScope",
+      "spaceKey": "rfcs",
+      "kind": "article",
+      "title": "RFC-014: SQL 级 Scope 下推",
+      "tags": [
+        "architecture",
+        "sql",
+        "security"
+      ],
+      "pinned": true,
+      "contentLines": [
+        "> [!IMPORTANT]",
+        "> 系统提示只引导 Agent 行为；真正的安全边界由 SQLite 查询下推强制。",
+        "",
+        "每个列表查询、FTS5 搜索与 SSE 订阅都会把调用者的 `TokenScope` 编译为 SQL 谓词（`spaceIds`、`tagAllowlist`、`allowedKinds`、`denyHardDelete`）。",
+        "",
+        "## 交叉引用",
+        "",
+        "- 父规范：[[双源 Agent 工作空间架构]]",
+        "- 令牌矩阵：[[MCP 作用域访问模型]]",
+        "- 实时传输：[[Agent 唤醒与合并协议]]"
+      ]
+    },
+    {
+      "key": "wakeSpec",
+      "spaceKey": "evals",
+      "kind": "article",
+      "title": "Agent 唤醒与合并协议",
+      "tags": [
+        "agents",
+        "protocol",
+        "benchmark"
+      ],
+      "contentLines": [
+        "评论线程通过 1.5 秒防抖合并器把人的反馈路由回绑定的 ADE 线程，并带有 20 req/min 的硬限流。",
+        "",
+        "## 观测基准",
+        "",
+        "- **FTS5 作用域查询中位数**：10k 段落内 `11 ms`",
+        "- **合并唤醒投递延迟**：`1.52 s` 批量延迟",
+        "- **令牌作用域缓存命中率**：`99.4%`",
+        "",
+        "相关：[[双源 Agent 工作空间架构]]、[[MCP 作用域访问模型]]、[[本地优先离线同步与 OOXML 互操作]]。"
+      ]
+    },
+    {
+      "key": "mcpModel",
+      "spaceKey": "rfcs",
+      "kind": "article",
+      "title": "MCP 作用域访问模型",
+      "tags": [
+        "mcp",
+        "security",
+        "tokens"
+      ],
+      "contentLines": [
+        "原生 Streamable HTTP `/mcp` 复用与 REST 端点完全一致的 `TokenScope` 强制管线。",
+        "",
+        "| 权限级别 | 创建与编辑 | 大纲变更 | 硬删除 | 令牌管理 |",
+        "| --- | --- | --- | --- | --- |",
+        "| `read` | 否 | 否 | 永不 | 否 |",
+        "| `append` | 子节点与笔记 | 仅追加 | 永不 | 否 |",
+        "| `write` | 作用域内文档与 Artifact | 完整子树 | 受 `denyHardDelete` 保护 | 否 |",
+        "| `admin` | 全工作区 | 全工作区 | 可配置 | 是 |",
+        "",
+        "参见：[[双源 Agent 工作空间架构]]、[[RFC-014: SQL 级 Scope 下推]]、[[版本 v1.0 就绪清单]]。"
+      ]
+    },
+    {
+      "key": "syncDoc",
+      "spaceKey": "evals",
+      "kind": "article",
+      "title": "本地优先离线同步与 OOXML 互操作",
+      "tags": [
+        "sync",
+        "docx",
+        "offline"
+      ],
+      "contentLines": [
+        "Inkade 通过 HTTP 增量端点（`/api/v1/sync/*`）同步离线优先副本，并以 SSE 失效通知驱动界面刷新；同时支持零依赖纯 TypeScript 的 `.docx` 导入导出与 16:9 演示模式。",
+        "",
+        "<!-- notes: 强调纯 TS OOXML 编码（fflate + 自定义 XML 样式）与双源幻灯片渲染。 -->",
+        "",
+        "---",
+        "",
+        "## 演示管线",
+        "",
+        "```mermaid",
+        "flowchart LR",
+        "  MD[\"规范 Markdown\"] -->|\"splitMarkdownIntoSlides()\"| Slides[\"16:9 演示舞台\"]",
+        "  MD -->|\"markdownToDocxFiles()\"| DOCX[\"标准 OOXML (.docx)\"]",
+        "  DOCX -->|\"parseDocxPackageFiles()\"| MD",
+        "  Slides -->|\"讲者备注抽屉 (N)\"| Presenter[\"讲者提示隔离\"]",
+        "```",
+        "",
+        "相关：[[双源 Agent 工作空间架构]]、[[Agent 唤醒与合并协议]]、[[版本 v1.0 就绪清单]]。",
+        "",
+        "<!-- notes: 讲者备注块只保留在讲者抽屉中，不会出现在 DOCX 导出里。 -->"
+      ]
+    },
+    {
+      "key": "releaseDoc",
+      "spaceKey": "release",
+      "kind": "article",
+      "title": "版本 v1.0 就绪清单",
+      "tags": [
+        "release",
+        "roadmap",
+        "docs"
+      ],
+      "pinned": true,
+      "contentLines": [
+        "跟踪安全加固、Docker 自托管就绪度与开源上手体验。",
+        "",
+        "- **已完成** · 初始工作区设置后锁定单 owner 注册",
+        "- **已完成** · 根据 `INKADE_BASE_URL` 自动推导 Better Auth `trustedOrigins`",
+        "- **已完成** · 对不可信 HTML/SVG 上传强制 `Content-Disposition: attachment` 与沙盒 CSP",
+        "- **下一步** · 发布 Docker Compose 与 Cloudflare Tunnel 生产部署指南",
+        "",
+        "架构基线：[[双源 Agent 工作空间架构]] · [[MCP 作用域访问模型]] · [[本地优先离线同步与 OOXML 互操作]]。"
+      ]
+    },
+    {
+      "key": "clipPushdown",
+      "spaceKey": "inbox",
+      "kind": "clip",
+      "title": "为什么 Agent 工作空间需要服务端权限下推",
+      "tags": [
+        "security",
+        "agents",
+        "reading"
+      ],
+      "sourceUrl": "https://architecture.example.dev/agent-scope-pushdown",
+      "contentLines": [
+        "> 剪藏技术随笔：分析为什么仅靠系统提示的访问边界会在间接提示注入下失效。",
+        "",
+        "核心结论：把每个外部工具会话都当作不可信微服务客户端，由 SQL 边界强制执行作用域能力。"
+      ]
+    },
+    {
+      "key": "clipMotion",
+      "spaceKey": "inbox",
+      "kind": "clip",
+      "title": "平静编辑器动效与微交互",
+      "tags": [
+        "design",
+        "ux"
+      ],
+      "sourceUrl": "https://craft.example.dev/calm-editor-motion",
+      "contentLines": [
+        "总结克制的状态过渡、有层次的高度对比，以及安静的文章滚动联动大纲。"
+      ]
+    },
+    {
+      "key": "clipSqlite",
+      "spaceKey": "inbox",
+      "kind": "clip",
+      "title": "单容器 SQLite WAL 模式",
+      "tags": [
+        "sqlite",
+        "devops"
+      ],
+      "sourceUrl": "https://systems.example.io/sqlite-wal-containers",
+      "contentLines": [
+        "总结 `SIGTERM` 停机时执行 `PRAGMA wal_checkpoint(TRUNCATE)` 以及备份流式上传到 S3/R2 兼容对象存储的实践。"
+      ]
+    }
+  ],
+  "heroHighlights": [
+    {
+      "quote": "MCP 作用域边界",
+      "color": "amber",
+      "noteMarkdown": "已验证 FTS5 查询在打分前注入 `spaceIds` 与 `tagAllowlist` 谓词。",
+      "commentMarkdown": "已确认 REST 与 `/mcp` 两个端点均强制执行 `denyHardDelete: true`。"
+    },
+    {
+      "quote": "双源 Artifact 沙盒",
+      "color": "emerald",
+      "noteMarkdown": "在反向代理环境中把 `*.sandbox.dev` 子域映射到单容器即可。"
+    }
+  ],
+  "heroBindings": [
+    {
+      "adeKind": "codex",
+      "externalThreadId": "codex_sandbox_audit_03",
+      "title": "Codex · 交互式沙盒基准测试",
+      "status": "completed",
+      "selectionAnchor": {
+        "quote": "双源 Artifact 沙盒"
+      },
+      "lastSummary": "已验证 6 个并发 Agent 下 FTS5 P95 延迟为 11 ms，并接入实时遥测模拟器。"
+    },
+    {
+      "adeKind": "claude-code",
+      "externalThreadId": "claude_code_scope_audit_04",
+      "title": "Claude Code · 作用域下推与 CSP 审计",
+      "status": "running",
+      "selectionAnchor": {
+        "quote": "SQL 强制的 MCP 作用域边界"
+      },
+      "lastSummary": "正在审计 SQLite FTS5 作用域下推与 `/mcp` 工具调用中的 `*.sandbox` 零 Cookie CSP 响应头。"
+    }
+  ],
+  "dailySections": [
+    {
+      "heading": "**工程重点与 Agent 调度**",
+      "items": [
+        {
+          "contentMarkdown": "审计 Cloudflare Tunnel 反向代理头与 Better Auth `trustedOrigins` #security",
+          "checked": false,
+          "priority": "p1",
+          "scheduledForToday": true,
+          "scheduledSlot": "morning",
+          "durationMin": 45,
+          "binding": {
+            "adeKind": "codex",
+            "externalThreadId": "codex_proxy_audit_02",
+            "title": "Codex · 反向代理与 CSRF Origin 检查",
+            "status": "completed",
+            "lastSummary": "已验证 Better Auth 与同站防护对 `INKADE_BASE_URL` 和 `X-Forwarded-Proto` 的处理。"
+          },
+          "agentFollowUpMarkdown": "Agent 结论：补充了自动推导 `trustedOrigins` 与附件 `Content-Disposition: attachment` 加固。"
+        },
+        {
+          "contentMarkdown": "验证双源 `*.sandbox.localhost` CSP 与 Escape 键穿透 #sandbox",
+          "checked": true,
+          "priority": "p2",
+          "scheduledForToday": true,
+          "durationMin": 30
+        },
+        {
+          "contentMarkdown": "为网页剪藏接入 webhook HMAC 签名校验 #security",
+          "checked": false,
+          "priority": "p2",
+          "scheduledForToday": true,
+          "scheduledSlot": "afternoon",
+          "durationMin": 40,
+          "binding": {
+            "adeKind": "claude-code",
+            "externalThreadId": "claude_code_arch_review_01",
+            "title": "Claude Code · 剪藏负载签名审计",
+            "status": "running",
+            "lastSummary": "正在检查 `/api/v1/ingest` 中 X-Inkade-Signature 头的常量时间比较。"
+          }
+        }
+      ]
+    },
+    {
+      "heading": "**研究笔记与阅读队列**",
+      "items": [
+        {
+          "contentMarkdown": "已复核 [[双源 Agent 工作空间架构]]：确认零 Cookie iframe 隔离与主题令牌桥接。",
+          "mirrorToRoadmap": true
+        },
+        {
+          "contentMarkdown": "交叉检查 [[本地优先离线同步与 OOXML 互操作]] 的 DOCX 往返语言围栏。"
+        }
+      ]
+    }
+  ],
+  "kanbanTasks": [
+    {
+      "title": "添加 S3 / Cloudflare R2 可选附件驱动 #storage",
+      "spaceKey": "projects",
+      "dayOffset": null,
+      "priority": "p2",
+      "durationMin": 120
+    },
+    {
+      "title": "对比 pgvector 适配器在多租户模式下的表现 #search",
+      "spaceKey": "evals",
+      "dayOffset": null,
+      "priority": "p3",
+      "durationMin": 60
+    },
+    {
+      "title": "为 *.sandbox.dev 配置通配 TLS 路由 #infra",
+      "spaceKey": "release",
+      "dayOffset": 1,
+      "priority": "p1",
+      "durationMin": 45
+    },
+    {
+      "title": "录制 60 秒 MCP 工作流演示视频 #docs",
+      "spaceKey": "release",
+      "dayOffset": 1,
+      "priority": "p2",
+      "durationMin": 30
+    },
+    {
+      "title": "检查网页剪藏在暗色站点上的 Shadow DOM 样式 #clipper",
+      "spaceKey": "projects",
+      "dayOffset": 3,
+      "priority": "p2",
+      "durationMin": 45
+    },
+    {
+      "title": "发布独立的 Paseo 与 Claude Code MCP 配置指南 #mcp",
+      "spaceKey": "release",
+      "dayOffset": 3,
+      "priority": "p3",
+      "durationMin": 30
+    },
+    {
+      "title": "规划 v1.1 PostgreSQL 与多席位团队工作区 RBAC #roadmap",
+      "spaceKey": "rfcs",
+      "dayOffset": 9,
+      "priority": "p2",
+      "durationMin": 90
+    },
+    {
+      "title": "自动化夜间 Litestream R2 快照验证 #backup",
+      "spaceKey": "projects",
+      "dayOffset": 9,
+      "priority": "p3",
+      "durationMin": 30
+    }
+  ],
+  "rootSpaceNames": {
+    "research": "研究",
+    "projects": "项目",
+    "inbox": "收件箱",
+    "daily": "每日"
+  }
+}

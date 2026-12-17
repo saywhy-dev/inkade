@@ -59,8 +59,14 @@ describe("Wave 3A Projects toolbar narrow-width compatibility", () => {
     expect(searchGroup?.className).toContain("w-full");
     expect(searchGroup?.className).toContain("min-w-0");
     expect(searchGroup?.className).toContain("sm:w-64");
+    const spacePickerTrigger = harness.container.querySelector<HTMLButtonElement>(
+      '[data-testid="projects-space-filter"]',
+    );
+    expect(spacePickerTrigger).not.toBeNull();
+    expect(spacePickerTrigger?.className).toContain("w-full");
+    expect(spacePickerTrigger?.className).toContain("min-w-0");
     const selects = harness.container.querySelectorAll<HTMLButtonElement>('button[role="combobox"]');
-    expect(selects.length).toBe(2);
+    expect(selects.length).toBe(1);
     for (const select of selects) {
       expect(select.className).toContain("w-full");
       expect(select.className).toContain("min-w-0");

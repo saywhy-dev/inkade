@@ -8,6 +8,7 @@ import {
   type LocalReplicaStore,
   type PersistedNamespaceSnapshotSource,
   type SyncAuthAction,
+  type SyncEngineOptions,
   type SyncSearchIndex,
   type SyncTabRpcForwarder,
 } from "@inkade/sync-engine";
@@ -45,6 +46,7 @@ import type {
   CreateWebSyncRuntimeOptions,
   DomainMigrationCandidate,
   ExportEscapeOptions,
+  WebSyncDegradedState,
   WebSyncRuntime,
   WebSyncRuntimeDiagnostics,
   WebSyncRuntimeSnapshot,
@@ -54,11 +56,40 @@ import {
   formatSyncLifecycleError,
 } from "./web-session-fence.ts";
 
+export const HEALTHY_DEGRADED_STATE: WebSyncDegradedState = {
+  degraded: false,
+  kind: null,
+  errorName: null,
+  errorMessage: null,
+  directOnlineFallback: false,
+};
+
+const OPFS_LOCKED_RE = /OpfsNamespaceLockedError|OPFS storage for namespace .* is held by another tab/i;
+
+function classifyStartupFailure(error: unknown): WebSyncDegradedState {
+  const errorName =
+    error && typeof error === "object" && "name" in error && typeof error.name === "string"
+      ? error.name
+      : error instanceof Error
+        ? error.name
+        : "Error";
+  const errorMessage = formatSyncLifecycleError(error);
+  const isOpfsLocked = errorName === "OpfsNamespaceLockedError" || OPFS_LOCKED_RE.test(errorMessage);
+  return {
+    degraded: true,
+    kind: isOpfsLocked ? "opfs_locked" : "storage_init_failed",
+    errorName,
+    errorMessage,
+    directOnlineFallback: true,
+  };
+}
+
 export interface RuntimeMutableState {
   authAction: SyncAuthAction | null;
   domainMigration: DomainMigrationCandidate | null;
   quotaDegradedLevel: 0 | 1 | 2 | 3;
   persistentStorage: PersistentStorageStatus | null;
+  degradedState: WebSyncDegradedState;
   started: boolean;
   disposed: boolean;
 }
@@ -85,7 +116,8 @@ export function createSnapshotStore(
       cachedSnapshot.domainMigration === state.domainMigration &&
       cachedSnapshot.quotaDegradedLevel === state.quotaDegradedLevel &&
       cachedSnapshot.safariItpRisk === safariItpRisk &&
-      cachedSnapshot.persistentStorage === state.persistentStorage
+      cachedSnapshot.persistentStorage === state.persistentStorage &&
+      cachedSnapshot.degradedState === state.degradedState
     ) {
       return cachedSnapshot;
     }
@@ -96,6 +128,7 @@ export function createSnapshotStore(
       quotaDegradedLevel: state.quotaDegradedLevel,
       safariItpRisk,
       persistentStorage: state.persistentStorage,
+      degradedState: state.degradedState,
     };
     return cachedSnapshot;
   };
@@ -224,6 +257,8 @@ export function buildWebSyncRuntimeApi(args: {
     disposeInternal,
   } = args;
 
+  let startInFlight: Promise<void> | null = null;
+
   return {
     namespace,
     embed: options.embed,
@@ -237,26 +272,60 @@ export function buildWebSyncRuntimeApi(args: {
       return state.domainMigration;
     },
     assertWriteAllowed,
-    async start(): Promise<void> {
-      if (state.disposed || state.started) return;
+    start(): Promise<void> {
+      if (state.disposed || state.started) return Promise.resolve();
+      if (startInFlight) return startInFlight;
       assertWriteAllowed();
-      onBeforeStart?.();
-      state.started = true;
-      if (!options.embed) {
-        postSwNamespace(namespace);
-        tabRpcHost?.start();
-        tabRpcClient?.start();
-      }
-      await Promise.all([
-        !options.embed && sqliteHandle ? sqliteHandle.open() : Promise.resolve(),
-        engine.start(),
-      ]);
-      await objectReplica.refreshFromStores();
-      if (!options.embed) {
-        await hydrateInitialSearchIndex(replicaStore, searchIndex);
-        state.persistentStorage = await getPersistentStorageStatus();
-      }
-      snapshots.emitSnapshot();
+      let runStart: Promise<void> | null = null;
+      runStart = (async () => {
+        let engineStartPromise: Promise<void> | null = null;
+        try {
+          onBeforeStart?.();
+          state.degradedState = HEALTHY_DEGRADED_STATE;
+          if (!options.embed) {
+            postSwNamespace(namespace);
+            tabRpcHost?.start();
+            tabRpcClient?.start();
+          }
+          // Start the sync engine concurrently with sqliteHandle.open() so engine.activeStartPromise
+          // is registered synchronously before any caller awaits enqueueMutation/enqueueMutationGroup.
+          engineStartPromise = engine.start();
+          await Promise.all([
+            !options.embed && sqliteHandle ? sqliteHandle.open() : Promise.resolve(),
+            engineStartPromise,
+          ]);
+          await objectReplica.refreshFromStores();
+          if (!options.embed) {
+            await hydrateInitialSearchIndex(replicaStore, searchIndex);
+            state.persistentStorage = await getPersistentStorageStatus();
+          }
+          state.started = true;
+          snapshots.emitSnapshot();
+        } catch (error) {
+          state.started = false;
+          state.degradedState = classifyStartupFailure(error);
+          if (tabRpcHost) {
+            await tabRpcHost.stop().catch(() => undefined);
+          }
+          if (tabRpcClient) {
+            await tabRpcClient.close().catch(() => undefined);
+          }
+          if (engineStartPromise) {
+            await engineStartPromise
+              .then(() => engine.stop())
+              .catch(() => undefined);
+          }
+          engine.recordStartupFailure(error);
+          snapshots.emitSnapshot();
+          throw error;
+        } finally {
+          if (startInFlight === runStart) {
+            startInFlight = null;
+          }
+        }
+      })();
+      startInFlight = runStart;
+      return runStart;
     },
     dispose: disposeInternal,
     getSnapshot: snapshots.getSnapshot,
@@ -329,6 +398,7 @@ export function createWebSyncEngine(args: {
   readonly emitSnapshot: () => void;
   readonly tabRpcForwarder?: SyncTabRpcForwarder | undefined;
   readonly onLeaderChange?: ((isLeader: boolean) => void) | undefined;
+  readonly onLocalProjection?: SyncEngineOptions["onLocalProjection"];
 }): SyncEngine {
   const {
     namespace,
@@ -342,6 +412,7 @@ export function createWebSyncEngine(args: {
     emitSnapshot,
     tabRpcForwarder,
     onLeaderChange,
+    onLocalProjection,
   } = args;
   return new SyncEngine({
     namespace,
@@ -375,6 +446,7 @@ export function createWebSyncEngine(args: {
       : {}),
     ...(tabRpcForwarder !== undefined ? { tabRpcForwarder } : {}),
     ...(onLeaderChange !== undefined ? { onLeaderChange } : {}),
+    ...(onLocalProjection !== undefined ? { onLocalProjection } : {}),
     onRevokedCleanup: async () => {
       if (!options.embed) await purgeSwAttachmentCache(namespace, { strict: false });
     },
@@ -419,6 +491,43 @@ export function createRuntimePurgeHandle(args: {
 }): ActiveWebSyncRuntimeHandle {
   let frozenForSessionExit = false;
   let resumeEngineAfterGuard = false;
+  const teardownSurface = async (
+    recordStepError: (label: string, error: unknown) => void,
+    catchEngineStop: boolean,
+  ): Promise<void> => {
+    if (args.state.disposed) return;
+    args.state.disposed = true;
+    args.unregisterDiagnostics();
+    args.removeListeners();
+    args.unsubscribeEngine();
+    if (args.tabRpcHost) {
+      await args.tabRpcHost.stop().catch((err: unknown) => recordStepError("tabRpcHost.stop", err));
+    }
+    if (args.tabRpcClient) {
+      await args.tabRpcClient
+        .close()
+        .catch((err: unknown) => recordStepError("tabRpcClient.close", err));
+    }
+    if (args.state.started) {
+      if (catchEngineStop) {
+        await args.engine.stop().catch(async (err: unknown) => {
+          recordStepError("engine.stop", err);
+          await args.leaderElector
+            .release()
+            .catch((relErr: unknown) => recordStepError("leaderElector.release", relErr));
+        });
+      } else {
+        await args.engine.stop();
+      }
+    } else if (catchEngineStop) {
+      await args.leaderElector
+        .release()
+        .catch((relErr: unknown) => recordStepError("leaderElector.release", relErr));
+    } else {
+      await args.leaderElector.release();
+    }
+    args.clearListeners();
+  };
   return {
     namespace: args.namespace,
     embed: args.embed,
@@ -455,33 +564,7 @@ export function createRuntimePurgeHandle(args: {
       const recordStepError = (label: string, error: unknown): void => {
         cleanupErrors.push(`${label}: ${formatSyncLifecycleError(error)}`);
       };
-      if (!args.state.disposed) {
-        args.state.disposed = true;
-        args.unregisterDiagnostics();
-        args.removeListeners();
-        args.unsubscribeEngine();
-        if (args.tabRpcHost) {
-          await args.tabRpcHost.stop().catch((err: unknown) => recordStepError("tabRpcHost.stop", err));
-        }
-        if (args.tabRpcClient) {
-          await args.tabRpcClient
-            .close()
-            .catch((err: unknown) => recordStepError("tabRpcClient.close", err));
-        }
-        if (args.state.started) {
-          await args.engine.stop().catch(async (err: unknown) => {
-            recordStepError("engine.stop", err);
-            await args.leaderElector
-              .release()
-              .catch((relErr: unknown) => recordStepError("leaderElector.release", relErr));
-          });
-        } else {
-          await args.leaderElector
-            .release()
-            .catch((relErr: unknown) => recordStepError("leaderElector.release", relErr));
-        }
-        args.clearListeners();
-      }
+      await teardownSurface(recordStepError, true);
       await args.closeStores().catch((err: unknown) => recordStepError("closeStores", err));
       args.disposeSearch();
       if (cleanupErrors.length > 0) {
@@ -495,23 +578,7 @@ export function createRuntimePurgeHandle(args: {
       const recordStepError = (label: string, error: unknown): void => {
         cleanupErrors.push(`${label}: ${formatSyncLifecycleError(error)}`);
       };
-      if (!args.state.disposed) {
-        args.state.disposed = true;
-        args.unregisterDiagnostics();
-        args.removeListeners();
-        args.unsubscribeEngine();
-        if (args.tabRpcHost) {
-          await args.tabRpcHost.stop().catch((err: unknown) => recordStepError("tabRpcHost.stop", err));
-        }
-        if (args.tabRpcClient) {
-          await args.tabRpcClient
-            .close()
-            .catch((err: unknown) => recordStepError("tabRpcClient.close", err));
-        }
-        if (args.state.started) await args.engine.stop();
-        else await args.leaderElector.release();
-        args.clearListeners();
-      }
+      await teardownSurface(recordStepError, false);
       await Promise.all([
         args.replicaStore.clearAll().catch((err: unknown) => recordStepError("replica.clearAll", err)),
         args.outboxStore.clearAll().catch((err: unknown) => recordStepError("outbox.clearAll", err)),

@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 import {
-  ICON_PACK_PREFERENCES,
   makeEnumGuard,
   UI_SKIN_IDS,
 } from "./preferences-pure.ts";
@@ -65,8 +64,6 @@ export type UiDensity = (typeof UI_DENSITIES)[number];
 
 export const uiSkinIdSchema = z.enum(UI_SKIN_IDS);
 
-export const iconPackPreferenceSchema = z.enum(ICON_PACK_PREFERENCES);
-
 export interface ReaderTypographyPrefs {
   readonly fontFamily: ReaderFontFamilyPref;
   readonly fontSize: ReaderFontSizePref;
@@ -75,7 +72,6 @@ export interface ReaderTypographyPrefs {
 }
 
 
-// Single-source generated type guards retained for downstream Web store/tests until W3-Web migration.
 export const isThemePreference = makeEnumGuard(THEME_PREFERENCES);
 export const isAccentPreset = makeEnumGuard(ACCENT_PRESETS);
 export const isShellStyle = makeEnumGuard(SHELL_STYLES);
@@ -424,20 +420,8 @@ export const sidebarPreferencesSchema = z.object({
   badgeStyle: sidebarBaseShape.badgeStyle.default("count"),
 });
 
-const appearanceBaseShape = {
-  themePreference: themePreferenceSchema,
-  surfaceTheme: surfaceThemeSchema,
-  accentPreset: accentPresetSchema,
-  uiSkinId: uiSkinIdSchema,
-  iconPackPreference: iconPackPreferenceSchema,
-};
-export const appearanceSectionSchema = z.object({
-  themePreference: appearanceBaseShape.themePreference.default("system"),
-  surfaceTheme: appearanceBaseShape.surfaceTheme.default("light"),
-  accentPreset: appearanceBaseShape.accentPreset.default("mono"),
-  uiSkinId: appearanceBaseShape.uiSkinId.default("inkade"),
-  iconPackPreference: appearanceBaseShape.iconPackPreference.default("auto"),
-});
+const appearanceBaseShape = {};
+export const appearanceSectionSchema = z.object({});
 
 export const userPreferencesSchema = z.object({
   tasks: tasksPreferencesSchema.default(() => tasksPreferencesSchema.parse({})),

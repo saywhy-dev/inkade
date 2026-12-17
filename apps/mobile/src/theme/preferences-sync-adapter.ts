@@ -1,16 +1,11 @@
 import {
   cloneDefaultUserPreferences,
-  isDarkSurfaceTheme,
   isEnumValue,
   isPlainRecord,
   mergeUserPreferences,
-  MOBILE_ACCENT_PRESETS,
-  MOBILE_MOTION_PROFILES,
   MOBILE_PAPER_MODES,
   MOBILE_READER_FONT_SIZES,
   MOBILE_READER_FONTS,
-  MOBILE_SURFACE_THEMES,
-  MOBILE_TYPESET_PRESETS,
   parseUserPreferences,
   userPreferencesPatchSchema,
   type UserPreferences,
@@ -36,35 +31,24 @@ export interface MobilePreferencesSyncMeta {
 }
 
 /**
- * Translates a single local mobile theme preference mutation into its canonical
+ * Translates a single local mobile reader preference mutation into its canonical
  * `@inkade/core` `UserPreferencesPatch` for bidirectional server convergence.
- * Returns `null` for mobile-local-only preferences (`typeset`, `motionProfile`).
+ * Returns `null` for device-local-only appearance preferences (`surface`, `accent`,
+ * `typeset`, `motionProfile`).
  */
 export function themePrefFieldToPatch<K extends ThemePrefKey>(
   field: K,
   value: ThemePrefsState[K],
 ): UserPreferencesPatch | null {
   switch (field) {
-    case "surface": {
-      const surface = value as ThemePrefsState["surface"];
-      if (surface === "system") {
-        return { appearance: { themePreference: "system" } };
-      }
-      return {
-        appearance: {
-          themePreference: isDarkSurfaceTheme(surface) ? "dark" : "light",
-          surfaceTheme: surface,
-        },
-      };
-    }
-    case "accent":
-      return { appearance: { accentPreset: value as ThemePrefsState["accent"] } };
     case "paper":
       return { reader: { paper: value as ThemePrefsState["paper"] } };
     case "readerFont":
       return { reader: { fontFamily: value as ThemePrefsState["readerFont"] } };
     case "fontSize":
       return { reader: { fontSize: value as ThemePrefsState["fontSize"] } };
+    case "surface":
+    case "accent":
     case "typeset":
     case "motionProfile":
       return null;
@@ -72,25 +56,14 @@ export function themePrefFieldToPatch<K extends ThemePrefKey>(
 }
 
 /**
- * Projects local `ThemePrefsState` values onto a canonical `UserPreferences` object.
+ * Projects synced `ThemePrefsState` reader values onto a canonical `UserPreferences` object.
  */
 export function themePrefsToUserPreferences(
   prefs: ThemePrefsState,
   base?: UserPreferences,
 ): UserPreferences {
   const seed = base ?? cloneDefaultUserPreferences();
-  const surfacePatch =
-    prefs.surface === "system"
-      ? { themePreference: "system" as const }
-      : {
-          themePreference: isDarkSurfaceTheme(prefs.surface) ? ("dark" as const) : ("light" as const),
-          surfaceTheme: prefs.surface,
-        };
   return mergeUserPreferences(seed, {
-    appearance: {
-      ...surfacePatch,
-      accentPreset: prefs.accent,
-    },
     reader: {
       fontFamily: prefs.readerFont,
       fontSize: prefs.fontSize,
@@ -100,23 +73,16 @@ export function themePrefsToUserPreferences(
 }
 
 /**
- * Extracts validated mobile `ThemePrefsState` fields from a canonical `UserPreferences` snapshot.
+ * Extracts validated synced reader fields from a canonical `UserPreferences` snapshot.
+ * Device-local appearance fields (`surface`, `accent`, `typeset`, `motionProfile`)
+ * are never overwritten from server records.
  */
 export function extractThemePrefsFromUserPreferences(
   preferences: UserPreferences,
 ): Readonly<MutableThemePrefPatch> {
   const patch: MutableThemePrefPatch = {};
-  const { appearance, reader } = preferences;
+  const { reader } = preferences;
 
-  if (appearance.themePreference === "system") {
-    patch.surface = "system";
-  } else if (isEnumValue(MOBILE_SURFACE_THEMES, appearance.surfaceTheme)) {
-    patch.surface = appearance.surfaceTheme;
-  }
-
-  if (isEnumValue(MOBILE_ACCENT_PRESETS, appearance.accentPreset)) {
-    patch.accent = appearance.accentPreset;
-  }
   if (isEnumValue(MOBILE_READER_FONTS, reader.fontFamily)) {
     patch.readerFont = reader.fontFamily;
   }
@@ -125,14 +91,6 @@ export function extractThemePrefsFromUserPreferences(
   }
   if (isEnumValue(MOBILE_PAPER_MODES, reader.paper)) {
     patch.paper = reader.paper;
-  }
-
-  const extended = appearance as Readonly<Record<string, unknown>>;
-  if (isEnumValue(MOBILE_TYPESET_PRESETS, extended.typesetPreset)) {
-    patch.typeset = extended.typesetPreset;
-  }
-  if (isEnumValue(MOBILE_MOTION_PROFILES, extended.motionProfile)) {
-    patch.motionProfile = extended.motionProfile;
   }
 
   return patch;
@@ -145,35 +103,6 @@ function parsePendingPatchSafe(raw: unknown): UserPreferencesPatch | null {
   return parsed.data;
 }
 
-function restoreExtendedAppearanceFields(
-  preferences: UserPreferences,
-  rawPreferences: unknown,
-): UserPreferences {
-  if (!isPlainRecord(rawPreferences) || !isPlainRecord(rawPreferences.appearance)) {
-    return preferences;
-  }
-  const rawAppearance = rawPreferences.appearance;
-  const extended: Record<string, unknown> = { ...preferences.appearance };
-  let hasExtra = false;
-
-  if (typeof rawAppearance.hoverPeek === "boolean") {
-    extended.hoverPeek = rawAppearance.hoverPeek;
-    hasExtra = true;
-  }
-  if (isEnumValue(MOBILE_TYPESET_PRESETS, rawAppearance.typesetPreset)) {
-    extended.typesetPreset = rawAppearance.typesetPreset;
-    hasExtra = true;
-  }
-  if (isEnumValue(MOBILE_MOTION_PROFILES, rawAppearance.motionProfile)) {
-    extended.motionProfile = rawAppearance.motionProfile;
-    hasExtra = true;
-  }
-
-  return hasExtra
-    ? { ...preferences, appearance: extended as UserPreferences["appearance"] }
-    : preferences;
-}
-
 export function readMobilePreferencesSyncMeta(): MobilePreferencesSyncMeta | null {
   const raw = readKvString(THEME_PREFS_SYNC_META_KEY);
   if (!raw) return null;
@@ -183,10 +112,7 @@ export function readMobilePreferencesSyncMeta(): MobilePreferencesSyncMeta | nul
     const principalKey = typeof parsed.principalKey === "string" ? parsed.principalKey : null;
     const updatedAt = typeof parsed.updatedAt === "string" ? parsed.updatedAt : null;
     const pendingPatch = parsePendingPatchSafe(parsed.pendingPatch);
-    const preferences = restoreExtendedAppearanceFields(
-      parseUserPreferences(parsed.preferences),
-      parsed.preferences,
-    );
+    const preferences = parseUserPreferences(parsed.preferences);
     return { principalKey, updatedAt, pendingPatch, preferences };
   } catch {
     // intentional-fallback: best-effort lookup failed; absence is a valid fallback

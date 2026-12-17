@@ -197,16 +197,19 @@ function DocumentStatusPickerControl({
               );
             })}
             {statusMeta ? (
-              <Button
-                className="mt-1 w-full justify-start border-t border-border/50 pt-1.5 text-[11px] text-muted-foreground"
-                onClick={() => { onSelectStatus(null); onOpenChange(false); }}
-                size="xs"
-                type="button"
-                variant="ghost"
-              >
-                <CloseIcon />
-                <span>{t("document.clearStatus")}</span>
-              </Button>
+              <div className="mt-1 border-t border-border/50 pt-1">
+                <Button
+                  className="w-full justify-start px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                  data-testid="doc-hero-clear-status-btn"
+                  onClick={() => { onSelectStatus(null); onOpenChange(false); }}
+                  size="xs"
+                  type="button"
+                  variant="ghost"
+                >
+                  <CloseIcon />
+                  <span>{t("document.clearStatus")}</span>
+                </Button>
+              </div>
             ) : null}
           </div>
         </PopoverPopup>

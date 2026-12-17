@@ -9,7 +9,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, GridDisclosure, Input, StatusDot, cn } from "@inkade/ui";
 import { ChevronDownIcon, ChevronRightIcon, CloseIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { getPropertyPresets } from "../shell/typed-properties.ts";
 import { SchemaTypedFieldControl } from "./inspector/SchemaTypedFieldControl.tsx";
 import { getMissingRequiredSchemaFields, isSchemaFieldValueMissing } from "./inspector/helpers.ts";
@@ -50,6 +50,34 @@ function buildPropertyGridRows(
   return [...schemaRows, ...customRows];
 }
 
+const RESERVED_PROTOTYPE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function isReservedPropertyKey(key: string): boolean {
+  return INTERNAL_HIDDEN_PROPERTY_KEYS.has(key) || RESERVED_PROTOTYPE_KEYS.has(key);
+}
+
+function formatPropertyDisplayValue(value: unknown): string {
+  if (value === undefined || value === null) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return JSON.stringify(value) ?? "";
+}
+
+function parseEditedPropertyValue(previousValue: unknown, rawText: string): unknown {
+  const trimmed = rawText.trim();
+  if (!trimmed) return "";
+  if (previousValue !== null && typeof previousValue === "object") {
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      try {
+        return JSON.parse(trimmed) as unknown;
+      } catch {
+        return trimmed;
+      }
+    }
+  }
+  return trimmed;
+}
+
 function CustomPropertyRowValue({
   propKey,
   value,
@@ -74,18 +102,25 @@ function CustomPropertyRowValue({
   readonly onUpdateProps: (next: Record<string, unknown> | null) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const displayVal = typeof value === "string" ? value : JSON.stringify(value);
+  const displayVal = formatPropertyDisplayValue(value);
   const isEditing = !isReadOnly && editingKey === propKey;
+  const cancelledRef = useRef(false);
 
   return (
-    <div className="relative flex min-w-0 items-center gap-1">
+    <div className="flex min-w-0 items-center gap-1">
       {isEditing ? (
         <Input
           autoFocus
-          className={cn("h-6 min-w-0 flex-1 text-xs font-medium", !isReadOnly && "pe-6 md:pe-0")}
+          className="h-6 min-w-0 flex-1 text-xs font-medium"
           onBlur={() => {
+            if (cancelledRef.current) {
+              cancelledRef.current = false;
+              return;
+            }
             const nextVal = editingVal.trim();
-            if (nextVal !== displayVal) onUpdateSingleProperty(propKey, nextVal);
+            if (nextVal !== displayVal) {
+              onUpdateSingleProperty(propKey, parseEditedPropertyValue(value, nextVal));
+            }
             setEditingKey(null);
           }}
           onChange={(e) => setEditingVal(e.target.value)}
@@ -93,9 +128,11 @@ function CustomPropertyRowValue({
             if (e.nativeEvent.isComposing) return;
             if (e.key === "Enter") {
               e.preventDefault();
+              cancelledRef.current = false;
               e.currentTarget.blur();
             } else if (e.key === "Escape") {
               e.preventDefault();
+              cancelledRef.current = true;
               setEditingKey(null);
             }
           }}
@@ -106,13 +143,11 @@ function CustomPropertyRowValue({
         />
       ) : (
         <button
-          className={cn(
-            "min-w-0 flex-1 cursor-text truncate rounded px-1.5 py-0.5 text-left font-medium text-foreground transition-colors hover:bg-accent/55",
-            !isReadOnly && "pe-6 md:pe-0",
-          )}
+          className="min-w-0 flex-1 cursor-text truncate rounded px-1.5 py-0.5 text-left font-medium text-foreground transition-colors hover:bg-accent/55"
           disabled={isReadOnly}
           onClick={() => {
             if (isReadOnly) return;
+            cancelledRef.current = false;
             setEditingKey(propKey);
             setEditingVal(displayVal);
           }}
@@ -128,12 +163,15 @@ function CustomPropertyRowValue({
       {!isReadOnly ? (
         <Button
           aria-label={t("document.removePropertyAria", { key: propKey })}
-          className="absolute top-1/2 right-0 z-10 size-5 -translate-y-1/2 bg-popover/95 opacity-100 transition-opacity duration-[var(--duration-quick)] hover:text-destructive-text focus-visible:pointer-events-auto focus-visible:opacity-100 md:pointer-events-none md:opacity-0 md:group-hover/prop:pointer-events-auto md:group-hover/prop:opacity-100 md:group-focus-within/prop:pointer-events-auto md:group-focus-within/prop:opacity-100"
+          className="size-5 shrink-0 opacity-100 transition-opacity duration-[var(--duration-quick)] hover:text-destructive-text focus-visible:opacity-100 md:opacity-0 md:group-hover/prop:opacity-100 md:group-focus-within/prop:opacity-100"
           onClick={() => {
+            cancelledRef.current = true;
+            setEditingKey(null);
             const next = { ...(docProperties ?? {}) };
             delete next[propKey];
             onUpdateProps(Object.keys(next).length > 0 ? next : null);
           }}
+          onMouseDown={(e) => e.preventDefault()}
           size="icon-xs"
           type="button"
           variant="ghost"
@@ -232,6 +270,10 @@ function DocumentPropertyAddForm({
         const k = newPropKey.trim();
         if (!k) {
           setNewPropKeyError(t("validation.required"));
+          return;
+        }
+        if (isReservedPropertyKey(k)) {
+          setNewPropKeyError(t("templateEditor.propertyKeyReserved"));
           return;
         }
         onSubmitNewProp(k, newPropValue.trim());

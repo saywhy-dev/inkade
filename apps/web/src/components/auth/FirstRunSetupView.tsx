@@ -16,6 +16,7 @@ import {
   FormMessage,
   InlineCallout,
   Input,
+  resolveUserFacingError,
 } from "@inkade/ui";
 import { useInkadeMutation } from "@inkade/sdk/react";
 import { SparklesIcon } from "@inkade/ui/icons";
@@ -119,9 +120,7 @@ export function FirstRunSetupView({ onComplete }: FirstRunSetupViewProps): React
 
                 {setupMutation.error && (
                   <InlineCallout role="alert" tone="danger">
-                    {setupMutation.error instanceof Error
-                      ? setupMutation.error.message
-                      : t("auth.setupFailed")}
+                    {resolveUserFacingError(setupMutation.error).description}
                   </InlineCallout>
                 )}
 

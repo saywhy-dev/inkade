@@ -103,7 +103,6 @@ function SecuritySandboxDetailsDisclosure({
               mono: true,
             },
           ]}
-          variant="card"
         />
       </SettingRow>
 

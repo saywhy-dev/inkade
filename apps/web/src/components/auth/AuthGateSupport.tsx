@@ -7,6 +7,7 @@ import {
   CardHeader,
   CardPanel,
   CardTitle,
+  resolveUserFacingError,
 } from "@inkade/ui";
 import type React from "react";
 import { createContext, Suspense, useContext } from "react";
@@ -127,15 +128,14 @@ export function AuthBootstrapErrorShell({
   const { t } = useInkadeTranslation();
   const existingBaseUrl = getEffectiveServerBaseUrl();
   const initialRemoteUrl = /^https?:\/\//i.test(existingBaseUrl) ? existingBaseUrl : "";
+  const errorDescription = resolveUserFacingError(error).description;
   return (
     <div className="flex min-h-svh items-center justify-center bg-background p-4">
       <div className="w-full max-w-xl space-y-4">
         <Card className="mx-auto w-full max-w-md">
           <CardHeader>
             <CardTitle>{t("auth.cannotConnectTitle")}</CardTitle>
-            <CardDescription>
-              {error instanceof Error ? error.message : t("auth.cannotConnectFallback")}
-            </CardDescription>
+            <CardDescription>{errorDescription}</CardDescription>
           </CardHeader>
           <CardPanel>
             <Button onClick={onRetry}>{t("auth.retryConnect")}</Button>

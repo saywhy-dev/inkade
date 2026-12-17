@@ -1,0 +1,15 @@
+# Proposal: Inkade v1.0 Pre-Release Blocker Remediation
+
+## Why
+A 6-dimensional deep pre-release audit of `dev @ 312ad641` (Security/Scope/Sandbox, Data Integrity/DB/Sync V3, Multi-Surface Packaging, Web PWA/Editor/UX, CI/CD/Compliance/Privacy/Docs, and Live Verification Gates) identified **10 P0 release blockers** and **9 groups (22 sub-items) of P1 high-priority defects** that block Inkade's first public release despite passing existing static and unit test gates.
+
+## What Changes
+Root-cause remediate every P0 and P1 finding across the full Inkade stack without weakening any existing ratchet or gate:
+1. **Security & Isolation (P0-01, P0-02, P1-03, P1-07)**: Close the unauthenticated Digital Garden Saved View filter bypass, isolate/clear cross-account localStorage drafts and conflict markers, and close all 7 server scope/SSRF/bootstrap gaps.
+2. **Data Durability & Sync V3 Reliability (P0-03..06, P1-04..06)**: Make SQLite pre-migration hot backup restore atomic and fail-closed on missing DB with corrupted/restoring artifacts; schedule & release Sync V3 blob staging quota; rebuild attachment bindings on revision restore and protect revision/artifact blobs from orphan GC; upgrade workspace ZIP fidelity and correct backup scope copy; make `SIGTERM` graceful drain + post-commit cleanup durable; fix 4 client draft/optimistic-lock loss paths, protocol-mismatch dead-lettering, and multi-tab OPFS failure/split-brain recovery.
+3. **Sub-Path Mounting, PWA & Multi-Surface Packaging (P0-09, P0-10, P1-01, P1-02, P1-07, P1-08)**: Make direct `INKADE_BASE_PATH` mounting work end-to-end across server routes, public links, and healthchecks; fix stale SW reload loops on public/pre-auth routes; fix Docker Compose env forwarding, ADE plugin zip bundling, and bind-mount guidance; establish reproducible Desktop sidecar/web-dist/entitlements/remote-sandbox-CSP build chain; add Firefox AMO mandatory `data_collection_permissions` and align Clipper version; add Mobile editor-host `ErrorBoundary`, WebView handshake timeout, iOS local-network/ATS parity, and Android APK bundle verification.
+4. **Release Engineering, Compliance, Privacy & Docs (P0-07, P0-08, P1-09)**: Scrub all 138 personal path & internal thread references with a regression guard; fix `check:ratchet-lock --ci-auto` for release tags & initial `main` pushes; make README Quick Start copy-paste runnable; add `release.yml`, `CHANGELOG.md`, unified `INKADE_VERSION` parity check, Cargo.lock/vendored license coverage + `THIRD-PARTY-NOTICES.md` completion, and update `docs/INTEGRATION-GUIDE.md` to Sync V3 / 40 MCP tools.
+
+## Non-Goals
+- Do NOT run destructive `git filter-repo` history rewriting inside automated Spec Harness waves (git history policy will be executed manually by the repo owner before pushing public tags).
+- Do NOT convert private workspace packages to public npm registry packages in this change unless explicitly requested; instead align `docs/INTEGRATION-GUIDE.md` with actual monorepo / ADE plugin zip distribution.

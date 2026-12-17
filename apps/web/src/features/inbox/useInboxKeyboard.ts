@@ -31,6 +31,7 @@ interface InboxKeyboardDeps {
   readonly setSnoozePopoverOpen: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setMoveMenuOpen: (open: boolean) => void;
   readonly setDispatchTarget: (target: DispatchAdeTarget | null) => void;
+  readonly onRequestClearReadPreview?: (() => void) | undefined;
   readonly clearReadMutation: { readonly isPending: boolean; readonly mutate: () => void };
   readonly approveBindingMutation: {
     readonly isPending: boolean;
@@ -192,7 +193,10 @@ export function processInboxKeyDown(event: KeyboardEvent, deps: InboxKeyboardDep
 
   if (event.shiftKey && event.key === "Backspace") {
     event.preventDefault();
-    if (!deps.clearReadMutation.isPending && !deps.isReadOnly) deps.clearReadMutation.mutate();
+    if (!deps.clearReadMutation.isPending && !deps.isReadOnly) {
+      if (deps.onRequestClearReadPreview) deps.onRequestClearReadPreview();
+      else deps.clearReadMutation.mutate();
+    }
     return;
   }
   if (isEditableEventTarget(event.target)) {

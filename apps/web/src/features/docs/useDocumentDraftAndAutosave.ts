@@ -30,6 +30,7 @@ interface ConflictRestoreInput {
   readonly documentId?: DocumentId | undefined;
   readonly workspaceScope: string;
   readonly canonicalEditorBody: string;
+  readonly cleanServerMarkdown: string | null;
 }
 
 type DraftSessionResetArgs = Pick<
@@ -51,13 +52,14 @@ type DraftSessionResetArgs = Pick<
 > & {
   readonly restoreInput: ConflictRestoreInput;
   readonly lastCleanServerBodyRef: React.MutableRefObject<string | null>;
+  readonly lastCleanServerMarkdownRef: React.MutableRefObject<string | null>;
 };
 
 function resetDraftSessionState(args: DraftSessionResetArgs): void {
   const {
     restoreInput, mode, latestDraftRef, primaryScrollRef, tocJumpLockUntilRef, activeHeadingStore,
     setViewModeOverride, setEditorMode, setFindOpen, setSelectedReaderQuote, setShowAgentDiff,
-    setConflict, lastCleanServerBodyRef, setDraftMarkdown, setIsDirty, setAutosaveStatus,
+    setConflict, lastCleanServerBodyRef, lastCleanServerMarkdownRef, setDraftMarkdown, setIsDirty, setAutosaveStatus,
   } = args;
   const restorableConflict = restoreInput.documentId
     ? readRestorableConflictEmergencyDraft(restoreInput.workspaceScope, restoreInput.documentId)
@@ -73,6 +75,7 @@ function resetDraftSessionState(args: DraftSessionResetArgs): void {
   if (restorableConflict) {
     setConflict({ serverDoc: restorableConflict.serverDoc });
     lastCleanServerBodyRef.current = restoreInput.canonicalEditorBody;
+    lastCleanServerMarkdownRef.current = restorableConflict.serverDoc.contentMarkdown;
     latestDraftRef.current = restorableConflict.contentMarkdown;
     setDraftMarkdown(restorableConflict.contentMarkdown);
     setIsDirty(true);
@@ -81,6 +84,7 @@ function resetDraftSessionState(args: DraftSessionResetArgs): void {
   }
   setConflict(null);
   lastCleanServerBodyRef.current = null;
+  lastCleanServerMarkdownRef.current = restoreInput.cleanServerMarkdown ?? null;
   latestDraftRef.current = "";
   setDraftMarkdown("");
   setIsDirty(false);
@@ -179,22 +183,31 @@ export function useDocumentDraftAndAutosave({
   const lastCleanServerBodyRef = useRef<string | null>(
     doc?.id === documentId ? canonicalEditorBody : null,
   );
+  const lastCleanServerMarkdownRef = useRef<string | null>(
+    doc && doc.id === documentId ? doc.contentMarkdown : null,
+  );
 
   const conflictRestoreInputRef = useRef<ConflictRestoreInput>({
     documentId,
     workspaceScope,
     canonicalEditorBody,
+    cleanServerMarkdown: doc && doc.id === documentId ? doc.contentMarkdown : null,
   });
   useLayoutEffect(() => {
-    conflictRestoreInputRef.current = { documentId, workspaceScope, canonicalEditorBody };
-  }, [canonicalEditorBody, documentId, workspaceScope]);
+    conflictRestoreInputRef.current = {
+      documentId,
+      workspaceScope,
+      canonicalEditorBody,
+      cleanServerMarkdown: doc && doc.id === documentId ? doc.contentMarkdown : null,
+    };
+  }, [canonicalEditorBody, doc, documentId, workspaceScope]);
 
   useEffect(() => {
     resetDraftSessionState({
       restoreInput: conflictRestoreInputRef.current,
       mode, latestDraftRef, primaryScrollRef, tocJumpLockUntilRef, activeHeadingStore,
       setViewModeOverride, setEditorMode, setFindOpen, setSelectedReaderQuote, setShowAgentDiff,
-      setConflict, lastCleanServerBodyRef, setDraftMarkdown, setIsDirty, setAutosaveStatus,
+      setConflict, lastCleanServerBodyRef, lastCleanServerMarkdownRef, setDraftMarkdown, setIsDirty, setAutosaveStatus,
     });
   }, [
     activeHeadingStore, effectiveSessionKey, latestDraftRef, mode, primaryScrollRef,
@@ -204,7 +217,7 @@ export function useDocumentDraftAndAutosave({
 
   const { handleImmediateSave, cancelDebouncedAutosave } = useDocumentSingleFlightAutosave({
     documentId, doc, editing, isReadOnly, draftMarkdown, canonicalEditorBody,
-    setDraftMarkdown, latestDraftRef, lastCleanServerBodyRef, isDirty, setIsDirty,
+    setDraftMarkdown, latestDraftRef, lastCleanServerBodyRef, lastCleanServerMarkdownRef, isDirty, setIsDirty,
     setAutosaveStatus, conflict, setConflict, editorRef, saveMutation, onSaveAckRef, autosaveDebounceMs,
   });
 

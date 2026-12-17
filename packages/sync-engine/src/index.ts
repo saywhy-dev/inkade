@@ -20,6 +20,7 @@ export type {
   StageOfflineAttachmentResult,
   SyncEngineOperationErrorCode,
   SyncEngineOptions,
+  SyncLocalProjectionEvent,
   SyncTabRpcForwarder,
   VerifyReplicaResult,
 } from "./core/engine-types.ts";

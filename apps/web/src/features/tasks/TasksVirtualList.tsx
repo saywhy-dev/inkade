@@ -1,13 +1,9 @@
 import {
-  asProjectId,
-  asSpaceId,
-  type ProjectId,
-  type SpaceId,
   type TaskBucket,
   type TaskId,
   type TaskRecord,
 } from "@inkade/core";
-import { Card, Checkbox, cn, OptionalSelect, Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@inkade/ui";
+import { Checkbox, cn } from "@inkade/ui";
 import {
   AlertTriangleIcon,
   CalendarIcon,
@@ -19,14 +15,12 @@ import {
   SunIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { shiftDailyDate } from "../shell/dates.ts";
 import { openBindingInHostOrTab } from "../shell/embed-host-bridge.ts";
 import { useAncestorScrollMetrics, useListVirtualizer } from "../shell/use-list-virtualizer.ts";
-import { TASK_COMPOSER_SELECT_SIZE } from "./composer/useTaskComposerState.ts";
-import { TaskComposer } from "./composer/TaskComposer.tsx";
+import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { TaskItemCard } from "./TaskItemCard.tsx";
-import { filterProjectsForSpace, resolveProjectSelectionAfterSpaceChange, resolveSpaceAfterProjectSelection } from "./tasks-quick-add-scope.ts";
 import { buildTasksVirtualRows } from "./tasks-list-rows.ts";
 import type { TaskSectionIconKey, TasksFlatVirtualRow } from "./types.ts";
 import type { TasksWorkspaceState } from "./useTasksWorkspace.ts";
@@ -57,128 +51,44 @@ function resolveGroupDefaultScheduleDate(
   return todayStr;
 }
 
-function GroupQuickAddRow({
+function GroupQuickAddTrigger({
   row,
-  isOpen,
   state,
-  onOpen,
-  onClose,
 }: {
   readonly row: Extract<TasksFlatVirtualRow, { readonly kind: "group-add" }>;
-  readonly isOpen: boolean;
   readonly state: TasksWorkspaceState;
-  readonly onOpen: (key: string) => void;
-  readonly onClose: () => void;
 }): React.ReactElement | null {
-  const [spaceId, setSpaceId] = useState<SpaceId | null>(state.spaceFilter);
-  const [projectId, setProjectId] = useState<ProjectId | null>(state.projectFilter);
-
   if (state.isReadOnly) return null;
 
-  if (!isOpen) {
-    return (
+  const handleOpenQuickCapture = (): void => {
+    const scheduledDate = resolveGroupDefaultScheduleDate(
+      row.bucket,
+      state.todayStr,
+      state.tomorrowStr,
+    );
+    const activeProject = state.projectFilter ? state.projectById.get(state.projectFilter) : undefined;
+    const prefillSpaceId = state.spaceFilter ?? activeProject?.spaceId;
+    useWorkspaceShellStore.getState().openQuickCapture({
+      target: "task",
+      ...(prefillSpaceId ? { spaceId: prefillSpaceId } : {}),
+      ...(state.projectFilter ? { projectId: state.projectFilter } : {}),
+      ...(scheduledDate ? { scheduledDate } : {}),
+      ...(row.scheduledSlot ? { scheduledSlot: row.scheduledSlot } : {}),
+    });
+  };
+
+  return (
+    <div className="py-1">
       <button
         className="inline-flex w-fit cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         data-testid={`tasks-group-add-${row.bucket}`}
-        onClick={() => onOpen(row.key)}
+        onClick={handleOpenQuickCapture}
         type="button"
       >
         <PlusIcon className="size-3.5" />
         <span>{state.t("tasks.groupAddTask")}</span>
       </button>
-    );
-  }
-
-  const activeSpaces = state.spaces.filter((space) => space.archivedAt === null);
-  const activeProjects = state.projects.filter((project) => project.archivedAt === null);
-  const resolvedSpaceId = spaceId ?? state.spaceFilter ?? activeSpaces[0]?.id ?? null;
-  const spaceProjects = filterProjectsForSpace(activeProjects, resolvedSpaceId ?? "");
-  const defaultScheduledDate = resolveGroupDefaultScheduleDate(
-    row.bucket,
-    state.todayStr,
-    state.tomorrowStr,
-  );
-  const contextDefaults = {
-    scheduledDate: defaultScheduledDate,
-    scheduledSlot: row.scheduledSlot ?? null,
-  };
-
-  const handleSpaceChange = (nextSpaceId: SpaceId): void => {
-    const nextProjectId = resolveProjectSelectionAfterSpaceChange(
-      activeProjects,
-      projectId,
-      nextSpaceId,
-    );
-    if (nextProjectId !== projectId) setProjectId(nextProjectId);
-    setSpaceId(nextSpaceId);
-  };
-
-  const handleProjectChange = (nextProjectId: ProjectId | null): void => {
-    setProjectId(nextProjectId);
-    const nextSpaceId = resolveSpaceAfterProjectSelection(activeProjects, nextProjectId);
-    if (nextSpaceId) setSpaceId(nextSpaceId);
-  };
-
-  const scopeChips = (
-    <div className="contents" data-testid="tasks-group-add-scope">
-      {resolvedSpaceId ? (
-        <Select onValueChange={(value) => value && handleSpaceChange(asSpaceId(value))} value={resolvedSpaceId}>
-          <SelectTrigger
-            aria-label={state.t("projects.spaceLabel")}
-            className="w-28 text-xs"
-            size={TASK_COMPOSER_SELECT_SIZE}
-          >
-            <SelectValue>{activeSpaces.find((space) => space.id === resolvedSpaceId)?.name ?? ""}</SelectValue>
-          </SelectTrigger>
-          <SelectPopup>
-            {activeSpaces.map((space) => (
-              <SelectItem key={space.id} value={space.id}>{space.name}</SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-      ) : null}
-      {activeProjects.length > 0 ? (
-        <OptionalSelect
-          ariaLabel={state.t("tasks.projectLabel")}
-          className="w-28 text-xs"
-          emptyLabel={state.t("tasks.noProjectOption")}
-          onValueChange={(next) => handleProjectChange(next ? asProjectId(next) : null)}
-          options={spaceProjects.map((project) => ({ value: project.id, label: `${project.keyPrefix} · ${project.name}` }))}
-          placeholder={state.t("tasks.projectLabel")}
-          size={TASK_COMPOSER_SELECT_SIZE}
-          value={projectId}
-        />
-      ) : null}
     </div>
-  );
-
-  return (
-    <Card className="gap-0 px-3 py-2">
-      <TaskComposer
-        autoFocus
-        contextChips={scopeChips}
-        contextDefaults={contextDefaults}
-        formTestId={`tasks-group-add-form-${row.bucket}`}
-        isPending={state.quickAddMutation.isPending}
-        onCancel={onClose}
-        onEmptyOutsideBlur={onClose}
-        onSubmit={(payload) =>
-          state.quickAddMutation
-            .mutateAsync({
-              rawText: payload.rawText,
-              dismissedTokenIds: payload.dismissedTokenIds,
-              descriptionMarkdown: payload.descriptionMarkdown,
-              contextDefaults,
-              spaceId: resolvedSpaceId ?? undefined,
-              projectId: projectId ?? null,
-            })
-            .then(() => undefined)
-        }
-        placeholder={state.t("tasks.boardQuickAddPlaceholder")}
-        referenceDate={state.todayStr}
-        variant="inline"
-      />
-    </Card>
   );
 }
 
@@ -286,20 +196,14 @@ function TasksVirtualRowContent({
   row,
   index,
   state,
-  activeGroupAddKey,
-  onOpenGroupAdd,
-  onCloseGroupAdd,
 }: {
   readonly row: TasksFlatVirtualRow;
   readonly index: number;
   readonly state: TasksWorkspaceState;
-  readonly activeGroupAddKey: string | null;
-  readonly onOpenGroupAdd: (key: string) => void;
-  readonly onCloseGroupAdd: () => void;
 }): React.ReactElement | null {
   if (row.kind === "header") {
     return (
-      <div className={cn(index > 0 && "pt-2")} data-task-bucket={row.bucket}>
+      <div className={cn("pb-1", index > 0 && "pt-3")} data-task-bucket={row.bucket}>
         <h2
           className={cn("inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring", row.toneClass)}
           data-task-group-header={row.bucket}
@@ -313,15 +217,7 @@ function TasksVirtualRowContent({
     );
   }
   if (row.kind === "group-add") {
-    return (
-      <GroupQuickAddRow
-        isOpen={activeGroupAddKey === row.key}
-        onClose={onCloseGroupAdd}
-        onOpen={onOpenGroupAdd}
-        row={row}
-        state={state}
-      />
-    );
+    return <GroupQuickAddTrigger row={row} state={state} />;
   }
   if (row.kind === "completed-toggle") {
     return (
@@ -353,7 +249,6 @@ export function TasksVirtualList({
   scrollToTaskIdRef,
 }: TasksVirtualListProps): React.ReactElement {
   const { t, groupFilter, statusFilter, showCompletedInAll, filteredTasks, bucketedGroups, rowRefs } = state;
-  const [activeGroupAddKey, setActiveGroupAddKey] = useState<string | null>(null);
   const suppressDateDedupe =
     state.searchQuery.trim().length > 0 ||
     state.extraRuleCount > 0 ||
@@ -401,7 +296,7 @@ export function TasksVirtualList({
       virtualRows[index]?.kind === "task" ? (state.showCardDetails ? 112 : 60) : 34,
     scrollMargin,
     overscan: 8,
-    gap: state.showCardDetails ? 8 : 2,
+    gap: 0,
     getItemKey: (index) => virtualRows[index]?.key ?? index,
   });
 
@@ -448,10 +343,7 @@ export function TasksVirtualList({
               style={{ transform: `translateY(${virtualRow.start - virtualizer.options.scrollMargin}px)` }}
             >
               <TasksVirtualRowContent
-                activeGroupAddKey={activeGroupAddKey}
                 index={virtualRow.index}
-                onCloseGroupAdd={() => setActiveGroupAddKey(null)}
-                onOpenGroupAdd={(key) => setActiveGroupAddKey(key)}
                 row={row}
                 state={state}
               />

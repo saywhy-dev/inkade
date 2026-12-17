@@ -1,9 +1,6 @@
-import type { InkadeClient } from "@inkade/sdk";
 import { applyUiAppearanceToDocument, PREFERS_DARK_MEDIA_QUERY } from "@inkade/ui/appearance";
-import { saveClipperSettings } from "../shared/storage/settings.ts";
 import type {
   ClipperAccentPreset,
-  ClipperSettings,
   ClipperSurfaceTheme,
 } from "../shared/storage/types.ts";
 
@@ -59,47 +56,4 @@ export function syncClipperSystemTheme(preferences?: ClipperThemePreferences): (
     darkQuery.removeEventListener("change", onChange);
     reducedMotionQuery.removeEventListener("change", onChange);
   };
-}
-
-export interface SyncAppearanceFromServerResult {
-  readonly synced: boolean;
-  readonly settings: ClipperSettings;
-}
-
-/**
- * Pulls appearance settings (surface theme, accent, Control UI skin, icon pack)
- * from the connected Inkade server when `followMainAppAppearance` is active.
- */
-export async function syncAppearanceFromServer(
-  client: InkadeClient,
-  current: ClipperSettings,
-  options?: { readonly force?: boolean | undefined },
-): Promise<SyncAppearanceFromServerResult> {
-  if (!options?.force && !current.followMainAppAppearance) {
-    return { synced: false, settings: current };
-  }
-  const record = await client.preferences.get();
-  const appearance = record.preferences.appearance;
-  if (!appearance) {
-    return { synced: false, settings: current };
-  }
-  const nextSurfaceTheme: ClipperSurfaceTheme =
-    appearance.themePreference === "system" ? "system" : appearance.surfaceTheme;
-
-  const changed =
-    nextSurfaceTheme !== current.surfaceTheme ||
-    appearance.accentPreset !== current.accentPreset ||
-    appearance.uiSkinId !== current.uiSkinId ||
-    appearance.iconPackPreference !== current.iconPackPreference;
-
-  if (!changed) {
-    return { synced: true, settings: current };
-  }
-  const saved = await saveClipperSettings({
-    surfaceTheme: nextSurfaceTheme,
-    accentPreset: appearance.accentPreset,
-    uiSkinId: appearance.uiSkinId,
-    iconPackPreference: appearance.iconPackPreference,
-  });
-  return { synced: true, settings: saved };
 }

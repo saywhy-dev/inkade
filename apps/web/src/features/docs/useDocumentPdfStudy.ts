@@ -65,6 +65,7 @@ function usePdfAssetActions({
         inkadeNotifier.success(t("pdfStudy.annotationAddedToast", { page: input.page }));
       } catch (err) {
         inkadeNotifier.error(t("pdfStudy.annotationAddFailedToast"), err);
+        throw err;
       }
     },
     [client, documentId, onAnnotationCreated, pdfAsset, queryClient, t],
@@ -75,7 +76,10 @@ function usePdfAssetActions({
       if (!pdfAsset || !documentId) return;
       try {
         await client.pdf.deleteAnnotation(pdfAsset.id, annotationId);
-        await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.pdfAssetByDocument(documentId) });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.pdfAssetByDocument(documentId) }),
+          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(documentId) }),
+        ]);
         inkadeNotifier.success(t("pdfStudy.annotationRemovedToast"));
       } catch (err) {
         inkadeNotifier.error(t("pdfStudy.annotationDeleteFailedToast"), err);

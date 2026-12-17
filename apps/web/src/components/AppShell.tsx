@@ -78,7 +78,11 @@ function AppShellGlobalBanner({
       onRetryRealtime();
     }
     if (syncActions && phase !== "offline_local") {
-      await syncActions.triggerSyncNow();
+      if (syncActions.isDegraded) {
+        await syncActions.retryStart();
+      } else {
+        await syncActions.triggerSyncNow();
+      }
     }
   }, [onRetryRealtime, retryAuthOnline, syncActions]);
 

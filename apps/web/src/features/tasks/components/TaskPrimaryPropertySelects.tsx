@@ -1,5 +1,4 @@
 import {
-  asProjectId,
   asWorkflowStateId,
   type ProjectId,
   type ProjectRecord,
@@ -7,7 +6,6 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  OptionalSelect,
   Select,
   SelectItem,
   SelectPopup,
@@ -15,8 +13,8 @@ import {
   SelectValue,
   StatusDot,
 } from "@inkade/ui";
-import { FolderKanbanIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { ProjectPicker } from "../../shell/pickers/ProjectPicker.tsx";
 import { getWorkflowStateCategoryStyle } from "../../shared/task-presenters.ts";
 
 export function TaskPrimaryPropertySelects({
@@ -67,23 +65,15 @@ export function TaskPrimaryPropertySelects({
         </Select>
       ) : null}
 
-      <OptionalSelect
+      <ProjectPicker
         ariaLabel={t("tasks.projectLabel")}
         className="h-7 w-auto min-w-28 max-w-full text-xs"
+        clearLabel={t("tasks.noProjectOption")}
         disabled={readonly}
-        emptyLabel={t("tasks.noProjectOption")}
-        onValueChange={(next) => onSelectProjectId(next ? asProjectId(next) : null)}
-        options={spaceProjects.map((project) => ({
-          value: project.id,
-          label: (
-            <span className="inline-flex min-w-0 max-w-full items-center gap-1">
-              <FolderKanbanIcon className="size-3 shrink-0" />
-              <span className="min-w-0 truncate">{project.keyPrefix} · {project.name}</span>
-            </span>
-          ),
-        }))}
+        onChange={onSelectProjectId}
         placeholder={t("tasks.projectLabel")}
-        size="sm"
+        projects={spaceProjects}
+        size="xs"
         testId="task-detail-project-select"
         value={projectIdDraft}
       />

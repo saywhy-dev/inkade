@@ -1,7 +1,6 @@
 import type React from "react";
 import { useEffect, useLayoutEffect, useRef } from "react";
 
-export const INKADE_UI_OVERLAY_ATTR = "data-inkade-ui-overlay";
 export const OVERLAY_OWNER_ATTR = "data-inkade-overlay-owner";
 
 /** Passive popups never own Escape/dismissal semantics, matching `shortcuts.ts`. */
@@ -75,6 +74,17 @@ function hasHigherOrNestedOpenPopup(
   }
   return false;
 }
+
+export {
+  INKADE_UI_OVERLAY_ATTR,
+  InkadePaperScopeProvider,
+  InkadePortal,
+  isInsideInkadeOverlay,
+  useSkinScopeAttributes,
+  type InkadePortalProps,
+  type InkadeSkinScopeAttributes,
+  type UseSkinScopeAttributesOptions,
+} from "./overlay-scope.tsx";
 
 export interface UseOverlayDismissOptions {
   readonly open: boolean;

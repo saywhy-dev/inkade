@@ -263,8 +263,9 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       });
 
       await waitForCondition(
-        () => harness!.container.textContent?.includes("Invalid bearer token") ?? false,
-        { label: "401 token error shown" },
+        () =>
+          harness!.container.textContent?.includes("Authentication is required") ?? false,
+        { label: "localized 401 token error shown" },
       );
 
       expect(window.localStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();

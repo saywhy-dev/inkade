@@ -14,8 +14,8 @@ import {
   BUBBLE_MENU_PLUGIN_KEYS,
   dispatchBubbleMenuMeta,
   extractSelectionAnchorWithContext,
-  resolveEditorDomAnchor,
   shouldShowSelectionBubble,
+  useEditorDomAnchor,
 } from "./floating-menu-helpers.ts";
 
 export type BubbleDrawerState =
@@ -68,34 +68,9 @@ export function useSelectionBubbleController(
   scrollTarget: HTMLElement | Window | undefined,
 ) {
   const [drawer, setDrawer] = useState<BubbleDrawerState>(CLOSED_BUBBLE_DRAWER);
-  const [editorDom, setEditorDom] = useState<Element | null>(() => resolveEditorDomAnchor(editor));
+  const editorDom = useEditorDomAnchor(editor);
   const drawerKind = drawer.kind;
   const prevDisabledRef = useRef(disabled);
-
-  useEffect(() => {
-    let rafId: number | undefined;
-    const syncEditorDom = (): void => {
-      rafId = undefined;
-      const next = resolveEditorDomAnchor(editor);
-      setEditorDom((prev) => (prev === next ? prev : next));
-    };
-    const scheduleSync = (): void => {
-      if (typeof requestAnimationFrame !== "function") {
-        syncEditorDom();
-        return;
-      }
-      if (rafId !== undefined) cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(syncEditorDom);
-    };
-    scheduleSync();
-    editor.on("mount", scheduleSync);
-    return () => {
-      if (rafId !== undefined && typeof cancelAnimationFrame === "function") {
-        cancelAnimationFrame(rafId);
-      }
-      editor.off("mount", scheduleSync);
-    };
-  }, [editor]);
 
   useEffect(() => {
     if (typeof requestAnimationFrame === "undefined") return;

@@ -1,5 +1,4 @@
 import {
-  asSpaceId,
   type DocumentSummary,
   type Space,
   type SpaceId,
@@ -11,16 +10,10 @@ import {
   Badge,
   Button,
   DocumentKindIcon,
-  Menu,
-  MenuPopup,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuTrigger,
   Popover,
   PopoverPopup,
   PopoverTrigger,
   SelectPopoverList,
-  SpaceColorBadge,
   SpaceIcon,
   StatusDot,
 } from "@inkade/ui";
@@ -32,6 +25,7 @@ import {
 } from "../document-presenters.ts";
 import { getTaskPriorityLabelKey, getTaskPriorityStyle } from "../../shared/task-presenters.ts";
 import { ClipFavicon } from "../../shared/clip-media.tsx";
+import { SpacePicker } from "../../shell/pickers/SpacePicker.tsx";
 import { extractDisplayProperties } from "../../shell/typed-properties.ts";
 
 export function TitleCell({ doc }: { readonly doc: DocumentSummary }): React.ReactElement {
@@ -73,7 +67,7 @@ export function SpaceMenuCell({
   if (isReadOnly) {
     return (
       <span className="inline-flex max-w-32 items-center gap-1.5 px-1.5 py-0.5 text-xs text-foreground/85">
-        <SpaceColorBadge color={space?.color} size="sm" />
+        <SpaceIcon color={space?.color} icon={space?.icon} size="xs" />
         {space?.name ? (
           <span className="truncate">{space.name}</span>
         ) : (
@@ -86,46 +80,33 @@ export function SpaceMenuCell({
   }
   return (
     <div onClick={(e) => e.stopPropagation()}>
-      <Menu>
-        <MenuTrigger
-          render={
-            <button
-              aria-label={
-                space?.name
-                  ? `${space.name} — ${t("library.quickMoveSpaceAria")}`
-                  : t("library.quickMoveSpaceAria")
-              }
-              className="inline-flex max-w-32 cursor-pointer items-center gap-1.5 rounded px-1.5 py-0.5 text-xs text-foreground/85 transition-colors hover:bg-muted"
-              title={t("library.quickMoveSpaceAria")}
-              type="button"
-            />
-          }
-        >
-          <SpaceColorBadge color={space?.color} size="sm" />
-          {space?.name ? (
-            <span className="truncate">{space.name}</span>
-          ) : (
-            <span aria-hidden="true" className="truncate">
-              —
-            </span>
-          )}
-        </MenuTrigger>
-        <MenuPopup align="start">
-          <MenuRadioGroup
-            onValueChange={(nextSpaceId) => {
-              if (typeof nextSpaceId === "string") onMoveSpace(doc.id, asSpaceId(nextSpaceId));
-            }}
-            value={doc.spaceId}
+      <SpacePicker
+        align="start"
+        onChange={(nextSpaceId) => onMoveSpace(doc.id, nextSpaceId)}
+        spaces={activeSpaces}
+        trigger={
+          <button
+            aria-label={
+              space?.name
+                ? `${space.name} — ${t("library.quickMoveSpaceAria")}`
+                : t("library.quickMoveSpaceAria")
+            }
+            className="inline-flex max-w-32 cursor-pointer items-center gap-1.5 rounded px-1.5 py-0.5 text-xs text-foreground/85 transition-colors hover:bg-muted"
+            title={t("library.quickMoveSpaceAria")}
+            type="button"
           >
-            {activeSpaces.map((s) => (
-              <MenuRadioItem closeOnClick key={s.id} value={s.id}>
-                <SpaceIcon color={s.color} icon={s.icon} size="xs" tone="mono" />
-                <span>{s.name}</span>
-              </MenuRadioItem>
-            ))}
-          </MenuRadioGroup>
-        </MenuPopup>
-      </Menu>
+            <SpaceIcon color={space?.color} icon={space?.icon} size="xs" />
+            {space?.name ? (
+              <span className="truncate">{space.name}</span>
+            ) : (
+              <span aria-hidden="true" className="truncate">
+                —
+              </span>
+            )}
+          </button>
+        }
+        value={doc.spaceId}
+      />
     </div>
   );
 }

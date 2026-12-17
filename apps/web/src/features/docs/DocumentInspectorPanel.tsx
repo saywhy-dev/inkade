@@ -122,6 +122,7 @@ function InspectorActivityTabPanel({
             onShareExpiryChange={data.setShareExpiry}
             onShareOpenChange={data.setShareOpen}
             shareExpiry={data.shareExpiry}
+            shareLinks={data.shareLinks}
             shareOpen={data.shareOpen}
           />
         </>
@@ -164,6 +165,19 @@ function InspectorTabPanelBody({
         bindings={data.filteredBindings}
         doc={doc}
         isReadOnly={data.isReadOnly}
+        onAskFromComment={(comment) => {
+          const quote = comment.anchor?.quote ?? "";
+          dispatchOrOpenThreadDialog(
+            {
+              target: { entityType: "document", entityId: doc.id },
+              spaceId: doc.spaceId,
+              title: doc.title,
+              selectionAnchor: { quote },
+              excerpt: quote,
+            },
+            data.setDispatchTarget,
+          );
+        }}
         onOpenBinding={data.handleOpenBinding}
       />
     );
@@ -180,6 +194,7 @@ function InspectorTabPanelBody({
         backlinksView={data.backlinksView}
         graphData={data.graphQuery.data}
         graphDepth={data.graphDepth}
+        graphError={data.graphQuery.isError}
         graphPending={data.graphQuery.isPending}
         linkingMentionKey={data.linkingMentionKey}
         onChangeBacklinksView={data.setBacklinksView}
@@ -191,6 +206,7 @@ function InspectorTabPanelBody({
         onNavigateDoc={data.handleNavigateDoc}
         onOpenRelatedDoc={data.handleOpenRelatedDoc}
         onRetryBacklinks={() => void data.backlinksQuery.refetch()}
+        onRetryGraph={() => void data.graphQuery.refetch()}
         onSelectGraphDoc={(targetDocId) => data.navigation.openDocument(targetDocId)}
         outboundRelations={data.outboundRelations}
         relatedDocs={data.relatedDocs}
@@ -203,11 +219,7 @@ function InspectorTabPanelBody({
   return <InspectorActivityTabPanel data={data} doc={doc} onDispatchAde={onDispatchAde} />;
 }
 
-/**
- * Orthogonal 4-tab Document Inspector (`大纲` · `批注与讨论` · `关系` · `动态与信息`)
- * shared across AppShell right rail and drawer chrome.
- */
-export function DocumentInspectorPanel({
+function DocumentInspectorPanelContent({
   documentId,
   fallbackDoc = null,
   selectedNodeId = null,
@@ -259,4 +271,12 @@ export function DocumentInspectorPanel({
       <DispatchAdeDialog onClose={() => data.setDispatchTarget(null)} target={data.dispatchTarget} />
     </div>
   );
+}
+
+/**
+ * Orthogonal 4-tab Document Inspector (`大纲` · `批注与讨论` · `关系` · `动态与信息`)
+ * shared across AppShell right rail and drawer chrome.
+ */
+export function DocumentInspectorPanel(props: DocumentInspectorPanelProps): React.ReactElement {
+  return <DocumentInspectorPanelContent key={props.documentId ?? "none"} {...props} />;
 }

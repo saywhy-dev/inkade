@@ -9,18 +9,18 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
-  Input,
-  OptionalSelect,
   Select,
   SelectItem,
   SelectPopup,
   SelectTrigger,
   SelectValue,
+  TagChipsInput,
   Textarea,
 } from "@inkade/ui";
 import { CloseIcon, CloudUploadIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useMemo, useRef } from "react";
+import { useRef } from "react";
+import { SpacePicker } from "../../../features/shell/pickers/SpacePicker.tsx";
 
 export interface ImportSourceFormProps {
   readonly activeSpaces: readonly Space[];
@@ -30,8 +30,8 @@ export interface ImportSourceFormProps {
   readonly onConflictPolicyChange: (next: ImportConflictPolicy) => void;
   readonly importSpaceId: SpaceId | null;
   readonly onSpaceChange: (next: SpaceId | null) => void;
-  readonly importTagsRaw: string;
-  readonly onTagsChange: (next: string) => void;
+  readonly importTags: readonly string[];
+  readonly onTagsChange: (next: readonly string[]) => void;
   readonly selectedImportFile: File | null;
   readonly onFileChange: (file: File | null) => void;
   readonly textPayload: string;
@@ -205,7 +205,7 @@ export function ImportSourceForm({
   onConflictPolicyChange,
   importSpaceId,
   onSpaceChange,
-  importTagsRaw,
+  importTags,
   onTagsChange,
   selectedImportFile,
   onFileChange,
@@ -215,10 +215,6 @@ export function ImportSourceForm({
   onPreview,
 }: ImportSourceFormProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const spaceOptions = useMemo(
-    () => activeSpaces.map((s) => ({ value: s.id, label: s.name })),
-    [activeSpaces],
-  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -232,22 +228,21 @@ export function ImportSourceForm({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">
           <label className="text-xs font-medium text-foreground">{t("importHub.targetSpaceLabel")}</label>
-          <OptionalSelect<SpaceId>
+          <SpacePicker
+            allowClear
             ariaLabel={t("importHub.targetSpaceLabel")}
-            emptyLabel={t("importHub.defaultSpaceAuto")}
-            onValueChange={onSpaceChange}
-            options={spaceOptions}
-            size="sm"
+            clearLabel={t("importHub.defaultSpaceAuto")}
+            onChange={onSpaceChange}
+            spaces={activeSpaces}
             value={importSpaceId}
           />
         </div>
         <div className="flex flex-col gap-1.5">
           <label className="text-xs font-medium text-foreground">{t("importHub.tagsLabel")}</label>
-          <Input
-            onChange={(e) => onTagsChange(e.target.value)}
+          <TagChipsInput
+            onChange={onTagsChange}
             placeholder={t("importHub.tagsPlaceholder")}
-            size="sm"
-            value={importTagsRaw}
+            tags={importTags}
           />
         </div>
       </div>

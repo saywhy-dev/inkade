@@ -53,7 +53,7 @@ function AgendaCapacityMeter({
     [plannedMin, workHoursEnd, workHoursStart],
   );
   return (
-    <div className="flex flex-col gap-1 px-2 pt-2" data-testid="agenda-capacity-meter">
+    <div className="flex shrink-0 flex-col gap-1 px-2 pt-2" data-testid="agenda-capacity-meter">
       <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
         <span className="truncate">{t("tasks.agendaCapacityLabelTitle")}</span>
         <span className="shrink-0 tabular-nums text-foreground">
@@ -111,7 +111,7 @@ function BacklogTaskRow({
   return (
     <Card
       className={cn(
-        "group flex-row items-start gap-1.5 px-2 py-1.5 text-xs transition-colors duration-[var(--duration-micro)] hover:border-border",
+        "group shrink-0 flex-row items-start gap-1.5 px-2 py-1.5 text-xs transition-colors duration-[var(--duration-micro)] hover:border-border",
         !readonly && "cursor-grab active:cursor-grabbing",
       )}
       data-fc-duration-min={String(durationMin)}
@@ -235,7 +235,7 @@ export function AgendaBacklogSection({
         workHoursEnd={workHoursEnd}
         workHoursStart={workHoursStart}
       />
-      <div className="px-2 pt-2">
+      <div className="shrink-0 px-2 pt-2">
         <SegmentedControl className="w-full" size="sm">
           {BUCKETS.map((item) => (
             <SegmentedControlItem
@@ -293,7 +293,7 @@ export function AgendaBacklogSection({
           />
         </div>
       ) : null}
-      <div className="flex items-center gap-1 border-t border-[var(--inkade-divider)] px-2 py-1 text-[11px] text-muted-foreground">
+      <div className="flex shrink-0 items-center gap-1 border-t border-[var(--inkade-divider)] px-2 py-1 text-[11px] text-muted-foreground">
         <InboxIcon className="size-3" />
         {t("tasks.agendaDropHint")}
       </div>

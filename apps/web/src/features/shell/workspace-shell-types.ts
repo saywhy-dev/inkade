@@ -5,12 +5,18 @@ import type {
   InkadePlaceChangedPayload,
   InkadeSaveStateChangedPayload,
   OutlineNodeId,
+  ProjectId,
   PublicSiteSourceType,
   RenderAdhocContextPackInput,
   SavedViewDisplayMode,
+  SavedViewFilterRule,
+  SavedViewSortRule,
   SelectionAnchor,
   Space,
   SpaceId,
+  TaskPriority,
+  TaskScheduleSlot,
+  WorkflowStateId,
 } from "@inkade/core";
 
 export interface SavedViewDialogDraft {
@@ -21,6 +27,12 @@ export interface SavedViewDialogDraft {
   readonly unreadOnly?: boolean | undefined;
   readonly displayMode?: SavedViewDisplayMode | undefined;
   readonly groupByField?: string | undefined;
+  /** Full canonical filter rules (multi-select / exclusion) captured from the live Library view. */
+  readonly filterRules?: readonly SavedViewFilterRule[] | undefined;
+  readonly searchText?: string | undefined;
+  readonly sortRules?: readonly SavedViewSortRule[] | null | undefined;
+  readonly visibleColumns?: readonly string[] | null | undefined;
+  readonly columnWidths?: Readonly<Record<string, number>> | null | undefined;
 }
 import type { ActiveAgentToolCall } from "@inkade/sdk/react";
 import type { SettingsSectionId } from "../../pages/settings/types.ts";
@@ -45,6 +57,11 @@ export interface ShellQuickCapturePrefill {
   /** Unified creation mode preselect: note / task / daily / inbox, or `space` for a space-scoped note. */
   readonly target?: "note" | "task" | "daily" | "inbox" | "space" | undefined;
   readonly spaceId?: SpaceId | undefined;
+  readonly projectId?: ProjectId | undefined;
+  readonly scheduledDate?: string | undefined;
+  readonly scheduledSlot?: TaskScheduleSlot | undefined;
+  readonly priority?: TaskPriority | undefined;
+  readonly statusId?: WorkflowStateId | undefined;
   readonly title?: string | undefined;
   readonly text?: string | undefined;
   readonly sourceUrl?: string | undefined;

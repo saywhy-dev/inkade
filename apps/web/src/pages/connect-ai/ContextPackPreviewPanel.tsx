@@ -6,7 +6,7 @@ import {
   type RenderedContextPack,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, CopyButton, cn } from "@inkade/ui";
+import { Badge, Button, CopyButton, InlineCallout, cn } from "@inkade/ui";
 import type React from "react";
 
 type RenderedContextPackEntry = RenderedContextPack["breakdown"][number];
@@ -158,11 +158,15 @@ function PackBreakdownList({
 
 export function ContextPackPreviewPanel({
   isFetching,
+  isError = false,
+  onRetry,
   data,
   isAdmin,
   onToggleEntityMode,
 }: {
   readonly isFetching: boolean;
+  readonly isError?: boolean | undefined;
+  readonly onRetry?: (() => void) | undefined;
   readonly data: RenderedContextPack | null | undefined;
   readonly isAdmin: boolean;
   readonly onToggleEntityMode: (
@@ -179,7 +183,29 @@ export function ContextPackPreviewPanel({
       data-testid="context-pack-preview"
     >
       {isFetching ? <p className="text-xs text-muted-foreground">{t("connect.previewLoading")}</p> : null}
-      {!isFetching && data ? (
+      {!isFetching && isError ? (
+        <InlineCallout
+          actions={
+            onRetry ? (
+              <Button
+                data-testid="context-pack-preview-retry-btn"
+                onClick={onRetry}
+                size="xs"
+                type="button"
+                variant="outline"
+              >
+                {t("common.retry")}
+              </Button>
+            ) : null
+          }
+          role="alert"
+          testId="context-pack-preview-error"
+          tone="danger"
+        >
+          {t("connect.previewLoadFailed")}
+        </InlineCallout>
+      ) : null}
+      {!isFetching && !isError && data ? (
         <>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs font-semibold text-foreground tabular-nums">

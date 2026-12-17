@@ -41,4 +41,28 @@ describe("SectionChangeMinibar hit targets", () => {
     const hunk = html.match(/<button[^>]*>hunk-1<\/button>/);
     expect(hunk?.[0]).toContain("min-h-6");
   });
+
+  it("renders human-readable Document preamble label instead of v0 for preamble changes", () => {
+    const html = renderToStaticMarkup(
+      <SectionChangeMinibar
+        activeHunkId={null}
+        onJumpToHunk={() => undefined}
+        onNextChange={() => undefined}
+        onPrevChange={() => undefined}
+        stats={[
+          {
+            key: "preamble",
+            heading: "",
+            level: 0,
+            line: 0,
+            additions: 1,
+            deletions: 0,
+            hunkIds: ["hunk-0"],
+          },
+        ]}
+      />,
+    );
+    expect(html).toContain("Document preamble");
+    expect(html).not.toContain("v0");
+  });
 });

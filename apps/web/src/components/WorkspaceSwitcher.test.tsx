@@ -1,12 +1,9 @@
 import "../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import {
-  asUserId,
-  asWorkspaceId,
-  type WorkspaceMembershipSummary,
-} from "@inkade/core";
+import { asDocumentId, asUserId, asWorkspaceId, type WorkspaceMembershipSummary } from "@inkade/core";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
 import { act } from "react";
+import { useWorkspaceTabsStore } from "../features/shell/workspace-tabs-store.ts";
 import {
   ACTIVE_WORKSPACE_ID_KEY,
   getActiveWorkspaceId,
@@ -113,6 +110,17 @@ describe("WorkspaceSwitcher multi-workspace selection", () => {
     );
 
     try {
+      useWorkspaceTabsStore.getState().openTab({
+        routeKind: "doc",
+        path: "/docs/doc_ws_alpha",
+        title: "Alpha Doc",
+        docId: asDocumentId("doc_ws_alpha"),
+        kind: "article",
+      });
+      useWorkspaceTabsStore.getState().openSplitDoc(asDocumentId("doc_ws_alpha_split"));
+      expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(1);
+      expect(useWorkspaceTabsStore.getState().splitOpen).toBe(true);
+
       const trigger = harness.container.querySelector<HTMLButtonElement>(
         '[data-testid="workspace-switcher-trigger"]',
       );
@@ -143,6 +151,10 @@ describe("WorkspaceSwitcher multi-workspace selection", () => {
       );
       expect(harness.document.cookie).toContain(`inkade_workspace_id=${WS_TEAM.workspaceId}`);
       expect(getInkadeClient().getConnectionConfig().workspaceId).toBe(WS_TEAM.workspaceId);
+      expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(0);
+      expect(useWorkspaceTabsStore.getState().splitOpen).toBe(false);
+      expect(useWorkspaceTabsStore.getState().splitDocId).toBeNull();
+      expect(harness.window.localStorage.getItem("inkade:workspace-tabs")).toBeNull();
     } finally {
       await handle.unmount();
     }
@@ -174,6 +186,45 @@ describe("WorkspaceSwitcher multi-workspace selection", () => {
       );
       expect(createItem.getAttribute("data-inset")).toBe("true");
       expect(manageItem.getAttribute("data-inset")).toBe("true");
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("clears workspace tabs and split pane even if localStorage activeWorkspaceId already drifted to target", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    harness.window.localStorage.setItem(ACTIVE_WORKSPACE_ID_KEY, WS_TEAM.workspaceId);
+    useWorkspaceTabsStore.getState().openTab({
+      routeKind: "doc",
+      path: "/docs/doc_drifted",
+      title: "Drifted Doc",
+      docId: asDocumentId("doc_drifted"),
+      kind: "article",
+    });
+    useWorkspaceTabsStore.getState().openSplitDoc(asDocumentId("doc_drifted_split"));
+
+    const handle = await renderWithApp(
+      <WorkspaceSwitcher whoami={makeWhoami()} workspaces={[WS_PERSONAL, WS_TEAM]} />,
+      { container: harness.container, client: createTestInkadeClient() },
+    );
+    try {
+      act(() => {
+        harness!.container
+          .querySelector<HTMLButtonElement>('[data-testid="workspace-switcher-trigger"]')
+          ?.click();
+      });
+      const teamItem = await waitForCondition(
+        () =>
+          harness!.document.body.querySelector<HTMLElement>(
+            `[data-testid="workspace-switcher-item-${WS_TEAM.workspaceId}"]`,
+          ),
+        { label: "drifted team item" },
+      );
+      act(() => {
+        teamItem.click();
+      });
+      expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(0);
+      expect(useWorkspaceTabsStore.getState().splitOpen).toBe(false);
     } finally {
       await handle.unmount();
     }

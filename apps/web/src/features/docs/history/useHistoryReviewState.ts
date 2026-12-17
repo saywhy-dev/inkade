@@ -1,5 +1,5 @@
-import type { DocumentId, DocumentRecord, DocumentRevision } from "@inkade/core";
-import { useInkadeRevisions, useInkadeRevisionDiff } from "@inkade/sdk/react";
+import { asRevisionId, type DocumentId, type DocumentRecord, type DocumentRevision } from "@inkade/core";
+import { useInkadeClient, useInkadeRevisions, useInkadeRevisionDiff } from "@inkade/sdk/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buildSectionChangeStats } from "./section-change-model.ts";
 
@@ -10,6 +10,7 @@ export interface HistoryReviewSelection {
 
 /** Stable empty array — never allocate `[]` during render (would re-trigger selection effects). */
 const EMPTY_REVISIONS: readonly DocumentRevision[] = [];
+const REVISIONS_PAGE_SIZE = 50;
 
 /** Value-equal short circuit so a no-op selection update cannot schedule another render. */
 function nextSelection(prev: HistoryReviewSelection, from: number, to: number): HistoryReviewSelection {
@@ -37,9 +38,73 @@ export function useHistoryReviewState(
   request: { readonly documentId: DocumentId; readonly version: number; readonly seq: number } | null,
   clearRequest: () => void,
 ) {
+  const client = useInkadeClient();
   const revisionsQuery = useInkadeRevisions(documentId ?? undefined);
-  const revisions = revisionsQuery.data ?? EMPTY_REVISIONS;
+  const firstPageRevisions = revisionsQuery.data ?? EMPTY_REVISIONS;
+  const [olderPages, setOlderPages] = useState<readonly DocumentRevision[]>([]);
+  const [loadingMoreRevisions, setLoadingMoreRevisions] = useState(false);
+  const [hasMoreFromServer, setHasMoreFromServer] = useState<boolean | null>(null);
   const currentVersion = doc?.version ?? 1;
+
+  useEffect(() => {
+    setOlderPages(EMPTY_REVISIONS);
+    setLoadingMoreRevisions(false);
+    setHasMoreFromServer(null);
+  }, [documentId]);
+
+  const rawRevisions = useMemo(() => {
+    if (olderPages.length === 0) return firstPageRevisions;
+    const seen = new Set(firstPageRevisions.map((rev) => rev.version));
+    const merged = [...firstPageRevisions];
+    for (const rev of olderPages) {
+      if (!seen.has(rev.version)) {
+        seen.add(rev.version);
+        merged.push(rev);
+      }
+    }
+    return merged.sort((a, b) => b.version - a.version);
+  }, [firstPageRevisions, olderPages]);
+
+  const hasSyntheticCurrent = Boolean(
+    doc && documentId && !rawRevisions.some((rev) => rev.version === doc.version),
+  );
+  const revisions = useMemo(() => {
+    if (!doc || !documentId || !hasSyntheticCurrent) return rawRevisions;
+    const syntheticCurrent: DocumentRevision = {
+      id: asRevisionId(`rev_current_${doc.id}_${doc.version}`),
+      documentId: doc.id,
+      version: doc.version,
+      contentMarkdown: doc.contentMarkdown,
+      changeSummary: null,
+      actorType: doc.lastEditedByType === "agent" ? "agent" : "human",
+      actorId: null,
+      createdAt: doc.updatedAt,
+      batchId: null,
+    };
+    return [syntheticCurrent, ...rawRevisions];
+  }, [doc, documentId, hasSyntheticCurrent, rawRevisions]);
+
+  const hasMoreRevisions =
+    hasMoreFromServer !== null ? hasMoreFromServer : firstPageRevisions.length >= REVISIONS_PAGE_SIZE;
+
+  const loadMoreRevisions = useCallback(async (): Promise<void> => {
+    if (!documentId || loadingMoreRevisions || !hasMoreRevisions) return;
+    setLoadingMoreRevisions(true);
+    try {
+      const nextPage = await client.documents.listRevisions(documentId, {
+        limit: REVISIONS_PAGE_SIZE,
+        offset: rawRevisions.length,
+      });
+      setOlderPages((prev) => {
+        const seen = new Set(prev.map((r) => r.version));
+        const additions = nextPage.filter((r) => !seen.has(r.version));
+        return additions.length > 0 ? [...prev, ...additions] : prev;
+      });
+      setHasMoreFromServer(nextPage.length >= REVISIONS_PAGE_SIZE);
+    } finally {
+      setLoadingMoreRevisions(false);
+    }
+  }, [client.documents, documentId, hasMoreRevisions, loadingMoreRevisions, rawRevisions.length]);
 
   const [selection, setSelection] = useState<HistoryReviewSelection>({
     fromVersion: Math.max(1, currentVersion - 1),
@@ -59,11 +124,11 @@ export function useHistoryReviewState(
   }, []);
 
   useEffect(() => {
-    if (!documentId || revisions.length === 0) return;
+    if (!documentId || revisionsQuery.isPending || revisions.length === 0) return;
     if (initializedDocRef.current === documentId) return;
     initializedDocRef.current = documentId;
     initializeSelection(revisions, currentVersion, null);
-  }, [currentVersion, documentId, initializeSelection, revisions]);
+  }, [currentVersion, documentId, initializeSelection, revisions, revisionsQuery.isPending]);
 
   useEffect(() => {
     if (!request || !documentId || request.documentId !== documentId) return;
@@ -71,7 +136,7 @@ export function useHistoryReviewState(
     // Cold loads have no revision rows yet — consuming the request here would drop the requested
     // version and permanently fall back to an empty/default selection. Wait for the query to settle.
     if (revisionsQuery.isPending) return;
-    if (revisions.length === 0 && !revisionsQuery.isSuccess) return;
+    if (rawRevisions.length === 0 && !revisionsQuery.isSuccess) return;
     setHandledSeq(request.seq);
     initializeSelection(revisions, currentVersion, request.version);
     clearRequest();
@@ -81,6 +146,7 @@ export function useHistoryReviewState(
     documentId,
     handledSeq,
     initializeSelection,
+    rawRevisions.length,
     request,
     revisions,
     revisionsQuery.isPending,
@@ -144,7 +210,11 @@ export function useHistoryReviewState(
     revisions,
     revisionsPending: revisionsQuery.isPending,
     requestPending,
+    hasMoreRevisions,
+    loadingMoreRevisions,
+    loadMoreRevisions,
     currentVersion,
+    isSyntheticCurrentTo: Boolean(doc && hasSyntheticCurrent && selection.toVersion === doc.version),
     selection,
     fromRevision,
     toRevision,

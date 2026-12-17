@@ -159,7 +159,6 @@ export interface UseQuickCaptureMutationsParams {
   readonly clearAttachments?: (() => void) | undefined;
   readonly hasPendingAttachmentRecovery?: (() => boolean) | undefined;
   readonly onIngested: (res: { readonly document: DocumentRecord; readonly mirroredImages: number }) => void;
-  readonly onAudioTranscribed: (text: string) => void;
   readonly onClose: () => void;
 }
 
@@ -271,7 +270,7 @@ async function executeLocalFirstDrawerCapture(ctx: {
   const title = inferCaptureTitle(trimmed, values.title, titleFallback, 72);
   const created = await ctx.localFirstCreateDoc.mutateAsync({
     spaceId: targetSpaceId,
-    kind: values.target === "space" ? "article" : "clip",
+    kind: values.target === "space" ? (values.docKind ?? "article") : "clip",
     title,
     contentMarkdown: trimmed,
     tags: parseCaptureTags(values.tagsText, trimmed),
@@ -324,32 +323,12 @@ export function useQuickCaptureMutations(params: UseQuickCaptureMutationsParams)
     },
   );
 
-  const transcribeAudioMutation = useInkadeMutation(
-    {
-      mutationFn: (sdkClient, vars: { readonly file: File; readonly target: "daily" | "clip" }) =>
-        sdkClient.ingestAudio.transcribe({
-          file: vars.file,
-          filename: vars.file.name,
-          target: vars.target,
-          spaceId: params.defaultInboxSpaceId,
-        }),
-      onSuccessInvalidate: ({ queryClient: qc }) => inkadeInvalidations.documentChanged(qc),
-    },
-    {
-      onSuccess: (res) => {
-        params.onAudioTranscribed(res.text);
-        inkadeNotifier.success(t("ingestHub.audioSuccessToast"));
-      },
-      onError: (err) => inkadeNotifier.error(t("ingestHub.audioFailedToast"), err),
-    },
-  );
-
   const submitCapture = useCallback(
     async (values: DrawerCaptureSubmission) => {
       const trimmed = values.text.trim();
       const readyAttachments = params.getReadyAttachments?.() ?? [];
       if (!trimmed && readyAttachments.length === 0) {
-        inkadeNotifier.error(t("dialogs.quickCaptureFailed"), new Error(t("dialogs.quickCaptureEmptyError")));
+        inkadeNotifier.error(t("dialogs.quickCaptureFailed"), t("dialogs.quickCaptureEmptyError"));
         return;
       }
       // Never re-create a document whose attachment bind failed on a previous submit.
@@ -372,5 +351,5 @@ export function useQuickCaptureMutations(params: UseQuickCaptureMutationsParams)
     [client, isOffline, localFirstCreateDoc, localFirstDailyAppend, localFirstOutlineBatch, params, queryClient, syncCtx, t],
   );
 
-  return { ingestUrlMutation, transcribeAudioMutation, submitPending, submitCapture, isOffline };
+  return { ingestUrlMutation, submitPending, submitCapture, isOffline };
 }

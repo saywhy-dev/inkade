@@ -4,7 +4,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeClient, useInkadeWhoami, type DocumentMutationAckTracker, type DocumentSyncStatusSnapshot } from "@inkade/sdk/react";
 import { INKADE_MEDIA_QUERIES, useSaveFlushHandler } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { getTodayDailyDate } from "../shell/dates.ts";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
@@ -125,20 +125,29 @@ function useDocumentDetailWorkflowHooks({
   });
   const mirrorAndLinks = useDocumentMirrorAndLinks({ documentId: draftStore.effectiveDocumentId, workspaceDocs, isLgUp, setHighlightedNodeId: ui.setHighlightedNodeId });
   const { promoteOutlineNode, extractArticleSelectionToDoc } = useDocumentSplitAndPromote(spaces);
+  const onBatchRevisionReady = useCallback(
+    (input: Parameters<typeof applyBatchRevisionReady>[1]) => applyBatchRevisionReady(ui, input),
+    [ui],
+  );
+
+  const saveFlushRef = useRef<(() => void) | null>(null);
   const mutations = useDocumentDetailMutations({
     t, documentId: draftStore.effectiveDocumentId, doc,
     ensureMaterializedDoc: localDraftLifecycle.ensureMaterializedDoc, onUpdateDraftMeta: localDraftLifecycle.handleUpdateDraftMeta,
     onOutlineDraftSnapshot: localDraftLifecycle.handleOutlineDraftSnapshot, onKeepaliveCreateDraft: localDraftLifecycle.handleKeepaliveCreateDraft,
     today, spaces, splitDocId: mirrorAndLinks.splitDocId, effectiveTheme, typographyPrefs, latestDraftRef: ui.latestDraftRef,
     primaryContentRef: refs.primaryContentRef, setConflict: ui.setConflict, setIsDirty: ui.setIsDirty, setAutosaveStatus: ui.setAutosaveStatus,
-    setShowAgentDiff: ui.setShowAgentDiff, setReviewMode: ui.setReviewMode,
-    onBatchRevisionReady: (input) => applyBatchRevisionReady(ui, input),
+    setShowAgentDiff: ui.setShowAgentDiff,
+    shareExpiry: ui.shareExpiry,
+    onBatchRevisionReady,
     onSaveSuccess: (updated) => onSaveSuccessRef.current?.(updated),
     conflictRef: ui.conflictRef, hasSyncConflictRef, mutationAck, setUndoBatchConflict: ui.setUndoBatchConflict,
   });
   useDocumentUiAndShortcuts({
     doc, effectiveDocumentId: draftStore.effectiveDocumentId, isDraftRoute, isReadOnly,
     overlayOwnerId: props.overlayOwnerId,
+    viewModeOverride: ui.viewModeOverride,
+    onBeforeSwitchToRead: () => saveFlushRef.current?.(),
     setFindOpen: ui.setFindOpen, setViewModeOverride: ui.setViewModeOverride,
   });
   const draftAndAutosave = useDocumentDraftAndAutosave({
@@ -192,9 +201,12 @@ function useDocumentDetailWorkflowHooks({
     ui.latestDraftRef,
   ]);
 
+  useLayoutEffect(() => {
+    saveFlushRef.current = handleSaveFlush;
+  }, [handleSaveFlush]);
   useSaveFlushHandler(handleSaveFlush, !isReadOnly && Boolean(doc));
 
-  return { localDraftLifecycle, starter, mirrorAndLinks, promoteOutlineNode, extractArticleSelectionToDoc, mutations, draftAndAutosave, tocAndScroll, reviewActions };
+  return { localDraftLifecycle, starter, mirrorAndLinks, promoteOutlineNode, extractArticleSelectionToDoc, onBatchRevisionReady, mutations, draftAndAutosave, tocAndScroll, reviewActions };
 }
 
 /**
@@ -243,7 +255,7 @@ export function useDocumentDetailState(props: DocumentDetailViewProps) {
   const pdfStudy = useDocumentPdfStudy({ documentId: draftStore.effectiveDocumentId, focusPage, focusAnnotationId });
   const secondary = useDocumentSecondaryQueries({
     documentId: draftStore.effectiveDocumentId, draftDoc: draftStore.syntheticDraftDoc, today, isReadOnly,
-    viewModeOverride: ui.viewModeOverride, showAgentDiff: ui.showAgentDiff, shareOpen: ui.shareOpen, spacesProp, workspaceDocsProp,
+    viewModeOverride: ui.viewModeOverride, shareOpen: ui.shareOpen, spacesProp, workspaceDocsProp,
   });
   const syncActions = useDocumentSyncAndConflictActions({
     documentId: draftStore.effectiveDocumentId, isDirty: ui.isDirty, autosaveStatus: ui.autosaveStatus, hasConflict: Boolean(ui.conflict),
@@ -310,17 +322,18 @@ export function useDocumentDetailState(props: DocumentDetailViewProps) {
         );
       },
       showAgentDiff: ui.showAgentDiff, setShowAgentDiff: ui.setShowAgentDiff, historyReviewOpen: ui.historyReviewOpen, setHistoryReviewOpen: ui.setHistoryReviewOpen,
-      reviewMode: ui.reviewMode, setReviewMode: ui.setReviewMode, agentDiffQuery: secondary.agentDiffQuery, previousRevision: secondary.previousRevision,
+      previousRevision: secondary.previousRevision,
       latestRevision: secondary.latestRevision, revisionsQuery: secondary.revisionsQuery, bindingsQuery: secondary.bindingsQuery,
       commentsQuery: secondary.commentsQuery, activeComments: secondary.activeComments,
       repliesByCommentId: secondary.repliesByCommentId, undoBatchConflict: ui.undoBatchConflict,
-      setUndoBatchConflict: ui.setUndoBatchConflict, ...wf.mutations,
+      setUndoBatchConflict: ui.setUndoBatchConflict, onBatchRevisionReady: wf.onBatchRevisionReady, ...wf.mutations,
     },
     dialogs: {
       mobileTocOpen: ui.mobileTocOpen, setMobileTocOpen: ui.setMobileTocOpen, shareOpen: ui.shareOpen, setShareOpen: ui.setShareOpen,
+      shareExpiry: ui.shareExpiry, setShareExpiry: ui.setShareExpiry,
       presentationOpen: ui.presentationOpen, setPresentationOpen: ui.setPresentationOpen, typographyOpen: ui.typographyOpen,
       setTypographyOpen: ui.setTypographyOpen, dispatchTarget: ui.dispatchTarget, setDispatchTarget: ui.setDispatchTarget,
-      shareLinksQuery: secondary.shareLinksQuery, activeShareLinks: secondary.activeShareLinks,
+      shareLinksQuery: secondary.shareLinksQuery, activeShareLinks: secondary.activeShareLinks, shareLinks: secondary.shareLinks,
       buildPublicShareUrl: secondary.buildPublicShareUrl, allTemplatesQuery: secondary.allTemplatesQuery,
       templatesQuery: secondary.templatesQuery, quickShareMutation: wf.mutations.quickShareMutation, revokeShareLinkMutation: wf.mutations.revokeShareLinkMutation,
     },

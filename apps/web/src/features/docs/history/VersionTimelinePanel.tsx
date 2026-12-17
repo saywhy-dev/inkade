@@ -11,6 +11,9 @@ export interface VersionTimelinePanelProps {
   readonly fromVersion: number;
   readonly toVersion: number;
   readonly pending: boolean;
+  readonly hasMoreRevisions?: boolean | undefined;
+  readonly loadingMoreRevisions?: boolean | undefined;
+  readonly onLoadMoreRevisions?: (() => void) | undefined;
   readonly onSelectFrom: (version: number) => void;
   readonly onSelectTo: (version: number) => void;
   readonly onCompareCurrent: () => void;
@@ -100,6 +103,9 @@ export function VersionTimelinePanel({
   fromVersion,
   toVersion,
   pending,
+  hasMoreRevisions = false,
+  loadingMoreRevisions = false,
+  onLoadMoreRevisions,
   onSelectFrom,
   onSelectTo,
   onCompareCurrent,
@@ -133,17 +139,30 @@ export function VersionTimelinePanel({
         ) : revisions.length === 0 ? (
           <p className="py-4 text-xs text-muted-foreground">{t("inspector.noRevisionsTitle")}</p>
         ) : (
-          revisions.map((rev) => (
-            <RevisionRow
-              currentVersion={currentVersion}
-              fromVersion={fromVersion}
-              key={rev.id}
-              onSelectFrom={onSelectFrom}
-              onSelectTo={onSelectTo}
-              rev={rev}
-              toVersion={toVersion}
-            />
-          ))
+          <>
+            {revisions.map((rev) => (
+              <RevisionRow
+                currentVersion={currentVersion}
+                fromVersion={fromVersion}
+                key={rev.id}
+                onSelectFrom={onSelectFrom}
+                onSelectTo={onSelectTo}
+                rev={rev}
+                toVersion={toVersion}
+              />
+            ))}
+            {hasMoreRevisions && onLoadMoreRevisions && (
+              <Button
+                disabled={loadingMoreRevisions}
+                loading={loadingMoreRevisions}
+                onClick={onLoadMoreRevisions}
+                size="xs"
+                variant="outline"
+              >
+                {t("diff.loadMoreRevisions")}
+              </Button>
+            )}
+          </>
         )}
       </ScrollArea>
     </div>

@@ -86,6 +86,8 @@ describe("Tasks V2 Wave 3.2 redesign", () => {
       isDragging: false,
     });
     expect(shellClass).toContain("gap-0");
+    expect(shellClass).toContain("rounded-md");
+    expect(shellClass).not.toContain("border-b");
 
     const handle = await renderWithApp(
       <TaskItemCard
@@ -99,6 +101,10 @@ describe("Tasks V2 Wave 3.2 redesign", () => {
     );
     try {
       expect(harness.container.textContent).toContain("Next week task");
+      const card = harness.container.querySelector<HTMLElement>('[data-slot="task-item-card"]');
+      expect(card?.className).toContain("rounded-md");
+      expect(card?.className).not.toContain("border-b");
+      expect(card?.closest(".border-b")).not.toBeNull();
     } finally {
       await handle.unmount();
     }

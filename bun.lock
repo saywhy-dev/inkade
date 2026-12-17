@@ -24,7 +24,7 @@
     },
     "apps/clipper": {
       "name": "@inkade/clipper",
-      "version": "0.2.0",
+      "version": "0.1.0",
       "dependencies": {
         "@hookform/resolvers": "^7.0.9",
         "@inkade/clipper-core": "workspace:*",
@@ -175,6 +175,7 @@
         "@inkade/sdk": "workspace:*",
         "@inkade/sync-engine": "workspace:*",
         "@inkade/ui": "workspace:*",
+        "@journeyapps/wa-sqlite": "2.0.11",
         "@react-sigma/core": "^6.0.0",
         "@tanstack/react-query": "^5.75.0",
         "@tanstack/react-router": "^1.120.0",

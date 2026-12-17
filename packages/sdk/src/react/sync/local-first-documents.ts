@@ -213,10 +213,12 @@ export function useLocalFirstSaveDocumentContent(
       const baseVersion = vars.baseVersion ?? existingDoc?.version ?? 1;
       const baseContentSha256 =
         vars.baseContentSha256 ??
-        (typeof existingEntity?.contentSha256 === "string" &&
-        existingEntity.contentSha256.length > 0
-          ? existingEntity.contentSha256
-          : sha256Hex(existingDoc?.contentMarkdown ?? ""));
+        (existingEntity?.oversize === true && typeof existingDoc?.contentMarkdown === "string"
+          ? sha256Hex(existingDoc.contentMarkdown)
+          : typeof existingEntity?.contentSha256 === "string" &&
+              existingEntity.contentSha256.length > 0
+            ? existingEntity.contentSha256
+            : sha256Hex(existingDoc?.contentMarkdown ?? ""));
       const nowIso = new Date().toISOString();
       const updatedDoc: DocumentRecord | null = existingDoc
         ? {

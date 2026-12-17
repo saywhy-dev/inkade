@@ -24,6 +24,7 @@ import {
   inkadeNotifier,
   InlineCallout,
   Input,
+  resolveUserFacingError,
   Tabs,
   TabsList,
   TabsPanel,
@@ -419,9 +420,13 @@ export function SignInView({
                 <span>{t("sync.identitySwitchQuarantineFailed")}</span>
               </span>
             </InlineCallout>
-          ) : (authMutation.error || initialError) ? (
+          ) : authMutation.error ? (
             <InlineCallout role="alert" tone="danger">
-              {authMutation.error instanceof Error ? authMutation.error.message : initialError ?? t("auth.authFailed")}
+              {resolveUserFacingError(authMutation.error).description}
+            </InlineCallout>
+          ) : initialError ? (
+            <InlineCallout role="alert" tone="danger">
+              {initialError}
             </InlineCallout>
           ) : null}
           <Button loading={authMutation.isPending} type="submit">{submitLabels[tab]}</Button>

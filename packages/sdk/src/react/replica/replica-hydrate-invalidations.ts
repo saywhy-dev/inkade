@@ -66,6 +66,7 @@ interface NonDocReplicaWatermarkState {
 const NON_DOC_WATERMARK_TYPES = [
   "task",
   "project",
+  "project_milestone",
   "workflow_state",
   "entity_comment",
   "entity_link",
@@ -218,6 +219,7 @@ function collectDocumentDeltaInvalidations(
 const NON_DOC_DELTA_INVALIDATORS: Readonly<Record<string, (collector: InvalidationCollector) => void>> = {
   task: (collector) => inkadeInvalidations.taskChanged(collector),
   project: (collector) => inkadeInvalidations.projectChanged(collector),
+  project_milestone: (collector) => inkadeInvalidations.projectMilestonesChanged(collector),
   workflow_state: (collector) => inkadeInvalidations.workflowStateChanged(collector),
   entity_comment: (collector) => {
     inkadeInvalidations.entityCommentChanged(collector);

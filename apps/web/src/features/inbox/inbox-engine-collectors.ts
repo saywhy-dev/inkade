@@ -112,7 +112,7 @@ export function collectBindingExceptions(
         title: binding.pendingApproval.question || binding.pendingApproval.action || binding.title,
         subtitle:
           binding.pendingApproval.context || targetTitle || binding.title || binding.externalThreadId,
-        unread: resolveUnreadOverride(id, binding.id, ctx.bindingUnreadMap, true),
+        unread: resolveUnreadOverride(id, binding.id, ctx.bindingUnreadMap, binding.unreadResult),
         snoozedUntil: resolveNonDocSnooze(id, binding.id, ctx.bindingSnoozeMap, ctx.nowMs),
         binding,
       });
@@ -134,7 +134,12 @@ export function collectBindingExceptions(
       sortAt: latestAt || new Date(0).toISOString(),
       title: targetDoc?.title || bindingTitle || conflict.target.entityId,
       subtitle: conflict.reason,
-      unread: resolveUnreadOverride(id, null, ctx.bindingUnreadMap, true),
+      unread: resolveUnreadOverride(
+        id,
+        null,
+        ctx.bindingUnreadMap,
+        conflict.bindings.some((binding) => binding.unreadResult),
+      ),
       snoozedUntil: resolveNonDocSnooze(id, null, ctx.bindingSnoozeMap, ctx.nowMs),
       conflict,
     });
@@ -163,7 +168,7 @@ function collectTerminalAndAttentionBindings(
       sortAt: binding.lastSyncedAt || binding.createdAt,
       title: binding.title || targetTitle || binding.externalThreadId,
       subtitle: binding.lastSummary || targetTitle || binding.adeKind,
-      unread: resolveUnreadOverride(id, binding.id, ctx.bindingUnreadMap, true),
+      unread: resolveUnreadOverride(id, binding.id, ctx.bindingUnreadMap, binding.unreadResult),
       snoozedUntil: resolveNonDocSnooze(id, binding.id, ctx.bindingSnoozeMap, ctx.nowMs),
       binding,
     });
@@ -191,7 +196,7 @@ function collectTerminalAndAttentionBindings(
       sortAt: binding.lastSyncedAt || binding.createdAt,
       title: binding.title || targetTitle || binding.externalThreadId,
       subtitle: binding.lastSummary || targetTitle || binding.adeKind,
-      unread: resolveUnreadOverride(id, binding.id, ctx.bindingUnreadMap, true),
+      unread: resolveUnreadOverride(id, binding.id, ctx.bindingUnreadMap, binding.unreadResult),
       snoozedUntil: resolveNonDocSnooze(id, binding.id, ctx.bindingSnoozeMap, ctx.nowMs),
       binding,
       evidence,
@@ -213,7 +218,7 @@ function collectTerminalAndAttentionBindings(
       sortAt: binding.lastSyncedAt || binding.createdAt,
       title: binding.title || targetTitle || binding.externalThreadId,
       subtitle: targetTitle || binding.adeKind,
-      unread: resolveUnreadOverride(id, binding.id, ctx.bindingUnreadMap, true),
+      unread: resolveUnreadOverride(id, binding.id, ctx.bindingUnreadMap, binding.unreadResult),
       snoozedUntil: resolveNonDocSnooze(id, binding.id, ctx.bindingSnoozeMap, ctx.nowMs),
       binding,
       attentionReason: item.reason,

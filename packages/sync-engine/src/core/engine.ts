@@ -109,6 +109,7 @@ export class SyncEngine {
       this.timers,
       () => this.syncNow(),
       () => this.triggerPoke(),
+      () => this.notifyListeners(),
     ).finally(() => {
       if (this.activeStartPromise === startTask) {
         this.activeStartPromise = null;
@@ -145,12 +146,26 @@ export class SyncEngine {
     return buildEngineStateSnapshot(this.ctx.namespace, this.ctx.clientId, this.ctx.state);
   }
 
+  /** Records an external runtime startup failure without querying broken storage stores. */
+  recordStartupFailure(error: unknown): void {
+    this.ctx.state.started = false;
+    this.ctx.state.lastError = extractErrorMessage(error);
+    this.notifyListeners();
+  }
+
   /** Subscribes a listener to state changes and returns an unsubscribe handle. */
   subscribe(listener: (state: SyncEngineState) => void): () => void {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  private notifyListeners(): void {
+    const snapshot = this.getState();
+    for (const listener of this.listeners) {
+      listener(snapshot);
+    }
   }
 
   /**
@@ -285,7 +300,7 @@ export class SyncEngine {
 
   /** Updates network connectivity state; triggers immediate sync when coming back online. */
   setOnline(online: boolean): void {
-    applyOnlineTransition(this.ctx, this.timers, online, () => this.syncNow());
+    applyOnlineTransition(this.ctx, this.timers, online, () => this.syncNow(), () => this.notifyListeners());
   }
 
   /** Invoked when the tab/app becomes visible to catch up missed pokes. */

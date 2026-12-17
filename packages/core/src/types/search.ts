@@ -51,6 +51,13 @@ export const searchQueryInputSchema = z.object({
 export type SearchQueryInput = z.input<typeof searchQueryInputSchema>;
 export type ParsedSearchQueryInput = z.infer<typeof searchQueryInputSchema>;
 
+export interface WorkspaceSummaryPinnedDocument {
+  readonly id: DocumentId;
+  readonly spaceId: SpaceId;
+  readonly kind: DocumentKind;
+  readonly title: string;
+}
+
 export interface WorkspaceSummary {
   readonly spaces: readonly {
     readonly spaceId: SpaceId;
@@ -58,6 +65,7 @@ export interface WorkspaceSummary {
     readonly name: string;
     readonly activeCount: number;
   }[];
+  readonly pinnedDocuments?: readonly WorkspaceSummaryPinnedDocument[] | undefined;
   readonly inboxCount: number;
   readonly openTaskCount?: number | undefined;
   readonly attentionThreadsCount: number;

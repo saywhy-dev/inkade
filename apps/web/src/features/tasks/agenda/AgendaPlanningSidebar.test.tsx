@@ -213,4 +213,17 @@ describe("AgendaPlanningSidebar", () => {
     click(expand);
     expect(dashboard.collapsedToggles).toBe(1);
   });
+
+  it("keeps shrink-0 on AgendaBacklogSection cards and fixed chrome when 25+ backlog items are rendered", async () => {
+    const manyTasks = Array.from({ length: 26 }, (_, idx) => makeTask(`tsk_bulk_${idx + 1}`));
+    await mount({ tasks: manyTasks });
+    const list = harness.container.querySelector<HTMLElement>('[data-testid="agenda-backlog-list"]')!;
+    const cards = [...list.querySelectorAll<HTMLElement>('[data-fc-task-id]')];
+    expect(cards).toHaveLength(26);
+    for (const card of cards) {
+      expect(card.className).toContain("shrink-0");
+    }
+    const meter = harness.container.querySelector<HTMLElement>('[data-testid="agenda-capacity-meter"]');
+    expect(meter?.className).toContain("shrink-0");
+  });
 });

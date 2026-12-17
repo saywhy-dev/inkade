@@ -725,23 +725,20 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
 
       click(findButton(dialog, "Add tags"));
       const tagsInput = await waitForCondition(
-        () => dialog.querySelector<HTMLInputElement>('input[placeholder*="idea"]'),
+        () => dialog.querySelector<HTMLInputElement>("#quick-capture-tags-input"),
         { label: "tags input revealed" },
       );
 
-      // Verify candidate tags loaded from useInkadeTags() appear in the tag picker popover.
-      const tagPickerBtn = await waitForCondition(
-        () => dialog.querySelector<HTMLButtonElement>('button[aria-label="Tag"]'),
-        { label: "tag picker button" },
-      );
-      click(tagPickerBtn);
+      // Focus the single-box TagChipsInput to open candidate suggestions from useInkadeTags().
+      act(() => {
+        tagsInput.focus();
+      });
       await waitForCondition(
         () => (harness!.document.body.textContent?.includes("roadmap") ? true : null),
         { label: "workspace tag candidate from useInkadeTags" },
       );
-      // Close picker and type tag into tags input to verify TagPill rendering + removal.
-      click(tagPickerBtn);
-      typeInto(tagsInput, "roadmap");
+      // Commit tag via comma delimiter into TagChipsInput to verify TagPill rendering + removal.
+      typeInto(tagsInput, "roadmap,");
 
       const pill = await waitForCondition(
         () => dialog.querySelector<HTMLElement>('[data-slot="tag-pill"]'),
@@ -758,8 +755,8 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
         { label: "TagPill removed on button click" },
       );
 
-      // Re-select tag to verify Create more keeps space & tag context while resetting synchronously.
-      typeInto(tagsInput, "roadmap");
+      // Re-select tag via comma/paste to verify Create more keeps space & tag context while resetting synchronously.
+      typeInto(tagsInput, "roadmap,");
       await waitForCondition(
         () => dialog.querySelector<HTMLElement>('[data-slot="tag-pill"]'),
         { label: "roadmap tag re-applied" },
@@ -820,11 +817,13 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
         { label: "quick capture dialog" },
       );
       click(findButton(dialog, "Add tags"));
-      const tagPickerBtn = await waitForCondition(
-        () => dialog.querySelector<HTMLButtonElement>('button[aria-label="Tag"]'),
-        { label: "tag picker button" },
+      const tagsInput = await waitForCondition(
+        () => dialog.querySelector<HTMLInputElement>("#quick-capture-tags-input"),
+        { label: "tags input revealed for fallback" },
       );
-      click(tagPickerBtn);
+      act(() => {
+        tagsInput.focus();
+      });
       await waitForCondition(
         () => (harness!.document.body.textContent?.includes("offline-tag") ? true : null),
         { label: "fallback tag candidate from composerDocs" },
@@ -1787,6 +1786,83 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
     } finally {
       toastManager.add = origToastAdd;
       await drawerHandle.unmount();
+    }
+  });
+
+  it("passes selected docKind='outline' through main submit, blocks double-submit via inFlightRef, and preserves typed text when cold-start spaces arrive", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const client = createTestInkadeClient();
+    client.templates.list = () => Promise.resolve([]);
+    client.documents.list = () => Promise.resolve([]);
+    const createdDocs: Array<{ readonly kind?: string | undefined; readonly title?: string | undefined }> = [];
+    let resolveCreate!: () => void;
+    let createCalls = 0;
+    client.documents.create = (input) => {
+      createCalls += 1;
+      createdDocs.push({ kind: input.kind, title: input.title });
+      return new Promise((resolve) => {
+        resolveCreate = () =>
+          resolve(
+            makeTestDoc({
+              id: asDocumentId("doc_outline_qc"),
+              spaceId: input.spaceId,
+              kind: input.kind ?? "article",
+              title: input.title ?? "Outline",
+            }),
+          );
+      });
+    };
+
+    let setSpaces!: (next: readonly ReturnType<typeof makeTestSpace>[]) => void;
+    function ColdStartHarness(): React.ReactElement {
+      const [spaces, updateSpaces] = useState<readonly ReturnType<typeof makeTestSpace>[]>([]);
+      setSpaces = updateSpaces;
+      return <QuickCaptureDrawer onOpenChange={() => undefined} open prefill={{ target: "space", text: "- Outline branch" }} spaces={spaces} />;
+    }
+
+    const router = createCaptureRouter(<ColdStartHarness />);
+    const app = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      const dialog = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+        { label: "quick capture dialog open on cold start" },
+      );
+      const titleInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
+      expect(titleInput).not.toBeNull();
+      typeInto(titleInput!, "Preserved outline title");
+
+      // Cold-start space catalog resolves while drawer is already open; user's title must survive.
+      act(() => {
+        setSpaces([makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" })]);
+      });
+      await waitForCondition(
+        () => dialog.querySelector('[data-testid="quick-capture-space-picker"]'),
+        { label: "cold-start space picker mounted" },
+      );
+      expect(titleInput!.value).toBe("Preserved outline title");
+
+      const docKindChip = findButton(dialog, "Article");
+      click(docKindChip);
+      await waitForCondition(
+        () => (dialog.textContent?.includes("Outline") ? true : null),
+        { label: "docKind toggled to Outline" },
+      );
+
+      const submitBtn = dialog.querySelector<HTMLButtonElement>('button[type="submit"]');
+      expect(submitBtn).not.toBeNull();
+      click(submitBtn);
+      click(submitBtn);
+      await waitForCondition(() => (createCalls >= 1 ? true : null), { label: "first create dispatched" });
+      expect(createCalls).toBe(1);
+      expect(createdDocs[0]?.kind).toBe("outline");
+      act(() => {
+        resolveCreate();
+      });
+    } finally {
+      await app.unmount();
     }
   });
 });

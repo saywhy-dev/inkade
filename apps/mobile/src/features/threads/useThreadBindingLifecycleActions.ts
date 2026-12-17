@@ -10,8 +10,8 @@ import { useAppStore } from "../../store/app-store.ts";
 type BindingLifecycleVariables = { readonly bindingId: ThreadBindingId };
 
 /**
- * Thread detail retry/archive controls. Both update the binding status through the SDK
- * `threadBindings.update` resource, matching Web `useInboxAgentControl` semantics.
+ * Thread detail retry/archive controls. Both call the dedicated SDK lifecycle endpoints
+ * (`threadBindings.retry` / `threadBindings.archive`), matching Web `useThreadsMutations`.
  */
 export function useThreadBindingLifecycleActions(
   onUpdated?: (binding: AdeThreadBinding) => void,
@@ -21,16 +21,14 @@ export function useThreadBindingLifecycleActions(
   const showToast = useAppStore((s) => s.showToast);
   const retryMutation = useInkadeMutation<AdeThreadBinding, BindingLifecycleVariables>(
     {
-      mutationFn: (client, { bindingId }) =>
-        client.threadBindings.update(bindingId, { status: "queued" }),
+      mutationFn: (client, { bindingId }) => client.threadBindings.retry(bindingId),
       onSuccessInvalidate: ({ queryClient }) =>
         inkadeInvalidations.threadBindingChanged(queryClient),
     },
   );
   const archiveMutation = useInkadeMutation<AdeThreadBinding, BindingLifecycleVariables>(
     {
-      mutationFn: (client, { bindingId }) =>
-        client.threadBindings.update(bindingId, { status: "archived" }),
+      mutationFn: (client, { bindingId }) => client.threadBindings.archive(bindingId),
       onSuccessInvalidate: ({ queryClient }) =>
         inkadeInvalidations.threadBindingChanged(queryClient),
     },

@@ -38,21 +38,41 @@ const NODE_SERIES_TOKENS = [
   "--brand-subtle-foreground",
 ] as const;
 
-/** Non-DOM fallback only (SSR / jsdom); browsers resolve tokens at runtime. */
-const GRAPH_FALLBACK_PALETTE: GraphThemePalette = {
-  canvasBg: "#ffffff",
-  labelColor: "#111111",
-  labelBg: "rgba(255, 255, 255, 0.86)",
-  backdropBg: "#ffffff",
-  backdropShadow: "rgba(0, 0, 0, 0.3)",
-  explicitEdge: "#94a3b8",
-  mirrorEdge: "#059669",
-  semanticEdge: "#7c3aed",
-  dimEdge: "#e5e7eb",
-  dimNode: "#d4d4d8",
-  highlightNode: "#2563eb",
-  defaultNode: "#52525b",
-  series: [],
+/**
+ * Non-DOM fallback only (SSR / jsdom); browsers resolve semantic token values at runtime. The
+ * light/dark pairs keep the canvas readable in either scheme instead of always painting white.
+ */
+const GRAPH_FALLBACK_PALETTES: Readonly<Record<"light" | "dark", GraphThemePalette>> = {
+  light: {
+    canvasBg: "#ffffff",
+    labelColor: "#111111",
+    labelBg: "rgba(255, 255, 255, 0.86)",
+    backdropBg: "#ffffff",
+    backdropShadow: "rgba(0, 0, 0, 0.3)",
+    explicitEdge: "#94a3b8",
+    mirrorEdge: "#059669",
+    semanticEdge: "#7c3aed",
+    dimEdge: "#e5e7eb",
+    dimNode: "#d4d4d8",
+    highlightNode: "#2563eb",
+    defaultNode: "#52525b",
+    series: [],
+  },
+  dark: {
+    canvasBg: "#0b0b0c",
+    labelColor: "#ededed",
+    labelBg: "rgba(11, 11, 12, 0.86)",
+    backdropBg: "#17171a",
+    backdropShadow: "rgba(0, 0, 0, 0.55)",
+    explicitEdge: "#8b8b95",
+    mirrorEdge: "#34d399",
+    semanticEdge: "#fbbf24",
+    dimEdge: "#3f3f46",
+    dimNode: "#52525b",
+    highlightNode: "#60a5fa",
+    defaultNode: "#a1a1aa",
+    series: [],
+  },
 };
 
 let cachedColorProbeCtx: CanvasRenderingContext2D | null | undefined;
@@ -127,7 +147,7 @@ export function resolveGraphThemePalette(
 ): GraphThemePalette {
   void surfaceTheme;
   void paperMode;
-  void effectiveTheme;
+  const fallback = GRAPH_FALLBACK_PALETTES[effectiveTheme];
 
   const resolved = Object.fromEntries(
     Object.entries(GRAPH_PALETTE_TOKENS).map(([key, token]) => [
@@ -136,20 +156,20 @@ export function resolveGraphThemePalette(
     ]),
   ) as Record<keyof typeof GRAPH_PALETTE_TOKENS, string | null>;
 
-  const canvasBg = resolved.canvasBg ?? GRAPH_FALLBACK_PALETTE.canvasBg;
+  const canvasBg = resolved.canvasBg ?? fallback.canvasBg;
   const palette: GraphThemePalette = {
     canvasBg,
-    labelColor: resolved.labelColor ?? GRAPH_FALLBACK_PALETTE.labelColor,
+    labelColor: resolved.labelColor ?? fallback.labelColor,
     labelBg: withAlphaColor(canvasBg, 0.86),
-    backdropBg: resolved.backdropBg ?? GRAPH_FALLBACK_PALETTE.backdropBg,
-    backdropShadow: GRAPH_FALLBACK_PALETTE.backdropShadow,
-    explicitEdge: resolved.explicitEdge ?? GRAPH_FALLBACK_PALETTE.explicitEdge,
-    mirrorEdge: resolved.mirrorEdge ?? GRAPH_FALLBACK_PALETTE.mirrorEdge,
-    semanticEdge: resolved.semanticEdge ?? GRAPH_FALLBACK_PALETTE.semanticEdge,
-    dimEdge: resolved.dimEdge ?? GRAPH_FALLBACK_PALETTE.dimEdge,
-    dimNode: resolved.dimNode ?? GRAPH_FALLBACK_PALETTE.dimNode,
-    highlightNode: resolved.highlightNode ?? GRAPH_FALLBACK_PALETTE.highlightNode,
-    defaultNode: resolved.defaultNode ?? GRAPH_FALLBACK_PALETTE.defaultNode,
+    backdropBg: resolved.backdropBg ?? fallback.backdropBg,
+    backdropShadow: fallback.backdropShadow,
+    explicitEdge: resolved.explicitEdge ?? fallback.explicitEdge,
+    mirrorEdge: resolved.mirrorEdge ?? fallback.mirrorEdge,
+    semanticEdge: resolved.semanticEdge ?? fallback.semanticEdge,
+    dimEdge: resolved.dimEdge ?? fallback.dimEdge,
+    dimNode: resolved.dimNode ?? fallback.dimNode,
+    highlightNode: resolved.highlightNode ?? fallback.highlightNode,
+    defaultNode: resolved.defaultNode ?? fallback.defaultNode,
     series: [],
   };
 

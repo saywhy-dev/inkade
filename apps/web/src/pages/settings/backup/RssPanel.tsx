@@ -14,14 +14,14 @@ import {
   DialogPopup,
   DialogTitle,
   Input,
-  OptionalSelect,
   SettingRow,
 } from "@inkade/ui";
 import { PlusIcon, RefreshIcon, RssIcon, TrashIcon } from "@inkade/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import type React from "react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { formatTimestamp } from "../../../features/shell/dates.ts";
+import { SpacePicker } from "../../../features/shell/pickers/SpacePicker.tsx";
 import { inkadeNotifier } from "../../../features/shell/notifier.ts";
 import { usePendingConfirm } from "../../../lib/use-pending-confirm.ts";
 import { useHighlightedSettingId, useSettingsSearchRegistry } from "../settings-search-context.tsx";
@@ -123,7 +123,7 @@ function RssFeedsList({
   }
   return (
     <>
-    <div className="divide-y divide-border/70 rounded-lg border border-border/70 bg-background/60">
+    <div className="divide-y divide-border/70">
       {feeds.map((feed) => (
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs" key={feed.id}>
           <div className="min-w-0 flex-1">
@@ -189,7 +189,7 @@ function RssAddFeedDialog({
   onTitleChange,
   rssSpaceId,
   onSpaceChange,
-  spaceOptions,
+  spaces,
   pending,
   onAdd,
 }: {
@@ -201,7 +201,7 @@ function RssAddFeedDialog({
   readonly onTitleChange: (title: string) => void;
   readonly rssSpaceId: SpaceId | null;
   readonly onSpaceChange: (spaceId: SpaceId | null) => void;
-  readonly spaceOptions: readonly { readonly value: SpaceId; readonly label: string }[];
+  readonly spaces: readonly Space[];
   readonly pending: boolean;
   readonly onAdd: () => void;
 }): React.ReactElement {
@@ -229,12 +229,12 @@ function RssAddFeedDialog({
             size="sm"
             value={rssTitle}
           />
-          <OptionalSelect<SpaceId>
+          <SpacePicker
+            allowClear
             ariaLabel={t("importHub.targetSpaceLabel")}
-            emptyLabel={t("importHub.defaultSpaceAuto")}
-            onValueChange={onSpaceChange}
-            options={spaceOptions}
-            size="sm"
+            clearLabel={t("importHub.defaultSpaceAuto")}
+            onChange={onSpaceChange}
+            spaces={spaces}
             value={rssSpaceId}
           />
         </DialogPanel>
@@ -287,10 +287,6 @@ export function RssPanel({ activeSpaces }: RssPanelProps): React.ReactElement {
     },
   );
 
-  const spaceOptions = useMemo(
-    () => activeSpaces.map((s) => ({ value: s.id, label: s.name })),
-    [activeSpaces],
-  );
   const feeds = rssFeedsQuery.data ?? [];
   const syncingTarget = syncMutation.isPending ? (syncMutation.variables ?? null) : null;
 
@@ -356,7 +352,7 @@ export function RssPanel({ activeSpaces }: RssPanelProps): React.ReactElement {
         rssSpaceId={rssSpaceId}
         rssTitle={rssTitle}
         rssUrl={rssUrl}
-        spaceOptions={spaceOptions}
+        spaces={activeSpaces}
       />
     </div>
   );

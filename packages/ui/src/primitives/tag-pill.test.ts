@@ -114,6 +114,33 @@ describe("tag-pill", () => {
     expect(btnHtml).toContain("border-current/25!");
     expect(btnHtml).toContain("aria-pressed=\"true\"");
     expect(btnHtml).toContain("size-2.5 shrink-0");
+
+    const removableHtml = renderToStaticMarkup(
+      React.createElement(TagPill, {
+        tag: "#ux",
+        onRemove: () => {},
+        removeLabel: "Remove tag ux",
+      }),
+    );
+    expect(removableHtml.startsWith("<span")).toBe(true);
+    expect(removableHtml).toContain('data-removable="true"');
+    expect(removableHtml).toContain('data-slot="tag-pill-remove"');
+    expect(removableHtml).toContain('aria-label="Remove tag ux"');
+
+    // Interactive + removable TagPill never nests <button> inside <button>
+    const bothHtml = renderToStaticMarkup(
+      React.createElement(TagPill, {
+        tag: "#design",
+        onClick: () => {},
+        onRemove: () => {},
+        removeLabel: "Remove design",
+      }),
+    );
+    expect(bothHtml.startsWith("<span")).toBe(true);
+    const buttonCount = (bothHtml.match(/<button\b/g) ?? []).length;
+    expect(buttonCount).toBe(2);
+    expect(bothHtml.split("</button>").length).toBe(3);
+    expect(bothHtml).not.toMatch(/<button\b(?:(?!<\/button>)[^])*<button\b/);
   });
 
   it("renders DocumentKindIcon and AdePlatformBadge with semantic tints", () => {

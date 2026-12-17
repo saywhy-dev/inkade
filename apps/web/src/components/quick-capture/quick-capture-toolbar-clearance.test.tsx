@@ -56,7 +56,7 @@ describe("QuickCapture selection toolbar clearance", () => {
         { label: "quick capture composer body" },
       );
       const panel = body.parentElement;
-      expect(panel?.className).toContain("pt-9");
+      expect(panel?.className).not.toContain("pt-9");
       expect(panel?.className).toContain("overflow-y-auto");
     } finally {
       globalThis.scrollTo = origScrollTo;

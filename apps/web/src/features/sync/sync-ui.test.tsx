@@ -3,12 +3,16 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { StorageBucketsResponse } from "@inkade/core";
 import { asDocumentId, asEntityCommentId, asSpaceId, ENTITY_TYPE_MANIFEST_HASH, sha256Hex, SYNC_MAX_PROTOCOL_VERSION } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import type {
-  AutoMergeReviewRecord,
-  DeadLetterRecord,
-  OutboxMutationRecord,
-  SyncDiagnosticEntry,
-  SyncEngineState,
+import { useLocalFirstCreateDocument, useSyncEngineState } from "@inkade/sdk/react";
+import { GlobalStatusBannerHost } from "../shell/GlobalStatusBannerHost.tsx";
+import {
+  type AutoMergeReviewRecord,
+  type DeadLetterRecord,
+  MemoryOutboxStore,
+  MemoryReplicaStore,
+  type OutboxMutationRecord,
+  type SyncDiagnosticEntry,
+  type SyncEngineState,
 } from "@inkade/sync-engine";
 import { QueryClient } from "@tanstack/react-query";
 import {
@@ -26,10 +30,12 @@ import { resetInkadeClient } from "../../lib/api.ts";
 import { resetPwaUpdateStateForTesting } from "../../lib/pwa-update.ts";
 import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";
 import { clearCachedSessionSnapshot, clearSessionHintCookie } from "../../lib/session-snapshot.ts";
+import { createWebSyncRuntime } from "../../lib/sync-runtime.ts";
 import { OfflineSyncSettings } from "../../pages/settings/OfflineSyncSettings.tsx";
 import { installWebDomHarness, waitForCondition, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { createTestInkadeClient, WEB_TEST_ISO } from "../../test-utils/factories.ts";
 import { createTestQueryClient, renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
+import { createInMemorySqliteWorkerPortFactory } from "../../test-utils/sqlite-test-harness.ts";
 import {
   AuthSyncBanner,
   AutoMergeReviewBanner,
@@ -1494,5 +1500,433 @@ describe("Wave 3C Sync UI Components", () => {
     expect(escaped).toBe(1);
     expect(rechecked).toBe(1);
     expect(confirmedDiscard).toBe(1);
+  });
+
+  it("WebSyncProvider exposes degraded state, OPFS lock recovery guidance, and online direct fallback when Worker start() fails", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+
+    const origWorker = globalThis.Worker;
+    const origNavigatorStorage = Object.getOwnPropertyDescriptor(globalThis.navigator, "storage");
+    const origWindowWorker = Object.getOwnPropertyDescriptor(globalThis.window, "Worker");
+
+    class FailingOpfsLockWorker {
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      postMessage(msg: unknown) {
+        const req = msg as { readonly id: number; readonly kind: string };
+        queueMicrotask(() => {
+          this.onmessage?.({
+            data: {
+              id: req.id,
+              ok: false,
+              error: {
+                name: "OpfsNamespaceLockedError",
+                message: 'OPFS storage for namespace "ns_locked_ui" is held by another tab',
+              },
+            },
+          } as MessageEvent);
+        });
+      }
+      terminate() {}
+    }
+
+    Object.defineProperty(globalThis, "Worker", { configurable: true, writable: true, value: FailingOpfsLockWorker });
+    Object.defineProperty(globalThis.window, "Worker", { configurable: true, writable: true, value: FailingOpfsLockWorker });
+    Object.defineProperty(globalThis.navigator, "storage", {
+      configurable: true,
+      writable: true,
+      value: {
+        getDirectory: () => Promise.resolve({}),
+      },
+    });
+
+    let createdRemoteCalls = 0;
+    const client = createTestInkadeClient((input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith("/api/v1/documents") && method === "POST") {
+        createdRemoteCalls += 1;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              document: {
+                id: asDocumentId("doc_direct_fallback_1"),
+                workspaceId: "ws_1",
+                spaceId: asSpaceId("spc_1"),
+                kind: "article",
+                visibility: "user",
+                trustTier: "owner_authored",
+                ownerAttestedAt: null,
+                ownerAttestedBy: null,
+                ownerAttestedHash: null,
+                title: "Direct Online Doc",
+                slug: "direct-online-doc",
+                dailyDate: null,
+                excerpt: "Direct",
+                tags: [],
+                version: 1,
+                pinned: false,
+                unreadAgentUpdate: false,
+                lastEditedByType: "human",
+                trashedAt: null,
+                createdAt: WEB_TEST_ISO,
+                updatedAt: WEB_TEST_ISO,
+                contentMarkdown: "Direct body",
+                contentText: "Direct body",
+              },
+            }),
+            { status: 201, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    });
+
+    let capturedWebSync: ReturnType<typeof useOptionalWebSyncContext> = null;
+    let capturedSyncState: ReturnType<typeof useSyncEngineState> = null;
+    let createMut: ReturnType<typeof useLocalFirstCreateDocument> | null = null;
+
+    function ProbeChild() {
+      capturedWebSync = useOptionalWebSyncContext();
+      capturedSyncState = useSyncEngineState();
+      createMut = useLocalFirstCreateDocument();
+      return (
+        <div>
+          <GlobalStatusBannerHost onRetryConnection={() => capturedWebSync?.retryStart()} />
+          {capturedWebSync ? <SyncStatusPill state={capturedWebSync.snapshot.syncState} degraded={capturedWebSync.snapshot.degradedState} onRetryStart={capturedWebSync.retryStart} /> : null}
+        </div>
+      );
+    }
+
+    try {
+      const queryClient = createTestQueryClient();
+      mounted = await renderWithApp(
+        <WebSyncProvider client={client} queryClient={queryClient}>
+          <ProbeChild />
+        </WebSyncProvider>,
+        { container, client, queryClient },
+      );
+
+      await waitForCondition(
+        () => Boolean(capturedWebSync?.snapshot.degradedState?.degraded),
+        { label: "WebSyncProvider exposes degraded state on start() failure" },
+      );
+
+      expect(capturedWebSync!.snapshot.syncState.lastError).toContain("held by another tab");
+      expect(capturedWebSync!.snapshot.degradedState.kind).toBe("opfs_locked");
+      expect(capturedWebSync!.snapshot.degradedState.directOnlineFallback).toBe(true);
+      // SyncEngineProvider must have degraded to null engine/stores so mutations use online direct API!
+      expect(capturedSyncState).toBeNull();
+
+      const banner = container.querySelector('[data-testid="global-status-banner"]');
+      expect(banner).not.toBeNull();
+      expect(banner?.getAttribute("data-banner-kind")).toBe("sync_degraded");
+
+      const pill = container.querySelector<HTMLButtonElement>('[data-testid="sync-status-pill"]');
+      expect(pill?.getAttribute("data-sync-quiet")).toBe("false");
+
+      // Online direct fallback must succeed without touching broken SQLite worker
+      const created = await createMut!.mutateAsync({
+        spaceId: asSpaceId("spc_1"),
+        kind: "article",
+        title: "Direct Online Doc",
+        contentMarkdown: "Direct body",
+      });
+      expect(createdRemoteCalls).toBe(1);
+      expect(created.mutationId).toBeNull();
+      expect(created.document.id).toBe(asDocumentId("doc_direct_fallback_1"));
+    } finally {
+      if (origWindowWorker) Object.defineProperty(globalThis.window, "Worker", origWindowWorker);
+      else Reflect.deleteProperty(globalThis.window, "Worker");
+      Object.defineProperty(globalThis, "Worker", { configurable: true, writable: true, value: origWorker });
+      if (origNavigatorStorage) Object.defineProperty(globalThis.navigator, "storage", origNavigatorStorage);
+    }
+  });
+
+  it("SyncEngineStatusCard uses degradedState.kind SSOT and exposes explicit Retry local storage action", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+
+    const origWorker = globalThis.Worker;
+    const origNavigatorStorage = Object.getOwnPropertyDescriptor(globalThis.navigator, "storage");
+    const origWindowWorker = Object.getOwnPropertyDescriptor(globalThis.window, "Worker");
+    const workerFactory = createInMemorySqliteWorkerPortFactory();
+    let failAttempt = true;
+
+    class RecoverableWorker {
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      private delegatePort: ReturnType<typeof workerFactory.createPort> | null = null;
+
+      postMessage(msg: unknown) {
+        if (failAttempt) {
+          const req = msg as { readonly id: number; readonly kind: string };
+          queueMicrotask(() => {
+            this.onmessage?.({
+              data: {
+                id: req.id,
+                ok: false,
+                error: {
+                  name: "Error",
+                  message: "CompileError: WebAssembly.instantiate(): expected magic word 00 61 73 6d",
+                },
+              },
+            } as MessageEvent);
+          });
+          return;
+        }
+        if (!this.delegatePort) {
+          this.delegatePort = workerFactory.createPort();
+          this.delegatePort.onmessage = (ev) => {
+            this.onmessage?.({ data: ev.data } as MessageEvent);
+          };
+        }
+        this.delegatePort.postMessage(msg);
+      }
+      terminate() {
+        this.delegatePort?.close?.();
+      }
+    }
+
+    Object.defineProperty(globalThis, "Worker", { configurable: true, writable: true, value: RecoverableWorker });
+    Object.defineProperty(globalThis.window, "Worker", { configurable: true, writable: true, value: RecoverableWorker });
+    Object.defineProperty(globalThis.navigator, "storage", {
+      configurable: true,
+      writable: true,
+      value: {
+        getDirectory: () => Promise.resolve({}),
+      },
+    });
+
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/workspace/storage-buckets")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ summary: { totalBytes: 0, totalObjects: 0 }, buckets: [] }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    });
+
+    let capturedWebSync: ReturnType<typeof useOptionalWebSyncContext> = null;
+    function SettingsProbe() {
+      capturedWebSync = useOptionalWebSyncContext();
+      return <OfflineSyncSettings />;
+    }
+
+    try {
+      const queryClient = createTestQueryClient();
+      mounted = await renderWithApp(
+        <WebSyncProvider client={client} queryClient={queryClient}>
+          <SettingsProbe />
+        </WebSyncProvider>,
+        { container, client, queryClient },
+      );
+
+      await waitForCondition(
+        () => Boolean(capturedWebSync?.snapshot.degradedState?.degraded),
+        { label: "degraded state surfaced in OfflineSyncSettings" },
+      );
+      await flushUi(4);
+
+      expect(capturedWebSync!.snapshot.degradedState.kind).toBe("storage_init_failed");
+      const hint = container.querySelector('[data-testid="sync-settings-degraded-hint"]');
+      expect(hint).not.toBeNull();
+      expect(hint?.textContent).toContain("Local SQLite offline storage failed to initialize");
+      expect(container.textContent).toContain("Online direct mode");
+
+      const retryBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+        b.textContent?.includes("Retry local storage"),
+      );
+      expect(retryBtn).toBeDefined();
+
+      failAttempt = false;
+      await act(async () => {
+        retryBtn!.click();
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () => !capturedWebSync?.snapshot.degradedState?.degraded,
+        { label: "OfflineSyncSettings Retry local storage recovers runtime" },
+      );
+      await flushUi(4);
+      expect(container.querySelector('[data-testid="sync-settings-degraded-hint"]')).toBeNull();
+    } finally {
+      workerFactory.disposeAll();
+      if (origWindowWorker) Object.defineProperty(globalThis.window, "Worker", origWindowWorker);
+      else Reflect.deleteProperty(globalThis.window, "Worker");
+      Object.defineProperty(globalThis, "Worker", { configurable: true, writable: true, value: origWorker });
+      if (origNavigatorStorage) Object.defineProperty(globalThis.navigator, "storage", origNavigatorStorage);
+    }
+  });
+
+  it("createWebSyncRuntime invalidates document & revisions caches on conflict resolution even with pending outbox and projects rollbackMergeReview immediately", async () => {
+    const docConf = asDocumentId("doc_rt_conflict_cache");
+    const docRollback = asDocumentId("doc_rt_rollback_proj");
+    const invalidatedKeys: string[] = [];
+    const client = createTestInkadeClient();
+    const replicaStore = new MemoryReplicaStore("test_rt_conflict_cache");
+    const outboxStore = new MemoryOutboxStore("test_rt_conflict_cache");
+
+    const runtime = createWebSyncRuntime({
+      client,
+      embed: false,
+      initialOnline: false,
+      deferGlobalRegistrationUntilStart: true,
+      storeFactory: () => ({ replicaStore, outboxStore }),
+    });
+    const detachSink = runtime.objectReplica.attachInvalidationSink({
+      invalidateQueries: (opts) => {
+        invalidatedKeys.push(JSON.stringify(opts.queryKey));
+        return Promise.resolve();
+      },
+    });
+
+    try {
+      await runtime.replicaStore.applyEntriesMonotonic([
+        {
+          key: `document:${docConf}`,
+          entityType: "document",
+          entityId: docConf,
+          spaceId: asSpaceId("spc_1"),
+          scopeRootType: "document",
+          scopeRootId: docConf,
+          syncSeq: 5,
+          version: 2,
+          updatedAt: WEB_TEST_ISO,
+          contentSha256: sha256Hex("Server v2"),
+          data: {
+            id: docConf,
+            workspaceId: "ws_1",
+            spaceId: "spc_1",
+            kind: "article",
+            title: "Conflict Cache Doc",
+            contentMarkdown: "Server v2",
+            tags: [],
+            pinned: false,
+            archivedAt: null,
+            deletedAt: null,
+            version: 2,
+            createdAt: WEB_TEST_ISO,
+            updatedAt: WEB_TEST_ISO,
+          },
+        },
+        {
+          key: `document:${docRollback}`,
+          entityType: "document",
+          entityId: docRollback,
+          spaceId: asSpaceId("spc_1"),
+          scopeRootType: "document",
+          scopeRootId: docRollback,
+          syncSeq: 6,
+          version: 3,
+          updatedAt: WEB_TEST_ISO,
+          contentSha256: sha256Hex("Auto merged body"),
+          data: {
+            id: docRollback,
+            workspaceId: "ws_1",
+            spaceId: "spc_1",
+            kind: "article",
+            title: "Rollback Projection Doc",
+            contentMarkdown: "Auto merged body",
+            tags: [],
+            pinned: false,
+            archivedAt: null,
+            deletedAt: null,
+            version: 3,
+            createdAt: WEB_TEST_ISO,
+            updatedAt: WEB_TEST_ISO,
+          },
+        },
+      ]);
+
+      // Keep another pending mutation in the outbox to prove hasPendingOutbox() never suppresses conflict/rollback invalidations
+      await runtime.outboxStore.enqueue({
+        mutationId: "mut_unrelated_pending",
+        clientId: "cli_rt_test",
+        clientSeq: 1,
+        partitionKey: "doc:doc_other_pending",
+        dependsOn: [],
+        op: {
+          op: "prose.patch",
+          documentId: asDocumentId("doc_other_pending"),
+          baseVersion: 1,
+          baseContentSha256: sha256Hex("a"),
+          contentMarkdown: "b",
+          contentSha256: sha256Hex("b"),
+          referencedAttachmentIds: [],
+        },
+        status: "pending",
+        retryCount: 0,
+        nextRetryAt: 0,
+        createdAt: WEB_TEST_ISO,
+        updatedAt: WEB_TEST_ISO,
+      });
+
+      await runtime.outboxStore.enqueue({
+        mutationId: "mut_rt_conf_manual",
+        clientId: "cli_rt_test",
+        clientSeq: 2,
+        partitionKey: `doc:${docConf}`,
+        dependsOn: [],
+        op: {
+          op: "prose.patch",
+          documentId: docConf,
+          baseVersion: 1,
+          baseContentSha256: sha256Hex("Base v1"),
+          contentMarkdown: "Local v1",
+          contentSha256: sha256Hex("Local v1"),
+          referencedAttachmentIds: [],
+        },
+        status: "conflict",
+        retryCount: 0,
+        nextRetryAt: 0,
+        createdAt: WEB_TEST_ISO,
+        updatedAt: WEB_TEST_ISO,
+        conflictDetail: {
+          entityId: docConf,
+          serverVersion: 2,
+          serverContentMarkdown: "Server v2",
+          localContentMarkdown: "Local v1",
+          baseVersion: 1,
+          reason: "overlap",
+          detectedAt: WEB_TEST_ISO,
+        },
+      });
+
+      await runtime.outboxStore.putMergeReview({
+        id: "mrev_rt_1",
+        documentId: docRollback,
+        baseVersion: 2,
+        mergedVersion: 3,
+        baseContentMarkdown: "Restored pre-merge body",
+        mergedContentMarkdown: "Auto merged body",
+        orphanedCommentIds: [],
+        mergedAt: WEB_TEST_ISO,
+        dismissed: false,
+      });
+
+      await runtime.engine.start();
+      invalidatedKeys.length = 0;
+
+      await runtime.engine.resolveConflictManualMerge("mut_rt_conf_manual", "Merged resolution body");
+      expect(invalidatedKeys).toContain(JSON.stringify(inkadeQueryKeys.document(docConf)));
+      expect(invalidatedKeys).toContain(JSON.stringify(inkadeQueryKeys.revisions(docConf)));
+
+      invalidatedKeys.length = 0;
+      await runtime.engine.rollbackMergeReview("mrev_rt_1");
+      const projectedRollback = await runtime.replicaStore.getEntity<{ contentMarkdown: string }>(
+        "document",
+        docRollback,
+      );
+      expect(projectedRollback?.data.contentMarkdown).toBe("Restored pre-merge body");
+      expect(invalidatedKeys).toContain(JSON.stringify(inkadeQueryKeys.document(docRollback)));
+      expect(invalidatedKeys).toContain(JSON.stringify(inkadeQueryKeys.revisions(docRollback)));
+    } finally {
+      detachSink();
+      await runtime.dispose();
+    }
   });
 });

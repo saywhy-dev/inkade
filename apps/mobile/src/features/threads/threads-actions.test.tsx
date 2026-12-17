@@ -94,22 +94,19 @@ describe("Threads steering, retry, and archive actions", () => {
 
     const retryRequest = screen.requests.find(
       (request) =>
-        request.method === "PATCH" &&
-        request.path === "/api/v1/thread-bindings/thr_failed_threads_1",
+        request.method === "POST" &&
+        request.path === "/api/v1/thread-bindings/thr_failed_threads_1/retry",
     );
-    expect(JSON.stringify(retryRequest?.body)).toContain('"status":"queued"');
+    expect(retryRequest).toBeTruthy();
 
     await screen.press(screen.getByTestId("thread-archive-btn"));
     await screen.waitFor(() => screen.queryByText(enUS.mobile.threads.archivedToast));
-    const statuses = screen.requests
-      .filter(
-        (request) =>
-          request.method === "PATCH" &&
-          request.path === "/api/v1/thread-bindings/thr_failed_threads_1",
-      )
-      .map((request) => (request.body as { readonly status?: string }).status);
-    expect(statuses).toContain("queued");
-    expect(statuses).toContain("archived");
+    const archiveRequest = screen.requests.find(
+      (request) =>
+        request.method === "POST" &&
+        request.path === "/api/v1/thread-bindings/thr_failed_threads_1/archive",
+    );
+    expect(archiveRequest).toBeTruthy();
   });
 
   test("routes project and space thread targets through the canonical W1 route builders", async () => {

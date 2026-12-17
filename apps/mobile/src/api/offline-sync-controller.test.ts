@@ -681,6 +681,46 @@ describe("@inkade/mobile offline-sync-controller", () => {
     expect(serialized).toContain(JSON.stringify(inkadeQueryKeys.projectsPrefix()));
     expect(serialized).toContain(JSON.stringify(queryCollectionKey("custom-object")));
 
+    // First-class SyncEngine.onLocalProjection notifies Mobile ObjectReplicaController directly on rollbackMergeReview
+    invalidatedKeys.length = 0;
+    const nowIso = "2026-12-08T10:05:00.000Z";
+    await stores.replicaStore.applyEntriesMonotonic([
+      {
+        key: `document:${canonicalDocId}`,
+        entityType: "document",
+        entityId: canonicalDocId,
+        spaceId: asSpaceId("spc_1"),
+        scopeRootType: "document",
+        scopeRootId: canonicalDocId,
+        syncSeq: 6,
+        version: 2,
+        updatedAt: nowIso,
+        data: {
+          id: canonicalDocId,
+          spaceId: "spc_1",
+          kind: "article",
+          title: "Merged",
+          contentMarkdown: "merged body",
+          version: 2,
+        },
+      },
+    ]);
+    await stores.outboxStore.putMergeReview({
+      id: "mrev_mobile_proj_1",
+      documentId: canonicalDocId,
+      baseVersion: 1,
+      mergedVersion: 2,
+      baseContentMarkdown: "base body",
+      mergedContentMarkdown: "merged body",
+      orphanedCommentIds: [],
+      mergedAt: nowIso,
+      dismissed: false,
+    });
+    await session!.engine.rollbackMergeReview("mrev_mobile_proj_1");
+    const rollbackSerialized = invalidatedKeys.map((k) => JSON.stringify(k));
+    expect(rollbackSerialized).toContain(JSON.stringify(inkadeQueryKeys.document(canonicalDocId)));
+    expect(rollbackSerialized).toContain(JSON.stringify(inkadeQueryKeys.revisions(canonicalDocId)));
+
     await controller.disposeSession();
   });
 });

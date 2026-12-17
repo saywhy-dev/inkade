@@ -69,6 +69,7 @@ function DailyFocusRailTaskRow({
         <Checkbox
           aria-label={t("daily.completeTaskAria", { title: task.title || t("common.untitled") })}
           checked={false}
+          disabled={isReadOnly}
           onCheckedChange={(checked) =>
             toggleFocusTaskMutation.mutate({ task, nextCompleted: Boolean(checked) })
           }

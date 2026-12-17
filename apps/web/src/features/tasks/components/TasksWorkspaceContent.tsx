@@ -17,6 +17,7 @@ import { WorkspacePaginationFooter } from "../../shared/WorkspacePaginationFoote
 import { canResetEmptyKind, resolveEmptyKind } from "../../shell/empty-state-resolver.ts";
 import { ViewLoadErrorCard } from "../../shell/ViewLoadErrorCard.tsx";
 import { openBindingInHostOrTab } from "../../shell/embed-host-bridge.ts";
+import { useWorkspaceShellStore } from "../../shell/workspace-shell-store.ts";
 import { useAgendaTaskDuplicate } from "../hooks/useAgendaTaskDuplicate.ts";
 import { TasksAgendaView } from "../TasksAgendaView.tsx";
 import { TasksBoardView } from "../TasksBoardView.tsx";
@@ -143,7 +144,26 @@ function TasksBoardContentSection({
           }
         }}
         onQuickAddToColumn={
-          state.isReadOnly ? undefined : (opts) => state.quickAddMutation.mutate({ ...opts })
+          state.isReadOnly
+            ? undefined
+            : (contextDefaults) => {
+                const resolvedProjectId =
+                  contextDefaults.projectId !== undefined
+                    ? contextDefaults.projectId
+                    : state.projectFilter;
+                const resolvedProject = resolvedProjectId
+                  ? state.projectById.get(resolvedProjectId)
+                  : undefined;
+                const prefillSpaceId = state.spaceFilter ?? resolvedProject?.spaceId;
+                useWorkspaceShellStore.getState().openQuickCapture({
+                  target: "task",
+                  ...(prefillSpaceId ? { spaceId: prefillSpaceId } : {}),
+                  ...(resolvedProjectId ? { projectId: resolvedProjectId } : {}),
+                  ...(contextDefaults.scheduledDate ? { scheduledDate: contextDefaults.scheduledDate } : {}),
+                  ...(contextDefaults.priority ? { priority: contextDefaults.priority } : {}),
+                  ...(contextDefaults.workflowStateId ? { statusId: contextDefaults.workflowStateId } : {}),
+                });
+              }
         }
         onSchedulePopoverOpenChange={(taskId, open) => {
           if (open) {

@@ -167,7 +167,7 @@ export function RightRailManager({
         <Drawer onOpenChange={onMobileOpenChange} open={!isDesktop && hasVisibleRightRail} position="right">
           <DrawerPopup className="w-[88vw] max-w-sm overflow-hidden bg-sidebar p-0" showCloseButton={false} variant="straight">
             <DrawerHeader className="sr-only"><DrawerTitle>{t("nav.inspectorDrawerTitle")}</DrawerTitle></DrawerHeader>
-            <DrawerPanel className="flex h-full flex-col p-0" scrollable={false}>
+            <DrawerPanel className="flex h-full flex-col p-0" scroll="none">
               <RightRailBody activeRightRail={activeRightRail} focusPanel={focusPanel} inspectorDocument={inspectorDocument} inspectorNodeId={inspectorNodeId} isDrawer onCloseRightRail={onCloseRightRail} onDownloadAttachment={onDownload} tocPanel={tocPanel} />
             </DrawerPanel>
           </DrawerPopup>

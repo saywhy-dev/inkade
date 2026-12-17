@@ -20,6 +20,7 @@
         "scripts/capture-showcase.ts",
         "scripts/prune-docker-runner-modules.ts",
         "scripts/seed-showcase.ts",
+        "scripts/seed-dataset.ts",
         "scripts/**/*.test.ts",
         "e2e/**/*.ts"
       ],

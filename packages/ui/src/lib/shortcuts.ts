@@ -53,11 +53,14 @@ export function isInsideOutlineEditor(target: EventTarget | null): boolean {
 const CONTROL_UI_NON_SURFACE_EXCLUSION =
   ':not([data-popup-part="backdrop"]):not([data-slot="backdrop"]):not([data-slot="viewport"]):not([data-slot="trigger"]):not([data-slot="body"]):not([data-slot="header"]):not([data-slot="footer"]):not([data-slot="title"]):not([data-slot="description"]):not([data-slot="close"]):not([data-slot="handle"])';
 
+const NON_POPUP_MENU_KIND_EXCLUSION =
+  ':not([data-popup-kind="toast"]):not([data-popup-kind="tooltip"]):not([data-popup-kind="hover-card"]):not([data-popup-kind="preview-card"]):not([data-popup-kind="dialog"]):not([data-popup-kind="alert-dialog"]):not([data-popup-kind="drawer"]):not([data-popup-kind="sheet"]):not([role="tooltip"])';
+
 const ACTIVE_POPUP_MENU_SELECTOR = [
   '[role="menu"][data-open]:not([data-ending-style])',
   '[role="listbox"][data-open]:not([data-ending-style])',
   `[data-control-family="popup"][data-open]:not([data-ending-style]):is([data-popup-kind="popover"], [data-popup-kind="select"], [data-popup-kind="combobox"], [data-popup-kind="menu"], [data-popup-kind="dropdown-menu"], [data-popup-kind="context-menu"], [data-popup-kind="trigger-menu"], [data-popup-kind="autocomplete"], [data-popup-kind="color-picker"], [data-popup-kind="command"])${CONTROL_UI_NON_SURFACE_EXCLUSION}`,
-  `[${INKADE_UI_OVERLAY_ATTR}="true"]`,
+  `[${INKADE_UI_OVERLAY_ATTR}="true"]:not([data-ending-style]):not([hidden]):not([data-closed])${NON_POPUP_MENU_KIND_EXCLUSION}${CONTROL_UI_NON_SURFACE_EXCLUSION}`,
   '[data-slot="floating-trigger-menu"]',
 ].join(", ");
 

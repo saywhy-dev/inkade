@@ -33,7 +33,33 @@ export interface UseQuickCaptureFormStateOptions {
 }
 
 function hasPrefillContent(prefill: QuickCapturePrefill | null): boolean {
-  return Boolean(prefill?.title?.trim() || prefill?.text?.trim() || prefill?.sourceUrl?.trim() || prefill?.target);
+  return Boolean(
+    prefill?.title?.trim() ||
+      prefill?.text?.trim() ||
+      prefill?.sourceUrl?.trim() ||
+      prefill?.target ||
+      prefill?.projectId ||
+      prefill?.priority ||
+      prefill?.statusId ||
+      prefill?.scheduledDate ||
+      prefill?.scheduledSlot,
+  );
+}
+
+function getPrefillSignature(prefill: QuickCapturePrefill | null): string {
+  if (!hasPrefillContent(prefill) || !prefill) return "";
+  return JSON.stringify([
+    prefill.target ?? "",
+    prefill.spaceId ?? "",
+    prefill.projectId ?? "",
+    prefill.title ?? "",
+    prefill.text ?? "",
+    prefill.sourceUrl ?? "",
+    prefill.scheduledDate ?? "",
+    prefill.scheduledSlot ?? "",
+    prefill.priority ?? "",
+    prefill.statusId ?? "",
+  ]);
 }
 
 function buildQuickCaptureSchema(t: ReturnType<typeof useInkadeTranslation>["t"]) {
@@ -48,6 +74,7 @@ function buildQuickCaptureSchema(t: ReturnType<typeof useInkadeTranslation>["t"]
     captureAsTodo: z.boolean(),
     markForAde: z.boolean(),
     priority: z.enum(["p1", "p2", "p3", "p4", "none"]),
+    statusId: z.string(),
     scheduledDate: z.string(),
     scheduledSlot: z.enum(["morning", "afternoon", "evening", ""]),
     docKind: z.enum(["article", "outline"]),
@@ -70,7 +97,7 @@ export function useQuickCaptureFormState({
     resolver: zodResolver(schema),
     defaultValues: {
       mode: routePresetMode, spaceId: "", projectId: "", title: "", text: "", sourceUrl: "", tagsText: "",
-      captureAsTodo: false, markForAde: false, priority: "none", scheduledDate: "", scheduledSlot: "",
+      captureAsTodo: false, markForAde: false, priority: "none", statusId: "", scheduledDate: "", scheduledSlot: "",
       docKind: "article", templateId: "",
     },
   });
@@ -86,6 +113,7 @@ export function useQuickCaptureFormState({
   const watchedCaptureAsTodo = watched.captureAsTodo ?? false;
   const watchedMarkForAde = watched.markForAde ?? false;
   const watchedPriority = watched.priority ?? "none";
+  const watchedStatusId = watched.statusId ?? "";
   const watchedScheduledDate = watched.scheduledDate ?? "";
   const watchedScheduledSlot = watched.scheduledSlot ?? "";
   const watchedDocKind = watched.docKind ?? "article";
@@ -103,6 +131,7 @@ export function useQuickCaptureFormState({
       captureAsTodo: watchedCaptureAsTodo,
       markForAde: watchedMarkForAde,
       priority: watchedPriority,
+      statusId: watchedStatusId,
       scheduledDate: watchedScheduledDate,
       scheduledSlot: watchedScheduledSlot,
       docKind: watchedDocKind,
@@ -111,7 +140,7 @@ export function useQuickCaptureFormState({
     [
       watchedCaptureAsTodo, watchedDocKind, watchedMarkForAde, watchedMode, watchedPriority,
       watchedProjectId, watchedScheduledDate, watchedScheduledSlot, watchedSourceUrl, watchedSpaceId,
-      watchedTagsText, watchedTemplateId, watchedText, watchedTitle,
+      watchedStatusId, watchedTagsText, watchedTemplateId, watchedText, watchedTitle,
     ],
   );
 
@@ -122,20 +151,57 @@ export function useQuickCaptureFormState({
     prefillHydrateRef.current = onPrefillHydrate;
   }, [onPrefillHydrate, routePresetMode]);
 
+  const wasOpenRef = useRef(false);
+  const lastPrefillSigRef = useRef("");
+  const prevDefaultWritableRef = useRef<SpaceId>(defaultWritableSpaceId);
+  const prevDefaultInboxRef = useRef<SpaceId>(defaultInboxSpaceId);
+  const prefillSignature = getPrefillSignature(prefill);
   useEffect(() => {
-    if (!open) return;
-    const withPrefill = hasPrefillContent(prefill);
-    if (withPrefill) prefillHydrateRef.current?.();
-    const restored = withPrefill ? null : readQuickCaptureDraft();
-    const init = resolveInitialQuickCaptureDraft(prefill, defaultWritableSpaceId, routePresetRef.current, restored);
-    reset(init.formValues);
-    setUi({
-      ...INITIAL_CAPTURE_UI,
-      showUrlField: Boolean(init.nextUrl),
-      showTagsField: init.hasTags,
-      ingestSpaceId: defaultInboxSpaceId,
-    });
-  }, [open, prefill, defaultInboxSpaceId, defaultWritableSpaceId, setUi, reset]);
+    if (!open) {
+      wasOpenRef.current = false;
+      lastPrefillSigRef.current = "";
+      prevDefaultWritableRef.current = defaultWritableSpaceId;
+      prevDefaultInboxRef.current = defaultInboxSpaceId;
+      return;
+    }
+    const opening = !wasOpenRef.current;
+    const prefillChanged = prefillSignature !== lastPrefillSigRef.current && hasPrefillContent(prefill);
+    wasOpenRef.current = true;
+    lastPrefillSigRef.current = prefillSignature;
+    if (opening || prefillChanged) {
+      prevDefaultWritableRef.current = defaultWritableSpaceId;
+      prevDefaultInboxRef.current = defaultInboxSpaceId;
+      const withPrefill = hasPrefillContent(prefill);
+      if (withPrefill) prefillHydrateRef.current?.();
+      const restored = withPrefill ? null : readQuickCaptureDraft();
+      const init = resolveInitialQuickCaptureDraft(prefill, defaultWritableSpaceId, routePresetRef.current, restored);
+      reset(init.formValues);
+      setUi({
+        ...INITIAL_CAPTURE_UI,
+        showUrlField: Boolean(init.nextUrl),
+        showTagsField: init.hasTags,
+        ingestSpaceId: defaultInboxSpaceId,
+      });
+      return;
+    }
+    const prevWritable = prevDefaultWritableRef.current;
+    const prevInbox = prevDefaultInboxRef.current;
+    prevDefaultWritableRef.current = defaultWritableSpaceId;
+    prevDefaultInboxRef.current = defaultInboxSpaceId;
+    if (defaultWritableSpaceId !== prevWritable) {
+      const currentSpaceId = getValues("spaceId");
+      if (!form.getFieldState("spaceId").isDirty && (!currentSpaceId || currentSpaceId === prevWritable)) {
+        setValue("spaceId", defaultWritableSpaceId, { shouldDirty: false });
+      }
+    }
+    if (defaultInboxSpaceId !== prevInbox) {
+      setUi((prev) =>
+        !prev.ingestSpaceId || prev.ingestSpaceId === prevInbox
+          ? { ...prev, ingestSpaceId: defaultInboxSpaceId }
+          : prev,
+      );
+    }
+  }, [open, prefill, prefillSignature, defaultInboxSpaceId, defaultWritableSpaceId, setUi, reset, form, getValues, setValue]);
 
   const persistDraft = useCallback((values: QuickCaptureFormValues): void => {
     writeQuickCaptureDraft(toStoredDraft(values));

@@ -285,7 +285,7 @@ export const CONNECT_PRESET_TEMPLATES: readonly ConnectPresetTemplate[] = [
     defaultSpaceSlugs: ["daily", "inbox"],
     scopeTemplate: {
       permission: "write",
-      spaceIds: "*",
+      spaceIds: [],
       includeDescendants: true,
       allowedEntityTypes: ["document", "outline_node", "task"],
       denyHardDelete: true,
@@ -304,7 +304,7 @@ export const CONNECT_PRESET_TEMPLATES: readonly ConnectPresetTemplate[] = [
     defaultSpaceSlugs: ["research"],
     scopeTemplate: {
       permission: "write",
-      spaceIds: "*",
+      spaceIds: [],
       includeDescendants: true,
       denyHardDelete: true,
     },
@@ -323,7 +323,7 @@ export const CONNECT_PRESET_TEMPLATES: readonly ConnectPresetTemplate[] = [
     defaultSpaceSlugs: ["inbox"],
     scopeTemplate: {
       permission: "append",
-      spaceIds: "*",
+      spaceIds: [],
       includeDescendants: true,
       allowedEntityTypes: ["document", "entity_tag", "entity_comment"],
       denyHardDelete: true,

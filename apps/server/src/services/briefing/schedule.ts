@@ -172,6 +172,12 @@ export function assertSourcesWithinScope(
     }
     return;
   }
+  if (sources.spaceIds.length === 0) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      "Briefing job sources.spaceIds must include at least one space when not targeting all spaces",
+    );
+  }
   for (const spaceId of sources.spaceIds) {
     assertScope(scope, "read", { entityType: "space", spaceId }, allSpaces);
   }

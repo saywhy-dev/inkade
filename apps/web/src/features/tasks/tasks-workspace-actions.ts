@@ -1,7 +1,7 @@
-import type { TaskId, TaskPriority, TaskRecord } from "@inkade/core";
-import type React from "react";
+import type { ProjectId, ProjectRecord, TaskId, TaskPriority, TaskRecord } from "@inkade/core";
 import { useCallback } from "react";
 import type { useAppNavigation } from "../shell/navigation.ts";
+import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import type { useTaskFilterRules } from "./tasks-filter-rules-state.ts";
 import { cycleTaskPriority } from "./tasks-priority.ts";
 import type { useTasksFilterAndUrlState } from "./hooks/useTasksFilterAndUrlState.ts";
@@ -11,10 +11,10 @@ interface TasksWorkspaceActionsParams {
   readonly filterState: ReturnType<typeof useTasksFilterAndUrlState>;
   readonly filterRulesLayer: ReturnType<typeof useTaskFilterRules>;
   readonly mutations: ReturnType<typeof useTasksMutations>;
+  readonly projectById: ReadonlyMap<ProjectId, ProjectRecord>;
+  readonly todayStr: string;
   readonly requestDeleteTask: (task: TaskRecord) => void;
   readonly setDetailTaskId: (taskId: TaskId | null) => void;
-  readonly setQuickAddExpanded: (expanded: boolean) => void;
-  readonly quickAddInputRef: React.RefObject<HTMLInputElement | null>;
 }
 
 /** Jump from a task to its parent project, space hub, or scheduled daily note. */
@@ -40,10 +40,10 @@ export function useTasksWorkspaceActions(params: TasksWorkspaceActionsParams) {
     filterRulesLayer,
     filterState,
     mutations,
-    quickAddInputRef,
+    projectById,
     requestDeleteTask,
     setDetailTaskId,
-    setQuickAddExpanded,
+    todayStr,
   } = params;
   const { updateScheduleMutation, convertNoteToDocMutation } = mutations;
 
@@ -55,9 +55,19 @@ export function useTasksWorkspaceActions(params: TasksWorkspaceActionsParams) {
   );
 
   const openQuickAdd = useCallback((): void => {
-    setQuickAddExpanded(true);
-    window.setTimeout(() => quickAddInputRef.current?.focus(), 0);
-  }, [quickAddInputRef, setQuickAddExpanded]);
+    const { spaceFilter, projectFilter, priorityFilter, statusIdFilter } = filterRulesLayer.scalars;
+    const activeProject = projectFilter ? projectById.get(projectFilter) : undefined;
+    const prefillSpaceId = spaceFilter ?? activeProject?.spaceId;
+    const scheduledDate = filterState.groupFilter === "today" ? todayStr : undefined;
+    useWorkspaceShellStore.getState().openQuickCapture({
+      target: "task",
+      ...(prefillSpaceId ? { spaceId: prefillSpaceId } : {}),
+      ...(projectFilter ? { projectId: projectFilter } : {}),
+      ...(priorityFilter ? { priority: priorityFilter } : {}),
+      ...(statusIdFilter ? { statusId: statusIdFilter } : {}),
+      ...(scheduledDate ? { scheduledDate } : {}),
+    });
+  }, [filterRulesLayer.scalars, filterState.groupFilter, projectById, todayStr]);
 
   const handleCyclePriority = useCallback(
     (task: TaskRecord): void => {

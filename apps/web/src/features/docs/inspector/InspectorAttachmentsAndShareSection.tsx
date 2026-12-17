@@ -18,14 +18,11 @@ import type React from "react";
 import { useResolvedAttachmentUrl } from "../../../lib/attachment-resolver.ts";
 import { useOptionalWebSyncContext } from "../../sync/index.ts";
 import { ShareLinkRow } from "../share/ShareLinkRow.tsx";
-import { buildAttachmentDownloadUrl, type ShareExpiryPreset } from "./helpers.ts";
-
-const SHARE_EXPIRY_LABEL_KEYS = {
-  never: "inspector.shareExpiryNever",
-  "24h": "inspector.shareExpiry24h",
-  "7d": "inspector.shareExpiry7d",
-  "30d": "inspector.shareExpiry30d",
-} as const satisfies Readonly<Record<ShareExpiryPreset, string>>;
+import {
+  buildAttachmentDownloadUrl,
+  SHARE_EXPIRY_LABEL_KEYS,
+  type ShareExpiryPreset,
+} from "./helpers.ts";
 
 export interface InspectorAttachmentsAndShareSectionProps {
   readonly isReadOnly: boolean;
@@ -36,6 +33,7 @@ export interface InspectorAttachmentsAndShareSectionProps {
   readonly creatingShare: boolean;
   readonly onCreateShare: () => void;
   readonly activeShareLinks: readonly ShareLink[];
+  readonly shareLinks?: readonly ShareLink[] | undefined;
   readonly onRevokeShare: (shareLinkId: ShareLinkId) => Promise<unknown> | void;
   readonly buildShareUrl: (token: string) => string;
   readonly attachmentsOpen: boolean;
@@ -92,11 +90,12 @@ function InspectorAttachmentItem({
 function InspectorShareLinksCollapsible(
   props: Pick<
     InspectorAttachmentsAndShareSectionProps,
-    "isReadOnly" | "shareOpen" | "onShareOpenChange" | "shareExpiry" | "onShareExpiryChange" | "creatingShare" | "onCreateShare" | "activeShareLinks" | "onRevokeShare" | "buildShareUrl"
+    "isReadOnly" | "shareOpen" | "onShareOpenChange" | "shareExpiry" | "onShareExpiryChange" | "creatingShare" | "onCreateShare" | "activeShareLinks" | "shareLinks" | "onRevokeShare" | "buildShareUrl"
   >,
 ): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const { isReadOnly, shareOpen, onShareOpenChange, shareExpiry, onShareExpiryChange, creatingShare, onCreateShare, activeShareLinks, onRevokeShare, buildShareUrl } = props;
+  const { isReadOnly, shareOpen, onShareOpenChange, shareExpiry, onShareExpiryChange, creatingShare, onCreateShare, activeShareLinks, shareLinks, onRevokeShare, buildShareUrl } = props;
+  const visibleLinks = shareLinks ?? activeShareLinks;
   return (
     <Collapsible onOpenChange={onShareOpenChange} open={shareOpen}>
       <div className="border-t border-border/60 pt-2.5 text-card-foreground">
@@ -126,11 +125,11 @@ function InspectorShareLinksCollapsible(
                 <Button loading={creatingShare} onClick={onCreateShare} size="xs" variant="default">{t("inspector.createShareLink")}</Button>
               </div>
             )}
-            {activeShareLinks.length === 0 ? (
+            {visibleLinks.length === 0 ? (
               <p className="text-xs text-muted-foreground">{t("inspector.noShareLinksDoc")}</p>
             ) : (
               <div className="flex flex-col gap-1.5">
-                {activeShareLinks.map((link) => (
+                {visibleLinks.map((link) => (
                   <ShareLinkRow key={link.id} link={link} onRevoke={isReadOnly ? undefined : onRevokeShare} revokeIconClassName="text-muted-foreground hover:text-destructive-text" url={buildShareUrl(link.token)} />
                 ))}
               </div>

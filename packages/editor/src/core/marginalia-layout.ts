@@ -123,6 +123,7 @@ export function computeMarginaliaLayout(params: {
   readonly deliveryReceipts: Readonly<Record<string, MarginaliaDeliveryReceipt>>;
   readonly bindings: readonly AdeThreadBinding[];
   readonly activeCommentId?: EntityCommentId | null | undefined;
+  readonly suppressedAutoExpandId?: EntityCommentId | null | undefined;
   readonly editingCommentId?: EntityCommentId | null | undefined;
   readonly expandedCommentIds?: ReadonlySet<string> | undefined;
 }) {
@@ -150,7 +151,9 @@ export function computeMarginaliaLayout(params: {
     const isExpanded = Boolean(
       params.editingCommentId === comment.id ||
         params.expandedCommentIds?.has(comment.id) ||
-        (comment.status !== "resolved" && params.activeCommentId === comment.id),
+        (comment.status !== "resolved" &&
+          params.activeCommentId === comment.id &&
+          params.suppressedAutoExpandId !== comment.id),
     );
     const baseEstimated = estimateMarginaliaCardHeight(comment, replies, {
       hasReplyForm: params.hasReplyForm && isExpanded,

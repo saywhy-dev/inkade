@@ -1,4 +1,4 @@
-import type { Space, TokenScope } from "@inkade/core";
+import type { ApiTokenId, Space, TokenScope } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
@@ -23,6 +23,7 @@ import type { UseFormReturn } from "react-hook-form";
 import { ScopeTreePicker } from "../../features/agents/ScopeTreePicker.tsx";
 
 export interface PairedExtensionResult {
+  readonly tokenId: ApiTokenId;
   readonly rawToken: string;
   readonly tokenName: string;
   readonly serverUrl: string;

@@ -587,4 +587,48 @@ describe("Session isolation & CSP enforcement", () => {
     expect(env.harness.document.documentElement.dataset.shell).toBe("inset");
     expect(env.harness.document.documentElement.dataset.accent).toBe("indigo");
   });
+
+  test("clearUserScopedLocalStorage clears inkade:preferences:v1, inkade:workspace-tabs, and desktop markdown-mirror-config", async () => {
+    const env = setupBrowserEnv({
+      localInitial: {
+        "inkade:preferences:v1": JSON.stringify({ state: { themePreference: "dark" } }),
+        "inkade:workspace-tabs": JSON.stringify({ state: { tabs: [{ id: "tab_1" }] } }),
+        "inkade:desktop:markdown-mirror-config:v1": JSON.stringify({ enabled: true, targetDir: "/tmp/mirror" }),
+      },
+    });
+    cleanupEnv = env.cleanup;
+    const { usePreferencesStore } = await import("../features/shell/preferences-store.ts");
+    const {
+      disposeAppMirrorSchedulerRuntime,
+      ensureAppMirrorSchedulerRuntime,
+    } = await import("../features/desktop/mirror-scheduler-runtime.ts");
+    usePreferencesStore.getState().setThemePreference("dark");
+    usePreferencesStore.getState().updatePreferences({ library: { viewMode: "grid" } });
+    const mirrorRuntime = ensureAppMirrorSchedulerRuntime({
+      support: "web",
+      readConfig: () => ({
+        enabled: true,
+        intervalMinutes: "5",
+        targetDir: "/tmp/mirror",
+        lastMirroredAt: "2026-12-01T00:00:00.000Z",
+      }),
+      runMirror: () => Promise.reject(new Error("unused")),
+    });
+    try {
+      expect(usePreferencesStore.getState().preferences.library.viewMode).toBe("grid");
+      expect(mirrorRuntime.getState().config.enabled).toBe(true);
+      const { clearUserScopedLocalStorage } = await import("./user-scoped-storage.ts");
+      clearUserScopedLocalStorage();
+      expect(env.localStorage.getItem("inkade:preferences:v1")).toBeNull();
+      expect(env.localStorage.getItem("inkade:workspace-tabs")).toBeNull();
+      expect(env.localStorage.getItem("inkade:desktop:markdown-mirror-config:v1")).toBeNull();
+      // Even without PreferencesServerSyncWorker mounted, in-memory stores & mirror scheduler must reset
+      expect(usePreferencesStore.getState().preferences.library.viewMode).toBe("list");
+      expect(usePreferencesStore.getState().pendingServerPatch).toBeNull();
+      expect(mirrorRuntime.getState().config.enabled).toBe(false);
+      expect(mirrorRuntime.getState().lastMirroredAt).toBeNull();
+    } finally {
+      disposeAppMirrorSchedulerRuntime();
+    }
+  });
 });

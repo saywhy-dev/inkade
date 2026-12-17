@@ -187,6 +187,24 @@ export const updateThreadBindingInputSchema = z.object({
 });
 export type UpdateThreadBindingInput = z.infer<typeof updateThreadBindingInputSchema>;
 
+/**
+ * Restricted schema for `PATCH /api/v1/thread-bindings/:id`. Strips approval resolution and execution
+ * state machine control fields so append-only callers cannot forge approvals or hijack lifecycle state.
+ */
+export const patchThreadBindingInputSchema = updateThreadBindingInputSchema
+  .omit({
+    status: true,
+    runningSince: true,
+    pendingApproval: true,
+    steeringQueue: true,
+    lastAckAt: true,
+    cancelRequestedAt: true,
+    leaseExpiresAt: true,
+    releasedAt: true,
+  })
+  .strict();
+export type PatchThreadBindingInput = z.infer<typeof patchThreadBindingInputSchema>;
+
 export const claimThreadBindingInputSchema = z.object({
   adeKind: adeKindSchema.optional(),
   externalThreadId: z.string().min(1),

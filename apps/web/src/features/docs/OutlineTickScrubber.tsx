@@ -44,7 +44,7 @@ export const OutlineTickScrubber = memo(function OutlineTickScrubber({
     >
       <div
         className={cn(
-          "flex flex-col gap-1.5 rounded-full border border-border/45 bg-background/75 px-1.5 py-2.5 shadow-[var(--elevation-hairline)] backdrop-blur-sm transition-[background-color,border-color,box-shadow] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] group-hover/scrubber:border-border/80 group-hover/scrubber:bg-popover/90 group-hover/scrubber:shadow-[var(--elevation-control)]",
+          "flex flex-col gap-1.5 py-2",
           isLeft ? "items-start" : "items-end",
         )}
       >

@@ -10,16 +10,16 @@ import {
   DEFAULT_HOST_KIND,
   normalizeHostKind,
 } from "@inkade/core";
-import { t as translate } from "@inkade/i18n";
+import { t as translate, useInkadeTranslation } from "@inkade/i18n";
 import {
   mergeAttributes,
   Node,
   NodeViewWrapper,
   type ReactNodeViewProps,
-  ReactNodeViewRenderer,
 } from "@tiptap/react";
 import type React from "react";
 import { AdeThreadChip } from "../../core/AdeThreadChip.tsx";
+import { createAtomNodeViewRenderer } from "../../core/extensions/atom-node-view-helpers.ts";
 import {
   readStringAttr,
   readTokenString,
@@ -55,10 +55,11 @@ function AdeThreadChipNodeView({
   node,
   extension,
 }: ReactNodeViewProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
   const bindingId = readStringAttr(node.attrs, "bindingId");
   const adeKind = normalizeHostKind(node.attrs?.adeKind);
   const status = normalizeThreadStatus(readStringAttr(node.attrs, "status", "queued"));
-  const title = readStringAttr(node.attrs, "title") || translate("editor.defaultThreadTitle");
+  const title = readStringAttr(node.attrs, "title") || t("editor.defaultThreadTitle");
   const externalThreadId =
     readStringAttr(node.attrs, "externalThreadId") || bindingId || INLINE_FALLBACK_THREAD_ID;
   const opts = extension.options as AdeThreadChipExtensionOptions;
@@ -191,6 +192,6 @@ export const AdeThreadChipExtension = Node.create<AdeThreadChipExtensionOptions>
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(AdeThreadChipNodeView);
+    return createAtomNodeViewRenderer(AdeThreadChipNodeView);
   },
 });

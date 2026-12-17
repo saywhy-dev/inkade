@@ -2,15 +2,10 @@ import type { Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
-  Input,
-  Menu,
-  MenuItem,
-  MenuPopup,
-  MenuTrigger,
   Popover,
   PopoverPopup,
   PopoverTrigger,
-  SpaceIcon,
+  TagChipsInput,
 } from "@inkade/ui";
 import {
   FolderMoveIcon,
@@ -22,19 +17,20 @@ import {
   TrashIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
+import { SpacePicker } from "../shell/pickers/SpacePicker.tsx";
 
 export interface LibraryBulkActionBarProps {
   readonly activeSpaces: readonly Space[];
-  readonly bulkTagDraft: string;
+  readonly bulkTagDraft: readonly string[];
   readonly bulkTagPopoverOpen: boolean;
   readonly movePending: boolean;
-  readonly onBulkAddTag: (tag: string) => void;
+  readonly onBulkAddTag: (tags: readonly string[]) => void;
   readonly onBulkExportContextPack?: (() => void) | undefined;
   readonly onBulkSaveContextPack?: (() => void) | undefined;
   readonly savePackPending?: boolean | undefined;
   readonly onBulkMoveSpace: (spaceId: SpaceId) => void;
   readonly onBulkPin: (nextPinned: boolean) => void;
-  readonly onBulkTagDraftChange: (value: string) => void;
+  readonly onBulkTagDraftChange: (value: readonly string[]) => void;
   readonly onBulkTagPopoverOpenChange: (open: boolean) => void;
   readonly onBulkTrash: () => void;
   readonly pinPending: boolean;
@@ -55,20 +51,20 @@ function BulkMoveSpaceMenu({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
-    <Menu>
-      <MenuTrigger render={<Button disabled={movePending} size="xs" variant="ghost" />}>
-        <FolderMoveIcon className="size-3.5" />
-        <span>{t("library.bulkMoveSpace")}</span>
-      </MenuTrigger>
-      <MenuPopup align="center" side="top">
-        {activeSpaces.map((s) => (
-          <MenuItem key={s.id} onClick={() => onBulkMoveSpace(s.id)}>
-            <SpaceIcon color={s.color} icon={s.icon} size="xs" tone="mono" />
-            <span>{s.name}</span>
-          </MenuItem>
-        ))}
-      </MenuPopup>
-    </Menu>
+    <SpacePicker
+      align="center"
+      disabled={movePending}
+      onChange={onBulkMoveSpace}
+      side="top"
+      spaces={activeSpaces}
+      trigger={
+        <Button disabled={movePending} size="xs" type="button" variant="ghost">
+          <FolderMoveIcon className="size-3.5" />
+          <span>{t("library.bulkMoveSpace")}</span>
+        </Button>
+      }
+      value={null}
+    />
   );
 }
 
@@ -80,11 +76,11 @@ function BulkAddTagPopover({
   onBulkTagDraftChange,
   onBulkTagPopoverOpenChange,
 }: {
-  readonly bulkTagDraft: string;
+  readonly bulkTagDraft: readonly string[];
   readonly bulkTagPopoverOpen: boolean;
   readonly tagPending: boolean;
-  readonly onBulkAddTag: (tag: string) => void;
-  readonly onBulkTagDraftChange: (value: string) => void;
+  readonly onBulkAddTag: (tags: readonly string[]) => void;
+  readonly onBulkTagDraftChange: (value: readonly string[]) => void;
   readonly onBulkTagPopoverOpenChange: (open: boolean) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -95,24 +91,21 @@ function BulkAddTagPopover({
         <span>{t("library.bulkAddTag")}</span>
       </PopoverTrigger>
       <PopoverPopup align="center" className="w-60" side="top" viewportClassName="p-2.5">
-        <form
-          className="flex items-center gap-1.5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (bulkTagDraft.trim() && !tagPending) onBulkAddTag(bulkTagDraft);
-          }}
-        >
-          <Input
-            autoFocus
-            onChange={(e) => onBulkTagDraftChange(e.target.value)}
+        <div className="flex flex-col gap-2">
+          <TagChipsInput
+            onChange={onBulkTagDraftChange}
             placeholder={t("library.bulkTagPlaceholder")}
-            size="sm"
-            value={bulkTagDraft}
+            tags={bulkTagDraft}
           />
-          <Button disabled={!bulkTagDraft.trim() || tagPending} size="sm" type="submit">
+          <Button
+            disabled={bulkTagDraft.length === 0 || tagPending}
+            onClick={() => onBulkAddTag(bulkTagDraft)}
+            size="sm"
+            type="button"
+          >
             {t("library.bulkApplyTag")}
           </Button>
-        </form>
+        </div>
       </PopoverPopup>
     </Popover>
   );

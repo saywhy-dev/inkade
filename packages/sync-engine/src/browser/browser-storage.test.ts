@@ -49,7 +49,7 @@ import {
   type TabMutationRpcRequest,
   type WebLockManagerLike,
 } from "../browser.ts";
-import { summarizeOutboxDiagnosticRow } from "./worker-protocol.ts";
+import { summarizeOutboxDiagnosticRow, type WorkerRpcPortLike } from "./worker-protocol.ts";
 import {
   applySqlitePragmas,
   checkSqliteIntegrity,
@@ -3979,5 +3979,93 @@ describe("Browser module boundary and resilience coverage", () => {
 
     await elector.release();
     expect(acquiredAfterHide && releaseState.tracked).toBe(true);
+  });
+
+  test("BrowserSqliteOpenOptions supports structured-cloneable syncWasmUrl/asyncWasmUrl and BrowserSqliteExecutor strips non-cloneable callbacks", async () => {
+    const syncWasmFilePath = fileURLToPath(new URL(import.meta.resolve("@journeyapps/wa-sqlite/dist/wa-sqlite.wasm")));
+    const asyncWasmFilePath = fileURLToPath(new URL(import.meta.resolve("@journeyapps/wa-sqlite/dist/wa-sqlite-async.wasm")));
+    const openOpts: BrowserSqliteOpenOptions = {
+      namespace: "ns_cloneable_wasm",
+      syncWasmUrl: syncWasmFilePath,
+      asyncWasmUrl: asyncWasmFilePath,
+    };
+    const cloned = structuredClone(openOpts);
+    expect(cloned.syncWasmUrl).toBe(syncWasmFilePath);
+    expect(cloned.asyncWasmUrl).toBe(asyncWasmFilePath);
+
+    const postedMessages: unknown[] = [];
+    const { clientPort, workerPort } = createInMemoryWorkerPortPair();
+    const cloningClientPort: WorkerRpcPortLike = {
+      get onmessage() {
+        return clientPort.onmessage;
+      },
+      set onmessage(handler) {
+        clientPort.onmessage = handler;
+      },
+      postMessage(msg: unknown) {
+        const clonedMsg = structuredClone(msg);
+        postedMessages.push(clonedMsg);
+        clientPort.postMessage(clonedMsg);
+      },
+      close() {
+        clientPort.close?.();
+      },
+    };
+    const detach = attachWaSqliteWorkerHost(workerPort, {
+      probeOpfsSync: () => Promise.resolve({ ok: true, reason: "mocked opfs ready" }),
+      openSyncOpfsBackend: (opts) =>
+        Promise.resolve({
+          executor: {
+            exec: () => Promise.resolve(),
+            run: () => Promise.resolve({ changes: 0 }),
+            get: () => Promise.resolve(null),
+            all: () => Promise.resolve([]),
+          },
+          info: {
+            namespace: opts.namespace,
+            sessionGeneration: opts.sessionGeneration ?? 1,
+            vfsKind: "opfs",
+            wasmKind: "sync",
+            journalMode: "DELETE",
+            pragmas: {
+              journalMode: "DELETE",
+              cacheSize: -8000,
+              tempStore: 2,
+              foreignKeys: 1,
+              synchronous: 1,
+              autoVacuum: 2,
+            },
+            fallbackReason: null,
+            sqliteVersion: "3.53.0",
+            sqliteFilename: "test.sqlite",
+          },
+          inspectDiagnostics: () => Promise.reject(new Error("unused")),
+          incrementalVacuum: () => Promise.resolve(),
+          integrityCheck: () => Promise.resolve({ ok: true, messages: ["ok"] }),
+          close: () => Promise.resolve(),
+        }),
+    });
+
+    const executor = new BrowserSqliteExecutor({
+      port: cloningClientPort,
+      openOptions: {
+        ...openOpts,
+        locateSyncWasm: (f) => f,
+        locateAsyncWasm: (f) => f,
+      },
+    });
+    try {
+      const info = await executor.open();
+      expect(info.namespace).toBe("ns_cloneable_wasm");
+      expect(postedMessages.length).toBe(1);
+      const firstOpen = postedMessages[0] as { readonly options?: BrowserSqliteOpenOptions };
+      expect(firstOpen.options?.syncWasmUrl).toBe(syncWasmFilePath);
+      expect(firstOpen.options?.asyncWasmUrl).toBe(asyncWasmFilePath);
+      expect(firstOpen.options?.locateSyncWasm).toBeUndefined();
+      expect(firstOpen.options?.locateAsyncWasm).toBeUndefined();
+    } finally {
+      executor.dispose();
+      detach();
+    }
   });
 });

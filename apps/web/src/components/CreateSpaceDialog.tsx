@@ -18,7 +18,6 @@ import {
   FormLabel,
   FormMessage,
   Input,
-  OptionalSelect,
   Select,
   SelectItem,
   SelectPopup,
@@ -33,6 +32,7 @@ import type React from "react";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
+import { SpacePicker } from "../features/shell/pickers/SpacePicker.tsx";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
 import { DraftDiscardCallout, useDraftCloseGuard } from "./quick-capture/quick-capture-surface.tsx";
 import {
@@ -62,13 +62,15 @@ function CreateSpaceFormFields({
   watchedIcon,
   watchedColor,
   watchedDefaultKind,
-  parentOptions,
+  spaces,
+  excludedParentIds,
 }: {
   readonly form: UseFormReturn<SpaceFormValues>;
   readonly watchedIcon: string;
   readonly watchedColor: string;
   readonly watchedDefaultKind: SpaceFormValues["defaultKind"];
-  readonly parentOptions: readonly { readonly value: SpaceId; readonly label: string }[];
+  readonly spaces: readonly Space[];
+  readonly excludedParentIds: readonly SpaceId[];
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const kindOptionLabels = useMemo(() => getDocumentKindLabels(t, "detailed"), [t]);
@@ -106,10 +108,15 @@ function CreateSpaceFormFields({
           <FormItem>
             <FormLabel>{t("dialogs.parentSpaceLabel")}</FormLabel>
             <FormControl>
-              <OptionalSelect<SpaceId>
-                emptyLabel={t("dialogs.noParentSpace")}
-                onValueChange={(val) => field.onChange(val)}
-                options={parentOptions}
+              <SpacePicker
+                allowClear
+                className="w-full"
+                clearLabel={t("dialogs.noParentSpace")}
+                excludeSpaceIds={excludedParentIds}
+                onChange={(val) => field.onChange(val)}
+                size="sm"
+                spaces={spaces}
+                testId="create-space-parent-picker"
                 value={field.value ? asSpaceId(field.value) : null}
               />
             </FormControl>
@@ -204,13 +211,28 @@ export function CreateSpaceDialog({
     if (justOpened) resetSpaceForm();
   }, [open, resetSpaceForm]);
 
-  const parentOptions = useMemo(
-    () =>
-      spaces
-        .filter((s) => s.archivedAt === null && s.id !== editingSpace?.id)
-        .map((s) => ({ value: s.id, label: s.name })),
-    [editingSpace?.id, spaces],
-  );
+  const excludedParentIds = useMemo<readonly SpaceId[]>(() => {
+    if (!editingSpace) return [];
+    const childrenByParent = new Map<SpaceId, SpaceId[]>();
+    for (const s of spaces) {
+      if (!s.parentId) continue;
+      const list = childrenByParent.get(s.parentId);
+      if (list) list.push(s.id);
+      else childrenByParent.set(s.parentId, [s.id]);
+    }
+    const excluded = new Set<SpaceId>([editingSpace.id]);
+    const queue: SpaceId[] = [editingSpace.id];
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      for (const childId of childrenByParent.get(current) ?? []) {
+        if (!excluded.has(childId)) {
+          excluded.add(childId);
+          queue.push(childId);
+        }
+      }
+    }
+    return [...excluded];
+  }, [editingSpace, spaces]);
 
   const handleSubmit = form.handleSubmit(async (values) => {
     const resolvedParent = values.parentId ? asSpaceId(values.parentId) : null;
@@ -252,8 +274,9 @@ export function CreateSpaceDialog({
         <form noValidate onSubmit={(e) => void handleSubmit(e)}>
           <Form {...form}>
             <CreateSpaceFormFields
+              excludedParentIds={excludedParentIds}
               form={form}
-              parentOptions={parentOptions}
+              spaces={spaces}
               watchedColor={watchedColor}
               watchedDefaultKind={watchedDefaultKind}
               watchedIcon={watchedIcon}

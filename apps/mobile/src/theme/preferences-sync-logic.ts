@@ -1,16 +1,11 @@
 import {
   isEnumValue,
-  MOBILE_ACCENT_PRESETS,
-  MOBILE_MOTION_PROFILES,
   MOBILE_PAPER_MODES,
   MOBILE_READER_FONT_SIZES,
   MOBILE_READER_FONTS,
-  MOBILE_SURFACE_THEMES,
-  MOBILE_TYPESET_PRESETS,
   type UserPreferencesRecord,
 } from "@inkade/core";
 import type { ThemePrefKey, ThemePrefsState } from "./theme-prefs.ts";
-import type { SurfacePreference } from "./tokens.ts";
 
 export type MutableThemePrefPatch = {
   -readonly [K in ThemePrefKey]?: ThemePrefsState[K];
@@ -31,20 +26,9 @@ export interface ComputeRemoteThemePrefPatchResult {
   readonly shouldApply: boolean;
 }
 
-function resolveRemoteSurfacePreference(record: UserPreferencesRecord): SurfacePreference | null {
-  const { themePreference, surfaceTheme } = record.preferences.appearance;
-  if (themePreference === "system") {
-    return "system";
-  }
-  if (isEnumValue(MOBILE_SURFACE_THEMES, surfaceTheme)) {
-    return surfaceTheme;
-  }
-  return null;
-}
-
 /**
- * Pure reconciler translating a server `UserPreferencesRecord` into a minimal `ThemePrefsState`
- * patch without clobbering local overrides during offline cold start or re-renders.
+ * Pure reconciler translating synced reader fields from a server `UserPreferencesRecord` into a
+ * minimal `ThemePrefsState` patch without clobbering local overrides or device-local appearance.
  */
 export function computeRemoteThemePrefPatch(
   input: ComputeRemoteThemePrefPatchInput,
@@ -80,20 +64,7 @@ export function computeRemoteThemePrefPatch(
     isColdStartSync && Boolean(locallyOverriddenKeys?.has(key));
 
   const patch: MutableThemePrefPatch = {};
-  const { appearance, reader } = remoteRecord.preferences;
-
-  const remoteSurface = resolveRemoteSurfacePreference(remoteRecord);
-  if (remoteSurface && !skipLocalOverride("surface") && remoteSurface !== currentPrefs.surface) {
-    patch.surface = remoteSurface;
-  }
-
-  if (
-    isEnumValue(MOBILE_ACCENT_PRESETS, appearance.accentPreset) &&
-    !skipLocalOverride("accent") &&
-    appearance.accentPreset !== currentPrefs.accent
-  ) {
-    patch.accent = appearance.accentPreset;
-  }
+  const { reader } = remoteRecord.preferences;
 
   if (
     isEnumValue(MOBILE_READER_FONTS, reader.fontFamily) &&
@@ -117,24 +88,6 @@ export function computeRemoteThemePrefPatch(
     reader.paper !== currentPrefs.paper
   ) {
     patch.paper = reader.paper;
-  }
-
-  const remoteTypeset: unknown = Reflect.get(appearance, "typesetPreset");
-  if (
-    isEnumValue(MOBILE_TYPESET_PRESETS, remoteTypeset) &&
-    !skipLocalOverride("typeset") &&
-    remoteTypeset !== currentPrefs.typeset
-  ) {
-    patch.typeset = remoteTypeset;
-  }
-
-  const remoteMotion: unknown = Reflect.get(appearance, "motionProfile");
-  if (
-    isEnumValue(MOBILE_MOTION_PROFILES, remoteMotion) &&
-    !skipLocalOverride("motionProfile") &&
-    remoteMotion !== currentPrefs.motionProfile
-  ) {
-    patch.motionProfile = remoteMotion;
   }
 
   const hasChanges = Object.keys(patch).length > 0;

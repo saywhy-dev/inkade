@@ -1,6 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { initInkadeI18n } from "@inkade/i18n";
-import { createInkadeNotifier, type ToastManagerLike } from "./notifier.ts";
+import { initInkadeI18n, t } from "@inkade/i18n";
+import {
+  createInkadeNotifier,
+  presentUserFacingError,
+  resolveUserFacingError,
+  type ToastManagerLike,
+} from "./notifier.ts";
 
 beforeAll(() => {
   initInkadeI18n("en-US");
@@ -30,7 +35,7 @@ function createFakeToastManager() {
 }
 
 describe("createInkadeNotifier", () => {
-  it("emits success, info, warning, and error toasts with unified timeouts and error title+description", () => {
+  it("emits success, info, warning, and localized error toasts without leaking raw Error.message", () => {
     const { manager, added } = createFakeToastManager();
     const notifier = createInkadeNotifier(manager);
 
@@ -38,6 +43,9 @@ describe("createInkadeNotifier", () => {
     notifier.info("Offline mode", "Queued locally");
     notifier.warning("Permission changed", "Read-only token");
     notifier.error("Upload failed", new Error("503 Service Unavailable"));
+    notifier.error("Save failed", { code: "VERSION_CONFLICT", message: "raw sqlite SQLITE_BUSY internals" });
+    notifier.error("Storage failed", new Error("RuntimeError: Aborted(/Users/secret/wa-sqlite.wasm failure)"));
+    notifier.error("Controlled failure", "Localized description");
     notifier.error("Generic failure");
 
     expect(added[0]).toEqual({ title: "Saved", type: "success", timeout: 3000 });
@@ -53,13 +61,14 @@ describe("createInkadeNotifier", () => {
       type: "warning",
       timeout: 6000,
     });
-    expect(added[3]).toEqual({
-      title: "Upload failed",
-      description: "503 Service Unavailable",
-      type: "error",
-      timeout: 5000,
-    });
-    expect(added[4]).toEqual({
+    expect(added[3]).toEqual({ title: "Upload failed", description: String(t("errors.unknown")), type: "error", timeout: 5000 });
+    expect(added[3]?.description).not.toContain("503 Service Unavailable");
+    expect(added[4]).toEqual({ title: "Save failed", description: String(t("errors.versionConflict")), type: "error", timeout: 5000 });
+    expect(added[4]?.description).not.toContain("SQLITE_BUSY");
+    expect(added[5]).toEqual({ title: "Storage failed", description: String(t("errors.storageInitFailed")), type: "error", timeout: 5000 });
+    expect(added[5]?.description).not.toContain("/Users/secret");
+    expect(added[6]).toEqual({ title: "Controlled failure", description: "Localized description", type: "error", timeout: 5000 });
+    expect(added[7]).toEqual({
       title: "Generic failure",
       type: "error",
       timeout: 5000,
@@ -130,10 +139,11 @@ describe("createInkadeNotifier", () => {
     expect(closed).toEqual(["toast_1", "toast_1"]);
     expect(added[1]).toEqual({
       title: "Could not revert",
-      description: "Network offline",
+      description: String(t("errors.networkError")),
       type: "error",
       timeout: 5000,
     });
+    expect(added[1]?.description).not.toContain("Network offline");
   });
 
   it("falls back to localized pleaseRetry when withUndo rejection has no readable error message", async () => {
@@ -156,5 +166,54 @@ describe("createInkadeNotifier", () => {
       type: "error",
       timeout: 5000,
     });
+  });
+
+  it("maps error codes and status categories via @inkade/i18n without ever leaking raw error.message", () => {
+    initInkadeI18n("en-US");
+    const { manager, added } = createFakeToastManager();
+
+    const mapped = presentUserFacingError(
+      { code: "VERSION_CONFLICT", message: "raw sqlite SQLITE_BUSY internals" },
+      { manager, title: "Save failed" },
+    );
+    expect(mapped.code).toBe("VERSION_CONFLICT");
+    expect(mapped.description).not.toContain("SQLITE_BUSY");
+    expect(mapped.description).toContain("newer version");
+    expect(added[0]).toEqual({
+      title: "Save failed",
+      description: mapped.description,
+      type: "error",
+      timeout: 5000,
+    });
+
+    const wasmLeakAttempt = new Error("RuntimeError: Aborted(/Users/secret/wa-sqlite.wasm failure)");
+    const wasmResolved = resolveUserFacingError(wasmLeakAttempt);
+    expect(wasmResolved.code).toBe("WASM_INIT_FAILED");
+    expect(wasmResolved.description).not.toContain("Aborted");
+    expect(wasmResolved.description).not.toContain("/Users/secret");
+
+    const unknownLeak = new Error("INTERNAL_DB_SECRET_CONSTRAINT_FAIL_XYZ");
+    const unknownResolved = presentUserFacingError(unknownLeak, { manager });
+    expect(unknownResolved.code).toBe("UNKNOWN");
+    expect(unknownResolved.description).not.toContain("INTERNAL_DB_SECRET_CONSTRAINT_FAIL_XYZ");
+    expect(unknownResolved.title).toBe("Could not complete request");
+
+    initInkadeI18n("zh-CN");
+    const zhAuth = resolveUserFacingError({ status: 403, message: "Forbidden by ACL table 42" });
+    expect(zhAuth.code).toBe("FORBIDDEN");
+    expect(zhAuth.description).toBe("你没有执行此操作的权限。");
+    expect(zhAuth.description).not.toContain("ACL table 42");
+    expect(resolveUserFacingError({ code: "PROTOCOL_VERSION_MISMATCH" }).description).toContain("兼容");
+    expect(resolveUserFacingError({ name: "NoModificationAllowedError" }).code).toBe("STORAGE_LOCKED");
+    expect(resolveUserFacingError({ name: "AbortError" }).code).toBe("TIMEOUT");
+    expect(resolveUserFacingError(new TypeError("Failed to fetch")).code).toBe("NETWORK_ERROR");
+
+    // Prototype-chain keys must never match ERROR_CODE_KEY_MAP or throw/leak [object Object].
+    for (const protoKey of ["toString", "valueOf", "hasOwnProperty", "__proto__", "constructor"]) {
+      const resolved = resolveUserFacingError({ code: protoKey, message: "internal detail" });
+      expect(resolved.code).toBe("UNKNOWN");
+      expect(resolved.description).not.toContain("[object");
+      expect(resolved.description).not.toContain("internal detail");
+    }
   });
 });

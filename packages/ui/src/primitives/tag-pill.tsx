@@ -1,6 +1,7 @@
 "use client";
 
-import { HashtagIcon } from "../icons/index.ts";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { HashtagIcon, CloseIcon } from "../icons/index.ts";
 import React from "react";
 import { normalizeTagKey, stripTagPrefix } from "../lib/tag.ts";
 import { cn } from "../lib/utils.ts";
@@ -97,13 +98,16 @@ export interface TagPillProps {
   readonly tone?: "neutral" | "tinted" | undefined;
   readonly color?: SemanticHue | null | undefined;
   readonly onClick?: (() => void) | undefined;
+  readonly onRemove?: (() => void) | undefined;
+  readonly removeLabel?: string | undefined;
+  readonly disabled?: boolean | undefined;
   readonly size?: "sm" | "md" | undefined;
   readonly className?: string | undefined;
 }
 
 /**
  * Soft-tinted semantic tag pill with optional custom workspace color, monochrome fallback,
- * hierarchical parent/child formatting, and uniform fine hashtag prefix.
+ * hierarchical parent/child formatting, uniform fine hashtag prefix, and optional inline remove button.
  */
 export function TagPill({
   tag,
@@ -112,32 +116,45 @@ export function TagPill({
   tone = "tinted",
   color,
   onClick,
+  onRemove,
+  removeLabel,
+  disabled = false,
   size = "sm",
   className,
 }: TagPillProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
   const cleanLabel = stripTagPrefix(tag);
   const colorName = isSemanticHue(color) ? color : getTagColor(tag);
   const token = SEMANTIC_PALETTE[colorName];
+  const clickable = Boolean(onClick && !disabled);
 
   const classes = cn(
     "inline-flex max-w-full shrink-0 items-center gap-1 rounded-full border font-medium tracking-[0.01em] transition-[transform,background-color,color,border-color] duration-[var(--duration-micro)] ease-[var(--ease-out-strong)]",
-    size === "sm" ? "h-5 px-2 text-[11px]" : "h-6 px-2.5 text-xs",
+    onRemove
+      ? size === "sm"
+        ? "h-5 pl-2 pr-1 text-[11px]"
+        : "h-6 pl-2.5 pr-1.5 text-xs"
+      : size === "sm"
+        ? "h-5 px-2 text-[11px]"
+        : "h-6 px-2.5 text-xs",
     tone === "tinted"
       ? cn(
           "inkade-tinted-tag border-transparent",
           token.chipBg,
           token.chipText,
           active && "border-current/25! brightness-95 dark:brightness-115",
-          onClick && "cursor-pointer active:scale-[0.96] hover:brightness-95 dark:hover:brightness-115",
+          clickable && "cursor-pointer active:scale-[0.96] hover:brightness-95 dark:hover:brightness-115",
         )
       : cn(
           active
             ? "border-border bg-foreground/8 text-foreground"
             : "border-transparent bg-muted/65 text-muted-foreground",
-          onClick && "cursor-pointer active:scale-[0.96] hover:bg-muted hover:text-foreground",
+          clickable && "cursor-pointer active:scale-[0.96] hover:bg-muted hover:text-foreground",
         ),
-    onClick &&
+    clickable &&
+      !onRemove &&
       "relative after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)]",
+    disabled && "opacity-60",
     className,
   );
 
@@ -162,6 +179,49 @@ export function TagPill({
     </>
   );
 
+  if (onRemove) {
+    return (
+      <span
+        className={classes}
+        data-active={active ? "true" : undefined}
+        data-removable="true"
+        data-slot="tag-pill"
+        data-tag-color={colorName}
+        data-tone={tone}
+        style={style}
+      >
+        {onClick ? (
+          <button
+            aria-pressed={active}
+            className="inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-full focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)] disabled:cursor-default"
+            disabled={disabled}
+            onClick={onClick}
+            type="button"
+          >
+            {inner}
+          </button>
+        ) : (
+          inner
+        )}
+        <button
+          aria-label={removeLabel ?? t("composites.removeTagAria", { tag: cleanLabel })}
+          className="relative inline-flex size-3.5 shrink-0 cursor-pointer items-center justify-center rounded-full opacity-70 transition-[opacity,background-color] duration-[var(--duration-micro)] after:absolute after:-inset-1 after:content-[''] hover:bg-black/10 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)] disabled:cursor-default dark:hover:bg-white/15 [&_svg]:size-2.5"
+          data-slot="tag-pill-remove"
+          disabled={disabled}
+          onClick={(event) => {
+            event.stopPropagation();
+            onRemove();
+          }}
+          onMouseDown={(event) => event.preventDefault()}
+          tabIndex={0}
+          type="button"
+        >
+          <CloseIcon aria-hidden="true" />
+        </button>
+      </span>
+    );
+  }
+
   if (onClick) {
     return (
       <button
@@ -171,6 +231,7 @@ export function TagPill({
         data-slot="tag-pill"
         data-tag-color={colorName}
         data-tone={tone}
+        disabled={disabled}
         onClick={onClick}
         style={style}
         type="button"

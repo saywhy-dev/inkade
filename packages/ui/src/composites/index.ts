@@ -47,8 +47,12 @@ export {
 export {
   createInkadeNotifier,
   inkadeNotifier,
+  presentUserFacingError,
+  resolveUserFacingError,
   type ActionToastOptions,
   type InkadeNotifier,
+  type PresentUserFacingErrorOptions,
+  type ResolvedUserFacingError,
   type ToastManagerLike,
   type UndoToastActionOptions,
 } from "./notifier.ts";

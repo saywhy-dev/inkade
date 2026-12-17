@@ -43,7 +43,10 @@ import {
   syncWebSessionIdentity,
 } from "./sync-runtime/web-session-lifecycle.ts";
 import { invokeRegisteredWebSyncSessionPurge } from "./sync-session-purge.ts";
-import { clearUserScopedLocalStorage } from "./user-scoped-storage.ts";
+import {
+  clearUserScopedLocalStorage,
+  resetAllWorkspaceScopedClientState,
+} from "./user-scoped-storage.ts";
 
 export const TOKEN_STORAGE_KEY = "inkade:auth-token";
 export const ACTIVE_WORKSPACE_ID_KEY = "inkade:active-workspace-id";
@@ -90,7 +93,10 @@ export function getActiveWorkspaceId(): WorkspaceId | null {
   return asWorkspaceId(raw);
 }
 
-export function setActiveWorkspaceId(workspaceId: WorkspaceId | null): void {
+export function setActiveWorkspaceId(
+  workspaceId: WorkspaceId | null,
+  options?: { readonly forceReset?: boolean | undefined },
+): void {
   const trimmed = workspaceId?.trim() ?? "";
   const next =
     trimmed && isPrefixedId(ID_PREFIXES.workspace, trimmed) ? asWorkspaceId(trimmed) : null;
@@ -103,7 +109,8 @@ export function setActiveWorkspaceId(workspaceId: WorkspaceId | null): void {
     }
   }
   writeActiveWorkspaceCookie(next);
-  if (next !== prev) {
+  if (next !== prev || options?.forceReset) {
+    resetAllWorkspaceScopedClientState();
     clearCachedSessionSnapshot();
     resetInkadeClient();
   }

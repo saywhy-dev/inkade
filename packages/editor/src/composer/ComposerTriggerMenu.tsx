@@ -12,6 +12,7 @@ import {
 } from "@inkade/ui/icons";
 import type React from "react";
 import { formatDocumentKindLabel } from "../core/document-kind-labels.ts";
+import type { EditorPortalAnchor } from "../core/EditorPortal.tsx";
 import type { EditorWorkspaceDocSummary } from "../core/editor-surface-context.tsx";
 import { FloatingTriggerMenu } from "../core/FloatingTriggerMenu.tsx";
 import type { TriggerMatch } from "../core/triggers/index.ts";
@@ -23,6 +24,7 @@ export interface ComposerTriggerMenuProps {
   readonly triggerItems: readonly ComposerTriggerItem[];
   readonly selectedIdx: number;
   readonly anchorRect: DOMRect | null;
+  readonly anchorEl?: EditorPortalAnchor;
   readonly previewDoc: EditorWorkspaceDocSummary | null;
   readonly previewSpace?: Pick<Space, "id" | "name" | "color" | "icon"> | undefined;
   readonly onOpenDocument?: ((docId: DocumentId, event?: React.MouseEvent) => void) | undefined;
@@ -35,6 +37,7 @@ export function ComposerTriggerMenu({
   triggerItems,
   selectedIdx,
   anchorRect,
+  anchorEl,
   previewDoc,
   previewSpace,
   onOpenDocument,
@@ -47,6 +50,7 @@ export function ComposerTriggerMenu({
   return (
     <FloatingTriggerMenu
       anchorRect={anchorRect}
+      contextElement={anchorEl}
       emptyState={
         <div className="px-2.5 py-2 text-xs text-muted-foreground">
           {t("editor.composerMentionNoDocs")}

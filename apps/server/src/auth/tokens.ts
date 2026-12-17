@@ -10,9 +10,24 @@ export async function sha256Hex(input: string | Uint8Array): Promise<string> {
   );
 }
 
+export const CALENDAR_FEED_TOKEN_PREFIX = "ink_feed_";
+
 export function generateRawApiToken(): { readonly rawToken: string; readonly tokenPrefix: string } {
+  let rawToken: string;
+  do {
+    const secretPart = randomBytes(24).toString("base64url");
+    rawToken = `ink_${secretPart}`;
+  } while (rawToken.startsWith(CALENDAR_FEED_TOKEN_PREFIX));
+  const tokenPrefix = rawToken.slice(0, 12);
+  return { rawToken, tokenPrefix };
+}
+
+export function generateRawCalendarFeedToken(): {
+  readonly rawToken: string;
+  readonly tokenPrefix: string;
+} {
   const secretPart = randomBytes(24).toString("base64url");
-  const rawToken = `ink_${secretPart}`;
+  const rawToken = `${CALENDAR_FEED_TOKEN_PREFIX}${secretPart}`;
   const tokenPrefix = rawToken.slice(0, 12);
   return { rawToken, tokenPrefix };
 }

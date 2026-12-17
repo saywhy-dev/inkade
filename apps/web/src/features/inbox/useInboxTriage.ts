@@ -219,6 +219,7 @@ function useInboxActionHandlers(params: {
   readonly setRecentApprovalIds: React.Dispatch<React.SetStateAction<ReadonlySet<ThreadBindingId>>>;
   readonly scrollToIndexRef: React.RefObject<((index: number) => void) | null>;
   readonly onRequestArchiveNote: (doc: DocumentSummary) => void;
+  readonly onRequestClearReadPreview?: (() => void) | undefined;
 }) {
   const {
     isReadOnly,
@@ -232,6 +233,7 @@ function useInboxActionHandlers(params: {
     setRecentApprovalIds,
     scrollToIndexRef,
     onRequestArchiveNote,
+    onRequestClearReadPreview,
   } = params;
   const mutations = useInboxTriageMutations({
     spaces: sources.spaces,
@@ -269,6 +271,7 @@ function useInboxActionHandlers(params: {
     hasReviewDiff: review.hasReviewDiff,
     todayStr,
     scrollToIndexRef,
+    onRequestClearReadPreview,
     setSelectedItemId: url.setSelectedItemId,
     ...popovers,
     ...mutations,
@@ -293,10 +296,12 @@ export function useInboxTriage({
   onUrlStateChange,
   onClearShareTarget,
   scrollToIndexRef,
+  onRequestClearReadPreview,
   clockNow = Date.now,
   snoozeCheckIntervalMs = 60_000,
 }: InboxViewProps & {
   readonly scrollToIndexRef: React.RefObject<((index: number) => void) | null>;
+  readonly onRequestClearReadPreview?: (() => void) | undefined;
   readonly clockNow?: (() => number) | undefined;
   readonly snoozeCheckIntervalMs?: number | undefined;
 }) {
@@ -364,6 +369,7 @@ export function useInboxTriage({
     setRecentApprovalIds,
     scrollToIndexRef,
     onRequestArchiveNote: setArchiveNoteDoc,
+    onRequestClearReadPreview,
   });
   const handleDispatchItem = useInboxDispatchItem();
   const handleOpenWikilink = useInboxOpenWikilink({ navigation, allDocs: sources.allDocs });

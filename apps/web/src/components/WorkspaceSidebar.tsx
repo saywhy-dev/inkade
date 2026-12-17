@@ -41,7 +41,6 @@ import { useUnifiedWorkspaceBadges } from "../features/inbox/use-unified-badges.
 import type { NewDocumentNavigationOptions } from "../features/shell/navigation.ts";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
 import { useShellStyle, useUserPreferences } from "../features/shell/preferences-store.ts";
-import { buildNestedTagTree } from "../features/shell/super-command-parser.ts";
 import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
 import { requestSessionExit } from "../features/sync/session-exit-store.ts";
 import { OpenSourceAttributions } from "../pages/settings/appearance/OpenSourceAttributions.tsx";
@@ -242,14 +241,24 @@ function useWorkspaceSidebarData() {
     for (const d of activeDocs) map.set(d.spaceId, (map.get(d.spaceId) ?? 0) + 1);
     return map;
   }, [summaryQuery.data, activeDocs]);
-  const pinnedDocs = useMemo(() => activeDocs.filter((d) => d.pinned), [activeDocs]);
-  const nestedTagTree = useMemo(
-    () => (summaryQuery.data?.tags && summaryQuery.data.tags.length > 0 ? buildNestedTagTree(summaryQuery.data.tags) : buildNestedTagTree(aggregateTagCounts(activeDocs))),
-    [summaryQuery.data, activeDocs],
+  const pinnedDocs = useMemo(
+    () =>
+      summaryQuery.data?.pinnedDocuments !== undefined
+        ? summaryQuery.data.pinnedDocuments
+        : activeDocs.filter((d) => d.pinned),
+    [summaryQuery.data?.pinnedDocuments, activeDocs],
   );
-  const docsLoading = docsQuery.isPending;
+  const sidebarTags = useMemo(
+    () =>
+      summaryQuery.data?.tags && summaryQuery.data.tags.length > 0
+        ? summaryQuery.data.tags
+        : aggregateTagCounts(activeDocs),
+    [summaryQuery.data?.tags, activeDocs],
+  );
+  const docsLoading =
+    summaryQuery.data?.pinnedDocuments !== undefined ? summaryQuery.isPending : docsQuery.isPending;
   const workspaceId = whoamiQuery.data?.workspaceId;
-  return { whoami: whoamiQuery.data, workspaceId, docsLoading, badges, spaces, savedViews, workspaceName, workspaceInitial, spaceDocCountMap, pinnedDocs, nestedTagTree };
+  return { whoami: whoamiQuery.data, workspaceId, docsLoading, badges, spaces, savedViews, workspaceName, workspaceInitial, spaceDocCountMap, pinnedDocs, sidebarTags };
 }
 
 function buildSavedViewLibrarySearch(view: SavedView) {
@@ -278,7 +287,6 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactEleme
   const openGardenDialog = useWorkspaceShellStore((s) => s.openGardenDialog);
   const sidebarPrefs = preferences.sidebar;
   const permissionLabels = useWorkspacePermissionLabels();
-  const [expandedTagPaths, setExpandedTagPaths] = useState<Set<string>>(() => new Set());
   const [createWorkspaceOpen, setCreateWorkspaceOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const collapsedSections = useMemo(() => new Set<SidebarSectionId>(sidebarPrefs.collapsedSections), [sidebarPrefs.collapsedSections]);
@@ -355,14 +363,13 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactEleme
             workspaceId={data.workspaceId}
           />
           <SidebarViewsAndTagsSection
-            activeLibraryTag={routeEntities.libraryTag} activeSavedViewId={routeEntities.savedViewId} expandedTagPaths={expandedTagPaths}
-            nestedTagTree={data.nestedTagTree} deleteSavedViewPending={deleteSavedViewMutation.isPending} onDeleteSavedView={(viewId) => deleteSavedViewMutation.mutateAsync(viewId)}
+            activeLibraryTag={routeEntities.libraryTag} activeSavedViewId={routeEntities.savedViewId}
+            deleteSavedViewPending={deleteSavedViewMutation.isPending} onDeleteSavedView={(viewId) => deleteSavedViewMutation.mutateAsync(viewId)}
             onOpenSavedView={handleOpenSavedView} onOpenSavedViewDialog={onOpenSavedViewDialog}
             onPublishSavedView={(view) => { onCloseDrawers(); openGardenDialog({ sourceType: "saved_view", sourceId: view.id, suggestedTitle: view.name }); }}
             onSelectTag={(tagPath) => { onCloseDrawers(); void navigate({ to: "/library", search: { tag: tagPath } }); }}
-            onToggleTagExpand={(tagPath) => setExpandedTagPaths((prev) => { const next = new Set(prev); if (next.has(tagPath)) next.delete(tagPath); else next.add(tagPath); return next; })}
             onToggleTagsExpanded={() => toggleSectionCollapsed("tags")} onToggleViewsExpanded={() => toggleSectionCollapsed("views")}
-            savedViews={data.savedViews} tagsExpanded={!collapsedSections.has("tags")} viewsExpanded={!collapsedSections.has("views")}
+            savedViews={data.savedViews} tags={data.sidebarTags} tagsExpanded={!collapsedSections.has("tags")} viewsExpanded={!collapsedSections.has("views")}
           />
         </div>
       </ScrollArea>

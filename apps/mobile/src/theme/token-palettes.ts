@@ -207,7 +207,7 @@ export function resolveMobileBorderlessTokens(
   };
 }
 
-export function buildMobileSemanticColors(isDark: boolean): Pick<
+type MobileSemanticColorTokens = Pick<
   MobileThemeColors,
   | "recessedForeground"
   | "destructive"
@@ -221,102 +221,80 @@ export function buildMobileSemanticColors(isDark: boolean): Pick<
   | "ade"
   | "highlights"
   | "commentColors"
-> {
-  return {
-    recessedForeground: isDark ? MOBILE_RECESSED_FOREGROUND_DARK : MOBILE_RECESSED_FOREGROUND_LIGHT,
-    destructive: isDark ? "#fca5a5" : "#b91c1c",
-    destructiveSubtle: isDark ? "rgba(248, 113, 113, 0.16)" : "rgba(185, 28, 28, 0.09)",
-    info: isDark ? "#60a5fa" : "#1d4ed8",
-    infoSubtle: isDark ? "rgba(96, 165, 250, 0.16)" : "rgba(29, 78, 216, 0.1)",
-    success: isDark ? "#34d399" : "#047857",
-    successSubtle: isDark ? "rgba(52, 211, 153, 0.16)" : "rgba(4, 120, 87, 0.1)",
-    warning: isDark ? "#fbbf24" : "#b45309",
-    warningSubtle: isDark ? "rgba(251, 191, 36, 0.18)" : "rgba(180, 83, 9, 0.12)",
-    ade: {
-      queued: {
-        dot: isDark ? "#9ca3af" : "#6b7280",
-        bg: isDark ? "rgba(156,163,175,0.14)" : "rgba(107,114,128,0.1)",
-        text: isDark ? "#d1d5db" : "#4b5563",
-      },
-      running: {
-        dot: isDark ? "#60a5fa" : "#2563eb",
-        bg: isDark ? "rgba(96,165,250,0.16)" : "rgba(37,99,235,0.1)",
-        text: isDark ? "#93c5fd" : "#1d4ed8",
-      },
-      waiting_input: {
-        dot: isDark ? "#fbbf24" : "#d97706",
-        bg: isDark ? "rgba(251,191,36,0.18)" : "rgba(217,119,6,0.12)",
-        text: isDark ? "#fde68a" : "#b45309",
-      },
-      completed: {
-        dot: isDark ? "#34d399" : "#059669",
-        bg: isDark ? "rgba(52,211,153,0.16)" : "rgba(5,150,105,0.1)",
-        text: isDark ? "#6ee7b7" : "#047857",
-      },
-      failed: {
-        dot: isDark ? "#f87171" : "#dc2626",
-        bg: isDark ? "rgba(248,113,113,0.16)" : "rgba(220,38,38,0.1)",
-        text: isDark ? "#fca5a5" : "#b91c1c",
-      },
-      archived: {
-        dot: isDark ? "#71717a" : "#9ca3af",
-        bg: isDark ? "rgba(113,113,122,0.14)" : "rgba(156,163,175,0.1)",
-        text: isDark ? "#a1a1aa" : "#6b7280",
-      },
-      canceled: {
-        dot: isDark ? "#9ca3af" : "#6b7280",
-        bg: isDark ? "rgba(156,163,175,0.14)" : "rgba(107,114,128,0.1)",
-        text: isDark ? "#a1a1aa" : "#6b7280",
-      },
-      expired: {
-        dot: isDark ? "#f59e0b" : "#d97706",
-        bg: isDark ? "rgba(245,158,11,0.16)" : "rgba(217,119,6,0.1)",
-        text: isDark ? "#fbbf24" : "#b45309",
-      },
-    },
-    highlights: {
-      amber: {
-        bg: isDark ? "rgba(245, 158, 11, 0.24)" : "rgba(254, 240, 138, 0.65)",
-        border: "#f59e0b",
-      },
-      emerald: {
-        bg: isDark ? "rgba(16, 185, 129, 0.22)" : "rgba(167, 243, 208, 0.6)",
-        border: "#10b981",
-      },
-      blue: {
-        bg: isDark ? "rgba(59, 130, 246, 0.24)" : "rgba(191, 219, 254, 0.65)",
-        border: "#3b82f6",
-      },
-      rose: {
-        bg: isDark ? "rgba(244, 63, 94, 0.22)" : "rgba(254, 205, 211, 0.65)",
-        border: "#f43f5e",
-      },
-    },
-    commentColors: {
-      amber: {
-        bg: isDark ? "rgba(245, 158, 11, 0.24)" : "rgba(254, 240, 138, 0.65)",
-        border: "#f59e0b",
-      },
-      rose: {
-        bg: isDark ? "rgba(244, 63, 94, 0.22)" : "rgba(254, 205, 211, 0.65)",
-        border: "#f43f5e",
-      },
-      emerald: {
-        bg: isDark ? "rgba(16, 185, 129, 0.22)" : "rgba(167, 243, 208, 0.6)",
-        border: "#10b981",
-      },
-      sky: {
-        bg: isDark ? "rgba(14, 165, 233, 0.22)" : "rgba(186, 230, 253, 0.65)",
-        border: "#0ea5e9",
-      },
-      violet: {
-        bg: isDark ? "rgba(139, 92, 246, 0.22)" : "rgba(221, 214, 254, 0.65)",
-        border: "#8b5cf6",
-      },
-      slate: {
-        bg: isDark ? "rgba(100, 116, 139, 0.24)" : "rgba(226, 232, 240, 0.7)",
-        border: "#64748b",
-      },
-    },
-  };
+>;
+
+const MOBILE_SEMANTIC_COLORS_DARK: MobileSemanticColorTokens = {
+  recessedForeground: MOBILE_RECESSED_FOREGROUND_DARK,
+  destructive: "#fca5a5",
+  destructiveSubtle: "rgba(248, 113, 113, 0.16)",
+  info: "#60a5fa",
+  infoSubtle: "rgba(96, 165, 250, 0.16)",
+  success: "#34d399",
+  successSubtle: "rgba(52, 211, 153, 0.16)",
+  warning: "#fbbf24",
+  warningSubtle: "rgba(251, 191, 36, 0.18)",
+  ade: {
+    queued: { dot: "#9ca3af", bg: "rgba(156,163,175,0.14)", text: "#d1d5db" },
+    running: { dot: "#60a5fa", bg: "rgba(96,165,250,0.16)", text: "#93c5fd" },
+    waiting_input: { dot: "#fbbf24", bg: "rgba(251,191,36,0.18)", text: "#fde68a" },
+    completed: { dot: "#34d399", bg: "rgba(52,211,153,0.16)", text: "#6ee7b7" },
+    failed: { dot: "#f87171", bg: "rgba(248,113,113,0.16)", text: "#fca5a5" },
+    archived: { dot: "#71717a", bg: "rgba(113,113,122,0.14)", text: "#a1a1aa" },
+    canceled: { dot: "#9ca3af", bg: "rgba(156,163,175,0.14)", text: "#a1a1aa" },
+    expired: { dot: "#f59e0b", bg: "rgba(245,158,11,0.16)", text: "#fbbf24" },
+  },
+  highlights: {
+    amber: { bg: "rgba(245, 158, 11, 0.24)", border: "#f59e0b" },
+    emerald: { bg: "rgba(16, 185, 129, 0.22)", border: "#10b981" },
+    blue: { bg: "rgba(59, 130, 246, 0.24)", border: "#3b82f6" },
+    rose: { bg: "rgba(244, 63, 94, 0.22)", border: "#f43f5e" },
+  },
+  commentColors: {
+    amber: { bg: "rgba(245, 158, 11, 0.24)", border: "#f59e0b" },
+    rose: { bg: "rgba(244, 63, 94, 0.22)", border: "#f43f5e" },
+    emerald: { bg: "rgba(16, 185, 129, 0.22)", border: "#10b981" },
+    sky: { bg: "rgba(14, 165, 233, 0.22)", border: "#0ea5e9" },
+    violet: { bg: "rgba(139, 92, 246, 0.22)", border: "#8b5cf6" },
+    slate: { bg: "rgba(100, 116, 139, 0.24)", border: "#64748b" },
+  },
+};
+
+const MOBILE_SEMANTIC_COLORS_LIGHT: MobileSemanticColorTokens = {
+  recessedForeground: MOBILE_RECESSED_FOREGROUND_LIGHT,
+  destructive: "#b91c1c",
+  destructiveSubtle: "rgba(185, 28, 28, 0.09)",
+  info: "#1d4ed8",
+  infoSubtle: "rgba(29, 78, 216, 0.1)",
+  success: "#047857",
+  successSubtle: "rgba(4, 120, 87, 0.1)",
+  warning: "#b45309",
+  warningSubtle: "rgba(180, 83, 9, 0.12)",
+  ade: {
+    queued: { dot: "#6b7280", bg: "rgba(107,114,128,0.1)", text: "#4b5563" },
+    running: { dot: "#2563eb", bg: "rgba(37,99,235,0.1)", text: "#1d4ed8" },
+    waiting_input: { dot: "#d97706", bg: "rgba(217,119,6,0.12)", text: "#b45309" },
+    completed: { dot: "#059669", bg: "rgba(5,150,105,0.1)", text: "#047857" },
+    failed: { dot: "#dc2626", bg: "rgba(220,38,38,0.1)", text: "#b91c1c" },
+    archived: { dot: "#9ca3af", bg: "rgba(156,163,175,0.1)", text: "#6b7280" },
+    canceled: { dot: "#6b7280", bg: "rgba(107,114,128,0.1)", text: "#6b7280" },
+    expired: { dot: "#d97706", bg: "rgba(217,119,6,0.1)", text: "#b45309" },
+  },
+  highlights: {
+    amber: { bg: "rgba(254, 240, 138, 0.65)", border: "#f59e0b" },
+    emerald: { bg: "rgba(167, 243, 208, 0.6)", border: "#10b981" },
+    blue: { bg: "rgba(191, 219, 254, 0.65)", border: "#3b82f6" },
+    rose: { bg: "rgba(254, 205, 211, 0.65)", border: "#f43f5e" },
+  },
+  commentColors: {
+    amber: { bg: "rgba(254, 240, 138, 0.65)", border: "#f59e0b" },
+    rose: { bg: "rgba(254, 205, 211, 0.65)", border: "#f43f5e" },
+    emerald: { bg: "rgba(167, 243, 208, 0.6)", border: "#10b981" },
+    sky: { bg: "rgba(186, 230, 253, 0.65)", border: "#0ea5e9" },
+    violet: { bg: "rgba(221, 214, 254, 0.65)", border: "#8b5cf6" },
+    slate: { bg: "rgba(226, 232, 240, 0.7)", border: "#64748b" },
+  },
+};
+
+export function buildMobileSemanticColors(isDark: boolean): MobileSemanticColorTokens {
+  return isDark ? MOBILE_SEMANTIC_COLORS_DARK : MOBILE_SEMANTIC_COLORS_LIGHT;
 }

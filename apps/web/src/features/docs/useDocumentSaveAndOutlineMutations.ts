@@ -72,6 +72,7 @@ interface SaveDocumentVariables {
   readonly targetDocId: DocumentId;
   readonly markdown: string;
   readonly expectedVersion: number;
+  readonly baseCleanMarkdown?: string | undefined;
   readonly silent?: boolean;
 }
 
@@ -244,14 +245,13 @@ function useDocumentTrashMutation(
 }
 
 export function useDocumentSaveAndOutlineMutations(options: UseDocumentSaveAndOutlineMutationsOptions) {
-  const { handlePrimaryOutlineBatch, handleSplitOutlineBatch } = useDocumentOutlineBatchMutations(options);
+  const { handlePrimaryOutlineBatch } = useDocumentOutlineBatchMutations(options);
   const saveMutation = useDocumentSaveContentMutation(options);
   const { updateTitleMutation, commitTitle } = useDocumentTitleMutations(options);
   const trashMutation = useDocumentTrashMutation(options);
 
   return {
     handlePrimaryOutlineBatch,
-    handleSplitOutlineBatch,
     saveMutation,
     updateTitleMutation,
     commitTitle,

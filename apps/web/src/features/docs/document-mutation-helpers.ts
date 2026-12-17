@@ -26,6 +26,7 @@ export async function saveDocumentContentWithConflictHeal({
     readonly targetDocId: DocumentId;
     readonly markdown: string;
     readonly expectedVersion: number;
+    readonly baseCleanMarkdown?: string | undefined;
   };
   readonly runLocalFirst: () => Promise<DocumentRecord | null>;
   readonly conflictLatestDocMap: WeakMap<object, DocumentRecord>;
@@ -50,6 +51,15 @@ export async function saveDocumentContentWithConflictHeal({
         const normalizedLatest = stripLeadingDuplicateTitle(latest.contentMarkdown, latest.title);
         if (latest.contentMarkdown === payload.markdown || normalizedLatest === payload.markdown) {
           return latest;
+        }
+        if (
+          payload.baseCleanMarkdown !== undefined &&
+          latest.contentMarkdown === payload.baseCleanMarkdown
+        ) {
+          return await client.documents.update(payload.targetDocId, {
+            contentMarkdown: payload.markdown,
+            expectedVersion: latest.version,
+          });
         }
         if (typeof err === "object" && err !== null) conflictLatestDocMap.set(err, latest);
       }

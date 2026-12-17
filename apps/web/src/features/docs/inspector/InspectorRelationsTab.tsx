@@ -24,7 +24,11 @@ import {
 import { Link2Icon, SparklesIcon, StructureIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
-import { BacklinksPanel } from "../BacklinksPanel.tsx";
+import {
+  BacklinksPanel,
+  resolveBacklinkSourceDocumentId,
+  useBacklinkSourceNodeMap,
+} from "../BacklinksPanel.tsx";
 import {
   RelatedNoteReasonBadge,
   resolveRelatedNoteReason,
@@ -71,6 +75,8 @@ export interface InspectorRelationsTabProps {
   readonly onLinkMention: (mention: UnlinkedMentionItem) => void;
   readonly onNavigateDoc: (targetDocumentId: DocumentId, sourceNodeId?: OutlineNodeId | null) => void;
   readonly graphPending: boolean;
+  readonly graphError?: boolean | undefined;
+  readonly onRetryGraph?: (() => void) | undefined;
   readonly graphData: ReturnType<typeof useInkadeDocumentGraph>["data"];
   readonly onSelectGraphDoc: (targetDocId: DocumentId) => void;
   readonly relatedPending: boolean;
@@ -188,6 +194,8 @@ function InspectorRelatedDocsSection({
 
 function InspectorRelationsGraphView({
   graphPending,
+  graphError,
+  onRetryGraph,
   graphData,
   graphDepth,
   spaces,
@@ -195,12 +203,15 @@ function InspectorRelationsGraphView({
   onSelectGraphDoc,
 }: {
   readonly graphPending: boolean;
+  readonly graphError?: boolean | undefined;
+  readonly onRetryGraph?: (() => void) | undefined;
   readonly graphData: ReturnType<typeof useInkadeDocumentGraph>["data"];
   readonly graphDepth: 1 | 2;
   readonly spaces: readonly Space[];
   readonly onChangeGraphDepth: (depth: 1 | 2) => void;
   readonly onSelectGraphDoc: (targetDocId: DocumentId) => void;
 }): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
   if (graphPending) {
     return (
       <div aria-busy="true" className="flex h-64 flex-col justify-between rounded-lg border border-border/70 bg-card p-3">
@@ -219,6 +230,23 @@ function InspectorRelationsGraphView({
       </div>
     );
   }
+  if (graphError) {
+    return (
+      <InlineCallout
+        actions={
+          onRetryGraph ? (
+            <Button onClick={onRetryGraph} size="xs" variant="outline">
+              {t("common.retry")}
+            </Button>
+          ) : undefined
+        }
+        role="alert"
+        tone="danger"
+      >
+        {t("inspector.loadFailed")}
+      </InlineCallout>
+    );
+  }
   if (!graphData) return null;
   return (
     <LocalGraphPanel depth={graphDepth} graph={graphData} onDepthChange={onChangeGraphDepth} onSelectDocument={onSelectGraphDoc} spaces={spaces} />
@@ -230,18 +258,20 @@ export function InspectorRelationsTab({
   activeDocumentId, outboundRelations, backlinksView, onChangeBacklinksView, graphDepth, onChangeGraphDepth,
   backlinksPending, backlinksError, onRetryBacklinks, backlinks, unlinkedMentions,
   allDocs, spaces, linkingMentionKey, onLinkMention, onNavigateDoc,
-  graphPending, graphData, onSelectGraphDoc, relatedPending, relatedDocs,
+  graphPending, graphError, onRetryGraph, graphData, onSelectGraphDoc, relatedPending, relatedDocs,
   activeDocTags = EMPTY_DOC_TAGS, onOpenRelatedDoc,
 }: InspectorRelationsTabProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [hideSameTag, setHideSameTag] = useState(false);
-  const backlinkDocumentIds = useMemo(
-    () =>
-      new Set(
-        backlinks.filter((link) => link.srcType === "document").map((link) => link.srcId as DocumentId),
-      ),
-    [backlinks],
-  );
+  const backlinkNodeMap = useBacklinkSourceNodeMap(backlinks);
+  const backlinkDocumentIds = useMemo(() => {
+    const ids = new Set<DocumentId>();
+    for (const link of backlinks) {
+      const resolved = resolveBacklinkSourceDocumentId(link, backlinkNodeMap);
+      if (resolved) ids.add(resolved);
+    }
+    return ids;
+  }, [backlinkNodeMap, backlinks]);
 
   const visibleRelatedDocs = useMemo(
     () => filterRelatedDocuments(relatedDocs, activeDocTags, hideSameTag),
@@ -317,8 +347,10 @@ export function InspectorRelationsTab({
         <InspectorRelationsGraphView
           graphData={graphData}
           graphDepth={graphDepth}
+          graphError={graphError}
           graphPending={graphPending}
           onChangeGraphDepth={onChangeGraphDepth}
+          onRetryGraph={onRetryGraph}
           onSelectGraphDoc={onSelectGraphDoc}
           spaces={spaces}
         />

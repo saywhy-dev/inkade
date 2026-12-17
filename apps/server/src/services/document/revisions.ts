@@ -7,6 +7,7 @@ import {
   type DocumentRevision,
   type RevisionDiffResult,
 } from "@inkade/core";
+import type { ListRevisionsOptions } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import {
@@ -22,6 +23,25 @@ import {
 } from "../inline-blob-refs.ts";
 import { getDocumentOp, resolveUpdatedTrustTier } from "./trust-and-props.ts";
 import { publishDocumentChangeAfterCommit, type DocumentServiceDeps } from "./types.ts";
+import { assertNewInlineTagsAllowed } from "./write-validation.ts";
+
+export interface RestoreRevisionOptions {
+  readonly expectedVersion?: number | undefined;
+  readonly ctx?: ExecutionContext | undefined;
+}
+
+function isRestoreRevisionOptions(
+  value: ExecutionContext | RestoreRevisionOptions,
+): value is RestoreRevisionOptions {
+  return "expectedVersion" in value || "ctx" in value;
+}
+
+function resolveRestoreRevisionArgs(
+  optionsOrCtx?: ExecutionContext | RestoreRevisionOptions,
+): RestoreRevisionOptions {
+  if (!optionsOrCtx) return {};
+  return isRestoreRevisionOptions(optionsOrCtx) ? optionsOrCtx : { ctx: optionsOrCtx };
+}
 
 /**
  * Lists a document's newest revisions.
@@ -38,9 +58,10 @@ export async function listRevisionsOp(
   deps: DocumentServiceDeps,
   principal: Principal,
   documentId: DocumentId,
+  options?: ListRevisionsOptions,
 ): Promise<readonly DocumentRevision[]> {
   await getDocumentOp(deps, principal, documentId);
-  return deps.kernel.proseTree.listRevisions(documentId);
+  return deps.kernel.proseTree.listRevisions(documentId, options);
 }
 
 export async function getRevisionDiffOp(
@@ -60,15 +81,16 @@ export async function getRevisionDiffOp(
     deps.kernel.proseTree.getRevision(documentId, fromVersion),
     deps.kernel.proseTree.getRevision(documentId, toVersion),
   ]);
-  const fromMarkdown = fromRev?.contentMarkdown;
+  // Metadata-only updates advance `doc.version` without writing a duplicate content revision;
+  // when diffing from or up to the document's live version, fall back to its canonical contentMarkdown.
+  const fromMarkdown =
+    fromRev?.contentMarkdown ?? (fromVersion === doc.version ? doc.contentMarkdown : undefined);
   if (fromMarkdown === undefined) {
     throw new InkadeError(
       "NOT_FOUND",
       `Revision v${fromVersion} not found for document "${documentId}"`,
     );
   }
-  // Metadata-only updates advance `doc.version` without writing a duplicate content revision;
-  // when diffing up to the document's live version, fall back to its canonical contentMarkdown.
   const toMarkdown = toRev?.contentMarkdown ?? (toVersion === doc.version ? doc.contentMarkdown : undefined);
   if (toMarkdown === undefined) {
     throw new InkadeError(
@@ -91,17 +113,12 @@ export async function restoreRevisionOp(
   principal: Principal,
   documentId: DocumentId,
   targetVersion: number,
-  ctx?: ExecutionContext,
+  optionsOrCtx?: ExecutionContext | RestoreRevisionOptions,
 ): Promise<DocumentRecord> {
+  const { expectedVersion, ctx } = resolveRestoreRevisionArgs(optionsOrCtx);
   const current = await deps.kernel.proseTree.getDocumentById(principal.workspaceId, documentId);
   if (!current) {
     throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
-  }
-  if (current.trashedAt !== null) {
-    throw new InkadeError(
-      "CONFLICT",
-      `Document "${documentId}" is in trash and must be restored before restoring revisions`,
-    );
   }
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
   try {
@@ -119,6 +136,19 @@ export async function restoreRevisionOp(
   } catch (err) {
     rethrowAsResourceNotFound(err, `Document "${documentId}" not found`);
   }
+  if (current.trashedAt !== null) {
+    throw new InkadeError(
+      "CONFLICT",
+      `Document "${documentId}" is in trash and must be restored before restoring revisions`,
+    );
+  }
+  if (expectedVersion !== undefined && current.version !== expectedVersion) {
+    throw new InkadeError(
+      "CONFLICT",
+      `Document version mismatch: expected v${expectedVersion}, actual v${current.version}`,
+      { expectedVersion, actualVersion: current.version },
+    );
+  }
 
   const rev = await deps.kernel.proseTree.getRevision(documentId, targetVersion);
   if (!rev) {
@@ -127,6 +157,27 @@ export async function restoreRevisionOp(
       `Revision v${targetVersion} not found for document "${documentId}"`,
     );
   }
+
+  const targetTrustTier = resolveUpdatedTrustTier(current, principal.actorType, {
+    isWorkspaceOwner: isWorkspaceOwnerPrincipal(principal),
+  });
+  const revDetail =
+    current.kind === "outline" ? await deps.kernel.proseTree.getRevisionById(rev.id) : null;
+  const tagSegments =
+    current.kind === "outline" && revDetail?.outlineSnapshot
+      ? revDetail.outlineSnapshot.flatMap((node) => [
+          node.contentMarkdown,
+          node.noteMarkdown ?? undefined,
+        ])
+      : rev.contentMarkdown;
+  assertNewInlineTagsAllowed(
+    principal,
+    current.spaceId,
+    current.tags,
+    tagSegments,
+    allSpaces,
+    { trustTier: targetTrustTier },
+  );
 
   const beforeRev = await deps.kernel.proseTree.getLatestRevision(documentId);
   const preparedArticleRefs =
@@ -151,7 +202,11 @@ export async function restoreRevisionOp(
         documentId,
         rev.id,
         `Restored to revision v${targetVersion}`,
-        { suppressSse: ctx?.suppressSse, ctx },
+        {
+          suppressSse: ctx?.suppressSse,
+          ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+          ctx,
+        },
       )
     ).document;
   } else {
@@ -162,13 +217,12 @@ export async function restoreRevisionOp(
         {
           contentMarkdown: rev.contentMarkdown,
           changeSummary: `Restored to revision v${targetVersion}`,
+          ...(expectedVersion !== undefined ? { expectedVersion } : {}),
         },
         {
           actorType: principal.actorType,
           actorId: principal.actorId,
-          trustTier: resolveUpdatedTrustTier(current, principal.actorType, {
-            isWorkspaceOwner: isWorkspaceOwnerPrincipal(principal),
-          }),
+          trustTier: targetTrustTier,
         },
       );
       if (preparedArticleRefs) {

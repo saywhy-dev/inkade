@@ -1,96 +1,34 @@
 import type { SavedView } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, ConfirmActionDialog, GlideHighlight, GridDisclosure, SpaceIcon } from "@inkade/ui";
-import { ChevronDownIcon, ChevronRightIcon, GlobeIcon, HashtagIcon, PlusIcon, TrashIcon } from "@inkade/ui/icons";
+import { ChevronRightIcon, GlobeIcon, HashtagIcon, PlusIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useState } from "react";
 import { useReadOnlyMode } from "../../features/shell/embed-host-bridge.ts";
-import type { NestedTagTreeNode } from "../../features/shell/super-command-parser.ts";
 import { usePendingConfirm } from "../../lib/use-pending-confirm.ts";
+
+const TOP_SIDEBAR_TAGS_LIMIT = 8;
+
+export interface SidebarTagEntry {
+  readonly tag: string;
+  readonly count: number;
+}
 
 export interface SidebarViewsAndTagsSectionProps {
   readonly savedViews: readonly SavedView[];
   readonly activeSavedViewId: string | null;
-  readonly nestedTagTree: readonly NestedTagTreeNode[];
+  readonly tags: readonly SidebarTagEntry[];
   readonly viewsExpanded: boolean;
   readonly tagsExpanded: boolean;
-  readonly expandedTagPaths: ReadonlySet<string>;
   readonly activeLibraryTag: string | null;
   readonly onToggleViewsExpanded: () => void;
   readonly onToggleTagsExpanded: () => void;
-  readonly onToggleTagExpand: (tagPath: string) => void;
   readonly onOpenSavedView: (view: SavedView) => void;
   readonly onOpenSavedViewDialog: () => void;
   readonly onPublishSavedView?: ((view: SavedView) => void) | undefined;
   readonly onDeleteSavedView: (viewId: SavedView["id"]) => Promise<unknown> | void;
   readonly deleteSavedViewPending?: boolean | undefined;
-  readonly onSelectTag: (tagPath: string) => void;
-}
-
-function SidebarTagBranch({
-  nodes,
-  depth = 0,
-  expandedTagPaths,
-  activeLibraryTag,
-  onToggleTagExpand,
-  onSelectTag,
-}: {
-  readonly nodes: readonly NestedTagTreeNode[];
-  readonly depth?: number | undefined;
-  readonly expandedTagPaths: ReadonlySet<string>;
-  readonly activeLibraryTag: string | null;
-  readonly onToggleTagExpand: (tagPath: string) => void;
-  readonly onSelectTag: (tagPath: string) => void;
-}): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  return (
-    <>
-      {nodes.map((node) => {
-        const hasChildren = node.children.length > 0;
-        const isExpanded = expandedTagPaths.has(node.fullPath);
-        const isActive = activeLibraryTag === node.fullPath;
-        return (
-          <div key={node.fullPath}>
-            <div className="flex items-center gap-1 py-0.5" style={{ paddingLeft: `${depth * 12 + 10}px` }}>
-              {hasChildren ? (
-                <Button
-                  aria-label={isExpanded ? t("nav.collapseTagAria", { tag: node.segment }) : t("nav.expandTagAria", { tag: node.segment })}
-                  className="size-4 shrink-0 text-muted-foreground"
-                  onClick={() => onToggleTagExpand(node.fullPath)}
-                  size="icon-xs"
-                  type="button"
-                  variant="ghost"
-                >
-                  {isExpanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
-                </Button>
-              ) : (
-                <span className="w-4 shrink-0" />
-              )}
-              <button
-                aria-pressed={isActive}
-                className={cn(
-                  "flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md py-1 ps-1.5 pe-2.5 text-left text-xs transition-colors duration-[var(--duration-micro)]",
-                  isActive ? "bg-sidebar-accent text-foreground" : "text-muted-foreground hover:bg-sidebar-accent/70 hover:text-foreground",
-                )}
-                onClick={() => onSelectTag(node.fullPath)}
-                type="button"
-              >
-                <HashtagIcon className="size-3 shrink-0 opacity-60" />
-                <span className="truncate">{node.segment}</span>
-                <span className="ml-auto font-mono text-[11px] text-muted-foreground tabular-nums">{node.totalCount}</span>
-              </button>
-            </div>
-            {hasChildren && isExpanded ? (
-              <SidebarTagBranch
-                activeLibraryTag={activeLibraryTag} depth={depth + 1} expandedTagPaths={expandedTagPaths}
-                nodes={node.children} onSelectTag={onSelectTag} onToggleTagExpand={onToggleTagExpand}
-              />
-            ) : null}
-          </div>
-        );
-      })}
-    </>
-  );
+  readonly onSelectTag: (tag: string) => void;
 }
 
 function SidebarSavedViewsGroup({
@@ -153,7 +91,7 @@ function SidebarSavedViewsGroup({
                     <SpaceIcon color={view.color ?? "slate"} icon={view.icon ?? "Bookmark"} size="xs" tone="mono" />
                     <span className="truncate">{view.name}</span>
                   </button>
-                  <div className="pointer-events-none absolute top-1/2 right-1 z-10 flex -translate-y-1/2 items-center gap-0.5 rounded-md border border-border/60 bg-popover/95 px-0.5 py-0.5 opacity-0 shadow-xs backdrop-blur-xs transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
+                  <div className="ml-auto flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
                     {onPublishSavedView ? (
                       <Button aria-label={t("garden.publishAction")} className="size-5 text-muted-foreground" onClick={() => onPublishSavedView(view)} size="icon-xs" title={t("garden.publishAction")} type="button" variant="ghost">
                         <GlobeIcon className="size-3" />
@@ -185,25 +123,23 @@ function SidebarSavedViewsGroup({
 }
 
 function SidebarTagsGroup({
-  nestedTagTree,
+  tags,
   tagsExpanded,
-  expandedTagPaths,
   activeLibraryTag,
   onToggleTagsExpanded,
-  onToggleTagExpand,
   onSelectTag,
 }: Pick<
   SidebarViewsAndTagsSectionProps,
-  | "nestedTagTree"
+  | "tags"
   | "tagsExpanded"
-  | "expandedTagPaths"
   | "activeLibraryTag"
   | "onToggleTagsExpanded"
-  | "onToggleTagExpand"
   | "onSelectTag"
 >): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [animateToggle, setAnimateToggle] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const visibleTags = showAll ? tags : tags.slice(0, TOP_SIDEBAR_TAGS_LIMIT);
   const handleToggle = useCallback(() => {
     setAnimateToggle(true);
     onToggleTagsExpanded();
@@ -222,14 +158,44 @@ function SidebarTagsGroup({
           <ChevronRightIcon className={cn("size-3 transition-transform duration-[var(--duration-fast)] ease-[var(--ease-out-strong)]", tagsExpanded && "rotate-90")} />
           <span>{t("nav.tags")}</span>
         </span>
-        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">{nestedTagTree.length}</span>
+        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">{tags.length}</span>
       </button>
       <GridDisclosure className={animateToggle ? undefined : "transition-none"} open={tagsExpanded}>
-        <div className="flex flex-col gap-0.5 pt-0.5">
-          <SidebarTagBranch
-            activeLibraryTag={activeLibraryTag} expandedTagPaths={expandedTagPaths}
-            nodes={nestedTagTree} onSelectTag={onSelectTag} onToggleTagExpand={onToggleTagExpand}
-          />
+        <div className="flex flex-col gap-1.5 px-2.5 pt-1" data-testid="sidebar-tags-flow">
+          <div className="flex flex-wrap items-center gap-1">
+            {visibleTags.map((entry) => {
+              const isActive = activeLibraryTag === entry.tag;
+              return (
+                <button
+                  aria-pressed={isActive}
+                  className={cn(
+                    "inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition-colors duration-[var(--duration-micro)]",
+                    isActive
+                      ? "border-primary/40 bg-sidebar-accent text-foreground"
+                      : "border-border/60 bg-background/40 text-muted-foreground hover:bg-sidebar-accent/70 hover:text-foreground",
+                  )}
+                  data-testid="sidebar-tag-pill"
+                  key={entry.tag}
+                  onClick={() => onSelectTag(entry.tag)}
+                  type="button"
+                >
+                  <HashtagIcon className="size-2.5 shrink-0 opacity-60" />
+                  <span className="truncate">{entry.tag}</span>
+                  <span className="font-mono text-[10px] opacity-70 tabular-nums">{entry.count}</span>
+                </button>
+              );
+            })}
+          </div>
+          {tags.length > TOP_SIDEBAR_TAGS_LIMIT ? (
+            <button
+              className="self-start cursor-pointer text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+              data-testid="sidebar-tags-show-all"
+              onClick={() => setShowAll((prev) => !prev)}
+              type="button"
+            >
+              {showAll ? t("nav.collapseTags") : t("nav.showAllTags", { count: tags.length })}
+            </button>
+          ) : null}
         </div>
       </GridDisclosure>
     </div>
@@ -248,14 +214,12 @@ export function SidebarViewsAndTagsSection(props: SidebarViewsAndTagsSectionProp
         onOpenSavedViewDialog={props.onOpenSavedViewDialog} onPublishSavedView={props.onPublishSavedView}
         onToggleViewsExpanded={props.onToggleViewsExpanded} savedViews={props.savedViews} viewsExpanded={props.viewsExpanded}
       />
-      {props.nestedTagTree.length > 0 ? (
+      {props.tags.length > 0 ? (
         <SidebarTagsGroup
           activeLibraryTag={props.activeLibraryTag}
-          expandedTagPaths={props.expandedTagPaths}
-          nestedTagTree={props.nestedTagTree}
           onSelectTag={props.onSelectTag}
-          onToggleTagExpand={props.onToggleTagExpand}
           onToggleTagsExpanded={props.onToggleTagsExpanded}
+          tags={props.tags}
           tagsExpanded={props.tagsExpanded}
         />
       ) : null}

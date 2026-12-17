@@ -1,12 +1,21 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { asDocumentId, asEntityCommentId, type EntityCommentRecord } from "@inkade/core";
-import { initInkadeI18n } from "@inkade/i18n";
+import { initInkadeI18n, InkadeI18nProvider } from "@inkade/i18n";
+import { act, useRef } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import {
+  flushEditorTasks,
+  installEditorDomEnv,
+  type EditorDomEnv,
+} from "../test-utils/dom-env.ts";
 import {
   MarginaliaHighlightCard,
   type MarginaliaCommentCardActions,
   type MarginaliaCommentCardState,
 } from "./MarginaliaHighlightCard.tsx";
+import { MarginaliaInlinePopover } from "./MarginaliaInlinePopover.tsx";
+import { MarginaliaOverlay } from "./MarginaliaOverlay.tsx";
 
 const COMMENT: EntityCommentRecord = {
   id: asEntityCommentId("cmt_craft_1"),
@@ -100,5 +109,162 @@ describe("MarginaliaHighlightCard action hit targets", () => {
       expect(match?.[0]).not.toContain("size-7 sm:size-6");
     }
     expect(html).toMatch(/<svg[^>]*class="[^"]*size-4/);
+    expect(html).toContain('data-slot="marginalia-card-actions"');
+    expect(html).not.toContain("absolute top-1.5 right-1.5");
+    expect(html).toContain('data-inkade-surface="standalone"');
+  });
+
+  it("strips outer border and shadow when surface=embedded", () => {
+    const html = renderToStaticMarkup(
+      <MarginaliaHighlightCard
+        actions={ACTIONS}
+        item={{ comment: COMMENT, replies: [], bindings: [], onlineBridgeSessions: [] }}
+        state={{ ...STATE, isActive: true }}
+        surface="embedded"
+      />,
+    );
+    expect(html).toContain('data-inkade-surface="embedded"');
+    expect(html).toContain("border-0");
+    expect(html).toContain("shadow-none");
+    expect(html).not.toContain("border-border/80");
+    expect(html).not.toContain("border-primary/65");
+  });
+});
+
+describe("MarginaliaHighlightCard active collapse & embedded surfaces", () => {
+  let domEnv: EditorDomEnv | null = null;
+  let root: Root | null = null;
+
+  afterEach(async () => {
+    if (root) {
+      act(() => {
+        root?.unmount();
+      });
+      root = null;
+    }
+    await flushEditorTasks();
+    domEnv?.cleanup();
+    domEnv = null;
+  });
+
+  it("allows collapsing an active open comment card and re-expanding it (#3 deadlock fix)", async () => {
+    domEnv = installEditorDomEnv({ locale: "en-US" });
+    const commentWithBody: EntityCommentRecord = {
+      ...COMMENT,
+      bodyMarkdown: "Detailed review note",
+    };
+
+    root = createRoot(domEnv.container);
+    await act(async () => {
+      root!.render(
+        <InkadeI18nProvider locale="en-US">
+          <MarginaliaOverlay
+            activeCommentId={commentWithBody.id}
+            anchorPositions={[{ kind: "comment", id: commentWithBody.id, top: 20 }]}
+            comments={[commentWithBody]}
+            mode="rail"
+            onAddComment={() => undefined}
+          />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    const toggleBtn = () =>
+      domEnv!.container.querySelector<HTMLButtonElement>(
+        `[data-marginalia-comment-id="${commentWithBody.id}"] button[aria-expanded]`,
+      );
+    expect(toggleBtn()?.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      domEnv.container.querySelector(`[data-marginalia-comment-id="${commentWithBody.id}"] [data-testid="highlight-comment-list"]`),
+    ).toBeNull();
+    expect(
+      domEnv.container.querySelector(
+        `[data-marginalia-comment-id="${commentWithBody.id}"] [aria-label="Hide notes"]`,
+      ),
+    ).toBeNull();
+
+    act(() => {
+      toggleBtn()?.click();
+    });
+    expect(toggleBtn()?.getAttribute("aria-expanded")).toBe("false");
+
+    act(() => {
+      toggleBtn()?.click();
+    });
+    expect(toggleBtn()?.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("renders orphan disclosure and MarginaliaInlinePopover with surface=embedded and scoped EditorPortal", async () => {
+    domEnv = installEditorDomEnv({
+      html: `<!doctype html><html><body>
+        <div data-skin="sketch" data-fixed-light="true" data-icon-pack="lucide" data-paper="sepia" id="host">
+          <div id="mount"></div>
+        </div>
+      </body></html>`,
+      locale: "en-US",
+    });
+
+    const orphanComment: EntityCommentRecord = {
+      ...COMMENT,
+      id: asEntityCommentId("cmt_orphan_embed"),
+      bodyMarkdown: "Orphaned comment body",
+    };
+
+    function PopoverHost(): React.ReactElement {
+      const containerRef = useRef<HTMLDivElement>(null);
+      return (
+        <div ref={containerRef}>
+          <MarginaliaOverlay
+            anchorPositions={[]}
+            comments={[orphanComment]}
+            mode="rail"
+          />
+          <MarginaliaInlinePopover
+            anchorRect={new DOMRect(40, 40, 80, 20)}
+            comment={orphanComment}
+            containerRef={containerRef}
+            onClose={() => undefined}
+            open
+            portal
+          />
+        </div>
+      );
+    }
+
+    const mount = domEnv.document.getElementById("mount")!;
+    root = createRoot(mount);
+    await act(async () => {
+      root!.render(
+        <InkadeI18nProvider locale="en-US">
+          <PopoverHost />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    const orphanTrigger = mount.querySelector<HTMLButtonElement>(
+      '[data-testid="marginalia-orphans-disclosure"] > button',
+    );
+    expect(orphanTrigger).not.toBeNull();
+    act(() => {
+      orphanTrigger?.click();
+    });
+    const orphanCard = mount.querySelector(
+      `[data-testid="marginalia-orphans-disclosure"] [data-marginalia-comment-id="${orphanComment.id}"]`,
+    );
+    expect(orphanCard?.getAttribute("data-inkade-surface")).toBe("embedded");
+
+    const popover = domEnv.document.querySelector('[data-testid="marginalia-inline-popover"]');
+    expect(popover).not.toBeNull();
+    const portalWrapper = popover?.closest('[data-inkade-portal="true"]');
+    expect(portalWrapper?.getAttribute("data-skin")).toBe("sketch");
+    expect(portalWrapper?.getAttribute("data-fixed-light")).toBe("true");
+    expect(portalWrapper?.getAttribute("data-icon-pack")).toBe("lucide");
+    expect(portalWrapper?.getAttribute("data-inkade-ui-overlay")).toBe("true");
+    expect(portalWrapper?.className).toContain("inkade-paper-sepia");
+
+    const popoverCard = popover?.querySelector(`[data-marginalia-comment-id="${orphanComment.id}"]`);
+    expect(popoverCard?.getAttribute("data-inkade-surface")).toBe("embedded");
   });
 });

@@ -25,6 +25,7 @@ import {
 import type React from "react";
 import { buildLibraryContextPackExportRequest } from "../../context-pack/context-pack-export-requests.ts";
 import type { DocumentSortField } from "../../shell/typed-properties.ts";
+import { toCanonicalFilterRules } from "../../shell/use-view-filter-controller.ts";
 import {
   ViewDisplayPopover,
   type ViewDisplayActionItem,
@@ -71,11 +72,16 @@ function buildLibraryDisplayPopoverProps(state: LibraryWorkspaceState): ViewDisp
     tagFilter,
     pinnedOnly,
     unreadOnly,
+    filterRules,
+    searchText,
     activeSpace,
     activeSchemaFields,
     allSchemaFields,
     boardGroupByField,
     setBoardGroupByField,
+    tableSortRules,
+    tableVisibleColumns,
+    tableColumnWidths,
   } = state;
 
   const sortLabels: Readonly<Record<DocumentSortField, string>> = {
@@ -160,6 +166,11 @@ function buildLibraryDisplayPopoverProps(state: LibraryWorkspaceState): ViewDisp
                 unreadOnly,
                 displayMode: "board",
                 groupByField: boardGrouping.effectiveGroupField,
+                filterRules: toCanonicalFilterRules(filterRules),
+                searchText,
+                sortRules: tableSortRules,
+                visibleColumns: tableVisibleColumns,
+                columnWidths: tableColumnWidths,
               });
             },
           },

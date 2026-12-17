@@ -9,6 +9,8 @@ import type React from "react";
 export interface HistoryReviewCanvasBodyProps {
   readonly isOutline: boolean;
   readonly isReadOnly: boolean;
+  readonly currentVersion?: number | undefined;
+  readonly isSyntheticCurrentTo?: boolean | undefined;
   readonly fromRevision: DocumentRevision | null;
   readonly toRevision: DocumentRevision | null;
   readonly fromVersion: number;
@@ -65,6 +67,7 @@ function RevisionSnapshotView({
 
 function OutlineSnapshotBody({
   isReadOnly,
+  isSyntheticCurrentTo,
   toRevision,
   canCompare,
   diff,
@@ -76,15 +79,15 @@ function OutlineSnapshotBody({
   onRestore,
 }: Pick<
   HistoryReviewCanvasBodyProps,
-  "isReadOnly" | "toRevision" | "canCompare" | "diff" | "fromVersion" | "toVersion" | "restoring" | "onRestore" | "snapshotMarkdown"
+  "isReadOnly" | "isSyntheticCurrentTo" | "toRevision" | "canCompare" | "diff" | "fromVersion" | "toVersion" | "restoring" | "onRestore" | "snapshotMarkdown"
 > & {
   readonly snapshotVersion: number;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const resolvedSnapshot = snapshotMarkdown ?? toRevision?.contentMarkdown ?? "";
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3">
-      <InlineCallout tone="warning">
+    <div className="flex min-h-full flex-col gap-3">
+      <InlineCallout className="shrink-0" tone="warning">
         {t("diff.outlineWriteGuard")}
       </InlineCallout>
       {canCompare && diff ? (
@@ -104,7 +107,8 @@ function OutlineSnapshotBody({
         <p className="py-6 text-center text-xs text-muted-foreground">{t("diff.noChangesDesc")}</p>
       )}
       <Button
-        disabled={isReadOnly}
+        className="shrink-0"
+        disabled={isReadOnly || Boolean(isSyntheticCurrentTo)}
         loading={restoring}
         onClick={() => onRestore(toVersion)}
         size="sm"
@@ -121,6 +125,8 @@ function OutlineSnapshotBody({
 export function HistoryReviewCanvasBody({
   isOutline,
   isReadOnly,
+  currentVersion,
+  isSyntheticCurrentTo = false,
   fromRevision,
   toRevision,
   fromVersion,
@@ -158,6 +164,7 @@ export function HistoryReviewCanvasBody({
         diff={diff}
         fromVersion={fromVersion}
         isReadOnly={isReadOnly}
+        isSyntheticCurrentTo={isSyntheticCurrentTo}
         onRestore={onRestore}
         restoring={restoring}
         snapshotMarkdown={resolvedSnapshot}
@@ -181,17 +188,30 @@ export function HistoryReviewCanvasBody({
     return <p className="py-6 text-center text-xs text-muted-foreground">{t("diff.noChangesDesc")}</p>;
   }
 
+  const resolvedCurrent = currentVersion ?? toVersion;
+  const isHistoricalTarget = toVersion < resolvedCurrent;
+
   return (
-    <InlineTrackChangesViewer
-      applying={applying}
-      applyLabel={applying ? t("diff.restoringSnapshot") : t("diff.applySelected")}
-      changeSummary={toRevision.changeSummary}
-      newLabel={t("common.version", { version: toVersion })}
-      newMarkdown={toRevision.contentMarkdown}
-      oldLabel={t("common.version", { version: fromVersion })}
-      oldMarkdown={fromRevision.contentMarkdown}
-      onApplyResolvedMarkdown={isReadOnly ? undefined : onApplyResolved}
-      overlayOwnerId={overlayOwnerId}
-    />
+    <div className="flex flex-col gap-3">
+      {isHistoricalTarget && (
+        <InlineCallout testId="historical-target-overwrite-warning" tone="warning">
+          {t("diff.historicalTargetOverwriteWarning", {
+            toVersion,
+            currentVersion: resolvedCurrent,
+          })}
+        </InlineCallout>
+      )}
+      <InlineTrackChangesViewer
+        applying={applying}
+        applyLabel={applying ? t("diff.applyingChanges") : t("diff.applySelected")}
+        changeSummary={toRevision.changeSummary}
+        newLabel={t("common.version", { version: toVersion })}
+        newMarkdown={toRevision.contentMarkdown}
+        oldLabel={t("common.version", { version: fromVersion })}
+        oldMarkdown={fromRevision.contentMarkdown}
+        onApplyResolvedMarkdown={isReadOnly ? undefined : onApplyResolved}
+        overlayOwnerId={overlayOwnerId}
+      />
+    </div>
   );
 }

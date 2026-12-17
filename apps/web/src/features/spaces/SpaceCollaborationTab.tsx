@@ -60,7 +60,7 @@ function SpaceCollabCommentRow({
 
   return (
     <button
-      className="flex w-full cursor-pointer items-start gap-2 rounded-lg border border-border/50 bg-background/70 px-2.5 py-2 text-left text-xs transition-colors hover:border-border hover:bg-muted/40"
+      className="flex w-full cursor-pointer items-start gap-2 rounded-lg bg-muted/25 px-2.5 py-2 text-left text-xs transition-colors hover:bg-muted/45"
       data-testid={`collab-comment-${comment.id}`}
       onClick={onOpenComment}
       type="button"

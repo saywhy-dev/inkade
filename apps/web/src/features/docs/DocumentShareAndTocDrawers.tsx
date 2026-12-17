@@ -14,9 +14,15 @@ import {
   DrawerPanel,
   DrawerPopup,
   DrawerTitle,
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
   Skeleton,
 } from "@inkade/ui";
 import type React from "react";
+import { SHARE_EXPIRY_LABEL_KEYS, type ShareExpiryPreset } from "./inspector/helpers.ts";
 import { ShareLinkRow } from "./share/ShareLinkRow.tsx";
 
 export function MobileTocDrawer({
@@ -72,6 +78,9 @@ export function DocumentShareDialog({
   isPendingLinks,
   creatingLink,
   activeShareLinks,
+  shareLinks,
+  shareExpiry = "7d",
+  onShareExpiryChange,
   buildPublicShareUrl,
   onOpenChange,
   onCreateShareLink,
@@ -84,6 +93,9 @@ export function DocumentShareDialog({
   readonly isPendingLinks: boolean;
   readonly creatingLink: boolean;
   readonly activeShareLinks: readonly ShareLink[];
+  readonly shareLinks?: readonly ShareLink[] | undefined;
+  readonly shareExpiry?: ShareExpiryPreset | undefined;
+  readonly onShareExpiryChange?: ((preset: ShareExpiryPreset) => void) | undefined;
   readonly buildPublicShareUrl: (token: string) => string;
   readonly onOpenChange: (open: boolean) => void;
   readonly onCreateShareLink: () => void;
@@ -92,6 +104,7 @@ export function DocumentShareDialog({
   readonly onOpenInspector: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const visibleLinks = shareLinks ?? activeShareLinks;
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
@@ -102,14 +115,29 @@ export function DocumentShareDialog({
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
-            <Button
-              loading={creatingLink}
-              onClick={onCreateShareLink}
-              size="xs"
-              variant="default"
-            >
-              {t("document.shareCreateQuick")}
-            </Button>
+            <div className="flex items-center gap-1.5">
+              {onShareExpiryChange ? (
+                <Select onValueChange={(v) => onShareExpiryChange(v)} value={shareExpiry}>
+                  <SelectTrigger className="w-32" size="sm">
+                    <SelectValue>{t(SHARE_EXPIRY_LABEL_KEYS[shareExpiry])}</SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup>
+                    <SelectItem value="never">{t("inspector.shareExpiryNever")}</SelectItem>
+                    <SelectItem value="24h">{t("inspector.shareExpiry24h")}</SelectItem>
+                    <SelectItem value="7d">{t("inspector.shareExpiry7d")}</SelectItem>
+                    <SelectItem value="30d">{t("inspector.shareExpiry30d")}</SelectItem>
+                  </SelectPopup>
+                </Select>
+              ) : null}
+              <Button
+                loading={creatingLink}
+                onClick={onCreateShareLink}
+                size="xs"
+                variant="default"
+              >
+                {t("document.shareCreateQuick")}
+              </Button>
+            </div>
             <Button onClick={onOpenInspector} size="xs" variant="ghost">
               {t("document.shareOpenInspector")}
             </Button>
@@ -125,13 +153,13 @@ export function DocumentShareDialog({
                 <Skeleton className="size-4 rounded-sm" />
               </div>
             </div>
-          ) : activeShareLinks.length === 0 ? (
+          ) : visibleLinks.length === 0 ? (
             <p className="text-xs text-muted-foreground">
               {t("inspector.noShareLinksDoc")}
             </p>
           ) : (
             <div className="flex flex-col gap-1.5">
-              {activeShareLinks.slice(0, 5).map((link) => (
+              {visibleLinks.slice(0, 5).map((link) => (
                 <ShareLinkRow
                   key={link.id}
                   link={link}

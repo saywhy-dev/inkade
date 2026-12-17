@@ -1,6 +1,6 @@
 import { isTaskCompleted, type TaskId, type TaskRecord } from "@inkade/core";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { computeAnchorRangeSelection } from "../../../lib/selection-range.ts";
 import {
   hasActiveOverlayInDom,
@@ -24,11 +24,10 @@ export interface UseTasksBatchAndKeyboardOptions {
   readonly setSelectedBatchIds: React.Dispatch<React.SetStateAction<ReadonlySet<TaskId>>>;
   readonly detailTaskId: TaskId | null;
   readonly clearBatchSelection: () => void;
-  readonly quickAddInputRef: React.RefObject<HTMLInputElement | null>;
   readonly rowRefs: React.RefObject<Map<TaskId, HTMLDivElement>>;
   readonly scrollToTaskIdRef: React.RefObject<((taskId: TaskId) => void) | null>;
   readonly setDispatchTarget: (target: DispatchAdeTarget | null) => void;
-  readonly setQuickAddExpanded: React.Dispatch<React.SetStateAction<boolean>>;
+  readonly onOpenQuickAdd: () => void;
   readonly setWhenOpenTaskId: React.Dispatch<React.SetStateAction<TaskId | null>>;
   readonly onToggleComplete: (task: TaskRecord, nextCompleted: boolean) => void;
   readonly onJumpToContext: (task: TaskRecord) => void;
@@ -76,7 +75,7 @@ function handleTasksKeydownShortcut(
   }
 
   const lower = event.key.toLowerCase();
-  if (lower === "n") {
+  if (lower === "n" && !ctx.isReadOnly) {
     event.preventDefault();
     ctx.focusQuickAdd();
     return;
@@ -148,24 +147,16 @@ export function useTasksBatchAndKeyboard({
   setSelectedBatchIds,
   detailTaskId,
   clearBatchSelection,
-  quickAddInputRef,
   rowRefs,
   scrollToTaskIdRef,
   setDispatchTarget,
-  setQuickAddExpanded,
+  onOpenQuickAdd,
   setWhenOpenTaskId,
   onToggleComplete,
   onJumpToContext,
   onOpenDetail,
 }: UseTasksBatchAndKeyboardOptions) {
   const lastBatchAnchorRef = useRef<TaskId | null>(null);
-  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (focusTimerRef.current !== null) clearTimeout(focusTimerRef.current);
-    };
-  }, []);
 
   const effectiveSelectedTaskId = useMemo(
     () =>
@@ -198,13 +189,8 @@ export function useTasksBatchAndKeyboard({
   );
 
   const focusQuickAdd = useCallback((): void => {
-    setQuickAddExpanded(true);
-    if (focusTimerRef.current !== null) clearTimeout(focusTimerRef.current);
-    focusTimerRef.current = setTimeout(() => {
-      focusTimerRef.current = null;
-      quickAddInputRef.current?.focus();
-    }, 0);
-  }, [quickAddInputRef, setQuickAddExpanded]);
+    onOpenQuickAdd();
+  }, [onOpenQuickAdd]);
 
   useAppShortcut({
     enabled: keyboardEnabled,

@@ -3,6 +3,7 @@ import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/r
 import type {
   DocumentId,
   DocumentRecord,
+  DocumentStatus,
   DocumentTriagePatch,
   SpaceId,
   UpdateDocumentInput,
@@ -26,6 +27,8 @@ import {
 export interface LocalFirstPatchDocumentMetaInput {
   readonly documentId: DocumentId;
   readonly title?: string | undefined;
+  readonly icon?: string | null | undefined;
+  readonly docStatus?: DocumentStatus | null | undefined;
   readonly spaceId?: SpaceId | undefined;
   readonly pinned?: boolean | undefined;
   readonly addTags?: readonly string[] | undefined;
@@ -70,6 +73,8 @@ function buildDirectMetaUpdateInput(
       : undefined;
   return {
     ...(vars.title !== undefined ? { title: vars.title } : {}),
+    ...(vars.icon !== undefined ? { icon: vars.icon } : {}),
+    ...(vars.docStatus !== undefined ? { docStatus: vars.docStatus } : {}),
     ...(vars.spaceId !== undefined ? { spaceId: vars.spaceId } : {}),
     ...(vars.pinned !== undefined ? { pinned: vars.pinned } : {}),
     ...(nextTags !== undefined ? { tags: nextTags } : {}),
@@ -115,6 +120,8 @@ function applyOptimisticMetaPatch(
   return {
     ...existingDoc,
     ...(vars.title !== undefined ? { title: vars.title } : {}),
+    ...(vars.icon !== undefined ? { icon: vars.icon } : {}),
+    ...(vars.docStatus !== undefined ? { docStatus: vars.docStatus } : {}),
     ...(vars.spaceId !== undefined ? { spaceId: vars.spaceId } : {}),
     ...(vars.pinned !== undefined ? { pinned: vars.pinned } : {}),
     tags:
@@ -210,6 +217,8 @@ export function useLocalFirstPatchDocumentMeta(
           ...(vars.expectedVersion !== undefined ? { expectedVersion: vars.expectedVersion } : {}),
           patch: {
             ...(vars.title !== undefined ? { title: vars.title } : {}),
+            ...(vars.icon !== undefined ? { icon: vars.icon } : {}),
+            ...(vars.docStatus !== undefined ? { docStatus: vars.docStatus } : {}),
             ...(vars.spaceId !== undefined ? { spaceId: vars.spaceId } : {}),
             ...(vars.pinned !== undefined ? { pinned: vars.pinned } : {}),
             ...(vars.addTags !== undefined ? { addTags: vars.addTags } : {}),

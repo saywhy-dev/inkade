@@ -18,12 +18,13 @@ const COVERAGE_OUTPUT_DIR = resolve(REPO_ROOT, "coverage");
 const EMA_ALPHA = 0.35;
 
 /**
- * Latency-asserting / CPU-sensitive performance tests run serially in Phase B after parallel shards
- * so concurrent CPU/GC load never introduces false latency spikes.
+ * Latency-asserting / CPU-sensitive performance tests and full Vite dev server tests
+ * run serially in Phase B after parallel shards so concurrent CPU/GC load or JSDOM/Base-UI
+ * global shims never collide with Vite/esbuild subprocesses.
  */
 const ISOLATED_PERF_PATTERNS = [
   /\.perf\.test\.(?:ts|tsx)$/,
-  /(?:^|\/)(?:perf-1000-docs|outline-perf|reader-perf)\.test\.(?:ts|tsx)$/,
+  /(?:^|\/)(?:perf-1000-docs|outline-perf|reader-perf|vite-dev-assets)\.test\.(?:ts|tsx)$/,
 ];
 
 function isIsolatedCpuSensitiveTest(file: string): boolean {

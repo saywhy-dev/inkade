@@ -28,6 +28,7 @@ export interface TaskSchedulePatch {
   readonly dueDate?: string | null | undefined;
   readonly statusId?: WorkflowStateId | undefined;
   readonly projectId?: ProjectId | null | undefined;
+  readonly orderKey?: string | undefined;
 }
 
 export const START_TIME_PRESETS: readonly number[] = [9 * 60, 14 * 60, 19 * 60 + 30];
@@ -99,6 +100,7 @@ export function buildQuickSchedulePresets(
         scheduledDate: null,
         scheduledSlot: null,
         scheduledStartMin: null,
+        durationMin: null,
       },
     },
   ];

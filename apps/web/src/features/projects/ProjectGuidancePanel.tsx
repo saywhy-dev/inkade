@@ -1,4 +1,4 @@
-import { asDocumentId, type DocumentSummary, type ProjectRecord } from "@inkade/core";
+import type { DocumentSummary, ProjectRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useAttestDocumentOwnerMutation,
@@ -6,10 +6,9 @@ import {
   useInkadeProjectGuidance,
   useLocalFirstProjectMutations,
 } from "@inkade/sdk/react";
-import { Button, Card, OptionalSelect, type SelectOption } from "@inkade/ui";
+import { Button, Card } from "@inkade/ui";
 import { ArrowUpRightIcon, PanelRightOpenIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useMemo } from "react";
 import {
   GuidanceAttestationBadge,
   GuidanceAttestationPanel,
@@ -17,6 +16,7 @@ import {
 } from "../shared/GuidanceAttestationPanel.tsx";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import { DocumentPicker } from "../shell/pickers/DocumentPicker.tsx";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 
 export interface ProjectGuidancePanelProps {
@@ -43,14 +43,6 @@ export function ProjectGuidancePanel({
     },
     onError: (err) => inkadeNotifier.error(t("projects.guidanceAttestFailed"), err),
   });
-
-  const articleOptions = useMemo<readonly SelectOption[]>(
-    () =>
-      spaceArticles
-        .filter((doc) => doc.trashedAt === null)
-        .map((doc) => ({ value: doc.id, label: doc.title || t("common.untitled") })),
-    [spaceArticles, t],
-  );
 
   const boundDocId = project.guidanceDocId;
   const unattestedReason = resolveGuidanceRejection(
@@ -80,17 +72,19 @@ export function ProjectGuidancePanel({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <OptionalSelect
+        <DocumentPicker
+          allowClear
+          ariaLabel={t("projects.guidanceSectionTitle")}
           className="min-w-56 flex-1"
+          clearLabel={t("projects.guidanceClear")}
           disabled={readonly || projectMutations.update.isPending}
-          emptyLabel={t("projects.guidanceClear")}
-          onValueChange={(next) => {
+          documents={spaceArticles}
+          onChange={(next) => {
             void projectMutations.update
-              .mutateAsync({ projectId: project.id, patch: { guidanceDocId: next ? asDocumentId(next) : null }, baseVersion: project.version })
+              .mutateAsync({ projectId: project.id, patch: { guidanceDocId: next }, baseVersion: project.version })
               .then(() => inkadeNotifier.success(t("projects.updatedToast")))
               .catch((err) => inkadeNotifier.error(t("projects.updateFailed"), err));
           }}
-          options={articleOptions}
           placeholder={t("projects.guidanceSelectPlaceholder")}
           size="sm"
           value={boundDocId ?? null}

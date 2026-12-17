@@ -8,6 +8,7 @@ import {
 } from "@inkade/core";
 import type { DeadLetterRecord, OutboxMutationRecord } from "../types/index.ts";
 import { extractReferencedAttachmentIds } from "./attachment-refs.ts";
+import { projectDocumentMarkdownToReplicaAndSearch } from "./conflict-resolution-helpers.ts";
 import type { DiscardDeadLetterOptions, EngineRuntimeContext } from "./engine-types.ts";
 
 const ROOT_DELETE_ENTITY_TYPES = new Set<OpenEntityType>(["document", "space", "project", "task"]);
@@ -267,11 +268,15 @@ export async function rollbackMergeReview(
       : undefined);
   const currentVersion = replicaVersion ?? review.mergedVersion;
   const replicaContentSha =
-    typeof replicaDoc?.contentSha256 === "string" && replicaDoc.contentSha256.length > 0
-      ? replicaDoc.contentSha256
-      : isPlainRecord(replicaDoc?.data) && typeof replicaDoc.data.contentSha256 === "string"
-        ? replicaDoc.data.contentSha256
-        : sha256Hex(review.mergedContentMarkdown);
+    replicaDoc?.oversize === true &&
+    isPlainRecord(replicaDoc.data) &&
+    typeof replicaDoc.data.contentMarkdown === "string"
+      ? sha256Hex(replicaDoc.data.contentMarkdown)
+      : typeof replicaDoc?.contentSha256 === "string" && replicaDoc.contentSha256.length > 0
+        ? replicaDoc.contentSha256
+        : isPlainRecord(replicaDoc?.data) && typeof replicaDoc.data.contentSha256 === "string"
+          ? replicaDoc.data.contentSha256
+          : sha256Hex(review.mergedContentMarkdown);
   const refs = extractReferencedAttachmentIds(review.baseContentMarkdown);
 
   const mutation = await ctx.enqueueMutation({
@@ -283,7 +288,20 @@ export async function rollbackMergeReview(
     contentSha256: sha256Hex(review.baseContentMarkdown),
     referencedAttachmentIds: refs,
   });
+  await projectDocumentMarkdownToReplicaAndSearch(ctx, {
+    documentId: review.documentId,
+    version: currentVersion,
+    contentMarkdown: review.baseContentMarkdown,
+    includeExcerpt: true,
+    nowIso: ctx.nowIso(),
+    forceMonotonicZeroSeq: true,
+  });
   await ctx.outboxStore.dismissMergeReview(reviewId);
   await ctx.refreshState();
+  await ctx.emitLocalProjection({
+    kind: "merge_review_rollback",
+    action: "rollback_merge_review",
+    documentIds: [review.documentId],
+  });
   return mutation;
 }

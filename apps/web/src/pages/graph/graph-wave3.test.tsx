@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
   asDocumentId,
   asSpaceId,
+  asTaskId,
   type WorkspaceGraphEdge,
   type WorkspaceGraphNode,
 } from "@inkade/core";
@@ -20,6 +21,7 @@ import { resolveGraphThemePalette } from "./graph-theme.ts";
 import { computeGraphNeighbors } from "./graph-neighbors.ts";
 import { resolveGraphScope } from "./graph-scope.ts";
 import { GraphToolbar } from "./GraphToolbar.tsx";
+import { resolveGraphPrimaryNodeTarget } from "./graph-navigation.ts";
 
 function makeNode(id: string, spaceId: string): WorkspaceGraphNode {
   return {
@@ -313,6 +315,24 @@ describe("Knowledge Graph Wave 3.3 remediation (h1, legend spaces, switches, lab
     } finally {
       await handle.unmount();
     }
+  });
+
+  it("deep-links task nodes by stable taskId and keeps dark fallbacks semantic", () => {
+    const taskNode: WorkspaceGraphNode = {
+      ...makeNode("doc_task", "spc_res"),
+      id: "tsk_graph_1",
+      entityType: "task",
+      title: "Graph Task",
+    };
+    expect(resolveGraphPrimaryNodeTarget(taskNode)).toEqual({
+      kind: "task",
+      taskId: asTaskId("tsk_graph_1"),
+    });
+
+    const darkPalette = resolveGraphThemePalette("inkade", "normal", "dark", null);
+    expect(darkPalette.canvasBg).not.toBe("#ffffff");
+    expect(darkPalette.labelColor).not.toBe("#111111");
+    expect(darkPalette.labelBg).toContain("rgba(11, 11, 12");
   });
 
   it("provides semi-transparent labelBackgroundColor and labelBackgroundPadding in Sigma node styles", () => {

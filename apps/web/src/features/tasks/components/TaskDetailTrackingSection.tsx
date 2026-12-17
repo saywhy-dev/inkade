@@ -181,8 +181,8 @@ function TaskRemindersSubSection({ task, readonly }: { readonly task: TaskRecord
       </div>
       {!readonly ? (
         <div className="flex flex-wrap items-center gap-1.5">
-          <DatePicker ariaLabel={t("tasks.remindersTitle")} className="w-32" onChange={setRemDate} size="xs" value={remDate} />
-          <TimePicker ariaLabel={t("tasks.startTimeLabel")} className="w-24" onChange={setRemTime} size="xs" value={remTime} />
+          <DatePicker ariaLabel={t("tasks.remindersTitle")} className="w-auto min-w-36" onChange={setRemDate} size="xs" value={remDate} />
+          <TimePicker ariaLabel={t("tasks.startTimeLabel")} className="w-auto min-w-24" onChange={setRemTime} size="xs" value={remTime} />
           <Button data-testid="task-reminder-add-btn" loading={createReminder.isPending} onClick={() => remDate && createReminder.mutate({ taskId: task.id, input: { taskId: task.id, fireAt: new Date(`${remDate}T${remTime || "09:00"}:00`).toISOString(), channel: "in_app" } })} size="xs" type="button" variant="outline">
             {t("tasks.reminderAddBtn")}
           </Button>
@@ -222,26 +222,28 @@ export function TaskTrackingChip({ task, readonly }: TaskDetailTrackingSectionPr
   const { t } = useInkadeTranslation();
   const [expanded, setExpanded] = useState(false);
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1.5" data-testid="task-tracking-chip">
+    <section className="flex flex-col gap-2 border-t border-border/60 pt-3" data-testid="task-tracking-chip">
       <Button
         aria-expanded={expanded}
         aria-label={t("tasks.focusTimerTitle")}
-        className="h-7 gap-1.5 px-2 text-xs font-normal"
+        className="w-full justify-between gap-1.5"
         data-testid="task-focus-chip"
         onClick={() => setExpanded((prev) => !prev)}
         size="xs"
         type="button"
-        variant="outline"
+        variant="ghost"
       >
-        <ClockIcon className="size-3.5 text-muted-foreground" />
-        <span>{t("tasks.focusTimerTitle")}</span>
-        <ChevronDownIcon className={expanded ? "size-3 rotate-180" : "size-3"} />
+        <span className="inline-flex items-center gap-1.5">
+          <ClockIcon className="size-3.5 text-muted-foreground" />
+          <span>{t("tasks.focusTimerTitle")}</span>
+        </span>
+        <ChevronDownIcon className={expanded ? "size-3.5 rotate-180 transition-transform" : "size-3.5 transition-transform"} />
       </Button>
-      <div className={expanded ? "flex w-full flex-col gap-3" : "hidden"} data-testid="task-tracking-panel">
+      <div className={expanded ? "flex flex-col gap-3" : "hidden"} data-testid="task-tracking-panel">
         <TaskFocusTimerSubSection readonly={readonly} task={task} />
         <TaskRemindersSubSection readonly={readonly} task={task} />
       </div>
-    </div>
+    </section>
   );
 }
 

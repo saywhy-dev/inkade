@@ -131,6 +131,18 @@ export interface DocumentTagComboPickerProps {
   readonly addButtonTestId?: string | undefined;
   readonly inputTestId?: string | undefined;
   readonly onSelectTag: (tag: string) => void;
+  readonly onSelectTags?: ((tags: readonly string[]) => void) | undefined;
+}
+
+const MULTI_TAG_SPLIT_RE = /[,，\n\s]+/;
+const HAS_MULTI_TAG_SPLIT_RE = /[,，\n\s]/;
+
+function splitMultiTagTokens(raw: string): string[] {
+  return raw
+    .split(MULTI_TAG_SPLIT_RE)
+    .map(stripTagPrefix)
+    .map((item) => item.trim())
+    .filter(Boolean);
 }
 
 export function DocumentTagComboPicker({
@@ -140,6 +152,7 @@ export function DocumentTagComboPicker({
   addButtonTestId,
   inputTestId,
   onSelectTag,
+  onSelectTags,
 }: DocumentTagComboPickerProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [open, setOpen] = useState(false);
@@ -162,8 +175,24 @@ export function DocumentTagComboPicker({
   }, [open]);
 
   const commitOption = (value: string): void => {
-    const clean = stripTagPrefix(value);
-    if (clean && !existingKeySet.has(clean.toLowerCase())) onSelectTag(clean);
+    const tokens = splitMultiTagTokens(value);
+    if (tokens.length > 1 || HAS_MULTI_TAG_SPLIT_RE.test(value)) {
+      const seen = new Set(existingKeySet);
+      const uniqueNew: string[] = [];
+      for (const token of tokens) {
+        const key = token.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        uniqueNew.push(token);
+      }
+      if (uniqueNew.length > 0) {
+        if (onSelectTags) onSelectTags(uniqueNew);
+        else onSelectTag(uniqueNew[0]!);
+      }
+    } else {
+      const clean = stripTagPrefix(value).trim();
+      if (clean && !existingKeySet.has(clean.toLowerCase())) onSelectTag(clean);
+    }
     setQuery("");
     setActiveIdx(0);
     setOpen(false);
@@ -189,7 +218,15 @@ export function DocumentTagComboPicker({
         <div className="flex flex-col gap-1.5" onKeyDown={(e) => { if (!isStrip) e.stopPropagation(); }}>
           <Input
             data-testid={inputTestId}
-            onChange={(e) => { setQuery(e.target.value); setActiveIdx(0); }}
+            onChange={(e) => {
+              const nextVal = e.target.value;
+              if (!composingRef.current && HAS_MULTI_TAG_SPLIT_RE.test(nextVal) && splitMultiTagTokens(nextVal).length > 1) {
+                commitOption(nextVal);
+                return;
+              }
+              setQuery(nextVal);
+              setActiveIdx(0);
+            }}
             onCompositionEnd={() => { composingRef.current = false; }}
             onCompositionStart={() => { composingRef.current = true; }}
             onKeyDown={(e) => {
@@ -202,10 +239,18 @@ export function DocumentTagComboPicker({
                 setActiveIdx((prev) => (prev - 1 + options.length) % options.length);
               } else if (e.key === "Enter" || e.key === ",") {
                 e.preventDefault();
-                commitOption(options[safeActiveIdx]?.tagValue ?? query);
+                commitOption(HAS_MULTI_TAG_SPLIT_RE.test(query) ? query : (options[safeActiveIdx]?.tagValue ?? query));
               } else if (e.key === "Escape") {
                 e.preventDefault();
                 setOpen(false);
+              }
+            }}
+            onPaste={(e) => {
+              const pasted = e.clipboardData?.getData("text") ?? "";
+              if (!pasted) return;
+              if (HAS_MULTI_TAG_SPLIT_RE.test(pasted) || pasted.trim().startsWith("#")) {
+                e.preventDefault();
+                commitOption(`${query} ${pasted}`);
               }
             }}
             placeholder={t("document.addTagPlaceholder")}

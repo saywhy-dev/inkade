@@ -228,4 +228,42 @@ describe("apps/web unified Zustand preferences store", () => {
     await usePreferencesStore.persist.rehydrate();
     expect(usePreferencesStore.getState().iconPackPreference).toBe("auto");
   });
+
+  test("keeps all appearance preferences strictly device-local without queueing pendingServerPatch or being overwritten by applyServerRecord", () => {
+    installMemoryDom(false);
+    resetPreferencesStoreForTests();
+
+    const store = usePreferencesStore.getState();
+    store.setThemePreference("dark", { freezeTransitions: false });
+    store.setSurfaceTheme("dark-dimmed", { freezeTransitions: false });
+    store.setAccentPreset("terracotta");
+    store.setUiSkinId("linear");
+    store.setIconPackPreference("phosphor");
+    store.setShellStyle("inset");
+    store.setTypesetPreset("relaxed");
+    store.setMotionProfile("reduced-pulse");
+    store.setHoverPeek(false);
+
+    expect(usePreferencesStore.getState().pendingServerPatch).toBeNull();
+
+    usePreferencesStore.getState().applyServerRecord({
+      preferences: {
+        ...DEFAULT_USER_PREFERENCES,
+        reader: { ...DEFAULT_USER_PREFERENCES.reader, paper: "sepia" },
+      },
+      updatedAt: "2026-12-10T00:00:00.000Z",
+    });
+
+    const afterServer = usePreferencesStore.getState();
+    expect(afterServer.themePreference).toBe("dark");
+    expect(afterServer.surfaceTheme).toBe("dark-dimmed");
+    expect(afterServer.accentPreset).toBe("terracotta");
+    expect(afterServer.uiSkinId).toBe("linear");
+    expect(afterServer.iconPackPreference).toBe("phosphor");
+    expect(afterServer.shellStyle).toBe("inset");
+    expect(afterServer.typesetPreset).toBe("relaxed");
+    expect(afterServer.motionProfile).toBe("reduced-pulse");
+    expect(afterServer.hoverPeek).toBe(false);
+    expect(afterServer.preferences.reader.paper).toBe("sepia");
+  });
 });

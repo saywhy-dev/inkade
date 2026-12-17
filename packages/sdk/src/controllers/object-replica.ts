@@ -23,6 +23,7 @@ import type {
   StoredSyncEntity,
   SyncConflictDetail,
   SyncEngineState,
+  SyncLocalProjectionEvent,
 } from "@inkade/sync-engine";
 import { inkadeInvalidations, type InvalidationSink } from "../query-invalidations.ts";
 import { inkadeQueryKeys, queryCollectionKey } from "../query-keys.ts";
@@ -773,6 +774,43 @@ export class ObjectReplicaController {
       delta.reason ?? "replica_delta",
       sink,
     );
+  }
+
+  /**
+   * Projects first-class local SyncEngine mutations (conflict resolution, merge-review rollback)
+   * directly into scoped query invalidations for both Web and Mobile runtimes.
+   */
+  async handleLocalProjection(
+    event: SyncLocalProjectionEvent,
+    sink?: InvalidationSink,
+  ): Promise<ReplicaInvalidationEvent | null> {
+    const upserts: ReplicaChangeItem[] = [];
+    for (const documentId of event.documentIds) {
+      let existing: StoredSyncEntity | null = null;
+      if (this.replicaStore) {
+        try {
+          existing = await this.replicaStore.getEntity("document", documentId);
+        } catch {
+          existing = null;
+        }
+      }
+      upserts.push({
+        entityType: "document",
+        entityId: documentId,
+        ...(existing?.spaceId ? { spaceId: existing.spaceId } : {}),
+        ...(existing?.data !== undefined ? { data: existing.data } : {}),
+      });
+    }
+    if (event.outlineNode) {
+      upserts.push({
+        entityType: "outline_node",
+        entityId: event.outlineNode.nodeId,
+        scopeRootType: "document",
+        scopeRootId: event.outlineNode.documentId,
+      });
+    }
+    if (upserts.length === 0) return null;
+    return this.handleReplicaChange({ upserts, reason: event.kind }, sink);
   }
 
   private publishInvalidations(

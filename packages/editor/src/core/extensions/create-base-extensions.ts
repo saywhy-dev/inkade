@@ -37,7 +37,7 @@ export interface CreateInkadeBaseExtensionsOptions {
   readonly placeholder?: PlaceholderOptions["placeholder"] | undefined;
   readonly getSmartPasteOptions?: (() => InkadeSmartPasteOptions) | undefined;
   readonly onOpenWikilink?:
-    | ((target: string, event?: React.MouseEvent) => void)
+    | ((target: string, event?: MouseEvent | React.MouseEvent) => void)
     | undefined;
   readonly wikilinkNodeView?:
     | React.ComponentType<ReactNodeViewProps>

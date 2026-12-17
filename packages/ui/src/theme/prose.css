@@ -604,9 +604,9 @@
 
 /* Inline Track Changes / Suggestions */
 .inkade-suggestion-ins {
-  background: rgba(16, 185, 129, 0.16);
+  background: color-mix(in srgb, var(--success) 16%, transparent);
   color: var(--success-text);
-  border-bottom: 1.5px solid rgba(16, 185, 129, 0.55);
+  border-bottom: 1.5px solid color-mix(in srgb, var(--success) 55%, transparent);
   border-radius: 0.2rem;
   padding: 0.05rem 0.15rem;
   box-decoration-break: clone;
@@ -614,7 +614,7 @@
 }
 
 .inkade-suggestion-del {
-  background: rgba(239, 68, 68, 0.14);
+  background: color-mix(in srgb, var(--destructive) 14%, transparent);
   color: var(--destructive-text);
   text-decoration: line-through;
   text-decoration-thickness: 1.5px;

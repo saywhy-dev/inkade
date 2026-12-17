@@ -1,4 +1,4 @@
-import { t as translate } from "@inkade/i18n";
+import { inkadeI18n, t as translate } from "@inkade/i18n";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { EditorView, NodeView } from "@tiptap/pm/view";
 import { cn } from "@inkade/ui";
@@ -32,6 +32,12 @@ export class OutlineItemNodeView implements NodeView {
 
   private didDrag = false;
   private cleanDnd: (() => void) | null = null;
+  private destroyed = false;
+  private readonly handleLanguageChanged = (): void => {
+    if (!this.destroyed) {
+      this.syncDomFromNode(this.node);
+    }
+  };
 
   constructor(
     node: PMNode,
@@ -207,6 +213,7 @@ export class OutlineItemNodeView implements NodeView {
     this.dom.append(gutter, this.guideBtn, this.contentDOM);
     this.syncDomFromNode(node);
     this.setupDnd();
+    inkadeI18n.on("languageChanged", this.handleLanguageChanged);
   }
 
   private setupDnd(): void {
@@ -387,6 +394,8 @@ export class OutlineItemNodeView implements NodeView {
   }
 
   destroy(): void {
+    this.destroyed = true;
+    inkadeI18n.off("languageChanged", this.handleLanguageChanged);
     this.cleanDnd?.();
     this.cleanDnd = null;
     this.onDestroy?.();

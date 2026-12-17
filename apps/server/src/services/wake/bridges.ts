@@ -115,7 +115,7 @@ export function createCommentMentionWakeBridge(
     const principal = buildInternalWakePrincipal(
       event.workspaceId,
       actorType,
-      event.comment.authorId,
+      event.senderActorId ?? event.comment.authorId,
     );
     const summary = `Mention on "${event.targetTitle}" by ${event.senderName}`.slice(0, 120);
     const messageText =
@@ -125,7 +125,8 @@ export function createCommentMentionWakeBridge(
       principal,
       {
         target: event.target,
-        bindingId: event.binding.id,
+        ...(event.binding ? { bindingId: event.binding.id } : {}),
+        ...(event.bridgeSessionId ? { bridgeSessionId: event.bridgeSessionId } : {}),
         commentId: event.comment.id,
         reason: "comment_mention",
         senderKind: event.senderType === "agent" ? "system" : event.senderType,

@@ -284,6 +284,18 @@
   --sidebar: color-mix(in oklab, var(--foreground) 4.5%, var(--background));
 }
 
+/* Concentric nested-radius binding on Control UI embedded cards using container radius when available. */
+[data-skin] :where([data-control-family="card"][data-slot="root"][data-inkade-surface="embedded"]) {
+  --nest-radius: var(--inkade-nest-radius, max(0px, calc(var(--cui-card-radius, var(--radius-card)) - 0.375rem)));
+  border-radius: var(--nest-radius);
+}
+
+/* Trailing checkbox alignment: remove the leading inset reservation so MenuCheckboxItem / ContextMenuCheckboxItem
+   icons line up vertically with sibling MenuItem / ContextMenuItem icons. */
+[data-skin] [data-control-family="popup"][data-popup-part="item"][data-slot="checkbox-item"][data-inkade-checkbox-align="end"] {
+  padding-inline-start: var(--cui-popup-item-padding-inline);
+}
+
 /* Mobile touch density: Web + native WebView share this production bundle.
    Primary/navigation buttons grow visibly; compact secondary controls keep their
    visual density and opt into an invisible hit box via `[data-touch-expand]` instead. */

@@ -64,14 +64,21 @@ export function buildDocumentHeaderProps(
       },
       onEnterEditMode: () => stage.setViewModeOverride("edit"),
       onTogglePin: () => doc && review.pinMutation.mutate(!doc.pinned),
-      onOpenDispatch: () =>
-        doc &&
-        state.openDispatch({
-          target: { entityType: "document", entityId: doc.id },
-          spaceId: doc.spaceId,
-          title: doc.title,
-          excerpt: doc.excerpt || doc.contentText.slice(0, 240),
-        }),
+      onOpenDispatch: () => {
+        if (!doc) return;
+        void (async () => {
+          const resolvedDoc = state.documentId
+            ? doc
+            : await draft.ensureMaterializedDoc({ kind: doc.kind === "outline" ? "outline" : "article" });
+          if (!resolvedDoc) return;
+          state.openDispatch({
+            target: { entityType: "document", entityId: resolvedDoc.id },
+            spaceId: resolvedDoc.spaceId,
+            title: resolvedDoc.title,
+            excerpt: resolvedDoc.excerpt || resolvedDoc.contentText.slice(0, 240),
+          });
+        })();
+      },
       onToggleFind: () => stage.setFindOpen((prev) => !prev),
       onOpenPresentation: () => dialogs.setPresentationOpen(true),
       onToggleShareViewerContext: () => stage.setShareViewerContext((prev) => !prev),
@@ -110,7 +117,7 @@ export function buildDocumentReviewProps(state: DocumentDetailState): DocumentRe
     quietNotice: {
       visible: Boolean(doc && (doc.unreadAgentUpdate || (review.undoBatchConflict && review.undoBatchConflict.batchId === review.latestRevision?.batchId))),
       latestRevision: review.latestRevision ?? null, undoPending: review.undoBatchMutation.isPending, undoConflict: review.undoBatchConflict,
-      onToggleDiff: () => { review.setReviewMode("inline"); review.setHistoryReviewOpen(true); },
+      onToggleDiff: () => review.setHistoryReviewOpen(true),
       onUndoBatch: (batchId) => review.undoBatchMutation.mutate({ batchId }),
       onForceUndoBatch: (batchId) => review.undoBatchMutation.mutate({ batchId, force: true }),
       onDismissUndoConflict: () => review.setUndoBatchConflict(null),
