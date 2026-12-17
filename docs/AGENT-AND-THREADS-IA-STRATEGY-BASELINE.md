@@ -52,7 +52,7 @@
 
 | 编号 | 严重度 | 问题描述 | 源码证据 |
 | :--- | :--- | :--- | :--- |
-| **F1** | 高（Major） | **独立 Web/Mobile 端“派发 ADE”是空壳假闭环，且丢失「修订建议模式」**：Web 端只写一条 `thr_pending_*`（`queued`）占位绑定并复制 Prompt，服务端 `upsertBinding` 不入队 `wake_event`，外部 ADE 不会启动；且 `payload.suggestionMode` 仅拼进展示摘要 `lastSummary`，传给 `buildTargetDispatchPrompt` 的 `extraInstructions` 彻底丢失该开关。移动端 `DocumentAiAdeSheet` 甚至硬编码旧列表 `["codex", "claude-code", "opencode", "paseo"]`，点击派发只插一条无人认领的 `queued` 记录且不复制剪贴板。 | `apps/web/src/features/shell/dispatch-ade/dispatch-ade-helpers.ts:128-181`<br>`apps/server/src/services/thread-binding-service.ts:255-294`<br>`apps/mobile/src/editor/DocumentAiAdeSheet.tsx:48,266-310` |
+| **F1** | 高（Major） | **独立 Web/Mobile 端“派发 ADE”是空壳假闭环，且丢失「修订建议模式」**：Web 端只写一条 `PENDING_THREAD_PREFIX` 占位（`queued`）占位绑定并复制 Prompt，服务端 `upsertBinding` 不入队 `wake_event`，外部 ADE 不会启动；且 `payload.suggestionMode` 仅拼进展示摘要 `lastSummary`，传给 `buildTargetDispatchPrompt` 的 `extraInstructions` 彻底丢失该开关。移动端 `DocumentAiAdeSheet` 甚至硬编码旧列表 `["codex", "claude-code", "opencode", "paseo"]`，点击派发只插一条无人认领的 `queued` 记录且不复制剪贴板。 | `apps/web/src/features/shell/dispatch-ade/dispatch-ade-helpers.ts:128-181`<br>`apps/server/src/services/thread-binding-service.ts:255-294`<br>`apps/mobile/src/editor/DocumentAiAdeSheet.tsx:48,266-310` |
 | **F2** | 高（Major） | **权限盾牌拿人类登录权限冒充外部 Agent 权限**：Web 与 Mobile 线程卡片顶部的“作用域盾牌（可写/审批门控/只读）”读取的是当前浏览者 `whoami.scope.permission`，而非该绑定对应外部 Agent Token 的真实 `TokenScope`。Owner 查看只读 Token 绑定的线程时，界面错误展示绿盾“可写”。 | `apps/web/src/features/threads/useThreadsWorkspace.ts:216,269`<br>`apps/web/src/features/threads/thread-projections.ts:151-167`<br>`apps/mobile/src/features/threads/ThreadDetailSheet.tsx:259,264` |
 | **F3** | 高（Major） | **`/threads` 名实不符，且“查看 Diff”按钮不开 Diff**：侧栏叫 `AI 线程`，页头却承诺 `AI 活动与批次账本`（含修订批次），实际既无 `batchId` 列表也无撤回按钮；点击「查看修订 Diff」或「对比修订」仅普通 `openDocument(id)`，不自动打开修订 Diff 对比态。 | `packages/i18n/src/locales/zh-CN/agent.ts:9-11`<br>`apps/web/src/features/threads/ThreadsView.tsx:105-106`<br>`apps/web/src/features/threads/ThreadBindingCardParts.tsx:321-324`<br>`apps/web/src/features/threads/thread-projections.ts:80-145` |
 | **F4** | 高（Major） | **任务委派不查宿主在线状态即强推“进行中”**：任务抽屉里的宿主下拉列表读取静态 `HOST_BRAND_REGISTRY`，不校验 `bridge_sessions` 在线状态；点击委派后后端立刻创建 30 分钟 `queued` 租约并将任务流转至 `started`，无桥接时会静默空转直至超时。 | `apps/web/src/features/tasks/components/TaskDualTrackSection.tsx:91-99`<br>`apps/server/src/services/task/delegation.ts:77-163` |
@@ -68,7 +68,7 @@
 ### 4.1 四条不可违背的重构红线
 
 1. **去宿主控制台化（Learn from Linear & Craft）**：Inkade 不托管外部 Agent 进程，因此**不向普通用户提供独立的 `/threads` 主工作台或侧栏入口**；所有日常协作状态原位寄生在「任务」「文档」「收件箱」中。
-2. **诚实动作，零空壳占位（Zero Fake Dispatch）**：绝不在独立浏览器或移动端往数据库硬塞无人认领的 `thr_pending_*` 假线程。有宿主直连（`?embed=1` 且 `canSpawnThread`）或检测到本机在线 `BridgeSession` 时才触发实时派发；否则诚实提供**「复制结构化上下文给外部 AI」**（默认带精确引用与修订建议指令）。
+2. **诚实动作，零空壳占位（Zero Fake Dispatch）**：绝不在独立浏览器或移动端往数据库硬塞无人认领的 `PENDING_THREAD_PREFIX` 占位 假线程。有宿主直连（`?embed=1` 且 `canSpawnThread`）或检测到本机在线 `BridgeSession` 时才触发实时派发；否则诚实提供**「复制结构化上下文给外部 AI」**（默认带精确引用与修订建议指令）。
 3. **术语全清零（Plain Human Language）**：前台 UI 与 i18n 词典彻底清除 `AdeThreadBinding`、`ADE`、`租约 (Lease)`、`绑定 (Binding)`、`宿主 (Host)`、`Deep Link` 等实现术语；每个动作按状态互斥，绝不让两个结束动作并列猜谜。
 4. **安全反馈必须真实（Honest Scope & Reversibility）**：权限展示严格绑定外部会话真实持有的 Token（独立非继承，对齐 Notion 3.0 与 Inkade 后端设计），拿不到则不显示假绿盾；把 `batchId` 一键整批撤回从设置深处前置到收件箱 `digest` 与文档动态栏。
 
@@ -79,7 +79,7 @@
 | 拟砍项 | 涉及代码 / 路由 / 文案 | 砍掉理由 |
 | :--- | :--- | :--- |
 | **独立主工作台 `/threads` 与侧栏 `AI 线程` 入口** | Web: `PRIMARY_NAV_ITEM_IDS` 移除 `"threads"`、`badgedPrimaryNav` 移除 `"threads"`、删除 `/threads` 路由与 `apps/web/src/features/threads/*`、快捷键 `G T`、`SpaceCollaborationTab` 跳线程按钮<br>Mobile: 删除 `apps/mobile/app/threads.tsx`、删除 `apps/mobile/src/features/threads/` 整页列表（共享轻组件迁移至 inbox/doc） | Inkade 不是 Agent 宿主；日常决策归收件箱，上下文追踪归文档/任务，排障归设置页折叠诊断区；消除“收件箱 vs 线程页”双头重复。 |
-| **独立态“空壳占位派发”与移动端假派发 Tab** | `upsertDispatchBinding` 创建 `thr_pending_*` 占位逻辑、`DispatchAdeDialog` 中的手填 `deepLink` / 标题表单；移动端 `DocumentAiAdeSheet.tsx` 中的 `ade` Tab 与硬编码 `ADE_HOST_KINDS` | 独立运行状态下点击派发不会启动任何外部 Agent，制造僵尸 `queued` 垃圾记录并透支用户信任。 |
+| **独立态“空壳占位派发”与移动端假派发 Tab** | `upsertDispatchBinding` 创建 `PENDING_THREAD_PREFIX` 占位 占位逻辑、`DispatchAdeDialog` 中的手填 `deepLink` / 标题表单；移动端 `DocumentAiAdeSheet.tsx` 中的 `ade` Tab 与硬编码 `ADE_HOST_KINDS` | 独立运行状态下点击派发不会启动任何外部 Agent，制造僵尸 `queued` 垃圾记录并透支用户信任。 |
 | **4 个重叠的线程结束菜单项** | `thread-binding-actions.ts` 中并列的 `cancel` / `release` / `archive` / `unbind` | 前台收敛为按状态互斥的最多 2 个动作：活跃态仅保留 **`停止`**（后台自动优雅取消 + 释放），结束态仅保留 **`归档 / 移除记录`**。 |
 | **伪造的“当前用户权限盾牌”** | `resolveThreadScopePosture`（Web & Mobile 读取 `whoami.scope.permission` 的全部调用） | Owner 登录时给只读 Agent 贴“可写”绿盾属于严重安全认知误导；必须等后端下发真实绑定 Token 权限摘要后再按真值展示。 |
 | **冗余页面与重复组件** | 独立 `apps/web/src/pages/ConnectAiPage.tsx`；重复的 `ThreadBindingSteeringPanel`（统一合并至 `ThreadSteeringBar`） | `/connect` 已重定向设置页；消除两套样式/逻辑分叉的纠偏输入栏。 |
@@ -146,7 +146,7 @@
    - 按零兼容策略物理移除 `/threads` 路由、`apps/web/src/features/threads/`、`apps/mobile/app/threads.tsx`、`PRIMARY_NAV_ITEM_IDS` 中的 `"threads"`、`badgedPrimaryNav` 默认项与冗余 `ConnectAiPage.tsx`；
    - 把审批（补齐 Mobile `options[]` + `adjusted`）、冲突处置（含「停止其中一个」）、`batchId` 撤回全部收口进 `/inbox`；
    - 把文档 Inspector 与任务抽屉里的会话卡片升级为可操作轻组件，合并重复的 Steering 组件；
-   - 重写独立态「交给外部 AI」弹层（消灭 `thr_pending_*` 幽灵占位与移动端旧 `ade` Tab），并全量清扫 `packages/i18n/src/locales/{zh-CN,en-US}/*` 工程术语。
+   - 重写独立态「交给外部 AI」弹层（消灭 `PENDING_THREAD_PREFIX` 占位 幽灵占位与移动端旧 `ade` Tab），并全量清扫 `packages/i18n/src/locales/{zh-CN,en-US}/*` 工程术语。
 3. **阶段 3（P2 · 设置重组与体验深化，3–4 天）**：
    - 重组设置页：`外部 Agent 与连接`（一站式接入向导 + 护栏 + 在线 Bridge + 折叠活跃会话排障 + ContextPack）与 `采集与导入` 分离；
    - 同步推进 [`PRODUCT-STRATEGY-RESEARCH-AND-PRIMITIVES.md`](./PRODUCT-STRATEGY-RESEARCH-AND-PRIMITIVES.md) 中的高价值通用原语（G1 批量划词批注导出/派发、G2 多文档闭卷综合、G3 语音骨架融合）。

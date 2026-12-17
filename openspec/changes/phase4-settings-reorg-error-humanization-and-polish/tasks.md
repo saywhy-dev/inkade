@@ -1,0 +1,31 @@
+# Tasks
+
+## 1. Settings IA Consolidation & 12-Panel Error/Capability Shells (`M5 P0-11`, `M5-P1-5`, `M5-P2-3/4`)
+
+- [ ] 1.1 Reorganize `apps/web/src/pages/settings/registry.ts` and settings sections into **External Agents & Connections** (one-stop onboarding wizard + 3-tier guardrails + connected Agent list/kill switch + collapsible active session diagnostics + retained `pages/connect-ai/ContextPackPreviewPanel.tsx`), **Capture & Ingest** (Clipper/RSS/Webhook/Voice/Briefing), and **Semantic Search & Built-in Intelligence** (explicitly labeled workspace-builtin); extract `matchTypeLabels` in `ScopeRuleRowList.tsx` / `MatchTester.tsx` (`M5-P1-5`) and add clear `endAddon` to `SettingsMobileHeader.tsx` (`M5-P2-4`); update `settings-wave2b.test.tsx` and `registry-descriptors.test.ts`.
+- [ ] 1.2 Wrap all 12 management panels (`WorkspaceMembersCard`, `WorkspaceInvitationsCard`, `TokensAndScopeSettings`, `SpacesSettings`, `ShareLinksSettings`, `PublicSitesSection`, `AuditLogsSettings`, `WorkflowStatesPanel`, `TemplatesSettings`, `RssPanel`, `WebhookPanel`, `StorageAndDataSettings`) with shared `pending / isError + retry / honest empty` shells and `useSessionCapabilities` gating (`M5 P0-11`); add negative 403/network-failure tests verifying panels never render false empty states or enabled write controls when unauthorized.
+
+## 2. Global Error Humanization & `SyncStatusPill` Redesign (`M3-P1-8`, `M4-P1-10`, `M5-P1-1`, `M5-P2-1/2`, Blindspot #6)
+
+- [ ] 2.1 Extend `resolveUserFacingError` in `packages/ui/src/composites/notifier.ts` to cover plain string errors and sync dead-letter/protocol codes; humanize all 20+ raw English error sites (`SyncEngineStatusCard`, `SyncDiagnosticsAndDeadLetters`, `banner-content-resolver`, `SyncGuardBanners`, `QuickCapturePageContent`, `composer-attachment-tray`, `ClipperPairCards`, `SyncAndMirrorSettings`, `CommandSearchHeader`, `EmbeddingConfigSection`, `SignInView`, `ViewLoadErrorCard`, `DailyOutlineView`, and 7 editor error blocks) into localized user-facing copy with collapsible `<details>` technical diagnostics; verify `notifier.test.ts` and targeted error-state tests pass.
+- [ ] 2.2 Refactor `apps/web/src/features/sync/SyncStatusPill.tsx` removing healthy `opacity-40`, converting internal kernel counters (`Outbox`/`DeadLetter`/`Blob`) into outcome-oriented action prompts with collapsible diagnostic details, and align `quick-capture-surface.tsx` (`mx-3.5 -> mx-4`) and `CommandSearchHeader.tsx` margins (`M5-P2-1`); verify sync/shell tests pass.
+
+## 3. CJK IME Protection & Web Tab/Draft Safety (Blindspot #4 & #7)
+
+- [ ] 3.1 Audit all `onKeyDown(Enter)` handlers across `apps/web/src` and `packages/editor/src` (`QuickCaptureFormFields.tsx`, `TaskDetailCommentsSection.tsx`, `AgendaTaskQuickEditor.tsx`, `ScopeTreeSections.tsx`, etc.) and enforce `isImeReactKeyEvent` composition guards; add regression assertions for IME composing `Enter`.
+- [ ] 3.2 Update `workspace-tabs-store.ts` `closeTab` to invoke `flushActiveSaveHandlers()` / unsaved confirmation before removing tabs, restrict `Cmd+W` / `Cmd+Shift+T` / `Cmd+1..9` tab hijacking in `ShellShortcutsBridge.tsx` strictly to Tauri Desktop mode, and auto-collapse `WorkspaceTabStrip.tsx` on Web browsers when `tabs.length <= 1`; verify `workspace-shell-and-tabs.test.ts` and `WorkspaceTabStrip.test.tsx` pass.
+
+## 4. Domain Skeletons, Hover/Touch Parity & SSOT Polish (Blindspot #5)
+
+- [ ] 4.1 Align loading skeletons across Tasks (`list`/`board`/`agenda`), `TaskDetailDrawer` (3-section), Agenda `overviewLoading` bar, `DocumentDetailSkeleton` (`compact` + header slot), route-aware `AuthLoadingSkeleton`, 2-column `PublicSitePage`, `SpaceHubView` tasks tab, `DailyOutlineView` tasks mode, `ProjectDetailView`, and `GraphCanvas`; eliminate 5 absolute hover text overlaps (`TaskItemRowActions`, `LibraryGridCard`, `LibraryListRowItem`, `InspectorOutboundRelationsSection`, `BacklinksPanel`) and 7 touch black holes (exposing touch node menu trigger in `OutlineItemNodeView.ts:273` and visible touch actions on `InkadeTaskBlock` & `CalloutNodeView`).
+- [ ] 4.2 Unify `DocumentHoverPreviewCard` / `DocumentHoverPreviewPopup` as SSOT (consolidating 5 size variants, Read/Edit parity, `compact`, and bottom spacing), share `BubbleHighlightPanel` across Reader/Editor and remove dead `"note"` branch in `BubbleMenuDrawers`, harmonize 4 task checkbox styles/read-mode policy, align inline form rows to `size="sm"` (`TrashListViews`, `WorkspaceMembersCard`/`InvitationsCard`, `DocumentShareAndTocDrawers`, `SchemaTypedFieldControl`, `DigitalGardenFormFields`, `QuickCapturePageContent` `SegmentedControl`+`loading`, `PublicSiteViews` `Input startAddon`), standardize drawer disclosures on `GridDisclosure`, and finish `TypographyPopover` `pr-8`, `PopoverPopup` density, `OutlineTickScrubber`, Outline flow `padding-left: 1.5rem`, `ProjectMilestonesSection` heading alignment, `GraphNodeDrawer` `pendingTargetId`, `DailyFocusTasksList` `aria-label`, and header/block icon dedup.
+
+## 5. UI Baseline Refresh, Independent Diff Review & Final Milestone Gates
+
+- [ ] 5.1 Refresh affected `docs/ui-baseline/` screenshots and `docs/ui-baseline/INDEX.md` reflecting Phase 0–4 changes, ensuring zero Phase 5 `G1`/`G2`/`G3` scope creep.
+- [ ] 5.2 Spawn an independent fresh-context strong-model read-only reviewer thread (`provider=antigravity-pro`, `model=gemini-4-hydrogen`, `reasoning=xhigh`) to audit the full Phase 4 diff across Settings, Error humanization, IME/Tab safety, Skeletons/Touch, and SSOT polish; fix all confirmed P0/P1 findings in one focused remediation pass with regression tests.
+- [ ] 5.3 Run full Phase 4 milestone gates fresh on the post-remediation tree: `bun run check:static`, uncached `bun run lint`, `bun run typecheck`, `bun run test`, `bun run test:coverage`, `bun run test:mutation`, `bun run test:e2e` (including `layout-craft-gates.spec.ts` and `a11y-contrast-gates.spec.ts`), `bun run prepare:mobile-editor` + `bun run verify:mobile-editor`, exclusive `bun test apps/server/src/perf-1000-docs.test.ts`, and isolated `verify-inkade`.
+
+## Workflow follow-up
+
+- Archive `phase4-settings-reorg-error-humanization-and-polish` via `openspec archive` and commit locally on `main` (never `git push`).

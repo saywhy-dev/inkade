@@ -1,11 +1,11 @@
 # Inkade Web/Mobile UI/UX 与 Agent 信息架构统一执行总计划（v2 · 评审修订版）
 
-> **状态**：**v2（已吸收独立对抗式 Review `@thread:thr_h586hjjin3` 全部 5 Blocker / 4 Major / 3 Minor 修订，零阻塞、可分波次落地）**  
+> **状态**：**v2（已吸收独立对抗式 Review 全部 5 Blocker / 4 Major / 3 Minor 修订，零阻塞、可分波次落地）**  
 > **编制日期**：2026-12-17  
 > **合并来源（SSOT 基线）**：
 > - 横向全仓 UI/UX 审计（95 项：15 实机截图 + 5 模块 73 项扩散 + 7 项高阶盲区 + 8 处拖拽线盘点）：[`docs/UI-UX-AUDIT-2026-12-17.md`](./UI-UX-AUDIT-2026-12-17.md)
 > - 纵向 Agent / 线程大减法战略（8 项结构性缺陷，Linear + Obsidian/Craft 范式）：[`docs/AGENT-AND-THREADS-IA-STRATEGY-BASELINE.md`](./AGENT-AND-THREADS-IA-STRATEGY-BASELINE.md)
-> - 对抗式 Review 记录：`@thread:thr_h586hjjin3`（`antigravity-pro · gemini-4-hydrogen · xhigh`）
+> - 对抗式 Review：独立只读强模型审查（`antigravity-pro · gemini-4-hydrogen · xhigh`）
 > - **前置工作树清洁要求**：当前工作树已有 2 组已完成验证但未提交的独立修复（错误边界一键激活待更新 SW、Token 模式 403 静音）及基线文档，另有原始存在的 `openspec/changes/mobile-v2-3-full-redesign/*` 删除项。**Phase 0 开工前须先将既有 2 组独立修复单独 commit（绝不触碰无关 `openspec/` 删除项）**。
 
 ---
@@ -40,7 +40,7 @@
 
 | 交汇线 | 横向 UI/UX + 纵向 IA 合并落点 | 归属波次 |
 | :--- | :--- | :-: |
-| **A. 后端契约与会话能力真值** | `delegation` ↔ `claim`/`updateBinding`/`Sync V3` 原子状态机闭环 + 分层清理 UI 3 处 `thr_pending_*` 假派发 + 修 `suggestionMode` 丢失 + `created_by_token_id`（进 `PROTECTED_SYNC_FIELDS`）+ 统一会话能力 Hook（解耦 `isOperatorReadOnly` 与假权限盾牌） | **Phase 1** |
+| **A. 后端契约与会话能力真值** | `delegation` ↔ `claim`/`updateBinding`/`Sync V3` 原子状态机闭环 + 分层清理 UI 3 处 `PENDING_THREAD_PREFIX` 假派发 + 修 `suggestionMode` 丢失 + `created_by_token_id`（进 `PROTECTED_SYNC_FIELDS`）+ 统一会话能力 Hook（解耦 `isOperatorReadOnly` 与假权限盾牌） | **Phase 1** |
 | **B. `/threads` 大减法 + `/inbox` 唯一决策中心** | 先迁出 Mobile/Web 共享组件，再零兼容删除 `/threads` 与全仓深链/入口；`/inbox` 修清筛选 P0 + 专属骨架 + Briefing 错态，同步承接冲突处置、`batchId` 一键撤回与 Mobile 审批 `options[]`/`adjusted` | **Phase 2** |
 | **C. 文档 Diff + `@agent` 4 合 1 + Inspector 活胶囊** | 修 `DocumentHistoryReviewView`（P0 顶栏接管 + 窄屏折叠 + 中文修订摘要）并打通 `openDocument(id, { reviewDiff: true })`；以 `agent-mention.ts` 统一 4 套 `@agent`（含离线/失效 `bindingId` 降级防 409 死信）；Inspector 升级活胶囊 + 修 `all` Tab 错态；今日大纲父子继承降噪 `Agent` 徽章 | **Phase 2** |
 | **D. 设置页重组 + 权限/错态壳 + 错误人话化** | 重组「外部 Agent 与连接 / 采集与导入 / 语义检索与内置智能」；全量套上共享 `pending / isError / 能力门控` 壳（修 12 处假空态）；20+ 处原始英文报错统一走 `resolveUserFacingError` 并把 `SyncStatusPill` 去队列术语化 | **Phase 4** |
@@ -86,12 +86,12 @@
 ### Phase 1 — 后端委派/认领状态机修真 + 统一会话能力 Hook + 假权盾牌与 UI 假占位清理
 > **预计工作量**：1.5–2 天 | **风险等级**：高逻辑、小切面 | **目标**：在任何大规模 UI 拆除前，把最核心的 DB/Service/Sync/Auth 真值用单测 + 变异测试锁死（已按 B1 / B5 / M3 全面修订）
 
-1. **严格分层清理 UI 3 处 `thr_pending_*` 假占位 + 修 `suggestionMode` 丢失（B1）**：
-   - 仅移除 UI 端私造无 Wake 占位绑定的逻辑：[`dispatch-ade-helpers.ts:138`](file:///Users/euanguo/Documents/projects/personal/inkade/apps/web/src/features/shell/dispatch-ade/dispatch-ade-helpers.ts#L138)、[`quick-capture-commit-receipt.ts:86`](file:///Users/euanguo/Documents/projects/personal/inkade/apps/web/src/components/quick-capture/quick-capture-commit-receipt.ts#L86)、[`DocumentAiAdeSheet.tsx:289`](file:///Users/euanguo/Documents/projects/personal/inkade/apps/mobile/src/editor/DocumentAiAdeSheet.tsx#L289)。
+1. **严格分层清理 UI 3 处 `PENDING_THREAD_PREFIX` 假占位 + 修 `suggestionMode` 丢失（B1）**：
+   - 仅移除 UI 端私造无 Wake 占位绑定的逻辑：`apps/web/src/features/shell/dispatch-ade/dispatch-ade-helpers.ts:138`、`apps/web/src/components/quick-capture/quick-capture-commit-receipt.ts:86`、`apps/mobile/src/editor/DocumentAiAdeSheet.tsx:289`。
    - 修复 `dispatch-ade-helpers.ts` 丢失 `payload.suggestionMode` Bug，将其真正写入 `fullPrompt`；独立态诚实分流为「Embed/在线 Bridge 直连派发」与「复制结构化上下文给外部 AI」。
    - **完整保留后端 `PENDING_THREAD_PREFIX`（`ids-pure.ts:121`）与 `claimThreadBinding` CAS 原子协议**，确保 MCP 40 工具零破坏。
 2. **补全「委派 → 认领/运行 → 任务 `started` + `cancelRevertStatusId`」服务端闭环（B1）**：
-   - `apps/server/src/services/task/delegation.ts`：新建无 `externalThreadId` 的 queued 绑定时使用 `thr_pending_*`（或扩展 `claimThreadBinding` 允许 CAS 认领 `status='queued'` 保持兼容）；仅当传入已运行中的 `bindingId`（`existing.status === "running"`）时当场推进任务为 `started`。
+   - `apps/server/src/services/task/delegation.ts`：新建无 `externalThreadId` 的 queued 绑定时使用 `PENDING_THREAD_PREFIX`（或扩展 `claimThreadBinding` 允许 CAS 认领 `status='queued'` 保持兼容）；仅当传入已运行中的 `bindingId`（`existing.status === "running"`）时当场推进任务为 `started`。
    - 抽取共享事务 helper（计算 `shouldMoveToStartedState` 并原子写入 `tasks.status_id` 与 `cancelRevertStatusId`），接入 `claimBinding`（当 `status === "running"`）、`updateBinding`（状态首次从 `queued` 迁入 `running`）与 Sync V3 `thread_binding` 处理器（`sync-push-entity-kernel.ts:367-413`）的同一事务中，保证 `cancel_delegate` 与 `sweep.ts:59-64` 超时回退完整生效。
 3. **统一会话能力 Hook + 移除 `whoami` 假权限盾牌 + `created_by_token_id` 保护字段（B5 / M3 / `M5 P0-10` 前置）**：
    - 新增共享会话能力 Hook（严格区分 `principalKind === "user"` 的 `workspaceRole` 与 API Token 的 `scope.permission`），统一替代 `WorkspaceSettings.tsx:193-196`、`useConnectAiWorkspaceState.ts:40`、`useInboxSources.ts:108-109` 与 Mobile `ThreadDetailSheet.tsx:257-275` 四套各自判定；立刻修复 `WorkspaceSettings` Token admin 误判 `"owner"`（`M5 P0-10`）。
@@ -181,11 +181,11 @@
 
 ---
 
-## 三、对抗式 Review（`@thread:thr_h586hjjin3`）修订追踪表
+## 三、对抗式 Review（独立只读强模型审查）修订追踪表
 
 | 编号 | 级别 | 原计划隐患 | v2 修订落地位置 |
 | :--- | :-: | :--- | :--- |
-| **B1** | Blocker | `delegation.ts` 用 `task-thread-*` 而 `claimThreadBinding` 硬断言 `thr_pending_*`（409），且 `claimBinding`/`updateBinding` 不写 `tasks` 表；漏 `quick-capture-commit-receipt.ts:86` | Phase 1 第 1–2 条：严格区分 UI 3 处假占位与后端 CAS 协议；抽共享 helper 原子写 `statusId` + `cancelRevertStatusId` 接入 `claim`/`updateBinding`/`Sync V3` |
+| **B1** | Blocker | `delegation.ts` 用 `task-thread-*` 而 `claimThreadBinding` 硬断言 `PENDING_THREAD_PREFIX`（409），且 `claimBinding`/`updateBinding` 不写 `tasks` 表；漏 `quick-capture-commit-receipt.ts:86` | Phase 1 第 1–2 条：严格区分 UI 3 处假占位与后端 CAS 协议；抽共享 helper 原子写 `statusId` + `cancelRevertStatusId` 接入 `claim`/`updateBinding`/`Sync V3` |
 | **B2** | Blocker | `ScrollArea` 未设 `lockAxis="x"` 时默认 `stable` 致底部 8px 死白；`Button` 改 `data-variant` 打爆 `controls-hygiene.test.ts` 与 10 套皮肤；`SolarCustomIcons` 传 `size="1em"` 写内联 `style` 反杀 Tailwind | Phase 0 第 3–5 条：`ScrollArea` 按 `lockAxis="x"` 分级开启并豁免窄 Popup/Clipper；`Button` 保留 `data-variant="surface"` 用 `data-inkade-variant` 差分；`Solar` 移除 `fontSize: 24px` 保持属性态 |
 | **B3** | Blocker | 直接删 Mobile `features/threads/` 导致 5 跨模块断链；漏列 Core/Desktop/Mobile 深链与 Web 15+ 耦合点；误写 `REQUIRED_INSTRUMENTED_FILES` 与 10 个 E2E | Phase 2 第 1 条及门禁：先迁出共享文件再删目录；完整列齐深链/Desktop/Mobile/Inbox 7 文件/`/connect`；更正为 `requireInstrumentedFiles`、Mobile 85/70/80 桶与实测 6 个 E2E |
 | **B4** | Blocker | `M4 P0-7` 在免返工名义下漏改 `SpaceHubHeader` 角标；`ConnectAiPage` 误伤被设置页复用的 `ContextPackPreviewPanel` | 1.2 节 + Phase 2 第 3 条：`M4 P0-7` 移出免返工并显式闭环；仅删 `ConnectAiPage.tsx`、保留 `pages/connect-ai/*` |
