@@ -21,6 +21,8 @@ export type {
   SyncEngineOperationErrorCode,
   SyncEngineOptions,
   SyncLocalProjectionEvent,
+  SyncReplicaDeltaEvent,
+  SyncReplicaDeltaSource,
   SyncTabRpcForwarder,
   VerifyReplicaResult,
 } from "./core/engine-types.ts";

@@ -173,7 +173,7 @@ describe("runInSqliteTransaction concurrency isolation", () => {
       const executor = makeExecutor(db, {
         failWhen: (sql) => sql.includes("INSERT INTO local_replica_meta"),
         gate: async (sql) => {
-          if (sql.includes("SELECT sync_seq, version FROM local_replica_entities")) {
+          if (sql.includes("FROM local_replica_entities WHERE entity_key")) {
             signalReplicaStarted();
             await Bun.sleep(30);
           }

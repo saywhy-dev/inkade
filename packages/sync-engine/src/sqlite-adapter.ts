@@ -1,9 +1,13 @@
 export type {
+  ApplyEntriesMonotonicResult,
   ExternalBlobStorage,
   LocalOutboxStore,
   LocalReplicaStore,
   ObjectQueryIdPage,
   RpcDedupRecord,
+  SqliteBatchResult,
+  SqliteBatchStatement,
+  SqliteBatchStatementKind,
   SqliteExecutor,
   SqliteIntegrityCheckResult,
   SqliteJournalMode,
@@ -12,6 +16,8 @@ export type {
   SqliteStatementResult,
   SqliteSynchronousMode,
   SyncSearchDocInput,
+  SyncSearchEnrichedHit,
+  SyncSearchEnrichedQueryOptions,
   SyncSearchHit,
   SyncSearchIndex,
   SyncSearchQueryOptions,
@@ -39,6 +45,7 @@ export {
 
 export { SqliteFtsSearchIndex } from "./sqlite/fts-search.ts";
 export { SqliteReplicaStore } from "./sqlite/replica-store.ts";
+export { executeSqliteBatchStatementsSequentially, runInSqliteTransaction } from "./sqlite/tx.ts";
 export { uint8ArrayToBase64 as encodeUint8ArrayToBase64 } from "./core/base64.ts";
 export {
   createTxScopedOutboxStore,

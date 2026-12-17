@@ -58,6 +58,7 @@ import type {
   StageOfflineAttachmentInput,
   StageOfflineAttachmentResult,
   SyncEngineOptions,
+  SyncReplicaDeltaEvent,
   VerifyReplicaResult,
 } from "./engine-types.ts";
 import {
@@ -76,6 +77,7 @@ export class SyncEngine {
   private readonly ctx: EngineRuntimeContext;
   private readonly timers = new EngineTimerController();
   private readonly listeners = new Set<(state: SyncEngineState) => void>();
+  private readonly replicaDeltaListeners = new Set<(delta: SyncReplicaDeltaEvent) => void>();
   private readonly pendingLocalDrafts = new Map<DocumentId, PendingDraftEntry>();
   private activeSyncPromise: Promise<void> | null = null;
   private activeStartPromise: Promise<void> | null = null;
@@ -96,6 +98,7 @@ export class SyncEngine {
         this.pendingLocalDrafts.clear();
         this.timers.clearDraftTimer();
       },
+      onReplicaDelta: (delta) => this.notifyReplicaDeltaListeners(delta),
     });
   }
 
@@ -164,10 +167,28 @@ export class SyncEngine {
     };
   }
 
+  /** Subscribes a listener to incremental replica store mutations/deletions/resets. */
+  subscribeReplicaDelta(listener: (delta: SyncReplicaDeltaEvent) => void): () => void {
+    this.replicaDeltaListeners.add(listener);
+    return () => {
+      this.replicaDeltaListeners.delete(listener);
+    };
+  }
+
   private notifyListeners(): void {
     const snapshot = this.getState();
     for (const listener of this.listeners) {
       listener(snapshot);
+    }
+  }
+
+  private notifyReplicaDeltaListeners(delta: SyncReplicaDeltaEvent): void {
+    for (const listener of [...this.replicaDeltaListeners]) {
+      try {
+        listener(delta);
+      } catch (err) {
+        console.warn("[SyncEngine] replica delta listener threw; ignoring to protect sync cycle", err);
+      }
     }
   }
 

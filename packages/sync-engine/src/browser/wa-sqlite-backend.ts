@@ -5,8 +5,14 @@ import {
   initializeSqliteSyncSchema,
   runIncrementalVacuum,
 } from "../sqlite/schema.ts";
-import { isSqlitePlainRecord, parseJsonUnknown } from "../sqlite/tx.ts";
+import {
+  executeSqliteBatchStatementsSequentially,
+  isSqlitePlainRecord,
+  parseJsonUnknown,
+} from "../sqlite/tx.ts";
 import type {
+  SqliteBatchResult,
+  SqliteBatchStatement,
   SqliteExecutor,
   SqliteIntegrityCheckResult,
   SqliteStatementResult,
@@ -115,7 +121,7 @@ function isOpfsHeldByAnotherTabError(err: unknown): boolean {
   return hasErrorName(err, OPFS_HELD_ERRORS);
 }
 
-function describeUnsupportedOpfsOwnershipError(namespace: string, err: unknown): Error {
+export function describeUnsupportedOpfsOwnershipError(namespace: string, err: unknown): Error {
   const name = err && typeof err === "object" && "name" in err ? String(err.name) : "Error";
   const detail = formatSqliteWorkerErrorText(err);
   const error = new Error(
@@ -266,7 +272,7 @@ async function releaseOpfsVfsHandles(vfs: WaSqliteVfsHandle | null): Promise<voi
   }
 }
 
-function createWaSqliteExecutor(sqlite3: SQLiteAPI, db: number): SqliteExecutor {
+export function createWaSqliteExecutor(sqlite3: SQLiteAPI, db: number): SqliteExecutor {
   let queueTail: Promise<void> = Promise.resolve();
 
   function enqueue<T>(fn: () => Promise<T>): Promise<T> {
@@ -335,6 +341,24 @@ function createWaSqliteExecutor(sqlite3: SQLiteAPI, db: number): SqliteExecutor 
       enqueue(() => Promise.resolve(rawExecutor.get<T>(sql, params))),
     all: <T = Record<string, unknown>>(sql: string, params?: readonly unknown[]) =>
       enqueue(() => Promise.resolve(rawExecutor.all<T>(sql, params))),
+    batch: (statements: readonly SqliteBatchStatement[]): Promise<readonly SqliteBatchResult[]> => {
+      if (statements.length === 0) return Promise.resolve([]);
+      return enqueue(async () => {
+        await rawExecutor.exec("BEGIN IMMEDIATE");
+        try {
+          const results = await executeSqliteBatchStatementsSequentially(rawExecutor, statements);
+          await rawExecutor.exec("COMMIT");
+          return results;
+        } catch (err) {
+          try {
+            await rawExecutor.exec("ROLLBACK");
+          } catch (rollbackErr) {
+            console.warn("[sync-engine] Batch rollback failed after error:", rollbackErr);
+          }
+          throw err;
+        }
+      });
+    },
     transaction: <T>(fn: (tx: SqliteExecutor) => Promise<T> | T) =>
       enqueue(async () => {
         let txTail: Promise<void> = Promise.resolve();
@@ -353,6 +377,8 @@ function createWaSqliteExecutor(sqlite3: SQLiteAPI, db: number): SqliteExecutor 
             enqueueTx(() => Promise.resolve(rawExecutor.get<R>(sql, params))),
           all: <R = Record<string, unknown>>(sql: string, params?: readonly unknown[]) =>
             enqueueTx(() => Promise.resolve(rawExecutor.all<R>(sql, params))),
+          batch: (statements: readonly SqliteBatchStatement[]) =>
+            enqueueTx(() => executeSqliteBatchStatementsSequentially(rawExecutor, statements)),
         };
         await rawExecutor.exec("BEGIN IMMEDIATE");
         try {
@@ -589,7 +615,7 @@ export async function finalizeBrowserSqliteBackend(
   };
 }
 
-function resolveWasmLocateFile(
+export function resolveWasmLocateFile(
   explicitLocate: ((file: string) => string) | undefined,
   wasmUrl: string | undefined,
 ): ((file: string) => string) | undefined {

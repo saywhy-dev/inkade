@@ -69,6 +69,13 @@ export const DEFAULT_REPLICA_META: ReplicaSyncMeta = {
   workspaceSchemaVersion: null,
 };
 
+export function parseReplicaSyncMetaJson(rawJson: unknown): ReplicaSyncMeta | null {
+  if (typeof rawJson !== "string") return null;
+  const parsed = parseJsonUnknown(rawJson);
+  if (!isSqlitePlainRecord(parsed)) return null;
+  return parsed as unknown as ReplicaSyncMeta;
+}
+
 export const SELECT_REPLICA_ENTITY_COLUMNS = `entity_key, entity_type, entity_id, space_id, scope_root_type, scope_root_id,
               sync_seq, version, updated_at, data_json, oversize, content_sha256, byte_size`;
 

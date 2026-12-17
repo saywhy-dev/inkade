@@ -1,3 +1,4 @@
+import type { EntityRef } from "@inkade/core";
 import type {
   EntityDeleteRef,
   SqliteExecutor,
@@ -14,6 +15,12 @@ import {
   type ReplicaEntityRow,
 } from "./replica-mappers.ts";
 
+export interface ResolvedCascadeDeleteSet {
+  readonly keysToDelete: Set<string>;
+  readonly loadedEntityRefs: ReadonlyMap<string, EntityRef>;
+  readonly queriedCandidates: boolean;
+}
+
 /**
  * Resolves the full transitive cascade delete set inside the caller's transaction using the
  * shared BFS resolver and indexed SQL queries only (never full-table scans).
@@ -21,10 +28,21 @@ import {
 export async function resolveCascadeDeleteKeysInTx(
   executor: SqliteExecutor,
   del: EntityDeleteRef,
-): Promise<Set<string>> {
-  return resolveCascadeDeleteKeysWithLoader(del, (filters) =>
-    loadCascadeFilterBatchInTx(executor, filters),
-  );
+): Promise<ResolvedCascadeDeleteSet> {
+  const loadedEntityRefs = new Map<string, EntityRef>();
+  let queriedCandidates = false;
+  const keysToDelete = await resolveCascadeDeleteKeysWithLoader(del, async (filters) => {
+    queriedCandidates = true;
+    const entities = await loadCascadeFilterBatchInTx(executor, filters);
+    for (const entity of entities) {
+      loadedEntityRefs.set(entity.key, {
+        entityType: entity.entityType,
+        entityId: entity.entityId,
+      });
+    }
+    return entities;
+  });
+  return { keysToDelete, loadedEntityRefs, queriedCandidates };
 }
 
 async function loadCascadeFilterBatchInTx(

@@ -97,4 +97,11 @@ export {
   type TabRpcLifecycleBroadcast,
   type TabRpcResponseMessage,
 } from "./browser/browser-tab-rpc.ts";
-export type { ExternalBlobStorage, ObjectQueryIdPage, RpcDedupRecord } from "./types/index.ts";
+export type {
+  ExternalBlobStorage,
+  ObjectQueryIdPage,
+  RpcDedupRecord,
+  SqliteBatchResult,
+  SqliteBatchStatement,
+  SqliteBatchStatementKind,
+} from "./types/index.ts";

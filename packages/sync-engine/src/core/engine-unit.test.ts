@@ -354,6 +354,7 @@ describe("SyncEngine runSyncLoop, guards, visibility, poke, and follower forward
       removeDocuments: () => Promise.resolve(),
       replaceAll: () => Promise.resolve(),
       search: () => Promise.resolve([]),
+      searchEnriched: () => Promise.resolve([]),
       exportChunks: () => Promise.resolve([]),
       importChunks: () => Promise.resolve(),
       clear: () => {

@@ -2,6 +2,7 @@ import type {
   AttachmentId,
   AttachmentRecord,
   DocumentId,
+  DocumentKind,
   EntityCommentId,
   OpenEntityType,
   SpaceId,
@@ -165,11 +166,28 @@ export interface SyncSearchQueryOptions {
   readonly signal?: AbortSignal | undefined;
 }
 
+export interface SyncSearchEnrichedQueryOptions extends SyncSearchQueryOptions {
+  readonly kind?: DocumentKind | undefined;
+  readonly tag?: string | undefined;
+}
+
+export interface SyncSearchEnrichedHit extends SyncSearchHit {
+  readonly title: string;
+  readonly slug: string;
+  readonly kind: DocumentKind;
+  readonly excerpt: string;
+  readonly tags: readonly string[];
+}
+
 export interface SyncSearchIndex {
   upsertDocuments(docs: readonly SyncSearchDocInput[]): Promise<void>;
   removeDocuments(docIds: readonly DocumentId[]): Promise<void>;
   replaceAll(docs: readonly SyncSearchDocInput[]): Promise<void>;
   search(query: string, options?: SyncSearchQueryOptions): Promise<SyncSearchHit[]>;
+  searchEnriched?(
+    query: string,
+    options?: SyncSearchEnrichedQueryOptions,
+  ): Promise<SyncSearchEnrichedHit[]>;
   exportChunks(maxChunkBytes?: number): Promise<readonly string[]>;
   importChunks(chunks: readonly string[]): Promise<void>;
   clear(): Promise<void>;
@@ -195,6 +213,21 @@ export interface SqliteStatementResult {
   readonly lastInsertRowid?: number | bigint | undefined;
 }
 
+export type SqliteBatchStatementKind = "exec" | "run" | "get" | "all";
+
+export interface SqliteBatchStatement {
+  readonly kind?: SqliteBatchStatementKind | undefined;
+  readonly sql: string;
+  readonly params?: readonly unknown[] | undefined;
+}
+
+export interface SqliteBatchResult {
+  readonly changes?: number | undefined;
+  readonly lastInsertRowid?: number | bigint | undefined;
+  readonly row?: Record<string, unknown> | null | undefined;
+  readonly rows?: readonly Record<string, unknown>[] | undefined;
+}
+
 export interface SqliteExecutor {
   exec(sql: string): Promise<void> | void;
   run(sql: string, params?: readonly unknown[]): Promise<SqliteStatementResult> | SqliteStatementResult;
@@ -203,6 +236,13 @@ export interface SqliteExecutor {
     params?: readonly unknown[],
   ): Promise<T | null | undefined> | T | null | undefined;
   all<T = Record<string, unknown>>(sql: string, params?: readonly unknown[]): Promise<T[]> | T[];
+  /**
+   * Executes a sequence of parameterized statements in one round-trip.
+   * - Top-level `executor.batch`: opens a single atomic transaction and rolls back on any error.
+   * - Transaction-bound `tx.batch`: executes sequentially on that active transaction without
+   *   starting a nested transaction or re-entering queue locks.
+   */
+  batch?(statements: readonly SqliteBatchStatement[]): Promise<readonly SqliteBatchResult[]>;
   /**
    * Opens one exclusive transaction and hands `fn` the dedicated handle every in-transaction
    * statement must use.
