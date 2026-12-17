@@ -41,14 +41,11 @@ import {
 } from "../features/daily/daily-helpers.ts";
 import {
   ACCENT_OPTIONS,
-  buildAccentPreferencesPatch,
   buildConflictDiffViewModel,
   buildFontSizePreferencesPatch,
   buildPaperPreferencesPatch,
   buildReaderFontPreferencesPatch,
   buildSkinSwatchPreviews,
-  buildSurfacePreferencesPatch,
-  buildUiSkinPreferencesPatch,
   FONT_SIZE_OPTIONS,
   PAPER_OPTIONS,
   READER_FONT_OPTIONS,
@@ -60,6 +57,7 @@ import {
   resolveSyncPhaseLabelKey,
   SURFACE_OPTIONS,
 } from "../features/settings/settings-helpers.ts";
+import { themePrefFieldToPatch } from "../theme/preferences-sync-adapter.ts";
 import {
   buildThreadDiffViewModel,
   countThreadsByFilter,
@@ -494,27 +492,25 @@ describe("Capture helpers: live triggers and markdown formatting", () => {
 });
 
 describe("Wave 3 Settings helpers: preference patch mapping, 10-skin swatches & conflict diffs", () => {
-  test("maps all mobile appearance & reader controls into schema-valid UserPreferencesPatch payloads", () => {
+  test("maps synced reader controls into schema-valid UserPreferencesPatch payloads while keeping appearance device-local", () => {
     for (const surface of SURFACE_OPTIONS) {
-      const patch = buildSurfacePreferencesPatch(surface);
-      expect(userPreferencesPatchSchema.safeParse(patch).success).toBe(true);
+      expect(themePrefFieldToPatch("surface", surface)).toBeNull();
       const labelKey = resolveSurfaceLabelKey(surface);
       expect(typeof resolveNestedCatalogValue(zhCN, labelKey)).toBe("string");
       expect(typeof resolveNestedCatalogValue(enUS, labelKey)).toBe("string");
     }
-    expect(buildSurfacePreferencesPatch("system")).toEqual({
-      appearance: { themePreference: "system" },
-    });
-    expect(buildSurfacePreferencesPatch("dark-dimmed")).toEqual({
-      appearance: { themePreference: "dark", surfaceTheme: "dark-dimmed" },
-    });
 
     for (const accent of ACCENT_OPTIONS) {
-      expect(userPreferencesPatchSchema.safeParse(buildAccentPreferencesPatch(accent)).success).toBe(
-        true,
-      );
+      expect(themePrefFieldToPatch("accent", accent)).toBeNull();
       expect(typeof resolveNestedCatalogValue(zhCN, resolveAccentLabelKey(accent))).toBe("string");
+      expect(typeof resolveNestedCatalogValue(enUS, resolveAccentLabelKey(accent))).toBe("string");
     }
+
+    for (const skinId of UI_SKIN_IDS) {
+      expect(themePrefFieldToPatch("uiSkinId", skinId)).toBeNull();
+    }
+    expect(themePrefFieldToPatch("typeset", "relaxed")).toBeNull();
+    expect(themePrefFieldToPatch("motionProfile", "reduced-pulse")).toBeNull();
 
     for (const size of FONT_SIZE_OPTIONS) {
       expect(userPreferencesPatchSchema.safeParse(buildFontSizePreferencesPatch(size)).success).toBe(
@@ -540,12 +536,6 @@ describe("Wave 3 Settings helpers: preference patch mapping, 10-skin swatches & 
         true,
       );
       expect(typeof resolveNestedCatalogValue(zhCN, resolvePaperLabelKey(paper))).toBe("string");
-    }
-
-    for (const skinId of UI_SKIN_IDS) {
-      expect(userPreferencesPatchSchema.safeParse(buildUiSkinPreferencesPatch(skinId)).success).toBe(
-        true,
-      );
     }
 
     expect(typeof resolveNestedCatalogValue(zhCN, resolveSyncPhaseLabelKey("syncing"))).toBe(

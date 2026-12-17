@@ -32,6 +32,7 @@ import {
   createTestQueryClient,
   renderWithApp,
 } from "../../test-utils/render-with-app.tsx";
+import { runDocOutlineBatch } from "./document-mutation-helpers.ts";
 import { useDocumentDetailMutations } from "./useDocumentDetailMutations.ts";
 
 function makeOutlineDoc(id = "doc_out_1"): DocumentRecord {
@@ -175,7 +176,14 @@ describe("OutlineBatchChunkError partial commit recovery", () => {
 
       api = {
         runPrimary: mutations.handlePrimaryOutlineBatch,
-        runSplit: mutations.handleSplitOutlineBatch,
+        runSplit: (ops) =>
+          runDocOutlineBatch({
+            execute: () => client.outlineNodes.batch({ documentId: splitDoc.id, operations: [...ops] }),
+            applyNodesToCache: (nodes) => queryClient.setQueryData(inkadeQueryKeys.outlineNodes(splitDoc.id), nodes),
+            onFullFailureInvalidate: () =>
+              void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(splitDoc.id) }),
+            t,
+          }),
       };
       return <div />;
     }

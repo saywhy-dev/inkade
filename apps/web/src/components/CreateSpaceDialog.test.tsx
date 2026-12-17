@@ -64,7 +64,7 @@ describe("CreateSpaceDialog", () => {
       { container: harness!.container },
     );
     try {
-      const dialog = await waitForCondition(
+      await waitForCondition(
         () => harness!.document.body.querySelector("form"),
         { label: "space dialog form" },
       );
@@ -72,14 +72,20 @@ describe("CreateSpaceDialog", () => {
       expect(nameInput?.value).toBe("Editable Space");
       expect(harness!.document.body.textContent).toContain("Edit Space");
 
-      const parentCombobox = harness!.document.body.querySelectorAll<HTMLElement>('[role="combobox"]')[0];
-      act(() => {
-        parentCombobox?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-      });
-      const options = [...harness!.document.body.querySelectorAll<HTMLElement>('[role="option"]')].map(
-        (option) => option.textContent,
+      const parentPicker = harness!.document.body.querySelector<HTMLElement>(
+        '[data-testid="create-space-parent-picker"]',
       );
-      expect(options).toContain("Parent Space");
+      act(() => {
+        parentPicker?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      });
+      await waitForCondition(
+        () => harness!.document.body.querySelector('[data-testid="create-space-parent-picker-popover"]'),
+        { label: "parent SpacePicker popover" },
+      );
+      const options = [
+        ...harness!.document.body.querySelectorAll<HTMLElement>("[data-picker-option]"),
+      ].map((option) => option.textContent ?? "");
+      expect(options.join(" | ")).toContain("Parent Space");
       expect(options.join(" ")).not.toContain("Archived");
       expect(options.join(" ")).not.toContain("Editable Space");
 
@@ -90,7 +96,50 @@ describe("CreateSpaceDialog", () => {
         cancel?.click();
       });
       expect(changes).toContain(false);
-      expect(dialog).not.toBeNull();
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("excludes self, child, and grandchild spaces from parent SpacePicker when editing a space", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const changes: boolean[] = [];
+    const root = makeTestSpace({ id: asSpaceId("spc_root_edit"), name: "Root Edit" });
+    const child = makeTestSpace({ id: asSpaceId("spc_child_edit"), name: "Child Edit", parentId: root.id });
+    const grandchild = makeTestSpace({ id: asSpaceId("spc_grandchild_edit"), name: "Grandchild Edit", parentId: child.id });
+    const sibling = makeTestSpace({ id: asSpaceId("spc_sibling_edit"), name: "Valid Sibling" });
+    const archived = makeTestSpace({ id: asSpaceId("spc_arch_edit"), name: "Archived", archivedAt: "2026-12-01T00:00:00.000Z" });
+    const handle = await renderWithApp(
+      <CreateSpaceDialog
+        editingSpace={root}
+        onOpenChange={(open) => changes.push(open)}
+        open
+        spaces={[root, child, grandchild, sibling, archived]}
+      />,
+      { container: harness!.container },
+    );
+    try {
+      await waitForCondition(
+        () => harness!.document.body.querySelector("form"),
+        { label: "space dialog form" },
+      );
+      const pickerTrigger = harness!.document.body.querySelector<HTMLElement>('[data-testid="create-space-parent-picker"]');
+      expect(pickerTrigger).not.toBeNull();
+      act(() => {
+        pickerTrigger?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      });
+      await waitForCondition(
+        () => harness!.document.body.querySelector('[data-testid="create-space-parent-picker-popover"]'),
+        { label: "parent picker popover" },
+      );
+      const optionsText = [...harness!.document.body.querySelectorAll<HTMLElement>("[data-picker-option]")]
+        .map((opt) => opt.textContent ?? "")
+        .join(" | ");
+      expect(optionsText).toContain("Valid Sibling");
+      expect(optionsText).not.toContain("Root Edit");
+      expect(optionsText).not.toContain("Child Edit");
+      expect(optionsText).not.toContain("Grandchild Edit");
+      expect(optionsText).not.toContain("Archived");
     } finally {
       await handle.unmount();
     }

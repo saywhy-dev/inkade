@@ -70,6 +70,13 @@ export function buildOutboundRelations(
 
 export type ShareExpiryPreset = "never" | "24h" | "7d" | "30d";
 
+export const SHARE_EXPIRY_LABEL_KEYS = {
+  never: "inspector.shareExpiryNever",
+  "24h": "inspector.shareExpiry24h",
+  "7d": "inspector.shareExpiry7d",
+  "30d": "inspector.shareExpiry30d",
+} as const satisfies Readonly<Record<ShareExpiryPreset, string>>;
+
 /** Computes an ISO expiry timestamp relative to now for share links. */
 export function computeExpiryIso(preset: ShareExpiryPreset): string | null {
   if (preset === "never") return null;

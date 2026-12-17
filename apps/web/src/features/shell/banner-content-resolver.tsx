@@ -121,7 +121,8 @@ type PrimaryPhaseBanner = Extract<
       | "protocol_mismatch"
       | "offline_local"
       | "server_unreachable"
-      | "reconnecting";
+      | "reconnecting"
+      | "sync_degraded";
   }
 >;
 type AdvisoryBanner = Extract<
@@ -190,6 +191,22 @@ function resolvePrimaryPhaseBanner(banner: PrimaryPhaseBanner, params: BannerAct
         icon: <RefreshIcon className="size-3.5 shrink-0" />,
         message: t("connectivity.reconnectingBanner", { attempt: banner.attempt }),
         actions: renderRetryAction(params, "ghost"),
+      };
+    case "sync_degraded":
+      return {
+        icon: <AlertTriangleIcon className="size-3.5 shrink-0" />,
+        message:
+          banner.degradedKind === "opfs_locked"
+            ? t("connectivity.opfsLockedBanner")
+            : t("connectivity.degradedStorageBanner"),
+        actions: (
+          <>
+            {renderRetryAction(params, "outline")}
+            {params.onOpenSyncSettings ? (
+              <BannerAction label={t("sync.actionOpenSettings")} onClick={params.onOpenSyncSettings} variant="ghost" />
+            ) : null}
+          </>
+        ),
       };
   }
 }

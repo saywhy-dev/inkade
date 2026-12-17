@@ -33,7 +33,7 @@ export interface EditorSurfaceContextValue {
   readonly spaces: readonly Pick<Space, "id" | "name" | "color" | "icon">[];
   readonly bindings?: readonly AdeThreadBinding[] | undefined;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
-  readonly onOpenWikilink?: ((target: string, event?: React.MouseEvent) => void) | undefined;
+  readonly onOpenWikilink?: ((target: string, event?: MouseEvent | React.MouseEvent) => void) | undefined;
   readonly onOpenDocument?: ((docId: DocumentId, publicShareToken?: string | null) => void) | undefined;
   readonly onCreateMissingDoc?: ((title: string) => void) | undefined;
   readonly onQueryInkadeView?: ((spec: ViewQueryRequestInput) => Promise<ViewQueryResponse>) | undefined;

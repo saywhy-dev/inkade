@@ -28,6 +28,7 @@ import {
   createRuntimePurgeHandle,
   createSnapshotStore,
   createWebSyncEngine,
+  HEALTHY_DEGRADED_STATE,
   type RuntimeMutableState,
 } from "./sync-runtime/runtime-methods.ts";
 import {
@@ -171,6 +172,7 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
     domainMigration: initialMigration,
     quotaDegradedLevel: 0,
     persistentStorage: null,
+    degradedState: HEALTHY_DEGRADED_STATE,
     started: false,
     disposed: false,
   };
@@ -215,6 +217,7 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
     onLeaderChange: (isLeader) => {
       if (isLeader) tabRpcClient?.notifySelfPromoted();
     },
+    onLocalProjection: (event) => objectReplica.handleLocalProjection(event).then(() => undefined),
   });
   engineRef = engine;
 

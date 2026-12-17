@@ -2,7 +2,6 @@
 
 import {
   Command as CuCommand,
-  CommandDialog as CuCommandDialog,
   CommandEmpty as CuCommandEmpty,
   CommandGroup as CuCommandGroup,
   CommandInput as CuCommandInput,
@@ -13,9 +12,46 @@ import {
 } from "@ctrl-ui/react/ui/command";
 import type React from "react";
 import { cn } from "../../lib/utils.ts";
+import { Dialog, DialogDescription, DialogPopup, DialogTitle } from "./inkade-dialog.tsx";
 
 export const Command = CuCommand;
-export const CommandDialog = CuCommandDialog;
+
+export type CommandDialogProps = React.ComponentProps<typeof Dialog> & {
+  readonly title?: string | undefined;
+  readonly description?: string | undefined;
+  readonly className?: string | undefined;
+  readonly commandProps?: React.ComponentProps<typeof CuCommand> | undefined;
+};
+
+export function CommandDialog({
+  title = "Command palette",
+  description = "Search for a command to run…",
+  children,
+  className,
+  commandProps,
+  ...props
+}: CommandDialogProps): React.ReactElement {
+  return (
+    <Dialog {...props}>
+      <DialogPopup className={cn("p-0", className)} showCloseButton={false}>
+        <DialogTitle className="sr-only">{title}</DialogTitle>
+        <DialogDescription className="sr-only">{description}</DialogDescription>
+        <CuCommand
+          chrome="embedded"
+          label={title}
+          {...commandProps}
+          className={cn("grid grid-rows-[auto_1fr]", commandProps?.className)}
+          data-control-family="popup"
+          data-control-ui="command"
+          data-popup-kind="command"
+          data-slot="dialog-root"
+        >
+          {children}
+        </CuCommand>
+      </DialogPopup>
+    </Dialog>
+  );
+}
 export const CommandInput = CuCommandInput;
 /** CommandList uses Control UI's scroll-driven CSS fade mask instead of a static blur overlay. */
 export const CommandList = CuCommandList;

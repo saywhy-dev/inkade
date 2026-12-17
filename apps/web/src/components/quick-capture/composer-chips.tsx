@@ -11,25 +11,22 @@ import {
   MenuItem,
   MenuPopup,
   MenuTrigger,
-  SpaceIcon,
 } from "@inkade/ui";
 import {
   CalendarIcon,
   FileTextIcon,
   FlagIcon,
   FolderKanbanIcon,
-  HashtagIcon,
   LayoutFreeformIcon,
   TextSquareIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
-import { parseCaptureTags } from "../../features/capture/quick-capture-core.ts";
 import { EntityPickerPopover } from "../../features/shell/EntityPickerPopover.tsx";
+import { SpacePicker } from "../../features/shell/pickers/SpacePicker.tsx";
 import { useQuickCaptureActions, useQuickCaptureDraft } from "./quick-capture-context.tsx";
 import {
   type ComposerSchedulePresetId,
-  mergeTagText,
   resolveSchedulePreset,
 } from "./quick-capture-types.ts";
 
@@ -85,14 +82,11 @@ export function ComposerChip({
 export function SpaceChip({ selectedSpaceId }: { readonly selectedSpaceId: SpaceId }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const draft = useQuickCaptureDraft();
-  const selectedSpace = useMemo(
-    () => draft.activeSpaces.find((s) => s.id === selectedSpaceId) ?? null,
-    [draft.activeSpaces, selectedSpaceId],
-  );
   if (draft.activeSpaces.length === 0) return null;
   return (
-    <EntityPickerPopover<SpaceId>
+    <SpacePicker
       align="start"
+      ariaLabel={t("dialogs.ingestTargetSpaceLabel")}
       onChange={(val) => {
         draft.form.setValue("spaceId", val, { shouldDirty: true });
         const selectedProject = draft.activeProjects.find((p) => p.id === draft.projectId);
@@ -100,30 +94,9 @@ export function SpaceChip({ selectedSpaceId }: { readonly selectedSpaceId: Space
           draft.form.setValue("projectId", "", { shouldDirty: true });
         }
       }}
-      options={draft.activeSpaces.map((s) => ({
-        value: s.id,
-        label: s.name,
-        icon: <SpaceIcon color={s.color} icon={s.icon} size="xs" />,
-      }))}
       side="top"
-      trigger={
-        <Button
-          aria-label={t("dialogs.ingestTargetSpaceLabel")}
-          data-testid="quick-capture-space-picker"
-          size="xs"
-          type="button"
-          variant="outline"
-        >
-          {selectedSpace ? (
-            <>
-              <SpaceIcon color={selectedSpace.color} icon={selectedSpace.icon} size="xs" />
-              <span className="max-w-28 truncate">{selectedSpace.name}</span>
-            </>
-          ) : (
-            <span>{t("dialogs.ingestTargetSpaceLabel")}</span>
-          )}
-        </Button>
-      }
+      spaces={draft.activeSpaces}
+      testId="quick-capture-space-picker"
       value={selectedSpaceId}
     />
   );
@@ -287,32 +260,5 @@ export function TemplateChip(): React.ReactElement {
         ))}
       </MenuPopup>
     </Menu>
-  );
-}
-
-export function TagsPickerChip({ tagOptions }: { readonly tagOptions: readonly string[] }): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const draft = useQuickCaptureDraft();
-  const selectedTags = useMemo(() => parseCaptureTags(draft.tagsText), [draft.tagsText]);
-  return (
-    <EntityPickerPopover<string>
-      align="start"
-      multiple
-      onChange={(values) => draft.form.setValue("tagsText", values.join(", "), { shouldDirty: true })}
-      onCreateOption={(query) => {
-        draft.form.setValue("tagsText", mergeTagText(draft.tagsText, query), { shouldDirty: true });
-      }}
-      options={tagOptions.map((tag) => ({ value: tag, label: tag }))}
-      side="top"
-      trigger={
-        <Button aria-label={t("composer.tagPickerChip")} size="xs" type="button" variant={selectedTags.length > 0 ? "secondary" : "outline"}>
-          <HashtagIcon className="size-3" />
-          <span className="max-w-28 truncate">
-            {selectedTags.length > 0 ? `${t("composer.tagPickerChip")} · ${selectedTags.length}` : t("composer.tagPickerChip")}
-          </span>
-        </Button>
-      }
-      values={selectedTags}
-    />
   );
 }

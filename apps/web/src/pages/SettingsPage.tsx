@@ -41,6 +41,7 @@ export function SettingsLayoutAdapter({
       activeSection={activeSection}
       mode="modal"
       onClose={onClose}
+      onOpenFullPage={onOpenWorkspaceSettings}
       onOpenWorkspaceSettings={onOpenWorkspaceSettings}
       onSelectSection={onSelectSection}
       track="personal"

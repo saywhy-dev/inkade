@@ -60,7 +60,10 @@ function SpaceStatTile({
   readonly onClick: () => void;
 }): React.ReactElement {
   return (
-    <Card className="p-0 transition-colors hover:border-border hover:bg-accent/40 has-[button:focus-visible]:outline-2 has-[button:focus-visible]:outline-ring">
+    <Card
+      className="p-0 transition-colors hover:border-border hover:bg-accent/40 has-[button:focus-visible]:outline-2 has-[button:focus-visible]:outline-ring"
+      surface="embedded"
+    >
       <button
         className="flex h-full w-full cursor-pointer flex-col items-start gap-1 px-3 py-2.5 text-left focus-visible:outline-none"
         data-testid={testId}
@@ -89,7 +92,7 @@ function SpaceCollaborationStatCard({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
-    <Card className="gap-2 bg-card/50 p-2.5">
+    <div className="flex flex-col gap-2 rounded-lg bg-muted/20 p-2.5">
       <div className="flex items-center justify-between gap-2 px-0.5">
         <span className="text-xs font-medium text-foreground">{t("spaceHub.tabCollaboration")}</span>
         <Badge data-testid="space-overview-stat-collab-total" size="sm" variant="secondary">
@@ -110,7 +113,7 @@ function SpaceCollaborationStatCard({
           value={openCommentCount}
         />
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -148,7 +151,7 @@ function SpacePinnedDocsSection({
         <div className="flex flex-col gap-1">
           {pinnedDocs.map((doc) => (
             <div
-              className="flex items-center gap-1.5 rounded-lg border border-border/60 bg-card px-2.5 py-1.5"
+              className="flex items-center gap-1.5 rounded-lg bg-muted/20 px-2.5 py-1.5"
               data-testid={`space-overview-pinned-${doc.id}`}
               key={doc.id}
             >

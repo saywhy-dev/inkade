@@ -1,8 +1,9 @@
-import type { ProjectStatus, Space, SpaceId } from "@inkade/core";
+import { asSpaceId, type ProjectStatus, type Space, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, FilterSelect, Switch } from "@inkade/ui";
 import { PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { SpacePicker } from "../shell/pickers/SpacePicker.tsx";
 import { WorkspaceSearchInput } from "../shell/WorkspaceSearchInput.tsx";
 import { getProjectStatusLabelKey, PROJECT_STATUS_ORDER } from "./project-presenters.ts";
 
@@ -53,16 +54,17 @@ export function ProjectsFilterToolbar({
           value={searchQuery}
         />
         {!scopedSpaceId ? (
-          <FilterSelect
-            allLabel={t("projects.allSpaces")}
+          <SpacePicker
+            allowClear
+            ariaLabel={t("projects.allSpaces")}
             className="w-full min-w-0 sm:w-40 lg:w-44"
-            onValueChange={onSpaceFilterChange}
-            options={spaces
-              .filter((s) => s.archivedAt === null)
-              .map((s) => ({ value: s.id, label: s.name }))}
+            clearLabel={t("projects.allSpaces")}
+            onChange={(next) => onSpaceFilterChange(next)}
             placeholder={t("projects.allSpaces")}
             size="sm"
-            value={spaceFilter}
+            spaces={spaces}
+            testId="projects-space-filter"
+            value={spaceFilter ? asSpaceId(spaceFilter) : null}
           />
         ) : null}
         <FilterSelect

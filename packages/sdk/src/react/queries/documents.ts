@@ -10,7 +10,12 @@ import type {
   RelatedDocumentHit,
   UnlinkedMentionItem,
 } from "@inkade/core";
-import type { InkadeClient, ListDocumentsParams, RevisionDiffResponse } from "../../client.ts";
+import type {
+  InkadeClient,
+  ListDocumentsParams,
+  RevisionDiffResponse,
+} from "../../client.ts";
+import type { ListRevisionsParams } from "../../resources/documents.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useInkadeClient, useOptionalInkadeSdkContext } from "../provider.tsx";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
@@ -40,10 +45,10 @@ export const documentQueryOptions = {
       queryFn: () => client.documents.get(documentId),
     }),
 
-  revisions: (client: InkadeClient, documentId: DocumentId) =>
+  revisions: (client: InkadeClient, documentId: DocumentId, params?: ListRevisionsParams) =>
     queryOptions({
-      queryKey: inkadeQueryKeys.revisions(documentId),
-      queryFn: () => client.documents.listRevisions(documentId),
+      queryKey: inkadeQueryKeys.revisions(documentId, params),
+      queryFn: () => client.documents.listRevisions(documentId, params),
     }),
 
   revisionDiff: (
@@ -176,15 +181,22 @@ export function useInkadeViewerContext(
 
 export function useInkadeRevisions(
   documentId: DocumentId | undefined,
-  options?: BaseQueryOptions,
+  options?: BaseQueryOptions & ListRevisionsParams,
 ): UseQueryResult<readonly DocumentRevision[]> {
   const client = useInkadeClient();
+  const params: ListRevisionsParams | undefined =
+    options?.limit !== undefined || options?.offset !== undefined
+      ? {
+          ...(options.limit !== undefined ? { limit: options.limit } : {}),
+          ...(options.offset !== undefined ? { offset: options.offset } : {}),
+        }
+      : undefined;
   return useQuery<readonly DocumentRevision[]>(
     nullableIdQuery<readonly DocumentRevision[], DocumentId>(
       documentId,
       inkadeQueryKeys.revisionsPrefix(),
       "documentId is required",
-      (id) => documentQueryOptions.revisions(client, id),
+      (id) => documentQueryOptions.revisions(client, id, params),
       options,
     ),
   );

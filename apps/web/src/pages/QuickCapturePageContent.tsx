@@ -1,21 +1,31 @@
-import { asSpaceId, todayLocalDateString, type Space, type SpaceId } from "@inkade/core";
+import { todayLocalDateString, type SpaceId } from "@inkade/core";
 import { RichMarkdownComposer } from "@inkade/editor/composer";
 import { DEFAULT_QUICK_CAPTURE_SHORTCUT, toggleQuickCaptureWindow } from "@inkade/desktop/bridge";
 import { setInkadeLocale, useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import {
   useInkadeMutation,
+  useInkadeTags,
   useLocalFirstCreateDocument,
   useLocalFirstDailyAppend,
   useLocalFirstOutlineBatch,
   useOptionalSyncEngine,
   useSyncEngineState,
 } from "@inkade/sdk/react";
-import { Badge, Button, cn, InlineCallout, Input, Select, SelectItem, SelectPopup, SelectTrigger, SelectValue, SpaceIcon } from "@inkade/ui";
+import {
+  Badge,
+  Button,
+  cn,
+  InlineCallout,
+  Input,
+  TagChipsInput,
+  type TagChipsInputHandle,
+  type TagSuggestionItem,
+} from "@inkade/ui";
 import { CalendarPlusIcon, CloseIcon, GlobeIcon, MicrophoneAltIcon, SendIcon, SparklesIcon, TranslateIcon, TuningIcon } from "@inkade/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { QuickCaptureConnectionPanel } from "./QuickCaptureConnectionPanel.tsx";
 import type { OptionDescriptor } from "../components/shell/domain-labels.ts";
 import { StandaloneVoiceCaptureBar } from "../components/VoiceCaptureBar.tsx";
@@ -28,6 +38,7 @@ import {
   prepareDailyCapture,
 } from "../features/capture/quick-capture-core.ts";
 import type { useQuickCapturePageSession } from "../features/capture/use-quick-capture-session.ts";
+import { SpacePicker } from "../features/shell/pickers/SpacePicker.tsx";
 
 export type QuickCaptureMode = "note" | "clip-url" | "daily";
 
@@ -46,17 +57,6 @@ const MODE_ICON_BY_ID: Readonly<Record<QuickCaptureMode, React.ComponentType<{ r
   "clip-url": GlobeIcon,
   daily: CalendarPlusIcon,
 };
-
-function resolveSpaceLabel(spaces: readonly Space[], spaceId: SpaceId | "", fallback: string): React.ReactNode {
-  const active = spaces.find((s) => s.id === spaceId);
-  if (!active) return fallback;
-  return (
-    <span className="inline-flex min-w-0 items-center gap-1.5">
-      <SpaceIcon color={active.color} icon={active.icon} size="xs" />
-      <span className="truncate">{active.name}</span>
-    </span>
-  );
-}
 
 function QuickCapturePageHeader({
   onToggleSettings,
@@ -123,6 +123,7 @@ function useQuickCapturePageSubmit(
   session: ReturnType<typeof useQuickCapturePageSession>,
   composer: ComposerState,
   setComposer: React.Dispatch<React.SetStateAction<ComposerState>>,
+  tagsInputRef: React.RefObject<TagChipsInputHandle | null>,
 ) {
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
@@ -165,7 +166,8 @@ function useQuickCapturePageSubmit(
       return;
     }
     setComposer((prev) => ({ ...prev, submitting: true, status: null }));
-    const tags = parseCaptureTags(composer.tagsCsv);
+    const flushedTags = tagsInputRef.current?.flushPending();
+    const tags = flushedTags && flushedTags.length > 0 ? flushedTags : parseCaptureTags(composer.tagsCsv);
     try {
       let successText: string;
       if (composer.mode === "clip-url") {
@@ -194,7 +196,7 @@ function useQuickCapturePageSubmit(
         const targetSpaceId = session.connState.spaceId || session.spaces[0]?.id;
         if (!targetSpaceId) throw new Error(t("desktop.connectionNotSet"));
         const res = await localFirstCreateDoc.mutateAsync({
-          spaceId: targetSpaceId, kind: "clip",
+          spaceId: targetSpaceId, kind: "article",
           title: inferCaptureTitle(rawContent, composer.title, t("common.untitled"), 80),
           contentMarkdown: rawContent, tags,
         });
@@ -206,7 +208,7 @@ function useQuickCapturePageSubmit(
     } finally {
       setComposer((prev) => ({ ...prev, submitting: false }));
     }
-  }, [clipUrlMutation, composer, hasConnectionCreds, isOffline, localFirstCreateDoc, localFirstDailyAppend, localFirstOutlineBatch, queryClient, session, setComposer, syncCtx, t]);
+  }, [clipUrlMutation, composer, hasConnectionCreds, isOffline, localFirstCreateDoc, localFirstDailyAppend, localFirstOutlineBatch, queryClient, session, setComposer, syncCtx, t, tagsInputRef]);
 
   return {
     clipUrlMutation,
@@ -232,10 +234,21 @@ export function QuickCapturePageContent({
       setComposer((prev) => ({ ...prev, status })),
     [],
   );
+  const tagsInputRef = useRef<TagChipsInputHandle | null>(null);
   const { connState, setConnState, spaces, client } = session;
   const { clipUrlMutation, hasConnectionCreds, pendingOutboxCount, handleSubmit } = useQuickCapturePageSubmit(
-    session, composer, setComposer,
+    session, composer, setComposer, tagsInputRef,
   );
+  const tagsQuery = useInkadeTags({ enabled: hasConnectionCreds });
+  const tagSuggestions = useMemo<readonly TagSuggestionItem[]>(
+    () =>
+      (tagsQuery.data ?? []).map((entry) => ({
+        tag: entry.displayName || entry.tagKey,
+        count: entry.count,
+      })),
+    [tagsQuery.data],
+  );
+  const parsedTags = useMemo(() => parseCaptureTags(composer.tagsCsv), [composer.tagsCsv]);
   const modeOptions: readonly OptionDescriptor<QuickCaptureMode>[] = [
     { value: "note", label: t("desktop.modeNote") },
     { value: "clip-url", label: t("desktop.modeClipUrl") },
@@ -273,27 +286,34 @@ export function QuickCapturePageContent({
             onFetchUrlTitle={hasConnectionCreds ? (url) => lookupCaptureUrlTitle(client, url) : undefined}
             onIngestUrl={hasConnectionCreds ? async (url) => {
               const resolvedSpaceId = connState.spaceId || spaces[0]?.id;
-              const res = await clipUrlMutation.mutateAsync({ url, ...(resolvedSpaceId ? { spaceId: resolvedSpaceId } : {}), tags: parseCaptureTags(composer.tagsCsv), mirrorImages: true, saveHtmlSnapshot: true });
+              const flushedTags = tagsInputRef.current?.flushPending();
+              const tags = flushedTags && flushedTags.length > 0 ? flushedTags : parseCaptureTags(composer.tagsCsv);
+              const res = await clipUrlMutation.mutateAsync({ url, ...(resolvedSpaceId ? { spaceId: resolvedSpaceId } : {}), tags, mirrorImages: true, saveHtmlSnapshot: true });
               setStatus({ kind: "success", text: t("desktop.captureSuccessDoc", { title: res.document.title }) });
               return { title: res.document.title, docId: res.document.id };
             } : undefined}
             onSubmit={() => void handleSubmit()} placeholder={t("desktop.contentPlaceholder")} preset="composer" spaces={spaces} testId="quick-capture-page-composer" value={composer.content}
           />
           {composer.mode !== "daily" ? (
-            <div className="flex gap-2">
-              <Select onValueChange={(raw) => session.selectSpaceId(raw.trim() ? asSpaceId(raw.trim()) : "")} value={connState.spaceId}>
-                <SelectTrigger aria-label={t("desktop.spaceLabel")} className="flex-1" data-testid="quick-capture-space-select" size="sm">
-                  <SelectValue placeholder={t("desktop.spaceLabel")}>{resolveSpaceLabel(spaces, connState.spaceId, t("desktop.spaceLabel"))}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup align="start">
-                  {spaces.map((space) => (
-                    <SelectItem key={space.id} value={space.id}>
-                      <span className="inline-flex min-w-0 items-center gap-1.5"><SpaceIcon color={space.color} icon={space.icon} size="xs" /><span className="truncate">{space.name}</span></span>
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-              <Input className="flex-1" onChange={(e) => setComposer((prev) => ({ ...prev, tagsCsv: e.target.value }))} placeholder={t("desktop.tagsPlaceholder")} size="sm" type="text" value={composer.tagsCsv} />
+            <div className="flex items-start gap-2">
+              <SpacePicker
+                ariaLabel={t("desktop.spaceLabel")}
+                className="flex-1"
+                onChange={(next) => session.selectSpaceId(next)}
+                placeholder={t("desktop.spaceLabel")}
+                size="sm"
+                spaces={spaces}
+                testId="quick-capture-space-select"
+                value={connState.spaceId || null}
+              />
+              <TagChipsInput
+                className="flex-1"
+                onChange={(next) => setComposer((prev) => ({ ...prev, tagsCsv: next.join(", ") }))}
+                placeholder={t("desktop.tagsPlaceholder")}
+                ref={tagsInputRef}
+                suggestions={tagSuggestions}
+                tags={parsedTags}
+              />
             </div>
           ) : null}
           <div className="flex items-center justify-between gap-2">

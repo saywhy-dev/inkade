@@ -192,7 +192,7 @@ function useLinkedDocumentTasksData(
   const localTasks = useLocalFirstTaskMutations();
   const inboundLinksQuery = useInkadeEntityLinks({ dstType: "document", dstId: doc.id });
   const outboundLinksQuery = useInkadeEntityLinks({ srcType: "document", srcId: doc.id });
-  const tasksQuery = useInkadeTasks({ spaceId: doc.spaceId, includeCompleted: true, limit: 200 });
+  const tasksQuery = useInkadeTasks({ includeCompleted: true, limit: 200 });
   const statesQuery = useInkadeWorkflowStates();
   const stateById = useMemo(() => new Map((statesQuery.data ?? EMPTY_STATES).map((s) => [s.id, s])), [statesQuery.data]);
 
@@ -283,7 +283,7 @@ function ConnectedDocumentTasksPopover({ doc, isReadOnly, onTasksPresenceChange 
   }, [linkedTasks.length, onTasksPresenceChange]);
 
   const canMutate = !isReadOnly && (Boolean(sdkCtx?.client) || Boolean(syncCtx?.engine));
-  if (linkedTasks.length === 0) return null;
+  if (linkedTasks.length === 0 && !canMutate) return null;
 
   const doneCount = linkedTasks.filter((task) => isTaskCompleted(task, stateById)).length;
   const totalCount = linkedTasks.length;
@@ -301,7 +301,7 @@ function ConnectedDocumentTasksPopover({ doc, isReadOnly, onTasksPresenceChange 
   return (
     <Popover onOpenChange={setOpen} open={open}>
       <PopoverTrigger render={<Button aria-label={`${t("document.linkedTasksTitle")} ${doneCount}/${totalCount}`} className="h-6 rounded-full px-2 text-[11px] text-foreground/85" data-testid="doc-meta-tasks-pill" size="xs" title={t("document.linkedTasksTitle")} type="button" variant="secondary" />}>
-        <CheckSquareIcon className={cn("size-3", doneCount === totalCount ? "text-success" : "text-muted-foreground")} />
+        <CheckSquareIcon className={cn("size-3", totalCount > 0 && doneCount === totalCount ? "text-success" : "text-muted-foreground")} />
         <span className="tabular-nums">{doneCount}/{totalCount}</span>
       </PopoverTrigger>
       <DocumentTasksPopoverPanel

@@ -296,6 +296,7 @@ export async function ingestDroppedFileWithHandlers(
 export interface DrawerCaptureSubmission {
   readonly target: "daily" | "inbox" | "space";
   readonly spaceId: string;
+  readonly docKind?: "article" | "outline" | undefined;
   readonly title?: string | undefined;
   readonly text: string;
   readonly sourceUrl: string;

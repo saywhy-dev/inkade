@@ -161,7 +161,7 @@ export interface ArticleEditorProps {
   readonly onUploadFile?: ((file: File) => Promise<{ readonly url: string; readonly filename: string }>) | undefined;
   readonly onUploadError?: ((error: unknown, file: File) => void) | undefined;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
-  readonly onOpenWikilink?: ((target: string, event?: React.MouseEvent) => void) | undefined;
+  readonly onOpenWikilink?: ((target: string, event?: MouseEvent | React.MouseEvent) => void) | undefined;
   readonly onOpenDocument?: ((docId: DocumentId, publicShareToken?: string | null) => void) | undefined;
   readonly onQueryInkadeView?: ((spec: ViewQueryRequestInput) => Promise<ViewQueryResponse>) | undefined;
   readonly embeddedViewSnapshots?: Readonly<Record<string, ViewQueryResponse>> | undefined;

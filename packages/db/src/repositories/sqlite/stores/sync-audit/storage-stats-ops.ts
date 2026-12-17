@@ -207,19 +207,25 @@ export function createStorageStatsOps(ctx: SqliteRepoContext) {
           id: string;
           spaceId: string;
           kind: DocumentKind;
+          title: string;
+          pinned: number;
           trustTier: ContentTrustTier;
           dailyDate: string | null;
           unreadAgentUpdate: number;
           tagsJson: string;
           nodeCount: number;
+          updatedAt: string;
         }, Array<string | number>>(
           `SELECT
              d.id AS id,
              d.space_id AS spaceId,
              d.kind AS kind,
+             d.title AS title,
+             d.pinned AS pinned,
              d.trust_tier AS trustTier,
              d.daily_date AS dailyDate,
              d.unread_agent_update AS unreadAgentUpdate,
+             d.updated_at AS updatedAt,
              COALESCE((
                SELECT json_group_array(et.tag_key)
                FROM entity_tags et
@@ -241,11 +247,14 @@ export function createStorageStatsOps(ctx: SqliteRepoContext) {
         id: asDocumentId(row.id),
         spaceId: asSpaceId(row.spaceId),
         kind: row.kind,
+        title: row.title,
+        pinned: Boolean(row.pinned),
         trustTier: row.trustTier,
         dailyDate: row.dailyDate,
         unreadAgentUpdate: Boolean(row.unreadAgentUpdate),
         tags: parseJsonWithSchema(row.tagsJson, stringArraySchema, []),
         nodeCount: Number(row.nodeCount ?? 0),
+        updatedAt: row.updatedAt,
       }));
     });
   },

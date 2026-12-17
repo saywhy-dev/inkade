@@ -9,6 +9,7 @@ import {
   updateEntityCommentInputSchema,
   type ActorType,
   type AdeThreadBinding,
+  type BridgeSessionId,
   type CommentAuthorType,
   type CommentStatus,
   type ContentTrustTier,
@@ -56,10 +57,12 @@ export interface CommentMentionWakeEvent {
   readonly spaceId: SpaceId;
   readonly target: EntityRef;
   readonly comment: EntityCommentRecord;
-  readonly binding: AdeThreadBinding;
+  readonly binding: AdeThreadBinding | null;
+  readonly bridgeSessionId?: BridgeSessionId | null | undefined;
   readonly targetTitle: string;
   readonly senderType: "owner" | "collaborator" | "agent";
   readonly senderName: string;
+  readonly senderActorId?: string | null | undefined;
   readonly prompt?: string | undefined;
 }
 
@@ -197,9 +200,10 @@ export class EntityCommentService {
     targetTitle: string,
     binding: AdeThreadBinding | null,
     promptOverride?: string,
+    bridgeSessionId?: BridgeSessionId | null,
     ctx?: ExecutionContext,
   ): Promise<WakeEnvelope | null> {
-    if (!binding || !this.deps.onCommentMentionWake) return null;
+    if ((!binding && !bridgeSessionId) || !this.deps.onCommentMentionWake) return null;
     const senderType: "owner" | "collaborator" | "agent" =
       principal.kind === "token"
         ? "agent"
@@ -214,9 +218,11 @@ export class EntityCommentService {
         target: { entityType: comment.targetType, entityId: comment.targetId },
         comment,
         binding,
+        ...(bridgeSessionId ? { bridgeSessionId } : {}),
         targetTitle,
         senderType,
         senderName: comment.authorName,
+        senderActorId: principal.actorId,
         ...(promptOverride ? { prompt: promptOverride } : {}),
       },
       ctx,
@@ -423,6 +429,7 @@ export class EntityCommentService {
       created,
       target.title,
       activeBinding,
+      undefined,
       undefined,
       ctx,
     );
@@ -640,7 +647,7 @@ export class EntityCommentService {
     const requestedBindingId = parsed.bindingId ?? existing.bindingId;
     if (requestedBindingId) {
       binding = await this.resolveActiveBinding(principal, requestedBindingId, allSpaces);
-    } else {
+    } else if (!parsed.bridgeSessionId) {
       const bindings = await this.deps.kernel.object.listThreadBindings(
         principal.workspaceId,
         { targetType: existing.targetType, targetId: existing.targetId },
@@ -677,9 +684,16 @@ export class EntityCommentService {
       target.title,
       binding,
       parsed.promptOverride,
+      parsed.bridgeSessionId,
       ctx,
     );
     if (wakeEvent) {
+      if (!binding && wakeEvent.bindingId) {
+        binding = await this.deps.kernel.object.getThreadBindingById(
+          principal.workspaceId,
+          wakeEvent.bindingId,
+        );
+      }
       await this.deps.kernel.withTx(() =>
         this.deps.kernel.object.markCommentsSentToAgent(
           principal.workspaceId,
@@ -695,5 +709,50 @@ export class EntityCommentService {
 
     this.publishCommentEvent(principal, "updated", comment, ctx);
     return { comment, binding, wakeEvent };
+  }
+
+  /**
+   * Emits a comment-mention wake for a comment created via Sync Push when it names an active
+   * thread binding. Already-released/terminal bindings degrade silently so offline comments still land.
+   */
+  async dispatchMentionWakeForSyncedComment(
+    principal: Principal,
+    comment: EntityCommentRecord,
+    targetTitle: string,
+    bindingId: ThreadBindingId,
+    allSpaces: readonly Space[],
+    ctx?: ExecutionContext,
+  ): Promise<EntityCommentRecord> {
+    let activeBinding: AdeThreadBinding;
+    try {
+      activeBinding = await this.resolveActiveBinding(principal, bindingId, allSpaces);
+    } catch (err) {
+      if (err instanceof InkadeError && err.code === "CONFLICT") {
+        return comment;
+      }
+      throw err;
+    }
+    const wake = await this.emitMentionWake(
+      principal,
+      comment,
+      targetTitle,
+      activeBinding,
+      undefined,
+      undefined,
+      ctx,
+    );
+    if (!wake) return comment;
+    await this.deps.kernel.withTx(() =>
+      this.deps.kernel.object.markCommentsSentToAgent(
+        principal.workspaceId,
+        [comment.id],
+        wake.id,
+        new Date().toISOString(),
+      ),
+    );
+    return (
+      (await this.deps.kernel.object.getCommentById(principal.workspaceId, comment.id)) ??
+      comment
+    );
   }
 }

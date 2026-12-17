@@ -4,7 +4,7 @@ import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/d
 import { cn, EditorPopoverSurface } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { EditorPortal, type EditorPortalAnchor } from "./EditorPortal.tsx";
 
 export interface RectLike {
   readonly left: number;
@@ -46,7 +46,7 @@ export interface FloatingTriggerMenuProps {
   /** Caret/trigger anchor rect in viewport coordinates (aligned with Control UI `TriggerMenuProps`). */
   readonly anchorRect: DOMRect | null;
   readonly open?: boolean | undefined;
-  readonly contextElement?: Element | null | undefined;
+  readonly contextElement?: EditorPortalAnchor;
   readonly placement?: "bottom-start" | "top-start" | undefined;
   readonly padding?: number | undefined;
   readonly offsetPx?: number | undefined;
@@ -139,10 +139,17 @@ export function FloatingTriggerMenu({
       return;
     }
 
+    const resolvedContextEl =
+      contextElement && typeof Element !== "undefined" && contextElement instanceof Element
+        ? contextElement
+        : contextElement && typeof contextElement === "object" && "current" in contextElement
+          ? contextElement.current
+          : null;
+
     const virtualEl = {
       getBoundingClientRect: () =>
         anchorRectRef.current ?? new DOMRect(left, top, Math.max(1, width ?? 1), Math.max(18, height ?? 18)),
-      ...(contextElement ? { contextElement } : {}),
+      ...(resolvedContextEl ? { contextElement: resolvedContextEl } : {}),
     };
 
     const update = (): void => {
@@ -242,13 +249,11 @@ export function FloatingTriggerMenu({
     </EditorPopoverSurface>
   );
 
-  if (portal && typeof document !== "undefined") {
-    const activeSkin = document.querySelector<HTMLElement>("[data-skin]:not([role='radio'])")?.getAttribute("data-skin") ?? undefined;
-    return createPortal(
-      <div className="contents" data-skin={activeSkin}>
+  if (portal) {
+    return (
+      <EditorPortal anchor={contextElement}>
         {content}
-      </div>,
-      document.body,
+      </EditorPortal>
     );
   }
   return content;

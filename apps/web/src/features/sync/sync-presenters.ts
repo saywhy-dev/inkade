@@ -12,7 +12,10 @@ import {
 } from "@inkade/sync-engine/browser";
 import { SqliteReplicaStore } from "@inkade/sync-engine/sqlite-adapter";
 import { createWebNamespaceStorage } from "../../lib/sync-runtime/env-and-namespace.ts";
-import { resolveMainThreadVfsFallback } from "../../lib/sync-runtime/sqlite-backend.ts";
+import {
+  resolveMainThreadVfsFallback,
+  spawnSyncSqliteWorkerPort,
+} from "../../lib/sync-runtime/sqlite-backend.ts";
 import { getActiveWebSyncRuntimeForNamespace } from "../../lib/sync-runtime/web-session-lifecycle.ts";
 import { formatTimestamp } from "../shell/dates.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
@@ -340,19 +343,9 @@ async function resetSingleNamespaceSqliteReplica(namespace: string): Promise<boo
     if (testWorkerPortFactory) {
       port = testWorkerPortFactory();
     } else if (typeof window !== "undefined" && typeof window.Worker === "function") {
-      const worker = new Worker(new URL("../../lib/sync-sqlite.worker.ts", import.meta.url), {
-        type: "module",
-        name: `inkade-sqlite-reset-${namespace}`,
-      });
-      terminateWorker = () => worker.terminate();
-      port = {
-        onmessage: null,
-        postMessage: (msg) => worker.postMessage(msg),
-        close: () => worker.terminate(),
-      };
-      worker.onmessage = (ev) => {
-        port.onmessage?.({ data: ev.data });
-      };
+      const spawned = spawnSyncSqliteWorkerPort(namespace, "inkade-sqlite-reset");
+      port = spawned.port;
+      terminateWorker = spawned.terminate;
     } else {
       return false;
     }

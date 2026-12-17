@@ -91,6 +91,11 @@ export const exportDocumentQuerySchema = z.object({
   format: z.enum(["markdown", "md", "docx"]).default("markdown"),
 });
 
+export const listRevisionsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
+});
+
 export const revisionDiffQuerySchema = z.object({
   from: z.coerce.number().int().positive(),
   to: z.coerce.number().int().positive(),

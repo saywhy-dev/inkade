@@ -1,5 +1,6 @@
 import { DEFAULT_ADHOC_CONTEXT_MAX_TOKENS, type ContextPackAdhocPromptPreset } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
 import {
   Button,
@@ -127,7 +128,9 @@ export function ContextPackExportDialog({ open }: ContextPackExportDialogProps):
   );
 
   const renderQuery = useQuery({
-    queryKey: ["context-pack-adhoc-export", request],
+    queryKey: request
+      ? inkadeQueryKeys.contextPackAdhoc(request)
+      : [...inkadeQueryKeys.contextPackPrefix(), "adhoc", null],
     queryFn: () => {
       if (!request) throw new Error("context-pack export request missing");
       return client.contextPacks.renderAdhoc(request);

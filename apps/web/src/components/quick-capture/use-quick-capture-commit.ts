@@ -15,7 +15,7 @@ import {
   type useLocalFirstCreateDocument,
 } from "@inkade/sdk/react";
 import type React from "react";
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import {
   type DrawerCaptureSubmission,
   inferCaptureTitle,
@@ -77,6 +77,7 @@ export interface UseQuickCaptureCommitParams {
   readonly submitPending: boolean;
   readonly submitCapture: (values: DrawerCaptureSubmission) => Promise<void>;
   readonly toSubmission: (liveMarkdown: string) => DrawerCaptureSubmission;
+  readonly flushPendingTags?: (() => void) | undefined;
   readonly getDismissedTaskTokenIds: () => readonly string[];
 }
 
@@ -344,7 +345,7 @@ export function useQuickCaptureCommit(params: UseQuickCaptureCommitParams) {
 
   const confirmEmptyDraft = useCallback(() => {
     form.setError("text", { type: "required", message: t("dialogs.quickCaptureEmptyError") });
-    inkadeNotifier.error(t("dialogs.quickCaptureFailed"), new Error(t("dialogs.quickCaptureEmptyError")));
+    inkadeNotifier.error(t("dialogs.quickCaptureFailed"), t("dialogs.quickCaptureEmptyError"));
   }, [form, t]);
 
   const consumeExpandInFlight = useCallback((): boolean => {
@@ -366,27 +367,34 @@ export function useQuickCaptureCommit(params: UseQuickCaptureCommitParams) {
 
   const { taskPending, runTaskCreate } = useQuickCaptureTaskCreation({ ...params, readLiveMarkdown, confirmEmptyDraft });
   const { createDocumentInline, handleExpandToFullDraft } = useQuickCaptureDocumentCreation({ ...params, readLiveMarkdown });
+  const submitInFlightRef = useRef(false);
 
   const handleCreateIntent = useCallback(async (intent: QuickCaptureCreateIntent): Promise<void> => {
-    if (submitPending || taskPending || attachmentsUploading || importingPdf) return;
+    if (submitInFlightRef.current || submitPending || taskPending || attachmentsUploading || importingPdf) return;
     if (hasPendingAttachmentRecovery()) {
       inkadeNotifier.error(t("dialogs.attachmentBindRetryRequired"));
       return;
     }
-    const values = getValues();
-    const liveMarkdown = readLiveMarkdown();
-    if (values.mode === "task") { await runTaskCreate(intent); return; }
-    if (!liveMarkdown.trim() && !values.title.trim() && getReadyAttachments().length === 0) { confirmEmptyDraft(); return; }
-    if ((intent === "open" || intent === "dispatch") && values.mode !== "daily") {
-      await createDocumentInline(intent, values, liveMarkdown);
-      return;
+    submitInFlightRef.current = true;
+    try {
+      params.flushPendingTags?.();
+      const values = getValues();
+      const liveMarkdown = readLiveMarkdown();
+      if (values.mode === "task") { await runTaskCreate(intent); return; }
+      if (!liveMarkdown.trim() && !values.title.trim() && getReadyAttachments().length === 0) { confirmEmptyDraft(); return; }
+      if ((intent === "open" || intent === "dispatch") && values.mode !== "daily") {
+        await createDocumentInline(intent, values, liveMarkdown);
+        return;
+      }
+      await submitCapture(toSubmission(liveMarkdown));
+      if (intent === "open" && values.mode === "daily") {
+        expandInFlightRef.current = true;
+        navigation.openDaily(params.targetDailyDate);
+      }
+    } finally {
+      submitInFlightRef.current = false;
     }
-    await submitCapture(toSubmission(liveMarkdown));
-    if (intent === "open" && values.mode === "daily") {
-      expandInFlightRef.current = true;
-      navigation.openDaily(params.targetDailyDate);
-    }
-  }, [attachmentsUploading, confirmEmptyDraft, createDocumentInline, expandInFlightRef, getReadyAttachments, getValues, hasPendingAttachmentRecovery, importingPdf, navigation, params.targetDailyDate, readLiveMarkdown, runTaskCreate, submitCapture, submitPending, t, taskPending, toSubmission]);
+  }, [attachmentsUploading, confirmEmptyDraft, createDocumentInline, expandInFlightRef, getReadyAttachments, getValues, hasPendingAttachmentRecovery, importingPdf, navigation, params, readLiveMarkdown, runTaskCreate, submitCapture, submitPending, t, taskPending, toSubmission]);
 
   const handleCaptureSubmit = form.handleSubmit(() => { void handleCreateIntent("create"); });
 

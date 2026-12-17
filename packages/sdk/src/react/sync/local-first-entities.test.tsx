@@ -354,11 +354,15 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
         completedTaskCount: 0,
       });
 
+      qc.setQueryData(inkadeQueryKeys.projectGuidance(prjId), { effective: null, layers: [] });
+      qc.setQueryData(inkadeQueryKeys.projectMilestones(prjId), []);
+
       const updatedProj = await bundle.projects.update.mutateAsync({
         projectId: prjId,
-        patch: { name: "Kernel Launch V2", status: "in_progress", archived: false },
+        patch: { name: "Kernel Launch V2", status: "in_progress", archived: false, guidanceDocId: docId },
       });
       expect(updatedProj.project?.name).toBe("Kernel Launch V2");
+      expect(qc.getQueryState(inkadeQueryKeys.projectGuidance(prjId))?.isInvalidated).toBe(true);
       const cachedAfterUpdate = qc.getQueryData<ProjectWithTaskStats>(inkadeQueryKeys.project(prjId));
       expect(cachedAfterUpdate?.taskStats).toEqual({ totalTaskCount: 0, completedTaskCount: 0 });
 
@@ -368,6 +372,12 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
         input: { name: "M1", description: "First" },
       });
       expect(createdMls.milestone?.id).toBe(mlsId);
+      expect(
+        qc.getQueryData<readonly { readonly id: string }[]>(inkadeQueryKeys.projectMilestones(prjId))?.map(
+          (m) => m.id,
+        ),
+      ).toEqual([mlsId]);
+      expect(qc.getQueryState(inkadeQueryKeys.projectMilestones(prjId))?.isInvalidated).toBe(true);
 
       const updatedMls = await bundle.projects.upsertMilestone.mutateAsync({
         projectId: prjId,

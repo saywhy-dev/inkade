@@ -21,6 +21,7 @@ const TONE_CLASS: Readonly<Record<InlineCalloutTone, string>> = {
 
 export interface InlineCalloutProps {
   readonly tone?: InlineCalloutTone | undefined;
+  readonly surface?: "standalone" | "embedded" | undefined;
   readonly icon?: React.ReactNode;
   readonly title?: React.ReactNode;
   readonly children?: React.ReactNode;
@@ -36,6 +37,7 @@ export interface InlineCalloutProps {
 /** Compact inline strip for warnings, hints and dismissible notices. */
 export function InlineCallout({
   tone = "neutral",
+  surface = "standalone",
   icon,
   title,
   children,
@@ -52,11 +54,15 @@ export function InlineCallout({
   return (
     <div
       className={cn(
-        "flex items-center gap-2.5 rounded-lg border px-3 py-2 text-xs",
+        "flex items-center gap-2.5 text-xs",
+        surface === "embedded"
+          ? "rounded-[var(--nest-radius,var(--radius-control))] border-0 px-2.5 py-1.5"
+          : "rounded-lg border px-3 py-2",
         TONE_CLASS[tone],
         className,
       )}
-      data-slot={dataSlot}
+      data-inkade-surface={surface}
+      data-slot={dataSlot ?? "inline-callout"}
       data-testid={testId}
       data-tone={tone}
       role={role}

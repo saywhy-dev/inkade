@@ -242,7 +242,7 @@ export function BackupIngestAudioPanel(): React.ReactElement {
       </SettingRow>
 
       {audioResult ? (
-        <div className="mx-4 mb-3 flex flex-col gap-2 rounded-lg border border-border/70 bg-background/60 p-3 text-xs sm:mx-5">
+        <div className="mx-4 mb-3 flex flex-col gap-2 bg-muted/15 p-3 text-xs sm:mx-5">
           <div className="flex items-center justify-between gap-2">
             <span className="font-semibold text-foreground">{t("ingestHub.audioResultPreview")}</span>
             {audioResult.document ? (

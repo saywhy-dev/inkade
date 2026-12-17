@@ -6,6 +6,7 @@ import {
   matchesEntityTypePattern,
   resolveAllowedSpaceIds,
   type ActorType,
+  type ApiTokenId,
   type CalendarEventInstance,
   type CalendarScheduleOverview,
   type CalendarScheduledTaskItem,
@@ -37,6 +38,7 @@ import {
   type FetchFn,
   type SafeFetchTransport,
 } from "../lib/ssrf-fetch.ts";
+import { generateRawCalendarFeedToken, sha256Hex } from "../auth/tokens.ts";
 import { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import {
@@ -52,6 +54,8 @@ import {
   parseWindowBoundary,
 } from "./calendar-service-ics.ts";
 import {
+  assertAdminPrincipal,
+  assertPrincipalGovernanceAllowed,
   assertScope,
   buildEntityScopePushdown,
   getAllWorkspaceSpaces,
@@ -636,5 +640,49 @@ export class CalendarService {
       });
     }
     return { events, tasks };
+  }
+
+  async createFeedToken(
+    principal: Principal,
+  ): Promise<{
+    readonly tokenId: ApiTokenId;
+    readonly rawToken: string;
+    readonly expiresAt: string;
+  }> {
+    assertPrincipalGovernanceAllowed(principal, "calendar.feed_token.create");
+    const allSpaces = await getAllWorkspaceSpaces(this.deps.kernel, principal.workspaceId);
+    assertAdminPrincipal(principal, allSpaces);
+
+    const FEED_TOKEN_TTL_DAYS = 90;
+    const expiresAt = new Date(
+      Date.now() + FEED_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
+    ).toISOString();
+    const issuerRef =
+      principal.kind === "token"
+        ? `token:${principal.tokenId}`
+        : `user:${principal.userId}`;
+    const { rawToken, tokenPrefix } = generateRawCalendarFeedToken();
+    const tokenHash = await sha256Hex(rawToken);
+    const created = await this.deps.kernel.workspaceAuth.createApiToken(principal.workspaceId, {
+      name: "Calendar ICS Feed",
+      scope: {
+        permission: "read",
+        spaceIds: principal.scope.spaceIds,
+        includeDescendants: principal.scope.includeDescendants,
+        ...(principal.scope.tagAllowlist !== undefined
+          ? { tagAllowlist: principal.scope.tagAllowlist }
+          : {}),
+        ...(principal.scope.allowedTrustTiers !== undefined
+          ? { allowedTrustTiers: principal.scope.allowedTrustTiers }
+          : {}),
+        allowedEntityTypes: ["task"],
+        denyHardDelete: true,
+      },
+      issuerRef,
+      tokenHash,
+      tokenPrefix,
+      expiresAt,
+    });
+    return { tokenId: created.id, rawToken, expiresAt };
   }
 }

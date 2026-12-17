@@ -1,5 +1,4 @@
 import {
-  asTaskId,
   type DocumentId,
   type DocumentRecord,
   type EntityCommentId,
@@ -15,9 +14,6 @@ import {
 } from "@inkade/editor/core";
 import { isInkadeApiError } from "@inkade/sdk";
 import {
-  useInkadeEntityLinks,
-  useInkadeTasks,
-  useInkadeWorkflowStates,
   useOptionalSyncEngine,
   useSyncMergeReviews,
 } from "@inkade/sdk/react";
@@ -43,6 +39,7 @@ import { buildDocumentHeaderProps, buildDocumentReviewProps } from "./document-d
 import { DocumentDetailStage } from "./DocumentDetailStage.tsx";
 import {
   buildDocumentRailMarginaliaProps,
+  useLinkedTasksByCommentId,
   type LinkedCommentTaskSummary,
 } from "./document-marginalia-bridge.ts";
 import {
@@ -182,39 +179,6 @@ function DetailScrollCanvas({
       )}
     </div>
   );
-}
-
-function useLinkedTasksByCommentId(
-  doc: DocumentRecord,
-  enabled: boolean,
-  untitledLabel: string,
-): Readonly<Record<string, readonly LinkedCommentTaskSummary[]>> {
-  const linksQuery = useInkadeEntityLinks({ dstType: "document", dstId: doc.id }, { enabled });
-  const tasksQuery = useInkadeTasks({ spaceId: doc.spaceId, includeCompleted: true, limit: 200 }, { enabled });
-  const statesQuery = useInkadeWorkflowStates({}, { enabled });
-
-  return useMemo(() => {
-    const links = linksQuery.data ?? [];
-    if (links.length === 0) return {};
-    const taskById = new Map((tasksQuery.data ?? []).map((task) => [task.id, task]));
-    const stateById = new Map((statesQuery.data ?? []).map((s) => [s.id, s]));
-    const map: Record<string, LinkedCommentTaskSummary[]> = {};
-    for (const link of links) {
-      if (link.srcType !== "task" || link.dstId !== doc.id) continue;
-      const commentId = link.anchor?.blockKey;
-      if (!commentId) continue;
-      const task = taskById.get(asTaskId(link.srcId));
-      if (!task || task.trashedAt !== null) continue;
-      const wfState = stateById.get(task.statusId);
-      const list = map[commentId] ?? (map[commentId] = []);
-      list.push({
-        id: task.id,
-        title: task.title.trim() || untitledLabel,
-        completed: task.completedAt !== null || wfState?.category === "completed",
-      });
-    }
-    return map;
-  }, [doc.id, linksQuery.data, statesQuery.data, tasksQuery.data, untitledLabel]);
 }
 
 function DocumentDetailBodyContent({
@@ -386,6 +350,39 @@ function DocumentDetailViewWithState({
     setHistoryReviewOpen(false);
   }, [setHistoryReviewOpen, state.documentId]);
 
+  const providerValue = useMemo<DocumentAnnotationUiState>(
+    () => ({
+      ...annotationUi,
+      deliveryReceipts: review.deliveryReceipts,
+      setDeliveryReceipts: review.setDeliveryReceipts,
+      setShowAgentDiff: review.setShowAgentDiff,
+      onBatchRevisionReady: review.onBatchRevisionReady,
+      onAskFromComment: doc
+        ? (comment) => {
+            const quote = comment.anchor?.quote ?? "";
+            state.openDispatch({
+              target: { entityType: "document", entityId: doc.id },
+              spaceId: doc.spaceId,
+              title: doc.title,
+              selectionAnchor: { quote },
+              excerpt: quote,
+              defaultTitle: t("document.askPrefix", { quote: quote.slice(0, 60) }),
+            });
+          }
+        : undefined,
+    }),
+    [
+      annotationUi,
+      doc,
+      review.deliveryReceipts,
+      review.onBatchRevisionReady,
+      review.setDeliveryReceipts,
+      review.setShowAgentDiff,
+      state,
+      t,
+    ],
+  );
+
   const wrapWorkspace = (content: React.ReactElement, header?: React.ReactElement): React.ReactElement => {
     const layout = state.embeddedInList ? content : (
       <WorkspaceLayout
@@ -393,7 +390,7 @@ function DocumentDetailViewWithState({
         {...(doc && state.documentId ? { rightRail: { toc: <DocumentOutlineSidebarPanel bindings={review.bindingsQuery.data ?? EMPTY_BINDINGS} comments={review.activeComments ?? EMPTY_COMMENTS} onOpenThreadsTab={state.handleOpenThreadsTab} onScrollToComment={stage.scrollToComment} onScrollToHeading={stage.scrollToHeading} store={stage.activeHeadingStore} toc={stage.toc} />, inspectorDocument: doc } } : {})}
       >{content}</WorkspaceLayout>
     );
-    return <DocumentAnnotationUiProvider value={annotationUi}>{layout}</DocumentAnnotationUiProvider>;
+    return <DocumentAnnotationUiProvider value={providerValue}>{layout}</DocumentAnnotationUiProvider>;
   };
 
   if (!doc && docQuery.isPending) return wrapWorkspace(<DocumentDetailSkeleton isSplitOpen={state.isLgUp && stage.splitMode !== "closed"} />);

@@ -1,3 +1,4 @@
+import { useInkadeTranslation } from "@inkade/i18n";
 import {
   InkadeApiError,
   inkadeQueryKeys,
@@ -154,13 +155,14 @@ async function runForcedRevocationCleanup(
   identity: SessionIdentity,
   generation: number,
   error: unknown,
+  purgeFallbackMessage: string,
 ): Promise<boolean> {
   try {
     const outcome = await performForcedSessionWipe("token_revoked", { identity, generation });
     if (!outcome.handled) return false;
     if (outcome.retryRequired || !outcome.localCleared) {
       sessionConnectivityStore.setSyncPurgeError(
-        outcome.localError ?? "Failed to physically clear revoked session stores",
+        outcome.localError ?? purgeFallbackMessage,
       );
     }
     return true;
@@ -191,6 +193,7 @@ async function runOnlineSessionReverify(options: {
   readonly seededOfflineRef: React.RefObject<boolean>;
   readonly refetchRef: React.RefObject<() => void>;
   readonly setOfflineSnapshot: React.Dispatch<React.SetStateAction<CachedSessionSnapshot | null>>;
+  readonly purgeFallbackMessage: string;
 }): Promise<void> {
   const {
     client,
@@ -200,6 +203,7 @@ async function runOnlineSessionReverify(options: {
     seededOfflineRef,
     refetchRef,
     setOfflineSnapshot,
+    purgeFallbackMessage,
   } = options;
   const cachedSnapshot = readCachedSessionSnapshot(snapshotOrigin);
   const capturedIdentity = resolveCurrentWebSessionIdentity({ client, snapshot: cachedSnapshot });
@@ -245,7 +249,12 @@ async function runOnlineSessionReverify(options: {
     }
     if (isAuthRejection(err) || !isUnreachableServerError(err)) {
       if (isTokenRevokedError(err)) {
-        const handled = await runForcedRevocationCleanup(capturedIdentity, capturedGeneration, err);
+        const handled = await runForcedRevocationCleanup(
+          capturedIdentity,
+          capturedGeneration,
+          err,
+          purgeFallbackMessage,
+        );
         if (!mountedRef.current || !handled) return;
         sessionConnectivityStore.setSyncAuthAction({ kind: "token_revoked", ...extractAuthReason(err) });
       } else if (isInkadeApiError(err) && err.status === 403) {
@@ -286,6 +295,7 @@ function useSyncAuthSnapshotEffect(options: {
   readonly queryClient: QueryClient;
   readonly seededOfflineRef: React.RefObject<boolean>;
   readonly setOfflineSnapshot: React.Dispatch<React.SetStateAction<CachedSessionSnapshot | null>>;
+  readonly purgeFallbackMessage: string;
 }): void {
   const {
     client,
@@ -301,6 +311,7 @@ function useSyncAuthSnapshotEffect(options: {
     offlineSnapshot,
     seededOfflineRef,
     setOfflineSnapshot,
+    purgeFallbackMessage,
   } = options;
   const boundSessionRef = useRef<{
     readonly identity: SessionIdentity;
@@ -350,6 +361,7 @@ function useSyncAuthSnapshotEffect(options: {
             eventTarget.identity,
             eventTarget.generation,
             whoamiError,
+            purgeFallbackMessage,
           );
           if (!effectActive || !handled) return;
           seededOfflineRef.current = false;
@@ -428,6 +440,7 @@ function useSyncAuthSnapshotEffect(options: {
     queryClient,
     seededOfflineRef,
     setOfflineSnapshot,
+    purgeFallbackMessage,
     snapshotOrigin,
     whoamiData,
     whoamiError,
@@ -440,6 +453,8 @@ export function useAuthOfflineFallback(params: UseAuthOfflineFallbackParams): {
   readonly effectiveOfflineSnapshot: CachedSessionSnapshot | null;
   readonly reverifyOnlineSession: () => Promise<void>;
 } {
+  const { t } = useInkadeTranslation();
+  const purgeFallbackMessage = t("auth.revokedSessionPurgeFailed");
   const {
     client,
     queryClient,
@@ -489,6 +504,7 @@ export function useAuthOfflineFallback(params: UseAuthOfflineFallbackParams): {
     queryClient,
     seededOfflineRef,
     setOfflineSnapshot,
+    purgeFallbackMessage,
   });
 
   const shouldTryOfflineCache =
@@ -525,11 +541,12 @@ export function useAuthOfflineFallback(params: UseAuthOfflineFallbackParams): {
         seededOfflineRef,
         refetchRef,
         setOfflineSnapshot,
+        purgeFallbackMessage,
       });
     } finally {
       reverifyingRef.current = false;
     }
-  }, [client, embed, queryClient, snapshotOrigin]);
+  }, [client, embed, purgeFallbackMessage, queryClient, snapshotOrigin]);
 
   useOnlineReverifyProbe(effectiveOfflineSnapshot, reverifyOnlineSession);
 

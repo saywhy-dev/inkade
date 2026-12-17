@@ -1,5 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
+  Button,
   cn,
   Input,
   Popover,
@@ -7,9 +8,9 @@ import {
   PopoverTrigger,
   SelectPopoverList,
 } from "@inkade/ui";
-import { SearchIcon } from "@inkade/ui/icons";
+import { CloseIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 export interface EntityPickerOption<T extends string = string> {
   readonly value: T;
@@ -20,6 +21,7 @@ export interface EntityPickerOption<T extends string = string> {
   readonly shortcut?: string | undefined;
   readonly trailing?: React.ReactNode | undefined;
   readonly disabled?: boolean | undefined;
+  readonly skipValueMatch?: boolean | undefined;
 }
 
 export interface EntityPickerPopoverBaseProps<T extends string = string> {
@@ -27,8 +29,12 @@ export interface EntityPickerPopoverBaseProps<T extends string = string> {
   readonly options: readonly EntityPickerOption<T>[];
   readonly open?: boolean | undefined;
   readonly onOpenChange?: ((open: boolean) => void) | undefined;
+  readonly disabled?: boolean | undefined;
   readonly align?: "start" | "center" | "end" | undefined;
   readonly side?: "top" | "bottom" | "left" | "right" | undefined;
+  readonly searchMode?: "always" | "auto" | undefined;
+  readonly searchThreshold?: number | undefined;
+  readonly searchableCount?: number | undefined;
   readonly searchPlaceholder?: string | undefined;
   readonly emptyLabel?: string | undefined;
   readonly popupClassName?: string | undefined;
@@ -70,7 +76,7 @@ function matchesPickerOption<T extends string>(
     option.label.toLowerCase().includes(normalizedQuery) ||
     Boolean(option.description?.toLowerCase().includes(normalizedQuery)) ||
     Boolean(option.keywords?.toLowerCase().includes(normalizedQuery)) ||
-    option.value.toLowerCase().includes(normalizedQuery)
+    (!option.skipValueMatch && option.value.toLowerCase().includes(normalizedQuery))
   );
 }
 
@@ -78,7 +84,7 @@ const DIGIT_KEYS = new Set(["1", "2", "3", "4", "5", "6", "7", "8", "9"]);
 
 /** `Alt+1..9` quick-pick, or a bare `1..9` while the query is still empty. */
 function resolveDigitQuickPickIndex(
-  event: React.KeyboardEvent<HTMLInputElement>,
+  event: React.KeyboardEvent<HTMLElement>,
   query: string,
 ): number | null {
   if (!DIGIT_KEYS.has(event.key)) return null;
@@ -89,16 +95,17 @@ function resolveDigitQuickPickIndex(
 }
 
 function useEntityPickerState<T extends string>(props: EntityPickerPopoverProps<T>) {
-  const { options, open: controlledOpen, onOpenChange, onCreateOption } = props;
+  const { options, open: controlledOpen, onOpenChange, onCreateOption, disabled = false } = props;
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const isControlled = controlledOpen !== undefined;
-  const open = isControlled ? controlledOpen : uncontrolledOpen;
+  const open = disabled ? false : isControlled ? controlledOpen : uncontrolledOpen;
   const isMultiple = props.multiple === true;
 
   const setOpen = useCallback(
     (next: boolean) => {
+      if (disabled && next) return;
       if (!next) {
         setQuery("");
         setActiveIndex(0);
@@ -106,7 +113,7 @@ function useEntityPickerState<T extends string>(props: EntityPickerPopoverProps<
       if (!isControlled) setUncontrolledOpen(next);
       onOpenChange?.(next);
     },
-    [isControlled, onOpenChange],
+    [disabled, isControlled, onOpenChange],
   );
 
   const selectedSet = useMemo(
@@ -122,7 +129,11 @@ function useEntityPickerState<T extends string>(props: EntityPickerPopoverProps<
   const canCreate = Boolean(
     onCreateOption &&
       trimmedQuery &&
-      !options.some((opt) => opt.label.toLowerCase() === normalizedQuery || opt.value.toLowerCase() === normalizedQuery),
+      !options.some(
+        (opt) =>
+          opt.label.toLowerCase() === normalizedQuery ||
+          (!opt.skipValueMatch && opt.value.toLowerCase() === normalizedQuery),
+      ),
   );
   const safeActiveIndex = filteredOptions.length === 0 ? 0 : Math.min(activeIndex, filteredOptions.length - 1);
 
@@ -150,7 +161,7 @@ function useEntityPickerState<T extends string>(props: EntityPickerPopoverProps<
     if (!isMultiple) setOpen(false);
   }, [isMultiple, onCreateOption, setOpen, trimmedQuery]);
 
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>): void => {
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLElement>): void => {
     if (event.nativeEvent.isComposing) return;
     const digitIndex = resolveDigitQuickPickIndex(event, query);
     if (digitIndex !== null) {
@@ -158,8 +169,8 @@ function useEntityPickerState<T extends string>(props: EntityPickerPopoverProps<
       if (digitTarget) {
         event.preventDefault();
         selectOption(digitTarget);
+        return;
       }
-      return;
     }
     if (event.key === "ArrowDown" && filteredOptions.length > 0) {
       event.preventDefault();
@@ -189,37 +200,93 @@ function useEntityPickerState<T extends string>(props: EntityPickerPopoverProps<
   };
 }
 
+const DEFAULT_AUTO_SEARCH_THRESHOLD = 5;
+
 export function EntityPickerPopover<T extends string = string>(
   props: EntityPickerPopoverProps<T>,
 ): React.ReactElement {
   const {
     trigger, align = "start", side = "bottom", searchPlaceholder, emptyLabel, popupClassName,
     testId, headerSlot, footerSlot, showDigitHints,
+    searchMode = "always", searchThreshold = DEFAULT_AUTO_SEARCH_THRESHOLD, searchableCount,
   } = props;
   const { t } = useInkadeTranslation();
   const s = useEntityPickerState(props);
+  const effectiveSearchCount = searchableCount ?? props.options.length;
+  const showExplicitSearch = searchMode === "always" || effectiveSearchCount > searchThreshold;
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const digitHintsEnabled =
     showDigitHints ?? (s.isMultiple === false && s.filteredOptions.length > 1 && s.filteredOptions.length <= 9);
+
+  useEffect(() => {
+    if (s.open && !showExplicitSearch) {
+      containerRef.current?.focus();
+    }
+  }, [s.open, showExplicitSearch]);
+
+  const handleContainerKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+    s.handleKeyDown(event);
+    if (event.defaultPrevented || event.nativeEvent.isComposing || showExplicitSearch) return;
+    if (event.key === "Backspace" && s.query.length > 0) {
+      event.preventDefault();
+      s.setQuery((prev) => prev.slice(0, -1));
+      s.setActiveIndex(0);
+    } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      s.setQuery((prev) => prev + event.key);
+      s.setActiveIndex(0);
+    }
+  };
 
   return (
     <Popover onOpenChange={s.setOpen} open={s.open}>
       <PopoverTrigger render={trigger} />
       <PopoverPopup align={align} className={cn("w-60", popupClassName)} side={side} sideOffset={4} viewportClassName="p-1.5">
-        <div className="flex flex-col gap-1" data-testid={testId}>
+        <div
+          className="flex flex-col gap-1 outline-none"
+          data-testid={testId}
+          onKeyDown={handleContainerKeyDown}
+          ref={containerRef}
+          tabIndex={showExplicitSearch ? undefined : -1}
+        >
           {headerSlot}
-          <Input
-            aria-label={searchPlaceholder ?? t("common.pickerSearchPlaceholder")}
-            autoFocus
-            onChange={(e) => {
-              s.setQuery(e.target.value);
-              s.setActiveIndex(0);
-            }}
-            onKeyDown={s.handleKeyDown}
-            placeholder={searchPlaceholder ?? t("common.pickerSearchPlaceholder")}
-            size="xs"
-            startAddon={<SearchIcon />}
-            value={s.query}
-          />
+          {showExplicitSearch ? (
+            <Input
+              aria-label={searchPlaceholder ?? t("common.pickerSearchPlaceholder")}
+              autoFocus
+              onChange={(e) => {
+                s.setQuery(e.target.value);
+                s.setActiveIndex(0);
+              }}
+              onKeyDown={s.handleKeyDown}
+              placeholder={searchPlaceholder ?? t("common.pickerSearchPlaceholder")}
+              size="xs"
+              startAddon={<SearchIcon />}
+              value={s.query}
+            />
+          ) : s.query.length > 0 ? (
+            <div
+              className="flex items-center justify-between gap-1 rounded-md border border-border/60 bg-muted/40 px-2 py-1 text-xs text-muted-foreground"
+              data-testid={testId ? `${testId}-type-filter` : undefined}
+            >
+              <SearchIcon className="size-3 shrink-0" />
+              <span className="min-w-0 flex-1 truncate font-medium text-foreground">{s.query}</span>
+              <Button
+                aria-label={t("common.clear")}
+                className="size-4 shrink-0"
+                onClick={() => {
+                  s.setQuery("");
+                  s.setActiveIndex(0);
+                }}
+                size="icon-xs"
+                type="button"
+                variant="ghost"
+              >
+                <CloseIcon className="size-2.5" />
+              </Button>
+            </div>
+          ) : null}
           <SelectPopoverList<T>
             activeIndex={s.safeActiveIndex}
             createOption={

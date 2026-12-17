@@ -75,7 +75,7 @@ describe("PreferencesServerSyncBridge (usePreferencesBidirectionalSync delegatio
     const serverRecord: UserPreferencesRecord = {
       preferences: mergeUserPreferences(cloneDefaultUserPreferences(), {
         library: { viewMode: "grid" },
-        appearance: { uiSkinId: "linear" },
+        tasks: { viewMode: "board" },
       }),
       updatedAt: "2026-06-01T10:00:00.000Z",
     };
@@ -95,7 +95,8 @@ describe("PreferencesServerSyncBridge (usePreferencesBidirectionalSync delegatio
       () => usePreferencesStore.getState().preferences.library.viewMode === "grid",
       { label: "initial server preferences pull" },
     );
-    expect(usePreferencesStore.getState().uiSkinId).toBe("linear");
+    expect(usePreferencesStore.getState().preferences.tasks.viewMode).toBe("board");
+    expect(usePreferencesStore.getState().uiSkinId).toBe("inkade");
 
     await act(async () => {
       harness.window.dispatchEvent(new harness.window.Event("offline"));
@@ -103,9 +104,17 @@ describe("PreferencesServerSyncBridge (usePreferencesBidirectionalSync delegatio
     });
     await act(async () => {
       usePreferencesStore.getState().setUiSkinId("minimal");
+      usePreferencesStore.getState().setAccentPreset("sage");
       await Promise.resolve();
     });
-    expect(usePreferencesStore.getState().pendingServerPatch?.appearance?.uiSkinId).toBe("minimal");
+    // Device-only appearance edits stay local and never enter pendingServerPatch.
+    expect(usePreferencesStore.getState().pendingServerPatch).toBeNull();
+
+    await act(async () => {
+      usePreferencesStore.getState().updatePreferences({ reader: { fontSize: "lg" } });
+      await Promise.resolve();
+    });
+    expect(usePreferencesStore.getState().pendingServerPatch?.reader?.fontSize).toBe("lg");
     expect(sentPatches).toHaveLength(0);
 
     await act(async () => {
@@ -116,10 +125,12 @@ describe("PreferencesServerSyncBridge (usePreferencesBidirectionalSync delegatio
     await waitForCondition(() => sentPatches.length === 1, {
       label: "offline patch flushed after online event",
     });
-    expect(sentPatches[0]?.appearance?.uiSkinId).toBe("minimal");
+    expect(sentPatches[0]?.reader?.fontSize).toBe("lg");
     await waitForCondition(() => usePreferencesStore.getState().pendingServerPatch === null, {
       label: "pendingServerPatch cleared after server ack",
     });
+    expect(usePreferencesStore.getState().uiSkinId).toBe("minimal");
+    expect(usePreferencesStore.getState().accentPreset).toBe("sage");
   });
 
   test("flushes pending edits immediately on pagehide", async () => {
@@ -156,5 +167,103 @@ describe("PreferencesServerSyncBridge (usePreferencesBidirectionalSync delegatio
       label: "pagehide flushes pending patch immediately",
     });
     expect(sentPatches[0]?.reader?.paper).toBe("sepia");
+  });
+
+  test("passes real principalKey so switching whoami principal re-hydrates and pulls the new user's preferences", async () => {
+    let prefsGetCalls = 0;
+    const alicePrefs: UserPreferencesRecord = {
+      preferences: mergeUserPreferences(cloneDefaultUserPreferences(), { library: { viewMode: "grid" } }),
+      updatedAt: "2026-06-01T10:00:00.000Z",
+    };
+    const bobPrefs: UserPreferencesRecord = {
+      preferences: mergeUserPreferences(cloneDefaultUserPreferences(), { library: { viewMode: "table" } }),
+      updatedAt: "2026-06-02T10:00:00.000Z",
+    };
+    let currentUser: "alice" | "bob" = "alice";
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/api/v1/preferences")) {
+        prefsGetCalls += 1;
+        return Promise.resolve(
+          new Response(JSON.stringify(currentUser === "alice" ? alicePrefs : bobPrefs), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } }),
+      );
+    });
+
+    const queryClient = (await import("../../../test-utils/render-with-app.tsx")).createTestQueryClient();
+    const { inkadeQueryKeys } = await import("@inkade/sdk");
+    queryClient.setQueryData(inkadeQueryKeys.whoami(), {
+      workspaceId: "ws_1",
+      principalKind: "user",
+      userId: "usr_alice",
+      tokenId: null,
+      tokenName: "Alice",
+      scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+      visibleSpaces: [],
+      effectiveSummary: {
+        permission: "admin",
+        allowedSpaceIds: "*",
+        includeDescendants: true,
+        tagAllowlist: null,
+        allowedEntityTypes: null,
+        allowedTrustTiers: null,
+        denyHardDelete: false,
+      },
+      workspaceRole: "owner",
+      workspaces: [],
+    });
+
+    mounted = await renderWithApp(<PreferencesServerSyncBridge />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+
+    await waitForCondition(
+      () => usePreferencesStore.getState().preferences.library.viewMode === "grid",
+      { label: "Alice preferences pulled" },
+    );
+    const getsAfterAlice = prefsGetCalls;
+
+    // Switch identity to Bob without unmounting or manual invalidateQueries: principalKey change + local clear must re-hydrate & pull Bob's prefs
+    currentUser = "bob";
+    const { clearUserScopedLocalStorage } = await import("../../../lib/user-scoped-storage.ts");
+    act(() => {
+      clearUserScopedLocalStorage();
+      expect(usePreferencesStore.getState().preferences.library.viewMode).toBe("list");
+      expect(usePreferencesStore.getState().updatedAt).toBeNull();
+      expect(harness!.window.localStorage.getItem("inkade:preferences:v1")).toBeNull();
+      queryClient.setQueryData(inkadeQueryKeys.whoami(), {
+        workspaceId: "ws_1",
+        principalKind: "user",
+        userId: "usr_bob",
+        tokenId: null,
+        tokenName: "Bob",
+        scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+        visibleSpaces: [],
+        effectiveSummary: {
+          permission: "admin",
+          allowedSpaceIds: "*",
+          includeDescendants: true,
+          tagAllowlist: null,
+          allowedEntityTypes: null,
+          allowedTrustTiers: null,
+          denyHardDelete: false,
+        },
+        workspaceRole: "owner",
+        workspaces: [],
+      });
+    });
+
+    await waitForCondition(
+      () => usePreferencesStore.getState().preferences.library.viewMode === "table" && prefsGetCalls > getsAfterAlice,
+      { label: "Bob preferences hydrated after principalKey change" },
+    );
   });
 });

@@ -1,4 +1,5 @@
 import {
+  asSpaceId,
   projectKeyPrefixSchema,
   type ProjectRecord,
   type ProjectStatus,
@@ -35,6 +36,7 @@ import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DraftDiscardCallout, useDraftCloseGuard } from "../../components/quick-capture/quick-capture-surface.tsx";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import { SpacePicker } from "../shell/pickers/SpacePicker.tsx";
 import {
   deriveProjectKeyPrefix,
   getProjectStatusLabelKey,
@@ -125,12 +127,15 @@ function AdvancedProjectSettings({
       {!spaceLocked ? (
         <div className="flex flex-col gap-1">
           <span className="text-xs font-medium text-foreground">{t("projects.spaceLabel")}</span>
-          <Select onValueChange={(v) => v && onPatch({ spaceId: v })} value={draft.spaceId}>
-            <SelectTrigger data-testid="create-project-space" size="sm">
-              <SelectValue>{activeSpaces.find((s) => s.id === draft.spaceId)?.name ?? ""}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup>{activeSpaces.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectPopup>
-          </Select>
+          <SpacePicker
+            ariaLabel={t("projects.spaceLabel")}
+            className="w-full"
+            onChange={(nextSpaceId) => onPatch({ spaceId: nextSpaceId })}
+            size="sm"
+            spaces={activeSpaces}
+            testId="create-project-space"
+            value={draft.spaceId ? asSpaceId(draft.spaceId) : null}
+          />
         </div>
       ) : null}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -208,12 +213,15 @@ function CreateProjectForm({
               {!spaceLocked ? (
                 <div className="flex w-44 flex-col gap-1">
                   <span className="text-xs font-medium text-foreground">{t("projects.spaceLabel")}</span>
-                  <Select onValueChange={(v) => v && onPatch({ spaceId: v })} value={draft.spaceId}>
-                    <SelectTrigger data-testid="create-project-space" size="sm">
-                      <SelectValue>{activeSpaces.find((s) => s.id === draft.spaceId)?.name ?? ""}</SelectValue>
-                    </SelectTrigger>
-                    <SelectPopup>{activeSpaces.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectPopup>
-                  </Select>
+                  <SpacePicker
+                    ariaLabel={t("projects.spaceLabel")}
+                    className="w-full"
+                    onChange={(nextSpaceId) => onPatch({ spaceId: nextSpaceId })}
+                    size="sm"
+                    spaces={activeSpaces}
+                    testId="create-project-space"
+                    value={draft.spaceId ? asSpaceId(draft.spaceId) : null}
+                  />
                 </div>
               ) : null}
             </div>

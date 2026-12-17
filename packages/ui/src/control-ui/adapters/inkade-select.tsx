@@ -4,7 +4,6 @@ import { Select as BaseSelect } from "@base-ui/react/select";
 import { useSkin } from "@ctrl-ui/react/skin-provider";
 import {
   Select as CuSelect,
-  SelectContent as CuSelectContent,
   SelectGroup as CuSelectGroup,
   SelectGroupLabel as CuSelectGroupLabel,
   SelectItem as CuSelectItem,
@@ -12,10 +11,17 @@ import {
   SelectTrigger as CuSelectTrigger,
   SelectValue as CuSelectValue,
   type SelectContentProps as CuSelectContentProps,
+  type SelectProps as CuSelectProps,
   type SelectTriggerProps as CuSelectTriggerProps,
 } from "@ctrl-ui/react/ui/select";
 import type React from "react";
 import { useId } from "react";
+import {
+  InkadeOverlayAnchorProvider,
+  splitInkadePortalScopeAttrs,
+  useInkadePortalScope,
+  useRegisterOverlayTriggerRef,
+} from "../../lib/overlay-scope.tsx";
 import { cn } from "../../lib/utils.ts";
 import { ScrollArea } from "./inkade-scroll-area.tsx";
 
@@ -47,7 +53,15 @@ function stripHeightClasses(className: string): string {
     .join(" ");
 }
 
-export const Select = CuSelect;
+export function Select<TValue extends string = string>(
+  props: CuSelectProps<TValue>,
+): React.ReactElement {
+  return (
+    <InkadeOverlayAnchorProvider>
+      <CuSelect<TValue> {...props} />
+    </InkadeOverlayAnchorProvider>
+  );
+}
 
 export function SelectTrigger({
   className,
@@ -55,11 +69,16 @@ export function SelectTrigger({
   "aria-label": ariaLabel,
   "aria-labelledby": ariaLabelledBy,
   children,
+  ref,
   ...props
-}: Omit<CuSelectTriggerProps, "size"> & { size?: SelectSize | undefined }): React.ReactElement {
+}: Omit<CuSelectTriggerProps, "size"> & {
+  size?: SelectSize | undefined;
+  ref?: React.Ref<HTMLButtonElement> | undefined;
+}): React.ReactElement {
   const sizing = SIZE_MAP[size];
   const fallbackLabelId = useId();
   const hasExplicitName = Boolean(ariaLabel || ariaLabelledBy);
+  const triggerRef = useRegisterOverlayTriggerRef(ref);
   const sizingClassName = hasExplicitHeightClass(className)
     ? stripHeightClasses(sizing.className)
     : sizing.className;
@@ -69,6 +88,7 @@ export function SelectTrigger({
       aria-label={ariaLabel}
       aria-labelledby={hasExplicitName ? ariaLabelledBy : fallbackLabelId}
       className={cn(sizingClassName, className)}
+      ref={triggerRef}
       size={sizing.size}
     >
       {hasExplicitName ? (
@@ -100,6 +120,12 @@ export type SelectPopupProps = Omit<CuSelectContentProps, "ref"> & {
     | undefined;
 };
 
+function renderListAsScrollViewport(
+  viewportProps: React.HTMLAttributes<HTMLDivElement>,
+): React.ReactElement {
+  return <BaseSelect.List {...viewportProps} />;
+}
+
 /** Inkade calls this `SelectPopup`; Control UI calls it `SelectContent`. */
 export function SelectPopup({
   portalContainer,
@@ -112,58 +138,54 @@ export function SelectPopup({
   alignOffset,
   collisionBoundary,
   collisionPadding,
+  style,
   ...props
 }: SelectPopupProps): React.ReactElement {
   const skin = useSkin();
-  if (portalContainer !== undefined) {
-    return (
-      <BaseSelect.Portal container={portalContainer}>
-        <BaseSelect.Positioner
-          align={align}
-          alignItemWithTrigger={alignItemWithTrigger ?? skin.selectAlignItemWithTrigger ?? false}
-          alignOffset={alignOffset}
-          className="z-[var(--z-popup)]"
-          collisionBoundary={collisionBoundary}
-          collisionPadding={collisionPadding}
-          data-skin={skin.id || undefined}
-          side={side}
-          sideOffset={sideOffset}
-        >
-          <BaseSelect.Popup
-            className={cn(
-              "grid min-w-[var(--anchor-width)] grid-rows-[minmax(0,1fr)]",
-              className,
-            )}
-            data-control-family="popup"
-            data-control-ui="select"
-            data-popup-kind="select"
-            data-popup-part="list-surface"
-            data-slot="content"
-            data-surface="floating"
-            {...props}
-          >
-            <ScrollArea className="max-h-72">
-              <BaseSelect.List>{children}</BaseSelect.List>
-            </ScrollArea>
-          </BaseSelect.Popup>
-        </BaseSelect.Positioner>
-      </BaseSelect.Portal>
-    );
-  }
+  const { scopeAttrs, popupZStyle } = useInkadePortalScope({
+    anchor: portalContainer,
+  });
+  const { sepiaClassName, dataAttrs, portalProps } = splitInkadePortalScopeAttrs(scopeAttrs);
+
   return (
-    <CuSelectContent
-      align={align}
-      alignItemWithTrigger={alignItemWithTrigger}
-      alignOffset={alignOffset}
-      className={className}
-      collisionBoundary={collisionBoundary}
-      collisionPadding={collisionPadding}
-      side={side}
-      sideOffset={sideOffset}
-      {...props}
+    <BaseSelect.Portal
+      {...(portalContainer !== undefined ? { container: portalContainer } : {})}
+      {...portalProps}
     >
-      {children}
-    </CuSelectContent>
+      <BaseSelect.Positioner
+        {...dataAttrs}
+        align={align}
+        alignItemWithTrigger={alignItemWithTrigger ?? skin.selectAlignItemWithTrigger ?? false}
+        alignOffset={alignOffset}
+        className="z-[var(--z-popup)]"
+        collisionBoundary={collisionBoundary}
+        collisionPadding={collisionPadding}
+        side={side}
+        sideOffset={sideOffset}
+        style={popupZStyle}
+      >
+        <BaseSelect.Popup
+          data-control-family="popup"
+          data-control-ui="select"
+          data-popup-kind="select"
+          data-popup-part="list-surface"
+          data-slot="content"
+          data-surface="floating"
+          {...dataAttrs}
+          {...props}
+          className={cn(
+            "grid min-w-[var(--anchor-width)] grid-rows-[minmax(0,1fr)]",
+            sepiaClassName,
+            className,
+          )}
+          style={style}
+        >
+          <ScrollArea lockAxis="x" viewportProps={{ render: renderListAsScrollViewport }}>
+            {children}
+          </ScrollArea>
+        </BaseSelect.Popup>
+      </BaseSelect.Positioner>
+    </BaseSelect.Portal>
   );
 }
 

@@ -372,4 +372,95 @@ describe("TrashPage server trashedOnly pagination and row-level loading isolatio
       await handle.unmount();
     }
   });
+  it("bulk-selects trashed documents and restores them through the local-first path", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const doc1 = makeTrashedDoc("doc_bulk_1", "Bulk One");
+    const doc2 = makeTrashedDoc("doc_bulk_2", "Bulk Two");
+    const restoredIds: string[] = [];
+    const { client } = createStatefulTrashClient({
+      initialDocs: [doc1, doc2],
+      pageSize: 10,
+      onRestore: (id) => {
+        restoredIds.push(id);
+        return Promise.resolve({ ...doc1, id: id as typeof doc1.id, trashedAt: null, contentMarkdown: "", contentText: "" });
+      },
+    });
+    const queryClient = makeTrashQueryClient();
+    const handle = await renderWithApp(<TrashPage />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+
+    try {
+      const container = harness.container;
+      await waitForCondition(() => (container.textContent ?? "").includes("Bulk One"), {
+        label: "bulk trash initial render",
+      });
+      const selectAll = container.querySelector<HTMLElement>(
+        '[aria-label="Select all trashed items"]',
+      );
+      expect(selectAll).not.toBeNull();
+      act(() => {
+        selectAll!.click();
+      });
+      await waitForCondition(
+        () => [...container.querySelectorAll("button")].some((btn) => btn.textContent?.includes("Restore selected")),
+        { label: "bulk restore action visible" },
+      );
+      const restoreSelected = [...container.querySelectorAll("button")].find((btn) =>
+        btn.textContent?.includes("Restore selected"),
+      );
+      act(() => {
+        restoreSelected!.click();
+      });
+      await waitForCondition(
+        () => !(container.textContent ?? "").includes("Bulk One") && !(container.textContent ?? "").includes("Bulk Two"),
+        { label: "bulk restore removes both rows" },
+      );
+      expect(restoredIds.sort()).toEqual([doc1.id, doc2.id].sort());
+    } finally {
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
+
+  it("hides bulk and empty-trash hard delete when denyHardDelete is enforced", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const doc1 = makeTrashedDoc("doc_policy_1", "Policy One");
+    const { client } = createStatefulTrashClient({ initialDocs: [doc1], pageSize: 10 });
+    const queryClient = makeTrashQueryClient();
+    queryClient.setQueryData(inkadeQueryKeys.whoami(), {
+      principalId: "usr_1",
+      effectiveSummary: { permission: "admin", denyHardDelete: true },
+    });
+    const handle = await renderWithApp(<TrashPage />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+
+    try {
+      const container = harness.container;
+      await waitForCondition(() => (container.textContent ?? "").includes("Policy One"), {
+        label: "deny-hard-delete trash render",
+      });
+      expect(container.textContent).not.toContain("Empty trash");
+      const rowCheckbox = container.querySelector<HTMLElement>(
+        '[aria-label="Select Policy One"]',
+      );
+      act(() => {
+        rowCheckbox!.click();
+      });
+      await waitForCondition(
+        () => (container.textContent ?? "").includes("1 selected"),
+        { label: "bulk selection count" },
+      );
+      expect(container.textContent).not.toContain("Delete selected permanently");
+    } finally {
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
+
 });

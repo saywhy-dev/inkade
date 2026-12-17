@@ -1,5 +1,4 @@
 import {
-  asUserId,
   DEFAULT_HOST_KIND,
   formatHostDisplayName,
   type AdeKind,
@@ -19,7 +18,6 @@ import {
   Badge,
   Button,
   Input,
-  OptionalSelect,
   Popover,
   PopoverPopup,
   PopoverTrigger,
@@ -33,6 +31,7 @@ import { BotIcon, HOST_BRAND_REGISTRY, StopIcon, UnlinkIcon, UserIcon } from "@i
 import type React from "react";
 import { useState } from "react";
 import { inkadeNotifier } from "../../shell/notifier.ts";
+import { MemberPicker } from "../../shell/pickers/MemberPicker.tsx";
 
 function DelegatePopoverControl({
   task,
@@ -132,15 +131,15 @@ export function TaskDualTrackSection({
         <div className="flex min-w-0 w-full items-center gap-1.5 sm:flex-1">
           <UserIcon className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="shrink-0 text-xs font-medium text-muted-foreground">{t("tasks.assigneeLabel")}</span>
-          <OptionalSelect
+          <MemberPicker
             ariaLabel={t("tasks.assigneeLabel")}
             className="h-7 min-w-0 flex-1 text-xs"
+            clearLabel={t("tasks.unassignedOption")}
             disabled={readonly}
-            emptyLabel={t("tasks.unassignedOption")}
-            onValueChange={(next) => onUpdateAssignee(next ? asUserId(next) : null)}
-            options={members.map((m) => ({ value: m.userId, label: m.name }))}
+            members={members}
+            onChange={onUpdateAssignee}
             placeholder={t("tasks.unassignedOption")}
-            size="sm"
+            size="xs"
             testId="task-human-assignee-select"
             value={assigneeIdDraft}
           />

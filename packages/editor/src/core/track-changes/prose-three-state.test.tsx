@@ -82,6 +82,7 @@ describe("Prose-first three-state review", () => {
     });
     expect(viewer?.dataset.viewMode).toBe("clean");
     expect(domEnv!.container.querySelector('[data-slot="review-clean-draft"]')).not.toBeNull();
+    expect(domEnv!.container.querySelector('[data-hunk-id]')).not.toBeNull();
 
     await act(async () => {
       findButtonByText(domEnv!.container, enUS.reader.reviewModeSource)?.click();
@@ -89,6 +90,7 @@ describe("Prose-first three-state review", () => {
     });
     expect(viewer?.dataset.viewMode).toBe("source");
     expect(domEnv!.container.querySelector('[data-slot="review-source-diff"]')).not.toBeNull();
+    expect(domEnv!.container.querySelector('[data-hunk-id]')).not.toBeNull();
 
     await act(async () => {
       findButtonByText(domEnv!.container, enUS.reader.reviewModeAnnotated)?.click();
@@ -134,6 +136,45 @@ describe("Prose-first three-state review", () => {
       await Promise.resolve();
     });
     expect(domEnv!.container.querySelector('[data-hunk-deleted="collapsed"]')).not.toBeNull();
+  });
+
+  it("blocks Apply until all pending hunks are resolved", async () => {
+    const applied: string[] = [];
+    root = createRoot(domEnv!.container);
+    await act(async () => {
+      root!.render(
+        <InkadeI18nProvider locale="en-US">
+          <InlineTrackChangesViewer
+            newMarkdown={NEW_MD}
+            oldMarkdown={OLD_MD}
+            onApplyResolvedMarkdown={(md) => applied.push(md)}
+          />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    const applyButton = findButtonByText(domEnv!.container, enUS.reader.applyResolved);
+    expect(applyButton).toBeDefined();
+    expect(applyButton?.disabled).toBe(true);
+
+    await act(async () => {
+      applyButton?.click();
+      await Promise.resolve();
+    });
+    expect(applied).toHaveLength(0);
+
+    await act(async () => {
+      findButtonByText(domEnv!.container, enUS.reader.acceptAll)?.click();
+      await Promise.resolve();
+    });
+    expect(applyButton?.disabled).toBe(false);
+
+    await act(async () => {
+      applyButton?.click();
+      await Promise.resolve();
+    });
+    expect(applied).toHaveLength(1);
   });
 });
 

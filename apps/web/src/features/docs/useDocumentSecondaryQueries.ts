@@ -16,7 +16,6 @@ import {
   useInkadeEntityComments,
   useInkadeOutlineNodes,
   useInkadePropertySchemas,
-  useInkadeRevisionDiff,
   useInkadeRevisions,
   useInkadeShareLinks,
   useInkadeSpaces,
@@ -30,7 +29,7 @@ import { buildPublicShareUrl as buildCanonicalPublicShareUrl } from "../../lib/p
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { useShellEnvironment } from "../shell/embed-host-bridge.ts";
 import { useOutlineEmergencyRecovery } from "../shell/unload-draft-persistence.ts";
-import { filterActiveShareLinks } from "./share/ShareLinkRow.tsx";
+import { filterActiveShareLinks, filterVisibleShareLinks } from "./share/ShareLinkRow.tsx";
 import { EMPTY_COMMENTS, EMPTY_DOCS, EMPTY_SPACES } from "./types.ts";
 
 export interface UseDocumentSecondaryQueriesOptions {
@@ -39,7 +38,6 @@ export interface UseDocumentSecondaryQueriesOptions {
   readonly today: string;
   readonly isReadOnly: boolean;
   readonly viewModeOverride: "edit" | "read" | null;
-  readonly showAgentDiff: boolean;
   readonly shareOpen: boolean;
   readonly spacesProp?: readonly Space[] | undefined;
   readonly workspaceDocsProp?: readonly DocumentSummary[] | undefined;
@@ -49,14 +47,12 @@ function useDocumentOutlineAndRevisionQueries({
   documentId,
   doc,
   isReadOnly,
-  showAgentDiff,
   shareOpen,
   pendingCreate,
 }: {
   readonly documentId?: DocumentId | undefined;
   readonly doc: DocumentRecord | null;
   readonly isReadOnly: boolean;
-  readonly showAgentDiff: boolean;
   readonly shareOpen: boolean;
   readonly pendingCreate: boolean;
 }) {
@@ -107,22 +103,17 @@ function useDocumentOutlineAndRevisionQueries({
     }
     return best;
   }, [revisionsQuery.data, doc, latestRevision]);
-  const agentDiffQuery = useInkadeRevisionDiff(
-    pendingCreate ? undefined : documentId,
-    previousRevision?.version ?? Math.max(1, (doc?.version ?? 1) - 1),
-    latestRevision?.version ?? doc?.version ?? 1,
-    { enabled: Boolean(documentId && doc && showAgentDiff && previousRevision !== null && !pendingCreate) },
-  );
   const activeShareLinks = useMemo(() => filterActiveShareLinks(shareLinksQuery.data), [shareLinksQuery.data]);
+  const shareLinks = useMemo(() => filterVisibleShareLinks(shareLinksQuery.data), [shareLinksQuery.data]);
 
   return {
     primaryOutlineNodesQuery,
     revisionsQuery,
     shareLinksQuery,
-    agentDiffQuery,
     latestRevision,
     previousRevision,
     activeShareLinks,
+    shareLinks,
     revisionCount: revisionsQuery.data?.length ?? doc?.version ?? 1,
   };
 }
@@ -155,7 +146,6 @@ export function useDocumentSecondaryQueries({
   today,
   isReadOnly,
   viewModeOverride,
-  showAgentDiff,
   shareOpen,
   spacesProp,
   workspaceDocsProp,
@@ -215,7 +205,7 @@ export function useDocumentSecondaryQueries({
     [allTemplatesQuery],
   );
   const outlineAndRevisions = useDocumentOutlineAndRevisionQueries({
-    documentId, doc, isReadOnly, showAgentDiff, shareOpen, pendingCreate,
+    documentId, doc, isReadOnly, shareOpen, pendingCreate,
   });
 
   const spaceObj = doc ? (spaces.find((s) => s.id === doc.spaceId) ?? null) : null;

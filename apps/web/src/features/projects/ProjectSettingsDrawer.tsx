@@ -1,8 +1,7 @@
-import {
-  asDocumentId,
-  type DocumentSummary,
-  type ProjectRecord,
-  type Space,
+import type {
+  DocumentSummary,
+  ProjectRecord,
+  Space,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useLocalFirstProjectMutations } from "@inkade/sdk/react";
@@ -16,12 +15,12 @@ import {
   DrawerPopup,
   DrawerTitle,
   Input,
-  OptionalSelect,
 } from "@inkade/ui";
 import { ArchiveIcon, ArchiveRestoreIcon, SettingsIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import { DocumentPicker } from "../shell/pickers/DocumentPicker.tsx";
 import { ProjectCustomPropertiesSection } from "./ProjectCustomPropertiesSection.tsx";
 import { ProjectDiscussionSection } from "./ProjectDiscussionSection.tsx";
 import { ProjectGuidancePanel } from "./ProjectGuidancePanel.tsx";
@@ -126,20 +125,19 @@ export function ProjectSettingsDrawer({
 
           <div className="flex flex-col gap-1">
             <span className="text-xs font-medium text-foreground">{t("projects.prdSectionTitle")}</span>
-            <OptionalSelect
+            <DocumentPicker
+              allowClear
+              ariaLabel={t("projects.prdSectionTitle")}
               className="min-w-0"
+              clearLabel={t("projects.prdClear")}
               disabled={readonly}
-              emptyLabel={t("projects.prdClear")}
-              onValueChange={(next) =>
-                void onPatchProject({ descriptionDocId: next ? asDocumentId(next) : null }).catch(
-                  () => undefined,
-                )
+              documents={spaceArticles}
+              onChange={(next) =>
+                void onPatchProject({ descriptionDocId: next }).catch(() => undefined)
               }
-              options={spaceArticles
-                .filter((doc) => doc.trashedAt === null)
-                .map((doc) => ({ value: doc.id, label: doc.title || t("common.untitled") }))}
               placeholder={t("projects.prdSelectPlaceholder")}
               size="sm"
+              spaces={space ? [space] : []}
               value={project.descriptionDocId}
             />
           </div>

@@ -24,6 +24,7 @@ export function WikilinkNodeView({
   const target = String(node.attrs?.target ?? "");
   const parsed = parseWikilinkInner(target);
   const cleanTarget = parsed?.target ?? (target.split("|")[0]?.split("#")[0]?.trim() ?? target);
+  const navTarget = parsed?.fullTarget ?? (target.split("|")[0]?.trim() || target);
   const displayText = parsed?.displayText ?? target;
 
   const matchedDoc = useMemo(
@@ -63,11 +64,11 @@ export function WikilinkNodeView({
                 e.preventDefault();
                 e.stopPropagation();
                 if (matchedDoc) {
-                  onOpenWikilink?.(target, e);
+                  onOpenWikilink?.(navTarget, e);
                 } else if (onCreateMissingDoc) {
                   onCreateMissingDoc(cleanTarget);
                 } else {
-                  onOpenWikilink?.(target, e);
+                  onOpenWikilink?.(navTarget, e);
                 }
               }}
               onMouseDown={(e) => {

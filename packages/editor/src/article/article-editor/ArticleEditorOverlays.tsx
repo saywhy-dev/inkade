@@ -70,7 +70,7 @@ export interface ArticleEditorOverlaysProps {
   readonly onAiRewriteStream?: AdeInlineActionMenuProps["onAiRewriteStream"] | undefined;
   readonly onOpenAiSettings?: (() => void) | undefined;
   readonly onOpenDocument?: ((docId: DocumentId) => void) | undefined;
-  readonly onOpenWikilink?: ((target: string, event?: React.MouseEvent) => void) | undefined;
+  readonly onOpenWikilink?: ((target: string, event?: MouseEvent | React.MouseEvent) => void) | undefined;
 }
 
 export function ArticleEditorOverlays({

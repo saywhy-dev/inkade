@@ -21,7 +21,8 @@ describe("PaneHeader", () => {
     expect(html).toContain("px-[var(--inkade-pad-pane)]");
     expect(html).not.toContain("flex-wrap");
     expect(html).not.toContain("py-2");
-    expect(html).toContain("flex min-w-0 flex-1 items-center gap-1.5");
+    expect(html).toContain("flex h-full min-w-0 flex-1 items-stretch gap-1.5");
+    expect(html).toContain("self-center");
     expect(html).not.toContain("flex shrink-0 items-center gap-1.5");
   });
 

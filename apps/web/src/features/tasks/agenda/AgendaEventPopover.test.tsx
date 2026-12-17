@@ -14,7 +14,9 @@ import { act } from "react";
 import { installWebDomHarness, type WebDomHarness } from "../../../test-utils/dom-harness.ts";
 import { makeTestTask, WEB_TEST_ISO } from "../../../test-utils/factories.ts";
 import { createTestInkadeClient } from "../../../test-utils/factories.ts";
+import { createInkadeSkin, InkadePaperScopeProvider, InkadeSkinBoundary } from "@inkade/ui";
 import { renderWithApp, type RenderedAppHandle } from "../../../test-utils/render-with-app.tsx";
+import { AgendaEventCard } from "./AgendaEventCard.tsx";
 import { AgendaEventPopover, type AgendaEventPopoverTarget } from "./AgendaEventPopover.tsx";
 import type { TaskSchedulePatch } from "../schedule-presets.ts";
 
@@ -303,6 +305,82 @@ describe("AgendaEventPopover title editing guard", () => {
       });
       expect(titles).toEqual([]);
       expect(input.value).toBe("Deep work");
+    } finally {
+      await handle.unmount();
+      harness.cleanup();
+    }
+  });
+
+  it("propagates InkadePortal skin scope onto AgendaAnchoredPopover and includes pl-1.5 on AgendaEventCard", async () => {
+    const harness = installWebDomHarness({ locale: "en-US" });
+    const win98Skin = createInkadeSkin({ id: "windows-98" });
+    const handle = await renderWithApp(
+      <InkadeSkinBoundary skin={win98Skin}>
+        <InkadePaperScopeProvider sepia>
+          <div data-fixed-light="true" data-icon-pack="pixel" data-skin="windows-98">
+            <button data-testid="skin-anchor-btn" type="button">
+              Anchor
+            </button>
+            <AgendaEventCard
+              model={{
+                kind: "task",
+                title: "Event Padding Check",
+                startMin: 540,
+                durationMin: 30,
+                allDay: false,
+                completed: false,
+                priority: "p2",
+                calendarName: null,
+              }}
+            />
+          </div>
+        </InkadePaperScopeProvider>
+      </InkadeSkinBoundary>,
+      { container: harness.container },
+    );
+    try {
+      const eventCard = harness.container.querySelector<HTMLElement>(".inkade-fc-event-card");
+      expect(eventCard?.className).toContain("pl-1.5");
+      const anchorBtn = harness.container.querySelector<HTMLButtonElement>(
+        '[data-testid="skin-anchor-btn"]',
+      )!;
+
+      await handle.rerender(
+        <InkadeSkinBoundary skin={win98Skin}>
+          <InkadePaperScopeProvider sepia>
+            <div data-fixed-light="true" data-icon-pack="pixel" data-skin="windows-98">
+              <button data-testid="skin-anchor-btn" type="button">
+                Anchor
+              </button>
+              <AgendaEventPopover
+                onClose={() => undefined}
+                onDuplicate={() => undefined}
+                onJumpToDate={() => undefined}
+                onOpenDetail={() => undefined}
+                onOpenSourceTask={() => undefined}
+                onToggleComplete={() => undefined}
+                onUnschedule={() => undefined}
+                onUpdateSchedule={() => undefined}
+                onUpdateTitle={() => undefined}
+                readonly={false}
+                target={{ kind: "task", task: makeTask(), anchorEl: anchorBtn }}
+              />
+            </div>
+          </InkadePaperScopeProvider>
+        </InkadeSkinBoundary>,
+      );
+
+      const popover = harness.document.body.querySelector<HTMLElement>(
+        '[data-testid="agenda-event-popover"]',
+      );
+      expect(popover).not.toBeNull();
+      const portalHost = popover!.closest<HTMLElement>('[data-inkade-portal="true"]');
+      expect(portalHost).not.toBeNull();
+      expect(portalHost?.getAttribute("data-skin")).toBe("windows-98");
+      expect(portalHost?.getAttribute("data-fixed-light")).toBe("true");
+      expect(portalHost?.getAttribute("data-icon-pack")).toBe("pixel");
+      expect(portalHost?.classList.contains("inkade-paper-sepia")).toBe(true);
+      expect(portalHost?.getAttribute("data-inkade-ui-overlay")).toBe("true");
     } finally {
       await handle.unmount();
       harness.cleanup();

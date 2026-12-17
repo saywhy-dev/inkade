@@ -57,7 +57,7 @@ export function SidebarNavLink({
       </span>
       <span className="flex shrink-0 items-center gap-1.5">
         {shortcut ? (
-          <Kbd className="pointer-events-none absolute top-1/2 right-2.5 z-10 hidden -translate-y-1/2 bg-sidebar-accent px-1 text-[11px] text-muted-foreground/70 opacity-0 shadow-none ring-0 transition-opacity duration-[var(--duration-quick)] group-hover/nav:opacity-100 group-hover/nav:delay-200 group-focus-visible/nav:opacity-100 lg:inline-flex">
+          <Kbd className="hidden shrink-0 px-1 text-[11px] text-muted-foreground/70 opacity-0 shadow-none ring-0 transition-opacity duration-[var(--duration-quick)] group-hover/nav:opacity-100 group-hover/nav:delay-200 group-focus-visible/nav:opacity-100 lg:inline-flex">
             {shortcut}
           </Kbd>
         ) : null}

@@ -53,7 +53,7 @@ export interface EntityContextMenuProps {
   readonly children: React.ReactNode;
 }
 
-function renderContextItem(entry: EntityActionItemSpec, inset = false): React.ReactNode {
+function renderContextItem(entry: EntityActionItemSpec): React.ReactNode {
   const chord = resolveEntityActionShortcut(entry);
   if (entry.checked !== undefined) {
     return (
@@ -77,7 +77,6 @@ function renderContextItem(entry: EntityActionItemSpec, inset = false): React.Re
   }
   return (
     <ContextMenuItem
-      {...(inset ? { className: "ps-[var(--cui-popup-item-inset)]" } : {})}
       {...(entry.disabled ? { disabled: true } : {})}
       {...(entry.testId ? { "data-testid": entry.testId } : {})}
       key={entry.id}
@@ -95,7 +94,7 @@ function renderContextItem(entry: EntityActionItemSpec, inset = false): React.Re
   );
 }
 
-function renderMenuItem(entry: EntityActionItemSpec, inset = false): React.ReactNode {
+function renderMenuItem(entry: EntityActionItemSpec): React.ReactNode {
   const chord = resolveEntityActionShortcut(entry);
   if (entry.checked !== undefined) {
     return (
@@ -119,7 +118,6 @@ function renderMenuItem(entry: EntityActionItemSpec, inset = false): React.React
   }
   return (
     <MenuItem
-      inset={inset}
       {...(entry.disabled ? { disabled: true } : {})}
       {...(entry.testId ? { "data-testid": entry.testId } : {})}
       key={entry.id}
@@ -140,16 +138,12 @@ function renderMenuItem(entry: EntityActionItemSpec, inset = false): React.React
 function renderActionSub(
   entry: EntityActionSubSpec,
   surface: EntityActionMenuSurface,
-  inset = false,
 ): React.ReactNode {
   if (entry.items.length === 0) return null;
   if (surface === "menu") {
     return (
       <MenuSub key={entry.id}>
-        <MenuSubTrigger
-          {...(inset ? { className: "ps-[var(--cui-popup-item-inset)]" } : {})}
-          {...(entry.disabled ? { disabled: true } : {})}
-        >
+        <MenuSubTrigger {...(entry.disabled ? { disabled: true } : {})}>
           {entry.icon}
           <span>{entry.label}</span>
         </MenuSubTrigger>
@@ -159,10 +153,7 @@ function renderActionSub(
   }
   return (
     <ContextMenuSub key={entry.id}>
-      <ContextMenuSubTrigger
-        {...(inset ? { className: "ps-[var(--cui-popup-item-inset)]" } : {})}
-        {...(entry.disabled ? { disabled: true } : {})}
-      >
+      <ContextMenuSubTrigger {...(entry.disabled ? { disabled: true } : {})}>
         {entry.icon}
         <span>{entry.label}</span>
       </ContextMenuSubTrigger>
@@ -173,19 +164,18 @@ function renderActionSub(
 
 function renderActionGroup(entry: EntityActionGroupSpec, surface: EntityActionMenuSurface): React.ReactNode {
   if (entry.items.length === 0) return null;
-  const alignInset = entry.items.some((item) => item.kind === "item" && item.checked !== undefined);
   if (surface === "menu") {
     return (
       <MenuGroup key={entry.id}>
         {entry.label ? <MenuGroupLabel>{entry.label}</MenuGroupLabel> : null}
-        {renderEntityActionEntries(entry.items, "menu", alignInset)}
+        {renderEntityActionEntries(entry.items, "menu")}
       </MenuGroup>
     );
   }
   return (
     <ContextMenuGroup key={entry.id}>
       {entry.label ? <ContextMenuGroupLabel>{entry.label}</ContextMenuGroupLabel> : null}
-      {renderEntityActionEntries(entry.items, "context", alignInset)}
+      {renderEntityActionEntries(entry.items, "context")}
     </ContextMenuGroup>
   );
 }
@@ -197,10 +187,7 @@ function renderActionGroup(entry: EntityActionGroupSpec, surface: EntityActionMe
 export function renderEntityActionEntries(
   entries: readonly EntityActionSpec[],
   surface: EntityActionMenuSurface = "context",
-  inheritInset = false,
 ): React.ReactNode {
-  const alignInset =
-    inheritInset || entries.some((entry) => entry.kind === "item" && entry.checked !== undefined);
   return entries.map((entry) => {
     if (entry.kind === "separator") {
       return surface === "menu" ? (
@@ -210,10 +197,8 @@ export function renderEntityActionEntries(
       );
     }
     if (entry.kind === "group") return renderActionGroup(entry, surface);
-    if (entry.kind === "sub") return renderActionSub(entry, surface, alignInset);
-    return surface === "menu"
-      ? renderMenuItem(entry, alignInset && entry.checked === undefined)
-      : renderContextItem(entry, alignInset && entry.checked === undefined);
+    if (entry.kind === "sub") return renderActionSub(entry, surface);
+    return surface === "menu" ? renderMenuItem(entry) : renderContextItem(entry);
   });
 }
 

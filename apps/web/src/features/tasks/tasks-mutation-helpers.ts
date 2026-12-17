@@ -133,6 +133,7 @@ export function buildScheduleUpdateInput(patch: TaskSchedulePatch): UpdateTaskIn
     ...(patch.dueDate !== undefined ? { dueDate: patch.dueDate } : {}),
     ...(patch.statusId !== undefined ? { statusId: patch.statusId } : {}),
     ...(patch.projectId !== undefined ? { projectId: patch.projectId } : {}),
+    ...(patch.orderKey !== undefined ? { orderKey: patch.orderKey } : {}),
   };
 }
 

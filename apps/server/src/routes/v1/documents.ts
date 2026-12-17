@@ -4,8 +4,8 @@ import {
   asDocumentId, batchTriageDocumentsInputSchema, createDocumentInputSchema, dailyDateSchema,
   deleteDocumentQuerySchema, documentGraphQuerySchema, documentIdParamSchema,
   type BatchTriageDocumentsInput, type BatchTriageDocumentsResponse, type DocumentRecord,
-  documentRevisionRestoreParamSchema, type PropertySchemaValidationResult,
-  linkDocumentTargetInputSchema, listDocumentsQuerySchema, parseDocumentOnceCached,
+  documentRevisionRestoreParamSchema, InkadeError, type PropertySchemaValidationResult,
+  linkDocumentTargetInputSchema, listDocumentsQuerySchema, listRevisionsQuerySchema, parseDocumentOnceCached,
   patchDocumentSectionInputSchema, relatedDocumentsQuerySchema, revisionDiffQuerySchema,
   scaffoldDocumentInputSchema, updateDocumentInputSchema,
 } from "@inkade/core";
@@ -16,9 +16,16 @@ import type { PreparedBatchTriageDocuments } from "../../services/document-servi
 import type { InkadeServices } from "../../services/index.ts";
 import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { Principal, InkadeAppEnv } from "../../types.ts";
+import { parseOptionalJsonBody } from "../http-io.ts";
 import { zValidate } from "../validation.ts";
 import { registerDocumentTransferRoutes } from "./document-transfer.ts";
 import { replayOrNull, restWriteCommand } from "./write-command.ts";
+
+const restoreRevisionBodySchema = z
+  .object({
+    expectedVersion: z.number().int().positive().optional(),
+  })
+  .strict();
 
 type DocumentCreateResponse = {
   readonly document: DocumentRecord;
@@ -226,7 +233,11 @@ function createDocumentRouteCommands(services: InkadeServices) {
     }),
 
     restoreRevision: restWriteCommand<
-      { readonly documentId: DocumentRecord["id"]; readonly version: number },
+      {
+        readonly documentId: DocumentRecord["id"];
+        readonly version: number;
+        readonly expectedVersion?: number | undefined;
+      },
       { readonly document: DocumentRecord }
     >({
       kind: "document.restore_revision",
@@ -238,7 +249,7 @@ function createDocumentRouteCommands(services: InkadeServices) {
           principal,
           input.documentId,
           input.version,
-          execCtx,
+          { expectedVersion: input.expectedVersion, ctx: execCtx },
         ),
       }),
     }),
@@ -347,13 +358,19 @@ function registerDocumentReadRoutes(
     });
   });
 
-  router.get("/documents/:id/revisions", zValidate("param", documentIdParamSchema), async (c) => {
-    const revisions = await services.document.listRevisions(
-      c.get("principal"),
-      c.req.valid("param").id,
-    );
-    return c.json({ revisions });
-  });
+  router.get(
+    "/documents/:id/revisions",
+    zValidate("param", documentIdParamSchema),
+    zValidate("query", listRevisionsQuerySchema),
+    async (c) => {
+      const revisions = await services.document.listRevisions(
+        c.get("principal"),
+        c.req.valid("param").id,
+        c.req.valid("query"),
+      );
+      return c.json({ revisions });
+    },
+  );
 
   router.get(
     "/documents/:id/revisions/diff",
@@ -512,10 +529,23 @@ function registerDocumentRevisionRoutes(
     zValidate("param", documentRevisionRestoreParamSchema),
     async (c) => {
       const { id, version } = c.req.valid("param");
+      const rawBody = await parseOptionalJsonBody(c.req.raw);
+      const parsedBody = restoreRevisionBodySchema.safeParse(rawBody);
+      if (!parsedBody.success) {
+        throw new InkadeError("VALIDATION_ERROR", "Invalid restore revision payload", {
+          issues: parsedBody.error.issues,
+        });
+      }
       const result = await commandPipeline.run(
         commands.restoreRevision,
         c.get("principal"),
-        { documentId: id, version },
+        {
+          documentId: id,
+          version,
+          ...(parsedBody.data.expectedVersion !== undefined
+            ? { expectedVersion: parsedBody.data.expectedVersion }
+            : {}),
+        },
         c.get("execCtx"),
       );
       return c.json(result);

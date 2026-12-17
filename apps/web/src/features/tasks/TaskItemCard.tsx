@@ -7,6 +7,7 @@ import {
   type WorkflowStateRecord,
   type WorkspaceMember,
 } from "@inkade/core";
+import { cn } from "@inkade/ui";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type React from "react";
 import { useState } from "react";
@@ -199,7 +200,7 @@ export function TaskItemCard(props: TaskItemCardProps): React.ReactElement {
     />
   );
 
-  return (
+  const cardNode = (
     <EntityContextMenu items={contextMenuItems}>
       <div
         className={resolveTaskCardShellClass({ compact, showDetails, recentlyCompleted: props.recentlyCompleted ?? false, checkedForBatch, selected, draggable: props.draggable ?? false, readonly, isDragging: props.isDragging ?? false })}
@@ -224,5 +225,13 @@ export function TaskItemCard(props: TaskItemCardProps): React.ReactElement {
         {compact ? details : null}
       </div>
     </EntityContextMenu>
+  );
+
+  if (compact) return cardNode;
+
+  return (
+    <div className={cn("border-b border-border/45", showDetails ? "py-1" : "py-0.5")}>
+      {cardNode}
+    </div>
   );
 }

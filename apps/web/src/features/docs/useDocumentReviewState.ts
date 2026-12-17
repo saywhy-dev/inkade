@@ -6,7 +6,6 @@ import type { DocumentConflictState } from "./useDocumentDetailMutations.ts";
 export function useDocumentReviewState() {
   const [showAgentDiff, setShowAgentDiff] = useState(false);
   const [historyReviewOpen, setHistoryReviewOpen] = useState(false);
-  const [reviewMode, setReviewMode] = useState<"inline" | "diff">("inline");
   const [pendingReviewCommentIds, setPendingReviewCommentIds] = useState<readonly EntityCommentId[]>([]);
   const [undoBatchConflict, setUndoBatchConflict] = useState<{
     readonly batchId: AuditBatchId;
@@ -35,8 +34,6 @@ export function useDocumentReviewState() {
     setShowAgentDiff,
     historyReviewOpen,
     setHistoryReviewOpen,
-    reviewMode,
-    setReviewMode,
     pendingReviewCommentIds,
     setPendingReviewCommentIds,
     undoBatchConflict,

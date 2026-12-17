@@ -87,6 +87,15 @@ describe("SavedViewCreateDialog", () => {
           displayMode: "board",
           groupByField: "priority",
           tag: "research",
+          spaceId: asSpaceId("spc_saved"),
+          filterRules: [
+            { dimId: "kind", operator: "is_any_of", values: ["article", "clip"] },
+            { dimId: "tag", operator: "is_not", values: ["archive"] },
+          ],
+          searchText: "  needle  ",
+          sortRules: [{ field: "title", dir: "asc" }],
+          visibleColumns: ["title", "tags"],
+          columnWidths: { title: 280 },
         }}
         onOpenChange={(open) => changes.push(open)}
         open
@@ -150,7 +159,18 @@ describe("SavedViewCreateDialog", () => {
       expect(requests[0]!.body.name).toBe("Research Queue");
       expect(requests[0]!.body.displayMode).toBe("board");
       expect(requests[0]!.body.sortOrder).toBe(10);
-      expect(requests[0]!.body.filter).toMatchObject({ viewMode: "board", tag: "research" });
+      expect(requests[0]!.body.filter).toMatchObject({
+        viewMode: "board",
+        tag: "research",
+        query: "needle",
+        rules: [
+          { dimId: "kind", operator: "is_any_of", values: ["article", "clip"] },
+          { dimId: "tag", operator: "is_not", values: ["archive"] },
+        ],
+      });
+      expect(requests[0]!.body.sortRules).toEqual([{ field: "title", dir: "asc" }]);
+      expect(requests[0]!.body.visibleColumns).toEqual(["title", "tags"]);
+      expect(requests[0]!.body.columnWidths).toEqual({ title: 280 });
       expect(changes).toEqual([]);
 
       // Task name-only mode hides advanced toggle and passes trimmed name
@@ -293,4 +313,175 @@ describe("SavedViewCreateDialog", () => {
       await handle.unmount();
     }
   });
+  it("replaces a prefilled single tag with the newly committed tag", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const requests: Array<Record<string, unknown>> = [];
+    const client = createTestInkadeClient((input, init) => {
+      const url = requestUrl(input);
+      if (url.includes("/api/v1/saved-views") && init?.method === "POST") {
+        requests.push(JSON.parse(requestBody(init.body)) as Record<string, unknown>);
+        return Promise.resolve(
+          new Response(JSON.stringify({ id: "sv_tag", name: "Tag View" }), {
+            status: 201,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    });
+    const handle = await renderWithApp(
+      <SavedViewCreateDialog initialDraft={{ tag: "research" }} onOpenChange={() => {}} open spaces={[]} />,
+      { container: harness!.container, client },
+    );
+    try {
+      const form = await waitForCondition(
+        () => harness!.document.body.querySelector("form"),
+        { label: "saved view tag form" },
+      );
+      const nameInput = form.querySelector<HTMLInputElement>("input")!;
+      setInputValue(nameInput, "Tag View");
+      click(harness!.document.body.querySelector('[data-testid="saved-view-advanced-toggle"]'));
+
+      const tagInput = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLInputElement>('input[role="combobox"]'),
+        { label: "saved view tag chips input" },
+      );
+      setInputValue(tagInput, "design");
+      act(() => {
+        tagInput.dispatchEvent(
+          new harness!.window.KeyboardEvent("keydown", {
+            key: "Enter",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      act(() => {
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      });
+      await waitForCondition(() => requests.length > 0, { label: "tag saved view request" });
+      expect((requests[0]!.filter as { tag?: string }).tag).toBe("design");
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("drops stale scalar filter rules when the prefilled tag is cleared", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const requests: Array<Record<string, unknown>> = [];
+    const client = createTestInkadeClient((input, init) => {
+      const url = requestUrl(input);
+      if (url.includes("/api/v1/saved-views") && init?.method === "POST") {
+        requests.push(JSON.parse(requestBody(init.body)) as Record<string, unknown>);
+        return Promise.resolve(
+          new Response(JSON.stringify({ id: "sv_clear", name: "Cleared View" }), {
+            status: 201,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    });
+    const handle = await renderWithApp(
+      <SavedViewCreateDialog
+        initialDraft={{
+          tag: "research",
+          filterRules: [{ dimId: "tag", operator: "is", values: ["research"] }],
+        }}
+        onOpenChange={() => {}}
+        open
+        spaces={[]}
+      />,
+      { container: harness!.container, client },
+    );
+    try {
+      const form = await waitForCondition(
+        () => harness!.document.body.querySelector("form"),
+        { label: "saved view clear form" },
+      );
+      const nameInput = form.querySelector<HTMLInputElement>("input")!;
+      setInputValue(nameInput, "Cleared View");
+      click(harness!.document.body.querySelector('[data-testid="saved-view-advanced-toggle"]'));
+      const removeButton = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-slot="tag-pill-remove"]'),
+        { label: "saved view tag remove button" },
+      );
+      click(removeButton);
+      act(() => {
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      });
+      await waitForCondition(() => requests.length > 0, { label: "cleared saved view request" });
+      const filter = requests[0]!.filter as { readonly tag?: string; readonly rules?: unknown };
+      expect(filter.tag).toBeUndefined();
+      expect(filter.rules).toBeUndefined();
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("preserves untouched multi-select filter rules while reconciling scalar fields", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const requests: Array<Record<string, unknown>> = [];
+    const client = createTestInkadeClient((input, init) => {
+      const url = requestUrl(input);
+      if (url.includes("/api/v1/saved-views") && init?.method === "POST") {
+        requests.push(JSON.parse(requestBody(init.body)) as Record<string, unknown>);
+        return Promise.resolve(
+          new Response(JSON.stringify({ id: "sv_multi", name: "Multi View" }), {
+            status: 201,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    });
+    const handle = await renderWithApp(
+      <SavedViewCreateDialog
+        initialDraft={{
+          filterRules: [
+            { dimId: "tag", operator: "is_any_of", values: ["alpha", "beta"] },
+            { dimId: "pinned", operator: "is", values: ["unpinned"] },
+          ],
+        }}
+        onOpenChange={() => {}}
+        open
+        spaces={[]}
+      />,
+      { container: harness!.container, client },
+    );
+    try {
+      const form = await waitForCondition(
+        () => harness!.document.body.querySelector("form"),
+        { label: "saved view multi form" },
+      );
+      setInputValue(form.querySelector<HTMLInputElement>("input")!, "Multi View");
+      act(() => {
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      });
+      await waitForCondition(() => requests.length > 0, { label: "multi saved view request" });
+      const filter = requests[0]!.filter as { readonly rules?: readonly unknown[] };
+      expect(filter.rules).toEqual([
+        { dimId: "tag", operator: "is_any_of", values: ["alpha", "beta"] },
+        { dimId: "pinned", operator: "is", values: ["unpinned"] },
+      ]);
+    } finally {
+      await handle.unmount();
+    }
+  });
+
 });

@@ -57,7 +57,7 @@ export interface RichMarkdownComposerProps {
   readonly onFetchUrlTitle?: ((url: string) => Promise<{ readonly title: string } | null>) | undefined;
   readonly onMentionedDocsChange?: ((docIds: string[]) => void) | undefined;
   readonly onOpenDocument?: ((docId: DocumentId, event?: React.MouseEvent) => void) | undefined;
-  readonly onOpenWikilink?: ((target: string, event?: React.MouseEvent) => void) | undefined;
+  readonly onOpenWikilink?: ((target: string, event?: MouseEvent | React.MouseEvent) => void) | undefined;
   readonly preserveTemplateMustaches?: boolean | undefined;
   readonly showFooterHint?: boolean | undefined;
   readonly minRows?: number | undefined;
@@ -146,7 +146,7 @@ export const RichMarkdownComposer = forwardRef<
       onOpenDocument: hasOpenDocumentHandler
         ? (targetDocId: DocumentId) => callbacksRef.current.onOpenDocument?.(targetDocId)
         : undefined,
-      onOpenWikilink: (target: string, event?: React.MouseEvent) =>
+      onOpenWikilink: (target: string, event?: MouseEvent | React.MouseEvent) =>
         callbacksRef.current.onOpenWikilink?.(target, event),
     }),
     [callbacksRef, hasOpenDocumentHandler, readOnly, resolvedTheme, spaces, workspaceDocs],
@@ -230,6 +230,7 @@ export const RichMarkdownComposer = forwardRef<
 
       {editor && !readOnly && triggers.triggerMatch && (
         <ComposerTriggerMenu
+          anchorEl={surfaceRef}
           anchorRect={triggerAnchorRect}
           onHoverIndex={triggers.setTriggerSelectedIdx}
           onOpenDocument={onOpenDocument}

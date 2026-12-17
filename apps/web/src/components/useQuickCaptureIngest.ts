@@ -1,5 +1,6 @@
 import { asSpaceId, type Space } from "@inkade/core";
 import type { RichMarkdownComposerHandle } from "@inkade/editor/composer";
+import type { TagChipsInputHandle } from "@inkade/ui";
 import {
   useInkadeClient,
   useInkadeDocuments,
@@ -16,6 +17,7 @@ import {
   lookupCaptureUrlTitle,
   resolveDefaultInboxSpaceId,
 } from "../features/capture/quick-capture-core.ts";
+import { hasQuickCaptureDraftText } from "../features/capture/quick-capture-storage.ts";
 import { useAppNavigation } from "../features/shell/navigation.ts";
 import { resolveDefaultWritableSpaceId } from "../features/shell/new-doc-draft.ts";
 import { extractDetectedUrl } from "../features/shell/super-command-parser.ts";
@@ -82,13 +84,12 @@ function assembleQuickCaptureContext(params: {
   readonly titleInputRef: React.RefObject<HTMLInputElement | null>;
   readonly composerRef: React.RefObject<RichMarkdownComposerHandle | null>;
   readonly attachInputRef: React.RefObject<HTMLInputElement | null>;
+  readonly tagsInputRef: React.RefObject<TagChipsInputHandle | null>;
 }): QuickCaptureContextValue {
   const { formState, ui, setUi, attachments, mutations, commit } = params;
   const values: QuickCaptureFormValues = formState.watchedValues;
   const detectedUrl = extractDetectedUrl(values.sourceUrl, values.text);
-  const hasDraftContent = Boolean(
-    values.title.trim() || values.text.trim() || values.sourceUrl.trim() || values.tagsText.trim() || attachments.items.length > 0,
-  );
+  const hasDraftContent = hasQuickCaptureDraftText(values) || attachments.items.length > 0;
 
   return {
     draft: {
@@ -130,7 +131,6 @@ function assembleQuickCaptureContext(params: {
       createdFeedback: commit.createdFeedback,
       submitPending: mutations.submitPending || commit.taskPending,
       ingestUrlPending: mutations.ingestUrlMutation.isPending,
-      transcribingAudio: mutations.transcribeAudioMutation.isPending,
     },
     attachments: {
       items: attachments.items,
@@ -175,7 +175,6 @@ function assembleQuickCaptureContext(params: {
       },
       handleComposerFetchUrlTitle: (url) => lookupCaptureUrlTitle(params.client, url),
       onIngestUrl: (url) => mutations.ingestUrlMutation.mutate(url),
-      onTranscribeAudio: (file) => mutations.transcribeAudioMutation.mutate({ file, target: values.mode === "daily" ? "daily" : "clip" }),
       handleCreateIntent: commit.handleCreateIntent,
       handleCaptureSubmit: commit.handleCaptureSubmit,
       handleExpandToFullDraft: commit.handleExpandToFullDraft,
@@ -185,6 +184,7 @@ function assembleQuickCaptureContext(params: {
       titleInputRef: params.titleInputRef,
       composerRef: params.composerRef,
       attachInputRef: params.attachInputRef,
+      tagsInputRef: params.tagsInputRef,
     },
   };
 }
@@ -240,6 +240,7 @@ export function useQuickCaptureIngest({
   const attachInputRef = useRef<HTMLInputElement | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const composerRef = useRef<RichMarkdownComposerHandle | null>(null);
+  const tagsInputRef = useRef<TagChipsInputHandle | null>(null);
   const expandInFlightRef = useRef(false);
   const prefillHydrateCleanupRef = useRef<(() => void) | null>(null);
 
@@ -287,13 +288,19 @@ export function useQuickCaptureIngest({
     if (!open) setPendingModeSwitch(null);
   }, [open]);
 
+  const flushPendingTags = useCallback(() => {
+    tagsInputRef.current?.flushPending();
+  }, []);
+
   const toSubmission = useCallback((liveMarkdown?: string): DrawerCaptureSubmission => {
+    const flushedTags = tagsInputRef.current?.flushPending();
     const values = getValues();
     const resolvedMarkdown = liveMarkdown ?? composerRef.current?.flushMarkdown() ?? values.text;
+    const resolvedTagsText = flushedTags && flushedTags.length > 0 ? flushedTags.join(", ") : values.tagsText;
     return {
-      target: CAPTURE_TARGET_BY_MODE[values.mode], spaceId: values.spaceId, title: values.title,
+      target: CAPTURE_TARGET_BY_MODE[values.mode], spaceId: values.spaceId, docKind: values.docKind, title: values.title,
       text: resolvedMarkdown.trim() ? resolvedMarkdown : values.text, sourceUrl: values.sourceUrl,
-      tagsText: values.tagsText, captureAsTodo: values.captureAsTodo, markForAde: values.markForAde,
+      tagsText: resolvedTagsText, captureAsTodo: values.captureAsTodo, markForAde: values.markForAde,
     };
   }, [getValues]);
 
@@ -307,7 +314,7 @@ export function useQuickCaptureIngest({
     bindAttachments: attachments.bindReadyAttachments,
     clearAttachments: attachments.clearAttachments,
     hasPendingAttachmentRecovery: () => attachments.pendingBindRecovery !== null,
-    onIngested: (res) => setUi((prev) => ({ ...prev, ingestedResult: res })), onAudioTranscribed: insertMarkdownAtCursor, onClose,
+    onIngested: (res) => setUi((prev) => ({ ...prev, ingestedResult: res })), onClose,
   });
 
   const resetUiAfterCreate = useCallback(() => {
@@ -325,6 +332,7 @@ export function useQuickCaptureIngest({
     hasPendingAttachmentRecovery: () => attachments.pendingBindRecovery !== null,
     clearAttachments: attachments.clearAttachments, attachmentsUploading: attachments.uploading,
     importingPdf: attachments.importingPdf, submitPending: mutations.submitPending, submitCapture: mutations.submitCapture, toSubmission,
+    flushPendingTags,
     getDismissedTaskTokenIds: () => ui.taskDismissedTokenIds,
   });
 
@@ -373,7 +381,7 @@ export function useQuickCaptureIngest({
         client, formState, ui, setUi, ...catalogs, expanded, onToggleExpanded, createMore, onToggleCreateMore,
         attachments, mutations, commit, selectMode, confirmModeSwitch, cancelModeSwitch, discardDraft,
         targetDailyDate: catalogs.targetDailyDate, pendingModeSwitch,
-        handleFormKeyDown, titleInputRef, composerRef, attachInputRef,
+        handleFormKeyDown, titleInputRef, composerRef, attachInputRef, tagsInputRef,
       }),
     [attachments, cancelModeSwitch, catalogs, client, commit, confirmModeSwitch, createMore, discardDraft, expanded, formState, handleFormKeyDown, mutations, onToggleCreateMore, onToggleExpanded, pendingModeSwitch, selectMode, ui],
   );

@@ -35,6 +35,11 @@ export interface ListDocumentsParams extends DocumentListFilter {
   readonly q?: string | undefined;
 }
 
+export interface ListRevisionsParams {
+  readonly limit?: number | undefined;
+  readonly offset?: number | undefined;
+}
+
 export interface DailyOutlineResponse {
   readonly document: DocumentRecord;
   readonly nodes: readonly OutlineNode[];
@@ -111,13 +116,20 @@ export interface DocumentsResource {
     { readonly deleted: boolean; readonly id: DocumentId } | { readonly document: DocumentRecord }
   >;
   markAgentUpdateRead(documentId: DocumentId): Promise<DocumentRecord>;
-  listRevisions(documentId: DocumentId): Promise<readonly DocumentRevision[]>;
+  listRevisions(
+    documentId: DocumentId,
+    options?: ListRevisionsParams,
+  ): Promise<readonly DocumentRevision[]>;
   getRevisionDiff(
     documentId: DocumentId,
     fromVersion: number,
     toVersion: number,
   ): Promise<RevisionDiffResponse>;
-  restoreRevision(documentId: DocumentId, version: number): Promise<DocumentRecord>;
+  restoreRevision(
+    documentId: DocumentId,
+    version: number,
+    options?: { readonly expectedVersion?: number | undefined },
+  ): Promise<DocumentRecord>;
   listBacklinks(documentId: DocumentId): Promise<readonly EntityLinkRecord[]>;
   unlinkedMentions(documentId: DocumentId): Promise<readonly UnlinkedMentionItem[]>;
   graph(documentId: DocumentId, depth?: number): Promise<DocumentGraph>;
@@ -288,9 +300,12 @@ function createDocumentRelationMethods(
   | "related"
 > {
   return {
-    async listRevisions(documentId) {
+    async listRevisions(documentId, options) {
       const res = await transport.requestJson<{ readonly revisions: readonly DocumentRevision[] }>(
-        `/api/v1/documents/${encodeURIComponent(documentId)}/revisions`,
+        `/api/v1/documents/${encodeURIComponent(documentId)}/revisions${buildQuery({
+          limit: options?.limit,
+          offset: options?.offset,
+        })}`,
       );
       return res.revisions;
     },
@@ -298,10 +313,15 @@ function createDocumentRelationMethods(
       transport.requestJson<RevisionDiffResponse>(
         `/api/v1/documents/${encodeURIComponent(documentId)}/revisions/diff${buildQuery({ from: fromVersion, to: toVersion })}`,
       ),
-    async restoreRevision(documentId, version) {
+    async restoreRevision(documentId, version, options) {
       const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
         `/api/v1/documents/${encodeURIComponent(documentId)}/revisions/${version}/restore`,
-        { method: "POST" },
+        {
+          method: "POST",
+          ...(options?.expectedVersion !== undefined
+            ? { body: JSON.stringify({ expectedVersion: options.expectedVersion }) }
+            : {}),
+        },
       );
       return res.document;
     },

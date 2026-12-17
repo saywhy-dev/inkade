@@ -43,6 +43,7 @@ export interface DiffViewerProps {
   readonly onRestore?: (() => void) | undefined;
   readonly restoring?: boolean | undefined;
   readonly onClose?: (() => void) | undefined;
+  readonly hunkAnchorIds?: ReadonlyArray<readonly string[]> | undefined;
   readonly className?: string | undefined;
 }
 
@@ -60,6 +61,7 @@ export function DiffViewer({
   onRestore,
   restoring = false,
   onClose,
+  hunkAnchorIds,
   className,
 }: DiffViewerProps): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -179,9 +181,24 @@ export function DiffViewer({
           {diff.hunks.map((hunk, hunkIdx) => {
             const decision = hunkDecisions?.[hunkIdx] ?? "pending";
             const isCommenting = commentingIdx === hunkIdx;
+            const anchors = hunkAnchorIds?.[hunkIdx];
+            const primaryAnchorId = anchors?.[0] ?? `hunk-${hunkIdx + 1}`;
+            const extraAnchorIds = anchors ? anchors.slice(1) : [];
             return (
-              <div className="border-b last:border-b-0" key={`${hunk.oldStart}-${hunk.newStart}-${hunkIdx}`}>
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-3 py-1 text-[11px] text-muted-foreground">
+              <div
+                className="border-b last:border-b-0"
+                data-hunk-id={primaryAnchorId}
+                key={`${hunk.oldStart}-${hunk.newStart}-${hunkIdx}`}
+              >
+                <div className="relative flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-3 py-1 text-[11px] text-muted-foreground">
+                  {extraAnchorIds.map((anchorId) => (
+                    <span
+                      aria-hidden="true"
+                      className="sr-only"
+                      data-hunk-id={anchorId}
+                      key={anchorId}
+                    />
+                  ))}
                   <span>{`@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`}</span>
 
                   {(onAcceptHunk || onRejectHunk || onCommentReworkHunk) && (

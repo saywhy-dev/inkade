@@ -46,7 +46,6 @@ export function useDocumentOutlineBatchMutations({
   t,
   documentId,
   doc,
-  splitDocId,
   ensureMaterializedDoc,
   onOutlineDraftSnapshot,
 }: UseDocumentOutlineBatchMutationsOptions) {
@@ -135,19 +134,5 @@ export function useDocumentOutlineBatchMutations({
     ],
   );
 
-  const handleSplitOutlineBatch = useCallback(
-    async (operations: readonly OutlineBatchOperation[]): Promise<BatchOutlineNodesResult | void> => {
-      if (!splitDocId) return;
-      return runDocOutlineBatch({
-        execute: () => client.outlineNodes.batch({ documentId: splitDocId, operations: [...operations] }),
-        applyNodesToCache: (nodes) => queryClient.setQueryData(inkadeQueryKeys.outlineNodes(splitDocId), nodes),
-        onFullFailureInvalidate: () =>
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(splitDocId) }),
-        t,
-      });
-    },
-    [client.outlineNodes, queryClient, splitDocId, t],
-  );
-
-  return { handlePrimaryOutlineBatch, handleSplitOutlineBatch };
+  return { handlePrimaryOutlineBatch };
 }

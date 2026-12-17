@@ -1,6 +1,4 @@
 import {
-  asProjectId,
-  asSpaceId,
   asWorkflowStateId,
   type ProjectId,
   type ProjectRecord,
@@ -14,22 +12,18 @@ import {
   Button,
   Card,
   OptionalSelect,
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
 } from "@inkade/ui";
 import { SlidersHorizontalIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
+import { ProjectPicker } from "../shell/pickers/ProjectPicker.tsx";
+import { SpacePicker } from "../shell/pickers/SpacePicker.tsx";
 import {
   TASK_COMPOSER_SELECT_SIZE,
   type TaskComposerSubmitPayload,
 } from "./composer/useTaskComposerState.ts";
 import { TaskComposer } from "./composer/TaskComposer.tsx";
 import {
-  filterProjectsForSpace,
   resolveProjectSelectionAfterSpaceChange,
   resolveSpaceAfterProjectSelection,
 } from "./tasks-quick-add-scope.ts";
@@ -75,8 +69,7 @@ export function TasksQuickAddBar(props: TasksQuickAddBarProps): React.ReactEleme
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const activeSpaces = spaces.filter((space) => space.archivedAt === null);
   const activeProjects = projects.filter((project) => project.archivedAt === null);
-  const resolvedSpaceId = selectedSpaceId ?? activeSpaces[0]?.id ?? "";
-  const spaceProjects = filterProjectsForSpace(activeProjects, resolvedSpaceId);
+  const resolvedSpaceId = selectedSpaceId ?? activeSpaces[0]?.id ?? null;
 
   const handleSpaceChange = (nextSpaceId: SpaceId): void => {
     const nextProjectId = resolveProjectSelectionAfterSpaceChange(
@@ -109,30 +102,25 @@ export function TasksQuickAddBar(props: TasksQuickAddBarProps): React.ReactEleme
         </Button>
       ))}
       {onSelectSpaceId && activeSpaces.length > 0 && resolvedSpaceId ? (
-        <Select onValueChange={(value) => value && handleSpaceChange(asSpaceId(value))} value={resolvedSpaceId}>
-          <SelectTrigger
-            aria-label={t("projects.spaceLabel")}
-            className="w-28 text-xs"
-            size={TASK_COMPOSER_SELECT_SIZE}
-          >
-            <SelectValue>{activeSpaces.find((space) => space.id === resolvedSpaceId)?.name ?? ""}</SelectValue>
-          </SelectTrigger>
-          <SelectPopup>
-            {activeSpaces.map((space) => (
-              <SelectItem key={space.id} value={space.id}>{space.name}</SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
+        <SpacePicker
+          ariaLabel={t("projects.spaceLabel")}
+          className="w-28 text-xs"
+          onChange={handleSpaceChange}
+          size={TASK_COMPOSER_SELECT_SIZE}
+          spaces={activeSpaces}
+          value={resolvedSpaceId}
+        />
       ) : null}
       {onSelectProjectId && activeProjects.length > 0 ? (
-        <OptionalSelect
+        <ProjectPicker
           ariaLabel={t("tasks.projectLabel")}
           className="w-32 text-xs"
-          emptyLabel={t("tasks.noProjectOption")}
-          onValueChange={(next) => handleProjectChange(next ? asProjectId(next) : null)}
-          options={spaceProjects.map((project) => ({ value: project.id, label: `${project.keyPrefix} · ${project.name}` }))}
+          clearLabel={t("tasks.noProjectOption")}
+          onChange={handleProjectChange}
           placeholder={t("tasks.projectLabel")}
+          projects={activeProjects}
           size={TASK_COMPOSER_SELECT_SIZE}
+          spaceId={resolvedSpaceId}
           value={selectedProjectId}
         />
       ) : null}

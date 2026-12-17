@@ -764,4 +764,175 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
       await handle.unmount();
     }
   });
+
+  it("treats server metadata-only version bumps as non-conflicting and converges autosave expectedVersion", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const docV1 = makeDoc({ version: 1, contentMarkdown: "initial", tags: [] });
+    const docV2MetadataOnly = makeDoc({
+      version: 2,
+      contentMarkdown: "initial",
+      tags: ["tagged"],
+    });
+    const queryClient = createTestQueryClient();
+    queryClient.setDefaultOptions({
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 5 * 60_000 },
+    });
+    queryClient.setQueryData(inkadeQueryKeys.document(docV1.id), docV1);
+
+    const updateCalls: Array<{ expectedVersion: number | undefined; markdown: string | undefined }> = [];
+    const client = createTestInkadeClient();
+    client.documents.update = (_id, payload) => {
+      updateCalls.push({
+        expectedVersion: payload.expectedVersion,
+        markdown: payload.contentMarkdown,
+      });
+      return Promise.resolve(
+        makeDoc({
+          version: (payload.expectedVersion ?? 2) + 1,
+          contentMarkdown: payload.contentMarkdown ?? "",
+          tags: ["tagged"],
+        }),
+      );
+    };
+
+    let api: {
+      setDoc: (next: DocumentRecord) => void;
+      setDraft: (md: string) => void;
+      getState: () => {
+        hasConflict: boolean;
+        conflictVersion: number | null;
+        isDirty: boolean;
+        draftMarkdown: string;
+        status: string;
+      };
+    } | null = null;
+
+    function MetadataBumpHarness() {
+      const { t } = useInkadeTranslation();
+      const [currentDoc, setCurrentDoc] = useState<DocumentRecord>(docV1);
+      const [draftMarkdown, setDraftMarkdown] = useState("initial");
+      const latestDraftRef = useRef("initial");
+      const [isDirty, setIsDirty] = useState(false);
+      const [autosaveStatus, setAutosaveStatus] = useState<
+        "idle" | "saving" | "saved" | "unsaved"
+      >("idle");
+      const [conflict, setConflict] = useState<DocumentConflictState | null>(null);
+      const hasConflict = Boolean(conflict);
+      const conflictServerDoc = conflict?.serverDoc ?? null;
+      const [, setViewModeOverride] = useState<"edit" | "read" | null>(null);
+      const [, setEditorMode] = useState<"rich" | "source">("rich");
+      const [, setFindOpen] = useState(false);
+      const [, setSelectedReaderQuote] = useState<string | null>(null);
+      const [, setShowAgentDiff] = useState(false);
+      const [, setUndoBatchConflict] = useState<null>(null);
+      const primaryScrollRef = useRef<HTMLDivElement | null>(null);
+      const primaryContentRef = useRef<HTMLDivElement | null>(null);
+      const editorRef = useRef(null);
+      const editorHostRef = useRef<HTMLDivElement | null>(null);
+      const tocJumpLockUntilRef = useRef(0);
+      const activeHeadingStore = useRef(createActiveHeadingStore()).current;
+      const onSaveAckRef = useRef<((updated: DocumentRecord) => void) | null>(null);
+
+      const mutations = useDocumentDetailMutations({
+        t,
+        documentId: docV1.id,
+        doc: currentDoc,
+        today: "2026-12-01",
+        spaces: [],
+        splitDocId: null,
+        effectiveTheme: "light",
+        typographyPrefs: DEFAULT_TYPOGRAPHY,
+        latestDraftRef,
+        primaryContentRef,
+        setConflict,
+        setIsDirty,
+        setAutosaveStatus,
+        setShowAgentDiff,
+        onSaveSuccess: (updated) => onSaveAckRef.current?.(updated),
+        setUndoBatchConflict: setUndoBatchConflict as never,
+      });
+
+      useDocumentDraftAndAutosave({
+        documentId: docV1.id,
+        doc: currentDoc,
+        editing: true,
+        isReadOnly: false,
+        draftMarkdown,
+        setDraftMarkdown,
+        latestDraftRef,
+        isDirty,
+        setIsDirty,
+        setAutosaveStatus,
+        conflict,
+        setConflict,
+        setViewModeOverride,
+        setEditorMode,
+        setFindOpen,
+        setSelectedReaderQuote,
+        setShowAgentDiff,
+        primaryScrollRef,
+        editorRef,
+        editorHostRef,
+        activeComments: [],
+        readerFont: "sans",
+        readerMeasure: "72ch",
+        tocJumpLockUntilRef,
+        activeHeadingStore,
+        saveMutation: mutations.saveMutation,
+        onSaveAckRef,
+        autosaveDebounceMs: 0,
+      });
+
+      api = {
+        setDoc: (next) => {
+          queryClient.setQueryData(inkadeQueryKeys.document(next.id), next);
+          setCurrentDoc(next);
+        },
+        setDraft: (md) => {
+          latestDraftRef.current = md;
+          setDraftMarkdown(md);
+          setIsDirty(true);
+        },
+        getState: () => ({
+          hasConflict,
+          conflictVersion: conflictServerDoc?.version ?? null,
+          isDirty,
+          draftMarkdown,
+          status: autosaveStatus,
+        }),
+      };
+      return <div />;
+    }
+
+    const handle = await renderWithApp(<MetadataBumpHarness />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+
+    try {
+      act(() => {
+        api!.setDraft("human dirty body");
+      });
+
+      // Tag edit bumps version 1 -> 2 without changing contentMarkdown
+      await act(async () => {
+        api!.setDoc(docV2MetadataOnly);
+        await Promise.resolve();
+      });
+
+      expect(api!.getState().hasConflict).toBe(false);
+      expect(api!.getState().conflictVersion).toBeNull();
+      expect(api!.getState().draftMarkdown).toBe("human dirty body");
+
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(updateCalls).toEqual([{ expectedVersion: 2, markdown: "human dirty body" }]);
+      expect(api!.getState().isDirty).toBe(false);
+    } finally {
+      await handle.unmount();
+    }
+  });
 });

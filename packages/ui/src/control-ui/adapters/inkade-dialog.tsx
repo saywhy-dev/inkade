@@ -1,10 +1,13 @@
 "use client";
 
+import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+import { PopupCloseButton, popupBackdropStyle } from "@ctrl-ui/react/popup-parts";
+import { skinAdornment } from "@ctrl-ui/react/skin";
+import { useSkin } from "@ctrl-ui/react/skin-provider";
 import {
   Dialog as CuDialog,
   DialogBody as CuDialogBody,
   DialogClose as CuDialogClose,
-  DialogContent as CuDialogContent,
   DialogDescription as CuDialogDescription,
   DialogFooter as CuDialogFooter,
   DialogHeader as CuDialogHeader,
@@ -12,13 +15,41 @@ import {
   DialogTrigger as CuDialogTrigger,
   type DialogContentProps as CuDialogContentProps,
 } from "@ctrl-ui/react/ui/dialog";
-import type React from "react";
+import React, { createContext, useContext } from "react";
+import {
+  InkadeModalDepthContext,
+  InkadeOverlayAnchorProvider,
+  resolveStackedModalStyles,
+  splitInkadePortalScopeAttrs,
+  useInkadePortalScope,
+  useRegisterOverlayTriggerRef,
+} from "../../lib/overlay-scope.tsx";
 import { cn } from "../../lib/utils.ts";
 import { useControlUiLabels } from "../labels.ts";
 import { popupSurfaceClassName } from "../popup-surface.ts";
 
-export const Dialog = CuDialog;
-export const DialogTrigger = CuDialogTrigger;
+const DialogModalContext = createContext<boolean>(true);
+
+export function Dialog(props: React.ComponentProps<typeof CuDialog>): React.ReactElement {
+  return (
+    <InkadeOverlayAnchorProvider>
+      <DialogModalContext value={(props.modal ?? true) === true}>
+        <CuDialog {...props} />
+      </DialogModalContext>
+    </InkadeOverlayAnchorProvider>
+  );
+}
+
+export function DialogTrigger({
+  ref,
+  ...props
+}: React.ComponentProps<typeof CuDialogTrigger> & {
+  ref?: React.Ref<HTMLButtonElement> | undefined;
+}): React.ReactElement {
+  const triggerRef = useRegisterOverlayTriggerRef(ref);
+  return <CuDialogTrigger {...props} ref={triggerRef} />;
+}
+
 export const DialogClose = CuDialogClose;
 export const DialogHeader = CuDialogHeader;
 
@@ -50,17 +81,61 @@ export function DialogPopup({
   bottomStickOnMobile = true,
   backdropClassName,
   closeLabel,
+  showCloseButton = true,
+  style,
+  children,
   ...props
 }: DialogPopupProps): React.ReactElement {
+  const skin = useSkin();
   const labels = useControlUiLabels();
+  const modal = useContext(DialogModalContext);
+  const { scopeAttrs, modalDepth } = useInkadePortalScope();
   const hideBackdrop = Boolean(backdropClassName?.includes("bg-transparent"));
+  const { backdropStyle, popupStyle } = resolveStackedModalStyles(
+    modalDepth,
+    style,
+    popupBackdropStyle(style),
+  );
+  const { sepiaClassName, dataAttrs, portalProps } = splitInkadePortalScopeAttrs(scopeAttrs);
+
   return (
-    <CuDialogContent
-      {...(props)}
-      className={popupSurfaceClassName({ bottomStickOnMobile, className })}
-      closeLabel={closeLabel ?? labels.close}
-      data-inkade-no-backdrop={hideBackdrop ? "true" : undefined}
-    />
+    <DialogPrimitive.Portal {...portalProps}>
+      <DialogPrimitive.Backdrop
+        className={cn("fixed inset-0 z-(--z-overlay)", backdropClassName)}
+        data-control-family="popup"
+        data-control-ui="dialog"
+        data-popup-kind="dialog"
+        data-popup-part="backdrop"
+        data-slot="backdrop"
+        style={backdropStyle}
+      />
+      <DialogPrimitive.Popup
+        aria-modal={modal || undefined}
+        data-control-family="popup"
+        data-control-ui="dialog"
+        data-inkade-no-backdrop={hideBackdrop ? "true" : undefined}
+        data-popup-kind="dialog"
+        data-popup-part="surface"
+        data-slot="content"
+        data-surface="modal"
+        {...dataAttrs}
+        {...props}
+        className={cn(
+          "fixed left-1/2 top-[12vh] z-(--z-modal) flex w-[calc(100%-2rem)] -translate-x-1/2 flex-col",
+          sepiaClassName,
+          popupSurfaceClassName({ bottomStickOnMobile, className }),
+        )}
+        style={popupStyle}
+      >
+        {skinAdornment(skin, "dialog", "titlebar", {})}
+        <InkadeModalDepthContext value={modalDepth + 1}>{children}</InkadeModalDepthContext>
+        {showCloseButton ? (
+          <DialogPrimitive.Close
+            render={<PopupCloseButton label={closeLabel ?? labels.close} />}
+          />
+        ) : null}
+      </DialogPrimitive.Popup>
+    </DialogPrimitive.Portal>
   );
 }
 

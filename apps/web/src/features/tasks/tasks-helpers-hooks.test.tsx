@@ -298,6 +298,8 @@ describe("tasks-mutation-helpers & tasks-board-helpers", () => {
     expect(computeBoardDropSchedulePatch(tToday, anytimeCol, "schedule", todayDate)).toEqual({
       scheduledDate: null,
       scheduledSlot: null,
+      scheduledStartMin: null,
+      durationMin: null,
     });
 
     // A bare time inherits the surrounding context date instead of collapsing to "today"...

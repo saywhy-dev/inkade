@@ -27,7 +27,12 @@ import { ChevronRightIcon, Link2Icon, SidebarRightIcon } from "@inkade/ui/icons"
 import type React from "react";
 import { useMemo, useState } from "react";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
-import { BacklinksPanel } from "./BacklinksPanel.tsx";
+import {
+  BacklinksPanel,
+  type BacklinkSourceNodeSummary,
+  resolveBacklinkSourceDocumentId,
+  useBacklinkSourceNodeMap,
+} from "./BacklinksPanel.tsx";
 import { RelatedNotesInlineList, useRelatedNotesTitle } from "./related-notes.tsx";
 import { useLinkMentionMutation } from "./useLinkMentionMutation.ts";
 
@@ -54,12 +59,16 @@ interface EmbeddedRelationsData {
   readonly handleLinkMention: (mention: UnlinkedMentionItem) => void;
 }
 
-function backlinkIdsOf(links: readonly EntityLinkRecord[]): ReadonlySet<DocumentId> {
-  return new Set(
-    links
-      .filter((item) => item.srcType === "document")
-      .map((item) => item.srcId as DocumentId),
-  );
+function backlinkIdsOf(
+  links: readonly EntityLinkRecord[],
+  nodeMap: ReadonlyMap<OutlineNodeId, BacklinkSourceNodeSummary>,
+): ReadonlySet<DocumentId> {
+  const ids = new Set<DocumentId>();
+  for (const item of links) {
+    const resolved = resolveBacklinkSourceDocumentId(item, nodeMap);
+    if (resolved) ids.add(resolved);
+  }
+  return ids;
 }
 
 /**
@@ -68,15 +77,18 @@ function backlinkIdsOf(links: readonly EntityLinkRecord[]): ReadonlySet<Document
  */
 function mergeBacklinksAndRelated(params: {
   readonly links: readonly EntityLinkRecord[];
+  readonly nodeMap: ReadonlyMap<OutlineNodeId, BacklinkSourceNodeSummary>;
   readonly relatedDocs: readonly RelatedDocumentHit[];
   readonly workspaceDocs: readonly DocumentSummary[];
   readonly doc: DocumentRecord;
 }): readonly RelatedDocumentHit[] {
   const relatedById = new Map(params.relatedDocs.map((hit) => [hit.documentId, hit]));
+  const seenBacklinkDocs = new Set<DocumentId>();
   const fromBacklinks: RelatedDocumentHit[] = [];
   for (const link of params.links) {
-    if (link.srcType !== "document") continue;
-    const documentId = link.srcId as DocumentId;
+    const documentId = resolveBacklinkSourceDocumentId(link, params.nodeMap);
+    if (!documentId || seenBacklinkDocs.has(documentId)) continue;
+    seenBacklinkDocs.add(documentId);
     const known = relatedById.get(documentId);
     if (known) {
       fromBacklinks.push(known);
@@ -119,14 +131,19 @@ function useEmbeddedRelations({
   const relatedQuery = useInkadeRelatedDocuments(canLoadRelations ? doc.id : undefined, 8);
   const { linkingMentionKey, handleLinkMention } = useLinkMentionMutation({ doc, docId: doc.id });
 
+  const rawLinks = useMemo(() => backlinksQuery.data ?? [], [backlinksQuery.data]);
+  const backlinkNodeMap = useBacklinkSourceNodeMap(rawLinks);
   const links = useMemo(() => {
-    const all = backlinksQuery.data ?? [];
-    if (!scopeDocumentIds) return all;
-    return all.filter(
-      (link) => link.srcType !== "document" || scopeDocumentIds.has(link.srcId as DocumentId),
-    );
-  }, [backlinksQuery.data, scopeDocumentIds]);
-  const backlinkDocumentIds = useMemo(() => backlinkIdsOf(links), [links]);
+    if (!scopeDocumentIds) return rawLinks;
+    return rawLinks.filter((link) => {
+      const resolved = resolveBacklinkSourceDocumentId(link, backlinkNodeMap);
+      return resolved === null || scopeDocumentIds.has(resolved);
+    });
+  }, [backlinkNodeMap, rawLinks, scopeDocumentIds]);
+  const backlinkDocumentIds = useMemo(
+    () => backlinkIdsOf(links, backlinkNodeMap),
+    [backlinkNodeMap, links],
+  );
   const relatedDocs = useMemo(() => {
     const all = relatedQuery.data ?? [];
     if (!scopeDocumentIds) return all;
@@ -136,11 +153,12 @@ function useEmbeddedRelations({
     () =>
       mergeBacklinksAndRelated({
         links,
+        nodeMap: backlinkNodeMap,
         relatedDocs,
         workspaceDocs,
         doc,
       }),
-    [doc, links, relatedDocs, workspaceDocs],
+    [backlinkNodeMap, doc, links, relatedDocs, workspaceDocs],
   );
   const mentions = useMemo(() => {
     const all = unlinkedMentionsQuery.data ?? [];

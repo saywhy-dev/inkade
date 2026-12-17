@@ -1,10 +1,11 @@
 "use client";
 
 import { Menu as BaseMenu } from "@base-ui/react/menu";
+import { mergeProps } from "@base-ui/react/merge-props";
+import { popupItemFocusProps } from "@ctrl-ui/react/lib/popup-item-focus";
+import { popupItemStructureClasses } from "@ctrl-ui/react/surface-variants";
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -13,19 +14,30 @@ import {
   DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuSub,
-  DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   type DropdownMenuContentProps,
   type DropdownMenuItemProps,
   type DropdownMenuTriggerProps,
 } from "@ctrl-ui/react/ui/dropdown-menu";
-import type React from "react";
-import { isValidElement } from "react";
+import { CheckIcon } from "../../icons/index.ts";
+import React, { isValidElement } from "react";
+import {
+  InkadeOverlayAnchorProvider,
+  splitInkadePortalScopeAttrs,
+  useInkadePortalScope,
+  useRegisterOverlayTriggerRef,
+} from "../../lib/overlay-scope.tsx";
 import { cn } from "../../lib/utils.ts";
 import { GLIDE_HIGHLIGHT_SUPPRESS_CLASS } from "../../primitives/glide-highlight.tsx";
 
-export const Menu = DropdownMenu;
+export function Menu(props: React.ComponentProps<typeof DropdownMenu>): React.ReactElement {
+  return (
+    <InkadeOverlayAnchorProvider>
+      <DropdownMenu {...props} />
+    </InkadeOverlayAnchorProvider>
+  );
+}
 
 /**
  * Preserves caller-owned intrinsic trigger elements (`render={<button ... />}`)
@@ -37,8 +49,12 @@ export function MenuTrigger<Payload = unknown>({
   iconOnly,
   variant,
   className,
+  ref,
   ...props
-}: DropdownMenuTriggerProps<Payload>): React.ReactElement {
+}: DropdownMenuTriggerProps<Payload> & {
+  ref?: React.Ref<HTMLButtonElement> | undefined;
+}): React.ReactElement {
+  const triggerRef = useRegisterOverlayTriggerRef(ref);
   if (
     props.render !== undefined &&
     isValidElement(props.render) &&
@@ -53,6 +69,7 @@ export function MenuTrigger<Payload = unknown>({
         {...(className !== undefined ? { className } : {})}
         data-control-ui="dropdown-menu"
         data-slot="trigger"
+        ref={triggerRef}
       />
     );
   }
@@ -63,35 +80,143 @@ export function MenuTrigger<Payload = unknown>({
       {...(iconOnly !== undefined ? { iconOnly } : {})}
       {...(size !== undefined ? { size } : {})}
       {...(variant !== undefined ? { variant } : {})}
+      ref={triggerRef}
     />
   );
 }
 export const MenuGroup = DropdownMenuGroup;
 export const MenuSeparator = DropdownMenuSeparator;
 export const MenuShortcut = DropdownMenuShortcut;
-export const MenuCheckboxItem = DropdownMenuCheckboxItem;
 export const MenuRadioGroup = DropdownMenuRadioGroup;
 export const MenuRadioItem = DropdownMenuRadioItem;
 export const MenuSub = DropdownMenuSub;
 export const MenuSubTrigger = DropdownMenuSubTrigger;
-export const MenuSubPopup = DropdownMenuSubContent;
+
+export type MenuCheckboxItemProps = React.ComponentProps<typeof BaseMenu.CheckboxItem>;
+
+/**
+ * Renders checked state indicator on the trailing right edge (`data-inkade-checkbox-align="end"`)
+ * so leading icons align vertically with sibling `MenuItem` entries.
+ */
+export function MenuCheckboxItem({
+  className,
+  children,
+  ...props
+}: MenuCheckboxItemProps): React.ReactElement {
+  return (
+    <BaseMenu.CheckboxItem
+      data-control-family="popup"
+      data-control-ui="dropdown-menu"
+      data-inkade-checkbox-align="end"
+      data-popup-part="item"
+      data-slot="checkbox-item"
+      {...mergeProps(
+        popupItemFocusProps as BaseMenu.CheckboxItem.Props,
+        props,
+      )}
+      className={cn(
+        "relative",
+        popupItemStructureClasses,
+        GLIDE_HIGHLIGHT_SUPPRESS_CLASS,
+        className,
+      )}
+    >
+      {children}
+      <BaseMenu.CheckboxItemIndicator
+        aria-hidden="true"
+        className="pointer-events-none ms-auto flex size-4 shrink-0 items-center justify-center"
+      >
+        <CheckIcon aria-hidden="true" className="size-3" />
+      </BaseMenu.CheckboxItemIndicator>
+    </BaseMenu.CheckboxItem>
+  );
+}
 
 export type MenuPopupProps = DropdownMenuContentProps;
 
-export function MenuPopup({
+function MenuPopupSurface({
   className,
+  side = "bottom",
+  align = "start",
+  sideOffset = 6,
+  alignOffset,
+  collisionBoundary,
+  collisionPadding,
+  collisionAvoidance,
+  popupSlot,
+  style,
+  children,
+  ...props
+}: MenuPopupProps & { readonly popupSlot: "content" | "sub-content" }): React.ReactElement {
+  const { scopeAttrs, popupZStyle } = useInkadePortalScope();
+  const { sepiaClassName, dataAttrs, portalProps } = splitInkadePortalScopeAttrs(scopeAttrs);
+
+  return (
+    <BaseMenu.Portal {...portalProps}>
+      <BaseMenu.Positioner
+        {...dataAttrs}
+        align={align}
+        alignOffset={alignOffset}
+        className="z-(--z-popup)"
+        collisionAvoidance={collisionAvoidance}
+        collisionBoundary={collisionBoundary}
+        collisionPadding={collisionPadding}
+        side={side}
+        sideOffset={sideOffset}
+        style={popupZStyle}
+      >
+        <BaseMenu.Popup
+          data-control-family="popup"
+          data-control-ui="dropdown-menu"
+          data-popup-kind="menu"
+          data-popup-part="list-surface"
+          data-slot={popupSlot}
+          data-surface="floating"
+          {...dataAttrs}
+          {...props}
+          className={cn(
+            "min-w-32",
+            popupSlot === "content" && "min-w-[max(11rem,var(--anchor-width))]",
+            sepiaClassName,
+            className,
+          )}
+          style={style}
+        >
+          {children}
+        </BaseMenu.Popup>
+      </BaseMenu.Positioner>
+    </BaseMenu.Portal>
+  );
+}
+
+export function MenuPopup({
   side = "bottom",
   align = "center",
   sideOffset = 4,
   ...props
 }: MenuPopupProps): React.ReactElement {
   return (
-    <DropdownMenuContent
-      {...props}
+    <MenuPopupSurface
       align={align}
-      className={cn("min-w-32", className)}
+      popupSlot="content"
       side={side}
       sideOffset={sideOffset}
+      {...props}
+    />
+  );
+}
+
+export function MenuSubPopup({
+  sideOffset = 0,
+  alignOffset = -3,
+  ...props
+}: MenuPopupProps): React.ReactElement {
+  return (
+    <MenuPopupSurface
+      alignOffset={alignOffset}
+      popupSlot="sub-content"
+      sideOffset={sideOffset}
+      {...props}
     />
   );
 }

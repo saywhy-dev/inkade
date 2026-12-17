@@ -46,32 +46,33 @@ const QUICK_CAPTURE_DRAFT_TARGETS = ["note", "task", "daily", "inbox", "space"] 
 
 export type QuickCaptureDraftTarget = (typeof QUICK_CAPTURE_DRAFT_TARGETS)[number];
 
-const QUICK_CAPTURE_DRAFT_SCHEMA = z
-  .object({
-    target: z.enum(QUICK_CAPTURE_DRAFT_TARGETS),
-    /** Optional so drafts written before title persistence still validate. */
-    title: z.string(),
-    spaceId: z.string(),
-    text: z.string(),
-    sourceUrl: z.string(),
-    tagsText: z.string(),
-    captureAsTodo: z.boolean(),
-    markForAde: z.boolean(),
-    ownerKey: z.string(),
-  })
-  .partial();
+export const QUICK_CAPTURE_DRAFT_TEXT_FIELDS = ["title", "text", "sourceUrl", "tagsText"] as const;
+
+const QUICK_CAPTURE_DRAFT_FIELDS_SCHEMA = z.object({
+  target: z.enum(QUICK_CAPTURE_DRAFT_TARGETS),
+  /** Optional so drafts written before title persistence still validate. */
+  title: z.string().optional(),
+  spaceId: z.string(),
+  text: z.string(),
+  sourceUrl: z.string(),
+  tagsText: z.string(),
+  captureAsTodo: z.boolean(),
+  markForAde: z.boolean(),
+  docKind: z.enum(["article", "outline"]).optional(),
+});
+
+const QUICK_CAPTURE_DRAFT_SCHEMA = QUICK_CAPTURE_DRAFT_FIELDS_SCHEMA.extend({
+  ownerKey: z.string(),
+}).partial();
 
 export type StoredQuickCaptureDraft = z.infer<typeof QUICK_CAPTURE_DRAFT_SCHEMA>;
 
-export interface QuickCaptureFormDraftValues {
-  readonly target: QuickCaptureDraftTarget;
-  readonly title?: string | undefined;
-  readonly spaceId: string;
-  readonly text: string;
-  readonly sourceUrl: string;
-  readonly tagsText: string;
-  readonly captureAsTodo: boolean;
-  readonly markForAde: boolean;
+export type QuickCaptureFormDraftValues = z.infer<typeof QUICK_CAPTURE_DRAFT_FIELDS_SCHEMA>;
+
+export function hasQuickCaptureDraftText(
+  values: Pick<QuickCaptureFormDraftValues, (typeof QUICK_CAPTURE_DRAFT_TEXT_FIELDS)[number]>,
+): boolean {
+  return QUICK_CAPTURE_DRAFT_TEXT_FIELDS.some((field) => Boolean(values[field]?.trim()));
 }
 
 const CACHED_SPACE_SCHEMA = z.object({
@@ -179,14 +180,14 @@ export function readQuickCaptureDraft(): StoredQuickCaptureDraft | null {
 
 export function writeQuickCaptureDraft(values: QuickCaptureFormDraftValues): void {
   const storage = getLocalStorage();
-  const hasTitle = Boolean(values.title?.trim());
-  if (!hasTitle && !values.text.trim() && !values.sourceUrl.trim() && !values.tagsText.trim()) {
+  const sanitized = QUICK_CAPTURE_DRAFT_FIELDS_SCHEMA.parse(values);
+  if (!hasQuickCaptureDraftText(sanitized)) {
     removeStorageKey(storage, QUICK_CAPTURE_STORAGE_KEYS.draft);
     return;
   }
   const ownerKey = resolveQuickCaptureOwnerKey(storage);
   writeStorageJson(storage, QUICK_CAPTURE_STORAGE_KEYS.draft, {
-    ...values,
+    ...sanitized,
     ...(ownerKey ? { ownerKey } : {}),
   });
 }

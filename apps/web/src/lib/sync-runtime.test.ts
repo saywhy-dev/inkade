@@ -995,4 +995,106 @@ describe("Wave 3B Web Runtime Infrastructure", () => {
     ]);
     expect(keys).toEqual([]);
   });
+
+  test("start() rolls back started=false, writes SyncEngineState.lastError, classifies OpfsNamespaceLockedError, and allows retry", async () => {
+    const harness = installWebDomHarness({ url: "https://start-rollback.test/" });
+    cleanups.push(() => harness.cleanup());
+
+    let failAttempt = true;
+    const workerFactory = createInMemorySqliteWorkerPortFactory();
+    cleanups.push(() => workerFactory.disposeAll());
+
+    const lockedPortFactory = () => {
+      if (failAttempt) {
+        return {
+          onmessage: null as ((event: { readonly data: unknown }) => void) | null,
+          postMessage(msg: unknown) {
+            const req = msg as { readonly id: number; readonly kind: string };
+            queueMicrotask(() => {
+              this.onmessage?.({
+                data: {
+                  id: req.id,
+                  ok: false,
+                  error: {
+                    name: "OpfsNamespaceLockedError",
+                    message: 'OPFS storage for namespace "ns_locked" is held by another tab',
+                  },
+                },
+              });
+            });
+          },
+          close() {},
+        };
+      }
+      return workerFactory.createPort();
+    };
+
+    const runtime = createWebSyncRuntime({
+      client: createInkadeClient({ baseUrl: "https://start-rollback.test", token: "tok_locked" }),
+      embed: false,
+      workspaceId: asWorkspaceId("ws_locked"),
+      principalId: "usr_locked",
+      serverInstanceId: "srv_locked",
+      initialOnline: false,
+      webLocks: null,
+      workerPortFactory: lockedPortFactory,
+    });
+    cleanups.push(() => runtime.dispose());
+
+    let caught: unknown = null;
+    try {
+      await runtime.start();
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).name).toBe("OpfsNamespaceLockedError");
+    expect(runtime.engine.getState().lastError).toContain("held by another tab");
+    const degradedSnap = runtime.getSnapshot();
+    expect(degradedSnap.syncState.lastError).toContain("held by another tab");
+    expect(degradedSnap.degradedState.degraded).toBe(true);
+    expect(degradedSnap.degradedState.kind).toBe("opfs_locked");
+    expect(degradedSnap.degradedState.directOnlineFallback).toBe(true);
+
+    // Retry must NOT be skipped due to stale started=true!
+    failAttempt = false;
+    await runtime.start();
+    const recoveredSnap = runtime.getSnapshot();
+    expect(recoveredSnap.degradedState.degraded).toBe(false);
+    expect(recoveredSnap.syncState.lastError).toBeNull();
+  });
+
+  test("sync-sqlite.worker attaches its ?url WASM locate wrapper even when wa-sqlite-worker already set self.onmessage", async () => {
+    class FakeWorkerGlobalScope {
+      onmessage: ((ev: MessageEvent) => void) | null = null;
+      readonly location = { href: "https://app.inkade.test/assets/sync-sqlite.worker-abc.js" };
+      postMessage(_msg: unknown): void {}
+    }
+    const fakeSelf = new FakeWorkerGlobalScope();
+    const priorOnMessage = () => {};
+    fakeSelf.onmessage = priorOnMessage;
+
+    const prevScopeDesc = Object.getOwnPropertyDescriptor(globalThis, "WorkerGlobalScope");
+    const prevSelfDesc = Object.getOwnPropertyDescriptor(globalThis, "self");
+    Object.defineProperty(globalThis, "WorkerGlobalScope", {
+      configurable: true,
+      writable: true,
+      value: FakeWorkerGlobalScope,
+    });
+    Object.defineProperty(globalThis, "self", {
+      configurable: true,
+      writable: true,
+      value: fakeSelf,
+    });
+    try {
+      await import(`./sync-sqlite.worker.ts?worker_attach_test=${Date.now()}`);
+      expect(fakeSelf.onmessage).not.toBeNull();
+      expect(fakeSelf.onmessage).not.toBe(priorOnMessage);
+    } finally {
+      if (prevScopeDesc) Object.defineProperty(globalThis, "WorkerGlobalScope", prevScopeDesc);
+      else Reflect.deleteProperty(globalThis, "WorkerGlobalScope");
+      if (prevSelfDesc) Object.defineProperty(globalThis, "self", prevSelfDesc);
+      else Reflect.deleteProperty(globalThis, "self");
+    }
+  });
 });

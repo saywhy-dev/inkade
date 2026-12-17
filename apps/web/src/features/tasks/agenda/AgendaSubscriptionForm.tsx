@@ -28,7 +28,11 @@ export function AddSubscriptionForm({
     setInlineError(null);
     try {
       const res = await createMutation.mutateAsync({ name: trimmedName, url: trimmedUrl });
-      inkadeNotifier.success(t("tasks.agendaCalendarAddedToast", { count: res.syncedCount }));
+      if (res.subscription.lastError) {
+        inkadeNotifier.error(t("tasks.agendaCalendarActionFailed"), res.subscription.lastError);
+      } else {
+        inkadeNotifier.success(t("tasks.agendaCalendarAddedToast", { count: res.syncedCount }));
+      }
       setName("");
       setUrl("");
       onCreated();

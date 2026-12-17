@@ -3,7 +3,6 @@ import {
   type ImportConflictPolicy,
   type ImportFormat,
   type ImportPreviewResult,
-  parseTagListInput,
   type Space,
   type SpaceId,
 } from "@inkade/core";
@@ -43,7 +42,7 @@ interface ImportFormFieldsState {
   readonly importFormat: ImportFormat;
   readonly importSpaceId: SpaceId | null;
   readonly conflictPolicy: ImportConflictPolicy;
-  readonly importTagsRaw: string;
+  readonly importTags: readonly string[];
   readonly selectedImportFile: File | null;
   readonly textPayload: string;
 }
@@ -61,12 +60,14 @@ function buildImportPayload(fields: ImportFormFieldsState) {
     format: fields.importFormat,
     targetSpaceId: fields.importSpaceId ?? undefined,
     conflictPolicy: fields.conflictPolicy,
-    defaultTags: parseTagListInput(fields.importTagsRaw),
+    defaultTags: [...fields.importTags],
   };
   return fields.selectedImportFile
     ? { ...base, file: fields.selectedImportFile, filename: fields.selectedImportFile.name }
     : { ...base, payloadText: fields.textPayload };
 }
+
+class EmptyImportPayloadError extends Error {}
 
 function useBackupImportMutations(
   fields: ImportFormFieldsState,
@@ -78,7 +79,7 @@ function useBackupImportMutations(
     {
       mutationFn: (client) => {
         if (!fields.selectedImportFile && !fields.textPayload.trim()) {
-          return Promise.reject(new Error(t("importHub.fileReadErrorToast")));
+          return Promise.reject(new EmptyImportPayloadError());
         }
         return client.importHub.preview(buildImportPayload(fields));
       },
@@ -86,8 +87,8 @@ function useBackupImportMutations(
     {
       onSuccess: (preview) => setWorkflow({ step: "preview", preview }),
       onError: (err) => {
-        if (err instanceof Error && err.message === t("importHub.fileReadErrorToast")) {
-          inkadeNotifier.error(err.message);
+        if (err instanceof EmptyImportPayloadError) {
+          inkadeNotifier.error(t("importHub.fileReadErrorToast"));
           return;
         }
         inkadeNotifier.error(t("importHub.previewFailedToast"), err);
@@ -167,7 +168,7 @@ function BackupImportWorkflow({
     importFormat: "obsidian",
     importSpaceId: null,
     conflictPolicy: "rename",
-    importTagsRaw: "",
+    importTags: [],
     selectedImportFile: null,
     textPayload: "",
   });
@@ -210,13 +211,13 @@ function BackupImportWorkflow({
           conflictPolicy={fields.conflictPolicy}
           importFormat={fields.importFormat}
           importSpaceId={fields.importSpaceId}
-          importTagsRaw={fields.importTagsRaw}
+          importTags={fields.importTags}
           onConflictPolicyChange={(conflictPolicy) => patchFields({ conflictPolicy })}
           onFileChange={(selectedImportFile) => patchFields({ selectedImportFile })}
           onFormatChange={(importFormat) => patchFields({ importFormat })}
           onPreview={() => previewMutation.mutate(undefined)}
           onSpaceChange={(importSpaceId) => patchFields({ importSpaceId })}
-          onTagsChange={(importTagsRaw) => patchFields({ importTagsRaw })}
+          onTagsChange={(importTags) => patchFields({ importTags })}
           onTextPayloadChange={(textPayload) => patchFields({ textPayload })}
           previewLoading={previewMutation.isPending}
           selectedImportFile={fields.selectedImportFile}

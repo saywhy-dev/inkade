@@ -5,7 +5,7 @@ import type {
   ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
+import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeMutation, useLocalFirstPatchDocumentMeta } from "@inkade/sdk/react";
 import type React from "react";
 import { inkadeNotifier } from "../../shell/notifier.ts";
@@ -72,13 +72,11 @@ export function useInspectorMutations({
         return client.documents.restoreRevision(docId, version);
       },
       onSuccessInvalidate: ({ data: restored, queryClient }) => [
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(restored.id) }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(restored.id) }),
+        ...inkadeInvalidations.documentChanged(queryClient, {
+          documentId: restored.id,
+          kind: restored.kind,
+        }),
         queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(restored.id) }),
-        ...(doc?.dailyDate
-          ? [queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(doc.dailyDate) })]
-          : []),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() }),
       ],
     },
     {

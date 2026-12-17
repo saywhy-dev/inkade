@@ -72,10 +72,6 @@ function BriefingAdvancedFields({
   "draft" | "setDraft" | "isAdmin" | "activeTokens" | "activeBindings" | "activeSpaces" | "defaultArticleSpaceId" | "contextPacks"
 >): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const selectedTargetSpaceLabel =
-    draft.targetSpaceId === null
-      ? t("briefings.fieldTargetSpace")
-      : (activeSpaces.find((s) => s.id === draft.targetSpaceId)?.name ?? draft.targetSpaceId);
 
   return (
     <div className="flex flex-col gap-3.5 pt-2">
@@ -128,7 +124,7 @@ function BriefingAdvancedFields({
         <Textarea className="min-h-20 text-xs" onChange={(e) => setDraft((p) => ({ ...p, promptTemplate: e.target.value }))} placeholder={t("briefings.fieldPromptPlaceholder")} required value={draft.promptTemplate} />
       </label>
       <BriefingSourcesSection activeSpaces={activeSpaces} contextPacks={contextPacks} draft={draft} setDraft={setDraft} />
-      <BriefingTargetSection activeSpaces={activeSpaces} defaultArticleSpaceId={defaultArticleSpaceId} draft={draft} selectedTargetSpaceLabel={selectedTargetSpaceLabel} setDraft={setDraft} />
+      <BriefingTargetSection activeSpaces={activeSpaces} defaultArticleSpaceId={defaultArticleSpaceId} draft={draft} setDraft={setDraft} />
     </div>
   );
 }
@@ -149,11 +145,21 @@ export function BriefingJobDialog({
   onSave,
 }: BriefingJobDialogProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const missingSourceSpaces = !draft.sourceAllSpaces && draft.sourceSpaceIds.length === 0;
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogPopup className="max-w-2xl">
-        <form className="flex min-h-0 flex-1 flex-col overflow-hidden" onSubmit={(e) => void onSave(e)}>
+        <form
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          onSubmit={(e) => {
+            if (missingSourceSpaces) {
+              e.preventDefault();
+              return;
+            }
+            void onSave(e);
+          }}
+        >
           <DialogHeader>
             <DialogTitle>{editingJobId ? t("briefings.dialogEditTitle") : t("briefings.dialogCreateTitle")}</DialogTitle>
             <DialogDescription>{t("briefings.dialogSubtitle")}</DialogDescription>
@@ -181,7 +187,7 @@ export function BriefingJobDialog({
           </DialogPanel>
           <DialogFooter>
             <Button onClick={() => onOpenChange(false)} size="sm" type="button" variant="ghost">{t("briefings.cancelBtn")}</Button>
-            <Button loading={savingPending} size="sm" type="submit" variant="default">{editingJobId ? t("briefings.saveUpdateBtn") : t("briefings.saveCreateBtn")}</Button>
+            <Button disabled={missingSourceSpaces} loading={savingPending} size="sm" type="submit" variant="default">{editingJobId ? t("briefings.saveUpdateBtn") : t("briefings.saveCreateBtn")}</Button>
           </DialogFooter>
         </form>
       </DialogPopup>

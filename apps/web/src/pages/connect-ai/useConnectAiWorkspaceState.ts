@@ -37,7 +37,7 @@ export function useConnectAiWorkspaceState() {
     () => (tasksQuery.data ?? []).filter((t) => !t.trashedAt),
     [tasksQuery.data],
   );
-  const isAdmin = (whoamiQuery.data?.scope?.permission ?? "admin") === "admin";
+  const isAdmin = whoamiQuery.data?.scope?.permission === "admin";
   const bridgeSessions = useMemo(
     () => bridgeSessionsQuery.data ?? [],
     [bridgeSessionsQuery.data],

@@ -36,6 +36,11 @@ function isWorkerResponseMessage(value: unknown): value is WorkerResponseMessage
   );
 }
 
+function toCloneableOpenOptions(options: BrowserSqliteOpenOptions): BrowserSqliteOpenOptions {
+  const { locateSyncWasm: _locateSyncWasm, locateAsyncWasm: _locateAsyncWasm, ...cloneable } = options;
+  return cloneable;
+}
+
 function hydrateRpcError(serialized: SerializedRpcError): Error {
   if (serialized.code === "RPC_REQUEST_EXPIRED" || serialized.code === "RPC_STALE_GENERATION") {
     const dedupCode: RpcDedupErrorCode = serialized.code;
@@ -183,11 +188,12 @@ export class BrowserSqliteExecutor implements SqliteExecutor {
     if (overrideOptions) {
       this.openOptions = { ...this.openOptions, ...overrideOptions };
     }
+    const cloneableOptions = toCloneableOpenOptions(this.openOptions);
     return this.enqueueExclusive(async () => {
       const info = await this.sendRequest<BrowserSqliteDriverInfo>((id) => ({
         id,
         kind: "open",
-        options: this.openOptions,
+        options: cloneableOptions,
       }));
       this.driverInfo = info;
       return info;
@@ -198,11 +204,12 @@ export class BrowserSqliteExecutor implements SqliteExecutor {
     if (overrideOptions) {
       this.openOptions = { ...this.openOptions, ...overrideOptions };
     }
+    const cloneableOptions = toCloneableOpenOptions(this.openOptions);
     return this.enqueueExclusive(async () => {
       const info = await this.sendRequest<BrowserSqliteDriverInfo>((id) => ({
         id,
         kind: "reopen",
-        options: this.openOptions,
+        options: cloneableOptions,
       }));
       this.driverInfo = info;
       return info;

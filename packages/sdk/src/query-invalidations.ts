@@ -288,7 +288,20 @@ export const inkadeInvalidations = {
             inkadeQueryKeys.projectGuidance(projectId),
             inkadeQueryKeys.entityTags("project", projectId),
           ]
-        : []),
+        : [
+            inkadeQueryKeys.projectPrefix(),
+            inkadeQueryKeys.projectMilestonesPrefix(),
+            inkadeQueryKeys.projectGuidancePrefix(),
+          ]),
+    ]);
+  },
+
+  projectMilestonesChanged(sink: InvalidationSink, projectId?: ProjectId): readonly unknown[] {
+    return invalidate(sink, [
+      inkadeQueryKeys.projectsPrefix(),
+      ...(projectId
+        ? [inkadeQueryKeys.project(projectId), inkadeQueryKeys.projectMilestones(projectId)]
+        : [inkadeQueryKeys.projectPrefix(), inkadeQueryKeys.projectMilestonesPrefix()]),
     ]);
   },
 

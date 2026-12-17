@@ -1,15 +1,16 @@
-import type {
-  AdeThreadBinding,
-  ArtifactSandboxTicket,
-  DocumentArtifactId,
-  DocumentId,
-  EntityCommentId,
-  ReaderMeasurePref,
-  ReaderPaperModePref,
-  Space,
-  SubmitArtifactCommentInput,
-  ViewQueryRequestInput,
-  ViewQueryResponse,
+import {
+  parseWikilinkInner,
+  type AdeThreadBinding,
+  type ArtifactSandboxTicket,
+  type DocumentArtifactId,
+  type DocumentId,
+  type EntityCommentId,
+  type ReaderMeasurePref,
+  type ReaderPaperModePref,
+  type Space,
+  type SubmitArtifactCommentInput,
+  type ViewQueryRequestInput,
+  type ViewQueryResponse,
 } from "@inkade/core";
 import type { Editor } from "@tiptap/react";
 import type React from "react";
@@ -24,7 +25,10 @@ import {
 } from "../../core/marginalia-helpers.ts";
 import type { TaskEmbedSummary } from "../../core/task-embed-types.ts";
 import type { EditorContextMenuState } from "../menus/EditorContextMenu.tsx";
-import { placeSelectionInTableCell } from "../menus/table-actions.ts";
+import {
+  placeSelectionInTableCell,
+  placeSelectionInTaskItem,
+} from "../menus/table-actions.ts";
 import { syncDomMouseSelectionToProseMirror } from "./dom-selection-sync.ts";
 
 export function resolveArticleMeasureClass(readerMeasure: ReaderMeasurePref): string {
@@ -54,7 +58,7 @@ export interface UseArticleSurfaceEventsOptions {
   readonly onToggleTaskComplete?: ((taskId: string, nextCompleted: boolean) => void | Promise<unknown>) | undefined;
   readonly onOpenTask?: ((taskId: string) => void) | undefined;
   readonly onOpenBindingRef: React.RefObject<((binding: AdeThreadBinding) => void) | undefined>;
-  readonly onOpenWikilink?: ((target: string, event?: React.MouseEvent) => void) | undefined;
+  readonly onOpenWikilink?: ((target: string, event?: MouseEvent | React.MouseEvent) => void) | undefined;
   readonly onOpenDocument?: ((docId: DocumentId, publicShareToken?: string | null) => void) | undefined;
   readonly onCreateMissingDoc?: ((title: string) => void) | undefined;
   readonly onQueryInkadeView?: ((spec: ViewQueryRequestInput) => Promise<ViewQueryResponse>) | undefined;
@@ -119,20 +123,26 @@ function createArticleSurfaceHandlers({
       const wikiEl = el?.closest<HTMLElement>('[data-type="inkade-wikilink"]');
       const cellEl = el?.closest<HTMLElement>("td, th") ?? null;
       const inTable = Boolean(cellEl);
-      const inTaskItem =
-        Boolean(el?.closest('[data-type="taskItem"], li[data-checked]')) ||
-        activeEditor.isActive("taskItem");
+      const taskItemEl = el?.closest<HTMLElement>('[data-type="taskItem"], li[data-checked]') ?? null;
+      const inTaskItem = Boolean(taskItemEl) || activeEditor.isActive("taskItem");
       const hasSelection = !activeEditor.state.selection.empty;
       if (!linkEl && !wikiEl && !inTable && !inTaskItem && !hasSelection) return;
       e.preventDefault();
       if (cellEl) {
         placeSelectionInTableCell(activeEditor, cellEl, e.clientX, e.clientY);
+      } else if (taskItemEl) {
+        placeSelectionInTaskItem(activeEditor, taskItemEl, e.clientX, e.clientY);
       }
+      const rawWikilinkTarget = wikiEl?.getAttribute("data-target") ?? null;
+      const wikilinkTarget = rawWikilinkTarget
+        ? (parseWikilinkInner(rawWikilinkTarget)?.fullTarget ??
+          (rawWikilinkTarget.split("|")[0]?.trim() || rawWikilinkTarget))
+        : null;
       setContextMenuState({
         x: e.clientX,
         y: e.clientY,
         href: linkEl?.getAttribute("href") ?? null,
-        wikilinkTarget: wikiEl?.getAttribute("data-target") ?? null,
+        wikilinkTarget,
         inTable,
         inTaskItem,
       });

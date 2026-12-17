@@ -39,6 +39,7 @@ export interface BoardLaneProps extends Omit<React.HTMLAttributes<HTMLElement>, 
   readonly emptyLabel?: React.ReactNode | undefined;
   readonly isEmpty?: boolean | undefined;
   readonly isDragOver?: boolean | undefined;
+  readonly surface?: "standalone" | "embedded" | undefined;
   readonly tintClassName?: string | undefined;
   readonly footer?: React.ReactNode | undefined;
   readonly laneRef?: React.Ref<HTMLElement> | undefined;
@@ -59,6 +60,7 @@ export function BoardLane({
   emptyLabel,
   isEmpty = false,
   isDragOver = false,
+  surface = "standalone",
   tintClassName,
   footer,
   laneRef,
@@ -73,13 +75,17 @@ export function BoardLane({
     <section
       {...props}
       className={cn(
-        "flex h-full min-h-0 w-[82vw] max-w-[340px] flex-none snap-center flex-col overflow-hidden rounded-[var(--radius-panel)] border transition-colors duration-[var(--duration-micro)] sm:w-auto sm:min-w-[var(--inkade-board-lane-min)] sm:max-w-none sm:flex-1 sm:snap-align-none",
+        "flex h-full min-h-0 w-[82vw] max-w-[340px] flex-none snap-center flex-col overflow-hidden transition-colors duration-[var(--duration-micro)] sm:w-auto sm:min-w-[var(--inkade-board-lane-min)] sm:max-w-none sm:flex-1 sm:snap-align-none",
+        surface === "embedded"
+          ? "rounded-[var(--nest-radius,var(--radius-control))] border-0"
+          : "rounded-[var(--radius-panel)] border",
         isDragOver
           ? "border-primary/60 ring-1 ring-inset ring-primary/40"
-          : (tintClassName ?? "border-border/75 bg-muted/25"),
+          : (tintClassName ?? (surface === "embedded" ? "bg-muted/20" : "border-border/75 bg-muted/25")),
         className,
       )}
       data-drag-over={isDragOver ? "true" : undefined}
+      data-inkade-surface={surface}
       data-slot="board-lane"
       ref={laneRef}
     >
@@ -97,7 +103,10 @@ export function BoardLane({
       </header>
 
       <div
-        className={cn("flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2", bodyClassName)}
+        className={cn(
+          "flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2 [&>*]:shrink-0 [&>.contents>*]:shrink-0",
+          bodyClassName,
+        )}
         data-slot="board-lane-body"
         ref={bodyRef}
       >

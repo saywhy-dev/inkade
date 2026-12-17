@@ -12,6 +12,7 @@ import {
   useInkadeTemplates,
   useInkadeWhoami,
   useInkadeWorkflowStates,
+  useInkadeWorkspaceMembers,
   useInkadeWorkspaceSummary,
 } from "@inkade/sdk/react";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -26,6 +27,7 @@ import {
 } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { useDocumentSplitAndPromote } from "../shell/useDocumentSplitAndPromote.tsx";
+import { useTaskConvertNoteMutation } from "../tasks/hooks/useTaskLifecycleMutations.ts";
 import { markRolloverDismissedForDoc } from "./daily-storage.ts";
 import { findPrevRolloverDocId } from "./selectors.ts";
 import type { DailyOutlineViewProps } from "./types.ts";
@@ -181,6 +183,7 @@ export function useDailyWorkspace({
   const navAndEffects = useDailyEffectsAndNav({
     t,
     navigation,
+    isReadOnly,
     activeDate,
     dailyDoc: queries.dailyDoc,
     dailyCreated: Boolean(queries.dailyQuery.data?.created),
@@ -238,6 +241,18 @@ export function useDailyWorkspace({
     [workflowStates],
   );
 
+  const membersQuery = useInkadeWorkspaceMembers(queries.whoamiQuery.data?.workspaceId);
+  const members = useMemo(
+    () => membersQuery.data?.members ?? [],
+    [membersQuery.data?.members],
+  );
+  const convertNoteToDocMutation = useTaskConvertNoteMutation({
+    t,
+    isReadOnly,
+    spaces,
+    navigation,
+  });
+
   const todayStr = getTodayDailyDate();
   return {
     t, locale, navigation, isReadOnly, isCompact: compact || environment.density === "compact",
@@ -247,6 +262,7 @@ export function useDailyWorkspace({
     dailyQuery: queries.dailyQuery, summaryQuery: queries.summaryQuery, whoamiQuery: queries.whoamiQuery,
     allDocsQuery: queries.allDocsQuery, bindingsQuery: queries.bindingsQuery,
     dailyDoc: queries.dailyDoc, nodes: queries.nodes, spaces, projects, projectsById,
+    members, convertNoteToDocMutation,
     workflowStates, workflowStatesById,
     detailTaskId, detailTask, detailTaskLoading, detailTaskUnavailable,
     openTaskDetail, closeTaskDetail,

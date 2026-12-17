@@ -55,6 +55,7 @@ import { TaskDetailLinksAndProperties } from "./components/TaskDetailLinksAndPro
 import { TaskDetailNotesPanel } from "./components/TaskDetailNotesPanel.tsx";
 import { TaskDetailPropertyStrip } from "./components/TaskDetailPropertyStrip.tsx";
 import { TaskDetailSubtasksSection } from "./components/TaskDetailSubtasksSection.tsx";
+import { TaskTrackingChip } from "./components/TaskDetailTrackingSection.tsx";
 import { TaskDualTrackSection } from "./components/TaskDualTrackSection.tsx";
 import { useTaskDraftAutosave } from "./hooks/useTaskDraftAutosave.ts";
 
@@ -202,6 +203,142 @@ function TaskDetailTitleField({
   );
 }
 
+function TaskDetailDrawerBody({
+  task,
+  todayDate,
+  readonly,
+  projects,
+  workflowStates,
+  spaces,
+  members,
+  subtasks,
+  bindings,
+  workspaceDocs,
+  focusedCommentId,
+  autosave,
+  linkedDocs,
+  noteComposerRef,
+  blockedTaskId,
+  onClearBlocked,
+  onOpenChange,
+  onOpenDocument,
+  onOpenBinding,
+  onSelectSubtask,
+  openLinkedDoc,
+  openDocInSidePeek,
+}: {
+  readonly task: TaskRecord;
+  readonly todayDate: string;
+  readonly readonly: boolean;
+  readonly projects: readonly ProjectRecord[];
+  readonly workflowStates: readonly WorkflowStateRecord[];
+  readonly spaces: readonly Space[];
+  readonly members: readonly WorkspaceMember[];
+  readonly subtasks: readonly TaskRecord[];
+  readonly bindings: readonly AdeThreadBinding[];
+  readonly workspaceDocs: readonly DocumentSummary[];
+  readonly focusedCommentId: EntityCommentId | null;
+  readonly autosave: ReturnType<typeof useTaskDraftAutosave>;
+  readonly linkedDocs: readonly DocumentSummary[];
+  readonly noteComposerRef: React.RefObject<RichMarkdownComposerHandle | null>;
+  readonly blockedTaskId: TaskId | null;
+  readonly onClearBlocked: () => void;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onOpenDocument?: ((docId: DocumentId) => void) | undefined;
+  readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onSelectSubtask?: ((subtask: TaskRecord) => void) | undefined;
+  readonly openLinkedDoc: (docId: DocumentId) => void;
+  readonly openDocInSidePeek: (docId: DocumentId) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const [morePropertiesOpen, setMorePropertiesOpen] = useState(false);
+  const morePropertiesSectionRef = useRef<HTMLElement | null>(null);
+  // Progressive disclosure at the bottom of a scrollable drawer must reveal what it just opened:
+  // without this the assignee / delegate row stays below the 390px viewport edge and is untappable.
+  useEffect(() => {
+    if (morePropertiesOpen) morePropertiesSectionRef.current?.scrollIntoView({ block: "nearest" });
+  }, [morePropertiesOpen]);
+
+  return (
+    <DrawerPanel className="flex min-w-0 flex-col gap-4 pt-4">
+      {blockedTaskId !== null && blockedTaskId === task.id ? (
+        <InlineCallout
+          actions={
+            <Button
+              onClick={() => {
+                autosave.discardPendingTextEdits();
+                autosave.resetSaveIndicator();
+                onClearBlocked();
+                onOpenChange(false);
+              }}
+              size="xs"
+              type="button"
+              variant="outline"
+            >
+              {t("tasks.closeDiscardChanges")}
+            </Button>
+          }
+          className="flex-wrap justify-between px-2.5 py-1.5"
+          role="alert"
+          tone="danger"
+        >
+          {t("tasks.closeSaveFailedHint")}
+        </InlineCallout>
+      ) : null}
+      {autosave.actionError ? (
+        <InlineCallout className="px-2.5 py-1.5" role="alert" tone="danger">
+          {autosave.actionError}
+        </InlineCallout>
+      ) : null}
+      <TaskDetailTitleField onBlur={autosave.flushPendingTextEdits} onChange={autosave.updateTitleDraft} onFocusNote={() => noteComposerRef.current?.focus()} onOpenDocument={onOpenDocument} readonly={readonly} spaces={spaces} task={task} titleDraft={autosave.titleDraft} workspaceDocs={workspaceDocs} />
+      <TaskDetailPropertyStrip
+        durationDraft={autosave.durationDraft} dueDateDraft={autosave.dueDateDraft}
+        onDeadlineChange={(nextDue) => autosave.applyDiscretePatch({ dueDate: nextDue || null })}
+        onRecurrenceSelect={(rule) => autosave.applyDiscretePatch({ recurrenceRule: rule })}
+        onScheduleChange={autosave.handleScheduleChange}
+        onSelectPriority={(priority) => autosave.applyDiscretePatch({ priority })}
+        onSelectProjectId={(projectId) => autosave.applyDiscretePatch({ projectId })}
+        onSelectStatusId={(statusId) => autosave.applyDiscretePatch({ statusId })}
+        milestoneIdDraft={autosave.milestoneIdDraft} onSelectMilestone={(milestoneId) => autosave.applyDiscretePatch({ milestoneId })}
+        priorityDraft={autosave.priorityDraft} projectIdDraft={autosave.projectIdDraft} projects={projects} readonly={readonly}
+        recurrenceDraft={autosave.recurrenceDraft} scheduledDateDraft={autosave.scheduledDateDraft} startTimeDraft={autosave.startTimeDraft}
+        statusIdDraft={autosave.statusIdDraft ?? task.statusId} task={task} todayDate={todayDate} workflowStates={workflowStates}
+      />
+      <TaskLinkedDocumentsStrip linkedDocs={linkedDocs} onOpen={openLinkedDoc} onSidePeek={openDocInSidePeek} />
+      <TaskDetailNotesPanel noteComposerRef={noteComposerRef} noteDraft={autosave.noteDraft} onBlurNote={autosave.flushPendingTextEdits} onChangeNote={(md) => autosave.updateNoteDraft(md)} onOpenDocument={onOpenDocument} readonly={readonly} spaces={spaces} taskId={task.id} workspaceDocs={workspaceDocs} />
+      <TaskDetailSubtasksSection fallbackSubtasks={subtasks} onSelectSubtask={onSelectSubtask} readonly={readonly} task={task} />
+      <TaskTrackingChip readonly={readonly} task={task} />
+      <section className="flex flex-col gap-2" data-testid="task-more-properties-section" ref={morePropertiesSectionRef}>
+        <Button
+          aria-expanded={morePropertiesOpen}
+          className="w-full justify-between gap-1.5"
+          data-testid="task-more-properties-toggle"
+          onClick={() => setMorePropertiesOpen((prev) => !prev)}
+          size="xs"
+          type="button"
+          variant="ghost"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <SlidersHorizontalIcon className="size-3.5 text-muted-foreground" />
+            <span>{t("tasks.morePropertiesLabel")}</span>
+          </span>
+          <ChevronDownIcon className={cn("size-3.5 transition-transform", morePropertiesOpen && "rotate-180")} />
+        </Button>
+        <div className={cn("flex flex-col gap-4", morePropertiesOpen ? undefined : "hidden")} data-testid="task-more-properties-body">
+          <TaskDualTrackSection assigneeIdDraft={autosave.assigneeIdDraft} bindings={bindings} members={members} onOpenBinding={onOpenBinding} onUpdateAssignee={(assigneeId) => autosave.applyDiscretePatch({ assigneeId })} readonly={readonly} task={task} />
+          <TaskDetailLinksAndProperties onOpenDocument={openLinkedDoc} onUpdateProperties={(properties) => autosave.applyDiscretePatch({ properties })} readonly={readonly} spaces={spaces} task={task} workspaceDocs={workspaceDocs} />
+        </div>
+      </section>
+      <TaskDetailCommentsSection
+        bindings={bindings}
+        focusedCommentId={focusedCommentId}
+        readonly={readonly}
+        task={task}
+      />
+    </DrawerPanel>
+  );
+}
+
 export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactElement {
   const {
     task, open, todayDate, loading = false, unavailable = false, focusedCommentId = null,
@@ -214,15 +351,8 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
   } = props;
   const navigation = useAppNavigation();
   const { t } = useInkadeTranslation();
-  const [morePropertiesOpen, setMorePropertiesOpen] = useState(false);
   const [blockedTaskId, setBlockedTaskId] = useState<TaskId | null>(null);
   const closingRef = useRef(false);
-  const morePropertiesSectionRef = useRef<HTMLElement | null>(null);
-  // Progressive disclosure at the bottom of a scrollable drawer must reveal what it just opened:
-  // without this the assignee / delegate row stays below the 390px viewport edge and is untappable.
-  useEffect(() => {
-    if (morePropertiesOpen) morePropertiesSectionRef.current?.scrollIntoView({ block: "nearest" });
-  }, [morePropertiesOpen]);
   const noteComposerRef = useRef<RichMarkdownComposerHandle | null>(null);
   const autosave = useTaskDraftAutosave({
     task, open, todayDate, readonly, onSave, onDelete, onConvertNoteToDoc,
@@ -331,81 +461,31 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
           onRetrySave={autosave.flushPendingTextEdits} onToggleComplete={onToggleComplete} pending={pending}
           project={project} readonly={readonly} saveIndicator={autosave.saveIndicator} space={space} task={task} workflowState={workflowState}
         />
-        <DrawerPanel className="flex min-w-0 flex-col gap-4 pt-4">
-          {blockedTaskId !== null && blockedTaskId === task.id ? (
-            <InlineCallout
-              actions={
-                <Button
-                  onClick={() => {
-                    autosave.discardPendingTextEdits();
-                    autosave.resetSaveIndicator();
-                    setBlockedTaskId(null);
-                    onOpenChange(false);
-                  }}
-                  size="xs"
-                  type="button"
-                  variant="outline"
-                >
-                  {t("tasks.closeDiscardChanges")}
-                </Button>
-              }
-              className="flex-wrap justify-between px-2.5 py-1.5"
-              role="alert"
-              tone="danger"
-            >
-              {t("tasks.closeSaveFailedHint")}
-            </InlineCallout>
-          ) : null}
-          {autosave.actionError ? (
-            <InlineCallout className="px-2.5 py-1.5" role="alert" tone="danger">
-              {autosave.actionError}
-            </InlineCallout>
-          ) : null}
-          <TaskDetailTitleField onBlur={autosave.flushPendingTextEdits} onChange={autosave.updateTitleDraft} onFocusNote={() => noteComposerRef.current?.focus()} onOpenDocument={onOpenDocument} readonly={readonly} spaces={spaces} task={task} titleDraft={autosave.titleDraft} workspaceDocs={workspaceDocs} />
-          <TaskDetailPropertyStrip
-            durationDraft={autosave.durationDraft} dueDateDraft={autosave.dueDateDraft}
-            onDeadlineChange={(nextDue) => autosave.applyDiscretePatch({ dueDate: nextDue || null })}
-            onRecurrenceSelect={(rule) => autosave.applyDiscretePatch({ recurrenceRule: rule })}
-            onScheduleChange={autosave.handleScheduleChange}
-            onSelectPriority={(priority) => autosave.applyDiscretePatch({ priority })}
-            onSelectProjectId={(projectId) => autosave.applyDiscretePatch({ projectId })}
-            onSelectStatusId={(statusId) => autosave.applyDiscretePatch({ statusId })}
-            milestoneIdDraft={autosave.milestoneIdDraft} onSelectMilestone={(milestoneId) => autosave.applyDiscretePatch({ milestoneId })}
-            priorityDraft={autosave.priorityDraft} projectIdDraft={autosave.projectIdDraft} projects={projects} readonly={readonly}
-            recurrenceDraft={autosave.recurrenceDraft} scheduledDateDraft={autosave.scheduledDateDraft} startTimeDraft={autosave.startTimeDraft}
-            statusIdDraft={autosave.statusIdDraft ?? task.statusId} task={task} todayDate={todayDate} workflowStates={workflowStates}
-          />
-          <TaskLinkedDocumentsStrip linkedDocs={linkedDocs} onOpen={openLinkedDoc} onSidePeek={openDocInSidePeek} />
-          <TaskDetailNotesPanel noteComposerRef={noteComposerRef} noteDraft={autosave.noteDraft} onBlurNote={autosave.flushPendingTextEdits} onChangeNote={(md) => autosave.updateNoteDraft(md)} onOpenDocument={onOpenDocument} readonly={readonly} spaces={spaces} taskId={task.id} workspaceDocs={workspaceDocs} />
-          <TaskDetailSubtasksSection fallbackSubtasks={subtasks} onSelectSubtask={onSelectSubtask} readonly={readonly} task={task} />
-          <section className="flex flex-col gap-2" data-testid="task-more-properties-section" ref={morePropertiesSectionRef}>
-            <Button
-              aria-expanded={morePropertiesOpen}
-              className="w-full justify-between gap-1.5"
-              data-testid="task-more-properties-toggle"
-              onClick={() => setMorePropertiesOpen((prev) => !prev)}
-              size="xs"
-              type="button"
-              variant="ghost"
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <SlidersHorizontalIcon className="size-3.5 text-muted-foreground" />
-                <span>{t("tasks.morePropertiesLabel")}</span>
-              </span>
-              <ChevronDownIcon className={cn("size-3.5 transition-transform", morePropertiesOpen && "rotate-180")} />
-            </Button>
-            <div className={cn("flex flex-col gap-4", morePropertiesOpen ? undefined : "hidden")} data-testid="task-more-properties-body">
-              <TaskDualTrackSection assigneeIdDraft={autosave.assigneeIdDraft} bindings={bindings} members={members} onOpenBinding={onOpenBinding} onUpdateAssignee={(assigneeId) => autosave.applyDiscretePatch({ assigneeId })} readonly={readonly} task={task} />
-              <TaskDetailLinksAndProperties onOpenDocument={openLinkedDoc} onUpdateProperties={(properties) => autosave.applyDiscretePatch({ properties })} readonly={readonly} task={task} workspaceDocs={workspaceDocs} />
-            </div>
-          </section>
-          <TaskDetailCommentsSection
-            bindings={bindings}
-            focusedCommentId={focusedCommentId}
-            readonly={readonly}
-            task={task}
-          />
-        </DrawerPanel>
+        <TaskDetailDrawerBody
+          autosave={autosave}
+          bindings={bindings}
+          blockedTaskId={blockedTaskId}
+          focusedCommentId={focusedCommentId}
+          key={task.id}
+          linkedDocs={linkedDocs}
+          members={members}
+          noteComposerRef={noteComposerRef}
+          onClearBlocked={() => setBlockedTaskId(null)}
+          onOpenBinding={onOpenBinding}
+          onOpenChange={onOpenChange}
+          onOpenDocument={onOpenDocument}
+          onSelectSubtask={onSelectSubtask}
+          openDocInSidePeek={openDocInSidePeek}
+          openLinkedDoc={openLinkedDoc}
+          projects={projects}
+          readonly={readonly}
+          spaces={spaces}
+          subtasks={subtasks}
+          task={task}
+          todayDate={todayDate}
+          workflowStates={workflowStates}
+          workspaceDocs={workspaceDocs}
+        />
       </DrawerPopup>
     </Drawer>
       <ConfirmActionDialog

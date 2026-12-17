@@ -44,6 +44,8 @@ import { DailyFocusTasksSection } from "./DailyFocusTasksSection.tsx";
 import { DailyHeaderBar } from "./DailyHeaderBar.tsx";
 import { DailyTodayFocusStrip } from "./DailyTodayFocusStrip.tsx";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
+import { resolveDailyQuickTaskInput } from "./daily-task-intent.ts";
+import { resolveProjectQuickTaskInput } from "../projects/project-task-intent.ts";
 import { buildDailyOutlineNodeContextMenuEntries } from "./daily-node-context-menu-entries.tsx";
 import { omitLeadingGhostEmptyRootNodes } from "./daily-outline-helpers.ts";
 import { buildVisibleScheduleGroups, flattenScheduleEntries, indexSpacesById } from "./selectors.ts";
@@ -767,6 +769,62 @@ describe("useThreadBindingControlMutations", () => {
       } else {
         delete (globalThis as Record<string, unknown>)["scrollTo"];
       }
+    }
+  });
+
+  it("includes browser timezone on daily and project quick-add task intents and locks focus section writes in read-only mode", async () => {
+    const expectedTz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const dailyPayload = resolveDailyQuickTaskInput({
+      rawText: "Write release notes",
+      activeDate: "2026-12-11",
+      spaceId: asSpaceId("spc_daily"),
+    });
+    expect(dailyPayload.timezone).toBe(expectedTz);
+
+    const projectPayload = resolveProjectQuickTaskInput({
+      rawText: "Audit sync queue",
+      referenceDate: "2026-12-11",
+      spaceId: asSpaceId("spc_proj"),
+      projectId: asProjectId("prj_1"),
+    });
+    expect(projectPayload.timezone).toBe(expectedTz);
+
+    const harness = installWebDomHarness({ locale: "en-US" });
+    let handle: Awaited<ReturnType<typeof renderWithApp>> | null = null;
+    try {
+      const task = makeTestTask({
+        id: asTaskId("tsk_ro"),
+        title: "Readonly focus task",
+        scheduledDate: "2026-12-11",
+      });
+      const focusState = {
+        t: ((key: string) => key) as unknown as DailyWorkspaceState["t"],
+        isReadOnly: true,
+        dailyQuery: { isPending: false },
+        focusRailTasks: [{ task, bindings: [] }],
+        scheduleBuckets: {
+          morning: [],
+          afternoon: [],
+          evening: [],
+          unslotted: [{ task, bindings: [] }],
+        },
+        totalPlannedMinutes: 0,
+        navigation: { openTasks: () => undefined, openProject: () => undefined },
+        toggleFocusTaskMutation: { mutate: () => undefined },
+      } as unknown as DailyWorkspaceState;
+      handle = await renderWithApp(<DailyFocusTasksSection state={focusState} />, {
+        container: harness.container,
+      });
+      const checkbox = harness.container.querySelector<HTMLButtonElement>('[role="checkbox"]');
+      expect(checkbox).not.toBeNull();
+      expect(
+        Boolean(checkbox?.disabled) ||
+          checkbox?.hasAttribute("data-disabled") ||
+          checkbox?.getAttribute("aria-disabled") === "true",
+      ).toBe(true);
+    } finally {
+      await handle?.unmount();
+      harness.cleanup();
     }
   });
 });

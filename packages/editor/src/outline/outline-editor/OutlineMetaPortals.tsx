@@ -10,9 +10,9 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { BotIcon, CalendarAddIcon, RepeatIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { createPortal } from "react-dom";
 import { Badge } from "@inkade/ui";
 import { AdeThreadChip } from "../../core/AdeThreadChip.tsx";
+import { EditorPortal } from "../../core/EditorPortal.tsx";
 import { resolveOutlineNodeMetaViewModel } from "./outline-meta-view-model.ts";
 
 export interface OutlineMetaPortalsProps {
@@ -62,11 +62,12 @@ export function OutlineMetaPortals({
           rolloverDocDatesById,
         );
 
-        return createPortal(
-          <div
-            className="my-0.5 flex flex-wrap items-center gap-1.5 select-none"
-            contentEditable={false}
-          >
+        return (
+          <EditorPortal anchor={el} container={el} key={nodeId}>
+            <div
+              className="my-0.5 flex flex-wrap items-center gap-1.5 select-none"
+              contentEditable={false}
+            >
             {vm.authorType === "agent" && (
               <Badge size="sm" variant="info">
                 <BotIcon className="size-3" />
@@ -142,9 +143,8 @@ export function OutlineMetaPortals({
                 onUnbind={onUnbindBinding}
               />
             ))}
-          </div>,
-          el,
-          nodeId,
+          </div>
+          </EditorPortal>
         );
       })}
     </>

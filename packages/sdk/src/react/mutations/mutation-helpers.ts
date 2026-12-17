@@ -20,6 +20,29 @@ export interface InkadeMutationConfig<TData, TVariables> {
     readonly variables: TVariables;
     readonly queryClient: QueryClient;
   }) => readonly unknown[] | Promise<void>;
+  /**
+   * Controls whether `onSuccessInvalidate` awaits before or after caller `options.onSuccess`.
+   * Defaults to `"beforeOnSuccess"`; use `"afterOnSuccess"` when caller `onSuccess` switches active
+   * client state (e.g. deleting the active workspace) prior to refetching invalidated queries.
+   */
+  readonly invalidateOrder?: "beforeOnSuccess" | "afterOnSuccess" | undefined;
+}
+
+async function runInvalidationBatch<TData, TVariables>(
+  config: InkadeMutationConfig<TData, TVariables>,
+  args: {
+    readonly data: TData;
+    readonly variables: TVariables;
+    readonly queryClient: QueryClient;
+  },
+): Promise<void> {
+  if (!config.onSuccessInvalidate) return;
+  const pending = config.onSuccessInvalidate(args);
+  if (Array.isArray(pending)) {
+    await Promise.all(pending);
+  } else {
+    await pending;
+  }
 }
 
 /**
@@ -36,14 +59,12 @@ export function useInkadeMutation<TData, TVariables>(
     ...options,
     mutationFn: (variables) => config.mutationFn(client, variables),
     onSuccess: async (data, variables, onMutateResult, context) => {
-      if (config.onSuccessInvalidate) {
-        const pending = config.onSuccessInvalidate({ data, variables, queryClient });
-        if (Array.isArray(pending)) {
-          await Promise.all(pending);
-        } else {
-          await pending;
-        }
+      if (config.invalidateOrder === "afterOnSuccess") {
+        await options?.onSuccess?.(data, variables, onMutateResult, context);
+        await runInvalidationBatch(config, { data, variables, queryClient });
+        return;
       }
+      await runInvalidationBatch(config, { data, variables, queryClient });
       await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
   });

@@ -48,7 +48,7 @@ function DailyFocusTaskMetaRow({
   readonly activeDate: string;
   readonly state: DailyWorkspaceState;
 }): React.ReactElement | null {
-  const { t, markBindingReadMutation, openBindingTarget } = state;
+  const { t, isReadOnly, markBindingReadMutation, openBindingTarget } = state;
   const priority = task.priority;
   const priorityStyle = getTaskPriorityStyle(priority);
   const effectiveSlot = task.scheduledSlot;
@@ -99,7 +99,7 @@ function DailyFocusTaskMetaRow({
           binding={b}
           compact
           key={b.id}
-          onMarkRead={(binding) => markBindingReadMutation.mutate(binding.id)}
+          onMarkRead={!isReadOnly ? (binding) => markBindingReadMutation.mutate(binding.id) : undefined}
           onOpenInAde={openBindingTarget}
         />
       ))}
@@ -204,20 +204,22 @@ function DailyFocusTaskRow({
             }}
           />
         )}
-        <Button
-          onClick={() =>
-            openDispatch({
-              target: { entityType: "task", entityId: task.id },
-              spaceId: task.spaceId,
-              title: task.title,
-              excerpt: task.descriptionText || task.descriptionMarkdown || task.title,
-            })
-          }
-          size="xs"
-          variant="ghost"
-        >
-          <SendIcon className="size-3.5" />
-        </Button>
+        {!isReadOnly && (
+          <Button
+            onClick={() =>
+              openDispatch({
+                target: { entityType: "task", entityId: task.id },
+                spaceId: task.spaceId,
+                title: task.title,
+                excerpt: task.descriptionText || task.descriptionMarkdown || task.title,
+              })
+            }
+            size="xs"
+            variant="ghost"
+          >
+            <SendIcon className="size-3.5" />
+          </Button>
+        )}
         <Button
           aria-label={t("daily.openTaskDetailAria")}
           data-testid={`daily-focus-task-open-${task.id}`}

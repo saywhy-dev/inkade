@@ -1,16 +1,25 @@
 "use client";
 
 import { Autocomplete as AutocompletePrimitive } from "@base-ui/react/autocomplete";
-import { useSkin } from "@ctrl-ui/react/skin-provider";
 import { ChevronsUpDownIcon, CloseIcon } from "../icons/index.ts";
-import type React from "react";
+import React from "react";
+import {
+  InkadeOverlayAnchorProvider,
+  useInkadePortalScope,
+  useRegisterOverlayTriggerRef,
+} from "../lib/overlay-scope.tsx";
 import { cn } from "../lib/utils.ts";
 import { GLIDE_HIGHLIGHT_SUPPRESS_CLASS, GlideHighlight } from "./glide-highlight.tsx";
 import { Input } from "../control-ui/adapters/inkade-input.tsx";
 import { ScrollArea } from "../control-ui/adapters/inkade-scroll-area.tsx";
 
-export const Autocomplete: typeof AutocompletePrimitive.Root =
-  AutocompletePrimitive.Root;
+export const Autocomplete: typeof AutocompletePrimitive.Root = (
+  props: React.ComponentProps<typeof AutocompletePrimitive.Root>,
+): React.ReactElement => (
+  <InkadeOverlayAnchorProvider>
+    {React.createElement(AutocompletePrimitive.Root, props)}
+  </InkadeOverlayAnchorProvider>
+);
 
 export function AutocompleteInput({
   className,
@@ -20,6 +29,7 @@ export function AutocompleteInput({
   size,
   triggerProps,
   clearProps,
+  ref,
   ...props
 }: Omit<AutocompletePrimitive.Input.Props, "size"> & {
   showTrigger?: boolean;
@@ -31,6 +41,7 @@ export function AutocompleteInput({
   clearProps?: AutocompletePrimitive.Clear.Props;
 }): React.ReactElement {
   const sizeValue = size ?? "default";
+  const registeredInputRef = useRegisterOverlayTriggerRef(ref);
 
   return (
     <AutocompletePrimitive.InputGroup
@@ -57,6 +68,7 @@ export function AutocompleteInput({
         )}
         data-inkade-field="surface"
         data-slot="autocomplete-input"
+        ref={registeredInputRef}
         render={<Input nativeInput size={sizeValue} />}
         {...props}
       />
@@ -97,6 +109,7 @@ export function AutocompletePopup({
   align = "start",
   anchor,
   portalProps,
+  style,
   ...props
 }: AutocompletePrimitive.Popup.Props & {
   align?: AutocompletePrimitive.Positioner.Props["align"];
@@ -106,29 +119,50 @@ export function AutocompletePopup({
   anchor?: AutocompletePrimitive.Positioner.Props["anchor"];
   portalProps?: AutocompletePrimitive.Portal.Props;
 }): React.ReactElement {
-  const skin = useSkin();
+  const anchorEl = anchor && typeof anchor === "object" && "current" in anchor ? anchor.current : anchor;
+  const { scopeAttrs, popupZStyle } = useInkadePortalScope({
+    anchor: typeof Element !== "undefined" && anchorEl instanceof Element ? (anchorEl as HTMLElement) : null,
+  });
+  const { className: sepiaClassName, ...dataAttrs } = scopeAttrs;
+  const { "data-inkade-ui-overlay": _overlayAttr, ...portalDataAttrs } = dataAttrs;
 
   return (
-    <AutocompletePrimitive.Portal {...portalProps}>
+    <AutocompletePrimitive.Portal
+      {...portalDataAttrs}
+      {...(sepiaClassName ? { className: sepiaClassName } : {})}
+      {...portalProps}
+    >
       <AutocompletePrimitive.Positioner
+        {...dataAttrs}
         align={align}
         alignOffset={alignOffset}
         anchor={anchor}
         className="z-[var(--z-popup)] select-none"
-        data-skin={skin.id || undefined}
+        data-control-family="popup"
+        data-popup-kind="autocomplete"
         data-slot="autocomplete-positioner"
         side={side}
         sideOffset={sideOffset}
+        style={popupZStyle}
       >
         <span
           className={cn(
             "relative flex max-h-full min-w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin) rounded-[var(--radius-popover)] border border-[var(--border-overlay)] bg-popover shadow-[var(--inkade-shadow-overlay)] transition-[scale,opacity] duration-[var(--duration-fast)] ease-[var(--ease-out-strong)]",
+            sepiaClassName,
             className,
           )}
         >
           <AutocompletePrimitive.Popup
-            className="flex max-h-[min(var(--available-height),23rem)] flex-1 flex-col text-foreground"
+            data-control-family="popup"
+            data-popup-kind="autocomplete"
             data-slot="autocomplete-popup"
+            data-surface="floating"
+            {...dataAttrs}
+            className={cn(
+              "flex max-h-[min(var(--available-height),23rem)] flex-1 flex-col text-foreground",
+              sepiaClassName,
+            )}
+            style={style}
             {...props}
           >
             {children}

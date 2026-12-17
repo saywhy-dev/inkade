@@ -31,6 +31,21 @@ import type {
   UncommittedDraftCompatibilityInfo,
 } from "./protocol-mismatch-guard.ts";
 
+export interface SyncLocalProjectionEvent {
+  readonly kind: "conflict_resolution" | "merge_review_rollback";
+  readonly action:
+    | "keep_local"
+    | "accept_server"
+    | "manual_merge"
+    | "duplicate_as_new"
+    | "rollback_merge_review";
+  readonly documentIds: readonly string[];
+  readonly outlineNode?: {
+    readonly documentId: string;
+    readonly nodeId: string;
+  } | undefined;
+}
+
 export interface SyncEngineOptions {
   readonly clientId?: string | undefined;
   readonly namespace: string;
@@ -66,6 +81,9 @@ export interface SyncEngineOptions {
     | undefined;
   readonly tabRpcForwarder?: SyncTabRpcForwarder | undefined;
   readonly onLeaderChange?: ((isLeader: boolean) => void) | undefined;
+  readonly onLocalProjection?:
+    | ((event: SyncLocalProjectionEvent) => void | Promise<void>)
+    | undefined;
 }
 
 export interface SyncTabRpcForwarder {
@@ -209,6 +227,9 @@ export interface EngineRuntimeContext {
   readonly persistedNamespaces: SyncEngineOptions["persistedNamespaces"];
   readonly tabRpcForwarder: SyncTabRpcForwarder | undefined;
   readonly onLeaderChange: ((isLeader: boolean) => void) | undefined;
+  readonly onLocalProjection:
+    | ((event: SyncLocalProjectionEvent) => void | Promise<void>)
+    | undefined;
   readonly state: EngineMutableState;
   getLocalDraftCompatibilityInfos(): readonly UncommittedDraftCompatibilityInfo[];
   discardLocalDrafts?: (() => void) | undefined;
@@ -222,6 +243,7 @@ export interface EngineRuntimeContext {
     detail?: Readonly<Record<string, unknown>>,
   ): Promise<void>;
   refreshState(): Promise<void>;
+  emitLocalProjection(event: SyncLocalProjectionEvent): Promise<void>;
   clearTimers(): void;
   stopFallbackPullTimer(): void;
   schedulePushOrPoke(): void;

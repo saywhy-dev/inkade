@@ -27,6 +27,7 @@ export interface SavePayload {
   readonly targetDocId: DocumentId;
   readonly markdown: string;
   readonly expectedVersion: number;
+  readonly baseCleanMarkdown?: string | undefined;
   readonly silent?: boolean;
 }
 
@@ -40,6 +41,7 @@ export async function runSingleFlightSaveLoop(args: {
   readonly isDirtyRef: React.MutableRefObject<boolean>;
   readonly conflictRef: React.MutableRefObject<DocumentConflictState | null>;
   readonly lastCleanServerBodyRef: React.MutableRefObject<string | null>;
+  readonly lastCleanServerMarkdownRef: React.MutableRefObject<string | null>;
   readonly setAutosaveStatus: React.Dispatch<
     React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">
   >;
@@ -47,7 +49,7 @@ export async function runSingleFlightSaveLoop(args: {
 }): Promise<boolean> {
   const {
     flight, payload, saveMutateAsyncRef, docRef, isDirtyRef, conflictRef,
-    lastCleanServerBodyRef, setAutosaveStatus, setConflict,
+    lastCleanServerBodyRef, lastCleanServerMarkdownRef, setAutosaveStatus, setConflict,
   } = args;
   let currentMarkdown = payload.markdown;
   let currentSilent = payload.silent ?? true;
@@ -59,10 +61,16 @@ export async function runSingleFlightSaveLoop(args: {
         targetDocId: payload.targetDocId,
         markdown: currentMarkdown,
         expectedVersion: flight.state.latestAckVersion,
+        ...(lastCleanServerMarkdownRef.current !== null
+          ? { baseCleanMarkdown: lastCleanServerMarkdownRef.current }
+          : payload.baseCleanMarkdown !== undefined
+            ? { baseCleanMarkdown: payload.baseCleanMarkdown }
+            : {}),
         silent: currentSilent,
       });
       flight.state.latestAckVersion = Math.max(flight.state.latestAckVersion, updated.version);
       lastCleanServerBodyRef.current = stripLeadingDuplicateTitle(updated.contentMarkdown, updated.title);
+      lastCleanServerMarkdownRef.current = updated.contentMarkdown;
       if (flight.disposed || payload.targetDocId !== flight.docId) return false;
       if (flight.state.pendingMarkdown !== null && flight.state.pendingMarkdown !== currentMarkdown) {
         currentMarkdown = flight.state.pendingMarkdown;
@@ -95,12 +103,17 @@ export async function runSingleFlightSaveLoop(args: {
         !flight.disposed &&
         currentDoc &&
         currentDoc.id === payload.targetDocId &&
-        currentDoc.version > flight.state.latestAckVersion &&
-        isDirtyRef.current &&
-        !conflictRef.current
+        currentDoc.version > flight.state.latestAckVersion
       ) {
-        setConflict({ serverDoc: currentDoc });
-        setAutosaveStatus("unsaved");
+        const serverContentChanged =
+          lastCleanServerMarkdownRef.current !== null &&
+          currentDoc.contentMarkdown !== lastCleanServerMarkdownRef.current;
+        if (!serverContentChanged) {
+          flight.state.latestAckVersion = currentDoc.version;
+        } else if (isDirtyRef.current && !conflictRef.current) {
+          setConflict({ serverDoc: currentDoc });
+          setAutosaveStatus("unsaved");
+        }
       }
     }
   }

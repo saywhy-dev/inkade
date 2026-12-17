@@ -87,6 +87,7 @@ export interface ApiTokenRecord {
   readonly name: string;
   readonly tokenPrefix: string;
   readonly scope: TokenScope;
+  readonly issuerRef?: string | null | undefined;
   readonly expiresAt: string | null;
   readonly revokedAt: string | null;
   readonly lastUsedAt: string | null;

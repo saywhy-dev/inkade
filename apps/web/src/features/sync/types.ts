@@ -1,5 +1,5 @@
 import type { DocumentKind, SpaceId } from "@inkade/core";
-import type { SessionExitRiskReport } from "../../lib/sync-runtime/types.ts";
+import type { SessionExitRiskReport, WebSyncDegradedState } from "../../lib/sync-runtime/types.ts";
 import type {
   AutoMergeReviewRecord,
   DeadLetterRecord,
@@ -28,6 +28,7 @@ export interface BrowserStorageHealthSnapshot {
 
 export interface OfflineSyncControlProps {
   readonly state?: SyncEngineState | null | undefined;
+  readonly degraded?: WebSyncDegradedState | undefined;
   readonly deadLetters?: readonly DeadLetterRecord[] | undefined;
   readonly diagnostics?: readonly SyncDiagnosticEntry[] | undefined;
   readonly syncing?: boolean | undefined;
@@ -36,6 +37,7 @@ export interface OfflineSyncControlProps {
   readonly rebuildingReplica?: boolean | undefined;
   readonly busyDeadLetterId?: string | null | undefined;
   readonly onSyncNow?: (() => void | Promise<void>) | undefined;
+  readonly onRetryStart?: (() => void | Promise<void>) | undefined;
   readonly onVerifyAndRepair?: (() => void | Promise<void>) | undefined;
   readonly onExportEscapeZip?: (() => void | Promise<void>) | undefined;
   readonly onRetryDeadLetter?: ((mutationId: string) => void | Promise<void>) | undefined;
@@ -48,9 +50,11 @@ export interface OfflineSyncControlProps {
 
 export interface SyncStatusPillProps {
   readonly state: SyncEngineState;
+  readonly degraded?: WebSyncDegradedState | undefined;
   readonly syncingBusy?: boolean | undefined;
   readonly exportingEscape?: boolean | undefined;
   readonly onSyncNow?: (() => void | Promise<void>) | undefined;
+  readonly onRetryStart?: (() => void | Promise<void>) | undefined;
   readonly onOpenConflicts?: (() => void) | undefined;
   readonly onExportEscapeZip?: (() => void | Promise<void>) | undefined;
   readonly onOpenSyncSettings?: (() => void) | undefined;

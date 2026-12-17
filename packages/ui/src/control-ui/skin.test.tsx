@@ -131,9 +131,9 @@ describe("Control UI closed stylesheet", () => {
       "--z-raised: 10",
       "--z-sticky: 20",
       "--z-nav: 30",
-      "--z-overlay: 70",
-      "--z-modal: calc(var(--z-overlay) + 1)",
-      "--z-popup: 80",
+      "--z-popup: 70",
+      "--z-overlay: 75",
+      "--z-modal: 80",
       "--z-toast: 90",
       "--z-tooltip: 95",
     ];

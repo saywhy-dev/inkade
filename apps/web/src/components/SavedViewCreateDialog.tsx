@@ -6,7 +6,6 @@ import {
   type DocumentKind,
   type SavedViewDisplayMode,
   type Space,
-  type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
@@ -37,6 +36,7 @@ import {
   SPACE_COLOR_PALETTE,
   type SpaceColorName,
   Switch,
+  TagChipsInput,
 } from "@inkade/ui";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { BookmarkIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon } from "@inkade/ui/icons";
@@ -44,8 +44,10 @@ import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
+import { reconcileSavedViewScalarRules } from "../features/library/hooks/saved-view-filter-reconcile.ts";
 import { DraftDiscardCallout, useDraftCloseGuard } from "./quick-capture/quick-capture-surface.tsx";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
+import { SpacePicker } from "../features/shell/pickers/SpacePicker.tsx";
 import type { SavedViewDialogDraft } from "../features/shell/workspace-shell-types.ts";
 import {
   getDocumentKindOptions,
@@ -229,7 +231,7 @@ function SavedViewFormFields({
   form,
   svColor,
   svDisplayMode,
-  spaceFilterOptions,
+  spaces,
   showAdvancedToggle,
   advancedOpen,
   onToggleAdvanced,
@@ -238,7 +240,7 @@ function SavedViewFormFields({
   readonly form: UseFormReturn<SavedViewFormValues>;
   readonly svColor: SpaceColorName;
   readonly svDisplayMode: SavedViewDisplayMode;
-  readonly spaceFilterOptions: readonly { readonly value: SpaceId; readonly label: string }[];
+  readonly spaces: readonly Space[];
   readonly showAdvancedToggle: boolean;
   readonly advancedOpen: boolean;
   readonly onToggleAdvanced: () => void;
@@ -297,10 +299,14 @@ function SavedViewFormFields({
                     <FormItem>
                       <FormLabel>{t("nav.savedViewSpaceLabel")}</FormLabel>
                       <FormControl>
-                        <FilterSelect<SpaceId>
-                          allLabel={t("nav.savedViewAllSpaces")}
-                          onValueChange={(next) => field.onChange(next)}
-                          options={spaceFilterOptions}
+                        <SpacePicker
+                          allowClear
+                          className="w-full"
+                          clearLabel={t("nav.savedViewAllSpaces")}
+                          onChange={(next) => field.onChange(next)}
+                          size="sm"
+                          spaces={spaces}
+                          testId="saved-view-space-picker"
                           value={field.value ? asSpaceId(field.value) : null}
                         />
                       </FormControl>
@@ -334,7 +340,16 @@ function SavedViewFormFields({
                   <FormItem>
                     <FormLabel>{t("nav.savedViewTagLabel")}</FormLabel>
                     <FormControl>
-                      <Input placeholder={t("nav.savedViewTagPlaceholder")} {...field} />
+                      <TagChipsInput
+                        onChange={(nextTags) => {
+                          const currentTag = field.value;
+                          field.onChange(
+                            nextTags.find((tag) => tag !== currentTag) ?? nextTags[0] ?? "",
+                          );
+                        }}
+                        placeholder={t("nav.savedViewTagPlaceholder")}
+                        tags={field.value ? [field.value] : []}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -394,28 +409,57 @@ export function SavedViewCreateDialog({
 
   const svColor = useWatch({ control: form.control, name: "color" });
   const svDisplayMode = useWatch({ control: form.control, name: "displayMode" });
-  const spaceFilterOptions = useMemo(
-    () => spaces.filter((s) => s.archivedAt === null).map((s) => ({ value: s.id, label: s.name })),
-    [spaces],
-  );
 
   const createSavedViewMutation = useInkadeMutation(
     {
       mutationFn: (client, values: SavedViewFormValues) => {
         const cleanTag = stripTagPrefix(values.tag);
         const cleanGroupBy = values.groupByField.trim();
+        const draftRules = reconcileSavedViewScalarRules({
+          rules: initialDraft?.filterRules ?? [],
+          initial: {
+            spaceId: initialDraft?.spaceId ?? null,
+            kind: initialDraft?.kind ?? null,
+            tag: initialDraft?.tag ?? null,
+            pinnedOnly: initialDraft?.pinnedOnly ?? false,
+            unreadOnly: initialDraft?.unreadOnly ?? false,
+          },
+          current: {
+            spaceId: values.spaceId,
+            kind: values.kind,
+            tag: cleanTag,
+            pinnedOnly: values.pinnedOnly,
+            unreadOnly: values.unreadOnly,
+          },
+        });
+        const draftQuery = initialDraft?.searchText?.trim() ?? "";
         return client.savedViews.create({
           name: values.name.trim(),
           icon: "Bookmark",
           color: values.color,
           displayMode: values.displayMode,
           groupByField: values.displayMode === "board" && cleanGroupBy ? cleanGroupBy : null,
+          ...(initialDraft?.visibleColumns !== undefined
+            ? {
+                visibleColumns: initialDraft.visibleColumns
+                  ? [...initialDraft.visibleColumns]
+                  : null,
+              }
+            : {}),
+          ...(initialDraft?.columnWidths !== undefined
+            ? { columnWidths: initialDraft.columnWidths ? { ...initialDraft.columnWidths } : null }
+            : {}),
+          ...(initialDraft?.sortRules !== undefined
+            ? { sortRules: initialDraft.sortRules ? [...initialDraft.sortRules] : null }
+            : {}),
           filter: {
             ...(values.spaceId ? { spaceId: asSpaceId(values.spaceId) } : {}),
             ...(values.kind ? { kind: values.kind } : {}),
             ...(cleanTag ? { tag: cleanTag } : {}),
             ...(values.pinnedOnly ? { pinnedOnly: true } : {}),
             ...(values.unreadOnly ? { unreadOnly: true } : {}),
+            ...(draftQuery ? { query: draftQuery } : {}),
+            ...(draftRules.length > 0 ? { rules: draftRules.map((rule) => ({ ...rule, values: [...rule.values] })) } : {}),
             viewMode: values.displayMode,
           },
           sortOrder: existingCount * 10,
@@ -479,7 +523,7 @@ export function SavedViewCreateDialog({
               namePlaceholder={namePlaceholder}
               onToggleAdvanced={() => setAdvancedOpen((prev) => !prev)}
               showAdvancedToggle={!isNameOnlyMode}
-              spaceFilterOptions={spaceFilterOptions}
+              spaces={spaces}
               svColor={svColor}
               svDisplayMode={svDisplayMode}
             />

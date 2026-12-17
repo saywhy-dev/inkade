@@ -1,5 +1,5 @@
 import { asOutlineNodeId, type DocumentId } from "@inkade/core";
-import { t as translate } from "@inkade/i18n";
+import { t as translate, useInkadeLocale } from "@inkade/i18n";
 import { baseKeymap } from "@tiptap/pm/commands";
 import { history, redo, undo } from "@tiptap/pm/history";
 import { keymap } from "@tiptap/pm/keymap";
@@ -87,6 +87,7 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
     executeToggleCollapse, executeAddOrFocusNote, executeProtectedDelete,
     onHistoryStateChange,
   } = options;
+  const { locale } = useInkadeLocale();
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
   const [searchView, setSearchView] = useState<EditorView | null>(null);
@@ -364,6 +365,15 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
       );
     }
   }, [effectiveEditorKey, readOnly, viewMode, viewRef]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || view.isDestroyed) return;
+    view.dom.setAttribute("aria-label", translate("outline.editorAria"));
+    view.dispatch(
+      view.state.tr.setMeta(PM_TX_META.REFRESH_DECOS, true).setMeta("addToHistory", false),
+    );
+  }, [locale, viewRef]);
 
   const flushPendingChanges = useCallback((): void => {
     const current = committedSessionRef.current;

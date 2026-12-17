@@ -30,6 +30,7 @@ import {
 } from "../shell/EntityContextMenus.tsx";
 import { EntityContextMenu, EntityMoreActionsMenu } from "../shell/EntityContextMenu.tsx";
 import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
+import { getBindingDocumentId, getConflictDocumentId } from "./inbox-binding-helpers.ts";
 import { isDocBackedInboxItem } from "./inbox-kind-registry.ts";
 import { formatSnoozeUntilShort, toInboxQueueRowViewModel } from "./inbox-presenter.ts";
 import type { InboxFilterTab, UnifiedInboxItem } from "./types.ts";
@@ -211,6 +212,7 @@ interface InboxQueueRowItemProps {
   readonly onMoveToSpace?: ((item: UnifiedInboxItem, spaceId: SpaceId) => void) | undefined;
   readonly onConvertToArticle?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly onOpenDocument?: ((item: UnifiedInboxItem) => void) | undefined;
+  readonly onOpenThreads?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly onDismiss?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly onDispatchAde?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly onTrash?: ((item: UnifiedInboxItem) => void) | undefined;
@@ -222,8 +224,13 @@ function createInboxRowContextEntries(
 ) {
   const { item } = props;
   const isDocBacked = isDocBackedInboxItem(item);
-  // Non-document inbox rows (thread/briefing exceptions) must not offer a dead "Open" entry.
-  const canOpenDocument = isDocBacked && Boolean(props.onOpenDocument);
+  const isUnarchivableException = item.kind === "conflict" || item.kind === "blocking_question";
+  const hasTargetDocument =
+    isDocBacked ||
+    (item.kind === "conflict"
+      ? Boolean(getConflictDocumentId(item.conflict))
+      : "binding" in item && Boolean(getBindingDocumentId(item.binding)));
+  const canOpenDocument = hasTargetDocument && Boolean(props.onOpenDocument);
   return buildInboxContextMenuEntries(
     {
       isSnoozed: Boolean(item.snoozedUntil),
@@ -241,7 +248,12 @@ function createInboxRowContextEntries(
           ? () => props.onConvertToArticle?.(item)
           : undefined,
       onOpenDocument: canOpenDocument ? () => props.onOpenDocument?.(item) : undefined,
-      onDismiss: props.onDismiss ? () => props.onDismiss?.(item) : undefined,
+      onOpenThreads:
+        isUnarchivableException && props.onOpenThreads
+          ? () => props.onOpenThreads?.(item)
+          : undefined,
+      onDismiss:
+        !isUnarchivableException && props.onDismiss ? () => props.onDismiss?.(item) : undefined,
       onDispatchAde: props.onDispatchAde ? () => props.onDispatchAde?.(item) : undefined,
       onTrash: isDocBacked && props.onTrash ? () => props.onTrash?.(item) : undefined,
     },
@@ -273,7 +285,7 @@ export function InboxQueueRowItem(props: InboxQueueRowItemProps): React.ReactEle
         selected={isSelected && !isExiting}
         style={{ transform: `translateY(${start}px)` }}
       >
-        <div className="relative flex items-start">
+        <div className="flex items-start gap-1">
           <button
             className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1.5 text-left focus-visible:outline-none focus-visible:underline"
             data-active={isSelected && !isExiting ? "true" : undefined}
@@ -320,7 +332,7 @@ export function InboxQueueRowItem(props: InboxQueueRowItemProps): React.ReactEle
           </button>
           {contextMenuItems.length > 0 ? (
             <span
-              className="pointer-events-none absolute -top-0.5 -right-1 z-10 rounded-md bg-popover/95 opacity-0 shadow-xs transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+              className="shrink-0 opacity-0 transition-opacity focus-within:opacity-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-[[data-popup-open]]:opacity-100 [@media(hover:none)]:opacity-100"
               onClick={(event) => event.stopPropagation()}
             >
               <EntityMoreActionsMenu

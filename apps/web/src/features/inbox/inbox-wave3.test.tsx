@@ -1,6 +1,7 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import {
+  asApprovalId,
   asBriefingJobId,
   asDocumentId,
   asSpaceId,
@@ -28,11 +29,13 @@ import { createTestQueryClient, renderWithApp } from "../../test-utils/render-wi
 import { computeDeferTargetDate } from "../shell/daily-studio.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { BriefingJobCard } from "./BriefingJobCard.tsx";
+import { BriefingsDialog } from "./BriefingsDialog.tsx";
 import { BriefingsPanel } from "./BriefingsPanel.tsx";
 import { formatCronHumanReadable } from "./cron-format.ts";
 import { InboxBindingOutcomeView } from "./InboxBindingOutcomeView.tsx";
 import { InboxCustomSnoozeDialog } from "./InboxCustomSnoozeDialog.tsx";
 import { InboxDocumentDetail } from "./InboxDocumentDetail.tsx";
+import { InboxQueueRowItem } from "./InboxQueueRowItem.tsx";
 import { InboxTriageMetaControls } from "./InboxTriageMetaControls.tsx";
 import { InboxView } from "./InboxView.tsx";
 
@@ -575,6 +578,117 @@ describe("Inbox & Briefings Wave 3.3 remediation", () => {
     } finally {
       await queryClient.cancelQueries();
       await outcomeHandle.unmount();
+    }
+  });
+
+  it("removes nested panel Card in BriefingsDialog, locks Switch while toggling, hides dead Dismiss on blocking_question, and keeps row menu in flow", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const h = harness;
+    const job = makeBriefingJob("30 7 * * *");
+    const client = createInboxWave3Client({ spaces: [], docs: [] });
+    client.briefings.listJobs = () =>
+      Promise.resolve({ jobs: [job], presets: [] });
+    const queryClient = createTestQueryClient();
+
+    const dialogHandle = await renderWithApp(
+      <BriefingsDialog onOpenChange={() => {}} open />,
+      { container: h.container, client, queryClient },
+    );
+    try {
+      const panel = await waitForCondition(
+        () => h.window.document.body.querySelector<HTMLElement>('[data-testid="briefings-panel"]'),
+        { label: "briefings dialog panel" },
+      );
+      expect(panel.getAttribute("data-slot")).not.toBe("card");
+      await waitForCondition(
+        () => Boolean(panel.querySelector('[data-briefing-job-id]')),
+        { label: "briefing job card inside dialog" },
+      );
+    } finally {
+      await queryClient.cancelQueries();
+      await dialogHandle.unmount();
+    }
+
+    const togglingHandle = await renderWithApp(
+      <BriefingJobCard
+        deletingPending={false}
+        isReadOnly={false}
+        isRunningThis={false}
+        isTogglingThis={true}
+        job={job}
+        onDelete={async () => {}}
+        onEdit={() => {}}
+        onOpenDoc={() => {}}
+        onRunNow={async () => {}}
+        onToggleEnabled={async () => {}}
+        onUndoBatch={async () => {}}
+        runs={[]}
+        undoingBatchId={null}
+      />,
+      { container: h.container, client, queryClient },
+    );
+    try {
+      const toggle = h.container.querySelector<HTMLElement>('[role="switch"]');
+      expect(toggle?.getAttribute("aria-disabled") === "true" || toggle?.hasAttribute("data-disabled")).toBe(true);
+    } finally {
+      await togglingHandle.unmount();
+    }
+
+    const qBinding = makeTestBinding({
+      id: asThreadBindingId("bnd_q_menu"),
+      target: { entityType: "document", entityId: "doc_q" },
+      status: "waiting_input",
+      pendingApproval: {
+        id: asApprovalId("apr_menu"),
+        action: "Proceed",
+        risk: "medium",
+        requestKind: "blocking_question",
+        question: "Proceed with cleanup?",
+      },
+    });
+    const rowHandle = await renderWithApp(
+      <InboxQueueRowItem
+        index={0}
+        isExiting={false}
+        isSelected={false}
+        item={{
+          kind: "blocking_question",
+          id: `apr:${qBinding.id}`,
+          bucket: "exceptions",
+          priority: 0,
+          sortAt: qBinding.lastSyncedAt,
+          title: "Proceed with cleanup?",
+          subtitle: "Doc Q",
+          unread: true,
+          snoozedUntil: null,
+          binding: qBinding,
+        }}
+        measureElement={() => {}}
+        onDismiss={() => {}}
+        onOpenDocument={() => {}}
+        onOpenThreads={() => {}}
+        onSelectItem={() => {}}
+        start={0}
+      />,
+      { container: h.container, client, queryClient },
+    );
+    try {
+      const moreTrigger = h.container.querySelector<HTMLButtonElement>(
+        `[data-testid="inbox-row-more-apr:${qBinding.id}"]`,
+      );
+      expect(moreTrigger).not.toBeNull();
+      expect(moreTrigger?.parentElement?.className).not.toContain("absolute");
+      act(() => {
+        moreTrigger!.click();
+      });
+      const menuPopup = await waitForCondition(
+        () => h.window.document.body.querySelector<HTMLElement>('[role="menu"]'),
+        { label: "row actions menu opened" },
+      );
+      expect(menuPopup.textContent).not.toContain("Dismiss");
+      expect(menuPopup.textContent).toContain("Open in Threads");
+    } finally {
+      await rowHandle.unmount();
     }
   });
 });

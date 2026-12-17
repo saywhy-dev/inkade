@@ -5,7 +5,6 @@ import {
   type ProjectScopeRule,
   type ProjectScopeRuleMatchType,
   type Space,
-  type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -24,7 +23,6 @@ import {
   FormLabel,
   FormMessage,
   Input,
-  OptionalSelect,
   Select,
   SelectItem,
   SelectPopup,
@@ -42,6 +40,7 @@ import {
   toRuleSubmitPayload,
   toScopeRuleFormValues,
 } from "./rule-form-schema.ts";
+import { SpacePicker } from "../../../features/shell/pickers/SpacePicker.tsx";
 import { SpacePermissionChecklist } from "./SpacePermissionChecklist.tsx";
 
 export type { RuleFormSubmitPayload } from "./rule-form-schema.ts";
@@ -58,13 +57,11 @@ export interface ScopeRuleFormDialogProps {
 interface ScopeRuleSpacesAndDefaultsFieldsProps {
   readonly form: UseFormReturn<ScopeRuleFormValues>;
   readonly activeSpaces: readonly Space[];
-  readonly spaceOptions: readonly { readonly value: SpaceId; readonly label: string }[];
 }
 
 function ScopeRuleSpacesAndDefaultsFields({
   form,
   activeSpaces,
-  spaceOptions,
 }: ScopeRuleSpacesAndDefaultsFieldsProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
@@ -103,10 +100,11 @@ function ScopeRuleSpacesAndDefaultsFields({
           render={({ field }) => (
             <FormItem>
               <FormLabel>{t("settings.defaultInboxSpace")}</FormLabel>
-              <OptionalSelect<SpaceId>
-                emptyLabel={t("common.unspecified")}
-                onValueChange={(val) => field.onChange(val)}
-                options={spaceOptions}
+              <SpacePicker
+                allowClear
+                clearLabel={t("common.unspecified")}
+                onChange={(next) => field.onChange(next)}
+                spaces={activeSpaces}
                 value={field.value ? asSpaceId(field.value) : null}
               />
               <FormMessage />
@@ -119,10 +117,11 @@ function ScopeRuleSpacesAndDefaultsFields({
           render={({ field }) => (
             <FormItem>
               <FormLabel>{t("settings.defaultResearchSpace")}</FormLabel>
-              <OptionalSelect<SpaceId>
-                emptyLabel={t("common.unspecified")}
-                onValueChange={(val) => field.onChange(val)}
-                options={spaceOptions}
+              <SpacePicker
+                allowClear
+                clearLabel={t("common.unspecified")}
+                onChange={(next) => field.onChange(next)}
+                spaces={activeSpaces}
                 value={field.value ? asSpaceId(field.value) : null}
               />
               <FormMessage />
@@ -188,10 +187,6 @@ export function ScopeRuleFormDialog({
   }, [editingRule, form, open]);
 
   const watchedMatchType = useWatch({ control: form.control, name: "matchType" });
-  const spaceOptions = useMemo(
-    () => activeSpaces.map((s) => ({ value: s.id, label: s.name })),
-    [activeSpaces],
-  );
   const handleSubmit = form.handleSubmit((values) => onSubmit(toRuleSubmitPayload(values)));
 
   return (
@@ -247,7 +242,7 @@ export function ScopeRuleFormDialog({
                 />
               </div>
 
-              <ScopeRuleSpacesAndDefaultsFields activeSpaces={activeSpaces} form={form} spaceOptions={spaceOptions} />
+              <ScopeRuleSpacesAndDefaultsFields activeSpaces={activeSpaces} form={form} />
             </DialogPanel>
             <DialogFooter>
               <Button onClick={() => onOpenChange(false)} type="button" variant="outline">

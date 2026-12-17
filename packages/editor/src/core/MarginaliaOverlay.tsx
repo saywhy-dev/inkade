@@ -49,7 +49,10 @@ import type {
   MarginaliaSharedUiProps,
 } from "./marginalia-overlay-props.ts";
 import { useMarginaliaCardMeasurements } from "./useMarginaliaCardMeasurements.ts";
-import { useMarginaliaCardRenderer } from "./useMarginaliaCardRenderer.tsx";
+import {
+  useMarginaliaActiveCollapse,
+  useMarginaliaCardRenderer,
+} from "./useMarginaliaCardRenderer.tsx";
 import { useMarginaliaSelection } from "./useMarginaliaSelection.ts";
 
 export type {
@@ -139,6 +142,7 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
   const expandedIds = props.expandedIds ?? localExpandedIds;
   const bodyDraftsById = props.bodyDraftsById ?? localBodyDraftsById;
   const replyDraftsById = props.replyDraftsById ?? localReplyDraftsById;
+  const activeCollapse = useMarginaliaActiveCollapse(props.activeCommentId);
   const { measuredHeights, getCardRefCallback } = useMarginaliaCardMeasurements();
 
   const { anchoredComments } = useMemo(
@@ -153,6 +157,8 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
     readOnly,
     statusFilter: props.statusFilter,
     onStatusFilterChange: props.onStatusFilterChange,
+    selectedIds: props.selectedIds,
+    onSelectedIdsChange: props.onSelectedIdsChange,
     docTitle,
     docMarkdown,
     onBatchSendComments,
@@ -238,6 +244,7 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
         deliveryReceipts,
         bindings,
         activeCommentId: props.activeCommentId,
+        suppressedAutoExpandId: activeCollapse.suppressedAutoExpandId,
         editingCommentId,
         expandedCommentIds: expandedIds,
       }),
@@ -253,6 +260,7 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
       deliveryReceipts,
       bindings,
       props.activeCommentId,
+      activeCollapse.suppressedAutoExpandId,
       editingCommentId,
       expandedIds,
     ],
@@ -274,6 +282,7 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
     onBodyDraftClear,
     replyDraftsById,
     onReplyDraftChange,
+    activeCollapse,
   });
 
   if (surfaceComments.length === 0 && anchoredBindings.length === 0) return null;

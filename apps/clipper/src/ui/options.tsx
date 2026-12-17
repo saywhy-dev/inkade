@@ -329,16 +329,13 @@ function OptionsView() {
               {activeSection === "appearance" ? (
                 <OptionsAppearanceSection
                   capture={controller.capture}
-                  hasValidCredentials={controller.hasValidCredentials}
                   onPreviewIconPackChange={setPreviewIconPackPreference}
                   onPreviewSkinChange={setPreviewSkinId}
                   onSkinMenuOpenChange={setSkinMenuOpen}
-                  onSyncAppearanceNow={() => void controller.handleSyncAppearanceNow()}
                   onUpdatePatch={(nextPatch) => void controller.updateCapturePatch(nextPatch)}
                   previewIconPackPreference={previewIconPackPreference}
                   previewSkinId={previewSkinId}
                   skinMenuOpen={skinMenuOpen}
-                  syncingAppearance={controller.syncingAppearance}
                 />
               ) : null}
 

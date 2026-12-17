@@ -49,6 +49,7 @@ function Harness(): ReactElement {
       formState={formState}
       matchedExistingSite={null}
       onPatch={(patch) => setFormState((prev) => ({ ...prev, ...patch }))}
+      spaces={[]}
       onSwitchSourceType={(next) =>
         setFormState((prev) => ({
           ...prev,

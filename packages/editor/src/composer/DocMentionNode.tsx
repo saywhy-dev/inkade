@@ -28,11 +28,11 @@ import {
   mergeAttributes,
   Node,
   NodeViewWrapper,
-  ReactNodeViewRenderer,
   type ReactNodeViewProps,
 } from "@tiptap/react";
 import type React from "react";
 import { useMemo, useState } from "react";
+import { createAtomNodeViewRenderer } from "../core/extensions/atom-node-view-helpers.ts";
 import { formatDocumentKindLabel } from "../core/document-kind-labels.ts";
 import {
   useEditorSurface,
@@ -318,7 +318,7 @@ export const InkadeDocMentionExtension = Node.create<InkadeDocMentionOptions>({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(DocMentionNodeView);
+    return createAtomNodeViewRenderer(DocMentionNodeView);
   },
 });
 

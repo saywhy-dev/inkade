@@ -184,13 +184,6 @@ describe("useMobilePreferencesSync pure reconciliation", () => {
       updatedAt,
       preferences: {
         ...prefs,
-        appearance: {
-          ...prefs.appearance,
-          themePreference: "dark",
-          surfaceTheme: "dark-dimmed",
-          accentPreset: "terracotta",
-          uiSkinId: "linear",
-        },
         reader: {
           ...prefs.reader,
           fontFamily: "serif",
@@ -224,25 +217,23 @@ describe("useMobilePreferencesSync pure reconciliation", () => {
     expect(defaultOnlyResult.patch).toEqual({});
   });
 
-  test("preserves cold-start local overrides while syncing untouched remote fields and staying idempotent", () => {
-    const localOverrides = new Set<ThemePrefKey>(["uiSkinId", "accent"]);
+  test("preserves cold-start local overrides and device-local appearance while syncing reader fields", () => {
+    const localOverrides = new Set<ThemePrefKey>(["uiSkinId", "accent", "paper"]);
     const remote = makeRemoteRecord("2026-12-07T12:00:00.000Z");
 
     const firstSync = computeRemoteThemePrefPatch({
       isConnected: true,
       isOnline: true,
       remoteRecord: remote,
-      currentPrefs: { ...basePrefs, uiSkinId: "rig", accent: "sage" },
+      currentPrefs: { ...basePrefs, uiSkinId: "rig", accent: "sage", paper: "default" },
       lastAppliedUpdatedAt: null,
       locallyOverriddenKeys: localOverrides,
     });
     expect(firstSync.shouldApply).toBe(true);
     expect(firstSync.nextAppliedUpdatedAt).toBe("2026-12-07T12:00:00.000Z");
     expect(firstSync.patch).toEqual({
-      surface: "dark-dimmed",
       readerFont: "serif",
       fontSize: "lg",
-      paper: "sepia",
     });
 
     // Re-running with the same remote updatedAt never reverts subsequent local changes
@@ -257,7 +248,7 @@ describe("useMobilePreferencesSync pure reconciliation", () => {
     expect(sameVersion.shouldApply).toBe(false);
     expect(sameVersion.patch).toEqual({});
 
-    // A genuinely newer remote revision applies cleanly
+    // A genuinely newer remote revision applies synced reader fields without touching device appearance
     const newerSync = computeRemoteThemePrefPatch({
       isConnected: true,
       isOnline: true,
@@ -267,8 +258,9 @@ describe("useMobilePreferencesSync pure reconciliation", () => {
       locallyOverriddenKeys: localOverrides,
     });
     expect(newerSync.shouldApply).toBe(true);
-    expect(newerSync.patch.uiSkinId).toBe("linear");
-    expect(newerSync.patch.surface).toBe("dark-dimmed");
+    expect(newerSync.patch.uiSkinId).toBeUndefined();
+    expect(newerSync.patch.surface).toBeUndefined();
+    expect(newerSync.patch.paper).toBe("sepia");
   });
 });
 

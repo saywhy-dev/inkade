@@ -4,6 +4,7 @@ import { NodeSelection, type Selection, TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import { useEffect, useMemo, useState } from "react";
 import { findClosestScrollAreaViewport } from "@inkade/ui";
+import { useEditorSkinScopeAttributes } from "../../core/EditorPortal.tsx";
 
 export const BUBBLE_MENU_PLUGIN_KEYS = {
   selection: "inkadeSelectionBubble",
@@ -13,24 +14,8 @@ export const BUBBLE_MENU_PLUGIN_KEYS = {
 
 export type BubbleMenuMetaAction = "hide" | "show" | "updatePosition";
 
-const SKIN_SELECTOR = "[data-skin]:not([role='radio'])";
-
-/**
- * Resolves the Control UI skin id scoped to the surface that hosts `anchor`.
- *
- * Walks up from the given DOM anchor to the nearest `[data-skin]` ancestor so multiple skins can
- * coexist in one document (split panes, embedded readers, clipper side panels). Only falls back to a
- * document-wide query when no anchor is supplied or the anchor is detached.
- */
-export function getActiveInkadeSkin(anchor?: Element | null): string {
-  if (typeof document === "undefined") return "inkade";
-  const scopedSkinEl = anchor instanceof Element ? anchor.closest<HTMLElement>(SKIN_SELECTOR) : null;
-  const skinEl = scopedSkinEl ?? document.querySelector<HTMLElement>(SKIN_SELECTOR);
-  return skinEl?.getAttribute("data-skin") ?? "inkade";
-}
-
 /** Resolves a stable DOM anchor for an editor view without throwing on a destroyed view. */
-export function resolveEditorDomAnchor(editor: Editor | null | undefined): Element | null {
+export function resolveEditorDomAnchor(editor: Editor | null | undefined): HTMLElement | null {
   if (!editor || editor.isDestroyed) return null;
   try {
     return editor.view.dom;
@@ -41,27 +26,66 @@ export function resolveEditorDomAnchor(editor: Editor | null | undefined): Eleme
 }
 
 /**
- * Bubble-menu portal target carrying the skin of the surface that owns `anchor`, so overlay chrome
- * (menus, toolbars, popovers) always matches its own editor instead of the first skin in the DOM.
+ * Tracks the editor's live ProseMirror DOM element across initial `<EditorContent>` mount.
  */
-export function getBubbleMenuPortalTarget(anchor?: Element | null): HTMLElement {
-  const activeSkin = getActiveInkadeSkin(anchor);
-  let root = document.getElementById("inkade-bubble-portal-root");
-  if (!root) {
-    root = document.createElement("div");
-    root.id = "inkade-bubble-portal-root";
-    root.className = "contents";
-    document.body.appendChild(root);
-  }
-  if (root.getAttribute("data-skin") !== activeSkin) {
-    root.setAttribute("data-skin", activeSkin);
-  }
-  return root;
+export function useEditorDomAnchor(editor: Editor): HTMLElement | null {
+  const [editorDom, setEditorDom] = useState<HTMLElement | null>(() => resolveEditorDomAnchor(editor));
+
+  useEffect(() => {
+    let rafId: number | undefined;
+    const syncEditorDom = (): void => {
+      rafId = undefined;
+      const next = resolveEditorDomAnchor(editor);
+      setEditorDom((prev) => (prev === next ? prev : next));
+    };
+    const scheduleSync = (): void => {
+      if (typeof requestAnimationFrame !== "function") {
+        syncEditorDom();
+        return;
+      }
+      if (rafId !== undefined) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(syncEditorDom);
+    };
+    scheduleSync();
+    editor.on("mount", scheduleSync);
+    return () => {
+      if (rafId !== undefined && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(rafId);
+      }
+      editor.off("mount", scheduleSync);
+    };
+  }, [editor]);
+
+  return editorDom;
 }
 
-/** Stable `appendTo` resolver bound to a specific editor instance's own skin scope. */
-export function useBubbleMenuPortalTarget(editor: Editor): () => HTMLElement {
-  return useMemo(() => () => getBubbleMenuPortalTarget(resolveEditorDomAnchor(editor)), [editor]);
+/**
+ * Scoped portal attributes and `appendTo` resolver for TipTap `<BubbleMenu>` surfaces so each
+ * editor instance mounts directly under `document.body` with its own skin/contrast/sepia scope
+ * instead of sharing a global singleton portal root.
+ */
+export function useEditorBubblePortalScope(editor: Editor) {
+  const editorDom = useEditorDomAnchor(editor);
+  const scopeAttrs = useEditorSkinScopeAttributes(editorDom);
+  const appendToBody = useMemo(() => () => document.body, []);
+  return { scopeAttrs, appendToBody };
+}
+
+/**
+ * Returns true when mousedown inside a floating menu targets a native or `[contenteditable]`
+ * focusable input so `onMouseDown` does not prevent focusing `TEXTAREA`, `SELECT`, `INPUT`,
+ * or embedded rich composers.
+ */
+export function shouldAllowFloatingMenuFocus(target: EventTarget | null): boolean {
+  if (typeof Element === "undefined" || !(target instanceof Element)) return false;
+  const tagName = target.tagName;
+  if (tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT") {
+    return true;
+  }
+  const editableAncestor = target.closest("[contenteditable]");
+  if (!editableAncestor) return false;
+  const attr = editableAncestor.getAttribute("contenteditable");
+  return attr === "" || attr === "true" || attr === "plaintext-only";
 }
 
 export interface SelectionAnchorWithContext {

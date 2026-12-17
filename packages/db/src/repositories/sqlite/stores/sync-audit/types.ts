@@ -270,11 +270,14 @@ export interface WorkspaceSummaryDocRow {
   readonly id: DocumentId;
   readonly spaceId: SpaceId;
   readonly kind: DocumentKind;
+  readonly title: string;
+  readonly pinned: boolean;
   readonly trustTier: ContentTrustTier;
   readonly dailyDate: string | null;
   readonly unreadAgentUpdate: boolean;
   readonly tags: readonly string[];
   readonly nodeCount: number;
+  readonly updatedAt: string;
 }
 
 export interface WorkspaceAttentionItemRow {

@@ -7,7 +7,7 @@ import { CloseIcon, PlusIcon, SlidersHorizontalIcon } from "@inkade/ui/icons";
 import { Button, Input } from "@inkade/ui/primitives";
 import type React from "react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { EditorPortal, type EditorPortalAnchor } from "../core/EditorPortal.tsx";
 import {
   INKADE_TEMPLATE_FILTERS,
   parseVariableExpression,
@@ -17,6 +17,7 @@ import {
 
 export interface FilterPipelinePopoverProps {
   readonly anchorRect: DOMRect | null;
+  readonly anchorElement?: EditorPortalAnchor;
   readonly innerExpr: string;
   readonly sampleValue?: string | undefined;
   readonly onApply: (nextRawToken: string) => void;
@@ -25,6 +26,7 @@ export interface FilterPipelinePopoverProps {
 
 export function FilterPipelinePopover({
   anchorRect,
+  anchorElement,
   innerExpr,
   sampleValue,
   onApply,
@@ -240,16 +242,9 @@ export function FilterPipelinePopover({
     </div>
   );
 
-  if (typeof document !== "undefined") {
-    const activeSkin =
-      document.querySelector<HTMLElement>("[data-skin]:not([role='radio'])")?.getAttribute("data-skin") ??
-      undefined;
-    return createPortal(
-      <div className="contents" data-skin={activeSkin}>
-        {surface}
-      </div>,
-      document.body,
-    );
-  }
-  return surface;
+  return (
+    <EditorPortal anchor={anchorElement}>
+      {surface}
+    </EditorPortal>
+  );
 }

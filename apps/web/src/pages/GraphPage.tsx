@@ -26,6 +26,7 @@ import { usePaperMode, useSurfaceTheme, useThemePreference } from "../features/s
 import type { GraphSearchParams } from "../features/shell/route-search.ts";
 import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
 import { GraphCanvas } from "./graph/GraphCanvas.tsx";
+import { resolveGraphPrimaryNodeTarget } from "./graph/graph-navigation.ts";
 import { computeGraphNeighbors } from "./graph/graph-neighbors.ts";
 import { buildGraphologyInstance } from "./graph/graph-layout.ts";
 import { resolveGraphScope, resolveIsolatedGraphFallback } from "./graph/graph-scope.ts";
@@ -94,17 +95,17 @@ function openGraphPrimaryNode(
   node: WorkspaceGraphNode,
   navigate: ReturnType<typeof useNavigate>,
 ): void {
-  if (node.entityType === "project") {
-    void navigate({ to: "/projects/$projectId", params: { projectId: node.id } });
+  const target = resolveGraphPrimaryNodeTarget(node);
+  if (!target) return;
+  if (target.kind === "project") {
+    void navigate({ to: "/projects/$projectId", params: { projectId: target.projectId } });
     return;
   }
-  if (node.entityType === "task") {
-    void navigate({ to: "/tasks" });
+  if (target.kind === "task") {
+    void navigate({ to: "/tasks", search: { taskId: target.taskId } });
     return;
   }
-  if (node.entityType === "document") {
-    void navigate({ to: "/docs/$docId", params: { docId: asDocumentId(node.id) } });
-  }
+  void navigate({ to: "/docs/$docId", params: { docId: target.documentId } });
 }
 
 function useGraphLinkActions(nodeById: ReadonlyMap<string, WorkspaceGraphNode>) {

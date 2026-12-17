@@ -1,8 +1,9 @@
 import { normalizeBaseUrl } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { isInkadeApiError } from "@inkade/sdk";
 import { useInkadePublicSite, useInkadePublicSiteDoc } from "@inkade/sdk/react";
-import { cn, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Skeleton } from "@inkade/ui";
-import { GlobeIcon } from "@inkade/ui/icons";
+import { Button, cn, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Skeleton } from "@inkade/ui";
+import { AlertTriangleIcon, GlobeIcon } from "@inkade/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useMemo, useState } from "react";
@@ -39,6 +40,14 @@ function usePublicSiteViewModel(slug: string, docSlug: string | undefined, navSe
   const activeDocument = docSlug ? docQuery.data?.document : siteQuery.data?.activeDocument;
   const isPending = docSlug ? docQuery.isPending : siteQuery.isPending;
   const isError = docSlug ? docQuery.isError : siteQuery.isError;
+  const error = docSlug ? docQuery.error : siteQuery.error;
+  const isNotFound =
+    isError && isInkadeApiError(error) && (error.status === 404 || error.status === 410);
+  const isTransient = isError && !isNotFound;
+  const retry = () => {
+    if (docSlug) void docQuery.refetch();
+    else void siteQuery.refetch();
+  };
   const site = payload?.site ?? null;
 
   const documents = useMemo(() => payload?.documents ?? [], [payload?.documents]);
@@ -71,7 +80,8 @@ function usePublicSiteViewModel(slug: string, docSlug: string | undefined, navSe
     filteredDocuments,
     activeDocument,
     isPending,
-    isError,
+    isTransient,
+    retry,
     spaceNameMap,
     syntheticSpaces,
     syntheticWorkspaceDocs,
@@ -107,7 +117,8 @@ export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.Re
     filteredDocuments,
     activeDocument,
     isPending,
-    isError,
+    isTransient,
+    retry,
     spaceNameMap,
     syntheticSpaces,
     syntheticWorkspaceDocs,
@@ -127,10 +138,35 @@ export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.Re
     );
   }
 
-  if (isError || !site) {
+  if (isTransient) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background p-6">
-        <Empty className="max-w-md border">
+        <Empty
+          className="max-w-md border border-destructive/30"
+          data-testid="public-site-transient-error"
+          role="alert"
+        >
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <AlertTriangleIcon className="text-destructive-text" />
+            </EmptyMedia>
+            <EmptyTitle>{t("document.loadFailedTitle")}</EmptyTitle>
+            <EmptyDescription>{t("document.loadFailedDesc")}</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button onClick={retry} size="sm" variant="outline">
+              {t("common.retry")}
+            </Button>
+          </EmptyContent>
+        </Empty>
+      </div>
+    );
+  }
+
+  if (!site) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background p-6">
+        <Empty className="max-w-md border" data-testid="public-site-not-found">
           <EmptyHeader>
             <EmptyMedia variant="icon"><GlobeIcon /></EmptyMedia>
             <EmptyTitle>{t("garden.publicNotFoundTitle")}</EmptyTitle>

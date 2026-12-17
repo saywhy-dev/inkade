@@ -13,7 +13,7 @@ import {
   type Space,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys, type WhoAmIScopeResponse } from "@inkade/sdk";
+import { inkadeInvalidations, inkadeQueryKeys, type WhoAmIScopeResponse } from "@inkade/sdk";
 import {
   useInkadeClient,
   useInkadeMutation,
@@ -34,8 +34,12 @@ import {
 } from "./document-export-actions.ts";
 import { createSubmissionDedupe } from "../../lib/submission-dedupe.ts";
 import { runOnlineWithLocalFirstFallback } from "../shared/mutation-helpers.ts";
-import { useDocumentHighlightMutations } from "./useDocumentHighlightMutations.ts";
+import {
+  useDocumentHighlightMutations,
+  type UseDocumentHighlightMutationsOptions,
+} from "./useDocumentHighlightMutations.ts";
 import { type DocumentDraftMetaPatch, useDocumentMetaMutations } from "./useDocumentMetaMutations.ts";
+import type { ShareExpiryPreset } from "./inspector/helpers.ts";
 import {
   type DocumentConflictState,
   useDocumentSaveAndOutlineMutations,
@@ -74,7 +78,9 @@ export interface UseDocumentDetailMutationsOptions {
     React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">
   >;
   readonly setShowAgentDiff: React.Dispatch<React.SetStateAction<boolean>>;
-  readonly setReviewMode?: React.Dispatch<React.SetStateAction<"inline" | "diff">> | undefined;
+  readonly shareExpiry?: ShareExpiryPreset | undefined;
+  readonly deliveryReceipts?: UseDocumentHighlightMutationsOptions["deliveryReceipts"] | undefined;
+  readonly setDeliveryReceipts?: UseDocumentHighlightMutationsOptions["setDeliveryReceipts"] | undefined;
   readonly onBatchRevisionReady?:
     | ((input: {
         readonly updatedDocument: DocumentRecord;
@@ -95,10 +101,10 @@ export interface UseDocumentDetailMutationsOptions {
 
 function invalidateAgentReadCaches(queryClient: QueryClient, updated: DocumentRecord): readonly unknown[] {
   queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
-  return [
-    queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() }),
-    queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
-  ];
+  return inkadeInvalidations.documentChanged(queryClient, {
+    documentId: updated.id,
+    kind: updated.kind,
+  });
 }
 
 function useDocumentAgentReviewMutations(
@@ -191,7 +197,10 @@ function useDocumentPinAndCreateMutations(
       onSuccessInvalidate: ({ data: updated, queryClient }) => {
         if (!updated) return [];
         queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
-        return [queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() })];
+        return inkadeInvalidations.documentChanged(queryClient, {
+          documentId: updated.id,
+          kind: updated.kind,
+        });
       },
     },
     {
@@ -250,13 +259,16 @@ export function useDocumentDetailMutations(options: UseDocumentDetailMutationsOp
     documentId,
     ensureMaterializedDoc: ensureMaterializedDoc ? () => ensureMaterializedDoc() : undefined,
     onUpdateDraftMeta: options.onUpdateDraftMeta,
+    shareExpiry: options.shareExpiry,
   });
   const commentMutations = useDocumentHighlightMutations({
     t,
     documentId,
     spaceId: doc?.spaceId,
+    ensureMaterializedDoc: ensureMaterializedDoc ? () => ensureMaterializedDoc() : undefined,
     setShowAgentDiff: options.setShowAgentDiff,
-    setReviewMode: options.setReviewMode,
+    deliveryReceipts: options.deliveryReceipts,
+    setDeliveryReceipts: options.setDeliveryReceipts,
     onBatchRevisionReady: options.onBatchRevisionReady,
   });
   const saveAndOutline = useDocumentSaveAndOutlineMutations(options);

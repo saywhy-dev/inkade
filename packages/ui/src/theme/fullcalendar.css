@@ -149,22 +149,66 @@
 body > .inkade-fc-task-event,
 body > .inkade-fc-untimed-event,
 body > .inkade-fc-recurrence-preview {
-  /* The clone cannot inherit `--fc-classic-*`, so re-pin the accent it tints from. */
+  /* The clone cannot inherit `--fc-classic-*`, so re-pin the accent and full surface colors it needs. */
   --inkade-event-accent: var(--primary);
+  --fc-event-contrast-color: var(--foreground);
 
+  background-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 14%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 32%, var(--border));
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-raised);
+  color: var(--foreground);
   cursor: grabbing;
   opacity: 0.96;
   pointer-events: none;
 }
 
+body > .inkade-fc-untimed-event {
+  background-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 9%, var(--card));
+  border-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 24%, var(--border));
+}
+
+body > .inkade-fc-recurrence-preview {
+  background-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 10%, var(--card));
+  border: 1px dashed color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 40%, var(--border));
+}
+
 body > .inkade-fc-external-event {
+  --inkade-event-accent: var(--muted-foreground);
+  --fc-event-contrast-color: var(--foreground);
+
+  background-color: color-mix(in srgb, var(--muted) 42%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--inkade-event-accent, var(--muted-foreground)) 28%, var(--border));
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-raised);
+  color: var(--foreground);
   cursor: grabbing;
   opacity: 0.96;
   pointer-events: none;
+}
+
+.inkade-fc-event-card {
+  color: var(--foreground);
+}
+
+.dark body > .inkade-fc-task-event {
+  background-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 20%, var(--card));
+  border-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 40%, var(--border));
+}
+
+.dark body > .inkade-fc-untimed-event {
+  background-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 14%, var(--card));
+  border-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 32%, var(--border));
+}
+
+.dark body > .inkade-fc-recurrence-preview {
+  background-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 16%, var(--card));
+  border-color: color-mix(in srgb, var(--inkade-event-accent, var(--primary)) 48%, var(--border));
+}
+
+.dark body > .inkade-fc-external-event {
+  background-color: color-mix(in srgb, var(--muted) 56%, var(--card));
+  border-color: color-mix(in srgb, var(--inkade-event-accent, var(--muted-foreground)) 36%, var(--border));
 }
 
 /* --- Time axis: hour labels hang from their slot line, never straddle it --- */

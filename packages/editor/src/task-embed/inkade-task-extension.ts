@@ -5,7 +5,8 @@ import {
   type AdeThreadBinding,
   type TaskEmbedDisplayMode,
 } from "@inkade/core";
-import { mergeAttributes, Node, ReactNodeViewRenderer } from "@tiptap/react";
+import { mergeAttributes, Node } from "@tiptap/react";
+import { createAtomNodeViewRenderer } from "../core/extensions/atom-node-view-helpers.ts";
 import {
   readOptionalStringAttr,
   readStringAttr,
@@ -176,7 +177,7 @@ export const InkadeTaskExtension = Node.create<InkadeTaskExtensionOptions>({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(InkadeTaskNodeView);
+    return createAtomNodeViewRenderer(InkadeTaskNodeView);
   },
 });
 

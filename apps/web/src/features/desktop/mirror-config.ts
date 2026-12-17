@@ -12,9 +12,9 @@ export interface PersistedMarkdownMirrorState extends MarkdownMirrorConfigState 
   readonly lastMirroredAt: string | null;
 }
 
-const MIRROR_CONFIG_STORAGE_KEY = "inkade:desktop:markdown-mirror-config:v1";
+export const MIRROR_CONFIG_STORAGE_KEY = "inkade:desktop:markdown-mirror-config:v1";
 
-const DEFAULT_MIRROR_STATE: PersistedMarkdownMirrorState = {
+export const DEFAULT_MIRROR_STATE: PersistedMarkdownMirrorState = {
   enabled: false,
   intervalMinutes: "15",
   targetDir: "inkade-markdown-mirror",

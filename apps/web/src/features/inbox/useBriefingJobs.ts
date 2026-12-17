@@ -52,6 +52,7 @@ function useBriefingJobActions(params: {
   const runJobNowMutation = useRunBriefingJobNowMutation();
   const rollbackBatchMutation = useRollbackAuditBatchMutation();
   const [runningJobId, setRunningJobId] = useState<BriefingJobId | null>(null);
+  const [togglingJobId, setTogglingJobId] = useState<BriefingJobId | null>(null);
   const [undoingBatchId, setUndoingBatchId] = useState<AuditBatchId | null>(null);
 
   const handleQuickCreatePreset = async (presetId: BriefingPresetId) => {
@@ -81,6 +82,10 @@ function useBriefingJobActions(params: {
 
   const handleSaveJob = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!params.draft.sourceAllSpaces && params.draft.sourceSpaceIds.length === 0) {
+      inkadeNotifier.error(t("briefings.sourceSpacesRequired"));
+      return;
+    }
     const payload = buildBriefingJobPayload(params.draft, params.defaultArticleSpaceId);
     try {
       if (params.editingJobId) {
@@ -97,11 +102,15 @@ function useBriefingJobActions(params: {
   };
 
   const handleToggleEnabled = async (job: AgentBriefingJobRecord, enabled: boolean) => {
+    if (togglingJobId === job.id) return;
+    setTogglingJobId(job.id);
     try {
       await updateJobMutation.mutateAsync({ jobId: job.id, input: { enabled } });
       inkadeNotifier.success(t("briefings.updatedToast"), job.name);
     } catch (err) {
       inkadeNotifier.error(t("briefings.saveFailedToast"), err);
+    } finally {
+      setTogglingJobId(null);
     }
   };
 
@@ -143,6 +152,7 @@ function useBriefingJobActions(params: {
 
   return {
     runningJobId,
+    togglingJobId,
     undoingBatchId,
     creatingPresetPending: createJobMutation.isPending,
     deletingJobPending: deleteJobMutation.isPending,

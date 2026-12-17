@@ -210,6 +210,7 @@ export class OutlineService {
     changeSummary?: string,
     options?: {
       readonly suppressSse?: boolean | undefined;
+      readonly expectedVersion?: number | undefined;
       readonly ctx?: ExecutionContext | undefined;
     },
   ): Promise<OutlineRevisionRestoreResult> {

@@ -12,12 +12,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { Badge } from "../control-ui/adapters/inkade-badge.tsx";
 import { Input } from "../control-ui/adapters/inkade-input.tsx";
-import { SelectPopoverList } from "./SelectPopoverList.tsx";
-import { CloseIcon } from "../icons/index.ts";
+import { InkadePortal, isInsideInkadeOverlay } from "../lib/overlay.ts";
 import { normalizeTagKey, stripTagPrefix } from "../lib/tag.ts";
 import { cn } from "../lib/utils.ts";
+import { TagPill } from "../primitives/tag-pill.tsx";
+import { SelectPopoverList } from "./SelectPopoverList.tsx";
 
 export interface TagSuggestionItem {
   readonly tag: string;
@@ -47,6 +47,60 @@ function isImeKeyEvent(e: React.KeyboardEvent<HTMLInputElement>): boolean {
   return e.nativeEvent.isComposing || e.keyCode === 229;
 }
 
+const TAG_SPLIT_DELIMITER_RE = /[,，\n\s]+/;
+const HAS_TAG_SPLIT_DELIMITER_RE = /[,，\n\s]/;
+
+function splitTagInputTokens(raw: string): string[] {
+  return raw
+    .split(TAG_SPLIT_DELIMITER_RE)
+    .map(stripTagPrefix)
+    .filter(Boolean);
+}
+
+const SUGGESTION_MAX_HEIGHT_PX = 168;
+const VIEWPORT_EDGE_MARGIN_PX = 8;
+
+interface TagSuggestionsAnchorRect {
+  readonly top?: number | undefined;
+  readonly bottom?: number | undefined;
+  readonly left: number;
+  readonly width: number;
+}
+
+function computeTagSuggestionsAnchorRect(rect: DOMRect): TagSuggestionsAnchorRect {
+  const viewportW = typeof window !== "undefined" ? window.innerWidth : 0;
+  const viewportH = typeof window !== "undefined" ? window.innerHeight : 0;
+  const rawWidth = Math.max(rect.width, 180);
+  const clampedWidth =
+    viewportW > VIEWPORT_EDGE_MARGIN_PX * 2
+      ? Math.min(rawWidth, viewportW - VIEWPORT_EDGE_MARGIN_PX * 2)
+      : rawWidth;
+  const clampedLeft =
+    viewportW > 0
+      ? Math.max(
+          VIEWPORT_EDGE_MARGIN_PX,
+          Math.min(rect.left, viewportW - clampedWidth - VIEWPORT_EDGE_MARGIN_PX),
+        )
+      : rect.left;
+  const spaceBelow =
+    viewportH > 0 ? viewportH - rect.bottom - VIEWPORT_EDGE_MARGIN_PX : SUGGESTION_MAX_HEIGHT_PX;
+  const spaceAbove = rect.top - VIEWPORT_EDGE_MARGIN_PX;
+  const placeAbove =
+    viewportH > 0 && spaceBelow < SUGGESTION_MAX_HEIGHT_PX && spaceAbove > spaceBelow;
+  if (placeAbove) {
+    return {
+      bottom: Math.max(VIEWPORT_EDGE_MARGIN_PX, viewportH - rect.top + 4),
+      left: clampedLeft,
+      width: clampedWidth,
+    };
+  }
+  return {
+    top: rect.bottom + 4,
+    left: clampedLeft,
+    width: clampedWidth,
+  };
+}
+
 export function TagChipsInput({
   id,
   tags,
@@ -66,6 +120,8 @@ export function TagChipsInput({
   const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [duplicateKey, setDuplicateKey] = useState<string | null>(null);
+  const [anchorRect, setAnchorRect] = useState<TagSuggestionsAnchorRect | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const blurTimerRef = useRef<number | null>(null);
   const dupTimerRef = useRef<number | null>(null);
@@ -102,10 +158,7 @@ export function TagChipsInput({
   const commitDraftTokens = useCallback(
     (raw: string): string[] => {
       const currentTags = latestTagsRef.current;
-      const parts = raw
-        .split(/[,，\n]/)
-        .map(stripTagPrefix)
-        .filter(Boolean);
+      const parts = splitTagInputTokens(raw);
       if (parts.length === 0) {
         setDraft("");
         latestDraftRef.current = "";
@@ -199,6 +252,25 @@ export function TagChipsInput({
     (focused || draft.trim().length > 0) &&
     visibleSuggestions.length > 0;
 
+  useLayoutEffect(() => {
+    if (!showSuggestions || typeof window === "undefined") {
+      setAnchorRect(null);
+      return undefined;
+    }
+    const syncRect = (): void => {
+      const el = containerRef.current;
+      if (!el) return;
+      setAnchorRect(computeTagSuggestionsAnchorRect(el.getBoundingClientRect()));
+    };
+    syncRect();
+    window.addEventListener("resize", syncRect);
+    window.addEventListener("scroll", syncRect, true);
+    return () => {
+      window.removeEventListener("resize", syncRect);
+      window.removeEventListener("scroll", syncRect, true);
+    };
+  }, [showSuggestions, tags.length, draft]);
+
   useEffect(() => {
     if (!showSuggestions) {
       setActiveIndex(-1);
@@ -215,31 +287,18 @@ export function TagChipsInput({
   const defaultRenderTag = (tag: string, onRemove: () => void): React.ReactNode => {
     const isPulsing = duplicateKey === normalizeTagKey(tag);
     return (
-      <span
+      <TagPill
         className={cn(
-          "inline-flex max-w-full items-center gap-0.5 rounded-md border border-border/75 bg-muted/65 pr-0.5 transition-[border-color,box-shadow] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
-          isPulsing && "border-primary/70 ring-1 ring-primary/40",
+          "transition-[box-shadow] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
+          isPulsing && "ring-1 ring-primary/50",
         )}
+        disabled={disabled}
         key={tag}
-      >
-        <Badge className="border-0 bg-transparent px-1.5 py-0 text-[11.5px]" size="sm" variant="secondary">
-          {tag}
-        </Badge>
-        <button
-          aria-label={t("composites.removeTagAria", { tag })}
-          className="relative inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors duration-[var(--duration-micro)] after:absolute after:-inset-0.5 after:content-[''] hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)] [&_svg]:size-2.5"
-          disabled={disabled}
-          onClick={(e) => {
-            e.stopPropagation();
-            onRemove();
-          }}
-          onMouseDown={(e) => e.preventDefault()}
-          tabIndex={-1}
-          type="button"
-        >
-          <CloseIcon />
-        </button>
-      </span>
+        onRemove={onRemove}
+        removeLabel={t("composites.removeTagAria", { tag })}
+        size="sm"
+        tag={tag}
+      />
     );
   };
 
@@ -253,6 +312,7 @@ export function TagChipsInput({
         onClick={() => {
           if (!disabled) inputRef.current?.focus();
         }}
+        ref={containerRef}
       >
         {tags.map((tag) =>
           renderTag ? (
@@ -270,7 +330,14 @@ export function TagChipsInput({
           className="h-5 min-w-20 flex-1 bg-transparent px-0.5 text-xs text-foreground placeholder:text-muted-foreground"
           disabled={disabled}
           id={id}
-          onBlur={() => {
+          onBlur={(e) => {
+            const relatedTarget = e.relatedTarget as Node | null;
+            if (
+              relatedTarget &&
+              (containerRef.current?.contains(relatedTarget) || isInsideInkadeOverlay(relatedTarget))
+            ) {
+              return;
+            }
             const wasComposing = composingRef.current;
             composingRef.current = false;
             if (blurTimerRef.current !== null) {
@@ -291,7 +358,11 @@ export function TagChipsInput({
             const val = e.target.value;
             setSuggestionsDismissed(false);
             // Never split mid-IME composition (e.g. Chinese pinyin typing fullwidth comma)
-            if (!composingRef.current && !("isComposing" in e.nativeEvent && (e.nativeEvent as InputEvent).isComposing) && /[,，\n]/.test(val)) {
+            if (
+              !composingRef.current &&
+              !("isComposing" in e.nativeEvent && (e.nativeEvent as InputEvent).isComposing) &&
+              HAS_TAG_SPLIT_DELIMITER_RE.test(val)
+            ) {
               commitDraftTokens(val);
             } else {
               setDraft(val);
@@ -301,12 +372,25 @@ export function TagChipsInput({
           onCompositionEnd={(e) => {
             composingRef.current = false;
             const val = e.currentTarget.value;
-            if (/[,，\n]/.test(val)) {
+            if (HAS_TAG_SPLIT_DELIMITER_RE.test(val)) {
               commitDraftTokens(val);
             }
           }}
           onCompositionStart={() => {
             composingRef.current = true;
+          }}
+          onPaste={(e) => {
+            const pasted = e.clipboardData?.getData("text") ?? "";
+            if (!pasted) return;
+            const tokens = splitTagInputTokens(pasted);
+            if (
+              tokens.length > 1 ||
+              HAS_TAG_SPLIT_DELIMITER_RE.test(pasted) ||
+              pasted.trim().startsWith("#")
+            ) {
+              e.preventDefault();
+              commitDraftTokens(`${latestDraftRef.current} ${pasted}`);
+            }
           }}
           onFocus={() => {
             if (blurTimerRef.current !== null) {
@@ -368,26 +452,41 @@ export function TagChipsInput({
       </div>
 
       {showSuggestions ? (
-        <SelectPopoverList
-          activeIndex={activeIndex}
-          className="absolute inset-x-0 top-full z-[var(--z-popup)] mt-1 rounded-[var(--radius-menu)] border border-border bg-popover p-1 text-xs text-popover-foreground shadow-[var(--elevation-raised)]"
-          listClassName="max-h-40 overflow-y-auto"
-          listboxId={listboxId}
-          onActiveIndexChange={setActiveIndex}
-          onOptionMouseDown={(e) => e.preventDefault()}
-          onSelect={(opt) => addSingleTag(opt.value)}
-          options={visibleSuggestions.map((item) => ({
-            value: item.tag,
-            label: `#${item.tag}`,
-            trailing:
-              typeof item.count === "number" && item.count > 0 ? (
-                <span className="text-[11px] tabular-nums text-muted-foreground">{item.count}</span>
-              ) : undefined,
-          }))}
-          overlay
-          scrollable={false}
-          showCheckIcon={false}
-        />
+        <InkadePortal
+          anchor={containerRef.current}
+          className="fixed z-[var(--z-popup)]"
+          style={
+            anchorRect
+              ? {
+                  ...(anchorRect.top !== undefined ? { top: anchorRect.top } : {}),
+                  ...(anchorRect.bottom !== undefined ? { bottom: anchorRect.bottom } : {}),
+                  left: anchorRect.left,
+                  width: anchorRect.width,
+                }
+              : { top: -9999, left: -9999 }
+          }
+        >
+          <SelectPopoverList
+            activeIndex={activeIndex}
+            className="rounded-[var(--radius-menu)] border border-border bg-popover p-1 text-xs text-popover-foreground shadow-[var(--elevation-raised)]"
+            listClassName="max-h-40 overflow-y-auto"
+            listboxId={listboxId}
+            onActiveIndexChange={setActiveIndex}
+            onOptionMouseDown={(e) => e.preventDefault()}
+            onSelect={(opt) => addSingleTag(opt.value)}
+            options={visibleSuggestions.map((item) => ({
+              value: item.tag,
+              label: `#${item.tag}`,
+              trailing:
+                typeof item.count === "number" && item.count > 0 ? (
+                  <span className="text-[11px] tabular-nums text-muted-foreground">{item.count}</span>
+                ) : undefined,
+            }))}
+            overlay={false}
+            scrollable={false}
+            showCheckIcon={false}
+          />
+        </InkadePortal>
       ) : null}
     </div>
   );

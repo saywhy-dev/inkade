@@ -1,5 +1,4 @@
 import {
-  asDocumentId,
   resolveDocumentDisplayTitle,
   type DocumentId,
   type DocumentSummary,
@@ -15,14 +14,13 @@ import {
 import {
   Button,
   DocumentKindIcon,
-  OptionalSelect,
-  type SelectOption,
 } from "@inkade/ui";
 import { ArrowUpRightIcon, Link2Icon, PlusIcon, UnlinkIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import { DocumentPicker } from "../shell/pickers/DocumentPicker.tsx";
 import {
   buildProjectRelatedDocumentInput,
   buildProjectRelatedDocumentLink,
@@ -53,16 +51,6 @@ function useProjectRelatedDocuments(
   const relatedDocs = useMemo(
     () => relatedIds.map((id) => docsById.get(id)).filter((doc): doc is DocumentSummary => doc !== undefined),
     [docsById, relatedIds],
-  );
-  const bindOptions = useMemo<readonly SelectOption[]>(
-    () =>
-      spaceArticles
-        .filter((doc) => doc.trashedAt === null && !relatedIds.includes(doc.id))
-        .map((doc) => ({
-          value: doc.id,
-          label: resolveDocumentDisplayTitle(doc, t("common.untitled")),
-        })),
-    [relatedIds, spaceArticles, t],
   );
 
   const bindDocument = async (documentId: DocumentId): Promise<void> => {
@@ -106,11 +94,11 @@ function useProjectRelatedDocuments(
 
   return {
     bindDocument,
-    bindOptions,
     creating,
     createRelatedDocument,
     navigation,
     relatedDocs,
+    relatedIds,
     relatedLinks,
     unlinkDocument,
   };
@@ -176,13 +164,15 @@ export function ProjectRelatedDocumentsSection({
 
       {!readonly ? (
         <div className="flex flex-wrap items-center gap-1.5 border-t border-border/50 pt-2.5">
-          <OptionalSelect
+          <DocumentPicker
+            allowClear={false}
+            ariaLabel={t("projects.relatedDocBindPlaceholder")}
             className="min-w-40 flex-1"
-            emptyLabel={t("projects.relatedDocBindPlaceholder")}
-            onValueChange={(next) => {
-              if (next) void data.bindDocument(asDocumentId(next));
+            documents={spaceArticles}
+            excludeDocIds={data.relatedIds}
+            onChange={(next) => {
+              if (next) void data.bindDocument(next);
             }}
-            options={data.bindOptions}
             placeholder={t("projects.relatedDocBindPlaceholder")}
             size="sm"
             testId="project-related-doc-bind"

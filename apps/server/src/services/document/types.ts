@@ -53,6 +53,7 @@ export type RestoreOutlineRevisionSnapshotFn = (
   changeSummary?: string,
   options?: {
     readonly suppressSse?: boolean | undefined;
+    readonly expectedVersion?: number | undefined;
     /** Outermost pipeline context; forwarded so the outline restore defers its effects too. */
     readonly ctx?: ExecutionContext | undefined;
   },

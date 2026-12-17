@@ -50,6 +50,8 @@ export function ConnectHostSelector({
 interface TokenPresetCustomizePanelProps {
   readonly open: boolean;
   readonly onToggleOpen: () => void;
+  readonly allowAllSpaces: boolean;
+  readonly spaceSelectionMissing: boolean;
   readonly hasCustomOverrides: boolean;
   readonly presetSpaceIds: readonly SpaceId[];
   readonly spaces: readonly Space[];
@@ -64,6 +66,8 @@ interface TokenPresetCustomizePanelProps {
 export function TokenPresetCustomizePanel({
   open,
   onToggleOpen,
+  allowAllSpaces,
+  spaceSelectionMissing,
   hasCustomOverrides,
   presetSpaceIds,
   spaces,
@@ -107,15 +111,17 @@ export function TokenPresetCustomizePanel({
               {t("connect.presetSpaceFilterLabel")}
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
-              <FilterChip
-                active={presetSpaceIds.length === 0}
-                onClick={onClearSpaces}
-                shape="pill"
-                size="sm"
-                variant="solid"
-              >
-                {t("connect.allSpacesPill")}
-              </FilterChip>
+              {allowAllSpaces ? (
+                <FilterChip
+                  active={presetSpaceIds.length === 0}
+                  onClick={onClearSpaces}
+                  shape="pill"
+                  size="sm"
+                  variant="solid"
+                >
+                  {t("connect.allSpacesPill")}
+                </FilterChip>
+              ) : null}
               {spaces.map((space) => {
                 const active = presetSpaceIds.includes(space.id);
                 return (
@@ -132,6 +138,14 @@ export function TokenPresetCustomizePanel({
                 );
               })}
             </div>
+            {spaceSelectionMissing ? (
+              <span
+                className="text-xs font-medium text-destructive"
+                data-testid="connect-space-selection-required"
+              >
+                {t("connect.spaceSelectionRequired")}
+              </span>
+            ) : null}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-3">

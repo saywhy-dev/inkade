@@ -84,6 +84,41 @@ describe("processInboxKeyDown", () => {
     });
   });
 
+  it("opens clear-read preview confirmation when onRequestClearReadPreview is provided", () => {
+    withDom((dom) => {
+      const tab = dom.window.document.createElement("button");
+      tab.setAttribute("role", "tab");
+      dom.window.document.body.appendChild(tab);
+
+      let directClearCount = 0;
+      let previewCount = 0;
+      processInboxKeyDown(
+        {
+          key: "Backspace",
+          shiftKey: true,
+          metaKey: false,
+          ctrlKey: false,
+          altKey: false,
+          isComposing: false,
+          keyCode: 8,
+          target: tab,
+          preventDefault: () => undefined,
+        } as unknown as KeyboardEvent,
+        {
+          ...makeDeps(() => {
+            directClearCount += 1;
+          }),
+          onRequestClearReadPreview: () => {
+            previewCount += 1;
+          },
+        },
+      );
+
+      expect(previewCount).toBe(1);
+      expect(directClearCount).toBe(0);
+    });
+  });
+
   it("blocks Shift+Backspace inside text inputs and dialogs", () => {
     withDom((dom) => {
       const input = dom.window.document.createElement("input");

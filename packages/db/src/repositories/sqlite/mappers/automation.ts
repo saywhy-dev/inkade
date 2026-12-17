@@ -111,6 +111,7 @@ export function mapApiTokenRow(row: typeof apiTokens.$inferSelect): ApiTokenReco
     name: row.name,
     tokenPrefix: row.tokenPrefix,
     scope: parseJsonWithSchema(row.scopeJson, tokenScopeSchema, EMPTY_TOKEN_SCOPE_FALLBACK),
+    ...(row.issuerRef !== null ? { issuerRef: row.issuerRef } : {}),
     expiresAt: row.expiresAt,
     revokedAt: row.revokedAt,
     lastUsedAt: row.lastUsedAt,

@@ -13,22 +13,32 @@ import {
 import type React from "react";
 import { cn } from "../../lib/utils.ts";
 
+export type CardSurface = "standalone" | "embedded";
+
 export type CardProps = Omit<CuCardProps, "variant"> & {
   elevation?: "flat" | "raised" | undefined;
+  surface?: CardSurface | undefined;
   variant?: "default" | undefined;
 };
 
 export function Card({
   className,
   elevation = "flat",
+  surface = "standalone",
   variant = "default",
   ...props
 }: CardProps): React.ReactElement {
   return (
     <CuCard
       {...props}
-      className={cn(elevation === "raised" && "shadow-[var(--shadow-card)]", className)}
+      className={cn(
+        elevation === "raised" && surface !== "embedded" && "shadow-[var(--shadow-card)]",
+        surface === "embedded" &&
+          "rounded-[var(--nest-radius,var(--radius-control))] border-0 bg-muted/35 shadow-none",
+        className,
+      )}
       data-elevation={elevation}
+      data-inkade-surface={surface}
       variant={variant}
     />
   );

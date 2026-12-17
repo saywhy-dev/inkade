@@ -3,12 +3,61 @@ import { JSDOM } from "jsdom";
 import type React from "react";
 import { act, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { useOverlayDismiss } from "./overlay.ts";
+import { SkinProvider } from "@ctrl-ui/react/skin-provider";
+import {
+  AlertDialog,
+  AlertDialogPopup,
+  CommandDialog,
+  CommandInput,
+  CommandList,
+  ContextMenu,
+  ContextMenuItem,
+  ContextMenuPopup,
+  ContextMenuTrigger,
+  createInkadeSkin,
+  Dialog,
+  DialogPopup,
+  Drawer,
+  DrawerPanel,
+  DrawerPopup,
+  Menu,
+  MenuCheckboxItem,
+  MenuItem,
+  MenuPopup,
+  ContextMenuCheckboxItem,
+  Popover,
+  PopoverPopup,
+  PreviewCard,
+  PreviewCardPopup,
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+  ToastProvider,
+  toastManager,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "../index.ts";
+import { IconPackProvider, loadIconPack } from "../icons/packs.tsx";
+import { Autocomplete, AutocompleteItem, AutocompleteList, AutocompletePopup } from "../primitives/autocomplete.tsx";
+import { hasActiveOverlayInDom, hasActivePopupMenuInDom } from "./shortcuts.ts";
+import {
+  InkadePaperScopeProvider,
+  InkadePortal,
+  isInsideInkadeOverlay,
+  useOverlayDismiss,
+  useSkinScopeAttributes,
+} from "./overlay.ts";
+import { getStackedModalZIndices } from "./overlay-scope.tsx";
 
 describe("useOverlayDismiss", () => {
   let dom: JSDOM;
   let activeRoot: Root | null = null;
   const previousGlobals: Record<string, unknown> = {};
+  const pendingRafTimers = new Set<number>();
 
   beforeEach(() => {
     dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
@@ -21,8 +70,64 @@ describe("useOverlayDismiss", () => {
       Node: dom.window.Node,
       Element: dom.window.Element,
       HTMLElement: dom.window.HTMLElement,
+      SVGElement: dom.window.SVGElement,
+      MutationObserver: dom.window.MutationObserver,
+      DOMRect: class MockDomRect {
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        top: number;
+        left: number;
+        right: number;
+        bottom: number;
+        constructor(x = 0, y = 0, width = 0, height = 0) {
+          this.x = x;
+          this.y = y;
+          this.width = width;
+          this.height = height;
+          this.top = y;
+          this.left = x;
+          this.right = x + width;
+          this.bottom = y + height;
+        }
+        static fromRect(rect?: { x?: number; y?: number; width?: number; height?: number }): MockDomRect {
+          return new MockDomRect(rect?.x ?? 0, rect?.y ?? 0, rect?.width ?? 0, rect?.height ?? 0);
+        }
+        toJSON() {
+          return {
+            x: this.x,
+            y: this.y,
+            width: this.width,
+            height: this.height,
+            top: this.top,
+            left: this.left,
+            right: this.right,
+            bottom: this.bottom,
+          };
+        }
+      },
+      ResizeObserver: class ResizeObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+      MouseEvent: dom.window.MouseEvent,
       KeyboardEvent: dom.window.KeyboardEvent,
       Event: dom.window.Event,
+      getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+      requestAnimationFrame: (cb: FrameRequestCallback) => {
+        const id = dom.window.setTimeout(() => {
+          pendingRafTimers.delete(id);
+          cb(Date.now());
+        }, 0);
+        pendingRafTimers.add(id);
+        return id;
+      },
+      cancelAnimationFrame: (id: number) => {
+        pendingRafTimers.delete(id);
+        dom.window.clearTimeout(id);
+      },
       IS_REACT_ACT_ENVIRONMENT: true,
     };
     for (const [key, value] of Object.entries(globals)) {
@@ -31,13 +136,19 @@ describe("useOverlayDismiss", () => {
     }
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    for (const id of pendingRafTimers) {
+      dom.window.clearTimeout(id);
+    }
+    pendingRafTimers.clear();
     if (activeRoot) {
-      act(() => {
+      await act(async () => {
         activeRoot?.unmount();
+        await new Promise((resolve) => setTimeout(resolve, 0));
       });
       activeRoot = null;
     }
+    await new Promise((resolve) => setTimeout(resolve, 0));
     dom.window.close();
     for (const [key, value] of Object.entries(previousGlobals)) {
       (globalThis as Record<string, unknown>)[key] = value;
@@ -183,5 +294,358 @@ describe("useOverlayDismiss", () => {
       );
     });
     expect(closeCount).toBe(3);
+  });
+
+  it("propagates data-skin, data-fixed-light, data-icon-pack, data-inkade-ui-overlay, inkade-paper-sepia, and modal-safe z-index through InkadePortal, useSkinScopeAttributes, and all Control UI overlay adapters", async () => {
+    await loadIconPack("pixel");
+    const container = dom.window.document.getElementById("root") as HTMLElement;
+    activeRoot = createRoot(container);
+    const win98Skin = createInkadeSkin({ id: "windows-98" });
+    let capturedAttrs: Record<string, unknown> = {};
+
+    function ScopeReader(): React.ReactElement {
+      capturedAttrs = { ...useSkinScopeAttributes() };
+      return <div data-testid="scope-reader" {...capturedAttrs} />;
+    }
+
+    act(() => {
+      activeRoot!.render(
+        <IconPackProvider packId="pixel">
+          <SkinProvider skin={win98Skin}>
+            <InkadePaperScopeProvider>
+              <ScopeReader />
+              <InkadePortal testId="inkade-portal-el">
+                <span>Portaled Child</span>
+              </InkadePortal>
+              <ToastProvider>
+                <div />
+              </ToastProvider>
+              <Dialog open>
+                <DialogPopup data-testid="adapter-dialog">
+                  <Popover open>
+                    <PopoverPopup data-testid="adapter-popover">Nested Popover</PopoverPopup>
+                  </Popover>
+                  <Select defaultValue="a" open>
+                    <SelectTrigger aria-label="Pick item">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectPopup data-testid="adapter-select">
+                      <SelectItem value="a">A</SelectItem>
+                    </SelectPopup>
+                  </Select>
+                </DialogPopup>
+              </Dialog>
+              <AlertDialog open>
+                <AlertDialogPopup data-testid="adapter-alert">Alert</AlertDialogPopup>
+              </AlertDialog>
+              <Drawer open position="right">
+                <DrawerPopup data-inkade-overlay-owner="side-peek-drawer" data-testid="adapter-drawer">
+                  <DrawerPanel data-testid="drawer-panel-visible" scroll="visible">
+                    Body
+                  </DrawerPanel>
+                </DrawerPopup>
+              </Drawer>
+              <Menu open>
+                <MenuPopup data-testid="adapter-menu">
+                  <MenuItem>Item</MenuItem>
+                  <MenuCheckboxItem checked data-testid="menu-checkbox-item">
+                    Show details
+                  </MenuCheckboxItem>
+                </MenuPopup>
+              </Menu>
+              <ContextMenu open>
+                <ContextMenuTrigger>Trigger</ContextMenuTrigger>
+                <ContextMenuPopup data-testid="adapter-context-menu">
+                  <ContextMenuItem>Action</ContextMenuItem>
+                  <ContextMenuCheckboxItem checked data-testid="context-menu-checkbox-item">
+                    Pinned
+                  </ContextMenuCheckboxItem>
+                </ContextMenuPopup>
+              </ContextMenu>
+              <CommandDialog open>
+                <CommandInput />
+                <CommandList />
+              </CommandDialog>
+              <TooltipProvider>
+                <Tooltip open>
+                  <TooltipTrigger>Hover</TooltipTrigger>
+                  <TooltipContent data-testid="adapter-tooltip">Hint</TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+              <PreviewCard open>
+                <PreviewCardPopup data-testid="adapter-preview">Preview</PreviewCardPopup>
+              </PreviewCard>
+              <Autocomplete items={["alpha"]} open>
+                <AutocompletePopup data-testid="adapter-autocomplete">
+                  <AutocompleteList>
+                    <AutocompleteItem value="alpha">alpha</AutocompleteItem>
+                  </AutocompleteList>
+                </AutocompletePopup>
+              </Autocomplete>
+            </InkadePaperScopeProvider>
+          </SkinProvider>
+        </IconPackProvider>,
+      );
+    });
+
+    expect(capturedAttrs).toEqual({
+      "data-skin": "windows-98",
+      "data-fixed-light": "true",
+      "data-icon-pack": "pixel",
+      "data-inkade-ui-overlay": "true",
+      className: "inkade-paper-sepia",
+    });
+
+    const expectedOverlays = [
+      "inkade-portal-el",
+      "adapter-dialog",
+      "adapter-popover",
+      "adapter-select",
+      "adapter-alert",
+      "adapter-drawer",
+      "adapter-menu",
+      "adapter-context-menu",
+      "adapter-tooltip",
+      "adapter-preview",
+      "adapter-autocomplete",
+    ];
+    for (const id of expectedOverlays) {
+      const node = dom.window.document.querySelector(`[data-testid="${id}"]`);
+      expect(node).not.toBeNull();
+      expect(node?.getAttribute("data-skin")).toBe("windows-98");
+      expect(node?.getAttribute("data-fixed-light")).toBe("true");
+      expect(node?.getAttribute("data-icon-pack")).toBe("pixel");
+      expect(node?.getAttribute("data-inkade-ui-overlay")).toBe("true");
+      expect(node?.classList.contains("inkade-paper-sepia")).toBe(true);
+    }
+
+    // Toast viewport must carry full scope attributes too (and never count as active popup menu)
+    const toastViewport = dom.window.document.querySelector('[data-popup-kind="toast"][data-slot="viewport"]');
+    expect(toastViewport?.getAttribute("data-skin")).toBe("windows-98");
+    expect(toastViewport?.getAttribute("data-fixed-light")).toBe("true");
+    expect(toastViewport?.getAttribute("data-icon-pack")).toBe("pixel");
+    expect(toastViewport?.classList.contains("inkade-paper-sepia")).toBe(true);
+    toastManager.close("non-existent");
+
+    // CommandDialog delegates to adapted DialogPopup so [cmdk-root] sits inside scoped dialog surface
+    const cmdRoot = dom.window.document.querySelector("[cmdk-root]");
+    expect(cmdRoot?.closest('[data-popup-kind="dialog"]')?.getAttribute("data-skin")).toBe("windows-98");
+
+    // Popover & Select inside Dialog lift --z-popup above modal layer
+    const nestedPopoverPos = dom.window.document
+      .querySelector('[data-testid="adapter-popover"]')
+      ?.closest<HTMLElement>("[style*='--z-popup']");
+    expect(nestedPopoverPos?.style.getPropertyValue("--z-popup")).toBe("calc(var(--z-modal) + 1)");
+    const nestedSelectPos = dom.window.document
+      .querySelector('[data-testid="adapter-select"]')
+      ?.closest<HTMLElement>("[style*='--z-popup']");
+    expect(nestedSelectPos?.style.getPropertyValue("--z-popup")).toBe("calc(var(--z-modal) + 1)");
+
+    // DrawerPanel scroll="visible" exposes horizontal & vertical visible classes cleanly
+    const drawerPanel = dom.window.document.querySelector('[data-testid="drawer-panel-visible"]');
+    expect(drawerPanel?.getAttribute("data-scroll")).toBe("visible");
+    expect(drawerPanel?.className).toContain("overflow-visible");
+
+    // isInsideInkadeOverlay handles overlays, text nodes, closed surfaces, triggers, and null
+    const selectPopup = dom.window.document.querySelector('[data-testid="adapter-select"]')!;
+    expect(isInsideInkadeOverlay(selectPopup)).toBe(true);
+    expect(isInsideInkadeOverlay(selectPopup.firstChild)).toBe(true);
+    expect(isInsideInkadeOverlay(dom.window.document.querySelector('[data-slot="trigger"]'))).toBe(false);
+    expect(isInsideInkadeOverlay(null)).toBe(false);
+
+    // MenuCheckboxItem and ContextMenuCheckboxItem place check indicator at trailing end
+    const menuCheckItem = dom.window.document.querySelector('[data-testid="menu-checkbox-item"]');
+    expect(menuCheckItem?.getAttribute("data-inkade-checkbox-align")).toBe("end");
+    expect(menuCheckItem?.lastElementChild?.className).toContain("ms-auto");
+
+    const contextCheckItem = dom.window.document.querySelector('[data-testid="context-menu-checkbox-item"]');
+    expect(contextCheckItem?.getAttribute("data-inkade-checkbox-align")).toBe("end");
+    expect(contextCheckItem?.lastElementChild?.className).toContain("ms-auto");
+  });
+
+  it("keeps ToastProvider and TooltipContent from falsely triggering hasActivePopupMenuInDom and respects excludeOwnerId", () => {
+    const container = dom.window.document.getElementById("root") as HTMLElement;
+    activeRoot = createRoot(container);
+
+    act(() => {
+      activeRoot!.render(
+        <ToastProvider>
+          <TooltipProvider>
+            <Tooltip open>
+              <TooltipTrigger>Trigger</TooltipTrigger>
+              <TooltipContent>Passive hint</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        </ToastProvider>,
+      );
+    });
+
+    expect(hasActivePopupMenuInDom()).toBe(false);
+    expect(hasActiveOverlayInDom()).toBe(false);
+
+    act(() => {
+      activeRoot!.render(
+        <Drawer open position="right">
+          <DrawerPopup data-inkade-overlay-owner="side-peek-drawer">
+            <DrawerPanel scroll="none">Side peek</DrawerPanel>
+          </DrawerPopup>
+        </Drawer>,
+      );
+    });
+
+    expect(hasActiveOverlayInDom()).toBe(true);
+    expect(hasActiveOverlayInDom("side-peek-drawer")).toBe(false);
+    expect(dom.window.document.querySelector('[data-scroll="none"]')?.className).toContain("overflow-hidden");
+  });
+
+  it("steps stacked modal z-indices and lifts nested Select/Popover/Tooltip above modalDepth >= 2", () => {
+    const container = dom.window.document.getElementById("root") as HTMLElement;
+    activeRoot = createRoot(container);
+
+    act(() => {
+      activeRoot!.render(
+        <TooltipProvider>
+          <Dialog open>
+            <DialogPopup data-testid="outer-dialog">
+              <Drawer open position="right">
+                <DrawerPopup data-testid="stacked-drawer">Drawer</DrawerPopup>
+              </Drawer>
+              <Dialog open>
+                <DialogPopup data-testid="stacked-dialog">
+                  <Popover open>
+                    <PopoverPopup data-testid="stacked-popover">Stacked Popover</PopoverPopup>
+                  </Popover>
+                  <Select defaultValue="a" open>
+                    <SelectTrigger aria-label="Stacked pick">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectPopup data-testid="stacked-select">
+                      <SelectItem value="a">A</SelectItem>
+                    </SelectPopup>
+                  </Select>
+                  <Tooltip open>
+                    <TooltipTrigger>Stacked Hint</TooltipTrigger>
+                    <TooltipContent data-testid="stacked-tooltip">Hint</TooltipContent>
+                  </Tooltip>
+                  <InkadePortal testId="stacked-portal">
+                    <span>Portal inside stacked dialog</span>
+                  </InkadePortal>
+                  <AlertDialog open>
+                    <AlertDialogPopup data-testid="stacked-alert">Alert</AlertDialogPopup>
+                  </AlertDialog>
+                </DialogPopup>
+              </Dialog>
+            </DialogPopup>
+          </Dialog>
+        </TooltipProvider>,
+      );
+    });
+
+    const outerDialog = dom.window.document.querySelector<HTMLElement>('[data-testid="outer-dialog"]');
+    expect(outerDialog?.style.zIndex).toBe("");
+
+    const stackedDrawerViewport = dom.window.document
+      .querySelector<HTMLElement>('[data-testid="stacked-drawer"]')
+      ?.closest<HTMLElement>('[data-popup-kind="drawer"][data-slot="viewport"]');
+    expect(stackedDrawerViewport?.style.zIndex).toBe("90");
+
+    const stackedDialog = dom.window.document.querySelector<HTMLElement>('[data-testid="stacked-dialog"]');
+    expect(stackedDialog?.style.zIndex).toBe("90");
+
+    const stackedPopoverPos = dom.window.document
+      .querySelector('[data-testid="stacked-popover"]')
+      ?.closest<HTMLElement>("[style*='--z-popup']");
+    expect(stackedPopoverPos?.style.getPropertyValue("--z-popup")).toBe("calc(var(--z-modal) + 11)");
+
+    const stackedSelectPos = dom.window.document
+      .querySelector('[data-testid="stacked-select"]')
+      ?.closest<HTMLElement>("[style*='--z-popup']");
+    expect(stackedSelectPos?.style.getPropertyValue("--z-popup")).toBe("calc(var(--z-modal) + 11)");
+
+    const stackedPortal = dom.window.document.querySelector<HTMLElement>('[data-testid="stacked-portal"]');
+    expect(stackedPortal?.style.getPropertyValue("--z-popup")).toBe("calc(var(--z-modal) + 11)");
+
+    const stackedTooltipPos = dom.window.document
+      .querySelector('[data-testid="stacked-tooltip"]')
+      ?.closest<HTMLElement>("[style*='--z-tooltip']");
+    expect(stackedTooltipPos?.style.getPropertyValue("--z-tooltip")).toBe("max(var(--z-tooltip), 115)");
+
+    const stackedAlert = dom.window.document.querySelector<HTMLElement>('[data-testid="stacked-alert"]');
+    expect(stackedAlert?.style.zIndex).toBe("100");
+
+    expect(getStackedModalZIndices(0)).toBeUndefined();
+    expect(getStackedModalZIndices(1)).toEqual({ backdropZIndex: 88, modalZIndex: 90 });
+    expect(getStackedModalZIndices(2)).toEqual({ backdropZIndex: 98, modalZIndex: 100 });
+  });
+
+  it("propagates [data-paper=sepia] via InkadePortal SSOT, elevates ToastViewport above stacked modals, and flips/clamps TagChipsInput suggestions within viewport bounds", async () => {
+    const { TagChipsInput } = await import("../composites/TagChipsInput.tsx");
+    const { ToastProvider } = await import("../control-ui/adapters/inkade-toast.tsx");
+    const sepiaHost = dom.window.document.createElement("div");
+    sepiaHost.setAttribute("data-paper", "sepia");
+    dom.window.document.body.appendChild(sepiaHost);
+
+    const prevInnerWidth = dom.window.innerWidth;
+    const prevInnerHeight = dom.window.innerHeight;
+    Object.defineProperty(dom.window, "innerWidth", { value: 360, configurable: true });
+    Object.defineProperty(dom.window, "innerHeight", { value: 400, configurable: true });
+
+    const container = dom.window.document.getElementById("root") as HTMLElement;
+    activeRoot = createRoot(container);
+
+    try {
+      act(() => {
+        activeRoot!.render(
+          <ToastProvider>
+            <InkadePortal anchor={sepiaHost} testId="data-paper-sepia-portal">
+              <span>Sepia data-attr child</span>
+            </InkadePortal>
+            <TagChipsInput
+              onChange={() => {}}
+              suggestions={[
+                { tag: "design", count: 5 },
+                { tag: "architecture", count: 3 },
+              ]}
+              tags={[]}
+            />
+          </ToastProvider>,
+        );
+      });
+
+      const sepiaPortal = dom.window.document.querySelector<HTMLElement>(
+        '[data-testid="data-paper-sepia-portal"]',
+      );
+      expect(sepiaPortal?.classList.contains("inkade-paper-sepia")).toBe(true);
+
+      const toastViewport = dom.window.document.querySelector<HTMLElement>(
+        '[data-popup-kind="toast"][data-slot="viewport"]',
+      );
+      expect(toastViewport?.className).toContain("z-[calc(var(--z-toast)+40)]");
+
+      const fieldSurface = dom.window.document.querySelector<HTMLElement>(
+        '[data-inkade-field="surface"]',
+      )!;
+      fieldSurface.getBoundingClientRect = () => new DOMRect(260, 350, 90, 32);
+
+      const input = fieldSurface.querySelector<HTMLInputElement>("input")!;
+      act(() => {
+        input.focus();
+      });
+
+      const suggestionsPortal = dom.window.document
+        .querySelector('[role="listbox"]')
+        ?.closest<HTMLElement>('[data-inkade-portal="true"]');
+      expect(suggestionsPortal).not.toBeNull();
+      // Near bottom (y=350 of 400): flips above via `bottom`, not `top`.
+      expect(suggestionsPortal?.style.bottom).toBe("54px");
+      expect(suggestionsPortal?.style.top).toBe("");
+      // Near right edge (x=260, width clamped to 180 on 360px viewport): left clamped to 360 - 180 - 8 = 172px.
+      expect(suggestionsPortal?.style.left).toBe("172px");
+      expect(suggestionsPortal?.style.width).toBe("180px");
+    } finally {
+      Object.defineProperty(dom.window, "innerWidth", { value: prevInnerWidth, configurable: true });
+      Object.defineProperty(dom.window, "innerHeight", { value: prevInnerHeight, configurable: true });
+      sepiaHost.remove();
+    }
   });
 });

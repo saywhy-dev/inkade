@@ -33,6 +33,7 @@ import { AgendaPlanningSidebar } from "./agenda/AgendaPlanningSidebar.tsx";
 import { AgendaCalendarToolbar } from "./components/AgendaToolbar.tsx";
 import { TaskItemCard } from "./TaskItemCard.tsx";
 import { buildTasksBoardColumns, computeBoardDropSchedulePatch } from "./tasks-board-helpers.ts";
+import { buildScheduleUpdateInput } from "./tasks-mutation-helpers.ts";
 
 function renderStaticWithProviders(
   node: React.ReactElement,
@@ -148,6 +149,31 @@ describe("Tasks V2 cards, WorkflowState board columns & quick-syntax", () => {
     expect(cols[0]?.items).toHaveLength(1);
     expect(computeBoardDropSchedulePatch(task, cols[1]!, "status", "2026-12-01")).toEqual({
       statusId: doing.id,
+    });
+
+    const schedTask = makeTestTask({ id: asTaskId("tsk_sched"), scheduledDate: "2026-12-01" });
+    const anytimeCols = buildTasksBoardColumns({
+      tasks: [schedTask],
+      groupBy: "schedule",
+      todayDate: "2026-12-01",
+      t: translate,
+    });
+    const anytimeCol = anytimeCols.find((c) => c.id === "schedule:anytime");
+    expect(anytimeCol).toBeDefined();
+    expect(computeBoardDropSchedulePatch(schedTask, anytimeCol!, "schedule", "2026-12-01")).toEqual({
+      scheduledDate: null,
+      scheduledSlot: null,
+      scheduledStartMin: null,
+      durationMin: null,
+    });
+    expect(
+      buildScheduleUpdateInput({
+        statusId: doing.id,
+        orderKey: "m0",
+      }),
+    ).toEqual({
+      statusId: doing.id,
+      orderKey: "m0",
     });
   });
 

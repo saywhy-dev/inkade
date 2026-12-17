@@ -304,4 +304,65 @@ describe("TaskComposer", () => {
       await handle.unmount();
     }
   });
+
+  test("ignores onBlur into portaled Inkade overlays (Select/Menu) and only calls onEmptyOutsideBlur on genuine outside blur", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    let blurredOutside = 0;
+    const handle = await renderWithApp(
+      <div>
+        <TaskComposer
+          contextDefaults={{ scheduledDate: "2026-12-12" }}
+          formTestId="inline-blur-form"
+          onEmptyOutsideBlur={() => {
+            blurredOutside += 1;
+          }}
+          onSubmit={() => undefined}
+          referenceDate="2026-12-12"
+          variant="inline"
+        />
+        <button data-testid="outside-plain-target" type="button">
+          Outside
+        </button>
+      </div>,
+      { container: harness.container },
+    );
+    try {
+      const form = harness.container.querySelector<HTMLFormElement>('[data-testid="inline-blur-form"]')!;
+      const scheduleTrigger = form.querySelector<HTMLButtonElement>('button[aria-label="Change task date"]')!;
+      await act(async () => {
+        scheduleTrigger.click();
+        await Promise.resolve();
+      });
+      const menuPopup = harness.document.body.querySelector<HTMLElement>('[role="menu"]');
+      expect(menuPopup).not.toBeNull();
+      const firstMenuItem = menuPopup!.querySelector<HTMLElement>('[role="menuitem"]')!;
+      expect(form.contains(firstMenuItem)).toBe(false);
+
+      const input = form.querySelector<HTMLInputElement>("input")!;
+      await act(async () => {
+        input.dispatchEvent(
+          new harness!.window.FocusEvent("focusout", {
+            bubbles: true,
+            relatedTarget: firstMenuItem,
+          }),
+        );
+        await Promise.resolve();
+      });
+      expect(blurredOutside).toBe(0);
+
+      const outsideBtn = harness.container.querySelector<HTMLButtonElement>('[data-testid="outside-plain-target"]')!;
+      await act(async () => {
+        input.dispatchEvent(
+          new harness!.window.FocusEvent("focusout", {
+            bubbles: true,
+            relatedTarget: outsideBtn,
+          }),
+        );
+        await Promise.resolve();
+      });
+      expect(blurredOutside).toBe(1);
+    } finally {
+      await handle.unmount();
+    }
+  });
 });

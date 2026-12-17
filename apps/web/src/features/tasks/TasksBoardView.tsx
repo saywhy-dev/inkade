@@ -13,11 +13,9 @@ import {
   type WorkspaceMember,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useReorderTaskMutation } from "@inkade/sdk/react";
 import { BoardTrack, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { inkadeNotifier } from "../shell/notifier.ts";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { bindPragmaticEdgeAutoScroll, type PragmaticDropEdge } from "../shared/pragmatic-dnd.ts";
 import { TasksBoardColumn } from "./components/TasksBoardColumn.tsx";
 import type { TaskSchedulePatch } from "./schedule-presets.ts";
@@ -60,9 +58,6 @@ export interface TasksBoardViewProps {
     task: TaskRecord,
     patch: TaskSchedulePatch,
   ) => void | Promise<void>;
-  readonly onReorderTask?:
-    | ((taskId: TaskId, orderKey: string) => void | Promise<void>)
-    | undefined;
   readonly onQuickAddToColumn?:
     | ((options: {
         readonly rawText: string;
@@ -106,11 +101,9 @@ export function TasksBoardView(props: TasksBoardViewProps): React.ReactElement {
     tasks, todayDate, spacesById, projectById, projects = [], workflowStateById, workflowStates = [],
     memberById, bindingsByTaskId, subtasksByTaskId, readonly = false, groupBy: groupByProp,
     hideGroupControls = false, onGroupByChange, onUpdateSchedule, onQuickAddToColumn,
-    onReorderTask,
   } = props;
   const { t } = useInkadeTranslation();
   const trackRef = useRef<HTMLDivElement>(null);
-  const reorderMutation = useReorderTaskMutation();
   const [uncontrolledGroupBy, setUncontrolledGroupBy] = useState<ExtendedTasksBoardGroupMode>("schedule");
   const groupBy = groupByProp ?? uncontrolledGroupBy;
   const setGroupBy = (next: ExtendedTasksBoardGroupMode): void => {
@@ -133,14 +126,6 @@ export function TasksBoardView(props: TasksBoardViewProps): React.ReactElement {
     });
   }, []);
 
-  const persistOrderKey = useCallback(
-    (taskId: TaskId, orderKey: string): Promise<void> => {
-      if (onReorderTask) return Promise.resolve(onReorderTask(taskId, orderKey));
-      return reorderMutation.mutateAsync({ taskId, orderKey }).then(() => undefined);
-    },
-    [onReorderTask, reorderMutation],
-  );
-
   const handleDropTask = (
     taskId: TaskId,
     column: BoardColumnDef,
@@ -158,20 +143,10 @@ export function TasksBoardView(props: TasksBoardViewProps): React.ReactElement {
       edge,
       targetTaskId,
     });
-    const notifyReorderFailure = (error: unknown): void => {
-      inkadeNotifier.error(t("tasks.rescheduleFailed"), error);
-    };
-    if (patch) {
-      // Apply the column move first so the reorder write never races its version bump.
-      void Promise.resolve(onUpdateSchedule(task, patch)).then(
-        () => {
-          if (!orderKey) return;
-          void persistOrderKey(taskId, orderKey).catch(notifyReorderFailure);
-        },
-        () => undefined, // onUpdateSchedule already surfaced its own failure toast
-      );
-    } else if (orderKey) {
-      void persistOrderKey(taskId, orderKey).catch(notifyReorderFailure);
+    const combinedPatch: TaskSchedulePatch | null =
+      patch || orderKey ? { ...(patch ?? {}), ...(orderKey ? { orderKey } : {}) } : null;
+    if (combinedPatch) {
+      void onUpdateSchedule(task, combinedPatch);
     }
   };
 

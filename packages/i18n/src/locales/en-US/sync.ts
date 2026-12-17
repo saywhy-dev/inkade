@@ -29,6 +29,12 @@ export const enUSSync: typeof zhCNSync extends infer T
     metricLastSync: "Last synced",
     neverSynced: "Not synced yet",
     actionSyncNow: "Sync now",
+    actionRetryLocalStorage: "Retry local storage",
+    degradedDirectOnlineBadge: "Online direct mode",
+    opfsLockedRecoveryHint:
+      "Another Inkade tab holds the OPFS lock for this workspace. Close other Inkade tabs and click Retry local storage, or reload this page; online edits continue saving directly to the server.",
+    storageInitFailedRecoveryHint:
+      "Local SQLite offline storage failed to initialize; degraded to online direct mode (edits save directly to server). Try retrying or check browser storage permissions.",
     actionResolveConflicts: "Resolve conflicts ({{count}})",
     actionExportEscapeZip: "Export escape bundle (.zip)",
     actionOpenSettings: "Open Sync Settings",
@@ -219,6 +225,10 @@ export const enUSSync: typeof zhCNSync extends infer T
     authExpiredBanner: "Session expired — local drafts are safely preserved.",
     authRevokedBanner:
       "Access revoked — workspace locked read-only. Export an escape bundle or switch accounts.",
+    opfsLockedBanner:
+      "Local storage is locked by another tab — running in online direct mode. Close the other tab and retry, or reload.",
+    degradedStorageBanner:
+      "Offline storage failed to initialize — degraded to online direct mode (edits save directly to server).",
     retryNowBtn: "Retry",
     reloginResumeBtn: "Sign in & resume",
     exportEscapeBtn: "Export escape",

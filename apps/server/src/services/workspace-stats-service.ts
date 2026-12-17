@@ -203,6 +203,16 @@ export class WorkspaceStatsService {
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .map(([tag, count]) => ({ tag, count }));
 
+    const pinnedDocuments = visibleDocs
+      .filter((doc) => doc.pinned)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id))
+      .map((doc) => ({
+        id: doc.id,
+        spaceId: doc.spaceId,
+        kind: doc.kind,
+        title: doc.title,
+      }));
+
     return {
       spaces: visibleActiveSpaces.map((s) => ({
         spaceId: s.id,
@@ -210,6 +220,7 @@ export class WorkspaceStatsService {
         name: s.name,
         activeCount: countBySpace.get(s.id) ?? 0,
       })),
+      pinnedDocuments,
       inboxCount,
       openTaskCount,
       attentionThreadsCount,

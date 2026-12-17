@@ -106,6 +106,8 @@ export interface BrowserSqliteOpenOptions {
   readonly journalMode?: SqliteJournalMode | undefined;
   readonly synchronous?: SqliteSynchronousMode | undefined;
   readonly cacheSizeKiB?: number | undefined;
+  readonly syncWasmUrl?: string | undefined;
+  readonly asyncWasmUrl?: string | undefined;
   readonly locateSyncWasm?: ((file: string) => string) | undefined;
   readonly locateAsyncWasm?: ((file: string) => string) | undefined;
 }

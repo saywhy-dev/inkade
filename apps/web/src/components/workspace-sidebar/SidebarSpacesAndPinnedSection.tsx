@@ -37,7 +37,7 @@ export interface SidebarSpacesAndPinnedSectionProps {
   readonly pathname: string;
   readonly activeSpaceId: SpaceId | null;
   readonly spaces: readonly Space[];
-  readonly pinnedDocs: readonly DocumentSummary[];
+  readonly pinnedDocs: readonly Pick<DocumentSummary, "id" | "kind" | "title">[];
   readonly docsLoading?: boolean | undefined;
   readonly workspaceId?: string | undefined;
   readonly spaceDocCountMap: ReadonlyMap<string, number>;
@@ -105,7 +105,7 @@ function SidebarPinnedDocsGroup({
   onCloseDrawers,
 }: {
   readonly pathname: string;
-  readonly pinnedDocs: readonly DocumentSummary[];
+  readonly pinnedDocs: readonly Pick<DocumentSummary, "id" | "kind" | "title">[];
   readonly pinnedExpanded: boolean;
   readonly onTogglePinned: () => void;
   readonly onCloseDrawers: () => void;
@@ -165,7 +165,7 @@ function SidebarPinnedDocsGroup({
 }
 
 function renderPinnedSectionContent(params: {
-  readonly pinnedDocs: readonly DocumentSummary[];
+  readonly pinnedDocs: readonly Pick<DocumentSummary, "id" | "kind" | "title">[];
   readonly showPinnedSkeleton: boolean;
   readonly skeletonRowCount: number;
   readonly pinnedExpanded: boolean;

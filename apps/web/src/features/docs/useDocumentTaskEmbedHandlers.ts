@@ -1,12 +1,16 @@
-import { asDocumentId, asTaskId, type DocumentId, type DocumentRecord } from "@inkade/core";
+import { asDocumentId, asTaskId, type DocumentId, type DocumentRecord, type TaskId, type TaskRecord } from "@inkade/core";
 import type { TaskEmbedSummary } from "@inkade/editor/core";
+import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   isOfflineOrNetworkFailure,
+  useInkadeClient,
   useInkadeTasks,
   useInkadeWorkflowStates,
   useLocalFirstTaskMutations,
+  useOptionalSyncEngine,
 } from "@inkade/sdk/react";
-import { useCallback, useMemo } from "react";
+import { useQueries, type QueryClient } from "@tanstack/react-query";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   notifyAttachmentMetaReady,
   stageOfflineImageAttachment,
@@ -19,14 +23,16 @@ export async function uploadDocumentAttachmentWithOfflineFallback(options: {
   readonly targetDocId: string | null;
   readonly client: DocumentDetailState["client"];
   readonly offlineEngine: NonNullable<ReturnType<typeof useOptionalWebSyncContext>>["runtime"]["engine"] | null;
+  readonly queryClient?: QueryClient | undefined;
 }): Promise<{ url: string; filename: string } | null> {
-  const { file, targetDocId, client, offlineEngine } = options;
+  const { file, targetDocId, client, offlineEngine, queryClient } = options;
   if (!targetDocId) return null;
   const documentId = asDocumentId(targetDocId);
   const stageOffline = async (): Promise<{ url: string; filename: string } | null> => {
     if (!offlineEngine) return null;
     const staged = await stageOfflineImageAttachment(offlineEngine, { documentId, file });
     notifyAttachmentMetaReady(staged.attachmentId);
+    void queryClient?.invalidateQueries({ queryKey: inkadeQueryKeys.attachmentsPrefix() });
     return { url: staged.url, filename: staged.filename };
   };
   const isOffline =
@@ -42,6 +48,7 @@ export async function uploadDocumentAttachmentWithOfflineFallback(options: {
       data: bytes,
     });
     notifyAttachmentMetaReady(uploaded.attachment.id);
+    void queryClient?.invalidateQueries({ queryKey: inkadeQueryKeys.attachmentsPrefix() });
     return { url: uploaded.downloadUrl, filename: uploaded.attachment.filename };
   } catch (err) {
     if (offlineEngine && isOfflineOrNetworkFailure(err, offlineEngine)) return stageOffline();
@@ -63,23 +70,57 @@ export function resolveWikilinkTargetId(state: DocumentDetailState, targetSlugOr
 
 export function useDocumentTaskEmbedHandlers(state: DocumentDetailState, doc: DocumentRecord) {
   const { t, navigation } = state;
+  const client = useInkadeClient();
+  const syncCtx = useOptionalSyncEngine();
   const tasksQuery = useInkadeTasks({ spaceId: doc.spaceId, includeCompleted: true, limit: 200 });
   const statesQuery = useInkadeWorkflowStates();
   const localTasks = useLocalFirstTaskMutations();
+  const [requestedTaskIds, setRequestedTaskIds] = useState<readonly TaskId[]>([]);
+  const requestedSetRef = useRef(new Set<TaskId>());
+
+  const extraTaskQueries = useQueries({
+    queries: requestedTaskIds.map((taskId) => ({
+      queryKey: inkadeQueryKeys.task(taskId),
+      queryFn: async (): Promise<TaskRecord | null> => {
+        if (syncCtx?.replicaStore) {
+          const replica = await syncCtx.replicaStore.getEntity<TaskRecord>("task", taskId);
+          if (replica?.data && !replica.data.trashedAt) return replica.data;
+        }
+        try {
+          return await client.tasks.get(taskId);
+        } catch {
+          return null;
+        }
+      },
+      staleTime: 30_000,
+    })),
+  });
 
   const stateById = useMemo(
     () => new Map((statesQuery.data ?? []).map((s) => [s.id, s])),
     [statesQuery.data],
   );
-  const taskById = useMemo(
-    () => new Map((tasksQuery.data ?? []).map((task) => [task.id, task])),
-    [tasksQuery.data],
-  );
+  const taskById = useMemo(() => {
+    const map = new Map((tasksQuery.data ?? []).map((task) => [task.id, task]));
+    for (const q of extraTaskQueries) {
+      if (q.data) map.set(q.data.id, q.data);
+    }
+    return map;
+  }, [extraTaskQueries, tasksQuery.data]);
 
   const resolveTask = useCallback(
     (taskId: string): TaskEmbedSummary | null => {
-      const task = taskById.get(asTaskId(taskId));
-      if (!task) return null;
+      const typedId = asTaskId(taskId);
+      const task = taskById.get(typedId);
+      if (!task) {
+        if (!requestedSetRef.current.has(typedId)) {
+          requestedSetRef.current.add(typedId);
+          queueMicrotask(() => {
+            setRequestedTaskIds((prev) => (prev.includes(typedId) ? prev : [...prev, typedId]));
+          });
+        }
+        return null;
+      }
       const wfState = stateById.get(task.statusId);
       return {
         ...task,
@@ -104,20 +145,27 @@ export function useDocumentTaskEmbedHandlers(state: DocumentDetailState, doc: Do
     [localTasks.complete, taskById],
   );
 
-  const onOpenTask = useCallback(() => {
-    navigation.openTasks();
-  }, [navigation]);
+  const onOpenTask = useCallback(
+    (taskId: string) => {
+      navigation.openTasks({ taskId: asTaskId(taskId) });
+    },
+    [navigation],
+  );
 
   const onPromoteChecklistToTask = useCallback(
     async (title: string, context?: { readonly checked: boolean }) => {
+      const targetDoc = state.documentId
+        ? doc
+        : await state.draft.ensureMaterializedDoc({ kind: doc.kind === "outline" ? "outline" : "article" });
+      if (!targetDoc) throw new Error(t("document.createDocFailed"));
       const doneStateId = context?.checked
         ? (statesQuery.data ?? []).find((s) => s.category === "completed")?.id
         : undefined;
       const promoted = await localTasks.promoteChecklistWithLink.mutateAsync({
-        sourceDocumentId: doc.id,
+        sourceDocumentId: targetDoc.id,
         relationKind: "derived_from",
         input: {
-          spaceId: doc.spaceId,
+          spaceId: targetDoc.spaceId,
           title,
           ...(doneStateId ? { statusId: doneStateId } : {}),
         },
@@ -128,17 +176,21 @@ export function useDocumentTaskEmbedHandlers(state: DocumentDetailState, doc: Do
         display: "card" as const,
       };
     },
-    [doc.id, doc.spaceId, localTasks.promoteChecklistWithLink, statesQuery.data],
+    [doc, localTasks.promoteChecklistWithLink, state.documentId, state.draft, statesQuery.data, t],
   );
 
   const onQuickCreateTask = useCallback(
     async (input?: { readonly title?: string | undefined }) => {
+      const targetDoc = state.documentId
+        ? doc
+        : await state.draft.ensureMaterializedDoc({ kind: doc.kind === "outline" ? "outline" : "article" });
+      if (!targetDoc) throw new Error(t("document.createDocFailed"));
       const title = input?.title?.trim() || t("common.untitled");
       const promoted = await localTasks.promoteChecklistWithLink.mutateAsync({
-        sourceDocumentId: doc.id,
+        sourceDocumentId: targetDoc.id,
         relationKind: "embeds",
         input: {
-          spaceId: doc.spaceId,
+          spaceId: targetDoc.spaceId,
           title,
         },
       });
@@ -148,7 +200,7 @@ export function useDocumentTaskEmbedHandlers(state: DocumentDetailState, doc: Do
         display: "card" as const,
       };
     },
-    [doc.id, doc.spaceId, localTasks.promoteChecklistWithLink, t],
+    [doc, localTasks.promoteChecklistWithLink, state.documentId, state.draft, t],
   );
 
   return {

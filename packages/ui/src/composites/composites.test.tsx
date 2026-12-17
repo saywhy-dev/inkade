@@ -2,6 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { initInkadeI18n } from "@inkade/i18n";
 import {
+  Card,
+  CardPanel,
+} from "../index.ts";
+import {
   BoardLane,
   BoardTrack,
   ConfirmActionDialog,
@@ -41,6 +45,8 @@ describe("TagChipsInput", () => {
     expect(html).toContain("alpha");
     expect(html).toContain("beta");
     expect(html).toContain("移除标签 alpha");
+    expect(html).toContain('data-slot="tag-pill"');
+    expect(html).toContain('data-slot="tag-pill-remove"');
     expect(html).toContain('type="text"');
 
     const customHtml = renderToStaticMarkup(
@@ -317,6 +323,7 @@ describe("BoardTrack & BoardLane", () => {
     expect(html).toContain('data-slot="board-lane-header"');
     expect(html).toContain('data-slot="board-lane-footer"');
     expect(html).toContain('data-drag-over="true"');
+    expect(html).toContain("[&amp;&gt;.contents&gt;*]:shrink-0");
     expect(html).toContain("--inkade-board-lane-min");
     expect(html).toContain("--inkade-subheader-h");
     expect(html).toContain("Card A");
@@ -379,5 +386,31 @@ describe("EmptyState dashed surface & SelectPopoverList", () => {
     expect(listHtml).toContain("Alpha");
     expect(listHtml).toContain("Secondary");
     expect(listHtml).toContain("Create gamma");
+  });
+});
+
+describe("Wave 2A container surface, geometry, menu alignment, and CSS token upgrades", () => {
+  it("applies surface=embedded border-stripping and --nest-radius across Card, InlineCallout, and BoardLane", () => {
+    const html = renderToStaticMarkup(
+      <Card surface="standalone">
+        <CardPanel>
+          <Card data-testid="embedded-card" surface="embedded">
+            Nested card
+          </Card>
+          <InlineCallout dataSlot="embedded-callout" surface="embedded" title="Note" />
+          <BoardLane count={25} surface="embedded" title="Backlog">
+            {Array.from({ length: 25 }, (_, i) => (
+              <div key={i}>Card {i + 1}</div>
+            ))}
+          </BoardLane>
+        </CardPanel>
+      </Card>,
+    );
+
+    expect(html).toContain('data-inkade-surface="standalone"');
+    expect(html).toContain('data-inkade-surface="embedded"');
+    expect(html).toContain("border-0");
+    expect(html).toContain("[&amp;&gt;*]:shrink-0");
+    expect(html).toContain("Card 25");
   });
 });

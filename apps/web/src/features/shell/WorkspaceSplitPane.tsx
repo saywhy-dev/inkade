@@ -26,7 +26,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useKatexStylesheet } from "@inkade/editor/katex-css";
-import { runDailyOutlineBatchWithRecovery } from "./daily-studio.ts";
+import { runDocOutlineBatch } from "../docs/document-mutation-helpers.ts";
 import { getTodayDailyDate } from "./dates.ts";
 import { useAppNavigation } from "./navigation.ts";
 import { inkadeNotifier } from "./notifier.ts";
@@ -100,14 +100,13 @@ function useSplitPaneDataAndBatches(args: {
       applyNodesToCache: (nodes: readonly OutlineNode[]) => void,
       invalidateOnFullFailure: () => void,
     ): Promise<BatchOutlineNodesResult | void> =>
-      runDailyOutlineBatchWithRecovery({
+      runDocOutlineBatch({
         execute: () => client.outlineNodes.batch({ documentId: targetDocId, operations: [...operations] }),
         applyNodesToCache,
         onPartialOrSuccessInvalidate: () => {
           void Promise.all(inkadeInvalidations.taskChanged(queryClient));
         },
         onFullFailureInvalidate: invalidateOnFullFailure,
-        onErrorToast: (message, err) => inkadeNotifier.error(message, err),
         t,
       }),
     [client.outlineNodes, queryClient, t],

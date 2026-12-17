@@ -249,10 +249,11 @@ describe("document UI craft wave 2.2 behaviors", () => {
     );
 
     try {
+      const pill = dom.container.querySelector<HTMLElement>('[data-slot="tag-pill"][data-removable="true"]');
+      expect(pill).not.toBeNull();
       const removeBtn = dom.container.querySelector<HTMLButtonElement>('button[aria-label="Remove tag design"]');
       expect(removeBtn).not.toBeNull();
-      expect(removeBtn?.getAttribute("data-touch-expand")).toBe("true");
-      expect(removeBtn?.className).toContain("--inkade-touch-expand-block-pad");
+      expect(removeBtn?.getAttribute("data-slot")).toBe("tag-pill-remove");
       act(() => {
         removeBtn?.click();
       });
@@ -963,5 +964,61 @@ describe("PDF and history wave 3B craft behaviors", () => {
         { width: 1024, height: 768 },
       ),
     ).toEqual({ top: 8, left: 8 });
+  });
+
+  it("DocumentPropertiesGrid rejects reserved keys, avoids [object Object] serialization, and handles blur/remove cleanly", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const propUpdates: Array<Record<string, unknown> | null> = [];
+    const doc = makeTestDoc({
+      id: asDocumentId("doc_props_guard_1"),
+      properties: { owner: "Alice", details: { team: "Core" } },
+    });
+
+    const app = await renderWithApp(
+      <DocumentPropertiesGrid
+        addComposerOpen
+        doc={doc}
+        isReadOnly={false}
+        onAddComposerOpenChange={() => {}}
+        onUpdateProps={(next) => propUpdates.push(next)}
+        schemaFields={[]}
+        workspaceDocs={[]}
+      />,
+      { container: harness.container },
+    );
+
+    try {
+      expect(harness.container.textContent).toContain("Core");
+      expect(harness.container.textContent).not.toContain("[object Object]");
+
+      const ownerButtons = harness.container.querySelectorAll<HTMLButtonElement>(
+        '[data-testid="custom-prop-owner"] button',
+      );
+      const removeOwnerBtn = ownerButtons[ownerButtons.length - 1] ?? null;
+      expect(removeOwnerBtn).not.toBeNull();
+      act(() => {
+        removeOwnerBtn!.dispatchEvent(new harness!.window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+        removeOwnerBtn!.click();
+      });
+      expect(propUpdates.at(-1)).toEqual({ details: { team: "Core" } });
+
+      const addForm = await waitForCondition(
+        () => harness!.container.querySelector<HTMLFormElement>('[data-testid="doc-props-add-form"]'),
+        { label: "add property form" },
+      );
+      const keyInput = addForm.querySelector<HTMLInputElement>("input");
+      expect(keyInput).not.toBeNull();
+      act(() => {
+        Reflect.set(harness!.window.HTMLInputElement.prototype, "value", "__proto__", keyInput!);
+        keyInput!.dispatchEvent(new harness!.window.Event("input", { bubbles: true }));
+      });
+      act(() => {
+        addForm.dispatchEvent(new harness!.window.Event("submit", { bubbles: true, cancelable: true }));
+      });
+      expect(addForm.textContent).toContain("This property key is reserved");
+      expect(propUpdates).toHaveLength(1);
+    } finally {
+      await app.unmount();
+    }
   });
 });

@@ -284,7 +284,8 @@ export function useDeleteTaskReminderMutation(
 ): UseMutationResult<void, Error, DeleteTaskReminderVariables> {
   return useInkadeMutation(
     {
-      mutationFn: (client, { reminderId }) => client.tasks.deleteReminder(reminderId),
+      mutationFn: (client, { reminderId, taskId }) =>
+        client.tasks.deleteReminder(reminderId, taskId),
       onSuccessInvalidate: ({ variables, queryClient }) =>
         inkadeInvalidations.taskChanged(queryClient, variables.taskId),
     },

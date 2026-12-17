@@ -2,7 +2,6 @@ import type { Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
-  Input,
   Menu,
   MenuItem,
   MenuPopup,
@@ -11,6 +10,7 @@ import {
   PopoverPopup,
   PopoverTrigger,
   SpaceIcon,
+  TagChipsInput,
 } from "@inkade/ui";
 import {
   FolderMoveIcon,
@@ -25,16 +25,16 @@ import type React from "react";
 
 export interface LibraryBulkActionBarProps {
   readonly activeSpaces: readonly Space[];
-  readonly bulkTagDraft: string;
+  readonly bulkTagDraft: readonly string[];
   readonly bulkTagPopoverOpen: boolean;
   readonly movePending: boolean;
-  readonly onBulkAddTag: (tag: string) => void;
+  readonly onBulkAddTag: (tags: readonly string[]) => void;
   readonly onBulkExportContextPack?: (() => void) | undefined;
   readonly onBulkSaveContextPack?: (() => void) | undefined;
   readonly savePackPending?: boolean | undefined;
   readonly onBulkMoveSpace: (spaceId: SpaceId) => void;
   readonly onBulkPin: (nextPinned: boolean) => void;
-  readonly onBulkTagDraftChange: (value: string) => void;
+  readonly onBulkTagDraftChange: (value: readonly string[]) => void;
   readonly onBulkTagPopoverOpenChange: (open: boolean) => void;
   readonly onBulkTrash: () => void;
   readonly pinPending: boolean;
@@ -80,11 +80,11 @@ function BulkAddTagPopover({
   onBulkTagDraftChange,
   onBulkTagPopoverOpenChange,
 }: {
-  readonly bulkTagDraft: string;
+  readonly bulkTagDraft: readonly string[];
   readonly bulkTagPopoverOpen: boolean;
   readonly tagPending: boolean;
-  readonly onBulkAddTag: (tag: string) => void;
-  readonly onBulkTagDraftChange: (value: string) => void;
+  readonly onBulkAddTag: (tags: readonly string[]) => void;
+  readonly onBulkTagDraftChange: (value: readonly string[]) => void;
   readonly onBulkTagPopoverOpenChange: (open: boolean) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -95,24 +95,21 @@ function BulkAddTagPopover({
         <span>{t("library.bulkAddTag")}</span>
       </PopoverTrigger>
       <PopoverPopup align="center" className="w-60" side="top" viewportClassName="p-2.5">
-        <form
-          className="flex items-center gap-1.5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (bulkTagDraft.trim() && !tagPending) onBulkAddTag(bulkTagDraft);
-          }}
-        >
-          <Input
-            autoFocus
-            onChange={(e) => onBulkTagDraftChange(e.target.value)}
+        <div className="flex flex-col gap-2">
+          <TagChipsInput
+            onChange={onBulkTagDraftChange}
             placeholder={t("library.bulkTagPlaceholder")}
-            size="sm"
-            value={bulkTagDraft}
+            tags={bulkTagDraft}
           />
-          <Button disabled={!bulkTagDraft.trim() || tagPending} size="sm" type="submit">
+          <Button
+            disabled={bulkTagDraft.length === 0 || tagPending}
+            onClick={() => onBulkAddTag(bulkTagDraft)}
+            size="sm"
+            type="button"
+          >
             {t("library.bulkApplyTag")}
           </Button>
-        </form>
+        </div>
       </PopoverPopup>
     </Popover>
   );

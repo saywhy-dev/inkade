@@ -1,9 +1,10 @@
-import type {
-  CommentColor,
-  DocumentRecord,
-  EntityCommentId,
-  SelectionAnchor,
-  ThreadBindingId,
+import {
+  asTaskId,
+  type CommentColor,
+  type DocumentRecord,
+  type EntityCommentId,
+  type SelectionAnchor,
+  type ThreadBindingId,
 } from "@inkade/core";
 import type {
   LinkedCommentTaskSummary,
@@ -11,7 +12,9 @@ import type {
   MarginaliaOverlayProps,
   MarginaliaSharedUiProps,
 } from "@inkade/editor/core";
+import { useInkadeEntityLinks, useInkadeTasks, useInkadeWorkflowStates } from "@inkade/sdk/react";
 import type React from "react";
+import { useMemo } from "react";
 import type { DocumentAnnotationUiState } from "../shared/document-annotation-ui-context.tsx";
 import { EMPTY_BINDINGS, EMPTY_COMMENTS } from "./types.ts";
 import type { DocumentDetailState } from "./useDocumentDetailState.ts";
@@ -85,6 +88,48 @@ export function buildSharedCommentContext(
   };
 }
 
+export function useLinkedTasksByCommentId(
+  doc: DocumentRecord | null,
+  enabled: boolean,
+  untitledLabel: string,
+): Readonly<Record<string, readonly LinkedCommentTaskSummary[]>> {
+  const docId = doc?.id;
+  const queryEnabled = Boolean(enabled && docId);
+  const linksQuery = useInkadeEntityLinks(
+    docId ? { dstType: "document", dstId: docId } : {},
+    { enabled: queryEnabled },
+  );
+  const tasksQuery = useInkadeTasks(
+    { includeCompleted: true, limit: 200 },
+    { enabled: queryEnabled },
+  );
+  const statesQuery = useInkadeWorkflowStates({}, { enabled: queryEnabled });
+
+  return useMemo(() => {
+    if (!docId) return {};
+    const links = linksQuery.data ?? [];
+    if (links.length === 0) return {};
+    const taskById = new Map((tasksQuery.data ?? []).map((task) => [task.id, task]));
+    const stateById = new Map((statesQuery.data ?? []).map((s) => [s.id, s]));
+    const map: Record<string, LinkedCommentTaskSummary[]> = {};
+    for (const link of links) {
+      if (link.srcType !== "task" || link.dstId !== docId) continue;
+      const commentId = link.anchor?.blockKey;
+      if (!commentId) continue;
+      const task = taskById.get(asTaskId(link.srcId));
+      if (!task || task.trashedAt !== null) continue;
+      const wfState = stateById.get(task.statusId);
+      const list = map[commentId] ?? (map[commentId] = []);
+      list.push({
+        id: task.id,
+        title: task.title.trim() || untitledLabel,
+        completed: task.completedAt !== null || wfState?.category === "completed",
+      });
+    }
+    return map;
+  }, [docId, linksQuery.data, statesQuery.data, tasksQuery.data, untitledLabel]);
+}
+
 export function buildMarginaliaSharedUiProps(
   annotationUi: DocumentAnnotationUiState | null,
 ): MarginaliaSharedUiProps | undefined {
@@ -103,6 +148,8 @@ export function buildMarginaliaSharedUiProps(
     onBodyDraftClear: annotationUi.clearBodyDraft,
     replyDraftsById: annotationUi.replyDraftsById,
     onReplyDraftChange: annotationUi.setReplyDraft,
+    selectedIds: annotationUi.selectedIds,
+    onSelectedIdsChange: annotationUi.setSelectedIds,
   };
 }
 

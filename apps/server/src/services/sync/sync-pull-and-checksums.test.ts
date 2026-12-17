@@ -658,7 +658,7 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     await ctx.kernel.workspaceAuth.upsertUserPreferences(
       ctx.wsId,
       `user:${ctx.owner.actorId}`,
-      { appearance: { accentPreset: "terracotta" } },
+      { reader: { paper: "sepia" } },
     );
 
     const tokenId = asApiTokenId("tok_restricted_sync");
@@ -679,7 +679,7 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
       },
     };
     await ctx.kernel.workspaceAuth.upsertUserPreferences(ctx.wsId, `token:${tokenId}`, {
-      appearance: { accentPreset: "sage" },
+      layout: { workspaceCanvasWidth: "centered" },
     });
 
     // Delete denied doc to ensure even tombstones from unauthorized spaces are never leaked

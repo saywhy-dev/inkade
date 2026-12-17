@@ -200,7 +200,6 @@ export const enUSCommon = {
     importPdfStudyCta: "Import as PDF study",
     createdCheckmark: "✓ Created",
     uploadingAttachments: "Uploading attachments…",
-    tagPickerChip: "Tag",
     adeChip: "Dispatch to ADE",
     taskCreateFailed: "Failed to create task",
     moreActions: "More create options",
@@ -367,6 +366,8 @@ export const enUSCommon = {
     deleteSavedViewAria: "Delete saved view {{name}}",
     expandTagAria: "Expand child tags for {{tag}}",
     collapseTagAria: "Collapse child tags for {{tag}}",
+    showAllTags: "Show all ({{count}})",
+    collapseTags: "Show less",
     dragSpaceReorderAria: "Drag to reorder {{name}}",
     spaceReordered: "Space order updated",
     spaceReorderFailed: "Failed to reorder Spaces",
@@ -453,6 +454,8 @@ export const enUSCommon = {
     cannotConnectFallback: "Please ensure apps/server is running and the /api proxy is reachable.",
     retryConnect: "Retry connection",
     sessionVerifyFailed: "Session verification failed",
+    revokedSessionPurgeFailed:
+      "The revoked session was cleared from this device, but some local caches could not be purged yet.",
     offlineModeBadge: "Offline mode",
     offlineModeDescription:
       "Server unreachable, reading the local replica. The session is re-verified automatically once the network returns.",
@@ -503,7 +506,6 @@ export const enUSCommon = {
     bindingCreated: "ADE Thread binding created",
     bindingCreatedDesc: "Structured context copied to clipboard",
     dispatchFailed: "Failed to dispatch ADE",
-    tagsOptionalLabel: "Tags (optional)",
     quickCaptureTitle: "Quick Capture",
     quickCaptureDesc: "Capture a thought or link in 1 second, optionally queued for an ADE.",
     saveToInbox: "Save clip",

@@ -25,7 +25,6 @@ import {
 } from "../../shared/webext.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
 import { useSidePanelStore } from "../stores/sidepanel-store.ts";
-import { syncAppearanceFromServer } from "../theme.ts";
 
 export function useSidePanelContextSync(
   dirtyNoteIdsRef: MutableRefObject<Set<string>>,
@@ -172,16 +171,6 @@ export function useSidePanelContextSync(
               .catch((err) => {
                 console.warn("[Inkade Clipper] Failed to refresh workspace tags in sidepanel:", err);
               });
-
-            if (cfg.followMainAppAppearance) {
-              void syncAppearanceFromServer(client, cfg)
-                .then((synced) => {
-                  if (synced.synced) setSettings(synced.settings);
-                })
-                .catch((err) => {
-                  console.warn("[Inkade Clipper] Failed to sync appearance in sidepanel:", err);
-                });
-            }
           } catch (err) {
             console.warn("[Inkade Clipper] Failed to lookup sidepanel URL state:", err);
             patch({

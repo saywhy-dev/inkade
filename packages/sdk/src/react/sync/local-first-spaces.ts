@@ -7,6 +7,7 @@ import {
 import {
   createClientDeterministicId,
   ID_PREFIXES,
+  InkadeError,
   isPlainRecord,
   slugifyTitle,
   type CreateSpaceInput,
@@ -77,12 +78,40 @@ async function syncSpaceCaches(
   queryClient.setQueryData(inkadeQueryKeys.spaces(true), allSpaces);
 }
 
+function assertNoSpaceParentCycle(
+  spaceId: SpaceId,
+  parentId: SpaceId | null | undefined,
+  spaces: readonly Space[],
+): void {
+  if (!parentId) return;
+  if (parentId === spaceId) {
+    throw new InkadeError("INVALID_PARENT_CYCLE", "Space cannot be its own parent");
+  }
+  const parentById = new Map(spaces.map((s) => [s.id, s.parentId]));
+  const visited = new Set<SpaceId>([spaceId]);
+  let cursor: SpaceId | null | undefined = parentId;
+  while (cursor) {
+    if (visited.has(cursor)) {
+      throw new InkadeError("INVALID_PARENT_CYCLE", "Space parent hierarchy cannot form a cycle");
+    }
+    visited.add(cursor);
+    cursor = parentById.get(cursor);
+  }
+}
+
 async function runUpsertSpace(
   deps: SpaceRunnerDeps,
   vars: LocalFirstUpsertSpaceInput,
 ): Promise<LocalFirstSpaceResult> {
   const { syncCtx, client, queryClient } = deps;
   if (!syncCtx?.engine) {
+    if (vars.spaceId && vars.input.parentId !== undefined) {
+      const cachedSpaces =
+        queryClient.getQueryData<Space[]>(inkadeQueryKeys.spaces(true)) ??
+        queryClient.getQueryData<Space[]>(inkadeQueryKeys.spaces(false)) ??
+        [];
+      assertNoSpaceParentCycle(vars.spaceId, vars.input.parentId, cachedSpaces);
+    }
     const resolvedClient = requireInkadeClient(client);
     const space = vars.spaceId
       ? await resolvedClient.spaces.update(vars.spaceId, vars.input)
@@ -99,6 +128,11 @@ async function runUpsertSpace(
     : null;
   const existingSpace =
     existingEntity && isPlainRecord(existingEntity.data) ? existingEntity.data : null;
+  const currentSpaces = replicaStore
+    ? await readReplicaSpaces(replicaStore, { includeArchived: true })
+    : [];
+  const nextParentId = vars.input.parentId !== undefined ? vars.input.parentId : existingSpace?.parentId;
+  assertNoSpaceParentCycle(spaceId, nextParentId, currentSpaces);
   const nowIso = new Date().toISOString();
 
   let optimisticSpace: Space;
@@ -118,9 +152,6 @@ async function runUpsertSpace(
   } else {
     const createInput = vars.input as CreateSpaceInput;
     const workspaceId = await resolveWorkspaceId(replicaStore, queryClient);
-    const currentSpaces = replicaStore
-      ? await readReplicaSpaces(replicaStore, { includeArchived: true })
-      : [];
     const name = createInput.name ?? "";
     optimisticSpace = {
       id: spaceId,

@@ -111,6 +111,13 @@ async function resolveDraftBaseContentSha256(
     "document",
     draft.documentId,
   );
+  if (
+    existing?.oversize === true &&
+    isPlainRecord(existing.data) &&
+    typeof existing.data.contentMarkdown === "string"
+  ) {
+    return sha256Hex(existing.data.contentMarkdown);
+  }
   if (typeof existing?.contentSha256 === "string" && existing.contentSha256.length > 0) {
     return existing.contentSha256;
   }

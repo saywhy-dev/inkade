@@ -1,5 +1,5 @@
 import Image from "@tiptap/extension-image";
-import { ReactNodeViewRenderer } from "@tiptap/react";
+import { createAtomNodeViewRenderer } from "../../core/extensions/atom-node-view-helpers.ts";
 import {
   readOptionalStringAttr,
   readStringAttr,
@@ -44,7 +44,7 @@ export const InkadeImageExtension = Image.extend({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(ImageNodeView);
+    return createAtomNodeViewRenderer(ImageNodeView);
   },
 
   markdownTokenizer: {

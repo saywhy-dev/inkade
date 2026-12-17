@@ -193,6 +193,8 @@ interface ContextPackSectionBodyProps {
   readonly selectedPackSlug: string | undefined;
   readonly preview: RenderedContextPack | null | undefined;
   readonly previewFetching: boolean;
+  readonly previewError?: boolean | undefined;
+  readonly onRetryPreview?: (() => void) | undefined;
   readonly isAdmin: boolean;
   readonly deletePending?: boolean | undefined;
   readonly onSelectPack: (slug: string) => void;
@@ -241,6 +243,8 @@ function ContextPackSectionBody({
   selectedPackSlug,
   preview,
   previewFetching,
+  previewError = false,
+  onRetryPreview,
   isAdmin,
   deletePending,
   onSelectPack,
@@ -271,7 +275,9 @@ function ContextPackSectionBody({
         <ContextPackPreviewPanel
           data={preview}
           isAdmin={isAdmin}
+          isError={previewError}
           isFetching={previewFetching}
+          onRetry={onRetryPreview}
           onToggleEntityMode={onToggleEntityMode}
         />
       </div>
@@ -355,7 +361,9 @@ export function ContextPackSection({
           }
           packs={packs}
           preview={renderedPackQuery.data}
+          previewError={renderedPackQuery.isError}
           previewFetching={renderedPackQuery.isFetching}
+          onRetryPreview={() => void renderedPackQuery.refetch()}
           selectedPackSlug={selectedPackSlug}
         />
       </SettingsGroup>

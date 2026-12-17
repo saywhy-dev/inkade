@@ -31,7 +31,7 @@ function StorageCompactStatsStrip({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
-    <div className="grid grid-cols-3 divide-x divide-border/60 rounded-lg border border-border/70 bg-background/60">
+    <div className="grid grid-cols-3 divide-x divide-border/60">
       <div className="px-3 py-2">
         <div className="text-[11px] text-muted-foreground">{t("settings.totalAttachmentsStat")}</div>
         <div className="font-heading text-base font-semibold tabular-nums text-foreground">

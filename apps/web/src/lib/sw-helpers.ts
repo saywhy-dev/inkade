@@ -18,7 +18,7 @@ export type SwStrategyPlugin = NonNullable<StrategyOptions["plugins"]>[number];
 
 export const LAZY_ASSETS_CACHE = "inkade-lazy-assets";
 export const ATTACHMENT_DOWNLOAD_RE = /\/api\/v1\/attachments\/(att_[A-Za-z0-9_-]+)\/download$/;
-export const LAZY_ASSET_PATH_RE = /\/assets\/.*\.(?:js|css|woff2|wasm)$/;
+export const LAZY_ASSET_PATH_RE = /\/assets\/.*\.(?:js|mjs|css|woff2|wasm)$/;
 
 const SW_META_CACHE = "inkade-sw-meta";
 const ATTACHMENT_CACHE_PREFIX = "inkade-att-";

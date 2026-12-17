@@ -9,7 +9,7 @@ import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import type { QueryClient } from "@tanstack/react-query";
 import type React from "react";
-import { useCallback } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { useAppShortcut } from "../../lib/shortcuts.ts";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
@@ -116,12 +116,21 @@ export function useDocumentUiAndShortcuts(options: {
   readonly isDraftRoute: boolean;
   readonly isReadOnly: boolean;
   readonly overlayOwnerId?: string | undefined;
+  readonly viewModeOverride?: "edit" | "read" | null | undefined;
+  readonly onBeforeSwitchToRead?: (() => void) | undefined;
   readonly setFindOpen: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setViewModeOverride: React.Dispatch<React.SetStateAction<"edit" | "read" | null>>;
 }): void {
   const {
-    doc, effectiveDocumentId, isDraftRoute, isReadOnly, overlayOwnerId, setFindOpen, setViewModeOverride,
+    doc, effectiveDocumentId, isDraftRoute, isReadOnly, overlayOwnerId,
+    viewModeOverride = null, onBeforeSwitchToRead, setFindOpen, setViewModeOverride,
   } = options;
+  const viewModeOverrideRef = useRef(viewModeOverride);
+  const onBeforeSwitchToReadRef = useRef(onBeforeSwitchToRead);
+  useLayoutEffect(() => {
+    viewModeOverrideRef.current = viewModeOverride;
+    onBeforeSwitchToReadRef.current = onBeforeSwitchToRead;
+  }, [onBeforeSwitchToRead, viewModeOverride]);
 
   useScopedFindShortcut({
     scope: "primary",
@@ -138,10 +147,10 @@ export function useDocumentUiAndShortcuts(options: {
     (event: KeyboardEvent) => {
       if (!kindSpec) return;
       event.preventDefault();
-      setViewModeOverride((prev) => {
-        const currentlyEditing = prev !== null ? prev === "edit" : kindSpec.supportsYjs;
-        return currentlyEditing ? "read" : "edit";
-      });
+      const currentlyEditing =
+        viewModeOverrideRef.current !== null ? viewModeOverrideRef.current === "edit" : kindSpec.supportsYjs;
+      if (currentlyEditing) onBeforeSwitchToReadRef.current?.();
+      setViewModeOverride(currentlyEditing ? "read" : "edit");
     },
     [kindSpec, setViewModeOverride],
   );

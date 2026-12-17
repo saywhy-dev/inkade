@@ -38,44 +38,45 @@ function useLibraryBulkAddTagMutation({
   const localPatchMeta = useLocalFirstPatchDocumentMeta();
   const queryClient = useQueryClient();
 
-  return useInkadeMutation<{ readonly cleanTag: string; readonly count: number }, string>(
+  return useInkadeMutation<{ readonly cleanTags: readonly string[]; readonly count: number }, readonly string[]>(
     {
-      mutationFn: async (client, rawTag) => {
-        const cleanTag = stripTagPrefix(rawTag);
-        if (!cleanTag) return { cleanTag: "", count: 0 };
+      mutationFn: async (client, rawTags) => {
+        const cleanTags = [...new Set(rawTags.map(stripTagPrefix).filter(Boolean))];
+        if (cleanTags.length === 0) return { cleanTags: [], count: 0 };
         const targets = selectedDocs;
         await Promise.all(
           targets.map((doc) => {
-            if (doc.tags.includes(cleanTag)) return Promise.resolve();
+            const missingTags = cleanTags.filter((tag) => !doc.tags.includes(tag));
+            if (missingTags.length === 0) return Promise.resolve();
             const expectedVersion = readCachedDocumentVersion(queryClient, doc.id) ?? doc.version;
             return runOnlineWithLocalFirstFallback<unknown>({
               engine: syncCtx?.engine,
               runOnline: () =>
                 client.documents.update(doc.id, {
-                  tags: [...doc.tags, cleanTag],
+                  tags: [...doc.tags, ...missingTags],
                   ...(expectedVersion !== undefined ? { expectedVersion } : {}),
                 }),
               runLocalFirst: () =>
                 localPatchMeta.mutateAsync({
                   documentId: doc.id,
-                  addTags: [cleanTag],
+                  addTags: missingTags,
                   ...(expectedVersion !== undefined ? { expectedVersion } : {}),
                 }),
             });
           }),
         );
-        return { cleanTag, count: targets.length };
+        return { cleanTags, count: targets.length };
       },
       onSuccessInvalidate: ({ data, queryClient: qc }) =>
-        data.cleanTag ? inkadeInvalidations.documentChanged(qc) : [],
+        data.cleanTags.length > 0 ? inkadeInvalidations.documentChanged(qc) : [],
     },
     {
       networkMode: "always",
-      onSuccess: ({ cleanTag, count }) => {
-        if (!cleanTag) return;
+      onSuccess: ({ cleanTags, count }) => {
+        if (cleanTags.length === 0) return;
         onBulkTagApplied();
         onClearSelection();
-        inkadeNotifier.success(t("library.bulkTaggedToast", { tag: cleanTag, count }));
+        inkadeNotifier.success(t("library.bulkTaggedToast", { tag: cleanTags.join(", "), count }));
       },
       onError: async (err) => {
         if (isDocumentVersionConflict(err)) {

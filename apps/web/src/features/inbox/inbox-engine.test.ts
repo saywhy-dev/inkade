@@ -474,4 +474,48 @@ describe("inbox core unification", () => {
       }),
     ).toBe(7);
   });
+
+  test("derives non-doc thread exception unread state from server AdeThreadBinding.unreadResult", () => {
+    const nowMs = Date.parse("2026-11-24T12:00:00.000Z");
+    const doc = makeDoc({ id: asDocumentId("doc_srv_unread"), kind: "article" });
+    const conflictDoc = makeDoc({ id: asDocumentId("doc_srv_conflict"), kind: "article" });
+    const bindings: AdeThreadBinding[] = [
+      makeBinding({
+        id: asThreadBindingId("bnd_q_read"),
+        target: { entityType: "document", entityId: doc.id },
+        status: "waiting_input",
+        unreadResult: false,
+        pendingApproval: {
+          id: asApprovalId("apr_r"),
+          action: "Proceed",
+          risk: "low",
+          requestKind: "blocking_question",
+          question: "Continue?",
+        },
+      }),
+      makeBinding({
+        id: asThreadBindingId("bnd_fail_unread"),
+        target: { entityType: "document", entityId: doc.id },
+        status: "failed",
+        unreadResult: true,
+        lastSummary: "Errored",
+      }),
+      makeBinding({
+        id: asThreadBindingId("bnd_cfl_1"),
+        target: { entityType: "document", entityId: conflictDoc.id },
+        status: "running",
+        unreadResult: false,
+      }),
+      makeBinding({
+        id: asThreadBindingId("bnd_cfl_2"),
+        target: { entityType: "document", entityId: conflictDoc.id },
+        status: "running",
+        unreadResult: true,
+      }),
+    ];
+    const res = buildUnifiedInboxEntries({ docs: [doc, conflictDoc], bindings, nowMs });
+    expect(res.active.find((e) => e.id === "apr:bnd_q_read")?.unread).toBe(false);
+    expect(res.active.find((e) => e.id === "fail:bnd_fail_unread")?.unread).toBe(true);
+    expect(res.active.find((e) => e.kind === "conflict")?.unread).toBe(true);
+  });
 });

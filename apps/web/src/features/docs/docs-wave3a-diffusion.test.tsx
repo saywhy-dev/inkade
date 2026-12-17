@@ -100,7 +100,8 @@ describe("Wave 3A docs menu alignment and zero-width hover actions", () => {
     expect(checkedRow).not.toBeUndefined();
     expect(plainEditRow).not.toBeUndefined();
     expect(plainViewRow).not.toBeUndefined();
-    expect(plainEditRow?.getAttribute("data-inset")).toBe("true");
+    expect(checkedRow?.getAttribute("data-inkade-checkbox-align")).toBe("end");
+    expect(plainEditRow?.getAttribute("data-inset")).toBeNull();
     expect(plainEditRow?.className).not.toContain("ps-[var(--cui-popup-item-inset)]");
     expect(plainViewRow?.getAttribute("data-inset")).toBeNull();
   });
@@ -177,10 +178,10 @@ describe("Wave 3A docs menu alignment and zero-width hover actions", () => {
       'button[aria-label="Remove property color"]',
     );
     expect(deleteBtn).not.toBeUndefined();
-    expect(deleteBtn?.className).toContain("absolute");
-    expect(deleteBtn?.className).toContain("right-0");
+    expect(deleteBtn?.className).toContain("shrink-0");
+    expect(deleteBtn?.className).not.toContain("absolute");
     expect(deleteBtn?.className).toContain("md:opacity-0");
-    expect(deleteBtn?.parentElement?.className).toContain("relative");
+    expect(deleteBtn?.parentElement?.className).toContain("flex");
     act(() => {
       deleteBtn?.click();
     });

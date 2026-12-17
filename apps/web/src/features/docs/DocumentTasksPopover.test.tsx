@@ -104,7 +104,7 @@ describe("DocumentTasksPopover (V2 TaskRecord + EntityLinkRecord)", () => {
     expect(html).toBe("");
   });
 
-  it("renders null (0px) when no linked tasks exist", async () => {
+  it("renders quick-add pill at 0 linked tasks when editable, and renders null when readOnly at 0 linked tasks", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const doc = makeTestDoc({ id: asDocumentId("doc_zero_tasks") });
     const client = createTestInkadeClient();
@@ -113,16 +113,32 @@ describe("DocumentTasksPopover (V2 TaskRecord + EntityLinkRecord)", () => {
     client.workflows.listStates = () => Promise.resolve([]);
     client.tags.list = () => Promise.resolve([]);
 
-    rendered = await renderWithApp(<DocumentTasksPopover doc={doc} isReadOnly={false} />, {
+    rendered = await renderWithApp(<DocumentTasksPopover doc={doc} isReadOnly />, {
       container: harness.container,
       client,
     });
-
     await act(async () => {
       await Promise.resolve();
     });
     expect(harness.container.querySelector('[data-testid="doc-meta-tasks-pill"]')).toBeNull();
     expect(harness.container.innerHTML).toBe("");
+    await rendered.unmount();
+
+    rendered = await renderWithApp(<DocumentTasksPopover doc={doc} isReadOnly={false} />, {
+      container: harness.container,
+      client,
+    });
+    const pill = await waitForCondition(
+      () => harness!.container.querySelector('[data-testid="doc-meta-tasks-pill"]'),
+      { label: "0/0 mutable tasks pill" },
+    );
+    expect(pill.textContent).toContain("0/0");
+    clickElement(pill);
+    const popover = await waitForCondition(
+      () => harness!.document.body.querySelector('[data-testid="doc-tasks-popover"]'),
+      { label: "0-task quick-add popover" },
+    );
+    expect(popover.querySelector('[data-testid="doc-tasks-quick-add-input"]')).not.toBeNull();
   });
 
   it("displays done/total pill, toggles task completion, and quick-adds via Task + EntityLink", async () => {
@@ -201,7 +217,10 @@ describe("DocumentTasksPopover (V2 TaskRecord + EntityLinkRecord)", () => {
     );
 
     const pill = await waitForCondition(
-      () => harness!.container.querySelector('[data-testid="doc-meta-tasks-pill"]'),
+      () => {
+        const el = harness!.container.querySelector('[data-testid="doc-meta-tasks-pill"]');
+        return el?.textContent?.includes("1/2") ? el : null;
+      },
       { label: "doc meta tasks pill" },
     );
     expect(pill.textContent).toContain("1/2");
@@ -367,7 +386,7 @@ describe("DocumentTasksPopover (V2 TaskRecord + EntityLinkRecord)", () => {
     });
     const queryClient = createTestQueryClient();
     queryClient.setQueryData(
-      inkadeQueryKeys.tasks({ spaceId: doc.spaceId, includeCompleted: true, limit: 200 }),
+      inkadeQueryKeys.tasks({ includeCompleted: true, limit: 200 }),
       [openTask],
     );
     queryClient.setQueryData(
@@ -388,7 +407,10 @@ describe("DocumentTasksPopover (V2 TaskRecord + EntityLinkRecord)", () => {
     );
 
     const pill = await waitForCondition(
-      () => harness!.container.querySelector('[data-testid="doc-meta-tasks-pill"]'),
+      () => {
+        const el = harness!.container.querySelector('[data-testid="doc-meta-tasks-pill"]');
+        return el?.textContent?.includes("0/1") ? el : null;
+      },
       { label: "offline tasks pill" },
     );
     expect(pill.textContent).toContain("0/1");
@@ -424,5 +446,52 @@ describe("DocumentTasksPopover (V2 TaskRecord + EntityLinkRecord)", () => {
     const muts = await outboxStore.listMutations();
     expect(muts.map((m) => m.op.op)).toEqual(["object.patch", "object.upsert", "relation.mutate"]);
     expect(networkCalls).toBe(0);
+  });
+
+  it("includes linked tasks from other spaces without filtering tasks by doc.spaceId", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const doc = makeTestDoc({
+      id: asDocumentId("doc_cross_space_tasks"),
+      spaceId: asSpaceId("spc_research"),
+    });
+    const otherSpaceTask = makeTestTask({
+      id: asTaskId("tsk_other_space_1"),
+      spaceId: asSpaceId("spc_work"),
+      title: "Cross-space follow-up",
+      completedAt: null,
+      statusId: asWorkflowStateId("wst_todo"),
+    });
+    const link: EntityLinkRecord = makeTaskDocLink(otherSpaceTask.id, doc.id, asSpaceId("spc_work"));
+
+    let queriedParams: unknown = null;
+    const client = createTestInkadeClient();
+    client.tasks.list = (params) => {
+      queriedParams = params ?? {};
+      return Promise.resolve([otherSpaceTask]);
+    };
+    client.links.list = (params) => Promise.resolve(params?.dstId === doc.id ? [link] : []);
+    client.workflows.listStates = () =>
+      Promise.resolve([makeTestWorkflowState({ id: otherSpaceTask.statusId, category: "unstarted" })]);
+
+    rendered = await renderWithApp(<DocumentTasksPopover doc={doc} isReadOnly={false} />, {
+      container: harness.container,
+      client,
+    });
+
+    const pill = await waitForCondition(
+      () => {
+        const el = harness!.container.querySelector('[data-testid="doc-meta-tasks-pill"]');
+        return el?.textContent?.includes("0/1") ? el : null;
+      },
+      { label: "cross-space linked task pill" },
+    );
+    expect(pill.textContent).toContain("0/1");
+    expect((queriedParams as { spaceId?: string } | null)?.spaceId).toBeUndefined();
+    clickElement(pill);
+    const popover = await waitForCondition(
+      () => harness!.document.body.querySelector('[data-testid="doc-tasks-popover"]'),
+      { label: "cross-space popover" },
+    );
+    expect(popover.textContent).toContain("Cross-space follow-up");
   });
 });

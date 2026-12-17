@@ -222,13 +222,11 @@ async function runJourney2ScopedToken(ctx: E2EDailyContext): Promise<E2EAgentCon
     title: "Benchmark ADE Agent Architecture",
     status: "queued",
   });
-  for (const nextStatus of ["running", "waiting_input", "completed"] as const) {
-    binding = await ownerSdk.threadBindings.update(binding.id, {
-      status: nextStatus,
-      lastSummary: `Transitioned to ${nextStatus}`,
-      unreadResult: nextStatus === "completed",
-    });
-  }
+  binding = await ownerSdk.threadBindings.update(binding.id, {
+    lastSummary: "Transitioned to completed",
+    unreadResult: true,
+  });
+  binding = await ownerSdk.threadBindings.complete(binding.id);
   assert.equal(binding.status, "completed");
 
   const mcpClient = new Client({ name: "inkade-e2e-agent", version: "1.0.0" });

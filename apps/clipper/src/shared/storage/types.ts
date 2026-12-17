@@ -53,7 +53,6 @@ export interface ClipperSettings {
   readonly accentPreset: ClipperAccentPreset;
   readonly uiSkinId: UiSkinIdPref;
   readonly iconPackPreference: IconPackPreferencePref;
-  readonly followMainAppAppearance: boolean;
   readonly disabledToolbarDomains: readonly string[];
   readonly locale: InkadeLocale;
   readonly aiProvider: ClipperAiProviderConfig;

@@ -1,4 +1,5 @@
 import type { CreateTaskInput, SpaceId } from "@inkade/core";
+import { resolveUserTimeZone } from "../tasks/agenda/agenda-timezone.ts";
 import { resolveTaskComposerIntent } from "../tasks/composer/task-composer-intent.ts";
 
 export interface ResolveDailyQuickTaskInput {
@@ -37,6 +38,7 @@ export function resolveDailyQuickTaskInput(input: ResolveDailyQuickTaskInput): C
     priority: fields.priority,
     recurrenceRule: fields.recurrenceRule,
     ...(fields.tags.length > 0 ? { tags: [...fields.tags] } : {}),
+    timezone: resolveUserTimeZone(),
     parseQuickSyntax: false,
     referenceDate: input.activeDate,
   };

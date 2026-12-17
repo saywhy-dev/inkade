@@ -20,6 +20,7 @@ import { PlusIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useState } from "react";
 import { CreateWorkspaceDialog } from "../../components/CreateWorkspaceDialog.tsx";
+import { ViewLoadErrorCard } from "../../features/shell/ViewLoadErrorCard.tsx";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { getWorkspaceRoleLabel } from "../../features/shell/workspace-role-labels.ts";
 import { setActiveWorkspaceId } from "../../lib/api.ts";
@@ -264,14 +265,33 @@ export function WorkspaceSettings(): React.ReactElement {
     handleRenameSubmit,
   } = useWorkspaceSettingsController();
 
-  if (whoamiQuery.isPending || !whoami) {
+  if (whoamiQuery.isPending) {
     return (
       <div className="flex flex-col gap-6">
         <SettingsSectionHeader
           description={t("settings.sectionWorkspaceDesc")}
           title={t("settings.sectionWorkspaceLabel")}
         />
-        {whoamiQuery.isPending ? <SettingsGroupSkeleton rows={2} showGroupHeader variant="account" /> : null}
+        <SettingsGroupSkeleton rows={2} showGroupHeader variant="account" />
+      </div>
+    );
+  }
+
+  if (whoamiQuery.isError || !whoami) {
+    return (
+      <div className="flex flex-col gap-6">
+        <SettingsSectionHeader
+          description={t("settings.sectionWorkspaceDesc")}
+          title={t("settings.sectionWorkspaceLabel")}
+        />
+        <ViewLoadErrorCard
+          description={t("settings.workspaceLoadFailedDesc")}
+          onRetry={() => {
+            void whoamiQuery.refetch();
+          }}
+          testId="workspace-settings-error"
+          title={t("settings.workspaceLoadFailedTitle")}
+        />
       </div>
     );
   }

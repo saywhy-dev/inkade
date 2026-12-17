@@ -93,6 +93,7 @@ export interface CreateApiTokenRecordInput extends CreateApiTokenInput {
   readonly id?: ApiTokenId | undefined;
   readonly tokenHash: string;
   readonly tokenPrefix: string;
+  readonly issuerRef?: string | null | undefined;
 }
 
 export interface ApiTokenWithHash {

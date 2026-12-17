@@ -101,9 +101,11 @@ function SyncStatusMetricsGrid({
 
 interface SyncStatusPopoverActionsProps {
   readonly state: SyncStatusPillProps["state"];
+  readonly degraded?: SyncStatusPillProps["degraded"];
   readonly syncingBusy: boolean;
   readonly exportingEscape: boolean;
   readonly onSyncNow?: (() => void | Promise<void>) | undefined;
+  readonly onRetryStart?: (() => void | Promise<void>) | undefined;
   readonly onOpenConflicts?: (() => void) | undefined;
   readonly onExportEscapeZip?: (() => void | Promise<void>) | undefined;
   readonly onOpenSyncSettings?: (() => void) | undefined;
@@ -111,9 +113,11 @@ interface SyncStatusPopoverActionsProps {
 
 function SyncStatusPopoverActions({
   state,
+  degraded,
   syncingBusy,
   exportingEscape,
   onSyncNow,
+  onRetryStart,
   onOpenConflicts,
   onExportEscapeZip,
   onOpenSyncSettings,
@@ -135,7 +139,21 @@ function SyncStatusPopoverActions({
 
   return (
     <div className="flex flex-col gap-1.5">
-      {onSyncNow ? (
+      {degraded?.degraded && onRetryStart ? (
+        <Button
+          className="w-full justify-start"
+          disabled={syncingBusy}
+          loading={syncingBusy}
+          onClick={() => runSyncCallback(onRetryStart, t("common.unknownError"))}
+          size="xs"
+          variant="outline"
+        >
+          <RefreshIcon className="size-3.5" />
+          <span>{t("sync.actionRetryLocalStorage")}</span>
+        </Button>
+      ) : null}
+
+      {onSyncNow && !degraded?.degraded ? (
         <Button
           className="w-full justify-start"
           disabled={syncNowDisabled}
@@ -197,9 +215,11 @@ function SyncStatusPopoverActions({
  */
 export function SyncStatusPill({
   state,
+  degraded,
   syncingBusy = false,
   exportingEscape = false,
   onSyncNow,
+  onRetryStart,
   onOpenConflicts,
   onExportEscapeZip,
   onOpenSyncSettings,
@@ -263,16 +283,34 @@ export function SyncStatusPill({
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-foreground">{t("sync.popoverTitle")}</span>
             <div className="flex items-center gap-1">
+              {degraded?.degraded ? (
+                <Badge size="sm" variant="warning">
+                  {t("sync.degradedDirectOnlineBadge")}
+                </Badge>
+              ) : null}
               <Badge size="sm" variant={state.online ? "success" : "warning"}>
                 {state.online ? t("sync.connectionOnline") : t("sync.connectionOffline")}
               </Badge>
-              <Badge size="sm" variant="outline">
-                {state.isLeader ? t("sync.roleLeader") : t("sync.roleFollower")}
-              </Badge>
+              {!degraded?.degraded ? (
+                <Badge size="sm" variant="outline">
+                  {state.isLeader ? t("sync.roleLeader") : t("sync.roleFollower")}
+                </Badge>
+              ) : null}
             </div>
           </div>
 
           <SyncStatusMetricsGrid state={state} />
+
+          {degraded?.degraded ? (
+            <p
+              className="break-words rounded-md border border-warning/35 bg-warning/10 px-2.5 py-1.5 text-[11px] text-warning-text"
+              data-testid="sync-degraded-recovery-hint"
+            >
+              {degraded.kind === "opfs_locked"
+                ? t("sync.opfsLockedRecoveryHint")
+                : t("sync.storageInitFailedRecoveryHint")}
+            </p>
+          ) : null}
 
           {state.lastError || (state.protocolMismatchBlocked && state.blockedReason) ? (
             <p className="break-words rounded-md border border-destructive/25 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive-text">
@@ -283,10 +321,12 @@ export function SyncStatusPill({
           <Separator />
 
           <SyncStatusPopoverActions
+            degraded={degraded}
             exportingEscape={exportingEscape}
             onExportEscapeZip={onExportEscapeZip}
             onOpenConflicts={onOpenConflicts ? handleOpenConflicts : undefined}
             onOpenSyncSettings={onOpenSyncSettings}
+            onRetryStart={onRetryStart}
             onSyncNow={onSyncNow}
             state={state}
             syncingBusy={syncingBusy}

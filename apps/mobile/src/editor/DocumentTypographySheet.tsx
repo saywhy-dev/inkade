@@ -23,7 +23,6 @@ import {
   buildFontSizePreferencesPatch,
   buildPaperPreferencesPatch,
   buildReaderFontPreferencesPatch,
-  buildSurfacePreferencesPatch,
   FONT_SIZE_OPTIONS,
   PAPER_OPTIONS,
   READER_FONT_OPTIONS,
@@ -195,7 +194,6 @@ export function DocumentTypographySheet({
     setSurfacePreference(nextSurface);
     const resolvedSurface = resolveEffectiveSurface(nextSurface, systemScheme);
     onThemeChange?.({ ...currentCanvasPayload, surface: resolvedSurface });
-    persistRemotePatch(buildSurfacePreferencesPatch(nextSurface));
   };
 
   return (

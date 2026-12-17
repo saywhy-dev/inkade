@@ -4,9 +4,9 @@ import type { DocumentId } from "@inkade/core";
 import type { Editor } from "@tiptap/react";
 import type React from "react";
 import { useState } from "react";
-import { createPortal } from "react-dom";
+import { EditorPortal } from "../../core/EditorPortal.tsx";
 import { EditorContextMenu, type EditorContextMenuState } from "./EditorContextMenu.tsx";
-import { getActiveInkadeSkin, resolveEditorDomAnchor } from "./floating-menu-helpers.ts";
+import { resolveEditorDomAnchor } from "./floating-menu-helpers.ts";
 import { TableEdgeRailButtons } from "./TableEdgeRailButtons.tsx";
 import {
   isTableRectVisible,
@@ -22,7 +22,7 @@ import {
 export interface TableEdgeHandlesProps {
   readonly editor: Editor;
   readonly onOpenDocument?: ((docId: DocumentId) => void) | undefined;
-  readonly onOpenWikilink?: ((target: string, event?: React.MouseEvent) => void) | undefined;
+  readonly onOpenWikilink?: ((target: string, event?: MouseEvent | React.MouseEvent) => void) | undefined;
   readonly onExtractBlockToDocument?:
     | ((payload: {
         readonly markdown: string;
@@ -56,15 +56,13 @@ export function TableEdgeHandles({
   const viewport = resolveViewportSize();
   const rect = measurement?.rect ?? null;
   const rectVisible = isTableRectVisible(rect, viewport);
+  if ((!measurement || !rectVisible) && menuState === null) {
+    return null;
+  }
   const isTouchOrNarrow = isTouchOrNarrowTableViewport(viewport);
 
-  if (typeof document === "undefined") return null;
-
-  return createPortal(
-    <div
-      className="contents"
-      data-skin={getActiveInkadeSkin(resolveEditorDomAnchor(editor))}
-    >
+  return (
+    <EditorPortal anchor={resolveEditorDomAnchor(editor)} overlay={menuState !== null}>
       {measurement && rectVisible ? (
         <div
           className="pointer-events-none fixed inset-0 z-[var(--z-popup)]"
@@ -91,7 +89,6 @@ export function TableEdgeHandles({
         onOpenDocument={onOpenDocument}
         onOpenWikilink={onOpenWikilink}
       />
-    </div>,
-    document.body,
+    </EditorPortal>
   );
 }

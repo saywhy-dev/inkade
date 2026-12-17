@@ -5,8 +5,10 @@ import {
   asEntityCommentId,
   asEntityPropertySchemaId,
   asLinkId,
+  asOutlineNodeId,
   asSpaceId,
   asTaskId,
+  asThreadBindingId,
   asWorkflowStateId,
   asWorkspaceId,
   type CreateTaskInput,
@@ -28,7 +30,7 @@ import {
   SyncEngine,
 } from "@inkade/sync-engine";
 import { Tabs } from "@inkade/ui";
-import { act, useState } from "react";
+import { act, useState, type SetStateAction } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   installWebDomHarness,
@@ -57,6 +59,7 @@ import {
 import { DocumentTasksPopover } from "./DocumentTasksPopover.tsx";
 import { InspectorAnnotationsTab } from "./inspector/InspectorAnnotationsTab.tsx";
 import { useInspectorAnnotationsData } from "./inspector/useInspectorAnnotationsData.ts";
+import { useDocumentHighlightMutations } from "./useDocumentHighlightMutations.ts";
 import {
   partitionEntityComments,
   useDocumentSecondaryQueries,
@@ -323,7 +326,10 @@ describe("Docs V2 (EntityCommentRecord, EntityLinkRecord, TaskRecord + promoteCh
     });
 
     const pill = await waitForCondition(
-      () => harness!.container.querySelector('[data-testid="doc-meta-tasks-pill"]'),
+      () => {
+        const el = harness!.container.querySelector('[data-testid="doc-meta-tasks-pill"]');
+        return el?.textContent?.includes("1/2") ? el : null;
+      },
       { label: "doc tasks pill rendered" },
     );
     expect(pill.textContent).toContain("1/2");
@@ -388,7 +394,7 @@ describe("Docs V2 (EntityCommentRecord, EntityLinkRecord, TaskRecord + promoteCh
       },
     });
     const queryClient = createTestQueryClient();
-    queryClient.setQueryData(inkadeQueryKeys.tasks({ spaceId: doc.spaceId, includeCompleted: true, limit: 200 }), [openTask]);
+    queryClient.setQueryData(inkadeQueryKeys.tasks({ includeCompleted: true, limit: 200 }), [openTask]);
     queryClient.setQueryData(inkadeQueryKeys.entityLinks({ dstType: "document", dstId: doc.id }), [link]);
     queryClient.setQueryData(inkadeQueryKeys.entityLinks({ srcType: "document", srcId: doc.id }), []);
     queryClient.setQueryData(inkadeQueryKeys.workflowStates({}), [todoState, doneState]);
@@ -474,7 +480,6 @@ describe("Docs V2 (EntityCommentRecord, EntityLinkRecord, TaskRecord + promoteCh
         today: "2026-12-01",
         isReadOnly: false,
         viewModeOverride: "read",
-        showAgentDiff: false,
         shareOpen: false,
       });
       const annotations = useInspectorAnnotationsData({
@@ -887,5 +892,251 @@ describe("Docs V2 (EntityCommentRecord, EntityLinkRecord, TaskRecord + promoteCh
     expect(harness.container.querySelector('[data-testid="body-drafts"]')?.textContent).toContain(
       "Draft that fails",
     );
+  });
+
+  it("does not overwrite parent comment or call client.comments.dispatch when posting an @agent reply", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const doc = makeTestDoc({ id: asDocumentId("doc_reply_mention_1") });
+    const parentId = asEntityCommentId("cmt_parent_1");
+    const mentionBindingId = asThreadBindingId("bnd_agent_1");
+    const replyCalls: unknown[] = [];
+    const updateCalls: unknown[] = [];
+    const dispatchCalls: unknown[] = [];
+
+    const client = createTestInkadeClient();
+    client.comments.reply = (commentId, input) => {
+      replyCalls.push({ commentId, input });
+      return Promise.resolve(
+        makeTestComment({
+          id: asEntityCommentId("cmt_reply_1"),
+          targetId: doc.id,
+          parentId,
+          bodyMarkdown: input.bodyMarkdown,
+        }),
+      );
+    };
+    client.comments.update = (commentId, input) => {
+      updateCalls.push({ commentId, input });
+      return Promise.resolve(makeTestComment({ id: commentId, targetId: doc.id }));
+    };
+    client.comments.dispatch = (commentId, input) => {
+      dispatchCalls.push({ commentId, input });
+      return Promise.resolve({
+        comment: makeTestComment({ id: commentId, targetId: doc.id }),
+        wakeEvent: null,
+        binding: null,
+      });
+    };
+
+    const ref: { current: ReturnType<typeof useDocumentHighlightMutations> | null } = { current: null };
+    function Probe() {
+      ref.current = useDocumentHighlightMutations({
+        t: ((key: string) => key) as unknown as Parameters<typeof useDocumentHighlightMutations>[0]["t"],
+        documentId: doc.id,
+        spaceId: doc.spaceId,
+      });
+      return null;
+    }
+
+    rendered = await renderWithApp(<Probe />, { container: harness.container, client });
+    await act(async () => {
+      await ref.current!.handleAddCommentReply(parentId, "@Agent check section", { mentionBindingId });
+    });
+
+    expect(replyCalls).toEqual([
+      {
+        commentId: parentId,
+        input: { bodyMarkdown: "@Agent check section", mentionBindingId },
+      },
+    ]);
+    expect(updateCalls).toEqual([]);
+    expect(dispatchCalls).toEqual([]);
+  });
+
+  it("wires Inspector batch AI revise, selectedIds, linkedTasksByCommentId, deliveryReceipts, and onAskFromComment through shared context", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const doc = makeTestDoc({
+      id: asDocumentId("doc_m4_shared_ctx"),
+      contentMarkdown: "# Doc\n\nTarget sentence.",
+    });
+    const comment = makeTestComment({
+      id: asEntityCommentId("cmt_m4_1"),
+      targetId: doc.id,
+      anchor: { quote: "Target sentence." },
+      bodyMarkdown: "Clarify wording",
+    });
+    const linkedTask = makeTestTask({
+      id: asTaskId("tsk_m4_linked_1"),
+      spaceId: asSpaceId("spc_other"),
+      title: "Cross-space comment task",
+    });
+    const taskLink: EntityLinkRecord = {
+      ...makeTaskDocLink(linkedTask.id, doc.id, doc.spaceId),
+      anchor: { blockKey: comment.id },
+    };
+    const diffCalls: boolean[] = [];
+    const batchReadyCalls: string[] = [];
+    const askedComments: string[] = [];
+    const client = createTestInkadeClient();
+    client.comments.list = () => Promise.resolve([comment]);
+    client.comments.dispatch = (commentId) =>
+      Promise.resolve({
+        comment: makeTestComment({ id: commentId, targetId: doc.id }),
+        wakeEvent: null,
+        binding: null,
+      });
+    client.documents.get = () => Promise.resolve(doc);
+    client.documents.update = (_id, patch) =>
+      Promise.resolve({ ...doc, contentMarkdown: patch.contentMarkdown ?? doc.contentMarkdown, version: doc.version + 1 });
+    client.ai.rewriteStream = () => Promise.resolve("# Doc\n\nClarified sentence.");
+
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(
+      inkadeQueryKeys.entityComments({ targetType: "document", targetId: doc.id, limit: 200 }),
+      [comment],
+    );
+    queryClient.setQueryData(inkadeQueryKeys.entityLinks({ dstType: "document", dstId: doc.id }), [taskLink]);
+    queryClient.setQueryData(inkadeQueryKeys.tasks({ includeCompleted: true, limit: 200 }), [linkedTask]);
+    queryClient.setQueryData(inkadeQueryKeys.workflowStates({}), []);
+    queryClient.setQueryData(inkadeQueryKeys.bridgeSessions({ status: "online" }), []);
+
+    let latestUi: ReturnType<typeof useDocumentAnnotationUiState> | null = null;
+    function SharedInspectorHost() {
+      const [activeCommentId, setActiveCommentId] = useState<EntityCommentId | null>(null);
+      const [statusFilter, setStatusFilter] = useState<MarginaliaStatusFilter>("all");
+      const baseUi = useDocumentAnnotationUiState({
+        documentId: doc.id,
+        activeCommentId,
+        setActiveCommentId,
+        statusFilter,
+        setStatusFilter,
+      });
+      const sharedUi = {
+        ...baseUi,
+        setShowAgentDiff: (next: SetStateAction<boolean>) => {
+          diffCalls.push(typeof next === "function" ? next(false) : next);
+        },
+        onBatchRevisionReady: ({ matchedCommentIds }: { readonly matchedCommentIds: readonly EntityCommentId[] }) => {
+          batchReadyCalls.push(...matchedCommentIds);
+        },
+        onAskFromComment: (target: EntityCommentRecord) => {
+          askedComments.push(target.id);
+        },
+      };
+      latestUi = sharedUi;
+      return (
+        <DocumentAnnotationUiProvider value={sharedUi}>
+          <InnerInspectorHarness />
+        </DocumentAnnotationUiProvider>
+      );
+    }
+
+    function InnerInspectorHarness() {
+      const annotations = useInspectorAnnotationsData({
+        open: true,
+        doc,
+        documentId: doc.id,
+        spaceId: doc.spaceId,
+        isReadOnly: false,
+      });
+      return (
+        <Tabs value="annotations">
+          <InspectorAnnotationsTab
+            annotations={annotations}
+            bindings={[]}
+            doc={doc}
+            isReadOnly={false}
+          />
+        </Tabs>
+      );
+    }
+
+    rendered = await renderWithApp(<SharedInspectorHost />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+
+    const card = await waitForCondition(
+      () => harness!.container.querySelector<HTMLElement>(`[data-marginalia-comment-id="${comment.id}"]`),
+      { label: "inspector comment card" },
+    );
+    await waitForCondition(
+      () => (card.textContent?.includes("Cross-space comment task") ? true : null),
+      { label: "linked task badge rendered on inspector card" },
+    );
+
+    const askBtn = Array.from(card.querySelectorAll("button")).find((btn) =>
+      btn.getAttribute("aria-label")?.includes("Ask") || btn.textContent?.includes("Ask"),
+    );
+    expect(askBtn).toBeDefined();
+    clickElement(askBtn);
+    expect(askedComments).toEqual([comment.id]);
+
+    const checkbox = card.querySelector<HTMLElement>('[role="checkbox"]');
+    expect(checkbox).not.toBeNull();
+    clickElement(checkbox);
+    await waitForCondition(() => (latestUi?.selectedIds.has(comment.id) ? true : null), {
+      label: "shared selectedIds updated from inspector",
+    });
+
+    const sendTrigger = harness.container.querySelector<HTMLButtonElement>(
+      '[data-testid="marginalia-batch-send-trigger"]',
+    );
+    expect(sendTrigger).not.toBeNull();
+    clickElement(sendTrigger);
+    const aiReviseBtn = await waitForCondition(
+      () => harness!.document.body.querySelector<HTMLElement>('[data-testid="marginalia-batch-ai-rewrite"]'),
+      { label: "AI revise menu item rendered" },
+    );
+    clickElement(aiReviseBtn);
+    await waitForCondition(() => diffCalls.includes(true) && batchReadyCalls.includes(comment.id), {
+      label: "inspector batch AI rewrite triggered onBatchRevisionReady and setShowAgentDiff",
+    });
+  });
+
+  it("BacklinksPanel resolves outline_node backlinks via sourceNodes and navigates with nodeId", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const outlineDoc = makeTestDoc({
+      id: asDocumentId("doc_outline_src"),
+      kind: "outline",
+      title: "Weekly Outline",
+    });
+    const nodeId = asOutlineNodeId("nd_back_1");
+    const outlineLinks: EntityLinkRecord[] = [
+      {
+        id: asLinkId("lnk_outline_1"),
+        workspaceId: outlineDoc.workspaceId,
+        srcType: "outline_node",
+        srcId: nodeId,
+        srcSpaceId: outlineDoc.spaceId,
+        dstType: "document",
+        dstId: "doc_target_outline",
+        dstSpaceId: outlineDoc.spaceId,
+        dstUnresolvedKey: null,
+        relationKind: "wikilink",
+        anchor: { anchorText: "Target", contextSnippet: "Outline bullet [[Target]]", nodeId },
+        reanchorStatus: "anchored",
+        version: 1,
+        createdAt: WEB_TEST_ISO,
+        updatedAt: WEB_TEST_ISO,
+      },
+    ];
+    const navigated: Array<[string, string | null]> = [];
+    rendered = await renderWithApp(
+      <BacklinksPanel
+        links={outlineLinks}
+        onNavigate={(docId, srcNodeId) => navigated.push([docId, srcNodeId])}
+        sourceDocuments={[outlineDoc]}
+        sourceNodes={[{ id: nodeId, documentId: outlineDoc.id, contentText: "Bullet item" }]}
+      />,
+      { container: harness.container },
+    );
+
+    expect(harness.container.textContent).toContain("Weekly Outline");
+    expect(harness.container.textContent).toContain("Bullet item");
+    const itemButtons = harness.container.querySelectorAll<HTMLButtonElement>("button");
+    clickElement(itemButtons[1]);
+    expect(navigated).toEqual([[outlineDoc.id, nodeId]]);
   });
 });

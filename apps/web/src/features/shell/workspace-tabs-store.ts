@@ -2,6 +2,7 @@ import { clamp, type DocumentId, type DocumentKind } from "@inkade/core";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { createSafeWebStorage } from "../../lib/storage.ts";
+import { registerScopedClientState } from "../../lib/user-scoped-storage.ts";
 import {
   MAX_CLOSED_TABS,
   matchWorkspaceTab,
@@ -215,3 +216,11 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
     },
   ),
 );
+
+registerScopedClientState("workspace-tabs", {
+  scope: "workspace",
+  storageKey: WORKSPACE_TABS_STORAGE_KEY,
+  reset: () => {
+    useWorkspaceTabsStore.getState().resetAll();
+  },
+});

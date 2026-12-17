@@ -133,7 +133,7 @@ function dispatchOperation(
   if (serverGroup === "outline") {
     return handleOutlineSyncOp(deps, principal, op as SyncOutlineOp, execCtx);
   }
-  return handleEntitySyncOp(deps, principal, op as SyncEntityOp);
+  return handleEntitySyncOp(deps, principal, op as SyncEntityOp, execCtx);
 }
 
 /**

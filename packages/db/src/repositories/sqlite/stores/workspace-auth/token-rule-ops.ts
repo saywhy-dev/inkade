@@ -28,6 +28,7 @@ export function createTokenRuleOps(ctx: SqliteRepoContext) {
         tokenHash: input.tokenHash,
         tokenPrefix: input.tokenPrefix,
         scopeJson: JSON.stringify(input.scope),
+        issuerRef: input.issuerRef ?? null,
         expiresAt: input.expiresAt ?? null,
         revokedAt: null,
         lastUsedAt: null,

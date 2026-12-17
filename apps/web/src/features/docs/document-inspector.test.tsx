@@ -628,8 +628,9 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
       expect(pill?.className).not.toContain("bg-transparent");
       expect(pill?.parentElement?.className).not.toContain("bg-muted/45");
 
+      const pillLabelBtn = pill?.querySelector<HTMLButtonElement>("button:not([data-slot='tag-pill-remove'])");
       act(() => {
-        pill?.click();
+        (pillLabelBtn ?? pill)?.click();
       });
       expect(clickedTag as unknown).toBe("architecture");
 
@@ -978,6 +979,142 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
       await waitForCondition(() => graphDepths.includes(2), { label: "2-hop graph fetch" });
     } finally {
       await app.unmount();
+    }
+  });
+
+  it("renders graph error alert with retry button in InspectorRelationsTab and invokes onRetryGraph", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const doc = makeTestDoc({ id: asDocumentId("doc_graph_err"), title: "Graph Err" });
+    let retryCount = 0;
+
+    const app = await renderWithApp(
+      <Tabs value="relations">
+        <InspectorRelationsTab
+          activeDocumentId={doc.id}
+          allDocs={[doc]}
+          backlinks={[]}
+          backlinksError={false}
+          backlinksPending={false}
+          backlinksView="graph"
+          graphData={undefined}
+          graphDepth={1}
+          graphError
+          graphPending={false}
+          linkingMentionKey={null}
+          onChangeBacklinksView={() => {}}
+          onChangeGraphDepth={() => {}}
+          onLinkMention={() => {}}
+          onNavigateDoc={() => {}}
+          onOpenRelatedDoc={() => {}}
+          onRetryBacklinks={() => {}}
+          onRetryGraph={() => {
+            retryCount += 1;
+          }}
+          onSelectGraphDoc={() => {}}
+          outboundRelations={[]}
+          relatedDocs={[]}
+          relatedPending={false}
+          spaces={[makeTestSpace({ id: doc.spaceId })]}
+          unlinkedMentions={[]}
+        />
+      </Tabs>,
+      { container: harness.container },
+    );
+    try {
+      const alert = await waitForCondition(
+        () => harness!.container.querySelector('[role="alert"]'),
+        { label: "graph error callout" },
+      );
+      const retryBtn = alert.querySelector<HTMLButtonElement>("button");
+      expect(retryBtn).not.toBeNull();
+      act(() => {
+        retryBtn?.click();
+      });
+      expect(retryCount).toBe(1);
+    } finally {
+      await app.unmount();
+    }
+  });
+
+  it("keeps non-revoked expired share links visible and resets DocumentInspectorPanel state on documentId switch", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const active = makeShareLink({ id: asShareLinkId("shr_active_keep"), expiresAt: "2099-01-01T00:00:00.000Z" });
+    const expired = makeShareLink({ id: asShareLinkId("shr_expired_keep"), expiresAt: "2020-01-01T00:00:00.000Z" });
+    const doc1 = makeTestDoc({ id: asDocumentId("doc_insp_switch_1"), title: "Doc One" });
+    const doc2 = makeTestDoc({ id: asDocumentId("doc_insp_switch_2"), title: "Doc Two" });
+
+    const sectionApp = await renderWithApp(
+      <InspectorAttachmentsAndShareSection
+        activeShareLinks={[active]}
+        attachmentBaseUrl="http://localhost"
+        attachments={[]}
+        attachmentsOpen={false}
+        attachmentsPending={false}
+        buildShareUrl={(token) => `http://localhost/share/${token}`}
+        creatingShare={false}
+        isReadOnly={false}
+        onAttachmentsOpenChange={() => {}}
+        onCreateShare={() => {}}
+        onDownloadAttachment={() => {}}
+        onRevokeShare={() => Promise.resolve()}
+        onShareExpiryChange={() => {}}
+        onShareOpenChange={() => {}}
+        shareExpiry="7d"
+        shareLinks={[active, expired]}
+        shareOpen
+      />,
+      { container: harness.container },
+    );
+    try {
+      expect(harness.container.textContent).toContain("Active");
+      expect(harness.container.textContent).toContain("Expired");
+      expect(harness.container.textContent).toContain("2099");
+      expect(harness.container.textContent).toContain("2020");
+    } finally {
+      await sectionApp.unmount();
+    }
+
+    const queryClient = createTestQueryClient();
+    queryClient.setDefaultOptions({
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 5 * 60_000 },
+    });
+    for (const d of [doc1, doc2]) {
+      queryClient.setQueryData(inkadeQueryKeys.document(d.id), d);
+      queryClient.setQueryData(inkadeQueryKeys.threadBindings({ targetType: "document", targetId: d.id }), []);
+      queryClient.setQueryData(inkadeQueryKeys.backlinks(d.id), []);
+      queryClient.setQueryData(inkadeQueryKeys.attachments({ entityType: "document", entityId: d.id }), []);
+      queryClient.setQueryData(inkadeQueryKeys.shareLinks(d.id), []);
+      queryClient.setQueryData(inkadeQueryKeys.entityComments({ targetType: "document", targetId: d.id, limit: 200 }), []);
+    }
+    queryClient.setQueryData(inkadeQueryKeys.spaces(false), [makeTestSpace({ id: doc1.spaceId })]);
+    queryClient.setQueryData(inkadeQueryKeys.documents({ limit: 300 }), [doc1, doc2]);
+    queryClient.setQueryData(inkadeQueryKeys.bridgeSessions({ status: "online" }), []);
+
+    const panelApp = await renderWithApp(
+      <DocumentInspectorPanel documentId={doc1.id} fallbackDoc={doc1} open />,
+      { container: harness.container, queryClient },
+    );
+    try {
+      const relationsTab = await waitForCondition(
+        () => harness!.container.querySelector<HTMLButtonElement>('[data-inspector-tab="relations"]'),
+        { label: "relations tab on doc1" },
+      );
+      act(() => {
+        relationsTab.click();
+      });
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-inspector-section="backlinks"]'),
+        { label: "doc1 relations tab active" },
+      );
+      await panelApp.rerender(
+        <DocumentInspectorPanel documentId={doc2.id} fallbackDoc={doc2} open />,
+      );
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="inspector-outline-panel"]'),
+        { label: "inspector tab reset to outline on doc2 switch" },
+      );
+    } finally {
+      await panelApp.unmount();
     }
   });
 });

@@ -54,7 +54,7 @@ describe("W1 S07-P1-1: thread bindings cannot be re-parented across scope", () =
       status: "running",
       lastSummary: "CONFIDENTIAL: pending approval to delete prod db",
     });
-    await ownerSdk.threadBindings.update(victimBinding.id, {
+    await instance.services.threadBinding.updateBinding(makeOwnerPrincipal(), victimBinding.id, {
       pendingApproval: {
         id: asApprovalId("apr_secret_1"),
         question: "Drop prod db?",

@@ -22,6 +22,19 @@ export {
   type ButtonVariant,
 } from "../control-ui/adapters/inkade-button.tsx";
 export {
+  INKADE_UI_OVERLAY_ATTR,
+  InkadePaperScopeProvider,
+  InkadePortal,
+  isInsideInkadeOverlay,
+  OVERLAY_OWNER_ATTR,
+  useOverlayDismiss,
+  useSkinScopeAttributes,
+  type InkadePortalProps,
+  type InkadeSkinScopeAttributes,
+  type UseOverlayDismissOptions,
+  type UseSkinScopeAttributesOptions,
+} from "../lib/overlay.ts";
+export {
   Card,
   CardAction,
   CardContent,
@@ -30,6 +43,7 @@ export {
   CardHeader,
   CardPanel,
   type CardProps,
+  type CardSurface,
   CardTitle,
 } from "../control-ui/adapters/inkade-card.tsx";
 export { Checkbox, type CheckboxProps } from "@ctrl-ui/react/ui/checkbox";
@@ -227,10 +241,11 @@ export {
 export {
   Tooltip,
   TooltipContent,
+  type TooltipContentProps,
   TooltipCreateHandle,
   TooltipProvider,
   TooltipTrigger,
-} from "../control-ui/adapters/inkade-tooltip.ts";
+} from "../control-ui/adapters/inkade-tooltip.tsx";
 export {
   Table,
   TableBody,
@@ -288,6 +303,7 @@ export {
   DrawerHeader,
   DrawerPanel,
   type DrawerPanelProps,
+  type DrawerPanelScroll,
   DrawerPopup,
   type DrawerPopupProps,
   type DrawerPosition,
@@ -311,6 +327,7 @@ export {
 export {
   Menu,
   MenuCheckboxItem,
+  type MenuCheckboxItemProps,
   MenuGroup,
   MenuGroupLabel,
   MenuItem,
@@ -328,6 +345,7 @@ export {
 export {
   ContextMenu,
   ContextMenuCheckboxItem,
+  type ContextMenuCheckboxItemProps,
   ContextMenuGroup,
   ContextMenuGroupLabel,
   ContextMenuItem,

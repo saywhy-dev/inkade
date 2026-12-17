@@ -4,6 +4,7 @@ import {
   normalizeBaseUrl,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { isInkadeApiError } from "@inkade/sdk";
 import { useInkadeBridgeSessions, useInkadeClient, useInkadeConnectStatus } from "@inkade/sdk/react";
 import { Badge, Button, SettingRow, saveBlob } from "@inkade/ui";
 import { PulseIcon, RefreshIcon } from "@inkade/ui/icons";
@@ -151,7 +152,11 @@ export function BridgeDiagnosticsSection({
       saveBlob(new Blob([copy], { type: "application/zip" }), "inkade-ade-plugins.zip");
       inkadeNotifier.success(t("connect.bundleDownloadedToast"));
     } catch (err) {
-      inkadeNotifier.error(t("connect.bundleNotBuiltToast"), err);
+      const isNotBuilt = isInkadeApiError(err) && err.status === 404;
+      inkadeNotifier.error(
+        t(isNotBuilt ? "connect.bundleNotBuiltToast" : "connect.bundleDownloadFailedToast"),
+        err,
+      );
     } finally {
       setDownloadingBundle(false);
     }

@@ -46,6 +46,8 @@ export interface MarginaliaSharedUiProps {
   readonly onBodyDraftClear?: ((commentId: EntityCommentId) => void) | undefined;
   readonly replyDraftsById?: Readonly<Record<string, string>> | undefined;
   readonly onReplyDraftChange?: ((commentId: EntityCommentId, next: string) => void) | undefined;
+  readonly selectedIds?: ReadonlySet<EntityCommentId> | undefined;
+  readonly onSelectedIdsChange?: ((next: ReadonlySet<EntityCommentId>) => void) | undefined;
 }
 
 export interface MarginaliaOverlayProps extends MarginaliaSharedUiProps {

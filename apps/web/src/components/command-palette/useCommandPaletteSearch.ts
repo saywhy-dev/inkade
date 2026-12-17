@@ -141,8 +141,9 @@ export function useCommandPaletteSearch({
 
   const active = open && !isCommandMode && query.length > 0;
   const activeSearchIdentity = `${query}\u0000${spaceId ?? ""}\u0000${kind ?? ""}\u0000${tag ?? ""}`;
-  const localSearchIndex = webSync?.runtime.searchIndex ?? null;
-  const replicaStore = webSync?.runtime.replicaStore ?? null;
+  const isLocalStorageDegraded = Boolean(webSync?.snapshot.degradedState.degraded);
+  const localSearchIndex = !isLocalStorageDegraded ? (webSync?.runtime.searchIndex ?? null) : null;
+  const replicaStore = !isLocalStorageDegraded ? (webSync?.runtime.replicaStore ?? null) : null;
 
   const searchLocal = useCallback<LocalUnifiedSearchFn>(
     (q, ctx) => executeLocalPaletteSearch(q, ctx, localSearchIndex, replicaStore),

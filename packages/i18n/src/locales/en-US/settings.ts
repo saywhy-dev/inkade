@@ -416,6 +416,8 @@ export const enUSSettings = {
     desktopOnlyShellDesc: "Window shell style only applies inside the desktop app; the web build follows the browser window.",
     accountLoadFailedTitle: "Could not load account details",
     accountLoadFailedDesc: "A network or permission problem. Your notes are unaffected — try again in a moment.",
+    workspaceLoadFailedTitle: "Could not load workspace details",
+    workspaceLoadFailedDesc: "A network or permission problem. Your notes are unaffected — try again in a moment.",
     appearanceShellTitle: "Workspace Shell",
     appearanceShellDesc: "Choose between the floating Inset Studio card or edge-to-edge Classic Flush on desktop.",
     shellInsetLabel: "Inset Studio",
@@ -781,6 +783,12 @@ export const enUSSettings = {
     syncRebuildConfirmTitle: "Rebuild offline replica?",
     syncRebuildConfirmDesc: "Local replica databases are deleted and rebuilt from the server. Pending Outbox mutations are preserved.",
     syncRebuildConfirmAction: "Rebuild replica",
+    syncProtocolDiscardConfirmTitle: "Discard incompatible local offline data?",
+    syncProtocolDiscardConfirmDesc:
+      "This device holds offline data from an incompatible sync protocol. Confirming permanently discards the local replica and outbox, then rebuilds from the server. Export an escape bundle first if you need that data.",
+    syncProtocolDiscardConfirmAction: "Discard and rebuild",
+    aiUnsavedConfirmMessage:
+      "You have unsaved AI gateway changes. Save them, discard them, or keep editing before leaving.",
     replicaRebuildAction: "Rebuild replica now",
     contextPackDeleteConfirmTitle: "Delete context pack?",
     contextPackDeleteConfirmDesc: "Permanently delete context pack \"{{name}}\"? Connected hosts lose this pack immediately.",

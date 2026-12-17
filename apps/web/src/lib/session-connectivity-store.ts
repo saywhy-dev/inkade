@@ -46,6 +46,11 @@ export interface ProtocolMismatchSignal {
   readonly totalCount: number;
 }
 
+export interface SyncRuntimeDegradedSignal {
+  readonly kind: "opfs_locked" | "storage_init_failed";
+  readonly message: string;
+}
+
 export interface SessionConnectivitySignals {
   readonly navigatorOnline: boolean;
   readonly authOfflineFallback: boolean;
@@ -54,6 +59,7 @@ export interface SessionConnectivitySignals {
   readonly realtimeAttempt: number;
   readonly syncAuthAction: SyncAuthActionSignal | null;
   readonly syncPurgeError: string | null;
+  readonly syncRuntimeDegraded?: SyncRuntimeDegradedSignal | null | undefined;
   readonly quotaDegradedLevel: 0 | 1 | 2 | 3;
   readonly pwaUpdate: PwaUpdateSignal;
   readonly safariItp: SafariItpSignal;
@@ -80,6 +86,7 @@ export type GlobalStatusBannerKind =
   | "offline_local"
   | "server_unreachable"
   | "reconnecting"
+  | "sync_degraded"
   | "quota_degraded"
   | "domain_migration"
   | "pwa_update"
@@ -104,6 +111,12 @@ export type GlobalStatusBannerModel =
   | { readonly kind: "offline_local"; readonly tone: "warning" }
   | { readonly kind: "server_unreachable"; readonly tone: "warning" }
   | { readonly kind: "reconnecting"; readonly tone: "warning"; readonly attempt: number }
+  | {
+      readonly kind: "sync_degraded";
+      readonly tone: "warning";
+      readonly degradedKind: "opfs_locked" | "storage_init_failed";
+      readonly message: string;
+    }
   | { readonly kind: "quota_degraded"; readonly tone: "danger" | "warning"; readonly level: 1 | 2 | 3 }
   | {
       readonly kind: "domain_migration";
@@ -224,6 +237,14 @@ export function selectTopGlobalBanner(
           purgeError: state.syncPurgeError,
         };
       }
+      if (state.syncRuntimeDegraded) {
+        return {
+          kind: "sync_degraded",
+          tone: "warning",
+          degradedKind: state.syncRuntimeDegraded.kind,
+          message: state.syncRuntimeDegraded.message,
+        };
+      }
       return selectOnlineAdvisoryBanner(state);
   }
 }
@@ -237,6 +258,7 @@ function createInitialSignals(): SessionConnectivitySignals {
     realtimeAttempt: 0,
     syncAuthAction: null,
     syncPurgeError: null,
+    syncRuntimeDegraded: null,
     quotaDegradedLevel: 0,
     pwaUpdate: { available: false, hasPendingOrDirty: false, dismissed: false, updating: false },
     safariItp: { risk: false, hasPendingOutbox: false, dismissed: false },
@@ -261,6 +283,8 @@ function areStatesEqual(a: SessionConnectivityState, b: SessionConnectivityState
     a.syncAuthAction?.kind === b.syncAuthAction?.kind &&
     a.syncAuthAction?.reason === b.syncAuthAction?.reason &&
     a.syncPurgeError === b.syncPurgeError &&
+    a.syncRuntimeDegraded?.kind === b.syncRuntimeDegraded?.kind &&
+    a.syncRuntimeDegraded?.message === b.syncRuntimeDegraded?.message &&
     a.quotaDegradedLevel === b.quotaDegradedLevel &&
     a.protocolMismatch.blocked === b.protocolMismatch.blocked &&
     a.protocolMismatch.reason === b.protocolMismatch.reason &&
@@ -299,6 +323,12 @@ function areBannersEqual(
       return true;
     case "reconnecting":
       return b.kind === "reconnecting" && a.attempt === b.attempt;
+    case "sync_degraded":
+      return (
+        b.kind === "sync_degraded" &&
+        a.degradedKind === b.degradedKind &&
+        a.message === b.message
+      );
     case "quota_degraded":
       return b.kind === "quota_degraded" && a.level === b.level;
     case "protocol_mismatch":
@@ -355,6 +385,9 @@ export const sessionConnectivityStore = {
   },
   setSyncPurgeError: (syncPurgeError: string | null): void => {
     commitSignals({ ...currentState, syncPurgeError });
+  },
+  setSyncRuntimeDegraded: (syncRuntimeDegraded: SyncRuntimeDegradedSignal | null): void => {
+    commitSignals({ ...currentState, syncRuntimeDegraded });
   },
   setAuthOfflineFallback: (authOfflineFallback: boolean): void => {
     commitSignals({ ...currentState, authOfflineFallback });

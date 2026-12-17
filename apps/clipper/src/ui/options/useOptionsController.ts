@@ -42,7 +42,6 @@ import {
   requestClipperQuarantineRecover,
 } from "../shared/connection-change.ts";
 import { useClipperThemeAndStorageSync } from "../shared/useSettingsSync.ts";
-import { syncAppearanceFromServer } from "../theme.ts";
 import {
   createOptionsConnectionSchema,
   INITIAL_CAPTURE_SETTINGS,
@@ -82,7 +81,6 @@ export function useOptionsController() {
   const [connInfo, setConnInfo] = useState<ClipperConnectionInfo | null>(null);
   const [testing, setTesting] = useState(false);
   const [probing, setProbing] = useState(false);
-  const [syncingAppearance, setSyncingAppearance] = useState(false);
   const [connectionConflict, setConnectionConflict] =
     useState<ClipperConnectionConflict | null>(null);
   const [connectionBusy, setConnectionBusy] = useState<ClipperConnectionDisposition | null>(null);
@@ -163,12 +161,6 @@ export function useOptionsController() {
           const conn = await resolveClipperConnection(client);
           setConnInfo(conn);
           setSpaces(conn.visibleSpaces.filter((s) => s.archivedAt === null));
-          if (loaded.followMainAppAppearance) {
-            const synced = await syncAppearanceFromServer(client, loaded).catch(() => null);
-            if (synced?.synced) {
-              setCapture(pickOptionsCaptureSettings(synced.settings));
-            }
-          }
         } catch (err) {
           setConnInfo(null);
           setSpaces([]);
@@ -392,49 +384,15 @@ export function useOptionsController() {
     [aiForm, saveAiSettings],
   );
 
-  const handleSyncAppearanceNow = useCallback(async () => {
-    const { serverUrl, token } = getConnectionValues();
-    if (!serverUrl.trim() || !token.trim()) {
-      setStatus(statusError(t("clipper.appearanceSyncFailedToast")));
-      return;
-    }
-    setSyncingAppearance(true);
-    try {
-      const current = await loadClipperSettings();
-      const client = createClipperSdkClient({
-        serverUrl: normalizeServerUrl(serverUrl),
-        token: token.trim(),
-      });
-      const res = await syncAppearanceFromServer(client, current, { force: true });
-      if (res.synced) {
-        setCapture(pickOptionsCaptureSettings(res.settings));
-        setStatus(statusSuccess(t("clipper.appearanceSyncedToast")));
-      } else {
-        setStatus(statusError(t("clipper.appearanceSyncFailedToast")));
-      }
-    } catch {
-      setStatus(statusError(t("clipper.appearanceSyncFailedToast")));
-    } finally {
-      setSyncingAppearance(false);
-    }
-  }, [getConnectionValues, setStatus, t]);
-
   const updateCapturePatch = useCallback(
     async (nextPatch: Partial<OptionsCaptureSettings>) => {
       setCapture((prev) => ({ ...prev, ...nextPatch }));
       const saved = await saveClipperSettings(nextPatch);
       setInkadeLocale(saved.locale);
       setLocale(saved.locale);
-      if (nextPatch.followMainAppAppearance === true) {
-        const { serverUrl, token } = getConnectionValues();
-        if (serverUrl.trim() && token.trim()) {
-          void handleSyncAppearanceNow();
-          return;
-        }
-      }
       setStatus(statusSuccess(t("clipper.settingsAutoSavedToast")));
     },
-    [getConnectionValues, handleSyncAppearanceNow, setLocale, setStatus, t],
+    [setLocale, setStatus, t],
   );
 
   const handleClearTagCache = useCallback(async () => {
@@ -579,7 +537,6 @@ export function useOptionsController() {
       connInfo,
       testing,
       probing,
-      syncingAppearance,
       getConnectionValues,
       handleTestConnection,
       handleProbeLocalServer,
@@ -590,7 +547,6 @@ export function useOptionsController() {
       connectionBusy,
       connectionBackupExported,
       handleAiSubmit,
-      handleSyncAppearanceNow,
       handleClearTagCache,
       handleClearDrafts,
       updateCapturePatch,
@@ -614,7 +570,6 @@ export function useOptionsController() {
       connInfo,
       testing,
       probing,
-      syncingAppearance,
       getConnectionValues,
       handleTestConnection,
       handleProbeLocalServer,
@@ -625,7 +580,6 @@ export function useOptionsController() {
       connectionBusy,
       connectionBackupExported,
       handleAiSubmit,
-      handleSyncAppearanceNow,
       handleClearTagCache,
       handleClearDrafts,
       updateCapturePatch,

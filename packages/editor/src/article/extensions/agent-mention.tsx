@@ -6,11 +6,11 @@ import {
   mergeAttributes,
   Node,
   NodeViewWrapper,
-  ReactNodeViewRenderer,
   type ReactNodeViewProps,
 } from "@tiptap/react";
 import type React from "react";
 import { formatAgentMentionMarkdown } from "../../core/agent-mention.ts";
+import { createAtomNodeViewRenderer } from "../../core/extensions/atom-node-view-helpers.ts";
 import {
   readStringAttr,
   readTokenString,
@@ -163,6 +163,6 @@ export const AgentMentionExtension = Node.create<AgentMentionExtensionOptions>({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(AgentMentionNodeView);
+    return createAtomNodeViewRenderer(AgentMentionNodeView);
   },
 });

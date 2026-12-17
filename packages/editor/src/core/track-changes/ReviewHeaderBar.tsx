@@ -152,9 +152,15 @@ export function ReviewHeaderBar({
 
         {hasApplyHandler && hunksCount > 0 && (
           <Button
+            disabled={pendingCount > 0}
             loading={applying}
             onClick={onApply}
             size="xs"
+            title={
+              pendingCount > 0
+                ? t("diff.pendingHunksApplyGuard", { count: pendingCount })
+                : undefined
+            }
             variant="default"
           >
             <CheckIcon />

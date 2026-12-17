@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { asDocumentId, type DocumentRecord } from "@inkade/core";
-import { t } from "@inkade/i18n";
+import { initInkadeI18n, InkadeI18nProvider, t } from "@inkade/i18n";
 import { Editor } from "@tiptap/react";
 import { act, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -352,5 +352,82 @@ describe("Article slash catalog Linear parity", () => {
     expect(rank("toggle")[0]).toBe("toggle");
     expect(rank("view")[0]).toBe("inkade-view");
     expect(rank("task")[0]).toBe("task");
+  });
+
+  it("WikilinkNodeView passes parsed.fullTarget (stripping |Alias) on click and AdeThreadChipNodeView reacts to locale changes", async () => {
+    const openedTargets: string[] = [];
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const doc = {
+      id: asDocumentId("doc_wiki_test"),
+      kind: "article" as const,
+      title: "Wiki Host",
+      contentMarkdown: "[[Architecture Spec#Rollout|Friendly Alias]] [[ade:bnd_missing:codex|   ]]",
+      version: 1,
+    };
+
+    try {
+      await act(async () => {
+        root.render(
+          <InkadeI18nProvider locale="en-US">
+            <ArticleEditor
+              document={doc}
+              onChangeMarkdown={() => undefined}
+              onOpenWikilink={(target) => openedTargets.push(target)}
+              workspaceDocs={[
+                {
+                  id: asDocumentId("doc_arch"),
+                  title: "Architecture Spec",
+                  slug: "architecture-spec",
+                  kind: "article",
+                  excerpt: "",
+                },
+              ]}
+            />
+          </InkadeI18nProvider>,
+        );
+        await flushEditorTasks();
+      });
+
+      const wikiBtn = container.querySelector<HTMLButtonElement>('[data-type="inkade-wikilink"] button');
+      expect(wikiBtn).not.toBeNull();
+      expect(wikiBtn?.textContent).toBe("Friendly Alias");
+      act(() => {
+        wikiBtn?.click();
+      });
+      expect(openedTargets).toEqual(["Architecture Spec#Rollout"]);
+
+      await act(async () => {
+        root.render(
+          <InkadeI18nProvider locale="en-US">
+            <ArticleEditor
+              document={{
+                ...doc,
+                contentMarkdown: "[[ade:bnd_1:codex| ]]",
+              }}
+              onChangeMarkdown={() => undefined}
+            />
+          </InkadeI18nProvider>,
+        );
+        await flushEditorTasks();
+      });
+
+      const chipTrigger = container.querySelector<HTMLButtonElement>('[data-ade-kind="codex"]');
+      expect(chipTrigger).not.toBeNull();
+      expect(chipTrigger?.textContent).toContain("Queued");
+
+      await act(async () => {
+        initInkadeI18n("zh-CN");
+        await flushEditorTasks();
+      });
+      expect(chipTrigger?.textContent).toContain("排队中");
+    } finally {
+      await act(async () => {
+        root.unmount();
+        await flushEditorTasks();
+      });
+    }
   });
 });

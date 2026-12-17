@@ -23,7 +23,7 @@ import {
   useUpdateAiSettingsMutation,
 } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { getPermissionLabel } from "../../features/shell/document-kind-ui-registry.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
@@ -50,13 +50,24 @@ function useIntelligenceMutations(
   const updateAiMutation = useUpdateAiSettingsMutation();
 
   const testEmbMutation = useTestEmbeddingMutation({
+    onMutate: () => setLastEmbTest(null),
     onSuccess: (res) => {
       setLastEmbTest(res);
+      if (!res.ok) {
+        inkadeNotifier.error(
+          t("settings.embTestFailedToast"),
+          res.message?.trim() || undefined,
+        );
+        return;
+      }
       inkadeNotifier.success(
         t("settings.embTestSuccess", { dimensions: res.dimensions, latencyMs: res.latencyMs, model: res.model }),
       );
     },
-    onError: (err) => inkadeNotifier.error(t("settings.embTestFailedToast"), err),
+    onError: (err) => {
+      setLastEmbTest(null);
+      inkadeNotifier.error(t("settings.embTestFailedToast"), err);
+    },
   });
 
   const reindexMutation = useReindexSearchMutation({
@@ -223,6 +234,19 @@ export function useIntelligenceSettings() {
     setLastEmbTest,
     setPollIndexActive,
   );
+  const saveAiDraftForLeave = useCallback(async (): Promise<boolean> => {
+    if (!aiForm.formState.isDirty) return true;
+    if (!(await aiForm.trigger())) return false;
+    try {
+      const saved = await updateAiMutation.mutateAsync(buildUpdateAiPayload(aiForm.getValues()));
+      aiForm.reset(toAiFormValues(saved));
+      inkadeNotifier.success(t("settings.aiSaveSuccessToast"));
+      return true;
+    } catch (err) {
+      inkadeNotifier.error(t("settings.aiSaveFailedToast"), err);
+      return false;
+    }
+  }, [aiForm, t, updateAiMutation]);
   const permission = whoamiQuery.data?.scope.permission ?? "admin";
   const bucketSegments = useStorageBucketSegments(bucketsQuery.data);
   const derived = useMemo(
@@ -278,6 +302,7 @@ export function useIntelligenceSettings() {
         ...(embKeyDraftVal.trim() ? { embeddingApiKey: embKeyDraftVal.trim() } : {}),
       }),
     onToggleAiEnabled: createInstantAiToggle(aiForm, updateAiMutation.mutate, t),
+    saveAiDraftForLeave,
     onAiSubmit: aiForm.handleSubmit((values) =>
       updateAiMutation.mutate(buildUpdateAiPayload(values), {
         onSuccess: (saved) => {

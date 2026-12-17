@@ -17,7 +17,9 @@ import {
   moveActiveTableColumn,
   moveActiveTableRow,
   placeSelectionInTableCell,
+  placeSelectionInTaskItem,
 } from "./table-actions.ts";
+import { findActiveChecklistItem } from "../../task-embed/checklist-promote.ts";
 
 const TABLE_MARKDOWN = [
   "| Name | Qty |",
@@ -260,5 +262,45 @@ describe("placeSelectionInTableCell", () => {
     expect(placeSelectionInTableCell(target, cell!, 0, 0)).toBe(true);
     expect(target.state.selection.from).toBe(before.from);
     expect(target.state.selection.to).toBe(before.to);
+  });
+});
+
+describe("placeSelectionInTaskItem", () => {
+  beforeEach(() => {
+    domEnv = installEditorDomEnv({ locale: "en-US" });
+  });
+
+  afterEach(async () => {
+    editor?.destroy();
+    editor = null;
+    await flushEditorTasks();
+    domEnv?.cleanup();
+    domEnv = null;
+  });
+
+  it("moves selection into the right-clicked checklist item even when caret was elsewhere", () => {
+    const element = document.createElement("div");
+    document.body.appendChild(element);
+    editor = new Editor({
+      element,
+      extensions: createArticleEditorExtensions({
+        emptyDocPlaceholder: "Write...",
+        focusedLinePlaceholder: "Type / for commands",
+        getBindingById: () => undefined,
+      }),
+      content: "- [ ] First task\n- [ ] Second task\n- [ ] Third task",
+      contentType: "markdown",
+    });
+
+    const taskItems = editor.view.dom.querySelectorAll<HTMLElement>('[data-type="taskItem"], li[data-checked]');
+    expect(taskItems.length).toBe(3);
+
+    // Caret starts on first task
+    expect(placeSelectionInTaskItem(editor, taskItems[0]!, 0, 0)).toBe(true);
+    expect(findActiveChecklistItem(editor)?.title).toBe("First task");
+
+    // Right-clicking third task updates selection so promote targets Third task
+    expect(placeSelectionInTaskItem(editor, taskItems[2]!, 0, 0)).toBe(true);
+    expect(findActiveChecklistItem(editor)?.title).toBe("Third task");
   });
 });

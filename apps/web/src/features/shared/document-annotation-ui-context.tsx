@@ -1,7 +1,7 @@
 "use client";
 
-import type { EntityCommentId } from "@inkade/core";
-import type { MarginaliaStatusFilter } from "@inkade/editor/core";
+import type { DocumentRecord, EntityCommentId, EntityCommentRecord } from "@inkade/core";
+import type { MarginaliaDeliveryReceipt, MarginaliaStatusFilter } from "@inkade/editor/core";
 import type React from "react";
 import {
   createContext,
@@ -32,6 +32,20 @@ export interface DocumentAnnotationUiState {
   readonly clearBodyDraft: (commentId: EntityCommentId) => void;
   readonly replyDraftsById: Readonly<Record<string, string>>;
   readonly setReplyDraft: (commentId: EntityCommentId, next: string) => void;
+  readonly selectedIds: ReadonlySet<EntityCommentId>;
+  readonly setSelectedIds: React.Dispatch<React.SetStateAction<ReadonlySet<EntityCommentId>>>;
+  readonly deliveryReceipts: Readonly<Record<string, MarginaliaDeliveryReceipt>>;
+  readonly setDeliveryReceipts: React.Dispatch<
+    React.SetStateAction<Readonly<Record<string, MarginaliaDeliveryReceipt>>>
+  >;
+  readonly setShowAgentDiff?: React.Dispatch<React.SetStateAction<boolean>> | undefined;
+  readonly onBatchRevisionReady?:
+    | ((input: {
+        readonly updatedDocument: DocumentRecord;
+        readonly matchedCommentIds: readonly EntityCommentId[];
+      }) => void)
+    | undefined;
+  readonly onAskFromComment?: ((comment: EntityCommentRecord) => void) | undefined;
   readonly statusFilter: MarginaliaStatusFilter;
   readonly setStatusFilter: React.Dispatch<React.SetStateAction<MarginaliaStatusFilter>>;
 }
@@ -41,6 +55,8 @@ interface AnnotationEditingSnapshot {
   readonly editingSurface: AnnotationEditingSurface | null;
   readonly editingCommentId: EntityCommentId | null;
   readonly expandedIds: ReadonlySet<string>;
+  readonly selectedIds: ReadonlySet<EntityCommentId>;
+  readonly deliveryReceipts: Readonly<Record<string, MarginaliaDeliveryReceipt>>;
   readonly bodyDraftsById: Readonly<Record<string, string>>;
   readonly replyDraftsById: Readonly<Record<string, string>>;
 }
@@ -51,6 +67,8 @@ function createEditingSnapshot(documentId: string | null): AnnotationEditingSnap
     editingSurface: null,
     editingCommentId: null,
     expandedIds: new Set<string>(),
+    selectedIds: new Set<EntityCommentId>(),
+    deliveryReceipts: {},
     bodyDraftsById: {},
     replyDraftsById: {},
   };
@@ -197,6 +215,30 @@ export function useDocumentAnnotationUiState(options: {
     [documentId, updateEditing],
   );
 
+  const setSelectedIds = useCallback<React.Dispatch<React.SetStateAction<ReadonlySet<EntityCommentId>>>>(
+    (next) => {
+      updateEditing(documentId, (prev) => {
+        const resolved = typeof next === "function" ? next(prev.selectedIds) : next;
+        if (resolved === prev.selectedIds) return prev;
+        return { ...prev, selectedIds: resolved };
+      });
+    },
+    [documentId, updateEditing],
+  );
+
+  const setDeliveryReceipts = useCallback<
+    React.Dispatch<React.SetStateAction<Readonly<Record<string, MarginaliaDeliveryReceipt>>>>
+  >(
+    (next) => {
+      updateEditing(documentId, (prev) => {
+        const resolved = typeof next === "function" ? next(prev.deliveryReceipts) : next;
+        if (resolved === prev.deliveryReceipts) return prev;
+        return { ...prev, deliveryReceipts: resolved };
+      });
+    },
+    [documentId, updateEditing],
+  );
+
   return useMemo(
     () => ({
       activeCommentId,
@@ -214,6 +256,10 @@ export function useDocumentAnnotationUiState(options: {
       clearBodyDraft,
       replyDraftsById: editing.replyDraftsById,
       setReplyDraft,
+      selectedIds: editing.selectedIds,
+      setSelectedIds,
+      deliveryReceipts: editing.deliveryReceipts,
+      setDeliveryReceipts,
       statusFilter,
       setStatusFilter,
     }),
@@ -223,15 +269,19 @@ export function useDocumentAnnotationUiState(options: {
       claimEditingSurface,
       clearBodyDraft,
       editing.bodyDraftsById,
+      editing.deliveryReceipts,
       editing.editingCommentId,
       editing.editingSurface,
       editing.expandedIds,
       editing.replyDraftsById,
+      editing.selectedIds,
       endEditing,
       releaseEditingSurface,
       setActiveCommentId,
       setBodyDraft,
+      setDeliveryReceipts,
       setReplyDraft,
+      setSelectedIds,
       setStatusFilter,
       statusFilter,
       toggleExpandedId,

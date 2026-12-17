@@ -17,7 +17,7 @@ import type {
   UpdateDocumentInput,
   WorkspaceId,
 } from "@inkade/core";
-import type { ListDocumentsOptions } from "@inkade/db";
+import type { ListDocumentsOptions, ListRevisionsOptions } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
@@ -39,7 +39,12 @@ import {
 } from "./document/lifecycle.ts";
 import { linkDocumentTargetOp, listBacklinksOp, promoteOutlineSubtreeToArticleOp } from "./document/links-and-promote.ts";
 import { patchDocumentSectionOp } from "./document/patch-section.ts";
-import { getRevisionDiffOp, listRevisionsOp, restoreRevisionOp } from "./document/revisions.ts";
+import {
+  getRevisionDiffOp,
+  listRevisionsOp,
+  restoreRevisionOp,
+  type RestoreRevisionOptions,
+} from "./document/revisions.ts";
 import {
   attestOwnerDocumentOp,
   getDocumentOp,
@@ -162,8 +167,12 @@ export class DocumentService {
     return markAgentUpdateReadOp(this.deps, principal, documentId, ctx);
   }
 
-  listRevisions(principal: Principal, documentId: DocumentId): Promise<readonly DocumentRevision[]> {
-    return listRevisionsOp(this.deps, principal, documentId);
+  listRevisions(
+    principal: Principal,
+    documentId: DocumentId,
+    options?: ListRevisionsOptions,
+  ): Promise<readonly DocumentRevision[]> {
+    return listRevisionsOp(this.deps, principal, documentId, options);
   }
 
   getRevisionDiff(
@@ -175,8 +184,13 @@ export class DocumentService {
     return getRevisionDiffOp(this.deps, principal, documentId, fromVersion, toVersion);
   }
 
-  restoreRevision(principal: Principal, documentId: DocumentId, targetVersion: number, ctx?: ExecutionContext): Promise<DocumentRecord> {
-    return restoreRevisionOp(this.deps, principal, documentId, targetVersion, ctx);
+  restoreRevision(
+    principal: Principal,
+    documentId: DocumentId,
+    targetVersion: number,
+    optionsOrCtx?: ExecutionContext | RestoreRevisionOptions,
+  ): Promise<DocumentRecord> {
+    return restoreRevisionOp(this.deps, principal, documentId, targetVersion, optionsOrCtx);
   }
 
   listBacklinks(principal: Principal, documentId: DocumentId): Promise<readonly EntityLinkRecord[]> {

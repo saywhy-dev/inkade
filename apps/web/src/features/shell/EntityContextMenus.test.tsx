@@ -274,4 +274,41 @@ describe("Unified EntityActionSpec & Context Menus", () => {
     void archived;
     void asWorkspaceId;
   });
+
+  it("renders mixed checked and unchecked menu items without leading group inset and with trailing right checkmarks (#5)", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const dom = harness;
+    initInkadeI18n("en-US");
+    const mixedItems: EntityActionSpec[] = [
+      {
+        kind: "group",
+        id: "mixed-group",
+        items: [
+          { kind: "item", id: "opt-checked", label: "Show Completed", checked: true, onSelect: () => {} },
+          { kind: "item", id: "opt-plain", label: "Open Settings", onSelect: () => {} },
+        ],
+      },
+    ];
+
+    rendered = await renderWithApp(
+      <EntityMoreActionsMenu items={mixedItems} label="Mixed menu" testId="mixed-menu-trigger" />,
+      { container: dom.container },
+    );
+    const trigger = dom.container.querySelector<HTMLButtonElement>('[data-testid="mixed-menu-trigger"]')!;
+    await act(async () => {
+      trigger.click();
+      await Promise.resolve();
+    });
+    const menu = await waitForCondition(
+      () => dom.document.querySelector('[role="menu"]'),
+      { label: "mixed menu opened" },
+    );
+    const checkedItem = menu.querySelector<HTMLElement>('[data-slot="checkbox-item"]');
+    const plainItem = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((el) =>
+      el.textContent?.includes("Open Settings"),
+    );
+    expect(checkedItem?.getAttribute("data-inkade-checkbox-align")).toBe("end");
+    expect(plainItem?.hasAttribute("data-inset")).toBe(false);
+    expect(plainItem?.className).not.toContain("--cui-popup-item-inset");
+  });
 });

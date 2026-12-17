@@ -400,8 +400,9 @@ describe("Web V3.4b Service Worker CacheStorage attachment & WASM lazy-asset bou
     expect(await cacheBucket.match(largeUrl)).toBeUndefined();
   });
 
-  it("LAZY_ASSET_PATH_RE matches lazy .wasm modules (wa-sqlite-async.wasm) alongside JS/CSS/woff2", () => {
+  it("LAZY_ASSET_PATH_RE matches lazy .wasm and .mjs modules (wa-sqlite-async.wasm, pdf.worker.min.mjs) alongside JS/CSS/woff2", () => {
     expect(LAZY_ASSET_PATH_RE.test("/assets/wa-sqlite-async-abc123.wasm")).toBe(true);
+    expect(LAZY_ASSET_PATH_RE.test("/assets/pdf.worker.min-xyz789.mjs")).toBe(true);
     expect(LAZY_ASSET_PATH_RE.test("/assets/vendor-mermaid-123.js")).toBe(true);
     expect(LAZY_ASSET_PATH_RE.test("/api/v1/attachments/att_1/download")).toBe(false);
   });

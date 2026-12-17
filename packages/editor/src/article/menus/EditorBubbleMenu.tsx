@@ -26,7 +26,8 @@ import { BubbleMenuControls } from "./editor-bubble-menu-controls.tsx";
 import {
   BUBBLE_MENU_PLUGIN_KEYS,
   extractSelectionAnchorWithContext,
-  useBubbleMenuPortalTarget,
+  shouldAllowFloatingMenuFocus,
+  useEditorBubblePortalScope,
   useEditorScrollTarget,
   useInstantBubbleScrollSync,
 } from "./floating-menu-helpers.ts";
@@ -72,7 +73,8 @@ export function EditorBubbleMenu({
 }: EditorBubbleMenuProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const scrollTarget = useEditorScrollTarget(editor);
-  const bubbleMenuPortalTarget = useBubbleMenuPortalTarget(editor);
+  const { scopeAttrs, appendToBody } = useEditorBubblePortalScope(editor);
+  const { className: sepiaClassName, ...portalDataAttrs } = scopeAttrs;
   useInstantBubbleScrollSync(editor, BUBBLE_MENU_PLUGIN_KEYS.selection, scrollTarget, !disabled);
   const { drawer, setDrawer, drawerKind, bubbleOptions, shouldShowBubble } =
     useSelectionBubbleController(editor, disabled, scrollTarget);
@@ -117,8 +119,9 @@ export function EditorBubbleMenu({
 
   return (
     <BubbleMenu
-      appendTo={bubbleMenuPortalTarget}
-      className="top-0 left-0 z-[var(--z-popup)]"
+      {...portalDataAttrs}
+      appendTo={appendToBody}
+      className={cn("top-0 left-0 z-[var(--z-popup)]", sepiaClassName)}
       editor={editor}
       options={bubbleOptions}
       pluginKey={BUBBLE_MENU_PLUGIN_KEYS.selection}
@@ -130,7 +133,7 @@ export function EditorBubbleMenu({
         className={cn("not-typeset relative z-[var(--z-popup)]", disabled && "hidden")}
         data-testid="editor-bubble-menu"
         onMouseDown={(e) => {
-          if ((e.target as HTMLElement).tagName !== "INPUT") e.preventDefault();
+          if (!shouldAllowFloatingMenuFocus(e.target)) e.preventDefault();
         }}
       >
         <SelectionActionBar

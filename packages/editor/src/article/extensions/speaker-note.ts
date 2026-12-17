@@ -1,4 +1,5 @@
-import { mergeAttributes, Node, ReactNodeViewRenderer } from "@tiptap/react";
+import { mergeAttributes, Node } from "@tiptap/react";
+import { createAtomNodeViewRenderer } from "../../core/extensions/atom-node-view-helpers.ts";
 import {
   readStringAttr,
   readTokenString,
@@ -97,6 +98,6 @@ export const InkadeSpeakerNoteExtension = Node.create({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(InkadeSpeakerNoteNodeView);
+    return createAtomNodeViewRenderer(InkadeSpeakerNoteNodeView);
   },
 });

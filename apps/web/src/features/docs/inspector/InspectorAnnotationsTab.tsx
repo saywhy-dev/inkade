@@ -27,6 +27,7 @@ export interface InspectorAnnotationsTabProps {
   readonly bindings: readonly AdeThreadBinding[];
   readonly annotations: ReturnType<typeof useInspectorAnnotationsData>;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onAskFromComment?: ((comment: EntityCommentRecord) => void) | undefined;
 }
 
 function scrollToCommentMarkInCanvas(commentId: EntityCommentId): void {
@@ -153,6 +154,7 @@ export function InspectorAnnotationsTab({
   bindings,
   annotations,
   onOpenBinding,
+  onAskFromComment,
 }: InspectorAnnotationsTabProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const sendMessageKey = useSendMessageKey();
@@ -177,6 +179,8 @@ export function InspectorAnnotationsTab({
     readOnly: isReadOnly,
     statusFilter: annotationUi.statusFilter,
     onStatusFilterChange: annotationUi.setStatusFilter,
+    selectedIds: annotationUi.selectedIds,
+    onSelectedIdsChange: annotationUi.setSelectedIds,
     docTitle: doc.title,
     docMarkdown: doc.contentMarkdown,
     onBatchSendComments: annotations.batchSendComments,
@@ -206,6 +210,8 @@ export function InspectorAnnotationsTab({
     [annotationUi],
   );
 
+  const resolvedOnAskFromComment = annotations.onAskFromComment ?? onAskFromComment;
+
   const overlayProxyProps: MarginaliaOverlayProps = {
     comments,
     repliesByCommentId,
@@ -224,6 +230,7 @@ export function InspectorAnnotationsTab({
     sendingCommentId: annotations.sendingCommentId,
     replyingCommentId: annotations.replyingCommentId,
     deliveryReceipts: annotations.deliveryReceipts,
+    linkedTasksByCommentId: annotations.linkedTasksByCommentId,
     readOnly: isReadOnly,
     docTitle: doc.title,
     docMarkdown: doc.contentMarkdown,
@@ -239,6 +246,7 @@ export function InspectorAnnotationsTab({
     onResolveComment: (commentId) => annotations.resolveComment({ commentId, documentId: doc.id }),
     onReopenComment: (commentId) => annotations.reopenComment({ commentId, documentId: doc.id }),
     onOpenBinding,
+    onAskFromComment: resolvedOnAskFromComment,
     onConvertToTask: annotations.convertToTask,
     onToggleLinkedTask: annotations.toggleLinkedTask,
     onBatchSendComments: annotations.batchSendComments,

@@ -27,8 +27,7 @@ import {
 } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { getActiveInkadeSkin } from "./floating-menu-helpers.ts";
+import { EditorPortal } from "../../core/EditorPortal.tsx";
 import {
   alignActiveTableColumn,
   computeActiveTableColumnStats,
@@ -274,24 +273,21 @@ function TableSubmenuRow({
         </div>
       ) : null}
 
-      {isOpen && !isMobile && typeof document !== "undefined"
-        ? createPortal(
-            <div className="contents" data-skin={getActiveInkadeSkin(triggerRef.current)}>
-              <EditorPopoverSurface
-                className="fixed z-[calc(var(--z-popup)+1)] w-44"
-                data-slot="editor-context-menu-submenu"
-                density="menu"
-                onMouseEnter={onCancelClose}
-                onMouseLeave={onScheduleClose}
-                role="menu"
-                style={{ left: `${placement.left}px`, top: `${placement.top}px` }}
-              >
-                {children}
-              </EditorPopoverSurface>
-            </div>,
-            document.body,
-          )
-        : null}
+      {isOpen && !isMobile ? (
+        <EditorPortal anchor={triggerRef}>
+          <EditorPopoverSurface
+            className="fixed z-[calc(var(--z-popup)+1)] w-44"
+            data-slot="editor-context-menu-submenu"
+            density="menu"
+            onMouseEnter={onCancelClose}
+            onMouseLeave={onScheduleClose}
+            role="menu"
+            style={{ left: `${placement.left}px`, top: `${placement.top}px` }}
+          >
+            {children}
+          </EditorPopoverSurface>
+        </EditorPortal>
+      ) : null}
     </div>
   );
 }

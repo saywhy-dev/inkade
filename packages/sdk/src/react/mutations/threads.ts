@@ -53,15 +53,7 @@ export function useUndoThreadApprovalMutation(
     {
       mutationFn: async (client, binding) => {
         if (!binding.pendingApproval) return binding;
-        return client.threadBindings.update(binding.id, {
-          status: "waiting_input",
-          pendingApproval: {
-            ...binding.pendingApproval,
-            decision: null,
-            decisionNote: null,
-            decidedAt: null,
-          },
-        });
+        return client.threadBindings.undoApproval(binding.id);
       },
       onSuccessInvalidate: ({ data, queryClient }) => {
         patchBindingInCaches(queryClient, data);

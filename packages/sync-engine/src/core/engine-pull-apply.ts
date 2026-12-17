@@ -122,6 +122,16 @@ export async function hydratePullEntries(
     }
 
     const dataRec = isPlainRecord(resolvedData) ? resolvedData : null;
+    if (
+      entry.oversize === true &&
+      entry.entityType === "document" &&
+      dataRec &&
+      typeof dataRec.contentMarkdown === "string"
+    ) {
+      // `entry.contentSha256` hashes the serialized oversize JSON payload for download integrity;
+      // stored document `contentSha256` must hash `contentMarkdown` so `prose.patch` matches server push.
+      contentSha256 = sha256Hex(dataRec.contentMarkdown);
+    }
     const version = dataRec && typeof dataRec.version === "number" ? dataRec.version : null;
     const updatedAt =
       dataRec && typeof dataRec.updatedAt === "string" ? dataRec.updatedAt : nowIso;

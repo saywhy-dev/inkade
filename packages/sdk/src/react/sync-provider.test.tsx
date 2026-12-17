@@ -2276,4 +2276,84 @@ describe("Sync V3 prose.patch & D5 fail-closed guard", () => {
       await engine.stop();
     }
   });
+
+  test("local-first space upsert rejects self-parenting and descendant cycles with INVALID_PARENT_CYCLE before queuing", async () => {
+    const queryClient = createTrackedQueryClient();
+    const replicaStore = new MemoryReplicaStore(TEST_NAMESPACE);
+    const outboxStore = new MemoryOutboxStore(TEST_NAMESPACE);
+    const engine = new SyncEngine({
+      namespace: TEST_NAMESPACE,
+      replicaStore,
+      outboxStore,
+      leaderElector: new SingleTabLeaderElector(),
+      fallbackPullIntervalMs: 0,
+      localDebounceMs: 0,
+      initialOnline: false,
+      transport: createTestTransport(),
+    });
+    await engine.start();
+
+    const spaceBox: { current: ReturnType<typeof useLocalFirstSpaceMutations> | null } = {
+      current: null,
+    };
+    function SpaceHarness(): null {
+      const m = useLocalFirstSpaceMutations();
+      useEffect(() => {
+        spaceBox.current = m;
+      });
+      return null;
+    }
+
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4321",
+      fetch: () => Promise.resolve(new Response(JSON.stringify({}), { status: 200 })),
+    });
+    const mount = await mountInDom(
+      <QueryClientProvider client={queryClient}>
+        <InkadeSdkProvider client={client} queryClient={queryClient}>
+          <SyncEngineProvider engine={engine} replicaStore={replicaStore} outboxStore={outboxStore}>
+            <SpaceHarness />
+          </SyncEngineProvider>
+        </InkadeSdkProvider>
+      </QueryClientProvider>,
+    );
+
+    try {
+      await waitForCondition(() => spaceBox.current !== null);
+      const spaces = expectDefined(spaceBox.current, "space mutations");
+      const root = await spaces.upsert.mutateAsync({ input: { name: "Root", slug: "root" } });
+      const child = await spaces.upsert.mutateAsync({
+        input: { name: "Child", slug: "child", parentId: root.space.id },
+      });
+
+      let selfError: unknown = null;
+      try {
+        await spaces.upsert.mutateAsync({
+          spaceId: root.space.id,
+          input: { parentId: root.space.id },
+        });
+      } catch (err) {
+        selfError = err;
+      }
+      expect((selfError as { code?: string })?.code).toBe("INVALID_PARENT_CYCLE");
+
+      let cycleError: unknown = null;
+      try {
+        await spaces.upsert.mutateAsync({
+          spaceId: root.space.id,
+          input: { parentId: child.space.id },
+        });
+      } catch (err) {
+        cycleError = err;
+      }
+      expect((cycleError as { code?: string })?.code).toBe("INVALID_PARENT_CYCLE");
+
+      // Only the valid Root + Child creations should exist in the outbox.
+      expect((await outboxStore.listMutations()).length).toBe(2);
+    } finally {
+      queryClient.clear();
+      await mount.unmount();
+      await engine.stop();
+    }
+  });
 });

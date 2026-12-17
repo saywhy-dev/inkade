@@ -1,7 +1,9 @@
 import {
   CONTENT_TRUST_TIERS,
   formatContextPackEntityKey,
+  resolveDocumentDisplayTitle,
   type ContentTrustTier,
+  type DocumentId,
   type DocumentSummary,
   type EntityRef,
   type EntityType,
@@ -9,11 +11,21 @@ import {
   type ProjectRecord,
   type Space,
   type SpaceId,
+  type TaskId,
   type TaskRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { FilterChip } from "@inkade/ui";
+import { Badge, Button, FilterChip } from "@inkade/ui";
+import { CheckCircleIcon, CloseIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { useMemo } from "react";
+import {
+  EntityPickerPopover,
+  type EntityPickerOption,
+} from "../../features/shell/EntityPickerPopover.tsx";
+import { PickerSelectTrigger } from "../../features/shell/pickers/picker-shared.tsx";
+import { DocumentPicker } from "../../features/shell/pickers/DocumentPicker.tsx";
+import { ProjectPicker } from "../../features/shell/pickers/ProjectPicker.tsx";
 
 const PACK_SELECTABLE_ENTITY_TYPES: readonly EntityType[] = [
   "document",
@@ -96,7 +108,7 @@ export function ContextPackScopeFilters({
 
       {projects.length > 0 ? (
         <ScopeChipToggleGroup
-          items={projects.slice(0, 24).map((project) => ({ value: project.id, label: project.name }))}
+          items={projects.map((project) => ({ value: project.id, label: project.name }))}
           label={t("connect.packProjectsLabel")}
           onToggle={onToggleProject}
           selectedValues={packProjectIds}
@@ -141,51 +153,165 @@ export function ContextPackPinnedEntitiesSelector({
   readonly onTogglePinnedEntity: (ref: EntityRef) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const pinnedKeys = new Set(packPinnedEntities.map((ref) => formatContextPackEntityKey(ref)));
-  const candidates: Array<{ readonly ref: EntityRef; readonly label: string; readonly kindLabel: string }> = [
-    ...docs.slice(0, 20).map((doc) => ({
-      ref: { entityType: "document" as const, entityId: doc.id },
-      label: doc.title,
-      kindLabel: t("entities.document"),
-    })),
-    ...projects.slice(0, 10).map((proj) => ({
-      ref: { entityType: "project" as const, entityId: proj.id },
-      label: proj.name,
-      kindLabel: t("entities.project"),
-    })),
-    ...tasks.slice(0, 15).map((task) => ({
-      ref: { entityType: "task" as const, entityId: task.id },
-      label: task.title,
-      kindLabel: t("entities.task"),
-    })),
-  ];
+
+  const docsById = useMemo(() => new Map(docs.map((doc) => [doc.id, doc])), [docs]);
+  const projectsById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
+  const tasksById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
+
+  const pinnedDocIds = useMemo(
+    () =>
+      packPinnedEntities
+        .filter((ref) => ref.entityType === "document")
+        .map((ref) => ref.entityId as DocumentId),
+    [packPinnedEntities],
+  );
+  const pinnedProjectIdSet = useMemo(
+    () =>
+      new Set(
+        packPinnedEntities
+          .filter((ref) => ref.entityType === "project")
+          .map((ref) => ref.entityId),
+      ),
+    [packPinnedEntities],
+  );
+  const pinnedTaskIdSet = useMemo(
+    () =>
+      new Set(
+        packPinnedEntities
+          .filter((ref) => ref.entityType === "task")
+          .map((ref) => ref.entityId),
+      ),
+    [packPinnedEntities],
+  );
+
+  const unpinnedProjects = useMemo(
+    () => projects.filter((p) => !pinnedProjectIdSet.has(p.id)),
+    [pinnedProjectIdSet, projects],
+  );
+  const taskOptions = useMemo<readonly EntityPickerOption<TaskId>[]>(
+    () =>
+      tasks
+        .filter((task) => !pinnedTaskIdSet.has(task.id))
+        .map((task) => ({
+          value: task.id,
+          label: task.title || task.taskKey || task.id,
+          ...(task.taskKey ? { description: task.taskKey } : {}),
+          keywords: [task.taskKey, task.title].filter(Boolean).join(" "),
+          icon: <CheckCircleIcon className="size-3.5 text-muted-foreground" />,
+        })),
+    [pinnedTaskIdSet, tasks],
+  );
+
+  const resolvePinnedKindLabel = (entityType: EntityRef["entityType"]): string => {
+    if (entityType === "document") return t("entities.document");
+    if (entityType === "project") return t("entities.project");
+    if (entityType === "task") return t("entities.task");
+    if (entityType === "outline_node") return t("entities.outline_node");
+    if (entityType === "entity_comment") return t("entities.entity_comment");
+    return entityType;
+  };
 
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-2">
       <span className="text-[11px] font-medium text-muted-foreground">
         {t("connect.packPinnedLabel")}
       </span>
-      <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
-        {candidates.map(({ ref, label, kindLabel }) => {
-          const key = formatContextPackEntityKey(ref);
-          const picked = pinnedKeys.has(key);
-          return (
-            <FilterChip
-              active={picked}
-              className="max-w-52"
-              key={key}
-              leading={<span className="shrink-0 opacity-65">{kindLabel}</span>}
-              onClick={() => onTogglePinnedEntity(ref)}
-              shape="rounded"
-              size="sm"
-              title={`${kindLabel}: ${label}`}
-              variant="solid"
-            >
-              <span className="truncate">{label}</span>
-            </FilterChip>
-          );
-        })}
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        <DocumentPicker
+          allowClear={false}
+          ariaLabel={t("connect.packPinnedAddDocPlaceholder")}
+          documents={docs}
+          excludeDocIds={pinnedDocIds}
+          onChange={(docId) => {
+            if (docId) onTogglePinnedEntity({ entityType: "document", entityId: docId });
+          }}
+          placeholder={t("connect.packPinnedAddDocPlaceholder")}
+          searchMode="always"
+          testId="pack-pin-doc-picker"
+          value={null}
+        />
+        <ProjectPicker
+          allowClear={false}
+          ariaLabel={t("connect.packPinnedAddProjectPlaceholder")}
+          onChange={(projectId) => {
+            if (projectId) onTogglePinnedEntity({ entityType: "project", entityId: projectId });
+          }}
+          placeholder={t("connect.packPinnedAddProjectPlaceholder")}
+          projects={unpinnedProjects}
+          searchMode="always"
+          testId="pack-pin-project-picker"
+          value={null}
+        />
+        <EntityPickerPopover<TaskId>
+          emptyLabel={t("common.pickerEmpty")}
+          onChange={(taskId) => {
+            if (taskId) onTogglePinnedEntity({ entityType: "task", entityId: taskId });
+          }}
+          options={taskOptions}
+          popupClassName="w-72"
+          searchMode="always"
+          searchPlaceholder={t("common.pickerSearchPlaceholder")}
+          searchableCount={taskOptions.length}
+          testId="pack-pin-task-picker-popover"
+          trigger={
+            <PickerSelectTrigger
+              ariaLabel={t("connect.packPinnedAddTaskPlaceholder")}
+              isPlaceholder
+              label={t("connect.packPinnedAddTaskPlaceholder")}
+              leading={<CheckCircleIcon className="size-3.5 shrink-0 text-muted-foreground" />}
+              testId="pack-pin-task-picker"
+            />
+          }
+          value={null}
+        />
       </div>
+
+      {packPinnedEntities.length > 0 ? (
+        <div
+          className="flex flex-wrap gap-1.5"
+          data-testid="pack-pinned-entities-list"
+        >
+          {packPinnedEntities.map((ref) => {
+            const key = formatContextPackEntityKey(ref);
+            const untitled = t("common.untitled");
+            let label = ref.entityId;
+            if (ref.entityType === "document") {
+              const doc = docsById.get(ref.entityId as DocumentId);
+              if (doc) label = resolveDocumentDisplayTitle(doc, untitled);
+            } else if (ref.entityType === "project") {
+              const proj = projectsById.get(ref.entityId as ProjectId);
+              if (proj) label = proj.name;
+            } else if (ref.entityType === "task") {
+              const task = tasksById.get(ref.entityId as TaskId);
+              if (task) label = task.title || task.taskKey || ref.entityId;
+            }
+            const kindLabel = resolvePinnedKindLabel(ref.entityType);
+            return (
+              <Badge
+                className="max-w-64 gap-1 pr-1"
+                key={key}
+                size="sm"
+                variant="secondary"
+              >
+                <span className="shrink-0 opacity-70">{kindLabel}</span>
+                <span className="truncate">{label}</span>
+                <Button
+                  aria-label={t("common.remove")}
+                  className="size-4 p-0 text-muted-foreground hover:text-foreground"
+                  data-testid={`pack-unpin-${key}`}
+                  onClick={() => onTogglePinnedEntity(ref)}
+                  size="icon-xs"
+                  type="button"
+                  variant="ghost"
+                >
+                  <CloseIcon className="size-2.5" />
+                </Button>
+              </Badge>
+            );
+          })}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -13,6 +13,12 @@ import {
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
+import {
+  createSdkSyncTransport,
+  MemoryOutboxStore,
+  MemoryReplicaStore,
+  SyncEngine,
+} from "@inkade/sync-engine";
 import { createInkadeApp, type InkadeAppInstance } from "../../app.ts";
 
 describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)", () => {
@@ -354,5 +360,126 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
     const body = (await res.json()) as { error: { code: string; message: string } };
     expect(body.error.code).toBe("VALIDATION_ERROR");
     expect(body.error.message).toContain("exceeds maximum");
+  });
+
+  test("SyncEngine unifies oversize document baseContentSha256 to Markdown SHA-256 across pull and prose.patch push", async () => {
+    const { instance, client } = startInProcessApp();
+    await instance.ready;
+
+    const hugeBody = `${"# Oversize Sync Body\n\n"}${"a".repeat(450 * 1024)}`;
+    const hugeSha = sha256Hex(hugeBody);
+    const hugeBytes = new TextEncoder().encode(hugeBody);
+    const chunk0 = hugeBytes.slice(0, SYNC_BLOB_CHUNK_MAX_BYTES);
+    const chunk1 = hugeBytes.slice(SYNC_BLOB_CHUNK_MAX_BYTES);
+    await client.sync.uploadBlobChunk(hugeSha, 0, 2, chunk0);
+    await client.sync.uploadBlobChunk(hugeSha, 1, 2, chunk1);
+
+    const hugeDocId = createClientDeterministicId(ID_PREFIXES.document);
+    const seedRes = await client.sync.push({
+      clientId: "cli_seed_oversize",
+      mutations: [
+        {
+          mutationId: "mut_seed_oversize",
+          clientId: "cli_seed_oversize",
+          clientSeq: 1,
+          partitionKey: `doc:${hugeDocId}`,
+          createdAt: new Date().toISOString(),
+          op: {
+            op: "object.upsert",
+            entityType: "document",
+            entityId: hugeDocId,
+            payload: {
+              spaceId: DEFAULT_SPACE_IDS.research,
+              kind: "article",
+              title: "Oversize Note",
+              contentBlobSha256: hugeSha,
+              tags: [],
+              pinned: false,
+            },
+          },
+        },
+      ],
+    });
+    expect(seedRes.results[0]?.status).toBe("applied");
+
+    const replicaStore = new MemoryReplicaStore("test_oversize_pull_push");
+    const outboxStore = new MemoryOutboxStore("test_oversize_pull_push");
+    const engine = new SyncEngine({
+      namespace: "test_oversize_pull_push",
+      clientId: "cli_oversize_worker",
+      replicaStore,
+      outboxStore,
+      transport: createSdkSyncTransport(client),
+      fallbackPullIntervalMs: 60_000,
+    });
+
+    await engine.start();
+    try {
+      await engine.syncNow();
+      const stored = await replicaStore.getEntity<{ contentMarkdown: string }>("document", hugeDocId);
+      expect(stored?.oversize).toBe(true);
+      expect(stored?.contentSha256).toBe(hugeSha);
+
+      const updatedHugeBody = `${"# Oversize Sync Body Edited\n\n"}${"b".repeat(450 * 1024)}`;
+      engine.enqueueDraftContent({
+        documentId: hugeDocId,
+        baseVersion: stored!.version ?? 1,
+        contentMarkdown: updatedHugeBody,
+      });
+      await engine.syncNow();
+
+      const state = engine.getState();
+      expect(state.pendingCount).toBe(0);
+      expect(state.conflictCount).toBe(0);
+      expect(state.deadLetterCount).toBe(0);
+
+      const live = await client.documents.get(hugeDocId);
+      expect(live.contentMarkdown).toBe(updatedHugeBody);
+      expect(live.version).toBe(2);
+    } finally {
+      await engine.stop();
+    }
+  });
+
+  test("GET /documents/:id/revisions paginates and /revisions/diff falls back to live doc when doc.version has no revision row", async () => {
+    const { instance, client } = startInProcessApp();
+    await instance.ready;
+
+    const created = await client.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Metadata Version Gap Doc",
+      contentMarkdown: "# Heading\n\nBody v1.",
+      tags: [],
+    });
+    const v2 = await client.documents.update(created.id, {
+      contentMarkdown: "# Heading\n\nBody v2.",
+      expectedVersion: 1,
+    });
+    expect(v2.version).toBe(2);
+
+    // Metadata-only update bumps version to 3 without creating a v3 row in document_revisions
+    const v3 = await client.documents.update(created.id, {
+      tags: ["meta-only"],
+      expectedVersion: 2,
+    });
+    expect(v3.version).toBe(3);
+
+    const page1 = await client.documents.listRevisions(created.id, { limit: 1, offset: 0 });
+    const page2 = await client.documents.listRevisions(created.id, { limit: 1, offset: 1 });
+    expect(page1).toHaveLength(1);
+    expect(page1[0]?.version).toBe(2);
+    expect(page2).toHaveLength(1);
+    expect(page2[0]?.version).toBe(1);
+
+    const diffForward = await client.documents.getRevisionDiff(created.id, 1, 3);
+    expect(diffForward.fromVersion).toBe(1);
+    expect(diffForward.toVersion).toBe(3);
+    expect(diffForward.diff.additions).toBeGreaterThan(0);
+
+    const diffReverse = await client.documents.getRevisionDiff(created.id, 3, 1);
+    expect(diffReverse.fromVersion).toBe(3);
+    expect(diffReverse.toVersion).toBe(1);
+    expect(diffReverse.diff.deletions).toBeGreaterThan(0);
   });
 });

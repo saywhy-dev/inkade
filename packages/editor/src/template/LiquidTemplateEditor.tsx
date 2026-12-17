@@ -119,6 +119,7 @@ export function LiquidTemplateEditor({
   const [showDiagnostics, setShowDiagnostics] = useState(false);
 
   const sourceTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const lastEmittedRef = useRef<string>(value);
   const onChangeRef = useRef(onChange);
   const singleLineRef = useRef(singleLine);
@@ -436,6 +437,7 @@ export function LiquidTemplateEditor({
       data-inkade-field="surface"
       data-slot="liquid-template-editor"
       data-testid={testId}
+      ref={rootRef}
     >
       {showToolbar && !singleLine ? (
         <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-[var(--inkade-divider)] bg-muted/20 px-2 py-1.5">
@@ -617,6 +619,7 @@ export function LiquidTemplateEditor({
       <FloatingTriggerMenu
         anchorRect={inlineAnchorRect}
         className="w-[23.5rem]"
+        contextElement={rootRef}
         emptyState={
           <div className="px-2.5 py-3 text-center text-xs text-muted-foreground">
             {t("templateEditor.variableEmpty")}
@@ -693,6 +696,7 @@ export function LiquidTemplateEditor({
 
       {clickedVar && mode === "semantic" && editor ? (
         <FilterPipelinePopover
+          anchorElement={rootRef}
           anchorRect={clickedVar.anchorRect}
           innerExpr={clickedVar.inner}
           onApply={(nextRaw) => {

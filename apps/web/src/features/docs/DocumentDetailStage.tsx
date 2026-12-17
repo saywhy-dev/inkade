@@ -51,7 +51,7 @@ export interface DocumentDetailStageProps {
 function handleDocStageWikilinkClick(
   state: DocumentDetailState,
   targetSlugOrTitle: string,
-  event?: React.MouseEvent,
+  event?: MouseEvent | React.MouseEvent,
 ): void {
   const wantsSidePeek = Boolean(
     event &&
@@ -105,26 +105,43 @@ function buildArticleEditBridgeActions({
   const handleUploadFile = async (file: File) => {
     const resolvedId = state.documentId ?? (await draft.ensureMaterializedDoc({ kind: "article" }))?.id;
     if (!resolvedId) throw new Error(t("document.createDocFailed"));
-    const uploaded = await uploadDocumentAttachmentWithOfflineFallback({ file, targetDocId: resolvedId, client, offlineEngine });
+    const uploaded = await uploadDocumentAttachmentWithOfflineFallback({
+      file,
+      targetDocId: resolvedId,
+      client,
+      offlineEngine,
+      queryClient,
+    });
     if (!uploaded) throw new Error(t("document.createDocFailed"));
     return uploaded;
   };
 
   return {
     onAddComment: ctx.commentActions.onAddComment,
-    onAiRewriteStream: ({ action, prompt, selectedText, fullMarkdown, onDelta, signal }) =>
-      client.ai.rewriteStream({ documentId: doc.id, docTitle: doc.title, action, ...(prompt ? { prompt } : {}), selectedText, contextMarkdown: fullMarkdown }, { onDelta, signal }),
+    onAiRewriteStream: async ({ action, prompt, selectedText, fullMarkdown, onDelta, signal }) => {
+      const resolvedDoc = state.documentId ? doc : await draft.ensureMaterializedDoc({ kind: "article" });
+      if (!resolvedDoc) throw new Error(t("document.createDocFailed"));
+      return client.ai.rewriteStream(
+        { documentId: resolvedDoc.id, docTitle: resolvedDoc.title, action, ...(prompt ? { prompt } : {}), selectedText, contextMarkdown: fullMarkdown },
+        { onDelta, signal },
+      );
+    },
     onAskAgent: ctx.askForAnchor,
     onAskFromComment: (comment) => ctx.askForAnchor({ quote: comment.anchor?.quote ?? "" }),
     onBatchSendComments: review.handleBatchSendComments,
-    onBindAdeThread: (query) =>
-      state.openDispatch({
-        target: { entityType: "document", entityId: doc.id },
-        spaceId: doc.spaceId,
-        title: doc.title,
-        excerpt: query.trim() || doc.title,
-        defaultTitle: query.trim() || doc.title,
-      }),
+    onBindAdeThread: (query) => {
+      void (async () => {
+        const resolvedDoc = state.documentId ? doc : await draft.ensureMaterializedDoc({ kind: doc.kind === "outline" ? "outline" : "article" });
+        if (!resolvedDoc) return;
+        state.openDispatch({
+          target: { entityType: "document", entityId: resolvedDoc.id },
+          spaceId: resolvedDoc.spaceId,
+          title: resolvedDoc.title,
+          excerpt: query.trim() || resolvedDoc.title,
+          defaultTitle: query.trim() || resolvedDoc.title,
+        });
+      })();
+    },
     onChangeMarkdown: draft.handleDraftMarkdownChange,
     onConvertToTask: (comment) => review.handleConvertCommentToTask(comment, doc.spaceId),
     onCreateComment: ctx.commentActions.onCreate,
@@ -132,15 +149,20 @@ function buildArticleEditBridgeActions({
     onCreateMissingDoc: (title) => review.createMissingDocMutation.mutate(title),
     onDeleteComment: ctx.commentActions.onDelete,
     onDirtyChange: () => { if (!state.isReadOnly) { draft.setIsDirty(true); draft.setAutosaveStatus("unsaved"); } },
-    onDispatchAde: ({ anchor, instruction }) =>
-      state.openDispatch({
-        target: { entityType: "document", entityId: doc.id },
-        spaceId: doc.spaceId,
-        title: doc.title,
-        selectionAnchor: anchor,
-        excerpt: instruction ? `${anchor.quote}\n\n${instruction}` : anchor.quote,
-        defaultTitle: instruction ? instruction.slice(0, 72) : t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }),
-      }),
+    onDispatchAde: ({ anchor, instruction }) => {
+      void (async () => {
+        const resolvedDoc = state.documentId ? doc : await draft.ensureMaterializedDoc({ kind: doc.kind === "outline" ? "outline" : "article" });
+        if (!resolvedDoc) return;
+        state.openDispatch({
+          target: { entityType: "document", entityId: resolvedDoc.id },
+          spaceId: resolvedDoc.spaceId,
+          title: resolvedDoc.title,
+          selectionAnchor: anchor,
+          excerpt: instruction ? `${anchor.quote}\n\n${instruction}` : anchor.quote,
+          defaultTitle: instruction ? instruction.slice(0, 72) : t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }),
+        });
+      })();
+    },
     onExtractBlockToDocument: (payload) => {
       void (async () => {
         const sourceDoc = state.documentId ? doc : ((await draft.ensureMaterializedDoc({ kind: "article" })) ?? doc);
@@ -253,11 +275,12 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
     onSubmitArtifactComment,
     onOpenSecuritySettings,
   } = props;
-  const { client, navigation, stage, review } = state;
+  const { client, draft, navigation, stage, review } = state;
   const annotationUi = useOptionalDocumentAnnotationUi();
   const marginaliaUi = useMemo(() => buildMarginaliaSharedUiProps(annotationUi), [annotationUi]);
   const webSync = useOptionalWebSyncContext();
-  const offlineEngine = webSync?.runtime.engine ?? null;
+  const offlineEngine =
+    webSync && !webSync.snapshot.degradedState.degraded ? webSync.runtime.engine : null;
   const workspaceScope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
   const displayDoc = useMemo<DocumentRecord>(() => {
     const restored = state.documentId
@@ -281,19 +304,29 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
         onCopyBlockLink={(nodeId, deepLink) => stage.handleCopyBlockLink(nodeId, deepLink)}
         onCreateMirror={stage.handleCreateOutlineMirror} onCreatePdfAnnotation={stage.handleCreatePdfAnnotation}
         onDeletePdfAnnotation={stage.handleDeletePdfAnnotation}
-        onDispatchNode={(node) =>
-          state.openDispatch({
-            target: { entityType: "document", entityId: doc.id },
-            spaceId: doc.spaceId,
-            title: doc.title,
-            nodeId: node.id,
-            excerpt: node.contentText || node.contentMarkdown,
-          })
-        }
+        onDispatchNode={(node) => {
+          void (async () => {
+            const resolvedDoc = state.documentId ? doc : await draft.ensureMaterializedDoc({ kind: "outline" });
+            if (!resolvedDoc) return;
+            state.openDispatch({
+              target: { entityType: "document", entityId: resolvedDoc.id },
+              spaceId: resolvedDoc.spaceId,
+              title: resolvedDoc.title,
+              nodeId: node.id,
+              excerpt: node.contentText || node.contentMarkdown,
+            });
+          })();
+        }}
         onDistillPdfPage={stage.handleDistillPdfPage} onFindOpenChange={stage.setFindOpen}
         onOpenBlockDeepLink={stage.handleOpenBlockDeepLink} onOpenDocument={(targetSlugOrId) => stage.handleOpenWikilink(targetSlugOrId)}
         onOpenMirroredSource={(mirrorId) => void stage.handleOpenMirroredSource(mirrorId)} onOpenPdfCitation={stage.handleOpenPdfCitation}
-        onPromoteToArticle={(rootNode, subtree) => void state.promoteOutlineNode({ documentId: doc.id, rootNode, subtree, preferredSpaceId: doc.spaceId })}
+        onPromoteToArticle={(rootNode, subtree) => {
+          void (async () => {
+            const resolvedDoc = state.documentId ? doc : await draft.ensureMaterializedDoc({ kind: "outline" });
+            if (!resolvedDoc) return;
+            await state.promoteOutlineNode({ documentId: resolvedDoc.id, rootNode, subtree, preferredSpaceId: resolvedDoc.spaceId });
+          })();
+        }}
         onSearchWorkspaceNodes={stage.handleSearchWorkspaceNodes} outlineEditorRef={stage.outlineEditorRef}
         pdfAsset={stage.pdfAsset} workspaceDocs={state.workspaceDocs}
       />
@@ -315,7 +348,7 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
         onMarkAgentUpdateRead: () => review.markAgentReadMutation.mutate(),
         onOpenBinding: (binding) => state.openBindingTarget(binding),
         onSendToAgent: review.handleSendCommentToAgent,
-        onViewDiff: () => { review.setReviewMode("inline"); review.setShowAgentDiff((prev) => !prev); },
+        onViewDiff: () => review.setShowAgentDiff((prev) => !prev),
       }}
       artifactActions={{ onIssueArtifactTicket, onQueryInkadeView, onSubmitArtifactComment }}
       bindings={ctx.sharedBindings} bridgeSessions={stage.onlineBridgeSessions}

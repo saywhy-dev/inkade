@@ -213,6 +213,7 @@ export function AppearanceSettings(): React.ReactElement {
 
       <SettingsGroup
         className="[&_[data-testid=ui-skin-select-trigger]]:w-auto [&_[data-testid=ui-skin-select-trigger]]:min-w-52 sm:[&_[data-testid=ui-skin-select-trigger]]:min-w-60 [&_[data-testid=icon-pack-select-trigger]]:w-auto [&_[data-testid=icon-pack-select-trigger]]:min-w-52 sm:[&_[data-testid=icon-pack-select-trigger]]:min-w-60"
+        description={t("settings.appearanceDeviceGroupDesc")}
         title={t("settings.appearanceDeviceGroupTitle")}
       >
         <AppearanceDeviceSelectRows highlightedSettingId={highlightedSettingId} isDesktop={isDesktop} />
@@ -220,7 +221,10 @@ export function AppearanceSettings(): React.ReactElement {
         <IconPackSelectRow onOpenChange={setIconPackMenuOpen} open={iconPackMenuOpen} />
       </SettingsGroup>
 
-      <SettingsGroup title={t("settings.appearanceSyncedGroupTitle")}>
+      <SettingsGroup
+        description={t("settings.appearanceSyncedGroupDesc")}
+        title={t("settings.appearanceSyncedGroupTitle")}
+      >
         <DescriptorSettingRows group="appearance-reading" />
       </SettingsGroup>
     </div>

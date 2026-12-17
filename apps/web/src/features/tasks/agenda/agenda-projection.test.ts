@@ -246,7 +246,7 @@ describe("Agenda event inputs", () => {
       subscriptionMetaById: meta,
       colorMode: "space",
       readonly: false,
-      showCompleted: true,
+      showCompleted: false,
     });
     const preview = events.find((event) => event.id === "recurrence:tsk_recurring:2026-12-18");
     expect(preview?.className).toBe("inkade-fc-recurrence-preview");

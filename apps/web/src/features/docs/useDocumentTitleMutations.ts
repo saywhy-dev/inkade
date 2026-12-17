@@ -1,5 +1,5 @@
 import type { DocumentId, DocumentRecord } from "@inkade/core";
-import { inkadeQueryKeys } from "@inkade/sdk";
+import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
 import {
   isOfflineOrNetworkFailure,
   useInkadeClient,
@@ -18,28 +18,10 @@ import {
 import { isSyncOfflineNow, runOnlineWithLocalFirstFallback } from "../shared/mutation-helpers.ts";
 import type { UseDocumentSaveAndOutlineMutationsOptions } from "./useDocumentSaveAndOutlineMutations.ts";
 
-const titleMutationStartedAt = new WeakMap<object, number>();
-
 interface UpdateTitleVariables {
   readonly targetDocId?: DocumentId | undefined;
   readonly title: string;
-  readonly syncBacklinks: boolean;
-}
-
-function hasQueryRefreshedAfterTitleMutation(
-  query: { readonly state: { readonly dataUpdatedAt: number; readonly data: unknown } },
-  startedAt: number,
-  updated: DocumentRecord | null,
-): boolean {
-  if (startedAt <= 0 || query.state.dataUpdatedAt < startedAt) return false;
-  if (updated && Array.isArray(query.state.data)) {
-    const match = (query.state.data as ReadonlyArray<{ readonly id?: unknown; readonly version?: unknown; readonly title?: unknown }>)
-      .find((item) => item && typeof item === "object" && item.id === updated.id);
-    if (match && ((typeof match.version === "number" && match.version < updated.version) || match.title !== updated.title)) {
-      return false;
-    }
-  }
-  return true;
+  readonly syncBacklinks?: boolean | undefined;
 }
 
 export function useDocumentTitleMutations(
@@ -57,12 +39,11 @@ export function useDocumentTitleMutations(
   const updateTitleMutation = useInkadeMutation<DocumentRecord | null, UpdateTitleVariables>(
     {
       mutationFn: async (apiClient, payload) => {
-        titleMutationStartedAt.set(payload, Date.now());
         const targetId = payload.targetDocId ?? documentId;
         if (!targetId) throw new Error("Missing targetDocId");
         const expectedVersion =
           readCachedDocumentVersion(queryClient, targetId) ??
-          (doc?.id === targetId ? doc.version : undefined);
+          (doc && doc.id === targetId ? doc.version : undefined);
         return runOnlineWithLocalFirstFallback<DocumentRecord | null>({
           engine: syncCtx?.engine,
           runOnline: () =>
@@ -86,13 +67,10 @@ export function useDocumentTitleMutations(
         const targetId = vars.targetDocId ?? documentId;
         if (!targetId) return [];
         if (updated) qc.setQueryData(inkadeQueryKeys.document(targetId), updated);
-        const startedAt = titleMutationStartedAt.get(vars) ?? 0;
-        const needsRefresh = (q: { readonly state: { readonly dataUpdatedAt: number; readonly data: unknown } }) =>
-          !hasQueryRefreshedAfterTitleMutation(q, startedAt, updated);
-        return [
-          qc.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix(), predicate: needsRefresh }),
-          qc.invalidateQueries({ queryKey: inkadeQueryKeys.backlinks(targetId), predicate: needsRefresh }),
-        ];
+        return inkadeInvalidations.documentChanged(qc, {
+          documentId: targetId,
+          kind: updated?.kind,
+        });
       },
     },
     {
@@ -126,7 +104,7 @@ export function useDocumentTitleMutations(
       if (payload.keepalive) {
         const expectedVersion =
           readCachedDocumentVersion(queryClient, targetId) ??
-          (doc?.id === targetId ? doc.version : undefined);
+          (doc && doc.id === targetId ? doc.version : undefined);
         const queueTitle = () =>
           localPatchMeta
             .mutateAsync({

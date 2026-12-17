@@ -1,6 +1,15 @@
 import type { DocumentId, DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button } from "@inkade/ui";
+import {
+  AlertDialog,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+  Badge,
+  Button,
+} from "@inkade/ui";
 import { GitDiffIcon, LockIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -36,6 +45,7 @@ export function DocumentHistoryReviewView({
   const { t } = useInkadeTranslation();
   const contentRef = useRef<HTMLDivElement>(null);
   const [activeHunkId, setActiveHunkId] = useState<string | null>(null);
+  const [pendingHistoricalApply, setPendingHistoricalApply] = useState<string | null>(null);
 
   const history = useHistoryReviewState(doc, doc.id, reviewRequest, onClearReviewRequest);
   const mutations = useHistoryReviewMutations({ documentId: doc.id, doc, onWritebackSuccess: onClose });
@@ -43,8 +53,14 @@ export function DocumentHistoryReviewView({
   const firstHunkId = hunks[0]?.id ?? null;
 
   useEffect(() => {
-    if (firstHunkId && activeHunkId === null) setActiveHunkId(firstHunkId);
-  }, [activeHunkId, firstHunkId]);
+    if (!firstHunkId) {
+      if (activeHunkId !== null) setActiveHunkId(null);
+      return;
+    }
+    if (activeHunkId === null || !hunks.some((h) => h.id === activeHunkId)) {
+      setActiveHunkId(firstHunkId);
+    }
+  }, [activeHunkId, firstHunkId, hunks]);
 
   const jumpToHunk = useCallback((hunkId: string): void => {
     setActiveHunkId(hunkId);
@@ -58,14 +74,22 @@ export function DocumentHistoryReviewView({
     jumpToHunk(hunks[next]?.id ?? "");
   }, [activeHunkId, hunks, jumpToHunk]);
 
-  const handleApplyResolved = useCallback((resolvedMarkdown: string): void => {
-    if (doc.kind === "outline" || isReadOnly) return;
+  const commitResolvedMarkdown = useCallback((resolvedMarkdown: string): void => {
     mutations.applyMarkdownMutation.mutate({
       changeSummary: `Review apply: v${history.selection.fromVersion} → v${history.selection.toVersion}`,
       expectedVersion: doc.version,
       markdown: resolvedMarkdown,
     });
-  }, [doc.kind, doc.version, history.selection.fromVersion, history.selection.toVersion, isReadOnly, mutations.applyMarkdownMutation]);
+  }, [doc.version, history.selection.fromVersion, history.selection.toVersion, mutations.applyMarkdownMutation]);
+
+  const handleApplyResolved = useCallback((resolvedMarkdown: string): void => {
+    if (doc.kind === "outline" || isReadOnly) return;
+    if (history.selection.toVersion < doc.version) {
+      setPendingHistoricalApply(resolvedMarkdown);
+      return;
+    }
+    commitResolvedMarkdown(resolvedMarkdown);
+  }, [commitResolvedMarkdown, doc.kind, doc.version, history.selection.toVersion, isReadOnly]);
 
   const handleRestore = useCallback((version: number): void => {
     mutations.restoreRevisionMutation.mutate(version);
@@ -99,7 +123,10 @@ export function DocumentHistoryReviewView({
         <VersionTimelinePanel
           currentVersion={history.currentVersion}
           fromVersion={history.selection.fromVersion}
+          hasMoreRevisions={history.hasMoreRevisions}
+          loadingMoreRevisions={history.loadingMoreRevisions}
           onCompareCurrent={history.compareWithCurrent}
+          onLoadMoreRevisions={() => void history.loadMoreRevisions()}
           onSelectFrom={history.setFromVersion}
           onSelectTo={history.setToVersion}
           pending={history.revisionsPending || history.requestPending}
@@ -107,15 +134,17 @@ export function DocumentHistoryReviewView({
           toVersion={history.selection.toVersion}
         />
 
-        <div className="min-h-0 min-w-0 overflow-hidden px-4 py-3" ref={contentRef}>
+        <div className="min-h-0 min-w-0 overflow-y-auto px-4 py-3" ref={contentRef}>
           <HistoryReviewCanvasBody
             applying={mutations.applyMarkdownMutation.isPending}
             canCompare={canCompare}
+            currentVersion={doc.version}
             diff={diffData}
             fromRevision={history.fromRevision}
             fromVersion={history.selection.fromVersion}
             isOutline={isOutline}
             isReadOnly={isReadOnly}
+            isSyntheticCurrentTo={history.isSyntheticCurrentTo}
             onApplyResolved={handleApplyResolved}
             onRestore={handleRestore}
             overlayOwnerId={overlayOwnerId}
@@ -135,6 +164,43 @@ export function DocumentHistoryReviewView({
           stats={stats}
         />
       </div>
+
+      <AlertDialog
+        onOpenChange={(open) => {
+          if (!open) setPendingHistoricalApply(null);
+        }}
+        open={pendingHistoricalApply !== null}
+      >
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("diff.historicalApplyConfirmTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("diff.historicalApplyConfirmDesc", {
+                fromVersion: history.selection.fromVersion,
+                toVersion: history.selection.toVersion,
+                currentVersion: doc.version,
+              })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <Button onClick={() => setPendingHistoricalApply(null)} variant="outline">
+              {t("common.cancel")}
+            </Button>
+            <Button
+              loading={mutations.applyMarkdownMutation.isPending}
+              onClick={() => {
+                if (pendingHistoricalApply === null) return;
+                const resolved = pendingHistoricalApply;
+                setPendingHistoricalApply(null);
+                commitResolvedMarkdown(resolved);
+              }}
+              variant="destructive"
+            >
+              {t("diff.historicalApplyConfirmAction")}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
     </div>
   );
 }

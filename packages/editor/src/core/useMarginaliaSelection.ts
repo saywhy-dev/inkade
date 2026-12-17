@@ -16,6 +16,8 @@ export interface MarginaliaSelectionOptions {
   readonly readOnly: boolean;
   readonly statusFilter?: MarginaliaStatusFilter | undefined;
   readonly onStatusFilterChange?: ((next: MarginaliaStatusFilter) => void) | undefined;
+  readonly selectedIds?: ReadonlySet<EntityCommentId> | undefined;
+  readonly onSelectedIdsChange?: ((next: ReadonlySet<EntityCommentId>) => void) | undefined;
   readonly docTitle: string;
   readonly docMarkdown?: string | undefined;
   readonly onBatchSendComments?: ((input: {
@@ -34,11 +36,29 @@ export function useMarginaliaSelection({
   readOnly,
   statusFilter: statusFilterProp,
   onStatusFilterChange,
+  selectedIds: selectedIdsProp,
+  onSelectedIdsChange,
   docTitle,
   onBatchSendComments,
 }: MarginaliaSelectionOptions) {
   const [internalFilter, setInternalFilter] = useState<MarginaliaStatusFilter>("all");
-  const [selectedIds, setSelectedIds] = useState<ReadonlySet<EntityCommentId>>(() => new Set());
+  const [internalSelectedIds, setInternalSelectedIds] = useState<ReadonlySet<EntityCommentId>>(() => new Set());
+  const selectedIds = selectedIdsProp ?? internalSelectedIds;
+  const setSelectedIds = useCallback(
+    (
+      updater:
+        | ReadonlySet<EntityCommentId>
+        | ((prev: ReadonlySet<EntityCommentId>) => ReadonlySet<EntityCommentId>),
+    ) => {
+      if (onSelectedIdsChange) {
+        const next = typeof updater === "function" ? updater(selectedIds) : updater;
+        onSelectedIdsChange(next);
+        return;
+      }
+      setInternalSelectedIds(updater);
+    },
+    [onSelectedIdsChange, selectedIds],
+  );
   const { copied: copiedBatch, copyText: copyBatchText } = useCopyFeedback(1800);
 
   const statusFilter = statusFilterProp ?? internalFilter;
@@ -53,18 +73,18 @@ export function useMarginaliaSelection({
   );
 
   useEffect(() => {
-    setSelectedIds((prev) => {
-      if (prev.size === 0) return prev;
-      const openIdSet = new Set(openComments.map((c) => c.id));
-      let changed = false;
-      const next = new Set<EntityCommentId>();
-      for (const id of prev) {
-        if (openIdSet.has(id)) next.add(id);
-        else changed = true;
-      }
-      return changed ? next : prev;
-    });
-  }, [openComments]);
+    if (selectedIds.size === 0) return;
+    const openIdSet = new Set(openComments.map((c) => c.id));
+    let changed = false;
+    const next = new Set<EntityCommentId>();
+    for (const id of selectedIds) {
+      if (openIdSet.has(id)) next.add(id);
+      else changed = true;
+    }
+    if (changed) {
+      setSelectedIds(next);
+    }
+  }, [openComments, selectedIds, setSelectedIds]);
 
   const toggleSelectComment = useCallback((commentId: EntityCommentId) => {
     setSelectedIds((prev) => {
@@ -73,9 +93,9 @@ export function useMarginaliaSelection({
       else next.add(commentId);
       return next;
     });
-  }, []);
+  }, [setSelectedIds]);
 
-  const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
+  const clearSelection = useCallback(() => setSelectedIds(new Set()), [setSelectedIds]);
 
   const selectable = !readOnly && openComments.length > 0;
   const allOpenSelected = selectedIds.size === openComments.length;
@@ -91,7 +111,7 @@ export function useMarginaliaSelection({
     setSelectedIds(
       allOpenSelected ? new Set() : new Set(openComments.map((c) => c.id)),
     );
-  }, [allOpenSelected, openComments]);
+  }, [allOpenSelected, openComments, setSelectedIds]);
 
   const handleCopyBatchChecklist = useCallback(() => {
     if (selectedCommentItems.length === 0) return;
@@ -115,7 +135,7 @@ export function useMarginaliaSelection({
         // intentional-fallback: caller surfaces the error toast; keep the selection for retry
       }
     },
-    [onBatchSendComments, selectedCommentItems],
+    [onBatchSendComments, selectedCommentItems, setSelectedIds],
   );
 
   return {

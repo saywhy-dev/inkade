@@ -81,9 +81,11 @@ describe("V2 First-Class Tasks, Projects, Workflow States, Non-Destructive Sched
     expect(delegated.binding.target).toEqual({ entityType: "task", entityId: anytimeTask.id });
     expect(delegated.binding.runningSince).toBeNull();
 
-    const runningBinding = await sdk.threadBindings.update(delegated.binding.id, {
-      status: "running",
-    });
+    const runningBinding = await instance.services.threadBinding.updateBinding(
+      ownerPrincipal,
+      delegated.binding.id,
+      { status: "running" },
+    );
     expect(typeof runningBinding.runningSince).toBe("string");
 
     // 3. Create quick-syntax task for 明天 上午 1h, reschedule non-destructively, then clear back to Anytime
@@ -139,9 +141,7 @@ describe("V2 First-Class Tasks, Projects, Workflow States, Non-Destructive Sched
     const refreshedTask = await sdk.tasks.get(anytimeTask.id);
     expect(refreshedTask.delegatedBindingId).toBe(delegated.binding.id);
 
-    const finishedBinding = await sdk.threadBindings.update(delegated.binding.id, {
-      status: "completed",
-    });
+    const finishedBinding = await sdk.threadBindings.complete(delegated.binding.id);
     expect(finishedBinding.runningSince).toBeNull();
   });
 

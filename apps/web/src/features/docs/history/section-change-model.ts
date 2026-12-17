@@ -47,12 +47,18 @@ export function parseSectionHeadings(markdown: string): readonly SectionHeading[
 }
 
 function countLineChanges(hunk: SuggestionHunk): { additions: number; deletions: number } {
-  let additions = 0;
-  let deletions = 0;
-  for (const token of hunk.tokens) {
-    if (token.kind === "insert") additions += Math.max(1, token.text.split("\n").length - 1);
-    else if (token.kind === "delete") deletions += Math.max(1, token.text.split("\n").length - 1);
-  }
+  const additions =
+    hunk.newLineCount !== undefined
+      ? hunk.newLineCount
+      : hunk.newText.length > 0
+        ? hunk.newText.split("\n").length
+        : 0;
+  const deletions =
+    hunk.oldLineCount !== undefined
+      ? hunk.oldLineCount
+      : hunk.oldText.length > 0
+        ? hunk.oldText.split("\n").length
+        : 0;
   return { additions, deletions };
 }
 

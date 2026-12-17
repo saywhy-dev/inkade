@@ -65,6 +65,12 @@ export function ThreadBindingCardHeader({
   isDetail,
   isCompletedCalm,
   scopePosture,
+  isRenaming,
+  draftTitle,
+  renamePending,
+  onDraftTitleChange,
+  onConfirmRename,
+  onCancelRename,
   onMarkRead,
   onUnbind,
   onInvokeAction,
@@ -73,6 +79,12 @@ export function ThreadBindingCardHeader({
   readonly isDetail: boolean;
   readonly isCompletedCalm: boolean;
   readonly scopePosture: ThreadScopePosture | null;
+  readonly isRenaming: boolean;
+  readonly draftTitle: string;
+  readonly renamePending: boolean;
+  readonly onDraftTitleChange: (title: string) => void;
+  readonly onConfirmRename: () => void;
+  readonly onCancelRename: () => void;
   readonly onMarkRead: (item: AdeThreadBinding) => void;
   readonly onUnbind: (item: AdeThreadBinding) => void;
   readonly onInvokeAction: (action: BindingActionDescriptor) => void;
@@ -134,15 +146,57 @@ export function ThreadBindingCardHeader({
         </div>
       </div>
 
-      <h3
-        className={cn(
-          isDetail ? "text-base tracking-tight" : "text-sm",
-          isCompletedCalm ? "font-medium text-foreground/70" : "font-semibold text-foreground",
-        )}
-        data-thread-title-tone={isCompletedCalm ? "calm" : "active"}
-      >
-        {binding.title}
-      </h3>
+      {isRenaming ? (
+        <div className="flex items-center gap-1.5" data-testid="thread-rename-form">
+          <Input
+            aria-label={t("threads.renamePlaceholder")}
+            className="flex-1 text-sm"
+            disabled={renamePending}
+            onChange={(e) => onDraftTitleChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (isImeReactKeyEvent(e)) return;
+              if (e.key === "Enter" && draftTitle.trim()) {
+                e.preventDefault();
+                onConfirmRename();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                onCancelRename();
+              }
+            }}
+            placeholder={t("threads.renamePlaceholder")}
+            size="sm"
+            value={draftTitle}
+          />
+          <Button
+            disabled={!draftTitle.trim()}
+            loading={renamePending}
+            onClick={onConfirmRename}
+            size="xs"
+            type="button"
+          >
+            {t("common.save")}
+          </Button>
+          <Button
+            disabled={renamePending}
+            onClick={onCancelRename}
+            size="xs"
+            type="button"
+            variant="ghost"
+          >
+            {t("common.cancel")}
+          </Button>
+        </div>
+      ) : (
+        <h3
+          className={cn(
+            isDetail ? "text-base tracking-tight" : "text-sm",
+            isCompletedCalm ? "font-medium text-foreground/70" : "font-semibold text-foreground",
+          )}
+          data-thread-title-tone={isCompletedCalm ? "calm" : "active"}
+        >
+          {binding.title}
+        </h3>
+      )}
 
       {quote && (
         <blockquote

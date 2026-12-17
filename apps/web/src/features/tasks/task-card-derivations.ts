@@ -174,8 +174,8 @@ export function resolveTaskCardShellClass(params: {
   const shape = params.compact
     ? "overflow-hidden rounded-lg border p-2.5"
     : isSingleLineList
-      ? "overflow-visible min-h-[44px] justify-center rounded-md border-b border-border/45 px-2.5 py-1.5"
-      : "overflow-visible min-h-[44px] justify-center rounded-md border-b border-border/45 px-2.5 py-2";
+      ? "overflow-visible min-h-[44px] justify-center rounded-md px-2.5 py-1.5"
+      : "overflow-visible min-h-[44px] justify-center rounded-md px-2.5 py-2";
   return [
     base,
     shape,

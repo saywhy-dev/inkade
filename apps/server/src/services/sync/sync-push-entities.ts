@@ -1,4 +1,5 @@
 import { InkadeError, resolveSyncOpMetadata } from "@inkade/core";
+import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import {
   handleEntityKernelSyncOp,
@@ -32,13 +33,14 @@ export async function handleEntitySyncOp(
   deps: SyncEntityHandlerDeps,
   principal: Principal,
   op: SyncEntityOp,
+  execCtx?: ExecutionContext,
 ): Promise<SyncOpHandledResult> {
   const serverGroup = resolveSyncOpMetadata(op).serverGroup;
   if (serverGroup === "work_item") {
     return handleWorkItemSyncOp(deps, principal, op as SyncWorkItemOp);
   }
   if (serverGroup === "kernel") {
-    return handleEntityKernelSyncOp(deps, principal, op as SyncEntityKernelOp);
+    return handleEntityKernelSyncOp(deps, principal, op as SyncEntityKernelOp, execCtx);
   }
   return handleWorkspaceRootSyncOp(
     deps,

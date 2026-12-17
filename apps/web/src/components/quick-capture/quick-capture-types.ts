@@ -4,6 +4,7 @@ import type {
   DocumentRecord,
   DocumentSummary,
   EntityRef,
+  ProjectId,
   ProjectRecord,
   Space,
   SpaceId,
@@ -11,9 +12,9 @@ import type {
   TaskScheduleSlot,
 } from "@inkade/core";
 import type { RichMarkdownComposerHandle } from "@inkade/editor/composer";
+import type { TagChipsInputHandle } from "@inkade/ui";
 import type React from "react";
 import type { UseFormReturn } from "react-hook-form";
-import { parseCaptureTags } from "../../features/capture/quick-capture-core.ts";
 import type {
   QuickCaptureDraftTarget,
   QuickCaptureFormDraftValues,
@@ -72,6 +73,9 @@ export const QUICK_CAPTURE_MODES: readonly QuickCaptureMode[] = ["note", "task",
 export interface QuickCapturePrefill {
   readonly target?: "daily" | "inbox" | "space" | "note" | "task" | undefined;
   readonly spaceId?: SpaceId | undefined;
+  readonly projectId?: ProjectId | undefined;
+  readonly scheduledDate?: string | undefined;
+  readonly scheduledSlot?: TaskScheduleSlot | undefined;
   readonly title?: string | undefined;
   readonly text?: string | undefined;
   readonly sourceUrl?: string | undefined;
@@ -176,7 +180,6 @@ export interface QuickCaptureDraftSlice {
   readonly createdFeedback: boolean;
   readonly submitPending: boolean;
   readonly ingestUrlPending: boolean;
-  readonly transcribingAudio: boolean;
 }
 
 export interface QuickCaptureAttachmentsSlice {
@@ -214,7 +217,6 @@ export interface QuickCaptureActionsSlice {
   readonly handleComposerIngestUrl: (url: string) => Promise<{ readonly title: string; readonly docId: DocumentId }>;
   readonly handleComposerFetchUrlTitle: (url: string) => Promise<{ readonly title: string } | null>;
   readonly onIngestUrl: (url: string) => void;
-  readonly onTranscribeAudio: (file: File) => void;
   readonly handleCreateIntent: (intent: QuickCaptureCreateIntent) => Promise<void>;
   readonly handleCaptureSubmit: (event?: React.BaseSyntheticEvent) => Promise<void>;
   readonly handleExpandToFullDraft: () => void;
@@ -224,6 +226,7 @@ export interface QuickCaptureActionsSlice {
   readonly titleInputRef: React.RefObject<HTMLInputElement | null>;
   readonly composerRef: React.RefObject<RichMarkdownComposerHandle | null>;
   readonly attachInputRef: React.RefObject<HTMLInputElement | null>;
+  readonly tagsInputRef: React.RefObject<TagChipsInputHandle | null>;
 }
 
 export interface QuickCaptureContextValue {
@@ -246,18 +249,6 @@ export function resolveSchedulePreset(preset: ComposerSchedulePresetId): Compose
   if (preset === "tonight") return { scheduledDate: today, scheduledSlot: "evening" };
   if (preset === "tomorrow") return { scheduledDate: shiftDailyDate(today, 1), scheduledSlot: "" };
   return { scheduledDate: shiftDailyDate(today, 3), scheduledSlot: "" };
-}
-
-export function mergeTagText(existing: string, next: string): string {
-  const current = parseCaptureTags(existing);
-  if (current.some((tag) => tag.toLowerCase() === next.trim().toLowerCase())) return existing;
-  return [...current, next.trim()].join(", ");
-}
-
-export function removeTagText(existing: string, remove: string): string {
-  return parseCaptureTags(existing)
-    .filter((tag) => tag.toLowerCase() !== remove.trim().toLowerCase())
-    .join(", ");
 }
 
 export function resolveRoutePresetMode(pathname: string): QuickCaptureMode {
@@ -315,7 +306,7 @@ export function resolveInitialQuickCaptureDraft(
     formValues: {
       mode: nextMode,
       spaceId: prefill?.spaceId ?? restored?.spaceId ?? defaultWritableSpaceId,
-      projectId: "",
+      projectId: prefill?.projectId ?? "",
       title: restored?.title ?? "",
       text: prefillParts.length > 0 ? prefillParts.join("\n\n") : (restored?.text ?? ""),
       sourceUrl: nextUrl,
@@ -323,9 +314,9 @@ export function resolveInitialQuickCaptureDraft(
       captureAsTodo: restored?.captureAsTodo ?? false,
       markForAde: restored?.markForAde ?? false,
       priority: "none",
-      scheduledDate: "",
-      scheduledSlot: "",
-      docKind: "article",
+      scheduledDate: prefill?.scheduledDate ?? "",
+      scheduledSlot: prefill?.scheduledSlot ?? "",
+      docKind: restored?.docKind ?? "article",
       templateId: "",
     },
   };
@@ -341,6 +332,7 @@ export function toStoredDraft(values: QuickCaptureFormValues): QuickCaptureFormD
     tagsText: values.tagsText,
     captureAsTodo: values.captureAsTodo,
     markForAde: values.markForAde,
+    docKind: values.docKind,
   };
 }
 

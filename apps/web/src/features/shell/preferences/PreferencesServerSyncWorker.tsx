@@ -1,5 +1,7 @@
-import type { UserPreferencesPatch } from "@inkade/core";
+import { type UserPreferencesPatch } from "@inkade/core";
 import {
+  useInkadeWhoami,
+  useOptionalInkadeSdkContext,
   useOptionalSyncEngine,
   usePreferencesBidirectionalSync,
   type PreferencesLocalSnapshot,
@@ -7,6 +9,7 @@ import {
 } from "@inkade/sdk/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEventListener } from "usehooks-ts";
+import { registerScopedClientState } from "../../../lib/user-scoped-storage.ts";
 import type { PreferencesStoreHook } from "./preferences-types.ts";
 
 interface PreferencesServerSyncWorkerProps {
@@ -16,10 +19,35 @@ interface PreferencesServerSyncWorkerProps {
 export default function PreferencesServerSyncWorker({
   useStore,
 }: PreferencesServerSyncWorkerProps): null {
+  const sdkCtx = useOptionalInkadeSdkContext();
+  const whoami = useInkadeWhoami({ enabled: false }).data;
   const syncCtx = useOptionalSyncEngine();
   const pendingServerPatch = useStore((s) => s.pendingServerPatch);
   const setSyncing = useStore((s) => s.setSyncing);
   const lastForwardedPatchRef = useRef<UserPreferencesPatch | null>(null);
+
+  const principalKey = useMemo(() => {
+    if (!whoami) return null;
+    const baseUrl = sdkCtx?.client.getConnectionConfig().baseUrl ?? "";
+    const actor =
+      whoami.principalKind === "user"
+        ? `user:${whoami.userId ?? whoami.tokenName}`
+        : `token:${whoami.tokenId ?? whoami.tokenName}`;
+    return `${baseUrl}|${whoami.workspaceId}|${actor}`;
+  }, [sdkCtx, whoami]);
+
+  useEffect(() => {
+    lastForwardedPatchRef.current = null;
+  }, [principalKey]);
+
+  useEffect(() => {
+    return registerScopedClientState("preferences-sync-worker", {
+      scope: "identity",
+      reset: () => {
+        lastForwardedPatchRef.current = null;
+      },
+    });
+  }, []);
 
   const [browserOnline, setBrowserOnline] = useState(
     () => typeof navigator === "undefined" || navigator.onLine !== false,
@@ -65,6 +93,7 @@ export default function PreferencesServerSyncWorker({
       isOnline,
       debounceMs: 500,
       staleTime: 60_000,
+      principalKey,
     });
 
   useEffect(() => {

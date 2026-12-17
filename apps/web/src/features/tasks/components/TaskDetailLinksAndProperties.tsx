@@ -7,6 +7,7 @@ import {
   type EntityLinkRelationKind,
   type EntityPropertySchema,
   type PropertyFieldDefinition,
+  type Space,
   type TaskRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -34,6 +35,7 @@ import { Link2Icon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { inkadeNotifier } from "../../shell/notifier.ts";
+import { DocumentPicker } from "../../shell/pickers/DocumentPicker.tsx";
 
 function resolveLinkRelationLabel(
   relationKind: EntityLinkRelationKind,
@@ -98,6 +100,7 @@ function TaskLinksSubSection({
   links,
   docById,
   workspaceDocs,
+  spaces,
   readonly,
   onOpenDocument,
 }: {
@@ -105,11 +108,12 @@ function TaskLinksSubSection({
   readonly links: readonly EntityLinkRecord[];
   readonly docById: ReadonlyMap<DocumentId, DocumentSummary>;
   readonly workspaceDocs: readonly DocumentSummary[];
+  readonly spaces: readonly Space[];
   readonly readonly: boolean;
   readonly onOpenDocument?: ((docId: DocumentId) => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
+  const [selectedDocId, setSelectedDocId] = useState<DocumentId | null>(null);
   const [relationKind, setRelationKind] = useState<EntityLinkRelationKind>("relates_to");
   const [pendingDeleteLink, setPendingDeleteLink] = useState<{
     readonly id: EntityLinkRecord["id"];
@@ -156,7 +160,17 @@ function TaskLinksSubSection({
       )}
       {!readonly && workspaceDocs.length > 0 ? (
         <div className="flex flex-wrap items-center gap-1.5">
-          <OptionalSelect className="h-7 min-w-36 flex-1" emptyLabel={t("common.clear")} onValueChange={setSelectedDocId} options={workspaceDocs.slice(0, 50).map((d) => ({ value: d.id, label: resolveDocumentDisplayTitle(d, t("common.untitled")) }))} placeholder={t("tasks.linksAddDocPlaceholder")} size="sm" value={selectedDocId} />
+          <DocumentPicker
+            ariaLabel={t("tasks.linksAddDocPlaceholder")}
+            className="h-7 min-w-36 flex-1 text-xs"
+            clearLabel={t("common.clear")}
+            documents={workspaceDocs}
+            onChange={setSelectedDocId}
+            placeholder={t("tasks.linksAddDocPlaceholder")}
+            size="xs"
+            spaces={spaces}
+            value={selectedDocId}
+          />
           <Select onValueChange={(v) => v && setRelationKind(v)} value={relationKind}>
             <SelectTrigger className="h-7 w-28 text-xs" size="sm"><SelectValue>{resolveLinkRelationLabel(relationKind, t)}</SelectValue></SelectTrigger>
             <SelectPopup>
@@ -197,12 +211,13 @@ function TaskLinksSubSection({
 export interface TaskDetailLinksAndPropertiesProps {
   readonly task: TaskRecord;
   readonly workspaceDocs: readonly DocumentSummary[];
+  readonly spaces?: readonly Space[] | undefined;
   readonly readonly: boolean;
   readonly onOpenDocument?: ((docId: DocumentId) => void) | undefined;
   readonly onUpdateProperties: (nextProperties: Record<string, unknown>) => void;
 }
 
-export function TaskDetailLinksAndProperties({ task, workspaceDocs, readonly, onOpenDocument, onUpdateProperties }: TaskDetailLinksAndPropertiesProps): React.ReactElement {
+export function TaskDetailLinksAndProperties({ task, workspaceDocs, spaces = [], readonly, onOpenDocument, onUpdateProperties }: TaskDetailLinksAndPropertiesProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const outgoingQuery = useInkadeEntityLinks({ srcType: "task", srcId: task.id });
   const incomingQuery = useInkadeEntityLinks({ dstType: "task", dstId: task.id });
@@ -217,7 +232,7 @@ export function TaskDetailLinksAndProperties({ task, workspaceDocs, readonly, on
 
   return (
     <div className="flex flex-col gap-3 border-t border-border/60 pt-3">
-      <TaskLinksSubSection docById={docById} links={links} onOpenDocument={onOpenDocument} readonly={readonly} task={task} workspaceDocs={workspaceDocs} />
+      <TaskLinksSubSection docById={docById} links={links} onOpenDocument={onOpenDocument} readonly={readonly} spaces={spaces} task={task} workspaceDocs={workspaceDocs} />
       {customFields.length > 0 ? (
         <div className="flex flex-col gap-2" data-testid="task-custom-properties-section">
           <span className="text-xs font-medium text-foreground">{t("tasks.customPropertiesTitle")}</span>

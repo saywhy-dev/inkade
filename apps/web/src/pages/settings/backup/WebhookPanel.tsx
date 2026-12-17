@@ -1,7 +1,6 @@
 import {
   type CreateIngestWebhookResponse,
   type IngestWebhookId,
-  parseTagListInput,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
@@ -19,6 +18,7 @@ import {
   DialogTitle,
   Input,
   SettingRow,
+  TagChipsInput,
   WebhookIcon,
 } from "@inkade/ui";
 import { CopyIcon, PlusIcon, TrashIcon } from "@inkade/ui/icons";
@@ -54,7 +54,7 @@ function WebhookList({
   }
   return (
     <>
-    <div className="divide-y divide-border/70 rounded-lg border border-border/70 bg-background/60">
+    <div className="divide-y divide-border/70">
       {webhooks.map((wh) => (
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs" key={wh.id}>
           <div className="min-w-0 flex-1">
@@ -138,8 +138,8 @@ function WebhookCreateDialog({
   readonly onOpenChange: (open: boolean) => void;
   readonly webhookName: string;
   readonly onNameChange: (val: string) => void;
-  readonly webhookTags: string;
-  readonly onTagsChange: (val: string) => void;
+  readonly webhookTags: readonly string[];
+  readonly onTagsChange: (val: readonly string[]) => void;
   readonly pending: boolean;
   readonly onCreate: () => void;
 }): React.ReactElement {
@@ -159,12 +159,10 @@ function WebhookCreateDialog({
             size="sm"
             value={webhookName}
           />
-          <Input
-            aria-label={t("ingestHub.webhookTagsPlaceholder")}
-            onChange={(e) => onTagsChange(e.target.value)}
+          <TagChipsInput
+            onChange={onTagsChange}
             placeholder={t("ingestHub.webhookTagsPlaceholder")}
-            size="sm"
-            value={webhookTags}
+            tags={webhookTags}
           />
         </DialogPanel>
         <DialogFooter>
@@ -197,7 +195,7 @@ export function WebhookPanel(): React.ReactElement {
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [webhookName, setWebhookName] = useState("");
-  const [webhookTags, setWebhookTags] = useState("");
+  const [webhookTags, setWebhookTags] = useState<readonly string[]>([]);
   const [justCreatedWebhook, setJustCreatedWebhook] =
     useState<CreateIngestWebhookResponse | null>(null);
 
@@ -212,7 +210,7 @@ export function WebhookPanel(): React.ReactElement {
       mutationFn: (sdkClient) =>
         sdkClient.webhooks.create({
           name: webhookName.trim(),
-          tags: parseTagListInput(webhookTags),
+          tags: [...webhookTags],
         }),
       onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.ingestWebhookChanged(queryClient),
     },
@@ -220,7 +218,7 @@ export function WebhookPanel(): React.ReactElement {
       onSuccess: (res) => {
         setJustCreatedWebhook(res);
         setWebhookName("");
-        setWebhookTags("");
+        setWebhookTags([]);
         setDialogOpen(false);
         inkadeNotifier.success(t("ingestHub.webhookCreatedToast"));
       },

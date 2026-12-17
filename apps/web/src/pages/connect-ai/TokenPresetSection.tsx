@@ -2,6 +2,7 @@ import {
   CONNECT_PRESET_TEMPLATES,
   type ConnectHostKind,
   type ConnectPresetId,
+  type ConnectPresetTemplate,
   type CreateApiTokenInput,
   type Space,
   type SpaceId,
@@ -45,17 +46,26 @@ export interface TokenPresetSectionProps {
   readonly onManualTokenChange: (token: string) => void;
 }
 
-function buildPresetTokenInput(
-  tmpl: (typeof CONNECT_PRESET_TEMPLATES)[number],
+function resolvePresetDefaultSpaceIds(
+  tmpl: Pick<ConnectPresetTemplate, "defaultSpaceSlugs"> | undefined,
+  spaces: readonly Space[],
+): readonly SpaceId[] {
+  if (!tmpl || tmpl.defaultSpaceSlugs === "*") return [];
+  const targetSlugs = new Set(tmpl.defaultSpaceSlugs);
+  return spaces.filter((space) => targetSlugs.has(space.slug)).map((space) => space.id);
+}
+
+export function buildPresetTokenInput(
+  tmpl: ConnectPresetTemplate,
   presetSpaceIds: readonly SpaceId[],
 ): CreateApiTokenInput {
   let resolvedSpaceIds: "*" | SpaceId[];
   if (presetSpaceIds.length > 0) {
     resolvedSpaceIds = [...presetSpaceIds];
-  } else if (tmpl.scopeTemplate.spaceIds === "*") {
+  } else if (tmpl.defaultSpaceSlugs === "*" && !tmpl.requiresSpaceSelection) {
     resolvedSpaceIds = "*";
   } else {
-    resolvedSpaceIds = [...tmpl.scopeTemplate.spaceIds];
+    throw new Error("At least one space must be selected before generating this preset token");
   }
   const scope: TokenScope = { ...tmpl.scopeTemplate, spaceIds: resolvedSpaceIds };
   return {
@@ -195,12 +205,14 @@ function TokenPresetSnippetOutput({
 function TokenPresetActionControl({
   isAdmin,
   selectedPreset,
+  spaceSelectionMissing,
   issuedSecret,
   isPending,
   onGenerate,
 }: {
   readonly isAdmin: boolean;
   readonly selectedPreset: (typeof CONNECT_PRESET_TEMPLATES)[number] | undefined;
+  readonly spaceSelectionMissing: boolean;
   readonly issuedSecret: string;
   readonly isPending: boolean;
   readonly onGenerate: (preset: (typeof CONNECT_PRESET_TEMPLATES)[number]) => void;
@@ -214,10 +226,10 @@ function TokenPresetActionControl({
   else if (issuedSecret) label = t("connect.regeneratePresetAction");
   return (
     <Button
-      disabled={!selectedPreset}
+      disabled={!selectedPreset || spaceSelectionMissing}
       loading={isPending}
       onClick={() => {
-        if (selectedPreset) onGenerate(selectedPreset);
+        if (selectedPreset && !spaceSelectionMissing) onGenerate(selectedPreset);
       }}
       size="sm"
     >
@@ -243,7 +255,10 @@ export function TokenPresetSection({
 }: TokenPresetSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [selectedPresetId, setSelectedPresetId] = useState<ConnectPresetId>("daily_partner");
-  const [presetSpaceIds, setPresetSpaceIds] = useState<readonly SpaceId[]>([]);
+  const [customSpaceSelection, setCustomSpaceSelection] = useState<{
+    readonly presetId: ConnectPresetId;
+    readonly spaceIds: readonly SpaceId[];
+  } | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
 
   const selectedPreset = useMemo(
@@ -253,17 +268,29 @@ export function TokenPresetSection({
     [selectedPresetId],
   );
 
+  const presetSpaceIds = useMemo(() => {
+    if (customSpaceSelection && customSpaceSelection.presetId === selectedPresetId) {
+      return customSpaceSelection.spaceIds;
+    }
+    return resolvePresetDefaultSpaceIds(selectedPreset, spaces);
+  }, [customSpaceSelection, selectedPreset, selectedPresetId, spaces]);
+
   const handleSelectPreset = (presetId: ConnectPresetId): void => {
     setSelectedPresetId(presetId);
+    setCustomSpaceSelection(null);
     const tmpl = CONNECT_PRESET_TEMPLATES.find((p) => p.id === presetId);
-    if (!tmpl || tmpl.defaultSpaceSlugs === "*") {
-      setPresetSpaceIds([]);
-      return;
+    const materialized = resolvePresetDefaultSpaceIds(tmpl, spaces);
+    if (
+      tmpl?.requiresSpaceSelection ||
+      (tmpl && tmpl.defaultSpaceSlugs !== "*" && materialized.length === 0)
+    ) {
+      setCustomizeOpen(true);
     }
-    setPresetSpaceIds(
-      spaces.filter((s) => tmpl.defaultSpaceSlugs.includes(s.slug)).map((s) => s.id),
-    );
   };
+
+  const allowAllSpaces =
+    selectedPreset?.defaultSpaceSlugs === "*" && !selectedPreset.requiresSpaceSelection;
+  const spaceSelectionMissing = !allowAllSpaces && presetSpaceIds.length === 0;
 
   const generateTokenMutation = useCreateTokenMutation({
     onSuccess: (created) => {
@@ -275,7 +302,7 @@ export function TokenPresetSection({
   });
 
   const hasCustomOverrides =
-    presetSpaceIds.length > 0 ||
+    customSpaceSelection !== null ||
     serverAlias.trim() !== "inkade" ||
     (manualToken.trim() !== "" && manualToken !== issuedSecret);
 
@@ -290,6 +317,7 @@ export function TokenPresetSection({
             generateTokenMutation.mutate(buildPresetTokenInput(preset, presetSpaceIds))
           }
           selectedPreset={selectedPreset}
+          spaceSelectionMissing={spaceSelectionMissing}
         />
       }
       description={t("settings.itemsMcpDesc")}
@@ -315,20 +343,27 @@ export function TokenPresetSection({
       >
         <TokenPresetGrid onSelectPreset={handleSelectPreset} selectedPresetId={selectedPresetId} />
         <TokenPresetCustomizePanel
+          allowAllSpaces={allowAllSpaces}
           hasCustomOverrides={hasCustomOverrides}
           manualToken={manualToken}
-          onClearSpaces={() => setPresetSpaceIds([])}
+          onClearSpaces={() =>
+            setCustomSpaceSelection({ presetId: selectedPresetId, spaceIds: [] })
+          }
           onManualTokenChange={onManualTokenChange}
           onServerAliasChange={onServerAliasChange}
           onToggleOpen={() => setCustomizeOpen((prev) => !prev)}
           onToggleSpace={(spaceId) =>
-            setPresetSpaceIds((prev) =>
-              prev.includes(spaceId) ? prev.filter((id) => id !== spaceId) : [...prev, spaceId],
-            )
+            setCustomSpaceSelection({
+              presetId: selectedPresetId,
+              spaceIds: presetSpaceIds.includes(spaceId)
+                ? presetSpaceIds.filter((id) => id !== spaceId)
+                : [...presetSpaceIds, spaceId],
+            })
           }
-          open={customizeOpen}
+          open={customizeOpen || spaceSelectionMissing}
           presetSpaceIds={presetSpaceIds}
           serverAlias={serverAlias}
+          spaceSelectionMissing={spaceSelectionMissing}
           spaces={spaces}
         />
         <TokenPresetSnippetOutput

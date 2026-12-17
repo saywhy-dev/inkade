@@ -176,7 +176,7 @@ export function DigitalGardenDialog({
           </DialogHeader>
           <DialogPanel className="flex flex-col gap-4 py-3">
             {matchedExistingSite ? <DigitalGardenStatusBanner site={matchedExistingSite} /> : null}
-            <DigitalGardenFormFields availableFields={availableFields} formState={formState} matchedExistingSite={matchedExistingSite} onPatch={(patch) => setFormState((prev) => ({ ...prev, ...patch }))} onSwitchSourceType={handleSwitchSourceType} targetChoices={targetChoices} />
+            <DigitalGardenFormFields availableFields={availableFields} formState={formState} matchedExistingSite={matchedExistingSite} onPatch={(patch) => setFormState((prev) => ({ ...prev, ...patch }))} onSwitchSourceType={handleSwitchSourceType} spaces={activeSpaces} targetChoices={targetChoices} />
           </DialogPanel>
           <DialogFooter>
             <Button onClick={() => onOpenChange(false)} type="button" variant="ghost">{t("garden.cancel")}</Button>

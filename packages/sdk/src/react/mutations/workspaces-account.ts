@@ -75,6 +75,8 @@ export function useDeleteWorkspaceMutation(
   return useInkadeMutation(
     {
       mutationFn: (client, workspaceId) => client.workspaces.delete(workspaceId),
+      // Switch active workspace before invalidating whoami so refetches do not carry a deleted workspace ID.
+      invalidateOrder: "afterOnSuccess",
       onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.workspacesChanged(queryClient),
     },
     options,

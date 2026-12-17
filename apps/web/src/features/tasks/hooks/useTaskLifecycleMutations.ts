@@ -11,7 +11,6 @@ import type {
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import {
-  useBatchUpdateTasksMutation,
   useInkadeClient,
   useInkadeMutation,
   useLocalFirstCreateDocument,
@@ -19,7 +18,7 @@ import {
   useLocalFirstTrashRestoreDocument,
   useOptionalSyncEngine,
 } from "@inkade/sdk/react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { AppNavigationAdapter } from "../../shell/navigation.ts";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 import { invalidateAllTaskDomainCaches } from "../tasks-local-first-helpers.ts";
@@ -51,10 +50,21 @@ export function useTaskBatchAndBindingMutations(params: {
   readonly onClearBatchSelection: () => void;
 }) {
   const { t, isReadOnly, onClearBatchSelection } = params;
+  const syncCtx = useOptionalSyncEngine();
+  const queryClient = useQueryClient();
+  const localTaskMutations = useLocalFirstTaskMutations();
 
-  const baseBatchMutation = useBatchUpdateTasksMutation({
+  const baseBatchMutation = useMutation({
+    networkMode: "always",
+    mutationFn: async (input: BatchUpdateTasksInput) => {
+      if (isReadOnly) throw new Error("Read-only mode");
+      return localTaskMutations.batchUpdate.mutateAsync({ input });
+    },
     onSuccess: (res) => {
       onClearBatchSelection();
+      if (!syncCtx?.engine && res.mutationIds.length === 0) {
+        void Promise.all(invalidateAllTaskDomainCaches(queryClient));
+      }
       inkadeNotifier.success(t("tasks.batchUpdatedToast", { count: res.updated.length }));
     },
     onError: (err) => inkadeNotifier.error(t("tasks.batchUpdateFailed"), err),

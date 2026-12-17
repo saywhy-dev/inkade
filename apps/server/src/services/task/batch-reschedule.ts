@@ -22,6 +22,7 @@ import {
   reconcileInlineBlobRefsInTx,
 } from "../inline-blob-refs.ts";
 import {
+  buildTaskDeleteUndoPayload,
   buildTaskRestoreUndoPayload,
   publishTaskEvent,
   recordTaskAudit,
@@ -29,6 +30,7 @@ import {
   type TaskDeleteResult,
   type TaskServiceDeps,
 } from "./types.ts";
+import { reconcileTaskRecurrenceOnUpdate } from "./recurrence.ts";
 
 export async function batchUpdateTasksOp(
   deps: TaskServiceDeps,
@@ -72,9 +74,35 @@ export async function batchUpdateTasksOp(
 
   const pushdown = buildEntityScopePushdown(principal, allSpaces, "task");
   const beforeById = new Map(authorizedTasks.map((t) => [t.id, t]));
-  const updated = await deps.kernel.withTx(() =>
-    deps.kernel.work.batchUpdateTasks(principal.workspaceId, parsed, pushdown.filter),
-  );
+  const reporterId = principal.kind === "user" ? principal.userId : null;
+  const { updatedTasks: updated, spawnedTasks } = await deps.kernel.withTx(async () => {
+    const rows = await deps.kernel.work.batchUpdateTasks(
+      principal.workspaceId,
+      parsed,
+      pushdown.filter,
+    );
+    const reconciledTasks: TaskRecord[] = [];
+    const createdChildren: TaskRecord[] = [];
+    for (const row of rows) {
+      const before = beforeById.get(row.id);
+      if (!before) {
+        reconciledTasks.push(row);
+        continue;
+      }
+      const res = await reconcileTaskRecurrenceOnUpdate(
+        deps.kernel,
+        principal.workspaceId,
+        before,
+        row,
+        reporterId,
+      );
+      reconciledTasks.push(res.task);
+      if (res.spawnedTask) {
+        createdChildren.push(res.spawnedTask);
+      }
+    }
+    return { updatedTasks: reconciledTasks, spawnedTasks: createdChildren };
+  });
 
   if (updated.length === 0) {
     await recordTaskAudit(
@@ -89,7 +117,7 @@ export async function batchUpdateTasksOp(
       ctx,
     );
   } else {
-    const recordImmediately = updated.length > 1;
+    const recordImmediately = updated.length + spawnedTasks.length > 1;
     for (const after of updated) {
       const before = beforeById.get(after.id);
       await recordTaskAudit(
@@ -109,10 +137,31 @@ export async function batchUpdateTasksOp(
         ctx,
       );
     }
+    for (const spawned of spawnedTasks) {
+      await recordTaskAudit(
+        deps,
+        principal,
+        {
+          action: "task.create",
+          spaceId: spawned.spaceId,
+          summary: `Spawn recurring task ${spawned.taskKey ?? spawned.id}: ${spawned.title}`,
+          entityId: spawned.id,
+          entityVersionBefore: null,
+          entityVersionAfter: spawned.version,
+          reversible: true,
+          undoPayload: buildTaskDeleteUndoPayload(spawned.id),
+          recordImmediately: true,
+        },
+        ctx,
+      );
+    }
   }
 
   for (const task of updated) {
     publishTaskEvent(deps, principal, "batch_mutated", task, ctx);
+  }
+  for (const spawned of spawnedTasks) {
+    publishTaskEvent(deps, principal, "created", spawned, ctx);
   }
   return { updated, updatedCount: updated.length };
 }

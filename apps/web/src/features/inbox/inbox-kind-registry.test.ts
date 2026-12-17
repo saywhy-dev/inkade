@@ -238,4 +238,14 @@ describe("inbox-kind-registry & inbox-presenter", () => {
     const payload = buildBriefingJobPayload(draft, asSpaceId("spc_res"));
     expect(payload.target.tags).toEqual(["daily", "release-notes", "ops"]);
   });
+
+  it("keeps empty sourceSpaceIds empty instead of widening to wildcard '*'", () => {
+    const draft = {
+      ...createEmptyBriefingDraft(asSpaceId("spc_res")),
+      sourceAllSpaces: false,
+      sourceSpaceIds: [],
+    };
+    const payload = buildBriefingJobPayload(draft, asSpaceId("spc_res"));
+    expect(payload.sources.spaceIds).toEqual([]);
+  });
 });

@@ -115,6 +115,7 @@ export interface MarginaliaHighlightCardProps {
   readonly state: MarginaliaCommentCardState;
   readonly actions: MarginaliaCommentCardActions;
   readonly slots?: MarginaliaCommentCardSlots | undefined;
+  readonly surface?: "standalone" | "embedded" | undefined;
   readonly style?: React.CSSProperties | undefined;
   readonly cardRef?: ((node: HTMLDivElement | null) => void) | undefined;
 }
@@ -150,30 +151,33 @@ function CommentCardHeader({
     );
 
   return (
-    <div className="mb-1 flex items-center justify-between gap-1.5">
-      <div className="flex min-w-0 flex-1 items-center gap-1.5">
-        {state.selectable && !state.readOnly && !isResolved && (
-          <Checkbox aria-label={t("reader.selectHighlightForBatchAria")} checked={Boolean(state.isSelected)} data-testid={`marginalia-select-${comment.id}`} onCheckedChange={() => actions.onToggleSelected?.(comment.id)} />
-        )}
-        <button className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left" onClick={() => { actions.onSelectComment?.(comment.id); actions.onToggleExpand?.(); }} title={comment.anchorKind === "entity" ? quoteLabel : t("reader.jumpToHighlight")} type="button">
-          <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", colorSpec.dotClass)} />
-          <span className="min-w-0 flex-1 truncate font-medium text-muted-foreground">{quoteLabel}</span>
-        </button>
-      </div>
-      {(state.isDrifted || isResolved) && (
-        <div className="flex shrink-0 items-center gap-1">
-          {state.isDrifted && <Badge size="sm" variant="warning">{t("reader.anchorDriftedBadge")}</Badge>}
-          {isResolved && <Badge size="sm" variant="secondary">{t("reader.commentResolvedBadge")}</Badge>}
+    <div className="mb-1 flex flex-col gap-1">
+      <div className="flex items-center justify-between gap-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          {state.selectable && !state.readOnly && !isResolved && (
+            <Checkbox aria-label={t("reader.selectHighlightForBatchAria")} checked={Boolean(state.isSelected)} data-testid={`marginalia-select-${comment.id}`} onCheckedChange={() => actions.onToggleSelected?.(comment.id)} />
+          )}
+          <button aria-expanded={isBodyExpanded} className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left" onClick={() => { actions.onSelectComment?.(comment.id); actions.onToggleExpand?.(); }} title={comment.anchorKind === "entity" ? quoteLabel : t("reader.jumpToHighlight")} type="button">
+            <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", colorSpec.dotClass)} />
+            <span className="min-w-0 flex-1 truncate font-medium text-muted-foreground">{quoteLabel}</span>
+          </button>
         </div>
-      )}
+        {(state.isDrifted || isResolved) && (
+          <div className="flex shrink-0 items-center gap-1">
+            {state.isDrifted && <Badge size="sm" variant="warning">{t("reader.anchorDriftedBadge")}</Badge>}
+            {isResolved && <Badge size="sm" variant="secondary">{t("reader.commentResolvedBadge")}</Badge>}
+          </div>
+        )}
+      </div>
       {hasActions && (
         <div
           className={cn(
-            "absolute top-1.5 right-1.5 z-10 flex items-center gap-0.5 rounded-md bg-card/95 px-0.5 shadow-xs backdrop-blur-xs transition-opacity duration-[var(--duration-quick)]",
+            "flex flex-wrap items-center justify-end gap-0.5 transition-opacity duration-[var(--duration-quick)]",
             floatingActionsVisible
-              ? "opacity-100"
-              : "opacity-100 md:pointer-events-none md:opacity-0 md:group-hover/mcard:pointer-events-auto md:group-hover/mcard:opacity-100 md:group-focus-within/mcard:pointer-events-auto md:group-focus-within/mcard:opacity-100",
+              ? "flex opacity-100"
+              : "flex opacity-100 md:hidden md:opacity-0 md:group-hover/mcard:flex md:group-hover/mcard:opacity-100 md:group-focus-within/mcard:flex md:group-focus-within/mcard:opacity-100",
           )}
+          data-slot="marginalia-card-actions"
         >
           {!isResolved && actions.onResolveComment && (
             <Button aria-label={t("reader.resolveThread")} onClick={() => actions.onResolveComment?.(comment.id)} size="icon-sm" title={t("reader.resolveThread")} variant="ghost"><CheckCircleIcon className="size-4" /></Button>
@@ -333,7 +337,7 @@ function CommentLinkedTasksRow({
 }
 
 export function MarginaliaHighlightCard({
-  item, state, actions, slots, style, cardRef,
+  item, state, actions, slots, surface = "standalone", style, cardRef,
 }: MarginaliaHighlightCardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { comment, replies, bindings, onlineBridgeSessions, deliveryReceipt, linkedTasks = [] } = item;
@@ -343,18 +347,25 @@ export function MarginaliaHighlightCard({
   const cardKey = `comment:${comment.id}`;
   const showBodyText = Boolean(comment.bodyMarkdown && !isLegacyArtifactBoilerplateComment(comment));
   const isBodyExpanded = state.isExpanded || state.isEditing;
+  const isEmbedded = surface === "embedded";
 
   return (
     <div
       className={cn(
-        "group/mcard min-w-0 max-w-full rounded-lg border border-border/80 bg-card p-2.5 text-xs text-card-foreground transition-[opacity,border-color,box-shadow] [overflow-wrap:anywhere]",
+        "group/mcard min-w-0 max-w-full text-xs text-card-foreground [overflow-wrap:anywhere]",
+        isEmbedded
+          ? "rounded-[var(--nest-radius,var(--radius-control))] border-0 bg-transparent p-1.5 shadow-none transition-[opacity,background-color]"
+          : "rounded-lg border border-border/80 bg-card p-2.5 transition-[opacity,border-color,box-shadow]",
         isResolved && "opacity-80",
         state.isDimmed && !state.isActive && !state.isHovered && "opacity-55",
-        state.isHovered && !state.isActive && "border-primary/45",
-        state.isActive && "border-primary/65 shadow-sm",
+        !isEmbedded && state.isHovered && !state.isActive && "border-primary/45",
+        !isEmbedded && state.isActive && "border-primary/65 shadow-sm",
+        isEmbedded && state.isHovered && !state.isActive && "bg-muted/35",
+        isEmbedded && state.isActive && "bg-primary/[0.04]",
         style ? "absolute right-0 left-0" : "relative",
       )}
       data-comment-status={comment.status}
+      data-inkade-surface={surface}
       data-marginalia-card-key={style ? cardKey : undefined}
       data-marginalia-comment-id={comment.id}
       data-marginalia-editing={state.isEditing ? "true" : undefined}

@@ -80,7 +80,6 @@ export const DEFAULT_CLIPPER_SETTINGS: ClipperSettings = {
   accentPreset: "mono",
   uiSkinId: "inkade",
   iconPackPreference: "auto",
-  followMainAppAppearance: true,
   disabledToolbarDomains: [],
   locale: DEFAULT_LOCALE,
   aiProvider: DEFAULT_AI_PROVIDER,
@@ -218,7 +217,6 @@ function sanitizeAppearancePreferences(
   | "accentPreset"
   | "uiSkinId"
   | "iconPackPreference"
-  | "followMainAppAppearance"
 > {
   const highlightColor: CommentColor = findCatalogOption(
     HIGHLIGHT_COLORS,
@@ -245,10 +243,6 @@ function sanitizeAppearancePreferences(
     iconPackPreference: isEnumValue(ICON_PACK_PREFERENCES, raw.iconPackPreference)
       ? raw.iconPackPreference
       : DEFAULT_CLIPPER_SETTINGS.iconPackPreference,
-    followMainAppAppearance:
-      typeof raw.followMainAppAppearance === "boolean"
-        ? raw.followMainAppAppearance
-        : DEFAULT_CLIPPER_SETTINGS.followMainAppAppearance,
   };
 }
 
@@ -348,7 +342,6 @@ function sanitizeSettings(
     accentPreset: appearance.accentPreset,
     uiSkinId: appearance.uiSkinId,
     iconPackPreference: appearance.iconPackPreference,
-    followMainAppAppearance: appearance.followMainAppAppearance,
     disabledToolbarDomains: sanitizeDisabledToolbarDomains(raw),
     locale: normalizeInkadeLocale(raw.locale),
     aiProvider: sanitizeAiProvider(raw.aiProvider, localSecrets?.aiApiKey),

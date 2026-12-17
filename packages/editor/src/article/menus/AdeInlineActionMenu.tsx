@@ -7,7 +7,7 @@ import type { Editor } from "@tiptap/react";
 import { CloseIcon, SendIcon, SparklesIcon, StopIcon, WandIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { EditorPortal } from "../../core/EditorPortal.tsx";
 import {
   AI_QUICK_INTENTS,
   AdeInlineResultBody,
@@ -15,7 +15,7 @@ import {
   useAdeRewriteRunner,
   useFloatingSelectionMenuCoords,
 } from "./AdeInlinePreviewPanel.tsx";
-import { getActiveInkadeSkin, resolveEditorDomAnchor } from "./floating-menu-helpers.ts";
+import { resolveEditorDomAnchor } from "./floating-menu-helpers.ts";
 
 export interface AdeInlineActionSelection {
   readonly from: number;
@@ -210,9 +210,9 @@ export function AdeInlineActionMenu({
     </EditorPopoverSurface>
   );
 
-  if (typeof document === "undefined") return content;
-  return createPortal(
-    <div className="contents" data-skin={getActiveInkadeSkin(resolveEditorDomAnchor(editor))}>{content}</div>,
-    document.body,
+  return (
+    <EditorPortal anchor={resolveEditorDomAnchor(editor)}>
+      {content}
+    </EditorPortal>
   );
 }

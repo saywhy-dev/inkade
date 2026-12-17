@@ -49,13 +49,16 @@ export function canUseWebSqliteBackend(options?: CreateWebSyncRuntimeOptions): b
   return typeof window !== "undefined" && typeof window.Worker === "function";
 }
 
-function spawnSyncSqliteWorkerPort(namespace: string): {
+export function spawnSyncSqliteWorkerPort(
+  namespace: string,
+  workerNamePrefix = "inkade-sqlite",
+): {
   readonly port: WorkerRpcPortLike;
   readonly terminate: () => void;
 } {
   const worker = new Worker(new URL("../sync-sqlite.worker.ts", import.meta.url), {
     type: "module",
-    name: `inkade-sqlite-${namespace}`,
+    name: `${workerNamePrefix}-${namespace}`,
   });
   const port: WorkerRpcPortLike = {
     onmessage: null,

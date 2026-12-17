@@ -6,7 +6,8 @@ import {
   SettingsSectionHeader,
 } from "@inkade/ui";
 import type React from "react";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { useUnsavedChangesBlocker } from "../../features/shell/navigation.ts";
 import { AiGatewaySection } from "./AiGatewaySection.tsx";
 import { EmbeddingConfigSection } from "./EmbeddingConfigSection.tsx";
 import { RagDiagnosticsRows, RagIndexHealthGroup } from "./RagIndexStatusSection.tsx";
@@ -26,6 +27,19 @@ export function IntelligenceSettings(): React.ReactElement {
   const handleDiagAutoExpand = useCallback(() => setDiagOpen(true), []);
 
   useSettingsDisclosureAutoExpand(RAG_DIAGNOSTIC_SETTING_IDS, handleDiagAutoExpand);
+
+  const blockerOptions = useMemo(
+    () => ({
+      onDiscardAndLeave: () => s.aiForm.reset(),
+      onSaveAndLeave: s.saveAiDraftForLeave,
+    }),
+    [s.aiForm, s.saveAiDraftForLeave],
+  );
+  useUnsavedChangesBlocker(
+    s.aiForm.formState.isDirty,
+    t("settings.aiUnsavedConfirmMessage"),
+    blockerOptions,
+  );
 
   return (
     <div className="flex flex-col gap-6">

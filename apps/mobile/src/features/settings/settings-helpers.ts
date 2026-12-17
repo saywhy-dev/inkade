@@ -1,7 +1,6 @@
 import {
   CANONICAL_SURFACE_PALETTES,
   computeLineAwareDiffTokens,
-  isDarkSurfaceTheme,
   MOBILE_PAPER_MODES,
   MOBILE_READER_FONTS,
   MOBILE_READER_FONT_SIZES,
@@ -14,7 +13,7 @@ import {
   type WorkspaceRole,
 } from "@inkade/core";
 import type { OutboxMutationRecord, SyncEnginePhase } from "@inkade/sync-engine";
-import type { SurfacePreference, UiSkinId } from "../../theme/tokens.ts";
+import type { SurfacePreference } from "../../theme/tokens.ts";
 import {
   buildSkinSwatchPreviews,
   resolveSkinNameKey,
@@ -308,29 +307,6 @@ export function resolveSyncPhaseLabelKey(phase: SyncEnginePhase | null | undefin
     default:
       return "sync.phaseIdle";
   }
-}
-
-/**
- * Maps a mobile `SurfacePreference` into a canonical `UserPreferencesPatch` for server persistence.
- */
-export function buildSurfacePreferencesPatch(surface: SurfacePreference): UserPreferencesPatch {
-  if (surface === "system") {
-    return { appearance: { themePreference: "system" } };
-  }
-  return {
-    appearance: {
-      themePreference: isDarkSurfaceTheme(surface) ? "dark" : "light",
-      surfaceTheme: surface,
-    },
-  };
-}
-
-export function buildAccentPreferencesPatch(accent: MobileAccentPreset): UserPreferencesPatch {
-  return { appearance: { accentPreset: accent } };
-}
-
-export function buildUiSkinPreferencesPatch(uiSkinId: UiSkinId): UserPreferencesPatch {
-  return { appearance: { uiSkinId } };
 }
 
 export function buildFontSizePreferencesPatch(

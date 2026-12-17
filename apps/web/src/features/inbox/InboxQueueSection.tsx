@@ -1,5 +1,6 @@
 import type React from "react";
 import { InboxQueuePane } from "./InboxQueuePane.tsx";
+import { getBindingDocumentId, getConflictDocumentId } from "./inbox-binding-helpers.ts";
 import { isDocBackedInboxItem } from "./inbox-kind-registry.ts";
 import type { InboxSnoozePreset } from "../shell/EntityContextMenus.tsx";
 import type { UnifiedInboxItem } from "./types.ts";
@@ -83,8 +84,21 @@ export function InboxQueueSection({
         }
       }}
       onOpenItemDocument={(item) => {
-        if (isDocBackedInboxItem(item)) triage.navigation.openDocument(item.doc.id);
+        if (isDocBackedInboxItem(item)) {
+          triage.navigation.openDocument(item.doc.id);
+          return;
+        }
+        const docId =
+          item.kind === "conflict"
+            ? getConflictDocumentId(item.conflict)
+            : "binding" in item
+              ? getBindingDocumentId(item.binding)
+              : null;
+        if (docId) triage.navigation.openDocument(docId);
       }}
+      onOpenThreadsItem={(item) =>
+        triage.navigation.openThreads?.(item.kind === "conflict" ? { conflictMode: true } : undefined)
+      }
       onRetry={triage.retryQueueSources}
       onSelectItem={triage.selectItemAndSyncUrl}
       onSnoozeItem={(item, preset) => {

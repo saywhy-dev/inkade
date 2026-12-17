@@ -163,10 +163,12 @@ export function StandaloneVoiceCaptureBar({
   const submitBlob = useCallback(async (blob: Blob, filename = `voice-${Date.now()}.webm`) => {
     setSubmitting(true);
     try {
-      const mode: AudioTranscribeMode = mergeWithNotes || Boolean(userNotesMarkdown?.trim()) ? "merge_notes" : "raw_only";
+      const mode: AudioTranscribeMode = mergeWithNotes ? "merge_notes" : "raw_only";
       const result = await client.ingestAudio.transcribe({
         file: blob, filename, languageHint: recorder.languageHint, mode,
-        ...(userNotesMarkdown?.trim() ? { userNotesMarkdown: userNotesMarkdown.trim() } : {}),
+        ...(mergeWithNotes && userNotesMarkdown?.trim()
+          ? { userNotesMarkdown: userNotesMarkdown.trim() }
+          : {}),
         ...(title?.trim() ? { title: title.trim() } : {}),
         ...(spaceId ? { spaceId } : {}),
         ...(targetDocumentId ? { targetDocumentId, target: "document" } : { target }),
@@ -226,6 +228,7 @@ export function StandaloneVoiceCaptureBar({
             {t(VOICE_LANG_LABEL_KEYS[recorder.languageHint] as "voice.langAuto")}
           </button>
           <button
+            aria-pressed={mergeWithNotes}
             className={cn("cursor-pointer rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors", mergeWithNotes ? "border-primary/40 bg-primary/10 text-primary" : "border-border/80 bg-background text-muted-foreground hover:text-foreground")}
             data-testid="voice-merge-mode-toggle" onClick={() => setMergeWithNotes((prev) => !prev)} type="button"
           >

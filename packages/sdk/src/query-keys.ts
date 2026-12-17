@@ -22,6 +22,7 @@ import type {
   ProjectId,
   ProjectStatus,
   PropertySchemaScopeType,
+  RenderAdhocContextPackInput,
   SemanticSearchMode,
   SpaceId,
   TaskId,
@@ -153,7 +154,16 @@ export const inkadeQueryKeys = {
   outlineNodesPrefix: () => queryCollectionKey("outline-nodes"),
   outlineNodes: (documentId: DocumentId) => queryCollectionKey("outline-nodes", documentId),
   revisionsPrefix: () => queryCollectionKey("revisions"),
-  revisions: (documentId: DocumentId) => queryCollectionKey("revisions", documentId),
+  revisions: (
+    documentId: DocumentId,
+    options?: { readonly limit?: number | undefined; readonly offset?: number | undefined },
+  ) =>
+    options && (options.limit !== undefined || options.offset !== undefined)
+      ? queryCollectionKey("revisions", documentId, {
+          ...(options.limit !== undefined ? { limit: options.limit } : {}),
+          ...(options.offset !== undefined ? { offset: options.offset } : {}),
+        })
+      : queryCollectionKey("revisions", documentId),
   revisionDiffPrefix: () => queryCollectionKey("revision-diff"),
   revisionDiff: (documentId: DocumentId, fromVersion: number, toVersion: number) =>
     queryCollectionKey("revision-diff", documentId, fromVersion, toVersion),
@@ -212,7 +222,9 @@ export const inkadeQueryKeys = {
   projects: (filter: ProjectListFilter = {}) => queryCollectionKey("projects", filter),
   projectPrefix: () => queryCollectionKey("project"),
   project: (projectId: ProjectId) => queryCollectionKey("project", projectId),
+  projectMilestonesPrefix: () => queryCollectionKey("project-milestones"),
   projectMilestones: (projectId: ProjectId) => queryCollectionKey("project-milestones", projectId),
+  projectGuidancePrefix: () => queryCollectionKey("project-guidance"),
   projectGuidance: (projectId: ProjectId) => queryCollectionKey("project-guidance", projectId),
   workflowStatesPrefix: () => queryCollectionKey("workflow-states"),
   workflowStates: (filter: WorkflowStateListFilter = {}) =>
@@ -275,6 +287,8 @@ export const inkadeQueryKeys = {
   contextPackPrefix: () => queryCollectionKey("context-pack"),
   contextPack: (slug: string, maxTokens?: number) =>
     queryCollectionKey("context-pack", slug, { maxTokens }),
+  contextPackAdhoc: (request: RenderAdhocContextPackInput) =>
+    queryCollectionKey("context-pack", "adhoc", request),
   connectStatus: () => queryCollectionKey("connect-status"),
   auditLogsPrefix: () => queryCollectionKey("audit-logs"),
   auditLogs: (filter: AuditLogListFilter = {}) => queryCollectionKey("audit-logs", filter),

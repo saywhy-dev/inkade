@@ -7,7 +7,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
-import { useInkadeMutation, useInkadeSpaces } from "@inkade/sdk/react";
+import { useInkadeClient, useInkadeMutation, useInkadeSpaces } from "@inkade/sdk/react";
 import { Badge, Button, Card, CardDescription, CardHeader, CardTitle } from "@inkade/ui";
 import { ArrowLeftIcon, PlugIcon, ScissorsIcon } from "@inkade/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
@@ -124,7 +124,12 @@ function useClipperPairMutation(params: {
       onSuccess: async ({ created, cleanServer }) => {
         if (!nonce) {
           if (!mountedRef.current) return;
-          setPairedResult({ rawToken: created.rawToken, tokenName: created.token.name, serverUrl: cleanServer });
+          setPairedResult({
+            tokenId: created.token.id,
+            rawToken: created.rawToken,
+            tokenName: created.token.name,
+            serverUrl: cleanServer,
+          });
           setPairPhase("manual");
           inkadeNotifier.success(t("clipper.webPairTokenCreatedToast"), created.token.name);
           return;
@@ -145,6 +150,7 @@ function useClipperPairMutation(params: {
         });
         if (!mountedRef.current) return;
         setPairedResult({
+          tokenId: created.token.id,
           rawToken: created.rawToken,
           tokenName: ack.tokenName || created.token.name,
           serverUrl: cleanServer,
@@ -247,6 +253,7 @@ export function ClipperPairPage({
 }: ClipperPairPageProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const navigate = useNavigate();
+  const client = useInkadeClient();
 
   const mountedRef = useRef(true);
   const pendingAckCleanupRef = useRef<(() => void) | null>(null);
@@ -305,6 +312,19 @@ export function ClipperPairPage({
 
   const backToWorkspace = () => void navigate({ to: "/daily" });
 
+  const handleRegenerate = async (): Promise<void> => {
+    if (pairedResult?.tokenId) {
+      try {
+        await client.tokens.revoke(pairedResult.tokenId);
+      } catch (err) {
+        inkadeNotifier.error(t("clipper.webPairRevokeOldTokenFailed"), err);
+        return;
+      }
+    }
+    setPairedResult(null);
+    setPairPhase("form");
+  };
+
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 py-8 sm:px-6">
       <div className="flex items-center justify-between gap-2">
@@ -339,10 +359,7 @@ export function ClipperPairPage({
           loading={pairMutation.isPending || pairPhase === "verifying"}
           onBackToWorkspace={backToWorkspace}
           onChangeCustomScope={setCustomScope}
-          onRegenerate={() => {
-            setPairedResult(null);
-            setPairPhase("form");
-          }}
+          onRegenerate={() => void handleRegenerate()}
           onSubmit={(values) => pairMutation.mutate(values)}
           pairPhase={pairPhase}
           pairedResult={pairedResult}

@@ -1,6 +1,6 @@
 import type { DocumentId, DocumentRecord, DocumentStatus, ShareLinkId, SpaceId } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
+import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
 import {
   useCreateShareLinkMutation,
   useInkadeClient,
@@ -45,14 +45,13 @@ export interface UseDocumentMetaMutationsOptions {
 function invalidateDocMetaCaches(
   queryClient: QueryClient,
   updated: DocumentRecord | null,
-  includeSummary: boolean,
 ): readonly unknown[] {
   if (!updated) return [];
   queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
-  return [
-    queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() }),
-    ...(includeSummary ? [queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() })] : []),
-  ];
+  return inkadeInvalidations.documentChanged(queryClient, {
+    documentId: updated.id,
+    kind: updated.kind,
+  });
 }
 
 function useDocumentShareMutations(
@@ -134,7 +133,7 @@ function useDocumentMoveSpaceMutation({
           runLocalFirst: async () => (await localPatchMeta.mutateAsync({ documentId, spaceId })).document,
         });
       },
-      onSuccessInvalidate: ({ data, queryClient: qc }) => invalidateDocMetaCaches(qc, data, false),
+      onSuccessInvalidate: ({ data, queryClient: qc }) => invalidateDocMetaCaches(qc, data),
     },
     {
       networkMode: "always",
@@ -155,6 +154,8 @@ function useDocumentIdentityMutation({
 }: Pick<UseDocumentMetaMutationsOptions, "t" | "documentId" | "ensureMaterializedDoc" | "onUpdateDraftMeta"> & {
   readonly recoverMetaConflict: (err: unknown) => Promise<boolean>;
 }) {
+  const syncCtx = useOptionalSyncEngine();
+  const localPatchMeta = useLocalFirstPatchDocumentMeta();
   const queryClient = useQueryClient();
   return useInkadeMutation<DocumentRecord | null, DocumentIdentityPatch>(
     {
@@ -169,12 +170,24 @@ function useDocumentIdentityMutation({
           targetDocId = materialized.id;
         }
         const version = readCachedDocumentVersion(queryClient, targetDocId);
-        return client.documents.update(targetDocId, {
-          ...patch,
-          ...(version !== undefined ? { expectedVersion: version } : {}),
+        return runOnlineWithLocalFirstFallback<DocumentRecord | null>({
+          engine: syncCtx?.engine,
+          runOnline: () =>
+            client.documents.update(targetDocId, {
+              ...patch,
+              ...(version !== undefined ? { expectedVersion: version } : {}),
+            }),
+          runLocalFirst: async () =>
+            (
+              await localPatchMeta.mutateAsync({
+                documentId: targetDocId,
+                ...patch,
+                ...(version !== undefined ? { expectedVersion: version } : {}),
+              })
+            ).document,
         });
       },
-      onSuccessInvalidate: ({ data, queryClient: qc }) => invalidateDocMetaCaches(qc, data, true),
+      onSuccessInvalidate: ({ data, queryClient: qc }) => invalidateDocMetaCaches(qc, data),
     },
     {
       networkMode: "always",
@@ -229,7 +242,7 @@ function useDocumentPropsMutation({
           },
         });
       },
-      onSuccessInvalidate: ({ data, queryClient: qc }) => invalidateDocMetaCaches(qc, data, true),
+      onSuccessInvalidate: ({ data, queryClient: qc }) => invalidateDocMetaCaches(qc, data),
     },
     {
       networkMode: "always",
@@ -304,7 +317,7 @@ export function useDocumentMetaMutations({
           },
         });
       },
-      onSuccessInvalidate: ({ data, queryClient: qc }) => invalidateDocMetaCaches(qc, data, true),
+      onSuccessInvalidate: ({ data, queryClient: qc }) => invalidateDocMetaCaches(qc, data),
     },
     {
       networkMode: "always",

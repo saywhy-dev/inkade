@@ -1573,4 +1573,81 @@ describe("TaskDetailDrawer V2 lossless behavior, dual-track delegation, subtasks
       await app.unmount();
     }
   });
+
+  it("moves TaskTrackingChip out of TaskDetailPropertyStrip, avoids duplicate More properties label, widens reminder DatePicker, and resets drawer local state on taskId change (#23)", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const client = createTestInkadeClient(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            comments: [],
+            links: [],
+            schemas: [],
+            reminders: [],
+            sessions: [],
+            subtasks: [],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      ),
+    );
+    const taskA = makeTestTask({ id: asTaskId("tsk_reset_a"), title: "Task Alpha", priority: "p3" });
+    const taskB = makeTestTask({ id: asTaskId("tsk_reset_b"), title: "Task Beta", priority: "p1" });
+
+    const app = await renderWithApp(
+      <TaskDetailDrawer
+        onOpenChange={() => {}}
+        onSave={() => Promise.resolve()}
+        open
+        task={taskA}
+        todayDate="2026-12-05"
+      />,
+      { client, container: harness.container },
+    );
+    try {
+      const strip = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="task-detail-property-strip"]'),
+        { label: "property strip rendered" },
+      );
+      expect(strip.querySelector('[data-testid="task-tracking-chip"]')).toBeNull();
+      expect(harness.document.body.querySelector('[data-testid="task-tracking-chip"]')).not.toBeNull();
+
+      // Only one visible "More properties" label across the drawer
+      const morePropCount = (harness.document.body.textContent ?? "").match(/More properties/g)?.length ?? 0;
+      expect(morePropCount).toBe(1);
+
+      // Reminder DatePicker is not clipped to narrow w-32
+      const remSection = harness.document.body.querySelector<HTMLElement>('[data-testid="task-reminders-section"]')!;
+      const remDateTrigger = remSection.querySelector<HTMLElement>('[data-slot="inkade-date-picker-trigger"]');
+      expect(remDateTrigger).not.toBeNull();
+      expect(remDateTrigger!.className).not.toContain("w-32");
+
+      // Expand local UI state on task A
+      const moreToggle = harness.document.body.querySelector<HTMLButtonElement>('[data-testid="task-more-properties-toggle"]')!;
+      await act(async () => {
+        moreToggle.click();
+        await Promise.resolve();
+      });
+      expect(moreToggle.getAttribute("aria-expanded")).toBe("true");
+
+      // Switch to task B -> local UI state resets cleanly
+      await app.rerender(
+        <TaskDetailDrawer
+          onOpenChange={() => {}}
+          onSave={() => Promise.resolve()}
+          open
+          task={taskB}
+          todayDate="2026-12-05"
+        />,
+      );
+      const resetToggle = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLButtonElement>('[data-testid="task-more-properties-toggle"]'),
+        { label: "task B more properties toggle" },
+      );
+      expect(resetToggle.getAttribute("aria-expanded")).toBe("false");
+    } finally {
+      await app.unmount();
+    }
+  });
 });

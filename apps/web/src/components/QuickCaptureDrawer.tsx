@@ -44,9 +44,7 @@ export function QuickCaptureDrawer({
       if (!next) {
         setExpanded(false);
         ingestRef.current?.actions.cancelModeSwitch();
-        if (!ingestRef.current?.draft.hasDraftContent) {
-          ingestRef.current?.actions.clearAttachments();
-        }
+        ingestRef.current?.actions.clearAttachments();
       }
       onOpenChange(next);
     },

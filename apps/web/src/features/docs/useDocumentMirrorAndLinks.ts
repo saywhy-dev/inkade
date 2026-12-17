@@ -61,7 +61,7 @@ export function useDocumentMirrorAndLinks({
   }, []);
 
   const handleOpenWikilink = useCallback(
-    (targetSlugOrTitle: string, event?: React.MouseEvent): void => {
+    (targetSlugOrTitle: string, event?: MouseEvent | React.MouseEvent): void => {
       const clean = targetSlugOrTitle.split("#")[0]?.trim() ?? "";
       const matched = findWorkspaceDocByTarget(workspaceDocs, clean, (d) =>
         resolveDocumentDisplayTitle(d),

@@ -21,6 +21,7 @@ CREATE TABLE `api_tokens` (
 	`token_hash` text NOT NULL,
 	`token_prefix` text NOT NULL,
 	`scope_json` text NOT NULL,
+	`issuer_ref` text,
 	`expires_at` text,
 	`revoked_at` text,
 	`last_used_at` text,

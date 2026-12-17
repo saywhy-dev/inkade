@@ -7,7 +7,7 @@ import type {
   SkinIcons,
 } from "@ctrl-ui/react/skin";
 import { SkinProvider } from "@ctrl-ui/react/skin-provider";
-import React, { useEffect } from "react";
+import React, { useEffect, useMemo } from "react";
 import {
   AlertCircleIcon,
   AlertTriangleIcon,
@@ -84,6 +84,7 @@ import {
   VolumeIcon,
   WidgetIcon,
 } from "../icons/index.ts";
+import { InkadeSkinScopeContext } from "../lib/overlay-scope.tsx";
 import { SketchStrokeRuntime } from "../vendor/skins/sketch/sketch-stroke-runtime.tsx";
 import { DEFAULT_INKADE_SKIN_ID, isFixedLightInkadeSkin, type InkadeSkinId } from "./skin-ids.ts";
 import { isControlUiSkinLoaded, loadControlUiSkinCss } from "./skin-loader.ts";
@@ -290,17 +291,28 @@ export function InkadeSkinBoundary({
 }): React.ReactElement {
   const { packId } = useIconPack();
   const activeSkinId = useLoadedSkinId(skin.id);
+  const fixedLight = isFixedLightInkadeSkin(activeSkinId);
+  const scopeContextValue = useMemo(
+    () => ({
+      skinId: activeSkinId,
+      fixedLight,
+      iconPackId: packId,
+    }),
+    [activeSkinId, fixedLight, packId],
+  );
   return (
     <SkinProvider skin={skin}>
-      <div
-        className="contents"
-        data-fixed-light={isFixedLightInkadeSkin(activeSkinId) ? "true" : undefined}
-        data-icon-pack={packId}
-        data-skin={activeSkinId}
-      >
-        {activeSkinId === "sketch" ? <SketchStrokeRuntime /> : null}
-        {children}
-      </div>
+      <InkadeSkinScopeContext value={scopeContextValue}>
+        <div
+          className="contents"
+          data-fixed-light={fixedLight ? "true" : undefined}
+          data-icon-pack={packId}
+          data-skin={activeSkinId}
+        >
+          {activeSkinId === "sketch" ? <SketchStrokeRuntime /> : null}
+          {children}
+        </div>
+      </InkadeSkinScopeContext>
     </SkinProvider>
   );
 }

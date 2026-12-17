@@ -13,6 +13,8 @@ export interface BriefingJobCardProps {
   readonly runs: readonly AgentBriefingRunRecord[];
   readonly isReadOnly: boolean;
   readonly isRunningThis: boolean;
+  readonly isTogglingThis?: boolean | undefined;
+  readonly surface?: "standalone" | "embedded" | undefined;
   readonly deletingPending: boolean;
   readonly undoingBatchId: AuditBatchId | null;
   readonly onToggleEnabled: (job: AgentBriefingJobRecord, enabled: boolean) => Promise<void>;
@@ -28,6 +30,8 @@ export function BriefingJobCard({
   runs,
   isReadOnly,
   isRunningThis,
+  isTogglingThis = false,
+  surface = "standalone",
   deletingPending,
   undoingBatchId,
   onToggleEnabled,
@@ -51,6 +55,7 @@ export function BriefingJobCard({
     <Card
       className="gap-2.5 bg-background p-3.5"
       data-briefing-job-id={job.id}
+      surface={surface}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
@@ -110,6 +115,7 @@ export function BriefingJobCard({
             <Switch
               aria-label={t("briefings.fieldEnabled")}
               checked={job.enabled}
+              disabled={isTogglingThis}
               onCheckedChange={(checked) => void onToggleEnabled(job, Boolean(checked))}
             />
             <Button

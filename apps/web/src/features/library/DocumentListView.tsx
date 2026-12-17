@@ -24,6 +24,7 @@ import {
   buildCurrentRouteRestoreKey,
   useWorkspaceListReturnRestore,
 } from "../shell/useWorkspaceListReturnRestore.ts";
+import { toCanonicalFilterRules } from "../shell/use-view-filter-controller.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { LibrarySplitMasterDetail } from "./components/LibrarySplitMasterDetail.tsx";
 import { LibraryStudioContentPane } from "./components/LibraryStudioContentPane.tsx";
@@ -84,7 +85,7 @@ function LibraryBulkBarOverlay({
         bulkTagDraft={bulkTagDraft}
         bulkTagPopoverOpen={bulkTagPopoverOpen}
         movePending={bulkMoveSpaceMutation.isPending}
-        onBulkAddTag={(tag) => bulkAddTagMutation.mutate(tag)}
+        onBulkAddTag={(tags) => bulkAddTagMutation.mutate(tags)}
         onBulkExportContextPack={() =>
           openContextPackExport(
             buildLibraryContextPackExportRequest({
@@ -409,6 +410,11 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                       unreadOnly: state.unreadOnly,
                       displayMode: state.currentDisplayMode,
                       groupByField: state.boardGroupByField ?? "",
+                      filterRules: toCanonicalFilterRules(state.filterRules),
+                      searchText: state.searchText,
+                      sortRules: state.tableSortRules,
+                      visibleColumns: state.tableVisibleColumns,
+                      columnWidths: state.tableColumnWidths,
                     })
                 : undefined
             }

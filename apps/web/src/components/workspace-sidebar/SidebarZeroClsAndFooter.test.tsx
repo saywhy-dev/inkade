@@ -133,15 +133,10 @@ describe("sidebar zero-CLS skeleton, kind icons, footer gear & deduplicated menu
         <SidebarViewsAndTagsSection
           activeLibraryTag={null}
           activeSavedViewId={null}
-          expandedTagPaths={new Set()}
-          nestedTagTree={[
-            { segment: "eng", fullPath: "eng", directCount: 2, totalCount: 2, children: [] },
-          ]}
           onDeleteSavedView={() => {}}
           onOpenSavedView={() => {}}
           onOpenSavedViewDialog={() => {}}
           onSelectTag={() => {}}
-          onToggleTagExpand={() => {}}
           onToggleTagsExpanded={() => {
             tagsExpanded = !tagsExpanded;
           }}
@@ -149,6 +144,7 @@ describe("sidebar zero-CLS skeleton, kind icons, footer gear & deduplicated menu
             viewsExpanded = !viewsExpanded;
           }}
           savedViews={[VIEW]}
+          tags={[{ tag: "eng", count: 2 }]}
           tagsExpanded={tagsExpanded}
           viewsExpanded={viewsExpanded}
         />

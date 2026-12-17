@@ -165,7 +165,7 @@ export function useInboxAgentControl({
   );
 
   const retryBindingBase = useInkadeMutation<AdeThreadBinding, { readonly bindingId: ThreadBindingId; readonly itemId: string }>(
-    { mutationFn: (client, vars) => client.threadBindings.update(vars.bindingId, { status: "queued" }) },
+    { mutationFn: (client, vars) => client.threadBindings.retry(vars.bindingId) },
     {
       onSuccess: (_data, vars) => {
         advanceSelectionIfActive(vars.itemId);
@@ -176,7 +176,7 @@ export function useInboxAgentControl({
     },
   );
   const archiveBindingBase = useInkadeMutation<AdeThreadBinding, { readonly bindingId: ThreadBindingId; readonly itemId: string }>(
-    { mutationFn: (client, vars) => client.threadBindings.update(vars.bindingId, { status: "archived" }) },
+    { mutationFn: (client, vars) => client.threadBindings.archive(vars.bindingId) },
     {
       onSuccess: (_data, vars) => {
         advanceSelectionIfActive(vars.itemId);

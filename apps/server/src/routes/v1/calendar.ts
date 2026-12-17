@@ -107,6 +107,15 @@ export function registerCalendarRoutes(
     },
   });
 
+  const createFeedTokenCommand = restWriteCommand<
+    Record<string, never>,
+    Awaited<ReturnType<InkadeServices["calendar"]["createFeedToken"]>>
+  >({
+    kind: "calendar.create_feed_token",
+    auditAction: "create_calendar_feed_token",
+    write: (principal) => services.calendar.createFeedToken(principal),
+  });
+
   router.get("/calendar-subscriptions", async (c) => {
     const subscriptions = await services.calendar.listSubscriptions(c.get("principal"));
     return c.json({ subscriptions });
@@ -238,4 +247,14 @@ export function registerCalendarRoutes(
       });
     },
   );
+
+  router.post("/calendar/feed-token", async (c) => {
+    const issued = await commandPipeline.run(
+      createFeedTokenCommand,
+      c.get("principal"),
+      {},
+      c.get("execCtx"),
+    );
+    return c.json(issued, 201);
+  });
 }

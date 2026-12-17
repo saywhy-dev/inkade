@@ -229,6 +229,7 @@ function buildSessionEngine(
   connection: Extract<ConnectionState, { readonly status: "connected" }>,
   stores: MobileSharedSyncStores,
   observedReplicaStore: LocalReplicaStore,
+  replicaController: ObjectReplicaController,
 ): SyncEngine {
   const online = deps.getIsOnline ? deps.getIsOnline() : true;
   const transport = deps.createTransport(
@@ -258,6 +259,8 @@ function buildSessionEngine(
           },
         }
       : {}),
+    onLocalProjection: (event) =>
+      replicaController.handleLocalProjection(event).then(() => undefined),
   });
 }
 
@@ -409,7 +412,13 @@ async function openValidatedSession(params: {
     },
   );
 
-  const engine = buildSessionEngine(deps, connection, rawStores, observedReplicaStore);
+  const engine = buildSessionEngine(
+    deps,
+    connection,
+    rawStores,
+    observedReplicaStore,
+    replicaController,
+  );
   engineRef = engine;
   await engine.start();
   if (gen !== getGeneration() || getMobileConnectionSessionKey(deps.getConnection()) !== key) {

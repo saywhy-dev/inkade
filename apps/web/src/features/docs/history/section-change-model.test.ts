@@ -85,6 +85,16 @@ describe("section-change-model", () => {
     expect(stats.some((s) => s.key === "preamble")).toBe(true);
   });
 
+  it("counts line-level additions and deletions instead of word token counts", () => {
+    const oldMd = ["# Section", "", "alpha beta gamma delta"].join("\n");
+    const newMd = ["# Section", "", "alpha ONE two THREE delta"].join("\n");
+    const { stats } = buildSectionChangeStats(oldMd, newMd);
+    const sec = stats.find((s) => s.heading === "Section");
+    expect(sec).toBeDefined();
+    expect(sec?.additions).toBe(1);
+    expect(sec?.deletions).toBe(1);
+  });
+
   it("finds a hunk index by id and returns -1 when missing", () => {
     const { hunks } = buildSectionChangeStats(OLD_MD, NEW_MD);
     const firstId = hunks[0]?.id ?? "";

@@ -5,6 +5,7 @@ import {
   Button,
   cn,
   Input,
+  isInsideInkadeOverlay,
   Menu,
   MenuItem,
   MenuPopup,
@@ -308,7 +309,13 @@ export function TaskComposer(props: TaskComposerProps): React.ReactElement {
         onBlur={(event) => {
           if (!onEmptyOutsideBlur || composer.rawText.trim()) return;
           const next = event.relatedTarget;
-          if (next instanceof Node && !event.currentTarget.contains(next)) onEmptyOutsideBlur();
+          if (
+            next instanceof Node &&
+            !event.currentTarget.contains(next) &&
+            !isInsideInkadeOverlay(next)
+          ) {
+            onEmptyOutsideBlur();
+          }
         }}
         onSubmit={composer.handleSubmit}
       >

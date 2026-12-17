@@ -6,9 +6,57 @@ import type {
   EntityCommentRecord,
 } from "@inkade/core";
 import type React from "react";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { MarginaliaHighlightCard } from "./MarginaliaHighlightCard.tsx";
 import type { MarginaliaOverlayProps } from "./marginalia-overlay-props.ts";
+
+export interface MarginaliaActiveCollapseController {
+  readonly suppressedAutoExpandId: EntityCommentId | null;
+  readonly suppressActiveCollapse: (commentId: EntityCommentId) => void;
+  readonly clearSuppressedCollapse: (commentId: EntityCommentId) => void;
+}
+
+/**
+ * Tracks explicit user collapse of the currently active open comment so `activeCommentId`
+ * auto-expands on focus change without locking the card open when the user clicks collapse.
+ */
+export function useMarginaliaActiveCollapse(
+  activeCommentId: EntityCommentId | null | undefined,
+): MarginaliaActiveCollapseController {
+  const normalizedActiveId = activeCommentId ?? null;
+  const [suppressedActive, setSuppressedActive] = useState<{
+    readonly id: EntityCommentId;
+    readonly activeRef: EntityCommentId | null;
+  } | null>(null);
+
+  useEffect(() => {
+    setSuppressedActive(null);
+  }, [normalizedActiveId]);
+
+  const suppressedAutoExpandId =
+    suppressedActive && suppressedActive.activeRef === normalizedActiveId
+      ? suppressedActive.id
+      : null;
+
+  const suppressActiveCollapse = useCallback(
+    (commentId: EntityCommentId) => {
+      if (normalizedActiveId === commentId) {
+        setSuppressedActive({ id: commentId, activeRef: normalizedActiveId });
+      }
+    },
+    [normalizedActiveId],
+  );
+
+  const clearSuppressedCollapse = useCallback((commentId: EntityCommentId) => {
+    setSuppressedActive((prev) => (prev?.id === commentId ? null : prev));
+  }, []);
+
+  return {
+    suppressedAutoExpandId,
+    suppressActiveCollapse,
+    clearSuppressedCollapse,
+  };
+}
 
 interface MarginaliaCardRendererParams {
   readonly props: MarginaliaOverlayProps;
@@ -26,6 +74,8 @@ interface MarginaliaCardRendererParams {
   readonly onBodyDraftClear?: ((commentId: EntityCommentId) => void) | undefined;
   readonly replyDraftsById: Readonly<Record<string, string>>;
   readonly onReplyDraftChange: (commentId: EntityCommentId, next: string) => void;
+  readonly surface?: "standalone" | "embedded" | undefined;
+  readonly activeCollapse?: MarginaliaActiveCollapseController | undefined;
 }
 
 /**
@@ -49,17 +99,30 @@ export function useMarginaliaCardRenderer({
   onBodyDraftClear,
   replyDraftsById,
   onReplyDraftChange,
+  surface = "standalone",
+  activeCollapse: sharedActiveCollapse,
 }: MarginaliaCardRendererParams) {
   const [sessionPickerCommentId, setSessionPickerCommentId] = useState<EntityCommentId | null>(null);
   const [internalHoveredId, setInternalHoveredId] = useState<EntityCommentId | null>(null);
+  const localActiveCollapse = useMarginaliaActiveCollapse(props.activeCommentId);
+  const activeCollapse = sharedActiveCollapse ?? localActiveCollapse;
   const effectiveHoveredId =
     props.hoveredCommentId !== undefined ? props.hoveredCommentId : internalHoveredId;
   const focusedId = effectiveHoveredId ?? props.activeCommentId ?? null;
 
-  return (comment: EntityCommentRecord, style?: React.CSSProperties, isDrifted = false) => {
+  return (
+    comment: EntityCommentRecord,
+    style?: React.CSSProperties,
+    isDrifted = false,
+    surfaceOverride?: "standalone" | "embedded",
+  ) => {
     const isEditing = editingCommentId === comment.id;
     const isActive = props.activeCommentId === comment.id;
-    const isExpanded = expandedIds.has(comment.id) || (isActive && comment.status !== "resolved");
+    const isAutoExpanded =
+      isActive &&
+      comment.status !== "resolved" &&
+      activeCollapse.suppressedAutoExpandId !== comment.id;
+    const isExpanded = expandedIds.has(comment.id) || isAutoExpanded;
     const isHovered = effectiveHoveredId === comment.id;
     const isDimmed = Boolean(focusedId && focusedId !== comment.id);
     const bodyDraft = bodyDraftsById[comment.id] ?? comment.bodyMarkdown;
@@ -70,7 +133,17 @@ export function useMarginaliaCardRenderer({
         actions={{
           onToggleSelected,
           onSelectComment: props.onSelectComment,
-          onToggleExpand: () => onToggleExpandedId(comment.id, isExpanded),
+          onToggleExpand: () => {
+            if (isExpanded) {
+              if (isActive && comment.status !== "resolved") {
+                activeCollapse.suppressActiveCollapse(comment.id);
+              }
+              onToggleExpandedId(comment.id, true);
+              return;
+            }
+            activeCollapse.clearSuppressedCollapse(comment.id);
+            onToggleExpandedId(comment.id, false);
+          },
           onHoverChange: (hovered) => {
             const next = hovered ? comment.id : null;
             if (props.onHoverComment) props.onHoverComment(next);
@@ -161,6 +234,7 @@ export function useMarginaliaCardRenderer({
           canSendToAgent: Boolean(props.onSendToAgent),
         }}
         style={style}
+        surface={surfaceOverride ?? surface}
       />
     );
   };
