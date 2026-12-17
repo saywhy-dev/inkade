@@ -315,6 +315,7 @@ test.describe("UI/UX Craft & Anti-Regression Gates", () => {
   });
 
   test("4. Tasks desktop single-click detail drawer, inline group-add focus, and 500 error copy", async ({
+    browser,
     page,
     seeder,
   }) => {
@@ -359,25 +360,40 @@ test.describe("UI/UX Craft & Anti-Regression Gates", () => {
     await page.keyboard.press("Escape");
     await expect(captureDialog).toHaveCount(0);
 
-    // Mock /api/v1/tasks 500 -> truthful "无法加载待办" copy (never "无法加载文档")
-    await page.route("**/api/v1/tasks**", (route) => {
-      if (route.request().method() === "GET") {
-        return route.fulfill({
-          status: 500,
-          contentType: "application/json",
-          body: JSON.stringify({ error: "Simulated tasks 500" }),
-        });
-      }
-      return route.continue();
+    // Cold unbootstrapped context with /api/v1/tasks 500 -> truthful "无法加载待办" copy (never "无法加载文档").
+    // A fresh context ensures no bootstrapped OPFS SQLite replica satisfies the Replica-First read locally.
+    const errorContext = await browser.newContext({
+      baseURL: new URL(page.url()).origin,
+      viewport: { width: 1440, height: 900 },
+      locale: "zh-CN",
+      timezoneId: "Asia/Shanghai",
     });
     try {
-      await page.reload({ waitUntil: "domcontentloaded" });
-      const errorState = page.getByTestId("tasks-error-state");
+      const errorPage = await errorContext.newPage();
+      await errorPage.route("**/api/v1/tasks**", (route) => {
+        if (route.request().method() === "GET") {
+          return route.fulfill({
+            status: 500,
+            contentType: "application/json",
+            body: JSON.stringify({ error: "Simulated tasks 500" }),
+          });
+        }
+        return route.continue();
+      });
+      await errorPage.route("**/api/v1/sync/pull", (route) =>
+        route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "Simulated sync pull 500" }),
+        }),
+      );
+      await errorPage.goto("/tasks", { waitUntil: "domcontentloaded" });
+      const errorState = errorPage.getByTestId("tasks-error-state");
       await expect(errorState).toBeVisible();
       await expect(errorState).toContainText("无法加载待办");
       await expect(errorState).not.toContainText("无法加载文档");
     } finally {
-      await page.unroute("**/api/v1/tasks**");
+      await errorContext.close();
     }
   });
 
