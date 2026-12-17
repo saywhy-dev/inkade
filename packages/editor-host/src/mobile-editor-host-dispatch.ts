@@ -167,6 +167,7 @@ function handleDocumentUpdateMessage(
   if (switchedDoc) ctx.flushImmediately();
 
   const nextKind = msg.documentKind ?? prev.documentKind;
+  const nextMode = msg.mode ?? prev.mode;
   const cleanBody = resolveMobileCanvasCleanBody(nextKind, msg.markdown, msg.title);
   const preserveSyntheticFallback =
     !switchedDoc &&
@@ -196,7 +197,26 @@ function handleDocumentUpdateMessage(
   if (switchedDoc) {
     ctx.findController.close(buildFindTarget(ctx), { silent: true });
     ctx.setFocusRootId(null);
+    ctx.clearCanvasSelection();
+    if (nextMode === "read") {
+      handleImeSuppressedMessage(false, ctx);
+      ctx.setKeyboardInset(0);
+    }
+    if (ctx.canvasRoot) {
+      for (const pm of ctx.canvasRoot.querySelectorAll<HTMLElement>(".ProseMirror")) {
+        pm.blur();
+      }
+    }
+    if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     ctx.resetTransientBridgeCursors();
+    if (nextMode === "edit") {
+      ctx.scheduleSelectionAndTriggerEmit();
+    }
+  } else if (nextMode === "read" && prev.mode !== "read") {
+    handleImeSuppressedMessage(false, ctx);
+    ctx.setKeyboardInset(0);
   }
 
   ctx.setLocalOutlineNodes(nextOutlineNodes);
@@ -208,6 +228,9 @@ function handleDocumentUpdateMessage(
     documentKind: nextKind,
     markdown: msg.markdown,
     version: msg.version,
+    sourceUrl:
+      msg.sourceUrl !== undefined ? msg.sourceUrl : switchedDoc ? null : current.sourceUrl,
+    mode: msg.mode ?? current.mode,
     bindings: msg.bindings ?? (switchedDoc ? [] : current.bindings),
     comments: msg.comments ?? (switchedDoc ? [] : current.comments),
     outlineNodes: preserveSyntheticFallback
@@ -374,6 +397,7 @@ export function dispatchMobileHostMessage(
 ): void {
   switch (msg.kind) {
     case "hello":
+    case "rotate_session_token":
       return;
     case "init":
       handleInitMessage(msg, ctx);

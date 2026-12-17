@@ -33,6 +33,8 @@ export interface UseDocumentQueriesAndSyncParams {
   readonly documentId: DocumentId | undefined;
   readonly isConnected: boolean;
   readonly isOnline: boolean;
+  readonly relationsQueriesEnabled?: boolean | undefined;
+  readonly workspaceDocsPoolEnabled?: boolean | undefined;
   readonly canvasRef: React.RefObject<EditorCanvasWebViewHandle | null>;
   readonly latestDraftMarkdownRef: React.RefObject<string | null>;
   readonly onRebaseApplied: (event: ActiveEditorRebaseEvent) => void;
@@ -80,6 +82,8 @@ export function useDocumentQueriesAndSync({
   documentId,
   isConnected,
   isOnline,
+  relationsQueriesEnabled = false,
+  workspaceDocsPoolEnabled = false,
   canvasRef,
   latestDraftMarkdownRef,
   onRebaseApplied,
@@ -145,10 +149,10 @@ export function useDocumentQueriesAndSync({
     { enabled: secondaryQueriesEnabled },
   );
   const backlinksQuery = useInkadeBacklinks(resolvedDocumentId, {
-    enabled: secondaryQueriesEnabled && isOnline,
+    enabled: secondaryQueriesEnabled && relationsQueriesEnabled && isOnline,
   });
   const relatedQuery = useInkadeRelatedDocuments(resolvedDocumentId, RELATED_DOCS_FETCH_LIMIT, {
-    enabled: secondaryQueriesEnabled && isOnline,
+    enabled: secondaryQueriesEnabled && relationsQueriesEnabled && isOnline,
   });
   const bindingsQuery = useInkadeThreadBindings(
     resolvedDocumentId ? { targetType: "document", targetId: resolvedDocumentId } : {},
@@ -156,7 +160,10 @@ export function useDocumentQueriesAndSync({
       enabled: secondaryQueriesEnabled && isOnline,
     },
   );
-  const workspaceDocsQuery = useInfiniteInkadeDocuments({}, { enabled: isConnected });
+  const workspaceDocsQuery = useInfiniteInkadeDocuments(
+    {},
+    { enabled: isConnected && workspaceDocsPoolEnabled },
+  );
   const spacesQuery = useInkadeSpaces({ enabled: isConnected });
   const syncState = useSyncEngineState();
 
@@ -168,7 +175,9 @@ export function useDocumentQueriesAndSync({
   );
   const outlineNodes = document?.kind === "outline" ? outlineQuery.data : undefined;
   const bindings = useMemo(() => bindingsQuery.data ?? [], [bindingsQuery.data]);
-  const workspaceDocs = useWorkspaceDocumentPool(workspaceDocsQuery.documents);
+  const workspaceDocs = useWorkspaceDocumentPool(workspaceDocsQuery.documents, {
+    enabled: isConnected && workspaceDocsPoolEnabled,
+  });
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
 
   const { taskCounts, displayTitle, quickSummary } = useDerivedDocumentMetadata(

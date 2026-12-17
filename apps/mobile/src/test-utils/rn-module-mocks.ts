@@ -25,6 +25,7 @@ import { readAllThemePrefs, type ThemePrefKey, type ThemePrefsState } from "../t
 import { buildMobileTheme, type MobileTheme } from "../theme/tokens.ts";
 import {
   clearRecordedWebViewScripts,
+  getRecordedWebViewScripts,
   flushPendingMockModalExits,
   MOCK_SVG_EXPORTS,
   MockActivityIndicator,
@@ -178,6 +179,7 @@ export function setMockReduceMotion(enabled: boolean): void {
 
 export {
   flushPendingMockModalExits,
+  getRecordedWebViewScripts,
   setMockModalDelayedExit,
 };
 

@@ -256,6 +256,8 @@ export const mobileHostToCanvasMessageSchema = z.discriminatedUnion("kind", [
     documentKind: documentKindSchema.optional(),
     markdown: z.string().max(MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH),
     version: z.number().int().positive(),
+    sourceUrl: z.string().nullable().optional(),
+    mode: mobileCanvasModeSchema.optional(),
     bindings: z.array(mobileCanvasThreadBindingSummarySchema).optional(),
     comments: z.array(mobileCanvasCommentSummarySchema).optional(),
     outlineNodes: z.array(mobileCanvasOutlineNodeSummarySchema).optional(),
@@ -321,6 +323,11 @@ export const mobileHostToCanvasMessageSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("find_close"),
   }),
+  z.object({
+    kind: z.literal("rotate_session_token"),
+    sessionToken: mobileBridgeSessionTokenSchema,
+    requestId: z.string().min(1).max(128).optional(),
+  }),
 ]);
 export type MobileHostToCanvasMessage = z.infer<typeof mobileHostToCanvasMessageSchema>;
 
@@ -334,6 +341,13 @@ export const mobileCanvasToHostMessageSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("flush_ack"),
     requestId: z.string().min(1),
+    ok: z.boolean(),
+    error: z.string().max(2000).optional(),
+    protocolVersion: z.literal(MOBILE_BRIDGE_PROTOCOL_VERSION).optional(),
+  }),
+  z.object({
+    kind: z.literal("session_token_rotated"),
+    requestId: z.string().min(1).max(128).optional(),
     ok: z.boolean(),
     error: z.string().max(2000).optional(),
     protocolVersion: z.literal(MOBILE_BRIDGE_PROTOCOL_VERSION).optional(),

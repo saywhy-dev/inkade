@@ -10,6 +10,7 @@ import {
   useTabDockBottomPadding,
 } from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import { usePrefetchMobileDocument } from "../../lib/mobile-doc-prefetch.ts";
 import { buildThemeListExtraData } from "../../theme/tokens.ts";
 import { LibraryDocumentRow } from "./LibraryDocumentRow.tsx";
 import { LibraryLaunchpadHeader } from "./LibraryLaunchpadHeader.tsx";
@@ -64,6 +65,7 @@ export function LibraryDocumentsList({
 }: LibraryDocumentsListProps): React.ReactElement {
   const { t, i18n } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const prefetchDocument = usePrefetchMobileDocument();
 
   const kindLabels = useMemo<Readonly<Record<DocumentKind, string>>>(
     () => ({
@@ -99,6 +101,13 @@ export function LibraryDocumentsList({
         hasLinkedThreads={linkedThreadDocIds.has(doc.id)}
         hasHighlights={highlightedDocIds.has(doc.id)}
         hasTasks={taskDocIds.has(doc.id)}
+        onPressIn={() => {
+          void prefetchDocument({
+            documentId: doc.id,
+            spaceIdHint: doc.spaceId,
+            tagsHint: doc.tags,
+          });
+        }}
       />
     ),
     [
@@ -107,6 +116,7 @@ export function LibraryDocumentsList({
       i18n.language,
       kindLabels,
       linkedThreadDocIds,
+      prefetchDocument,
       readingProgressMap,
       spaceById,
       taskDocIds,

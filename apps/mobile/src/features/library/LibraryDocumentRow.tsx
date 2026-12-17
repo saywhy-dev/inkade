@@ -46,6 +46,7 @@ import {
   type MobileRowMicroIndicator,
 } from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
+import { usePrefetchMobileDocument } from "../../lib/mobile-doc-prefetch.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
 import { resolveSpaceColor } from "../../theme/tokens.ts";
@@ -68,6 +69,7 @@ export interface LibraryDocumentRowProps {
   readonly hasLinkedThreads?: boolean | undefined;
   readonly hasHighlights?: boolean | undefined;
   readonly hasTasks?: boolean | undefined;
+  readonly onPressIn?: (() => void) | undefined;
 }
 
 const MICRO_INDICATOR_ICON_SIZE = 15;
@@ -233,9 +235,11 @@ export function LibraryDocumentRow({
   hasLinkedThreads = false,
   hasHighlights = false,
   hasTasks = false,
+  onPressIn,
 }: LibraryDocumentRowProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const prefetchDocument = usePrefetchMobileDocument();
 
   const baseTitle = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
   const resolvedIcon = parseDocumentIcon(doc.icon);
@@ -278,6 +282,16 @@ export function LibraryDocumentRow({
       microIndicators={microIndicators.length > 0 ? microIndicators : undefined}
       trailing={statusBadge}
       readingProgress={readingProgress}
+      onPressIn={
+        onPressIn ??
+        (() => {
+          void prefetchDocument({
+            documentId: doc.id,
+            spaceIdHint: doc.spaceId,
+            tagsHint: doc.tags,
+          });
+        })
+      }
       onPress={() => {
         void triggerSelectionHaptic(hapticsEnabled);
         router.push(`/doc/${doc.id}`);

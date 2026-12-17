@@ -9,6 +9,7 @@ import {
   type MobileRowMetaItem,
 } from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
+import { usePrefetchMobileDocument } from "../../lib/mobile-doc-prefetch.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { resolveSpaceColor } from "../../theme/tokens.ts";
 import { resolveSearchResultRoute, type MobileSearchResultItem } from "./search-helpers.ts";
@@ -22,6 +23,7 @@ export interface SearchResultRowProps {
   readonly inset?: "none" | "screen" | undefined;
   readonly testID?: string | undefined;
   readonly onOpen?: (() => void) | undefined;
+  readonly onPressIn?: (() => void) | undefined;
 }
 
 export function SearchResultRow({
@@ -33,9 +35,11 @@ export function SearchResultRow({
   inset = "screen",
   testID,
   onOpen,
+  onPressIn,
 }: SearchResultRowProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const prefetchDocument = usePrefetchMobileDocument();
   const displayTitle = item.title || t("document.untitledPlaceholder");
 
   const meta: MobileRowMetaItem[] = [];
@@ -82,6 +86,22 @@ export function SearchResultRow({
         ) : undefined
       }
       meta={meta.slice(0, 3)}
+      onPressIn={() => {
+        if (onPressIn) {
+          onPressIn();
+          return;
+        }
+        if (
+          (item.entityType === "document" || item.entityType === "outline_node") &&
+          item.documentId
+        ) {
+          void prefetchDocument({
+            documentId: item.documentId,
+            spaceIdHint: item.spaceId,
+            tagsHint: item.tags,
+          });
+        }
+      }}
       onPress={() => {
         void triggerSelectionHaptic(hapticsEnabled);
         onOpen?.();

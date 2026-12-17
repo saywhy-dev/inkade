@@ -78,6 +78,8 @@ export interface UseDocumentChromeStateParams {
   readonly outlineLoading: boolean;
   readonly isDirty: boolean;
   readonly canvasRef: React.RefObject<EditorCanvasWebViewHandle | null>;
+  readonly activeSheet?: ActiveDocumentSheet | undefined;
+  readonly onActiveSheetChange?: React.Dispatch<React.SetStateAction<ActiveDocumentSheet>> | undefined;
 }
 
 function useBreadcrumbAndInitialNodeNav(args: {
@@ -271,10 +273,14 @@ export function useDocumentChromeState({
   outlineLoading,
   isDirty,
   canvasRef,
+  activeSheet: controlledActiveSheet,
+  onActiveSheetChange,
 }: UseDocumentChromeStateParams) {
   const readerToolbarPinned = useAppStore((s) => s.readerToolbarPinned);
   const [mode, setMode] = useState<MobileCanvasMode>(initialMode);
-  const [activeSheet, setActiveSheet] = useState<ActiveDocumentSheet>(null);
+  const [uncontrolledActiveSheet, setUncontrolledActiveSheet] = useState<ActiveDocumentSheet>(null);
+  const activeSheet = controlledActiveSheet !== undefined ? controlledActiveSheet : uncontrolledActiveSheet;
+  const setActiveSheet = onActiveSheetChange ?? setUncontrolledActiveSheet;
   const appliedInitialCommentKeyRef = useRef<string | null>(null);
   const [chrome, setChrome] = useState<ReaderChromeState>({
     chromeHidden: false,
@@ -312,7 +318,7 @@ export function useDocumentChromeState({
     });
     setMeta((prev) => ({ ...prev, error: null, tocHeadings: [], selectionState: null }));
     setReadSelection(null);
-  }, [documentId, initialMode]);
+  }, [documentId, initialMode, setActiveSheet]);
 
   useEffect(() => {
     const cleanCommentId = initialCommentId?.trim();
@@ -325,7 +331,7 @@ export function useDocumentChromeState({
     if (appliedInitialCommentKeyRef.current === key) return;
     appliedInitialCommentKeyRef.current = key;
     setActiveSheet({ kind: "relations", tab: "annotations", commentId: cleanCommentId });
-  }, [document, initialCommentId]);
+  }, [document, initialCommentId, setActiveSheet]);
 
   const { handleSelectBreadcrumb } = useBreadcrumbAndInitialNodeNav({
     canvasReady: meta.ready,
@@ -376,12 +382,17 @@ export function useDocumentChromeState({
   const handleCanvasReady = useCallback((): void => {
     setMeta((prev) => ({ ...prev, ready: true }));
   }, []);
+  const resetCanvasReady = useCallback((): void => {
+    setMeta((prev) => (prev.ready ? { ...prev, ready: false } : prev));
+  }, []);
 
   return useMemo(
     () => ({
       mode,
       activeSheet,
       setActiveSheet,
+      canvasReady: meta.ready,
+      resetCanvasReady,
       chromeHidden: readerToolbarPinned ? false : chrome.chromeHidden,
       setChromeHidden,
       readerScrollY: chrome.readerScrollY,
@@ -414,15 +425,18 @@ export function useDocumentChromeState({
       handleReadSelectionChange,
       handleSelectBreadcrumb,
       meta.error,
+      meta.ready,
       meta.selectionState,
       meta.tocHeadings,
       mode,
       readSelection,
       readerToolbarPinned,
+      resetCanvasReady,
       setCanvasError,
       setChromeHidden,
       setQuickViewExpanded,
       setSelectionState,
+      setActiveSheet,
       setTocHeadings,
       transitions,
     ],

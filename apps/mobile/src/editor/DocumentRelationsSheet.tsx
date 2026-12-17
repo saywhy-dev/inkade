@@ -58,6 +58,7 @@ export interface DocumentRelationsSheetProps {
   readonly relatedDocs: readonly RelatedDocumentHit[];
   readonly workspaceDocs: readonly DocumentSummary[];
   readonly onNavigateDocument: (documentId: DocumentId) => void;
+  readonly onTabChange?: ((tab: DocumentRelationsTab) => void) | undefined;
   readonly onToggleResolveComment?:
     | ((comment: EntityCommentRecord) => void)
     | undefined;
@@ -158,6 +159,7 @@ export function DocumentRelationsSheet({
   relatedDocs,
   workspaceDocs,
   onNavigateDocument,
+  onTabChange,
   onToggleResolveComment,
   onDeleteComment,
   onClose,
@@ -195,7 +197,10 @@ export function DocumentRelationsSheet({
           variant="pill"
           options={tabOptions}
           value={activeTab}
-          onChange={setActiveTab}
+          onChange={(nextTab) => {
+            setActiveTab(nextTab);
+            onTabChange?.(nextTab);
+          }}
           accessibilityLabel={t("mobile.doc.relationsTitle")}
         />
         {activeTab === "toc" ? (

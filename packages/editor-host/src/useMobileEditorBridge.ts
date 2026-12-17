@@ -363,6 +363,20 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
     refs.setThemeRef.current = setTheme;
   }, [refs.setThemeRef, setTheme]);
 
+  const prevDocIdRef = useRef(state.documentId);
+  useLayoutEffect(() => {
+    const previousDocId = prevDocIdRef.current;
+    prevDocIdRef.current = state.documentId;
+    if (
+      state.hasReceivedDocument &&
+      previousDocId !== state.documentId &&
+      previousDocId !== "__preload__" &&
+      previousDocId !== "preload"
+    ) {
+      refs.resetTransientBridgeCursors();
+    }
+  }, [refs, state.documentId, state.hasReceivedDocument]);
+
   useLayoutEffect(() => {
     const pending = refs.pendingScrollAnchorRef.current;
     if (!pending || !state.hasReceivedDocument || pending.targetMode !== state.mode) return;

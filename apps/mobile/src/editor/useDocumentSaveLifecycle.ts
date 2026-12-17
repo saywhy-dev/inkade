@@ -329,6 +329,15 @@ export function useDocumentSaveLifecycle({
     handleSaveMarkdown,
   });
 
+  const persistCrashDraftNow = useCallback((): void => {
+    if (!document || !isDirtyRef.current) return;
+    scheduleCrashDraftSave({
+      docId: document.id,
+      baseVersion: latestBaseVersionRef.current,
+      markdown: latestDraftMarkdownRef.current ?? document.contentMarkdown,
+    });
+  }, [document, latestDraftMarkdownRef, scheduleCrashDraftSave]);
+
   useLayoutEffect(() => {
     if (rebaseAppliedRef) rebaseAppliedRef.current = recovery.handleRebaseApplied;
   }, [rebaseAppliedRef, recovery.handleRebaseApplied]);
@@ -340,6 +349,7 @@ export function useDocumentSaveLifecycle({
     headerSync,
     handleSaveMarkdown,
     handleOutlineBatch,
+    persistCrashDraftNow,
     ...recovery,
   };
 }

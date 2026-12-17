@@ -374,4 +374,84 @@ describe("hardened EditorBridgeContract trust boundary", () => {
     expect(fileReceived).toEqual([VALID_MESSAGE]);
     cleanupFile();
   });
+
+  test("rotate_session_token rejects spoofed/wrong old tokens and invalidates old token once rotated", () => {
+    const initialToken = "session_token_initial_123456";
+    const nextToken = "session_token_rotated_654321";
+    const finalToken = "session_token_final_abcdef12";
+    const origin = "https://inkade.test";
+    const shell = createFakeBridgeWindow({
+      origin,
+      protocol: "https:",
+      hostname: "inkade.test",
+      search: tokenSearch(initialToken),
+      nativeHost: true,
+    });
+    const received: MobileHostToCanvasMessage[] = [];
+    const posted: string[] = [];
+    const sink = { postMessage: (raw: string) => posted.push(raw) };
+    const cleanup = registerMobileCanvasBridge(
+      (msg) => received.push(msg),
+      { win: shell, doc: null },
+      { sink },
+    );
+
+    try {
+      // Negative: wrong old token cannot rotate session token
+      expect(
+        shell.__INKADE_MOBILE_CANVAS_RECEIVE__?.(
+          { kind: "rotate_session_token", sessionToken: nextToken, requestId: "rot_bad" },
+          "wrong_old_token_000000",
+        ),
+      ).toBe(false);
+      dispatchFakeBridgeMessage(
+        shell,
+        { kind: "rotate_session_token", sessionToken: nextToken, requestId: "rot_bad_2" },
+        origin,
+        shell,
+        "wrong_old_token_000000",
+      );
+      expect(posted).toEqual([]);
+
+      // Existing valid token still works
+      expect(shell.__INKADE_MOBILE_CANVAS_RECEIVE__?.(VALID_MESSAGE, initialToken)).toBe(true);
+      expect(received).toHaveLength(1);
+
+      // Rotate authenticated with current valid token
+      expect(
+        shell.__INKADE_MOBILE_CANVAS_RECEIVE__?.(
+          { kind: "rotate_session_token", sessionToken: nextToken, requestId: "rot_1" },
+          initialToken,
+        ),
+      ).toBe(true);
+      expect(posted).toHaveLength(1);
+      expect(JSON.parse(posted[0] ?? "{}")).toMatchObject({
+        kind: "session_token_rotated",
+        requestId: "rot_1",
+        ok: true,
+      });
+
+      // Immediately after rotation, old token is rejected and new token is required
+      expect(shell.__INKADE_MOBILE_CANVAS_RECEIVE__?.(VALID_MESSAGE, initialToken)).toBe(false);
+      expect(received).toHaveLength(2); // initial VALID_MESSAGE + rotate_session_token
+
+      expect(
+        shell.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "set_mode", mode: "read" }, nextToken),
+      ).toBe(true);
+      expect(received).toHaveLength(3);
+
+      // Second chained rotation using current valid nextToken via postMessage envelope
+      dispatchFakeBridgeMessage(
+        shell,
+        { kind: "rotate_session_token", sessionToken: finalToken, requestId: "rot_2" },
+        origin,
+        shell,
+        nextToken,
+      );
+      expect(shell.__INKADE_MOBILE_CANVAS_RECEIVE__?.(VALID_MESSAGE, nextToken)).toBe(false);
+      expect(shell.__INKADE_MOBILE_CANVAS_RECEIVE__?.(VALID_MESSAGE, finalToken)).toBe(true);
+    } finally {
+      cleanup();
+    }
+  });
 });

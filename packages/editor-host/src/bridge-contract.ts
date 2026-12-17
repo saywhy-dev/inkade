@@ -58,6 +58,8 @@ export interface MobileCanvasDocumentState {
 
 export type MobileCanvasBridgeSink = MobileCanvasMessageSink;
 
+let activeBridgeSessionToken: string | null = null;
+
 declare global {
   interface Window {
     __INKADE_MOBILE_CANVAS_RECEIVE__?: (raw: unknown, sessionToken?: string) => boolean;
@@ -179,9 +181,10 @@ export function reportMobileCanvasRuntimeError(params: {
       : String(params.error);
   const errorText = rawMessage.slice(0, 1800);
   const sessionToken =
-    typeof window !== "undefined"
+    activeBridgeSessionToken ??
+    (typeof window !== "undefined"
       ? resolveMobileBridgeSessionToken(window.location.search)
-      : null;
+      : null);
   const payload: MobileCanvasToHostMessageInput = {
     kind: "runtime_error",
     documentId: params.documentId,
@@ -218,9 +221,11 @@ export function registerMobileCanvasBridge(
   const win = targets && "win" in targets ? targets.win : typeof window !== "undefined" ? window : null;
   const doc =
     targets && "doc" in targets ? targets.doc : typeof document !== "undefined" ? document : null;
-  const sessionToken =
+  let activeSessionToken =
     options?.sessionToken?.trim() ||
     (win ? resolveMobileBridgeSessionToken(win.location.search) : null);
+  const previousRuntimeToken = activeBridgeSessionToken;
+  activeBridgeSessionToken = activeSessionToken;
 
   let active = true;
   const dispatchRaw = (raw: unknown, providedToken?: string | null): boolean => {
@@ -228,11 +233,44 @@ export function registerMobileCanvasBridge(
     if (!active) return false;
     // Fail closed: a canvas without a mounted per-WebView session token rejects every message,
     // regardless of host UA, ReactNativeWebView presence, or webdriver flags.
-    if (!sessionToken) return false;
+    if (!activeSessionToken) return false;
     const envelope = unwrapBridgeSessionEnvelope(raw);
-    if ((providedToken ?? envelope.token) !== sessionToken) return false;
+    if ((providedToken ?? envelope.token) !== activeSessionToken) return false;
     const parsed = parseMobileHostMessage(envelope.payload);
     if (!parsed) return false;
+    if (parsed.kind === "rotate_session_token") {
+      try {
+        onMessage(parsed);
+      } catch (error) {
+        if (parsed.requestId) {
+          postMobileCanvasMessage(
+            {
+              kind: "session_token_rotated",
+              requestId: parsed.requestId,
+              ok: false,
+              error: error instanceof Error ? error.message.slice(0, 2000) : "token rotation failed",
+              protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
+            },
+            options?.sink,
+          );
+        }
+        return false;
+      }
+      activeSessionToken = parsed.sessionToken;
+      activeBridgeSessionToken = parsed.sessionToken;
+      if (parsed.requestId) {
+        postMobileCanvasMessage(
+          {
+            kind: "session_token_rotated",
+            requestId: parsed.requestId,
+            ok: true,
+            protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
+          },
+          options?.sink,
+        );
+      }
+      return true;
+    }
     try {
       onMessage(parsed);
     } catch (error) {
@@ -283,6 +321,9 @@ export function registerMobileCanvasBridge(
 
   return () => {
     active = false;
+    if (activeBridgeSessionToken === activeSessionToken) {
+      activeBridgeSessionToken = previousRuntimeToken;
+    }
     if (win) {
       win.removeEventListener("message", handleMessageEvent);
       if (win.__INKADE_MOBILE_CANVAS_RECEIVE__ === receive) {
