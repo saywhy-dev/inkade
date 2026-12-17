@@ -15,13 +15,15 @@ import {
 import { t } from "@inkade/i18n";
 import { inkadeQueryKeys, type ListDocumentsParams } from "@inkade/sdk";
 import {
-  executeQueryWithReplicaFallback,
+  executeReplicaFirstQuery,
   readReplicaDocuments,
+  resolveReplicaFirstStaleTime,
   useInkadeClient,
   useInkadePropertySchemas,
   useInkadeSpaces,
   useInkadeWorkspaceSummary,
   useOptionalSyncEngine,
+  useRealtimeReplicaFresh,
 } from "@inkade/sdk/react";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
@@ -152,6 +154,7 @@ export function useLibraryDocsQuery(
 ) {
   const client = useInkadeClient();
   const syncCtx = useOptionalSyncEngine();
+  const isReplicaFresh = useRealtimeReplicaFresh(syncCtx);
   const summaryQuery = useInkadeWorkspaceSummary({ enabled: hasServerFilterActive });
   const docsQuery = useInfiniteQuery<
     PaginatedDocumentListResponse | readonly DocumentSummary[],
@@ -160,10 +163,12 @@ export function useLibraryDocsQuery(
     queryKey: inkadeQueryKeys.infiniteDocuments(serverFilter),
     initialPageParam: 0,
     placeholderData: keepPreviousData,
+    staleTime: resolveReplicaFirstStaleTime(isReplicaFresh, "document"),
     queryFn: ({ pageParam }) => {
       const offset = Number(pageParam ?? 0);
-      return executeQueryWithReplicaFallback<PaginatedDocumentListResponse>({
+      return executeReplicaFirstQuery<PaginatedDocumentListResponse>({
         syncCtx,
+        entityType: "document",
         fetchRemote: () =>
           client.documents.listPage({
             ...serverFilter,
@@ -176,6 +181,7 @@ export function useLibraryDocsQuery(
             readReplicaDocuments(replicaStore, serverFilter),
           ]);
           const hasBootstrap =
+            syncCtx?.engine?.getState().bootstrapComplete === true ||
             meta?.bootstrapComplete === true ||
             meta?.bootstrapPhase === "hot" ||
             meta?.bootstrapPhase === "full";

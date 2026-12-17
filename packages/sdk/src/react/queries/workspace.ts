@@ -19,9 +19,11 @@ import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useInkadeClient, useOptionalInkadeSdkContext } from "../provider.tsx";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
 import {
-  executeQueryWithReplicaFallback,
+  executeReplicaFirstQuery,
   requireInkadeClient,
+  resolveReplicaFirstStaleTime,
   usePrimeQueryFromReplica,
+  useRealtimeReplicaFresh,
 } from "../replica/replica-fallback.ts";
 import {
   readReplicaSavedViews,
@@ -134,6 +136,7 @@ export function useInkadeWhoami(options?: BaseQueryOptions): UseQueryResult<WhoA
 
 function useReplicaBackedQuery<T>(params: {
   readonly queryKey: readonly unknown[];
+  readonly entityType?: string | undefined;
   readonly options?: BaseQueryOptions | undefined;
   readonly fetchRemote: (client: InkadeClient) => Promise<T>;
   readonly readReplica: (replicaStore: LocalReplicaStore) => Promise<T | null>;
@@ -148,6 +151,7 @@ function useReplicaBackedQuery<T>(params: {
   }
 
   const enabled = params.options?.enabled ?? true;
+  const isReplicaFresh = useRealtimeReplicaFresh(syncCtx);
 
   usePrimeQueryFromReplica({
     queryKey: params.queryKey,
@@ -160,13 +164,18 @@ function useReplicaBackedQuery<T>(params: {
   return useQuery({
     queryKey: params.queryKey,
     queryFn: () =>
-      executeQueryWithReplicaFallback<T>({
+      executeReplicaFirstQuery<T>({
         syncCtx,
+        entityType: params.entityType,
         fetchRemote: () => params.fetchRemote(requireInkadeClient(client)),
         readReplica: params.readReplica,
         emptyErrorMessage: params.emptyErrorMessage,
       }),
-    ...applyBaseOptions(params.options),
+    ...applyBaseOptions(
+      params.options,
+      true,
+      resolveReplicaFirstStaleTime(isReplicaFresh, params.entityType),
+    ),
   });
 }
 
@@ -176,6 +185,7 @@ export function useInkadeSpaces(
   const includeArchived = options?.includeArchived ?? false;
   return useReplicaBackedQuery<readonly Space[]>({
     queryKey: inkadeQueryKeys.spaces(includeArchived),
+    entityType: "space",
     options,
     fetchRemote: (client) => client.spaces.list({ includeArchived }),
     readReplica: (replicaStore) => readReplicaSpaces(replicaStore, { includeArchived }),
@@ -198,6 +208,7 @@ export function useInkadeWorkspaceSummary(
 export function useInkadeSavedViews(options?: BaseQueryOptions): UseQueryResult<readonly SavedView[]> {
   return useReplicaBackedQuery<readonly SavedView[]>({
     queryKey: inkadeQueryKeys.savedViews(),
+    entityType: "saved_view",
     options,
     fetchRemote: (client) => client.savedViews.list(),
     readReplica: (replicaStore) => readReplicaSavedViews(replicaStore),
@@ -211,6 +222,7 @@ export function useInkadeTemplates(
 ): UseQueryResult<readonly DocumentTemplate[]> {
   return useReplicaBackedQuery<readonly DocumentTemplate[]>({
     queryKey: inkadeQueryKeys.templates(kind),
+    entityType: "document_template",
     options,
     fetchRemote: (client) => client.templates.list(kind),
     readReplica: (replicaStore) => readReplicaTemplates(replicaStore, kind),
@@ -240,6 +252,7 @@ export function useInkadeTags(
 ): UseQueryResult<readonly WorkspaceTagEntry[]> {
   return useReplicaBackedQuery<readonly WorkspaceTagEntry[]>({
     queryKey: inkadeQueryKeys.tags(),
+    entityType: "workspace_tag",
     options,
     fetchRemote: (client) => client.tags.list(),
     readReplica: (replicaStore) => readReplicaWorkspaceTags(replicaStore),

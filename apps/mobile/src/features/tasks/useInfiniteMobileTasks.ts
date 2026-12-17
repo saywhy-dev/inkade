@@ -2,10 +2,12 @@ import { getTaskProjectionRowKey, type TaskRecord } from "@inkade/core";
 import { t } from "@inkade/i18n";
 import { inkadeQueryKeys, type ListTasksParams } from "@inkade/sdk";
 import {
-  executeQueryWithReplicaFallback,
+  executeReplicaFirstQuery,
   readReplicaTasks,
+  resolveReplicaFirstStaleTime,
   useInkadeClient,
   useOptionalSyncEngine,
+  useRealtimeReplicaFresh,
 } from "@inkade/sdk/react";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
@@ -27,17 +29,20 @@ export function useInfiniteMobileTasks(
 ) {
   const client = useInkadeClient();
   const syncCtx = useOptionalSyncEngine();
+  const isReplicaFresh = useRealtimeReplicaFresh(syncCtx);
   const pageSize = Math.max(1, Math.floor(options?.pageSize ?? MOBILE_TASKS_PAGE_SIZE));
 
   const query = useInfiniteQuery({
     queryKey: [...inkadeQueryKeys.tasks(params), "infinite"] as const,
     initialPageParam: 0,
     placeholderData: keepPreviousData,
+    staleTime: resolveReplicaFirstStaleTime(isReplicaFresh, "task"),
     enabled: options?.enabled ?? true,
     queryFn: ({ pageParam }) => {
       const offset = Number(pageParam ?? 0);
-      return executeQueryWithReplicaFallback({
+      return executeReplicaFirstQuery({
         syncCtx,
+        entityType: "task",
         fetchRemote: () => client.tasks.listPage({ ...params, limit: pageSize, offset }),
         readReplica: async (replicaStore) => {
           const allLocal = await readReplicaTasks(replicaStore, params);

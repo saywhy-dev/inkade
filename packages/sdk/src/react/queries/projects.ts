@@ -9,9 +9,11 @@ import type { InkadeClient, ListProjectsParams } from "../../client.ts";
 import { inkadeQueryKeys, type ProjectListFilter } from "../../query-keys.ts";
 import { useInkadeClient, useOptionalInkadeSdkContext } from "../provider.tsx";
 import {
-  executeQueryWithReplicaFallback,
+  executeReplicaFirstQuery,
   requireInkadeClient,
+  resolveReplicaFirstStaleTime,
   usePrimeQueryFromReplica,
+  useRealtimeReplicaFresh,
 } from "../replica/replica-fallback.ts";
 import {
   readReplicaProjectWithTaskStats,
@@ -76,6 +78,7 @@ export function useInkadeProjects(
   const filter = pickDefinedProjectFilter(params);
   const queryKey = inkadeQueryKeys.projects(filter);
   const enabled = options?.enabled ?? true;
+  const isReplicaFresh = useRealtimeReplicaFresh(syncCtx);
 
   usePrimeQueryFromReplica({
     queryKey,
@@ -88,12 +91,17 @@ export function useInkadeProjects(
   return useQuery({
     queryKey,
     queryFn: () =>
-      executeQueryWithReplicaFallback<readonly ProjectWithTaskStats[]>({
+      executeReplicaFirstQuery<readonly ProjectWithTaskStats[]>({
         syncCtx,
+        entityType: "project",
         fetchRemote: () => requireInkadeClient(client).projects.list(params),
         readReplica: (replicaStore) => readReplicaProjectsWithTaskStats(replicaStore, filter),
       }),
-    ...applyBaseOptions(options),
+    ...applyBaseOptions(
+      options,
+      true,
+      resolveReplicaFirstStaleTime(isReplicaFresh, "project"),
+    ),
   });
 }
 
@@ -112,6 +120,7 @@ export function useInkadeProject(
     ? inkadeQueryKeys.project(projectId)
     : [...inkadeQueryKeys.projectPrefix(), null];
   const enabled = Boolean(projectId) && (options?.enabled ?? true);
+  const isReplicaFresh = useRealtimeReplicaFresh(syncCtx);
 
   const readSingle = async (replicaStore: NonNullable<typeof syncCtx>["replicaStore"]): Promise<ProjectWithTaskStats | null> => {
     if (!replicaStore || !projectId) return null;
@@ -131,14 +140,19 @@ export function useInkadeProject(
       if (!projectId) {
         return Promise.reject(new Error("projectId is required"));
       }
-      return executeQueryWithReplicaFallback<ProjectWithTaskStats>({
+      return executeReplicaFirstQuery<ProjectWithTaskStats>({
         syncCtx,
+        entityType: "project",
         fetchRemote: () => requireInkadeClient(client).projects.get(projectId),
         readReplica: (replicaStore) => readSingle(replicaStore),
         emptyErrorMessage: `Project ${projectId} is not available offline`,
       });
     },
-    ...applyBaseOptions(options, Boolean(projectId)),
+    ...applyBaseOptions(
+      options,
+      Boolean(projectId),
+      resolveReplicaFirstStaleTime(isReplicaFresh, "project"),
+    ),
   });
 }
 
@@ -157,6 +171,7 @@ export function useInkadeProjectMilestones(
     ? inkadeQueryKeys.projectMilestones(projectId)
     : [...inkadeQueryKeys.projectMilestonesPrefix(), null];
   const enabled = Boolean(projectId) && (options?.enabled ?? true);
+  const isReplicaFresh = useRealtimeReplicaFresh(syncCtx);
 
   usePrimeQueryFromReplica({
     queryKey,
@@ -173,13 +188,18 @@ export function useInkadeProjectMilestones(
       if (!projectId) {
         return Promise.reject(new Error("projectId is required"));
       }
-      return executeQueryWithReplicaFallback<readonly ProjectMilestoneRecord[]>({
+      return executeReplicaFirstQuery<readonly ProjectMilestoneRecord[]>({
         syncCtx,
+        entityType: "project_milestone",
         fetchRemote: () => requireInkadeClient(client).projects.listMilestones(projectId),
         readReplica: (replicaStore) => readReplicaProjectMilestones(replicaStore, projectId),
       });
     },
-    ...applyBaseOptions(options, Boolean(projectId)),
+    ...applyBaseOptions(
+      options,
+      Boolean(projectId),
+      resolveReplicaFirstStaleTime(isReplicaFresh, "project_milestone"),
+    ),
   });
 }
 

@@ -4,9 +4,11 @@ import type { InkadeClient, ListWorkflowStatesParams } from "../../client.ts";
 import { inkadeQueryKeys, type WorkflowStateListFilter } from "../../query-keys.ts";
 import { useInkadeClient, useOptionalInkadeSdkContext } from "../provider.tsx";
 import {
-  executeQueryWithReplicaFallback,
+  executeReplicaFirstQuery,
   requireInkadeClient,
+  resolveReplicaFirstStaleTime,
   usePrimeQueryFromReplica,
+  useRealtimeReplicaFresh,
 } from "../replica/replica-fallback.ts";
 import { readReplicaWorkflowStates } from "../replica/replica-readers.ts";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
@@ -54,6 +56,7 @@ export function useInkadeWorkflowStates(
   const filter = pickDefinedWorkflowFilter(params);
   const queryKey = inkadeQueryKeys.workflowStates(filter);
   const enabled = options?.enabled ?? true;
+  const isReplicaFresh = useRealtimeReplicaFresh(syncCtx);
 
   usePrimeQueryFromReplica({
     queryKey,
@@ -66,12 +69,17 @@ export function useInkadeWorkflowStates(
   return useQuery({
     queryKey,
     queryFn: () =>
-      executeQueryWithReplicaFallback<readonly WorkflowStateRecord[]>({
+      executeReplicaFirstQuery<readonly WorkflowStateRecord[]>({
         syncCtx,
+        entityType: "workflow_state",
         fetchRemote: () => requireInkadeClient(client).workflows.listStates(params),
         readReplica: (replicaStore) => readReplicaWorkflowStates(replicaStore, filter),
       }),
-    ...applyBaseOptions(options),
+    ...applyBaseOptions(
+      options,
+      true,
+      resolveReplicaFirstStaleTime(isReplicaFresh, "workflow_state"),
+    ),
   });
 }
 

@@ -214,8 +214,11 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
   test("react/index.ts privatizes internal replica helpers and omits dead functions", () => {
     const exportedKeys = new Set(Object.keys(sdkReactExports));
     for (const publicApi of [
-      "executeQueryWithReplicaFallback",
+      "executeReplicaFirstQuery",
       "isOfflineOrNetworkFailure",
+      "resolveReplicaFirstStaleTime",
+      "useRealtimeReplicaFresh",
+      "isReplicaFirstSyncedEntity",
       "hydrateQueryClientFromReplica",
       "readReplicaDocuments",
       "readReplicaEntityComments",

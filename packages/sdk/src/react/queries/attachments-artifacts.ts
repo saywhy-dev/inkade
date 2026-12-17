@@ -20,7 +20,7 @@ import type { InkadeClient } from "../../client.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useInkadeClient, useOptionalInkadeSdkContext } from "../provider.tsx";
 import { readReplicaAttachments, isStoredAttachmentRecord } from "../replica/replica-readers.ts";
-import { executeQueryWithReplicaFallback, requireInkadeClient } from "../replica/replica-fallback.ts";
+import { executeReplicaFirstQuery, requireInkadeClient } from "../replica/replica-fallback.ts";
 import { useOptionalSyncEngine, type SyncEngineContextValue } from "../sync-provider.tsx";
 import { applyBaseOptions, nullableIdQuery, type BaseQueryOptions } from "./query-helpers.ts";
 
@@ -156,8 +156,9 @@ export function useInkadeAttachments(
   return useQuery({
     queryKey: inkadeQueryKeys.attachments(normalizedFilter),
     queryFn: () =>
-      executeQueryWithReplicaFallback({
+      executeReplicaFirstQuery({
         syncCtx,
+        entityType: "attachment_meta",
         fetchRemote: async () => {
           const remote = await requireInkadeClient(client).attachments.list(filter);
           return mergePendingOutboxAttachments(remote, normalizedFilter, syncCtx, queryClient);

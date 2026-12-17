@@ -1,19 +1,24 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import {
   asOutlineNodeId,
   asWorkflowStateId,
   asWorkspaceId,
   createOrderKeyBetween,
   deduplicateTags,
+  extractExcerpt,
   isPlainRecord,
   normalizeTagKey,
   type DocumentId,
   type DocumentRecord,
+  type DocumentStatus,
+  type DocumentSummary,
   type DocumentTriagePatch,
   type DocumentTriageState,
   type OutlineNode,
   type OutlineNodeId,
+  type PaginatedDocumentListResponse,
   type Space,
+  type SpaceId,
   type WorkflowStateCategory,
   type WorkflowStateId,
   type WorkflowStateRecord,
@@ -21,6 +26,7 @@ import {
 } from "@inkade/core";
 import type { LocalReplicaStore, StoredSyncEntity } from "@inkade/sync-engine";
 import { inkadeQueryKeys } from "../../query-keys.ts";
+import { isInfiniteDocumentListQueryKey } from "../queries/document-cache-helpers.ts";
 import { hydrateDocumentListsFromReplica } from "../replica/replica-hydrate.ts";
 import {
   buildReplicaEntityRecord,
@@ -30,14 +36,22 @@ import {
 
 const DEFAULT_WORKSPACE_ID = asWorkspaceId("ws_default");
 
-export async function resolveWorkspaceId(
-  replicaStore: LocalReplicaStore | null,
-  queryClient: QueryClient,
-): Promise<WorkspaceId> {
+export function resolveWorkspaceIdSync(queryClient: QueryClient): WorkspaceId {
   const whoami = queryClient.getQueryData<{ readonly workspaceId?: WorkspaceId }>(
     inkadeQueryKeys.whoami(),
   );
   if (whoami?.workspaceId) return whoami.workspaceId;
+  const cachedSpaces = queryClient.getQueryData<readonly Space[]>(inkadeQueryKeys.spaces(false));
+  if (cachedSpaces?.[0]?.workspaceId) return cachedSpaces[0].workspaceId;
+  return DEFAULT_WORKSPACE_ID;
+}
+
+export async function resolveWorkspaceId(
+  replicaStore: LocalReplicaStore | null,
+  queryClient: QueryClient,
+): Promise<WorkspaceId> {
+  const cached = resolveWorkspaceIdSync(queryClient);
+  if (cached !== DEFAULT_WORKSPACE_ID) return cached;
 
   if (replicaStore) {
     const workspaces = await replicaStore.listEntities<{ readonly id: WorkspaceId }>("workspace");
@@ -49,8 +63,6 @@ export async function resolveWorkspaceId(
     if (spaces[0]?.workspaceId) return spaces[0].workspaceId;
   }
 
-  const cachedSpaces = queryClient.getQueryData<readonly Space[]>(inkadeQueryKeys.spaces(false));
-  if (cachedSpaces?.[0]?.workspaceId) return cachedSpaces[0].workspaceId;
   return DEFAULT_WORKSPACE_ID;
 }
 
@@ -311,4 +323,238 @@ export function mergeDocumentTriage(
     noteMarkdown:
       patch.noteMarkdown !== undefined ? patch.noteMarkdown : (existing?.noteMarkdown ?? null),
   };
+}
+
+export type QuerySnapshotEntry = readonly [
+  queryKey: readonly unknown[],
+  previousData: unknown,
+];
+
+export function rollbackQuerySnapshots(
+  queryClient: QueryClient,
+  snapshots: readonly QuerySnapshotEntry[],
+): void {
+  for (const [queryKey, previousData] of snapshots) {
+    if (previousData === undefined) {
+      queryClient.removeQueries({ queryKey, exact: true });
+    } else {
+      queryClient.setQueryData(queryKey, previousData);
+    }
+  }
+}
+
+export function projectDocumentSummary(doc: DocumentRecord): DocumentSummary {
+  const { contentMarkdown: _md, contentText: _txt, ...rest } = doc;
+  const fallbackExcerpt =
+    typeof doc.excerpt === "string" && doc.excerpt.length > 0
+      ? doc.excerpt
+      : extractExcerpt(doc.contentMarkdown ?? "");
+  return {
+    ...rest,
+    excerpt: fallbackExcerpt,
+    tags: Array.isArray(doc.tags) ? deduplicateTags(doc.tags) : [],
+  };
+}
+
+export interface OptimisticDocumentFieldsPatch {
+  readonly title?: string | undefined;
+  readonly icon?: string | null | undefined;
+  readonly docStatus?: DocumentStatus | null | undefined;
+  readonly spaceId?: SpaceId | undefined;
+  readonly pinned?: boolean | undefined;
+  readonly addTags?: readonly string[] | undefined;
+  readonly removeTags?: readonly string[] | undefined;
+  readonly propertiesPatch?: Readonly<Record<string, unknown>> | undefined;
+  readonly triagePatch?: DocumentTriagePatch | undefined;
+  readonly trashedAt?: string | null | undefined;
+  readonly excerpt?: string | undefined;
+}
+
+function applyDocumentFieldsPatch<T extends DocumentSummary | DocumentRecord>(
+  existing: T,
+  patch: OptimisticDocumentFieldsPatch,
+  nowIso: string,
+): T {
+  const hasTagDelta = patch.addTags !== undefined || patch.removeTags !== undefined;
+  return {
+    ...existing,
+    ...(patch.title !== undefined ? { title: patch.title } : {}),
+    ...(patch.icon !== undefined ? { icon: patch.icon } : {}),
+    ...(patch.docStatus !== undefined ? { docStatus: patch.docStatus } : {}),
+    ...(patch.spaceId !== undefined ? { spaceId: patch.spaceId } : {}),
+    ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
+    ...(patch.trashedAt !== undefined ? { trashedAt: patch.trashedAt } : {}),
+    ...(patch.excerpt !== undefined ? { excerpt: patch.excerpt } : {}),
+    ...(hasTagDelta
+      ? { tags: mergeDocumentTags(existing.tags ?? [], patch.addTags, patch.removeTags) }
+      : {}),
+    ...(patch.propertiesPatch !== undefined
+      ? { properties: mergeDocumentProperties(existing.properties, patch.propertiesPatch) }
+      : {}),
+    ...(patch.triagePatch !== undefined
+      ? { triage: mergeDocumentTriage(existing.triage, patch.triagePatch) }
+      : {}),
+    updatedAt: nowIso,
+  };
+}
+
+function isSimpleDocumentListKey(queryKey: readonly unknown[]): boolean {
+  return queryKey.length === 3 && (isPlainRecord(queryKey[2]) || queryKey[2] === undefined);
+}
+
+/**
+ * Synchronously captures snapshots and patches `inkadeQueryKeys.document(id)` (ONLY if a full
+ * `DocumentRecord` is already cached!) plus all `documents` / `infiniteDocuments` caches in place.
+ * Never writes a partial `DocumentSummary` into `inkadeQueryKeys.document(id)`.
+ */
+export function applyOptimisticDocumentPatchSynchronously(params: {
+  readonly queryClient: QueryClient;
+  readonly documentId: DocumentId;
+  readonly patch: OptimisticDocumentFieldsPatch;
+  readonly nowIso: string;
+}): {
+  readonly snapshots: readonly QuerySnapshotEntry[];
+  readonly prePatchDetail: DocumentRecord | undefined;
+  readonly prePatchSummary: DocumentSummary | null;
+} {
+  const { queryClient, documentId, patch, nowIso } = params;
+  const snapshots: QuerySnapshotEntry[] = [];
+  const detailKey = inkadeQueryKeys.document(documentId);
+  const prePatchDetail = queryClient.getQueryData<DocumentRecord>(detailKey);
+  snapshots.push([detailKey, prePatchDetail]);
+  if (prePatchDetail !== undefined) {
+    queryClient.setQueryData(detailKey, applyDocumentFieldsPatch(prePatchDetail, patch, nowIso));
+  }
+
+  let prePatchSummary: DocumentSummary | null = null;
+  for (const query of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: inkadeQueryKeys.documentsPrefix() })) {
+    const data = query.state.data;
+    if (isSimpleDocumentListKey(query.queryKey) && Array.isArray(data)) {
+      const list = data as readonly DocumentSummary[];
+      const match = list.find((item) => item?.id === documentId);
+      if (match && !prePatchSummary) prePatchSummary = match;
+      snapshots.push([query.queryKey, data]);
+      if (match) {
+        queryClient.setQueryData(
+          query.queryKey,
+          list.map((item) => (item.id === documentId ? applyDocumentFieldsPatch(item, patch, nowIso) : item)),
+        );
+      }
+      continue;
+    }
+    if (isInfiniteDocumentListQueryKey(query.queryKey) && isPlainRecord(data) && Array.isArray(data.pages)) {
+      const inf = data as unknown as InfiniteData<PaginatedDocumentListResponse>;
+      let matchedAny = false;
+      for (const page of inf.pages) {
+        const hit = page.documents.find((item) => item.id === documentId);
+        if (hit) {
+          matchedAny = true;
+          if (!prePatchSummary) prePatchSummary = hit;
+        }
+      }
+      snapshots.push([query.queryKey, data]);
+      if (matchedAny) {
+        queryClient.setQueryData<InfiniteData<PaginatedDocumentListResponse>>(query.queryKey, {
+          ...inf,
+          pages: inf.pages.map((page) => ({
+            ...page,
+            documents: page.documents.map((item) =>
+              item.id === documentId ? applyDocumentFieldsPatch(item, patch, nowIso) : item,
+            ),
+          })),
+        });
+      }
+    }
+  }
+
+  return { snapshots, prePatchDetail, prePatchSummary };
+}
+
+/** Updates matching cached document list items with an authoritative `DocumentSummary` without touching `document(id)`. */
+export function replaceDocumentInListCaches(
+  queryClient: QueryClient,
+  summary: DocumentSummary,
+): void {
+  for (const query of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: inkadeQueryKeys.documentsPrefix() })) {
+    const data = query.state.data;
+    if (isSimpleDocumentListKey(query.queryKey) && Array.isArray(data)) {
+      const list = data as readonly DocumentSummary[];
+      if (list.some((item) => item.id === summary.id)) {
+        queryClient.setQueryData(
+          query.queryKey,
+          list.map((item) => (item.id === summary.id ? summary : item)),
+        );
+      }
+      continue;
+    }
+    if (isInfiniteDocumentListQueryKey(query.queryKey) && isPlainRecord(data) && Array.isArray(data.pages)) {
+      const inf = data as unknown as InfiniteData<PaginatedDocumentListResponse>;
+      if (inf.pages.some((p) => p.documents.some((item) => item.id === summary.id))) {
+        queryClient.setQueryData<InfiniteData<PaginatedDocumentListResponse>>(query.queryKey, {
+          ...inf,
+          pages: inf.pages.map((page) => ({
+            ...page,
+            documents: page.documents.map((item) => (item.id === summary.id ? summary : item)),
+          })),
+        });
+      }
+    }
+  }
+}
+
+/** Synchronously captures list snapshots and prepends a newly created `DocumentSummary` to matching cached lists. */
+export function prependDocumentToListCachesSynchronously(
+  queryClient: QueryClient,
+  doc: DocumentRecord,
+): QuerySnapshotEntry[] {
+  const snapshots: QuerySnapshotEntry[] = [];
+  const summary = projectDocumentSummary(doc);
+  for (const query of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: inkadeQueryKeys.documentsPrefix() })) {
+    const data = query.state.data;
+    const rawFilter = query.queryKey[2];
+    const filter = isPlainRecord(rawFilter)
+      ? (rawFilter as {
+          readonly spaceId?: string;
+          readonly kind?: string;
+          readonly pinnedOnly?: boolean;
+          readonly trashedOnly?: boolean;
+          readonly unreadOnly?: boolean;
+        })
+      : {};
+    if (filter.trashedOnly || filter.unreadOnly) continue;
+    if (filter.spaceId && filter.spaceId !== doc.spaceId) continue;
+    if (filter.kind && filter.kind !== doc.kind) continue;
+    if (filter.pinnedOnly && !doc.pinned) continue;
+
+    if (isSimpleDocumentListKey(query.queryKey) && Array.isArray(data)) {
+      const list = data as readonly DocumentSummary[];
+      snapshots.push([query.queryKey, data]);
+      if (!list.some((item) => item.id === doc.id)) {
+        queryClient.setQueryData(query.queryKey, [summary, ...list]);
+      }
+      continue;
+    }
+    if (isInfiniteDocumentListQueryKey(query.queryKey) && isPlainRecord(data) && Array.isArray(data.pages)) {
+      const inf = data as unknown as InfiniteData<PaginatedDocumentListResponse>;
+      const firstPage = inf.pages[0];
+      snapshots.push([query.queryKey, data]);
+      if (firstPage && !inf.pages.some((p) => p.documents.some((item) => item.id === doc.id))) {
+        const restPages = inf.pages.slice(1);
+        queryClient.setQueryData<InfiniteData<PaginatedDocumentListResponse>>(query.queryKey, {
+          ...inf,
+          pages: [
+            { ...firstPage, documents: [summary, ...firstPage.documents], total: firstPage.total + 1 },
+            ...restPages,
+          ],
+        });
+      }
+    }
+  }
+  return snapshots;
 }

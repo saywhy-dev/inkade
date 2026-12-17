@@ -10,9 +10,11 @@ import type { InkadeClient, ListTasksParams } from "../../client.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useInkadeClient, useOptionalInkadeSdkContext } from "../provider.tsx";
 import {
-  executeQueryWithReplicaFallback,
+  executeReplicaFirstQuery,
   requireInkadeClient,
+  resolveReplicaFirstStaleTime,
   usePrimeQueryFromReplica,
+  useRealtimeReplicaFresh,
 } from "../replica/replica-fallback.ts";
 import {
   readReplicaTask,
@@ -79,6 +81,7 @@ export function useInkadeTasks(
   const filter = pickDefinedTaskFilter(params);
   const queryKey = inkadeQueryKeys.tasks(filter);
   const enabled = options?.enabled ?? true;
+  const isReplicaFresh = useRealtimeReplicaFresh(syncCtx);
 
   usePrimeQueryFromReplica({
     queryKey,
@@ -91,14 +94,19 @@ export function useInkadeTasks(
   return useQuery({
     queryKey,
     queryFn: () =>
-      executeQueryWithReplicaFallback<readonly TaskRecord[]>({
+      executeReplicaFirstQuery<readonly TaskRecord[]>({
         syncCtx,
+        entityType: "task",
         fetchRemote: () => requireInkadeClient(client).tasks.list(params),
         readReplica: (replicaStore) => readReplicaTasks(replicaStore, params),
         emptyErrorMessage: "Tasks are not yet available in the offline replica",
       }),
     placeholderData: keepPreviousData,
-    ...applyBaseOptions(options),
+    ...applyBaseOptions(
+      options,
+      true,
+      resolveReplicaFirstStaleTime(isReplicaFresh, "task"),
+    ),
   });
 }
 
@@ -117,6 +125,7 @@ export function useInkadeTask(
     ? inkadeQueryKeys.task(taskId)
     : [...inkadeQueryKeys.taskPrefix(), null];
   const enabled = Boolean(taskId) && (options?.enabled ?? true);
+  const isReplicaFresh = useRealtimeReplicaFresh(syncCtx);
 
   usePrimeQueryFromReplica({
     queryKey,
@@ -132,14 +141,19 @@ export function useInkadeTask(
       if (!taskId) {
         return Promise.reject(new Error("taskId is required"));
       }
-      return executeQueryWithReplicaFallback<TaskRecord>({
+      return executeReplicaFirstQuery<TaskRecord>({
         syncCtx,
+        entityType: "task",
         fetchRemote: () => requireInkadeClient(client).tasks.get(taskId),
         readReplica: (replicaStore) => readReplicaTask(replicaStore, taskId),
         emptyErrorMessage: `Task ${taskId} is not available offline`,
       });
     },
-    ...applyBaseOptions(options, Boolean(taskId)),
+    ...applyBaseOptions(
+      options,
+      Boolean(taskId),
+      resolveReplicaFirstStaleTime(isReplicaFresh, "task"),
+    ),
   });
 }
 
@@ -158,6 +172,7 @@ export function useInkadeTaskSubtasks(
     ? inkadeQueryKeys.taskSubtasks(taskId)
     : ["inkade", "task-subtasks", null];
   const enabled = Boolean(taskId) && (options?.enabled ?? true);
+  const isReplicaFresh = useRealtimeReplicaFresh(syncCtx);
 
   usePrimeQueryFromReplica({
     queryKey,
@@ -174,13 +189,18 @@ export function useInkadeTaskSubtasks(
       if (!taskId) {
         return Promise.reject(new Error("taskId is required"));
       }
-      return executeQueryWithReplicaFallback<readonly TaskRecord[]>({
+      return executeReplicaFirstQuery<readonly TaskRecord[]>({
         syncCtx,
+        entityType: "task",
         fetchRemote: () => requireInkadeClient(client).tasks.listSubtasks(taskId),
         readReplica: (replicaStore) => readReplicaTaskSubtasks(replicaStore, taskId),
       });
     },
-    ...applyBaseOptions(options, Boolean(taskId)),
+    ...applyBaseOptions(
+      options,
+      Boolean(taskId),
+      resolveReplicaFirstStaleTime(isReplicaFresh, "task"),
+    ),
   });
 }
 

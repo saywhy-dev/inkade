@@ -11,15 +11,19 @@ import {
   asProjectMilestoneId,
   asSpaceId,
   asTaskId,
+  asThreadBindingId,
   asWorkflowStateId,
   asWorkspaceId,
+  sha256Hex,
   type AttachmentRecord,
   type DocumentRecord,
+  type DocumentSummary,
   type EntityCommentRecord,
   type EntityLinkRecord,
   type EntityPropertySchema,
   type OpenEntityType,
   type OutlineNode,
+  type PaginatedDocumentListResponse,
   type PaginatedEntityCommentsResponse,
   type PaginatedTaskListResponse,
   type ProjectMilestoneRecord,
@@ -39,11 +43,11 @@ import {
   type ReplicaSyncMeta,
   type SyncTransport,
 } from "@inkade/sync-engine";
-import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, QueryObserver, type InfiniteData } from "@tanstack/react-query";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import React, { act } from "react";
-import { createInkadeClient, type FetchLike } from "../../client.ts";
+import { createInkadeClient, type DailyOutlineResponse, type FetchLike } from "../../client.ts";
 import { InkadeApiError } from "../../errors.ts";
 import {
   apiErrorResponse,
@@ -76,12 +80,14 @@ import {
   markPendingCreate,
   resetPendingCreateForTests,
   subscribePendingCreate,
+  useLocalFirstCreateDocument,
   useLocalFirstDailyAppend,
   useLocalFirstEntityCommentMutations,
   useLocalFirstEntityLinkMutations,
   useLocalFirstEntityPropertyMutations,
   useLocalFirstPatchDocumentMeta,
   useLocalFirstProjectMutations,
+  useLocalFirstSaveDocumentContent,
   useLocalFirstTaskMutations,
   useLocalFirstTrashRestoreDocument,
   useLocalFirstWorkflowMutations,
@@ -1617,6 +1623,8 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
       const result = await hook.patchMeta.mutateAsync({
         documentId: docId,
         title: "Offline Updated",
+        icon: "flame",
+        docStatus: "active",
         spaceId: newSpace,
         pinned: true,
         addTags: ["beta"],
@@ -1626,6 +1634,8 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
         syncBacklinks: true,
       });
       expect(result.document?.title).toBe("Offline Updated");
+      expect(result.document?.icon).toBe("flame");
+      expect(result.document?.docStatus).toBe("active");
       expect(result.document?.spaceId).toBe(newSpace);
       expect(result.document?.pinned).toBe(true);
       expect(result.document?.tags).toEqual(["beta"]);
@@ -1635,6 +1645,8 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
     });
     const stored = await replicaStore.getEntity<DocumentRecord>("document", docId);
     expect(stored?.data.title).toBe("Offline Updated");
+    expect(stored?.data.icon).toBe("flame");
+    expect(stored?.data.docStatus).toBe("active");
     expect(stored?.data.spaceId).toBe(newSpace);
     expect(qc.getQueryData<DocumentRecord>(inkadeQueryKeys.document(docId))?.title).toBe(
       "Offline Updated",
@@ -1647,6 +1659,8 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
       entityId: docId,
       patch: {
         title: "Offline Updated",
+        icon: "flame",
+        docStatus: "active",
         spaceId: newSpace,
         pinned: true,
         addTags: ["beta"],
@@ -2266,5 +2280,598 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
         ? convergedData.title
         : null,
     ).toBe("Server Latest");
+  });
+
+  test("Task 3.4: synchronous onMutate updates caches before pending mutationFn resolves with 0 WeakMap ID split-brain and clean rollbacks", async () => {
+    const replicaStore = new MemoryReplicaStore("sdk_task34_optimistic");
+    const { engine, outboxStore } = createOfflineEngineWithOutbox("sdk_task34_optimistic", replicaStore);
+    const qc = makeQueryClient();
+    const docsListKey = inkadeQueryKeys.documents({});
+    qc.setQueryData<readonly DocumentSummary[]>(docsListKey, []);
+    const offlineClient = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4510",
+      fetch: () => Promise.reject(new TypeError("offline")),
+    });
+
+    interface OptimisticHooks {
+      readonly createDoc: ReturnType<typeof useLocalFirstCreateDocument>;
+      readonly saveContent: ReturnType<typeof useLocalFirstSaveDocumentContent>;
+      readonly patchMeta: ReturnType<typeof useLocalFirstPatchDocumentMeta>;
+      readonly trashRestore: ReturnType<typeof useLocalFirstTrashRestoreDocument>;
+      readonly dailyAppend: ReturnType<typeof useLocalFirstDailyAppend>;
+      readonly comments: ReturnType<typeof useLocalFirstEntityCommentMutations>;
+    }
+    const lifecycleEvents: string[] = [];
+    function OptimisticProbe({ onReady }: { readonly onReady: (val: OptimisticHooks) => void }): null {
+      onReady({
+        createDoc: useLocalFirstCreateDocument({
+          onMutate: () => {
+            lifecycleEvents.push("create:onMutate");
+          },
+          onSettled: () => {
+            lifecycleEvents.push("create:onSettled");
+          },
+        }),
+        saveContent: useLocalFirstSaveDocumentContent(),
+        patchMeta: useLocalFirstPatchDocumentMeta(),
+        trashRestore: useLocalFirstTrashRestoreDocument(),
+        dailyAppend: useLocalFirstDailyAppend(),
+        comments: useLocalFirstEntityCommentMutations(),
+      });
+      return null;
+    }
+
+    const hooks = await mountHook<OptimisticHooks>((onReady) => (
+      <QueryClientProvider client={qc}>
+        <InkadeSdkProvider client={offlineClient}>
+          <SyncEngineProvider engine={engine} replicaStore={replicaStore} outboxStore={outboxStore}>
+            <OptimisticProbe onReady={onReady} />
+          </SyncEngineProvider>
+        </InkadeSdkProvider>
+      </QueryClientProvider>
+    ));
+
+    // 1) Hold engine.enqueueMutation pending while testing useLocalFirstCreateDocument (no explicit ID).
+    const origEnqueue = engine.enqueueMutation.bind(engine);
+    let releaseEnqueue!: () => void;
+    let shouldFailNext = false;
+    const nextEnqueueError: Error = new InkadeApiError(403, "FORBIDDEN", "Permission denied");
+    const recordedOps: SyncMutationOp[] = [];
+    engine.enqueueMutation = async (op, opts) => {
+      recordedOps.push(op);
+      await new Promise<void>((resolve) => {
+        releaseEnqueue = resolve;
+      });
+      if (shouldFailNext) {
+        throw nextEnqueueError;
+      }
+      return origEnqueue(op, opts);
+    };
+
+    let pendingCreatePromise!: Promise<{ readonly document: DocumentRecord; readonly mutationId: string | null }>;
+    await act(async () => {
+      pendingCreatePromise = hooks.createDoc.mutateAsync({
+        spaceId: spcId,
+        kind: "article",
+        title: "Same Frame Create",
+        contentMarkdown: "Body v1",
+      });
+      // Yield a single microtask for TanStack Query's mutate -> onMutate dispatch while enqueueMutation stays blocked.
+      await Promise.resolve();
+    });
+
+    // While mutationFn is STILL PENDING: list cache and document detail cache ALREADY hold exact generated docId!
+    const optimisticListDuringPending = qc.getQueryData<readonly DocumentSummary[]>(docsListKey) ?? [];
+    expect(optimisticListDuringPending).toHaveLength(1);
+    const createdDocId = optimisticListDuringPending[0]!.id;
+    expect(createdDocId.startsWith("doc_")).toBe(true);
+    expect(isPendingCreate(createdDocId)).toBe(true);
+    const optimisticDetailDuringPending = qc.getQueryData<DocumentRecord>(
+      inkadeQueryKeys.document(createdDocId),
+    );
+    expect(optimisticDetailDuringPending?.title).toBe("Same Frame Create");
+    expect(recordedOps[0]?.op).toBe("object.upsert");
+    expect(recordedOps[0]?.op === "object.upsert" ? recordedOps[0].entityId : null).toBe(createdDocId); // WeakMap shared ID: ZERO split-brain!
+
+    releaseEnqueue();
+    const createResult = await act(() => pendingCreatePromise);
+    expect(createResult.document.id).toBe(createdDocId);
+    expect(createResult.document.createdAt).toBe(optimisticDetailDuringPending!.createdAt);
+    expect(lifecycleEvents).toContain("create:onMutate");
+    expect(lifecycleEvents).toContain("create:onSettled");
+
+    // 2) Failed create rolls back list cache, removes detail cache, and clears pendingCreate flag.
+    shouldFailNext = true;
+    let createFailure: unknown = null;
+    const failCreateVars = {
+      spaceId: spcId,
+      kind: "article" as const,
+      title: "Rolled Back Doc",
+      contentMarkdown: "Should vanish",
+    };
+    const failCreatePromise = hooks.createDoc.mutateAsync(failCreateVars).catch((err) => {
+      createFailure = err;
+    });
+    await flushTick();
+    const failedOptimisticId = (qc.getQueryData<readonly DocumentSummary[]>(docsListKey) ?? []).find(
+      (d) => d.title === "Rolled Back Doc",
+    )?.id;
+    expect(failedOptimisticId).toBeDefined();
+    releaseEnqueue();
+    await act(() => failCreatePromise);
+    expect(createFailure).toBeInstanceOf(InkadeApiError);
+    expect(qc.getQueryData(inkadeQueryKeys.document(failedOptimisticId!))).toBeUndefined();
+    expect((qc.getQueryData<readonly DocumentSummary[]>(docsListKey) ?? []).some((d) => d.id === failedOptimisticId)).toBe(false);
+    expect(isPendingCreate(failedOptimisticId!)).toBe(false);
+    shouldFailNext = false;
+
+    // 3) SaveDocumentContent updates cached detail optimistically while pending and preserves pre-mutate baseContentSha256.
+    recordedOps.length = 0;
+    const savePromise = hooks.saveContent.mutateAsync({
+      documentId: createdDocId,
+      contentMarkdown: "Updated body v2",
+      immediate: true,
+    });
+    await flushTick();
+    expect(qc.getQueryData<DocumentRecord>(inkadeQueryKeys.document(createdDocId))?.contentMarkdown).toBe(
+      "Updated body v2",
+    );
+    const proseOp = recordedOps[0];
+    expect(proseOp?.op).toBe("prose.patch");
+    if (proseOp?.op === "prose.patch") {
+      expect(proseOp.baseContentSha256).toBe(sha256Hex("Body v1"));
+      expect(proseOp.contentSha256).toBe(sha256Hex("Updated body v2"));
+    }
+    releaseEnqueue();
+    await act(() => savePromise);
+
+    // 4) Daily append: cached dailyOutline(date) inserts optimistically same-frame with WeakMap nodeId & rollback on 403;
+    //    uncached dailyOutline(date) safely degrades without writing partial cache or bogus orderKey.
+    const cachedDate = "2026-12-15";
+    const dailyDoc = makeTestDocument({
+      id: asDocumentId("doc_daily_34"),
+      kind: "outline",
+      dailyDate: cachedDate,
+      title: cachedDate,
+      spaceId: spcId,
+    });
+    const seedNode: OutlineNode = {
+      id: asOutlineNodeId("nod_seed_1"),
+      documentId: dailyDoc.id,
+      parentNodeId: null,
+      orderKey: "a0",
+      contentMarkdown: "First",
+      contentText: "First",
+      checked: null,
+      collapsed: false,
+      authorType: "human",
+      authorId: null,
+      sourceBindingId: null,
+      createdAt: FIXED_TEST_ISO,
+      updatedAt: FIXED_TEST_ISO,
+      deletedAt: null,
+    };
+    await replicaStore.applyEntriesMonotonic([
+      buildReplicaEntityRecord("document", dailyDoc.id, dailyDoc, {
+        spaceId: spcId,
+        scopeRootType: "document",
+        scopeRootId: dailyDoc.id,
+        version: 1,
+        updatedAt: FIXED_TEST_ISO,
+      }),
+      buildReplicaEntityRecord("outline_node", seedNode.id, seedNode, {
+        spaceId: spcId,
+        scopeRootType: "document",
+        scopeRootId: dailyDoc.id,
+        version: null,
+        updatedAt: FIXED_TEST_ISO,
+      }),
+    ]);
+    qc.setQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(cachedDate), {
+      document: dailyDoc,
+      nodes: [seedNode],
+      created: false,
+    });
+    qc.setQueryData(inkadeQueryKeys.outlineNodes(dailyDoc.id), [seedNode]);
+
+    recordedOps.length = 0;
+    const dailyVars = { date: cachedDate, input: { contentMarkdown: "Second Same-Frame" } };
+    const dailyPromise = hooks.dailyAppend.mutateAsync(dailyVars);
+    await flushTick();
+    const pendingDaily = qc.getQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(cachedDate));
+    expect(pendingDaily?.nodes.map((n) => n.contentMarkdown)).toEqual(["First", "Second Same-Frame"]);
+    const optimisticDailyNodeId = pendingDaily!.nodes[1]!.id;
+    expect(optimisticDailyNodeId.startsWith("nod_")).toBe(true);
+    expect(pendingDaily!.nodes[1]!.orderKey > seedNode.orderKey).toBe(true);
+    expect(recordedOps[0]?.op).toBe("daily.append");
+    if (recordedOps[0]?.op === "daily.append") {
+      expect(recordedOps[0].nodeId).toBe(optimisticDailyNodeId); // WeakMap shared nodeId!
+    }
+    releaseEnqueue();
+    const dailyResult = await act(() => dailyPromise);
+    expect(dailyResult.node.id).toBe(optimisticDailyNodeId);
+
+    // Failed daily append on cached dailyOutline rolls back to [seedNode, optimisticDailyNodeId].
+    shouldFailNext = true;
+    const failDailyPromise = hooks.dailyAppend
+      .mutateAsync({ date: cachedDate, input: { contentMarkdown: "Must Rollback" } })
+      .catch(() => "rolled_back");
+    await flushTick();
+    expect(qc.getQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(cachedDate))?.nodes).toHaveLength(3);
+    releaseEnqueue();
+    expect(await act(() => failDailyPromise)).toBe("rolled_back");
+    expect(qc.getQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(cachedDate))?.nodes).toHaveLength(2);
+    shouldFailNext = false;
+
+    // Uncached dailyOutline(date): onMutate MUST NOT fabricate invalid orderKey or cache entry while pending!
+    const uncachedDate = "2026-12-16";
+    const uncachedDailyDoc = makeTestDocument({
+      id: asDocumentId("doc_daily_uncached"),
+      kind: "outline",
+      dailyDate: uncachedDate,
+      title: uncachedDate,
+      spaceId: spcId,
+    });
+    const replicaExistingNode: OutlineNode = {
+      ...seedNode,
+      id: asOutlineNodeId("nod_rep_existing"),
+      documentId: uncachedDailyDoc.id,
+      orderKey: "a5",
+      contentMarkdown: "Replica Prior",
+      contentText: "Replica Prior",
+    };
+    await replicaStore.applyEntriesMonotonic([
+      buildReplicaEntityRecord("document", uncachedDailyDoc.id, uncachedDailyDoc, {
+        spaceId: spcId,
+        scopeRootType: "document",
+        scopeRootId: uncachedDailyDoc.id,
+        version: 1,
+        updatedAt: FIXED_TEST_ISO,
+      }),
+      buildReplicaEntityRecord("outline_node", replicaExistingNode.id, replicaExistingNode, {
+        spaceId: spcId,
+        scopeRootType: "document",
+        scopeRootId: uncachedDailyDoc.id,
+        version: null,
+        updatedAt: FIXED_TEST_ISO,
+      }),
+    ]);
+    recordedOps.length = 0;
+    const uncachedPromise = hooks.dailyAppend.mutateAsync({
+      date: uncachedDate,
+      input: { contentMarkdown: "Graceful Uncached" },
+    });
+    await flushTick();
+    expect(qc.getQueryData(inkadeQueryKeys.dailyOutline(uncachedDate))).toBeUndefined();
+    releaseEnqueue();
+    const uncachedResult = await act(() => uncachedPromise);
+    expect(uncachedResult.node.orderKey > replicaExistingNode.orderKey).toBe(true);
+    expect(recordedOps[0]?.op === "daily.append" ? recordedOps[0].nodeId : null).toBe(
+      uncachedResult.node.id,
+    );
+    expect(
+      qc.getQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(uncachedDate))?.nodes.map(
+        (n) => n.contentMarkdown,
+      ),
+    ).toEqual(["Replica Prior", "Graceful Uncached"]);
+
+    // 5) Entity comments: create + reply + update + resolve + reopen + remove synchronous onMutate,
+    //    WeakMap shared commentId, mentionBindingId preservation, and rollback on failure.
+    const commentsKey = inkadeQueryKeys.entityComments({ targetType: "document", targetId: createdDocId });
+    const commentsPageKey = [...commentsKey, "page"] as const;
+    qc.setQueryData(commentsKey, []);
+    qc.setQueryData(commentsPageKey, { comments: [], total: 0, hasMore: false });
+
+    const mentionBindingId = asThreadBindingId("bnd_phase1_keep");
+    recordedOps.length = 0;
+    const commentPromise = hooks.comments.create.mutateAsync({
+      spaceId: spcId,
+      mentionBindingId,
+      input: {
+        targetType: "document",
+        targetId: createdDocId,
+        anchorKind: "entity",
+        bodyMarkdown: "Review this @binding",
+      },
+    });
+    await flushTick();
+    const pendingComments = qc.getQueryData<EntityCommentRecord[]>(commentsKey) ?? [];
+    expect(pendingComments).toHaveLength(1);
+    const createdCommentId = pendingComments[0]!.id;
+    expect(pendingComments[0]!.bindingId).toBe(mentionBindingId);
+    expect(qc.getQueryData<PaginatedEntityCommentsResponse>(commentsPageKey)?.total).toBe(1);
+    expect(recordedOps[0]?.op === "relation.mutate" ? recordedOps[0].entityId : null).toBe(
+      createdCommentId,
+    );
+    releaseEnqueue();
+    const commentRes = await act(() => commentPromise);
+    expect(commentRes.comment?.id).toBe(createdCommentId);
+
+    // Uncached new daily date without pre-seeded replica document creates placeholderDoc cleanly via WeakMap placeholderId,
+    // and explicit wrong/trashed documentId falls back to matching non-trashed outline doc.
+    const brandNewDailyDate = "2026-12-19";
+    const placeholderPromise = hooks.dailyAppend.mutateAsync({
+      date: brandNewDailyDate,
+      input: { contentMarkdown: "First placeholder item" },
+    });
+    await flushTick();
+    releaseEnqueue();
+    const placeholderRes = await act(() => placeholderPromise);
+    expect(placeholderRes.placeholderDocumentId).toBeDefined();
+    expect(
+      qc.getQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(brandNewDailyDate))?.created,
+    ).toBe(true);
+    const trashedDailyId = asDocumentId("doc_daily_trashed_explicit");
+    await replicaStore.applyEntriesMonotonic([
+      buildReplicaEntityRecord(
+        "document",
+        trashedDailyId,
+        makeTestDocument({
+          id: trashedDailyId,
+          kind: "outline",
+          dailyDate: cachedDate,
+          trashedAt: FIXED_TEST_ISO,
+          spaceId: spcId,
+        }),
+        { spaceId: spcId, scopeRootType: "document", scopeRootId: trashedDailyId, version: 1, updatedAt: FIXED_TEST_ISO },
+      ),
+    ]);
+    const explicitTrashedPromise = hooks.dailyAppend.mutateAsync({
+      date: cachedDate,
+      documentId: trashedDailyId,
+      input: { contentMarkdown: "Ignores trashed explicit docId" },
+    });
+    await flushTick();
+    releaseEnqueue();
+    const explicitTrashedFallback = await act(() => explicitTrashedPromise);
+    expect(explicitTrashedFallback.documentId).toBe(dailyDoc.id);
+    expect(explicitTrashedFallback.placeholderDocumentId).toBeUndefined();
+
+    // Resolve & fail rollback test (primitive EntityCommentId variable must never crash WeakMap).
+    shouldFailNext = true;
+    const resolveFail = hooks.comments.resolve.mutateAsync(createdCommentId).catch(() => "failed");
+    await flushTick();
+    expect(qc.getQueryData<EntityCommentRecord[]>(commentsKey)?.[0]?.status).toBe("resolved");
+    expect(qc.getQueryData<EntityCommentRecord>(inkadeQueryKeys.entityComment(createdCommentId))?.status).toBe(
+      "resolved",
+    );
+    releaseEnqueue();
+    expect(await act(() => resolveFail)).toBe("failed");
+    expect(qc.getQueryData<EntityCommentRecord[]>(commentsKey)?.[0]?.status).toBe("open");
+    shouldFailNext = false;
+
+    // Reply + remove + rollback coverage.
+    const replyPromise = hooks.comments.reply.mutateAsync({
+      commentId: createdCommentId,
+      targetType: "document",
+      targetId: createdDocId,
+      spaceId: spcId,
+      input: { bodyMarkdown: "Reply same frame", mentionBindingId },
+    });
+    await flushTick();
+    expect(qc.getQueryData<EntityCommentRecord[]>(commentsKey)).toHaveLength(2);
+    releaseEnqueue();
+    const replyRes = await act(() => replyPromise);
+    expect(replyRes.comment?.bindingId).toBe(mentionBindingId);
+
+    shouldFailNext = true;
+    const removeFail = hooks.comments.remove
+      .mutateAsync({ commentId: createdCommentId, targetType: "document", targetId: createdDocId })
+      .catch(() => "remove_failed");
+    await flushTick();
+    expect(qc.getQueryData<EntityCommentRecord[]>(commentsKey)?.some((c) => c.id === createdCommentId)).toBe(false);
+    releaseEnqueue();
+    expect(await act(() => removeFail)).toBe("remove_failed");
+    expect(qc.getQueryData<EntityCommentRecord[]>(commentsKey)?.some((c) => c.id === createdCommentId)).toBe(true);
+  });
+
+  test("Task 3.4: list-only DocumentSummary patch/trash never pollutes uncached document(id), preserves omitted fields, and rolls back 403 / converges 409", async () => {
+    const docId = asDocumentId("doc_list_summary_only");
+    const replicaStore = new MemoryReplicaStore("sdk_list_only_no_pollute");
+    const { engine, outboxStore } = createOfflineEngineWithOutbox("sdk_list_only_no_pollute", replicaStore);
+
+    const summaryItem: DocumentSummary = {
+      id: docId,
+      workspaceId: asWorkspaceId("ws_default"),
+      spaceId: spcId,
+      kind: "article",
+      visibility: "user",
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      title: "Untouched Summary Title",
+      slug: "untouched-summary-title",
+      dailyDate: null,
+      excerpt: "Summary Excerpt",
+      tags: ["preserve-tag"],
+      properties: { priority: 2, owner: "alice" },
+      version: 4,
+      pinned: false,
+      unreadAgentUpdate: false,
+      lastEditedByType: "human",
+      trashedAt: null,
+      createdAt: FIXED_TEST_ISO,
+      updatedAt: FIXED_TEST_ISO,
+    };
+
+    // Offline / SyncEngine path where document(id) is NOT cached and replica does NOT contain docId:
+    const qc = makeQueryClient();
+    const listKey = inkadeQueryKeys.documents({});
+    const infKey = inkadeQueryKeys.infiniteDocuments({});
+    qc.setQueryData<readonly DocumentSummary[]>(listKey, [summaryItem]);
+    qc.setQueryData<InfiniteData<PaginatedDocumentListResponse, number>>(infKey, {
+      pages: [{ documents: [summaryItem], total: 1, hasMore: false }],
+      pageParams: [0],
+    });
+    expect(qc.getQueryData(inkadeQueryKeys.document(docId))).toBeUndefined();
+
+    const offlineClient = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4511",
+      fetch: () => Promise.reject(new TypeError("offline")),
+    });
+
+    interface MetaHooks {
+      readonly patchMeta: ReturnType<typeof useLocalFirstPatchDocumentMeta>;
+      readonly trashRestore: ReturnType<typeof useLocalFirstTrashRestoreDocument>;
+    }
+    function MetaProbe({ onReady }: { readonly onReady: (val: MetaHooks) => void }): null {
+      onReady({
+        patchMeta: useLocalFirstPatchDocumentMeta(),
+        trashRestore: useLocalFirstTrashRestoreDocument(),
+      });
+      return null;
+    }
+    const hooks = await mountHook<MetaHooks>((onReady) => (
+      <QueryClientProvider client={qc}>
+        <InkadeSdkProvider client={offlineClient}>
+          <SyncEngineProvider engine={engine} replicaStore={replicaStore} outboxStore={outboxStore}>
+            <MetaProbe onReady={onReady} />
+          </SyncEngineProvider>
+        </InkadeSdkProvider>
+      </QueryClientProvider>
+    ));
+
+    const origEnqueue = engine.enqueueMutation.bind(engine);
+    let releaseEnqueue!: () => void;
+    let failError: Error | null = null;
+    engine.enqueueMutation = async (op, opts) => {
+      await new Promise<void>((resolve) => {
+        releaseEnqueue = resolve;
+      });
+      if (failError) throw failError;
+      return origEnqueue(op, opts);
+    };
+
+    // 1) Partial pin patch (`pinned: true`) updates list & infinite list in-place same-frame,
+    //    preserves title/tags/properties, and keeps document(docId) strictly `undefined`.
+    const pinPromise = hooks.patchMeta.mutateAsync({ documentId: docId, pinned: true });
+    await flushTick();
+    expect(qc.getQueryData(inkadeQueryKeys.document(docId))).toBeUndefined();
+    const listDuringPin = qc.getQueryData<readonly DocumentSummary[]>(listKey)![0]!;
+    expect(listDuringPin.pinned).toBe(true);
+    expect(listDuringPin.title).toBe("Untouched Summary Title");
+    expect(listDuringPin.tags).toEqual(["preserve-tag"]);
+    expect(listDuringPin.properties).toEqual({ priority: 2, owner: "alice" });
+    expect(
+      qc.getQueryData<InfiniteData<PaginatedDocumentListResponse, number>>(infKey)?.pages[0]?.documents[0]?.pinned,
+    ).toBe(true);
+    releaseEnqueue();
+    await act(() => pinPromise);
+    expect(qc.getQueryData(inkadeQueryKeys.document(docId))).toBeUndefined();
+
+    // 1b) Full metadata patch including `icon` and `docStatus`, plus uncached/replica-missing docId boundary.
+    const unknownDocId = asDocumentId("doc_uncached_unknown");
+    const unknownPatchPromise = hooks.patchMeta.mutateAsync({
+      documentId: unknownDocId,
+      icon: "sparkles",
+      docStatus: "active",
+    });
+    await flushTick();
+    releaseEnqueue();
+    const unknownPatchRes = await act(() => unknownPatchPromise);
+    expect(unknownPatchRes.document).toBeNull();
+    expect(qc.getQueryData(inkadeQueryKeys.document(unknownDocId))).toBeUndefined();
+
+    // Patching icon & docStatus on list-only summary updates summary & outbox, and omitted fields stay preserved on next patch.
+    const iconPatchPromise = hooks.patchMeta.mutateAsync({
+      documentId: docId,
+      icon: "bookmark",
+      docStatus: "active",
+    });
+    await flushTick();
+    releaseEnqueue();
+    await act(() => iconPatchPromise);
+    expect(qc.getQueryData<readonly DocumentSummary[]>(listKey)![0]!.icon).toBe("bookmark");
+    expect(qc.getQueryData<readonly DocumentSummary[]>(listKey)![0]!.docStatus).toBe("active");
+    const titlePreservePromise = hooks.patchMeta.mutateAsync({
+      documentId: docId,
+      title: "Preserves Icon",
+    });
+    await flushTick();
+    releaseEnqueue();
+    await act(() => titlePreservePromise);
+    expect(qc.getQueryData<readonly DocumentSummary[]>(listKey)![0]!.icon).toBe("bookmark");
+    expect(qc.getQueryData<readonly DocumentSummary[]>(listKey)![0]!.docStatus).toBe("active");
+
+    // 2) Partial pin unpin + 403 FORBIDDEN deterministic rollback across both list & infinite list caches.
+    failError = new InkadeApiError(403, "FORBIDDEN", "Scope denied");
+    const forbiddenPromise = hooks.patchMeta
+      .mutateAsync({ documentId: docId, pinned: false })
+      .catch((e: unknown) => e);
+    await flushTick();
+    expect(qc.getQueryData<readonly DocumentSummary[]>(listKey)![0]!.pinned).toBe(false);
+    releaseEnqueue();
+    const caught403: unknown = await act(() => forbiddenPromise);
+    expect(caught403).toBeInstanceOf(InkadeApiError);
+    expect(qc.getQueryData<readonly DocumentSummary[]>(listKey)![0]!.pinned).toBe(true);
+    expect(
+      qc.getQueryData<InfiniteData<PaginatedDocumentListResponse, number>>(infKey)?.pages[0]?.documents[0]?.pinned,
+    ).toBe(true);
+    expect(qc.getQueryData(inkadeQueryKeys.document(docId))).toBeUndefined();
+
+    // 3) Trash from list-only summary updates trashedAt same-frame and rolls back on 403 without polluting detail cache.
+    const trashFailPromise = hooks.trashRestore
+      .mutateAsync({ documentId: docId, action: "trash" })
+      .catch((e: unknown) => e);
+    await flushTick();
+    expect(qc.getQueryData<readonly DocumentSummary[]>(listKey)![0]!.trashedAt).not.toBeNull();
+    expect(qc.getQueryData(inkadeQueryKeys.document(docId))).toBeUndefined();
+    releaseEnqueue();
+    const caughtTrashErr: unknown = await act(() => trashFailPromise);
+    expect(caughtTrashErr).toBeInstanceOf(InkadeApiError);
+    expect(qc.getQueryData<readonly DocumentSummary[]>(listKey)![0]!.trashedAt).toBeNull();
+    expect(qc.getQueryData(inkadeQueryKeys.document(docId))).toBeUndefined();
+
+    // 4) Online (non-engine) REST 409 VERSION_CONFLICT converges both detail & list caches cleanly.
+    const onlineQc = makeQueryClient();
+    onlineQc.setQueryData<readonly DocumentSummary[]>(listKey, [summaryItem]);
+    const latestServerDoc = makeTestDocument({
+      id: docId,
+      spaceId: spcId,
+      title: "Authoritative Server Title",
+      pinned: true,
+      version: 9,
+      tags: ["server-tag"],
+    });
+    const conflictClient = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4512",
+      fetch: (input: string | URL | Request, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if ((init?.method ?? "GET") === "PATCH" && url.endsWith(`/api/v1/documents/${docId}`)) {
+          return Promise.resolve(apiErrorResponse(409, "VERSION_CONFLICT", "Version mismatch"));
+        }
+        if ((init?.method ?? "GET") === "GET" && url.endsWith(`/api/v1/documents/${docId}`)) {
+          return Promise.resolve(jsonResponse({ document: latestServerDoc }));
+        }
+        return Promise.resolve(jsonResponse({}));
+      },
+    });
+    const onlineHooks = await mountHook<MetaHooks>((onReady) => (
+      <QueryClientProvider client={onlineQc}>
+        <InkadeSdkProvider client={conflictClient}>
+          <MetaProbe onReady={onReady} />
+        </InkadeSdkProvider>
+      </QueryClientProvider>
+    ));
+    let conflictCaught: unknown = null;
+    await act(async () => {
+      try {
+        await onlineHooks.patchMeta.mutateAsync({
+          documentId: docId,
+          title: "Stale Client Patch",
+          expectedVersion: 4,
+        });
+      } catch (err) {
+        conflictCaught = err;
+      }
+    });
+    expect(conflictCaught).toBeInstanceOf(InkadeApiError);
+    expect(onlineQc.getQueryData<DocumentRecord>(inkadeQueryKeys.document(docId))?.title).toBe(
+      "Authoritative Server Title",
+    );
+    expect(onlineQc.getQueryData<readonly DocumentSummary[]>(listKey)![0]!.title).toBe(
+      "Authoritative Server Title",
+    );
   });
 });
