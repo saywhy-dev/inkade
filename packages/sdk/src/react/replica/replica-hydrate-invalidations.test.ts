@@ -106,11 +106,18 @@ describe("hydrateQueryClientFromReplica invalidation budget", () => {
 
     await hydrateQueryClientFromReplica(queryClient, store, { online: true });
     await hydrateQueryClientFromReplica(queryClient, store, { online: true });
-    expect(calls.filter((call) => JSON.stringify(call.queryKey) === SUMMARY_KEY)).toHaveLength(0);
+    expect(calls.filter((call) => call.refetchType !== "none")).toEqual([]);
 
     await store.putMeta(steadyMeta(12));
     await hydrateQueryClientFromReplica(queryClient, store, { online: true });
     expect(calls.filter((call) => JSON.stringify(call.queryKey) === SUMMARY_KEY)).toHaveLength(1);
+    expect(
+      calls.filter(
+        (call) =>
+          JSON.stringify(call.queryKey) === JSON.stringify(inkadeQueryKeys.documentsPrefix()) &&
+          call.refetchType !== "none",
+      ),
+    ).toHaveLength(1);
   });
 
   test("a poke that carries no document delta re-refetches neither lists nor backlinks nor counters", async () => {

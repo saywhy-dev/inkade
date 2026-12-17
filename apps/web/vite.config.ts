@@ -24,7 +24,11 @@ function devCspRelaxPlugin(): PluginOption {
 const CORE_PREWARM_CHUNK_RE =
   /(?:^|\/)assets\/(?:vendor-(?:tiptap|markdown|structured|temporal)-|(?:AuthenticatedWorkspaceRoot|DailyOutlineView|DocumentListView|TasksView|InboxView|TrashPage|DocumentWorkspaceHost|DocumentDetailView|DocumentDetailStage|GlobalCommandPalette|SettingsPage|OfflineSyncSettings|SyncAndMirrorSettings|AppShell)[^/]*-)[^/]+\.(?:js|css)$/;
 const HEAVY_ON_DEMAND_PREWARM_EXCLUDE_RE =
-  /(?:^|\/)assets\/(?:vendor-(?:pdf|graph|tokenizer|shiki-lang-)|pdf\.worker|locale-en-us-)/;
+  /(?:^|\/)assets\/(?:vendor-(?:pdf|graph|tokenizer|shiki-)|icon-pack-|pdf\.worker|locale-en-us-)/;
+// Already precached during SW install by Workbox `injectManifest.globPatterns`; omitting them from
+// `prewarm-manifest.json` avoids downloading ~3 MB of shell assets a second time into `inkade-lazy-assets`.
+const ALREADY_PRECACHED_SHELL_RE =
+  /(?:^|\/)assets\/(?:index|vendor-(?:react|tanstack|base-ui|icons|i18n|forms)|preload-helper|sync-sqlite\.worker|wa-sqlite|OPFSCoopSyncVFS|FacadeVFS)-[^/]+\.(?:js|css|wasm)$/;
 
 function prewarmManifestPlugin(): PluginOption {
   return {
@@ -40,7 +44,9 @@ function prewarmManifestPlugin(): PluginOption {
         visited.add(fileName);
         const asset = bundle[fileName];
         if (!asset || asset.type !== "chunk") return;
-        urls.add(`./${fileName.replace(/^\.?\//, "")}`);
+        if (!ALREADY_PRECACHED_SHELL_RE.test(fileName)) {
+          urls.add(`./${fileName.replace(/^\.?\//, "")}`);
+        }
         for (const dep of asset.imports) {
           addChunkClosure(dep);
         }
@@ -48,7 +54,10 @@ function prewarmManifestPlugin(): PluginOption {
           .viteMetadata;
         if (meta?.importedCss) {
           for (const cssFile of meta.importedCss) {
-            if (!HEAVY_ON_DEMAND_PREWARM_EXCLUDE_RE.test(cssFile)) {
+            if (
+              !HEAVY_ON_DEMAND_PREWARM_EXCLUDE_RE.test(cssFile) &&
+              !ALREADY_PRECACHED_SHELL_RE.test(cssFile)
+            ) {
               urls.add(`./${cssFile.replace(/^\.?\//, "")}`);
             }
           }

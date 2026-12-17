@@ -86,10 +86,14 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
     const st = engineRef.getState();
     return st.pendingCount > 0 || st.inFlightCount > 0;
   };
+  const isBootstrapping = (): boolean => {
+    if (!engineRef) return false;
+    return engineRef.getState().phase === "bootstrapping";
+  };
   const replicaStore = createFencedReplicaStoreWrapper(storageBundle.replicaStore, {
     assertAllowed: assertWriteAllowed,
     onReplicaChange: (delta) => {
-      if (!delta.reset && hasPendingOutbox()) {
+      if (!delta.reset && (hasPendingOutbox() || isBootstrapping())) {
         return;
       }
       replicaHolder.controller?.handleReplicaChange({
@@ -109,7 +113,11 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
       });
     },
   });
-  const objectReplica = new ObjectReplicaController({ replicaStore, outboxStore });
+  const objectReplica = new ObjectReplicaController({
+    replicaStore,
+    outboxStore,
+    suppressSyncEngineStateInvalidation: true,
+  });
   replicaHolder.controller = objectReplica;
 
   const canAttachTabRpc =

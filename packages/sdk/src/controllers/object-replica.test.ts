@@ -399,6 +399,26 @@ describe("ObjectReplicaController", () => {
     // Unchanged state produces no invalidation
     expect(controller.handleSyncEngineState(s1)).toBeNull();
 
+    // Intermediate multi-page bootstrap progress (bootstrapComplete still false) must not trigger
+    // seqAdvanced or business-reset invalidation storms.
+    const bootstrapController = new ObjectReplicaController({ invalidationSink: sink });
+    expect(
+      bootstrapController.handleSyncEngineState(
+        makeSyncState({ lastSeq: 0, bootstrapComplete: false, phase: "bootstrapping", pendingCount: 0 }),
+      ),
+    ).toBeNull();
+    expect(
+      bootstrapController.handleSyncEngineState(
+        makeSyncState({ lastSeq: 11, bootstrapComplete: false, phase: "bootstrapping", pendingCount: 0 }),
+      ),
+    ).toBeNull();
+    expect(
+      bootstrapController.handleSyncEngineState(
+        makeSyncState({ lastSeq: 11, bootstrapComplete: false, phase: "idle", pendingCount: 0 }),
+      ),
+    ).toBeNull();
+    expect(sink.keys).toHaveLength(0);
+
     // Transition to bootstrapComplete + outbox drain + seq advance triggers invalidation
     const s2 = makeSyncState({ lastSeq: 12, bootstrapComplete: true, pendingCount: 0 });
     const ev = controller.handleSyncEngineState(s2);

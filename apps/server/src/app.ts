@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { resolve } from "node:path";
 import { Hono, type Context } from "hono";
+import { compress } from "hono/compress";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -397,6 +398,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     return;
   });
   app.use("*", createRequestLoggerMiddleware(logger));
+  app.use("*", compress());
   app.use("*", createSandboxIsolationMiddleware(runtimeConfig, { sidecarSecret, trustProxy }));
   app.use("*", async (c, next) => {
     await next();

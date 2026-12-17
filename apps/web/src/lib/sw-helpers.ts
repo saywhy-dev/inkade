@@ -26,7 +26,9 @@ const ACTIVE_NAMESPACE_META_KEY = "__inkade_sw_meta/active-namespace";
 const NAV_FEED_PATH_RE = /^\/site\/[^/]+\/feed\.xml$/;
 const SAFE_NAMESPACE_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_PREWARM_URLS = 320;
-const PREWARM_CONCURRENCY = 6;
+// Keep background SW prewarm strictly below the browser's 6-connection per-origin limit so
+// interactive API calls and route chunks never queue behind idle precaching on remote links.
+const PREWARM_CONCURRENCY = 2;
 
 export function isValidNamespace(value: unknown): value is string {
   return typeof value === "string" && SAFE_NAMESPACE_RE.test(value);

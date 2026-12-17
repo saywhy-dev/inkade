@@ -263,7 +263,6 @@ function collectDerivedInvalidations(
   queryClient: QueryClient,
   collector: InvalidationCollector,
   input: OnlineDerivedInvalidationInput,
-  deltaIds: ReadonlySet<DocumentId>,
 ): void {
   const sawExplicitPull = (input.changedDocumentIds?.length ?? 0) > 0;
   if (sawExplicitPull || input.appliedDocumentIds.size > 0) {
@@ -279,14 +278,6 @@ function collectDerivedInvalidations(
     for (const entityType of changedNonDoc) pendingSet.add(entityType);
   }
   if (input.hasPendingOutbox) {
-    if (deltaIds.size > 0) {
-      let pendingDocIds = PENDING_DOC_DELTA_IDS.get(queryClient);
-      if (!pendingDocIds) {
-        pendingDocIds = new Set<DocumentId>();
-        PENDING_DOC_DELTA_IDS.set(queryClient, pendingDocIds);
-      }
-      for (const id of deltaIds) pendingDocIds.add(id);
-    }
     return;
   }
   if (!sawExplicitPull && (!input.hasBootstrap || !input.replicaSteady)) return;
@@ -320,14 +311,24 @@ export function invalidateOnlineDerivedCaches(
   collectReplicaHydratedKeyStaleness(collector, input);
   const deltaIds = new Set<DocumentId>(input.changedDocumentIds ?? []);
   for (const documentId of input.appliedDocumentIds) deltaIds.add(documentId);
-  if (!input.hasPendingOutbox) {
+  const sawExplicitPull = (input.changedDocumentIds?.length ?? 0) > 0;
+  const canFlushDeltaRefetches =
+    !input.hasPendingOutbox && (sawExplicitPull || (input.hasBootstrap && input.replicaSteady));
+  if (canFlushDeltaRefetches) {
     const deferredDeltaIds = PENDING_DOC_DELTA_IDS.get(queryClient);
     if (deferredDeltaIds) {
       PENDING_DOC_DELTA_IDS.delete(queryClient);
       for (const documentId of deferredDeltaIds) deltaIds.add(documentId);
     }
     collectDocumentDeltaInvalidations(collector, deltaIds);
+  } else if (deltaIds.size > 0) {
+    let pendingDocIds = PENDING_DOC_DELTA_IDS.get(queryClient);
+    if (!pendingDocIds) {
+      pendingDocIds = new Set<DocumentId>();
+      PENDING_DOC_DELTA_IDS.set(queryClient, pendingDocIds);
+    }
+    for (const documentId of deltaIds) pendingDocIds.add(documentId);
   }
-  collectDerivedInvalidations(queryClient, collector, input, deltaIds);
+  collectDerivedInvalidations(queryClient, collector, input);
   collector.flush(queryClient);
 }

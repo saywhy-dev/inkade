@@ -192,10 +192,13 @@ export function registerStaticSpaRoutes(
       const body = isHtml
         ? injectSpaHeadHtml(bytes.toString("utf8"), reqPrefix, seoMeta)
         : new Uint8Array(bytes);
+      const contentLength =
+        typeof body === "string" ? Buffer.byteLength(body, "utf8") : body.byteLength;
       return new Response(body, {
         status: 200,
         headers: {
           "content-type": contentType,
+          "content-length": String(contentLength),
           "cache-control": cacheControl,
         },
       });

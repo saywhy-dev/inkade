@@ -118,6 +118,12 @@ export interface ObjectReplicaControllerOptions {
   readonly outboxStore?: LocalOutboxStore | undefined;
   readonly invalidationSink?: InvalidationSink | undefined;
   readonly now?: (() => number) | undefined;
+  /**
+   * When true, `handleSyncEngineState` keeps `syncState` snapshots up to date without firing
+   * coarse `sync_engine_state` query invalidations (used when `<SyncEngineProvider>` already
+   * owns coalesced `engine.subscribe` hydration and invalidation on the same `QueryClient`).
+   */
+  readonly suppressSyncEngineStateInvalidation?: boolean | undefined;
 }
 
 function compositeKey(entityType: OpenEntityType, entityId: string): string {
@@ -352,6 +358,7 @@ export class ObjectReplicaController {
   private readonly replicaStore: LocalReplicaStore | undefined;
   private readonly outboxStore: LocalOutboxStore | undefined;
   private readonly now: () => number;
+  private readonly suppressSyncEngineStateInvalidation: boolean;
   private readonly optimisticMap = new Map<string, OptimisticEntityEntry<Record<string, unknown>>>();
   private readonly aliases = new Map<string, string>();
   private readonly pendingOverlays = new Map<string, Record<string, unknown>>();
@@ -369,6 +376,7 @@ export class ObjectReplicaController {
     this.outboxStore = options.outboxStore;
     this.invalidationSink = options.invalidationSink ?? null;
     this.now = options.now ?? (() => Date.now());
+    this.suppressSyncEngineStateInvalidation = options.suppressSyncEngineStateInvalidation === true;
   }
 
   attachInvalidationSink(sink: InvalidationSink | null): () => void {
@@ -716,13 +724,14 @@ export class ObjectReplicaController {
     const prevOutstanding = prev !== null ? prev.pendingCount + prev.inFlightCount : 0;
     const nextOutstanding = nextState.pendingCount + nextState.inFlightCount;
     const hasOutstanding = nextOutstanding > 0;
-    const seqAdvanced = prev !== null && nextState.lastSeq > prev.lastSeq && !hasOutstanding;
+    const seqAdvanced =
+      prev !== null && nextState.bootstrapComplete && nextState.lastSeq > prev.lastSeq && !hasOutstanding;
     const becameReady = prev !== null && !prev.bootstrapComplete && nextState.bootstrapComplete;
     const outboxDrained = prev !== null && prevOutstanding > 0 && !hasOutstanding;
     const conflictChanged = prev !== null && prev.conflictCount !== nextState.conflictCount;
     const resetOccurred =
       prev !== null &&
-      ((prev.phase === "bootstrapping" && nextState.phase === "idle") ||
+      ((prev.phase === "bootstrapping" && nextState.phase === "idle" && nextState.bootstrapComplete) ||
         nextState.lastSeq < prev.lastSeq);
 
     if ((becameReady || resetOccurred) && hasOutstanding) {
@@ -731,7 +740,13 @@ export class ObjectReplicaController {
     const shouldBusinessReset =
       !hasOutstanding && (becameReady || resetOccurred || (outboxDrained && this.pendingBusinessReset));
 
-    if (!seqAdvanced && !shouldBusinessReset && !outboxDrained && !conflictChanged) {
+    if (
+      this.suppressSyncEngineStateInvalidation ||
+      (!seqAdvanced && !shouldBusinessReset && !outboxDrained && !conflictChanged)
+    ) {
+      if (shouldBusinessReset) {
+        this.pendingBusinessReset = false;
+      }
       this.emit();
       return null;
     }
