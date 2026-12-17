@@ -39,6 +39,7 @@ import {
   type ThreadBindingServiceKernel,
 } from "./wake/binding-ops.ts";
 import { requestHumanDecisionOp, type RequestHumanDecisionInput } from "./wake/decision-ops.ts";
+import { promoteDelegatedTaskToStartedInTx } from "./task/delegation.ts";
 import {
   authorizeTargetEntity,
   batchLoadEntityTargets,
@@ -276,10 +277,20 @@ export class ThreadBindingService {
       status: input.status,
       pendingApproval: input.pendingApproval,
     });
-    const binding = await this.kernel.object.upsertThreadBinding(principal.workspaceId, {
-      ...input,
-      target: loaded.target,
-      spaceId: input.spaceId ?? loaded.spaceId,
+    const binding = await this.kernel.tx.runInTx(async () => {
+      const row = await this.kernel.object.upsertThreadBinding(
+        principal.workspaceId,
+        {
+          ...input,
+          target: loaded.target,
+          spaceId: input.spaceId ?? loaded.spaceId,
+        },
+        { createdByTokenId: principal.kind === "token" ? principal.tokenId : null },
+      );
+      if (row.status === "running" && (!existing || existing.status === "queued")) {
+        await promoteDelegatedTaskToStartedInTx(this.kernel, principal.workspaceId, row);
+      }
+      return row;
     });
     emitBindingSseOp(
       this.sseHub,
@@ -313,11 +324,17 @@ export class ThreadBindingService {
       status: normalizedInput.status,
       pendingApproval: normalizedInput.pendingApproval,
     });
-    const updated = await this.kernel.object.updateThreadBinding(
-      principal.workspaceId,
-      bindingId,
-      normalizedInput,
-    );
+    const updated = await this.kernel.tx.runInTx(async () => {
+      const row = await this.kernel.object.updateThreadBinding(
+        principal.workspaceId,
+        bindingId,
+        normalizedInput,
+      );
+      if (binding.status === "queued" && row.status === "running") {
+        await promoteDelegatedTaskToStartedInTx(this.kernel, principal.workspaceId, row);
+      }
+      return row;
+    });
     await auditBindingMutationOp(this.auditService, principal, loaded, bindingId, {
       action: "thread.binding.update",
       summary: `Updated thread binding "${updated.title}"`,
@@ -376,11 +393,17 @@ export class ThreadBindingService {
     }
     const now = new Date();
     const leaseExpiresAt = input.leaseExpiresAt ?? new Date(now.getTime() + durationSec * 1_000).toISOString();
-    const updated = await this.kernel.object.updateThreadBinding(principal.workspaceId, bindingId, {
-      leaseExpiresAt,
-      lastSyncedAt: now.toISOString(),
-      ...(input.status !== undefined ? { status: input.status } : {}),
-      ...(input.lastSummary !== undefined ? { lastSummary: input.lastSummary } : {}),
+    const updated = await this.kernel.tx.runInTx(async () => {
+      const row = await this.kernel.object.updateThreadBinding(principal.workspaceId, bindingId, {
+        leaseExpiresAt,
+        lastSyncedAt: now.toISOString(),
+        ...(input.status !== undefined ? { status: input.status } : {}),
+        ...(input.lastSummary !== undefined ? { lastSummary: input.lastSummary } : {}),
+      });
+      if (binding.status === "queued" && row.status === "running") {
+        await promoteDelegatedTaskToStartedInTx(this.kernel, principal.workspaceId, row);
+      }
+      return row;
     });
     await auditBindingMutationOp(this.auditService, principal, loaded, bindingId, {
       action: "thread.binding.heartbeat",
@@ -505,6 +528,9 @@ export class ThreadBindingService {
         bindingId,
         input,
       );
+      if (claimedRow.status === "running") {
+        await promoteDelegatedTaskToStartedInTx(this.kernel, principal.workspaceId, claimedRow);
+      }
       const wakes = this.wakeService
         ? await this.wakeService.claimUnownedForBinding(
             principal,

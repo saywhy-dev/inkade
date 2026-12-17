@@ -3,6 +3,7 @@ import {
   asDocumentId,
   createClientDeterministicId,
   ID_PREFIXES,
+  PENDING_THREAD_PREFIX,
   sha256Hex,
   type SyncMutationOp,
 } from "@inkade/core";
@@ -204,5 +205,122 @@ describe("Sync push dual-engine write integrity", () => {
     );
     expect(docRow?.op).toBe("put");
     expect(docRow?.syncSeq).toBe(serverDocSeq!);
+  });
+
+  test("thread_binding sync upsert/delete guards externalThreadId conflicts, queued->running promotion, targetType mismatch, and missing space schema rejection", async () => {
+    const { instance, service } = await setupHarness();
+    const owner = makeOwnerPrincipal();
+    const wsId = owner.workspaceId;
+
+    const created = await instance.services.task.createTask(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Sync V3 binding mutation guard",
+      parseQuickSyntax: false,
+    });
+    const priorStatusId = created.statusId;
+
+    const delegated = await instance.services.task.delegateToAgent(owner, created.id, {
+      adeKind: "codex",
+      title: "Queued Sync Delegation",
+    });
+    expect(delegated.binding.externalThreadId.startsWith(PENDING_THREAD_PREFIX)).toBe(true);
+    expect(delegated.task.statusId).toBe(priorStatusId);
+
+    // 1. In-place upsert updating externalThreadId while staying queued succeeds (no false CONFLICT) and does NOT promote task.
+    const stayQueuedRes = await pushOp(service, "cli_binding_kernel", `task:${created.id}`, {
+      op: "relation.mutate",
+      relation: "thread_binding",
+      action: "upsert",
+      entityId: delegated.binding.id,
+      targetType: "task",
+      targetId: created.id,
+      input: {
+        adeKind: "codex",
+        externalThreadId: "thr_integrity_sync_1",
+        title: "Still Queued Binding",
+        status: "queued",
+      },
+    });
+    expect(stayQueuedRes.status).toBe("applied");
+    const taskAfterQueued = await instance.kernel.work.getTaskById(wsId, created.id);
+    expect(taskAfterQueued?.statusId).toBe(priorStatusId);
+
+    // 2. Different entityId reusing the same externalThreadId must reject with CONFLICT.
+    const hijackRes = await pushOp(service, "cli_binding_kernel", `task:${created.id}`, {
+      op: "relation.mutate",
+      relation: "thread_binding",
+      action: "upsert",
+      entityId: createClientDeterministicId(ID_PREFIXES.threadBinding),
+      targetType: "task",
+      targetId: created.id,
+      input: {
+        adeKind: "codex",
+        externalThreadId: "thr_integrity_sync_1",
+        title: "Hijack Attempt",
+        status: "running",
+      },
+    });
+    expect(hijackRes.status).toBe("rejected");
+    expect(hijackRes.errorCode).toBe("CONFLICT");
+
+    // 3. In-place upsert transitioning queued -> running promotes the task and captures cancelRevertStatusId.
+    const promoteRes = await pushOp(service, "cli_binding_kernel", `task:${created.id}`, {
+      op: "relation.mutate",
+      relation: "thread_binding",
+      action: "upsert",
+      entityId: delegated.binding.id,
+      targetType: "task",
+      targetId: created.id,
+      input: {
+        adeKind: "codex",
+        externalThreadId: "thr_integrity_sync_1",
+        title: "Running Sync Binding",
+        status: "running",
+      },
+    });
+    expect(promoteRes.status).toBe("applied");
+    const promotedTask = await instance.kernel.work.getTaskById(wsId, created.id);
+    const states = await instance.kernel.work.listWorkflowStates(wsId);
+    expect(states.find((s) => s.id === promotedTask?.statusId)?.category).toBe("started");
+    expect(promotedTask?.cancelRevertStatusId).toBe(priorStatusId);
+
+    // 4. Delete with mismatched targetType must reject with NOT_FOUND and leave binding intact.
+    const badDeleteRes = await pushOp(service, "cli_binding_kernel", `task:${created.id}`, {
+      op: "relation.mutate",
+      relation: "thread_binding",
+      action: "delete",
+      entityId: delegated.binding.id,
+      targetType: "document",
+      targetId: created.id,
+    });
+    expect(badDeleteRes.status).toBe("rejected");
+    expect(badDeleteRes.errorCode).toBe("NOT_FOUND");
+    expect(await instance.kernel.object.getThreadBindingById(wsId, delegated.binding.id)).not.toBeNull();
+
+    // 5. Space-scoped entity_property_schema targeting a nonexistent spaceId must reject with NOT_FOUND.
+    const missingSpaceSchemaRes = await pushOp(
+      service,
+      "cli_binding_kernel",
+      "schema:missing_space",
+      {
+        op: "relation.mutate",
+        relation: "entity_property_schema",
+        action: "upsert",
+        entityId: createClientDeterministicId(ID_PREFIXES.entityPropertySchema),
+        entityType: "task",
+        scopeType: "space",
+        scopeId: createClientDeterministicId(ID_PREFIXES.space),
+        fields: [
+          {
+            key: "custom_guard",
+            label: "Guard",
+            type: "text",
+            options: [],
+          },
+        ],
+      },
+    );
+    expect(missingSpaceSchemaRes.status).toBe("rejected");
+    expect(missingSpaceSchemaRes.errorCode).toBe("NOT_FOUND");
   });
 });

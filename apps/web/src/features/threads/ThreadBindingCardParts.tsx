@@ -38,6 +38,7 @@ import {
   getBindingHeadingSlug,
   getBindingQuote,
   type ThreadScopePosture,
+  type ThreadTokenScopeShield,
 } from "./thread-projections.ts";
 import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 
@@ -64,7 +65,8 @@ export function ThreadBindingCardHeader({
   binding,
   isDetail,
   isCompletedCalm,
-  scopePosture,
+  isReadOnly,
+  scopeShield,
   isRenaming,
   draftTitle,
   renamePending,
@@ -78,7 +80,8 @@ export function ThreadBindingCardHeader({
   readonly binding: AdeThreadBinding;
   readonly isDetail: boolean;
   readonly isCompletedCalm: boolean;
-  readonly scopePosture: ThreadScopePosture | null;
+  readonly isReadOnly: boolean;
+  readonly scopeShield: ThreadTokenScopeShield | null;
   readonly isRenaming: boolean;
   readonly draftTitle: string;
   readonly renamePending: boolean;
@@ -90,7 +93,7 @@ export function ThreadBindingCardHeader({
   readonly onInvokeAction: (action: BindingActionDescriptor) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const scopeShield = scopePosture ? SCOPE_SHIELD_CONFIG[scopePosture] : null;
+  const shieldConfig = scopeShield ? SCOPE_SHIELD_CONFIG[scopeShield.posture] : null;
   const quote = getBindingQuote(binding);
   return (
     <div className={isDetail ? "flex flex-col gap-3 pb-4" : "flex flex-col gap-2.5"}>
@@ -98,20 +101,27 @@ export function ThreadBindingCardHeader({
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <AdeThreadChip
             binding={binding}
-            onMarkRead={onMarkRead}
+            onMarkRead={isReadOnly ? undefined : onMarkRead}
             onOpenInAde={(item) => openBindingInHostOrTab(item)}
-            onUnbind={onUnbind}
+            onUnbind={isReadOnly ? undefined : onUnbind}
           />
-          {scopePosture && scopeShield ? (
+          {scopeShield && shieldConfig ? (
             <Badge
               className="gap-1"
-              data-scope-mode={scopePosture}
+              data-scope-mode={scopeShield.posture}
               data-testid="thread-scope-shield"
               size="sm"
-              variant={scopeShield.variant}
+              title={scopeShield.denyHardDelete ? t("agentControl.scopeNoHardDelete") : undefined}
+              variant={shieldConfig.variant}
             >
-              <scopeShield.Icon aria-hidden="true" className={scopeShield.iconClassName} />
-              <span>{t(scopeShield.labelKey)}</span>
+              <shieldConfig.Icon aria-hidden="true" className={shieldConfig.iconClassName} />
+              <span>
+                {t(shieldConfig.labelKey)}
+                {" · "}
+                {scopeShield.allSpaces
+                  ? t("agentControl.scopeAllSpaces")
+                  : t("agentControl.scopeSpacesCount", { count: scopeShield.spaceCount ?? 0 })}
+              </span>
             </Badge>
           ) : null}
         </div>
@@ -123,7 +133,14 @@ export function ThreadBindingCardHeader({
           />
           <Menu>
             <MenuTrigger
-              render={<Button aria-label={t("common.moreActions")} size="icon-xs" variant="ghost" />}
+              render={
+                <Button
+                  aria-label={t("common.moreActions")}
+                  disabled={isReadOnly}
+                  size="icon-xs"
+                  variant="ghost"
+                />
+              }
             >
               <MoreHorizontalIcon />
             </MenuTrigger>
@@ -217,6 +234,7 @@ export function ThreadBindingSteeringPanel({
   binding,
   steeringDraft,
   steeringMode,
+  disabled = false,
   isPending,
   onToggleMode,
   onDraftChange,
@@ -225,6 +243,7 @@ export function ThreadBindingSteeringPanel({
   readonly binding: AdeThreadBinding;
   readonly steeringDraft: string;
   readonly steeringMode: AgentSteeringMode;
+  readonly disabled?: boolean | undefined;
   readonly isPending: boolean;
   readonly onToggleMode: () => void;
   readonly onDraftChange: (value: string) => void;
@@ -235,7 +254,7 @@ export function ThreadBindingSteeringPanel({
     <div className="flex flex-col gap-1.5 border-t border-border/60 pt-2.5">
       <div className="flex items-center justify-between gap-2">
         <ThinkingIndicator showTimer size="sm" startedAt={binding.runningSince ?? binding.lastSyncedAt} />
-        <Button onClick={onToggleMode} size="xs" type="button" variant="outline">
+        <Button disabled={disabled} onClick={onToggleMode} size="xs" type="button" variant="outline">
           {steeringMode === "interrupt"
             ? t("agentControl.steeringInterruptMode")
             : t("agentControl.steeringQueueMode")}
@@ -244,9 +263,10 @@ export function ThreadBindingSteeringPanel({
       <div className="flex items-center gap-1.5">
         <Input
           className="flex-1 text-xs"
+          disabled={disabled}
           onChange={(e) => onDraftChange(e.target.value)}
           onKeyDown={(e) => {
-            if (isImeReactKeyEvent(e)) return;
+            if (isImeReactKeyEvent(e) || disabled) return;
             if (e.key === "Enter" && !e.shiftKey && steeringDraft.trim()) {
               e.preventDefault();
               onSend();
@@ -256,7 +276,7 @@ export function ThreadBindingSteeringPanel({
           size="sm"
           value={steeringDraft}
         />
-        <Button disabled={!steeringDraft.trim() || isPending} onClick={onSend} size="sm" type="button">
+        <Button disabled={disabled || !steeringDraft.trim() || isPending} onClick={onSend} size="sm" type="button">
           <SendAltIcon className="size-3.5" />
           <span>{t("agentControl.steeringSend")}</span>
         </Button>
@@ -347,6 +367,7 @@ export function ThreadBindingCardFooter({
   binding,
   sourceTargetTitle,
   isDetail,
+  isReadOnly,
   hasPendingApproval,
   onOpenTarget,
   onInvokeAction,
@@ -354,6 +375,7 @@ export function ThreadBindingCardFooter({
   readonly binding: AdeThreadBinding;
   readonly sourceTargetTitle?: string | undefined;
   readonly isDetail: boolean;
+  readonly isReadOnly: boolean;
   readonly hasPendingApproval: boolean;
   readonly onOpenTarget: () => void;
   readonly onInvokeAction: (action: BindingActionDescriptor) => void;
@@ -392,6 +414,7 @@ export function ThreadBindingCardFooter({
           return (
             <Button
               className="active:scale-[0.985] transition-[transform,colors] duration-[var(--duration-micro)] ease-[var(--ease-smooth-out)]"
+              disabled={isReadOnly}
               key={action.id}
               onClick={() => onInvokeAction(action)}
               size="xs"

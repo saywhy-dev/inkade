@@ -13,7 +13,7 @@ import {
   useInkadeDocuments,
   useInkadeProjects,
   useInkadeTasks,
-  useInkadeWhoami,
+  useSessionCapabilities,
 } from "@inkade/sdk/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useWorkspaceThreadBindings } from "../../lib/useWorkspaceThreadBindings.ts";
@@ -195,7 +195,12 @@ export function useThreadsWorkspace({
 }: ThreadsViewProps = {}) {
   const { t } = useInkadeTranslation();
   const navigation = useAppNavigation();
-  const isReadOnly = useReadOnlyMode(readonlyProp);
+  const embedReadOnly = useReadOnlyMode(readonlyProp);
+  const sessionCaps = useSessionCapabilities();
+  const isReadOnly =
+    readonlyProp !== undefined
+      ? Boolean(readonlyProp)
+      : embedReadOnly || sessionCaps.isOperatorReadOnly;
   const filters = useThreadsUrlAndFilterState({ urlState, onUrlStateChange });
   const [steeringDraftById, setSteeringDraftById] = useState<Readonly<Record<ThreadBindingId, string>>>({});
   const [steeringModeById, setSteeringModeById] = useState<Readonly<Record<ThreadBindingId, AgentSteeringMode>>>({});
@@ -213,7 +218,6 @@ export function useThreadsWorkspace({
   }, [filters]);
 
   const bindingsQuery = useWorkspaceThreadBindings({});
-  const whoamiQuery = useInkadeWhoami();
   const docsQuery = useInkadeDocuments({ limit: 300 });
   const tasksQuery = useInkadeTasks({ limit: 200 });
   const projectsQuery = useInkadeProjects();
@@ -266,7 +270,7 @@ export function useThreadsWorkspace({
     t,
     navigation,
     isReadOnly,
-    scopePermission: whoamiQuery.data?.scope?.permission,
+    capabilities: sessionCaps.capabilities,
     ...filters,
     steeringDraftById,
     setSteeringDraftById,

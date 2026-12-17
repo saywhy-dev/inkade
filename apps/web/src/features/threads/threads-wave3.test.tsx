@@ -47,8 +47,10 @@ function createThreadsTestClient(options: {
         new Response(
           JSON.stringify({
             principalId: "usr_1",
+            principalKind: "user",
+            workspaceRole: "editor",
             workspaceId: asWorkspaceId("ws_default"),
-            scope: { permission: "write", spaceIds: null },
+            scope: { permission: "write", spaceIds: "*" },
           }),
           { status: 200 },
         ),

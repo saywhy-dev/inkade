@@ -31,7 +31,7 @@ import {
   workflowStates,
 } from "../../schema/sqlite.ts";
 import type { SyncHydratedEntityItem } from "./stores/sync-audit/types.ts";
-import { loadTagsForEntitiesSync } from "./helpers/index.ts";
+import { loadTagsForEntitiesSync, loadThreadTokenScopeSummariesSync } from "./helpers/index.ts";
 import { mapThreadBindingRow } from "./mappers/automation.ts";
 import { loadAllowedTargetRoots, loadRowsByIds, type SyncHydrateContext, type SyncSeqMap } from "./sync-hydrate-core.ts";
 import { isEntitySpaceAllowed, isEntityTypeAllowed, isTagsAllowed, isTrustTierAllowed } from "./sync-hydrate-scope.ts";
@@ -286,10 +286,16 @@ export function hydrateThreadBindingEntities(hydrate: SyncHydrateContext, bndMap
     hydrate.ctx.db.select().from(adeThreadBindings).where(and(eq(adeThreadBindings.workspaceId, hydrate.workspaceId), inArray(adeThreadBindings.id, chunk))).all(),
   );
   const allowedTargets = loadAllowedTargetRoots(hydrate, rows.map((r) => ({ entityType: r.targetType, entityId: r.targetId })));
-  return rows.flatMap((row): SyncHydratedEntityItem[] => {
+  const allowedRows = rows.filter((row) => allowedTargets.has(`${row.targetType}:${row.targetId}`));
+  const tokenScopeSummaries = loadThreadTokenScopeSummariesSync(
+    hydrate.ctx.db,
+    hydrate.workspaceId,
+    allowedRows.map((row) => row.createdByTokenId),
+  );
+  return allowedRows.flatMap((row): SyncHydratedEntityItem[] => {
     const root = allowedTargets.get(`${row.targetType}:${row.targetId}`);
     const syncSeq = bndMap.get(row.id);
     if (!root || syncSeq === undefined) return [];
-    return [{ entityType: "thread_binding", entityId: row.id, syncSeq, scopeRootType: root.scopeRootType, scopeRootId: root.scopeRootId, spaceId: root.spaceId, data: mapThreadBindingRow(row) }];
+    return [{ entityType: "thread_binding", entityId: row.id, syncSeq, scopeRootType: root.scopeRootType, scopeRootId: root.scopeRootId, spaceId: root.spaceId, data: mapThreadBindingRow(row, tokenScopeSummaries) }];
   });
 }

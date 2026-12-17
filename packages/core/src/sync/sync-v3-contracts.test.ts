@@ -685,10 +685,16 @@ describe("Sync V3 semantic coverage, protected fields, CVR, and manifest isolati
   });
 
   test("rejects every protected server field injected on object.upsert, object.patch, and relation.mutate", () => {
-    expect(SYNC_PROTECTED_SERVER_FIELDS).toHaveLength(21);
+    expect(SYNC_PROTECTED_SERVER_FIELDS).toHaveLength(23);
     expect(findProtectedServerFields({ trustTier: "owner_authored", title: "ok" })).toEqual([
       "trustTier",
     ]);
+    expect(
+      findProtectedServerFields({
+        createdByTokenId: "tok_forged_camel",
+        created_by_token_id: "tok_forged_snake",
+      }),
+    ).toEqual(["createdByTokenId", "created_by_token_id"]);
 
     const injectedCases: readonly unknown[] = [
       {
@@ -753,6 +759,32 @@ describe("Sync V3 semantic coverage, protected fields, CVR, and manifest isolati
         entityId: "doc_1",
         trustTier: "owner_authored",
         payload: { spaceId: "spc_1", kind: "article", contentMarkdown: "hi" },
+      },
+      {
+        op: "relation.mutate",
+        relation: "thread_binding",
+        action: "upsert",
+        entityId: "bnd_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        targetType: "document",
+        targetId: "doc_1",
+        input: {
+          externalThreadId: "thr_1",
+          title: "Forged provenance",
+          createdByTokenId: "tok_forged",
+        },
+      },
+      {
+        op: "relation.mutate",
+        relation: "thread_binding",
+        action: "upsert",
+        entityId: "bnd_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        targetType: "document",
+        targetId: "doc_1",
+        input: {
+          externalThreadId: "thr_2",
+          title: "Forged provenance snake",
+          created_by_token_id: "tok_forged",
+        },
       },
     ];
     for (const candidate of injectedCases) {

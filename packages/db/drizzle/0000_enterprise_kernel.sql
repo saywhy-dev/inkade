@@ -575,6 +575,7 @@ CREATE TABLE `ade_thread_bindings` (
 	`unread_result` integer DEFAULT false NOT NULL,
 	`last_synced_at` text NOT NULL,
 	`created_at` text NOT NULL,
+	`created_by_token_id` text,
 	`running_since` text,
 	`parent_binding_id` text,
 	`progress_steps_json` text,
@@ -587,6 +588,7 @@ CREATE TABLE `ade_thread_bindings` (
 	`released_at` text,
 	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade,
 	FOREIGN KEY (`space_id`) REFERENCES `spaces`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`created_by_token_id`) REFERENCES `api_tokens`(`id`) ON UPDATE no action ON DELETE set null,
 	FOREIGN KEY (`target_type`,`target_id`) REFERENCES `objects`(`type_id`,`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint

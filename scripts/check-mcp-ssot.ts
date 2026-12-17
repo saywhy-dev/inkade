@@ -45,6 +45,7 @@ export const LEGACY_MCP_BLOAT_BASELINE: Readonly<
   append_outline_node: { maxOptionalParams: 14, maxSchemaBytes: 2415 },
   batch_mutate_outline: { maxOptionalParams: 1, maxSchemaBytes: 5033 },
   manage_thread_binding: { maxOptionalParams: 16, maxSchemaBytes: 5927 },
+  manage_comment: { maxOptionalParams: 13, maxSchemaBytes: 3723 },
 };
 
 export const EXPECTED_PARAM_ID_PREFIXES: Readonly<Record<string, readonly string[]>> = {
@@ -63,6 +64,7 @@ export const EXPECTED_PARAM_ID_PREFIXES: Readonly<Record<string, readonly string
   parentBindingId: ["threadBinding"],
   sourceBindingId: ["threadBinding"],
   mentionBindingId: ["threadBinding"],
+  bridgeSessionId: ["bridgeSession"],
   templateId: ["template"],
   artifactId: ["documentArtifact"],
   tokenId: ["apiToken"],

@@ -66,6 +66,18 @@ function resolveOpenTargetLabelKey(
   }
 }
 
+function resolveSpaceScopeText(
+  scopeSummary: ThreadScopeSummary,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  if (scopeSummary.spaceTitle) return scopeSummary.spaceTitle;
+  if (scopeSummary.allSpaces) return t(scopeSummary.spaceFallbackKey);
+  if (scopeSummary.spaceCount !== null) {
+    return t("agentControl.scopeSpacesCount", { count: scopeSummary.spaceCount });
+  }
+  return t(scopeSummary.spaceFallbackKey);
+}
+
 export function ThreadDetailHeaderMeta({
   binding,
   scopeSummary,
@@ -89,7 +101,7 @@ export function ThreadDetailHeaderMeta({
     .join(" · ");
   const scopeShieldVisuals = scopeSummary ? resolveScopeShieldVisuals(scopeSummary.posture, theme) : null;
   const scopeShieldText = scopeSummary
-    ? `${resolveScopePostureLabel(scopeSummary.posture, t)} · ${scopeSummary.spaceTitle ?? t("mobile.threads.scopeAllSpaces")}`
+    ? `${resolveScopePostureLabel(scopeSummary.posture, t)} · ${resolveSpaceScopeText(scopeSummary, t)}`
     : null;
 
   const openTargetLabel = t(resolveOpenTargetLabelKey(binding.target.entityType));
@@ -107,44 +119,46 @@ export function ThreadDetailHeaderMeta({
         </Text>
       </View>
 
-      <View style={styles.scopeActionRow}>
-        {scopeShieldVisuals && scopeShieldText ? (
-          <View testID="thread-scope-shield-pill" style={styles.scopeStrip}>
-            {scopeShieldVisuals.useWarningIcon ? (
-              <ShieldWarningIcon size={14} color={scopeShieldVisuals.foregroundColor} />
-            ) : (
-              <ShieldCheckIcon size={14} color={scopeShieldVisuals.foregroundColor} />
-            )}
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.15}
-              style={[styles.scopeShieldText, { color: scopeShieldVisuals.foregroundColor }]}
-            >
-              {scopeShieldText}
-            </Text>
-          </View>
-        ) : null}
+      {(scopeShieldVisuals && scopeShieldText) || onOpenTarget ? (
+        <View style={styles.scopeActionRow}>
+          {scopeShieldVisuals && scopeShieldText ? (
+            <View testID="thread-scope-shield-pill" style={styles.scopeStrip}>
+              {scopeShieldVisuals.useWarningIcon ? (
+                <ShieldWarningIcon size={14} color={scopeShieldVisuals.foregroundColor} />
+              ) : (
+                <ShieldCheckIcon size={14} color={scopeShieldVisuals.foregroundColor} />
+              )}
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.15}
+                style={[styles.scopeShieldText, { color: scopeShieldVisuals.foregroundColor }]}
+              >
+                {scopeShieldText}
+              </Text>
+            </View>
+          ) : null}
 
-        {onOpenTarget ? (
-          <Pressable
-            testID="thread-open-linked-doc-btn"
-            accessibilityRole="button"
-            accessibilityLabel={openTargetLabel}
-            hitSlop={8}
-            onPress={onOpenTarget}
-            style={({ pressed }) => [styles.openDocInlineLink, { opacity: pressed ? 0.6 : 1 }]}
-          >
-            <DocumentTextIcon size={14} color={theme.colors.actionTint} />
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.2}
-              style={[styles.openDocInlineLabel, { color: theme.colors.actionTint }]}
+          {onOpenTarget ? (
+            <Pressable
+              testID="thread-open-linked-doc-btn"
+              accessibilityRole="button"
+              accessibilityLabel={openTargetLabel}
+              hitSlop={8}
+              onPress={onOpenTarget}
+              style={({ pressed }) => [styles.openDocInlineLink, { opacity: pressed ? 0.6 : 1 }]}
             >
-              {openTargetLabel}
-            </Text>
-          </Pressable>
-        ) : null}
-      </View>
+              <DocumentTextIcon size={14} color={theme.colors.actionTint} />
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
+                style={[styles.openDocInlineLabel, { color: theme.colors.actionTint }]}
+              >
+                {openTargetLabel}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }

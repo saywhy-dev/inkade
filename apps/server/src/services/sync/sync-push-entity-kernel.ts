@@ -3,6 +3,7 @@ import {
   asSpaceId,
   attachEntityTagInputSchema,
   createThreadBindingInputSchema,
+  DEFAULT_HOST_KIND,
   detachEntityTagInputSchema,
   ID_PREFIXES,
   InkadeError,
@@ -30,6 +31,7 @@ import {
   loadAuthorizedProject,
   rethrowAsResourceNotFound,
 } from "../scope-guard.ts";
+import { promoteDelegatedTaskToStartedInTx } from "../task/delegation.ts";
 import { assertNoProtectedSyncFields } from "./protected-fields.ts";
 import {
   handleCommentLinkSyncOp,
@@ -379,6 +381,27 @@ async function handleThreadBindingSyncOp(
     { entityType: "thread_binding", spaceId, tags: target.tags },
     allSpaces,
   );
+  const rawExternalThreadId =
+    "externalThreadId" in op.input && typeof op.input.externalThreadId === "string"
+      ? op.input.externalThreadId
+      : undefined;
+  if (rawExternalThreadId) {
+    const rawAdeKind =
+      "adeKind" in op.input && typeof op.input.adeKind === "string"
+        ? op.input.adeKind
+        : DEFAULT_HOST_KIND;
+    const byExternal = await deps.kernel.object.getThreadBindingByExternal(
+      wsId,
+      rawAdeKind,
+      rawExternalThreadId,
+    );
+    if (byExternal && byExternal.id !== op.entityId) {
+      throw new InkadeError(
+        "CONFLICT",
+        `External thread "${rawExternalThreadId}" is already bound to "${byExternal.id}"`,
+      );
+    }
+  }
   const existing = await deps.kernel.object.getThreadBindingById(wsId, op.entityId);
   if (existing) {
     if (
@@ -396,11 +419,23 @@ async function handleThreadBindingSyncOp(
         target: target.target,
         spaceId: spaceId ?? undefined,
       });
-      const updated = await deps.kernel.object.upsertThreadBinding(wsId, parsed, { id: existing.id });
+      const updated = await deps.kernel.withTx(async () => {
+        const row = await deps.kernel.object.upsertThreadBinding(wsId, parsed, { id: existing.id });
+        if (existing.status === "queued" && row.status === "running") {
+          await promoteDelegatedTaskToStartedInTx(deps.kernel, wsId, row);
+        }
+        return row;
+      });
       return { status: "applied", canonicalEntityId: updated.id, entity: updated, mutated: true };
     }
     const parsedPatch = updateThreadBindingInputSchema.parse(op.input);
-    const updated = await deps.kernel.object.updateThreadBinding(wsId, existing.id, parsedPatch);
+    const updated = await deps.kernel.withTx(async () => {
+      const row = await deps.kernel.object.updateThreadBinding(wsId, existing.id, parsedPatch);
+      if (existing.status === "queued" && row.status === "running") {
+        await promoteDelegatedTaskToStartedInTx(deps.kernel, wsId, row);
+      }
+      return row;
+    });
     return { status: "applied", canonicalEntityId: updated.id, entity: updated, mutated: true };
   }
 
@@ -409,7 +444,16 @@ async function handleThreadBindingSyncOp(
     target: target.target,
     spaceId: spaceId ?? undefined,
   });
-  const created = await deps.kernel.object.upsertThreadBinding(wsId, parsedCreate, { id: op.entityId });
+  const created = await deps.kernel.withTx(async () => {
+    const row = await deps.kernel.object.upsertThreadBinding(wsId, parsedCreate, {
+      id: op.entityId,
+      createdByTokenId: principal.kind === "token" ? principal.tokenId : null,
+    });
+    if (row.status === "running") {
+      await promoteDelegatedTaskToStartedInTx(deps.kernel, wsId, row);
+    }
+    return row;
+  });
   return { status: "applied", canonicalEntityId: created.id, entity: created, mutated: true };
 }
 

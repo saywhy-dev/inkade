@@ -1,4 +1,3 @@
-import { buildDispatchPrompt } from "@inkade/ade-kit";
 import {
   asDocumentId,
   isSafeExternalDeepLink,
@@ -7,6 +6,10 @@ import {
   type EntityRef,
   type SelectionAnchor,
 } from "@inkade/core";
+import {
+  buildTargetDispatchPrompt,
+  SUGGESTION_MODE_INSTRUCTION,
+} from "./dispatch-ade/dispatch-ade-helpers.ts";
 import { inkadeQueryKeys, type WhoAmIScopeResponse } from "@inkade/sdk";
 import { QueryClientContext } from "@tanstack/react-query";
 import { useCallback, useContext, useSyncExternalStore } from "react";
@@ -54,6 +57,10 @@ const useEmbedHostBridgeStore = create<EmbedHostBridgeStoreState>()((set) => ({
 
 export function registerEmbedHostBridge(adapter: EmbedHostBridgeAdapter | null): void {
   useEmbedHostBridgeStore.getState().setAdapter(adapter);
+}
+
+export function getEmbedHostBridgeAdapter(): EmbedHostBridgeAdapter | null {
+  return useEmbedHostBridgeStore.getState().adapter;
 }
 
 export interface EmbedRouteNavigator {
@@ -151,29 +158,16 @@ export function resolveThreadDispatchDefaultTitle(target: DispatchThreadTarget):
 export function dispatchOrOpenThreadDialog(
   target: DispatchThreadTarget,
   openDialog: (target: DispatchThreadTarget) => void,
+  options?: { readonly suggestionMode?: boolean | undefined },
 ): void {
   const adapter = useEmbedHostBridgeStore.getState().adapter;
   if (adapter?.canSpawnThread) {
-    const prompt = buildDispatchPrompt({
-      adeKind: adapter.hostId ?? "any",
-      target: target.target,
-      targetTitle: target.title,
-      ...(target.spaceId ? { spaceId: target.spaceId } : {}),
-      ...(target.target.entityType === "document"
-        ? {
-            document: {
-              id: asDocumentId(target.target.entityId),
-              title: target.title,
-              kind: target.nodeId ? "outline" : "article",
-            },
-          }
-        : {}),
-      node: target.nodeId
-        ? { id: target.nodeId, contentMarkdown: target.excerpt, checked: false }
-        : null,
-      selectionAnchor: target.selectionAnchor,
-      excerpt: target.excerpt,
-    });
+    const suggestionMode = options?.suggestionMode !== false;
+    const prompt = buildTargetDispatchPrompt(
+      target,
+      adapter.hostId ?? "any",
+      suggestionMode ? SUGGESTION_MODE_INSTRUCTION : undefined,
+    );
     const title = resolveThreadDispatchDefaultTitle(target);
     void adapter.requestSpawnThread({
       target: target.target,

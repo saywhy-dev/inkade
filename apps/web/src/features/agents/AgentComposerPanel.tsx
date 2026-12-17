@@ -39,6 +39,7 @@ export interface AgentComposerPanelProps {
   readonly submitting?: boolean | undefined;
   readonly placeholder?: string | undefined;
   readonly onSubmit: (payload: AgentComposerSubmitPayload) => void | Promise<void>;
+  readonly onDraftChange?: ((draft: AgentComposerSubmitPayload) => void) | undefined;
   readonly className?: string | undefined;
 }
 
@@ -63,6 +64,7 @@ export function AgentComposerPanel({
   submitting = false,
   placeholder,
   onSubmit,
+  onDraftChange,
   className,
 }: AgentComposerPanelProps): React.ReactElement {
   const state = useAgentComposerState({
@@ -80,6 +82,7 @@ export function AgentComposerPanel({
     defaultCollapsed,
     submitting,
     onSubmit,
+    onDraftChange,
   });
 
   if (collapsible && state.collapsed) {

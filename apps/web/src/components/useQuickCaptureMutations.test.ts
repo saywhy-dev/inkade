@@ -9,7 +9,7 @@ import {
   ENTITY_TYPE_MANIFEST_HASH,
   SYNC_MAX_PROTOCOL_VERSION,
 } from "@inkade/core";
-import { createInkadeClient, inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
+import { createInkadeClient, inkadeQueryKeys } from "@inkade/sdk";
 import {
   createSdkSyncTransport,
   MemoryOutboxStore,
@@ -21,9 +21,8 @@ import { QueryClient } from "@tanstack/react-query";
 import { installWebDomHarness, type WebDomHarness } from "../test-utils/dom-harness.ts";
 import { createTestInkadeClient } from "../test-utils/factories.ts";
 import { bindQuickCaptureAttachments, formatUninsertedAttachmentLinks } from "./quick-capture/quick-capture-types.ts";
-import { attachCaptureAdeBinding } from "./useQuickCaptureMutations.ts";
 
-describe("attachCaptureAdeBinding", () => {
+describe("quick capture commit attachment helpers", () => {
   let harness: WebDomHarness;
 
   beforeEach(() => {
@@ -32,68 +31,6 @@ describe("attachCaptureAdeBinding", () => {
 
   afterEach(() => {
     harness.cleanup();
-  });
-
-  function makeClient(result: "resolve" | "reject"): {
-    readonly client: InkadeClient;
-    readonly calls: Array<Record<string, unknown>>;
-  } {
-    const calls: Array<Record<string, unknown>> = [];
-    const client = createTestInkadeClient();
-    Object.defineProperty(client.threadBindings, "upsert", {
-      configurable: true,
-      value: (input: Record<string, unknown>) => {
-        calls.push(input);
-        return result === "resolve"
-          ? Promise.resolve({ id: "thb_capture_1" })
-          : Promise.reject(new Error("thread-bindings unavailable"));
-      },
-    });
-    return { client, calls };
-  }
-
-  test("a failed binding is reported as soft failure and never throws", async () => {
-    const { client, calls } = makeClient("reject");
-    const queryClient = new QueryClient();
-
-    const bound = await attachCaptureAdeBinding({
-      client,
-      queryClient,
-      input: {
-        docId: asDocumentId("doc_capture_1"),
-        nodeId: null,
-        title: "Captured note",
-        excerpt: "Body excerpt",
-      },
-    });
-
-    expect(bound).toBe(false);
-    expect(calls).toHaveLength(1);
-  });
-
-  test("a successful binding queues the document for ADE pickup", async () => {
-    const { client, calls } = makeClient("resolve");
-    const queryClient = new QueryClient();
-
-    const bound = await attachCaptureAdeBinding({
-      client,
-      queryClient,
-      input: {
-        docId: asDocumentId("doc_capture_2"),
-        nodeId: null,
-        title: "Captured note",
-        excerpt: "Body excerpt",
-      },
-    });
-
-    expect(bound).toBe(true);
-    expect(calls[0]).toMatchObject({
-      target: { entityType: "document", entityId: "doc_capture_2" },
-      adeKind: "any",
-      status: "queued",
-      title: "Captured note",
-      unreadResult: false,
-    });
   });
 
   test("formats uninserted attachment markdown links and binds all ready attachments safely", async () => {

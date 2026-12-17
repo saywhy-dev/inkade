@@ -149,7 +149,7 @@ export function IntegrationsSettings(): React.ReactElement {
         <TokenPresetSection
           hostKinds={CONNECT_HOST_KINDS}
           hostLabelMap={s.hostLabelMap}
-          isAdmin={s.isAdmin}
+          isAdmin={s.canAdminTokens}
           issuedSecret={s.issuedSecret}
           manualToken={s.manualToken}
           onIssuedSecretChange={s.setIssuedSecret}
@@ -191,7 +191,7 @@ export function IntegrationsSettings(): React.ReactElement {
 
       <ContextPackSection
         docs={s.docs}
-        isAdmin={s.isAdmin}
+        isAdmin={s.canManageContextPacks}
         projects={s.projects}
         spaces={s.spaces}
         tasks={s.tasks}

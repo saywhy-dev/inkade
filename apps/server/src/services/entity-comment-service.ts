@@ -72,6 +72,7 @@ export interface ReplyEntityCommentServiceInput {
   readonly authorName?: string | undefined;
   readonly mentionBindingId?: ThreadBindingId | null | undefined;
   readonly bindingId?: ThreadBindingId | null | undefined;
+  readonly bridgeSessionId?: BridgeSessionId | null | undefined;
 }
 
 export interface DispatchCommentResult {
@@ -192,6 +193,29 @@ export class EntityCommentService {
       );
     }
     return binding;
+  }
+
+  /**
+   * Non-throwing active-binding lookup used by comment creation and offline sync replay. Missing,
+   * released, canceled, failed, expired, or scope-hidden bindings degrade to `null` so comment text
+   * is never dead-lettered with 409/404; explicit dispatch keeps `resolveActiveBinding` fail-closed.
+   */
+  async tryResolveActiveBinding(
+    principal: Principal,
+    bindingId: ThreadBindingId,
+    allSpaces: readonly Space[],
+  ): Promise<AdeThreadBinding | null> {
+    try {
+      return await this.resolveActiveBinding(principal, bindingId, allSpaces);
+    } catch (err) {
+      if (
+        err instanceof InkadeError &&
+        (err.code === "NOT_FOUND" || err.code === "CONFLICT" || err.code === "FORBIDDEN")
+      ) {
+        return null;
+      }
+      throw err;
+    }
   }
 
   private async emitMentionWake(
@@ -361,6 +385,7 @@ export class EntityCommentService {
     const parsed = createEntityCommentInputSchema.parse(rawInput);
     const mentionBindingId =
       rawInput.mentionBindingId !== undefined ? rawInput.mentionBindingId : parsed.bindingId;
+    const bridgeSessionId = rawInput.bridgeSessionId ?? parsed.bridgeSessionId;
 
     const { loaded: target, allSpaces } = await this.authorizeTarget(
       principal,
@@ -386,7 +411,7 @@ export class EntityCommentService {
     }
 
     const activeBinding = mentionBindingId
-      ? await this.resolveActiveBinding(principal, mentionBindingId, allSpaces)
+      ? await this.tryResolveActiveBinding(principal, mentionBindingId, allSpaces)
       : null;
     const author = resolveCommentAuthor(principal, parsed.authorType, parsed.authorName);
     const prepared = await prepareInlineBlobRefs(
@@ -430,7 +455,7 @@ export class EntityCommentService {
       target.title,
       activeBinding,
       undefined,
-      undefined,
+      bridgeSessionId,
       ctx,
     );
     if (wake) {
@@ -487,6 +512,7 @@ export class EntityCommentService {
         authorName: input.authorName,
         bindingId: input.mentionBindingId ?? input.bindingId ?? null,
         mentionBindingId: input.mentionBindingId ?? input.bindingId ?? null,
+        ...(input.bridgeSessionId !== undefined ? { bridgeSessionId: input.bridgeSessionId } : {}),
       },
       ctx,
     );
@@ -719,26 +745,22 @@ export class EntityCommentService {
     principal: Principal,
     comment: EntityCommentRecord,
     targetTitle: string,
-    bindingId: ThreadBindingId,
+    bindingId: ThreadBindingId | null,
     allSpaces: readonly Space[],
     ctx?: ExecutionContext,
+    bridgeSessionId?: BridgeSessionId | null,
   ): Promise<EntityCommentRecord> {
-    let activeBinding: AdeThreadBinding;
-    try {
-      activeBinding = await this.resolveActiveBinding(principal, bindingId, allSpaces);
-    } catch (err) {
-      if (err instanceof InkadeError && err.code === "CONFLICT") {
-        return comment;
-      }
-      throw err;
-    }
+    const activeBinding = bindingId
+      ? await this.tryResolveActiveBinding(principal, bindingId, allSpaces)
+      : null;
+    if (!activeBinding && !bridgeSessionId) return comment;
     const wake = await this.emitMentionWake(
       principal,
       comment,
       targetTitle,
       activeBinding,
       undefined,
-      undefined,
+      bridgeSessionId,
       ctx,
     );
     if (!wake) return comment;

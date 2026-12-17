@@ -34,8 +34,10 @@ describe("Threads as secondary AI activity ledger (clean more menu & empty-state
           new Response(
             JSON.stringify({
               principalId: "usr_1",
+              principalKind: "user",
+              workspaceRole: "editor",
               workspaceId: asWorkspaceId("ws_default"),
-              scope: { permission: "write", spaceIds: null },
+              scope: { permission: "write", spaceIds: "*" },
             }),
             { status: 200 },
           ),
@@ -153,12 +155,15 @@ describe("Threads as secondary AI activity ledger (clean more menu & empty-state
       expect(conflictSection.textContent).toContain("Task delegation race");
       expect(conflictSection.textContent).toContain("Migrate Sync Engine");
 
-      const cancelBtn = conflictSection.querySelector<HTMLButtonElement>(
-        '[data-testid="conflict-cancel-delegation-btn"]',
+      const cancelBtn = await waitForCondition(
+        () =>
+          conflictSection.querySelector<HTMLButtonElement>(
+            '[data-testid="conflict-cancel-delegation-btn"]',
+          ),
+        { label: "cancel delegation button enabled after whoami resolves" },
       );
-      expect(cancelBtn).not.toBeNull();
       act(() => {
-        cancelBtn!.click();
+        cancelBtn.click();
       });
 
       await waitForCondition(() => (canceledIds.length > 0 ? true : null), {

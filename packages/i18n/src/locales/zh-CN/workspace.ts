@@ -1457,7 +1457,7 @@ export const zhCNWorkspace = {
     presetCreatedToast: "已从预设创建简报任务",
   },
   quickCapture: {
-    adeBindingFailed: "已保存，但未能标记为待派发 ADE，可在文档中重新派发",
+    adeBindingFailed: "已保存，但未能复制结构化上下文给外部 AI，可在文档中重新派发",
   },
   healthAudit: {
     drawerTitle: "知识库体检",

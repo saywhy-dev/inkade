@@ -28,13 +28,22 @@ export function DispatchAdePromptPreview({
           <Badge size="sm" variant="outline">
             {badgeLabel}
           </Badge>
-          <Button onClick={onCopyPrompt} size="xs" type="button" variant="ghost">
+          <Button
+            data-testid="dispatch-copy-prompt-btn"
+            onClick={onCopyPrompt}
+            size="xs"
+            type="button"
+            variant="ghost"
+          >
             {copied ? <CheckIcon className="text-success-text" /> : <CopyIcon />}
             {copied ? t("common.copied") : t("dialogs.copyPrompt")}
           </Button>
         </div>
       </div>
-      <pre className="max-h-36 overflow-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
+      <pre
+        className="max-h-36 overflow-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap"
+        data-testid="dispatch-prompt-preview"
+      >
         {promptPreview}
       </pre>
     </div>

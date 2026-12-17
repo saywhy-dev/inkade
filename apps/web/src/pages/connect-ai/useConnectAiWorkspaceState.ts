@@ -9,7 +9,7 @@ import {
   useInkadeProjects,
   useInkadeSpaces,
   useInkadeTasks,
-  useInkadeWhoami,
+  useSessionCapabilities,
 } from "@inkade/sdk/react";
 import { useMemo, useState } from "react";
 import { useActiveWorkspaceDocuments } from "../../components/shell/workspace-documents.ts";
@@ -17,7 +17,7 @@ import { getApiBaseUrl } from "../../lib/api.ts";
 
 export function useConnectAiWorkspaceState() {
   const { t } = useInkadeTranslation();
-  const whoamiQuery = useInkadeWhoami();
+  const capabilities = useSessionCapabilities();
   const spacesQuery = useInkadeSpaces();
   const projectsQuery = useInkadeProjects({});
   const tasksQuery = useInkadeTasks({ limit: 50 });
@@ -37,7 +37,9 @@ export function useConnectAiWorkspaceState() {
     () => (tasksQuery.data ?? []).filter((t) => !t.trashedAt),
     [tasksQuery.data],
   );
-  const isAdmin = whoamiQuery.data?.scope?.permission === "admin";
+  const canAdminTokens = capabilities.canAdminTokens;
+  const canManageContextPacks = capabilities.isUnrestrictedAdmin;
+  const isAdmin = canAdminTokens;
   const bridgeSessions = useMemo(
     () => bridgeSessionsQuery.data ?? [],
     [bridgeSessionsQuery.data],
@@ -84,6 +86,9 @@ export function useConnectAiWorkspaceState() {
     baseUrl,
     bridgeSessions,
     bridgeSessionsQuery,
+    canAdminTokens,
+    canManageContextPacks,
+    capabilities,
     docs,
     hostLabelMap,
     isAdmin,

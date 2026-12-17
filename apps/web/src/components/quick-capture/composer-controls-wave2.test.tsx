@@ -76,7 +76,7 @@ describe("QuickCapture composer controls", () => {
       expect(menuItem.getAttribute("role")).toBe("menuitem");
       expect(menuItem.hasAttribute("aria-checked")).toBe(false);
       expect(menuItem.getAttribute("data-state")).toBeNull();
-      expect(menuItem.textContent).toContain("Dispatch to ADE");
+      expect(menuItem.textContent).toContain("Send to External AI");
       expect(harness.document.body.querySelector('[role="menuitemcheckbox"]')).toBeNull();
 
       click(menuItem);

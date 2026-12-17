@@ -1,5 +1,6 @@
 import type {
   AdeThreadBinding,
+  BridgeSessionId,
   CommentAuthorType,
   CommentStatus,
   CreateEntityCommentInput,
@@ -22,6 +23,7 @@ export interface ReplyEntityCommentInput {
   readonly authorType?: CommentAuthorType | undefined;
   readonly authorName?: string | undefined;
   readonly mentionBindingId?: ThreadBindingId | null | undefined;
+  readonly bridgeSessionId?: BridgeSessionId | null | undefined;
 }
 
 export interface DispatchEntityCommentResponse {

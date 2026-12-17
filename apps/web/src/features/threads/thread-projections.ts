@@ -53,6 +53,13 @@ export type VirtualThreadRow =
 
 export type ThreadScopePosture = "read_only" | "approval_gated" | "writable";
 
+export interface ThreadTokenScopeShield {
+  readonly posture: ThreadScopePosture;
+  readonly allSpaces: boolean;
+  readonly spaceCount: number | null;
+  readonly denyHardDelete: boolean;
+}
+
 export function getBindingEntityKey(binding: Pick<AdeThreadBinding, "target">): string {
   return `${binding.target.entityType}:${binding.target.entityId}`;
 }
@@ -148,22 +155,32 @@ export function hasLiveAsk(binding: Pick<AdeThreadBinding, "pendingApproval">): 
   return Boolean(binding.pendingApproval && binding.pendingApproval.decision == null);
 }
 
-export function resolveThreadScopePosture(options: {
-  readonly scopePermission: string | undefined;
-  readonly isReadOnly?: boolean | undefined;
-  readonly binding: Pick<AdeThreadBinding, "status" | "pendingApproval">;
-}): ThreadScopePosture | null {
-  const { scopePermission, isReadOnly = false, binding } = options;
-  if (isReadOnly || scopePermission === "read") {
-    return "read_only";
-  }
-  if (!scopePermission) {
+/**
+ * Derives the external thread binding's scope shield strictly from server-projected
+ * `binding.tokenScopeSummary`. Returns `null` when unavailable so viewer `whoami`
+ * permissions are never misrepresented as the external agent thread's scope.
+ */
+export function resolveThreadTokenScopeShield(
+  binding: Pick<AdeThreadBinding, "tokenScopeSummary" | "status" | "pendingApproval">,
+): ThreadTokenScopeShield | null {
+  const summary = binding.tokenScopeSummary;
+  if (!summary) {
     return null;
   }
-  if (hasLiveAsk(binding) || binding.status === "waiting_input") {
-    return "approval_gated";
+  let posture: ThreadScopePosture;
+  if (summary.readOnly || summary.permission === "read" || summary.permission === "append") {
+    posture = "read_only";
+  } else if (hasLiveAsk(binding) || binding.status === "waiting_input") {
+    posture = "approval_gated";
+  } else {
+    posture = "writable";
   }
-  return "writable";
+  return {
+    posture,
+    allSpaces: summary.allSpaces,
+    spaceCount: summary.allSpaces ? null : summary.spaceCount,
+    denyHardDelete: summary.denyHardDelete,
+  };
 }
 
 function matchesAskView(

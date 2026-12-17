@@ -308,7 +308,7 @@ export function useInboxTriage({
   const { t } = useInkadeTranslation();
   const navigation = useAppNavigation();
   const environment = useShellEnvironment();
-  const isReadOnly = useReadOnlyMode(readonlyProp);
+  const embedReadOnly = useReadOnlyMode(readonlyProp);
   const effectiveTheme = useResolvedColorScheme(environment.effectiveTheme);
   const { preferences } = useUserPreferences();
   const isMdUp = useMediaQuery(INKADE_MEDIA_QUERIES.min768);
@@ -326,6 +326,10 @@ export function useInboxTriage({
   const url = useInboxUrlState({ shareTarget, initialTab, initialQuery, initialItemId, urlState, onUrlStateChange, onClearShareTarget });
   const popovers = useInboxPopoverState({ invalidateAllTriageQueries });
   const sources = useInboxSources(t);
+  const isReadOnly =
+    readonlyProp !== undefined
+      ? Boolean(readonlyProp)
+      : embedReadOnly || sources.isOperatorReadOnly;
   const [recentApprovalIds, setRecentApprovalIds] = useState<ReadonlySet<ThreadBindingId>>(() => new Set());
   const [archiveNoteDoc, setArchiveNoteDoc] = useState<DocumentSummary | null>(null);
   /** Real unread-only toggle: an independent projection, never a tab swap. */

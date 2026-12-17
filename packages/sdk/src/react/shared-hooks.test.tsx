@@ -12,12 +12,15 @@ import {
   asWorkspaceId,
   asWorkspaceInvitationId,
   cloneDefaultUserPreferences,
+  resolveScopeForWorkspaceRole,
+  summarizeEffectiveScope,
   type AdeThreadBinding,
   type EntityCommentRecord,
   type ProjectWithTaskStats,
   type SearchHit,
   type Space,
   type UserPreferencesRecord,
+  type WhoAmIResponse,
 } from "@inkade/core";
 import {
   MemoryOutboxStore,
@@ -64,6 +67,7 @@ import {
   useInkadeWorkspaces,
   usePreferencesBidirectionalSync,
   useRevokeAccountSessionMutation,
+  useSessionCapabilities,
   useRevokeTokenMutation,
   useSteerThreadBindingMutation,
   useUndoThreadApprovalMutation,
@@ -220,6 +224,7 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
       "useInkadeEntityComments",
       "useInkadeUnifiedSearch",
       "usePreferencesBidirectionalSync",
+      "useSessionCapabilities",
     ]) {
       expect(exportedKeys.has(publicApi)).toBe(true);
     }
@@ -798,5 +803,81 @@ describe("@inkade/sdk/react shared cross-platform hooks & public export boundary
     });
     expect(taskBox.current?.hasNextPage).toBe(false);
     expect(taskBox.current?.tasks.at(-1)?.id).toBe(asTaskId("tsk_p1_11_offline_207"));
+  });
+
+  test("useSessionCapabilities exposes token admin without workspace owner elevation and strict read-only gates", async () => {
+    const workspaceId = asWorkspaceId("ws_cap_hook");
+    const tokenScope = {
+      permission: "admin" as const,
+      spaceIds: "*" as const,
+      includeDescendants: true,
+      denyHardDelete: true,
+      allowGovernanceMutation: true,
+    };
+    const tokenWhoami: WhoAmIResponse = {
+      workspaceId,
+      principalKind: "token",
+      tokenId: asApiTokenId("tok_cap_admin"),
+      tokenName: "Admin Agent",
+      userId: null,
+      scope: tokenScope,
+      visibleSpaces: [],
+      effectiveSummary: summarizeEffectiveScope(tokenScope, []),
+    };
+    const viewerWhoami: WhoAmIResponse = {
+      workspaceId,
+      principalKind: "user",
+      tokenId: null,
+      tokenName: "Owner Session",
+      userId: asUserId("usr_cap_viewer"),
+      scope: resolveScopeForWorkspaceRole("viewer"),
+      visibleSpaces: [],
+      effectiveSummary: summarizeEffectiveScope(resolveScopeForWorkspaceRole("viewer"), []),
+      workspaceRole: "viewer",
+    };
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4311",
+      fetch: () => Promise.resolve(jsonResponse({}, 500)),
+    });
+    const queryClient = makeQueryClient();
+    const box: { current: ReturnType<typeof useSessionCapabilities> | null } = { current: null };
+
+    function Harness({ whoami }: { readonly whoami: WhoAmIResponse }) {
+      const caps = useSessionCapabilities({ whoami });
+      useEffect(() => {
+        box.current = caps;
+      });
+      return null;
+    }
+
+    const view = await renderNode(
+      <QueryClientProvider client={queryClient}>
+        <InkadeSdkProvider client={client} queryClient={queryClient}>
+          <Harness whoami={tokenWhoami} />
+        </InkadeSdkProvider>
+      </QueryClientProvider>,
+    );
+    expect(box.current?.isPending).toBe(false);
+    expect(box.current?.whoami?.principalKind).toBe("token");
+    expect(box.current?.isTokenPrincipal).toBe(true);
+    expect(box.current?.workspaceRole).toBeNull();
+    expect(box.current?.isWorkspaceOwner).toBe(false);
+    expect(box.current?.canManageWorkspaceAsUser).toBe(false);
+    expect(box.current?.canAdminTokens).toBe(true);
+    expect(box.current?.isOperatorReadOnly).toBe(false);
+    expect(box.current?.capabilities.isOperatorReadOnly).toBe(false);
+
+    await view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <InkadeSdkProvider client={client} queryClient={queryClient}>
+          <Harness whoami={viewerWhoami} />
+        </InkadeSdkProvider>
+      </QueryClientProvider>,
+    );
+    expect(box.current?.isUserPrincipal).toBe(true);
+    expect(box.current?.workspaceRole).toBe("viewer");
+    expect(box.current?.canWriteContent).toBe(false);
+    expect(box.current?.isOperatorReadOnly).toBe(true);
+    expect(box.current?.canAdminTokens).toBe(false);
   });
 });

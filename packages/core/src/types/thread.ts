@@ -4,6 +4,7 @@ import {
   idSchema,
   spaceIdSchema,
   threadBindingIdSchema,
+  type ApiTokenId,
   type SpaceId,
   type ThreadBindingId,
   type WorkspaceId,
@@ -13,12 +14,15 @@ import {
   adeKindSchema,
   adeThreadStatusSchema,
   entityRefSchema,
+  entityTypePatternSchema,
   isoTimestampSchema,
+  tokenPermissionSchema,
   type AdeKind,
   type AdeThreadStatus,
   type EntityRef,
 } from "./common.ts";
 import { diffPreviewSchema } from "./document.ts";
+import { contentTrustTierSchema } from "./trust.ts";
 
 export const selectionAnchorSchema = z.object({
   quote: z.string().min(1),
@@ -114,6 +118,27 @@ export const agentSteeringNoteSchema = z.object({
 });
 export type AgentSteeringNote = z.infer<typeof agentSteeringNoteSchema>;
 
+/**
+ * Redacted, server-projected summary of the API token scope that created a thread binding.
+ * Deliberately exposes only policy shape (permission, counts, allowlist patterns) and never the
+ * raw token secret, token hash, token prefix, or concrete hidden space IDs.
+ */
+export const threadTokenScopeSummarySchema = z
+  .object({
+    permission: tokenPermissionSchema,
+    readOnly: z.boolean(),
+    allSpaces: z.boolean(),
+    spaceCount: z.number().int().nonnegative().nullable(),
+    includeDescendants: z.boolean(),
+    tagAllowlistCount: z.number().int().nonnegative().nullable(),
+    allowedEntityTypes: z.array(entityTypePatternSchema).nullable(),
+    allowedTrustTiers: z.array(contentTrustTierSchema).nullable(),
+    denyHardDelete: z.boolean(),
+    allowGovernanceMutation: z.boolean(),
+  })
+  .strict();
+export type ThreadTokenScopeSummary = z.infer<typeof threadTokenScopeSummarySchema>;
+
 export interface AdeThreadBinding {
   readonly id: ThreadBindingId;
   readonly workspaceId: WorkspaceId;
@@ -131,6 +156,8 @@ export interface AdeThreadBinding {
   readonly unreadResult: boolean;
   readonly lastSyncedAt: string;
   readonly createdAt: string;
+  readonly createdByTokenId?: ApiTokenId | null | undefined;
+  readonly tokenScopeSummary?: ThreadTokenScopeSummary | null | undefined;
   readonly runningSince?: string | null | undefined;
   readonly parentBindingId?: ThreadBindingId | null | undefined;
   readonly progressSteps?: readonly AgentStepItem[] | undefined;

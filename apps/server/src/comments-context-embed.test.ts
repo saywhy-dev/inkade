@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   asAttachmentId,
+  asThreadBindingId,
   asUserId,
+  asWakeEventId,
+  createClientDeterministicId,
+  ID_PREFIXES,
   INKADE_EMBED_PROTOCOL,
   resolveScopeForWorkspaceRole,
 } from "@inkade/core";
@@ -884,5 +888,349 @@ describe("V2 Entity Comments, 1-hop ContextPacks, Viewer Context, and Embed v1 r
     expect(bindings.some((b) => b.blobId === uploaded.attachment.id && b.source === "inline_ref" && b.deletedAt === null)).toBe(true);
     const downloaded = await ownerSdk.attachments.download(asAttachmentId(uploaded.attachment.id));
     expect(downloaded).toEqual(TINY_PNG_BYTES);
+  });
+
+  test("comment creation degrades stale mention bindings to null without 409, forwards bridgeSessionId, and explicit dispatch stays fail-closed", async () => {
+    const { baseUrl, instance } = await startPhase49Server();
+    const ownerSdk = createInkadeClient({ baseUrl });
+    const owner = makeOwnerPrincipal();
+
+    const doc = await ownerSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Stale Binding Comment Target",
+      contentMarkdown: "# Mentions\n\nOffline comment resilience target.",
+    });
+
+    const releasedBinding = await ownerSdk.threadBindings.upsert({
+      target: { entityType: "document", entityId: doc.id },
+      adeKind: "codex",
+      externalThreadId: "thr_comment_stale_released",
+      title: "Released Binding",
+      status: "running",
+    });
+    await ownerSdk.threadBindings.release(releasedBinding.id);
+
+    const canceledBinding = await ownerSdk.threadBindings.upsert({
+      target: { entityType: "document", entityId: doc.id },
+      adeKind: "codex",
+      externalThreadId: "thr_comment_stale_canceled",
+      title: "Canceled Binding",
+      status: "running",
+    });
+    await instance.services.threadBinding.updateBinding(owner, canceledBinding.id, {
+      status: "canceled",
+    });
+
+    const missingBindingId = asThreadBindingId(createClientDeterministicId(ID_PREFIXES.threadBinding));
+
+    for (const [label, bindingId] of [
+      ["released", releasedBinding.id],
+      ["canceled", canceledBinding.id],
+      ["missing", missingBindingId],
+    ] as const) {
+      const created = await ownerSdk.comments.create({
+        targetType: "document",
+        targetId: doc.id,
+        anchorKind: "entity",
+        bodyMarkdown: `Offline comment body survives stale ${label} binding`,
+        bindingId,
+      });
+      expect(created.bodyMarkdown).toContain("Offline comment body survives");
+      expect(created.bindingId).toBeNull();
+      expect(created.wakeEventId).toBeNull();
+      expect(created.sentToAgentAt).toBeNull();
+    }
+
+    // Sync V3 replay against a released binding persists the comment with bindingId = null.
+    const syncCommentId = createClientDeterministicId(ID_PREFIXES.entityComment);
+    const nowIso = new Date().toISOString();
+    const clientId = "cli_comment_stale_binding_replay";
+    const pushRes = await instance.services.syncPush.push(owner, {
+      protocolVersion: 3,
+      clientId,
+      mutations: [
+        {
+          mutationId: "mut_comment_stale_binding_replay",
+          clientId,
+          clientSeq: 1,
+          partitionKey: `document:${doc.id}`,
+          createdAt: nowIso,
+          op: {
+            op: "relation.mutate",
+            relation: "entity_comment",
+            action: "create",
+            entityId: syncCommentId,
+            targetType: "document",
+            targetId: doc.id,
+            input: {
+              targetType: "document",
+              targetId: doc.id,
+              anchorKind: "entity",
+              bodyMarkdown: "Offline sync replay comment survives released binding",
+              bindingId: releasedBinding.id,
+            },
+          },
+        },
+      ],
+    });
+    expect(pushRes.results[0]?.status).toBe("applied");
+    const syncedComment = await instance.kernel.object.getCommentById(
+      DEFAULT_WORKSPACE_ID,
+      syncCommentId,
+    );
+    expect(syncedComment?.bodyMarkdown).toBe("Offline sync replay comment survives released binding");
+    expect(syncedComment?.bindingId).toBeNull();
+    expect(syncedComment?.wakeEventId).toBeNull();
+
+    // Explicit dispatch against an inactive binding remains strictly fail-closed.
+    const explicitComment = await ownerSdk.comments.create({
+      targetType: "document",
+      targetId: doc.id,
+      anchorKind: "entity",
+      bodyMarkdown: "Explicit dispatch must reject inactive bindings",
+    });
+    await expectInkadeError(
+      ownerSdk.comments.dispatch(explicitComment.id, { bindingId: releasedBinding.id }),
+      { status: 409, code: "CONFLICT" },
+    );
+
+    // createComment forwards bridgeSessionId through to mention wake emission.
+    const session = await ownerSdk.threadBindings.heartbeatBridgeSession({
+      harnessName: "codex-bridge",
+      adeKind: "codex",
+      externalThreadId: "thr_comment_create_bridge_session",
+      workspacePath: "/tmp/inkade-comment-bridge",
+      status: "online",
+      capabilities: { supportsWakesIdle: true },
+    });
+    const bridgedComment = await ownerSdk.comments.create({
+      targetType: "document",
+      targetId: doc.id,
+      anchorKind: "entity",
+      bodyMarkdown: "Comment routed through existing bridge session",
+      bridgeSessionId: session.id,
+    });
+    expect(bridgedComment.wakeEventId).toMatch(/^wke_/);
+    expect(bridgedComment.sentToAgentAt).not.toBeNull();
+    const wake = await instance.kernel.object.getWakeEventById(
+      DEFAULT_WORKSPACE_ID,
+      bridgedComment.wakeEventId!,
+    );
+    expect(wake?.reason).toBe("comment_mention");
+    expect(wake?.targetExternalThreadId).toBe("thr_comment_create_bridge_session");
+    expect(wake?.bindingId).not.toBeNull();
+    const autoBinding = await instance.kernel.object.getThreadBindingById(
+      DEFAULT_WORKSPACE_ID,
+      wake!.bindingId!,
+    );
+    expect(autoBinding?.externalThreadId).toBe("thr_comment_create_bridge_session");
+  });
+
+  test("comment creation hides FORBIDDEN cross-type bindingId existence, offline sync wakes bridgeSessionId without bindingId, and REST reply + MCP manage_comment forward bridgeSessionId", async () => {
+    const { baseUrl, instance } = await startPhase49Server();
+    const ownerSdk = createInkadeClient({ baseUrl });
+    const owner = makeOwnerPrincipal();
+
+    const doc = await ownerSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Bridge Session & Cross-Type Guard Target",
+      contentMarkdown: "# Guard\n\nBody text.",
+    });
+    const task = await ownerSdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Hidden Task Binding Host",
+      parseQuickSyntax: false,
+    });
+    const taskBinding = await ownerSdk.threadBindings.upsert({
+      target: { entityType: "task", entityId: task.id },
+      adeKind: "codex",
+      externalThreadId: "thr_task_only_binding_1",
+      title: "Task Binding",
+      status: "running",
+    });
+
+    // (a) Token allowed only on document/entity_comment (not task) mentioning same-space task binding degrades to null without 403.
+    const docCommentToken = await ownerSdk.tokens.create({
+      name: "doc-comment-no-task-scope",
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        allowedEntityTypes: ["document", "entity_comment", "space"],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+    const docCommentSdk = createInkadeClient({ baseUrl, token: docCommentToken.rawToken });
+    const degradedComment = await docCommentSdk.comments.create({
+      targetType: "document",
+      targetId: doc.id,
+      anchorKind: "entity",
+      bodyMarkdown: "Comment referencing a task binding without task scope",
+      bindingId: taskBinding.id,
+    });
+    expect(degradedComment.bodyMarkdown).toBe("Comment referencing a task binding without task scope");
+    expect(degradedComment.bindingId).toBeNull();
+    expect(degradedComment.wakeEventId).toBeNull();
+    expect(degradedComment.sentToAgentAt).toBeNull();
+
+    // Explicit dispatch still fails closed with 403 when caller lacks read permission on task.
+    await expectInkadeError(
+      docCommentSdk.comments.dispatch(degradedComment.id, { bindingId: taskBinding.id }),
+      { status: 403, code: "FORBIDDEN" },
+    );
+
+    // (b) Sync V3 offline comment without bindingId (or with stale bindingId) still wakes bridgeSessionId.
+    const session = await ownerSdk.threadBindings.heartbeatBridgeSession({
+      harnessName: "codex-bridge",
+      adeKind: "codex",
+      externalThreadId: "thr_comment_sync_reply_mcp_bridge",
+      workspacePath: "/tmp/inkade-comment-sync-bridge",
+      status: "online",
+      capabilities: { supportsWakesIdle: true },
+    });
+    const releasedBinding = await ownerSdk.threadBindings.upsert({
+      target: { entityType: "document", entityId: doc.id },
+      adeKind: "codex",
+      externalThreadId: "thr_released_for_bridge_fallback",
+      title: "Released Binding",
+      status: "running",
+    });
+    await ownerSdk.threadBindings.release(releasedBinding.id);
+
+    const syncDirectBridgeId = createClientDeterministicId(ID_PREFIXES.entityComment);
+    const syncStaleBridgeId = createClientDeterministicId(ID_PREFIXES.entityComment);
+    const syncRes = await instance.services.syncPush.push(owner, {
+      protocolVersion: 3,
+      clientId: "cli_sync_comment_bridge",
+      mutations: [
+        {
+          mutationId: "mut_sync_cmt_bridge_direct",
+          clientId: "cli_sync_comment_bridge",
+          clientSeq: 1,
+          partitionKey: `document:${doc.id}`,
+          createdAt: new Date().toISOString(),
+          op: {
+            op: "relation.mutate",
+            relation: "entity_comment",
+            action: "create",
+            entityId: syncDirectBridgeId,
+            targetType: "document",
+            targetId: doc.id,
+            input: {
+              targetType: "document",
+              targetId: doc.id,
+              anchorKind: "entity",
+              bodyMarkdown: "Offline sync comment directly waking bridge session",
+              bridgeSessionId: session.id,
+            },
+          },
+        },
+        {
+          mutationId: "mut_sync_cmt_bridge_stale_binding",
+          clientId: "cli_sync_comment_bridge",
+          clientSeq: 2,
+          partitionKey: `document:${doc.id}`,
+          createdAt: new Date().toISOString(),
+          op: {
+            op: "relation.mutate",
+            relation: "entity_comment",
+            action: "create",
+            entityId: syncStaleBridgeId,
+            targetType: "document",
+            targetId: doc.id,
+            input: {
+              targetType: "document",
+              targetId: doc.id,
+              anchorKind: "entity",
+              bodyMarkdown: "Offline sync comment stale binding still wakes bridge session",
+              bindingId: releasedBinding.id,
+              bridgeSessionId: session.id,
+            },
+          },
+        },
+      ],
+    });
+    expect(syncRes.results.map((r) => r.status)).toEqual(["applied", "applied"]);
+
+    for (const cmtId of [syncDirectBridgeId, syncStaleBridgeId]) {
+      const persisted = await instance.kernel.object.getCommentById(DEFAULT_WORKSPACE_ID, cmtId);
+      expect(persisted?.bindingId).toBeNull();
+      expect(persisted?.wakeEventId).toMatch(/^wke_/);
+      expect(persisted?.sentToAgentAt).not.toBeNull();
+      const wakeEvt = await instance.kernel.object.getWakeEventById(
+        DEFAULT_WORKSPACE_ID,
+        persisted!.wakeEventId!,
+      );
+      expect(wakeEvt?.reason).toBe("comment_mention");
+      expect(wakeEvt?.targetExternalThreadId).toBe("thr_comment_sync_reply_mcp_bridge");
+    }
+
+    // (c) REST reply and MCP manage_comment (create + reply) forward bridgeSessionId.
+    const restReply = await ownerSdk.comments.reply(degradedComment.id, {
+      bodyMarkdown: "REST reply waking bridge session",
+      bridgeSessionId: session.id,
+    });
+    expect(restReply.wakeEventId).toMatch(/^wke_/);
+    expect(restReply.sentToAgentAt).not.toBeNull();
+    const restReplyWake = await instance.kernel.object.getWakeEventById(
+      DEFAULT_WORKSPACE_ID,
+      restReply.wakeEventId!,
+    );
+    expect(restReplyWake?.targetExternalThreadId).toBe("thr_comment_sync_reply_mcp_bridge");
+
+    const mcpToken = await ownerSdk.tokens.create({
+      name: "mcp-comment-bridge-tester",
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+    const mcpConn = await connectMcpClient(baseUrl, {
+      name: "mcp-comment-bridge",
+      token: mcpToken.rawToken,
+    });
+    try {
+      const createRes = await mcpConn.client.callTool({
+        name: "manage_comment",
+        arguments: {
+          action: "create",
+          targetType: "document",
+          targetId: doc.id,
+          bodyMarkdown: "MCP create comment waking bridge session",
+          bridgeSessionId: session.id,
+        },
+      });
+      expect(createRes.isError).not.toBe(true);
+      const createPayload = JSON.parse(readMcpToolText(createRes)) as {
+        readonly comment: { readonly id: string; readonly wakeEventId: string | null };
+      };
+      expect(createPayload.comment.wakeEventId).toMatch(/^wke_/);
+
+      const replyRes = await mcpConn.client.callTool({
+        name: "manage_comment",
+        arguments: {
+          action: "reply",
+          commentId: createPayload.comment.id,
+          bodyMarkdown: "MCP reply comment waking bridge session",
+          bridgeSessionId: session.id,
+        },
+      });
+      expect(replyRes.isError).not.toBe(true);
+      const replyPayload = JSON.parse(readMcpToolText(replyRes)) as {
+        readonly comment: { readonly id: string; readonly wakeEventId: string | null };
+      };
+      expect(replyPayload.comment.wakeEventId).toMatch(/^wke_/);
+      const mcpReplyWake = await instance.kernel.object.getWakeEventById(
+        DEFAULT_WORKSPACE_ID,
+        asWakeEventId(replyPayload.comment.wakeEventId!),
+      );
+      expect(mcpReplyWake?.targetExternalThreadId).toBe("thr_comment_sync_reply_mcp_bridge");
+    } finally {
+      await mcpConn.close();
+    }
   });
 });

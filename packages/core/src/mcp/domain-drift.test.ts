@@ -139,6 +139,7 @@ const LEGACY_BLOAT_BASELINES: Readonly<Record<string, { readonly opt: number; re
   append_outline_node: { opt: 14, bytes: 2415 },
   batch_mutate_outline: { opt: 1, bytes: 5033 },
   manage_thread_binding: { opt: 16, bytes: 5927 },
+  manage_comment: { opt: 13, bytes: 3723 },
 };
 
 const NON_PREFIXED_ID_PARAMS = new Set(["externalWorkspaceId", "externalThreadId", "targetPendingId", "typeId"]);

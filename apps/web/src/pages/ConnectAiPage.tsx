@@ -56,7 +56,7 @@ export function ConnectAiPage({ embedded = false }: ConnectAiPageProps = {}): Re
       <TokenPresetSection
         hostKinds={CONNECT_HOST_KINDS}
         hostLabelMap={s.hostLabelMap}
-        isAdmin={s.isAdmin}
+        isAdmin={s.canAdminTokens}
         issuedSecret={s.issuedSecret}
         manualToken={s.manualToken}
         onIssuedSecretChange={s.setIssuedSecret}
@@ -71,7 +71,7 @@ export function ConnectAiPage({ embedded = false }: ConnectAiPageProps = {}): Re
 
       <ContextPackSection
         docs={s.docs}
-        isAdmin={s.isAdmin}
+        isAdmin={s.canManageContextPacks}
         projects={s.projects}
         spaces={s.spaces}
         tasks={s.tasks}

@@ -91,17 +91,21 @@ export async function requestHumanDecisionOp(
         pendingApproval,
         lastSyncedAt: now,
       })
-    : await deps.kernel.object.upsertThreadBinding(principal.workspaceId, {
-        target: resolvedTarget,
-        spaceId: loaded.spaceId,
-        adeKind: DEFAULT_HOST_KIND,
-        externalThreadId: `decision_${createId(ID_PREFIXES.agentStep)}`,
-        title: input.question.slice(0, 120),
-        status: "waiting_input",
-        lastSummary: input.question,
-        unreadResult: true,
-        pendingApproval,
-      });
+    : await deps.kernel.object.upsertThreadBinding(
+        principal.workspaceId,
+        {
+          target: resolvedTarget,
+          spaceId: loaded.spaceId,
+          adeKind: DEFAULT_HOST_KIND,
+          externalThreadId: `decision_${createId(ID_PREFIXES.agentStep)}`,
+          title: input.question.slice(0, 120),
+          status: "waiting_input",
+          lastSummary: input.question,
+          unreadResult: true,
+          pendingApproval,
+        },
+        { createdByTokenId: principal.kind === "token" ? principal.tokenId : null },
+      );
   await auditBindingMutationOp(deps.auditService, principal, loaded, binding.id, {
     action: "request_human_decision",
     summary: `Requested human decision on "${loaded.title}": ${input.question}`,

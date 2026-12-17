@@ -18,6 +18,8 @@ export const SYNC_PROTECTED_SERVER_FIELDS = [
   "builtIn",
   "built_in",
   "workspaceId",
+  "createdByTokenId",
+  "created_by_token_id",
   "deletedAt",
   "createdAt",
   "updatedAt",

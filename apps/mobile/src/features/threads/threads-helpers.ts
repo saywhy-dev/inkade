@@ -3,7 +3,6 @@ import type {
   AdeThreadStatus,
   Space,
   SpaceId,
-  TokenPermission,
 } from "@inkade/core";
 
 export {
@@ -64,12 +63,14 @@ export interface ThreadScopeSummary {
   readonly posture: ThreadScopePosture;
   readonly postureLabelKey: ThreadScopePostureLabelKey;
   readonly spaceTitle: string | null;
+  readonly allSpaces: boolean;
+  readonly spaceCount: number | null;
+  readonly denyHardDelete: boolean;
   readonly spaceFallbackKey: "mobile.threads.scopeAllSpaces";
 }
 
 export interface ResolveThreadScopeOptions {
   readonly targetSpaceId?: SpaceId | null | undefined;
-  readonly tokenPermission?: TokenPermission | null | undefined;
 }
 
 export interface ThreadRowMetadataInput {
@@ -132,7 +133,9 @@ export function resolveThreadFilterLabelKey(tab: ThreadFilterTab): ThreadFilterL
 }
 
 /** Returns true when the binding has an active approval request that has not yet been decided. */
-export function hasPendingActionableApproval(binding: AdeThreadBinding): boolean {
+export function hasPendingActionableApproval(
+  binding: Pick<AdeThreadBinding, "pendingApproval">,
+): boolean {
   return Boolean(binding.pendingApproval && binding.pendingApproval.decision == null);
 }
 
@@ -265,12 +268,18 @@ export function resolveThreadTitleHierarchy(binding: AdeThreadBinding): ThreadTi
     : { emphasized: false, fontWeight: "500", tone: "recessed" };
 }
 
-/** Classifies a thread's effective 3-state scope posture matching Web parity. */
+/**
+ * Classifies an external thread binding's 3-state scope posture strictly from
+ * server-projected `binding.tokenScopeSummary` (returns `null` when unavailable).
+ */
 export function resolveThreadScopePosture(
-  binding: AdeThreadBinding,
-  tokenPermission?: TokenPermission | null,
-): ThreadScopePosture {
-  if (tokenPermission === "read") return "read_only";
+  binding: Pick<AdeThreadBinding, "tokenScopeSummary" | "status" | "pendingApproval">,
+): ThreadScopePosture | null {
+  const summary = binding.tokenScopeSummary;
+  if (!summary) return null;
+  if (summary.readOnly || summary.permission === "read" || summary.permission === "append") {
+    return "read_only";
+  }
   if (hasPendingActionableApproval(binding) || binding.status === "waiting_input") {
     return "approval_gated";
   }
@@ -283,30 +292,39 @@ function resolveScopePostureLabelKey(posture: ThreadScopePosture): ThreadScopePo
   return "mobile.threads.scopeWritable";
 }
 
-/** Resolves the Craft-style 3-state Scope Permission Shield summary for `ThreadDetailSheet`. */
+/** Resolves the Scope Permission Shield summary strictly from `binding.tokenScopeSummary`. */
 export function resolveThreadScopeSummary(
   binding: AdeThreadBinding,
   spaces: readonly Space[],
   options: ResolveThreadScopeOptions = {},
-): ThreadScopeSummary {
+): ThreadScopeSummary | null {
+  const summary = binding.tokenScopeSummary;
+  const posture = resolveThreadScopePosture(binding);
+  if (!summary || !posture) {
+    return null;
+  }
   const activeSpaces = spaces.filter((space) => !space.archivedAt);
   const resolvedSpaceId = options.targetSpaceId ?? binding.spaceId;
   let spaceTitle: string | null = null;
-  if (resolvedSpaceId) {
-    const matched =
-      activeSpaces.find((space) => space.id === resolvedSpaceId) ??
-      spaces.find((space) => space.id === resolvedSpaceId);
-    spaceTitle = matched?.name ?? null;
-  }
-  if (!spaceTitle && activeSpaces.length === 1) {
-    spaceTitle = activeSpaces[0]!.name;
+  if (!summary.allSpaces) {
+    if (resolvedSpaceId) {
+      const matched =
+        activeSpaces.find((space) => space.id === resolvedSpaceId) ??
+        spaces.find((space) => space.id === resolvedSpaceId);
+      spaceTitle = matched?.name ?? null;
+    }
+    if (!spaceTitle && summary.spaceCount === 1 && activeSpaces.length === 1) {
+      spaceTitle = activeSpaces[0]!.name;
+    }
   }
 
-  const posture = resolveThreadScopePosture(binding, options.tokenPermission);
   return {
     posture,
     postureLabelKey: resolveScopePostureLabelKey(posture),
     spaceTitle,
+    allSpaces: summary.allSpaces,
+    spaceCount: summary.allSpaces ? null : summary.spaceCount,
+    denyHardDelete: summary.denyHardDelete,
     spaceFallbackKey: "mobile.threads.scopeAllSpaces",
   };
 }

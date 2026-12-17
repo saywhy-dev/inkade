@@ -15,6 +15,7 @@ import {
   Badge,
   Button,
   ConfirmActionDialog,
+  InlineCallout,
   Select,
   SelectItem,
   SelectPopup,
@@ -35,6 +36,8 @@ export interface WorkspaceMembersCardProps {
   readonly workspaceId: WorkspaceId;
   readonly currentUserId: UserId | null;
   readonly currentRole: WorkspaceRole;
+  readonly canManageMembers?: boolean | undefined;
+  readonly isTokenPrincipal?: boolean | undefined;
   readonly highlighted?: boolean | undefined;
 }
 
@@ -147,12 +150,18 @@ export function WorkspaceMembersCard({
   workspaceId,
   currentUserId,
   currentRole,
+  canManageMembers,
+  isTokenPrincipal = false,
   highlighted = false,
 }: WorkspaceMembersCardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [pendingRemove, setPendingRemove] = useState<WorkspaceMember | null>(null);
 
-  const membersQuery = useInkadeWorkspaceMembers(workspaceId);
+  const canReadMembers = !isTokenPrincipal;
+  const allowManage =
+    !isTokenPrincipal &&
+    (canManageMembers ?? (currentRole === "owner" || currentRole === "admin"));
+  const membersQuery = useInkadeWorkspaceMembers(workspaceId, { enabled: canReadMembers });
   const updateRoleMutation = useUpdateWorkspaceMemberRoleMutation({
     onSuccess: () => {
       inkadeNotifier.success(t("settings.workspaceMemberRoleUpdated"));
@@ -174,8 +183,60 @@ export function WorkspaceMembersCard({
   const members = membersQuery.data?.members ?? [];
   const assignableRoles = getAssignableRoles(currentRole);
 
+  if (isTokenPrincipal) {
+    return (
+      <SettingsGroup
+        description={t("settings.workspaceMembersDesc")}
+        title={t("settings.workspaceMembersTitle")}
+      >
+        <div
+          className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5"
+          data-testid="workspace-members-token-hint"
+        >
+          <Badge size="sm" variant="outline">
+            {t("settings.principalToken")}
+          </Badge>
+          <span>{t("settings.workspaceAdminOnlyHint")}</span>
+        </div>
+      </SettingsGroup>
+    );
+  }
+
   if (membersQuery.isPending) {
     return <SettingsGroupSkeleton rows={2} showGroupHeader variant="account" />;
+  }
+
+  if (membersQuery.isError) {
+    return (
+      <SettingsGroup
+        description={t("settings.workspaceMembersDesc")}
+        title={t("settings.workspaceMembersTitle")}
+      >
+        <div className="px-4 py-3 sm:px-5">
+          <InlineCallout
+            actions={
+              <Button
+                onClick={() => {
+                  void membersQuery.refetch();
+                }}
+                size="sm"
+                type="button"
+                variant="outline"
+              >
+                {t("common.retry")}
+              </Button>
+            }
+            role="alert"
+            surface="embedded"
+            testId="workspace-members-error"
+            title={t("settings.workspaceLoadFailedTitle")}
+            tone="danger"
+          >
+            {t("settings.workspaceLoadFailedDesc")}
+          </InlineCallout>
+        </div>
+      </SettingsGroup>
+    );
   }
 
   return (
@@ -193,7 +254,7 @@ export function WorkspaceMembersCard({
           members.map((member, index) => (
             <WorkspaceMemberRow
               assignableRoles={assignableRoles}
-              editable={canEditMemberRole(currentRole, member, currentUserId)}
+              editable={allowManage && canEditMemberRole(currentRole, member, currentUserId)}
               highlighted={highlighted}
               isFirst={index === 0}
               isSelf={member.userId === currentUserId}

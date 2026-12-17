@@ -8,6 +8,7 @@ import {
   matchHighlightAnchorContextualWithIndex,
   updateEntityCommentInputSchema,
   updateEntityLinkInputSchema,
+  type ThreadBindingId,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
@@ -55,6 +56,44 @@ function resolveCommentAuthorInfo(principal: Principal) {
   const authorId = principal.actorId;
   const authorName = principal.kind === "token" ? principal.tokenName : principal.userId;
   return { trustTier, authorType, authorId, authorName };
+}
+
+async function tryResolveCommentBindingId(
+  deps: SyncEntityHandlerDeps,
+  principal: Principal,
+  bindingId: ThreadBindingId,
+  allSpaces: Awaited<ReturnType<typeof getAllWorkspaceSpaces>>,
+): Promise<ThreadBindingId | null> {
+  if (deps.entityCommentService) {
+    const active = await deps.entityCommentService.tryResolveActiveBinding(
+      principal,
+      bindingId,
+      allSpaces,
+    );
+    return active?.id ?? null;
+  }
+  const binding = await deps.kernel.object.getThreadBindingById(principal.workspaceId, bindingId);
+  if (!binding) return null;
+  if (
+    binding.releasedAt !== null ||
+    binding.status === "canceled" ||
+    binding.status === "failed" ||
+    binding.status === "expired"
+  ) {
+    return null;
+  }
+  if (
+    binding.spaceId &&
+    !hasScopeAccess(
+      principal.scope,
+      "read",
+      { entityType: binding.target.entityType, spaceId: binding.spaceId },
+      allSpaces,
+    )
+  ) {
+    return null;
+  }
+  return binding.id;
 }
 
 async function handleEntityCommentCreate(
@@ -140,6 +179,9 @@ async function handleEntityCommentCreate(
       };
     }
   }
+  const resolvedBindingId = parsed.bindingId
+    ? await tryResolveCommentBindingId(deps, principal, parsed.bindingId, allSpaces)
+    : null;
   const created = await deps.kernel.object.createComment(wsId, {
     id: op.entityId,
     spaceId: target.spaceId,
@@ -154,7 +196,7 @@ async function handleEntityCommentCreate(
     authorType: author.authorType,
     authorId: author.authorId,
     authorName: parsed.authorName ?? author.authorName,
-    bindingId: parsed.bindingId ?? null,
+    bindingId: resolvedBindingId,
   });
   const commentRefs = deps.preparedInlineRefs?.get(
     syncInlineRefsKey(parsed.targetType, parsed.targetId, created.id),
@@ -170,14 +212,15 @@ async function handleEntityCommentCreate(
     });
   }
   let finalComment = created;
-  if (parsed.bindingId && deps.entityCommentService) {
+  if ((resolvedBindingId || parsed.bridgeSessionId) && deps.entityCommentService) {
     finalComment = await deps.entityCommentService.dispatchMentionWakeForSyncedComment(
       principal,
       created,
       target.title,
-      parsed.bindingId,
+      resolvedBindingId,
       allSpaces,
       execCtx,
+      parsed.bridgeSessionId,
     );
   }
   return {

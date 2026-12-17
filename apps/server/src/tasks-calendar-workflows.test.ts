@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { asWorkflowStateId } from "@inkade/core";
-import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import { asWorkflowStateId, PENDING_THREAD_PREFIX, type SyncMutationOp } from "@inkade/core";
+import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
+import { promoteDelegatedTaskToStartedInTx } from "./services/task/delegation.ts";
 import {
   callMcpToolJson,
   cleanupAllTestServers,
@@ -81,12 +82,24 @@ describe("V2 First-Class Tasks, Projects, Workflow States, Non-Destructive Sched
     expect(delegated.binding.target).toEqual({ entityType: "task", entityId: anytimeTask.id });
     expect(delegated.binding.runningSince).toBeNull();
 
+    // Queued delegation must not prematurely move the task into a started workflow state.
+    const queuedTask = await sdk.tasks.get(anytimeTask.id);
+    expect(queuedTask.statusId).toBe(anytimeTask.statusId);
+    expect(queuedTask.cancelRevertStatusId).toBeNull();
+
     const runningBinding = await instance.services.threadBinding.updateBinding(
       ownerPrincipal,
       delegated.binding.id,
       { status: "running" },
     );
     expect(typeof runningBinding.runningSince).toBe("string");
+    const startedTask = await sdk.tasks.get(anytimeTask.id);
+    expect(startedTask.statusId).not.toBe(anytimeTask.statusId);
+    const startedState = (await sdk.workflows.listStates()).find(
+      (state) => state.id === startedTask.statusId,
+    );
+    expect(startedState?.category).toBe("started");
+    expect(startedTask.cancelRevertStatusId).toBe(anytimeTask.statusId);
 
     // 3. Create quick-syntax task for 明天 上午 1h, reschedule non-destructively, then clear back to Anytime
     const dailyTask = await sdk.tasks.create({
@@ -143,6 +156,146 @@ describe("V2 First-Class Tasks, Projects, Workflow States, Non-Destructive Sched
 
     const finishedBinding = await sdk.threadBindings.complete(delegated.binding.id);
     expect(finishedBinding.runningSince).toBeNull();
+  });
+
+  test("queued delegation uses PENDING_THREAD_PREFIX, claims atomically, promotes on claim, and cancel reverts the prior status", async () => {
+    const { baseUrl, instance } = await startTestServer();
+    const sdk = createInkadeClient({ baseUrl });
+    const ownerPrincipal = makeOwnerPrincipal();
+
+    const task = await sdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Claimable delegated task",
+      parseQuickSyntax: false,
+    });
+    const priorStatusId = task.statusId;
+
+    const delegated = await sdk.tasks.delegate(task.id, {
+      adeKind: "codex",
+      title: "Awaiting external claim",
+    });
+    expect(delegated.binding.externalThreadId.startsWith(PENDING_THREAD_PREFIX)).toBe(true);
+    expect((await sdk.tasks.get(task.id)).statusId).toBe(priorStatusId);
+
+    const claimed = await instance.services.threadBinding.claimBinding(
+      ownerPrincipal,
+      delegated.binding.id,
+      { externalThreadId: "thr_claimed_delegated_task_1" },
+    );
+    expect(claimed.status).toBe("running");
+    expect(claimed.runningSince).not.toBeNull();
+
+    const claimedTask = await sdk.tasks.get(task.id);
+    const startedState = (await sdk.workflows.listStates()).find(
+      (state) => state.id === claimedTask.statusId,
+    );
+    expect(startedState?.category).toBe("started");
+    expect(claimedTask.cancelRevertStatusId).toBe(priorStatusId);
+
+    const canceled = await instance.services.task.cancelDelegate(ownerPrincipal, task.id, {
+      force: true,
+    });
+    expect(canceled.cancelState).toBe("canceled");
+    expect(canceled.task.statusId).toBe(priorStatusId);
+    expect(canceled.task.cancelRevertStatusId).toBeNull();
+    expect(canceled.task.delegatedBindingId).toBeNull();
+  });
+
+  test("delegating onto an already-running binding promotes immediately, and Sync V3 queued -> running does the same", async () => {
+    const { baseUrl, instance } = await startTestServer();
+    const sdk = createInkadeClient({ baseUrl });
+    const ownerPrincipal = makeOwnerPrincipal();
+
+    const attachedTask = await sdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Attach running binding",
+      parseQuickSyntax: false,
+    });
+    const runningBinding = await sdk.threadBindings.upsert({
+      target: { entityType: "task", entityId: attachedTask.id },
+      adeKind: "codex",
+      externalThreadId: "thr_already_running_binding",
+      title: "Already running",
+      status: "running",
+    });
+    const attached = await sdk.tasks.delegate(attachedTask.id, {
+      bindingId: runningBinding.id,
+    });
+    const attachedStarted = (await sdk.workflows.listStates()).find(
+      (state) => state.id === attached.task.statusId,
+    );
+    expect(attachedStarted?.category).toBe("started");
+    expect(attached.task.cancelRevertStatusId).toBe(attachedTask.statusId);
+
+    const syncTask = await sdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Sync promoted task",
+      parseQuickSyntax: false,
+    });
+    const priorStatusId = syncTask.statusId;
+    const syncDelegated = await sdk.tasks.delegate(syncTask.id, {
+      adeKind: "codex",
+      externalThreadId: "thr_sync_delegated_task_1",
+      title: "Sync delegated",
+    });
+    expect((await sdk.tasks.get(syncTask.id)).statusId).toBe(priorStatusId);
+
+    const nowIso = new Date().toISOString();
+    const clientId = "cli_sync_thread_binding_promote";
+    const pushRes = await instance.services.syncPush.push(ownerPrincipal, {
+      protocolVersion: 3,
+      clientId,
+      mutations: [
+        {
+          mutationId: "mut_sync_thread_binding_running",
+          clientId,
+          clientSeq: 1,
+          partitionKey: `task:${syncTask.id}`,
+          createdAt: nowIso,
+          op: {
+            op: "relation.mutate",
+            relation: "thread_binding",
+            action: "upsert",
+            entityId: syncDelegated.binding.id,
+            targetType: "task",
+            targetId: syncTask.id,
+            input: { status: "running" },
+          },
+        },
+      ],
+    });
+    expect(pushRes.results[0]?.status).toBe("applied");
+    const syncPromoted = await sdk.tasks.get(syncTask.id);
+    const syncStarted = (await sdk.workflows.listStates()).find(
+      (state) => state.id === syncPromoted.statusId,
+    );
+    expect(syncStarted?.category).toBe("started");
+    expect(syncPromoted.cancelRevertStatusId).toBe(priorStatusId);
+
+    const forgedRes = await instance.services.syncPush.push(ownerPrincipal, {
+      protocolVersion: 3,
+      clientId: "cli_sync_thread_binding_forge",
+      mutations: [
+        {
+          mutationId: "mut_sync_thread_binding_forge",
+          clientId: "cli_sync_thread_binding_forge",
+          clientSeq: 1,
+          partitionKey: `task:${syncTask.id}`,
+          createdAt: nowIso,
+          op: {
+            op: "relation.mutate",
+            relation: "thread_binding",
+            action: "upsert",
+            entityId: syncDelegated.binding.id,
+            targetType: "task",
+            targetId: syncTask.id,
+            input: { title: "Forged provenance", createdByTokenId: "tok_forged" },
+          } as unknown as SyncMutationOp,
+        },
+      ],
+    });
+    expect(forgedRes.results[0]?.status).toBe("rejected");
+    expect(forgedRes.results[0]?.errorCode).toBe("VALIDATION_ERROR");
   });
 
   test("auto-spawns next recurring task on completion and cleans it up cleanly on undo", async () => {
@@ -430,5 +583,119 @@ describe("V2 First-Class Tasks, Projects, Workflow States, Non-Destructive Sched
       status: 400,
       code: "VALIDATION_ERROR",
     });
+  });
+
+  test("upsertBinding and renewLease promote queued delegated tasks to started atomically and revert cleanly on cancel", async () => {
+    const { baseUrl, instance } = await startTestServer();
+    const sdk = createInkadeClient({ baseUrl });
+    const ownerPrincipal = makeOwnerPrincipal();
+    const states = await sdk.workflows.listStates();
+
+    // 1. Activation via upsertBinding(status: "running")
+    const upsertTask = await sdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Promote via upsertBinding",
+      parseQuickSyntax: false,
+    });
+    const upsertPriorStatusId = upsertTask.statusId;
+    const upsertDelegated = await sdk.tasks.delegate(upsertTask.id, {
+      adeKind: "codex",
+      externalThreadId: "thr_upsert_promote_1",
+      title: "Queued Upsert Binding",
+    });
+    expect((await sdk.tasks.get(upsertTask.id)).statusId).toBe(upsertPriorStatusId);
+
+    const activatedByUpsert = await instance.services.threadBinding.upsertBinding(ownerPrincipal, {
+      target: { entityType: "task", entityId: upsertTask.id },
+      adeKind: "codex",
+      externalThreadId: "thr_upsert_promote_1",
+      title: "Running Upsert Binding",
+      status: "running",
+    });
+    expect(activatedByUpsert.id).toBe(upsertDelegated.binding.id);
+    expect(activatedByUpsert.status).toBe("running");
+
+    const upsertPromotedTask = await sdk.tasks.get(upsertTask.id);
+    expect(states.find((s) => s.id === upsertPromotedTask.statusId)?.category).toBe("started");
+    expect(upsertPromotedTask.cancelRevertStatusId).toBe(upsertPriorStatusId);
+
+    const upsertCanceled = await instance.services.task.cancelDelegate(ownerPrincipal, upsertTask.id, {
+      force: true,
+    });
+    expect(upsertCanceled.task.statusId).toBe(upsertPriorStatusId);
+    expect(upsertCanceled.task.cancelRevertStatusId).toBeNull();
+
+    // 2. Activation via renewLease(status: "running")
+    const leaseTask = await sdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Promote via renewLease",
+      parseQuickSyntax: false,
+    });
+    const leasePriorStatusId = leaseTask.statusId;
+    const leaseDelegated = await sdk.tasks.delegate(leaseTask.id, {
+      adeKind: "codex",
+      externalThreadId: "thr_renew_lease_promote_1",
+      title: "Queued Lease Binding",
+    });
+    expect((await sdk.tasks.get(leaseTask.id)).statusId).toBe(leasePriorStatusId);
+
+    const activatedByLease = await instance.services.threadBinding.renewLease(
+      ownerPrincipal,
+      leaseDelegated.binding.id,
+      { status: "running" },
+    );
+    expect(activatedByLease.status).toBe("running");
+
+    const leasePromotedTask = await sdk.tasks.get(leaseTask.id);
+    expect(states.find((s) => s.id === leasePromotedTask.statusId)?.category).toBe("started");
+    expect(leasePromotedTask.cancelRevertStatusId).toBe(leasePriorStatusId);
+
+    const leaseCanceled = await instance.services.task.cancelDelegate(ownerPrincipal, leaseTask.id, {
+      force: true,
+    });
+    expect(leaseCanceled.task.statusId).toBe(leasePriorStatusId);
+    expect(leaseCanceled.task.cancelRevertStatusId).toBeNull();
+  });
+
+  test("promoteDelegatedTaskToStartedInTx preserves an existing cancelRevertStatusId on boundary re-promotion", async () => {
+    const { baseUrl, instance } = await startTestServer();
+    const sdk = createInkadeClient({ baseUrl });
+
+    const initialTask = await sdk.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Preserve revert status on re-promotion",
+      parseQuickSyntax: false,
+    });
+    const originalStatusId = initialTask.statusId;
+    const secondaryUnstarted = await sdk.workflows.createState({
+      scopeType: "space",
+      scopeId: DEFAULT_SPACE_IDS.research,
+      name: "Ready For Re-Promotion",
+      category: "unstarted",
+    });
+
+    const delegated = await sdk.tasks.delegate(initialTask.id, {
+      adeKind: "codex",
+      externalThreadId: "thr_preserve_revert_1",
+      title: "Queued Revert Preserve",
+    });
+    const runningBinding = await instance.kernel.object.updateThreadBinding(
+      DEFAULT_WORKSPACE_ID,
+      delegated.binding.id,
+      { status: "running" },
+    );
+    await instance.kernel.work.setTaskDelegation(DEFAULT_WORKSPACE_ID, initialTask.id, {
+      bindingId: runningBinding.id,
+      nextStatusId: secondaryUnstarted.id,
+      cancelRevertStatusId: originalStatusId,
+    });
+
+    const promoted = await instance.kernel.tx.runInTx(() =>
+      promoteDelegatedTaskToStartedInTx(instance.kernel, DEFAULT_WORKSPACE_ID, runningBinding),
+    );
+    expect(promoted).not.toBeNull();
+    const states = await sdk.workflows.listStates();
+    expect(states.find((s) => s.id === promoted?.statusId)?.category).toBe("started");
+    expect(promoted?.cancelRevertStatusId).toBe(originalStatusId);
   });
 });

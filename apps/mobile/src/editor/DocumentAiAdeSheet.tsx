@@ -1,14 +1,13 @@
 import {
-  PENDING_THREAD_PREFIX,
   formatHostDisplayName,
-  normalizeHostKind,
-  type AdeKind,
+  truncateText,
   type DocumentRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeInvalidations } from "@inkade/sdk";
+import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
 import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import * as Clipboard from "expo-clipboard";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
@@ -45,7 +44,9 @@ export interface DocumentAiAdeSheetProps {
   readonly onClose: () => void;
 }
 
-const ADE_HOST_KINDS: readonly AdeKind[] = ["codex", "claude-code", "opencode", "paseo"];
+const MAX_BRIDGE_PROMPT_CHARS = 4000;
+const SUGGESTION_MODE_INSTRUCTION =
+  "[Track Changes] Propose reviewable suggestions or change proposals only; do not directly overwrite or silently replace the document body.";
 
 function buildDispatchTitle(
   displayTitle: string,
@@ -55,6 +56,34 @@ function buildDispatchTitle(
   const cleanTitle = displayTitle.trim() || untitledFallback;
   const shortQuote = quote.replace(/\s+/g, " ").trim().slice(0, 64);
   return shortQuote ? `@${cleanTitle} · ${shortQuote}` : `@${cleanTitle}`;
+}
+
+function buildMobileDispatchPrompt(input: {
+  readonly document: DocumentRecord;
+  readonly displayTitle: string;
+  readonly quote: string;
+  readonly prompt: string;
+  readonly adeKind?: string | undefined;
+  readonly suggestionMode: boolean;
+  readonly untitledFallback: string;
+}): string {
+  const title = input.displayTitle.trim() || input.untitledFallback;
+  const lines = [
+    `Work on this selection dispatched from Inkade (document: "${title}"):`,
+    "",
+    `> ${input.quote}`,
+    "",
+    "## Inkade Callback Coordinates",
+    "- targetEntityType: document",
+    `- targetEntityId: ${input.document.id}`,
+    `- resourceUri: inkade://entity/document/${input.document.id}`,
+    `- spaceId: ${input.document.spaceId}`,
+  ];
+  if (input.adeKind) lines.push(`- adeKind: ${input.adeKind}`);
+  const trimmedPrompt = input.prompt.trim();
+  if (trimmedPrompt) lines.push("", "## Additional instructions", trimmedPrompt);
+  if (input.suggestionMode) lines.push("", `- ${SUGGESTION_MODE_INSTRUCTION}`);
+  return lines.join("\n");
 }
 
 function resolveAiAdeTitle(
@@ -90,13 +119,34 @@ export function DocumentAiAdeSheet({
   const [askPrompt, setAskPrompt] = useState("");
   const [askAnswer, setAskAnswer] = useState("");
   const [adePrompt, setAdePrompt] = useState("");
-  const [adeKind, setAdeKind] = useState<AdeKind>("codex");
+  const [selectedBridgeId, setSelectedBridgeId] = useState<string | null>(null);
+  const [suggestionMode, setSuggestionMode] = useState(true);
   const [streaming, setStreaming] = useState(false);
   const [applying, setApplying] = useState(false);
   const [dispatching, setDispatching] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
+
+  const bridgeSessionsQuery = useQuery({
+    queryKey: inkadeQueryKeys.bridgeSessions({ status: "online" }),
+    queryFn: () => {
+      if (!sdkCtx?.client) return Promise.resolve([]);
+      return sdkCtx.client.threadBindings.listBridgeSessions({ status: "online" });
+    },
+    enabled: Boolean(sdkCtx?.client) && visible && tab === "ade",
+  });
+  const onlineBridgeSessions = useMemo(
+    () => bridgeSessionsQuery.data ?? [],
+    [bridgeSessionsQuery.data],
+  );
+  const selectedBridge = useMemo(
+    () =>
+      onlineBridgeSessions.find((session) => session.id === selectedBridgeId) ??
+      onlineBridgeSessions[0] ??
+      null,
+    [onlineBridgeSessions, selectedBridgeId],
+  );
 
   useEffect(() => {
     setTab(initialTab);
@@ -105,6 +155,8 @@ export function DocumentAiAdeSheet({
     setAskPrompt("");
     setAskAnswer("");
     setAdePrompt("");
+    setSelectedBridgeId(null);
+    setSuggestionMode(true);
     setErrorMessage(null);
     setStreaming(false);
     setApplying(false);
@@ -273,31 +325,53 @@ export function DocumentAiAdeSheet({
     setDispatching(true);
     setErrorMessage(null);
     try {
-      const normalizedKind = normalizeHostKind(adeKind);
-      await client.threadBindings.upsert({
-        target: { entityType: "document", entityId: document.id },
-        spaceId: document.spaceId,
-        anchor: {
-          docTarget: `@doc:${document.id}`,
-          selectionAnchor: {
-            quote,
-            ...(selection?.prefixContext ? { prefixContext: selection.prefixContext } : {}),
-            ...(selection?.suffixContext ? { suffixContext: selection.suffixContext } : {}),
+      const fullPrompt = buildMobileDispatchPrompt({
+        document,
+        displayTitle,
+        quote,
+        prompt: adePrompt,
+        adeKind: selectedBridge?.adeKind,
+        suggestionMode,
+        untitledFallback: t("document.untitledPlaceholder"),
+      });
+      if (selectedBridge) {
+        const binding = await client.threadBindings.upsert({
+          target: { entityType: "document", entityId: document.id },
+          spaceId: document.spaceId,
+          anchor: {
+            docTarget: `@doc:${document.id}`,
+            selectionAnchor: {
+              quote,
+              ...(selection?.prefixContext ? { prefixContext: selection.prefixContext } : {}),
+              ...(selection?.suffixContext ? { suffixContext: selection.suffixContext } : {}),
+            },
           },
-        },
-        adeKind: normalizedKind,
-        externalThreadId: `${PENDING_THREAD_PREFIX}${document.id}_${Date.now()}`,
-        deepLink: null,
-        title: buildDispatchTitle(displayTitle, quote, t("document.untitledPlaceholder")),
-        status: "queued",
-        lastSummary: adePrompt.trim() || quote,
-        unreadResult: false,
-      });
-      await Promise.all(inkadeInvalidations.threadBindingChanged(queryClient)).catch(() => {
-        /* Best-effort cache refresh after thread binding upsert. */
-      });
-      void triggerOutcomeHaptic(hapticsEnabled, "success");
-      showToast({ message: t("mobile.doc.dispatchAdeSuccess"), tone: "success" });
+          adeKind: selectedBridge.adeKind,
+          externalWorkspaceId: selectedBridge.workspacePath,
+          externalThreadId: selectedBridge.externalThreadId,
+          deepLink: null,
+          title: buildDispatchTitle(displayTitle, quote, t("document.untitledPlaceholder")),
+          status: "running",
+          lastSummary: truncateText(fullPrompt, MAX_BRIDGE_PROMPT_CHARS, ""),
+          unreadResult: false,
+        });
+        await client.threadBindings.steer(binding.id, {
+          text: truncateText(fullPrompt, MAX_BRIDGE_PROMPT_CHARS),
+          mode: "queued",
+        });
+        await Promise.all([
+          ...inkadeInvalidations.threadBindingChanged(queryClient),
+          ...inkadeInvalidations.wakeChanged(queryClient),
+        ]).catch(() => {
+          /* Best-effort cache refresh after online Bridge dispatch. */
+        });
+        void triggerOutcomeHaptic(hapticsEnabled, "success");
+        showToast({ message: t("mobile.doc.dispatchAdeSuccess"), tone: "success" });
+      } else {
+        await Clipboard.setStringAsync(fullPrompt);
+        void triggerOutcomeHaptic(hapticsEnabled, "success");
+        showToast({ message: t("mobile.doc.dispatchAdeCopied"), tone: "success" });
+      }
       onClearSelection();
       onClose();
     } catch {
@@ -470,16 +544,37 @@ export function DocumentAiAdeSheet({
             <View testID="doc-ade-target-badge" style={styles.targetRow}>
               <MobileChip label={adeTargetLabel} selected tone="accent" />
             </View>
+            {onlineBridgeSessions.length > 0 ? (
+              <View style={styles.kindRow}>
+                {onlineBridgeSessions.map((session) => (
+                  <MobileChip
+                    key={session.id}
+                    testID={`doc-ade-bridge-${session.id}`}
+                    label={formatHostDisplayName(session.adeKind)}
+                    selected={selectedBridge?.id === session.id}
+                    onPress={() => setSelectedBridgeId(session.id)}
+                  />
+                ))}
+              </View>
+            ) : (
+              <Text
+                testID="doc-ade-copy-hint"
+                style={[styles.copyHintText, { color: theme.colors.mutedForeground }]}
+              >
+                {t("mobile.doc.dispatchAdeCopyHint")}
+              </Text>
+            )}
             <View style={styles.kindRow}>
-              {ADE_HOST_KINDS.map((kind) => (
-                <MobileChip
-                  key={kind}
-                  testID={`doc-ade-kind-${kind}`}
-                  label={formatHostDisplayName(kind)}
-                  selected={adeKind === kind}
-                  onPress={() => setAdeKind(kind)}
-                />
-              ))}
+              <MobileChip
+                testID="doc-ade-suggestion-toggle"
+                label={
+                  suggestionMode
+                    ? t("agentControl.suggestionModeActive")
+                    : t("agentControl.suggestionModeLabel")
+                }
+                selected={suggestionMode}
+                onPress={() => setSuggestionMode((prev) => !prev)}
+              />
             </View>
             <MobileInput
               testID="doc-ade-input"
@@ -495,7 +590,11 @@ export function DocumentAiAdeSheet({
               fullWidth
               loading={dispatching}
               disabled={!quote}
-              label={t("mobile.doc.dispatchAdeSubmit")}
+              label={
+                selectedBridge
+                  ? t("mobile.doc.dispatchAdeSubmit")
+                  : t("mobile.doc.dispatchAdeSubmitCopy")
+              }
               onPress={() => void handleDispatchAde()}
             />
           </View>
@@ -515,5 +614,6 @@ const styles = StyleSheet.create({
   answerCard: { padding: 12, borderWidth: StyleSheet.hairlineWidth },
   targetRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   kindRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  copyHintText: { fontSize: 12.5, lineHeight: 18 },
   errorText: { fontSize: 13.5, lineHeight: 19, fontWeight: "500" },
 });

@@ -216,17 +216,21 @@ export async function enqueueWakeOp(params: {
         throw new InkadeError("NOT_FOUND", `Bridge session "${input.bridgeSessionId}" not found`);
       }
       assertBridgeSessionNotForeign(principal, resolvedBridgeSession);
-      resolvedBinding = await kernel.object.upsertThreadBinding(principal.workspaceId, {
-        target: loaded.target,
-        spaceId: loaded.spaceId,
-        adeKind: resolvedBridgeSession.adeKind,
-        externalWorkspaceId: resolvedBridgeSession.workspacePath,
-        externalThreadId: resolvedBridgeSession.externalThreadId,
-        title: loaded.title,
-        status: "running",
-        lastSummary: input.summary.slice(0, 120),
-        unreadResult: false,
-      });
+      resolvedBinding = await kernel.object.upsertThreadBinding(
+        principal.workspaceId,
+        {
+          target: loaded.target,
+          spaceId: loaded.spaceId,
+          adeKind: resolvedBridgeSession.adeKind,
+          externalWorkspaceId: resolvedBridgeSession.workspacePath,
+          externalThreadId: resolvedBridgeSession.externalThreadId,
+          title: loaded.title,
+          status: "running",
+          lastSummary: input.summary.slice(0, 120),
+          unreadResult: false,
+        },
+        { createdByTokenId: principal.kind === "token" ? principal.tokenId : null },
+      );
     }
 
     const effectiveBindingId = resolvedBinding?.id ?? null;

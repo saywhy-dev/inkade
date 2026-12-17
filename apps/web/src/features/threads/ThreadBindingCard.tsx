@@ -10,7 +10,7 @@ import type { BindingActionDescriptor } from "./thread-binding-actions.ts";
 import {
   getBindingEntityKey,
   openBindingTarget,
-  resolveThreadScopePosture,
+  resolveThreadTokenScopeShield,
 } from "./thread-projections.ts";
 import {
   ThreadBindingActivitiesBlock,
@@ -85,16 +85,20 @@ function ThreadBindingCardBody({
           approval={binding.pendingApproval}
           createdAt={binding.createdAt}
           deepLink={binding.deepLink}
-          onDecision={(decision, note) =>
-            state.approveBindingMutation.mutateAsync({
+          onDecision={(decision, note) => {
+            if (state.isReadOnly) return;
+            return state.approveBindingMutation.mutateAsync({
               id: binding.id,
               approvalId: binding.pendingApproval?.id,
               decision,
               note,
-            })
-          }
-          onUndo={() => state.undoApprovalMutation.mutateAsync(binding)}
-          pending={state.approveBindingMutation.isPending}
+            });
+          }}
+          onUndo={() => {
+            if (state.isReadOnly) return;
+            return state.undoApprovalMutation.mutateAsync(binding);
+          }}
+          pending={state.approveBindingMutation.isPending || state.isReadOnly}
           title={binding.title}
           variant="embedded"
         />
@@ -116,23 +120,27 @@ function ThreadBindingCardBody({
       {isRunning && (
         <ThreadBindingSteeringPanel
           binding={binding}
+          disabled={state.isReadOnly}
           isPending={state.steerBindingMutation.isPending}
-          onDraftChange={(value) =>
-            state.setSteeringDraftById((prev) => ({ ...prev, [binding.id]: value }))
-          }
-          onSend={() =>
+          onDraftChange={(value) => {
+            if (state.isReadOnly) return;
+            state.setSteeringDraftById((prev) => ({ ...prev, [binding.id]: value }));
+          }}
+          onSend={() => {
+            if (state.isReadOnly) return;
             state.steerBindingMutation.mutate({
               bindingId: binding.id,
               text: steeringDraft.trim(),
               mode: steeringMode,
-            })
-          }
-          onToggleMode={() =>
+            });
+          }}
+          onToggleMode={() => {
+            if (state.isReadOnly) return;
             state.setSteeringModeById((prev) => ({
               ...prev,
               [binding.id]: steeringMode === "queued" ? "interrupt" : "queued",
-            }))
-          }
+            }));
+          }}
           steeringDraft={steeringDraft}
           steeringMode={steeringMode}
         />
@@ -145,7 +153,6 @@ export function ThreadBindingCard({ binding, state, variant = "card" }: ThreadBi
   const {
     navigation,
     isReadOnly,
-    scopePermission,
     entityTitlesByKey,
     recentApprovalIds,
     updateBindingMutation,
@@ -167,9 +174,10 @@ export function ThreadBindingCard({ binding, state, variant = "card" }: ThreadBi
       (!binding.pendingApproval.decision || recentApprovalIds.has(binding.id)),
   );
   const isDetail = variant === "detail";
-  const scopePosture = resolveThreadScopePosture({ scopePermission, isReadOnly, binding });
+  const scopeShield = resolveThreadTokenScopeShield(binding);
   const entityKey = getBindingEntityKey(binding);
   const startRename = (): void => {
+    if (isReadOnly) return;
     setDraftTitle(binding.title);
     setIsRenaming(true);
   };
@@ -178,6 +186,10 @@ export function ThreadBindingCard({ binding, state, variant = "card" }: ThreadBi
     setIsRenaming(false);
   };
   const confirmRename = (): void => {
+    if (isReadOnly) {
+      setIsRenaming(false);
+      return;
+    }
     const trimmed = draftTitle.trim();
     if (!trimmed || trimmed === binding.title) {
       setIsRenaming(false);
@@ -192,6 +204,7 @@ export function ThreadBindingCard({ binding, state, variant = "card" }: ThreadBi
       .catch(() => undefined);
   };
   const invokeBindingAction = (action: BindingActionDescriptor): void => {
+    if (isReadOnly) return;
     if (action.id === "unbind") {
       setUnbindOpen(true);
       return;
@@ -207,15 +220,22 @@ export function ThreadBindingCard({ binding, state, variant = "card" }: ThreadBi
         draftTitle={draftTitle}
         isCompletedCalm={isCompletedCalm}
         isDetail={isDetail}
+        isReadOnly={isReadOnly}
         isRenaming={isRenaming}
         onCancelRename={cancelRename}
         onConfirmRename={confirmRename}
         onDraftTitleChange={setDraftTitle}
         onInvokeAction={invokeBindingAction}
-        onMarkRead={(item) => updateBindingMutation.mutate({ id: item.id, patch: { unreadResult: false } })}
-        onUnbind={() => setUnbindOpen(true)}
+        onMarkRead={(item) => {
+          if (isReadOnly) return;
+          updateBindingMutation.mutate({ id: item.id, patch: { unreadResult: false } });
+        }}
+        onUnbind={() => {
+          if (isReadOnly) return;
+          setUnbindOpen(true);
+        }}
         renamePending={updateBindingMutation.isPending}
-        scopePosture={scopePosture}
+        scopeShield={scopeShield}
       />
 
       <ThreadBindingCardBody
@@ -231,6 +251,7 @@ export function ThreadBindingCard({ binding, state, variant = "card" }: ThreadBi
         binding={binding}
         hasPendingApproval={hasPendingApproval}
         isDetail={isDetail}
+        isReadOnly={isReadOnly}
         onInvokeAction={invokeBindingAction}
         onOpenTarget={handleOpenTarget}
         sourceTargetTitle={entityTitlesByKey.get(entityKey)}
@@ -240,7 +261,7 @@ export function ThreadBindingCard({ binding, state, variant = "card" }: ThreadBi
         description={t("threads.unbindConfirmDesc")}
         destructive
         onConfirm={() => {
-          if (deleteBindingMutation.isPending) return;
+          if (isReadOnly || deleteBindingMutation.isPending) return;
           void deleteBindingMutation
             .mutateAsync(binding.id)
             .then(() => setUnbindOpen(false))

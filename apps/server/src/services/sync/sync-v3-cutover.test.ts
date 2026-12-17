@@ -1710,4 +1710,94 @@ describe("Sync V3 cutover negative boundaries & regression gates", () => {
     );
     expect(moved?.spaceId).toBe(childSpace.id);
   });
+
+  test("11. Sync Pull hydrates thread_binding createdByTokenId and redacted tokenScopeSummary matching REST/MCP", async () => {
+    const { baseUrl, instance } = await startTestServer({ prefix: "inkade-v3-pull-token-proj-" });
+    const adminSdk = createInkadeClient({ baseUrl });
+    const owner = makeOwnerPrincipal();
+
+    const doc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Pull Provenance Doc",
+      contentMarkdown: "# Pull Provenance",
+    });
+    const scopedToken = await adminSdk.tokens.create({
+      name: "pull-provenance-writer",
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+    const tokenSdk = createInkadeClient({ baseUrl, token: scopedToken.rawToken });
+
+    const tokenBinding = await tokenSdk.threadBindings.upsert({
+      target: { entityType: "document", entityId: doc.id },
+      adeKind: "codex",
+      externalThreadId: "thr_pull_token_created",
+      title: "Token Provenance Binding",
+      status: "running",
+    });
+    const humanBinding = await adminSdk.threadBindings.upsert({
+      target: { entityType: "document", entityId: doc.id },
+      adeKind: "codex",
+      externalThreadId: "thr_pull_human_created",
+      title: "Human Provenance Binding",
+      status: "queued",
+    });
+
+    const pullService = new SyncPullService({
+      kernel: instance.kernel,
+      getServerInstanceId: () => "srv_pull_provenance_test",
+    });
+    const pulled = await pullService.pull(owner, {
+      clientId: "cli_pull_provenance",
+      minProtocolVersion: 3,
+      maxProtocolVersion: 3,
+      mode: "bootstrap_full",
+      lastSyncSeq: 0,
+      maxBytes: 1_000_000,
+    });
+
+    const pulledTokenEntry = pulled.entries.find(
+      (entry) => entry.entityType === "thread_binding" && entry.entityId === tokenBinding.id,
+    );
+    const pulledHumanEntry = pulled.entries.find(
+      (entry) => entry.entityType === "thread_binding" && entry.entityId === humanBinding.id,
+    );
+    expect(pulledTokenEntry && "data" in pulledTokenEntry).toBe(true);
+    expect(pulledHumanEntry && "data" in pulledHumanEntry).toBe(true);
+    if (!pulledTokenEntry || !("data" in pulledTokenEntry) || !pulledHumanEntry || !("data" in pulledHumanEntry)) {
+      throw new Error("Expected non-oversize put entries for thread_binding");
+    }
+
+    const pulledTokenData = pulledTokenEntry.data as Record<string, unknown>;
+    const pulledHumanData = pulledHumanEntry.data as Record<string, unknown>;
+    expect(pulledTokenData.createdByTokenId).toBe(scopedToken.token.id);
+    expect(pulledTokenData.tokenScopeSummary).toEqual({
+      permission: "write",
+      readOnly: false,
+      allSpaces: false,
+      spaceCount: 1,
+      includeDescendants: true,
+      tagAllowlistCount: null,
+      allowedEntityTypes: null,
+      allowedTrustTiers: null,
+      denyHardDelete: true,
+      allowGovernanceMutation: false,
+    });
+
+    const serializedTokenEntry = JSON.stringify(pulledTokenData);
+    expect(serializedTokenEntry).not.toContain("tokenHash");
+    expect(serializedTokenEntry).not.toContain("tokenPrefix");
+    expect(serializedTokenEntry).not.toContain(scopedToken.rawToken);
+    expect(JSON.stringify(pulledTokenData.tokenScopeSummary)).not.toContain(
+      DEFAULT_SPACE_IDS.research,
+    );
+
+    expect(pulledHumanData.createdByTokenId).toBeNull();
+    expect(pulledHumanData.tokenScopeSummary).toBeNull();
+  });
 });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ID_PREFIXES, entityCommentIdSchema, threadBindingIdSchema } from "../../ids.ts";
+import { ID_PREFIXES, bridgeSessionIdSchema, entityCommentIdSchema, threadBindingIdSchema } from "../../ids.ts";
 import {
   COMMENT_ANCHOR_KINDS,
   COMMENT_COLORS,
@@ -68,6 +68,10 @@ export const COMMENTS_MCP_TOOL_DEFINITIONS = {
         .nullable()
         .optional()
         .describe(`Structured @agent target binding ID (${ID_PREFIXES.threadBinding}_*) to notify.`),
+      bridgeSessionId: bridgeSessionIdSchema
+        .nullable()
+        .optional()
+        .describe(`Online ADE bridge session ID (${ID_PREFIXES.bridgeSession}_*) to wake when no binding is targeted.`),
       limit: z.number().int().min(1).max(200).optional().describe("Page size on list (1–200; default 50)."),
     },
     refineInput: (schema) =>
