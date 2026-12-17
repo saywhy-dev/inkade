@@ -3,6 +3,7 @@ import { detectTauriRuntime } from "@inkade/desktop/bridge";
 import {
   useInkadeRealtimeSync,
   useInkadeWorkspaceSummary,
+  useOptionalSyncEngine,
   type RealtimeConnectionState,
 } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -105,6 +106,7 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
     if (embedConfig.themeOverride) setThemePreference(embedConfig.themeOverride);
   }, [embedConfig.themeOverride, setThemePreference]);
 
+  const syncCtx = useOptionalSyncEngine();
   const connectivity = useSessionConnectivity();
   const sseSyncAuthBlocked = connectivity.syncAuthAction !== null;
   const [sseRestarting, setSseRestarting] = useState(false);
@@ -116,6 +118,24 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
       if (event.type === "embed.shell_event") shellEventHandlerRef.current?.(event.payload);
     },
   });
+
+  const sawRealtimeDisconnectRef = useRef(false);
+  const prevEngineRef = useRef(syncCtx?.engine ?? null);
+  useEffect(() => {
+    const currentEngine = syncCtx?.engine ?? null;
+    if (prevEngineRef.current !== currentEngine) {
+      prevEngineRef.current = currentEngine;
+      sawRealtimeDisconnectRef.current = false;
+    }
+    if (sseSyncAuthBlocked || sseRestarting || realtime.state === "reconnecting" || realtime.state === "fatal") {
+      sawRealtimeDisconnectRef.current = true;
+      return;
+    }
+    if (realtime.state === "connected" && sawRealtimeDisconnectRef.current) {
+      sawRealtimeDisconnectRef.current = false;
+      syncCtx?.realtimeFreshness?.requestCatchupPull();
+    }
+  }, [realtime.state, sseRestarting, sseSyncAuthBlocked, syncCtx]);
 
   const prevStoreRealtimeRef = useRef<RealtimeConnectivityState>(connectivity.realtimeState);
   useEffect(() => {
@@ -160,6 +180,7 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
   );
 
   const retryRealtime = useCallback(() => {
+    sawRealtimeDisconnectRef.current = true;
     setSseRestarting(true);
   }, []);
 

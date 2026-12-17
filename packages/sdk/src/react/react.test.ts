@@ -39,6 +39,7 @@ import {
   type ActiveAgentToolCall,
   type RealtimeConnectionState,
 } from "./realtime.ts";
+import type { CustomEntityType } from "@inkade/core";
 
 describe("@inkade/sdk/react zero-DOM headless layer", () => {
   test("creates InkadeSdkProvider element with injected client without DOM dependencies", () => {
@@ -683,5 +684,142 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     expect(reconnectAttempt).toBe(0);
     expect(activeTools).toHaveLength(0);
     expect(lastEventSeq).toBeNull();
+  });
+
+  test("startInkadeRealtimeSyncSubscription converges Sync V3 entity events via triggerPoke when SyncEngine is active, keeping derived & fallback semantics", async () => {
+    const queryClient = new QueryClient();
+    const invalidated: string[] = [];
+    const origInvalidate = queryClient.invalidateQueries.bind(queryClient);
+    queryClient.invalidateQueries = ((filters: { readonly queryKey: readonly unknown[] }, opts?: unknown) => {
+      invalidated.push(JSON.stringify(filters.queryKey));
+      return origInvalidate(
+        filters as Parameters<QueryClient["invalidateQueries"]>[0],
+        opts as Parameters<QueryClient["invalidateQueries"]>[1],
+      );
+    }) as QueryClient["invalidateQueries"];
+
+    const v3AndDerivedEvents = [
+      { ...makeTestEventBase({ seq: 1 }), type: "entity.changed" as const, payload: { entity: "document" as const, action: "updated" as const, entityId: "doc_rt_1" } },
+      { ...makeTestEventBase({ seq: 2 }), type: "entity.changed" as const, payload: { entity: "task" as const, action: "updated" as const, entityId: "tsk_rt_1" } },
+      { ...makeTestEventBase({ seq: 3 }), type: "entity.changed" as const, payload: { entity: "custom:notes" as CustomEntityType, action: "updated" as const, entityId: "obj_rt_1" } },
+      { ...makeTestEventBase({ seq: 4 }), type: "entity.changed" as const, payload: { entity: "rss_feed" as const, action: "updated" as const, entityId: "rss_rt_1" } },
+    ];
+    const streamPayload = v3AndDerivedEvents
+      .map((ev) => `event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`)
+      .join("");
+
+    let engineActive = true;
+    let domainPokes = 0;
+    let syncGapPokes = 0;
+    let receivedCount = 0;
+
+    const makeSseStreamFetch =
+      (payload: string) =>
+      (
+        _input: unknown,
+        init?: { readonly signal?: AbortSignal | null | undefined },
+      ) => {
+        const stream = new ReadableStream<Uint8Array>({
+          start(ctrl) {
+            ctrl.enqueue(new TextEncoder().encode(payload));
+            init?.signal?.addEventListener("abort", () => {
+              try {
+                ctrl.close();
+              } catch {
+                // intentional-fallback: stream already closed during teardown
+              }
+            });
+          },
+        });
+        return Promise.resolve(
+          new Response(stream, {
+            status: 200,
+            headers: { "Content-Type": "text/event-stream" },
+          }),
+        );
+      };
+
+    const subWithEngine = startInkadeRealtimeSyncSubscription({
+      queryClient,
+      baseUrl: "http://127.0.0.1:3456",
+      hasSyncEngine: () => engineActive,
+      fetch: makeSseStreamFetch(streamPayload),
+      setState: () => {},
+      setReconnectAttempt: () => {},
+      setLastEventSeq: () => {},
+      setActiveTools: () => {},
+      onEvent: () => {
+        receivedCount += 1;
+      },
+      onDomainMutation: () => {
+        domainPokes += 1;
+      },
+      onSyncGap: () => {
+        syncGapPokes += 1;
+      },
+    });
+
+    await waitForCondition(() => receivedCount === v3AndDerivedEvents.length, {
+      label: "converged SSE events received",
+    });
+    subWithEngine.unsubscribe();
+
+    // All 4 entity.changed events signaled triggerPoke; Sync V3 entity events skipped 24-key invalidation,
+    // while derived rss_feed still ran coarse queryClient invalidation cleanly.
+    expect(domainPokes).toBe(4);
+    expect(invalidated.some((k) => k.includes('"documents"'))).toBe(false);
+    expect(invalidated.some((k) => k.includes('"tasks"'))).toBe(false);
+    expect(invalidated.some((k) => k.includes('"entities-query"'))).toBe(false);
+    expect(invalidated.some((k) => k.includes('"rss-feeds"'))).toBe(true);
+
+    // sync.gap still triggers both onSyncGap poke and coarse safety invalidation.
+    invalidated.length = 0;
+    const gapEvent = {
+      type: "sync.gap" as const,
+      workspaceId: asWorkspaceId("ws_default"),
+      fromSeq: 4,
+      currentSeq: 9,
+    };
+    const subGap = startInkadeRealtimeSyncSubscription({
+      queryClient,
+      baseUrl: "http://127.0.0.1:3456",
+      hasSyncEngine: () => engineActive,
+      fetch: makeSseStreamFetch(`event: sync.gap\ndata: ${JSON.stringify(gapEvent)}\n\n`),
+      setState: () => {},
+      setReconnectAttempt: () => {},
+      setLastEventSeq: () => {},
+      setActiveTools: () => {},
+      onSyncGap: () => {
+        syncGapPokes += 1;
+      },
+    });
+    await waitForCondition(() => syncGapPokes >= 1, { label: "sync.gap received" });
+    subGap.unsubscribe();
+    expect(syncGapPokes).toBe(1);
+    expect(invalidated.some((k) => k.includes('"workspace-summary"'))).toBe(true);
+
+    // Without SyncEngine: Sync V3 document entity.changed preserves legacy online invalidations.
+    invalidated.length = 0;
+    engineActive = false;
+    let fallbackReceived = 0;
+    const singleDocStream = `event: entity.changed\ndata: ${JSON.stringify(v3AndDerivedEvents[0])}\n\n`;
+    const subNoEngine = startInkadeRealtimeSyncSubscription({
+      queryClient,
+      baseUrl: "http://127.0.0.1:3456",
+      hasSyncEngine: () => engineActive,
+      fetch: makeSseStreamFetch(singleDocStream),
+      setState: () => {},
+      setReconnectAttempt: () => {},
+      setLastEventSeq: () => {},
+      setActiveTools: () => {},
+      onEvent: () => {
+        fallbackReceived += 1;
+      },
+    });
+
+    await waitForCondition(() => fallbackReceived >= 1, { label: "no-engine SSE event" });
+    subNoEngine.unsubscribe();
+    expect(fallbackReceived).toBe(1);
+    expect(invalidated.some((k) => k.includes('"documents"'))).toBe(true);
   });
 });

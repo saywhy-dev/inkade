@@ -779,7 +779,7 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   { file: "packages/sync-engine/src/browser/worker-protocol.ts", tests: V34B_SE_BROWSER_TESTS, minKillRatePct: 80 },
   { file: "packages/sdk/src/react/replica/replica-ast-query.ts", tests: ["packages/sdk/src/react/replica/replica-tasks.test.ts", "packages/sdk/src/react/replica/replica-hydrate.test.ts"], minKillRatePct: 80 },
   { file: "packages/sdk/src/react/replica/replica-tasks.ts", tests: ["packages/sdk/src/react/replica/replica-tasks.test.ts"], minKillRatePct: 80, sampleLimit: 40 },
-  { file: "packages/sdk/src/react/replica/replica-hydrate.ts", tests: ["packages/sdk/src/react/replica/replica-hydrate.test.ts", "packages/sdk/src/react/replica/replica-hydrate-invalidations.test.ts", "packages/sdk/src/react/replica/replica-hydrate-outline.test.ts"], minKillRatePct: 80, sampleLimit: 40 },
+  { file: "packages/sdk/src/react/replica/replica-hydrate.ts", tests: ["packages/sdk/src/react/replica/replica-hydrate.test.ts", "packages/sdk/src/react/replica/replica-hydrate-invalidations.test.ts", "packages/sdk/src/react/replica/replica-hydrate-outline.test.ts", "packages/sdk/src/react/replica/replica-hydrate-delta.test.ts"], minKillRatePct: 80, sampleLimit: 40 },
   {
     file: "packages/sdk/src/errors.ts",
     tests: ["packages/sdk/src/errors.test.ts"],

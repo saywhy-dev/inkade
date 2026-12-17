@@ -16,6 +16,13 @@ import {
   clearUnsavedNavigationBlocker,
   setUnsavedNavigationBlocker,
 } from "../../features/shell/workspace-shell-store.ts";
+import {
+  isRealtimeReplicaFresh,
+  SyncEngineProvider,
+  useOptionalSyncEngine,
+  type SyncEngineContextValue,
+} from "@inkade/sdk/react";
+import type { SyncEngine, SyncEngineState } from "@inkade/sync-engine";
 import type { EmbedConfig } from "../../lib/embed-config.ts";
 import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";
 import {
@@ -484,6 +491,164 @@ describe("useAppShellLifecycle navigation guard, online offline-queue flush & Ta
         { label: "SSE reconnected cleanly after resetAfterRelogin()" },
       );
       expect(sessionConnectivityStore.getState().phase).toBe("online");
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("sets pendingCatchupPull and invokes triggerPoke on SSE reconnect after drop until pull settles", async () => {
+    harness = installWebDomHarness({ url: "https://inkade.test/docs" });
+    Object.defineProperty(globalThis, "scrollTo", {
+      configurable: true,
+      writable: true,
+      value: () => {},
+    });
+    window.scrollTo = () => {};
+
+    let sseMode: "open" | "drop_500" = "open";
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/v1/events")) {
+        if (sseMode === "drop_500") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ error: { code: "UPSTREAM", message: "500" } }), {
+              status: 500,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        return Promise.resolve(
+          new Response(new ReadableStream(), {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    });
+
+    const listeners = new Set<(state: SyncEngineState) => void>();
+    let engineState: SyncEngineState = {
+      phase: "idle",
+      online: true,
+      isLeader: true,
+      namespace: "ns_web_shell",
+      clientId: "cli_web_shell",
+      serverInstanceId: "srv_1",
+      syncEpoch: "ep_1",
+      lastSeq: 1,
+      bootstrapComplete: true,
+      pendingCount: 0,
+      inFlightCount: 0,
+      conflictCount: 0,
+      deadLetterCount: 0,
+      pendingBlobCount: 0,
+      mergeReviewCount: 0,
+      lastSyncAt: "2026-12-01T00:00:00.000Z",
+      lastError: null,
+      quotaDegradedLevel: 0,
+      droppedLegacyMutationsCount: 0,
+      protocolMismatchBlocked: false,
+    };
+    let pokeCount = 0;
+    const fakeEngine = {
+      getState: () => engineState,
+      subscribe: (listener: (state: SyncEngineState) => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      triggerPoke: () => {
+        pokeCount += 1;
+        engineState = { ...engineState, phase: "syncing" };
+        for (const l of listeners) l(engineState);
+      },
+    } as unknown as SyncEngine;
+
+    const emitIdleSettled = () => {
+      engineState = {
+        ...engineState,
+        phase: "idle",
+        lastSeq: engineState.lastSeq + 1,
+        lastSyncAt: "2026-12-01T00:00:01.000Z",
+      };
+      for (const l of listeners) l(engineState);
+    };
+
+    const fakeReplicaStore = {
+      namespace: "ns_web_shell",
+      getMeta: () => Promise.resolve(null),
+      putMeta: () => Promise.resolve(),
+      getEntity: () => Promise.resolve(null),
+      listEntities: () => Promise.resolve([]),
+      applyEntriesMonotonic: () => Promise.resolve({ appliedCount: 0, skippedStaleCount: 0, appliedEntities: [], deletedEntities: [] }),
+      deleteEntity: () => Promise.resolve(),
+      deleteByRoot: () => Promise.resolve(0),
+      computeLocalBucketChecksums: () => Promise.resolve([]),
+      listEntitiesForChecksumBucket: () => Promise.resolve([]),
+      applyResolvedServerEntity: () => Promise.resolve(),
+      clearAll: () => Promise.resolve(),
+      selfHealReset: () => Promise.resolve(),
+    };
+
+    const ctxRef: { current: SyncEngineContextValue | null } = { current: null };
+    let lifecycleApi!: ReturnType<typeof useAppShellLifecycle>;
+    function ShellWithProbe() {
+      ctxRef.current = useOptionalSyncEngine();
+      lifecycleApi = useAppShellLifecycle(DEFAULT_EMBED_CONFIG);
+      return <Outlet />;
+    }
+    const rootRoute = createRootRoute({ component: ShellWithProbe });
+    const docsRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/docs",
+      component: () => <div data-page="docs">Docs</div>,
+    });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([docsRoute]),
+      history: createMemoryHistory({ initialEntries: ["/docs"] }),
+    });
+
+    const queryClient = createTestQueryClient();
+    const handle = await renderWithApp(
+      <SyncEngineProvider engine={fakeEngine} replicaStore={fakeReplicaStore as never} queryClient={queryClient}>
+        <RouterProvider router={router} />
+      </SyncEngineProvider>,
+      { container: harness.container, client, queryClient },
+    );
+
+    try {
+      await waitForCondition(
+        () => lifecycleApi?.realtime.state === "connected" && isRealtimeReplicaFresh(ctxRef.current),
+        { label: "initial connected & fresh" },
+      );
+
+      // Simulate manual reconnect restart (`retryRealtime`) while upstream momentarily drops, then recovers.
+      sseMode = "drop_500";
+      act(() => {
+        lifecycleApi.retryRealtime();
+      });
+      await waitForCondition(
+        () => Boolean(ctxRef.current) && !isRealtimeReplicaFresh(ctxRef.current),
+        { label: "dropped SSE clears freshness" },
+      );
+
+      sseMode = "open";
+      await waitForCondition(
+        () => lifecycleApi.realtime.state === "connected" && pokeCount >= 1,
+        { label: "reconnected SSE triggered catchup poke" },
+      );
+      expect(ctxRef.current?.realtimeFreshness?.getSnapshot().pendingCatchupPull).toBe(true);
+      expect(isRealtimeReplicaFresh(ctxRef.current)).toBe(false);
+
+      emitIdleSettled();
+      await waitForCondition(() => isRealtimeReplicaFresh(ctxRef.current) === true, {
+        label: "isRealtimeReplicaFresh true after catchup settled",
+      });
     } finally {
       await handle.unmount();
     }

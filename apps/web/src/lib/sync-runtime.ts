@@ -1,8 +1,7 @@
-import { ObjectReplicaController } from "@inkade/sdk";
+import { createSyncRuntimeCoordinator } from "@inkade/sdk";
 import {
   SingleTabLeaderElector,
   type SyncEngine,
-  type SyncEngineState,
 } from "@inkade/sync-engine";
 import {
   BrowserTabRpcClient,
@@ -31,10 +30,6 @@ import {
   HEALTHY_DEGRADED_STATE,
   type RuntimeMutableState,
 } from "./sync-runtime/runtime-methods.ts";
-import {
-  createFencedOutboxStoreWrapper,
-  createFencedReplicaStoreWrapper,
-} from "./sync-runtime/store-fence-wrappers.ts";
 import {
   assertWebRuntimeWriteAllowed,
   ensureWebSessionController,
@@ -79,46 +74,26 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
   };
   const storageBundle = createRuntimeStorageBundle({ options, namespace, writerGeneration });
   const { sqliteHandle, storageBackend, searchIndex, disposeSearch } = storageBundle;
-  const replicaHolder: { controller: ObjectReplicaController | null } = { controller: null };
   let engineRef: SyncEngine | null = null;
-  const hasPendingOutbox = (): boolean => {
-    if (!engineRef) return false;
-    const st = engineRef.getState();
-    return st.pendingCount > 0 || st.inFlightCount > 0;
-  };
-  const isBootstrapping = (): boolean => {
-    if (!engineRef) return false;
-    return engineRef.getState().phase === "bootstrapping";
-  };
-  const replicaStore = createFencedReplicaStoreWrapper(storageBundle.replicaStore, {
-    assertAllowed: assertWriteAllowed,
-    onReplicaChange: (delta) => {
-      if (!delta.reset && (hasPendingOutbox() || isBootstrapping())) {
-        return;
+  const coordinator = createSyncRuntimeCoordinator({
+    replicaStore: storageBundle.replicaStore,
+    outboxStore: storageBundle.outboxStore,
+    assertWriteAllowed,
+    isWriteAllowed: () => {
+      try {
+        assertWriteAllowed();
+        return true;
+      } catch {
+        return false;
       }
-      replicaHolder.controller?.handleReplicaChange({
-        ...(delta.upserts ? { upserts: delta.upserts } : {}),
-        ...(delta.deletes ? { deletes: delta.deletes } : {}),
-        ...(delta.reset ? { reset: true } : {}),
-        reason: delta.reset ? "replica_reset" : "replica_delta",
-      });
+    },
+    onBackgroundError: (context, error) => {
+      console.warn(`[sync-runtime] objectReplica ${context} failed`, error);
     },
   });
-  const outboxStore = createFencedOutboxStoreWrapper(storageBundle.outboxStore, {
-    assertAllowed: assertWriteAllowed,
-    onOutboxMutated: () => {
-      if (!replicaHolder.controller) return;
-      void replicaHolder.controller.refreshFromStores().catch((error: unknown) => {
-        console.warn("[sync-runtime] objectReplica outbox refresh failed", error);
-      });
-    },
-  });
-  const objectReplica = new ObjectReplicaController({
-    replicaStore,
-    outboxStore,
-    suppressSyncEngineStateInvalidation: true,
-  });
-  replicaHolder.controller = objectReplica;
+  const replicaStore = coordinator.observedReplicaStore;
+  const outboxStore = coordinator.observedOutboxStore;
+  const objectReplica = coordinator.replicaController;
 
   const canAttachTabRpc =
     !options.embed &&
@@ -167,8 +142,7 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
           writerGeneration,
           isSelfLeader: () => engineRef?.getState().isLeader ?? false,
           onCommitted: () => {
-            if (!replicaHolder.controller) return;
-            void replicaHolder.controller.refreshFromStores().catch((error: unknown) => {
+            void coordinator.refreshFromStores().catch((error: unknown) => {
               console.warn("[sync-runtime] objectReplica rpc fallback refresh failed", error);
             });
           },
@@ -225,27 +199,12 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
     onLeaderChange: (isLeader) => {
       if (isLeader) tabRpcClient?.notifySelfPromoted();
     },
-    onLocalProjection: (event) => objectReplica.handleLocalProjection(event).then(() => undefined),
+    onLocalProjection: (event) => coordinator.handleLocalProjection(event),
   });
   engineRef = engine;
 
-  let prevSyncState: SyncEngineState | null = engine.getState();
-  const unsubscribeEngine = engine.subscribe(() => {
+  const unsubscribeEngine = coordinator.attachEngine(engine, () => {
     snapshots.emitSnapshot();
-    const nextState = engine.getState();
-    objectReplica.handleSyncEngineState(nextState, prevSyncState);
-    if (
-      prevSyncState === null ||
-      nextState.lastSeq !== prevSyncState.lastSeq ||
-      nextState.pendingCount !== prevSyncState.pendingCount ||
-      nextState.inFlightCount !== prevSyncState.inFlightCount ||
-      nextState.conflictCount !== prevSyncState.conflictCount
-    ) {
-      void objectReplica.refreshFromStores().catch((error: unknown) => {
-        console.warn("[sync-runtime] failed refreshing objectReplica from outbox", error);
-      });
-    }
-    prevSyncState = nextState;
   });
   let removeListenersCleanup: () => void = options.deferGlobalRegistrationUntilStart
     ? () => {}
@@ -305,7 +264,9 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
     tabRpcClient,
     unregisterDiagnostics,
     removeListeners,
-    unsubscribeEngine,
+    unsubscribeEngine: () => {
+      coordinator.dispose();
+    },
     clearListeners: snapshots.clearListeners,
     closeStores,
     disposeSearch,
@@ -331,6 +292,7 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
     untrackActiveWebSyncRuntime(runtimeRegistration);
     removeListeners();
     unsubscribeEngine();
+    coordinator.dispose();
     await flushAndCloseForUpdate();
     snapshots.clearListeners();
   };

@@ -159,41 +159,38 @@ export function createExpoSqliteExecutor(db: ExpoSqliteDatabaseLike): SqliteExec
     return nextRun;
   };
 
-  if (typeof db.withExclusiveTransactionAsync !== "function") {
-    return {
-      ...base,
-      batch: (statements) => {
-        if (statements.length === 0) return Promise.resolve([]);
-        return enqueueQueue(async () => {
-          await base.exec("BEGIN IMMEDIATE");
-          try {
-            const results = await executeSqliteBatchStatementsSequentially(base, statements);
-            await base.exec("COMMIT");
-            return results;
-          } catch (err) {
-            try {
-              await base.exec("ROLLBACK");
-            } catch (rollbackErr) {
-              console.warn("[mobile-sync-sqlite] Batch rollback failed:", rollbackErr);
-            }
-            throw err;
-          }
-        });
-      },
-    };
-  }
+  const withExclusiveTx =
+    typeof db.withExclusiveTransactionAsync === "function"
+      ? db.withExclusiveTransactionAsync.bind(db)
+      : null;
 
-  const withExclusiveTx = db.withExclusiveTransactionAsync.bind(db);
   const runTransaction = <T>(fn: (tx: SqliteExecutor) => Promise<T> | T): Promise<T> =>
     enqueueQueue(async () => {
-      const results: T[] = [];
-      await withExclusiveTx(async (txn) => {
-        results.push(await fn(createExpoStatementExecutor(txn)));
-      });
-      for (const value of results) {
-        return value;
+      if (withExclusiveTx !== null) {
+        const results: T[] = [];
+        await withExclusiveTx(async (txn) => {
+          results.push(await fn(createExpoStatementExecutor(txn)));
+        });
+        for (const value of results) {
+          return value;
+        }
+        throw new Error("SQLite transaction exited without completing");
       }
-      throw new Error("SQLite transaction exited without completing");
+      await base.exec("BEGIN IMMEDIATE");
+      try {
+        // Inside an active transaction, pass the non-transactional statement executor `base`
+        // so inner `tx.batch(...)` runs sequentially instead of nesting `BEGIN IMMEDIATE`.
+        const result = await fn(base);
+        await base.exec("COMMIT");
+        return result;
+      } catch (err) {
+        try {
+          await base.exec("ROLLBACK");
+        } catch (rollbackErr) {
+          console.warn("[mobile-sync-sqlite] Transaction rollback failed:", rollbackErr);
+        }
+        throw err;
+      }
     });
 
   return {

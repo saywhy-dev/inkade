@@ -29,7 +29,7 @@ import {
   type ReadReplicaEntityCommentsFilter,
   type ReadReplicaEntityLinksParams,
 } from "./replica-readers.ts";
-import { readReplicaTasks, readReplicaTaskSubtasks } from "./replica-tasks.ts";
+import { readReplicaTask, readReplicaTasks, readReplicaTaskSubtasks } from "./replica-tasks.ts";
 
 const DEFAULT_TASK_PAGE_SIZE = 200;
 const DEFAULT_COMMENT_PAGE_SIZE = 100;
@@ -38,6 +38,14 @@ export interface CacheSyncSetOptions {
   readonly updatedAt?: number | undefined;
   /** Online background hydration skips error/unsettled queries so authoritative HTTP errors are never masked. */
   readonly skipUnsettled?: boolean | undefined;
+  /** Delta hydration restricts reads/writes strictly to queries with active observers (`type: "active"`). */
+  readonly activeOnly?: boolean | undefined;
+  /** Optional specific task IDs touched in this delta (bounding individual `task(id)` reads). */
+  readonly targetTaskIds?: ReadonlySet<string> | undefined;
+  /** Deleted task IDs whose cached `task(id)` queries should be pruned cleanly. */
+  readonly deletedTaskIds?: ReadonlySet<string> | undefined;
+  /** When `true` (e.g., space/doc/project delete or reset), verify active `task(id)` caches exist. */
+  readonly removeMissingTasks?: boolean | undefined;
 }
 
 function shouldSkipSyncTarget(
@@ -121,7 +129,11 @@ export async function syncTaskCachesFromReplica(
     return pending;
   };
 
-  for (const q of queryClient.getQueryCache().findAll({ queryKey: inkadeQueryKeys.tasksPrefix() })) {
+  const queryType = options?.activeOnly ? "active" : "all";
+  const taskListQueries = queryClient
+    .getQueryCache()
+    .findAll({ queryKey: inkadeQueryKeys.tasksPrefix(), type: queryType });
+  for (const q of taskListQueries) {
     if (shouldSkipSyncTarget(q, options)) continue;
     const key = q.queryKey;
     if (key.length === 3 && (isPlainRecord(key[2]) || key[2] === undefined)) {
@@ -148,7 +160,7 @@ export async function syncTaskCachesFromReplica(
 
   for (const q of queryClient
     .getQueryCache()
-    .findAll({ queryKey: inkadeQueryKeys.taskSubtasksPrefix() })) {
+    .findAll({ queryKey: inkadeQueryKeys.taskSubtasksPrefix(), type: queryType })) {
     if (shouldSkipSyncTarget(q, options)) continue;
     const key = q.queryKey;
     if (key.length !== 3 || typeof key[2] !== "string" || !key[2] || key[2].startsWith("__")) {
@@ -156,6 +168,29 @@ export async function syncTaskCachesFromReplica(
     }
     const subtasks = await readReplicaTaskSubtasks(replicaStore, key[2] as TaskId);
     queryClient.setQueryData(key, subtasks, setOpts);
+  }
+
+  for (const q of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: inkadeQueryKeys.taskPrefix(), type: queryType })) {
+    if (shouldSkipSyncTarget(q, options)) continue;
+    const key = q.queryKey;
+    if (key.length !== 3 || typeof key[2] !== "string" || !key[2]) continue;
+    const taskId = key[2] as TaskId;
+    if (
+      options?.targetTaskIds &&
+      !options.targetTaskIds.has(taskId) &&
+      !options.deletedTaskIds?.has(taskId) &&
+      !options.removeMissingTasks
+    ) {
+      continue;
+    }
+    const task = await readReplicaTask(replicaStore, taskId);
+    if (task !== null) {
+      queryClient.setQueryData(key, task, setOpts);
+    } else if (options?.removeMissingTasks || options?.deletedTaskIds?.has(taskId)) {
+      queryClient.removeQueries({ queryKey: key, exact: true });
+    }
   }
 }
 
@@ -192,7 +227,10 @@ export async function syncCommentCachesFromReplica(
 
   for (const q of queryClient
     .getQueryCache()
-    .findAll({ queryKey: inkadeQueryKeys.entityCommentsPrefix() })) {
+    .findAll({
+      queryKey: inkadeQueryKeys.entityCommentsPrefix(),
+      type: options?.activeOnly ? "active" : "all",
+    })) {
     if (shouldSkipSyncTarget(q, options)) continue;
     const key = q.queryKey;
     const isListKey = key.length === 3 && (isPlainRecord(key[2]) || key[2] === undefined);
@@ -251,7 +289,10 @@ export async function syncEntityLinkCachesFromReplica(
   const setOpts = toSetDataOptions(options);
   for (const q of queryClient
     .getQueryCache()
-    .findAll({ queryKey: inkadeQueryKeys.entityLinksPrefix() })) {
+    .findAll({
+      queryKey: inkadeQueryKeys.entityLinksPrefix(),
+      type: options?.activeOnly ? "active" : "all",
+    })) {
     if (shouldSkipSyncTarget(q, options)) continue;
     const key = q.queryKey;
     if (key.length !== 3 || (!isPlainRecord(key[2]) && key[2] !== undefined)) continue;
@@ -268,7 +309,9 @@ function collectCachedAttachmentsById(
   const byId = new Map<AttachmentId, AttachmentRecord>();
   for (const q of queryClient
     .getQueryCache()
-    .findAll({ queryKey: inkadeQueryKeys.attachmentsPrefix() })) {
+    .findAll({
+      queryKey: inkadeQueryKeys.attachmentsPrefix(),
+    })) {
     const data = q.state.data;
     if (!Array.isArray(data)) continue;
     for (const item of data) {
@@ -310,7 +353,10 @@ async function syncAttachmentCachesFromReplica(
 
   for (const q of queryClient
     .getQueryCache()
-    .findAll({ queryKey: inkadeQueryKeys.entityAttachmentsPrefix() })) {
+    .findAll({
+      queryKey: inkadeQueryKeys.entityAttachmentsPrefix(),
+      type: options?.activeOnly ? "active" : "all",
+    })) {
     if (shouldSkipSyncTarget(q, options)) continue;
     const key = q.queryKey;
     if (key.length !== 3 || (!isPlainRecord(key[2]) && key[2] !== undefined)) continue;
@@ -327,7 +373,10 @@ async function syncAttachmentCachesFromReplica(
 
   for (const q of queryClient
     .getQueryCache()
-    .findAll({ queryKey: inkadeQueryKeys.attachmentsPrefix() })) {
+    .findAll({
+      queryKey: inkadeQueryKeys.attachmentsPrefix(),
+      type: options?.activeOnly ? "active" : "all",
+    })) {
     if (shouldSkipSyncTarget(q, options)) continue;
     const key = q.queryKey;
     if (key.length !== 3 || (!isPlainRecord(key[2]) && key[2] !== undefined)) continue;

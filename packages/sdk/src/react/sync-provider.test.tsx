@@ -88,6 +88,7 @@ import {
   type UseLocalFirstTaskMutationsResult,
 } from "./sync/index.ts";
 import {
+  isRealtimeReplicaFresh,
   SyncEngineContext,
   SyncEngineProvider,
   useOptionalSyncEngine,
@@ -1892,6 +1893,7 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
 
     function RealtimeHarness(): null {
       useInkadeRealtimeSync(queryClient, { enabled: true });
+      useInkadeDocument(pokedDocId);
       return null;
     }
 
@@ -2543,6 +2545,173 @@ describe("Sync V3 prose.patch & D5 fail-closed guard", () => {
       await waitForCondition(() => observed.online === false, { label: "online switched false" });
       expect(renders.onlineSelector).toBe(baseOnline + 1);
       expect(renders.handle - baseHandle).toBe(0);
+    } finally {
+      queryClient.clear();
+      await mount.unmount();
+      await engine.stop();
+    }
+  });
+
+  test("SyncEngineProvider scheduleHydration, 50ms delta coalescing, and zero-rerender isRealtimeReplicaFresh gating", async () => {
+    const queryClient = createTrackedQueryClient();
+    const replicaStore = new MemoryReplicaStore(TEST_NAMESPACE);
+    const outboxStore = new MemoryOutboxStore(TEST_NAMESPACE);
+    const docId = asDocumentId("doc_sched_fresh_1");
+    await replicaStore.applyEntriesMonotonic(
+      [
+        makeStoredEntity(
+          "document",
+          docId,
+          makeTestDocument({ id: docId, spaceId: asSpaceId("spc_1"), title: "Initial Doc", version: 1 }),
+          {
+            spaceId: asSpaceId("spc_1"),
+            scopeRootType: "document",
+            scopeRootId: docId,
+            version: 1,
+            syncSeq: 1,
+          },
+        ),
+      ],
+      [],
+      { syncEpoch: "epoch_sched", lastSeq: 1, bootstrapComplete: true, bootstrapPhase: "ready" },
+    );
+
+    let pullSeq = 1;
+    let releasePull!: () => void;
+    let nextPullGate: Promise<void> | null = null;
+    const engine = new SyncEngine({
+      namespace: TEST_NAMESPACE,
+      replicaStore,
+      outboxStore,
+      leaderElector: new SingleTabLeaderElector(),
+      fallbackPullIntervalMs: 0,
+      localDebounceMs: 0,
+      initialOnline: true,
+      transport: createTestTransport({
+        pull: async (): Promise<SyncPullResponse> => {
+          if (nextPullGate) {
+            await nextPullGate;
+          }
+          pullSeq += 1;
+          return {
+            protocolVersion: SYNC_SCHEMA_VERSION,
+            entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
+            serverInstanceId: "srv_sched_1",
+            syncEpoch: "epoch_sched",
+            serverCurrentSeq: pullSeq,
+            scopeHash: "scope_1",
+            entries: [
+              {
+                entityType: "document",
+                entityId: docId,
+                op: "put",
+                syncSeq: pullSeq,
+                spaceId: asSpaceId("spc_1"),
+                scopeRootType: "document",
+                scopeRootId: docId,
+                data: makeTestDocument({
+                  id: docId,
+                  spaceId: asSpaceId("spc_1"),
+                  title: "Pulled via Catchup",
+                  version: 2,
+                }),
+              },
+            ],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: pullSeq,
+            workspaceSchemaVersion: 1,
+          };
+        },
+      }),
+    });
+    await engine.start();
+
+    const scheduledQueue: Array<() => void> = [];
+    const scheduleHydration = (run: () => void): (() => void) => {
+      scheduledQueue.push(run);
+      return () => {
+        const idx = scheduledQueue.indexOf(run);
+        if (idx >= 0) scheduledQueue.splice(idx, 1);
+      };
+    };
+
+    const inactiveTasksKey = inkadeQueryKeys.tasks({});
+    queryClient.setQueryData(inactiveTasksKey, []);
+
+    const handleRenders = { count: 0 };
+    const ctxRef: { current: SyncEngineContextValue | null } = { current: null };
+
+    function HandleProbe(): null {
+      handleRenders.count += 1;
+      ctxRef.current = useOptionalSyncEngine();
+      return null;
+    }
+
+    function DocObserverProbe(): null {
+      useInkadeDocument(docId);
+      return null;
+    }
+
+    const mount = await mountInDom(
+      <QueryClientProvider client={queryClient}>
+        <SyncEngineProvider
+          engine={engine}
+          replicaStore={replicaStore}
+          outboxStore={outboxStore}
+          queryClient={queryClient}
+          scheduleHydration={scheduleHydration}
+        >
+          <HandleProbe />
+          <DocObserverProbe />
+        </SyncEngineProvider>
+      </QueryClientProvider>,
+    );
+
+    try {
+      const ctx = expectDefined(ctxRef.current, "syncCtx");
+      const baseRenders = handleRenders.count;
+
+      // Initially false before realtimeConnected becomes true.
+      expect(isRealtimeReplicaFresh(ctx)).toBe(false);
+      expect(isRealtimeReplicaFresh(null)).toBe(false);
+      expect(isRealtimeReplicaFresh({ ...ctx, replicaStore: null })).toBe(false);
+
+      ctx.realtimeFreshness?.setRealtimeConnected(true);
+      expect(isRealtimeReplicaFresh(ctx)).toBe(true);
+      // External store signal causes zero SyncEngineProvider subtree re-renders.
+      expect(handleRenders.count).toBe(baseRenders);
+
+      // requestCatchupPull blocks freshness while pull & scheduled hydration remain pending.
+      nextPullGate = new Promise<void>((resolve) => {
+        releasePull = resolve;
+      });
+      ctx.realtimeFreshness?.requestCatchupPull();
+      expect(isRealtimeReplicaFresh(ctx)).toBe(false);
+
+      releasePull();
+      nextPullGate = null;
+
+      await waitForCondition(() => scheduledQueue.length > 0, {
+        label: "scheduleHydration received coalesced delta callback",
+      });
+      // Still false until scheduledHydration executes and finishes!
+      expect(isRealtimeReplicaFresh(ctx)).toBe(false);
+      const runScheduled = scheduledQueue.shift()!;
+      act(() => {
+        runScheduled();
+      });
+
+      await waitForCondition(
+        () =>
+          queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(docId))?.title ===
+          "Pulled via Catchup",
+        { label: "active doc hydrated through scheduleHydration" },
+      );
+      await waitForCondition(() => isRealtimeReplicaFresh(ctx) === true, {
+        label: "isRealtimeReplicaFresh restored after catchup & hydration",
+      });
+      expect(handleRenders.count).toBe(baseRenders);
     } finally {
       queryClient.clear();
       await mount.unmount();

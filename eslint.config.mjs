@@ -592,7 +592,7 @@ export default [
   },
   {
     files: [
-      "apps/web/src/**/*.{ts,tsx,mts,cts}",
+      "apps/web/src/**/*.test.{ts,tsx,mts,cts}",
       "apps/clipper/src/**/*.{ts,tsx,mts,cts}",
       "packages/editor-host/src/**/*.{ts,tsx,mts,cts}",
     ],
@@ -613,12 +613,71 @@ export default [
     },
   },
   {
+    files: ["apps/web/src/**/*.{ts,tsx,mts,cts}"],
+    ignores: ["**/*.test.{ts,tsx,mts,cts}"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@inkade/editor",
+              allowTypeImports: true,
+              message:
+                "Do not import runtime values from the @inkade/editor barrel; use @inkade/editor/core, @inkade/editor/render, @inkade/editor/composer, @inkade/editor/template, @inkade/editor/article, @inkade/editor/outline, or @inkade/editor/reader.",
+            },
+            {
+              name: "@inkade/sdk",
+              importNames: ["ObjectReplicaController"],
+              allowTypeImports: true,
+              message:
+                "Web production code must obtain ObjectReplicaController through createSyncRuntimeCoordinator / SyncRuntimeCoordinator instead of importing ObjectReplicaController directly.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["apps/mobile/app/**/*.{ts,tsx,mts,cts}", "apps/mobile/src/**/*.{ts,tsx,mts,cts}"],
+    ignores: [
+      "apps/mobile/src/components/**/*.{ts,tsx}",
+      "apps/mobile/src/lib/**/*.{ts,tsx}",
+      "**/*.test.{ts,tsx,mts,cts}",
+    ],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@inkade/sdk",
+              importNames: ["ObjectReplicaController"],
+              allowTypeImports: true,
+              message:
+                "Mobile production code must obtain ObjectReplicaController through createSyncRuntimeCoordinator / SyncRuntimeCoordinator instead of importing ObjectReplicaController directly.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ["apps/mobile/src/components/**/*.{ts,tsx}", "apps/mobile/src/lib/**/*.{ts,tsx}"],
     ignores: ["**/*.test.ts", "**/*.test.tsx"],
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
         {
+          paths: [
+            {
+              name: "@inkade/sdk",
+              importNames: ["ObjectReplicaController"],
+              allowTypeImports: true,
+              message:
+                "Mobile production code must obtain ObjectReplicaController through createSyncRuntimeCoordinator / SyncRuntimeCoordinator instead of importing ObjectReplicaController directly.",
+            },
+          ],
           patterns: [
             {
               group: [

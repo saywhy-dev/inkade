@@ -395,6 +395,19 @@ module.exports = {
         path: "^apps/mobile/src/storage/sync-sqlite-store\\.ts$",
       },
     },
+    {
+      name: "apps-sync-via-runtime-coordinator",
+      severity: "error",
+      comment:
+        "Web and Mobile production code must wire ObjectReplicaController through SyncRuntimeCoordinator rather than importing object-replica.ts directly.",
+      from: {
+        path: "^apps/(?:web|mobile)/(?:src|app)/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: "^packages/sdk/src/controllers/object-replica\\.ts$",
+      },
+    },
   ],
   options: {
     doNotFollow: {

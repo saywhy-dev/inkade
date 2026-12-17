@@ -1,13 +1,24 @@
-import type { InkadeClient, ObjectReplicaController } from "@inkade/sdk";
+import type { FetchLike, InkadeClient, ObjectReplicaController } from "@inkade/sdk";
 import {
   hydrateQueryClientFromReplica,
   InkadeSdkProvider,
   SyncEngineProvider,
+  useInkadeRealtimeSync,
+  useOptionalSyncEngine,
   type ActiveEditorRebaseRegistry,
 } from "@inkade/sdk/react";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import type { QueryClient } from "@tanstack/react-query";
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   createConfiguredInkadeClient,
   createDisconnectedInkadeClient,
@@ -83,12 +94,163 @@ export function useOptionalMobileObjectReplicaController(): ObjectReplicaControl
   return useContext(MobileObjectReplicaContext);
 }
 
+export type MobileAppStateValue = "active" | "background" | "inactive" | "unknown" | "extension";
+
+export interface MobileAppStateAdapter {
+  getCurrentState(): MobileAppStateValue;
+  subscribe(listener: (nextState: MobileAppStateValue) => void): () => void;
+}
+
+function resolveReactNativeAppState(): MobileAppStateAdapter | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const rn = require("react-native") as {
+      readonly AppState?: {
+        readonly currentState?: string;
+        readonly addEventListener?: (
+          type: "change",
+          listener: (state: string) => void,
+        ) => { remove(): void } | void;
+      };
+    };
+    const appState = rn?.AppState;
+    const addEventListener = appState?.addEventListener;
+    if (!appState || typeof addEventListener !== "function") {
+      return null;
+    }
+    return {
+      getCurrentState: () =>
+        (typeof appState.currentState === "string"
+          ? appState.currentState
+          : "active") as MobileAppStateValue,
+      subscribe: (listener) => {
+        const sub = addEventListener.call(appState, "change", (next) => {
+          listener(next as MobileAppStateValue);
+        });
+        return () => {
+          sub?.remove();
+        };
+      },
+    };
+  } catch {
+    // intentional-fallback: Non-RN test environment fallback degrades cleanly to active state.
+    return null;
+  }
+}
+
+interface MobileForegroundRealtimeBridgeProps {
+  readonly queryClient: QueryClient;
+  readonly isOnline: boolean;
+  readonly isSessionConnected: boolean;
+  readonly realtimeFetch?: FetchLike | undefined;
+  readonly appStateAdapter?: MobileAppStateAdapter | undefined;
+}
+
+/**
+ * Isolated internal SSE bridge inside `<SyncEngineProvider>`. Owns `AppState` and realtime
+ * subscription state without re-rendering the `<MobileSdkSyncProvider>` subtree.
+ */
+function MobileForegroundRealtimeBridge({
+  queryClient,
+  isOnline,
+  isSessionConnected,
+  realtimeFetch,
+  appStateAdapter,
+}: MobileForegroundRealtimeBridgeProps): null {
+  const resolvedAdapter = useMemo(
+    () => appStateAdapter ?? resolveReactNativeAppState(),
+    [appStateAdapter],
+  );
+  const [appState, setAppState] = useState<MobileAppStateValue>(() =>
+    resolvedAdapter ? resolvedAdapter.getCurrentState() : "active",
+  );
+  const syncCtx = useOptionalSyncEngine();
+
+  useEffect(() => {
+    if (!resolvedAdapter) {
+      setAppState("active");
+      return;
+    }
+    setAppState(resolvedAdapter.getCurrentState());
+    return resolvedAdapter.subscribe((nextState) => {
+      setAppState(nextState);
+    });
+  }, [resolvedAdapter]);
+
+  const sseEnabled = appState === "active" && isOnline && isSessionConnected;
+  const realtime = useInkadeRealtimeSync(queryClient, {
+    enabled: sseEnabled,
+    ...(realtimeFetch ? { fetch: realtimeFetch } : {}),
+  });
+
+  const prevAppStateRef = useRef<MobileAppStateValue>(appState);
+  const prevOnlineRef = useRef<boolean>(isOnline);
+  const prevEngineRef = useRef(syncCtx?.engine ?? null);
+  const catchupTriggeredOnResumeRef = useRef(false);
+  const sawRealtimeDropRef = useRef(false);
+
+  useEffect(() => {
+    const currentEngine = syncCtx?.engine ?? null;
+    if (prevEngineRef.current !== currentEngine) {
+      prevEngineRef.current = currentEngine;
+      prevAppStateRef.current = appState;
+      prevOnlineRef.current = isOnline;
+      catchupTriggeredOnResumeRef.current = false;
+      sawRealtimeDropRef.current = false;
+      return;
+    }
+
+    const prevAppState = prevAppStateRef.current;
+    const prevOnline = prevOnlineRef.current;
+    prevAppStateRef.current = appState;
+    prevOnlineRef.current = isOnline;
+
+    const resumedForeground = prevAppState !== "active" && appState === "active";
+    const recoveredOnline = !prevOnline && isOnline && appState === "active";
+
+    if (sseEnabled && currentEngine && (resumedForeground || recoveredOnline)) {
+      catchupTriggeredOnResumeRef.current = true;
+      sawRealtimeDropRef.current = false;
+      syncCtx?.realtimeFreshness?.requestCatchupPull();
+      return;
+    }
+
+    if (!sseEnabled) {
+      catchupTriggeredOnResumeRef.current = false;
+    }
+  }, [appState, isOnline, sseEnabled, syncCtx]);
+
+  useEffect(() => {
+    if (!sseEnabled) {
+      sawRealtimeDropRef.current = false;
+      return;
+    }
+    if (realtime.state === "reconnecting" || realtime.state === "fatal") {
+      sawRealtimeDropRef.current = true;
+      return;
+    }
+    if (realtime.state === "connected") {
+      const shouldCatchupOnReconnect =
+        sawRealtimeDropRef.current && !catchupTriggeredOnResumeRef.current;
+      sawRealtimeDropRef.current = false;
+      catchupTriggeredOnResumeRef.current = false;
+      if (shouldCatchupOnReconnect) {
+        syncCtx?.realtimeFreshness?.requestCatchupPull();
+      }
+    }
+  }, [realtime.state, sseEnabled, syncCtx]);
+
+  return null;
+}
+
 export interface MobileSdkSyncProviderProps {
   readonly children: React.ReactNode;
   readonly queryClient?: QueryClient | undefined;
   readonly controller?: OfflineSyncController | undefined;
   readonly rebaseRegistry?: ActiveEditorRebaseRegistry | undefined;
   readonly createClient?: MobileClientFactory | undefined;
+  readonly realtimeFetch?: FetchLike | undefined;
+  readonly appStateAdapter?: MobileAppStateAdapter | undefined;
 }
 
 /**
@@ -103,6 +265,8 @@ export function MobileSdkSyncProvider({
   controller = mobileOfflineSyncController,
   rebaseRegistry = mobileEditorRebaseRegistry,
   createClient = createConfiguredInkadeClient,
+  realtimeFetch,
+  appStateAdapter,
 }: MobileSdkSyncProviderProps): React.ReactElement {
   const connection = useAppStore((s) => s.connection);
   const isOnline = useAppStore((s) => s.isOnline);
@@ -181,6 +345,13 @@ export function MobileSdkSyncProvider({
         rebaseRegistry={rebaseRegistry}
         replicaStore={activeSession?.observedReplicaStore ?? null}
       >
+        <MobileForegroundRealtimeBridge
+          appStateAdapter={appStateAdapter}
+          isOnline={isOnline}
+          isSessionConnected={connected !== null}
+          queryClient={queryClient}
+          realtimeFetch={realtimeFetch}
+        />
         <MobileObjectReplicaContext.Provider value={activeSession?.replicaController ?? null}>
           {children}
         </MobileObjectReplicaContext.Provider>

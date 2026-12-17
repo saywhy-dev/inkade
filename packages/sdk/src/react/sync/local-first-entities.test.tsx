@@ -39,7 +39,7 @@ import {
   type ReplicaSyncMeta,
   type SyncTransport,
 } from "@inkade/sync-engine";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import React, { act } from "react";
@@ -1077,13 +1077,24 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
     expect(storedBlobs).toHaveLength(1);
     expect(storedBlobs[0]?.blobId).toBe(attId);
 
+    const activeTasksObs = new QueryObserver(qc, { queryKey: tasksFilterKey, queryFn: () => [], staleTime: Infinity });
+    const activeSummaryObs = new QueryObserver(qc, { queryKey: inkadeQueryKeys.workspaceSummary(), queryFn: () => null, staleTime: Infinity });
+    const unsubTasks = activeTasksObs.subscribe(() => undefined);
+    const unsubSummary = activeSummaryObs.subscribe(() => undefined);
+
     invalidatedPrefixes.length = 0;
-    await hydrateQueryClientFromReplica(qc, replicaStore, { online: true });
+    await hydrateQueryClientFromReplica(qc, replicaStore, {
+      online: true,
+      delta: { upserts: [{ entityType: "task", entityId: parentTaskId }] },
+    });
     expect(invalidatedPrefixes).toContain(JSON.stringify(inkadeQueryKeys.tasksPrefix()));
     expect(invalidatedPrefixes).toContain(JSON.stringify(inkadeQueryKeys.workspaceSummary()));
+    expect(qc.getQueryState(tasksInfiniteKey)?.isInvalidated).toBe(true);
     invalidatedPrefixes.length = 0;
-    await hydrateQueryClientFromReplica(qc, replicaStore, { online: true });
+    await hydrateQueryClientFromReplica(qc, replicaStore, { online: true, delta: {} });
     expect(invalidatedPrefixes.length).toBe(0);
+    unsubTasks();
+    unsubSummary();
 
     // When replica lacks workflow_state rows before bootstrap finishes, resolveDefaultTaskStatusId falls back to cached workflowStates
     await replicaStore.deleteEntity("workflow_state", wstId);
