@@ -25,7 +25,6 @@ import { DeadLetterQueueSection } from "../../components/DeadLetterQueueSection.
 import { HoldConfirmButton } from "../../components/HoldConfirmButton.tsx";
 import {
   ConfirmActionSheet,
-  InsetGroup,
   MobileButton,
   MobileCard,
   MobileRow,
@@ -270,7 +269,7 @@ export function SyncHealthContent({
             onRetry={(id) => void deadLetterController.retry(id)}
           />
         ) : (
-          <InsetGroup surface="elevated" padding={14}>
+          <MobileCard surface="elevated" padding={14}>
             <Text
               testID="settings-deadletter-empty"
               maxFontSizeMultiplier={1.25}
@@ -278,7 +277,7 @@ export function SyncHealthContent({
             >
               {t("mobile.settings.syncDeadLetterEmpty")}
             </Text>
-          </InsetGroup>
+          </MobileCard>
         )}
       </View>
 

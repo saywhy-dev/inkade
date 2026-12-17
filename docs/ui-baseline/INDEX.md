@@ -3,7 +3,7 @@
 > **Showcase 基线快照**：`d1d86fe4`（Wave 0–4B 后的基线，采集源：隔离 Showcase 实例，含 7 Space / 文档 / 任务 / 收件箱 / AI 线程 / 批注）<br>
 > **Wave 1–4 收口复拍**：`db5a1032`（2026-12-13，隔离实例 `127.0.0.1:43210` + 一次性数据目录，复拍 `daily/{desktop-1440-light,desktop-1440-dark}`、`inbox/desktop-1440-light`、`tasks/{board-1440-light,agenda-1440-light,desktop-1440-dark}` 共 6 帧，其余帧沿用 `d1d86fe4`）<br>
 > **Workspace Trust & Continuity + Wave 3A–3D 复拍**：`ff6753de`（v4，2026-12-15，复拍 `daily/mobile-390-light`、`overlays/quick-capture-1440` 共 2 帧）+ `4f69d91a`（v5，2026-12-15，复拍 `graph/desktop-1440-light`、`tasks/agenda-1440-light`、`threads/desktop-1440-light` 共 3 帧）+ `6acc8c4b`（v6，2026-12-15，Tag 高对比柔彩精修后复拍 `library/{table,board,list}-1440-light`、`tasks/{board-1440-light,desktop-1440-dark}`、`inbox/desktop-1440-light`、`daily/desktop-1440-light` 共 7 帧）<br>
-> **原生 Android 15 实机基线**：`c076af1b`（2026-12-17，Pixel 7 Android 15 模拟器 V2.3 Release APK 14/14 经典主流程 + 7/7 新增 V2.3 屏全绿、0 fatal，更新 `mobile-android/` 共 22 张代表帧：连接、Daily、Inbox、Library、Tasks 列表/Agenda/未排期池、Space Hub、Project 详情、Threads、Search、Capture 常规/多态切换、文档阅读/编辑/修订、设置 Hub/外观浅暗/阅读排版/同步健康/工作区）<br>
+> **原生 Android 15 实机基线**：`6600fee5`+P2（2026-12-17，Android 15 `g1scan` 模拟器 · Expo SDK 58 Release APK 14/14 经典主流程 + 6/6 扩展 V2.3 屏全绿、0 fatal、22/22 视觉复检通过，更新 `mobile-android/` 共 22 张代表帧：连接、Daily、Inbox、Library、Tasks 列表/Agenda 含定时块/未排期池、Space Hub、Project 详情、Threads、Search、Capture 常规/多态切换、文档阅读/编辑/修订、设置 Hub/外观浅暗/阅读排版/同步健康/工作区）<br>
 > **机器清单**：[manifest.json](./manifest.json)（82 张精选代表图：78 张实机页面态 + 4 张 Linear 2026 标杆参考，含 22 张原生 Android 15 V2.3 基线帧）  
 > **更新规范**：见 [README.md](./README.md) · **历史视觉专项账本**：[../VISUAL-AND-UX-DEFECT-AUDIT-RECORD.md](../VISUAL-AND-UX-DEFECT-AUDIT-RECORD.md) · **历史视觉专项计划**：[../UIUX-CRAFT-REMEDIATION-PLAN.md](../UIUX-CRAFT-REMEDIATION-PLAN.md)
 
@@ -76,7 +76,7 @@
 
 ## 12. 原生移动端 Android 15 实机基线（`apps/mobile` · V2.3）
 
-> 采集版本：`c076af1b` · `2026-12-17T02:05:30.185Z` · Pixel 7 Android 15 模拟器 · V2.3 Release APK 14/14 主流程 + 7/7 扩展屏全绿（0 fatal）。
+> 采集版本：`6600fee5`+P2 · `2026-12-17T07:14:17.000Z` · Android 15 `g1scan` 模拟器 · Expo SDK 58 Release APK 14/14 主流程 + 6/6 扩展屏全绿（0 fatal，22/22 视觉复检通过）。
 
 | 截图 | Route | 文件 | 核心源码 |
 | :--- | :--- | :--- | :--- |

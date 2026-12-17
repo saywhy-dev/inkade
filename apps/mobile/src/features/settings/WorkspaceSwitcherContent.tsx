@@ -104,7 +104,7 @@ export function WorkspaceSwitcherContent({
   let listContent: React.ReactNode;
   if (workspaces.length > 0) {
     listContent = (
-      <InsetGroup surface="elevated" padding={16} testID="settings-workspace-card">
+      <InsetGroup surface="elevated" padding={0} testID="settings-workspace-card">
         {workspaces.map((workspace, index) => {
           const isActive = workspace.workspaceId === activeWorkspaceId;
           const isSwitching = switchingId === workspace.workspaceId;
@@ -122,7 +122,7 @@ export function WorkspaceSwitcherContent({
               key={workspace.workspaceId}
               testID={`settings-workspace-row-${workspace.workspaceId}`}
               surface="elevated"
-              inset="none"
+              inset="screen"
               selected={isActive}
               showDivider={index < workspaces.length - 1}
               disabled={!isOnline || switchingId !== null}
