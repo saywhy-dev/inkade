@@ -17,7 +17,7 @@ export interface ReplicaDocumentSnapshot {
   readonly syncSeq: number;
 }
 
-function normalizeStoredDocument(doc: DocumentRecord): DocumentRecord {
+export function normalizeStoredDocument(doc: DocumentRecord): DocumentRecord {
   const contentMarkdown = typeof doc.contentMarkdown === "string" ? doc.contentMarkdown : "";
   const contentText =
     typeof doc.contentText === "string" ? doc.contentText : markdownToPlainText(contentMarkdown);

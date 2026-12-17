@@ -27,16 +27,24 @@ export async function hydrateDocumentListsFromReplica(
   options?: {
     readonly updatedAt?: number | undefined;
     readonly online?: boolean | undefined;
+    readonly activeOnly?: boolean | undefined;
+    readonly deletedDocumentIds?: ReadonlySet<string> | undefined;
+    readonly deletedSpaceIds?: ReadonlySet<string> | undefined;
   },
 ): Promise<void> {
   const preserveExistingOnlineLists = options?.online === true;
+  const activeOnly = options?.activeOnly === true;
+  const deletedDocIds = options?.deletedDocumentIds;
+  const deletedSpaceIds = options?.deletedSpaceIds;
+  const hasExplicitDeletions =
+    (deletedDocIds?.size ?? 0) > 0 || (deletedSpaceIds?.size ?? 0) > 0;
   const setDataOpts =
     options?.updatedAt !== undefined ? { updatedAt: options.updatedAt } : undefined;
   /**
    * Online background sync ticks never replace server-authoritative lists (preserving FTS5 `q`
    * rankings and freshly REST-created docs not yet pulled into the replica), but they do
    * monotonically upgrade existing list rows when the synced replica carries a strictly newer
-   * server version (`incoming.version > cached.version`).
+   * server version (`incoming.version > cached.version`) and prune explicitly deleted docs/spaces.
    */
   const setListSafely = (
     queryKey: readonly unknown[],
@@ -52,22 +60,36 @@ export async function hydrateDocumentListsFromReplica(
       queryClient.setQueryData(queryKey, value, setDataOpts ?? { updatedAt: 0 });
       return;
     }
-    const upgraded = mergeMonotonicOnlineDocumentList(existing, value);
+    const baseExisting = hasExplicitDeletions
+      ? existing.filter(
+          (doc) =>
+            !(deletedDocIds?.has(doc.id) || deletedSpaceIds?.has(doc.spaceId)),
+        )
+      : existing;
+    const prunedChanged = baseExisting.length !== existing.length;
+    const upgraded = mergeMonotonicOnlineDocumentList(baseExisting, value);
     if (upgraded) {
       queryClient.setQueryData(queryKey, upgraded, setDataOpts);
+    } else if (prunedChanged) {
+      queryClient.setQueryData(queryKey, baseExisting, setDataOpts);
     }
   };
   const cachedQueries = queryClient
     .getQueryCache()
-    .findAll({ queryKey: inkadeQueryKeys.documentsPrefix() });
+    .findAll({
+      queryKey: inkadeQueryKeys.documentsPrefix(),
+      type: activeOnly ? "active" : "all",
+    });
 
-  const defaultList = await readReplicaDocuments(replicaStore, {});
-  setListSafely(inkadeQueryKeys.documents({}), defaultList);
+  if (!activeOnly) {
+    const defaultList = await readReplicaDocuments(replicaStore, {});
+    setListSafely(inkadeQueryKeys.documents({}), defaultList);
+  }
 
   for (const query of cachedQueries) {
     if (isDocumentListFilterQueryKey(query.queryKey)) {
       const filter = query.queryKey[2];
-      if (Object.keys(filter).length === 0) continue;
+      if (!activeOnly && Object.keys(filter).length === 0) continue;
       if (preserveExistingOnlineLists && filter.trashedOnly === true) continue;
       // Online FTS5 search lists (`q`) cannot be replicated by substring matching: never touch
       // an already-populated server search list during an online sync tick.
@@ -82,11 +104,14 @@ export async function hydrateDocumentListsFromReplica(
       setListSafely(query.queryKey, filtered);
       continue;
     }
-    if (!preserveExistingOnlineLists && isInfiniteDocumentListQueryKey(query.queryKey)) {
+    if ((!preserveExistingOnlineLists || hasExplicitDeletions) && isInfiniteDocumentListQueryKey(query.queryKey)) {
       if (query.state.data === undefined && query.state.fetchStatus === "fetching") {
         continue;
       }
       const filter = query.queryKey[2];
+      if (preserveExistingOnlineLists && Boolean(filter.q?.trim())) {
+        continue;
+      }
       const filtered = await readReplicaDocuments(replicaStore, filter);
       queryClient.setQueryData(
         query.queryKey,
@@ -95,6 +120,9 @@ export async function hydrateDocumentListsFromReplica(
       );
     }
   }
-  await syncInboxFeedCachesFromReplica(queryClient, replicaStore, options);
+  await syncInboxFeedCachesFromReplica(queryClient, replicaStore, {
+    online: options?.online,
+    activeOnly,
+  });
 }
 

@@ -1,14 +1,16 @@
 import {
   isCustomEntityType,
-  isPlainRecord,
-  type CustomEntityType,
   type DocumentId,
   type OpenEntityType,
 } from "@inkade/core";
-import type { LocalReplicaStore, ReplicaSyncMeta, StoredSyncEntity } from "@inkade/sync-engine";
 import type { QueryClient } from "@tanstack/react-query";
 import { inkadeInvalidations, type InvalidationSink } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
+import {
+  SYNCED_ENTITY_CACHE_REGISTRY,
+  type ReplicaFirstSyncedEntityType,
+  type ResolvedDirtyDelta,
+} from "./synced-entity-registry.ts";
 
 type RefetchType = "all" | "none";
 
@@ -44,8 +46,20 @@ class InvalidationCollector implements InvalidationSink {
     void this.invalidateQueries({ queryKey });
   }
 
-  flush(queryClient: QueryClient): void {
+  flush(queryClient: QueryClient, activeOnlyMode = false): void {
     for (const entry of this.entries.values()) {
+      if (activeOnlyMode && entry.refetchType !== "none") {
+        // In Delta mode, inactive queries were ALREADY invalidated synchronously via
+        // `invalidateQueries({ queryKey, exact: true, refetchType: "none" })`. Only emit live
+        // refetches when at least one active query exists under `entry.queryKey` so inactive
+        // caches never receive redundant refetch-eligible invalidation calls.
+        const hasActive =
+          queryClient.getQueryCache().findAll({ queryKey: entry.queryKey, type: "active" }).length >
+          0;
+        if (!hasActive) {
+          continue;
+        }
+      }
       void queryClient.invalidateQueries(
         {
           queryKey: entry.queryKey,
@@ -58,33 +72,9 @@ class InvalidationCollector implements InvalidationSink {
   }
 }
 
-interface NonDocReplicaWatermarkState {
-  readonly lastPushAt: number | null;
-  readonly signatures: ReadonlyMap<OpenEntityType, string>;
-}
-
-const NON_DOC_WATERMARK_TYPES = [
-  "task",
-  "project",
-  "project_milestone",
-  "workflow_state",
-  "entity_comment",
-  "entity_link",
-  "object_blob",
-  "attachment_meta",
-  "object_type",
-  "entity_property_schema",
-  "space",
-  "saved_view",
-  "document_template",
-  "workspace_tag",
-  "entity_tag",
-] as const satisfies readonly OpenEntityType[];
-
 const PENDING_DERIVED_INVALIDATION = new WeakSet<QueryClient>();
 const PENDING_NON_DOC_INVALIDATION = new WeakMap<QueryClient, Set<OpenEntityType>>();
 const PENDING_DOC_DELTA_IDS = new WeakMap<QueryClient, Set<DocumentId>>();
-const NON_DOC_WATERMARK_STATE = new WeakMap<QueryClient, NonDocReplicaWatermarkState>();
 const WAS_PENDING_OUTBOX = new WeakSet<QueryClient>();
 
 export interface OnlineDerivedInvalidationInput {
@@ -93,93 +83,8 @@ export interface OnlineDerivedInvalidationInput {
   readonly changedDocumentIds?: readonly DocumentId[] | undefined;
   readonly appliedDocumentIds: ReadonlySet<DocumentId>;
   readonly changedNonDocEntityTypes?: ReadonlySet<OpenEntityType> | undefined;
+  readonly dirty?: ResolvedDirtyDelta | undefined;
   readonly hasPendingOutbox?: boolean | undefined;
-}
-
-function buildSyncedEntitySignature(entities: readonly StoredSyncEntity[]): string {
-  const parts: string[] = [];
-  for (const entity of entities) {
-    if (entity.syncSeq <= 0) continue;
-    parts.push(`${entity.entityId}:${entity.syncSeq}:${entity.version ?? ""}:${entity.updatedAt}`);
-  }
-  parts.sort();
-  return parts.join("|");
-}
-
-function extractCustomEntityTypes(
-  objectTypeEntities: readonly StoredSyncEntity[],
-  previousSignatures: ReadonlyMap<OpenEntityType, string> | undefined,
-): CustomEntityType[] {
-  const discovered = new Set<CustomEntityType>();
-  for (const entity of objectTypeEntities) {
-    if (isCustomEntityType(entity.entityId)) discovered.add(entity.entityId);
-    if (isPlainRecord(entity.data) && typeof entity.data.typeId === "string" && isCustomEntityType(entity.data.typeId)) {
-      discovered.add(entity.data.typeId);
-    }
-  }
-  if (previousSignatures) {
-    for (const key of previousSignatures.keys()) {
-      if (isCustomEntityType(key)) discovered.add(key);
-    }
-  }
-  return [...discovered];
-}
-
-/**
- * Compares settled (`syncSeq > 0`) non-document V3 replica entities against the last online
- * hydration watermark so pure non-doc Sync push/pull deltas refresh caches without false loops.
- */
-export async function collectChangedNonDocEntityTypes(
-  queryClient: QueryClient,
-  replicaStore: LocalReplicaStore,
-  meta: ReplicaSyncMeta | null,
-  isOffline: boolean,
-  hasPendingOutbox: boolean,
-): Promise<ReadonlySet<OpenEntityType>> {
-  const changed = new Set<OpenEntityType>();
-  if (isOffline) return changed;
-  if (hasPendingOutbox) {
-    WAS_PENDING_OUTBOX.add(queryClient);
-    return changed;
-  }
-
-  const prevState = NON_DOC_WATERMARK_STATE.get(queryClient);
-  const perType = await Promise.all(
-    NON_DOC_WATERMARK_TYPES.map(async (entityType) => [
-      entityType,
-      await replicaStore.listEntities(entityType),
-    ] as const),
-  );
-  const nextMap = new Map<OpenEntityType, string>(
-    perType.map(([entityType, rows]) => [entityType, buildSyncedEntitySignature(rows)] as const),
-  );
-  const objectTypeEntry = perType.find(([entityType]) => entityType === "object_type");
-  const customTypes = extractCustomEntityTypes(objectTypeEntry?.[1] ?? [], prevState?.signatures);
-  if (customTypes.length > 0) {
-    const customPairs = await Promise.all(
-      customTypes.map(async (customType) => [
-        customType,
-        buildSyncedEntitySignature(await replicaStore.listEntities(customType)),
-      ] as const),
-    );
-    for (const [customType, sig] of customPairs) {
-      nextMap.set(customType, sig);
-    }
-  }
-
-  for (const [entityType, nextSig] of nextMap) {
-    const prevSig = prevState?.signatures.get(entityType) ?? "";
-    if (!prevState ? nextSig.length > 0 : nextSig !== prevSig) {
-      changed.add(entityType);
-    }
-  }
-
-  NON_DOC_WATERMARK_STATE.set(queryClient, {
-    lastPushAt: meta?.lastPushAt ?? null,
-    signatures: nextMap,
-  });
-  WAS_PENDING_OUTBOX.delete(queryClient);
-  return changed;
 }
 
 function collectReplicaHydratedKeyStaleness(
@@ -198,7 +103,9 @@ function collectReplicaHydratedKeyStaleness(
   for (const documentId of input.changedDocumentIds ?? []) {
     collector.stale(inkadeQueryKeys.document(documentId));
     collector.stale(inkadeQueryKeys.outlineNodes(documentId));
-    collector.stale(inkadeQueryKeys.entityComments({ targetType: "document", targetId: documentId }));
+    collector.stale(
+      inkadeQueryKeys.entityComments({ targetType: "document", targetId: documentId }),
+    );
     collector.stale(inkadeQueryKeys.entityCommentThreadsPrefix("document", documentId));
   }
 }
@@ -225,110 +132,171 @@ function collectDocumentDeltaInvalidations(
   }
 }
 
-const NON_DOC_DELTA_INVALIDATORS: Readonly<Record<string, (collector: InvalidationCollector) => void>> = {
-  task: (collector) => inkadeInvalidations.taskChanged(collector),
-  project: (collector) => inkadeInvalidations.projectChanged(collector),
-  project_milestone: (collector) => inkadeInvalidations.projectMilestonesChanged(collector),
-  workflow_state: (collector) => inkadeInvalidations.workflowStateChanged(collector),
-  entity_comment: (collector) => {
-    inkadeInvalidations.entityCommentChanged(collector);
-    inkadeInvalidations.inboxFeedChanged(collector);
-  },
-  entity_link: (collector) => inkadeInvalidations.entityLinkChanged(collector),
-  object_blob: (collector) => inkadeInvalidations.attachmentBound(collector),
-  attachment_meta: (collector) => inkadeInvalidations.attachmentBound(collector),
-  object_type: (collector) => inkadeInvalidations.objectTypeChanged(collector),
-  entity_property_schema: (collector) => inkadeInvalidations.propertySchemaChanged(collector),
-  space: (collector) => inkadeInvalidations.spaceChanged(collector),
-  saved_view: (collector) => collector.refetch(inkadeQueryKeys.savedViews()),
-  document_template: (collector) => collector.refetch(inkadeQueryKeys.templatesPrefix()),
-  workspace_tag: (collector) => inkadeInvalidations.tagsChanged(collector),
-  entity_tag: (collector) => inkadeInvalidations.tagsChanged(collector),
-};
-
-function collectNonDocDeltaInvalidations(
+function collectEntityTypeDerivedInvalidations(
   collector: InvalidationCollector,
   entityTypes: ReadonlySet<OpenEntityType>,
+  dirty?: ResolvedDirtyDelta,
 ): void {
   for (const entityType of entityTypes) {
     if (isCustomEntityType(entityType)) {
       inkadeInvalidations.customObjectChanged(collector);
       continue;
     }
-    NON_DOC_DELTA_INVALIDATORS[entityType]?.(collector);
+    const descriptor = (
+      SYNCED_ENTITY_CACHE_REGISTRY as Readonly<
+        Record<string, (typeof SYNCED_ENTITY_CACHE_REGISTRY)[ReplicaFirstSyncedEntityType]>
+      >
+    )[entityType];
+    const dirtyIds = dirty?.idsByType.get(entityType) ?? new Set<string>();
+    descriptor?.invalidateOnlineDerived?.(collector, dirtyIds);
   }
 }
 
-function collectDerivedInvalidations(
+function flushDeferredDeltaQueues(
   queryClient: QueryClient,
   collector: InvalidationCollector,
   input: OnlineDerivedInvalidationInput,
 ): void {
-  const sawExplicitPull = (input.changedDocumentIds?.length ?? 0) > 0;
-  if (sawExplicitPull || input.appliedDocumentIds.size > 0) {
-    PENDING_DERIVED_INVALIDATION.add(queryClient);
-  }
-  const changedNonDoc = input.changedNonDocEntityTypes;
-  if (changedNonDoc && changedNonDoc.size > 0) {
-    let pendingSet = PENDING_NON_DOC_INVALIDATION.get(queryClient);
-    if (!pendingSet) {
-      pendingSet = new Set<OpenEntityType>();
-      PENDING_NON_DOC_INVALIDATION.set(queryClient, pendingSet);
-    }
-    for (const entityType of changedNonDoc) pendingSet.add(entityType);
-  }
-  if (input.hasPendingOutbox) {
+  const isDeltaMode = input.dirty !== undefined;
+  const canFlush = !input.hasPendingOutbox && (input.hasBootstrap || isDeltaMode);
+  if (!canFlush) {
     return;
   }
-  if (!sawExplicitPull && (!input.hasBootstrap || !input.replicaSteady)) return;
 
-  const hasDocPending = PENDING_DERIVED_INVALIDATION.has(queryClient);
-  const pendingNonDoc = PENDING_NON_DOC_INVALIDATION.get(queryClient);
-  if (!hasDocPending && (!pendingNonDoc || pendingNonDoc.size === 0)) return;
+  const hadPendingOutbox = WAS_PENDING_OUTBOX.has(queryClient);
+  const needsDerivedFlush = PENDING_DERIVED_INVALIDATION.has(queryClient);
+  const deferredDocIds = PENDING_DOC_DELTA_IDS.get(queryClient);
+  const deferredNonDoc = PENDING_NON_DOC_INVALIDATION.get(queryClient);
 
-  if (hasDocPending) {
+  if (hadPendingOutbox || needsDerivedFlush) {
+    WAS_PENDING_OUTBOX.delete(queryClient);
     PENDING_DERIVED_INVALIDATION.delete(queryClient);
+  }
+  if (deferredDocIds && deferredDocIds.size > 0) {
+    PENDING_DOC_DELTA_IDS.delete(queryClient);
+    collectDocumentDeltaInvalidations(collector, deferredDocIds);
+    if (!deferredNonDoc?.size) {
+      inkadeInvalidations.workspaceCounters(collector);
+      inkadeInvalidations.searchIndex(collector);
+      inkadeInvalidations.inboxFeedChanged(collector);
+    }
+  }
+  if (deferredNonDoc && deferredNonDoc.size > 0) {
+    PENDING_NON_DOC_INVALIDATION.delete(queryClient);
+    collectEntityTypeDerivedInvalidations(collector, deferredNonDoc, input.dirty);
     inkadeInvalidations.workspaceCounters(collector);
     inkadeInvalidations.searchIndex(collector);
+  }
+  const hasPendingDocOrTask =
+    (deferredDocIds?.size ?? 0) > 0 || (deferredNonDoc?.size ?? 0) > 0;
+  if (needsDerivedFlush && !isDeltaMode && !hasPendingDocOrTask) {
+    inkadeInvalidations.workspaceCounters(collector);
+    inkadeInvalidations.searchIndex(collector);
+    inkadeInvalidations.documentChanged(collector);
     inkadeInvalidations.graph(collector);
     inkadeInvalidations.taskChanged(collector);
     inkadeInvalidations.inboxFeedChanged(collector);
-  }
-  if (pendingNonDoc && pendingNonDoc.size > 0) {
-    PENDING_NON_DOC_INVALIDATION.delete(queryClient);
-    collectNonDocDeltaInvalidations(collector, pendingNonDoc);
+  } else if (needsDerivedFlush && isDeltaMode && !hasPendingDocOrTask) {
     inkadeInvalidations.workspaceCounters(collector);
     inkadeInvalidations.searchIndex(collector);
+    inkadeInvalidations.taskChanged(collector);
+    inkadeInvalidations.inboxFeedChanged(collector);
   }
 }
 
-/** Marks replica-hydrated caches stale and refetches derived queries on real pull deltas. */
+function deferOnlineInvalidations(
+  queryClient: QueryClient,
+  deltaDocIds: ReadonlySet<DocumentId>,
+  nonDocTypes: ReadonlySet<OpenEntityType>,
+): void {
+  WAS_PENDING_OUTBOX.add(queryClient);
+  PENDING_DERIVED_INVALIDATION.add(queryClient);
+  if (deltaDocIds.size > 0) {
+    let pending = PENDING_DOC_DELTA_IDS.get(queryClient);
+    if (!pending) {
+      pending = new Set<DocumentId>();
+      PENDING_DOC_DELTA_IDS.set(queryClient, pending);
+    }
+    for (const id of deltaDocIds) pending.add(id);
+  }
+  if (nonDocTypes.size > 0) {
+    let pendingNonDoc = PENDING_NON_DOC_INVALIDATION.get(queryClient);
+    if (!pendingNonDoc) {
+      pendingNonDoc = new Set<OpenEntityType>();
+      PENDING_NON_DOC_INVALIDATION.set(queryClient, pendingNonDoc);
+    }
+    for (const entityType of nonDocTypes) pendingNonDoc.add(entityType);
+  }
+}
+
+/**
+ * Invalidates derived/online-only caches from replica delta changes without scanning non-doc replica tables.
+ * In Delta mode (`input.dirty !== undefined`), inactive caches were already synchronously marked stale with
+ * `refetchType: "none"`, so only active derived queries trigger network refetches.
+ */
 export function invalidateOnlineDerivedCaches(
   queryClient: QueryClient,
   input: OnlineDerivedInvalidationInput,
 ): void {
   const collector = new InvalidationCollector();
-  collectReplicaHydratedKeyStaleness(collector, input);
-  const deltaIds = new Set<DocumentId>(input.changedDocumentIds ?? []);
-  for (const documentId of input.appliedDocumentIds) deltaIds.add(documentId);
-  const sawExplicitPull = (input.changedDocumentIds?.length ?? 0) > 0;
-  const canFlushDeltaRefetches =
-    !input.hasPendingOutbox && (sawExplicitPull || (input.hasBootstrap && input.replicaSteady));
-  if (canFlushDeltaRefetches) {
-    const deferredDeltaIds = PENDING_DOC_DELTA_IDS.get(queryClient);
-    if (deferredDeltaIds) {
-      PENDING_DOC_DELTA_IDS.delete(queryClient);
-      for (const documentId of deferredDeltaIds) deltaIds.add(documentId);
-    }
-    collectDocumentDeltaInvalidations(collector, deltaIds);
-  } else if (deltaIds.size > 0) {
-    let pendingDocIds = PENDING_DOC_DELTA_IDS.get(queryClient);
-    if (!pendingDocIds) {
-      pendingDocIds = new Set<DocumentId>();
-      PENDING_DOC_DELTA_IDS.set(queryClient, pendingDocIds);
-    }
-    for (const documentId of deltaIds) pendingDocIds.add(documentId);
+  const isDeltaMode = input.dirty !== undefined;
+
+  if (!isDeltaMode) {
+    collectReplicaHydratedKeyStaleness(collector, input);
   }
-  collectDerivedInvalidations(queryClient, collector, input);
-  collector.flush(queryClient);
+
+  const deltaDocIds = new Set<DocumentId>(input.changedDocumentIds ?? []);
+  for (const documentId of input.appliedDocumentIds) {
+    deltaDocIds.add(documentId);
+  }
+  if (input.dirty) {
+    for (const docId of input.dirty.documentIds) {
+      deltaDocIds.add(docId);
+    }
+  }
+
+  const nonDocTypes = new Set<OpenEntityType>(input.changedNonDocEntityTypes ?? []);
+  if (input.dirty) {
+    for (const entityType of input.dirty.dirtyTypes) {
+      if (entityType !== "document") {
+        nonDocTypes.add(entityType);
+      }
+    }
+  }
+
+  if (input.hasPendingOutbox) {
+    deferOnlineInvalidations(queryClient, deltaDocIds, nonDocTypes);
+    collector.flush(queryClient, isDeltaMode);
+    return;
+  }
+
+  const sawExplicitPull = (input.changedDocumentIds?.length ?? 0) > 0 || isDeltaMode;
+  const canFlushDeltaRefetches = sawExplicitPull || (input.hasBootstrap && input.replicaSteady);
+
+  if (canFlushDeltaRefetches) {
+    flushDeferredDeltaQueues(queryClient, collector, input);
+    if (deltaDocIds.size > 0) {
+      collectDocumentDeltaInvalidations(collector, deltaDocIds);
+    }
+    if (nonDocTypes.size > 0) {
+      collectEntityTypeDerivedInvalidations(collector, nonDocTypes, input.dirty);
+      inkadeInvalidations.workspaceCounters(collector);
+      inkadeInvalidations.searchIndex(collector);
+    }
+    if (deltaDocIds.size > 0 && nonDocTypes.size === 0) {
+      inkadeInvalidations.workspaceCounters(collector);
+      inkadeInvalidations.searchIndex(collector);
+      inkadeInvalidations.inboxFeedChanged(collector);
+    }
+    if (input.dirty?.reset) {
+      inkadeInvalidations.documentChanged(collector);
+      inkadeInvalidations.spaceChanged(collector);
+      inkadeInvalidations.taskChanged(collector);
+      inkadeInvalidations.workspaceCounters(collector);
+    }
+  } else {
+    deferOnlineInvalidations(queryClient, deltaDocIds, nonDocTypes);
+  }
+
+  collector.flush(queryClient, isDeltaMode);
 }

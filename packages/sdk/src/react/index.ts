@@ -1,5 +1,6 @@
 export * from "./provider.tsx";
 export {
+  isRealtimeReplicaFresh,
   SyncEngineProvider,
   useOptionalSyncEngine,
   useRegisterActiveEditorRebase,
@@ -7,9 +8,12 @@ export {
   useSyncEngineSelector,
   useSyncEngineState,
   useSyncProtocolMismatch,
+  type HydrationScheduler,
   type SyncEngineContextValue,
   type SyncEngineProviderProps,
   type SyncProtocolMismatchController,
+  type SyncRealtimeFreshnessController,
+  type SyncRealtimeFreshnessState,
 } from "./sync-provider.tsx";
 export * from "./sync/index.ts";
 export {

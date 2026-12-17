@@ -78,3 +78,8 @@ export {
   type ReplicaInvalidationEvent,
   type SettleCanonicalIdInput,
 } from "./object-replica.ts";
+export {
+  createSyncRuntimeCoordinator,
+  SyncRuntimeCoordinator,
+  type SyncRuntimeCoordinatorOptions,
+} from "./sync-runtime-coordinator.ts";

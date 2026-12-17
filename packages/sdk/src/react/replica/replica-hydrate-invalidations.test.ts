@@ -12,14 +12,16 @@ import {
   type ObjectTypeRecord,
 } from "@inkade/core";
 import { MemoryReplicaStore, type ReplicaSyncMeta } from "@inkade/sync-engine";
-import { type InfiniteData, InfiniteQueryObserver, QueryClient } from "@tanstack/react-query";
+import { type InfiniteData, InfiniteQueryObserver, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { inkadeQueryKeys } from "../../query-keys.ts";
-import { syncNonDocCachesFromReplica } from "./replica-cache-sync.ts";
 import {
   hydrateDocumentListsFromReplica,
   hydrateQueryClientFromReplica,
 } from "./replica-hydrate.ts";
-import { collectChangedNonDocEntityTypes } from "./replica-hydrate-invalidations.ts";
+import {
+  resolveDirtyDelta,
+  SYNCED_ENTITY_CACHE_REGISTRY,
+} from "./synced-entity-registry.ts";
 import { buildReplicaEntityRecord } from "./replica-readers.ts";
 
 const DOC_ID = asDocumentId("doc_hydrate_invalidation");
@@ -199,8 +201,8 @@ function bootstrappingMeta(lastSeq: number): ReplicaSyncMeta {
 }
 
 describe("Sync V3 object_type, object_blob, and custom:* hydration invalidations", () => {
-  test("collectChangedNonDocEntityTypes tracks object_type, object_blob, and custom:* safely without crashing", async () => {
-    const queryClient = new QueryClient();
+  test("SYNCED_ENTITY_CACHE_REGISTRY and Delta hydration track object_type, object_blob, and custom:* without full scans", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
     const store = await seedReplica("v3 custom hydrate", 1);
     const wsId = asWorkspaceId("ws_test");
     const spcId = asSpaceId("spc_test");
@@ -276,32 +278,48 @@ describe("Sync V3 object_type, object_blob, and custom:* hydration invalidations
     ]);
     await store.putMeta(steadyMeta(4));
 
-    const calls = trackInvalidations(queryClient);
-    await hydrateQueryClientFromReplica(queryClient, store, { online: true });
-    await syncNonDocCachesFromReplica(
-      queryClient,
-      store,
-      new Set([customType, "object_type", "object_blob"]),
-    );
+    const activeEntitiesKey = inkadeQueryKeys.entitiesQuery({ entityTypes: [customType] });
+    const inactiveAttKey = inkadeQueryKeys.entityAttachments({ entityType: customType });
+    queryClient.setQueryData(inactiveAttKey, []);
+    const obs = new QueryObserver(queryClient, {
+      queryKey: activeEntitiesKey,
+      queryFn: () => ({ items: [], nextCursor: null, hasMore: false }),
+    });
+    const unsub = obs.subscribe(() => undefined);
 
-    const changed = await collectChangedNonDocEntityTypes(
-      new QueryClient(),
-      store,
-      steadyMeta(4),
-      false,
-      false,
-    );
-    expect(changed.has("object_type")).toBe(true);
-    expect(changed.has("object_blob")).toBe(true);
-    expect(changed.has(customType)).toBe(true);
+    const dirty = await resolveDirtyDelta({
+      delta: {
+        upserts: [
+          { entityType: "object_type", entityId: customType },
+          { entityType: customType, entityId: objId },
+          { entityType: "object_blob", entityId: blobRecord.id },
+        ],
+      },
+      replicaStore: store,
+      hasOutlineOrDailyQueries: false,
+    });
+    expect(dirty.dirtyTypes.has("object_type")).toBe(true);
+    expect(dirty.dirtyTypes.has("object_blob")).toBe(true);
+    expect(dirty.dirtyTypes.has(customType)).toBe(true);
+    expect(SYNCED_ENTITY_CACHE_REGISTRY.document.collectionTokens).toContain("document");
+
+    const calls = trackInvalidations(queryClient);
+    await hydrateQueryClientFromReplica(queryClient, store, {
+      online: true,
+      delta: {
+        upserts: [
+          { entityType: "object_type", entityId: customType },
+          { entityType: customType, entityId: objId },
+          { entityType: "object_blob", entityId: blobRecord.id },
+        ],
+      },
+    });
+    unsub();
+
     expect(
       calls.some((c) => JSON.stringify(c.queryKey) === JSON.stringify(inkadeQueryKeys.entitiesQueryPrefix())),
     ).toBe(true);
-    expect(
-      calls.some(
-        (c) => JSON.stringify(c.queryKey) === JSON.stringify(inkadeQueryKeys.entityAttachmentsPrefix()),
-      ),
-    ).toBe(true);
+    expect(queryClient.getQueryState(inactiveAttKey)?.isInvalidated).toBe(true);
   });
 
   test("replica hydration invalidation passes cancelRefetch:false and keeps active fetchNextPage page 2", async () => {

@@ -1,0 +1,795 @@
+import { describe, expect, test } from "bun:test";
+import {
+  asDocumentId,
+  asEntityCommentId,
+  asOutlineNodeId,
+  asProjectId,
+  asSpaceId,
+  asTaskId,
+  asWorkspaceId,
+  type DocumentId,
+  type DocumentRecord,
+  type EntityCommentRecord,
+  type OutlineNode,
+  type ProjectWithTaskStats,
+  type Space,
+  type TaskRecord,
+} from "@inkade/core";
+import { MemoryReplicaStore, type ReplicaSyncMeta } from "@inkade/sync-engine";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { inkadeQueryKeys } from "../../query-keys.ts";
+import { FIXED_TEST_ISO, makeTestDocument, makeTestProject, makeTestTask } from "../../test-helpers.ts";
+import { hydrateQueryClientFromReplica } from "./replica-hydrate.ts";
+import { buildReplicaEntityRecord } from "./replica-readers.ts";
+
+const WS_ID = asWorkspaceId("ws_delta_perf");
+const SPC_A = asSpaceId("spc_delta_a");
+const SPC_DEL = asSpaceId("spc_delta_delete");
+
+function readyMeta(lastSeq: number): ReplicaSyncMeta {
+  return {
+    key: "primary",
+    syncEpoch: "ep_delta",
+    lastSeq,
+    scopeHash: null,
+    bootstrapComplete: true,
+    bootstrapPhase: "ready",
+    bootstrapStartSeq: null,
+    bootstrapCursor: null,
+    lastChecksumAt: null,
+    lastPullAt: null,
+    lastPushAt: null,
+    serverInstanceId: null,
+  };
+}
+
+function makeSpace(id: string, name: string): Space {
+  return {
+    id: asSpaceId(id),
+    workspaceId: WS_ID,
+    parentId: null,
+    name,
+    slug: name.toLowerCase().replace(/\s+/g, "-"),
+    icon: "book",
+    color: "indigo",
+    defaultKind: "article",
+    sortOrder: 0,
+    archivedAt: null,
+    createdAt: FIXED_TEST_ISO,
+    updatedAt: FIXED_TEST_ISO,
+  };
+}
+
+function makeOutlineNode(id: string, documentId: DocumentId, text: string): OutlineNode {
+  return {
+    id: asOutlineNodeId(id),
+    documentId,
+    parentNodeId: null,
+    orderKey: "a0",
+    contentMarkdown: text,
+    contentText: text,
+    checked: null,
+    collapsed: false,
+    authorType: "human",
+    authorId: null,
+    sourceBindingId: null,
+    createdAt: FIXED_TEST_ISO,
+    updatedAt: FIXED_TEST_ISO,
+    deletedAt: null,
+  };
+}
+
+function makeComment(id: string, spaceId: string, targetId: DocumentId, body: string): EntityCommentRecord {
+  return {
+    id: asEntityCommentId(id),
+    workspaceId: WS_ID,
+    spaceId: asSpaceId(spaceId),
+    targetType: "document",
+    targetId,
+    parentId: null,
+    anchorKind: "entity",
+    anchor: null,
+    bodyMarkdown: body,
+    color: "sky",
+    status: "open",
+    authorType: "human",
+    authorId: null,
+    authorName: "Owner",
+    bindingId: null,
+    trustTier: "owner_authored",
+    version: 1,
+    wakeEventId: null,
+    sentToAgentAt: null,
+    resolvedAt: null,
+    resolvedByType: null,
+    deletedAt: null,
+    createdAt: FIXED_TEST_ISO,
+    updatedAt: FIXED_TEST_ISO,
+  };
+}
+
+function mountActiveQuery(
+  queryClient: QueryClient,
+  queryKey: readonly unknown[],
+  initialData: unknown,
+  onHttpFetch: () => void,
+): () => void {
+  queryClient.setQueryData(queryKey, initialData);
+  const observer = new QueryObserver(queryClient, {
+    queryKey,
+    queryFn: () => {
+      onHttpFetch();
+      return new Promise(() => undefined);
+    },
+    staleTime: Infinity,
+  });
+  return observer.subscribe(() => undefined);
+}
+
+describe("P0-1 Delta hydration bounded RPC & inactive staleness", () => {
+  test("1,000 docs + 500 tasks: 2-doc + 1-task delta updates active docs with bounded reads and synchronously stales inactive /tasks with 0 RPC/HTTP", async () => {
+    const store = new MemoryReplicaStore("delta-1000-docs-500-tasks");
+    const entries = [];
+    for (let i = 1; i <= 1000; i += 1) {
+      const docId = asDocumentId(`doc_bulk_${i}`);
+      const doc = makeTestDocument({
+        id: docId,
+        workspaceId: WS_ID,
+        spaceId: SPC_A,
+        title: `Doc ${i} v1`,
+        slug: `doc-${i}`,
+        version: 1,
+      });
+      entries.push(
+        {
+          ...buildReplicaEntityRecord("document", docId, doc, {
+            spaceId: SPC_A,
+            scopeRootType: "document",
+            scopeRootId: docId,
+            version: 1,
+            updatedAt: FIXED_TEST_ISO,
+          }),
+          syncSeq: i,
+        },
+      );
+    }
+    for (let i = 1; i <= 500; i += 1) {
+      const taskId = asTaskId(`tsk_bulk_${i}`);
+      const task = makeTestTask({
+        id: taskId,
+        workspaceId: WS_ID,
+        spaceId: SPC_A,
+        title: `Task ${i} v1`,
+        sequenceNumber: i,
+        taskKey: `BLK-${i}`,
+        version: 1,
+      });
+      entries.push(
+        {
+          ...buildReplicaEntityRecord("task", taskId, task, {
+            spaceId: SPC_A,
+            scopeRootType: "task",
+            scopeRootId: taskId,
+            version: 1,
+            updatedAt: FIXED_TEST_ISO,
+          }),
+          syncSeq: 1000 + i,
+        },
+      );
+    }
+    await store.applyEntriesMonotonic(entries, [], readyMeta(1500));
+
+    // Mutate only 2 documents + 1 task in replica.
+    const doc1Id = asDocumentId("doc_bulk_1");
+    const doc2Id = asDocumentId("doc_bulk_2");
+    const doc999Id = asDocumentId("doc_bulk_999");
+    const doc500Id = asDocumentId("doc_bulk_500");
+    const task1Id = asTaskId("tsk_bulk_1");
+    const doc1V2 = makeTestDocument({ id: doc1Id, workspaceId: WS_ID, spaceId: SPC_A, title: "Doc 1 v2", slug: "doc-1", version: 2 });
+    const doc2V2 = makeTestDocument({ id: doc2Id, workspaceId: WS_ID, spaceId: SPC_A, title: "Doc 2 v2", slug: "doc-2", version: 2 });
+    const task1V2 = makeTestTask({ id: task1Id, workspaceId: WS_ID, spaceId: SPC_A, title: "Task 1 v2", sequenceNumber: 1, taskKey: "BLK-1", version: 2 });
+    await store.applyEntriesMonotonic([
+      { ...buildReplicaEntityRecord("document", doc1Id, doc1V2, { spaceId: SPC_A, scopeRootType: "document", scopeRootId: doc1Id, version: 2, updatedAt: FIXED_TEST_ISO }), syncSeq: 1501 },
+      { ...buildReplicaEntityRecord("document", doc2Id, doc2V2, { spaceId: SPC_A, scopeRootType: "document", scopeRootId: doc2Id, version: 2, updatedAt: FIXED_TEST_ISO }), syncSeq: 1502 },
+      { ...buildReplicaEntityRecord("task", task1Id, task1V2, { spaceId: SPC_A, scopeRootType: "task", scopeRootId: task1Id, version: 2, updatedAt: FIXED_TEST_ISO }), syncSeq: 1503 },
+    ]);
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    let inactiveHttpCount = 0;
+
+    // Active route observers: doc_1, doc_2, plus untouched doc_999.
+    const unsub1 = mountActiveQuery(queryClient, inkadeQueryKeys.document(doc1Id), makeTestDocument({ id: doc1Id, title: "Doc 1 v1", version: 1 }), () => undefined);
+    const unsub2 = mountActiveQuery(queryClient, inkadeQueryKeys.document(doc2Id), makeTestDocument({ id: doc2Id, title: "Doc 2 v1", version: 1 }), () => undefined);
+    const unsub999 = mountActiveQuery(queryClient, inkadeQueryKeys.document(doc999Id), makeTestDocument({ id: doc999Id, title: "Doc 999 v1", version: 1 }), () => undefined);
+
+    // Inactive /tasks route caches + untouched inactive doc_500.
+    const inactiveTasksListKey = inkadeQueryKeys.tasks({});
+    const inactiveTaskDetailKey = inkadeQueryKeys.task(task1Id);
+    const inactiveDocsListKey = inkadeQueryKeys.documents({ spaceId: SPC_A });
+    const inactiveDoc500Key = inkadeQueryKeys.document(doc500Id);
+
+    for (const [key, data] of [
+      [inactiveTasksListKey, []],
+      [inactiveTaskDetailKey, makeTestTask({ id: task1Id, title: "Task 1 v1", version: 1 })],
+      [inactiveDocsListKey, []],
+      [inactiveDoc500Key, makeTestDocument({ id: doc500Id, title: "Doc 500 v1", version: 1 })],
+    ] as const) {
+      queryClient.getQueryCache().build(queryClient, {
+        queryKey: key,
+        queryFn: () => {
+          inactiveHttpCount += 1;
+          return data;
+        },
+      });
+      queryClient.setQueryData(key, data);
+    }
+
+    // Instrument replica RPC counters after initial setup.
+    const getEntityCalls: string[] = [];
+    let listEntitiesCount = 0;
+    let queryAstCount = 0;
+    const origGetEntity = store.getEntity.bind(store);
+    const origListEntities = store.listEntities.bind(store);
+    const origQueryAst = store.queryEntitiesByAst.bind(store);
+    store.getEntity = async (entityType, entityId) => {
+      getEntityCalls.push(`${entityType}:${entityId}`);
+      return origGetEntity(entityType, entityId);
+    };
+    store.listEntities = async (entityType) => {
+      listEntitiesCount += 1;
+      return origListEntities(entityType);
+    };
+    store.queryEntitiesByAst = async (ast, scope) => {
+      queryAstCount += 1;
+      return origQueryAst(ast, scope);
+    };
+
+    await hydrateQueryClientFromReplica(queryClient, store, {
+      online: true,
+      delta: {
+        upserts: [
+          { entityType: "document", entityId: doc1Id },
+          { entityType: "document", entityId: doc2Id },
+          { entityType: "task", entityId: task1Id },
+        ],
+        deletes: [],
+        reset: false,
+      },
+    });
+
+    unsub1();
+    unsub2();
+    unsub999();
+
+    // Active docs updated; untouched active doc_999 untouched.
+    expect(queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(doc1Id))?.title).toBe("Doc 1 v2");
+    expect(queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(doc2Id))?.title).toBe("Doc 2 v2");
+    expect(queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(doc999Id))?.title).toBe("Doc 999 v1");
+
+    // Bounded SQLite reads: ONLY the 2 dirty active docs (zero tasks, zero bulk scans).
+    expect(getEntityCalls).toEqual([`document:${doc1Id}`, `document:${doc2Id}`]);
+    expect(listEntitiesCount).toBe(0);
+    expect(queryAstCount).toBe(0);
+
+    // P0-1: inactive /tasks and doc list caches synchronously stale with 0 HTTP fetches & 0 SQLite task reads.
+    expect(queryClient.getQueryState(inactiveTasksListKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(inactiveTaskDetailKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(inactiveDocsListKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(inactiveDoc500Key)?.isInvalidated).toBe(false);
+    expect(inactiveHttpCount).toBe(0);
+  });
+});
+
+describe("Cascade-delete fan-out from root delete deltas", () => {
+  test("root space deletion reconciles active child caches and marks inactive child caches stale with 0 SQLite/HTTP fan-out", async () => {
+    const store = new MemoryReplicaStore("delta-cascade-space");
+    const docId = asDocumentId("doc_in_spc_del");
+    const dailyDate = "2026-12-10";
+    const dailyDocId = asDocumentId("doc_daily_in_spc_del");
+    const nodeId = asOutlineNodeId("nod_in_spc_del");
+    const taskId = asTaskId("tsk_in_spc_del");
+    const projectId = asProjectId("prj_in_spc_del");
+    const commentId = asEntityCommentId("cmt_in_spc_del");
+
+    const space = makeSpace(SPC_DEL, "Deleted Space");
+    const doc = makeTestDocument({ id: docId, workspaceId: WS_ID, spaceId: SPC_DEL, title: "Doc in space" });
+    const dailyDoc = makeTestDocument({
+      id: dailyDocId,
+      workspaceId: WS_ID,
+      spaceId: SPC_DEL,
+      kind: "outline",
+      dailyDate,
+      title: "Daily in space",
+    });
+    const node = makeOutlineNode(nodeId, dailyDocId, "Daily item");
+    const task = makeTestTask({ id: taskId, workspaceId: WS_ID, spaceId: SPC_DEL, projectId, title: "Task in space" });
+    const project = makeTestProject({ id: projectId, workspaceId: WS_ID, spaceId: SPC_DEL, name: "Project in space" });
+    const comment = makeComment(commentId, SPC_DEL, docId, "Comment in space");
+
+    await store.applyEntriesMonotonic(
+      [
+        { ...buildReplicaEntityRecord("space", SPC_DEL, space, { spaceId: SPC_DEL, scopeRootType: "space", scopeRootId: SPC_DEL, updatedAt: FIXED_TEST_ISO }), syncSeq: 1 },
+        { ...buildReplicaEntityRecord("document", docId, doc, { spaceId: SPC_DEL, scopeRootType: "document", scopeRootId: docId, updatedAt: FIXED_TEST_ISO }), syncSeq: 2 },
+        { ...buildReplicaEntityRecord("document", dailyDocId, dailyDoc, { spaceId: SPC_DEL, scopeRootType: "document", scopeRootId: dailyDocId, updatedAt: FIXED_TEST_ISO }), syncSeq: 3 },
+        { ...buildReplicaEntityRecord("outline_node", nodeId, node, { spaceId: SPC_DEL, scopeRootType: "document", scopeRootId: dailyDocId, updatedAt: FIXED_TEST_ISO }), syncSeq: 4 },
+        { ...buildReplicaEntityRecord("task", taskId, task, { spaceId: SPC_DEL, scopeRootType: "task", scopeRootId: taskId, updatedAt: FIXED_TEST_ISO }), syncSeq: 5 },
+        { ...buildReplicaEntityRecord("project", projectId, project, { spaceId: SPC_DEL, scopeRootType: "project", scopeRootId: projectId, updatedAt: FIXED_TEST_ISO }), syncSeq: 6 },
+        { ...buildReplicaEntityRecord("entity_comment", commentId, comment, { spaceId: SPC_DEL, scopeRootType: "document", scopeRootId: docId, updatedAt: FIXED_TEST_ISO }), syncSeq: 7 },
+      ],
+      [],
+      readyMeta(7),
+    );
+
+    // Delete children + space in replica while emitting ONLY root space delete in delta.
+    await store.deleteByRoot("space", SPC_DEL);
+
+    const activeClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    let activeHttpFetches = 0;
+    const unsubs = [
+      mountActiveQuery(activeClient, inkadeQueryKeys.spaces(false), [space], () => { activeHttpFetches += 1; }),
+      mountActiveQuery(activeClient, inkadeQueryKeys.space(SPC_DEL), space, () => { activeHttpFetches += 1; }),
+      mountActiveQuery(activeClient, inkadeQueryKeys.documents({ spaceId: SPC_DEL }), [doc, dailyDoc], () => { activeHttpFetches += 1; }),
+      mountActiveQuery(activeClient, inkadeQueryKeys.document(docId), doc, () => { activeHttpFetches += 1; }),
+      mountActiveQuery(activeClient, inkadeQueryKeys.outlineNodes(dailyDocId), [node], () => { activeHttpFetches += 1; }),
+      mountActiveQuery(activeClient, inkadeQueryKeys.dailyOutline(dailyDate), { document: dailyDoc, nodes: [node], created: false }, () => { activeHttpFetches += 1; }),
+      mountActiveQuery(activeClient, inkadeQueryKeys.tasks({ spaceId: SPC_DEL }), [task], () => { activeHttpFetches += 1; }),
+      mountActiveQuery(activeClient, inkadeQueryKeys.task(taskId), task, () => { activeHttpFetches += 1; }),
+      mountActiveQuery(activeClient, inkadeQueryKeys.projects({ spaceId: SPC_DEL }), [{ ...project, taskStats: { totalTaskCount: 1, completedTaskCount: 0 } } satisfies ProjectWithTaskStats], () => { activeHttpFetches += 1; }),
+      mountActiveQuery(activeClient, inkadeQueryKeys.project(projectId), { ...project, taskStats: { totalTaskCount: 1, completedTaskCount: 0 } }, () => { activeHttpFetches += 1; }),
+      mountActiveQuery(activeClient, inkadeQueryKeys.entityComments({ targetType: "document", targetId: docId }), [comment], () => { activeHttpFetches += 1; }),
+    ];
+
+    await hydrateQueryClientFromReplica(activeClient, store, {
+      online: true,
+      delta: { deletes: [{ entityType: "space", entityId: SPC_DEL }] },
+    });
+    for (const u of unsubs) u();
+
+    expect(activeClient.getQueryData<readonly Space[]>(inkadeQueryKeys.spaces(false))).toEqual([]);
+    expect(activeClient.getQueryData(inkadeQueryKeys.space(SPC_DEL))).toBeUndefined();
+    expect(activeClient.getQueryData<readonly DocumentRecord[]>(inkadeQueryKeys.documents({ spaceId: SPC_DEL }))).toEqual([]);
+    expect(activeClient.getQueryData(inkadeQueryKeys.document(docId))).toBeUndefined();
+    expect(activeClient.getQueryData(inkadeQueryKeys.outlineNodes(dailyDocId))).toBeUndefined();
+    expect(activeClient.getQueryData(inkadeQueryKeys.dailyOutline(dailyDate))).toBeUndefined();
+    expect(activeClient.getQueryData<readonly TaskRecord[]>(inkadeQueryKeys.tasks({ spaceId: SPC_DEL }))).toEqual([]);
+    expect(activeClient.getQueryData(inkadeQueryKeys.task(taskId))).toBeUndefined();
+    expect(activeClient.getQueryData<readonly ProjectWithTaskStats[]>(inkadeQueryKeys.projects({ spaceId: SPC_DEL }))).toEqual([]);
+    expect(activeClient.getQueryData(inkadeQueryKeys.project(projectId))).toBeUndefined();
+    expect(activeClient.getQueryData<readonly EntityCommentRecord[]>(inkadeQueryKeys.entityComments({ targetType: "document", targetId: docId }))).toEqual([]);
+    void activeHttpFetches;
+
+    // Separately verify ALL inactive child queries become stale with 0 HTTP fetches & 0 SQLite child reads.
+    const inactiveClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    let inactiveHttpFetches = 0;
+    const inactiveKeys = [
+      inkadeQueryKeys.spaces(true),
+      inkadeQueryKeys.space(SPC_DEL),
+      inkadeQueryKeys.documents({ spaceId: SPC_DEL }),
+      inkadeQueryKeys.document(docId),
+      inkadeQueryKeys.outlineNodes(dailyDocId),
+      inkadeQueryKeys.dailyOutline(dailyDate),
+      inkadeQueryKeys.tasks({ spaceId: SPC_DEL }),
+      inkadeQueryKeys.task(taskId),
+      inkadeQueryKeys.projects({}),
+      inkadeQueryKeys.project(projectId),
+      inkadeQueryKeys.entityComments({ targetType: "document", targetId: docId }),
+      inkadeQueryKeys.entityCommentThreads("document", docId, "open"),
+    ] as const;
+    for (const key of inactiveKeys) {
+      inactiveClient.getQueryCache().build(inactiveClient, {
+        queryKey: key,
+        queryFn: () => {
+          inactiveHttpFetches += 1;
+          return null;
+        },
+      });
+      inactiveClient.setQueryData(
+        key,
+        key[1] === "daily" ? { document: dailyDoc, nodes: [node], created: false } : [],
+      );
+    }
+
+    await hydrateQueryClientFromReplica(inactiveClient, store, {
+      online: true,
+      delta: { deletes: [{ entityType: "space", entityId: SPC_DEL }] },
+    });
+
+    for (const key of inactiveKeys) {
+      expect(inactiveClient.getQueryState(key)?.isInvalidated).toBe(true);
+    }
+    expect(inactiveHttpFetches).toBe(0);
+  });
+
+  test("root document deletion reconciles active outline/daily/comment/task caches and stales inactive child caches", async () => {
+    const store = new MemoryReplicaStore("delta-cascade-doc");
+    const dailyDate = "2026-12-11";
+    const docDelId = asDocumentId("doc_root_del");
+    const docKeepId = asDocumentId("doc_root_keep");
+    const nodeId = asOutlineNodeId("nod_root_del");
+    const commentId = asEntityCommentId("cmt_root_del");
+    const linkedTaskId = asTaskId("tsk_root_del");
+
+    const docDel = makeTestDocument({
+      id: docDelId,
+      workspaceId: WS_ID,
+      spaceId: SPC_A,
+      kind: "outline",
+      dailyDate,
+      title: "Delete me",
+    });
+    const docKeep = makeTestDocument({
+      id: docKeepId,
+      workspaceId: WS_ID,
+      spaceId: SPC_A,
+      title: "Keep me",
+    });
+    const node = makeOutlineNode(nodeId, docDelId, "Deleted node");
+    const comment = makeComment(commentId, SPC_A, docDelId, "Deleted doc comment");
+    const linkedTask = makeTestTask({
+      id: linkedTaskId,
+      workspaceId: WS_ID,
+      spaceId: SPC_A,
+      title: "Doc task",
+      sourceKind: "markdown_mirror",
+    });
+
+    await store.applyEntriesMonotonic(
+      [
+        { ...buildReplicaEntityRecord("document", docDelId, docDel, { spaceId: SPC_A, scopeRootType: "document", scopeRootId: docDelId, updatedAt: FIXED_TEST_ISO }), syncSeq: 1 },
+        { ...buildReplicaEntityRecord("document", docKeepId, docKeep, { spaceId: SPC_A, scopeRootType: "document", scopeRootId: docKeepId, updatedAt: FIXED_TEST_ISO }), syncSeq: 2 },
+        { ...buildReplicaEntityRecord("outline_node", nodeId, node, { spaceId: SPC_A, scopeRootType: "document", scopeRootId: docDelId, updatedAt: FIXED_TEST_ISO }), syncSeq: 3 },
+        { ...buildReplicaEntityRecord("entity_comment", commentId, comment, { spaceId: SPC_A, scopeRootType: "document", scopeRootId: docDelId, updatedAt: FIXED_TEST_ISO }), syncSeq: 4 },
+        { ...buildReplicaEntityRecord("task", linkedTaskId, linkedTask, { spaceId: SPC_A, scopeRootType: "task", scopeRootId: linkedTaskId, updatedAt: FIXED_TEST_ISO }), syncSeq: 5 },
+      ],
+      [],
+      readyMeta(5),
+    );
+
+    await store.deleteByRoot("document", docDelId);
+    await store.deleteEntity("task", linkedTaskId);
+
+    const activeClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const unsubs = [
+      mountActiveQuery(activeClient, inkadeQueryKeys.document(docDelId), docDel, () => undefined),
+      mountActiveQuery(activeClient, inkadeQueryKeys.document(docKeepId), docKeep, () => undefined),
+      mountActiveQuery(activeClient, inkadeQueryKeys.outlineNodes(docDelId), [node], () => undefined),
+      mountActiveQuery(activeClient, inkadeQueryKeys.dailyOutline(dailyDate), { document: docDel, nodes: [node], created: false }, () => undefined),
+      mountActiveQuery(activeClient, inkadeQueryKeys.entityComments({ targetType: "document", targetId: docDelId }), [comment], () => undefined),
+      mountActiveQuery(activeClient, inkadeQueryKeys.tasks({ spaceId: SPC_A }), [linkedTask], () => undefined),
+      mountActiveQuery(activeClient, inkadeQueryKeys.task(linkedTaskId), linkedTask, () => undefined),
+    ];
+
+    await hydrateQueryClientFromReplica(activeClient, store, {
+      online: true,
+      delta: { deletes: [{ entityType: "document", entityId: docDelId }] },
+    });
+    for (const u of unsubs) u();
+
+    expect(activeClient.getQueryData(inkadeQueryKeys.document(docDelId))).toBeUndefined();
+    expect(activeClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(docKeepId))?.title).toBe("Keep me");
+    expect(activeClient.getQueryData(inkadeQueryKeys.outlineNodes(docDelId))).toBeUndefined();
+    expect(activeClient.getQueryData(inkadeQueryKeys.dailyOutline(dailyDate))).toBeUndefined();
+    expect(activeClient.getQueryData(inkadeQueryKeys.entityComments({ targetType: "document", targetId: docDelId }))).toEqual([]);
+    expect(activeClient.getQueryData(inkadeQueryKeys.tasks({ spaceId: SPC_A }))).toEqual([]);
+    expect(activeClient.getQueryData(inkadeQueryKeys.task(linkedTaskId))).toBeUndefined();
+
+    // Verify inactive child caches for deleted doc become stale without touching unrelated doc_keep.
+    const inactiveClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const inactiveChildKeys = [
+      inkadeQueryKeys.document(docDelId),
+      inkadeQueryKeys.outlineNodes(docDelId),
+      inkadeQueryKeys.dailyOutline(dailyDate),
+      inkadeQueryKeys.entityComments({ targetType: "document", targetId: docDelId }),
+      inkadeQueryKeys.entityCommentThreads("document", docDelId, "all"),
+      inkadeQueryKeys.tasks({}),
+      inkadeQueryKeys.task(linkedTaskId),
+    ] as const;
+    for (const key of inactiveChildKeys) {
+      inactiveClient.setQueryData(
+        key,
+        key[1] === "daily"
+          ? { document: docDel, nodes: [node], created: false }
+          : key[1] === "task"
+            ? linkedTask
+            : [],
+      );
+    }
+    const unrelatedDocKey = inkadeQueryKeys.document(docKeepId);
+    inactiveClient.setQueryData(unrelatedDocKey, docKeep);
+
+    await hydrateQueryClientFromReplica(inactiveClient, store, {
+      online: true,
+      delta: { deletes: [{ entityType: "document", entityId: docDelId }] },
+    });
+
+    for (const key of inactiveChildKeys) {
+      expect(inactiveClient.getQueryState(key)?.isInvalidated).toBe(true);
+    }
+    expect(inactiveClient.getQueryState(unrelatedDocKey)?.isInvalidated).toBe(false);
+  });
+
+  test("replica reset delta marks all inactive synced caches stale and updates active caches", async () => {
+    const store = new MemoryReplicaStore("delta-reset");
+    const docId = asDocumentId("doc_reset_1");
+    await store.applyEntriesMonotonic(
+      [
+        {
+          ...buildReplicaEntityRecord(
+            "document",
+            docId,
+            makeTestDocument({ id: docId, workspaceId: WS_ID, spaceId: SPC_A, title: "After Reset", version: 2 }),
+            { spaceId: SPC_A, scopeRootType: "document", scopeRootId: docId, version: 2, updatedAt: FIXED_TEST_ISO },
+          ),
+          syncSeq: 10,
+        },
+      ],
+      [],
+      readyMeta(10),
+    );
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const unsub = mountActiveQuery(
+      queryClient,
+      inkadeQueryKeys.document(docId),
+      makeTestDocument({ id: docId, workspaceId: WS_ID, spaceId: SPC_A, title: "Before Reset", version: 1 }),
+      () => undefined,
+    );
+    const inactiveTasksKey = inkadeQueryKeys.tasks({});
+    queryClient.setQueryData(inactiveTasksKey, []);
+
+    await hydrateQueryClientFromReplica(queryClient, store, {
+      online: true,
+      delta: { reset: true, upserts: [], deletes: [] },
+    });
+    unsub();
+
+    expect(queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(docId))?.title).toBe("After Reset");
+    expect(queryClient.getQueryState(inactiveTasksKey)?.isInvalidated).toBe(true);
+  });
+
+  test("empty delta flush, task comment filter key isolation, outline_node upsert resolution, and error-status daily guard", async () => {
+    const store = new MemoryReplicaStore("delta-edge-boundaries");
+    const docId = asDocumentId("doc_edge_1");
+    const dailyDate = "2026-12-13";
+    const dailyDocId = asDocumentId("doc_edge_daily");
+    const nodeId = asOutlineNodeId("nod_edge_1");
+
+    const doc = makeTestDocument({ id: docId, workspaceId: WS_ID, spaceId: SPC_A, title: "Edge Doc", version: 2 });
+    const dailyDoc = makeTestDocument({
+      id: dailyDocId,
+      workspaceId: WS_ID,
+      spaceId: SPC_A,
+      kind: "outline",
+      dailyDate,
+      title: "Edge Daily",
+      version: 2,
+    });
+    const node = makeOutlineNode(nodeId, dailyDocId, "Updated daily node");
+
+    await store.applyEntriesMonotonic(
+      [
+        { ...buildReplicaEntityRecord("document", docId, doc, { spaceId: SPC_A, scopeRootType: "document", scopeRootId: docId, version: 2, updatedAt: FIXED_TEST_ISO }), syncSeq: 1 },
+        { ...buildReplicaEntityRecord("document", dailyDocId, dailyDoc, { spaceId: SPC_A, scopeRootType: "document", scopeRootId: dailyDocId, version: 2, updatedAt: FIXED_TEST_ISO }), syncSeq: 2 },
+        { ...buildReplicaEntityRecord("outline_node", nodeId, node, { spaceId: SPC_A, scopeRootType: "document", scopeRootId: dailyDocId, updatedAt: FIXED_TEST_ISO }), syncSeq: 3 },
+      ],
+      [],
+      { ...readyMeta(3), bootstrapComplete: false, bootstrapPhase: "ready" },
+    );
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    // Cached non-document comment filter + malformed doc list row do not crash target collection.
+    qc.setQueryData(inkadeQueryKeys.entityComments({ targetType: "task", targetId: asTaskId("tsk_ignored") }), []);
+    qc.setQueryData(inkadeQueryKeys.documents({}), [null, doc]);
+
+    // Mount active error-status daily query -> online delta must preserve error status while active outline_node updates.
+    const errDailyKey = inkadeQueryKeys.dailyOutline(dailyDate);
+    await qc.fetchQuery({ queryKey: errDailyKey, queryFn: () => Promise.reject(new Error("daily err")) }).catch(() => undefined);
+    const errObs = new QueryObserver(qc, { queryKey: errDailyKey, staleTime: Infinity });
+    const unsubErr = errObs.subscribe(() => undefined);
+    const unsubOutline = mountActiveQuery(
+      qc,
+      inkadeQueryKeys.outlineNodes(dailyDocId),
+      [],
+      () => undefined,
+    );
+
+    await hydrateQueryClientFromReplica(qc, store, {
+      online: true,
+      delta: { upserts: [{ entityType: "outline_node", entityId: nodeId }] },
+    });
+    expect(qc.getQueryState(errDailyKey)?.status).toBe("error");
+    expect(qc.getQueryData<readonly OutlineNode[]>(inkadeQueryKeys.outlineNodes(dailyDocId))?.map((n) => n.id)).toEqual([nodeId]);
+
+    // Non-document comment filter referencing a doc-shaped ID must never pull unmounted document(docId).
+    const nonDocCommentQc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    nonDocCommentQc.setQueryData(
+      inkadeQueryKeys.entityComments({ targetType: "task", targetId: docId }),
+      [],
+    );
+    await hydrateQueryClientFromReplica(nonDocCommentQc, store, { online: true });
+    expect(nonDocCommentQc.getQueryData(inkadeQueryKeys.document(docId))).toBeUndefined();
+
+    // Active dailyOutline (non-error) + standalone active task(id) + active entityLinks update via targeted deltas.
+    const activeDailyQc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const standaloneTaskId = asTaskId("tsk_solo_delta_1");
+    const soloTaskV1 = makeTestTask({ id: standaloneTaskId, workspaceId: WS_ID, spaceId: SPC_A, title: "Solo v1", version: 1 });
+    const soloTaskV2 = makeTestTask({ id: standaloneTaskId, workspaceId: WS_ID, spaceId: SPC_A, title: "Solo v2", version: 2 });
+    const dailyV1Doc = makeTestDocument({
+      id: dailyDocId,
+      workspaceId: WS_ID,
+      spaceId: SPC_A,
+      kind: "outline",
+      dailyDate,
+      title: "Edge Daily v1",
+      version: 1,
+    });
+    await store.applyEntriesMonotonic([
+      { ...buildReplicaEntityRecord("task", standaloneTaskId, soloTaskV2, { spaceId: SPC_A, scopeRootType: "task", scopeRootId: standaloneTaskId, version: 2, updatedAt: FIXED_TEST_ISO }), syncSeq: 4 },
+    ]);
+    const unsubDaily = mountActiveQuery(
+      activeDailyQc,
+      errDailyKey,
+      { document: dailyV1Doc, nodes: [], created: false },
+      () => undefined,
+    );
+    const unsubSoloTask = mountActiveQuery(
+      activeDailyQc,
+      inkadeQueryKeys.task(standaloneTaskId),
+      soloTaskV1,
+      () => undefined,
+    );
+    // Active dailyOutline updating v1->v2 emits document derived invalidation (kills L372),
+    // active task(soloTask) ignores missing sibling task when not cascade-deleting (kills L502),
+    // and active documents list forwards updatedAt in delta mode (kills L456).
+    const linksKey = inkadeQueryKeys.entityLinks({});
+    await activeDailyQc.fetchQuery({ queryKey: linksKey, queryFn: () => Promise.reject(new Error("links err")) }).catch(() => undefined);
+    const errLinksObs = new QueryObserver(activeDailyQc, { queryKey: linksKey, queryFn: () => new Promise(() => undefined), retry: false, staleTime: Infinity });
+    const unsubLinks = errLinksObs.subscribe(() => undefined);
+    const missingTaskKey = inkadeQueryKeys.task(asTaskId("tsk_missing_cached"));
+    const cachedMissingTask = makeTestTask({ id: asTaskId("tsk_missing_cached"), workspaceId: WS_ID, spaceId: SPC_A, title: "Keep cached" });
+    const unsubMissingTask = mountActiveQuery(activeDailyQc, missingTaskKey, cachedMissingTask, () => undefined);
+    const docsListKey = inkadeQueryKeys.documents({ spaceId: SPC_A });
+    const unsubDocsList = mountActiveQuery(activeDailyQc, docsListKey, [dailyV1Doc], () => undefined);
+    const unsubBacklinks = mountActiveQuery(activeDailyQc, inkadeQueryKeys.backlinks(dailyDocId), [], () => undefined);
+    const dailyInvCalls: string[] = [];
+    const origDailyInv = activeDailyQc.invalidateQueries.bind(activeDailyQc);
+    activeDailyQc.invalidateQueries = ((filters: { queryKey: readonly unknown[]; refetchType?: string }, opts?: unknown) => {
+      if (filters.refetchType !== "none") dailyInvCalls.push(JSON.stringify(filters.queryKey));
+      return origDailyInv(filters as Parameters<QueryClient["invalidateQueries"]>[0], opts as Parameters<QueryClient["invalidateQueries"]>[1]);
+    }) as QueryClient["invalidateQueries"];
+
+    await hydrateQueryClientFromReplica(activeDailyQc, store, {
+      online: true,
+      updatedAt: 9876,
+      delta: {
+        upserts: [
+          { entityType: "document", entityId: dailyDocId },
+          { entityType: "task", entityId: standaloneTaskId },
+          { entityType: "entity_link", entityId: "lnk_edge_1" },
+        ],
+      },
+    });
+    expect(activeDailyQc.getQueryData<{ document: DocumentRecord }>(errDailyKey)?.document.version).toBe(2);
+    expect(activeDailyQc.getQueryData<TaskRecord>(inkadeQueryKeys.task(standaloneTaskId))?.title).toBe("Solo v2");
+    expect(activeDailyQc.getQueryData(missingTaskKey)).toEqual(cachedMissingTask);
+    expect(activeDailyQc.getQueryState(docsListKey)?.dataUpdatedAt).toBe(9876);
+    expect(activeDailyQc.getQueryData(linksKey)).toBeUndefined();
+    expect(dailyInvCalls).toContain(JSON.stringify(inkadeQueryKeys.backlinks(dailyDocId)));
+    unsubDaily();
+    unsubSoloTask();
+    unsubLinks();
+    unsubMissingTask();
+    unsubDocsList();
+    unsubBacklinks();
+
+    // Active outlineNodes + INACTIVE dailyOutline prevents syncOutlineAndDailyForDoc from updating inactive daily (kills L198)
+    const splitOutlineQc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const inactiveDailySnapshot = { document: dailyV1Doc, nodes: [], created: false };
+    splitOutlineQc.setQueryData(errDailyKey, inactiveDailySnapshot);
+    const unsubSplitOutline = mountActiveQuery(splitOutlineQc, inkadeQueryKeys.outlineNodes(dailyDocId), [], () => undefined);
+    await hydrateQueryClientFromReplica(splitOutlineQc, store, {
+      online: true,
+      delta: { upserts: [{ entityType: "document", entityId: dailyDocId }] },
+    });
+    expect(splitOutlineQc.getQueryData(errDailyKey)).toEqual(inactiveDailySnapshot);
+    expect(splitOutlineQc.getQueryState(errDailyKey)?.isInvalidated).toBe(true);
+    unsubSplitOutline();
+
+    // Offline active error task list MUST still be overwritten cleanly on task delta (kills L511)
+    const offlineTaskQc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const errTasksKey = inkadeQueryKeys.tasks({ spaceId: SPC_A });
+    await offlineTaskQc.fetchQuery({ queryKey: errTasksKey, queryFn: () => Promise.reject(new Error("offline tasks err")) }).catch(() => undefined);
+    const errTasksObs = new QueryObserver(offlineTaskQc, { queryKey: errTasksKey, queryFn: () => new Promise(() => undefined), staleTime: Infinity });
+    const unsubErrTasks = errTasksObs.subscribe(() => undefined);
+    await hydrateQueryClientFromReplica(offlineTaskQc, store, {
+      online: false,
+      delta: { upserts: [{ entityType: "task", entityId: standaloneTaskId }] },
+    });
+    expect(offlineTaskQc.getQueryData<TaskRecord[]>(errTasksKey)?.map((t) => t.id)).toEqual([standaloneTaskId]);
+    unsubErrTasks();
+
+    // Non-delta outline + error daily guard (L214), steady bootstrapComplete=true/hot (L66), and unrelated active daily preservation on delete (L348)
+    const nonDailyOutlineId = asDocumentId("doc_non_daily_outline");
+    const nonDailyOutlineDoc = makeTestDocument({
+      id: nonDailyOutlineId,
+      workspaceId: WS_ID,
+      spaceId: SPC_A,
+      kind: "outline",
+      dailyDate: null,
+      title: "Regular Outline",
+      version: 1,
+    });
+    const steadyHotStore = new MemoryReplicaStore("delta-steady-hot");
+    await steadyHotStore.applyEntriesMonotonic(
+      [
+        { ...buildReplicaEntityRecord("document", docId, doc, { spaceId: SPC_A, scopeRootType: "document", scopeRootId: docId, version: 2, updatedAt: FIXED_TEST_ISO }), syncSeq: 1 },
+        { ...buildReplicaEntityRecord("document", dailyDocId, dailyDoc, { spaceId: SPC_A, scopeRootType: "document", scopeRootId: dailyDocId, version: 2, updatedAt: FIXED_TEST_ISO }), syncSeq: 2 },
+        { ...buildReplicaEntityRecord("outline_node", nodeId, node, { spaceId: SPC_A, scopeRootType: "document", scopeRootId: dailyDocId, updatedAt: FIXED_TEST_ISO }), syncSeq: 3 },
+        { ...buildReplicaEntityRecord("document", nonDailyOutlineId, nonDailyOutlineDoc, { spaceId: SPC_A, scopeRootType: "document", scopeRootId: nonDailyOutlineId, version: 1, updatedAt: FIXED_TEST_ISO }), syncSeq: 4 },
+      ],
+      [],
+      { ...readyMeta(4), bootstrapComplete: true, bootstrapPhase: "hot" },
+    );
+    const hotQc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    await hotQc.fetchQuery({ queryKey: errDailyKey, queryFn: () => Promise.reject(new Error("err")) }).catch(() => undefined);
+    hotQc.setQueryData(inkadeQueryKeys.dailyOutline("2026-12-20"), {
+      document: makeTestDocument({ id: asDocumentId("doc_keep_daily_missing"), kind: "outline", dailyDate: "2026-12-20", version: 1 }),
+      nodes: [],
+      created: false,
+    });
+    const keepDailyObs = new QueryObserver(hotQc, { queryKey: inkadeQueryKeys.dailyOutline("2026-12-20"), queryFn: () => new Promise(() => undefined), staleTime: Infinity });
+    const unsubKeepDaily = keepDailyObs.subscribe(() => undefined);
+    const soloOutlineCallsBefore = await steadyHotStore.listEntities("outline_node");
+    expect(soloOutlineCallsBefore).toHaveLength(1);
+    const hotInv: string[] = [];
+    const origHotInv = hotQc.invalidateQueries.bind(hotQc);
+    hotQc.invalidateQueries = ((filters: { queryKey: readonly unknown[]; refetchType?: string }, opts?: unknown) => {
+      if (filters.refetchType !== "none") hotInv.push(JSON.stringify(filters.queryKey));
+      return origHotInv(filters as Parameters<QueryClient["invalidateQueries"]>[0], opts as Parameters<QueryClient["invalidateQueries"]>[1]);
+    }) as QueryClient["invalidateQueries"];
+    await hydrateQueryClientFromReplica(hotQc, steadyHotStore, { online: true, changedDocumentIds: [dailyDocId] });
+    expect(hotQc.getQueryState(errDailyKey)?.status).toBe("error");
+    expect(hotInv).toContain(JSON.stringify(inkadeQueryKeys.workspaceSummary()));
+    await hydrateQueryClientFromReplica(hotQc, steadyHotStore, {
+      online: true,
+      delta: { deletes: [{ entityType: "document", entityId: docId }] },
+    });
+    // Unrelated missing daily outline not in deletedDocumentIds must survive intact (kills L348 &&->||)
+    expect(hotQc.getQueryData(inkadeQueryKeys.dailyOutline("2026-12-20"))).toBeDefined();
+    unsubKeepDaily();
+
+    // Active document(dailyDocId) WITHOUT active daily/outline queries skips outline reads (L198/L288)
+    const docOnlyQc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const inactiveDailyStaleKey = inkadeQueryKeys.dailyOutline(dailyDate);
+    const v1DailyObj = { document: dailyV1Doc, nodes: [], created: false };
+    docOnlyQc.setQueryData(inactiveDailyStaleKey, v1DailyObj);
+    const unsubDocOnly = mountActiveQuery(docOnlyQc, inkadeQueryKeys.document(dailyDocId), dailyV1Doc, () => undefined);
+    let outlineListCount = 0;
+    const origListEnt = steadyHotStore.listEntities.bind(steadyHotStore);
+    steadyHotStore.listEntities = async (t) => {
+      if (t === "outline_node") outlineListCount += 1;
+      return origListEnt(t);
+    };
+    await hydrateQueryClientFromReplica(docOnlyQc, steadyHotStore, {
+      online: true,
+      delta: { upserts: [{ entityType: "document", entityId: dailyDocId }] },
+    });
+    expect(outlineListCount).toBe(0);
+    expect(docOnlyQc.getQueryData(inactiveDailyStaleKey)).toEqual(v1DailyObj);
+    expect(docOnlyQc.getQueryState(inactiveDailyStaleKey)?.isInvalidated).toBe(true);
+    unsubDocOnly();
+
+    // Offline cold-start hydration preserves equal-version cached doc (L663) & ignores null dailyDate outline docs (L666)
+    const offlineQc = new QueryClient();
+    const equalLocalDoc = { ...doc, title: "Local Equal v2" };
+    offlineQc.setQueryData(inkadeQueryKeys.document(docId), equalLocalDoc);
+    await hydrateQueryClientFromReplica(offlineQc, steadyHotStore, { online: false });
+    expect(offlineQc.getQueryData<DocumentRecord>(inkadeQueryKeys.document(docId))?.title).toBe("Local Equal v2");
+    expect(offlineQc.getQueryData(["inkade", "daily", null])).toBeUndefined();
+
+    // Empty delta online flushes without errors and does not touch existing state.
+    await hydrateQueryClientFromReplica(qc, store, { online: true, delta: { upserts: [], deletes: [], reset: false } });
+    unsubErr();
+    unsubOutline();
+  });
+});

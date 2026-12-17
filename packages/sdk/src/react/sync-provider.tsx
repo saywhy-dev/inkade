@@ -1,5 +1,5 @@
 import { QueryClientContext, type QueryClient } from "@tanstack/react-query";
-import type { DocumentId } from "@inkade/core";
+import type { DocumentId, EntityRef } from "@inkade/core";
 import type {
   LocalOutboxStore,
   LocalReplicaStore,
@@ -8,6 +8,7 @@ import type {
   ProtocolMismatchReport,
   SyncEngine,
   SyncEngineState,
+  SyncReplicaDeltaEvent,
 } from "@inkade/sync-engine";
 import type React from "react";
 import {
@@ -21,6 +22,7 @@ import {
 } from "react";
 import { inkadeQueryKeys } from "../query-keys.ts";
 import { hydrateQueryClientFromReplica } from "./replica/replica-hydrate.ts";
+import type { SyncReplicaHydrationDelta } from "./replica/synced-entity-registry.ts";
 import {
   createActiveEditorRebaseRegistry,
   didSyncProgressChange,
@@ -49,11 +51,30 @@ export interface SyncProtocolMismatchController {
   readonly exportAllNamespaceEscapeBundles: () => Promise<readonly OutboxEscapeBundle[]>;
 }
 
+export interface SyncRealtimeFreshnessState {
+  readonly realtimeConnected: boolean;
+  readonly pendingCatchupPull: boolean;
+}
+
+export interface SyncRealtimeFreshnessController {
+  getSnapshot(): SyncRealtimeFreshnessState;
+  subscribe(listener: () => void): () => void;
+  setRealtimeConnected(connected: boolean): void;
+  setPendingCatchupPull(pending: boolean): void;
+  requestCatchupPull(): void;
+  onEngineState(state: SyncEngineState): void;
+  onHydrationSettled(): void;
+  reset(): void;
+}
+
+export type HydrationScheduler = (run: () => void) => (() => void) | void;
+
 export interface SyncEngineContextValue {
   readonly engine: SyncEngine | null;
   readonly replicaStore: LocalReplicaStore | null;
   readonly outboxStore: LocalOutboxStore | null;
   readonly rebaseRegistry: ActiveEditorRebaseRegistry;
+  readonly realtimeFreshness?: SyncRealtimeFreshnessController | undefined;
   readonly recheckProtocolCompatibility: () => Promise<ProtocolMismatchReport | null>;
   readonly confirmDiscardProtocolMismatchAndResetReplica: (input: {
     readonly confirmDiscard: true;
@@ -70,7 +91,145 @@ export interface SyncEngineProviderProps {
   readonly outboxStore?: LocalOutboxStore | null | undefined;
   readonly rebaseRegistry?: ActiveEditorRebaseRegistry | undefined;
   readonly queryClient?: QueryClient | undefined;
+  readonly scheduleHydration?: HydrationScheduler | undefined;
   readonly children: React.ReactNode;
+}
+
+function createRealtimeFreshnessController(
+  engine: SyncEngine | null,
+  isHydrationBusy: () => boolean,
+): SyncRealtimeFreshnessController {
+  let snapshot: SyncRealtimeFreshnessState = {
+    realtimeConnected: false,
+    pendingCatchupPull: false,
+  };
+  const listeners = new Set<() => void>();
+  let awaitingPullSettled = false;
+  let clearWhenHydrationFinishes = false;
+  let sawActivePullPhase = false;
+  let baselineSeq = engine ? engine.getState().lastSeq : 0;
+  let baselineSyncAt = engine ? engine.getState().lastSyncAt : null;
+
+  const notify = (): void => {
+    for (const listener of listeners) {
+      listener();
+    }
+  };
+
+  const setPending = (pending: boolean): void => {
+    if (snapshot.pendingCatchupPull === pending) return;
+    snapshot = { ...snapshot, pendingCatchupPull: pending };
+    notify();
+  };
+
+  return {
+    getSnapshot: () => snapshot,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    setRealtimeConnected: (connected) => {
+      if (snapshot.realtimeConnected === connected) return;
+      snapshot = { ...snapshot, realtimeConnected: connected };
+      notify();
+    },
+    setPendingCatchupPull: (pending) => {
+      if (!pending) {
+        awaitingPullSettled = false;
+        clearWhenHydrationFinishes = false;
+      }
+      setPending(pending);
+    },
+    requestCatchupPull: () => {
+      if (!engine) {
+        awaitingPullSettled = false;
+        clearWhenHydrationFinishes = false;
+        setPending(false);
+        return;
+      }
+      const state = engine.getState();
+      baselineSeq = state.lastSeq;
+      baselineSyncAt = state.lastSyncAt;
+      sawActivePullPhase = false;
+      awaitingPullSettled = true;
+      clearWhenHydrationFinishes = false;
+      setPending(true);
+      engine.triggerPoke();
+    },
+    onEngineState: (nextState) => {
+      if (!awaitingPullSettled) return;
+      if (nextState.phase === "syncing" || nextState.phase === "bootstrapping") {
+        sawActivePullPhase = true;
+      }
+      if (
+        nextState.phase === "revoked" ||
+        nextState.phase === "paused_session_expired" ||
+        nextState.protocolMismatchBlocked ||
+        nextState.protocolMismatch?.blocked
+      ) {
+        awaitingPullSettled = false;
+        clearWhenHydrationFinishes = false;
+        setPending(false);
+        return;
+      }
+      const progressed =
+        sawActivePullPhase ||
+        nextState.lastSeq !== baselineSeq ||
+        nextState.lastSyncAt !== baselineSyncAt;
+      if (nextState.phase === "idle" && nextState.lastError === null && progressed) {
+        awaitingPullSettled = false;
+        if (isHydrationBusy()) {
+          clearWhenHydrationFinishes = true;
+        } else {
+          clearWhenHydrationFinishes = false;
+          setPending(false);
+        }
+      }
+    },
+    onHydrationSettled: () => {
+      if (!awaitingPullSettled && clearWhenHydrationFinishes && !isHydrationBusy()) {
+        clearWhenHydrationFinishes = false;
+        setPending(false);
+      }
+    },
+    reset: () => {
+      awaitingPullSettled = false;
+      clearWhenHydrationFinishes = false;
+      sawActivePullPhase = false;
+      if (!snapshot.realtimeConnected && !snapshot.pendingCatchupPull) return;
+      snapshot = { realtimeConnected: false, pendingCatchupPull: false };
+      notify();
+    },
+  };
+}
+
+/**
+ * Pure read-only readiness check combining SyncEngine state and the realtime SSE bridge:
+ * `replicaStore !== null && bootstrapComplete && realtimeConnected && !pendingCatchupPull && !protocolMismatchBlocked`.
+ */
+export function isRealtimeReplicaFresh(
+  syncCtx: SyncEngineContextValue | null | undefined,
+): boolean {
+  if (!syncCtx || syncCtx.replicaStore === null || !syncCtx.engine) {
+    return false;
+  }
+  const engineState = syncCtx.engine.getState();
+  if (!engineState.bootstrapComplete) {
+    return false;
+  }
+  if (engineState.protocolMismatchBlocked || engineState.protocolMismatch?.blocked) {
+    return false;
+  }
+  if (engineState.phase === "revoked" || engineState.phase === "paused_session_expired") {
+    return false;
+  }
+  const freshness = syncCtx.realtimeFreshness?.getSnapshot();
+  if (!freshness) {
+    return false;
+  }
+  return freshness.realtimeConnected && !freshness.pendingCatchupPull;
 }
 
 function purgeNonBootstrapQueries(queryClient: QueryClient): void {
@@ -102,53 +261,167 @@ function useReplicaHydrationSubscription(
   engine: SyncEngine | null,
   replicaStore: LocalReplicaStore | null,
   resolvedQueryClient: QueryClient | null | undefined,
+  scheduleHydrationRef: { readonly current: HydrationScheduler | undefined },
+  freshnessController: SyncRealtimeFreshnessController,
+  hydrationBusyRef: { current: boolean },
 ): void {
   useEffect(() => {
-    if (!replicaStore || !resolvedQueryClient) return;
+    if (!engine && (!replicaStore || !resolvedQueryClient)) {
+      hydrationBusyRef.current = false;
+      return;
+    }
 
     let disposed = false;
     let inFlight = false;
     let rerunPending = false;
-    let scheduledHydration: ReturnType<typeof setTimeout> | null = null;
+    let pendingNonDeltaFull = false;
+    let hasPendingDelta = false;
+    let pendingReset = false;
+    const pendingUpserts = new Map<string, EntityRef>();
+    const pendingDeletes = new Map<string, EntityRef>();
+    let scheduledTimer: ReturnType<typeof setTimeout> | null = null;
+    let cancelScheduledRun: (() => void) | null = null;
     let pendingOnline = engine ? engine.getState().online : true;
     let prevState: SyncEngineState | null = engine ? engine.getState() : null;
 
+    const syncBusyFlag = (): void => {
+      hydrationBusyRef.current =
+        inFlight ||
+        rerunPending ||
+        hasPendingDelta ||
+        pendingNonDeltaFull ||
+        scheduledTimer !== null ||
+        cancelScheduledRun !== null;
+    };
+
+    const mergeDelta = (delta: SyncReplicaDeltaEvent): void => {
+      hasPendingDelta = true;
+      if (delta.reset) {
+        pendingReset = true;
+        pendingUpserts.clear();
+        pendingDeletes.clear();
+      }
+      for (const ref of delta.upserts) {
+        const k = `${ref.entityType}:${ref.entityId}`;
+        pendingUpserts.set(k, ref);
+        pendingDeletes.delete(k);
+      }
+      for (const ref of delta.deletes) {
+        const k = `${ref.entityType}:${ref.entityId}`;
+        pendingDeletes.set(k, ref);
+        pendingUpserts.delete(k);
+      }
+      syncBusyFlag();
+    };
+
+    const takePendingDelta = (): SyncReplicaHydrationDelta | undefined => {
+      if (!hasPendingDelta) return undefined;
+      const delta: SyncReplicaHydrationDelta = {
+        upserts: [...pendingUpserts.values()],
+        deletes: [...pendingDeletes.values()],
+        reset: pendingReset,
+      };
+      hasPendingDelta = false;
+      pendingReset = false;
+      pendingUpserts.clear();
+      pendingDeletes.clear();
+      syncBusyFlag();
+      return delta;
+    };
+
     const cancelScheduledHydration = (): void => {
-      if (scheduledHydration === null) return;
-      clearTimeout(scheduledHydration);
-      scheduledHydration = null;
+      if (scheduledTimer !== null) {
+        clearTimeout(scheduledTimer);
+        scheduledTimer = null;
+      }
+      if (cancelScheduledRun !== null) {
+        cancelScheduledRun();
+        cancelScheduledRun = null;
+      }
+      syncBusyFlag();
     };
 
     const runHydration = (): void => {
+      if (!replicaStore || !resolvedQueryClient) {
+        pendingNonDeltaFull = false;
+        hasPendingDelta = false;
+        syncBusyFlag();
+        freshnessController.onHydrationSettled();
+        return;
+      }
       if (inFlight) {
         rerunPending = true;
+        syncBusyFlag();
         return;
       }
       inFlight = true;
+      syncBusyFlag();
       void (async () => {
         try {
           do {
             rerunPending = false;
+            const useNonDelta = pendingNonDeltaFull;
+            pendingNonDeltaFull = false;
+            const delta = useNonDelta ? undefined : takePendingDelta();
+            if (useNonDelta) {
+              // Drop redundant delta keys covered by this non-delta pass cleanly.
+              takePendingDelta();
+            }
+            if (!useNonDelta && !delta) {
+              continue;
+            }
             const currentState = engine ? engine.getState() : null;
             const hasPendingOutbox =
               currentState !== null && currentState.pendingCount + currentState.inFlightCount > 0;
             await hydrateQueryClientFromReplica(resolvedQueryClient, replicaStore, {
               online: pendingOnline,
               hasPendingOutbox,
+              ...(delta !== undefined ? { delta } : {}),
             });
-          } while (rerunPending && !disposed);
+          } while ((rerunPending || hasPendingDelta || pendingNonDeltaFull) && !disposed);
         } catch {
-          /* Best-effort cache hydration; SyncEngine diagnostics capture storage failures. */
+          // intentional-fallback: Best-effort cache hydration; SyncEngine diagnostics capture storage failures.
         } finally {
           inFlight = false;
+          syncBusyFlag();
+          freshnessController.onHydrationSettled();
         }
       })();
     };
 
-    const triggerHydration = (online: boolean, options?: { readonly immediate?: boolean | undefined }): void => {
+    const dispatchScheduledRun = (): void => {
+      const scheduler = scheduleHydrationRef.current;
+      if (!scheduler) {
+        if (!disposed) runHydration();
+        return;
+      }
+      let ranSynchronously = false;
+      const cleanup = scheduler(() => {
+        ranSynchronously = true;
+        cancelScheduledRun = null;
+        syncBusyFlag();
+        if (!disposed) runHydration();
+      });
+      if (!ranSynchronously && typeof cleanup === "function" && !disposed) {
+        cancelScheduledRun = cleanup;
+        syncBusyFlag();
+      } else if (disposed && typeof cleanup === "function") {
+        cleanup();
+      }
+    };
+
+    const scheduleCoalescedHydration = (
+      online: boolean,
+      options?: { readonly immediate?: boolean | undefined; readonly nonDelta?: boolean | undefined },
+    ): void => {
       pendingOnline = online;
+      if (options?.nonDelta) {
+        pendingNonDeltaFull = true;
+      }
+      syncBusyFlag();
       if (inFlight) {
         rerunPending = true;
+        syncBusyFlag();
         return;
       }
       if (options?.immediate) {
@@ -156,49 +429,93 @@ function useReplicaHydrationSubscription(
         runHydration();
         return;
       }
-      if (scheduledHydration !== null) return;
-      scheduledHydration = setTimeout(() => {
-        scheduledHydration = null;
-        if (!disposed) runHydration();
+      if (scheduledTimer !== null || cancelScheduledRun !== null) return;
+      scheduledTimer = setTimeout(() => {
+        scheduledTimer = null;
+        syncBusyFlag();
+        if (!disposed) {
+          dispatchScheduledRun();
+        }
       }, HYDRATION_COALESCE_MS);
+      syncBusyFlag();
     };
 
-    if (!engine || !pendingOnline) {
-      triggerHydration(pendingOnline, { immediate: true });
+    if ((!engine || !pendingOnline) && replicaStore && resolvedQueryClient) {
+      scheduleCoalescedHydration(pendingOnline, { immediate: true, nonDelta: true });
     }
     if (!engine) {
       return () => {
         disposed = true;
         cancelScheduledHydration();
+        hydrationBusyRef.current = false;
       };
     }
 
-    const unsubscribe = engine.subscribe((nextState) => {
+    const hasDeltaStream = typeof engine.subscribeReplicaDelta === "function";
+    const unsubscribeState = engine.subscribe((nextState) => {
       if (disposed) return;
       const previous = prevState;
       prevState = nextState;
+
+      freshnessController.onEngineState(nextState);
+
+      if (!resolvedQueryClient || !replicaStore) return;
 
       if (nextState.phase === "revoked" && previous?.phase !== "revoked") {
         purgeNonBootstrapQueries(resolvedQueryClient);
         return;
       }
-      if (didSyncProgressChange(previous, nextState)) {
-        triggerHydration(nextState.online);
+
+      if (!hasDeltaStream) {
+        if (didSyncProgressChange(previous, nextState)) {
+          scheduleCoalescedHydration(nextState.online, { nonDelta: true });
+        }
+        return;
+      }
+
+      if (previous?.online !== nextState.online && !nextState.online) {
+        scheduleCoalescedHydration(false, { immediate: true, nonDelta: true });
+        return;
+      }
+
+      const wasPending =
+        previous !== null && previous.pendingCount + previous.inFlightCount > 0;
+      const isPendingNow = nextState.pendingCount + nextState.inFlightCount > 0;
+      const outboxDrained = wasPending && !isPendingNow;
+      const bootstrapFinished = !previous?.bootstrapComplete && nextState.bootstrapComplete;
+      const mismatchRecovered =
+        Boolean(previous?.protocolMismatchBlocked) && !nextState.protocolMismatchBlocked;
+
+      if (outboxDrained || bootstrapFinished || mismatchRecovered) {
+        if (!hasPendingDelta) {
+          hasPendingDelta = true;
+        }
+        scheduleCoalescedHydration(nextState.online);
       }
     });
+
+    const unsubscribeDelta = hasDeltaStream
+      ? engine.subscribeReplicaDelta((delta) => {
+          if (disposed) return;
+          mergeDelta(delta);
+          scheduleCoalescedHydration(engine.getState().online);
+        })
+      : undefined;
 
     return () => {
       disposed = true;
       cancelScheduledHydration();
-      unsubscribe();
+      hydrationBusyRef.current = false;
+      unsubscribeDelta?.();
+      unsubscribeState();
     };
-  }, [engine, replicaStore, resolvedQueryClient]);
+  }, [engine, freshnessController, hydrationBusyRef, replicaStore, resolvedQueryClient, scheduleHydrationRef]);
 }
 
 /**
  * Provides reactive `SyncEngine` state, `LocalReplicaStore` / `LocalOutboxStore` bindings,
- * active editor non-destructive rebase registration, and automatic TanStack `QueryClient`
- * hydration when sync cycles progress.
+ * active editor non-destructive rebase registration, Delta-driven TanStack `QueryClient`
+ * hydration, and lightweight realtime freshness signals.
  */
 export function SyncEngineProvider({
   engine,
@@ -206,6 +523,7 @@ export function SyncEngineProvider({
   outboxStore = null,
   rebaseRegistry,
   queryClient,
+  scheduleHydration,
   children,
 }: SyncEngineProviderProps): React.ReactElement {
   const contextQueryClient = useContext(QueryClientContext);
@@ -214,8 +532,30 @@ export function SyncEngineProvider({
     createActiveEditorRebaseRegistry(),
   );
   const resolvedRegistry = rebaseRegistry ?? fallbackRegistry;
+  const scheduleHydrationRef = useRef<HydrationScheduler | undefined>(scheduleHydration);
+  const hydrationBusyRef = useRef<boolean>(false);
 
-  useReplicaHydrationSubscription(engine, replicaStore, resolvedQueryClient);
+  useEffect(() => {
+    scheduleHydrationRef.current = scheduleHydration;
+  }, [scheduleHydration]);
+
+  const realtimeFreshness = useMemo(
+    () => createRealtimeFreshnessController(engine, () => hydrationBusyRef.current),
+    [engine],
+  );
+
+  useEffect(() => () => {
+    realtimeFreshness.reset();
+  }, [realtimeFreshness]);
+
+  useReplicaHydrationSubscription(
+    engine,
+    replicaStore,
+    resolvedQueryClient,
+    scheduleHydrationRef,
+    realtimeFreshness,
+    hydrationBusyRef,
+  );
 
   const recheckProtocolCompatibility = useCallback((): Promise<ProtocolMismatchReport | null> => {
     return engine ? engine.recheckProtocolCompatibility() : Promise.resolve(null);
@@ -241,6 +581,7 @@ export function SyncEngineProvider({
       replicaStore,
       outboxStore,
       rebaseRegistry: resolvedRegistry,
+      realtimeFreshness,
       recheckProtocolCompatibility,
       confirmDiscardProtocolMismatchAndResetReplica,
       exportAllNamespaceEscapeBundles,
@@ -250,6 +591,7 @@ export function SyncEngineProvider({
       engine,
       exportAllNamespaceEscapeBundles,
       outboxStore,
+      realtimeFreshness,
       recheckProtocolCompatibility,
       replicaStore,
       resolvedRegistry,

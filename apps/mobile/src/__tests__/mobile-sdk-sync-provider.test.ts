@@ -22,6 +22,14 @@ import {
   type FetchLike,
   type WhoAmIScopeResponse,
 } from "@inkade/sdk";
+import {
+  isRealtimeReplicaFresh,
+  useOptionalSyncEngine,
+  type SyncEngineContextValue,
+} from "@inkade/sdk/react";
+import { act } from "react";
+import { createRoot, installMobileJsdomSession } from "../test-utils/rn-dom-queries.ts";
+import { type MobileAppStateAdapter, type MobileAppStateValue } from "../providers/MobileSdkSyncProvider.tsx";
 import { createSdkSyncTransport, type SyncTransport } from "@inkade/sync-engine";
 import { ensureSqliteSyncSchema } from "@inkade/sync-engine/sqlite-adapter";
 import { QueryClient } from "@tanstack/react-query";
@@ -916,5 +924,273 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
     expect(closeCallCount).toBe(2);
 
     await controller.disposeSession();
+  });
+
+  test("MobileForegroundRealtimeBridge disconnects SSE on background/inactive, resumes with Last-Event-ID, and gates isRealtimeReplicaFresh until catchup pull completes", async () => {
+    const stores = await createInMemoryMobileStores("ns_mob_fg_sse");
+    await stores.replicaStore.applyEntriesMonotonic(
+      [
+        {
+          key: "space:spc_fg_1",
+          entityType: "space",
+          entityId: asSpaceId("spc_fg_1"),
+          spaceId: asSpaceId("spc_fg_1"),
+          scopeRootType: "space",
+          scopeRootId: asSpaceId("spc_fg_1"),
+          syncSeq: 1,
+          version: 1,
+          updatedAt: "2026-12-08T10:00:00.000Z",
+          data: {
+            id: asSpaceId("spc_fg_1"),
+            workspaceId: asWorkspaceId("ws_mobile_a"),
+            parentId: null,
+            name: "Foreground",
+            slug: "foreground",
+            icon: "book",
+            color: "sky",
+            defaultKind: "article",
+            sortOrder: 0,
+            archivedAt: null,
+            createdAt: "2026-12-08T10:00:00.000Z",
+            updatedAt: "2026-12-08T10:00:00.000Z",
+          } satisfies Space,
+        },
+      ],
+      [],
+      {
+        key: "primary",
+        syncEpoch: "ep_fg",
+        lastSeq: 1,
+        scopeHash: "sc_fg",
+        bootstrapComplete: true,
+        bootstrapPhase: "ready",
+        bootstrapStartSeq: 1,
+        bootstrapCursor: null,
+        lastChecksumAt: null,
+        lastPullAt: null,
+        lastPushAt: null,
+        serverInstanceId: "srv_mobile_a",
+      },
+    );
+
+    let pullSeq = 1;
+    let releasePull!: () => void;
+    let gatePullPromise: Promise<void> | null = null;
+    const connection: ConnectionState = {
+      status: "connected",
+      baseUrl: "https://fg-sse.example.com",
+      authMode: "token",
+      token: "tok_fg",
+      whoami: makeTestWhoami(),
+    };
+
+    const controller = createOfflineSyncController({
+      getStores: () => stores,
+      getConnection: () => connection,
+      getIsOnline: () => true,
+      createTransport: () => ({
+        push: () =>
+          Promise.resolve({
+            protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            syncEpoch: "ep_fg",
+            serverCurrentSeq: pullSeq,
+            results: [],
+          }),
+        pull: async (): Promise<SyncPullResponse> => {
+          if (gatePullPromise) {
+            await gatePullPromise;
+          }
+          pullSeq += 1;
+          return {
+            protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            serverInstanceId: "srv_mobile_a",
+            syncEpoch: "ep_fg",
+            serverCurrentSeq: pullSeq,
+            scopeHash: "sc_fg",
+            entries: [],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: pullSeq,
+            workspaceSchemaVersion: 1,
+          };
+        },
+        checksums: () =>
+          Promise.resolve({
+            syncEpoch: "ep_fg",
+            serverCurrentSeq: pullSeq,
+            stale: false,
+            buckets: [],
+          }),
+        uploadBlobChunk: () =>
+          Promise.reject(new Error("uploadBlobChunk not used")),
+        getOversizeEntity: () =>
+          Promise.reject(new Error("getOversizeEntity not used")),
+        uploadAttachment: () =>
+          Promise.reject(new Error("uploadAttachment not used")),
+      }),
+      setSyncState: () => undefined,
+    });
+
+    const jsdom = installMobileJsdomSession();
+    const prevConnection = useAppStore.getState().connection;
+    const prevOnline = useAppStore.getState().isOnline;
+    useAppStore.setState({ connection, isOnline: true });
+
+    let appStateNow: MobileAppStateValue = "active";
+    const appStateListeners = new Set<(next: MobileAppStateValue) => void>();
+    const appStateAdapter: MobileAppStateAdapter = {
+      getCurrentState: () => appStateNow,
+      subscribe: (listener) => {
+        appStateListeners.add(listener);
+        return () => appStateListeners.delete(listener);
+      },
+    };
+    const emitAppState = (next: MobileAppStateValue): void => {
+      appStateNow = next;
+      act(() => {
+        for (const listener of appStateListeners) listener(next);
+      });
+    };
+
+    const sseOpenCalls: Array<{ readonly lastEventId: string | null; readonly aborted: () => boolean }> = [];
+    const realtimeFetch: FetchLike = (input, init) => {
+      const headers = new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined),
+      );
+      const signal = init?.signal;
+      const entry = {
+        lastEventId: headers.get("last-event-id"),
+        aborted: () => Boolean(signal?.aborted),
+      };
+      sseOpenCalls.push(entry);
+
+      const stream = new ReadableStream<Uint8Array>({
+        start(ctrl) {
+          if (sseOpenCalls.length === 1) {
+            const ev = {
+              id: "42",
+              seq: 42,
+              type: "sync.poke",
+              workspaceId: "ws_mobile_a",
+              occurredAt: "2026-12-08T10:01:00.000Z",
+              payload: { reason: "test", serverCurrentSeq: 42 },
+            };
+            ctrl.enqueue(new TextEncoder().encode(`id: 42\nevent: sync.poke\ndata: ${JSON.stringify(ev)}\n\n`));
+          }
+          signal?.addEventListener("abort", () => {
+            try {
+              ctrl.close();
+            } catch {
+              // intentional-fallback: stream already closed during teardown
+            }
+          });
+        },
+      });
+      return Promise.resolve(
+        new Response(stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        }),
+      );
+    };
+
+    const syncCtxRef: { current: SyncEngineContextValue | null } = { current: null };
+    const subtreeRenders = { count: 0 };
+    function ChildProbe(): null {
+      subtreeRenders.count += 1;
+      syncCtxRef.current = useOptionalSyncEngine();
+      return null;
+    }
+
+    const waitUntil = async (pred: () => boolean, label: string): Promise<void> => {
+      const deadline = Date.now() + 2500;
+      while (!pred()) {
+        if (Date.now() > deadline) {
+          throw new Error(`Timed out waiting for: ${label}`);
+        }
+        await new Promise((r) => setTimeout(r, 15));
+      }
+    };
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const root = createRoot(jsdom.container);
+    let origTriggerPoke: (() => void) | null = null;
+    let triggerPokeCount = 0;
+
+    try {
+      act(() => {
+        root.render(
+          React.createElement(MobileSdkSyncProvider, {
+            appStateAdapter,
+            children: React.createElement(ChildProbe),
+            controller,
+            createClient: () =>
+              new InkadeClient({
+                baseUrl: connection.baseUrl,
+                token: connection.token ?? undefined,
+              }),
+            queryClient,
+            realtimeFetch,
+          }),
+        );
+      });
+
+      await waitUntil(
+        () =>
+          syncCtxRef.current?.engine !== null &&
+          sseOpenCalls.length >= 1 &&
+          isRealtimeReplicaFresh(syncCtxRef.current),
+        "mobile initial active SSE connected & fresh",
+      );
+
+      const rendersBeforeBackground = subtreeRenders.count;
+      const engine = syncCtxRef.current!.engine!;
+      origTriggerPoke = engine.triggerPoke.bind(engine);
+      engine.triggerPoke = () => {
+        triggerPokeCount += 1;
+        origTriggerPoke!();
+      };
+
+      // Backgrounding immediately aborts open SSE connection and drops freshness.
+      emitAppState("background");
+      await waitUntil(
+        () => Boolean(sseOpenCalls[0]?.aborted()) && !isRealtimeReplicaFresh(syncCtxRef.current),
+        "background immediately disconnects SSE",
+      );
+
+      // Inactive intermediate step stays disconnected cleanly.
+      emitAppState("inactive");
+      expect(sseOpenCalls).toHaveLength(1);
+
+      // Returning to active resumes SSE with Last-Event-ID=42, sets pendingCatchupPull=true & calls triggerPoke().
+      const pokesBeforeResume = triggerPokeCount;
+      gatePullPromise = new Promise<void>((resolve) => {
+        releasePull = resolve;
+      });
+      emitAppState("active");
+
+      await waitUntil(
+        () => sseOpenCalls.length >= 2 && triggerPokeCount > pokesBeforeResume,
+        "foreground resume reopens SSE and triggers catchup poke",
+      );
+      expect(sseOpenCalls[1]?.lastEventId).toBe("42");
+      expect(syncCtxRef.current?.realtimeFreshness?.getSnapshot().pendingCatchupPull).toBe(true);
+      expect(isRealtimeReplicaFresh(syncCtxRef.current)).toBe(false);
+
+      // Release blocked pull -> freshness turns true once pull completes, with 0 provider subtree re-renders!
+      releasePull();
+      gatePullPromise = null;
+      await waitUntil(() => isRealtimeReplicaFresh(syncCtxRef.current) === true, "fresh after catchup");
+      expect(subtreeRenders.count).toBe(rendersBeforeBackground);
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      await controller.disposeSession();
+      useAppStore.setState({ connection: prevConnection, isOnline: prevOnline });
+      jsdom.restore();
+    }
   });
 });

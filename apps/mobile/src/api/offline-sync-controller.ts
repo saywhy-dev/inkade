@@ -1,7 +1,9 @@
 import { SYNC_SCHEMA_VERSION } from "@inkade/core";
 import {
-  ObjectReplicaController,
+  createSyncRuntimeCoordinator,
   type InvalidationSink,
+  type ObjectReplicaController,
+  type SyncRuntimeCoordinator,
 } from "@inkade/sdk";
 import {
   SingleTabLeaderElector,
@@ -9,7 +11,6 @@ import {
   SyncEngineOperationError,
   type ActiveEditorRebaseBridge,
   type DeadLetterRecord,
-  type LocalOutboxStore,
   type LocalReplicaStore,
   type OutboxMutationRecord,
   type PersistedNamespaceSnapshotSource,
@@ -33,6 +34,7 @@ export interface ActiveMobileSyncSession {
   readonly stores: MobileSharedSyncStores;
   readonly observedReplicaStore: LocalReplicaStore;
   readonly replicaController: ObjectReplicaController;
+  readonly coordinator: SyncRuntimeCoordinator;
 }
 
 export interface OfflineSyncControllerDeps {
@@ -129,115 +131,11 @@ export function countOfflineMutationBuckets(
   };
 }
 
-function observeReplicaStore(
-  raw: LocalReplicaStore,
-  controller: ObjectReplicaController,
-  hasPendingOutbox: () => boolean,
-  isBootstrapping: () => boolean,
-): LocalReplicaStore {
-  return {
-    namespace: raw.namespace,
-    getMeta: () => raw.getMeta(),
-    putMeta: (meta) => raw.putMeta(meta),
-    getEntity: <T = unknown>(entityType: Parameters<LocalReplicaStore["getEntity"]>[0], entityId: string) =>
-      raw.getEntity<T>(entityType, entityId),
-    listEntities: <T = unknown>(
-      entityType: Parameters<LocalReplicaStore["listEntities"]>[0],
-      filter?: Parameters<LocalReplicaStore["listEntities"]>[1],
-    ) => raw.listEntities<T>(entityType, filter),
-    listAllEntities: () => raw.listAllEntities(),
-    applyEntriesMonotonic: async (entries, deletes, metaUpdate) => {
-      const res = await raw.applyEntriesMonotonic(entries, deletes, metaUpdate);
-      const settledUpserts = entries.filter((entry) => entry.syncSeq > 0);
-      if (
-        !isBootstrapping() &&
-        !hasPendingOutbox() &&
-        ((res.appliedCount > 0 && settledUpserts.length > 0) || (deletes && deletes.length > 0))
-      ) {
-        controller.handleReplicaChange({
-          ...(settledUpserts.length > 0 ? { upserts: settledUpserts } : {}),
-          ...(deletes ? { deletes } : {}),
-          reason: "replica_apply",
-        });
-      }
-      return res;
-    },
-    deleteByRoot: async (entityType, entityId) => {
-      const deletedCount = await raw.deleteByRoot(entityType, entityId);
-      if (deletedCount > 0 && !isBootstrapping() && !hasPendingOutbox()) {
-        controller.handleReplicaChange({
-          deletes: [{ entityType, entityId }],
-          reason: "replica_delete_root",
-        });
-      }
-      return deletedCount;
-    },
-    deleteEntity: async (entityType, entityId) => {
-      await raw.deleteEntity(entityType, entityId);
-      if (!isBootstrapping() && !hasPendingOutbox()) {
-        controller.handleReplicaChange({
-          deletes: [{ entityType, entityId }],
-          reason: "replica_delete",
-        });
-      }
-    },
-    computeLocalBucketChecksums: (entityTypes) => raw.computeLocalBucketChecksums(entityTypes),
-    saveSearchIndexChunks: (generation, seq, chunks) => raw.saveSearchIndexChunks(generation, seq, chunks),
-    loadSearchIndexChunks: () => raw.loadSearchIndexChunks(),
-    clearSearchIndexChunks: () => raw.clearSearchIndexChunks(),
-    clearAll: async () => {
-      await raw.clearAll();
-      controller.handleReplicaChange({ reset: true, reason: "replica_reset" });
-    },
-    ...(raw.queryEntitiesByAst
-      ? { queryEntitiesByAst: raw.queryEntitiesByAst.bind(raw) }
-      : {}),
-    selfHealReset: async () => {
-      await raw.selfHealReset();
-      controller.handleReplicaChange({ reset: true, reason: "replica_reset" });
-    },
-    close: () => raw.close(),
-  };
-}
-
-async function syncReplicaControllerWithAliases(
-  controller: ObjectReplicaController,
-  outboxStore: LocalOutboxStore,
-  replicaStore: LocalReplicaStore,
-): Promise<void> {
-  const preRefreshOptimisticIds = new Set(controller.getSnapshot().optimisticIds);
-  await controller.refreshFromStores();
-  const snapshot = controller.getSnapshot();
-  const optimisticSet = new Set([
-    ...preRefreshOptimisticIds,
-    ...snapshot.optimisticIds,
-  ]);
-  if (optimisticSet.size === 0) return;
-
-  const aliases = await outboxStore.listAliases();
-  for (const alias of aliases) {
-    if (alias.canonicalEntityId === alias.clientEntityId) continue;
-    const composite = `${alias.entityType}:${alias.clientEntityId}`;
-    if (!optimisticSet.has(composite)) continue;
-    const canonicalEntity = await replicaStore.getEntity<Record<string, unknown>>(
-      alias.entityType,
-      alias.canonicalEntityId,
-    );
-    await controller.settleCanonicalId({
-      entityType: alias.entityType,
-      clientEntityId: alias.clientEntityId,
-      canonicalEntityId: alias.canonicalEntityId,
-      ...(canonicalEntity ? { canonicalEntity } : {}),
-    });
-  }
-}
-
 function buildSessionEngine(
   deps: OfflineSyncControllerDeps,
   connection: Extract<ConnectionState, { readonly status: "connected" }>,
   stores: MobileSharedSyncStores,
-  observedReplicaStore: LocalReplicaStore,
-  replicaController: ObjectReplicaController,
+  coordinator: SyncRuntimeCoordinator,
 ): SyncEngine {
   const online = deps.getIsOnline ? deps.getIsOnline() : true;
   const transport = deps.createTransport(
@@ -249,8 +147,8 @@ function buildSessionEngine(
     deps.getPersistedNamespaces ?? listPersistedMobileNamespaceSnapshots;
   return new SyncEngine({
     namespace: stores.namespace,
-    replicaStore: observedReplicaStore,
-    outboxStore: stores.outboxStore,
+    replicaStore: coordinator.observedReplicaStore,
+    outboxStore: coordinator.observedOutboxStore,
     searchIndex: stores.searchIndex,
     transport,
     leaderElector: new SingleTabLeaderElector(),
@@ -267,8 +165,7 @@ function buildSessionEngine(
           },
         }
       : {}),
-    onLocalProjection: (event) =>
-      replicaController.handleLocalProjection(event).then(() => undefined),
+    onLocalProjection: (event) => coordinator.handleLocalProjection(event),
   });
 }
 
@@ -372,11 +269,7 @@ async function runSingleFlightFlushPass(params: {
     }
     if (params.isInterrupted()) return;
 
-    await syncReplicaControllerWithAliases(
-      session.replicaController,
-      session.stores.outboxStore,
-      session.stores.replicaStore,
-    );
+    await session.coordinator.settleAliasesFromOutbox();
 
     const state = session.engine.getState();
     const remainingActive = state.pendingCount + state.inFlightCount + state.conflictCount;
@@ -428,34 +321,25 @@ async function openValidatedSession(params: {
     return null;
   }
 
-  const replicaController = new ObjectReplicaController({
+  const coordinator = createSyncRuntimeCoordinator({
     replicaStore: rawStores.replicaStore,
     outboxStore: rawStores.outboxStore,
-    suppressSyncEngineStateInvalidation: true,
-    ...(deps.invalidationSink ? { invalidationSink: deps.invalidationSink } : {}),
-  });
-  let engineRef: SyncEngine | null = null;
-  const observedReplicaStore = observeReplicaStore(
-    rawStores.replicaStore,
-    replicaController,
-    () => {
-      if (!engineRef) return false;
-      const st = engineRef.getState();
-      return st.pendingCount > 0 || st.inFlightCount > 0;
+    isWriteAllowed: () => {
+      if (gen !== getGeneration() || getMobileConnectionSessionKey(deps.getConnection()) !== key) {
+        return false;
+      }
+      return deps.isWriteAllowed ? deps.isWriteAllowed(rawStores.namespace) : true;
     },
-    () => Boolean(engineRef && engineRef.getState().phase === "bootstrapping"),
-  );
+    ...(deps.invalidationSink ? { invalidationSink: deps.invalidationSink } : {}),
+    onBackgroundError: (context, error) => {
+      console.warn(`[mobile-sync] ${context} failed`, error);
+    },
+  });
 
-  const engine = buildSessionEngine(
-    deps,
-    connection,
-    rawStores,
-    observedReplicaStore,
-    replicaController,
-  );
-  engineRef = engine;
+  const engine = buildSessionEngine(deps, connection, rawStores, coordinator);
   await engine.start();
   if (gen !== getGeneration() || getMobileConnectionSessionKey(deps.getConnection()) !== key) {
+    coordinator.dispose();
     try {
       await engine.stop();
     } catch (stopErr) {
@@ -464,18 +348,15 @@ async function openValidatedSession(params: {
     return null;
   }
 
-  await syncReplicaControllerWithAliases(
-    replicaController,
-    rawStores.outboxStore,
-    rawStores.replicaStore,
-  );
+  await coordinator.settleAliasesFromOutbox();
   return {
     connectionKey: key,
     namespace: rawStores.namespace,
     engine,
     stores: rawStores,
-    observedReplicaStore,
-    replicaController,
+    observedReplicaStore: coordinator.observedReplicaStore,
+    replicaController: coordinator.replicaController,
+    coordinator,
   };
 }
 
@@ -495,25 +376,9 @@ function subscribeToSessionEngine(
       setProtocolMismatchBlocked(false);
     }
   };
-  let previousState = nextSession.engine.getState();
-  syncMismatchFlag(previousState);
-  nextSession.replicaController.handleSyncEngineState(previousState, null);
 
-  return nextSession.engine.subscribe((state) => {
+  return nextSession.coordinator.attachEngine(nextSession.engine, (state) => {
     syncMismatchFlag(state);
-    nextSession.replicaController.handleSyncEngineState(state, previousState);
-    const countsOrSeqChanged =
-      state.lastSeq !== previousState.lastSeq ||
-      state.pendingCount !== previousState.pendingCount ||
-      state.inFlightCount !== previousState.inFlightCount ||
-      state.conflictCount !== previousState.conflictCount ||
-      state.deadLetterCount !== previousState.deadLetterCount;
-    previousState = state;
-    if (countsOrSeqChanged && !isFlushActiveOrSuperseded()) {
-      void nextSession.replicaController.refreshFromStores().catch((err) => {
-        console.warn("[mobile-sync] failed refreshing replica overlays", err);
-      });
-    }
     if (isFlushActiveOrSuperseded()) return;
     const syncing = state.phase === "syncing" || state.phase === "bootstrapping";
     deps.setSyncState(
@@ -580,6 +445,7 @@ export function createOfflineSyncController(
     const prev = activeSession;
     activeSession = null;
     if (prev !== null) {
+      prev.coordinator.dispose();
       notifySessionListeners();
     }
     return prev;

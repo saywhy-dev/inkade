@@ -173,11 +173,17 @@ function collectMissingActiveTriageItems(params: {
 export async function syncInboxFeedCachesFromReplica(
   queryClient: QueryClient,
   replicaStore: LocalReplicaStore,
-  options?: { readonly online?: boolean | undefined },
+  options?: {
+    readonly online?: boolean | undefined;
+    readonly activeOnly?: boolean | undefined;
+  },
 ): Promise<void> {
   const cachedQueries = queryClient
     .getQueryCache()
-    .findAll({ queryKey: inkadeQueryKeys.inboxFeedPrefix() })
+    .findAll({
+      queryKey: inkadeQueryKeys.inboxFeedPrefix(),
+      type: options?.activeOnly ? "active" : "all",
+    })
     .filter((q) => q.state.data !== undefined);
   if (cachedQueries.length === 0) return;
 

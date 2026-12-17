@@ -13,6 +13,7 @@ import {
   reduceActiveAgentTools,
   type ActiveAgentToolCall,
 } from "./realtime-tools.ts";
+import { isSyncV3CoveredEntityKind } from "./replica/synced-entity-registry.ts";
 import { useOptionalSyncEngine } from "./sync-provider.tsx";
 
 export { asSyncGapSignal, type SyncGapSignal } from "./realtime-sync-gap.ts";
@@ -156,6 +157,8 @@ export interface StartInkadeRealtimeSyncOptions {
   readonly onSyncPoke?: ((event: InkadeEvent<"sync.poke">) => void) | undefined;
   readonly onSyncGap?: ((gap: SyncGapSignal) => void) | undefined;
   readonly onDomainMutation?: ((event: InkadeEvent) => void) | undefined;
+  /** True when an active `SyncEngine` owns Sync V3 entities so covered `entity.changed` events coalesce into `triggerPoke()`. */
+  readonly hasSyncEngine?: boolean | (() => boolean) | undefined;
 }
 
 /**
@@ -180,6 +183,7 @@ export function startInkadeRealtimeSyncSubscription({
   onSyncPoke,
   onSyncGap,
   onDomainMutation,
+  hasSyncEngine,
 }: StartInkadeRealtimeSyncOptions): InkadeSseSubscription {
   setState("connecting");
   setReconnectAttempt(0);
@@ -221,12 +225,23 @@ export function startInkadeRealtimeSyncSubscription({
         const gap = asSyncGapSignal(event);
         if (gap) {
           onSyncGap?.(gap);
-        } else {
-          setLastEventSeq(event.seq);
-          if (event.type === "sync.poke") {
-            onSyncPoke?.(event);
-          } else if (event.type === "entity.changed") {
-            onDomainMutation?.(event);
+          applyInkadeEventToQueryCache(queryClient, event);
+          return;
+        }
+        setLastEventSeq(event.seq);
+        if (event.type === "sync.poke") {
+          onSyncPoke?.(event);
+          return;
+        }
+        if (event.type === "entity.changed") {
+          const engineActive =
+            typeof hasSyncEngine === "function" ? hasSyncEngine() : Boolean(hasSyncEngine);
+          onDomainMutation?.(event);
+          if (engineActive && isSyncV3CoveredEntityKind(event.payload.entity)) {
+            // Covered Sync V3 mutations replicate through coalesced `SyncEngine.triggerPoke()`
+            // -> Delta active-observer hydration + `refetchType: "none"` staleness without
+            // triggering redundant 24-key coarse HTTP invalidation storms.
+            return;
           }
         }
         applyInkadeEventToQueryCache(queryClient, event);
@@ -278,6 +293,15 @@ export function useInkadeRealtimeSync(
   useEffect(() => {
     syncEngineRef.current = syncContext?.engine ?? null;
   }, [syncContext?.engine]);
+
+  useEffect(() => {
+    const freshness = syncContext?.realtimeFreshness;
+    if (!freshness) return;
+    freshness.setRealtimeConnected(enabled && state === "connected");
+    return () => {
+      freshness.setRealtimeConnected(false);
+    };
+  }, [enabled, state, syncContext]);
 
   useEffect(() => {
     if (activeTools.length === 0) return;
@@ -335,6 +359,7 @@ export function useInkadeRealtimeSync(
       onSyncPoke: schedulePoke,
       onSyncGap: schedulePoke,
       onDomainMutation: schedulePoke,
+      hasSyncEngine: () => syncEngineRef.current !== null,
     });
 
     return () => {
