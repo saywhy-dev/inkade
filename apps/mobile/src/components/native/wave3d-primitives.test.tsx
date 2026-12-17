@@ -223,9 +223,9 @@ describe("Wave 3D native primitives", () => {
       string,
       unknown
     >;
-    expect(wellStyle.minWidth).toBe(26);
-    expect(wellStyle.height).toBe(26);
-    expect(wellStyle.paddingHorizontal).toBe(6);
+    expect(wellStyle.minWidth).toBe(20);
+    expect(wellStyle.minHeight).toBe(20);
+    expect(wellStyle.borderWidth).toBeUndefined();
     expect(wellStyle.flexShrink).toBe(0);
     expect(wellStyle.width).toBeUndefined();
     expect(screen.getByTestId("wide-icon-content").parentElement).toBe(iconWell);

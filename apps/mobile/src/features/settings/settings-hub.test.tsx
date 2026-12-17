@@ -187,9 +187,9 @@ describe("Wave 2A Settings Stack — grouped hub, Stack sub-routes & i18n wiring
     await screen.toggleSwitch(hapticsSwitch);
     await screen.waitFor(() => useAppStore.getState().hapticsEnabled === false);
 
-    expect(hapticsSwitch.getAttribute("data-thumb-color")).toBe("#A1A1AA");
-    expect(hapticsSwitch.getAttribute("data-track-false")).toBe("#333742");
-    expect(hapticsSwitch.getAttribute("data-ios-background-color")).toBe("#333742");
+    expect(hapticsSwitch.getAttribute("data-thumb-color")).toBe("#E4E6EC");
+    expect(hapticsSwitch.getAttribute("data-track-false")).toBe("#4B5162");
+    expect(hapticsSwitch.getAttribute("data-ios-background-color")).toBe("#4B5162");
   });
 
   test("appearance Stack route renders Follow System switch, balanced 2x2 Surface grid, selected corner badge, and 2x2 Accent grid", async () => {

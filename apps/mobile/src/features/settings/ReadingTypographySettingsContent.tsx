@@ -4,7 +4,6 @@ import React, { useMemo } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import {
   InsetGroup,
-  MobileCard,
   MobileRow,
   MobileSectionHeader,
   MobileSegmentedControl,
@@ -99,9 +98,9 @@ export function ReadingTypographySettingsContent(): React.ReactElement {
         </Text>
       </View>
 
-      <View style={styles.section}>
-        <MobileSectionHeader tone="eyebrow" title={t("mobile.settings.readerFont")} />
-        <MobileCard surface="elevated" padding={10}>
+      <InsetGroup surface="elevated" padding={16} paddingVertical={14} style={styles.controlsGroup}>
+        <View style={styles.section}>
+          <MobileSectionHeader tone="eyebrow" title={t("mobile.settings.readerFont")} />
           <MobileSegmentedControl
             variant="pill"
             options={readerFontOptions}
@@ -110,12 +109,10 @@ export function ReadingTypographySettingsContent(): React.ReactElement {
             accessibilityLabel={t("mobile.settings.readerFont")}
             testID="settings-reader-font-control"
           />
-        </MobileCard>
-      </View>
+        </View>
 
-      <View style={styles.section}>
-        <MobileSectionHeader tone="eyebrow" title={t("mobile.settings.fontSize")} />
-        <MobileCard surface="elevated" padding={10}>
+        <View style={styles.section}>
+          <MobileSectionHeader tone="eyebrow" title={t("mobile.settings.fontSize")} />
           <MobileSegmentedControl
             variant="pill"
             options={fontSizeOptions}
@@ -124,12 +121,10 @@ export function ReadingTypographySettingsContent(): React.ReactElement {
             accessibilityLabel={t("mobile.settings.fontSize")}
             testID="settings-font-size-control"
           />
-        </MobileCard>
-      </View>
+        </View>
 
-      <View style={styles.section}>
-        <MobileSectionHeader tone="eyebrow" title={t("mobile.settings.paper")} />
-        <MobileCard surface="elevated" padding={10}>
+        <View style={styles.section}>
+          <MobileSectionHeader tone="eyebrow" title={t("mobile.settings.paper")} />
           <MobileSegmentedControl
             variant="pill"
             options={paperOptions}
@@ -138,8 +133,8 @@ export function ReadingTypographySettingsContent(): React.ReactElement {
             accessibilityLabel={t("mobile.settings.paper")}
             testID="settings-paper-control"
           />
-        </MobileCard>
-      </View>
+        </View>
+      </InsetGroup>
 
       <InsetGroup surface="elevated" padding={16}>
         <MobileRow
@@ -163,10 +158,11 @@ export function ReadingTypographySettingsContent(): React.ReactElement {
 }
 
 const styles = StyleSheet.create({
-  body: { gap: 18 },
-  specimenCard: { paddingHorizontal: 14, borderWidth: StyleSheet.hairlineWidth },
+  body: { gap: 16 },
+  specimenCard: { paddingHorizontal: 16, borderWidth: StyleSheet.hairlineWidth },
   specimenHeader: { flexDirection: "row", alignItems: "center", paddingTop: 10, paddingBottom: 4 },
   specimenLabel: { fontSize: 12.5, lineHeight: 17, fontWeight: "600", letterSpacing: 0.3 },
   specimenText: { paddingBottom: 12 },
+  controlsGroup: { gap: 16 },
   section: { gap: 8 },
 });

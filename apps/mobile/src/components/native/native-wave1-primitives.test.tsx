@@ -175,9 +175,9 @@ describe("Wave 1 native primitives", () => {
 
     const sw = screen.getByTestId("switch") as HTMLInputElement;
     expect(sw.checked).toBe(false);
-    expect(sw.getAttribute("data-thumb-color")).toBe("#A1A1AA");
-    expect(sw.getAttribute("data-track-false")).toBe("#333742");
-    expect(sw.getAttribute("data-ios-background-color")).toBe("#333742");
+    expect(sw.getAttribute("data-thumb-color")).toBe("#E4E6EC");
+    expect(sw.getAttribute("data-track-false")).toBe("#4B5162");
+    expect(sw.getAttribute("data-ios-background-color")).toBe("#4B5162");
     expect(sw.getAttribute("aria-label")).toBe("Enable alerts");
     await screen.toggleSwitch(sw);
     await screen.waitFor(() => sw.checked === true);
@@ -299,6 +299,18 @@ describe("Wave 1 native primitives", () => {
         buildMobileTheme({ preference: "light", platformOs: "android" }),
       ),
     ).toBe(48);
+    expect(primitives.resolveCompactHitSlop(32, 48)).toEqual({
+      top: 8,
+      bottom: 8,
+      left: 4,
+      right: 4,
+    });
+    expect(primitives.resolveCompactHitSlop(48, 48)).toEqual({
+      top: 0,
+      bottom: 0,
+      left: 4,
+      right: 4,
+    });
 
     const presses: string[] = [];
     const screen = await renderMobileScreen(
@@ -323,11 +335,12 @@ describe("Wave 1 native primitives", () => {
     activeScreen = screen;
 
     const compactStyle = readStyle(screen.getByTestId("btn-compact"));
-    expect(compactStyle.minHeight).toBeGreaterThanOrEqual(44);
+    expect(compactStyle.minHeight).toBe(32);
     expect(compactStyle.paddingHorizontal).toBe(10);
+    expect(compactStyle.paddingVertical).toBe(5);
     const iconStyle = readStyle(screen.getByTestId("btn-icon"));
-    expect(iconStyle.minHeight).toBeGreaterThanOrEqual(44);
-    expect(iconStyle.width).toBeGreaterThanOrEqual(44);
+    expect(iconStyle.minHeight).toBe(42);
+    expect(iconStyle.width).toBe(42);
     expect(iconStyle.paddingHorizontal).toBe(0);
     expect(screen.getByTestId("btn-icon").textContent).not.toContain("Add item");
     expect(screen.getByTestId("btn-icon-glyph")).toBeTruthy();

@@ -157,10 +157,12 @@ describe("Wave 3.2 Document Read/Edit Ergonomics & Matrix", () => {
 
     const progressTrack = screen.getByTestId("doc-reading-progress-track");
     const progressFill = screen.getByTestId("doc-reading-progress-fill");
+    const edgeWrap = screen.getByTestId("doc-reader-scroll-edge-wrap");
     expect(progressTrack).toBeTruthy();
     expect(progressFill.getAttribute("data-style")).toContain("64%");
     expect(screen.getByTestId("scroll-edge-mask")).toBeTruthy();
-    const edgeWrapStyle = screen.getByTestId("doc-reader-scroll-edge-wrap").getAttribute("data-style") ?? "";
+    expect(edgeWrap.compareDocumentPosition(progressTrack) & Node.DOCUMENT_POSITION_FOLLOWING).toBeGreaterThan(0);
+    const edgeWrapStyle = edgeWrap.getAttribute("data-style") ?? "";
     expect(edgeWrapStyle).not.toContain("backgroundColor");
     expect(edgeWrapStyle).not.toContain("opacity");
     const dockWrapStyle = screen.getByTestId("doc-reader-dock-wrap").getAttribute("data-style") ?? "";

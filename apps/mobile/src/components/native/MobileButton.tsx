@@ -11,7 +11,11 @@ import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
-import { resolveMobilePressScale, resolveMobileTouchTarget } from "./native-primitive-helpers.ts";
+import {
+  resolveCompactHitSlop,
+  resolveMobilePressScale,
+  resolveMobileTouchTarget,
+} from "./native-primitive-helpers.ts";
 
 export type MobileButtonVariant =
   | "primary"
@@ -53,15 +57,16 @@ export interface MobileButtonAppearance {
 interface ButtonSizeMetrics {
   readonly minHeight: number;
   readonly paddingHorizontal: number;
+  readonly paddingVertical: number;
   readonly fontSize: number;
   readonly lineHeight: number;
 }
 
 const SIZE_METRICS: Readonly<Record<MobileButtonSize, ButtonSizeMetrics>> = {
-  sm: { minHeight: 34, paddingHorizontal: 12, fontSize: 13.5, lineHeight: 18 },
-  compact: { minHeight: 34, paddingHorizontal: 10, fontSize: 13, lineHeight: 17 },
-  md: { minHeight: 44, paddingHorizontal: 14, fontSize: 15, lineHeight: 20 },
-  lg: { minHeight: 50, paddingHorizontal: 18, fontSize: 16, lineHeight: 22 },
+  sm: { minHeight: 32, paddingHorizontal: 12, paddingVertical: 5, fontSize: 13.5, lineHeight: 18 },
+  compact: { minHeight: 32, paddingHorizontal: 10, paddingVertical: 5, fontSize: 13, lineHeight: 17 },
+  md: { minHeight: 42, paddingHorizontal: 14, paddingVertical: 9, fontSize: 15, lineHeight: 20 },
+  lg: { minHeight: 48, paddingHorizontal: 18, paddingVertical: 11, fontSize: 16, lineHeight: 22 },
 };
 
 /**
@@ -152,7 +157,11 @@ export function MobileButton({
   const metrics = SIZE_METRICS[compact ? "compact" : size];
   const isDisabled = disabled || loading;
   const minTouch = resolveMobileTouchTarget(theme);
-  const resolvedMinHeight = Math.max(minHeight ?? metrics.minHeight, minTouch);
+  const resolvedMinHeight = minHeight ?? metrics.minHeight;
+  const horizontalHitSlop = iconOnly
+    ? Math.max(0, Math.ceil((minTouch - resolvedMinHeight) / 2))
+    : 4;
+  const hitSlop = resolveCompactHitSlop(resolvedMinHeight, minTouch, horizontalHitSlop);
   const resolvedLabel = label ?? "";
   const accessibilityText = accessibilityLabel ?? (label ?? undefined);
 
@@ -164,6 +173,7 @@ export function MobileButton({
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       disabled={isDisabled}
+      hitSlop={hitSlop}
       onPress={() => {
         if (haptic) void triggerSelectionHaptic(hapticsEnabled);
         onPress();
@@ -176,6 +186,7 @@ export function MobileButton({
           minWidth: iconOnly ? resolvedMinHeight : undefined,
           width: iconOnly ? resolvedMinHeight : undefined,
           paddingHorizontal: iconOnly ? 0 : metrics.paddingHorizontal,
+          paddingVertical: iconOnly ? 0 : metrics.paddingVertical,
           backgroundColor:
             variant === "ghost" && pressed && !isDisabled
               ? theme.colors.subtleSurface
@@ -216,8 +227,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
-    paddingVertical: 10,
+    gap: 6,
   },
   fullWidth: {
     width: "100%",

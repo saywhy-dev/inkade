@@ -809,15 +809,15 @@ describe("Native primitives polish contracts", () => {
     expect(shouldRenderRowDivider(false, false)).toBe(false);
   });
 
-  test("MobileRow unread dot uses 6.5dp cap-height optical layout inside 18dp screen margin gutter without indenting row text", () => {
+  test("MobileRow unread dot uses 6dp cap-height optical layout inside 18dp screen margin gutter without indenting row text", () => {
     const theme = buildMobileTheme({ preference: "light", accentPreset: "indigo" });
     const dot = resolveRowUnreadDotLayout();
     expect(theme.spacing.screenX).toBe(18);
     expect(dot).toEqual({
-      size: 6.5,
-      borderRadius: 3.25,
-      left: 6,
-      top: 19,
+      size: 6,
+      borderRadius: 3,
+      left: 7,
+      top: 20,
     });
     // Dot stays strictly inside [0, screenX) so read and unread rows share one straight left text axis.
     expect(dot.left + dot.size).toBeLessThan(theme.spacing.screenX);

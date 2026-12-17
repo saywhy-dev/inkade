@@ -17,6 +17,7 @@ import {
   type MobileSegmentedOption,
 } from "./MobileSegmentedChipsTrack.tsx";
 import {
+  resolveCompactHitSlop,
   resolveMobilePressScale,
   resolveMobileTouchTarget,
   resolvePillSegmentRadii,
@@ -25,6 +26,9 @@ import {
   type MobileSegmentedControlVariant,
   type PillSegmentRadii,
 } from "./native-primitive-helpers.ts";
+
+const PILL_SEGMENT_HEIGHT = 32;
+const UNDERLINE_SEGMENT_HEIGHT = 38;
 
 export type { MobileSegmentedControlVariant, MobileSegmentedOption };
 
@@ -129,6 +133,8 @@ function SegmentedOptionButton<T extends string>({
   readonly onContentLayout: (optionValue: string, event: LayoutChangeEvent) => void;
 }): React.ReactElement {
   const showFallback = isSelected && segmentWidth === 0;
+  const segmentMinHeight = isUnderline ? UNDERLINE_SEGMENT_HEIGHT : PILL_SEGMENT_HEIGHT;
+  const hitSlop = resolveCompactHitSlop(segmentMinHeight, resolveMobileTouchTarget(theme), 2);
   let labelColor = theme.colors.mutedForeground;
   if (isSelected) {
     labelColor = isUnderline ? theme.colors.actionTint : theme.colors.foreground;
@@ -139,7 +145,7 @@ function SegmentedOptionButton<T extends string>({
       accessibilityRole="tab"
       accessibilityLabel={option.label}
       accessibilityState={{ selected: isSelected }}
-      hitSlop={4}
+      hitSlop={hitSlop}
       onPress={() => {
         if (isSelected) return;
         void triggerSelectionHaptic(hapticsEnabled);
@@ -147,7 +153,7 @@ function SegmentedOptionButton<T extends string>({
       }}
       style={({ pressed }) => [
         styles.segment,
-        { minHeight: resolveMobileTouchTarget(theme) },
+        { minHeight: segmentMinHeight },
         isUnderline ? styles.underlineSegment : { borderRadius: pillRadii.thumbRadius },
         showFallback && isUnderline
           ? { borderBottomWidth: 2.5, borderBottomColor: theme.colors.actionTint }
@@ -342,11 +348,11 @@ const styles = StyleSheet.create({
   activePill: { position: "absolute" },
   segment: {
     flex: 1,
-    minHeight: 44,
+    minHeight: PILL_SEGMENT_HEIGHT,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
     zIndex: 1,
   },
   segmentContent: {
@@ -355,8 +361,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 5,
   },
-  underlineSegment: { paddingVertical: 10 },
-  label: { fontSize: 14.5, lineHeight: 19 },
+  underlineSegment: { paddingVertical: 8 },
+  label: { fontSize: 13.5, lineHeight: 18 },
   count: {
     fontSize: 12.5,
     lineHeight: 16,

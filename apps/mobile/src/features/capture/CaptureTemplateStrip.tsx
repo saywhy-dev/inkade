@@ -10,10 +10,12 @@ import {
 } from "./capture-templates.ts";
 
 export interface CaptureTemplateStripProps {
+  readonly horizontalPadding?: number | undefined;
   readonly onSelectTemplate: (templateId: CaptureTemplateId) => void;
 }
 
 export function CaptureTemplateStrip({
+  horizontalPadding = 0,
   onSelectTemplate,
 }: CaptureTemplateStripProps): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -21,14 +23,22 @@ export function CaptureTemplateStrip({
 
   return (
     <View testID="capture-template-strip" style={styles.strip}>
-      <Text style={[styles.title, { color: theme.colors.mutedForeground }]}>
+      <Text
+        style={[
+          styles.title,
+          { color: theme.colors.mutedForeground, paddingHorizontal: horizontalPadding },
+        ]}
+      >
         {t("mobile.capture.templatesTitle")}
       </Text>
       <ScrollView
         horizontal
         keyboardShouldPersistTaps="always"
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.row}
+        contentContainerStyle={[
+          styles.row,
+          { paddingLeft: horizontalPadding, paddingRight: horizontalPadding + 12 },
+        ]}
       >
         {CAPTURE_TEMPLATE_IDS.map((templateId) => (
           <MobileChip
@@ -44,7 +54,7 @@ export function CaptureTemplateStrip({
 }
 
 const styles = StyleSheet.create({
-  strip: { gap: 8 },
-  title: { fontSize: 13.5, lineHeight: 18, fontWeight: "600" },
-  row: { flexDirection: "row", gap: 8, paddingRight: 12 },
+  strip: { gap: 6 },
+  title: { fontSize: 12.5, lineHeight: 17, fontWeight: "600", letterSpacing: 0.3 },
+  row: { flexDirection: "row", gap: 8, paddingVertical: 2 },
 });

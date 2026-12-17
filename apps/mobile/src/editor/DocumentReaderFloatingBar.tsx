@@ -201,6 +201,17 @@ export function DocumentReaderFloatingBar({
     <View pointerEvents="box-none" style={styles.floatingDockRoot}>
       <View
         pointerEvents="none"
+        testID="doc-reader-scroll-edge-wrap"
+        style={styles.bottomEdgeMaskWrap}
+      >
+        <ScrollEdgeMask
+          edge="bottom"
+          height={SCROLL_EDGE_MASK_HEIGHT}
+          color={surfaceBg}
+        />
+      </View>
+      <View
+        pointerEvents="none"
         testID="doc-reading-progress-track"
         style={[styles.progressTrack, { backgroundColor: theme.colors.hairline }]}
       >
@@ -213,17 +224,6 @@ export function DocumentReaderFloatingBar({
               backgroundColor: theme.colors.actionTint,
             },
           ]}
-        />
-      </View>
-      <View
-        pointerEvents="none"
-        testID="doc-reader-scroll-edge-wrap"
-        style={styles.bottomEdgeMaskWrap}
-      >
-        <ScrollEdgeMask
-          edge="bottom"
-          height={SCROLL_EDGE_MASK_HEIGHT}
-          color={surfaceBg}
         />
       </View>
       <View

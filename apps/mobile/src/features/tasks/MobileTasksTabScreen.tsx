@@ -139,7 +139,7 @@ export function MobileTasksTabScreen(): React.ReactElement {
               {
                 backgroundColor: theme.colors.subtleSurface,
                 borderColor: theme.colors.surfaceRim,
-                borderRadius: 17,
+                borderRadius: 19,
                 opacity: pressed ? 0.78 : 1,
               },
             ]}
@@ -170,8 +170,8 @@ export function MobileTasksTabScreen(): React.ReactElement {
 
 const styles = StyleSheet.create({
   iconBtn: {
-    width: 34,
-    height: 34,
+    width: 38,
+    height: 38,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: StyleSheet.hairlineWidth,

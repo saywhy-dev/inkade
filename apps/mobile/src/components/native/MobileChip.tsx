@@ -6,12 +6,15 @@ import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import {
   resolveChipColors,
   resolveChipDotStyle,
+  resolveCompactHitSlop,
   resolveMobilePressScale,
   resolveMobileTouchTarget,
   type MobileChipTone,
 } from "./native-primitive-helpers.ts";
 
 export type { MobileChipTone };
+
+const COMPACT_CHIP_HEIGHT = 32;
 
 export interface MobileChipProps {
   readonly label: string;
@@ -43,6 +46,7 @@ export function MobileChip({
   const colors = resolveChipColors(theme, selected, tone);
   const dotStyle = dotColor ? resolveChipDotStyle(dotColor, colors, selected) : null;
   const interactive = Boolean(onPress) && !disabled;
+  const hitSlop = resolveCompactHitSlop(COMPACT_CHIP_HEIGHT, resolveMobileTouchTarget(theme), 4);
 
   const handlePress = () => {
     if (!interactive || !onPress) return;
@@ -57,12 +61,11 @@ export function MobileChip({
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected, disabled }}
       disabled={!interactive}
-      hitSlop={6}
+      hitSlop={hitSlop}
       onPress={onPress ? handlePress : undefined}
       style={({ pressed }) => [
         styles.chip,
         {
-          minHeight: resolveMobileTouchTarget(theme),
           backgroundColor: colors.backgroundColor,
           borderColor: colors.borderColor,
           borderWidth: colors.borderColor !== "transparent" ? StyleSheet.hairlineWidth : 0,
@@ -119,7 +122,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 33,
+    minHeight: COMPACT_CHIP_HEIGHT,
     paddingHorizontal: 12,
     paddingVertical: 5,
     gap: 6,

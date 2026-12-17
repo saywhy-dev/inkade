@@ -238,7 +238,10 @@ export function FloatingCapsuleTabBar({
   if (!rendered) return null;
 
   const dockBottomOffset = computeFloatingDockBottomOffset(insets.bottom);
-  const fadeHeight = dockBottomOffset + FADE_ABOVE_DOCK_HEIGHT;
+  const edgeColor =
+    activeTab === "library" ? theme.colors.groupedCanvas : theme.colors.canvas;
+  const solidBackdropHeight = dockBottomOffset + Math.round(FLOATING_DOCK_HEIGHT * 0.58);
+  const fadeHeight = solidBackdropHeight + FADE_ABOVE_DOCK_HEIGHT;
   const capsuleRadius = 29;
   const tabs: readonly TabItemSpec[] = [
     { key: "daily", label: t("mobile.tabs.daily") },
@@ -271,10 +274,13 @@ export function FloatingCapsuleTabBar({
         <ScrollEdgeMask
           testID="floating-dock-scroll-edge-mask"
           edge="bottom"
-          height={fadeHeight}
-          color={theme.colors.canvas}
-          maxOpacity={theme.isDark ? 0.28 : 0.22}
-          style={StyleSheet.absoluteFill}
+          height={FADE_ABOVE_DOCK_HEIGHT}
+          color={edgeColor}
+          maxOpacity={1}
+        />
+        <View
+          testID="floating-dock-opaque-backdrop"
+          style={[styles.bottomSolidBackdrop, { height: solidBackdropHeight, backgroundColor: edgeColor }]}
         />
       </View>
 
@@ -317,7 +323,8 @@ export function FloatingCapsuleTabBar({
 
 const styles = StyleSheet.create({
   overlayRoot: { position: "absolute", left: 0, right: 0, bottom: 0, zIndex: 50 },
-  bottomFadeWrap: { position: "absolute", left: 0, right: 0, bottom: 0 },
+  bottomFadeWrap: { position: "absolute", left: 0, right: 0, bottom: 0, justifyContent: "flex-end" },
+  bottomSolidBackdrop: { width: "100%" },
   dockOuter: { width: "100%", maxWidth: 480, alignSelf: "center" },
   dockGroup: { flexDirection: "row", alignItems: "center", gap: 10 },
   mainCapsule: {

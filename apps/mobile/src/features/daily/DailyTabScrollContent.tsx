@@ -88,7 +88,7 @@ export function DailyTabScrollContent({
         {
           paddingHorizontal: theme.spacing.screenX,
           paddingBottom: scrollBottomPadding,
-          gap: theme.spacing.sectionGap,
+          gap: 20,
         },
       ]}
       refreshControl={
@@ -115,7 +115,7 @@ export function DailyTabScrollContent({
           surface="trough"
           testID="daily-focus-trough"
           padding={16}
-          paddingVertical={12}
+          paddingVertical={10}
         >
           <DailyFocusTasksCard
             selectedDate={selectedDate}
@@ -158,5 +158,5 @@ export function DailyTabScrollContent({
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  scrollContent: { paddingTop: 16, paddingBottom: 24 },
+  scrollContent: { paddingTop: 10, paddingBottom: 24 },
 });

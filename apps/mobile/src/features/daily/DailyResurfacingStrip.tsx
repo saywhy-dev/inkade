@@ -173,8 +173,8 @@ export function DailyResurfacingStrip({
         styles.container,
         {
           backgroundColor: theme.colors.subtleSurface,
-          borderRadius: theme.radii.pill === 0 ? 0 : 16,
-          borderWidth: theme.isDark ? StyleSheet.hairlineWidth : 0,
+          borderRadius: theme.radii.group,
+          borderWidth: StyleSheet.hairlineWidth,
           borderColor: theme.colors.surfaceRim,
         },
       ]}
@@ -223,13 +223,13 @@ export function DailyResurfacingStrip({
 const styles = StyleSheet.create({
   container: { overflow: "hidden" },
   stripHeaderRow: {
-    minHeight: 46,
-    paddingHorizontal: 14,
+    minHeight: 42,
+    paddingHorizontal: 16,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
   },
-  stripHeaderMain: { flex: 1, minHeight: 46, flexDirection: "row", alignItems: "center", gap: 7 },
+  stripHeaderMain: { flex: 1, minHeight: 42, flexDirection: "row", alignItems: "center", gap: 7 },
   stripTitle: { fontSize: 14, lineHeight: 19, fontWeight: "600" },
   stripCount: { fontSize: 13, lineHeight: 17, fontWeight: "500" },
   bareActionBtn: {

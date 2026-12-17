@@ -69,7 +69,7 @@ export function LibraryFilterBar({
       >
         <View style={styles.segmentedSlot}>
           <MobileSegmentedControl
-            variant="chips"
+            variant="pill"
             options={viewSegmentOptions}
             value={viewMode}
             onChange={onSelectViewMode}
@@ -91,7 +91,7 @@ export function LibraryFilterBar({
             {
               backgroundColor: theme.colors.subtleSurface,
               borderColor: theme.colors.surfaceRim,
-              borderRadius: 17,
+              borderRadius: 19,
               opacity: pressed ? 0.78 : 1,
             },
           ]}
@@ -137,12 +137,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    paddingBottom: 8,
+    paddingBottom: 6,
   },
   segmentedSlot: { flex: 1, minWidth: 0 },
   filterBtn: {
-    width: 34,
-    height: 34,
+    width: 38,
+    height: 38,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: StyleSheet.hairlineWidth,
@@ -150,12 +150,12 @@ const styles = StyleSheet.create({
   },
   filterBadge: {
     position: "absolute",
-    top: 3,
-    right: 3,
+    top: 4,
+    right: 4,
     width: 7,
     height: 7,
     borderRadius: 3.5,
     borderWidth: 1.5,
   },
-  chipsWrap: { paddingBottom: 8 },
+  chipsWrap: { paddingBottom: 6 },
 });

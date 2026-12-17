@@ -6,7 +6,13 @@ import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { MobileBadge } from "./MobileBadge.tsx";
-import { resolveMobilePressScale, resolveMobileTouchTarget } from "./native-primitive-helpers.ts";
+import {
+  resolveCompactHitSlop,
+  resolveMobilePressScale,
+  resolveMobileTouchTarget,
+} from "./native-primitive-helpers.ts";
+
+const SECTION_ACTION_HEIGHT = 28;
 
 export interface MobileSectionHeaderProps {
   readonly title: string;
@@ -75,22 +81,15 @@ export function MobileSectionHeader({
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const titleColor = tone === "eyebrow" ? theme.colors.mutedForeground : theme.colors.foreground;
-  const wellRadius = 8;
   const minTouch = resolveMobileTouchTarget(theme);
+  const actionHitSlop = resolveCompactHitSlop(SECTION_ACTION_HEIGHT, minTouch, 8);
 
   const leftContent = (
     <View style={styles.leftGroup}>
       {icon ? (
         <View
           testID={testID ? `${testID}-icon-well` : undefined}
-          style={[
-            styles.iconWell,
-            {
-              borderRadius: wellRadius,
-              backgroundColor: theme.colors.subtleSurface,
-              borderColor: theme.colors.surfaceRim,
-            },
-          ]}
+          style={styles.iconWell}
         >
           {icon}
         </View>
@@ -131,7 +130,7 @@ export function MobileSectionHeader({
           testID={actionTestID}
           accessibilityRole="button"
           accessibilityLabel={actionLabel}
-          hitSlop={8}
+          hitSlop={actionHitSlop}
           onPress={() => {
             void triggerSelectionHaptic(hapticsEnabled);
             onAction();
@@ -139,7 +138,6 @@ export function MobileSectionHeader({
           style={({ pressed }) => [
             styles.actionBtn,
             {
-              minHeight: minTouch,
               transform: [{ scale: resolveMobilePressScale(theme, pressed) }],
             },
             pressed ? { opacity: 0.72 } : undefined,
@@ -176,11 +174,9 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   iconWell: {
-    minWidth: 26,
-    height: 26,
-    paddingHorizontal: 6,
+    minWidth: 20,
+    minHeight: 20,
     flexShrink: 0,
-    borderWidth: StyleSheet.hairlineWidth,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -200,8 +196,11 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   actionBtn: {
+    minHeight: SECTION_ACTION_HEIGHT,
     paddingHorizontal: 6,
-    paddingVertical: 4,
+    paddingVertical: 2,
+    alignItems: "center",
+    justifyContent: "center",
     flexShrink: 0,
   },
   actionLabel: {

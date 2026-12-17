@@ -137,9 +137,29 @@ export function resolveMobilePressScale(
   return pressed && !theme.effectiveReducedMotion ? MOBILE_PRESS_SCALE : 1;
 }
 
+export interface MobileHitSlopInsets {
+  readonly top: number;
+  readonly bottom: number;
+  readonly left: number;
+  readonly right: number;
+}
+
 /** Effective minimum touch target (>=44pt iOS, >=48dp Android from locked theme spacing). */
 export function resolveMobileTouchTarget(theme: Pick<MobileTheme, "spacing">): number {
   return Math.max(44, theme.spacing.touchTarget);
+}
+
+/**
+ * Computes symmetric touch-expansion insets so visually compact controls (32-38dp)
+ * preserve the full platform hit area (>=44pt iOS / >=48dp Android) without vertical bloat.
+ */
+export function resolveCompactHitSlop(
+  visualHeight: number,
+  minTouch: number,
+  horizontal = 4,
+): MobileHitSlopInsets {
+  const vertical = Math.max(0, Math.ceil((minTouch - visualHeight) / 2));
+  return { top: vertical, bottom: vertical, left: horizontal, right: horizontal };
 }
 
 export function resolveBottomSheetSurfaceColor(theme: MobileTheme): string {

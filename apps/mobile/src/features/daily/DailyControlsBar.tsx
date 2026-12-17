@@ -74,12 +74,12 @@ export function DailyControlsBar({
               {
                 backgroundColor: theme.colors.subtleSurface,
                 borderColor: theme.colors.surfaceRim,
-                borderRadius: sharpRadii ? 0 : 19,
+                borderRadius: sharpRadii ? 0 : 17,
                 opacity: pressed ? 0.8 : 1,
               },
             ]}
           >
-            <CalendarIcon size={18} color={theme.colors.statusIconForeground} />
+            <CalendarIcon size={17} color={theme.colors.statusIconForeground} />
           </Pressable>
         </View>
       </View>
@@ -88,13 +88,13 @@ export function DailyControlsBar({
 }
 
 const styles = StyleSheet.create({
-  root: { paddingTop: 6, paddingBottom: 4 },
+  root: { paddingTop: 4, paddingBottom: 4 },
   controlsRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   filterSlot: { flex: 1, minWidth: 0 },
   calendarWrap: { flexShrink: 0 },
   calendarBtn: {
-    width: 38,
-    height: 38,
+    width: 34,
+    height: 34,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: StyleSheet.hairlineWidth,

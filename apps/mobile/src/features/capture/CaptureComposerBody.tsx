@@ -260,6 +260,7 @@ function CaptureEditorFields(props: CaptureComposerBodyProps): React.ReactElemen
       {form.mode === "note" && form.target === "inbox" && !isPreview ? (
         <MobileInput
           testID="capture-inline-title-input"
+          variant="borderless"
           accessibilityLabel={t("mobile.capture.titleLabel")}
           value={form.title}
           onChangeText={(next) => props.onSetField("title", next)}
@@ -273,6 +274,7 @@ function CaptureEditorFields(props: CaptureComposerBodyProps): React.ReactElemen
       {!clipUrlMode && !isPreview ? (
         <MobileInput
           testID="capture-content-input"
+          variant="borderless"
           inputRef={contentInputRef}
           accessibilityLabel={t("mobile.capture.contentLabel")}
           accessibilityHint={t("mobile.capture.subtitle")}
@@ -301,51 +303,53 @@ export function CaptureComposerBody(props: CaptureComposerBodyProps): React.Reac
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={[
         styles.scrollContent,
-        {
-          paddingHorizontal: theme.spacing.screenX,
-          paddingBottom: props.scrollPaddingBottom,
-        },
+        { paddingBottom: props.scrollPaddingBottom },
       ]}
     >
-      <MobileCard
-        surface="elevated"
-        padding={16}
-        style={styles.composerCard}
-        testID="capture-composer-card"
-      >
-        <CaptureNotices
-          isOnline={props.isOnline}
-          target={props.form.target}
-          mode={props.form.mode}
-          clipboardUrl={props.clipboardUrl}
-          onApplyClipboardUrl={props.onApplyClipboardUrl}
+      {!clipUrlMode ? (
+        <CaptureTemplateStrip
+          horizontalPadding={theme.spacing.screenX}
+          onSelectTemplate={props.onSelectTemplate}
         />
-        <CaptureMediaStatus
-          mediaBusyAction={props.mediaBusyAction}
-          isVoiceRecording={props.isVoiceRecording}
-        />
-        {!clipUrlMode ? (
-          <CaptureTemplateStrip onSelectTemplate={props.onSelectTemplate} />
-        ) : null}
-        {props.optionsExpanded ? (
-          <CaptureOptionsCard
-            form={props.form}
-            visibleSpaces={props.visibleSpaces}
-            defaultSpaceId={props.defaultSpaceId}
-            onSelectSpace={props.onSelectSpace}
-            onSetField={props.onSetField}
+      ) : null}
+      <View style={{ paddingHorizontal: theme.spacing.screenX }}>
+        <MobileCard
+          surface="elevated"
+          padding={16}
+          style={styles.composerCard}
+          testID="capture-composer-card"
+        >
+          <CaptureNotices
+            isOnline={props.isOnline}
+            target={props.form.target}
+            mode={props.form.mode}
+            clipboardUrl={props.clipboardUrl}
+            onApplyClipboardUrl={props.onApplyClipboardUrl}
           />
-        ) : null}
-        <CaptureEditorFields {...props} />
-      </MobileCard>
+          <CaptureMediaStatus
+            mediaBusyAction={props.mediaBusyAction}
+            isVoiceRecording={props.isVoiceRecording}
+          />
+          {props.optionsExpanded ? (
+            <CaptureOptionsCard
+              form={props.form}
+              visibleSpaces={props.visibleSpaces}
+              defaultSpaceId={props.defaultSpaceId}
+              onSelectSpace={props.onSelectSpace}
+              onSetField={props.onSetField}
+            />
+          ) : null}
+          <CaptureEditorFields {...props} />
+        </MobileCard>
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  scrollContent: { paddingTop: 10, flexGrow: 1 },
-  composerCard: { gap: 14 },
+  scrollContent: { paddingTop: 6, flexGrow: 1, gap: 10 },
+  composerCard: { gap: 12 },
   noticeBanner: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 10 },
   noticeText: { flex: 1, fontSize: 13.5, lineHeight: 19, fontWeight: "600" },
   mediaStatus: {

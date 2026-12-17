@@ -91,6 +91,7 @@ export {
 export {
   MobileInput,
   type MobileInputProps,
+  type MobileInputVariant,
 } from "./MobileInput.tsx";
 export {
   InsetGroup,
@@ -189,6 +190,7 @@ export {
   formatDocumentExcerptPreview,
   MOBILE_PRESS_SCALE,
   resolveChipDotStyle,
+  resolveCompactHitSlop,
   resolveMobileHeaderTopPadding,
   resolveMobilePressScale,
   resolveMobileTouchTarget,
@@ -198,6 +200,7 @@ export {
   type ChipColors,
   type ChipDotStyle,
   type InlineMarkdownSpanPalette,
+  type MobileHitSlopInsets,
   type MobileSwipeCircleColors,
   type MobileSwipeTileMetrics,
   type MobileVisibleHeaderSyncStatus,

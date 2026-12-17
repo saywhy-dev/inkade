@@ -261,16 +261,14 @@ export function MobileProjectDetailScreen({
         title={project.name}
         actions={headerActions}
         onBack={handleBack}
+        bordered
         testID="project-detail-header"
       />
 
       <View
         style={[
           styles.heroWrap,
-          {
-            paddingHorizontal: theme.spacing.screenX,
-            backgroundColor: theme.colors.canvas,
-          },
+          { paddingHorizontal: theme.spacing.screenX },
         ]}
       >
         <MobileCard surface="elevated" padding={14} testID="project-hero-card" style={styles.heroCard}>
@@ -365,7 +363,7 @@ export function MobileProjectDetailScreen({
         </MobileCard>
       </View>
 
-      <View style={{ backgroundColor: theme.colors.canvas }}>
+      <View>
         <MobileSegmentedControl
           testID="project-detail-tabs"
           variant="underline"
@@ -406,8 +404,8 @@ export function MobileProjectDetailScreen({
 
 const styles = StyleSheet.create({
   heroWrap: {
-    paddingTop: 6,
-    paddingBottom: 12,
+    paddingTop: 12,
+    paddingBottom: 8,
   },
   heroCard: {
     gap: 10,

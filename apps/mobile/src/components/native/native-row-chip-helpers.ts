@@ -47,10 +47,10 @@ export interface RowReadingProgressTrackInsets {
 }
 
 export interface RowUnreadDotLayoutSpec {
-  readonly size: 6.5;
-  readonly borderRadius: 3.25;
-  readonly left: 6;
-  readonly top: 19;
+  readonly size: 6;
+  readonly borderRadius: 3;
+  readonly left: 7;
+  readonly top: 20;
 }
 
 function parseHexTriplet(
@@ -238,7 +238,7 @@ export function resolveSwipeCircleColors(
 }
 
 export function resolveRowUnreadDotLayout(): RowUnreadDotLayoutSpec {
-  return { size: 6.5, borderRadius: 3.25, left: 6, top: 19 };
+  return { size: 6, borderRadius: 3, left: 7, top: 20 };
 }
 
 export function resolveRowReadingProgressBar(

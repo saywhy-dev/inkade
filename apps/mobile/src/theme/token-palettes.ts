@@ -71,6 +71,7 @@ export const SPACE_COLOR_HEX: Readonly<Record<string, string>> = {
 
 export const LIGHT_DIMMED_SWATCH_TOKENS = {
   primary: "#EDE4D0",
+  card: "#FBF7EE",
   border: "#B8A484",
 } as const;
 

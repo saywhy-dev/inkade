@@ -24,9 +24,9 @@ interface MobileSwitchColors {
 function resolveSwitchColors(theme: Pick<MobileTheme, "colors" | "isDark">): MobileSwitchColors {
   return {
     onThumb: theme.colors.actionTintOnSolid,
-    offThumb: theme.isDark ? "#A1A1AA" : "#FFFFFF",
+    offThumb: theme.isDark ? "#E4E6EC" : "#FFFFFF",
     onTrack: theme.colors.actionTint,
-    offTrack: theme.isDark ? "#333742" : "#D4D7DE",
+    offTrack: theme.isDark ? "#4B5162" : "#D4D7DE",
   };
 }
 

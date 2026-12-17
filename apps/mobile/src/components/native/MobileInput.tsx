@@ -13,11 +13,14 @@ import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
 import { resolveMobileTouchTarget } from "./native-primitive-helpers.ts";
 
+export type MobileInputVariant = "default" | "borderless";
+
 export interface MobileInputProps {
   readonly value: string;
   readonly onChangeText: (text: string) => void;
   readonly placeholder?: string | undefined;
   readonly label?: string | undefined;
+  readonly variant?: MobileInputVariant | undefined;
   readonly error?: string | null | undefined;
   readonly helperText?: string | undefined;
   readonly multiline?: boolean | undefined;
@@ -66,6 +69,7 @@ export function MobileInput({
   onChangeText,
   placeholder,
   label,
+  variant = "default",
   error,
   helperText,
   multiline = false,
@@ -95,10 +99,14 @@ export function MobileInput({
   const { theme } = useMobileTheme();
   const [focused, setFocused] = useState(false);
   const hasError = Boolean(error);
+  const isBorderless = variant === "borderless";
   const minHeight = Math.max(
-    multiline ? 96 : 48,
-    resolveMobileTouchTarget(theme),
+    multiline ? 96 : 44,
+    isBorderless ? 0 : resolveMobileTouchTarget(theme),
   );
+  let containerBorderWidth = StyleSheet.hairlineWidth;
+  if (isBorderless) containerBorderWidth = 0;
+  else if (focused || hasError) containerBorderWidth = 1.5;
   let footnoteNode: React.ReactElement | null = null;
   if (error) {
     footnoteNode = (
@@ -135,12 +143,15 @@ export function MobileInput({
         testID={containerTestID}
         style={[
           styles.container,
+          isBorderless ? styles.borderlessContainer : undefined,
           {
             minHeight,
-            backgroundColor: theme.colors.subtleSurface,
-            borderColor: resolveInputBorderColor(theme, focused, hasError),
-            borderWidth: focused || hasError ? 1.5 : StyleSheet.hairlineWidth,
-            borderRadius: theme.radii.control,
+            backgroundColor: isBorderless ? "transparent" : theme.colors.subtleSurface,
+            borderColor: isBorderless
+              ? "transparent"
+              : resolveInputBorderColor(theme, focused, hasError),
+            borderWidth: containerBorderWidth,
+            borderRadius: isBorderless ? 0 : theme.radii.control,
             opacity: editable ? 1 : 0.55,
           },
         ]}
@@ -207,6 +218,10 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 12,
     paddingVertical: 8,
+  },
+  borderlessContainer: {
+    paddingHorizontal: 0,
+    paddingVertical: 0,
   },
   input: {
     flex: 1,

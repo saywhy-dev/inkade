@@ -202,6 +202,14 @@ export function resolveSurfacePreviewTokens(surface: SurfacePreference): Surface
     };
   }
   const palette = CANONICAL_SURFACE_PALETTES[surface];
+  if (surface === "light-dimmed") {
+    return {
+      ground: LIGHT_DIMMED_SWATCH_TOKENS.primary,
+      card: LIGHT_DIMMED_SWATCH_TOKENS.card,
+      foreground: palette.foreground,
+      border: LIGHT_DIMMED_SWATCH_TOKENS.border,
+    };
+  }
   return {
     ground: palette.ground,
     card: palette.card,

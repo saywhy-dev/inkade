@@ -48,7 +48,7 @@ export function CaptureModalHeader({
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
 
   const pressScale = theme.effectiveReducedMotion ? 1 : 0.96;
-  const submitCircleRadius = 20;
+  const submitCircleRadius = 19;
   const headerTopPadding = resolveMobileHeaderTopPadding({
     includeTopInset: true,
     topSafeAreaConsumed,
@@ -89,7 +89,7 @@ export function CaptureModalHeader({
           pressed ? { opacity: 0.82, transform: [{ scale: pressScale }] } : undefined,
         ]}
       >
-        <NativeGlassSurface borderRadius={20} interactive style={styles.topCircleGlass}>
+        <NativeGlassSurface borderRadius={19} interactive style={styles.topCircleGlass}>
           <CloseIcon size={18} color={theme.colors.foreground} />
         </NativeGlassSurface>
       </Pressable>
@@ -175,8 +175,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   topCircleGlass: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -185,8 +185,8 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   submitCircleBtn: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
     alignItems: "center",
     justifyContent: "center",
   },

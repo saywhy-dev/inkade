@@ -6,7 +6,13 @@ import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
-import { resolveMobilePressScale, resolveMobileTouchTarget } from "./native-primitive-helpers.ts";
+import {
+  resolveCompactHitSlop,
+  resolveMobilePressScale,
+  resolveMobileTouchTarget,
+} from "./native-primitive-helpers.ts";
+
+const BANNER_ACTION_HEIGHT = 28;
 
 export type MobileBannerTone = "info" | "success" | "warning" | "destructive";
 
@@ -135,6 +141,7 @@ export function MobileBanner({
   const tone = active.tone ?? "info";
   const palette = resolveBannerPalette(theme, tone);
   const minTouch = resolveMobileTouchTarget(theme);
+  const actionHitSlop = resolveCompactHitSlop(BANNER_ACTION_HEIGHT, minTouch, 8);
   const rootTestID = active.testID ?? testID ?? "mobile-banner";
 
   return (
@@ -146,7 +153,7 @@ export function MobileBanner({
         {
           backgroundColor: palette.backgroundColor,
           borderRadius: theme.radii.control,
-          borderColor: palette.accentColor,
+          borderColor: theme.colors.surfaceRim,
         },
       ]}
     >
@@ -173,6 +180,7 @@ export function MobileBanner({
           testID={active.actionTestID ?? `${rootTestID}-action`}
           accessibilityRole="button"
           accessibilityLabel={active.actionLabel}
+          hitSlop={actionHitSlop}
           onPress={() => {
             void triggerSelectionHaptic(hapticsEnabled);
             active.onAction?.();
@@ -180,7 +188,7 @@ export function MobileBanner({
           style={({ pressed }) => [
             styles.action,
             {
-              minHeight: minTouch,
+              minHeight: BANNER_ACTION_HEIGHT,
               borderRadius: theme.radii.control,
               transform: [{ scale: resolveMobilePressScale(theme, pressed) }],
             },
@@ -223,7 +231,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 7,
     borderWidth: StyleSheet.hairlineWidth,
   },
   dot: { width: 7, height: 7, borderRadius: 3.5, flexShrink: 0 },

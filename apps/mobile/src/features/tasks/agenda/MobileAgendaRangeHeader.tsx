@@ -86,7 +86,7 @@ export function MobileAgendaRangeHeader({
         </Pressable>
         <View style={styles.modeSwitch}>
           <MobileSegmentedControl
-            variant="chips"
+            variant="pill"
             options={modeOptions}
             value={mode}
             onChange={onChangeMode}
@@ -122,8 +122,8 @@ const styles = StyleSheet.create({
   rangeLabel: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: "700" },
   navRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   navButton: {
-    width: 34,
-    height: 34,
+    width: 38,
+    height: 38,
     alignItems: "center",
     justifyContent: "center",
   },

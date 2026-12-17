@@ -2,7 +2,14 @@ import React from "react";
 import { Pressable, ScrollView, StyleSheet, Text } from "react-native";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import type { MobileTheme } from "../../theme/tokens.ts";
-import { resolveMobilePressScale, resolveMobileTouchTarget } from "./native-primitive-helpers.ts";
+import {
+  resolveChipColors,
+  resolveCompactHitSlop,
+  resolveMobilePressScale,
+  resolveMobileTouchTarget,
+} from "./native-primitive-helpers.ts";
+
+const CHIP_SEGMENT_HEIGHT = 32;
 
 export interface MobileSegmentedOption<T extends string> {
   readonly value: T;
@@ -28,8 +35,8 @@ export function MobileSegmentedChipsTrack<T extends string>({
   readonly accessibilityLabel?: string | undefined;
   readonly testID?: string | undefined;
 }): React.ReactElement {
-  const activeChipBg = theme.isDark ? theme.colors.elevatedSurface : "#EFEFF1";
   const touchTarget = resolveMobileTouchTarget(theme);
+  const hitSlop = resolveCompactHitSlop(CHIP_SEGMENT_HEIGHT, touchTarget, 4);
 
   return (
     <ScrollView
@@ -42,7 +49,7 @@ export function MobileSegmentedChipsTrack<T extends string>({
     >
       {options.map((option) => {
         const isSelected = option.value === value;
-        const labelColor = isSelected ? theme.colors.foreground : theme.colors.mutedForeground;
+        const colors = resolveChipColors(theme, isSelected, "default");
         return (
           <Pressable
             key={option.value}
@@ -50,7 +57,7 @@ export function MobileSegmentedChipsTrack<T extends string>({
             accessibilityRole="tab"
             accessibilityLabel={option.label}
             accessibilityState={{ selected: isSelected }}
-            hitSlop={6}
+            hitSlop={hitSlop}
             onPress={() => {
               if (option.value === value) return;
               void triggerSelectionHaptic(hapticsEnabled);
@@ -59,11 +66,11 @@ export function MobileSegmentedChipsTrack<T extends string>({
             style={({ pressed }) => [
               styles.chipSegment,
               {
-                minHeight: touchTarget,
+                minHeight: CHIP_SEGMENT_HEIGHT,
                 borderRadius: theme.radii.pill,
-                backgroundColor: isSelected ? activeChipBg : "transparent",
-                borderColor: isSelected ? theme.colors.surfaceRim : theme.colors.hairline,
-                borderWidth: StyleSheet.hairlineWidth,
+                backgroundColor: colors.backgroundColor,
+                borderColor: colors.borderColor,
+                borderWidth: colors.borderColor !== "transparent" ? StyleSheet.hairlineWidth : 0,
                 transform: [{ scale: resolveMobilePressScale(theme, pressed) }],
               },
             ]}
@@ -73,7 +80,7 @@ export function MobileSegmentedChipsTrack<T extends string>({
               maxFontSizeMultiplier={1.25}
               style={[
                 styles.chipLabel,
-                { color: labelColor, fontWeight: isSelected ? "600" : "500" },
+                { color: colors.textColor, fontWeight: isSelected ? "600" : "500" },
               ]}
             >
               {option.label}
@@ -82,7 +89,7 @@ export function MobileSegmentedChipsTrack<T extends string>({
               <Text
                 numberOfLines={1}
                 maxFontSizeMultiplier={1.2}
-                style={[styles.count, { color: labelColor, opacity: isSelected ? 0.78 : 0.62 }]}
+                style={[styles.count, { color: colors.textColor, opacity: isSelected ? 0.78 : 0.62 }]}
               >
                 {String(option.count)}
               </Text>
@@ -97,9 +104,9 @@ export function MobileSegmentedChipsTrack<T extends string>({
 const styles = StyleSheet.create({
   chipsTrack: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 2 },
   chipSegment: {
-    minHeight: 34,
-    paddingHorizontal: 13,
-    paddingVertical: 6,
+    minHeight: CHIP_SEGMENT_HEIGHT,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
