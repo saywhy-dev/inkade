@@ -3,6 +3,7 @@ import {
   type DocumentId,
   type DocumentSummary,
   type SearchHit,
+  type SemanticSearchMode,
   type Space,
   type SpaceId,
 } from "@inkade/core";
@@ -11,8 +12,8 @@ import type React from "react";
 import { useMemo } from "react";
 import { parseHighlightSegments } from "./command-highlight.ts";
 
-export type CommandSearchMode = "hybrid" | "keyword";
-export type CommandHitMatchSource = "hybrid" | "semantic" | "keyword";
+export type CommandSearchMode = SemanticSearchMode;
+export type CommandHitMatchSource = SemanticSearchMode;
 
 export type CommandPaletteSearchHit = SearchHit & {
   readonly matchSource?: CommandHitMatchSource | undefined;

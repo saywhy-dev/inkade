@@ -10,8 +10,8 @@ import {
  * Queries the local SQLite FTS5 index (`SqliteFtsSearchIndex`) synchronously/locally with
  * 0ms network dependency so offline mobile search returns CJK, English, and camelCase hits.
  *
- * The query is debounced so each keystroke does not run its own FTS5 query plus up to `limit`
- * `replicaStore.getEntity` reads on the JS thread; clearing the input settles immediately.
+ * The query is debounced so each keystroke does not repeatedly execute trigger-sheet FTS5
+ * `searchEnriched` queries on the JS thread; clearing the input settles immediately.
  */
 export function useOfflineSearch(query: string, limit = 15): {
   readonly results: readonly MobileOfflineSearchResult[];
@@ -48,8 +48,8 @@ export function useOfflineSearch(query: string, limit = 15): {
         if (hits.length > 0) {
           return { hits, hasSyncedDocs: true };
         }
-        const docs = await stores.replicaStore.listEntities("document");
-        return { hits, hasSyncedDocs: docs.length > 0 };
+        const hasSyncedDocs = await stores.replicaStore.hasAnyEntities(["document"]);
+        return { hits, hasSyncedDocs };
       })
       .then(({ hits, hasSyncedDocs }) => {
         if (!cancelled) {

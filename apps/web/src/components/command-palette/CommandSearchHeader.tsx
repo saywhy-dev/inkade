@@ -84,12 +84,27 @@ function CommandQuickFilterChips({
   );
 }
 
+function resolveSearchModeLabel(
+  searchMode: CommandSearchMode,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  switch (searchMode) {
+    case "hybrid":
+      return t("command.modeHybrid");
+    case "semantic":
+      return t("command.matchSourceSemantic");
+    case "keyword":
+      return t("command.modeKeyword");
+  }
+}
+
 function CommandSearchModeToggle({
   isCommandMode,
   searchMode,
   onSearchModeChange,
 }: Pick<CommandSearchHeaderProps, "isCommandMode" | "searchMode" | "onSearchModeChange">): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const isSemanticMode = searchMode === "hybrid" || searchMode === "semantic";
   return (
     <div className="flex shrink-0 items-center gap-1.5">
       {isCommandMode && (
@@ -97,13 +112,13 @@ function CommandSearchModeToggle({
           {t("command.slashModeBadge")}
         </Badge>
       )}
-      {(onSearchModeChange || searchMode === "hybrid") && (
+      {(onSearchModeChange || isSemanticMode) && (
         <FilterChip
-          active={searchMode === "hybrid"}
+          active={isSemanticMode}
           className={!onSearchModeChange ? "disabled:opacity-100" : undefined}
           disabled={!onSearchModeChange}
-          leading={searchMode === "hybrid" ? <SparklesIcon className="size-3" /> : <SearchIcon className="size-3" />}
-          onClick={() => onSearchModeChange?.(searchMode === "hybrid" ? "keyword" : "hybrid")}
+          leading={isSemanticMode ? <SparklesIcon className="size-3" /> : <SearchIcon className="size-3" />}
+          onClick={() => onSearchModeChange?.(searchMode === "keyword" ? "hybrid" : "keyword")}
           size="sm"
           title={t("command.toggleSearchModeTitle")}
           trailing={
@@ -117,7 +132,7 @@ function CommandSearchModeToggle({
             </>
           }
         >
-          {searchMode === "hybrid" ? t("command.modeHybrid") : t("command.modeKeyword")}
+          {resolveSearchModeLabel(searchMode, t)}
         </FilterChip>
       )}
     </div>

@@ -1140,4 +1140,102 @@ export function BadPill() {
     );
     expect(exemptTest).toEqual([]);
   });
+
+  it("enforces no-app-n-plus-one-search in web/mobile app code while allowing searchEnriched, outlineNodes.search, and tests", async () => {
+    const webSearchViolation = await lintSnippet(
+      "inkade-arch/no-app-n-plus-one-search",
+      `export async function badSearch(searchIndex: { search: (q: string) => Promise<unknown[]> }) {
+  return searchIndex.search("hello");
+}\n`,
+      "apps/web/src/components/command-palette/BadSearch.ts",
+    );
+    expect(webSearchViolation).toHaveLength(1);
+    expect(webSearchViolation[0]).toContain("searchEnriched");
+
+    const mobileDestructuredViolation = await lintSnippet(
+      "inkade-arch/no-app-n-plus-one-search",
+      `export async function badMobileSearch(stores: { searchIndex: { search: (q: string) => Promise<unknown[]> } }) {
+  const { searchIndex: idx } = stores;
+  const { search } = stores.searchIndex;
+  return [await idx?.["search"]("q1"), await search("q2")];
+}\n`,
+      "apps/mobile/src/features/search/BadMobileSearch.ts",
+    );
+    expect(mobileDestructuredViolation).toHaveLength(2);
+
+    const allowedEnrichedAndClientOutlineSearch = await lintSnippet(
+      "inkade-arch/no-app-n-plus-one-search",
+      `export async function goodSearch(
+  stores: { searchIndex: { searchEnriched: (q: string) => Promise<unknown[]> } },
+  client: { outlineNodes: { search: (params: { q: string }) => Promise<unknown[]> } },
+) {
+  const hits = await stores.searchIndex.searchEnriched("hello");
+  const nodes = await client.outlineNodes.search({ q: "hello" });
+  return { hits, nodes };
+}\n`,
+      "apps/web/src/features/shell/GoodSearch.ts",
+    );
+    expect(allowedEnrichedAndClientOutlineSearch).toEqual([]);
+
+    const exemptTestFile = await lintSnippet(
+      "inkade-arch/no-app-n-plus-one-search",
+      `export async function testSearch(searchIndex: { search: (q: string) => Promise<unknown[]> }) {
+  return searchIndex.search("fixture");
+}\n`,
+      "apps/mobile/src/storage/sync-sqlite-helpers.test.ts",
+    );
+    expect(exemptTestFile).toEqual([]);
+  });
+
+  it("enforces no-mobile-hot-path-secure-token outside credential/factory allowlist while permitting injected options.getSecureToken in transport", async () => {
+    const directHotPathViolation = await lintSnippet(
+      "inkade-arch/no-mobile-hot-path-secure-token",
+      `import { getSecureToken, loadCredentials } from "../../storage/credentials.ts";
+export async function badFetch() {
+  const tok = await getSecureToken();
+  const creds = await loadCredentials();
+  return [tok, creds];
+}\n`,
+      "apps/mobile/src/features/search/BadHotPath.ts",
+    );
+    expect(directHotPathViolation).toHaveLength(2);
+
+    const transportDirectCallViolation = await lintSnippet(
+      "inkade-arch/no-mobile-hot-path-secure-token",
+      `export async function badTransport(options: { getSecureToken: () => Promise<string | null> }) {
+  const cached = await options.getSecureToken();
+  const leaked = await getSecureToken();
+  return [cached, leaked];
+}\n`,
+      "apps/mobile/src/api/mobile-http-transport.ts",
+    );
+    expect(transportDirectCallViolation).toHaveLength(1);
+
+    const transportInjectedOptionAllowed = await lintSnippet(
+      "inkade-arch/no-mobile-hot-path-secure-token",
+      `export async function goodTransport(options: { getSecureToken: () => Promise<string | null> }) {
+  return options.getSecureToken();
+}\n`,
+      "apps/mobile/src/api/mobile-http-transport.ts",
+    );
+    expect(transportInjectedOptionAllowed).toEqual([]);
+
+    const allowlistedFactory = await lintSnippet(
+      "inkade-arch/no-mobile-hot-path-secure-token",
+      `export async function createClient(getSecureToken: () => Promise<string | null>, loadCredentials: () => Promise<unknown>) {
+  return [await getSecureToken(), await loadCredentials()];
+}\n`,
+      "apps/mobile/src/api/mobile-client-factory.ts",
+    );
+    expect(allowlistedFactory).toEqual([]);
+
+    const exemptTestFile = await lintSnippet(
+      "inkade-arch/no-mobile-hot-path-secure-token",
+      `export async function testToken(getSecureToken: () => Promise<string | null>) {
+  return getSecureToken();
+}\n`,
+      "apps/mobile/src/features/search/useMobileUnifiedSearch.test.ts",
+    );
+    expect(exemptTestFile).toEqual([]);
+  });
 });

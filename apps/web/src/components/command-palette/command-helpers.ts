@@ -62,7 +62,7 @@ export function groupSearchHitsByEntity(
   for (const hit of hits) {
     const groupEntity = resolveHitGroupEntity(hit.entityType);
     const entry: InternalCommandPaletteEntry = {
-      id: `hit:${hit.entityType}:${hit.documentId}:${hit.nodeId ?? "doc"}`,
+      id: `hit:${hit.entityType}:${hit.entityId || hit.documentId}:${hit.nodeId ?? "doc"}`,
       entryType: "hit",
       label: hit.title.trim() || untitledLabel,
       hit,

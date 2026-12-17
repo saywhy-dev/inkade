@@ -1,8 +1,7 @@
-import { isPlainRecord, type DocumentKind } from "@inkade/core";
 import type {
   DeadLetterRecord,
-  SyncSearchHit,
-  SyncSearchQueryOptions,
+  SyncSearchEnrichedHit,
+  SyncSearchEnrichedQueryOptions,
 } from "@inkade/sync-engine";
 import type {
   SqliteFtsSearchIndex,
@@ -14,62 +13,18 @@ export interface MobileOfflineSearchStores {
   readonly searchIndex: SqliteFtsSearchIndex;
 }
 
-export interface MobileOfflineSearchResult extends SyncSearchHit {
-  readonly title: string;
-  readonly slug: string;
-  readonly kind: DocumentKind;
-  readonly excerpt: string;
-  readonly tags: readonly string[];
-}
-
-function parseDocumentKindSafe(raw: unknown): DocumentKind {
-  if (raw === "outline" || raw === "article" || raw === "clip") {
-    return raw;
-  }
-  return "article";
-}
+export type MobileOfflineSearchResult = SyncSearchEnrichedHit;
 
 /**
  * Executes 0ms airplane-mode local search directly over native SQLite FTS5 (`local_replica_fts`),
- * enriching matching hits with title/kind/excerpt/tags from `replicaStore`.
+ * returning metadata-enriched hits via a single SQL JOIN without N+1 `getEntity` round-trips.
  */
 export async function queryMobileOfflineSearch(
   stores: MobileOfflineSearchStores,
   query: string,
-  options?: SyncSearchQueryOptions,
+  options?: SyncSearchEnrichedQueryOptions,
 ): Promise<MobileOfflineSearchResult[]> {
-  const hits = await stores.searchIndex.search(query, options);
-  if (hits.length === 0) return [];
-
-  return Promise.all(
-    hits.map(async (hit): Promise<MobileOfflineSearchResult> => {
-      const entity = await stores.replicaStore.getEntity<Record<string, unknown>>(
-        "document",
-        hit.id,
-      );
-      const data = isPlainRecord(entity?.data) ? entity.data : null;
-      const title = data && typeof data.title === "string" ? data.title : "";
-      const slug = data && typeof data.slug === "string" ? data.slug : "";
-      let excerpt = "";
-      if (data && typeof data.excerpt === "string") {
-        excerpt = data.excerpt;
-      } else if (data && typeof data.contentText === "string") {
-        excerpt = data.contentText.slice(0, 240);
-      }
-      const tags =
-        data && Array.isArray(data.tags)
-          ? data.tags.filter((tag): tag is string => typeof tag === "string")
-          : [];
-      return {
-        ...hit,
-        title,
-        slug,
-        kind: parseDocumentKindSafe(data?.kind),
-        excerpt,
-        tags,
-      };
-    }),
-  );
+  return stores.searchIndex.searchEnriched(query, options);
 }
 
 const MAX_DEAD_LETTER_MARKDOWN_CHARS = 64_000;

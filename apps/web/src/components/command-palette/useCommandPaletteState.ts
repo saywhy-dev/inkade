@@ -4,7 +4,7 @@ import { useInkadeProjects, useInkadeSpaces } from "@inkade/sdk/react";
 import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useDebounceValue, useMediaQuery } from "usehooks-ts";
+import { useMediaQuery } from "usehooks-ts";
 import { useWorkspaceThreadBindings } from "../../lib/useWorkspaceThreadBindings.ts";
 import { getTodayDailyDate } from "../../features/shell/dates.ts";
 import { useExportWorkspaceZip } from "../../features/shell/export-workspace.ts";
@@ -42,7 +42,6 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
   const openDispatchAdeDialog = useWorkspaceShellStore((s) => s.openDispatchAdeDialog);
 
   const [query, setQuery] = useState("");
-  const [debouncedQuery] = useDebounceValue(open ? query.trim() : "", 180);
   const [searchMode, setSearchMode] = useState<CommandSearchMode>("hybrid");
   const [lockedSpaceId, setLockedSpaceId] = useState<SpaceId | null>(null);
   const [quickTagFilter, setQuickTagFilter] = useState<string | null>(null);
@@ -62,23 +61,20 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
 
   const todayStr = getTodayDailyDate();
   const parsedLive = useMemo(() => parseSuperCommandQuery(query, todayStr), [query, todayStr]);
-  const parsedDebounced = useMemo(() => parseSuperCommandQuery(debouncedQuery, todayStr), [debouncedQuery, todayStr]);
   const detectedClipUrl = useMemo(() => detectClipUrlFromQuery(query), [query]);
   const resolvedSpace = useMemo(() => matchSpaceByQuery(activeSpaces, parsedLive.spaceQuery), [activeSpaces, parsedLive.spaceQuery]);
-  const resolvedDebouncedSpace = useMemo(() => matchSpaceByQuery(activeSpaces, parsedDebounced.spaceQuery), [activeSpaces, parsedDebounced.spaceQuery]);
   const lockedSpace = useMemo(() => (lockedSpaceId ? activeSpaces.find((s) => s.id === lockedSpaceId) ?? null : null), [activeSpaces, lockedSpaceId]);
 
   const effectiveScopeSpace = lockedSpace ?? resolvedSpace;
-  const effectiveDebouncedSpace = lockedSpace ?? resolvedDebouncedSpace;
   const defaultArticleSpace = useMemo(
     () => effectiveScopeSpace ?? activeSpaces.find((s) => s.slug === "research") ?? activeSpaces.find((s) => s.slug !== "inbox" && s.slug !== "daily") ?? activeSpaces[0] ?? null,
     [activeSpaces, effectiveScopeSpace],
   );
 
   const { searchQuery, semanticFallbackError } = useCommandPaletteSearch({
-    open, isCommandMode, searchMode, query: parsedDebounced.textQuery,
-    spaceId: effectiveDebouncedSpace?.id, kind: parsedDebounced.kind ?? undefined,
-    tag: parsedDebounced.tags[0] ?? quickTagFilter ?? undefined,
+    open, isCommandMode, searchMode, query: parsedLive.textQuery,
+    spaceId: effectiveScopeSpace?.id, kind: parsedLive.kind ?? undefined,
+    tag: parsedLive.tags[0] ?? quickTagFilter ?? undefined,
   });
   const defaultTodoSpaceId = useMemo(
     () =>
@@ -116,8 +112,8 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
     [activeDocs, effectiveScopeSpace, quickTagFilter, parsedLive, lockedSpace?.slug, recentVisitTimestamps, spaceNameById, spaceSlugById, waitingDocIds],
   );
   const filteredSearchHits = useMemo(
-    () => filterCommandSearchHits({ rawHits: searchQuery.data, isCommandMode, debouncedTextLength: parsedDebounced.textQuery.length, effectiveScopeSpace, quickTagFilter, parsedLive, docById, waitingDocIds, spaceNameById, spaceSlugById }),
-    [docById, effectiveScopeSpace, isCommandMode, parsedDebounced.textQuery.length, parsedLive, quickTagFilter, searchQuery.data, spaceNameById, spaceSlugById, waitingDocIds],
+    () => filterCommandSearchHits({ rawHits: searchQuery.data, isCommandMode, queryTextLength: parsedLive.textQuery.length, effectiveScopeSpace, quickTagFilter, parsedLive, docById, waitingDocIds, spaceNameById, spaceSlugById }),
+    [docById, effectiveScopeSpace, isCommandMode, parsedLive, quickTagFilter, searchQuery.data, spaceNameById, spaceSlugById, waitingDocIds],
   );
   const activeFilters = useMemo(
     () => buildCommandActiveFilterChips({ parsedLive, quickTagFilter, resolvedSpace, formatters: { tag: (tag) => t("command.filterChipTag", { tag }), space: (space) => t("command.filterChipSpace", { space }), kind: (kind) => t("command.filterChipKind", { kind }), unread: t("command.filterChipUnread"), waiting: t("command.filterChipWaiting") } }),
@@ -134,7 +130,7 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
   });
 
   return {
-    t, navigate, pathname, query, setQuery, debouncedQuery, searchMode, setSearchMode, semanticFallbackError,
+    t, navigate, pathname, query, setQuery, searchMode, setSearchMode, semanticFallbackError,
     lockedSpace, lockedSpaceId, setLockedSpaceId, quickTagFilter, setQuickTagFilter, availableQuickTags,
     todoQuickAddText: isCommandMode ? null : parseTodoQuickAddQuery(query), activeSpaces, activeProjects, parsedLive, detectedClipUrl,
     defaultArticleSpace, searchQuery, ...mutations, handleExportZip, docById, waitingBindings, filteredRecentDocs,
