@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
+import { InkadeApiError, inkadeQueryKeys, type WhoAmIScopeResponse } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
 import {
   Button,
@@ -10,7 +10,7 @@ import {
   CardTitle,
   resolveUserFacingError,
 } from "@inkade/ui";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import type React from "react";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useEmbedConfig } from "../lib/embed-config.ts";
@@ -21,6 +21,7 @@ import {
   AuthBootstrapErrorShell,
   AuthDesktopOnboardingShell,
   AuthOfflineWorkspaceShell,
+  isAuthRejection,
 } from "./auth/AuthGateSupport.tsx";
 // The auth forms pull `zod` + `react-hook-form`; keep them off the authenticated boot path.
 const LazySignInView = lazyNamed(() => import("./auth/SignInView.tsx"), "SignInView");
@@ -30,6 +31,12 @@ const LazyFirstRunSetupView = lazyNamed(
 );
 import { AuthLoadingSkeleton } from "./auth/AuthLoadingSkeleton.tsx";
 import { lazyNamed } from "../router/lazy-named.ts";
+import {
+  isTokenRevokedError,
+  normalizeSessionBootWhoami,
+  seedSessionBootCaches,
+  sessionBootStatusToAuthError,
+} from "./auth/auth-offline-helpers.ts";
 import { useDesktopSidecarGate, useEmbedTicketExchange } from "./auth/useAuthBootstrapEffects.ts";
 import {
   isInPlaceSessionExpiredError,
@@ -93,6 +100,10 @@ function AuthWhoamiFailureView({
   return <WhoamiErrorCard error={error} onRetry={onRetry} />;
 }
 
+function isSameQueryKey(a: QueryKey, b: QueryKey): boolean {
+  return a.length === b.length && a.every((part, idx) => part === b[idx]);
+}
+
 function useAuthGateState(
   isTauriDesktop: boolean,
   desktopReady: boolean,
@@ -107,31 +118,67 @@ function useAuthGateState(
     isTauriDesktop && configuredBaseUrl.length > 0 ? configuredBaseUrl : undefined;
 
   const isNavigatorOffline = typeof navigator !== "undefined" && navigator.onLine === false;
+  const [offlineEnabledBlock, setOfflineEnabledBlock] = useState(false);
 
-  const bootstrapQuery = useQuery({
-    queryKey: inkadeQueryKeys.bootstrap(),
-    queryFn: () => client.bootstrap.status(),
-    enabled: desktopReady,
+  const sessionBootQuery = useQuery({
+    queryKey: inkadeQueryKeys.sessionBoot(),
+    queryFn: async () => {
+      const boot = await client.bootstrap.sessionBoot();
+      seedSessionBootCaches(queryClient, boot);
+      return boot;
+    },
+    enabled: desktopReady && !exchangingTicket && !offlineEnabledBlock,
     retry: isNavigatorOffline ? 0 : 1,
   });
 
-  const [offlineEnabledBlock, setOfflineEnabledBlock] = useState(false);
-
-  const whoamiQuery = useQuery({
+  const cachedWhoamiQuery = useQuery<WhoAmIScopeResponse>({
     queryKey: inkadeQueryKeys.whoami(),
-    queryFn: () => client.auth.whoami(),
-    enabled:
-      desktopReady &&
-      Boolean(bootstrapQuery.data?.initialized) &&
-      !exchangingTicket &&
-      !offlineEnabledBlock,
-    retry: false,
+    queryFn: skipToken,
   });
 
+  useEffect(() => {
+    const whoamiKey = inkadeQueryKeys.whoami();
+    const bootstrapKey = inkadeQueryKeys.bootstrap();
+    const sessionBootKey = inkadeQueryKeys.sessionBoot();
+    return queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== "updated" || event.action?.type !== "invalidate") return;
+      const key = event.query.queryKey as QueryKey;
+      if (!isSameQueryKey(key, whoamiKey) && !isSameQueryKey(key, bootstrapKey)) return;
+      const bootQuery = queryClient.getQueryCache().find({ queryKey: sessionBootKey });
+      if (bootQuery && bootQuery.state.fetchStatus !== "fetching") {
+        void queryClient.invalidateQueries({ queryKey: sessionBootKey });
+      }
+    });
+  }, [queryClient]);
+
   const refetchQueries = useCallback(() => {
-    void bootstrapQuery.refetch();
-    void whoamiQuery.refetch();
-  }, [bootstrapQuery, whoamiQuery]);
+    void sessionBootQuery.refetch();
+  }, [sessionBootQuery]);
+
+  const bootData = sessionBootQuery.data;
+  const priorCachedWhoami =
+    cachedWhoamiQuery.data ?? queryClient.getQueryData<WhoAmIScopeResponse>(inkadeQueryKeys.whoami());
+  const sessionBootHttpAuthRejection =
+    sessionBootQuery.isError && isAuthRejection(sessionBootQuery.error);
+  const derivedBootAuthError =
+    bootData && !bootData.authenticated
+      ? sessionBootStatusToAuthError(bootData.authStatus)
+      : sessionBootHttpAuthRejection
+        ? sessionBootQuery.error
+        : undefined;
+  const resolvedWhoamiData =
+    bootData?.authenticated === true
+      ? normalizeSessionBootWhoami(bootData)
+      : bootData &&
+          !bootData.authenticated &&
+          bootData.authStatus === "session_expired" &&
+          priorCachedWhoami !== undefined
+        ? priorCachedWhoami
+        : sessionBootHttpAuthRejection &&
+            isInPlaceSessionExpiredError(sessionBootQuery.error) &&
+            priorCachedWhoami !== undefined
+          ? priorCachedWhoami
+          : undefined;
 
   const { offlineSnapshot, effectiveOfflineSnapshot, reverifyOnlineSession } =
     useAuthOfflineFallback({
@@ -140,12 +187,12 @@ function useAuthGateState(
       embed,
       activeWorkspaceId: connectionConfig.workspaceId ?? null,
       snapshotOrigin,
-      bootstrapData: bootstrapQuery.data,
-      bootstrapError: bootstrapQuery.error,
-      bootstrapIsError: bootstrapQuery.isError,
-      whoamiData: whoamiQuery.data,
-      whoamiError: whoamiQuery.error,
-      whoamiIsError: whoamiQuery.isError,
+      bootstrapData: bootData?.bootstrap,
+      bootstrapError: sessionBootQuery.error,
+      bootstrapIsError: sessionBootQuery.isError,
+      whoamiData: resolvedWhoamiData,
+      whoamiError: derivedBootAuthError,
+      whoamiIsError: derivedBootAuthError !== undefined,
       onRefetchQueries: refetchQueries,
     });
 
@@ -153,7 +200,13 @@ function useAuthGateState(
     setOfflineEnabledBlock(offlineSnapshot !== null);
   }, [offlineSnapshot]);
 
-  return { bootstrapQuery, whoamiQuery, effectiveOfflineSnapshot, reverifyOnlineSession };
+  return {
+    sessionBootQuery,
+    derivedBootAuthError,
+    resolvedWhoamiData,
+    effectiveOfflineSnapshot,
+    reverifyOnlineSession,
+  };
 }
 
 export function AuthGate({
@@ -176,13 +229,18 @@ export function AuthGate({
     queryClient,
     t("auth.authFailed"),
   );
-  const { bootstrapQuery, whoamiQuery, effectiveOfflineSnapshot, reverifyOnlineSession } =
-    useAuthGateState(
-      isTauriDesktop,
-      desktopGate.kind === "ready",
-      embedConfig.embed,
-      exchangingTicket,
-    );
+  const {
+    sessionBootQuery,
+    derivedBootAuthError,
+    resolvedWhoamiData,
+    effectiveOfflineSnapshot,
+    reverifyOnlineSession,
+  } = useAuthGateState(
+    isTauriDesktop,
+    desktopGate.kind === "ready",
+    embedConfig.embed,
+    exchangingTicket,
+  );
 
   if (desktopGate.kind === "checking") return <AuthLoadingSkeleton />;
   if (desktopGate.kind === "needs_onboarding") {
@@ -197,7 +255,7 @@ export function AuthGate({
       />
     );
   }
-  if ((bootstrapQuery.isPending || exchangingTicket) && !effectiveOfflineSnapshot) {
+  if ((sessionBootQuery.isPending || exchangingTicket) && !effectiveOfflineSnapshot) {
     return <AuthLoadingSkeleton />;
   }
   if (effectiveOfflineSnapshot) {
@@ -213,31 +271,67 @@ export function AuthGate({
       </AuthOfflineWorkspaceShell>
     );
   }
-  if (bootstrapQuery.isError || !bootstrapQuery.data) {
+  if (sessionBootQuery.isError || !sessionBootQuery.data) {
+    if (sessionBootQuery.isError && isAuthRejection(sessionBootQuery.error)) {
+      if (
+        resolvedWhoamiData !== undefined &&
+        isInPlaceSessionExpiredError(sessionBootQuery.error)
+      ) {
+        return (
+          <AuthOfflineWorkspaceShell
+            embed={embedConfig.embed}
+            onRetryOnline={reverifyOnlineSession}
+          >
+            {children}
+          </AuthOfflineWorkspaceShell>
+        );
+      }
+      return (
+        <AuthWhoamiFailureView
+          allowSignup={true}
+          authMode={undefined}
+          embed={embedConfig.embed}
+          error={sessionBootQuery.error}
+          onAuthenticated={() => {
+            clearTicketError();
+            sessionConnectivityStore.resetAfterRelogin();
+            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.sessionBoot() });
+            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+          }}
+          onRetry={() => void sessionBootQuery.refetch()}
+          ticketError={ticketError}
+        />
+      );
+    }
     return (
       <AuthBootstrapErrorShell
-        error={bootstrapQuery.error}
+        error={sessionBootQuery.error}
         isTauriDesktop={isTauriDesktop}
         onRemoteConnected={() => queryClient.invalidateQueries()}
-        onRetry={() => void bootstrapQuery.refetch()}
+        onRetry={() => void sessionBootQuery.refetch()}
       />
     );
   }
-  if (!bootstrapQuery.data.initialized) {
-    return (
-      <Suspense fallback={<AuthLoadingSkeleton />}>
-        <LazyFirstRunSetupView
-          onComplete={() => {
-            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.bootstrap() });
-            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
-          }}
-        />
-      </Suspense>
-    );
-  }
-  if (whoamiQuery.isPending) return <AuthLoadingSkeleton />;
-  if (whoamiQuery.isError) {
-    if (whoamiQuery.data !== undefined && isInPlaceSessionExpiredError(whoamiQuery.error)) {
+
+  const bootData = sessionBootQuery.data;
+  if (!bootData.authenticated && derivedBootAuthError !== undefined) {
+    if (!bootData.bootstrap.initialized && !isTokenRevokedError(derivedBootAuthError)) {
+      return (
+        <Suspense fallback={<AuthLoadingSkeleton />}>
+          <LazyFirstRunSetupView
+            onComplete={() => {
+              void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.sessionBoot() });
+              void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.bootstrap() });
+              void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+            }}
+          />
+        </Suspense>
+      );
+    }
+    if (
+      resolvedWhoamiData !== undefined &&
+      isInPlaceSessionExpiredError(derivedBootAuthError)
+    ) {
       return (
         <AuthOfflineWorkspaceShell
           embed={embedConfig.embed}
@@ -249,16 +343,17 @@ export function AuthGate({
     }
     return (
       <AuthWhoamiFailureView
-        allowSignup={bootstrapQuery.data.allowSignup ?? true}
-        authMode={bootstrapQuery.data.authMode}
+        allowSignup={bootData.bootstrap.allowSignup ?? true}
+        authMode={bootData.bootstrap.authMode}
         embed={embedConfig.embed}
-        error={whoamiQuery.error}
+        error={derivedBootAuthError}
         onAuthenticated={() => {
           clearTicketError();
           sessionConnectivityStore.resetAfterRelogin();
+          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.sessionBoot() });
           void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
         }}
-        onRetry={() => void whoamiQuery.refetch()}
+        onRetry={() => void sessionBootQuery.refetch()}
         ticketError={ticketError}
       />
     );

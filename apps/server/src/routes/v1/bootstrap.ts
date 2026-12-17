@@ -1,8 +1,9 @@
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import {
   embedTicketExchangeInputSchema,
   INKADE_VERSION,
   InkadeError,
+  isInkadeError,
   publicShareAttachmentParamSchema,
   publicShareTokenParamSchema,
   publicSiteAttachmentParamSchema,
@@ -11,19 +12,110 @@ import {
   setupOwnerBodySchema,
   sha256Hex,
   workspaceGraphQuerySchema,
+  type BootstrapResponse,
+  type SessionBootResponse,
+  type SessionBootUnauthenticatedStatus,
 } from "@inkade/core";
 import type { EmbedTicketManager } from "../../auth/embed-ticket.ts";
+import type { PrincipalResolutionResult } from "../../auth/principal.ts";
 import { resolveForwardedBaseUrl, type ForwardedTrust } from "../../lib/forwarded-origin.ts";
 import type { InkadeServices } from "../../services/index.ts";
-import type { InkadeAppEnv } from "../../types.ts";
+import type { InkadeAppEnv, Principal } from "../../types.ts";
 import { zValidate } from "../validation.ts";
 import { buildAttachmentStreamResponse } from "./attachments.ts";
 
 export interface BootstrapRouteDeps {
   readonly services: InkadeServices;
   readonly embedTickets: EmbedTicketManager;
+  readonly resolvePrincipal?: ((req: Request) => Promise<PrincipalResolutionResult>) | undefined;
   readonly configuredBasePath?: string | undefined;
   readonly forwardedTrust?: ForwardedTrust | undefined;
+  readonly trustProxy?: boolean | undefined;
+}
+
+const SESSION_BOOT_VARY_HEADERS = ["Authorization", "Cookie", "X-Inkade-Workspace"] as const;
+
+async function buildBootstrapPayload(
+  services: Pick<InkadeServices, "bootstrap" | "serverInstanceId">,
+): Promise<BootstrapResponse> {
+  const status = await services.bootstrap.getStatus();
+  return {
+    ...status,
+    serverInstanceId: services.serverInstanceId,
+  };
+}
+
+async function buildWhoamiPayload(
+  services: Pick<InkadeServices, "token" | "serverInstanceId">,
+  principal: Principal,
+) {
+  return {
+    ...(await services.token.whoamiScope(principal)),
+    serverInstanceId: services.serverInstanceId,
+  };
+}
+
+function applySessionHintCookie(
+  c: Context<InkadeAppEnv>,
+  principal: Principal,
+  trustProxy: boolean | undefined,
+): void {
+  const cookieHeader = c.req.header("cookie") ?? "";
+  if (
+    principal.kind === "user" &&
+    principal.userId &&
+    !c.req.header("authorization") &&
+    /(?:better-auth|__Host-inkade)\.session_token=/i.test(cookieHeader)
+  ) {
+    const hint = sha256Hex(`${principal.workspaceId}:${principal.userId}`).slice(0, 16);
+    const isHttps =
+      c.req.url.startsWith("https://") ||
+      (trustProxy === true &&
+        c.req.header("x-forwarded-proto")?.toLowerCase() === "https");
+    c.header(
+      "Set-Cookie",
+      `inkade_session_hint=${hint}; Path=/; SameSite=Lax; Max-Age=604800${isHttps ? "; Secure" : ""}`,
+      { append: true },
+    );
+  }
+}
+
+function applySessionBootHeaders(c: Context<InkadeAppEnv>): void {
+  c.header("Cache-Control", "no-store, private");
+  const existingVary = c.res.headers.get("Vary");
+  if (!existingVary) {
+    c.header("Vary", SESSION_BOOT_VARY_HEADERS.join(", "));
+    return;
+  }
+  const present = new Set(
+    existingVary
+      .split(",")
+      .map((part) => part.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  const missing = SESSION_BOOT_VARY_HEADERS.filter((header) => !present.has(header.toLowerCase()));
+  if (missing.length > 0) {
+    c.header("Vary", `${existingVary}, ${missing.join(", ")}`);
+  }
+}
+
+function classifySessionBootAuthError(
+  err: unknown,
+  hasAuthHeader: boolean,
+): SessionBootUnauthenticatedStatus | null {
+  if (!isInkadeError(err)) return null;
+  switch (err.code) {
+    case "TOKEN_REVOKED":
+      return "token_revoked";
+    case "SESSION_EXPIRED":
+      return "session_expired";
+    case "FORBIDDEN":
+      return "forbidden";
+    case "UNAUTHORIZED":
+      return hasAuthHeader ? "invalid_token" : "unauthenticated";
+    default:
+      return null;
+  }
 }
 
 function resolveRequestPublicPrefix(
@@ -132,8 +224,52 @@ export function registerPublicBootstrapRoutes(
   });
 
   router.get("/bootstrap", async (c) => {
-    const status = await deps.services.bootstrap.getStatus();
+    const status = await buildBootstrapPayload(deps.services);
     return c.json(status);
+  });
+
+  router.get("/session/boot", async (c) => {
+    if (!deps.resolvePrincipal) {
+      throw new InkadeError("INTERNAL_ERROR", "Session boot principal resolver is not configured");
+    }
+
+    let resolved: PrincipalResolutionResult;
+    try {
+      resolved = await deps.resolvePrincipal(c.req.raw);
+    } catch (err) {
+      const hasAuthHeader = Boolean(c.req.header("authorization")?.trim());
+      const authStatus = classifySessionBootAuthError(err, hasAuthHeader);
+      if (authStatus === null) {
+        throw err;
+      }
+      const bootstrap = await buildBootstrapPayload(deps.services);
+      applySessionBootHeaders(c);
+      const payload: SessionBootResponse = {
+        bootstrap,
+        authenticated: false,
+        authStatus,
+      };
+      return c.json(payload);
+    }
+
+    const { principal } = resolved;
+    const [bootstrap, whoami, spaces, workspaceSummary] = await Promise.all([
+      buildBootstrapPayload(deps.services),
+      buildWhoamiPayload(deps.services, principal),
+      deps.services.space.listSpaces(principal, { includeArchived: false }),
+      deps.services.workspaceStats.getSummary(principal),
+    ]);
+    applySessionHintCookie(c, principal, deps.trustProxy);
+    applySessionBootHeaders(c);
+    const payload: SessionBootResponse = {
+      bootstrap,
+      authenticated: true,
+      authStatus: "authenticated",
+      whoami,
+      spaces,
+      workspaceSummary,
+    };
+    return c.json(payload);
   });
 
   router.post("/bootstrap/setup", zValidate("json", setupOwnerBodySchema), async (c) => {
@@ -247,28 +383,8 @@ export function registerAuthenticatedWorkspaceRoutes(
 ): void {
   router.get("/whoami", async (c) => {
     const principal = c.get("principal");
-    const result = {
-      ...(await deps.services.token.whoamiScope(principal)),
-      serverInstanceId: deps.services.serverInstanceId,
-    };
-    const cookieHeader = c.req.header("cookie") ?? "";
-    if (
-      principal.kind === "user" &&
-      principal.userId &&
-      !c.req.header("authorization") &&
-      /(?:better-auth|__Host-inkade)\.session_token=/i.test(cookieHeader)
-    ) {
-      const hint = sha256Hex(`${principal.workspaceId}:${principal.userId}`).slice(0, 16);
-      const isHttps =
-        c.req.url.startsWith("https://") ||
-        (deps.trustProxy === true &&
-          c.req.header("x-forwarded-proto")?.toLowerCase() === "https");
-      c.header(
-        "Set-Cookie",
-        `inkade_session_hint=${hint}; Path=/; SameSite=Lax; Max-Age=604800${isHttps ? "; Secure" : ""}`,
-        { append: true },
-      );
-    }
+    const result = await buildWhoamiPayload(deps.services, principal);
+    applySessionHintCookie(c, principal, deps.trustProxy);
     return c.json(result);
   });
 

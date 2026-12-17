@@ -648,6 +648,73 @@ function handleMockCommentRoutes(
   return null;
 }
 
+function handleMockBootRoutes(
+  state: MutableMobileSeedState,
+  path: string,
+  headers: Headers,
+): Response | null {
+  if (path === "/api/v1/bootstrap") {
+    return jsonResp({
+      initialized: true,
+      hasUsers: true,
+      authMode: "better-auth",
+      allowSignup: false,
+      workspace: {
+        id: state.whoami.workspaceId,
+        createdAt: SEED_FIXED_ISO,
+        updatedAt: SEED_FIXED_ISO,
+      },
+      serverInstanceId: state.whoami.serverInstanceId ?? "srv_mobile_test",
+    });
+  }
+  if (path !== "/api/v1/session/boot") return null;
+  const wsHeader = headers.get("x-inkade-workspace");
+  const targetWs = wsHeader ? asWorkspaceId(wsHeader) : state.whoami.workspaceId;
+  const serverInstanceId = state.whoami.serverInstanceId ?? "srv_mobile_test";
+  const whoami = { ...state.whoami, workspaceId: targetWs, serverInstanceId };
+  return jsonResp({
+    bootstrap: {
+      initialized: true,
+      hasUsers: true,
+      authMode: "better-auth",
+      allowSignup: false,
+      workspace: {
+        id: targetWs,
+        createdAt: SEED_FIXED_ISO,
+        updatedAt: SEED_FIXED_ISO,
+      },
+      serverInstanceId,
+    },
+    authenticated: true,
+    authStatus: "authenticated",
+    whoami,
+    spaces: state.spaces,
+    workspaceSummary: {
+      spaces: state.spaces.map((space) => ({
+        spaceId: space.id,
+        slug: space.slug,
+        name: space.name,
+        activeCount: state.documents.filter(
+          (d) => d.spaceId === space.id && d.trashedAt === null,
+        ).length,
+      })),
+      pinnedDocuments: [],
+      inboxCount: state.inboxFeedItems.length,
+      openTaskCount: state.tasks.filter(
+        (t) => t.trashedAt === null && t.completedAt === null && t.canceledAt === null,
+      ).length,
+      attentionThreadsCount: 0,
+      runningThreadsCount: 0,
+      failedThreadsCount: 0,
+      waitingThreadsCount: 0,
+      unreadDigestDocsCount: state.documents.filter((d) => d.unreadAgentUpdate).length,
+      failedBriefingsCount: 0,
+      tags: [],
+      dailyActivity: [],
+    },
+  });
+}
+
 function handleMiscRoutes(
   state: MutableMobileSeedState,
   method: string,
@@ -661,6 +728,8 @@ function handleMiscRoutes(
   if (taskRoute) return jsonResp(taskRoute.payload, taskRoute.status);
   const spaceProjectRoute = handleMockSpaceAndProjectRoutes(state, method, path, url, body);
   if (spaceProjectRoute) return jsonResp(spaceProjectRoute.payload, spaceProjectRoute.status);
+  const bootRoute = handleMockBootRoutes(state, path, headers);
+  if (bootRoute) return bootRoute;
   if (path === "/api/v1/whoami") {
     const wsHeader = headers.get("x-inkade-workspace");
     const targetWs = wsHeader ? asWorkspaceId(wsHeader) : state.whoami.workspaceId;

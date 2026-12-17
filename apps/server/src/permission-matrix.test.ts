@@ -55,6 +55,7 @@ interface RestIsolatedCase {
 const PUBLIC_API_V1_ALLOWLIST = new Set<string>([
   "GET /api/v1/health",
   "GET /api/v1/bootstrap",
+  "GET /api/v1/session/boot",
   "POST /api/v1/bootstrap/setup",
   "GET /api/v1/public/shares/:token",
   "GET /api/v1/public/shares/:token/attachments/:id",
@@ -3313,6 +3314,50 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
     });
     expect(selfRevokedWhoami.status).toBe(401);
 
+    // GET /api/v1/session/boot obeys fail-closed 6-state contract across restricted, revoked, and unauthenticated actors
+    for (const actor of ACTIVE_RESTRICTED) {
+      const bootRes = await trackedFetch("GET", "/api/v1/session/boot", {
+        headers: { authorization: `Bearer ${tokenByActor[actor]}` },
+      });
+      expect(bootRes.status).toBe(200);
+      expect(bootRes.headers.get("cache-control")).toBe("no-store, private");
+      const rawBoot = await bootRes.text();
+      assertNoSecretLeak(rawBoot);
+      expect(rawBoot).not.toContain(spcSecret.id);
+      const parsedBoot = JSON.parse(rawBoot) as {
+        readonly authenticated: boolean;
+        readonly authStatus: string;
+      };
+      expect(parsedBoot.authenticated).toBe(true);
+      expect(parsedBoot.authStatus).toBe("authenticated");
+    }
+    for (const revokedRawToken of [tokenByActor.revoked, targetTokenToMutate.rawToken]) {
+      const revokedBootRes = await trackedFetch("GET", "/api/v1/session/boot", {
+        headers: { authorization: `Bearer ${revokedRawToken}` },
+      });
+      expect(revokedBootRes.status).toBe(200);
+      expect(revokedBootRes.headers.get("cache-control")).toBe("no-store, private");
+      const revokedRaw = await revokedBootRes.text();
+      assertNoSecretLeak(revokedRaw);
+      const parsedRevoked = JSON.parse(revokedRaw) as Record<string, unknown>;
+      expect(parsedRevoked.authenticated).toBe(false);
+      expect(parsedRevoked.authStatus).toBe("token_revoked");
+      expect(parsedRevoked.whoami ?? null).toBeNull();
+      expect(parsedRevoked.spaces ?? null).toBeNull();
+      expect(parsedRevoked.workspaceSummary ?? null).toBeNull();
+    }
+    const invalidBootRes = await trackedFetch("GET", "/api/v1/session/boot", {
+      headers: { authorization: "Bearer ink_invalid_token_canary" },
+    });
+    expect(invalidBootRes.status).toBe(200);
+    expect(invalidBootRes.headers.get("cache-control")).toBe("no-store, private");
+    const invalidBootRaw = await invalidBootRes.text();
+    assertNoSecretLeak(invalidBootRaw);
+    expect(JSON.parse(invalidBootRaw)).toMatchObject({
+      authenticated: false,
+      authStatus: "invalid_token",
+    });
+
     // Route-table self-audit gate: every registered non-public /api/v1/* route must be exercised
     const protectedApiV1Routes = new Set(
       registeredApiV1Routes
@@ -4076,5 +4121,15 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       }),
     });
     expect(unauthAudio.status).toBe(401);
+
+    const unauthBootLocked = await fetch(`${baseUrl}/api/v1/session/boot`);
+    expect(unauthBootLocked.status).toBe(200);
+    expect(unauthBootLocked.headers.get("cache-control")).toBe("no-store, private");
+    const unauthBootLockedJson = (await unauthBootLocked.json()) as Record<string, unknown>;
+    expect(unauthBootLockedJson.authenticated).toBe(false);
+    expect(unauthBootLockedJson.authStatus).toBe("unauthenticated");
+    expect(unauthBootLockedJson.whoami ?? null).toBeNull();
+    expect(unauthBootLockedJson.spaces ?? null).toBeNull();
+    expect(unauthBootLockedJson.workspaceSummary ?? null).toBeNull();
   });
 });

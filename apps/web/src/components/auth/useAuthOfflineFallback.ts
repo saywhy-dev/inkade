@@ -35,7 +35,10 @@ import {
   extractAuthReason,
   isInPlaceSessionExpiredError,
   isTokenRevokedError,
+  normalizeSessionBootWhoami,
   reconcileForbiddenAccessLocalState,
+  seedSessionBootCaches,
+  sessionBootStatusToAuthError,
   useNavigatorOnlineConnectivitySync,
 } from "./auth-offline-helpers.ts";
 import { useEventDrivenWhoamiRevalidation } from "./useAuthWhoamiRevalidation.ts";
@@ -209,23 +212,94 @@ async function runOnlineSessionReverify(options: {
   const capturedIdentity = resolveCurrentWebSessionIdentity({ client, snapshot: cachedSnapshot });
   const capturedGeneration = ensureWebSessionController().getGeneration();
   try {
-    const freshBootstrap = await client.bootstrap.status();
+    const boot = await client.bootstrap.sessionBoot();
     if (!mountedRef.current || !isCapturedSessionCurrent(capturedGeneration, capturedIdentity)) return;
-    if (!freshBootstrap.initialized) {
+    if (boot.authStatus === "token_revoked") {
+      const revokedErr = sessionBootStatusToAuthError("token_revoked");
+      const handled = await runForcedRevocationCleanup(
+        capturedIdentity,
+        capturedGeneration,
+        revokedErr,
+        purgeFallbackMessage,
+      );
+      if (!mountedRef.current || !handled) return;
+      sessionConnectivityStore.setSyncAuthAction({
+        kind: "token_revoked",
+        ...extractAuthReason(revokedErr),
+      });
       seededOfflineRef.current = false;
       clearCachedSessionSnapshot(snapshotOrigin);
-      queryClient.setQueryData(inkadeQueryKeys.bootstrap(), freshBootstrap);
+      setActiveWorkspaceId(null);
+      queryClient.removeQueries({ queryKey: inkadeQueryKeys.bootstrap() });
       queryClient.removeQueries({ queryKey: inkadeQueryKeys.whoami() });
+      queryClient.removeQueries({ queryKey: inkadeQueryKeys.spacesPrefix() });
+      queryClient.removeQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+      queryClient.setQueryData(inkadeQueryKeys.sessionBoot(), boot);
       setOfflineSnapshot(null);
       return;
     }
-    const freshWhoami = await client.auth.whoami();
-    if (!mountedRef.current || !isCapturedSessionCurrent(capturedGeneration, capturedIdentity)) return;
+    if (!boot.bootstrap.initialized) {
+      seededOfflineRef.current = false;
+      clearCachedSessionSnapshot(snapshotOrigin);
+      queryClient.setQueryData(inkadeQueryKeys.bootstrap(), boot.bootstrap);
+      queryClient.setQueryData(inkadeQueryKeys.sessionBoot(), boot);
+      queryClient.removeQueries({ queryKey: inkadeQueryKeys.whoami() });
+      queryClient.removeQueries({ queryKey: inkadeQueryKeys.spacesPrefix() });
+      queryClient.removeQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+      setOfflineSnapshot(null);
+      return;
+    }
+    if (!boot.authenticated || boot.authStatus !== "authenticated") {
+      const authErr = sessionBootStatusToAuthError(boot.authStatus);
+      if (isInPlaceSessionExpiredError(authErr) && queryClient.getQueryData(inkadeQueryKeys.whoami()) !== undefined) {
+        const handled = await reportNonRevocationAuthEvent({
+          kind: "session_expired",
+          status: 401,
+          code: authErr.code,
+          message: extractAuthReason(authErr).reason,
+          identity: capturedIdentity,
+          generation: capturedGeneration,
+        });
+        if (!mountedRef.current || !handled) return;
+        seededOfflineRef.current = false;
+        clearCachedSessionSnapshot(snapshotOrigin);
+        setOfflineSnapshot(null);
+        sessionConnectivityStore.setSyncAuthAction({
+          kind: "session_expired",
+          ...extractAuthReason(authErr),
+        });
+        queryClient.setQueryData(inkadeQueryKeys.sessionBoot(), boot);
+        return;
+      }
+      if (boot.authStatus === "forbidden") {
+        const handled = await reportNonRevocationAuthEvent({
+          kind: "resource_forbidden",
+          status: 403,
+          code: authErr.code,
+          message: authErr.message,
+          resourceType: "workspace",
+          identity: capturedIdentity,
+          generation: capturedGeneration,
+        });
+        if (!mountedRef.current || !handled) return;
+        setActiveWorkspaceId(null);
+      } else if (!isCapturedSessionCurrent(capturedGeneration, capturedIdentity)) {
+        return;
+      }
+      seededOfflineRef.current = false;
+      reconcileForbiddenAccessLocalState(snapshotOrigin, queryClient);
+      queryClient.setQueryData(inkadeQueryKeys.bootstrap(), boot.bootstrap);
+      queryClient.setQueryData(inkadeQueryKeys.sessionBoot(), boot);
+      setOfflineSnapshot(null);
+      return;
+    }
+    const freshBootstrap = boot.bootstrap;
+    const freshWhoami = normalizeSessionBootWhoami(boot);
     seededOfflineRef.current = false;
     writeCachedSessionSnapshot(freshBootstrap, freshWhoami, snapshotOrigin);
     syncWebSessionIdentity(resolveCurrentWebSessionIdentity({ client, whoami: freshWhoami }));
-    queryClient.setQueryData(inkadeQueryKeys.bootstrap(), freshBootstrap);
-    queryClient.setQueryData(inkadeQueryKeys.whoami(), freshWhoami);
+    seedSessionBootCaches(queryClient, boot);
+    queryClient.setQueryData(inkadeQueryKeys.sessionBoot(), boot);
     setOfflineSnapshot(null);
     sessionConnectivityStore.resetAfterRelogin();
   } catch (err) {
@@ -272,9 +346,8 @@ async function runOnlineSessionReverify(options: {
         return;
       }
       seededOfflineRef.current = false;
-      clearCachedSessionSnapshot(snapshotOrigin);
-      queryClient.removeQueries({ queryKey: inkadeQueryKeys.bootstrap() });
-      queryClient.removeQueries({ queryKey: inkadeQueryKeys.whoami() });
+      reconcileForbiddenAccessLocalState(snapshotOrigin, queryClient);
+      queryClient.removeQueries({ queryKey: inkadeQueryKeys.sessionBoot() });
       setOfflineSnapshot(null);
       refetchRef.current();
     }
@@ -325,7 +398,7 @@ function useSyncAuthSnapshotEffect(options: {
       seededOfflineRef.current = false;
       setOfflineSnapshot(null);
     }
-    if (!seededOfflineRef.current && bootstrapData && whoamiData) {
+    if (!seededOfflineRef.current && !bootstrapIsError && bootstrapData && whoamiData && !whoamiIsError) {
       writeCachedSessionSnapshot(bootstrapData, whoamiData, snapshotOrigin);
       const nextIdentity = resolveCurrentWebSessionIdentity({ client, whoami: whoamiData });
       const controller = syncWebSessionIdentity(nextIdentity);

@@ -18,7 +18,10 @@ import {
 import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";
 import {
   clearCachedSessionSnapshot,
+  clearSessionHintCookie,
+  computeSessionPrincipalHint,
   readCachedSessionSnapshot,
+  SESSION_HINT_COOKIE_NAME,
   writeCachedSessionSnapshot,
 } from "../../lib/session-snapshot.ts";
 import { registerWebSyncSessionPurger } from "../../lib/sync-session-purge.ts";
@@ -336,6 +339,108 @@ describe("useAuthOfflineFallback workspace revocation", () => {
       expect(sessionConnectivityStore.getState().syncAuthAction).toBeNull();
     } finally {
       await handle.unmount();
+      clearSessionHintCookie();
+      resetWebSessionLifecycleForTests();
+    }
+  });
+
+  it("runOnlineSessionReverify executes physical purge and clears workspace when /session/boot returns token_revoked", async () => {
+    harness = installWebDomHarness({ url: `${WORKSPACE_SCOPE}/docs/doc_live`, locale: "en-US" });
+    resetWebSessionLifecycleForTests();
+    window.localStorage.setItem(ACTIVE_WORKSPACE_ID_KEY, "ws_revoked");
+    window.localStorage.setItem(EMERGENCY_DRAFT_KEY, "draft before online reverify revoke");
+    clearCachedSessionSnapshot();
+    const whoamiSnapshot: WhoAmIScopeResponse = {
+      workspaceId: asWorkspaceId("ws_revoked"),
+      principalKind: "token",
+      tokenId: asApiTokenId("tok_offline_revoked"),
+      tokenName: "Offline Token",
+      userId: null,
+      scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+      visibleSpaces: [],
+      effectiveSummary: {
+        permission: "write",
+        allowedSpaceIds: "*",
+        includeDescendants: true,
+        tagAllowlist: null,
+        allowedEntityTypes: null,
+        allowedTrustTiers: null,
+        denyHardDelete: false,
+      },
+    };
+    setStoredBearerToken("tok_offline_revoked_raw");
+    document.cookie = `${SESSION_HINT_COOKIE_NAME}=${computeSessionPrincipalHint(whoamiSnapshot)}; Path=/; SameSite=Lax`;
+    writeCachedSessionSnapshot(
+      { initialized: true, hasUsers: true, authMode: "better-auth", allowSignup: false, workspace: null } as never,
+      whoamiSnapshot,
+    );
+
+    let purged = false;
+    registerWebSyncSessionPurger(() => {
+      purged = true;
+      return Promise.resolve();
+    });
+
+    const client = createTestInkadeClient();
+    client.bootstrap.sessionBoot = () =>
+      Promise.resolve({
+        bootstrap: {
+          initialized: true,
+          hasUsers: true,
+          authMode: "better-auth",
+          allowSignup: false,
+          workspace: null,
+        },
+        authenticated: false,
+        authStatus: "token_revoked",
+      });
+
+    const queryClient = createTestQueryClient();
+    let triggerReverify!: () => Promise<void>;
+    let snapshotIsNull = false;
+
+    function ReverifyProbe() {
+      const { effectiveOfflineSnapshot, reverifyOnlineSession } = useAuthOfflineFallback({
+        activeWorkspaceId: "ws_revoked",
+        bootstrapData: undefined,
+        bootstrapError: new TypeError("Failed to fetch"),
+        bootstrapIsError: true,
+        client,
+        embed: false,
+        onRefetchQueries: () => undefined,
+        queryClient,
+        snapshotOrigin: undefined,
+        whoamiData: undefined,
+        whoamiError: undefined,
+        whoamiIsError: false,
+      });
+      triggerReverify = reverifyOnlineSession;
+      snapshotIsNull = effectiveOfflineSnapshot === null;
+      return createElement("div", { "data-testid": "reverify-probe" });
+    }
+
+    const handle = await renderWithApp(createElement(ReverifyProbe), {
+      client,
+      container: harness.container,
+      queryClient,
+    });
+
+    try {
+      await waitForCondition(() => !snapshotIsNull, { label: "entered offline fallback" });
+      await triggerReverify();
+      await waitForCondition(
+        () =>
+          purged &&
+          snapshotIsNull &&
+          readCachedSessionSnapshot() === null &&
+          window.localStorage.getItem(EMERGENCY_DRAFT_KEY) === null &&
+          window.localStorage.getItem(ACTIVE_WORKSPACE_ID_KEY) === null &&
+          sessionConnectivityStore.getState().syncAuthAction?.kind === "token_revoked",
+        { label: "online sessionBoot token_revoked purges local state without offline fallback" },
+      );
+    } finally {
+      await handle.unmount();
+      clearSessionHintCookie();
       resetWebSessionLifecycleForTests();
     }
   });

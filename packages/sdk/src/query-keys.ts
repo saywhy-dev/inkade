@@ -120,6 +120,7 @@ export function queryCollectionKey(...segments: readonly unknown[]): readonly un
 export const inkadeQueryKeys = {
   all: QUERY_ROOT,
   bootstrap: () => queryCollectionKey("bootstrap"),
+  sessionBoot: () => queryCollectionKey("session-boot"),
   whoami: () => queryCollectionKey("whoami"),
   workspaces: () => queryCollectionKey("workspaces"),
   workspaceMembersPrefix: () => queryCollectionKey("workspace-members"),

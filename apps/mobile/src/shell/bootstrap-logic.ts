@@ -1,4 +1,11 @@
-import type { WhoAmIScopeResponse } from "@inkade/sdk";
+import {
+  inkadeQueryKeys,
+  type SessionBootAuthenticatedResponse,
+  type SessionBootResponse,
+  type SessionBootUnauthenticatedStatus,
+  type WhoAmIScopeResponse,
+} from "@inkade/sdk";
+import type { QueryClient } from "@tanstack/react-query";
 import type { StoredConnectionCredentials } from "../storage/credentials.ts";
 
 export interface MobileBootstrapAuthDetails {
@@ -12,7 +19,8 @@ export interface MobileBootstrapAuthDetails {
 export interface MobileBootstrapDeps {
   readonly loadCredentials: () => Promise<StoredConnectionCredentials | null>;
   readonly loadCachedWhoami: (creds: StoredConnectionCredentials) => WhoAmIScopeResponse | null;
-  readonly fetchWhoami: (creds: StoredConnectionCredentials) => Promise<WhoAmIScopeResponse>;
+  readonly fetchSessionBoot: (creds: StoredConnectionCredentials) => Promise<SessionBootResponse>;
+  readonly queryClient?: QueryClient | undefined;
   readonly onUnconfigured: () => void;
   readonly onConnecting: (creds: StoredConnectionCredentials) => void;
   readonly onConnected: (
@@ -74,11 +82,90 @@ function resolveBootstrapAuthKind(
   return status === 403 ? "resource_forbidden" : "session_expired";
 }
 
+function normalizeMobileSessionBootWhoami(
+  boot: SessionBootAuthenticatedResponse,
+): WhoAmIScopeResponse {
+  if (boot.whoami.serverInstanceId || !boot.bootstrap.serverInstanceId) {
+    return boot.whoami;
+  }
+  return {
+    ...boot.whoami,
+    serverInstanceId: boot.bootstrap.serverInstanceId,
+  };
+}
+
+function seedMobileSessionBootCaches(
+  queryClient: QueryClient,
+  boot: SessionBootResponse,
+): WhoAmIScopeResponse | null {
+  queryClient.setQueryData(inkadeQueryKeys.bootstrap(), boot.bootstrap);
+  if (boot.authenticated && boot.authStatus === "authenticated") {
+    const normalizedWhoami = normalizeMobileSessionBootWhoami(boot);
+    queryClient.setQueryData(inkadeQueryKeys.sessionBoot(), boot);
+    queryClient.setQueryData(inkadeQueryKeys.whoami(), normalizedWhoami);
+    queryClient.setQueryData(inkadeQueryKeys.spaces(false), boot.spaces);
+    queryClient.setQueryData(inkadeQueryKeys.workspaceSummary(), boot.workspaceSummary);
+    return normalizedWhoami;
+  }
+  queryClient.removeQueries({ queryKey: inkadeQueryKeys.sessionBoot() });
+  queryClient.removeQueries({ queryKey: inkadeQueryKeys.whoami() });
+  queryClient.removeQueries({ queryKey: inkadeQueryKeys.spacesPrefix() });
+  queryClient.removeQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+  return null;
+}
+
+function sessionBootStatusToMobileAuthDetails(
+  authStatus: SessionBootUnauthenticatedStatus,
+): {
+  readonly status: 401 | 403;
+  readonly code: string;
+  readonly kind: MobileBootstrapAuthDetails["kind"];
+  readonly message: string;
+} {
+  switch (authStatus) {
+    case "token_revoked":
+      return {
+        status: 401,
+        code: "TOKEN_REVOKED",
+        kind: "token_revoked",
+        message: "API token has been revoked",
+      };
+    case "session_expired":
+      return {
+        status: 401,
+        code: "SESSION_EXPIRED",
+        kind: "session_expired",
+        message: "Session has expired",
+      };
+    case "forbidden":
+      return {
+        status: 403,
+        code: "FORBIDDEN",
+        kind: "resource_forbidden",
+        message: "Access to requested workspace is forbidden",
+      };
+    case "invalid_token":
+      return {
+        status: 401,
+        code: "UNAUTHORIZED",
+        kind: "session_expired",
+        message: "Invalid API token",
+      };
+    case "unauthenticated":
+      return {
+        status: 401,
+        code: "UNAUTHORIZED",
+        kind: "session_expired",
+        message: "Authentication required",
+      };
+  }
+}
+
 /**
  * Pure cold-start connection state machine shared by `app/_layout.tsx` and unit tests:
  * - missing credentials -> `unconfigured`
- * - 401 / 403 -> `error` (never falls back offline; only explicit 401 revocation codes wipe)
- * - transient / network error -> `connected` with `isOnline=false` preserving `cachedWhoami`
+ * - `sessionBoot()` unauthenticated / HTTP 401 / 403 -> `auth_error` (never falls back offline; `token_revoked` triggers physical wipe)
+ * - transient / network error -> `offline_fallback` preserving `cachedWhoami`
  */
 export async function runMobileAppBootstrap(
   deps: MobileBootstrapDeps,
@@ -93,10 +180,28 @@ export async function runMobileAppBootstrap(
   const generationBeforeFetch = deps.getLifecycleGeneration?.();
   deps.onConnecting(creds);
   try {
-    const whoami = await deps.fetchWhoami(creds);
+    const boot = await deps.fetchSessionBoot(creds);
     if (deps.isActive && !deps.isActive()) return { kind: "cancelled" };
-    deps.onConnected(creds, whoami);
-    return { kind: "connected", whoami };
+    if (boot.authenticated && boot.authStatus === "authenticated") {
+      const whoami = deps.queryClient
+        ? (seedMobileSessionBootCaches(deps.queryClient, boot) ??
+          normalizeMobileSessionBootWhoami(boot))
+        : normalizeMobileSessionBootWhoami(boot);
+      deps.onConnected(creds, whoami);
+      return { kind: "connected", whoami };
+    }
+    if (deps.queryClient) {
+      seedMobileSessionBootCaches(deps.queryClient, boot);
+    }
+    const authErr = sessionBootStatusToMobileAuthDetails(boot.authStatus);
+    await deps.onAuthError(authErr.message, {
+      status: authErr.status,
+      code: authErr.code,
+      kind: authErr.kind,
+      creds,
+      ...(generationBeforeFetch !== undefined ? { generation: generationBeforeFetch } : {}),
+    });
+    return { kind: "auth_error", status: authErr.status, message: authErr.message };
   } catch (error) {
     if (deps.isActive && !deps.isActive()) return { kind: "cancelled" };
     const status = extractHttpStatus(error);

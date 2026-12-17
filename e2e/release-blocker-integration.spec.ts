@@ -256,6 +256,32 @@ test.describe("Release Blocker Cross-Surface Integration Gates", () => {
           body: JSON.stringify({ error: { code: "UNAUTHORIZED", message: "Session required" } }),
         });
       });
+      await page.route("**/api/v1/session/boot*", async (route) => {
+        if (!forceUnauthorized) {
+          await route.continue();
+          return;
+        }
+        const authorization = route.request().headers()["authorization"] ?? "";
+        if (authorization === `Bearer ${tokenB.rawToken}`) {
+          await route.continue();
+          return;
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            bootstrap: {
+              initialized: true,
+              hasUsers: true,
+              authMode: "better-auth",
+              allowSignup: false,
+              workspace: null,
+            },
+            authenticated: false,
+            authStatus: "unauthenticated",
+          }),
+        });
+      });
       forceUnauthorized = true;
       await page.reload({ waitUntil: "domcontentloaded" });
 
@@ -265,7 +291,7 @@ test.describe("Release Blocker Cross-Surface Integration Gates", () => {
       await page.locator('input[name="token"]').fill(tokenB.rawToken);
       const whoamiBResponse = page.waitForResponse(
         (res) =>
-          res.url().includes("/api/v1/whoami") &&
+          (res.url().includes("/api/v1/session/boot") || res.url().includes("/api/v1/whoami")) &&
           res.request().method() === "GET" &&
           res.status() === 200,
       );

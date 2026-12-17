@@ -448,6 +448,93 @@ describe("Sidecar Runtime, Lock, Cloud Guard & Security Hardening", () => {
     });
     expect(authWithSecret.status).toBe(200);
 
+    // 5c. GET /api/v1/session/boot honors X-Inkade-Sidecar-Secret fail-closed boundary
+    const revokedSidecarIssued = await instance.services.token.createToken(owner, {
+      name: "sidecar-revoked",
+      scope: { permission: "read", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
+    });
+    await instance.services.token.revokeToken(owner, revokedSidecarIssued.token.id);
+
+    const bootNoSecret = await fetch(`${baseUrl}/api/v1/session/boot`);
+    expect(bootNoSecret.status).toBe(403);
+
+    const bootWrongSecret = await fetch(`${baseUrl}/api/v1/session/boot`, {
+      headers: { "x-inkade-sidecar-secret": "0".repeat(64) },
+    });
+    expect(bootWrongSecret.status).toBe(403);
+
+    const bootBogusBearerNoSecret = await fetch(`${baseUrl}/api/v1/session/boot`, {
+      headers: { authorization: "Bearer ink_invalid_sidecar_probe" },
+    });
+    expect(bootBogusBearerNoSecret.status).toBe(401);
+
+    const bootRevokedBearerNoSecret = await fetch(`${baseUrl}/api/v1/session/boot`, {
+      headers: { authorization: `Bearer ${revokedSidecarIssued.rawToken}` },
+    });
+    expect(bootRevokedBearerNoSecret.status).toBe(401);
+
+    const bootWithSecret = await fetch(`${baseUrl}/api/v1/session/boot`, {
+      headers: { "x-inkade-sidecar-secret": secret },
+    });
+    expect(bootWithSecret.status).toBe(200);
+    expect(bootWithSecret.headers.get("cache-control")).toBe("no-store, private");
+    const bootVaryLower = (bootWithSecret.headers.get("vary") ?? "").toLowerCase();
+    expect(bootVaryLower).toContain("authorization");
+    expect(bootVaryLower).toContain("cookie");
+    expect(bootVaryLower).toContain("x-inkade-workspace");
+    const bootWithSecretJson = (await bootWithSecret.json()) as {
+      authenticated: boolean;
+      authStatus: string;
+      bootstrap: { serverInstanceId?: string };
+      whoami?: { serverInstanceId?: string };
+    };
+    expect(bootWithSecretJson.authenticated).toBe(true);
+    expect(bootWithSecretJson.authStatus).toBe("authenticated");
+    expect(bootWithSecretJson.bootstrap.serverInstanceId).toBe(instance.services.serverInstanceId);
+    expect(bootWithSecretJson.whoami?.serverInstanceId).toBe(instance.services.serverInstanceId);
+
+    const bootWithSecretRevoked = await fetch(`${baseUrl}/api/v1/session/boot`, {
+      headers: {
+        "x-inkade-sidecar-secret": secret,
+        authorization: `Bearer ${revokedSidecarIssued.rawToken}`,
+      },
+    });
+    expect(bootWithSecretRevoked.status).toBe(200);
+    const bootWithSecretRevokedJson = (await bootWithSecretRevoked.json()) as Record<string, unknown>;
+    expect(bootWithSecretRevokedJson.authenticated).toBe(false);
+    expect(bootWithSecretRevokedJson.authStatus).toBe("token_revoked");
+    expect(bootWithSecretRevokedJson.whoami ?? null).toBeNull();
+    expect(bootWithSecretRevokedJson.spaces ?? null).toBeNull();
+    expect(bootWithSecretRevokedJson.workspaceSummary ?? null).toBeNull();
+
+    const bootWithSecretBogus = await fetch(`${baseUrl}/api/v1/session/boot`, {
+      headers: {
+        "x-inkade-sidecar-secret": secret,
+        authorization: "Bearer ink_invalid_sidecar_probe",
+      },
+    });
+    expect(bootWithSecretBogus.status).toBe(200);
+    expect(await bootWithSecretBogus.json()).toMatchObject({
+      authenticated: false,
+      authStatus: "invalid_token",
+    });
+
+    const bootScopedBearer = await fetch(`${baseUrl}/api/v1/session/boot`, {
+      headers: { authorization: `Bearer ${issued.rawToken}` },
+    });
+    expect(bootScopedBearer.status).toBe(200);
+    const bootScopedText = await bootScopedBearer.text();
+    expect(bootScopedText).not.toContain(spcSecret.id);
+    expect(bootScopedText).not.toContain(secretDoc.title);
+    const bootScopedJson = JSON.parse(bootScopedText) as {
+      authenticated: boolean;
+      authStatus: string;
+      spaces: readonly { id: string }[];
+    };
+    expect(bootScopedJson.authenticated).toBe(true);
+    expect(bootScopedJson.authStatus).toBe("authenticated");
+    expect(bootScopedJson.spaces.map((s) => s.id)).toContain(DEFAULT_SPACE_IDS.research);
+
     // 6. POST /internal/shutdown requires X-Inkade-Sidecar-Secret (never Bearer token)
     const shutdownNoAuth = await fetch(`${baseUrl}/internal/shutdown`, { method: "POST" });
     expect(shutdownNoAuth.status).toBe(401);

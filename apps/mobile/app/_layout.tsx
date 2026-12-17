@@ -44,7 +44,7 @@ import { useMobilePreferencesSync } from "../src/theme/useMobilePreferencesSync.
 
 void SplashScreen.preventAutoHideAsync().catch(() => { /* splash screen may already be hidden */ });
 
-const BOOTSTRAP_WHOAMI_TIMEOUT_MS = 4_000;
+const BOOTSTRAP_SESSION_TIMEOUT_MS = 4_000;
 
 function AppRuntimeBootstrap(): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -83,14 +83,19 @@ function AppRuntimeBootstrap(): React.ReactElement {
           loadCredentials,
           loadCachedWhoami: (creds) =>
             loadCachedWhoami({ baseUrl: creds.baseUrl, authMode: creds.authMode }),
-          fetchWhoami: async (creds) => {
+          queryClient: mobileQueryClient,
+          fetchSessionBoot: async (creds) => {
             const net = await Network.getNetworkStateAsync().catch(() => null);
             if (net && net.isConnected === false) {
               throw new TypeError("Device is offline");
             }
             return withBootstrapTimeout(
-              createConfiguredInkadeClient(creds.baseUrl, creds.authMode, creds.token).auth.whoami(),
-              BOOTSTRAP_WHOAMI_TIMEOUT_MS,
+              createConfiguredInkadeClient(
+                creds.baseUrl,
+                creds.authMode,
+                creds.token,
+              ).bootstrap.sessionBoot(),
+              BOOTSTRAP_SESSION_TIMEOUT_MS,
             );
           },
           onUnconfigured: () => {

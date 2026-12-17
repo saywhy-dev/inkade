@@ -2,6 +2,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { embedCommandInputSchema } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { InkadeAuth } from "../auth/better-auth.ts";
+import type { PrincipalResolutionResult } from "../auth/principal.ts";
 import {
   authorizeEmbedMessageTarget,
   resolveAuthorizedEmbedSessionId,
@@ -64,6 +65,7 @@ export interface ApiV1RouterDeps {
   readonly sseHub: SseHub;
   readonly services: InkadeServices;
   readonly principalMiddleware: MiddlewareHandler<InkadeAppEnv>;
+  readonly resolvePrincipal: (req: Request) => Promise<PrincipalResolutionResult>;
   readonly logger?: ServerLogger | undefined;
   /** Honour `X-Forwarded-*` only when the deployment trusts a reverse proxy. */
   readonly trustProxy?: boolean | undefined;
@@ -80,8 +82,10 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
   registerPublicBootstrapRoutes(router, {
     services,
     embedTickets: deps.embedTickets,
+    resolvePrincipal: deps.resolvePrincipal,
     configuredBasePath,
     forwardedTrust,
+    trustProxy: deps.trustProxy,
   });
   registerPublicInvitationRoutes(router, services);
   registerPublicIngestRoutes(router, services);

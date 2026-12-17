@@ -139,6 +139,10 @@ export const REST_ROUTE_MCP_COVERAGE = {
   "GET /api/v1/health": { status: "rest_only", reason: "Infrastructure readiness probe" },
   "POST /internal/shutdown": { status: "rest_only", reason: "Tauri desktop sidecar graceful shutdown endpoint" },
   "GET /api/v1/bootstrap": { status: "rest_only", reason: "Owner onboarding status for Web/Desktop UI" },
+  "GET /api/v1/session/boot": {
+    status: "rest_only",
+    reason: "Single-round-trip Web/Mobile session bootstrap aggregating public onboarding status with optional scoped whoami, spaces, and workspace summary",
+  },
   "POST /api/v1/bootstrap/setup": { status: "rest_only", reason: "One-time owner registration endpoint" },
   "GET /api/v1/public/shares/:token": { status: "rest_only", reason: "Public unauthenticated share-link viewer" },
   "GET /api/v1/public/shares/:token/attachments/:id": { status: "rest_only", reason: "Public share-scoped inline attachment download for unauthenticated viewers" },
