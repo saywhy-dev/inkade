@@ -87,7 +87,7 @@ describe("MarginaliaHighlightCard action hit targets", () => {
     initInkadeI18n("zh-CN");
   });
 
-  it("renders larger icon-sm floating header actions with size-4 glyphs", () => {
+  it("renders compact icon-xs floating header actions straddling the top edge with size-3.5 glyphs", () => {
     const html = renderToStaticMarkup(
       <MarginaliaHighlightCard
         actions={ACTIONS}
@@ -105,12 +105,12 @@ describe("MarginaliaHighlightCard action hit targets", () => {
     for (const label of actionLabels) {
       const match = html.match(new RegExp(`<button[^>]*aria-label="${label}"[^>]*>`));
       expect(match, `button ${label}`).not.toBeNull();
-      expect(match?.[0]).toContain("size-8 sm:size-7");
-      expect(match?.[0]).not.toContain("size-7 sm:size-6");
+      expect(match?.[0]).toContain("size-7 sm:size-6");
+      expect(match?.[0]).not.toContain("size-8 sm:size-7");
     }
-    expect(html).toMatch(/<svg[^>]*class="[^"]*size-4/);
+    expect(html).toMatch(/<svg[^>]*class="[^"]*size-3\.5/);
     expect(html).toContain('data-slot="marginalia-card-actions"');
-    expect(html).toContain("absolute top-1.5 right-1.5");
+    expect(html).toContain("absolute -top-3.5 right-1.5");
     expect(html).not.toContain("md:hidden");
     expect(html).toContain("bg-popover/95");
     expect(html).toContain('data-inkade-surface="standalone"');
