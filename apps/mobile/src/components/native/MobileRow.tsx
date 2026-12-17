@@ -48,6 +48,7 @@ export interface MobileRowProps {
   readonly selected?: boolean | undefined;
   readonly disabled?: boolean | undefined;
   readonly onPress?: (() => void) | undefined;
+  readonly onPressIn?: (() => void) | undefined;
   readonly onLongPress?: (() => void) | undefined;
   readonly leftSwipeActions?: readonly MobileSwipeAction[] | undefined;
   readonly rightSwipeActions?: readonly MobileSwipeAction[] | undefined;
@@ -152,6 +153,7 @@ export function MobileRow({
   selected = false,
   disabled = false,
   onPress,
+  onPressIn,
   onLongPress,
   leftSwipeActions,
   rightSwipeActions,
@@ -185,6 +187,7 @@ export function MobileRow({
         accessibilityHint={accessibilityHint}
         accessibilityState={{ disabled, selected }}
         disabled={!interactive}
+        onPressIn={interactive ? onPressIn : undefined}
         onPress={
           onPress
             ? () => {

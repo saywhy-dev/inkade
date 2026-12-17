@@ -14,6 +14,10 @@ import {
   type MobileFilterOption,
 } from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import {
+  usePrefetchMobileDocument,
+  type MobileDocumentPrefetchTarget,
+} from "../../lib/mobile-doc-prefetch.ts";
 import { buildThemeListExtraData } from "../../theme/tokens.ts";
 import {
   groupRecentDocumentsByRecency,
@@ -171,12 +175,14 @@ function RecentDocumentsSection({
   spaceById,
   locale,
   hapticsEnabled,
+  onPrefetchDocument,
 }: {
   readonly groups: RecentDocumentGroups;
   readonly kindLabels: Readonly<Record<DocumentKind, string>>;
   readonly spaceById: ReadonlyMap<SpaceId, Space>;
   readonly locale: string;
   readonly hapticsEnabled: boolean;
+  readonly onPrefetchDocument?: ((target: MobileDocumentPrefetchTarget) => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
@@ -234,6 +240,13 @@ function RecentDocumentsSection({
               kindLabel={kindLabels[doc.kind]}
               locale={locale}
               hapticsEnabled={hapticsEnabled}
+              onPressIn={() => {
+                onPrefetchDocument?.({
+                  documentId: doc.id,
+                  spaceIdHint: doc.spaceId,
+                  tagsHint: doc.tags,
+                });
+              }}
             />
           ))}
         </View>
@@ -266,6 +279,13 @@ export function SearchResultsBody({
 }: SearchResultsBodyProps): React.ReactElement {
   const { t, i18n } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const prefetchDocument = usePrefetchMobileDocument();
+  const handlePrefetchTarget = useCallback(
+    (target: MobileDocumentPrefetchTarget) => {
+      void prefetchDocument(target);
+    },
+    [prefetchDocument],
+  );
   const themeExtraData = buildThemeListExtraData(theme);
 
   const kindLabels = useMemo<Readonly<Record<DocumentKind, string>>>(
@@ -320,10 +340,22 @@ export function SearchResultsBody({
           locale={i18n.language}
           hapticsEnabled={hapticsEnabled}
           onOpen={() => onRecordQuery(trimmedQuery)}
+          onPressIn={() => {
+            if (
+              (item.entityType === "document" || item.entityType === "outline_node") &&
+              item.documentId
+            ) {
+              handlePrefetchTarget({
+                documentId: item.documentId,
+                spaceIdHint: item.spaceId,
+                tagsHint: item.tags,
+              });
+            }
+          }}
         />
       );
     },
-    [hapticsEnabled, i18n.language, kindLabels, onRecordQuery, spaceById, t, trimmedQuery],
+    [hapticsEnabled, handlePrefetchTarget, i18n.language, kindLabels, onRecordQuery, spaceById, t, trimmedQuery],
   );
 
   let emptyTitle = t("mobile.search.empty");
@@ -358,6 +390,7 @@ export function SearchResultsBody({
               spaceById={spaceById}
               locale={i18n.language}
               hapticsEnabled={hapticsEnabled}
+              onPrefetchDocument={handlePrefetchTarget}
             />
           ) : null}
         </ScrollView>

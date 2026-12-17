@@ -3,6 +3,7 @@ import {
   isSafeExternalUrl,
   todayLocalDateString,
   type CommentColor,
+  type DocumentId,
   type DocumentRecord,
   type DocumentSummary,
   type EntityCommentId,
@@ -15,6 +16,7 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import {
+  readReplicaDocuments,
   useCreateShareLinkMutation,
   useLocalFirstDailyAppend,
   useLocalFirstEntityCommentMutations,
@@ -22,6 +24,7 @@ import {
   useLocalFirstTaskMutations,
   useLocalFirstTrashRestoreDocument,
   useOptionalInkadeSdkContext,
+  useOptionalSyncEngine,
 } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
@@ -31,6 +34,7 @@ import { useCallback, useEffect, useRef } from "react";
 import * as ReactNative from "react-native";
 import { Linking } from "react-native";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../lib/haptics.ts";
+import { readReplicaWorkspaceDocuments } from "../lib/workspace-document-pool.ts";
 import { useAppStore } from "../store/app-store.ts";
 import type { EditorCanvasWebViewHandle } from "./EditorCanvasWebView.tsx";
 import { findMobileWorkspaceDocByTarget } from "./editor-canvas-mappers.ts";
@@ -46,6 +50,7 @@ export interface UseDocumentActionsParams {
     | ((initialTab: "rewrite" | "ask" | "ade", selection: DocumentSelectionAnchor) => void)
     | undefined;
   readonly onNavigateBack: () => void;
+  readonly onNavigateToDocument?: ((documentId: DocumentId) => void | Promise<void>) | undefined;
 }
 
 export type ReadSelectionChangeMessage = Extract<
@@ -518,8 +523,11 @@ export function useDocumentActions({
   canvasRef,
   onOpenAiAde,
   onNavigateBack,
+  onNavigateToDocument,
 }: UseDocumentActionsParams) {
   const { t } = useInkadeTranslation();
+  const sdkCtx = useOptionalInkadeSdkContext();
+  const syncCtx = useOptionalSyncEngine();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
 
@@ -529,17 +537,53 @@ export function useDocumentActions({
   const aiRewrite = useDocumentAiRewriteCoordinator(document, canvasRef);
   const extraActions = useDocumentShareExportAndDailyActions(document, displayTitle);
 
+  const openDocumentTarget = useCallback(
+    (targetId: DocumentId): void => {
+      void triggerSelectionHaptic(hapticsEnabled);
+      if (onNavigateToDocument) {
+        void onNavigateToDocument(targetId);
+        return;
+      }
+      router.push(`/doc/${encodeURIComponent(targetId)}`);
+    },
+    [hapticsEnabled, onNavigateToDocument],
+  );
+
   const handleNavigateWikilink = useCallback(
     (target: string): void => {
       const matched = findMobileWorkspaceDocByTarget(workspaceDocs, target);
       if (matched) {
-        void triggerSelectionHaptic(hapticsEnabled);
-        router.push(`/doc/${encodeURIComponent(matched.id)}`);
+        openDocumentTarget(matched.id);
         return;
       }
-      showToast({ message: t("document.referencedDocNotFound", { target }), tone: "warning" });
+      const cleanTarget = target.split("#", 1)[0]?.split("|", 1)[0]?.trim() ?? "";
+      void (async () => {
+        const primaryDocs = syncCtx?.replicaStore
+          ? await readReplicaDocuments(syncCtx.replicaStore).catch(() => [])
+          : [];
+        let replicaMatched = findMobileWorkspaceDocByTarget(primaryDocs, target);
+        if (!replicaMatched) {
+          const sqliteDocs = await readReplicaWorkspaceDocuments().catch(() => []);
+          replicaMatched = findMobileWorkspaceDocByTarget(sqliteDocs, target);
+        }
+        if (replicaMatched) {
+          openDocumentTarget(replicaMatched.id);
+          return;
+        }
+        if (sdkCtx?.client && cleanTarget) {
+          const remoteDocs = await sdkCtx.client.documents
+            .list({ q: cleanTarget, limit: 25 })
+            .catch(() => []);
+          const remoteMatched = findMobileWorkspaceDocByTarget(remoteDocs, target);
+          if (remoteMatched) {
+            openDocumentTarget(remoteMatched.id);
+            return;
+          }
+        }
+        showToast({ message: t("document.referencedDocNotFound", { target }), tone: "warning" });
+      })();
     },
-    [hapticsEnabled, showToast, t, workspaceDocs],
+    [openDocumentTarget, sdkCtx?.client, showToast, syncCtx?.replicaStore, t, workspaceDocs],
   );
 
   const handleOpenExternalUrl = useCallback((url: string): void => {

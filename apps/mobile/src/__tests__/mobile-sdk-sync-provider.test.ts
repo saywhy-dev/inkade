@@ -24,15 +24,20 @@ import {
 } from "@inkade/sdk";
 import {
   isRealtimeReplicaFresh,
+  useInkadeDocument,
   useOptionalSyncEngine,
   type SyncEngineContextValue,
 } from "@inkade/sdk/react";
 import { act } from "react";
 import { createRoot, installMobileJsdomSession } from "../test-utils/rn-dom-queries.ts";
-import { type MobileAppStateAdapter, type MobileAppStateValue } from "../providers/MobileSdkSyncProvider.tsx";
+import {
+  type MobileAppStateAdapter,
+  type MobileAppStateValue,
+  type MobileInteractionManagerLike,
+} from "../providers/MobileSdkSyncProvider.tsx";
 import { createSdkSyncTransport, type SyncTransport } from "@inkade/sync-engine";
 import { ensureSqliteSyncSchema } from "@inkade/sync-engine/sqlite-adapter";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { createMobileHttpTransport } from "../api/mobile-http-transport.ts";
 import {
@@ -1184,6 +1189,356 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
       gatePullPromise = null;
       await waitUntil(() => isRealtimeReplicaFresh(syncCtxRef.current) === true, "fresh after catchup");
       expect(subtreeRenders.count).toBe(rendersBeforeBackground);
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      await controller.disposeSession();
+      useAppStore.setState({ connection: prevConnection, isOnline: prevOnline });
+      jsdom.restore();
+    }
+  });
+
+  test("Task 4.3: yields delta hydration via InteractionManager.runAfterInteractions without dropping queued updates", async () => {
+    const stores = await createInMemoryMobileStores("ns_mob_yield_hydrate");
+    const doc1Id = asDocumentId("doc_yield_1");
+    const doc2Id = asDocumentId("doc_yield_2");
+    const baseDoc = (id: typeof doc1Id, version: number, title: string): DocumentRecord => ({
+      id,
+      workspaceId: asWorkspaceId("ws_mobile_a"),
+      spaceId: asSpaceId("spc_yield"),
+      kind: "article",
+      visibility: "user",
+      title,
+      slug: id,
+      dailyDate: null,
+      contentMarkdown: `# ${title}`,
+      contentText: title,
+      excerpt: title,
+      tags: [],
+      version,
+      pinned: false,
+      unreadAgentUpdate: false,
+      lastEditedByType: "human",
+      trashedAt: null,
+      createdAt: "2026-12-08T10:00:00.000Z",
+      updatedAt: `2026-12-08T10:0${version}:00.000Z`,
+    });
+
+    await stores.replicaStore.applyEntriesMonotonic(
+      [
+        {
+          key: `document:${doc1Id}`,
+          entityType: "document",
+          entityId: doc1Id,
+          spaceId: asSpaceId("spc_yield"),
+          scopeRootType: "document",
+          scopeRootId: doc1Id,
+          syncSeq: 1,
+          version: 1,
+          updatedAt: "2026-12-08T10:01:00.000Z",
+          data: baseDoc(doc1Id, 1, "Doc 1 Initial"),
+        },
+        {
+          key: `document:${doc2Id}`,
+          entityType: "document",
+          entityId: doc2Id,
+          spaceId: asSpaceId("spc_yield"),
+          scopeRootType: "document",
+          scopeRootId: doc2Id,
+          syncSeq: 1,
+          version: 1,
+          updatedAt: "2026-12-08T10:01:00.000Z",
+          data: baseDoc(doc2Id, 1, "Doc 2 Initial"),
+        },
+      ],
+      [],
+      {
+        key: "primary",
+        syncEpoch: "ep_yield",
+        lastSeq: 1,
+        scopeHash: "sc_yield",
+        protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+        workspaceSchemaVersion: 1,
+        bootstrapComplete: true,
+        bootstrapPhase: "ready",
+        bootstrapStartSeq: 1,
+        bootstrapCursor: null,
+        lastChecksumAt: Date.now(),
+        lastPullAt: Date.now(),
+        lastPushAt: null,
+        serverInstanceId: "srv_mobile_a",
+      },
+    );
+
+    let pullSeq = 1;
+    let pullStep = 0;
+    let pullsEnabled = false;
+    const connection: ConnectionState = {
+      status: "connected",
+      baseUrl: "https://yield.example.com",
+      authMode: "token",
+      token: "tok_yield",
+      whoami: makeTestWhoami(),
+    };
+    const controller = createOfflineSyncController({
+      getStores: () => stores,
+      getConnection: () => connection,
+      getIsOnline: () => true,
+      createTransport: () => ({
+        push: () =>
+          Promise.resolve({
+            protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            syncEpoch: "ep_yield",
+            serverCurrentSeq: pullSeq,
+            results: [],
+          }),
+        pull: (): Promise<SyncPullResponse> => {
+          if (!pullsEnabled) {
+            return Promise.resolve({
+              protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+              entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+              serverInstanceId: "srv_mobile_a",
+              syncEpoch: "ep_yield",
+              serverCurrentSeq: pullSeq,
+              scopeHash: "sc_yield",
+              entries: [],
+              hasMore: false,
+              nextCursor: null,
+              appliedSeq: pullSeq,
+              workspaceSchemaVersion: 1,
+            });
+          }
+          pullStep += 1;
+          if (pullStep === 1) {
+            pullSeq = 2;
+            return Promise.resolve({
+              protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+              entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+              serverInstanceId: "srv_mobile_a",
+              syncEpoch: "ep_yield",
+              serverCurrentSeq: 2,
+              scopeHash: "sc_yield",
+              entries: [
+                {
+                  entityType: "document",
+                  entityId: doc1Id,
+                  op: "put",
+                  syncSeq: 2,
+                  spaceId: asSpaceId("spc_yield"),
+                  scopeRootType: "document",
+                  scopeRootId: doc1Id,
+                  data: baseDoc(doc1Id, 2, "Doc 1 Updated Delta"),
+                },
+              ],
+              hasMore: false,
+              nextCursor: null,
+              appliedSeq: 2,
+              workspaceSchemaVersion: 1,
+            });
+          }
+          if (pullStep === 2) {
+            pullSeq = 3;
+            return Promise.resolve({
+              protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+              entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+              serverInstanceId: "srv_mobile_a",
+              syncEpoch: "ep_yield",
+              serverCurrentSeq: 3,
+              scopeHash: "sc_yield",
+              entries: [
+                {
+                  entityType: "document",
+                  entityId: doc2Id,
+                  op: "put",
+                  syncSeq: 3,
+                  spaceId: asSpaceId("spc_yield"),
+                  scopeRootType: "document",
+                  scopeRootId: doc2Id,
+                  data: baseDoc(doc2Id, 2, "Doc 2 Updated Delta"),
+                },
+              ],
+              hasMore: false,
+              nextCursor: null,
+              appliedSeq: 3,
+              workspaceSchemaVersion: 1,
+            });
+          }
+          return Promise.resolve({
+            protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            serverInstanceId: "srv_mobile_a",
+            syncEpoch: "ep_yield",
+            serverCurrentSeq: pullSeq,
+            scopeHash: "sc_yield",
+            entries: [],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: pullSeq,
+            workspaceSchemaVersion: 1,
+          });
+        },
+        checksums: () =>
+          Promise.resolve({
+            syncEpoch: "ep_yield",
+            serverCurrentSeq: pullSeq,
+            stale: false,
+            buckets: [],
+          }),
+        uploadBlobChunk: () => Promise.reject(new Error("unused")),
+        getOversizeEntity: () => Promise.reject(new Error("unused")),
+        uploadAttachment: () => Promise.reject(new Error("unused")),
+      }),
+      setSyncState: () => undefined,
+    });
+
+    const jsdom = installMobileJsdomSession();
+    const prevConnection = useAppStore.getState().connection;
+    const prevOnline = useAppStore.getState().isOnline;
+    useAppStore.setState({ connection, isOnline: true });
+
+    const deferredInteractions: Array<{ readonly task: () => void; cancelled: boolean }> = [];
+    const interactionManager: MobileInteractionManagerLike = {
+      runAfterInteractions: (task) => {
+        const entry = { task, cancelled: false };
+        deferredInteractions.push(entry);
+        return {
+          cancel: () => {
+            entry.cancelled = true;
+          },
+        };
+      },
+    };
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(inkadeQueryKeys.document(doc1Id), baseDoc(doc1Id, 1, "Doc 1 Initial"));
+    queryClient.setQueryData(inkadeQueryKeys.document(doc2Id), baseDoc(doc2Id, 1, "Doc 2 Initial"));
+    const syncCtxRef: { current: SyncEngineContextValue | null } = { current: null };
+    function ObserverProbe(): null {
+      syncCtxRef.current = useOptionalSyncEngine();
+      useInkadeDocument(doc1Id, { enabled: true, staleTime: Infinity });
+      useInkadeDocument(doc2Id, { enabled: true, staleTime: Infinity });
+      return null;
+    }
+
+    const appStateAdapter: MobileAppStateAdapter = {
+      getCurrentState: () => "active",
+      subscribe: () => () => undefined,
+    };
+    const realtimeFetch: FetchLike = () =>
+      Promise.resolve(
+        new Response(new ReadableStream(), {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        }),
+      );
+    const root = createRoot(jsdom.container);
+
+    const waitUntil = async (pred: () => boolean, label: string): Promise<void> => {
+      const deadline = Date.now() + 2500;
+      while (!pred()) {
+        if (Date.now() > deadline) {
+          throw new Error(`Timed out waiting for: ${label}`);
+        }
+        await new Promise((r) => setTimeout(r, 15));
+      }
+    };
+
+    try {
+      act(() => {
+        root.render(
+          React.createElement(
+            QueryClientProvider,
+            { client: queryClient },
+            React.createElement(MobileSdkSyncProvider, {
+              appStateAdapter,
+              children: React.createElement(ObserverProbe),
+              controller,
+              createClient: () =>
+                new InkadeClient({
+                  baseUrl: connection.baseUrl,
+                  token: connection.token ?? undefined,
+                  fetch: (input: RequestInfo | URL) => {
+                    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+                    if (url.includes(doc1Id)) {
+                      return Promise.resolve(
+                        new Response(JSON.stringify({ document: baseDoc(doc1Id, 1, "Doc 1 Initial") }), {
+                          status: 200,
+                          headers: { "content-type": "application/json" },
+                        }),
+                      );
+                    }
+                    if (url.includes(doc2Id)) {
+                      return Promise.resolve(
+                        new Response(JSON.stringify({ document: baseDoc(doc2Id, 1, "Doc 2 Initial") }), {
+                          status: 200,
+                          headers: { "content-type": "application/json" },
+                        }),
+                      );
+                    }
+                    return Promise.resolve(
+                      new Response(JSON.stringify({}), {
+                        status: 200,
+                        headers: { "content-type": "application/json" },
+                      }),
+                    );
+                  },
+                }),
+              interactionManager,
+              queryClient,
+              realtimeFetch,
+            }),
+          ),
+        );
+      });
+
+      await waitUntil(() => syncCtxRef.current?.engine !== null, "engine ready");
+      const engine = syncCtxRef.current!.engine!;
+      pullsEnabled = true;
+
+      await engine.syncNow();
+      await engine.syncNow();
+      await waitUntil(
+        () => deferredInteractions.length > 0,
+        "InteractionManager deferred hydration",
+      );
+      await new Promise((r) => setTimeout(r, 70));
+
+      // Animation still active -> cache MUST NOT preempt animation frames
+      expect(
+        queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(doc1Id))?.version,
+      ).toBe(1);
+      expect(
+        queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(doc2Id))?.version,
+      ).toBe(1);
+
+      // Flush interaction callbacks once transition completes -> BOTH queued deltas hydrate!
+      await act(async () => {
+        while (deferredInteractions.length > 0) {
+          const batch = deferredInteractions.splice(0, deferredInteractions.length);
+          for (const item of batch) {
+            if (!item.cancelled) item.task();
+          }
+          await new Promise((r) => setTimeout(r, 30));
+        }
+      });
+
+      await waitUntil(
+        () =>
+          queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(doc1Id))?.version ===
+            2 &&
+          queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(doc2Id))?.version ===
+            2,
+        "all queued deltas hydrated after InteractionManager yield",
+      );
+
+      expect(
+        queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(doc1Id))?.title,
+      ).toBe("Doc 1 Updated Delta");
+      expect(
+        queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(doc2Id))?.title,
+      ).toBe("Doc 2 Updated Delta");
     } finally {
       act(() => {
         root.unmount();

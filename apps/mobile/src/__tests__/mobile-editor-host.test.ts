@@ -581,4 +581,34 @@ describe("Document detail screen helpers (wikilinks, reader chrome, sync status,
     expect(extractDocumentQuickSummary(duplicateExcerpt)).toBeNull();
     expect(resolveKeyboardStickyView()).toBeNull();
   });
+
+  test("routes session_token_rotated ack and embeds mode + sourceUrl into document_update", () => {
+    const events: string[] = [];
+    const rotated = dispatchMobileCanvasToHostMessage(
+      JSON.stringify({
+        kind: "session_token_rotated",
+        requestId: "rot_42",
+        ok: true,
+        protocolVersion: 2,
+      }),
+      {
+        onSessionTokenRotated: (ack) => events.push(`${ack.requestId}:${ack.ok}`),
+      },
+    );
+    expect(rotated?.kind).toBe("session_token_rotated");
+    expect(events).toEqual(["rot_42:true"]);
+
+    const doc = makeSampleDocument({
+      id: asDocumentId("doc_clip_9"),
+      kind: "clip",
+      sourceUrl: "https://inkade.dev/clip",
+    });
+    const updateMsg = toMobileCanvasDocumentUpdateMessage({
+      document: doc,
+      mode: "read",
+    });
+    expect(updateMsg.mode).toBe("read");
+    expect(updateMsg.sourceUrl).toBe("https://inkade.dev/clip");
+    expect(parseMobileHostMessage(updateMsg)).toEqual(updateMsg);
+  });
 });

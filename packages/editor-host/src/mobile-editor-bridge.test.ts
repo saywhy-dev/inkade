@@ -2526,3 +2526,147 @@ describe("mobile-editor-main bootstrap entry", () => {
     }
   });
 });
+
+describe("Batch 3C cross-document switch: flush, Undo history clear, scroll reset, and mode sync", () => {
+  test("document_update clears ArticleEditor Undo history, resets scroll to top, flushes dirty draft, and syncs mode", async () => {
+    const harness = installEditorHostDomHarness({
+      locale: "en-US",
+      url: "http://localhost/mobile-editor/doc_a?bridgeToken=bridge_batch3c_token_1234",
+    });
+    const scrollCalls: Array<{ readonly x: number; readonly y: number }> = [];
+    const posted: MobileCanvasToHostMessage[] = [];
+    const prevNodeFilter = globalThis.NodeFilter;
+    globalThis.NodeFilter = harness.window.NodeFilter;
+
+    harness.window.scrollTo = ((xOrOpts: ScrollToOptions | number, y?: number) => {
+      if (typeof xOrOpts === "number") {
+        scrollCalls.push({ x: xOrOpts, y: typeof y === "number" ? y : 0 });
+      } else if (xOrOpts && typeof xOrOpts === "object") {
+        const opts = xOrOpts as { readonly left?: number; readonly top?: number };
+        scrollCalls.push({ x: opts.left ?? 0, y: opts.top ?? 0 });
+      }
+    }) as typeof harness.window.scrollTo;
+    harness.window.ReactNativeWebView = {
+      postMessage(raw: string) {
+        const parsed = parseMobileCanvasMessage(raw);
+        if (parsed) posted.push(parsed);
+      },
+    };
+
+    const root = createRoot(harness.container);
+    const receive = (payload: unknown): boolean =>
+      harness.window.__INKADE_MOBILE_CANVAS_RECEIVE__?.(payload, "bridge_batch3c_token_1234") ??
+      false;
+
+    try {
+      await act(async () => {
+        root.render(wrapWithInkadeI18n(React.createElement(MobileEditorCanvasPage, { docId: "doc_a" })));
+        await Promise.resolve();
+      });
+
+      await act(async () => {
+        expect(
+          receive({
+            kind: "init",
+            documentId: "doc_a",
+            title: "Doc A",
+            documentKind: "article",
+            markdown: "# Doc A\n\nAlpha line one.",
+            version: 2,
+            theme: DEFAULT_MOBILE_CANVAS_THEME,
+            mode: "edit",
+            bindings: [],
+            comments: [],
+          }),
+        ).toBe(true);
+        await new Promise((resolve) => setTimeout(resolve, 120));
+      });
+
+      // Dirty edit in Doc A to create Undo history before switch
+      await act(async () => {
+        expect(
+          receive({
+            kind: "insert_at_trigger",
+            text: " Added on Doc A",
+          }),
+        ).toBe(true);
+        await new Promise((resolve) => setTimeout(resolve, 90));
+      });
+
+      expect(harness.container.textContent).toContain("Added on Doc A");
+      expect(harness.container.querySelector('[data-slot="mobile-article-edit-stage"]')).not.toBeNull();
+
+      // Simulate scrolled down Doc A
+      harness.window.document.documentElement.scrollTop = 420;
+      scrollCalls.length = 0;
+
+      // Switch Doc A (edit) -> Doc B (edit) to assert TipTap Undo history is wiped & scrollY reset
+      await act(async () => {
+        expect(
+          receive({
+            kind: "document_update",
+            documentId: "doc_b",
+            title: "Doc B",
+            documentKind: "article",
+            markdown: "# Doc B\n\nFresh Doc B paragraph.",
+            version: 1,
+            mode: "edit",
+          }),
+        ).toBe(true);
+        await new Promise((resolve) => setTimeout(resolve, 120));
+      });
+
+      // Outgoing dirty Doc A must be flushed before Doc B takes over
+      const flushedDocA = posted.filter(
+        (m): m is Extract<MobileCanvasToHostMessage, { readonly kind: "save_markdown" }> =>
+          m.kind === "save_markdown" && m.documentId === "doc_a",
+      );
+      expect(flushedDocA.length).toBeGreaterThanOrEqual(1);
+      expect(flushedDocA.at(-1)?.markdown).toContain("Added on Doc A");
+
+      // Scroll reset to (0, 0)
+      expect(harness.window.document.documentElement.scrollTop).toBe(0);
+      expect(scrollCalls.some((c) => c.x === 0 && c.y === 0)).toBe(true);
+      expect(harness.container.textContent).toContain("Fresh Doc B paragraph.");
+      expect(harness.container.textContent).not.toContain("Alpha line one.");
+
+      // Undo on Doc B must have empty history and MUST NOT resurrect Doc A text
+      await act(async () => {
+        expect(receive({ kind: "exec_command", command: "undo" })).toBe(true);
+        await new Promise((resolve) => setTimeout(resolve, 120));
+      });
+      const selectionStates = posted.filter(
+        (m): m is Extract<MobileCanvasToHostMessage, { readonly kind: "selection_state" }> =>
+          m.kind === "selection_state",
+      );
+      expect(selectionStates.at(-1)?.state.canUndo).toBe(false);
+      expect(harness.container.textContent).toContain("Fresh Doc B paragraph.");
+      expect(harness.container.textContent).not.toContain("Alpha line one.");
+
+      // Switch Doc B (edit) -> Doc C (read) and verify strict mode synchronization
+      await act(async () => {
+        expect(
+          receive({
+            kind: "document_update",
+            documentId: "doc_c",
+            title: "Doc C",
+            documentKind: "article",
+            markdown: "# Doc C\n\nRead only document.",
+            version: 1,
+            mode: "read",
+          }),
+        ).toBe(true);
+        await new Promise((resolve) => setTimeout(resolve, 90));
+      });
+      expect(harness.container.querySelector('[data-slot="mobile-article-edit-stage"]')).toBeNull();
+      expect(harness.container.querySelector('[data-slot="mobile-article-read-stage"]')).not.toBeNull();
+    } finally {
+      await act(async () => {
+        root.unmount();
+        await Promise.resolve();
+      });
+      globalThis.NodeFilter = prevNodeFilter;
+      harness.cleanup();
+    }
+  });
+});

@@ -1,6 +1,5 @@
 import type { DocumentRecord, EntityCommentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { router } from "expo-router";
 import React, { useState } from "react";
 import { ConfirmActionSheet, useSerialSheetTransition } from "../components/native/index.ts";
 import { DocumentAiAdeSheet } from "./DocumentAiAdeSheet.tsx";
@@ -76,7 +75,12 @@ export function DocumentSheetsHost({
         relatedDocs={ctrl.relatedDocs}
         workspaceDocs={ctrl.workspaceDocs}
         onNavigateDocument={(targetId) => {
-          router.push(`/doc/${encodeURIComponent(targetId)}`);
+          void ctrl.handleNavigateDocumentInStack(targetId);
+        }}
+        onTabChange={(nextTab) => {
+          ctrl.setActiveSheet((prev) =>
+            prev?.kind === "relations" ? { ...prev, tab: nextTab } : prev,
+          );
         }}
         onToggleResolveComment={ctrl.handleToggleResolveComment}
         onDeleteComment={(commentId) => {

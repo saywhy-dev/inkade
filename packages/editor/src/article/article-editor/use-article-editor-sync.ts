@@ -1,4 +1,5 @@
 import { sanitizeSerializedMarkdown } from "@inkade/core";
+import { EditorState } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDebounceCallback } from "usehooks-ts";
@@ -289,6 +290,18 @@ export function useArticleEditorSync({
           contentType: "markdown",
           emitUpdate: false,
         });
+        // Reset plugin states (including ProseMirror history) so switching documents never
+        // lets Ctrl/Cmd+Z undo back into the previously viewed document's content.
+        if (editor.view) {
+          editor.view.updateState(
+            EditorState.create({
+              doc: editor.state.doc,
+              schema: editor.state.schema,
+              plugins: editor.state.plugins,
+            }),
+          );
+          editor.view.dispatch(editor.state.tr.setMeta("addToHistory", false));
+        }
         lastLoadedEditorMarkdownRef.current = sanitizeSerializedMarkdown(editor.getMarkdown());
       } else {
         lastLoadedEditorMarkdownRef.current = null;

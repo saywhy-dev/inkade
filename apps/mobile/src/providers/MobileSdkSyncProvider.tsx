@@ -243,6 +243,46 @@ function MobileForegroundRealtimeBridge({
   return null;
 }
 
+export interface MobileInteractionManagerLike {
+  readonly runAfterInteractions: (task: () => void) => { readonly cancel?: () => void } | void;
+}
+
+function resolveReactNativeInteractionManager(): MobileInteractionManagerLike | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const rn = require("react-native") as {
+      readonly InteractionManager?: MobileInteractionManagerLike | undefined;
+    };
+    const manager = rn?.InteractionManager;
+    return manager && typeof manager.runAfterInteractions === "function" ? manager : null;
+  } catch {
+    // intentional-fallback: Non-RN test environment degrades cleanly without InteractionManager.
+    return null;
+  }
+}
+
+function createMobileHydrationScheduler(
+  interactionManager?: MobileInteractionManagerLike | null,
+): (run: () => void) => () => void {
+  return (run: () => void): (() => void) => {
+    const manager = interactionManager ?? resolveReactNativeInteractionManager();
+    let cancelled = false;
+    if (typeof manager?.runAfterInteractions === "function") {
+      const handle = manager.runAfterInteractions(() => {
+        if (!cancelled) run();
+      });
+      return () => {
+        cancelled = true;
+        handle?.cancel?.();
+      };
+    }
+    run();
+    return () => {
+      cancelled = true;
+    };
+  };
+}
+
 export interface MobileSdkSyncProviderProps {
   readonly children: React.ReactNode;
   readonly queryClient?: QueryClient | undefined;
@@ -251,6 +291,7 @@ export interface MobileSdkSyncProviderProps {
   readonly createClient?: MobileClientFactory | undefined;
   readonly realtimeFetch?: FetchLike | undefined;
   readonly appStateAdapter?: MobileAppStateAdapter | undefined;
+  readonly interactionManager?: MobileInteractionManagerLike | undefined;
 }
 
 /**
@@ -267,7 +308,12 @@ export function MobileSdkSyncProvider({
   createClient = createConfiguredInkadeClient,
   realtimeFetch,
   appStateAdapter,
+  interactionManager,
 }: MobileSdkSyncProviderProps): React.ReactElement {
+  const scheduleHydration = useMemo(
+    () => createMobileHydrationScheduler(interactionManager),
+    [interactionManager],
+  );
   const connection = useAppStore((s) => s.connection);
   const isOnline = useAppStore((s) => s.isOnline);
   const connectionKey = getMobileConnectionSessionKey(connection);
@@ -344,6 +390,7 @@ export function MobileSdkSyncProvider({
         queryClient={queryClient}
         rebaseRegistry={rebaseRegistry}
         replicaStore={activeSession?.observedReplicaStore ?? null}
+        scheduleHydration={scheduleHydration}
       >
         <MobileForegroundRealtimeBridge
           appStateAdapter={appStateAdapter}

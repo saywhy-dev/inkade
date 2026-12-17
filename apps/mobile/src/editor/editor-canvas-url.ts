@@ -117,6 +117,13 @@ export interface MobileCanvasHostEventHandlers {
   readonly onFlushAck?:
     | ((ack: Extract<MobileCanvasToHostMessage, { kind: "flush_ack" }>) => void)
     | undefined;
+  readonly onSessionTokenRotated?:
+    | ((ack: Extract<MobileCanvasToHostMessage, { kind: "session_token_rotated" }>) => void)
+    | undefined;
+  readonly onBeforeDocumentSwitch?:
+    | ((fromDocId: string, toDocId: string) => Promise<void> | void)
+    | undefined;
+  readonly onCanvasReset?: (() => void) | undefined;
   readonly onRuntimeError?:
     | ((event: Extract<MobileCanvasToHostMessage, { kind: "runtime_error" }>) => void)
     | undefined;
@@ -282,6 +289,9 @@ export function dispatchMobileCanvasToHostMessage(
       break;
     case "flush_ack":
       handlers.onFlushAck?.(message);
+      break;
+    case "session_token_rotated":
+      handlers.onSessionTokenRotated?.(message);
       break;
     case "runtime_error":
       handlers.onRuntimeError?.(message);

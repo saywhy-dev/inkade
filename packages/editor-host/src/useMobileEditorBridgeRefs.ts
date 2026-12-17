@@ -37,7 +37,7 @@ export function useMobileEditorBridgeRefs() {
   } | null>(null);
 
   const resetTransientBridgeCursors = useCallback((): void => {
-      lastSelectionJsonRef.current = "";
+    lastSelectionJsonRef.current = "";
     lastTriggerJsonRef.current = "";
     lastTocJsonRef.current = "";
     lastProgressEmittedRef.current = -1;
@@ -45,6 +45,13 @@ export function useMobileEditorBridgeRefs() {
     lastArticleSelectionRef.current = null;
     pendingScrollAnchorRef.current = null;
     scrollTrackerRef.current.reset(0);
+    if (canvasRootRef.current) {
+      canvasRootRef.current.scrollTop = 0;
+    }
+    if (typeof document !== "undefined") {
+      if (document.documentElement) document.documentElement.scrollTop = 0;
+      if (document.body) document.body.scrollTop = 0;
+    }
     if (typeof window !== "undefined") {
       window.scrollTo?.(0, 0);
     }

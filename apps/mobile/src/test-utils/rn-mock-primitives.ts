@@ -20,6 +20,10 @@ const PressableNestingContext = createContext(false);
 
 const recordedWebViewScripts: string[] = [];
 
+export function getRecordedWebViewScripts(): readonly string[] {
+  return recordedWebViewScripts;
+}
+
 export function clearRecordedWebViewScripts(): void {
   recordedWebViewScripts.length = 0;
 }

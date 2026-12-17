@@ -115,6 +115,7 @@ export function toMobileCanvasInitMessage(input: {
 
 export function toMobileCanvasDocumentUpdateMessage(input: {
   readonly document: DocumentRecord;
+  readonly mode?: MobileCanvasMode | undefined;
   readonly bindings?: readonly AdeThreadBinding[] | undefined;
   readonly comments?: readonly EntityCommentRecord[] | undefined;
   readonly outlineNodes?: readonly OutlineNode[] | undefined;
@@ -130,6 +131,8 @@ export function toMobileCanvasDocumentUpdateMessage(input: {
     documentKind: input.document.kind,
     markdown: input.document.contentMarkdown,
     version: Math.max(1, input.document.version),
+    sourceUrl: input.document.sourceUrl ?? null,
+    ...(input.mode !== undefined ? { mode: input.mode } : {}),
     bindings: mapBindingsToCanvasSummaries(input.bindings),
     comments: mapCommentsToCanvasSummaries(input.comments),
     ...(mappedOutlineNodes !== undefined ? { outlineNodes: mappedOutlineNodes } : {}),

@@ -748,4 +748,36 @@ describe("packages/core mobile-bridge", () => {
       ),
     ).toBeNull();
   });
+
+  test("validates rotate_session_token, session_token_rotated ack, and document_update mode/sourceUrl", () => {
+    const updateMsg: MobileHostToCanvasMessage = {
+      kind: "document_update",
+      documentId: "doc_b",
+      title: "Doc B",
+      documentKind: "clip",
+      markdown: "Body B",
+      version: 3,
+      sourceUrl: "https://inkade.dev/b",
+      mode: "read",
+    };
+    expect(parseMobileHostMessage(updateMsg)).toEqual(updateMsg);
+
+    const rotateMsg: MobileHostToCanvasMessage = {
+      kind: "rotate_session_token",
+      sessionToken: "rotated_session_token_9876543210",
+      requestId: "rot_1",
+    };
+    expect(parseMobileHostMessage(rotateMsg)).toEqual(rotateMsg);
+    expect(
+      parseMobileHostMessage({ kind: "rotate_session_token", sessionToken: "short" }),
+    ).toBeNull();
+
+    const rotatedAck: MobileCanvasToHostMessage = {
+      kind: "session_token_rotated",
+      requestId: "rot_1",
+      ok: true,
+      protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
+    };
+    expect(parseMobileCanvasMessage(JSON.stringify(rotatedAck))).toEqual(rotatedAck);
+  });
 });
