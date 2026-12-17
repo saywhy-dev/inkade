@@ -51,7 +51,6 @@ function parsePersistedPaneWidths(
     "inspector",
     "libraryList",
     "inboxList",
-    "threadsList",
   ] as const) {
     const val = record[key];
     if (typeof val === "number" && Number.isFinite(val)) {

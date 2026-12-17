@@ -12,9 +12,7 @@ export interface SidebarNavLinkProps {
     | "/projects"
     | "/library"
     | "/graph"
-    | "/threads"
     | "/search"
-    | "/connect"
     | "/trash"
     | "/settings";
   readonly label: string;

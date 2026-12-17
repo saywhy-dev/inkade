@@ -7,7 +7,7 @@ import {
 } from "./ast-utils.ts";
 
 const SPLIT_PANE_PATH_RE =
-  /(?:apps\/web\/src\/features\/(?:inbox|tasks|library|threads|spaces|projects|docs|daily|shell)\/|apps\/web\/src\/components\/shell\/|packages\/editor\/src\/outline\/)/;
+  /(?:apps\/web\/src\/features\/(?:inbox|tasks|library|spaces|projects|docs|daily|shell)\/|apps\/web\/src\/components\/shell\/|packages\/editor\/src\/outline\/)/;
 
 function collectClassStrings(expr: AstNodeLike | null | undefined, out: string[]): void {
   if (!expr) return;

@@ -11,9 +11,7 @@ export type WorkspaceTabRouteKind =
   | "doc"
   | "doc-new"
   | "library"
-  | "threads"
   | "graph"
-  | "connect-ai"
   | "settings"
   | "other";
 

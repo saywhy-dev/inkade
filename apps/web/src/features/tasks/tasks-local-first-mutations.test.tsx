@@ -45,10 +45,8 @@ const NOOP_NAV: AppNavigationAdapter = {
   openLibrary: () => {},
   openTasks: () => {},
   openInbox: () => {},
-  openThreads: () => {},
   openGraph: () => {},
   openTrash: () => {},
-  openConnect: () => {},
   openSettings: () => {},
 };
 

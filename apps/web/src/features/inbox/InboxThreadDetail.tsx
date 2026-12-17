@@ -21,9 +21,16 @@ export interface InboxThreadDetailProps {
   readonly docsById: ReadonlyMap<DocumentId, DocumentSummary>;
   readonly docTitlesRecord: Readonly<Record<string, string>>;
   readonly metaControls: React.ReactNode;
+  readonly isReadOnly?: boolean | undefined;
   readonly onBackToQueue: () => void;
   readonly onOpenDocument: (docId: DocumentId) => void;
-  readonly onOpenThreads: (conflictMode?: boolean) => void;
+  readonly onOpenDocumentDiff?: ((docId: DocumentId) => void) | undefined;
+  readonly onOpenEntityTarget?:
+    | ((
+        target: AdeThreadBinding["target"],
+        docOptions?: { readonly reviewDiff?: boolean | undefined },
+      ) => void)
+    | undefined;
   readonly approvePending: boolean;
   readonly onApprove: (vars: {
     readonly bindingId: ThreadBindingId;
@@ -44,10 +51,15 @@ export interface InboxThreadDetailProps {
   }) => void;
   readonly retryPending: boolean;
   readonly archivePending: boolean;
+  readonly cancelPending?: boolean | undefined;
+  readonly cancelingBindingId?: ThreadBindingId | undefined;
+  readonly releasePending?: boolean | undefined;
   readonly retryBriefingPending?: boolean | undefined;
   readonly dismissBriefingPending?: boolean | undefined;
   readonly onRetryBinding: (bindingId: ThreadBindingId) => void;
   readonly onArchiveBinding: (bindingId: ThreadBindingId) => void;
+  readonly onCancelBinding?: ((bindingId: ThreadBindingId) => void) | undefined;
+  readonly onReleaseBinding?: ((bindingId: ThreadBindingId) => void) | undefined;
   readonly onRetryBriefing?: ((jobId: BriefingJobId, itemId: string) => void) | undefined;
   readonly onDismissBriefing?: ((runId: BriefingRunId) => void) | undefined;
 }
@@ -59,13 +71,19 @@ export function InboxThreadDetail(props: InboxThreadDetailProps): React.ReactEle
     return (
       <InboxBlockingQuestionView
         approvePending={props.approvePending}
+        cancelPending={props.cancelPending}
+        cancelingBindingId={props.cancelingBindingId}
+        isReadOnly={props.isReadOnly}
         item={item}
         metaControls={props.metaControls}
         onApprove={props.onApprove}
         onBackToQueue={props.onBackToQueue}
+        onCancelBinding={props.onCancelBinding}
         onOpenDocument={props.onOpenDocument}
-        onOpenThreads={props.onOpenThreads}
+        onOpenEntityTarget={props.onOpenEntityTarget}
+        onReleaseBinding={props.onReleaseBinding}
         onUndoApproval={props.onUndoApproval}
+        releasePending={props.releasePending}
         targetDoc={resolveBindingTargetDoc(item.binding, docsById)}
       />
     );
@@ -75,15 +93,22 @@ export function InboxThreadDetail(props: InboxThreadDetailProps): React.ReactEle
     const conflictDocId = getConflictDocumentId(item.conflict);
     return (
       <InboxConflictView
+        cancelPending={props.cancelPending}
+        cancelingBindingId={props.cancelingBindingId}
         docTitlesRecord={props.docTitlesRecord}
+        isReadOnly={props.isReadOnly}
         item={item}
         metaControls={props.metaControls}
         onBackToQueue={props.onBackToQueue}
+        onCancelBinding={props.onCancelBinding}
         onChangeSteeringDraft={props.onChangeSteeringDraft}
         onOpenDocument={props.onOpenDocument}
-        onOpenThreads={props.onOpenThreads}
+        onOpenDocumentDiff={props.onOpenDocumentDiff}
+        onOpenEntityTarget={props.onOpenEntityTarget}
+        onReleaseBinding={props.onReleaseBinding}
         onSteer={props.onSteer}
         onToggleSteeringMode={props.onToggleSteeringMode}
+        releasePending={props.releasePending}
         steerPending={props.steerPending}
         steeringDraftById={props.steeringDraftById}
         steeringModeById={props.steeringModeById}
@@ -96,12 +121,12 @@ export function InboxThreadDetail(props: InboxThreadDetailProps): React.ReactEle
     return (
       <InboxBriefingFailedView
         dismissBriefingPending={props.dismissBriefingPending ?? false}
+        isReadOnly={props.isReadOnly}
         item={item}
         metaControls={props.metaControls}
         onBackToQueue={props.onBackToQueue}
         onDismissBriefing={props.onDismissBriefing}
         onOpenDocument={props.onOpenDocument}
-        onOpenThreads={props.onOpenThreads}
         onRetryBriefing={props.onRetryBriefing}
         retryBriefingPending={props.retryBriefingPending ?? false}
         targetDoc={item.briefingRun.documentId ? docsById.get(item.briefingRun.documentId) : undefined}
@@ -112,13 +137,19 @@ export function InboxThreadDetail(props: InboxThreadDetailProps): React.ReactEle
   return (
     <InboxBindingOutcomeView
       archivePending={props.archivePending}
+      cancelPending={props.cancelPending}
+      cancelingBindingId={props.cancelingBindingId}
+      isReadOnly={props.isReadOnly}
       item={item}
       metaControls={props.metaControls}
       onArchiveBinding={props.onArchiveBinding}
       onBackToQueue={props.onBackToQueue}
+      onCancelBinding={props.onCancelBinding}
       onOpenDocument={props.onOpenDocument}
-      onOpenThreads={props.onOpenThreads}
+      onOpenEntityTarget={props.onOpenEntityTarget}
+      onReleaseBinding={props.onReleaseBinding}
       onRetryBinding={props.onRetryBinding}
+      releasePending={props.releasePending}
       retryPending={props.retryPending}
       targetDoc={resolveBindingTargetDoc(item.binding, docsById)}
     />

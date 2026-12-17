@@ -43,9 +43,13 @@ export function PickerSelectTrigger({
   readonly className?: string | undefined;
   readonly disabled?: boolean | undefined;
 }): React.ReactElement {
+  const resolvedAriaLabel =
+    ariaLabel && label && !ariaLabel.includes(label)
+      ? `${label} — ${ariaLabel}`
+      : (ariaLabel ?? label);
   return (
     <Button
-      aria-label={ariaLabel ?? label}
+      aria-label={resolvedAriaLabel}
       className={cn(
         "justify-between gap-1.5 font-normal",
         size === "xs" && "h-7 px-2 text-xs sm:h-7",

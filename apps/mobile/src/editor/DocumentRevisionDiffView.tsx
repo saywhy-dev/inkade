@@ -4,8 +4,8 @@ import { UndoLeftRoundIcon } from "@solar-icons/react-native/linear/undo-left-ro
 import React, { useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { MobileButton } from "../components/native/index.ts";
-import { buildUnifiedDiffLinesFromHunks } from "../features/threads/thread-diff-helpers.ts";
-import { ThreadDiffPreview } from "../features/threads/ThreadDiffPreview.tsx";
+import { buildUnifiedDiffLinesFromHunks } from "../components/threads/thread-diff-helpers.ts";
+import { ThreadDiffPreview } from "../components/threads/ThreadDiffPreview.tsx";
 import { triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";

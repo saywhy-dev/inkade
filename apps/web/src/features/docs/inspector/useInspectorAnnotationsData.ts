@@ -1,4 +1,10 @@
-import type { DocumentId, DocumentRecord, EntityCommentRecord, SpaceId } from "@inkade/core";
+import type {
+  DocumentId,
+  DocumentRecord,
+  EntityCommentRecord,
+  SpaceId,
+  ThreadBindingId,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeBridgeSessions, useInkadeEntityComments, usePendingCreateEntity } from "@inkade/sdk/react";
 import { useCallback, useMemo } from "react";
@@ -61,19 +67,29 @@ export function useInspectorAnnotationsData({
   const onlineBridgeSessions = bridgeSessionsQuery.data ?? [];
 
   const createDocumentDiscussion = useCallback(
-    async (bodyMarkdown: string): Promise<void> => {
-      const trimmed = bodyMarkdown.trim();
+    async (input: {
+      readonly bodyMarkdown: string;
+      readonly mentionBindingId?: ThreadBindingId | undefined;
+    }): Promise<void> => {
+      const trimmed = input.bodyMarkdown.trim();
       if (!trimmed || !documentId) return;
-      await mutations.createCommentMutation.mutateAsync({
+      const created = await mutations.createCommentMutation.mutateAsync({
         anchorKind: "entity",
         quote: "",
         prefixContext: "",
         suffixContext: "",
         color: "amber",
         bodyMarkdown: trimmed,
+        ...(input.mentionBindingId ? { mentionBindingId: input.mentionBindingId } : {}),
       });
+      if (input.mentionBindingId) {
+        await mutations.handleSendCommentToAgent(created.id, {
+          mentionBindingId: input.mentionBindingId,
+          bodyMarkdown: trimmed,
+        });
+      }
     },
-    [documentId, mutations.createCommentMutation],
+    [documentId, mutations],
   );
 
   return {
@@ -86,7 +102,8 @@ export function useInspectorAnnotationsData({
     statusFilter: annotationUi.statusFilter,
     setStatusFilter: annotationUi.setStatusFilter,
     createDocumentDiscussion,
-    creatingDiscussion: mutations.createCommentMutation.isPending,
+    creatingDiscussion:
+      mutations.createCommentMutation.isPending || mutations.sendCommentToAgentMutation.isPending,
     updateComment: mutations.updateCommentMutation.mutateAsync,
     deleteComment: mutations.requestDeleteComment,
     pendingDeleteCommentId: mutations.pendingDeleteCommentId,

@@ -1,8 +1,7 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { asDocumentId, asThreadBindingId } from "@inkade/core";
+import { asDocumentId } from "@inkade/core";
 import React from "react";
 import type { MobileSearchResultItem } from "../../src/features/search/search-helpers.ts";
-import { createMobileSeedState } from "../../src/test-utils/rn-mock-fixtures.ts";
 import { ensureRnModuleMocks } from "../../src/test-utils/rn-module-mocks.ts";
 import {
   renderMobileScreen,
@@ -10,7 +9,6 @@ import {
 } from "../../src/test-utils/rn-screen-harness.tsx";
 
 let RootLayout: React.ComponentType;
-let NativeThreadsScreen: React.ComponentType;
 let SearchResultRow: typeof import("../../src/features/search/SearchResultRow.tsx").SearchResultRow;
 
 let activeScreen: RenderedMobileScreen | null = null;
@@ -18,7 +16,6 @@ let activeScreen: RenderedMobileScreen | null = null;
 beforeAll(async () => {
   await ensureRnModuleMocks();
   RootLayout = (await import("../_layout.tsx")).default;
-  NativeThreadsScreen = (await import("../threads.tsx")).default;
   SearchResultRow = (await import("../../src/features/search/SearchResultRow.tsx")).SearchResultRow;
 });
 
@@ -50,39 +47,6 @@ function makeSearchItem(overrides: Partial<MobileSearchResultItem>): MobileSearc
 }
 
 describe("Mobile root-stack navigation back to Tabs never stacks duplicate (tabs)", () => {
-  test("opening a task target from /threads dismisses to the existing Tabs instance", async () => {
-    const baseSeed = createMobileSeedState();
-    const taskBinding = {
-      ...baseSeed.threadBindings[0]!,
-      id: asThreadBindingId("thr_task_target"),
-      status: "running" as const,
-      target: { entityType: "task" as const, entityId: "tsk_mobile_open" },
-      pendingApproval: undefined,
-    };
-    const screen = await renderMobileScreen(<NativeThreadsScreen />, {
-      seedData: { threadBindings: [taskBinding] },
-    });
-    activeScreen = screen;
-
-    const card = await screen.waitFor(() => screen.queryByTestId("thread-card-thr_task_target"));
-    await screen.press(card);
-    const openBtn = await screen.waitFor(() => screen.queryByTestId("thread-open-linked-doc-btn"));
-    await screen.press(openBtn);
-
-    expect(screen.routerCalls).toContainEqual({
-      method: "dismissTo",
-      target: "/(tabs)/tasks?taskId=tsk_mobile_open",
-    });
-    expect(
-      screen.routerCalls.some(
-        (call) =>
-          call.method === "push" &&
-          typeof call.target === "string" &&
-          call.target.includes("/(tabs)/"),
-      ),
-    ).toBe(false);
-  });
-
   test("search result rows dismiss to Tabs for task/project hits while pushing document detail", async () => {
     const taskItem = makeSearchItem({
       entityType: "task",
@@ -134,7 +98,7 @@ describe("Mobile root-stack navigation back to Tabs never stacks duplicate (tabs
     ).toBe(false);
   });
 
-  test("RootLayout registers all canonical Stack routes including Space Hub, Project Detail, Threads, and Settings sub-routes", async () => {
+  test("RootLayout registers all canonical Stack routes excluding retired threads", async () => {
     const screen = await renderMobileScreen(<RootLayout />);
     activeScreen = screen;
 
@@ -146,7 +110,6 @@ describe("Mobile root-stack navigation back to Tabs never stacks duplicate (tabs
       "capture",
       "search",
       "tasks",
-      "threads",
       "space/[spaceId]",
       "project/[projectId]",
       "settings",
@@ -166,5 +129,6 @@ describe("Mobile root-stack navigation back to Tabs never stacks duplicate (tabs
     for (const screenName of expectedScreens) {
       expect(registeredNames).toContain(screenName);
     }
+    expect(registeredNames).not.toContain("threads");
   });
 });

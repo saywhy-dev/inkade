@@ -343,7 +343,6 @@ export interface InboxContextMenuHandlers {
   readonly onConvertToArticle?: (() => void) | undefined;
   readonly onDismiss?: (() => void) | undefined;
   readonly onOpenDocument?: (() => void) | undefined;
-  readonly onOpenThreads?: (() => void) | undefined;
   readonly onDispatchAde?: (() => void) | undefined;
   readonly onTrash?: (() => void) | undefined;
 }
@@ -397,10 +396,9 @@ export function buildInboxContextMenuEntries(
   if (!isReadOnly && handlers.onDismiss) {
     entries.push({ kind: "item", id: "dismiss", label: t("nav.shortcutInboxDismiss"), icon: <ArchiveIcon className="size-3.5" />, shortcutId: "inbox-dismiss", onSelect: handlers.onDismiss });
   }
-  if (handlers.onOpenDocument || handlers.onOpenThreads || (!isReadOnly && handlers.onDispatchAde)) {
+  if (handlers.onOpenDocument || (!isReadOnly && handlers.onDispatchAde)) {
     entries.push({ kind: "separator", id: "sep-nav" });
     if (handlers.onOpenDocument) entries.push({ kind: "item", id: "open-doc", label: t("common.contextOpen"), icon: <ExternalLinkIcon className="size-3.5" />, onSelect: handlers.onOpenDocument });
-    if (handlers.onOpenThreads) entries.push({ kind: "item", id: "open-threads", label: t("inbox.openThreadsConsole"), icon: <ExternalLinkIcon className="size-3.5" />, onSelect: handlers.onOpenThreads });
     if (!isReadOnly && handlers.onDispatchAde) entries.push({ kind: "item", id: "dispatch-ade", label: t("document.dispatchAde"), icon: <SendIcon className="size-3.5" />, shortcutId: "inbox-dispatch", onSelect: handlers.onDispatchAde });
   }
   if (!isReadOnly && handlers.onTrash) {

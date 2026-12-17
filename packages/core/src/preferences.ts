@@ -236,7 +236,7 @@ export type InboxTabPref = z.infer<typeof inboxTabSchema>;
 export const sidebarModeSchema = z.enum(["tree", "doc"]);
 export type SidebarModePref = z.infer<typeof sidebarModeSchema>;
 
-export const PRIMARY_NAV_ITEM_IDS = ["inbox", "daily", "tasks", "projects", "library", "threads"] as const;
+export const PRIMARY_NAV_ITEM_IDS = ["inbox", "daily", "tasks", "projects", "library"] as const;
 export const primaryNavItemIdSchema = z.enum(PRIMARY_NAV_ITEM_IDS);
 export type PrimaryNavItemId = (typeof PRIMARY_NAV_ITEM_IDS)[number];
 
@@ -412,7 +412,7 @@ export const sidebarPreferencesSchema = z.object({
   primaryNavOrder: sidebarBaseShape.primaryNavOrder.default(() => [...PRIMARY_NAV_ITEM_IDS]),
   hiddenPrimaryNav: sidebarBaseShape.hiddenPrimaryNav.default(() => [] as PrimaryNavItemId[]),
   badgedPrimaryNav: sidebarBaseShape.badgedPrimaryNav.default(
-    () => ["threads"] as PrimaryNavItemId[],
+    () => [] as PrimaryNavItemId[],
   ),
   collapsedSections: sidebarBaseShape.collapsedSections.default(
     () => ["tags"] as SidebarSectionId[],

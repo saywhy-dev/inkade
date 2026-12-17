@@ -25,7 +25,6 @@ let ConnectScreen: React.ComponentType;
 let NativeDailyTabScreen: React.ComponentType;
 let InboxTabScreen: React.ComponentType;
 let LibraryTabScreen: React.ComponentType;
-let NativeThreadsScreen: React.ComponentType;
 let LegacyTasksRedirectScreen: React.ComponentType;
 
 let activeScreen: RenderedMobileScreen | null = null;
@@ -36,7 +35,6 @@ beforeAll(async () => {
   NativeDailyTabScreen = (await import("../(tabs)/daily.tsx")).default;
   InboxTabScreen = (await import("../(tabs)/inbox.tsx")).default;
   LibraryTabScreen = (await import("../(tabs)/library.tsx")).default;
-  NativeThreadsScreen = (await import("../threads.tsx")).default;
   LegacyTasksRedirectScreen = (await import("../tasks.tsx")).default;
 });
 
@@ -288,37 +286,6 @@ describe("Mobile native screens — Connect & Primary Tabs (5/11)", () => {
     // The trashed Research doc must remain visible even though Inbox is still the selected space.
     await screen.waitFor(() => screen.queryByText("Archived Legacy Draft"));
     expect(screen.queryByText("Trash is empty")).toBeNull();
-  });
-
-  test("5. NativeThreadsScreen renders seeded ADE bindings, filters by status, and opens ThreadDetailSheet", async () => {
-    const screen = await renderMobileScreen(<NativeThreadsScreen />);
-    activeScreen = screen;
-
-    expect(screen.getByTestId("threads-header")).toBeTruthy();
-    expect(screen.getByTestId("threads-segmented-control")).toBeTruthy();
-
-    await screen.waitFor(() => screen.queryByTestId("thread-card-thr_approval_1"));
-    expect(screen.getByTestId("thread-card-thr_running_1")).toBeTruthy();
-    expect(screen.getByText("Refactor Mobile Sync Controller")).toBeTruthy();
-
-    // Filter to Running only -> hides waiting-approval thread.
-    await screen.press(screen.getByTestId("threads-seg-running"));
-    await screen.waitFor(() => screen.queryByTestId("thread-card-thr_approval_1") === null);
-    expect(screen.getByTestId("thread-card-thr_running_1")).toBeTruthy();
-
-    // Filter to Waiting/Approval -> shows approval-gated thread and opens detail sheet on tap.
-    await screen.press(screen.getByTestId("threads-seg-waiting"));
-    const approvalCard = await screen.waitFor(() =>
-      screen.queryByTestId("thread-card-thr_approval_1"),
-    );
-    expect(screen.queryByTestId("thread-card-thr_running_1")).toBeNull();
-
-    await screen.press(approvalCard);
-    await screen.waitFor(() =>
-      screen.queryByText("Ready to update transport retries after approval."),
-    );
-    expect(screen.getByText("Patch transport retries")).toBeTruthy();
-    expect(screen.getByText(enUS.threads.runtimeDetails)).toBeTruthy();
   });
 
   test("6. Legacy /tasks route redirects into /(tabs)/tasks while preserving deep-link params", async () => {

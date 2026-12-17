@@ -256,16 +256,16 @@ describe("Workspace declarative shell, route metadata & right rail", () => {
 
     expect(
       buildWorkspaceTabFromMatches(
-        [{ staticData: { tabKind: "threads", hasViewHeader: true, tabTitleKey: "tabs.threads" } }],
-        "/threads",
+        [{ staticData: { tabKind: "inbox", hasViewHeader: true, tabTitleKey: "tabs.inbox" } }],
+        "/inbox",
         "",
         t,
         docLookup,
       ),
     ).toEqual({
-      path: "/threads",
-      routeKind: "threads",
-      title: "t:tabs.threads",
+      path: "/inbox",
+      routeKind: "inbox",
+      title: "t:tabs.inbox",
     });
   });
 
@@ -314,12 +314,10 @@ describe("Workspace declarative shell, route metadata & right rail", () => {
     resetPreferencesStoreForTests();
 
     prefs.getState().setPaneWidth("inboxList", 412);
-    prefs.getState().setPaneWidth("threadsList", 316);
     prefs.getState().setSidebarCollapsed(true);
 
     const state = prefs.getState();
     expect(state.paneWidths.inboxList).toBe(412);
-    expect(state.paneWidths.threadsList).toBe(316);
     expect(state.sidebarCollapsed).toBe(true);
     expect(state.pendingServerPatch).toBeNull();
     expect(Array.from(store.keys())).toEqual([USER_PREFERENCES_STORAGE_KEY]);

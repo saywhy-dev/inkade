@@ -307,7 +307,7 @@ describe("Wave 3.3 Calibrated Inline AI, ADE Dispatch, Public Share & Markdown E
       await Promise.resolve();
     });
     await screen.waitFor(() => screen.queryByTestId("doc-selection-ai-btn"));
-    expect(screen.queryByTestId("doc-selection-ade-btn")).toBeTruthy();
+    expect(screen.queryByTestId("doc-selection-ade-btn")).toBeNull();
 
     // 2. Open AI sheet -> simulate stream failure -> selection remains intact
     shouldFailRewrite = true;
@@ -336,7 +336,7 @@ describe("Wave 3.3 Calibrated Inline AI, ADE Dispatch, Public Share & Markdown E
     expect(rewriteCalls[0]?.requestId).toBeTruthy();
     await screen.waitFor(() => screen.queryByTestId("doc-ai-ade-sheet") === null);
 
-    // 4. dispatch_selection opens the honest standalone copy path: never POSTs thread-bindings
+    // 4. dispatch_selection with intent="ask_agent" opens Contextual Ask tab (no fake ade tab, never POSTs thread-bindings)
     await act(async () => {
       latestCanvasProps.onDispatchSelection?.({
         documentId: "doc_article_1",
@@ -347,45 +347,21 @@ describe("Wave 3.3 Calibrated Inline AI, ADE Dispatch, Public Share & Markdown E
       });
       await Promise.resolve();
     });
-    await screen.waitFor(() => screen.queryByTestId("doc-ade-submit-btn"));
+    await screen.waitFor(() => screen.queryByTestId("doc-ai-ask-submit-btn"));
     const openedSheet = readProbe().activeSheet;
+    expect(openedSheet?.kind === "aiAde" ? openedSheet.initialTab : null).toBe("ask");
     expect(openedSheet?.kind === "aiAde" ? openedSheet.selection : null).toEqual({
       documentId: "doc_article_1",
       quote: "Offline-first sync notes.",
       prefixContext: "Header ",
       suffixContext: " footer",
     });
-    expect(
-      screen.routerCalls.filter((c) => JSON.stringify(c.target ?? "").includes("/capture")),
-    ).toHaveLength(0);
-
-    await screen.changeText(
-      asInputElement(screen.getByTestId("doc-ade-input")),
-      "Verify invariant in this doc",
-    );
-    await screen.press(screen.getByTestId("doc-ade-submit-btn"));
-    await screen.waitFor(async () => (await Clipboard.getStringAsync()).length > 0);
-    const copiedContext = await Clipboard.getStringAsync();
-    expect(copiedContext).toContain("Offline-first sync notes.");
-    expect(copiedContext).toContain("Verify invariant in this doc");
-    expect(copiedContext).toContain("Track Changes");
-    expect(copiedContext).toContain("doc_article_1");
-    expect(copiedContext).not.toContain("thr_pending_");
+    expect(screen.queryByTestId("doc-ade-submit-btn")).toBeNull();
     expect(upsertedPayload).toBeNull();
     expect(
       screen.routerCalls.filter((c) => JSON.stringify(c.target ?? "").includes("/capture")),
     ).toHaveLength(0);
 
-    // 4b. Contextual Ask AI streams answer via client.ai.askStream
-    await act(async () => {
-      readProbe().setActiveSheet({
-        kind: "aiAde",
-        initialTab: "ask",
-        selection: { documentId: "doc_article_1", quote: "Offline-first sync notes." },
-      });
-      await Promise.resolve();
-    });
-    await screen.waitFor(() => screen.queryByTestId("doc-ai-ask-input"));
     await screen.changeText(
       asInputElement(screen.getByTestId("doc-ai-ask-input")),
       "What does this mean?",

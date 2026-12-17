@@ -155,7 +155,6 @@ function AppRuntimeBootstrap(): React.ReactElement {
         <Stack.Screen name="capture" options={{ presentation: "modal", headerShown: false }} />
         <Stack.Screen name="search" options={{ presentation: "modal", headerShown: false }} />
         <Stack.Screen name="tasks" options={{ headerShown: false }} />
-        <Stack.Screen name="threads" options={{ headerShown: false }} />
         <Stack.Screen name="space/[spaceId]" options={{ headerShown: false }} />
         <Stack.Screen name="project/[projectId]" options={{ headerShown: false }} />
         <Stack.Screen name="settings" options={{ headerShown: false }} />

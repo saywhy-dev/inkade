@@ -15,12 +15,14 @@ import {
   type InboxFeedCommentReplyItem,
   type InboxFeedResponse,
 } from "@inkade/core";
+import { enUS, initInkadeI18n, t } from "@inkade/i18n";
 import {
   buildMobileUnifiedInbox,
   computeInboxBadgeCount,
   extractMobileInboxFeed,
   filterInboxItemsBySegment,
   formatInboxSnoozeWakeTime,
+  formatMobileBriefingError,
 } from "./inbox-helpers.ts";
 
 const WS_ID = asWorkspaceId("ws_inbox_helpers");
@@ -251,5 +253,17 @@ describe("Unified inbox helper buckets", () => {
     expect(wake).not.toBe("not-a-date");
     expect(wake).toMatch(/\d{1,2}:\d{2}/);
     expect(formatInboxSnoozeWakeTime("not-a-date", "en-US")).toBe("not-a-date");
+
+    initInkadeI18n("en-US");
+    expect(formatMobileBriefingError("429 Rate limit exceeded", enUS.inbox.briefingFailedTitle, t)).toBe(
+      enUS.errors.rateLimited,
+    );
+    expect(
+      formatMobileBriefingError(
+        "Unhandled TypeError: raw internal exception at worker.ts:91",
+        enUS.inbox.briefingFailedTitle,
+        t,
+      ),
+    ).toBe(enUS.inbox.briefingFailedTitle);
   });
 });

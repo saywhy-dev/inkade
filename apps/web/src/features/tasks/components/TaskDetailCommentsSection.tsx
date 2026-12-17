@@ -1,15 +1,23 @@
 import {
   asThreadBindingId,
   type AdeThreadBinding,
+  type BridgeSessionRecord,
   type EntityCommentId,
   type EntityCommentRecord,
   type TaskId,
   type TaskRecord,
 } from "@inkade/core";
+import {
+  AgentMentionInlineMenu,
+  AgentMentionPickerTriggerButton,
+  AgentMentionSelectedPill,
+  useAgentMentionComposer,
+} from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useCreateEntityCommentMutation,
   useDispatchEntityCommentMutation,
+  useInkadeBridgeSessions,
   useInkadeEntityComments,
   useReopenEntityCommentMutation,
   useResolveEntityCommentMutation,
@@ -75,6 +83,8 @@ function TaskCommentRow({
   );
 }
 
+const EMPTY_BRIDGE_SESSIONS: readonly BridgeSessionRecord[] = [];
+
 export function TaskDetailCommentsSection({
   task,
   bindings,
@@ -83,16 +93,42 @@ export function TaskDetailCommentsSection({
 }: TaskDetailCommentsSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const commentsQuery = useInkadeEntityComments({ targetType: "task", targetId: task.id });
+  const bridgeSessionsQuery = useInkadeBridgeSessions(
+    { status: "online" },
+    { enabled: !readonly },
+  );
   const createComment = useCreateEntityCommentMutation({ onError: (err) => inkadeNotifier.error(t("document.commentFailed"), err) });
   const dispatchComment = useDispatchEntityCommentMutation({ onSuccess: () => inkadeNotifier.success(t("document.sentToAgentBound")), onError: (err) => inkadeNotifier.error(t("document.sentToAgentFailed"), err) });
   const resolveComment = useResolveEntityCommentMutation({ onError: (err) => inkadeNotifier.error(t("document.actionFailed"), err) });
   const reopenComment = useReopenEntityCommentMutation({ onError: (err) => inkadeNotifier.error(t("document.actionFailed"), err) });
   const [draft, setDraft] = useState("");
-  const [mentionBindingId, setMentionBindingId] = useState<string | null>(null);
   const focusedRowRef = useRef<HTMLDivElement | null>(null);
+  const onlineBridgeSessions = bridgeSessionsQuery.data ?? EMPTY_BRIDGE_SESSIONS;
 
-  const activeBindings = useMemo(() => bindings.filter((b) => b.releasedAt === null && (b.status === "running" || b.status === "waiting_input" || b.status === "queued")), [bindings]);
-  const bindingOptions = useMemo(() => activeBindings.map((b) => ({ value: b.id, label: `@${b.adeKind} · ${b.title}` })), [activeBindings]);
+  const {
+    mentionCandidates,
+    filteredMentionCandidates,
+    selectedMentionBindingId,
+    setSelectedMentionBindingId,
+    selectedMentionCandidate,
+    structuredPayload,
+    mentionPickerOpen,
+    setMentionPickerOpen,
+    showMentionMenu,
+    hasAgentSurface,
+    handleSelectMentionCandidate,
+    clearMentionSelection,
+  } = useAgentMentionComposer({
+    draft,
+    onDraftChange: setDraft,
+    bindings,
+    onlineBridgeSessions,
+  });
+
+  const bindingOptions = useMemo(
+    () => mentionCandidates.map((c) => ({ value: c.bindingId, label: `@${c.adeKind} · ${c.label}` })),
+    [mentionCandidates],
+  );
   const comments = useMemo(() => (commentsQuery.data ?? []).filter((c) => c.deletedAt === null), [commentsQuery.data]);
   const hasFocusedComment = focusedCommentId !== null && comments.some((c) => c.id === focusedCommentId);
   const focusedCommentMissing =
@@ -106,15 +142,20 @@ export function TaskDetailCommentsSection({
 
   const handleSubmit = async (event: React.FormEvent): Promise<void> => {
     event.preventDefault();
-    const trimmed = draft.trim();
+    const trimmed = structuredPayload.bodyMarkdown.trim();
     if (!trimmed) return;
-    const bindingId = mentionBindingId ? asThreadBindingId(mentionBindingId) : null;
+    const bindingId = structuredPayload.mentionBindingId ?? null;
     try {
       const created = await createComment.mutateAsync({ targetType: "task", targetId: task.id, anchorKind: "entity", bodyMarkdown: trimmed, bindingId });
       setDraft("");
+      clearMentionSelection();
       if (bindingId) await dispatchComment.mutateAsync({ commentId: created.id, targetType: "task", targetId: task.id, input: { bindingId, bodyMarkdown: trimmed } });
     } catch { /* handled by mutation onError */ }
   };
+
+  const commentPlaceholder = hasAgentSurface
+    ? t("tasks.commentPlaceholder")
+    : (t as unknown as (key: string) => string)("tasks.commentNeutralPlaceholder");
 
   return (
     <div className="flex flex-col gap-2 border-t border-border/60 pt-3" data-testid="task-comments-section">
@@ -151,11 +192,40 @@ export function TaskDetailCommentsSection({
       {!readonly ? (
         <form className="flex flex-col gap-1.5" onSubmit={(e) => void handleSubmit(e)}>
           <div className="flex items-center gap-1.5">
-            <Input aria-label={t("tasks.commentPlaceholder")} className="min-w-0 flex-1" data-testid="task-comment-input" onChange={(e) => setDraft(e.target.value)} placeholder={t("tasks.commentPlaceholder")} size="sm" value={draft} />
+            <Input aria-label={commentPlaceholder} className="min-w-0 flex-1" data-testid="task-comment-input" onChange={(e) => setDraft(e.target.value)} placeholder={commentPlaceholder} size="sm" value={draft} />
+            {mentionCandidates.length > 0 ? (
+              <AgentMentionPickerTriggerButton
+                onToggle={() => setMentionPickerOpen((prev) => !prev)}
+                open={mentionPickerOpen}
+                testId="task-comment-mention-trigger"
+              />
+            ) : null}
             <Button data-testid="task-comment-submit-btn" disabled={!draft.trim()} loading={createComment.isPending || dispatchComment.isPending} size="sm" type="submit" variant="secondary">{t("tasks.commentSubmitBtn")}</Button>
           </div>
+          {showMentionMenu ? (
+            <AgentMentionInlineMenu
+              candidates={filteredMentionCandidates}
+              onSelectCandidate={handleSelectMentionCandidate}
+            />
+          ) : null}
+          {selectedMentionCandidate ? (
+            <AgentMentionSelectedPill
+              candidate={selectedMentionCandidate}
+              onClear={clearMentionSelection}
+            />
+          ) : null}
           {bindingOptions.length > 0 ? (
-            <OptionalSelect ariaLabel={t("tasks.commentMentionAgentLabel")} className="h-7 text-xs" emptyLabel={t("tasks.commentNoAgentOption")} onValueChange={setMentionBindingId} options={bindingOptions} placeholder={t("tasks.commentMentionAgentLabel")} size="sm" testId="task-comment-mention-select" value={mentionBindingId} />
+            <OptionalSelect
+              ariaLabel={t("tasks.commentMentionAgentLabel")}
+              className="h-7 text-xs"
+              emptyLabel={t("tasks.commentNoAgentOption")}
+              onValueChange={(next) => setSelectedMentionBindingId(next ? asThreadBindingId(next) : null)}
+              options={bindingOptions}
+              placeholder={t("tasks.commentMentionAgentLabel")}
+              size="sm"
+              testId="task-comment-mention-select"
+              value={selectedMentionBindingId}
+            />
           ) : null}
         </form>
       ) : null}

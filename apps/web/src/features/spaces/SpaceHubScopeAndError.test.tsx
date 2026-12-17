@@ -1,9 +1,14 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
+  asApiTokenId,
   asDocumentId,
   asEntityCommentId,
   asSpaceId,
+  asThreadBindingId,
+  asUserId,
+  asWorkspaceId,
+  type AdeThreadBinding,
   type EntityCommentListItem,
   type SpaceSummaryResponse,
 } from "@inkade/core";
@@ -23,6 +28,7 @@ import {
 } from "../../test-utils/dom-harness.ts";
 import {
   createTestInkadeClient,
+  makeTestBinding,
   makeTestComment,
   makeTestDoc,
   makeTestSpace,
@@ -342,5 +348,246 @@ describe("SpaceHub V2: single header, locked scope, collab parity & 404", () => 
     );
     expect(errorCard.textContent).toContain("Unable to load space");
     failCollabFetch = false;
+  });
+
+  it("M4 P0-7 regression: shows matching tab/drawer count and live session capsules without empty state when openCommentCount === 0 and activeThreadCount > 0", async () => {
+    harness = installSpaceDomHarness();
+    const space = makeTestSpace({ id: asSpaceId("spc_research"), name: "Research" });
+    const doc1 = makeTestDoc({ id: asDocumentId("doc_sp_1"), spaceId: space.id, title: "Architecture Notes" });
+    const binding1: AdeThreadBinding = makeTestBinding({
+      id: asThreadBindingId("bnd_sp_1"),
+      spaceId: space.id,
+      target: { entityType: "document", entityId: doc1.id },
+      targetTitle: doc1.title,
+      title: "Codex Security Audit",
+      status: "running",
+    });
+    const binding2: AdeThreadBinding = makeTestBinding({
+      id: asThreadBindingId("bnd_sp_2"),
+      spaceId: space.id,
+      target: { entityType: "document", entityId: doc1.id },
+      targetTitle: doc1.title,
+      title: "Claude Schema Check",
+      status: "waiting_input",
+    });
+    const threadOnlySummary: SpaceSummaryResponse = {
+      spaceId: space.id,
+      documentCount: 1,
+      openTaskCount: 0,
+      completedTaskCount: 0,
+      activeThreadCount: 1,
+      waitingThreadCount: 1,
+      openCommentCount: 0,
+      pinnedDocuments: [],
+    };
+
+    const ownerWhoami = {
+      principalKind: "user",
+      userId: asUserId("usr_sp_owner"),
+      workspaceId: asWorkspaceId("ws_default"),
+      workspaceRole: "owner",
+      scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+    };
+    let activeWhoami: Record<string, unknown> = ownerWhoami;
+    const canceledUrls: string[] = [];
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(
+          new Response(JSON.stringify(activeWhoami), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (url.includes("/cancel")) {
+        canceledUrls.push(url);
+        return Promise.resolve(
+          new Response(JSON.stringify({ binding: { ...binding1, status: "canceled" } }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (url.includes("/api/v1/comments")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ comments: [], total: 0, hasMore: false }), { status: 200 }),
+        );
+      }
+      if (url.includes("/api/v1/thread-bindings")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ bindings: [binding1, binding2] }), { status: 200 }),
+        );
+      }
+      if (url.includes("/api/v1/documents")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ documents: [doc1], total: 1, hasMore: false }), { status: 200 }),
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+    const queryClient = createTestQueryClient();
+    queryClient.setDefaultOptions({
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 5 * 60_000 },
+    });
+    queryClient.setQueryData(inkadeQueryKeys.whoami(), ownerWhoami);
+
+    const router = mountWithSpaceRouter(
+      <div>
+        <SpaceHubHeader
+          activeTab="collab"
+          onOpenOverview={() => undefined}
+          onTabChange={() => undefined}
+          space={space}
+          summary={threadOnlySummary}
+        />
+        <SpaceOverviewDrawer
+          isReadOnly={false}
+          onOpenChange={() => undefined}
+          onOpenSchemaDialog={() => undefined}
+          onSelectTab={() => undefined}
+          open
+          space={space}
+          summary={threadOnlySummary}
+        />
+        <SpaceCollaborationTab pinnedDocuments={[]} spaceId={space.id} />
+      </div>,
+    );
+
+    rendered = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+
+    await waitForCondition(
+      () => harness!.container.querySelectorAll('[data-slot="live-session-capsule"]').length === 2,
+      { label: "2 active thread capsules rendered in SpaceCollaborationTab" },
+    );
+
+    expect(harness.container.querySelector('[data-testid="space-collab-empty"]')).toBeNull();
+    expect(harness.container.textContent).not.toContain("Open in Threads");
+    expect(harness.container.querySelector('[data-testid="space-hub-tab-collab"]')?.textContent).toContain("2");
+    expect(harness.document.body.querySelector('[data-testid="space-overview-stat-collab-total"]')?.textContent).toBe("2");
+
+    // Stop action fires cancel mutation
+    const stopBtn = harness.container.querySelector<HTMLButtonElement>(
+      `[data-testid="thread-capsule-stop-${binding1.id}"]`,
+    );
+    expect(stopBtn).not.toBeNull();
+    await act(async () => {
+      stopBtn?.click();
+      await Promise.resolve();
+    });
+    await waitForCondition(() => canceledUrls.some((u) => u.includes(binding1.id)), {
+      label: "SpaceCollaborationTab capsule stop dispatched",
+    });
+
+    // Viewer read-only enforcement
+    const viewerWhoami = {
+      principalKind: "token",
+      userId: null,
+      tokenId: asApiTokenId("tok_sp_viewer"),
+      workspaceId: asWorkspaceId("ws_default"),
+      scope: { permission: "read", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
+    };
+    activeWhoami = viewerWhoami;
+    act(() => {
+      queryClient.setQueryData(inkadeQueryKeys.whoami(), viewerWhoami);
+    });
+    await waitForCondition(
+      () => harness!.container.querySelector(`[data-testid="thread-capsule-stop-${binding1.id}"]`) === null,
+      { label: "SpaceCollaborationTab read-only hides mutation controls" },
+    );
+  });
+
+  it("M4 P0-7 waiting-only regression: counts waitingThreadCount when activeThreadCount === 0 and openCommentCount === 0", async () => {
+    harness = installSpaceDomHarness();
+    const space = makeTestSpace({ id: asSpaceId("spc_research"), name: "Research" });
+    const doc1 = makeTestDoc({ id: asDocumentId("doc_wait_1"), spaceId: space.id, title: "Waiting Doc" });
+    const waitingBinding: AdeThreadBinding = makeTestBinding({
+      id: asThreadBindingId("bnd_wait_only"),
+      spaceId: space.id,
+      target: { entityType: "document", entityId: doc1.id },
+      targetTitle: doc1.title,
+      title: "Waiting Input Session",
+      status: "waiting_input",
+    });
+    const waitingOnlySummary: SpaceSummaryResponse = {
+      spaceId: space.id,
+      documentCount: 1,
+      openTaskCount: 0,
+      completedTaskCount: 0,
+      activeThreadCount: 0,
+      waitingThreadCount: 1,
+      openCommentCount: 0,
+      pinnedDocuments: [],
+    };
+
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/comments")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ comments: [], total: 0, hasMore: false }), { status: 200 }),
+        );
+      }
+      if (url.includes("/api/v1/thread-bindings")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ bindings: [waitingBinding] }), { status: 200 }),
+        );
+      }
+      if (url.includes("/api/v1/documents")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ documents: [doc1], total: 1, hasMore: false }), { status: 200 }),
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(inkadeQueryKeys.whoami(), {
+      principalKind: "user",
+      userId: asUserId("usr_sp_owner"),
+      workspaceId: asWorkspaceId("ws_default"),
+      workspaceRole: "owner",
+      scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+    });
+
+    const router = mountWithSpaceRouter(
+      <div>
+        <SpaceHubHeader
+          activeTab="collab"
+          onOpenOverview={() => undefined}
+          onTabChange={() => undefined}
+          space={space}
+          summary={waitingOnlySummary}
+        />
+        <SpaceOverviewDrawer
+          isReadOnly={false}
+          onOpenChange={() => undefined}
+          onOpenSchemaDialog={() => undefined}
+          onSelectTab={() => undefined}
+          open
+          space={space}
+          summary={waitingOnlySummary}
+        />
+        <SpaceCollaborationTab pinnedDocuments={[]} spaceId={space.id} />
+      </div>,
+    );
+
+    rendered = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+
+    await waitForCondition(
+      () => harness!.container.querySelectorAll('[data-slot="live-session-capsule"]').length === 1,
+      { label: "1 waiting_input live session capsule rendered in SpaceCollaborationTab" },
+    );
+
+    expect(harness.container.querySelector('[data-testid="space-collab-empty"]')).toBeNull();
+    expect(harness.container.querySelector('[data-testid="space-hub-tab-collab"]')?.textContent).toContain("1");
+    expect(harness.document.body.querySelector('[data-testid="space-overview-stat-collab-total"]')?.textContent).toBe("1");
+    expect(harness.document.body.querySelector('[data-testid="space-overview-stat-threads"]')?.textContent).toContain("1");
   });
 });

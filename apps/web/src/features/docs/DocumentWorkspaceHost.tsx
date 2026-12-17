@@ -3,6 +3,7 @@ import { useInkadeClient } from "@inkade/sdk/react";
 import { Outlet, useMatches } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
+import { useAppNavigation } from "../shell/navigation.ts";
 import { DocumentDetailView } from "./DocumentDetailView.tsx";
 import type { DocDetailSearchParams, DocNewSearchParams } from "../shell/route-search.ts";
 import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
@@ -14,6 +15,7 @@ import { resolveActiveNewDocDraftKey } from "../shell/new-doc-draft-session.ts";
  */
 export function DocumentWorkspaceHost(): React.ReactElement {
   const matches = useMatches();
+  const navigation = useAppNavigation();
   const client = useInkadeClient();
   const workspaceScope = useMemo(
     () => resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl),
@@ -59,6 +61,20 @@ export function DocumentWorkspaceHost(): React.ReactElement {
     setMaterializedSession({ draftKey, docId: created.id });
   }, []);
 
+  const initialReviewDiff = Boolean(activeRouteInfo.docSearch?.reviewDiff);
+  const consumeReviewDiff = useCallback(() => {
+    if (!activeRouteInfo.docId || !initialReviewDiff) return;
+    const search = activeRouteInfo.docSearch;
+    navigation.openDocument(activeRouteInfo.docId, {
+      ...(search?.nodeId ? { nodeId: search.nodeId } : {}),
+      ...(search?.heading ? { heading: search.heading } : {}),
+      ...(search?.comment ? { comment: search.comment } : {}),
+      ...(search?.page !== undefined ? { page: search.page } : {}),
+      ...(search?.annotation ? { annotation: search.annotation } : {}),
+      replace: true,
+    });
+  }, [activeRouteInfo.docId, activeRouteInfo.docSearch, initialReviewDiff, navigation]);
+
   const editorSessionKey = activeRouteInfo.isDraft
     ? activeRouteInfo.draftKey
     : activeRouteInfo.docId && materializedSession?.docId === activeRouteInfo.docId
@@ -90,7 +106,9 @@ export function DocumentWorkspaceHost(): React.ReactElement {
           focusHeading={activeRouteInfo.docSearch?.heading}
           focusNodeId={activeRouteInfo.docSearch?.nodeId}
           focusPage={activeRouteInfo.docSearch?.page}
+          initialReviewDiff={initialReviewDiff}
           key={editorSessionKey}
+          onConsumeReviewDiff={consumeReviewDiff}
         />
       ) : null}
       <Outlet />

@@ -446,7 +446,7 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
       rightRail={{ inspectorDocument: triage.selectedFullDoc ?? null }}
     >
       <div className="flex h-full min-h-0 flex-col">
-        <UnifiedFilterChipsBar dimensions={filterDimensions} onChangeRules={triage.setFilterRules} onClearAll={() => triage.setFilterRules([])} rules={triage.filterRules} testId="inbox-active-filter-chips" />
+        <UnifiedFilterChipsBar dimensions={filterDimensions} onChangeRules={triage.setFilterRules} onClearAll={() => triage.clearFilterRules()} rules={triage.filterRules} testId="inbox-active-filter-chips" />
         <InboxSystemAlertStrip count={triage.systemCount} onOpenSystem={() => triage.setActiveTab("system")} />
         {isEmptyInboxZero || hasEmptyQueueError ? (
           <InboxEmptyOrErrorState hasEmptyQueueError={hasEmptyQueueError} openQuickCapture={openQuickCapture} triage={triage} />
@@ -463,7 +463,10 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
             ) : null}
             <InboxQueueAndDetailSplit
               filterDimensions={filterDimensions}
-              hasFilteredOutItems={triage.filteredItems.length === 0 && triage.unifiedItems.length > 0}
+              hasFilteredOutItems={
+                triage.filteredItems.length === 0 &&
+                (triage.unifiedItems.length > 0 || triage.snoozedItems.length > 0)
+              }
               onCustomSnoozeItem={triage.isReadOnly ? undefined : setCustomSnoozeItem}
               scrollToIndexRef={scrollToIndexRef}
               triage={triage}

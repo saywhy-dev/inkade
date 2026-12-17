@@ -11,7 +11,6 @@ let NativeDailyTabScreen: typeof import("../../app/(tabs)/daily.tsx").default;
 let MobileTasksTabScreen: typeof import("../../app/(tabs)/tasks.tsx").default;
 let InboxTabScreen: typeof import("../../app/(tabs)/inbox.tsx").default;
 let LibraryTabScreen: typeof import("../../app/(tabs)/library.tsx").default;
-let NativeThreadsScreen: typeof import("../../app/threads.tsx").default;
 
 let activeScreen: RenderedMobileScreen | null = null;
 
@@ -22,7 +21,6 @@ beforeAll(async () => {
   MobileTasksTabScreen = (await import("../../app/(tabs)/tasks.tsx")).default;
   InboxTabScreen = (await import("../../app/(tabs)/inbox.tsx")).default;
   LibraryTabScreen = (await import("../../app/(tabs)/library.tsx")).default;
-  NativeThreadsScreen = (await import("../../app/threads.tsx")).default;
 });
 
 afterEach(async () => {
@@ -201,30 +199,6 @@ describe("Mobile navigation noise reduction — unified [Search, Settings] heade
       screen.routerCalls.some(
         (call) => call.method === "replace" && call.target === "/(tabs)/tasks",
       ),
-    );
-  });
-
-  test("Threads exposes [search, settings] and MobileFilterBar with status toggle-deselect", async () => {
-    const screen = await renderMobileScreen(<NativeThreadsScreen />);
-    activeScreen = screen;
-
-    await screen.waitFor(() => screen.queryByTestId("threads-search-btn"));
-    expect(screen.getByTestId("threads-settings-btn")).toBeTruthy();
-    expect(screen.queryByTestId("threads-search-trigger")).toBeNull();
-    expect(screen.getByTestId("threads-segmented-control")).toBeTruthy();
-    await screen.waitFor(() => screen.queryByTestId("thread-card-thr_approval_1"));
-
-    await screen.press(screen.getByTestId("threads-search-btn"));
-    expect(screen.routerCalls.some((c) => c.target === "/search")).toBe(true);
-    await screen.press(screen.getByTestId("threads-settings-btn"));
-    expect(screen.routerCalls.some((c) => c.target === "/settings")).toBe(true);
-
-    await screen.press(screen.getByTestId("threads-seg-waiting"));
-    expect(screen.getByTestId("threads-seg-waiting").getAttribute("aria-selected")).toBe("true");
-
-    await screen.press(screen.getByTestId("threads-seg-waiting"));
-    await screen.waitFor(
-      () => screen.getByTestId("threads-seg-all").getAttribute("aria-selected") === "true",
     );
   });
 });

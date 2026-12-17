@@ -9,6 +9,9 @@ import type { DocumentDetailState } from "./useDocumentDetailState.ts";
 export function buildDocumentHeaderProps(
   state: DocumentDetailState,
   part: "bar" | "hero",
+  overrides?: {
+    readonly hideHeaderActions?: boolean | undefined;
+  },
 ): DocumentHeaderBarProps {
   const { draft, stage, review, dialogs } = state;
   const doc = state.doc ?? null;
@@ -29,7 +32,7 @@ export function buildDocumentHeaderProps(
         review.commitTitle({ targetDocId: targetDocumentId ? asDocumentId(targetDocumentId) : doc?.id, title: nextTitle, syncBacklinks: draft.syncBacklinks, keepalive: options?.keepalive }),
     },
     view: {
-      isReadOnly: state.isReadOnly, embeddedInList: state.embeddedInList, listPaneHidden: state.listPaneHidden, hideHeaderActions: state.hideHeaderActions,
+      isReadOnly: state.isReadOnly, embeddedInList: state.embeddedInList, listPaneHidden: state.listPaneHidden, hideHeaderActions: Boolean(state.hideHeaderActions || overrides?.hideHeaderActions),
       editing: stage.editing, editorMode: stage.editorMode, showFormatBar: stage.showFormatBar, showAgentDiff: review.showAgentDiff,
       isLgUp: state.isLgUp, splitMode: stage.splitMode, tocCount: stage.toc.length, shareViewerContext: stage.shareViewerContext,
       annotationsCount,

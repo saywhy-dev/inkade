@@ -254,8 +254,8 @@ describe("apps/mobile thin-shell core logic", () => {
   });
 
   test("resolves safe same-origin workspace URLs and rejects open redirects", () => {
-    expect(resolveShellRouteUrl("http://127.0.0.1:3488///", "/threads")).toBe(
-      "http://127.0.0.1:3488/threads",
+    expect(resolveShellRouteUrl("http://127.0.0.1:3488///", "/inbox")).toBe(
+      "http://127.0.0.1:3488/inbox",
     );
     expect(resolveShellRouteUrl("https://notes.example.com", "//evil.com")).toBe(
       "https://notes.example.com/daily",
@@ -314,7 +314,7 @@ describe("apps/mobile thin-shell core logic", () => {
     });
     expect(mapDeepLinkToShellAction("inkade://threads")).toEqual({
       kind: "native_route",
-      path: "/threads",
+      path: "/(tabs)/inbox",
     });
     expect(mapDeepLinkToShellAction("inkade://settings")).toEqual({
       kind: "native_route",
@@ -403,7 +403,7 @@ describe("apps/mobile thin-shell core logic", () => {
     expect(redirectSystemPath({ path: "inkade://inbox", initial: false })).toBe("/(tabs)/inbox");
     expect(redirectSystemPath({ path: "inkade://library", initial: false })).toBe("/(tabs)/library");
     expect(redirectSystemPath({ path: "inkade://tasks", initial: false })).toBe("/(tabs)/tasks");
-    expect(redirectSystemPath({ path: "inkade://threads", initial: false })).toBe("/threads");
+    expect(redirectSystemPath({ path: "inkade://threads", initial: false })).toBe("/(tabs)/inbox");
     expect(redirectSystemPath({ path: "inkade://search", initial: false })).toBe("/search");
     expect(
       redirectSystemPath({ path: "inkade://share?url=https://inkade.app&title=Clip", initial: true }),
@@ -432,7 +432,7 @@ describe("apps/mobile thin-shell core logic", () => {
     });
     expect(mapDeepLinkToShellAction("inkade://thread/bb/thr_123")).toEqual({
       kind: "native_route",
-      path: "/threads?ade=bb&threadId=thr_123",
+      path: "/(tabs)/inbox?threadId=thr_123",
     });
     expect(mapDeepLinkToShellAction("inkade://settings/tokens")).toEqual({
       kind: "native_route",

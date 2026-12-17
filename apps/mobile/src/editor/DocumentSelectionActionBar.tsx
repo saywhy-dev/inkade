@@ -1,7 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { ChecklistMinimalisticIcon } from "@solar-icons/react-native/linear/checklist-minimalistic";
 import { CopyIcon } from "@solar-icons/react-native/linear/copy";
-import { CpuIcon } from "@solar-icons/react-native/linear/cpu";
 import { HighlighterIcon } from "@solar-icons/react-native/linear/highlighter";
 import { StarsMinimalisticIcon } from "@solar-icons/react-native/linear/stars-minimalistic";
 import React from "react";
@@ -19,7 +18,6 @@ export interface DocumentSelectionActionBarProps {
   readonly quote: string;
   readonly onHighlightAndNote: () => void;
   readonly onAiRewrite?: (() => void) | undefined;
-  readonly onDispatchAde?: (() => void) | undefined;
   readonly onCopyQuote: () => void;
   readonly onCreateTask: () => void;
 }
@@ -69,7 +67,6 @@ export function DocumentSelectionActionBar({
   quote,
   onHighlightAndNote,
   onAiRewrite,
-  onDispatchAde,
   onCopyQuote,
   onCreateTask,
 }: DocumentSelectionActionBarProps): React.ReactElement | null {
@@ -132,27 +129,6 @@ export function DocumentSelectionActionBar({
                   style={[styles.actionLabel, { color: theme.colors.foreground }]}
                 >
                   {t("mobile.doc.selectionAiRewrite")}
-                </Text>
-              </SelectionActionButton>
-            </>
-          ) : null}
-
-          {onDispatchAde ? (
-            <>
-              <View pointerEvents="none" style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
-              <SelectionActionButton
-                testID="doc-selection-ade-btn"
-                accessibilityLabel={t("mobile.doc.selectionDispatchAde")}
-                tint={pressedTint}
-                onPress={onDispatchAde}
-              >
-                <CpuIcon size={17} color={iconColor} />
-                <Text
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.15}
-                  style={[styles.actionLabel, { color: theme.colors.foreground }]}
-                >
-                  {t("mobile.doc.selectionDispatchAde")}
                 </Text>
               </SelectionActionButton>
             </>

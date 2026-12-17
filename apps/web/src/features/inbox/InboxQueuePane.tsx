@@ -7,10 +7,10 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
 import type { InboxSnoozePreset } from "../shell/EntityContextMenus.tsx";
 import { MasterListBody, MasterListPane } from "../shell/MasterListPane.tsx";
-import { LibraryListSkeleton } from "../shell/ViewSkeletons.tsx";
 import { useListVirtualizer } from "../shell/use-list-virtualizer.ts";
 import { useWorkspaceSearchBar, WorkspaceSearchInput } from "../shell/WorkspaceSearchInput.tsx";
 import type { UnifiedInboxCounts } from "./inbox-engine.ts";
+import { InboxQueueSkeleton } from "./InboxSkeletons.tsx";
 import {
   type InboxFilterTabDescriptor,
   InboxQueueAskBar,
@@ -42,11 +42,13 @@ export interface InboxQueuePaneProps {
   readonly isError?: boolean | undefined;
   readonly onRetry?: (() => void) | undefined;
   readonly unreadOnly?: boolean | undefined;
+  readonly hasFilterRules?: boolean | undefined;
   readonly onToggleUnreadOnly?: (() => void) | undefined;
   readonly filterSlot?: React.ReactNode | undefined;
   readonly targetSpaces?: readonly Space[] | undefined;
   readonly hasFilteredOutItems?: boolean | undefined;
   readonly onClearUnreadOnly?: (() => void) | undefined;
+  readonly onResetAllFilters?: (() => void) | undefined;
   readonly onDismissItem?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly onDispatchAdeItem?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly onSelectItem: (itemId: string) => void;
@@ -58,7 +60,6 @@ export interface InboxQueuePaneProps {
   readonly onMoveToSpaceItem?: ((item: UnifiedInboxItem, spaceId: SpaceId) => void) | undefined;
   readonly onTrashItem?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly onOpenItemDocument?: ((item: UnifiedInboxItem) => void) | undefined;
-  readonly onOpenThreadsItem?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly approvePending?: boolean | undefined;
   readonly onApproveItem?: ((item: UnifiedInboxItem, decision: "approved" | "denied", note?: string) => void) | undefined;
   readonly hasMoreFeed?: boolean | undefined;
@@ -278,18 +279,20 @@ function InboxQueueScrollContent({ props, filterTabs, scrollViewportRef }: {
   }, [scrollToIndexRef, virtualizer]);
 
   const activeTabLabel = filterTabs.find((tab) => tab.id === activeTab)?.fullLabel ?? activeTab;
-  const firstNonEmptyOtherTab = !filterText.trim()
+  const hasAnyFilterActive =
+    filterText.trim().length > 0 || props.hasFilterRules === true || props.unreadOnly === true;
+  const firstNonEmptyOtherTab = !hasAnyFilterActive
     ? filterTabs.find((tab) => tab.id !== activeTab && tab.count > 0)
     : undefined;
 
   return (
-    <ScrollArea className="min-h-0 flex-1" lockAxis="x" scrollFade viewportRef={scrollViewportRef}>
+    <ScrollArea className="min-h-0 flex-1" lockAxis="x" scrollbarGutter="auto" scrollFade viewportRef={scrollViewportRef}>
       <div className="sticky top-0 z-10 bg-background px-2 pt-1.5 pb-1" data-slot="inbox-queue-filters">
         <InboxQueuePillTabs activeTab={activeTab} filterTabs={filterTabs} onChangeTab={onChangeTab} />
       </div>
       {isLoading ? (
         <MasterListBody>
-          <LibraryListSkeleton rows={5} />
+          <InboxQueueSkeleton rows={5} />
         </MasterListBody>
       ) : filteredItems.length === 0 ? (
         <InboxQueueEmptyState
@@ -297,11 +300,13 @@ function InboxQueueScrollContent({ props, filterTabs, scrollViewportRef }: {
           activeTabLabel={activeTabLabel}
           filterText={filterText}
           firstNonEmptyOtherTab={firstNonEmptyOtherTab}
+          hasFilterRules={props.hasFilterRules === true}
           hasFilteredOutItems={props.hasFilteredOutItems === true}
           isError={isError}
           onChangeFilterText={onChangeFilterText}
           onChangeTab={onChangeTab}
           onClearUnreadOnly={props.onClearUnreadOnly}
+          onResetAllFilters={props.onResetAllFilters}
           onRetry={onRetry}
           snoozedCount={snoozedCount}
           unreadOnly={props.unreadOnly === true}

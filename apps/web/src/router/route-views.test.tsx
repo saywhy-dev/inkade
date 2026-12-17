@@ -15,7 +15,6 @@ import {
   librarySearchSchema,
   projectsSearchSchema,
   tasksSearchSchema,
-  threadsSearchSchema,
 } from "../features/shell/route-search.ts";
 import {
   installWebDomHarness,
@@ -30,7 +29,6 @@ import {
   LibraryRouteView,
   ProjectsRouteView,
   TasksRouteView,
-  ThreadsRouteView,
 } from "./route-views.tsx";
 
 function createRouteTestClient() {
@@ -59,7 +57,6 @@ function createRouteTestClient() {
     else if (url.includes("/workflow-states")) payload = { states: [] };
     else if (url.includes("/api/v1/tasks")) payload = { tasks: [] };
     else if (url.includes("/thread-bindings")) payload = { bindings: [] };
-    else if (url.includes("/api/v1/threads")) payload = { threads: [] };
     else if (url.includes("/audit-batches")) payload = { batches: [] };
     else if (url.includes("/api/v1/comments")) payload = { comments: [] };
     else if (url.includes("/api/v1/workspaces")) payload = { workspaces: [], workspace: null };
@@ -178,20 +175,6 @@ function mountAllRouteViews(initialUrl: string) {
     },
   });
 
-  const threadsRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/threads",
-    validateSearch: (s: Record<string, unknown>) => threadsSearchSchema.parse(s),
-    component: () => {
-      const urlState = threadsRoute.useSearch();
-      return (
-        <Suspense fallback={null}>
-          <ThreadsRouteView urlState={urlState} />
-        </Suspense>
-      );
-    },
-  });
-
   const inboxRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/inbox",
@@ -218,7 +201,6 @@ function mountAllRouteViews(initialUrl: string) {
     libraryRoute,
     projectsRoute,
     tasksRoute,
-    threadsRoute,
     inboxRoute,
   ]);
   return createRouter({
@@ -390,7 +372,7 @@ describe("route-views concurrent functional URL search updates", () => {
     });
   });
 
-  it("TasksRouteView, ThreadsRouteView, and InboxRouteView keep concurrent patches without overwriting prev", async () => {
+  it("TasksRouteView keeps concurrent patches without overwriting prev", async () => {
     harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
 
     // 1. TasksRouteView: Board button + KPI group chip
@@ -423,42 +405,6 @@ describe("route-views concurrent functional URL search updates", () => {
     expect(tasksRouter.state.location.search).toMatchObject({
       group: "today",
       view: "board",
-    });
-    await rendered.unmount();
-
-    // 2. ThreadsRouteView: Conflicts mode button + master search input
-    harness.reset();
-    const threadsRouter = mountAllRouteViews("/threads");
-    rendered = await renderWithApp(<RouterProvider router={threadsRouter} />, {
-      container: harness.container,
-      client: createRouteTestClient(),
-    });
-    const threadsControls = await waitForCondition(
-      () => {
-        const conflictsBtn = Array.from(harness!.container.querySelectorAll("button")).find((b) =>
-          b.textContent?.includes("Conflict Radar"),
-        );
-        const searchInput = harness!.container.querySelector<HTMLInputElement>(
-          '[data-testid="threads-search-input"]',
-        );
-        return conflictsBtn && searchInput ? { conflictsBtn, searchInput } : null;
-      },
-      { label: "threads controls" },
-    );
-    act(() => {
-      clickEl(threadsControls.conflictsBtn);
-      setSearchInputValue(threadsControls.searchInput, "sync");
-    });
-    await waitForCondition(
-      () => {
-        const s = threadsRouter.state.location.search as Record<string, unknown>;
-        return s["mode"] === "conflicts" && s["q"] === "sync" ? s : null;
-      },
-      { label: "threads merged search params" },
-    );
-    expect(threadsRouter.state.location.search).toMatchObject({
-      mode: "conflicts",
-      q: "sync",
     });
     await rendered.unmount();
   });

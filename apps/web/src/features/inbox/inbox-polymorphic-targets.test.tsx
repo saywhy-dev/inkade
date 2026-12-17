@@ -200,7 +200,6 @@ describe("Inbox V2 polymorphic target & comment_reply contracts", () => {
           onBackToQueue={() => undefined}
           onChangeSteeringDraft={() => undefined}
           onOpenDocument={() => undefined}
-          onOpenThreads={() => undefined}
           onSteer={() => undefined}
           onToggleSteeringMode={() => undefined}
           steerPending={false}

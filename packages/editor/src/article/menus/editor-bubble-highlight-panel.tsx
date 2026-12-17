@@ -6,16 +6,16 @@ import type {
   ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, cn, EditorPopoverSurface, HostBrandIcon, Textarea } from "@inkade/ui";
-import { AtSignIcon, EraserIcon } from "@inkade/ui/icons";
+import { Button, cn, EditorPopoverSurface, Textarea } from "@inkade/ui";
+import { EraserIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
-  applyAgentMentionSelection,
-  buildAgentMentionCandidates,
-  buildStructuredCommentReplyPayload,
-  detectAgentMentionTrigger,
-} from "../../core/agent-mention.ts";
+  AgentMentionInlineMenu,
+  AgentMentionPickerTriggerButton,
+  AgentMentionSelectedPill,
+} from "../../core/MarginaliaReplyParts.tsx";
+import { useAgentMentionComposer } from "../../core/useAgentMentionComposer.ts";
 import { COMMENT_COLOR_SPECS } from "../../core/marginalia-colors.ts";
 
 export interface BubbleHighlightPanelProps {
@@ -41,33 +41,6 @@ export interface BubbleHighlightPanelProps {
 
 const EMPTY_BINDINGS: readonly AdeThreadBinding[] = [];
 
-function BubbleHighlightAgentMenu({
-  candidates,
-  onSelect,
-}: {
-  readonly candidates: readonly ReturnType<typeof buildAgentMentionCandidates>[number][];
-  readonly onSelect: (candidate: ReturnType<typeof buildAgentMentionCandidates>[number]) => void;
-}): React.ReactElement {
-  return (
-    <div className="flex flex-col gap-0.5 rounded-md border border-border bg-muted/40 p-1">
-      {candidates.map((candidate) => (
-        <button
-          className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-sm px-2 py-1 text-left text-xs hover:bg-accent"
-          key={candidate.bindingId}
-          onClick={() => onSelect(candidate)}
-          type="button"
-        >
-          <span className="inline-flex min-w-0 items-center gap-1.5">
-            <HostBrandIcon className="size-3.5 shrink-0" kind={candidate.adeKind} variant="mono" />
-            <span className="truncate font-medium">@{candidate.label}</span>
-          </span>
-          <Badge size="sm" variant="outline">{candidate.adeKind}</Badge>
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /**
  * Spacious two-row Linear-style highlight & entity-comment card:
  * supports 6 `CommentColor` swatches, clear action, full-width Markdown note, and
@@ -84,27 +57,25 @@ export function BubbleHighlightPanel({
 }: BubbleHighlightPanelProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [note, setNote] = useState("");
-  const [selectedBindingId, setSelectedBindingId] = useState<ThreadBindingId | null>(null);
-  const [mentionPickerOpen, setMentionPickerOpen] = useState(false);
-
-  const mentionCandidates = useMemo(() => buildAgentMentionCandidates(bindings), [bindings]);
-  const activeTrigger = useMemo(() => detectAgentMentionTrigger(note), [note]);
-  const filteredCandidates = useMemo(
-    () => (activeTrigger ? buildAgentMentionCandidates(bindings, activeTrigger.query) : mentionCandidates),
-    [activeTrigger, bindings, mentionCandidates],
-  );
-  const structured = useMemo(
-    () =>
-      buildStructuredCommentReplyPayload({
-        bodyMarkdown: note,
-        selectedBindingId,
-        bindings,
-      }),
-    [bindings, note, selectedBindingId],
-  );
+  const {
+    mentionCandidates,
+    filteredMentionCandidates,
+    selectedMentionCandidate,
+    structuredPayload,
+    mentionPickerOpen,
+    setMentionPickerOpen,
+    showMentionMenu,
+    handleSelectMentionCandidate,
+    clearMentionSelection,
+  } = useAgentMentionComposer({
+    draft: note,
+    onDraftChange: setNote,
+    bindings,
+  });
 
   const submitNow = (chosenColor: CommentColor): void => {
-    onApply(chosenColor, structured.bodyMarkdown, structured.mentionBindingId);
+    onApply(chosenColor, structuredPayload.bodyMarkdown, structuredPayload.mentionBindingId);
+    clearMentionSelection();
   };
 
   return (
@@ -172,25 +143,16 @@ export function BubbleHighlightPanel({
             rows={2}
             value={note}
           />
-          {((activeTrigger && mentionCandidates.length > 0) || mentionPickerOpen) && (
-            <BubbleHighlightAgentMenu
-              candidates={filteredCandidates}
-              onSelect={(candidate) => {
-                if (activeTrigger) {
-                  const applied = applyAgentMentionSelection({
-                    draft: note,
-                    trigger: activeTrigger,
-                    candidate,
-                  });
-                  setNote(applied.nextDraft);
-                  setSelectedBindingId(applied.mentionBindingId);
-                } else {
-                  const prefix = note && !note.endsWith(" ") ? `${note} ` : note;
-                  setNote(`${prefix}@[${candidate.label}](binding:${candidate.bindingId}) `);
-                  setSelectedBindingId(candidate.bindingId);
-                }
-                setMentionPickerOpen(false);
-              }}
+          {showMentionMenu && (
+            <AgentMentionInlineMenu
+              candidates={filteredMentionCandidates}
+              onSelectCandidate={handleSelectMentionCandidate}
+            />
+          )}
+          {selectedMentionCandidate && (
+            <AgentMentionSelectedPill
+              candidate={selectedMentionCandidate}
+              onClear={clearMentionSelection}
             />
           )}
           <div className="flex items-center justify-between gap-2">
@@ -199,15 +161,10 @@ export function BubbleHighlightPanel({
                 {t("editor.bubbleHighlightSubmitHint")}
               </span>
               {mentionCandidates.length > 0 && (
-                <Button
-                  onClick={() => setMentionPickerOpen((prev) => !prev)}
-                  size="xs"
-                  type="button"
-                  variant={mentionPickerOpen ? "secondary" : "ghost"}
-                >
-                  <AtSignIcon className="size-3" />
-                  <span>{t("editor.agentMentionButtonLabel")}</span>
-                </Button>
+                <AgentMentionPickerTriggerButton
+                  onToggle={() => setMentionPickerOpen((prev) => !prev)}
+                  open={mentionPickerOpen}
+                />
               )}
             </div>
             <Button size="xs" type="submit">

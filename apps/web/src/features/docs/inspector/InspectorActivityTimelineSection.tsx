@@ -80,7 +80,8 @@ export function InspectorActivityTimelineSection({
         <Button onClick={onRetryTimeline} size="xs" type="button" variant="ghost">{t("common.refresh")}</Button>
       </div>
 
-      {(revisionsPending && activityFilter === "revisions") || (auditPending && activityFilter === "audit") ? (
+      {(revisionsPending && (activityFilter === "revisions" || activityFilter === "all")) ||
+      (auditPending && activityFilter === "audit") ? (
         <div aria-busy="true" className="flex flex-col gap-1.5">
           {[0, 1, 2].map((idx) => (
             <div className="flex flex-col gap-1.5 rounded-lg border border-border/70 bg-card px-3 py-2" key={idx}>
@@ -89,7 +90,7 @@ export function InspectorActivityTimelineSection({
             </div>
           ))}
         </div>
-      ) : revisionsError && activityFilter === "revisions" ? (
+      ) : revisionsError && (activityFilter === "revisions" || activityFilter === "all") ? (
         <InlineCallout
           actions={
             <Button onClick={onRetryTimeline} size="xs" variant="outline">{t("common.retry")}</Button>

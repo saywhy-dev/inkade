@@ -17,7 +17,7 @@ import { MobileNavChrome } from "./MobileNavChrome.tsx";
 
 function createNavRouter(ui: React.ReactElement) {
   const rootRoute = createRootRoute({ component: () => ui });
-  const children = ["/daily", "/inbox", "/library", "/threads", "/docs/$docId"].map((path) =>
+  const children = ["/daily", "/inbox", "/library", "/tasks", "/docs/$docId"].map((path) =>
     createRoute({ getParentRoute: () => rootRoute, path, component: () => null }),
   );
   return createRouter({

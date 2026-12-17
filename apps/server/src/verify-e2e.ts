@@ -218,7 +218,7 @@ async function runJourney2ScopedToken(ctx: E2EDailyContext): Promise<E2EAgentCon
     target: { entityType: "outline_node", entityId: ctx.dispatchNodeId },
     adeKind: "bb",
     externalThreadId: "thr_e2e_bb_001",
-    deepLink: "/threads/thr_e2e_bb_001",
+    deepLink: "/inbox",
     title: "Benchmark ADE Agent Architecture",
     status: "queued",
   });

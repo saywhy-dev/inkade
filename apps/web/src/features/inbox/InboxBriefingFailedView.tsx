@@ -17,6 +17,7 @@ import {
 import type React from "react";
 import type { EntityActionSpec } from "../shell/entity-actions.ts";
 import { EntityMoreActionsMenu } from "../shell/EntityContextMenu.tsx";
+import { formatLocalizedBriefingError } from "./briefings-i18n.ts";
 import { InboxDetailShell } from "./InboxDetailShell.tsx";
 import type { UnifiedInboxItem } from "./types.ts";
 
@@ -24,11 +25,11 @@ interface InboxBriefingFailedViewProps {
   readonly item: Extract<UnifiedInboxItem, { kind: "briefing_failed" }>;
   readonly targetDoc: DocumentSummary | undefined;
   readonly metaControls: React.ReactNode;
+  readonly isReadOnly?: boolean | undefined;
   readonly retryBriefingPending: boolean;
   readonly dismissBriefingPending: boolean;
   readonly onBackToQueue: () => void;
   readonly onOpenDocument: (docId: DocumentId) => void;
-  readonly onOpenThreads: (conflictMode?: boolean) => void;
   readonly onRetryBriefing?: ((jobId: BriefingJobId, itemId: string) => void) | undefined;
   readonly onDismissBriefing?: ((runId: BriefingRunId) => void) | undefined;
 }
@@ -36,8 +37,12 @@ interface InboxBriefingFailedViewProps {
 function InboxBriefingFailedHeaderActions(props: InboxBriefingFailedViewProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const run = props.item.briefingRun;
+  const isReadOnly = props.isReadOnly === true;
+  const canDismiss = !isReadOnly && Boolean(props.onDismissBriefing);
+  const canRetry = !isReadOnly && Boolean(props.onRetryBriefing);
+  const targetDocId = props.targetDoc?.id ?? run.documentId;
   const overflowItems: EntityActionSpec[] = [
-    ...(props.onDismissBriefing
+    ...(canDismiss
       ? [
           {
             kind: "item" as const,
@@ -49,30 +54,25 @@ function InboxBriefingFailedHeaderActions(props: InboxBriefingFailedViewProps): 
           },
         ]
       : []),
-    ...(props.targetDoc
+    ...(targetDocId
       ? [
           {
             kind: "item" as const,
             id: "open-doc",
             label: t("inbox.openDocForConflict"),
             icon: <ExternalLinkIcon className="size-3.5" />,
-            onSelect: () => props.onOpenDocument(props.targetDoc!.id),
+            onSelect: () => props.onOpenDocument(targetDocId),
           },
         ]
       : []),
-    {
-      kind: "item",
-      id: "open-threads",
-      label: t("inbox.openThreadsConsole"),
-      icon: <ExternalLinkIcon className="size-3.5" />,
-      onSelect: () => props.onOpenThreads(false),
-    },
   ];
   return (
     <>
       {props.metaControls}
-      <span aria-hidden="true" className="mx-0.5 hidden h-3.5 w-px bg-border/70 sm:inline-block" />
-      {props.onRetryBriefing ? (
+      {props.metaControls && (canRetry || overflowItems.length > 0) ? (
+        <span aria-hidden="true" className="mx-0.5 hidden h-3.5 w-px bg-border/70 sm:inline-block" />
+      ) : null}
+      {canRetry ? (
         <Button
           aria-label={t("inbox.retryBriefing")}
           loading={props.retryBriefingPending}
@@ -85,11 +85,13 @@ function InboxBriefingFailedHeaderActions(props: InboxBriefingFailedViewProps): 
           <span>{t("inbox.retryBriefing")}</span>
         </Button>
       ) : null}
-      <EntityMoreActionsMenu
-        items={overflowItems}
-        label={t("document.moreActionsAria")}
-        size="icon-xs"
-      />
+      {overflowItems.length > 0 ? (
+        <EntityMoreActionsMenu
+          items={overflowItems}
+          label={t("document.moreActionsAria")}
+          size="icon-xs"
+        />
+      ) : null}
     </>
   );
 }
@@ -150,43 +152,45 @@ export function InboxBriefingFailedView(props: InboxBriefingFailedViewProps): Re
           </div>
         </div>
         <p className="text-sm font-medium text-destructive">{t("inbox.briefingFailedTitle")}</p>
-        <p className="whitespace-pre-wrap rounded-md border border-destructive/20 bg-background/70 px-3 py-2 font-mono text-xs text-foreground">
-          {run.errorMessage || t("inbox.failedSummaryEmpty")}
+        <p className="rounded-md border border-destructive/20 bg-background/70 px-3 py-2 text-xs leading-relaxed text-foreground">
+          {formatLocalizedBriefingError(run.errorMessage, t("inbox.failedSummaryEmpty"), t)}
         </p>
       </InlineCallout>
 
-      <Card className="gap-3 bg-card/60 p-4">
-        <div className="flex flex-col gap-1">
-          <span className="text-xs font-semibold text-foreground">{t("inbox.briefingFailureGuidanceTitle")}</span>
-          <p className="text-xs leading-relaxed text-muted-foreground">{t("inbox.briefingFailureGuidanceDesc")}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {props.onRetryBriefing ? (
-            <Button
-              aria-label={t("inbox.retryBriefing")}
-              loading={props.retryBriefingPending}
-              onClick={() => props.onRetryBriefing?.(run.jobId, props.item.id)}
-              size="xs"
-              title={t("inbox.retryBriefing")}
-              variant="default"
-            >
-              <RotateCcwIcon />
-              <span>{t("inbox.retryBriefing")}</span>
-            </Button>
-          ) : null}
-          {props.onDismissBriefing ? (
-            <Button
-              loading={props.dismissBriefingPending}
-              onClick={() => props.onDismissBriefing?.(run.id)}
-              size="xs"
-              variant="outline"
-            >
-              <ArchiveIcon />
-              <span>{t("inbox.dismissBriefing")}</span>
-            </Button>
-          ) : null}
-        </div>
-      </Card>
+      {!props.isReadOnly && (props.onRetryBriefing || props.onDismissBriefing) ? (
+        <Card className="gap-3 bg-card/60 p-4">
+          <div className="flex flex-col gap-1">
+            <span className="text-xs font-semibold text-foreground">{t("inbox.briefingFailureGuidanceTitle")}</span>
+            <p className="text-xs leading-relaxed text-muted-foreground">{t("inbox.briefingFailureGuidanceDesc")}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {props.onRetryBriefing ? (
+              <Button
+                aria-label={t("inbox.retryBriefing")}
+                loading={props.retryBriefingPending}
+                onClick={() => props.onRetryBriefing?.(run.jobId, props.item.id)}
+                size="xs"
+                title={t("inbox.retryBriefing")}
+                variant="default"
+              >
+                <RotateCcwIcon />
+                <span>{t("inbox.retryBriefing")}</span>
+              </Button>
+            ) : null}
+            {props.onDismissBriefing ? (
+              <Button
+                loading={props.dismissBriefingPending}
+                onClick={() => props.onDismissBriefing?.(run.id)}
+                size="xs"
+                variant="outline"
+              >
+                <ArchiveIcon />
+                <span>{t("inbox.dismissBriefing")}</span>
+              </Button>
+            ) : null}
+          </div>
+        </Card>
+      ) : null}
     </InboxDetailShell>
   );
 }

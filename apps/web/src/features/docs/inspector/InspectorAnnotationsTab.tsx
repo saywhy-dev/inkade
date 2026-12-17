@@ -1,14 +1,20 @@
 import type {
   AdeThreadBinding,
+  BridgeSessionRecord,
   DocumentRecord,
   EntityCommentId,
   EntityCommentRecord,
+  ThreadBindingId,
 } from "@inkade/core";
 import {
+  AgentMentionInlineMenu,
+  AgentMentionPickerTriggerButton,
+  AgentMentionSelectedPill,
   MarginaliaBatchBar,
   MarginaliaBatchHeaderToggle,
   MarginaliaFilterBar,
   partitionMarginaliaComments,
+  useAgentMentionComposer,
   useMarginaliaCardRenderer,
   useMarginaliaSelection,
   type MarginaliaOverlayProps,
@@ -42,23 +48,59 @@ function scrollToCommentMarkInCanvas(commentId: EntityCommentId): void {
 }
 
 function DocumentDiscussionComposer({
+  bindings,
+  onlineBridgeSessions,
   creating,
   sendMessageKey,
   onSubmitDiscussion,
 }: {
+  readonly bindings: readonly AdeThreadBinding[];
+  readonly onlineBridgeSessions: readonly BridgeSessionRecord[];
   readonly creating: boolean;
   readonly sendMessageKey: ReturnType<typeof useSendMessageKey>;
-  readonly onSubmitDiscussion: (bodyMarkdown: string) => Promise<void>;
+  readonly onSubmitDiscussion: (input: {
+    readonly bodyMarkdown: string;
+    readonly mentionBindingId?: ThreadBindingId | undefined;
+  }) => Promise<void>;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [draft, setDraft] = useState("");
+  const {
+    mentionCandidates,
+    filteredMentionCandidates,
+    selectedMentionCandidate,
+    structuredPayload,
+    mentionPickerOpen,
+    setMentionPickerOpen,
+    showMentionMenu,
+    hasAgentSurface,
+    handleSelectMentionCandidate,
+    clearMentionSelection,
+  } = useAgentMentionComposer({
+    draft,
+    onDraftChange: setDraft,
+    bindings,
+    onlineBridgeSessions,
+  });
+
+  const placeholder = hasAgentSurface
+    ? t("document.addDiscussionPlaceholder")
+    : (t as unknown as (key: string) => string)("document.addDiscussionNeutralPlaceholder");
 
   const submitNow = (): void => {
-    const trimmed = draft.trim();
+    const trimmed = structuredPayload.bodyMarkdown.trim();
     if (!trimmed || creating) return;
     // Clear the composer only after the mutation succeeds; failures keep the typed text.
-    void onSubmitDiscussion(trimmed).then(
-      () => setDraft(""),
+    void onSubmitDiscussion({
+      bodyMarkdown: trimmed,
+      ...(structuredPayload.mentionBindingId
+        ? { mentionBindingId: structuredPayload.mentionBindingId }
+        : {}),
+    }).then(
+      () => {
+        setDraft("");
+        clearMentionSelection();
+      },
       () => undefined,
     );
   };
@@ -83,11 +125,32 @@ function DocumentDiscussionComposer({
             submitNow();
           }
         }}
-        placeholder={t("document.addDiscussionPlaceholder")}
+        placeholder={placeholder}
         value={draft}
       />
+      {showMentionMenu && (
+        <AgentMentionInlineMenu
+          candidates={filteredMentionCandidates}
+          onSelectCandidate={handleSelectMentionCandidate}
+        />
+      )}
+      {selectedMentionCandidate && (
+        <AgentMentionSelectedPill
+          candidate={selectedMentionCandidate}
+          onClear={clearMentionSelection}
+        />
+      )}
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-medium text-muted-foreground">{t("document.discussionsTitle")}</span>
+        <div className="flex items-center gap-1.5">
+          <span className="text-[11px] font-medium text-muted-foreground">{t("document.discussionsTitle")}</span>
+          {mentionCandidates.length > 0 && (
+            <AgentMentionPickerTriggerButton
+              onToggle={() => setMentionPickerOpen((prev) => !prev)}
+              open={mentionPickerOpen}
+              testId="inspector-discussion-mention-trigger"
+            />
+          )}
+        </div>
         <Button
           data-testid="inspector-post-discussion-btn"
           disabled={!draft.trim()}
@@ -275,8 +338,10 @@ export function InspectorAnnotationsTab({
     <TabsPanel className="flex flex-col gap-3" data-testid="inspector-annotations-panel" value="annotations">
       {!isReadOnly ? (
         <DocumentDiscussionComposer
+          bindings={bindings}
           creating={annotations.creatingDiscussion}
-          onSubmitDiscussion={(body) => annotations.createDocumentDiscussion(body)}
+          onSubmitDiscussion={(payload) => annotations.createDocumentDiscussion(payload)}
+          onlineBridgeSessions={onlineBridgeSessions}
           sendMessageKey={sendMessageKey}
         />
       ) : null}

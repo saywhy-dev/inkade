@@ -26,6 +26,7 @@ import { useMemo, useState } from "react";
 import { useWorkspaceThreadBindings } from "../../lib/useWorkspaceThreadBindings.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { inkadeNotifier, notifyBatchRollbackOutcome } from "../shell/notifier.ts";
+import { formatLocalizedBriefingError } from "./briefings-i18n.ts";
 import {
   buildBriefingJobPayload,
   createEmptyBriefingDraft,
@@ -118,7 +119,12 @@ function useBriefingJobActions(params: {
     setRunningJobId(job.id);
     try {
       const run = await runJobNowMutation.mutateAsync({ jobId: job.id });
-      if (run.status === "failed") inkadeNotifier.error(t("briefings.runFailedToast"), run.errorMessage ?? t("inbox.failedSummaryEmpty"));
+      if (run.status === "failed") {
+        inkadeNotifier.error(
+          t("briefings.runFailedToast"),
+          formatLocalizedBriefingError(run.errorMessage, t("inbox.failedSummaryEmpty"), t),
+        );
+      }
       else if (run.status === "dispatched") inkadeNotifier.success(t("briefings.runDispatchedToast"), job.name);
       else inkadeNotifier.success(t("briefings.runSucceededToast"), job.name);
     } catch (err) {

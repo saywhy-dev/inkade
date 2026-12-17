@@ -49,7 +49,6 @@ export function InboxQueueVirtualRows({
             onDispatchAde={props.onDispatchAdeItem}
             onMoveToSpace={props.onMoveToSpaceItem}
             onOpenDocument={props.onOpenItemDocument}
-            onOpenThreads={props.onOpenThreadsItem}
             onSelectItem={onSelectItem}
             onSnooze={props.onSnoozeItem}
             onToggleUnread={props.onToggleUnreadItem}

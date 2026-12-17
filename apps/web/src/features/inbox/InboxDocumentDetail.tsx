@@ -23,11 +23,11 @@ import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
 import { DocumentHistoryReviewView } from "../docs/history/DocumentHistoryReviewView.tsx";
 import { useDocumentReviewRequestHost } from "../docs/history/useDocumentReviewRequestHost.ts";
-import { TrackChangesSkeleton } from "../shell/ViewSkeletons.tsx";
 import { InboxClipDetailView } from "./InboxClipDetailView.tsx";
 import { InboxDigestDetailView } from "./InboxDigestDetailView.tsx";
 import { InboxMoveToSpaceMenu } from "./InboxDocumentActions.tsx";
 import { InboxInlineQuickEditPanel } from "./InboxInlineQuickEditPanel.tsx";
+import { InboxDetailSkeleton, InboxDiffSkeleton } from "./InboxSkeletons.tsx";
 import { InboxTriageQuickNoteSection } from "./InboxTriageQuickNoteSection.tsx";
 import { isInboxArchivedDoc } from "./inbox-engine.ts";
 import type { UnifiedInboxItem } from "./types.ts";
@@ -66,6 +66,7 @@ export interface InboxDocumentDetailProps {
     | undefined;
   readonly onBackToQueue: () => void;
   readonly onOpenDocument: (docId: DocumentId) => void;
+  readonly onOpenDocumentDiff?: ((docId: DocumentId) => void) | undefined;
   readonly onOpenWikilink: (target: string) => void;
   readonly onDispatchTarget: (target: DispatchAdeTarget) => void;
   readonly onApplyReview: (doc: DocumentRecord, resolvedMarkdown: string) => void;
@@ -124,19 +125,25 @@ function InboxDocumentBodySection({
   if (props.fullDoc) {
     return (
       <ArticleReader
-        agentActions={{
-          onAskAgent: (anchor) =>
-            props.onDispatchTarget({
-              target: { entityType: "document", entityId: props.fullDoc!.id },
-              spaceId: props.fullDoc!.spaceId,
-              title: props.fullDoc!.title,
-              selectionAnchor: anchor,
-              excerpt: anchor.quote,
-              defaultTitle: t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }),
-            }),
-          onMarkAgentUpdateRead: () => props.onMarkRead(props.fullDoc!.id),
-          onViewDiff: () => props.onOpenDocument(doc.id),
-        }}
+        agentActions={
+          props.isReadOnly
+            ? {
+                onViewDiff: () => (props.onOpenDocumentDiff ?? props.onOpenDocument)(doc.id),
+              }
+            : {
+                onAskAgent: (anchor) =>
+                  props.onDispatchTarget({
+                    target: { entityType: "document", entityId: props.fullDoc!.id },
+                    spaceId: props.fullDoc!.spaceId,
+                    title: props.fullDoc!.title,
+                    selectionAnchor: anchor,
+                    excerpt: anchor.quote,
+                    defaultTitle: t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }),
+                  }),
+                onMarkAgentUpdateRead: () => props.onMarkRead(props.fullDoc!.id),
+                onViewDiff: () => (props.onOpenDocumentDiff ?? props.onOpenDocument)(doc.id),
+              }
+        }
         artifactActions={{
           onIssueArtifactTicket: props.onIssueArtifactTicket,
           onSubmitArtifactComment: props.onSubmitArtifactComment,
@@ -165,7 +172,7 @@ function InboxDocumentBodySection({
       />
     );
   }
-  return <TrackChangesSkeleton />;
+  return <InboxDetailSkeleton includeHeader={false} />;
 }
 
 export function InboxDocumentDetail(props: InboxDocumentDetailProps): React.ReactElement {
@@ -244,10 +251,12 @@ export function InboxDocumentDetail(props: InboxDocumentDetailProps): React.Reac
       <InboxDigestDetailView
         activeBatchConflict={activeBatchConflict} applyReviewPending={props.applyReviewPending} archiveOutPending={props.archiveOutPending}
         backButton={backButton} bodySection={bodySection} canArchiveClip={canArchiveClip} detailPending={props.detailPending}
-        diffSkeleton={<TrackChangesSkeleton />} fullDoc={props.fullDoc} hasReviewDiff={props.hasReviewDiff} item={props.item}
+        diffSkeleton={<InboxDiffSkeleton />} fullDoc={props.fullDoc} hasReviewDiff={props.hasReviewDiff} isReadOnly={isReadOnly} item={props.item}
         latestReviewRevision={props.latestReviewRevision} markReadPending={props.markReadPending} metaControls={props.metaControls}
         moveToSpaceMenu={moveToSpaceMenu} onApplyReview={props.onApplyReview} onArchiveOut={props.onArchiveOut}
-        onDismissRollbackConflict={props.onDismissRollbackConflict} onMarkRead={props.onMarkRead} onUndoBatch={props.onUndoBatch}
+        onDismissRollbackConflict={props.onDismissRollbackConflict} onMarkRead={props.onMarkRead}
+        onOpenDocumentDiff={props.onOpenDocumentDiff ?? props.onOpenDocument}
+        onUndoBatch={isReadOnly ? undefined : props.onUndoBatch}
         openFullDocButton={openFullDocButton} previousReviewRevision={props.previousReviewRevision} quickEditButton={quickEditButton}
         quickNoteSection={quickNoteSection} reviewRevisionsPending={props.reviewRevisionsPending} shortcutsAllowed={props.shortcutsAllowed}
         undoBatchPending={Boolean(props.undoBatchPending)}
@@ -257,7 +266,7 @@ export function InboxDocumentDetail(props: InboxDocumentDetailProps): React.Reac
 
   return (
     <InboxClipDetailView
-      archiveOutPending={props.archiveOutPending} backButton={backButton} bodySection={bodySection} convertPending={props.convertPending}
+      archiveOutPending={props.archiveOutPending} backButton={backButton} bodySection={bodySection} convertPending={props.convertPending} isReadOnly={isReadOnly}
       fullDoc={props.fullDoc} item={props.item} metaControls={props.metaControls} moveToSpaceMenu={moveToSpaceMenu}
       onArchiveOut={props.onArchiveOut} onConvertToArticle={props.onConvertToArticle} onDispatchTarget={props.onDispatchTarget}
       onTrash={props.onTrash} openFullDocButton={openFullDocButton} quickEditButton={quickEditButton}

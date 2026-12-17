@@ -12,12 +12,13 @@ import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Card, cn, HostBrandIcon, InlineCallout } from "@inkade/ui";
 import {
   AlertTriangleIcon,
-  ArchiveIcon,
   ArrowLeftIcon,
   CheckCircleIcon,
   ClockIcon,
   ExternalLinkIcon,
   RotateCcwIcon,
+  StopIcon,
+  TrashIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
 import { AgentStepsLog } from "../agents/AgentStepsLog.tsx";
@@ -26,6 +27,7 @@ import type { EntityActionSpec } from "../shell/entity-actions.ts";
 import { EntityMoreActionsMenu } from "../shell/EntityContextMenu.tsx";
 import { InboxBindingContextList } from "./InboxBindingContextList.tsx";
 import { InboxDetailShell } from "./InboxDetailShell.tsx";
+import { hasNavigableInboxEntityTarget, isActiveThreadStatus } from "./inbox-binding-helpers.ts";
 import { getInboxItemKindLabel } from "./inbox-kind-registry.ts";
 import type { UnifiedInboxItem } from "./types.ts";
 
@@ -33,76 +35,152 @@ interface InboxBindingOutcomeViewProps {
   readonly item: Extract<UnifiedInboxItem, { kind: "completed" | "attention" | "failed" }>;
   readonly targetDoc: DocumentSummary | undefined;
   readonly metaControls: React.ReactNode;
+  readonly isReadOnly?: boolean | undefined;
   readonly retryPending: boolean;
   readonly archivePending: boolean;
+  readonly cancelPending?: boolean | undefined;
+  readonly cancelingBindingId?: ThreadBindingId | undefined;
+  readonly releasePending?: boolean | undefined;
   readonly onBackToQueue: () => void;
   readonly onOpenDocument: (docId: DocumentId) => void;
-  readonly onOpenThreads: (conflictMode?: boolean) => void;
+  readonly onOpenEntityTarget?:
+    | ((
+        target: AdeThreadBinding["target"],
+        docOptions?: { readonly reviewDiff?: boolean | undefined },
+      ) => void)
+    | undefined;
   readonly onRetryBinding: (bindingId: ThreadBindingId) => void;
   readonly onArchiveBinding: (bindingId: ThreadBindingId) => void;
+  readonly onCancelBinding?: ((bindingId: ThreadBindingId) => void) | undefined;
+  readonly onReleaseBinding?: ((bindingId: ThreadBindingId) => void) | undefined;
+}
+
+function resolveBindingTargetLabel(
+  binding: AdeThreadBinding,
+  targetDoc: DocumentSummary | undefined,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string | null {
+  if (targetDoc) return t("inbox.openDocForConflict");
+  if (!hasNavigableInboxEntityTarget(binding.target)) return null;
+  if (binding.target.entityType === "task") return t("agentControl.threadsOpenTask");
+  if (binding.target.entityType === "project") return t("agentControl.threadsOpenProject");
+  return t("inbox.openDocForConflict");
 }
 
 function InboxBindingOutcomeHeaderActions({
-  bindingId,
+  binding,
   isCompleted,
+  isReadOnly,
   targetDoc,
   metaControls,
   retryPending,
   archivePending,
+  cancelPending,
+  cancelingBindingId,
+  releasePending,
   onOpenDocument,
-  onOpenThreads,
+  onOpenEntityTarget,
   onRetryBinding,
   onArchiveBinding,
+  onCancelBinding,
+  onReleaseBinding,
 }: {
-  readonly bindingId: ThreadBindingId;
+  readonly binding: AdeThreadBinding;
   readonly isCompleted: boolean;
+  readonly isReadOnly: boolean;
   readonly targetDoc: DocumentSummary | undefined;
   readonly metaControls: React.ReactNode;
   readonly retryPending: boolean;
   readonly archivePending: boolean;
+  readonly cancelPending: boolean;
+  readonly cancelingBindingId?: ThreadBindingId | undefined;
+  readonly releasePending: boolean;
   readonly onOpenDocument: (docId: DocumentId) => void;
-  readonly onOpenThreads: (conflictMode?: boolean) => void;
+  readonly onOpenEntityTarget?:
+    | ((
+        target: AdeThreadBinding["target"],
+        docOptions?: { readonly reviewDiff?: boolean | undefined },
+      ) => void)
+    | undefined;
   readonly onRetryBinding: (bindingId: ThreadBindingId) => void;
   readonly onArchiveBinding: (bindingId: ThreadBindingId) => void;
+  readonly onCancelBinding?: ((bindingId: ThreadBindingId) => void) | undefined;
+  readonly onReleaseBinding?: ((bindingId: ThreadBindingId) => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const isActive = isActiveThreadStatus(binding.status);
+  const canOpenTarget =
+    Boolean(targetDoc) ||
+    Boolean(onOpenEntityTarget && hasNavigableInboxEntityTarget(binding.target));
+  const openTargetLabel = resolveBindingTargetLabel(binding, targetDoc, t);
+  const handleOpenTarget = () => {
+    if (targetDoc) {
+      onOpenDocument(targetDoc.id);
+      return;
+    }
+    onOpenEntityTarget?.(binding.target);
+  };
   const overflowItems: EntityActionSpec[] = [
-    {
-      kind: "item",
-      id: "dismiss-alert",
-      label: t("inbox.dismissAlert"),
-      icon: <ArchiveIcon className="size-3.5" />,
-      disabled: archivePending,
-      onSelect: () => onArchiveBinding(bindingId),
-    },
-    ...(targetDoc
+    ...(!isReadOnly && isActive && !binding.cancelRequestedAt && onCancelBinding
       ? [
           {
             kind: "item" as const,
-            id: "open-doc",
-            label: t("inbox.openDocForConflict"),
-            icon: <ExternalLinkIcon className="size-3.5" />,
-            onSelect: () => onOpenDocument(targetDoc.id),
+            id: "stop-thread",
+            label: t("tasks.delegateStopBtn"),
+            icon: <StopIcon className="size-3.5" />,
+            disabled: cancelPending || cancelingBindingId === binding.id,
+            onSelect: () => onCancelBinding(binding.id),
           },
         ]
       : []),
-    {
-      kind: "item",
-      id: "open-threads",
-      label: t("inbox.openThreadsConsole"),
-      icon: <ExternalLinkIcon className="size-3.5" />,
-      onSelect: () => onOpenThreads(false),
-    },
+    ...(!isReadOnly && isActive && binding.cancelRequestedAt && onReleaseBinding
+      ? [
+          {
+            kind: "item" as const,
+            id: "release-thread",
+            label: t("threads.releaseThread"),
+            icon: <TrashIcon className="size-3.5" />,
+            disabled: releasePending,
+            onSelect: () => onReleaseBinding(binding.id),
+          },
+        ]
+      : []),
+    ...(!isReadOnly && !isActive
+      ? [
+          {
+            kind: "item" as const,
+            id: "remove-record",
+            label: t("common.remove"),
+            icon: <TrashIcon className="size-3.5" />,
+            disabled: archivePending,
+            onSelect: () => onArchiveBinding(binding.id),
+          },
+        ]
+      : []),
+    ...(canOpenTarget && openTargetLabel
+      ? [
+          {
+            kind: "item" as const,
+            id: "open-target",
+            label: openTargetLabel,
+            icon: <ExternalLinkIcon className="size-3.5" />,
+            onSelect: handleOpenTarget,
+          },
+        ]
+      : []),
   ];
+  const showRetry = !isReadOnly && !isCompleted && !isActive;
   return (
     <>
       {metaControls}
-      <span aria-hidden="true" className="mx-0.5 hidden h-3.5 w-px bg-border/70 sm:inline-block" />
-      {!isCompleted && (
+      {metaControls && (showRetry || overflowItems.length > 0) ? (
+        <span aria-hidden="true" className="mx-0.5 hidden h-3.5 w-px bg-border/70 sm:inline-block" />
+      ) : null}
+      {showRetry && (
         <Button
           aria-label={t("inbox.retryRun")}
           loading={retryPending}
-          onClick={() => onRetryBinding(bindingId)}
+          onClick={() => onRetryBinding(binding.id)}
           size="xs"
           title={t("inbox.retryRun")}
           variant="secondary"
@@ -111,11 +189,13 @@ function InboxBindingOutcomeHeaderActions({
           <span>{t("inbox.retryRun")}</span>
         </Button>
       )}
-      <EntityMoreActionsMenu
-        items={overflowItems}
-        label={t("document.moreActionsAria")}
-        size="icon-xs"
-      />
+      {overflowItems.length > 0 ? (
+        <EntityMoreActionsMenu
+          items={overflowItems}
+          label={t("document.moreActionsAria")}
+          size="icon-xs"
+        />
+      ) : null}
     </>
   );
 }
@@ -180,31 +260,60 @@ function InboxBindingActionsBar({
   binding,
   targetDoc,
   isCompleted,
+  isReadOnly,
   retryPending,
   archivePending,
+  cancelPending,
+  cancelingBindingId,
+  releasePending,
   onRetryBinding,
   onArchiveBinding,
+  onCancelBinding,
+  onReleaseBinding,
   onOpenDocument,
-  onOpenThreads,
+  onOpenEntityTarget,
 }: {
   readonly binding: AdeThreadBinding;
   readonly targetDoc: DocumentSummary | undefined;
   readonly isCompleted: boolean;
+  readonly isReadOnly: boolean;
   readonly retryPending: boolean;
   readonly archivePending: boolean;
+  readonly cancelPending: boolean;
+  readonly cancelingBindingId?: ThreadBindingId | undefined;
+  readonly releasePending: boolean;
   readonly onRetryBinding: (bindingId: ThreadBindingId) => void;
   readonly onArchiveBinding: (bindingId: ThreadBindingId) => void;
+  readonly onCancelBinding?: ((bindingId: ThreadBindingId) => void) | undefined;
+  readonly onReleaseBinding?: ((bindingId: ThreadBindingId) => void) | undefined;
   readonly onOpenDocument: (docId: DocumentId) => void;
-  readonly onOpenThreads: (conflictMode?: boolean) => void;
-}): React.ReactElement {
+  readonly onOpenEntityTarget?:
+    | ((
+        target: AdeThreadBinding["target"],
+        docOptions?: { readonly reviewDiff?: boolean | undefined },
+      ) => void)
+    | undefined;
+}): React.ReactElement | null {
   const { t } = useInkadeTranslation();
+  const isActive = isActiveThreadStatus(binding.status);
+  const canOpenTarget =
+    Boolean(targetDoc) ||
+    Boolean(onOpenEntityTarget && hasNavigableInboxEntityTarget(binding.target));
+  const openTargetLabel = resolveBindingTargetLabel(binding, targetDoc, t);
+  const showRetry = !isReadOnly && !isCompleted && !isActive;
+  const showStop = !isReadOnly && isActive && !binding.cancelRequestedAt && Boolean(onCancelBinding);
+  const showRelease = !isReadOnly && isActive && Boolean(binding.cancelRequestedAt);
+  const showRemove = !isReadOnly && !isActive;
+  if (!showRetry && !showStop && !showRelease && !showRemove && !(canOpenTarget && openTargetLabel)) {
+    return null;
+  }
   return (
     <Card
       className="flex-row flex-wrap items-center justify-between gap-2 bg-card/60 px-4 py-3"
       data-slot="inbox-binding-actions-bar"
     >
       <div className="flex flex-wrap items-center gap-2">
-        {!isCompleted ? (
+        {showRetry ? (
           <Button
             aria-label={t("inbox.retryRun")}
             loading={retryPending}
@@ -217,39 +326,71 @@ function InboxBindingActionsBar({
             <span>{t("inbox.retryRun")}</span>
           </Button>
         ) : null}
-        <Button
-          disabled={archivePending}
-          onClick={() => onArchiveBinding(binding.id)}
-          size="xs"
-          title={t("inbox.dismissAlert")}
-          variant="outline"
-        >
-          <ArchiveIcon />
-          <span>{t("inbox.dismissAlert")}</span>
-        </Button>
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5">
-        {targetDoc ? (
+        {showStop ? (
           <Button
-            onClick={() => onOpenDocument(targetDoc.id)}
+            data-testid="inbox-binding-stop-btn"
+            disabled={cancelPending || cancelingBindingId === binding.id}
+            loading={cancelingBindingId === binding.id}
+            onClick={() => onCancelBinding?.(binding.id)}
             size="xs"
-            title={t("inbox.openDocForConflict")}
+            title={t("tasks.delegateStopBtn")}
+            variant="destructive"
+          >
+            <StopIcon />
+            <span>{t("tasks.delegateStopBtn")}</span>
+          </Button>
+        ) : null}
+        {showRelease ? (
+          <>
+            <Badge size="sm" variant="warning">
+              {t("threads.cancelRequested")}
+            </Badge>
+            {onReleaseBinding ? (
+              <Button
+                disabled={releasePending}
+                onClick={() => onReleaseBinding(binding.id)}
+                size="xs"
+                title={t("threads.releaseThread")}
+                variant="outline"
+              >
+                <span>{t("threads.releaseThread")}</span>
+              </Button>
+            ) : null}
+          </>
+        ) : null}
+        {showRemove ? (
+          <Button
+            data-testid="inbox-binding-remove-btn"
+            disabled={archivePending}
+            onClick={() => onArchiveBinding(binding.id)}
+            size="xs"
+            title={t("common.remove")}
+            variant="outline"
+          >
+            <TrashIcon />
+            <span>{t("common.remove")}</span>
+          </Button>
+        ) : null}
+      </div>
+      {canOpenTarget && openTargetLabel ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            onClick={() => {
+              if (targetDoc) {
+                onOpenDocument(targetDoc.id);
+                return;
+              }
+              onOpenEntityTarget?.(binding.target);
+            }}
+            size="xs"
+            title={openTargetLabel}
             variant="ghost"
           >
             <ExternalLinkIcon />
-            <span>{t("inbox.openDocForConflict")}</span>
+            <span>{openTargetLabel}</span>
           </Button>
-        ) : null}
-        <Button
-          onClick={() => onOpenThreads(false)}
-          size="xs"
-          title={t("inbox.openThreadsConsole")}
-          variant="ghost"
-        >
-          <ExternalLinkIcon />
-          <span>{t("inbox.openThreadsConsole")}</span>
-        </Button>
-      </div>
+        </div>
+      ) : null}
     </Card>
   );
 }
@@ -259,6 +400,7 @@ export function InboxBindingOutcomeView(props: InboxBindingOutcomeViewProps): Re
   const { item, targetDoc } = props;
   const binding = item.binding;
   const isCompleted = item.kind === "completed";
+  const isReadOnly = props.isReadOnly === true;
   const attentionReason = item.kind === "attention" ? item.attentionReason : null;
   const attentionText =
     attentionReason === "stalled"
@@ -289,13 +431,19 @@ export function InboxBindingOutcomeView(props: InboxBindingOutcomeViewProps): Re
       headerRight={
         <InboxBindingOutcomeHeaderActions
           archivePending={props.archivePending}
-          bindingId={binding.id}
+          binding={binding}
+          cancelPending={props.cancelPending ?? false}
+          cancelingBindingId={props.cancelingBindingId}
           isCompleted={isCompleted}
+          isReadOnly={isReadOnly}
           metaControls={props.metaControls}
           onArchiveBinding={props.onArchiveBinding}
+          onCancelBinding={props.onCancelBinding}
           onOpenDocument={props.onOpenDocument}
-          onOpenThreads={props.onOpenThreads}
+          onOpenEntityTarget={props.onOpenEntityTarget}
+          onReleaseBinding={props.onReleaseBinding}
           onRetryBinding={props.onRetryBinding}
+          releasePending={props.releasePending ?? false}
           retryPending={props.retryPending}
           targetDoc={targetDoc}
         />
@@ -327,11 +475,17 @@ export function InboxBindingOutcomeView(props: InboxBindingOutcomeViewProps): Re
       <InboxBindingActionsBar
         archivePending={props.archivePending}
         binding={binding}
+        cancelPending={props.cancelPending ?? false}
+        cancelingBindingId={props.cancelingBindingId}
         isCompleted={isCompleted}
+        isReadOnly={isReadOnly}
         onArchiveBinding={props.onArchiveBinding}
+        onCancelBinding={props.onCancelBinding}
         onOpenDocument={props.onOpenDocument}
-        onOpenThreads={props.onOpenThreads}
+        onOpenEntityTarget={props.onOpenEntityTarget}
+        onReleaseBinding={props.onReleaseBinding}
         onRetryBinding={props.onRetryBinding}
+        releasePending={props.releasePending ?? false}
         retryPending={props.retryPending}
         targetDoc={targetDoc}
       />

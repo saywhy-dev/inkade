@@ -1,6 +1,6 @@
-import type { DocumentId, DocumentRecord, DocumentSummary } from "@inkade/core";
+import { resolveDocumentDisplayTitle, type DocumentId, type DocumentRecord, type DocumentSummary } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, Kbd } from "@inkade/ui";
+import { Badge, Button, DocumentKindIcon, Kbd } from "@inkade/ui";
 import {
   ArchiveIcon,
   ExternalLinkIcon,
@@ -19,6 +19,7 @@ import type { UnifiedInboxItem } from "./types.ts";
 interface InboxClipDetailViewProps {
   readonly item: Extract<UnifiedInboxItem, { kind: "clip" }>;
   readonly fullDoc: DocumentRecord | null;
+  readonly isReadOnly?: boolean | undefined;
   readonly convertPending: boolean;
   readonly archiveOutPending: boolean;
   readonly trashPending: boolean;
@@ -38,24 +39,26 @@ interface InboxClipDetailViewProps {
 function InboxClipHeaderActions(props: InboxClipDetailViewProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const doc = props.item.doc;
+  const isReadOnly = props.isReadOnly === true;
   return (
     <div className="flex min-w-0 items-center gap-1.5">
-      {props.backButton}
       {props.metaControls}
-      {props.moveToSpaceMenu}
-      {props.quickEditButton}
-      <Button
-        aria-label={t("inbox.archiveOut")}
-        loading={props.archiveOutPending}
-        onClick={() => props.onArchiveOut(doc)}
-        size="xs"
-        title={t("inbox.archiveOut")}
-        variant="ghost"
-      >
-        <ArchiveIcon />
-        <span className="hidden lg:inline">{t("inbox.archiveOut")}</span>
-        <Kbd className="hidden 2xl:inline-flex">{getWorkspaceShortcutChord("inbox-dismiss")}</Kbd>
-      </Button>
+      {!isReadOnly ? props.moveToSpaceMenu : null}
+      {!isReadOnly ? props.quickEditButton : null}
+      {!isReadOnly ? (
+        <Button
+          aria-label={t("inbox.archiveOut")}
+          loading={props.archiveOutPending}
+          onClick={() => props.onArchiveOut(doc)}
+          size="xs"
+          title={t("inbox.archiveOut")}
+          variant="ghost"
+        >
+          <ArchiveIcon />
+          <span className="hidden lg:inline">{t("inbox.archiveOut")}</span>
+          <Kbd className="hidden 2xl:inline-flex">{getWorkspaceShortcutChord("inbox-dismiss")}</Kbd>
+        </Button>
+      ) : null}
       {doc.sourceUrl ? (
         <Button
           aria-label={t("inbox.sourceOriginal")}
@@ -124,10 +127,24 @@ function InboxClipOverflowActions(props: InboxClipDetailViewProps): React.ReactE
 }
 
 export function InboxClipDetailView(props: InboxClipDetailViewProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const doc = props.item.doc;
   return (
     <InboxDetailShell
-      headerLeft={<InboxClipHeaderActions {...props} />}
-      headerOverflow={<InboxClipOverflowActions {...props} />}
+      headerLeft={
+        <>
+          {props.backButton}
+          <DocumentKindIcon kind={doc.kind} size="xs" />
+          <span className="truncate text-sm font-medium text-foreground">
+            {resolveDocumentDisplayTitle(doc, t("common.untitled"))}
+          </span>
+          <Badge size="sm" variant="secondary">
+            {t("inbox.kindClip")}
+          </Badge>
+        </>
+      }
+      headerOverflow={props.isReadOnly ? undefined : <InboxClipOverflowActions {...props} />}
+      headerRight={<InboxClipHeaderActions {...props} />}
     >
       {props.quickNoteSection}
       {props.bodySection}

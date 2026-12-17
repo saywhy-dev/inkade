@@ -42,7 +42,7 @@ export type ActiveDocumentSheet =
   | { readonly kind: "selectionNote"; readonly selection: DocumentSelectionAnchor }
   | {
       readonly kind: "aiAde";
-      readonly initialTab: "rewrite" | "ask" | "ade";
+      readonly initialTab: "rewrite" | "ask";
       readonly selection: DocumentSelectionAnchor;
     }
   | { readonly kind: "more" }
@@ -73,6 +73,7 @@ export interface UseDocumentChromeStateParams {
   readonly initialMode: MobileCanvasMode;
   readonly initialNodeId?: string | undefined;
   readonly initialCommentId?: string | undefined;
+  readonly initialReviewDiff?: boolean | undefined;
   readonly document: DocumentRecord | undefined;
   readonly outlineNodes: readonly OutlineNode[] | undefined;
   readonly outlineLoading: boolean;
@@ -266,6 +267,7 @@ export function useDocumentChromeState({
   initialMode,
   initialNodeId,
   initialCommentId,
+  initialReviewDiff,
   document,
   outlineNodes,
   outlineLoading,
@@ -276,6 +278,7 @@ export function useDocumentChromeState({
   const [mode, setMode] = useState<MobileCanvasMode>(initialMode);
   const [activeSheet, setActiveSheet] = useState<ActiveDocumentSheet>(null);
   const appliedInitialCommentKeyRef = useRef<string | null>(null);
+  const appliedInitialReviewDiffKeyRef = useRef<string | null>(null);
   const [chrome, setChrome] = useState<ReaderChromeState>({
     chromeHidden: false,
     readerScrollY: 0,
@@ -326,6 +329,17 @@ export function useDocumentChromeState({
     appliedInitialCommentKeyRef.current = key;
     setActiveSheet({ kind: "relations", tab: "annotations", commentId: cleanCommentId });
   }, [document, initialCommentId]);
+
+  useEffect(() => {
+    if (!initialReviewDiff || initialCommentId?.trim()) {
+      appliedInitialReviewDiffKeyRef.current = null;
+      return;
+    }
+    if (!document) return;
+    if (appliedInitialReviewDiffKeyRef.current === document.id) return;
+    appliedInitialReviewDiffKeyRef.current = document.id;
+    setActiveSheet({ kind: "revisions" });
+  }, [document, initialCommentId, initialReviewDiff]);
 
   const { handleSelectBreadcrumb } = useBreadcrumbAndInitialNodeNav({
     canvasReady: meta.ready,

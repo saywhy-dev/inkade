@@ -67,7 +67,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       "/library",
       `/docs/${docId}`,
       "/inbox",
-      "/threads",
+      "/projects",
     ] as const;
 
     const assertZeroHorizontalOverflow = async (route: string): Promise<void> => {
@@ -173,11 +173,15 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
     expect(taskCenteringDelta, "task complete toggle and title must share a vertical centerline").not.toBeNull();
     expect(taskCenteringDelta ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(2.5);
 
-    const quickAddInput = page.locator('input[placeholder*="快速新增"]');
-    await expect(quickAddInput).toHaveCount(0);
+    const quickCaptureDialog = page.getByTestId("quick-capture-dialog");
+    await expect(quickCaptureDialog).toHaveCount(0);
     await page.keyboard.press("n");
-    await expect(quickAddInput).toBeVisible();
-    await expect(quickAddInput).toBeFocused();
+    await expect(quickCaptureDialog).toBeVisible();
+    const quickTitleInput = quickCaptureDialog.getByTestId("quick-capture-title-input");
+    await expect(quickTitleInput).toBeVisible();
+    await expect(quickTitleInput).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(quickCaptureDialog).toHaveCount(0);
 
     await page.goto("/daily");
     const focusRows = page.locator('[data-testid="daily-today-focus"] li');
@@ -349,15 +353,17 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
         boardView.locator('[data-board-column] input:not([type="checkbox"])'),
       ).toHaveCount(0);
 
-      // Clicking on-demand add button expands focused input, Escape collapses cleanly
+      // Clicking on-demand add button opens prefilled QuickCapture modal, Escape dismisses cleanly
       const todayCol = boardView.locator('[data-board-column="schedule:today"]');
       await expect(todayCol).toBeVisible();
       await todayCol.getByRole("button", { name: "添加待办" }).click();
-      const todayInput = todayCol.locator('input:not([type="checkbox"])');
-      await expect(todayInput).toBeVisible();
-      await expect(todayInput).toBeFocused();
+      const boardQuickCapture = page.getByTestId("quick-capture-dialog");
+      await expect(boardQuickCapture).toBeVisible();
+      const boardTitleInput = boardQuickCapture.getByTestId("quick-capture-title-input");
+      await expect(boardTitleInput).toBeVisible();
+      await expect(boardTitleInput).toBeFocused();
       await page.keyboard.press("Escape");
-      await expect(todayInput).toHaveCount(0);
+      await expect(boardQuickCapture).toHaveCount(0);
 
       // Default schedule mode fits cleanly at 1440px without horizontal overflow on the track
       const trackOverflow = await boardView.evaluate((el) => {
@@ -570,7 +576,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
     }
   });
 
-  test("Wave 4D geometric gates: Inbox tabs & Open Full Doc fit without clipping, Library list uses blocky SegmentedControl, and Threads row selection causes zero horizontal shift", async ({
+  test("Wave 4D geometric gates: Inbox tabs & Open Full Doc fit without clipping, Library list uses blocky SegmentedControl, and Inbox system row selection causes zero horizontal shift", async ({
     page,
     request,
   }) => {
@@ -630,7 +636,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
         adeKind: "bb",
         externalThreadId: `w4d-t1-${suffix}`,
         title: `W4D Alpha-${suffix}`,
-        status: "running",
+        status: "failed",
       },
     });
     const b2 = await apiJson<{ binding: { id: string } }>(request, "POST", "/api/v1/thread-bindings", {
@@ -639,7 +645,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
         adeKind: "paseo",
         externalThreadId: `w4d-t2-${suffix}`,
         title: `W4D Beta-${suffix}`,
-        status: "waiting_input",
+        status: "failed",
       },
     });
     expect(b1.status).toBe(201);
@@ -708,15 +714,16 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
         await page.keyboard.press("Escape");
         await expect(page.getByTestId("library-list-pane")).toBeVisible();
 
-        // 3. Threads symmetric p-2 margins & zero horizontal shift on row selection
-        await page.goto("/threads");
-        const threadsPane = page.getByTestId("threads-list-pane");
-        await expect(threadsPane).toBeVisible();
+        // 3. Inbox System tab symmetric p-2 margins & zero horizontal shift on row selection
+        await page.goto("/inbox");
+        await page.getByTestId("inbox-pill-tab-system").click();
+        const systemPane = page.getByTestId("inbox-list-pane");
+        await expect(systemPane).toBeVisible();
 
-        const alphaRow = threadsPane.locator('[data-testid="thread-list-row"]', {
+        const alphaRow = systemPane.locator('[data-slot="master-list-row"]', {
           hasText: `W4D Alpha-${suffix}`,
         });
-        const betaRow = threadsPane.locator('[data-testid="thread-list-row"]', {
+        const betaRow = systemPane.locator('[data-slot="master-list-row"]', {
           hasText: `W4D Beta-${suffix}`,
         });
         await expect(alphaRow).toBeVisible();
@@ -735,7 +742,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
 
         const afterTitleBox = await targetTitleSpan.boundingBox();
         const selectedRowBox = await targetRow.boundingBox();
-        const paneBox = await threadsPane.boundingBox();
+        const paneBox = await systemPane.boundingBox();
         expect(afterTitleBox).not.toBeNull();
         expect(selectedRowBox).not.toBeNull();
         expect(paneBox).not.toBeNull();
@@ -830,10 +837,10 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       });
       expect(prefRes.status).toBe(200);
 
-      // 1. Split-pane flush-left wall alignment under centered preference (/threads & /library?view=list)
+      // 1. Split-pane flush-left wall alignment under centered preference (/inbox & /library?view=list)
       await page.setViewportSize({ width: 1440, height: 900 });
       for (const [route, paneTestId] of [
-        ["/threads", "threads-list-pane"],
+        ["/inbox?tab=clips", "inbox-list-pane"],
         ["/library?view=list", "library-list-pane"],
       ] as const) {
         await page.goto(route);
@@ -901,28 +908,18 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       expect(typoBox!.y).toBeGreaterThanOrEqual(topbarBox!.y + topbarBox!.height - 1);
       await page.keyboard.press("Escape");
 
-      // 5. MasterListPane unified rounded-card rows & zero floating group border-b (non-vacuous: assert real rows & headers exist)
-      await page.goto("/threads");
-      const threadsPane = page.getByTestId("threads-list-pane");
-      await expect(threadsPane).toBeVisible();
-      const threadsGroupHeaders = threadsPane.locator('[data-slot="master-list-group-header"]');
-      await expect(threadsGroupHeaders.first()).toBeVisible();
-      expect(await threadsGroupHeaders.count()).toBeGreaterThan(0);
-      const threadsGroupDividerCount = await threadsGroupHeaders.evaluateAll((els) =>
-        els.filter((el) => Number.parseFloat(getComputedStyle(el).borderBottomWidth) > 0).length,
-      );
-      expect(threadsGroupDividerCount).toBe(0);
+      // 5. MasterListPane unified rounded-card rows & zero floating group border-b (non-vacuous: assert real rows exist)
+      await page.goto("/library?view=list");
+      const libraryPane = page.getByTestId("library-list-pane");
+      await expect(libraryPane).toBeVisible();
+      await expect(libraryPane.locator('[data-slot="master-list-row"]').first()).toBeVisible();
+      await expect(libraryPane.locator('[data-slot="master-list-group-header"]')).toHaveCount(0);
 
       await page.goto("/inbox?tab=clips");
       const inboxPane = page.getByTestId("inbox-list-pane");
       await expect(inboxPane).toBeVisible();
       await expect(inboxPane.locator('[data-slot="master-list-row"]').first()).toBeVisible();
-      const inboxGroupDividerCount = await inboxPane
-        .locator('[data-slot="master-list-group-header"]')
-        .evaluateAll((els) =>
-          els.filter((el) => Number.parseFloat(getComputedStyle(el).borderBottomWidth) > 0).length,
-        );
-      expect(inboxGroupDividerCount).toBe(0);
+      await expect(inboxPane.locator('[data-slot="master-list-group-header"]')).toHaveCount(0);
 
       // 6. Width option honesty: zero fake options on split-pane/board; active on grid/trash/daily
       await page.goto("/library?view=list");
@@ -973,7 +970,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
     }
   });
 
-  test("Wave 0 Chrome Restraint, Sidebar Customization Persistence & Threads Filter Gate", async ({
+  test("Wave 0 Chrome Restraint, Sidebar Customization Persistence & Inbox Filter Gate", async ({
     page,
     request,
   }) => {
@@ -994,57 +991,71 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
     expect(docRes.status).toBe(201);
     const docId = docRes.body.document.id;
 
+    const clipRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_inbox",
+          kind: "clip",
+          title: `Wave 0 Filter Clip-${suffix}`,
+          contentMarkdown: "Inbox clip verifying filter popover trigger.",
+        },
+      },
+    );
+    expect(clipRes.status).toBe(201);
+    const clipId = clipRes.body.document.id;
+
     try {
-      // Start from the shipped sidebar defaults: Threads is badge-gated (hidden from the primary
-      // rail while idle, available from the More menu).
+      // Seed Projects as hidden in the primary rail so it appears inside the More menu and can be promoted back.
       await apiJson(request, "PATCH", "/api/v1/preferences", {
-        data: { sidebar: { hiddenPrimaryNav: [], badgedPrimaryNav: ["threads"] } },
+        data: { sidebar: { hiddenPrimaryNav: ["projects"], badgedPrimaryNav: [] } },
       });
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto("/daily");
-      const threadsNavLink = page.locator("aside").getByRole("link", { name: "AI 线程" });
+      const projectsNavLink = page.locator("aside").getByRole("link", { name: "项目" });
 
       // 1. Sidebar customization lives inside Preferences -> Behavior & Sidebar and really persists
-      // through PATCH /api/v1/preferences: switching Threads to "always" shows it and survives reload.
+      // through PATCH /api/v1/preferences: switching Projects to "always" shows it and survives reload.
       await expect(page.getByTestId("sidebar-more-nav-trigger")).toBeVisible();
-      await expect(threadsNavLink).toHaveCount(0);
+      await expect(projectsNavLink).toHaveCount(0);
       await page.keyboard.press(`${MOD_KEY}+,`);
       const prefsDialog = page.locator('[role="dialog"]').first();
       await expect(prefsDialog).toBeVisible();
       await prefsDialog.getByRole("button", { name: "行为与侧栏" }).click();
       const customizePanel = page.getByTestId("sidebar-customize-popover");
       await expect(customizePanel).toBeVisible();
-      const threadsItem = customizePanel.getByTestId("sidebar-customize-item-threads");
-      await expect(threadsItem).toBeVisible();
+      const projectsItem = customizePanel.getByTestId("sidebar-customize-item-projects");
+      await expect(projectsItem).toBeVisible();
 
-      const showThreadsPatch = page.waitForResponse(
+      const showProjectsPatch = page.waitForResponse(
         (res) => res.url().includes("/api/v1/preferences") && res.request().method() === "PATCH",
       );
-      await threadsItem.getByRole("combobox", { name: "AI 线程" }).click();
+      await projectsItem.getByRole("combobox", { name: "项目" }).click();
       await page.getByRole("option", { name: "始终显示", exact: true }).click();
-      expect((await showThreadsPatch).status()).toBe(200);
+      expect((await showProjectsPatch).status()).toBe(200);
       await page.keyboard.press("Escape");
-      await expect(threadsNavLink).toBeVisible();
+      await expect(projectsNavLink).toBeVisible();
 
       await page.reload();
-      await expect(threadsNavLink).toBeVisible();
-      await expect(page.getByTestId("sidebar-more-nav-trigger")).toBeVisible();
+      await expect(projectsNavLink).toBeVisible();
 
-      // Switch back to the shipped default so the workspace stays clean.
+      // Switch back to hidden to verify two-way persistence before cleanup restores shipped defaults.
       await page.keyboard.press(`${MOD_KEY}+,`);
       const resetDialog = page.locator('[role="dialog"]').first();
       await expect(resetDialog).toBeVisible();
       await resetDialog.getByRole("button", { name: "行为与侧栏" }).click();
       const resetPanel = page.getByTestId("sidebar-customize-popover");
-      const resetThreadsItem = resetPanel.getByTestId("sidebar-customize-item-threads");
-      const hideThreadsPatch = page.waitForResponse(
+      const resetProjectsItem = resetPanel.getByTestId("sidebar-customize-item-projects");
+      const hideProjectsPatch = page.waitForResponse(
         (res) => res.url().includes("/api/v1/preferences") && res.request().method() === "PATCH",
       );
-      await resetThreadsItem.getByRole("combobox", { name: "AI 线程" }).click();
-      await page.getByRole("option", { name: "有动态时显示", exact: true }).click();
-      expect((await hideThreadsPatch).status()).toBe(200);
+      await resetProjectsItem.getByRole("combobox", { name: "项目" }).click();
+      await page.getByRole("option", { name: "隐藏", exact: true }).click();
+      expect((await hideProjectsPatch).status()).toBe(200);
       await page.keyboard.press("Escape");
-      await expect(threadsNavLink).toHaveCount(0);
+      await expect(projectsNavLink).toHaveCount(0);
 
       // 2. Daily topbar restraint: reviewed toggle folded into date popover, zero header clutter
       const dailyHeader = page.getByTestId("daily-header");
@@ -1053,12 +1064,12 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       await expect(page.getByTestId("daily-reviewed-toggle")).toBeVisible();
       await page.keyboard.press("Escape");
 
-      // 3. Threads compact filter popover replaces 2-row segmented filter clutter
-      await page.goto("/threads");
-      const filterTrigger = page.getByTestId("threads-filter-trigger");
+      // 3. Inbox compact filter popover replaces cluttered filter controls
+      await page.goto("/inbox?tab=clips");
+      const filterTrigger = page.getByTestId("inbox-filter-trigger");
       await expect(filterTrigger).toBeVisible();
       await filterTrigger.click();
-      await expect(page.getByTestId("threads-filter-popover")).toBeVisible();
+      await expect(page.getByTestId("unified-filter-dimensions")).toBeVisible();
       await page.keyboard.press("Escape");
 
       // 4. Document topbar restraint & reading column width protection (>= 620px with right rail open)
@@ -1074,13 +1085,17 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       await apiJson(request, "PATCH", "/api/v1/preferences", {
         data: {
           sidebar: {
-            primaryNavOrder: ["inbox", "daily", "tasks", "library", "threads"],
+            primaryNavOrder: ["inbox", "daily", "tasks", "projects", "library"],
             hiddenPrimaryNav: [],
+            badgedPrimaryNav: [],
             collapsedSections: ["tags"],
             badgeStyle: "count",
           },
         },
       }).catch(() => undefined);
+      await apiJson(request, "DELETE", `/api/v1/documents/${clipId}?hard=true`).catch(
+        () => undefined,
+      );
       await apiJson(request, "DELETE", `/api/v1/documents/${docId}?hard=true`).catch(
         () => undefined,
       );

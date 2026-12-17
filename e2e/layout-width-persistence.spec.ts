@@ -210,12 +210,20 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
     await page.reload();
     await expect(page.locator("table")).toBeVisible();
 
-    // --- /inbox: Seed a clip so Inbox queue renders tabs, verify tab written to URL & persisted across reload ---
-    await seeder.createDocument({
+    // --- /inbox: Seed a clip & failed binding so Inbox queue renders tabs, verify tab written to URL & persisted across reload ---
+    const clipDoc = await seeder.createDocument({
       spaceId: "spc_inbox",
       kind: "clip",
       title: "V56 Inbox Tab Persist Clip",
       contentMarkdown: "Inbox clip body for persistence test",
+    });
+    await seeder.createBinding({
+      target: { entityType: "document", entityId: clipDoc.id },
+      adeKind: "cindy",
+      externalThreadId: `v56-sys-${Date.now()}`,
+      title: "V56 System Tab Persist Failure",
+      status: "failed",
+      lastSummary: "Persistence verification failure item",
     });
     await page.goto("/inbox");
     const clipsTab = page.getByRole("button", { name: /待归档捕获/ });
@@ -228,20 +236,12 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
       "true",
     );
 
-    // --- /threads: Conflicts mode persists across reload ---
-    await page.goto("/threads");
-    await page.getByRole("button", { name: /冲突雷达/ }).click();
-    await expect
-      .poll(async () => {
-        const res = await apiJson<UserPreferencesRecord>(request, "GET", "/api/v1/preferences");
-        return res.body.preferences.threads.viewMode;
-      })
-      .toBe("conflicts");
-
+    await page.getByTestId("inbox-pill-tab-system").click();
+    await expect(page).toHaveURL(/tab=system/);
     await page.reload();
-    await expect(page.getByRole("button", { name: /冲突雷达/ })).toHaveAttribute(
-      "data-pressed",
-      "",
+    await expect(page.getByTestId("inbox-pill-tab-system")).toHaveAttribute(
+      "aria-pressed",
+      "true",
     );
   });
 

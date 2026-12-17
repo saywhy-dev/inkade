@@ -28,6 +28,7 @@ export function useDocumentDetailController(
   initialMode: MobileCanvasMode,
   initialNodeId?: string,
   initialCommentId?: string,
+  initialReviewDiff?: boolean,
 ) {
   const connectionStatus = useAppStore((s) => s.connection.status);
   const isOnline = useAppStore((s) => s.isOnline);
@@ -65,6 +66,7 @@ export function useDocumentDetailController(
     initialMode,
     initialNodeId,
     initialCommentId,
+    initialReviewDiff,
     document: queries.document,
     outlineNodes: queries.outlineNodes,
     outlineLoading: queries.outlineQuery.isLoading,

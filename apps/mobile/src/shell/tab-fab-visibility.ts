@@ -97,11 +97,9 @@ function canShowTabsFloatingFab(input: TabsFloatingFabVisibilityInput): boolean 
   const lastSegment = input.segments[input.segments.length - 1]?.toLowerCase() ?? "";
 
   if (
-    lastSegment === "threads" ||
     cleanPath === "" ||
     cleanPath === "/" ||
-    cleanPath === "/(tabs)" ||
-    cleanPath.endsWith("/threads")
+    cleanPath === "/(tabs)"
   ) {
     return false;
   }
@@ -144,8 +142,8 @@ export function resolveTabsFloatingFabContext(
 
 /**
  * Determines whether the global contextual `+` FAB should be shown over the bottom tab bar.
- * Hides while the soft keyboard is visible, on the secondary `/threads` route, on bare
- * bootstrap routes, and when Library displays read-only `trash`.
+ * Hides while the soft keyboard is visible, on bare bootstrap routes, and when Library displays
+ * read-only `trash`.
  */
 export function shouldShowTabsFloatingFab(input: TabsFloatingFabVisibilityInput): boolean {
   return resolveTabsFloatingFabContext(input) !== null;

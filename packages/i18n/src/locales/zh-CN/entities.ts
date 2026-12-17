@@ -21,7 +21,7 @@ export const zhCNEntities = {
     attachment_meta: "附件元数据",
     document_asset: "文档资产",
     document_artifact: "交互产物",
-    thread_binding: "AI 线程绑定",
+    thread_binding: "外部会话",
     calendar_event: "日历事件",
     context_pack: "上下文包",
     task_reminder: "任务提醒",

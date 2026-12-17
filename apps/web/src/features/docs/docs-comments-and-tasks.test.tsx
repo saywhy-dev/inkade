@@ -625,7 +625,7 @@ describe("Docs V2 (EntityCommentRecord, EntityLinkRecord, TaskRecord + promoteCh
       ) ?? null;
     const replyTextarea = (root: ParentNode, id: string): HTMLTextAreaElement | null =>
       card(root, id)?.querySelector<HTMLTextAreaElement>(
-        'textarea[placeholder="Reply or add follow-up context for Agent…"]',
+        'textarea[placeholder="Reply to comment…"]',
       ) ?? null;
     const isEditingCard = (root: ParentNode, id: string): boolean =>
       card(root, id)?.getAttribute("data-marginalia-editing") === "true";

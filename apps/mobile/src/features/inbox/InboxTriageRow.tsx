@@ -7,6 +7,7 @@ import {
   type AuditBatchId,
   type DocumentKind,
   type DocumentSummary,
+  type EntityRef,
   type Space,
   type SwipeActionSpec,
 } from "@inkade/core";
@@ -60,9 +61,11 @@ function renderInboxDocumentKindIcon(
 export interface InboxTriageRowProps {
   readonly entry: MobileInboxEntry;
   readonly space: Space | undefined;
+  readonly spaces?: readonly Space[] | undefined;
   readonly kindLabel: string;
   readonly locale: string;
   readonly hapticsEnabled: boolean;
+  readonly isOperatorReadOnly?: boolean | undefined;
   readonly readingProgress?: number | undefined;
   readonly onOpenClip: (doc: DocumentSummary) => void;
   readonly onArchive: (doc: DocumentSummary) => void;
@@ -70,16 +73,21 @@ export interface InboxTriageRowProps {
   readonly onTrash: (doc: DocumentSummary) => void;
   readonly onSnooze?: ((doc: DocumentSummary) => void) | undefined;
   readonly onUnsnooze?: ((doc: DocumentSummary) => void) | undefined;
-  readonly onApproveBinding?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onApproveBinding?: ((binding: AdeThreadBinding, note?: string) => void) | undefined;
+  readonly onAdjustBinding?: ((binding: AdeThreadBinding, note: string) => void) | undefined;
   readonly onRejectBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onUndoBindingApproval?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onRetryBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onArchiveBinding?: ((binding: AdeThreadBinding) => void) | undefined;
-  readonly onOpenThread?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onCancelBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onOpenConflict?: ((entry: MobileInboxConflictEntry) => void) | undefined;
   readonly onOpenDigest?: ((doc: DocumentSummary) => void) | undefined;
+  readonly onOpenDigestDiff?: ((doc: DocumentSummary) => void) | undefined;
   readonly onUndoDigestBatch?: ((batchId: AuditBatchId) => void) | undefined;
   readonly onOpenCommentReply?: ((entry: MobileInboxCommentReplyEntry) => void) | undefined;
+  readonly onOpenTarget?:
+    | ((target: EntityRef, options?: { readonly reviewDiff?: boolean | undefined }) => void)
+    | undefined;
 }
 
 function buildDocRowMeta(input: {
@@ -170,6 +178,7 @@ function InboxDocumentRow({
   kindLabel,
   locale,
   hapticsEnabled,
+  isOperatorReadOnly,
   readingProgress,
   onOpenClip,
   onArchive,
@@ -183,6 +192,7 @@ function InboxDocumentRow({
   readonly kindLabel: string;
   readonly locale: string;
   readonly hapticsEnabled: boolean;
+  readonly isOperatorReadOnly?: boolean | undefined;
   readonly readingProgress: number | undefined;
   readonly onOpenClip: (doc: DocumentSummary) => void;
   readonly onArchive: (doc: DocumentSummary) => void;
@@ -204,24 +214,28 @@ function InboxDocumentRow({
   const meta = buildDocRowMeta({ item, space, locale, kindLabel, theme });
 
   const leftSwipeActions: MobileSwipeAction[] = [];
-  if (snoozedUntil === null && onSnooze) {
-    leftSwipeActions.push({
-      key: "snooze",
-      label: t("mobile.inbox.swipeSnooze"),
-      tone: "warning",
-      testID: `inbox-swipe-snooze-${doc.id}`,
-      icon: <ClockCircleIcon size={SWIPE_ACTION_ICON_SIZE} color={theme.colors.warning} />,
-      onPress: () => onSnooze(doc),
-    });
+  if (!isOperatorReadOnly) {
+    if (snoozedUntil === null && onSnooze) {
+      leftSwipeActions.push({
+        key: "snooze",
+        label: t("mobile.inbox.swipeSnooze"),
+        tone: "warning",
+        testID: `inbox-swipe-snooze-${doc.id}`,
+        icon: <ClockCircleIcon size={SWIPE_ACTION_ICON_SIZE} color={theme.colors.warning} />,
+        onPress: () => onSnooze(doc),
+      });
+    }
+    leftSwipeActions.push(
+      ...getSwipeActionSpecs("inbox", "left").map((spec) =>
+        mapInboxSwipeSpec(spec, doc, t, theme, onArchive, onMove, onTrash),
+      ),
+    );
   }
-  leftSwipeActions.push(
-    ...getSwipeActionSpecs("inbox", "left").map((spec) =>
-      mapInboxSwipeSpec(spec, doc, t, theme, onArchive, onMove, onTrash),
-    ),
-  );
-  const rightSwipeActions = getSwipeActionSpecs("inbox", "right").map((spec) =>
-    mapInboxSwipeSpec(spec, doc, t, theme, onArchive, onMove, onTrash),
-  );
+  const rightSwipeActions = isOperatorReadOnly
+    ? []
+    : getSwipeActionSpecs("inbox", "right").map((spec) =>
+        mapInboxSwipeSpec(spec, doc, t, theme, onArchive, onMove, onTrash),
+      );
 
   return (
     <MobileRow
@@ -243,6 +257,7 @@ function InboxDocumentRow({
             size="sm"
             compact
             variant="tonal"
+            disabled={Boolean(isOperatorReadOnly)}
             label={t("mobile.inbox.unsnoozeAction")}
             onPress={() => onUnsnooze(doc)}
           />
@@ -266,9 +281,11 @@ function InboxDocumentRow({
 export function InboxTriageRow({
   entry,
   space,
+  spaces,
   kindLabel,
   locale,
   hapticsEnabled,
+  isOperatorReadOnly,
   readingProgress,
   onOpenClip,
   onArchive,
@@ -277,15 +294,18 @@ export function InboxTriageRow({
   onSnooze,
   onUnsnooze,
   onApproveBinding,
+  onAdjustBinding,
   onRejectBinding,
   onUndoBindingApproval,
   onRetryBinding,
   onArchiveBinding,
-  onOpenThread,
+  onCancelBinding,
   onOpenConflict,
   onOpenDigest,
+  onOpenDigestDiff,
   onUndoDigestBatch,
   onOpenCommentReply,
+  onOpenTarget,
 }: InboxTriageRowProps): React.ReactElement {
   if (entry.kind === "clip") {
     return (
@@ -295,6 +315,7 @@ export function InboxTriageRow({
         kindLabel={kindLabel}
         locale={locale}
         hapticsEnabled={hapticsEnabled}
+        isOperatorReadOnly={isOperatorReadOnly}
         readingProgress={readingProgress}
         onOpenClip={onOpenClip}
         onArchive={onArchive}
@@ -311,17 +332,22 @@ export function InboxTriageRow({
       entry={entry}
       locale={locale}
       hapticsEnabled={hapticsEnabled}
+      spaces={spaces}
+      isOperatorReadOnly={isOperatorReadOnly}
       onApproveBinding={onApproveBinding}
+      onAdjustBinding={onAdjustBinding}
       onRejectBinding={onRejectBinding}
       onUndoBindingApproval={onUndoBindingApproval}
       onRetryBinding={onRetryBinding}
       onArchiveBinding={onArchiveBinding}
-      onOpenThread={onOpenThread}
+      onCancelBinding={onCancelBinding}
       onOpenConflict={onOpenConflict}
       onOpenDigest={onOpenDigest}
+      onOpenDigestDiff={onOpenDigestDiff}
       onUndoDigestBatch={onUndoDigestBatch}
       onUnsnooze={onUnsnooze}
       onOpenCommentReply={onOpenCommentReply}
+      onOpenTarget={onOpenTarget}
     />
   );
 }

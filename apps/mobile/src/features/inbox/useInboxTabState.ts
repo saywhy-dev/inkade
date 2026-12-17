@@ -7,10 +7,11 @@ import {
   useInkadeInboxFeed,
   useInkadeSpaces,
   useInkadeThreadBindings,
+  useSessionCapabilities,
   useSyncConflicts,
   useSyncEngineState,
 } from "@inkade/sdk/react";
-import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type {
   MobileHeaderSyncStatus,
   MobileSegmentedOption,
@@ -80,19 +81,53 @@ function buildInboxSegmentOptions(
   ];
 }
 
-export function useInboxTabState() {
+export interface UseInboxTabStateOptions {
+  readonly initialTab?: string | undefined;
+  readonly initialThreadId?: string | undefined;
+}
+
+function resolveInitialInboxSegment(options?: UseInboxTabStateOptions): MobileInboxSegment {
+  const rawTab = options?.initialTab?.trim();
+  if (rawTab === "pending" || rawTab === "clips" || rawTab === "snoozed" || rawTab === "sync") {
+    return rawTab;
+  }
+  return "pending";
+}
+
+export function useInboxTabState(options?: UseInboxTabStateOptions) {
   const { t } = useInkadeTranslation();
   const isConnected = useAppStore((s) => s.connection.status === "connected");
   const isOnline = useAppStore((s) => s.isOnline);
+  const sessionExpired = useAppStore((s) => s.sessionExpired);
   const isSyncingQueue = useAppStore((s) => s.isSyncingQueue);
   const deadLetterMutationCount = useAppStore((s) => s.deadLetterMutationCount);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const connection = useAppStore((s) => s.connection);
   const whoami = connection.status === "connected" ? connection.whoami : null;
+  const sessionCaps = useSessionCapabilities(
+    isConnected && isOnline ? { enabled: true } : { whoami },
+  );
+  const isOperatorReadOnly =
+    !isConnected ||
+    sessionExpired ||
+    (isOnline && (sessionCaps.isPending || sessionCaps.isError)) ||
+    sessionCaps.isOperatorReadOnly;
   const isAdminPrincipal =
     whoami?.scope.permission === "admin" && whoami.scope.spaceIds === "*";
 
-  const [segment, setSegment] = useState<MobileInboxSegment>("pending");
+  const [segment, setSegment] = useState<MobileInboxSegment>(() =>
+    resolveInitialInboxSegment(options),
+  );
+  const focusedThreadId = options?.initialThreadId?.trim() || null;
+
+  useEffect(() => {
+    const rawTab = options?.initialTab?.trim();
+    if (rawTab === "pending" || rawTab === "clips" || rawTab === "snoozed" || rawTab === "sync") {
+      setSegment(rawTab);
+    } else if (focusedThreadId) {
+      setSegment("pending");
+    }
+  }, [focusedThreadId, options?.initialTab]);
   const [activeClip, setActiveClip] = useState<DocumentSummary | null>(null);
   const [movingDoc, setMovingDoc] = useState<DocumentSummary | null>(null);
   const [archiveNoteTarget, setArchiveNoteTarget] = useState<DocumentSummary | null>(null);
@@ -145,6 +180,7 @@ export function useInboxTabState() {
   const syncState = useSyncEngineState();
   const { conflicts } = useSyncConflicts();
   const actions = useMobileInboxActions({
+    isOperatorReadOnly,
     onOpenArchiveNote: handleOpenArchiveNote,
     onApprovalChanged: handleApprovalChanged,
     onApprovalUndone: handleApprovalUndone,
@@ -258,6 +294,8 @@ export function useInboxTabState() {
   return {
     segment,
     setSegment,
+    focusedThreadId,
+    isOperatorReadOnly,
     activeClip,
     setActiveClip,
     movingDoc,

@@ -25,8 +25,7 @@ export type PersistedPaneId =
   | "sidebar"
   | "inspector"
   | "libraryList"
-  | "inboxList"
-  | "threadsList";
+  | "inboxList";
 
 export type AppearanceSyncFieldKey =
   | "shellStyle"

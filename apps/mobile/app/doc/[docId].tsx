@@ -36,11 +36,13 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
     readonly mode?: string | string[];
     readonly nodeId?: string | string[];
     readonly commentId?: string | string[];
+    readonly reviewDiff?: string | string[];
   }>();
   const rawDocId = firstSearchParam(params.docId)?.trim();
   const initialMode = firstSearchParam(params.mode) === "edit" ? "edit" : "read";
   const initialNodeId = firstSearchParam(params.nodeId)?.trim() || undefined;
   const initialCommentId = firstSearchParam(params.commentId)?.trim() || undefined;
+  const initialReviewDiff = firstSearchParam(params.reviewDiff) === "true";
   const documentId: DocumentId | undefined = rawDocId ? asDocumentId(rawDocId) : undefined;
 
   const ctrl = useDocumentDetailController(
@@ -48,6 +50,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
     initialMode,
     initialNodeId,
     initialCommentId,
+    initialReviewDiff,
   );
   const { document } = ctrl;
   const keyboardHeight = useActiveKeyboardHeight();

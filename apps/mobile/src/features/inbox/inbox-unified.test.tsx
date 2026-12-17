@@ -138,7 +138,7 @@ function buildInboxSeed() {
     documentId: null,
     summary: null,
     citations: [],
-    errorMessage: "AI gateway timed out",
+    errorMessage: "Unhandled TypeError: secret SQL trace at worker.ts:91",
     dismissedAt: null,
     durationMs: 1200,
     startedAt: SEED_FIXED_ISO,
@@ -176,7 +176,12 @@ describe("Unified Inbox pending triage buckets", () => {
     expect(screen.getByTestId("inbox-seg-pending").getAttribute("aria-selected")).toBe("true");
     await screen.waitFor(() => screen.queryByTestId("inbox-approval-thr_inbox_approval"));
     expect(screen.getByTestId("inbox-failed-thr_inbox_failed")).toBeTruthy();
-    expect(screen.getByTestId("inbox-briefing-failed-brf_fail_inbox_1")).toBeTruthy();
+    const briefingRow = screen.getByTestId("inbox-briefing-failed-brf_fail_inbox_1");
+    expect(briefingRow).toBeTruthy();
+    expect(briefingRow.textContent).not.toContain("Unhandled TypeError");
+    expect(briefingRow.textContent).not.toContain("secret SQL trace");
+    expect(briefingRow.textContent).not.toContain("worker.ts");
+    expect(briefingRow.textContent).toContain(enUS.inbox.briefingFailedTitle);
     expect(screen.getByTestId("inbox-digest-doc_digest_1")).toBeTruthy();
     expect(screen.getByTestId("inbox-comment-cmt_reply_inbox_1")).toBeTruthy();
     expect(

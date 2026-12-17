@@ -103,7 +103,6 @@ describe("resolveMobileRouteMeta", () => {
     for (const [path, expected] of [
       ["/tasks", t("nav.tasks")],
       ["/inbox", t("nav.inbox")],
-      ["/threads", t("nav.threads")],
       ["/settings", t("common.settings")],
     ] as const) {
       expect(meta(path).label).toBe(expected);

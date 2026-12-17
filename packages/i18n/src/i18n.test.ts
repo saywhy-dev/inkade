@@ -74,7 +74,7 @@ describe("@inkade/i18n", () => {
     expect(t("nav.inbox")).toBe("收件箱");
     expect(t("nav.dailyToday")).toBe("今日");
     expect(t("nav.library")).toBe("知识库");
-    expect(t("nav.threads")).toBe("AI 线程");
+    expect(t("nav.projects")).toBe("项目");
     expect(t("nav.tasks")).toBe("待办");
     expect(t("nav.newSpace")).toBe("新建空间");
     expect(t("nav.spaceActions")).toBe("空间操作");
@@ -362,7 +362,7 @@ describe("@inkade/i18n", () => {
         "Clipped articles keep body editing read-only. Highlights and notes stay available.",
       ],
       "mobile.inbox.briefingRetry": ["重新生成", "Retry briefing"],
-      "mobile.threads.releaseLease": ["释放租约", "Release lease"],
+      "mobile.threads.canceledToast": ["已停止", "Stopped"],
       "mobile.projects.milestoneDeleteTitle": ["删除这条里程碑？", "Delete this milestone?"],
       "mobile.library.savedViewReadOnlyNotice": [
         "保存视图支持客户端只读展示。",

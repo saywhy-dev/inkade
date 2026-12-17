@@ -338,18 +338,21 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     await page.goto("/tasks");
     await expect(page.getByRole("heading", { name: "待办", exact: true })).toBeVisible();
 
-    // Quick-syntax live preview before submit (V8: List quick-add collapsed by default until N / + Add)
+    // Quick-syntax live preview before submit (unified QuickCapture modal in task mode via N)
     await page.keyboard.press("n");
-    const quickInput = page.getByPlaceholder("快速新增今日待办（按 N 聚焦，支持内联 #标签）…");
+    const quickCapture = page.getByTestId("quick-capture-dialog");
+    await expect(quickCapture).toBeVisible();
+    const quickInput = quickCapture.getByTestId("quick-capture-title-input");
     const syntaxTaskTitle = `企业看板任务-${suffix}`;
     await quickInput.fill(`${syntaxTaskTitle} !p1 @tomorrow ~30m #release every weekdays`);
-    const previewStrip = page.getByTestId("quick-syntax-preview");
+    const previewStrip = quickCapture.getByTestId("quick-syntax-preview");
     await expect(previewStrip).toBeVisible();
     await expect(previewStrip).toContainText("P1");
     await expect(previewStrip).toContainText(tomorrow);
     await expect(previewStrip).toContainText("30m");
     await expect(previewStrip).toContainText("工作日");
-    await page.getByRole("button", { name: "添加", exact: true }).click();
+    await quickCapture.getByRole("button", { name: "创建待办", exact: true }).click();
+    await expect(quickCapture).toHaveCount(0);
     await expect(page.getByText(syntaxTaskTitle).first()).toBeVisible();
 
     // Complete recurring task -> spawns next week's occurrence -> Undo cleanly
@@ -507,13 +510,14 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     await expect(outliner).toBeVisible();
     await page.getByRole("button", { name: "新建节点" }).click();
     await page.keyboard.type("/");
-    await expect(page.locator("[data-inkade-ui-overlay]")).toBeVisible();
-    await expect(page.locator("[data-inkade-ui-overlay]")).toContainText(/Callout|提示/);
+    const outlineMenu = page.locator('[data-slot="outline-trigger-menu"]');
+    await expect(outlineMenu).toBeVisible();
+    await expect(outlineMenu).toContainText(/Callout|提示/);
     await page.keyboard.press("Escape");
 
     await page.keyboard.press("Backspace");
     await page.keyboard.type("@今天");
-    await expect(page.locator("[data-inkade-ui-overlay]")).toContainText("今天");
+    await expect(outlineMenu).toContainText("今天");
     await page.keyboard.press("Escape");
   });
 
@@ -669,7 +673,9 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
       runningSince: runningSinceIso,
     });
 
-    await page.goto("/threads");
+    await page.goto(`/docs/${articleId}`);
+    await page.getByRole("button", { name: "切换右侧上下文检查器" }).click();
+    await page.locator('[data-inspector-tab="activity"]').click();
     const timerEl = page.locator('[data-slot="thinking-indicator-timer"]').first();
     await expect(timerEl).toBeVisible();
     const parseMmSs = (raw: string): number => {
@@ -819,7 +825,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
       ["/tasks", page.getByRole("heading", { name: "待办", exact: true })],
       ["/library", page.getByRole("heading", { name: "知识库" })],
       ["/inbox", page.locator('nav[aria-label="当前位置面包屑"]', { hasText: "收件箱" })],
-      ["/threads", page.locator('nav[aria-label="当前位置面包屑"]', { hasText: "AI 线程" })],
+      ["/projects", page.locator('nav[aria-label="当前位置面包屑"]', { hasText: "项目" })],
     ] as const;
     for (const [route, readyLoc] of mobileChecks) {
       await page.goto(route);

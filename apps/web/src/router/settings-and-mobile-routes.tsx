@@ -26,13 +26,6 @@ const LazyMobileEditorCanvasPage = lazyNamed(
   "MobileEditorCanvasPage",
 );
 
-const connectRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/connect",
-  staticData: SETTINGS_ROUTE_STATIC_DATA,
-  component: () => <Navigate params={{ section: "integrations" }} replace to="/settings/$section" />,
-});
-
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings",
@@ -87,7 +80,6 @@ const mobileEditorDocRoute = createRoute({
 });
 
 export const settingsAndMobileRoutes = [
-  connectRoute,
   settingsRoute,
   settingsSectionRoute,
   mobileEditorPreloadRoute,

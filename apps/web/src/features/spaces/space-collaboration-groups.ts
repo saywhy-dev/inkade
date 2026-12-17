@@ -14,10 +14,14 @@ import type { SpaceCollabGroup } from "./types.ts";
 
 /** Single source of truth for Space Collaboration count across SpaceHubHeader and SpaceOverviewDrawer. */
 export function resolveSpaceCollaborationTotal(
-  summary: Pick<SpaceSummaryResponse, "activeThreadCount" | "openCommentCount"> | undefined,
+  summary:
+    | (Pick<SpaceSummaryResponse, "activeThreadCount" | "openCommentCount"> & {
+        readonly waitingThreadCount?: number | undefined;
+      })
+    | undefined,
 ): number | undefined {
   if (!summary) return undefined;
-  return summary.activeThreadCount + summary.openCommentCount;
+  return summary.activeThreadCount + (summary.waitingThreadCount ?? 0) + summary.openCommentCount;
 }
 
 const ACTIVE_THREAD_STATUSES = new Set<AdeThreadStatus>(["queued", "running", "waiting_input"]);

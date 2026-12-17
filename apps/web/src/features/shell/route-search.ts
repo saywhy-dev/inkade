@@ -3,14 +3,13 @@ import { asId, type BrandedId, ID_PREFIXES, type IdPrefix, isPrefixedId } from "
 import {
   commentColorSchema,
   dailyViewModeSchema,
-  inboxTabSchema,
+  INBOX_TABS,
   librarySortBySchema,
   projectStatusSchema,
   tasksBoardGroupBySchema,
   tasksGroupFilterSchema,
   tasksStatusFilterSchema,
   tasksViewModeSchema,
-  threadsViewModeSchema,
 } from "@inkade/core";
 import { taskPrioritySchema } from "@inkade/core";
 import { documentKindSchema, libraryViewModeSchema, sortDirectionSchema } from "@inkade/core";
@@ -91,7 +90,8 @@ export const tasksSearchSchema = z.object({
 });
 export type TasksSearchParams = z.infer<typeof tasksSearchSchema>;
 
-const optionalInboxTabParam = optionalEnumParam(inboxTabSchema);
+export const inboxUrlTabSchema = z.enum([...INBOX_TABS, "system"]);
+const optionalInboxTabParam = optionalEnumParam(inboxUrlTabSchema);
 
 export const inboxSearchSchema = z.object({
   title: optionalStringParam.optional(),
@@ -126,17 +126,6 @@ export const librarySearchSchema = z.object({
 });
 export type LibrarySearchParams = z.infer<typeof librarySearchSchema>;
 
-const threadsAskViewSchema = z.enum(["all", "needs_me", "running", "stalled", "failed"]);
-
-export const threadsSearchSchema = z.object({
-  mode: optionalEnumParam(threadsViewModeSchema).optional(),
-  host: optionalStringParam.optional(),
-  q: optionalStringParam.optional(),
-  selectedId: optionalBrandedIdParam(ID_PREFIXES.threadBinding).optional(),
-  askView: optionalEnumParam(threadsAskViewSchema).optional(),
-});
-export type ThreadsSearchParams = z.infer<typeof threadsSearchSchema>;
-
 export const settingsSearchSchema = z.object({
   section: optionalStringParam.optional(),
   q: optionalStringParam.optional(),
@@ -169,6 +158,7 @@ export const docDetailSearchSchema = z.object({
   comment: optionalBrandedIdParam(ID_PREFIXES.entityComment).optional(),
   page: optionalPositiveIntParam.optional(),
   annotation: optionalStringParam.optional(),
+  reviewDiff: optionalBooleanParam.optional(),
 });
 export type DocDetailSearchParams = z.infer<typeof docDetailSearchSchema>;
 

@@ -24,9 +24,7 @@ export type WorkspaceNavRoutePath =
   | "/projects"
   | "/inbox"
   | "/library"
-  | "/threads"
   | "/graph"
-  | "/connect"
   | "/trash"
   | "/settings";
 
@@ -36,9 +34,7 @@ export const WORKSPACE_NAV_ROUTE_MAP: Readonly<Record<WorkspaceNavId, WorkspaceN
   projects: "/projects",
   inbox: "/inbox",
   library: "/library",
-  threads: "/threads",
   graph: "/graph",
-  connect: "/connect",
   trash: "/trash",
   settings: "/settings",
 };

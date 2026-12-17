@@ -149,9 +149,21 @@ export function canRetryThreadBinding(binding: Pick<AdeThreadBinding, "status">)
   return binding.status === "failed";
 }
 
+export type BindingEndActionKind = "stop" | "remove";
+
+/**
+ * Resolves mutually exclusive end action semantics: active bindings stop (`cancel`),
+ * finished bindings remove their record (`archive`), and archived bindings expose neither.
+ */
+export function resolveBindingEndActionKind(status: AdeThreadStatus): BindingEndActionKind | null {
+  if (isThreadSteerable(status)) return "stop";
+  if (status === "archived") return null;
+  return "remove";
+}
+
 /** Archived threads no longer expose the archive action. */
 export function canArchiveThreadBinding(binding: Pick<AdeThreadBinding, "status">): boolean {
-  return binding.status !== "archived";
+  return resolveBindingEndActionKind(binding.status) === "remove" || isThreadSteerable(binding.status);
 }
 
 /** Maps an ADE binding status into the mobile Threads filter tabs. */

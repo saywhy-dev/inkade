@@ -63,21 +63,11 @@ const NAV_COMMAND_DESCRIPTORS: Readonly<Record<WorkspaceNavId, NavCommandDescrip
     descriptionKey: "command.goLibraryDesc",
     keywords: ["library", "article", "spaces"],
   },
-  threads: {
-    labelKey: "command.goThreadsLabel",
-    descriptionKey: "command.goThreadsDesc",
-    keywords: ["threads", "ade", "agent", "mcp", "bindings"],
-  },
   graph: {
     labelKey: "graph.shortcutNav",
     descriptionKey: "graph.subtitle",
     keywords: ["graph", "webgl", "links", "knowledge"],
     keywordKeys: ["cmdk.keywordGraph"],
-  },
-  connect: {
-    labelKey: "command.goConnectLabel",
-    descriptionKey: "command.goConnectDesc",
-    keywords: ["connect", "mcp", "claude", "cursor", "codex", "opencode", "pack"],
   },
   trash: {
     labelKey: "common.trash",

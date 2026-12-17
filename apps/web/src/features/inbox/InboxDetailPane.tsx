@@ -1,10 +1,11 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeClient } from "@inkade/sdk/react";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, PaneHeader, Skeleton } from "@inkade/ui";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@inkade/ui";
 import { InboxIcon } from "@inkade/ui/icons";
 import React, { useCallback } from "react";
-import { TrackChangesSkeleton } from "../shell/ViewSkeletons.tsx";
+import { openInboxDocument, openInboxEntityTarget } from "./inbox-binding-helpers.ts";
 import { isExceptionInboxItem } from "./inbox-kind-registry.ts";
+import { InboxDetailSkeleton } from "./InboxSkeletons.tsx";
 import { InboxDocumentDetail } from "./InboxDocumentDetail.tsx";
 import { InboxThreadDetail } from "./InboxThreadDetail.tsx";
 import { InboxTriageMetaControls } from "./InboxTriageMetaControls.tsx";
@@ -12,34 +13,6 @@ import type { useInboxTriage } from "./useInboxTriage.ts";
 
 export interface InboxDetailPaneProps {
   readonly triage: ReturnType<typeof useInboxTriage>;
-}
-
-function InboxDetailLoadingPlaceholder(): React.ReactElement {
-  return (
-    <div aria-busy="true" className="flex h-full min-h-0 flex-col">
-      <PaneHeader
-        actions={
-          <div className="flex items-center gap-1.5">
-            <Skeleton className="h-6 w-16 rounded-md" />
-            <Skeleton className="h-6 w-20 rounded-md" />
-          </div>
-        }
-        seamGroup="inbox"
-      >
-        <Skeleton className="h-5 w-14 rounded-full" />
-        <Skeleton className="h-4 w-48" />
-      </PaneHeader>
-      <div className="mx-auto flex w-full max-w-[72ch] flex-col gap-5 px-4 py-6 lg:px-8">
-        <TrackChangesSkeleton />
-        <div className="flex max-w-[72ch] flex-col gap-3">
-          <Skeleton className="h-7 w-2/5 rounded-md" />
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-11/12" />
-          <Skeleton className="h-4 w-4/5" />
-        </div>
-      </div>
-    </div>
-  );
 }
 
 function InboxDetailDocumentBridge({
@@ -86,17 +59,44 @@ function InboxDetailDocumentBridge({
       markReadPending={triage.markReadMutation.isPending}
       metaControls={metaControls}
       moveMenuOpen={triage.moveMenuOpen}
-      onApplyReview={(doc, resolvedMarkdown) => triage.applyReviewMutation.mutate({ doc, resolvedMarkdown })}
-      onArchiveOut={(doc) => triage.archiveOutMutation.mutate(doc)}
+      onApplyReview={(doc, resolvedMarkdown) => {
+        if (!triage.isReadOnly) {
+          triage.applyReviewMutation.mutate({ doc, resolvedMarkdown });
+        }
+      }}
+      onArchiveOut={(doc) => {
+        if (!triage.isReadOnly) {
+          triage.archiveOutMutation.mutate(doc);
+        }
+      }}
       onBackToQueue={triage.backToQueueAndRestoreFocus}
-      onConvertToArticle={(doc) => triage.convertToArticleMutation.mutate(doc)}
-      onDispatchTarget={triage.setDispatchTarget}
+      onConvertToArticle={(doc) => {
+        if (!triage.isReadOnly) {
+          triage.convertToArticleMutation.mutate(doc);
+        }
+      }}
+      onDispatchTarget={(target) => {
+        if (!triage.isReadOnly) {
+          triage.setDispatchTarget(target);
+        }
+      }}
       onDismissRollbackConflict={() => triage.setRollbackConflictPrompt(null)}
       onIssueArtifactTicket={handleIssueArtifactTicket}
-      onMarkRead={(docId) => triage.markReadMutation.mutate(docId)}
+      onMarkRead={(docId) => {
+        if (!triage.isReadOnly) {
+          triage.markReadMutation.mutate(docId);
+        }
+      }}
       onMoveMenuOpenChange={triage.setMoveMenuOpen}
-      onMoveToSpace={(doc, spaceId) => triage.moveToSpaceMutation.mutate({ doc, spaceId })}
-      onOpenDocument={(docId) => triage.navigation.openDocument(docId)}
+      onMoveToSpace={(doc, spaceId) => {
+        if (!triage.isReadOnly) {
+          triage.moveToSpaceMutation.mutate({ doc, spaceId });
+        }
+      }}
+      onOpenDocument={(docId) => openInboxDocument(triage.navigation, docId)}
+      onOpenDocumentDiff={(docId) =>
+        openInboxDocument(triage.navigation, docId, { reviewDiff: true })
+      }
       onOpenSecuritySettings={handleOpenSecuritySettings}
       onOpenWikilink={triage.handleOpenWikilink}
       onRetryDetail={() => void triage.selectedDocDetailQuery.refetch()}
@@ -112,8 +112,16 @@ function InboxDetailDocumentBridge({
               triage.saveTriageNoteMutation.mutateAsync({ docId: doc.id, noteMarkdown }).then(() => undefined)
       }
       onSubmitArtifactComment={handleSubmitArtifactComment}
-      onTrash={(docId) => triage.trashMutation.mutate(docId)}
-      onUndoBatch={(batchId, force) => triage.undoBatchMutation.mutate({ batchId, force })}
+      onTrash={(docId) => {
+        if (!triage.isReadOnly) {
+          triage.trashMutation.mutate(docId);
+        }
+      }}
+      onUndoBatch={
+        triage.isReadOnly
+          ? undefined
+          : (batchId, force) => triage.undoBatchMutation.mutate({ batchId, force })
+      }
       previousReviewRevision={triage.previousReviewRevision}
       quickUpdatePending={triage.saveQuickEditMutation.isPending}
       reviewRevisionsPending={triage.reviewRevisionsQuery.isPending}
@@ -133,7 +141,7 @@ export function InboxDetailPane({ triage }: InboxDetailPaneProps): React.ReactEl
   const { selectedItem } = triage;
 
   if (!selectedItem) {
-    if (triage.isLoadingAll) return <InboxDetailLoadingPlaceholder />;
+    if (triage.isLoadingAll) return <InboxDetailSkeleton />;
     return (
       <Empty className="h-full py-10" density="compact">
         <EmptyHeader>
@@ -168,29 +176,74 @@ export function InboxDetailPane({ triage }: InboxDetailPaneProps): React.ReactEl
       <InboxThreadDetail
         approvePending={triage.approveBindingMutation.isPending}
         archivePending={triage.archiveBindingMutation.isPending}
+        cancelPending={triage.cancelBindingMutation.isPending}
+        cancelingBindingId={triage.cancelingBindingId}
         dismissBriefingPending={triage.dismissBriefingMutation.isPending}
         docTitlesRecord={triage.docTitlesRecord}
         docsById={triage.docsById}
+        isReadOnly={triage.isReadOnly}
         item={selectedItem}
         metaControls={metaControls}
-        onApprove={(vars) => triage.approveBindingMutation.mutateAsync(vars)}
-        onArchiveBinding={(bindingId) => triage.archiveBindingMutation.mutate(bindingId)}
+        onApprove={
+          triage.isReadOnly
+            ? () => Promise.resolve(undefined)
+            : (vars) => triage.approveBindingMutation.mutateAsync(vars)
+        }
+        onArchiveBinding={(bindingId) => {
+          if (!triage.isReadOnly) {
+            triage.archiveBindingMutation.mutate(bindingId);
+          }
+        }}
         onBackToQueue={triage.backToQueueAndRestoreFocus}
+        onCancelBinding={
+          triage.isReadOnly
+            ? undefined
+            : (bindingId) => triage.cancelBindingMutation.mutate(bindingId)
+        }
         onChangeSteeringDraft={(bindingId, text) =>
           triage.setSteeringDraftById((prev) => ({ ...prev, [bindingId]: text }))
         }
-        onDismissBriefing={(runId) => triage.dismissBriefingMutation.mutate(runId)}
-        onOpenDocument={(docId) => triage.navigation.openDocument(docId)}
-        onOpenThreads={(conflictMode) =>
-          triage.navigation.openThreads?.(conflictMode ? { conflictMode: true } : undefined)
+        onDismissBriefing={
+          triage.isReadOnly
+            ? undefined
+            : (runId) => triage.dismissBriefingMutation.mutate(runId)
         }
-        onRetryBinding={(bindingId) => triage.retryBindingMutation.mutate(bindingId)}
-        onRetryBriefing={(jobId, itemId) => triage.retryBriefingMutation.mutate({ jobId, itemId })}
-        onSteer={(vars) => triage.steerBindingMutation.mutate(vars)}
+        onOpenDocument={(docId) => openInboxDocument(triage.navigation, docId)}
+        onOpenDocumentDiff={(docId) =>
+          openInboxDocument(triage.navigation, docId, { reviewDiff: true })
+        }
+        onOpenEntityTarget={(target, docOptions) =>
+          openInboxEntityTarget(triage.navigation, target, docOptions)
+        }
+        onReleaseBinding={
+          triage.isReadOnly
+            ? undefined
+            : (bindingId) => triage.releaseBindingMutation.mutate(bindingId)
+        }
+        onRetryBinding={(bindingId) => {
+          if (!triage.isReadOnly) {
+            triage.retryBindingMutation.mutate(bindingId);
+          }
+        }}
+        onRetryBriefing={
+          triage.isReadOnly
+            ? undefined
+            : (jobId, itemId) => triage.retryBriefingMutation.mutate({ jobId, itemId })
+        }
+        onSteer={(vars) => {
+          if (!triage.isReadOnly) {
+            triage.steerBindingMutation.mutate(vars);
+          }
+        }}
         onToggleSteeringMode={(bindingId, nextMode) =>
           triage.setSteeringModeById((prev) => ({ ...prev, [bindingId]: nextMode }))
         }
-        onUndoApproval={(binding) => triage.undoApprovalMutation.mutateAsync(binding)}
+        onUndoApproval={
+          triage.isReadOnly
+            ? () => Promise.resolve(undefined)
+            : (binding) => triage.undoApprovalMutation.mutateAsync(binding)
+        }
+        releasePending={triage.releaseBindingMutation.isPending}
         retryBriefingPending={triage.retryBriefingMutation.isPending}
         retryPending={triage.retryBindingMutation.isPending}
         steerPending={triage.steerBindingMutation.isPending}

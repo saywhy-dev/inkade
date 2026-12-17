@@ -169,7 +169,7 @@ export function LibraryListMode({
         open={inlineFilterOpen}
         value={searchText}
       />
-      <ScrollArea className="min-h-0 flex-1" lockAxis="x" scrollFade viewportRef={viewportRef}>
+      <ScrollArea className="min-h-0 flex-1" lockAxis="x" scrollbarGutter="auto" scrollFade viewportRef={viewportRef}>
         {docsQuery.isPending ? (
           <LibraryListSkeleton compact={isCompact} />
         ) : docsQuery.isError && filteredDocs.length === 0 ? (

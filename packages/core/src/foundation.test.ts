@@ -174,7 +174,7 @@ describe("core foundation modules, deep links, normalizers & schema invariants",
     expect(parseInkadeDeepLink("inkade://daily/2026-02-30")).toBeNull();
     expect(parseInkadeDeepLink("inkade://threads")).toEqual({
       kind: "threads",
-      webPath: "/threads",
+      webPath: "/inbox",
     });
     expect(parseInkadeDeepLink("inkade://library")).toEqual({
       kind: "library",
@@ -184,7 +184,7 @@ describe("core foundation modules, deep links, normalizers & schema invariants",
     expect(parseInkadeDeepLink("inkade://ask")).toEqual({ kind: "ask", webPath: "/search" });
     expect(parseInkadeDeepLink("inkade://connect")).toEqual({
       kind: "connect",
-      webPath: "/connect",
+      webPath: "/settings/integrations",
     });
     expect(parseInkadeDeepLink("inkade://trash")).toEqual({ kind: "trash", webPath: "/trash" });
     expect(parseInkadeDeepLink("inkade://pdf/doc_pdf1#page=3")).toEqual({

@@ -33,10 +33,16 @@ export function parseSpaceHubTabParam(
 }
 
 export function resolveSpaceCollaborationCount(
-  summary: Pick<SpaceSummaryResponse, "activeThreadCount" | "openCommentCount"> | undefined,
+  summary:
+    | (Pick<SpaceSummaryResponse, "activeThreadCount" | "openCommentCount"> & {
+        readonly waitingThreadCount?: number | undefined;
+      })
+    | undefined,
   fallbackCount?: number,
 ): number | undefined {
-  if (summary) return summary.activeThreadCount + summary.openCommentCount;
+  if (summary) {
+    return summary.activeThreadCount + (summary.waitingThreadCount ?? 0) + summary.openCommentCount;
+  }
   return fallbackCount;
 }
 

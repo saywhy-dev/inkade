@@ -1,14 +1,18 @@
 import {
   asDocumentId,
   asOutlineNodeId,
+  asProjectId,
+  asTaskId,
   selectionAnchorSchema,
   type AdeThreadBinding,
+  type AdeThreadStatus,
   type DocumentId,
   type DocumentSummary,
   type OutlineNodeId,
   type SelectionAnchor,
   type ThreadConflictItem,
 } from "@inkade/core";
+import type { AppNavigationAdapter } from "../shell/navigation.ts";
 
 export function getBindingDocumentId(binding: Pick<AdeThreadBinding, "target">): DocumentId | null {
   return binding.target.entityType === "document" ? asDocumentId(binding.target.entityId) : null;
@@ -45,6 +49,49 @@ export function resolveBindingTargetDoc(
 ): DocumentSummary | undefined {
   const docId = getBindingDocumentId(binding);
   return docId ? docsById.get(docId) : undefined;
+}
+
+export interface InboxDocumentOpenOptions
+  extends NonNullable<Parameters<AppNavigationAdapter["openDocument"]>[1]> {
+  readonly reviewDiff?: boolean | undefined;
+}
+
+export function openInboxDocument(
+  navigation: Pick<AppNavigationAdapter, "openDocument">,
+  docId: DocumentId,
+  options?: InboxDocumentOpenOptions,
+): void {
+  navigation.openDocument(docId, options);
+}
+
+export function hasNavigableInboxEntityTarget(target: AdeThreadBinding["target"]): boolean {
+  return (
+    target.entityType === "document" ||
+    target.entityType === "project" ||
+    target.entityType === "task"
+  );
+}
+
+export function openInboxEntityTarget(
+  navigation: Pick<AppNavigationAdapter, "openDocument" | "openProject" | "openTasks">,
+  target: AdeThreadBinding["target"],
+  docOptions?: InboxDocumentOpenOptions,
+): void {
+  if (target.entityType === "document") {
+    openInboxDocument(navigation, asDocumentId(target.entityId), docOptions);
+    return;
+  }
+  if (target.entityType === "project") {
+    navigation.openProject(asProjectId(target.entityId));
+    return;
+  }
+  if (target.entityType === "task") {
+    navigation.openTasks({ taskId: asTaskId(target.entityId) });
+  }
+}
+
+export function isActiveThreadStatus(status: AdeThreadStatus): boolean {
+  return status === "queued" || status === "running" || status === "waiting_input";
 }
 
 export function resolveBindingTargetTitle(

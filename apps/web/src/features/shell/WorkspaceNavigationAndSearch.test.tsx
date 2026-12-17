@@ -3,7 +3,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
   asProjectId,
   asSpaceId,
-  type ThreadBindingId,
 } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { act, useRef, useState } from "react";
@@ -14,7 +13,6 @@ import {
 } from "../../test-utils/dom-harness.ts";
 import {
   createTestInkadeClient,
-  makeTestBinding,
   makeTestProject,
   makeTestSpace,
 } from "../../test-utils/factories.ts";
@@ -23,7 +21,6 @@ import { AuditLogsSettings } from "../../pages/settings/AuditLogsSettings.tsx";
 import { LibraryHighlightsMode } from "../library/LibraryHighlightsMode.tsx";
 import type { LibraryViewUrlState } from "../library/types.ts";
 import { ProjectsView } from "../projects/ProjectsView.tsx";
-import { useThreadsWorkspace } from "../threads/useThreadsWorkspace.ts";
 import { WorkspaceSearchInput } from "./WorkspaceSearchInput.tsx";
 import {
   clearWorkspaceListSnapshots,
@@ -32,7 +29,6 @@ import {
   useWorkspaceListReturnRestore,
 } from "./useWorkspaceListReturnRestore.ts";
 import type { GraphSearchParams, ProjectsSearchParams } from "./route-search.ts";
-import type { ThreadsViewUrlState } from "../threads/types.ts";
 
 function setInputValue(input: HTMLInputElement, next: string): void {
   const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value") as
@@ -354,7 +350,7 @@ describe("Workspace Search & Return Navigation Unification (Tasks 4.1 & 4.2)", (
     expect(hlPatches.some((p) => p.hlColor === undefined)).toBe(true);
   });
 
-  it("useThreadsWorkspace syncs selectedId & askView URL params and AuditLogsSettings debounces search", async () => {
+  it("AuditLogsSettings debounces search", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const auditRequests: string[] = [];
     const client = createTestInkadeClient((input) => {
@@ -382,36 +378,13 @@ describe("Workspace Search & Return Navigation Unification (Tasks 4.1 & 4.2)", (
       if (url.includes("/projects")) return Promise.resolve(new Response(JSON.stringify({ projects: [] }), { status: 200 }));
       return Promise.resolve(new Response("{}", { status: 200 }));
     });
-    const binding = makeTestBinding({ id: "bind_url_1" as ThreadBindingId });
     const queryClient = createTestQueryClient();
-    queryClient.setQueryData(inkadeQueryKeys.threadBindings({}), [binding]);
 
-    const threadPatches: Array<Partial<ThreadsViewUrlState>> = [];
-    let workspace!: ReturnType<typeof useThreadsWorkspace>;
-
-    function ThreadsProbe() {
-      workspace = useThreadsWorkspace({
-        urlState: { selectedId: binding.id, askView: "running" },
-        onUrlStateChange: (p) => threadPatches.push(p),
-      });
-      return <AuditLogsSettings />;
-    }
-
-    rendered = await renderWithApp(<ThreadsProbe />, {
+    rendered = await renderWithApp(<AuditLogsSettings />, {
       container: harness.container,
       client,
       queryClient,
     });
-
-    expect(workspace.selectedId).toBe(binding.id);
-    expect(workspace.askView).toBe("running");
-
-    act(() => {
-      workspace.setAskView("needs_me");
-      workspace.handleCloseDetail();
-    });
-    expect(threadPatches.some((p) => p.askView === "needs_me")).toBe(true);
-    expect(threadPatches.some((p) => p.selectedId === undefined)).toBe(true);
 
     const auditInput = await waitForCondition(
       () => harness!.container.querySelector<HTMLInputElement>('[data-testid="audit-logs-search-input"]'),

@@ -14,7 +14,7 @@ export type InkadeDeepLinkRoute =
   | { readonly kind: "project"; readonly projectId: string; readonly commentId?: string | undefined; readonly webPath: string }
   | { readonly kind: "entity"; readonly entityType: EntityType; readonly entityId: string; readonly commentId?: string | undefined; readonly webPath: string }
   | { readonly kind: "thread"; readonly adeKind: AdeKind; readonly externalThreadId: string; readonly webPath: string }
-  | { readonly kind: "threads"; readonly webPath: "/threads" }
+  | { readonly kind: "threads"; readonly webPath: "/inbox" }
   | {
       readonly kind: "capture";
       readonly target?: "daily" | "inbox" | "clip" | undefined;
@@ -37,7 +37,7 @@ export type InkadeDeepLinkRoute =
   // The Web Ask shell is retired: legacy `inkade://ask` links resolve to the search surface so
   // older bookmarks and host integrations keep working instead of dead-ending.
   | { readonly kind: "ask"; readonly webPath: string }
-  | { readonly kind: "connect"; readonly webPath: "/connect" }
+  | { readonly kind: "connect"; readonly webPath: "/settings/integrations" }
   | { readonly kind: "trash"; readonly webPath: "/trash" }
   | { readonly kind: "settings"; readonly section?: string | undefined; readonly webPath: string }
   | {
@@ -76,7 +76,7 @@ const STATIC_HOST_ROUTES: Readonly<
   library: { kind: "library", webPath: "/library" },
   graph: { kind: "graph", webPath: "/graph" },
   ask: { kind: "ask", webPath: "/search" },
-  connect: { kind: "connect", webPath: "/connect" },
+  connect: { kind: "connect", webPath: "/settings/integrations" },
   trash: { kind: "trash", webPath: "/trash" },
 };
 
@@ -230,7 +230,7 @@ function parseThreadDeepLink(
   segments: readonly string[],
 ): InkadeDeepLinkRoute | null {
   if (host === "threads" && segments.length === 0) {
-    return { kind: "threads", webPath: "/threads" };
+    return { kind: "threads", webPath: "/inbox" };
   }
   const rawAde = segments[0]?.trim() ?? "";
   const parsedAde = adeKindSchema.safeParse(rawAde);
@@ -239,15 +239,11 @@ function parseThreadDeepLink(
     return null;
   }
   const adeKind: AdeKind = parsedAde.data;
-  const qs = new URLSearchParams({
-    ade: adeKind,
-    threadId: externalThreadId,
-  });
   return {
     kind: "thread",
     adeKind,
     externalThreadId,
-    webPath: `/threads?${qs.toString()}`,
+    webPath: "/inbox",
   };
 }
 

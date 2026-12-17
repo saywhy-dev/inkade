@@ -101,8 +101,10 @@ export function InboxQueueEmptyState({
   onChangeTab,
   onChangeFilterText,
   unreadOnly = false,
+  hasFilterRules = false,
   hasFilteredOutItems = false,
   onClearUnreadOnly,
+  onResetAllFilters,
 }: {
   readonly isError: boolean;
   readonly onRetry?: (() => void) | undefined;
@@ -112,8 +114,10 @@ export function InboxQueueEmptyState({
   readonly snoozedCount: number;
   readonly firstNonEmptyOtherTab?: InboxFilterTabDescriptor | undefined;
   readonly unreadOnly?: boolean | undefined;
+  readonly hasFilterRules?: boolean | undefined;
   readonly hasFilteredOutItems?: boolean | undefined;
   readonly onClearUnreadOnly?: (() => void) | undefined;
+  readonly onResetAllFilters?: (() => void) | undefined;
   readonly onChangeTab: (tab: InboxFilterTab) => void;
   readonly onChangeFilterText: (text: string) => void;
 }): React.ReactElement {
@@ -129,8 +133,19 @@ export function InboxQueueEmptyState({
       />
     );
   }
-  const isInboxZeroWithSnoozed = activeTab === "exceptions" && !filterText && snoozedCount > 0;
-  if (unreadOnly && onClearUnreadOnly) {
+  const hasFilterText = filterText.trim().length > 0;
+  const hasActiveFilters = hasFilterText || hasFilterRules || unreadOnly;
+  const isInboxZeroWithSnoozed = activeTab === "exceptions" && !hasActiveFilters && snoozedCount > 0;
+  const handleClearFilters = () => {
+    if (onResetAllFilters) {
+      onResetAllFilters();
+      return;
+    }
+    onClearUnreadOnly?.();
+    onChangeFilterText("");
+    onChangeTab("exceptions");
+  };
+  if (unreadOnly && !hasFilterText && !hasFilterRules && (onResetAllFilters || onClearUnreadOnly)) {
     return (
       <Empty className="min-h-[15rem] py-8" density="compact" data-testid="inbox-unread-only-empty">
         <EmptyHeader>
@@ -141,7 +156,7 @@ export function InboxQueueEmptyState({
           <EmptyDescription className="min-h-10">{t("inbox.unreadOnlyEmptyDesc")}</EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
-          <Button onClick={onClearUnreadOnly} size="sm" variant="outline">
+          <Button onClick={onResetAllFilters ?? onClearUnreadOnly} size="sm" variant="outline">
             {t("inbox.showAllItems")}
           </Button>
         </EmptyContent>
@@ -178,13 +193,11 @@ export function InboxQueueEmptyState({
             })}
           </Button>
         </EmptyContent>
-      ) : filterText || activeTab !== "exceptions" || hasFilteredOutItems ? (
+      ) : hasActiveFilters || activeTab !== "exceptions" || hasFilteredOutItems ? (
         <EmptyContent>
           <Button
-            onClick={() => {
-              onChangeFilterText("");
-              onChangeTab("exceptions");
-            }}
+            data-testid="inbox-clear-filter-btn"
+            onClick={handleClearFilters}
             size="sm"
             variant="outline"
           >
@@ -212,7 +225,6 @@ interface InboxQueueRowItemProps {
   readonly onMoveToSpace?: ((item: UnifiedInboxItem, spaceId: SpaceId) => void) | undefined;
   readonly onConvertToArticle?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly onOpenDocument?: ((item: UnifiedInboxItem) => void) | undefined;
-  readonly onOpenThreads?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly onDismiss?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly onDispatchAde?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly onTrash?: ((item: UnifiedInboxItem) => void) | undefined;
@@ -248,10 +260,6 @@ function createInboxRowContextEntries(
           ? () => props.onConvertToArticle?.(item)
           : undefined,
       onOpenDocument: canOpenDocument ? () => props.onOpenDocument?.(item) : undefined,
-      onOpenThreads:
-        isUnarchivableException && props.onOpenThreads
-          ? () => props.onOpenThreads?.(item)
-          : undefined,
       onDismiss:
         !isUnarchivableException && props.onDismiss ? () => props.onDismiss?.(item) : undefined,
       onDispatchAde: props.onDispatchAde ? () => props.onDispatchAde?.(item) : undefined,

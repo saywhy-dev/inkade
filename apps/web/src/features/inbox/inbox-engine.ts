@@ -1,6 +1,5 @@
 import {
   asSpaceId,
-  deriveBindingAttention,
   getDocumentInboxSnoozedUntil,
   isDocumentInboxUnread,
   isInboxArchivedDocument,
@@ -45,7 +44,7 @@ export interface BindingCompletionEvidence {
   readonly at: string;
 }
 
-export { deriveBindingAttention, type BindingAttentionItem, type BindingAttentionReason };
+export type { BindingAttentionItem, BindingAttentionReason };
 
 export interface UnifiedInboxCounts {
   readonly all: number;

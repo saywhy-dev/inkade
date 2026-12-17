@@ -1,7 +1,7 @@
 import type { AdeThreadBinding, ThreadBindingId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
-import { useInkadeMutation } from "@inkade/sdk/react";
+import { useCancelThreadBindingMutation, useInkadeMutation } from "@inkade/sdk/react";
 import { useCallback } from "react";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic } from "../../lib/haptics.ts";
@@ -33,6 +33,7 @@ export function useThreadBindingLifecycleActions(
         inkadeInvalidations.threadBindingChanged(queryClient),
     },
   );
+  const cancelMutation = useCancelThreadBindingMutation();
 
   const retryBinding = useCallback(
     async (bindingId: ThreadBindingId): Promise<void> => {
@@ -64,10 +65,30 @@ export function useThreadBindingLifecycleActions(
     [archiveMutation, hapticsEnabled, onUpdated, showToast, t],
   );
 
+  const cancelBinding = useCallback(
+    async (
+      bindingId: ThreadBindingId,
+      input?: { readonly lastSummary?: string | undefined },
+    ): Promise<void> => {
+      try {
+        const updated = await cancelMutation.mutateAsync({ bindingId, input });
+        void triggerOutcomeHaptic(hapticsEnabled, "success");
+        showToast({ message: t("mobile.threads.canceledToast"), tone: "success" });
+        onUpdated?.(updated);
+      } catch (error) {
+        void triggerOutcomeHaptic(hapticsEnabled, "error");
+        showToast({ message: formatErrorMessage(error, t), tone: "error" });
+      }
+    },
+    [cancelMutation, hapticsEnabled, onUpdated, showToast, t],
+  );
+
   return {
     retryBinding,
     archiveBinding,
+    cancelBinding,
     retrying: retryMutation.isPending,
     archiving: archiveMutation.isPending,
+    canceling: cancelMutation.isPending,
   };
 }

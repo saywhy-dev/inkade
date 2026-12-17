@@ -9,8 +9,11 @@ import {
   AlertDialogTitle,
   Badge,
   Button,
+  GridDisclosure,
+  INKADE_BREAKPOINTS,
+  ScrollArea,
 } from "@inkade/ui";
-import { GitDiffIcon, LockIcon } from "@inkade/ui/icons";
+import { ChevronDownIcon, ClockIcon, GitDiffIcon, ListTreeIcon, LockIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HistoryReviewCanvasBody } from "./HistoryReviewCanvasBody.tsx";
@@ -43,9 +46,48 @@ export function DocumentHistoryReviewView({
   onClose,
 }: DocumentHistoryReviewViewProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const rootRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const [activeHunkId, setActiveHunkId] = useState<string | null>(null);
   const [pendingHistoricalApply, setPendingHistoricalApply] = useState<string | null>(null);
+  const [containerWidth, setContainerWidth] = useState<number | null>(null);
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window !== "undefined" ? window.innerWidth : INKADE_BREAKPOINTS.lg,
+  );
+  const [timelineDrawerOpen, setTimelineDrawerOpen] = useState(false);
+  const [sectionsDrawerOpen, setSectionsDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    const syncViewport = (): void => {
+      if (typeof window !== "undefined") setViewportWidth(window.innerWidth);
+    };
+    syncViewport();
+    if (typeof window !== "undefined") {
+      window.addEventListener("resize", syncViewport);
+    }
+    const el = rootRef.current;
+    let observer: ResizeObserver | null = null;
+    if (el && typeof ResizeObserver !== "undefined") {
+      const measured = el.getBoundingClientRect().width;
+      setContainerWidth(measured > 0 ? measured : null);
+      observer = new ResizeObserver((entries) => {
+        const nextWidth = entries[0]?.contentRect.width ?? el.getBoundingClientRect().width;
+        setContainerWidth(nextWidth > 0 ? nextWidth : null);
+      });
+      observer.observe(el);
+    }
+    return () => {
+      if (typeof window !== "undefined") {
+        window.removeEventListener("resize", syncViewport);
+      }
+      observer?.disconnect();
+    };
+  }, []);
+
+  const isCompactLayout =
+    containerWidth !== null
+      ? containerWidth < INKADE_BREAKPOINTS.lg
+      : viewportWidth > 0 && viewportWidth < INKADE_BREAKPOINTS.lg;
 
   const history = useHistoryReviewState(doc, doc.id, reviewRequest, onClearReviewRequest);
   const mutations = useHistoryReviewMutations({ documentId: doc.id, doc, onWritebackSuccess: onClose });
@@ -76,11 +118,19 @@ export function DocumentHistoryReviewView({
 
   const commitResolvedMarkdown = useCallback((resolvedMarkdown: string): void => {
     mutations.applyMarkdownMutation.mutate({
-      changeSummary: `Review apply: v${history.selection.fromVersion} → v${history.selection.toVersion}`,
+      changeSummary: (
+        t as unknown as (key: string, options?: Readonly<Record<string, unknown>>) => string
+      )(
+        "document.historyReviewApplySummary",
+        {
+          fromVersion: history.selection.fromVersion,
+          toVersion: history.selection.toVersion,
+        },
+      ),
       expectedVersion: doc.version,
       markdown: resolvedMarkdown,
     });
-  }, [doc.version, history.selection.fromVersion, history.selection.toVersion, mutations.applyMarkdownMutation]);
+  }, [doc.version, history.selection.fromVersion, history.selection.toVersion, mutations.applyMarkdownMutation, t]);
 
   const handleApplyResolved = useCallback((resolvedMarkdown: string): void => {
     if (doc.kind === "outline" || isReadOnly) return;
@@ -103,8 +153,69 @@ export function DocumentHistoryReviewView({
     history.fromRevision?.contentMarkdown ??
     (history.selection.toVersion === doc.version ? doc.contentMarkdown : undefined);
 
+  const diffCanvasNode = (
+    <ScrollArea
+      className="min-h-0 min-w-0 flex-1"
+      data-slot="history-review-diff-scroll"
+      data-testid="history-review-diff-scroll"
+      lockAxis="x"
+      viewportClassName="overflow-y-auto px-4 py-3"
+      viewportRef={contentRef}
+    >
+      <HistoryReviewCanvasBody
+        applying={mutations.applyMarkdownMutation.isPending}
+        canCompare={canCompare}
+        currentVersion={doc.version}
+        diff={diffData}
+        fromRevision={history.fromRevision}
+        fromVersion={history.selection.fromVersion}
+        isOutline={isOutline}
+        isReadOnly={isReadOnly}
+        isSyntheticCurrentTo={history.isSyntheticCurrentTo}
+        onApplyResolved={handleApplyResolved}
+        onRestore={handleRestore}
+        overlayOwnerId={overlayOwnerId}
+        pending={history.revisionsPending || history.requestPending}
+        restoring={mutations.restoreRevisionMutation.isPending}
+        snapshotMarkdown={snapshotMarkdown}
+        toRevision={history.toRevision}
+        toVersion={history.selection.toVersion}
+      />
+    </ScrollArea>
+  );
+
+  const timelinePanelProps = {
+    currentVersion: history.currentVersion,
+    fromVersion: history.selection.fromVersion,
+    hasMoreRevisions: history.hasMoreRevisions,
+    loadingMoreRevisions: history.loadingMoreRevisions,
+    onCompareCurrent: history.compareWithCurrent,
+    onLoadMoreRevisions: () => void history.loadMoreRevisions(),
+    onSelectFrom: history.setFromVersion,
+    onSelectTo: history.setToVersion,
+    pending: history.revisionsPending || history.requestPending,
+    revisions: history.revisions,
+    toVersion: history.selection.toVersion,
+  };
+
+  const minibarProps = {
+    activeHunkId,
+    onJumpToHunk: (hunkId: string) => {
+      jumpToHunk(hunkId);
+      if (isCompactLayout) setSectionsDrawerOpen(false);
+    },
+    onNextChange: () => navigateChange(1),
+    onPrevChange: () => navigateChange(-1),
+    stats,
+  };
+
   return (
-    <div className="flex h-full min-h-0 w-full flex-col bg-background" data-slot="document-history-review">
+    <div
+      className="flex h-full min-h-0 w-full flex-col bg-background"
+      data-compact-layout={isCompactLayout ? "true" : "false"}
+      data-slot="document-history-review"
+      ref={rootRef}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 px-4 py-2">
         <div className="flex items-center gap-2">
           <GitDiffIcon className="size-4 text-primary" />
@@ -119,51 +230,74 @@ export function DocumentHistoryReviewView({
         <Button onClick={onClose} size="xs" variant="ghost">{t("diff.closeComparison")}</Button>
       </div>
 
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,15rem)_minmax(0,1fr)_minmax(0,14rem)] overflow-hidden">
-        <VersionTimelinePanel
-          currentVersion={history.currentVersion}
-          fromVersion={history.selection.fromVersion}
-          hasMoreRevisions={history.hasMoreRevisions}
-          loadingMoreRevisions={history.loadingMoreRevisions}
-          onCompareCurrent={history.compareWithCurrent}
-          onLoadMoreRevisions={() => void history.loadMoreRevisions()}
-          onSelectFrom={history.setFromVersion}
-          onSelectTo={history.setToVersion}
-          pending={history.revisionsPending || history.requestPending}
-          revisions={history.revisions}
-          toVersion={history.selection.toVersion}
-        />
-
-        <div className="min-h-0 min-w-0 overflow-y-auto px-4 py-3" ref={contentRef}>
-          <HistoryReviewCanvasBody
-            applying={mutations.applyMarkdownMutation.isPending}
-            canCompare={canCompare}
-            currentVersion={doc.version}
-            diff={diffData}
-            fromRevision={history.fromRevision}
-            fromVersion={history.selection.fromVersion}
-            isOutline={isOutline}
-            isReadOnly={isReadOnly}
-            isSyntheticCurrentTo={history.isSyntheticCurrentTo}
-            onApplyResolved={handleApplyResolved}
-            onRestore={handleRestore}
-            overlayOwnerId={overlayOwnerId}
-            pending={history.revisionsPending || history.requestPending}
-            restoring={mutations.restoreRevisionMutation.isPending}
-            snapshotMarkdown={snapshotMarkdown}
-            toRevision={history.toRevision}
-            toVersion={history.selection.toVersion}
-          />
+      {isCompactLayout ? (
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden" data-testid="history-review-compact-shell">
+          <div
+            className="flex flex-wrap items-center gap-1.5 border-b border-border/70 bg-muted/20 px-3 py-1.5"
+            data-testid="history-review-compact-bar"
+          >
+            <Button
+              aria-expanded={timelineDrawerOpen}
+              data-testid="history-review-toggle-timeline"
+              onClick={() => {
+                setTimelineDrawerOpen((prev) => !prev);
+                setSectionsDrawerOpen(false);
+              }}
+              size="xs"
+              variant={timelineDrawerOpen ? "secondary" : "outline"}
+            >
+              <ClockIcon className="size-3.5" />
+              <span>{t("diff.versionTimeline")}</span>
+              <Badge size="sm" variant="secondary">
+                {t("common.version", { version: history.selection.fromVersion })}
+              </Badge>
+              <span aria-hidden="true">→</span>
+              <Badge size="sm" variant="secondary">
+                {t("common.version", { version: history.selection.toVersion })}
+              </Badge>
+              <ChevronDownIcon className={timelineDrawerOpen ? "size-3 rotate-180 transition-transform" : "size-3 transition-transform"} />
+            </Button>
+            <Button
+              aria-expanded={sectionsDrawerOpen}
+              data-testid="history-review-toggle-sections"
+              onClick={() => {
+                setSectionsDrawerOpen((prev) => !prev);
+                setTimelineDrawerOpen(false);
+              }}
+              size="xs"
+              variant={sectionsDrawerOpen ? "secondary" : "outline"}
+            >
+              <ListTreeIcon className="size-3.5" />
+              <span>{t("diff.sectionChanges")}</span>
+              <Badge size="sm" variant="secondary">{stats.length}</Badge>
+              <ChevronDownIcon className={sectionsDrawerOpen ? "size-3 rotate-180 transition-transform" : "size-3 transition-transform"} />
+            </Button>
+          </div>
+          <GridDisclosure open={timelineDrawerOpen}>
+            <div className="max-h-64 overflow-hidden border-b border-border/70">
+              <VersionTimelinePanel
+                {...timelinePanelProps}
+                className="h-64 border-r-0"
+              />
+            </div>
+          </GridDisclosure>
+          <GridDisclosure open={sectionsDrawerOpen}>
+            <div className="max-h-60 overflow-hidden border-b border-border/70">
+              <SectionChangeMinibar
+                {...minibarProps}
+                className="h-60 border-l-0"
+              />
+            </div>
+          </GridDisclosure>
+          {diffCanvasNode}
         </div>
-
-        <SectionChangeMinibar
-          activeHunkId={activeHunkId}
-          onJumpToHunk={jumpToHunk}
-          onNextChange={() => navigateChange(1)}
-          onPrevChange={() => navigateChange(-1)}
-          stats={stats}
-        />
-      </div>
+      ) : (
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,15rem)_minmax(0,1fr)_minmax(0,14rem)] overflow-hidden">
+          <VersionTimelinePanel {...timelinePanelProps} />
+          {diffCanvasNode}
+          <SectionChangeMinibar {...minibarProps} />
+        </div>
+      )}
 
       <AlertDialog
         onOpenChange={(open) => {

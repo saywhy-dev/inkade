@@ -407,15 +407,12 @@ describe("threads-helpers line-level diff and duplicate fence stripping", () => 
     expect(resolveThreadScopeSummary(approvedDone, [research])?.posture).toBe("writable");
     expect(resolveThreadScopeSummary(deniedDone, [research])?.posture).toBe("writable");
 
-    // Verify all scope shield & detail action i18n keys exist symmetrically in zh-CN & en-US
+    // Verify all active scope shield i18n keys exist symmetrically in zh-CN & en-US
     for (const key of [
       "scopeReadOnly",
       "scopeApprovalGated",
       "scopeWritable",
       "scopeAllSpaces",
-      "openLinkedDoc",
-      "approveAndApply",
-      "rejectApproval",
     ] as const) {
       expect(zhCN.mobile.threads[key].trim().length).toBeGreaterThan(0);
       expect(enUS.mobile.threads[key].trim().length).toBeGreaterThan(0);

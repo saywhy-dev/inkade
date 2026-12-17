@@ -1,4 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import {
+  asDocumentId,
+  asSpaceId,
+  asThreadBindingId,
+  asWorkspaceId,
+  type AdeThreadBinding,
+} from "@inkade/core";
 import { enUS, InkadeI18nProvider, t } from "@inkade/i18n";
 import { Editor } from "@tiptap/react";
 import React, { act } from "react";
@@ -209,6 +216,84 @@ describe("BubbleMenuDrawers and AdeInlineResultBody", () => {
       await Promise.resolve();
     });
     expect(createdComments.some((c) => c.bodyMarkdown === "Verify benchmark citation")).toBe(true);
+
+    // 5. Note panel supports structured @agent selection when bindings exist
+    const noteBinding: AdeThreadBinding = {
+      id: asThreadBindingId("bnd_note_1"),
+      workspaceId: asWorkspaceId("ws_default"),
+      spaceId: asSpaceId("spc_default"),
+      target: { entityType: "document", entityId: asDocumentId("doc_1") },
+      targetTitle: "Doc 1",
+      anchor: null,
+      adeKind: "codex",
+      externalWorkspaceId: null,
+      externalThreadId: "thr_note_1",
+      deepLink: null,
+      title: "Note Agent",
+      status: "running",
+      lastSummary: null,
+      unreadResult: false,
+      lastSyncedAt: "2026-12-01T00:00:00.000Z",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      activities: [],
+      lastAckAt: null,
+      cancelRequestedAt: null,
+      leaseExpiresAt: null,
+      releasedAt: null,
+    };
+    const mentionCreated: unknown[] = [];
+    function MentionNoteHarness() {
+      const [drawer, setDrawer] = React.useState<BubbleDrawerState>({
+        kind: "note",
+        quote: "Selected",
+        prefixContext: "",
+        suffixContext: " text",
+        color: COMMENT_COLOR_SPECS[0]!.color,
+        draft: "",
+      });
+      return (
+        <BubbleMenuDrawer
+          bindings={[noteBinding]}
+          drawer={drawer}
+          editor={editor!}
+          hasActiveLink={false}
+          onCreateComment={(payload) => mentionCreated.push(payload)}
+          setDrawer={setDrawer}
+        />
+      );
+    }
+    await act(async () => {
+      mountRoot.render(
+        <InkadeI18nProvider locale="en-US">
+          <MentionNoteHarness />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+    const mentionNoteInput = domEnv!.container.querySelector<HTMLInputElement>(
+      `input[placeholder="${enUS.reader.notePlaceholder}"]`,
+    )!;
+    await act(async () => {
+      setNativeInputValue(mentionNoteInput, "Check @note");
+      await Promise.resolve();
+    });
+    const mentionOpt = domEnv!.container.querySelector<HTMLButtonElement>(
+      `[data-testid="marginalia-agent-mention-option-${noteBinding.id}"]`,
+    );
+    expect(mentionOpt).not.toBeNull();
+    await act(async () => {
+      mentionOpt?.click();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      domEnv!.container
+        .querySelector("form[data-slot='editor-bubble-note-panel']")!
+        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    expect(mentionCreated[0]).toMatchObject({
+      mentionBindingId: noteBinding.id,
+    });
   });
 
   it("renders AdeInlineResultBody error/running/preview states and inserts or replaces editor content", async () => {

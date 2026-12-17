@@ -869,7 +869,9 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
       });
     });
 
-    await page.goto("/threads");
+    await page.goto("/daily");
+    await page.getByRole("button", { name: "切换右侧上下文检查器" }).click();
+    await page.locator('[data-inspector-tab="activity"]').click();
     await expect(page.getByText(`恶意链接线程-${suffix}`).first()).toBeVisible();
     await expect(page.getByText(`安全链接线程-${suffix}`).first()).toBeVisible();
     await expect(page.locator('a[href="https://example.com/t/1"]')).toHaveCount(1);
@@ -931,21 +933,25 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
       const [restoreRes] = await Promise.all([
         page.waitForResponse(
           (r) =>
-            r.url().includes(`/api/v1/documents/${firstTrash.id}/restore`) &&
-            r.request().method() === "POST",
+            r.request().method() === "POST" &&
+            (r.url().includes(`/api/v1/documents/${firstTrash.id}/restore`) ||
+              r.url().includes("/api/v1/sync/push")),
         ),
         t1Row.getByRole("button", { name: "恢复" }).click(),
       ]);
       expect(restoreRes.status()).toBe(200);
       await expect(trashContainer.getByText(firstTrash.title)).toHaveCount(0);
 
-      const restoredCheck = await apiJson<{ document: { trashedAt: string | null } }>(
-        request,
-        "GET",
-        `/api/v1/documents/${firstTrash.id}`,
-      );
-      expect(restoredCheck.status).toBe(200);
-      expect(restoredCheck.body.document.trashedAt).toBeNull();
+      await expect
+        .poll(async () => {
+          const restoredCheck = await apiJson<{ document: { trashedAt: string | null } }>(
+            request,
+            "GET",
+            `/api/v1/documents/${firstTrash.id}`,
+          );
+          return restoredCheck.status === 200 ? restoredCheck.body.document.trashedAt : "pending";
+        })
+        .toBeNull();
 
       // Load more -> real backend pagination returns remaining rows without skipping boundary row (thirdTrash)
       await page.getByRole("button", { name: "加载更多" }).click();

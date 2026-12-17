@@ -18,7 +18,7 @@ import {
   PopoverTrigger,
   SelectPopoverList,
 } from "@inkade/ui";
-import { BotIcon, SendIcon, UserIcon, UsersIcon } from "@inkade/ui/icons";
+import { AtSignIcon, BotIcon, CloseIcon, SendIcon, UserIcon, UsersIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { getAdeStatusLabel } from "./ade-status.ts";
 import type { AgentMentionCandidate } from "./agent-mention.ts";
@@ -90,9 +90,13 @@ export function EntityCommentReplyThread({
 export function AgentMentionInlineMenu({
   candidates,
   onSelectCandidate,
+  testId = "marginalia-agent-mention-menu",
+  optionTestIdPrefix = "marginalia-agent-mention-option",
 }: {
   readonly candidates: readonly AgentMentionCandidate[];
   readonly onSelectCandidate: (candidate: AgentMentionCandidate) => void;
+  readonly testId?: string | undefined;
+  readonly optionTestIdPrefix?: string | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
@@ -113,14 +117,69 @@ export function AgentMentionInlineMenu({
             {getAdeStatusLabel(candidate.status, t)}
           </Badge>
         ),
-        testId: `marginalia-agent-mention-option-${candidate.bindingId}`,
+        testId: `${optionTestIdPrefix}-${candidate.bindingId}`,
       }))}
       overlay
       scrollable={false}
       showCheckIcon={false}
-      testId="marginalia-agent-mention-menu"
+      testId={testId}
       title={t("editor.agentMentionTriggerLabel")}
     />
+  );
+}
+
+export function AgentMentionSelectedPill({
+  candidate,
+  onClear,
+  testId = "marginalia-selected-agent-mention",
+}: {
+  readonly candidate: AgentMentionCandidate;
+  readonly onClear: () => void;
+  readonly testId?: string | undefined;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="flex items-center gap-1" data-testid={testId}>
+      <Badge size="sm" variant="info">
+        <HostBrandIcon className="size-3" kind={candidate.adeKind} variant="mono" />
+        <span>@{candidate.label}</span>
+      </Badge>
+      <Button
+        aria-label={t("editor.agentMentionClearAria")}
+        onClick={onClear}
+        size="icon-xs"
+        type="button"
+        variant="ghost"
+      >
+        <CloseIcon />
+      </Button>
+    </div>
+  );
+}
+
+export function AgentMentionPickerTriggerButton({
+  open,
+  onToggle,
+  testId = "marginalia-mention-agent-trigger",
+}: {
+  readonly open: boolean;
+  readonly onToggle: () => void;
+  readonly testId?: string | undefined;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <Button
+      aria-expanded={open}
+      data-testid={testId}
+      onClick={onToggle}
+      size="xs"
+      title={t("editor.agentMentionTriggerLabel")}
+      type="button"
+      variant={open ? "secondary" : "ghost"}
+    >
+      <AtSignIcon className="size-3" />
+      <span>{t("editor.agentMentionButtonLabel")}</span>
+    </Button>
   );
 }
 

@@ -1,11 +1,7 @@
 import {
-  asThreadBindingId,
-  ID_PREFIXES,
-  isPrefixedId,
   type DocumentId,
   type DocumentKind,
   type EntityCommentId,
-  inboxTabSchema,
   type OutlineNodeId,
   type ProjectId,
   type SavedViewId,
@@ -16,6 +12,7 @@ import {
 import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useMemo } from "react";
 import { registerEmbedRouteNavigator, unregisterEmbedRouteNavigator } from "./embed-host-bridge.ts";
+import { inboxUrlTabSchema } from "./route-search.ts";
 import { resolveSettingsSection } from "../../pages/settings/types.ts";
 import {
   clearUnsavedNavigationBlocker,
@@ -30,12 +27,6 @@ export interface LibraryNavigationFilter {
   readonly pinnedOnly?: boolean | undefined;
   readonly unreadOnly?: boolean | undefined;
   readonly viewId?: SavedViewId | undefined;
-}
-
-export interface ThreadsNavigationFilter {
-  readonly hostId?: string | undefined;
-  readonly threadId?: string | undefined;
-  readonly conflictMode?: boolean | undefined;
 }
 
 export interface TasksNavigationOptions {
@@ -68,6 +59,7 @@ export interface AppNavigationAdapter {
       readonly comment?: EntityCommentId | undefined;
       readonly page?: number | undefined;
       readonly annotation?: string | undefined;
+      readonly reviewDiff?: boolean | undefined;
       readonly replace?: boolean | undefined;
     },
   ): void;
@@ -77,12 +69,10 @@ export interface AppNavigationAdapter {
   openProjects(): void;
   openProject(projectId: ProjectId): void;
   openLibrary(filter?: LibraryNavigationFilter): void;
-  openThreads(filter?: ThreadsNavigationFilter): void;
   openGraph(spaceId?: SpaceId | null): void;
   openTasks(options?: TasksNavigationOptions): void;
   openInbox(options?: { readonly tab?: string | undefined }): void;
   openTrash(): void;
-  openConnect(): void;
   openSettings(section?: string): void;
 }
 
@@ -119,7 +109,8 @@ export function useAppNavigation(): AppNavigationAdapter {
           options?.heading ||
           options?.comment ||
           options?.page ||
-          options?.annotation
+          options?.annotation ||
+          options?.reviewDiff
             ? {
                 search: {
                   ...(options.nodeId ? { nodeId: options.nodeId } : {}),
@@ -127,6 +118,7 @@ export function useAppNavigation(): AppNavigationAdapter {
                   ...(options.comment ? { comment: options.comment } : {}),
                   ...(options.page ? { page: options.page } : {}),
                   ...(options.annotation ? { annotation: options.annotation } : {}),
+                  ...(options.reviewDiff ? { reviewDiff: true } : {}),
                 },
               }
             : {}),
@@ -178,19 +170,6 @@ export function useAppNavigation(): AppNavigationAdapter {
           },
         });
       },
-      openThreads: (filter) => {
-        const selectedId =
-          filter?.threadId && isPrefixedId(ID_PREFIXES.threadBinding, filter.threadId)
-            ? asThreadBindingId(filter.threadId)
-            : undefined;
-        navigate({
-          to: "/threads",
-          search: {
-            ...(filter?.conflictMode ? { mode: "conflicts" } : {}),
-            ...(selectedId ? { selectedId } : {}),
-          },
-        });
-      },
       openTasks: (options) => {
         navigate({
           to: "/tasks",
@@ -205,7 +184,7 @@ export function useAppNavigation(): AppNavigationAdapter {
         });
       },
       openInbox: (options) => {
-        const parsed = options?.tab ? inboxTabSchema.safeParse(options.tab) : null;
+        const parsed = options?.tab ? inboxUrlTabSchema.safeParse(options.tab) : null;
         const tab = parsed?.success ? parsed.data : undefined;
         navigate({ to: "/inbox", search: tab ? { tab } : {} });
       },
@@ -214,9 +193,6 @@ export function useAppNavigation(): AppNavigationAdapter {
       },
       openGraph: (spaceId?: SpaceId | null) => {
         navigate({ to: "/graph", search: spaceId ? { spaceId } : {} });
-      },
-      openConnect: () => {
-        navigate({ to: "/connect" });
       },
       openSettings: (section) => {
         navigate({

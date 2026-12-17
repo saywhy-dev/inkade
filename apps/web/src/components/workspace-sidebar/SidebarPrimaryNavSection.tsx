@@ -1,6 +1,6 @@
 import type { PrimaryNavItemId, SidebarBadgeStyle } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { cn, GlideHighlight, Menu, MenuItem, MenuPopup, MenuTrigger, StatusDot } from "@inkade/ui";
+import { cn, GlideHighlight, Menu, MenuItem, MenuPopup, MenuTrigger } from "@inkade/ui";
 import { MoreHorizontalIcon } from "@inkade/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
@@ -19,8 +19,6 @@ export interface SidebarPrimaryNavSectionProps {
   readonly badgeStyle: SidebarBadgeStyle;
   readonly pathname: string;
   readonly unifiedInboxCount: number;
-  readonly runningThreadsCount: number;
-  readonly hasAttentionThreads: boolean;
   readonly onCloseDrawers: () => void;
 }
 
@@ -34,20 +32,14 @@ const GRAPH_NAV_SPEC = WORKSPACE_NAV_ITEMS.find((item) => item.id === "graph");
 function PrimaryNavEntryIcon({
   spec,
   active,
-  showThreadsIndicator,
-  hasAttentionThreads,
-  runningThreadsCount,
 }: {
   readonly spec: WorkspaceNavItemSpec;
   readonly active: boolean;
-  readonly showThreadsIndicator: boolean;
-  readonly hasAttentionThreads: boolean;
-  readonly runningThreadsCount: number;
 }): React.ReactElement {
   const iconColor = active
     ? "text-foreground"
     : "text-muted-foreground group-hover/nav:text-foreground";
-  const baseIcon = (
+  return (
     <WorkspaceNavIcon
       className={cn(
         "inkade-nav-icon size-4 shrink-0 transition-colors duration-[var(--duration-micro)]",
@@ -57,18 +49,6 @@ function PrimaryNavEntryIcon({
       variant="duotone"
     />
   );
-  if (spec.id !== "threads" || !showThreadsIndicator) return baseIcon;
-  return (
-    <span className="relative inline-flex shrink-0 items-center">
-      {baseIcon}
-      <StatusDot
-        className="absolute -top-0.5 -right-0.5"
-        pulse={runningThreadsCount > 0 && !hasAttentionThreads}
-        size="xs"
-        tone={hasAttentionThreads ? "warning" : "info"}
-      />
-    </span>
-  );
 }
 
 function hasActiveNavActivity(
@@ -76,30 +56,21 @@ function hasActiveNavActivity(
   params: {
     readonly pathname: string;
     readonly unifiedInboxCount: number;
-    readonly runningThreadsCount: number;
-    readonly hasAttentionThreads: boolean;
   },
 ): boolean {
   const spec = PRIMARY_NAV_SPECS[id];
   if (spec && matchesNavRoute(spec, params.pathname, false)) return true;
   if (id === "inbox") return params.unifiedInboxCount > 0;
-  if (id === "threads") return params.runningThreadsCount > 0 || params.hasAttentionThreads;
   return false;
 }
 
 function SidebarOverflowNavMenu({
   overflowNavIds,
   pathname,
-  showThreadsIndicator,
-  hasAttentionThreads,
-  runningThreadsCount,
   onCloseDrawers,
 }: {
   readonly overflowNavIds: readonly PrimaryNavItemId[];
   readonly pathname: string;
-  readonly showThreadsIndicator: boolean;
-  readonly hasAttentionThreads: boolean;
-  readonly runningThreadsCount: number;
   readonly onCloseDrawers: () => void;
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
@@ -128,13 +99,7 @@ function SidebarOverflowNavMenu({
           const to = WORKSPACE_NAV_ROUTE_MAP[spec.id];
           return (
             <MenuItem key={id} onClick={() => { onCloseDrawers(); void navigate({ to }); }}>
-              <PrimaryNavEntryIcon
-                active={active}
-                hasAttentionThreads={hasAttentionThreads}
-                runningThreadsCount={runningThreadsCount}
-                showThreadsIndicator={showThreadsIndicator}
-                spec={spec}
-              />
+              <PrimaryNavEntryIcon active={active} spec={spec} />
               <span>{t(spec.labelKey)}</span>
             </MenuItem>
           );
@@ -157,15 +122,12 @@ export function SidebarPrimaryNavSection({
   badgeStyle,
   pathname,
   unifiedInboxCount,
-  runningThreadsCount,
-  hasAttentionThreads,
   onCloseDrawers,
 }: SidebarPrimaryNavSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const inboxBadgeCount =
     badgeStyle === "count" && unifiedInboxCount > 0 ? String(unifiedInboxCount) : undefined;
   const inboxBadgeDot = badgeStyle === "dot" && unifiedInboxCount > 0;
-  const showThreadsIndicator = badgeStyle !== "hidden" && (hasAttentionThreads || runningThreadsCount > 0);
 
   const visibleNavIds: PrimaryNavItemId[] = [];
   const overflowNavIds: PrimaryNavItemId[] = [];
@@ -173,7 +135,7 @@ export function SidebarPrimaryNavSection({
     if (
       hiddenNavSet.has(id) ||
       (badgedNavSet?.has(id) &&
-        !hasActiveNavActivity(id, { pathname, unifiedInboxCount, runningThreadsCount, hasAttentionThreads }))
+        !hasActiveNavActivity(id, { pathname, unifiedInboxCount }))
     ) {
       overflowNavIds.push(id);
     } else {
@@ -194,15 +156,7 @@ export function SidebarPrimaryNavSection({
                 active={active}
                 badge={spec.id === "inbox" ? inboxBadgeCount : undefined}
                 badgeDot={spec.id === "inbox" ? inboxBadgeDot : undefined}
-                icon={
-                  <PrimaryNavEntryIcon
-                    active={active}
-                    hasAttentionThreads={hasAttentionThreads}
-                    runningThreadsCount={runningThreadsCount}
-                    showThreadsIndicator={showThreadsIndicator}
-                    spec={spec}
-                  />
-                }
+                icon={<PrimaryNavEntryIcon active={active} spec={spec} />}
                 key={id}
                 label={t(spec.labelKey)}
                 onNavigate={onCloseDrawers}
@@ -213,12 +167,9 @@ export function SidebarPrimaryNavSection({
           })}
         </GlideHighlight>
         <SidebarOverflowNavMenu
-          hasAttentionThreads={hasAttentionThreads}
           onCloseDrawers={onCloseDrawers}
           overflowNavIds={overflowNavIds}
           pathname={pathname}
-          runningThreadsCount={runningThreadsCount}
-          showThreadsIndicator={showThreadsIndicator}
         />
       </div>
     </nav>

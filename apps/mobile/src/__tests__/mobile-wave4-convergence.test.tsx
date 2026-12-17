@@ -641,7 +641,6 @@ describe("Wave 4 Primitives, Modal/Keyboard Ergonomics & Governance Convergence"
         onUndoBindingApproval={() => undefined}
         onRetryBinding={() => undefined}
         onArchiveBinding={() => undefined}
-        onOpenThread={() => undefined}
         onOpenConflict={() => undefined}
         onOpenDigest={() => undefined}
         onUndoDigestBatch={() => undefined}

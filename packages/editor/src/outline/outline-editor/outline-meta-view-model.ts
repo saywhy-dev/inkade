@@ -11,6 +11,8 @@ export interface OutlineNodeMetaViewModel {
   readonly needsSlot: boolean;
   readonly signature: string;
   readonly authorType: "human" | "agent";
+  readonly showAgentBadge: boolean;
+  readonly inheritedAgentProvenance: boolean;
   readonly mirrorOfNodeId: OutlineNodeId | null;
   readonly mirroredNode: OutlineNode | null;
   readonly mirrorCount: number;
@@ -33,6 +35,10 @@ export function resolveOutlineNodeMetaViewModel(
   const nodeBindings = typedId ? (bindingsByNode.get(typedId) ?? []) : [];
 
   const authorType = activeNode?.authorType ?? attrs.authorType;
+  const parentNode = activeNode?.parentNodeId ? activeById.get(activeNode.parentNodeId) : undefined;
+  const inheritedAgentProvenance =
+    authorType === "agent" && parentNode?.authorType === "agent";
+  const showAgentBadge = authorType === "agent" && !inheritedAgentProvenance;
   const mirrorOfNodeId = activeNode?.mirrorOfNodeId ?? attrs.mirrorOfNodeId ?? null;
   const mirroredNode = mirrorOfNodeId ? (activeById.get(mirrorOfNodeId) ?? null) : null;
   const mirrorCount = activeNode?.mirrorCount ?? 0;
@@ -40,19 +46,21 @@ export function resolveOutlineNodeMetaViewModel(
   const rolloverDate = rolledOverToDocId ? rolloverDocDatesById?.get(rolledOverToDocId) : undefined;
 
   const needsSlot = Boolean(
-    authorType === "agent" ||
+    showAgentBadge ||
       mirrorOfNodeId ||
       rolledOverToDocId ||
       mirrorCount > 0 ||
       nodeBindings.length > 0,
   );
 
-  const signature = `${authorType}|${attrs.sourceBindingId ?? ""}|${mirrorOfNodeId ?? ""}|${mirroredNode?.contentText ?? ""}|${mirrorCount}|${rolledOverToDocId ?? ""}|${rolloverDate ?? ""}|${nodeBindings.length}`;
+  const signature = `${authorType}|${showAgentBadge ? "1" : "0"}|${attrs.sourceBindingId ?? ""}|${mirrorOfNodeId ?? ""}|${mirroredNode?.contentText ?? ""}|${mirrorCount}|${rolledOverToDocId ?? ""}|${rolloverDate ?? ""}|${nodeBindings.length}`;
 
   return {
     needsSlot,
     signature,
     authorType,
+    showAgentBadge,
+    inheritedAgentProvenance,
     mirrorOfNodeId,
     mirroredNode,
     mirrorCount,

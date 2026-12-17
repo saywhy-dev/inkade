@@ -18,7 +18,7 @@ import { useCallback } from "react";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerImpactHaptic, triggerOutcomeHaptic } from "../../lib/haptics.ts";
 import { useAppStore, type MobileToastTone } from "../../store/app-store.ts";
-import { useThreadBindingLifecycleActions } from "../threads/useThreadBindingLifecycleActions.ts";
+import { useThreadBindingLifecycleActions } from "../../components/threads/useThreadBindingLifecycleActions.ts";
 import { computeTomorrowMorningIso, getDocumentInboxSnoozedUntil } from "./inbox-helpers.ts";
 
 type ShowToastFn = ReturnType<typeof useAppStore.getState>["showToast"];
@@ -68,6 +68,7 @@ async function runUndoableInboxAction(
 }
 
 export interface UseMobileInboxActionsOptions {
+  readonly isOperatorReadOnly?: boolean | undefined;
   readonly onOpenArchiveNote?: ((doc: DocumentSummary) => void) | undefined;
   readonly onApprovalChanged?: ((bindingId: ThreadBindingId) => void) | undefined;
   readonly onApprovalUndone?: ((bindingId: ThreadBindingId) => void) | undefined;
@@ -75,8 +76,8 @@ export interface UseMobileInboxActionsOptions {
 
 /**
  * Local-first Inbox triage mutations (`archive`, `snoozeForLater`, `unsnooze`, `moveToSpace`,
- * `trash`), inline ADE approval/retry/archive actions, and digest `undoBatch` — all with tactile
- * haptics and a 5-second working Undo toast.
+ * `trash`), inline ADE approval/adjust/cancel/retry/remove actions, and digest `undoBatch` — all
+ * with fail-closed operator write gating, tactile haptics, and a 5-second working Undo toast.
  */
 export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
   const { t } = useInkadeTranslation();
@@ -88,12 +89,14 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
   const undoApprovalMutation = useUndoThreadApprovalMutation();
   const rollbackBatchMutation = useRollbackAuditBatchMutation();
   const threadLifecycle = useThreadBindingLifecycleActions();
+  const isOperatorReadOnly = Boolean(options?.isOperatorReadOnly);
   const onOpenArchiveNote = options?.onOpenArchiveNote;
   const onApprovalChanged = options?.onApprovalChanged;
   const onApprovalUndone = options?.onApprovalUndone;
 
   const archiveDoc = useCallback(
     async (doc: DocumentSummary): Promise<void> => {
+      if (isOperatorReadOnly) return;
       const prevArchived = doc.triage?.archived ?? false;
       await runUndoableInboxAction(
         {
@@ -118,11 +121,12 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
         showToast,
       );
     },
-    [hapticsEnabled, onOpenArchiveNote, patchDocMeta, showToast, t],
+    [hapticsEnabled, isOperatorReadOnly, onOpenArchiveNote, patchDocMeta, showToast, t],
   );
 
   const moveToSpace = useCallback(
     async (doc: DocumentSummary, targetSpace: Space): Promise<void> => {
+      if (isOperatorReadOnly) return;
       const prevSpaceId = doc.spaceId;
       const prevArchived = doc.triage?.archived ?? false;
       if (targetSpace.archivedAt !== null) {
@@ -154,11 +158,12 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
         showToast,
       );
     },
-    [hapticsEnabled, patchDocMeta, showToast, t],
+    [hapticsEnabled, isOperatorReadOnly, patchDocMeta, showToast, t],
   );
 
   const snoozeForLater = useCallback(
     async (doc: DocumentSummary): Promise<void> => {
+      if (isOperatorReadOnly) return;
       const prevSnoozedUntil = getDocumentInboxSnoozedUntil(doc);
       const snoozedUntil = computeTomorrowMorningIso();
       const title = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
@@ -180,11 +185,12 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
         showToast,
       );
     },
-    [hapticsEnabled, patchDocMeta, showToast, t],
+    [hapticsEnabled, isOperatorReadOnly, patchDocMeta, showToast, t],
   );
 
   const unsnoozeDoc = useCallback(
     async (doc: DocumentSummary): Promise<void> => {
+      if (isOperatorReadOnly) return;
       const prevSnoozedUntil = getDocumentInboxSnoozedUntil(doc);
       await runUndoableInboxAction(
         {
@@ -204,11 +210,12 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
         showToast,
       );
     },
-    [hapticsEnabled, patchDocMeta, showToast, t],
+    [hapticsEnabled, isOperatorReadOnly, patchDocMeta, showToast, t],
   );
 
   const trashDoc = useCallback(
     async (doc: DocumentSummary): Promise<void> => {
+      if (isOperatorReadOnly) return;
       const title = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
       await runUndoableInboxAction(
         {
@@ -223,11 +230,12 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
         showToast,
       );
     },
-    [hapticsEnabled, showToast, t, trashRestore],
+    [hapticsEnabled, isOperatorReadOnly, showToast, t, trashRestore],
   );
 
   const saveArchiveNote = useCallback(
     async (doc: DocumentSummary, noteMarkdown: string | null): Promise<boolean> => {
+      if (isOperatorReadOnly) return false;
       try {
         await patchDocMeta.mutateAsync({
           documentId: doc.id,
@@ -242,27 +250,49 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
         return false;
       }
     },
-    [hapticsEnabled, patchDocMeta, showToast, t],
+    [hapticsEnabled, isOperatorReadOnly, patchDocMeta, showToast, t],
   );
 
   const decideBindingApproval = useCallback(
-    async (binding: AdeThreadBinding, decision: "approved" | "denied"): Promise<void> => {
+    async (
+      binding: AdeThreadBinding,
+      decision: "approved" | "denied" | "adjusted",
+      note?: string,
+    ): Promise<void> => {
+      if (isOperatorReadOnly) return;
       const approval = binding.pendingApproval;
       if (!approval) return;
-      const successMessage = t(
-        decision === "approved" ? "mobile.threads.approvalApplied" : "mobile.threads.approvalRejected",
-      );
+      if (approval.expiresAt && Date.parse(approval.expiresAt) <= Date.now()) {
+        void triggerOutcomeHaptic(hapticsEnabled, "warning");
+        showToast({ message: t("agentControl.approvalExpired"), tone: "warning" });
+        return;
+      }
+      const trimmedNote = note?.trim();
+      if (decision === "adjusted" && !trimmedNote) return;
+
+      let successKey:
+        | "mobile.threads.approvalApplied"
+        | "agentControl.resolvedAdjusted"
+        | "mobile.threads.approvalRejected" = "mobile.threads.approvalApplied";
+      if (decision === "adjusted") successKey = "agentControl.resolvedAdjusted";
+      else if (decision === "denied") successKey = "mobile.threads.approvalRejected";
+      const successMessage = t(successKey);
+
       const decided = await runUndoableInboxAction(
         {
           haptic: "light",
           execute: () =>
             approveBindingMutation.mutateAsync({
               bindingId: binding.id,
-              input: { approvalId: approval.id, decision },
+              input: {
+                approvalId: approval.id,
+                decision,
+                ...(trimmedNote ? { note: trimmedNote } : {}),
+              },
             }),
           undo: () => undoApprovalMutation.mutateAsync(binding),
           successMessage,
-          successTone: decision === "approved" ? "success" : "warning",
+          successTone: decision === "denied" ? "warning" : "success",
           errorMessage: t("agentControl.approvalFailedToast"),
         },
         hapticsEnabled,
@@ -273,6 +303,7 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
     [
       approveBindingMutation,
       hapticsEnabled,
+      isOperatorReadOnly,
       onApprovalChanged,
       showToast,
       t,
@@ -281,7 +312,14 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
   );
 
   const approveBinding = useCallback(
-    (binding: AdeThreadBinding): Promise<void> => decideBindingApproval(binding, "approved"),
+    (binding: AdeThreadBinding, note?: string): Promise<void> =>
+      decideBindingApproval(binding, "approved", note),
+    [decideBindingApproval],
+  );
+
+  const adjustBinding = useCallback(
+    (binding: AdeThreadBinding, note: string): Promise<void> =>
+      decideBindingApproval(binding, "adjusted", note),
     [decideBindingApproval],
   );
 
@@ -292,6 +330,7 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
 
   const undoBindingApproval = useCallback(
     async (binding: AdeThreadBinding): Promise<void> => {
+      if (isOperatorReadOnly) return;
       try {
         await undoApprovalMutation.mutateAsync(binding);
         void triggerOutcomeHaptic(hapticsEnabled, "success");
@@ -302,21 +341,36 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
         showToast({ message: formatErrorMessage(error, t), tone: "error" });
       }
     },
-    [hapticsEnabled, onApprovalUndone, showToast, t, undoApprovalMutation],
+    [hapticsEnabled, isOperatorReadOnly, onApprovalUndone, showToast, t, undoApprovalMutation],
   );
 
   const retryBinding = useCallback(
-    (binding: AdeThreadBinding): Promise<void> => threadLifecycle.retryBinding(binding.id),
-    [threadLifecycle],
+    async (binding: AdeThreadBinding): Promise<void> => {
+      if (isOperatorReadOnly) return;
+      await threadLifecycle.retryBinding(binding.id);
+    },
+    [isOperatorReadOnly, threadLifecycle],
   );
 
   const archiveBinding = useCallback(
-    (binding: AdeThreadBinding): Promise<void> => threadLifecycle.archiveBinding(binding.id),
-    [threadLifecycle],
+    async (binding: AdeThreadBinding): Promise<void> => {
+      if (isOperatorReadOnly) return;
+      await threadLifecycle.archiveBinding(binding.id);
+    },
+    [isOperatorReadOnly, threadLifecycle],
+  );
+
+  const cancelBinding = useCallback(
+    async (binding: AdeThreadBinding): Promise<void> => {
+      if (isOperatorReadOnly) return;
+      await threadLifecycle.cancelBinding(binding.id);
+    },
+    [isOperatorReadOnly, threadLifecycle],
   );
 
   const undoDigestBatch = useCallback(
     async (batchId: AuditBatchId, options?: { readonly force?: boolean | undefined }): Promise<void> => {
+      if (isOperatorReadOnly) return;
       const runRollback = async (force: boolean): Promise<void> => {
         try {
           const result = await rollbackBatchMutation.mutateAsync({
@@ -347,7 +401,7 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
       };
       await runRollback(options?.force ?? false);
     },
-    [hapticsEnabled, rollbackBatchMutation, showToast, t],
+    [hapticsEnabled, isOperatorReadOnly, rollbackBatchMutation, showToast, t],
   );
 
   return {
@@ -358,10 +412,12 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
     trashDoc,
     saveArchiveNote,
     approveBinding,
+    adjustBinding,
     rejectBinding,
     undoBindingApproval,
     retryBinding,
     archiveBinding,
+    cancelBinding,
     undoDigestBatch,
   };
 }

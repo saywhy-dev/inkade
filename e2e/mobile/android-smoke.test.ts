@@ -120,5 +120,7 @@ describe("Android 14-step smoke harness contract", () => {
     expect(SMOKE_SCRIPT).not.toContain('"settings-surface-dark"');
     expect(SMOKE_SCRIPT).not.toContain('"settings-surface-light"');
     expect(SMOKE_SCRIPT).not.toContain('"shell-diagnostics"');
+    expect(SMOKE_SCRIPT).not.toContain('"threads-header"');
+    expect(SMOKE_SCRIPT).toContain('"inbox-header"');
   });
 });

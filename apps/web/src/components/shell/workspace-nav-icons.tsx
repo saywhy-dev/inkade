@@ -1,7 +1,6 @@
 import type { DocumentKind } from "@inkade/core";
 import {
   CalendarIcon,
-  ChatCodeIcon,
   ChecklistIcon,
   CheckSquareIcon,
   FilePlusIcon,
@@ -13,7 +12,6 @@ import {
   LibraryIcon,
   ListTreeIcon,
   PaperclipIcon,
-  PlugIcon,
   SettingsIcon,
   StructureIcon,
   TrashIcon,
@@ -30,9 +28,7 @@ const NAV_ICONS: Readonly<Record<WorkspaceNavIconKey, NavIconComponent>> = {
   projects: FolderKanbanIcon,
   inbox: InboxIcon,
   library: LibraryIcon,
-  threads: ChatCodeIcon,
   graph: StructureIcon,
-  connect: PlugIcon,
   trash: TrashIcon,
   settings: SettingsIcon,
   space: FolderTreeIcon,
@@ -45,7 +41,6 @@ const DUOTONE_NAV_ICONS: Readonly<Partial<Record<WorkspaceNavIconKey, NavIconCom
   projects: FolderKanbanIcon,
   inbox: InboxIcon,
   library: LibraryIcon,
-  threads: ChatCodeIcon,
 };
 
 export interface WorkspaceNavIconProps {
@@ -71,10 +66,8 @@ const TAB_ICON_BY_ROUTE_KIND: Readonly<Record<Exclude<WorkspaceTabRouteKind, "do
   tasks: CheckSquareIcon,
   projects: FolderKanbanIcon,
   inbox: InboxIcon,
-  threads: ChatCodeIcon,
   graph: StructureIcon,
   library: FolderTreeIcon,
-  "connect-ai": PlugIcon,
   settings: SettingsIcon,
   "doc-new": FilePlusIcon,
   other: FileTextIcon,

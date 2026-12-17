@@ -36,14 +36,14 @@ describe("@inkade/desktop bridge", () => {
       kind: "thread",
       adeKind: "bb",
       externalThreadId: "thr_123",
-      webPath: "/threads?ade=bb&threadId=thr_123",
+      webPath: "/inbox",
     });
 
     expect(parseInkadeDeepLink("inkade://thread/paseo/ses_abc")).toEqual({
       kind: "thread",
       adeKind: "paseo",
       externalThreadId: "ses_abc",
-      webPath: "/threads?ade=paseo&threadId=ses_abc",
+      webPath: "/inbox",
     });
 
     expect(parseInkadeDeepLink("inkade://daily/2026-11-24?nodeId=nod_42")).toEqual({
@@ -98,7 +98,7 @@ describe("@inkade/desktop bridge", () => {
       kind: "thread",
       adeKind: "cursor",
       externalThreadId: "cur_1",
-      webPath: "/threads?ade=cursor&threadId=cur_1",
+      webPath: "/inbox",
     });
 
     expect(
@@ -269,8 +269,8 @@ describe("@inkade/desktop bridge", () => {
 
     const notified = await dispatchDesktopNotification(
       {
-        title: "ADE Waiting",
-        body: "Thread thr_1 needs approval",
+        title: "Session Waiting",
+        body: "Session thr_1 needs approval",
         deepLink: "inkade://thread/bb/thr_1",
       },
       runtime,
@@ -281,8 +281,8 @@ describe("@inkade/desktop bridge", () => {
       {
         command: "send_desktop_notification",
         args: {
-          title: "ADE Waiting",
-          body: "Thread thr_1 needs approval",
+          title: "Session Waiting",
+          body: "Session thr_1 needs approval",
           deepLink: "inkade://thread/bb/thr_1",
         },
       },
@@ -294,11 +294,11 @@ describe("@inkade/desktop bridge", () => {
 
     const route = await openDeepLinkInMainWindow("inkade://thread/bb/thr_1", runtime);
 
-    expect(route?.webPath).toBe("/threads?ade=bb&threadId=thr_1");
+    expect(route?.webPath).toBe("/inbox");
     expect(invoked).toEqual([
       {
         command: "navigate_main_window",
-        args: { path: "/threads?ade=bb&threadId=thr_1" },
+        args: { path: "/inbox" },
       },
     ]);
   });
@@ -324,7 +324,7 @@ describe("@inkade/desktop bridge", () => {
     });
     expect(parseInkadeDeepLink("inkade://threads")).toEqual({
       kind: "threads",
-      webPath: "/threads",
+      webPath: "/inbox",
     });
     expect(parseInkadeDeepLink("inkade://library")).toEqual({
       kind: "library",
@@ -552,7 +552,7 @@ describe("@inkade/desktop bridge", () => {
     });
     expect(parseInkadeDeepLink("inkade://graph")).toEqual({ kind: "graph", webPath: "/graph" });
     expect(parseInkadeDeepLink("inkade://ask")).toEqual({ kind: "ask", webPath: "/search" });
-    expect(parseInkadeDeepLink("inkade://connect")).toEqual({ kind: "connect", webPath: "/connect" });
+    expect(parseInkadeDeepLink("inkade://connect")).toEqual({ kind: "connect", webPath: "/settings/integrations" });
     expect(parseInkadeDeepLink("inkade://trash")).toEqual({ kind: "trash", webPath: "/trash" });
 
     expect(

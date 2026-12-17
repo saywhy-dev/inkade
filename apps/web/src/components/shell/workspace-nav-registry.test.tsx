@@ -113,7 +113,7 @@ describe("workspace navigation & command registry integration", () => {
           new harness!.window.KeyboardEvent("keydown", { key: "g", bubbles: true }),
         );
         harness!.window.dispatchEvent(
-          new harness!.window.KeyboardEvent("keydown", { key: "t", bubbles: true }),
+          new harness!.window.KeyboardEvent("keydown", { key: "i", bubbles: true }),
         );
         harness!.window.dispatchEvent(
           new harness!.window.KeyboardEvent("keydown", { key: "?", bubbles: true }),
@@ -123,7 +123,7 @@ describe("workspace navigation & command registry integration", () => {
         );
       });
 
-      expect(navigated).toContain("/threads");
+      expect(navigated).toContain("/inbox");
       expect(triggered).toEqual(["shortcuts", "quick-capture"]);
 
       // Editable targets ignore non-modifier global chords.
@@ -179,17 +179,17 @@ describe("workspace navigation & command registry integration", () => {
       expect(triggered).toContain("palette");
       expect(navigated).toEqual([]);
 
-      // Pending g-chord was cleared when modified $mod+k arrived; trailing 't' must not navigate.
+      // Pending g-chord was cleared when modified $mod+k arrived; trailing 'i' must not navigate.
       act(() => {
-        harness!.window.dispatchEvent(new harness!.window.KeyboardEvent("keydown", { key: "t", bubbles: true }));
+        harness!.window.dispatchEvent(new harness!.window.KeyboardEvent("keydown", { key: "i", bubbles: true }));
       });
       expect(navigated).toEqual([]);
 
-      // Modified Alt+t right after 'g' is also ignored and clears the pending g-chord.
+      // Modified Alt+i right after 'g' is also ignored and clears the pending g-chord.
       act(() => {
         harness!.window.dispatchEvent(new harness!.window.KeyboardEvent("keydown", { key: "g", bubbles: true }));
         harness!.window.dispatchEvent(
-          new harness!.window.KeyboardEvent("keydown", { key: "t", altKey: true, bubbles: true }),
+          new harness!.window.KeyboardEvent("keydown", { key: "i", altKey: true, bubbles: true }),
         );
       });
       expect(navigated).toEqual([]);

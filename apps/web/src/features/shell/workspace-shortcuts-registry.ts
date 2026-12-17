@@ -33,8 +33,6 @@ export const WORKSPACE_SHORTCUT_SPECS: readonly WorkspaceShortcutSpec[] = [
   { id: "go-projects", surfaceGroup: "global", settingsCategory: "navigation", labelKey: "nav.shortcutGoProjects", keys: ["G", "P"], chord: "G P", tinykeysBinding: "g p" },
   { id: "go-library", surfaceGroup: "global", settingsCategory: "navigation", labelKey: "nav.shortcutGoLibrary", settingsLabelKey: "settings.shortcutGoLibrary", keys: ["G", "L"], chord: "G L", tinykeysBinding: "g l" },
   { id: "go-graph", surfaceGroup: "global", settingsCategory: "navigation", labelKey: "graph.shortcutNav", settingsLabelKey: "graph.shortcutNav", keys: ["G", "G"], chord: "G G", tinykeysBinding: "g g" },
-  { id: "go-threads", surfaceGroup: "global", settingsCategory: "navigation", labelKey: "nav.shortcutGoThreads", settingsLabelKey: "settings.shortcutGoThreads", keys: ["G", "T"], chord: "G T", tinykeysBinding: "g t" },
-  { id: "go-connect", surfaceGroup: "global", labelKey: "nav.shortcutGoConnect", keys: ["G", "C"], chord: "G C", tinykeysBinding: "g c" },
   { id: "esc-settings", surfaceGroup: "global", settingsCategory: "navigation", labelKey: "settings.shortcutEscSettings", settingsLabelKey: "settings.shortcutEscSettings", keys: ["Esc"], chord: "Esc" },
   { id: "tab-close", surfaceGroup: "tabs-split", settingsCategory: "navigation", labelKey: "tabs.shortcutCloseTab", keys: ["⌘", "W"], chord: "⌘W" },
   { id: "tab-reopen", surfaceGroup: "tabs-split", settingsCategory: "navigation", labelKey: "tabs.shortcutReopenTab", keys: ["⌘", "⇧", "T"], chord: "⌘⇧T" },

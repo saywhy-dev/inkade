@@ -1,8 +1,8 @@
-import type { AdeThreadBinding, DocumentSummary } from "@inkade/core";
+import type { DocumentSummary, EntityRef } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import { SettingsIcon } from "@solar-icons/react-native/linear/settings";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useMemo } from "react";
 import { StyleSheet, View } from "react-native";
 import {
@@ -16,72 +16,70 @@ import { InboxFilterBar } from "../../src/features/inbox/InboxFilterBar.tsx";
 import { InboxSpacePickerSheet } from "../../src/features/inbox/InboxSpacePickerSheet.tsx";
 import { InboxSyncPanel } from "../../src/features/inbox/InboxSyncPanel.tsx";
 import { InboxTriageList } from "../../src/features/inbox/InboxTriageList.tsx";
-import type {
-  MobileInboxCommentReplyEntry,
-  MobileInboxConflictEntry,
-} from "../../src/features/inbox/inbox-helpers.ts";
+import {
+  navigateFromInboxCommentReply,
+  navigateToInboxTargetEntity,
+} from "../../src/features/inbox/inbox-navigation.ts";
+import type { MobileInboxConflictEntry } from "../../src/features/inbox/inbox-helpers.ts";
 import { useInboxTabState } from "../../src/features/inbox/useInboxTabState.ts";
 import { triggerSelectionHaptic } from "../../src/lib/haptics.ts";
-import {
-  buildMobileDocumentRoutePath,
-  buildMobileProjectRoutePath,
-  buildMobileSpaceRoutePath,
-  buildMobileTasksTabRoutePath,
-  buildMobileThreadsRoutePath,
-} from "../../src/shell/deep-link-mapper.ts";
+import { buildMobileDocumentRoutePath } from "../../src/shell/deep-link-mapper.ts";
 import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
+
+function firstSearchParam(raw: string | string[] | undefined): string | undefined {
+  return Array.isArray(raw) ? raw[0] : raw;
+}
 
 export default function InboxTabScreen(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const state = useInboxTabState();
+  const params = useLocalSearchParams<{
+    readonly tab?: string | string[];
+    readonly threadId?: string | string[];
+  }>();
+  const state = useInboxTabState({
+    initialTab: firstSearchParam(params.tab),
+    initialThreadId: firstSearchParam(params.threadId),
+  });
 
   const handleStartCapture = useCallback(() => {
     router.push("/capture?target=inbox");
   }, []);
 
-  const handleOpenThread = useCallback((binding: AdeThreadBinding) => {
-    router.push(buildMobileThreadsRoutePath({ threadId: binding.id }));
-  }, []);
+  const handleOpenTarget = useCallback(
+    (target: EntityRef, options?: { readonly reviewDiff?: boolean | undefined }) => {
+      navigateToInboxTargetEntity(target, options);
+    },
+    [],
+  );
 
   const handleOpenConflict = useCallback((entry: MobileInboxConflictEntry) => {
     if (entry.origin === "sync") {
       router.push("/settings/conflicts");
       return;
     }
-    router.push("/threads");
-  }, []);
-
-  const handleOpenCommentReply = useCallback((entry: MobileInboxCommentReplyEntry) => {
-    const reply = entry.reply;
-    if (reply.targetType === "document") {
-      router.push(
-        buildMobileDocumentRoutePath(reply.targetId, { commentId: reply.commentId }),
-      );
-      return;
-    }
-    if (reply.targetType === "task") {
-      router.dismissTo(
-        buildMobileTasksTabRoutePath({
-          taskId: reply.targetId,
-          commentId: reply.commentId,
-        }),
-      );
-      return;
-    }
-    if (reply.targetType === "project") {
-      router.push(buildMobileProjectRoutePath(reply.targetId));
-      return;
-    }
-    if (reply.targetType === "space") {
-      router.push(buildMobileSpaceRoutePath(reply.targetId));
+    if (entry.conflict) {
+      navigateToInboxTargetEntity(entry.conflict.target, {
+        reviewDiff: entry.conflict.target.entityType === "document",
+      });
     }
   }, []);
 
-  const handleOpenDigest = useCallback((doc: DocumentSummary) => {
-    void triggerSelectionHaptic(state.hapticsEnabled);
-    router.push(buildMobileDocumentRoutePath(doc.id));
-  }, [state.hapticsEnabled]);
+  const handleOpenDigest = useCallback(
+    (doc: DocumentSummary) => {
+      void triggerSelectionHaptic(state.hapticsEnabled);
+      router.push(buildMobileDocumentRoutePath(doc.id));
+    },
+    [state.hapticsEnabled],
+  );
+
+  const handleOpenDigestDiff = useCallback(
+    (doc: DocumentSummary) => {
+      void triggerSelectionHaptic(state.hapticsEnabled);
+      router.push(buildMobileDocumentRoutePath(doc.id, { reviewDiff: true }));
+    },
+    [state.hapticsEnabled],
+  );
 
   let desiredSheet: "archiveNote" | "move" | "clip" | null = null;
   if (state.archiveNoteTarget) desiredSheet = "archiveNote";
@@ -137,6 +135,8 @@ export default function InboxTabScreen(): React.ReactElement {
             spaceById={state.spaceById}
             readingProgressMap={state.readingProgressMap}
             hapticsEnabled={state.hapticsEnabled}
+            isOperatorReadOnly={state.isOperatorReadOnly}
+            focusedThreadId={state.focusedThreadId}
             refreshing={state.refreshing}
             hasNextPage={state.docsQuery.hasNextPage}
             isFetchingNextPage={state.docsQuery.isFetchingNextPage}
@@ -149,16 +149,19 @@ export default function InboxTabScreen(): React.ReactElement {
             onTrash={(doc) => void state.actions.trashDoc(doc)}
             onSnooze={(doc) => void state.actions.snoozeForLater(doc)}
             onUnsnooze={(doc) => void state.actions.unsnoozeDoc(doc)}
-            onApproveBinding={(binding) => void state.actions.approveBinding(binding)}
+            onApproveBinding={(binding, note) => void state.actions.approveBinding(binding, note)}
+            onAdjustBinding={(binding, note) => void state.actions.adjustBinding(binding, note)}
             onRejectBinding={(binding) => void state.actions.rejectBinding(binding)}
             onUndoBindingApproval={(binding) => void state.actions.undoBindingApproval(binding)}
             onRetryBinding={(binding) => void state.actions.retryBinding(binding)}
             onArchiveBinding={(binding) => void state.actions.archiveBinding(binding)}
-            onOpenThread={handleOpenThread}
+            onCancelBinding={(binding) => void state.actions.cancelBinding(binding)}
             onOpenConflict={handleOpenConflict}
             onOpenDigest={handleOpenDigest}
+            onOpenDigestDiff={handleOpenDigestDiff}
             onUndoDigestBatch={(batchId) => void state.actions.undoDigestBatch(batchId)}
-            onOpenCommentReply={handleOpenCommentReply}
+            onOpenCommentReply={navigateFromInboxCommentReply}
+            onOpenTarget={handleOpenTarget}
             onShowAll={() => state.setSegment("pending")}
             onStartCapture={handleStartCapture}
           />
