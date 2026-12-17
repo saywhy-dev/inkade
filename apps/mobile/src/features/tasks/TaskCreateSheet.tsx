@@ -1,6 +1,7 @@
 import {
-  todayLocalDateString,
   type ProjectId,
+  type ProjectMilestoneId,
+  type ProjectMilestoneRecord,
   type ProjectRecord,
   type Space,
   type SpaceId,
@@ -8,7 +9,8 @@ import {
   type TaskPriority,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import React, { useEffect, useMemo, useState } from "react";
+import { useInkadeProjectMilestones } from "@inkade/sdk/react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ScrollView,
   StyleSheet,
@@ -25,12 +27,17 @@ import {
 } from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { TaskQuickSyntaxStrip } from "./TaskQuickSyntaxStrip.tsx";
-import { computeTomorrowIsoDate, resolveTaskPriorityLabelKey } from "./task-helpers.ts";
+import {
+  computeTomorrowIsoDate,
+  resolveDeviceTimeZone,
+  resolveTaskPriorityLabelKey,
+} from "./task-helpers.ts";
 import {
   appendDismissedTokenId,
   buildTaskQuickSyntaxPreview,
   type MobileTaskCreateInput,
 } from "./task-quick-syntax.ts";
+import { useTodayLocalIso } from "./useTodayLocalIso.ts";
 
 export interface TaskCreateSheetProps {
   readonly visible: boolean;
@@ -51,19 +58,25 @@ const CREATE_PRIORITY_CHOICES: readonly TaskPriority[] = ["none", "p1", "p2", "p
 function TaskCreateSpaceAndProjectFields({
   spaces,
   projects,
+  milestones,
   resolvedSpaceId,
   projectId,
+  milestoneId,
   sectionLabelStyle,
   onSelectSpace,
   onSelectProject,
+  onSelectMilestone,
 }: {
   readonly spaces: readonly Space[];
   readonly projects: readonly ProjectRecord[];
+  readonly milestones: readonly ProjectMilestoneRecord[];
   readonly resolvedSpaceId: SpaceId | null;
   readonly projectId: ProjectId | null;
+  readonly milestoneId: ProjectMilestoneId | null;
   readonly sectionLabelStyle: StyleProp<TextStyle>;
   readonly onSelectSpace: (spaceId: SpaceId) => void;
   readonly onSelectProject: (projectId: ProjectId | null) => void;
+  readonly onSelectMilestone: (milestoneId: ProjectMilestoneId | null) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
@@ -76,6 +89,7 @@ function TaskCreateSpaceAndProjectFields({
               {spaces.map((space) => (
                 <MobileChip
                   key={space.id}
+                  testID={`task-create-space-${space.id}`}
                   label={space.name}
                   selected={resolvedSpaceId === space.id}
                   onPress={() => onSelectSpace(space.id)}
@@ -92,6 +106,7 @@ function TaskCreateSpaceAndProjectFields({
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
             <View style={styles.chipsRow}>
               <MobileChip
+                testID="task-create-project-none"
                 label={t("tasks.noProjectOption")}
                 selected={projectId === null}
                 onPress={() => onSelectProject(null)}
@@ -99,9 +114,35 @@ function TaskCreateSpaceAndProjectFields({
               {projects.map((proj) => (
                 <MobileChip
                   key={proj.id}
+                  testID={`task-create-project-${proj.id}`}
                   label={`${proj.keyPrefix} · ${proj.name}`}
                   selected={projectId === proj.id}
                   onPress={() => onSelectProject(proj.id)}
+                />
+              ))}
+            </View>
+          </ScrollView>
+        </View>
+      ) : null}
+
+      {projectId !== null && milestones.length > 0 ? (
+        <View style={styles.section}>
+          <Text style={sectionLabelStyle}>{t("tasks.milestoneLabel")}</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <View style={styles.chipsRow}>
+              <MobileChip
+                testID="task-create-milestone-none"
+                label={t("tasks.noMilestoneOption")}
+                selected={milestoneId === null}
+                onPress={() => onSelectMilestone(null)}
+              />
+              {milestones.map((ms) => (
+                <MobileChip
+                  key={ms.id}
+                  testID={`task-create-milestone-${ms.id}`}
+                  label={ms.name}
+                  selected={milestoneId === ms.id}
+                  onPress={() => onSelectMilestone(ms.id)}
                 />
               ))}
             </View>
@@ -229,23 +270,69 @@ export function TaskCreateSheet({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [spaceId, setSpaceId] = useState<SpaceId | null>(defaultSpaceId ?? spaces[0]?.id ?? null);
-  const [projectId, setProjectId] = useState<ProjectId | null>(defaultProjectId ?? null);
+  const [projectId, setProjectId] = useState<ProjectId | null>(() => {
+    const initialSpaceId = defaultSpaceId ?? spaces[0]?.id ?? null;
+    if (!defaultProjectId || !initialSpaceId) return null;
+    return projects.some((p) => p.id === defaultProjectId && p.spaceId === initialSpaceId)
+      ? defaultProjectId
+      : null;
+  });
+  const [milestoneId, setMilestoneId] = useState<ProjectMilestoneId | null>(null);
   // `undefined` = no explicit pick yet (inherited context / quick syntax wins); `null` = Anytime.
   const [scheduledDateOverride, setScheduledDateOverride] = useState<string | null | undefined>(
     undefined,
   );
   const [priorityOverride, setPriorityOverride] = useState<TaskPriority | null>(null);
   const [dismissedTokenIds, setDismissedTokenIds] = useState<readonly string[]>([]);
+  const prevVisibleRef = useRef(visible);
 
   useEffect(() => {
-    if (!visible) return;
-    setSpaceId(defaultSpaceId ?? spaces[0]?.id ?? null);
-    setProjectId(defaultProjectId ?? null);
-  }, [defaultProjectId, defaultSpaceId, spaces, visible]);
+    const wasVisible = prevVisibleRef.current;
+    prevVisibleRef.current = visible;
+    if (!visible || wasVisible) return;
+    const nextSpaceId = defaultSpaceId ?? spaces[0]?.id ?? null;
+    const matchingProject = defaultProjectId
+      ? (projects.find((p) => p.id === defaultProjectId && p.spaceId === nextSpaceId) ?? null)
+      : null;
+    setSpaceId(nextSpaceId);
+    setProjectId(matchingProject?.id ?? null);
+    setMilestoneId(null);
+    setTitle("");
+    setDescription("");
+    setScheduledDateOverride(undefined);
+    setPriorityOverride(null);
+    setDismissedTokenIds([]);
+  }, [defaultProjectId, defaultSpaceId, projects, spaces, visible]);
 
-  const todayIso = todayLocalDateString();
+  const todayIso = useTodayLocalIso();
   const tomorrowIso = computeTomorrowIsoDate(todayIso);
   const resolvedSpaceId = spaceId ?? spaces[0]?.id ?? null;
+  const spaceProjects = useMemo(
+    () =>
+      resolvedSpaceId
+        ? projects.filter((proj) => proj.spaceId === resolvedSpaceId)
+        : projects,
+    [projects, resolvedSpaceId],
+  );
+  const milestonesQuery = useInkadeProjectMilestones(projectId ?? undefined, {
+    enabled: visible && Boolean(projectId),
+  });
+  const projectMilestones = useMemo<readonly ProjectMilestoneRecord[]>(
+    () => (projectId ? (milestonesQuery.data ?? []) : []),
+    [milestonesQuery.data, projectId],
+  );
+
+  const handleSelectSpace = (nextSpaceId: SpaceId): void => {
+    if (nextSpaceId === resolvedSpaceId) return;
+    setSpaceId(nextSpaceId);
+    setProjectId(null);
+    setMilestoneId(null);
+  };
+
+  const handleSelectProject = (nextProjectId: ProjectId | null): void => {
+    setProjectId(nextProjectId);
+    setMilestoneId(null);
+  };
 
   const contextDefaults = useMemo<Partial<TaskCreateContextDefaults>>(
     () => ({
@@ -308,6 +395,7 @@ export function TaskCreateSheet({
         descriptionMarkdown: description.trim(),
         spaceId: resolvedSpaceId,
         projectId: preview.fields.projectId ?? null,
+        milestoneId,
         priority: preview.fields.priority,
         scheduledDate: preview.fields.scheduledDate,
         scheduledSlot: preview.fields.scheduledSlot,
@@ -315,12 +403,14 @@ export function TaskCreateSheet({
         durationMin: preview.fields.durationMin,
         dueDate: preview.fields.dueDate,
         dueTimeMin: preview.fields.dueTimeMin,
+        timezone: resolveDeviceTimeZone(),
         recurrenceRule: preview.fields.recurrenceRule,
         tags: preview.fields.tags,
       });
       if (ok) {
         setTitle("");
         setDescription("");
+        setMilestoneId(null);
         setScheduledDateOverride(undefined);
         setPriorityOverride(null);
         setDismissedTokenIds([]);
@@ -375,12 +465,15 @@ export function TaskCreateSheet({
 
         <TaskCreateSpaceAndProjectFields
           spaces={spaces}
-          projects={projects}
+          projects={spaceProjects}
+          milestones={projectMilestones}
           resolvedSpaceId={resolvedSpaceId}
           projectId={projectId}
+          milestoneId={milestoneId}
           sectionLabelStyle={sectionLabelStyle}
-          onSelectSpace={setSpaceId}
-          onSelectProject={setProjectId}
+          onSelectSpace={handleSelectSpace}
+          onSelectProject={handleSelectProject}
+          onSelectMilestone={setMilestoneId}
         />
 
         <TaskCreateScheduleAndPriorityFields

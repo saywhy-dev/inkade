@@ -142,7 +142,15 @@ export function createMobileCrashDraftStorageAdapter(
     async saveDraft(record) {
       await Promise.resolve();
       const cleanDocId = record.entityId.trim();
-      if (!cleanDocId) return;
+      const cleanOwnerKey = typeof record.ownerKey === "string" ? record.ownerKey.trim() : "";
+      const payloadOwnerKey =
+        typeof record.payload.ownerKey === "string" ? record.payload.ownerKey.trim() : "";
+      if (!cleanDocId || !cleanOwnerKey) {
+        throw new Error("Refusing to persist crash draft without non-empty ownerKey");
+      }
+      if (payloadOwnerKey && payloadOwnerKey !== cleanOwnerKey) {
+        throw new Error("Refusing to persist crash draft with mismatched payload ownerKey");
+      }
       const envelope: PersistedMobileCrashDraftEnvelope = {
         docId: cleanDocId,
         baseVersion: Math.max(0, Math.floor(record.payload.baseVersion)),
@@ -157,7 +165,7 @@ export function createMobileCrashDraftStorageAdapter(
           ? { serverEntityId: record.payload.serverEntityId }
           : {}),
         ...(record.payload.spaceId !== undefined ? { spaceId: record.payload.spaceId } : {}),
-        ...(record.ownerKey !== undefined ? { ownerKey: record.ownerKey } : {}),
+        ownerKey: cleanOwnerKey,
         revision: record.revision,
         ...(record.namespace !== undefined ? { namespace: record.namespace } : {}),
         savedAt: record.savedAt,
@@ -167,10 +175,12 @@ export function createMobileCrashDraftStorageAdapter(
 
     loadDraft(entityType, entityId, ownerKey) {
       const cleanDocId = entityId.trim();
-      if (!cleanDocId) return null;
+      const cleanOwnerKey = typeof ownerKey === "string" ? ownerKey.trim() : "";
+      if (!cleanDocId || !cleanOwnerKey) return null;
       const envelope = parseEnvelope(kv.read(`${MOBILE_KV_PREFIXES.crashDraft}${cleanDocId}`), cleanDocId);
       if (!envelope) return null;
-      if (ownerKey !== undefined && envelope.ownerKey !== undefined && envelope.ownerKey !== ownerKey) {
+      const envelopeOwnerKey = typeof envelope.ownerKey === "string" ? envelope.ownerKey.trim() : "";
+      if (!envelopeOwnerKey || envelopeOwnerKey !== cleanOwnerKey) {
         return null;
       }
       return toPersistedRecord(entityType, cleanDocId, envelope);
@@ -183,6 +193,8 @@ export function createMobileCrashDraftStorageAdapter(
     },
 
     listDrafts(ownerKey) {
+      const cleanFilterOwner = typeof ownerKey === "string" ? ownerKey.trim() : "";
+      if (ownerKey !== undefined && !cleanFilterOwner) return [];
       const results: PersistedDraftRecord<MobileSafetyDraftPayload>[] = [];
       for (const key of kv.listKeys()) {
         if (!key.startsWith(MOBILE_KV_PREFIXES.crashDraft)) continue;
@@ -190,7 +202,9 @@ export function createMobileCrashDraftStorageAdapter(
         if (!docId) continue;
         const envelope = parseEnvelope(kv.read(key), docId);
         if (!envelope) continue;
-        if (ownerKey !== undefined && envelope.ownerKey !== ownerKey) continue;
+        const envelopeOwnerKey = typeof envelope.ownerKey === "string" ? envelope.ownerKey.trim() : "";
+        if (!envelopeOwnerKey) continue;
+        if (ownerKey !== undefined && envelopeOwnerKey !== cleanFilterOwner) continue;
         results.push(toPersistedRecord("document", docId, envelope));
       }
       return results;
@@ -231,6 +245,15 @@ let activeDraftSafetyController: DraftSafetyController<MobileSafetyDraftPayload>
 
 export function getMobileDraftSafetyController(): DraftSafetyController<MobileSafetyDraftPayload> {
   return activeDraftSafetyController;
+}
+
+/**
+ * Disposes the active `DraftSafetyController` (cancelling pending debounce timers and blocking any
+ * held-closure flushes) and swaps in a clean controller before KV purge wipes persisted drafts.
+ */
+export function quiesceMobileDraftSafetyController(): void {
+  activeDraftSafetyController.dispose();
+  activeDraftSafetyController = createMobileDraftSafetyController();
 }
 
 export function setMobileDraftSafetyControllerForTesting(

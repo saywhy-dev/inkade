@@ -116,6 +116,18 @@ export function useLocalFirstCreateDocument(
         contentText: markdownToPlainText(contentMarkdown),
       };
 
+      const { contentMarkdown: _ignoredContent, ...documentMeta } = docInput;
+      const record = await syncCtx.engine.enqueueMutation({
+        op: "object.upsert",
+        entityType: "document",
+        entityId: docId,
+        payload: {
+          ...documentMeta,
+          contentMarkdown,
+          ...(mergedRefs.length > 0 ? { referencedAttachmentIds: mergedRefs } : {}),
+        },
+      });
+
       if (replicaStore) {
         await replicaStore.applyEntriesMonotonic([
           buildReplicaEntityRecord("document", docId, optimisticDoc, {
@@ -137,17 +149,6 @@ export function useLocalFirstCreateDocument(
         });
       }
 
-      const { contentMarkdown: _ignoredContent, ...documentMeta } = docInput;
-      const record = await syncCtx.engine.enqueueMutation({
-        op: "object.upsert",
-        entityType: "document",
-        entityId: docId,
-        payload: {
-          ...documentMeta,
-          contentMarkdown,
-          ...(mergedRefs.length > 0 ? { referencedAttachmentIds: mergedRefs } : {}),
-        },
-      });
       // Navigate immediately: the document page must know this id is only locally optimistic
       // until the create mutation settles remotely, so its secondary queries stay gated.
       markPendingCreate(docId);
@@ -230,6 +231,28 @@ export function useLocalFirstSaveDocumentContent(
           }
         : null;
 
+      let mutationId: string | null = null;
+      if (vars.immediate) {
+        const record = await syncCtx.engine.enqueueMutation({
+          op: "prose.patch",
+          documentId: vars.documentId,
+          baseVersion,
+          baseContentSha256,
+          contentMarkdown: vars.contentMarkdown,
+          contentSha256,
+          referencedAttachmentIds,
+        });
+        mutationId = record.mutationId;
+      } else {
+        syncCtx.engine.enqueueDraftContent({
+          documentId: vars.documentId,
+          baseVersion,
+          baseContentSha256,
+          contentMarkdown: vars.contentMarkdown,
+          ...(referencedAttachmentIds.length > 0 ? { referencedAttachmentIds } : {}),
+        });
+      }
+
       if (updatedDoc) {
         if (replicaStore) {
           await replicaStore.applyEntriesMonotonic([
@@ -246,32 +269,7 @@ export function useLocalFirstSaveDocumentContent(
         await applyOptimisticDocToCaches(queryClient, updatedDoc, replicaStore);
       }
 
-      if (vars.immediate) {
-        const record = await syncCtx.engine.enqueueMutation({
-          op: "prose.patch",
-          documentId: vars.documentId,
-          baseVersion,
-          baseContentSha256,
-          contentMarkdown: vars.contentMarkdown,
-          contentSha256,
-          referencedAttachmentIds,
-        });
-        return {
-          document: updatedDoc,
-          contentSha256,
-          referencedAttachmentIds,
-          mutationId: record.mutationId,
-        };
-      }
-
-      syncCtx.engine.enqueueDraftContent({
-        documentId: vars.documentId,
-        baseVersion,
-        baseContentSha256,
-        contentMarkdown: vars.contentMarkdown,
-        ...(referencedAttachmentIds.length > 0 ? { referencedAttachmentIds } : {}),
-      });
-      return { document: updatedDoc, contentSha256, referencedAttachmentIds, mutationId: null };
+      return { document: updatedDoc, contentSha256, referencedAttachmentIds, mutationId };
     },
   });
 }

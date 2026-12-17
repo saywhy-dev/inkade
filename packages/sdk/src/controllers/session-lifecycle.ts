@@ -1,6 +1,7 @@
 import {
   buildAndVerifyIsolatedDraftArchive,
   collectInspectionReportWithAdapter,
+  executePhysicalNamespacePurge,
   executeVerifiedBackupExport,
   formatLifecycleError,
   isExactSameIdentityState,
@@ -598,6 +599,24 @@ export class SessionLifecycleController {
     return this.executeForcedRevocationWipe(revokedIdentity, event.reason ?? "token_revoked");
   }
 
+  /**
+   * Restores an active lifecycle phase and releases paused writes after re-authentication
+   * from `paused_session_expired` without advancing past or wiping the live session's stores.
+   */
+  async resumeAfterRelogin(): Promise<boolean> {
+    if (this.isTerminalPhase()) return false;
+    const gen = this.generation;
+    await this.adapter.releaseWrites(gen);
+    if (gen !== this.generation || this.isTerminalPhase()) return false;
+    this.writesFrozen = false;
+    if (this.phase === "paused_session_expired") {
+      this.phase = "active";
+    }
+    this.lastError = null;
+    this.emit();
+    return true;
+  }
+
   async listIsolatedPersonalDrafts(ownerKey: string): Promise<readonly IsolatedOwnerDraft[]> {
     if (!ownerKey || !this.adapter.readOwnerIsolatedDrafts) return [];
     const drafts = await this.adapter.readOwnerIsolatedDrafts(ownerKey);
@@ -898,31 +917,10 @@ export class SessionLifecycleController {
 
   private async deleteNamespacesPhysically(namespaces: readonly string[]): Promise<PurgeNamespacesOutcome> {
     const deleteFn = this.adapter.deleteNamespaceStoragePhysically;
-    if (typeof deleteFn !== "function") {
-      return {
-        localCleared: false,
-        retryRequired: true,
-        failedNamespaces: [...namespaces],
-        localError: "No physical storage purge handler registered",
-      };
-    }
-    const failedNamespaces: string[] = [];
-    const errorParts: string[] = [];
-    for (const ns of namespaces) {
-      try {
-        await deleteFn(ns);
-      } catch (error) {
-        failedNamespaces.push(ns);
-        errorParts.push(`${ns}: ${formatLifecycleError(error)}`);
-      }
-    }
-    const localCleared = failedNamespaces.length === 0;
-    return {
-      localCleared,
-      retryRequired: !localCleared,
-      failedNamespaces,
-      ...(errorParts.length > 0 ? { localError: errorParts.join("; ") } : {}),
-    };
+    return executePhysicalNamespacePurge(
+      typeof deleteFn === "function" ? (ns) => deleteFn(ns) : undefined,
+      namespaces,
+    );
   }
 
   private async invokeRemoteRevocation(): Promise<RemoteRevocationResult> {

@@ -129,6 +129,7 @@ export interface SyncEngineState {
   readonly pendingCount: number;
   readonly inFlightCount: number;
   readonly conflictCount: number;
+  readonly blockedCount?: number | undefined;
   readonly deadLetterCount: number;
   readonly pendingBlobCount: number;
   readonly mergeReviewCount: number;

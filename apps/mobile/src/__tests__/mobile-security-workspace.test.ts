@@ -30,16 +30,22 @@ import {
   type SignOutOutcome,
 } from "../api/mobile-sync-runtime.ts";
 import {
+  executeSignOutWithLifecycle,
   getMobileSessionLifecycleController,
   handleMobileAuthLifecycleEvent,
   handleMobileBootstrapAuthError,
+  hasMobileUnsyncedLocalWork,
   isMobileLifecycleWriteAllowed,
   reconcileMobileSessionFenceOnStartup,
   registerMobileLifecycleRuntimeHooks,
   resetMobileSessionLifecycleForTesting,
+  resumeMobileSessionAfterRelogin,
 } from "../api/mobile-session-lifecycle.ts";
+import { resolveReconnectDisposition } from "../api/reconnect-disposition.ts";
 import {
+  createMobileCrashDraftStorageAdapter,
   getMobileDraftSafetyController,
+  quiesceMobileDraftSafetyController,
   readIsolatedOwnerDrafts,
 } from "../storage/draft-safety-store.ts";
 import { resetSharedMobileHttpTransport } from "../api/mobile-client-factory.ts";
@@ -53,6 +59,7 @@ import {
 import { readKvString, removeKvKey, writeKvString } from "../storage/kv.ts";
 import {
   getDocumentReadingProgress,
+  registerReadingProgressCancelListener,
   saveDocumentReadingProgress,
 } from "../storage/reading-progress.ts";
 import {
@@ -1341,5 +1348,237 @@ describe("P0-01 mobile sign-out blocks on unsynced SQLite work", () => {
     };
     expect(recoveredFence.retryPending).toBe(false);
     expect(recoveredFence.quarantinedNamespaces).toEqual([]);
+  });
+});
+
+describe("Wave 2 · Session Recovery, Purge Completeness & Sync Isolation", () => {
+  test("M-P1-01 & MA1-10: runtime 401 SESSION_EXPIRED freezes writes, then same-principal reconnect unfreezes and resumes sync without restart", async () => {
+    const stores = await createMemoryStores("ns_reauth_resume");
+    const creds = {
+      baseUrl: "https://notes.example.com",
+      authMode: "token" as const,
+      token: "tok_mobile_99",
+    };
+    const whoami = makeWhoami();
+    useAppStore.getState().setConnectionReady({
+      ...creds,
+      whoami,
+    });
+    await reconcileMobileSessionFenceOnStartup();
+
+    let pullCount = 0;
+    const controller = createOfflineSyncController({
+      getStores: () => stores,
+      getConnection: () => useAppStore.getState().connection,
+      createTransport: (baseUrl, _authMode, token) =>
+        createSdkSyncTransport(
+          new InkadeClient({
+            baseUrl,
+            preferJsonAttachmentUpload: true,
+            fetch: createMobileHttpTransport({
+              getServerBaseUrl: () => baseUrl,
+              getSecureToken: () => token ?? null,
+              fetchImpl: () => {
+                pullCount += 1;
+                const payload: SyncPullResponse = {
+                  protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+                  workspaceSchemaVersion: 1,
+                  entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+                  serverInstanceId: "srv_ent_1",
+                  syncEpoch: "ep_reauth",
+                  serverCurrentSeq: 1,
+                  scopeHash: "sc_reauth",
+                  entries: [],
+                  hasMore: false,
+                  nextCursor: null,
+                  appliedSeq: 1,
+                };
+                return Promise.resolve(
+                  new Response(JSON.stringify(payload), {
+                    status: 200,
+                    headers: { "content-type": "application/json" },
+                  }),
+                );
+              },
+            }).fetch,
+          }),
+        ),
+      isWriteAllowed: (ns) => isMobileLifecycleWriteAllowed(ns),
+      setSyncState: () => undefined,
+    });
+    registerMobileLifecycleRuntimeHooks({
+      getSyncController: () => controller,
+      getActiveNamespace: () => stores.namespace,
+    });
+
+    try {
+      await controller.ensureActiveSession();
+      expect(isMobileLifecycleWriteAllowed("ns_reauth_resume")).toBe(true);
+      expect(isMobileLifecycleWriteAllowed("inkade-sync-ns_reauth_resume.db")).toBe(true);
+
+      await handleMobileAuthLifecycleEvent({
+        kind: "session_expired",
+        message: "401 SESSION_EXPIRED",
+      });
+
+      expect(useAppStore.getState().sessionExpired).toBe(true);
+      expect(getMobileSessionLifecycleController().getSnapshot().phase).toBe(
+        "paused_session_expired",
+      );
+      expect(isMobileLifecycleWriteAllowed("ns_reauth_resume")).toBe(false);
+
+      // Same-principal reconnect disposition avoids destructive purge
+      expect(
+        resolveReconnectDisposition({
+          previousConnection: useAppStore.getState().connection,
+          previousLifecycleIdentity: getMobileSessionLifecycleController().getSnapshot().identity,
+          previousLifecyclePhase: getMobileSessionLifecycleController().getSnapshot().phase,
+          previousCreds: null,
+          sessionExpired: true,
+          nextBaseUrl: creds.baseUrl,
+          nextAuthMode: creds.authMode,
+          nextToken: "tok_mobile_99_refreshed",
+          nextWhoami: whoami,
+          hasUnsyncedWork: true,
+        }),
+      ).toBe("resume_same_principal");
+
+      // Different principal while expired with unsynced work is blocked without discard confirmation
+      expect(
+        resolveReconnectDisposition({
+          previousConnection: useAppStore.getState().connection,
+          previousLifecycleIdentity: getMobileSessionLifecycleController().getSnapshot().identity,
+          previousLifecyclePhase: getMobileSessionLifecycleController().getSnapshot().phase,
+          previousCreds: null,
+          sessionExpired: true,
+          nextBaseUrl: creds.baseUrl,
+          nextAuthMode: creds.authMode,
+          nextToken: "tok_other_user",
+          nextWhoami: makeWhoami({ tokenId: asApiTokenId("tok_other_principal") }),
+          hasUnsyncedWork: true,
+        }),
+      ).toBe("block_principal_mismatch");
+
+      const pullsBefore = pullCount;
+      const resumed = await resumeMobileSessionAfterRelogin({ controller });
+      expect(resumed).toBe(true);
+      expect(useAppStore.getState().sessionExpired).toBe(false);
+      expect(useAppStore.getState().sessionExpiredMessage).toBeNull();
+      expect(getMobileSessionLifecycleController().getSnapshot().phase).toBe("active");
+      expect(isMobileLifecycleWriteAllowed("ns_reauth_resume")).toBe(true);
+      expect(pullCount).toBeGreaterThan(pullsBefore);
+    } finally {
+      resetMobileSessionLifecycleForTesting();
+      await controller.disposeSession();
+    }
+  });
+
+  test("M-P1-02: DraftSafetyController & reading-progress quiesce before KV purge and reject ownerless drafts", async () => {
+    const adapter = createMobileCrashDraftStorageAdapter();
+    let missingOwnerErr: unknown = null;
+    try {
+      await adapter.saveDraft({
+        key: "document:doc_ownerless",
+        entityType: "document",
+        entityId: "doc_ownerless",
+        ownerKey: "",
+        revision: 1,
+        savedAt: new Date().toISOString(),
+        payload: {
+          docId: "doc_ownerless",
+          baseVersion: 1,
+          markdown: "orphan body",
+          updatedAt: Date.now(),
+        },
+      });
+    } catch (err) {
+      missingOwnerErr = err;
+    }
+    expect(missingOwnerErr).toBeInstanceOf(Error);
+    expect(missingOwnerErr instanceof Error ? missingOwnerErr.message : "").toContain("ownerKey");
+
+    // Legacy envelope missing ownerKey fails closed on loadDraft
+    writeKvString(
+      `${MOBILE_KV_PREFIXES.crashDraft}doc_legacy_orphan`,
+      JSON.stringify({
+        docId: "doc_legacy_orphan",
+        baseVersion: 1,
+        markdown: "legacy text",
+        updatedAt: Date.now(),
+      }),
+    );
+    expect(adapter.loadDraft("document", "doc_legacy_orphan", "tok_valid")).toBeNull();
+
+    let cancelListenerCount = 0;
+    const unsubscribeCancel = registerReadingProgressCancelListener(() => {
+      cancelListenerCount += 1;
+    });
+    const staleDraftController = getMobileDraftSafetyController();
+    staleDraftController.markDirty({
+      entityType: "document",
+      entityId: asDocumentId("doc_quiesce"),
+      payload: {
+        docId: "doc_quiesce",
+        baseVersion: 1,
+        markdown: "unflushed edit",
+        updatedAt: Date.now(),
+        ownerKey: "owner_1",
+      },
+      ownerKey: "owner_1",
+    });
+    saveDocumentReadingProgress("doc_quiesce", 0.72);
+    expect(await hasMobileUnsyncedLocalWork()).toBe(true);
+
+    try {
+      await purgeMobileLocalSessionData();
+      expect(cancelListenerCount).toBe(1);
+      expect(getDocumentReadingProgress("doc_quiesce")).toBe(0);
+      expect(readKvString(`${MOBILE_KV_PREFIXES.crashDraft}doc_quiesce`)).toBeNull();
+
+      // Disposed controller cannot be called later to resurrect an ownerless draft
+      quiesceMobileDraftSafetyController();
+      expect(() =>
+        staleDraftController.markDirty({
+          entityType: "document",
+          entityId: asDocumentId("doc_quiesce"),
+          payload: {
+            docId: "doc_quiesce",
+            baseVersion: 1,
+            markdown: "post-purge leak",
+            updatedAt: Date.now(),
+          },
+          ownerKey: "",
+        }),
+      ).toThrow();
+      expect(readKvString(`${MOBILE_KV_PREFIXES.crashDraft}doc_quiesce`)).toBeNull();
+    } finally {
+      unsubscribeCancel();
+    }
+  });
+
+  test("M-P1-04: propagates clearOfflineShellWebViewStorage failure into cleanup_failed sign-out outcome", async () => {
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://notes.example.com",
+      authMode: "token",
+      token: "tok_mobile_99",
+      whoami: makeWhoami(),
+    });
+    installOfflineShellNativeMock({
+      onClearWebViewStorage: () => Promise.reject(new Error("WebView storage locked")),
+    });
+    registerMobileLifecycleRuntimeHooks({
+      getActiveNamespace: () => resolveMobileSyncNamespace(),
+    });
+    try {
+      const outcome = await executeSignOutWithLifecycle(() => undefined, {
+        forceDiscardUnsynced: true,
+      });
+      expect(outcome.localCleared).toBe(false);
+      expect(outcome.localError).toContain("WebView storage locked");
+      expect(getMobileSessionLifecycleController().getSnapshot().phase).toBe("cleanup_failed");
+    } finally {
+      resetMobileSessionLifecycleForTesting();
+      installOfflineShellNativeMock();
+    }
   });
 });

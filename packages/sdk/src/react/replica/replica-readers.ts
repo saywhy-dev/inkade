@@ -47,6 +47,7 @@ export {
   readReplicaEntityComments,
   readReplicaEntityLinks,
   readReplicaObjectBlobs,
+  readReplicaProjectMilestones,
   readReplicaProjects,
   readReplicaPropertySchemas,
   readReplicaWorkflowStates,
@@ -313,7 +314,7 @@ export async function readReplicaDailyOutline(
     },
     () => replicaStore.listEntities("document"),
   );
-  let matchedDoc: DocumentRecord | null = null;
+  let matchedEntity: StoredSyncEntity | null = null;
   for (const entity of entities) {
     if (
       isStoredDocumentRecord(entity.data) &&
@@ -321,10 +322,16 @@ export async function readReplicaDailyOutline(
       entity.data.trashedAt === null &&
       entity.data.kind === "outline"
     ) {
-      matchedDoc = await readReplicaDocument(replicaStore, entity.data.id);
-      break;
+      if (!matchedEntity || (matchedEntity.syncSeq === 0 && entity.syncSeq > 0)) {
+        matchedEntity = entity;
+      }
+      if (matchedEntity.syncSeq > 0) break;
     }
   }
+  const matchedDoc =
+    matchedEntity && isStoredDocumentRecord(matchedEntity.data)
+      ? await readReplicaDocument(replicaStore, matchedEntity.data.id)
+      : null;
   if (!matchedDoc) return null;
   const nodes = await readReplicaOutlineNodes(replicaStore, matchedDoc.id);
   return { document: matchedDoc, nodes, created: false };

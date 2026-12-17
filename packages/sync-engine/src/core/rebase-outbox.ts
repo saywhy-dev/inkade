@@ -96,7 +96,7 @@ export async function settleAppliedInTx(
         };
         nextDerived = null;
         changed = true;
-      } else if (m.op.op === "object.patch" && m.op.entityType === "task") {
+      } else if (m.op.op === "object.patch" && m.op.entityType !== "document") {
         nextOp = {
           ...m.op,
           expectedVersion: result.newVersion,
@@ -244,27 +244,43 @@ export async function settleRedirectedInTx(
  * same field patch lets the LWW field patch land; the rebased op carries no token so it cannot hit
  * this path twice.
  */
-async function tryRebaseStaleTaskPatchInTx(
+function stripExpectedVersionFromLwwPatch(
+  op: Extract<SyncMutationOp, { readonly op: "object.patch" }>,
+): SyncMutationOp | null {
+  if (op.entityType === "document" || op.expectedVersion === undefined) return null;
+  if (op.entityType === "task") {
+    return { op: "object.patch", entityType: "task", entityId: op.entityId, patch: op.patch };
+  }
+  if (op.entityType === "project") {
+    return { op: "object.patch", entityType: "project", entityId: op.entityId, patch: op.patch };
+  }
+  if (op.entityType === "object_type") {
+    return { op: "object.patch", entityType: "object_type", entityId: op.entityId, patch: op.patch };
+  }
+  if (op.entityType === "user_preferences") {
+    return {
+      op: "object.patch",
+      entityType: "user_preferences",
+      entityId: op.entityId,
+      patch: op.patch,
+    };
+  }
+  return { op: "object.patch", entityType: op.entityType, entityId: op.entityId, patch: op.patch };
+}
+
+async function tryRebaseStaleLwwPatchInTx(
   tx: OutboxTxContext,
   mutation: OutboxMutationRecord,
   errorCode: string,
   nowIso: string,
 ): Promise<boolean> {
-  const op = mutation.op;
-  if (
-    errorCode !== "VERSION_CONFLICT" ||
-    op.op !== "object.patch" ||
-    op.entityType !== "task" ||
-    op.expectedVersion === undefined
-  ) {
+  if (errorCode !== "VERSION_CONFLICT" || mutation.op.op !== "object.patch") {
     return false;
   }
-  const rebasedOp: SyncMutationOp = {
-    op: "object.patch",
-    entityType: "task",
-    entityId: op.entityId,
-    patch: op.patch,
-  };
+  const rebasedOp = stripExpectedVersionFromLwwPatch(mutation.op);
+  if (!rebasedOp) {
+    return false;
+  }
   await tx.putMutation({
     mutationId: mutation.mutationId,
     clientId: mutation.clientId,
@@ -361,7 +377,7 @@ export async function settleRejectedInTx(
 ): Promise<string[]> {
   const errorCode = result.errorCode ?? "INTERNAL_ERROR";
   const errorMessage = result.errorMessage ?? "Sync mutation rejected by server";
-  if (await tryRebaseStaleTaskPatchInTx(tx, mutation, errorCode, nowIso)) {
+  if (await tryRebaseStaleLwwPatchInTx(tx, mutation, errorCode, nowIso)) {
     return [];
   }
   const retryable = !PERMANENT_REJECTION_ERROR_CODES.has(errorCode);

@@ -12,6 +12,8 @@ import {
   type EntityPropertySchema,
   type ObjectBlobRecord,
   type OpenEntityType,
+  type ProjectId,
+  type ProjectMilestoneRecord,
   type ProjectRecord,
   type ProjectStatus,
   type PropertySchemaScopeType,
@@ -29,6 +31,7 @@ import {
   isStoredEntityLinkRecord,
   isStoredEntityPropertySchemaRecord,
   isStoredObjectBlobRecord,
+  isStoredProjectMilestoneRecord,
   isStoredProjectRecord,
   isStoredWorkflowStateRecord,
   toReplicaSyncEntityType,
@@ -377,4 +380,27 @@ export async function readReplicaPropertySchemas(
     schemas.push(entity.data);
   }
   return [...schemas].sort((a, b) => compareLexicalAsc(a.id, b.id));
+}
+
+export async function readReplicaProjectMilestones(
+  replicaStore: LocalReplicaStore,
+  projectId: ProjectId,
+): Promise<ProjectMilestoneRecord[]> {
+  const entities = await queryAllReplicaEntitiesByAst(
+    replicaStore,
+    { entityTypes: ["project_milestone"], includeSystem: true, includeTrashed: true },
+    () => replicaStore.listEntities("project_milestone", { scopeRootType: "project", scopeRootId: projectId }),
+  );
+  const milestones: ProjectMilestoneRecord[] = [];
+  for (const entity of entities) {
+    if (!isStoredProjectMilestoneRecord(entity.data)) continue;
+    if (entity.data.projectId !== projectId) continue;
+    milestones.push(entity.data);
+  }
+  return milestones.sort(
+    (a, b) =>
+      a.sortOrder - b.sortOrder ||
+      compareLexicalAsc(a.createdAt, b.createdAt) ||
+      compareLexicalAsc(a.id, b.id),
+  );
 }

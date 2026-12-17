@@ -170,6 +170,18 @@ async function runCreateComment(
     deletedAt: null,
   };
 
+  const { authorType: _ignoredAuthorType, authorName: _ignoredAuthorName, ...syncInput } = vars.input;
+  const record = await deps.syncCtx.engine.enqueueMutation({
+    op: "relation.mutate",
+    relation: "entity_comment",
+    action: "create",
+    entityId: commentId,
+    targetType: optimistic.targetType,
+    targetId: optimistic.targetId,
+    spaceId,
+    input: syncInput,
+  });
+
   if (replicaStore) {
     await replicaStore.applyEntriesMonotonic([
       buildReplicaEntityRecord("entity_comment", commentId, optimistic, {
@@ -188,18 +200,6 @@ async function runCreateComment(
     );
   }
   deps.queryClient.setQueryData(inkadeQueryKeys.entityComment(commentId), optimistic);
-
-  const { authorType: _ignoredAuthorType, authorName: _ignoredAuthorName, ...syncInput } = vars.input;
-  const record = await deps.syncCtx.engine.enqueueMutation({
-    op: "relation.mutate",
-    relation: "entity_comment",
-    action: "create",
-    entityId: commentId,
-    targetType: optimistic.targetType,
-    targetId: optimistic.targetId,
-    spaceId,
-    input: syncInput,
-  });
   return { comment: optimistic, mutationId: record.mutationId };
 }
 
@@ -249,6 +249,16 @@ async function runUpdateComment(
       }
     : null;
 
+  const baseVersion = vars.baseVersion ?? existing?.version;
+  const record = await deps.syncCtx.engine.enqueueMutation({
+    op: "relation.mutate",
+    relation: "entity_comment",
+    action: "update",
+    entityId: vars.commentId,
+    ...(baseVersion !== undefined ? { expectedVersion: baseVersion } : {}),
+    patch: vars.patch,
+  });
+
   if (updated && replicaStore) {
     await replicaStore.applyEntriesMonotonic([
       buildReplicaEntityRecord("entity_comment", vars.commentId, updated, {
@@ -263,16 +273,6 @@ async function runUpdateComment(
     await syncTargetCommentCache(deps.queryClient, replicaStore, updated.targetType, updated.targetId);
   }
   if (updated) deps.queryClient.setQueryData(inkadeQueryKeys.entityComment(vars.commentId), updated);
-
-  const baseVersion = vars.baseVersion ?? existing?.version;
-  const record = await deps.syncCtx.engine.enqueueMutation({
-    op: "relation.mutate",
-    relation: "entity_comment",
-    action: "update",
-    entityId: vars.commentId,
-    ...(baseVersion !== undefined ? { expectedVersion: baseVersion } : {}),
-    patch: vars.patch,
-  });
   return { comment: updated, mutationId: record.mutationId };
 }
 
@@ -295,6 +295,12 @@ async function runRemoveComment(
   const existing = replicaStore
     ? await replicaStore.getEntity<EntityCommentRecord>("entity_comment", vars.commentId)
     : null;
+  const record = await deps.syncCtx.engine.enqueueMutation({
+    op: "relation.mutate",
+    relation: "entity_comment",
+    action: "delete",
+    entityId: vars.commentId,
+  });
   if (replicaStore) {
     await replicaStore.deleteEntity("entity_comment", vars.commentId);
     const tType = vars.targetType ?? (isPlainRecord(existing?.data) ? existing.data.targetType : undefined);
@@ -304,12 +310,6 @@ async function runRemoveComment(
     }
   }
   deps.queryClient.removeQueries({ queryKey: inkadeQueryKeys.entityComment(vars.commentId) });
-  const record = await deps.syncCtx.engine.enqueueMutation({
-    op: "relation.mutate",
-    relation: "entity_comment",
-    action: "delete",
-    entityId: vars.commentId,
-  });
   return { mutationId: record.mutationId };
 }
 

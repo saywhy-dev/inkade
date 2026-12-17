@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   asDocumentId,
+  asOutlineNodeId,
   asSpaceId,
   asWorkspaceId,
   mergeUnifiedSearchHits,
@@ -178,5 +179,37 @@ describe("Search deep-link query param & duplicate-title snippet stripping", () 
 
     expect(resolveSearchResultRoute(fused[0]!)).toBe("/(tabs)/tasks?taskId=tsk_42");
     expect(resolveSearchResultRoute(fused[1]!)).toBe("/project/prj_v2");
+  });
+
+  test("preserves outline_node.nodeId when mapping and routing SearchHit items (MA6-09)", () => {
+    const spcId = asSpaceId("spc_eng");
+    const docId = asDocumentId("doc_outline_1");
+    const nodeId = asOutlineNodeId("nod_heading_7");
+    const fused = mergeUnifiedSearchHits({
+      localHits: [],
+      remoteHits: [
+        {
+          entityType: "outline_node",
+          entityId: nodeId,
+          documentId: docId,
+          nodeId: null,
+          title: "Sync Protocol Section",
+          snippet: "Checkpoints and CVR state",
+          spaceId: spcId,
+          tags: ["sync"],
+          score: 4.0,
+          updatedAt: "2026-12-08T12:00:00.000Z",
+        },
+      ],
+      query: "CVR",
+      kindFilter: "all",
+    }).map(toMobileSearchResultItem);
+
+    expect(fused).toHaveLength(1);
+    expect(fused[0]?.entityType).toBe("outline_node");
+    expect(fused[0]?.nodeId).toBe(nodeId);
+    expect(resolveSearchResultRoute(fused[0]!)).toBe(
+      `/doc/${docId}?nodeId=${encodeURIComponent(nodeId)}`,
+    );
   });
 });

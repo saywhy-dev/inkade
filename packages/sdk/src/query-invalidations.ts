@@ -177,14 +177,21 @@ export const inkadeInvalidations = {
       inkadeQueryKeys.spaceSummaryPrefix(),
       inkadeQueryKeys.inboxFeedPrefix(),
       inkadeQueryKeys.guidancePrefix(),
+      inkadeQueryKeys.relatedDocumentsPrefix(),
+      inkadeQueryKeys.documentGraphPrefix(),
+      inkadeQueryKeys.unlinkedMentionsPrefix(),
+      inkadeQueryKeys.shareLinksPrefix(),
       ...(documentId
         ? [
             inkadeQueryKeys.document(documentId),
+            inkadeQueryKeys.outlineNodes(documentId),
             inkadeQueryKeys.revisions(documentId),
             inkadeQueryKeys.backlinks(documentId),
+            inkadeQueryKeys.pdfAssetByDocument(documentId),
+            inkadeQueryKeys.artifacts(documentId),
             inkadeQueryKeys.entityTags("document", documentId),
           ]
-        : []),
+        : [inkadeQueryKeys.artifactsPrefix()]),
       ...(kind === "outline" ? [queryCollectionKey("daily")] : []),
     ]);
   },
@@ -193,8 +200,25 @@ export const inkadeInvalidations = {
     return invalidate(sink, [
       queryCollectionKey("daily"),
       queryCollectionKey("view-query"),
+      queryCollectionKey("search"),
+      queryCollectionKey("unified-search"),
+      queryCollectionKey("semantic-search"),
+      inkadeQueryKeys.tags(),
+      inkadeQueryKeys.workspaceGraphPrefix(),
+      inkadeQueryKeys.documentGraphPrefix(),
+      inkadeQueryKeys.relatedDocumentsPrefix(),
+      inkadeQueryKeys.unlinkedMentionsPrefix(),
       inkadeQueryKeys.spaceSummaryPrefix(),
-      ...(documentId ? [inkadeQueryKeys.outlineNodes(documentId), inkadeQueryKeys.document(documentId)] : []),
+      ...(documentId
+        ? [
+            inkadeQueryKeys.outlineNodes(documentId),
+            inkadeQueryKeys.document(documentId),
+            inkadeQueryKeys.revisions(documentId),
+            inkadeQueryKeys.backlinks(documentId),
+            inkadeQueryKeys.artifacts(documentId),
+            inkadeQueryKeys.entityTags("document", documentId),
+          ]
+        : []),
     ]);
   },
 

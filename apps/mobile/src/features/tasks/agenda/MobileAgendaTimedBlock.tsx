@@ -24,6 +24,7 @@ export interface MobileAgendaTimedBlockProps {
   readonly entry: AgendaTimedEntry;
   readonly laneLeft: number;
   readonly laneWidth: number;
+  readonly canWriteTask?: ((taskId: string) => boolean) | undefined;
   readonly onPressTask: (taskId: string) => void;
   readonly onLongPressTask?: ((taskId: string) => void) | undefined;
   readonly onToggleDone: (taskId: string, completed: boolean) => void;
@@ -38,11 +39,13 @@ function resolveAccent(entry: AgendaTimedEntry, theme: MobileTheme): string {
 function TaskDoneToggle({
   entry,
   accent,
+  disabled,
   theme,
   onToggleDone,
 }: {
   readonly entry: AgendaTimedEntry;
   readonly accent: string;
+  readonly disabled: boolean;
   readonly theme: MobileTheme;
   readonly onToggleDone: (taskId: string, completed: boolean) => void;
 }): React.ReactElement | null {
@@ -53,11 +56,12 @@ function TaskDoneToggle({
     <Pressable
       testID={`agenda-task-check-${taskId}`}
       accessibilityRole="checkbox"
-      accessibilityState={{ checked: entry.completed }}
+      accessibilityState={{ checked: entry.completed, disabled }}
       accessibilityLabel={t("mobile.agenda.toggleDone", { title: entry.title })}
+      disabled={disabled}
       hitSlop={8}
       onPress={() => onToggleDone(taskId, entry.completed)}
-      style={styles.checkColumn}
+      style={[styles.checkColumn, disabled ? { opacity: 0.45 } : undefined]}
     >
       <View
         style={[
@@ -78,6 +82,7 @@ export function MobileAgendaTimedBlock({
   entry,
   laneLeft,
   laneWidth,
+  canWriteTask,
   onPressTask,
   onLongPressTask,
   onToggleDone,
@@ -95,6 +100,7 @@ export function MobileAgendaTimedBlock({
   const background = withAlpha(accent, entry.completed ? 0.06 : 0.13);
   const border = withAlpha(accent, entry.completed ? 0.2 : 0.34);
   const taskId = entry.taskId;
+  const canWrite = taskId ? (canWriteTask?.(taskId) ?? true) : false;
 
   const content = (
     <>
@@ -157,7 +163,13 @@ export function MobileAgendaTimedBlock({
       ]}
     >
       {taskId ? (
-        <TaskDoneToggle entry={entry} accent={accent} theme={theme} onToggleDone={onToggleDone} />
+        <TaskDoneToggle
+          entry={entry}
+          accent={accent}
+          disabled={!canWrite}
+          theme={theme}
+          onToggleDone={onToggleDone}
+        />
       ) : (
         <View style={styles.externalLock} accessibilityLabel={t("mobile.agenda.externalReadOnly")}>
           <LockIcon size={11} color={theme.colors.mutedForeground} />
@@ -172,11 +184,15 @@ export function MobileAgendaTimedBlock({
           onPress={() => {
             if (DEFAULT_ROW_GESTURE_CONTRACT.tap === "open_detail") onPressTask(taskId);
           }}
-          onLongPress={() => {
-            if (DEFAULT_ROW_GESTURE_CONTRACT.longPress === "open_quick_actions") {
-              (onLongPressTask ?? onPressTask)(taskId);
-            }
-          }}
+          onLongPress={
+            canWrite
+              ? () => {
+                  if (DEFAULT_ROW_GESTURE_CONTRACT.longPress === "open_quick_actions") {
+                    (onLongPressTask ?? onPressTask)(taskId);
+                  }
+                }
+              : undefined
+          }
           style={styles.contentPress}
         >
           {content}

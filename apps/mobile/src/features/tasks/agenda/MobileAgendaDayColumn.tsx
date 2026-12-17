@@ -95,6 +95,8 @@ export function AgendaDayColumn({
   day,
   columnWidth,
   nowMinute,
+  canCreate = true,
+  canWriteTask,
   onPressTask,
   onLongPressTask,
   onToggleDone,
@@ -103,6 +105,8 @@ export function AgendaDayColumn({
   readonly day: AgendaDayBucket;
   readonly columnWidth: number;
   readonly nowMinute: number | null;
+  readonly canCreate?: boolean | undefined;
+  readonly canWriteTask?: ((taskId: string) => boolean) | undefined;
   readonly onPressTask: (taskId: string) => void;
   readonly onLongPressTask?: ((taskId: string) => void) | undefined;
   readonly onToggleDone: (taskId: string, completed: boolean) => void;
@@ -146,6 +150,7 @@ export function AgendaDayColumn({
           accessibilityLabel={t("mobile.agenda.createAt", {
             time: formatAgendaMinute(hour * 60),
           })}
+          disabled={!canCreate}
           onPress={() => onCreateAt(day.date, hour * 60)}
           style={[
             styles.slot,
@@ -159,6 +164,7 @@ export function AgendaDayColumn({
           entry={entry}
           laneLeft={3 + (entry.laneIndex * laneShare) / entry.laneCount}
           laneWidth={laneShare / entry.laneCount}
+          canWriteTask={canWriteTask}
           onPressTask={onPressTask}
           onLongPressTask={onLongPressTask}
           onToggleDone={onToggleDone}

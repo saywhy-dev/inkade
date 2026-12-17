@@ -1,8 +1,13 @@
-import type { Space, SpaceId, SyncMutationOp } from "@inkade/core";
+import {
+  type Space,
+  type SpaceId,
+  type SyncMutationOp,
+} from "@inkade/core";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
 import type { DeadLetterRecord } from "@inkade/sync-engine";
 import type { MobileFetchStatus } from "../api/mobile-http-transport.ts";
 import type { MobileToastItem } from "../store/app-store.ts";
+import { DARK_ACCENTS, MOBILE_SEMANTIC_COLORS_DARK } from "../theme/token-palettes.ts";
 import type { MobileTheme } from "../theme/tokens.ts";
 
 export interface OfflineBannerInput {
@@ -83,10 +88,20 @@ export function resolveOfflineBannerState(
 
 /**
  * Exhaustive lookup table mapping toast tones to semantic mobile theme colors.
+ * `ToastHost` always renders on a dark capsule (`#1C1E23` / `#23252B`), so light-theme
+ * dark colors (especially mono `#262626` primary) lift onto dark-surface high-contrast values.
  */
 export function resolveToastAccentColor(
   theme: MobileTheme,
 ): Readonly<Record<MobileToastItem["tone"], string>> {
+  if (!theme.isDark) {
+    return {
+      success: MOBILE_SEMANTIC_COLORS_DARK.success,
+      warning: MOBILE_SEMANTIC_COLORS_DARK.warning,
+      error: MOBILE_SEMANTIC_COLORS_DARK.destructive,
+      default: DARK_ACCENTS[theme.accentPreset].primary,
+    };
+  }
   return {
     success: theme.colors.success,
     warning: theme.colors.warning,

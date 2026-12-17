@@ -25,6 +25,9 @@ import {
 import { resolveReanimatedSwipeable } from "../components/native/swipeable-adapter.ts";
 import { MOBILE_KV_KEYS, MOBILE_THEME_PREF_KV_KEYS } from "../storage/keys.ts";
 import { readKvString, removeKvKey, writeKvString } from "../storage/kv.ts";
+import { useMobileWriteAccess } from "../lib/useMobileWriteAccess.ts";
+import { useAppStore } from "../store/app-store.ts";
+import { createOfflineFallbackWhoami } from "../store/whoami-cache.ts";
 import { ensureRnModuleMocks } from "../test-utils/rn-module-mocks.ts";
 import {
   renderMobileScreen,
@@ -559,5 +562,47 @@ describe("V2.3 22-primitive barrel completeness & interactive rendering", () => 
     expect(checked).toBe(true);
     expect(screen.getByText("Heading")).toBeTruthy();
     expect(screen.getByTestId("empty-state").textContent).toContain("Nothing yet");
+  });
+
+  test("useMobileWriteAccess hook reflects sessionExpired and read-only scope reactively", async () => {
+    const { MobileBadge } = await import("../components/native/index.ts");
+    const Probe = () => {
+      const access = useMobileWriteAccess({ entityType: "document" });
+      return React.createElement(MobileBadge, {
+        testID: "write-access-probe",
+        label: access.canWrite ? "rw" : access.sessionExpired ? "expired" : "ro",
+        tone: access.canWrite ? "accent" : "warning",
+      });
+    };
+
+    const baseWhoami = createOfflineFallbackWhoami("token");
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://notes.example.com",
+      authMode: "token",
+      token: "tok_probe",
+      whoami: {
+        ...baseWhoami,
+        scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
+        effectiveSummary: {
+          permission: "write",
+          allowedSpaceIds: "*",
+          includeDescendants: true,
+          tagAllowlist: null,
+          allowedEntityTypes: null,
+          allowedTrustTiers: null,
+          denyHardDelete: true,
+        },
+      },
+    });
+    const screen = await renderMobileScreen(React.createElement(Probe));
+    activeScreen = screen;
+    expect(screen.getByTestId("write-access-probe").textContent).toBe("rw");
+
+    await React.act(async () => {
+      useAppStore.getState().setSessionExpired(true, "Session expired");
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId("write-access-probe").textContent).toBe("expired");
+    useAppStore.getState().clearConnection();
   });
 });

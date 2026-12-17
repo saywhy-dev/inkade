@@ -80,6 +80,7 @@ function resolveStateVariant(status: TaskDetailStateStatus): MobileEmptyStateVar
 }
 
 export interface TaskDetailStateSheetProps {
+  readonly visible?: boolean | undefined;
   readonly status: TaskDetailStateStatus;
   readonly onClose: () => void;
   readonly onRetry: () => void;
@@ -91,6 +92,7 @@ export interface TaskDetailStateSheetProps {
  * container visible instead of silently closing it and leaving the user on the list.
  */
 export function TaskDetailStateSheet({
+  visible = true,
   status,
   onClose,
   onRetry,
@@ -102,7 +104,7 @@ export function TaskDetailStateSheet({
 
   return (
     <MobileBottomSheet
-      visible
+      visible={visible}
       onClose={onClose}
       detent="half"
       title={t("mobile.library.taskDetailTitle")}

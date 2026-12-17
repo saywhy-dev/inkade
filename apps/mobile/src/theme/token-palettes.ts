@@ -223,7 +223,7 @@ type MobileSemanticColorTokens = Pick<
   | "commentColors"
 >;
 
-const MOBILE_SEMANTIC_COLORS_DARK: MobileSemanticColorTokens = {
+export const MOBILE_SEMANTIC_COLORS_DARK: MobileSemanticColorTokens = {
   recessedForeground: MOBILE_RECESSED_FOREGROUND_DARK,
   destructive: "#fca5a5",
   destructiveSubtle: "rgba(248, 113, 113, 0.16)",
@@ -267,17 +267,17 @@ const MOBILE_SEMANTIC_COLORS_LIGHT: MobileSemanticColorTokens = {
   infoSubtle: "rgba(29, 78, 216, 0.1)",
   success: "#047857",
   successSubtle: "rgba(4, 120, 87, 0.1)",
-  warning: "#b45309",
+  warning: "#92400e",
   warningSubtle: "rgba(180, 83, 9, 0.12)",
   ade: {
     queued: { dot: "#6b7280", bg: "rgba(107,114,128,0.1)", text: "#4b5563" },
     running: { dot: "#2563eb", bg: "rgba(37,99,235,0.1)", text: "#1d4ed8" },
-    waiting_input: { dot: "#d97706", bg: "rgba(217,119,6,0.12)", text: "#b45309" },
+    waiting_input: { dot: "#d97706", bg: "rgba(217,119,6,0.12)", text: "#92400e" },
     completed: { dot: "#059669", bg: "rgba(5,150,105,0.1)", text: "#047857" },
     failed: { dot: "#dc2626", bg: "rgba(220,38,38,0.1)", text: "#b91c1c" },
     archived: { dot: "#9ca3af", bg: "rgba(156,163,175,0.1)", text: "#6b7280" },
     canceled: { dot: "#6b7280", bg: "rgba(107,114,128,0.1)", text: "#6b7280" },
-    expired: { dot: "#d97706", bg: "rgba(217,119,6,0.1)", text: "#b45309" },
+    expired: { dot: "#d97706", bg: "rgba(217,119,6,0.1)", text: "#92400e" },
   },
   highlights: {
     amber: { bg: "rgba(254, 240, 138, 0.65)", border: "#f59e0b" },

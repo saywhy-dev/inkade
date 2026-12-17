@@ -39,6 +39,7 @@ import { TaskDualTrackCapsules, WorkflowStateBadge } from "./TaskMetaBadges.tsx"
 export interface TaskListRowItemProps {
   readonly row: MobileTaskListRow;
   readonly todayIso: string;
+  readonly canWrite?: boolean | undefined;
   readonly workflowState?: WorkflowStateRecord | null | undefined;
   readonly project?: ProjectRecord | null | undefined;
   readonly assigneeName?: string | null | undefined;
@@ -219,6 +220,7 @@ function TaskRowMetadata({
 export function TaskListRowItem({
   row,
   todayIso,
+  canWrite = true,
   workflowState,
   project,
   assigneeName,
@@ -240,23 +242,26 @@ export function TaskListRowItem({
   const overdue = isTaskOverdue(task, todayIso);
   const checkboxLabel = t("tasks.toggleTaskAria", { title: task.title });
 
-  const leftSwipeActions = getSwipeActionSpecs("task", "left").map((spec) => ({
-    key: spec.key,
-    label: isCompleted ? t("tasks.batchReopen") : t("mobile.common.done"),
-    tone: isCompleted ? ("default" as const) : spec.tone,
-    icon: <CheckCircleIcon size={20} color={theme.colors.actionTintOnSolid} />,
-    onPress: () => onToggleDone(task, isCompleted),
-  }));
-
-  const rightSwipeActions = !isCompleted
-    ? getSwipeActionSpecs("task", "right").map((spec) => ({
+  const leftSwipeActions = canWrite
+    ? getSwipeActionSpecs("task", "left").map((spec) => ({
         key: spec.key,
-        label: t("mobile.daily.deferTomorrow"),
-        tone: spec.tone,
-        icon: <CalendarMinimalisticIcon size={20} color={theme.colors.actionTintOnSolid} />,
-        onPress: () => onDeferTomorrow(task),
+        label: isCompleted ? t("tasks.batchReopen") : t("mobile.common.done"),
+        tone: isCompleted ? ("default" as const) : spec.tone,
+        icon: <CheckCircleIcon size={20} color={theme.colors.actionTintOnSolid} />,
+        onPress: () => onToggleDone(task, isCompleted),
       }))
     : undefined;
+
+  const rightSwipeActions =
+    canWrite && !isCompleted
+      ? getSwipeActionSpecs("task", "right").map((spec) => ({
+          key: spec.key,
+          label: t("mobile.daily.deferTomorrow"),
+          tone: spec.tone,
+          icon: <CalendarMinimalisticIcon size={20} color={theme.colors.actionTintOnSolid} />,
+          onPress: () => onDeferTomorrow(task),
+        }))
+      : undefined;
 
   return (
     <MobileRow
@@ -288,6 +293,7 @@ export function TaskListRowItem({
         <MobileTaskCheckbox
           testID={`task-check-${row.key}`}
           checked={isCompleted}
+          disabled={!canWrite}
           overdue={overdue}
           accessibilityLabel={checkboxLabel}
           onPress={() => onToggleDone(task, isCompleted)}
@@ -297,22 +303,28 @@ export function TaskListRowItem({
       onPress={() => {
         if (DEFAULT_ROW_GESTURE_CONTRACT.tap === "open_detail") onSelectTask(row.key);
       }}
-      onLongPress={() => {
-        if (DEFAULT_ROW_GESTURE_CONTRACT.longPress === "open_quick_actions") {
-          onOpenQuickActions(task);
-        }
-      }}
+      onLongPress={
+        canWrite
+          ? () => {
+              if (DEFAULT_ROW_GESTURE_CONTRACT.longPress === "open_quick_actions") {
+                onOpenQuickActions(task);
+              }
+            }
+          : undefined
+      }
       trailing={
-        <Pressable
-          testID={`task-quick-action-${row.key}`}
-          accessibilityRole="button"
-          accessibilityLabel={t("mobile.tasks.quickActionsAria", { title: task.title })}
-          hitSlop={8}
-          onPress={() => onOpenQuickActions(task)}
-          style={({ pressed }) => [styles.quickActionBtn, { opacity: pressed ? 0.55 : 1 }]}
-        >
-          <SliderVerticalMinimalisticIcon size={18} color={theme.colors.statusIconForeground} />
-        </Pressable>
+        canWrite ? (
+          <Pressable
+            testID={`task-quick-action-${row.key}`}
+            accessibilityRole="button"
+            accessibilityLabel={t("mobile.tasks.quickActionsAria", { title: task.title })}
+            hitSlop={8}
+            onPress={() => onOpenQuickActions(task)}
+            style={({ pressed }) => [styles.quickActionBtn, { opacity: pressed ? 0.55 : 1 }]}
+          >
+            <SliderVerticalMinimalisticIcon size={18} color={theme.colors.statusIconForeground} />
+          </Pressable>
+        ) : undefined
       }
       leftSwipeActions={leftSwipeActions}
       rightSwipeActions={rightSwipeActions}

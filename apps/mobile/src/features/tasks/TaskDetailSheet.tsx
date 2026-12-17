@@ -1,6 +1,5 @@
 import {
   getTaskActionsForSurface,
-  todayLocalDateString,
   type AdeThreadBinding,
   type EntityCommentId,
   type ProjectId,
@@ -18,11 +17,15 @@ import React, { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
   ConfirmActionSheet,
+  MOBILE_NATIVE_I18N_KEYS,
+  MobileBadge,
   MobileBottomSheet,
   MobileButton,
   MobileTaskCheckbox,
   useSerialSheetTransition,
 } from "../../components/native/index.ts";
+import { formatErrorMessage } from "../../lib/errors.ts";
+import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { isTaskOverdue, isTaskRecordDone } from "./task-helpers.ts";
 import { TaskDetailCommentsSection } from "./TaskDetailCommentsSection.tsx";
@@ -34,11 +37,13 @@ import {
 import { TaskDetailMetaSection } from "./TaskDetailMetaSection.tsx";
 import { TaskDetailSubtasksSection } from "./TaskDetailSubtasksSection.tsx";
 import { WorkflowStateBadge } from "./TaskMetaBadges.tsx";
+import { useTodayLocalIso } from "./useTodayLocalIso.ts";
 
 export interface TaskDetailSheetProps {
   readonly task: TaskRecord | null;
+  readonly canWrite?: boolean | undefined;
   readonly workflowState?: WorkflowStateRecord | null | undefined;
-  readonly workflowStates: readonly WorkflowStateRecord[];
+  readonly workflowStates?: readonly WorkflowStateRecord[] | undefined;
   readonly project?: ProjectRecord | null | undefined;
   readonly spaces?: readonly Space[] | undefined;
   readonly projects?: readonly ProjectRecord[] | undefined;
@@ -64,8 +69,9 @@ export interface TaskDetailSheetProps {
 
 export function TaskDetailSheet({
   task,
+  canWrite: canWriteProp,
   workflowState,
-  workflowStates,
+  workflowStates = [],
   project,
   spaces,
   projects,
@@ -90,9 +96,16 @@ export function TaskDetailSheet({
 }: TaskDetailSheetProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const todayIso = useTodayLocalIso();
+  const writeAccess = useMobileWriteAccess({
+    spaceId: task?.spaceId,
+    entityType: "task",
+  });
+  const canWrite = (canWriteProp ?? true) && writeAccess.canWrite;
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const taskId = task?.id ?? null;
   let desiredSheet: "detail" | "confirm" | null = null;
   if (visible && task) {
     desiredSheet = confirmingDelete ? "confirm" : "detail";
@@ -100,11 +113,16 @@ export function TaskDetailSheet({
   const activeSheet = useSerialSheetTransition(desiredSheet);
 
   useEffect(() => {
-    if (!visible || !task) {
+    setConfirmingDelete(false);
+    setDeleteError(null);
+  }, [taskId]);
+
+  useEffect(() => {
+    if (!visible || !taskId) {
       setConfirmingDelete(false);
       setDeleteError(null);
     }
-  }, [task, visible]);
+  }, [taskId, visible]);
 
   const handleClose = (): void => {
     if (isDeleting) return;
@@ -134,15 +152,12 @@ export function TaskDetailSheet({
       setConfirmingDelete(false);
       onClose();
     } catch (err) {
-      setDeleteError(
-        err instanceof Error && err.message ? err.message : t("tasks.deleteFailedToast"),
-      );
+      setDeleteError(formatErrorMessage(err, t));
     } finally {
       setIsDeleting(false);
     }
   };
 
-  const todayIso = todayLocalDateString();
   const isCompleted = isTaskRecordDone(task, workflowState);
   const overdue = isTaskOverdue(
     { ...task, ...(workflowState ? { statusCategory: workflowState.category } : {}) },
@@ -151,9 +166,9 @@ export function TaskDetailSheet({
   const detailActionIds = new Set(
     getTaskActionsForSurface("detail_sheet").map((contract) => contract.id),
   );
-  const canEditTitle = Boolean(onUpdateDetails && detailActionIds.has("edit_title"));
-  const canEditNotes = Boolean(onUpdateDetails && detailActionIds.has("edit_notes"));
-  const canDelete = Boolean(onDeleteTask && detailActionIds.has("delete_task"));
+  const canEditTitle = canWrite && Boolean(onUpdateDetails && detailActionIds.has("edit_title"));
+  const canEditNotes = canWrite && Boolean(onUpdateDetails && detailActionIds.has("edit_notes"));
+  const canDelete = canWrite && Boolean(onDeleteTask && detailActionIds.has("delete_task"));
   const noteMarkdown = task.descriptionMarkdown.trim();
 
   return (
@@ -183,10 +198,16 @@ export function TaskDetailSheet({
               </Text>
             </View>
           ) : null}
+          {!canWrite ? (
+            <View testID="task-detail-readonly-hint" style={styles.stateRow}>
+              <MobileBadge label={t(MOBILE_NATIVE_I18N_KEYS.common.scopeReadOnlyHint)} size="sm" />
+            </View>
+          ) : null}
           <View style={styles.titleSection}>
             <View style={styles.checkboxHit}>
               <MobileTaskCheckbox
                 checked={isCompleted}
+                disabled={!canWrite}
                 overdue={overdue}
                 accessibilityLabel={t("tasks.toggleTaskAria", { title: task.title })}
                 onPress={() => onToggleDone(task, isCompleted)}
@@ -212,7 +233,9 @@ export function TaskDetailSheet({
           </View>
 
           <TaskDetailMetaSection
+            key={`meta-${task.id}`}
             task={task}
+            canWrite={canWrite}
             todayIso={todayIso}
             isCompleted={isCompleted}
             project={project}
@@ -233,7 +256,7 @@ export function TaskDetailSheet({
           />
 
           <TaskDetailEditableNotes
-            key={task.id}
+            key={`notes-${task.id}`}
             noteMarkdown={noteMarkdown}
             onSaveNotes={
               canEditNotes && onUpdateDetails

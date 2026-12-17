@@ -21,10 +21,12 @@ import {
   getMobileLifecycleGeneration,
   handleMobileAuthLifecycleEvent,
   handleMobileBootstrapAuthError,
+  hasMobileUnsyncedLocalWork,
   isMobileLifecycleWriteAllowed,
   purgeMobileSessionLocalDataWithLifecycle,
   reconcileMobileSessionFenceOnStartup,
   registerMobileLifecycleRuntimeHooks,
+  resumeMobileSessionAfterRelogin,
   switchMobileWorkspaceWithLifecycle,
   type MobileSignOutExecutionOptions,
 } from "./mobile-session-lifecycle.ts";
@@ -44,9 +46,11 @@ export {
   getMobileLifecycleGeneration,
   getSharedMobileHttpTransport,
   handleMobileBootstrapAuthError,
+  hasMobileUnsyncedLocalWork,
   mobileEditorRebaseRegistry,
   mobileQueryClient,
   reconcileMobileSessionFenceOnStartup,
+  resumeMobileSessionAfterRelogin,
 };
 
 export function resolveMobileSyncNamespace(): string {
@@ -93,7 +97,7 @@ export const mobileOfflineSyncController: OfflineSyncController = createOfflineS
   },
   onApplied: (_state, { silent, appliedCount }) => {
     useAppStore.getState().bumpWebRefresh();
-    if (!silent) {
+    if (!silent && appliedCount > 0) {
       onSyncSuccessHaptic?.();
       useAppStore.getState().showToast({
         message: inkadeT("mobile.offline.flushedToast", { applied: appliedCount }),

@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { runInNewContext } from "node:vm";
 import {
+  asBriefingJobId,
   asDocumentId,
   asEntityCommentId,
   asOutlineNodeId,
@@ -71,7 +72,15 @@ import {
   type ExpoSqliteDatabaseLike,
   type MobileSharedSyncStores,
 } from "../storage/sync-sqlite-store.ts";
-import { loadCachedWhoami } from "../store/whoami-cache.ts";
+import {
+  createOfflineFallbackWhoami,
+  loadCachedWhoami,
+} from "../store/whoami-cache.ts";
+import { resolveMobileWriteAccess } from "../lib/useMobileWriteAccess.ts";
+import {
+  createMobileSeedState,
+  createMockInkadeFetch,
+} from "../test-utils/rn-mock-client.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { readAllThemePrefs, THEME_PREF_SPECS } from "../theme/theme-prefs.ts";
 import {
@@ -369,7 +378,13 @@ describe("apps/mobile thin-shell core logic", () => {
       params: { text: "QuickNote" },
     });
 
-    // redirectSystemPath routes directly to native Expo Router screens
+    // redirectSystemPath routes directly to native Expo Router screens when authenticated
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://notes.example.com",
+      authMode: "token",
+      token: "tok_test",
+      whoami: makeTestWhoami(),
+    });
     expect(
       redirectSystemPath({ path: "inkade://settings?url=https://x.example", initial: true }),
     ).toBe("/settings");
@@ -806,12 +821,19 @@ describe("apps/mobile thin-shell core logic", () => {
       showSyncNow: false,
     });
 
-    const theme = buildMobileTheme({ preference: "system", systemScheme: "light" });
-    expect(resolveToastAccentColor(theme)).toEqual({
-      success: theme.colors.success,
-      warning: theme.colors.warning,
-      error: theme.colors.destructive,
-      default: theme.colors.primary,
+    const lightTheme = buildMobileTheme({ preference: "system", systemScheme: "light" });
+    expect(resolveToastAccentColor(lightTheme)).toEqual({
+      success: "#34d399",
+      warning: "#fbbf24",
+      error: "#fca5a5",
+      default: "#f5f5f5",
+    });
+    const darkTheme = buildMobileTheme({ preference: "dark" });
+    expect(resolveToastAccentColor(darkTheme)).toEqual({
+      success: darkTheme.colors.success,
+      warning: darkTheme.colors.warning,
+      error: darkTheme.colors.destructive,
+      default: darkTheme.colors.primary,
     });
 
     expect(formatPrincipalDisplayName(makeTestWhoami({ tokenName: "Phone" }), "None")).toBe("Phone");
@@ -1245,5 +1267,124 @@ describe("apps/mobile thin-shell core logic", () => {
       kind: "native_route",
       path: "/(tabs)/tasks?taskId=tsk_56&commentId=cmt_14",
     });
+  });
+
+  test("M-P1-21/22 & MA1-09: enforces resolveMobileWriteAccess fail-closed rules and offline fallback whoami safety", async () => {
+    const offlineWhoami = createOfflineFallbackWhoami("token", asWorkspaceId("ws_offline"));
+    expect(offlineWhoami.workspaceId).toBe(asWorkspaceId("ws_offline"));
+    expect(offlineWhoami.scope.permission).toBe("read");
+    expect(offlineWhoami.scope.spaceIds).toEqual([]);
+    expect(offlineWhoami.effectiveSummary.permission).toBe("read");
+    expect(offlineWhoami.effectiveSummary.allowedSpaceIds).toEqual([]);
+    expect(offlineWhoami.scope.includeDescendants).toBe(false);
+    expect(offlineWhoami.scope.denyHardDelete).toBe(true);
+
+    const readAccess = resolveMobileWriteAccess({
+      connection: {
+        status: "connected",
+        baseUrl: "https://notes.example.com",
+        authMode: "token",
+        token: "tok_read",
+        whoami: offlineWhoami,
+      },
+      isOnline: false,
+      sessionExpired: false,
+      spaceId: asSpaceId("spc_inbox"),
+    });
+    expect(readAccess.canWrite).toBe(false);
+    expect(readAccess.canAppend).toBe(false);
+    expect(readAccess.canDelete).toBe(false);
+    expect(readAccess.canHardDelete).toBe(false);
+    expect(readAccess.isReadOnly).toBe(true);
+    expect(readAccess.permission).toBe("read");
+
+    const appendAccess = resolveMobileWriteAccess({
+      connection: {
+        status: "connected",
+        baseUrl: "https://notes.example.com",
+        authMode: "token",
+        token: "tok_append",
+        whoami: makeTestWhoami({
+          scope: { permission: "append", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
+          effectiveSummary: {
+            permission: "append",
+            allowedSpaceIds: "*",
+            includeDescendants: true,
+            tagAllowlist: null,
+            allowedEntityTypes: ["document"],
+            allowedTrustTiers: null,
+            denyHardDelete: true,
+          },
+        }),
+      },
+      isOnline: true,
+      sessionExpired: false,
+      entityType: "task",
+    });
+    expect(appendAccess.canAppend).toBe(false);
+    expect(appendAccess.isReadOnly).toBe(true);
+    expect(appendAccess.canWriteEntityType("document")).toBe(true);
+    expect(appendAccess.canWriteEntityType("task")).toBe(false);
+
+    const adminAccess = resolveMobileWriteAccess({
+      connection: {
+        status: "connected",
+        baseUrl: "https://notes.example.com",
+        authMode: "token",
+        token: "tok_admin",
+        whoami: makeTestWhoami({
+          scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+          effectiveSummary: {
+            permission: "admin",
+            allowedSpaceIds: "*",
+            includeDescendants: true,
+            tagAllowlist: null,
+            allowedEntityTypes: null,
+            allowedTrustTiers: null,
+            denyHardDelete: false,
+          },
+        }),
+      },
+      isOnline: true,
+      sessionExpired: false,
+    });
+    expect(adminAccess.canWrite).toBe(true);
+    expect(adminAccess.canDelete).toBe(true);
+    expect(adminAccess.canHardDelete).toBe(true);
+
+    const expiredAccess = resolveMobileWriteAccess({
+      connection: {
+        status: "connected",
+        baseUrl: "https://notes.example.com",
+        authMode: "token",
+        token: "tok_exp",
+        whoami: makeTestWhoami(),
+      },
+      isOnline: true,
+      sessionExpired: true,
+    });
+    expect(expiredAccess.canWrite).toBe(false);
+    expect(expiredAccess.isReadOnly).toBe(true);
+    expect(expiredAccess.sessionExpired).toBe(true);
+
+    // Smoke-verify newly pre-wired rn-mock-client routes for Wave 3 briefings & threads
+    const seed = createMobileSeedState();
+    const client = new InkadeClient({
+      baseUrl: "http://127.0.0.1:0",
+      token: "tok_mock",
+      fetch: createMockInkadeFetch(seed),
+    });
+    const firstJobId = asBriefingJobId("bjob_morning_1");
+    const triggeredRun = await client.briefings.runJobNow(firstJobId);
+    expect(triggeredRun.jobId).toBe(firstJobId);
+    expect(triggeredRun.dismissedAt).toBeNull();
+    const dismissed = await client.briefings.dismissRun(triggeredRun.id);
+    expect(dismissed.dismissedAt).not.toBeNull();
+    const firstBindingId = seed.threadBindings[0]!.id;
+    const cancelled = await client.threadBindings.cancel(firstBindingId);
+    expect(cancelled.status).toBe("canceled");
+    const released = await client.threadBindings.release(firstBindingId);
+    expect(released.releasedAt).not.toBeNull();
+    expect(released.leaseExpiresAt).toBeNull();
   });
 });

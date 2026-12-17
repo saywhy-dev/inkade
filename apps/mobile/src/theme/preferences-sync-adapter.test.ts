@@ -97,7 +97,6 @@ describe("Mobile bidirectional preferences sync storage adapter", () => {
       readThemePrefs: readAllThemePrefs,
       getPendingPatch: () => null,
       applyRemoteThemePrefs: (p) => appliedPatches.push(p),
-      clearLocallyOverriddenKeys: () => undefined,
       onHydratedPendingPatch: (p) => {
         hydratedPatches.push(p);
       },
@@ -159,7 +158,6 @@ describe("Mobile bidirectional preferences sync storage adapter", () => {
       readThemePrefs: readAllThemePrefs,
       getPendingPatch: () => null,
       applyRemoteThemePrefs: () => undefined,
-      clearLocallyOverriddenKeys: () => undefined,
       onHydratedPendingPatch: () => undefined,
       onFlushedSnapshot: () => undefined,
       onPrincipalReset: () => {
@@ -194,7 +192,6 @@ describe("Mobile bidirectional preferences sync storage adapter", () => {
       readThemePrefs: readAllThemePrefs,
       getPendingPatch: () => null,
       applyRemoteThemePrefs: () => undefined,
-      clearLocallyOverriddenKeys: () => undefined,
       onHydratedPendingPatch: () => undefined,
       onFlushedSnapshot: () => undefined,
       onPrincipalReset: () => undefined,
@@ -240,7 +237,6 @@ describe("Mobile bidirectional preferences sync storage adapter", () => {
       readThemePrefs: readAllThemePrefs,
       getPendingPatch: () => null,
       applyRemoteThemePrefs: (patch) => appliedPatches.push(patch),
-      clearLocallyOverriddenKeys: () => undefined,
       onHydratedPendingPatch: () => undefined,
       onFlushedSnapshot: () => undefined,
       onPrincipalReset: () => undefined,

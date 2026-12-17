@@ -9,12 +9,14 @@ import { useLocalFirstOutlineBatch } from "@inkade/sdk/react";
 import { AltArrowLeftIcon } from "@solar-icons/react-native/linear/alt-arrow-left";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { PenNewSquareIcon } from "@solar-icons/react-native/linear/pen-new-square";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
   MobileEmptyState,
   MobileTaskCheckbox,
   NativeInlineMarkdown,
+  resolveCompactHitSlop,
+  resolveMobileTouchTarget,
 } from "../../components/native/index.ts";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../../lib/haptics.ts";
@@ -24,10 +26,12 @@ import { flattenDailyOutlineNodes, type FlattenedDailyOutlineRow } from "./daily
 
 export interface DailyOutlineStreamProps {
   readonly documentId: DocumentId | undefined;
+  readonly dailyDate?: string | undefined;
   readonly selectedDate: string;
   readonly isViewingToday?: boolean | undefined;
   readonly nodes: readonly OutlineNode[];
   readonly isLoading: boolean;
+  readonly canWrite?: boolean | undefined;
   readonly onOpenFullEdit: (documentId: DocumentId) => void;
   readonly onOpenWikilink: (target: string) => void;
   readonly onClickTag: (tag: string) => void;
@@ -38,6 +42,7 @@ const INDENT_STEP_PX = 16;
 function DailyOutlineNodeRow({
   row,
   documentId,
+  canToggleTodo,
   onToggleTodo,
   onBulletPress,
   onOpenFullEdit,
@@ -46,6 +51,7 @@ function DailyOutlineNodeRow({
 }: {
   readonly row: FlattenedDailyOutlineRow;
   readonly documentId: DocumentId | undefined;
+  readonly canToggleTodo: boolean;
   readonly onToggleTodo: (node: OutlineNode) => void;
   readonly onBulletPress: (row: FlattenedDailyOutlineRow) => void;
   readonly onOpenFullEdit: (documentId: DocumentId) => void;
@@ -54,6 +60,8 @@ function DailyOutlineNodeRow({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const minTouch = resolveMobileTouchTarget(theme);
+  const bulletHitSlop = resolveCompactHitSlop(36, minTouch, 4);
   const isTodo = row.node.checked !== null;
   const isChecked = row.node.checked === true;
   const indentPx = row.visualDepth * INDENT_STEP_PX;
@@ -63,7 +71,8 @@ function DailyOutlineNodeRow({
       {isTodo ? (
         <MobileTaskCheckbox
           checked={isChecked}
-          hitAreaSize={44}
+          disabled={!canToggleTodo}
+          hitAreaSize={minTouch}
           accessibilityLabel={t("outline.todoMarkCompleteAria")}
           onPress={() => onToggleTodo(row.node)}
           style={styles.todoCheckbox}
@@ -74,6 +83,7 @@ function DailyOutlineNodeRow({
           accessibilityLabel={
             row.hasChildren ? t("outline.zoomIntoNode") : t("mobile.daily.fullEdit")
           }
+          hitSlop={bulletHitSlop}
           onPress={() => onBulletPress(row)}
           style={({ pressed }) => [
             styles.bulletTouchTarget,
@@ -105,7 +115,7 @@ function DailyOutlineNodeRow({
         onPress={() => {
           if (documentId) onOpenFullEdit(documentId);
         }}
-        style={styles.nodeContent}
+        style={[styles.nodeContent, { minHeight: minTouch }]}
       >
         <NativeInlineMarkdown
           text={row.node.contentMarkdown || row.node.contentText}
@@ -142,6 +152,7 @@ function DailyOutlineHeader({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
+  const fullEditHitSlop = resolveCompactHitSlop(28, resolveMobileTouchTarget(theme), 8);
 
   return (
     <View style={styles.sectionHeader}>
@@ -155,7 +166,7 @@ function DailyOutlineHeader({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t("mobile.daily.fullEdit")}
-          hitSlop={6}
+          hitSlop={fullEditHitSlop}
           onPress={() => {
             void triggerSelectionHaptic(hapticsEnabled);
             onOpenFullEdit(documentId);
@@ -180,41 +191,58 @@ function DailyOutlineHeader({
 
 export function DailyOutlineStream({
   documentId,
+  dailyDate,
   selectedDate,
   isViewingToday = true,
   nodes,
   isLoading,
+  canWrite = true,
   onOpenFullEdit,
   onOpenWikilink,
   onClickTag,
 }: DailyOutlineStreamProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const minTouch = resolveMobileTouchTarget(theme);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
 
   const [focusRootId, setFocusRootId] = useState<OutlineNodeId | null>(null);
   const outlineBatch = useLocalFirstOutlineBatch();
 
+  useEffect(() => {
+    setFocusRootId(null);
+  }, [selectedDate]);
+
+  const dateMismatch = dailyDate !== undefined && dailyDate !== selectedDate;
+  const safeNodes = useMemo(
+    () => (isLoading || dateMismatch ? [] : nodes),
+    [dateMismatch, isLoading, nodes],
+  );
+  const canToggleTodo = canWrite && !isLoading && !dateMismatch && Boolean(documentId);
+
   const activeFocusRootId = useMemo(() => {
     if (!focusRootId) return null;
-    return nodes.some((n) => n.id === focusRootId && n.deletedAt === null) ? focusRootId : null;
-  }, [focusRootId, nodes]);
+    return safeNodes.some((n) => n.id === focusRootId && n.deletedAt === null)
+      ? focusRootId
+      : null;
+  }, [focusRootId, safeNodes]);
   const rows = useMemo(
-    () => flattenDailyOutlineNodes(nodes, { focusRootId: activeFocusRootId, maxVisualDepth: 4 }),
-    [activeFocusRootId, nodes],
+    () =>
+      flattenDailyOutlineNodes(safeNodes, { focusRootId: activeFocusRootId, maxVisualDepth: 4 }),
+    [activeFocusRootId, safeNodes],
   );
   const streamTitle = isViewingToday ? t("mobile.daily.todayStream") : t("mobile.daily.dayStream");
   const breadcrumbs = useMemo(
     () =>
       activeFocusRootId
-        ? getOutlineBreadcrumbs(nodes, activeFocusRootId, streamTitle, t("common.untitled"))
+        ? getOutlineBreadcrumbs(safeNodes, activeFocusRootId, streamTitle, t("common.untitled"))
         : [],
-    [activeFocusRootId, nodes, streamTitle, t],
+    [activeFocusRootId, safeNodes, streamTitle, t],
   );
 
   const handleToggleNodeTodo = async (node: OutlineNode): Promise<void> => {
-    if (!documentId || node.checked === null) return;
+    if (!canToggleTodo || !documentId || node.checked === null) return;
     void triggerOutcomeHaptic(hapticsEnabled, "success");
     try {
       await outlineBatch.mutateAsync({
@@ -258,7 +286,7 @@ export function DailyOutlineStream({
               void triggerSelectionHaptic(hapticsEnabled);
               setFocusRootId(null);
             }}
-            style={styles.breadcrumbBackBtn}
+            style={[styles.breadcrumbBackBtn, { minHeight: minTouch }]}
           >
             <AltArrowLeftIcon size={16} color={theme.colors.actionTint} />
             <Text numberOfLines={1} style={[styles.breadcrumbText, { color: theme.colors.actionTint }]}>
@@ -285,6 +313,7 @@ export function DailyOutlineStream({
               key={row.node.id}
               row={row}
               documentId={documentId}
+              canToggleTodo={canToggleTodo}
               onToggleTodo={(node) => void handleToggleNodeTodo(node)}
               onBulletPress={handleBulletPress}
               onOpenFullEdit={onOpenFullEdit}
@@ -327,6 +356,6 @@ const styles = StyleSheet.create({
   },
   bulletHalo: { width: 18, height: 18, borderRadius: 9, alignItems: "center", justifyContent: "center" },
   bulletDot: { width: 5.5, height: 5.5, borderRadius: 3 },
-  nodeContent: { flex: 1, paddingVertical: 2, gap: 4 },
+  nodeContent: { flex: 1, paddingVertical: 2, gap: 4, justifyContent: "center" },
   checkedProse: { textDecorationLine: "line-through", opacity: 0.72 },
 });

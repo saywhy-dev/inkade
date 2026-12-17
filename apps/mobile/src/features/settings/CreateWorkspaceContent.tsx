@@ -51,7 +51,16 @@ export function CreateWorkspaceContent({
         name: cleanName,
         ...(cleanSlug ? { slug: cleanSlug } : {}),
       });
-      await switchMobileWorkspace(created.workspace.workspaceId);
+      const switched = await switchMobileWorkspace(created.workspace.workspaceId);
+      if (!switched) {
+        const message = t("mobile.offline.errorLocalizedPrefix", {
+          reason: t("common.unknownError"),
+        });
+        void triggerOutcomeHaptic(hapticsEnabled, "error");
+        setErrorText(message);
+        showToast({ message, tone: "error" });
+        return;
+      }
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       showToast({ message: t("dialogs.workspaceCreatedToast"), tone: "success" });
       onDone();

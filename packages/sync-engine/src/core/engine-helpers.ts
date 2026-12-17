@@ -377,6 +377,7 @@ export function buildEngineStateSnapshot(
     prev.pendingCount === state.cachedCounts.pendingCount &&
     prev.inFlightCount === state.cachedCounts.inFlightCount &&
     prev.conflictCount === state.cachedCounts.conflictCount &&
+    (prev.blockedCount ?? 0) === (state.cachedCounts.blockedCount ?? 0) &&
     prev.deadLetterCount === state.cachedCounts.deadLetterCount &&
     prev.pendingBlobCount === state.cachedCounts.pendingBlobCount &&
     prev.mergeReviewCount === state.cachedCounts.mergeReviewCount &&
@@ -403,6 +404,7 @@ export function buildEngineStateSnapshot(
     pendingCount: state.cachedCounts.pendingCount,
     inFlightCount: state.cachedCounts.inFlightCount,
     conflictCount: state.cachedCounts.conflictCount,
+    blockedCount: state.cachedCounts.blockedCount ?? 0,
     deadLetterCount: state.cachedCounts.deadLetterCount,
     pendingBlobCount: state.cachedCounts.pendingBlobCount,
     mergeReviewCount: state.cachedCounts.mergeReviewCount,

@@ -32,6 +32,8 @@ export interface MobileAgendaTimelineProps {
   readonly projection: AgendaProjection;
   readonly locale: string;
   readonly nowMinute: number | null;
+  readonly canCreate?: boolean | undefined;
+  readonly canWriteTask?: ((taskId: string) => boolean) | undefined;
   readonly onPressTask: (taskId: string) => void;
   readonly onLongPressTask?: ((taskId: string) => void) | undefined;
   readonly onToggleDone: (taskId: string, completed: boolean) => void;
@@ -43,6 +45,8 @@ export function MobileAgendaTimeline({
   projection,
   locale,
   nowMinute,
+  canCreate = true,
+  canWriteTask,
   onPressTask,
   onLongPressTask,
   onToggleDone,
@@ -145,6 +149,8 @@ export function MobileAgendaTimeline({
                 day={day}
                 columnWidth={columnWidth}
                 nowMinute={nowMinute}
+                canCreate={canCreate}
+                canWriteTask={canWriteTask}
                 onPressTask={onPressTask}
                 onLongPressTask={onLongPressTask}
                 onToggleDone={onToggleDone}

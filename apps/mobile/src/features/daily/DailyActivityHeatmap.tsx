@@ -7,6 +7,7 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import React, { useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { resolveCompactHitSlop, resolveMobileTouchTarget } from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -41,6 +42,7 @@ function HeatmapDayCellButton({
   readonly onSelectDate: (isoDate: string) => void;
 }): React.ReactElement {
   const { theme } = useMobileTheme();
+  const cellHitSlop = resolveCompactHitSlop(15, resolveMobileTouchTarget(theme), 13);
   const fillOpacity = LEVEL_FILL_OPACITY[cell.level];
 
   let strokeColor = "transparent";
@@ -82,7 +84,7 @@ function HeatmapDayCellButton({
       accessibilityLabel={cell.isoDate}
       accessibilityState={{ selected: isSelected, disabled: cell.isFuture }}
       disabled={cell.isFuture}
-      hitSlop={4}
+      hitSlop={cellHitSlop}
       onPress={() => {
         void triggerSelectionHaptic(hapticsEnabled);
         onSelectDate(cell.isoDate);

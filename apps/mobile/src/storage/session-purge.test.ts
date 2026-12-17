@@ -9,6 +9,7 @@ import {
   getDocumentReadingProgress,
   saveDocumentReadingProgress,
 } from "./reading-progress.ts";
+import { registerMobileThemeResetListener } from "../theme/theme-prefs.ts";
 import { purgeMobileUserKvData } from "./session-purge.ts";
 
 const RECENT_SEARCHES_KEY = "inkade:mobile:recent-searches";
@@ -66,5 +67,23 @@ describe("@inkade/mobile session purge", () => {
     expect(readKvString(MOBILE_KV_KEYS.readerToolbarPinned)).toBe("true");
     expect(Object.hasOwn(MOBILE_KV_KEYS, "uiSkin")).toBe(false);
     expect(MOBILE_THEME_PREF_KV_KEYS).not.toContain("inkade:mobile:ui-skin");
+  });
+
+  test("M-P1-03: wipes THEME_PREFS_SYNC_META_KEY and notifies registered ThemeProvider reset listeners on purge", () => {
+    writeKvString(
+      MOBILE_KV_KEYS.themePrefsSyncMeta,
+      JSON.stringify({ updatedAt: "2026-12-10T00:00:00.000Z", principalKey: "tok_abc" }),
+    );
+    let resetCalls = 0;
+    const unsubscribe = registerMobileThemeResetListener(() => {
+      resetCalls += 1;
+    });
+    try {
+      purgeMobileUserKvData();
+      expect(readKvString(MOBILE_KV_KEYS.themePrefsSyncMeta)).toBeNull();
+      expect(resetCalls).toBe(1);
+    } finally {
+      unsubscribe();
+    }
   });
 });

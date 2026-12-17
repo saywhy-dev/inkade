@@ -1,5 +1,4 @@
 import {
-  todayLocalDateString,
   type AdeThreadBinding,
   type EntityCommentId,
   type ProjectId,
@@ -21,15 +20,18 @@ import { AddIcon } from "@solar-icons/react-native/linear/add";
 import { ChecklistMinimalisticIcon } from "@solar-icons/react-native/linear/checklist-minimalistic";
 import { FolderIcon } from "@solar-icons/react-native/linear/folder";
 import { LegendList } from "@legendapp/list/react-native";
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import {
+  MOBILE_NATIVE_I18N_KEYS,
   MobileButton,
   MobileChip,
   MobileEmptyState,
   MobileFilterBar,
+  useSerialSheetTransition,
   type MobileFilterOption,
 } from "../../components/native/index.ts";
+import { useMobileWriteAccess, type MobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { selectActiveSpaces } from "../../lib/view-models.ts";
 import type { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -46,22 +48,25 @@ import {
 import { TaskCreateSheet } from "./TaskCreateSheet.tsx";
 import { MobileTaskQuickSheet } from "./MobileTaskQuickSheet.tsx";
 import { TaskDetailSheet } from "./TaskDetailSheet.tsx";
-import { TaskDetailStateSheet } from "./TaskDetailStateSheet.tsx";
+import { TaskDetailStateSheet, type TaskDetailStateStatus } from "./TaskDetailStateSheet.tsx";
 import { TaskListRowItem } from "./TaskListRowItem.tsx";
 import { useInfiniteMobileTasks } from "./useInfiniteMobileTasks.ts";
 import { useMobileTaskActions } from "./useMobileTaskActions.ts";
 import { useMobileTaskDetail } from "./useMobileTaskDetail.ts";
+import { useTodayLocalIso } from "./useTodayLocalIso.ts";
 
 const ALL_PROJECTS_KEY = "__all_projects__";
 
 export function TasksProjectFilterBar({
   showInlineControls,
+  canCreate = true,
   activeProjects,
   selectedProjectId,
   onOpenCreate,
   onSelectProject,
 }: {
   readonly showInlineControls: boolean;
+  readonly canCreate?: boolean | undefined;
   readonly activeProjects: readonly ProjectRecord[];
   readonly selectedProjectId: ProjectId | null;
   readonly onOpenCreate: () => void;
@@ -86,7 +91,7 @@ export function TasksProjectFilterBar({
     [activeProjects, t, theme.colors.statusIconForeground],
   );
 
-  if (!showInlineControls && selectedProjectId === null && activeProjects.length === 0) {
+  if ((!showInlineControls || !canCreate) && selectedProjectId === null && activeProjects.length === 0) {
     return null;
   }
 
@@ -101,7 +106,7 @@ export function TasksProjectFilterBar({
           onSelectProject(!next || next === ALL_PROJECTS_KEY ? null : (next as ProjectId));
         }}
         leadingAction={
-          showInlineControls ? (
+          showInlineControls && canCreate ? (
             <MobileChip
               testID="tasks-inline-create-btn"
               label={t("mobile.tasks.newTask")}
@@ -144,7 +149,7 @@ export function useNativeTaskLookups(params: {
     enabled: isConnected && isOnline,
   });
 
-  const todayIso = todayLocalDateString();
+  const todayIso = useTodayLocalIso();
   const activeSpaces = useMemo(() => selectActiveSpaces(spacesQuery.data ?? []), [spacesQuery.data]);
   const workflowStates = useMemo(() => workflowQuery.data ?? [], [workflowQuery.data]);
   const activeProjects = useMemo(
@@ -227,6 +232,7 @@ export function NativeTasksListOverlays({
   activeProjects,
   spaceId,
   selectedProject,
+  writeAccess,
   actions,
   onCloseDetail,
   onOpenDelegate,
@@ -246,6 +252,7 @@ export function NativeTasksListOverlays({
   readonly activeProjects: readonly ProjectRecord[];
   readonly spaceId: SpaceId | null;
   readonly selectedProject: ProjectRecord | null;
+  readonly writeAccess: MobileWriteAccess;
   readonly actions: ReturnType<typeof useMobileTaskActions>;
   readonly onCloseDetail: () => void;
   readonly onOpenDelegate: (binding: AdeThreadBinding) => void;
@@ -253,25 +260,58 @@ export function NativeTasksListOverlays({
   readonly onCloseCreateSheet: () => void;
 }): React.ReactElement {
   const selectedTask = taskDetail.task;
-  const detailStateVisible = selectedTaskId !== null && taskDetail.status !== "ready";
+  const writableSpaces = useMemo(
+    () => activeSpaces.filter((s) => writeAccess.canWriteInSpace(s.id)),
+    [activeSpaces, writeAccess],
+  );
+  const canCreate =
+    writeAccess.canWrite &&
+    writableSpaces.length > 0 &&
+    (!selectedProject || writeAccess.canWriteInSpace(selectedProject.spaceId));
+
+  let desiredSheet: "detail" | "detail_state" | "create" | null = null;
+  if (effectiveCreateVisible && canCreate) {
+    desiredSheet = "create";
+  } else if (selectedTaskId !== null) {
+    if (taskDetail.status === "ready") {
+      desiredSheet = "detail";
+    } else if (taskDetail.status !== "idle") {
+      desiredSheet = "detail_state";
+    }
+  }
+  const activeSheet = useSerialSheetTransition(desiredSheet);
+  const [lastStateStatus, setLastStateStatus] = useState<TaskDetailStateStatus>("loading");
+  useEffect(() => {
+    if (taskDetail.status !== "idle" && taskDetail.status !== "ready") {
+      setLastStateStatus(taskDetail.status);
+    }
+  }, [taskDetail.status]);
+  const canWriteSelectedTask = selectedTask
+    ? writeAccess.canWrite && writeAccess.canWriteInSpace(selectedTask.spaceId)
+    : false;
+  const writableProjects = useMemo(
+    () => activeProjects.filter((proj) => writeAccess.canWriteInSpace(proj.spaceId)),
+    [activeProjects, writeAccess],
+  );
 
   return (
     <>
       <TaskDetailSheet
         task={selectedTask}
+        canWrite={canWriteSelectedTask}
         focusedCommentId={focusedCommentId}
         workflowState={selectedTask ? workflowStatesById.get(selectedTask.statusId) : null}
         workflowStates={workflowStates}
         project={selectedTask ? resolveTaskProject(selectedTask, projectsById) : null}
-        spaces={activeSpaces}
-        projects={activeProjects}
+        spaces={writableSpaces}
+        projects={writableProjects}
         assigneeName={
           selectedTask?.assigneeId
             ? (memberNameById.get(selectedTask.assigneeId) ?? selectedTask.assigneeId)
             : null
         }
         delegatedBinding={selectedTask ? resolveTaskBinding(selectedTask, bindingsById) : null}
-        visible={taskDetail.status === "ready"}
+        visible={activeSheet === "detail"}
         onClose={onCloseDetail}
         onToggleDone={(target, done) => void actions.toggleTaskDone(target, done)}
         onDeferTomorrow={(target) => void actions.deferTaskToTomorrow(target)}
@@ -292,19 +332,18 @@ export function NativeTasksListOverlays({
         }}
       />
 
-      {detailStateVisible && taskDetail.status !== "idle" ? (
-        <TaskDetailStateSheet
-          status={taskDetail.status}
-          onClose={onCloseDetail}
-          onRetry={taskDetail.refetch}
-        />
-      ) : null}
+      <TaskDetailStateSheet
+        visible={activeSheet === "detail_state"}
+        status={lastStateStatus}
+        onClose={onCloseDetail}
+        onRetry={taskDetail.refetch}
+      />
 
       <TaskCreateSheet
-        visible={effectiveCreateVisible}
-        spaces={activeSpaces}
-        projects={activeProjects}
-        defaultSpaceId={spaceId ?? activeSpaces[0]?.id ?? null}
+        visible={activeSheet === "create"}
+        spaces={writableSpaces}
+        projects={writableProjects}
+        defaultSpaceId={spaceId ?? writableSpaces[0]?.id ?? null}
         defaultProjectId={selectedProject?.id ?? null}
         isSubmitting={actions.isMutating}
         onClose={onCloseCreateSheet}
@@ -317,6 +356,8 @@ export function NativeTasksListOverlays({
 export function NativeTasksListBody({
   lookups,
   actions,
+  writeAccess,
+  canCreate = true,
   refreshing,
   resolvedBottomPadding,
   hasActiveFilter = false,
@@ -327,6 +368,8 @@ export function NativeTasksListBody({
 }: {
   readonly lookups: ReturnType<typeof useNativeTaskLookups>;
   readonly actions: ReturnType<typeof useMobileTaskActions>;
+  readonly writeAccess?: MobileWriteAccess | undefined;
+  readonly canCreate?: boolean | undefined;
   readonly refreshing: boolean;
   readonly resolvedBottomPadding: number;
   readonly hasActiveFilter?: boolean | undefined;
@@ -337,20 +380,35 @@ export function NativeTasksListBody({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const fallbackWriteAccess = useMobileWriteAccess({ entityType: "task" });
+  const effectiveWriteAccess = writeAccess ?? fallbackWriteAccess;
   const [quickTaskId, setQuickTaskId] = useState<string | null>(null);
   const quickTask = quickTaskId
     ? (lookups.tasksQuery.tasks.find((task) => task.id === quickTaskId) ?? null)
     : null;
-  const handleOpenQuickActions = useCallback((task: TaskRecord) => {
-    setQuickTaskId(task.id);
-  }, []);
+  const canWriteQuickTask = quickTask
+    ? effectiveWriteAccess.canWrite && effectiveWriteAccess.canWriteInSpace(quickTask.spaceId)
+    : false;
+  const handleOpenQuickActions = useCallback(
+    (task: TaskRecord) => {
+      if (!effectiveWriteAccess.canWrite || !effectiveWriteAccess.canWriteInSpace(task.spaceId)) {
+        return;
+      }
+      setQuickTaskId(task.id);
+    },
+    [effectiveWriteAccess],
+  );
   const renderRow = useCallback(
     ({ item: row }: { readonly item: MobileTaskListRow }) => {
       const task = row.kind === "task" ? row.item : null;
+      const canWriteRow = task
+        ? effectiveWriteAccess.canWrite && effectiveWriteAccess.canWriteInSpace(task.spaceId)
+        : false;
       return (
         <TaskListRowItem
           row={row}
           todayIso={lookups.todayIso}
+          canWrite={canWriteRow}
           workflowState={task ? lookups.workflowStatesById.get(task.statusId) : undefined}
           project={task ? resolveTaskProject(task, lookups.projectsById) : undefined}
           assigneeName={
@@ -366,7 +424,7 @@ export function NativeTasksListBody({
         />
       );
     },
-    [actions, handleOpenQuickActions, lookups, onSelectTask],
+    [actions, effectiveWriteAccess, handleOpenQuickActions, lookups, onSelectTask],
   );
 
   if (lookups.tasksQuery.isPending && lookups.tasksQuery.tasks.length === 0) {
@@ -419,23 +477,29 @@ export function NativeTasksListBody({
               <MobileEmptyState
                 compact
                 title={t("mobile.library.tasksEmpty")}
-                description={t("mobile.tasks.emptyDescription")}
+                description={
+                  canCreate
+                    ? t("mobile.tasks.emptyDescription")
+                    : t(MOBILE_NATIVE_I18N_KEYS.common.scopeReadOnlyHint)
+                }
                 icon={
                   <ChecklistMinimalisticIcon size={24} color={theme.colors.mutedForeground} />
                 }
               />
-              <MobileButton
-                testID="tasks-empty-create-btn"
-                variant="primary"
-                label={t("mobile.tasks.emptyCreateCta")}
-                onPress={onOpenCreate}
-              />
+              {canCreate ? (
+                <MobileButton
+                  testID="tasks-empty-create-btn"
+                  variant="primary"
+                  label={t("mobile.tasks.emptyCreateCta")}
+                  onPress={onOpenCreate}
+                />
+              ) : null}
             </View>
           )
         }
       />
       <MobileTaskQuickSheet
-        visible={quickTask !== null}
+        visible={quickTask !== null && canWriteQuickTask}
         task={quickTask}
         workflowStates={lookups.workflowStates}
         project={quickTask ? resolveTaskProject(quickTask, lookups.projectsById) : null}

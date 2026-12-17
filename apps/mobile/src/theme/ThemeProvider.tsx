@@ -13,8 +13,8 @@ import React, {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
 import { Platform, useColorScheme } from "react-native";
@@ -30,6 +30,7 @@ import {
 } from "./theme-native-effects.ts";
 import {
   readAllThemePrefs,
+  registerMobileThemeResetListener,
   THEME_PREF_SPECS,
   type ThemePrefKey,
   type ThemePrefsState,
@@ -45,8 +46,6 @@ export interface MobileThemeContextValue {
   readonly prefs: ThemePrefsState;
   readonly systemReduceMotion: boolean;
   readonly pendingPreferencesPatch: UserPreferencesPatch | null;
-  getLocallyOverriddenKeys: () => ReadonlySet<ThemePrefKey>;
-  clearLocallyOverriddenKeys: () => void;
   clearPendingPreferencesPatch: (expected?: UserPreferencesPatch | null) => void;
   setSurfacePreference: (next: SurfacePreference) => void;
   setAccentPreset: (next: MobileAccentPreset) => void;
@@ -104,7 +103,13 @@ export function InkadeMobileThemeProvider({
   const [pendingPreferencesPatch, setPendingPreferencesPatch] =
     useState<UserPreferencesPatch | null>(readPersistedPendingPreferencesPatch);
   const systemReduceMotion = useSystemReduceMotion();
-  const locallyOverriddenRef = useRef<Set<ThemePrefKey>>(new Set());
+
+  useEffect(() => {
+    return registerMobileThemeResetListener(() => {
+      setPrefs(readAllThemePrefs());
+      setPendingPreferencesPatch(null);
+    });
+  }, []);
 
   const theme = useMemo(
     () => resolveThemeFromPrefs(prefs, systemScheme, systemReduceMotion),
@@ -116,7 +121,6 @@ export function InkadeMobileThemeProvider({
   const createPrefSetter = useCallback(
     <K extends ThemePrefKey>(field: K) =>
       (next: ThemePrefsState[K]) => {
-        locallyOverriddenRef.current.add(field);
         writeKvString(THEME_PREF_SPECS[field].key, next);
         setPrefs((prev) => (prev[field] === next ? prev : { ...prev, [field]: next }));
         const syncPatch = themePrefFieldToPatch(field, next);
@@ -141,13 +145,6 @@ export function InkadeMobileThemeProvider({
     setPrefs((prev) => applyDefinedThemePrefEntries(prev, definedEntries));
   }, []);
 
-  const getLocallyOverriddenKeys = useCallback(
-    (): ReadonlySet<ThemePrefKey> => locallyOverriddenRef.current,
-    [],
-  );
-  const clearLocallyOverriddenKeys = useCallback((): void => {
-    locallyOverriddenRef.current.clear();
-  }, []);
   const clearPendingPreferencesPatch = useCallback(
     (expected?: UserPreferencesPatch | null): void => {
       setPendingPreferencesPatch((prev) =>
@@ -171,16 +168,12 @@ export function InkadeMobileThemeProvider({
       setTypesetPreset: createPrefSetter("typeset"),
       setMotionProfile: createPrefSetter("motionProfile"),
       applyRemoteThemePrefs,
-      getLocallyOverriddenKeys,
-      clearLocallyOverriddenKeys,
       clearPendingPreferencesPatch,
     }),
     [
       applyRemoteThemePrefs,
-      clearLocallyOverriddenKeys,
       clearPendingPreferencesPatch,
       createPrefSetter,
-      getLocallyOverriddenKeys,
       pendingPreferencesPatch,
       prefs,
       systemReduceMotion,

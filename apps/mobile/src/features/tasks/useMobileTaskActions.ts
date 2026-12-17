@@ -14,7 +14,7 @@ import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerImpactHaptic, triggerOutcomeHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import type { AgendaSchedulePatch } from "./agenda/agenda-geometry.ts";
-import { computeTomorrowIsoDate } from "./task-helpers.ts";
+import { computeTomorrowIsoDate, normalizeTaskSchedulePatch } from "./task-helpers.ts";
 import { buildMobileTaskCreateInput, type MobileTaskCreateInput } from "./task-quick-syntax.ts";
 
 type ShowToastFn = ReturnType<typeof useAppStore.getState>["showToast"];
@@ -58,17 +58,17 @@ async function executeToggleTaskDone(
               baseVersion: undoBaseVersion,
             })
             .then(() => ctx.invalidateTasks(task.id))
-            .catch(() => {
-              ctx.showToast({ message: ctx.t("tasks.toggleFailed"), tone: "error" });
+            .catch((err) => {
+              ctx.showToast({ message: formatErrorMessage(err, ctx.t), tone: "error" });
             });
         },
       },
       5000,
     );
-  } catch {
+  } catch (err) {
     void ctx.invalidateTasks(task.id);
     void triggerOutcomeHaptic(ctx.hapticsEnabled, "error");
-    ctx.showToast({ message: ctx.t("tasks.toggleFailed"), tone: "error" });
+    ctx.showToast({ message: formatErrorMessage(err, ctx.t), tone: "error" });
   }
 }
 
@@ -115,8 +115,8 @@ async function runTaskUpdateWithUndo(
               baseVersion: undoBaseVersion,
             })
             .then(() => ctx.invalidateTasks(task.id))
-            .catch(() => {
-              ctx.showToast({ message: ctx.t("tasks.toggleFailed"), tone: "error" });
+            .catch((err) => {
+              ctx.showToast({ message: formatErrorMessage(err, ctx.t), tone: "error" });
             });
         },
       },
@@ -142,10 +142,11 @@ async function executeDeferTaskToTomorrow(
   task: TaskRecord,
 ): Promise<void> {
   const tomorrowIso = computeTomorrowIsoDate();
+  const normalized = normalizeTaskSchedulePatch(task, { scheduledDate: tomorrowIso });
   await runTaskUpdateWithUndo(ctx, {
     task,
-    patch: { scheduledDate: tomorrowIso },
-    previousPatch: { scheduledDate: task.scheduledDate },
+    patch: normalized.patch,
+    previousPatch: normalized.previousPatch,
     successMessage: ctx.t("tasks.whenRescheduledToast", { date: tomorrowIso }),
     successTone: "default",
     haptic: "medium",
@@ -158,14 +159,11 @@ async function executeRescheduleTask(
   task: TaskRecord,
   patch: AgendaSchedulePatch,
 ): Promise<void> {
+  const normalized = normalizeTaskSchedulePatch(task, patch);
   await runTaskUpdateWithUndo(ctx, {
     task,
-    patch: { ...patch },
-    previousPatch: {
-      scheduledDate: task.scheduledDate,
-      scheduledStartMin: task.scheduledStartMin,
-      durationMin: task.durationMin,
-    },
+    patch: normalized.patch,
+    previousPatch: normalized.previousPatch,
     successMessage: ctx.t("mobile.agenda.rescheduledToast"),
     successTone: "default",
     haptic: "medium",
@@ -388,12 +386,13 @@ export function useMobileTaskActions() {
 
   const updateTaskScheduledDate = useCallback(
     async (task: TaskRecord, scheduledDate: string | null): Promise<void> => {
+      const normalized = normalizeTaskSchedulePatch(task, { scheduledDate });
       await runTaskUpdateWithUndo(
         { t, hapticsEnabled, taskMutations, invalidateTasks, showToast },
         {
           task,
-          patch: { scheduledDate },
-          previousPatch: { scheduledDate: task.scheduledDate },
+          patch: normalized.patch,
+          previousPatch: normalized.previousPatch,
           successMessage: t("mobile.agenda.rescheduledToast"),
         },
       );

@@ -20,6 +20,8 @@ export const MOBILE_KV_KEYS = {
   readerFontSize: "inkade:mobile:reader-font-size",
   typeset: "inkade:mobile:typeset",
   motionProfile: "inkade:mobile:motion-profile",
+  themePrefsSyncMeta: "inkade:mobile:surface:sync-meta",
+  pendingDeepLink: "inkade:mobile:pending-deep-link",
   recentSearches: "inkade:mobile:recent-searches",
 } as const;
 

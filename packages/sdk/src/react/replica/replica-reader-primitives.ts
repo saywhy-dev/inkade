@@ -10,6 +10,7 @@ import {
   type ObjectBlobRecord,
   type OpenEntityType,
   type OutlineNode,
+  type ProjectMilestoneRecord,
   type ProjectRecord,
   type PropertySchemaScopeType,
   type SavedView,
@@ -85,6 +86,15 @@ export function isStoredProjectRecord(data: unknown): data is ProjectRecord {
     typeof data.spaceId === "string" &&
     typeof data.name === "string" &&
     typeof data.keyPrefix === "string"
+  );
+}
+
+export function isStoredProjectMilestoneRecord(data: unknown): data is ProjectMilestoneRecord {
+  if (!isPlainRecord(data)) return false;
+  return (
+    typeof data.id === "string" &&
+    typeof data.projectId === "string" &&
+    typeof data.name === "string"
   );
 }
 

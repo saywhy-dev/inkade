@@ -44,7 +44,7 @@ export const MOBILE_BRIDGE_SESSION_TOKEN_PARAM = "bridgeToken" as const;
 export const MOBILE_BRIDGE_SESSION_TOKEN_FIELD = "__inkade_mobile_bridge_token" as const;
 export const MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH = 5 * 1024 * 1024;
 
-const mobileBridgeSessionTokenSchema = z.string().min(16).max(256);
+export const mobileBridgeSessionTokenSchema = z.string().min(16).max(256);
 
 const mobileBridgeHandshakeFields = {
   protocolVersion: z.literal(MOBILE_BRIDGE_PROTOCOL_VERSION),
@@ -357,6 +357,12 @@ export const mobileCanvasToHostMessageSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("save_markdown"),
+    documentId: z.string().min(1),
+    markdown: z.string().max(MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH),
+    expectedVersion: z.number().int().positive(),
+  }),
+  z.object({
+    kind: z.literal("draft_snapshot"),
     documentId: z.string().min(1),
     markdown: z.string().max(MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH),
     expectedVersion: z.number().int().positive(),

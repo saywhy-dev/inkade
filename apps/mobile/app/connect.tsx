@@ -1,17 +1,20 @@
-import { Redirect } from "expo-router";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { Redirect, type Href } from "expo-router";
 import React, { useEffect, useRef } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet } from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useConnectForm } from "../src/api/useConnectForm.ts";
 import {
   ConnectFormFields,
   ConnectHeroHeader,
 } from "../src/features/connect/ConnectFormFields.tsx";
+import { consumePendingDeepLink } from "../src/shell/pending-deep-link.ts";
 import { useKeyboardInset } from "../src/shell/useKeyboardInset.ts";
 import { useAppStore } from "../src/store/app-store.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 
 export default function ConnectScreen(): React.ReactElement {
+  const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
   const keyboardInset = useKeyboardInset();
@@ -22,6 +25,8 @@ export default function ConnectScreen(): React.ReactElement {
     clipboardServerUrl,
     applyClipboardServerUrl,
     displayedError,
+    sessionExpired,
+    postConnectRoute,
     handleConnect,
   } = useConnectForm();
   const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
@@ -32,8 +37,9 @@ export default function ConnectScreen(): React.ReactElement {
     }
   }, [displayedError]);
 
-  if (connectionStatus === "connected") {
-    return <Redirect href="/(tabs)/daily" />;
+  if (connectionStatus === "connected" && !sessionExpired) {
+    const target = (postConnectRoute ?? consumePendingDeepLink() ?? "/(tabs)/daily") as Href;
+    return <Redirect href={target} />;
   }
 
   return (
@@ -60,6 +66,46 @@ export default function ConnectScreen(): React.ReactElement {
         ]}
       >
         <ConnectHeroHeader />
+        {sessionExpired ? (
+          <View
+            testID="connect-reauth-banner"
+            accessibilityRole="alert"
+            style={[
+              styles.reauthBanner,
+              {
+                backgroundColor: theme.colors.warningSubtle,
+                borderRadius: theme.radii.control,
+              },
+            ]}
+          >
+            <Text
+              maxFontSizeMultiplier={theme.typography.bodySecondary.maxFontSizeMultiplier}
+              style={[
+                styles.reauthTitle,
+                {
+                  color: theme.colors.warning,
+                  fontSize: theme.typography.bodySecondary.fontSize,
+                  lineHeight: theme.typography.bodySecondary.lineHeight,
+                },
+              ]}
+            >
+              {t("mobile.connect.reauthRequiredTitle")}
+            </Text>
+            <Text
+              maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+              style={[
+                styles.reauthBody,
+                {
+                  color: theme.colors.foreground,
+                  fontSize: theme.typography.caption.fontSize,
+                  lineHeight: theme.typography.caption.lineHeight,
+                },
+              ]}
+            >
+              {t("mobile.connect.reauthRequiredBanner")}
+            </Text>
+          </View>
+        ) : null}
         <ConnectFormFields
           form={form}
           displayedError={displayedError}
@@ -81,5 +127,15 @@ const styles = StyleSheet.create({
     maxWidth: 520,
     width: "100%",
     alignSelf: "center",
+  },
+  reauthBanner: {
+    padding: 14,
+    gap: 4,
+  },
+  reauthTitle: {
+    fontWeight: "600",
+  },
+  reauthBody: {
+    fontWeight: "400",
   },
 });

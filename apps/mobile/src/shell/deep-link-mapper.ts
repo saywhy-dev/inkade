@@ -41,12 +41,18 @@ export function buildMobileDocumentRoutePath(
     readonly nodeId?: string | undefined;
     readonly commentId?: string | undefined;
     readonly mode?: "edit" | undefined;
+    readonly page?: number | undefined;
   } = {},
 ): string {
+  const validPage =
+    typeof options.page === "number" && Number.isFinite(options.page) && options.page >= 1
+      ? String(Math.floor(options.page))
+      : undefined;
   return appendQuery(`/doc/${encodeURIComponent(documentId)}`, [
     ["nodeId", options.nodeId],
     ["commentId", options.commentId],
     ["mode", options.mode],
+    ["page", validPage],
   ]);
 }
 
@@ -140,12 +146,25 @@ function readDeepLinkSelector(
   return hashKey ? readDeepLinkFragmentParam(parsed.hash, hashKey) : undefined;
 }
 
+function readDeepLinkPageParam(parsed: URL, routePage?: number): number | undefined {
+  if (typeof routePage === "number" && Number.isFinite(routePage) && routePage >= 1) {
+    return Math.floor(routePage);
+  }
+  const raw =
+    parsed.searchParams.get("page")?.trim() ??
+    readDeepLinkFragmentParam(parsed.hash, "page");
+  if (!raw || !/^\d+$/.test(raw)) return undefined;
+  const parsedPage = Number.parseInt(raw, 10);
+  return Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : undefined;
+}
+
 function mapEntityRouteToShellAction(
   entityType: string,
   entityId: string,
   options: {
     readonly nodeId?: string | undefined;
     readonly commentId?: string | undefined;
+    readonly page?: number | undefined;
   } = {},
 ): DeepLinkShellAction {
   if (entityType === "document") {
@@ -154,6 +173,7 @@ function mapEntityRouteToShellAction(
       path: buildMobileDocumentRoutePath(entityId, {
         nodeId: options.nodeId,
         commentId: options.commentId,
+        page: options.page,
       }),
     };
   }
@@ -208,16 +228,17 @@ function mapParsedRouteToShellAction(
       const nodeId = readDeepLinkSelector(parsed, route.nodeId, "nodeId", "node");
       const commentId = readDeepLinkSelector(parsed, route.commentId, "commentId", "comment");
       const mode = parsed.searchParams.get("mode") === "edit" ? "edit" : undefined;
+      const page = readDeepLinkPageParam(parsed);
       return {
         kind: "native_route",
-        path: buildMobileDocumentRoutePath(route.documentId, { nodeId, commentId, mode }),
+        path: buildMobileDocumentRoutePath(route.documentId, { nodeId, commentId, mode, page }),
       };
     }
     case "pdf": {
-      const pdfBase = buildMobileDocumentRoutePath(route.documentId);
+      const page = readDeepLinkPageParam(parsed, route.page);
       return {
         kind: "native_route",
-        path: route.page !== undefined ? `${pdfBase}?page=${route.page}` : pdfBase,
+        path: buildMobileDocumentRoutePath(route.documentId, { page }),
       };
     }
     case "daily": {
@@ -255,7 +276,12 @@ function mapParsedRouteToShellAction(
     case "entity": {
       const nodeId = readDeepLinkSelector(parsed, undefined, "nodeId", "node");
       const commentId = readDeepLinkSelector(parsed, route.commentId, "commentId", "comment");
-      return mapEntityRouteToShellAction(route.entityType, route.entityId, { nodeId, commentId });
+      const page = readDeepLinkPageParam(parsed);
+      return mapEntityRouteToShellAction(route.entityType, route.entityId, {
+        nodeId,
+        commentId,
+        page,
+      });
     }
     case "tasks":
       return {

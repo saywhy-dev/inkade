@@ -21,7 +21,7 @@ import { readKvString, removeKvKey, writeKvString } from "../storage/kv.ts";
 import type { MutableThemePrefPatch } from "./preferences-sync-logic.ts";
 import { readAllThemePrefs, type ThemePrefKey, type ThemePrefsState } from "./theme-prefs.ts";
 
-const THEME_PREFS_SYNC_META_KEY = `${MOBILE_KV_KEYS.surface}:sync-meta`;
+const THEME_PREFS_SYNC_META_KEY = MOBILE_KV_KEYS.themePrefsSyncMeta;
 
 export interface MobilePreferencesSyncMeta {
   readonly principalKey: string | null;
@@ -152,7 +152,6 @@ export interface MobilePreferencesAdapterDeps {
   readonly readThemePrefs?: (() => ThemePrefsState) | undefined;
   readonly getPendingPatch: () => UserPreferencesPatch | null;
   readonly applyRemoteThemePrefs: (patch: Partial<ThemePrefsState>) => void;
-  readonly clearLocallyOverriddenKeys: () => void;
   readonly onHydratedPendingPatch: (patch: UserPreferencesPatch | null) => void;
   readonly onFlushedSnapshot: () => void;
   readonly onPrincipalReset: () => void;
@@ -171,11 +170,16 @@ export function createMobilePreferencesStorageAdapter(
   return {
     readLocal: (): PreferencesLocalSnapshot => {
       const stored = readMobilePreferencesSyncMeta();
+      const hasStoredPrincipal =
+        typeof stored?.principalKey === "string" && stored.principalKey.length > 0;
+      const hasSyncedWithoutPrincipal =
+        stored !== null && stored.updatedAt !== null && !hasStoredPrincipal;
       const principalChanged =
-        deps.principalKey !== null &&
-        stored?.principalKey !== null &&
-        stored?.principalKey !== undefined &&
-        stored.principalKey !== deps.principalKey;
+        stored !== null &&
+        ((deps.principalKey !== null &&
+          ((hasStoredPrincipal && stored.principalKey !== deps.principalKey) ||
+            hasSyncedWithoutPrincipal)) ||
+          (deps.principalKey === null && hasStoredPrincipal));
 
       if (principalChanged) {
         deps.onPrincipalReset();
@@ -212,7 +216,6 @@ export function createMobilePreferencesStorageAdapter(
       if (Object.keys(patch).length > 0) {
         deps.applyRemoteThemePrefs(patch);
       }
-      deps.clearLocallyOverriddenKeys();
     },
 
     writeLocal: (snapshot: PreferencesLocalSnapshot): void => {

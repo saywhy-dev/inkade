@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   asDocumentId,
   asEntityCommentId,
+  asProjectId,
   asSavedViewId,
   asSpaceId,
   asWorkspaceId,
@@ -286,6 +287,7 @@ describe("Library deep-link params & highlight color i18n mapping", () => {
       spaceId: spcId,
       kindFilter: "clip",
       sortMode: "title",
+      tag: "ai",
     });
     expect(resolveSavedViewAction(taskView)).toEqual({ kind: "tasks" });
     expect(
@@ -298,5 +300,49 @@ describe("Library deep-link params & highlight color i18n mapping", () => {
         kindLabels: { article: "Article", outline: "Outline", clip: "Clip" },
       }),
     ).toBe("Research · Clip · #ai");
+
+    const richDocView: SavedView = {
+      ...docView,
+      filter: {
+        spaceId: spcId,
+        kind: "article",
+        tag: "deep",
+        pinnedOnly: true,
+        unreadOnly: true,
+        query: "sync",
+        sortBy: "createdAt",
+        sortDir: "asc",
+        rules: [{ dimId: "tag", operator: "is", values: ["deep"] }],
+      },
+    };
+    expect(resolveSavedViewAction(richDocView)).toEqual({
+      kind: "documents",
+      spaceId: spcId,
+      kindFilter: "article",
+      sortMode: "created",
+      sortDir: "asc",
+      tag: "deep",
+      pinnedOnly: true,
+      unreadOnly: true,
+      query: "sync",
+      hasPartialSupport: true,
+    });
+
+    const prjId = asProjectId("prj_1");
+    const filteredTaskView: SavedView = {
+      ...taskView,
+      filter: {
+        taskFilter: {
+          projectId: prjId,
+          status: "open",
+        },
+      },
+    };
+    expect(resolveSavedViewAction(filteredTaskView)).toEqual({
+      kind: "tasks",
+      projectId: prjId,
+      taskFilter: { projectId: prjId, status: "open" },
+      hasPartialSupport: true,
+    });
   });
 });

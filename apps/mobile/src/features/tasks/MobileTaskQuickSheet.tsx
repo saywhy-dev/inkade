@@ -12,6 +12,7 @@ import {
   buildQuickSchedulePatch,
   computeNextWeekIsoDate,
   computeTomorrowIsoDate,
+  filterWorkflowStatesForTaskScope,
   isTaskRecordDone,
 } from "./task-helpers.ts";
 import { TaskQuickSheetSection, TaskSharedQuickActions } from "./TaskSharedQuickActions.tsx";
@@ -51,8 +52,17 @@ export function MobileTaskQuickSheet({
   const { t } = useInkadeTranslation();
   const tomorrowIso = useMemo(() => computeTomorrowIsoDate(todayIso), [todayIso]);
   const nextWeekIso = useMemo(() => computeNextWeekIsoDate(todayIso), [todayIso]);
+  const scopedWorkflowStates = useMemo(
+    () =>
+      task
+        ? filterWorkflowStatesForTaskScope(workflowStates, task.spaceId, task.projectId)
+        : [],
+    [task, workflowStates],
+  );
   const workflowState = task
-    ? (workflowStates.find((state) => state.id === task.statusId) ?? null)
+    ? (scopedWorkflowStates.find((state) => state.id === task.statusId) ??
+      workflowStates.find((state) => state.id === task.statusId) ??
+      null)
     : null;
   const isCompleted = task ? isTaskRecordDone(task, workflowState) : false;
   const subtitle = task ? (task.taskKey ?? project?.name ?? undefined) : undefined;
@@ -80,7 +90,7 @@ export function MobileTaskQuickSheet({
             unscheduleSelected={task.scheduledDate === null}
             onToggleDone={() => onToggleDone(task, isCompleted)}
             onUnschedule={() => schedule(task, null)}
-            workflowStates={workflowStates}
+            workflowStates={scopedWorkflowStates}
             statusId={task.statusId}
             statusTestIDPrefix="task-quick-status-"
             onChangeStatus={(statusId) => onChangeStatus(task, statusId)}

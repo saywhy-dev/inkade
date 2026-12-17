@@ -11,6 +11,7 @@ import type {
   IsolatedOwnerEscapeBundleNamespace,
   NamespaceInspectionResult,
   PlatformSessionAdapter,
+  PurgeNamespacesOutcome,
   RevocationDraftCandidate,
   SessionExitBackupReceipt,
   SessionExitNamespaceRisk,
@@ -860,5 +861,40 @@ export async function preserveIsolatedOwnerEscapeBundleWithAdapter(
     serverReplicaDraftCount: serverReplicaDrafts.length,
     persisted,
     ...(errors.length > 0 ? { error: errors.join("; ") } : {}),
+  };
+}
+
+/** Deletes all enumerated namespaces with the physical storage handler and aggregates failures. */
+export async function executePhysicalNamespacePurge(
+  deleteFn: ((namespace: string) => Promise<void>) | undefined,
+  namespaces: readonly string[],
+): Promise<PurgeNamespacesOutcome> {
+  if (namespaces.length === 0) {
+    return { localCleared: true, retryRequired: false, failedNamespaces: [] };
+  }
+  if (!deleteFn) {
+    return {
+      localCleared: false,
+      retryRequired: true,
+      failedNamespaces: [...namespaces],
+      localError: "No physical storage purge handler registered",
+    };
+  }
+  const failedNamespaces: string[] = [];
+  const errorParts: string[] = [];
+  for (const ns of namespaces) {
+    try {
+      await deleteFn(ns);
+    } catch (error) {
+      failedNamespaces.push(ns);
+      errorParts.push(`${ns}: ${formatLifecycleError(error)}`);
+    }
+  }
+  const localCleared = failedNamespaces.length === 0;
+  return {
+    localCleared,
+    retryRequired: !localCleared,
+    failedNamespaces,
+    ...(errorParts.length > 0 ? { localError: errorParts.join("; ") } : {}),
   };
 }

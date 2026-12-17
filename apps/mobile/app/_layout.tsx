@@ -32,6 +32,7 @@ import {
   withBootstrapTimeout,
 } from "../src/shell/app-bootstrap-helpers.ts";
 import { runMobileAppBootstrap } from "../src/shell/bootstrap-logic.ts";
+import { clearPendingDeepLink } from "../src/shell/pending-deep-link.ts";
 import { loadCredentials } from "../src/storage/credentials.ts";
 import {
   createOfflineFallbackWhoami,
@@ -101,6 +102,7 @@ function AppRuntimeBootstrap(): React.ReactElement {
               .setConnectionConnecting(creds.baseUrl, creds.authMode, creds.token);
           },
           onConnected: (creds, whoami) => {
+            clearPendingDeepLink();
             useAppStore.getState().setConnectionReady({
               baseUrl: creds.baseUrl,
               authMode: creds.authMode,
@@ -113,7 +115,10 @@ function AppRuntimeBootstrap(): React.ReactElement {
           },
           getLifecycleGeneration: getMobileLifecycleGeneration,
           onOfflineFallback: (cachedWhoami, creds) => {
-            const offlineWhoami = cachedWhoami ?? createOfflineFallbackWhoami(creds.authMode);
+            clearPendingDeepLink();
+            const offlineWhoami =
+              cachedWhoami ??
+              createOfflineFallbackWhoami(creds.authMode, useAppStore.getState().activeWorkspaceId);
             useAppStore.getState().setConnectionOfflineReady({
               baseUrl: creds.baseUrl,
               authMode: creds.authMode,

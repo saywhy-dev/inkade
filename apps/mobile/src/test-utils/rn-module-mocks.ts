@@ -466,8 +466,6 @@ interface FallbackThemeContextValue {
   readonly prefs: ThemePrefsState;
   readonly systemReduceMotion: boolean;
   readonly pendingPreferencesPatch: UserPreferencesPatch | null;
-  getLocallyOverriddenKeys: () => ReadonlySet<ThemePrefKey>;
-  clearLocallyOverriddenKeys: () => void;
   clearPendingPreferencesPatch: () => void;
   setSurfacePreference: (next: ThemePrefsState["surface"]) => void;
   setAccentPreset: (next: ThemePrefsState["accent"]) => void;
@@ -516,8 +514,6 @@ function FallbackMobileThemeProvider({
       prefs,
       systemReduceMotion: true,
       pendingPreferencesPatch: null,
-      getLocallyOverriddenKeys: () => new Set(),
-      clearLocallyOverriddenKeys: () => undefined,
       clearPendingPreferencesPatch: () => undefined,
       setSurfacePreference: updateField("surface"),
       setAccentPreset: updateField("accent"),

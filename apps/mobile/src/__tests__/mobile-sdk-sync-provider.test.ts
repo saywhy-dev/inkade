@@ -780,13 +780,13 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
     expect(blockedState.blockedReason).toBe("legacy_outbox_mutations");
     expect(blockedReasons).toEqual(["legacy_outbox_mutations"]);
 
-    const blockedError = await controller
-      .flushOfflineQueueNow(false)
-      .catch((error: unknown) => error);
+    const blockedError = await session!.engine.syncNow().catch((error: unknown) => error);
     expect(blockedError).toBeInstanceOf(Error);
     expect(blockedError instanceof Error ? blockedError.message : "").toContain(
       "Cannot execute syncNow while Sync V3 protocol mismatch guard is blocking recovery",
     );
+    expect(await controller.flushOfflineQueueNow(true)).toBeUndefined();
+    expect(await controller.flushOfflineQueueNow(false)).toBeUndefined();
     expect(pushCount).toBe(0);
 
     const remainingOutbox = await stores.outboxStore.listMutations();

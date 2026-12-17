@@ -210,24 +210,31 @@ export function validateWhoAmIScopeResponse(raw: unknown): WhoAmIScopeResponse |
   };
 }
 
-export function createOfflineFallbackWhoami(authMode: MobileAuthMode): WhoAmIScopeResponse {
+export function createOfflineFallbackWhoami(
+  authMode: MobileAuthMode,
+  workspaceId?: string | null,
+): WhoAmIScopeResponse {
+  const resolvedWs =
+    typeof workspaceId === "string" && workspaceId.trim().length > 0
+      ? asWorkspaceId(workspaceId.trim())
+      : asWorkspaceId("ws_default");
   return {
-    workspaceId: asWorkspaceId("ws_default"),
+    workspaceId: resolvedWs,
     principalKind: authMode === "token" ? "token" : "user",
     tokenId: null,
     tokenName: "",
     userId: null,
     scope: {
-      permission: "append",
-      spaceIds: "*",
-      includeDescendants: true,
+      permission: "read",
+      spaceIds: [],
+      includeDescendants: false,
       denyHardDelete: true,
     },
     visibleSpaces: [],
     effectiveSummary: {
-      permission: "append",
-      allowedSpaceIds: "*",
-      includeDescendants: true,
+      permission: "read",
+      allowedSpaceIds: [],
+      includeDescendants: false,
       tagAllowlist: null,
       allowedEntityTypes: null,
       allowedTrustTiers: null,

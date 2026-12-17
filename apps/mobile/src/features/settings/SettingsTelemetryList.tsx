@@ -1,6 +1,6 @@
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { InsetGroup } from "../../components/native/index.ts";
+import { InsetGroup, type InsetGroupSurface } from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 
 export interface SettingsTelemetryItem {
@@ -13,19 +13,21 @@ export interface SettingsTelemetryItem {
 }
 
 /**
- * Inset hairline telemetry list rendered on the grouped trough surface.
+ * Inset hairline telemetry list rendered as a single-level grouped surface.
  */
 export function SettingsTelemetryList({
   testID,
+  surface = "trough",
   items,
 }: {
   readonly testID?: string | undefined;
+  readonly surface?: InsetGroupSurface | undefined;
   readonly items: readonly SettingsTelemetryItem[];
 }): React.ReactElement {
   const { theme } = useMobileTheme();
 
   return (
-    <InsetGroup surface="trough" padding={14} testID={testID} style={styles.card}>
+    <InsetGroup surface={surface} padding={14} testID={testID} style={styles.card}>
       {items.map((item, idx) => {
         const isLast = idx === items.length - 1;
         return (

@@ -12,7 +12,7 @@ import {
 } from "@inkade/sdk/react";
 import { FolderIcon } from "@solar-icons/react-native/linear/folder";
 import { router } from "expo-router";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import {
   MobileEmptyState,
@@ -21,6 +21,7 @@ import {
   MobileSegmentedControl,
   type MobileSegmentedOption,
 } from "../../components/native/index.ts";
+import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { selectActiveSpaces } from "../../lib/view-models.ts";
 import { useAppStore } from "../../store/app-store.ts";
@@ -53,6 +54,10 @@ export function MobileSpaceHubScreen({
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
   const [activeTab, setActiveTab] = useState<SpaceHubTab>(initialTab);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab, spaceId]);
 
   const enabled = isConnected && Boolean(spaceId);
   const spacesQuery = useInkadeSpaces({ enabled: isConnected });
@@ -159,8 +164,8 @@ export function MobileSpaceHubScreen({
       .then(() => {
         showToast({ message: t("mobile.tasks.statusUpdatedToast"), tone: "success" });
       })
-      .catch(() => {
-        showToast({ message: t("common.unknownError"), tone: "error" });
+      .catch((err) => {
+        showToast({ message: formatErrorMessage(err, t), tone: "error" });
       });
   };
 

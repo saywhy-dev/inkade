@@ -130,6 +130,16 @@ async function runAttachTag(
     createdAt: nowIso,
     deletedAt: null,
   };
+  const record = await deps.syncCtx.engine.enqueueMutation({
+    op: "relation.mutate",
+    relation: "entity_tag",
+    action: "attach",
+    entityId: tagId,
+    spaceId,
+    targetType: vars.entityType,
+    targetId: vars.entityId,
+    tagKey: tagRecord.tagKey,
+  });
   if (replicaStore) {
     await replicaStore.applyEntriesMonotonic([
       buildReplicaEntityRecord("entity_tag", tagId, tagRecord, {
@@ -141,16 +151,6 @@ async function runAttachTag(
       }),
     ]);
   }
-  const record = await deps.syncCtx.engine.enqueueMutation({
-    op: "relation.mutate",
-    relation: "entity_tag",
-    action: "attach",
-    entityId: tagId,
-    spaceId,
-    targetType: vars.entityType,
-    targetId: vars.entityId,
-    tagKey: tagRecord.tagKey,
-  });
   return { mutationId: record.mutationId };
 }
 
@@ -178,9 +178,6 @@ async function runDetachTag(
     if (found) matchedId = found.entityId as EntityTagId;
   }
   const targetIdForOp = matchedId ?? createClientDeterministicId(ID_PREFIXES.entityTag);
-  if (replicaStore && matchedId) {
-    await replicaStore.deleteEntity("entity_tag", matchedId);
-  }
   const record = await deps.syncCtx.engine.enqueueMutation({
     op: "relation.mutate",
     relation: "entity_tag",
@@ -190,6 +187,9 @@ async function runDetachTag(
     targetId: vars.entityId,
     tagKey: normalized,
   });
+  if (replicaStore && matchedId) {
+    await replicaStore.deleteEntity("entity_tag", matchedId);
+  }
   return { mutationId: record.mutationId };
 }
 
@@ -231,16 +231,6 @@ async function runBindAttachment(
     createdAt: nowIso,
     deletedAt: null,
   };
-  if (replicaStore) {
-    await applyOptimisticAttachmentBindToReplicaAndCaches({
-      queryClient: deps.queryClient,
-      replicaStore,
-      binding: blobRecord,
-      spaceId,
-      nowIso,
-      attachment: vars.attachment,
-    });
-  }
   const record = await deps.syncCtx.engine.enqueueMutation({
     op: "relation.mutate",
     relation: "object_blob",
@@ -251,6 +241,16 @@ async function runBindAttachment(
     targetId: vars.input.entityId,
     role,
   });
+  if (replicaStore) {
+    await applyOptimisticAttachmentBindToReplicaAndCaches({
+      queryClient: deps.queryClient,
+      replicaStore,
+      binding: blobRecord,
+      spaceId,
+      nowIso,
+      attachment: vars.attachment,
+    });
+  }
   return { mutationId: record.mutationId };
 }
 
@@ -269,17 +269,25 @@ async function runUnbindAttachment(
     return { mutationId: null };
   }
   const replicaStore = deps.syncCtx.replicaStore;
-  const matchedId = replicaStore
-    ? await removeOptimisticAttachmentBindFromReplicaAndCaches({
-        queryClient: deps.queryClient,
-        replicaStore,
-        blobId: vars.attachmentId,
-        objectType: vars.input.entityType,
-        objectId: vars.input.entityId,
-        explicitId: vars.id,
-      })
-    : vars.id;
-  const resolvedBindingId = matchedId ?? createClientDeterministicId(ID_PREFIXES.entityAttachment);
+  let resolvedMatchedId = vars.id;
+  if (replicaStore && !resolvedMatchedId) {
+    const syncRootType = toReplicaSyncEntityType(vars.input.entityType);
+    const bindings = await replicaStore.listEntities<ObjectBlobRecord>("object_blob", {
+      ...(syncRootType ? { scopeRootType: syncRootType } : {}),
+      scopeRootId: vars.input.entityId,
+    });
+    const matched = bindings.find(
+      (b) =>
+        isPlainRecord(b.data) &&
+        b.data.blobId === vars.attachmentId &&
+        b.data.objectType === vars.input.entityType &&
+        b.data.objectId === vars.input.entityId &&
+        b.data.deletedAt === null,
+    );
+    if (matched) resolvedMatchedId = matched.entityId as EntityAttachmentId;
+  }
+  const resolvedBindingId =
+    resolvedMatchedId ?? createClientDeterministicId(ID_PREFIXES.entityAttachment);
   const record = await deps.syncCtx.engine.enqueueMutation({
     op: "relation.mutate",
     relation: "object_blob",
@@ -289,6 +297,16 @@ async function runUnbindAttachment(
     targetType: vars.input.entityType,
     targetId: vars.input.entityId,
   });
+  if (replicaStore) {
+    await removeOptimisticAttachmentBindFromReplicaAndCaches({
+      queryClient: deps.queryClient,
+      replicaStore,
+      blobId: vars.attachmentId,
+      objectType: vars.input.entityType,
+      objectId: vars.input.entityId,
+      explicitId: resolvedMatchedId,
+    });
+  }
   return { mutationId: record.mutationId };
 }
 
@@ -322,6 +340,16 @@ async function runUpsertPropertySchema(
     schemaVersion: 1,
     updatedAt: nowIso,
   };
+  const record = await deps.syncCtx.engine.enqueueMutation({
+    op: "relation.mutate",
+    relation: "entity_property_schema",
+    action: "upsert",
+    entityId: schemaId,
+    entityType: schema.entityType,
+    scopeType: schema.scopeType,
+    scopeId: schema.scopeId,
+    fields: vars.input.fields,
+  });
   if (replicaStore) {
     await replicaStore.applyEntriesMonotonic([
       buildReplicaEntityRecord("entity_property_schema", schemaId, schema, {
@@ -333,16 +361,6 @@ async function runUpsertPropertySchema(
       }),
     ]);
   }
-  const record = await deps.syncCtx.engine.enqueueMutation({
-    op: "relation.mutate",
-    relation: "entity_property_schema",
-    action: "upsert",
-    entityId: schemaId,
-    entityType: schema.entityType,
-    scopeType: schema.scopeType,
-    scopeId: schema.scopeId,
-    fields: vars.input.fields,
-  });
   return { schema, mutationId: record.mutationId };
 }
 
@@ -355,13 +373,13 @@ async function runDeletePropertySchema(
     await Promise.all(inkadeInvalidations.propertySchemaChanged(deps.queryClient));
     return { mutationId: null };
   }
-  await deps.syncCtx.replicaStore?.deleteEntity("entity_property_schema", schemaId);
   const record = await deps.syncCtx.engine.enqueueMutation({
     op: "relation.mutate",
     relation: "entity_property_schema",
     action: "delete",
     entityId: schemaId,
   });
+  await deps.syncCtx.replicaStore?.deleteEntity("entity_property_schema", schemaId);
   return { mutationId: record.mutationId };
 }
 

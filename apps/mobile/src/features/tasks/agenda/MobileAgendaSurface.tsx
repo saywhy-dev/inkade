@@ -5,9 +5,16 @@
 import type { WorkflowStateId, WorkflowStateRecord } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { LockIcon } from "@solar-icons/react-native/linear/lock";
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { MobileChip, MobileEmptyState } from "../../../components/native/index.ts";
+import {
+  MOBILE_NATIVE_I18N_KEYS,
+  MobileChip,
+  MobileEmptyState,
+  useSerialSheetTransition,
+} from "../../../components/native/index.ts";
+import { triggerOutcomeHaptic } from "../../../lib/haptics.ts";
+import { useAppStore } from "../../../store/app-store.ts";
 import { useMobileTheme } from "../../../theme/ThemeProvider.tsx";
 import {
   AGENDA_DAY_END_MIN,
@@ -44,6 +51,8 @@ export interface MobileAgendaSurfaceProps {
   readonly activePane?: "timeline" | "unscheduled" | undefined;
   readonly focusDate: string;
   readonly workflowStates?: readonly WorkflowStateRecord[] | undefined;
+  readonly canCreate?: boolean | undefined;
+  readonly canWriteTask?: ((taskId: string) => boolean) | undefined;
   readonly onChangeMode: (mode: AgendaRangeMode) => void;
   readonly onChangeFocusDate: (date: string) => void;
   readonly onRequestTimeline?: (() => void) | undefined;
@@ -63,6 +72,8 @@ export function MobileAgendaSurface({
   activePane = "timeline",
   focusDate,
   workflowStates = [],
+  canCreate = true,
+  canWriteTask,
   onChangeMode,
   onChangeFocusDate,
   onRequestTimeline,
@@ -75,7 +86,33 @@ export function MobileAgendaSurface({
   const { t } = useInkadeTranslation();
   const { locale } = useInkadeLocale();
   const { theme } = useMobileTheme();
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+  const showToast = useAppStore((s) => s.showToast);
+  const [sheetTaskId, setSheetTaskId] = useState<string | null>(null);
+  const [sheetMode, setSheetMode] = useState<"quick" | "escalate" | null>(null);
+  const activeSheet = useSerialSheetTransition(sheetMode);
+
+  useEffect(() => {
+    if (activeSheet !== "escalate") return;
+    const targetId = sheetTaskId;
+    setSheetMode(null);
+    setSheetTaskId(null);
+    if (targetId) onOpenTaskDetail(targetId);
+  }, [activeSheet, onOpenTaskDetail, sheetTaskId]);
+
+  const openQuickSheet = useCallback(
+    (taskId: string): void => {
+      if (canWriteTask && !canWriteTask(taskId)) return;
+      setSheetTaskId(taskId);
+      setSheetMode("quick");
+    },
+    [canWriteTask],
+  );
+
+  const closeQuickSheet = useCallback((): void => {
+    setSheetMode(null);
+    setSheetTaskId(null);
+  }, []);
 
   const projection = useMemo(
     () => buildAgendaProjection({ focusDate, mode, todayIso, tasks, events }),
@@ -90,8 +127,8 @@ export function MobileAgendaSurface({
       ),
     [projection.days],
   );
-  const selectedTask = selectedTaskId
-    ? (tasks.find((task) => task.id === selectedTaskId) ?? null)
+  const selectedTask = sheetTaskId
+    ? (tasks.find((task) => task.id === sheetTaskId) ?? null)
     : null;
 
   const handleStep = useCallback(
@@ -129,14 +166,33 @@ export function MobileAgendaSurface({
           earliestMin: fallbackEarliest,
           latestMin: AGENDA_DAY_END_MIN,
         });
+      if (anywhereStart === null) {
+        void triggerOutcomeHaptic(hapticsEnabled, "warning");
+        showToast({
+          message: t(MOBILE_NATIVE_I18N_KEYS.agenda.noFreeSlotWarning),
+          tone: "warning",
+        });
+        onRequestTimeline?.();
+        return;
+      }
       onReschedule(taskId, {
         scheduledDate: day.date,
-        scheduledStartMin: anywhereStart ?? AGENDA_WORK_START_MIN,
+        scheduledStartMin: anywhereStart,
         durationMin: duration,
       });
       onRequestTimeline?.();
     },
-    [focusDate, nowMinute, onRequestTimeline, onReschedule, projection.days, tasks],
+    [
+      focusDate,
+      hapticsEnabled,
+      nowMinute,
+      onRequestTimeline,
+      onReschedule,
+      projection.days,
+      showToast,
+      t,
+      tasks,
+    ],
   );
 
   return (
@@ -154,6 +210,7 @@ export function MobileAgendaSurface({
       {activePane === "unscheduled" ? (
         <MobileAgendaUnscheduledPool
           tasks={projection.pool}
+          canWriteTask={canWriteTask}
           onScheduleTask={handleScheduleFromPool}
         />
       ) : (
@@ -179,6 +236,8 @@ export function MobileAgendaSurface({
               >
                 {untimedEntries.map(({ key, day, entry }) => {
                   const isExternal = entry.kind === "external";
+                  const taskChipId = !isExternal ? entry.taskId : null;
+                  const canWriteChip = taskChipId ? (canWriteTask?.(taskChipId) ?? true) : false;
                   const accent = isExternal
                     ? resolveAgendaExternalAccent(entry.color, theme)
                     : resolveAgendaTaskAccent(entry.priority ?? "none", entry.completed, theme);
@@ -197,6 +256,10 @@ export function MobileAgendaSurface({
                       accessibilityLabel={
                         isExternal ? `${label} · ${t("mobile.agenda.externalReadOnly")}` : label
                       }
+                      onPress={taskChipId ? () => onOpenTaskDetail(taskChipId) : undefined}
+                      onLongPress={
+                        taskChipId && canWriteChip ? () => openQuickSheet(taskChipId) : undefined
+                      }
                     />
                   );
                 })}
@@ -212,8 +275,10 @@ export function MobileAgendaSurface({
             projection={projection}
             locale={locale}
             nowMinute={nowMinute}
+            canCreate={canCreate}
+            canWriteTask={canWriteTask}
             onPressTask={onOpenTaskDetail}
-            onLongPressTask={setSelectedTaskId}
+            onLongPressTask={openQuickSheet}
             onToggleDone={onToggleDone}
             onCreateAt={onCreateAt}
             onSwipeRange={handleStep}
@@ -222,18 +287,21 @@ export function MobileAgendaSurface({
       )}
 
       <MobileAgendaQuickSheet
-        visible={selectedTask !== null}
+        visible={activeSheet === "quick" && selectedTask !== null}
         task={selectedTask}
         workflowStates={workflowStates}
         scheduledDate={selectedTask?.scheduledDate ?? null}
         startMin={selectedTask?.scheduledStartMin ?? null}
         locale={locale}
         todayIso={todayIso}
-        onClose={() => setSelectedTaskId(null)}
+        onClose={closeQuickSheet}
         onToggleDone={onToggleDone}
         onChangeStatus={onChangeStatus}
         onReschedule={onReschedule}
-        onOpenDetails={onOpenTaskDetail}
+        onOpenDetails={(taskId) => {
+          setSheetTaskId(taskId);
+          setSheetMode("escalate");
+        }}
       />
     </View>
   );

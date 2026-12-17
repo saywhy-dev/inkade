@@ -3,6 +3,7 @@ import { GlobalIcon } from "@solar-icons/react-native/linear/global";
 import { InfoCircleIcon } from "@solar-icons/react-native/linear/info-circle";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { resolveMobileTouchTarget } from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 
 export interface ConflictWebEscalationProps {
@@ -33,6 +34,7 @@ export function ConflictWebEscalation({
     ? "mobile.settings.conflictOutlineGuidance"
     : "mobile.settings.conflictArticleGuidance";
   const testId = isOutline ? "conflict-guidance-outline" : "conflict-guidance-article";
+  const minTouch = resolveMobileTouchTarget(theme);
 
   return (
     <View
@@ -59,6 +61,7 @@ export function ConflictWebEscalation({
         style={({ pressed }) => [
           styles.openBtn,
           {
+            minHeight: minTouch,
             borderColor: theme.colors.surfaceRim,
             borderRadius: theme.radii.control,
             opacity: pressed ? 0.75 : 1,
@@ -83,7 +86,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    minHeight: 38,
+    paddingHorizontal: 12,
     borderWidth: StyleSheet.hairlineWidth,
     backgroundColor: "transparent",
   },

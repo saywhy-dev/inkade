@@ -172,6 +172,7 @@ export interface EngineCachedCounts {
   pendingCount: number;
   inFlightCount: number;
   conflictCount: number;
+  blockedCount?: number | undefined;
   deadLetterCount: number;
   pendingBlobCount: number;
   mergeReviewCount: number;

@@ -1,4 +1,4 @@
-import { keepPreviousData, queryOptions, useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { queryOptions, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import type {
   CalendarEventInstance,
   CalendarSubscription,
@@ -116,7 +116,6 @@ export function useInkadeDailyOutline(
         readReplica: (replicaStore) => readReplicaDailyOutline(replicaStore, date),
         emptyErrorMessage: `Daily outline ${date} is not available offline`,
       }),
-    placeholderData: keepPreviousData,
     ...applyBaseOptions(options, Boolean(date)),
   });
 }

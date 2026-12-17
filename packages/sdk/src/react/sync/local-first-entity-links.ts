@@ -113,6 +113,14 @@ async function runCreateLink(
     updatedAt: nowIso,
   };
 
+  const record = await deps.syncCtx.engine.enqueueMutation({
+    op: "relation.mutate",
+    relation: "entity_link",
+    action: "create",
+    entityId: linkId,
+    input: vars.input,
+  });
+
   if (replicaStore) {
     await replicaStore.applyEntriesMonotonic([
       buildReplicaEntityRecord("entity_link", linkId, optimistic, {
@@ -125,14 +133,6 @@ async function runCreateLink(
     ]);
     await syncEntityLinkCachesFromReplica(deps.queryClient, replicaStore);
   }
-
-  const record = await deps.syncCtx.engine.enqueueMutation({
-    op: "relation.mutate",
-    relation: "entity_link",
-    action: "create",
-    entityId: linkId,
-    input: vars.input,
-  });
   return { link: optimistic, mutationId: record.mutationId };
 }
 
@@ -174,6 +174,16 @@ async function runUpdateLink(
       }
     : null;
 
+  const baseVersion = vars.baseVersion ?? existing?.version;
+  const record = await deps.syncCtx.engine.enqueueMutation({
+    op: "relation.mutate",
+    relation: "entity_link",
+    action: "update",
+    entityId: vars.linkId,
+    ...(baseVersion !== undefined ? { expectedVersion: baseVersion } : {}),
+    patch: vars.patch,
+  });
+
   if (updated && replicaStore) {
     await replicaStore.applyEntriesMonotonic([
       buildReplicaEntityRecord("entity_link", vars.linkId, updated, {
@@ -187,16 +197,6 @@ async function runUpdateLink(
     ]);
     await syncEntityLinkCachesFromReplica(deps.queryClient, replicaStore);
   }
-
-  const baseVersion = vars.baseVersion ?? existing?.version;
-  const record = await deps.syncCtx.engine.enqueueMutation({
-    op: "relation.mutate",
-    relation: "entity_link",
-    action: "update",
-    entityId: vars.linkId,
-    ...(baseVersion !== undefined ? { expectedVersion: baseVersion } : {}),
-    patch: vars.patch,
-  });
   return { link: updated, mutationId: record.mutationId };
 }
 
@@ -209,14 +209,14 @@ async function runRemoveLink(
     await Promise.all(inkadeInvalidations.entityLinkChanged(deps.queryClient, vars.targetDocumentId));
     return { mutationId: null };
   }
-  await deps.syncCtx.replicaStore?.deleteEntity("entity_link", vars.linkId);
-  await syncEntityLinkCachesFromReplica(deps.queryClient, deps.syncCtx.replicaStore ?? null);
   const record = await deps.syncCtx.engine.enqueueMutation({
     op: "relation.mutate",
     relation: "entity_link",
     action: "delete",
     entityId: vars.linkId,
   });
+  await deps.syncCtx.replicaStore?.deleteEntity("entity_link", vars.linkId);
+  await syncEntityLinkCachesFromReplica(deps.queryClient, deps.syncCtx.replicaStore ?? null);
   return { mutationId: record.mutationId };
 }
 

@@ -2,6 +2,7 @@ import type { DocumentId } from "@inkade/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getDocumentReadingProgress,
+  registerReadingProgressCancelListener,
   saveDocumentReadingProgress,
 } from "../storage/reading-progress.ts";
 
@@ -37,7 +38,19 @@ export function useReadingProgressTracker(documentId: DocumentId | undefined) {
     saveDocumentReadingProgress(pending.docId, pending.progress);
   }, []);
 
-  useEffect(() => () => flushPendingReadingProgress(), [flushPendingReadingProgress]);
+  useEffect(() => {
+    const unregisterCancel = registerReadingProgressCancelListener(() => {
+      if (progressTimerRef.current !== null) {
+        clearTimeout(progressTimerRef.current);
+        progressTimerRef.current = null;
+      }
+      pendingProgressRef.current = null;
+    });
+    return () => {
+      unregisterCancel();
+      flushPendingReadingProgress();
+    };
+  }, [flushPendingReadingProgress]);
 
   const handleScrollProgress = useCallback(
     (progress: number): void => {

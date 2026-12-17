@@ -77,6 +77,8 @@ const NON_DOC_WATERMARK_TYPES = [
   "space",
   "saved_view",
   "document_template",
+  "workspace_tag",
+  "entity_tag",
 ] as const satisfies readonly OpenEntityType[];
 
 const PENDING_DERIVED_INVALIDATION = new WeakSet<QueryClient>();
@@ -209,10 +211,17 @@ function collectDocumentDeltaInvalidations(
   collector.refetch(inkadeQueryKeys.documentsPrefix());
   collector.refetch(inkadeQueryKeys.tasksPrefix());
   collector.refetch(inkadeQueryKeys.viewQueryPrefix());
+  collector.refetch(inkadeQueryKeys.relatedDocumentsPrefix());
+  collector.refetch(inkadeQueryKeys.documentGraphPrefix());
+  collector.refetch(inkadeQueryKeys.unlinkedMentionsPrefix());
+  collector.refetch(inkadeQueryKeys.shareLinksPrefix());
   for (const documentId of documentIds) {
     inkadeInvalidations.graph(collector, documentId);
+    collector.refetch(inkadeQueryKeys.outlineNodes(documentId));
     collector.refetch(inkadeQueryKeys.revisions(documentId));
     collector.refetch(inkadeQueryKeys.backlinks(documentId));
+    collector.refetch(inkadeQueryKeys.artifacts(documentId));
+    collector.refetch(inkadeQueryKeys.pdfAssetByDocument(documentId));
   }
 }
 
@@ -233,6 +242,8 @@ const NON_DOC_DELTA_INVALIDATORS: Readonly<Record<string, (collector: Invalidati
   space: (collector) => inkadeInvalidations.spaceChanged(collector),
   saved_view: (collector) => collector.refetch(inkadeQueryKeys.savedViews()),
   document_template: (collector) => collector.refetch(inkadeQueryKeys.templatesPrefix()),
+  workspace_tag: (collector) => inkadeInvalidations.tagsChanged(collector),
+  entity_tag: (collector) => inkadeInvalidations.tagsChanged(collector),
 };
 
 function collectNonDocDeltaInvalidations(

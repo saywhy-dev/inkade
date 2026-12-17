@@ -25,9 +25,10 @@ import { LinkRoundIcon } from "@solar-icons/react-native/linear/link-round";
 import { AddCircleIcon } from "@solar-icons/react-native/linear/add-circle";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
 import { router } from "expo-router";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import {
+  ConfirmActionSheet,
   InsetGroup,
   MobileBadge,
   MobileButton,
@@ -36,7 +37,9 @@ import {
   MobileSectionHeader,
   MobileTaskCheckbox,
 } from "../../components/native/index.ts";
+import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../../lib/haptics.ts";
+import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { buildMobileDocumentRoutePath } from "../../shell/deep-link-mapper.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -73,6 +76,19 @@ export function ProjectOverviewTab({
 
   const [newMilestoneName, setNewMilestoneName] = useState("");
   const [creatingMainDoc, setCreatingMainDoc] = useState(false);
+  const [pendingDeleteMilestone, setPendingDeleteMilestone] =
+    useState<ProjectMilestoneRecord | null>(null);
+  const [deletingMilestone, setDeletingMilestone] = useState(false);
+  const [milestoneDeleteError, setMilestoneDeleteError] = useState<string | null>(null);
+  const writeAccess = useMobileWriteAccess({ spaceId: project.spaceId, entityType: "project" });
+
+  useEffect(() => {
+    setNewMilestoneName("");
+    setCreatingMainDoc(false);
+    setPendingDeleteMilestone(null);
+    setDeletingMilestone(false);
+    setMilestoneDeleteError(null);
+  }, [project.id]);
 
   const milestones = useMemo(
     () =>
@@ -90,6 +106,7 @@ export function ProjectOverviewTab({
   );
 
   const handleCreateMainDoc = async (): Promise<void> => {
+    if (!writeAccess.canWrite) return;
     setCreatingMainDoc(true);
     try {
       const created = await client.documents.create({
@@ -115,9 +132,12 @@ export function ProjectOverviewTab({
       await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.project(project.id) });
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       router.push(buildMobileDocumentRoutePath(created.id));
-    } catch {
+    } catch (err) {
+      const formatted = formatErrorMessage(err, t);
+      const msg =
+        formatted === t("common.unknownError") ? t("projects.mainDocumentCreateFailed") : formatted;
       void triggerOutcomeHaptic(hapticsEnabled, "error");
-      showToast({ message: t("projects.mainDocumentCreateFailed"), tone: "error" });
+      showToast({ message: msg, tone: "error" });
     } finally {
       setCreatingMainDoc(false);
     }
@@ -125,7 +145,7 @@ export function ProjectOverviewTab({
 
   const handleAddMilestone = async (): Promise<void> => {
     const trimmed = newMilestoneName.trim();
-    if (!trimmed) return;
+    if (!trimmed || !writeAccess.canWrite) return;
     try {
       await projectMutations.upsertMilestone.mutateAsync({
         projectId: project.id,
@@ -137,13 +157,17 @@ export function ProjectOverviewTab({
       });
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       showToast({ message: t("projects.milestoneCreatedToast"), tone: "success", haptic: "none" });
-    } catch {
+    } catch (err) {
+      const formatted = formatErrorMessage(err, t);
+      const msg =
+        formatted === t("common.unknownError") ? t("projects.milestoneActionFailed") : formatted;
       void triggerOutcomeHaptic(hapticsEnabled, "error");
-      showToast({ message: t("projects.milestoneActionFailed"), tone: "error" });
+      showToast({ message: msg, tone: "error" });
     }
   };
 
   const handleToggleMilestone = async (milestone: ProjectMilestoneRecord): Promise<void> => {
+    if (!writeAccess.canWrite) return;
     try {
       await projectMutations.upsertMilestone.mutateAsync({
         projectId: project.id,
@@ -154,27 +178,49 @@ export function ProjectOverviewTab({
         queryKey: inkadeQueryKeys.projectMilestones(project.id),
       });
       void triggerSelectionHaptic(hapticsEnabled);
-    } catch {
-      showToast({ message: t("projects.milestoneActionFailed"), tone: "error" });
+    } catch (err) {
+      const formatted = formatErrorMessage(err, t);
+      const msg =
+        formatted === t("common.unknownError") ? t("projects.milestoneActionFailed") : formatted;
+      showToast({ message: msg, tone: "error" });
     }
   };
 
-  const handleRemoveMilestone = async (milestone: ProjectMilestoneRecord): Promise<void> => {
+  const handleConfirmRemoveMilestone = async (): Promise<void> => {
+    if (!pendingDeleteMilestone || !writeAccess.canDelete || deletingMilestone) return;
+    const targetMilestone = pendingDeleteMilestone;
+    setDeletingMilestone(true);
+    setMilestoneDeleteError(null);
     try {
       await projectMutations.removeMilestone.mutateAsync({
         projectId: project.id,
-        milestoneId: milestone.id,
+        milestoneId: targetMilestone.id,
       });
       await queryClient.invalidateQueries({
         queryKey: inkadeQueryKeys.projectMilestones(project.id),
       });
-      showToast({ message: t("projects.milestoneDeletedToast"), tone: "success" });
-    } catch {
-      showToast({ message: t("projects.milestoneActionFailed"), tone: "error" });
+      void triggerOutcomeHaptic(hapticsEnabled, "success");
+      showToast({
+        message: t("mobile.projects.milestoneDeletedToast"),
+        tone: "success",
+        haptic: "none",
+      });
+      setMilestoneDeleteError(null);
+      setPendingDeleteMilestone(null);
+    } catch (err) {
+      const formatted = formatErrorMessage(err, t);
+      const msg =
+        formatted === t("common.unknownError") ? t("mobile.projects.milestoneDeleteFailed") : formatted;
+      void triggerOutcomeHaptic(hapticsEnabled, "error");
+      setMilestoneDeleteError(msg);
+      showToast({ message: msg, tone: "error" });
+    } finally {
+      setDeletingMilestone(false);
     }
   };
 
   const handleLinkDoc = async (docId: DocumentId): Promise<void> => {
+    if (!writeAccess.canWrite) return;
     try {
       await linkMutations.create.mutateAsync({
         input: {
@@ -187,17 +233,24 @@ export function ProjectOverviewTab({
       });
       await linksQuery.refetch();
       showToast({ message: t("projects.relatedDocLinkedToast"), tone: "success" });
-    } catch {
-      showToast({ message: t("projects.relatedDocActionFailed"), tone: "error" });
+    } catch (err) {
+      const formatted = formatErrorMessage(err, t);
+      const msg =
+        formatted === t("common.unknownError") ? t("projects.relatedDocActionFailed") : formatted;
+      showToast({ message: msg, tone: "error" });
     }
   };
 
   const handleUnlinkDoc = async (linkId: LinkId): Promise<void> => {
+    if (!writeAccess.canWrite) return;
     try {
       await linkMutations.remove.mutateAsync({ linkId });
       await linksQuery.refetch();
-    } catch {
-      showToast({ message: t("projects.relatedDocActionFailed"), tone: "error" });
+    } catch (err) {
+      const formatted = formatErrorMessage(err, t);
+      const msg =
+        formatted === t("common.unknownError") ? t("projects.relatedDocActionFailed") : formatted;
+      showToast({ message: msg, tone: "error" });
     }
   };
 
@@ -205,7 +258,13 @@ export function ProjectOverviewTab({
   const mainDoc = mainDocQuery.data;
 
   return (
-    <ScrollView contentContainerStyle={styles.scrollContent} testID="project-overview-scroll">
+    <>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        testID="project-overview-scroll"
+      >
       <View style={styles.section} testID="project-main-spec-section">
         <View style={{ paddingHorizontal: theme.spacing.screenX }}>
           <MobileSectionHeader
@@ -236,15 +295,17 @@ export function ProjectOverviewTab({
               >
                 {t("mobile.projects.mainSpecEmpty")}
               </Text>
-              <MobileButton
-                testID="project-create-main-spec-btn"
-                variant="outline"
-                size="compact"
-                loading={creatingMainDoc}
-                icon={<AddCircleIcon size={15} color={theme.colors.actionTint} />}
-                label={t("projects.mainDocumentCreate")}
-                onPress={() => void handleCreateMainDoc()}
-              />
+              {writeAccess.canWrite ? (
+                <MobileButton
+                  testID="project-create-main-spec-btn"
+                  variant="outline"
+                  size="compact"
+                  loading={creatingMainDoc}
+                  icon={<AddCircleIcon size={15} color={theme.colors.actionTint} />}
+                  label={t("projects.mainDocumentCreate")}
+                  onPress={() => void handleCreateMainDoc()}
+                />
+              ) : null}
             </View>
           )}
         </InsetGroup>
@@ -307,44 +368,51 @@ export function ProjectOverviewTab({
                       {m.targetDate ? (
                         <MobileBadge label={m.targetDate} size="sm" />
                       ) : null}
-                      <MobileButton
-                        testID={`project-milestone-delete-${m.id}`}
-                        variant="ghost"
-                        size="compact"
-                        iconOnly
-                        accessibilityLabel={t("common.delete")}
-                        icon={<TrashBinMinimalisticIcon size={15} color={theme.colors.destructive} />}
-                        onPress={() => void handleRemoveMilestone(m)}
-                      />
+                      {writeAccess.canDelete ? (
+                        <MobileButton
+                          testID={`project-milestone-delete-${m.id}`}
+                          variant="ghost"
+                          size="compact"
+                          iconOnly
+                          accessibilityLabel={t("mobile.projects.milestoneDeleteAction")}
+                          icon={<TrashBinMinimalisticIcon size={15} color={theme.colors.destructive} />}
+                          onPress={() => {
+                            setMilestoneDeleteError(null);
+                            setPendingDeleteMilestone(m);
+                          }}
+                        />
+                      ) : null}
                     </View>
                   }
                 />
               );
             })
           )}
-          <View
-            style={[
-              styles.addMilestoneRow,
-              { borderTopColor: theme.colors.hairline },
-            ]}
-          >
-            <MobileInput
-              testID="project-milestone-input"
-              placeholder={t("projects.milestoneAddPlaceholder")}
-              value={newMilestoneName}
-              onChangeText={setNewMilestoneName}
-              style={styles.milestoneInputFlex}
-            />
-            <MobileButton
-              testID="project-milestone-add-btn"
-              variant="tonal"
-              size="compact"
-              disabled={!newMilestoneName.trim()}
-              loading={projectMutations.upsertMilestone.isPending}
-              label={t("projects.milestoneAddBtn")}
-              onPress={() => void handleAddMilestone()}
-            />
-          </View>
+          {writeAccess.canWrite ? (
+            <View
+              style={[
+                styles.addMilestoneRow,
+                { borderTopColor: theme.colors.hairline },
+              ]}
+            >
+              <MobileInput
+                testID="project-milestone-input"
+                placeholder={t("projects.milestoneAddPlaceholder")}
+                value={newMilestoneName}
+                onChangeText={setNewMilestoneName}
+                style={styles.milestoneInputFlex}
+              />
+              <MobileButton
+                testID="project-milestone-add-btn"
+                variant="tonal"
+                size="compact"
+                disabled={!newMilestoneName.trim()}
+                loading={projectMutations.upsertMilestone.isPending}
+                label={t("projects.milestoneAddBtn")}
+                onPress={() => void handleAddMilestone()}
+              />
+            </View>
+          ) : null}
         </InsetGroup>
       </View>
 
@@ -382,7 +450,7 @@ export function ProjectOverviewTab({
                   showDivider={idx < relatedDocs.length - 1}
                   onPress={() => router.push(buildMobileDocumentRoutePath(doc.id))}
                   trailing={
-                    link ? (
+                    link && writeAccess.canWrite ? (
                       <MobileButton
                         testID={`project-related-doc-unlink-${doc.id}`}
                         variant="ghost"
@@ -398,7 +466,7 @@ export function ProjectOverviewTab({
               );
             })
           )}
-          {bindableDocs.length > 0 ? (
+          {bindableDocs.length > 0 && writeAccess.canWrite ? (
             <View style={[styles.bindRow, { borderTopColor: theme.colors.hairline }]}>
               <MobileButton
                 testID="project-related-doc-link-first-btn"
@@ -413,6 +481,29 @@ export function ProjectOverviewTab({
         </InsetGroup>
       </View>
     </ScrollView>
+
+      <ConfirmActionSheet
+        visible={pendingDeleteMilestone !== null}
+        tone="destructive"
+        title={t("mobile.projects.milestoneDeleteTitle")}
+        description={t("mobile.projects.milestoneDeleteDesc", {
+          title: pendingDeleteMilestone?.name ?? "",
+        })}
+        confirmLabel={t("mobile.projects.milestoneDeleteAction")}
+        loading={deletingMilestone}
+        errorMessage={milestoneDeleteError}
+        testID="project-milestone-delete-confirm-sheet"
+        confirmTestID="project-milestone-delete-confirm-btn"
+        cancelTestID="project-milestone-delete-cancel-btn"
+        onConfirm={handleConfirmRemoveMilestone}
+        onClose={() => {
+          if (!deletingMilestone) {
+            setMilestoneDeleteError(null);
+            setPendingDeleteMilestone(null);
+          }
+        }}
+      />
+    </>
   );
 }
 

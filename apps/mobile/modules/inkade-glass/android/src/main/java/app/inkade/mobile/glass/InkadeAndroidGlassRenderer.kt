@@ -119,7 +119,19 @@ internal class InkadeApi31BackdropRenderer(
 
   override fun release() {
     refractionHolder = null
-    backdropNode.setRenderEffect(null)
+    shaderApplied = false
+    dirty = true
+    capturedOnce = false
+    try {
+      backdropNode.setRenderEffect(null)
+    } catch (_: Throwable) {
+      // Best-effort GPU RenderEffect cleanup during detach.
+    }
+    try {
+      backdropNode.discardDisplayList()
+    } catch (_: Throwable) {
+      // Best-effort RenderNode display list release during detach.
+    }
   }
 
   override fun drawBackdrop(canvas: Canvas, view: InkadeAndroidGlassView) {

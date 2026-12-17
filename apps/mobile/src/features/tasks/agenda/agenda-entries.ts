@@ -7,6 +7,8 @@ import {
   formatUtcIsoDate,
   parseLocalIsoDate,
   shiftLocalCalendarDate,
+  type ProjectId,
+  type SpaceId,
   type TaskPriority,
   type WorkflowStateId,
 } from "@inkade/core";
@@ -24,6 +26,8 @@ export type AgendaEntryKind = "task" | "external";
 
 export interface AgendaTaskInput {
   readonly id: string;
+  readonly spaceId?: SpaceId | null | undefined;
+  readonly projectId?: ProjectId | null | undefined;
   readonly title: string;
   readonly priority: TaskPriority;
   readonly completed: boolean;

@@ -69,14 +69,37 @@ function formatZonedCompactStamp(isoString: string, timeZone: string): string {
     .slice(0, 15);
 }
 
-export function parseWindowBoundary(raw: string, isEnd: boolean): Temporal.Instant {
+export function parseWindowBoundary(
+  raw: string,
+  isEnd: boolean,
+  timezone?: string | null,
+): Temporal.Instant {
   const trimmed = raw.trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const tz = sanitizeTimeZone(timezone);
     const plain = Temporal.PlainDate.from(trimmed);
     const shifted = isEnd ? plain.add({ days: 1 }) : plain;
-    return shifted.toZonedDateTime("UTC").toInstant();
+    return shifted.toZonedDateTime(tz).toInstant();
   }
   return Temporal.Instant.from(trimmed);
+}
+
+function toAllDayZoneInterval(
+  startDate: string,
+  endDate: string,
+  timezone: string,
+): { readonly start: Temporal.Instant; readonly end: Temporal.Instant } {
+  const tz = sanitizeTimeZone(timezone);
+  const startPlain = Temporal.PlainDate.from(startDate.slice(0, 10));
+  const parsedEnd = Temporal.PlainDate.from(endDate.slice(0, 10));
+  const endPlain =
+    Temporal.PlainDate.compare(parsedEnd, startPlain) > 0
+      ? parsedEnd
+      : startPlain.add({ days: 1 });
+  return {
+    start: startPlain.toZonedDateTime(tz).toInstant(),
+    end: endPlain.toZonedDateTime(tz).toInstant(),
+  };
 }
 
 export function sanitizeTimeZone(tz: string | null | undefined): string {
@@ -326,7 +349,9 @@ export function expandCachedCalendarEvents(
   cached: readonly CachedCalendarEventWithMeta[],
   windowStart: Temporal.Instant,
   windowEnd: Temporal.Instant,
+  timezone?: string | null,
 ): CalendarEventInstance[] {
+  const viewerTz = sanitizeTimeZone(timezone);
   const uidRecordCounts = new Map<string, number>();
   for (const ev of cached) {
     const uidKey = `${ev.subscriptionId}\u0000${ev.uid}`;
@@ -352,7 +377,10 @@ export function expandCachedCalendarEvents(
     const startKey = ev.allDay ? ev.startAt.slice(0, 10) : startInstant.toString();
 
     if (!ev.rrule) {
-      if (isIntervalOverlappingWindow(startInstant, endInstant, windowStart, windowEnd)) {
+      const overlapBounds = ev.allDay
+        ? toAllDayZoneInterval(ev.startAt, ev.endAt, viewerTz)
+        : { start: startInstant, end: endInstant };
+      if (isIntervalOverlappingWindow(overlapBounds.start, overlapBounds.end, windowStart, windowEnd)) {
         const baseId =
           uidRecordCount > 1
             ? `${ev.subscriptionId}_${ev.uid}_${startKey}`
@@ -371,6 +399,7 @@ export function expandCachedCalendarEvents(
     }
 
     const durationNs = BigInt(durationMs) * 1_000_000n;
+    const allDaySearchPaddingNs = ev.allDay && viewerTz !== "UTC" ? 86_400_000_000_000n : 0n;
     const parsedExdates = parseExdates(ev.exdates, ev.allDay);
     try {
       const tz = sanitizeTimeZone(ev.timezone);
@@ -379,9 +408,11 @@ export function expandCachedCalendarEvents(
         rruleString: `DTSTART;TZID=${tz}:${dtstartStamp}\nRRULE:${ev.rrule}`,
       });
       const searchAfter = Temporal.Instant.fromEpochNanoseconds(
-        windowStart.epochNanoseconds - durationNs,
+        windowStart.epochNanoseconds - durationNs - allDaySearchPaddingNs,
       ).toZonedDateTimeISO(tz);
-      const searchBefore = windowEnd.toZonedDateTimeISO(tz);
+      const searchBefore = Temporal.Instant.fromEpochNanoseconds(
+        windowEnd.epochNanoseconds + allDaySearchPaddingNs,
+      ).toZonedDateTimeISO(tz);
       const occurrences = rule.between(searchAfter, searchBefore, true);
 
       for (let i = 0; i < occurrences.length && i < MAX_RRULE_INSTANCES_PER_EVENT; i++) {
@@ -391,10 +422,18 @@ export function expandCachedCalendarEvents(
         const occEndInstant = Temporal.Instant.fromEpochNanoseconds(
           occInstant.epochNanoseconds + durationNs,
         );
-        if (!isIntervalOverlappingWindow(occInstant, occEndInstant, windowStart, windowEnd)) {
+        const occKey = ev.allDay ? occInstant.toString().slice(0, 10) : occInstant.toString();
+        const occEndKey = ev.allDay
+          ? occEndInstant.toString().slice(0, 10)
+          : occEndInstant.toString();
+        const overlapBounds = ev.allDay
+          ? toAllDayZoneInterval(occKey, occEndKey, viewerTz)
+          : { start: occInstant, end: occEndInstant };
+        if (
+          !isIntervalOverlappingWindow(overlapBounds.start, overlapBounds.end, windowStart, windowEnd)
+        ) {
           continue;
         }
-        const occKey = ev.allDay ? occInstant.toString().slice(0, 10) : occInstant.toString();
         if (isOccurrenceExcluded(occInstant, occKey, ev.allDay, parsedExdates)) {
           continue;
         }
@@ -403,16 +442,19 @@ export function expandCachedCalendarEvents(
             id: allocateUniqueInstanceId(`${ev.subscriptionId}_${ev.uid}_${occKey}`, ev.id),
             ev,
             startAt: occKey,
-            endAt: ev.allDay ? occEndInstant.toString().slice(0, 10) : occEndInstant.toString(),
+            endAt: occEndKey,
             recurring: true,
           }),
         );
       }
     } catch (err) {
       console.warn("Failed to expand calendar RRULE, falling back to base DTSTART:", ev.id, err);
+      const overlapBounds = ev.allDay
+        ? toAllDayZoneInterval(ev.startAt, ev.endAt, viewerTz)
+        : { start: startInstant, end: endInstant };
       if (
         !isOccurrenceExcluded(startInstant, startKey, ev.allDay, parsedExdates) &&
-        isIntervalOverlappingWindow(startInstant, endInstant, windowStart, windowEnd)
+        isIntervalOverlappingWindow(overlapBounds.start, overlapBounds.end, windowStart, windowEnd)
       ) {
         instances.push(
           toCalendarEventInstance({

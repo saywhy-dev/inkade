@@ -3,8 +3,6 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useInkadeProjects,
   useInkadeSpaces,
-  useInkadeTasks,
-  useInkadeWorkflowStates,
 } from "@inkade/sdk/react";
 import { LegendList } from "@legendapp/list/react-native";
 import { AddCircleIcon } from "@solar-icons/react-native/linear/add-circle";
@@ -12,7 +10,7 @@ import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-ri
 import { CalendarMinimalisticIcon } from "@solar-icons/react-native/linear/calendar-minimalistic";
 import { FolderIcon } from "@solar-icons/react-native/linear/folder";
 import { router } from "expo-router";
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
   MobileBadge,
@@ -23,6 +21,7 @@ import {
   MobileSectionHeader,
 } from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
+import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { selectActiveSpaces } from "../../lib/view-models.ts";
 import { buildMobileProjectRoutePath } from "../../shell/deep-link-mapper.ts";
 import { useAppStore } from "../../store/app-store.ts";
@@ -162,16 +161,17 @@ export function NativeProjectsList({
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const [refreshing, setRefreshing] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const writeAccess = useMobileWriteAccess({ spaceId, entityType: "project" });
+
+  useEffect(() => {
+    setCreateOpen(false);
+    setRefreshing(false);
+  }, [spaceId]);
 
   const projectsQuery = useInkadeProjects(
     { ...(spaceId ? { spaceId } : {}), includeArchived: false },
     { enabled: isConnected },
   );
-  const tasksQuery = useInkadeTasks(
-    { includeCompleted: true, limit: 200, ...(spaceId ? { spaceId } : {}) },
-    { enabled: isConnected },
-  );
-  const workflowQuery = useInkadeWorkflowStates({}, { enabled: isConnected });
   const spacesQuery = useInkadeSpaces({ enabled: isConnected });
 
   const activeSpaces = useMemo(() => {
@@ -181,13 +181,8 @@ export function NativeProjectsList({
   }, [spaceById, spacesQuery.data]);
 
   const models = useMemo(
-    () =>
-      buildProjectSummaryModels(
-        projectsQuery.data ?? [],
-        tasksQuery.data ?? [],
-        workflowQuery.data ?? [],
-      ),
-    [projectsQuery.data, tasksQuery.data, workflowQuery.data],
+    () => buildProjectSummaryModels(projectsQuery.data ?? []),
+    [projectsQuery.data],
   );
 
   const handlePressProject = useCallback(
@@ -204,10 +199,10 @@ export function NativeProjectsList({
 
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
-    void Promise.all([projectsQuery.refetch(), tasksQuery.refetch()]).finally(() => {
+    void projectsQuery.refetch().finally(() => {
       setRefreshing(false);
     });
-  }, [projectsQuery, tasksQuery]);
+  }, [projectsQuery]);
 
   if (projectsQuery.isPending && models.length === 0) {
     return <MobileEmptyState variant="loading" />;
@@ -234,14 +229,16 @@ export function NativeProjectsList({
               count={models.length}
               icon={<FolderIcon size={14} color={theme.colors.statusIconForeground} />}
             />
-            <MobileButton
-              testID="projects-create-btn"
-              variant="tonal"
-              size="compact"
-              label={t("mobile.projects.createBtn")}
-              icon={<AddCircleIcon size={15} color={theme.colors.actionTint} />}
-              onPress={() => setCreateOpen(true)}
-            />
+            {writeAccess.canWrite ? (
+              <MobileButton
+                testID="projects-create-btn"
+                variant="tonal"
+                size="compact"
+                label={t("mobile.projects.createBtn")}
+                icon={<AddCircleIcon size={15} color={theme.colors.actionTint} />}
+                onPress={() => setCreateOpen(true)}
+              />
+            ) : null}
           </View>
         }
         renderItem={({ item }) => (
@@ -255,8 +252,8 @@ export function NativeProjectsList({
           <MobileEmptyState
             title={t("projects.emptyTitle")}
             description={t("projects.emptyDesc")}
-            actionLabel={t("mobile.projects.createBtn")}
-            onAction={() => setCreateOpen(true)}
+            actionLabel={writeAccess.canWrite ? t("mobile.projects.createBtn") : undefined}
+            onAction={writeAccess.canWrite ? () => setCreateOpen(true) : undefined}
             icon={<FolderIcon size={24} color={theme.colors.mutedForeground} />}
           />
         }

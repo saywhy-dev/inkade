@@ -41,7 +41,6 @@ export function useMobilePreferencesSync(): UseMobilePreferencesSyncResult {
   const {
     pendingPreferencesPatch,
     applyRemoteThemePrefs,
-    clearLocallyOverriddenKeys,
     clearPendingPreferencesPatch,
   } = useMobileTheme();
 
@@ -63,7 +62,6 @@ export function useMobilePreferencesSync(): UseMobilePreferencesSyncResult {
         principalKey,
         getPendingPatch: () => pendingPatchRef.current,
         applyRemoteThemePrefs,
-        clearLocallyOverriddenKeys,
         onHydratedPendingPatch: (hydratedPatch) => {
           lastForwardedPatchRef.current = hydratedPatch;
         },
@@ -74,13 +72,11 @@ export function useMobilePreferencesSync(): UseMobilePreferencesSyncResult {
         },
         onPrincipalReset: () => {
           lastForwardedPatchRef.current = null;
-          clearLocallyOverriddenKeys();
           clearPendingPreferencesPatch();
         },
       }),
     [
       applyRemoteThemePrefs,
-      clearLocallyOverriddenKeys,
       clearPendingPreferencesPatch,
       principalKey,
     ],

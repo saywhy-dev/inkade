@@ -37,7 +37,6 @@ export async function hydrateDocumentListsFromReplica(
     readonly online?: boolean | undefined;
   },
 ): Promise<void> {
-  const isOffline = options?.online === false;
   const preserveExistingOnlineLists = options?.online === true;
   const setDataOpts =
     options?.updatedAt !== undefined ? { updatedAt: options.updatedAt } : undefined;
@@ -77,7 +76,7 @@ export async function hydrateDocumentListsFromReplica(
     if (isDocumentListFilterQueryKey(query.queryKey)) {
       const filter = query.queryKey[2];
       if (Object.keys(filter).length === 0) continue;
-      if (!isOffline && filter.trashedOnly === true) continue;
+      if (preserveExistingOnlineLists && filter.trashedOnly === true) continue;
       // Online FTS5 search lists (`q`) cannot be replicated by substring matching: never touch
       // an already-populated server search list during an online sync tick.
       if (
@@ -91,7 +90,7 @@ export async function hydrateDocumentListsFromReplica(
       setListSafely(query.queryKey, filtered);
       continue;
     }
-    if (isOffline && isInfiniteDocumentListQueryKey(query.queryKey)) {
+    if (!preserveExistingOnlineLists && isInfiniteDocumentListQueryKey(query.queryKey)) {
       if (query.state.data === undefined && query.state.fetchStatus === "fetching") {
         continue;
       }

@@ -6,40 +6,41 @@ import {
   type AuthEventOutcome,
   type AuthLifecycleEvent,
   type FenceReconciliationResult,
-  type PersistedGenerationFence,
   type PlatformSessionAdapter,
   type RemoteRevocationResult,
-  type SessionExitRiskReport,
   type SessionIdentity,
   type VoluntaryExitAuthorization,
   type WorkspaceSwitchResult,
 } from "@inkade/sdk";
 import { computeSyncNamespace, type SyncAuthAction } from "@inkade/sync-engine";
-import { clearOfflineShellWebViewStorage } from "../../modules/inkade-offline-shell/index.ts";
-import { clearCredentials } from "../storage/credentials.ts";
+import {
+  clearPendingDeepLink,
+} from "../shell/pending-deep-link.ts";
 import {
   collectMobileRevocationDraftCandidates,
   flushAllMobileSafetyDrafts,
   getMobileDraftSafetyController,
+  quiesceMobileDraftSafetyController,
   readIsolatedOwnerDrafts,
   saveIsolatedOwnerDrafts,
 } from "../storage/draft-safety-store.ts";
 import { MOBILE_KV_KEYS, MOBILE_KV_PREFIXES } from "../storage/keys.ts";
-import { listKvKeys, readKvString, removeKvKey, writeKvStringStrict } from "../storage/kv.ts";
-import { purgeMobileUserKvData } from "../storage/session-purge.ts";
+import { listKvKeys, readKvString, removeKvKey } from "../storage/kv.ts";
 import {
   deleteMobileSyncNamespacePhysically,
   inspectSingleMobileSyncNamespace,
   listAccessibleMobileSyncDbNames,
   purgeAllMobileSyncStores,
+  resolveMobileSyncDbName,
   type MobileUnsyncedDataReport,
 } from "../storage/sync-sqlite-store.ts";
 import { mobileZipArchiveCodec } from "../storage/zip-archive-codec.ts";
 import { useAppStore, type ConnectionState } from "../store/app-store.ts";
-import { clearCachedWhoami, loadCachedWhoami } from "../store/whoami-cache.ts";
+import { loadCachedWhoami } from "../store/whoami-cache.ts";
 import type { MobileBootstrapAuthDetails } from "../shell/bootstrap-logic.ts";
 import {
   createConfiguredInkadeClient,
+  getSharedMobileHttpTransport,
   mobileQueryClient,
   registerMobileLifecycleGenerationProvider,
   registerMobileSessionExpiredHandler,
@@ -49,6 +50,15 @@ import {
   snapshotSharedMobileHttpTransport,
   type MobileAuthCallbackContext,
 } from "./mobile-client-factory.ts";
+import {
+  buildDisconnectedFallbackIdentity,
+  buildMobileSessionIdentity,
+  cleanupCredentialsKvWebViewAndQueries,
+  mapRemoteAttemptToAdapterResult,
+  readPersistedFenceSync,
+  toMobileUnsyncedReport,
+  writePersistedFenceSync,
+} from "./mobile-session-storage.ts";
 import {
   attemptRemoteSignOut,
   resolveRemoteStatus,
@@ -91,68 +101,6 @@ export function registerMobileLifecycleRuntimeHooks(
   Object.assign(runtimeHooks, hooks);
 }
 
-function buildMobileSessionIdentity(
-  conn: Extract<ConnectionState, { readonly status: "connected" }>,
-  activeWorkspaceId: WorkspaceId | null,
-): SessionIdentity {
-  const endpoint = normalizeBaseUrl(conn.baseUrl);
-  const accountId =
-    conn.whoami.principalKind === "user"
-      ? `user:${conn.whoami.userId ?? ""}`
-      : `token:${conn.whoami.tokenId ?? ""}`;
-  const sessionId = `${conn.authMode}:${conn.whoami.tokenId ?? conn.whoami.userId ?? "session"}`;
-  const workspaceId = activeWorkspaceId ?? conn.whoami.workspaceId;
-  return {
-    endpoint,
-    accountId,
-    sessionId,
-    workspaceId,
-    ownerKey: `${endpoint}::${accountId}`,
-  };
-}
-
-function buildDisconnectedFallbackIdentity(): SessionIdentity {
-  return {
-    endpoint: "https://disconnected.invalid",
-    accountId: "disconnected",
-    sessionId: "disconnected",
-    ownerKey: "disconnected",
-  };
-}
-
-function isPersistedGenerationFence(value: unknown): value is PersistedGenerationFence {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const candidate = value as Readonly<Record<string, unknown>>;
-  return (
-    typeof candidate.generation === "number" &&
-    Number.isFinite(candidate.generation) &&
-    typeof candidate.endpoint === "string" &&
-    typeof candidate.accountId === "string" &&
-    typeof candidate.sessionId === "string" &&
-    typeof candidate.ownerKey === "string" &&
-    typeof candidate.reason === "string" &&
-    typeof candidate.retryPending === "boolean" &&
-    Array.isArray(candidate.quarantinedNamespaces) &&
-    typeof candidate.fencedAt === "string"
-  );
-}
-
-function readPersistedFenceSync(): PersistedGenerationFence | null {
-  const raw = readKvString(MOBILE_KV_KEYS.sessionGenerationFence);
-  if (!raw) return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return isPersistedGenerationFence(parsed) ? parsed : null;
-  } catch (error) {
-    console.warn("[mobile-lifecycle] ignoring corrupt generation fence", error);
-    return null;
-  }
-}
-
-function writePersistedFenceSync(fence: PersistedGenerationFence): void {
-  writeKvStringStrict(MOBILE_KV_KEYS.sessionGenerationFence, JSON.stringify(fence));
-}
-
 function resolveCurrentIdentityFromStore(): SessionIdentity | null {
   const state = useAppStore.getState();
   if (state.connection.status !== "connected") return null;
@@ -172,103 +120,18 @@ async function listTargetMobileDbNames(
   return all;
 }
 
-async function cleanupCredentialsKvWebViewAndQueries(options?: {
-  readonly clearCredentialsFn?: (() => Promise<void>) | undefined;
-}): Promise<void> {
-  const errors: string[] = [];
-  const steps: readonly { readonly label: string; readonly run: () => Promise<void> | void }[] = [
-    {
-      label: "clearCredentials",
-      run: () => (options?.clearCredentialsFn ?? clearCredentials)(),
-    },
-    {
-      label: "clearCachedWhoami",
-      run: () => {
-        clearCachedWhoami();
-      },
-    },
-    {
-      label: "purgeMobileUserKvData",
-      run: () => {
-        purgeMobileUserKvData();
-      },
-    },
-    {
-      label: "clearActiveWorkspace",
-      run: () => {
-        useAppStore.getState().setActiveWorkspaceId(null);
-      },
-    },
-    {
-      label: "resetTransport",
-      run: () => {
-        resetSharedMobileHttpTransport();
-      },
-    },
-    {
-      label: "clearQueryCache",
-      run: () => {
-        mobileQueryClient.clear();
-        mobileQueryClient.getMutationCache().clear();
-      },
-    },
-    {
-      label: "clearWebViewStorage",
-      run: async () => {
-        await clearOfflineShellWebViewStorage();
-      },
-    },
-    {
-      label: "disposeSyncSession",
-      run: () => runtimeHooks.interruptAndDisposeSession(),
-    },
-  ];
-
-  for (const step of steps) {
-    try {
-      await step.run();
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      errors.push(`${step.label}: ${msg}`);
-    }
-  }
-  if (errors.length > 0) {
-    throw new Error(errors.join("; "));
-  }
-}
-
-function mapRemoteAttemptToAdapterResult(attempt: RemoteSignOutAttempt): RemoteRevocationResult {
-  switch (attempt) {
-    case "succeeded":
-      return { status: "revoked" };
-    case "owner_required":
-      return { status: "owner_required" };
-    case "offline":
-    case "timeout":
-      return { status: "offline_or_timeout" };
-    case "failed":
-      return { status: "failed" };
-    case "skipped":
-      return { status: "skipped" };
-  }
-}
-
-function toMobileUnsyncedReport(report: SessionExitRiskReport): MobileUnsyncedDataReport {
-  return {
-    blocked: report.blocked,
-    pendingCount: report.totals.pending,
-    conflictCount: report.totals.conflicts,
-    deadLetterCount: report.totals.deadLetters,
-    pendingBlobCount: report.totals.attachments,
-    mergeReviewCount: report.totals.mergeReviews,
-    inspectionErrors: report.totals.inspectionErrors,
-    totalCount: report.totals.all,
-  };
-}
-
 let frozenGeneration: number | null = null;
 let lastKnownMaxGeneration = readPersistedFenceSync()?.generation ?? 1;
-let isPerformingControlledTransition = false;
+let controlledTransitionDepth = 0;
+
+async function runControlledTransition<T>(task: () => Promise<T>): Promise<T> {
+  controlledTransitionDepth += 1;
+  try {
+    return await task();
+  } finally {
+    controlledTransitionDepth = Math.max(0, controlledTransitionDepth - 1);
+  }
+}
 
 interface ActiveRevocationState {
   lastAttempt: RemoteSignOutAttempt;
@@ -324,7 +187,7 @@ function createMobilePlatformSessionAdapter(): PlatformSessionAdapter {
       frozenGeneration = generation;
     },
     releaseWrites(generation) {
-      if (frozenGeneration === generation) {
+      if (frozenGeneration !== null && frozenGeneration <= generation) {
         frozenGeneration = null;
       }
     },
@@ -371,8 +234,10 @@ function createMobilePlatformSessionAdapter(): PlatformSessionAdapter {
       return invokeRemoteRevocationForCurrentSession();
     },
     async clearCredentialsAndCaches() {
+      quiesceMobileDraftSafetyController();
       await cleanupCredentialsKvWebViewAndQueries({
         clearCredentialsFn: signOutContext.clearCredentialsFn,
+        interruptAndDisposeSession: () => runtimeHooks.interruptAndDisposeSession(),
       });
     },
     async deleteNamespaceStoragePhysically(dbName) {
@@ -439,7 +304,7 @@ function getIdentityKey(identity: SessionIdentity | null): string {
 }
 
 function syncLifecycleControllerWithStore(): void {
-  if (isPerformingControlledTransition) return;
+  if (controlledTransitionDepth > 0) return;
   const nextIdentity = resolveCurrentIdentityFromStore();
   const snap = activeController.getSnapshot();
   const nextKey = getIdentityKey(nextIdentity);
@@ -486,6 +351,12 @@ export function isMobileLifecycleWriteAllowed(namespace?: string): boolean {
   const controller = getMobileSessionLifecycleController();
   const gen = controller.getGeneration();
   if (frozenGeneration !== null && frozenGeneration === gen) return false;
+  if (namespace !== undefined) {
+    const normalizedDbName = resolveMobileSyncDbName(namespace);
+    if (!controller.canWrite(gen, normalizedDbName)) {
+      return false;
+    }
+  }
   return controller.canWrite(gen, namespace);
 }
 
@@ -581,16 +452,22 @@ export async function handleMobileBootstrapAuthError(
   const eventGen = details.generation ?? controller.getGeneration();
   const event = buildBootstrapAuthLifecycleEvent(message, details, incomingIdentity, eventGen);
 
-  isPerformingControlledTransition = true;
-  try {
+  return runControlledTransition(async () => {
     const outcome = await controller.handleAuthEvent(event);
     if (outcome.handled) {
+      if (outcome.action === "paused_session_expired") {
+        useAppStore.getState().setSessionExpired(true, message);
+      } else if (
+        outcome.action === "token_revoked" ||
+        outcome.action === "token_revoked_cleanup_failed"
+      ) {
+        clearPendingDeepLink();
+        useAppStore.getState().setSessionExpired(false, null);
+      }
       useAppStore.getState().setConnectionError(message);
     }
     return outcome;
-  } finally {
-    isPerformingControlledTransition = false;
-  }
+  });
 }
 
 export async function handleMobileAuthLifecycleEvent(
@@ -630,24 +507,28 @@ export async function handleMobileAuthLifecycleEvent(
           ...(eventIdentity ? { identity: eventIdentity } : {}),
         };
 
-  isPerformingControlledTransition = true;
-  try {
+  return runControlledTransition(async () => {
     const outcome = await controller.handleAuthEvent(event);
-    if (
-      outcome.handled &&
-      (outcome.action === "token_revoked" || outcome.action === "token_revoked_cleanup_failed")
-    ) {
-      useAppStore.getState().clearConnection();
-      useAppStore
-        .getState()
-        .setConnectionError(
-          eventInput.message ?? inkadeT("sync.authRevokedTitle"),
-        );
+    if (outcome.handled) {
+      if (outcome.action === "paused_session_expired") {
+        useAppStore
+          .getState()
+          .setSessionExpired(true, eventInput.message ?? inkadeT("sync.authExpiredTitle"));
+      } else if (
+        outcome.action === "token_revoked" ||
+        outcome.action === "token_revoked_cleanup_failed"
+      ) {
+        clearPendingDeepLink();
+        useAppStore.getState().clearConnection();
+        useAppStore
+          .getState()
+          .setConnectionError(
+            eventInput.message ?? inkadeT("sync.authRevokedTitle"),
+          );
+      }
     }
     return outcome;
-  } finally {
-    isPerformingControlledTransition = false;
-  }
+  });
 }
 
 export async function switchMobileWorkspaceWithLifecycle(
@@ -676,9 +557,8 @@ export async function switchMobileWorkspaceWithLifecycle(
 
   let nextWhoami: Extract<ConnectionState, { readonly status: "connected" }>["whoami"] | null = null;
 
-  isPerformingControlledTransition = true;
-  try {
-    return await lifecycle.switchWorkspace({
+  return runControlledTransition(() =>
+    lifecycle.switchWorkspace({
       targetWorkspaceId: cleanTarget,
       expectedGeneration: lifecycle.getGeneration(),
       verifyWorkspace: async (targetId) => {
@@ -728,10 +608,8 @@ export async function switchMobileWorkspaceWithLifecycle(
           console.warn("[mobile-sync] workspace sync re-initialization failed", syncErr);
         }
       },
-    });
-  } finally {
-    isPerformingControlledTransition = false;
-  }
+    }),
+  );
 }
 
 export async function executeSignOutWithLifecycle(
@@ -778,51 +656,56 @@ export async function executeSignOutWithLifecycle(
     lifecycle.setActiveIdentity(buildDisconnectedFallbackIdentity());
   }
 
-  isPerformingControlledTransition = true;
   let exitOutcome: {
     readonly localCleared: boolean;
     readonly localError?: string | undefined;
   } = { localCleared: false };
-  try {
-    const report = await lifecycle.beginVoluntaryExit();
-    if (report.totals.inspectionErrors > 0 || (!options?.forceDiscardUnsynced && report.blocked)) {
-      await lifecycle.cancelVoluntaryExit(report.generation);
-      return {
-        remoteStatus: "blocked_unsynced",
-        localCleared: false,
-        unsynced: toMobileUnsyncedReport(report),
-      };
-    }
-
-    const authorization: VoluntaryExitAuthorization = options?.forceDiscardUnsynced
-      ? { kind: "user_confirmed_discard", report, generation: report.generation }
-      : { kind: "guard_cleared", report, generation: report.generation };
-
+  const blockedOrResult = await runControlledTransition(async (): Promise<SignOutOutcome | null> => {
     try {
-      const result = await lifecycle.completeVoluntaryExit(authorization);
-      exitOutcome = {
-        localCleared: result.localCleared,
-        ...(result.localError ? { localError: result.localError } : {}),
-      };
-    } catch (error) {
-      if (!(error instanceof SessionExitBlockedError)) {
-        throw error;
+      const report = await lifecycle.beginVoluntaryExit();
+      if (report.totals.inspectionErrors > 0 || (!options?.forceDiscardUnsynced && report.blocked)) {
+        await lifecycle.cancelVoluntaryExit(report.generation);
+        return {
+          remoteStatus: "blocked_unsynced",
+          localCleared: false,
+          unsynced: toMobileUnsyncedReport(report),
+        };
       }
-      await lifecycle.cancelVoluntaryExit(report.generation);
-      return {
-        remoteStatus: "blocked_unsynced",
-        localCleared: false,
-        unsynced: toMobileUnsyncedReport(error.report),
-      };
+
+      const authorization: VoluntaryExitAuthorization = options?.forceDiscardUnsynced
+        ? { kind: "user_confirmed_discard", report, generation: report.generation }
+        : { kind: "guard_cleared", report, generation: report.generation };
+
+      try {
+        const result = await lifecycle.completeVoluntaryExit(authorization);
+        exitOutcome = {
+          localCleared: result.localCleared,
+          ...(result.localError ? { localError: result.localError } : {}),
+        };
+        return null;
+      } catch (error) {
+        if (!(error instanceof SessionExitBlockedError)) {
+          throw error;
+        }
+        await lifecycle.cancelVoluntaryExit(report.generation);
+        return {
+          remoteStatus: "blocked_unsynced",
+          localCleared: false,
+          unsynced: toMobileUnsyncedReport(error.report),
+        };
+      }
+    } finally {
+      signOutContext.clearCredentialsFn = undefined;
+      signOutContext.revokeTimeoutMs = undefined;
+      signOutContext.clientFactory = undefined;
     }
-  } finally {
-    signOutContext.clearCredentialsFn = undefined;
-    signOutContext.revokeTimeoutMs = undefined;
-    signOutContext.clientFactory = undefined;
-    isPerformingControlledTransition = false;
+  });
+  if (blockedOrResult !== null) {
+    return blockedOrResult;
   }
 
   try {
+    clearPendingDeepLink();
     useAppStore.getState().clearConnection();
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
@@ -855,36 +738,97 @@ export async function purgeMobileSessionLocalDataWithLifecycle(options?: {
     lifecycle.setActiveIdentity(identity);
   }
   let purgeError: Error | undefined;
-  isPerformingControlledTransition = true;
-  try {
-    const errors: string[] = [];
-    if (snap.quarantinedNamespaces.length > 0) {
-      const retry = await lifecycle.retryPendingRevocationWipe();
-      if (retry.localError) {
-        errors.push(retry.localError);
-      }
-    }
+  await runControlledTransition(async () => {
     try {
-      await purgeAllMobileSyncStores([runtimeHooks.getActiveNamespace()]);
-    } catch (err) {
-      errors.push(err instanceof Error ? err.message : String(err));
+      const errors: string[] = [];
+      if (snap.quarantinedNamespaces.length > 0) {
+        const retry = await lifecycle.retryPendingRevocationWipe();
+        if (retry.localError) {
+          errors.push(retry.localError);
+        }
+      }
+      try {
+        await purgeAllMobileSyncStores([runtimeHooks.getActiveNamespace()]);
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : String(err));
+      }
+      if (errors.length > 0) {
+        purgeError = new Error(errors.join("; "));
+      }
+    } finally {
+      quiesceMobileDraftSafetyController();
+      await cleanupCredentialsKvWebViewAndQueries({
+        ...options,
+        interruptAndDisposeSession: () => runtimeHooks.interruptAndDisposeSession(),
+      });
     }
-    if (errors.length > 0) {
-      purgeError = new Error(errors.join("; "));
-    }
-  } finally {
-    await cleanupCredentialsKvWebViewAndQueries(options);
-    isPerformingControlledTransition = false;
-  }
+  });
   if (purgeError !== undefined) {
     throw purgeError;
   }
+}
+
+/**
+ * Resumes mobile writes, HTTP transport status, and `SyncEngine` synchronization after
+ * re-authenticating from `paused_session_expired` without dropping local SQLite work or drafts.
+ */
+export async function resumeMobileSessionAfterRelogin(options?: {
+  readonly controller?: OfflineSyncController | undefined;
+}): Promise<boolean> {
+  const controller = getMobileSessionLifecycleController();
+  const snap = controller.getSnapshot();
+  if (snap.phase === "revoked" || snap.phase === "cleanup_failed" || snap.phase === "signed_out") {
+    return false;
+  }
+  const resumed = await runControlledTransition(() => controller.resumeAfterRelogin());
+  if (!resumed) {
+    return false;
+  }
+  frozenGeneration = null;
+  useAppStore.getState().setSessionExpired(false, null);
+  getSharedMobileHttpTransport().resetFetchStatus("idle");
+  const syncController = options?.controller ?? runtimeHooks.getSyncController();
+  await syncController.resumeAfterRelogin();
+  return true;
+}
+
+/**
+ * Checks whether the current mobile session has unsynced SQLite mutations, conflicts, dead
+ * letters, or local crash drafts (used to guard principal switches while `sessionExpired`).
+ */
+export async function hasMobileUnsyncedLocalWork(): Promise<boolean> {
+  const snap = getMobileDraftSafetyController().getSnapshot();
+  if (Object.values(snap.entities).some((entry) => entry.dirty)) {
+    return true;
+  }
+  if (listKvKeys().some((key) => key.startsWith(MOBILE_KV_PREFIXES.crashDraft) && readKvString(key) !== null)) {
+    return true;
+  }
+  const dbNames = await listTargetMobileDbNames();
+  for (const dbName of dbNames) {
+    try {
+      const counts = await inspectSingleMobileSyncNamespace(dbName);
+      if (
+        counts.pending > 0 ||
+        counts.conflicts > 0 ||
+        counts.deadLetters > 0 ||
+        counts.attachments > 0 ||
+        counts.mergeReviews > 0
+      ) {
+        return true;
+      }
+    } catch {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function resetMobileSessionLifecycleForTesting(options?: {
   readonly preservePersistedFence?: boolean | undefined;
 }): void {
   frozenGeneration = null;
+  controlledTransitionDepth = 0;
   if (!options?.preservePersistedFence) {
     removeKvKey(MOBILE_KV_KEYS.sessionGenerationFence);
   }

@@ -1,4 +1,11 @@
-import { asDocumentId, type DocumentId, type SavedView, type Space, type SpaceId } from "@inkade/core";
+import {
+  asDocumentId,
+  type DocumentId,
+  type SavedView,
+  type SortDirection,
+  type Space,
+  type SpaceId,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useInfiniteInkadeDocuments,
@@ -29,10 +36,21 @@ import {
 } from "./library-helpers.ts";
 import { useMobileHighlightsFeed } from "./useMobileHighlightsFeed.ts";
 
+export interface ActiveSavedViewFilter {
+  readonly viewName: string;
+  readonly tag?: string | undefined;
+  readonly pinnedOnly?: boolean | undefined;
+  readonly unreadOnly?: boolean | undefined;
+  readonly query?: string | undefined;
+  readonly sortDir?: SortDirection | undefined;
+  readonly hasPartialSupport: boolean;
+}
+
 interface LibraryFilterUiState {
   readonly sortMode: LibrarySortMode;
   readonly kindFilter: LibraryKindFilter;
   readonly viewSheetOpen: boolean;
+  readonly savedViewFilter: ActiveSavedViewFilter | null;
 }
 
 function useLibraryRelationIds(enabled: boolean) {
@@ -86,6 +104,7 @@ export function useLibraryTabState(params: {
   const { t } = useInkadeTranslation();
   const isConnected = useAppStore((s) => s.connection.status === "connected");
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+  const showToast = useAppStore((s) => s.showToast);
 
   const rawViewParam = typeof params.view === "string" ? params.view : params.view?.[0];
   const normalizedViewParam = rawViewParam?.trim().toLowerCase() ?? "";
@@ -99,6 +118,7 @@ export function useLibraryTabState(params: {
     sortMode: "updated",
     kindFilter: "all",
     viewSheetOpen: false,
+    savedViewFilter: null,
   });
   const [refreshing, setRefreshing] = useState(false);
 
@@ -132,10 +152,15 @@ export function useLibraryTabState(params: {
   const docsEnabled = isConnected && viewMode === "documents";
   const spacesQuery = useInkadeSpaces({ enabled: isConnected });
   const savedViewsQuery = useInkadeSavedViews({ enabled: isConnected });
+  const savedFilter = filterUi.savedViewFilter;
   const docsQuery = useInfiniteInkadeDocuments(
     {
       ...(selectedSpaceId ? { spaceId: selectedSpaceId } : {}),
       ...(filterUi.kindFilter !== "all" ? { kind: filterUi.kindFilter } : {}),
+      ...(savedFilter?.tag ? { tag: savedFilter.tag } : {}),
+      ...(savedFilter?.pinnedOnly ? { pinnedOnly: true } : {}),
+      ...(savedFilter?.unreadOnly ? { unreadOnly: true } : {}),
+      ...(savedFilter?.query ? { q: savedFilter.query } : {}),
     },
     { enabled: docsEnabled },
   );
@@ -154,11 +179,27 @@ export function useLibraryTabState(params: {
       filterAndSortLibraryDocuments(docsQuery.documents, {
         spaceId: selectedSpaceId,
         kind: filterUi.kindFilter,
+        tag: savedFilter?.tag ?? null,
+        pinnedOnly: savedFilter?.pinnedOnly,
+        unreadOnly: savedFilter?.unreadOnly,
+        query: savedFilter?.query,
         sort: filterUi.sortMode,
+        sortDir: savedFilter?.sortDir,
         trashed: false,
         untitledFallback: t("document.untitledPlaceholder"),
       }),
-    [docsQuery.documents, filterUi.kindFilter, filterUi.sortMode, selectedSpaceId, t],
+    [
+      docsQuery.documents,
+      filterUi.kindFilter,
+      filterUi.sortMode,
+      savedFilter?.pinnedOnly,
+      savedFilter?.query,
+      savedFilter?.sortDir,
+      savedFilter?.tag,
+      savedFilter?.unreadOnly,
+      selectedSpaceId,
+      t,
+    ],
   );
 
   const viewSegmentOptions = useMemo<readonly MobileSegmentedOption<LibraryViewMode>[]>(
@@ -180,10 +221,17 @@ export function useLibraryTabState(params: {
     (view: SavedView) => {
       const action = resolveSavedViewAction(view);
       if (action.kind === "tasks") {
+        if (action.hasPartialSupport) {
+          showToast({ message: t("mobile.library.savedViewPartialNotice"), tone: "warning" });
+        }
         router.push(buildMobileTasksTabRoutePath({ projectId: action.projectId }));
         return;
       }
       if (action.kind === "projects") {
+        if (action.hasPartialSupport) {
+          showToast({ message: t("mobile.library.savedViewPartialNotice"), tone: "warning" });
+        }
+        setFilterUi((prev) => ({ ...prev, savedViewFilter: null }));
         setSelectedSpaceId(action.spaceId);
         handleSelectViewMode("projects");
         return;
@@ -193,11 +241,38 @@ export function useLibraryTabState(params: {
         ...prev,
         kindFilter: action.kindFilter,
         sortMode: action.sortMode,
+        savedViewFilter:
+          action.tag ||
+          action.pinnedOnly ||
+          action.unreadOnly ||
+          action.query ||
+          action.sortDir ||
+          action.hasPartialSupport
+            ? {
+                viewName: view.name,
+                tag: action.tag,
+                pinnedOnly: action.pinnedOnly,
+                unreadOnly: action.unreadOnly,
+                query: action.query,
+                sortDir: action.sortDir,
+                hasPartialSupport: Boolean(action.hasPartialSupport),
+              }
+            : null,
       }));
       handleSelectViewMode("documents");
     },
-    [handleSelectViewMode],
+    [handleSelectViewMode, showToast, t],
   );
+
+  const handleClearSavedViewFilter = useCallback(() => {
+    setSelectedSpaceId(null);
+    setFilterUi((prev) => ({
+      ...prev,
+      kindFilter: "all",
+      sortMode: "updated",
+      savedViewFilter: null,
+    }));
+  }, []);
 
   return {
     viewMode,
@@ -210,7 +285,12 @@ export function useLibraryTabState(params: {
     setKindFilter: (kindFilter: LibraryKindFilter) => setFilterUi((p) => ({ ...p, kindFilter })),
     viewSheetOpen: filterUi.viewSheetOpen,
     setViewSheetOpen: (viewSheetOpen: boolean) => setFilterUi((p) => ({ ...p, viewSheetOpen })),
-    hasActiveFilter: filterUi.kindFilter !== "all" || filterUi.sortMode !== "updated",
+    activeSavedView: filterUi.savedViewFilter,
+    handleClearSavedViewFilter,
+    hasActiveFilter:
+      filterUi.kindFilter !== "all" ||
+      filterUi.sortMode !== "updated" ||
+      Boolean(filterUi.savedViewFilter),
     refreshing,
     hapticsEnabled,
     readingProgressMap,

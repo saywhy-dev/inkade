@@ -10,6 +10,7 @@ import {
   NativeInlineMarkdown,
   NativeRichText,
 } from "../../components/native/index.ts";
+import { formatErrorMessage } from "../../lib/errors.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 
 export interface TaskDetailDetailsPatch {
@@ -63,7 +64,7 @@ export function TaskDetailEditableTitle({
         setSaveError(t("tasks.detailSaveFailed"));
       }
     } catch (err) {
-      setSaveError(err instanceof Error && err.message ? err.message : t("tasks.detailSaveFailed"));
+      setSaveError(formatErrorMessage(err, t));
     } finally {
       setSaving(false);
     }
@@ -201,7 +202,7 @@ export function TaskDetailEditableNotes({
         setSaveError(t("tasks.detailSaveFailed"));
       }
     } catch (err) {
-      setSaveError(err instanceof Error && err.message ? err.message : t("tasks.detailSaveFailed"));
+      setSaveError(formatErrorMessage(err, t));
     } finally {
       setSaving(false);
     }

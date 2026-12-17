@@ -35,6 +35,66 @@ function extractBlock(contents: string, header: string): string | null {
   return null;
 }
 
+function readXmlAttr(attrs: string, attrName: string): string | null {
+  const escaped = attrName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = new RegExp(`${escaped}\\s*=\\s*"([^"]*)"`).exec(attrs);
+  return match?.[1] ?? null;
+}
+
+function isMainLauncherActivity(componentName: string | null): boolean {
+  if (!componentName) return false;
+  return componentName === ".MainActivity" || componentName.endsWith(".MainActivity");
+}
+
+function auditAndroidManifestSecurity(manifest: string, errors: string[]): void {
+  if (/android:usesCleartextTraffic\s*=\s*"true"/.test(manifest)) {
+    errors.push(
+      'AndroidManifest.xml still declares android:usesCleartextTraffic="true", which permits plaintext traffic to every host.',
+    );
+  }
+  if (!manifest.includes('android:networkSecurityConfig="@xml/network_security_config"')) {
+    errors.push(
+      'AndroidManifest.xml does not reference android:networkSecurityConfig="@xml/network_security_config".',
+    );
+  }
+
+  const appOpenTagMatch = /<application\b([^>]*)>/s.exec(manifest);
+  const appAttrs = appOpenTagMatch?.[1] ?? "";
+  const allowBackup = readXmlAttr(appAttrs, "android:allowBackup");
+  if (allowBackup !== "false") {
+    errors.push(
+      'AndroidManifest.xml <application> must declare android:allowBackup="false" so local SQLite data cannot be extracted via ADB/cloud backup.',
+    );
+  }
+
+  const componentPattern =
+    /<(activity|activity-alias|service|receiver|provider)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1>)/g;
+  for (const match of manifest.matchAll(componentPattern)) {
+    const tag = match[1]!;
+    const attrs = match[2] ?? "";
+    const body = match[3] ?? "";
+    const name = readXmlAttr(attrs, "android:name");
+    const exported = readXmlAttr(attrs, "android:exported");
+    const hasIntentFilter = /<intent-filter\b/.test(body);
+
+    if (hasIntentFilter && exported === null) {
+      errors.push(
+        `AndroidManifest.xml <${tag}${name ? ` android:name="${name}"` : ""}> declares <intent-filter> without explicit android:exported.`,
+      );
+    }
+
+    if (exported === "true") {
+      const isAllowedExport =
+        (tag === "activity" || tag === "activity-alias") && isMainLauncherActivity(name);
+      if (!isAllowedExport) {
+        errors.push(
+          `AndroidManifest.xml exports non-launcher <${tag}${name ? ` android:name="${name}"` : ""}> with android:exported="true".`,
+        );
+      }
+    }
+  }
+}
+
 /** Audits the generated Android project for release-signing and cleartext-traffic safety. */
 export function auditAndroidReleaseSecurity(androidRoot: string): AndroidReleaseSecurityAudit {
   const resolvedRoot = resolve(androidRoot);
@@ -93,16 +153,7 @@ export function auditAndroidReleaseSecurity(androidRoot: string): AndroidRelease
   if (!manifest) {
     errors.push(`Missing generated "${manifestPath}".`);
   } else {
-    if (/android:usesCleartextTraffic\s*=\s*"true"/.test(manifest)) {
-      errors.push(
-        'AndroidManifest.xml still declares android:usesCleartextTraffic="true", which permits plaintext traffic to every host.',
-      );
-    }
-    if (!manifest.includes('android:networkSecurityConfig="@xml/network_security_config"')) {
-      errors.push(
-        'AndroidManifest.xml does not reference android:networkSecurityConfig="@xml/network_security_config".',
-      );
-    }
+    auditAndroidManifestSecurity(manifest, errors);
   }
 
   const networkSecurityConfigPath = join(

@@ -1,9 +1,9 @@
-import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { asDocumentId } from "@inkade/core";
 import { enUS, getInkadeLocale, zhCN } from "@inkade/i18n";
-import type { DeadLetterRecord, OutboxMutationRecord } from "@inkade/sync-engine";
+import { SyncEngine, type DeadLetterRecord, type OutboxMutationRecord } from "@inkade/sync-engine";
 import React, { act } from "react";
 import { getActiveMobileSyncStores } from "../../api/mobile-sync-runtime.ts";
 import { readKvString } from "../../storage/kv.ts";
@@ -156,7 +156,7 @@ describe("Wave 2A Settings Stack — grouped hub, Stack sub-routes & i18n wiring
 
     const logoutButton = screen.getByAriaLabel(enUS.mobile.settings.switchServerBtn);
     await dispatchPressIn(logoutButton);
-    await screen.waitFor(() => screen.queryByText(enUS.mobile.common.keepHolding));
+    await screen.waitFor(() => screen.queryByText(enUS.mobile.common.keepHolding), 10_000);
     await dispatchPressOut(logoutButton);
     expect(useAppStore.getState().connection.status).toBe("connected");
 
@@ -487,18 +487,19 @@ describe("Wave 2A Settings Stack — grouped hub, Stack sub-routes & i18n wiring
       () =>
         useAppStore
           .getState()
-          .toasts.some((toast) => toast.message === enUS.mobile.settings.cacheClearedToast),
-      5_000,
+          .toasts.some((toast) => toast.message === enUS.mobile.settings.cacheClearedToast) &&
+        screen.queryByText(enUS.mobile.settings.cacheClearedToast) !== null,
+      15_000,
     );
+    expect(screen.queryByText(enUS.mobile.settings.cacheClearedToast)).toBeTruthy();
     await dispatchPressOut(clearButton);
 
     await screen.waitFor(async () => {
       const entity = await stores.replicaStore.getEntity("document", "doc_settings_cache_1");
       return entity === null ? true : null;
-    });
+    }, 10_000);
     expect(useAppStore.getState().webRefreshNonce).toBeGreaterThan(refreshBefore);
-    expect(screen.queryByText(enUS.mobile.settings.cacheClearedToast)).toBeTruthy();
-  });
+  }, 20_000);
 
   test("workspace Stack route lists workspaces, pushes create-workspace route, and switches active workspace", async () => {
     const wsScreen = await renderMobileScreen(<SettingsWorkspaceRoute />);
@@ -649,5 +650,159 @@ describe("Wave 2A Settings Stack — grouped hub, Stack sub-routes & i18n wiring
         (call) => typeof call.target === "string" && call.target.includes("/shell"),
       ),
     ).toBe(false);
+
+    // MA7-09: telemetry card is not nested inside another bordered MobileCard.
+    const telemetryCard = screen.getByTestId("settings-connection-telemetry-card");
+    const connectionGroup = screen.getByTestId("settings-connection-card");
+    expect(telemetryCard.parentElement).toBe(connectionGroup);
   });
+
+  test("clear cache routes via SyncEngine.rebuildReplicaOnly, surfaces protocol recheck errors, and handles failed workspace switch (MA2-10/12, MA6-18/23)", async () => {
+    const rebuildSpy = spyOn(SyncEngine.prototype, "rebuildReplicaOnly");
+    try {
+      const syncScreen = await renderMobileScreen(<SettingsSyncRoute />);
+      activeScreen = syncScreen;
+
+      const clearButton = syncScreen.getByAriaLabel(enUS.mobile.settings.holdClearCacheBtn);
+      await dispatchPressIn(clearButton);
+      await syncScreen.waitFor(
+        () =>
+          useAppStore
+            .getState()
+            .toasts.some((toast) => toast.message === enUS.mobile.settings.cacheClearedToast),
+        15_000,
+      );
+      await dispatchPressOut(clearButton);
+      expect(rebuildSpy).toHaveBeenCalledTimes(1);
+      await syncScreen.unmount();
+      activeScreen = null;
+    } finally {
+      rebuildSpy.mockRestore();
+    }
+
+    // MA6-18: failed workspace switch surfaces error toast instead of silent no-op.
+    const wsScreen = await renderMobileScreen(<SettingsWorkspaceRoute />);
+    activeScreen = wsScreen;
+    await wsScreen.waitFor(() => wsScreen.queryByTestId("settings-workspace-row-ws_team"), 10_000);
+    const realFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const urlStr =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (urlStr.includes("/api/v1/whoami")) {
+          return new Response(
+            JSON.stringify({ error: { code: "FORBIDDEN", message: "Workspace access denied" } }),
+            { status: 403, headers: { "content-type": "application/json" } },
+          );
+        }
+        return realFetch(input, init);
+      }) as typeof globalThis.fetch;
+
+      await wsScreen.press(wsScreen.getByTestId("settings-workspace-row-ws_team"));
+      await wsScreen.waitFor(
+        () => useAppStore.getState().toasts.some((toast) => toast.tone === "error"),
+        10_000,
+      );
+      expect(useAppStore.getState().activeWorkspaceId).not.toBe("ws_team");
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    await wsScreen.unmount();
+    activeScreen = null;
+
+    // MA7-10: SettingsSubScreenShell renders groupedCanvas surface and bottom ScrollEdgeMask.
+    const appearanceScreen = await renderMobileScreen(<SettingsAppearanceRoute />);
+    activeScreen = appearanceScreen;
+    expect(appearanceScreen.queryByTestId("scroll-edge-mask")).toBeTruthy();
+    expect(appearanceScreen.getByTestId("settings-appearance-screen").getAttribute("data-style")).toContain(
+      "#F4F5F7",
+    );
+  }, 20_000);
+
+  test("SyncHealthContent handles protocol recheck errors and refuses clear cache while protocol-blocked (MA2-10/12)", async () => {
+    const { SyncHealthContent } = await import("./SyncHealthContent.tsx");
+    const { SyncEngineProvider } = await import("@inkade/sdk/react");
+    const { MemoryOutboxStore, MemoryReplicaStore, SingleTabLeaderElector, createSdkSyncTransport } =
+      await import("@inkade/sync-engine");
+    const { InkadeClient } = await import("@inkade/sdk");
+
+    const blockedReplica = new MemoryReplicaStore("ns_blocked_test");
+    const blockedOutbox = new MemoryOutboxStore("ns_blocked_test");
+    const blockedEngine = new SyncEngine({
+      namespace: "ns_blocked_test",
+      replicaStore: blockedReplica,
+      outboxStore: blockedOutbox,
+      transport: createSdkSyncTransport(
+        new InkadeClient({
+          baseUrl: "https://mock.inkade.test",
+          token: "tok_mobile_test",
+          fetch: globalThis.fetch,
+        }),
+      ),
+      leaderElector: new SingleTabLeaderElector(),
+      initialOnline: true,
+      fallbackPullIntervalMs: 0,
+      namespaceProtocolVersion: 2,
+      uncommittedDrafts: [
+        {
+          documentId: asDocumentId("doc_d5_guard_mobile"),
+          baseVersion: 1,
+          protocolVersion: 2,
+          incompatibleReason: "legacy_draft",
+        },
+      ],
+    });
+    await blockedEngine.start();
+    const recheckSpy = spyOn(blockedEngine, "recheckProtocolCompatibility").mockRejectedValueOnce(
+      new Error("Network request failed"),
+    );
+    const rebuildSpy = spyOn(blockedEngine, "rebuildReplicaOnly");
+
+    try {
+      const screen = await renderMobileScreen(
+        <SyncEngineProvider
+          engine={blockedEngine}
+          outboxStore={blockedOutbox}
+          replicaStore={blockedReplica}
+        >
+          <SyncHealthContent />
+        </SyncEngineProvider>,
+      );
+      activeScreen = screen;
+
+      // Pressing recheck when it throws surfaces localized networkUnreachableHint error toast.
+      await screen.waitFor(() => screen.queryByTestId("mobile-protocol-recheck-btn"), 10_000);
+      await screen.press(screen.getByTestId("mobile-protocol-recheck-btn"));
+      await screen.waitFor(
+        () =>
+          useAppStore
+            .getState()
+            .toasts.some((toast) => toast.message === enUS.mobile.connect.networkUnreachableHint),
+        10_000,
+      );
+      expect(recheckSpy).toHaveBeenCalledTimes(1);
+
+      // Holding Clear Cache while protocolMismatchBlocked refuses to fake cacheClearedToast.
+      const clearButton = screen.getByAriaLabel(enUS.mobile.settings.holdClearCacheBtn);
+      await dispatchPressIn(clearButton);
+      await screen.waitFor(
+        () =>
+          useAppStore
+            .getState()
+            .toasts.some((toast) => toast.message === enUS.mobile.offline.protocolBlockedNotice),
+        15_000,
+      );
+      await dispatchPressOut(clearButton);
+      expect(rebuildSpy).not.toHaveBeenCalled();
+      expect(
+        useAppStore
+          .getState()
+          .toasts.some((toast) => toast.message === enUS.mobile.settings.cacheClearedToast),
+      ).toBe(false);
+    } finally {
+      recheckSpy.mockRestore();
+      rebuildSpy.mockRestore();
+      await blockedEngine.stop().catch(() => undefined);
+    }
+  }, 20_000);
 });

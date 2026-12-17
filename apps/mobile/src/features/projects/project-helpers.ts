@@ -6,6 +6,7 @@ import type {
   ProjectMilestoneId,
   ProjectRecord,
   ProjectStatus,
+  ProjectWithTaskStats,
   TaskRecord,
   WorkflowStateId,
   WorkflowStateRecord,
@@ -139,27 +140,45 @@ function isProjectTaskExcluded(
   return workflowStatesById.get(task.statusId)?.category === "canceled";
 }
 
+function hasServerTaskStats(
+  project: ProjectRecord | ProjectWithTaskStats,
+): project is ProjectWithTaskStats {
+  return (
+    "taskStats" in project &&
+    project.taskStats !== undefined &&
+    project.taskStats !== null &&
+    typeof project.taskStats.totalTaskCount === "number" &&
+    typeof project.taskStats.completedTaskCount === "number"
+  );
+}
+
 /**
- * Computes read-only progress summaries per non-archived `ProjectRecord` across online and offline replica stores.
+ * Computes read-only progress summaries per non-archived `ProjectRecord` across online and offline replica stores,
+ * preferring authoritative `ProjectWithTaskStats.taskStats` whenever provided.
  */
 export function buildProjectSummaryModels(
-  projects: readonly ProjectRecord[],
-  tasks: readonly TaskRecord[],
+  projects: readonly (ProjectRecord | ProjectWithTaskStats)[],
+  tasks: readonly TaskRecord[] = [],
   workflowStates: readonly WorkflowStateRecord[] = [],
 ): readonly ProjectSummaryCardModel[] {
-  const workflowStatesById = new Map<WorkflowStateId, WorkflowStateRecord>(
-    workflowStates.map((state) => [state.id, state]),
+  const needsFallbackStats = projects.some(
+    (project) => project.archivedAt === null && !hasServerTaskStats(project),
   );
   const statsByProject = new Map<ProjectId, { total: number; completed: number }>();
 
-  for (const task of tasks) {
-    if (!task.projectId || isProjectTaskExcluded(task, workflowStatesById)) continue;
-    const entry = statsByProject.get(task.projectId) ?? { total: 0, completed: 0 };
-    entry.total += 1;
-    if (isProjectTaskCompleted(task, workflowStatesById)) {
-      entry.completed += 1;
+  if (needsFallbackStats && tasks.length > 0) {
+    const workflowStatesById = new Map<WorkflowStateId, WorkflowStateRecord>(
+      workflowStates.map((state) => [state.id, state]),
+    );
+    for (const task of tasks) {
+      if (!task.projectId || isProjectTaskExcluded(task, workflowStatesById)) continue;
+      const entry = statsByProject.get(task.projectId) ?? { total: 0, completed: 0 };
+      entry.total += 1;
+      if (isProjectTaskCompleted(task, workflowStatesById)) {
+        entry.completed += 1;
+      }
+      statsByProject.set(task.projectId, entry);
     }
-    statsByProject.set(task.projectId, entry);
   }
 
   return projects
@@ -172,7 +191,12 @@ export function buildProjectSummaryModels(
       return b.updatedAt.localeCompare(a.updatedAt);
     })
     .map((project) => {
-      const counts = statsByProject.get(project.id) ?? { total: 0, completed: 0 };
+      const counts = hasServerTaskStats(project)
+        ? {
+            total: project.taskStats.totalTaskCount,
+            completed: project.taskStats.completedTaskCount,
+          }
+        : (statsByProject.get(project.id) ?? { total: 0, completed: 0 });
       const openTasks = Math.max(0, counts.total - counts.completed);
       const completionPercent =
         counts.total > 0 ? Math.round((counts.completed / counts.total) * 100) : 0;

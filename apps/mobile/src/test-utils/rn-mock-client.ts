@@ -12,10 +12,6 @@ import {
   safeDecodeUriComponent,
   SYNC_MAX_PROTOCOL_VERSION,
   TASK_PRIORITIES,
-  agentPendingApprovalSchema,
-  agentSteeringNoteSchema,
-  type AdeThreadBinding,
-  type AdeThreadStatus,
   type DocumentRecord,
   type DocumentTriageState,
   type EntityCommentListItem,
@@ -36,6 +32,7 @@ import {
   handleMockMediaAndIngestRoutes,
 } from "./rn-mock-document-sync.ts";
 import { buildMockTaskRecord, handleMockTaskRoutes } from "./rn-mock-task-routes.ts";
+import { handleMockCollabRoutes } from "./rn-mock-collab-routes.ts";
 
 export {
   createMobileSeedState,
@@ -651,156 +648,6 @@ function handleMockCommentRoutes(
   return null;
 }
 
-function isAdeThreadStatus(value: unknown): value is AdeThreadStatus {
-  return (
-    value === "queued" ||
-    value === "running" ||
-    value === "waiting_input" ||
-    value === "completed" ||
-    value === "failed" ||
-    value === "archived" ||
-    value === "canceled" ||
-    value === "expired"
-  );
-}
-
-function buildInboxFeedResponse(state: MutableMobileSeedState): {
-  readonly items: typeof state.inboxFeedItems;
-  readonly nextCursor: null;
-  readonly counts: {
-    readonly total: number;
-    readonly unread: number;
-    readonly triage: number;
-    readonly agent_update: number;
-    readonly thread_waiting: number;
-    readonly comment_reply: number;
-  };
-} {
-  const items = state.inboxFeedItems;
-  let unread = 0;
-  let triage = 0;
-  let agentUpdate = 0;
-  let threadWaiting = 0;
-  let commentReply = 0;
-  for (const item of items) {
-    if (!item.isRead) unread += 1;
-    if (item.kind === "triage") triage += 1;
-    else if (item.kind === "agent_update") agentUpdate += 1;
-    else if (item.kind === "thread_waiting") threadWaiting += 1;
-    else if (item.kind === "comment_reply") commentReply += 1;
-  }
-  return {
-    items,
-    nextCursor: null,
-    counts: {
-      total: items.length,
-      unread,
-      triage,
-      agent_update: agentUpdate,
-      thread_waiting: threadWaiting,
-      comment_reply: commentReply,
-    },
-  };
-}
-
-function applyThreadBindingAction(
-  current: AdeThreadBinding,
-  method: string,
-  action: string | undefined,
-  body: Record<string, unknown>,
-): AdeThreadBinding | null {
-  if (method === "PATCH" && !action) {
-    const status = isAdeThreadStatus(body.status) ? body.status : current.status;
-    const pendingApproval = agentPendingApprovalSchema.safeParse(body.pendingApproval);
-    return {
-      ...current,
-      status,
-      unreadResult:
-        typeof body.unreadResult === "boolean" ? body.unreadResult : current.unreadResult,
-      ...(pendingApproval.success ? { pendingApproval: pendingApproval.data } : {}),
-      lastSyncedAt: SEED_FIXED_ISO,
-    };
-  }
-  if (method !== "POST") return null;
-  if (action === "retry") {
-    return { ...current, status: "queued", lastSyncedAt: SEED_FIXED_ISO };
-  }
-  if (action === "archive") {
-    return { ...current, status: "archived", lastSyncedAt: SEED_FIXED_ISO };
-  }
-  if (action === "undo-approval") {
-    return {
-      ...current,
-      lastSyncedAt: SEED_FIXED_ISO,
-      ...(current.pendingApproval
-        ? { pendingApproval: { ...current.pendingApproval, decision: null, decidedAt: null } }
-        : {}),
-    };
-  }
-  if (action === "approve") {
-    const decision =
-      body.decision === "approved" || body.decision === "denied" || body.decision === "adjusted"
-        ? body.decision
-        : null;
-    return {
-      ...current,
-      lastSyncedAt: SEED_FIXED_ISO,
-      ...(current.pendingApproval
-        ? {
-            pendingApproval: {
-              ...current.pendingApproval,
-              decision,
-              decidedAt: decision ? SEED_FIXED_ISO : null,
-            },
-          }
-        : {}),
-    };
-  }
-  if (action === "steer") {
-    const text = typeof body.text === "string" ? body.text.trim() : "";
-    const mode = body.mode === "interrupt" ? "interrupt" : "queued";
-    return {
-      ...current,
-      lastSyncedAt: SEED_FIXED_ISO,
-      steeringQueue: [
-        ...(current.steeringQueue ?? []),
-        agentSteeringNoteSchema.parse({
-          id: `stn_${(current.steeringQueue?.length ?? 0) + 1}`,
-          text,
-          mode,
-          createdAt: SEED_FIXED_ISO,
-        }),
-      ],
-    };
-  }
-  return null;
-}
-
-function handleThreadBindingRoutes(
-  state: MutableMobileSeedState,
-  method: string,
-  path: string,
-  body: Record<string, unknown>,
-): Response | null {
-  const match =
-    /^\/api\/v1\/thread-bindings\/([^/]+)(?:\/(approve|undo-approval|retry|archive|steer))?$/.exec(
-      path,
-    );
-  if (!match) return null;
-  const bindingId = safeDecodeUriComponent(match[1] ?? "");
-  const index = state.threadBindings.findIndex((binding) => binding.id === bindingId);
-  const current = index >= 0 ? state.threadBindings[index] : undefined;
-  if (!current) {
-    return jsonResp({ error: { code: "NOT_FOUND", message: "Thread binding not found" } }, 404);
-  }
-  const updated = applyThreadBindingAction(current, method, match[2], body);
-  if (!updated) return null;
-  state.threadBindings = state.threadBindings.map((binding, idx) =>
-    idx === index ? updated : binding,
-  );
-  return jsonResp({ binding: updated });
-}
-
 function handleMiscRoutes(
   state: MutableMobileSeedState,
   method: string,
@@ -829,13 +676,8 @@ function handleMiscRoutes(
   if (path === "/api/v1/entity-links") return jsonResp({ links: state.entityLinks });
   const commentRoute = handleMockCommentRoutes(state, method, path, url, body);
   if (commentRoute) return commentRoute;
-  const threadBindingResponse = handleThreadBindingRoutes(state, method, path, body);
-  if (threadBindingResponse) return threadBindingResponse;
-  if (path === "/api/v1/thread-bindings") return jsonResp({ bindings: state.threadBindings });
-  if (path === "/api/v1/inbox/feed") return jsonResp(buildInboxFeedResponse(state));
-  if (path === "/api/v1/briefings/runs" && method === "GET") {
-    return jsonResp({ runs: state.briefingRuns });
-  }
+  const collabRoute = handleMockCollabRoutes(state, method, path, url, body);
+  if (collabRoute) return jsonResp(collabRoute.payload, collabRoute.status);
   if (path === "/api/v1/audit-batches" && method === "GET") {
     return jsonResp({ batches: state.auditBatches });
   }

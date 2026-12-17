@@ -6,6 +6,8 @@ import type { AgendaExternalEventInput, AgendaTaskInput } from "./agenda-entries
 export function toAgendaTaskInput(task: TaskRecord): AgendaTaskInput {
   return {
     id: task.id,
+    spaceId: task.spaceId,
+    projectId: task.projectId,
     title: task.title,
     priority: task.priority,
     completed: isTaskRecordDone(task),

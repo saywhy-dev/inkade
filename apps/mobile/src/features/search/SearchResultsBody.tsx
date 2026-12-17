@@ -1,4 +1,4 @@
-import type { DocumentKind, DocumentSummary, Space, SpaceId } from "@inkade/core";
+import { tagMatchesHierarchyFilter, type DocumentKind, type DocumentSummary, type Space, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { LegendList } from "@legendapp/list/react-native";
 import { CloudOffIcon } from "@solar-icons/react-native/linear/cloud-off";
@@ -44,6 +44,11 @@ export interface SearchResultsBodyProps {
   readonly trimmedQuery: string;
   readonly kindFilter: SearchKindFilter;
   readonly onChangeKindFilter: (next: SearchKindFilter) => void;
+  readonly spaces?: readonly Space[] | undefined;
+  readonly selectedSpaceId?: SpaceId | null | undefined;
+  readonly onChangeSpaceId?: ((next: SpaceId | null) => void) | undefined;
+  readonly selectedTag?: string | undefined;
+  readonly onClearTag?: (() => void) | undefined;
   readonly results: readonly MobileSearchResultItem[];
   readonly spaceById: ReadonlyMap<SpaceId, Space>;
   readonly isOnline: boolean;
@@ -241,6 +246,11 @@ export function SearchResultsBody({
   trimmedQuery,
   kindFilter,
   onChangeKindFilter,
+  spaces,
+  selectedSpaceId = null,
+  onChangeSpaceId,
+  selectedTag,
+  onClearTag,
   results,
   spaceById,
   isOnline,
@@ -267,9 +277,21 @@ export function SearchResultsBody({
     [t],
   );
 
+  const filteredRecentDocuments = useMemo(
+    () =>
+      recentDocuments.filter((doc) => {
+        if (selectedSpaceId && doc.spaceId !== selectedSpaceId) return false;
+        if (selectedTag && !doc.tags.some((item) => tagMatchesHierarchyFilter(item, selectedTag))) {
+          return false;
+        }
+        return true;
+      }),
+    [recentDocuments, selectedSpaceId, selectedTag],
+  );
+
   const recentGroups = useMemo(
-    () => groupRecentDocumentsByRecency(recentDocuments, new Date(), kindFilter),
-    [kindFilter, recentDocuments],
+    () => groupRecentDocumentsByRecency(filteredRecentDocuments, new Date(), kindFilter),
+    [filteredRecentDocuments, kindFilter],
   );
   const hasRecentDocs =
     recentGroups.today.length > 0 ||
@@ -285,6 +307,8 @@ export function SearchResultsBody({
         badgeLabel = t("mobile.library.viewTasks");
       } else if (item.entityType === "project") {
         badgeLabel = t("projects.title");
+      } else if (item.entityType === "outline_node") {
+        badgeLabel = kindLabels.outline;
       } else if (item.kind) {
         badgeLabel = kindLabels[item.kind];
       }
@@ -385,6 +409,25 @@ export function SearchResultsBody({
     [t],
   );
 
+  const spaceOptions = useMemo<readonly MobileFilterOption<string>[]>(
+    () =>
+      spaces && spaces.length > 0
+        ? [
+            {
+              key: "__all_spaces__",
+              label: t("mobile.library.allSpaces"),
+              testID: "search-space-all",
+            },
+            ...spaces.map((sp) => ({
+              key: sp.id,
+              label: sp.name,
+              testID: `search-space-${sp.id}`,
+            })),
+          ]
+        : [],
+    [spaces, t],
+  );
+
   return (
     <>
       <View style={styles.filterBarWrap}>
@@ -395,6 +438,33 @@ export function SearchResultsBody({
           allKey="all"
           onSelect={(next) => onChangeKindFilter(next ?? "all")}
         />
+        {spaceOptions.length > 0 && onChangeSpaceId ? (
+          <View style={styles.spaceFilterWrap}>
+            <MobileFilterBar
+              testID="search-space-filter-bar"
+              options={spaceOptions}
+              selectedKey={selectedSpaceId ?? "__all_spaces__"}
+              allKey="__all_spaces__"
+              onSelect={(next) => {
+                if (!next || next === "__all_spaces__") {
+                  onChangeSpaceId(null);
+                  return;
+                }
+                onChangeSpaceId(next as SpaceId);
+              }}
+            />
+          </View>
+        ) : null}
+        {selectedTag ? (
+          <View style={[styles.tagChipWrap, { paddingHorizontal: theme.spacing.screenX }]}>
+            <MobileChip
+              testID="search-tag-filter-chip"
+              label={`#${selectedTag}`}
+              selected
+              onPress={onClearTag}
+            />
+          </View>
+        ) : null}
       </View>
 
       <SearchStatusBanners
@@ -409,7 +479,9 @@ export function SearchResultsBody({
 }
 
 const styles = StyleSheet.create({
-  filterBarWrap: { paddingBottom: 8 },
+  filterBarWrap: { paddingBottom: 8, gap: 6 },
+  spaceFilterWrap: { paddingTop: 2 },
+  tagChipWrap: { flexDirection: "row", paddingTop: 2 },
   bannerWrap: { marginBottom: 8 },
   countStrip: { paddingBottom: 6 },
   countText: { fontWeight: "600" },

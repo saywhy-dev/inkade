@@ -90,3 +90,20 @@ export function readAllThemePrefs(): ThemePrefsState {
     motionProfile: readValidatedPref(THEME_PREF_SPECS.motionProfile),
   };
 }
+
+const themeResetListeners = new Set<() => void>();
+
+/** Registers a mounted ThemeProvider reset callback invoked when user-scoped KV data is purged. */
+export function registerMobileThemeResetListener(listener: () => void): () => void {
+  themeResetListeners.add(listener);
+  return () => {
+    themeResetListeners.delete(listener);
+  };
+}
+
+/** Notifies mounted ThemeProviders to reload defaults and clear pending preference patches. */
+export function notifyMobileThemeResetListeners(): void {
+  for (const listener of [...themeResetListeners]) {
+    listener();
+  }
+}

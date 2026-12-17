@@ -12,6 +12,7 @@ export type ReadingProgressListener = (map: Readonly<Record<string, number>>) =>
 type ProgressEntry = readonly [docId: string, progress: number];
 
 const listeners = new Set<ReadingProgressListener>();
+const cancelFlushListeners = new Set<() => void>();
 let cachedEntries: ProgressEntry[] | null = null;
 let cachedMap: Readonly<Record<string, number>> | null = null;
 
@@ -164,9 +165,30 @@ export function saveDocumentReadingProgress(
 }
 
 /**
+ * Registers an active reading-progress tracker so session purge can cancel pending debounce timers
+ * and buffered entries before wiping KV, preventing unmount flushes from writing stale progress back.
+ */
+export function registerReadingProgressCancelListener(listener: () => void): () => void {
+  cancelFlushListeners.add(listener);
+  return () => {
+    cancelFlushListeners.delete(listener);
+  };
+}
+
+/**
+ * Cancels all pending throttled/unmount reading-progress flushes across mounted trackers.
+ */
+function cancelAllPendingReadingProgressFlushes(): void {
+  for (const cancel of [...cancelFlushListeners]) {
+    cancel();
+  }
+}
+
+/**
  * Clears all persisted mobile reading progress entries and notifies subscribers.
  */
 export function clearReadingProgress(): void {
+  cancelAllPendingReadingProgressFlushes();
   removeKvKey(MOBILE_KV_KEYS.readingProgress);
   cachedEntries = [];
   cachedMap = Object.freeze({});

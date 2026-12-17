@@ -19,11 +19,13 @@ import {
 import { loadRecentSearches } from "./recent-searches.ts";
 
 let MobileSearchScreen: React.ComponentType;
+let getActiveMobileSyncStores: typeof import("../../api/client.ts").getActiveMobileSyncStores;
 let activeScreen: RenderedMobileScreen | null = null;
 
 beforeAll(async () => {
   await ensureRnModuleMocks();
   MobileSearchScreen = (await import("../../../app/search.tsx")).default;
+  ({ getActiveMobileSyncStores } = await import("../../api/client.ts"));
 });
 
 afterEach(async () => {
@@ -256,5 +258,79 @@ describe("Search zero-query recents UI", () => {
         (call) => call.method === "push" && call.target === "/project/prj_mobile",
       ),
     ).toBe(true);
+  });
+
+  test("filters local offline search by entityType, spaceId, and tag and preserves outline_node.nodeId routing (MA6-09)", async () => {
+    const screen = await renderMobileScreen(<MobileSearchScreen />, {
+      isOnline: false,
+      routeParams: { tag: "mobile" },
+      seedSqliteDocs: [
+        {
+          id: asDocumentId("doc_sqlite_research"),
+          spaceId: asSpaceId("spc_research"),
+          kind: "article",
+          title: "Research Offline Mobile Spec",
+          contentMarkdown: "Offline mobile sync details #mobile",
+        },
+        {
+          id: asDocumentId("doc_sqlite_inbox"),
+          spaceId: asSpaceId("spc_inbox"),
+          kind: "clip",
+          title: "Inbox Mobile Clip",
+          contentMarkdown: "Offline mobile clip note",
+        },
+      ],
+    });
+    activeScreen = screen;
+
+    const stores = await getActiveMobileSyncStores();
+    const docResearch = await stores.replicaStore.getEntity<Record<string, unknown>>(
+      "document",
+      "doc_sqlite_research",
+    );
+    if (docResearch) {
+      await stores.replicaStore.applyEntriesMonotonic([
+        {
+          ...docResearch,
+          data: { ...docResearch.data, tags: ["mobile"] },
+        },
+      ]);
+    }
+    await stores.searchIndex.upsertDocuments([
+      {
+        id: asDocumentId("doc_sqlite_research"),
+        spaceId: asSpaceId("spc_research"),
+        title: "Research Offline Mobile Spec",
+        contentText: "Offline mobile sync details",
+        tags: ["mobile"],
+        updatedAt: "2026-12-08T09:00:00.000Z",
+      },
+      {
+        id: asDocumentId("doc_sqlite_inbox"),
+        spaceId: asSpaceId("spc_inbox"),
+        title: "Inbox Mobile Clip",
+        contentText: "Offline mobile clip note",
+        tags: ["clip"],
+        updatedAt: "2026-12-08T09:00:00.000Z",
+      },
+    ]);
+
+    expect(screen.getByTestId("search-tag-filter-chip")).toBeTruthy();
+    const searchInput = screen.getByTestId("search-text-input") as HTMLInputElement;
+    await screen.changeText(searchInput, "Offline");
+
+    await screen.waitFor(() => screen.queryByTestId("search-result-doc_sqlite_research"));
+    expect(screen.queryByTestId("search-result-doc_sqlite_inbox")).toBeNull();
+
+    // Filter by spaceId -> Inbox hides Research doc; All Spaces restores it.
+    await screen.press(screen.getByTestId("search-space-spc_inbox"));
+    await screen.waitFor(() => screen.queryByTestId("search-result-doc_sqlite_research") === null);
+
+    await screen.press(screen.getByTestId("search-space-spc_research"));
+    await screen.waitFor(() => screen.queryByTestId("search-result-doc_sqlite_research"));
+
+    // Filter by entityType=task hides document results offline.
+    await screen.press(screen.getByTestId("search-filter-task"));
+    await screen.waitFor(() => screen.queryByTestId("search-result-doc_sqlite_research") === null);
   });
 });

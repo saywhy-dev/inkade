@@ -31,6 +31,7 @@ import {
 
 const BANNER_PRIORITY = {
   protocolMismatch: 100,
+  sessionExpired: 95,
   offline: 90,
   conflict: 80,
   threadAlert: 70,
@@ -152,6 +153,7 @@ export function TabsStatusBanners({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const sessionExpired = useAppStore((s) => s.sessionExpired);
 
   const banners = useMemo<readonly MobileBannerItem[]>(() => {
     const candidates: MobileBannerItem[] = [];
@@ -165,6 +167,18 @@ export function TabsStatusBanners({
         actionTestID: "tabs-protocol-mismatch-settings-btn",
         onAction: () => router.push("/settings/sync"),
         testID: "tabs-protocol-mismatch-banner",
+      });
+    }
+    if (sessionExpired) {
+      candidates.push({
+        key: "session-expired",
+        message: t("mobile.connect.reauthRequiredBanner"),
+        tone: "destructive",
+        priority: BANNER_PRIORITY.sessionExpired,
+        actionLabel: t("mobile.connect.reauthButton"),
+        actionTestID: "tabs-reauth-banner-btn",
+        onAction: () => router.push("/connect"),
+        testID: "tabs-reauth-banner",
       });
     }
     if (offlineBanner) {
@@ -220,6 +234,7 @@ export function TabsStatusBanners({
     conflictCount,
     offlineBanner,
     protocolMismatchBlocked,
+    sessionExpired,
     showConflictOnlyBanner,
     t,
     threadAttention,

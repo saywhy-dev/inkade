@@ -23,7 +23,11 @@ import {
 } from "./agenda-format.ts";
 import type { AgendaTaskInput } from "./agenda-entries.ts";
 import { resolveAgendaTaskAccent } from "./agenda-palette.ts";
-import { computeNextWeekIsoDate, computeTomorrowIsoDate } from "../task-helpers.ts";
+import {
+  computeNextWeekIsoDate,
+  computeTomorrowIsoDate,
+  filterWorkflowStatesForTaskScope,
+} from "../task-helpers.ts";
 import { TaskQuickSheetSection, TaskSharedQuickActions } from "../TaskSharedQuickActions.tsx";
 
 const TIME_PRESETS = [9 * 60, 14 * 60, 19 * 60] as const;
@@ -76,6 +80,13 @@ export function MobileAgendaQuickSheet({
   const { theme } = useMobileTheme();
   const tomorrowIso = useMemo(() => computeTomorrowIsoDate(todayIso), [todayIso]);
   const nextWeekIso = useMemo(() => computeNextWeekIsoDate(todayIso), [todayIso]);
+  const scopedWorkflowStates = useMemo(
+    () =>
+      task
+        ? filterWorkflowStatesForTaskScope(workflowStates, task.spaceId, task.projectId)
+        : [],
+    [task, workflowStates],
+  );
   const durationMin = task?.durationMin ?? AGENDA_DEFAULT_DURATION_MIN;
   const accent = task
     ? resolveAgendaTaskAccent(task.priority, task.completed, theme)
@@ -113,7 +124,6 @@ export function MobileAgendaQuickSheet({
 
   const handleOpenDetails = (): void => {
     if (!task) return;
-    onClose();
     onOpenDetails(task.id);
   };
 
@@ -137,7 +147,7 @@ export function MobileAgendaQuickSheet({
             unscheduleTone="destructive"
             onToggleDone={() => onToggleDone(task.id, task.completed)}
             onUnschedule={handleMoveToPool}
-            workflowStates={workflowStates}
+            workflowStates={scopedWorkflowStates}
             statusId={task.statusId}
             statusTestIDPrefix="agenda-quick-status-"
             onChangeStatus={

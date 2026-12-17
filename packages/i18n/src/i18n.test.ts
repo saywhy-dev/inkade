@@ -356,6 +356,20 @@ describe("@inkade/i18n", () => {
         "The editor canvas stopped responding. Your local draft is preserved — reload the editor.",
       ],
       "mobile.editor.reloadEditor": ["重新加载编辑器", "Reload editor"],
+      "mobile.connect.reauthButton": ["重新登录", "Sign in again"],
+      "mobile.common.readOnlyClipHint": [
+        "剪藏文档仅支持阅读、高亮与批注，无法直接改写正文。",
+        "Clipped articles keep body editing read-only. Highlights and notes stay available.",
+      ],
+      "mobile.inbox.briefingRetry": ["重新生成", "Retry briefing"],
+      "mobile.threads.releaseLease": ["释放租约", "Release lease"],
+      "mobile.projects.milestoneDeleteTitle": ["删除这条里程碑？", "Delete this milestone?"],
+      "mobile.library.savedViewReadOnlyNotice": [
+        "保存视图支持客户端只读展示。",
+        "Saved views are read-only here.",
+      ],
+      "mobile.pdf.openExternal": ["在外部应用中打开", "Open externally"],
+      "mobile.offline.quotaExceededTitle": ["本地存储空间已满", "Local storage is full"],
     } as const;
 
     const keys = Object.keys(expected) as (keyof typeof expected)[];

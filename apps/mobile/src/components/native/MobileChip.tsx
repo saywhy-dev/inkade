@@ -20,6 +20,7 @@ export interface MobileChipProps {
   readonly label: string;
   readonly selected?: boolean | undefined;
   readonly onPress?: (() => void) | undefined;
+  readonly onLongPress?: (() => void) | undefined;
   readonly icon?: React.ReactNode | undefined;
   readonly dotColor?: string | undefined;
   readonly count?: number | undefined;
@@ -33,6 +34,7 @@ export function MobileChip({
   label,
   selected = false,
   onPress,
+  onLongPress,
   icon,
   dotColor,
   count,
@@ -45,7 +47,7 @@ export function MobileChip({
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const colors = resolveChipColors(theme, selected, tone);
   const dotStyle = dotColor ? resolveChipDotStyle(dotColor, colors, selected) : null;
-  const interactive = Boolean(onPress) && !disabled;
+  const interactive = Boolean(onPress || onLongPress) && !disabled;
   const hitSlop = resolveCompactHitSlop(COMPACT_CHIP_HEIGHT, resolveMobileTouchTarget(theme), 4);
 
   const handlePress = () => {
@@ -54,15 +56,22 @@ export function MobileChip({
     onPress();
   };
 
+  const handleLongPress = () => {
+    if (!interactive || !onLongPress) return;
+    void triggerSelectionHaptic(hapticsEnabled);
+    onLongPress();
+  };
+
   return (
     <Pressable
       testID={testID}
-      accessibilityRole={onPress ? "button" : undefined}
+      accessibilityRole={onPress || onLongPress ? "button" : undefined}
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected, disabled }}
       disabled={!interactive}
       hitSlop={hitSlop}
       onPress={onPress ? handlePress : undefined}
+      onLongPress={onLongPress ? handleLongPress : undefined}
       style={({ pressed }) => [
         styles.chip,
         {

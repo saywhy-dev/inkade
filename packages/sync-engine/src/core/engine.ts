@@ -16,7 +16,10 @@ import {
 } from "./engine-conflict-resolver.ts";
 import { executeSingleSyncCycle } from "./engine-cycle.ts";
 import {
+  discardBlockedMutation as runDiscardBlockedMutation,
   discardDeadLetter as runDiscardDeadLetter,
+  listBlockedMutations as runListBlockedMutations,
+  retryBlockedMutation as runRetryBlockedMutation,
   retryDeadLetter as runRetryDeadLetter,
   rollbackMergeReview as runRollbackMergeReview,
 } from "./engine-dead-letters.ts";
@@ -388,6 +391,20 @@ export class SyncEngine {
   discardDeadLetter(mutationId: string, options?: DiscardDeadLetterOptions): Promise<void> {
     this.assertNotProtocolMismatchBlocked("discardDeadLetter");
     return runDiscardDeadLetter(this.ctx, mutationId, options);
+  }
+
+  listBlockedMutations(): Promise<OutboxMutationRecord[]> {
+    return runListBlockedMutations(this.ctx);
+  }
+
+  retryBlockedMutation(mutationId: string): Promise<void> {
+    this.assertNotProtocolMismatchBlocked("retryBlockedMutation");
+    return runRetryBlockedMutation(this.ctx, mutationId);
+  }
+
+  discardBlockedMutation(mutationId: string): Promise<void> {
+    this.assertNotProtocolMismatchBlocked("discardBlockedMutation");
+    return runDiscardBlockedMutation(this.ctx, mutationId);
   }
 
   listMergeReviews(): Promise<AutoMergeReviewRecord[]> {

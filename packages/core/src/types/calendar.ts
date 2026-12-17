@@ -113,6 +113,7 @@ export const listCalendarEventsQuerySchema = z.object({
   start: z.string().trim().min(1),
   end: z.string().trim().min(1),
   subscriptionId: calendarSubIdSchema.optional(),
+  timezone: z.string().trim().min(1).max(64).optional(),
 });
 export type ListCalendarEventsQuery = z.input<typeof listCalendarEventsQuerySchema>;
 export type ParsedListCalendarEventsQuery = z.infer<typeof listCalendarEventsQuerySchema>;
@@ -145,6 +146,7 @@ export const listScheduledTasksQuerySchema = z.object({
   spaceId: spaceIdSchema.optional(),
   projectId: projectIdSchema.optional(),
   includeCompleted: z.boolean().optional(),
+  timezone: z.string().trim().min(1).max(64).optional(),
 });
 export type ListScheduledTasksQuery = z.input<typeof listScheduledTasksQuerySchema>;
 

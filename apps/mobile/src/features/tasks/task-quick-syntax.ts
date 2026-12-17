@@ -3,6 +3,7 @@ import {
   TASK_SCHEDULE_SLOTS,
   type CreateTaskInput,
   type ProjectId,
+  type ProjectMilestoneId,
   type QuickTaskSyntaxToken,
   type QuickTaskSyntaxTokenKind,
   type SpaceId,
@@ -42,6 +43,7 @@ export interface MobileTaskCreateInput {
   readonly descriptionMarkdown: string;
   readonly spaceId: SpaceId;
   readonly projectId: ProjectId | null;
+  readonly milestoneId?: ProjectMilestoneId | null | undefined;
   readonly priority: TaskPriority;
   readonly scheduledDate: string | null;
   readonly scheduledSlot: TaskScheduleSlot | null;
@@ -49,6 +51,7 @@ export interface MobileTaskCreateInput {
   readonly durationMin: number | null;
   readonly dueDate: string | null;
   readonly dueTimeMin: number | null;
+  readonly timezone?: string | undefined;
   readonly recurrenceRule: TaskRecurrenceRule | null;
   readonly tags: readonly string[];
 }
@@ -99,6 +102,7 @@ export function buildMobileTaskCreateInput(input: MobileTaskCreateInput): Create
   return {
     spaceId: input.spaceId,
     projectId: input.projectId,
+    ...(input.milestoneId !== undefined ? { milestoneId: input.milestoneId } : {}),
     title: input.title,
     descriptionMarkdown: input.descriptionMarkdown,
     priority: input.priority,
@@ -108,6 +112,7 @@ export function buildMobileTaskCreateInput(input: MobileTaskCreateInput): Create
     durationMin: input.durationMin,
     dueDate: input.dueDate,
     dueTimeMin: input.dueTimeMin,
+    ...(input.timezone !== undefined ? { timezone: input.timezone } : {}),
     recurrenceRule: input.recurrenceRule,
     tags: [...input.tags],
     parseQuickSyntax: false,

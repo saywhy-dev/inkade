@@ -164,3 +164,32 @@ export function computeSpaceProjectStatsRatio(project: ProjectWithTaskStats): nu
   const { totalTaskCount, completedTaskCount } = project.taskStats;
   return totalTaskCount > 0 ? completedTaskCount / totalTaskCount : 0;
 }
+
+/**
+ * Deduplicates pinned documents by ID and excludes pinned/trashed documents from the main
+ * Space Hub document list so pinned docs never render twice in the same tab.
+ */
+export function partitionSpaceHubDocuments(
+  documents: readonly DocumentSummary[],
+  pinnedDocuments: readonly DocumentSummary[],
+): {
+  readonly pinnedDocs: readonly DocumentSummary[];
+  readonly regularDocs: readonly DocumentSummary[];
+} {
+  const pinnedDocs: DocumentSummary[] = [];
+  const pinnedIds = new Set<DocumentId>();
+  for (const doc of pinnedDocuments) {
+    if (doc.trashedAt !== null || pinnedIds.has(doc.id)) continue;
+    pinnedIds.add(doc.id);
+    pinnedDocs.push(doc);
+  }
+
+  const regularDocs: DocumentSummary[] = [];
+  const regularIds = new Set<DocumentId>();
+  for (const doc of documents) {
+    if (doc.trashedAt !== null || pinnedIds.has(doc.id) || regularIds.has(doc.id)) continue;
+    regularIds.add(doc.id);
+    regularDocs.push(doc);
+  }
+  return { pinnedDocs, regularDocs };
+}

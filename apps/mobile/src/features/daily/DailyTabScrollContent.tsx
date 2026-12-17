@@ -33,6 +33,7 @@ export interface DailyTabScrollContentProps {
   readonly dailyDoc: DocumentSummary | null | undefined;
   readonly dailyNodes: readonly OutlineNode[];
   readonly dailyLoading: boolean;
+  readonly canWriteOutline?: boolean | undefined;
   readonly workspaceDocs: readonly DocumentSummary[];
   readonly rolloverTodos: readonly OutlineNode[];
   readonly rolloverPending: boolean;
@@ -63,6 +64,7 @@ export function DailyTabScrollContent({
   dailyDoc,
   dailyNodes,
   dailyLoading,
+  canWriteOutline = true,
   workspaceDocs,
   rolloverTodos,
   rolloverPending,
@@ -135,10 +137,12 @@ export function DailyTabScrollContent({
       {showStream ? (
         <DailyOutlineStream
           documentId={dailyDoc?.id}
+          dailyDate={dailyDoc?.dailyDate ?? undefined}
           selectedDate={selectedDate}
           isViewingToday={isViewingToday}
           nodes={dailyNodes}
           isLoading={dailyLoading}
+          canWrite={canWriteOutline}
           onOpenFullEdit={onOpenDocument}
           onOpenWikilink={onOpenWikilink}
           onClickTag={onClickTag}
@@ -146,6 +150,9 @@ export function DailyTabScrollContent({
       ) : null}
       {showResurfacing ? (
         <DailyResurfacingStrip
+          key={selectedDate}
+          selectedDate={selectedDate}
+          isLoading={dailyLoading}
           documentId={dailyDoc?.id}
           workspaceDocs={workspaceDocs}
           todayDate={todayIso}

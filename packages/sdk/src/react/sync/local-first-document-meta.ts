@@ -193,24 +193,9 @@ export function useLocalFirstPatchDocumentMeta(
 
       const nowIso = new Date().toISOString();
       const updatedDoc = applyOptimisticMetaPatch(existingDoc, vars, nowIso);
-      if (updatedDoc) {
-        if (replicaStore) {
-          await replicaStore.applyEntriesMonotonic([
-            buildReplicaEntityRecord("document", vars.documentId, updatedDoc, {
-              existing: existingEntity,
-              spaceId: updatedDoc.spaceId,
-              scopeRootType: "document",
-              scopeRootId: updatedDoc.id,
-              version: updatedDoc.version,
-              updatedAt: nowIso,
-            }),
-          ]);
-        }
-        await applyOptimisticDocToCaches(queryClient, updatedDoc, replicaStore);
-      }
-
+      let record: Awaited<ReturnType<typeof syncCtx.engine.enqueueMutation>>;
       try {
-        const record = await syncCtx.engine.enqueueMutation({
+        record = await syncCtx.engine.enqueueMutation({
           op: "object.patch",
           entityType: "document",
           entityId: vars.documentId,
@@ -228,20 +213,7 @@ export function useLocalFirstPatchDocumentMeta(
             ...(vars.syncBacklinks !== undefined ? { syncBacklinks: vars.syncBacklinks } : {}),
           },
         });
-        return { document: updatedDoc, mutationId: record.mutationId };
       } catch (error) {
-        // Enqueue failed: roll the optimistic replica/cache write back so the UI does not keep
-        // a change that will never reach the server.
-        if (replicaStore) {
-          if (existingEntity) {
-            await replicaStore.applyEntriesMonotonic([existingEntity]);
-          } else {
-            await replicaStore.deleteEntity("document", vars.documentId);
-          }
-        }
-        if (existingDoc) {
-          queryClient.setQueryData(inkadeQueryKeys.document(vars.documentId), existingDoc);
-        }
         if (isVersionConflict(error)) {
           // Stale optimistic lock: restore the authoritative server document (and replica) so a
           // conflicted metadata patch never leaves speculative title/tags/properties in place.
@@ -252,6 +224,37 @@ export function useLocalFirstPatchDocumentMeta(
         }
         throw error;
       }
+
+      if (updatedDoc) {
+        try {
+          if (replicaStore) {
+            await replicaStore.applyEntriesMonotonic([
+              buildReplicaEntityRecord("document", vars.documentId, updatedDoc, {
+                existing: existingEntity,
+                spaceId: updatedDoc.spaceId,
+                scopeRootType: "document",
+                scopeRootId: updatedDoc.id,
+                version: updatedDoc.version,
+                updatedAt: nowIso,
+              }),
+            ]);
+          }
+          await applyOptimisticDocToCaches(queryClient, updatedDoc, replicaStore);
+        } catch (replicaErr) {
+          if (replicaStore) {
+            if (existingEntity) {
+              await replicaStore.applyEntriesMonotonic([existingEntity]).catch(() => undefined);
+            } else {
+              await replicaStore.deleteEntity("document", vars.documentId).catch(() => undefined);
+            }
+          }
+          if (existingDoc) {
+            queryClient.setQueryData(inkadeQueryKeys.document(vars.documentId), existingDoc);
+          }
+          throw replicaErr;
+        }
+      }
+      return { document: updatedDoc, mutationId: record.mutationId };
     },
   });
 }
@@ -305,6 +308,13 @@ export function useLocalFirstTrashRestoreDocument(
         ? { ...existingDoc, trashedAt: vars.action === "trash" ? nowIso : null, updatedAt: nowIso }
         : null;
 
+      const record = await syncCtx.engine.enqueueMutation({
+        op: "object.lifecycle",
+        entityType: "document",
+        entityId: vars.documentId,
+        transition: vars.action,
+      });
+
       if (updatedDoc) {
         if (replicaStore) {
           await replicaStore.applyEntriesMonotonic([
@@ -320,13 +330,12 @@ export function useLocalFirstTrashRestoreDocument(
         }
         await applyOptimisticDocToCaches(queryClient, updatedDoc, replicaStore);
       }
-
-      const record = await syncCtx.engine.enqueueMutation({
-        op: "object.lifecycle",
-        entityType: "document",
-        entityId: vars.documentId,
-        transition: vars.action,
-      });
+      await Promise.all(
+        inkadeInvalidations.documentChanged(queryClient, {
+          documentId: vars.documentId,
+          kind: updatedDoc?.kind ?? existingDoc?.kind,
+        }),
+      );
       return { document: updatedDoc, mutationId: record.mutationId };
     },
   });

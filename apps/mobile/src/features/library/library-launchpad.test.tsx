@@ -1,6 +1,8 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { asSavedViewId, asSpaceId, asWorkspaceId, type SavedView } from "@inkade/core";
+import { asDocumentId, asSavedViewId, asSpaceId, asWorkspaceId, type SavedView } from "@inkade/core";
+import { enUS } from "@inkade/i18n";
 import React from "react";
+import { createMobileSeedState } from "../../test-utils/rn-mock-client.ts";
 import { ensureRnModuleMocks } from "../../test-utils/rn-module-mocks.ts";
 import {
   renderMobileScreen,
@@ -8,11 +10,13 @@ import {
 } from "../../test-utils/rn-screen-harness.tsx";
 
 let LibraryTabScreen: React.ComponentType;
+let getActiveMobileSyncStores: typeof import("../../api/client.ts").getActiveMobileSyncStores;
 let activeScreen: RenderedMobileScreen | null = null;
 
 beforeAll(async () => {
   await ensureRnModuleMocks();
   LibraryTabScreen = (await import("../../../app/(tabs)/library.tsx")).default;
+  ({ getActiveMobileSyncStores } = await import("../../api/client.ts"));
 });
 
 afterEach(async () => {
@@ -92,5 +96,96 @@ describe("Library Domain 3 Launchpad & navigation", () => {
     await screen.press(screen.getByTestId("library-view-filter-btn"));
     await screen.waitFor(() => screen.queryByTestId("library-view-sheet"));
     expect(screen.getByTestId("library-mode-documents")).toBeTruthy();
+  });
+
+  test("Trash restore refreshes list immediately and hard delete prunes SQLite replica and FTS index (MA6-20)", async () => {
+    const baseSeed = createMobileSeedState();
+    const screen = await renderMobileScreen(<LibraryTabScreen />, {
+      routeParams: { view: "trash" },
+      seedData: {
+        whoami: {
+          ...baseSeed.whoami,
+          scope: { ...baseSeed.whoami.scope, permission: "admin", denyHardDelete: false },
+          effectiveSummary: {
+            ...baseSeed.whoami.effectiveSummary,
+            permission: "admin",
+            denyHardDelete: false,
+          },
+        },
+      },
+      seedSqliteDocs: [
+        {
+          id: asDocumentId("doc_trashed_1"),
+          spaceId: asSpaceId("spc_research"),
+          title: "Archived Legacy Draft",
+          contentMarkdown: "Old draft ready for restore.",
+        },
+      ],
+    });
+    activeScreen = screen;
+
+    const stores = await getActiveMobileSyncStores();
+    await stores.searchIndex.upsertDocuments([
+      {
+        id: asDocumentId("doc_trashed_1"),
+        spaceId: asSpaceId("spc_research"),
+        title: "Archived Legacy Draft",
+        contentText: "Old draft ready for restore.",
+        tags: [],
+        updatedAt: "2026-12-08T09:00:00.000Z",
+      },
+    ]);
+
+    await screen.waitFor(() => screen.queryByTestId("trash-row-doc_trashed_1"));
+
+    // Hard delete prunes both replicaStore and searchIndex.
+    await screen.press(screen.getByTestId("trash-hard-delete-doc_trashed_1"));
+    await screen.waitFor(() => screen.queryByTestId("trash-hard-delete-confirm-sheet"));
+    await screen.press(screen.getByTestId("trash-hard-delete-confirm-btn"));
+
+    await screen.waitFor(() => screen.queryByText(enUS.trash.hardDeletedToast));
+    expect(screen.queryByTestId("trash-row-doc_trashed_1")).toBeNull();
+    await screen.waitFor(async () =>
+      (await stores.replicaStore.getEntity("document", "doc_trashed_1")) === null ? true : null,
+    );
+    expect(await stores.searchIndex.search("Legacy")).toEqual([]);
+  });
+
+  test("Trash restore removes restored row immediately and supports Saved View partial-filter notice", async () => {
+    const partialView: SavedView = {
+      id: asSavedViewId("viw_partial"),
+      workspaceId: asWorkspaceId("ws_main"),
+      targetEntityType: "document",
+      name: "Complex View",
+      filter: {
+        spaceId: asSpaceId("spc_research"),
+        pinnedOnly: true,
+        rules: [{ dimId: "status", operator: "is", values: ["active"] }],
+      },
+      displayMode: "table",
+      groupByField: null,
+      visibleColumns: null,
+      columnWidths: null,
+      sortRules: null,
+      sortOrder: 0,
+      createdAt: "2026-12-08T00:00:00.000Z",
+      updatedAt: "2026-12-08T00:00:00.000Z",
+    };
+    const screen = await renderMobileScreen(<LibraryTabScreen />, {
+      seedData: { savedViews: [partialView] },
+    });
+    activeScreen = screen;
+
+    await screen.waitFor(() => screen.queryByTestId("library-saved-view-viw_partial"));
+    await screen.press(screen.getByTestId("library-saved-view-viw_partial"));
+    await screen.waitFor(() => screen.queryByTestId("library-saved-view-banner"));
+    expect(screen.getByTestId("library-saved-view-banner").textContent).toContain(
+      enUS.mobile.library.savedViewPartialNotice,
+    );
+
+    await screen.press(screen.getByTestId("library-seg-trash"));
+    await screen.waitFor(() => screen.queryByTestId("trash-row-doc_trashed_1"));
+    await screen.press(screen.getByTestId("trash-restore-doc_trashed_1"));
+    await screen.waitFor(() => screen.queryByTestId("trash-row-doc_trashed_1") === null);
   });
 });

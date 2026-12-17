@@ -3,7 +3,6 @@ import {
   asWorkflowStateId,
   asWorkspaceId,
   type WorkflowStateCategory,
-  type WorkflowStateId,
   type WorkflowStateRecord,
 } from "@inkade/core";
 import { MemoryReplicaStore } from "@inkade/sync-engine";
@@ -73,19 +72,25 @@ describe("resolveTaskStatusIdForCategory", () => {
     expect(resolved).toBeNull();
   });
 
-  it("keeps an open state as the last-resort fallback so task creation still has a bucket", async () => {
+  it("never substitutes an open state when only closed categories are requested", async () => {
     const store = await makeReplicaStore([
       makeState("wst_done", "completed"),
       makeState("wst_progress", "started"),
     ]);
 
-    const resolved: WorkflowStateId | null = await resolveTaskStatusIdForCategory(
+    const resolvedClosed = await resolveTaskStatusIdForCategory(
       store,
       new QueryClient(),
       ["canceled"],
     );
+    expect(resolvedClosed).toBeNull();
 
-    expect(resolved).toBe(asWorkflowStateId("wst_progress"));
+    const resolvedOpen = await resolveTaskStatusIdForCategory(
+      store,
+      new QueryClient(),
+      ["unstarted", "backlog", "triage"],
+    );
+    expect(resolvedOpen).toBe(asWorkflowStateId("wst_progress"));
   });
 
   it("falls back to the cached workflow-state query when the replica has no states yet", async () => {

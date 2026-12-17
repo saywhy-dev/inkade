@@ -135,6 +135,7 @@ export default function NativeDailyTabScreen(): React.ReactElement {
           dailyDoc={state.dailyDoc}
           dailyNodes={state.dailyNodes}
           dailyLoading={state.dailyLoading}
+          canWriteOutline={state.canWriteOutline}
           workspaceDocs={state.workspaceDocs}
           rolloverTodos={state.rolloverTodos}
           rolloverPending={state.rolloverPending}
@@ -153,11 +154,13 @@ export default function NativeDailyTabScreen(): React.ReactElement {
           onJumpToday={() => state.setSelectedDate(state.todayIso)}
         />
       ) : null}
-      {state.quickAppendOpen && isFocused ? (
+      {state.quickAppendOpen && isFocused && state.canQuickAppend ? (
         <DailyQuickAppendDock
           draftText={state.draftText}
           isViewingToday={state.isViewingToday}
           isPending={state.dailyAppendPending}
+          isDailyLoading={state.dailyLoading}
+          canAppend={state.canQuickAppend}
           keyboardHeight={keyboardHeight}
           appendBottomOffset={appendBottomOffset}
           hapticsEnabled={state.hapticsEnabled}

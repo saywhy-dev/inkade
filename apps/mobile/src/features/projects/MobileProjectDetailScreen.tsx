@@ -13,7 +13,7 @@ import { CheckSquareIcon } from "@solar-icons/react-native/linear/check-square";
 import { FolderIcon } from "@solar-icons/react-native/linear/folder";
 import { PenIcon } from "@solar-icons/react-native/linear/pen";
 import { router } from "expo-router";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import {
   InsetGroup,
@@ -26,9 +26,12 @@ import {
   MobileScreen,
   MobileSegmentedControl,
   MobileTaskCheckbox,
+  resolveCompactHitSlop,
+  resolveMobileTouchTarget,
   type MobileHeaderAction,
   type MobileSegmentedOption,
 } from "../../components/native/index.ts";
+import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { selectActiveSpaces } from "../../lib/view-models.ts";
 import {
@@ -119,6 +122,11 @@ export function MobileProjectDetailScreen({
 
   const [activeTab, setActiveTab] = useState<ProjectDetailTab>("tasks");
   const [editOpen, setEditOpen] = useState(false);
+
+  useEffect(() => {
+    setActiveTab("tasks");
+    setEditOpen(false);
+  }, [projectId]);
 
   const projectQuery = useInkadeProject(projectId, {
     enabled: isConnected && Boolean(projectId),
@@ -214,8 +222,8 @@ export function MobileProjectDetailScreen({
       .then(() => {
         showToast({ message: t("mobile.tasks.statusUpdatedToast"), tone: "success" });
       })
-      .catch(() => {
-        showToast({ message: t("common.unknownError"), tone: "error" });
+      .catch((err) => {
+        showToast({ message: formatErrorMessage(err, t), tone: "error" });
       });
   };
 
@@ -313,6 +321,7 @@ export function MobileProjectDetailScreen({
               testID="project-space-breadcrumb"
               accessibilityRole="button"
               accessibilityLabel={`${t("mobile.projects.spaceBreadcrumb")}: ${space.name}`}
+              hitSlop={resolveCompactHitSlop(22, resolveMobileTouchTarget(theme), 8)}
               onPress={() => {
                 void triggerSelectionHaptic(hapticsEnabled);
                 router.push(buildMobileSpaceRoutePath(space.id));

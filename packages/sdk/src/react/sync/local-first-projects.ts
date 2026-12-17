@@ -142,6 +142,13 @@ async function runCreateProject(
     updatedAt: nowIso,
   };
 
+  const record = await deps.syncCtx.engine.enqueueMutation({
+    op: "object.upsert",
+    entityType: "project",
+    entityId: projectId,
+    payload: vars.input,
+  });
+
   if (replicaStore) {
     await replicaStore.applyEntriesMonotonic([
       buildReplicaEntityRecord("project", projectId, optimistic, {
@@ -159,13 +166,6 @@ async function runCreateProject(
     taskStats: EMPTY_PROJECT_TASK_STATS,
   };
   deps.queryClient.setQueryData(inkadeQueryKeys.project(projectId), optimisticWithStats);
-
-  const record = await deps.syncCtx.engine.enqueueMutation({
-    op: "object.upsert",
-    entityType: "project",
-    entityId: projectId,
-    payload: vars.input,
-  });
   if (deps.syncCtx.engine.getState().online) {
     // Wait for server commit when online so immediate navigation to `/projects/:id` hits
     // authoritative unique keyPrefix allocation and avoids 404 races on child sub-queries.
@@ -232,6 +232,15 @@ async function runUpdateProject(
       }
     : null;
 
+  const baseVersion = vars.baseVersion ?? existing?.version;
+  const record = await deps.syncCtx.engine.enqueueMutation({
+    op: "object.patch",
+    entityType: "project",
+    entityId: vars.projectId,
+    ...(baseVersion !== undefined ? { expectedVersion: baseVersion } : {}),
+    patch: vars.patch,
+  });
+
   if (updated && replicaStore) {
     await replicaStore.applyEntriesMonotonic([
       buildReplicaEntityRecord("project", vars.projectId, updated, {
@@ -254,15 +263,6 @@ async function runUpdateProject(
       withPreservedProjectTaskStats(deps.queryClient, updated),
     );
   }
-
-  const baseVersion = vars.baseVersion ?? existing?.version;
-  const record = await deps.syncCtx.engine.enqueueMutation({
-    op: "object.patch",
-    entityType: "project",
-    entityId: vars.projectId,
-    ...(baseVersion !== undefined ? { expectedVersion: baseVersion } : {}),
-    patch: vars.patch,
-  });
   if (
     vars.patch.guidanceDocId !== undefined ||
     vars.patch.descriptionDocId !== undefined ||
@@ -282,6 +282,12 @@ async function runRemoveProject(
     await Promise.all(inkadeInvalidations.projectChanged(deps.queryClient, projectId));
     return { mutationId: null };
   }
+  const record = await deps.syncCtx.engine.enqueueMutation({
+    op: "object.lifecycle",
+    entityType: "project",
+    entityId: projectId,
+    transition: "delete",
+  });
   const replicaStore = deps.syncCtx.replicaStore;
   if (replicaStore) {
     await replicaStore.deleteByRoot("project", projectId);
@@ -289,12 +295,6 @@ async function runRemoveProject(
     await syncProjectListCaches(deps.queryClient, replicaStore);
   }
   deps.queryClient.removeQueries({ queryKey: inkadeQueryKeys.project(projectId) });
-  const record = await deps.syncCtx.engine.enqueueMutation({
-    op: "object.lifecycle",
-    entityType: "project",
-    entityId: projectId,
-    transition: "delete",
-  });
   return { mutationId: record.mutationId };
 }
 
@@ -349,6 +349,12 @@ async function runUpsertMilestone(
         }
       : null;
 
+  const record = await deps.syncCtx.engine.enqueueMutation({
+    op: "object.upsert",
+    entityType: "project_milestone",
+    entityId: milestoneId,
+    payload: { ...vars.input, projectId: vars.projectId },
+  });
   if (milestone && replicaStore) {
     await replicaStore.applyEntriesMonotonic([
       buildReplicaEntityRecord("project_milestone", milestoneId, milestone, {
@@ -361,12 +367,6 @@ async function runUpsertMilestone(
       }),
     ]);
   }
-  const record = await deps.syncCtx.engine.enqueueMutation({
-    op: "object.upsert",
-    entityType: "project_milestone",
-    entityId: milestoneId,
-    payload: { ...vars.input, projectId: vars.projectId },
-  });
   if (milestone) {
     deps.queryClient.setQueryData<readonly ProjectMilestoneRecord[]>(
       inkadeQueryKeys.projectMilestones(vars.projectId),
@@ -392,7 +392,6 @@ async function runRemoveMilestone(
     await Promise.all(inkadeInvalidations.projectChanged(deps.queryClient, vars.projectId));
     return { mutationId: null };
   }
-  await deps.syncCtx.replicaStore?.deleteEntity("project_milestone", vars.milestoneId);
   const record = await deps.syncCtx.engine.enqueueMutation({
     op: "object.lifecycle",
     entityType: "project_milestone",
@@ -400,6 +399,7 @@ async function runRemoveMilestone(
     transition: "delete",
     transitionParams: { projectId: vars.projectId },
   });
+  await deps.syncCtx.replicaStore?.deleteEntity("project_milestone", vars.milestoneId);
   deps.queryClient.setQueryData<readonly ProjectMilestoneRecord[]>(
     inkadeQueryKeys.projectMilestones(vars.projectId),
     (prev) => (prev ? prev.filter((m) => m.id !== vars.milestoneId) : prev),

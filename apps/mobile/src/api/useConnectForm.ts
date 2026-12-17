@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { formatErrorMessage } from "../lib/errors.ts";
 import { triggerOutcomeHaptic } from "../lib/haptics.ts";
+import { consumePendingDeepLink } from "../shell/pending-deep-link.ts";
 import { normalizeServerBaseUrl } from "../lib/url.ts";
 import { formatPrincipalDisplayName } from "../lib/view-models.ts";
 import {
@@ -14,9 +15,13 @@ import {
 import { useAppStore } from "../store/app-store.ts";
 import {
   createConfiguredInkadeClient,
+  hasMobileUnsyncedLocalWork,
   mobileQueryClient,
   purgeMobileLocalSessionData,
+  resumeMobileSessionAfterRelogin,
 } from "./client.ts";
+import { getMobileSessionLifecycleController } from "./mobile-session-lifecycle.ts";
+import { resolveReconnectDisposition } from "./reconnect-disposition.ts";
 
 export const AUTH_MODE_OPTIONS: ReadonlyArray<{
   readonly mode: MobileAuthMode;
@@ -56,7 +61,10 @@ export function useConnectForm() {
   const connectionError = useAppStore((s) =>
     s.connection.status === "error" ? s.connection.message : null,
   );
+  const sessionExpired = useAppStore((s) => s.sessionExpired);
+  const sessionExpiredMessage = useAppStore((s) => s.sessionExpiredMessage);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+  const [postConnectRoute, setPostConnectRoute] = useState<string | null>(null);
 
   const [form, setForm] = useState<ConnectFormState>({
     serverUrl: "http://127.0.0.1:3456",
@@ -132,22 +140,57 @@ export function useConnectForm() {
       await client.bootstrap.health();
       const whoami = await client.auth.whoami();
 
-      // Always purge local caches/replica/outbox session state before committing new credentials
-      // so switching tokens, auth modes, or servers never leaks cached data across principals.
-      await purgeMobileLocalSessionData();
+      const appState = useAppStore.getState();
+      const lifecycleSnap = getMobileSessionLifecycleController().getSnapshot();
+      const previousCreds = await loadCredentials().catch(() => null);
+      const isRecoverableExpired =
+        appState.sessionExpired || lifecycleSnap.phase === "paused_session_expired";
+      const unsyncedWork = isRecoverableExpired ? await hasMobileUnsyncedLocalWork() : false;
+
+      const disposition = resolveReconnectDisposition({
+        previousConnection: appState.connection,
+        previousLifecycleIdentity: lifecycleSnap.identity,
+        previousLifecyclePhase: lifecycleSnap.phase,
+        previousCreds,
+        sessionExpired: appState.sessionExpired,
+        nextBaseUrl: normalized,
+        nextAuthMode: form.authMode,
+        nextToken: tokenOpt,
+        nextWhoami: whoami,
+        hasUnsyncedWork: unsyncedWork,
+      });
+
+      if (disposition === "block_principal_mismatch") {
+        void triggerOutcomeHaptic(hapticsEnabled, "error");
+        setField("localError", t("mobile.connect.reauthPrincipalMismatch"));
+        return;
+      }
+
+      if (disposition === "purge_and_connect") {
+        // Purge local caches/replica/outbox session state before committing new credentials
+        // so switching tokens, auth modes, or servers never leaks cached data across principals.
+        await purgeMobileLocalSessionData();
+      }
 
       await saveCredentials({
         baseUrl: normalized,
         authMode: form.authMode,
         ...(tokenOpt ? { token: tokenOpt } : {}),
       });
-      mobileQueryClient.clear();
+      if (disposition === "purge_and_connect") {
+        mobileQueryClient.clear();
+      }
+      const nextRoute = consumePendingDeepLink() ?? "/(tabs)/daily";
+      setPostConnectRoute(nextRoute);
       useAppStore.getState().setConnectionReady({
         baseUrl: normalized,
         authMode: form.authMode,
         ...(tokenOpt ? { token: tokenOpt } : {}),
         whoami,
       });
+      if (disposition === "resume_same_principal") {
+        await resumeMobileSessionAfterRelogin();
+      }
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       useAppStore.getState().showToast({
         message: t("mobile.connect.connectionSuccess", {
@@ -156,7 +199,7 @@ export function useConnectForm() {
         }),
         tone: "success",
       });
-      router.replace("/(tabs)/daily");
+      router.replace(nextRoute);
     } catch (error) {
       void triggerOutcomeHaptic(hapticsEnabled, "error");
       const msg = formatErrorMessage(error, t);
@@ -175,6 +218,9 @@ export function useConnectForm() {
     clipboardServerUrl,
     applyClipboardServerUrl,
     displayedError: form.localError ?? connectionError,
+    sessionExpired,
+    sessionExpiredMessage,
+    postConnectRoute,
     handleConnect,
   };
 }

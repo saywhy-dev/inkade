@@ -79,6 +79,7 @@ export default function LibraryTabScreen(): React.ReactElement {
             activeSpaces={state.activeSpaces}
             selectedSpaceId={state.selectedSpaceId}
             savedViews={state.savedViews}
+            activeSavedView={state.activeSavedView}
             spaceById={state.spaceById}
             hapticsEnabled={state.hapticsEnabled}
             readingProgressMap={state.readingProgressMap}
@@ -89,6 +90,7 @@ export default function LibraryTabScreen(): React.ReactElement {
             onRetry={() => void state.docsQuery.refetch()}
             onLoadMore={() => void state.docsQuery.fetchNextPage()}
             onPressSavedView={state.handleApplySavedView}
+            onClearSavedView={state.handleClearSavedViewFilter}
           />
         ) : null}
         {state.viewMode === "projects" ? (

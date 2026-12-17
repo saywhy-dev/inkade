@@ -22,11 +22,13 @@ import { resolveAgendaTaskAccent } from "./agenda-palette.ts";
 
 export interface MobileAgendaUnscheduledPoolProps {
   readonly tasks: readonly AgendaTaskInput[];
+  readonly canWriteTask?: ((taskId: string) => boolean) | undefined;
   readonly onScheduleTask: (taskId: string) => void;
 }
 
 export function MobileAgendaUnscheduledPool({
   tasks,
+  canWriteTask,
   onScheduleTask,
 }: MobileAgendaUnscheduledPoolProps): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -68,6 +70,7 @@ export function MobileAgendaUnscheduledPool({
           {tasks.map((task, idx) => {
             const accent = resolveAgendaTaskAccent(task.priority, task.completed, theme);
             const duration = task.durationMin ?? AGENDA_DEFAULT_DURATION_MIN;
+            const canSchedule = canWriteTask?.(task.id) ?? true;
             return (
               <MobileRow
                 key={task.id}
@@ -75,19 +78,23 @@ export function MobileAgendaUnscheduledPool({
                 surface="canvas"
                 inset="none"
                 showDivider={idx < tasks.length - 1}
-                accessibilityLabel={`${task.title} · ${t("mobile.agenda.scheduleChip")}`}
+                accessibilityLabel={
+                  canSchedule ? `${task.title} · ${t("mobile.agenda.scheduleChip")}` : task.title
+                }
                 title={task.title}
                 subtitle={formatAgendaDuration(t, duration)}
                 leading={<View style={[styles.dot, { backgroundColor: accent }]} />}
                 trailing={
-                  <MobileBadge
-                    tone="accent"
-                    size="sm"
-                    icon={<ClockCircleIcon size={12} color={theme.colors.actionTint} />}
-                    label={t("mobile.agenda.scheduleChip")}
-                  />
+                  canSchedule ? (
+                    <MobileBadge
+                      tone="accent"
+                      size="sm"
+                      icon={<ClockCircleIcon size={12} color={theme.colors.actionTint} />}
+                      label={t("mobile.agenda.scheduleChip")}
+                    />
+                  ) : undefined
                 }
-                onPress={() => onScheduleTask(task.id)}
+                onPress={canSchedule ? () => onScheduleTask(task.id) : undefined}
               />
             );
           })}

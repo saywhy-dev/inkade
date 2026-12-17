@@ -5,7 +5,6 @@
  */
 import {
   asTaskId,
-  todayLocalDateString,
   type ProjectId,
   type TaskId,
   type TaskRecord,
@@ -19,13 +18,20 @@ import {
 } from "@inkade/sdk/react";
 import React, { useCallback, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
+import { useSerialSheetTransition } from "../../../components/native/index.ts";
+import { useMobileWriteAccess } from "../../../lib/useMobileWriteAccess.ts";
 import { selectActiveSpaces } from "../../../lib/view-models.ts";
 import { useAppStore } from "../../../store/app-store.ts";
 import { useMobileTheme } from "../../../theme/ThemeProvider.tsx";
 import { TaskCreateSheet } from "../TaskCreateSheet.tsx";
+import {
+  localIsoDateRangeToUtcBounds,
+  resolveDeviceTimeZone,
+} from "../task-helpers.ts";
 import type { MobileTaskCreateInput } from "../task-quick-syntax.ts";
 import { useInfiniteMobileTasks } from "../useInfiniteMobileTasks.ts";
 import { useMobileTaskActions } from "../useMobileTaskActions.ts";
+import { useTodayLocalIso } from "../useTodayLocalIso.ts";
 import {
   AGENDA_DEFAULT_DURATION_MIN,
   type AgendaRangeMode,
@@ -61,11 +67,13 @@ export function MobileAgendaView({
   const { theme } = useMobileTheme();
   const isConnected = useAppStore((s) => s.connection.status === "connected");
   const isOnline = useAppStore((s) => s.isOnline);
+  const todayIso = useTodayLocalIso();
   const [mode, setMode] = useState<AgendaRangeMode>("day");
-  const [focusDate, setFocusDate] = useState<string>(() => todayLocalDateString());
+  const [focusDate, setFocusDate] = useState<string>(() => todayIso);
   const [createSlot, setCreateSlot] = useState<AgendaCreateSlot | null>(null);
   const nowMinute = useAgendaNowMinute();
 
+  const writeAccess = useMobileWriteAccess({ entityType: "task" });
   const tasksQuery = useInfiniteMobileTasks(
     { includeCompleted: true, ...(projectId ? { projectId } : {}) },
     { enabled: isConnected },
@@ -74,10 +82,19 @@ export function MobileAgendaView({
   const projectsQuery = useInkadeProjects({ includeArchived: false }, { enabled: isConnected });
   const workflowQuery = useInkadeWorkflowStates({}, { enabled: isConnected });
   const range = useMemo(() => resolveAgendaDateRange(focusDate, mode), [focusDate, mode]);
+  const deviceTimeZone = useMemo(() => resolveDeviceTimeZone(), []);
+  const calendarBounds = useMemo(
+    () => localIsoDateRangeToUtcBounds(range.startDate, range.endDate),
+    [range.endDate, range.startDate],
+  );
   // External ICS events only exist server-side (no offline replica), so skip the fetch
   // while offline instead of failing a query that can never be satisfied locally.
   const calendarQuery = useInkadeCalendarEvents(
-    { start: range.startDate, end: range.endDate },
+    {
+      start: calendarBounds.start,
+      end: calendarBounds.end,
+      timezone: deviceTimeZone,
+    },
     { enabled: isConnected && isOnline },
   );
   const actions = useMobileTaskActions();
@@ -98,37 +115,53 @@ export function MobileAgendaView({
     () => selectActiveSpaces(spacesQuery.data ?? []),
     [spacesQuery.data],
   );
+  const writableSpaces = useMemo(
+    () => activeSpaces.filter((space) => writeAccess.canWriteInSpace(space.id)),
+    [activeSpaces, writeAccess],
+  );
   const projects = useMemo(
     () => (projectsQuery.data ?? []).filter((project) => project.archivedAt === null),
     [projectsQuery.data],
   );
+  const writableProjects = useMemo(
+    () => projects.filter((project) => writeAccess.canWriteInSpace(project.spaceId)),
+    [projects, writeAccess],
+  );
   const workflowStates = useMemo(() => workflowQuery.data ?? [], [workflowQuery.data]);
+  const canCreate = writeAccess.canWrite && writableSpaces.length > 0;
+  const canWriteTask = useCallback(
+    (taskId: string): boolean => {
+      const task = taskById.get(taskId);
+      return Boolean(task && writeAccess.canWrite && writeAccess.canWriteInSpace(task.spaceId));
+    },
+    [taskById, writeAccess],
+  );
 
   const handleToggleDone = useCallback(
     (taskId: string, completed: boolean): void => {
       const task = taskById.get(taskId);
-      if (!task) return;
+      if (!task || !canWriteTask(taskId)) return;
       void actions.toggleTaskDone(task, completed);
     },
-    [actions, taskById],
+    [actions, canWriteTask, taskById],
   );
 
   const handleReschedule = useCallback(
     (taskId: string, patch: AgendaSchedulePatch): void => {
       const task = taskById.get(taskId);
-      if (!task) return;
+      if (!task || !canWriteTask(taskId)) return;
       void actions.rescheduleTask(task, patch);
     },
-    [actions, taskById],
+    [actions, canWriteTask, taskById],
   );
 
   const handleChangeStatus = useCallback(
     (taskId: string, statusId: WorkflowStateId): void => {
       const task = taskById.get(taskId);
-      if (!task) return;
+      if (!task || !canWriteTask(taskId)) return;
       void actions.updateTaskStatus(task, statusId);
     },
-    [actions, taskById],
+    [actions, canWriteTask, taskById],
   );
 
   const handleOpenDetail = useCallback(
@@ -138,9 +171,13 @@ export function MobileAgendaView({
     [onOpenTaskDetail],
   );
 
-  const handleCreateAt = useCallback((date: string, startMin: number): void => {
-    setCreateSlot({ date, startMin });
-  }, []);
+  const handleCreateAt = useCallback(
+    (date: string, startMin: number): void => {
+      if (!canCreate) return;
+      setCreateSlot({ date, startMin });
+    },
+    [canCreate],
+  );
 
   const handleCreateTask = useCallback(
     (input: MobileTaskCreateInput): Promise<boolean> => actions.createFirstClassTask(input),
@@ -152,17 +189,23 @@ export function MobileAgendaView({
     onCloseCreateSheet?.();
   }, [onCloseCreateSheet]);
 
+  const activeCreateSheet = useSerialSheetTransition(
+    canCreate && (createSlot !== null || createSheetVisible) ? "create" : null,
+  );
+
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.canvas }]}>
       <MobileAgendaSurface
         tasks={tasks}
         events={events}
-        todayIso={todayLocalDateString()}
+        todayIso={todayIso}
         nowMinute={nowMinute}
         mode={mode}
         activePane={activePane}
         focusDate={focusDate}
         workflowStates={workflowStates}
+        canCreate={canCreate}
+        canWriteTask={canWriteTask}
         onChangeMode={setMode}
         onChangeFocusDate={setFocusDate}
         onRequestTimeline={onRequestTimeline}
@@ -173,10 +216,10 @@ export function MobileAgendaView({
         onOpenTaskDetail={handleOpenDetail}
       />
       <TaskCreateSheet
-        visible={createSlot !== null || createSheetVisible}
-        spaces={activeSpaces}
-        projects={projects}
-        defaultSpaceId={activeSpaces[0]?.id ?? null}
+        visible={activeCreateSheet === "create"}
+        spaces={writableSpaces}
+        projects={writableProjects}
+        defaultSpaceId={writableSpaces[0]?.id ?? null}
         defaultProjectId={projectId}
         defaultScheduledDate={createSlot?.date ?? focusDate}
         defaultScheduledStartMin={createSlot?.startMin ?? null}

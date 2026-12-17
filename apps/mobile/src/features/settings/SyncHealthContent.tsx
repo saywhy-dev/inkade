@@ -1,11 +1,13 @@
 import { formatRelativeTime } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
+  useOptionalSyncEngine,
   useSyncConflicts,
   useSyncDeadLetters,
   useSyncEngineState,
   useSyncProtocolMismatch,
 } from "@inkade/sdk/react";
+import { useQueryClient } from "@tanstack/react-query";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
 import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
 import { ShieldWarningIcon } from "@solar-icons/react-native/linear/shield-warning";
@@ -29,6 +31,7 @@ import {
   MobileRow,
   MobileSectionHeader,
 } from "../../components/native/index.ts";
+import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -53,6 +56,8 @@ export function SyncHealthContent({
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
 
+  const syncCtx = useOptionalSyncEngine();
+  const queryClient = useQueryClient();
   const syncState = useSyncEngineState();
   const mismatch = useSyncProtocolMismatch();
   const { conflicts } = useSyncConflicts();
@@ -62,6 +67,10 @@ export function SyncHealthContent({
     deadLetterMutationCount,
   );
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+  const [recheckingProtocol, setRecheckingProtocol] = useState(false);
+  const [discardingProtocol, setDiscardingProtocol] = useState(false);
+  const [discardError, setDiscardError] = useState<string | null>(null);
+  const [clearingCache, setClearingCache] = useState(false);
 
   const effectivePending = syncState?.pendingCount ?? pendingMutationCount;
   const conflictCount = Math.max(conflicts.length, syncState?.conflictCount ?? 0);
@@ -78,23 +87,89 @@ export function SyncHealthContent({
     : t("sync.neverSynced");
 
   const handleConfirmDiscardAndReset = useCallback((): void => {
+    setDiscardError(null);
     setConfirmDiscardOpen(true);
   }, []);
 
-  const handleClearCache = useCallback((): void => {
-    mobileQueryClient.clear();
-    void getActiveMobileSyncStores()
-      .then(async (stores) => {
-        await Promise.all([
-          stores.replicaStore.selfHealReset().catch(() => undefined),
-          stores.searchIndex.clear().catch(() => undefined),
-        ]);
-        useAppStore.getState().bumpWebRefresh();
-      })
-      .catch(() => undefined);
-    void triggerOutcomeHaptic(hapticsEnabled, "success");
-    showToast({ message: t("mobile.settings.cacheClearedToast"), tone: "success" });
-  }, [hapticsEnabled, showToast, t]);
+  const handleRecheckProtocol = useCallback(async (): Promise<void> => {
+    if (recheckingProtocol || discardingProtocol) return;
+    setRecheckingProtocol(true);
+    try {
+      const report = await mismatch.recheckProtocolCompatibility();
+      if (report && !report.blocked) {
+        void triggerOutcomeHaptic(hapticsEnabled, "success");
+        showToast({ message: t("mobile.settings.protocolCompatible"), tone: "success" });
+      } else if (report?.blocked) {
+        void triggerOutcomeHaptic(hapticsEnabled, "warning");
+        showToast({ message: t("mobile.offline.protocolBlockedNotice"), tone: "warning" });
+      }
+    } catch (err) {
+      void triggerOutcomeHaptic(hapticsEnabled, "error");
+      showToast({ message: formatErrorMessage(err, t), tone: "error" });
+    } finally {
+      setRecheckingProtocol(false);
+    }
+  }, [discardingProtocol, hapticsEnabled, mismatch, recheckingProtocol, showToast, t]);
+
+  const handleDiscardProtocolMismatch = useCallback(async (): Promise<void> => {
+    if (discardingProtocol) return;
+    setDiscardingProtocol(true);
+    setDiscardError(null);
+    try {
+      await mismatch.confirmDiscardProtocolMismatchAndResetReplica({ confirmDiscard: true });
+      setDiscardError(null);
+      setConfirmDiscardOpen(false);
+      void triggerOutcomeHaptic(hapticsEnabled, "success");
+    } catch (err) {
+      const msg = formatErrorMessage(err, t);
+      void triggerOutcomeHaptic(hapticsEnabled, "error");
+      setDiscardError(msg);
+      showToast({ message: msg, tone: "error" });
+    } finally {
+      setDiscardingProtocol(false);
+    }
+  }, [discardingProtocol, hapticsEnabled, mismatch, showToast, t]);
+
+  const handleClearCache = useCallback(async (): Promise<void> => {
+    if (clearingCache) return;
+    if (protocolMismatchBlocked) {
+      void triggerOutcomeHaptic(hapticsEnabled, "error");
+      showToast({ message: t("mobile.offline.protocolBlockedNotice"), tone: "error" });
+      return;
+    }
+    setClearingCache(true);
+    try {
+      if (syncCtx?.engine) {
+        await syncCtx.engine.rebuildReplicaOnly();
+      }
+      const stores = await getActiveMobileSyncStores();
+      if (!syncCtx?.engine || stores.replicaStore !== syncCtx.replicaStore) {
+        await stores.replicaStore.selfHealReset();
+        await stores.searchIndex.clear();
+      }
+      mobileQueryClient.clear();
+      if (queryClient !== mobileQueryClient) {
+        queryClient.clear();
+      }
+      useAppStore.getState().bumpWebRefresh();
+      void triggerOutcomeHaptic(hapticsEnabled, "success");
+      showToast({ message: t("mobile.settings.cacheClearedToast"), tone: "success" });
+    } catch (err) {
+      void triggerOutcomeHaptic(hapticsEnabled, "error");
+      showToast({ message: formatErrorMessage(err, t), tone: "error" });
+    } finally {
+      setClearingCache(false);
+    }
+  }, [
+    clearingCache,
+    hapticsEnabled,
+    protocolMismatchBlocked,
+    queryClient,
+    showToast,
+    syncCtx?.engine,
+    syncCtx?.replicaStore,
+    t,
+  ]);
 
   const telemetryItems: readonly SettingsTelemetryItem[] = [
     {
@@ -221,14 +296,17 @@ export function SyncHealthContent({
               <MobileButton
                 testID="mobile-protocol-recheck-btn"
                 size="lg"
+                loading={recheckingProtocol}
+                disabled={recheckingProtocol || discardingProtocol}
                 icon={<RefreshIcon size={16} color={theme.colors.actionTint} />}
                 label={t("connectivity.retryNowBtn")}
-                onPress={() => void mismatch.recheckProtocolCompatibility()}
+                onPress={() => void handleRecheckProtocol()}
               />
               <MobileButton
                 testID="mobile-protocol-discard-btn"
                 size="lg"
                 variant="destructive"
+                disabled={recheckingProtocol || discardingProtocol}
                 icon={<ShieldWarningIcon size={16} color={theme.colors.destructive} />}
                 label={t("settings.syncRebuildConfirmAction")}
                 onPress={handleConfirmDiscardAndReset}
@@ -262,14 +340,19 @@ export function SyncHealthContent({
               disabled={!isOnline || protocolMismatchBlocked}
               icon={<RefreshIcon size={16} color={theme.colors.actionTint} />}
               label={t("mobile.offline.syncNow")}
-              onPress={() => void flushOfflineQueueNow(false)}
+              onPress={() =>
+                void flushOfflineQueueNow(false).catch((err) => {
+                  void triggerOutcomeHaptic(hapticsEnabled, "error");
+                  showToast({ message: formatErrorMessage(err, t), tone: "error" });
+                })
+              }
             />
             <View testID="settings-clear-cache-section">
               <HoldConfirmButton
                 label={t("mobile.settings.holdClearCacheBtn")}
                 holdingLabel={t("mobile.common.keepHolding")}
                 icon={<TrashBinMinimalisticIcon size={16} color={theme.colors.destructive} />}
-                onConfirm={handleClearCache}
+                onConfirm={() => void handleClearCache()}
               />
             </View>
           </View>
@@ -283,12 +366,16 @@ export function SyncHealthContent({
         confirmLabel={t("settings.syncRebuildConfirmAction")}
         cancelLabel={t("common.cancel")}
         tone="destructive"
+        loading={discardingProtocol}
+        errorMessage={discardError}
         testID="settings-protocol-discard-confirm"
-        onConfirm={() => {
-          void mismatch.confirmDiscardProtocolMismatchAndResetReplica({ confirmDiscard: true });
-          setConfirmDiscardOpen(false);
+        onConfirm={handleDiscardProtocolMismatch}
+        onClose={() => {
+          if (!discardingProtocol) {
+            setDiscardError(null);
+            setConfirmDiscardOpen(false);
+          }
         }}
-        onClose={() => setConfirmDiscardOpen(false)}
       />
     </View>
   );

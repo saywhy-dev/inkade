@@ -180,6 +180,12 @@ export async function resolveTaskStatusIdForCategory(
   // explicit `statusId` wins over the `completed`/`canceled` flag on the server, so completing a task
   // with an open state or reopening one with the completed state would silently do nothing.
   // Returning null lets the caller/server resolve its own default state for the transition.
+  const acceptsOpenFallback = categories.some(
+    (cat) => cat !== "completed" && cat !== "canceled",
+  );
+  if (!acceptsOpenFallback) {
+    return null;
+  }
   const openFallback = candidates.find((s) => s.category !== "completed" && s.category !== "canceled");
   return openFallback?.id ?? null;
 }

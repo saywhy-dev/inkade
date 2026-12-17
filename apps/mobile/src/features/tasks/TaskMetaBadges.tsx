@@ -10,7 +10,11 @@ import { StarsMinimalisticIcon } from "@solar-icons/react-native/linear/stars-mi
 import { UserRoundedIcon } from "@solar-icons/react-native/linear/user-rounded";
 import React from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { MobileBadge } from "../../components/native/index.ts";
+import {
+  MobileBadge,
+  resolveCompactHitSlop,
+  resolveMobileTouchTarget,
+} from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
 
@@ -58,6 +62,7 @@ function renderDelegateChip(
   delegatedBinding: AdeThreadBinding | null | undefined,
   onPressDelegate: ((binding: AdeThreadBinding) => void) | undefined,
   delegatePillContent: React.ReactElement,
+  hitSlop: ReturnType<typeof resolveCompactHitSlop>,
 ): React.ReactElement | null {
   if (!hasDelegate) return null;
   if (delegatedBinding && onPressDelegate) {
@@ -65,8 +70,9 @@ function renderDelegateChip(
       <Pressable
         testID="task-detail-delegate-chip"
         accessibilityRole="button"
+        hitSlop={hitSlop}
         onPress={() => onPressDelegate(delegatedBinding)}
-        style={({ pressed }) => [pressed ? { opacity: 0.72 } : undefined]}
+        style={({ pressed }) => [styles.delegatePress, pressed ? { opacity: 0.72 } : undefined]}
       >
         {delegatePillContent}
       </Pressable>
@@ -96,6 +102,11 @@ export function TaskDualTrackCapsules({
 
   const badgeSize = compact ? "sm" : "md";
   const iconSize = compact ? 11 : 12;
+  const delegateHitSlop = resolveCompactHitSlop(
+    compact ? 22 : 26,
+    resolveMobileTouchTarget(theme),
+    6,
+  );
   const delegateDot = delegatedBinding
     ? theme.colors.ade[delegatedBinding.status].dot
     : theme.colors.actionTint;
@@ -128,7 +139,13 @@ export function TaskDualTrackCapsules({
         />
       ) : null}
 
-      {renderDelegateChip(hasDelegate, delegatedBinding, onPressDelegate, delegatePillContent)}
+      {renderDelegateChip(
+        hasDelegate,
+        delegatedBinding,
+        onPressDelegate,
+        delegatePillContent,
+        delegateHitSlop,
+      )}
     </View>
   );
 }
@@ -136,4 +153,5 @@ export function TaskDualTrackCapsules({
 const styles = StyleSheet.create({
   row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 },
   maxPill: { maxWidth: 160 },
+  delegatePress: { justifyContent: "center" },
 });

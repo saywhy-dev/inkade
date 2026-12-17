@@ -56,6 +56,12 @@ function useWorkspaceSwitcherController() {
           message: t("nav.workspaceSwitchedToast", { name: workspace.name }),
           tone: "success",
         });
+      } else {
+        void triggerOutcomeHaptic(hapticsEnabled, "error");
+        showToast({
+          message: t("mobile.offline.errorLocalizedPrefix", { reason: t("common.unknownError") }),
+          tone: "error",
+        });
       }
     } catch (error) {
       showToast({ message: formatErrorMessage(error, t), tone: "error" });

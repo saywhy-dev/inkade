@@ -11,7 +11,7 @@ import { LegendList } from "@legendapp/list/react-native";
 import { ChatRoundDotsIcon } from "@solar-icons/react-native/linear/chat-round-dots";
 import { HighlighterIcon } from "@solar-icons/react-native/linear/highlighter";
 import { router } from "expo-router";
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
   MobileBadge,
@@ -210,6 +210,11 @@ export function LibraryHighlightsFeed({
   const { theme } = useMobileTheme();
   const [selectedColor, setSelectedColor] = useState<CommentColor | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    setSelectedColor(null);
+    setRefreshing(false);
+  }, [spaceId]);
 
   const feed = useMobileHighlightsFeed({ spaceId, color: selectedColor });
 

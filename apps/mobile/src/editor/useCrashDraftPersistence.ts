@@ -68,6 +68,28 @@ export function useCrashDraftPersistence(
   const pendingRef = useRef<PendingCrashDraftSnapshot | null>(null);
   const controller = controllerOverride ?? getMobileDraftSafetyController();
 
+  const markControllerDirtySafe = useCallback(
+    (snapshot: PendingCrashDraftSnapshot & { readonly updatedAt: number }): void => {
+      const ownerKey = resolveCurrentOwnerKey();
+      if (!controllerOverride && !ownerKey) return;
+      try {
+        controller.markDirty({
+          entityType: "document",
+          entityId: snapshot.docId,
+          ...(ownerKey ? { ownerKey } : {}),
+          payload: toSafetyPayload(snapshot, document, ownerKey),
+          immediate: false,
+        });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        if (!msg.includes("disposed")) {
+          throw error;
+        }
+      }
+    },
+    [controller, controllerOverride, document],
+  );
+
   const stageLatestSnapshotToController = useCallback((): void => {
     const pending = pendingRef.current;
     const snapshot = resolveCrashDraftSnapshot({
@@ -80,15 +102,8 @@ export function useCrashDraftPersistence(
       updatedAt: Date.now(),
     });
     if (!snapshot) return;
-    const ownerKey = resolveCurrentOwnerKey();
-    controller.markDirty({
-      entityType: "document",
-      entityId: snapshot.docId,
-      ...(ownerKey ? { ownerKey } : {}),
-      payload: toSafetyPayload(snapshot, document, ownerKey),
-      immediate: false,
-    });
-  }, [controller, document, isDirtyRef, latestBaseVersionRef, latestDraftMarkdownRef]);
+    markControllerDirtySafe(snapshot);
+  }, [document, isDirtyRef, latestBaseVersionRef, latestDraftMarkdownRef, markControllerDirtySafe]);
 
   const flushOnSuspend = useCallback(
     async (reason: "app_background" | "app_inactive"): Promise<void> => {
@@ -111,16 +126,9 @@ export function useCrashDraftPersistence(
   const scheduleCrashDraftSave = useCallback(
     (snapshot: PendingCrashDraftSnapshot): void => {
       pendingRef.current = snapshot;
-      const ownerKey = resolveCurrentOwnerKey();
-      controller.markDirty({
-        entityType: "document",
-        entityId: snapshot.docId,
-        ...(ownerKey ? { ownerKey } : {}),
-        payload: toSafetyPayload({ ...snapshot, updatedAt: Date.now() }, document, ownerKey),
-        immediate: false,
-      });
+      markControllerDirtySafe({ ...snapshot, updatedAt: Date.now() });
     },
-    [controller, document],
+    [markControllerDirtySafe],
   );
 
   useEffect(() => {
@@ -131,6 +139,10 @@ export function useCrashDraftPersistence(
     });
     return () => {
       sub.remove();
+      if (!controllerOverride && !resolveCurrentOwnerKey()) {
+        pendingRef.current = null;
+        return;
+      }
       stageLatestSnapshotToController();
       void controller
         .flushNow("manual")
@@ -143,7 +155,7 @@ export function useCrashDraftPersistence(
           console.warn("[mobile-draft-safety] unmount draft flush failed", err);
         });
     };
-  }, [controller, flushOnSuspend, stageLatestSnapshotToController]);
+  }, [controller, controllerOverride, flushOnSuspend, stageLatestSnapshotToController]);
 
   const cancelPendingCrashDraft = useCallback((): void => {
     const pendingDocId = pendingRef.current?.docId ?? document?.id;

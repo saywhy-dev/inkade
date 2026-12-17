@@ -17,7 +17,7 @@ import { CalendarMinimalisticIcon } from "@solar-icons/react-native/linear/calen
 import { FlagIcon } from "@solar-icons/react-native/linear/flag";
 import { FolderIcon } from "@solar-icons/react-native/linear/folder";
 import { LayersIcon } from "@solar-icons/react-native/linear/layers";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, View, type StyleProp, type TextStyle } from "react-native";
 import { MobileCard, MobileChip, MobileRow } from "../../components/native/index.ts";
 import { selectActiveSpaces } from "../../lib/view-models.ts";
@@ -26,6 +26,7 @@ import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
 import {
   classifyTaskDateTone,
+  filterWorkflowStatesForTaskScope,
   resolveTaskPriorityLabelKey,
   type TaskDateVisualTone,
 } from "./task-helpers.ts";
@@ -50,10 +51,11 @@ function resolvePriorityFlagColor(
 
 function TaskDetailStatusAndProjectSection({
   task,
+  canWrite,
   project,
   spaces,
   projects,
-  workflowStates,
+  workflowStates = [],
   sectionLabelStyle,
   onChangeStatus,
   onChangeProject,
@@ -61,10 +63,11 @@ function TaskDetailStatusAndProjectSection({
   onFilterByProject,
 }: {
   readonly task: TaskRecord;
+  readonly canWrite: boolean;
   readonly project?: ProjectRecord | null | undefined;
   readonly spaces: readonly Space[];
   readonly projects: readonly ProjectRecord[];
-  readonly workflowStates: readonly WorkflowStateRecord[];
+  readonly workflowStates?: readonly WorkflowStateRecord[] | undefined;
   readonly sectionLabelStyle: StyleProp<TextStyle>;
   readonly onChangeStatus?: ((task: TaskRecord, statusId: WorkflowStateId) => void) | undefined;
   readonly onChangeProject?: ((task: TaskRecord, projectId: ProjectId | null) => void) | undefined;
@@ -75,24 +78,32 @@ function TaskDetailStatusAndProjectSection({
   const { theme } = useMobileTheme();
   const [editingField, setEditingField] = useState<"space" | "project" | null>(null);
 
+  useEffect(() => {
+    setEditingField(null);
+  }, [task.id]);
+
   const currentSpace = spaces.find((s) => s.id === task.spaceId) ?? null;
   const spaceProjects = useMemo(
     () => projects.filter((proj) => proj.spaceId === task.spaceId),
     [projects, task.spaceId],
+  );
+  const scopedWorkflowStates = useMemo(
+    () => filterWorkflowStatesForTaskScope(workflowStates, task.spaceId, task.projectId),
+    [task.projectId, task.spaceId, workflowStates],
   );
   const resolvedProject =
     project ?? projects.find((p) => p.id === task.projectId) ?? null;
 
   return (
     <>
-      {workflowStates.length > 0 && onChangeStatus ? (
+      {scopedWorkflowStates.length > 0 && canWrite && onChangeStatus ? (
         <MobileCard surface="elevated" padding={14} style={styles.sectionCard}>
           <Text maxFontSizeMultiplier={1.2} style={sectionLabelStyle}>
             {t("tasks.workflowStatusLabel")}
           </Text>
           <TaskStatusChipsRow
             statusId={task.statusId}
-            workflowStates={workflowStates}
+            workflowStates={scopedWorkflowStates}
             onChangeStatus={(statusId) => onChangeStatus(task, statusId)}
           />
         </MobileCard>
@@ -110,17 +121,17 @@ function TaskDetailStatusAndProjectSection({
               subtitle={currentSpace?.name ?? task.spaceId}
               leading={<LayersIcon size={17} color={theme.colors.statusIconForeground} />}
               trailing={
-                onChangeSpace ? (
+                canWrite && onChangeSpace ? (
                   <AltArrowRightIcon size={16} color={theme.colors.statusIconForeground} />
                 ) : undefined
               }
               onPress={
-                onChangeSpace
+                canWrite && onChangeSpace
                   ? () => setEditingField((prev) => (prev === "space" ? null : "space"))
                   : undefined
               }
             />
-            {editingField === "space" && onChangeSpace ? (
+            {editingField === "space" && canWrite && onChangeSpace ? (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.pickerScroll}>
                 <View style={styles.pickerRow}>
                   {spaces.map((space) => (
@@ -154,18 +165,18 @@ function TaskDetailStatusAndProjectSection({
           }
           leading={<FolderIcon size={17} color={theme.colors.statusIconForeground} />}
           trailing={
-            onChangeProject ? (
+            canWrite && onChangeProject ? (
               <AltArrowRightIcon size={16} color={theme.colors.statusIconForeground} />
             ) : undefined
           }
           onPress={
-            onChangeProject
+            canWrite && onChangeProject
               ? () => setEditingField((prev) => (prev === "project" ? null : "project"))
               : undefined
           }
         />
 
-        {editingField === "project" && onChangeProject ? (
+        {editingField === "project" && canWrite && onChangeProject ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.pickerScroll}>
             <View style={styles.pickerRow}>
               <MobileChip
@@ -210,11 +221,13 @@ function TaskDetailStatusAndProjectSection({
 
 function TaskDetailPrioritySection({
   task,
+  canWrite,
   theme,
   sectionLabelStyle,
   onChangePriority,
 }: {
   readonly task: TaskRecord;
+  readonly canWrite: boolean;
   readonly theme: MobileTheme;
   readonly sectionLabelStyle: StyleProp<TextStyle>;
   readonly onChangePriority: (task: TaskRecord, priority: TaskPriority) => void;
@@ -235,6 +248,7 @@ function TaskDetailPrioritySection({
               testID={`task-detail-priority-${priority}`}
               label={shortKey ? t(shortKey) : t("tasks.priorityShortNone")}
               selected={selected}
+              disabled={!canWrite}
               tone={priority === "p1" ? "destructive" : "default"}
               icon={
                 priority !== "none" ? (
@@ -252,12 +266,13 @@ function TaskDetailPrioritySection({
 
 export function TaskDetailMetaSection({
   task,
+  canWrite = true,
   todayIso,
   isCompleted,
   project,
   spaces: spacesProp,
   projects: projectsProp,
-  workflowStates,
+  workflowStates = [],
   assigneeName,
   delegatedBinding,
   onDeferTomorrow,
@@ -271,12 +286,13 @@ export function TaskDetailMetaSection({
   onFilterByProject,
 }: {
   readonly task: TaskRecord;
+  readonly canWrite?: boolean | undefined;
   readonly todayIso: string;
   readonly isCompleted: boolean;
   readonly project?: ProjectRecord | null | undefined;
   readonly spaces?: readonly Space[] | undefined;
   readonly projects?: readonly ProjectRecord[] | undefined;
-  readonly workflowStates: readonly WorkflowStateRecord[];
+  readonly workflowStates?: readonly WorkflowStateRecord[] | undefined;
   readonly assigneeName?: string | null | undefined;
   readonly delegatedBinding?: AdeThreadBinding | null | undefined;
   readonly onDeferTomorrow: (task: TaskRecord) => void;
@@ -308,6 +324,10 @@ export function TaskDetailMetaSection({
 
   const [datePickerTarget, setDatePickerTarget] = useState<"scheduledDate" | "dueDate" | null>(null);
 
+  useEffect(() => {
+    setDatePickerTarget(null);
+  }, [task.id]);
+
   const scheduledTone = classifyTaskDateTone(task.scheduledDate, todayIso, isCompleted);
   const dueTone = classifyTaskDateTone(task.dueDate, todayIso, isCompleted);
   const formatDateValue = (iso: string | null): string => {
@@ -328,6 +348,7 @@ export function TaskDetailMetaSection({
     <>
       <TaskDetailStatusAndProjectSection
         task={task}
+        canWrite={canWrite}
         project={project}
         spaces={spaces}
         projects={projects}
@@ -368,31 +389,36 @@ export function TaskDetailMetaSection({
             />
           }
           trailing={
-            <View style={styles.dateActionsTrailing}>
-              {!isCompleted ? (
+            canWrite ? (
+              <View style={styles.dateActionsTrailing}>
+                {!isCompleted ? (
+                  <MobileChip
+                    testID="task-detail-defer-tomorrow-chip"
+                    label={t("mobile.daily.deferTomorrow")}
+                    tone="accent"
+                    onPress={() => onDeferTomorrow(task)}
+                  />
+                ) : null}
                 <MobileChip
-                  testID="task-detail-defer-tomorrow-chip"
-                  label={t("mobile.daily.deferTomorrow")}
-                  tone="accent"
-                  onPress={() => onDeferTomorrow(task)}
+                  testID="task-detail-scheduled-date-pick-btn"
+                  label={t("mobile.tasks.scheduleCustom")}
+                  selected={datePickerTarget === "scheduledDate"}
+                  onPress={() =>
+                    setDatePickerTarget((prev) =>
+                      prev === "scheduledDate" ? null : "scheduledDate",
+                    )
+                  }
                 />
-              ) : null}
-              <MobileChip
-                testID="task-detail-scheduled-date-pick-btn"
-                label={t("mobile.tasks.scheduleCustom")}
-                selected={datePickerTarget === "scheduledDate"}
-                onPress={() =>
+              </View>
+            ) : undefined
+          }
+          onPress={
+            canWrite
+              ? () =>
                   setDatePickerTarget((prev) =>
                     prev === "scheduledDate" ? null : "scheduledDate",
                   )
-                }
-              />
-            </View>
-          }
-          onPress={() =>
-            setDatePickerTarget((prev) =>
-              prev === "scheduledDate" ? null : "scheduledDate",
-            )
+              : undefined
           }
         />
 
@@ -400,7 +426,7 @@ export function TaskDetailMetaSection({
           testID="task-detail-due-date-row"
           surface="elevated"
           inset="none"
-          showDivider={datePickerTarget !== null}
+          showDivider={canWrite && datePickerTarget !== null}
           title={t("mobile.library.taskDueDate")}
           subtitle={formatDateValue(task.dueDate)}
           leading={
@@ -410,21 +436,25 @@ export function TaskDetailMetaSection({
             />
           }
           trailing={
-            <MobileChip
-              testID="task-detail-due-date-pick-btn"
-              label={t("mobile.tasks.scheduleCustom")}
-              selected={datePickerTarget === "dueDate"}
-              onPress={() =>
-                setDatePickerTarget((prev) => (prev === "dueDate" ? null : "dueDate"))
-              }
-            />
+            canWrite ? (
+              <MobileChip
+                testID="task-detail-due-date-pick-btn"
+                label={t("mobile.tasks.scheduleCustom")}
+                selected={datePickerTarget === "dueDate"}
+                onPress={() =>
+                  setDatePickerTarget((prev) => (prev === "dueDate" ? null : "dueDate"))
+                }
+              />
+            ) : undefined
           }
-          onPress={() =>
-            setDatePickerTarget((prev) => (prev === "dueDate" ? null : "dueDate"))
+          onPress={
+            canWrite
+              ? () => setDatePickerTarget((prev) => (prev === "dueDate" ? null : "dueDate"))
+              : undefined
           }
         />
 
-        {datePickerTarget ? (
+        {canWrite && datePickerTarget ? (
           <View style={styles.calendarWrap}>
             <TaskInlineCalendarPicker
               testIDPrefix="task-detail-date-picker"
@@ -452,6 +482,7 @@ export function TaskDetailMetaSection({
 
       <TaskDetailPrioritySection
         task={task}
+        canWrite={canWrite}
         theme={theme}
         sectionLabelStyle={sectionLabelStyle}
         onChangePriority={onChangePriority}

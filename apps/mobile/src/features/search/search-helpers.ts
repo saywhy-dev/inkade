@@ -1,5 +1,6 @@
 import {
   asDocumentId,
+  asOutlineNodeId,
   buildHighlightSegments,
   formatHighlightSegmentsAsMarkdown,
   mergeUnifiedSearchHits,
@@ -7,6 +8,7 @@ import {
   type DocumentKind,
   type DocumentSummary,
   type OpenEntityType,
+  type OutlineNodeId,
   type ProjectId,
   type SpaceId,
   type UnifiedSearchHitInput,
@@ -27,6 +29,7 @@ export interface MobileSearchResultItem {
   readonly id: string;
   readonly documentId: DocumentId | null;
   readonly projectId: ProjectId | null;
+  readonly nodeId?: OutlineNodeId | null | undefined;
   readonly title: string;
   readonly kind: DocumentKind | null;
   readonly excerpt: string;
@@ -52,7 +55,10 @@ export function resolveSearchFilterTarget(kindFilter: SearchKindFilter): {
 }
 
 export function resolveSearchResultRoute(
-  item: Pick<MobileSearchResultItem, "entityType" | "entityId" | "documentId" | "projectId">,
+  item: Pick<
+    MobileSearchResultItem,
+    "entityType" | "entityId" | "documentId" | "projectId" | "nodeId"
+  >,
 ): string {
   if (item.entityType === "task") {
     return buildMobileTasksTabRoutePath({ taskId: item.entityId });
@@ -61,7 +67,9 @@ export function resolveSearchResultRoute(
     return buildMobileProjectRoutePath(item.projectId ?? item.entityId);
   }
   const docId = item.documentId ?? item.entityId;
-  return buildMobileDocumentRoutePath(docId);
+  const nodeId =
+    item.nodeId ?? (item.entityType === "outline_node" ? item.entityId : undefined);
+  return buildMobileDocumentRoutePath(docId, nodeId ? { nodeId } : undefined);
 }
 
 export interface MergeSearchResultsInput {
@@ -117,12 +125,15 @@ export function offlineSearchHitToUnifiedInput(
 export function toMobileSearchResultItem(
   item: UnifiedSearchResultItem,
 ): MobileSearchResultItem {
+  const resolvedNodeId =
+    item.nodeId ?? (item.entityType === "outline_node" ? asOutlineNodeId(item.entityId) : null);
   return {
     entityType: item.entityType,
     entityId: item.entityId,
     id: item.id,
     documentId: item.documentId,
     projectId: item.projectId,
+    nodeId: resolvedNodeId,
     title: item.title,
     kind: item.kind,
     excerpt: item.excerpt,

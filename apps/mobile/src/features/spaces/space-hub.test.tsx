@@ -7,8 +7,9 @@ import {
   asWorkspaceId,
 } from "@inkade/core";
 import { enUS } from "@inkade/i18n";
-import React from "react";
-import { ensureRnModuleMocks } from "../../test-utils/rn-module-mocks.ts";
+import React, { act } from "react";
+import { createMobileSeedState } from "../../test-utils/rn-mock-client.ts";
+import { ensureRnModuleMocks, setMockRouteParams } from "../../test-utils/rn-module-mocks.ts";
 import {
   renderMobileScreen,
   type RenderedMobileScreen,
@@ -16,6 +17,7 @@ import {
 import {
   buildSpaceCollaborationGroups,
   parseSpaceHubTabParam,
+  partitionSpaceHubDocuments,
   partitionSpaceTasks,
 } from "./space-hub-helpers.ts";
 
@@ -179,6 +181,45 @@ describe("Mobile Space Hub screen", () => {
     await screen.waitFor(() => screen.queryByTestId("space-hub-collab-group-doc_article_1"));
     expect(screen.getByTestId("space-hub-collab-thread-thr_approval_1")).toBeTruthy();
     expect(screen.getByTestId("space-hub-collab-comment-cmt_mobile_1")).toBeTruthy();
+  });
+
+  test("deduplicates pinned docs from regular list (MA6-12) and resets active tab on space switch (MA6-13)", async () => {
+    const baseSeed = createMobileSeedState();
+    const pinnedDoc = {
+      ...baseSeed.documents.find((d) => d.id === "doc_article_1")!,
+      pinned: true,
+    };
+    const otherDoc = {
+      ...pinnedDoc,
+      id: asDocumentId("doc_research_regular"),
+      title: "Regular Research Doc",
+      pinned: false,
+    };
+    const partitioned = partitionSpaceHubDocuments([pinnedDoc, otherDoc], [pinnedDoc, pinnedDoc]);
+    expect(partitioned.pinnedDocs.map((d) => d.id as string)).toEqual(["doc_article_1"]);
+    expect(partitioned.regularDocs.map((d) => d.id as string)).toEqual(["doc_research_regular"]);
+
+    const screen = await renderMobileScreen(<SpaceHubRouteScreen />, {
+      routeParams: { spaceId: "spc_research" },
+      seedData: {
+        documents: [pinnedDoc, otherDoc, ...baseSeed.documents.filter((d) => d.spaceId !== "spc_research")],
+      },
+    });
+    activeScreen = screen;
+
+    await screen.waitFor(() => screen.queryByTestId("space-hub-pinned-doc-doc_article_1"));
+    expect(screen.queryByTestId("space-hub-doc-doc_article_1")).toBeNull();
+    expect(screen.queryByTestId("space-hub-doc-doc_research_regular")).toBeTruthy();
+
+    await screen.press(screen.getByTestId("space-hub-tab-tasks"));
+    await screen.waitFor(() => screen.queryByTestId("space-hub-tasks-list"));
+
+    await act(async () => {
+      setMockRouteParams({ spaceId: "spc_inbox" });
+      await new Promise((r) => setTimeout(r, 15));
+    });
+    await screen.waitFor(() => screen.queryByTestId("space-hub-doc-doc_clip_1"));
+    expect(screen.queryByTestId("space-hub-tasks-list")).toBeNull();
   });
 
   test("renders not-found state for missing spaceId and redirects to /connect when unconfigured", async () => {

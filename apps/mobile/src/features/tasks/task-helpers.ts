@@ -1,21 +1,28 @@
 import {
   classifyTaskDateTone,
+  formatLocalIsoDate,
   getTaskEffectiveDate,
   getTaskProjectionRowKey,
   groupProjectionTasks,
   isTaskOverdue,
+  parseLocalIsoDate,
   resolveTaskSchedulePresetDate,
+  shiftLocalCalendarDate,
+  slotForScheduledStartMin,
   todayLocalDateString,
   type AdeThreadBinding,
   type GroupProjectionTasksOptions,
   type ProjectId,
   type ProjectRecord,
+  type SpaceId,
   type TaskDateVisualTone,
   type TaskId,
   type TaskPriority,
   type TaskProjectionItem,
   type TaskProjectionSectionKey,
   type TaskRecord,
+  type TaskScheduleSlot,
+  type UpdateTaskInput,
   type WorkflowStateId,
   type WorkflowStateRecord,
 } from "@inkade/core";
@@ -90,21 +97,213 @@ export function computeNextWeekIsoDate(todayIso?: string): string {
 
 /** Builds a schedule patch that only touches scheduling fields (never `dueDate`). */
 export function buildQuickSchedulePatch(
-  task: Pick<TaskRecord, "scheduledStartMin" | "durationMin">,
+  task: Pick<TaskRecord, "scheduledStartMin" | "durationMin"> & {
+    readonly scheduledDate?: string | null | undefined;
+    readonly scheduledEndDate?: string | null | undefined;
+    readonly scheduledSlot?: TaskScheduleSlot | null | undefined;
+  },
   scheduledDate: string | null,
 ): {
   readonly scheduledDate: string | null;
+  readonly scheduledEndDate?: string | null;
+  readonly scheduledSlot?: TaskScheduleSlot | null;
   readonly scheduledStartMin: number | null;
   readonly durationMin: number | null;
 } {
   if (scheduledDate === null) {
-    return { scheduledDate: null, scheduledStartMin: null, durationMin: null };
+    return {
+      scheduledDate: null,
+      ...(task.scheduledEndDate !== undefined ? { scheduledEndDate: null } : {}),
+      ...(task.scheduledSlot !== undefined ? { scheduledSlot: null } : {}),
+      scheduledStartMin: null,
+      durationMin: null,
+    };
   }
+  const shiftedEnd = shiftTaskScheduledEndDate(
+    task.scheduledDate,
+    task.scheduledEndDate,
+    scheduledDate,
+  );
   return {
     scheduledDate,
+    ...(task.scheduledEndDate !== undefined ? { scheduledEndDate: shiftedEnd } : {}),
     scheduledStartMin: task.scheduledStartMin,
     durationMin: task.durationMin,
   };
+}
+
+/** Resolves the device's active IANA timezone, falling back cleanly to `"UTC"`. */
+export function resolveDeviceTimeZone(): string {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (!zone) return "UTC";
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return zone;
+  } catch {
+    /* intentional-fallback: invalid or stripped runtime Intl timezone defaults safely to UTC. */
+    return "UTC";
+  }
+}
+
+/**
+ * Converts an inclusive `[startIsoDate, endIsoDate]` local calendar-date window into half-open
+ * `[startUtcIso, endExclusiveUtcIso)` UTC instant strings matching the device's local midnight.
+ */
+export function localIsoDateRangeToUtcBounds(
+  startIsoDate: string,
+  endIsoDate: string,
+): { readonly start: string; readonly end: string } {
+  const startDate = parseLocalIsoDate(startIsoDate) ?? new Date();
+  const endDate = parseLocalIsoDate(endIsoDate) ?? startDate;
+  const startInstant = new Date(
+    startDate.getFullYear(),
+    startDate.getMonth(),
+    startDate.getDate(),
+    0,
+    0,
+    0,
+    0,
+  );
+  const endNextDay = shiftLocalCalendarDate(endDate, 1);
+  const endInstant = new Date(
+    endNextDay.getFullYear(),
+    endNextDay.getMonth(),
+    endNextDay.getDate(),
+    0,
+    0,
+    0,
+    0,
+  );
+  return {
+    start: startInstant.toISOString(),
+    end: endInstant.toISOString(),
+  };
+}
+
+/** Shifts a multi-day task's `scheduledEndDate` by the same local calendar delta as `scheduledDate`. */
+function shiftTaskScheduledEndDate(
+  prevStartDate: string | null | undefined,
+  prevEndDate: string | null | undefined,
+  nextStartDate: string | null,
+): string | null {
+  if (nextStartDate === null || !prevEndDate) return null;
+  if (!prevStartDate) {
+    return prevEndDate >= nextStartDate ? prevEndDate : nextStartDate;
+  }
+  const prevStart = parseLocalIsoDate(prevStartDate);
+  const nextStart = parseLocalIsoDate(nextStartDate);
+  const prevEnd = parseLocalIsoDate(prevEndDate);
+  if (!prevStart || !nextStart || !prevEnd) {
+    return prevEndDate >= nextStartDate ? prevEndDate : nextStartDate;
+  }
+  const deltaDays = Math.round(
+    (Date.UTC(nextStart.getFullYear(), nextStart.getMonth(), nextStart.getDate()) -
+      Date.UTC(prevStart.getFullYear(), prevStart.getMonth(), prevStart.getDate())) /
+      86_400_000,
+  );
+  const shifted = formatLocalIsoDate(shiftLocalCalendarDate(prevEnd, deltaDays));
+  return shifted >= nextStartDate ? shifted : nextStartDate;
+}
+
+export interface NormalizedScheduleUpdate {
+  readonly patch: UpdateTaskInput;
+  readonly previousPatch: UpdateTaskInput;
+}
+
+/**
+ * Normalizes schedule patches so clearing `scheduledDate` always clears `scheduledEndDate`,
+ * `scheduledSlot`, `scheduledStartMin`, and `durationMin`, while moving dates shifts multi-day
+ * spans and updates `scheduledSlot` consistently when a start minute changes.
+ */
+export function normalizeTaskSchedulePatch(
+  task: Pick<
+    TaskRecord,
+    "scheduledDate" | "scheduledEndDate" | "scheduledSlot" | "scheduledStartMin" | "durationMin"
+  >,
+  rawPatch: {
+    readonly scheduledDate?: string | null | undefined;
+    readonly scheduledEndDate?: string | null | undefined;
+    readonly scheduledSlot?: TaskScheduleSlot | null | undefined;
+    readonly scheduledStartMin?: number | null | undefined;
+    readonly durationMin?: number | null | undefined;
+  },
+): NormalizedScheduleUpdate {
+  const previousPatch: {
+    scheduledDate: string | null;
+    scheduledEndDate: string | null;
+    scheduledSlot: TaskScheduleSlot | null;
+    scheduledStartMin: number | null;
+    durationMin: number | null;
+  } = {
+    scheduledDate: task.scheduledDate,
+    scheduledEndDate: task.scheduledEndDate ?? null,
+    scheduledSlot: task.scheduledSlot,
+    scheduledStartMin: task.scheduledStartMin,
+    durationMin: task.durationMin,
+  };
+
+  if (rawPatch.scheduledDate === null) {
+    return {
+      patch: {
+        scheduledDate: null,
+        scheduledEndDate: null,
+        scheduledSlot: null,
+        scheduledStartMin: null,
+        durationMin: null,
+      },
+      previousPatch,
+    };
+  }
+
+  const nextScheduledDate =
+    rawPatch.scheduledDate !== undefined ? rawPatch.scheduledDate : task.scheduledDate;
+  let nextEndDate = rawPatch.scheduledEndDate;
+  if (
+    nextEndDate === undefined &&
+    rawPatch.scheduledDate !== undefined &&
+    task.scheduledEndDate != null
+  ) {
+    nextEndDate = shiftTaskScheduledEndDate(
+      task.scheduledDate,
+      task.scheduledEndDate,
+      rawPatch.scheduledDate,
+    );
+  }
+
+  let nextSlot = rawPatch.scheduledSlot;
+  if (nextSlot === undefined && rawPatch.scheduledStartMin !== undefined) {
+    nextSlot =
+      rawPatch.scheduledStartMin === null
+        ? null
+        : slotForScheduledStartMin(rawPatch.scheduledStartMin);
+  }
+
+  return {
+    patch: {
+      ...(rawPatch.scheduledDate !== undefined ? { scheduledDate: nextScheduledDate } : {}),
+      ...(nextEndDate !== undefined ? { scheduledEndDate: nextEndDate } : {}),
+      ...(nextSlot !== undefined ? { scheduledSlot: nextSlot } : {}),
+      ...(rawPatch.scheduledStartMin !== undefined
+        ? { scheduledStartMin: rawPatch.scheduledStartMin }
+        : {}),
+      ...(rawPatch.durationMin !== undefined ? { durationMin: rawPatch.durationMin } : {}),
+    },
+    previousPatch,
+  };
+}
+
+/** Filters workflow states to only those applicable to a task's `(spaceId, projectId)` scope. */
+export function filterWorkflowStatesForTaskScope(
+  workflowStates: readonly WorkflowStateRecord[],
+  spaceId: SpaceId | null | undefined,
+  projectId: ProjectId | null | undefined,
+): readonly WorkflowStateRecord[] {
+  return workflowStates.filter((state) => {
+    if (state.scopeType === "workspace") return true;
+    if (state.scopeType === "space") return Boolean(spaceId && state.scopeId === spaceId);
+    if (state.scopeType === "project") return Boolean(projectId && state.scopeId === projectId);
+    return false;
+  });
 }
 
 export type TaskRowMicroIndicatorKind = "note" | "recurrence" | "delegate";

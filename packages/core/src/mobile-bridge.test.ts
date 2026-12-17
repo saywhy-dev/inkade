@@ -2,10 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { asOutlineNodeId } from "./ids.ts";
 import {
   parseMobileCanvasMessage,
+  parseMobileCanvasMessageEnvelope,
   parseMobileHostMessage,
 } from "./mobile-bridge-runtime.ts";
 import {
   MOBILE_BRIDGE_PROTOCOL_VERSION,
+  MOBILE_BRIDGE_SESSION_TOKEN_FIELD,
   MOBILE_EDITOR_COMMANDS,
   MOBILE_SELECTION_INTENTS,
   type MobileCanvasToHostMessage,
@@ -699,5 +701,51 @@ describe("packages/core mobile-bridge", () => {
       page: 3,
     };
     expect(parseMobileCanvasMessage(JSON.stringify(pdfToggled))).toEqual(pdfToggled);
+  });
+
+  test("validates draft_snapshot and token-enveloped canvas messages", () => {
+    const draftSnapshot: MobileCanvasToHostMessage = {
+      kind: "draft_snapshot",
+      documentId: "doc_1",
+      markdown: "# Draft\n\nTyped word",
+      expectedVersion: 4,
+    };
+    expect(parseMobileCanvasMessage(JSON.stringify(draftSnapshot))).toEqual(draftSnapshot);
+    expect(
+      parseMobileCanvasMessage({
+        kind: "draft_snapshot",
+        documentId: "",
+        markdown: "x",
+        expectedVersion: 1,
+      }),
+    ).toBeNull();
+    expect(
+      parseMobileCanvasMessage({
+        kind: "draft_snapshot",
+        documentId: "doc_1",
+        markdown: "x",
+        expectedVersion: 0,
+      }),
+    ).toBeNull();
+
+    const token = "tok_bridge_1234567890abcdef";
+    const enveloped = parseMobileCanvasMessageEnvelope(
+      JSON.stringify({
+        [MOBILE_BRIDGE_SESSION_TOKEN_FIELD]: token,
+        message: draftSnapshot,
+      }),
+    );
+    expect(enveloped).toEqual({
+      message: draftSnapshot,
+      sessionToken: token,
+    });
+    expect(
+      parseMobileCanvasMessageEnvelope(
+        JSON.stringify({
+          [MOBILE_BRIDGE_SESSION_TOKEN_FIELD]: "short",
+          message: draftSnapshot,
+        }),
+      ),
+    ).toBeNull();
   });
 });

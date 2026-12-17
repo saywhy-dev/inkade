@@ -278,13 +278,20 @@ describe("MobileTaskQuickSheet due-date quick actions", () => {
       expect(payloads).toHaveLength(1);
       const payload = payloads[0];
       expect(payload).toBeDefined();
-      expect(Object.keys(payload ?? {}).sort()).toEqual([
-        "durationMin",
-        "scheduledDate",
-        "scheduledStartMin",
-      ]);
+      const expectedKeys =
+        preset.scheduledDate === null
+          ? [
+              "durationMin",
+              "scheduledDate",
+              "scheduledEndDate",
+              "scheduledSlot",
+              "scheduledStartMin",
+            ]
+          : ["durationMin", "scheduledDate", "scheduledSlot", "scheduledStartMin"];
+      expect(Object.keys(payload ?? {}).sort()).toEqual(expectedKeys);
       expect(payload).not.toHaveProperty("dueDate");
       expect(payload?.scheduledDate).toBe(preset.scheduledDate);
+      expect(payload?.scheduledSlot).toBe(preset.scheduledDate === null ? null : "morning");
       expect(payload?.scheduledStartMin).toBe(preset.scheduledDate === null ? null : 10 * 60);
       expect(payload?.durationMin).toBe(preset.scheduledDate === null ? null : 45);
 

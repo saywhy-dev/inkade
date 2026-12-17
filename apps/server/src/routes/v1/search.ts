@@ -43,6 +43,8 @@ export function registerSearchRoutes(
     const hits = await services.search.search(c.get("principal"), {
       q: query.q,
       spaceId: query.spaceId,
+      projectId: query.projectId,
+      entityType: query.entityType,
       kind: query.kind,
       tag: query.tag,
       limit: query.limit ?? 25,
@@ -57,8 +59,11 @@ export function registerSearchRoutes(
       {
         q: input.q,
         spaceId: input.spaceId,
+        projectId: input.projectId,
+        entityType: input.entityType,
         kind: input.kind,
         tag: input.tag,
+        allowedTrustTiers: input.allowedTrustTiers,
         limit: input.limit ?? 20,
         mode: input.mode ?? "hybrid",
       },

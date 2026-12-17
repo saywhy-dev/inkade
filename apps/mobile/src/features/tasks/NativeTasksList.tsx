@@ -3,6 +3,7 @@ import { router } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { buildMobileThreadsRoutePath } from "../../shell/deep-link-mapper.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -75,6 +76,7 @@ export function NativeTasksList({
     selectedTaskId,
   });
   const actions = useMobileTaskActions();
+  const writeAccess = useMobileWriteAccess({ spaceId, entityType: "task" });
 
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
@@ -110,11 +112,16 @@ export function NativeTasksList({
   const selectedProject = selectedProjectId
     ? (lookups.projectsById.get(selectedProjectId) ?? null)
     : null;
+  const canCreate =
+    writeAccess.canWrite &&
+    lookups.activeSpaces.some((s) => writeAccess.canWriteInSpace(s.id)) &&
+    (!selectedProject || writeAccess.canWriteInSpace(selectedProject.spaceId));
 
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.canvas }]}>
       <TasksProjectFilterBar
         showInlineControls={showInlineControls}
+        canCreate={canCreate}
         activeProjects={lookups.activeProjects}
         selectedProjectId={selectedProjectId}
         onOpenCreate={handleOpenCreate}
@@ -123,6 +130,8 @@ export function NativeTasksList({
       <NativeTasksListBody
         lookups={lookups}
         actions={actions}
+        writeAccess={writeAccess}
+        canCreate={canCreate}
         refreshing={refreshing}
         resolvedBottomPadding={resolvedBottomPadding}
         hasActiveFilter={selectedProjectId !== null}
@@ -145,6 +154,7 @@ export function NativeTasksList({
         activeProjects={lookups.activeProjects}
         spaceId={spaceId}
         selectedProject={selectedProject}
+        writeAccess={writeAccess}
         actions={actions}
         onCloseDetail={handleCloseDetail}
         onOpenDelegate={handleOpenDelegate}

@@ -10,6 +10,7 @@ import {
   type EntityCommentListItem,
   type LibraryProjectionSortField,
   type SavedView,
+  type SortDirection,
   type Space,
   type SpaceId,
 } from "@inkade/core";
@@ -69,7 +70,11 @@ export interface LibraryDocumentsFilter {
   readonly spaceId?: SpaceId | null | undefined;
   readonly kind?: LibraryKindFilter | undefined;
   readonly tag?: string | null | undefined;
+  readonly pinnedOnly?: boolean | undefined;
+  readonly unreadOnly?: boolean | undefined;
+  readonly query?: string | undefined;
   readonly sort?: LibrarySortMode | undefined;
+  readonly sortDir?: SortDirection | undefined;
   readonly trashed?: boolean | undefined;
   readonly showEmptyDailies?: boolean | undefined;
   readonly untitledFallback?: string | undefined;
@@ -231,9 +236,13 @@ export function filterAndSortLibraryDocuments(
     includeDescendantSpaces: Boolean(filter.spaces),
     kind: filter.kind ?? "all",
     tag: filter.tag ?? null,
+    pinnedOnly: filter.pinnedOnly,
+    unreadOnly: filter.unreadOnly,
+    query: filter.query,
     trashed: filter.trashed === true,
     showEmptyDailies: filter.showEmptyDailies ?? true,
     sortBy: SORT_MODE_TO_FIELD[sort],
+    ...(filter.sortDir !== undefined ? { sortDir: filter.sortDir } : {}),
     untitledFallback: filter.untitledFallback ?? "",
   }).documents;
 }
@@ -376,13 +385,28 @@ export function selectJumpBackInDocuments(
 }
 
 export type SavedViewMobileAction =
-  | { readonly kind: "tasks"; readonly projectId?: string | undefined }
-  | { readonly kind: "projects"; readonly spaceId: SpaceId | null }
+  | {
+      readonly kind: "tasks";
+      readonly projectId?: string | undefined;
+      readonly taskFilter?: SavedView["filter"]["taskFilter"] | undefined;
+      readonly hasPartialSupport?: boolean | undefined;
+    }
+  | {
+      readonly kind: "projects";
+      readonly spaceId: SpaceId | null;
+      readonly hasPartialSupport?: boolean | undefined;
+    }
   | {
       readonly kind: "documents";
       readonly spaceId: SpaceId | null;
       readonly kindFilter: LibraryKindFilter;
       readonly sortMode: LibrarySortMode;
+      readonly sortDir?: SortDirection | undefined;
+      readonly tag?: string | undefined;
+      readonly pinnedOnly?: boolean | undefined;
+      readonly unreadOnly?: boolean | undefined;
+      readonly query?: string | undefined;
+      readonly hasPartialSupport?: boolean | undefined;
     };
 
 function resolveSavedViewSortMode(sortBy?: SavedView["filter"]["sortBy"]): LibrarySortMode {
@@ -391,28 +415,108 @@ function resolveSavedViewSortMode(sortBy?: SavedView["filter"]["sortBy"]): Libra
   return "updated";
 }
 
+function hasObjectEntries(record: Readonly<Record<string, unknown>> | undefined): boolean {
+  return Boolean(record && Object.keys(record).length > 0);
+}
+
+function hasUnsupportedTaskFilterFields(filter: SavedView["filter"]): boolean {
+  const tf = filter.taskFilter;
+  if (
+    (filter.rules?.length ?? 0) > 0 ||
+    hasObjectEntries(filter.propertyFilter) ||
+    Boolean(filter.spaceId) ||
+    Boolean(filter.tag) ||
+    Boolean(filter.query)
+  ) {
+    return true;
+  }
+  if (!tf) return false;
+  return Boolean(
+    tf.viewMode ||
+      tf.boardGroup ||
+      tf.group ||
+      tf.status ||
+      tf.statusId ||
+      tf.priority ||
+      tf.spaceId ||
+      tf.tag ||
+      tf.query ||
+      (tf.rules?.length ?? 0) > 0,
+  );
+}
+
+function hasUnsupportedDocumentFilterFields(view: SavedView): boolean {
+  const { filter } = view;
+  const unsupportedSort =
+    filter.sortBy !== undefined &&
+    filter.sortBy !== "updatedAt" &&
+    filter.sortBy !== "createdAt" &&
+    filter.sortBy !== "title";
+  return Boolean(
+    (filter.rules?.length ?? 0) > 0 ||
+      hasObjectEntries(filter.propertyFilter) ||
+      filter.projectId ||
+      filter.taskFilter ||
+      unsupportedSort ||
+      (view.targetEntityType !== "document" &&
+        view.targetEntityType !== "task" &&
+        view.targetEntityType !== "project"),
+  );
+}
+
+function hasUnsupportedProjectFilterFields(filter: SavedView["filter"]): boolean {
+  return Boolean(
+    (filter.rules?.length ?? 0) > 0 ||
+      hasObjectEntries(filter.propertyFilter) ||
+      filter.tag ||
+      filter.query ||
+      filter.kind ||
+      filter.pinnedOnly ||
+      filter.unreadOnly ||
+      filter.sortBy,
+  );
+}
+
 /**
  * Resolves a read-only Saved View tap on mobile into either a Library filter update
  * or navigation to Projects / Tasks without mutating the Saved View definition.
  */
 export function resolveSavedViewAction(view: SavedView): SavedViewMobileAction {
   if (view.targetEntityType === "task" || view.filter.target === "tasks") {
+    const taskFilter = view.filter.taskFilter;
+    const projectId = taskFilter?.projectId ?? view.filter.projectId;
+    const partial = hasUnsupportedTaskFilterFields(view.filter);
     return {
       kind: "tasks",
-      ...(view.filter.projectId ? { projectId: view.filter.projectId } : {}),
+      ...(projectId ? { projectId } : {}),
+      ...(taskFilter ? { taskFilter } : {}),
+      ...(partial ? { hasPartialSupport: true } : {}),
     };
   }
   if (view.targetEntityType === "project" || view.filter.target === "projects") {
+    const partial = hasUnsupportedProjectFilterFields(view.filter);
     return {
       kind: "projects",
       spaceId: view.filter.spaceId ?? null,
+      ...(partial ? { hasPartialSupport: true } : {}),
     };
   }
+  const tag = view.filter.tag?.trim() || undefined;
+  const query = view.filter.query?.trim() || undefined;
+  const pinnedOnly = view.filter.pinnedOnly === true;
+  const unreadOnly = view.filter.unreadOnly === true;
+  const partial = hasUnsupportedDocumentFilterFields(view);
   return {
     kind: "documents",
     spaceId: view.filter.spaceId ?? null,
     kindFilter: view.filter.kind ?? "all",
     sortMode: resolveSavedViewSortMode(view.filter.sortBy),
+    ...(view.filter.sortDir !== undefined ? { sortDir: view.filter.sortDir } : {}),
+    ...(tag ? { tag } : {}),
+    ...(pinnedOnly ? { pinnedOnly: true } : {}),
+    ...(unreadOnly ? { unreadOnly: true } : {}),
+    ...(query ? { query } : {}),
+    ...(partial ? { hasPartialSupport: true } : {}),
   };
 }
 

@@ -1,6 +1,8 @@
 import { useMutation, useQueryClient, type QueryClient, type UseMutationResult } from "@tanstack/react-query";
 import {
+  asSpaceId,
   createClientDeterministicId,
+  extractExcerpt,
   ID_PREFIXES,
   isPlainRecord,
   markdownToPlainText,
@@ -9,6 +11,7 @@ import {
   type DocumentRecord,
   type OutlineNode,
   type OutlineNodeId,
+  type SpaceId,
   type SyncDailyAppendInput,
 } from "@inkade/core";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
@@ -22,9 +25,14 @@ import {
   buildReplicaEntityRecord,
   readReplicaDocument,
   readReplicaOutlineNodes,
+  readReplicaSpaces,
 } from "../replica/replica-readers.ts";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
-import { compareOrderKeyAndId, computeSiblingOrderKey } from "./sync-hook-helpers.ts";
+import {
+  compareOrderKeyAndId,
+  computeSiblingOrderKey,
+  resolveWorkspaceId,
+} from "./sync-hook-helpers.ts";
 
 export interface LocalFirstDailyAppendInput {
   readonly date: string;
@@ -64,25 +72,42 @@ async function resolveDailyTargetDoc(
   if (replicaStore) {
     if (explicitDocId) {
       const direct = await readReplicaDocument(replicaStore, explicitDocId);
-      if (direct) return direct;
-    } else {
-      const allDocs = await replicaStore.listEntities<DocumentRecord>("document");
-      for (const entity of allDocs) {
-        if (
-          isPlainRecord(entity.data) &&
-          entity.data.dailyDate === date &&
-          entity.data.trashedAt === null &&
-          entity.data.kind === "outline"
-        ) {
-          return readReplicaDocument(replicaStore, entity.data.id);
-        }
+      if (
+        direct &&
+        direct.dailyDate === date &&
+        direct.trashedAt === null &&
+        direct.kind === "outline"
+      ) {
+        return direct;
+      }
+    }
+    const allDocs = await replicaStore.listEntities<DocumentRecord>("document");
+    for (const entity of allDocs) {
+      if (
+        isPlainRecord(entity.data) &&
+        entity.data.dailyDate === date &&
+        entity.data.trashedAt === null &&
+        entity.data.kind === "outline"
+      ) {
+        return readReplicaDocument(replicaStore, entity.data.id);
       }
     }
   }
-  return (
+  const cachedDoc =
     queryClient.getQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(date))?.document ??
-    null
-  );
+    null;
+  return cachedDoc && cachedDoc.dailyDate === date && cachedDoc.trashedAt === null && cachedDoc.kind === "outline"
+    ? cachedDoc
+    : null;
+}
+
+async function resolveDailySpaceId(replicaStore: LocalReplicaStore): Promise<SpaceId> {
+  const spaces = await readReplicaSpaces(replicaStore);
+  const preferred =
+    spaces.find((s) => s.slug === "daily") ??
+    spaces.find((s) => s.defaultKind === "outline") ??
+    spaces[0];
+  return preferred?.id ?? asSpaceId("spc_daily");
 }
 
 function buildOptimisticDailyNode(params: {
@@ -150,10 +175,44 @@ export function useLocalFirstDailyAppend(
         vars.date,
         vars.documentId,
       );
-      const resolvedDocId = targetDoc?.id ?? vars.documentId ?? null;
+      let placeholderDoc: DocumentRecord | null = null;
+      if (!targetDoc && replicaStore) {
+        const [workspaceId, spaceId] = await Promise.all([
+          resolveWorkspaceId(replicaStore, queryClient),
+          resolveDailySpaceId(replicaStore),
+        ]);
+        const placeholderId = createClientDeterministicId(ID_PREFIXES.document);
+        placeholderDoc = {
+          id: placeholderId,
+          workspaceId,
+          spaceId,
+          kind: "outline",
+          visibility: "user",
+          trustTier: "owner_authored",
+          ownerAttestedAt: null,
+          ownerAttestedBy: null,
+          ownerAttestedHash: null,
+          title: vars.date,
+          slug: vars.date,
+          dailyDate: vars.date,
+          excerpt: extractExcerpt(vars.input.contentMarkdown),
+          tags: [],
+          version: 1,
+          pinned: false,
+          unreadAgentUpdate: false,
+          lastEditedByType: "human",
+          trashedAt: null,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          contentMarkdown: "",
+          contentText: "",
+        };
+      }
+      const effectiveDoc = targetDoc ?? placeholderDoc;
+      const resolvedDocId = effectiveDoc?.id ?? null;
       const existingNodes =
-        resolvedDocId && replicaStore
-          ? await readReplicaOutlineNodes(replicaStore, resolvedDocId)
+        targetDoc && replicaStore
+          ? await readReplicaOutlineNodes(replicaStore, targetDoc.id)
           : (queryClient.getQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(vars.date))
               ?.nodes ?? []);
 
@@ -174,36 +233,52 @@ export function useLocalFirstDailyAppend(
         nowIso,
       });
 
+      const record = await syncCtx.engine.enqueueMutation({
+        op: "daily.append",
+        entityId: targetDoc?.id ?? `daily:${vars.date}`,
+        date: vars.date,
+        nodeId,
+        input: vars.input,
+      });
+
       const nextNodes = [...existingNodes, optimisticNode].sort(compareOrderKeyAndId);
-      if (replicaStore && resolvedDocId) {
-        await replicaStore.applyEntriesMonotonic([
+      if (replicaStore && effectiveDoc && resolvedDocId) {
+        const entries = [
+          ...(placeholderDoc
+            ? [
+                buildReplicaEntityRecord("document", placeholderDoc.id, placeholderDoc, {
+                  spaceId: placeholderDoc.spaceId,
+                  scopeRootType: "document" as const,
+                  scopeRootId: placeholderDoc.id,
+                  version: placeholderDoc.version,
+                  updatedAt: nowIso,
+                }),
+              ]
+            : []),
           buildReplicaEntityRecord("outline_node", nodeId, optimisticNode, {
-            spaceId: targetDoc?.spaceId ?? null,
+            spaceId: effectiveDoc.spaceId,
             scopeRootType: "document",
             scopeRootId: resolvedDocId,
             version: null,
             updatedAt: nowIso,
           }),
-        ]);
+        ];
+        await replicaStore.applyEntriesMonotonic(entries);
       }
       if (resolvedDocId) {
         queryClient.setQueryData(inkadeQueryKeys.outlineNodes(resolvedDocId), nextNodes);
       }
+      if (placeholderDoc) {
+        queryClient.setQueryData(inkadeQueryKeys.document(placeholderDoc.id), placeholderDoc);
+      }
       queryClient.setQueryData<DailyOutlineResponse | undefined>(
         inkadeQueryKeys.dailyOutline(vars.date),
         (prev) => {
-          const doc = targetDoc ?? prev?.document;
-          return doc ? { document: doc, nodes: nextNodes, created: prev?.created ?? false } : prev;
+          const doc = effectiveDoc ?? prev?.document;
+          return doc ? { document: doc, nodes: nextNodes, created: Boolean(placeholderDoc) || (prev?.created ?? false) } : prev;
         },
       );
 
-      const record = await syncCtx.engine.enqueueMutation({
-        op: "daily.append",
-        entityId: resolvedDocId ?? `daily:${vars.date}`,
-        date: vars.date,
-        nodeId,
-        input: vars.input,
-      });
       return { node: optimisticNode, documentId: resolvedDocId, mutationId: record.mutationId };
     },
   });

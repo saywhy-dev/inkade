@@ -2,12 +2,16 @@ import type { QueryClient } from "@tanstack/react-query";
 import {
   asUserId,
   deduplicateTags,
+  isPlainRecord,
   markdownToPlainText,
   resolveTaskScheduleSpan,
   type CreateTaskInput,
   type TaskId,
   type TaskRecord,
   type UpdateTaskInput,
+  type WorkflowStateCategory,
+  type WorkflowStateId,
+  type WorkflowStateRecord,
 } from "@inkade/core";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import { inkadeQueryKeys } from "../../query-keys.ts";
@@ -110,52 +114,105 @@ function buildScheduledSpanPatch(
   };
 }
 
+export async function resolveStatusCategoryForPatch(
+  replicaStore: LocalReplicaStore | null,
+  queryClient: QueryClient,
+  statusId?: WorkflowStateId | null,
+): Promise<WorkflowStateCategory | null> {
+  if (!statusId) return null;
+  if (replicaStore) {
+    const entity = await replicaStore.getEntity<WorkflowStateRecord>("workflow_state", statusId);
+    if (entity && isPlainRecord(entity.data) && typeof entity.data.category === "string") {
+      return entity.data.category;
+    }
+  }
+  const cached = queryClient.getQueryData<readonly WorkflowStateRecord[]>(
+    inkadeQueryKeys.workflowStates({}),
+  );
+  return cached?.find((s) => s.id === statusId)?.category ?? null;
+}
+
+function resolveOptimisticStatusTimestamps(
+  existing: TaskRecord,
+  patch: UpdateTaskInput,
+  nowIso: string,
+  statusCategory?: WorkflowStateCategory | null,
+): Pick<TaskRecord, "completedAt" | "canceledAt" | "trashedAt"> {
+  let completedAt = existing.completedAt;
+  let canceledAt = existing.canceledAt;
+  if (patch.completed !== undefined) {
+    completedAt = patch.completed ? (existing.completedAt ?? nowIso) : null;
+    if (patch.completed && patch.canceled === undefined) canceledAt = null;
+  } else if (statusCategory !== undefined && statusCategory !== null) {
+    completedAt = statusCategory === "completed" ? (existing.completedAt ?? nowIso) : null;
+  }
+  if (patch.canceled !== undefined) {
+    canceledAt = patch.canceled ? (existing.canceledAt ?? nowIso) : null;
+    if (patch.canceled && patch.completed === undefined) completedAt = null;
+  } else if (statusCategory !== undefined && statusCategory !== null) {
+    canceledAt = statusCategory === "canceled" ? (existing.canceledAt ?? nowIso) : null;
+  }
+  let trashedAt = existing.trashedAt;
+  if (patch.trashed === true) trashedAt = existing.trashedAt ?? nowIso;
+  else if (patch.trashed === false) trashedAt = null;
+  return { completedAt, canceledAt, trashedAt };
+}
+
+function buildOptimisticTaskFields(
+  existing: TaskRecord,
+  patch: UpdateTaskInput,
+): Partial<TaskRecord> {
+  const fields: Record<string, unknown> = {
+    ...buildScheduledSpanPatch(existing, patch),
+  };
+  const passthroughKeys = [
+    "spaceId",
+    "projectId",
+    "milestoneId",
+    "parentTaskId",
+    "orderKey",
+    "title",
+    "statusId",
+    "priority",
+    "estimate",
+    "scheduledSlot",
+    "scheduledStartMin",
+    "durationMin",
+    "dueDate",
+    "dueTimeMin",
+    "timezone",
+    "recurrenceRule",
+    "recurrenceMode",
+    "properties",
+  ] as const;
+  for (const key of passthroughKeys) {
+    if (patch[key] !== undefined) {
+      fields[key] = patch[key];
+    }
+  }
+  if (patch.descriptionMarkdown !== undefined) {
+    fields.descriptionMarkdown = patch.descriptionMarkdown;
+    fields.descriptionText = markdownToPlainText(patch.descriptionMarkdown);
+  }
+  if (patch.assigneeId !== undefined) {
+    fields.assigneeId = patch.assigneeId ? asUserId(patch.assigneeId) : null;
+  }
+  if (patch.tags !== undefined) {
+    fields.tags = deduplicateTags(patch.tags);
+  }
+  return fields;
+}
+
 export function applyOptimisticTaskPatch(
   existing: TaskRecord,
   patch: UpdateTaskInput,
   nowIso: string,
+  statusCategory?: WorkflowStateCategory | null,
 ): TaskRecord {
-  const descriptionMarkdown = patch.descriptionMarkdown ?? existing.descriptionMarkdown;
-  let completedAt = existing.completedAt;
-  if (patch.completed === true) completedAt = existing.completedAt ?? nowIso;
-  else if (patch.completed === false) completedAt = null;
-  let canceledAt = existing.canceledAt;
-  if (patch.canceled === true) canceledAt = existing.canceledAt ?? nowIso;
-  else if (patch.canceled === false) canceledAt = null;
-  let trashedAt = existing.trashedAt;
-  if (patch.trashed === true) trashedAt = existing.trashedAt ?? nowIso;
-  else if (patch.trashed === false) trashedAt = null;
   return {
     ...existing,
-    ...(patch.spaceId !== undefined ? { spaceId: patch.spaceId } : {}),
-    ...(patch.projectId !== undefined ? { projectId: patch.projectId } : {}),
-    ...(patch.milestoneId !== undefined ? { milestoneId: patch.milestoneId } : {}),
-    ...(patch.parentTaskId !== undefined ? { parentTaskId: patch.parentTaskId } : {}),
-    ...(patch.orderKey !== undefined ? { orderKey: patch.orderKey } : {}),
-    ...(patch.title !== undefined ? { title: patch.title } : {}),
-    ...(patch.descriptionMarkdown !== undefined
-      ? { descriptionMarkdown, descriptionText: markdownToPlainText(descriptionMarkdown) }
-      : {}),
-    ...(patch.statusId !== undefined ? { statusId: patch.statusId } : {}),
-    ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
-    ...(patch.assigneeId !== undefined
-      ? { assigneeId: patch.assigneeId ? asUserId(patch.assigneeId) : null }
-      : {}),
-    ...(patch.estimate !== undefined ? { estimate: patch.estimate } : {}),
-    ...buildScheduledSpanPatch(existing, patch),
-    ...(patch.scheduledSlot !== undefined ? { scheduledSlot: patch.scheduledSlot } : {}),
-    ...(patch.scheduledStartMin !== undefined ? { scheduledStartMin: patch.scheduledStartMin } : {}),
-    ...(patch.durationMin !== undefined ? { durationMin: patch.durationMin } : {}),
-    ...(patch.dueDate !== undefined ? { dueDate: patch.dueDate } : {}),
-    ...(patch.dueTimeMin !== undefined ? { dueTimeMin: patch.dueTimeMin } : {}),
-    ...(patch.timezone !== undefined ? { timezone: patch.timezone } : {}),
-    ...(patch.recurrenceRule !== undefined ? { recurrenceRule: patch.recurrenceRule } : {}),
-    ...(patch.recurrenceMode !== undefined ? { recurrenceMode: patch.recurrenceMode } : {}),
-    ...(patch.properties !== undefined ? { properties: patch.properties } : {}),
-    ...(patch.tags !== undefined ? { tags: deduplicateTags(patch.tags) } : {}),
-    completedAt,
-    canceledAt,
-    trashedAt,
+    ...buildOptimisticTaskFields(existing, patch),
+    ...resolveOptimisticStatusTimestamps(existing, patch, nowIso, statusCategory),
     updatedAt: nowIso,
   };
 }

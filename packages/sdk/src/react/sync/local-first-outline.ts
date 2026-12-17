@@ -311,6 +311,13 @@ export function useLocalFirstOutlineBatch(
       };
       applyOutlineBatchToDraft(draft, vars.operations);
 
+      const record = await syncCtx.engine.enqueueMutation({
+        op: "outline.batch",
+        entityId: vars.documentId,
+        ...(vars.dailyDate !== undefined ? { dailyDate: vars.dailyDate } : {}),
+        operations: draft.normalizedOps,
+      });
+
       const puts: StoredSyncEntity[] = [];
       for (const putId of draft.dirtyPutIds) {
         const node = draft.nodesById.get(putId);
@@ -347,12 +354,6 @@ export function useLocalFirstOutlineBatch(
         });
       }
 
-      const record = await syncCtx.engine.enqueueMutation({
-        op: "outline.batch",
-        entityId: vars.documentId,
-        ...(vars.dailyDate !== undefined ? { dailyDate: vars.dailyDate } : {}),
-        operations: draft.normalizedOps,
-      });
       return {
         documentId: vars.documentId,
         nodes: sortedNodes,

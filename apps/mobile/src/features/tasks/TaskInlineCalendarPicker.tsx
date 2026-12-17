@@ -9,7 +9,11 @@ import { AltArrowLeftIcon } from "@solar-icons/react-native/linear/alt-arrow-lef
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
 import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { MobileCard, MobileChip } from "../../components/native/index.ts";
+import {
+  MobileChip,
+  resolveCompactHitSlop,
+  resolveMobileTouchTarget,
+} from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -71,6 +75,9 @@ export function TaskInlineCalendarPicker({
 }: TaskInlineCalendarPickerProps): React.ReactElement {
   const { t, i18n } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const minTouch = resolveMobileTouchTarget(theme);
+  const closeHitSlop = resolveCompactHitSlop(20, minTouch, 12);
+  const navHitSlop = resolveCompactHitSlop(40, minTouch, 6);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const locale = i18n.language || "en-US";
 
@@ -114,7 +121,19 @@ export function TaskInlineCalendarPicker({
   };
 
   return (
-    <MobileCard testID={testIDPrefix} surface="trough" padding={12} style={styles.card}>
+    <View
+      testID={testIDPrefix}
+      style={[
+        styles.card,
+        {
+          backgroundColor: theme.colors.trough,
+          borderRadius: theme.radii.card,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderColor: theme.colors.surfaceRim,
+          padding: 12,
+        },
+      ]}
+    >
       <View style={styles.topRow}>
         <Text maxFontSizeMultiplier={1.2} style={[styles.title, { color: theme.colors.foreground }]}>
           {title}
@@ -124,7 +143,8 @@ export function TaskInlineCalendarPicker({
           accessibilityRole="button"
           accessibilityLabel={t("mobile.common.close")}
           onPress={onClose}
-          hitSlop={8}
+          hitSlop={closeHitSlop}
+          style={styles.closeBtn}
         >
           <Text style={[styles.closeLabel, { color: theme.colors.actionTint }]}>
             {t("mobile.common.done")}
@@ -160,8 +180,9 @@ export function TaskInlineCalendarPicker({
           testID={`${testIDPrefix}-prev-month`}
           accessibilityRole="button"
           accessibilityLabel={t("daily.prevMonth")}
+          hitSlop={navHitSlop}
           onPress={() => handleShiftMonth(-1)}
-          style={styles.monthNavBtn}
+          style={[styles.monthNavBtn, { minWidth: minTouch, minHeight: minTouch }]}
         >
           <AltArrowLeftIcon size={18} color={theme.colors.statusIconForeground} />
         </Pressable>
@@ -172,8 +193,9 @@ export function TaskInlineCalendarPicker({
           testID={`${testIDPrefix}-next-month`}
           accessibilityRole="button"
           accessibilityLabel={t("daily.nextMonth")}
+          hitSlop={navHitSlop}
           onPress={() => handleShiftMonth(1)}
-          style={styles.monthNavBtn}
+          style={[styles.monthNavBtn, { minWidth: minTouch, minHeight: minTouch }]}
         >
           <AltArrowRightIcon size={18} color={theme.colors.statusIconForeground} />
         </Pressable>
@@ -208,7 +230,7 @@ export function TaskInlineCalendarPicker({
               onPress={() => handlePick(cell.isoDate)}
               style={({ pressed }) => [
                 styles.dayCell,
-                { opacity: pressed ? 0.72 : baseOpacity },
+                { minHeight: minTouch, opacity: pressed ? 0.72 : baseOpacity },
               ]}
             >
               <View
@@ -234,7 +256,7 @@ export function TaskInlineCalendarPicker({
           );
         })}
       </View>
-    </MobileCard>
+    </View>
   );
 }
 
@@ -242,16 +264,17 @@ const styles = StyleSheet.create({
   card: { gap: 10 },
   topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   title: { fontSize: 13.5, lineHeight: 18, fontWeight: "600" },
+  closeBtn: { minHeight: 28, justifyContent: "center" },
   closeLabel: { fontSize: 13.5, lineHeight: 18, fontWeight: "600" },
   quickRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   monthHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  monthNavBtn: { minWidth: 36, minHeight: 36, alignItems: "center", justifyContent: "center" },
+  monthNavBtn: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   monthTitle: { fontSize: 14.5, lineHeight: 19, fontWeight: "600" },
   weekdayRow: { flexDirection: "row" },
   weekdayCell: { flex: 1, alignItems: "center", paddingVertical: 2 },
   weekdayText: { fontSize: 12, lineHeight: 16, fontWeight: "600" },
   grid: { flexDirection: "row", flexWrap: "wrap" },
-  dayCell: { width: "14.2857%", minHeight: 38, alignItems: "center", justifyContent: "center" },
+  dayCell: { width: "14.2857%", minHeight: 44, alignItems: "center", justifyContent: "center" },
   dayCircle: { width: 32, height: 32, alignItems: "center", justifyContent: "center" },
   dayText: { fontSize: 13.5, lineHeight: 18 },
 });

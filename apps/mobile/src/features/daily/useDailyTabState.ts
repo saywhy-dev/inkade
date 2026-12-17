@@ -1,6 +1,5 @@
 import {
   isValidDailyDate,
-  todayLocalDateString,
   type DocumentId,
   type OutlineNode,
   type TemplateId,
@@ -17,12 +16,14 @@ import {
   useSyncEngineState,
 } from "@inkade/sdk/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard } from "react-native";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic } from "../../lib/haptics.ts";
+import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { useWorkspaceDocumentPool } from "../../lib/useWorkspaceDocumentPool.ts";
 import { useAppStore } from "../../store/app-store.ts";
+import { useTodayLocalIso } from "../tasks/useTodayLocalIso.ts";
 import {
   buildSevenDayStrip,
   collectPopulatedDailyDates,
@@ -63,24 +64,24 @@ export function useDailyTabState(
   const paramDate = firstParam(rawDateParam)?.trim();
   const validParamDate = paramDate && isValidDailyDate(paramDate) ? paramDate : undefined;
 
-  const todayIso = useMemo(() => todayLocalDateString(), []);
+  const todayIso = useTodayLocalIso();
   const [selectedDate, setSelectedDate] = useState<string>(() => validParamDate ?? todayIso);
   const [pickerVisible, setPickerVisible] = useState(false);
   const [draftText, setDraftText] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [quickAppendOpen, setQuickAppendOpen] = useState(false);
+  const prevSelectedDateRef = useRef(selectedDate);
 
   useEffect(() => {
     if (validParamDate) setSelectedDate(validParamDate);
   }, [validParamDate]);
 
   useEffect(() => {
-    if (!quickAppendEnabled) {
-      setQuickAppendOpen(false);
-      return;
-    }
-    return subscribeDailyQuickAppendOpen(() => setQuickAppendOpen(true));
-  }, [quickAppendEnabled]);
+    if (prevSelectedDateRef.current === selectedDate) return;
+    prevSelectedDateRef.current = selectedDate;
+    setDraftText("");
+    setQuickAppendOpen(false);
+  }, [selectedDate]);
 
   const closeQuickAppend = useCallback(() => {
     setQuickAppendOpen(false);
@@ -94,8 +95,35 @@ export function useDailyTabState(
   const templatesQuery = useInkadeTemplates("outline", { enabled: isConnected });
   const dailyAppend = useLocalFirstDailyAppend();
 
-  const dailyDoc = dailyQuery.data?.document;
-  const dailyNodes = dailyQuery.data?.nodes ?? EMPTY_DAILY_NODES;
+  const rawDailyDoc = dailyQuery.data?.document;
+  const isDailyDocCurrent = Boolean(
+    !dailyQuery.isPlaceholderData &&
+      rawDailyDoc &&
+      rawDailyDoc.dailyDate === selectedDate,
+  );
+  const dailyDoc = isDailyDocCurrent ? rawDailyDoc : undefined;
+  const dailyNodes = isDailyDocCurrent
+    ? (dailyQuery.data?.nodes ?? EMPTY_DAILY_NODES)
+    : EMPTY_DAILY_NODES;
+  const dailyLoading =
+    dailyQuery.isLoading ||
+    Boolean(dailyQuery.isPlaceholderData) ||
+    Boolean(rawDailyDoc && rawDailyDoc.dailyDate !== selectedDate);
+  const writeAccess = useMobileWriteAccess({
+    spaceId: dailyDoc?.spaceId,
+    entityType: "document",
+  });
+  const canQuickAppend = writeAccess.canAppend;
+  const canWriteOutline = writeAccess.canWrite;
+
+  useEffect(() => {
+    if (!quickAppendEnabled || !canQuickAppend) {
+      setQuickAppendOpen(false);
+      return;
+    }
+    return subscribeDailyQuickAppendOpen(() => setQuickAppendOpen(true));
+  }, [canQuickAppend, quickAppendEnabled]);
+
   const workspaceDocs = useWorkspaceDocumentPool(workspaceDocsQuery.documents);
 
   const formattedDateLabel = useMemo(
@@ -118,19 +146,31 @@ export function useDailyTabState(
   );
 
   const rolloverTodos = useMemo(() => {
-    if (!isViewingToday || !dailyDoc || !prevOutlineDoc) return EMPTY_DAILY_NODES;
+    if (!canWriteOutline || !isViewingToday || !isDailyDocCurrent || !dailyDoc || !prevOutlineDoc) {
+      return EMPTY_DAILY_NODES;
+    }
     if (dismissedRolloverDocIds.has(dailyDoc.id)) return EMPTY_DAILY_NODES;
     return selectRolloverTodoNodes(prevNodesQuery.data ?? EMPTY_DAILY_NODES);
-  }, [dailyDoc, dismissedRolloverDocIds, isViewingToday, prevNodesQuery.data, prevOutlineDoc]);
+  }, [
+    canWriteOutline,
+    dailyDoc,
+    dismissedRolloverDocIds,
+    isDailyDocCurrent,
+    isViewingToday,
+    prevNodesQuery.data,
+    prevOutlineDoc,
+  ]);
 
   const defaultDailyTemplate = useMemo(
     () => (templatesQuery.data ?? []).find((tpl) => tpl.isDefaultDaily) ?? null,
     [templatesQuery.data],
   );
   const showTemplateBanner = Boolean(
-    dailyDoc &&
+    canWriteOutline &&
+      isDailyDocCurrent &&
+      dailyDoc &&
       defaultDailyTemplate &&
-      !dailyQuery.isLoading &&
+      !dailyLoading &&
       dailyNodes.length === 0 &&
       !dismissedTemplateDocIds.has(dailyDoc.id),
   );
@@ -152,22 +192,26 @@ export function useDailyTabState(
         tone: "success",
       });
     },
-    onError: () => {
+    onError: (error) => {
       void triggerOutcomeHaptic(hapticsEnabled, "error");
-      showToast({ message: t("mobile.daily.rolloverFailed"), tone: "error" });
+      showToast({ message: formatErrorMessage(error, t), tone: "error" });
     },
   });
 
   const applyTemplateMutation = useMutation({
-    mutationFn: async (vars: { readonly templateId: TemplateId; readonly dailyDocId: DocumentId }) => {
+    mutationFn: async (vars: {
+      readonly templateId: TemplateId;
+      readonly dailyDocId: DocumentId;
+      readonly date: string;
+    }) => {
       if (!sdkCtx?.client) {
         throw new Error("Inkade client is not connected");
       }
-      return sdkCtx.client.templates.apply(vars.templateId, { dailyDate: selectedDate });
+      return sdkCtx.client.templates.apply(vars.templateId, { dailyDate: vars.date });
     },
     onSuccess: (res, vars) => {
       setDismissedTemplateDocIds((prev) => new Set(prev).add(vars.dailyDocId));
-      const queryKey = inkadeQueryKeys.dailyOutline(selectedDate);
+      const queryKey = inkadeQueryKeys.dailyOutline(vars.date);
       if (res.nodes) {
         queryClient.setQueryData<DailyOutlineResponse>(queryKey, (prev) =>
           prev ? { ...prev, nodes: res.nodes ?? prev.nodes } : prev,
@@ -178,40 +222,76 @@ export function useDailyTabState(
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       showToast({ message: t("daily.templateApplied"), tone: "success" });
     },
-    onError: () => {
+    onError: (error) => {
       void triggerOutcomeHaptic(hapticsEnabled, "error");
-      showToast({ message: t("daily.templateApplyFailed"), tone: "error" });
+      showToast({ message: formatErrorMessage(error, t), tone: "error" });
     },
   });
 
   const handleRollover = useCallback((): void => {
-    if (!prevOutlineDoc || !dailyDoc || rolloverMutation.isPending) return;
+    if (
+      !canWriteOutline ||
+      !isDailyDocCurrent ||
+      !prevOutlineDoc ||
+      !dailyDoc ||
+      dailyDoc.dailyDate !== selectedDate ||
+      rolloverMutation.isPending
+    ) {
+      return;
+    }
     rolloverMutation.mutate({ prevDocId: prevOutlineDoc.id, dailyDocId: dailyDoc.id });
-  }, [dailyDoc, prevOutlineDoc, rolloverMutation]);
+  }, [
+    canWriteOutline,
+    dailyDoc,
+    isDailyDocCurrent,
+    prevOutlineDoc,
+    rolloverMutation,
+    selectedDate,
+  ]);
 
   const dismissRollover = useCallback((): void => {
-    if (!dailyDoc) return;
+    if (!isDailyDocCurrent || !dailyDoc) return;
     setDismissedRolloverDocIds((prev) => new Set(prev).add(dailyDoc.id));
-  }, [dailyDoc]);
+  }, [dailyDoc, isDailyDocCurrent]);
 
   const handleApplyTemplate = useCallback((): void => {
-    if (!defaultDailyTemplate || !dailyDoc || applyTemplateMutation.isPending) return;
-    applyTemplateMutation.mutate({ templateId: defaultDailyTemplate.id, dailyDocId: dailyDoc.id });
-  }, [applyTemplateMutation, dailyDoc, defaultDailyTemplate]);
+    if (
+      !canWriteOutline ||
+      !isDailyDocCurrent ||
+      !defaultDailyTemplate ||
+      !dailyDoc ||
+      dailyDoc.dailyDate !== selectedDate ||
+      applyTemplateMutation.isPending
+    ) {
+      return;
+    }
+    applyTemplateMutation.mutate({
+      templateId: defaultDailyTemplate.id,
+      dailyDocId: dailyDoc.id,
+      date: selectedDate,
+    });
+  }, [
+    applyTemplateMutation,
+    canWriteOutline,
+    dailyDoc,
+    defaultDailyTemplate,
+    isDailyDocCurrent,
+    selectedDate,
+  ]);
 
   const dismissTemplateBanner = useCallback((): void => {
-    if (!dailyDoc) return;
+    if (!isDailyDocCurrent || !dailyDoc) return;
     setDismissedTemplateDocIds((prev) => new Set(prev).add(dailyDoc.id));
-  }, [dailyDoc]);
+  }, [dailyDoc, isDailyDocCurrent]);
   const stripDays = useMemo(
     () => buildSevenDayStrip(selectedDate, todayIso),
     [selectedDate, todayIso],
   );
   const populatedDates = useMemo(() => {
     const dates = collectPopulatedDailyDates(workspaceDocs);
-    if (dailyNodes.length > 0) dates.add(selectedDate);
+    if (isDailyDocCurrent && dailyNodes.length > 0) dates.add(selectedDate);
     return dates;
-  }, [dailyNodes.length, selectedDate, workspaceDocs]);
+  }, [dailyNodes.length, isDailyDocCurrent, selectedDate, workspaceDocs]);
 
   const syncStatus = resolveMobileSyncDotStatus({
     isOnline,
@@ -233,13 +313,13 @@ export function useDailyTabState(
 
   const handleQuickAppend = useCallback(async (): Promise<void> => {
     const clean = draftText.trim();
-    if (!clean || dailyAppend.isPending) return;
+    if (!clean || dailyAppend.isPending || dailyLoading || !canQuickAppend) return;
     setDraftText("");
     void triggerOutcomeHaptic(hapticsEnabled, "success");
     try {
       await dailyAppend.mutateAsync({
         date: selectedDate,
-        ...(dailyDoc?.id ? { documentId: dailyDoc.id } : {}),
+        ...(isDailyDocCurrent && dailyDoc?.id ? { documentId: dailyDoc.id } : {}),
         input: { contentMarkdown: clean, checked: null },
       });
       setQuickAppendOpen(false);
@@ -248,7 +328,18 @@ export function useDailyTabState(
       setDraftText(clean);
       showToast({ message: formatErrorMessage(error, t), tone: "error" });
     }
-  }, [dailyAppend, dailyDoc?.id, draftText, hapticsEnabled, selectedDate, showToast, t]);
+  }, [
+    canQuickAppend,
+    dailyAppend,
+    dailyDoc?.id,
+    dailyLoading,
+    draftText,
+    hapticsEnabled,
+    isDailyDocCurrent,
+    selectedDate,
+    showToast,
+    t,
+  ]);
 
   return {
     locale,
@@ -263,9 +354,12 @@ export function useDailyTabState(
     closeQuickAppend,
     refreshing,
     hapticsEnabled,
+    canQuickAppend,
+    canWriteOutline,
+    isDailyDocCurrent,
     dailyDoc,
     dailyNodes,
-    dailyLoading: dailyQuery.isLoading,
+    dailyLoading,
     dailyAppendPending: dailyAppend.isPending,
     workspaceDocs,
     formattedDateLabel,

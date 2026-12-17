@@ -10,6 +10,7 @@ import {
   updateCalendarSubscriptionInputSchema,
 } from "@inkade/core";
 import type { InkadeServices } from "../../services/index.ts";
+import { sanitizeTimeZone } from "../../services/calendar-service-ics.ts";
 import { serializeTasksToIcsFeed } from "../../services/calendar-ics-export.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { defineCommand } from "../../application/command-contract.ts";
@@ -29,8 +30,10 @@ const ICS_FEED_FILENAME = "inkade-schedule.ics";
 function resolveFeedWindow(query: {
   readonly start?: string | undefined;
   readonly end?: string | undefined;
+  readonly timezone?: string | undefined;
 }): { readonly start: string; readonly end: string } {
-  const today = Temporal.Now.plainDateISO();
+  const tz = sanitizeTimeZone(query.timezone);
+  const today = Temporal.Now.plainDateISO(tz);
   return {
     start: query.start ?? today.subtract({ days: FEED_WINDOW_PAST_DAYS }).toString(),
     end: query.end ?? today.add({ days: FEED_WINDOW_FUTURE_DAYS }).toString(),
@@ -214,6 +217,7 @@ export function registerCalendarRoutes(
         projectId: query.projectId,
         includeCompleted: query.includeCompleted !== "false",
         subscriptionId: query.subscriptionId,
+        timezone: query.timezone,
       });
       return c.json(overview);
     },
@@ -235,10 +239,11 @@ export function registerCalendarRoutes(
         spaceId: query.spaceId,
         projectId: query.projectId,
         includeCompleted: query.includeCompleted !== "false",
+        timezone: query.timezone,
       });
       const ics = serializeTasksToIcsFeed(tasks, {
         calendarName: "Inkade Schedule",
-        timezone: query.timezone ?? "UTC",
+        timezone: sanitizeTimeZone(query.timezone),
       });
       return c.body(ics, 200, {
         "Content-Type": "text/calendar; charset=utf-8",

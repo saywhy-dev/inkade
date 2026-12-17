@@ -209,6 +209,7 @@ class InkadeAndroidGlassView(
     }
     observedTreeObserver = null
     selfInvalidatePending = false
+    backdropRenderer?.release()
     super.onDetachedFromWindow()
   }
 

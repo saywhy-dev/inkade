@@ -6,6 +6,7 @@ import { PinIcon } from "@solar-icons/react-native/linear/pin";
 import { SleepingIcon } from "@solar-icons/react-native/linear/sleeping";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { resolveCompactHitSlop, resolveMobileTouchTarget } from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { ResurfacingCandidate } from "./daily-helpers.ts";
@@ -34,6 +35,7 @@ function ResurfacingTriageRow({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
+  const actionHitSlop = resolveCompactHitSlop(36, resolveMobileTouchTarget(theme), 8);
 
   return (
     <View style={styles.triageRow}>
@@ -60,7 +62,7 @@ function ResurfacingTriageRow({
           accessibilityRole="button"
           accessibilityLabel={t("mobile.daily.resurfaceKeep")}
           accessibilityState={{ selected: isKept }}
-          hitSlop={6}
+          hitSlop={actionHitSlop}
           onPress={() => onToggleKeep(item.documentId)}
           style={({ pressed }) => [
             styles.bareActionBtn,
@@ -88,7 +90,7 @@ function ResurfacingTriageRow({
           testID={`daily-resurface-snooze-${item.documentId}`}
           accessibilityRole="button"
           accessibilityLabel={t("mobile.daily.resurfaceSnooze")}
-          hitSlop={6}
+          hitSlop={actionHitSlop}
           onPress={() => onSnooze(item.documentId)}
           style={({ pressed }) => [
             styles.bareActionBtn,
@@ -137,7 +139,11 @@ export function DailyResurfacingCard({
           void triggerSelectionHaptic(hapticsEnabled);
           onOpenDocument(item.documentId);
         }}
-        style={({ pressed }) => [styles.cardBody, pressed ? { opacity: 0.72 } : undefined]}
+        style={({ pressed }) => [
+          styles.cardBody,
+          { minHeight: resolveMobileTouchTarget(theme) },
+          pressed ? { opacity: 0.72 } : undefined,
+        ]}
       >
         <Text
           numberOfLines={1}

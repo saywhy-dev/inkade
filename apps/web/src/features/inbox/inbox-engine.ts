@@ -1,5 +1,6 @@
 import {
   asSpaceId,
+  deriveBindingAttention,
   getDocumentInboxSnoozedUntil,
   isDocumentInboxUnread,
   isInboxArchivedDocument,
@@ -8,6 +9,8 @@ import {
   type AdeThreadBinding,
   type AgentBriefingRunRecord,
   type AuditBatchId,
+  type BindingAttentionItem,
+  type BindingAttentionReason,
   type DocumentId,
   type DocumentSummary,
   type InboxFeedCommentReplyItem,
@@ -21,7 +24,6 @@ import {
   collectBindingExceptions,
   collectBriefingRuns,
   collectInboxDocumentEntries,
-  deriveBindingAttention,
 } from "./inbox-engine-collectors.ts";
 
 export type UnifiedInboxBucket = "exceptions" | "digest" | "clips" | "snoozed";
@@ -37,20 +39,13 @@ export type UnifiedInboxKind =
   | "digest"
   | "clip";
 
-export type BindingAttentionReason = "stalled" | "stuck" | "quiet";
-
 export interface BindingCompletionEvidence {
   readonly batchId: AuditBatchId;
   readonly summary: string | null;
   readonly at: string;
 }
 
-export interface BindingAttentionItem {
-  readonly binding: AdeThreadBinding;
-  readonly reason: BindingAttentionReason;
-}
-
-export { deriveBindingAttention };
+export { deriveBindingAttention, type BindingAttentionItem, type BindingAttentionReason };
 
 export interface UnifiedInboxCounts {
   readonly all: number;

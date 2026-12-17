@@ -80,6 +80,7 @@ export function createCalendarResource(transport: InkadeHttpTransport): Calendar
       projectId: queryParams.projectId,
       includeCompleted: queryParams.includeCompleted,
       subscriptionId: queryParams.subscriptionId,
+      timezone: queryParams.timezone,
     });
     return transport.requestJson<CalendarScheduleOverview>(
       `/api/v1/calendar/schedule-overview${query}`,
@@ -149,6 +150,7 @@ export function createCalendarResource(transport: InkadeHttpTransport): Calendar
         start: queryParams.start,
         end: queryParams.end,
         subscriptionId: queryParams.subscriptionId,
+        timezone: queryParams.timezone,
       });
       const res = await transport.requestJson<{
         readonly events: readonly CalendarEventInstance[];

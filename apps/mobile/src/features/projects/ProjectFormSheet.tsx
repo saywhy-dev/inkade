@@ -1,4 +1,5 @@
 import {
+  canPerformHardDelete,
   dailyDateSchema,
   projectKeyPrefixSchema,
   type ProjectRecord,
@@ -8,11 +9,16 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useLocalFirstProjectMutations } from "@inkade/sdk/react";
+import {
+  useDeleteProjectMutation,
+  useLocalFirstProjectMutations,
+  useOptionalSyncEngine,
+} from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { getActiveMobileSyncStores } from "../../api/client.ts";
 import {
   ConfirmActionSheet,
   MobileBottomSheet,
@@ -20,8 +26,11 @@ import {
   MobileChip,
   MobileInput,
   SpacePickerChips,
+  useSerialSheetTransition,
 } from "../../components/native/index.ts";
+import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic } from "../../lib/haptics.ts";
+import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { SPACE_COLOR_HEX } from "../../theme/tokens.ts";
@@ -59,9 +68,22 @@ export function ProjectFormSheet({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const queryClient = useQueryClient();
+  const syncCtx = useOptionalSyncEngine();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
   const projectMutations = useLocalFirstProjectMutations();
+  const deleteProjectMutation = useDeleteProjectMutation();
+  const writeAccess = useMobileWriteAccess({
+    spaceId: mode === "edit" ? project?.spaceId : defaultSpaceId,
+    entityType: "project",
+  });
+  const allowHardDelete =
+    mode === "edit" &&
+    Boolean(project) &&
+    writeAccess.canHardDelete &&
+    canPerformHardDelete(writeAccess.effectiveSummary, {
+      isReadOnly: !writeAccess.isOnline || !writeAccess.isConnected || writeAccess.sessionExpired,
+    });
 
   const [name, setName] = useState("");
   const [keyPrefix, setKeyPrefix] = useState("PRJ");
@@ -74,12 +96,25 @@ export function ProjectFormSheet({
   const [targetDateError, setTargetDateError] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const initializedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      initializedKeyRef.current = null;
+      setDeleteConfirmOpen(false);
+      setDeleteError(null);
+      return;
+    }
+    const nextInitKey =
+      mode === "edit" ? `edit:${project?.id ?? "pending"}` : "create";
+    if (initializedKeyRef.current === nextInitKey) return;
+    initializedKeyRef.current = nextInitKey;
+
     setErrorText(null);
     setTargetDateError(null);
     setDeleteConfirmOpen(false);
+    setDeleteError(null);
     if (mode === "edit" && project) {
       setName(project.name);
       setKeyPrefix(project.keyPrefix);
@@ -101,10 +136,22 @@ export function ProjectFormSheet({
     }
   }, [defaultSpaceId, mode, project, spaces, visible]);
 
+  useEffect(() => {
+    if (!visible || mode !== "create" || spaceId) return;
+    const fallbackSpace = defaultSpaceId ?? spaces[0]?.id;
+    if (fallbackSpace) setSpaceId(fallbackSpace);
+  }, [defaultSpaceId, mode, spaceId, spaces, visible]);
+
   const busy =
     projectMutations.create.isPending ||
     projectMutations.update.isPending ||
-    projectMutations.remove.isPending;
+    deleteProjectMutation.isPending;
+
+  let desiredSheet: "form" | "deleteConfirm" | null = null;
+  if (visible) {
+    desiredSheet = deleteConfirmOpen && allowHardDelete ? "deleteConfirm" : "form";
+  }
+  const activeSheet = useSerialSheetTransition(desiredSheet);
 
   const handleSubmit = async (): Promise<void> => {
     const trimmedName = name.trim();
@@ -130,6 +177,14 @@ export function ProjectFormSheet({
         setErrorText(t("validation.required"));
         return;
       }
+      if (!writeAccess.canWrite || !writeAccess.canWriteInSpace(targetSpaceId)) {
+        const msg = writeAccess.sessionExpired
+          ? t("mobile.offline.errorSessionExpired")
+          : t("mobile.offline.errorPermissionDenied");
+        setErrorText(msg);
+        showToast({ message: msg, tone: "error" });
+        return;
+      }
       setErrorText(null);
       try {
         const res = await projectMutations.create.mutateAsync({
@@ -148,14 +203,24 @@ export function ProjectFormSheet({
         showToast({ message: t("mobile.projects.createdToast"), tone: "success", haptic: "none" });
         onClose();
         if (res.project) onCreated?.(res.project);
-      } catch {
+      } catch (err) {
+        const formatted = formatErrorMessage(err, t);
+        const msg = formatted === t("common.unknownError") ? t("mobile.projects.createFailed") : formatted;
         void triggerOutcomeHaptic(hapticsEnabled, "error");
-        showToast({ message: t("mobile.projects.createFailed"), tone: "error" });
+        showToast({ message: msg, tone: "error" });
       }
       return;
     }
 
     if (!project) return;
+    if (!writeAccess.canWrite) {
+      const msg = writeAccess.sessionExpired
+        ? t("mobile.offline.errorSessionExpired")
+        : t("mobile.offline.errorPermissionDenied");
+      setErrorText(msg);
+      showToast({ message: msg, tone: "error" });
+      return;
+    }
     setErrorText(null);
     try {
       const res = await projectMutations.update.mutateAsync({
@@ -177,32 +242,50 @@ export function ProjectFormSheet({
       showToast({ message: t("mobile.projects.updatedToast"), tone: "success", haptic: "none" });
       onClose();
       if (res.project) onUpdated?.(res.project);
-    } catch {
+    } catch (err) {
+      const formatted = formatErrorMessage(err, t);
+      const msg = formatted === t("common.unknownError") ? t("mobile.projects.updateFailed") : formatted;
       void triggerOutcomeHaptic(hapticsEnabled, "error");
-      showToast({ message: t("mobile.projects.updateFailed"), tone: "error" });
+      showToast({ message: msg, tone: "error" });
     }
   };
 
   const handleConfirmDelete = async (): Promise<void> => {
-    if (!project) return;
+    if (!project || !allowHardDelete || deleteProjectMutation.isPending) return;
+    setDeleteError(null);
     try {
-      await projectMutations.remove.mutateAsync(project.id);
+      await deleteProjectMutation.mutateAsync(project.id);
+      if (syncCtx?.replicaStore) {
+        await syncCtx.replicaStore.deleteByRoot("project", project.id).catch(() => undefined);
+      }
+      await getActiveMobileSyncStores()
+        .then(async (stores) => {
+          if (stores.replicaStore !== syncCtx?.replicaStore) {
+            await stores.replicaStore.deleteByRoot("project", project.id).catch(() => undefined);
+          }
+        })
+        .catch(() => undefined);
+      queryClient.removeQueries({ queryKey: inkadeQueryKeys.project(project.id) });
       await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.projectsPrefix() });
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       showToast({ message: t("projects.deletedToast"), tone: "success", haptic: "none" });
+      setDeleteError(null);
       setDeleteConfirmOpen(false);
       onClose();
       onDeleted?.();
-    } catch {
+    } catch (err) {
+      const formatted = formatErrorMessage(err, t);
+      const msg = formatted === t("common.unknownError") ? t("projects.deleteFailed") : formatted;
       void triggerOutcomeHaptic(hapticsEnabled, "error");
-      showToast({ message: t("projects.deleteFailed"), tone: "error" });
+      setDeleteError(msg);
+      showToast({ message: msg, tone: "error" });
     }
   };
 
   return (
     <>
       <MobileBottomSheet
-        visible={visible && !deleteConfirmOpen}
+        visible={activeSheet === "form"}
         onClose={onClose}
         detent="tall"
         title={mode === "edit" ? t("mobile.projects.editTitle") : t("mobile.projects.createTitle")}
@@ -215,10 +298,11 @@ export function ProjectFormSheet({
               size="lg"
               fullWidth
               loading={busy}
+              disabled={!writeAccess.canWrite}
               label={mode === "edit" ? t("mobile.projects.saveBtn") : t("mobile.projects.createBtn")}
               onPress={() => void handleSubmit()}
             />
-            {mode === "edit" && project ? (
+            {allowHardDelete ? (
               <MobileButton
                 testID="project-form-delete-btn"
                 variant="destructive"
@@ -227,7 +311,10 @@ export function ProjectFormSheet({
                 disabled={busy}
                 icon={<TrashBinMinimalisticIcon size={16} color={theme.colors.destructive} />}
                 label={t("projects.deleteAction")}
-                onPress={() => setDeleteConfirmOpen(true)}
+                onPress={() => {
+                  setDeleteError(null);
+                  setDeleteConfirmOpen(true);
+                }}
               />
             ) : null}
           </View>
@@ -340,7 +427,7 @@ export function ProjectFormSheet({
 
       {project ? (
         <ConfirmActionSheet
-          visible={deleteConfirmOpen}
+          visible={activeSheet === "deleteConfirm"}
           testID="project-delete-confirm-sheet"
           confirmTestID="project-delete-confirm-btn"
           cancelTestID="project-delete-cancel-btn"
@@ -348,9 +435,15 @@ export function ProjectFormSheet({
           title={t("projects.deleteConfirmTitle")}
           description={t("projects.deleteConfirmDesc", { name: project.name })}
           confirmLabel={t("projects.deleteAction")}
-          loading={projectMutations.remove.isPending}
+          loading={deleteProjectMutation.isPending}
+          errorMessage={deleteError}
           onConfirm={handleConfirmDelete}
-          onClose={() => setDeleteConfirmOpen(false)}
+          onClose={() => {
+            if (!deleteProjectMutation.isPending) {
+              setDeleteError(null);
+              setDeleteConfirmOpen(false);
+            }
+          }}
         />
       ) : null}
     </>

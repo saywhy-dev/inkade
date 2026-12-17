@@ -5,9 +5,13 @@ import { AltArrowDownIcon } from "@solar-icons/react-native/linear/alt-arrow-dow
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
 import { HistoryIcon } from "@solar-icons/react-native/linear/history";
 import { ShuffleIcon } from "@solar-icons/react-native/linear/shuffle";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { MobileEmptyState } from "../../components/native/index.ts";
+import {
+  MobileEmptyState,
+  resolveCompactHitSlop,
+  resolveMobileTouchTarget,
+} from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -15,6 +19,8 @@ import { DailyResurfacingCard } from "./DailyResurfacingCard.tsx";
 import { buildResurfacingCandidates, selectResurfacingBatch } from "./daily-helpers.ts";
 
 export interface DailyResurfacingStripProps {
+  readonly selectedDate?: string | undefined;
+  readonly isLoading?: boolean | undefined;
   readonly documentId: DocumentId | undefined;
   readonly workspaceDocs: readonly DocumentSummary[];
   readonly todayDate: string;
@@ -39,16 +45,22 @@ function DailyResurfacingHeader({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
+  const minTouch = resolveMobileTouchTarget(theme);
+  const shuffleHitSlop = resolveCompactHitSlop(36, minTouch, 8);
 
   return (
-    <View style={styles.stripHeaderRow}>
+    <View style={[styles.stripHeaderRow, { minHeight: minTouch }]}>
       <Pressable
         testID="daily-resurfacing-toggle"
         accessibilityRole="button"
         accessibilityLabel={t("mobile.daily.resurfacingTitle")}
         accessibilityState={{ expanded }}
         onPress={onToggleExpanded}
-        style={({ pressed }) => [styles.stripHeaderMain, pressed ? { opacity: 0.72 } : undefined]}
+        style={({ pressed }) => [
+          styles.stripHeaderMain,
+          { minHeight: minTouch },
+          pressed ? { opacity: 0.72 } : undefined,
+        ]}
       >
         <HistoryIcon size={16} color={theme.colors.statusIconForeground} />
         <Text
@@ -77,7 +89,7 @@ function DailyResurfacingHeader({
         accessibilityLabel={t("mobile.daily.resurfaceShuffle")}
         accessibilityState={{ disabled: !canShuffle }}
         disabled={!canShuffle}
-        hitSlop={6}
+        hitSlop={shuffleHitSlop}
         onPress={onShuffle}
         style={({ pressed }) => {
           let opacity = 1;
@@ -103,6 +115,8 @@ function DailyResurfacingHeader({
 }
 
 export function DailyResurfacingStrip({
+  selectedDate,
+  isLoading = false,
   documentId,
   workspaceDocs,
   todayDate,
@@ -117,6 +131,13 @@ export function DailyResurfacingStrip({
   const [shuffleStep, setShuffleStep] = useState(0);
   const [keptIds, setKeptIds] = useState<ReadonlySet<string>>(() => new Set());
   const [snoozedIds, setSnoozedIds] = useState<ReadonlySet<string>>(() => new Set());
+
+  useEffect(() => {
+    setExpanded(false);
+    setShuffleStep(0);
+    setKeptIds(new Set());
+    setSnoozedIds(new Set());
+  }, [selectedDate]);
 
   const relatedQuery = useInkadeRelatedDocuments(documentId, RELATED_FETCH_LIMIT, {
     enabled: Boolean(documentId) && isOnline,
@@ -139,7 +160,7 @@ export function DailyResurfacingStrip({
     [candidates, keptIds, shuffleStep, snoozedIds],
   );
 
-  if (candidates.length === 0) return null;
+  if (isLoading || candidates.length === 0) return null;
 
   const handleToggleKeep = (targetDocId: string): void => {
     void triggerSelectionHaptic(hapticsEnabled);
@@ -223,13 +244,13 @@ export function DailyResurfacingStrip({
 const styles = StyleSheet.create({
   container: { overflow: "hidden" },
   stripHeaderRow: {
-    minHeight: 42,
+    minHeight: 44,
     paddingHorizontal: 16,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
   },
-  stripHeaderMain: { flex: 1, minHeight: 42, flexDirection: "row", alignItems: "center", gap: 7 },
+  stripHeaderMain: { flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 7 },
   stripTitle: { fontSize: 14, lineHeight: 19, fontWeight: "600" },
   stripCount: { fontSize: 13, lineHeight: 17, fontWeight: "500" },
   bareActionBtn: {

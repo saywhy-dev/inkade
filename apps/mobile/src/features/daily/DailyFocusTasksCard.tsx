@@ -1,5 +1,4 @@
 import {
-  todayLocalDateString,
   type TaskId,
   type TaskRecord,
   type WorkflowStateId,
@@ -19,10 +18,12 @@ import {
 } from "../../components/native/index.ts";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic } from "../../lib/haptics.ts";
+import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { enrichTasksForProjection, isTaskRecordDone, type TaskProjectionItem } from "../tasks/task-helpers.ts";
 import { useInfiniteMobileTasks } from "../tasks/useInfiniteMobileTasks.ts";
+import { useTodayLocalIso } from "../tasks/useTodayLocalIso.ts";
 import {
   computeDailyFocusProgress,
   resolveDailyTaskDateBadge,
@@ -96,6 +97,7 @@ function DailyFocusProgressRing({
 function DailyFocusTaskRow({
   item,
   isChecked,
+  canToggle,
   resolvedToday,
   locale,
   dateLabels,
@@ -104,6 +106,7 @@ function DailyFocusTaskRow({
 }: {
   readonly item: TaskProjectionItem;
   readonly isChecked: boolean;
+  readonly canToggle: boolean;
   readonly resolvedToday: string;
   readonly locale: string;
   readonly dateLabels: { readonly today: string; readonly yesterday: string; readonly tomorrow: string };
@@ -131,6 +134,7 @@ function DailyFocusTaskRow({
       leading={
         <MobileTaskCheckbox
           checked={isChecked}
+          disabled={!canToggle}
           overdue={isTodayFlag}
           accessibilityLabel={t("tasks.toggleTaskAria", { title: item.title })}
           onPress={() => onToggle(item)}
@@ -171,7 +175,10 @@ function DailyFocusTaskRow({
   );
 }
 
-function useDailyFocusTaskToggle(refetchTasks: () => Promise<unknown>) {
+function useDailyFocusTaskToggle(
+  refetchTasks: () => Promise<unknown>,
+  canToggleTask: (item: TaskProjectionItem) => boolean,
+) {
   const { t } = useInkadeTranslation();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
@@ -180,6 +187,7 @@ function useDailyFocusTaskToggle(refetchTasks: () => Promise<unknown>) {
   const toggleSeqRef = useRef<Map<string, number>>(new Map());
 
   const handleToggleTask = async (item: TaskProjectionItem): Promise<void> => {
+    if (!canToggleTask(item)) return;
     const taskKey = item.id;
     const currentlyChecked = isTaskRecordDone(item) || optimisticDoneIds.has(taskKey);
     const nextChecked = !currentlyChecked;
@@ -247,6 +255,9 @@ export function DailyFocusTasksCard({
 
   const tasksQuery = useInfiniteMobileTasks({ includeCompleted: true });
   const workflowQuery = useInkadeWorkflowStates();
+  const taskWriteAccess = useMobileWriteAccess({ entityType: "task" });
+  const canToggleTask = (item: TaskProjectionItem): boolean =>
+    taskWriteAccess.canWrite && taskWriteAccess.canWriteInSpace(item.spaceId);
   const workflowStatesById = useMemo(
     () => new Map<WorkflowStateId, WorkflowStateRecord>((workflowQuery.data ?? []).map((wf) => [wf.id, wf])),
     [workflowQuery.data],
@@ -255,8 +266,12 @@ export function DailyFocusTasksCard({
     () => enrichTasksForProjection(tasksQuery.tasks, workflowStatesById),
     [tasksQuery.tasks, workflowStatesById],
   );
-  const { optimisticDoneIds, handleToggleTask } = useDailyFocusTaskToggle(() => tasksQuery.refetch());
-  const resolvedToday = useMemo(() => todayDate ?? todayLocalDateString(), [todayDate]);
+  const { optimisticDoneIds, handleToggleTask } = useDailyFocusTaskToggle(
+    () => tasksQuery.refetch(),
+    canToggleTask,
+  );
+  const fallbackToday = useTodayLocalIso();
+  const resolvedToday = todayDate ?? fallbackToday;
   const dateLabels = useMemo(
     () => ({
       today: t("mobile.daily.today"),
@@ -298,6 +313,7 @@ export function DailyFocusTasksCard({
                 key={item.id}
                 item={item}
                 isChecked={isTaskRecordDone(item) || optimisticDoneIds.has(item.id)}
+                canToggle={canToggleTask(item)}
                 resolvedToday={resolvedToday}
                 locale={locale}
                 dateLabels={dateLabels}

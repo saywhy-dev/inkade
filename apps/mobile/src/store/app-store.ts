@@ -78,6 +78,8 @@ function clearAllToastTimers(): void {
 
 export interface MobileAppState {
   readonly connection: ConnectionState;
+  readonly sessionExpired: boolean;
+  readonly sessionExpiredMessage: string | null;
   readonly activeWorkspaceId: WorkspaceId | null;
   readonly isOnline: boolean;
   readonly fetchStatus: MobileFetchStatus;
@@ -108,6 +110,7 @@ export interface MobileAppState {
     readonly whoami: WhoAmIScopeResponse;
   }) => void;
   setConnectionError: (message: string) => void;
+  setSessionExpired: (expired: boolean, message?: string | null) => void;
   setActiveWorkspaceId: (workspaceId: WorkspaceId | null) => void;
   clearConnection: () => void;
   setIsOnline: (online: boolean) => void;
@@ -127,6 +130,8 @@ export interface MobileAppState {
 
 export const useAppStore = create<MobileAppState>((set, get) => ({
   connection: { status: "booting" },
+  sessionExpired: false,
+  sessionExpiredMessage: null,
   activeWorkspaceId: readStoredActiveWorkspaceId(),
   isOnline: true,
   fetchStatus: "idle",
@@ -141,11 +146,20 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
   toasts: [],
   activeModalIds: [],
 
-  setConnectionBooting: () => set({ connection: { status: "booting" } }),
+  setConnectionBooting: () =>
+    set({
+      connection: { status: "booting" },
+      sessionExpired: false,
+      sessionExpiredMessage: null,
+    }),
 
   setConnectionUnconfigured: () => {
     clearCachedWhoami();
-    set({ connection: { status: "unconfigured" } });
+    set({
+      connection: { status: "unconfigured" },
+      sessionExpired: false,
+      sessionExpiredMessage: null,
+    });
   },
 
   setConnectionConnecting: (baseUrl, authMode, token) =>
@@ -168,6 +182,9 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
         token: input.token ?? null,
         whoami: input.whoami,
       },
+      sessionExpired: false,
+      sessionExpiredMessage: null,
+      fetchStatus: "idle",
     });
   },
 
@@ -180,6 +197,8 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
         token: input.token ?? null,
         whoami: input.whoami,
       },
+      sessionExpired: false,
+      sessionExpiredMessage: null,
       isOnline: false,
     }),
 
@@ -192,6 +211,12 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
       },
     });
   },
+
+  setSessionExpired: (expired, message) =>
+    set({
+      sessionExpired: expired,
+      sessionExpiredMessage: expired ? (message ?? null) : null,
+    }),
 
   setActiveWorkspaceId: (workspaceId) => {
     const clean =
@@ -212,6 +237,8 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
     removeKvKey(MOBILE_KV_KEYS.activeWorkspaceId);
     set({
       connection: { status: "unconfigured" },
+      sessionExpired: false,
+      sessionExpiredMessage: null,
       activeWorkspaceId: null,
       pendingMutationCount: 0,
       deadLetterMutationCount: 0,

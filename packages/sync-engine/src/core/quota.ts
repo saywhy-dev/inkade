@@ -54,20 +54,39 @@ function matchesErrorTree(
   return false;
 }
 
+const QUOTA_ERROR_CODES = new Set<string | number>([
+  22,
+  1014,
+  13,
+  -28,
+  "QuotaExceededError",
+  "SQLITE_FULL",
+  "ENOSPC",
+  "ERR_SQLITE_FULL",
+]);
+
+const QUOTA_ERROR_MESSAGE_RE =
+  /QuotaExceededError|NS_ERROR_DOM_QUOTA_REACHED|SQLITE_FULL|database or disk is full|no space left on device|disk full|ENOSPC/i;
+
 export function isQuotaExceededError(err: unknown): boolean {
   return matchesErrorTree(err, (record) => {
     const name = "name" in record && typeof record.name === "string" ? record.name : "";
     if (QUOTA_ERROR_NAMES.has(name) || name === "QuotaExceeded") {
       return true;
     }
-    if ("code" in record) {
-      if (record.code === 22 || record.code === 1014 || record.code === "QuotaExceededError") {
+    if ("code" in record && (typeof record.code === "string" || typeof record.code === "number")) {
+      if (QUOTA_ERROR_CODES.has(record.code)) {
+        return true;
+      }
+    }
+    if ("errno" in record && (typeof record.errno === "string" || typeof record.errno === "number")) {
+      if (record.errno === 13 || record.errno === -28 || QUOTA_ERROR_CODES.has(record.errno)) {
         return true;
       }
     }
     const message =
       "message" in record && typeof record.message === "string" ? record.message : "";
-    return /QuotaExceededError|NS_ERROR_DOM_QUOTA_REACHED/i.test(message);
+    return QUOTA_ERROR_MESSAGE_RE.test(message);
   });
 }
 

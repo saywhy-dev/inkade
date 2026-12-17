@@ -1,12 +1,12 @@
 import { Temporal } from "temporal-polyfill";
 import {
   computeNextRecurrenceDate,
-  formatUtcIsoDate,
   type TaskRecord,
   type UserId,
   type WorkspaceId,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
+import { sanitizeTimeZone } from "../calendar-service-ics.ts";
 import { pickApplicableWorkflowState } from "./types.ts";
 
 export interface ReconcileTaskRecurrenceResult {
@@ -27,6 +27,21 @@ function shiftScheduledEndDate(
   return Temporal.PlainDate.from(endDate).add({ days: deltaDays }).toString();
 }
 
+function resolveCompletionAnchorDate(
+  completedAt: string | null,
+  timezone: string | null,
+): string {
+  const tz = sanitizeTimeZone(timezone);
+  if (completedAt) {
+    try {
+      return Temporal.Instant.from(completedAt).toZonedDateTimeISO(tz).toPlainDate().toString();
+    } catch {
+      // intentional-fallback: fall back to current date in task timezone if timestamp is malformed
+    }
+  }
+  return Temporal.Now.zonedDateTimeISO(tz).toPlainDate().toString();
+}
+
 /**
  * Synchronizes recurring task instance generation or un-edited child cleanup inside the same
  * transaction when a recurring Task transitions across completed / open states.
@@ -42,11 +57,11 @@ export async function reconcileTaskRecurrenceOnUpdate(
   const isNowCompleted = after.completedAt !== null;
 
   if (!wasCompleted && isNowCompleted && after.recurrenceRule && !after.spawnedNextTaskId) {
-    const today = formatUtcIsoDate(new Date());
+    const completionDate = resolveCompletionAnchorDate(after.completedAt, after.timezone);
     const anchorDate =
       after.recurrenceMode === "completion"
-        ? today
-        : (after.scheduledDate ?? after.dueDate ?? today);
+        ? completionDate
+        : (after.scheduledDate ?? after.dueDate ?? completionDate);
     const nextDate = computeNextRecurrenceDate(anchorDate, after.recurrenceRule);
     const openState = await pickApplicableWorkflowState(
       kernel,

@@ -52,6 +52,7 @@ import {
   MAX_ICS_BYTES,
   normalizeCalendarFeedUrl,
   parseWindowBoundary,
+  sanitizeTimeZone,
 } from "./calendar-service-ics.ts";
 import {
   assertAdminPrincipal,
@@ -519,8 +520,8 @@ export class CalendarService {
     workspaceId: WorkspaceId,
     query: ListCalendarEventsQuery,
   ): Promise<readonly CalendarEventInstance[]> {
-    const windowStart = parseWindowBoundary(query.start, false);
-    const windowEnd = parseWindowBoundary(query.end, true);
+    const windowStart = parseWindowBoundary(query.start, false, query.timezone);
+    const windowEnd = parseWindowBoundary(query.end, true, query.timezone);
     if (Temporal.Instant.compare(windowStart, windowEnd) >= 0) {
       return [];
     }
@@ -529,18 +530,72 @@ export class CalendarService {
       subscriptionId: query.subscriptionId,
       onlyEnabledSubscriptions: true,
     });
-    return expandCachedCalendarEvents(cached, windowStart, windowEnd);
+    return expandCachedCalendarEvents(cached, windowStart, windowEnd, query.timezone);
+  }
+
+  private resolveTaskDateBounds(
+    startRaw: string,
+    endRaw: string,
+    timezone?: string | null,
+  ): { readonly startKey: string; readonly endKey: string } | null {
+    const startTrimmed = startRaw.trim();
+    const endTrimmed = endRaw.trim();
+    if (!startTrimmed || !endTrimmed) return null;
+    const isPlain = (v: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(v);
+    const hasOffset = (v: string): boolean => /(?:[+-]\d{2}:\d{2})$/.test(v);
+    const explicitTz = timezone?.trim() ? sanitizeTimeZone(timezone) : undefined;
+
+    let startInstant: Temporal.Instant | null = null;
+    let startKey: string;
+    if (isPlain(startTrimmed)) {
+      startKey = startTrimmed;
+      startInstant = Temporal.PlainDate.from(startTrimmed)
+        .toZonedDateTime(explicitTz ?? "UTC")
+        .toInstant();
+    } else if (!explicitTz && hasOffset(startTrimmed)) {
+      startKey = startTrimmed.slice(0, 10);
+      startInstant = Temporal.Instant.from(startTrimmed);
+    } else {
+      startInstant = Temporal.Instant.from(startTrimmed);
+      startKey = startInstant.toZonedDateTimeISO(explicitTz ?? "UTC").toPlainDate().toString();
+    }
+
+    let endKey: string;
+    if (isPlain(endTrimmed)) {
+      endKey = endTrimmed;
+    } else if (!explicitTz && hasOffset(endTrimmed)) {
+      endKey = endTrimmed.slice(0, 10);
+    } else {
+      const tz = explicitTz ?? "UTC";
+      const endInstant = Temporal.Instant.from(endTrimmed);
+      if (Temporal.Instant.compare(endInstant, startInstant) < 0) {
+        return null;
+      }
+      const endZdt = endInstant.toZonedDateTimeISO(tz);
+      const isExactMidnight =
+        endZdt.hour === 0 &&
+        endZdt.minute === 0 &&
+        endZdt.second === 0 &&
+        endZdt.millisecond === 0 &&
+        endZdt.microsecond === 0 &&
+        endZdt.nanosecond === 0;
+      endKey =
+        isExactMidnight && Temporal.Instant.compare(endInstant, startInstant) > 0
+          ? endInstant.subtract({ nanoseconds: 1 }).toZonedDateTimeISO(tz).toPlainDate().toString()
+          : endZdt.toPlainDate().toString();
+    }
+    return startKey <= endKey ? { startKey, endKey } : null;
   }
 
   async listScheduledTasks(
     principal: Principal,
     query: ListScheduledTasksQuery,
   ): Promise<readonly CalendarScheduledTaskItem[]> {
-    const startKey = query.start.trim().slice(0, 10);
-    const endKey = query.end.trim().slice(0, 10);
-    if (!startKey || !endKey || startKey > endKey) {
+    const bounds = this.resolveTaskDateBounds(query.start, query.end, query.timezone);
+    if (!bounds) {
       return [];
     }
+    const { startKey, endKey } = bounds;
 
     const allSpaces = await getAllWorkspaceSpaces(this.deps.kernel, principal.workspaceId);
     if (query.spaceId) {
@@ -637,6 +692,7 @@ export class CalendarService {
         start: query.start,
         end: query.end,
         subscriptionId: query.subscriptionId,
+        timezone: query.timezone,
       });
     }
     return { events, tasks };

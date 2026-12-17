@@ -12,6 +12,14 @@ import {
   subscribeActiveLibraryView,
 } from "./tab-fab-visibility.ts";
 import {
+  clearPendingDeepLink,
+  consumePendingDeepLink,
+  peekPendingDeepLink,
+  PENDING_DEEP_LINK_TTL_MS,
+} from "./pending-deep-link.ts";
+import { useAppStore } from "../store/app-store.ts";
+import { createOfflineFallbackWhoami } from "../store/whoami-cache.ts";
+import {
   buildMobileProjectRoutePath,
   buildMobileSpaceRoutePath,
   mapDeepLinkToShellAction,
@@ -288,5 +296,65 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
     expect(resolveActiveMobileTab(["(tabs)", "tasks"], "/(tabs)/tasks")).toBe("tasks");
     expect(resolveActiveMobileTab(["(tabs)", "tasks"], "/tasks")).toBe("tasks");
     expect(resolveActiveMobileTab(["threads"], "/threads")).toBe("daily");
+  });
+
+  test("M-P1-05 & MA1-13: captures unauthenticated deep links & shares into TTL-bounded pendingDeepLink, replays once, and preserves PDF #page", () => {
+    clearPendingDeepLink();
+    useAppStore.getState().clearConnection();
+
+    // Unauthenticated deep link with PDF #page= is captured and redirected to /connect
+    expect(
+      redirectSystemPath({ path: "inkade://pdf/doc_pdf_7#page=4", initial: true }),
+    ).toBe("/connect");
+    expect(peekPendingDeepLink()).toBe("/doc/doc_pdf_7?page=4");
+
+    // Unauthenticated Android share intent overwrites with the newest captured intent and redirects to /connect
+    expect(
+      redirectSystemPath({
+        path: "inkade://share?url=https%3A%2F%2Finkade.app%2Fguide&title=Guide",
+        initial: false,
+      }),
+    ).toBe("/connect");
+    expect(consumePendingDeepLink()).toBe(
+      "/capture?url=https%3A%2F%2Finkade.app%2Fguide&title=Guide",
+    );
+    // One-shot replay guarantees second consume returns null
+    expect(consumePendingDeepLink()).toBeNull();
+
+    // Re-authenticated runtime expiration (`sessionExpired: true`) also captures rather than dropping
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://notes.example.com",
+      authMode: "token",
+      token: "tok_expired",
+      whoami: createOfflineFallbackWhoami("token"),
+    });
+    useAppStore.getState().setSessionExpired(true, "Session expired");
+    expect(
+      redirectSystemPath({
+        path: "inkade://doc/doc_pdf_8?page=12",
+        initial: false,
+      }),
+    ).toBe("/connect");
+    expect(peekPendingDeepLink()).toBe("/doc/doc_pdf_8?page=12");
+
+    // Expired TTL entries are rejected and cleared on consume
+    expect(
+      consumePendingDeepLink(Date.now() + PENDING_DEEP_LINK_TTL_MS + 1),
+    ).toBeNull();
+    expect(peekPendingDeepLink()).toBeNull();
+
+    // Authenticated PDF & entity routes preserve #page= / ?page=
+    useAppStore.getState().setSessionExpired(false, null);
+    expect(redirectSystemPath({ path: "inkade://pdf/doc_pdf_9#page=7", initial: false })).toBe(
+      "/doc/doc_pdf_9?page=7",
+    );
+    expect(
+      redirectSystemPath({
+        path: "inkade://entity/document/doc_pdf_10#page=5",
+        initial: false,
+      }),
+    ).toBe("/doc/doc_pdf_10?page=5");
+    useAppStore.getState().clearConnection();
+    clearPendingDeepLink();
   });
 });

@@ -32,6 +32,7 @@ import {
   applyOptimisticTaskPatch,
   buildOptimisticTaskRecord,
   loadExistingTask,
+  resolveStatusCategoryForPatch,
   resolveTaskScopeRoot,
   syncTaskListCaches,
 } from "./local-first-task-helpers.ts";
@@ -174,8 +175,15 @@ async function runUpdateTask(
     ? await replicaStore.getEntity<TaskRecord>("task", vars.taskId)
     : null;
   const existing = await loadExistingTask(replicaStore, deps.queryClient, vars.taskId);
+  const statusCategory = await resolveStatusCategoryForPatch(
+    replicaStore,
+    deps.queryClient,
+    vars.patch.statusId,
+  );
   const nowIso = new Date().toISOString();
-  const updated = existing ? applyOptimisticTaskPatch(existing, vars.patch, nowIso) : null;
+  const updated = existing
+    ? applyOptimisticTaskPatch(existing, vars.patch, nowIso, statusCategory)
+    : null;
   const knownVersion = existingEntity?.version ?? existing?.version;
   const baseVersion =
     vars.baseVersion !== undefined && knownVersion !== undefined
@@ -412,6 +420,11 @@ async function runBatchUpdateTasks(
     ...(statusId ? { statusId } : {}),
   };
 
+  const statusCategory = await resolveStatusCategoryForPatch(
+    replicaStore,
+    deps.queryClient,
+    patch.statusId,
+  );
   const nowIso = new Date().toISOString();
   const ops: SyncMutationOp[] = [];
   const optimisticEntries: ReturnType<typeof buildReplicaEntityRecord>[] = [];
@@ -423,7 +436,9 @@ async function runBatchUpdateTasks(
       ? await replicaStore.getEntity<TaskRecord>("task", taskId)
       : null;
     const existing = await loadExistingTask(replicaStore, deps.queryClient, taskId);
-    const updated = existing ? applyOptimisticTaskPatch(existing, patch, nowIso) : null;
+    const updated = existing
+      ? applyOptimisticTaskPatch(existing, patch, nowIso, statusCategory)
+      : null;
     const knownVersion = existingEntity?.version ?? existing?.version;
     if (
       patch.completed === true &&

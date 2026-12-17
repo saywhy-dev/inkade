@@ -73,7 +73,9 @@ export function SettingsSubScreenShell({
       >
         {children}
       </ScrollView>
-      {insets.bottom > 0 ? <ScrollEdgeMask edge="bottom" /> : null}
+      {insets.bottom > 0 ? (
+        <ScrollEdgeMask edge="bottom" color={theme.colors.groupedCanvas} />
+      ) : null}
     </MobileScreen>
   );
 }

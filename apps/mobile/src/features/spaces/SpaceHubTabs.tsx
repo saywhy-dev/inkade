@@ -44,6 +44,7 @@ import {
 } from "../projects/project-helpers.ts";
 import {
   computeSpaceProjectStatsRatio,
+  partitionSpaceHubDocuments,
   partitionSpaceTasks,
   type SpaceCollabGroup,
 } from "./space-hub-helpers.ts";
@@ -74,15 +75,18 @@ export function SpaceHubDocsTab({
 }): React.ReactElement {
   const { t, i18n } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const visibleDocs = documents.filter((d) => d.trashedAt === null);
+  const { pinnedDocs, regularDocs: visibleDocs } = partitionSpaceHubDocuments(
+    documents,
+    pinnedDocuments,
+  );
 
-  if (isPending && visibleDocs.length === 0) {
+  if (isPending && visibleDocs.length === 0 && pinnedDocs.length === 0) {
     return <MobileEmptyState variant="loading" />;
   }
-  if (isError && visibleDocs.length === 0) {
+  if (isError && visibleDocs.length === 0 && pinnedDocs.length === 0) {
     return <MobileEmptyState variant="error" onAction={onRetry} />;
   }
-  if (visibleDocs.length === 0 && pinnedDocuments.length === 0) {
+  if (visibleDocs.length === 0 && pinnedDocs.length === 0) {
     return (
       <MobileEmptyState
         testID="space-hub-docs-empty"
@@ -95,24 +99,24 @@ export function SpaceHubDocsTab({
 
   return (
     <ScrollView contentContainerStyle={styles.scrollContent} testID="space-hub-docs-list">
-      {pinnedDocuments.length > 0 ? (
+      {pinnedDocs.length > 0 ? (
         <View style={styles.section}>
           <View style={{ paddingHorizontal: theme.spacing.screenX }}>
             <MobileSectionHeader
               title={t("spaceHub.pinnedDocsTitle")}
-              count={pinnedDocuments.length}
+              count={pinnedDocs.length}
               icon={<PinIcon size={14} color={theme.colors.statusIconForeground} />}
             />
           </View>
           <InsetGroup surface="canvas" inset="screen" testID="space-hub-pinned-group">
-            {pinnedDocuments.map((doc, idx) => (
+            {pinnedDocs.map((doc, idx) => (
               <MobileRow
                 key={doc.id}
                 testID={`space-hub-pinned-doc-${doc.id}`}
                 inset="none"
                 surface="canvas"
                 title={resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"))}
-                showDivider={idx < pinnedDocuments.length - 1}
+                showDivider={idx < pinnedDocs.length - 1}
                 trailing={<AltArrowRightIcon size={15} color={theme.colors.statusIconForeground} />}
                 onPress={() => {
                   void triggerSelectionHaptic(hapticsEnabled);

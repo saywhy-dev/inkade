@@ -221,7 +221,15 @@ describe("with-android-offline-webview network security config", () => {
 describe("verify-android-release-security post-prebuild gate", () => {
   const generatedManifest = `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:name=".MainApplication" android:networkSecurityConfig="@xml/network_security_config" />
+    <application android:name=".MainApplication" android:allowBackup="false" android:networkSecurityConfig="@xml/network_security_config">
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <provider android:name="androidx.core.content.FileProvider" android:exported="false" />
+    </application>
 </manifest>
 `;
 
@@ -303,5 +311,52 @@ describe("verify-android-release-security post-prebuild gate", () => {
     expect(auditAndroidReleaseSecurity(missingXmlRoot).errors.join("\n")).toContain(
       "Missing generated",
     );
+  });
+
+  test("fails when allowBackup is missing/true or non-MainActivity components are exported", () => {
+    const allowBackupTrueRoot = createGeneratedAndroidProject("allow-backup-true", {
+      manifest: `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:name=".MainApplication" android:allowBackup="true" android:networkSecurityConfig="@xml/network_security_config" />
+</manifest>
+`,
+    });
+    expect(auditAndroidReleaseSecurity(allowBackupTrueRoot).errors.join("\n")).toContain(
+      'android:allowBackup="false"',
+    );
+
+    const missingAllowBackupRoot = createGeneratedAndroidProject("missing-allow-backup", {
+      manifest: `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:name=".MainApplication" android:networkSecurityConfig="@xml/network_security_config" />
+</manifest>
+`,
+    });
+    expect(auditAndroidReleaseSecurity(missingAllowBackupRoot).errors.join("\n")).toContain(
+      'android:allowBackup="false"',
+    );
+
+    const exportedComponentsRoot = createGeneratedAndroidProject("exported-components", {
+      manifest: `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:name=".MainApplication" android:allowBackup="false" android:networkSecurityConfig="@xml/network_security_config">
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /></intent-filter>
+        </activity>
+        <activity android:name=".DebugExportedActivity" android:exported="true" />
+        <service android:name=".LeakyService" android:exported="true" />
+        <provider android:name=".LeakyProvider" android:exported="true" />
+        <receiver android:name=".ImplicitReceiver">
+            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
+        </receiver>
+    </application>
+</manifest>
+`,
+    });
+    const exportedErrors = auditAndroidReleaseSecurity(exportedComponentsRoot).errors.join("\n");
+    expect(exportedErrors).toContain(".DebugExportedActivity");
+    expect(exportedErrors).toContain(".LeakyService");
+    expect(exportedErrors).toContain(".LeakyProvider");
+    expect(exportedErrors).toContain(".ImplicitReceiver");
   });
 });

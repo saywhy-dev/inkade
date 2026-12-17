@@ -17,6 +17,7 @@ import {
   readReplicaProjectWithTaskStats,
   readReplicaProjectsWithTaskStats,
 } from "../replica/replica-project-stats.ts";
+import { readReplicaProjectMilestones } from "../replica/replica-readers.ts";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
 import {
   applyBaseOptions,
@@ -145,16 +146,41 @@ export function useInkadeProjectMilestones(
   projectId: ProjectId | undefined,
   options?: BaseQueryOptions,
 ): UseQueryResult<readonly ProjectMilestoneRecord[]> {
-  const client = useInkadeClient();
-  return useQuery<readonly ProjectMilestoneRecord[]>(
-    nullableIdQuery<readonly ProjectMilestoneRecord[], ProjectId>(
-      projectId,
-      ["inkade", "project-milestones"],
-      "projectId is required",
-      (id) => projectQueryOptions.projectMilestones(client, id),
-      options,
-    ),
-  );
+  const sdkCtx = useOptionalInkadeSdkContext();
+  const syncCtx = useOptionalSyncEngine();
+  const client = sdkCtx?.client ?? null;
+  if (!client && !syncCtx?.replicaStore) {
+    requireInkadeClient(client);
+  }
+
+  const queryKey = projectId
+    ? inkadeQueryKeys.projectMilestones(projectId)
+    : [...inkadeQueryKeys.projectMilestonesPrefix(), null];
+  const enabled = Boolean(projectId) && (options?.enabled ?? true);
+
+  usePrimeQueryFromReplica({
+    queryKey,
+    enabled,
+    syncCtx,
+    readReplica: (replicaStore) =>
+      projectId ? readReplicaProjectMilestones(replicaStore, projectId) : Promise.resolve([]),
+    shouldSeed: (items, hasBootstrap) => hasBootstrap || items.length > 0,
+  });
+
+  return useQuery<readonly ProjectMilestoneRecord[]>({
+    queryKey,
+    queryFn: () => {
+      if (!projectId) {
+        return Promise.reject(new Error("projectId is required"));
+      }
+      return executeQueryWithReplicaFallback<readonly ProjectMilestoneRecord[]>({
+        syncCtx,
+        fetchRemote: () => requireInkadeClient(client).projects.listMilestones(projectId),
+        readReplica: (replicaStore) => readReplicaProjectMilestones(replicaStore, projectId),
+      });
+    },
+    ...applyBaseOptions(options, Boolean(projectId)),
+  });
 }
 
 export function useInkadeProjectGuidance(

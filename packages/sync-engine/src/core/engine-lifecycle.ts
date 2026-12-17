@@ -89,6 +89,7 @@ export function createEngineContext(
       pendingCount: 0,
       inFlightCount: 0,
       conflictCount: 0,
+      blockedCount: 0,
       deadLetterCount: 0,
       pendingBlobCount: 0,
       mergeReviewCount: 0,
@@ -208,16 +209,19 @@ export async function refreshEngineState(
   let pendingCount = 0;
   let inFlightCount = 0;
   let conflictCount = 0;
+  let blockedCount = 0;
   for (const m of mutations) {
     if (m.status === "pending") pendingCount += 1;
     else if (m.status === "in_flight") inFlightCount += 1;
     else if (m.status === "conflict") conflictCount += 1;
+    else if (m.status === "blocked_by_dependency") blockedCount += 1;
   }
 
   state.cachedCounts = {
     pendingCount,
     inFlightCount,
     conflictCount,
+    blockedCount,
     deadLetterCount: deadLetters.length,
     pendingBlobCount: blobs.filter(
       (b) => b.status === "pending_upload" || b.status === "uploading",
@@ -335,6 +339,16 @@ export async function recheckEngineProtocolCompatibility(
     }
   }
   await ctx.refreshState();
+  if (
+    !report.blocked &&
+    wasBlocked &&
+    ctx.state.started &&
+    ctx.state.online &&
+    ctx.state.isLeader &&
+    ctx.canHitNetwork()
+  ) {
+    await syncNow();
+  }
   return report;
 }
 

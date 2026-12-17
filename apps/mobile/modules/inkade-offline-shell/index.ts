@@ -317,6 +317,7 @@ export async function verifySqliteDatabaseFilesRemoved(
 
 export async function clearOfflineShellWebViewStorage(
   nativeModuleOverride?: InkadeOfflineShellNativeModule | null,
+  options?: { readonly throwOnFailure?: boolean | undefined },
 ): Promise<boolean> {
   const nativeMod =
     nativeModuleOverride !== undefined ? nativeModuleOverride : await resolveNativeModule();
@@ -324,10 +325,19 @@ export async function clearOfflineShellWebViewStorage(
     return false;
   }
   try {
-    await nativeMod.clearWebViewStorage();
+    const result = await nativeMod.clearWebViewStorage();
+    if (result === false) {
+      if (options?.throwOnFailure) {
+        throw new Error("WebView storage cleanup returned false");
+      }
+      return false;
+    }
     return true;
-  } catch {
-    // Best-effort WebView storage cleanup during account switch / sign-out.
+  } catch (error) {
+    if (options?.throwOnFailure) {
+      throw error instanceof Error ? error : new Error(String(error));
+    }
+    // Best-effort WebView storage cleanup when caller did not request strict failure propagation.
     return false;
   }
 }

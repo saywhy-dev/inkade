@@ -6,6 +6,7 @@ import {
 import {
   SingleTabLeaderElector,
   SyncEngine,
+  SyncEngineOperationError,
   type ActiveEditorRebaseBridge,
   type DeadLetterRecord,
   type LocalOutboxStore,
@@ -53,7 +54,11 @@ export interface OfflineSyncControllerDeps {
   ) => void;
   readonly onApplied?: (
     state: SyncEngineState,
-    options: { readonly silent: boolean; readonly appliedCount: number },
+    options: {
+      readonly silent: boolean;
+      readonly appliedCount: number;
+      readonly pullProgressed?: boolean | undefined;
+    },
   ) => Promise<void> | void;
   readonly onConflicts?: (
     conflictCount: number,
@@ -80,6 +85,7 @@ export interface OfflineSyncControllerDeps {
 
 export interface OfflineSyncController {
   flushOfflineQueueNow(silent?: boolean): Promise<void>;
+  resumeAfterRelogin(): Promise<void>;
   isFlushing(): boolean;
   getActiveSession(): ActiveMobileSyncSession | null;
   ensureActiveSession(): Promise<ActiveMobileSyncSession | null>;
@@ -292,6 +298,18 @@ async function runPostFlushCountSync(params: {
   }
 }
 
+function isProtocolMismatchBlockedError(error: unknown): boolean {
+  if (error instanceof SyncEngineOperationError) {
+    return error.code === "PROTOCOL_MISMATCH_BLOCKED";
+  }
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { readonly code?: unknown }).code === "PROTOCOL_MISMATCH_BLOCKED"
+  );
+}
+
 async function runSingleFlightFlushPass(params: {
   readonly deps: OfflineSyncControllerDeps;
   readonly expectedKey: string;
@@ -338,7 +356,18 @@ async function runSingleFlightFlushPass(params: {
     if (!session.engine.getState().online) {
       session.engine.setOnline(true);
     }
-    await session.engine.syncNow();
+    try {
+      await session.engine.syncNow();
+    } catch (syncErr) {
+      if (isProtocolMismatchBlockedError(syncErr)) {
+        const blockedState = session.engine.getState();
+        const remainingBlocked =
+          blockedState.pendingCount + blockedState.inFlightCount + blockedState.conflictCount;
+        deps.setSyncState(false, remainingBlocked, blockedState.deadLetterCount);
+        return;
+      }
+      throw syncErr;
+    }
     if (params.isInterrupted()) return;
 
     await syncReplicaControllerWithAliases(
@@ -351,15 +380,16 @@ async function runSingleFlightFlushPass(params: {
     const remainingActive = state.pendingCount + state.inFlightCount + state.conflictCount;
     deps.setSyncState(false, remainingActive, state.deadLetterCount);
 
-    const appliedCount = Math.max(0, initialCounts.pendingCount - remainingActive);
-    const progressed = appliedCount > 0 || state.lastSeq > beforeLastSeq;
+    const newDeadCount = Math.max(0, state.deadLetterCount - initialCounts.deadLetterCount);
+    const appliedCount = Math.max(0, initialCounts.pendingCount - remainingActive - newDeadCount);
+    const pullProgressed = state.lastSeq > beforeLastSeq;
+    const progressed = appliedCount > 0 || pullProgressed;
     if (progressed && state.lastError === null) {
-      await deps.onApplied?.(state, { silent, appliedCount: Math.max(1, appliedCount) });
+      await deps.onApplied?.(state, { silent, appliedCount, pullProgressed });
     }
     if (state.conflictCount > beforeConflicts) {
       await deps.onConflicts?.(state.conflictCount, state);
     }
-    const newDeadCount = state.deadLetterCount - initialCounts.deadLetterCount;
     if (newDeadCount > 0) {
       await deps.onDeadLetters?.(newDeadCount, state);
     }
@@ -498,6 +528,7 @@ export function createOfflineSyncController(
   deps: OfflineSyncControllerDeps,
 ): OfflineSyncController {
   let activeFlushPromise: Promise<void> | null = null;
+  let activeFlushKey: string | null = null;
   let activeSession: ActiveMobileSyncSession | null = null;
   let activeEngineUnsub: (() => void) | null = null;
   let activeInterrupterUnsub: (() => void) | null = null;
@@ -567,12 +598,20 @@ export function createOfflineSyncController(
     }
   };
 
-  const disposeSession = async (): Promise<void> => {
+  const detachAndStopSession = async (): Promise<void> => {
     const prev = detachActiveSession();
     if (prev !== null) {
       await stopSessionImmediate(prev);
     } else if (pendingStopPromise) {
       await pendingStopPromise;
+    }
+  };
+
+  const disposeSession = async (): Promise<void> => {
+    interrupted = true;
+    await detachAndStopSession();
+    if (activeFlushPromise) {
+      await activeFlushPromise.catch(() => undefined);
     }
   };
 
@@ -626,28 +665,62 @@ export function createOfflineSyncController(
   };
 
   const flushOfflineQueueNow = async (silent = false): Promise<void> => {
-    const connection = deps.getConnection();
-    const expectedKey = getMobileConnectionSessionKey(connection);
-    if (!expectedKey || connection.status !== "connected") return;
-    if (activeFlushPromise) return activeFlushPromise;
+    while (true) {
+      const connection = deps.getConnection();
+      const expectedKey = getMobileConnectionSessionKey(connection);
+      if (!expectedKey || connection.status !== "connected") return;
+      if (activeFlushPromise) {
+        if (activeFlushKey === expectedKey) {
+          return activeFlushPromise;
+        }
+        await activeFlushPromise.catch(() => undefined);
+        continue;
+      }
 
+      interrupted = false;
+      activeFlushKey = expectedKey;
+      const runPromise = runSingleFlightFlushPass({
+        deps,
+        expectedKey,
+        silent,
+        getActiveSession: () => activeSession,
+        ensureSession: ensureActiveSessionInternal,
+        disposeSession: detachAndStopSession,
+        isInterrupted: () => interrupted,
+      }).finally(() => {
+        if (activeFlushPromise === runPromise) {
+          activeFlushPromise = null;
+          activeFlushKey = null;
+        }
+      });
+      activeFlushPromise = runPromise;
+      return runPromise;
+    }
+  };
+
+  const resumeAfterRelogin = async (): Promise<void> => {
     interrupted = false;
-    activeFlushPromise = runSingleFlightFlushPass({
+    const session = await ensureActiveSessionInternal();
+    if (!session) return;
+    try {
+      await session.engine.resumeAfterRelogin();
+    } catch (err) {
+      if (isProtocolMismatchBlockedError(err)) {
+        return;
+      }
+      throw err;
+    }
+    await runPostFlushCountSync({
       deps,
-      expectedKey,
-      silent,
-      getActiveSession: () => activeSession,
-      ensureSession: ensureActiveSessionInternal,
-      disposeSession,
+      expectedKey: session.connectionKey,
+      stores: session.stores,
       isInterrupted: () => interrupted,
-    }).finally(() => {
-      activeFlushPromise = null;
     });
-    return activeFlushPromise;
   };
 
   return {
     flushOfflineQueueNow,
+    resumeAfterRelogin,
     isFlushing: () => activeFlushPromise !== null,
     getActiveSession: () => activeSession,
     ensureActiveSession: () => ensureActiveSessionInternal(),

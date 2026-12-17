@@ -61,7 +61,7 @@ function createTestSyncTransport(
 
 const TEST_WHOAMI: WhoAmIScopeResponse = createOfflineFallbackWhoami("token");
 
-function createInMemorySharedStores(): Promise<MobileSharedSyncStores> {
+function createInMemorySharedStores(namespace = "ns_test_ctrl"): Promise<MobileSharedSyncStores> {
   const db = new Database(":memory:");
   const expoDb: ExpoSqliteDatabaseLike = {
     execAsync(source) {
@@ -84,7 +84,7 @@ function createInMemorySharedStores(): Promise<MobileSharedSyncStores> {
   };
   const executor = createExpoSqliteExecutor(expoDb);
   return ensureSqliteSyncSchema(executor).then(() =>
-    createMobileSharedSyncStores(executor, "ns_test_ctrl"),
+    createMobileSharedSyncStores(executor, namespace),
   );
 }
 
@@ -721,6 +721,87 @@ describe("@inkade/mobile offline-sync-controller", () => {
     expect(rollbackSerialized).toContain(JSON.stringify(inkadeQueryKeys.document(canonicalDocId)));
     expect(rollbackSerialized).toContain(JSON.stringify(inkadeQueryKeys.revisions(canonicalDocId)));
 
+    await controller.disposeSession();
+  });
+
+  test("MA1-08 & MA2-11: isolates workspace switches during in-flight flush and separates appliedCount from pullProgressed", async () => {
+    const storesA = await createInMemorySharedStores("ns_ws_a");
+    const storesB = await createInMemorySharedStores("ns_ws_b");
+    let activeWorkspace: "a" | "b" = "a";
+    let releaseWorkspaceAFetch!: () => void;
+    const workspaceAFetchBlocked = new Promise<void>((resolve) => {
+      releaseWorkspaceAFetch = resolve;
+    });
+    const fetchLog: string[] = [];
+    const appliedEvents: Array<{
+      readonly appliedCount: number;
+      readonly pullProgressed: boolean | undefined;
+    }> = [];
+
+    const controller = createOfflineSyncController({
+      getStores: () => (activeWorkspace === "a" ? storesA : storesB),
+      getConnection: () => ({
+        status: "connected",
+        baseUrl: "http://127.0.0.1:3456",
+        authMode: "token",
+        token: activeWorkspace === "a" ? "tok_a" : "tok_b",
+        whoami: {
+          ...TEST_WHOAMI,
+          workspaceId: asWorkspaceId(activeWorkspace === "a" ? "ws_a" : "ws_b"),
+        },
+      }),
+      createTransport: (baseUrl, _authMode, token) =>
+        createTestSyncTransport(baseUrl, token, async (input) => {
+          const url =
+            typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+          fetchLog.push(`${token}:${url}`);
+          if (token === "tok_a" && url.includes("/api/v1/sync/pull")) {
+            await workspaceAFetchBlocked;
+            return new Response(JSON.stringify(buildPullResponse(0)), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            });
+          }
+          if (token === "tok_b" && url.includes("/api/v1/sync/pull")) {
+            return new Response(JSON.stringify(buildPullResponse(2)), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            });
+          }
+          return new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }),
+      setSyncState: () => undefined,
+      onApplied: (_state, opts) => {
+        appliedEvents.push({
+          appliedCount: opts.appliedCount,
+          pullProgressed: opts.pullProgressed,
+        });
+      },
+    });
+
+    const flushAPromise = controller.flushOfflineQueueNow(false);
+    // Wait a microtask so workspace A enters syncNow() and holds activeFlushPromise
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Switch to workspace B while workspace A flush is still suspended
+    activeWorkspace = "b";
+    let settledB = false;
+    const flushBPromise = controller.flushOfflineQueueNow(false).then(() => {
+      settledB = true;
+    });
+    await Promise.resolve();
+    expect(settledB).toBe(false);
+
+    releaseWorkspaceAFetch();
+    await Promise.all([flushAPromise, flushBPromise]);
+
+    // Workspace B ran its own pull cycle (appliedCount === 0, pullProgressed === true) instead of piggybacking on A
+    expect(fetchLog.some((entry) => entry.startsWith("tok_b:"))).toBe(true);
+    expect(appliedEvents).toContainEqual({ appliedCount: 0, pullProgressed: true });
     await controller.disposeSession();
   });
 });

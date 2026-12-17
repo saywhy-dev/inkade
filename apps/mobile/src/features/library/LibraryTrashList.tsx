@@ -1,24 +1,28 @@
 import {
-  canPerformHardDelete,
   resolveDocumentDisplayTitle,
+  type DocumentId,
   type DocumentKind,
   type DocumentSummary,
+  type PaginatedDocumentListResponse,
   type Space,
   type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   useDeleteDocumentMutation,
   useInfiniteInkadeDocuments,
-  useInkadeWhoami,
   useLocalFirstTrashRestoreDocument,
+  useOptionalSyncEngine,
 } from "@inkade/sdk/react";
+import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { LegendList } from "@legendapp/list/react-native";
 import { LockIcon } from "@solar-icons/react-native/linear/lock";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
 import { UndoLeftRoundIcon } from "@solar-icons/react-native/linear/undo-left-round";
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { getActiveMobileSyncStores } from "../../api/client.ts";
 import {
   ConfirmActionSheet,
   formatDocumentExcerptPreview,
@@ -27,7 +31,9 @@ import {
   MobileCard,
   MobileEmptyState,
 } from "../../components/native/index.ts";
+import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerImpactHaptic, triggerOutcomeHaptic } from "../../lib/haptics.ts";
+import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { buildThemeListExtraData, resolveSpaceColor } from "../../theme/tokens.ts";
@@ -147,40 +153,171 @@ function TrashDocumentRow({
   );
 }
 
-function useTrashRestoreUndo(hapticsEnabled: boolean) {
+function updateInfiniteTrashCache(
+  queryClient: ReturnType<typeof useQueryClient>,
+  doc: DocumentSummary,
+  action: "remove" | "prepend",
+): void {
+  const queries = queryClient
+    .getQueryCache()
+    .findAll({ queryKey: inkadeQueryKeys.documentsPrefix() });
+  for (const query of queries) {
+    const key = query.queryKey;
+    if (key[3] !== "infinite") continue;
+    const filter = key[2] as { readonly trashedOnly?: boolean; readonly spaceId?: SpaceId } | undefined;
+    if (!filter?.trashedOnly) continue;
+    if (filter.spaceId && filter.spaceId !== doc.spaceId) continue;
+    queryClient.setQueryData<InfiniteData<PaginatedDocumentListResponse>>(key, (prev) => {
+      if (!prev || prev.pages.length === 0) return prev;
+      if (action === "remove") {
+        let removed = false;
+        const pages = prev.pages.map((page) => {
+          const nextDocs = page.documents.filter((item) => item.id !== doc.id);
+          if (nextDocs.length !== page.documents.length) removed = true;
+          return {
+            ...page,
+            documents: nextDocs,
+            total: Math.max(0, page.total - (page.documents.length - nextDocs.length)),
+          };
+        });
+        return removed ? { ...prev, pages } : prev;
+      }
+      const alreadyPresent = prev.pages.some((p) => p.documents.some((item) => item.id === doc.id));
+      if (alreadyPresent) return prev;
+      const restoredEntry: DocumentSummary = {
+        ...doc,
+        trashedAt: doc.trashedAt ?? new Date().toISOString(),
+      };
+      const [firstPage, ...restPages] = prev.pages;
+      if (!firstPage) return prev;
+      return {
+        ...prev,
+        pages: [
+          {
+            ...firstPage,
+            documents: [restoredEntry, ...firstPage.documents],
+            total: firstPage.total + 1,
+          },
+          ...restPages,
+        ],
+      };
+    });
+  }
+}
+
+function useTrashRestoreUndo(options: {
+  readonly hapticsEnabled: boolean;
+  readonly isOnline: boolean;
+  readonly refetchTrash: () => Promise<unknown>;
+}) {
+  const { hapticsEnabled, isOnline, refetchTrash } = options;
   const { t } = useInkadeTranslation();
+  const queryClient = useQueryClient();
+  const syncCtx = useOptionalSyncEngine();
   const showToast = useAppStore((s) => s.showToast);
   const trashRestore = useLocalFirstTrashRestoreDocument();
+  const [optimisticRestoredIds, setOptimisticRestoredIds] = useState<ReadonlySet<DocumentId>>(
+    () => new Set(),
+  );
+  const [optimisticTrashedDocs, setOptimisticTrashedDocs] = useState<
+    ReadonlyMap<DocumentId, DocumentSummary>
+  >(() => new Map());
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const clearOptimisticState = useCallback(() => {
+    if (!mountedRef.current) return;
+    setOptimisticRestoredIds(new Set());
+    setOptimisticTrashedDocs(new Map());
+  }, []);
+
+  const syncAndRefetchTrash = useCallback(async () => {
+    if (isOnline && syncCtx?.engine) {
+      await syncCtx.engine.syncNow().catch(() => undefined);
+    }
+    await refetchTrash().catch(() => undefined);
+  }, [isOnline, refetchTrash, syncCtx?.engine]);
 
   const restoreDoc = useCallback(
     async (doc: DocumentSummary): Promise<void> => {
       void triggerImpactHaptic(hapticsEnabled, "light");
       try {
         await trashRestore.mutateAsync({ documentId: doc.id, action: "restore" });
+        updateInfiniteTrashCache(queryClient, doc, "remove");
+        if (mountedRef.current) {
+          setOptimisticRestoredIds((prev) => {
+            const next = new Set(prev);
+            next.add(doc.id);
+            return next;
+          });
+          setOptimisticTrashedDocs((prev) => {
+            if (!prev.has(doc.id)) return prev;
+            const next = new Map(prev);
+            next.delete(doc.id);
+            return next;
+          });
+        }
+        void syncAndRefetchTrash();
         showToast(
           {
             message: t("trash.restoredToast"),
             tone: "success",
             haptic: "none",
             onUndo: () => {
+              const trashedDoc: DocumentSummary = {
+                ...doc,
+                trashedAt: doc.trashedAt ?? new Date().toISOString(),
+              };
+              updateInfiniteTrashCache(queryClient, trashedDoc, "prepend");
+              if (mountedRef.current) {
+                setOptimisticRestoredIds((prev) => {
+                  if (!prev.has(doc.id)) return prev;
+                  const next = new Set(prev);
+                  next.delete(doc.id);
+                  return next;
+                });
+                setOptimisticTrashedDocs((prev) => {
+                  const next = new Map(prev);
+                  next.set(doc.id, trashedDoc);
+                  return next;
+                });
+              }
               void trashRestore
                 .mutateAsync({ documentId: doc.id, action: "trash" })
-                .catch(() => {
+                .then(() => syncAndRefetchTrash())
+                .catch((err) => {
+                  if (mountedRef.current) {
+                    setOptimisticTrashedDocs((prev) => {
+                      const next = new Map(prev);
+                      next.delete(doc.id);
+                      return next;
+                    });
+                  }
                   void triggerOutcomeHaptic(hapticsEnabled, "error");
+                  showToast({ message: formatErrorMessage(err, t), tone: "error" });
                 });
             },
           },
           5000,
         );
-      } catch {
+      } catch (err) {
         void triggerOutcomeHaptic(hapticsEnabled, "error");
-        showToast({ message: t("trash.restoreFailed"), tone: "error" });
+        const formatted = formatErrorMessage(err, t);
+        showToast({
+          message: formatted === t("common.unknownError") ? t("trash.restoreFailed") : formatted,
+          tone: "error",
+        });
       }
     },
-    [hapticsEnabled, showToast, t, trashRestore],
+    [hapticsEnabled, queryClient, showToast, syncAndRefetchTrash, t, trashRestore],
   );
 
-  return { restoreDoc };
+  return { restoreDoc, optimisticRestoredIds, optimisticTrashedDocs, clearOptimisticState };
 }
 
 export interface LibraryTrashListProps {
@@ -198,9 +335,6 @@ export function LibraryTrashList({
   const { theme } = useMobileTheme();
   const isConnected = useAppStore((s) => s.connection.status === "connected");
   const isOnline = useAppStore((s) => s.isOnline);
-  const cachedSummary = useAppStore((s) =>
-    s.connection.status === "connected" ? s.connection.whoami.effectiveSummary : null,
-  );
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
   const [refreshing, setRefreshing] = useState(false);
@@ -208,18 +342,22 @@ export function LibraryTrashList({
   const [hardDeleting, setHardDeleting] = useState(false);
   const [hardDeleteError, setHardDeleteError] = useState<string | null>(null);
 
-  const whoamiQuery = useInkadeWhoami({ enabled: isConnected && isOnline });
-  const effectiveSummary = whoamiQuery.data?.effectiveSummary ?? cachedSummary;
-  const allowHardDelete = canPerformHardDelete(effectiveSummary, {
-    isReadOnly: !isOnline || !isConnected,
-  });
+  const writeAccess = useMobileWriteAccess({ entityType: "document" });
+  const allowHardDelete = writeAccess.canHardDelete;
 
+  const queryClient = useQueryClient();
+  const syncCtx = useOptionalSyncEngine();
   const trashQuery = useInfiniteInkadeDocuments(
     { trashedOnly: true, ...(spaceId ? { spaceId } : {}) },
     { enabled: isConnected },
   );
   const deleteDocMutation = useDeleteDocumentMutation();
-  const { restoreDoc } = useTrashRestoreUndo(hapticsEnabled);
+  const { restoreDoc, optimisticRestoredIds, optimisticTrashedDocs, clearOptimisticState } =
+    useTrashRestoreUndo({
+      hapticsEnabled,
+      isOnline,
+      refetchTrash: trashQuery.refetch,
+    });
 
   const kindLabels = useMemo<Readonly<Record<DocumentKind, string>>>(
     () => ({
@@ -229,20 +367,36 @@ export function LibraryTrashList({
     }),
     [t],
   );
+  const mergedTrashCandidates = useMemo(() => {
+    const byId = new Map<DocumentId, DocumentSummary>();
+    for (const doc of trashQuery.documents) {
+      if (!optimisticRestoredIds.has(doc.id)) {
+        byId.set(doc.id, doc);
+      }
+    }
+    for (const [docId, doc] of optimisticTrashedDocs) {
+      if (!optimisticRestoredIds.has(docId) && !byId.has(docId)) {
+        byId.set(docId, doc);
+      }
+    }
+    return [...byId.values()];
+  }, [optimisticRestoredIds, optimisticTrashedDocs, trashQuery.documents]);
+
   const docs = useMemo(
     () =>
-      filterAndSortLibraryDocuments(trashQuery.documents, {
+      filterAndSortLibraryDocuments(mergedTrashCandidates, {
         spaceId,
         trashed: true,
         untitledFallback: t("document.untitledPlaceholder"),
       }),
-    [spaceId, t, trashQuery.documents],
+    [mergedTrashCandidates, spaceId, t],
   );
 
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
+    clearOptimisticState();
     void trashQuery.refetch().finally(() => setRefreshing(false));
-  }, [trashQuery]);
+  }, [clearOptimisticState, trashQuery]);
 
   const handleRestorePress = useCallback(
     (doc: DocumentSummary) => {
@@ -253,24 +407,50 @@ export function LibraryTrashList({
 
   const handleConfirmHardDelete = useCallback(async () => {
     if (!pendingHardDeleteDoc || !allowHardDelete || hardDeleting) return;
+    const targetDoc = pendingHardDeleteDoc;
     setHardDeleting(true);
     setHardDeleteError(null);
     try {
-      await deleteDocMutation.mutateAsync({ documentId: pendingHardDeleteDoc.id, hard: true });
+      await deleteDocMutation.mutateAsync({ documentId: targetDoc.id, hard: true });
+      updateInfiniteTrashCache(queryClient, targetDoc, "remove");
+      queryClient.removeQueries({ queryKey: inkadeQueryKeys.document(targetDoc.id) });
+      if (syncCtx?.replicaStore) {
+        await syncCtx.replicaStore.deleteByRoot("document", targetDoc.id).catch(() => undefined);
+      }
+      await getActiveMobileSyncStores()
+        .then(async (stores) => {
+          if (stores.replicaStore !== syncCtx?.replicaStore) {
+            await stores.replicaStore.deleteByRoot("document", targetDoc.id).catch(() => undefined);
+          }
+          await stores.searchIndex.removeDocuments([targetDoc.id]).catch(() => undefined);
+        })
+        .catch(() => undefined);
       await trashQuery.refetch().catch(() => undefined);
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       showToast({ message: t("trash.hardDeletedToast"), tone: "success", haptic: "none" });
       setHardDeleteError(null);
       setPendingHardDeleteDoc(null);
-    } catch {
-      const msg = t("trash.hardDeleteFailed");
+    } catch (err) {
+      const formatted = formatErrorMessage(err, t);
+      const msg = formatted === t("common.unknownError") ? t("trash.hardDeleteFailed") : formatted;
       void triggerOutcomeHaptic(hapticsEnabled, "error");
       setHardDeleteError(msg);
       showToast({ message: msg, tone: "error" });
     } finally {
       setHardDeleting(false);
     }
-  }, [allowHardDelete, deleteDocMutation, hapticsEnabled, hardDeleting, pendingHardDeleteDoc, showToast, t, trashQuery]);
+  }, [
+    allowHardDelete,
+    deleteDocMutation,
+    hapticsEnabled,
+    hardDeleting,
+    pendingHardDeleteDoc,
+    queryClient,
+    showToast,
+    syncCtx?.replicaStore,
+    t,
+    trashQuery,
+  ]);
 
   const renderTrashRow = useCallback(
     ({ item: doc }: { readonly item: DocumentSummary }) => (

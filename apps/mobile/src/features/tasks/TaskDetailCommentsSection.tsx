@@ -11,16 +11,19 @@ import {
   useLocalFirstEntityCommentMutations,
 } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
+  MOBILE_NATIVE_I18N_KEYS,
   MobileButton,
   MobileCard,
   MobileChip,
   MobileInput,
   NativeRichText,
 } from "../../components/native/index.ts";
+import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic } from "../../lib/haptics.ts";
+import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 
@@ -50,11 +53,18 @@ export function TaskDetailCommentsSection({
 
   const [replyTargetId, setReplyTargetId] = useState<EntityCommentId | null>(null);
   const [replyDraft, setReplyDraft] = useState("");
+  const commentAccess = useMobileWriteAccess({ spaceId, entityType: "entity_comment" });
+  const canWriteComment = commentAccess.canAppend && commentAccess.canWriteInSpace(spaceId);
   const commentsQuery = useInkadeEntityComments(
     { targetType: "task", targetId: taskId },
     { enabled: visible && isConnected },
   );
   const commentMutations = useLocalFirstEntityCommentMutations();
+
+  useEffect(() => {
+    setReplyTargetId(null);
+    setReplyDraft("");
+  }, [taskId]);
 
   const comments: readonly EntityCommentRecord[] = commentsQuery.data ?? [];
   const hasFocusedTarget = Boolean(focusedCommentId);
@@ -64,17 +74,17 @@ export function TaskDetailCommentsSection({
     !commentsQuery.isError &&
     !comments.some((comment) => comment.id === focusedCommentId);
 
-  const activeReplyTarget =
-    comments.find((c) => c.id === (replyTargetId ?? focusedCommentId)) ??
-    comments[comments.length - 1] ??
-    null;
+  const activeReplyTarget = replyTargetId
+    ? (comments.find((c) => c.id === replyTargetId) ?? null)
+    : null;
 
   const isSubmitting =
     commentMutations.reply.isPending || commentMutations.create.isPending;
 
   const handleSubmitReply = async (): Promise<void> => {
     const clean = replyDraft.trim();
-    if (!clean || isSubmitting) return;
+    if (!clean || isSubmitting || !canWriteComment) return;
+    const isReply = activeReplyTarget !== null;
     try {
       if (activeReplyTarget) {
         await commentMutations.reply.mutateAsync({
@@ -105,10 +115,17 @@ export function TaskDetailCommentsSection({
       await queryClient
         .invalidateQueries({ queryKey: inkadeQueryKeys.entityComments({ targetType: "task", targetId: taskId }) })
         .catch(() => undefined);
-      showToast({ message: t("mobile.tasks.commentReplySuccess"), tone: "success" });
-    } catch {
+      showToast({
+        message: t(
+          isReply
+            ? MOBILE_NATIVE_I18N_KEYS.tasks.commentReplySuccess
+            : MOBILE_NATIVE_I18N_KEYS.tasks.commentAdded,
+        ),
+        tone: "success",
+      });
+    } catch (error) {
       void triggerOutcomeHaptic(hapticsEnabled, "error");
-      showToast({ message: t("mobile.tasks.commentReplyFailed"), tone: "error" });
+      showToast({ message: formatErrorMessage(error, t), tone: "error" });
     }
   };
 
@@ -163,23 +180,34 @@ export function TaskDetailCommentsSection({
         </Text>
       ) : null}
 
-      {comments.map((comment) => {
+      {comments.map((comment, idx) => {
         const isFocused = focusedCommentId === comment.id;
-        const isReplying = activeReplyTarget?.id === comment.id && replyTargetId === comment.id;
+        const isReplying = activeReplyTarget?.id === comment.id;
         return (
           <View
             key={comment.id}
             testID={`task-detail-comment-${comment.id}`}
             accessibilityState={{ selected: isFocused }}
+            style={[
+              styles.commentCard,
+              isFocused
+                ? {
+                    backgroundColor: theme.colors.trough,
+                    borderColor: theme.colors.actionTint,
+                    borderWidth: StyleSheet.hairlineWidth,
+                    borderRadius: theme.radii.control,
+                    padding: 10,
+                  }
+                : undefined,
+              !isFocused && idx < comments.length - 1
+                ? {
+                    borderBottomWidth: StyleSheet.hairlineWidth,
+                    borderBottomColor: theme.colors.hairline,
+                    paddingBottom: 10,
+                  }
+                : undefined,
+            ]}
           >
-            <MobileCard
-              surface={isFocused ? "trough" : "canvas"}
-              padding={12}
-              style={[
-                styles.commentCard,
-                isFocused ? { borderColor: theme.colors.actionTint } : undefined,
-              ]}
-            >
             <View style={styles.commentHeaderRow}>
               <Text
                 maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
@@ -194,49 +222,61 @@ export function TaskDetailCommentsSection({
               >
                 {comment.authorName}
               </Text>
-              <MobileButton
-                testID={`task-detail-comment-reply-btn-${comment.id}`}
-                variant="ghost"
-                size="compact"
-                label={t("mobile.tasks.commentReplySubmit")}
-                onPress={() => setReplyTargetId(comment.id)}
-              />
+              {canWriteComment ? (
+                <MobileButton
+                  testID={`task-detail-comment-reply-btn-${comment.id}`}
+                  variant="ghost"
+                  size="compact"
+                  label={t(MOBILE_NATIVE_I18N_KEYS.tasks.commentReplySubmit)}
+                  onPress={() => setReplyTargetId(isReplying ? null : comment.id)}
+                />
+              ) : null}
             </View>
             <NativeRichText markdown={comment.bodyMarkdown} usePaperPalette={false} />
             {isReplying ? (
               <View style={styles.replyingChipRow}>
                 <MobileChip
+                  testID={`task-detail-comment-replying-chip-${comment.id}`}
                   label={comment.authorName}
                   selected
                   onPress={() => setReplyTargetId(null)}
                 />
               </View>
             ) : null}
-            </MobileCard>
           </View>
         );
       })}
 
-      <View style={styles.composerRow}>
-        <MobileInput
-          testID="task-detail-comment-reply-input"
-          value={replyDraft}
-          onChangeText={setReplyDraft}
-          placeholder={t("mobile.tasks.commentReplyPlaceholder")}
-          returnKeyType="send"
-          onSubmitEditing={() => void handleSubmitReply()}
-          style={styles.composerInput}
-        />
-        <MobileButton
-          testID="task-detail-comment-reply-submit"
-          variant="primary"
-          size="compact"
-          loading={isSubmitting}
-          disabled={replyDraft.trim().length === 0 || isSubmitting}
-          label={t("mobile.tasks.commentReplySubmit")}
-          onPress={() => void handleSubmitReply()}
-        />
-      </View>
+      {canWriteComment ? (
+        <View style={styles.composerRow}>
+          <MobileInput
+            testID="task-detail-comment-reply-input"
+            value={replyDraft}
+            onChangeText={setReplyDraft}
+            placeholder={t(
+              activeReplyTarget
+                ? MOBILE_NATIVE_I18N_KEYS.tasks.commentReplyPlaceholder
+                : MOBILE_NATIVE_I18N_KEYS.tasks.commentPlaceholder,
+            )}
+            returnKeyType="send"
+            onSubmitEditing={() => void handleSubmitReply()}
+            style={styles.composerInput}
+          />
+          <MobileButton
+            testID="task-detail-comment-reply-submit"
+            variant="primary"
+            size="compact"
+            loading={isSubmitting}
+            disabled={replyDraft.trim().length === 0 || isSubmitting}
+            label={t(
+              activeReplyTarget
+                ? MOBILE_NATIVE_I18N_KEYS.tasks.commentReplySubmit
+                : MOBILE_NATIVE_I18N_KEYS.tasks.commentSubmit,
+            )}
+            onPress={() => void handleSubmitReply()}
+          />
+        </View>
+      ) : null}
     </MobileCard>
   );
 }

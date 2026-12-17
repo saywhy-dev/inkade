@@ -51,19 +51,14 @@ export async function getDailyOutlineOp(
     notFoundMessage: "No active outline space available for Daily notes",
   });
 
-  const existingDocs = await deps.kernel.proseTree.listDocumentSummaries(
+  const existingId = await deps.kernel.proseTree.findActiveDailyDocumentId(
     principal.workspaceId,
-    {
-      spaceId: dailySpace.id,
-      kind: "outline",
-      limit: 50,
-    },
+    dailyDate,
   );
-  const existingSummary = existingDocs.find((d) => d.dailyDate === dailyDate);
-  if (existingSummary) {
+  if (existingId) {
     const existingDoc = await deps.kernel.proseTree.getDocumentById(
       principal.workspaceId,
-      existingSummary.id,
+      existingId,
     );
     if (existingDoc) {
       assertOutlineDocScope(principal, "read", existingDoc, allSpaces);

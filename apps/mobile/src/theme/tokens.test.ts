@@ -34,6 +34,24 @@ function contrastRatio(hexA: string, hexB: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
+function alphaCompositeOverHex(rgbaCss: string, backdropHex: string): string {
+  const match =
+    /^rgba?\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)(?:\s*,\s*([0-9.]+))?\s*\)$/i.exec(
+      rgbaCss.trim(),
+    );
+  if (!match) return rgbaCss;
+  const fgR = Number(match[1]);
+  const fgG = Number(match[2]);
+  const fgB = Number(match[3]);
+  const alpha = match[4] !== undefined ? Number(match[4]) : 1;
+  const [bgR, bgG, bgB] = parseHexRgb(backdropHex);
+  const blend = (fg: number, bg: number): string =>
+    Math.round(fg * alpha + bg * (1 - alpha))
+      .toString(16)
+      .padStart(2, "0");
+  return `#${blend(fgR, bgR)}${blend(fgG, bgG)}${blend(fgB, bgB)}`;
+}
+
 const SURFACES: readonly MobileSurfaceTheme[] = [
   "light",
   "light-dimmed",
@@ -279,6 +297,30 @@ describe("Mobile recessedForeground token & system appearance override", () => {
       const matching = (appTheme?.item ?? []).filter((item) => item.$.name === key);
       expect(matching).toHaveLength(1);
       expect(matching[0]?._).toBe(plugin.MONOCHROME_ACCENT_HEX);
+    }
+  });
+
+  test("warning text on warningSubtle meets WCAG AA >= 4.5:1 across all 4 surfaces and surface tiers", () => {
+    for (const surface of SURFACES) {
+      const theme = buildMobileTheme({ preference: surface });
+      const { colors } = theme;
+      const backdrops = [
+        colors.canvas,
+        colors.groupedCanvas,
+        colors.subtleSurface,
+        colors.elevatedSurface,
+      ] as const;
+
+      for (const backdrop of backdrops) {
+        const compositedBg = alphaCompositeOverHex(colors.warningSubtle, backdrop);
+        expect(contrastRatio(colors.warning, compositedBg)).toBeGreaterThanOrEqual(4.5);
+
+        const waitingBg = alphaCompositeOverHex(colors.ade.waiting_input.bg, backdrop);
+        expect(contrastRatio(colors.ade.waiting_input.text, waitingBg)).toBeGreaterThanOrEqual(4.5);
+
+        const expiredBg = alphaCompositeOverHex(colors.ade.expired.bg, backdrop);
+        expect(contrastRatio(colors.ade.expired.text, expiredBg)).toBeGreaterThanOrEqual(4.5);
+      }
     }
   });
 });

@@ -5,12 +5,15 @@ import {
   asProjectId,
   asSpaceId,
   asTaskId,
+  asThreadBindingId,
   asWorkflowStateId,
   asWorkspaceId,
 } from "../ids.ts";
 import {
   BATCH_TRIAGE_DOCUMENTS_MAX_ITEMS,
+  agentPendingApprovalSchema,
   batchTriageDocumentsInputSchema,
+  type AdeThreadBinding,
   type DocumentSummary,
   type RelatedDocumentHit,
   type Space,
@@ -22,6 +25,7 @@ import {
   classifyTaskDateTone,
   computeTaskProjectionStats,
   computeTomorrowMorningIso,
+  deriveBindingAttention,
   filterAndSortLibraryDocuments,
   formatHighlightSegmentsAsMarkdown,
   getDocumentInboxSnoozedUntil,
@@ -796,5 +800,77 @@ describe("projections/search-merge", () => {
       expect(item.excerpt).not.toContain("</mark>");
       expect(formatHighlightSegmentsAsMarkdown(item.snippetSegments)).not.toContain("mark");
     }
+  });
+});
+
+describe("deriveBindingAttention", () => {
+  const nowMs = Date.parse("2026-12-10T12:00:00.000Z");
+  function makeBinding(overrides: Partial<AdeThreadBinding> = {}): AdeThreadBinding {
+    return {
+      id: asThreadBindingId("thr_1"),
+      workspaceId: WS_ID,
+      spaceId: SPC_ROOT,
+      target: { entityType: "document", entityId: "doc_1" },
+      adeKind: "codex",
+      externalWorkspaceId: null,
+      externalThreadId: "ext_1",
+      deepLink: null,
+      title: "Worker Thread",
+      status: "running",
+      lastSummary: null,
+      unreadResult: false,
+      lastSyncedAt: "2026-12-10T12:00:00.000Z",
+      createdAt: "2026-12-10T10:00:00.000Z",
+      activities: [],
+      lastAckAt: null,
+      cancelRequestedAt: null,
+      leaseExpiresAt: null,
+      releasedAt: null,
+      ...overrides,
+    };
+  }
+
+  test("classifies stalled, stuck, quiet bindings and ignores terminal or approval-gated ones", () => {
+    const items = deriveBindingAttention(
+      [
+        makeBinding({
+          id: asThreadBindingId("thr_stalled"),
+          status: "running",
+          runningSince: new Date(nowMs - 46 * 60 * 1000).toISOString(),
+        }),
+        makeBinding({
+          id: asThreadBindingId("thr_stuck"),
+          status: "waiting_input",
+          lastSyncedAt: new Date(nowMs - 125 * 60 * 1000).toISOString(),
+        }),
+        makeBinding({
+          id: asThreadBindingId("thr_quiet"),
+          status: "queued",
+          lastSyncedAt: new Date(nowMs - 8 * 24 * 60 * 60 * 1000).toISOString(),
+        }),
+        makeBinding({
+          id: asThreadBindingId("thr_completed"),
+          status: "completed",
+          lastSyncedAt: new Date(nowMs - 10 * 24 * 60 * 60 * 1000).toISOString(),
+        }),
+        makeBinding({
+          id: asThreadBindingId("thr_pending_approval"),
+          status: "running",
+          runningSince: new Date(nowMs - 2 * 60 * 60 * 1000).toISOString(),
+          pendingApproval: agentPendingApprovalSchema.parse({
+            id: "apr_1",
+            action: "Approve write",
+            risk: "low",
+          }),
+        }),
+      ],
+      nowMs,
+    );
+
+    expect(items.map((i) => [i.binding.id, i.reason])).toEqual([
+      [asThreadBindingId("thr_stalled"), "stalled"],
+      [asThreadBindingId("thr_stuck"), "stuck"],
+      [asThreadBindingId("thr_quiet"), "quiet"],
+    ]);
   });
 });

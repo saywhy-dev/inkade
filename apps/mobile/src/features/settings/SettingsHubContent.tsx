@@ -387,36 +387,33 @@ export function SettingsHubContent({
           </InsetGroup>
         </View>
 
-        <View style={styles.group}>
+        <View style={styles.group} testID="settings-connection-card">
           <MobileSectionHeader tone="eyebrow" title={t("mobile.settings.groupConnectionDanger")} />
-          <MobileCard testID="settings-connection-card" surface="elevated" padding={14}>
-            <View style={styles.cardSection}>
-              <Text
-                maxFontSizeMultiplier={1.25}
-                style={[styles.cardSectionTitle, { color: theme.colors.foreground }]}
-              >
-                {t("mobile.settings.connectionDiagnostics")}
-              </Text>
-              <SettingsTelemetryList
-                testID="settings-connection-telemetry-card"
-                items={connectionTelemetryItems}
-              />
-              <View style={styles.archBlock}>
-                <Text
-                  maxFontSizeMultiplier={1.25}
-                  style={[styles.archTitle, { color: theme.colors.foreground }]}
-                >
-                  {t("mobile.settings.connectionArchTitle")}
-                </Text>
-                <Text
-                  maxFontSizeMultiplier={1.25}
-                  style={[styles.archDesc, { color: theme.colors.mutedForeground }]}
-                >
-                  {t("mobile.settings.connectionArchDesc")}
-                </Text>
-              </View>
-            </View>
-          </MobileCard>
+          <Text
+            maxFontSizeMultiplier={1.25}
+            style={[styles.diagnosticsTitle, { color: theme.colors.mutedForeground }]}
+          >
+            {t("mobile.settings.connectionDiagnostics")}
+          </Text>
+          <SettingsTelemetryList
+            testID="settings-connection-telemetry-card"
+            surface="elevated"
+            items={connectionTelemetryItems}
+          />
+          <View style={styles.archBlock}>
+            <Text
+              maxFontSizeMultiplier={1.25}
+              style={[styles.archTitle, { color: theme.colors.foreground }]}
+            >
+              {t("mobile.settings.connectionArchTitle")}
+            </Text>
+            <Text
+              maxFontSizeMultiplier={1.25}
+              style={[styles.archDesc, { color: theme.colors.mutedForeground }]}
+            >
+              {t("mobile.settings.connectionArchDesc")}
+            </Text>
+          </View>
         </View>
 
         <View style={styles.group}>
@@ -481,8 +478,8 @@ const styles = StyleSheet.create({
   workspaceMeta: { fontSize: 12.5, lineHeight: 17, flexShrink: 1 },
   languageOptions: { flexDirection: "row", alignItems: "center", gap: 6 },
   cardSection: { gap: 12 },
-  cardSectionTitle: { fontSize: 15, lineHeight: 20, fontWeight: "600" },
-  archBlock: { gap: 3 },
+  diagnosticsTitle: { fontSize: 12.5, lineHeight: 17, fontWeight: "600", paddingHorizontal: 4 },
+  archBlock: { gap: 3, paddingHorizontal: 4 },
   archTitle: { fontSize: 13.5, lineHeight: 18, fontWeight: "600" },
   archDesc: { fontSize: 12.5, lineHeight: 18 },
   dangerDesc: { fontSize: 13, lineHeight: 18 },

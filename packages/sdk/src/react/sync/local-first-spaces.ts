@@ -169,6 +169,13 @@ async function runUpsertSpace(
     };
   }
 
+  const record = await syncCtx.engine.enqueueMutation({
+    op: "object.upsert",
+    entityType: "space",
+    entityId: spaceId,
+    payload: vars.input,
+  });
+
   if (replicaStore) {
     await replicaStore.applyEntriesMonotonic([
       buildReplicaEntityRecord("space", spaceId, optimisticSpace, {
@@ -183,13 +190,6 @@ async function runUpsertSpace(
     await syncSpaceCaches(queryClient, replicaStore);
   }
   queryClient.setQueryData(inkadeQueryKeys.space(spaceId), optimisticSpace);
-
-  const record = await syncCtx.engine.enqueueMutation({
-    op: "object.upsert",
-    entityType: "space",
-    entityId: spaceId,
-    payload: vars.input,
-  });
   return { space: optimisticSpace, mutationId: record.mutationId };
 }
 
@@ -213,6 +213,14 @@ async function runArchiveSpace(
     existingEntity && isPlainRecord(existingEntity.data) ? existingEntity.data : null;
   const nowIso = new Date().toISOString();
 
+  const record = await syncCtx.engine.enqueueMutation({
+    op: "object.lifecycle",
+    entityType: "space",
+    entityId: vars.spaceId,
+    transition: "archive",
+    transitionParams: { archived },
+  });
+
   let updatedSpace: Space | null = existingSpace;
   if (existingSpace) {
     updatedSpace = { ...existingSpace, archivedAt: archived ? nowIso : null, updatedAt: nowIso };
@@ -231,14 +239,6 @@ async function runArchiveSpace(
     }
     queryClient.setQueryData(inkadeQueryKeys.space(vars.spaceId), updatedSpace);
   }
-
-  const record = await syncCtx.engine.enqueueMutation({
-    op: "object.lifecycle",
-    entityType: "space",
-    entityId: vars.spaceId,
-    transition: "archive",
-    transitionParams: { archived },
-  });
   return { space: updatedSpace, mutationId: record.mutationId };
 }
 
@@ -250,6 +250,12 @@ async function runRemoveSpace(
   if (!syncCtx?.engine) {
     throw new Error("Direct space deletion requires an active SyncEngine instance");
   }
+  const record = await syncCtx.engine.enqueueMutation({
+    op: "object.lifecycle",
+    entityType: "space",
+    entityId: vars.spaceId,
+    transition: "delete",
+  });
   const replicaStore = syncCtx.replicaStore;
   if (replicaStore) {
     await replicaStore.deleteByRoot("space", vars.spaceId);
@@ -257,13 +263,6 @@ async function runRemoveSpace(
     await hydrateDocumentListsFromReplica(queryClient, replicaStore);
   }
   queryClient.removeQueries({ queryKey: inkadeQueryKeys.space(vars.spaceId) });
-
-  const record = await syncCtx.engine.enqueueMutation({
-    op: "object.lifecycle",
-    entityType: "space",
-    entityId: vars.spaceId,
-    transition: "delete",
-  });
   return { mutationId: record.mutationId };
 }
 

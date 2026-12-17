@@ -16,12 +16,15 @@ import { inkadeQueryKeys, type UnifiedSearchQueryFilter } from "../../query-keys
 import { useOptionalInkadeSdkContext } from "../provider.tsx";
 import { isOfflineOrNetworkFailure } from "../replica/replica-fallback.ts";
 import { readReplicaDocuments } from "../replica/replica-readers.ts";
+import { readReplicaTasks } from "../replica/replica-tasks.ts";
 import { useOptionalSyncEngine, type SyncEngineContextValue } from "../sync-provider.tsx";
 import { applyBaseOptions, type BaseQueryOptions } from "./query-helpers.ts";
 
 export type LocalUnifiedSearchFn = (
   query: string,
   context: {
+    readonly entityType?: OpenEntityType | undefined;
+    readonly projectId?: ProjectId | undefined;
     readonly kind?: DocumentKind | undefined;
     readonly spaceId?: SpaceId | undefined;
     readonly tag?: string | undefined;
@@ -71,6 +74,8 @@ async function runLocalSearchQuery(args: {
   const { searchLocal, replicaStore, filter, signal } = args;
   if (searchLocal) {
     return searchLocal(filter.query, {
+      entityType: filter.entityType,
+      projectId: filter.projectId,
       kind: filter.kind,
       spaceId: filter.spaceId,
       tag: filter.tag,
@@ -79,14 +84,38 @@ async function runLocalSearchQuery(args: {
     });
   }
   if (!replicaStore) return EMPTY_LOCAL_HITS;
-  const docs = await readReplicaDocuments(replicaStore, {
-    q: filter.query,
-    ...(filter.spaceId ? { spaceId: filter.spaceId } : {}),
-    ...(filter.kind ? { kind: filter.kind } : {}),
-    ...(filter.tag ? { tag: filter.tag } : {}),
-    ...(filter.limit !== undefined ? { limit: filter.limit } : {}),
-  });
-  return docs.map((doc) => ({
+
+  const includeDocs =
+    (filter.entityType === undefined || filter.entityType === "document") &&
+    !filter.projectId;
+  const includeTasks =
+    (filter.entityType === undefined || filter.entityType === "task") &&
+    !filter.kind;
+
+  const [docs, tasks] = await Promise.all([
+    includeDocs
+      ? readReplicaDocuments(replicaStore, {
+          q: filter.query,
+          ...(filter.spaceId ? { spaceId: filter.spaceId } : {}),
+          ...(filter.kind ? { kind: filter.kind } : {}),
+          ...(filter.tag ? { tag: filter.tag } : {}),
+          ...(filter.limit !== undefined ? { limit: filter.limit } : {}),
+        })
+      : Promise.resolve([]),
+    includeTasks
+      ? readReplicaTasks(replicaStore, {
+          q: filter.query,
+          ...(filter.spaceId ? { spaceId: filter.spaceId } : {}),
+          ...(filter.projectId ? { projectId: filter.projectId } : {}),
+          ...(filter.tag ? { tag: filter.tag } : {}),
+          ...(filter.limit !== undefined ? { limit: filter.limit } : {}),
+        }).then((list) => list ?? [])
+      : Promise.resolve([]),
+  ]);
+
+  const docHits: UnifiedSearchHitInput[] = docs.map((doc) => ({
+    entityType: "document",
+    entityId: doc.id,
     documentId: doc.id,
     title: doc.title,
     kind: doc.kind,
@@ -96,6 +125,18 @@ async function runLocalSearchQuery(args: {
     updatedAt: doc.updatedAt,
     score: 1,
   }));
+  const taskHits: UnifiedSearchHitInput[] = tasks.map((task) => ({
+    entityType: "task",
+    entityId: task.id,
+    projectId: task.projectId,
+    title: task.title,
+    excerpt: task.descriptionText,
+    spaceId: task.spaceId,
+    tags: task.tags,
+    updatedAt: task.updatedAt,
+    score: 1,
+  }));
+  return [...docHits, ...taskHits];
 }
 
 async function runRemoteSearchQuery(args: {
@@ -190,7 +231,9 @@ export function useInkadeUnifiedSearch(
       localHits,
       remoteHits,
       query: trimmedQuery,
+      entityTypeFilter: params.entityType ?? "all",
       kindFilter: params.kind ?? "all",
+      projectIdFilter: params.projectId ?? null,
       spaceIdFilter: params.spaceId ?? null,
       matchingSpaceIds: params.matchingSpaceIds ?? null,
       limit: params.limit,
@@ -198,9 +241,11 @@ export function useInkadeUnifiedSearch(
   }, [
     isActive,
     localHits,
+    params.entityType,
     params.kind,
     params.limit,
     params.matchingSpaceIds,
+    params.projectId,
     params.spaceId,
     remoteHits,
     trimmedQuery,

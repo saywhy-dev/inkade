@@ -611,11 +611,13 @@ describe("resolveCrashDraftSnapshot (unmount crash-draft fallback)", () => {
       controller.markDirty({
         entityType: "document",
         entityId: "doc_sync_flaky",
+        ownerKey: "https://inkade.app::token:tok_1",
         payload: {
           docId: "doc_sync_flaky",
           baseVersion: 1,
           markdown: "# Never falsify saved",
           updatedAt: 1_700_000_020_000,
+          ownerKey: "https://inkade.app::token:tok_1",
         },
       });
 
@@ -628,7 +630,11 @@ describe("resolveCrashDraftSnapshot (unmount crash-draft fallback)", () => {
       expect(listenerEvents).toHaveLength(2);
       expect(listenerEvents[0]).toContain("KV write failed: disk full");
 
-      const midState = controller.getEntityState("document", "doc_sync_flaky");
+      const midState = controller.getEntityState(
+        "document",
+        "doc_sync_flaky",
+        "https://inkade.app::token:tok_1",
+      );
       expect(midState.status).toBe("failed");
       expect(midState.dirty).toBe(true);
       expect(midState.lastAcknowledgedDraft).toBeNull();
@@ -640,7 +646,11 @@ describe("resolveCrashDraftSnapshot (unmount crash-draft fallback)", () => {
       expect(recoveredSummary.failed).toBe(0);
       expect(recoveredSummary.persisted).toBe(1);
 
-      const finalState = controller.getEntityState("document", "doc_sync_flaky");
+      const finalState = controller.getEntityState(
+        "document",
+        "doc_sync_flaky",
+        "https://inkade.app::token:tok_1",
+      );
       expect(finalState.status).toBe("persisted");
       expect(finalState.dirty).toBe(false);
       expect(finalState.lastAcknowledgedDraft?.payload.markdown).toBe("# Never falsify saved");

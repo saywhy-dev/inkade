@@ -1,4 +1,4 @@
-import type { Space, SpaceId } from "@inkade/core";
+import { asSpaceId, type Space, type SpaceId } from "@inkade/core";
 import { useInkadeDocuments, useInkadeSpaces } from "@inkade/sdk/react";
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -24,20 +24,36 @@ import { useRequireMobileConnection } from "../src/shell/useRequireMobileConnect
 import { useAppStore } from "../src/store/app-store.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 
+const EMPTY_SPACES: readonly Space[] = [];
+
 export default function MobileSearchScreen(): React.ReactElement {
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
   const keyboardInset = useKeyboardInset();
-  const params = useLocalSearchParams<{ q?: string | string[] }>();
+  const params = useLocalSearchParams<{
+    q?: string | string[];
+    spaceId?: string | string[];
+    tag?: string | string[];
+  }>();
   const isConnected = useAppStore((s) => s.connection.status === "connected");
   const isOnline = useAppStore((s) => s.isOnline);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const connectionGate = useRequireMobileConnection();
 
   const initialQuery = parseSearchQueryParam(params.q);
+  const initialSpaceParam = parseSearchQueryParam(params.spaceId);
+  const initialTagParam = parseSearchQueryParam(params.tag).replace(/^#+/, "");
   const [query, setQuery] = useState(initialQuery);
   const lastParamQueryRef = useRef(initialQuery);
   const [kindFilter, setKindFilter] = useState<SearchKindFilter>("all");
+  const [selectedSpaceId, setSelectedSpaceId] = useState<SpaceId | null>(() =>
+    initialSpaceParam ? asSpaceId(initialSpaceParam) : null,
+  );
+  const [selectedTag, setSelectedTag] = useState<string | undefined>(() =>
+    initialTagParam || undefined,
+  );
+  const lastParamSpaceRef = useRef(initialSpaceParam);
+  const lastParamTagRef = useRef(initialTagParam);
   const [recentSearches, setRecentSearches] = useState<readonly string[]>(() =>
     loadRecentSearches(),
   );
@@ -52,10 +68,25 @@ export default function MobileSearchScreen(): React.ReactElement {
     }
   }, [params.q]);
 
+  useEffect(() => {
+    const nextSpace = parseSearchQueryParam(params.spaceId);
+    if (nextSpace !== lastParamSpaceRef.current) {
+      lastParamSpaceRef.current = nextSpace;
+      setSelectedSpaceId(nextSpace ? asSpaceId(nextSpace) : null);
+    }
+    const nextTag = parseSearchQueryParam(params.tag).replace(/^#+/, "");
+    if (nextTag !== lastParamTagRef.current) {
+      lastParamTagRef.current = nextTag;
+      setSelectedTag(nextTag || undefined);
+    }
+  }, [params.spaceId, params.tag]);
+
   const trimmedQuery = query.trim();
   const { results, isSearching, hasSyncedDocs, errorMessage } = useMobileUnifiedSearch({
     query: trimmedQuery,
     kindFilter,
+    spaceId: selectedSpaceId,
+    tag: selectedTag,
     isConnected,
     isOnline,
   });
@@ -64,10 +95,17 @@ export default function MobileSearchScreen(): React.ReactElement {
   const recentDocuments = recentDocumentsQuery.data ?? [];
 
   const spacesQuery = useInkadeSpaces({ enabled: isConnected });
-  const spaceById = useMemo(() => {
-    const active = selectActiveSpaces(spacesQuery.data ?? []);
-    return new Map<SpaceId, Space>(active.map((sp) => [sp.id, sp]));
-  }, [spacesQuery.data]);
+  const fallbackVisibleSpaces = useAppStore((s) =>
+    s.connection.status === "connected" ? s.connection.whoami.visibleSpaces : EMPTY_SPACES,
+  );
+  const activeSpaces = useMemo(() => {
+    const remoteOrReplica = spacesQuery.data ?? [];
+    return selectActiveSpaces(remoteOrReplica.length > 0 ? remoteOrReplica : fallbackVisibleSpaces);
+  }, [fallbackVisibleSpaces, spacesQuery.data]);
+  const spaceById = useMemo(
+    () => new Map<SpaceId, Space>(activeSpaces.map((sp) => [sp.id, sp])),
+    [activeSpaces],
+  );
 
   const handleClose = useCallback(() => {
     if (router.canGoBack()) {
@@ -134,6 +172,11 @@ export default function MobileSearchScreen(): React.ReactElement {
           trimmedQuery={trimmedQuery}
           kindFilter={kindFilter}
           onChangeKindFilter={setKindFilter}
+          spaces={activeSpaces}
+          selectedSpaceId={selectedSpaceId}
+          onChangeSpaceId={setSelectedSpaceId}
+          selectedTag={selectedTag}
+          onClearTag={() => setSelectedTag(undefined)}
           results={results}
           spaceById={spaceById}
           isOnline={isOnline}

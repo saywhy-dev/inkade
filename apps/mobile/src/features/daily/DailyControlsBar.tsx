@@ -5,6 +5,8 @@ import { Pressable, StyleSheet, View } from "react-native";
 import {
   MOBILE_NATIVE_I18N_KEYS,
   MobileFilterBar,
+  resolveCompactHitSlop,
+  resolveMobileTouchTarget,
   type MobileFilterOption,
 } from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
@@ -32,6 +34,7 @@ export function DailyControlsBar({
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const sharpRadii = theme.radii.pill === 0;
+  const calendarHitSlop = resolveCompactHitSlop(34, resolveMobileTouchTarget(theme), 6);
 
   const filterOptions = useMemo<readonly MobileFilterOption<DailySectionFilter>[]>(
     () => [
@@ -64,7 +67,7 @@ export function DailyControlsBar({
             testID="daily-calendar-btn"
             accessibilityRole="button"
             accessibilityLabel={t("mobile.daily.calendarPicker")}
-            hitSlop={6}
+            hitSlop={calendarHitSlop}
             onPress={() => {
               void triggerSelectionHaptic(hapticsEnabled);
               onOpenCalendar();

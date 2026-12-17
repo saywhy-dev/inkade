@@ -19,6 +19,8 @@ export interface DailyQuickAppendDockProps {
   readonly draftText: string;
   readonly isViewingToday: boolean;
   readonly isPending: boolean;
+  readonly isDailyLoading?: boolean | undefined;
+  readonly canAppend?: boolean | undefined;
   readonly keyboardHeight: number;
   readonly appendBottomOffset: number;
   readonly hapticsEnabled: boolean;
@@ -162,6 +164,8 @@ export function DailyQuickAppendDock({
   draftText,
   isViewingToday,
   isPending,
+  isDailyLoading = false,
+  canAppend = true,
   keyboardHeight,
   appendBottomOffset,
   hapticsEnabled,
@@ -173,7 +177,7 @@ export function DailyQuickAppendDock({
   const { theme } = useMobileTheme();
   const sendBtnScale = useRef(new Animated.Value(0.86)).current;
 
-  const canSubmit = draftText.trim().length > 0 && !isPending;
+  const canSubmit = draftText.trim().length > 0 && !isPending && !isDailyLoading && canAppend;
   const sendIconColor = canSubmit ? theme.colors.actionTintOnSolid : theme.colors.mutedForeground;
 
   useEffect(() => {
@@ -262,7 +266,9 @@ export function DailyQuickAppendDock({
           }
           autoFocus
           returnKeyType="send"
-          onSubmitEditing={onSubmit}
+          onSubmitEditing={() => {
+            if (canSubmit) onSubmit();
+          }}
           trailing={dockTrailing}
           style={styles.appendInputWrap}
           inputStyle={styles.appendInput}
