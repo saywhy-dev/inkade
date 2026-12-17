@@ -223,6 +223,10 @@ test.describe("First-Principles Convergence E2E Workflows", () => {
     await expect(collabTab).toHaveAttribute("aria-selected", "true");
     await expect(hubView.getByTestId("space-collab-list")).toBeVisible();
     await expect(hubView.getByTestId(`space-collab-doc-${docOne.id}`)).toBeVisible();
+    await expect(hubView.getByTestId(`collab-threads-${docOne.id}`)).toContainText(
+      `Space Collab Thread ${suffix}`,
+    );
+    await expect(hubView.locator('a[href="/threads"]')).toHaveCount(0);
 
     await docsTab.click();
     await expect(docsTab).toHaveAttribute("aria-selected", "true");

@@ -1,30 +1,22 @@
-import {
-  formatHostDisplayName,
-  truncateText,
-  type DocumentRecord,
-} from "@inkade/core";
+import { type DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
 import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import * as Clipboard from "expo-clipboard";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
   MobileBottomSheet,
   MobileButton,
-  MobileChip,
   MobileInput,
   MobileSegmentedControl,
   NativeRichText,
 } from "../components/native/index.ts";
-import { ThreadDiffPreview } from "../features/threads/ThreadDiffPreview.tsx";
+import { ThreadDiffPreview } from "../components/threads/ThreadDiffPreview.tsx";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 import type { DocumentSelectionAnchor } from "./useDocumentActions.ts";
 
-export type DocumentAiAdeTab = "rewrite" | "ask" | "ade";
+export type DocumentAiAdeTab = "rewrite" | "ask";
 
 export interface DocumentAiAdeSheetProps {
   readonly visible: boolean;
@@ -44,55 +36,11 @@ export interface DocumentAiAdeSheetProps {
   readonly onClose: () => void;
 }
 
-const MAX_BRIDGE_PROMPT_CHARS = 4000;
-const SUGGESTION_MODE_INSTRUCTION =
-  "[Track Changes] Propose reviewable suggestions or change proposals only; do not directly overwrite or silently replace the document body.";
-
-function buildDispatchTitle(
-  displayTitle: string,
-  quote: string,
-  untitledFallback: string,
-): string {
-  const cleanTitle = displayTitle.trim() || untitledFallback;
-  const shortQuote = quote.replace(/\s+/g, " ").trim().slice(0, 64);
-  return shortQuote ? `@${cleanTitle} · ${shortQuote}` : `@${cleanTitle}`;
-}
-
-function buildMobileDispatchPrompt(input: {
-  readonly document: DocumentRecord;
-  readonly displayTitle: string;
-  readonly quote: string;
-  readonly prompt: string;
-  readonly adeKind?: string | undefined;
-  readonly suggestionMode: boolean;
-  readonly untitledFallback: string;
-}): string {
-  const title = input.displayTitle.trim() || input.untitledFallback;
-  const lines = [
-    `Work on this selection dispatched from Inkade (document: "${title}"):`,
-    "",
-    `> ${input.quote}`,
-    "",
-    "## Inkade Callback Coordinates",
-    "- targetEntityType: document",
-    `- targetEntityId: ${input.document.id}`,
-    `- resourceUri: inkade://entity/document/${input.document.id}`,
-    `- spaceId: ${input.document.spaceId}`,
-  ];
-  if (input.adeKind) lines.push(`- adeKind: ${input.adeKind}`);
-  const trimmedPrompt = input.prompt.trim();
-  if (trimmedPrompt) lines.push("", "## Additional instructions", trimmedPrompt);
-  if (input.suggestionMode) lines.push("", `- ${SUGGESTION_MODE_INSTRUCTION}`);
-  return lines.join("\n");
-}
-
 function resolveAiAdeTitle(
   tab: DocumentAiAdeTab,
-  t: (key: "mobile.doc.dispatchAdeTitle" | "mobile.doc.aiAskTitle" | "mobile.doc.aiRewriteTitle") => string,
+  t: (key: "mobile.doc.aiAskTitle" | "mobile.doc.aiRewriteTitle") => string,
 ): string {
-  if (tab === "ade") return t("mobile.doc.dispatchAdeTitle");
-  if (tab === "ask") return t("mobile.doc.aiAskTitle");
-  return t("mobile.doc.aiRewriteTitle");
+  return tab === "ask" ? t("mobile.doc.aiAskTitle") : t("mobile.doc.aiRewriteTitle");
 }
 
 export function DocumentAiAdeSheet({
@@ -109,7 +57,6 @@ export function DocumentAiAdeSheet({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const sdkCtx = useOptionalInkadeSdkContext();
-  const queryClient = useQueryClient();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
 
@@ -118,35 +65,11 @@ export function DocumentAiAdeSheet({
   const [rewrittenText, setRewrittenText] = useState("");
   const [askPrompt, setAskPrompt] = useState("");
   const [askAnswer, setAskAnswer] = useState("");
-  const [adePrompt, setAdePrompt] = useState("");
-  const [selectedBridgeId, setSelectedBridgeId] = useState<string | null>(null);
-  const [suggestionMode, setSuggestionMode] = useState(true);
   const [streaming, setStreaming] = useState(false);
   const [applying, setApplying] = useState(false);
-  const [dispatching, setDispatching] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
-
-  const bridgeSessionsQuery = useQuery({
-    queryKey: inkadeQueryKeys.bridgeSessions({ status: "online" }),
-    queryFn: () => {
-      if (!sdkCtx?.client) return Promise.resolve([]);
-      return sdkCtx.client.threadBindings.listBridgeSessions({ status: "online" });
-    },
-    enabled: Boolean(sdkCtx?.client) && visible && tab === "ade",
-  });
-  const onlineBridgeSessions = useMemo(
-    () => bridgeSessionsQuery.data ?? [],
-    [bridgeSessionsQuery.data],
-  );
-  const selectedBridge = useMemo(
-    () =>
-      onlineBridgeSessions.find((session) => session.id === selectedBridgeId) ??
-      onlineBridgeSessions[0] ??
-      null,
-    [onlineBridgeSessions, selectedBridgeId],
-  );
 
   useEffect(() => {
     setTab(initialTab);
@@ -154,13 +77,9 @@ export function DocumentAiAdeSheet({
     setRewrittenText("");
     setAskPrompt("");
     setAskAnswer("");
-    setAdePrompt("");
-    setSelectedBridgeId(null);
-    setSuggestionMode(true);
     setErrorMessage(null);
     setStreaming(false);
     setApplying(false);
-    setDispatching(false);
     return () => {
       abortRef.current?.abort();
       abortRef.current = null;
@@ -173,7 +92,6 @@ export function DocumentAiAdeSheet({
     () => [
       { value: "rewrite", label: t("mobile.doc.aiRewriteTitle") },
       { value: "ask", label: t("mobile.doc.aiAskTitle") },
-      { value: "ade", label: t("mobile.doc.dispatchAdeTitle") },
     ],
     [t],
   );
@@ -189,7 +107,7 @@ export function DocumentAiAdeSheet({
 
   const handleDismiss = (): void => {
     if (streaming) cancelInFlight();
-    if (!applying && !dispatching) {
+    if (!applying) {
       onRestoreSelection?.();
       onClose();
     }
@@ -315,76 +233,7 @@ export function DocumentAiAdeSheet({
     });
   };
 
-  const handleDispatchAde = async (): Promise<void> => {
-    if (!quote || dispatching) return;
-    const client = sdkCtx?.client;
-    if (!client) {
-      setErrorMessage(t("mobile.doc.dispatchAdeFailed"));
-      return;
-    }
-    setDispatching(true);
-    setErrorMessage(null);
-    try {
-      const fullPrompt = buildMobileDispatchPrompt({
-        document,
-        displayTitle,
-        quote,
-        prompt: adePrompt,
-        adeKind: selectedBridge?.adeKind,
-        suggestionMode,
-        untitledFallback: t("document.untitledPlaceholder"),
-      });
-      if (selectedBridge) {
-        const binding = await client.threadBindings.upsert({
-          target: { entityType: "document", entityId: document.id },
-          spaceId: document.spaceId,
-          anchor: {
-            docTarget: `@doc:${document.id}`,
-            selectionAnchor: {
-              quote,
-              ...(selection?.prefixContext ? { prefixContext: selection.prefixContext } : {}),
-              ...(selection?.suffixContext ? { suffixContext: selection.suffixContext } : {}),
-            },
-          },
-          adeKind: selectedBridge.adeKind,
-          externalWorkspaceId: selectedBridge.workspacePath,
-          externalThreadId: selectedBridge.externalThreadId,
-          deepLink: null,
-          title: buildDispatchTitle(displayTitle, quote, t("document.untitledPlaceholder")),
-          status: "running",
-          lastSummary: truncateText(fullPrompt, MAX_BRIDGE_PROMPT_CHARS, ""),
-          unreadResult: false,
-        });
-        await client.threadBindings.steer(binding.id, {
-          text: truncateText(fullPrompt, MAX_BRIDGE_PROMPT_CHARS),
-          mode: "queued",
-        });
-        await Promise.all([
-          ...inkadeInvalidations.threadBindingChanged(queryClient),
-          ...inkadeInvalidations.wakeChanged(queryClient),
-        ]).catch(() => {
-          /* Best-effort cache refresh after online Bridge dispatch. */
-        });
-        void triggerOutcomeHaptic(hapticsEnabled, "success");
-        showToast({ message: t("mobile.doc.dispatchAdeSuccess"), tone: "success" });
-      } else {
-        await Clipboard.setStringAsync(fullPrompt);
-        void triggerOutcomeHaptic(hapticsEnabled, "success");
-        showToast({ message: t("mobile.doc.dispatchAdeCopied"), tone: "success" });
-      }
-      onClearSelection();
-      onClose();
-    } catch {
-      void triggerOutcomeHaptic(hapticsEnabled, "error");
-      onRestoreSelection?.();
-      setErrorMessage(t("mobile.doc.dispatchAdeFailed"));
-    } finally {
-      setDispatching(false);
-    }
-  };
-
   const titleText = resolveAiAdeTitle(tab, t);
-  const adeTargetLabel = `@${displayTitle}`;
 
   return (
     <MobileBottomSheet
@@ -539,66 +388,6 @@ export function DocumentAiAdeSheet({
           </View>
         ) : null}
 
-        {tab === "ade" ? (
-          <View style={styles.section}>
-            <View testID="doc-ade-target-badge" style={styles.targetRow}>
-              <MobileChip label={adeTargetLabel} selected tone="accent" />
-            </View>
-            {onlineBridgeSessions.length > 0 ? (
-              <View style={styles.kindRow}>
-                {onlineBridgeSessions.map((session) => (
-                  <MobileChip
-                    key={session.id}
-                    testID={`doc-ade-bridge-${session.id}`}
-                    label={formatHostDisplayName(session.adeKind)}
-                    selected={selectedBridge?.id === session.id}
-                    onPress={() => setSelectedBridgeId(session.id)}
-                  />
-                ))}
-              </View>
-            ) : (
-              <Text
-                testID="doc-ade-copy-hint"
-                style={[styles.copyHintText, { color: theme.colors.mutedForeground }]}
-              >
-                {t("mobile.doc.dispatchAdeCopyHint")}
-              </Text>
-            )}
-            <View style={styles.kindRow}>
-              <MobileChip
-                testID="doc-ade-suggestion-toggle"
-                label={
-                  suggestionMode
-                    ? t("agentControl.suggestionModeActive")
-                    : t("agentControl.suggestionModeLabel")
-                }
-                selected={suggestionMode}
-                onPress={() => setSuggestionMode((prev) => !prev)}
-              />
-            </View>
-            <MobileInput
-              testID="doc-ade-input"
-              value={adePrompt}
-              onChangeText={setAdePrompt}
-              placeholder={t("mobile.doc.dispatchAdePlaceholder")}
-              multiline
-            />
-            <MobileButton
-              testID="doc-ade-submit-btn"
-              variant="primary"
-              size="lg"
-              fullWidth
-              loading={dispatching}
-              disabled={!quote}
-              label={
-                selectedBridge
-                  ? t("mobile.doc.dispatchAdeSubmit")
-                  : t("mobile.doc.dispatchAdeSubmitCopy")
-              }
-              onPress={() => void handleDispatchAde()}
-            />
-          </View>
-        ) : null}
       </View>
     </MobileBottomSheet>
   );
@@ -612,8 +401,5 @@ const styles = StyleSheet.create({
   rowActions: { flexDirection: "row", alignItems: "center", gap: 8 },
   diffWrap: { gap: 10 },
   answerCard: { padding: 12, borderWidth: StyleSheet.hairlineWidth },
-  targetRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  kindRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  copyHintText: { fontSize: 12.5, lineHeight: 18 },
   errorText: { fontSize: 13.5, lineHeight: 19, fontWeight: "500" },
 });

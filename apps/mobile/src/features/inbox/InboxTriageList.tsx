@@ -3,6 +3,7 @@ import type {
   AuditBatchId,
   DocumentKind,
   DocumentSummary,
+  EntityRef,
   Space,
   SpaceId,
 } from "@inkade/core";
@@ -34,6 +35,8 @@ export interface InboxTriageListProps {
   readonly spaceById: ReadonlyMap<SpaceId, Space>;
   readonly readingProgressMap: Readonly<Record<string, number>>;
   readonly hapticsEnabled: boolean;
+  readonly isOperatorReadOnly?: boolean | undefined;
+  readonly focusedThreadId?: string | null | undefined;
   readonly refreshing: boolean;
   readonly hasNextPage: boolean;
   readonly isFetchingNextPage: boolean;
@@ -46,17 +49,22 @@ export interface InboxTriageListProps {
   readonly onTrash: (doc: DocumentSummary) => void;
   readonly onSnooze?: ((doc: DocumentSummary) => void) | undefined;
   readonly onUnsnooze?: ((doc: DocumentSummary) => void) | undefined;
-  readonly onApproveBinding?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onApproveBinding?: ((binding: AdeThreadBinding, note?: string) => void) | undefined;
+  readonly onAdjustBinding?: ((binding: AdeThreadBinding, note: string) => void) | undefined;
   readonly onRejectBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onUndoBindingApproval?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onRetryBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onArchiveBinding?: ((binding: AdeThreadBinding) => void) | undefined;
-  readonly onOpenThread?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onCancelBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onOpenConflict?: ((entry: MobileInboxConflictEntry) => void) | undefined;
   readonly onOpenDigest?: ((doc: DocumentSummary) => void) | undefined;
+  readonly onOpenDigestDiff?: ((doc: DocumentSummary) => void) | undefined;
   readonly onUndoDigestBatch?: ((batchId: AuditBatchId) => void) | undefined;
   readonly onOpenCommentReply?:
     | ((entry: MobileInboxCommentReplyEntry) => void)
+    | undefined;
+  readonly onOpenTarget?:
+    | ((target: EntityRef, options?: { readonly reviewDiff?: boolean | undefined }) => void)
     | undefined;
   readonly onShowAll?: (() => void) | undefined;
   readonly onStartCapture?: (() => void) | undefined;
@@ -70,6 +78,8 @@ export function InboxTriageList({
   spaceById,
   readingProgressMap,
   hapticsEnabled,
+  isOperatorReadOnly,
+  focusedThreadId,
   refreshing,
   hasNextPage,
   isFetchingNextPage,
@@ -83,15 +93,18 @@ export function InboxTriageList({
   onSnooze,
   onUnsnooze,
   onApproveBinding,
+  onAdjustBinding,
   onRejectBinding,
   onUndoBindingApproval,
   onRetryBinding,
   onArchiveBinding,
-  onOpenThread,
+  onCancelBinding,
   onOpenConflict,
   onOpenDigest,
+  onOpenDigestDiff,
   onUndoDigestBatch,
   onOpenCommentReply,
+  onOpenTarget,
   onShowAll,
   onStartCapture,
 }: InboxTriageListProps): React.ReactElement {
@@ -113,10 +126,16 @@ export function InboxTriageList({
     [t],
   );
 
+  const spaces = useMemo(() => Array.from(spaceById.values()), [spaceById]);
   const themeExtraData = buildThemeListExtraData(theme);
   const listExtraData = useMemo(
-    () => ({ themeKey: themeExtraData, readingProgressMap }),
-    [readingProgressMap, themeExtraData],
+    () => ({
+      themeKey: themeExtraData,
+      readingProgressMap,
+      isOperatorReadOnly: Boolean(isOperatorReadOnly),
+      focusedThreadId: focusedThreadId ?? null,
+    }),
+    [focusedThreadId, isOperatorReadOnly, readingProgressMap, themeExtraData],
   );
 
   const renderInboxRow = useCallback(
@@ -126,9 +145,11 @@ export function InboxTriageList({
         <InboxTriageRow
           entry={item}
           space={doc ? spaceById.get(doc.spaceId) : undefined}
+          spaces={spaces}
           kindLabel={doc ? kindLabels[doc.kind] : ""}
           locale={i18n.language}
           hapticsEnabled={hapticsEnabled}
+          isOperatorReadOnly={isOperatorReadOnly}
           readingProgress={doc ? readingProgressMap[doc.id] : undefined}
           onOpenClip={onOpenClip}
           onArchive={onArchive}
@@ -137,31 +158,38 @@ export function InboxTriageList({
           onSnooze={onSnooze}
           onUnsnooze={onUnsnooze}
           onApproveBinding={onApproveBinding}
+          onAdjustBinding={onAdjustBinding}
           onRejectBinding={onRejectBinding}
           onUndoBindingApproval={onUndoBindingApproval}
           onRetryBinding={onRetryBinding}
           onArchiveBinding={onArchiveBinding}
-          onOpenThread={onOpenThread}
+          onCancelBinding={onCancelBinding}
           onOpenConflict={onOpenConflict}
           onOpenDigest={onOpenDigest}
+          onOpenDigestDiff={onOpenDigestDiff}
           onUndoDigestBatch={onUndoDigestBatch}
           onOpenCommentReply={onOpenCommentReply}
+          onOpenTarget={onOpenTarget}
         />
       );
     },
     [
       hapticsEnabled,
       i18n.language,
+      isOperatorReadOnly,
       kindLabels,
+      onAdjustBinding,
       onApproveBinding,
       onArchive,
       onArchiveBinding,
+      onCancelBinding,
       onMove,
       onOpenClip,
       onOpenCommentReply,
       onOpenConflict,
       onOpenDigest,
-      onOpenThread,
+      onOpenDigestDiff,
+      onOpenTarget,
       onRejectBinding,
       onRetryBinding,
       onSnooze,
@@ -171,6 +199,7 @@ export function InboxTriageList({
       onUnsnooze,
       readingProgressMap,
       spaceById,
+      spaces,
     ],
   );
 

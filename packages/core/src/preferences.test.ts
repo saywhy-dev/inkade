@@ -161,7 +161,7 @@ describe("UserPreferences domain schema & helpers", () => {
         threads: { hostFilter: "bb" },
         inbox: { defaultTab: "digest" },
         reader: { fontSize: "lg" },
-        sidebar: { hiddenPrimaryNav: ["threads"], badgeStyle: "dot" },
+        sidebar: { hiddenPrimaryNav: ["projects"], badgeStyle: "dot" },
       }),
     ).toEqual({
       tasks: { statusFilter: "all", showCardDetails: true },
@@ -170,7 +170,7 @@ describe("UserPreferences domain schema & helpers", () => {
       threads: { hostFilter: "bb" },
       inbox: { defaultTab: "digest" },
       reader: { fontSize: "lg" },
-      sidebar: { hiddenPrimaryNav: ["threads"], badgeStyle: "dot" },
+      sidebar: { hiddenPrimaryNav: ["projects"], badgeStyle: "dot" },
     });
   });
 
@@ -195,7 +195,7 @@ describe("UserPreferences domain schema & helpers", () => {
     const parsed = parseUserPreferences({
       sidebar: {
         primaryNavOrder: ["library", "daily"],
-        hiddenPrimaryNav: ["threads", "threads"],
+        hiddenPrimaryNav: ["projects", "projects"],
         collapsedSections: ["pinned", "tags"],
         badgeStyle: "dot",
       },
@@ -207,10 +207,9 @@ describe("UserPreferences domain schema & helpers", () => {
       "inbox",
       "tasks",
       "projects",
-      "threads",
     ]);
     expect(primaryNavItemIdSchema.parse("projects")).toBe("projects");
-    expect(parsed.sidebar.hiddenPrimaryNav).toEqual(["threads"]);
+    expect(parsed.sidebar.hiddenPrimaryNav).toEqual(["projects"]);
     expect(parsed.sidebar.collapsedSections).toEqual(["pinned", "tags"]);
     expect(parsed.sidebar.badgeStyle).toBe("dot");
     expect(parsed.tasks.showCardDetails).toBe(true);

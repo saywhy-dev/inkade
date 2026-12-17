@@ -213,8 +213,10 @@ function ArticleReaderBodySection({
             navigationActions?.onExcerptToDaily ||
             navigationActions?.onCopyQuoteLink) && (
             <ReaderSelectionToolbar
+              bindings={bindings}
               docTitle={doc.title}
               onAskAgent={agentActions?.onAskAgent}
+              onlineBridgeSessions={props.bridgeSessions}
               overlayOwnerId={props.overlayOwnerId ?? ARTICLE_READER_OVERLAY_OWNER_ID}
               onClose={interactions.closeOverlay}
               onCopyQuote={interactions.handleCopyQuote}

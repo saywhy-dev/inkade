@@ -221,9 +221,9 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
     const mobileNav = page.locator('nav[aria-label="移动端底部导航"]');
     await expect(mobileNav).toBeVisible();
     await expect(mobileNav.getByText("今日")).toBeVisible();
+    await expect(mobileNav.getByText("待办")).toBeVisible();
     await expect(mobileNav.getByText("收件箱")).toBeVisible();
     await expect(mobileNav.getByText("知识库")).toBeVisible();
-    await expect(mobileNav.getByText("AI 线程")).toBeVisible();
 
     // Floating Quick Capture button opens Quick Capture drawer/dialog cleanly
     const fab = page.getByRole("button", { name: "快速记录" });

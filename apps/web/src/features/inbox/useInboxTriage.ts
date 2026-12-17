@@ -84,16 +84,24 @@ function useInboxDerivedQueue(params: {
     () => unifiedItems.filter((item) => isSystemInboxItem(item)).length,
     [unifiedItems],
   );
+  const unfilteredTabCounts = useMemo<UnifiedInboxCounts>(() => {
+    const humanExceptionCount = unifiedItems.filter(
+      (item) => isExceptionInboxItem(item) && !isSystemInboxItem(item),
+    ).length;
+    return adjustTabCountsWithServerDigest(
+      { ...rawTabCounts, exceptions: humanExceptionCount },
+      snoozedItems,
+      params.sources.summaryQuery.data?.unreadDigestDocsCount,
+    );
+  }, [
+    params.sources.summaryQuery.data?.unreadDigestDocsCount,
+    rawTabCounts,
+    snoozedItems,
+    unifiedItems,
+  ]);
   const tabCounts = useMemo<UnifiedInboxCounts>(() => {
     if (!hasActiveQueueFilters) {
-      const humanExceptionCount = unifiedItems.filter(
-        (item) => isExceptionInboxItem(item) && !isSystemInboxItem(item),
-      ).length;
-      return adjustTabCountsWithServerDigest(
-        { ...rawTabCounts, exceptions: humanExceptionCount },
-        snoozedItems,
-        params.sources.summaryQuery.data?.unreadDigestDocsCount,
-      );
+      return unfilteredTabCounts;
     }
     const filterOpts = { rules: params.filterRules, unreadOnly: params.unreadOnly, nowMs };
     const exceptions = filterInboxEntries(
@@ -133,16 +141,14 @@ function useInboxDerivedQueue(params: {
     hasActiveQueueFilters,
     nowMs,
     params.filterRules,
-    params.sources.summaryQuery.data?.unreadDigestDocsCount,
     params.t,
     params.unreadOnly,
     params.url.filterText,
-    rawTabCounts,
     snoozedItems,
+    unfilteredTabCounts,
     unifiedItems,
   ]);
   const activeTab: InboxFilterTab =
-    params.url.explicitRequestedTab ??
     params.url.sessionSelectedTab ??
     resolveDefaultInboxTab(params.defaultTab, tabCounts);
   const filteredItems = useMemo(
@@ -158,7 +164,41 @@ function useInboxDerivedQueue(params: {
     () => filteredItems.find((item) => item.id === params.url.selectedItemId) ?? null,
     [filteredItems, params.url.selectedItemId],
   );
-  return { nowMs, unifiedItems, snoozedItems, tabCounts, systemCount, activeTab, filteredItems, selectedItem };
+  return {
+    nowMs,
+    unifiedItems,
+    snoozedItems,
+    unfilteredTabCounts,
+    tabCounts,
+    systemCount,
+    activeTab,
+    filteredItems,
+    selectedItem,
+  };
+}
+
+function resolveValidInboxTabAfterReset(
+  currentTab: InboxFilterTab,
+  defaultTab: InboxFilterTab,
+  unfilteredTabCounts: UnifiedInboxCounts,
+  systemCount: number,
+): InboxFilterTab {
+  if (currentTab === "exceptions" && unfilteredTabCounts.exceptions > 0) return "exceptions";
+  if (currentTab === "digest" && unfilteredTabCounts.digest > 0) return "digest";
+  if (currentTab === "clips" && unfilteredTabCounts.clips > 0) return "clips";
+  if (currentTab === "snoozed" && unfilteredTabCounts.snoozed > 0) return "snoozed";
+  if (currentTab === "system" && systemCount > 0) return "system";
+  const resolved = resolveDefaultInboxTab(defaultTab, unfilteredTabCounts);
+  if (
+    resolved === "exceptions" &&
+    unfilteredTabCounts.exceptions === 0 &&
+    unfilteredTabCounts.digest === 0 &&
+    unfilteredTabCounts.clips === 0 &&
+    unfilteredTabCounts.snoozed > 0
+  ) {
+    return "snoozed";
+  }
+  return resolved;
 }
 
 function useInboxFilterControllerBinding(
@@ -399,10 +439,35 @@ export function useInboxTriage({
     });
   }, [queue.filteredItems, scrollToIndexRef, url]);
 
+  const resetAllFilters = useCallback(() => {
+    setUnreadOnly(false);
+    const nextTab = resolveValidInboxTabAfterReset(
+      queue.activeTab,
+      preferences.inbox.defaultTab,
+      queue.unfilteredTabCounts,
+      queue.systemCount,
+    );
+    if (onUrlStateChange) {
+      filterController.clearRules({ syncUrl: false });
+      url.resetFiltersAndTab(nextTab, { syncFilterParam: true });
+      return;
+    }
+    filterController.clearRules();
+    url.resetFiltersAndTab(nextTab);
+  }, [
+    filterController,
+    onUrlStateChange,
+    preferences.inbox.defaultTab,
+    queue.activeTab,
+    queue.systemCount,
+    queue.unfilteredTabCounts,
+    url,
+  ]);
+
   return {
     t, navigation, isReadOnly, effectiveTheme, isMdUp, todayStr, handleOpenWikilink,
     unreadOnly, setUnreadOnly, filterRules, setFilterRules, filteredCommentReplies,
-    clearFilterRules: filterController.clearRules, handleDismissItem, handleDispatchItem,
+    clearFilterRules: filterController.clearRules, resetAllFilters, handleDismissItem, handleDispatchItem,
     backToQueueAndRestoreFocus, archiveNoteDoc, setArchiveNoteDoc,
     ...queue, ...queueStatus, ...sources, ...url, ...popovers, ...review, ...mutations, ...agentControl,
   };

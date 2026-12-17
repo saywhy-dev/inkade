@@ -90,9 +90,7 @@ describe("route-meta-resolver", () => {
       "/projects",
       "/library",
       "/spaces/spc_work",
-      "/threads",
       "/graph",
-      "/connect",
       "/trash",
       "/docs/doc_hello",
     ];

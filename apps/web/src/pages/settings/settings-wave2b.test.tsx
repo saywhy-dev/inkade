@@ -17,7 +17,6 @@ import type { OfflineSyncControlProps } from "../../features/sync/index.ts";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { createTestInkadeClient, makeTestDoc, makeTestSpace, WEB_TEST_ISO } from "../../test-utils/factories.ts";
 import { renderWithApp } from "../../test-utils/render-with-app.tsx";
-import { ConnectAiPage } from "../ConnectAiPage.tsx";
 import { AuditLogsSettings, isReadOnlyAuditPollingEntry } from "./AuditLogsSettings.tsx";
 import { IntegrationsSettings } from "./IntegrationsSettings.tsx";
 import { OfflineSyncSections } from "./OfflineSyncSettings.tsx";
@@ -185,7 +184,7 @@ afterEach(() => {
 });
 
 describe("Wave 2B settings pages grammar convergence", () => {
-  test("IntegrationsSettings and ConnectAiPage dismantle nested tabs and use 2x2 role cards", async () => {
+  test("IntegrationsSettings dismantles nested tabs and uses 2x2 role cards", async () => {
     const dom = setupDom("zh-CN");
     const app = await renderWithRouter(<IntegrationsSettings />, dom);
     await waitForDom(() => Boolean(dom.container.querySelector('[data-testid="connect-preset-grid"]')));
@@ -202,13 +201,6 @@ describe("Wave 2B settings pages grammar convergence", () => {
     await waitForDom(() => diagTrigger?.getAttribute("aria-expanded") === "true");
     await waitForDom(() => dom.container.textContent?.includes("MCP 端点") ?? false);
     await app.unmount();
-    dom.reset();
-
-    const standalone = await renderWithRouter(<ConnectAiPage />, dom);
-    await waitForDom(() => Boolean(dom.container.querySelector('[data-testid="connect-preset-grid"]')));
-    expect(dom.container.querySelectorAll('[role="tablist"]').length).toBe(0);
-    expect(dom.container.textContent).toContain("连接 AI");
-    await standalone.unmount();
   });
 
   test("TokensAndScopeSettings renders uniform SettingsGroup headers and collapsed MatchTester disclosure", async () => {

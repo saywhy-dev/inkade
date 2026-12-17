@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import type { RevisionDiffHunk, RevisionDiffResult, SuggestionHunk } from "@inkade/core";
+import {
+  asDocumentId,
+  asSpaceId,
+  asThreadBindingId,
+  asWorkspaceId,
+  type AdeThreadBinding,
+  type RevisionDiffHunk,
+  type RevisionDiffResult,
+  type SuggestionHunk,
+} from "@inkade/core";
 import { enUS, InkadeI18nProvider } from "@inkade/i18n";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -260,7 +269,7 @@ describe("Track changes UI components", () => {
       await Promise.resolve();
     });
     const inlineInput = card0.querySelector<HTMLInputElement>(
-      `input[placeholder="${enUS.reader.reworkPlaceholder}"]`,
+      `input[placeholder="${enUS.diff.reworkPlaceholder}"]`,
     );
     expect(inlineInput).not.toBeNull();
     await act(async () => {
@@ -348,5 +357,79 @@ describe("Track changes UI components", () => {
     expect(domEnv!.container.textContent).toContain(enUS.diff.noChangesDesc);
     expect(domEnv!.container.textContent).toContain("[");
     expect(domEnv!.container.textContent).toContain("]");
+  });
+
+  it("enables @agent mention picker and ADE placeholder inside SuggestionHunkCard when active bindings exist", async () => {
+    const viewRoot = createRoot(domEnv!.container);
+    root = viewRoot;
+    const binding: AdeThreadBinding = {
+      id: asThreadBindingId("bnd_hunk_1"),
+      workspaceId: asWorkspaceId("ws_default"),
+      spaceId: asSpaceId("spc_default"),
+      target: { entityType: "document", entityId: asDocumentId("doc_1") },
+      targetTitle: "Doc 1",
+      anchor: null,
+      adeKind: "codex",
+      externalWorkspaceId: null,
+      externalThreadId: "thr_hunk_1",
+      deepLink: null,
+      title: "Codex Rework",
+      status: "running",
+      lastSummary: null,
+      unreadResult: false,
+      lastSyncedAt: "2026-12-01T00:00:00.000Z",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      activities: [],
+      lastAckAt: null,
+      cancelRequestedAt: null,
+      leaseExpiresAt: null,
+      releasedAt: null,
+    };
+    const submitted: string[] = [];
+
+    await act(async () => {
+      viewRoot.render(
+        <InkadeI18nProvider locale="en-US">
+          <InlineTrackChangesViewer
+            bindings={[binding]}
+            newMarkdown="New line\n"
+            oldMarkdown="Old line\n"
+            onCommentRework={(_hunk, comment) => submitted.push(comment)}
+          />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    const card0 = domEnv!.container.querySelector<HTMLDivElement>("[data-hunk-id]")!;
+    await act(async () => {
+      findButtonByText(card0, enUS.reader.commentRework)?.click();
+      await Promise.resolve();
+    });
+
+    const reworkInput = card0.querySelector<HTMLInputElement>(
+      `input[placeholder="${enUS.reader.reworkPlaceholder}"]`,
+    );
+    expect(reworkInput).not.toBeNull();
+
+    await act(async () => {
+      setNativeInputValue(reworkInput!, "Revise @codex");
+      await Promise.resolve();
+    });
+    const option = card0.querySelector<HTMLButtonElement>(
+      `[data-testid="marginalia-agent-mention-option-${binding.id}"]`,
+    );
+    expect(option).not.toBeNull();
+    await act(async () => {
+      option?.click();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      card0.querySelector("form")?.dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true }),
+      );
+      await Promise.resolve();
+    });
+    expect(submitted[0]).toContain(`@[Codex Rework](binding:${binding.id})`);
   });
 });

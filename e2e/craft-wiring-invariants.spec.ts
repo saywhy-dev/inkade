@@ -202,9 +202,9 @@ test.describe("Web Fullstack Craft & Wiring Invariants (W4)", () => {
     await page.keyboard.press("Escape");
   });
 
-  test("4. Connect AI & Briefing empty-space fail closed and append-only PATCH rejects status/approval", async ({ page, request, seeder }) => {
+  test("4. Integrations & Briefing empty-space fail closed and append-only PATCH rejects status/approval", async ({ page, request, seeder }) => {
     const suffix = uniqueSuffix("fc");
-    await go(page, "/connect");
+    await go(page, "/settings/integrations");
     const tokPromise = page.waitForResponse((r) => r.url().includes("/api/v1/tokens") && r.request().method() === "POST");
     await page.getByRole("button", { name: "一键签发专属 Token" }).click();
     const tokRes = await tokPromise;

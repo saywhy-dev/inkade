@@ -42,6 +42,7 @@ export function buildMobileDocumentRoutePath(
     readonly commentId?: string | undefined;
     readonly mode?: "edit" | undefined;
     readonly page?: number | undefined;
+    readonly reviewDiff?: boolean | undefined;
   } = {},
 ): string {
   const validPage =
@@ -53,6 +54,7 @@ export function buildMobileDocumentRoutePath(
     ["commentId", options.commentId],
     ["mode", options.mode],
     ["page", validPage],
+    ["reviewDiff", options.reviewDiff ? "true" : undefined],
   ]);
 }
 
@@ -81,15 +83,15 @@ export function buildMobileProjectRoutePath(projectId: string): string {
   return `/project/${encodeURIComponent(projectId)}`;
 }
 
-/** Builds the secondary Threads run-history path while preserving optional selectors. */
-export function buildMobileThreadsRoutePath(
+/** Builds the canonical Inbox path while preserving optional segment & item selectors. */
+export function buildMobileInboxRoutePath(
   params: {
-    readonly ade?: string | undefined;
+    readonly tab?: "pending" | "clips" | "snoozed" | "sync" | undefined;
     readonly threadId?: string | undefined;
   } = {},
 ): string {
-  return appendQuery("/threads", [
-    ["ade", params.ade],
+  return appendQuery("/(tabs)/inbox", [
+    ["tab", params.tab],
     ["threadId", params.threadId],
   ]);
 }
@@ -292,21 +294,19 @@ function mapParsedRouteToShellAction(
           commentId: readDeepLinkSelector(parsed, undefined, "commentId", "comment"),
         }),
       };
-    case "threads":
+    case "threads": {
+      const threadId = parsed.searchParams.get("threadId")?.trim();
       return {
         kind: "native_route",
-        path: buildMobileThreadsRoutePath({
-          ade: parsed.searchParams.get("ade")?.trim(),
-          threadId: parsed.searchParams.get("threadId")?.trim(),
-        }),
+        path: buildMobileInboxRoutePath(threadId ? { threadId } : {}),
       };
+    }
     case "thread":
       return {
         kind: "native_route",
-        path: buildMobileThreadsRoutePath({
-          ade: route.adeKind,
-          threadId: route.externalThreadId,
-        }),
+        path: buildMobileInboxRoutePath(
+          route.externalThreadId ? { threadId: route.externalThreadId } : {},
+        ),
       };
     case "settings": {
       const section = route.section ?? (parsed.searchParams.get("section")?.trim() || undefined);

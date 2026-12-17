@@ -22,7 +22,7 @@ describe("workspace-commands registry", () => {
     expect(new Set(ids).size).toBe(ids.length);
 
     const routes = new Set(WORKSPACE_NAV_ITEMS.map((item) => item.routePath));
-    for (const required of ["/daily", "/tasks", "/inbox", "/library", "/threads", "/graph", "/connect", "/trash", "/settings"]) {
+    for (const required of ["/daily", "/tasks", "/inbox", "/library", "/graph", "/trash", "/settings"]) {
       expect(routes.has(required)).toBe(true);
     }
     // The built-in Ask shell is retired: no nav entry may point at `/ask` again.

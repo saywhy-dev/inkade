@@ -1,6 +1,7 @@
-import { extractSourceDomain, inboxTabSchema } from "@inkade/core";
+import { extractSourceDomain } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { inboxUrlTabSchema } from "../shell/route-search.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import type { ActiveFilterRule } from "../shell/unified-filter-logic.ts";
 import { filterInboxUnreadOnly, matchesInboxFilterRules } from "./inbox-filter-rules.ts";
@@ -80,10 +81,27 @@ export function useInboxUrlState({
   const isUrlControlled = Boolean(onUrlStateChange);
   const effectiveUrlQuery = urlState?.q ?? initialQuery;
   const effectiveUrlItemId = urlState?.item ?? initialItemId;
-  const parsedRequestedTab = inboxTabSchema.safeParse(urlState?.tab ?? initialTab);
-  const explicitRequestedTab = parsedRequestedTab.success ? parsedRequestedTab.data : undefined;
+  const parsedUrlTab = inboxUrlTabSchema.safeParse(urlState?.tab);
+  const parsedInitialTab = inboxUrlTabSchema.safeParse(initialTab);
+  const explicitUrlTab = parsedUrlTab.success ? parsedUrlTab.data : undefined;
+  const initialFallbackTab = parsedInitialTab.success ? parsedInitialTab.data : undefined;
 
-  const [sessionSelectedTab, setSessionSelectedTab] = useState<InboxFilterTab | null>(null);
+  const [sessionSelectedTab, setSessionSelectedTab] = useState<InboxFilterTab | null>(
+    () => explicitUrlTab ?? initialFallbackTab ?? null,
+  );
+  const prevUrlTabRef = useRef<string | undefined>(urlState?.tab);
+  const lastWrittenUrlTabRef = useRef<string | undefined>(urlState?.tab);
+  const hasWrittenUrlTabRef = useRef(false);
+  useLayoutEffect(() => {
+    if (urlState?.tab === prevUrlTabRef.current) return;
+    prevUrlTabRef.current = urlState?.tab;
+    if (hasWrittenUrlTabRef.current && urlState?.tab === lastWrittenUrlTabRef.current) {
+      return;
+    }
+    const nextUrlTab = inboxUrlTabSchema.safeParse(urlState?.tab);
+    setSessionSelectedTab(nextUrlTab.success ? nextUrlTab.data : null);
+  }, [urlState?.tab]);
+
   const [localFilterText, setLocalFilterText] = useState<string>(() => effectiveUrlQuery ?? "");
   const [localSelectedItemId, setLocalSelectedItemId] = useState<string | null>(
     () => effectiveUrlItemId ?? null,
@@ -113,9 +131,10 @@ export function useInboxUrlState({
   const setActiveTab = useCallback(
     (nextTab: InboxFilterTab) => {
       setSessionSelectedTab(nextTab);
-      onUrlStateChange?.(
-        nextTab === "exceptions" || nextTab === "system" ? { tab: undefined } : { tab: nextTab },
-      );
+      const tabParam = nextTab === "exceptions" ? undefined : nextTab;
+      hasWrittenUrlTabRef.current = true;
+      lastWrittenUrlTabRef.current = tabParam;
+      onUrlStateChange?.({ tab: tabParam });
     },
     [onUrlStateChange],
   );
@@ -124,6 +143,22 @@ export function useInboxUrlState({
     (nextText: string) => {
       setLocalFilterText(nextText);
       onUrlStateChange?.({ q: nextText.length > 0 ? nextText : undefined });
+    },
+    [onUrlStateChange],
+  );
+
+  const resetFiltersAndTab = useCallback(
+    (nextTab: InboxFilterTab, opts?: { readonly syncFilterParam?: boolean | undefined }) => {
+      setLocalFilterText("");
+      setSessionSelectedTab(nextTab);
+      const tabParam = nextTab === "exceptions" ? undefined : nextTab;
+      hasWrittenUrlTabRef.current = true;
+      lastWrittenUrlTabRef.current = tabParam;
+      onUrlStateChange?.({
+        q: undefined,
+        tab: tabParam,
+        ...(opts?.syncFilterParam ? { filter: undefined } : {}),
+      });
     },
     [onUrlStateChange],
   );
@@ -151,7 +186,7 @@ export function useInboxUrlState({
 
   return {
     effectiveUrlItemId,
-    explicitRequestedTab,
+    explicitRequestedTab: explicitUrlTab ?? initialFallbackTab,
     sessionSelectedTab,
     filterText,
     setFilterText,
@@ -160,6 +195,7 @@ export function useInboxUrlState({
     setLocalSelectedItemId,
     setSelectedItemId,
     setActiveTab,
+    resetFiltersAndTab,
     selectItemAndSyncUrl,
   };
 }

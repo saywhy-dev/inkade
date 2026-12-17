@@ -2,7 +2,10 @@ import {
   asDocumentId,
   asOutlineNodeId,
   asProjectId,
+  asTaskId,
+  ID_PREFIXES,
   isPlainRecord,
+  isPrefixedId,
   type AdeThreadBinding,
   type DocumentId,
   type DocumentSummary,
@@ -21,7 +24,7 @@ export interface WaitingThreadsGroupParams {
   readonly docById: ReadonlyMap<DocumentId, DocumentSummary>;
 }
 
-/** `@waiting` super-command group: the six most recent ADE threads that need a human decision. */
+/** `@waiting` super-command group: the six most recent external sessions that need a human decision. */
 export function useWaitingThreadsGroup({
   t,
   navigate,
@@ -56,7 +59,12 @@ export function useWaitingThreadsGroup({
               return;
             }
             if (b.target.entityType === "task") {
-              void navigate({ to: "/tasks" });
+              void navigate({
+                to: "/tasks",
+                search: isPrefixedId(ID_PREFIXES.task, b.target.entityId)
+                  ? { taskId: asTaskId(b.target.entityId) }
+                  : {},
+              });
               return;
             }
             const anchorDocId =
@@ -72,7 +80,7 @@ export function useWaitingThreadsGroup({
                   ? asOutlineNodeId(b.anchor.nodeId)
                   : undefined;
             if (!anchorDocId) {
-              void navigate({ to: "/threads" });
+              void navigate({ to: "/inbox" });
               return;
             }
             const doc = docById.get(anchorDocId);

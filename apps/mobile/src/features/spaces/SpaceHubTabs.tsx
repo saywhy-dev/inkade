@@ -33,9 +33,9 @@ import {
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import {
   buildMobileDocumentRoutePath,
+  buildMobileInboxRoutePath,
   buildMobileProjectRoutePath,
   buildMobileTasksTabRoutePath,
-  buildMobileThreadsRoutePath,
 } from "../../shell/deep-link-mapper.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import {
@@ -403,7 +403,7 @@ export function SpaceHubCollabTab({
         title={t("spaceHub.emptyCollabTitle")}
         description={t("spaceHub.emptyCollabDesc")}
         actionLabel={t("spaceHub.viewSpaceAiActivity")}
-        onAction={() => router.push(buildMobileThreadsRoutePath())}
+        onAction={() => router.push(buildMobileInboxRoutePath())}
         icon={<StarsMinimalisticIcon size={24} color={theme.colors.mutedForeground} />}
       />
     );
@@ -424,7 +424,7 @@ export function SpaceHubCollabTab({
           size="compact"
           label={t("spaceHub.viewSpaceAiActivity")}
           icon={<StarsMinimalisticIcon size={15} color={theme.colors.actionTint} />}
-          onPress={() => router.push(buildMobileThreadsRoutePath())}
+          onPress={() => router.push(buildMobileInboxRoutePath())}
         />
       </View>
 
@@ -468,7 +468,7 @@ export function SpaceHubCollabTab({
               showDivider={false}
               onPress={() => {
                 void triggerSelectionHaptic(hapticsEnabled);
-                router.push(buildMobileThreadsRoutePath({ threadId: thread.id }));
+                router.push(buildMobileInboxRoutePath({ threadId: thread.id }));
               }}
             />
           ))}

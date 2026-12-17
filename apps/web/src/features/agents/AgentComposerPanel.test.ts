@@ -74,6 +74,6 @@ describe("AgentComposerPanel", () => {
     expect(html).toContain("Scope: Research · No hard delete");
     expect(html).toContain("Architecture Spec");
     expect(html).toContain("Track Changes: On");
-    expect(html).toContain("Dispatch Thread");
+    expect(html).toContain("Start session");
   });
 });

@@ -6,6 +6,7 @@ import type React from "react";
 import { usePendingConfirm } from "../../lib/use-pending-confirm.ts";
 import { formatTimestamp } from "../shell/dates.ts";
 import { BriefingRunHistory, BriefingStatusBadge } from "./BriefingRunHistory.tsx";
+import { formatLocalizedBriefingError } from "./briefings-i18n.ts";
 import { formatCronHumanReadable } from "./cron-format.ts";
 
 export interface BriefingJobCardProps {
@@ -92,7 +93,7 @@ export function BriefingJobCard({
               tone="danger"
             >
               <span className="break-words">
-                {failedRun.errorMessage || t("briefings.failureUnknown")}
+                {formatLocalizedBriefingError(failedRun.errorMessage, t("briefings.failureUnknown"), t)}
               </span>
             </InlineCallout>
           ) : null}

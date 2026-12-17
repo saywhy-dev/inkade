@@ -178,12 +178,12 @@ test.describe("Control UI real-browser acceptance", () => {
       "/library",
       "/inbox",
       "/tasks",
-      "/threads",
+      "/projects",
       "/graph",
       "/settings/appearance",
       "/settings/tokens",
       "/settings/backup",
-      "/connect-ai",
+      "/settings/integrations",
     ] as const;
 
     for (const route of routes) {
@@ -657,6 +657,12 @@ test.describe("Control UI real-browser acceptance", () => {
       contentMarkdown: "# Section One\n\nInitial body.\n\n## Section Two\n\nMore details.\n",
     });
     const docId = doc.id;
+    await seeder.createDocument({
+      spaceId: "spc_inbox",
+      kind: "clip",
+      title: `CU Parity Clip ${suffix}`,
+      contentMarkdown: "Inbox clip body for MasterListPane parity verification.",
+    });
 
     // 1. Settings vertical & mobile alignment + uniform skin preview cards
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -804,9 +810,9 @@ test.describe("Control UI real-browser acceptance", () => {
     expect(timelineMetrics.indicatorWidth).toBeGreaterThanOrEqual(12);
     expect(timelineMetrics.hasSvg).toBe(true);
 
-    // 3. MasterListPane single 1px divider on the library split preview and /threads
+    // 3. MasterListPane single 1px divider on the library split preview and /inbox
     // Full-width list mode owns no master pane; `?doc=` opens the split master-detail shell.
-    for (const route of [`/library?view=list&doc=${docId}`, "/threads"] as const) {
+    for (const route of [`/library?view=list&doc=${docId}`, "/inbox?tab=clips"] as const) {
       const pane = page.locator('[data-slot="master-list-pane"]').first();
       await gotoAndWaitReady(page, route, pane);
       const borderRight = await pane.evaluate((el) => getComputedStyle(el).borderRightWidth);

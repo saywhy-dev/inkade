@@ -326,7 +326,7 @@ export function SpaceOverviewDrawer({
               />
             </div>
             <SpaceCollaborationStatCard
-              activeThreadCount={summary?.activeThreadCount ?? 0}
+              activeThreadCount={(summary?.activeThreadCount ?? 0) + (summary?.waitingThreadCount ?? 0)}
               onSelectCollab={() => handleJumpTab("collab")}
               openCommentCount={summary?.openCommentCount ?? 0}
               totalCount={resolveSpaceCollaborationTotal(summary) ?? 0}

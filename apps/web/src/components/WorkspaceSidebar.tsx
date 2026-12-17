@@ -349,9 +349,8 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactEleme
         <div className="flex flex-col gap-4 px-2.5 py-2.5">
           <SidebarPrimaryNavSection
             badgeStyle={sidebarPrefs.badgeStyle} badgedNavSet={badgedNavSet}
-            hasAttentionThreads={data.badges.waitingThreadsCount > 0 || data.badges.failedThreadsCount > 0}
             hiddenNavSet={hiddenNavSet} onCloseDrawers={onCloseDrawers} orderedNavIds={orderedNavIds} pathname={pathname}
-            runningThreadsCount={data.badges.runningThreadsCount} unifiedInboxCount={data.badges.inboxExceptionsCount}
+            unifiedInboxCount={data.badges.inboxExceptionsCount}
           />
           <SidebarSpacesAndPinnedSection
             activeSpaceId={routeEntities.spaceId} docsLoading={data.docsLoading} onCloseDrawers={onCloseDrawers} onOpenNewDoc={onOpenNewDoc}

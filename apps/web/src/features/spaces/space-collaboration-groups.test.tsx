@@ -111,6 +111,20 @@ describe("Spaces V2 collaboration & guidance", () => {
 
     expect(groups).toHaveLength(2);
     expect(resolveSpaceCollaborationTotal({ activeThreadCount: 2, openCommentCount: 5 })).toBe(7);
+    expect(
+      resolveSpaceCollaborationTotal({
+        activeThreadCount: 0,
+        waitingThreadCount: 1,
+        openCommentCount: 0,
+      }),
+    ).toBe(1);
+    expect(
+      resolveSpaceCollaborationTotal({
+        activeThreadCount: 2,
+        waitingThreadCount: 1,
+        openCommentCount: 4,
+      }),
+    ).toBe(7);
   });
 
   it("renders SpaceHubHeader projects tab, SpaceCollaborationTab comments, and SpaceOverviewDrawer guidance attest", async () => {

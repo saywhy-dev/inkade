@@ -11,7 +11,7 @@ export interface ShareTargetParams {
 export type InboxFilterTab = InboxTabPref | "system";
 
 export interface InboxViewUrlState {
-  readonly tab?: InboxTabPref | undefined;
+  readonly tab?: InboxFilterTab | undefined;
   readonly q?: string | undefined;
   readonly item?: string | undefined;
   readonly filter?: string | undefined;

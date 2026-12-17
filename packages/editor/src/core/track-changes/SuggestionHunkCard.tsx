@@ -1,6 +1,11 @@
 "use client";
 
-import type { SuggestionDecision, SuggestionHunk } from "@inkade/core";
+import type {
+  AdeThreadBinding,
+  BridgeSessionRecord,
+  SuggestionDecision,
+  SuggestionHunk,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { ChatPlusIcon, CheckIcon, ChevronDownIcon, CloseIcon, SendIcon } from "@inkade/ui/icons";
 import type React from "react";
@@ -13,6 +18,12 @@ import {
   Input,
 } from "@inkade/ui";
 import Markdown from "react-markdown";
+import {
+  AgentMentionInlineMenu,
+  AgentMentionPickerTriggerButton,
+  AgentMentionSelectedPill,
+} from "../MarginaliaReplyParts.tsx";
+import { useAgentMentionComposer } from "../useAgentMentionComposer.ts";
 import {
   createInkadeMarkdownUrlTransform,
   createInkadeRehypePlugins,
@@ -38,6 +49,8 @@ export interface SuggestionHunkCardProps {
   readonly isCommenting: boolean;
   readonly commentDraft: string;
   readonly hasCommentHandler: boolean;
+  readonly bindings?: readonly AdeThreadBinding[] | undefined;
+  readonly onlineBridgeSessions?: readonly BridgeSessionRecord[] | undefined;
   readonly viewMode?: SuggestionViewMode | undefined;
   readonly deletedExpanded?: boolean | undefined;
   readonly onToggleDeleted?: (() => void) | undefined;
@@ -143,6 +156,8 @@ export function SuggestionHunkCard({
   isCommenting,
   commentDraft,
   hasCommentHandler,
+  bindings = [],
+  onlineBridgeSessions = [],
   viewMode = "annotated",
   deletedExpanded = false,
   onToggleDeleted,
@@ -155,6 +170,22 @@ export function SuggestionHunkCard({
 }: SuggestionHunkCardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [localDeletedExpanded, setLocalDeletedExpanded] = useState(false);
+  const {
+    mentionCandidates,
+    filteredMentionCandidates,
+    selectedMentionCandidate,
+    mentionPickerOpen,
+    setMentionPickerOpen,
+    showMentionMenu,
+    hasAgentSurface,
+    handleSelectMentionCandidate,
+    clearMentionSelection,
+  } = useAgentMentionComposer({
+    draft: commentDraft,
+    onDraftChange: onCommentDraftChange,
+    bindings,
+    onlineBridgeSessions,
+  });
   const isSource = viewMode === "source";
   const showCapsule = viewMode === "annotated" && decision === "pending";
   const expanded = deletedExpanded || localDeletedExpanded;
@@ -285,25 +316,51 @@ export function SuggestionHunkCard({
       <GridDisclosure open={isCommenting}>
         <div className="pt-3" onClick={(e) => e.stopPropagation()}>
           <form
-            className="flex items-center gap-2 border-t pt-2.5"
+            className="flex flex-col gap-2 border-t pt-2.5"
             key={isCommenting ? "inline-rework-open" : "inline-rework-closed"}
             onSubmit={(e) => {
               e.preventDefault();
+              clearMentionSelection();
               onSubmitComment();
             }}
           >
-            <Input
-              autoFocus={isCommenting}
-              className="flex-1"
-              onChange={(e) => onCommentDraftChange(e.target.value)}
-              placeholder={t("reader.reworkPlaceholder")}
-              size="sm"
-              value={commentDraft}
-            />
-            <Button size="sm" type="submit">
-              <SendIcon />
-              {t("reader.sendReworkToAde")}
-            </Button>
+            <div className="flex items-center gap-2">
+              <Input
+                autoFocus={isCommenting}
+                className="flex-1"
+                onChange={(e) => onCommentDraftChange(e.target.value)}
+                placeholder={
+                  hasAgentSurface
+                    ? t("reader.reworkPlaceholder")
+                    : t("diff.reworkPlaceholder")
+                }
+                size="sm"
+                value={commentDraft}
+              />
+              {mentionCandidates.length > 0 && (
+                <AgentMentionPickerTriggerButton
+                  onToggle={() => setMentionPickerOpen((prev) => !prev)}
+                  open={mentionPickerOpen}
+                  testId={`suggestion-mention-trigger-${hunk.id}`}
+                />
+              )}
+              <Button size="sm" type="submit">
+                <SendIcon />
+                {hasAgentSurface ? t("reader.sendReworkToAde") : t("diff.sendRework")}
+              </Button>
+            </div>
+            {showMentionMenu && (
+              <AgentMentionInlineMenu
+                candidates={filteredMentionCandidates}
+                onSelectCandidate={handleSelectMentionCandidate}
+              />
+            )}
+            {selectedMentionCandidate && (
+              <AgentMentionSelectedPill
+                candidate={selectedMentionCandidate}
+                onClear={clearMentionSelection}
+              />
+            )}
           </form>
         </div>
       </GridDisclosure>

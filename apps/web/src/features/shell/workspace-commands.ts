@@ -33,7 +33,6 @@ export const PANE_WIDTH_BOUNDS: Readonly<Record<PersistedPaneId, PaneWidthSpec>>
   inspector: { defaultWidth: 336, minWidth: 300, maxWidth: 460 },
   libraryList: { defaultWidth: 320, minWidth: 260, maxWidth: 420 },
   inboxList: { defaultWidth: 340, minWidth: 280, maxWidth: 440 },
-  threadsList: { defaultWidth: 340, minWidth: 280, maxWidth: 440 },
 };
 
 export type WorkspaceNavIconKey =
@@ -42,9 +41,7 @@ export type WorkspaceNavIconKey =
   | "projects"
   | "inbox"
   | "library"
-  | "threads"
   | "graph"
-  | "connect"
   | "trash"
   | "settings"
   | "space"
@@ -61,9 +58,7 @@ export type WorkspaceNavId =
   | "projects"
   | "inbox"
   | "library"
-  | "threads"
   | "graph"
-  | "connect"
   | "trash"
   | "settings";
 
@@ -146,19 +141,6 @@ export const WORKSPACE_NAV_ITEMS: readonly WorkspaceNavItemSpec[] = [
     inCommandPalette: true,
   },
   {
-    id: "threads",
-    routePath: "/threads",
-    matchPrefixes: ["/threads"],
-    labelKey: "nav.threads",
-    compactLabelKey: "nav.tabThreads",
-    iconKey: "threads",
-    chord: "G T",
-    tinykeysBinding: "g t",
-    inPrimarySidebar: true,
-    inMobileSwitcher: true,
-    inCommandPalette: true,
-  },
-  {
     id: "graph",
     routePath: "/graph",
     matchPrefixes: ["/graph"],
@@ -168,18 +150,6 @@ export const WORKSPACE_NAV_ITEMS: readonly WorkspaceNavItemSpec[] = [
     tinykeysBinding: "g g",
     inPrimarySidebar: false,
     inMobileSwitcher: true,
-    inCommandPalette: true,
-  },
-  {
-    id: "connect",
-    routePath: "/connect",
-    matchPrefixes: ["/connect"],
-    labelKey: "nav.connectAi",
-    iconKey: "connect",
-    chord: "G C",
-    tinykeysBinding: "g c",
-    inPrimarySidebar: false,
-    inMobileSwitcher: false,
     inCommandPalette: true,
   },
   {
@@ -222,9 +192,7 @@ export const WORKSPACE_BREADCRUMB_RULES: readonly WorkspaceBreadcrumbRule[] = [
   { id: "projects", exactPaths: ["/projects"], prefixes: ["/projects/"], labelKey: "nav.projects", iconKey: "projects" },
   { id: "library", exactPaths: ["/library"], labelKey: "nav.library", iconKey: "library" },
   { id: "space", prefixes: ["/spaces/"], labelKey: "nav.library", iconKey: "space" },
-  { id: "threads", exactPaths: ["/threads"], labelKey: "nav.threads", iconKey: "threads" },
   { id: "graph", exactPaths: ["/graph"], labelKey: "graph.navTitle", iconKey: "graph" },
-  { id: "connect", exactPaths: ["/connect"], labelKey: "nav.connectAi", iconKey: "connect" },
   { id: "trash", exactPaths: ["/trash"], labelKey: "nav.trash", iconKey: "trash" },
   { id: "document", prefixes: ["/docs/"], labelKey: "common.untitled", iconKey: "document" },
 ];

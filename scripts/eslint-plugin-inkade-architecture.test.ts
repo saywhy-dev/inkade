@@ -64,28 +64,28 @@ describe("eslint-plugin-inkade-architecture", () => {
     const directViolation = await lintSnippet(
       "inkade-arch/no-canvas-width-on-split",
       `export function View({ canvasWidth }: { canvasWidth: string }) { return <div className={canvasWidth === "centered" ? "mx-auto max-w-[1280px]" : "max-w-none"} />; }\n`,
-      "apps/web/src/features/threads/BadView.tsx",
+      "apps/web/src/features/inbox/BadView.tsx",
     );
     expect(directViolation.length).toBeGreaterThan(0);
 
     const siblingCnViolation = await lintSnippet(
       "inkade-arch/no-canvas-width-on-split",
       `export function View({ canvasWidth }: { canvasWidth: string }) { return <div className={cn("mx-auto max-w-[960px]", canvasWidth === "centered" ? "block" : "hidden")} />; }\n`,
-      "apps/web/src/features/threads/BadCnView.tsx",
+      "apps/web/src/features/inbox/BadCnView.tsx",
     );
     expect(siblingCnViolation.length).toBeGreaterThan(0);
 
     const masterListBadAncestor = await lintSnippet(
       "inkade-arch/no-canvas-width-on-split",
       `export function View() { return <div className="mx-auto max-w-[1280px]"><MasterListPane /></div>; }\n`,
-      "apps/web/src/features/threads/BadSplit.tsx",
+      "apps/web/src/features/inbox/BadSplit.tsx",
     );
     expect(masterListBadAncestor.length).toBe(1);
 
     const masterListViewportClampOk = await lintSnippet(
       "inkade-arch/no-canvas-width-on-split",
       `export function View() { return <div className="max-w-[calc(100vw-24px)]"><MasterListPane /></div>; }\n`,
-      "apps/web/src/features/threads/ValidSplit.tsx",
+      "apps/web/src/features/inbox/ValidSplit.tsx",
     );
     expect(masterListViewportClampOk).toEqual([]);
   });

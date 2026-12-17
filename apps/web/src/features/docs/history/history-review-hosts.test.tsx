@@ -874,5 +874,77 @@ describe("History review host consumers", () => {
     }
   });
 
+  it("opens diff automatically via initialReviewDiff, consumes it once, and suppresses header body edit actions in both embedded and standalone modes", async () => {
+    harness!.window.HTMLElement.prototype.scrollTo = () => {};
+    const doc = makeTestDoc({
+      id: asDocumentId("doc_review_diff_header"),
+      title: "Review Diff Host Doc",
+      version: 2,
+      contentMarkdown: "# Review Diff Host Doc\n\nUpdated text",
+    });
+    const revisions = [
+      makeRevision(doc.id, 1, "# Review Diff Host Doc\n\nOriginal text"),
+      makeRevision(doc.id, 2, "# Review Diff Host Doc\n\nUpdated text"),
+    ];
+    const space = makeTestSpace({ id: doc.spaceId, name: "Research" });
+
+    for (const embeddedInList of [true, false] as const) {
+      const queryClient = createTestQueryClient();
+      queryClient.setDefaultOptions({
+        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 5 * 60_000 },
+      });
+      seedDailyDocumentHost(queryClient, { doc, date: "2026-12-11", nodes: [], revisions });
+      queryClient.setQueryData(inkadeQueryKeys.document(doc.id), doc);
+      queryClient.setQueryData(inkadeQueryKeys.spaces(false), [space]);
+      queryClient.setQueryData(inkadeQueryKeys.revisions(doc.id), revisions);
+
+      const client = createTestInkadeClient(
+        createHistoryFetch({ date: "2026-12-11", dailyDoc: doc, dailyNodes: [], revisions }),
+      );
+      let consumedCount = 0;
+      const handle = await renderWithApp(
+        <DocumentDetailView
+          documentId={doc.id}
+          embeddedInList={embeddedInList}
+          initialReviewDiff
+          onConsumeReviewDiff={() => {
+            consumedCount += 1;
+          }}
+          spaces={[space]}
+          workspaceDocs={[doc]}
+        />,
+        { client, container: harness!.container, queryClient },
+      );
+
+      try {
+        await waitForCondition(
+          () => harness?.container.querySelector('[data-slot="document-history-review"]') !== null,
+          { label: `history review opened (embedded=${embeddedInList})` },
+        );
+        expect(consumedCount).toBe(1);
+
+        const header = harness!.container.querySelector('[data-testid="document-header"]');
+        expect(header).not.toBeNull();
+        expect(header?.querySelector('[data-testid="document-header-actions"]')).toBeNull();
+        expect(harness!.container.querySelector('[data-testid="toggle-find-btn"]')).toBeNull();
+        expect(harness!.container.querySelector('[data-testid="toggle-edit-mode-btn"]')).toBeNull();
+
+        const closeBtn = [...harness!.container.querySelectorAll<HTMLButtonElement>("button")].find(
+          (b) => b.textContent?.includes("Close diff"),
+        );
+        expect(closeBtn).toBeDefined();
+        act(() => {
+          closeBtn?.click();
+        });
+        await waitForCondition(
+          () => harness?.container.querySelector('[data-slot="document-history-review"]') === null,
+          { label: `history review closed cleanly (embedded=${embeddedInList})` },
+        );
+      } finally {
+        await handle.unmount();
+      }
+    }
+  });
+
 });
 

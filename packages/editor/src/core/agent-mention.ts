@@ -5,6 +5,7 @@ import {
   type AdeKind,
   type AdeThreadBinding,
   type AdeThreadStatus,
+  type BridgeSessionRecord,
   type EntityRef,
   type ThreadBindingId,
 } from "@inkade/core";
@@ -182,8 +183,68 @@ export function applyAgentMentionSelection(params: {
 }
 
 /**
+ * Returns `true` if `bindingId` points to an active, unreleased binding in `bindings`.
+ */
+export function resolveActiveAgentMentionBindingId(
+  bindingId: ThreadBindingId | null | undefined,
+  bindings: readonly AdeThreadBinding[],
+): ThreadBindingId | null {
+  if (!bindingId) return null;
+  const found = bindings.find(
+    (b) => b.id === bindingId && isBindingActiveForAgentMention(b),
+  );
+  return found ? found.id : null;
+}
+
+/**
+ * Returns `true` when at least one active agent thread binding or online Bridge session
+ * exists for structured `@agent` collaboration.
+ */
+export function hasActiveAgentSurface(
+  bindings?: readonly AdeThreadBinding[],
+  onlineBridgeSessions?: readonly BridgeSessionRecord[],
+): boolean {
+  if (bindings && buildAgentMentionCandidates(bindings).length > 0) {
+    return true;
+  }
+  return Boolean(onlineBridgeSessions?.some((session) => session.status === "online"));
+}
+
+/**
+ * Inserts or replaces an `@agent` mention token in `draft` for a selected candidate.
+ */
+export function applyCandidateMentionToDraft(params: {
+  readonly draft: string;
+  readonly trigger: AgentMentionTrigger | null;
+  readonly candidate: Pick<AgentMentionCandidate, "bindingId" | "adeKind" | "label">;
+}): {
+  readonly nextDraft: string;
+  readonly nextCursorPos: number;
+  readonly mentionBindingId: ThreadBindingId;
+  readonly mentionAdeKind: AdeKind;
+} {
+  if (params.trigger) {
+    return applyAgentMentionSelection({
+      draft: params.draft,
+      trigger: params.trigger,
+      candidate: params.candidate,
+    });
+  }
+  const prefix = params.draft && !params.draft.endsWith(" ") ? `${params.draft} ` : params.draft;
+  const token = `${formatAgentMentionMarkdown(params.candidate)} `;
+  const nextDraft = `${prefix}${token}`;
+  return {
+    nextDraft,
+    nextCursorPos: nextDraft.length,
+    mentionBindingId: params.candidate.bindingId,
+    mentionAdeKind: params.candidate.adeKind,
+  };
+}
+
+/**
  * Produces structured `@agent` mention output (`{ bodyMarkdown, mentionBindingId?, mentionAdeKind? }`)
- * ready for Wake V2 `comment_mention` dispatch.
+ * ready for Wake V2 `comment_mention` dispatch, filtering out stale/released bindings when `bindings`
+ * is provided.
  */
 export function buildStructuredCommentReplyPayload(params: {
   readonly bodyMarkdown: string;
@@ -191,11 +252,25 @@ export function buildStructuredCommentReplyPayload(params: {
   readonly bindings?: readonly AdeThreadBinding[] | undefined;
 }): StructuredCommentMentionOutput {
   const mentions = extractAgentMentions(params.bodyMarkdown);
-  const resolvedId = params.selectedBindingId ?? mentions[0]?.bindingId;
-  const matchedBinding =
-    resolvedId && params.bindings
-      ? params.bindings.find((b) => b.id === resolvedId)
-      : undefined;
+  let resolvedId: ThreadBindingId | undefined;
+  let matchedBinding: AdeThreadBinding | undefined;
+
+  if (params.bindings) {
+    const activeSelected = resolveActiveAgentMentionBindingId(
+      params.selectedBindingId,
+      params.bindings,
+    );
+    const activeFromBody = mentions
+      .map((mention) => resolveActiveAgentMentionBindingId(mention.bindingId, params.bindings!))
+      .find((id): id is ThreadBindingId => id !== null);
+    const activeId = activeSelected ?? activeFromBody ?? null;
+    if (activeId) {
+      resolvedId = activeId;
+      matchedBinding = params.bindings.find((b) => b.id === activeId);
+    }
+  } else {
+    resolvedId = params.selectedBindingId ?? mentions[0]?.bindingId;
+  }
 
   return {
     bodyMarkdown: params.bodyMarkdown,

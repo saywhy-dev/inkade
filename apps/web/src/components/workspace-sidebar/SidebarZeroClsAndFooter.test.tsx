@@ -56,7 +56,7 @@ const VIEW: SavedView = {
 
 function createTestRouter(ui: ReactElement) {
   const rootRoute = createRootRoute({ component: () => ui, notFoundComponent: () => null });
-  const paths = ["/daily", "/inbox", "/tasks", "/library", "/graph", "/threads", "/search", "/connect", "/trash", "/settings"];
+  const paths = ["/daily", "/inbox", "/tasks", "/library", "/graph", "/search", "/trash", "/settings"];
   const children = paths.map((path) => createRoute({ getParentRoute: () => rootRoute, path, component: () => null }));
   const docRoute = createRoute({ getParentRoute: () => rootRoute, path: "/docs/$docId", component: () => null });
   const spaceRoute = createRoute({ getParentRoute: () => rootRoute, path: "/spaces/$spaceId", component: () => null });

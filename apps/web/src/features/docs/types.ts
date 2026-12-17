@@ -17,6 +17,8 @@ export interface DocumentDetailViewProps {
   readonly editorSessionKey?: string | undefined;
   readonly onDraftMaterialized?: ((draftKey: string, doc: DocumentRecord) => void) | undefined;
   readonly mode?: "read" | "edit" | undefined;
+  readonly initialReviewDiff?: boolean | undefined;
+  readonly onConsumeReviewDiff?: (() => void) | undefined;
   readonly focusNodeId?: OutlineNodeId | undefined;
   readonly focusHeading?: string | undefined;
   readonly focusCommentId?: EntityCommentId | undefined;

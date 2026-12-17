@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock } from "bun:test";
 import {
   asEntityCommentId,
   asSpaceId,
@@ -6,7 +6,7 @@ import {
   asWorkspaceId,
   type AdeThreadBinding,
 } from "@inkade/core";
-import { initInkadeI18n, InkadeI18nProvider } from "@inkade/i18n";
+import { enUS, initInkadeI18n, InkadeI18nProvider } from "@inkade/i18n";
 import { MarkdownManager } from "@tiptap/markdown";
 import StarterKit from "@tiptap/starter-kit";
 import React, { act } from "react";
@@ -22,13 +22,34 @@ import {
   detectAgentMentionTrigger,
   extractAgentMentions,
   formatAgentMentionMarkdown,
+  hasActiveAgentSurface,
+  resolveActiveAgentMentionBindingId,
 } from "./agent-mention.ts";
 import { MarginaliaReplyComposer } from "./MarginaliaReplyComposer.tsx";
+import type { MarginaliaComposerSlotProps } from "./marginalia-slots.tsx";
+
+function DeterministicTextareaSlot({
+  ariaLabel,
+  onChange,
+  placeholder,
+  value,
+}: MarginaliaComposerSlotProps): React.ReactElement {
+  return React.createElement("textarea", {
+    "aria-label": ariaLabel ?? placeholder,
+    onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => onChange(e.target.value),
+    placeholder,
+    value,
+  });
+}
 
 let domEnv: EditorDomEnv | null = null;
 let root: Root | null = null;
 
 beforeAll(() => {
+  initInkadeI18n("en-US");
+});
+
+beforeEach(() => {
   initInkadeI18n("en-US");
 });
 
@@ -177,6 +198,7 @@ describe("Structured @agent Mention (M5-02b)", () => {
           React.createElement(InkadeI18nProvider, {
             locale: "en-US",
             children: React.createElement(MarginaliaReplyComposer, {
+              ComposerSlot: DeterministicTextareaSlot,
               bindings: [binding],
               boundThread: null,
               canAddComment: true,
@@ -228,5 +250,101 @@ describe("Structured @agent Mention (M5-02b)", () => {
       mentionBindingId: binding.id,
       mentionAdeKind: "pi",
     });
+  });
+
+  it("switches to neutral reply placeholder when idle and auto-clears stale mentionBindingId when binding becomes inactive", async () => {
+    domEnv = installEditorDomEnv({ locale: "en-US" });
+    const container = domEnv.container;
+    root = createRoot(container);
+
+    const activeBinding = makeBinding("bnd_active_clear", {
+      title: "Live Agent",
+      adeKind: "codex",
+      status: "running",
+    });
+    const releasedBinding = makeBinding("bnd_active_clear", {
+      title: "Live Agent",
+      adeKind: "codex",
+      status: "completed",
+      releasedAt: "2026-12-01T01:00:00.000Z",
+    });
+
+    expect(hasActiveAgentSurface([], [])).toBe(false);
+    expect(hasActiveAgentSurface([releasedBinding], [])).toBe(false);
+    expect(hasActiveAgentSurface([activeBinding], [])).toBe(true);
+    expect(resolveActiveAgentMentionBindingId(releasedBinding.id, [releasedBinding])).toBeNull();
+    expect(
+      buildStructuredCommentReplyPayload({
+        bodyMarkdown: `Ping @[Live Agent](binding:${releasedBinding.id})`,
+        selectedBindingId: releasedBinding.id,
+        bindings: [releasedBinding],
+      }).mentionBindingId,
+    ).toBeUndefined();
+
+    let draft = "Check @live";
+    const submitted: Array<Record<string, unknown>> = [];
+    const renderWithBindings = async (bindings: readonly AdeThreadBinding[]) => {
+      await act(async () => {
+        root!.render(
+          React.createElement(InkadeI18nProvider, {
+            locale: "en-US",
+            children: React.createElement(MarginaliaReplyComposer, {
+              ComposerSlot: DeterministicTextareaSlot,
+              bindings,
+              boundThread: null,
+              canAddComment: true,
+              canSendToAgent: false,
+              commentId: asEntityCommentId("cmt_clear_1"),
+              isReplying: false,
+              isSending: false,
+              onDispatchToAgent: () => Promise.resolve(),
+              onReplyDraftChange: (next) => {
+                draft = next;
+              },
+              onSessionPickerOpenChange: () => undefined,
+              onSubmitReply: (payload) => {
+                submitted.push(payload as unknown as Record<string, unknown>);
+                return Promise.resolve();
+              },
+              onlineBridgeSessions: [],
+              receiptSummary: null,
+              replyDraft: draft,
+              sessionPickerOpen: false,
+            }),
+          }),
+        );
+        await Promise.resolve();
+      });
+    };
+
+    // Idle state renders neutral reply copy instead of Agent prompt
+    await renderWithBindings([]);
+    expect(
+      container.querySelector(`textarea[placeholder="${enUS.mobile.tasks.commentReplyPlaceholder}"]`),
+    ).not.toBeNull();
+
+    // Active binding allows selecting mention
+    await renderWithBindings([activeBinding]);
+    const option = container.querySelector<HTMLButtonElement>(
+      `[data-testid="marginalia-agent-mention-option-${activeBinding.id}"]`,
+    );
+    expect(option).not.toBeNull();
+    act(() => {
+      option?.click();
+    });
+    await renderWithBindings([activeBinding]);
+    expect(container.querySelector('[data-testid="marginalia-selected-agent-mention"]')).not.toBeNull();
+
+    // Transitioning binding to completed/released clears selected mention pill & omits stale bindingId on submit
+    await renderWithBindings([releasedBinding]);
+    expect(container.querySelector('[data-testid="marginalia-selected-agent-mention"]')).toBeNull();
+    const replyButton = Array.from(container.querySelectorAll("button")).find((btn) =>
+      btn.textContent?.includes("Reply"),
+    );
+    await act(async () => {
+      replyButton?.click();
+      await Promise.resolve();
+    });
+    expect(submitted[0]?.mentionBindingId).toBeUndefined();
   });
 });

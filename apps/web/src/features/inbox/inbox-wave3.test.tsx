@@ -561,7 +561,6 @@ describe("Inbox & Briefings Wave 3.3 remediation", () => {
         onArchiveBinding={() => {}}
         onBackToQueue={() => {}}
         onOpenDocument={() => {}}
-        onOpenThreads={() => {}}
         onRetryBinding={() => {}}
         retryPending={false}
         targetDoc={clip}
@@ -666,7 +665,6 @@ describe("Inbox & Briefings Wave 3.3 remediation", () => {
         measureElement={() => {}}
         onDismiss={() => {}}
         onOpenDocument={() => {}}
-        onOpenThreads={() => {}}
         onSelectItem={() => {}}
         start={0}
       />,
@@ -686,7 +684,8 @@ describe("Inbox & Briefings Wave 3.3 remediation", () => {
         { label: "row actions menu opened" },
       );
       expect(menuPopup.textContent).not.toContain("Dismiss");
-      expect(menuPopup.textContent).toContain("Open in Threads");
+      expect(menuPopup.textContent).not.toContain("Open in Threads");
+      expect(menuPopup.textContent).toContain("Open");
     } finally {
       await rowHandle.unmount();
     }

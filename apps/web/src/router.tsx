@@ -20,8 +20,6 @@ import {
   type LibrarySearchParams,
   tasksSearchSchema,
   type TasksSearchParams,
-  threadsSearchSchema,
-  type ThreadsSearchParams,
 } from "./features/shell/route-search.ts";
 import { useUserPreferences } from "./features/shell/preferences-store.ts";
 import type { WorkspaceTabRouteKind } from "./features/shell/workspace-tabs-store.ts";
@@ -42,7 +40,6 @@ import {
   ProjectsRouteView,
   SpaceHubRouteView,
   TasksRouteView,
-  ThreadsRouteView,
 } from "./router/route-views.tsx";
 import { settingsAndMobileRoutes } from "./router/settings-and-mobile-routes.tsx";
 
@@ -306,18 +303,6 @@ const graphRoute = createRoute({
   },
 });
 
-const threadsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/threads",
-  staticData: workspaceStaticData("threads", "tabs.threads"),
-  validateSearch: (search: Record<string, unknown>): ThreadsSearchParams =>
-    threadsSearchSchema.parse(search),
-  component: function ThreadsRouteComponent() {
-    const urlState = threadsRoute.useSearch();
-    return <ThreadsRouteView urlState={urlState} />;
-  },
-});
-
 const trashRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/trash",
@@ -338,7 +323,6 @@ const routeTree = rootRoute.addChildren([
   libraryRoute,
   spaceRoute,
   docsLayoutRoute.addChildren([docsIndexRoute, docNewRoute, docRoute]),
-  threadsRoute,
   searchRoute,
   graphRoute,
   trashRoute,

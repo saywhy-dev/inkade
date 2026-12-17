@@ -4,18 +4,27 @@ import {
   type AdeThreadBinding,
   type AuditBatchId,
   type DocumentSummary,
+  type EntityRef,
+  type Space,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { ChatRoundDotsIcon } from "@solar-icons/react-native/linear/chat-round-dots";
 import { CloseCircleIcon } from "@solar-icons/react-native/linear/close-circle";
 import { DangerTriangleIcon } from "@solar-icons/react-native/linear/danger-triangle";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
-import React, { useMemo, useState } from "react";
+import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { MobileButton, MobileRow } from "../../components/native/index.ts";
+import {
+  canRetryThreadBinding,
+  resolveBindingEndActionKind,
+} from "../../components/threads/threads-helpers.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
-import { ThreadDiffPreview } from "../threads/ThreadDiffPreview.tsx";
-import { buildThreadDiffViewModel } from "../threads/threads-helpers.ts";
+import {
+  InboxApprovalControls,
+  InboxBindingScopeShield,
+} from "./InboxApprovalControls.tsx";
+import { InboxConflictCard } from "./InboxConflictCard.tsx";
 import type {
   MobileInboxApprovalEntry,
   MobileInboxBriefingFailureEntry,
@@ -25,7 +34,10 @@ import type {
   MobileInboxFailedBindingEntry,
   MobileInboxPendingEntry,
 } from "./inbox-helpers.ts";
-import { formatInboxSnoozeWakeTime } from "./inbox-helpers.ts";
+import {
+  formatInboxSnoozeWakeTime,
+  formatMobileBriefingError,
+} from "./inbox-helpers.ts";
 
 const LEADING_ICON_SIZE = 18;
 
@@ -33,87 +45,70 @@ export interface InboxPendingRowProps {
   readonly entry: MobileInboxPendingEntry;
   readonly locale: string;
   readonly hapticsEnabled: boolean;
-  readonly onApproveBinding?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly spaces?: readonly Space[] | undefined;
+  readonly isOperatorReadOnly?: boolean | undefined;
+  readonly onApproveBinding?: ((binding: AdeThreadBinding, note?: string) => void) | undefined;
+  readonly onAdjustBinding?: ((binding: AdeThreadBinding, note: string) => void) | undefined;
   readonly onRejectBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onUndoBindingApproval?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onRetryBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onArchiveBinding?: ((binding: AdeThreadBinding) => void) | undefined;
-  readonly onOpenThread?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onCancelBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onOpenConflict?: ((entry: MobileInboxConflictEntry) => void) | undefined;
   readonly onOpenDigest?: ((doc: DocumentSummary) => void) | undefined;
+  readonly onOpenDigestDiff?: ((doc: DocumentSummary) => void) | undefined;
   readonly onUndoDigestBatch?: ((batchId: AuditBatchId) => void) | undefined;
   readonly onUnsnooze?: ((doc: DocumentSummary) => void) | undefined;
   readonly onOpenCommentReply?: ((entry: MobileInboxCommentReplyEntry) => void) | undefined;
+  readonly onOpenTarget?:
+    | ((target: EntityRef, options?: { readonly reviewDiff?: boolean | undefined }) => void)
+    | undefined;
 }
 
 function RowActions({ children }: { readonly children: React.ReactNode }): React.ReactElement {
   return <View style={styles.actionsRow}>{children}</View>;
 }
 
+function resolveApprovalDecidedLabel(
+  decision: string | null | undefined,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  if (decision === "adjusted") return t("agentControl.resolvedAdjusted");
+  if (decision === "approved") return t("mobile.threads.approvalApplied");
+  return t("mobile.threads.approvalRejected");
+}
+
 function ApprovalRow({
   entry,
   locale,
+  spaces,
+  isOperatorReadOnly,
   onApproveBinding,
+  onAdjustBinding,
   onRejectBinding,
   onUndoBindingApproval,
-  onOpenThread,
+  onCancelBinding,
+  onOpenTarget,
 }: {
   readonly entry: MobileInboxApprovalEntry;
   readonly locale: string;
-  readonly onApproveBinding?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly spaces?: readonly Space[] | undefined;
+  readonly isOperatorReadOnly?: boolean | undefined;
+  readonly onApproveBinding?: ((binding: AdeThreadBinding, note?: string) => void) | undefined;
+  readonly onAdjustBinding?: ((binding: AdeThreadBinding, note: string) => void) | undefined;
   readonly onRejectBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onUndoBindingApproval?: ((binding: AdeThreadBinding) => void) | undefined;
-  readonly onOpenThread?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onCancelBinding?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onOpenTarget?:
+    | ((target: EntityRef, options?: { readonly reviewDiff?: boolean | undefined }) => void)
+    | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const [diffExpanded, setDiffExpanded] = useState(false);
   const approval = entry.binding.pendingApproval;
-  const diffModel = useMemo(() => buildThreadDiffViewModel(entry.binding), [entry.binding]);
   const decided = Boolean(approval?.decision);
   const title = approval?.question || approval?.action || entry.binding.title;
-  const decidedLabel =
-    approval?.decision === "approved"
-      ? t("mobile.threads.approvalApplied")
-      : t("mobile.threads.approvalRejected");
-  let approvalActions: React.ReactNode = null;
-  if (decided) {
-    approvalActions = onUndoBindingApproval ? (
-      <MobileButton
-        testID={`inbox-undo-approval-${entry.binding.id}`}
-        size="sm"
-        compact
-        variant="tonal"
-        label={t("mobile.inbox.inlineUndo")}
-        onPress={() => onUndoBindingApproval(entry.binding)}
-      />
-    ) : null;
-  } else {
-    approvalActions = (
-      <>
-        {onApproveBinding ? (
-          <MobileButton
-            testID={`inbox-approve-${entry.binding.id}`}
-            size="sm"
-            compact
-            variant="primary"
-            label={t("mobile.inbox.inlineApprove")}
-            onPress={() => onApproveBinding(entry.binding)}
-          />
-        ) : null}
-        {onRejectBinding ? (
-          <MobileButton
-            testID={`inbox-reject-${entry.binding.id}`}
-            size="sm"
-            compact
-            variant="destructive"
-            label={t("mobile.inbox.inlineReject")}
-            onPress={() => onRejectBinding(entry.binding)}
-          />
-        ) : null}
-      </>
-    );
-  }
+  const decidedLabel = resolveApprovalDecidedLabel(approval?.decision, t);
 
   return (
     <MobileRow
@@ -136,47 +131,19 @@ function ApprovalRow({
           tone: "default",
         },
       ]}
-      onPress={onOpenThread ? () => onOpenThread(entry.binding) : undefined}
+      onPress={onOpenTarget ? () => onOpenTarget(entry.binding.target) : undefined}
       subtitle={
-        <View style={styles.stack}>
-          {approval?.context ? (
-            <Text
-              numberOfLines={2}
-              maxFontSizeMultiplier={theme.typography.bodySecondary.maxFontSizeMultiplier}
-              style={[styles.bodyText, { color: theme.colors.mutedForeground }]}
-            >
-              {approval.context}
-            </Text>
-          ) : null}
-          <RowActions>
-            {approvalActions}
-            {diffModel || onOpenThread ? (
-              <MobileButton
-                testID={`inbox-diff-${entry.binding.id}`}
-                size="sm"
-                compact
-                variant="tonal"
-                label={t("mobile.inbox.inlineDiff")}
-                onPress={() => {
-                  if (diffModel) setDiffExpanded((previous) => !previous);
-                  else onOpenThread?.(entry.binding);
-                }}
-              />
-            ) : null}
-          </RowActions>
-          {diffExpanded && diffModel ? (
-            <View testID={`inbox-inline-diff-${entry.binding.id}`}>
-              <ThreadDiffPreview
-                lines={diffModel.lines}
-                tokens={diffModel.tokens}
-                oldText={diffModel.oldText}
-                newText={diffModel.newText}
-                additions={diffModel.additions}
-                deletions={diffModel.deletions}
-              />
-            </View>
-          ) : null}
-        </View>
+        <InboxApprovalControls
+          binding={entry.binding}
+          spaces={spaces}
+          isOperatorReadOnly={isOperatorReadOnly}
+          onApproveBinding={onApproveBinding}
+          onAdjustBinding={onAdjustBinding}
+          onRejectBinding={onRejectBinding}
+          onUndoBindingApproval={onUndoBindingApproval}
+          onCancelBinding={onCancelBinding}
+          onOpenTarget={onOpenTarget}
+        />
       }
     />
   );
@@ -185,18 +152,27 @@ function ApprovalRow({
 function FailedBindingRow({
   entry,
   locale,
+  spaces,
+  isOperatorReadOnly,
   onRetryBinding,
   onArchiveBinding,
-  onOpenThread,
+  onCancelBinding,
+  onOpenTarget,
 }: {
   readonly entry: MobileInboxFailedBindingEntry;
   readonly locale: string;
+  readonly spaces?: readonly Space[] | undefined;
+  readonly isOperatorReadOnly?: boolean | undefined;
   readonly onRetryBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onArchiveBinding?: ((binding: AdeThreadBinding) => void) | undefined;
-  readonly onOpenThread?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onCancelBinding?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onOpenTarget?:
+    | ((target: EntityRef, options?: { readonly reviewDiff?: boolean | undefined }) => void)
+    | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const endAction = resolveBindingEndActionKind(entry.binding.status);
   return (
     <MobileRow
       testID={`inbox-failed-${entry.binding.id}`}
@@ -208,6 +184,7 @@ function FailedBindingRow({
       title={entry.title}
       subtitle={
         <View style={styles.stack}>
+          <InboxBindingScopeShield binding={entry.binding} spaces={spaces} />
           <Text
             numberOfLines={2}
             maxFontSizeMultiplier={theme.typography.bodySecondary.maxFontSizeMultiplier}
@@ -216,23 +193,36 @@ function FailedBindingRow({
             {entry.subtitle}
           </Text>
           <RowActions>
-            {onRetryBinding ? (
+            {canRetryThreadBinding(entry.binding) && onRetryBinding ? (
               <MobileButton
                 testID={`inbox-retry-${entry.binding.id}`}
                 size="sm"
                 compact
                 variant="tonal"
+                disabled={Boolean(isOperatorReadOnly)}
                 label={t("mobile.threads.retryRun")}
                 onPress={() => onRetryBinding(entry.binding)}
               />
             ) : null}
-            {onArchiveBinding ? (
+            {endAction === "stop" && onCancelBinding ? (
+              <MobileButton
+                testID={`inbox-stop-${entry.binding.id}`}
+                size="sm"
+                compact
+                variant="ghost"
+                disabled={Boolean(isOperatorReadOnly)}
+                label={t("tasks.delegateStopBtn")}
+                onPress={() => onCancelBinding(entry.binding)}
+              />
+            ) : null}
+            {endAction === "remove" && onArchiveBinding ? (
               <MobileButton
                 testID={`inbox-archive-binding-${entry.binding.id}`}
                 size="sm"
                 compact
                 variant="ghost"
-                label={t("mobile.threads.archiveThread")}
+                disabled={Boolean(isOperatorReadOnly)}
+                label={t("common.remove")}
                 onPress={() => onArchiveBinding(entry.binding)}
               />
             ) : null}
@@ -243,37 +233,7 @@ function FailedBindingRow({
         { key: "kind", label: t("mobile.inbox.failedBindingLabel"), tone: "destructive" },
         { key: "time", label: formatRelativeTime(entry.sortAt, { locale }), tone: "default" },
       ]}
-      onPress={onOpenThread ? () => onOpenThread(entry.binding) : undefined}
-    />
-  );
-}
-
-function ConflictRow({
-  entry,
-  locale,
-  onOpenConflict,
-}: {
-  readonly entry: MobileInboxConflictEntry;
-  readonly locale: string;
-  readonly onOpenConflict?: ((entry: MobileInboxConflictEntry) => void) | undefined;
-}): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const { theme } = useMobileTheme();
-  return (
-    <MobileRow
-      testID={`inbox-conflict-${entry.id}`}
-      density="card"
-      inset="screen"
-      surface="canvas"
-      leading={<DangerTriangleIcon size={LEADING_ICON_SIZE} color={theme.colors.warning} />}
-      alignLeadingToTop
-      title={entry.title}
-      subtitle={entry.subtitle || t("mobile.inbox.conflictItemLabel")}
-      meta={[
-        { key: "kind", label: t("mobile.inbox.conflictItemLabel"), tone: "warning" },
-        { key: "time", label: formatRelativeTime(entry.sortAt, { locale }), tone: "default" },
-      ]}
-      onPress={onOpenConflict ? () => onOpenConflict(entry) : undefined}
+      onPress={onOpenTarget ? () => onOpenTarget(entry.binding.target) : undefined}
     />
   );
 }
@@ -296,7 +256,11 @@ function BriefingFailureRow({
       leading={<DangerTriangleIcon size={LEADING_ICON_SIZE} color={theme.colors.destructive} />}
       alignLeadingToTop
       title={entry.title}
-      subtitle={entry.subtitle || t("inbox.briefingFailedTitle")}
+      subtitle={formatMobileBriefingError(
+        entry.briefingRun.errorMessage ?? entry.subtitle,
+        t("inbox.briefingFailedTitle"),
+        t,
+      )}
       meta={[
         { key: "kind", label: t("mobile.inbox.briefingFailureLabel"), tone: "destructive" },
         { key: "time", label: formatRelativeTime(entry.sortAt, { locale }), tone: "default" },
@@ -308,13 +272,17 @@ function BriefingFailureRow({
 function DigestRow({
   entry,
   locale,
+  isOperatorReadOnly,
   onOpenDigest,
+  onOpenDigestDiff,
   onUndoDigestBatch,
   onUnsnooze,
 }: {
   readonly entry: MobileInboxDigestEntry;
   readonly locale: string;
+  readonly isOperatorReadOnly?: boolean | undefined;
   readonly onOpenDigest?: ((doc: DocumentSummary) => void) | undefined;
+  readonly onOpenDigestDiff?: ((doc: DocumentSummary) => void) | undefined;
   readonly onUndoDigestBatch?: ((batchId: AuditBatchId) => void) | undefined;
   readonly onUnsnooze?: ((doc: DocumentSummary) => void) | undefined;
 }): React.ReactElement {
@@ -324,6 +292,7 @@ function DigestRow({
   const wakeTime = entry.snoozedUntil
     ? formatInboxSnoozeWakeTime(entry.snoozedUntil, locale)
     : null;
+  const openDiff = onOpenDigestDiff ?? onOpenDigest;
   return (
     <MobileRow
       testID={`inbox-digest-${entry.doc.id}`}
@@ -359,8 +328,19 @@ function DigestRow({
                 size="sm"
                 compact
                 variant="tonal"
+                disabled={Boolean(isOperatorReadOnly)}
                 label={t("mobile.inbox.undoDigestAction")}
                 onPress={() => onUndoDigestBatch(entry.batchId as AuditBatchId)}
+              />
+            ) : null}
+            {openDiff ? (
+              <MobileButton
+                testID={`inbox-digest-diff-${entry.doc.id}`}
+                size="sm"
+                compact
+                variant="tonal"
+                label={t("reader.viewDiff")}
+                onPress={() => openDiff(entry.doc)}
               />
             ) : null}
             {isSnoozed && onUnsnooze ? (
@@ -369,6 +349,7 @@ function DigestRow({
                 size="sm"
                 compact
                 variant="ghost"
+                disabled={Boolean(isOperatorReadOnly)}
                 label={t("mobile.inbox.unsnoozeAction")}
                 onPress={() => onUnsnooze(entry.doc)}
               />
@@ -443,17 +424,22 @@ function CommentReplyRow({
 export function InboxPendingRow({
   entry,
   locale,
+  spaces,
+  isOperatorReadOnly,
   onApproveBinding,
+  onAdjustBinding,
   onRejectBinding,
   onUndoBindingApproval,
   onRetryBinding,
   onArchiveBinding,
-  onOpenThread,
+  onCancelBinding,
   onOpenConflict,
   onOpenDigest,
+  onOpenDigestDiff,
   onUndoDigestBatch,
   onUnsnooze,
   onOpenCommentReply,
+  onOpenTarget,
 }: InboxPendingRowProps): React.ReactElement {
   switch (entry.kind) {
     case "approval":
@@ -461,10 +447,14 @@ export function InboxPendingRow({
         <ApprovalRow
           entry={entry}
           locale={locale}
+          spaces={spaces}
+          isOperatorReadOnly={isOperatorReadOnly}
           onApproveBinding={onApproveBinding}
+          onAdjustBinding={onAdjustBinding}
           onRejectBinding={onRejectBinding}
           onUndoBindingApproval={onUndoBindingApproval}
-          onOpenThread={onOpenThread}
+          onCancelBinding={onCancelBinding}
+          onOpenTarget={onOpenTarget}
         />
       );
     case "failed_binding":
@@ -472,13 +462,26 @@ export function InboxPendingRow({
         <FailedBindingRow
           entry={entry}
           locale={locale}
+          spaces={spaces}
+          isOperatorReadOnly={isOperatorReadOnly}
           onRetryBinding={onRetryBinding}
           onArchiveBinding={onArchiveBinding}
-          onOpenThread={onOpenThread}
+          onCancelBinding={onCancelBinding}
+          onOpenTarget={onOpenTarget}
         />
       );
     case "conflict":
-      return <ConflictRow entry={entry} locale={locale} onOpenConflict={onOpenConflict} />;
+      return (
+        <InboxConflictCard
+          entry={entry}
+          locale={locale}
+          isOperatorReadOnly={isOperatorReadOnly}
+          onOpenConflict={onOpenConflict}
+          onCancelBinding={onCancelBinding}
+          onArchiveBinding={onArchiveBinding}
+          onOpenTarget={onOpenTarget}
+        />
+      );
     case "briefing_failed":
       return <BriefingFailureRow entry={entry} locale={locale} />;
     case "digest":
@@ -486,7 +489,9 @@ export function InboxPendingRow({
         <DigestRow
           entry={entry}
           locale={locale}
+          isOperatorReadOnly={isOperatorReadOnly}
           onOpenDigest={onOpenDigest}
+          onOpenDigestDiff={onOpenDigestDiff}
           onUndoDigestBatch={onUndoDigestBatch}
           onUnsnooze={onUnsnooze}
         />

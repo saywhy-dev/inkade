@@ -235,7 +235,7 @@ describe("SpaceHubView", () => {
         tabText(harness!, "docs") === "Documents7" &&
         tabText(harness!, "tasks") === "Tasks3" &&
         tabText(harness!, "projects") === "Projects1" &&
-        tabText(harness!, "collab") === "Collaboration6",
+        tabText(harness!, "collab") === "Collaboration7",
       { label: "space hub header and tab counters loaded" },
     );
 
@@ -251,7 +251,7 @@ describe("SpaceHubView", () => {
     expect(projectsTab?.textContent).toContain("Projects");
     expect(projectsTab?.textContent).toContain("1");
     expect(collabTab?.textContent).toContain("Collaboration");
-    expect(collabTab?.textContent).toContain("6");
+    expect(collabTab?.textContent).toContain("7");
 
     clickElement(harness.container.querySelector('[data-testid="space-hub-overview-btn"]'));
 
@@ -264,7 +264,7 @@ describe("SpaceHubView", () => {
     expect(drawer.querySelector('[data-testid="space-overview-stat-docs"]')?.textContent).toContain("7");
     expect(drawer.querySelector('[data-testid="space-overview-stat-tasks"]')?.textContent).toContain("3");
     expect(drawer.querySelector('[data-testid="space-overview-stat-projects"]')?.textContent).toContain("1");
-    expect(drawer.querySelector('[data-testid="space-overview-stat-threads"]')?.textContent).toContain("2");
+    expect(drawer.querySelector('[data-testid="space-overview-stat-threads"]')?.textContent).toContain("3");
     expect(drawer.querySelector('[data-testid="space-overview-stat-annotations"]')?.textContent).toContain("4");
     await waitForCondition(
       () => drawer.querySelector('[data-testid="space-guidance-unattested-badge"]'),
@@ -454,8 +454,8 @@ describe("SpaceHubView", () => {
 
     expect(collabCard.textContent).toContain("Architecture Notes");
     expect(collabCard.textContent).toContain("Architecture invariant quote");
-    expect(harness.container.textContent).toContain("View AI activity ledger");
-    expect(harness.container.textContent).not.toContain("Verify concurrency model");
+    expect(harness.container.textContent).toContain("Verify concurrency model");
+    expect(harness.container.textContent).not.toContain("View AI activity ledger");
     expect(harness.container.textContent).not.toContain("Completed thread should be hidden");
     expect(harness.container.textContent).not.toContain("Other space thread should be hidden");
 

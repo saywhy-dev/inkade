@@ -68,9 +68,7 @@ function createSidebarRouter(ui: ReactElement) {
     "/tasks",
     "/library",
     "/graph",
-    "/threads",
     "/search",
-    "/connect",
     "/trash",
     "/settings",
   ];
@@ -311,12 +309,10 @@ describe("workspace sidebar sections", () => {
         <PermissionProbe />
         <SidebarPrimaryNavSection
           badgeStyle="dot"
-          hasAttentionThreads
-          hiddenNavSet={new Set<PrimaryNavItemId>(["threads"])}
+          hiddenNavSet={new Set<PrimaryNavItemId>(["projects"])}
           onCloseDrawers={() => {}}
           orderedNavIds={normalizePrimaryNavOrder(DEFAULT_USER_PREFERENCES.sidebar.primaryNavOrder)}
           pathname="/daily"
-          runningThreadsCount={2}
           unifiedInboxCount={3}
         />
       </div>,

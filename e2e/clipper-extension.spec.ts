@@ -349,7 +349,7 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
         )
         .toBeGreaterThan(0);
 
-      // 7. Open Side Panel, verify clipped state & highlight card, and dispatch queued ADE thread
+      // 7. Open Side Panel, verify clipped state & highlight card, and dispatch queued external AI thread
       const sidePanelPage = await context.newPage();
       sidePanelPage.on("pageerror", (err) => pageErrors.push(`sidepanel:${err.message}`));
       await sidePanelPage.goto(`chrome-extension://${extensionId}/sidepanel.html`, {
@@ -363,11 +363,11 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
       ).toBeVisible({ timeout: 12_000 });
       await expect(sidePanelPage.locator(".ink-quote-preview")).toContainText(highlightQuote);
 
-      await sidePanelPage.getByRole("tab", { name: /ADE/ }).click();
+      await sidePanelPage.getByRole("tab", { name: /外部 AI|External AI/ }).click();
       const adeEditor = sidePanelPage.locator('[data-testid="sp-ade-prompt"] .ProseMirror');
       await adeEditor.click();
       await adeEditor.fill(`Inspect clipped doc ${suffix}`);
-      await sidePanelPage.getByRole("button", { name: /派发到 ADE 队列|Dispatch to ADE Queue/ }).click();
+      await sidePanelPage.getByRole("button", { name: /发送到待处理队列|Send to Queue/ }).click();
       await expect(
         sidePanelPage
           .locator('[data-control-family="popup"][data-popup-kind="toast"][data-slot="root"]')

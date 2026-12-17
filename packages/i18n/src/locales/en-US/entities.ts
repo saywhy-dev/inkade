@@ -25,7 +25,7 @@ export const enUSEntities: typeof zhCNEntities extends infer T
     attachment_meta: "Attachment Metadata",
     document_asset: "Document Asset",
     document_artifact: "Document Artifact",
-    thread_binding: "AI Thread Binding",
+    thread_binding: "External Session",
     calendar_event: "Calendar Event",
     context_pack: "Context Pack",
     task_reminder: "Task Reminder",

@@ -265,7 +265,7 @@ async function runCoreSurfaceSteps(
     await runStep(driver, outDir, "tab-tasks", "05-tasks.png", () => openTab(driver, "tab-btn-tasks", "inkade://tasks", "tasks-header")),
     await runStep(driver, outDir, "screen-threads", "06-threads.png", async () => {
       driver.openDeepLink("inkade://threads", APP_PACKAGE);
-      await waitForUiNode(driver, (n) => hasId(n, "threads-header"), { label: "Threads header" });
+      await waitForUiNode(driver, (n) => hasId(n, "inbox-header"), { label: "Inbox header" });
       return driver.dumpUiNodes();
     }),
     await runStep(driver, outDir, "screen-search", "07-search.png", async () => {

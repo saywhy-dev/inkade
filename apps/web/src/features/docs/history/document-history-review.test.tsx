@@ -361,11 +361,17 @@ describe("DocumentHistoryReviewView dual-engine boundary", () => {
     expect(mounted.container.textContent).toContain("Added v6 paragraph.");
     expect(diffUrls.some((url) => url.includes("from=1") && url.includes("to=6"))).toBe(true);
 
-    // Middle pane must scroll vertically rather than clipping tall diffs
-    const middlePane = mounted.container.querySelector<HTMLElement>('[data-slot="version-timeline-panel"]')?.nextElementSibling as HTMLElement | null;
-    expect(middlePane).not.toBeNull();
-    expect(middlePane?.className).toContain("overflow-y-auto");
-    expect(middlePane?.className).not.toContain("overflow-hidden");
+    // Middle pane must scroll vertically via Control UI ScrollArea rather than clipping tall diffs
+    const middleScrollRoot = mounted.container.querySelector<HTMLElement>(
+      '[data-testid="history-review-diff-scroll"]',
+    );
+    expect(middleScrollRoot).not.toBeNull();
+    const middleViewport = middleScrollRoot?.querySelector<HTMLElement>(
+      '[data-control-ui="scroll-area"][data-slot="viewport"]',
+    );
+    expect(middleViewport).not.toBeNull();
+    expect(middleViewport?.className).toContain("overflow-y-auto");
+    expect(middleViewport?.className).not.toContain("overflow-hidden");
 
     // Switching source/target still works with synthetic v6 as `from`
     const v6Row = mounted.container.querySelector<HTMLElement>('[data-review-version="6"]');
@@ -494,5 +500,91 @@ describe("DocumentHistoryReviewView dual-engine boundary", () => {
       () => mounted.container.querySelector('[data-review-version="1"]') !== null,
       { label: "page 2 older revision rendered" },
     );
+  });
+
+  it("collapses 3-column layout below 1024px into compact single-column drawers and uses i18n apply summary", async () => {
+    const origWidth = harness!.window.innerWidth;
+    Object.defineProperty(harness!.window, "innerWidth", { configurable: true, writable: true, value: 800 });
+    const patchBodies: Array<Record<string, unknown>> = [];
+    const doc = makeTestDoc({
+      version: 7,
+      contentMarkdown: "# Title\n\nOriginal body.\n\nSection v3.\n\nAI change.\n\nFinal change.",
+    });
+    try {
+      const diffUrls: string[] = [];
+      const mounted = await mount(doc, diffUrls, () => {}, {
+        onPatch: (body) => patchBodies.push((body ?? {}) as Record<string, unknown>),
+      });
+
+      const rootEl = await waitForCondition(
+        () => mounted.container.querySelector<HTMLElement>('[data-slot="document-history-review"]'),
+        { label: "compact history review mounted" },
+      );
+      expect(rootEl.dataset.compactLayout).toBe("true");
+      expect(mounted.container.querySelector('[data-testid="history-review-compact-bar"]')).not.toBeNull();
+
+      const toggleTimelineBtn = mounted.container.querySelector<HTMLButtonElement>(
+        '[data-testid="history-review-toggle-timeline"]',
+      );
+      const toggleSectionsBtn = mounted.container.querySelector<HTMLButtonElement>(
+        '[data-testid="history-review-toggle-sections"]',
+      );
+      expect(toggleTimelineBtn?.getAttribute("aria-expanded")).toBe("false");
+      expect(toggleSectionsBtn?.getAttribute("aria-expanded")).toBe("false");
+
+      act(() => {
+        toggleTimelineBtn?.click();
+      });
+      await waitForCondition(() => toggleTimelineBtn?.getAttribute("aria-expanded") === "true", {
+        label: "timeline drawer opened",
+      });
+      expect(mounted.container.querySelector('[data-slot="version-timeline-panel"]')).not.toBeNull();
+
+      act(() => {
+        toggleSectionsBtn?.click();
+      });
+      await waitForCondition(() => toggleSectionsBtn?.getAttribute("aria-expanded") === "true", {
+        label: "sections drawer opened",
+      });
+      expect(mounted.container.querySelector('[data-slot="section-change-minibar"]')).not.toBeNull();
+
+      await waitForCondition(
+        () => mounted.container.querySelectorAll("[data-hunk-id]").length > 0,
+        { label: "hunks ready for apply summary check" },
+      );
+      const acceptAllBtn = [...mounted.container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (b) => b.textContent?.includes("Accept All"),
+      );
+      const applyBtn = [...mounted.container.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+        b.textContent?.includes("Apply"),
+      );
+      await act(async () => {
+        acceptAllBtn?.click();
+        await Promise.resolve();
+      });
+      await act(async () => {
+        applyBtn?.click();
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () => globalThis.document.body.textContent?.includes("Overwrite newer revisions?") ?? false,
+        { label: "compact historical overwrite AlertDialog opened" },
+      );
+      const confirmOverwriteBtn = [
+        ...globalThis.document.body.querySelectorAll<HTMLButtonElement>("button"),
+      ].find((b) => b.textContent?.includes("Confirm overwrite"));
+      expect(confirmOverwriteBtn).toBeDefined();
+      await act(async () => {
+        confirmOverwriteBtn?.click();
+        await Promise.resolve();
+      });
+      await waitForCondition(() => patchBodies.length === 1, { label: "apply submitted" });
+      const rawSummary = patchBodies[0]?.changeSummary;
+      const summaryText = typeof rawSummary === "string" ? rawSummary : "";
+      expect(summaryText.length).toBeGreaterThan(0);
+      expect(summaryText).not.toContain("Review apply:");
+    } finally {
+      Object.defineProperty(harness!.window, "innerWidth", { configurable: true, writable: true, value: origWidth });
+    }
   });
 });

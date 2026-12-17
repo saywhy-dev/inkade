@@ -4,7 +4,7 @@ import { Badge, Button } from "@inkade/ui";
 import { ExternalLinkIcon, RotateCcwIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { formatTimestamp } from "../shell/dates.ts";
-import { formatLocalizedBriefingSummary } from "./briefings-i18n.ts";
+import { formatLocalizedBriefingError, formatLocalizedBriefingSummary } from "./briefings-i18n.ts";
 
 export function BriefingStatusBadge({
   status,
@@ -58,7 +58,7 @@ export function BriefingRunHistory({
           {runs.map((run) => {
             const localizedSummary =
               run.status === "failed"
-                ? (run.errorMessage ?? t("inbox.failedSummaryEmpty"))
+                ? formatLocalizedBriefingError(run.errorMessage, t("inbox.failedSummaryEmpty"), t)
                 : formatLocalizedBriefingSummary(run.summary, job.name, t);
             return (
               <div

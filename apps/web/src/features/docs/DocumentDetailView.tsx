@@ -19,7 +19,7 @@ import {
 } from "@inkade/sdk/react";
 import { cn, ScrollArea } from "@inkade/ui";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { useKatexStylesheet } from "@inkade/editor/katex-css";
 import { DocumentHistoryReviewView } from "./history/DocumentHistoryReviewView.tsx";
@@ -346,9 +346,28 @@ function DocumentDetailViewWithState({
   const isDailyOutline = Boolean(doc && !supportsDirectMarkdown && doc.dailyDate);
   const reviewHost = useDocumentReviewRequestHost(doc?.id ?? null, { enabled: !isDailyOutline });
   const setHistoryReviewOpen = review.setHistoryReviewOpen;
+  const consumeReviewDiff = props.onConsumeReviewDiff;
+  const lastDocIdRef = useRef<DocumentId | undefined>(state.documentId);
+  const consumedReviewDiffDocRef = useRef<string | null>(null);
   useEffect(() => {
-    setHistoryReviewOpen(false);
-  }, [setHistoryReviewOpen, state.documentId]);
+    const docKey = state.documentId ?? "__draft__";
+    if (lastDocIdRef.current !== state.documentId) {
+      lastDocIdRef.current = state.documentId;
+      consumedReviewDiffDocRef.current = null;
+      setHistoryReviewOpen(Boolean(props.initialReviewDiff));
+    }
+    if (props.initialReviewDiff) {
+      if (consumedReviewDiffDocRef.current !== docKey) {
+        consumedReviewDiffDocRef.current = docKey;
+        setHistoryReviewOpen(true);
+        consumeReviewDiff?.();
+      }
+      return;
+    }
+    if (!review.historyReviewOpen) {
+      consumedReviewDiffDocRef.current = null;
+    }
+  }, [consumeReviewDiff, props.initialReviewDiff, review.historyReviewOpen, setHistoryReviewOpen, state.documentId]);
 
   const providerValue = useMemo<DocumentAnnotationUiState>(
     () => ({
@@ -429,13 +448,23 @@ function DocumentDetailViewWithState({
     );
   }
 
-  const headerBarProps = buildDocumentHeaderProps(state, "bar");
+  const historyReviewActive = review.historyReviewOpen || reviewHost.open;
+  const headerBarProps = buildDocumentHeaderProps(state, "bar", {
+    hideHeaderActions: historyReviewActive,
+  });
   return wrapWorkspace(
     <DocumentDetailBodyContent
       doc={doc} headerBarProps={headerBarProps}
-      historyReviewOpen={review.historyReviewOpen || reviewHost.open}
+      historyReviewOpen={historyReviewActive}
       historyReviewRequest={reviewHost.request}
-      mergeReviews={mergeReviewsState.mergeReviews} onClearHistoryReviewRequest={reviewHost.clearRequest} onCloseHistoryReview={() => { setHistoryReviewOpen(false); reviewHost.close(); }} onDismissMergeReview={handleDismissMergeReview}
+      mergeReviews={mergeReviewsState.mergeReviews}
+      onClearHistoryReviewRequest={reviewHost.clearRequest}
+      onCloseHistoryReview={() => {
+        setHistoryReviewOpen(false);
+        reviewHost.close();
+        consumeReviewDiff?.();
+      }}
+      onDismissMergeReview={handleDismissMergeReview}
       onIssueArtifactTicket={handleIssueArtifactTicket} onOpenSecuritySettings={handleOpenSecuritySettings}
       onQueryInkadeView={handleQueryInkadeView} onRollbackMergeReview={handleRollbackMergeReview}
       onSubmitArtifactComment={handleSubmitArtifactComment} relatedScopeDocumentIds={props.relatedScopeDocumentIds} state={state} supportsDirectMarkdown={supportsDirectMarkdown}

@@ -32,6 +32,7 @@ export function useDocumentDetailController(
   initialMode: MobileCanvasMode,
   initialNodeId?: string,
   initialCommentId?: string,
+  initialReviewDiff?: boolean,
 ) {
   const queryClient = useQueryClient();
   const syncCtx = useOptionalSyncEngine();
@@ -115,6 +116,7 @@ export function useDocumentDetailController(
     initialMode: activeInitialMode,
     initialNodeId: activeInitialNodeId,
     initialCommentId: activeInitialCommentId,
+    initialReviewDiff: activeOverride ? false : initialReviewDiff,
     document: queries.document,
     outlineNodes: queries.outlineNodes,
     outlineLoading: queries.outlineQuery.isLoading,

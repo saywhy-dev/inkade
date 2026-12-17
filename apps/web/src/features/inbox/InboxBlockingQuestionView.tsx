@@ -8,33 +8,112 @@ import type {
 import { InkadeRichText } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Card } from "@inkade/ui";
-import { ArrowLeftIcon, ExternalLinkIcon } from "@inkade/ui/icons";
+import { ArrowLeftIcon, ExternalLinkIcon, StopIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { ApprovalCard } from "../agents/ApprovalCard.tsx";
 import type { EntityActionSpec } from "../shell/entity-actions.ts";
 import { EntityMoreActionsMenu } from "../shell/EntityContextMenu.tsx";
 import { InboxBindingContextList } from "./InboxBindingContextList.tsx";
 import { InboxDetailShell } from "./InboxDetailShell.tsx";
+import { hasNavigableInboxEntityTarget, isActiveThreadStatus } from "./inbox-binding-helpers.ts";
 import type { UnifiedInboxItem } from "./types.ts";
+
+function InboxBlockingActionCard({
+  bindingId,
+  canOpenTarget,
+  openTargetLabel,
+  showStop,
+  showRelease,
+  cancelPending,
+  cancelingBindingId,
+  releasePending,
+  onOpenTarget,
+  onCancelBinding,
+  onReleaseBinding,
+}: {
+  readonly bindingId: ThreadBindingId;
+  readonly canOpenTarget: boolean;
+  readonly openTargetLabel: string;
+  readonly showStop: boolean;
+  readonly showRelease: boolean;
+  readonly cancelPending: boolean;
+  readonly cancelingBindingId?: ThreadBindingId | undefined;
+  readonly releasePending: boolean;
+  readonly onOpenTarget: () => void;
+  readonly onCancelBinding?: ((bindingId: ThreadBindingId) => void) | undefined;
+  readonly onReleaseBinding?: ((bindingId: ThreadBindingId) => void) | undefined;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  if (!canOpenTarget && !showStop && !showRelease) return null;
+  return (
+    <Card className="flex-row flex-wrap items-center gap-2 bg-card/60 px-4 py-3">
+      {canOpenTarget ? (
+        <Button onClick={onOpenTarget} size="xs" title={openTargetLabel} variant="outline">
+          <ExternalLinkIcon />
+          <span>{openTargetLabel}</span>
+        </Button>
+      ) : null}
+      {showStop && onCancelBinding ? (
+        <Button
+          data-testid="inbox-blocking-stop-btn"
+          disabled={cancelPending || cancelingBindingId === bindingId}
+          loading={cancelingBindingId === bindingId}
+          onClick={() => onCancelBinding(bindingId)}
+          size="xs"
+          title={t("tasks.delegateStopBtn")}
+          variant="destructive"
+        >
+          <StopIcon />
+          <span>{t("tasks.delegateStopBtn")}</span>
+        </Button>
+      ) : null}
+      {showRelease && onReleaseBinding ? (
+        <Button
+          disabled={releasePending}
+          onClick={() => onReleaseBinding(bindingId)}
+          size="xs"
+          variant="outline"
+        >
+          <span>{t("threads.releaseThread")}</span>
+        </Button>
+      ) : null}
+    </Card>
+  );
+}
 
 export function InboxBlockingQuestionView({
   item,
   targetDoc,
   metaControls,
+  isReadOnly = false,
   approvePending,
+  cancelPending = false,
+  cancelingBindingId,
+  releasePending = false,
   onBackToQueue,
   onOpenDocument,
-  onOpenThreads,
+  onOpenEntityTarget,
   onApprove,
   onUndoApproval,
+  onCancelBinding,
+  onReleaseBinding,
 }: {
   readonly item: Extract<UnifiedInboxItem, { kind: "blocking_question" }>;
   readonly targetDoc: DocumentSummary | undefined;
   readonly metaControls: React.ReactNode;
+  readonly isReadOnly?: boolean | undefined;
   readonly approvePending: boolean;
+  readonly cancelPending?: boolean | undefined;
+  readonly cancelingBindingId?: ThreadBindingId | undefined;
+  readonly releasePending?: boolean | undefined;
   readonly onBackToQueue: () => void;
   readonly onOpenDocument: (docId: DocumentId) => void;
-  readonly onOpenThreads: (conflictMode?: boolean) => void;
+  readonly onOpenEntityTarget?:
+    | ((
+        target: AdeThreadBinding["target"],
+        docOptions?: { readonly reviewDiff?: boolean | undefined },
+      ) => void)
+    | undefined;
   readonly onApprove: (vars: {
     readonly bindingId: ThreadBindingId;
     readonly approvalId?: string | undefined;
@@ -42,30 +121,55 @@ export function InboxBlockingQuestionView({
     readonly note?: string | undefined;
   }) => Promise<unknown>;
   readonly onUndoApproval: (binding: AdeThreadBinding) => Promise<unknown>;
+  readonly onCancelBinding?: ((bindingId: ThreadBindingId) => void) | undefined;
+  readonly onReleaseBinding?: ((bindingId: ThreadBindingId) => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const binding = item.binding;
   const approval = binding.pendingApproval;
+  const isActive = isActiveThreadStatus(binding.status);
+  const canOpenTarget =
+    Boolean(targetDoc) ||
+    Boolean(onOpenEntityTarget && hasNavigableInboxEntityTarget(binding.target));
+  const openTargetLabel = targetDoc
+    ? t("inbox.openDocForConflict")
+    : binding.target.entityType === "task"
+      ? t("agentControl.threadsOpenTask")
+      : t("agentControl.threadsOpenProject");
+  const handleOpenTarget = () => {
+    if (targetDoc) {
+      onOpenDocument(targetDoc.id);
+      return;
+    }
+    onOpenEntityTarget?.(binding.target);
+  };
+  const showStop = !isReadOnly && isActive && !binding.cancelRequestedAt && Boolean(onCancelBinding);
+  const showRelease = !isReadOnly && isActive && Boolean(binding.cancelRequestedAt) && Boolean(onReleaseBinding);
 
   const overflowItems: EntityActionSpec[] = [
-    ...(targetDoc
+    ...(canOpenTarget
       ? [
           {
             kind: "item" as const,
-            id: "open-doc",
-            label: t("inbox.openDocForConflict"),
+            id: "open-target",
+            label: openTargetLabel,
             icon: <ExternalLinkIcon className="size-3.5" />,
-            onSelect: () => onOpenDocument(targetDoc.id),
+            onSelect: handleOpenTarget,
           },
         ]
       : []),
-    {
-      kind: "item",
-      id: "open-threads",
-      label: t("inbox.openThreadsConsole"),
-      icon: <ExternalLinkIcon className="size-3.5" />,
-      onSelect: () => onOpenThreads(false),
-    },
+    ...(showStop && onCancelBinding
+      ? [
+          {
+            kind: "item" as const,
+            id: "stop-thread",
+            label: t("tasks.delegateStopBtn"),
+            icon: <StopIcon className="size-3.5" />,
+            disabled: cancelPending || cancelingBindingId === binding.id,
+            onSelect: () => onCancelBinding(binding.id),
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -85,16 +189,20 @@ export function InboxBlockingQuestionView({
       headerRight={
         <>
           {metaControls}
-          <span aria-hidden="true" className="mx-0.5 hidden h-3.5 w-px bg-border/70 sm:inline-block" />
-          <EntityMoreActionsMenu
-            items={overflowItems}
-            label={t("document.moreActionsAria")}
-            size="icon-xs"
-          />
+          {metaControls && overflowItems.length > 0 ? (
+            <span aria-hidden="true" className="mx-0.5 hidden h-3.5 w-px bg-border/70 sm:inline-block" />
+          ) : null}
+          {overflowItems.length > 0 ? (
+            <EntityMoreActionsMenu
+              items={overflowItems}
+              label={t("document.moreActionsAria")}
+              size="icon-xs"
+            />
+          ) : null}
         </>
       }
     >
-      {approval ? (
+      {approval && !isReadOnly ? (
         <ApprovalCard
           adeKind={binding.adeKind}
           approval={approval}
@@ -106,34 +214,32 @@ export function InboxBlockingQuestionView({
           pending={approvePending}
           title={binding.title}
         />
+      ) : approval ? (
+        <Card className="gap-1.5 p-4 text-xs">
+          <span className="font-medium text-foreground">{approval.question || approval.action}</span>
+          {approval.context ? (
+            <p className="text-muted-foreground">{approval.context}</p>
+          ) : null}
+        </Card>
       ) : null}
       {binding.lastSummary && (
         <Card className="gap-0 p-3.5 text-xs leading-relaxed text-muted-foreground">
           <InkadeRichText compact markdown={binding.lastSummary} />
         </Card>
       )}
-      <Card className="flex-row flex-wrap items-center gap-2 bg-card/60 px-4 py-3">
-        {targetDoc ? (
-          <Button
-            onClick={() => onOpenDocument(targetDoc.id)}
-            size="xs"
-            title={t("inbox.openDocForConflict")}
-            variant="outline"
-          >
-            <ExternalLinkIcon />
-            <span>{t("inbox.openDocForConflict")}</span>
-          </Button>
-        ) : null}
-        <Button
-          onClick={() => onOpenThreads(false)}
-          size="xs"
-          title={t("inbox.openThreadsConsole")}
-          variant="ghost"
-        >
-          <ExternalLinkIcon />
-          <span>{t("inbox.openThreadsConsole")}</span>
-        </Button>
-      </Card>
+      <InboxBlockingActionCard
+        bindingId={binding.id}
+        cancelingBindingId={cancelingBindingId}
+        cancelPending={cancelPending}
+        canOpenTarget={canOpenTarget}
+        onCancelBinding={onCancelBinding}
+        onOpenTarget={handleOpenTarget}
+        onReleaseBinding={onReleaseBinding}
+        openTargetLabel={openTargetLabel}
+        releasePending={releasePending}
+        showRelease={showRelease}
+        showStop={showStop}
+      />
       <InboxBindingContextList binding={binding} documentTitle={targetDoc?.title ?? binding.targetTitle ?? undefined} />
     </InboxDetailShell>
   );

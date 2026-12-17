@@ -62,8 +62,11 @@ export function SpaceHubHeader({
   useOverflowFadeX(tabsRef);
   const spaceTitle = space?.name ?? t("nav.spaces");
   const collabCount = resolveSpaceCollaborationTotal(summary);
+  const totalThreadCount = summary
+    ? summary.activeThreadCount + (summary.waitingThreadCount ?? 0)
+    : 0;
   const collabBreakdownTitle = summary
-    ? `${t("spaceHub.statActiveThreads")}: ${summary.activeThreadCount} · ${t("spaceHub.statOpenAnnotations")}: ${summary.openCommentCount}`
+    ? `${t("spaceHub.statActiveThreads")}: ${totalThreadCount} · ${t("spaceHub.statOpenAnnotations")}: ${summary.openCommentCount}`
     : undefined;
   const docsBreakdownTitle =
     summary &&

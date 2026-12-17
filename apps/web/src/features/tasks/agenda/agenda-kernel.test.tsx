@@ -585,6 +585,8 @@ describe("Agenda keyboard shortcuts", () => {
     pressKey(harness.window, { key: "g" });
     pressKey(harness.window, { key: "d" });
     pressKey(harness.window, { key: "g" });
+    pressKey(harness.window, { key: "i" });
+    pressKey(harness.window, { key: "g" });
     pressKey(harness.window, { key: "t" });
     pressKey(harness.window, { key: "g" });
     pressKey(harness.window, { key: "w" });
@@ -592,13 +594,13 @@ describe("Agenda keyboard shortcuts", () => {
     pressKey(harness.window, { key: "m" });
     pressKey(harness.window, { key: "g" });
     pressKey(harness.window, { key: "a" });
-    expect(calls).toEqual(["nav:/daily", "nav:/threads"]);
+    expect(calls).toEqual(["nav:/daily", "nav:/inbox"]);
 
     // Standalone keys after a chord completes or aborts still drive Agenda normally
     pressKey(harness.window, { key: "d" });
     pressKey(harness.window, { key: "t" });
     pressKey(harness.window, { key: "c" });
-    expect(calls).toEqual(["nav:/daily", "nav:/threads", "view:timeGridDay", "today", "create"]);
+    expect(calls).toEqual(["nav:/daily", "nav:/inbox", "view:timeGridDay", "today", "create"]);
   });
 });
 

@@ -12,17 +12,30 @@ export {
 export {
   AGENT_MENTION_SYNTAX_REGEX,
   applyAgentMentionSelection,
+  applyCandidateMentionToDraft,
   buildAgentMentionCandidates,
   buildStructuredCommentReplyPayload,
   detectAgentMentionTrigger,
   extractAgentMentions,
   formatAgentMentionMarkdown,
+  hasActiveAgentSurface,
   isBindingActiveForAgentMention,
+  resolveActiveAgentMentionBindingId,
   type AgentMentionCandidate,
   type AgentMentionTrigger,
   type ParsedAgentMention,
   type StructuredCommentMentionOutput,
 } from "./agent-mention.ts";
+export {
+  AgentMentionInlineMenu,
+  AgentMentionPickerTriggerButton,
+  AgentMentionSelectedPill,
+} from "./MarginaliaReplyParts.tsx";
+export {
+  useAgentMentionComposer,
+  type AgentMentionComposerState,
+  type UseAgentMentionComposerOptions,
+} from "./useAgentMentionComposer.ts";
 export {
   DOCUMENT_CANVAS_RAIL_MIN_WIDTH,
   DocumentCanvasFrame,

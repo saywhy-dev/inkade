@@ -1,6 +1,11 @@
 import type React from "react";
 import { InboxQueuePane } from "./InboxQueuePane.tsx";
-import { getBindingDocumentId, getConflictDocumentId } from "./inbox-binding-helpers.ts";
+import {
+  getBindingDocumentId,
+  getConflictDocumentId,
+  openInboxDocument,
+  openInboxEntityTarget,
+} from "./inbox-binding-helpers.ts";
 import { isDocBackedInboxItem } from "./inbox-kind-registry.ts";
 import type { InboxSnoozePreset } from "../shell/EntityContextMenus.tsx";
 import type { UnifiedInboxItem } from "./types.ts";
@@ -53,20 +58,27 @@ export function InboxQueueSection({
       filterSlot={triage.isReadOnly ? undefined : filterSlot}
       filterText={triage.filterText}
       filteredItems={triage.filteredItems}
+      hasFilterRules={triage.filterRules.length > 0}
       hasFilteredOutItems={hasFilteredOutItems}
       isError={triage.isQueueSourcesError}
       isLoading={triage.isLoadingAll}
-      onApproveItem={(item, decision, note) => {
-        if (item.kind !== "blocking_question" || !item.binding.pendingApproval) return;
-        void triage.approveBindingMutation
-          .mutateAsync({
-            bindingId: item.binding.id,
-            approvalId: item.binding.pendingApproval.id,
-            decision,
-            ...(note ? { note } : {}),
-          })
-          .catch(() => undefined);
-      }}
+      onApproveItem={
+        triage.isReadOnly
+          ? undefined
+          : (item, decision, note) => {
+              if (triage.isReadOnly || item.kind !== "blocking_question" || !item.binding.pendingApproval) {
+                return;
+              }
+              void triage.approveBindingMutation
+                .mutateAsync({
+                  bindingId: item.binding.id,
+                  approvalId: item.binding.pendingApproval.id,
+                  decision,
+                  ...(note ? { note } : {}),
+                })
+                .catch(() => undefined);
+            }
+      }
       onChangeFilterText={triage.setFilterText}
       onChangeTab={triage.setActiveTab}
       onClearUnreadOnly={() => triage.setUnreadOnly(false)}
@@ -85,20 +97,32 @@ export function InboxQueueSection({
       }}
       onOpenItemDocument={(item) => {
         if (isDocBackedInboxItem(item)) {
-          triage.navigation.openDocument(item.doc.id);
+          openInboxDocument(
+            triage.navigation,
+            item.doc.id,
+            item.kind === "digest" ? { reviewDiff: true } : undefined,
+          );
           return;
         }
-        const docId =
-          item.kind === "conflict"
-            ? getConflictDocumentId(item.conflict)
-            : "binding" in item
-              ? getBindingDocumentId(item.binding)
-              : null;
-        if (docId) triage.navigation.openDocument(docId);
+        if (item.kind === "conflict") {
+          const docId = getConflictDocumentId(item.conflict);
+          if (docId) {
+            openInboxDocument(triage.navigation, docId, { reviewDiff: true });
+            return;
+          }
+          openInboxEntityTarget(triage.navigation, item.conflict.target, { reviewDiff: true });
+          return;
+        }
+        if ("binding" in item) {
+          const docId = getBindingDocumentId(item.binding);
+          if (docId) {
+            openInboxDocument(triage.navigation, docId);
+            return;
+          }
+          openInboxEntityTarget(triage.navigation, item.binding.target);
+        }
       }}
-      onOpenThreadsItem={(item) =>
-        triage.navigation.openThreads?.(item.kind === "conflict" ? { conflictMode: true } : undefined)
-      }
+      onResetAllFilters={triage.resetAllFilters}
       onRetry={triage.retryQueueSources}
       onSelectItem={triage.selectItemAndSyncUrl}
       onSnoozeItem={(item, preset) => {

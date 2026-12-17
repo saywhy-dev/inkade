@@ -225,7 +225,7 @@ export function TabsStatusBanners({
         priority: BANNER_PRIORITY.threadAlert,
         actionLabel: t("mobile.tabs.threadAlertAction"),
         actionTestID: "tabs-thread-alert-btn",
-        onAction: () => router.push("/threads"),
+        onAction: () => router.push("/(tabs)/inbox"),
         testID: "tabs-thread-alert-banner",
       });
     }

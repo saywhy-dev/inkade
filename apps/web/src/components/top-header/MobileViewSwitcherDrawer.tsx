@@ -70,7 +70,7 @@ function MobileSwitcherActivityButton({
         className="justify-between"
         onClick={() => {
           onClose();
-          void navigate({ to: "/threads" });
+          void navigate({ to: "/inbox", search: { tab: "digest" } });
         }}
         size="sm"
         variant="outline"

@@ -164,7 +164,7 @@ export interface DesktopNotificationPayload {
 }
 
 /**
- * Computes tray badge display and attention status from the number of `waiting_input` ADE threads.
+ * Computes tray badge display and attention status from the number of `waiting_input` external sessions.
  */
 export function resolveTrayAttentionBadge(waitingCount: number): TrayAttentionState {
   const safeCount = Number.isFinite(waitingCount) ? Math.max(0, Math.floor(waitingCount)) : 0;

@@ -4,6 +4,8 @@ import {
   buildInlineReviewModel,
   computeRevisionDiff,
   reconstructMarkdownFromSuggestions,
+  type AdeThreadBinding,
+  type BridgeSessionRecord,
   type RevisionDiffHunk,
   type SuggestionDecision,
   type SuggestionHunk,
@@ -51,6 +53,8 @@ export interface InlineTrackChangesViewerProps {
   readonly oldLabel?: string | undefined;
   readonly newLabel?: string | undefined;
   readonly changeSummary?: string | null | undefined;
+  readonly bindings?: readonly AdeThreadBinding[] | undefined;
+  readonly bridgeSessions?: readonly BridgeSessionRecord[] | undefined;
   readonly onApplyResolvedMarkdown?: ((resolvedMarkdown: string) => void) | undefined;
   readonly onCommentRework?: ((hunk: SuggestionHunk, comment: string) => void) | undefined;
   readonly onSwitchToCodeDiff?: (() => void) | undefined;
@@ -109,6 +113,8 @@ export function InlineTrackChangesViewer({
   oldLabel,
   newLabel,
   changeSummary,
+  bindings,
+  bridgeSessions,
   onApplyResolvedMarkdown,
   onCommentRework,
   onSwitchToCodeDiff,
@@ -401,6 +407,7 @@ export function InlineTrackChangesViewer({
 
             return (
               <SuggestionHunkCard
+                bindings={bindings}
                 commentDraft={commentDraft}
                 decision={decision}
                 deletedExpanded={deletedExpanded}
@@ -418,6 +425,7 @@ export function InlineTrackChangesViewer({
                   setCommentDraft("");
                 }}
                 onToggleDeleted={() => setDeletedExpanded((prev) => !prev)}
+                onlineBridgeSessions={bridgeSessions}
                 setCardRef={(el) => {
                   if (el) hunkRefs.current.set(hunk.id, el);
                   else hunkRefs.current.delete(hunk.id);

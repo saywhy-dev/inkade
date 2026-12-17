@@ -318,7 +318,7 @@ async function captureConnectShot(browser: Browser, baseUrl: string, outPath: st
     height: 900,
     language: copy.locale,
   });
-  await page.goto(`${baseUrl}/connect`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${baseUrl}/settings/integrations`, { waitUntil: "domcontentloaded" });
   await waitSkinAndIconsReady(page, "inkade", "solar-linear");
   await page.getByText("Claude Code").first().waitFor({ state: "visible", timeout: 15000 });
   await expandSidebarSpacesAndCollapseEmptySavedViews(page);

@@ -17,6 +17,7 @@ export interface VersionTimelinePanelProps {
   readonly onSelectFrom: (version: number) => void;
   readonly onSelectTo: (version: number) => void;
   readonly onCompareCurrent: () => void;
+  readonly className?: string | undefined;
 }
 
 function RevisionRow({
@@ -109,11 +110,12 @@ export function VersionTimelinePanel({
   onSelectFrom,
   onSelectTo,
   onCompareCurrent,
+  className,
 }: VersionTimelinePanelProps): React.ReactElement {
   const { t } = useInkadeTranslation();
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col border-r border-border/70 bg-muted/20" data-slot="version-timeline-panel">
+    <div className={cn("flex h-full min-h-0 w-full flex-col border-r border-border/70 bg-muted/20", className)} data-slot="version-timeline-panel">
       <div className="flex flex-col gap-2 border-b border-border/70 px-3 py-2.5">
         <div className="flex items-center gap-1.5 text-xs font-semibold">
           <ClockIcon className="size-3.5 text-primary" />

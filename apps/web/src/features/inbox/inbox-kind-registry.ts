@@ -1,6 +1,6 @@
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { getDocumentKindLabel } from "../shell/document-kind-ui-registry.ts";
-import { formatLocalizedBriefingSummary } from "./briefings-i18n.ts";
+import { formatLocalizedBriefingError, formatLocalizedBriefingSummary } from "./briefings-i18n.ts";
 import type {
   UnifiedInboxActiveBucket,
   UnifiedInboxEntry,
@@ -149,8 +149,10 @@ export function getInboxItemSubtitle(
   if (item.kind === "conflict") {
     return t("inbox.conflictBindingsCount", { count: item.conflict.bindings.length });
   }
-  if (item.kind === "briefing_failed" && !item.subtitle) {
-    return t("inbox.briefingFailedTitle");
+  if (item.kind === "briefing_failed") {
+    return item.subtitle
+      ? formatLocalizedBriefingError(item.subtitle, t("inbox.briefingFailedTitle"), t)
+      : t("inbox.briefingFailedTitle");
   }
   return formatLocalizedBriefingSummary(item.subtitle, item.subtitle, t);
 }

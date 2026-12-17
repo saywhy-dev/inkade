@@ -8,27 +8,21 @@ import type {
   ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, HostBrandIcon } from "@inkade/ui";
-import { AtSignIcon, CloseIcon, SendIcon } from "@inkade/ui/icons";
+import { Badge, Button } from "@inkade/ui";
+import { SendIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useMemo, useState } from "react";
-import {
-  applyAgentMentionSelection,
-  buildAgentMentionCandidates,
-  buildStructuredCommentReplyPayload,
-  detectAgentMentionTrigger,
-  formatAgentMentionMarkdown,
-  type AgentMentionCandidate,
-  type StructuredCommentMentionOutput,
-} from "./agent-mention.ts";
+import type { StructuredCommentMentionOutput } from "./agent-mention.ts";
 import type { MarginaliaReceiptSummary } from "./marginalia-helpers.ts";
 import {
   AgentMentionInlineMenu,
+  AgentMentionPickerTriggerButton,
+  AgentMentionSelectedPill,
   BridgeSessionPickerPopover,
   EntityCommentReplyThread,
   resolveEffectiveDispatchTarget,
 } from "./MarginaliaReplyParts.tsx";
 import { getMarginaliaSlots, type MarginaliaComposerSlotProps } from "./marginalia-slots.tsx";
+import { useAgentMentionComposer } from "./useAgentMentionComposer.ts";
 
 export { EntityCommentReplyThread };
 
@@ -78,49 +72,34 @@ export function MarginaliaReplyComposer({
 }: MarginaliaReplyComposerProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const MarkdownComposer = ComposerSlot ?? getMarginaliaSlots().MarkdownComposer;
-  const [selectedMentionBindingId, setSelectedMentionBindingId] = useState<ThreadBindingId | null>(null);
-  const [mentionPickerOpen, setMentionPickerOpen] = useState(false);
+  const {
+    mentionCandidates,
+    filteredMentionCandidates,
+    selectedMentionCandidate,
+    structuredPayload,
+    mentionPickerOpen,
+    setMentionPickerOpen,
+    showMentionMenu,
+    hasAgentSurface,
+    handleSelectMentionCandidate,
+    clearMentionSelection,
+  } = useAgentMentionComposer({
+    draft: replyDraft,
+    onDraftChange: onReplyDraftChange,
+    bindings,
+    onlineBridgeSessions,
+  });
 
-  const mentionCandidates = useMemo(() => buildAgentMentionCandidates(bindings), [bindings]);
-  const activeTrigger = useMemo(() => detectAgentMentionTrigger(replyDraft), [replyDraft]);
-  const filteredMentionCandidates = useMemo(
-    () => (activeTrigger ? buildAgentMentionCandidates(bindings, activeTrigger.query) : mentionCandidates),
-    [activeTrigger, bindings, mentionCandidates],
-  );
-  const structuredPayload = useMemo(
-    () => buildStructuredCommentReplyPayload({ bodyMarkdown: replyDraft, selectedBindingId: selectedMentionBindingId, bindings }),
-    [bindings, replyDraft, selectedMentionBindingId],
-  );
-  const selectedMentionCandidate = useMemo(
-    () =>
-      structuredPayload.mentionBindingId
-        ? mentionCandidates.find((c) => c.bindingId === structuredPayload.mentionBindingId) ?? null
-        : null,
-    [mentionCandidates, structuredPayload.mentionBindingId],
-  );
-
-  const showMentionMenu = (Boolean(activeTrigger) && mentionCandidates.length > 0) || mentionPickerOpen;
   const effectiveDispatchBindingId = resolveEffectiveDispatchTarget(structuredPayload, boundThread);
-
-  const handleSelectMentionCandidate = (candidate: AgentMentionCandidate): void => {
-    if (activeTrigger) {
-      const applied = applyAgentMentionSelection({ draft: replyDraft, trigger: activeTrigger, candidate });
-      onReplyDraftChange(applied.nextDraft);
-      setSelectedMentionBindingId(applied.mentionBindingId);
-    } else {
-      const prefix = replyDraft && !replyDraft.endsWith(" ") ? `${replyDraft} ` : replyDraft;
-      onReplyDraftChange(`${prefix}${formatAgentMentionMarkdown(candidate)} `);
-      setSelectedMentionBindingId(candidate.bindingId);
-    }
-    setMentionPickerOpen(false);
-  };
+  const replyPlaceholder = hasAgentSurface
+    ? t("reader.commentReplyPlaceholder")
+    : t("mobile.tasks.commentReplyPlaceholder");
 
   const submitReply = (): void => {
     if (!replyDraft.trim() || !canAddComment) return;
     void onSubmitReply(structuredPayload)
       .then(() => {
-        setSelectedMentionBindingId(null);
-        setMentionPickerOpen(false);
+        clearMentionSelection();
       })
       .catch(() => {
         /* intentional-fallback: caller handles error feedback */
@@ -140,7 +119,7 @@ export function MarginaliaReplyComposer({
           minRows={1}
           onChange={onReplyDraftChange}
           onSubmit={shouldSubmitOnKeyDown ? undefined : submitReply}
-          placeholder={t("reader.commentReplyPlaceholder")}
+          placeholder={replyPlaceholder}
           preset="inline"
           value={replyDraft}
           variant="borderless"
@@ -155,21 +134,10 @@ export function MarginaliaReplyComposer({
       )}
 
       {selectedMentionCandidate && (
-        <div className="flex items-center gap-1" data-testid="marginalia-selected-agent-mention">
-          <Badge size="sm" variant="info">
-            <HostBrandIcon className="size-3" kind={selectedMentionCandidate.adeKind} variant="mono" />
-            <span>@{selectedMentionCandidate.label}</span>
-          </Badge>
-          <Button
-            aria-label={t("editor.agentMentionClearAria")}
-            onClick={() => setSelectedMentionBindingId(null)}
-            size="icon-xs"
-            type="button"
-            variant="ghost"
-          >
-            <CloseIcon />
-          </Button>
-        </div>
+        <AgentMentionSelectedPill
+          candidate={selectedMentionCandidate}
+          onClear={clearMentionSelection}
+        />
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-1">
@@ -180,18 +148,10 @@ export function MarginaliaReplyComposer({
             </Button>
           )}
           {mentionCandidates.length > 0 && (
-            <Button
-              aria-expanded={mentionPickerOpen}
-              data-testid="marginalia-mention-agent-trigger"
-              onClick={() => setMentionPickerOpen((prev) => !prev)}
-              size="xs"
-              title={t("editor.agentMentionTriggerLabel")}
-              type="button"
-              variant={mentionPickerOpen ? "secondary" : "ghost"}
-            >
-              <AtSignIcon className="size-3" />
-              <span>{t("editor.agentMentionButtonLabel")}</span>
-            </Button>
+            <AgentMentionPickerTriggerButton
+              onToggle={() => setMentionPickerOpen((prev) => !prev)}
+              open={mentionPickerOpen}
+            />
           )}
         </div>
 

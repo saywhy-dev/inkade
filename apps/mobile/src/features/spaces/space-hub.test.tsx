@@ -7,8 +7,10 @@ import {
   asWorkspaceId,
 } from "@inkade/core";
 import { enUS } from "@inkade/i18n";
+import { InkadeClient, type FetchLike } from "@inkade/sdk";
+import { InkadeSdkProvider } from "@inkade/sdk/react";
 import React, { act } from "react";
-import { createMobileSeedState } from "../../test-utils/rn-mock-client.ts";
+import { createMockInkadeFetch, createMobileSeedState } from "../../test-utils/rn-mock-client.ts";
 import { ensureRnModuleMocks, setMockRouteParams } from "../../test-utils/rn-module-mocks.ts";
 import {
   renderMobileScreen,
@@ -19,6 +21,7 @@ import {
   parseSpaceHubTabParam,
   partitionSpaceHubDocuments,
   partitionSpaceTasks,
+  resolveSpaceCollaborationCount,
 } from "./space-hub-helpers.ts";
 
 let SpaceHubRouteScreen: React.ComponentType;
@@ -130,6 +133,16 @@ describe("Space Hub helpers", () => {
     expect(groups[0]?.comments.map((c) => c.id as string)).toEqual(["cmt_open"]);
 
     expect(partitionSpaceTasks([])).toEqual({ open: [], completed: [] });
+
+    expect(
+      resolveSpaceCollaborationCount({
+        activeThreadCount: 0,
+        waitingThreadCount: 1,
+        openCommentCount: 0,
+      }),
+    ).toBe(1);
+    expect(resolveSpaceCollaborationCount({ activeThreadCount: 2, openCommentCount: 3 })).toBe(5);
+    expect(resolveSpaceCollaborationCount(undefined, 4)).toBe(4);
   });
 });
 
@@ -181,6 +194,11 @@ describe("Mobile Space Hub screen", () => {
     await screen.waitFor(() => screen.queryByTestId("space-hub-collab-group-doc_article_1"));
     expect(screen.getByTestId("space-hub-collab-thread-thr_approval_1")).toBeTruthy();
     expect(screen.getByTestId("space-hub-collab-comment-cmt_mobile_1")).toBeTruthy();
+    await screen.press(screen.getByTestId("space-hub-collab-thread-thr_approval_1"));
+    expect(screen.routerCalls).toContainEqual({
+      method: "push",
+      target: "/(tabs)/inbox?threadId=thr_approval_1",
+    });
   });
 
   test("deduplicates pinned docs from regular list (MA6-12) and resets active tab on space switch (MA6-13)", async () => {
@@ -244,5 +262,76 @@ describe("Mobile Space Hub screen", () => {
     activeScreen = unconfiguredScreen;
     const redirect = unconfiguredScreen.queryByTestId("expo-router-redirect");
     expect(redirect?.getAttribute("data-href")).toBe("/connect");
+  });
+
+  test("M4 P0-7 waiting-only regression: counts waitingThreadCount in Space collab badge and renders waiting_input thread", async () => {
+    const baseSeed = createMobileSeedState();
+    const waitingBinding = {
+      ...baseSeed.threadBindings[0]!,
+      id: asThreadBindingId("thr_wait_mobile_only"),
+      spaceId: asSpaceId("spc_research"),
+      target: { entityType: "document" as const, entityId: asDocumentId("doc_article_1") },
+      title: "Mobile Waiting Session",
+      status: "waiting_input" as const,
+      lastSummary: "Needs operator input",
+    };
+    const customState = createMobileSeedState({
+      threadBindings: [waitingBinding],
+      entityComments: [],
+    });
+    const baseFetch = createMockInkadeFetch(customState);
+    const customFetch: FetchLike = (input, init) => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (new URL(rawUrl).pathname === "/api/v1/spaces/spc_research/summary") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              spaceId: "spc_research",
+              documentCount: 1,
+              directDocumentCount: 1,
+              openTaskCount: 0,
+              completedTaskCount: 0,
+              activeThreadCount: 0,
+              waitingThreadCount: 1,
+              openCommentCount: 0,
+              pinnedDocuments: [],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      return baseFetch(input, init);
+    };
+    const client = new InkadeClient({
+      baseUrl: "https://mock.inkade.test",
+      token: "tok_mobile_test",
+      preferJsonAttachmentUpload: true,
+      fetch: customFetch,
+    });
+
+    const screen = await renderMobileScreen(
+      <InkadeSdkProvider client={client}>
+        <SpaceHubRouteScreen />
+      </InkadeSdkProvider>,
+      {
+        routeParams: { spaceId: "spc_research" },
+        seedData: { threadBindings: [waitingBinding], entityComments: [] },
+      },
+    );
+    activeScreen = screen;
+
+    const collabTab = await screen.waitFor(() => {
+      const el = screen.queryByTestId("space-hub-tab-collab");
+      return el && el.textContent?.includes("1") ? el : null;
+    });
+    expect(collabTab.textContent).toContain("1");
+
+    await screen.press(collabTab);
+    const threadRow = await screen.waitFor(() =>
+      screen.queryByTestId("space-hub-collab-thread-thr_wait_mobile_only"),
+    );
+    expect(threadRow.textContent).toContain("Mobile Waiting Session");
+    expect(screen.queryByTestId("space-hub-collab-empty")).toBeNull();
   });
 });

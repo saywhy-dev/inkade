@@ -30,8 +30,6 @@ export type WorkspaceTabTitleKey =
   | "tabs.inbox"
   | "tabs.graph"
   | "tabs.library"
-  | "tabs.threads"
-  | "tabs.connectAi"
   | "tabs.settings"
   | "tabs.newDraft"
   | "tabs.untitled";

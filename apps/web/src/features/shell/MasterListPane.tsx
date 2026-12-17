@@ -135,38 +135,6 @@ export function MasterListBody({
   );
 }
 
-/**
- * Borderless section header inside rounded-card MasterListPane queues (no floating `border-b`).
- */
-export function MasterListGroupHeader({
-  title,
-  count,
-  className,
-}: {
-  readonly title: React.ReactNode;
-  readonly count?: number | undefined;
-  readonly className?: string | undefined;
-}): React.ReactElement {
-  return (
-    <div
-      className={cn(
-        "flex items-center justify-between gap-2 px-2.5 pt-2.5 pb-1 first:pt-1",
-        className,
-      )}
-      data-slot="master-list-group-header"
-    >
-      <span className="min-w-0 truncate text-[11px] font-medium text-muted-foreground">
-        {title}
-      </span>
-      {count !== undefined ? (
-        <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
-          {count}
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
 export type MasterListRowDensity = "compact" | "default" | "comfortable";
 export type MasterListRowTone = "default" | "bulk" | "split" | "unread";
 

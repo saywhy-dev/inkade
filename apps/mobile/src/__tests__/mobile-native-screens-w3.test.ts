@@ -66,7 +66,7 @@ import {
   resolveThreadFilterLabelKey,
   resolveThreadStatusLabelKey,
   THREAD_FILTER_TABS,
-} from "../features/threads/threads-helpers.ts";
+} from "../components/threads/threads-helpers.ts";
 
 function resolveNestedCatalogValue(catalog: Record<string, unknown>, dottedKey: string): unknown {
   let cursor: unknown = catalog;

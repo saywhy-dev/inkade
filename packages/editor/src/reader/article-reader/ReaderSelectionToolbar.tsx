@@ -1,12 +1,24 @@
 "use client";
 
-import type { CommentColor, SelectionAnchor, ThreadBindingId } from "@inkade/core";
+import type {
+  AdeThreadBinding,
+  BridgeSessionRecord,
+  CommentColor,
+  SelectionAnchor,
+  ThreadBindingId,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { ChatPlusIcon, CopyIcon, PencilIcon, QuoteIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { Button, cn, EditorPopoverSurface, Input } from "@inkade/ui";
 import { COMMENT_COLOR_SPECS } from "../../core/marginalia-colors.ts";
+import {
+  AgentMentionInlineMenu,
+  AgentMentionPickerTriggerButton,
+  AgentMentionSelectedPill,
+} from "../../core/MarginaliaReplyParts.tsx";
 import { SelectionActionBar } from "../../core/SelectionActionBar.tsx";
+import { useAgentMentionComposer } from "../../core/useAgentMentionComposer.ts";
 import {
   ARTICLE_READER_OVERLAY_OWNER_ID,
   formatReaderBlockquoteExcerpt,
@@ -17,6 +29,8 @@ export interface ReaderSelectionToolbarProps {
   readonly docTitle: string;
   readonly overlayOwnerId?: string | undefined;
   readonly overlayState: NonNullable<SelectionOverlayState>;
+  readonly bindings?: readonly AdeThreadBinding[] | undefined;
+  readonly onlineBridgeSessions?: readonly BridgeSessionRecord[] | undefined;
   readonly onToggleComposer: () => void;
   readonly onNoteInputChange: (value: string) => void;
   readonly onNoteColorChange: (color: CommentColor) => void;
@@ -38,6 +52,8 @@ export function ReaderSelectionToolbar({
   docTitle,
   overlayOwnerId,
   overlayState,
+  bindings = [],
+  onlineBridgeSessions = [],
   onToggleComposer,
   onNoteInputChange,
   onNoteColorChange,
@@ -51,6 +67,22 @@ export function ReaderSelectionToolbar({
   const isComposerOpen = overlayState.mode === "composer";
   const noteColor: CommentColor = isComposerOpen ? overlayState.noteColor : "amber";
   const noteInput = isComposerOpen ? overlayState.noteInput : "";
+  const {
+    mentionCandidates,
+    filteredMentionCandidates,
+    selectedMentionCandidate,
+    structuredPayload,
+    mentionPickerOpen,
+    setMentionPickerOpen,
+    showMentionMenu,
+    handleSelectMentionCandidate,
+    clearMentionSelection,
+  } = useAgentMentionComposer({
+    draft: noteInput,
+    onDraftChange: onNoteInputChange,
+    bindings,
+    onlineBridgeSessions,
+  });
 
   return (
     <div
@@ -75,8 +107,12 @@ export function ReaderSelectionToolbar({
                   prefixContext: overlayState.prefixContext,
                   suffixContext: overlayState.suffixContext,
                   color: noteColor,
-                  bodyMarkdown: noteInput.trim(),
+                  bodyMarkdown: structuredPayload.bodyMarkdown.trim(),
+                  ...(structuredPayload.mentionBindingId
+                    ? { mentionBindingId: structuredPayload.mentionBindingId }
+                    : {}),
                 });
+                clearMentionSelection();
                 onClose();
               }}
             >
@@ -101,6 +137,7 @@ export function ReaderSelectionToolbar({
                 onKeyDown={(e) => {
                   if (e.key === "Escape") {
                     e.preventDefault();
+                    clearMentionSelection();
                     onClose();
                   }
                 }}
@@ -108,13 +145,43 @@ export function ReaderSelectionToolbar({
                 size="sm"
                 value={noteInput}
               />
-              <div className="flex justify-end gap-1.5">
-                <Button onClick={onClose} size="xs" type="button" variant="ghost">
-                  {t("common.cancel")}
-                </Button>
-                <Button size="xs" type="submit">
-                  {t("reader.saveNote")}
-                </Button>
+              {showMentionMenu && (
+                <AgentMentionInlineMenu
+                  candidates={filteredMentionCandidates}
+                  onSelectCandidate={handleSelectMentionCandidate}
+                />
+              )}
+              {selectedMentionCandidate && (
+                <AgentMentionSelectedPill
+                  candidate={selectedMentionCandidate}
+                  onClear={clearMentionSelection}
+                />
+              )}
+              <div className="flex items-center justify-between gap-1.5">
+                <div>
+                  {mentionCandidates.length > 0 && (
+                    <AgentMentionPickerTriggerButton
+                      onToggle={() => setMentionPickerOpen((prev) => !prev)}
+                      open={mentionPickerOpen}
+                    />
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    onClick={() => {
+                      clearMentionSelection();
+                      onClose();
+                    }}
+                    size="xs"
+                    type="button"
+                    variant="ghost"
+                  >
+                    {t("common.cancel")}
+                  </Button>
+                  <Button size="xs" type="submit">
+                    {t("reader.saveNote")}
+                  </Button>
+                </div>
               </div>
             </EditorPopoverSurface>
           ) : undefined

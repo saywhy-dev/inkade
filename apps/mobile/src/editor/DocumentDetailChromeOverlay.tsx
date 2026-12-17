@@ -157,9 +157,6 @@ export function DocumentFloatingCanvasOverlay({
             onAiRewrite={() =>
               ctrl.setActiveSheet({ kind: "aiAde", initialTab: "rewrite", selection })
             }
-            onDispatchAde={() =>
-              ctrl.setActiveSheet({ kind: "aiAde", initialTab: "ade", selection })
-            }
             onCopyQuote={() => {
               void ctrl.handleCopySelectionQuote(selection, ctrl.handleClearSelection);
             }}

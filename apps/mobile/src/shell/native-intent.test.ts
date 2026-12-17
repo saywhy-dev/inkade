@@ -89,7 +89,7 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
           path: "inkade://threads?ade=codex&threadId=thr_99",
           initial: false,
         }),
-      ).toBe("/threads?ade=codex&threadId=thr_99");
+      ).toBe("/(tabs)/inbox?threadId=thr_99");
     } finally {
       useAppStore.setState({ connection: prevConnection });
       clearPendingDeepLink();
@@ -169,14 +169,14 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
     ).toBeNull();
     expect(
       resolveTabsFloatingFabContext({
-        segments: ["(tabs)", "threads"],
-        pathname: "/threads",
+        segments: ["search"],
+        pathname: "/search",
         keyboardVisible: false,
       }),
     ).toBeNull();
   });
 
-  test("shows the global + FAB on Daily, hides it on Threads, Library trash, and whenever the soft keyboard is visible", () => {
+  test("shows the global + FAB on Daily, hides it on non-tab routes, Library trash, and whenever the soft keyboard is visible", () => {
     expect(
       shouldShowTabsFloatingFab({
         segments: ["(tabs)", "daily"],
@@ -207,15 +207,15 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
     ).toBe(false);
     expect(
       shouldShowTabsFloatingFab({
-        segments: ["(tabs)", "threads"],
-        pathname: "/threads",
+        segments: ["search"],
+        pathname: "/search",
         keyboardVisible: false,
       }),
     ).toBe(false);
     expect(
       shouldShowTabsFloatingFab({
-        segments: ["(tabs)", "threads"],
-        pathname: "/(tabs)/threads",
+        segments: ["doc", "[docId]"],
+        pathname: "/doc/doc_1",
         keyboardVisible: false,
       }),
     ).toBe(false);
@@ -307,7 +307,7 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
     expect(resolveActiveMobileTab(["(tabs)", "library"], "/library")).toBe("library");
     expect(resolveActiveMobileTab(["(tabs)", "tasks"], "/(tabs)/tasks")).toBe("tasks");
     expect(resolveActiveMobileTab(["(tabs)", "tasks"], "/tasks")).toBe("tasks");
-    expect(resolveActiveMobileTab(["threads"], "/threads")).toBe("daily");
+    expect(resolveActiveMobileTab(["search"], "/search")).toBe("daily");
   });
 
   test("M-P1-05 & MA1-13: captures unauthenticated deep links & shares into TTL-bounded pendingDeepLink, replays once, and preserves PDF #page", () => {

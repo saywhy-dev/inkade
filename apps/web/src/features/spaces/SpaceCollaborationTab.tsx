@@ -1,19 +1,21 @@
 import {
   asProjectId,
+  asTaskId,
   type CommentColor,
   type DocumentSummary,
   type EntityCommentListItem,
   type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeDocuments, useInkadeEntityComments } from "@inkade/sdk/react";
+import { inkadeQueryKeys } from "@inkade/sdk";
+import { useInkadeDocuments, useInkadeEntityComments, useSessionCapabilities } from "@inkade/sdk/react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Button,
   Card,
   cn,
   DocumentKindIcon,
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -29,7 +31,10 @@ import {
   SparklesIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
+import { useWorkspaceThreadBindings } from "../../lib/useWorkspaceThreadBindings.ts";
+import { InspectorLiveThreadCapsule } from "../docs/inspector/InspectorLiveThreadCapsule.tsx";
+import { useReadOnlyMode } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
@@ -104,8 +109,12 @@ function SpaceCollabEntityIcon({
 
 function SpaceCollabGroupCard({
   group,
+  isOperatorReadOnly,
+  onMutationSuccess,
 }: {
   readonly group: SpaceCollabGroup;
+  readonly isOperatorReadOnly: boolean;
+  readonly onMutationSuccess: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const navigation = useAppNavigation();
@@ -119,7 +128,11 @@ function SpaceCollabGroupCard({
       navigation.openProject(asProjectId(group.entityId));
       return;
     }
-    navigation.openTasks();
+    navigation.openTasks(
+      group.entityType === "task"
+        ? { taskId: asTaskId(group.entityId), ...(commentId ? { commentId } : {}) }
+        : undefined,
+    );
   };
 
   return (
@@ -165,6 +178,21 @@ function SpaceCollabGroupCard({
         </div>
       </div>
 
+      {group.threads.length > 0 ? (
+        <div className="flex flex-col gap-1.5" data-testid={`collab-threads-${group.entityId}`}>
+          {group.threads.map((binding) => (
+            <InspectorLiveThreadCapsule
+              binding={binding}
+              compact
+              isOperatorReadOnly={isOperatorReadOnly}
+              key={binding.id}
+              onMutationSuccess={onMutationSuccess}
+              onOpenTarget={() => openTarget()}
+            />
+          ))}
+        </div>
+      ) : null}
+
       {group.comments.length > 0 ? (
         <div className="flex flex-col gap-1.5">
           {group.comments.map((comment) => (
@@ -186,17 +214,26 @@ export interface SpaceCollaborationTabProps {
 }
 
 /**
- * Space Collaboration tab focused on document discussions and annotations.
- * AI activity lives in the secondary `/threads` ledger instead of being mirrored here.
+ * Space Collaboration tab uniting active ADE session capsules and open entity comments
+ * inside the Space from the same backend source as `SpaceHubHeader` and `SpaceOverviewDrawer`.
  */
 export function SpaceCollaborationTab({
   spaceId,
   pinnedDocuments = [],
 }: SpaceCollaborationTabProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const navigation = useAppNavigation();
+  const queryClient = useQueryClient();
+  const isReadOnly = useReadOnlyMode();
+  const sessionCapabilities = useSessionCapabilities();
+  const isOperatorReadOnly = Boolean(isReadOnly || sessionCapabilities.isOperatorReadOnly);
+
   const docsQuery = useInkadeDocuments({ spaceId, limit: 200 });
   const commentsQuery = useInkadeEntityComments({ spaceId, status: "open", limit: 100 });
+  const bindingsQuery = useWorkspaceThreadBindings({ spaceId });
+
+  const handleMutationSuccess = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.spaceSummary(spaceId) });
+  }, [queryClient, spaceId]);
 
   const groups = useMemo(
     () =>
@@ -204,14 +241,16 @@ export function SpaceCollaborationTab({
         spaceId,
         spaceDocs: docsQuery.data ?? [],
         pinnedDocuments,
-        bindings: [],
+        bindings: bindingsQuery.data ?? [],
         comments: commentsQuery.data ?? [],
         untitledFallback: t("document.untitledPlaceholder"),
       }),
-    [commentsQuery.data, docsQuery.data, pinnedDocuments, spaceId, t],
+    [bindingsQuery.data, commentsQuery.data, docsQuery.data, pinnedDocuments, spaceId, t],
   );
 
-  const isLoading = commentsQuery.isPending && !commentsQuery.data;
+  const isLoading =
+    (commentsQuery.isPending && !commentsQuery.data) ||
+    (bindingsQuery.isPending && !bindingsQuery.data);
 
   if (isLoading) {
     return (
@@ -226,12 +265,13 @@ export function SpaceCollaborationTab({
     );
   }
 
-  if (commentsQuery.isError && groups.length === 0) {
+  if ((commentsQuery.isError || bindingsQuery.isError) && groups.length === 0) {
     return (
       <ViewLoadErrorCard
         description={t("spaceHub.loadFailedDesc")}
         onRetry={() => {
           void commentsQuery.refetch();
+          void bindingsQuery.refetch();
         }}
         testId="space-collab-error"
         title={t("spaceHub.loadFailedTitle")}
@@ -254,12 +294,6 @@ export function SpaceCollaborationTab({
             <EmptyTitle>{t("spaceHub.emptyCollabTitle")}</EmptyTitle>
             <EmptyDescription>{t("spaceHub.emptyCollabDesc")}</EmptyDescription>
           </EmptyHeader>
-          <EmptyContent>
-            <Button onClick={() => navigation.openThreads()} size="sm" variant="outline">
-              <SparklesIcon className="size-3.5" />
-              <span>{t("spaceHub.viewSpaceAiActivity")}</span>
-            </Button>
-          </EmptyContent>
         </Empty>
       </div>
     );
@@ -271,14 +305,13 @@ export function SpaceCollaborationTab({
         className="mx-auto flex w-full max-w-4xl flex-col gap-3 p-4 lg:p-6"
         data-testid="space-collab-list"
       >
-        <div className="flex justify-end">
-          <Button onClick={() => navigation.openThreads()} size="xs" variant="ghost">
-            <SparklesIcon className="size-3.5" />
-            <span>{t("spaceHub.viewSpaceAiActivity")}</span>
-          </Button>
-        </div>
         {groups.map((group) => (
-          <SpaceCollabGroupCard group={group} key={group.entityKey} />
+          <SpaceCollabGroupCard
+            group={group}
+            isOperatorReadOnly={isOperatorReadOnly}
+            key={group.entityKey}
+            onMutationSuccess={handleMutationSuccess}
+          />
         ))}
       </div>
     </ScrollArea>

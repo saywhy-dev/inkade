@@ -9,6 +9,7 @@ import {
   asLinkId,
   asShareLinkId,
   asSpaceId,
+  asThreadBindingId,
   asWorkspaceId,
   type AttachmentRecord,
   type DocumentAsset,
@@ -22,7 +23,7 @@ import {
   type WorkspaceTagEntry,
 } from "@inkade/core";
 import { DEFAULT_TYPOGRAPHY_PREFS } from "@inkade/editor/core";
-import { InkadeI18nProvider, initInkadeI18n } from "@inkade/i18n";
+import { InkadeI18nProvider, enUS, initInkadeI18n } from "@inkade/i18n";
 import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
 import { createSdkSyncTransport, MemoryOutboxStore, MemoryReplicaStore, SyncEngine } from "@inkade/sync-engine";
 import { Tabs } from "@inkade/ui";
@@ -33,7 +34,14 @@ import {
   waitForCondition,
   type WebDomHarness,
 } from "../../test-utils/dom-harness.ts";
-import { createTestInkadeClient, makeTestDoc, makeTestSpace, WEB_TEST_ISO } from "../../test-utils/factories.ts";
+import {
+  createTestInkadeClient,
+  makeTestBinding,
+  makeTestComment,
+  makeTestDoc,
+  makeTestSpace,
+  WEB_TEST_ISO,
+} from "../../test-utils/factories.ts";
 import { createTestQueryClient, renderWithApp } from "../../test-utils/render-with-app.tsx";
 import {
   buildOutboundRelations,
@@ -1115,6 +1123,114 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
       );
     } finally {
       await panelApp.unmount();
+    }
+  });
+
+  it("uses neutral discussion placeholder when idle and supports @agent mention dispatch in InspectorAnnotationsTab", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+    const dom = harness;
+    const docId = asDocumentId("doc_insp_mention");
+    const doc = makeTestDoc({ id: docId, title: "Mention Doc" });
+    const binding = makeTestBinding({
+      id: asThreadBindingId("bnd_insp_1"),
+      target: { entityType: "document", entityId: docId },
+      adeKind: "codex",
+      title: "Codex Reviewer",
+      status: "running",
+    });
+
+    const createdPayloads: unknown[] = [];
+    const dispatchCalls: unknown[] = [];
+    const queryClient = createTestQueryClient();
+    queryClient.setDefaultOptions({ queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 5 * 60_000 } });
+    queryClient.setQueryData(inkadeQueryKeys.document(docId), doc);
+    queryClient.setQueryData(inkadeQueryKeys.spaces(false), [makeTestSpace({ id: doc.spaceId })]);
+    queryClient.setQueryData(inkadeQueryKeys.propertySchemas({ entityType: "document", scopeType: "space", scopeId: doc.spaceId }), []);
+    queryClient.setQueryData(inkadeQueryKeys.threadBindings({ targetType: "document", targetId: docId }), []);
+    queryClient.setQueryData(inkadeQueryKeys.backlinks(docId), []);
+    queryClient.setQueryData(inkadeQueryKeys.documents({ limit: 300 }), []);
+    queryClient.setQueryData(inkadeQueryKeys.attachments({ entityType: "document", entityId: docId }), []);
+    queryClient.setQueryData(inkadeQueryKeys.shareLinks(docId), []);
+    queryClient.setQueryData(inkadeQueryKeys.bridgeSessions({ status: "online" }), []);
+    queryClient.setQueryData(inkadeQueryKeys.entityComments({ targetType: "document", targetId: docId, limit: 200 }), []);
+
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/dispatch")) {
+        dispatchCalls.push(url);
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              comment: makeTestComment({ id: asEntityCommentId("cmt_new_1"), targetId: docId }),
+              binding: null,
+              wakeEvent: null,
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    });
+    client.comments.create = (input) => {
+      createdPayloads.push(input);
+      return Promise.resolve(
+        makeTestComment({
+          id: asEntityCommentId("cmt_new_1"),
+          targetId: docId,
+          anchorKind: "entity",
+          anchor: null,
+          bodyMarkdown: input.bodyMarkdown ?? "",
+        }),
+      );
+    };
+
+    const app = await renderWithApp(
+      <DocumentInspectorPanel activeTab="annotations" documentId={docId} fallbackDoc={doc} open />,
+      { container: dom.container, client, queryClient },
+    );
+
+    try {
+      const textarea = await waitForCondition(
+        () => dom.container.querySelector<HTMLTextAreaElement>('[data-testid="inspector-doc-discussion-form"] textarea'),
+        { label: "inspector discussion textarea" },
+      );
+      const expectedNeutralPlaceholder =
+        "addDiscussionNeutralPlaceholder" in enUS.document
+          ? String((enUS.document as Readonly<Record<string, unknown>>).addDiscussionNeutralPlaceholder)
+          : "document.addDiscussionNeutralPlaceholder";
+      expect(textarea.placeholder).toBe(expectedNeutralPlaceholder);
+      expect(textarea.placeholder).not.toBe(enUS.document.addDiscussionPlaceholder);
+
+      // Seed active binding -> placeholder flips to Agent copy and @ triggers candidate menu
+      act(() => {
+        queryClient.setQueryData(inkadeQueryKeys.threadBindings({ targetType: "document", targetId: docId }), [binding]);
+      });
+      await waitForCondition(() => textarea.placeholder === enUS.document.addDiscussionPlaceholder, {
+        label: "discussion placeholder flips to agent prompt",
+      });
+
+      act(() => {
+        Reflect.set(dom.window.HTMLTextAreaElement.prototype, "value", "Please inspect @codex", textarea);
+        textarea.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+      });
+      const option = await waitForCondition(
+        () => dom.container.querySelector<HTMLButtonElement>(`[data-testid="marginalia-agent-mention-option-${binding.id}"]`),
+        { label: "@codex mention menu visible in document discussion" },
+      );
+      act(() => {
+        option.click();
+      });
+      const postBtn = dom.container.querySelector<HTMLButtonElement>('[data-testid="inspector-post-discussion-btn"]');
+      act(() => {
+        postBtn?.click();
+      });
+      await waitForCondition(() => createdPayloads.length === 1 && dispatchCalls.length === 1, {
+        label: "discussion created and dispatched to bound session",
+      });
+      expect(createdPayloads[0]).toMatchObject({ bindingId: binding.id });
+    } finally {
+      await queryClient.cancelQueries();
+      await app.unmount();
     }
   });
 });

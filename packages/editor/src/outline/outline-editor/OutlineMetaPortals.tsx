@@ -68,8 +68,8 @@ export function OutlineMetaPortals({
               className="my-0.5 flex flex-wrap items-center gap-1.5 select-none"
               contentEditable={false}
             >
-            {vm.authorType === "agent" && (
-              <Badge size="sm" variant="info">
+            {vm.showAgentBadge && (
+              <Badge data-testid="outline-agent-badge" size="sm" variant="info">
                 <BotIcon className="size-3" />
                 {t("common.actorAgent")}
               </Badge>

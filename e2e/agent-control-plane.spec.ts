@@ -7,7 +7,7 @@ import {
 } from "./fixtures.ts";
 
 test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () => {
-  test("1. Calm Daily Studio and authoritative Inbox/Threads approval, undo, steering & conflict review", async ({
+  test("1. Calm Daily Studio and authoritative Inbox/Inspector approval, undo, steering & conflict review", async ({
     page,
     request,
     seeder,
@@ -153,8 +153,8 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     const [undoRes] = await Promise.all([
       page.waitForResponse(
         (r) =>
-          r.url().includes(`/api/v1/thread-bindings/${waitBindingId}`) &&
-          r.request().method() === "PATCH",
+          r.url().includes(`/api/v1/thread-bindings/${waitBindingId}/undo-approval`) &&
+          r.request().method() === "POST",
       ),
       approvalCard.getByRole("button", { name: "撤销" }).click(),
     ]);
@@ -175,24 +175,24 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
       .first();
     await expect(failedQueueRow).toBeVisible();
 
-    // 4) Conflict Radar and Agent Steering belong to the Threads control room / Inbox detail.
-    await page.goto("/threads");
-    // The radar banner is the status-view entry point; conflict mode replaces it with the review center.
-    await expect(page.locator('[data-slot="conflict-radar-banner"]').first()).toBeVisible();
-    await page.getByRole("button", { name: "冲突雷达" }).first().click();
-    await expect(page.getByText("同一文档").first()).toBeVisible();
-    await page.getByRole("button", { name: "按状态分组" }).first().click();
-
-    const runningRow = page
-      .getByTestId("thread-list-row")
-      .filter({ hasText: `校对流式排版动效-${suffix}` })
+    // 4) Conflict Radar lives in Inbox System tab; live progress steps & Agent Steering belong in Document Inspector.
+    const conflictRow = page
+      .locator(`button[data-inbox-kind="conflict"][data-inbox-row-id^="cfl:document:${dailyDocId}"]`)
       .first();
-    await expect(runningRow).toBeVisible();
-    await runningRow.click();
-    const stepsLog = page.locator('[data-slot="agent-steps-log"]').first();
+    await expect(conflictRow).toBeVisible();
+    await conflictRow.click();
+    await expect(page.locator('[data-slot="conflict-radar-banner"]').first()).toBeVisible();
+    await expect(page.getByText("同一文档").first()).toBeVisible();
+
+    await page.goto("/daily");
+    await page.getByRole("button", { name: "切换右侧上下文检查器" }).click();
+    await page.locator('[data-inspector-tab="activity"]').click();
+    const capsule = page.getByTestId(`live-session-capsule-${runBindingId}`);
+    await expect(capsule).toBeVisible();
+    const stepsLog = capsule.locator('[data-slot="agent-steps-log"]').first();
     await expect(stepsLog).toBeVisible();
     await expect(stepsLog).toContainText("扫描动效 Token 定义");
-    const steerInput = page.getByPlaceholder("发送引导指令给运行中的 Agent…").first();
+    const steerInput = capsule.getByPlaceholder("发送引导指令给运行中的 Agent…");
     await expect(steerInput).toBeVisible();
     await steerInput.fill(`优先验证微脉冲降级-${suffix}`);
     const [steerRes] = await Promise.all([
@@ -201,12 +201,10 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
           r.url().includes(`/api/v1/thread-bindings/${runBindingId}/steer`) &&
           r.request().method() === "POST",
       ),
-      page.getByRole("button", { name: "发送" }).last().click(),
+      capsule.getByRole("button", { name: "发送" }).click(),
     ]);
     expect(steerRes.status(), await steerRes.text()).toBe(200);
-    await expect(page.getByTestId("threads-body-container")).toContainText(
-      `优先验证微脉冲降级-${suffix}`,
-    );
+    await expect(page.getByText("引导指令已加入队列").first()).toBeVisible();
     const persistedSteering = await apiJson<{
       binding: { steeringQueue: ReadonlyArray<{ text: string }> };
     }>(request, "GET", `/api/v1/thread-bindings/${runBindingId}`);
@@ -219,7 +217,7 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     expect(waitBindingId).toMatch(/^bnd_/);
   });
 
-  test("2. Threads Control Room Conflict Mode & Cross-Document Review Center (J/K/Y/N/Z)", async ({
+  test("2. Inbox Conflict Triage & Cross-Document Review Center (J/K/Y/N/Z)", async ({
     page,
     request,
     seeder,
@@ -263,7 +261,7 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     expect(patchRes.status).toBe(200);
     expect(patchRes.body.document.unreadAgentUpdate).toBe(true);
 
-    // Seed two active bindings on the same document so /threads Conflict Radar displays conflict
+    // Seed two active bindings on the same document so Inbox System Conflict Radar displays conflict
     await seeder.createBinding({
       target: { entityType: "document", entityId: docId },
       adeKind: "bb",
@@ -297,18 +295,25 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     expect(stillUnread.status).toBe(200);
     expect(stillUnread.body.document.unreadAgentUpdate).toBe(true);
 
-    await page.goto("/threads");
-
-    await expect(page.locator('[data-slot="conflict-radar-banner"]')).toBeVisible();
-    await page.getByRole("button", { name: /冲突雷达/ }).click();
-    await expect(page.getByText(`跨文档审阅样本-${suffix}`).first()).toBeVisible();
-
     // Topbar no longer shows loud capsule; Inbox badge calmly surfaces unread exceptions in sidebar
+    await page.goto("/inbox");
     await expect(page.locator('[data-slot="topbar-quiet-activity-pill"]')).toHaveCount(0);
     await expect(page.locator('[data-slot="review-center-dialog"]')).toHaveCount(0);
     await expect(
       page.locator('aside[data-slot="app-sidebar"] nav a[href="/inbox"]'),
     ).toContainText(/\d+/);
+
+    await page.getByTestId("inbox-pill-tab-system").click();
+    const conflictRow = page
+      .locator(`button[data-inbox-kind="conflict"][data-inbox-row-id^="cfl:document:${docId}"]`)
+      .first();
+    await expect(conflictRow).toBeVisible();
+    await conflictRow.click();
+    await expect(page.locator('[data-slot="conflict-radar-banner"]')).toBeVisible();
+    await expect(page.getByText(`跨文档审阅样本-${suffix}`).first()).toBeVisible();
+    await page.getByTestId("inbox-conflict-open-diff-btn").click();
+    await expect(page).toHaveURL(new RegExp(`/docs/${docId}`));
+    await expect(page.locator('[data-slot="document-history-review"]')).toBeVisible();
 
     // Inspect unread agent changes calmly in Inbox -> Digest tab (single-key diff + Mark Read & Next)
     await page.goto("/inbox?tab=digest");
@@ -657,8 +662,7 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     await expect(digestRow).toBeVisible();
     await digestRow.click();
 
-    await page.getByRole("button", { name: "更多文档操作" }).click();
-    await page.getByRole("menuitem", { name: "整批撤回" }).click();
+    await page.getByTestId("inbox-digest-undo-batch-btn").click();
     await expect
       .poll(async () => {
         const res = await apiJson<{ document: { contentMarkdown: string } }>(

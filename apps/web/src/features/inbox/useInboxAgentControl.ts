@@ -14,7 +14,7 @@ import type React from "react";
 import { useCallback, useState } from "react";
 import { useThreadBindingControlMutations } from "../agents/useThreadBindingControlMutations.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
-import { formatLocalizedBriefingSummary } from "./briefings-i18n.ts";
+import { formatLocalizedBriefingError, formatLocalizedBriefingSummary } from "./briefings-i18n.ts";
 import type { InboxBatchDigestMetadata, UnifiedInboxEntry } from "./inbox-engine.ts";
 import { isBindingBackedInboxItem } from "./inbox-kind-registry.ts";
 import { useBoundItemMutation } from "./inbox-mutation-helpers.ts";
@@ -70,7 +70,10 @@ function useInboxBriefingMutations(
       onSuccess: (run, vars) => {
         invalidateAllTriageQueries(run.documentId ?? undefined);
         if (run.status === "failed") {
-          inkadeNotifier.error(t("briefings.runFailedToast"), run.errorMessage ?? undefined);
+          inkadeNotifier.error(
+            t("briefings.runFailedToast"),
+            formatLocalizedBriefingError(run.errorMessage, t("inbox.failedSummaryEmpty"), t),
+          );
           return;
         }
         advanceSelectionIfActive(vars.itemId);
@@ -187,6 +190,37 @@ export function useInboxAgentControl({
     },
   );
 
+  const cancelBindingBase = useInkadeMutation<
+    AdeThreadBinding,
+    { readonly bindingId: ThreadBindingId; readonly itemId: string }
+  >(
+    { mutationFn: (client, vars) => client.threadBindings.cancel(vars.bindingId) },
+    {
+      onSuccess: (updated, vars) => {
+        if (updated.status === "canceled" || updated.status === "expired") {
+          advanceSelectionIfActive(vars.itemId);
+        }
+        invalidateAllTriageQueries();
+        inkadeNotifier.success(t("threads.canceledToast"));
+      },
+      onError: (err) => inkadeNotifier.error(t("threads.updateFailed"), err),
+    },
+  );
+  const releaseBindingBase = useInkadeMutation<
+    AdeThreadBinding,
+    { readonly bindingId: ThreadBindingId; readonly itemId: string }
+  >(
+    { mutationFn: (client, vars) => client.threadBindings.release(vars.bindingId) },
+    {
+      onSuccess: (_updated, vars) => {
+        advanceSelectionIfActive(vars.itemId);
+        invalidateAllTriageQueries();
+        inkadeNotifier.success(t("threads.releasedToast"));
+      },
+      onError: (err) => inkadeNotifier.error(t("threads.updateFailed"), err),
+    },
+  );
+
   return {
     steeringDraftById,
     setSteeringDraftById,
@@ -197,6 +231,9 @@ export function useInboxAgentControl({
     steerBindingMutation,
     retryBindingMutation: useBoundItemMutation(retryBindingBase, resolveBindingArg),
     archiveBindingMutation: useBoundItemMutation(archiveBindingBase, resolveBindingArg),
+    cancelBindingMutation: useBoundItemMutation(cancelBindingBase, resolveBindingArg),
+    cancelingBindingId: cancelBindingBase.isPending ? cancelBindingBase.variables?.bindingId : undefined,
+    releaseBindingMutation: useBoundItemMutation(releaseBindingBase, resolveBindingArg),
     ...useInboxBriefingMutations(advanceSelectionIfActive, invalidateAllTriageQueries),
   };
 }

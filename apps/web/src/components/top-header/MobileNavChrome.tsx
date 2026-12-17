@@ -14,7 +14,7 @@ export interface MobileNavChromeProps {
   readonly onOpenQuickCapture: () => void;
 }
 
-const MOBILE_TAB_SPEC_IDS = ["daily", "inbox", "library", "threads"] as const;
+const MOBILE_TAB_SPEC_IDS = ["daily", "tasks", "inbox", "library"] as const;
 const NAV_SPEC_BY_ID = new Map(WORKSPACE_NAV_ITEMS.map((item) => [item.id, item]));
 
 function resolveMobileTabSpecs(): readonly WorkspaceNavItemSpec[] {
@@ -78,7 +78,6 @@ export function MobileNavChrome({
 
   const badgeById: Readonly<Partial<Record<WorkspaceNavItemSpec["id"], number | undefined>>> = {
     inbox: badges.inboxExceptionsCount > 0 ? badges.inboxExceptionsCount : undefined,
-    threads: badges.attentionThreadsCount > 0 ? badges.attentionThreadsCount : undefined,
   };
 
   return (

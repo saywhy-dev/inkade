@@ -47,7 +47,7 @@ export interface UseDocumentActionsParams {
   readonly workspaceDocs: readonly DocumentSummary[];
   readonly canvasRef?: React.RefObject<EditorCanvasWebViewHandle | null> | undefined;
   readonly onOpenAiAde?:
-    | ((initialTab: "rewrite" | "ask" | "ade", selection: DocumentSelectionAnchor) => void)
+    | ((initialTab: "rewrite" | "ask", selection: DocumentSelectionAnchor) => void)
     | undefined;
   readonly onNavigateBack: () => void;
   readonly onNavigateToDocument?: ((documentId: DocumentId) => void | Promise<void>) | undefined;
@@ -257,7 +257,7 @@ function useDocumentSelectionAndCommentActions(
       }
 
       void triggerSelectionHaptic(hapticsEnabled);
-      onOpenAiAde?.(payload.intent === "ask_agent" ? "ade" : "rewrite", {
+      onOpenAiAde?.(payload.intent === "ask_agent" ? "ask" : "rewrite", {
         documentId: payload.documentId,
         quote: cleanQuote,
         ...(payload.prefixContext ? { prefixContext: payload.prefixContext } : {}),

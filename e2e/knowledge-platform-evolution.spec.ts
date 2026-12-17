@@ -262,15 +262,13 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await expect(queueRow).toBeVisible();
     await queueRow.click();
 
-    const rollbackBtn = page.getByRole("button", { name: "更多文档操作" });
+    const rollbackBtn = page.getByTestId("inbox-digest-undo-batch-btn");
     await expect(rollbackBtn).toBeVisible();
-    await rollbackBtn.click();
-    const rollbackItem = page.getByRole("menuitem", { name: "整批撤回" });
-    await expect(rollbackItem).toBeVisible();
+    await expect(rollbackBtn).toHaveAttribute("data-batch-id", batchId);
     const rollbackRespPromise = page.waitForResponse(
       (res) => res.url().includes(`/api/v1/audit/batches/${batchId}/rollback`) && res.status() === 200,
     );
-    await rollbackItem.click();
+    await rollbackBtn.click();
     await rollbackRespPromise;
 
     const after1 = await apiJson<{ document: { contentMarkdown: string } }>(
@@ -652,7 +650,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     expect(exportedMd).toContain("```inkade-view");
   });
 
-  test("T43: /settings/intelligence UI, Ask→ContextPack export & /connect host switcher + Context Pack TokenScope", async ({
+  test("T43: /settings/intelligence UI, Ask→ContextPack export & /settings/integrations host switcher + Context Pack TokenScope", async ({
     context,
     page,
     request,
@@ -735,8 +733,8 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await expect(page.getByTestId("document-export-context-pack-item")).toBeVisible();
     await page.keyboard.press("Escape");
 
-    // /connect host switcher + Context Pack UI & TokenScope isolation
-    await page.goto("/connect");
+    // /settings/integrations host switcher + Context Pack UI & TokenScope isolation
+    await page.goto("/settings/integrations");
     const preBlock = page.locator("pre").first();
     await page.getByRole("button", { name: "Cursor" }).click();
     await expect(preBlock).toContainText("mcpServers");
@@ -1120,8 +1118,8 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await expect(gardenModal).toBeVisible();
 
     const gardenSlug = `garden-${suffix}`;
-    await gardenModal.getByRole("combobox").first().click();
-    await page.getByRole("option", { name: "Research" }).click();
+    await gardenModal.getByRole("button", { name: /所属空间/ }).first().click();
+    await page.getByRole("option", { name: /Research/i }).click();
     await gardenModal.getByPlaceholder("例如：产品与工程笔记花园").fill(`Garden ${suffix}`);
     await gardenModal.getByPlaceholder("engineering-notes").fill(gardenSlug);
     await gardenModal.getByRole("checkbox", { name: /Public Badge/ }).click();
@@ -1227,14 +1225,13 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     expect(runJson.run.batchId).toBeTruthy();
     await expect(page.locator('[data-slot="approval-card"]')).toHaveCount(0);
 
-    // /inbox Digest attributes run -> Undo Batch (pane-header overflow menu) reverts the Daily nodes
+    // /inbox Digest attributes run -> Undo Batch (prominent action bar) reverts the Daily nodes
     await page.goto("/inbox");
     await page.getByRole("button", { name: /静默动态/ }).click();
     const briefingDigestRow = page.locator('button[data-inbox-kind="digest"]').first();
     await expect(briefingDigestRow).toBeVisible();
     await briefingDigestRow.click();
-    await page.getByRole("button", { name: "更多文档操作" }).click();
-    await page.getByRole("menuitem", { name: "整批撤回" }).click();
+    await page.getByTestId("inbox-digest-undo-batch-btn").click();
 
     const today = getTodayLocalDate();
     const dailyAfterUndo = await apiJson<{
@@ -1255,13 +1252,15 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await page.goto("/inbox");
     await page.getByTestId("inbox-pill-tab-system").click();
     await expect(page.getByText("简报异常").first()).toBeVisible();
-    await expect(page.getByText(`Simulated T46 provider failure ${suffix}`).first()).toBeVisible();
+    await expect(page.getByText(`E2E晨报-${suffix}`).first()).toBeVisible();
+    await expect(page.getByText("定时简报执行失败").first()).toBeVisible();
+    await expect(page.getByText(`Simulated T46 provider failure ${suffix}`)).toHaveCount(0);
 
     const dismissResp = page.waitForResponse(
       (res) => res.url().includes("/api/v1/briefings/runs/") && res.url().includes("/dismiss"),
     );
     await page.getByRole("button", { name: "忽略异常" }).first().click();
     await dismissResp;
-    await expect(page.getByText(`Simulated T46 provider failure ${suffix}`)).toHaveCount(0);
+    await expect(page.getByText(`E2E晨报-${suffix}`)).toHaveCount(0);
   });
 });

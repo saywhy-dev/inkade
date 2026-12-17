@@ -22,7 +22,6 @@ import type {
 import type { SpaceSearchParams } from "../features/spaces/space-search.ts";
 import type { SpaceHubTab } from "../features/spaces/types.ts";
 import type { TasksViewUrlState } from "../features/tasks/TasksView.tsx";
-import type { ThreadsViewUrlState } from "../features/threads/ThreadsView.tsx";
 import { lazyNamed } from "./lazy-named.ts";
 
 const LazyDailyOutlineView = lazyNamed(
@@ -52,10 +51,6 @@ const LazySpaceHubView = lazyNamed(
 export const LazyDocumentWorkspaceHost = lazyNamed(
   () => import("../features/docs/DocumentWorkspaceHost.tsx"),
   "DocumentWorkspaceHost",
-);
-const LazyThreadsView = lazyNamed(
-  () => import("../features/threads/ThreadsView.tsx"),
-  "ThreadsView",
 );
 const LazyInboxView = lazyNamed(
   () => import("../features/inbox/InboxView.tsx"),
@@ -290,39 +285,6 @@ export function SpaceHubRouteView({
       urlState={urlState}
     />
   );
-}
-
-function buildThreadsRouteSearch(
-  prev: ThreadsViewUrlState | undefined,
-  patch: Partial<ThreadsViewUrlState>,
-) {
-  const merged = buildPatchedSearch(prev, patch);
-  return {
-    ...(merged.mode ? { mode: merged.mode } : {}),
-    ...(merged.host ? { host: merged.host } : {}),
-    ...(merged.q ? { q: merged.q } : {}),
-    ...(merged.selectedId ? { selectedId: merged.selectedId } : {}),
-    ...(merged.askView && merged.askView !== "all" ? { askView: merged.askView } : {}),
-  };
-}
-
-export function ThreadsRouteView({
-  urlState,
-}: {
-  readonly urlState?: ThreadsViewUrlState | undefined;
-}): React.ReactElement {
-  const navigate = useNavigate();
-  const handleUrlStateChange = useCallback(
-    (patch: Partial<ThreadsViewUrlState>) => {
-      void navigate({
-        to: "/threads",
-        search: (prev) => buildThreadsRouteSearch(prev as ThreadsViewUrlState, patch),
-        replace: true,
-      });
-    },
-    [navigate],
-  );
-  return <LazyThreadsView onUrlStateChange={handleUrlStateChange} urlState={urlState} />;
 }
 
 function buildProjectsRouteSearch(

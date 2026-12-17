@@ -10,10 +10,8 @@ import {
 import { InlineTrackChangesViewer } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Card, DocumentKindIcon, Kbd } from "@inkade/ui";
-import { ArchiveIcon, CheckIcon, RotateCcwIcon } from "@inkade/ui/icons";
+import { ArchiveIcon, CheckIcon, GitDiffIcon, RotateCcwIcon } from "@inkade/ui/icons";
 import type React from "react";
-import type { EntityActionSpec } from "../shell/entity-actions.ts";
-import { EntityMoreActionsMenu } from "../shell/EntityContextMenu.tsx";
 import { getWorkspaceShortcutChord } from "../shell/workspace-shortcuts-registry.ts";
 import { InboxDetailShell } from "./InboxDetailShell.tsx";
 import { InboxUndoBatchConflictBanner } from "./InboxDocumentActions.tsx";
@@ -24,6 +22,7 @@ interface InboxDigestDetailViewProps {
   readonly item: Extract<UnifiedInboxItem, { kind: "digest" }>;
   readonly fullDoc: DocumentRecord | null;
   readonly detailPending: boolean;
+  readonly isReadOnly?: boolean | undefined;
   readonly reviewRevisionsPending: boolean;
   readonly latestReviewRevision: DocumentRevision | null;
   readonly previousReviewRevision: DocumentRevision | null;
@@ -49,6 +48,7 @@ interface InboxDigestDetailViewProps {
   readonly onApplyReview: (doc: DocumentRecord, resolvedMarkdown: string) => void;
   readonly onMarkRead: (docId: DocumentId) => void;
   readonly onArchiveOut: (doc: DocumentSummary) => void;
+  readonly onOpenDocumentDiff?: ((docId: DocumentId) => void) | undefined;
   readonly onUndoBatch?: ((batchId: AuditBatchId, force?: boolean) => void) | undefined;
   readonly onDismissRollbackConflict?: (() => void) | undefined;
 }
@@ -56,12 +56,13 @@ interface InboxDigestDetailViewProps {
 function InboxDigestHeaderActions(props: InboxDigestDetailViewProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const doc = props.item.doc;
+  const isReadOnly = props.isReadOnly === true;
   return (
     <div className="flex min-w-0 items-center gap-1.5">
       {props.metaControls}
-      {props.moveToSpaceMenu}
-      {props.quickEditButton}
-      {props.canArchiveClip ? (
+      {!isReadOnly ? props.moveToSpaceMenu : null}
+      {!isReadOnly ? props.quickEditButton : null}
+      {!isReadOnly && props.canArchiveClip ? (
         <Button
           aria-label={t("inbox.archiveOut")}
           loading={props.archiveOutPending}
@@ -75,42 +76,85 @@ function InboxDigestHeaderActions(props: InboxDigestDetailViewProps): React.Reac
           <Kbd className="hidden 2xl:inline-flex">{getWorkspaceShortcutChord("inbox-dismiss")}</Kbd>
         </Button>
       ) : null}
-      <Button
-        aria-label={t("reviewCenter.markReadAndNext")}
-        loading={props.markReadPending}
-        onClick={() => props.onMarkRead(doc.id)}
-        size="xs"
-        title={t("reviewCenter.markReadAndNext")}
-        variant="secondary"
-      >
-        <CheckIcon />
-        <span className="hidden lg:inline">{t("reviewCenter.markReadAndNext")}</span>
-      </Button>
+      {!isReadOnly ? (
+        <Button
+          aria-label={t("reviewCenter.markReadAndNext")}
+          loading={props.markReadPending}
+          onClick={() => props.onMarkRead(doc.id)}
+          size="xs"
+          title={t("reviewCenter.markReadAndNext")}
+          variant="secondary"
+        >
+          <CheckIcon />
+          <span className="hidden lg:inline">{t("reviewCenter.markReadAndNext")}</span>
+        </Button>
+      ) : null}
       {props.openFullDocButton}
     </div>
   );
 }
 
-function InboxDigestOverflowActions(props: InboxDigestDetailViewProps): React.ReactElement | null {
+function InboxDigestProminentActionsBar(
+  props: InboxDigestDetailViewProps,
+): React.ReactElement | null {
   const { t } = useInkadeTranslation();
-  if (!props.item.batchId || !props.onUndoBatch) return null;
-  const items: EntityActionSpec[] = [
-    {
-      kind: "item",
-      id: "undo-batch",
-      label: t("inbox.undoBatch"),
-      icon: <RotateCcwIcon className="size-3.5" />,
-      disabled: props.undoBatchPending,
-      onSelect: () => props.item.batchId && props.onUndoBatch?.(props.item.batchId),
-    },
-  ];
+  const doc = props.item.doc;
+  const isReadOnly = props.isReadOnly === true;
+  const canUndoBatch = Boolean(!isReadOnly && props.item.batchId && props.onUndoBatch);
+  const canOpenDiff = Boolean(props.onOpenDocumentDiff);
+  if (!canUndoBatch && !canOpenDiff) return null;
+  const summaryText =
+    props.latestReviewRevision?.changeSummary === "Initial version"
+      ? t("inbox.initialVersion")
+      : (props.latestReviewRevision?.changeSummary ??
+        formatLocalizedBriefingSummary(props.item.batchSummary, "", t));
+
   return (
-    <EntityMoreActionsMenu
-      items={items}
-      label={t("document.moreActionsAria")}
-      size="icon-xs"
-      testId="inbox-digest-more-actions"
-    />
+    <Card
+      className="flex-row flex-wrap items-center justify-between gap-2 bg-card/60 px-4 py-2.5"
+      data-slot="inbox-digest-actions-bar"
+      data-testid="inbox-digest-actions-bar"
+    >
+      <div className="min-w-0 flex-1 text-xs text-muted-foreground">
+        {summaryText ? (
+          <span className="block truncate font-medium text-foreground">{summaryText}</span>
+        ) : (
+          <span>{t("inbox.kindDigest")}</span>
+        )}
+      </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+        {canOpenDiff ? (
+          <Button
+            data-testid="inbox-digest-view-diff-btn"
+            onClick={() => props.onOpenDocumentDiff?.(doc.id)}
+            size="xs"
+            title={t("reader.viewDiff")}
+            variant="secondary"
+          >
+            <GitDiffIcon />
+            <span>{t("reader.viewDiff")}</span>
+          </Button>
+        ) : null}
+        {canUndoBatch ? (
+          <Button
+            data-batch-id={props.item.batchId}
+            data-testid="inbox-digest-undo-batch-btn"
+            loading={props.undoBatchPending}
+            onClick={() => {
+              if (!isReadOnly && props.item.batchId) {
+                props.onUndoBatch?.(props.item.batchId);
+              }
+            }}
+            size="xs"
+            title={t("reader.quietUndoBatch")}
+            variant="outline"
+          >
+            <RotateCcwIcon />
+            <span>{t("reader.quietUndoBatch")}</span>
+          </Button>
+        ) : null}
+      </div>
+    </Card>
   );
 }
 
@@ -163,7 +207,6 @@ export function InboxDigestDetailView(props: InboxDigestDetailViewProps): React.
     <InboxDetailShell
       bodyClassName="gap-6"
       contentWidthClassName={props.hasReviewDiff ? "max-w-4xl" : "max-w-[72ch]"}
-      headerOverflow={<InboxDigestOverflowActions {...props} />}
       headerLeft={
         <>
           {props.backButton}
@@ -181,7 +224,8 @@ export function InboxDigestDetailView(props: InboxDigestDetailViewProps): React.
       }
       headerRight={<InboxDigestHeaderActions {...props} />}
     >
-      {props.activeBatchConflict && props.onUndoBatch && (
+      <InboxDigestProminentActionsBar {...props} />
+      {!props.isReadOnly && props.activeBatchConflict && props.onUndoBatch && (
         <InboxUndoBatchConflictBanner
           conflictPrompt={props.activeBatchConflict}
           onDismiss={props.onDismissRollbackConflict}
