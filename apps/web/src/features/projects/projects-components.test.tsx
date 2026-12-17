@@ -2,11 +2,14 @@ import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
   asDocumentId,
+  asLinkId,
   asProjectId,
   asProjectMilestoneId,
   asSpaceId,
   asTaskId,
   asWorkflowStateId,
+  asWorkspaceId,
+  type EntityLinkRecord,
   type ProjectMilestoneRecord,
 } from "@inkade/core";
 import {
@@ -38,6 +41,7 @@ import { CreateProjectDialog } from "./CreateProjectDialog.tsx";
 import { ProjectGuidancePanel } from "./ProjectGuidancePanel.tsx";
 import { ProjectMainDocumentSection } from "./ProjectMainDocumentSection.tsx";
 import { ProjectMilestonesSection } from "./ProjectMilestonesSection.tsx";
+import { ProjectRelatedDocumentsSection } from "./ProjectRelatedDocumentsSection.tsx";
 import { ProjectTasksSection } from "./ProjectTasksSection.tsx";
 import { computeProjectTaskStats, deriveProjectKeyPrefix } from "./project-presenters.ts";
 
@@ -451,5 +455,103 @@ describe("Projects V2 presenters and components", () => {
     } finally {
       await app.unmount();
     }
+  });
+
+  it("ProjectRelatedDocumentsSection lists linked docs, unlinks, and creates a linked related doc", async () => {
+    harness = installDom();
+    const space = makeTestSpace({ id: asSpaceId("spc_rel_docs"), name: "Related Space" });
+    const project = makeTestProject({ id: asProjectId("prj_rel_docs"), spaceId: space.id, name: "Rel Proj" });
+    const existingDoc = makeTestDoc({
+      id: asDocumentId("doc_rel_existing"),
+      spaceId: space.id,
+      title: "Architecture Spec",
+    });
+    const newDoc = makeTestDoc({
+      id: asDocumentId("doc_rel_created"),
+      spaceId: space.id,
+      title: "Untitled",
+    });
+
+    let links: EntityLinkRecord[] = [
+      {
+        id: asLinkId("lnk_rel_1"),
+        workspaceId: asWorkspaceId("ws_default"),
+        srcType: "project",
+        srcId: project.id,
+        srcSpaceId: space.id,
+        dstType: "document",
+        dstId: existingDoc.id,
+        dstSpaceId: space.id,
+        dstUnresolvedKey: null,
+        relationKind: "relates_to",
+        anchor: null,
+        reanchorStatus: "anchored",
+        version: 1,
+        createdAt: WEB_TEST_ISO,
+        updatedAt: WEB_TEST_ISO,
+      },
+    ];
+    let createdDocCalls = 0;
+    let unlinkedId: string | null = null;
+
+    const client = createTestInkadeClient();
+    client.links.list = () => Promise.resolve(links);
+    client.links.delete = (linkId) => {
+      unlinkedId = linkId;
+      links = links.filter((l) => l.id !== linkId);
+      return Promise.resolve();
+    };
+    client.links.create = (input) => {
+      const createdLink: EntityLinkRecord = {
+        id: asLinkId("lnk_rel_2"),
+        workspaceId: asWorkspaceId("ws_default"),
+        srcType: input.srcType,
+        srcId: input.srcId,
+        srcSpaceId: space.id,
+        dstType: input.dstType ?? null,
+        dstId: input.dstId ?? null,
+        dstSpaceId: space.id,
+        dstUnresolvedKey: null,
+        relationKind: input.relationKind ?? "relates_to",
+        anchor: null,
+        reanchorStatus: "anchored",
+        version: 1,
+        createdAt: WEB_TEST_ISO,
+        updatedAt: WEB_TEST_ISO,
+      };
+      links = [...links, createdLink];
+      return Promise.resolve(createdLink);
+    };
+    client.documents.create = () => {
+      createdDocCalls += 1;
+      return Promise.resolve(newDoc);
+    };
+
+    const router = mountRouter(
+      <ProjectRelatedDocumentsSection
+        project={project}
+        readonly={false}
+        spaceArticles={[existingDoc, newDoc]}
+      />,
+    );
+    rendered = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+
+    await waitForCondition(
+      () => (harness!.container.textContent ?? "").includes("Architecture Spec"),
+      { label: "linked related doc rendered" },
+    );
+
+    clickEl(harness.container.querySelector(`[data-testid="project-related-doc-unlink-${existingDoc.id}"]`));
+    await waitForCondition(() => unlinkedId === "lnk_rel_1" && links.length === 0, {
+      label: "related doc unlinked",
+    });
+
+    clickEl(harness.container.querySelector('[data-testid="project-related-doc-create"]'));
+    await waitForCondition(() => createdDocCalls === 1 && links.some((l) => l.dstId === newDoc.id), {
+      label: "related doc created and linked",
+    });
   });
 });
