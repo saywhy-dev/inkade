@@ -1,18 +1,23 @@
-import { createRootRoute, Outlet, useRouterState } from "@tanstack/react-router";
+import {
+  createRootRouteWithContext,
+  lazyRouteComponent,
+  Outlet,
+  useRouterState,
+} from "@tanstack/react-router";
 import { Suspense } from "react";
 import { AuthLoadingSkeleton } from "../components/auth/AuthLoadingSkeleton.tsx";
 import { AuthGate } from "../components/AuthGate.tsx";
 import { RouteContentFallback } from "../components/RouteContentFallback.tsx";
-import { lazyNamed } from "./lazy-named.ts";
 import { InkadeRouteErrorFallback } from "./RouteErrorFallback.tsx";
+import type { WebRouterContext } from "./router-context.ts";
 import { useDocumentTitleSync } from "./useDocumentTitleSync.ts";
 
-const LazyAuthenticatedWorkspaceRoot = lazyNamed(
+const LazyAuthenticatedWorkspaceRoot = lazyRouteComponent(
   () => import("./AuthenticatedWorkspaceRoot.tsx"),
   "AuthenticatedWorkspaceRoot",
 );
 
-export const rootRoute = createRootRoute({
+export const rootRoute = createRootRouteWithContext<WebRouterContext>()({
   errorComponent: InkadeRouteErrorFallback,
   component: function RootRouteComponent() {
     useDocumentTitleSync();

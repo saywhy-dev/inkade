@@ -1,11 +1,12 @@
-import type {
-  AdeThreadBinding,
-  AuditBatchId,
-  DocumentKind,
-  DocumentSummary,
-  EntityRef,
-  Space,
-  SpaceId,
+import {
+  asDocumentId,
+  type AdeThreadBinding,
+  type AuditBatchId,
+  type DocumentKind,
+  type DocumentSummary,
+  type EntityRef,
+  type Space,
+  type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { LegendList } from "@legendapp/list/react-native";
@@ -18,6 +19,10 @@ import {
   MobileEmptyState,
   useTabDockBottomPadding,
 } from "../../components/native/index.ts";
+import {
+  usePrefetchMobileDocument,
+  type MobileDocumentPrefetchTarget,
+} from "../../lib/mobile-doc-prefetch.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { buildThemeListExtraData } from "../../theme/tokens.ts";
 import type {
@@ -26,6 +31,41 @@ import type {
   MobileInboxEntry,
 } from "./inbox-helpers.ts";
 import { InboxTriageRow } from "./InboxTriageRow.tsx";
+
+function resolveInboxEntryPrefetchTarget(
+  entry: MobileInboxEntry,
+): MobileDocumentPrefetchTarget | null {
+  switch (entry.kind) {
+    case "clip":
+    case "digest":
+      return {
+        documentId: entry.doc.id,
+        spaceIdHint: entry.doc.spaceId,
+        tagsHint: entry.doc.tags,
+      };
+    case "comment_reply":
+      return entry.reply.targetType === "document"
+        ? {
+            documentId: asDocumentId(entry.reply.targetId),
+            spaceIdHint: entry.reply.spaceId,
+          }
+        : null;
+    case "approval":
+    case "failed_binding":
+      return entry.binding.target.entityType === "document"
+        ? {
+            documentId: asDocumentId(entry.binding.target.entityId),
+            spaceIdHint: entry.binding.spaceId,
+          }
+        : null;
+    case "conflict":
+      return entry.conflict?.target.entityType === "document"
+        ? { documentId: asDocumentId(entry.conflict.target.entityId) }
+        : null;
+    case "briefing_failed":
+      return null;
+  }
+}
 
 export interface InboxTriageListProps {
   readonly isPending: boolean;
@@ -110,6 +150,7 @@ export function InboxTriageList({
 }: InboxTriageListProps): React.ReactElement {
   const { t, i18n } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const prefetchDocument = usePrefetchMobileDocument();
   const resolvedBottomPadding = useTabDockBottomPadding();
 
   const handleStartCapture = useCallback(() => {
@@ -141,6 +182,7 @@ export function InboxTriageList({
   const renderInboxRow = useCallback(
     ({ item }: { readonly item: MobileInboxEntry }) => {
       const doc = item.kind === "clip" || item.kind === "digest" ? item.doc : null;
+      const prefetchTarget = resolveInboxEntryPrefetchTarget(item);
       return (
         <InboxTriageRow
           entry={item}
@@ -151,6 +193,13 @@ export function InboxTriageList({
           hapticsEnabled={hapticsEnabled}
           isOperatorReadOnly={isOperatorReadOnly}
           readingProgress={doc ? readingProgressMap[doc.id] : undefined}
+          onPressIn={
+            prefetchTarget
+              ? () => {
+                  void prefetchDocument(prefetchTarget);
+                }
+              : undefined
+          }
           onOpenClip={onOpenClip}
           onArchive={onArchive}
           onMove={onMove}
@@ -197,6 +246,7 @@ export function InboxTriageList({
       onUndoBindingApproval,
       onUndoDigestBatch,
       onUnsnooze,
+      prefetchDocument,
       readingProgressMap,
       spaceById,
       spaces,

@@ -1,9 +1,8 @@
-import { createRoute, Navigate, type StaticDataRouteOption } from "@tanstack/react-router";
+import { createRoute, lazyRouteComponent, Navigate, type StaticDataRouteOption } from "@tanstack/react-router";
 import { settingsSearchSchema, type SettingsSearchParams } from "../features/shell/route-search.ts";
 import { resolveSettingsSection } from "../pages/settings/types.ts";
-import { lazyNamed } from "./lazy-named.ts";
 import { rootRoute } from "./root-route.tsx";
-import { LazySettingsPage } from "./route-views.tsx";
+import { LazySettingsPage, withRoutePreload } from "./route-views.tsx";
 
 const SETTINGS_ROUTE_STATIC_DATA: StaticDataRouteOption = {
   hasViewHeader: false,
@@ -21,7 +20,7 @@ const MOBILE_EDITOR_ROUTE_STATIC_DATA: StaticDataRouteOption = {
   rightRailCapabilities: [],
 };
 
-const LazyMobileEditorCanvasPage = lazyNamed(
+const LazyMobileEditorCanvasPage = lazyRouteComponent(
   () => import("@inkade/editor-host"),
   "MobileEditorCanvasPage",
 );
@@ -50,33 +49,42 @@ const settingsSectionRoute = createRoute({
   staticData: SETTINGS_ROUTE_STATIC_DATA,
   validateSearch: (search: Record<string, unknown>): SettingsSearchParams =>
     settingsSearchSchema.parse(search),
-  component: function SettingsSectionRouteComponent() {
-    const { section } = settingsSectionRoute.useParams();
-    const resolved = resolveSettingsSection(section);
-    if (section !== resolved) {
-      return <Navigate params={{ section: resolved }} replace to="/settings/$section" />;
-    }
-    return <LazySettingsPage section={resolved} />;
-  },
+  component: withRoutePreload(
+    function SettingsSectionRouteComponent() {
+      const { section } = settingsSectionRoute.useParams();
+      const resolved = resolveSettingsSection(section);
+      if (section !== resolved) {
+        return <Navigate params={{ section: resolved }} replace to="/settings/$section" />;
+      }
+      return <LazySettingsPage section={resolved} />;
+    },
+    LazySettingsPage,
+  ),
 });
 
 const mobileEditorPreloadRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/mobile-editor/preload",
   staticData: MOBILE_EDITOR_ROUTE_STATIC_DATA,
-  component: function MobileEditorPreloadRouteComponent() {
-    return <LazyMobileEditorCanvasPage docId="__preload__" />;
-  },
+  component: withRoutePreload(
+    function MobileEditorPreloadRouteComponent() {
+      return <LazyMobileEditorCanvasPage docId="__preload__" />;
+    },
+    LazyMobileEditorCanvasPage,
+  ),
 });
 
 const mobileEditorDocRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/mobile-editor/$docId",
   staticData: MOBILE_EDITOR_ROUTE_STATIC_DATA,
-  component: function MobileEditorDocRouteComponent() {
-    const { docId } = mobileEditorDocRoute.useParams();
-    return <LazyMobileEditorCanvasPage docId={docId} />;
-  },
+  component: withRoutePreload(
+    function MobileEditorDocRouteComponent() {
+      const { docId } = mobileEditorDocRoute.useParams();
+      return <LazyMobileEditorCanvasPage docId={docId} />;
+    },
+    LazyMobileEditorCanvasPage,
+  ),
 });
 
 export const settingsAndMobileRoutes = [

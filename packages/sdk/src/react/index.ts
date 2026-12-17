@@ -55,6 +55,10 @@ export {
   type ReplicaEntityWriteMeta,
 } from "./replica/replica-readers.ts";
 export {
+  readReplicaProjectsWithTaskStats,
+  readReplicaProjectWithTaskStats,
+} from "./replica/replica-project-stats.ts";
+export {
   readReplicaTask,
   readReplicaTaskPage,
   readReplicaTasks,

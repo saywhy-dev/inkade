@@ -9,6 +9,7 @@ import {
   hydrateQueryClientFromReplica,
   SyncEngineProvider,
   useInkadeWhoami,
+  useOptionalSyncEngine,
   useSyncConflicts,
   useSyncDeadLetters,
   useSyncDiagnostics,
@@ -36,6 +37,10 @@ import {
 import type { OfflineSyncControlProps } from "./types.ts";
 import { useConflictDrawerControl } from "./useConflictDrawerControl.ts";
 import { useSyncPermissionRevocationSignal } from "./useSyncPermissionRevocation.ts";
+import {
+  clearActiveWebRouterSyncSnapshotIfMatch,
+  setActiveWebRouterSyncSnapshot,
+} from "../../router/router-context.ts";
 import {
   useWebSyncActions,
   useWebSyncSnapshot,
@@ -557,6 +562,7 @@ export function WebSyncProvider({
       rebaseRegistry={rebaseRegistry}
       replicaStore={isLocalStorageDegraded ? null : runtime.replicaStore}
     >
+      <WebSyncRouterContextRegistrar />
       {!isLocalStorageDegraded ? <SyncPermissionRevocationWatcher queryClient={queryClient} /> : null}
       <WebSyncActionsContext.Provider value={actionsValue}>
         <WebSyncVolatileStateProvider
@@ -571,6 +577,21 @@ export function WebSyncProvider({
       </WebSyncActionsContext.Provider>
     </SyncEngineProvider>
   );
+}
+
+function WebSyncRouterContextRegistrar(): null {
+  const syncCtx = useOptionalSyncEngine();
+  useEffect(() => {
+    const snapshot = {
+      syncCtx,
+      replicaStore: syncCtx?.replicaStore ?? null,
+    };
+    setActiveWebRouterSyncSnapshot(snapshot);
+    return () => {
+      clearActiveWebRouterSyncSnapshotIfMatch(snapshot);
+    };
+  }, [syncCtx]);
+  return null;
 }
 
 export function useOfflineSyncControlProps(): OfflineSyncControlProps | undefined {

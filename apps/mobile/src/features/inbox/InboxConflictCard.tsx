@@ -24,6 +24,7 @@ export interface InboxConflictCardProps {
   readonly entry: MobileInboxConflictEntry;
   readonly locale: string;
   readonly isOperatorReadOnly?: boolean | undefined;
+  readonly onPressIn?: (() => void) | undefined;
   readonly onOpenConflict?: ((entry: MobileInboxConflictEntry) => void) | undefined;
   readonly onCancelBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onArchiveBinding?: ((binding: AdeThreadBinding) => void) | undefined;
@@ -41,6 +42,7 @@ export function InboxConflictCard({
   entry,
   locale,
   isOperatorReadOnly = false,
+  onPressIn,
   onOpenConflict,
   onCancelBinding,
   onArchiveBinding,
@@ -213,6 +215,7 @@ export function InboxConflictCard({
         { key: "kind", label: t("inbox.kindConflict"), tone: "warning" },
         { key: "time", label: formatRelativeTime(entry.sortAt, { locale }), tone: "default" },
       ]}
+      onPressIn={onPressIn}
       onPress={openTargetDiff}
     />
   );

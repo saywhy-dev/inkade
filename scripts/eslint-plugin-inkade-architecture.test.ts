@@ -1238,4 +1238,60 @@ export async function badFetch() {
     );
     expect(exemptTestFile).toEqual([]);
   });
+
+  it("enforces no-router-react-lazy in apps/web/src/router* while allowing lazyRouteComponent, route.lazy(), lazy-named.ts, and router tests", async () => {
+    const reactLazyViolation = await lintSnippet(
+      "inkade-arch/no-router-react-lazy",
+      `import React, { lazy } from "react";
+import { lazyNamed } from "./lazy-named.ts";
+export const A = React.lazy(() => import("./A.tsx"));
+export const B = lazy(() => import("./B.tsx"));
+export const C = lazyNamed(() => import("./C.tsx"), "C");
+`,
+      "apps/web/src/router/route-views.tsx",
+    );
+    expect(reactLazyViolation).toHaveLength(5);
+    expect(reactLazyViolation[0]).toContain("lazyRouteComponent");
+
+    const routerRootViolation = await lintSnippet(
+      "inkade-arch/no-router-react-lazy",
+      `import { lazyNamed } from "./router/lazy-named.ts";
+export const Bad = lazyNamed(() => import("./Bad.tsx"), "Bad");
+`,
+      "apps/web/src/router.tsx",
+    );
+    expect(routerRootViolation).toHaveLength(2);
+
+    const nativeTanstackRouterAllowed = await lintSnippet(
+      "inkade-arch/no-router-react-lazy",
+      `import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
+export const LazyComp = lazyRouteComponent(() => import("./Good.tsx"), "Good");
+export function wireLazy(route: { lazy: (fn: () => Promise<unknown>) => unknown }) {
+  return route.lazy(() => import("./Good.lazy.tsx"));
+}
+`,
+      "apps/web/src/router/route-views.tsx",
+    );
+    expect(nativeTanstackRouterAllowed).toEqual([]);
+
+    const lazyNamedHelperFileAllowed = await lintSnippet(
+      "inkade-arch/no-router-react-lazy",
+      `import { lazy } from "react";
+export function lazyNamed(loader: () => Promise<Record<string, unknown>>, name: string) {
+  return lazy(async () => ({ default: (await loader())[name] as never }));
+}
+`,
+      "apps/web/src/router/lazy-named.ts",
+    );
+    expect(lazyNamedHelperFileAllowed).toEqual([]);
+
+    const exemptRouterTest = await lintSnippet(
+      "inkade-arch/no-router-react-lazy",
+      `import { lazy } from "react";
+export const MockLazy = lazy(() => Promise.resolve({ default: () => null }));
+`,
+      "apps/web/src/router/route-views.test.tsx",
+    );
+    expect(exemptRouterTest).toEqual([]);
+  });
 });

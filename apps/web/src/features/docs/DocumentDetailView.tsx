@@ -152,7 +152,17 @@ function DetailScrollCanvas({
               state={state}
             />
             {Boolean(state.documentId) && !stage.pdfAsset && (
-              <EmbeddedDocumentBacklinks doc={doc} isReadOnly={state.isReadOnly} onNavigate={(sourceDocumentId, sourceNodeId) => navigation.openDocument(sourceDocumentId, sourceNodeId ? { nodeId: sourceNodeId } : undefined)} scopeDocumentIds={relatedScopeDocumentIds} spaces={state.spaces} workspaceDocs={state.workspaceDocs} />
+              <EmbeddedDocumentBacklinks
+                doc={doc}
+                isReadOnly={state.isReadOnly}
+                onExpandedChange={state.dialogs.setBacklinksExpanded}
+                onNavigate={(sourceDocumentId, sourceNodeId) =>
+                  navigation.openDocument(sourceDocumentId, sourceNodeId ? { nodeId: sourceNodeId } : undefined)
+                }
+                scopeDocumentIds={relatedScopeDocumentIds}
+                spaces={state.spaces}
+                workspaceDocs={state.workspaceDocs}
+              />
             )}
           </div>
         </DocumentCanvasFrame>

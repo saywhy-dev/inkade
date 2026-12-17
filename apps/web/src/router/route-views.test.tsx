@@ -1,6 +1,15 @@
 import "../test-utils/bootstrap-dom.ts";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { asSpaceId, type DocumentKind } from "@inkade/core";
+import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test";
+import {
+  asDocumentId,
+  asOutlineNodeId,
+  asProjectId,
+  asSpaceId,
+  asTaskId,
+  type DocumentKind,
+} from "@inkade/core";
+import { inkadeQueryKeys, InkadeApiError } from "@inkade/sdk";
+import { MemoryReplicaStore } from "@inkade/sync-engine";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -21,13 +30,34 @@ import {
   waitForCondition,
   type WebDomHarness,
 } from "../test-utils/dom-harness.ts";
-import { createTestInkadeClient, makeTestDoc, makeTestSpace } from "../test-utils/factories.ts";
-import { renderWithApp, type RenderedAppHandle } from "../test-utils/render-with-app.tsx";
 import {
+  createTestInkadeClient,
+  makeTestDoc,
+  makeTestNode,
+  makeTestProject,
+  makeTestSpace,
+  makeTestTask,
+  makeTestWorkflowState,
+  WEB_TEST_ISO,
+} from "../test-utils/factories.ts";
+import {
+  createTestQueryClient,
+  renderWithApp,
+  type RenderedAppHandle,
+} from "../test-utils/render-with-app.tsx";
+import { router as appRouter } from "../router.tsx";
+import { preloadDailyRoute } from "./route-preload.ts";
+import { DEFAULT_WEB_ROUTER_CONTEXT } from "./router-context.ts";
+import {
+  DailyRouteView,
   GraphRouteView,
   InboxRouteView,
+  LazyDocumentWorkspaceHost,
+  LazyProjectDetailView,
+  LazyTrashPage,
   LibraryRouteView,
   ProjectsRouteView,
+  SpaceHubRouteView,
   TasksRouteView,
 } from "./route-views.tsx";
 
@@ -441,5 +471,257 @@ describe("route-views concurrent functional URL search updates", () => {
       tab: "digest",
       q: "clipnote",
     });
+  });
+
+  it("wires native TanStack Router preload hooks, prewarms replica primary caches on intent preload, safely no-ops uninitialized, and silently aborts on invalid daily dates or 403/404", async () => {
+    // 1. Primary route views expose TanStack Router `.preload()` chunk loaders (via lazyRouteComponent / withRoutePreload).
+    for (const comp of [
+      DailyRouteView,
+      LibraryRouteView,
+      TasksRouteView,
+      SpaceHubRouteView,
+      ProjectsRouteView,
+      GraphRouteView,
+      InboxRouteView,
+      LazyProjectDetailView,
+      LazyDocumentWorkspaceHost,
+      LazyTrashPage,
+    ]) {
+      expect(typeof (comp as { preload?: unknown }).preload).toBe("function");
+    }
+
+    const queryClient = createTestQueryClient();
+    queryClient.setDefaultOptions({
+      queries: {
+        retry: false,
+        staleTime: 15_000,
+        gcTime: 5 * 60_000,
+      },
+    });
+    const space = makeTestSpace({ id: asSpaceId("spc_preload_1"), name: "Research" });
+    const dailyDoc = makeTestDoc({
+      id: asDocumentId("doc_daily_preload"),
+      spaceId: space.id,
+      kind: "outline",
+      title: "2026-12-12",
+      dailyDate: "2026-12-12",
+    });
+    const dailyNode = makeTestNode({
+      id: asOutlineNodeId("nod_daily_preload"),
+      documentId: dailyDoc.id,
+      contentMarkdown: "Preloaded daily note",
+      contentText: "Preloaded daily note",
+    });
+    const articleDoc = makeTestDoc({
+      id: asDocumentId("doc_article_preload"),
+      spaceId: space.id,
+      kind: "article",
+      title: "Preloaded Article",
+    });
+    const workflowState = makeTestWorkflowState();
+    const project = makeTestProject({
+      id: asProjectId("prj_preload_1"),
+      spaceId: space.id,
+      name: "Preload Campaign",
+      slug: "preload-campaign",
+    });
+    const task = makeTestTask({
+      id: asTaskId("tsk_preload_1"),
+      spaceId: space.id,
+      projectId: project.id,
+      statusId: workflowState.id,
+      title: "Preloaded Task",
+    });
+
+    const replicaStore = new MemoryReplicaStore("ns_router_preload");
+    await replicaStore.putMeta({
+      key: "primary",
+      syncEpoch: "ep_1",
+      lastSeq: 6,
+      scopeHash: null,
+      bootstrapComplete: true,
+      bootstrapPhase: "full",
+      bootstrapStartSeq: 0,
+      bootstrapCursor: null,
+      lastChecksumAt: null,
+      lastPullAt: Date.now(),
+      lastPushAt: null,
+      serverInstanceId: "srv_test",
+      protocolVersion: 3,
+      workspaceSchemaVersion: 1,
+    });
+    await replicaStore.applyEntriesMonotonic([
+      {
+        key: `space:${space.id}`,
+        entityType: "space",
+        entityId: space.id,
+        spaceId: space.id,
+        scopeRootType: "space",
+        scopeRootId: space.id,
+        syncSeq: 1,
+        version: 1,
+        updatedAt: WEB_TEST_ISO,
+        data: space,
+      },
+      {
+        key: `document:${dailyDoc.id}`,
+        entityType: "document",
+        entityId: dailyDoc.id,
+        spaceId: space.id,
+        scopeRootType: "document",
+        scopeRootId: dailyDoc.id,
+        syncSeq: 2,
+        version: 1,
+        updatedAt: WEB_TEST_ISO,
+        data: dailyDoc,
+      },
+      {
+        key: `outline_node:${dailyNode.id}`,
+        entityType: "outline_node",
+        entityId: dailyNode.id,
+        spaceId: space.id,
+        scopeRootType: "document",
+        scopeRootId: dailyDoc.id,
+        syncSeq: 3,
+        version: 1,
+        updatedAt: WEB_TEST_ISO,
+        data: dailyNode,
+      },
+      {
+        key: `document:${articleDoc.id}`,
+        entityType: "document",
+        entityId: articleDoc.id,
+        spaceId: space.id,
+        scopeRootType: "document",
+        scopeRootId: articleDoc.id,
+        syncSeq: 4,
+        version: 1,
+        updatedAt: WEB_TEST_ISO,
+        data: articleDoc,
+      },
+      {
+        key: `workflow_state:${workflowState.id}`,
+        entityType: "workflow_state",
+        entityId: workflowState.id,
+        spaceId: space.id,
+        scopeRootType: "space",
+        scopeRootId: space.id,
+        syncSeq: 5,
+        version: 1,
+        updatedAt: WEB_TEST_ISO,
+        data: workflowState,
+      },
+      {
+        key: `project:${project.id}`,
+        entityType: "project",
+        entityId: project.id,
+        spaceId: space.id,
+        scopeRootType: "project",
+        scopeRootId: project.id,
+        syncSeq: 6,
+        version: 1,
+        updatedAt: WEB_TEST_ISO,
+        data: project,
+      },
+      {
+        key: `task:${task.id}`,
+        entityType: "task",
+        entityId: task.id,
+        spaceId: space.id,
+        scopeRootType: "space",
+        scopeRootId: space.id,
+        syncSeq: 7,
+        version: 1,
+        updatedAt: WEB_TEST_ISO,
+        data: task,
+      },
+    ]);
+
+    const prevHistory = appRouter.history;
+    const prevContext = appRouter.options.context;
+    try {
+      const memHistory = createMemoryHistory({ initialEntries: ["/library"] });
+
+      // 2. Uninitialized sync runtime safely no-ops without throwing or poisoning query cache.
+      appRouter.update({
+        history: memHistory,
+        context: {
+          queryClient,
+          getSyncContext: () => null,
+          getReplicaStore: () => null,
+        },
+      });
+      await appRouter.preloadRoute({ to: "/daily/$date", params: { date: "2026-12-12" } });
+      await appRouter.preloadRoute({ to: "/docs/$docId", params: { docId: articleDoc.id } });
+      expect(queryClient.getQueryData(inkadeQueryKeys.dailyOutline("2026-12-12"))).toBeUndefined();
+      expect(queryClient.getQueryData(inkadeQueryKeys.document(articleDoc.id))).toBeUndefined();
+
+      // 3. With local replica ready, intent preload warms primary caches before navigation commits.
+      const routerCtx = {
+        queryClient,
+        getSyncContext: () => null,
+        getReplicaStore: () => replicaStore,
+      };
+      appRouter.update({
+        history: memHistory,
+        context: routerCtx,
+      });
+
+      await appRouter.preloadRoute({ to: "/daily/$date", params: { date: "2026-12-12" } });
+      expect(queryClient.getQueryData(inkadeQueryKeys.dailyOutline("2026-12-12"))).toMatchObject({
+        document: { id: dailyDoc.id },
+        nodes: [{ id: dailyNode.id }],
+      });
+
+      await appRouter.preloadRoute({ to: "/docs/$docId", params: { docId: articleDoc.id } });
+      expect(queryClient.getQueryData(inkadeQueryKeys.document(articleDoc.id))).toMatchObject({
+        id: articleDoc.id,
+        title: "Preloaded Article",
+      });
+
+      await appRouter.preloadRoute({ to: "/inbox" });
+      expect(queryClient.getQueryData(inkadeQueryKeys.spaces(false))).toBeDefined();
+      expect(queryClient.getQueryData(inkadeQueryKeys.documents({ limit: 300 }))).toBeDefined();
+
+      await appRouter.preloadRoute({ to: "/library" });
+      expect(queryClient.getQueryData(inkadeQueryKeys.infiniteDocuments({}))).toBeDefined();
+
+      await appRouter.preloadRoute({ to: "/projects/$projectId", params: { projectId: project.id } });
+      expect(queryClient.getQueryData(inkadeQueryKeys.project(project.id))).toMatchObject({
+        id: project.id,
+      });
+
+      await appRouter.preloadRoute({ to: "/tasks" });
+      expect(queryClient.getQueryData(inkadeQueryKeys.projects({}))).toBeDefined();
+
+      // 4. Negative boundary: invalid daily date & missing/403/404 doc abort silently without active route change or broken cache.
+      const beforeLocation = appRouter.state.location.pathname;
+      const beforeCacheCount = queryClient.getQueryCache().getAll().length;
+
+      await preloadDailyRoute(routerCtx, { searchStr: "?date=not-a-date" });
+      await appRouter.preloadRoute({ to: "/daily/$date", params: { date: "2026-02-31" } });
+      expect(queryClient.getQueryData(inkadeQueryKeys.dailyOutline("2026-02-31"))).toBeUndefined();
+      expect(queryClient.getQueryData(inkadeQueryKeys.dailyOutline("not-a-date"))).toBeUndefined();
+
+      const forbiddenId = asDocumentId("doc_forbidden_403");
+      const getEntitySpy = spyOn(replicaStore, "getEntity").mockRejectedValueOnce(
+        new InkadeApiError(403, "FORBIDDEN", "Forbidden", {}),
+      );
+      await appRouter.preloadRoute({ to: "/docs/$docId", params: { docId: forbiddenId } });
+      getEntitySpy.mockRestore();
+      expect(queryClient.getQueryState(inkadeQueryKeys.document(forbiddenId))).toBeUndefined();
+
+      const missingId = asDocumentId("doc_missing_404");
+      await appRouter.preloadRoute({ to: "/docs/$docId", params: { docId: missingId } });
+      expect(queryClient.getQueryState(inkadeQueryKeys.document(missingId))).toBeUndefined();
+
+      expect(appRouter.state.location.pathname).toBe(beforeLocation);
+      expect(queryClient.getQueryCache().getAll().length).toBe(beforeCacheCount);
+    } finally {
+      appRouter.update({
+        history: prevHistory,
+        context: prevContext ?? DEFAULT_WEB_ROUTER_CONTEXT,
+      });
+    }
   });
 });

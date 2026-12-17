@@ -4,7 +4,7 @@ import type {
   SavedViewId,
   SpaceId,
 } from "@inkade/core";
-import { useNavigate } from "@tanstack/react-router";
+import { lazyRouteComponent, useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback } from "react";
 import type { DailyViewUrlState } from "../features/daily/DailyOutlineView.tsx";
@@ -22,63 +22,82 @@ import type {
 import type { SpaceSearchParams } from "../features/spaces/space-search.ts";
 import type { SpaceHubTab } from "../features/spaces/types.ts";
 import type { TasksViewUrlState } from "../features/tasks/TasksView.tsx";
-import { lazyNamed } from "./lazy-named.ts";
 
-const LazyDailyOutlineView = lazyNamed(
+export interface PreloadableComponent {
+  readonly preload?: (() => Promise<void> | undefined) | undefined;
+}
+
+export function withRoutePreload<P extends object>(
+  Component: (props: P) => React.ReactNode,
+  ...lazies: readonly PreloadableComponent[]
+): ((props: P) => React.ReactNode) & { readonly preload: () => Promise<void> } {
+  return Object.assign(Component, {
+    preload: async () => {
+      await Promise.all(
+        lazies.flatMap((lazyComp) => {
+          const promise = lazyComp.preload?.();
+          return promise ? [promise] : [];
+        }),
+      );
+    },
+  });
+}
+
+const LazyDailyOutlineView = lazyRouteComponent(
   () => import("../features/daily/DailyOutlineView.tsx"),
   "DailyOutlineView",
 );
-const LazyTasksView = lazyNamed(
+const LazyTasksView = lazyRouteComponent(
   () => import("../features/tasks/TasksView.tsx"),
   "TasksView",
 );
-const LazyProjectsView = lazyNamed(
+const LazyProjectsView = lazyRouteComponent(
   () => import("../features/projects/ProjectsView.tsx"),
   "ProjectsView",
 );
-export const LazyProjectDetailView = lazyNamed(
+export const LazyProjectDetailView = lazyRouteComponent(
   () => import("../features/projects/ProjectDetailView.tsx"),
   "ProjectDetailView",
 );
-const LazyDocumentListView = lazyNamed(
+const LazyDocumentListView = lazyRouteComponent(
   () => import("../features/library/DocumentListView.tsx"),
   "DocumentListView",
 );
-const LazySpaceHubView = lazyNamed(
+const LazySpaceHubView = lazyRouteComponent(
   () => import("../features/spaces/SpaceHubView.tsx"),
   "SpaceHubView",
 );
-export const LazyDocumentWorkspaceHost = lazyNamed(
+export const LazyDocumentWorkspaceHost = lazyRouteComponent(
   () => import("../features/docs/DocumentWorkspaceHost.tsx"),
   "DocumentWorkspaceHost",
 );
-const LazyInboxView = lazyNamed(
+const LazyInboxView = lazyRouteComponent(
   () => import("../features/inbox/InboxView.tsx"),
   "InboxView",
 );
-export const LazyTrashPage = lazyNamed(() => import("../pages/TrashPage.tsx"), "TrashPage");
-export const LazySettingsPage = lazyNamed(
+export const LazyTrashPage = lazyRouteComponent(() => import("../pages/TrashPage.tsx"), "TrashPage");
+export const LazySettingsPage = lazyRouteComponent(
   () => import("../pages/SettingsPage.tsx"),
   "SettingsPage",
 );
-export const LazyInviteAcceptPage = lazyNamed(
+export const LazyInviteAcceptPage = lazyRouteComponent(
   () => import("../pages/InviteAcceptPage.tsx"),
   "InviteAcceptPage",
 );
-export const LazyPublicSharePage = lazyNamed(
+export const LazyPublicSharePage = lazyRouteComponent(
   () => import("../pages/PublicSharePage.tsx"),
   "PublicSharePage",
 );
-export const LazyPublicSitePage = lazyNamed(
+export const LazyPublicSitePage = lazyRouteComponent(
   () => import("../pages/PublicSitePage.tsx"),
   "PublicSitePage",
 );
-const LazyGraphPage = lazyNamed(() => import("../pages/GraphPage.tsx"), "GraphPage");
-export const LazyClipperPairPage = lazyNamed(
+const LazyGraphPage = lazyRouteComponent(() => import("../pages/GraphPage.tsx"), "GraphPage");
+export const LazyClipperPairPage = lazyRouteComponent(
   () => import("../pages/ClipperPairPage.tsx"),
   "ClipperPairPage",
 );
-export const LazyQuickCapturePage = lazyNamed(
+export const LazyQuickCapturePage = lazyRouteComponent(
   () => import("../pages/QuickCapturePage.tsx"),
   "QuickCapturePage",
 );
@@ -90,7 +109,7 @@ function buildPatchedSearch<
   return { ...urlState, ...patch } as TUrlState & TPatch;
 }
 
-export function DailyRouteView({
+function DailyRouteViewImpl({
   date,
   focusNodeId,
   urlState,
@@ -132,6 +151,8 @@ export function DailyRouteView({
     />
   );
 }
+
+export const DailyRouteView = withRoutePreload(DailyRouteViewImpl, LazyDailyOutlineView);
 
 type LibraryRouteUrlPatch = Partial<LibraryViewUrlState> & {
   readonly viewId?: SavedViewId | undefined;
@@ -183,7 +204,7 @@ function mergeLibrarySearchPatch(
   };
 }
 
-export function LibraryRouteView(props: DocumentListViewProps): React.ReactElement {
+function LibraryRouteViewImpl(props: DocumentListViewProps): React.ReactElement {
   const navigate = useNavigate();
   const spaceId = props.spaceId;
   const handleUrlStateChange = useCallback(
@@ -215,7 +236,9 @@ export function LibraryRouteView(props: DocumentListViewProps): React.ReactEleme
   return <LazyDocumentListView {...props} onUrlStateChange={handleUrlStateChange} />;
 }
 
-export function TasksRouteView({
+export const LibraryRouteView = withRoutePreload(LibraryRouteViewImpl, LazyDocumentListView);
+
+function TasksRouteViewImpl({
   urlState,
   onUrlStateChange,
 }: {
@@ -240,7 +263,9 @@ export function TasksRouteView({
   return <LazyTasksView onUrlStateChange={handleUrlStateChange} urlState={urlState} />;
 }
 
-export function SpaceHubRouteView({
+export const TasksRouteView = withRoutePreload(TasksRouteViewImpl, LazyTasksView);
+
+function SpaceHubRouteViewImpl({
   spaceId,
   tab,
   activeViewId,
@@ -287,6 +312,13 @@ export function SpaceHubRouteView({
   );
 }
 
+export const SpaceHubRouteView = withRoutePreload(
+  SpaceHubRouteViewImpl,
+  LazySpaceHubView,
+  LazyDocumentListView,
+  LazyTasksView,
+);
+
 function buildProjectsRouteSearch(
   prev: ProjectsViewUrlState | undefined,
   patch: Partial<ProjectsViewUrlState>,
@@ -300,7 +332,7 @@ function buildProjectsRouteSearch(
   };
 }
 
-export function ProjectsRouteView({
+function ProjectsRouteViewImpl({
   urlState,
 }: {
   readonly urlState?: ProjectsViewUrlState | undefined;
@@ -319,6 +351,8 @@ export function ProjectsRouteView({
   return <LazyProjectsView onUrlStateChange={handleUrlStateChange} urlState={urlState} />;
 }
 
+export const ProjectsRouteView = withRoutePreload(ProjectsRouteViewImpl, LazyProjectsView);
+
 function buildGraphRouteSearch(
   prev: GraphSearchParams | undefined,
   patch: Partial<GraphSearchParams>,
@@ -335,7 +369,7 @@ function buildGraphRouteSearch(
   };
 }
 
-export function GraphRouteView({
+function GraphRouteViewImpl({
   urlState,
 }: {
   readonly urlState: GraphSearchParams;
@@ -360,6 +394,8 @@ export function GraphRouteView({
   );
 }
 
+export const GraphRouteView = withRoutePreload(GraphRouteViewImpl, LazyGraphPage);
+
 function buildInboxRouteSearch(
   prev: InboxSearchParams | undefined,
   patch: Partial<InboxViewUrlState>,
@@ -383,7 +419,7 @@ function buildInboxRouteSearch(
   };
 }
 
-export function InboxRouteView({
+function InboxRouteViewImpl({
   initialItemId,
   initialQuery,
   initialTab,
@@ -430,3 +466,5 @@ export function InboxRouteView({
     />
   );
 }
+
+export const InboxRouteView = withRoutePreload(InboxRouteViewImpl, LazyInboxView);
