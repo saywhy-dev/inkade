@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -98,7 +98,7 @@ describe("packages/sdk errors", () => {
     }
   });
 
-  test("client and http-transport bundles stay free of zod runtime without @inkade/core external", () => {
+  test("client and http-transport bundles stay free of zod runtime without @inkade/core external", async () => {
     const entrypoints = ["./client.ts", "./http-transport.ts"].map((entrypoint) =>
       fileURLToPath(new URL(entrypoint, import.meta.url)),
     );
@@ -124,7 +124,7 @@ describe("packages/sdk errors", () => {
             `bun build probe failed for ${entrypoint} (status=${String(proc.status)}): ${proc.stderr}`,
           );
         }
-        const bundledCode = readFileSync(outFile, "utf8");
+        const bundledCode = await Bun.file(outFile).text();
         expect(bundledCode.length).toBeGreaterThan(100);
         const found = forbiddenSymbols.filter((marker) => bundledCode.includes(marker));
         expect(found).toEqual([]);

@@ -110,8 +110,8 @@ export function buildHarnessProfileCheck(ctx: DoctorContext): HarnessProfileOutc
     check = {
       id: "harness_profile",
       status: "pass",
-      summary: ctx.targetHarness
-        ? `Resolved harness profile "${matchedProfile!.name}" (${matchedProfile!.level}, ${matchedProfile!.source})`
+      summary: matchedProfile
+        ? `Resolved harness profile "${matchedProfile.name}" (${matchedProfile.level}, ${matchedProfile.source})`
         : `Loaded ${allProfiles.length} harness profile(s) (${scanned.userProfiles.length} custom)`,
       details: {
         configDir: ctx.configDir,
