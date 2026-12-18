@@ -57,12 +57,22 @@ packages/clipper-core (抽取 + Markdown + liquidjs；clipper 与 server 共用)
 
 Split 视图不套 `workspaceCanvasWidth`；断点只用 `INKADE_BREAKPOINTS`（`packages/ui/src/lib/breakpoints.ts`）；`<1440px` split-pane 与 right-rail 互斥；`SegmentedControlItem` 用 `pressed={boolean}`；L1 `--inkade-*` token 不被 skin 覆盖；无渲染期 ref 写入、裸 `localStorage`/clipper 键、静默 catch、深层嵌套三元、内联 `.toISOString().slice(0, 10)` 日期截断、不稳定依赖数组；循环依赖统一由 `.dependency-cruiser.cjs` `no-circular` 覆盖。由 ESLint `inkade-arch/*`、E2E `layout-craft-gates.spec.ts`、`check:css-tokens`、`check:icons`、`check:motion` 执行。
 
+## 研发节奏与执行轨道纪律
+
+1. **WIP=1 与独立 Worktree 隔离**：主仓 `main` 同一时刻最多承载 1 条在途改动；任何多文件、跨波次或探索性改造（即使不走 Spec Harness）一律在独立 Git Worktree 施工，确保主仓 `main` 随时干净可验。
+2. **单次交付粒度控在 ≤40–60 生产文件**：大重构按契约基座或垂直能力拆分为可独立验证、独立归档提交的小里程碑，杜绝单次 300–500 文件巨型变更。
+3. **跨 ≥3 包大改前置对抗 Spec Review**：凡跨越 ≥3 个 workspace 包或触及核心契约/存储/同步状态机的改造，写第一行代码前先跑一轮独立只读对抗式 Spec Review，钉死跨层契约、类型边界与包体预算后再开工。
+4. **执行轨道分工（防 `openspec-apply-change` 与 `spec-harness` 冲突）**：无人值守长跑 / 多模块并行隔离 / 需要宿主门禁与账本归档时显式走 **Spec Harness**（默认 `standard` 单席异构强审，`strict` 异构双盲审，OpenSpec 优先采用 `external` 存储避免仓内路径污染）；高频人机交互微调或强主模型近身盯盘时走独立 Worktree + 手工 OpenSpec 分波编排 + 独立只读 Diff Review。
+5. **棘轮持续偿还而非贴顶挂靠**：健康棘轮接近上限时安排定向小清理单压降余量，禁止用静默注释或放宽上限绕过。
+
 ## 命令
 
 ```bash
 bun install
-bun run check:static    # 14 项静态门禁并发（licenses/i18n/motion/css-tokens/icons/test-hygiene/mcp-ssot/knip/deps/health:strict/artifacts/orphans/fts-schema/ratchet-lock）
+bun run check:static    # 16 项静态门禁并发（licenses/privacy-hygiene/version-parity/i18n/motion/css-tokens/icons/test-hygiene/mcp-ssot/knip/deps/health:strict/artifacts/orphans/fts-schema/ratchet-lock）
 bun run check:licenses  # 仅宽松协议依赖
+bun run check:privacy-hygiene # 文档与技能提示零个人路径/内部线程引用
+bun run check:version-parity  # 全仓版本一致性
 bun run check:i18n      # 双语 key/插值对称
 bun run check:motion    # UI 动效令牌
 bun run check:css-tokens # CSS token 契约与 skin 隔离

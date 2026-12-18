@@ -273,16 +273,16 @@ export async function openClipperSidePanel(tab?: WebExtTab): Promise<boolean> {
             : {},
       );
       return true;
-    } catch {
-      // fall through
+    } catch (err) {
+      console.warn("[Inkade Clipper] sidePanel.open failed; falling back to sidebarAction:", err);
     }
   }
   if (ext.sidebarAction?.open) {
     try {
       await ext.sidebarAction.open();
       return true;
-    } catch {
-      // fall through
+    } catch (err) {
+      console.warn("[Inkade Clipper] sidebarAction.open failed:", err);
     }
   }
   return false;

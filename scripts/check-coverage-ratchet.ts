@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import * as ts from "typescript";
 import { REPO_ROOT } from "./lib/exec-parallel.ts";
@@ -100,6 +101,112 @@ function normalizeSfPath(raw: string): string {
   return normalizePosixPath(raw)
     .replace(/^\.\//, "")
     .replace(/^(\.\.\/)+/, "");
+}
+
+export interface LcovFreshnessParams {
+  readonly lcovPath: string;
+  readonly repoRoot?: string;
+  readonly headCommitMs?: number | null;
+  readonly headSha?: string | null;
+  readonly toleranceMs?: number;
+}
+
+export type LcovFreshnessResult =
+  | { readonly fresh: true; readonly skippedReason: "git-unavailable" }
+  | {
+      readonly fresh: boolean;
+      readonly lcovMtimeMs: number;
+      readonly headCommitMs: number;
+      readonly headSha: string | null;
+    };
+
+export interface CoverageRatchetCliOptions {
+  readonly lcovPath: string;
+  readonly allowStale: boolean;
+}
+
+const DEFAULT_LCOV_FRESHNESS_TOLERANCE_MS = 2000;
+const GIT_HEAD_LINE_RE = /^(\d+)\s+([0-9a-f]+)$/i;
+
+function readGitHeadCommit(
+  repoRoot: string,
+): { readonly headCommitMs: number; readonly headSha: string } | null {
+  const proc = spawnSync("git", ["log", "-1", "--format=%ct %h", "HEAD"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  });
+  if (proc.error !== undefined || proc.status !== 0) return null;
+  const line = proc.stdout.trim().split(/\r?\n/)[0] ?? "";
+  const match = GIT_HEAD_LINE_RE.exec(line);
+  if (!match) return null;
+  const secondsRaw = match[1];
+  const headSha = match[2];
+  if (secondsRaw === undefined || headSha === undefined) return null;
+  const seconds = Number.parseInt(secondsRaw, 10);
+  if (!Number.isFinite(seconds)) return null;
+  return { headCommitMs: seconds * 1000, headSha };
+}
+
+/**
+ * Guards against a stale gitignored `coverage/lcov.info` left behind by another worktree.
+ * A report whose mtime predates HEAD (beyond tolerance) describes an older source tree and
+ * would misreport newly added files as uninstrumented.
+ */
+export function checkLcovFreshness(params: LcovFreshnessParams): LcovFreshnessResult {
+  const lcovMtimeMs = statSync(params.lcovPath).mtimeMs;
+  const toleranceMs = params.toleranceMs ?? DEFAULT_LCOV_FRESHNESS_TOLERANCE_MS;
+  let headCommitMs: number;
+  let headSha: string | null;
+  if (typeof params.headCommitMs === "number" && Number.isFinite(params.headCommitMs)) {
+    headCommitMs = params.headCommitMs;
+    headSha = params.headSha ?? null;
+  } else {
+    const head = readGitHeadCommit(params.repoRoot ?? REPO_ROOT);
+    if (head === null) return { fresh: true, skippedReason: "git-unavailable" };
+    headCommitMs = head.headCommitMs;
+    headSha = params.headSha ?? head.headSha;
+  }
+  const fresh = lcovMtimeMs + toleranceMs >= headCommitMs;
+  return { fresh, lcovMtimeMs, headCommitMs, headSha };
+}
+
+export function shouldBlockStaleLcov(
+  freshness: LcovFreshnessResult,
+  allowStale: boolean,
+): boolean {
+  return !allowStale && !freshness.fresh;
+}
+
+export function formatStaleLcovError(params: {
+  readonly lcovPath: string;
+  readonly lcovMtimeMs: number;
+  readonly headCommitMs: number;
+  readonly headSha: string | null;
+}): string {
+  const lcovIso = new Date(params.lcovMtimeMs).toISOString();
+  const headIso = new Date(params.headCommitMs).toISOString();
+  const headSha = params.headSha ?? "unknown";
+  return `[check:coverage] STALE_LCOV: ${params.lcovPath} (mtime ${lcovIso}) is older than HEAD (${headSha} @ ${headIso}). Run "bun run test:coverage" first (or pass --allow-stale for read-only inspection).`;
+}
+
+export function parseCoverageRatchetCliArgs(
+  args: readonly string[],
+  repoRoot: string = REPO_ROOT,
+): CoverageRatchetCliOptions {
+  let allowStale = false;
+  let lcovArg: string | undefined;
+  for (const arg of args) {
+    if (arg === "--allow-stale") {
+      allowStale = true;
+      continue;
+    }
+    if (arg === "--" || arg.startsWith("-")) continue;
+    if (lcovArg === undefined) lcovArg = arg;
+  }
+  return {
+    lcovPath: resolve(repoRoot, lcovArg ?? "coverage/lcov.info"),
+    allowStale,
+  };
 }
 
 interface LcovRecord {
@@ -403,10 +510,22 @@ export function auditCoverageRatchet(
 }
 
 if (import.meta.main) {
-  const lcovPath = resolve(REPO_ROOT, process.argv[2] ?? "coverage/lcov.info");
+  const { lcovPath, allowStale } = parseCoverageRatchetCliArgs(process.argv.slice(2));
   if (!existsSync(lcovPath)) {
     console.error(
       `[check:coverage] Missing LCOV report at ${lcovPath}. Run "bun run test:coverage" first.`,
+    );
+    process.exit(1);
+  }
+  const freshness = checkLcovFreshness({ lcovPath });
+  if (!freshness.fresh && shouldBlockStaleLcov(freshness, allowStale)) {
+    console.error(
+      formatStaleLcovError({
+        lcovPath,
+        lcovMtimeMs: freshness.lcovMtimeMs,
+        headCommitMs: freshness.headCommitMs,
+        headSha: freshness.headSha,
+      }),
     );
     process.exit(1);
   }

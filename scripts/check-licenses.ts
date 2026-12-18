@@ -304,7 +304,8 @@ function scanNodeModulesDir(
   let entries;
   try {
     entries = readdirSync(nmDir, { withFileTypes: true });
-  } catch {
+  } catch (err) {
+    console.warn("[check-licenses] unable to read node_modules directory:", nmDir, err);
     return;
   }
 
@@ -320,8 +321,8 @@ function scanNodeModulesDir(
             scanNodeModulesDir(nestedNm, visitedDirs, verifiedPackages, violations);
           }
         }
-      } catch {
-        // ignore unreadable .bun subdirs
+      } catch (err) {
+        console.warn("[check-licenses] unable to scan .bun subdirectory:", fullPath, err);
       }
       continue;
     }
@@ -338,8 +339,8 @@ function scanNodeModulesDir(
             );
           }
         }
-      } catch {
-        // ignore
+      } catch (err) {
+        console.warn("[check-licenses] unable to scan scoped package directory:", fullPath, err);
       }
       continue;
     }
@@ -359,7 +360,8 @@ function inspectPackageDir(
   let realDir: string;
   try {
     realDir = realpathSync(pkgDir);
-  } catch {
+  } catch (err) {
+    console.warn("[check-licenses] unable to resolve package directory:", pkgDir, err);
     return;
   }
   if (visitedDirs.has(realDir)) return;

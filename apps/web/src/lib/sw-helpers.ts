@@ -83,8 +83,8 @@ export function createSwNamespaceController(swSelf: SwGlobalScope) {
           headers: { "content-type": "application/json" },
         }),
       );
-    } catch {
-      // Keep in-memory namespace active even if CacheStorage metadata write is restricted.
+    } catch (err) {
+      console.warn("[sw-helpers] failed to persist active namespace metadata:", err);
     }
   };
 
@@ -138,8 +138,8 @@ export async function handleSwAttachmentDownload(
     try {
       const attCache = await swSelf.caches.open(getAttachmentCacheName(namespace));
       await attCache.put(request.url, withSandboxAttachmentHeaders(networkResponse.clone()));
-    } catch {
-      // Cache write failure (e.g. QuotaExceededError) must not fail returning the response.
+    } catch (err) {
+      console.warn("[sw-helpers] failed to cache attachment response:", request.url, err);
     }
   }
   return networkResponse;
@@ -179,8 +179,8 @@ export async function prewarmSwLazyUrls(
         if (response.ok && response.status === 200) {
           await cache.put(href, response);
         }
-      } catch {
-        // Idle pre-warming is strictly best-effort and must never abort remaining chunks.
+      } catch (err) {
+        console.debug("[sw-helpers] idle prewarm fetch skipped:", href, err);
       }
     }
   };

@@ -45,6 +45,7 @@ const REVISIONS = [
 interface FetchOptions {
   readonly revisions?: readonly DocumentRevision[];
   readonly revisionsByOffset?: Readonly<Record<number, readonly DocumentRevision[]>>;
+  readonly revisionsError?: boolean;
   readonly revisionsGate?: Promise<void>;
   readonly patchGate?: Promise<void>;
   readonly onPatch?: (body: unknown) => void;
@@ -67,6 +68,14 @@ function makeFetch(diffUrls: string[], fetchOptions?: FetchOptions) {
         },
       };
     } else if (url.includes("/revisions?") || url.endsWith("/revisions")) {
+      if (fetchOptions?.revisionsError) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: { code: "INTERNAL", message: "revisions unavailable" } }), {
+            status: 500,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
       const parsedUrl = new URL(url, "http://inkade.test");
       const offset = Number(parsedUrl.searchParams.get("offset") ?? "0");
       const page = fetchOptions?.revisionsByOffset?.[offset] ?? fetchOptions?.revisions ?? REVISIONS;
@@ -121,6 +130,7 @@ describe("DocumentHistoryReviewView dual-engine boundary", () => {
       readonly onClearReviewRequest?: () => void;
       readonly revisions?: readonly DocumentRevision[];
       readonly revisionsByOffset?: Readonly<Record<number, readonly DocumentRevision[]>>;
+      readonly revisionsError?: boolean;
       readonly revisionsGate?: Promise<void>;
       readonly patchGate?: Promise<void>;
       readonly onPatch?: (body: unknown) => void;
@@ -291,6 +301,31 @@ describe("DocumentHistoryReviewView dual-engine boundary", () => {
       () => diffUrls.some((url) => url.includes("from=5") && url.includes("to=7")),
       { label: "v5 vs v7 diff request" },
     );
+  });
+
+  it("leaves the pending skeleton and consumes the request when revisions fail terminally", async () => {
+    const diffUrls: string[] = [];
+    let clearCount = 0;
+    const doc = makeTestDoc({
+      version: 7,
+      contentMarkdown: "# Title\n\nOriginal body.\n\nSection v3.\n\nAI change.\n\nFinal change.",
+    });
+    const mounted = await mount(doc, diffUrls, () => {}, {
+      reviewRequest: { documentId: doc.id, version: 3, seq: 1 },
+      onClearReviewRequest: () => {
+        clearCount += 1;
+      },
+      revisionsError: true,
+    });
+
+    await waitForCondition(() => clearCount === 1, { label: "failed revisions request consumed" });
+    await waitForCondition(
+      () => mounted.container.querySelector('[data-slot="history-review-pending"]') === null,
+      { label: "history review pending skeleton cleared" },
+    );
+    expect(clearCount).toBe(1);
+    expect(mounted.container.querySelector('[data-slot="history-review-pending"]')).toBeNull();
+    expect(mounted.container.querySelector('[data-slot="revision-snapshot"]')).not.toBeNull();
   });
 
   it("renders a readable v1 snapshot instead of an empty no-changes placeholder", async () => {

@@ -63,6 +63,95 @@ async function resolveAudioTargetWriteAccess(
   return resolveDefaultCaptureSpaceId(deps, principal, requestedSpaceId);
 }
 
+interface NormalizedAudioTranscribeRequest {
+  readonly effectiveDocumentId: DocumentId | undefined;
+  readonly effectiveMode: AudioTranscribeMode;
+  readonly target: AudioTranscribeTarget;
+  readonly dailyDate: string;
+  readonly resolvedLanguage: string | undefined;
+}
+
+function normalizeAudioTranscribeRequest(
+  input: TranscribeAudioInput,
+): NormalizedAudioTranscribeRequest {
+  const effectiveDocumentId = input.targetDocumentId ?? input.documentId;
+  const effectiveMode: AudioTranscribeMode = input.mode ?? "raw_only";
+  const target: AudioTranscribeTarget = input.target ?? (effectiveDocumentId ? "document" : "clip");
+  const dailyDate = input.dailyDate ?? todayLocalDateString();
+  const resolvedLanguage =
+    input.language?.trim() ||
+    (input.languageHint === "zh" ? "zh" : input.languageHint === "en" ? "en" : undefined);
+  return { effectiveDocumentId, effectiveMode, target, dailyDate, resolvedLanguage };
+}
+
+async function mergeVoiceTranscriptWithAi(params: {
+  readonly deps: IngestServiceRuntimeDeps;
+  readonly principal: Principal;
+  readonly input: TranscribeAudioInput;
+  readonly effectiveDocumentId: DocumentId | undefined;
+  readonly effectiveMode: AudioTranscribeMode;
+  readonly aiEnabled: boolean;
+  readonly transcript: string;
+  readonly userNotes: string;
+  readonly isZh: boolean;
+}): Promise<string | undefined> {
+  const {
+    deps,
+    principal,
+    input,
+    effectiveDocumentId,
+    effectiveMode,
+    aiEnabled,
+    transcript,
+    userNotes,
+    isZh,
+  } = params;
+  const aiRewriteService = deps.aiRewriteService;
+  if (effectiveMode !== "merge_notes" || !aiRewriteService || !aiEnabled) {
+    return undefined;
+  }
+  try {
+    const mergePrompt = [
+      "Merge the voice transcript into clean, structured Markdown notes.",
+      userNotes
+        ? "CRITICAL: Preserve the user's shorthand skeleton, section order, and personal phrasing intact. Only expand and enrich points with concrete details from the transcript without fabricating facts."
+        : "Organize the transcript into clear headings and bullet points strictly grounded in what was spoken.",
+      "Do NOT include the raw full transcript (it will be appended inside a collapsible block automatically).",
+      "Return ONLY the merged Markdown body.",
+      "",
+      `Voice transcript:\n${transcript}`,
+    ].join("\n");
+    const prepared = await aiRewriteService.prepareRewrite(principal, {
+      ...(effectiveDocumentId ? { documentId: effectiveDocumentId } : {}),
+      action: "custom",
+      docTitle: input.title,
+      selectedText: userNotes || transcript,
+      prompt: mergePrompt,
+      targetLanguage: isZh ? "zh-CN" : "en-US",
+    });
+    let collected = "";
+    for await (const evt of aiRewriteService.streamPreparedRewrite(prepared)) {
+      if (evt.type === "done") collected = evt.fullText;
+    }
+    return collected.trim() || undefined;
+  } catch (err) {
+    console.warn("Voice memo AI merge failed, falling back to skeleton + transcript:", err);
+    return undefined;
+  }
+}
+
+function resolveVoiceNoteDocumentTitle(
+  inputTitle: string | undefined,
+  transcript: string,
+  today: string,
+): string {
+  return (
+    inputTitle?.trim() ||
+    transcript.split(/[。！？.!?\r\n]/)[0]?.trim().slice(0, 80) ||
+    `Voice Note (${today})`
+  );
+}
+
 export async function transcribeAudioAndSaveOp(
   deps: IngestServiceRuntimeDeps,
   principal: Principal,
@@ -76,10 +165,8 @@ export async function transcribeAudioAndSaveOp(
     throw new InkadeError("VALIDATION_ERROR", `Audio exceeds maximum ${MAX_AUDIO_BYTES} bytes`);
   }
 
-  const effectiveDocumentId = input.targetDocumentId ?? input.documentId;
-  const effectiveMode: AudioTranscribeMode = input.mode ?? "raw_only";
-  const target: AudioTranscribeTarget = input.target ?? (effectiveDocumentId ? "document" : "clip");
-  const dailyDate = input.dailyDate ?? todayLocalDateString();
+  const { effectiveDocumentId, effectiveMode, target, dailyDate, resolvedLanguage } =
+    normalizeAudioTranscribeRequest(input);
 
   // Authorize the write target BEFORE any outbound URL/DNS validation or Whisper request, so an
   // out-of-scope token fails closed with 403 instead of triggering resolver lookups.
@@ -91,10 +178,6 @@ export async function transcribeAudioAndSaveOp(
     input.spaceId,
     dailyDate,
   );
-
-  const resolvedLanguage =
-    input.language?.trim() ||
-    (input.languageHint === "zh" ? "zh" : input.languageHint === "en" ? "en" : undefined);
 
   const cleanFilename = normalizeAttachmentFilename(input.filename, "voice-memo.webm");
   const { transcript, detectedLanguage, duration, aiEnabled } = await requestWhisperTranscript({
@@ -140,37 +223,17 @@ export async function transcribeAudioAndSaveOp(
     input.languageHint === "zh-en" ||
     containsCjk(`${transcript} ${userNotes}`);
   const suggestedActionItems = extractSuggestedActionItems(transcript);
-
-  let mergedNotesMarkdown: string | undefined;
-  if (effectiveMode === "merge_notes" && deps.aiRewriteService && aiEnabled) {
-    try {
-      const mergePrompt = [
-        "Merge the voice transcript into clean, structured Markdown notes.",
-        userNotes
-          ? "CRITICAL: Preserve the user's shorthand skeleton, section order, and personal phrasing intact. Only expand and enrich points with concrete details from the transcript without fabricating facts."
-          : "Organize the transcript into clear headings and bullet points strictly grounded in what was spoken.",
-        "Do NOT include the raw full transcript (it will be appended inside a collapsible block automatically).",
-        "Return ONLY the merged Markdown body.",
-        "",
-        `Voice transcript:\n${transcript}`,
-      ].join("\n");
-      const prepared = await deps.aiRewriteService.prepareRewrite(principal, {
-        ...(effectiveDocumentId ? { documentId: effectiveDocumentId } : {}),
-        action: "custom",
-        docTitle: input.title,
-        selectedText: userNotes || transcript,
-        prompt: mergePrompt,
-        targetLanguage: isZh ? "zh-CN" : "en-US",
-      });
-      let collected = "";
-      for await (const evt of deps.aiRewriteService.streamPreparedRewrite(prepared)) {
-        if (evt.type === "done") collected = evt.fullText;
-      }
-      if (collected.trim()) mergedNotesMarkdown = collected.trim();
-    } catch (err) {
-      console.warn("Voice memo AI merge failed, falling back to skeleton + transcript:", err);
-    }
-  }
+  const mergedNotesMarkdown = await mergeVoiceTranscriptWithAi({
+    deps,
+    principal,
+    input,
+    effectiveDocumentId,
+    effectiveMode,
+    aiEnabled,
+    transcript,
+    userNotes,
+    isZh,
+  });
 
   const audioLinkMd = `[${cleanFilename}](${uploadRes.downloadUrl})`;
   const formattedBody = buildTransparentVoiceMarkdown({
@@ -183,10 +246,7 @@ export async function transcribeAudioAndSaveOp(
   });
   const today = todayLocalDateString();
   const nodeMarkdown = `${mergedNotesMarkdown || transcript} (${audioLinkMd})`;
-  const documentTitle =
-    input.title?.trim() ||
-    transcript.split(/[。！？.!?\r\n]/)[0]?.trim().slice(0, 80) ||
-    `Voice Note (${today})`;
+  const documentTitle = resolveVoiceNoteDocumentTitle(input.title, transcript, today);
   const targetSpaceId =
     target === "daily" || (target === "document" && effectiveDocumentId)
       ? undefined

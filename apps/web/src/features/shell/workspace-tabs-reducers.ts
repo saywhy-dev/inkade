@@ -69,7 +69,8 @@ export function reduceSyncRouteToActiveTab(
 ): Partial<WorkspaceTabsSlice> | null {
   const existingIndex = matchWorkspaceTab(state.tabs, input);
   if (existingIndex >= 0) {
-    const existing = state.tabs[existingIndex]!;
+    const existing = state.tabs[existingIndex];
+    if (!existing) return null;
     const nextTitle = input.title.trim().length > 0 ? input.title : existing.title;
     const nextTab: WorkspaceTabItem = {
       ...existing,
@@ -103,7 +104,8 @@ export function reduceSyncRouteToActiveTab(
     return { tabs: [...state.tabs, created], activeTabId: created.id };
   }
 
-  const current = state.tabs[activeIndex]!;
+  const current = state.tabs[activeIndex];
+  if (!current) return null;
   const nextTabs = [...state.tabs];
   nextTabs[activeIndex] = { id: current.id, ...input };
   return { tabs: nextTabs };
@@ -151,7 +153,8 @@ export function reduceCloseTab(
   const idx = state.tabs.findIndex((tab) => tab.id === targetId);
   if (idx < 0) return null;
 
-  const removed = state.tabs[idx]!;
+  const removed = state.tabs[idx];
+  if (!removed) return null;
   const remaining = state.tabs.filter((tab) => tab.id !== targetId);
   const nextClosed = [removed, ...state.closedTabs].slice(0, MAX_CLOSED_TABS);
 
@@ -168,10 +171,12 @@ export function reduceCloseTab(
     };
   }
 
+  const firstRemaining = remaining[0];
+  if (!firstRemaining) return null;
   const wasActive = state.activeTabId === targetId;
   const nextActive = wasActive
-    ? (remaining[Math.min(idx, remaining.length - 1)] ?? remaining[0]!)
-    : (remaining.find((tab) => tab.id === state.activeTabId) ?? remaining[0]!);
+    ? (remaining[Math.min(idx, remaining.length - 1)] ?? firstRemaining)
+    : (remaining.find((tab) => tab.id === state.activeTabId) ?? firstRemaining);
   return {
     active: nextActive,
     patch: { tabs: remaining, activeTabId: nextActive.id, closedTabs: nextClosed },

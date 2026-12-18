@@ -41,17 +41,19 @@ export function outlineToProseMirrorDoc(
   if (!itemType || !paraType || !noteType || !docType) {
     throw new Error("Invalid outline schema: missing required node types");
   }
+  const paraNodeType = paraType;
+  const noteNodeType = noteType;
 
   function buildItem(node: OutlineNode): PMNode | null {
     if (visited.has(node.id)) return null;
     visited.add(node.id);
 
     const children: PMNode[] = [
-      paraType!.create(null, buildPMTextChildren(schema, node.contentMarkdown)),
+      paraNodeType.create(null, buildPMTextChildren(schema, node.contentMarkdown)),
     ];
 
     if (node.noteMarkdown && node.noteMarkdown.length > 0) {
-      children.push(noteType!.create(null, buildPMTextChildren(schema, node.noteMarkdown)));
+      children.push(noteNodeType.create(null, buildPMTextChildren(schema, node.noteMarkdown)));
     }
 
     for (const child of childrenMap.get(node.id) ?? []) {
@@ -113,7 +115,8 @@ export function longestIncreasingSubsequenceIds(
   const prevIndex = new Array<number>(orderedIds.length).fill(-1);
 
   for (let i = 0; i < orderedIds.length; i++) {
-    const id = orderedIds[i]!;
+    const id = orderedIds[i];
+    if (id === undefined) continue;
     const rank = rankById.get(id);
     if (rank === undefined) continue;
 
@@ -252,8 +255,8 @@ function assignOrderKeysForSiblingGroup(
   prevSiblings.forEach((s, idx) => prevRank.set(s.id, idx));
 
   const stayingIds = targetSiblings
-    .filter((item) => item.persistedId !== null && prevRank.has(item.persistedId))
-    .map((item) => item.persistedId!);
+    .map((item) => item.persistedId)
+    .filter((id): id is OutlineNodeId => id !== null && prevRank.has(id));
   const anchorSet = longestIncreasingSubsequenceIds(stayingIds, prevRank);
 
   const anchorIndices: number[] = [];
@@ -267,27 +270,30 @@ function assignOrderKeysForSiblingGroup(
 
   let cursor = 0;
   for (let aIdx = 0; aIdx <= anchorIndices.length; aIdx++) {
-    const nextAnchorTargetIdx =
-      aIdx < anchorIndices.length ? anchorIndices[aIdx]! : targetSiblings.length;
+    const nextAnchorTargetIdx = anchorIndices[aIdx] ?? targetSiblings.length;
     const gapCount = nextAnchorTargetIdx - cursor;
     if (gapCount > 0) {
-      const prevAnchorIdx = aIdx > 0 ? anchorIndices[aIdx - 1]! : -1;
-      const prevKey =
-        prevAnchorIdx >= 0
-          ? (computedOrderKeyByRef.get(targetSiblings[prevAnchorIdx]!.refId) ?? null)
-          : null;
-      const nextKey =
+      const prevAnchorIdx = aIdx > 0 ? (anchorIndices[aIdx - 1] ?? -1) : -1;
+      const prevAnchor = prevAnchorIdx >= 0 ? targetSiblings[prevAnchorIdx] : undefined;
+      const nextAnchor =
         nextAnchorTargetIdx < targetSiblings.length
-          ? (computedOrderKeyByRef.get(targetSiblings[nextAnchorTargetIdx]!.refId) ?? null)
-          : null;
+          ? targetSiblings[nextAnchorTargetIdx]
+          : undefined;
+      const prevKey = prevAnchor
+        ? (computedOrderKeyByRef.get(prevAnchor.refId) ?? null)
+        : null;
+      const nextKey = nextAnchor
+        ? (computedOrderKeyByRef.get(nextAnchor.refId) ?? null)
+        : null;
       const safeKeys =
         prevKey !== null && nextKey !== null && compareOrderKeys(prevKey, nextKey) >= 0
           ? createOrderKeysBetween(prevKey, null, gapCount)
           : createOrderKeysBetween(prevKey, nextKey, gapCount);
 
-      for (let g = 0; g < gapCount; g++) {
-        const item = targetSiblings[cursor + g]!;
-        computedOrderKeyByRef.set(item.refId, safeKeys[g]!);
+      for (const [g, item] of targetSiblings.slice(cursor, cursor + gapCount).entries()) {
+        const safeKey = safeKeys[g];
+        if (safeKey === undefined) continue;
+        computedOrderKeyByRef.set(item.refId, safeKey);
         if (item.persistedId !== null) needsMoveRefs.add(item.refId);
       }
     }
@@ -466,10 +472,11 @@ export function parsedEntriesToProseMirrorItems(
   if (!itemType || !paraType) {
     throw new Error("Invalid outline schema: missing outlineItem or outlineParagraph");
   }
+  const paraNodeType = paraType;
 
   function toPMItem(entry: ParsedMarkdownOutlineEntry): PMNode {
     const children: PMNode[] = [
-      paraType!.create(null, buildPMTextChildren(schema, entry.contentMarkdown)),
+      paraNodeType.create(null, buildPMTextChildren(schema, entry.contentMarkdown)),
       ...entry.children.map(toPMItem),
     ];
     return createOutlineItemNode(
