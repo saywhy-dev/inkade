@@ -102,15 +102,15 @@ describe("contract-route server helpers", () => {
     const app = new Hono();
     app.post(
       v1Subpath(sampleEndpoint),
-      validateContractParam(z.object({ id: z.string().min(1) })),
-      validateContractQuery(z.object({ dryRun: z.enum(["true", "false"]).optional() })),
-      validateContractJson(z.object({ title: z.string().min(1) })),
+      validateContractParam(sampleEndpoint, z.object({ id: z.string().min(1) })),
+      validateContractQuery(sampleEndpoint, z.object({ dryRun: httpQueryBooleanSchema.optional() })),
+      validateContractJson(sampleEndpoint, z.object({ title: z.string().min(1) })),
       (c) => {
         const { id } = c.req.valid("param");
         const { dryRun } = c.req.valid("query");
         const { title } = c.req.valid("json");
         c.header("X-Inkade-Contract", "ok");
-        const isDryRun = dryRun === "true";
+        const isDryRun = dryRun === true;
         return contractJson(
           c,
           sampleEndpoint,
@@ -170,9 +170,9 @@ describe("contract-route server helpers", () => {
     });
     app.post(
       "/items/:id",
-      validateContractParam(z.object({ id: z.string().regex(/^itm_/) })),
-      validateContractQuery(z.object({ dryRun: z.enum(["true", "false"]).optional() })),
-      validateContractJson(z.object({ title: z.string().min(1) }), { maxBytes: 64 }),
+      validateContractParam(sampleEndpoint, z.object({ id: z.string().regex(/^itm_/) })),
+      validateContractQuery(sampleEndpoint, z.object({ dryRun: httpQueryBooleanSchema.optional() })),
+      validateContractJson(sampleEndpoint, z.object({ title: z.string().min(1) }), { maxBytes: 64 }),
       (c) => {
         const { id } = c.req.valid("param");
         const { title } = c.req.valid("json");
@@ -527,6 +527,14 @@ describe("contract-route server helpers", () => {
 
     // 3. Negative @ts-expect-error compile-time drift proofs (verified by `tsc --noEmit`)
     function verifyNegativeCompileDrift(c: Context): void {
+      // --- Unbound 1-arg calls are permanently rejected ---
+      // @ts-expect-error 1-arg validateContractParam must be rejected at compile time
+      validateContractParam(documentIdParamSchema);
+      // @ts-expect-error 1-arg validateContractQuery must be rejected at compile time
+      validateContractQuery(listDocumentsQuerySchema);
+      // @ts-expect-error 1-arg validateContractJson must be rejected at compile time
+      validateContractJson(attestDocumentBodySchema);
+
       // --- Param drift ---
       // @ts-expect-error param key typo must fail compile-time binding
       validateContractParam(GET_DOCUMENT_ENDPOINT, z.object({ docId: documentIdSchema }));

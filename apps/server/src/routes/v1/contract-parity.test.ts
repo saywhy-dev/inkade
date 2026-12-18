@@ -349,6 +349,12 @@ describe("Contract SSOT route parity guards", () => {
       if (ZOD_FACTORY_CALL_RE.test(source)) {
         zodViolations.push(`${file}: declares local z.* schema`);
       }
+      if (/\bzValidate\s*\(/.test(source)) {
+        zodViolations.push(`${file}: calls raw zValidate() instead of validateContract*`);
+      }
+      if (/\bparseOptionalJsonBody\s*\(/.test(source)) {
+        zodViolations.push(`${file}: calls raw parseOptionalJsonBody() instead of parseContractOptionalJson`);
+      }
     }
     expect(zodViolations).toEqual([]);
 
@@ -372,10 +378,53 @@ describe("Contract SSOT route parity guards", () => {
       .filter(
         (registration) =>
           registration.path.includes("/:") &&
-          !/(?:validateContractParam|zValidate\(\s*["']param["'])/.test(registration.callText),
+          !/validateContractParam\s*\(/.test(registration.callText),
       )
       .map((registration) => `${registration.file}: ${registration.method} ${registration.path}`);
     expect(missingParamValidation).toEqual([]);
+
+    // Every compile-time binding helper inside a descriptor-backed route registration must reference
+    // the exact same `*_ENDPOINT` descriptor as `v1Subpath(...)` so validators cannot cross-wire
+    // against a sibling endpoint's contract.
+    const bindingMismatches: string[] = [];
+    const validateCallRe = /\bvalidateContract(?:Param|Query|Json)\s*\(\s*([A-Za-z0-9_]+)/g;
+    const parseOptionalCallRe = /\bparseContractOptionalJson\s*\(\s*[^,]+,\s*([A-Za-z0-9_]+)/g;
+    const parseValueCallRe = /\bparseContractJsonValue\s*\(\s*([A-Za-z0-9_]+)/g;
+    const contractJsonCallRe = /\bcontractJson\s*\(\s*[^,]+,\s*([A-Za-z0-9_]+)/g;
+    for (const registration of registrations) {
+      if (registration.descriptorName === null) continue;
+      const checkBindingPattern = (label: string, regex: RegExp): void => {
+        regex.lastIndex = 0;
+        let boundMatch: RegExpExecArray | null;
+        while ((boundMatch = regex.exec(registration.callText)) !== null) {
+          const boundDescriptor = boundMatch[1] ?? "";
+          if (boundDescriptor !== registration.descriptorName) {
+            bindingMismatches.push(
+              `${registration.file} (${registration.descriptorName}): ${label} bound to "${boundDescriptor}"`,
+            );
+          }
+        }
+      };
+      checkBindingPattern("validateContract*", validateCallRe);
+      checkBindingPattern("parseContractOptionalJson", parseOptionalCallRe);
+      checkBindingPattern("parseContractJsonValue", parseValueCallRe);
+      checkBindingPattern("contractJson", contractJsonCallRe);
+    }
+    // Helper-level `parseContractJsonValue(...)` calls (e.g. dual-mode multipart/JSON parsers)
+    // must also pass a real exported `*_ENDPOINT` descriptor.
+    for (const { file, source } of files) {
+      parseValueCallRe.lastIndex = 0;
+      let helperMatch: RegExpExecArray | null;
+      while ((helperMatch = parseValueCallRe.exec(source)) !== null) {
+        const boundDescriptor = helperMatch[1] ?? "";
+        if (!descriptors.has(boundDescriptor)) {
+          bindingMismatches.push(
+            `${file}: parseContractJsonValue bound to unknown descriptor "${boundDescriptor}"`,
+          );
+        }
+      }
+    }
+    expect(bindingMismatches).toEqual([]);
 
     const streamEntries = ALL_MANIFEST_ENTRIES.filter(
       (entry) => entry.category === "stream_with_json_input",
@@ -616,18 +665,9 @@ describe("Contract SSOT route parity guards", () => {
         contentBase64: attachmentBase64,
       });
       expect(badAttachmentIdRes.status).toBe(400);
-      const badAttachmentIdJson = (await badAttachmentIdRes.json()) as {
-        readonly error?: {
-          readonly code?: string;
-          readonly details?: { readonly issues?: ReadonlyArray<{ readonly path?: unknown }> };
-        };
-      };
-      expect(badAttachmentIdJson.error?.code).toBe("VALIDATION_ERROR");
-      expect(
-        badAttachmentIdJson.error?.details?.issues?.some(
-          (issue) => Array.isArray(issue.path) && issue.path.includes("id"),
-        ),
-      ).toBe(true);
+      const badAttachmentIdError = responseErrorBody(await badAttachmentIdRes.json());
+      expect(badAttachmentIdError.code).toBe("VALIDATION_ERROR");
+      expect(badAttachmentIdError.issuePaths).toContain("id");
 
       const badAttachmentShaRes = await request("POST", "/api/v1/attachments", {
         sha256: "not-hex",
@@ -636,18 +676,9 @@ describe("Contract SSOT route parity guards", () => {
         contentBase64: attachmentBase64,
       });
       expect(badAttachmentShaRes.status).toBe(400);
-      const badAttachmentShaJson = (await badAttachmentShaRes.json()) as {
-        readonly error?: {
-          readonly code?: string;
-          readonly details?: { readonly issues?: ReadonlyArray<{ readonly path?: unknown }> };
-        };
-      };
-      expect(badAttachmentShaJson.error?.code).toBe("VALIDATION_ERROR");
-      expect(
-        badAttachmentShaJson.error?.details?.issues?.some(
-          (issue) => Array.isArray(issue.path) && issue.path.includes("sha256"),
-        ),
-      ).toBe(true);
+      const badAttachmentShaError = responseErrorBody(await badAttachmentShaRes.json());
+      expect(badAttachmentShaError.code).toBe("VALIDATION_ERROR");
+      expect(badAttachmentShaError.issuePaths).toContain("sha256");
 
       const mismatchedShaRes = await request("POST", "/api/v1/attachments", {
         sha256: "0".repeat(64),

@@ -129,42 +129,12 @@ function resolveUploadBindTarget(input: {
 }
 
 function parseJsonAttachmentUpload(rawJson: unknown) {
-  let parsed: ReturnType<typeof attachmentUploadJsonBodySchema.parse>;
-  try {
-    parsed = parseContractJsonValue(
-      POST_ATTACHMENTS_UPLOAD_ENDPOINT,
-      attachmentUploadJsonBodySchema,
-      rawJson,
-      "Invalid attachment upload payload",
-    );
-  } catch (err) {
-    // Preserve array `issues[].path` (e.g. `["id"]`, `["sha256"]`) expected by existing
-    // attachment parity tests while binding the JSON schema to `POST_ATTACHMENTS_UPLOAD_ENDPOINT`.
-    if (
-      isInkadeError(err) &&
-      err.code === "VALIDATION_ERROR" &&
-      Array.isArray(err.details?.issues)
-    ) {
-      const rawIssues = err.details.issues as readonly unknown[];
-      throw new InkadeError("VALIDATION_ERROR", err.message, {
-        ...err.details,
-        issues: rawIssues.map((issue: unknown): unknown => {
-          if (typeof issue === "object" && issue !== null && "path" in issue) {
-            const record = issue as Record<string, unknown>;
-            const rawPath = record.path;
-            if (typeof rawPath === "string") {
-              return {
-                ...record,
-                path: rawPath.length > 0 ? rawPath.split(".") : [],
-              };
-            }
-          }
-          return issue;
-        }),
-      });
-    }
-    throw err;
-  }
+  const parsed = parseContractJsonValue(
+    POST_ATTACHMENTS_UPLOAD_ENDPOINT,
+    attachmentUploadJsonBodySchema,
+    rawJson,
+    "Invalid attachment upload payload",
+  );
   const bindTarget = resolveUploadBindTarget({
     entityType: parsed.entityType,
     entityId: parsed.entityId,

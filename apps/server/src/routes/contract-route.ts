@@ -165,15 +165,6 @@ interface JsonValidationOptions {
   readonly maxBytes?: number | undefined;
 }
 
-function isZodSchema(value: unknown): value is z.ZodType {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "safeParse" in value &&
-    typeof (value as { readonly safeParse?: unknown }).safeParse === "function"
-  );
-}
-
 function parseJsonContractSchema<S extends z.ZodType>(
   schema: S,
   raw: unknown,
@@ -210,79 +201,31 @@ export function validateContractParam<
   D extends AnyEndpointDescriptor,
   S extends z.ZodType,
 >(
-  descriptor: D,
+  _descriptor: D,
   schema: S & NoInfer<ContractParamSchema<D, S>>,
-): ReturnType<typeof zValidate<S, "param">>;
-// Temporary 1-arg overload while Slice B/C migrate in C2/C3; removed in C3.
-export function validateContractParam<S extends z.ZodType>(
-  schema: S,
-): ReturnType<typeof zValidate<S, "param">>;
-export function validateContractParam(
-  descriptorOrSchema: AnyEndpointDescriptor | z.ZodType,
-  maybeSchema?: z.ZodType,
-) {
-  if (isZodSchema(descriptorOrSchema)) {
-    return zValidate("param", descriptorOrSchema);
-  }
-  if (!maybeSchema || !isZodSchema(maybeSchema)) {
-    throw new Error("Expected Zod schema as second argument to validateContractParam");
-  }
-  return zValidate("param", maybeSchema);
+): ReturnType<typeof zValidate<S, "param">> {
+  return zValidate("param", schema);
 }
 
 export function validateContractQuery<
   D extends AnyEndpointDescriptor,
   S extends z.ZodType,
 >(
-  descriptor: D,
+  _descriptor: D,
   schema: S & NoInfer<ContractQuerySchema<D, S>>,
-): ReturnType<typeof zValidate<S, "query">>;
-// Temporary 1-arg overload while Slice B/C migrate in C2/C3; removed in C3.
-export function validateContractQuery<S extends z.ZodType>(
-  schema: S,
-): ReturnType<typeof zValidate<S, "query">>;
-export function validateContractQuery(
-  descriptorOrSchema: AnyEndpointDescriptor | z.ZodType,
-  maybeSchema?: z.ZodType,
-) {
-  if (isZodSchema(descriptorOrSchema)) {
-    return zValidate("query", descriptorOrSchema);
-  }
-  if (!maybeSchema || !isZodSchema(maybeSchema)) {
-    throw new Error("Expected Zod schema as second argument to validateContractQuery");
-  }
-  return zValidate("query", maybeSchema);
+): ReturnType<typeof zValidate<S, "query">> {
+  return zValidate("query", schema);
 }
 
 export function validateContractJson<
   D extends AnyEndpointDescriptor,
   S extends z.ZodType,
 >(
-  descriptor: D,
+  _descriptor: D,
   schema: S & NoInfer<ContractJsonSchema<D, S>>,
   options?: JsonValidationOptions,
-): ReturnType<typeof zValidate<S, "json">>;
-// Temporary 1-arg overload while Slice B/C migrate in C2/C3; removed in C3.
-export function validateContractJson<S extends z.ZodType>(
-  schema: S,
-  options?: JsonValidationOptions,
-): ReturnType<typeof zValidate<S, "json">>;
-export function validateContractJson(
-  descriptorOrSchema: AnyEndpointDescriptor | z.ZodType,
-  schemaOrOptions?: z.ZodType | JsonValidationOptions,
-  maybeOptions?: JsonValidationOptions,
-) {
-  if (isZodSchema(descriptorOrSchema)) {
-    const options =
-      schemaOrOptions !== undefined && !isZodSchema(schemaOrOptions)
-        ? schemaOrOptions
-        : undefined;
-    return zValidate("json", descriptorOrSchema, options);
-  }
-  if (!schemaOrOptions || !isZodSchema(schemaOrOptions)) {
-    throw new Error("Expected Zod schema as second argument to validateContractJson");
-  }
-  return zValidate("json", schemaOrOptions, maybeOptions);
+): ReturnType<typeof zValidate<S, "json">> {
+  return zValidate("json", schema, options);
 }
 
 /**
