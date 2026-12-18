@@ -1,4 +1,4 @@
-import type { LocalReplicaStore } from "@inkade/sync-engine";
+import type { LocalOutboxStore, LocalReplicaStore, SyncEngine } from "@inkade/sync-engine";
 import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import type {
   DocumentId,
@@ -51,6 +51,13 @@ export interface LocalFirstPatchDocumentMetaInput {
    * a speculative local title/metadata in place.
    */
   readonly expectedVersion?: number | undefined;
+  /**
+   * Optional mutation ID of the immediately preceding local-first mutation (such as an Undo
+   * closure). In SyncEngine mode, resolves `expectedVersion` from the live replica document
+   * at enqueue time so follow-up Undos stay lock-compatible whether the first mutation is still
+   * queued/in-flight or has already settled into the replica.
+   */
+  readonly followUpMutationId?: string | null | undefined;
 }
 
 export interface LocalFirstPatchDocumentMetaResult {
@@ -175,6 +182,40 @@ function applyOptimisticMetaPatch(
   };
 }
 
+async function resolveFollowUpExpectedVersion(params: {
+  readonly vars: LocalFirstPatchDocumentMetaInput;
+  readonly engine: SyncEngine;
+  readonly outboxStore: LocalOutboxStore | null;
+  readonly replicaDoc: DocumentRecord | null;
+}): Promise<number | undefined> {
+  const { vars, engine, outboxStore, replicaDoc } = params;
+  const followUpId = vars.followUpMutationId;
+  if (!followUpId) return vars.expectedVersion;
+
+  if (typeof engine.getSettledMutationVersion === "function") {
+    return engine.getSettledMutationVersion(followUpId) ?? vars.expectedVersion;
+  }
+
+  if (outboxStore) {
+    const unsettled = await outboxStore.getMutation(followUpId);
+    if (unsettled) {
+      return vars.expectedVersion;
+    }
+    const deadLetters = await outboxStore.listDeadLetters();
+    if (deadLetters.some((entry) => entry.mutationId === followUpId)) {
+      return vars.expectedVersion;
+    }
+  }
+
+  if (
+    replicaDoc &&
+    (vars.expectedVersion === undefined || replicaDoc.version === vars.expectedVersion + 1)
+  ) {
+    return replicaDoc.version;
+  }
+  return vars.expectedVersion;
+}
+
 /** Local-first document metadata patch hook (`title`, `spaceId`, `pinned`, `tags`, `properties`, `triage`). */
 export function useLocalFirstPatchDocumentMeta(
   options?: InkadeMutationOptions<
@@ -255,13 +296,21 @@ export function useLocalFirstPatchDocumentMeta(
 
       const nowIso = shared?.nowIso ?? new Date().toISOString();
       const updatedDoc = applyOptimisticMetaPatch(existingDoc, vars, nowIso);
+      const effectiveExpectedVersion = await resolveFollowUpExpectedVersion({
+        vars,
+        engine: syncCtx.engine,
+        outboxStore: syncCtx.outboxStore,
+        replicaDoc,
+      });
       let record: Awaited<ReturnType<typeof syncCtx.engine.enqueueMutation>>;
       try {
         record = await syncCtx.engine.enqueueMutation({
           op: "object.patch",
           entityType: "document",
           entityId: vars.documentId,
-          ...(vars.expectedVersion !== undefined ? { expectedVersion: vars.expectedVersion } : {}),
+          ...(effectiveExpectedVersion !== undefined
+            ? { expectedVersion: effectiveExpectedVersion }
+            : {}),
           patch: {
             ...(vars.title !== undefined ? { title: vars.title } : {}),
             ...(vars.icon !== undefined ? { icon: vars.icon } : {}),

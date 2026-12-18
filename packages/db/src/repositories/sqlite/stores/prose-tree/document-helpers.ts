@@ -6,6 +6,7 @@ import {
   createId,
   ID_PREFIXES,
   InkadeError,
+  resolveCaptureSourceIntersection,
   type ActorType,
   type DocumentRecord,
   type ExecutionMode,
@@ -124,6 +125,20 @@ export function buildDocumentListConditions(
     conditions.push(
       sql`EXISTS (SELECT 1 FROM document_triage tri WHERE tri.document_id = ${documents.id} AND tri.marked_unread = 1)`,
     );
+  }
+  const captureSources = resolveCaptureSourceIntersection({
+    captureSource: options?.captureSource,
+    captureOriginGroup: options?.captureOriginGroup,
+  });
+  if (captureSources !== null) {
+    if (captureSources.length === 0) {
+      conditions.push(sql`0 = 1`);
+    } else {
+      const sourceLiterals = captureSources.map((source) => sql`${source}`);
+      conditions.push(
+        sql`CASE WHEN json_valid(${documents.sourceMetaJson}) THEN json_extract(${documents.sourceMetaJson}, '$.captureSource') ELSE NULL END IN (${sql.join(sourceLiterals, sql`, `)})`,
+      );
+    }
   }
   if (options?.query) {
     const pattern = toSqlLikePattern(options.query);

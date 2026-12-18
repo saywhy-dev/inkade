@@ -214,10 +214,29 @@ function topologicalSortGroup(
   return ordered;
 }
 
+function isDocumentVersionMutatingOp(op: SyncMutationOp): boolean {
+  return (
+    op.op === "prose.patch" ||
+    op.op === "outline.batch" ||
+    (op.op === "object.patch" && op.entityType === "document") ||
+    (op.op === "object.lifecycle" && op.entityType === "document")
+  );
+}
+
+function isOptimisticLockedDocOp(op: SyncMutationOp): boolean {
+  return (
+    op.op === "prose.patch" ||
+    (op.op === "object.patch" &&
+      op.entityType === "document" &&
+      op.expectedVersion !== undefined)
+  );
+}
+
 function collectReadyPartitionHeads(
   byPartition: ReadonlyMap<string, readonly OutboxMutationRecord[]>,
   partitionCursors: Map<string, number>,
   exhaustedPartitions: Set<string>,
+  versionMutatingPartitionsInBatch: ReadonlySet<string>,
   includedIds: ReadonlySet<string>,
   knownIds: ReadonlySet<string>,
   groupIndex: GroupIndex,
@@ -234,6 +253,14 @@ function collectReadyPartitionHeads(
     }
     partitionCursors.set(partitionKey, cursor);
     if (!head || head.status !== "pending" || head.nextRetryAt > now || (head.groupId && groupIndex.blockedGroupIds.has(head.groupId))) {
+      exhaustedPartitions.add(partitionKey);
+      continue;
+    }
+    if (
+      !head.groupId &&
+      versionMutatingPartitionsInBatch.has(partitionKey) &&
+      isOptimisticLockedDocOp(head.op)
+    ) {
       exhaustedPartitions.add(partitionKey);
       continue;
     }
@@ -268,13 +295,21 @@ export function packPushBatch(
 
   const partitionCursors = new Map<string, number>();
   const exhaustedPartitions = new Set<string>();
+  const versionMutatingPartitionsInBatch = new Set<string>();
   const batch: OutboxMutationRecord[] = [];
   const includedIds = new Set<string>();
   let currentBytes = REQUEST_ENVELOPE_OVERHEAD_BYTES;
 
   while (batch.length < maxItems) {
     const readyCandidates = collectReadyPartitionHeads(
-      byPartition, partitionCursors, exhaustedPartitions, includedIds, knownIds, groupIndex, options.now,
+      byPartition,
+      partitionCursors,
+      exhaustedPartitions,
+      versionMutatingPartitionsInBatch,
+      includedIds,
+      knownIds,
+      groupIndex,
+      options.now,
     );
     if (readyCandidates.length === 0) break;
 
@@ -293,6 +328,9 @@ export function packPushBatch(
         for (const rec of groupBatch) {
           batch.push(rec);
           includedIds.add(rec.mutationId);
+          if (isDocumentVersionMutatingOp(rec.op)) {
+            versionMutatingPartitionsInBatch.add(rec.partitionKey);
+          }
           currentBytes += measureRecordBytes(rec);
         }
         picked = true;
@@ -306,6 +344,9 @@ export function packPushBatch(
       }
       batch.push(candidate.record);
       includedIds.add(candidate.record.mutationId);
+      if (isDocumentVersionMutatingOp(candidate.record.op)) {
+        versionMutatingPartitionsInBatch.add(candidate.partitionKey);
+      }
       currentBytes += itemBytes;
       partitionCursors.set(candidate.partitionKey, (partitionCursors.get(candidate.partitionKey) ?? 0) + 1);
       picked = true;

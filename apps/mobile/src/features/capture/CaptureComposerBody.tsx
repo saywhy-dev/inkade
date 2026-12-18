@@ -2,6 +2,7 @@ import type { Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { CloudOffIcon } from "@solar-icons/react-native/linear/cloud-off";
 import { LinkIcon } from "@solar-icons/react-native/linear/link";
+import { Microphone3Icon } from "@solar-icons/react-native/linear/microphone-3";
 import React from "react";
 import {
   ActivityIndicator,
@@ -41,6 +42,7 @@ export interface CaptureComposerBodyProps {
   readonly scrollPaddingBottom: number;
   readonly mediaBusyAction: CaptureMediaAction | null;
   readonly isVoiceRecording: boolean;
+  readonly hasQueuedVoice?: boolean | undefined;
   readonly contentInputRef: CaptureContentInputRef;
   readonly onSetField: <K extends keyof CaptureFormState>(field: K, value: CaptureFormState[K]) => void;
   readonly onToggleOptions: () => void;
@@ -49,15 +51,25 @@ export interface CaptureComposerBodyProps {
   readonly onChangeContent: (next: string) => void;
   readonly onChangeSelection: (selection: CaptureSelection) => void;
   readonly onSelectTemplate: (templateId: CaptureTemplateId) => void;
+  readonly onDiscardQueuedVoice?: (() => void) | undefined;
 }
 
 function mediaStatusLabel(
   mediaBusyAction: CaptureMediaAction | null,
   isVoiceRecording: boolean,
+  hasDraftNotes: boolean,
   t: ReturnType<typeof useInkadeTranslation>["t"],
 ): string | null {
-  if (isVoiceRecording) return t("mobile.capture.voiceRecording");
-  if (mediaBusyAction === "voice") return t("mobile.capture.voiceTranscribing");
+  if (isVoiceRecording) {
+    return hasDraftNotes
+      ? t("mobile.capture.voiceRecordingMerge")
+      : t("mobile.capture.voiceRecording");
+  }
+  if (mediaBusyAction === "voice") {
+    return hasDraftNotes
+      ? t("mobile.capture.voiceTranscribingMerge")
+      : t("mobile.capture.voiceTranscribing");
+  }
   if (mediaBusyAction !== null) return t("mobile.capture.mediaImporting");
   return null;
 }
@@ -65,13 +77,15 @@ function mediaStatusLabel(
 function CaptureMediaStatus({
   mediaBusyAction,
   isVoiceRecording,
+  hasDraftNotes,
 }: {
   readonly mediaBusyAction: CaptureMediaAction | null;
   readonly isVoiceRecording: boolean;
+  readonly hasDraftNotes: boolean;
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const label = mediaStatusLabel(mediaBusyAction, isVoiceRecording, t);
+  const label = mediaStatusLabel(mediaBusyAction, isVoiceRecording, hasDraftNotes, t);
   if (!label) return null;
   return (
     <View
@@ -90,6 +104,59 @@ function CaptureMediaStatus({
       <Text style={[styles.mediaStatusText, { color: theme.colors.mutedForeground }]}>
         {label}
       </Text>
+    </View>
+  );
+}
+
+function CaptureQueuedVoiceBanner({
+  hasQueuedVoice,
+  hasDraftNotes,
+  isVoiceRecording,
+  mediaBusyAction,
+  onDiscardQueuedVoice,
+}: {
+  readonly hasQueuedVoice: boolean;
+  readonly hasDraftNotes: boolean;
+  readonly isVoiceRecording: boolean;
+  readonly mediaBusyAction: CaptureMediaAction | null;
+  readonly onDiscardQueuedVoice?: (() => void) | undefined;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  if (!hasQueuedVoice || isVoiceRecording || mediaBusyAction === "voice") return null;
+  return (
+    <View
+      testID="capture-voice-queued-banner"
+      accessibilityRole="alert"
+      style={[
+        styles.noticeBanner,
+        {
+          backgroundColor: theme.colors.warningSubtle,
+          borderColor: theme.colors.surfaceRim,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderRadius: theme.radii.control,
+        },
+      ]}
+    >
+      <Microphone3Icon size={16} color={theme.colors.warning} />
+      <Text style={[styles.noticeText, { color: theme.colors.warning }]}>
+        {hasDraftNotes
+          ? t("mobile.capture.voiceOfflineQueuedMerge")
+          : t("mobile.capture.voiceOfflineQueued")}
+      </Text>
+      {onDiscardQueuedVoice ? (
+        <Pressable
+          testID="capture-voice-queued-discard"
+          accessibilityRole="button"
+          accessibilityLabel={t("mobile.capture.voiceDiscardQueued")}
+          onPress={onDiscardQueuedVoice}
+          style={({ pressed }) => [styles.discardQueuedBtn, { opacity: pressed ? 0.7 : 1 }]}
+        >
+          <Text style={[styles.discardQueuedText, { color: theme.colors.warning }]}>
+            {t("mobile.capture.voiceDiscardQueued")}
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -329,6 +396,14 @@ export function CaptureComposerBody(props: CaptureComposerBodyProps): React.Reac
           <CaptureMediaStatus
             mediaBusyAction={props.mediaBusyAction}
             isVoiceRecording={props.isVoiceRecording}
+            hasDraftNotes={props.form.content.trim().length > 0}
+          />
+          <CaptureQueuedVoiceBanner
+            hasQueuedVoice={Boolean(props.hasQueuedVoice)}
+            hasDraftNotes={props.form.content.trim().length > 0}
+            isVoiceRecording={props.isVoiceRecording}
+            mediaBusyAction={props.mediaBusyAction}
+            onDiscardQueuedVoice={props.onDiscardQueuedVoice}
           />
           {props.optionsExpanded ? (
             <CaptureOptionsCard
@@ -352,6 +427,8 @@ const styles = StyleSheet.create({
   composerCard: { gap: 12 },
   noticeBanner: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 10 },
   noticeText: { flex: 1, fontSize: 13.5, lineHeight: 19, fontWeight: "600" },
+  discardQueuedBtn: { paddingHorizontal: 8, paddingVertical: 4 },
+  discardQueuedText: { fontSize: 12.5, lineHeight: 17, fontWeight: "700" },
   mediaStatus: {
     flexDirection: "row",
     alignItems: "center",

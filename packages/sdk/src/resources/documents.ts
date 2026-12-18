@@ -31,6 +31,7 @@ import {
   getDocumentRevisionDiffEndpoint,
   GET_VIEWER_CONTEXT_ENDPOINT,
   getRelatedDocumentsEndpoint,
+  handoffDocumentEndpoint,
   importDocxEndpoint,
   interpolateEndpointPath,
   linkDocumentTargetEndpoint,
@@ -51,6 +52,8 @@ import {
   type CreateDocumentRequestOptions,
   type DailyOutlineResponse as CoreDailyOutlineResponse,
   type DeleteDocumentQueryInput,
+  type HandoffDocumentInput,
+  type HandoffDocumentResponse,
   type ImportDocxInput,
   type ImportDocxResponse,
   type LinkDocumentTargetResponse as CoreLinkDocumentTargetResponse,
@@ -94,6 +97,7 @@ export interface DocumentsResource {
     options?: UpdateDocumentRequestOptions,
   ): Promise<DocumentRecord>;
   batchTriage(input: BatchTriageDocumentsInput): Promise<BatchTriageDocumentsResponse>;
+  handoff(documentId: DocumentId, input: HandoffDocumentInput): Promise<HandoffDocumentResponse>;
   patchSection(documentId: DocumentId, input: PatchDocumentSectionInput): Promise<DocumentRecord>;
   trash(documentId: DocumentId): Promise<DocumentRecord>;
   restore(documentId: DocumentId): Promise<DocumentRecord>;
@@ -165,6 +169,7 @@ function createDocumentCrudMethods(
   | "scaffold"
   | "update"
   | "batchTriage"
+  | "handoff"
   | "patchSection"
   | "trash"
   | "restore"
@@ -226,6 +231,12 @@ function createDocumentCrudMethods(
     },
     batchTriage(input) {
       return transport.requestContract(batchTriageDocumentsEndpoint, { body: input });
+    },
+    handoff(documentId, input) {
+      return transport.requestContract(handoffDocumentEndpoint, {
+        params: { id: documentId },
+        body: input,
+      });
     },
     async patchSection(documentId, input) {
       const res = await transport.requestContract(patchDocumentSectionEndpoint, {

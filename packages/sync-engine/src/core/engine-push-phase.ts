@@ -320,6 +320,10 @@ async function settlePushBatchResults(
       }
     }
 
+    if (outcome.status === "applied" && typeof res.newVersion === "number") {
+      ctx.onAppliedMutationVersion?.(mutation.mutationId, res.newVersion);
+    }
+
     if (outcome.status === "conflict") {
       await ctx.recordDiagnostic(
         "warn",

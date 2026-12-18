@@ -1,6 +1,7 @@
 import { inferClipImageFilename, type ClipperFetchLike } from "@inkade/clipper-core/extractor";
 import {
-  evaluateScopeAccess, InkadeError, normalizeClipUrl,
+  buildCaptureSourceMeta,
+  evaluateScopeAccess, InkadeError, isSafeCaptureOriginUrl, normalizeClipUrl,
   type ClipLookupResult, type DocumentRecord, type IngestClipUrlInput, type SpaceId,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
@@ -330,7 +331,7 @@ export class ClipperService {
       this.sanitizeOptionalMetadataUrl(rawCoverImage),
     ]);
 
-    const cleanBaseMeta: Record<string, unknown> = {
+    const baseClipMeta: Record<string, unknown> = {
       ...parsed.meta,
       extractor: extractorLabel,
       ...(parsed.adapterId ? { siteAdapter: parsed.adapterId } : {}),
@@ -339,6 +340,19 @@ export class ClipperService {
       image: safeExternalCoverUrl,
       coverImageUrl: safeExternalCoverUrl,
     };
+    const resolvedOriginUrl =
+      input.captureOriginUrl ??
+      (isSafeCaptureOriginUrl(fetched.finalUrl) ? fetched.finalUrl : undefined);
+    const cleanBaseMeta: Record<string, unknown> = input.captureSource
+      ? buildCaptureSourceMeta(
+          {
+            captureSource: input.captureSource,
+            ...(resolvedOriginUrl !== undefined ? { captureOriginUrl: resolvedOriginUrl } : {}),
+            ...(input.captureClient !== undefined ? { captureClient: input.captureClient } : {}),
+          },
+          baseClipMeta,
+        )
+      : baseClipMeta;
 
     const finalTitle = input.title?.trim() || parsed.title;
     const snapshotBytes =

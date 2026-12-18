@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { asDocumentId } from "../ids.ts";
 import {
   attestDocumentBodySchema,
+  batchTriageDocumentsInputSchema,
   dailyDateParamSchema,
   deleteTypeQuerySchema,
   discoverSchemaQuerySchema,
@@ -159,5 +160,25 @@ describe("Domain Slice A server validators", () => {
       attestDocumentBodySchema.parse({ expectedContentHash: "  abc  ", expectedVersion: 1 }),
     ).toEqual({ expectedContentHash: "abc", expectedVersion: 1 });
     expect(attestDocumentBodySchema.safeParse({ expectedContentHash: "" }).success).toBe(false);
+
+    const doc1 = asDocumentId("doc_1");
+    expect(
+      batchTriageDocumentsInputSchema.parse({
+        documentIds: [doc1],
+        expectedVersions: { [doc1]: 3 },
+        triage: { archived: true },
+      }),
+    ).toEqual({
+      documentIds: [doc1],
+      expectedVersions: { [doc1]: 3 },
+      triage: { archived: true },
+    });
+    expect(
+      batchTriageDocumentsInputSchema.safeParse({
+        documentIds: [doc1],
+        expectedVersions: { [doc1]: 0 },
+        triage: { archived: true },
+      }).success,
+    ).toBe(false);
   });
 });

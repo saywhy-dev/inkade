@@ -98,7 +98,7 @@ describe("Domain Slice A endpoint descriptors", () => {
   });
 
   test("manifest exhaustively classifies every Domain Slice A route", () => {
-    expect(KNOWLEDGE_ROUTE_CONTRACT_MANIFEST).toHaveLength(80);
+    expect(KNOWLEDGE_ROUTE_CONTRACT_MANIFEST).toHaveLength(81);
     const keys = KNOWLEDGE_ROUTE_CONTRACT_MANIFEST.map(
       (entry) => `${entry.method} ${entry.path}`,
     );
@@ -115,7 +115,7 @@ describe("Domain Slice A endpoint descriptors", () => {
     }
     const byCategory = (category: string) =>
       KNOWLEDGE_ROUTE_CONTRACT_MANIFEST.filter((entry) => entry.category === category);
-    expect(byCategory("json_contract")).toHaveLength(77);
+    expect(byCategory("json_contract")).toHaveLength(78);
     expect(byCategory("stream_with_json_input")).toEqual([
       {
         method: "GET",
@@ -131,6 +131,7 @@ describe("Domain Slice A endpoint descriptors", () => {
     ]);
     expect(byCategory("internal_or_auth_or_probe")).toHaveLength(0);
     expect(keys).toContain("GET /api/v1/documents/:id/nodes");
+    expect(keys).toContain("POST /api/v1/documents/:id/handoff");
     expect(keys).toContain("POST /api/v1/artifacts/:id/comments");
     expect(keys).toContain("DELETE /api/v1/entity-tags");
   });

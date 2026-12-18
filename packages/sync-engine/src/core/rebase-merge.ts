@@ -137,10 +137,12 @@ export async function settleMergedInTx(
       continue;
     }
 
-    if (m.dependsOn.includes(mutation.mutationId)) {
+    if (m.dependsOn.includes(mutation.mutationId) || m.derivedFromMutationId === mutation.mutationId) {
       await tx.putMutation({
         ...m,
         dependsOn: nextDependsOn,
+        derivedFromMutationId:
+          m.derivedFromMutationId === mutation.mutationId ? null : m.derivedFromMutationId,
         updatedAt: nowIso,
       });
     }
@@ -163,13 +165,16 @@ export async function settleConflictInTx(
       ? mutation.op.documentId
       : asDocumentId(result.canonicalEntityId ?? mutation.op.entityId);
 
-  const queuedFollowup = all.find(
-    (m): m is OutboxMutationRecord & { readonly op: ProsePatchVariant } =>
-      m.mutationId !== mutation.mutationId &&
-      m.status === "pending" &&
-      m.op.op === "prose.patch" &&
-      m.op.documentId === targetEntityId,
-  );
+  const queuedFollowup =
+    mutation.op.op === "prose.patch"
+      ? all.find(
+          (m): m is OutboxMutationRecord & { readonly op: ProsePatchVariant } =>
+            m.mutationId !== mutation.mutationId &&
+            m.status === "pending" &&
+            m.op.op === "prose.patch" &&
+            m.op.documentId === targetEntityId,
+        )
+      : undefined;
 
   let localContentMarkdown =
     outlineConflict?.localContentMarkdown ??
@@ -207,7 +212,11 @@ export async function settleConflictInTx(
 
   const baseVersion =
     conflictInfo?.baseVersion ??
-    (mutation.op.op === "prose.patch" ? mutation.op.baseVersion : 0);
+    (mutation.op.op === "prose.patch"
+      ? mutation.op.baseVersion
+      : mutation.op.op === "object.patch" && mutation.op.expectedVersion !== undefined
+        ? mutation.op.expectedVersion
+        : 0);
   const serverVersion = conflictInfo?.serverVersion ?? baseVersion;
   const serverContentMarkdown =
     outlineConflict?.serverContentMarkdown ?? conflictInfo?.serverMarkdown ?? "";
@@ -227,6 +236,8 @@ export async function settleConflictInTx(
       ...(outlineConflict
         ? { nodeId: outlineConflict.nodeId, outline: outlineConflict }
         : {}),
+      ...(typeof result.syncSeq === "number" ? { serverSyncSeq: result.syncSeq } : {}),
+      ...(isPlainRecord(result.entity) ? { serverEntity: result.entity } : {}),
     },
     updatedAt: nowIso,
   });

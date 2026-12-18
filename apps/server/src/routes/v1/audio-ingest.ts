@@ -1,7 +1,10 @@
 import type { Hono } from "hono";
-import { audioTranscribeJsonInputSchema, InkadeError } from "@inkade/core";
+import { InkadeError } from "@inkade/core";
 import { POST_INGEST_AUDIO_ENDPOINT } from "@inkade/core/contracts";
-import { audioMultipartMetadataSchema } from "@inkade/core/validators";
+import {
+  audioMultipartMetadataSchema,
+  audioTranscribeRouteJsonInputSchema,
+} from "@inkade/core/validators";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { contractJson, v1Subpath } from "../contract-route.ts";
@@ -42,6 +45,9 @@ export function registerAudioIngestRoutes(
         targetDocumentId: nonEmptyFormString(fd, "targetDocumentId"),
         dailyDate: nonEmptyFormString(fd, "dailyDate"),
         transcriptionModel: nonEmptyFormString(fd, "transcriptionModel"),
+        captureSource: nonEmptyFormString(fd, "captureSource"),
+        captureOriginUrl: nonEmptyFormString(fd, "captureOriginUrl"),
+        captureClient: nonEmptyFormString(fd, "captureClient"),
       });
       if (!metaParsed.success) {
         throw new InkadeError("VALIDATION_ERROR", "Invalid audio transcription multipart fields", {
@@ -70,13 +76,16 @@ export function registerAudioIngestRoutes(
           ...(meta.dailyDate ? { dailyDate: meta.dailyDate } : {}),
           ...(tags ? { tags } : {}),
           ...(meta.transcriptionModel ? { transcriptionModel: meta.transcriptionModel } : {}),
+          ...(meta.captureSource ? { captureSource: meta.captureSource } : {}),
+          ...(meta.captureOriginUrl ? { captureOriginUrl: meta.captureOriginUrl } : {}),
+          ...(meta.captureClient ? { captureClient: meta.captureClient } : {}),
         },
         c.get("execCtx"),
       );
       return contractJson(c, POST_INGEST_AUDIO_ENDPOINT, result, 201);
     }
 
-    const parsed = audioTranscribeJsonInputSchema.safeParse(upload.json);
+    const parsed = audioTranscribeRouteJsonInputSchema.safeParse(upload.json);
     if (!parsed.success) {
       throw new InkadeError("VALIDATION_ERROR", "Invalid audio transcription payload", {
         issues: parsed.error.issues,

@@ -1,21 +1,14 @@
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { asAttachmentId, asAuditBatchId, asSpaceId } from "@inkade/core";
 import { t as inkadeT } from "@inkade/i18n";
 import { InkadeClient, type FetchLike } from "@inkade/sdk";
-import { useAppStore } from "../store/app-store.ts";
-import {
-  bindCaptureAttachments,
-  formatCaptureMediaMarkdown,
-  pickAndImportFile,
-  pickAndUploadPhoto,
-  resolveCaptureImportFormat,
-  resolveVoiceTranscribeTarget,
-  startVoiceRecording,
-  transcribeVoiceCapture,
-  type CaptureUploadedAttachment,
-  type FileImportCaptureResult,
-  type PhotoCaptureResult,
-  type VoiceCaptureResult,
+import type { useAppStore } from "../store/app-store.ts";
+import { ensureRnModuleMocks } from "../test-utils/rn-module-mocks.ts";
+import type {
+  CaptureUploadedAttachment,
+  FileImportCaptureResult,
+  PhotoCaptureResult,
+  VoiceCaptureResult,
 } from "./capture-media-executors.ts";
 import {
   CaptureMediaTooLargeError,
@@ -30,6 +23,31 @@ import {
   type NativeMediaAsset,
   type NativeVoiceRecording,
 } from "./native-media-adapter.ts";
+
+let bindCaptureAttachments: typeof import("./capture-media-executors.ts").bindCaptureAttachments;
+let formatCaptureMediaMarkdown: typeof import("./capture-media-executors.ts").formatCaptureMediaMarkdown;
+let pickAndImportFile: typeof import("./capture-media-executors.ts").pickAndImportFile;
+let pickAndUploadPhoto: typeof import("./capture-media-executors.ts").pickAndUploadPhoto;
+let resolveCaptureImportFormat: typeof import("./capture-media-executors.ts").resolveCaptureImportFormat;
+let resolveVoiceTranscribePayloadOptions: typeof import("./capture-media-executors.ts").resolveVoiceTranscribePayloadOptions;
+let resolveVoiceTranscribeTarget: typeof import("./capture-media-executors.ts").resolveVoiceTranscribeTarget;
+let startVoiceRecording: typeof import("./capture-media-executors.ts").startVoiceRecording;
+let transcribeVoiceCapture: typeof import("./capture-media-executors.ts").transcribeVoiceCapture;
+
+beforeAll(async () => {
+  await ensureRnModuleMocks();
+  ({
+    bindCaptureAttachments,
+    formatCaptureMediaMarkdown,
+    pickAndImportFile,
+    pickAndUploadPhoto,
+    resolveCaptureImportFormat,
+    resolveVoiceTranscribePayloadOptions,
+    resolveVoiceTranscribeTarget,
+    startVoiceRecording,
+    transcribeVoiceCapture,
+  } = await import("./capture-media-executors.ts"));
+});
 
 type ShowToastInput = Parameters<ReturnType<typeof useAppStore.getState>["showToast"]>[0];
 
@@ -688,9 +706,131 @@ describe("voice media adapter calls client.ingestAudio.transcribe", () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]?.path).toBe("/api/v1/ingest/audio");
     expect(requests[0]?.method).toBe("POST");
+    expect(requests[0]?.body).toContain("mobile_voice");
+    expect(requests[0]?.body).toContain("inkade-mobile/ios");
+    expect(requests[0]?.body).not.toContain("merge_notes");
+    expect(requests[0]?.body).not.toContain("userNotesMarkdown");
     expect(resolveVoiceTranscribeTarget("inbox")).toBe("clip");
     expect(resolveVoiceTranscribeTarget("clip")).toBe("clip");
     expect(resolveVoiceTranscribeTarget("daily")).toBe("daily");
+    expect(resolveVoiceTranscribeTarget("daily", "article")).toBe("clip");
+    expect(resolveVoiceTranscribeTarget("daily", "note", true)).toBe("clip");
+  });
+
+  test("resolves merge_notes + userNotesMarkdown only when draft notes coexist with voice", async () => {
+    expect(resolveVoiceTranscribePayloadOptions({})).toEqual({});
+    expect(resolveVoiceTranscribePayloadOptions({ userNotesMarkdown: "   \n  " })).toEqual({});
+    expect(
+      resolveVoiceTranscribePayloadOptions({
+        mode: "raw_only",
+        userNotesMarkdown: "- Keep raw",
+      }),
+    ).toEqual({});
+    expect(
+      resolveVoiceTranscribePayloadOptions({
+        userNotesMarkdown: "  - Point 1\n- Point 2\n- Point 3  ",
+      }),
+    ).toEqual({
+      mode: "merge_notes",
+      userNotesMarkdown: "- Point 1\n- Point 2\n- Point 3",
+    });
+
+    const toasts = createToastSpy();
+    const { client, requests } = createClientWithRoutes();
+    const uriResult = await transcribeVoiceCapture({
+      asset: VOICE_ASSET,
+      client,
+      isOnline: true,
+      target: "daily",
+      captureMorphMode: "note",
+      userNotesMarkdown: "  - Point 1\n- Point 2\n- Point 3  ",
+      spaceId: asSpaceId("spc_inbox"),
+      title: "Sync meeting",
+      tags: ["meeting"],
+      showToast: toasts.showToast,
+      t: inkadeT,
+      uploadFileUri: createUriUploaderForTest(requests),
+    });
+
+    expect(uriResult.ok).toBe(true);
+    expect(uriResult.mode).toBe("merge_notes");
+    expect(requests).toHaveLength(1);
+    const parsedUriParams = JSON.parse(requests[0]?.body ?? "{}") as Record<string, unknown>;
+    expect(parsedUriParams.target).toBe("clip");
+    expect(parsedUriParams.mode).toBe("merge_notes");
+    expect(parsedUriParams.userNotesMarkdown).toBe("- Point 1\n- Point 2\n- Point 3");
+    expect(parsedUriParams.spaceId).toBe("spc_inbox");
+
+    // In-memory Blob fallback also carries mode: "merge_notes" + userNotesMarkdown intact.
+    let capturedFormData: FormData | null = null;
+    const sdkClient = new InkadeClient({
+      baseUrl: "https://mock.inkade.test",
+      token: "tok_media_test",
+      fetch: ((_input, init) => {
+        if (init?.body instanceof FormData) {
+          capturedFormData = init.body;
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              text: "Merged transcript",
+              language: "zh",
+              durationSec: 6,
+              attachmentId: "att_voice_mem_1",
+              assetId: "ast_voice_mem_1",
+              mode: "merge_notes",
+            }),
+            { status: 201, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }) satisfies FetchLike,
+    });
+    const memResult = await transcribeVoiceCapture({
+      asset: {
+        ...VOICE_ASSET,
+        data: new Uint8Array([1, 2, 3, 4]),
+      },
+      client: sdkClient,
+      isOnline: true,
+      target: "daily",
+      captureMorphMode: "note",
+      userNotesMarkdown: "- Keep skeleton\n- Add details",
+      spaceId: asSpaceId("spc_inbox"),
+      title: undefined,
+      tags: [],
+      showToast: toasts.showToast,
+      t: inkadeT,
+    });
+    expect(memResult.ok).toBe(true);
+    expect(memResult.mode).toBe("merge_notes");
+    expect(capturedFormData).not.toBeNull();
+    expect((capturedFormData as unknown as FormData).get("mode")).toBe("merge_notes");
+    expect((capturedFormData as unknown as FormData).get("target")).toBe("clip");
+    expect((capturedFormData as unknown as FormData).get("userNotesMarkdown")).toBe(
+      "- Keep skeleton\n- Add details",
+    );
+
+    // Offline with draft notes warns with localized merge queue message.
+    const offlineToasts = createToastSpy();
+    const offlineRes = await transcribeVoiceCapture({
+      asset: VOICE_ASSET,
+      client: null,
+      isOnline: false,
+      target: "daily",
+      userNotesMarkdown: "- Offline point",
+      spaceId: asSpaceId("spc_inbox"),
+      title: undefined,
+      tags: [],
+      showToast: offlineToasts.showToast,
+      t: inkadeT,
+    });
+    expect(offlineRes.ok).toBe(false);
+    expect(offlineRes.mode).toBe("merge_notes");
+    expect(offlineRes.persistedAsset).toBe(VOICE_ASSET);
+    expect(offlineToasts.toasts[0]).toEqual({
+      message: inkadeT("mobile.capture.voiceOfflineQueuedMerge"),
+      tone: "warning",
+    });
   });
 
   test("transcription failure retains persisted voice file and surfaces localized failure toast", async () => {

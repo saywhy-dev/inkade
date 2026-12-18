@@ -1,9 +1,12 @@
 import type { SyncMutationOp } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
-import type {
-  SyncDiagnosticEntry,
-  SyncEnginePhase,
-  SyncEngineState,
+import {
+  extractDocumentPatchConflictEntries,
+  type DocumentPatchConflictField,
+  type OutboxMutationRecord,
+  type SyncDiagnosticEntry,
+  type SyncEnginePhase,
+  type SyncEngineState,
 } from "@inkade/sync-engine";
 import {
   BrowserSqliteExecutor,
@@ -183,9 +186,62 @@ export function formatConflictReason(reason: string, t: SyncTranslateFn): string
       return t("sync.conflictReasonOverlapping");
     case "ast_integrity_failed":
       return t("sync.conflictReasonAstIntegrity");
+    case "metadata_version_conflict":
+      return t("sync.conflictReasonMetadataVersionConflict");
     default:
       return reason;
   }
+}
+
+function formatMetadataConflictFieldLabel(field: DocumentPatchConflictField, t: SyncTranslateFn): string {
+  switch (field) {
+    case "title":
+      return t("sync.conflictMetaFieldTitle");
+    case "spaceId":
+      return t("sync.conflictMetaFieldSpace");
+    case "archived":
+      return t("sync.conflictMetaFieldArchived");
+    case "snoozedUntil":
+      return t("sync.conflictMetaFieldSnoozedUntil");
+    case "markedUnread":
+      return t("sync.conflictMetaFieldUnread");
+    case "pinned":
+      return t("sync.conflictMetaFieldPinned");
+  }
+}
+
+function formatMetadataConflictValue(
+  value: string | boolean | null,
+  t: SyncTranslateFn,
+): string {
+  if (value === true) return t("sync.conflictMetaBoolTrue");
+  if (value === false) return t("sync.conflictMetaBoolFalse");
+  if (value === null || value === "") return t("sync.conflictMetaUnset");
+  return value;
+}
+
+/**
+ * Formats a `document` `object.patch` conflict into localized local vs server comparison lines.
+ */
+export function formatDocumentMetadataConflictSides(
+  conflict: OutboxMutationRecord,
+  t: SyncTranslateFn,
+): { readonly localText: string; readonly serverText: string } | null {
+  const entries = extractDocumentPatchConflictEntries(conflict);
+  if (entries.length === 0) return null;
+  const localLines = entries.map((entry) =>
+    t("sync.conflictMetaLine", {
+      field: formatMetadataConflictFieldLabel(entry.field, t),
+      value: formatMetadataConflictValue(entry.localValue, t),
+    }),
+  );
+  const serverLines = entries.map((entry) =>
+    t("sync.conflictMetaLine", {
+      field: formatMetadataConflictFieldLabel(entry.field, t),
+      value: formatMetadataConflictValue(entry.serverValue, t),
+    }),
+  );
+  return { localText: localLines.join("\n"), serverText: serverLines.join("\n") };
 }
 
 /**

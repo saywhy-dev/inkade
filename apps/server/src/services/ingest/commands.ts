@@ -1,4 +1,5 @@
 import {
+  buildCaptureSourceMeta,
   createId,
   ID_PREFIXES,
   InkadeError,
@@ -6,6 +7,7 @@ import {
   type AudioTranscribeMode,
   type AudioTranscribeTarget,
   type AuditBatchId,
+  type CaptureSource,
   type DocumentAssetId,
   type DocumentId,
   type DocumentRecord,
@@ -382,6 +384,9 @@ export interface AudioIngestInput {
   readonly assetId: DocumentAssetId;
   readonly assetCompanionDocumentId: DocumentId | null;
   readonly language: string | null;
+  readonly captureSource?: CaptureSource | undefined;
+  readonly captureOriginUrl?: string | undefined;
+  readonly captureClient?: string | undefined;
 }
 
 export interface AudioIngestOutput {
@@ -476,13 +481,32 @@ export function createAudioIngestCommand(deps: IngestServiceRuntimeDeps) {
             title: input.documentTitle,
             contentMarkdown: input.bodyMarkdown,
             tags: [...input.tags],
-            sourceMeta: {
-              ingestChannel: "audio",
-              attachmentId: input.attachmentId,
-              assetId: input.assetId,
-              mode: input.mode,
-              language: input.language,
-            },
+            sourceMeta: input.captureSource
+              ? buildCaptureSourceMeta(
+                  {
+                    captureSource: input.captureSource,
+                    ...(input.captureOriginUrl !== undefined
+                      ? { captureOriginUrl: input.captureOriginUrl }
+                      : {}),
+                    ...(input.captureClient !== undefined
+                      ? { captureClient: input.captureClient }
+                      : {}),
+                  },
+                  {
+                    ingestChannel: "audio",
+                    attachmentId: input.attachmentId,
+                    assetId: input.assetId,
+                    mode: input.mode,
+                    language: input.language,
+                  },
+                )
+              : {
+                  ingestChannel: "audio",
+                  attachmentId: input.attachmentId,
+                  assetId: input.assetId,
+                  mode: input.mode,
+                  language: input.language,
+                },
           },
           writeCtx,
         );

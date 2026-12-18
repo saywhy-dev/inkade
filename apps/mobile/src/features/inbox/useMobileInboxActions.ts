@@ -67,6 +67,57 @@ async function runUndoableInboxAction(
   }
 }
 
+type PatchDocMetaHook = ReturnType<typeof useLocalFirstPatchDocumentMeta>;
+type PatchDocMetaPayload = Omit<
+  Parameters<PatchDocMetaHook["mutateAsync"]>[0],
+  "documentId" | "expectedVersion" | "followUpMutationId"
+>;
+
+async function executeUndoableMetaPatch(params: {
+  readonly doc: DocumentSummary;
+  readonly patch: PatchDocMetaPayload;
+  readonly undoPatch: PatchDocMetaPayload;
+  readonly patchDocMeta: PatchDocMetaHook;
+  readonly hapticsEnabled: boolean;
+  readonly showToast: ShowToastFn;
+  readonly successMessage: string;
+  readonly successTone: MobileToastTone;
+  readonly errorMessage: string;
+  readonly actionLabel?: string | undefined;
+  readonly onAction?: (() => void | Promise<void>) | undefined;
+}): Promise<void> {
+  let nextExpectedVersion = params.doc.version;
+  let followUpMutationId: string | null = null;
+  await runUndoableInboxAction(
+    {
+      haptic: "light",
+      execute: async () => {
+        const res = await params.patchDocMeta.mutateAsync({
+          documentId: params.doc.id,
+          ...params.patch,
+          expectedVersion: params.doc.version,
+        });
+        nextExpectedVersion = res.document?.version ?? params.doc.version;
+        followUpMutationId = res.mutationId;
+      },
+      undo: () =>
+        params.patchDocMeta.mutateAsync({
+          documentId: params.doc.id,
+          ...params.undoPatch,
+          expectedVersion: nextExpectedVersion,
+          followUpMutationId,
+        }),
+      successMessage: params.successMessage,
+      successTone: params.successTone,
+      errorMessage: params.errorMessage,
+      actionLabel: params.actionLabel,
+      onAction: params.onAction,
+    },
+    params.hapticsEnabled,
+    params.showToast,
+  );
+}
+
 export interface UseMobileInboxActionsOptions {
   readonly isOperatorReadOnly?: boolean | undefined;
   readonly onOpenArchiveNote?: ((doc: DocumentSummary) => void) | undefined;
@@ -98,28 +149,19 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
     async (doc: DocumentSummary): Promise<void> => {
       if (isOperatorReadOnly) return;
       const prevArchived = doc.triage?.archived ?? false;
-      await runUndoableInboxAction(
-        {
-          haptic: "light",
-          execute: () =>
-            patchDocMeta.mutateAsync({
-              documentId: doc.id,
-              triagePatch: { archived: true },
-            }),
-          undo: () =>
-            patchDocMeta.mutateAsync({
-              documentId: doc.id,
-              triagePatch: { archived: prevArchived },
-            }),
-          successMessage: t("mobile.inbox.archivedUndo"),
-          successTone: "success",
-          errorMessage: t("document.actionFailed"),
-          actionLabel: onOpenArchiveNote ? t("inbox.archiveLeaveNoteAction") : undefined,
-          onAction: onOpenArchiveNote ? () => onOpenArchiveNote(doc) : undefined,
-        },
+      await executeUndoableMetaPatch({
+        doc,
+        patch: { triagePatch: { archived: true } },
+        undoPatch: { triagePatch: { archived: prevArchived } },
+        patchDocMeta,
         hapticsEnabled,
         showToast,
-      );
+        successMessage: t("mobile.inbox.archivedUndo"),
+        successTone: "success",
+        errorMessage: t("document.actionFailed"),
+        actionLabel: onOpenArchiveNote ? t("inbox.archiveLeaveNoteAction") : undefined,
+        onAction: onOpenArchiveNote ? () => onOpenArchiveNote(doc) : undefined,
+      });
     },
     [hapticsEnabled, isOperatorReadOnly, onOpenArchiveNote, patchDocMeta, showToast, t],
   );
@@ -135,28 +177,17 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
         return;
       }
       if (prevSpaceId === targetSpace.id && prevArchived) return;
-      await runUndoableInboxAction(
-        {
-          haptic: "light",
-          execute: () =>
-            patchDocMeta.mutateAsync({
-              documentId: doc.id,
-              spaceId: targetSpace.id,
-              triagePatch: { archived: true },
-            }),
-          undo: () =>
-            patchDocMeta.mutateAsync({
-              documentId: doc.id,
-              spaceId: prevSpaceId,
-              triagePatch: { archived: prevArchived },
-            }),
-          successMessage: t("mobile.inbox.movedToSpace", { space: targetSpace.name }),
-          successTone: "success",
-          errorMessage: t("document.moveSpaceFailed"),
-        },
+      await executeUndoableMetaPatch({
+        doc,
+        patch: { spaceId: targetSpace.id, triagePatch: { archived: true } },
+        undoPatch: { spaceId: prevSpaceId, triagePatch: { archived: prevArchived } },
+        patchDocMeta,
         hapticsEnabled,
         showToast,
-      );
+        successMessage: t("mobile.inbox.movedToSpace", { space: targetSpace.name }),
+        successTone: "success",
+        errorMessage: t("document.moveSpaceFailed"),
+      });
     },
     [hapticsEnabled, isOperatorReadOnly, patchDocMeta, showToast, t],
   );
@@ -167,23 +198,17 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
       const prevSnoozedUntil = getDocumentInboxSnoozedUntil(doc);
       const snoozedUntil = computeTomorrowMorningIso();
       const title = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
-      await runUndoableInboxAction(
-        {
-          haptic: "light",
-          execute: () =>
-            patchDocMeta.mutateAsync({ documentId: doc.id, triagePatch: { snoozedUntil } }),
-          undo: () =>
-            patchDocMeta.mutateAsync({
-              documentId: doc.id,
-              triagePatch: { snoozedUntil: prevSnoozedUntil },
-            }),
-          successMessage: t("mobile.inbox.snoozedToast", { title }),
-          successTone: "default",
-          errorMessage: t("inbox.snoozeFailed"),
-        },
+      await executeUndoableMetaPatch({
+        doc,
+        patch: { triagePatch: { snoozedUntil } },
+        undoPatch: { triagePatch: { snoozedUntil: prevSnoozedUntil } },
+        patchDocMeta,
         hapticsEnabled,
         showToast,
-      );
+        successMessage: t("mobile.inbox.snoozedToast", { title }),
+        successTone: "default",
+        errorMessage: t("inbox.snoozeFailed"),
+      });
     },
     [hapticsEnabled, isOperatorReadOnly, patchDocMeta, showToast, t],
   );
@@ -192,23 +217,17 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
     async (doc: DocumentSummary): Promise<void> => {
       if (isOperatorReadOnly) return;
       const prevSnoozedUntil = getDocumentInboxSnoozedUntil(doc);
-      await runUndoableInboxAction(
-        {
-          haptic: "light",
-          execute: () =>
-            patchDocMeta.mutateAsync({ documentId: doc.id, triagePatch: { snoozedUntil: null } }),
-          undo: () =>
-            patchDocMeta.mutateAsync({
-              documentId: doc.id,
-              triagePatch: { snoozedUntil: prevSnoozedUntil },
-            }),
-          successMessage: t("inbox.wokenToast"),
-          successTone: "success",
-          errorMessage: t("inbox.snoozeFailed"),
-        },
+      await executeUndoableMetaPatch({
+        doc,
+        patch: { triagePatch: { snoozedUntil: null } },
+        undoPatch: { triagePatch: { snoozedUntil: prevSnoozedUntil } },
+        patchDocMeta,
         hapticsEnabled,
         showToast,
-      );
+        successMessage: t("inbox.wokenToast"),
+        successTone: "success",
+        errorMessage: t("inbox.snoozeFailed"),
+      });
     },
     [hapticsEnabled, isOperatorReadOnly, patchDocMeta, showToast, t],
   );
@@ -240,6 +259,7 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
         await patchDocMeta.mutateAsync({
           documentId: doc.id,
           triagePatch: { noteMarkdown },
+          expectedVersion: doc.version,
         });
         void triggerOutcomeHaptic(hapticsEnabled, "success");
         showToast({ message: t("document.saved"), tone: "success", haptic: "none" });

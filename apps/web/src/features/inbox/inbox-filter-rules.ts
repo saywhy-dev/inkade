@@ -1,6 +1,17 @@
-import { isInboxDocumentStale, type DocumentKind, type SpaceId } from "@inkade/core";
+import {
+  extractCaptureSourceMeta,
+  isInboxDocumentStale,
+  resolveCaptureOriginGroup,
+  type CaptureOriginGroup,
+  type DocumentKind,
+  type SpaceId,
+} from "@inkade/core";
 import { useCallback, useMemo } from "react";
-import { indexFilterRules, matchesFilterValueRule } from "../shell/unified-filter-logic.ts";
+import {
+  indexFilterRules,
+  matchesFilterValueRule,
+  type ActiveFilterRule,
+} from "../shell/unified-filter-logic.ts";
 import {
   useViewFilterController,
   type FilterRuleInput,
@@ -12,6 +23,7 @@ export const INBOX_RULE_UNREAD = "unread";
 export const INBOX_RULE_SPACE = "space";
 export const INBOX_RULE_KIND = "kind";
 export const INBOX_RULE_CATEGORY = "category";
+export const INBOX_RULE_ORIGIN = "origin";
 export const INBOX_RULE_STALE = "stale";
 
 export const INBOX_UNREAD_VALUE = "unread";
@@ -37,22 +49,53 @@ function resolveEntryDocMeta(
   readonly spaceId: SpaceId | null;
   readonly kind: DocumentKind | null;
   readonly staleState: string | null;
+  readonly captureOriginGroup: CaptureOriginGroup | null;
 } {
-  return item.kind === "digest" || item.kind === "clip"
-    ? {
-        spaceId: item.doc.spaceId,
-        kind: item.doc.kind,
-        staleState: isInboxDocumentStale(item.doc, nowMs)
-          ? INBOX_STALE_14D_VALUE
-          : INBOX_RECENT_VALUE,
-      }
-    : { spaceId: null, kind: null, staleState: null };
+  if (item.kind !== "digest" && item.kind !== "clip") {
+    return { spaceId: null, kind: null, staleState: null, captureOriginGroup: null };
+  }
+  const captureMeta = extractCaptureSourceMeta(item.doc.sourceMeta, item.doc.sourceUrl);
+  return {
+    spaceId: item.doc.spaceId,
+    kind: item.doc.kind,
+    staleState: isInboxDocumentStale(item.doc, nowMs)
+      ? INBOX_STALE_14D_VALUE
+      : INBOX_RECENT_VALUE,
+    captureOriginGroup: captureMeta ? resolveCaptureOriginGroup(captureMeta.captureSource) : null,
+  };
+}
+
+/** Checks whether a single inclusion filter rule currently selects `value`. */
+export function hasInboxFilterRuleValue(
+  rules: readonly ActiveFilterRule[],
+  dimensionId: string,
+  value: string,
+): boolean {
+  return rules.some(
+    (rule) =>
+      rule.dimensionId === dimensionId &&
+      rule.operator !== "is_not" &&
+      rule.values.includes(value),
+  );
+}
+
+/** Toggles a single inclusion filter rule value while clearing prior rules for that dimension. */
+export function toggleInboxFilterRuleValue(
+  rules: readonly ActiveFilterRule[],
+  dimensionId: string,
+  value: string,
+): readonly ActiveFilterRule[] {
+  const withoutDimension = rules.filter((rule) => rule.dimensionId !== dimensionId);
+  if (hasInboxFilterRuleValue(rules, dimensionId, value)) {
+    return withoutDimension;
+  }
+  return [...withoutDimension, { dimensionId, operator: "is", values: [value] }];
 }
 
 /**
  * Inbox rule pipeline for `is` / `is_any_of` / `is_not` on unread state, Space, document kind,
- * stale age (>14d), and notification category. Non-document entries (thread/briefing rows) never
- * match a Space, kind, or stale inclusion rule, while still honouring exclusion rules.
+ * capture origin, stale age (>14d), and notification category. Non-document entries never match a
+ * Space, kind, origin, or stale inclusion rule, while still honouring exclusion rules.
  */
 export function matchesInboxFilterRules(
   item: UnifiedInboxEntry,
@@ -61,7 +104,7 @@ export function matchesInboxFilterRules(
 ): boolean {
   if (rules.length === 0) return true;
   const ruleById = indexFilterRules(rules);
-  const { spaceId, kind, staleState } = resolveEntryDocMeta(item, nowMs);
+  const { spaceId, kind, staleState, captureOriginGroup } = resolveEntryDocMeta(item, nowMs);
   return (
     matchesFilterValueRule(
       ruleById.get(INBOX_RULE_UNREAD),
@@ -70,6 +113,7 @@ export function matchesInboxFilterRules(
     matchesFilterValueRule(ruleById.get(INBOX_RULE_SPACE), spaceId) &&
     matchesFilterValueRule(ruleById.get(INBOX_RULE_KIND), kind) &&
     matchesFilterValueRule(ruleById.get(INBOX_RULE_CATEGORY), item.kind) &&
+    matchesFilterValueRule(ruleById.get(INBOX_RULE_ORIGIN), captureOriginGroup) &&
     matchesFilterValueRule(ruleById.get(INBOX_RULE_STALE), staleState)
   );
 }

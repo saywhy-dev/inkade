@@ -4,6 +4,7 @@ import {
   asSpaceId,
   asTaskId,
   type DocumentKind,
+  type IngestClipUrlInput,
   type SpaceId,
 } from "@inkade/core";
 import { t as inkadeT } from "@inkade/i18n";
@@ -151,7 +152,7 @@ describe("capture submit executors keep polymorphic document kinds", () => {
     });
   });
 
-  test("inbox semantics still persist clip documents with their source URL", async () => {
+  test("inbox semantics still persist clip documents with their source URL and controlled sourceMeta", async () => {
     const toasts = createToastSpy();
     const created: LocalFirstCreateDocumentInput[] = [];
 
@@ -160,6 +161,7 @@ describe("capture submit executors keep polymorphic document kinds", () => {
       cleanUrl: "https://inkade.app/docs",
       rawTitle: "Shared title",
       tags: ["share"],
+      isShareCapture: true,
       defaultSpaceId: asSpaceId("spc_inbox"),
       client: null,
       isOnline: true,
@@ -174,7 +176,74 @@ describe("capture submit executors keep polymorphic document kinds", () => {
     expect(ok).toBe(true);
     expect(created[0]?.kind).toBe("clip");
     expect(created[0]?.sourceUrl).toBe("https://inkade.app/docs");
+    expect(created[0]?.sourceMeta).toEqual({
+      captureSource: "mobile_share",
+      captureOriginUrl: "https://inkade.app/docs",
+      captureClient: "inkade-mobile/ios",
+    });
     expect(toasts.toasts[0]?.message).toBe(inkadeT("mobile.capture.savedInboxToast"));
+  });
+
+  test("omits unsafe origin URLs, sets mobile_photo for photo attachments, and rejects invalid controlled sourceMeta", async () => {
+    const toasts = createToastSpy();
+    const created: LocalFirstCreateDocumentInput[] = [];
+
+    const okUnsafe = await executeInboxCapture({
+      cleanContent: "Shared body without safe link",
+      cleanUrl: "javascript:alert(1)",
+      rawTitle: "",
+      tags: [],
+      isShareCapture: true,
+      defaultSpaceId: asSpaceId("spc_inbox"),
+      client: null,
+      isOnline: false,
+      showToast: toasts.showToast,
+      t: inkadeT,
+      createDocument: (vars) => {
+        created.push(vars);
+        return Promise.resolve({ document: { id: asDocumentId("doc_unsafe_1") } });
+      },
+    });
+
+    expect(okUnsafe).toBe(true);
+    expect(created[0]?.sourceUrl).toBeUndefined();
+    expect(created[0]?.sourceMeta).toEqual({
+      captureSource: "mobile_share",
+      captureClient: "inkade-mobile/ios",
+    });
+
+    const photoOutcome = await executeDocumentCapture({
+      ...documentContext({
+        kind: "clip",
+        toastKey: "mobile.capture.savedInboxToast",
+        content: "Photo capture notes",
+        toasts,
+        created,
+      }),
+      sourceUrl: "https://inkade.app/should-not-attach-origin-to-photo",
+      hasPhotoAttachments: true,
+    });
+    expect(photoOutcome.ok).toBe(true);
+    expect(created[1]?.sourceMeta).toEqual({
+      captureSource: "mobile_photo",
+      captureClient: "inkade-mobile/ios",
+    });
+
+    let threwInvalidMeta = false;
+    try {
+      await executeDocumentCapture({
+        ...documentContext({
+          kind: "clip",
+          toastKey: "mobile.capture.savedInboxToast",
+          toasts,
+          created,
+        }),
+        sourceMeta: { captureSource: "unknown_uncontrolled_source" },
+      });
+    } catch {
+      threwInvalidMeta = true;
+    }
+    expect(threwInvalidMeta).toBe(true);
   });
 });
 
@@ -343,6 +412,37 @@ describe("capture URL clip executor keeps strict URL/offline guards", () => {
     expect(toasts.toasts[0]).toEqual({
       message: inkadeT("mobile.offline.bannerOffline"),
       tone: "warning",
+    });
+  });
+
+  test("valid online URL clips write controlled captureSource, captureOriginUrl, and captureClient", async () => {
+    const toasts = createToastSpy();
+    const ingested: IngestClipUrlInput[] = [];
+
+    const ok = await executeClipCapture({
+      cleanUrl: "https://inkade.app/blog",
+      rawTitle: "Inkade Blog",
+      tags: ["reading"],
+      spaceId: asSpaceId("spc_inbox"),
+      isShareCapture: true,
+      client: createClient(),
+      isOnline: true,
+      hapticsEnabled: false,
+      showToast: toasts.showToast,
+      t: inkadeT,
+      ingestUrl: (input) => {
+        ingested.push(input);
+        return Promise.resolve({ document: { title: "Inkade Blog" }, mirroredImages: 0 });
+      },
+    });
+
+    expect(ok).toBe(true);
+    expect(ingested).toHaveLength(1);
+    expect(ingested[0]).toMatchObject({
+      url: "https://inkade.app/blog",
+      captureSource: "mobile_share",
+      captureOriginUrl: "https://inkade.app/blog",
+      captureClient: "inkade-mobile/ios",
     });
   });
 });

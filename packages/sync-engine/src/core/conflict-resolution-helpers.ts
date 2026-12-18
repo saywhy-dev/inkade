@@ -1,4 +1,5 @@
 import {
+  asSpaceId,
   extractExcerpt,
   isPlainRecord,
   markdownToPlainText,
@@ -83,6 +84,93 @@ export async function projectDocumentMarkdownToReplicaAndSearch(
   }
 }
 
+export type DocumentPatchConflictField =
+  | "title"
+  | "spaceId"
+  | "archived"
+  | "snoozedUntil"
+  | "markedUnread"
+  | "pinned";
+
+export interface DocumentPatchConflictEntry {
+  readonly field: DocumentPatchConflictField;
+  readonly localValue: string | boolean | null;
+  readonly serverValue: string | boolean | null;
+}
+
+function readOptionalBool(val: unknown): boolean | null {
+  return typeof val === "boolean" ? val : null;
+}
+
+function readOptionalStr(val: unknown): string | null {
+  return typeof val === "string" ? val : null;
+}
+
+/**
+ * Extracts structured metadata/triage field pairs comparing a conflicted `document` `object.patch`
+ * against the authoritative server entity snapshot so Web & Mobile render localized diffs without duplication.
+ */
+export function extractDocumentPatchConflictEntries(
+  record: OutboxMutationRecord,
+): readonly DocumentPatchConflictEntry[] {
+  if (record.op.op !== "object.patch" || record.op.entityType !== "document") {
+    return [];
+  }
+  const patch = record.op.patch;
+  const serverEntity =
+    record.conflictDetail && isPlainRecord(record.conflictDetail.serverEntity)
+      ? record.conflictDetail.serverEntity
+      : null;
+  const serverTriage =
+    serverEntity && isPlainRecord(serverEntity.triage) ? serverEntity.triage : null;
+  const entries: DocumentPatchConflictEntry[] = [];
+
+  if (patch.title !== undefined || readOptionalStr(serverEntity?.title) !== null) {
+    const serverTitle = readOptionalStr(serverEntity?.title);
+    entries.push({
+      field: "title",
+      localValue: patch.title ?? serverTitle,
+      serverValue: serverTitle,
+    });
+  }
+  if (patch.spaceId !== undefined) {
+    entries.push({
+      field: "spaceId",
+      localValue: patch.spaceId,
+      serverValue: readOptionalStr(serverEntity?.spaceId),
+    });
+  }
+  if (patch.triagePatch?.archived !== undefined) {
+    entries.push({
+      field: "archived",
+      localValue: patch.triagePatch.archived,
+      serverValue: readOptionalBool(serverTriage?.archived),
+    });
+  }
+  if (patch.triagePatch?.snoozedUntil !== undefined) {
+    entries.push({
+      field: "snoozedUntil",
+      localValue: patch.triagePatch.snoozedUntil,
+      serverValue: readOptionalStr(serverTriage?.snoozedUntil),
+    });
+  }
+  if (patch.triagePatch?.markedUnread !== undefined) {
+    entries.push({
+      field: "markedUnread",
+      localValue: patch.triagePatch.markedUnread,
+      serverValue: readOptionalBool(serverTriage?.markedUnread),
+    });
+  }
+  if (patch.pinned !== undefined) {
+    entries.push({
+      field: "pinned",
+      localValue: patch.pinned,
+      serverValue: readOptionalBool(serverEntity?.pinned),
+    });
+  }
+  return entries;
+}
+
 export async function applyConflictDocumentToReplicaAndSearch(
   ctx: EngineRuntimeContext,
   detail: SyncConflictDetail,
@@ -97,6 +185,78 @@ export async function applyConflictDocumentToReplicaAndSearch(
     includeExcerpt,
     nowIso,
   });
+}
+
+/**
+ * Restores a full authoritative server document snapshot (metadata, triage, space, content, and
+ * version) onto the local replica + FTS search index when resolving a metadata/triage conflict.
+ */
+export async function applyConflictServerEntityToReplicaAndSearch(
+  ctx: EngineRuntimeContext,
+  detail: SyncConflictDetail,
+  nowIso: string,
+  pendingLocalContentMarkdown?: string,
+): Promise<void> {
+  if (!isPlainRecord(detail.serverEntity)) {
+    await applyConflictDocumentToReplicaAndSearch(
+      ctx,
+      detail,
+      pendingLocalContentMarkdown ?? detail.serverContentMarkdown,
+      false,
+      nowIso,
+    );
+    return;
+  }
+  const existing = await ctx.replicaStore.getEntity<Record<string, unknown>>(
+    "document",
+    detail.entityId,
+  );
+  const entity = detail.serverEntity;
+  const contentMarkdown =
+    pendingLocalContentMarkdown ??
+    (typeof entity.contentMarkdown === "string"
+      ? entity.contentMarkdown
+      : detail.serverContentMarkdown);
+  const spaceId =
+    typeof entity.spaceId === "string" && entity.spaceId.length > 0
+      ? asSpaceId(entity.spaceId)
+      : (existing?.spaceId ?? null);
+  const version =
+    typeof entity.version === "number" ? entity.version : detail.serverVersion;
+  const updatedAt =
+    typeof entity.updatedAt === "string" && entity.updatedAt.length > 0
+      ? entity.updatedAt
+      : nowIso;
+  const nextData: Record<string, unknown> = {
+    ...entity,
+    id: detail.entityId,
+    contentMarkdown,
+    ...(pendingLocalContentMarkdown !== undefined
+      ? { contentText: markdownToPlainText(pendingLocalContentMarkdown) }
+      : {}),
+    version,
+    updatedAt,
+  };
+  await ctx.replicaStore.applyEntriesMonotonic([
+    {
+      key: `document:${detail.entityId}`,
+      entityType: "document",
+      entityId: detail.entityId,
+      spaceId,
+      scopeRootType: "document",
+      scopeRootId: detail.entityId,
+      syncSeq: detail.serverSyncSeq ?? 0,
+      version,
+      updatedAt,
+      data: nextData,
+      ...(existing?.oversize ? { oversize: true } : {}),
+      contentSha256: sha256Hex(contentMarkdown),
+    },
+  ]);
+  const searchDoc = buildSearchDocInputFromRecord(nextData);
+  if (searchDoc && ctx.searchIndex) {
+    await ctx.searchIndex.upsertDocuments([searchDoc]);
+  }
 }
 
 export interface DuplicateAsNewTxOutcome {
@@ -136,6 +296,9 @@ export async function duplicateAsNewInTx(params: {
   const detail = target.conflictDetail;
   if (target.op.op === "outline.batch" || Boolean(detail.outline) || input.kind === "outline") {
     throw new Error("Duplicate-as-new is not supported for outline conflicts");
+  }
+  if (target.op.op === "object.patch") {
+    throw new Error("Duplicate-as-new is not supported for metadata/triage conflicts");
   }
   const followup = findPendingFollowupUpdate(all, target.mutationId, detail.entityId);
   const localContent =

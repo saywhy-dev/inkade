@@ -4,6 +4,7 @@ import type {
   AudioTranscribeMode,
   AudioTranscribeResult,
   AudioTranscribeTarget,
+  CaptureSource,
   CreateIngestWebhookInput,
   CreateIngestWebhookResponse,
   CreatePdfAnnotationInput,
@@ -85,6 +86,9 @@ export interface AudioTranscribeMultipartInput {
   readonly dailyDate?: string | undefined;
   readonly tags?: readonly string[] | undefined;
   readonly transcriptionModel?: string | undefined;
+  readonly captureSource?: CaptureSource | undefined;
+  readonly captureOriginUrl?: string | undefined;
+  readonly captureClient?: string | undefined;
 }
 
 function buildImportFormData(input: ImportMultipartInput): FormData {
@@ -317,6 +321,9 @@ export function createIngestAudioResource(transport: InkadeHttpTransport): Inges
             dailyDate: input.dailyDate,
             tags: input.tags,
             transcriptionModel: input.transcriptionModel,
+            captureSource: input.captureSource,
+            captureOriginUrl: input.captureOriginUrl,
+            captureClient: input.captureClient,
           },
         );
         return transport.requestJson<AudioTranscribeResult>(POST_INGEST_AUDIO_ENDPOINT.path, {

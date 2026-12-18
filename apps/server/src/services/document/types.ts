@@ -1,4 +1,5 @@
 import type {
+  CreateOutlineNodeInput,
   DocumentId,
   DocumentRecord,
   OutlineNode,
@@ -60,6 +61,12 @@ export type RestoreOutlineRevisionSnapshotFn = (
   },
 ) => Promise<OutlineRevisionRestoreResult>;
 
+export type CreateOutlineNodeFn = (
+  principal: Principal,
+  input: CreateOutlineNodeInput,
+  ctx?: ExecutionContext,
+) => Promise<OutlineNode>;
+
 export interface PromoteOutlineSubtreeInput {
   readonly documentId?: DocumentId | undefined;
   readonly targetSpaceId: SpaceId;
@@ -86,6 +93,7 @@ export interface DocumentServiceDeps {
   readonly restoreOutlineRevisionSnapshot?: RestoreOutlineRevisionSnapshotFn | undefined;
   readonly wakeService?: WakeService | undefined;
   readonly cleanupDeps?: DocumentCleanupDeps | undefined;
+  readonly createOutlineNode?: CreateOutlineNodeFn | undefined;
 }
 
 /**

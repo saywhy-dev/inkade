@@ -1,5 +1,7 @@
 # Tasks — Wave 4 · 开放对象知识流闭环（X1 / X4 / X6）
 
+> **承接状态**：Section 2（`X4` 手机采集来源接力）已由外部 OpenSpec 计划 `post-v3-high-value-backlog`（Tasks `4.1–4.2`）吸收实施；Section 1（`X1`）已在 Cut List 暂缓；Section 3（`X6`）从当前交付周期延后。后续任务追踪以外部计划为准。
+
 对照 [design.md](./design.md) 与 `specs/` 下 3 份规格执行。严守零 DB DDL、6-mouth fail-closed SQL Scope Pushdown、全量 `@inkade/ui` 原语与 `@inkade/i18n` 双语对称。
 
 ## 1. X1 · 项目决定书签

@@ -24,6 +24,7 @@ import { publishDocumentChangeAfterCommit, type DocumentServiceDeps } from "./ty
 import {
   assertExplicitTagsAllowed,
   assertNewInlineTagsAllowed,
+  normalizeControlledDocumentSourceMeta,
   validateAndNormalizeDocumentProperties,
 } from "./write-validation.ts";
 
@@ -210,11 +211,15 @@ export async function updateDocumentOp(
     targetSpaceId,
     input.properties,
   );
-  const updatePayload: UpdateDocumentInput =
-    normalizedProperties !== undefined ? { ...input, properties: normalizedProperties } : input;
+  const normalizedSourceMeta = normalizeControlledDocumentSourceMeta(input.sourceMeta);
+  const updatePayload: UpdateDocumentInput = {
+    ...input,
+    ...(normalizedProperties !== undefined ? { properties: normalizedProperties } : {}),
+    ...(normalizedSourceMeta !== undefined ? { sourceMeta: normalizedSourceMeta } : {}),
+  };
   const nextTrustTier = resolveUpdatedTrustTier(current, principal.actorType, {
     sourceUrl: input.sourceUrl,
-    sourceMeta: input.sourceMeta,
+    sourceMeta: normalizedSourceMeta,
     properties: normalizedProperties,
     isWorkspaceOwner: isWorkspaceOwnerPrincipal(principal),
   });

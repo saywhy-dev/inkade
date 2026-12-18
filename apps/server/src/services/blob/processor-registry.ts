@@ -1,9 +1,32 @@
-import { InkadeError, type AttachmentId, type BlobExtractionErrorCode, type WorkspaceId } from "@inkade/core";
+import {
+  InkadeError,
+  type AttachmentId,
+  type BlobExtractionErrorCode,
+  type DocumentId,
+  type WorkspaceId,
+} from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { CommandPipeline } from "../../application/command-pipeline.ts";
 import { createExecutionContext } from "../../application/execution-context.ts";
+import {
+  applySafeFetchTransport,
+  createSafeFetchTransport,
+  type SafeFetchTestTransport,
+  type SafeFetchTransport,
+} from "../../lib/ssrf-fetch.ts";
+import { redactErrorForLogging } from "../../lib/redact-secrets.ts";
+import type { ServerLogger } from "../../logger.ts";
 import type { Principal } from "../../types.ts";
-import { persistBlobDerivativesCommand } from "./derivative-commands.ts";
+import {
+  decodeExtractedTextPayload,
+  persistBlobDerivativesCommand,
+  syncDocumentAttachmentFtsFromDerivatives,
+} from "./derivative-commands.ts";
+import {
+  createWorkspaceImageOcrExtractor,
+  isWorkspaceImageOcrConfigured,
+  type ImageOcrHook,
+} from "./image-ocr.ts";
 import {
   BlobProcessorError,
   createAudioProcessor,
@@ -22,6 +45,8 @@ export type {
   BlobProcessorResult,
   BlobDerivativePayload,
 } from "./processor-types.ts";
+export type { ImageOcrHook } from "./image-ocr.ts";
+
 export interface ProcessBlobInput {
   readonly workspaceId: WorkspaceId;
   readonly blobId: AttachmentId;
@@ -34,6 +59,15 @@ export interface ProcessBlobInput {
   readonly timeoutMs?: number | undefined;
 }
 
+export interface ScheduleImageOcrInput {
+  readonly workspaceId: WorkspaceId;
+  readonly blobId: AttachmentId;
+  readonly mimeType: string;
+  readonly principal: Principal;
+  readonly bytes?: Uint8Array | undefined;
+  readonly loadBytes?: (() => Promise<Uint8Array | null>) | undefined;
+}
+
 export interface BlobProcessingResult {
   readonly status: "ready" | "failed";
   readonly errorCode: BlobExtractionErrorCode | null;
@@ -43,6 +77,7 @@ export interface BlobProcessingResult {
 export interface BlobProcessorRegistryDeps {
   readonly kernel: InkadeDbKernel;
   readonly commandPipeline: CommandPipeline;
+  readonly logger?: ServerLogger | undefined;
   /** Injectable PDF seam for bounded-page tests; production uses `unpdf`. */
   readonly pdfExtract?: ((bytes: Uint8Array) => Promise<{
     readonly text: string[];
@@ -50,6 +85,10 @@ export interface BlobProcessorRegistryDeps {
   }>) | undefined;
   /** Network-free by default; hosts may inject a metadata/transcript seam. */
   readonly audioHook?: AudioProcessorHook | undefined;
+  /** Optional custom vision/OCR seam; when absent, uses workspace AI settings. */
+  readonly imageOcrHook?: ImageOcrHook | undefined;
+  /** Optional SSRF/fetch test transport for workspace AI OCR requests. */
+  readonly imageOcrTransport?: SafeFetchTestTransport | undefined;
 }
 
 export type AudioProcessorHook = (
@@ -64,7 +103,14 @@ export type AudioProcessorHook = (
 
 export interface BlobProcessorRegistry {
   register(processor: BlobProcessor): void;
+  setTestTransport(transport: SafeFetchTestTransport): void;
+  hasCustomImageOcrHook(): boolean;
   processBlob(input: ProcessBlobInput): Promise<BlobProcessingResult>;
+  scheduleImageOcr(input: ScheduleImageOcrInput): void;
+  scheduleSyncDocumentAttachmentFts(workspaceId: WorkspaceId, documentId: DocumentId): void;
+  drainPendingJobs(): Promise<void>;
+  beginShutdown(): void;
+  dispose(): void;
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -76,12 +122,18 @@ function closedCode(error: unknown): BlobExtractionErrorCode {
 }
 
 function errorPayload(code: BlobExtractionErrorCode): BlobDerivativePayload {
+  const payloadJson = JSON.stringify({ code });
   return {
     kind: "metadata",
-    payloadJson: JSON.stringify({ code }),
-    byteSize: Buffer.byteLength(JSON.stringify({ code }), "utf8"),
+    payloadJson,
+    byteSize: Buffer.byteLength(payloadJson, "utf8"),
     errorCode: code,
   };
+}
+
+function isDatabaseClosedError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+  return message.includes("closed database") || message.includes("database has closed");
 }
 
 async function withDeadline<T>(
@@ -106,17 +158,30 @@ async function withDeadline<T>(
 }
 
 /**
- * D6: all parsing and decoding happens here, strictly outside `kernel.withTx`. Only the tiny
- * derivative/FTS write crosses the transaction boundary, through the shared CommandPipeline.
+ * D6: all parsing, decoding, and OCR vision extraction happens here, strictly outside
+ * `kernel.withTx`. Only the tiny derivative/FTS write crosses the transaction boundary,
+ * through the shared CommandPipeline.
  */
 export class DefaultBlobProcessorRegistry implements BlobProcessorRegistry {
   private readonly processors: BlobProcessor[];
+  private readonly imageOcrTransport: SafeFetchTransport;
+  private readonly pendingJobs = new Map<string, Promise<void>>();
+  private readonly dirtyDocumentSyncs = new Set<string>();
+  private readonly activeControllers = new Set<AbortController>();
+  private disposing = false;
 
   constructor(private readonly deps: BlobProcessorRegistryDeps) {
+    this.imageOcrTransport = createSafeFetchTransport(deps.imageOcrTransport);
+    const ocrExtract = createWorkspaceImageOcrExtractor({
+      kernel: deps.kernel,
+      transport: this.imageOcrTransport,
+      logger: deps.logger,
+      hook: deps.imageOcrHook,
+    });
     this.processors = [
       createPdfProcessor(deps.pdfExtract ? { extract: deps.pdfExtract } : {}),
       createTextProcessor(),
-      createImageProcessor(),
+      createImageProcessor({ ocrExtract }),
       createAudioProcessor(deps.audioHook),
     ];
   }
@@ -124,6 +189,14 @@ export class DefaultBlobProcessorRegistry implements BlobProcessorRegistry {
   register(processor: BlobProcessor): void {
     // Last registered wins: a host-supplied processor can intentionally replace a built-in.
     this.processors.unshift(processor);
+  }
+
+  setTestTransport(transport: SafeFetchTestTransport): void {
+    applySafeFetchTransport(this.imageOcrTransport, transport);
+  }
+
+  hasCustomImageOcrHook(): boolean {
+    return this.deps.imageOcrHook !== undefined;
   }
 
   async processBlob(input: ProcessBlobInput): Promise<BlobProcessingResult> {
@@ -134,41 +207,174 @@ export class DefaultBlobProcessorRegistry implements BlobProcessorRegistry {
       );
     }
     const processor = this.processors.find((candidate) => candidate.match(input.mimeType));
-    let result: BlobProcessingResult;
     if (!processor) {
-      result = await this.persistFailure(input, "EXTRACTION_UNSUPPORTED");
-    } else {
-      const timeoutMs = input.timeoutMs ?? processor.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-      const controller = new AbortController();
-      const ctx: BlobProcessorContext = {
-        workspaceId: input.workspaceId,
-        blobId: input.blobId,
-        mimeType: input.mimeType,
-        bytes: input.bytes,
-        ...(input.audioTranscript !== undefined ? { audioTranscript: input.audioTranscript } : {}),
-        ...(input.metadata !== undefined ? { metadata: input.metadata } : {}),
-        signal: controller.signal,
-      };
-      try {
-        const processed = await withDeadline(
-          Promise.resolve().then(() => processor.process(ctx)),
-          timeoutMs,
-          controller,
-        );
-        result = await this.persistSuccess(input, processed.derivatives, processed.indexText);
-      } catch (error) {
-        result = await this.persistFailure(input, closedCode(error));
-      }
+      return this.persistFailure(input, "EXTRACTION_UNSUPPORTED");
     }
-    return result;
+    const timeoutMs = input.timeoutMs ?? processor.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const controller = new AbortController();
+    this.activeControllers.add(controller);
+    const ctx: BlobProcessorContext = {
+      workspaceId: input.workspaceId,
+      blobId: input.blobId,
+      mimeType: input.mimeType,
+      bytes: input.bytes,
+      ...(input.audioTranscript !== undefined ? { audioTranscript: input.audioTranscript } : {}),
+      ...(input.metadata !== undefined ? { metadata: input.metadata } : {}),
+      signal: controller.signal,
+    };
+    try {
+      const processed = await withDeadline(
+        Promise.resolve().then(() => processor.process(ctx)),
+        timeoutMs,
+        controller,
+      );
+      if (this.disposing) {
+        return { status: "failed", errorCode: "EXTRACTION_TIMEOUT", derivatives: [] };
+      }
+      return await this.persistSuccess(input, processed.derivatives, processed.indexText);
+    } catch (error) {
+      const code = closedCode(error);
+      if (this.disposing || isDatabaseClosedError(error)) {
+        return { status: "failed", errorCode: code, derivatives: [errorPayload(code)] };
+      }
+      return await this.persistFailure(input, code);
+    } finally {
+      this.activeControllers.delete(controller);
+    }
+  }
+
+  scheduleImageOcr(input: ScheduleImageOcrInput): void {
+    if (this.disposing) return;
+    if (this.deps.kernel.tx.isInTransaction()) {
+      this.deps.kernel.tx.onAfterCommit(() => {
+        this.scheduleImageOcr(input);
+      });
+      return;
+    }
+    const jobKey = `ocr:${input.workspaceId}\u0000${input.blobId}`;
+    if (this.pendingJobs.has(jobKey)) return;
+
+    const job = (async () => {
+      await Promise.resolve();
+      if (this.disposing) return;
+      try {
+        await this.runScheduledImageOcr(input);
+      } catch (err) {
+        if (!this.disposing && !isDatabaseClosedError(err)) {
+          this.deps.logger?.warn(
+            { err: redactErrorForLogging(err), workspaceId: input.workspaceId, blobId: input.blobId },
+            "Background image OCR processing failed",
+          );
+        }
+      } finally {
+        this.pendingJobs.delete(jobKey);
+      }
+    })();
+
+    this.pendingJobs.set(jobKey, job);
+  }
+
+  private async runScheduledImageOcr(input: ScheduleImageOcrInput): Promise<void> {
+    if (!this.deps.imageOcrHook) {
+      const settings = await this.deps.kernel.workspaceAuth.getAiSettingsSecret(input.workspaceId);
+      if (!isWorkspaceImageOcrConfigured(settings)) return;
+    }
+    const existing = await this.deps.kernel.blob.getAttachmentById(
+      input.workspaceId,
+      input.blobId,
+    );
+    if (!existing || existing.deletedAt !== null) return;
+    if (
+      existing.extractionStatus === "ready" &&
+      decodeExtractedTextPayload(existing.extractedText)?.trim()
+    ) {
+      return;
+    }
+    const bytes = input.bytes ?? (input.loadBytes ? await input.loadBytes() : null);
+    if (!bytes || bytes.byteLength === 0 || this.disposing) return;
+
+    await this.processBlob({
+      workspaceId: input.workspaceId,
+      blobId: input.blobId,
+      mimeType: input.mimeType,
+      bytes,
+      principal: input.principal,
+    });
+  }
+
+  scheduleSyncDocumentAttachmentFts(workspaceId: WorkspaceId, documentId: DocumentId): void {
+    if (this.disposing) return;
+    if (this.deps.kernel.tx.isInTransaction()) {
+      this.deps.kernel.tx.onAfterCommit(() => {
+        this.scheduleSyncDocumentAttachmentFts(workspaceId, documentId);
+      });
+      return;
+    }
+    const jobKey = `fts:${workspaceId}\u0000${documentId}`;
+    if (this.pendingJobs.has(jobKey)) {
+      this.dirtyDocumentSyncs.add(jobKey);
+      return;
+    }
+
+    const job = (async () => {
+      await Promise.resolve();
+      try {
+        let shouldRun = !this.disposing;
+        while (shouldRun) {
+          this.dirtyDocumentSyncs.delete(jobKey);
+          try {
+            await syncDocumentAttachmentFtsFromDerivatives(
+              this.deps.kernel,
+              workspaceId,
+              documentId,
+              this.deps.kernel.tx.runInTx.bind(this.deps.kernel.tx),
+            );
+          } catch (err) {
+            if (!this.disposing && !isDatabaseClosedError(err)) {
+              this.deps.logger?.warn(
+                { err: redactErrorForLogging(err), workspaceId, documentId },
+                "Background document attachment FTS sync failed",
+              );
+            }
+          }
+          shouldRun = !this.disposing && this.dirtyDocumentSyncs.has(jobKey);
+        }
+      } finally {
+        this.dirtyDocumentSyncs.delete(jobKey);
+        this.pendingJobs.delete(jobKey);
+      }
+    })();
+
+    this.pendingJobs.set(jobKey, job);
+  }
+
+  async drainPendingJobs(): Promise<void> {
+    for (;;) {
+      const jobs = [...this.pendingJobs.values()];
+      if (jobs.length === 0) return;
+      await Promise.allSettled(jobs);
+    }
+  }
+
+  beginShutdown(): void {
+    this.disposing = true;
+  }
+
+  dispose(): void {
+    this.disposing = true;
+    for (const controller of this.activeControllers) {
+      controller.abort();
+    }
+    this.activeControllers.clear();
+    this.dirtyDocumentSyncs.clear();
   }
 
   private async persistFailure(
     input: ProcessBlobInput,
     code: BlobExtractionErrorCode,
   ): Promise<BlobProcessingResult> {
-    const derivatives = [errorPayload(code)];
-    await this.persist(input, derivatives);
+    const derivatives: BlobDerivativePayload[] = [errorPayload(code)];
+    await this.persist(input, derivatives, undefined, code);
     return { status: "failed", errorCode: code, derivatives };
   }
 
@@ -185,7 +391,9 @@ export class DefaultBlobProcessorRegistry implements BlobProcessorRegistry {
     input: ProcessBlobInput,
     derivatives: readonly BlobDerivativePayload[],
     indexText?: string,
+    failureErrorCode?: BlobExtractionErrorCode,
   ): Promise<void> {
+    if (this.disposing) return;
     await this.deps.commandPipeline.run(
       persistBlobDerivativesCommand(),
       input.principal,
@@ -194,6 +402,7 @@ export class DefaultBlobProcessorRegistry implements BlobProcessorRegistry {
         blobId: input.blobId,
         derivatives,
         ...(indexText !== undefined ? { indexText } : {}),
+        ...(failureErrorCode !== undefined ? { failureErrorCode } : {}),
       },
       createExecutionContext({ transport: "system", commandTransport: "system" }),
     );

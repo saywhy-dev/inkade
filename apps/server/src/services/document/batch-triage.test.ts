@@ -405,4 +405,62 @@ describe("POST /api/v1/documents/batch-triage", () => {
     });
     expect(overflowRes.status).toBe(400);
   });
+
+  test("rejects batch-triage atomically with 409 VERSION_CONFLICT when any expectedVersions entry is stale", async () => {
+    const { instance } = await createTestApp({
+      prefix: "inkade-batch-triage-version-",
+      inMemory: true,
+    });
+    const app = instance.app;
+    const owner = makeOwnerPrincipal();
+    const fresh = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "clip",
+      title: "Fresh Clip",
+      contentMarkdown: "Fresh",
+      tags: [],
+    });
+    const stale = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "clip",
+      title: "Stale Clip",
+      contentMarkdown: "Stale",
+      tags: [],
+    });
+    await instance.services.document.updateDocument(owner, stale.id, {
+      title: "Remote Updated Clip",
+      expectedVersion: stale.version,
+    });
+
+    const conflictRes = await app.request("/api/v1/documents/batch-triage", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        documentIds: [fresh.id, stale.id],
+        expectedVersions: { [fresh.id]: fresh.version, [stale.id]: stale.version },
+        triage: { archived: true },
+      }),
+    });
+    expect(conflictRes.status).toBe(409);
+    const body = (await conflictRes.json()) as { error?: { code?: string } };
+    expect(body.error?.code).toBe("VERSION_CONFLICT");
+
+    // Atomic rollback: fresh doc must remain unarchived too
+    expect((await instance.services.document.getDocument(owner, fresh.id)).triage?.archived ?? false).toBe(false);
+
+    // Matching expectedVersions succeeds cleanly
+    const currentStale = await instance.services.document.getDocument(owner, stale.id);
+    const okRes = await app.request("/api/v1/documents/batch-triage", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        documentIds: [fresh.id, stale.id],
+        expectedVersions: { [fresh.id]: fresh.version, [stale.id]: currentStale.version },
+        triage: { archived: true },
+      }),
+    });
+    expect(okRes.status).toBe(200);
+    expect((await instance.services.document.getDocument(owner, fresh.id)).triage?.archived).toBe(true);
+    expect((await instance.services.document.getDocument(owner, stale.id)).triage?.archived).toBe(true);
+  });
 });

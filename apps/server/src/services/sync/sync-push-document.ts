@@ -2,6 +2,7 @@ import {
   evaluateScopeAccess,
   ID_PREFIXES,
   InkadeError,
+  type DocumentRecord,
 } from "@inkade/core";
 import type { SyncClientIdAliasKey } from "@inkade/db";
 import type { Principal } from "../../types.ts";
@@ -215,6 +216,55 @@ async function handleDocumentCreate(
   };
 }
 
+function buildMetadataVersionConflictResult(
+  doc: DocumentRecord,
+  baseVersion: number,
+): SyncOpHandledResult {
+  const editedByType =
+    doc.lastEditedByType === "human" || doc.lastEditedByType === "agent"
+      ? doc.lastEditedByType
+      : undefined;
+  return {
+    status: "conflict",
+    canonicalEntityId: doc.id,
+    canonicalDocumentId: doc.id,
+    newVersion: doc.version,
+    entity: doc,
+    conflict: {
+      reason: "metadata_version_conflict",
+      baseVersion,
+      serverVersion: doc.version,
+      ancestorMarkdown: null,
+      serverMarkdown: doc.contentMarkdown,
+      localMarkdown: doc.contentMarkdown,
+      serverUpdatedAt: doc.updatedAt,
+      ...(editedByType ? { serverLastEditedByType: editedByType } : {}),
+    },
+    mutated: false,
+  };
+}
+
+function buildPatchMetaUpdatePayload(
+  patch: Extract<SyncDocumentOp, { op: "object.patch" }>["patch"],
+  nextTags: string[],
+  nextProperties: Record<string, unknown> | undefined,
+  nextTriage: Parameters<SyncPushServiceDeps["kernel"]["proseTree"]["updateDocument"]>[2]["triage"],
+) {
+  return {
+    ...(patch.title !== undefined ? { title: patch.title } : {}),
+    ...(patch.icon !== undefined ? { icon: patch.icon } : {}),
+    ...(patch.docStatus !== undefined ? { docStatus: patch.docStatus } : {}),
+    ...(patch.spaceId !== undefined ? { spaceId: patch.spaceId } : {}),
+    ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
+    ...(patch.addTags !== undefined || patch.removeTags !== undefined
+      ? { tags: nextTags }
+      : {}),
+    ...(nextProperties !== undefined ? { properties: nextProperties } : {}),
+    ...(nextTriage !== undefined ? { triage: nextTriage } : {}),
+    changeSummary: "offline_patch_meta" as const,
+  };
+}
+
 async function handleDocumentPatchMeta(
   deps: SyncPushServiceDeps,
   principal: Principal,
@@ -228,10 +278,7 @@ async function handleDocumentPatchMeta(
   const spaces = await assertDocumentScopeAccess(deps.kernel, workspaceId, principal, doc, "write");
   assertSyncDocumentNotTrashed(doc);
   if (op.expectedVersion !== undefined && doc.version !== op.expectedVersion) {
-    throw new InkadeError(
-      "VERSION_CONFLICT",
-      `Document ${doc.id} version mismatch: expected ${op.expectedVersion}, got ${doc.version}`,
-    );
+    return buildMetadataVersionConflictResult(doc, op.expectedVersion);
   }
 
   const patch = op.patch;
@@ -290,19 +337,7 @@ async function handleDocumentPatchMeta(
   const updated = await deps.kernel.proseTree.updateDocument(
     workspaceId,
     doc.id,
-    {
-      ...(patch.title !== undefined ? { title: patch.title } : {}),
-      ...(patch.icon !== undefined ? { icon: patch.icon } : {}),
-      ...(patch.docStatus !== undefined ? { docStatus: patch.docStatus } : {}),
-      ...(patch.spaceId !== undefined ? { spaceId: patch.spaceId } : {}),
-      ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
-      ...(patch.addTags !== undefined || patch.removeTags !== undefined
-        ? { tags: nextTags }
-        : {}),
-      ...(nextProperties !== undefined ? { properties: nextProperties } : {}),
-      ...(nextTriage !== undefined ? { triage: nextTriage } : {}),
-      changeSummary: "offline_patch_meta",
-    },
+    buildPatchMetaUpdatePayload(patch, nextTags, nextProperties, nextTriage),
     { actorType, actorId },
   );
 

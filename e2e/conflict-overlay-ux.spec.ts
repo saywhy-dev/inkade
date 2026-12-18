@@ -269,4 +269,183 @@ test.describe("P1-14 conflict overlay layering, focus cycling & readable identit
     await expect(page.locator(DRAWER)).toBeHidden();
     await expect(page.locator(POPOVER)).toBeHidden();
   });
+
+  test("5 offline archived clips with 1 remote conflict isolate the 4 healthy siblings and resolve the 1 conflict via unified dialog", async ({
+    page,
+    context,
+    request,
+    seeder,
+  }) => {
+    const suffix = uniqueSuffix("batch5conf");
+    const spaceRes = await apiJson<{ readonly space: { readonly id: string } }>(
+      request,
+      "POST",
+      "/api/v1/spaces",
+      { data: { name: `Inbox Conflict ${suffix}`, icon: "book" } },
+    );
+    expect(spaceRes.status).toBe(201);
+    const spaceId = spaceRes.body.space.id;
+    seeder.trackSpace(spaceId);
+
+    const clipDocs = await Promise.all(
+      Array.from({ length: 5 }, (_, idx) =>
+        seeder.createDocument({
+          spaceId,
+          kind: "clip",
+          title: `Batch Conflict Clip ${idx} ${suffix}`,
+          contentMarkdown: `# Clip ${idx}\n\nStable body ${suffix}`,
+        }),
+      ),
+    );
+    const conflictDoc = clipDocs[2]!;
+    const batchDocIdSet = new Set(clipDocs.map((d) => d.id));
+
+    await page.goto("/inbox", { waitUntil: "domcontentloaded" });
+    await waitForSwControl(page);
+    await waitForReplicaReady(page);
+    await expect
+      .poll(async () => (await inspectSyncSqlite(page)).replicaEntityCount, { timeout: 20_000 })
+      .toBeGreaterThanOrEqual(5);
+
+    // Go offline before queuing batch archive on the 5 inbox clips
+    await context.setOffline(true);
+    await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+
+    // Meanwhile another client updates clip #3 remotely (v1 -> v2)
+    const remoteTitle = `Remote Updated Clip ${suffix}`;
+    const remotePatch = await apiJson<{
+      readonly document: { readonly version: number; readonly title: string };
+    }>(request, "PATCH", `/api/v1/documents/${conflictDoc.id}`, {
+      data: { title: remoteTitle, expectedVersion: 1 },
+    });
+    expect(remotePatch.status).toBe(200);
+    expect(remotePatch.body.document.version).toBe(2);
+
+    await page.getByTestId("inbox-pill-tab-clips").click();
+    const previewBtn = page.getByTestId("inbox-batch-archive-preview-btn");
+    await expect(previewBtn).toContainText("(5)", { timeout: 15_000 });
+    await previewBtn.click();
+    const previewDialog = page.getByTestId("inbox-batch-preview-dialog");
+    await expect(previewDialog).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId("inbox-batch-preview-confirm").click();
+    await expect(previewDialog).toBeHidden({ timeout: 15_000 });
+
+    await expect
+      .poll(
+        async () => {
+          const snap = await inspectSyncSqlite(page);
+          return snap.outboxMutations.filter((m) => batchDocIdSet.has(m.entityId)).length;
+        },
+        { timeout: 15_000 },
+      )
+      .toBe(5);
+
+    const pushCountsByDocId = new Map<string, number>();
+    await page.route("**/api/v1/sync/push", async (route) => {
+      const postRaw = route.request().postData() ?? "{}";
+      const parsed = JSON.parse(postRaw) as {
+        readonly mutations?: ReadonlyArray<{
+          readonly op?: { readonly entityId?: string };
+        }>;
+      };
+      for (const mut of parsed.mutations ?? []) {
+        const id = mut.op?.entityId;
+        if (id && batchDocIdSet.has(id)) {
+          pushCountsByDocId.set(id, (pushCountsByDocId.get(id) ?? 0) + 1);
+        }
+      }
+      await route.continue();
+    });
+
+    await context.setOffline(false);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+
+    // Wait until the 4 healthy siblings commit cleanly and ONLY clip #3 enters unified conflict status
+    await expect
+      .poll(
+        async () => {
+          const snap = await inspectSyncSqlite(page);
+          const relevant = snap.outboxMutations.filter((m) => batchDocIdSet.has(m.entityId));
+          return {
+            deadLetters: snap.deadLetterCount,
+            count: relevant.length,
+            entityId: relevant[0]?.entityId ?? null,
+            status: relevant[0]?.status ?? null,
+          };
+        },
+        { timeout: 20_000 },
+      )
+      .toEqual({
+        deadLetters: 0,
+        count: 1,
+        entityId: conflictDoc.id,
+        status: "conflict",
+      });
+
+    // Server verify: 4 siblings are archived while conflicted doc #3 was NEVER silently overwritten
+    for (const [idx, doc] of clipDocs.entries()) {
+      const fetched = await apiJson<{
+        readonly document: {
+          readonly title: string;
+          readonly version: number;
+          readonly triage?: { readonly archived?: boolean | undefined } | undefined;
+        };
+      }>(request, "GET", `/api/v1/documents/${doc.id}`);
+      expect(fetched.status).toBe(200);
+      if (idx === 2) {
+        expect(fetched.body.document.title).toBe(remoteTitle);
+        expect(fetched.body.document.version).toBe(2);
+        expect(fetched.body.document.triage?.archived ?? false).toBe(false);
+      } else {
+        expect(fetched.body.document.triage?.archived).toBe(true);
+        expect(fetched.body.document.version).toBe(2);
+      }
+    }
+
+    // Open unified Conflict Resolution Dialog and resolve conflict via Keep Local
+    await openConflictLayerFromPill(page);
+    await expect(page.getByTestId("conflict-counter-badge")).toHaveText(/1\s*\/\s*1/);
+    const drawer = page.locator(DRAWER);
+    await expect(drawer).toContainText(remoteTitle);
+    await expect(drawer.getByRole("button", { name: /手动合并|Manual merge/ })).toHaveCount(0);
+    await expect(drawer.getByRole("button", { name: /另存为副本|Save as duplicate/ })).toHaveCount(0);
+
+    await drawer.getByRole("button", { name: /保留本地|Keep local/ }).click();
+    await expect(drawer).toContainText(/当前没有待处理的同步冲突|No pending sync conflicts/, {
+      timeout: 15_000,
+    });
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden({ timeout: 10_000 });
+
+    await expect
+      .poll(
+        async () => {
+          const snap = await inspectSyncSqlite(page);
+          return {
+            remaining: snap.outboxMutations.filter((m) => batchDocIdSet.has(m.entityId)).length,
+            deadLetters: snap.deadLetterCount,
+          };
+        },
+        { timeout: 20_000 },
+      )
+      .toEqual({ remaining: 0, deadLetters: 0 });
+
+    const finalConflictDoc = await apiJson<{
+      readonly document: {
+        readonly title: string;
+        readonly version: number;
+        readonly triage?: { readonly archived?: boolean | undefined } | undefined;
+      };
+    }>(request, "GET", `/api/v1/documents/${conflictDoc.id}`);
+    expect(finalConflictDoc.status).toBe(200);
+    expect(finalConflictDoc.body.document.title).toBe(remoteTitle);
+    expect(finalConflictDoc.body.document.version).toBe(3);
+    expect(finalConflictDoc.body.document.triage?.archived).toBe(true);
+
+    // Non-conflicting siblings committed in the original batch were never re-pushed during resolution
+    for (const [idx, doc] of clipDocs.entries()) {
+      expect(pushCountsByDocId.get(doc.id)).toBe(idx === 2 ? 2 : 1);
+    }
+    await page.unroute("**/api/v1/sync/push");
+  });
 });

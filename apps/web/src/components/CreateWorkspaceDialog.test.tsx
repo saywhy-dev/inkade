@@ -107,7 +107,14 @@ describe("CreateWorkspaceDialog", () => {
       expect(created).toEqual(["ws_created"]);
       expect(changes).toContain(false);
     } finally {
+      await handle.queryClient.cancelQueries();
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
       await handle.unmount();
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
     }
   });
 });

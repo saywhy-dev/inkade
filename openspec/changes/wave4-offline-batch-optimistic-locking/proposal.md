@@ -1,5 +1,7 @@
 # Wave 4 · 离线批量版本乐观锁与断点恢复（A3）
 
+> **承接状态（2026-12-18）**：本草案保留为历史设计参考，其全部剩余工程交付项（Web 与 Mobile 收件箱批量/单条分拣全量透传 `expectedVersion`、SQLite Outbox `>100` 篇断点续推与冲突隔离及回归测试）已由外部 OpenSpec 计划 `post-v3-high-value-backlog`（改造项 A / Tasks `2.1–2.3`）正式吸收并按 post-`b58ee334` Contract SSOT 基准推进实施。
+
 ## Why
 
 Foundation V3.3（Sync V3 `protocolVersion=3`）、V3.4a（零 DOM `ObjectReplicaController` / `DraftSafetyController`）与 V3.4b（Web/Mobile 统一 SQLite 双区引擎与 `local_rpc_dedup`）均已合入 `main`。此前收件箱批量归档/分拣在离线模式下缺少逐项 `expectedVersion` 乐观锁保护，且在线 >100 条分块写入或中途断网后仍需依赖前端临时内存重放，无法原生享受 SQLite Outbox 持久化断点续推与统一冲突消解。本变更将批量分拣/元数据改写全面接入 Sync V3 乐观锁与断点恢复底座。

@@ -9,12 +9,13 @@ import {
   asUserId,
   asWorkspaceId,
   BATCH_TRIAGE_DOCUMENTS_MAX_ITEMS,
+  ENTITY_TYPE_MANIFEST_HASH,
   type BatchRollbackResult,
   type DocumentRecord,
   type Space,
 } from "@inkade/core";
 import { t } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
+import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
 import { SyncEngineProvider } from "@inkade/sdk/react";
 import {
   createSdkSyncTransport,
@@ -657,7 +658,11 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
       });
       expect(clearReadRejected).toBe(true);
       expect(batchTriageCalls).toEqual([
-        { documentIds: [doc1.id, doc2.id], triage: { archived: true } },
+        {
+          documentIds: [doc1.id, doc2.id],
+          expectedVersions: { [doc1.id]: doc1.version, [doc2.id]: doc2.version },
+          triage: { archived: true },
+        },
       ]);
 
       // 2. convertToArticleMutation fails on trash(doc1) -> compensates orphan article via delete(hard:true)
@@ -784,7 +789,11 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
         await latestTriage.clearReadMutation.mutateAsync();
       });
       expect(batchTriageCalls).toEqual([
-        { documentIds: [doc1.id, doc2.id], triage: { archived: true } },
+        {
+          documentIds: [doc1.id, doc2.id],
+          expectedVersions: { [doc1.id]: doc1.version, [doc2.id]: doc2.version },
+          triage: { archived: true },
+        },
       ]);
       expect(undoCalls).toHaveLength(1);
 
@@ -792,8 +801,16 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
         await undoCalls[0]?.onUndo();
       });
       expect(batchTriageCalls).toEqual([
-        { documentIds: [doc1.id, doc2.id], triage: { archived: true } },
-        { documentIds: [doc1.id, doc2.id], triage: { archived: false } },
+        {
+          documentIds: [doc1.id, doc2.id],
+          expectedVersions: { [doc1.id]: doc1.version, [doc2.id]: doc2.version },
+          triage: { archived: true },
+        },
+        {
+          documentIds: [doc1.id, doc2.id],
+          expectedVersions: { [doc1.id]: doc1.version, [doc2.id]: doc2.version },
+          triage: { archived: false },
+        },
       ]);
       expect(updateCalls).toEqual([]);
     } finally {
@@ -1065,7 +1082,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
       });
       // Must NOT rewrite spaceId to researchSpace and must NOT clear markedUnread
       expect(updatePayloads).toEqual([
-        { id: unreadClip.id, input: { triage: { archived: true } } },
+        { id: unreadClip.id, input: { triage: { archived: true }, expectedVersion: unreadClip.version } },
       ]);
 
       // Reject archived target space on explicit move-and-archive without issuing API write
@@ -1326,6 +1343,124 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
     }
   });
 
+  it("uses server-bumped versions during Undo restore after partial batchTriage failure (rejects stale versions with 409)", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const inboxSpace = makeInboxSpace();
+    const total = BATCH_TRIAGE_DOCUMENTS_MAX_ITEMS + 3;
+    const docs = Array.from({ length: total }, (_, index) => ({
+      ...makeClip(`doc_partial_ver_${index}`, `Partial Version Clip ${index}`),
+      version: index + 1,
+    }));
+    const serverStateById = new Map(docs.map((doc) => [doc.id, { ...doc }]));
+
+    const queryClient = createTestQueryClient();
+    queryClient.setDefaultOptions({
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 60_000 },
+    });
+    queryClient.setQueryData(inkadeQueryKeys.whoami(), {
+      principalId: "usr_1",
+      scope: { permission: "admin", spaceIds: "*", tagAllowlist: "*", denyHardDelete: false },
+    });
+    queryClient.setQueryData(inkadeQueryKeys.spaces(false), [inboxSpace]);
+    queryClient.setQueryData(inkadeQueryKeys.documents({ limit: 300 }), docs);
+    for (const doc of docs) queryClient.setQueryData(inkadeQueryKeys.document(doc.id), doc);
+    queryClient.setQueryData(inkadeQueryKeys.threadBindings({}), []);
+    queryClient.setQueryData(inkadeQueryKeys.briefingRuns({ limit: 50 }), []);
+    queryClient.setQueryData(inkadeQueryKeys.auditBatches(20), []);
+
+    let archiveChunks = 0;
+    const restoreExpectedVersions: Array<Record<string, number> | undefined> = [];
+    const client = createTestInkadeClient(createInboxMockFetch());
+    client.documents.batchTriage = (input) => {
+      const archived = input.triage?.archived ?? false;
+      if (archived) {
+        archiveChunks += 1;
+        if (archiveChunks > 1) return Promise.reject(new Error("second archive chunk failed"));
+      } else {
+        restoreExpectedVersions.push(input.expectedVersions);
+      }
+      for (const id of input.documentIds) {
+        const current = serverStateById.get(id)!;
+        const expectedVersion = input.expectedVersions?.[id];
+        if (expectedVersion !== current.version) {
+          return Promise.reject(
+            new InkadeApiError(
+              409,
+              "VERSION_CONFLICT",
+              `Stale expectedVersion ${String(expectedVersion)} for ${id} (server ${current.version})`,
+            ),
+          );
+        }
+      }
+      const documents = input.documentIds.map((id) => {
+        const current = serverStateById.get(id)!;
+        const nextDoc: DocumentRecord = {
+          ...current,
+          version: current.version + 1,
+          triage: {
+            archived,
+            snoozedUntil: current.triage?.snoozedUntil ?? null,
+            markedUnread: current.triage?.markedUnread ?? false,
+          },
+        };
+        serverStateById.set(id, nextDoc);
+        return nextDoc;
+      });
+      return Promise.resolve({ documents, updatedCount: documents.length });
+    };
+
+    const undoCallbacks: Array<{ readonly title: string; readonly onUndo: () => Promise<void> | void }> = [];
+    const undoSpy = spyOn(inkadeNotifier, "withUndo").mockImplementation((options) => {
+      undoCallbacks.push({ title: options.title, onUndo: options.onUndo });
+    });
+
+    let latestTriage!: ReturnType<typeof useInboxTriage>;
+    function Harness() {
+      const scrollToIndexRef = useRef<((idx: number) => void) | null>(null);
+      latestTriage = useInboxTriage({ initialTab: "clips", scrollToIndexRef });
+      return null;
+    }
+    const handle = await renderWithApp(<Harness />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+
+    try {
+      let failure: unknown = null;
+      await act(async () => {
+        try {
+          await latestTriage.bulkArchiveClipsMutation.mutateAsync({ docs });
+        } catch (err) {
+          failure = err;
+        }
+      });
+      expect(failure).toBeInstanceOf(PartialBatchTriageError);
+      const partialErr = failure as PartialBatchTriageError;
+      expect(partialErr.committedDocs).toHaveLength(BATCH_TRIAGE_DOCUMENTS_MAX_ITEMS);
+      // Committed subset carries server-bumped versions while retaining pre-archive archived=false target
+      expect(partialErr.committedDocs[0]?.version).toBe(2);
+      expect(partialErr.committedDocs[0]?.triage?.archived ?? false).toBe(false);
+
+      await act(async () => {
+        await undoCallbacks[0]!.onUndo();
+      });
+
+      expect(restoreExpectedVersions).toHaveLength(1);
+      expect(restoreExpectedVersions[0]?.[docs[0]!.id]).toBe(2);
+      expect(serverStateById.get(docs[0]!.id)?.version).toBe(3);
+      expect(serverStateById.get(docs[0]!.id)?.triage?.archived).toBe(false);
+      expect(
+        queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(docs[0]!.id))?.triage
+          ?.archived,
+      ).toBe(false);
+    } finally {
+      undoSpy.mockRestore();
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
+
   it("online batchTriage refreshes workspace summary and triggers SyncEngine alignment", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const doc = makeClip("doc_sync_align", "Sync Align Clip");
@@ -1473,6 +1608,190 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
         harness.cleanup();
         harness = null;
       }
+    }
+  });
+
+  it("persists only remaining unconfirmed >100 items into SQLite Outbox when online chunked archive loses network mid-batch", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const inboxSpace = makeInboxSpace();
+    const docs = Array.from({ length: 150 }, (_, i) =>
+      makeClip(`doc_brk_${String(i).padStart(3, "0")}`, `Clip ${i}`),
+    );
+    const replicaStore = new MemoryReplicaStore("ns_brk_150");
+    const outboxStore = new MemoryOutboxStore("ns_brk_150");
+    const nowIso = docs[0]!.updatedAt;
+    await replicaStore.putMeta({
+      key: "primary",
+      syncEpoch: "ep_brk_150",
+      lastSeq: 1,
+      scopeHash: "scope_brk_150",
+      bootstrapComplete: true,
+      bootstrapPhase: "full",
+      bootstrapStartSeq: 1,
+      bootstrapCursor: null,
+      lastChecksumAt: Date.now(),
+      lastPullAt: Date.now(),
+      lastPushAt: null,
+      serverInstanceId: "srv_brk_150",
+      protocolVersion: 3,
+      workspaceSchemaVersion: 1,
+    });
+    await replicaStore.applyEntriesMonotonic(
+      docs.map((doc, idx) => ({
+        key: `document:${doc.id}`,
+        entityType: "document" as const,
+        entityId: doc.id,
+        spaceId: doc.spaceId,
+        scopeRootType: "document" as const,
+        scopeRootId: doc.id,
+        syncSeq: idx + 1,
+        version: doc.version,
+        updatedAt: nowIso,
+        data: doc,
+      })),
+    );
+
+    const pushDocIds: string[] = [];
+    const batchRequests: Array<{
+      documentIds: readonly string[];
+      expectedVersions?: Readonly<Record<string, number>> | undefined;
+    }> = [];
+    const baseFetch = createInboxMockFetch({ spaces: [inboxSpace] });
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/sync/pull")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              protocolVersion: 3,
+              entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+              syncEpoch: "ep_brk_150",
+              serverCurrentSeq: 1,
+              scopeHash: "scope_brk_150",
+              entries: [],
+              hasMore: false,
+              nextCursor: null,
+              appliedSeq: 1,
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      return baseFetch(input);
+    });
+    let batchCount = 0;
+    let engineRef: SyncEngine | null = null;
+    client.documents.batchTriage = (input) => {
+      batchCount += 1;
+      batchRequests.push({
+        documentIds: input.documentIds,
+        expectedVersions: input.expectedVersions,
+      });
+      if (batchCount === 1) {
+        const committed = docs
+          .filter((doc) => input.documentIds.includes(doc.id))
+          .map((doc) => ({
+            ...doc,
+            version: doc.version + 1,
+            triage: { archived: true, snoozedUntil: null, markedUnread: false },
+          }));
+        return Promise.resolve({ documents: committed, updatedCount: committed.length });
+      }
+      engineRef?.setOnline(false);
+      return Promise.reject(new TypeError("Failed to fetch"));
+    };
+
+    const transport = createSdkSyncTransport(client);
+    const wrappedTransport: typeof transport = {
+      ...transport,
+      push: (req) => {
+        for (const m of req.mutations) {
+          if (m.op.op === "object.patch") pushDocIds.push(m.op.entityId);
+        }
+        return Promise.resolve({
+          protocolVersion: 3,
+          entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+          syncEpoch: "ep_brk_150",
+          serverCurrentSeq: 2,
+          workspaceSchemaVersion: 1,
+          results: req.mutations.map((m) => ({
+            mutationId: m.mutationId,
+            status: "applied" as const,
+            canonicalEntityId: m.op.op === "object.patch" ? m.op.entityId : undefined,
+            newVersion: 2,
+            syncSeq: 2,
+          })),
+        });
+      },
+    };
+    const engine = new SyncEngine({
+      namespace: "ns_brk_150",
+      replicaStore,
+      outboxStore,
+      transport: wrappedTransport,
+      initialOnline: true,
+      localDebounceMs: 5000,
+      checksumCooldownMs: 600_000,
+    });
+    engineRef = engine;
+
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(inkadeQueryKeys.whoami(), {
+      principalKind: "user",
+      userId: asUserId("usr_brk"),
+      workspaceId: asWorkspaceId("ws_1"),
+      scope: { permission: "admin", spaceIds: "*", tagAllowlist: "*", denyHardDelete: false },
+    });
+    queryClient.setQueryData(inkadeQueryKeys.spaces(false), [inboxSpace]);
+    queryClient.setQueryData(inkadeQueryKeys.documents({ limit: 300 }), docs);
+    queryClient.setQueryData(inkadeQueryKeys.threadBindings({}), []);
+    queryClient.setQueryData(inkadeQueryKeys.briefingRuns({ limit: 50 }), []);
+    queryClient.setQueryData(inkadeQueryKeys.auditBatches(20), []);
+
+    let latestTriage!: ReturnType<typeof useInboxTriage>;
+    function Probe(): null {
+      const scrollToIndexRef = useRef<((idx: number) => void) | null>(null);
+      latestTriage = useInboxTriage({ scrollToIndexRef });
+      return null;
+    }
+
+    const handle = await renderWithApp(
+      <SyncEngineProvider engine={engine} outboxStore={outboxStore} replicaStore={replicaStore}>
+        <Probe />
+      </SyncEngineProvider>,
+      { container: harness.container, client, queryClient },
+    );
+
+    try {
+      await engine.start();
+      let outcome!: Awaited<ReturnType<typeof latestTriage.bulkArchiveClipsMutation.mutateAsync>>;
+      await act(async () => {
+        outcome = await latestTriage.bulkArchiveClipsMutation.mutateAsync({ docs });
+      });
+
+      expect(outcome.queuedOffline).toBe(true);
+      expect(batchRequests).toHaveLength(2);
+      expect(batchRequests[0]?.documentIds).toHaveLength(BATCH_TRIAGE_DOCUMENTS_MAX_ITEMS);
+      expect(batchRequests[1]?.documentIds).toHaveLength(50);
+
+      // Only the 50 unconfirmed docs sit in SQLite Outbox — the 100 committed docs were never re-queued
+      const queued = await outboxStore.listMutations();
+      expect(queued).toHaveLength(50);
+      expect(queued.map((m) => (m.op.op === "object.patch" ? m.op.entityId : ""))).toEqual(
+        docs.slice(100).map((d) => d.id),
+      );
+      expect(
+        queued.every((m) => m.op.op === "object.patch" && m.op.expectedVersion === 1),
+      ).toBe(true);
+
+      engine.setOnline(true);
+      await engine.syncNow();
+      expect(await outboxStore.listMutations()).toEqual([]);
+      expect(pushDocIds).toEqual(docs.slice(100).map((d) => d.id));
+    } finally {
+      await engine.stop();
+      await queryClient.cancelQueries();
+      await handle.unmount();
     }
   });
 });

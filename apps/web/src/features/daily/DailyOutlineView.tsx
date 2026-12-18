@@ -12,6 +12,7 @@ import {
 } from "@inkade/ui";
 import { CalendarIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { VoiceCaptureBar } from "../../components/VoiceCaptureBar.tsx";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { useKatexStylesheet } from "@inkade/editor/katex-css";
 import { DocumentHistoryReviewView } from "../docs/history/DocumentHistoryReviewView.tsx";
@@ -68,6 +69,15 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
     <>
       <DailyTemplateOfferBanner state={state} />
       <DailyContinueLastBanner state={state} />
+      {state.voiceOpen && !state.isReadOnly && dailyDoc ? (
+        <VoiceCaptureBar
+          className="shrink-0"
+          dailyDate={activeDate}
+          onClose={() => state.setVoiceOpen(false)}
+          spaceId={dailyDoc.spaceId}
+          target="daily"
+        />
+      ) : null}
       <div className="flex min-h-0 flex-1 flex-col items-stretch gap-6 overflow-hidden lg:flex-row">
         <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col gap-3 overflow-hidden">
           {dailyQuery.isPending ? (

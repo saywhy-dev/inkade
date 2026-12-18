@@ -96,21 +96,25 @@ function CaptureChromeHarness({
 function ComposerHarness({
   initialMode = "note",
   initialTarget = "daily",
+  initialContent = "",
   optionsExpanded = false,
   isVoiceRecording = false,
+  hasQueuedVoice = false,
   mediaBusyAction = null,
 }: {
   readonly initialMode?: CaptureMorphMode;
   readonly initialTarget?: CaptureTarget;
+  readonly initialContent?: string;
   readonly optionsExpanded?: boolean;
   readonly isVoiceRecording?: boolean;
+  readonly hasQueuedVoice?: boolean;
   readonly mediaBusyAction?: CaptureMediaAction | null;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [form, setForm] = useState<CaptureFormState>({
     mode: initialMode,
     target: initialTarget,
-    content: "",
+    content: initialContent,
     url: "",
     title: "",
     tagsRaw: "",
@@ -137,6 +141,7 @@ function ComposerHarness({
       scrollPaddingBottom={120}
       mediaBusyAction={mediaBusyAction}
       isVoiceRecording={isVoiceRecording}
+      hasQueuedVoice={hasQueuedVoice}
       contentInputRef={contentInputRef}
       onSetField={setField}
       onToggleOptions={() => undefined}
@@ -329,6 +334,27 @@ describe("Capture composer card templates and mobile inputs", () => {
 
     expect(importingScreen.getByTestId("capture-media-status").textContent).toContain(
       enUS.mobile.capture.mediaImporting,
+    );
+  });
+
+  test("surfaces localized merge-notes voice status and queued banner when draft text coexists in en-US and zh-CN", async () => {
+    const recScreen = await renderMobileScreen(
+      <ComposerHarness initialContent="- Point A" isVoiceRecording mediaBusyAction={null} />,
+    );
+    activeScreen = recScreen;
+    expect(recScreen.getByTestId("capture-media-status").textContent).toContain(
+      enUS.mobile.capture.voiceRecordingMerge,
+    );
+    await recScreen.unmount();
+    activeScreen = null;
+
+    const queuedZhScreen = await renderMobileScreen(
+      <ComposerHarness initialContent="- 要点 A" hasQueuedVoice mediaBusyAction={null} />,
+      { locale: "zh-CN" },
+    );
+    activeScreen = queuedZhScreen;
+    expect(queuedZhScreen.getByTestId("capture-voice-queued-banner").textContent).toContain(
+      "联网后将自动融合提交",
     );
   });
 });

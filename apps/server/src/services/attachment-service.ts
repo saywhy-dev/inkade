@@ -12,7 +12,6 @@ import {
   type AttachmentId,
   type AttachmentRecord,
   type BindEntityAttachmentInput,
-  type DocumentId,
   type EntityAttachmentRecord,
   type EntityRef,
   type OpenEntityType,
@@ -29,9 +28,19 @@ import {
   normalizeAttachmentFilename,
 } from "../lib/internal-asset-urls.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
+import type { ServerLogger } from "../logger.ts";
 import type { Principal } from "../types.ts";
 import {
-  cancelLiveIntentPendingUnlinks,
+  deleteBlobsByStorageKeysOp,
+  quarantineAndSyncPendingUnlink,
+} from "./blob/blob-unlink-ops.ts";
+import {
+  decodeExtractedTextPayload,
+  indexBoundObjects,
+} from "./blob/derivative-commands.ts";
+import { scheduleAttachmentImageOcrIfConfigured } from "./blob/image-ocr.ts";
+import type { BlobProcessorRegistry } from "./blob/processor-registry.ts";
+import {
   drainPendingBlobUnlinksOp,
   executeTransactionalOrphanCleanup,
   isAttachmentReferencedByRecentReadableDocument,
@@ -42,7 +51,6 @@ import {
 } from "./attachment-orphan-gc.ts";
 import {
   contentAddressedStorageKey,
-  quarantineAndUnlinkBlob,
   resolveAttachmentsRoot,
   resolveBlobPath,
   withWorkspaceBlobLock,
@@ -114,6 +122,8 @@ export interface AttachmentServiceDeps {
   readonly allowDirectBlobUrl?: boolean | undefined;
   readonly sseHub?: SseHub | undefined;
   readonly auditService?: AuditService | undefined;
+  readonly blobProcessors?: BlobProcessorRegistry | undefined;
+  readonly logger?: ServerLogger | undefined;
 }
 
 export interface UploadAttachmentServiceInput {
@@ -271,7 +281,10 @@ export class AttachmentService {
       await this.writeContentAddressedBlob(existing.storageKey, input.bytes);
     });
     const binding = input.bindTarget ? await this.bindToEntity(principal, existing.id, input.bindTarget, ctx) : undefined;
-    return { attachment: existing, downloadUrl: buildAttachmentDownloadUrl(existing.id), createdStorageFile: false, ...(binding ? { binding } : {}) };
+    if (!input.extractedText?.trim()) {
+      await this.scheduleAsyncImageOcrIfConfigured(principal, existing, ctx);
+    }
+    return { attachment: this.normalizeAttachmentRecord(existing), downloadUrl: buildAttachmentDownloadUrl(existing.id), createdStorageFile: false, ...(binding ? { binding } : {}) };
   }
 
   private async validateUploadInputAndSha(
@@ -348,6 +361,8 @@ export class AttachmentService {
 
     if (input.extractedText?.trim()) {
       attachment = await this.setAttachmentExtractedText(principal, attachment.id, input.extractedText);
+    } else {
+      await this.scheduleAsyncImageOcrIfConfigured(principal, attachment, ctx);
     }
 
     await this.deps.auditService?.captureOrRecord(
@@ -365,46 +380,33 @@ export class AttachmentService {
     );
 
     return {
-      attachment,
+      attachment: this.normalizeAttachmentRecord(attachment),
       downloadUrl: buildAttachmentDownloadUrl(attachment.id),
       createdStorageFile,
       ...(binding ? { binding } : {}),
     };
   }
 
-  private async indexAttachmentExtractedText(
-    workspaceId: Principal["workspaceId"],
+  private normalizeAttachmentRecord(record: AttachmentRecord): AttachmentRecord {
+    if (typeof record.extractedText !== "string") return record;
+    const decoded = decodeExtractedTextPayload(record.extractedText);
+    return decoded === record.extractedText ? record : { ...record, extractedText: decoded };
+  }
+
+  private async scheduleAsyncImageOcrIfConfigured(
+    principal: Principal,
     attachment: AttachmentRecord,
-    extractedText: string,
+    ctx?: ExecutionContext,
   ): Promise<void> {
-    const cleanText = extractedText.trim();
-    if (!cleanText) return;
-    const bindings = await this.deps.kernel.blob.listBindingsForAttachment(
-      workspaceId,
-      attachment.id,
-    );
-    for (const binding of bindings) {
-      if (binding.entityType !== "document") continue;
-      const doc = await this.deps.kernel.proseTree.getDocumentById(
-        workspaceId,
-        binding.entityId as DocumentId,
-      );
-      if (!doc || doc.trashedAt !== null || doc.visibility === "system_hidden") continue;
-      await this.deps.kernel.searchRag.upsertSearchIndexAndFts({
-        entityKey: `att:${attachment.id}:${doc.id}`,
-        workspaceId,
-        entityType: "document",
-        entitySubtype: doc.kind,
-        entityId: doc.id,
-        scopeRootId: doc.id,
-        spaceId: doc.spaceId,
-        trustTier: doc.trustTier,
-        trashedAt: doc.trashedAt,
-        updatedAt: doc.updatedAt,
-        title: `${doc.title} (${attachment.filename})`,
-        body: cleanText,
-      });
-    }
+    await scheduleAttachmentImageOcrIfConfigured({
+      kernel: this.deps.kernel,
+      blobProcessors: this.deps.blobProcessors,
+      resolveSafeBlobPath: (storageKey) => this.resolveSafeBlobPath(storageKey),
+      logger: this.deps.logger,
+      principal,
+      attachment,
+      ctx,
+    });
   }
 
   async setAttachmentExtractedText(
@@ -447,9 +449,15 @@ export class AttachmentService {
       throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
     }
     if (cleanText.length > 0) {
-      await this.indexAttachmentExtractedText(principal.workspaceId, updated, cleanText);
+      await indexBoundObjects(this.deps.kernel, {
+        workspaceId: principal.workspaceId,
+        blobId: updated.id,
+        indexText: cleanText,
+      });
+    } else {
+      await this.deps.kernel.searchRag.deleteFtsByEntityKeyPrefix(`att:${updated.id}:`);
     }
-    return updated;
+    return this.normalizeAttachmentRecord(updated);
   }
 
   async getAttachment(
@@ -464,7 +472,7 @@ export class AttachmentService {
       throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
     }
     if (isUnrestrictedAdmin(principal)) {
-      return attachment;
+      return this.normalizeAttachmentRecord(attachment);
     }
     const [allSpaces, bindings] = await Promise.all([
       getAllWorkspaceSpaces(this.deps.kernel, principal.workspaceId),
@@ -475,11 +483,11 @@ export class AttachmentService {
     ]);
     for (const binding of bindings) {
       if (await canReadEntityAttachmentBinding(this.deps.kernel, principal, binding, allSpaces)) {
-        return attachment;
+        return this.normalizeAttachmentRecord(attachment);
       }
     }
     if (await canReadCoverBlobHost(this.deps.kernel, principal, attachmentId, allSpaces)) {
-      return attachment;
+      return this.normalizeAttachmentRecord(attachment);
     }
     throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
   }
@@ -541,12 +549,13 @@ export class AttachmentService {
       }),
     );
 
-    if (existing.extractedText?.trim()) {
-      await this.indexAttachmentExtractedText(
-        principal.workspaceId,
-        existing,
-        existing.extractedText,
-      );
+    const decodedExtracted = decodeExtractedTextPayload(existing.extractedText)?.trim();
+    if (decodedExtracted) {
+      await indexBoundObjects(this.deps.kernel, {
+        workspaceId: principal.workspaceId,
+        blobId: existing.id,
+        indexText: decodedExtracted,
+      });
     }
 
     if (!ctx?.suppressSse) {
@@ -732,17 +741,18 @@ export class AttachmentService {
         { entityType: "attachment_meta", spaceId, tags },
         allSpaces,
       );
-      return this.deps.kernel.blob.listAttachmentsByEntity(
+      const records = await this.deps.kernel.blob.listAttachmentsByEntity(
         principal.workspaceId,
         { entityType: options.entityType, entityId: options.entityId },
       );
+      return records.map((record) => this.normalizeAttachmentRecord(record));
     }
 
     const items = options?.orphanOnly
       ? await this.findAuthorizedOrphanCandidates(principal, this.nowIso())
       : await this.deps.kernel.blob.listAttachments(principal.workspaceId);
     if (isUnrestrictedAdmin(principal)) {
-      return items;
+      return items.map((record) => this.normalizeAttachmentRecord(record));
     }
     const allSpaces = await getAllWorkspaceSpaces(
       this.deps.kernel,
@@ -765,7 +775,7 @@ export class AttachmentService {
         readable = await canReadCoverBlobHost(this.deps.kernel, principal, att.id, allSpaces);
       }
       if (readable) {
-        visible.push(att);
+        visible.push(this.normalizeAttachmentRecord(att));
       }
     }
     return visible;
@@ -849,68 +859,19 @@ export class AttachmentService {
     return { attachment, blobPath };
   }
 
-  /**
-   * Lock-safe rollback cleanup. A content-addressed storage key can be shared with a live document
-   * uploaded by a different operation; a failed import must never unlink that physical file. Only
-   * the caller's own still-draft rows are tombstoned, and the file is quarantined only when no live
-   * `blobs` row remains for the key.
-   */
   async deleteBlobsByStorageKeys(
     storageKeys: readonly string[],
     options?: { readonly actorKey?: string | null; readonly forceUnlink?: boolean | undefined },
   ): Promise<void> {
-    const uniqueKeys = [...new Set(storageKeys.filter((k) => k.trim().length > 0))];
-    for (const key of uniqueKeys) {
-      const workspaceId = key.split("/", 1)[0];
-      if (!workspaceId) continue;
-      await withWorkspaceBlobLock(workspaceId, async () => {
-        if (options?.forceUnlink) {
-          // Caller is rolling back a transaction that created these files, so its `blobs` rows
-          // will disappear with the rollback; release the physical file unconditionally.
-          const outcome = await quarantineAndUnlinkBlob(this.attachmentsRoot, key);
-          if (!outcome.unlinked) {
-            await this.deps.kernel.blob.recordPendingBlobUnlink(
-              workspaceId as never,
-              key,
-              outcome.quarantinePath,
-              this.nowIso(),
-              outcome.errorCode,
-            );
-          } else {
-            await this.deps.kernel.blob.deletePendingBlobUnlink(workspaceId as never, key);
-          }
-          return;
-        }
-        const allRows = await this.deps.kernel.blob.listAttachments(workspaceId as never);
-        const matching = allRows.filter((row) => row.storageKey === key && row.deletedAt === null);
-        if (options?.actorKey) {
-          for (const draft of matching) {
-            if (draft.draftLeaseExpiresAt === null || draft.uploadedByActorKey !== options.actorKey) continue;
-            await this.deps.kernel.tx.runInTx(() =>
-              this.deps.kernel.blob.deleteAttachment(workspaceId as never, draft.id),
-            );
-          }
-        }
-        const stillLive = (await this.deps.kernel.blob.listAttachments(workspaceId as never))
-          .some((row) => row.storageKey === key && row.deletedAt === null);
-        if (stillLive) {
-          await cancelLiveIntentPendingUnlinks(this.deps.kernel, workspaceId, key);
-          return;
-        }
-        const outcome = await quarantineAndUnlinkBlob(this.attachmentsRoot, key);
-        if (!outcome.unlinked) {
-          await this.deps.kernel.blob.recordPendingBlobUnlink(
-            workspaceId as never,
-            key,
-            outcome.quarantinePath,
-            this.nowIso(),
-            outcome.errorCode,
-          );
-        } else {
-          await this.deps.kernel.blob.deletePendingBlobUnlink(workspaceId as never, key);
-        }
-      });
-    }
+    await deleteBlobsByStorageKeysOp(
+      {
+        kernel: this.deps.kernel,
+        attachmentsRoot: this.attachmentsRoot,
+        nowIso: () => this.nowIso(),
+      },
+      storageKeys,
+      options,
+    );
   }
 
   /** Drains durable pre-commit unlink intents left behind by a crash, under the workspace lock. */
@@ -932,23 +893,15 @@ export class AttachmentService {
     if (deleted.releasableStorageKey !== null) {
       const storageKey = deleted.releasableStorageKey;
       const release = (): Promise<void> =>
-        withWorkspaceBlobLock(principal.workspaceId, async () => {
-          const outcome = await quarantineAndUnlinkBlob(this.attachmentsRoot, storageKey);
-          if (!outcome.unlinked) {
-            await this.deps.kernel.blob.recordPendingBlobUnlink(
-              principal.workspaceId,
-              storageKey,
-              outcome.quarantinePath,
-              this.nowIso(),
-              outcome.errorCode,
-            );
-          } else {
-            await this.deps.kernel.blob.deletePendingBlobUnlink(
-              principal.workspaceId,
-              storageKey,
-            );
-          }
-        });
+        withWorkspaceBlobLock(principal.workspaceId, () =>
+          quarantineAndSyncPendingUnlink(
+            this.deps.kernel,
+            this.attachmentsRoot,
+            principal.workspaceId,
+            storageKey,
+            this.nowIso(),
+          ),
+        );
       const postCommit = ctx?.postCommit;
       if (postCommit !== undefined) {
         postCommit.enqueueCleanup("attachment.delete_quarantine", release);

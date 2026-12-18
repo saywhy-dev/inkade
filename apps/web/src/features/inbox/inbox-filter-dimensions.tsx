@@ -1,14 +1,16 @@
-import type { DocumentKind, Space } from "@inkade/core";
+import { CAPTURE_ORIGIN_GROUPS, type DocumentKind, type Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { SpaceIcon } from "@inkade/ui";
-import { ClockIcon, FolderKanbanIcon, InboxIcon, MailIcon, TagIcon } from "@inkade/ui/icons";
+import { ClockIcon, FolderKanbanIcon, InboxIcon, MailIcon, SmartphoneIcon, TagIcon } from "@inkade/ui/icons";
 import { useMemo } from "react";
 import type { FilterDimensionDefinition } from "../shell/UnifiedFilterBuilder.tsx";
+import { CAPTURE_ORIGIN_GROUP_LABEL_KEYS } from "./inbox-capture-source.ts";
 import {
   INBOX_CATEGORY_VALUES,
   INBOX_READ_VALUE,
   INBOX_RULE_CATEGORY,
   INBOX_RULE_KIND,
+  INBOX_RULE_ORIGIN,
   INBOX_RULE_SPACE,
   INBOX_RULE_STALE,
   INBOX_RULE_UNREAD,
@@ -80,6 +82,17 @@ export function useInboxFilterDimensions(
         options: INBOX_CATEGORY_VALUES.map((value) => ({
           value,
           label: t(CATEGORY_LABEL_KEYS[value]),
+        })),
+      },
+      {
+        id: INBOX_RULE_ORIGIN,
+        label: t("inbox.dimensionOrigin"),
+        icon: <SmartphoneIcon className="size-3.5" />,
+        multiple: true,
+        allowExclude: true,
+        options: CAPTURE_ORIGIN_GROUPS.map((group) => ({
+          value: group,
+          label: t(CAPTURE_ORIGIN_GROUP_LABEL_KEYS[group]),
         })),
       },
       {

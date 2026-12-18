@@ -259,6 +259,7 @@ export interface EngineRuntimeContext {
     detail?: Readonly<Record<string, unknown>>,
   ): Promise<void>;
   refreshState(): Promise<void>;
+  onAppliedMutationVersion?: ((mutationId: string, version: number) => void) | undefined;
   emitLocalProjection(event: SyncLocalProjectionEvent): Promise<void>;
   clearTimers(): void;
   stopFallbackPullTimer(): void;

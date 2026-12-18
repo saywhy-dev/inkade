@@ -1,5 +1,7 @@
 # Wave 4 · 原生移动端阅读器与编辑器手感精修（M3 · 8.3）
 
+> **归档与替代声明（2026-12-18）**：本草案已归档至 `openspec/changes/archive/2026-12-18-wave4-mobile-editor-reading-ergonomics/`。其涵盖的移动端嵌入式阅读/编辑体验与窄屏排版重构已被 `openspec/changes/archive/2026-12-16-mobile-editor-and-reading-overhaul/` 与 `openspec/changes/archive/2026-12-17-mobile-v2-3-full-redesign/` 提前覆盖落地，并在后续外部计划 `post-v3-high-value-backlog` 的 Cut List 中正式移出待办，不再单独实施。
+
 ## Why
 
 Foundation V3.5 已将移动端嵌入式编辑器独立拆包为 `packages/editor-host`（`@inkade/editor-host`，直出 `apps/mobile/assets/web-dist` 并由 `editor-host-layer-purity` 隔离 SDK 依赖）。随着原生 Mobile App 确立为移动端主力终端，手机长文阅读与编辑中的四类高频手感短板现已无搬家冲突、具备精修条件：文档属性区在窄屏首屏占位过高、长文选字后缺乏就近的批注/引用/转待办动作条、宽表格与长代码块容易撑破窄屏视口，以及软键盘弹出时底栏与光标避让不稳定。

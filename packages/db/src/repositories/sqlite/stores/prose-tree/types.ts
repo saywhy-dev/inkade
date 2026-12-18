@@ -3,6 +3,8 @@ import type {
   ApiTokenId,
   AuditBatchId,
   AuditLogId,
+  CaptureOriginGroup,
+  CaptureSource,
   ContentTrustTier,
   CreatePublicSiteInput,
   DocumentId,
@@ -48,6 +50,8 @@ export interface ListDocumentsOptions {
   readonly query?: string | undefined;
   /** Only documents whose triage row is marked unread, joined in SQL. */
   readonly unreadOnly?: boolean | undefined;
+  readonly captureSource?: CaptureSource | undefined;
+  readonly captureOriginGroup?: CaptureOriginGroup | undefined;
   readonly limit?: number | null | undefined;
   readonly offset?: number | undefined;
 }

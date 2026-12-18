@@ -202,6 +202,14 @@ export async function prepareBatchTriageDocumentsOp(
       parsed.spaceId,
       allSpaces,
     );
+    const expectedVersion = parsed.expectedVersions?.[docId];
+    if (expectedVersion !== undefined && validated.version !== expectedVersion) {
+      throw new InkadeError(
+        "VERSION_CONFLICT",
+        `Document "${docId}" version mismatch: expected ${expectedVersion}, got ${validated.version}`,
+        { failedDocumentId: docId },
+      );
+    }
     documents.push(validated);
   }
 
@@ -252,13 +260,21 @@ export async function commitBatchTriageDocumentsOp(
         parsed.spaceId,
         allSpaces,
       );
+      const expectedVersion = parsed.expectedVersions?.[preparedDoc.id];
+      if (expectedVersion !== undefined && validated.version !== expectedVersion) {
+        throw new InkadeError(
+          "VERSION_CONFLICT",
+          `Document "${preparedDoc.id}" version mismatch: expected ${expectedVersion}, got ${validated.version}`,
+          { failedDocumentId: preparedDoc.id },
+        );
+      }
       // Idempotent no-op: an already-matching document skips the write so updatedAt/version do
       // not advance and no duplicate SSE/audit/wake noise is emitted.
       if (!hasBatchTriageChanges(validated, parsed)) continue;
       const updated = await deps.kernel.proseTree.updateDocument(
         principal.workspaceId,
         preparedDoc.id,
-        updatePayload,
+        expectedVersion !== undefined ? { ...updatePayload, expectedVersion } : updatePayload,
         {
           actorType: principal.actorType,
           actorId: principal.actorId,

@@ -7,6 +7,7 @@ import {
   workspaceInvitationIdSchema,
 } from "../ids.ts";
 import { audioTranscribeJsonInputSchema } from "../types/ingest.ts";
+export { audioTranscribeJsonInputSchema } from "../types/ingest.ts";
 import { attachmentJsonBodySchema } from "../types/route-queries.ts";
 import { projectScopeRuleInputSchema } from "../types/scope.ts";
 import { entityTypeSchema } from "../types/common.ts";
@@ -66,19 +67,45 @@ export const attachmentUploadJsonBodySchema = attachmentJsonBodySchema.extend({
   documentId: documentIdSchema.nullable().optional(),
 });
 
-export const audioMultipartMetadataSchema = z.object({
-  target: audioTranscribeJsonInputSchema.shape.target.optional(),
-  mode: audioTranscribeJsonInputSchema.shape.mode,
-  languageHint: audioTranscribeJsonInputSchema.shape.languageHint,
-  language: audioTranscribeJsonInputSchema.shape.language,
-  title: audioTranscribeJsonInputSchema.shape.title,
-  userNotesMarkdown: audioTranscribeJsonInputSchema.shape.userNotesMarkdown,
-  spaceId: audioTranscribeJsonInputSchema.shape.spaceId,
-  documentId: audioTranscribeJsonInputSchema.shape.documentId,
-  targetDocumentId: audioTranscribeJsonInputSchema.shape.targetDocumentId,
-  dailyDate: audioTranscribeJsonInputSchema.shape.dailyDate,
-  transcriptionModel: audioTranscribeJsonInputSchema.shape.transcriptionModel,
-});
+const requireCaptureSourceForCaptureMetadata = (
+  val: {
+    readonly captureSource?: unknown;
+    readonly captureOriginUrl?: unknown;
+    readonly captureClient?: unknown;
+  },
+  ctx: z.RefinementCtx,
+): void => {
+  if ((val.captureOriginUrl !== undefined || val.captureClient !== undefined) && !val.captureSource) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["captureSource"],
+      message: "captureSource is required when captureOriginUrl or captureClient is specified",
+    });
+  }
+};
+
+export const audioTranscribeRouteJsonInputSchema = audioTranscribeJsonInputSchema.superRefine(
+  requireCaptureSourceForCaptureMetadata,
+);
+
+export const audioMultipartMetadataSchema = z
+  .object({
+    target: audioTranscribeJsonInputSchema.shape.target.optional(),
+    mode: audioTranscribeJsonInputSchema.shape.mode,
+    languageHint: audioTranscribeJsonInputSchema.shape.languageHint,
+    language: audioTranscribeJsonInputSchema.shape.language,
+    title: audioTranscribeJsonInputSchema.shape.title,
+    userNotesMarkdown: audioTranscribeJsonInputSchema.shape.userNotesMarkdown,
+    spaceId: audioTranscribeJsonInputSchema.shape.spaceId,
+    documentId: audioTranscribeJsonInputSchema.shape.documentId,
+    targetDocumentId: audioTranscribeJsonInputSchema.shape.targetDocumentId,
+    dailyDate: audioTranscribeJsonInputSchema.shape.dailyDate,
+    transcriptionModel: audioTranscribeJsonInputSchema.shape.transcriptionModel,
+    captureSource: audioTranscribeJsonInputSchema.shape.captureSource,
+    captureOriginUrl: audioTranscribeJsonInputSchema.shape.captureOriginUrl,
+    captureClient: audioTranscribeJsonInputSchema.shape.captureClient,
+  })
+  .superRefine(requireCaptureSourceForCaptureMetadata);
 
 /**
  * HTTP query contract for `GET /api/v1/workspace/graph`.

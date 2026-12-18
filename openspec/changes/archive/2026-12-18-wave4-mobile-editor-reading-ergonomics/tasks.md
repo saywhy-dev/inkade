@@ -1,5 +1,7 @@
 # Tasks — Wave 4 · 原生移动端阅读器与编辑器手感精修（M3 · 8.3）
 
+> **归档状态**：本任务清单已过期并归档；对应能力已被 Mobile V2.3（`2026-12-16-mobile-editor-and-reading-overhaul` 与 `2026-12-17-mobile-v2-3-full-redesign`）替代覆盖，切勿从本文件继续派发新任务。
+
 对照 [design.md](./design.md) 与 [spec.md](./specs/mobile-editor-reading-ergonomics/spec.md) 执行。严守 `editor-host-layer-purity`（零 SDK）、无条件 `sessionToken`、`apps/mobile/app/** <= 220L` 与零 DB DDL。
 
 ## 1. 滚动压缩属性头区

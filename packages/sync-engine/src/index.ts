@@ -7,6 +7,11 @@ export * from "./core/compactor.ts";
 export * from "./core/alias-rewriter.ts";
 export * from "./core/rebase.ts";
 export { extractReferencedAttachmentIds } from "./core/attachment-refs.ts";
+export {
+  extractDocumentPatchConflictEntries,
+  type DocumentPatchConflictEntry,
+  type DocumentPatchConflictField,
+} from "./core/conflict-resolution-helpers.ts";
 export * from "./core/attachment-gc.ts";
 export * from "./core/base64.ts";
 export * from "./core/memory-replica-store.ts";

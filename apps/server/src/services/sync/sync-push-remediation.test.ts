@@ -292,4 +292,64 @@ describe("sync push remediation", () => {
     expect(updated?.completedAt).not.toBeNull();
     expect(updated?.priority).toBe("p1");
   });
+
+  test("returns structured conflict with authoritative entity for stale document object.patch without rejecting healthy siblings", async () => {
+    const { instance, service } = await setupSyncPushHarness();
+    const owner = makeOwnerPrincipal();
+    const clientId = "cli_patch_iso";
+    const docs = await Promise.all(
+      Array.from({ length: 5 }, (_, i) =>
+        instance.kernel.proseTree.createDocument(owner.workspaceId, {
+          spaceId: DEFAULT_SPACE_IDS.inbox,
+          kind: "clip",
+          title: `Batch Clip ${i}`,
+          contentMarkdown: `# Batch Clip ${i}`,
+          tags: [],
+        }),
+      ),
+    );
+    const conflictDoc = docs[2]!;
+    await instance.kernel.proseTree.updateDocument(
+      owner.workspaceId,
+      conflictDoc.id,
+      { title: "Remote Edited Title", expectedVersion: conflictDoc.version },
+      { actorType: "human", actorId: owner.actorId },
+    );
+
+    const pushRes = await service.push(
+      owner,
+      makePushRequest(
+        clientId,
+        docs.map((doc) =>
+          makeEnvelope(clientId, `doc:${doc.id}`, {
+            op: "object.patch",
+            entityType: "document",
+            entityId: doc.id,
+            expectedVersion: doc.version,
+            patch: { triagePatch: { archived: true } },
+          }),
+        ),
+      ),
+    );
+
+    expect(pushRes.results.map((r) => r.status)).toEqual([
+      "applied",
+      "applied",
+      "conflict",
+      "applied",
+      "applied",
+    ]);
+    const conflictRes = pushRes.results[2]!;
+    expect(conflictRes.conflict?.reason).toBe("metadata_version_conflict");
+    expect(conflictRes.conflict?.baseVersion).toBe(conflictDoc.version);
+    expect(conflictRes.conflict?.serverVersion).toBe(conflictDoc.version + 1);
+    expect((conflictRes.entity as DocumentRecord | undefined)?.title).toBe("Remote Edited Title");
+    expect((conflictRes.entity as DocumentRecord | undefined)?.triage?.archived ?? false).toBe(false);
+
+    // Other 4 applied docs committed cleanly while conflicted doc stayed untouched
+    for (const [i, doc] of docs.entries()) {
+      const saved = await instance.kernel.proseTree.getDocumentById(owner.workspaceId, doc.id);
+      expect(saved?.triage?.archived ?? false).toBe(i !== 2);
+    }
+  });
 });

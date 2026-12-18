@@ -78,6 +78,7 @@ function createCoreServices(deps: CreateInkadeServicesDeps) {
   });
   const notifyDocumentChanged = (workspaceId: WorkspaceId, documentId: DocumentId): void => {
     semanticSearch.scheduleIndexDocument(workspaceId, documentId);
+    blobProcessors.scheduleSyncDocumentAttachmentFts(workspaceId, documentId);
     deps.onDocumentChanged?.(workspaceId, documentId);
   };
   const clock = deps.now;
@@ -101,8 +102,13 @@ function createCoreServices(deps: CreateInkadeServicesDeps) {
   const blobProcessors = createBlobProcessorRegistry({
     kernel,
     commandPipeline,
+    logger: deps.logger,
     ...(deps.audioTranscriptHook !== undefined
       ? { audioHook: deps.audioTranscriptHook }
+      : {}),
+    ...(deps.imageOcrHook !== undefined ? { imageOcrHook: deps.imageOcrHook } : {}),
+    ...(deps.imageOcrTransport !== undefined
+      ? { imageOcrTransport: deps.imageOcrTransport }
       : {}),
   });
   const attachment = new AttachmentService({
@@ -110,6 +116,8 @@ function createCoreServices(deps: CreateInkadeServicesDeps) {
     blobStorageDir: deps.dataDir,
     sseHub,
     auditService: audit,
+    blobProcessors,
+    logger: deps.logger,
     ...(deps.attachmentDraftLeaseTtlMs !== undefined
       ? { draftLeaseTtlMs: deps.attachmentDraftLeaseTtlMs }
       : {}),
@@ -127,6 +135,7 @@ function createCoreServices(deps: CreateInkadeServicesDeps) {
       oramaIndex,
       deleteAttachmentBlobs: (keys) => attachment.deleteBlobsByStorageKeys(keys),
     },
+    (principal, input, ctx) => outline.createNode(principal, input, ctx),
   );
   const auditRollback = new AuditRollbackService({
     kernel,

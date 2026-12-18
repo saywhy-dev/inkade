@@ -664,6 +664,36 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         actors: ALL_ACTORS,
       },
       {
+        name: "POST /documents/:id/handoff on secret clip",
+        method: "POST",
+        path: `/api/v1/documents/${secretClip.id}/handoff`,
+        body: {
+          action: "move_to_target",
+          targetSpaceId: spcAllowed.id,
+        },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /documents/:id/handoff targeting secret space",
+        method: "POST",
+        path: `/api/v1/documents/${allowedClip.id}/handoff`,
+        body: {
+          action: "move_to_target",
+          targetSpaceId: spcSecret.id,
+        },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /documents/:id/handoff append to secret outline",
+        method: "POST",
+        path: `/api/v1/documents/${allowedClip.id}/handoff`,
+        body: {
+          action: "append_to_outline",
+          targetOutlineDocumentId: secretOutline.id,
+        },
+        actors: ALL_ACTORS,
+      },
+      {
         name: "DELETE allowed article soft_delete",
         method: "DELETE",
         path: `/api/v1/documents/${allowedArticle.id}`,
@@ -2298,6 +2328,9 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       ["POST /briefings/jobs/:id/run on secret briefing job", RESTRICTED_SCOPE_ACTORS],
       ["POST /clips/ingest-url targeting secret space", RESTRICTED_SCOPE_ACTORS],
       ["POST /documents/:id/link-target on secret article", RESTRICTED_SCOPE_ACTORS],
+      ["POST /documents/:id/handoff on secret clip", RESTRICTED_SCOPE_ACTORS],
+      ["POST /documents/:id/handoff targeting secret space", new Set(["wrongKind"])],
+      ["POST /documents/:id/handoff append to secret outline", new Set(["wrongKind"])],
       ["POST /outline-nodes/:id/mirror on secret node", RESTRICTED_SCOPE_ACTORS],
       ["POST /outline-nodes/:id/move on secret node", RESTRICTED_SCOPE_ACTORS],
       ["POST /outline-nodes/rollover from secret outline", RESTRICTED_SCOPE_ACTORS],

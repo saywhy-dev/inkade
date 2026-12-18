@@ -92,6 +92,8 @@ export interface SyncConflictDetail {
   readonly detectedAt: string;
   readonly nodeId?: OutlineNodeId | undefined;
   readonly outline?: OutlineBatchConflict | undefined;
+  readonly serverSyncSeq?: number | undefined;
+  readonly serverEntity?: Readonly<Record<string, unknown>> | undefined;
 }
 
 export interface OutboxMutationRecord {

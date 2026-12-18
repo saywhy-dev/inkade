@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { AttachmentId } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
+import { createServerLogger } from "../../logger.ts";
 import {
   cleanupAllTestServers,
   createTestApp,
@@ -8,13 +9,19 @@ import {
   registerAutoCleanup,
 } from "../../test/harness.ts";
 import {
+  decodeExtractedTextPayload,
+  syncDocumentAttachmentFtsFromDerivatives,
+} from "./derivative-commands.ts";
+import {
   DefaultBlobProcessorRegistry,
   type BlobProcessorRegistry,
 } from "./processor-registry.ts";
 import {
+  createAudioProcessor,
   createImageProcessor,
   createPdfProcessor,
   createTextProcessor,
+  isAutoImageOcrMime,
   isClosedExtractionCode,
   type BlobProcessor,
 } from "./processor-types.ts";
@@ -439,7 +446,12 @@ describe("blob derivative indexing gates", () => {
       expect(result.status).toBe("ready");
     };
     const bind = async (
-      objectType: "document" | "outline_node" | "task" | "custom:derivative_asset",
+      objectType:
+        | "document"
+        | "outline_node"
+        | "task"
+        | "custom:derivative_asset"
+        | "custom:unsearchable_asset",
       objectId: string,
       blobId: AttachmentId,
       sourceRefId?: string,
@@ -563,5 +575,731 @@ describe("blob derivative indexing gates", () => {
     await bind("custom:derivative_asset", hiddenObject.id, hiddenObjectBlob);
     await process(hiddenObjectBlob, "token-object-hidden");
     expect(ftsRows(`att:${hiddenObjectBlob}:${hiddenObject.id}`)).toBe(0);
+
+    const trashedObject = await kernel.object.createObject(ws, {
+      typeId: "custom:derivative_asset",
+      title: "Trashed derivative object",
+      spaceId: inbox,
+    });
+    const trashedObjectBlob = await uploadText("trashed-object.txt", "token-object-trashed");
+    await bind("custom:derivative_asset", trashedObject.id, trashedObjectBlob);
+    await kernel.object.trashObject(ws, trashedObject.id);
+    await process(trashedObjectBlob, "token-object-trashed");
+    expect(ftsRows(`att:${trashedObjectBlob}:${trashedObject.id}`)).toBe(0);
+
+    await kernel.object.createObjectType(ws, {
+      typeId: "custom:unsearchable_asset",
+      name: "Unsearchable asset",
+      pluralName: "Unsearchable assets",
+      capabilities: ["attachments", "spaceScoped"],
+    });
+    const unsearchableObj = await kernel.object.createObject(ws, {
+      typeId: "custom:unsearchable_asset",
+      title: "No search cap",
+      spaceId: inbox,
+    });
+    const unsearchableBlob = await uploadText("unsearchable.txt", "token-unsearchable");
+    await bind("custom:unsearchable_asset", unsearchableObj.id, unsearchableBlob);
+    await process(unsearchableBlob, "token-unsearchable");
+    expect(ftsRows(`att:${unsearchableBlob}:${unsearchableObj.id}`)).toBe(0);
+  });
+
+  test("decodeExtractedTextPayload and syncDocumentAttachmentFtsFromDerivatives enforce doc, outline-note, error, and visibility gates", async () => {
+    expect(decodeExtractedTextPayload(null)).toBeNull();
+    expect(decodeExtractedTextPayload(undefined)).toBeNull();
+    expect(decodeExtractedTextPayload(JSON.stringify("quoted ocr text"))).toBe("quoted ocr text");
+    expect(decodeExtractedTextPayload('"unclosed quote')).toBe('"unclosed quote');
+    expect(decodeExtractedTextPayload("plain ocr text")).toBe("plain ocr text");
+
+    const harness = await createTestApp({ prefix: "inkade-w3b-syncfts-", inMemory: true });
+    const { kernel, services } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const ws = owner.workspaceId;
+    const inbox = DEFAULT_SPACE_IDS.inbox;
+    const ftsRows = (entityKey: string): number =>
+      kernel.sqlite
+        .query<{ count: number }, [string]>(
+          "SELECT COUNT(*) AS count FROM search_fts WHERE entity_key = ?",
+        )
+        .get(entityKey)?.count ?? 0;
+
+    const noteAtt = await services.attachment.uploadAttachment(owner, {
+      filename: "note-ocr.png",
+      mimeType: "image/png",
+      bytes: pngBytes(64, 64),
+      extractedText: "OUTLINE_NOTE_OCR_91",
+    });
+    const failedAtt = await services.attachment.uploadAttachment(owner, {
+      filename: "failed-ocr.png",
+      mimeType: "image/png",
+      bytes: pngBytes(64, 64),
+    });
+    await kernel.blob.upsertBlobDerivative(ws, {
+      blobId: failedAtt.attachment.id,
+      kind: "extracted_text",
+      payloadJson: JSON.stringify("SHOULD_BE_IGNORED_ON_ERROR"),
+      byteSize: 27,
+      errorCode: "EXTRACTION_FAILED",
+    });
+
+    const outlineDoc = await kernel.proseTree.createDocument(ws, {
+      spaceId: inbox,
+      kind: "outline",
+      title: "Outline FTS Sync",
+      contentMarkdown: "",
+    });
+    const noteNode = await kernel.proseTree.createOutlineNode(ws, {
+      documentId: outlineDoc.id,
+      contentMarkdown: "Plain heading without ref",
+      noteMarkdown: `See ![img](/api/v1/attachments/${noteAtt.attachment.id}/download)`,
+      checked: false,
+    });
+    const errNode = await kernel.proseTree.createOutlineNode(ws, {
+      documentId: outlineDoc.id,
+      contentMarkdown: `Broken ![err](/api/v1/attachments/${failedAtt.attachment.id}/download)`,
+      checked: false,
+    });
+    await kernel.proseTree.createOutlineNode(ws, {
+      documentId: outlineDoc.id,
+      contentMarkdown: "No attachment reference here",
+      checked: false,
+    });
+    await kernel.blob.bindObjectBlob(ws, {
+      objectType: "outline_node",
+      objectId: noteNode.id,
+      blobId: noteAtt.attachment.id,
+      role: "inline",
+      source: "inline_ref",
+    });
+    await kernel.blob.bindObjectBlob(ws, {
+      objectType: "outline_node",
+      objectId: errNode.id,
+      blobId: failedAtt.attachment.id,
+      role: "inline",
+      source: "inline_ref",
+    });
+
+    await syncDocumentAttachmentFtsFromDerivatives(
+      kernel,
+      ws,
+      outlineDoc.id,
+      kernel.tx.runInTx.bind(kernel.tx),
+    );
+    expect(ftsRows(`att:${noteAtt.attachment.id}:${noteNode.id}`)).toBe(1);
+    expect(ftsRows(`att:${failedAtt.attachment.id}:${errNode.id}`)).toBe(0);
+
+    // Trashed and system_hidden documents are ignored cleanly.
+    const hiddenDoc = await kernel.proseTree.createDocument(ws, {
+      spaceId: inbox,
+      kind: "article",
+      title: "Hidden FTS Doc",
+      contentMarkdown: "body",
+    });
+    await kernel.blob.bindObjectBlob(ws, {
+      objectType: "document",
+      objectId: hiddenDoc.id,
+      blobId: noteAtt.attachment.id,
+      role: "inline",
+      source: "inline_ref",
+    });
+    kernel.sqlite
+      .query("UPDATE documents SET visibility = 'system_hidden' WHERE id = ?")
+      .run(hiddenDoc.id);
+    await syncDocumentAttachmentFtsFromDerivatives(
+      kernel,
+      ws,
+      hiddenDoc.id,
+      kernel.tx.runInTx.bind(kernel.tx),
+    );
+    expect(ftsRows(`att:${noteAtt.attachment.id}:${hiddenDoc.id}`)).toBe(0);
+
+    const trashedDoc = await kernel.proseTree.createDocument(ws, {
+      spaceId: inbox,
+      kind: "article",
+      title: "Trashed FTS Doc",
+      contentMarkdown: "body",
+    });
+    await kernel.blob.bindObjectBlob(ws, {
+      objectType: "document",
+      objectId: trashedDoc.id,
+      blobId: noteAtt.attachment.id,
+      role: "inline",
+      source: "inline_ref",
+    });
+    await kernel.proseTree.trashDocument(ws, trashedDoc.id);
+    await syncDocumentAttachmentFtsFromDerivatives(
+      kernel,
+      ws,
+      trashedDoc.id,
+      kernel.tx.runInTx.bind(kernel.tx),
+    );
+    expect(ftsRows(`att:${noteAtt.attachment.id}:${trashedDoc.id}`)).toBe(0);
+  });
+});
+
+describe("G6 image OCR primitives, async scheduling, and coalescing", () => {
+  test("processor-types enforces image headers, OCR abort/error/size edges, PDF empty pages, and audio failures", async () => {
+    expect(isAutoImageOcrMime("image/png")).toBe(true);
+    expect(isAutoImageOcrMime("image/jpeg; charset=binary")).toBe(true);
+    expect(isAutoImageOcrMime("image/svg+xml")).toBe(false);
+    expect(isAutoImageOcrMime("application/pdf")).toBe(false);
+
+    // PDF empty-page filtering ("p1", "", "p2" -> "p1\n\np2") & empty bytes cap
+    const pdfProc = createPdfProcessor({
+      extract: () => Promise.resolve({ text: ["", "Alpha", "", "Beta"], totalPages: 4 }),
+    });
+    const pdfRes = await pdfProc.process({
+      workspaceId: WS,
+      blobId: "att_pdf_edges",
+      mimeType: "application/pdf",
+      bytes: new Uint8Array([1, 2, 3]),
+    });
+async function expectRejectedMessage(run: () => unknown, expected: string): Promise<void> {
+  await Promise.resolve()
+    .then(() => run())
+    .then(
+      () => {
+        throw new Error(`Expected rejection containing "${expected}", but promise resolved`);
+      },
+      (err: unknown) => {
+        expect(err instanceof Error ? err.message : String(err)).toContain(expected);
+      },
+    );
+}
+
+    expect(pdfRes.indexText).toBe("Alpha\n\nBeta");
+    await expectRejectedMessage(
+      () =>
+        pdfProc.process({
+          workspaceId: WS,
+          blobId: "att_pdf_empty",
+          mimeType: "application/pdf",
+          bytes: new Uint8Array(0),
+        }),
+      "EXTRACTION_LIMIT_EXCEEDED",
+    );
+
+    // Text processor BOM & empty bytes
+    const textProc = createTextProcessor();
+    const bomRes = await textProc.process({
+      workspaceId: WS,
+      blobId: "att_txt_bom",
+      mimeType: "text/plain",
+      bytes: new TextEncoder().encode("\uFEFFhello"),
+    });
+    expect(bomRes.indexText).toBe("hello");
+
+    // Image header validation edges: 0-dimension PNG/GIF/JPEG, truncated VP8, valid VP8L
+    const zeroDimCases: Array<[string, Uint8Array]> = [
+      ["image/png", pngBytes(0, 10)],
+      ["image/gif", gifBytes(0, 10)],
+      ["image/gif", gifBytes(10, 0)],
+      ["image/jpeg", jpegBytes(0, 10)],
+      ["image/jpeg", jpegBytes(10, 0)],
+      ["image/webp", webpBytes(10, 10).subarray(0, 19)],
+      [
+        "image/webp",
+        (() => {
+          const b = new Uint8Array(29);
+          b.set(new TextEncoder().encode("RIFF"), 0);
+          b.set(new TextEncoder().encode("WEBP"), 8);
+          b.set(new TextEncoder().encode("VP8 "), 12);
+          return b;
+        })(),
+      ],
+      [
+        "image/webp",
+        (() => {
+          const b = new Uint8Array(30);
+          b.set(new TextEncoder().encode("RIFF"), 0);
+          b.set(new TextEncoder().encode("WEBP"), 8);
+          b.set(new TextEncoder().encode("ALPH"), 12);
+          b[26] = 10;
+          b[28] = 10;
+          return b;
+        })(),
+      ],
+    ];
+    const plainImgProc = createImageProcessor();
+    for (const [mimeType, badBytes] of zeroDimCases) {
+      await expectRejectedMessage(
+        () =>
+          plainImgProc.process({
+            workspaceId: WS,
+            blobId: "att_bad_img",
+            mimeType,
+            bytes: badBytes,
+          }),
+        "EXTRACTION_FAILED",
+      );
+    }
+
+    const vp8l = new Uint8Array(25);
+    vp8l.set(new TextEncoder().encode("RIFF"), 0);
+    vp8l.set(new TextEncoder().encode("WEBP"), 8);
+    vp8l.set(new TextEncoder().encode("VP8L"), 12);
+    // width - 1 = 15 (bits 0..13), height - 1 = 7 (bits 14..27)
+    new DataView(vp8l.buffer).setUint32(21, 15 | (7 << 14), true);
+    const vp8lRes = await plainImgProc.process({
+      workspaceId: WS,
+      blobId: "att_vp8l",
+      mimeType: "image/webp",
+      bytes: vp8l,
+    });
+    expect(JSON.parse(vp8lRes.derivatives[0]!.payloadJson)).toMatchObject({
+      format: "webp",
+      width: 16,
+      height: 8,
+    });
+
+    // OCR extractor boundaries: success, whitespace-only, AbortError, TimeoutError, generic error, size limit
+    const okOcrProc = createImageProcessor({ ocrExtract: () => "  DETECTED_CODE_42  " });
+    const okOcr = await okOcrProc.process({
+      workspaceId: WS,
+      blobId: "att_ocr_ok",
+      mimeType: "image/png",
+      bytes: pngBytes(10, 10),
+    });
+    expect(okOcr.indexText).toBe("DETECTED_CODE_42");
+    expect(okOcr.derivatives.map((d) => d.kind)).toEqual(["metadata", "extracted_text"]);
+
+    const blankOcr = await createImageProcessor({ ocrExtract: () => "  \n " }).process({
+      workspaceId: WS,
+      blobId: "att_ocr_blank",
+      mimeType: "image/png",
+      bytes: pngBytes(10, 10),
+    });
+    expect(blankOcr.indexText).toBeUndefined();
+    expect(blankOcr.derivatives.map((d) => d.kind)).toEqual(["metadata"]);
+
+    await expectRejectedMessage(
+      () =>
+        createImageProcessor({
+          ocrExtract: () => Promise.reject(new DOMException("aborted", "AbortError")),
+        }).process({
+          workspaceId: WS,
+          blobId: "att_ocr_abort",
+          mimeType: "image/png",
+          bytes: pngBytes(10, 10),
+        }),
+      "EXTRACTION_TIMEOUT",
+    );
+
+    await expectRejectedMessage(
+      () =>
+        createImageProcessor({
+          ocrExtract: () => Promise.reject(new DOMException("timed out", "TimeoutError")),
+        }).process({
+          workspaceId: WS,
+          blobId: "att_ocr_timeout_err",
+          mimeType: "image/png",
+          bytes: pngBytes(10, 10),
+        }),
+      "EXTRACTION_TIMEOUT",
+    );
+
+    await expectRejectedMessage(
+      () =>
+        createImageProcessor({
+          ocrExtract: () => Promise.reject(new Error("upstream 500")),
+        }).process({
+          workspaceId: WS,
+          blobId: "att_ocr_fail",
+          mimeType: "image/png",
+          bytes: pngBytes(10, 10),
+        }),
+      "EXTRACTION_FAILED",
+    );
+
+    await expectRejectedMessage(
+      () =>
+        createImageProcessor({ ocrExtract: () => "ok", maxOcrBytes: 12 }).process({
+          workspaceId: WS,
+          blobId: "att_ocr_big",
+          mimeType: "image/png",
+          bytes: pngBytes(10, 10),
+        }),
+      "EXTRACTION_LIMIT_EXCEEDED",
+    );
+
+    // Audio processor empty & throwing hook
+    const audioProc = createAudioProcessor(() => Promise.reject(new Error("boom")));
+    await expectRejectedMessage(
+      () =>
+        audioProc.process({
+          workspaceId: WS,
+          blobId: "att_aud_empty",
+          mimeType: "audio/mp3",
+          bytes: new Uint8Array(0),
+        }),
+      "EXTRACTION_FAILED",
+    );
+    await expectRejectedMessage(
+      () =>
+        audioProc.process({
+          workspaceId: WS,
+          blobId: "att_aud_fail",
+          mimeType: "audio/mp3",
+          bytes: new Uint8Array([1, 2, 3]),
+        }),
+      "EXTRACTION_FAILED",
+    );
+  });
+
+  test("DefaultBlobProcessorRegistry schedules OCR & FTS sync outside tx, deduplicates/coalesces, and respects shutdown", async () => {
+    const harness = await createTestApp({ prefix: "inkade-w3b-sched-", inMemory: true });
+    const { kernel, services } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const ws = owner.workspaceId;
+
+    const hookCalls: string[] = [];
+    let releaseFirstOcr!: () => void;
+    const firstOcrGate = new Promise<void>((resolve) => {
+      releaseFirstOcr = resolve;
+    });
+    const logger = createServerLogger();
+    const warnSpy = spyOn(logger, "warn");
+    const registry = new DefaultBlobProcessorRegistry({
+      kernel,
+      commandPipeline: services.commandPipeline,
+      logger,
+      imageOcrHook: async (ctx) => {
+        hookCalls.push(ctx.blobId);
+        if (hookCalls.length === 1) await firstOcrGate;
+        return `SCHED_OCR_${ctx.blobId}`;
+      },
+    });
+    expect(registry.hasCustomImageOcrHook()).toBe(true);
+
+    const doc = await services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "article",
+      title: "Scheduled OCR Doc",
+      contentMarkdown: "body",
+    });
+    const imgBytes = pngBytes(200, 100);
+    const uploaded = await services.attachment.uploadAttachment(owner, {
+      bindTarget: { entityType: "document", entityId: doc.id, role: "inline" },
+      filename: "sched.png",
+      mimeType: "image/png",
+      bytes: imgBytes,
+    });
+
+    // Tx deferral + jobKey deduplication on scheduleImageOcr
+    let loadCalls = 0;
+    await kernel.withTx(() => {
+      const schedInput = {
+        workspaceId: ws,
+        blobId: uploaded.attachment.id,
+        mimeType: "image/png",
+        principal: owner,
+        loadBytes: () => {
+          loadCalls += 1;
+          return Promise.resolve(imgBytes);
+        },
+      };
+      registry.scheduleImageOcr(schedInput);
+      registry.scheduleImageOcr(schedInput);
+      return Promise.resolve();
+    });
+    // Wait until OCR hook started (cannot run while tx was active), then enqueue duplicate while pending.
+    await Promise.resolve();
+    await Promise.resolve();
+    registry.scheduleImageOcr({
+      workspaceId: ws,
+      blobId: uploaded.attachment.id,
+      mimeType: "image/png",
+      principal: owner,
+      bytes: imgBytes,
+    });
+    releaseFirstOcr();
+    await registry.drainPendingJobs();
+
+    expect(loadCalls).toBe(1);
+    expect(hookCalls).toEqual([uploaded.attachment.id]);
+    const readyAtt = await services.attachment.getAttachment(owner, uploaded.attachment.id);
+    expect(readyAtt.extractionStatus).toBe("ready");
+    expect(readyAtt.extractedText).toBe(`SCHED_OCR_${uploaded.attachment.id}`);
+
+    // Re-scheduling an already-ready image skips hook invocation cleanly.
+    registry.scheduleImageOcr({
+      workspaceId: ws,
+      blobId: uploaded.attachment.id,
+      mimeType: "image/png",
+      principal: owner,
+      bytes: imgBytes,
+    });
+    await registry.drainPendingJobs();
+    expect(hookCalls).toHaveLength(1);
+
+    // Unconfigured default registry (no custom hook, no AI settings) skips OCR gracefully.
+    const emptyBytesUploaded = await services.attachment.uploadAttachment(owner, {
+      filename: "unconfigured.png",
+      mimeType: "image/png",
+      bytes: imgBytes,
+    });
+    services.blobProcessors.scheduleImageOcr({
+      workspaceId: ws,
+      blobId: emptyBytesUploaded.attachment.id,
+      mimeType: "image/png",
+      principal: owner,
+      bytes: imgBytes,
+    });
+    await services.blobProcessors.drainPendingJobs();
+    expect(
+      (await services.attachment.getAttachment(owner, emptyBytesUploaded.attachment.id))
+        .extractionStatus,
+    ).toBe("none");
+
+    // Deleted or empty-byte attachments skip cleanly, and failing loadBytes is handled without throwing.
+    const deletedImg = await services.attachment.uploadAttachment(owner, {
+      filename: "deleted.png",
+      mimeType: "image/png",
+      bytes: imgBytes,
+    });
+    await services.attachment.deleteAttachment(owner, deletedImg.attachment.id);
+    registry.scheduleImageOcr({
+      workspaceId: ws,
+      blobId: deletedImg.attachment.id,
+      mimeType: "image/png",
+      principal: owner,
+      bytes: imgBytes,
+    });
+    const emptyImg = await services.attachment.uploadAttachment(owner, {
+      filename: "empty.png",
+      mimeType: "image/png",
+      bytes: imgBytes,
+    });
+    registry.scheduleImageOcr({
+      workspaceId: ws,
+      blobId: emptyImg.attachment.id,
+      mimeType: "image/png",
+      principal: owner,
+      loadBytes: () => Promise.resolve(new Uint8Array(0)),
+    });
+    // Failing non-closed loadBytes logs warning; database-closed errors stay silent.
+    const warnCountBeforeLoadErr = warnSpy.mock.calls.length;
+    const failingLoadImg = await services.attachment.uploadAttachment(owner, {
+      filename: "boom.png",
+      mimeType: "image/png",
+      bytes: imgBytes,
+    });
+    registry.scheduleImageOcr({
+      workspaceId: ws,
+      blobId: failingLoadImg.attachment.id,
+      mimeType: "image/png",
+      principal: owner,
+      loadBytes: () => Promise.reject(new Error("disk read failed")),
+    });
+    await registry.drainPendingJobs();
+    expect(warnSpy.mock.calls.length).toBe(warnCountBeforeLoadErr + 1);
+
+    registry.scheduleImageOcr({
+      workspaceId: ws,
+      blobId: failingLoadImg.attachment.id,
+      mimeType: "image/png",
+      principal: owner,
+      loadBytes: () => Promise.reject(new Error("database has closed")),
+    });
+    await registry.drainPendingJobs();
+    expect(warnSpy.mock.calls.length).toBe(warnCountBeforeLoadErr + 1);
+
+    // Ready attachment with whitespace-only extracted_text still triggers OCR (not skipped).
+    const blankReadyImg = await services.attachment.uploadAttachment(owner, {
+      filename: "blank-ready.png",
+      mimeType: "image/png",
+      bytes: imgBytes,
+    });
+    await kernel.blob.upsertBlobDerivative(ws, {
+      blobId: blankReadyImg.attachment.id,
+      kind: "extracted_text",
+      payloadJson: JSON.stringify("   "),
+      byteSize: 5,
+      errorCode: null,
+    });
+    registry.scheduleImageOcr({
+      workspaceId: ws,
+      blobId: blankReadyImg.attachment.id,
+      mimeType: "image/png",
+      principal: owner,
+      bytes: imgBytes,
+    });
+    await registry.drainPendingJobs();
+    expect(
+      (await services.attachment.getAttachment(owner, blankReadyImg.attachment.id)).extractedText,
+    ).toBe(`SCHED_OCR_${blankReadyImg.attachment.id}`);
+
+    // Configured default registry (without custom hook) executes scheduleImageOcr via workspace AI settings.
+    await kernel.workspaceAuth.upsertAiSettings(DEFAULT_WORKSPACE_ID, {
+      enabled: true,
+      provider: "ollama",
+      baseUrl: "http://127.0.0.1:11434/v1",
+      model: "qwen2.5vl",
+      clearApiKey: true,
+    });
+    const configRegistry = new DefaultBlobProcessorRegistry({
+      kernel,
+      commandPipeline: services.commandPipeline,
+      logger,
+      imageOcrTransport: {
+        allowLocalForTest: true,
+        resolveDns: () => Promise.resolve(["127.0.0.1"]),
+        fetchFn: () =>
+          Promise.resolve(
+            new Response(
+              JSON.stringify({
+                id: "chatcmpl_sched_cfg",
+                object: "chat.completion",
+                created: 1700000000,
+                model: "qwen2.5vl",
+                choices: [
+                  {
+                    index: 0,
+                    message: { role: "assistant", content: "CONFIGURED_SCHEDULED_OCR" },
+                    finish_reason: "stop",
+                  },
+                ],
+              }),
+              { status: 200, headers: { "content-type": "application/json" } },
+            ),
+          ),
+      },
+    });
+    const configuredImg = await services.attachment.uploadAttachment(owner, {
+      filename: "configured-sched.png",
+      mimeType: "image/png",
+      bytes: imgBytes,
+    });
+    configRegistry.scheduleImageOcr({
+      workspaceId: ws,
+      blobId: configuredImg.attachment.id,
+      mimeType: "image/png",
+      principal: owner,
+      bytes: imgBytes,
+    });
+    await configRegistry.drainPendingJobs();
+    const configuredFetched = await services.attachment.getAttachment(
+      owner,
+      configuredImg.attachment.id,
+    );
+    expect(configuredFetched.extractionStatus).toBe("ready");
+    expect(configuredFetched.extractedText).toBe("CONFIGURED_SCHEDULED_OCR");
+
+    // scheduleSyncDocumentAttachmentFts coalesces in-flight dirty re-runs and logs real errors.
+    const outlineDoc = await kernel.proseTree.createDocument(ws, {
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "outline",
+      title: "Coalesced FTS Outline",
+      contentMarkdown: "",
+    });
+    const node = await kernel.proseTree.createOutlineNode(ws, {
+      documentId: outlineDoc.id,
+      contentMarkdown: `Item ![ref](/api/v1/attachments/${uploaded.attachment.id}/download)`,
+      checked: false,
+    });
+    await kernel.blob.bindObjectBlob(ws, {
+      objectType: "outline_node",
+      objectId: node.id,
+      blobId: uploaded.attachment.id,
+      role: "inline",
+      source: "inline_ref",
+    });
+
+    let releaseFirstSync!: () => void;
+    const firstSyncGate = new Promise<void>((resolve) => {
+      releaseFirstSync = resolve;
+    });
+    let markFirstSyncEntered!: () => void;
+    const firstSyncEntered = new Promise<void>((resolve) => {
+      markFirstSyncEntered = resolve;
+    });
+    let syncRuns = 0;
+    let injectedSyncError: Error | null = null;
+    const coalescingKernel: typeof kernel = {
+      ...kernel,
+      proseTree: {
+        ...kernel.proseTree,
+        listOutlineNodes: async (documentIdArg) => {
+          syncRuns += 1;
+          if (syncRuns === 1) {
+            markFirstSyncEntered();
+            await firstSyncGate;
+          }
+          if (injectedSyncError) {
+            throw injectedSyncError;
+          }
+          return kernel.proseTree.listOutlineNodes(documentIdArg);
+        },
+      },
+    };
+    const coalescingRegistry = new DefaultBlobProcessorRegistry({
+      kernel: coalescingKernel,
+      commandPipeline: services.commandPipeline,
+      logger,
+    });
+
+    await kernel.withTx(() => {
+      coalescingRegistry.scheduleSyncDocumentAttachmentFts(ws, outlineDoc.id);
+      return Promise.resolve();
+    });
+    await firstSyncEntered;
+    // Schedule a second dirty sync while the first run is paused in-flight, and bind a second node.
+    const secondNode = await kernel.proseTree.createOutlineNode(ws, {
+      documentId: outlineDoc.id,
+      contentMarkdown: `Second ![ref](/api/v1/attachments/${configuredImg.attachment.id}/download)`,
+      checked: false,
+    });
+    await kernel.blob.bindObjectBlob(ws, {
+      objectType: "outline_node",
+      objectId: secondNode.id,
+      blobId: configuredImg.attachment.id,
+      role: "inline",
+      source: "inline_ref",
+    });
+    coalescingRegistry.scheduleSyncDocumentAttachmentFts(ws, outlineDoc.id);
+    releaseFirstSync();
+    await coalescingRegistry.drainPendingJobs();
+
+    expect(syncRuns).toBe(2);
+    const hits = await kernel.searchRag.searchFts(ws, `SCHED_OCR_${uploaded.attachment.id}`, {});
+    expect(hits.some((h) => h.entityId === node.id)).toBe(true);
+    const secondHits = await kernel.searchRag.searchFts(ws, "CONFIGURED_SCHEDULED_OCR", {});
+    expect(secondHits.some((h) => h.entityId === secondNode.id)).toBe(true);
+
+    const warnCountBeforeFtsErr = warnSpy.mock.calls.length;
+    injectedSyncError = new Error("fts lookup boom");
+    coalescingRegistry.scheduleSyncDocumentAttachmentFts(ws, outlineDoc.id);
+    await coalescingRegistry.drainPendingJobs();
+    expect(warnSpy.mock.calls.length).toBe(warnCountBeforeFtsErr + 1);
+
+    injectedSyncError = new Error("closed database");
+    coalescingRegistry.scheduleSyncDocumentAttachmentFts(ws, outlineDoc.id);
+    await coalescingRegistry.drainPendingJobs();
+    expect(warnSpy.mock.calls.length).toBe(warnCountBeforeFtsErr + 1);
+
+    // Unsupported MIME persists EXTRACTION_UNSUPPORTED, and dispose() suppresses further scheduling.
+    const unsupported = await registry.processBlob({
+      workspaceId: ws,
+      blobId: emptyImg.attachment.id,
+      mimeType: "application/octet-stream",
+      bytes: new Uint8Array([1, 2, 3]),
+      principal: owner,
+    });
+    expect(unsupported.status).toBe("failed");
+    expect(unsupported.errorCode).toBe("EXTRACTION_UNSUPPORTED");
+
+    const hooksBeforeDispose = hookCalls.length;
+    registry.beginShutdown();
+    registry.dispose();
+    registry.scheduleImageOcr({
+      workspaceId: ws,
+      blobId: emptyImg.attachment.id,
+      mimeType: "image/png",
+      principal: owner,
+      bytes: imgBytes,
+    });
+    await registry.drainPendingJobs();
+    expect(hookCalls).toHaveLength(hooksBeforeDispose);
+    warnSpy.mockRestore();
   });
 });

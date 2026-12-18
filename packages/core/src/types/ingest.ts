@@ -1,5 +1,11 @@
 import { z } from "zod";
 import {
+  CAPTURE_CLIENT_MAX_LENGTH,
+  CAPTURE_SOURCES,
+  isSafeCaptureOriginUrl,
+  isValidCaptureClient,
+} from "../contracts/capture-source-pure.ts";
+import {
   documentIdSchema,
   outlineNodeIdSchema,
   spaceIdSchema,
@@ -145,6 +151,24 @@ export const audioTranscribeJsonInputSchema = z.object({
   dailyDate: dailyDateSchema.optional(),
   tags: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
   transcriptionModel: z.string().trim().max(120).optional(),
+  captureSource: z.enum(CAPTURE_SOURCES).optional(),
+  captureOriginUrl: z
+    .string()
+    .trim()
+    .min(1)
+    .refine(isSafeCaptureOriginUrl, {
+      message: "captureOriginUrl must use http:// or https://",
+    })
+    .optional(),
+  captureClient: z
+    .string()
+    .trim()
+    .min(1)
+    .max(CAPTURE_CLIENT_MAX_LENGTH)
+    .refine(isValidCaptureClient, {
+      message: "captureClient must not contain control characters",
+    })
+    .optional(),
 });
 export type AudioTranscribeJsonInput = z.input<typeof audioTranscribeJsonInputSchema>;
 

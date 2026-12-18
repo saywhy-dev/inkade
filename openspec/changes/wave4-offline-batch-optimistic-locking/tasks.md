@@ -1,5 +1,7 @@
 # Tasks — Wave 4 · 离线批量版本乐观锁与断点恢复（A3）
 
+> **承接状态**：以下任务项已被外部 OpenSpec 计划 `post-v3-high-value-backlog`（Tasks `2.1–2.3`）吸收承接；后续实施、Contract SSOT 校验与门禁验收以外部计划为准，本仓内草稿不再独立执行。
+
 对照 [design.md](./design.md) 与 [spec.md](./specs/offline-batch-optimistic-locking/spec.md) 执行。严守零 DB DDL、不破 Sync V3 `protocolVersion=3` 契约与 D5 fail-closed 护栏。
 
 ## 1. Sync Engine 乐观锁基线守恒与部分冲突隔离

@@ -13,6 +13,7 @@ import type { CaptureModalScreenProps } from "../../app/capture.tsx";
 
 let CaptureModalScreen: React.ComponentType<CaptureModalScreenProps>;
 let useDocumentDetailControllerHook: typeof import("../editor/useDocumentDetailController.ts").useDocumentDetailController;
+let useOfflineVoiceQueueFlushHook: typeof import("./offline-voice-queue.ts").useOfflineVoiceQueueFlush;
 let activeScreen: RenderedMobileScreen | null = null;
 
 beforeAll(async () => {
@@ -21,6 +22,9 @@ beforeAll(async () => {
   useDocumentDetailControllerHook = (
     await import("../editor/useDocumentDetailController.ts")
   ).useDocumentDetailController;
+  useOfflineVoiceQueueFlushHook = (
+    await import("./offline-voice-queue.ts")
+  ).useOfflineVoiceQueueFlush;
 });
 
 afterEach(async () => {
@@ -304,11 +308,14 @@ describe("Capture default native media resolution, query invalidation & voice li
       () => voiceScreen.getByTestId("capture-media-voice").getAttribute("aria-selected") === "true",
     );
     await voiceScreen.press(voiceScreen.getByTestId("capture-media-voice"));
-    await voiceScreen.waitFor(() =>
-      voiceScreen.requests.some((r) => r.method === "POST" && r.path === "/api/v1/ingest/audio"),
+    const audioReq = await voiceScreen.waitFor(() =>
+      voiceScreen.requests.find((r) => r.method === "POST" && r.path === "/api/v1/ingest/audio"),
     );
     await voiceScreen.waitFor(() => voiceScreen.routerCalls.find((c) => c.method === "back"));
 
+    const parsedVoiceOnly = readRecordedBody(audioReq.body);
+    expect(parsedVoiceOnly.mode).not.toBe("merge_notes");
+    expect(parsedVoiceOnly.userNotesMarkdown).toBeUndefined();
     expect(contentInput.value).toBe("");
     expect(voiceInvalidatedKeys.some((k) => k.includes('"daily"'))).toBe(true);
     expect(voiceInvalidatedKeys.some((k) => k.includes('"documents"'))).toBe(true);
@@ -453,5 +460,220 @@ describe("Capture default native media resolution, query invalidation & voice li
       screen.requests.some((r) => r.method === "POST" && r.path === "/api/v1/ingest/audio"),
     );
     await screen.waitFor(() => screen.routerCalls.find((c) => c.method === "back"));
+  });
+
+function readRecordedBody(body: unknown): Record<string, unknown> {
+  if (typeof body === "string") {
+    return JSON.parse(body) as Record<string, unknown>;
+  }
+  if (body && typeof body === "object") {
+    return body as Record<string, unknown>;
+  }
+  return {};
+}
+
+  test("draft notes + voice coexist submits mode: merge_notes with intact userNotesMarkdown skeleton and avoids duplicate note creation", async () => {
+    setExpoMediaMocksForTesting({ voiceSupported: true });
+    const screen = await renderCapture();
+    const contentInput = screen.getByTestId("capture-content-input") as HTMLTextAreaElement;
+    const skeleton = "- 议题一：Q3 路线图\n- 议题二：性能指标\n- 议题三：移动端发布";
+    await screen.changeText(contentInput, skeleton);
+
+    await screen.press(screen.getByTestId("capture-media-voice"));
+    await screen.waitFor(
+      () => screen.getByTestId("capture-media-voice").getAttribute("aria-selected") === "true",
+    );
+    expect(screen.getByTestId("capture-media-status").textContent).toContain(
+      enUS.mobile.capture.voiceRecordingMerge,
+    );
+
+    await screen.press(screen.getByTestId("capture-media-voice"));
+    const audioReq = await screen.waitFor(() =>
+      screen.requests.find((r) => r.method === "POST" && r.path === "/api/v1/ingest/audio"),
+    );
+    await screen.waitFor(() => screen.routerCalls.find((c) => c.method === "back"));
+
+    const parsedBody = readRecordedBody(audioReq.body);
+    expect(parsedBody.mode).toBe("merge_notes");
+    expect(parsedBody.target).toBe("clip");
+    expect(parsedBody.userNotesMarkdown).toBe(skeleton);
+    expect(
+      useAppStore
+        .getState()
+        .toasts.some((toast) => toast.message === enUS.mobile.capture.voiceMergedToast),
+    ).toBe(true);
+    expect(await screen.outboxStore.listMutations()).toHaveLength(0);
+  });
+
+  test("offline draft notes + voice queues skeleton, merges edits on reconnect, and supports saving while offline for background flush", async () => {
+    setExpoMediaMocksForTesting({ voiceSupported: true });
+
+    // Scenario A: Stay on Capture screen offline, add a 4th bullet, then reconnect -> auto merge_notes
+    const screen = await renderCapture({ isOnline: false });
+    const contentInput = screen.getByTestId("capture-content-input") as HTMLTextAreaElement;
+    await screen.changeText(contentInput, "- Point 1\n- Point 2\n- Point 3");
+
+    await screen.press(screen.getByTestId("capture-media-voice"));
+    await screen.waitFor(
+      () => screen.getByTestId("capture-media-voice").getAttribute("aria-selected") === "true",
+    );
+    await screen.press(screen.getByTestId("capture-media-voice"));
+
+    const queuedBanner = await screen.waitFor(() => screen.queryByTestId("capture-voice-queued-banner"));
+    expect(queuedBanner.textContent).toContain(enUS.mobile.capture.voiceOfflineQueuedMerge);
+    expect(screen.requests.some((r) => r.path === "/api/v1/ingest/audio")).toBe(false);
+
+    await screen.changeText(contentInput, "- Point 1\n- Point 2\n- Point 3\n- Point 4");
+
+    await React.act(async () => {
+      useAppStore.getState().setIsOnline(true);
+      await Promise.resolve();
+    });
+
+    const reconnectReq = await screen.waitFor(() =>
+      screen.requests.find((r) => r.method === "POST" && r.path === "/api/v1/ingest/audio"),
+    );
+    await screen.waitFor(() => screen.routerCalls.find((c) => c.method === "back"));
+    const parsedReconnect = readRecordedBody(reconnectReq.body);
+    expect(parsedReconnect.mode).toBe("merge_notes");
+    expect(parsedReconnect.target).toBe("clip");
+    expect(parsedReconnect.userNotesMarkdown).toBe("- Point 1\n- Point 2\n- Point 3\n- Point 4");
+    await screen.unmount();
+    activeScreen = null;
+
+    // Scenario B: Offline -> tap Save to dismiss Capture modal -> Root shell flushes with skeleton on reconnect
+    let setModalOpen!: (open: boolean) => void;
+    function BackgroundFlushHarness(): React.ReactElement {
+      useOfflineVoiceQueueFlushHook();
+      const [modalOpen, setOpen] = React.useState(true);
+      setModalOpen = setOpen;
+      return modalOpen ? <CaptureModalScreen /> : React.createElement("div", { "data-testid": "tabs-shell" });
+    }
+    const bgScreen = await renderMobileScreen(<BackgroundFlushHarness />, { isOnline: false });
+    activeScreen = bgScreen;
+    const bgInput = (await bgScreen.waitFor(() =>
+      bgScreen.queryByTestId("capture-content-input"),
+    )) as HTMLTextAreaElement;
+    await bgScreen.changeText(bgInput, "- Meeting A\n- Meeting B\n- Meeting C");
+    await bgScreen.press(bgScreen.getByTestId("capture-media-voice"));
+    await bgScreen.waitFor(
+      () => bgScreen.getByTestId("capture-media-voice").getAttribute("aria-selected") === "true",
+    );
+    await bgScreen.press(bgScreen.getByTestId("capture-media-voice"));
+    await bgScreen.waitFor(() => bgScreen.queryByTestId("capture-voice-queued-banner"));
+
+    await bgScreen.press(bgScreen.getByTestId("capture-submit-btn"));
+    await bgScreen.waitFor(() => bgScreen.routerCalls.find((c) => c.method === "back"));
+    await React.act(async () => {
+      setModalOpen(false);
+      await Promise.resolve();
+    });
+    await bgScreen.waitFor(() => bgScreen.queryByTestId("tabs-shell"));
+    expect(bgScreen.requests.some((r) => r.path === "/api/v1/ingest/audio")).toBe(false);
+
+    await React.act(async () => {
+      useAppStore.getState().setIsOnline(true);
+      await Promise.resolve();
+    });
+    const bgReq = await bgScreen.waitFor(() =>
+      bgScreen.requests.find((r) => r.method === "POST" && r.path === "/api/v1/ingest/audio"),
+    );
+    const parsedBg = readRecordedBody(bgReq.body);
+    expect(parsedBg.mode).toBe("merge_notes");
+    expect(parsedBg.userNotesMarkdown).toBe("- Meeting A\n- Meeting B\n- Meeting C");
+    expect(parsedBg.captureSource).toBe("mobile_voice");
+    expect(parsedBg.captureClient).toBe("inkade-mobile/ios");
+  });
+
+  test("offline share-intent capture preserves controlled sourceMeta in SQLite outbox and replica", async () => {
+    const screen = await renderCapture({
+      isOnline: false,
+      routeParams: {
+        url: "https://inkade.app/mobile-share",
+        text: "Shared mobile insight",
+        title: "Shared Mobile Title",
+      },
+    });
+
+    await screen.press(screen.getByTestId("capture-submit-btn"));
+    const docMutation = await screen.waitFor(async () => {
+      const mutations = await screen.outboxStore.listMutations();
+      return mutations.find(
+        (m) => m.op.op === "object.upsert" && m.op.entityType === "document",
+      );
+    });
+
+    if (docMutation.op.op !== "object.upsert" || docMutation.op.entityType !== "document") {
+      throw new Error("expected offline document upsert mutation");
+    }
+    expect(docMutation.op.payload.sourceUrl).toBe("https://inkade.app/mobile-share");
+    expect(docMutation.op.payload.sourceMeta).toEqual({
+      captureSource: "mobile_share",
+      captureOriginUrl: "https://inkade.app/mobile-share",
+      captureClient: "inkade-mobile/ios",
+    });
+
+    const replicaEntity = await screen.replicaStore.getEntity("document", docMutation.op.entityId);
+    const replicaDoc = replicaEntity?.data as { readonly sourceMeta?: unknown; readonly sourceUrl?: unknown } | undefined;
+    expect(replicaDoc?.sourceUrl).toBe("https://inkade.app/mobile-share");
+    expect(replicaDoc?.sourceMeta).toEqual({
+      captureSource: "mobile_share",
+      captureOriginUrl: "https://inkade.app/mobile-share",
+      captureClient: "inkade-mobile/ios",
+    });
+  });
+
+  test("offline share-intent strips unsafe non-http(s) origin URLs while keeping mobile_share provenance", async () => {
+    const screen = await renderCapture({
+      isOnline: false,
+      routeParams: {
+        target: "inbox",
+        url: "javascript:alert(1)",
+        text: "Injected URL share",
+      },
+    });
+
+    await screen.press(screen.getByTestId("capture-submit-btn"));
+    const docMutation = await screen.waitFor(async () => {
+      const mutations = await screen.outboxStore.listMutations();
+      return mutations.find(
+        (m) => m.op.op === "object.upsert" && m.op.entityType === "document",
+      );
+    });
+
+    if (docMutation.op.op !== "object.upsert" || docMutation.op.entityType !== "document") {
+      throw new Error("expected offline document upsert mutation");
+    }
+    expect(docMutation.op.payload.sourceUrl).toBeUndefined();
+    expect(docMutation.op.payload.sourceMeta).toEqual({
+      captureSource: "mobile_share",
+      captureClient: "inkade-mobile/ios",
+    });
+  });
+
+  test("discarding a queued offline voice capture clears the banner and skips upload on reconnect", async () => {
+    setExpoMediaMocksForTesting({ voiceSupported: true });
+    const screen = await renderCapture({ isOnline: false });
+    const contentInput = screen.getByTestId("capture-content-input") as HTMLTextAreaElement;
+    await screen.changeText(contentInput, "- Keep draft only");
+
+    await screen.press(screen.getByTestId("capture-media-voice"));
+    await screen.waitFor(
+      () => screen.getByTestId("capture-media-voice").getAttribute("aria-selected") === "true",
+    );
+    await screen.press(screen.getByTestId("capture-media-voice"));
+    await screen.waitFor(() => screen.queryByTestId("capture-voice-queued-banner"));
+
+    await screen.press(screen.getByTestId("capture-voice-queued-discard"));
+    await screen.waitFor(() => screen.queryByTestId("capture-voice-queued-banner") === null);
+
+    await React.act(async () => {
+      useAppStore.getState().setIsOnline(true);
+      await Promise.resolve();
+    });
+    await React.act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.requests.some((r) => r.path === "/api/v1/ingest/audio")).toBe(false);
   });
 });

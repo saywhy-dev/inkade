@@ -224,6 +224,7 @@ export const REST_ROUTE_MCP_COVERAGE = {
   "POST /api/v1/documents/:id/revisions/:version/restore": { status: "rest_only", reason: "Human rollback workflow in Web UI (plus REST audit rollback)" },
   "POST /api/v1/documents/:id/trash": REST_OP_MCP_COVERAGE.trash_document,
   "POST /api/v1/documents/:id/restore": { status: "rest_only", reason: "Human trash restoration in Web UI" },
+  "POST /api/v1/documents/:id/handoff": { status: "rest_only", reason: "Human interactive Inbox triage handoff workflow (move to space/project, convert to article, or append summary link to outline)" },
   "POST /api/v1/documents/:id/read-agent-update": { status: "rest_only", reason: "Human UI receipt acknowledgment for agent edits" },
   "GET /api/v1/documents/:id/backlinks": { status: "exposed", mcpTool: "search_documents", note: "Backlink discovery consolidated into search & document wikilinks" },
   "GET /api/v1/documents/:id/unlinked-mentions": { status: "rest_only", reason: "Web inspector panel suggestion engine" },

@@ -63,7 +63,16 @@ const DOMAIN_TO_MCP_INPUT_RULES: readonly DomainToMcpInputRule[] = [
   { domainName: "patchDocumentSectionInputSchema", domainSchema: patchDocumentSectionInputSchema, mcpTool: "patch_document_section" },
   { domainName: "searchQueryInputSchema", domainSchema: searchQueryInputSchema, mcpTool: "search_documents" },
   { domainName: "semanticSearchInputSchema", domainSchema: semanticSearchInputSchema, mcpTool: "search_documents" },
-  { domainName: "ingestClipUrlInputSchema", domainSchema: ingestClipUrlInputSchema, mcpTool: "clip_url" },
+  {
+    domainName: "ingestClipUrlInputSchema",
+    domainSchema: ingestClipUrlInputSchema,
+    mcpTool: "clip_url",
+    omitted: {
+      captureSource: "Controlled capture provenance stamped by Mobile/Extension REST clients, not authored manually by MCP agents",
+      captureOriginUrl: "Controlled capture provenance origin URL stamped by REST capture clients",
+      captureClient: "Controlled capture client identifier stamped by REST capture clients",
+    },
+  },
   { domainName: "applyDocumentTemplateInputSchema", domainSchema: applyDocumentTemplateInputSchema, mcpTool: "create_from_template" },
   { domainName: "createOutlineNodeInputSchema", domainSchema: createOutlineNodeInputSchema, mcpTool: "append_outline_node", omitted: { orderKey: "Generated server-side; advanced callers use batch_mutate_outline", authorType: "Server-enforced as 'agent' on MCP calls", authorId: "Derived server-side from authenticated principal", mirrorOfNodeId: "Outline mirror pointers managed via UI/REST" } },
   { domainName: "batchOutlineNodesInputSchema", domainSchema: batchOutlineNodesInputSchema, mcpTool: "batch_mutate_outline" },

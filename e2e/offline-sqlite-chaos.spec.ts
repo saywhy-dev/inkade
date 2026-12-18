@@ -898,4 +898,189 @@ test.describe("V3.4b · Real Chromium Web SQLite, OPFS/IDB VFS, Multi-Tab RPC & 
       await context.close();
     }
   });
+
+  test("6 · 150-doc inbox batch archive interrupted after first 100 commits resumes remaining 50 via SQLite Outbox across reload without replay", async ({
+    browser,
+    baseURL,
+    request,
+    seeder,
+  }) => {
+    const suffix = uniqueSuffix("batch150");
+    const spRes = await apiJson<{ readonly space: { readonly id: string } }>(
+      request,
+      "POST",
+      "/api/v1/spaces",
+      { data: { name: `Batch 150 ${suffix}`, icon: "book" } },
+    );
+    expect(spRes.status).toBe(201);
+    const spaceId = spRes.body.space.id;
+    seeder.trackSpace(spaceId);
+
+    const docIds: string[] = [];
+    const totalDocs = 150;
+    const chunkSize = 25;
+    for (let start = 0; start < totalDocs; start += chunkSize) {
+      const createdBatch = await Promise.all(
+        Array.from({ length: chunkSize }, (_, offset) => {
+          const idx = start + offset;
+          return seeder.createDocument({
+            spaceId,
+            kind: "clip",
+            title: `Clip 150 ${String(idx).padStart(3, "0")} ${suffix}`,
+            contentMarkdown: `# Clip ${idx}\n\nOffline resume test.`,
+          });
+        }),
+      );
+      for (const doc of createdBatch) {
+        docIds.push(doc.id);
+      }
+    }
+    expect(docIds).toHaveLength(totalDocs);
+    const docIdSet = new Set(docIds);
+
+    const context = await browser.newContext({
+      ...(baseURL ? { baseURL } : {}),
+      viewport: { width: 1280, height: 800 },
+      locale: "zh-CN",
+    });
+    try {
+      const page = await context.newPage();
+      await resetClientAppearanceAndLocale(page);
+      await page.goto("/inbox", { waitUntil: "domcontentloaded" });
+      await waitForSwControl(page);
+      await waitForReplicaReady(page);
+
+      // Ensure SQLite Replica has synced all 150 clip documents before disconnecting
+      await expect
+        .poll(async () => (await inspectSyncSqlite(page)).replicaEntityCount, { timeout: 25_000 })
+        .toBeGreaterThanOrEqual(totalDocs);
+
+      await context.setOffline(true);
+      await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+
+      await page.getByTestId("inbox-pill-tab-clips").click();
+      const previewBtn = page.getByTestId("inbox-batch-archive-preview-btn");
+      await expect(previewBtn).toContainText(`(${totalDocs})`, { timeout: 15_000 });
+      await previewBtn.click();
+
+      const previewDialog = page.getByTestId("inbox-batch-preview-dialog");
+      await expect(previewDialog).toBeVisible({ timeout: 10_000 });
+      await page.getByTestId("inbox-batch-preview-confirm").click();
+      await expect(previewDialog).toBeHidden({ timeout: 15_000 });
+
+      await expect
+        .poll(
+          async () => (await inspectSyncSqlite(page)).outboxMutationCount,
+          { timeout: 25_000 },
+        )
+        .toBe(totalDocs);
+
+      // Reconnect with a route gate that commits batch #1 (100 docs) cleanly and aborts batch #2 (remaining 50)
+      const batch1Ids: string[] = [];
+      const postReloadIds: string[] = [];
+      let abortedSecondBatch = false;
+      let afterReload = false;
+
+      await page.route("**/api/v1/sync/push", async (route) => {
+        const postRaw = route.request().postData() ?? "{}";
+        const body = JSON.parse(postRaw) as {
+          readonly mutations?: ReadonlyArray<{
+            readonly op?: { readonly op?: string; readonly entityId?: string };
+          }>;
+        };
+        const reqIds = (body.mutations ?? [])
+          .map((m) => m.op?.entityId ?? "")
+          .filter((id) => docIdSet.has(id));
+
+        if (!afterReload && !abortedSecondBatch && batch1Ids.length >= 100 && reqIds.length > 0) {
+          abortedSecondBatch = true;
+          await context.setOffline(true);
+          await route.abort("internetdisconnected");
+          return;
+        }
+
+        if (afterReload) {
+          postReloadIds.push(...reqIds);
+        } else {
+          batch1Ids.push(...reqIds);
+        }
+        const upstream = await route.fetch();
+        await route.fulfill({ response: upstream });
+      });
+
+      await context.setOffline(false);
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+
+      // First 100 committed & deleted; interrupted second batch retains exact 50 pending mutations
+      await expect
+        .poll(
+          async () => {
+            const snap = await inspectSyncSqlite(page);
+            return {
+              aborted: abortedSecondBatch,
+              totalCount: snap.outboxMutationCount,
+              remaining: snap.outboxMutations.filter((m) => docIdSet.has(m.entityId)).length,
+              deadLetters: snap.deadLetterCount,
+            };
+          },
+          { timeout: 25_000 },
+        )
+        .toEqual({ aborted: true, totalCount: 50, remaining: 50, deadLetters: 0 });
+      expect(batch1Ids).toHaveLength(100);
+
+      // Reload while still offline -> verify SQLite Outbox durably preserves ONLY remaining 50 items
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await waitForReplicaReady(page);
+
+      const snapAfterReload = await inspectSyncSqlite(page);
+      const remainingAfterReload = snapAfterReload.outboxMutations.filter((m) =>
+        docIdSet.has(m.entityId),
+      );
+      expect(remainingAfterReload).toHaveLength(50);
+      expect(snapAfterReload.deadLetterCount).toBe(0);
+      for (const id of batch1Ids) {
+        expect(remainingAfterReload.some((m) => m.entityId === id)).toBe(false);
+      }
+
+      // Restore online connectivity -> only the remaining 50 push; committed 100 experience 0 replays
+      afterReload = true;
+      await context.setOffline(false);
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+
+      await expect
+        .poll(
+          async () => {
+            const snap = await inspectSyncSqlite(page);
+            return {
+              pending: snap.outboxMutations.filter((m) => docIdSet.has(m.entityId)).length,
+              deadLetters: snap.deadLetterCount,
+            };
+          },
+          { timeout: 25_000 },
+        )
+        .toEqual({ pending: 0, deadLetters: 0 });
+
+      expect(postReloadIds).toHaveLength(50);
+      const batch1Set = new Set(batch1Ids);
+      expect(postReloadIds.some((id) => batch1Set.has(id))).toBe(false);
+      expect(new Set([...batch1Ids, ...postReloadIds]).size).toBe(totalDocs);
+
+      // Real server confirms all 150 clips archived
+      const listed = await apiJson<{
+        readonly documents: ReadonlyArray<{
+          readonly id: string;
+          readonly triage?: { readonly archived?: boolean | undefined } | undefined;
+        }>;
+      }>(request, "GET", `/api/v1/documents?spaceId=${encodeURIComponent(spaceId)}&limit=250`);
+      expect(listed.status).toBe(200);
+      const archivedMatches = listed.body.documents.filter(
+        (doc) => docIdSet.has(doc.id) && doc.triage?.archived === true,
+      );
+      expect(archivedMatches).toHaveLength(totalDocs);
+
+      await page.unroute("**/api/v1/sync/push");
+    } finally {
+      await context.close();
+    }
+  });
 });

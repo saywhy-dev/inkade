@@ -64,6 +64,39 @@ function resolveNextBaseContentSha256(
   return undefined;
 }
 
+function getDocumentMutationTargetId(op: SyncMutationOp): string | null {
+  if (op.op === "prose.patch") return op.documentId;
+  if (
+    op.op === "outline.batch" ||
+    ((op.op === "object.patch" ||
+      op.op === "object.lifecycle" ||
+      op.op === "object.upsert") &&
+      op.entityType === "document")
+  ) {
+    return op.entityId;
+  }
+  return null;
+}
+
+function shouldRebaseDocumentPatchVersion(
+  upstream: OutboxMutationRecord,
+  pending: OutboxMutationRecord,
+  pendingExpectedVersion: number,
+  newVersion: number,
+): boolean {
+  if (pendingExpectedVersion === newVersion - 1) return true;
+  if (
+    pending.derivedFromMutationId === upstream.mutationId &&
+    upstream.op.op === "object.patch" &&
+    upstream.op.entityType === "document" &&
+    upstream.op.expectedVersion !== undefined &&
+    pendingExpectedVersion === upstream.op.expectedVersion
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export async function settleAppliedInTx(
   tx: OutboxTxContext,
   all: readonly OutboxMutationRecord[],
@@ -73,6 +106,7 @@ export async function settleAppliedInTx(
 ): Promise<void> {
   await tx.deleteMutation(mutation.mutationId);
   const nextBaseSha = resolveNextBaseContentSha256(mutation.op, result);
+  const settledDocId = getDocumentMutationTargetId(mutation.op);
   for (const m of all) {
     if (m.mutationId === mutation.mutationId) continue;
     let changed = false;
@@ -83,25 +117,44 @@ export async function settleAppliedInTx(
     }
     let nextOp = m.op;
     let nextDerived = m.derivedFromMutationId;
-    if (
-      m.status === "pending" &&
-      m.derivedFromMutationId === mutation.mutationId &&
-      result.newVersion !== undefined
-    ) {
-      if (m.op.op === "prose.patch") {
+    const isDerivedFromSettled = m.derivedFromMutationId === mutation.mutationId;
+    const isFollowUpDocPatch =
+      settledDocId !== null &&
+      m.op.op === "object.patch" &&
+      m.op.entityType === "document" &&
+      m.op.entityId === settledDocId &&
+      m.op.expectedVersion !== undefined &&
+      (isDerivedFromSettled || m.clientSeq > mutation.clientSeq);
+
+    if (m.status === "pending" && isDerivedFromSettled) {
+      nextDerived = null;
+      changed = true;
+    }
+
+    if (m.status === "pending" && result.newVersion !== undefined) {
+      if (isDerivedFromSettled && m.op.op === "prose.patch") {
         nextOp = {
           ...m.op,
           baseVersion: result.newVersion,
           baseContentSha256: nextBaseSha ?? m.op.baseContentSha256,
         };
-        nextDerived = null;
         changed = true;
-      } else if (m.op.op === "object.patch" && m.op.entityType !== "document") {
+      } else if (isDerivedFromSettled && m.op.op === "object.patch" && m.op.entityType !== "document") {
         nextOp = {
           ...m.op,
           expectedVersion: result.newVersion,
         };
-        nextDerived = null;
+        changed = true;
+      } else if (
+        isFollowUpDocPatch &&
+        m.op.op === "object.patch" &&
+        m.op.expectedVersion !== undefined &&
+        shouldRebaseDocumentPatchVersion(mutation, m, m.op.expectedVersion, result.newVersion)
+      ) {
+        nextOp = {
+          ...m.op,
+          expectedVersion: result.newVersion,
+        };
         changed = true;
       }
     }

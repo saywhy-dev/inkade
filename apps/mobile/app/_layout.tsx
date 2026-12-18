@@ -25,6 +25,7 @@ import {
   useOfflineSyncController,
 } from "../src/api/client.ts";
 import { ToastHost } from "../src/components/ToastHost.tsx";
+import { useOfflineVoiceQueueFlush } from "../src/capture/offline-voice-queue.ts";
 import { EditorCanvasPreloadProvider } from "../src/editor/index.ts";
 import { KeyboardHost, MobileSdkSyncProvider } from "../src/providers/index.ts";
 import {
@@ -56,6 +57,7 @@ function AppRuntimeBootstrap(): React.ReactElement {
 
   useOfflineSyncController();
   useMobilePreferencesSync();
+  useOfflineVoiceQueueFlush();
 
   useEffect(() => {
     const savedLocale = readStoredLocale();

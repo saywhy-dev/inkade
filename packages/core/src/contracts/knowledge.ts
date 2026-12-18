@@ -81,6 +81,10 @@ import type {
   WorkspaceTagEntry,
 } from "../types/index.ts";
 import type { WakeEnvelope } from "../wake.ts";
+import type {
+  CaptureOriginGroup,
+  CaptureSource,
+} from "./capture-source.ts";
 import {
   defineEndpointDescriptor,
   type ExtractPathParams,
@@ -100,6 +104,8 @@ export interface ListDocumentsQueryInput {
   readonly includeTrashed?: boolean | undefined;
   readonly trashedOnly?: boolean | undefined;
   readonly unreadOnly?: boolean | undefined;
+  readonly captureSource?: CaptureSource | undefined;
+  readonly captureOriginGroup?: CaptureOriginGroup | undefined;
   readonly q?: string | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: number | undefined;
@@ -709,6 +715,7 @@ export const KNOWLEDGE_ROUTE_CONTRACT_MANIFEST: readonly RouteContractManifestEn
   { method: "POST", path: "/api/v1/documents", category: "json_contract" },
   { method: "POST", path: "/api/v1/documents/scaffold", category: "json_contract" },
   { method: "POST", path: "/api/v1/documents/batch-triage", category: "json_contract" },
+  { method: "POST", path: "/api/v1/documents/:id/handoff", category: "json_contract" },
   { method: "POST", path: "/api/v1/documents/daily/:date", category: "json_contract" },
   { method: "PATCH", path: "/api/v1/documents/:id", category: "json_contract" },
   { method: "DELETE", path: "/api/v1/documents/:id", category: "json_contract" },

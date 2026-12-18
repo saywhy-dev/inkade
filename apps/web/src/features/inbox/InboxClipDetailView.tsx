@@ -13,7 +13,12 @@ import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 import type { EntityActionSpec } from "../shell/entity-actions.ts";
 import { EntityMoreActionsMenu } from "../shell/EntityContextMenu.tsx";
 import { getWorkspaceShortcutChord } from "../shell/workspace-shortcuts-registry.ts";
+import { InboxCaptureSourceBadge } from "./InboxCaptureSourceBadge.tsx";
 import { InboxDetailShell } from "./InboxDetailShell.tsx";
+import {
+  resolveInboxCaptureProvenance,
+  resolveSafeDocOriginUrl,
+} from "./inbox-capture-source.ts";
 import type { UnifiedInboxItem } from "./types.ts";
 
 interface InboxClipDetailViewProps {
@@ -26,6 +31,7 @@ interface InboxClipDetailViewProps {
   readonly backButton: React.ReactNode;
   readonly metaControls: React.ReactNode;
   readonly moveToSpaceMenu: React.ReactNode;
+  readonly handoffMenu?: React.ReactNode | undefined;
   readonly quickEditButton: React.ReactNode;
   readonly openFullDocButton: React.ReactNode;
   readonly quickNoteSection: React.ReactNode;
@@ -40,9 +46,11 @@ function InboxClipHeaderActions(props: InboxClipDetailViewProps): React.ReactEle
   const { t } = useInkadeTranslation();
   const doc = props.item.doc;
   const isReadOnly = props.isReadOnly === true;
+  const safeOriginUrl = resolveSafeDocOriginUrl(doc);
   return (
     <div className="flex min-w-0 items-center gap-1.5">
       {props.metaControls}
+      {!isReadOnly ? props.handoffMenu : null}
       {!isReadOnly ? props.moveToSpaceMenu : null}
       {!isReadOnly ? props.quickEditButton : null}
       {!isReadOnly ? (
@@ -59,13 +67,15 @@ function InboxClipHeaderActions(props: InboxClipDetailViewProps): React.ReactEle
           <Kbd className="hidden 2xl:inline-flex">{getWorkspaceShortcutChord("inbox-dismiss")}</Kbd>
         </Button>
       ) : null}
-      {doc.sourceUrl ? (
+      {safeOriginUrl ? (
         <Button
           aria-label={t("inbox.sourceOriginal")}
+          data-origin-url={safeOriginUrl}
+          data-testid="inbox-detail-origin-link"
           nativeButton={false}
-          render={<a href={doc.sourceUrl} rel="noreferrer noopener" target="_blank" />}
+          render={<a href={safeOriginUrl} rel="noreferrer noopener" target="_blank" />}
           size="xs"
-          title={t("inbox.sourceOriginal")}
+          title={t("inbox.captureOriginLinkAria", { url: safeOriginUrl })}
           variant="ghost"
         >
           <ExternalLinkIcon />
@@ -129,6 +139,7 @@ function InboxClipOverflowActions(props: InboxClipDetailViewProps): React.ReactE
 export function InboxClipDetailView(props: InboxClipDetailViewProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const doc = props.item.doc;
+  const provenance = resolveInboxCaptureProvenance(doc);
   return (
     <InboxDetailShell
       headerLeft={
@@ -141,6 +152,12 @@ export function InboxClipDetailView(props: InboxClipDetailViewProps): React.Reac
           <Badge size="sm" variant="secondary">
             {t("inbox.kindClip")}
           </Badge>
+          {provenance ? (
+            <InboxCaptureSourceBadge
+              provenance={provenance}
+              testId="inbox-detail-capture-badge"
+            />
+          ) : null}
         </>
       }
       headerOverflow={props.isReadOnly ? undefined : <InboxClipOverflowActions {...props} />}

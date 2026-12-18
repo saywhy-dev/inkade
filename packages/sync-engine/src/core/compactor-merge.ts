@@ -78,11 +78,12 @@ export function mergePatchMetaOp(
   const nextPinned = p2.pinned ?? p1.pinned;
   const nextSyncBacklinks = p2.syncBacklinks ?? p1.syncBacklinks;
 
+  const expectedVersion = existing.expectedVersion ?? incoming.expectedVersion;
   return {
     op: "object.patch",
     entityType: "document",
     entityId: existing.entityId,
-    ...(existing.expectedVersion !== undefined ? { expectedVersion: existing.expectedVersion } : {}),
+    ...(expectedVersion !== undefined ? { expectedVersion } : {}),
     patch: {
       ...(nextTitle !== undefined ? { title: nextTitle } : {}),
       ...(nextIcon !== undefined ? { icon: nextIcon } : {}),
@@ -152,11 +153,12 @@ export function buildPendingOutboxRecord(params: {
 }
 
 function mergeTaskUpdateOp(existing: TaskPatchOp, incoming: TaskPatchOp): TaskPatchOp {
+  const expectedVersion = existing.expectedVersion ?? incoming.expectedVersion;
   return {
     op: "object.patch",
     entityType: "task",
     entityId: existing.entityId,
-    ...(existing.expectedVersion !== undefined ? { expectedVersion: existing.expectedVersion } : {}),
+    ...(expectedVersion !== undefined ? { expectedVersion } : {}),
     patch: { ...existing.patch, ...incoming.patch },
   };
 }
@@ -234,6 +236,62 @@ export async function tryCompactOrChainTaskUpdate(params: {
     op,
     nowIso,
     derivedFromMutationId: inFlight.mutationId,
+  });
+  await tx.putMutation(chainedRecord);
+  return chainedRecord;
+}
+
+function isInFlightDocMutationForEntity(m: OutboxMutationRecord, entityId: string): boolean {
+  if (m.status !== "in_flight" || m.groupId) return false;
+  if (m.op.op === "prose.patch") return m.op.documentId === entityId;
+  if (m.op.entityId !== entityId) return false;
+  return (
+    (m.op.op === "object.patch" && m.op.entityType === "document") ||
+    m.op.op === "outline.batch" ||
+    (m.op.op === "object.upsert" && m.op.entityType === "document") ||
+    (m.op.op === "object.lifecycle" && m.op.entityType === "document")
+  );
+}
+
+export async function tryChainInFlightDocPatch(params: {
+  readonly tx: OutboxTxContext;
+  readonly existing: readonly OutboxMutationRecord[];
+  readonly op: DocumentPatchOp;
+  readonly partitionKey: string;
+  readonly clientId: string;
+  readonly clientSeq: number;
+  readonly nowIso: string;
+  readonly deriveDeps: (
+    nextOp: SyncMutationOp,
+    opts?: { readonly excludeMutationId?: string | undefined; readonly maxClientSeq?: number | undefined },
+  ) => readonly string[];
+}): Promise<OutboxMutationRecord | null> {
+  const { tx, existing, op, partitionKey, clientId, clientSeq, nowIso, deriveDeps } = params;
+  const inFlightPatch = [...existing]
+    .reverse()
+    .find(
+      (m) => m.partitionKey === partitionKey && isInFlightDocMutationForEntity(m, op.entityId),
+    );
+  if (!inFlightPatch) return null;
+
+  const hasInterveningLifecycle = existing.some(
+    (m) =>
+      m.partitionKey === partitionKey &&
+      m.clientSeq > inFlightPatch.clientSeq &&
+      m.op.op === "object.lifecycle" &&
+      m.op.entityType === "document" &&
+      m.op.entityId === op.entityId,
+  );
+  if (hasInterveningLifecycle) return null;
+
+  const chainedRecord = buildPendingOutboxRecord({
+    clientId,
+    clientSeq,
+    partitionKey,
+    dependsOn: mergeDependsOn([inFlightPatch.mutationId], deriveDeps(op)),
+    op,
+    nowIso,
+    derivedFromMutationId: inFlightPatch.mutationId,
   });
   await tx.putMutation(chainedRecord);
   return chainedRecord;

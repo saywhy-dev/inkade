@@ -1,5 +1,11 @@
 import { z } from "zod";
 import {
+  CAPTURE_CLIENT_MAX_LENGTH,
+  CAPTURE_SOURCES,
+  isSafeCaptureOriginUrl,
+  isValidCaptureClient,
+} from "../contracts/capture-source-pure.ts";
+import {
   documentIdSchema,
   entityCommentIdSchema,
   outlineNodeIdSchema,
@@ -311,6 +317,7 @@ export const batchTriageDocumentsInputSchema = z
       .array(documentIdSchema)
       .min(1)
       .max(BATCH_TRIAGE_DOCUMENTS_MAX_ITEMS),
+    expectedVersions: z.record(documentIdSchema, z.number().int().positive()).optional(),
     spaceId: spaceIdSchema.optional(),
     triage: documentTriagePatchSchema.optional(),
   })
@@ -382,14 +389,42 @@ export const patchDocumentSectionInputSchema = z
 export type PatchDocumentSectionInput = z.input<typeof patchDocumentSectionInputSchema>;
 export type ParsedPatchDocumentSectionInput = z.infer<typeof patchDocumentSectionInputSchema>;
 
-export const ingestClipUrlInputSchema = z.object({
-  url: z.string().url(),
-  spaceId: spaceIdSchema.optional(),
-  tags: z.array(z.string().trim().min(1)).default([]),
-  title: z.string().trim().min(1).max(300).optional(),
-  mirrorImages: z.boolean().default(true),
-  saveHtmlSnapshot: z.boolean().default(true),
-});
+export const ingestClipUrlInputSchema = z
+  .object({
+    url: z.string().url(),
+    spaceId: spaceIdSchema.optional(),
+    tags: z.array(z.string().trim().min(1)).default([]),
+    title: z.string().trim().min(1).max(300).optional(),
+    mirrorImages: z.boolean().default(true),
+    saveHtmlSnapshot: z.boolean().default(true),
+    captureSource: z.enum(CAPTURE_SOURCES).optional(),
+    captureOriginUrl: z
+      .string()
+      .trim()
+      .min(1)
+      .refine(isSafeCaptureOriginUrl, {
+        message: "captureOriginUrl must use http:// or https://",
+      })
+      .optional(),
+    captureClient: z
+      .string()
+      .trim()
+      .min(1)
+      .max(CAPTURE_CLIENT_MAX_LENGTH)
+      .refine(isValidCaptureClient, {
+        message: "captureClient must not contain control characters",
+      })
+      .optional(),
+  })
+  .superRefine((val, ctx) => {
+    if ((val.captureOriginUrl !== undefined || val.captureClient !== undefined) && !val.captureSource) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["captureSource"],
+        message: "captureSource is required when captureOriginUrl or captureClient is specified",
+      });
+    }
+  });
 export type IngestClipUrlInput = z.input<typeof ingestClipUrlInputSchema>;
 export type ParsedIngestClipUrlInput = z.infer<typeof ingestClipUrlInputSchema>;
 

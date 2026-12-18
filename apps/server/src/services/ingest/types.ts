@@ -2,6 +2,7 @@ import type {
   AudioLanguageHint,
   AudioTranscribeMode,
   AudioTranscribeTarget,
+  CaptureSource,
   DocumentId,
   SpaceId,
 } from "@inkade/core";
@@ -68,6 +69,9 @@ export interface TranscribeAudioInput {
   readonly dailyDate?: string | undefined;
   readonly tags?: readonly string[] | undefined;
   readonly transcriptionModel?: string | undefined;
+  readonly captureSource?: CaptureSource | undefined;
+  readonly captureOriginUrl?: string | undefined;
+  readonly captureClient?: string | undefined;
 }
 
 export async function resolveDefaultCaptureSpaceId(

@@ -869,4 +869,133 @@ describe("M3 V2 Partitioner, DepGraph, AliasRewriter, GroupId & Fail-Closed Life
 
     await engine.stop();
   });
+
+  test("PBT 7: consecutive object.patch compaction conserves earliest expectedVersion and isolates arbitrary partial conflicts", async () => {
+    const { enqueueWithCompaction } = await import("./compactor.ts");
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 3, max: 12 }),
+        fc.integer({ min: 1, max: 20 }),
+        fc.array(fc.boolean(), { minLength: 3, maxLength: 12 }),
+        fc.integer({ min: 1, max: 5 }),
+        async (docCount, initialVersion, conflictMask, patchRounds) => {
+          const outbox = new MemoryOutboxStore("pbt7_patch_iso");
+          const replica = new MemoryReplicaStore("pbt7_patch_iso");
+          await replica.putMeta({
+            key: "primary",
+            syncEpoch: "ep_pbt7",
+            lastSeq: 1,
+            scopeHash: "scope_pbt7",
+            bootstrapComplete: true,
+            bootstrapPhase: "full",
+            bootstrapStartSeq: 1,
+            bootstrapCursor: null,
+            lastChecksumAt: Date.now(),
+            lastPullAt: Date.now(),
+            lastPushAt: null,
+            serverInstanceId: "srv_pbt7",
+            protocolVersion: SYNC_SCHEMA_VERSION,
+            workspaceSchemaVersion: 1,
+          });
+          const docs = Array.from({ length: docCount }, (_, i) =>
+            asDocumentId(`doc_pbt7_${i}_${initialVersion}`),
+          );
+          const conflictedIds = new Set(
+            docs.filter((_, i) => conflictMask[i % conflictMask.length] === true),
+          );
+
+          // Sequential patches per doc with monotonically increasing client-side version hints
+          for (let round = 0; round < patchRounds; round += 1) {
+            for (const docId of docs) {
+              await enqueueWithCompaction(outbox, {
+                clientId: "cli_pbt7",
+                nowIso: "2026-12-10T00:00:00.000Z",
+                nowMs: round * 100,
+                op: {
+                  op: "object.patch",
+                  entityType: "document",
+                  entityId: docId,
+                  expectedVersion: initialVersion + round,
+                  patch: { pinned: round % 2 === 0, triagePatch: { archived: true } },
+                },
+              });
+            }
+          }
+
+          const compacted = await outbox.listMutations();
+          expect(compacted).toHaveLength(docCount);
+          for (const rec of compacted) {
+            expect(rec.op.op === "object.patch" ? rec.op.expectedVersion : -1).toBe(initialVersion);
+          }
+
+          const seenPushes = new Map<string, number>();
+          const engine = new SyncEngine({
+            namespace: "pbt7_patch_iso",
+            replicaStore: replica,
+            outboxStore: outbox,
+            initialOnline: true,
+            fallbackPullIntervalMs: 0,
+            checksumCooldownMs: 600_000,
+            transport: {
+              pull: () => Promise.resolve(makePullRes({ serverCurrentSeq: 1, appliedSeq: 1 })),
+              push: (req) =>
+                Promise.resolve({
+                  protocolVersion: 3,
+                  entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+                  syncEpoch: "ep_pbt7",
+                  serverCurrentSeq: 2,
+                  workspaceSchemaVersion: 1,
+                  results: req.mutations.map((m) => {
+                    const id = m.op.op === "object.patch" ? m.op.entityId : "";
+                    seenPushes.set(id, (seenPushes.get(id) ?? 0) + 1);
+                    if (conflictedIds.has(asDocumentId(id))) {
+                      return {
+                        mutationId: m.mutationId,
+                        status: "conflict" as const,
+                        canonicalEntityId: id,
+                        newVersion: initialVersion + 1,
+                        conflict: {
+                          reason: "metadata_version_conflict",
+                          baseVersion: initialVersion,
+                          serverVersion: initialVersion + 1,
+                          ancestorMarkdown: null,
+                          serverMarkdown: "",
+                          localMarkdown: "",
+                        },
+                      };
+                    }
+                    return {
+                      mutationId: m.mutationId,
+                      status: "applied" as const,
+                      canonicalEntityId: id,
+                      newVersion: initialVersion + 1,
+                      syncSeq: 2,
+                    };
+                  }),
+                }),
+              checksums: (req) =>
+                Promise.resolve({ syncEpoch: req.syncEpoch, serverCurrentSeq: 1, stale: false, buckets: [] }),
+              uploadBlobChunk: () => Promise.reject(new Error("unused")),
+              getOversizeEntity: () => Promise.reject(new Error("unused")),
+              uploadAttachment: () => Promise.reject(new Error("unused")),
+            },
+          });
+          await engine.start();
+          await engine.syncNow();
+
+          const postMuts = await outbox.listMutations();
+          expect(postMuts).toHaveLength(conflictedIds.size);
+          for (const rec of postMuts) {
+            expect(rec.status).toBe("conflict");
+            expect(rec.conflictDetail?.baseVersion).toBe(initialVersion);
+          }
+          for (const docId of docs) {
+            expect(seenPushes.get(docId)).toBe(1);
+          }
+          await engine.stop();
+        },
+      ),
+      { numRuns: 20 },
+    );
+  });
 });

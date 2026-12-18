@@ -342,4 +342,144 @@ describe("compactor validation, folding, coalescing, chaining, and groups", () =
       asDocumentId("doc_canon_grp"),
     );
   });
+
+  test("conserves earliest unacknowledged expectedVersion across coalesced object.patch ops and chains onto in_flight patches", async () => {
+    const outbox = new MemoryOutboxStore("ns_comp_version_base");
+    const docId = asDocumentId("doc_meta_ver_1");
+
+    // First pending patch sets baseline expectedVersion: 1; follow-up optimistic writes must preserve 1
+    const p1 = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 1,
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: docId,
+        expectedVersion: 1,
+        patch: { triagePatch: { archived: true } },
+      },
+    });
+    const p2 = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 2,
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: docId,
+        expectedVersion: 2,
+        patch: { pinned: true },
+      },
+    });
+    const p3 = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 3,
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: docId,
+        patch: { title: "Updated Offline" },
+      },
+    });
+    expect(p2.mutationId).toBe(p1.mutationId);
+    expect(p3.mutationId).toBe(p1.mutationId);
+    expect(p3.op.op === "object.patch" ? p3.op.expectedVersion : null).toBe(1);
+
+    // If initial pending patch omitted expectedVersion and follow-up supplies it, adopt follow-up's version
+    const docNoVer = asDocumentId("doc_meta_no_ver");
+    const u1 = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 4,
+      op: { op: "object.patch", entityType: "document", entityId: docNoVer, patch: { pinned: true } },
+    });
+    const u2 = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 5,
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: docNoVer,
+        expectedVersion: 4,
+        patch: { title: "Has Lock" },
+      },
+    });
+    expect(u2.mutationId).toBe(u1.mutationId);
+    expect(u2.op.op === "object.patch" ? u2.op.expectedVersion : null).toBe(4);
+
+    // user_preferences also preserves earliest expectedVersion across coalesces
+    const userId = asUserId("usr_pref_ver");
+    const pref1 = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 6,
+      op: {
+        op: "object.patch",
+        entityType: "user_preferences",
+        entityId: userId,
+        expectedVersion: 3,
+        patch: { daily: { viewMode: "outline" } },
+      },
+    });
+    const pref2 = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 7,
+      op: {
+        op: "object.patch",
+        entityType: "user_preferences",
+        entityId: userId,
+        expectedVersion: 4,
+        patch: { daily: { focusRailOpen: false } },
+      },
+    });
+    expect(pref2.mutationId).toBe(pref1.mutationId);
+    expect(pref2.op.op === "object.patch" ? pref2.op.expectedVersion : null).toBe(3);
+
+    // Moving pending document patch to in_flight chains subsequent patch with derivedFromMutationId & dependsOn
+    await outbox.updateMutation(p1.mutationId, (m) => ({ ...m, status: "in_flight" }));
+    const chained = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 8,
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: docId,
+        expectedVersion: 1,
+        patch: { triagePatch: { archived: false } },
+      },
+    });
+    expect(chained.mutationId).not.toBe(p1.mutationId);
+    expect(chained.derivedFromMutationId).toBe(p1.mutationId);
+    expect(chained.dependsOn).toContain(p1.mutationId);
+
+    // Offline prose edit in_flight chains subsequent document metadata object.patch cleanly
+    const proseDocId = asDocumentId("doc_chain_prose");
+    const proseInFlight = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 9,
+      op: makeProsePatch(proseDocId, { baseVersion: 1, contentMarkdown: "offline prose body" }),
+    });
+    await outbox.updateMutation(proseInFlight.mutationId, (m) => ({ ...m, status: "in_flight" }));
+    const archivedAfterProse = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 10,
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: proseDocId,
+        expectedVersion: 1,
+        patch: { triagePatch: { archived: true } },
+      },
+    });
+    expect(archivedAfterProse.mutationId).not.toBe(proseInFlight.mutationId);
+    expect(archivedAfterProse.derivedFromMutationId).toBe(proseInFlight.mutationId);
+    expect(archivedAfterProse.dependsOn).toContain(proseInFlight.mutationId);
+  });
 });

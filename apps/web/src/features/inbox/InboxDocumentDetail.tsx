@@ -7,6 +7,7 @@ import type {
   DocumentRecord,
   DocumentRevision,
   DocumentSummary,
+  HandoffDocumentInput,
   Space,
   SpaceId,
   SubmitArtifactCommentInput,
@@ -26,6 +27,7 @@ import { useDocumentReviewRequestHost } from "../docs/history/useDocumentReviewR
 import { InboxClipDetailView } from "./InboxClipDetailView.tsx";
 import { InboxDigestDetailView } from "./InboxDigestDetailView.tsx";
 import { InboxMoveToSpaceMenu } from "./InboxDocumentActions.tsx";
+import { InboxHandoffMenu } from "./InboxHandoffMenu.tsx";
 import { InboxInlineQuickEditPanel } from "./InboxInlineQuickEditPanel.tsx";
 import { InboxDetailSkeleton, InboxDiffSkeleton } from "./InboxSkeletons.tsx";
 import { InboxTriageQuickNoteSection } from "./InboxTriageQuickNoteSection.tsx";
@@ -56,6 +58,7 @@ export interface InboxDocumentDetailProps {
   readonly markReadPending: boolean;
   readonly archiveOutPending: boolean;
   readonly convertPending: boolean;
+  readonly handoffPending?: boolean | undefined;
   readonly trashPending: boolean;
   readonly quickUpdatePending?: boolean | undefined;
   readonly triageNotePending?: boolean | undefined;
@@ -76,6 +79,7 @@ export interface InboxDocumentDetailProps {
   readonly onArchiveOut: (doc: DocumentSummary) => void;
   readonly onMoveToSpace: (doc: DocumentSummary, spaceId: SpaceId) => void;
   readonly onConvertToArticle: (doc: DocumentSummary) => void;
+  readonly onHandoff?: ((doc: DocumentSummary, input: HandoffDocumentInput) => void) | undefined;
   readonly onSaveQuickEdit?:
     | ((doc: DocumentRecord, patch: { readonly title: string; readonly contentMarkdown: string }) => Promise<void>)
     | undefined;
@@ -241,6 +245,17 @@ export function InboxDocumentDetail(props: InboxDocumentDetailProps): React.Reac
   const moveToSpaceMenu = !isReadOnly ? (
     <InboxMoveToSpaceMenu doc={doc} moveMenuOpen={props.moveMenuOpen} onMoveMenuOpenChange={props.onMoveMenuOpenChange} onMoveToSpace={props.onMoveToSpace} targetSpaces={props.targetSpaces} />
   ) : null;
+  const handoffMenu = !isReadOnly && props.onHandoff ? (
+    <InboxHandoffMenu
+      allDocs={props.allDocs}
+      doc={doc}
+      key={doc.id}
+      onHandoff={props.onHandoff}
+      pending={props.handoffPending ?? false}
+      spaces={props.spaces}
+      targetSpaces={props.targetSpaces}
+    />
+  ) : null;
   const quickNoteSection = !isReadOnly ? (
     <InboxTriageQuickNoteSection allDocs={props.allDocs} doc={doc} fullDoc={props.fullDoc} key={doc.id} onSaveTriageNote={props.onSaveTriageNote} pending={props.triageNotePending ?? false} spaces={props.spaces} />
   ) : null;
@@ -269,7 +284,7 @@ export function InboxDocumentDetail(props: InboxDocumentDetailProps): React.Reac
   return (
     <InboxClipDetailView
       archiveOutPending={props.archiveOutPending} backButton={backButton} bodySection={bodySection} convertPending={props.convertPending} isReadOnly={isReadOnly}
-      fullDoc={props.fullDoc} item={props.item} metaControls={props.metaControls} moveToSpaceMenu={moveToSpaceMenu}
+      fullDoc={props.fullDoc} handoffMenu={handoffMenu} item={props.item} metaControls={props.metaControls} moveToSpaceMenu={moveToSpaceMenu}
       onArchiveOut={props.onArchiveOut} onConvertToArticle={props.onConvertToArticle} onDispatchTarget={props.onDispatchTarget}
       onTrash={props.onTrash} openFullDocButton={openFullDocButton} quickEditButton={quickEditButton}
       quickNoteSection={quickNoteSection} trashPending={props.trashPending}

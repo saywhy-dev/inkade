@@ -109,7 +109,7 @@ export function ConflictResolutionContent(): React.ReactElement {
         ) : null}
 
         {conflicts.map((conflict) => {
-          const vm = buildConflictDiffViewModel(conflict);
+          const vm = buildConflictDiffViewModel(conflict, t);
           if (!vm) return null;
           return (
             <ConflictDiffCard

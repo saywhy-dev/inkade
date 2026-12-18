@@ -18,6 +18,7 @@ import {
 } from "./inbox-engine.ts";
 import {
   INBOX_RULE_KIND,
+  INBOX_RULE_ORIGIN,
   INBOX_RULE_SPACE,
   useInboxFilterController,
 } from "./inbox-filter-rules.ts";
@@ -235,6 +236,7 @@ function useFilteredCommentReplies(
   return useMemo(() => {
     const spaceRule = filterRules.find((r) => r.dimensionId === INBOX_RULE_SPACE);
     const kindRule = filterRules.find((r) => r.dimensionId === INBOX_RULE_KIND);
+    const originRule = filterRules.find((r) => r.dimensionId === INBOX_RULE_ORIGIN);
     return filterCommentReplyEntries(entries, {
       filterText,
       unreadOnly,
@@ -243,6 +245,8 @@ function useFilteredCommentReplies(
       excludeSpaceIds: spaceRule?.operator === "is_not" ? spaceRule.values : undefined,
       docKinds: kindRule && kindRule.operator !== "is_not" ? kindRule.values : undefined,
       excludeDocKinds: kindRule?.operator === "is_not" ? kindRule.values : undefined,
+      originGroups: originRule && originRule.operator !== "is_not" ? originRule.values : undefined,
+      excludeOriginGroups: originRule?.operator === "is_not" ? originRule.values : undefined,
     });
   }, [docsById, entries, filterRules, filterText, unreadOnly]);
 }

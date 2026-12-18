@@ -3,7 +3,7 @@ import type { InkadeDbKernel, SeedMode } from "@inkade/db";
 import type { CommandPipeline } from "../application/command-pipeline.ts";
 import type { InkadeAuth } from "../auth/better-auth.ts";
 import type { PrincipalResolver } from "../auth/principal-resolver.ts";
-import type { DnsResolver, FetchFn } from "../lib/ssrf-fetch.ts";
+import type { DnsResolver, FetchFn, SafeFetchTestTransport } from "../lib/ssrf-fetch.ts";
 import type { ServerLogger } from "../logger.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { AiRewriteService, AiRewriteTestTransport } from "./ai-rewrite-service.ts";
@@ -13,7 +13,11 @@ import type { AttachmentService } from "./attachment-service.ts";
 import type { AuditRollbackService } from "./audit-rollback-service.ts";
 import type { AuditService } from "./audit-service.ts";
 import type { BootstrapService } from "./bootstrap-service.ts";
-import type { AudioProcessorHook, BlobProcessorRegistry } from "./blob/processor-registry.ts";
+import type {
+  AudioProcessorHook,
+  BlobProcessorRegistry,
+  ImageOcrHook,
+} from "./blob/processor-registry.ts";
 import type { BriefingService, BriefingServiceTransport } from "./briefing-service.ts";
 import type { CalendarService } from "./calendar-service.ts";
 import type { ClipperService } from "./clipper-service.ts";
@@ -161,6 +165,10 @@ export interface CreateInkadeServicesDeps {
   readonly askTransport?: AskServiceTransport | undefined;
   /** Optional network-free audio metadata/transcript seam for the blob processor registry. */
   readonly audioTranscriptHook?: AudioProcessorHook | undefined;
+  /** Optional network-free image OCR extraction seam for the blob processor registry. */
+  readonly imageOcrHook?: ImageOcrHook | undefined;
+  /** Optional SSRF/fetch transport override for workspace AI image OCR requests. */
+  readonly imageOcrTransport?: SafeFetchTestTransport | undefined;
   readonly pdfTransport?: PdfServiceTransport | undefined;
   readonly ingestTransport?: IngestServiceTransport | undefined;
   readonly briefingTransport?: BriefingServiceTransport | undefined;

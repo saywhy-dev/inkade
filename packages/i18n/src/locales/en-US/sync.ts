@@ -87,6 +87,18 @@ export const enUSSync: typeof zhCNSync extends infer T
     conflictReasonOverlapping: "Overlapping changes in the same section",
     conflictReasonAstIntegrity:
       "Markdown AST integrity check failed after auto-merge; manual review required",
+    conflictReasonMetadataVersionConflict:
+      "Document was updated on the server before your metadata or triage change synced",
+    conflictMetaLine: "{{field}}: {{value}}",
+    conflictMetaFieldTitle: "Title",
+    conflictMetaFieldArchived: "Archived",
+    conflictMetaFieldSpace: "Space",
+    conflictMetaFieldSnoozedUntil: "Snoozed until",
+    conflictMetaFieldUnread: "Unread",
+    conflictMetaFieldPinned: "Pinned",
+    conflictMetaBoolTrue: "Yes",
+    conflictMetaBoolFalse: "No",
+    conflictMetaUnset: "None",
     conflictYourDraft: "Your offline draft",
     conflictServerVersion: "Latest server version",
     conflictVersionBadge: "v{{version}}",

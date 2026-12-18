@@ -1,119 +1,219 @@
-import { type AttachmentId, type WorkspaceId } from "@inkade/core";
+import {
+  asDocumentId,
+  asOutlineNodeId,
+  asTaskId,
+  type AttachmentId,
+  type DocumentId,
+  type ObjectBlobRecord,
+  type WorkspaceId,
+} from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import { defineCommand } from "../../application/command-contract.ts";
 import { resolveOutlineNodeDocumentId } from "../scope-guard.ts";
 import type { BlobDerivativePayload } from "./processor-types.ts";
+
+export type IndexBoundObjectsKernel = Pick<
+  InkadeDbKernel,
+  "blob" | "proseTree" | "work" | "object" | "searchRag"
+>;
 
 export interface PersistBlobDerivativesInput {
   readonly workspaceId: WorkspaceId;
   readonly blobId: AttachmentId;
   readonly derivatives: readonly BlobDerivativePayload[];
   readonly indexText?: string | undefined;
+  readonly failureErrorCode?: BlobDerivativePayload["errorCode"] | undefined;
+}
+
+/**
+ * Decodes an `extracted_text` derivative payload whether it was persisted as a JSON string
+ * literal (`JSON.stringify(text)`) by a blob processor or as raw plain text by an older caller.
+ */
+export function decodeExtractedTextPayload(raw: string | null | undefined): string | null {
+  if (typeof raw !== "string") return null;
+  if (raw.startsWith('"') && raw.endsWith('"')) {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (typeof parsed === "string") return parsed;
+    } catch {
+      // intentional-fallback: plain text that starts and ends with quotes remains literal.
+    }
+  }
+  return raw;
+}
+
+async function indexSingleBoundTarget(
+  kernel: IndexBoundObjectsKernel,
+  workspaceId: WorkspaceId,
+  blobId: AttachmentId,
+  binding: Pick<ObjectBlobRecord, "objectType" | "objectId" | "sourceRefId">,
+  text: string,
+  updatedAt: string,
+): Promise<void> {
+  // Comment inline refs are permission-gated separately and must not escalate parent FTS.
+  if (binding.sourceRefId) return;
+  if (binding.objectType === "document") {
+    const doc = await kernel.proseTree.getDocumentById(
+      workspaceId,
+      asDocumentId(binding.objectId),
+    );
+    if (!doc || doc.trashedAt !== null || doc.visibility === "system_hidden") return;
+    await kernel.searchRag.upsertSearchIndexAndFts({
+      entityKey: `att:${blobId}:${doc.id}`,
+      workspaceId,
+      entityType: "document",
+      entitySubtype: doc.kind,
+      entityId: doc.id,
+      scopeRootId: doc.id,
+      spaceId: doc.spaceId,
+      trustTier: doc.trustTier,
+      trashedAt: doc.trashedAt,
+      updatedAt,
+      title: doc.title,
+      body: text,
+    });
+    return;
+  }
+  if (binding.objectType === "outline_node") {
+    const documentId = await resolveOutlineNodeDocumentId(
+      kernel,
+      workspaceId,
+      asOutlineNodeId(binding.objectId),
+    );
+    const doc = await kernel.proseTree.getDocumentById(workspaceId, documentId);
+    if (!doc || doc.trashedAt !== null || doc.visibility === "system_hidden") return;
+    await kernel.searchRag.upsertSearchIndexAndFts({
+      entityKey: `att:${blobId}:${binding.objectId}`,
+      workspaceId,
+      entityType: "outline_node",
+      entitySubtype: doc.kind,
+      entityId: binding.objectId,
+      scopeRootId: doc.id,
+      spaceId: doc.spaceId,
+      trustTier: doc.trustTier,
+      trashedAt: doc.trashedAt,
+      updatedAt,
+      title: doc.title,
+      body: text,
+    });
+    return;
+  }
+  if (binding.objectType === "task") {
+    const task = await kernel.work.getTaskById(workspaceId, asTaskId(binding.objectId));
+    if (!task || task.trashedAt !== null) return;
+    await kernel.searchRag.upsertSearchIndexAndFts({
+      entityKey: `att:${blobId}:${task.id}`,
+      workspaceId,
+      entityType: "task",
+      entityId: task.id,
+      scopeRootId: task.id,
+      spaceId: task.spaceId,
+      trustTier: task.trustTier,
+      trashedAt: task.trashedAt,
+      updatedAt,
+      title: task.title,
+      body: text,
+    });
+    return;
+  }
+  const object = await kernel.object.getObjectById(workspaceId, binding.objectId);
+  if (
+    !object ||
+    object.trashedAt !== null ||
+    object.deletedAt !== null ||
+    object.visibility !== "user" ||
+    !object.spaceId
+  ) {
+    return;
+  }
+  const type = await kernel.object.getObjectType(workspaceId, object.typeId);
+  if (!type?.capabilities.includes("search")) return;
+  await kernel.searchRag.upsertSearchIndexAndFts({
+    entityKey: `att:${blobId}:${object.id}`,
+    workspaceId,
+    entityType: object.typeId,
+    entitySubtype: object.typeId,
+    entityId: object.id,
+    scopeRootId: object.id,
+    spaceId: object.spaceId,
+    trustTier: object.trustTier,
+    trashedAt: object.trashedAt,
+    updatedAt,
+    title: object.title,
+    body: text,
+  });
 }
 
 /** Projects ready extracted text onto every bound, searchable, in-scope object (D6). */
-async function indexBoundObjects(
-  kernel: InkadeDbKernel,
-  input: PersistBlobDerivativesInput,
+export async function indexBoundObjects(
+  kernel: IndexBoundObjectsKernel,
+  input: Pick<PersistBlobDerivativesInput, "workspaceId" | "blobId" | "indexText">,
 ): Promise<void> {
   const text = input.indexText?.trim();
   if (!text) return;
   const updatedAt = new Date().toISOString();
   const bindings = await kernel.blob.listObjectBlobsByBlob(input.workspaceId, input.blobId);
   for (const binding of bindings) {
-    // Comment inline refs are permission-gated separately and must not escalate parent FTS.
-    if (binding.sourceRefId) continue;
-    if (binding.objectType === "document") {
-      const doc = await kernel.proseTree.getDocumentById(
-        input.workspaceId,
-        binding.objectId as never,
-      );
-      if (!doc || doc.trashedAt !== null || doc.visibility === "system_hidden") continue;
-      await kernel.searchRag.upsertSearchIndexAndFts({
-        entityKey: `att:${input.blobId}:${doc.id}`,
-        workspaceId: input.workspaceId,
-        entityType: "document",
-        entitySubtype: doc.kind,
-        entityId: doc.id,
-        scopeRootId: doc.id,
-        spaceId: doc.spaceId,
-        trustTier: doc.trustTier,
-        trashedAt: doc.trashedAt,
-        updatedAt,
-        title: doc.title,
-        body: text,
-      });
-      continue;
-    }
-    if (binding.objectType === "outline_node") {
-      const documentId = await resolveOutlineNodeDocumentId(
-        kernel,
-        input.workspaceId,
-        binding.objectId as never,
-      );
-      const doc = await kernel.proseTree.getDocumentById(input.workspaceId, documentId);
-      if (!doc || doc.trashedAt !== null || doc.visibility === "system_hidden") continue;
-      await kernel.searchRag.upsertSearchIndexAndFts({
-        entityKey: `att:${input.blobId}:${binding.objectId}`,
-        workspaceId: input.workspaceId,
-        entityType: "outline_node",
-        entitySubtype: doc.kind,
-        entityId: binding.objectId,
-        scopeRootId: doc.id,
-        spaceId: doc.spaceId,
-        trustTier: doc.trustTier,
-        trashedAt: doc.trashedAt,
-        updatedAt,
-        title: doc.title,
-        body: text,
-      });
-      continue;
-    }
-    if (binding.objectType === "task") {
-      const task = await kernel.work.getTaskById(input.workspaceId, binding.objectId as never);
-      if (!task || task.trashedAt !== null) continue;
-      await kernel.searchRag.upsertSearchIndexAndFts({
-        entityKey: `att:${input.blobId}:${task.id}`,
-        workspaceId: input.workspaceId,
-        entityType: "task",
-        entityId: task.id,
-        scopeRootId: task.id,
-        spaceId: task.spaceId,
-        trustTier: task.trustTier,
-        trashedAt: task.trashedAt,
-        updatedAt,
-        title: task.title,
-        body: text,
-      });
-      continue;
-    }
-    const object = await kernel.object.getObjectById(input.workspaceId, binding.objectId);
-    if (
-      !object ||
-      object.trashedAt !== null ||
-      object.deletedAt !== null ||
-      object.visibility !== "user" ||
-      !object.spaceId
-    ) {
-      continue;
-    }
-    const type = await kernel.object.getObjectType(input.workspaceId, object.typeId);
-    if (!type?.capabilities.includes("search")) continue;
-    await kernel.searchRag.upsertSearchIndexAndFts({
-      entityKey: `att:${input.blobId}:${object.id}`,
-      workspaceId: input.workspaceId,
-      entityType: object.typeId,
-      entitySubtype: object.typeId,
-      entityId: object.id,
-      scopeRootId: object.id,
-      spaceId: object.spaceId,
-      trustTier: object.trustTier,
-      trashedAt: object.trashedAt,
-      updatedAt,
-      title: object.title,
-      body: text,
-    });
+    await indexSingleBoundTarget(kernel, input.workspaceId, input.blobId, binding, text, updatedAt);
   }
+}
+
+/**
+ * Synchronizes already-extracted derivative text from a document's active non-comment attachments
+ * into scoped `search_fts`. Used when a document saves inline image references whose OCR completed
+ * before the document reference was created.
+ */
+export async function syncDocumentAttachmentFtsFromDerivatives(
+  kernel: IndexBoundObjectsKernel,
+  workspaceId: WorkspaceId,
+  documentId: DocumentId,
+  runInTx: InkadeDbKernel["tx"]["runInTx"],
+): Promise<void> {
+  const doc = await kernel.proseTree.getDocumentById(workspaceId, documentId);
+  if (!doc || doc.trashedAt !== null || doc.visibility === "system_hidden") return;
+
+  const docBindings = await kernel.blob.listObjectBlobs(workspaceId, "document", documentId);
+  const targets: ObjectBlobRecord[] = docBindings.filter(
+    (binding) => binding.deletedAt === null && !binding.sourceRefId,
+  );
+  if (doc.kind === "outline") {
+    const nodes = await kernel.proseTree.listOutlineNodes(doc.id);
+    for (const node of nodes) {
+      if (!node.contentMarkdown.includes("att_") && !(node.noteMarkdown ?? "").includes("att_")) {
+        continue;
+      }
+      const nodeBindings = await kernel.blob.listObjectBlobs(workspaceId, "outline_node", node.id);
+      for (const binding of nodeBindings) {
+        if (binding.deletedAt === null && !binding.sourceRefId) {
+          targets.push(binding);
+        }
+      }
+    }
+  }
+  if (targets.length === 0) return;
+
+  const textByBlob = new Map<AttachmentId, string>();
+  for (const binding of targets) {
+    if (textByBlob.has(binding.blobId)) continue;
+    const derivative = await kernel.blob.getBlobDerivative(
+      workspaceId,
+      binding.blobId,
+      "extracted_text",
+    );
+    if (!derivative || derivative.errorCode !== null) continue;
+    const text = decodeExtractedTextPayload(derivative.payloadJson)?.trim();
+    if (text) textByBlob.set(binding.blobId, text);
+  }
+  if (textByBlob.size === 0) return;
+
+  const updatedAt = new Date().toISOString();
+  await runInTx(async () => {
+    for (const binding of targets) {
+      const text = textByBlob.get(binding.blobId);
+      if (!text) continue;
+      await indexSingleBoundTarget(kernel, workspaceId, binding.blobId, binding, text, updatedAt);
+    }
+  });
 }
 
 /**
@@ -127,6 +227,8 @@ export function persistBlobDerivativesCommand() {
     mutatesSync: false,
     pokeReason: "system_write",
     commit: async ({ kernel, input }) => {
+      const liveBlob = await kernel.blob.getAttachmentById(input.workspaceId, input.blobId);
+      if (!liveBlob || liveBlob.deletedAt !== null) return;
       for (const derivative of input.derivatives) {
         await kernel.blob.upsertBlobDerivative(input.workspaceId, {
           blobId: input.blobId,
@@ -134,6 +236,15 @@ export function persistBlobDerivativesCommand() {
           payloadJson: derivative.payloadJson,
           byteSize: derivative.byteSize,
           errorCode: derivative.errorCode ?? null,
+        });
+      }
+      if (input.failureErrorCode) {
+        await kernel.blob.upsertBlobDerivative(input.workspaceId, {
+          blobId: input.blobId,
+          kind: "extracted_text",
+          payloadJson: null,
+          byteSize: 0,
+          errorCode: input.failureErrorCode,
         });
       }
       await indexBoundObjects(kernel, input);

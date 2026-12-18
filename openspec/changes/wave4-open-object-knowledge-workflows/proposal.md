@@ -1,5 +1,10 @@
 # Wave 4 · 开放对象知识流闭环：决定书签 / 移动接力 / 视图复盘（X1 / X4 / X6）
 
+> **承接与分流状态（2026-12-18）**：本草案已由外部 OpenSpec 计划 `post-v3-high-value-backlog` 吸收分流：
+> - **`X4`（`mobile-capture-source-handoff` · 手机采集来源接力）**：已被外部计划 `post-v3-high-value-backlog`（新功能 A / Tasks `4.1–4.2`）正式吸收，按 post-`b58ee334` `@inkade/core/contracts` + `@inkade/core/validators` Contract SSOT 实施；
+> - **`X1`（`project-decision-bookmarks` · 项目决定书签）**：在外部计划 Cut List 中正式暂缓，避免与既有划词批注/标签/双链重叠；
+> - **`X6`（`saved-view-review-digest` · 保存视图复盘）**：保持可选项并从当前交付波次延后（Deferred）。
+
 ## Why
 
 Foundation V3.2（开放式 `objects` 根表 + `object_types` + 4-scope `entity_property_schemas`）与 V3.3（统一查询编译器 `ObjectQueryAST -> SQLite SQL`）均已落地 `main`。此前因缺乏通用对象属性与统一查询编译而被延后的三项高价值知识流闭环现已具备**零 DB DDL、零影子表**挂载条件：项目内沉淀关键决策结论（X1 决定书签）、手机随时随地采集后无缝接力到桌面深加工（X4 手机采集来源接力），以及把任意保存视图转化为定期复盘摘录（X6 保存视图复盘）。

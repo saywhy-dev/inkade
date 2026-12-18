@@ -27,6 +27,15 @@ import {
   httpQueryCsvTagsSchema,
   httpQueryPositiveIntSchema,
 } from "./query-coercion.ts";
+import {
+  captureOriginGroupSchema,
+  captureSourceSchema,
+  controlledSourceMetaRecordSchema,
+} from "./capture-source.ts";
+import {
+  createDocumentInputSchema as baseCreateDocumentInputSchema,
+  updateDocumentInputSchema as baseUpdateDocumentInputSchema,
+} from "../types/document.ts";
 
 export {
   attachEntityTagInputSchema,
@@ -44,12 +53,18 @@ export {
 } from "../types/outline.ts";
 export {
   batchTriageDocumentsInputSchema,
-  createDocumentInputSchema,
   ingestClipUrlInputSchema,
   patchDocumentSectionInputSchema,
   scaffoldDocumentInputSchema,
-  updateDocumentInputSchema,
 } from "../types/document.ts";
+
+export const createDocumentInputSchema = baseCreateDocumentInputSchema.extend({
+  sourceMeta: controlledSourceMetaRecordSchema.nullable().optional(),
+});
+
+export const updateDocumentInputSchema = baseUpdateDocumentInputSchema.extend({
+  sourceMeta: controlledSourceMetaRecordSchema.nullable().optional(),
+});
 export {
   createDocumentArtifactInputSchema,
   submitArtifactCommentInputSchema,
@@ -103,6 +118,8 @@ export const listDocumentsQuerySchema = z.object({
   includeTrashed: httpQueryBooleanSchema.optional(),
   trashedOnly: httpQueryBooleanSchema.optional(),
   unreadOnly: httpQueryBooleanSchema.optional(),
+  captureSource: captureSourceSchema.optional(),
+  captureOriginGroup: captureOriginGroupSchema.optional(),
   q: z.preprocess(emptyStringToUndefined, z.string().trim().min(1).max(300).optional()),
   cursor: z.string().trim().min(1).max(500).optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),

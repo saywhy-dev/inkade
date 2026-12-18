@@ -7,6 +7,8 @@ import type {
   DocumentRevision,
   DocumentSummary,
   EntityLinkRecord,
+  HandoffDocumentInput,
+  HandoffDocumentResponse,
   OutlineNodeId,
   PaginatedDocumentListResponse,
   PatchDocumentSectionInput,
@@ -38,6 +40,7 @@ import {
   trashDocumentOp,
 } from "./document/lifecycle.ts";
 import { linkDocumentTargetOp, listBacklinksOp, promoteOutlineSubtreeToArticleOp } from "./document/links-and-promote.ts";
+import { handoffDocumentOp } from "./document/handoff.ts";
 import { patchDocumentSectionOp } from "./document/patch-section.ts";
 import {
   getRevisionDiffOp,
@@ -54,6 +57,7 @@ import {
 } from "./document/trust-and-props.ts";
 import type {
   AttestOwnerDocumentInput,
+  CreateOutlineNodeFn,
   DocumentCleanupDeps,
   DocumentServiceDeps,
   DocumentServiceKernel,
@@ -86,8 +90,9 @@ export class DocumentService {
     restoreOutlineRevisionSnapshot?: RestoreOutlineRevisionSnapshotFn,
     wakeService?: WakeService,
     cleanupDeps?: DocumentCleanupDeps,
+    createOutlineNode?: CreateOutlineNodeFn,
   ) {
-    this.deps = { kernel, sseHub, onDocumentChanged, auditService, restoreOutlineRevisionSnapshot, wakeService, cleanupDeps };
+    this.deps = { kernel, sseHub, onDocumentChanged, auditService, restoreOutlineRevisionSnapshot, wakeService, cleanupDeps, createOutlineNode };
   }
 
   getSchemaValidationHints(principal: Principal, spaceId: SpaceId, properties: Readonly<Record<string, unknown>> | null | undefined): Promise<PropertySchemaValidationResult | null> {
@@ -213,5 +218,14 @@ export class DocumentService {
     ctx?: ExecutionContext,
   ): Promise<{ readonly document: DocumentRecord; readonly linked: boolean; readonly alreadyLinked: boolean; readonly createdNodeId: OutlineNodeId | null }> {
     return linkDocumentTargetOp(this.deps, principal, sourceDocumentId, targetDocumentId, ctx);
+  }
+
+  handoffDocument(
+    principal: Principal,
+    documentId: DocumentId,
+    input: HandoffDocumentInput,
+    ctx?: ExecutionContext,
+  ): Promise<HandoffDocumentResponse> {
+    return handoffDocumentOp(this.deps, principal, documentId, input, ctx);
   }
 }

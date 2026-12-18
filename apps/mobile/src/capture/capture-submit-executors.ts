@@ -2,9 +2,11 @@ import {
   asSpaceId,
   buildOutlineBatchOpsFromMarkdown,
   formatLocalIsoDate,
+  normalizeControlledSourceMetaRecord,
   type DocumentId,
   type DocumentKind,
   type IngestClipUrlInput,
+  type MobileCaptureSource,
   type SpaceId,
   type TaskId,
 } from "@inkade/core";
@@ -27,6 +29,10 @@ import {
   resolveDefaultCaptureSpaceId,
   selectActiveSpaces,
 } from "../lib/view-models.ts";
+import {
+  buildMobileCaptureSourceMeta,
+  resolveMobileCaptureMetadata,
+} from "./capture-source-meta.ts";
 import { useAppStore } from "../store/app-store.ts";
 
 type TranslateFn = ReturnType<typeof useInkadeTranslation>["t"];
@@ -110,6 +116,9 @@ export async function executeClipCapture(ctx: {
   readonly rawTitle: string;
   readonly tags: readonly string[];
   readonly spaceId: SpaceId | undefined;
+  readonly isShareCapture?: boolean | undefined;
+  readonly captureSource?: MobileCaptureSource | undefined;
+  readonly captureClient?: string | undefined;
   readonly client: InkadeClient | null;
   readonly isOnline: boolean;
   readonly hapticsEnabled: boolean;
@@ -129,6 +138,12 @@ export async function executeClipCapture(ctx: {
     return false;
   }
   const cleanTitle = ctx.rawTitle.trim();
+  const provenance = resolveMobileCaptureMetadata({
+    isShareCapture: ctx.isShareCapture,
+    forceSource: ctx.captureSource,
+    rawOriginUrl: ctx.cleanUrl,
+    captureClient: ctx.captureClient,
+  });
   const res = await ctx.ingestUrl({
     url: ctx.cleanUrl,
     ...(ctx.spaceId ? { spaceId: ctx.spaceId } : {}),
@@ -136,6 +151,9 @@ export async function executeClipCapture(ctx: {
     tags: [...ctx.tags],
     mirrorImages: true,
     saveHtmlSnapshot: true,
+    captureSource: provenance.captureSource,
+    ...(provenance.captureOriginUrl ? { captureOriginUrl: provenance.captureOriginUrl } : {}),
+    ...(provenance.captureClient ? { captureClient: provenance.captureClient } : {}),
   });
   useAppStore.getState().bumpWebRefresh();
   void triggerOutcomeHaptic(ctx.hapticsEnabled, "success");
@@ -186,6 +204,10 @@ export async function executeDocumentCapture(ctx: {
   readonly rawTitle: string;
   readonly tags: readonly string[];
   readonly sourceUrl?: string | undefined;
+  readonly sourceMeta?: Readonly<Record<string, unknown>> | undefined;
+  readonly isShareCapture?: boolean | undefined;
+  readonly hasPhotoAttachments?: boolean | undefined;
+  readonly captureClient?: string | undefined;
   readonly defaultSpaceId: SpaceId | undefined;
   readonly client: InkadeClient | null;
   readonly isOnline: boolean;
@@ -213,13 +235,26 @@ export async function executeDocumentCapture(ctx: {
     ctx.cleanContent,
     ctx.t("dialogs.defaultCaptureTitle"),
   );
+  const safeSourceUrl =
+    typeof ctx.sourceUrl === "string" && isStrictHttpUrl(ctx.sourceUrl.trim())
+      ? ctx.sourceUrl.trim()
+      : "";
+  const resolvedSourceMeta = ctx.sourceMeta
+    ? (normalizeControlledSourceMetaRecord(ctx.sourceMeta) ?? undefined)
+    : buildMobileCaptureSourceMeta({
+        isShareCapture: ctx.isShareCapture,
+        hasPhotoAttachments: ctx.hasPhotoAttachments,
+        rawOriginUrl: safeSourceUrl || undefined,
+        captureClient: ctx.captureClient,
+      });
   const res = await ctx.createDocument({
     spaceId: targetSpace ?? asSpaceId("spc_inbox"),
     kind: ctx.kind,
     title: computedTitle,
     contentMarkdown: ctx.cleanContent,
     tags: [...ctx.tags],
-    ...(ctx.sourceUrl ? { sourceUrl: ctx.sourceUrl } : {}),
+    ...(safeSourceUrl ? { sourceUrl: safeSourceUrl } : {}),
+    ...(resolvedSourceMeta ? { sourceMeta: resolvedSourceMeta } : {}),
   });
   if (ctx.kind === "outline" && ctx.createOutlineBatch) {
     const outlineOps = buildOutlineBatchOpsFromMarkdown(ctx.cleanContent, {
@@ -246,6 +281,10 @@ export async function executeInboxCapture(ctx: {
   readonly cleanUrl: string;
   readonly rawTitle: string;
   readonly tags: readonly string[];
+  readonly sourceMeta?: Readonly<Record<string, unknown>> | undefined;
+  readonly isShareCapture?: boolean | undefined;
+  readonly hasPhotoAttachments?: boolean | undefined;
+  readonly captureClient?: string | undefined;
   readonly defaultSpaceId: SpaceId | undefined;
   readonly client: InkadeClient | null;
   readonly isOnline: boolean;
@@ -263,6 +302,10 @@ export async function executeInboxCapture(ctx: {
     rawTitle: ctx.rawTitle,
     tags: ctx.tags,
     ...(safeUrl ? { sourceUrl: safeUrl } : {}),
+    ...(ctx.sourceMeta ? { sourceMeta: ctx.sourceMeta } : {}),
+    isShareCapture: ctx.isShareCapture,
+    hasPhotoAttachments: ctx.hasPhotoAttachments,
+    captureClient: ctx.captureClient,
     defaultSpaceId: ctx.defaultSpaceId,
     client: ctx.client,
     isOnline: ctx.isOnline,

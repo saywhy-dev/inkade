@@ -32,7 +32,7 @@ export async function createDocumentInternalOp(
   ctx?: ExecutionContext,
 ): Promise<DocumentRecord> {
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
-  const { properties, trustTier } = await planDocumentCreateWrite(
+  const { properties, sourceMeta, trustTier } = await planDocumentCreateWrite(
     deps.kernel,
     principal,
     {
@@ -60,8 +60,11 @@ export async function createDocumentInternalOp(
     [],
   );
 
-  const createPayload: CreateDocumentInput =
-    properties !== undefined ? { ...input, properties } : input;
+  const createPayload: CreateDocumentInput = {
+    ...input,
+    ...(properties !== undefined ? { properties } : {}),
+    ...(sourceMeta !== undefined ? { sourceMeta } : {}),
+  };
 
   const batchCtx = deps.auditService?.ensureActiveBatchContext(principal, ctx);
   const created = await deps.kernel.proseTree.createDocument(principal.workspaceId, createPayload, {

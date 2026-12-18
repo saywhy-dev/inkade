@@ -121,7 +121,9 @@ export default function CaptureModalScreen({
     connection.status === "connected" &&
     (clipUrlMode
       ? submission.form.url.trim().length > 0
-      : submission.form.content.trim().length > 0);
+      : submission.form.content.trim().length > 0 ||
+        submission.isVoiceRecording ||
+        submission.hasQueuedVoice);
   const selectedSpace = useMemo(
     () => submission.visibleSpaces.find((sp) => sp.id === submission.defaultSpaceId) ?? null,
     [submission.defaultSpaceId, submission.visibleSpaces],
@@ -167,6 +169,7 @@ export default function CaptureModalScreen({
         )}
         mediaBusyAction={submission.mediaBusyAction}
         isVoiceRecording={submission.isVoiceRecording}
+        hasQueuedVoice={submission.hasQueuedVoice}
         contentInputRef={editor.contentInputRef}
         onSetField={submission.setField}
         onToggleOptions={() => editor.setOptionsExpanded((prev) => !prev)}
@@ -178,6 +181,7 @@ export default function CaptureModalScreen({
         }}
         onChangeSelection={editor.setSelection}
         onSelectTemplate={submission.handleSelectTemplate}
+        onDiscardQueuedVoice={() => void submission.handleDiscardQueuedVoice()}
       />
     </NativeGlassCanvasHost>
   );

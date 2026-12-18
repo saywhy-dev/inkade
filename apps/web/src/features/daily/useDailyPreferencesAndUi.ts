@@ -71,6 +71,7 @@ export function useDailyPreferencesAndUi({
   const [highlightedNodeId, setHighlightedNodeId] = useScopedValue<OutlineNodeId | null>(scopeKey, focusNodeId ?? null);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [dateDraft, setDateDraft] = useScopedValue<string>(activeDate, activeDate);
+  const [voiceOpen, setVoiceOpen] = useScopedValue<boolean>(activeDate, false);
 
   useEffect(() => {
     const shellStore = useWorkspaceShellStore.getState();
@@ -95,5 +96,7 @@ export function useDailyPreferencesAndUi({
     setDatePickerOpen,
     dateDraft,
     setDateDraft,
+    voiceOpen,
+    setVoiceOpen,
   };
 }

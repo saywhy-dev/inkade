@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   asDocumentId,
+  asOutlineNodeId,
   asTaskId,
   sha256Hex,
   type DocumentId,
@@ -162,6 +163,170 @@ describe("settleAppliedInTx", () => {
     });
     const nextDocPatch = remaining.find((m) => m.mutationId === "mut_doc_patch_derived")?.op;
     expect(nextDocPatch).toEqual(docPatch(DOC_ID, { title: "doc patch" }, 2));
+  });
+
+  test("re-bases derived document object.patch expectedVersion when upstream document object.patch commits", async () => {
+    const outbox = new MemoryOutboxStore("rebase_applied_doc_patch");
+    const appliedDocPatch = mutation("mut_doc_meta_applied", 1, docPatch(DOC_ID, { triagePatch: { archived: true } }, 1));
+    const derivedDocPatch = mutation(
+      "mut_doc_meta_followup",
+      2,
+      docPatch(DOC_ID, { triagePatch: { archived: false } }, 1),
+      {
+        dependsOn: [appliedDocPatch.mutationId],
+        derivedFromMutationId: appliedDocPatch.mutationId,
+      },
+    );
+    await outbox.enqueue(appliedDocPatch);
+    await outbox.enqueue(derivedDocPatch);
+
+    await withTx(outbox, async (tx) => {
+      await settleAppliedInTx(
+        tx,
+        await tx.getAllMutations(),
+        appliedDocPatch,
+        {
+          mutationId: appliedDocPatch.mutationId,
+          status: "applied",
+          newVersion: 2,
+        },
+        "2026-12-07T00:00:02.000Z",
+      );
+    });
+
+    const nextFollowup = (await outbox.listMutations()).find(
+      (m) => m.mutationId === "mut_doc_meta_followup",
+    );
+    expect(nextFollowup?.dependsOn).toEqual([]);
+    expect(nextFollowup?.derivedFromMutationId).toBeNull();
+    expect(nextFollowup?.op.op === "object.patch" ? nextFollowup.op.expectedVersion : null).toBe(2);
+  });
+
+  test("re-bases derived and subsequent pending document object.patch expectedVersion by +1 when prose.patch commits", async () => {
+    const outbox = new MemoryOutboxStore("rebase_prose_then_doc_meta");
+    const appliedProse = mutation("mut_prose_1", 1, prosePatch(DOC_ID, "applied body", 1));
+    const derivedDocMeta = mutation(
+      "mut_doc_meta_derived",
+      2,
+      docPatch(DOC_ID, { title: "derived" }, 1),
+      {
+        dependsOn: [appliedProse.mutationId],
+        derivedFromMutationId: appliedProse.mutationId,
+      },
+    );
+    const queuedArchive = mutation(
+      "mut_doc_meta_archive",
+      3,
+      docPatch(DOC_ID, { triagePatch: { archived: true } }, 1),
+    );
+    const staleConcurrentDocPatch = mutation(
+      "mut_doc_meta_stale",
+      4,
+      docPatch(DOC_ID, { title: "too old" }, 0),
+    );
+    await outbox.enqueue(appliedProse);
+    await outbox.enqueue(derivedDocMeta);
+    await outbox.enqueue(queuedArchive);
+    await outbox.enqueue(staleConcurrentDocPatch);
+
+    await withTx(outbox, async (tx) => {
+      await settleAppliedInTx(
+        tx,
+        await tx.getAllMutations(),
+        appliedProse,
+        {
+          mutationId: appliedProse.mutationId,
+          status: "applied",
+          newVersion: 2,
+          entity: { id: DOC_ID, contentMarkdown: "applied body" },
+        },
+        "2026-12-07T00:00:03.000Z",
+      );
+    });
+
+    const remaining = await outbox.listMutations();
+    const nextDerived = remaining.find((m) => m.mutationId === "mut_doc_meta_derived");
+    expect(nextDerived?.dependsOn).toEqual([]);
+    expect(nextDerived?.derivedFromMutationId).toBeNull();
+    expect(nextDerived?.op.op === "object.patch" ? nextDerived.op.expectedVersion : null).toBe(2);
+    const nextArchive = remaining.find((m) => m.mutationId === "mut_doc_meta_archive");
+    expect(nextArchive?.op.op === "object.patch" ? nextArchive.op.expectedVersion : null).toBe(2);
+    const nextStale = remaining.find((m) => m.mutationId === "mut_doc_meta_stale");
+    expect(nextStale?.op.op === "object.patch" ? nextStale.op.expectedVersion : null).toBe(0);
+  });
+
+  test("re-bases pending document object.patch expectedVersion after outline.batch or object.lifecycle adjacent commit, skipping version jumps", async () => {
+    const outbox = new MemoryOutboxStore("rebase_outline_lifecycle_doc_meta");
+    const outlineBatch: Extract<SyncMutationOp, { op: "outline.batch" }> = {
+      op: "outline.batch",
+      entityId: DOC_ID,
+      baseVersion: 1,
+      operations: [{ op: "create", id: asOutlineNodeId("nod_1"), parentNodeId: null, contentMarkdown: "Bullet", explicitOrderKey: "a0" }],
+    };
+    const restoreOp: SyncMutationOp = {
+      op: "object.lifecycle",
+      entityType: "document",
+      entityId: DOC_ID,
+      transition: "restore",
+    };
+
+    const appliedOutline = mutation("mut_outline_1", 1, outlineBatch);
+    const followupMeta = mutation("mut_meta_after_outline", 2, docPatch(DOC_ID, { pinned: true }, 1));
+    await outbox.enqueue(appliedOutline);
+    await outbox.enqueue(followupMeta);
+
+    await withTx(outbox, async (tx) => {
+      await settleAppliedInTx(
+        tx,
+        await tx.getAllMutations(),
+        appliedOutline,
+        { mutationId: appliedOutline.mutationId, status: "applied", newVersion: 2 },
+        "2026-12-07T00:00:04.000Z",
+      );
+    });
+    expect(
+      (await outbox.listMutations()).find((m) => m.mutationId === "mut_meta_after_outline")?.op,
+    ).toEqual(docPatch(DOC_ID, { pinned: true }, 2));
+
+    const appliedRestore = mutation("mut_restore_3", 3, restoreOp);
+    const followupAfterRestore = mutation("mut_meta_after_restore", 4, docPatch(DOC_ID, { pinned: false }, 2));
+    await outbox.enqueue(appliedRestore);
+    await outbox.enqueue(followupAfterRestore);
+
+    await withTx(outbox, async (tx) => {
+      await settleAppliedInTx(
+        tx,
+        await tx.getAllMutations(),
+        appliedRestore,
+        { mutationId: appliedRestore.mutationId, status: "applied", newVersion: 3 },
+        "2026-12-07T00:00:05.000Z",
+      );
+    });
+    expect(
+      (await outbox.listMutations()).find((m) => m.mutationId === "mut_meta_after_restore")?.op,
+    ).toEqual(docPatch(DOC_ID, { pinned: false }, 3));
+
+    // External version jump (newVersion: 5 while expectedVersion was 3): refuse silent rebase
+    const jumpedOutline = mutation("mut_outline_jump", 5, {
+      ...outlineBatch,
+      baseVersion: 3,
+    });
+    const staleAfterJump = mutation("mut_meta_stale_jump", 6, docPatch(DOC_ID, { title: "stale" }, 3));
+    await outbox.enqueue(jumpedOutline);
+    await outbox.enqueue(staleAfterJump);
+
+    await withTx(outbox, async (tx) => {
+      await settleAppliedInTx(
+        tx,
+        await tx.getAllMutations(),
+        jumpedOutline,
+        { mutationId: jumpedOutline.mutationId, status: "applied", newVersion: 5 },
+        "2026-12-07T00:00:06.000Z",
+      );
+    });
+    expect(
+      (await outbox.listMutations()).find((m) => m.mutationId === "mut_meta_stale_jump")?.op,
+    ).toEqual(docPatch(DOC_ID, { title: "stale" }, 3));
   });
 });
 

@@ -10,6 +10,7 @@ import type { OutboxMutationRecord, OutboxTxContext } from "../types/index.ts";
 import { extractReferencedAttachmentIds } from "./attachment-refs.ts";
 import {
   applyConflictDocumentToReplicaAndSearch,
+  applyConflictServerEntityToReplicaAndSearch,
   duplicateAsNewInTx,
   findPendingFollowupUpdate,
 } from "./conflict-resolution-helpers.ts";
@@ -92,18 +93,21 @@ async function replaceConflictWithPendingMutation(
     updatedAt: nowIso,
   });
   for (const other of all) {
+    const referencesTargetDep = other.dependsOn.includes(target.mutationId);
+    const derivedFromTarget = other.derivedFromMutationId === target.mutationId;
     if (
       other.mutationId === target.mutationId ||
       other.mutationId === followup?.mutationId ||
-      !other.dependsOn.includes(target.mutationId)
+      (!referencesTargetDep && !derivedFromTarget)
     ) {
       continue;
     }
     await tx.putMutation({
       ...other,
-      dependsOn: other.dependsOn.map((dep) =>
-        dep === target.mutationId ? freshMutationId : dep,
-      ),
+      dependsOn: referencesTargetDep
+        ? other.dependsOn.map((dep) => (dep === target.mutationId ? freshMutationId : dep))
+        : other.dependsOn,
+      ...(derivedFromTarget ? { derivedFromMutationId: freshMutationId } : {}),
       updatedAt: nowIso,
     });
   }
@@ -122,7 +126,10 @@ export async function resolveConflictKeepLocal(
         throw new Error(`Conflict mutation ${mutationId} not found`);
       }
       const detail = target.conflictDetail;
-      const followup = findPendingFollowupUpdate(all, target.mutationId, detail.entityId);
+      const followup =
+        target.op.op === "prose.patch"
+          ? findPendingFollowupUpdate(all, target.mutationId, detail.entityId)
+          : undefined;
       const localMarkdown =
         followup && followup.op.op === "prose.patch"
           ? (followup.op.contentMarkdown ?? detail.localContentMarkdown)
@@ -151,6 +158,11 @@ export async function resolveConflictKeepLocal(
           contentMarkdown: localMarkdown,
           contentSha256: sha256Hex(localMarkdown),
           referencedAttachmentIds: mergedRefs,
+        };
+      } else if (nextOp.op === "object.patch") {
+        nextOp = {
+          ...nextOp,
+          expectedVersion: detail.serverVersion,
         };
       }
 
@@ -184,7 +196,14 @@ export async function resolveConflictAcceptServer(
       }
       const detailSnapshot = target.conflictDetail;
       await tx.deleteMutation(mutationId);
-      const followup = findPendingFollowupUpdate(all, mutationId, detailSnapshot.entityId);
+      const followup =
+        target.op.op === "prose.patch"
+          ? findPendingFollowupUpdate(all, mutationId, detailSnapshot.entityId)
+          : undefined;
+      const preservedPendingProse =
+        target.op.op !== "prose.patch"
+          ? findPendingFollowupUpdate(all, mutationId, detailSnapshot.entityId)
+          : undefined;
       if (followup) {
         await tx.deleteMutation(followup.mutationId);
       }
@@ -198,9 +217,34 @@ export async function resolveConflictAcceptServer(
         errorMessage: `Blocked because upstream conflict mutation ${mutationId} was discarded in favor of server version`,
         includeInFlight: true,
       });
-      return { detail: detailSnapshot, blockedIds };
+      const preservedContentMarkdown =
+        preservedPendingProse &&
+        preservedPendingProse.op.op === "prose.patch" &&
+        preservedPendingProse.op.contentMarkdown !== undefined
+          ? preservedPendingProse.op.contentMarkdown
+          : undefined;
+      const hasPendingAfterAccept = remainingAll.some(
+        (m) =>
+          m.status === "pending" &&
+          !blockedIds.includes(m.mutationId) &&
+          (m.op.op === "prose.patch"
+            ? m.op.documentId === detailSnapshot.entityId
+            : m.op.entityId === detailSnapshot.entityId),
+      );
+      return {
+        detail: detailSnapshot,
+        blockedIds,
+        preservedContentMarkdown,
+        hasPendingAfterAccept,
+      };
     });
-    return { detail: res.detail, blockedIds: res.blockedIds, nowIso };
+    return {
+      detail: res.detail,
+      blockedIds: res.blockedIds,
+      preservedContentMarkdown: res.preservedContentMarkdown,
+      hasPendingAfterAccept: res.hasPendingAfterAccept,
+      nowIso,
+    };
   });
 
   if (appliedDoc.blockedIds.length > 0) {
@@ -223,11 +267,18 @@ export async function resolveConflictAcceptServer(
         },
         appliedDoc.nowIso,
       );
+    } else if (appliedDoc.detail.serverEntity) {
+      await applyConflictServerEntityToReplicaAndSearch(
+        ctx,
+        appliedDoc.detail,
+        appliedDoc.nowIso,
+        appliedDoc.preservedContentMarkdown,
+      );
     } else {
       await applyConflictDocumentToReplicaAndSearch(
         ctx,
         appliedDoc.detail,
-        appliedDoc.detail.serverContentMarkdown,
+        appliedDoc.preservedContentMarkdown ?? appliedDoc.detail.serverContentMarkdown,
         false,
         appliedDoc.nowIso,
       );
@@ -250,6 +301,9 @@ export async function resolveConflictAcceptServer(
         : {}),
     });
   }
+  if (appliedDoc.hasPendingAfterAccept) {
+    ctx.schedulePushOrPoke();
+  }
 }
 
 export async function resolveConflictManualMerge(
@@ -266,7 +320,13 @@ export async function resolveConflictManualMerge(
         throw new Error(`Conflict mutation ${mutationId} not found`);
       }
       const conflictDetail = target.conflictDetail;
-      const followup = findPendingFollowupUpdate(all, target.mutationId, conflictDetail.entityId);
+      if (target.op.op === "object.patch") {
+        throw new Error("Manual merge is not supported for metadata/triage conflicts");
+      }
+      const followup =
+        target.op.op === "prose.patch"
+          ? findPendingFollowupUpdate(all, target.mutationId, conflictDetail.entityId)
+          : undefined;
 
       let nextOp: SyncMutationOp = target.op;
       if (target.op.op === "outline.batch" && conflictDetail.outline) {

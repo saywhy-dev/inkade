@@ -4,6 +4,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   DocumentTextIcon,
+  MicrophoneAltIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
 import { shiftDailyDate } from "../shell/dates.ts";
@@ -13,7 +14,19 @@ import { DailyHeaderMenu } from "./DailyHeaderMenu.tsx";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
 
 export function DailyHeaderBar({ state }: { readonly state: DailyWorkspaceState }): React.ReactElement {
-  const { t, activeDate, todayStr, isToday, viewMode, setViewMode, goDate } = state;
+  const {
+    t,
+    activeDate,
+    todayStr,
+    isToday,
+    isReadOnly,
+    dailyDoc,
+    viewMode,
+    setViewMode,
+    goDate,
+    voiceOpen,
+    setVoiceOpen,
+  } = state;
 
   const viewModes = [
     { key: "outline", label: t("daily.viewModeOutline"), icon: <ListTreeIcon /> },
@@ -44,6 +57,20 @@ export function DailyHeaderBar({ state }: { readonly state: DailyWorkspaceState 
               </SegmentedControlItem>
             ))}
           </SegmentedControl>
+          {!isReadOnly && dailyDoc && setVoiceOpen ? (
+            <Button
+              aria-expanded={Boolean(voiceOpen)}
+              aria-label={t("voice.quickCaptureVoiceBtn")}
+              data-testid="daily-voice-toggle"
+              onClick={() => setVoiceOpen((prev) => !prev)}
+              size="icon-sm"
+              title={t("voice.quickCaptureVoiceBtn")}
+              type="button"
+              variant={voiceOpen ? "secondary" : "ghost"}
+            >
+              <MicrophoneAltIcon />
+            </Button>
+          ) : null}
           <DailyHeaderMenu state={state} />
         </div>
       }

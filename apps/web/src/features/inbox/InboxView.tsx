@@ -12,7 +12,15 @@ import {
   InlineCallout,
   Kbd,
 } from "@inkade/ui";
-import { CalendarIcon, ChatIcon, CheckCircleIcon, ClockIcon, PlusIcon, TrashIcon } from "@inkade/ui/icons";
+import {
+  CalendarIcon,
+  ChatIcon,
+  CheckCircleIcon,
+  ClockIcon,
+  PlusIcon,
+  SmartphoneIcon,
+  TrashIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
@@ -33,7 +41,13 @@ import {
 } from "./InboxBatchPreviewDialog.tsx";
 import { InboxCustomSnoozeDialog } from "./InboxCustomSnoozeDialog.tsx";
 import { useInboxFilterDimensions } from "./inbox-filter-dimensions.tsx";
-import { INBOX_RULE_STALE, INBOX_STALE_14D_VALUE } from "./inbox-filter-rules.ts";
+import {
+  INBOX_RULE_ORIGIN,
+  INBOX_RULE_STALE,
+  INBOX_STALE_14D_VALUE,
+  hasInboxFilterRuleValue,
+  toggleInboxFilterRuleValue,
+} from "./inbox-filter-rules.ts";
 import { isDocBackedInboxItem } from "./inbox-kind-registry.ts";
 import { InboxDetailPane } from "./InboxDetailPane.tsx";
 import { InboxFeedPaginationContext } from "./InboxQueuePane.tsx";
@@ -243,6 +257,16 @@ function InboxQueueAndDetailSplit({
   readonly onCustomSnoozeItem: ((item: UnifiedInboxItem) => void) | undefined;
 }): React.ReactElement {
   const { t } = triage;
+  const isMobileCaptureActive = hasInboxFilterRuleValue(
+    triage.filterRules,
+    INBOX_RULE_ORIGIN,
+    "mobile",
+  );
+  const toggleMobileCaptureFilter = useCallback(() => {
+    triage.setFilterRules(
+      toggleInboxFilterRuleValue(triage.filterRules, INBOX_RULE_ORIGIN, "mobile"),
+    );
+  }, [triage]);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {visibleCommentReplies.length > 0 && (
@@ -266,13 +290,27 @@ function InboxQueueAndDetailSplit({
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <InboxQueueSection
           filterSlot={
-            <UnifiedFilterTrigger
-              compact
-              dimensions={filterDimensions}
-              onChangeRules={triage.setFilterRules}
-              rules={triage.filterRules}
-              testId="inbox-filter-trigger"
-            />
+            <div className="flex items-center gap-1">
+              <UnifiedFilterTrigger
+                compact
+                dimensions={filterDimensions}
+                onChangeRules={triage.setFilterRules}
+                rules={triage.filterRules}
+                testId="inbox-filter-trigger"
+              />
+              <Button
+                aria-label={t("inbox.mobileCaptureFilterAria")}
+                aria-pressed={isMobileCaptureActive}
+                data-testid="inbox-mobile-capture-toggle"
+                onClick={toggleMobileCaptureFilter}
+                size="xs"
+                title={t("inbox.mobileCaptureFilterAria")}
+                variant={isMobileCaptureActive ? "secondary" : "ghost"}
+              >
+                <SmartphoneIcon className="size-3.5" />
+                <span>{t("inbox.mobileCaptureToggle")}</span>
+              </Button>
+            </div>
           }
           hasFilteredOutItems={hasFilteredOutItems}
           onCustomSnoozeItem={onCustomSnoozeItem}
@@ -326,26 +364,14 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
     triage.commentReplies.length === 0;
 
   const isStale14dActive = useMemo(
-    () =>
-      triage.filterRules.some(
-        (rule) =>
-          rule.dimensionId === INBOX_RULE_STALE &&
-          rule.operator !== "is_not" &&
-          rule.values.includes(INBOX_STALE_14D_VALUE),
-      ),
+    () => hasInboxFilterRuleValue(triage.filterRules, INBOX_RULE_STALE, INBOX_STALE_14D_VALUE),
     [triage.filterRules],
   );
   const toggleStale14dFilter = useCallback(() => {
-    const withoutStale = triage.filterRules.filter((rule) => rule.dimensionId !== INBOX_RULE_STALE);
-    if (isStale14dActive) {
-      triage.setFilterRules(withoutStale);
-    } else {
-      triage.setFilterRules([
-        ...withoutStale,
-        { dimensionId: INBOX_RULE_STALE, operator: "is", values: [INBOX_STALE_14D_VALUE] },
-      ]);
-    }
-  }, [isStale14dActive, triage]);
+    triage.setFilterRules(
+      toggleInboxFilterRuleValue(triage.filterRules, INBOX_RULE_STALE, INBOX_STALE_14D_VALUE),
+    );
+  }, [triage]);
 
   const filteredDocItems = useMemo(
     () => triage.filteredItems.filter(isDocBackedInboxItem),
@@ -493,7 +519,11 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
           doc={triage.archiveNoteDoc}
           onClose={() => triage.setArchiveNoteDoc(null)}
           onSave={async (doc, noteMarkdown) => {
-            await triage.saveTriageNoteMutation.mutateAsync({ docId: doc.id, noteMarkdown });
+            await triage.saveTriageNoteMutation.mutateAsync({
+              docId: doc.id,
+              noteMarkdown,
+              expectedVersion: doc.version,
+            });
           }}
           pending={triage.saveTriageNoteMutation.isPending}
         />

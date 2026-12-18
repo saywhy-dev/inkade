@@ -20,6 +20,7 @@ import {
   type BatchArchiveDocsResult,
 } from "./useArchiveClipsMutation.ts";
 import type { RollbackConflictPrompt } from "./useInboxPopoverState.ts";
+import { useInboxHandoffMutation } from "./useInboxHandoffMutation.ts";
 import { useInboxReviewAndBatchMutations } from "./useInboxReviewMutations.ts";
 
 export interface InboxTriageMutationsOptions {
@@ -82,10 +83,19 @@ function useInboxMoveAndArchiveMutations(ctx: InboxTriageMutationsOptions, helpe
           throw new Error(t("inbox.moveTargetInvalid"));
         }
         if (syncCtx?.engine) {
-          const res = await patchDocMeta.mutateAsync({ documentId: v.doc.id, spaceId: v.spaceId, triagePatch: { archived: true } });
+          const res = await patchDocMeta.mutateAsync({
+            documentId: v.doc.id,
+            spaceId: v.spaceId,
+            triagePatch: { archived: true },
+            expectedVersion: v.doc.version,
+          });
           return { id: res.document?.id ?? v.doc.id, title: res.document?.title ?? v.doc.title };
         }
-        return client.documents.update(v.doc.id, { spaceId: v.spaceId, triage: { archived: true } });
+        return client.documents.update(v.doc.id, {
+          spaceId: v.spaceId,
+          triage: { archived: true },
+          expectedVersion: v.doc.version,
+        });
       },
     },
     {
@@ -107,28 +117,49 @@ function useInboxMoveAndArchiveMutations(ctx: InboxTriageMutationsOptions, helpe
   );
 
   const archiveOutBase = useInkadeMutation<
-    { readonly updated: { readonly id: DocumentId; readonly title: string }; readonly originalDoc: DocumentSummary },
+    {
+      readonly updated: { readonly id: DocumentId; readonly title: string; readonly version?: number | undefined };
+      readonly originalDoc: DocumentSummary;
+      readonly mutationId: string | null;
+    },
     { readonly doc: DocumentSummary; readonly itemId: string }
   >(
     {
       mutationFn: async (client, v) => {
         if (syncCtx?.engine) {
-          const res = await patchDocMeta.mutateAsync({ documentId: v.doc.id, triagePatch: { archived: true } });
-          return { updated: { id: res.document?.id ?? v.doc.id, title: res.document?.title ?? v.doc.title }, originalDoc: v.doc };
+          const res = await patchDocMeta.mutateAsync({
+            documentId: v.doc.id,
+            triagePatch: { archived: true },
+            expectedVersion: v.doc.version,
+          });
+          return {
+            updated: {
+              id: res.document?.id ?? v.doc.id,
+              title: res.document?.title ?? v.doc.title,
+              version: res.document?.version,
+            },
+            originalDoc: v.doc,
+            mutationId: res.mutationId,
+          };
         }
-        const updated = await client.documents.update(v.doc.id, { triage: { archived: true } });
-        return { updated, originalDoc: v.doc };
+        const updated = await client.documents.update(v.doc.id, {
+          triage: { archived: true },
+          expectedVersion: v.doc.version,
+        });
+        return { updated, originalDoc: v.doc, mutationId: null };
       },
     },
     {
       networkMode: "always",
-      onSuccess: ({ updated, originalDoc }, v) => {
+      onSuccess: ({ updated, originalDoc, mutationId }, v) => {
         advanceSelectionIfActive(v.itemId);
         animateTriageExit(v.itemId, updated.id, { skipInvalidate: Boolean(syncCtx?.engine) });
         const undoArchive = async () => {
           await patchDocMeta.mutateAsync({
             documentId: originalDoc.id,
             triagePatch: { archived: originalDoc.triage?.archived ?? false },
+            expectedVersion: updated.version ?? originalDoc.version,
+            followUpMutationId: mutationId,
           });
           if (!syncCtx?.engine) invalidateAllTriageQueries(originalDoc.id);
           setSelectedItemId(v.itemId);
@@ -185,6 +216,8 @@ function useInboxSnoozeAndUnreadMutations(ctx: InboxTriageMutationsOptions, help
       readonly item: UnifiedInboxEntry;
       readonly untilIso: string | null;
       readonly prevSnoozedUntil: string | null;
+      readonly nextExpectedVersion: number | undefined;
+      readonly followUpMutationId: string | null;
       readonly itemId: string;
     },
     { readonly item: UnifiedInboxEntry; readonly untilIso: string | null; readonly itemId: string }
@@ -192,17 +225,25 @@ function useInboxSnoozeAndUnreadMutations(ctx: InboxTriageMutationsOptions, help
     {
       mutationFn: async (_client, v) => {
         const prevSnoozedUntil = v.item.snoozedUntil;
+        let nextExpectedVersion: number | undefined;
+        let followUpMutationId: string | null = null;
         if (isDocBackedInboxItem(v.item)) {
-          await patchDocMeta.mutateAsync({ documentId: v.item.doc.id, triagePatch: { snoozedUntil: v.untilIso } });
+          const res = await patchDocMeta.mutateAsync({
+            documentId: v.item.doc.id,
+            triagePatch: { snoozedUntil: v.untilIso },
+            expectedVersion: v.item.doc.version,
+          });
+          nextExpectedVersion = res.document?.version ?? v.item.doc.version;
+          followUpMutationId = res.mutationId;
         } else {
           setBindingInboxSnooze(v.item.id, v.untilIso);
         }
-        return { ...v, prevSnoozedUntil };
+        return { ...v, prevSnoozedUntil, nextExpectedVersion, followUpMutationId };
       },
     },
     {
       networkMode: "always",
-      onSuccess: ({ item, untilIso, prevSnoozedUntil, itemId }) => {
+      onSuccess: ({ item, untilIso, prevSnoozedUntil, nextExpectedVersion, followUpMutationId, itemId }) => {
         ctx.setSnoozePopoverOpen(false);
         helpers.advanceSelectionIfActive(itemId);
         if (isDocBackedInboxItem(item)) {
@@ -218,6 +259,8 @@ function useInboxSnoozeAndUnreadMutations(ctx: InboxTriageMutationsOptions, help
               await patchDocMeta.mutateAsync({
                 documentId: item.doc.id,
                 triagePatch: { snoozedUntil: prevSnoozedUntil },
+                expectedVersion: nextExpectedVersion ?? item.doc.version,
+                followUpMutationId,
               });
               if (!syncCtx?.engine) helpers.invalidateAllTriageQueries(item.doc.id);
             } else {
@@ -253,7 +296,11 @@ function useInboxSnoozeAndUnreadMutations(ctx: InboxTriageMutationsOptions, help
       mutationFn: async (client, item) => {
         const nextUnread = !item.unread;
         if (isDocBackedInboxItem(item)) {
-          await patchDocMeta.mutateAsync({ documentId: item.doc.id, triagePatch: { markedUnread: nextUnread } });
+          await patchDocMeta.mutateAsync({
+            documentId: item.doc.id,
+            triagePatch: { markedUnread: nextUnread },
+            expectedVersion: item.doc.version,
+          });
           return { nextUnread, docId: item.doc.id, syncedBinding: false };
         }
         if (item.kind === "briefing_failed") {
@@ -382,6 +429,7 @@ function useInboxConvertToArticleMutation(ctx: InboxTriageMutationsOptions, help
           contentMarkdown: fullDoc.contentMarkdown || `# ${fullDoc.title}\n\n`,
           tags: [...fullDoc.tags],
           ...(fullDoc.sourceUrl ? { sourceUrl: fullDoc.sourceUrl } : {}),
+          ...(fullDoc.sourceMeta ? { sourceMeta: fullDoc.sourceMeta } : {}),
         });
         try {
           await trashRestore.mutateAsync({ documentId: fullDoc.id, action: "trash" });
@@ -452,6 +500,7 @@ export function useInboxTriageMutations(ctx: InboxTriageMutationsOptions) {
     ...useInboxSnoozeAndUnreadMutations(ctx, helpers),
     clearReadMutation: useInboxClearReadMutation(ctx, helpers),
     convertToArticleMutation: useInboxConvertToArticleMutation(ctx, helpers),
+    handoffMutation: useInboxHandoffMutation(ctx, helpers),
     ...useInboxReviewAndBatchMutations(ctx, helpers),
   };
 }

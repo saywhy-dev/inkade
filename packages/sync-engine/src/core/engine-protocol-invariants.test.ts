@@ -1510,4 +1510,680 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
     expect(packPushBatch(await outC.listMutations(), { now: Date.now() }).map((m) => m.mutationId)).toEqual(["dl_1", "dl_2"]);
     await engC.stop();
   });
+
+  test("PartialMetadataConflictIsolation: 1 conflicted doc in 5-doc batch isolates without tainting siblings and resolves via KeepLocal/AcceptServer", async () => {
+    for (const strategy of ["keep_local", "accept_server"] as const) {
+      const rep = new MemoryReplicaStore(`ns_partial_iso_${strategy}`);
+      const out = new MemoryOutboxStore(`ns_partial_iso_${strategy}`);
+      const docs = Array.from({ length: 5 }, (_, i) =>
+        makeDoc(asDocumentId(`doc_iso_${strategy}_${i}`), SPC_A, `Doc ${i}`),
+      );
+      await rep.putMeta({
+        key: "primary",
+        syncEpoch: EPOCH_1,
+        lastSeq: 5,
+        scopeHash: SCOPE_WIDE,
+        bootstrapComplete: true,
+        bootstrapPhase: "full",
+        bootstrapStartSeq: 5,
+        bootstrapCursor: null,
+        lastChecksumAt: Date.now(),
+        lastPullAt: Date.now(),
+        lastPushAt: null,
+        serverInstanceId: "srv_1",
+        protocolVersion: SYNC_SCHEMA_VERSION,
+        workspaceSchemaVersion: 1,
+      });
+      await rep.applyEntriesMonotonic(
+        docs.map((d, i) => ({
+          key: `document:${d.id}`,
+          entityType: "document" as const,
+          entityId: d.id,
+          spaceId: SPC_A,
+          scopeRootType: "document" as const,
+          scopeRootId: d.id,
+          syncSeq: i + 1,
+          version: d.version,
+          updatedAt: d.updatedAt,
+          data: d,
+        })),
+      );
+
+      const pushedEntityIds: string[] = [];
+      const conflictDoc = docs[2]!;
+      let resolveServerConflict = false;
+      const transport = createBaseTransport({
+        pull: (req) =>
+          Promise.resolve({
+            protocolVersion: 3,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            syncEpoch: EPOCH_1,
+            serverCurrentSeq: Math.max(5, req.lastSyncSeq),
+            scopeHash: SCOPE_WIDE,
+            entries: [],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: Math.max(5, req.lastSyncSeq),
+            workspaceSchemaVersion: 1,
+            serverInstanceId: "srv_1",
+          }),
+        push: (req) => {
+          for (const m of req.mutations) {
+            if (m.op.op === "object.patch") pushedEntityIds.push(m.op.entityId);
+          }
+          return Promise.resolve({
+            protocolVersion: 3,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            syncEpoch: EPOCH_1,
+            serverCurrentSeq: 6,
+            workspaceSchemaVersion: 1,
+            results: req.mutations.map((m) => {
+              const targetId = getSyncOpEntityId(m.op) as DocumentId;
+              if (targetId === conflictDoc.id && !resolveServerConflict) {
+                const remoteDoc: DocumentRecord = {
+                  ...conflictDoc,
+                  title: "Remote Edited Clip 3",
+                  version: 2,
+                  triage: { archived: false, snoozedUntil: null, markedUnread: false },
+                };
+                return {
+                  mutationId: m.mutationId,
+                  status: "conflict" as const,
+                  canonicalEntityId: conflictDoc.id,
+                  newVersion: 2,
+                  entity: remoteDoc,
+                  conflict: {
+                    reason: "metadata_version_conflict",
+                    baseVersion: 1,
+                    serverVersion: 2,
+                    ancestorMarkdown: null,
+                    serverMarkdown: conflictDoc.contentMarkdown,
+                    localMarkdown: conflictDoc.contentMarkdown,
+                    serverUpdatedAt: remoteDoc.updatedAt,
+                    serverLastEditedByType: "human" as const,
+                  },
+                };
+              }
+              return {
+                mutationId: m.mutationId,
+                status: "applied" as const,
+                canonicalEntityId: targetId,
+                newVersion: resolveServerConflict ? 3 : 2,
+                syncSeq: 6,
+                entity: {
+                  ...docs.find((d) => d.id === targetId)!,
+                  version: resolveServerConflict ? 3 : 2,
+                  triage: { archived: true, snoozedUntil: null, markedUnread: false },
+                },
+              };
+            }),
+          });
+        },
+      });
+
+      const engine = new SyncEngine({
+        namespace: `ns_partial_iso_${strategy}`,
+        replicaStore: rep,
+        outboxStore: out,
+        transport,
+        initialOnline: false,
+        fallbackPullIntervalMs: 0,
+        checksumCooldownMs: 600_000,
+      });
+      await engine.start();
+
+      for (const d of docs) {
+        await engine.enqueueMutation({
+          op: "object.patch",
+          entityType: "document",
+          entityId: d.id,
+          expectedVersion: d.version,
+          patch: { triagePatch: { archived: true } },
+        });
+      }
+      engine.setOnline(true);
+      await engine.syncNow();
+
+      expect(await out.listDeadLetters()).toEqual([]);
+      const postPushMuts = await out.listMutations();
+      expect(postPushMuts).toHaveLength(1);
+      expect(postPushMuts[0]?.status).toBe("conflict");
+      expect(postPushMuts[0]?.conflictDetail?.entityId).toBe(conflictDoc.id);
+      expect(postPushMuts[0]?.conflictDetail?.baseVersion).toBe(1);
+      expect(postPushMuts[0]?.conflictDetail?.serverVersion).toBe(2);
+
+      // Siblings 0, 1, 3, 4 settled cleanly
+      expect(pushedEntityIds.filter((id) => id !== conflictDoc.id)).toHaveLength(4);
+
+      if (strategy === "keep_local") {
+        resolveServerConflict = true;
+        await engine.resolveConflictKeepLocal(postPushMuts[0]!.mutationId);
+        const rebasedPending = await out.listMutations();
+        expect(rebasedPending[0]?.op.op === "object.patch" ? rebasedPending[0].op.expectedVersion : null).toBe(2);
+        await engine.syncNow();
+        expect(await out.listMutations()).toEqual([]);
+        // Confirmed siblings were never re-pushed during conflict resolution
+        expect(pushedEntityIds.filter((id) => id !== conflictDoc.id)).toHaveLength(4);
+      } else {
+        await engine.resolveConflictAcceptServer(postPushMuts[0]!.mutationId);
+        expect(await out.listMutations()).toEqual([]);
+        const reverted = await rep.getEntity<DocumentRecord>("document", conflictDoc.id);
+        expect(reverted?.data.title).toBe("Remote Edited Clip 3");
+        expect(reverted?.data.version).toBe(2);
+        expect(reverted?.data.triage?.archived).toBe(false);
+      }
+      await engine.stop();
+    }
+  });
+
+  test("Chunked150OutboxBreakpointResume: network drop after first 100 commits resumes only remaining 50 without replay", async () => {
+    const rep = new MemoryReplicaStore("ns_150_resume");
+    const out = new MemoryOutboxStore("ns_150_resume");
+    await rep.putMeta({
+      key: "primary",
+      syncEpoch: EPOCH_1,
+      lastSeq: 1,
+      scopeHash: SCOPE_WIDE,
+      bootstrapComplete: true,
+      bootstrapPhase: "full",
+      bootstrapStartSeq: 1,
+      bootstrapCursor: null,
+      lastChecksumAt: Date.now(),
+      lastPullAt: Date.now(),
+      lastPushAt: null,
+      serverInstanceId: "srv_1",
+      protocolVersion: SYNC_SCHEMA_VERSION,
+      workspaceSchemaVersion: 1,
+    });
+
+    const docs = Array.from({ length: 150 }, (_, i) =>
+      makeDoc(asDocumentId(`doc_150_${String(i).padStart(3, "0")}`), SPC_A, `Clip ${i}`),
+    );
+    const pushedBatches: string[][] = [];
+    let pushCall = 0;
+
+    const engine = new SyncEngine({
+      namespace: "ns_150_resume",
+      replicaStore: rep,
+      outboxStore: out,
+      initialOnline: false,
+      fallbackPullIntervalMs: 0,
+      checksumCooldownMs: 600_000,
+      transport: createBaseTransport({
+        pull: (req) =>
+          Promise.resolve({
+            protocolVersion: 3,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            syncEpoch: EPOCH_1,
+            serverCurrentSeq: Math.max(1, req.lastSyncSeq),
+            scopeHash: SCOPE_WIDE,
+            entries: [],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: Math.max(1, req.lastSyncSeq),
+            workspaceSchemaVersion: 1,
+            serverInstanceId: "srv_1",
+          }),
+        push: (req) => {
+          pushCall += 1;
+          const ids = req.mutations.map((m) => getSyncOpEntityId(m.op));
+          pushedBatches.push(ids);
+          if (pushCall === 2) {
+            engine.setOnline(false);
+            return Promise.reject(new Error("Simulated offline drop on second batch"));
+          }
+          return Promise.resolve({
+            protocolVersion: 3,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            syncEpoch: EPOCH_1,
+            serverCurrentSeq: 2,
+            workspaceSchemaVersion: 1,
+            results: req.mutations.map((m) => ({
+              mutationId: m.mutationId,
+              status: "applied" as const,
+              canonicalEntityId: getSyncOpEntityId(m.op),
+              newVersion: 2,
+              syncSeq: 2,
+            })),
+          });
+        },
+      }),
+    });
+    await engine.start();
+
+    for (const d of docs) {
+      await engine.enqueueMutation({
+        op: "object.patch",
+        entityType: "document",
+        entityId: d.id,
+        expectedVersion: 1,
+        patch: { triagePatch: { archived: true } },
+      });
+    }
+    expect(await out.listMutations()).toHaveLength(150);
+
+    engine.setOnline(true);
+    await engine.syncNow().catch(() => undefined);
+
+    // First 100 acknowledged & pruned; only remaining 50 remain in Outbox
+    expect(pushedBatches[0]).toHaveLength(100);
+    expect(pushedBatches[1]).toHaveLength(50);
+    const remaining = await out.listMutations();
+    expect(remaining).toHaveLength(50);
+    expect(remaining.every((m) => m.status === "pending")).toBe(true);
+
+    // Simulated restart/reconnect -> only remaining 50 push; zero replay of committed 100
+    engine.setOnline(true);
+    await engine.syncNow();
+    expect(pushedBatches[2]).toHaveLength(50);
+    expect(new Set([...pushedBatches[0]!, ...pushedBatches[2]!]).size).toBe(150);
+    expect(pushedBatches[2]!.some((id) => pushedBatches[0]!.includes(id))).toBe(false);
+    expect(await out.listMutations()).toEqual([]);
+    await engine.stop();
+  });
+
+  test("MetadataConflictPreservesProseEdit: metadata_version_conflict settlement and KeepLocal/AcceptServer preserve pending prose.patch", async () => {
+    for (const strategy of ["keep_local", "accept_server"] as const) {
+      const rep = new MemoryReplicaStore(`ns_meta_conflict_prose_${strategy}`);
+      const out = new MemoryOutboxStore(`ns_meta_conflict_prose_${strategy}`);
+      const initialBody = "initial synchronized body";
+      const localEditedBody = "offline prose edit that must survive";
+      const doc = {
+        ...makeDoc(asDocumentId(`doc_meta_prose_${strategy}`), SPC_A, "Clip Original"),
+        contentMarkdown: initialBody,
+        contentSha256: sha256Hex(initialBody),
+        triage: { archived: false, snoozedUntil: null, markedUnread: false },
+      };
+
+      await rep.putMeta({
+        key: "primary",
+        syncEpoch: EPOCH_1,
+        lastSeq: 1,
+        scopeHash: SCOPE_WIDE,
+        bootstrapComplete: true,
+        bootstrapPhase: "full",
+        bootstrapStartSeq: 1,
+        bootstrapCursor: null,
+        lastChecksumAt: Date.now(),
+        lastPullAt: Date.now(),
+        lastPushAt: null,
+        serverInstanceId: "srv_1",
+        protocolVersion: SYNC_SCHEMA_VERSION,
+        workspaceSchemaVersion: 1,
+      });
+      await rep.applyEntriesMonotonic([
+        {
+          key: `document:${doc.id}`,
+          entityType: "document",
+          entityId: doc.id,
+          spaceId: SPC_A,
+          scopeRootType: "document",
+          scopeRootId: doc.id,
+          syncSeq: 1,
+          version: doc.version,
+          updatedAt: doc.updatedAt,
+          data: doc,
+        },
+      ]);
+
+      let serverDoc: DocumentRecord = {
+        ...doc,
+        title: "Remote Renamed Title",
+        version: 2,
+      };
+      let pushSeq = 1;
+      const transport = createBaseTransport({
+        pull: (req) =>
+          Promise.resolve({
+            protocolVersion: 3,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            syncEpoch: EPOCH_1,
+            serverCurrentSeq: Math.max(pushSeq, req.lastSyncSeq),
+            scopeHash: SCOPE_WIDE,
+            entries: [],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: Math.max(pushSeq, req.lastSyncSeq),
+            workspaceSchemaVersion: 1,
+            serverInstanceId: "srv_1",
+          }),
+        push: (req) => {
+          pushSeq += 1;
+          return Promise.resolve({
+            protocolVersion: 3,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            syncEpoch: EPOCH_1,
+            serverCurrentSeq: pushSeq,
+            workspaceSchemaVersion: 1,
+            results: req.mutations.map((m) => {
+              if (m.op.op === "object.patch" && m.op.entityType === "document") {
+                if (m.op.expectedVersion !== serverDoc.version) {
+                  return {
+                    mutationId: m.mutationId,
+                    status: "conflict" as const,
+                    canonicalEntityId: doc.id,
+                    newVersion: serverDoc.version,
+                    entity: serverDoc,
+                    conflict: {
+                      reason: "metadata_version_conflict",
+                      baseVersion: m.op.expectedVersion ?? serverDoc.version,
+                      serverVersion: serverDoc.version,
+                      ancestorMarkdown: null,
+                      serverMarkdown: serverDoc.contentMarkdown,
+                      localMarkdown: serverDoc.contentMarkdown,
+                      serverUpdatedAt: serverDoc.updatedAt,
+                      serverLastEditedByType: "human" as const,
+                    },
+                  };
+                }
+                serverDoc = {
+                  ...serverDoc,
+                  version: serverDoc.version + 1,
+                  triage: {
+                    archived: m.op.patch.triagePatch?.archived ?? serverDoc.triage?.archived ?? false,
+                    snoozedUntil: serverDoc.triage?.snoozedUntil ?? null,
+                    markedUnread: serverDoc.triage?.markedUnread ?? false,
+                  },
+                };
+                return {
+                  mutationId: m.mutationId,
+                  status: "applied" as const,
+                  canonicalEntityId: doc.id,
+                  newVersion: serverDoc.version,
+                  syncSeq: pushSeq,
+                  entity: serverDoc,
+                };
+              }
+              if (m.op.op === "prose.patch") {
+                const body = m.op.contentMarkdown ?? serverDoc.contentMarkdown;
+                serverDoc = {
+                  ...serverDoc,
+                  version: serverDoc.version + 1,
+                  contentMarkdown: body,
+                  ...(serverDoc.kind === "outline" ? {} : { contentSha256: sha256Hex(body) }),
+                };
+                return {
+                  mutationId: m.mutationId,
+                  status: "applied" as const,
+                  canonicalEntityId: doc.id,
+                  newVersion: serverDoc.version,
+                  syncSeq: pushSeq,
+                  entity: serverDoc,
+                };
+              }
+              throw new Error(`Unexpected op ${m.op.op}`);
+            }),
+          });
+        },
+      });
+
+      const engine = new SyncEngine({
+        namespace: `ns_meta_conflict_prose_${strategy}`,
+        replicaStore: rep,
+        outboxStore: out,
+        transport,
+        initialOnline: false,
+        fallbackPullIntervalMs: 0,
+        checksumCooldownMs: 600_000,
+      });
+      await engine.start();
+
+      // Queue metadata patch first, then edit prose offline
+      const metaMut = await engine.enqueueMutation({
+        op: "object.patch",
+        entityType: "document",
+        entityId: doc.id,
+        expectedVersion: 1,
+        patch: { triagePatch: { archived: true } },
+      });
+      const proseMut = await engine.enqueueMutation({
+        op: "prose.patch",
+        documentId: doc.id,
+        baseVersion: 1,
+        baseContentSha256: sha256Hex(initialBody),
+        contentMarkdown: localEditedBody,
+        referencedAttachmentIds: [],
+      });
+
+      engine.setOnline(true);
+      await engine.syncNow();
+
+      // Metadata patch hit conflict, while pending prose.patch MUST still be preserved in outbox!
+      const afterConflict = await out.listMutations();
+      expect(afterConflict.map((m) => [m.mutationId, m.status])).toEqual([
+        [metaMut.mutationId, "conflict"],
+        [proseMut.mutationId, "pending"],
+      ]);
+      const retainedProse = afterConflict.find((m) => m.mutationId === proseMut.mutationId);
+      expect(retainedProse?.op.op === "prose.patch" ? retainedProse.op.contentMarkdown : null).toBe(
+        localEditedBody,
+      );
+
+      if (strategy === "keep_local") {
+        await engine.resolveConflictKeepLocal(metaMut.mutationId);
+        const queuedAfterKeepLocal = await out.listMutations();
+        expect(queuedAfterKeepLocal.some((m) => m.mutationId === proseMut.mutationId)).toBe(true);
+        await engine.syncNow();
+        expect(await out.listMutations()).toEqual([]);
+        const finalDoc = await rep.getEntity<DocumentRecord>("document", doc.id);
+        expect(finalDoc?.data.triage?.archived).toBe(true);
+        expect(finalDoc?.data.contentMarkdown).toBe(localEditedBody);
+      } else {
+        await engine.resolveConflictAcceptServer(metaMut.mutationId);
+        const afterAccept = await out.listMutations();
+        // Server metadata stays unarchived, while pending prose.patch stays intact and overlays replica immediately
+        expect(afterAccept.map((m) => [m.mutationId, m.status])).toEqual([
+          [proseMut.mutationId, "pending"],
+        ]);
+        const overlayDoc = await rep.getEntity<DocumentRecord>("document", doc.id);
+        expect(overlayDoc?.data.title).toBe("Remote Renamed Title");
+        expect(overlayDoc?.data.triage?.archived).toBe(false);
+        expect(overlayDoc?.data.contentMarkdown).toBe(localEditedBody);
+
+        await engine.syncNow();
+        expect(await out.listMutations()).toEqual([]);
+        const syncedDoc = await rep.getEntity<DocumentRecord>("document", doc.id);
+        expect(syncedDoc?.data.title).toBe("Remote Renamed Title");
+        expect(syncedDoc?.data.triage?.archived).toBe(false);
+        expect(syncedDoc?.data.contentMarkdown).toBe(localEditedBody);
+      }
+      await engine.stop();
+    }
+  });
+
+  test("OfflineProseThenMetadataPatch: offline prose.patch followed by archive object.patch syncs cleanly when no external edit occurred, and conflicts when external edit occurred", async () => {
+    for (const hasConcurrentExternalEdit of [false, true] as const) {
+      const rep = new MemoryReplicaStore(`ns_prose_then_meta_${String(hasConcurrentExternalEdit)}`);
+      const out = new MemoryOutboxStore(`ns_prose_then_meta_${String(hasConcurrentExternalEdit)}`);
+      const initialBody = "initial body";
+      const editedBody = "offline edited prose body";
+      const doc = {
+        ...makeDoc(asDocumentId(`doc_prose_then_meta_${String(hasConcurrentExternalEdit)}`), SPC_A, "Clip Draft"),
+        contentMarkdown: initialBody,
+        contentSha256: sha256Hex(initialBody),
+        triage: { archived: false, snoozedUntil: null, markedUnread: false },
+      };
+
+      await rep.putMeta({
+        key: "primary",
+        syncEpoch: EPOCH_1,
+        lastSeq: 1,
+        scopeHash: SCOPE_WIDE,
+        bootstrapComplete: true,
+        bootstrapPhase: "full",
+        bootstrapStartSeq: 1,
+        bootstrapCursor: null,
+        lastChecksumAt: Date.now(),
+        lastPullAt: Date.now(),
+        lastPushAt: null,
+        serverInstanceId: "srv_1",
+        protocolVersion: SYNC_SCHEMA_VERSION,
+        workspaceSchemaVersion: 1,
+      });
+      await rep.applyEntriesMonotonic([
+        {
+          key: `document:${doc.id}`,
+          entityType: "document",
+          entityId: doc.id,
+          spaceId: SPC_A,
+          scopeRootType: "document",
+          scopeRootId: doc.id,
+          syncSeq: 1,
+          version: 1,
+          updatedAt: doc.updatedAt,
+          data: doc,
+        },
+      ]);
+
+      let serverDoc: DocumentRecord = {
+        ...doc,
+        // External edit already bumped title & version to 2 on server before prose.patch arrives -> version goes 2 -> 3
+        version: hasConcurrentExternalEdit ? 2 : 1,
+        title: hasConcurrentExternalEdit ? "Remote External Title" : doc.title,
+      };
+      let seq = 1;
+      const pushBatches: Array<Array<{ op: string; expectedVersion?: number | undefined }>> = [];
+      const engine = new SyncEngine({
+        namespace: `ns_prose_then_meta_${String(hasConcurrentExternalEdit)}`,
+        replicaStore: rep,
+        outboxStore: out,
+        initialOnline: false,
+        fallbackPullIntervalMs: 0,
+        checksumCooldownMs: 600_000,
+        transport: createBaseTransport({
+          pull: (req) =>
+            Promise.resolve({
+              protocolVersion: 3,
+              entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+              syncEpoch: EPOCH_1,
+              serverCurrentSeq: Math.max(seq, req.lastSyncSeq),
+              scopeHash: SCOPE_WIDE,
+              entries: [],
+              hasMore: false,
+              nextCursor: null,
+              appliedSeq: Math.max(seq, req.lastSyncSeq),
+              workspaceSchemaVersion: 1,
+              serverInstanceId: "srv_1",
+            }),
+          push: (req) => {
+            pushBatches.push(
+              req.mutations.map((m) => ({
+                op: m.op.op,
+                expectedVersion: m.op.op === "object.patch" ? m.op.expectedVersion : undefined,
+              })),
+            );
+            seq += 1;
+            return Promise.resolve({
+              protocolVersion: 3,
+              entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+              syncEpoch: EPOCH_1,
+              serverCurrentSeq: seq,
+              workspaceSchemaVersion: 1,
+              results: req.mutations.map((m) => {
+                if (m.op.op === "prose.patch") {
+                  const body = m.op.contentMarkdown ?? serverDoc.contentMarkdown;
+                  serverDoc = {
+                    ...serverDoc,
+                    version: serverDoc.version + 1,
+                    contentMarkdown: body,
+                    ...(serverDoc.kind === "outline" ? {} : { contentSha256: sha256Hex(body) }),
+                  };
+                  return {
+                    mutationId: m.mutationId,
+                    status: "applied" as const,
+                    canonicalEntityId: doc.id,
+                    newVersion: serverDoc.version,
+                    syncSeq: seq,
+                    entity: serverDoc,
+                  };
+                }
+                if (m.op.op === "object.patch" && m.op.entityType === "document") {
+                  if (m.op.expectedVersion !== serverDoc.version) {
+                    return {
+                      mutationId: m.mutationId,
+                      status: "conflict" as const,
+                      canonicalEntityId: doc.id,
+                      newVersion: serverDoc.version,
+                      entity: serverDoc,
+                      conflict: {
+                        reason: "metadata_version_conflict",
+                        baseVersion: m.op.expectedVersion ?? serverDoc.version,
+                        serverVersion: serverDoc.version,
+                        ancestorMarkdown: null,
+                        serverMarkdown: serverDoc.contentMarkdown,
+                        localMarkdown: serverDoc.contentMarkdown,
+                      },
+                    };
+                  }
+                  serverDoc = {
+                    ...serverDoc,
+                    version: serverDoc.version + 1,
+                    triage: {
+                      archived: m.op.patch.triagePatch?.archived ?? serverDoc.triage?.archived ?? false,
+                      snoozedUntil: serverDoc.triage?.snoozedUntil ?? null,
+                      markedUnread: serverDoc.triage?.markedUnread ?? false,
+                    },
+                  };
+                  return {
+                    mutationId: m.mutationId,
+                    status: "applied" as const,
+                    canonicalEntityId: doc.id,
+                    newVersion: serverDoc.version,
+                    syncSeq: seq,
+                    entity: serverDoc,
+                  };
+                }
+                throw new Error(`Unexpected op ${m.op.op}`);
+              }),
+            });
+          },
+        }),
+      });
+      await engine.start();
+
+      // Offline step 1: edit prose, step 2: archive in inbox using stale local version 1
+      await engine.enqueueMutation({
+        op: "prose.patch",
+        documentId: doc.id,
+        baseVersion: 1,
+        baseContentSha256: sha256Hex(initialBody),
+        contentMarkdown: editedBody,
+        referencedAttachmentIds: [],
+      });
+      await engine.enqueueMutation({
+        op: "object.patch",
+        entityType: "document",
+        entityId: doc.id,
+        expectedVersion: 1,
+        patch: { triagePatch: { archived: true } },
+      });
+
+      engine.setOnline(true);
+      await engine.syncNow();
+
+      if (!hasConcurrentExternalEdit) {
+        expect(pushBatches).toEqual([
+          [{ op: "prose.patch", expectedVersion: undefined }],
+          [{ op: "object.patch", expectedVersion: 2 }],
+        ]);
+        expect(await out.listMutations()).toEqual([]);
+        const finalDoc = await rep.getEntity<DocumentRecord>("document", doc.id);
+        expect(finalDoc?.data.version).toBe(3);
+        expect(finalDoc?.data.contentMarkdown).toBe(editedBody);
+        expect(finalDoc?.data.triage?.archived).toBe(true);
+      } else {
+        // Server jumped 1 -> 2 -> 3 due to external edit; metadata expectedVersion stayed 1 and rightly conflicted!
+        expect(pushBatches).toEqual([
+          [{ op: "prose.patch", expectedVersion: undefined }],
+          [{ op: "object.patch", expectedVersion: 1 }],
+        ]);
+        const conflicts = await out.listMutations({ status: "conflict" });
+        expect(conflicts).toHaveLength(1);
+        expect(conflicts[0]?.conflictDetail?.reason).toBe("metadata_version_conflict");
+        expect(conflicts[0]?.conflictDetail?.baseVersion).toBe(1);
+        expect(conflicts[0]?.conflictDetail?.serverVersion).toBe(3);
+      }
+      await engine.stop();
+    }
+  });
 });

@@ -172,8 +172,20 @@ export function createTextProcessor(): BlobProcessor {
 }
 
 const IMAGE_HEADER_LIMIT = 64 * 1024;
+const IMAGE_OCR_MAX_BYTES = 25 * 1024 * 1024;
+const AUTO_IMAGE_OCR_MIMES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/jpg",
+  "image/gif",
+  "image/webp",
+]);
 
-interface ImageDimensions {
+export function isAutoImageOcrMime(mimeType: string): boolean {
+  return AUTO_IMAGE_OCR_MIMES.has(baseMime(mimeType));
+}
+
+export interface ImageDimensions {
   readonly format: "png" | "jpeg" | "gif" | "webp";
   readonly width: number;
   readonly height: number;
@@ -263,13 +275,59 @@ function readU32LE(bytes: Uint8Array, offset: number): number {
   );
 }
 
-export function createImageProcessor(): BlobProcessor {
+export type ImageOcrExtractor = (
+  ctx: BlobProcessorContext,
+  metadata: ImageDimensions,
+) => Promise<string | null | undefined> | string | null | undefined;
+
+export interface ImageProcessorOptions {
+  /** Optional async vision/OCR extraction seam; runs strictly outside `kernel.withTx`. */
+  readonly ocrExtract?: ImageOcrExtractor | undefined;
+  readonly maxOcrBytes?: number | undefined;
+  readonly timeoutMs?: number | undefined;
+}
+
+function isAbortLikeError(err: unknown): boolean {
+  return (
+    err instanceof Error &&
+    (err.name === "AbortError" || err.name === "TimeoutError")
+  );
+}
+
+async function runImageOcrExtraction(
+  ctx: BlobProcessorContext,
+  metadata: ImageDimensions,
+  options: ImageProcessorOptions,
+): Promise<string | null> {
+  if (!options.ocrExtract) return null;
+  const maxOcrBytes = options.maxOcrBytes ?? IMAGE_OCR_MAX_BYTES;
+  if (ctx.bytes.byteLength > maxOcrBytes) {
+    fail("EXTRACTION_LIMIT_EXCEEDED");
+  }
+  assertDeadline(ctx.signal);
+  let rawText: string | null | undefined;
+  try {
+    rawText = await options.ocrExtract(ctx, metadata);
+  } catch (err) {
+    if (err instanceof BlobProcessorError) throw err;
+    if (ctx.signal?.aborted || isAbortLikeError(err)) {
+      fail("EXTRACTION_TIMEOUT");
+    }
+    fail("EXTRACTION_FAILED");
+  }
+  assertDeadline(ctx.signal);
+  if (typeof rawText !== "string") return null;
+  const clipped = rawText.trim().slice(0, TEXT_MAX_CHARS);
+  return clipped.length > 0 ? clipped : null;
+}
+
+export function createImageProcessor(options: ImageProcessorOptions = {}): BlobProcessor {
   return {
     kind: "metadata",
-    maxBytes: IMAGE_HEADER_LIMIT,
-    timeoutMs: 15_000,
+    maxBytes: options.maxOcrBytes ?? IMAGE_OCR_MAX_BYTES,
+    timeoutMs: options.timeoutMs ?? 30_000,
     match: (mimeType) => baseMime(mimeType).startsWith("image/"),
-    process(ctx) {
+    async process(ctx) {
       assertDeadline(ctx.signal);
       if (ctx.bytes.byteLength === 0) fail("EXTRACTION_FAILED");
       const header = ctx.bytes.subarray(0, Math.min(ctx.bytes.byteLength, IMAGE_HEADER_LIMIT));
@@ -281,7 +339,19 @@ export function createImageProcessor(): BlobProcessor {
         byteSize: ctx.bytes.byteLength,
         mimeType: ctx.mimeType,
       });
-      return { derivatives: [{ kind: "metadata", ...payload }] };
+      const derivatives: BlobDerivativePayload[] = [{ kind: "metadata", ...payload }];
+      const ocrText = await runImageOcrExtraction(ctx, parsed, options);
+      if (ocrText) {
+        derivatives.push({
+          kind: "extracted_text",
+          payloadJson: JSON.stringify(ocrText),
+          byteSize: Buffer.byteLength(ocrText, "utf8"),
+        });
+      }
+      return {
+        derivatives,
+        ...(ocrText ? { indexText: ocrText } : {}),
+      };
     },
   };
 }

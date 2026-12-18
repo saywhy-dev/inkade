@@ -1,10 +1,12 @@
 import {
   asSpaceId,
+  extractCaptureSourceMeta,
   getDocumentInboxSnoozedUntil,
   isDocumentInboxUnread,
   isInboxArchivedDocument,
   isInboxSnoozeActive,
   isSystemInternalDocument,
+  resolveCaptureOriginGroup,
   type AdeThreadBinding,
   type AgentBriefingRunRecord,
   type AuditBatchId,
@@ -288,6 +290,8 @@ export function filterCommentReplyEntries(
     readonly excludeSpaceIds?: readonly string[] | undefined;
     readonly docKinds?: readonly string[] | undefined;
     readonly excludeDocKinds?: readonly string[] | undefined;
+    readonly originGroups?: readonly string[] | undefined;
+    readonly excludeOriginGroups?: readonly string[] | undefined;
     readonly docsById?: ReadonlyMap<DocumentId, DocumentSummary> | undefined;
   } = {},
 ): readonly InboxCommentReplyEntry[] {
@@ -296,14 +300,28 @@ export function filterCommentReplyEntries(
     if (options.unreadOnly && item.isRead) return false;
     if (options.spaceIds?.length && !options.spaceIds.includes(item.spaceId)) return false;
     if (options.excludeSpaceIds?.includes(item.spaceId)) return false;
-    const targetDocKind =
-      item.targetType === "document"
-        ? options.docsById?.get(item.targetId as DocumentId)?.kind
-        : undefined;
+    const targetDoc =
+      item.targetType === "document" ? options.docsById?.get(item.targetId as DocumentId) : undefined;
+    const targetDocKind = targetDoc?.kind;
     if (options.docKinds?.length && (!targetDocKind || !options.docKinds.includes(targetDocKind))) {
       return false;
     }
     if (targetDocKind && options.excludeDocKinds?.includes(targetDocKind)) return false;
+    const captureMeta = targetDoc
+      ? extractCaptureSourceMeta(targetDoc.sourceMeta, targetDoc.sourceUrl)
+      : null;
+    const targetOriginGroup = captureMeta
+      ? resolveCaptureOriginGroup(captureMeta.captureSource)
+      : undefined;
+    if (
+      options.originGroups?.length &&
+      (!targetOriginGroup || !options.originGroups.includes(targetOriginGroup))
+    ) {
+      return false;
+    }
+    if (targetOriginGroup && options.excludeOriginGroups?.includes(targetOriginGroup)) {
+      return false;
+    }
     if (!q) return true;
     return (
       item.targetTitle.toLowerCase().includes(q) ||

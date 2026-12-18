@@ -63,6 +63,7 @@ export interface EngineContextCallbacks {
   readonly getLocalDraftCompatibilityInfos: () => readonly UncommittedDraftCompatibilityInfo[];
   readonly discardLocalDrafts?: () => void;
   readonly onReplicaDelta?: ((delta: SyncReplicaDeltaEvent) => void) | undefined;
+  readonly onAppliedMutationVersion?: ((mutationId: string, version: number) => void) | undefined;
 }
 
 function createObservedReplicaStore(
@@ -267,6 +268,7 @@ export function createEngineContext(
         ...(detail !== undefined ? { detail } : {}),
       }),
     refreshState: callbacks.refreshState,
+    onAppliedMutationVersion: callbacks.onAppliedMutationVersion,
     emitLocalProjection: async (event) => {
       if (options.onLocalProjection) {
         await options.onLocalProjection(event);

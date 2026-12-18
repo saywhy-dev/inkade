@@ -19,7 +19,6 @@ import { enUS } from "@inkade/i18n";
 import { InkadeClient, type FetchLike } from "@inkade/sdk";
 import { InkadeSdkProvider } from "@inkade/sdk/react";
 import { resolveBindingEndActionKind } from "../../components/threads/threads-helpers.ts";
-import { useMobileInboxActions } from "./useMobileInboxActions.ts";
 import {
   createMockInkadeFetch,
   type MobileScreenSeedData,
@@ -32,6 +31,7 @@ import {
 } from "../../test-utils/rn-screen-harness.tsx";
 
 let InboxTabScreen: React.ComponentType;
+let useMobileInboxActions: typeof import("./useMobileInboxActions.ts").useMobileInboxActions;
 let activeScreen: RenderedMobileScreen | null = null;
 
 function InboxWithCustomWhoami({
@@ -79,6 +79,7 @@ function InboxWithCustomWhoami({
 beforeAll(async () => {
   await ensureRnModuleMocks();
   InboxTabScreen = (await import("../../../app/(tabs)/inbox.tsx")).default;
+  useMobileInboxActions = (await import("./useMobileInboxActions.ts")).useMobileInboxActions;
 });
 
 afterEach(async () => {
@@ -815,5 +816,68 @@ describe("Inbox decision center — approvals (options[] & adjusted), conflicts,
     expect(
       screen.seedState.documents.find((d) => d.id === snoozedDigestDoc.id)?.triage?.snoozedUntil,
     ).toBe(tomorrowIso);
+  });
+
+  test("forwards expectedVersion: doc.version on every mobile document triage action", async () => {
+    const baseSeed = createMobileSeedState();
+    const versionedClip = {
+      ...baseSeed.documents[0]!,
+      id: asDocumentId("doc_mob_ver_lock"),
+      kind: "clip" as const,
+      spaceId: asSpaceId("spc_inbox"),
+      title: "Mobile Versioned Clip",
+      version: 5,
+      triage: { archived: false, snoozedUntil: null, markedUnread: false },
+    };
+    const targetSpace: Space =
+      baseSeed.spaces.find((s) => s.id !== versionedClip.spaceId && s.archivedAt === null) ??
+      baseSeed.spaces[0]!;
+
+    let actions: ReturnType<typeof useMobileInboxActions> | null = null;
+    function Probe(): React.ReactElement {
+      actions = useMobileInboxActions();
+      return <InboxTabScreen />;
+    }
+
+    const screen = await renderMobileScreen(<Probe />, {
+      seedData: { documents: [versionedClip] },
+    });
+    activeScreen = screen;
+
+    const readMergedPatchOp = async () => {
+      const pending = await screen.outboxStore.listMutations();
+      expect(pending).toHaveLength(1);
+      const op = pending[0]!.op;
+      if (op.op !== "object.patch" || op.entityType !== "document") {
+        throw new Error(`Expected document object.patch op, got ${op.op}`);
+      }
+      return op;
+    };
+
+    await actions!.archiveDoc(versionedClip);
+    let patchOp = await readMergedPatchOp();
+    expect(patchOp.expectedVersion).toBe(5);
+    expect(patchOp.patch.triagePatch).toMatchObject({ archived: true });
+
+    await actions!.moveToSpace(versionedClip, targetSpace);
+    patchOp = await readMergedPatchOp();
+    expect(patchOp.expectedVersion).toBe(5);
+    expect(patchOp.patch.spaceId).toBe(targetSpace.id);
+
+    await actions!.snoozeForLater(versionedClip);
+    patchOp = await readMergedPatchOp();
+    expect(patchOp.expectedVersion).toBe(5);
+    expect(typeof (patchOp.patch.triagePatch as { snoozedUntil?: unknown } | undefined)?.snoozedUntil).toBe("string");
+
+    await actions!.unsnoozeDoc(versionedClip);
+    patchOp = await readMergedPatchOp();
+    expect(patchOp.expectedVersion).toBe(5);
+    expect(patchOp.patch.triagePatch).toMatchObject({ snoozedUntil: null });
+
+    const saved = await actions!.saveArchiveNote(versionedClip, "follow up");
+    expect(saved).toBe(true);
+    patchOp = await readMergedPatchOp();
+    expect(patchOp.expectedVersion).toBe(5);
+    expect(patchOp.patch.triagePatch).toMatchObject({ noteMarkdown: "follow up" });
   });
 });

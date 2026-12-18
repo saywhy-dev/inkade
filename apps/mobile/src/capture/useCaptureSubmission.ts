@@ -19,7 +19,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useInkadeClient } from "../api/client.ts";
 import {
   applyCaptureTemplate,
@@ -43,10 +43,24 @@ import {
   bindCaptureAttachments,
   pickAndImportFile,
   pickAndUploadPhoto,
+  resolveVoiceTranscribePayloadOptions,
+  resolveVoiceTranscribeTarget,
   startVoiceRecording,
   transcribeVoiceCapture,
   type CaptureUploadedAttachment,
 } from "./capture-media-executors.ts";
+import {
+  claimOfflineVoiceCaptureFlight,
+  discardQueuedVoiceCapture,
+  enqueueQueuedVoiceCapture,
+  getQueuedVoiceCaptureForCurrentSession,
+  invalidateCachesAfterVoiceIngest,
+  registerActiveCaptureComposer,
+  releaseOfflineVoiceCaptureFlight,
+  updateQueuedVoiceCaptureSnapshot,
+  type QueuedVoiceCaptureRecord,
+  type QueuedVoiceCaptureSnapshot,
+} from "./offline-voice-queue.ts";
 import {
   dismissCaptureScreen,
   executeClipCapture,
@@ -55,6 +69,10 @@ import {
   executeDocumentCapture,
   executeTaskCapture,
 } from "./capture-submit-executors.ts";
+import {
+  isExternalShareCaptureParams,
+  resolveMobileCaptureClient,
+} from "./capture-source-meta.ts";
 import {
   CaptureMediaTooLargeError,
   resolveCaptureMediaAdapter,
@@ -167,6 +185,8 @@ async function runCaptureSubmit(params: {
   readonly form: CaptureFormState;
   readonly cleanContent: string;
   readonly tags: readonly string[];
+  readonly isShareCapture: boolean;
+  readonly hasPhotoAttachments: boolean;
   readonly defaultSpaceId: SpaceId | undefined;
   readonly client: ReturnType<typeof useInkadeClient>;
   readonly isOnline: boolean;
@@ -179,6 +199,8 @@ async function runCaptureSubmit(params: {
     form,
     cleanContent,
     tags,
+    isShareCapture,
+    hasPhotoAttachments,
     defaultSpaceId,
     client,
     isOnline,
@@ -212,12 +234,17 @@ async function runCaptureSubmit(params: {
       form.mode === "article"
         ? ("mobile.capture.createdArticleToast" as const)
         : ("mobile.capture.createdOutlineToast" as const);
+    const trimmedUrl = form.url.trim();
+    const safeUrl = isStrictHttpUrl(trimmedUrl) ? trimmedUrl : "";
     const outcome = await executeDocumentCapture({
       kind: resolveCaptureDocumentKind(form.mode),
       toastKey,
       cleanContent,
       rawTitle: form.title,
       tags,
+      ...(safeUrl ? { sourceUrl: safeUrl } : {}),
+      isShareCapture,
+      hasPhotoAttachments,
       defaultSpaceId,
       client,
       isOnline,
@@ -241,6 +268,7 @@ async function runCaptureSubmit(params: {
         rawTitle: form.title,
         tags,
         spaceId: defaultSpaceId,
+        isShareCapture,
         client,
         isOnline,
         hapticsEnabled,
@@ -270,6 +298,8 @@ async function runCaptureSubmit(params: {
     cleanUrl: form.url.trim(),
     rawTitle: form.title,
     tags,
+    isShareCapture,
+    hasPhotoAttachments,
     defaultSpaceId,
     client,
     isOnline,
@@ -302,20 +332,35 @@ export function useCaptureSubmission(
 
   const mediaAdapter = resolveCaptureMediaAdapter(options.mediaAdapter);
   const formState = useCaptureFormState(params);
+  const isShareCapture = useMemo(
+    () =>
+      isExternalShareCaptureParams({
+        url: params.url,
+        text: params.text,
+        title: params.title,
+      }),
+    [params.text, params.title, params.url],
+  );
   const [submitting, setSubmitting] = useState(false);
   const [mediaBusyAction, setMediaBusyAction] = useState<CaptureMediaAction | null>(null);
   const mediaBusyRef = useRef<CaptureMediaAction | null>(null);
   const [voiceSession, setVoiceSession] = useState<NativeVoiceRecording | null>(null);
   const voiceSessionRef = useRef<NativeVoiceRecording | null>(null);
-  const offlineQueuedVoiceAssetRef = useRef<NativeMediaAsset | null>(null);
+  const [queuedVoice, setQueuedVoice] = useState<QueuedVoiceCaptureRecord | null>(
+    () => getQueuedVoiceCaptureForCurrentSession()?.record ?? null,
+  );
+  const autoAttemptedQueueIdsRef = useRef<Set<string>>(new Set());
   const isMountedRef = useRef(true);
   const [pendingAttachments, setPendingAttachments] = useState<readonly CaptureUploadedAttachment[]>([]);
+  const pendingAttachmentsRef = useRef(pendingAttachments);
   const mutations = useCaptureMutations();
 
   useEffect(() => {
     isMountedRef.current = true;
+    const unregisterComposer = registerActiveCaptureComposer();
     return () => {
       isMountedRef.current = false;
+      unregisterComposer();
       const activeVoice = voiceSessionRef.current;
       voiceSessionRef.current = null;
       if (activeVoice) {
@@ -344,37 +389,30 @@ export function useCaptureSubmission(
     client,
     isOnline,
     target: formState.form.target,
+    captureMorphMode: formState.form.mode,
     spaceId: defaultSpaceId,
     title: formState.form.title.trim() || undefined,
     tags: parseTagListInput(formState.form.tagsRaw),
+    userNotesMarkdown: formState.form.content.trim() || undefined,
     hapticsEnabled,
-    hasDraftContentOrAttachments:
-      formState.form.content.trim().length > 0 || pendingAttachments.length > 0,
+    hasAttachments: pendingAttachments.length > 0,
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    pendingAttachmentsRef.current = pendingAttachments;
     latestVoiceContextRef.current = {
       client,
       isOnline,
       target: formState.form.target,
+      captureMorphMode: formState.form.mode,
       spaceId: defaultSpaceId,
       title: formState.form.title.trim() || undefined,
       tags: parseTagListInput(formState.form.tagsRaw),
+      userNotesMarkdown: formState.form.content.trim() || undefined,
       hapticsEnabled,
-      hasDraftContentOrAttachments:
-        formState.form.content.trim().length > 0 || pendingAttachments.length > 0,
+      hasAttachments: pendingAttachments.length > 0,
     };
-  }, [
-    client,
-    defaultSpaceId,
-    formState.form.content,
-    formState.form.tagsRaw,
-    formState.form.target,
-    formState.form.title,
-    hapticsEnabled,
-    isOnline,
-    pendingAttachments.length,
-  ]);
+  });
 
   const setField = useCallback(
     <K extends keyof CaptureFormState>(field: K, value: CaptureFormState[K]) => {
@@ -501,104 +539,208 @@ export function useCaptureSubmission(
   ]);
 
   const runVoiceTranscription = useCallback(
-    async (asset: NativeMediaAsset): Promise<void> => {
-      if (mediaBusyRef.current !== null || voiceSessionRef.current !== null) return;
+    async (
+      asset: NativeMediaAsset,
+      existingQueued?: QueuedVoiceCaptureRecord | null,
+    ): Promise<{ readonly ok: boolean; readonly queuedOffline: boolean }> => {
+      if (mediaBusyRef.current !== null || voiceSessionRef.current !== null) {
+        return { ok: false, queuedOffline: false };
+      }
       mediaBusyRef.current = "voice";
       if (isMountedRef.current) setMediaBusyAction("voice");
       try {
         const latest = latestVoiceContextRef.current;
+        const rawNotes = latest.userNotesMarkdown ?? existingQueued?.snapshot.userNotesMarkdown;
+        const mergeOpts = resolveVoiceTranscribePayloadOptions({
+          mode: existingQueued?.snapshot.mode,
+          userNotesMarkdown: rawNotes,
+        });
+        const activeSnapshot: QueuedVoiceCaptureSnapshot = {
+          target: latest.target,
+          captureMorphMode: latest.captureMorphMode,
+          spaceId: latest.spaceId,
+          title: latest.title,
+          tags: latest.tags,
+          userNotesMarkdown: mergeOpts.userNotesMarkdown,
+          mode: mergeOpts.mode,
+          captureSource: existingQueued?.snapshot.captureSource ?? "mobile_voice",
+          captureClient: existingQueued?.snapshot.captureClient ?? resolveMobileCaptureClient(),
+        };
         const result = await transcribeVoiceCapture({
           asset,
           client: latest.client,
           isOnline: latest.isOnline,
-          target: latest.target,
-          spaceId: latest.spaceId,
-          title: latest.title,
-          tags: latest.tags,
+          target: activeSnapshot.target,
+          captureMorphMode: activeSnapshot.captureMorphMode,
+          mode: activeSnapshot.mode,
+          userNotesMarkdown: activeSnapshot.userNotesMarkdown,
+          spaceId: activeSnapshot.spaceId,
+          title: activeSnapshot.title,
+          tags: activeSnapshot.tags,
+          captureSource: activeSnapshot.captureSource,
+          captureClient: activeSnapshot.captureClient,
           showToast,
           t,
           onRetry: () => {
-            void runVoiceTranscription(asset);
+            void runVoiceTranscription(asset, existingQueued);
           },
         });
         if (result.ok && result.result) {
-          if (offlineQueuedVoiceAssetRef.current === asset) {
-            offlineQueuedVoiceAssetRef.current = null;
+          if (existingQueued) {
+            await discardQueuedVoiceCapture(existingQueued.id, { deleteFile: false });
+            if (isMountedRef.current) setQueuedVoice(null);
           }
-          const invalidations =
-            latest.target === "daily"
-              ? [
-                  ...inkadeInvalidations.documentChanged(queryClient, { kind: "outline" }),
-                  ...inkadeInvalidations.outlineChanged(queryClient),
-                ]
-              : inkadeInvalidations.documentChanged(queryClient);
-          await Promise.all(invalidations).catch(() => {
-            /* Best-effort cache invalidation after audio ingest. */
+          const resolvedTarget = resolveVoiceTranscribeTarget(
+            activeSnapshot.target,
+            activeSnapshot.captureMorphMode,
+            result.mode === "merge_notes",
+          );
+          await invalidateCachesAfterVoiceIngest({
+            queryClient,
+            resolvedTarget,
+            result: result.result,
           });
-          if (!isMountedRef.current) return;
+          if (!isMountedRef.current) return { ok: true, queuedOffline: false };
           useAppStore.getState().bumpWebRefresh();
-          showToast({
-            message:
-              latest.target === "daily"
-                ? t("mobile.capture.savedDailyToast")
-                : t("mobile.capture.savedInboxToast"),
-            tone: "success",
-          });
-          void triggerOutcomeHaptic(latest.hapticsEnabled, "success");
-          const currentLatest = latestVoiceContextRef.current;
-          if (!currentLatest.hasDraftContentOrAttachments) {
-            dismissCaptureScreen();
+
+          const docId = result.result.document?.id;
+          let boundPendingAll = false;
+          if (docId && resolvedTarget === "clip" && pendingAttachmentsRef.current.length > 0 && latest.client) {
+            const bindOutcome = await bindCaptureAttachments({
+              client: latest.client,
+              isOnline: true,
+              target: { entityType: "document", entityId: docId },
+              attachments: pendingAttachmentsRef.current,
+              showToast,
+              t,
+            });
+            if (bindOutcome.failureCount === 0 && isMountedRef.current) {
+              setPendingAttachments([]);
+              boundPendingAll = true;
+            }
           }
-          return;
+
+          let toastMessage = t("mobile.capture.savedInboxToast");
+          if (result.mode === "merge_notes") {
+            toastMessage = t("mobile.capture.voiceMergedToast");
+          } else if (resolvedTarget === "daily") {
+            toastMessage = t("mobile.capture.savedDailyToast");
+          }
+          showToast({ message: toastMessage, tone: "success" });
+          void triggerOutcomeHaptic(latest.hapticsEnabled, "success");
+
+          const currentLatest = latestVoiceContextRef.current;
+          const hasUnmergedNewDraft =
+            Boolean(currentLatest.userNotesMarkdown) &&
+            currentLatest.userNotesMarkdown !== activeSnapshot.userNotesMarkdown;
+          const hasRemainingAttachments = currentLatest.hasAttachments && !boundPendingAll;
+          if (!hasUnmergedNewDraft && !hasRemainingAttachments) {
+            if (
+              (activeSnapshot.captureMorphMode === "article" ||
+                activeSnapshot.captureMorphMode === "outline") &&
+              resolvedTarget === "clip" &&
+              docId
+            ) {
+              router.replace(buildMobileDocumentRoutePath(docId, { mode: "edit" }));
+            } else {
+              dismissCaptureScreen();
+            }
+          }
+          return { ok: true, queuedOffline: false };
         }
+
+        if (!result.ok && !result.persistedAsset && existingQueued) {
+          await discardQueuedVoiceCapture(existingQueued.id, { deleteFile: false });
+          if (isMountedRef.current) setQueuedVoice(null);
+          return { ok: false, queuedOffline: false };
+        }
+
         if (result.persistedAsset && (!latest.isOnline || !latest.client)) {
-          offlineQueuedVoiceAssetRef.current = result.persistedAsset;
+          if (queuedVoice && (!existingQueued || existingQueued.id !== queuedVoice.id)) {
+            await discardQueuedVoiceCapture(queuedVoice.id, {
+              deleteFile: queuedVoice.asset.uri !== result.persistedAsset.uri,
+            });
+          }
+          const saved = existingQueued
+            ? updateQueuedVoiceCaptureSnapshot(existingQueued.id, activeSnapshot)
+            : enqueueQueuedVoiceCapture(result.persistedAsset, activeSnapshot);
+          if (isMountedRef.current) setQueuedVoice(saved);
+          return { ok: false, queuedOffline: true };
         }
+        return { ok: false, queuedOffline: false };
       } finally {
         mediaBusyRef.current = null;
         if (isMountedRef.current) setMediaBusyAction(null);
       }
     },
-    [queryClient, showToast, t],
+    [queryClient, queuedVoice, showToast, t],
   );
 
   useEffect(() => {
-    if (!isOnline || !client || mediaBusyAction !== null || voiceSession !== null) return;
-    const queuedAsset = offlineQueuedVoiceAssetRef.current;
-    if (!queuedAsset) return;
-    offlineQueuedVoiceAssetRef.current = null;
-    void runVoiceTranscription(queuedAsset);
-  }, [client, isOnline, mediaBusyAction, runVoiceTranscription, voiceSession]);
+    if (!isOnline) {
+      autoAttemptedQueueIdsRef.current.clear();
+    }
+  }, [isOnline]);
+
+  useEffect(() => {
+    if (!isOnline || !client || mediaBusyAction !== null || voiceSession !== null || !queuedVoice) {
+      return;
+    }
+    if (autoAttemptedQueueIdsRef.current.has(queuedVoice.id)) return;
+    if (!claimOfflineVoiceCaptureFlight(queuedVoice.id)) return;
+    autoAttemptedQueueIdsRef.current.add(queuedVoice.id);
+    const entry = getQueuedVoiceCaptureForCurrentSession();
+    if (!entry || entry.record.id !== queuedVoice.id) {
+      releaseOfflineVoiceCaptureFlight(queuedVoice.id);
+      setQueuedVoice(entry?.record ?? null);
+      return;
+    }
+    void runVoiceTranscription(entry.asset, entry.record).finally(() => {
+      releaseOfflineVoiceCaptureFlight(queuedVoice.id);
+    });
+  }, [client, isOnline, mediaBusyAction, queuedVoice, runVoiceTranscription, voiceSession]);
+
+  const handleDiscardQueuedVoice = useCallback(async (): Promise<void> => {
+    if (!queuedVoice) return;
+    await discardQueuedVoiceCapture(queuedVoice.id, { deleteFile: true });
+    if (isMountedRef.current) setQueuedVoice(null);
+  }, [queuedVoice]);
+
+  const stopActiveVoiceRecording = useCallback(async (): Promise<NativeMediaAsset | null> => {
+    const activeSession = voiceSessionRef.current;
+    if (!activeSession) return null;
+    mediaBusyRef.current = "voice";
+    setMediaBusyAction("voice");
+    try {
+      const asset = await activeSession.stop();
+      voiceSessionRef.current = null;
+      if (isMountedRef.current) setVoiceSession(null);
+      return asset;
+    } catch (error) {
+      voiceSessionRef.current = null;
+      if (isMountedRef.current) {
+        setVoiceSession(null);
+        showToast({
+          message:
+            error instanceof CaptureMediaTooLargeError
+              ? t("mobile.capture.voiceTooLarge")
+              : t("mobile.capture.voiceFailed"),
+          tone: "error",
+        });
+      }
+      console.warn("[mobile-capture] voice recording stop failed", error);
+      return null;
+    } finally {
+      mediaBusyRef.current = null;
+      if (isMountedRef.current) setMediaBusyAction(null);
+    }
+  }, [showToast, t]);
 
   const handleToggleVoice = useCallback(async (): Promise<void> => {
     if (mediaBusyAction !== null || mediaBusyRef.current !== null) return;
 
     if (voiceSession) {
-      mediaBusyRef.current = "voice";
-      setMediaBusyAction("voice");
-      let asset: NativeMediaAsset | null = null;
-      try {
-        asset = await voiceSession.stop();
-        voiceSessionRef.current = null;
-        if (isMountedRef.current) setVoiceSession(null);
-      } catch (error) {
-        voiceSessionRef.current = null;
-        if (isMountedRef.current) {
-          setVoiceSession(null);
-          showToast({
-            message:
-              error instanceof CaptureMediaTooLargeError
-                ? t("mobile.capture.voiceTooLarge")
-                : t("mobile.capture.voiceFailed"),
-            tone: "error",
-          });
-        }
-        console.warn("[mobile-capture] voice recording stop failed", error);
-        return;
-      } finally {
-        mediaBusyRef.current = null;
-        if (isMountedRef.current) setMediaBusyAction(null);
-      }
+      const asset = await stopActiveVoiceRecording();
       if (asset) {
         await runVoiceTranscription(asset);
       }
@@ -634,6 +776,7 @@ export function useCaptureSubmission(
     mediaBusyAction,
     runVoiceTranscription,
     showToast,
+    stopActiveVoiceRecording,
     t,
     voiceSession,
   ]);
@@ -642,6 +785,64 @@ export function useCaptureSubmission(
     if (submitting || connection.status !== "connected") return;
     const clipUrlMode = isCaptureClipUrlMode(formState.form.mode, formState.form.target);
     const cleanContent = formState.form.content.trim();
+
+    if (voiceSessionRef.current) {
+      setSubmitting(true);
+      try {
+        const stoppedAsset = await stopActiveVoiceRecording();
+        if (stoppedAsset) {
+          const outcome = await runVoiceTranscription(stoppedAsset);
+          if (outcome.queuedOffline && isMountedRef.current) {
+            dismissCaptureScreen();
+          }
+        }
+      } finally {
+        if (isMountedRef.current) setSubmitting(false);
+      }
+      return;
+    }
+
+    if (queuedVoice) {
+      const tags = parseTagListInput(formState.form.tagsRaw);
+      const mergeOpts = resolveVoiceTranscribePayloadOptions({
+        mode: queuedVoice.snapshot.mode,
+        userNotesMarkdown: cleanContent || queuedVoice.snapshot.userNotesMarkdown,
+      });
+      const updatedSnapshot: QueuedVoiceCaptureSnapshot = {
+        target: formState.form.target,
+        captureMorphMode: formState.form.mode,
+        spaceId: defaultSpaceId,
+        title: formState.form.title.trim() || undefined,
+        tags,
+        userNotesMarkdown: mergeOpts.userNotesMarkdown,
+        mode: mergeOpts.mode,
+        captureSource: queuedVoice.snapshot.captureSource ?? "mobile_voice",
+        captureClient: queuedVoice.snapshot.captureClient ?? resolveMobileCaptureClient(),
+      };
+      const updatedRecord = updateQueuedVoiceCaptureSnapshot(queuedVoice.id, updatedSnapshot) ?? queuedVoice;
+      if (!isOnline || !client) {
+        showToast({
+          message:
+            mergeOpts.mode === "merge_notes"
+              ? t("mobile.capture.voiceOfflineQueuedMerge")
+              : t("mobile.capture.voiceOfflineQueued"),
+          tone: "warning",
+        });
+        dismissCaptureScreen();
+        return;
+      }
+      const entry = getQueuedVoiceCaptureForCurrentSession();
+      if (entry) {
+        setSubmitting(true);
+        try {
+          await runVoiceTranscription(entry.asset, updatedRecord);
+        } finally {
+          if (isMountedRef.current) setSubmitting(false);
+        }
+        return;
+      }
+    }
+
     if (!clipUrlMode && !cleanContent) {
       showToast({ message: t("mobile.capture.emptyError"), tone: "warning" });
       return;
@@ -653,6 +854,8 @@ export function useCaptureSubmission(
         form: formState.form,
         cleanContent,
         tags: parseTagListInput(formState.form.tagsRaw),
+        isShareCapture,
+        hasPhotoAttachments: pendingAttachments.length > 0,
         defaultSpaceId,
         client,
         isOnline,
@@ -704,9 +907,13 @@ export function useCaptureSubmission(
     formState.form,
     hapticsEnabled,
     isOnline,
+    isShareCapture,
     mutations,
     pendingAttachments,
+    queuedVoice,
+    runVoiceTranscription,
     showToast,
+    stopActiveVoiceRecording,
     submitting,
     t,
   ]);
@@ -729,8 +936,10 @@ export function useCaptureSubmission(
       handlePickPhoto,
       handlePickFile,
       handleToggleVoice,
+      handleDiscardQueuedVoice,
       mediaBusyAction,
       isVoiceRecording: voiceSession !== null,
+      hasQueuedVoice: queuedVoice !== null,
     }),
     [
       applyClipboardUrl,
@@ -740,12 +949,14 @@ export function useCaptureSubmission(
       formState.parsedIncoming.content,
       formState.parsedIncoming.url,
       formState.setSelectedSpaceId,
+      handleDiscardQueuedVoice,
       handlePickFile,
       handlePickPhoto,
       handleSelectTemplate,
       handleSubmit,
       handleToggleVoice,
       mediaBusyAction,
+      queuedVoice,
       selectMorphMode,
       setField,
       submitting,

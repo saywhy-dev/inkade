@@ -51,6 +51,7 @@ function InboxDetailDocumentBridge({
       detailPending={triage.selectedDocDetailQuery.isPending}
       effectiveTheme={triage.effectiveTheme}
       fullDoc={triage.selectedFullDoc}
+      handoffPending={triage.handoffMutation.isPending}
       hasReviewDiff={triage.hasReviewDiff}
       inboxSpaceId={triage.inboxSpaceId}
       isReadOnly={triage.isReadOnly}
@@ -81,6 +82,11 @@ function InboxDetailDocumentBridge({
         }
       }}
       onDismissRollbackConflict={() => triage.setRollbackConflictPrompt(null)}
+      onHandoff={(doc, input) => {
+        if (!triage.isReadOnly) {
+          triage.handoffMutation.mutate({ doc, input });
+        }
+      }}
       onIssueArtifactTicket={handleIssueArtifactTicket}
       onMarkRead={(docId) => {
         if (!triage.isReadOnly) {
@@ -109,7 +115,9 @@ function InboxDetailDocumentBridge({
         triage.isReadOnly
           ? undefined
           : (doc, noteMarkdown) =>
-              triage.saveTriageNoteMutation.mutateAsync({ docId: doc.id, noteMarkdown }).then(() => undefined)
+              triage.saveTriageNoteMutation
+                .mutateAsync({ docId: doc.id, noteMarkdown, expectedVersion: doc.version })
+                .then(() => undefined)
       }
       onSubmitArtifactComment={handleSubmitArtifactComment}
       onTrash={(docId) => {

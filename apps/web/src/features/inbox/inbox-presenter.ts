@@ -1,6 +1,10 @@
 import { type DocumentKind, extractSourceDomain } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { formatTimestamp } from "../shell/dates.ts";
+import {
+  resolveInboxCaptureProvenance,
+  type InboxCaptureProvenance,
+} from "./inbox-capture-source.ts";
 import type { UnifiedInboxEntry } from "./inbox-engine.ts";
 import {
   getInboxItemKindLabel,
@@ -31,6 +35,7 @@ export interface InboxQueueRowViewModel {
   readonly docKind: DocumentKind | null;
   readonly domain: string | null;
   readonly faviconUrl: string | null;
+  readonly captureProvenance: InboxCaptureProvenance | null;
   readonly tags: readonly string[];
 }
 
@@ -55,13 +60,18 @@ export function toInboxQueueRowViewModel(
   t: ReturnType<typeof useInkadeTranslation>["t"],
 ): InboxQueueRowViewModel {
   const isDocBacked = isDocBackedInboxItem(item);
+  const captureProvenance = isDocBacked ? resolveInboxCaptureProvenance(item.doc) : null;
+  const domain = isDocBacked
+    ? (extractSourceDomain(item.doc.sourceUrl) ?? captureProvenance?.originDomain ?? null)
+    : null;
   return {
     dotClassName: getInboxQueueDotClassName(item),
     kindLabel: getInboxItemKindLabel(item, t),
     subtitle: getInboxItemSubtitle(item, t),
     docKind: isDocBacked ? item.doc.kind : null,
-    domain: isDocBacked ? extractSourceDomain(item.doc.sourceUrl) : null,
+    domain,
     faviconUrl: isDocBacked ? resolveSafeFaviconUrl(item.doc.sourceMeta) : null,
+    captureProvenance,
     tags: isDocBacked ? item.doc.tags : [],
   };
 }

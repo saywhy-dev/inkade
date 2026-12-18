@@ -51,7 +51,11 @@ function useInboxQuickEditAndNoteMutations(helpers: TriageHelpers) {
       mutationFn: async (client, v) => {
         if (syncCtx?.engine) {
           if (v.title !== v.doc.title) {
-            await patchDocMeta.mutateAsync({ documentId: v.doc.id, title: v.title });
+            await patchDocMeta.mutateAsync({
+              documentId: v.doc.id,
+              title: v.title,
+              expectedVersion: v.doc.version,
+            });
           }
           await saveDocContent.mutateAsync({
             documentId: v.doc.id,
@@ -80,13 +84,18 @@ function useInboxQuickEditAndNoteMutations(helpers: TriageHelpers) {
 
   const saveTriageNoteMutation = useInkadeMutation<
     { readonly id: DocumentId },
-    { readonly docId: DocumentId; readonly noteMarkdown: string | null }
+    {
+      readonly docId: DocumentId;
+      readonly noteMarkdown: string | null;
+      readonly expectedVersion?: number | undefined;
+    }
   >(
     {
       mutationFn: async (_client, v) => {
         await patchDocMeta.mutateAsync({
           documentId: v.docId,
           triagePatch: { noteMarkdown: v.noteMarkdown },
+          ...(v.expectedVersion !== undefined ? { expectedVersion: v.expectedVersion } : {}),
         });
         return { id: v.docId };
       },

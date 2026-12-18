@@ -1,8 +1,10 @@
 import {
   InkadeError,
   extractInlineTags,
+  normalizeControlledSourceMetaRecord,
   parseDocumentOnceCached,
   stripControlPlaneProperties,
+  validateControlledCaptureSourceMetaRecord,
   validatePropertiesAgainstSchema,
   type ContentTrustTier,
   type DocumentKind,
@@ -158,7 +160,24 @@ export interface PlanDocumentCreateWriteInput {
 
 export interface PlannedDocumentWrite {
   readonly properties: Record<string, unknown> | null | undefined;
+  readonly sourceMeta: Record<string, unknown> | null | undefined;
   readonly trustTier: ContentTrustTier;
+}
+
+/**
+ * Validates and normalizes controlled capture metadata inside `sourceMeta` at the shared
+ * write boundary so REST, Sync V3 push, and internal services enforce identical invariants.
+ */
+export function normalizeControlledDocumentSourceMeta(
+  rawSourceMeta: Record<string, unknown> | null | undefined,
+): Record<string, unknown> | null | undefined {
+  if (rawSourceMeta === undefined) return undefined;
+  if (rawSourceMeta === null) return null;
+  const check = validateControlledCaptureSourceMetaRecord(rawSourceMeta);
+  if (!check.ok) {
+    throw new InkadeError("VALIDATION_ERROR", check.message, { field: check.field });
+  }
+  return normalizeControlledSourceMetaRecord(rawSourceMeta);
 }
 
 /** One pre-write contract shared by REST, import, and sync document creation. */
@@ -168,6 +187,7 @@ export async function planDocumentCreateWrite(
   input: PlanDocumentCreateWriteInput,
 ): Promise<PlannedDocumentWrite> {
   const effectiveTags = resolveEffectiveDocumentTags(input.tags, input.contentMarkdown);
+  const sourceMeta = normalizeControlledDocumentSourceMeta(input.sourceMeta);
   const properties = await validateAndNormalizeDocumentProperties(
     deps.object,
     principal.workspaceId,
@@ -179,7 +199,7 @@ export async function planDocumentCreateWrite(
       entityType: "document",
       kind: input.kind,
       sourceUrl: input.sourceUrl ?? null,
-      sourceMeta: input.sourceMeta ?? null,
+      sourceMeta: sourceMeta ?? null,
       properties: properties ?? null,
       lastEditedByType: input.actorType,
     },
@@ -209,5 +229,5 @@ export async function planDocumentCreateWrite(
     assertTrustTierAllowedForWrite(principal.scope, "document", trustTier);
   }
 
-  return { properties, trustTier };
+  return { properties, sourceMeta, trustTier };
 }

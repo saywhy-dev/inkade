@@ -11,6 +11,7 @@ import {
   mergeDependsOn,
   mergePatchMetaOp,
   mergePlainPatchObjects,
+  tryChainInFlightDocPatch,
   tryCompactOrChainTaskUpdate,
   unionAttachmentIds,
   type DocumentPatchOp,
@@ -322,12 +323,14 @@ async function tryCoalescePendingPreferencesPatch(
   );
   if (!pendingPref) return null;
 
+  const expectedVersion = pendingPref.op.expectedVersion ?? op.expectedVersion;
   const updatedRecord: OutboxMutationRecord = {
     ...pendingPref,
     op: {
       op: "object.patch",
       entityType: "user_preferences",
       entityId: pendingPref.op.entityId,
+      ...(expectedVersion !== undefined ? { expectedVersion } : {}),
       patch: mergePlainPatchObjects(pendingPref.op.patch, op.patch),
     },
     updatedAt: nowIso,
@@ -374,13 +377,24 @@ export async function enqueueWithCompaction(
           ));
         if (compacted) return compacted;
       } else if (rewrittenOp.op === "object.patch" && rewrittenOp.entityType === "document") {
-        const compacted = await tryCoalescePendingPatchMeta(
-          tx,
-          existing,
-          rewrittenOp,
-          partitionKey,
-          input.nowIso,
-        );
+        const compacted =
+          (await tryCoalescePendingPatchMeta(
+            tx,
+            existing,
+            rewrittenOp,
+            partitionKey,
+            input.nowIso,
+          )) ??
+          (await tryChainInFlightDocPatch({
+            tx,
+            existing,
+            op: rewrittenOp,
+            partitionKey,
+            clientId: input.clientId,
+            clientSeq: allocatedSeq,
+            nowIso: input.nowIso,
+            deriveDeps: (nextOp, opts) => deriveMutationDependencies(nextOp, existing, opts),
+          }));
         if (compacted) return compacted;
       } else if (rewrittenOp.op === "object.patch" && rewrittenOp.entityType === "user_preferences") {
         const compacted = await tryCoalescePendingPreferencesPatch(

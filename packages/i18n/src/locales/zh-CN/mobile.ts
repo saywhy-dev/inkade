@@ -606,6 +606,11 @@ export const mobileZhCN = {
     voiceSavedLocally: "录音已安全保存在本地，可稍后重试转写。",
     voiceRetryTranscribe: "重试转写",
     voiceOfflineQueued: "当前离线，语音文件已保存在本地队列中。",
+    voiceOfflineQueuedMerge: "当前离线，语音与笔记骨架已一并缓存，联网后将自动融合提交。",
+    voiceRecordingMerge: "正在录音 · 结束后将融合当前笔记骨架",
+    voiceTranscribingMerge: "正在转写并融合笔记骨架…",
+    voiceMergedToast: "已将语音与笔记骨架融合保存",
+    voiceDiscardQueued: "丢弃",
     voiceTooLarge: "录音文件超过 10 MB 上限，请缩短单次录制时长。",
   },
   settings: {

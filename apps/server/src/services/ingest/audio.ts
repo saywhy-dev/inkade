@@ -2,6 +2,7 @@ import {
   containsCjk,
   InkadeError,
   todayLocalDateString,
+  validateControlledCaptureSourceMetaRecord,
   type AudioTranscribeMode,
   type AudioTranscribeResult,
   type AudioTranscribeTarget,
@@ -152,18 +153,49 @@ function resolveVoiceNoteDocumentTitle(
   );
 }
 
-export async function transcribeAudioAndSaveOp(
-  deps: IngestServiceRuntimeDeps,
-  principal: Principal,
-  input: TranscribeAudioInput,
-  ctx?: ExecutionContext,
-): Promise<AudioTranscribeResult> {
+function validateAudioInputAndCaptureMeta(input: TranscribeAudioInput) {
   if (input.bytes.byteLength === 0) {
     throw new InkadeError("VALIDATION_ERROR", "Audio payload is empty");
   }
   if (input.bytes.byteLength > MAX_AUDIO_BYTES) {
     throw new InkadeError("VALIDATION_ERROR", `Audio exceeds maximum ${MAX_AUDIO_BYTES} bytes`);
   }
+  const hasCaptureFields =
+    input.captureSource !== undefined ||
+    input.captureOriginUrl !== undefined ||
+    input.captureClient !== undefined;
+  if (!hasCaptureFields) return null;
+  const captureCheck = validateControlledCaptureSourceMetaRecord({
+    ...(input.captureSource !== undefined ? { captureSource: input.captureSource } : {}),
+    ...(input.captureOriginUrl !== undefined ? { captureOriginUrl: input.captureOriginUrl } : {}),
+    ...(input.captureClient !== undefined ? { captureClient: input.captureClient } : {}),
+  });
+  if (!captureCheck.ok) {
+    throw new InkadeError("VALIDATION_ERROR", captureCheck.message, { field: captureCheck.field });
+  }
+  return captureCheck.metadata;
+}
+
+function pickOptionalAudioCaptureFields(
+  metadata: ReturnType<typeof validateAudioInputAndCaptureMeta>,
+) {
+  if (!metadata) return {};
+  return {
+    captureSource: metadata.captureSource,
+    ...(metadata.captureOriginUrl !== undefined
+      ? { captureOriginUrl: metadata.captureOriginUrl }
+      : {}),
+    ...(metadata.captureClient !== undefined ? { captureClient: metadata.captureClient } : {}),
+  };
+}
+
+export async function transcribeAudioAndSaveOp(
+  deps: IngestServiceRuntimeDeps,
+  principal: Principal,
+  input: TranscribeAudioInput,
+  ctx?: ExecutionContext,
+): Promise<AudioTranscribeResult> {
+  const normalizedCapture = validateAudioInputAndCaptureMeta(input);
 
   const { effectiveDocumentId, effectiveMode, target, dailyDate, resolvedLanguage } =
     normalizeAudioTranscribeRequest(input);
@@ -272,6 +304,7 @@ export async function transcribeAudioAndSaveOp(
       assetCompanionDocumentId: asset.companionDocumentId,
       language:
         typeof detectedLanguage === "string" ? detectedLanguage : (resolvedLanguage ?? null),
+      ...pickOptionalAudioCaptureFields(normalizedCapture),
     },
     createExecutionContext({
       transport: ctx?.transport ?? "system",

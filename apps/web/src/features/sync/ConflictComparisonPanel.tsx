@@ -116,8 +116,12 @@ export function ConflictResolutionHeader({
 
 export function ConflictComparisonGrid({
   detail,
+  localContentOverride,
+  serverContentOverride,
 }: {
   readonly detail: SyncConflictDetail;
+  readonly localContentOverride?: string | undefined;
+  readonly serverContentOverride?: string | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
 
@@ -136,7 +140,7 @@ export function ConflictComparisonGrid({
           </Badge>
         </header>
         <pre className="max-h-72 min-w-0 overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words p-3 font-mono text-xs leading-relaxed text-foreground">
-          {detail.localContentMarkdown}
+          {localContentOverride ?? detail.localContentMarkdown}
         </pre>
       </section>
 
@@ -150,7 +154,7 @@ export function ConflictComparisonGrid({
           </Badge>
         </header>
         <pre className="max-h-72 min-w-0 overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words p-3 font-mono text-xs leading-relaxed text-foreground">
-          {detail.serverContentMarkdown}
+          {serverContentOverride ?? detail.serverContentMarkdown}
         </pre>
       </section>
     </div>

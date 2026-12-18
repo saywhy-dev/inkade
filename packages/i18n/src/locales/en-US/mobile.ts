@@ -609,6 +609,12 @@ export const mobileEnUS = {
     voiceSavedLocally: "Recording saved locally — retry transcription anytime.",
     voiceRetryTranscribe: "Retry transcription",
     voiceOfflineQueued: "Offline — voice recording saved locally for later transcription.",
+    voiceOfflineQueuedMerge:
+      "Offline — voice recording cached with your note skeleton and will merge automatically when online.",
+    voiceRecordingMerge: "Recording · will merge with your note skeleton",
+    voiceTranscribingMerge: "Transcribing and merging with notes…",
+    voiceMergedToast: "Voice recording merged with your notes",
+    voiceDiscardQueued: "Discard",
     voiceTooLarge: "Recording exceeds the 10 MB limit — keep clips shorter.",
   },
   settings: {

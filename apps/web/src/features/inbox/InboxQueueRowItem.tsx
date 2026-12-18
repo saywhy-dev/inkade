@@ -23,6 +23,7 @@ import {
 import { ArrowUpRightIcon, ChatIcon, ClockIcon, HighlighterIcon, InboxIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { ClipFavicon } from "../shared/clip-media.tsx";
+import { InboxCaptureSourceBadge } from "./InboxCaptureSourceBadge.tsx";
 import { MasterListRow } from "../shell/MasterListPane.tsx";
 import {
   buildInboxContextMenuEntries,
@@ -314,8 +315,14 @@ export function InboxQueueRowItem(props: InboxQueueRowItemProps): React.ReactEle
               <span className="shrink-0 text-[11px] text-foreground/70 tabular-nums">{formatRelativeTime(item.sortAt, { locale })}</span>
             </div>
             {vm.subtitle && <p className="line-clamp-1 pl-3.5 text-xs text-foreground/75">{vm.subtitle}</p>}
-            <div className="flex items-center gap-1.5 pl-3.5 text-[11px] text-foreground/75">
+            <div className="flex flex-wrap items-center gap-1.5 pl-3.5 text-[11px] text-foreground/75">
               <span className="shrink-0 text-[11px] font-medium uppercase tracking-wide text-foreground/85">{vm.kindLabel}</span>
+              {vm.captureProvenance ? (
+                <InboxCaptureSourceBadge
+                  provenance={vm.captureProvenance}
+                  testId="inbox-row-capture-badge"
+                />
+              ) : null}
               {vm.domain && (
                 <>
                   <span aria-hidden="true" className="shrink-0 text-muted-foreground/45">·</span>

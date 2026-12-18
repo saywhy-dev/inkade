@@ -19,6 +19,7 @@ import {
   getDocumentGraphEndpoint,
   getDocumentRevisionDiffEndpoint,
   getRelatedDocumentsEndpoint,
+  handoffDocumentEndpoint,
   linkDocumentTargetEndpoint,
   listDocumentBacklinksEndpoint,
   listDocumentNodesEndpoint,
@@ -43,6 +44,7 @@ import {
   documentGraphQuerySchema,
   documentIdParamSchema,
   documentRevisionRestoreParamSchema,
+  handoffDocumentBodySchema,
   linkDocumentTargetInputSchema,
   listDocumentsQuerySchema,
   listRevisionsQuerySchema,
@@ -359,6 +361,25 @@ function createDocumentRouteCommands(services: InkadeServices) {
       write: (principal, input, execCtx) =>
         document.linkDocumentTarget(principal, input.documentId, input.targetDocumentId, execCtx),
     }),
+
+    handoff: restWriteCommand<
+      { readonly documentId: DocumentRecord["id"] } & Parameters<
+        InkadeServices["document"]["handoffDocument"]
+      >[2],
+      Awaited<ReturnType<InkadeServices["document"]["handoffDocument"]>>
+    >({
+      kind: "document.handoff",
+      auditAction: "handoff_document",
+      mutatesSync: true,
+      auditTarget: (input) => ({
+        documentId: input.documentId,
+        ...(input.targetSpaceId !== undefined ? { spaceId: input.targetSpaceId } : {}),
+      }),
+      write: (principal, input, execCtx) => {
+        const { documentId, ...handoff } = input;
+        return document.handoffDocument(principal, documentId, handoff, execCtx);
+      },
+    }),
   };
 }
 
@@ -497,6 +518,24 @@ function registerDocumentCrudRoutes(
         c.get("execCtx"),
       );
       return contractJson(c, batchTriageDocumentsEndpoint, result);
+    },
+  );
+
+  router.post(
+    v1Subpath(handoffDocumentEndpoint),
+    validateContractParam(documentIdParamSchema),
+    validateContractJson(handoffDocumentBodySchema),
+    async (c) => {
+      const result = await commandPipeline.run(
+        commands.handoff,
+        c.get("principal"),
+        {
+          documentId: c.req.valid("param").id,
+          ...c.req.valid("json"),
+        },
+        c.get("execCtx"),
+      );
+      return contractJson(c, handoffDocumentEndpoint, result);
     },
   );
 

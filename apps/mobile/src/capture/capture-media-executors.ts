@@ -1,14 +1,20 @@
 import type * as ExpoFileSystemTypes from "expo-file-system";
 import {
+  isCaptureSource,
   isPlainRecord,
+  isValidCaptureClient,
   type AttachmentId,
+  type AudioTranscribeMode,
   type AudioTranscribeResult,
+  type CaptureSource,
   type ImportCommitResult,
   type ImportFormat,
   type SpaceId,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, type InkadeClient, type UploadAttachmentResponse } from "@inkade/sdk";
+import type { CaptureMorphMode } from "../lib/capture-intent.ts";
+import { resolveMobileCaptureClient } from "./capture-source-meta.ts";
 import { useAppStore } from "../store/app-store.ts";
 import {
   CaptureMediaTooLargeError,
@@ -47,6 +53,12 @@ export interface VoiceCaptureResult {
   readonly ok: boolean;
   readonly result?: AudioTranscribeResult | undefined;
   readonly persistedAsset?: NativeMediaAsset | undefined;
+  readonly mode?: AudioTranscribeMode | undefined;
+}
+
+export interface ResolvedVoiceTranscribeOptions {
+  readonly mode?: AudioTranscribeMode | undefined;
+  readonly userNotesMarkdown?: string | undefined;
 }
 
 export interface CaptureAttachmentBindTarget {
@@ -212,8 +224,40 @@ export function resolveCaptureImportFormat(filename: string, mimeType: string): 
   return "html";
 }
 
-export function resolveVoiceTranscribeTarget(target: "daily" | "inbox" | "clip"): "daily" | "clip" {
+export function resolveVoiceTranscribeTarget(
+  target: "daily" | "inbox" | "clip",
+  morphMode?: CaptureMorphMode,
+  mergeWithNotes?: boolean,
+): "daily" | "clip" {
+  if (morphMode === "article" || morphMode === "outline" || mergeWithNotes) {
+    return "clip";
+  }
   return target === "daily" ? "daily" : "clip";
+}
+
+/**
+ * Resolves G3 voice-merge request parameters. Only emits `mode: "merge_notes"` and
+ * `userNotesMarkdown` when a non-empty note skeleton coexists (or `mode: "merge_notes"` is
+ * explicitly requested), leaving voice-only captures on the existing default path.
+ */
+export function resolveVoiceTranscribePayloadOptions(options: {
+  readonly mode?: AudioTranscribeMode | undefined;
+  readonly userNotesMarkdown?: string | undefined;
+}): ResolvedVoiceTranscribeOptions {
+  if (options.mode === "raw_only") {
+    return {};
+  }
+  const cleanNotes = options.userNotesMarkdown?.trim() ?? "";
+  if (cleanNotes.length > 0) {
+    return {
+      mode: "merge_notes",
+      userNotesMarkdown: cleanNotes,
+    };
+  }
+  if (options.mode === "merge_notes") {
+    return { mode: "merge_notes" };
+  }
+  return {};
 }
 
 function warnUnavailable(ctx: { readonly showToast: ShowToastFn; readonly t: TranslateFn }): void {
@@ -386,42 +430,84 @@ export async function transcribeVoiceCapture(ctx: {
   readonly client: InkadeClient | null;
   readonly isOnline: boolean;
   readonly target: "daily" | "inbox" | "clip";
+  readonly captureMorphMode?: CaptureMorphMode | undefined;
+  readonly mode?: AudioTranscribeMode | undefined;
+  readonly userNotesMarkdown?: string | undefined;
   readonly spaceId: SpaceId | undefined;
   readonly title: string | undefined;
   readonly tags: readonly string[];
+  readonly captureSource?: CaptureSource | undefined;
+  readonly captureClient?: string | undefined;
   readonly showToast: ShowToastFn;
   readonly t: TranslateFn;
   readonly uploadFileUri?: MultipartUriUploader | undefined;
   readonly onRetry?: (() => void) | undefined;
 }): Promise<VoiceCaptureResult> {
-  if (!ctx.isOnline || !ctx.client) {
+  const mergeOpts = resolveVoiceTranscribePayloadOptions({
+    mode: ctx.mode,
+    userNotesMarkdown: ctx.userNotesMarkdown,
+  });
+  const isMergeNotes = mergeOpts.mode === "merge_notes";
+  const captureSource: CaptureSource =
+    ctx.captureSource && isCaptureSource(ctx.captureSource) ? ctx.captureSource : "mobile_voice";
+  const captureClientRaw = ctx.captureClient?.trim();
+  const captureClient =
+    captureClientRaw && isValidCaptureClient(captureClientRaw)
+      ? captureClientRaw
+      : resolveMobileCaptureClient();
+
+  const client = ctx.client;
+  if (!ctx.isOnline || !client) {
     if (ctx.asset.persistedUri) {
-      ctx.showToast({ message: ctx.t("mobile.capture.voiceOfflineQueued"), tone: "warning" });
+      ctx.showToast({
+        message: isMergeNotes
+          ? ctx.t("mobile.capture.voiceOfflineQueuedMerge")
+          : ctx.t("mobile.capture.voiceOfflineQueued"),
+        tone: "warning",
+      });
     } else {
       warnOffline(ctx);
     }
-    return { ok: false, persistedAsset: ctx.asset };
+    return {
+      ok: false,
+      persistedAsset: ctx.asset,
+      ...(mergeOpts.mode ? { mode: mergeOpts.mode } : {}),
+    };
   }
 
-  const resolvedTarget = resolveVoiceTranscribeTarget(ctx.target);
+  const resolvedTarget = resolveVoiceTranscribeTarget(
+    ctx.target,
+    ctx.captureMorphMode,
+    isMergeNotes,
+  );
   try {
     const result = await uploadAssetViaUriOrSdk<AudioTranscribeResult>({
-      client: ctx.client,
+      client,
       asset: ctx.asset,
       path: "/api/v1/ingest/audio",
       parameters: {
         filename: ctx.asset.filename,
         target: resolvedTarget,
+        mode: mergeOpts.mode,
+        userNotesMarkdown: mergeOpts.userNotesMarkdown,
         spaceId: ctx.spaceId,
         title: ctx.title,
         tags: ctx.tags.length > 0 ? JSON.stringify([...ctx.tags]) : undefined,
+        captureSource,
+        captureClient,
       },
       uploadFileUri: ctx.uploadFileUri,
       sdkInMemoryFallback: () =>
-        ctx.client!.ingestAudio.transcribe({
+        client.ingestAudio.transcribe({
           file: mediaBytesToBlob(ctx.asset),
           filename: ctx.asset.filename,
           target: resolvedTarget,
+          captureSource,
+          captureClient,
+          ...(mergeOpts.mode ? { mode: mergeOpts.mode } : {}),
+          ...(mergeOpts.userNotesMarkdown !== undefined
+            ? { userNotesMarkdown: mergeOpts.userNotesMarkdown }
+            : {}),
           ...(ctx.spaceId ? { spaceId: ctx.spaceId } : {}),
           ...(ctx.title ? { title: ctx.title } : {}),
           ...(ctx.tags.length > 0 ? { tags: [...ctx.tags] } : {}),
@@ -430,7 +516,11 @@ export async function transcribeVoiceCapture(ctx: {
     await Promise.resolve(ctx.asset.cleanup?.()).catch((cleanupErr) => {
       console.warn("[capture-media] voice cleanup failed after upload", cleanupErr);
     });
-    return { ok: true, result };
+    return {
+      ok: true,
+      result,
+      ...(mergeOpts.mode ? { mode: mergeOpts.mode } : {}),
+    };
   } catch (error) {
     if (error instanceof CaptureMediaTooLargeError) {
       await Promise.resolve(ctx.asset.cleanup?.()).catch((cleanupErr) => {
@@ -450,7 +540,11 @@ export async function transcribeVoiceCapture(ctx: {
           }
         : {}),
     });
-    return { ok: false, persistedAsset: ctx.asset };
+    return {
+      ok: false,
+      persistedAsset: ctx.asset,
+      ...(mergeOpts.mode ? { mode: mergeOpts.mode } : {}),
+    };
   }
 }
 

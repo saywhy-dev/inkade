@@ -182,6 +182,34 @@ describe("partitioner.ts boundary & branch coverage", () => {
     const depChild = makeRec("m_child", 3, { op: "object.patch", entityType: "task", entityId: asTaskId("tsk_c"), patch: { title: "C" } }, { dependsOn: ["m2"] });
     const chained = packPushBatch([depChild, t2], { now: 100 });
     expect(chained.map((r) => r.mutationId)).toEqual(["m2", "m_child"]);
+
+    // Same-partition prose.patch + optimistic-locked document object.patch must split across rounds so rebase precedes push
+    const proseFirst = makeRec("doc_prose", 1, {
+      op: "prose.patch",
+      documentId: DOC_A,
+      baseVersion: 1,
+      baseContentSha256: "0".repeat(64),
+      contentMarkdown: "edited body",
+      referencedAttachmentIds: [],
+    });
+    const docMetaAfterProse = makeRec("doc_meta", 2, {
+      op: "object.patch",
+      entityType: "document",
+      entityId: DOC_A,
+      expectedVersion: 1,
+      patch: { triagePatch: { archived: true } },
+    });
+    const unrelatedDocMeta = makeRec("doc_other", 3, {
+      op: "object.patch",
+      entityType: "document",
+      entityId: DOC_B,
+      expectedVersion: 1,
+      patch: { triagePatch: { archived: true } },
+    });
+    expect(packPushBatch([proseFirst, docMetaAfterProse, unrelatedDocMeta], { now: 100 }).map((r) => r.mutationId)).toEqual([
+      "doc_prose",
+      "doc_other",
+    ]);
   });
 
   test("packPushBatch enforces atomic groupId blocking, retryAt boundary, partition HoL, slot/byte caps, and intra-group topo sort", () => {
@@ -353,6 +381,140 @@ describe("partitioner.ts boundary & branch coverage", () => {
     // Single oversized member group is NOT split or flagged as multi-member group overflow (413 handler handles it)
     expect(packPushBatch([hugeA], { now: 0 })).toHaveLength(1);
     expect(findOversizedAtomicGroup([hugeA], 0)).toBeNull();
+
+    // Atomic group mutating DOC_A prevents packing a subsequent optimistic-locked doc patch in the same batch
+    const docGroup = [
+      makeRec(
+        "dg_prose",
+        1,
+        {
+          op: "prose.patch",
+          documentId: DOC_A,
+          baseVersion: 1,
+          baseContentSha256: "0".repeat(64),
+          contentMarkdown: "grouped prose",
+          contentSha256: "b".repeat(64),
+          referencedAttachmentIds: [],
+        },
+        { groupId: "grp_doc_ver" },
+      ),
+      makeRec(
+        "dg_task",
+        2,
+        { op: "object.patch", entityType: "task", entityId: TSK_A, patch: { title: "grouped" } },
+        { groupId: "grp_doc_ver" },
+      ),
+    ];
+    const trailingDocPatch = makeRec("dg_meta", 3, {
+      op: "object.patch",
+      entityType: "document",
+      entityId: DOC_A,
+      expectedVersion: 1,
+      patch: { triagePatch: { archived: true } },
+    });
+    expect(packPushBatch([...docGroup, trailingDocPatch], { now: 0 }).map((r) => r.mutationId)).toEqual([
+      "dg_prose",
+      "dg_task",
+    ]);
+
+    // Cover every document version-mutating op and non-locked sibling variant in partitioner
+    const outlineFirst = makeRec("op_outline", 1, {
+      op: "outline.batch",
+      entityId: DOC_A,
+      operations: [{ op: "create", id: NOD_A, parentNodeId: null, contentMarkdown: "N" }],
+    });
+    const lockedMetaAfterOutline = makeRec("op_meta_after_outline", 2, {
+      op: "object.patch",
+      entityType: "document",
+      entityId: DOC_A,
+      expectedVersion: 1,
+      patch: { pinned: true },
+    });
+    expect(packPushBatch([outlineFirst, lockedMetaAfterOutline], { now: 0 }).map((r) => r.mutationId)).toEqual([
+      "op_outline",
+    ]);
+
+    const docPatchFirst = makeRec("op_doc_patch", 1, {
+      op: "object.patch",
+      entityType: "document",
+      entityId: DOC_A,
+      expectedVersion: 1,
+      patch: { title: "T1" },
+    });
+    const lockedProseAfterDocPatch = makeRec("op_prose_after_patch", 2, {
+      op: "prose.patch",
+      documentId: DOC_A,
+      baseVersion: 1,
+      baseContentSha256: "0".repeat(64),
+      contentMarkdown: "body",
+      referencedAttachmentIds: [],
+    });
+    expect(packPushBatch([docPatchFirst, lockedProseAfterDocPatch], { now: 0 }).map((r) => r.mutationId)).toEqual([
+      "op_doc_patch",
+    ]);
+
+    const docLifecycleFirst = makeRec("op_doc_restore", 1, {
+      op: "object.lifecycle",
+      entityType: "document",
+      entityId: DOC_A,
+      transition: "restore",
+    });
+    expect(packPushBatch([docLifecycleFirst, lockedMetaAfterOutline], { now: 0 }).map((r) => r.mutationId)).toEqual([
+      "op_doc_restore",
+    ]);
+
+    // Non-document object.patch / object.lifecycle and unlocked document object.patch pack without HoL split
+    const taskPatchA = makeRec("op_task_1", 1, {
+      op: "object.patch",
+      entityType: "task",
+      entityId: TSK_A,
+      expectedVersion: 1,
+      patch: { title: "A" },
+    });
+    const taskPatchB = makeRec("op_task_2", 2, {
+      op: "object.patch",
+      entityType: "task",
+      entityId: TSK_A,
+      expectedVersion: 2,
+      patch: { title: "B" },
+    });
+    expect(packPushBatch([taskPatchA, taskPatchB], { now: 0 }).map((r) => r.mutationId)).toEqual([
+      "op_task_1",
+      "op_task_2",
+    ]);
+
+    const projectLifecycleFirst = makeRec("op_prj_arch", 1, {
+      op: "object.lifecycle",
+      entityType: "project",
+      entityId: PRJ_A,
+      transition: "archive",
+      transitionParams: { archived: true },
+    });
+    const projectPatchSecond = makeRec("op_prj_patch", 2, {
+      op: "object.patch",
+      entityType: "project",
+      entityId: PRJ_A,
+      patch: { name: "Renamed" },
+    });
+    expect(packPushBatch([projectLifecycleFirst, projectPatchSecond], { now: 0 }).map((r) => r.mutationId)).toEqual([
+      "op_prj_arch",
+      "op_prj_patch",
+    ]);
+
+    const unlockedDocPatch = makeRec("op_doc_unlocked", 2, {
+      op: "object.patch",
+      entityType: "document",
+      entityId: DOC_A,
+      patch: { pinned: false },
+    });
+    expect(packPushBatch([docPatchFirst, unlockedDocPatch], { now: 0 }).map((r) => r.mutationId)).toEqual([
+      "op_doc_patch",
+      "op_doc_unlocked",
+    ]);
+    expect(packPushBatch([docPatchFirst, docLifecycleFirst], { now: 0 }).map((r) => r.mutationId)).toEqual([
+      "op_doc_patch",
+      "op_doc_restore",
+    ]);
   });
 });
 

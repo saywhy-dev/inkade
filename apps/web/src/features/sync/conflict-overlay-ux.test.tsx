@@ -489,4 +489,89 @@ describe("P1-14 conflict overlay layering & readable document identity", () => {
     );
     expect(labels.some((label) => label.includes("Save as duplicate"))).toBe(true);
   });
+
+  it("renders localized metadata comparison and hides manual merge/duplicate for document object.patch conflicts", async () => {
+    const docId = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FA9");
+    const patchConflict: OutboxMutationRecord = {
+      mutationId: "mut_patch_conf_1",
+      clientId: "cli_test_01",
+      clientSeq: 9,
+      partitionKey: `doc:${docId}`,
+      dependsOn: [],
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: docId,
+        expectedVersion: 1,
+        patch: { triagePatch: { archived: true } },
+      },
+      status: "conflict",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: WEB_TEST_ISO,
+      updatedAt: WEB_TEST_ISO,
+      conflictDetail: {
+        entityId: docId,
+        baseVersion: 1,
+        serverVersion: 2,
+        reason: "metadata_version_conflict",
+        serverContentMarkdown: "Stable body",
+        localContentMarkdown: "Stable body",
+        detectedAt: WEB_TEST_ISO,
+        serverEntity: {
+          id: docId,
+          title: "Remote Edited Title",
+          spaceId: SPACE_ALPHA.id,
+          version: 2,
+          triage: { archived: false, snoozedUntil: null, markedUnread: false },
+        },
+      },
+    };
+    const keepLocalCalls: string[] = [];
+    const acceptServerCalls: string[] = [];
+
+    mounted = await renderWithApp(
+      <ConflictResolutionDialog
+        conflicts={[patchConflict]}
+        onAcceptServer={(id) => {
+          acceptServerCalls.push(id);
+        }}
+        onDuplicateAsNew={() => {}}
+        onKeepLocal={(id) => {
+          keepLocalCalls.push(id);
+        }}
+        onManualMerge={() => {}}
+        onOpenChange={() => {}}
+        open={true}
+      />,
+    );
+    await flushUi(4);
+
+    const drawer = document.body.querySelector<HTMLElement>('[data-testid="conflict-resolution-dialog"]');
+    expect(drawer).not.toBeNull();
+    expect(drawer!.querySelector('[data-testid="conflict-duplicate-hint"]')).toBeNull();
+    const grid = drawer!.querySelector<HTMLElement>('[data-testid="conflict-comparison-grid"]');
+    expect(grid!.textContent).toContain("Remote Edited Title");
+    expect(grid!.textContent).toContain("Archived: Yes");
+    expect(grid!.textContent).toContain("Archived: No");
+    expect(drawer!.textContent).toContain(
+      "Document was updated on the server before your metadata or triage change synced",
+    );
+
+    const buttons = Array.from(drawer!.querySelectorAll("button"));
+    const labels = buttons.map((b) => b.textContent ?? "");
+    expect(labels.some((label) => label.includes("Manual merge"))).toBe(false);
+    expect(labels.some((label) => label.includes("Save as duplicate"))).toBe(false);
+    const keepBtn = buttons.find((b) => b.textContent?.includes("Keep local"));
+    const acceptBtn = buttons.find((b) => b.textContent?.includes("Accept server"));
+    expect(keepBtn).toBeDefined();
+    expect(acceptBtn).toBeDefined();
+
+    act(() => {
+      keepBtn!.click();
+      acceptBtn!.click();
+    });
+    expect(keepLocalCalls).toEqual(["mut_patch_conf_1"]);
+    expect(acceptServerCalls).toEqual(["mut_patch_conf_1"]);
+  });
 });

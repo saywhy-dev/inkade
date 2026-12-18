@@ -7,6 +7,7 @@ import {
   type AudioTranscribeResult,
   type AudioTranscribeTarget,
   type DocumentId,
+  type DocumentKind,
   type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -30,6 +31,7 @@ export interface VoiceCaptureBarProps {
   readonly target?: AudioTranscribeTarget | undefined;
   readonly spaceId?: SpaceId | undefined;
   readonly targetDocumentId?: DocumentId | undefined;
+  readonly dailyDate?: string | undefined;
   readonly title?: string | undefined;
   readonly userNotesMarkdown?: string | undefined;
   readonly onTranscribed?: ((result: AudioTranscribeResult) => void) | undefined;
@@ -39,7 +41,9 @@ export interface VoiceCaptureBarProps {
 
 export interface StandaloneVoiceCaptureBarProps extends VoiceCaptureBarProps {
   readonly client: InkadeClient;
-  readonly onInvalidateDocuments?: ((docId?: DocumentId) => void) | undefined;
+  readonly onInvalidateDocuments?:
+    | ((docId?: DocumentId, kind?: DocumentKind) => void)
+    | undefined;
   readonly onInvalidateDaily?: ((today: string) => void) | undefined;
 }
 
@@ -150,7 +154,7 @@ function VoiceSuggestedActionsList({
 
 export function StandaloneVoiceCaptureBar({
   client, onInvalidateDocuments, onInvalidateDaily, target = "clip", spaceId,
-  targetDocumentId, title, userNotesMarkdown, onTranscribed, onClose, className,
+  targetDocumentId, dailyDate, title, userNotesMarkdown, onTranscribed, onClose, className,
 }: StandaloneVoiceCaptureBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const recorder = useVoiceRecorder("auto");
@@ -171,9 +175,14 @@ export function StandaloneVoiceCaptureBar({
           : {}),
         ...(title?.trim() ? { title: title.trim() } : {}),
         ...(spaceId ? { spaceId } : {}),
-        ...(targetDocumentId ? { targetDocumentId, target: "document" } : { target }),
+        ...(targetDocumentId
+          ? { targetDocumentId, target: "document" }
+          : { target, ...(dailyDate ? { dailyDate } : {}) }),
       });
-      onInvalidateDocuments?.(result.document?.id);
+      onInvalidateDocuments?.(result.document?.id, result.document?.kind);
+      if (target === "daily" && !targetDocumentId) {
+        onInvalidateDaily?.(dailyDate ?? todayLocalDateString());
+      }
       if (result.suggestedActionItems && result.suggestedActionItems.length > 0) setSuggestedItems(result.suggestedActionItems);
       inkadeNotifier.success(t("voice.transcribeSuccessToast"));
       onTranscribed?.(result);
@@ -182,7 +191,7 @@ export function StandaloneVoiceCaptureBar({
     } finally {
       setSubmitting(false);
     }
-  }, [client.ingestAudio, mergeWithNotes, onInvalidateDocuments, onTranscribed, recorder.languageHint, spaceId, t, target, targetDocumentId, title, userNotesMarkdown]);
+  }, [client.ingestAudio, dailyDate, mergeWithNotes, onInvalidateDaily, onInvalidateDocuments, onTranscribed, recorder.languageHint, spaceId, t, target, targetDocumentId, title, userNotesMarkdown]);
 
   const handleStopAndSave = async () => {
     try { const blob = await recorder.stopRecording(); if (blob) await submitBlob(blob); }
@@ -191,10 +200,10 @@ export function StandaloneVoiceCaptureBar({
 
   const handleAddSuggestedTodo = async (text: string) => {
     try {
-      const today = todayLocalDateString();
-      const daily = await client.documents.getDaily(today);
+      const targetDate = dailyDate ?? todayLocalDateString();
+      const daily = await client.documents.getDaily(targetDate);
       await client.outlineNodes.create({ documentId: daily.document.id, parentNodeId: null, contentMarkdown: text, checked: false });
-      onInvalidateDaily?.(today);
+      onInvalidateDaily?.(targetDate);
       setAddedItems((prev) => new Set([...prev, text]));
       inkadeNotifier.success(t("voice.addedActionItemToast"));
     } catch (err) { inkadeNotifier.error(t("voice.transcribeFailedToast"), err); }
@@ -248,8 +257,13 @@ export function StandaloneVoiceCaptureBar({
 export function VoiceCaptureBar(props: VoiceCaptureBarProps): React.ReactElement {
   const client = useInkadeClient();
   const queryClient = useQueryClient();
-  const onInvalidateDocuments = useCallback((docId?: DocumentId) => {
-    void Promise.all(inkadeInvalidations.documentChanged(queryClient, docId ? { documentId: docId } : {}));
+  const onInvalidateDocuments = useCallback((docId?: DocumentId, kind?: DocumentKind) => {
+    void Promise.all(
+      inkadeInvalidations.documentChanged(queryClient, {
+        ...(docId ? { documentId: docId } : {}),
+        ...(kind ? { kind } : {}),
+      }),
+    );
   }, [queryClient]);
   const onInvalidateDaily = useCallback((today: string) => {
     void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(today) });

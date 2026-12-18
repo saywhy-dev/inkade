@@ -79,6 +79,7 @@ export class SyncEngine {
   private readonly listeners = new Set<(state: SyncEngineState) => void>();
   private readonly replicaDeltaListeners = new Set<(delta: SyncReplicaDeltaEvent) => void>();
   private readonly pendingLocalDrafts = new Map<DocumentId, PendingDraftEntry>();
+  private readonly settledMutationVersions = new Map<string, number>();
   private activeSyncPromise: Promise<void> | null = null;
   private activeStartPromise: Promise<void> | null = null;
   private syncRequestedAgain = false;
@@ -99,7 +100,23 @@ export class SyncEngine {
         this.timers.clearDraftTimer();
       },
       onReplicaDelta: (delta) => this.notifyReplicaDeltaListeners(delta),
+      onAppliedMutationVersion: (mutationId, version) => {
+        if (this.settledMutationVersions.size >= 512) {
+          const oldest = this.settledMutationVersions.keys().next().value;
+          if (oldest !== undefined) this.settledMutationVersions.delete(oldest);
+        }
+        this.settledMutationVersions.set(mutationId, version);
+      },
     });
+  }
+
+  /**
+   * Returns the authoritative server version produced when `mutationId` settled as `applied`
+   * in this engine instance, enabling `followUpMutationId` optimistic locks to detect any
+   * subsequent external edits without silently adopting a later pulled replica version.
+   */
+  getSettledMutationVersion(mutationId: string): number | undefined {
+    return this.settledMutationVersions.get(mutationId);
   }
 
   /**

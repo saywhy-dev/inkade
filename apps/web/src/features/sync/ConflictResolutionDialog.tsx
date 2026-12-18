@@ -23,7 +23,12 @@ import {
   type ConflictMutationRecord,
 } from "./ConflictComparisonPanel.tsx";
 import { isOutlineConflict } from "./conflict-outline.ts";
-import { buildManualMergeTemplate, formatConflictReason, runSyncCallback } from "./sync-presenters.ts";
+import {
+  buildManualMergeTemplate,
+  formatConflictReason,
+  formatDocumentMetadataConflictSides,
+  runSyncCallback,
+} from "./sync-presenters.ts";
 import type { ConflictDocumentIdentity, ConflictResolutionDialogProps } from "./types.ts";
 
 interface ConflictResolutionFooterProps {
@@ -32,6 +37,7 @@ interface ConflictResolutionFooterProps {
   readonly mergedDraft: string;
   readonly busy: boolean;
   readonly allowDuplicate: boolean;
+  readonly allowManualMerge: boolean;
   readonly onToggleManual: () => void;
   readonly onKeepLocal: (mutationId: string) => void | Promise<void>;
   readonly onAcceptServer: (mutationId: string) => void | Promise<void>;
@@ -45,6 +51,7 @@ function ConflictResolutionFooter({
   mergedDraft,
   busy,
   allowDuplicate,
+  allowManualMerge,
   onToggleManual,
   onKeepLocal,
   onAcceptServer,
@@ -87,10 +94,12 @@ function ConflictResolutionFooter({
           <span>{t("sync.conflictActionDuplicate")}</span>
         </Button>
       ) : null}
-      <Button disabled={busy} onClick={onToggleManual} size="sm" variant="outline">
-        <GitDiffIcon className="size-3.5" />
-        <span>{t("sync.conflictActionManualMerge")}</span>
-      </Button>
+      {allowManualMerge ? (
+        <Button disabled={busy} onClick={onToggleManual} size="sm" variant="outline">
+          <GitDiffIcon className="size-3.5" />
+          <span>{t("sync.conflictActionManualMerge")}</span>
+        </Button>
+      ) : null}
       <Button
         disabled={busy}
         onClick={() => runSyncCallback(() => onAcceptServer(mutationId), t("common.unknownError"))}
@@ -146,6 +155,12 @@ function ConflictResolutionBody({
     Boolean(detail.outline),
     identity?.kind,
   );
+  const metadataPatchConflict =
+    conflict.op.op === "object.patch" && conflict.op.entityType === "document";
+  const metadataSides = useMemo(
+    () => (metadataPatchConflict ? formatDocumentMetadataConflictSides(conflict, t) : null),
+    [conflict, metadataPatchConflict, t],
+  );
   const [manualMode, setManualMode] = useState(false);
   const [mergedDraft, setMergedDraft] = useState(() =>
     buildManualMergeTemplate(detail.localContentMarkdown, detail.serverContentMarkdown, t),
@@ -173,7 +188,7 @@ function ConflictResolutionBody({
       />
 
       <DialogPanel className="flex min-w-0 flex-col gap-3 overflow-x-hidden">
-        {manualMode ? (
+        {manualMode && !metadataPatchConflict ? (
           <div className="flex min-w-0 flex-col gap-2" data-testid="conflict-manual-merge-panel">
             <span className="text-xs font-medium text-foreground">
               {t("sync.conflictManualEditorLabel")}
@@ -187,12 +202,16 @@ function ConflictResolutionBody({
             />
           </div>
         ) : (
-          <ConflictComparisonGrid detail={detail} />
+          <ConflictComparisonGrid
+            detail={detail}
+            localContentOverride={metadataSides?.localText}
+            serverContentOverride={metadataSides?.serverText}
+          />
         )}
 
-        <ConflictDiffSummaryLine summary={identity?.diff} />
+        {metadataPatchConflict ? null : <ConflictDiffSummaryLine summary={identity?.diff} />}
 
-        {outlineConflict ? null : (
+        {outlineConflict || metadataPatchConflict ? null : (
           <InlineCallout
             icon={<InfoCircleIcon className="size-3.5" />}
             testId="conflict-duplicate-hint"
@@ -206,7 +225,8 @@ function ConflictResolutionBody({
       </DialogPanel>
 
       <ConflictResolutionFooter
-        allowDuplicate={!outlineConflict}
+        allowDuplicate={!outlineConflict && !metadataPatchConflict}
+        allowManualMerge={!metadataPatchConflict}
         busy={busy}
         manualMode={manualMode}
         mergedDraft={mergedDraft}
