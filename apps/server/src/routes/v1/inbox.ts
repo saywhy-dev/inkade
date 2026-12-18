@@ -11,7 +11,7 @@ export function registerInboxRoutes(
 ): void {
   router.get(
     v1Subpath(INBOX_FEED_ENDPOINT),
-    validateContractQuery(inboxFeedQuerySchema),
+    validateContractQuery(INBOX_FEED_ENDPOINT, inboxFeedQuerySchema),
     async (c) => {
       const result = await services.inboxFeed.getInboxFeed(
         c.get("principal"),

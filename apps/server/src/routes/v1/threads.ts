@@ -340,7 +340,10 @@ export function registerThreadRoutes(
   const commands = createThreadRouteCommands(services);
   const { commandPipeline } = services;
 
-  router.get(v1Subpath(THREAD_BINDINGS_LIST_ENDPOINT), validateContractQuery(listThreadBindingsQuerySchema), async (c) => {
+  router.get(
+    v1Subpath(THREAD_BINDINGS_LIST_ENDPOINT),
+    validateContractQuery(THREAD_BINDINGS_LIST_ENDPOINT, listThreadBindingsQuerySchema),
+    async (c) => {
     const bindings = await services.threadBinding.listBindings(
       c.get("principal"),
       c.req.valid("query"),
@@ -350,8 +353,8 @@ export function registerThreadRoutes(
 
   router.get(
     v1Subpath(THREAD_BINDINGS_GET_ENDPOINT),
-    validateContractParam(threadBindingIdParamSchema),
-    validateContractQuery(getThreadBindingQuerySchema),
+    validateContractParam(THREAD_BINDINGS_GET_ENDPOINT, threadBindingIdParamSchema),
+    validateContractQuery(THREAD_BINDINGS_GET_ENDPOINT, getThreadBindingQuerySchema),
     async (c) => {
       const bindingId = c.req.valid("param").id;
       try {
@@ -373,7 +376,7 @@ export function registerThreadRoutes(
 
   router.post(
     v1Subpath(THREAD_BINDINGS_CREATE_ENDPOINT),
-    validateContractJson(createThreadBindingInputSchema),
+    validateContractJson(THREAD_BINDINGS_CREATE_ENDPOINT, createThreadBindingInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.bind,
@@ -387,8 +390,8 @@ export function registerThreadRoutes(
 
   router.patch(
     v1Subpath(THREAD_BINDINGS_UPDATE_ENDPOINT),
-    validateContractParam(threadBindingIdParamSchema),
-    validateContractJson(patchThreadBindingInputSchema),
+    validateContractParam(THREAD_BINDINGS_UPDATE_ENDPOINT, threadBindingIdParamSchema),
+    validateContractJson(THREAD_BINDINGS_UPDATE_ENDPOINT, patchThreadBindingInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.update,
@@ -405,7 +408,7 @@ export function registerThreadRoutes(
 
   router.delete(
     v1Subpath(THREAD_BINDINGS_DELETE_ENDPOINT),
-    validateContractParam(threadBindingIdParamSchema),
+    validateContractParam(THREAD_BINDINGS_DELETE_ENDPOINT, threadBindingIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.remove,
@@ -419,7 +422,7 @@ export function registerThreadRoutes(
 
   router.post(
     v1Subpath(THREAD_BINDINGS_REQUEST_DECISION_ENDPOINT),
-    validateContractJson(requestHumanDecisionBodySchema),
+    validateContractJson(THREAD_BINDINGS_REQUEST_DECISION_ENDPOINT, requestHumanDecisionBodySchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.requestDecision,
@@ -433,8 +436,8 @@ export function registerThreadRoutes(
 
   router.post(
     v1Subpath(THREAD_BINDINGS_CLAIM_ENDPOINT),
-    validateContractParam(threadBindingIdParamSchema),
-    validateContractJson(claimThreadBindingInputSchema),
+    validateContractParam(THREAD_BINDINGS_CLAIM_ENDPOINT, threadBindingIdParamSchema),
+    validateContractJson(THREAD_BINDINGS_CLAIM_ENDPOINT, claimThreadBindingInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.claim,
@@ -451,8 +454,8 @@ export function registerThreadRoutes(
 
   router.post(
     v1Subpath(THREAD_BINDINGS_APPROVE_ENDPOINT),
-    validateContractParam(threadBindingIdParamSchema),
-    validateContractJson(approveThreadBindingInputSchema),
+    validateContractParam(THREAD_BINDINGS_APPROVE_ENDPOINT, threadBindingIdParamSchema),
+    validateContractJson(THREAD_BINDINGS_APPROVE_ENDPOINT, approveThreadBindingInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.approve,
@@ -469,8 +472,8 @@ export function registerThreadRoutes(
 
   router.post(
     v1Subpath(THREAD_BINDINGS_STEER_ENDPOINT),
-    validateContractParam(threadBindingIdParamSchema),
-    validateContractJson(steerThreadBindingInputSchema),
+    validateContractParam(THREAD_BINDINGS_STEER_ENDPOINT, threadBindingIdParamSchema),
+    validateContractJson(THREAD_BINDINGS_STEER_ENDPOINT, steerThreadBindingInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.steer,
@@ -487,8 +490,8 @@ export function registerThreadRoutes(
 
   router.post(
     v1Subpath(THREAD_BINDINGS_ACTIVITIES_ENDPOINT),
-    validateContractParam(threadBindingIdParamSchema),
-    validateContractJson(appendThreadActivityBodySchema),
+    validateContractParam(THREAD_BINDINGS_ACTIVITIES_ENDPOINT, threadBindingIdParamSchema),
+    validateContractJson(THREAD_BINDINGS_ACTIVITIES_ENDPOINT, appendThreadActivityBodySchema),
     async (c) => {
       const bindingId = c.req.valid("param").id;
       try {
@@ -507,8 +510,8 @@ export function registerThreadRoutes(
 
   router.post(
     v1Subpath(THREAD_BINDINGS_RELEASE_ENDPOINT),
-    validateContractParam(threadBindingIdParamSchema),
-    validateContractJson(releaseThreadBindingBodySchema),
+    validateContractParam(THREAD_BINDINGS_RELEASE_ENDPOINT, threadBindingIdParamSchema),
+    validateContractJson(THREAD_BINDINGS_RELEASE_ENDPOINT, releaseThreadBindingBodySchema),
     async (c) => {
       const bindingId = c.req.valid("param").id;
       try {
@@ -527,8 +530,8 @@ export function registerThreadRoutes(
 
   router.post(
     v1Subpath(THREAD_BINDINGS_CANCEL_ENDPOINT),
-    validateContractParam(threadBindingIdParamSchema),
-    validateContractJson(cancelThreadBindingBodySchema),
+    validateContractParam(THREAD_BINDINGS_CANCEL_ENDPOINT, threadBindingIdParamSchema),
+    validateContractJson(THREAD_BINDINGS_CANCEL_ENDPOINT, cancelThreadBindingBodySchema),
     async (c) => {
       const bindingId = c.req.valid("param").id;
       const body = c.req.valid("json");
@@ -556,7 +559,7 @@ export function registerThreadRoutes(
 
   router.post(
     v1Subpath(THREAD_BINDINGS_RETRY_ENDPOINT),
-    validateContractParam(threadBindingIdParamSchema),
+    validateContractParam(THREAD_BINDINGS_RETRY_ENDPOINT, threadBindingIdParamSchema),
     async (c) => {
       const bindingId = c.req.valid("param").id;
       try {
@@ -575,7 +578,7 @@ export function registerThreadRoutes(
 
   router.post(
     v1Subpath(THREAD_BINDINGS_UNDO_APPROVAL_ENDPOINT),
-    validateContractParam(threadBindingIdParamSchema),
+    validateContractParam(THREAD_BINDINGS_UNDO_APPROVAL_ENDPOINT, threadBindingIdParamSchema),
     async (c) => {
       const bindingId = c.req.valid("param").id;
       try {
@@ -594,7 +597,7 @@ export function registerThreadRoutes(
 
   router.post(
     v1Subpath(THREAD_BINDINGS_COMPLETE_ENDPOINT),
-    validateContractParam(threadBindingIdParamSchema),
+    validateContractParam(THREAD_BINDINGS_COMPLETE_ENDPOINT, threadBindingIdParamSchema),
     async (c) => {
       const bindingId = c.req.valid("param").id;
       try {
@@ -613,7 +616,7 @@ export function registerThreadRoutes(
 
   router.post(
     v1Subpath(THREAD_BINDINGS_ARCHIVE_ENDPOINT),
-    validateContractParam(threadBindingIdParamSchema),
+    validateContractParam(THREAD_BINDINGS_ARCHIVE_ENDPOINT, threadBindingIdParamSchema),
     async (c) => {
       const bindingId = c.req.valid("param").id;
       try {
@@ -632,7 +635,7 @@ export function registerThreadRoutes(
 
   router.post(
     v1Subpath(WAKE_SESSIONS_HEARTBEAT_ENDPOINT),
-    validateContractJson(heartbeatBridgeSessionInputSchema),
+    validateContractJson(WAKE_SESSIONS_HEARTBEAT_ENDPOINT, heartbeatBridgeSessionInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.heartbeat,
@@ -651,7 +654,7 @@ export function registerThreadRoutes(
 
   router.get(
     v1Subpath(WAKE_SESSIONS_LIST_ENDPOINT),
-    validateContractQuery(listBridgeSessionsQuerySchema),
+    validateContractQuery(WAKE_SESSIONS_LIST_ENDPOINT, listBridgeSessionsQuerySchema),
     async (c) => {
       const sessions = await services.wake.listBridgeSessions(
         c.get("principal"),
@@ -663,7 +666,7 @@ export function registerThreadRoutes(
 
   router.post(
     v1Subpath(WAKE_POLL_ENDPOINT),
-    validateContractJson(pollWakeEventsInputSchema),
+    validateContractJson(WAKE_POLL_ENDPOINT, pollWakeEventsInputSchema),
     async (c) => {
       const principal = c.get("principal");
       const execCtx = c.get("execCtx");
@@ -689,7 +692,7 @@ export function registerThreadRoutes(
 
   router.get(
     v1Subpath(WAKE_WAIT_ENDPOINT),
-    validateContractQuery(waitWakeEventsQuerySchema),
+    validateContractQuery(WAKE_WAIT_ENDPOINT, waitWakeEventsQuerySchema),
     async (c) => {
       const principal = c.get("principal");
       const execCtx = c.get("execCtx");
@@ -716,8 +719,8 @@ export function registerThreadRoutes(
 
   router.post(
     v1Subpath(WAKE_ACK_ENDPOINT),
-    validateContractParam(wakeEventIdParamSchema),
-    validateContractJson(ackWakeEventInputSchema),
+    validateContractParam(WAKE_ACK_ENDPOINT, wakeEventIdParamSchema),
+    validateContractJson(WAKE_ACK_ENDPOINT, ackWakeEventInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.ackWake,

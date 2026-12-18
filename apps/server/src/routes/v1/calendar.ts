@@ -140,7 +140,7 @@ export function registerCalendarRoutes(
 
   router.post(
     v1Subpath(CALENDAR_SUBSCRIPTIONS_CREATE_ENDPOINT),
-    validateContractJson(createCalendarSubscriptionInputSchema),
+    validateContractJson(CALENDAR_SUBSCRIPTIONS_CREATE_ENDPOINT, createCalendarSubscriptionInputSchema),
     async (c) => {
       const principal = c.get("principal");
       const created = await commandPipeline.run(
@@ -164,8 +164,8 @@ export function registerCalendarRoutes(
 
   router.patch(
     v1Subpath(CALENDAR_SUBSCRIPTIONS_UPDATE_ENDPOINT),
-    validateContractParam(calendarSubParamSchema),
-    validateContractJson(updateCalendarSubscriptionInputSchema),
+    validateContractParam(CALENDAR_SUBSCRIPTIONS_UPDATE_ENDPOINT, calendarSubParamSchema),
+    validateContractJson(CALENDAR_SUBSCRIPTIONS_UPDATE_ENDPOINT, updateCalendarSubscriptionInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         updateSubscriptionCommand,
@@ -182,7 +182,7 @@ export function registerCalendarRoutes(
 
   router.delete(
     v1Subpath(CALENDAR_SUBSCRIPTIONS_DELETE_ENDPOINT),
-    validateContractParam(calendarSubParamSchema),
+    validateContractParam(CALENDAR_SUBSCRIPTIONS_DELETE_ENDPOINT, calendarSubParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         deleteSubscriptionCommand,
@@ -197,7 +197,7 @@ export function registerCalendarRoutes(
   // Already a lock-free `DomainCommand` internally: never wrap it in an outer `openTx: true`.
   router.post(
     v1Subpath(CALENDAR_SUBSCRIPTIONS_REFRESH_ENDPOINT),
-    validateContractParam(calendarSubParamSchema),
+    validateContractParam(CALENDAR_SUBSCRIPTIONS_REFRESH_ENDPOINT, calendarSubParamSchema),
     async (c) => {
       const { subscriptionId } = c.req.valid("param");
       const result = await services.calendar.refreshSubscription(
@@ -210,7 +210,7 @@ export function registerCalendarRoutes(
 
   router.get(
     v1Subpath(CALENDAR_EVENTS_LIST_ENDPOINT),
-    validateContractQuery(listCalendarEventsQuerySchema),
+    validateContractQuery(CALENDAR_EVENTS_LIST_ENDPOINT, listCalendarEventsQuerySchema),
     async (c) => {
       const events = await services.calendar.listEvents(c.get("principal"), c.req.valid("query"));
       return contractJson(c, CALENDAR_EVENTS_LIST_ENDPOINT, { events });
@@ -223,7 +223,7 @@ export function registerCalendarRoutes(
    */
   router.get(
     v1Subpath(CALENDAR_SCHEDULE_OVERVIEW_ENDPOINT),
-    validateContractQuery(calendarScheduleOverviewRouteQuerySchema),
+    validateContractQuery(CALENDAR_SCHEDULE_OVERVIEW_ENDPOINT, calendarScheduleOverviewRouteQuerySchema),
     async (c) => {
       const query = c.req.valid("query");
       const overview = await services.calendar.getScheduleOverview(c.get("principal"), {
@@ -245,7 +245,7 @@ export function registerCalendarRoutes(
    */
   router.get(
     v1Subpath(CALENDAR_FEED_ICS_ENDPOINT),
-    validateContractQuery(calendarIcsFeedRouteQuerySchema),
+    validateContractQuery(CALENDAR_FEED_ICS_ENDPOINT, calendarIcsFeedRouteQuerySchema),
     async (c) => {
       const query = c.req.valid("query");
       const window = resolveFeedWindow(query);

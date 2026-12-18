@@ -289,7 +289,10 @@ function registerTaskListAndBatchRoutes(
 ): void {
   const { commandPipeline } = services;
 
-  router.get(v1Subpath(TASKS_LIST_ENDPOINT), validateContractQuery(listTasksRouteQuerySchema), async (c) => {
+  router.get(
+    v1Subpath(TASKS_LIST_ENDPOINT),
+    validateContractQuery(TASKS_LIST_ENDPOINT, listTasksRouteQuerySchema),
+    async (c) => {
     const query = c.req.valid("query");
     const result = await services.task.listTasksPage(c.get("principal"), {
       ...query,
@@ -299,7 +302,10 @@ function registerTaskListAndBatchRoutes(
     return contractJson(c, TASKS_LIST_ENDPOINT, result);
   });
 
-  router.post(v1Subpath(TASKS_CREATE_ENDPOINT), validateContractJson(createTaskInputSchema), async (c) => {
+  router.post(
+    v1Subpath(TASKS_CREATE_ENDPOINT),
+    validateContractJson(TASKS_CREATE_ENDPOINT, createTaskInputSchema),
+    async (c) => {
     const idempotencyKey = readIdempotencyKey(c.req.raw.headers);
     const input = c.req.valid("json");
     const outcome = await commandPipeline.run(
@@ -316,7 +322,10 @@ function registerTaskListAndBatchRoutes(
     return contractJson(c, TASKS_CREATE_ENDPOINT, { task: outcome.task }, outcome.replayed ? 200 : 201);
   });
 
-  router.post(v1Subpath(TASKS_BATCH_UPDATE_ENDPOINT), validateContractJson(batchUpdateTasksInputSchema), async (c) => {
+  router.post(
+    v1Subpath(TASKS_BATCH_UPDATE_ENDPOINT),
+    validateContractJson(TASKS_BATCH_UPDATE_ENDPOINT, batchUpdateTasksInputSchema),
+    async (c) => {
     const result = await commandPipeline.run(
       commands.batchUpdate,
       c.get("principal"),
@@ -326,7 +335,10 @@ function registerTaskListAndBatchRoutes(
     return contractJson(c, TASKS_BATCH_UPDATE_ENDPOINT, result);
   });
 
-  router.post(v1Subpath(TASKS_RESCHEDULE_ENDPOINT), validateContractJson(rescheduleTaskInputSchema), async (c) => {
+  router.post(
+    v1Subpath(TASKS_RESCHEDULE_ENDPOINT),
+    validateContractJson(TASKS_RESCHEDULE_ENDPOINT, rescheduleTaskInputSchema),
+    async (c) => {
     const result = await commandPipeline.run(
       commands.reschedule,
       c.get("principal"),
@@ -344,7 +356,10 @@ function registerTaskCrudRoutes(
 ): void {
   const { commandPipeline } = services;
 
-  router.get(v1Subpath(TASKS_GET_ENDPOINT), validateContractParam(taskIdParamSchema), async (c) => {
+  router.get(
+    v1Subpath(TASKS_GET_ENDPOINT),
+    validateContractParam(TASKS_GET_ENDPOINT, taskIdParamSchema),
+    async (c) => {
     const taskId = c.req.valid("param").id;
     try {
       const task = await services.task.getTask(c.get("principal"), taskId);
@@ -356,8 +371,8 @@ function registerTaskCrudRoutes(
 
   router.patch(
     v1Subpath(TASKS_UPDATE_ENDPOINT),
-    validateContractParam(taskIdParamSchema),
-    validateContractJson(updateTaskInputSchema),
+    validateContractParam(TASKS_UPDATE_ENDPOINT, taskIdParamSchema),
+    validateContractJson(TASKS_UPDATE_ENDPOINT, updateTaskInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.update,
@@ -374,8 +389,8 @@ function registerTaskCrudRoutes(
 
   router.delete(
     v1Subpath(TASKS_DELETE_ENDPOINT),
-    validateContractParam(taskIdParamSchema),
-    validateContractQuery(deleteDocumentQuerySchema),
+    validateContractParam(TASKS_DELETE_ENDPOINT, taskIdParamSchema),
+    validateContractQuery(TASKS_DELETE_ENDPOINT, deleteDocumentQuerySchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.remove,
@@ -389,7 +404,7 @@ function registerTaskCrudRoutes(
 
   router.post(
     v1Subpath(TASKS_RESTORE_ENDPOINT),
-    validateContractParam(taskIdParamSchema),
+    validateContractParam(TASKS_RESTORE_ENDPOINT, taskIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.restore,
@@ -403,8 +418,8 @@ function registerTaskCrudRoutes(
 
   router.post(
     v1Subpath(TASKS_COMPLETE_ENDPOINT),
-    validateContractParam(taskIdParamSchema),
-    validateContractJson(completeTaskBodySchema),
+    validateContractParam(TASKS_COMPLETE_ENDPOINT, taskIdParamSchema),
+    validateContractJson(TASKS_COMPLETE_ENDPOINT, completeTaskBodySchema),
     async (c) => {
       const { completed, expectedVersion } = c.req.valid("json");
       const result = await commandPipeline.run(
@@ -423,8 +438,8 @@ function registerTaskCrudRoutes(
 
   router.post(
     v1Subpath(TASKS_REORDER_ENDPOINT),
-    validateContractParam(taskIdParamSchema),
-    validateContractJson(reorderTaskBodySchema),
+    validateContractParam(TASKS_REORDER_ENDPOINT, taskIdParamSchema),
+    validateContractJson(TASKS_REORDER_ENDPOINT, reorderTaskBodySchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.reorder,
@@ -449,8 +464,8 @@ function registerTaskDelegationRoutes(
 
   router.post(
     v1Subpath(TASKS_DELEGATE_ENDPOINT),
-    validateContractParam(taskIdParamSchema),
-    validateContractJson(delegateTaskInputSchema),
+    validateContractParam(TASKS_DELEGATE_ENDPOINT, taskIdParamSchema),
+    validateContractJson(TASKS_DELEGATE_ENDPOINT, delegateTaskInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.delegate,
@@ -467,8 +482,8 @@ function registerTaskDelegationRoutes(
 
   router.post(
     v1Subpath(TASKS_RELEASE_DELEGATE_ENDPOINT),
-    validateContractParam(taskIdParamSchema),
-    validateContractJson(releaseDelegateBodySchema),
+    validateContractParam(TASKS_RELEASE_DELEGATE_ENDPOINT, taskIdParamSchema),
+    validateContractJson(TASKS_RELEASE_DELEGATE_ENDPOINT, releaseDelegateBodySchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.releaseDelegate,
@@ -485,8 +500,8 @@ function registerTaskDelegationRoutes(
 
   router.post(
     v1Subpath(TASKS_CANCEL_DELEGATE_ENDPOINT),
-    validateContractParam(taskIdParamSchema),
-    validateContractJson(cancelTaskDelegateBodySchema),
+    validateContractParam(TASKS_CANCEL_DELEGATE_ENDPOINT, taskIdParamSchema),
+    validateContractJson(TASKS_CANCEL_DELEGATE_ENDPOINT, cancelTaskDelegateBodySchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.cancelDelegate,
@@ -501,7 +516,10 @@ function registerTaskDelegationRoutes(
     },
   );
 
-  router.get(v1Subpath(TASKS_SUBTASKS_ENDPOINT), validateContractParam(taskIdParamSchema), async (c) => {
+  router.get(
+    v1Subpath(TASKS_SUBTASKS_ENDPOINT),
+    validateContractParam(TASKS_SUBTASKS_ENDPOINT, taskIdParamSchema),
+    async (c) => {
     const taskId = c.req.valid("param").id;
     try {
       const subtasks = await services.task.listSubtasks(c.get("principal"), taskId);

@@ -114,7 +114,10 @@ export function registerEntityCommentRoutes(
   const commands = createEntityCommentRouteCommands(services);
   const { commandPipeline } = services;
 
-  router.get(v1Subpath(ENTITY_COMMENTS_LIST_ENDPOINT), validateContractQuery(listEntityCommentsQuerySchema), async (c) => {
+  router.get(
+    v1Subpath(ENTITY_COMMENTS_LIST_ENDPOINT),
+    validateContractQuery(ENTITY_COMMENTS_LIST_ENDPOINT, listEntityCommentsQuerySchema),
+    async (c) => {
     const result = await services.entityComment.listComments(
       c.get("principal"),
       c.req.valid("query"),
@@ -124,7 +127,7 @@ export function registerEntityCommentRoutes(
 
   router.get(
     v1Subpath(ENTITY_COMMENT_THREADS_LIST_ENDPOINT),
-    validateContractQuery(listCommentThreadsRouteQuerySchema),
+    validateContractQuery(ENTITY_COMMENT_THREADS_LIST_ENDPOINT, listCommentThreadsRouteQuerySchema),
     async (c) => {
       const { targetType, targetId, status } = c.req.valid("query");
       const threads = await services.entityComment.listCommentThreads(
@@ -137,7 +140,10 @@ export function registerEntityCommentRoutes(
     },
   );
 
-  router.get(v1Subpath(ENTITY_COMMENTS_GET_ENDPOINT), validateContractParam(entityCommentIdParamSchema), async (c) => {
+  router.get(
+    v1Subpath(ENTITY_COMMENTS_GET_ENDPOINT),
+    validateContractParam(ENTITY_COMMENTS_GET_ENDPOINT, entityCommentIdParamSchema),
+    async (c) => {
     const commentId = c.req.valid("param").id;
     try {
       const comment = await services.entityComment.getComment(c.get("principal"), commentId);
@@ -147,7 +153,10 @@ export function registerEntityCommentRoutes(
     }
   });
 
-  router.post(v1Subpath(ENTITY_COMMENTS_CREATE_ENDPOINT), validateContractJson(createEntityCommentInputSchema), async (c) => {
+  router.post(
+    v1Subpath(ENTITY_COMMENTS_CREATE_ENDPOINT),
+    validateContractJson(ENTITY_COMMENTS_CREATE_ENDPOINT, createEntityCommentInputSchema),
+    async (c) => {
     const result = await commandPipeline.run(
       commands.create,
       c.get("principal"),
@@ -159,8 +168,8 @@ export function registerEntityCommentRoutes(
 
   router.patch(
     v1Subpath(ENTITY_COMMENTS_UPDATE_ENDPOINT),
-    validateContractParam(entityCommentIdParamSchema),
-    validateContractJson(updateEntityCommentInputSchema),
+    validateContractParam(ENTITY_COMMENTS_UPDATE_ENDPOINT, entityCommentIdParamSchema),
+    validateContractJson(ENTITY_COMMENTS_UPDATE_ENDPOINT, updateEntityCommentInputSchema),
     async (c) => {
       const commentId = c.req.valid("param").id;
       try {
@@ -180,7 +189,10 @@ export function registerEntityCommentRoutes(
     },
   );
 
-  router.delete(v1Subpath(ENTITY_COMMENTS_DELETE_ENDPOINT), validateContractParam(entityCommentIdParamSchema), async (c) => {
+  router.delete(
+    v1Subpath(ENTITY_COMMENTS_DELETE_ENDPOINT),
+    validateContractParam(ENTITY_COMMENTS_DELETE_ENDPOINT, entityCommentIdParamSchema),
+    async (c) => {
     const commentId = c.req.valid("param").id;
     try {
       const result = await commandPipeline.run(
@@ -197,8 +209,8 @@ export function registerEntityCommentRoutes(
 
   router.post(
     v1Subpath(ENTITY_COMMENT_REPLIES_CREATE_ENDPOINT),
-    validateContractParam(entityCommentIdParamSchema),
-    validateContractJson(replyEntityCommentBodySchema),
+    validateContractParam(ENTITY_COMMENT_REPLIES_CREATE_ENDPOINT, entityCommentIdParamSchema),
+    validateContractJson(ENTITY_COMMENT_REPLIES_CREATE_ENDPOINT, replyEntityCommentBodySchema),
     async (c) => {
       const commentId = c.req.valid("param").id;
       try {
@@ -220,8 +232,8 @@ export function registerEntityCommentRoutes(
 
   router.post(
     v1Subpath(ENTITY_COMMENT_DISPATCH_ENDPOINT),
-    validateContractParam(entityCommentIdParamSchema),
-    validateContractJson(dispatchEntityCommentInputSchema),
+    validateContractParam(ENTITY_COMMENT_DISPATCH_ENDPOINT, entityCommentIdParamSchema),
+    validateContractJson(ENTITY_COMMENT_DISPATCH_ENDPOINT, dispatchEntityCommentInputSchema),
     async (c) => {
       const commentId = c.req.valid("param").id;
       try {

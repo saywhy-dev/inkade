@@ -150,7 +150,7 @@ function registerTaskReminderAndFocusRoutes(
 
   router.post(
     v1Subpath(TASK_REMINDERS_CLAIM_DUE_ENDPOINT),
-    validateContractJson(claimDueRemindersBodySchema),
+    validateContractJson(TASK_REMINDERS_CLAIM_DUE_ENDPOINT, claimDueRemindersBodySchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.claimDue,
@@ -162,7 +162,10 @@ function registerTaskReminderAndFocusRoutes(
     },
   );
 
-  router.get(v1Subpath(TASK_REMINDERS_LIST_ENDPOINT), validateContractParam(taskIdParamSchema), async (c) => {
+  router.get(
+    v1Subpath(TASK_REMINDERS_LIST_ENDPOINT),
+    validateContractParam(TASK_REMINDERS_LIST_ENDPOINT, taskIdParamSchema),
+    async (c) => {
     const taskId = c.req.valid("param").id;
     try {
       const reminders = await services.task.listReminders(c.get("principal"), taskId);
@@ -174,8 +177,8 @@ function registerTaskReminderAndFocusRoutes(
 
   router.post(
     v1Subpath(TASK_REMINDERS_CREATE_ENDPOINT),
-    validateContractParam(taskIdParamSchema),
-    validateContractJson(createTaskReminderInputSchema),
+    validateContractParam(TASK_REMINDERS_CREATE_ENDPOINT, taskIdParamSchema),
+    validateContractJson(TASK_REMINDERS_CREATE_ENDPOINT, createTaskReminderInputSchema),
     async (c) => {
       const taskId = c.req.valid("param").id;
       try {
@@ -197,8 +200,8 @@ function registerTaskReminderAndFocusRoutes(
 
   router.delete(
     v1Subpath(TASK_REMINDERS_DELETE_ENDPOINT),
-    validateContractParam(taskReminderIdParamSchema),
-    validateContractQuery(deleteTaskReminderQuerySchema),
+    validateContractParam(TASK_REMINDERS_DELETE_ENDPOINT, taskReminderIdParamSchema),
+    validateContractQuery(TASK_REMINDERS_DELETE_ENDPOINT, deleteTaskReminderQuerySchema),
     async (c) => {
       const reminderId = c.req.valid("param").id;
       const { taskId } = c.req.valid("query");
@@ -218,7 +221,7 @@ function registerTaskReminderAndFocusRoutes(
 
   router.get(
     v1Subpath(TASK_FOCUS_SESSIONS_LIST_ENDPOINT),
-    validateContractParam(taskIdParamSchema),
+    validateContractParam(TASK_FOCUS_SESSIONS_LIST_ENDPOINT, taskIdParamSchema),
     async (c) => {
       const taskId = c.req.valid("param").id;
       try {
@@ -232,8 +235,8 @@ function registerTaskReminderAndFocusRoutes(
 
   router.post(
     v1Subpath(TASK_FOCUS_SESSIONS_START_ENDPOINT),
-    validateContractParam(taskIdParamSchema),
-    validateContractJson(startFocusSessionBodySchema),
+    validateContractParam(TASK_FOCUS_SESSIONS_START_ENDPOINT, taskIdParamSchema),
+    validateContractJson(TASK_FOCUS_SESSIONS_START_ENDPOINT, startFocusSessionBodySchema),
     async (c) => {
       const taskId = c.req.valid("param").id;
       try {
@@ -255,8 +258,8 @@ function registerTaskReminderAndFocusRoutes(
 
   router.post(
     v1Subpath(FOCUS_SESSIONS_STOP_ENDPOINT),
-    validateContractParam(focusSessionIdParamSchema),
-    validateContractJson(completeFocusSessionInputSchema),
+    validateContractParam(FOCUS_SESSIONS_STOP_ENDPOINT, focusSessionIdParamSchema),
+    validateContractJson(FOCUS_SESSIONS_STOP_ENDPOINT, completeFocusSessionInputSchema),
     async (c) => {
       const sessionId = c.req.valid("param").id;
       try {
@@ -284,7 +287,10 @@ function registerTaskAssignmentRoutes(
   const commands = createTaskTrackingRouteCommands(services);
   const { commandPipeline } = services;
 
-  router.get(v1Subpath(TASK_ASSIGNMENTS_LIST_ENDPOINT), validateContractParam(taskIdParamSchema), async (c) => {
+  router.get(
+    v1Subpath(TASK_ASSIGNMENTS_LIST_ENDPOINT),
+    validateContractParam(TASK_ASSIGNMENTS_LIST_ENDPOINT, taskIdParamSchema),
+    async (c) => {
     const taskId = c.req.valid("param").id;
     try {
       const assignments = await services.task.listAssignments(c.get("principal"), taskId);
@@ -296,8 +302,8 @@ function registerTaskAssignmentRoutes(
 
   router.post(
     v1Subpath(TASK_ASSIGNMENTS_ASSIGN_ENDPOINT),
-    validateContractParam(taskIdParamSchema),
-    validateContractJson(assignTaskBodySchema),
+    validateContractParam(TASK_ASSIGNMENTS_ASSIGN_ENDPOINT, taskIdParamSchema),
+    validateContractJson(TASK_ASSIGNMENTS_ASSIGN_ENDPOINT, assignTaskBodySchema),
     async (c) => {
       const taskId = c.req.valid("param").id;
       const body = c.req.valid("json");
@@ -326,8 +332,8 @@ function registerTaskAssignmentRoutes(
 
   router.post(
     v1Subpath(TASK_ASSIGNMENTS_UNASSIGN_ENDPOINT),
-    validateContractParam(taskIdParamSchema),
-    validateContractJson(unassignTaskBodySchema),
+    validateContractParam(TASK_ASSIGNMENTS_UNASSIGN_ENDPOINT, taskIdParamSchema),
+    validateContractJson(TASK_ASSIGNMENTS_UNASSIGN_ENDPOINT, unassignTaskBodySchema),
     async (c) => {
       const taskId = c.req.valid("param").id;
       const body = c.req.valid("json");

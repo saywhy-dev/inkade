@@ -95,7 +95,7 @@ export function registerWorkflowRoutes(
 
   router.get(
     v1Subpath(WORKFLOW_STATES_LIST_ENDPOINT),
-    validateContractQuery(listWorkflowStatesQuerySchema),
+    validateContractQuery(WORKFLOW_STATES_LIST_ENDPOINT, listWorkflowStatesQuerySchema),
     async (c) => {
       const query = c.req.valid("query");
       const states = await services.workflowState.listStates(c.get("principal"), {
@@ -115,7 +115,7 @@ export function registerWorkflowRoutes(
 
   router.post(
     v1Subpath(WORKFLOW_STATES_CREATE_ENDPOINT),
-    validateContractJson(createWorkflowStateInputSchema),
+    validateContractJson(WORKFLOW_STATES_CREATE_ENDPOINT, createWorkflowStateInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.create,
@@ -129,7 +129,7 @@ export function registerWorkflowRoutes(
 
   router.post(
     v1Subpath(WORKFLOW_STATES_REORDER_ENDPOINT),
-    validateContractJson(reorderWorkflowStatesBodySchema),
+    validateContractJson(WORKFLOW_STATES_REORDER_ENDPOINT, reorderWorkflowStatesBodySchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.reorder,
@@ -143,7 +143,7 @@ export function registerWorkflowRoutes(
 
   router.get(
     v1Subpath(WORKFLOW_STATES_GET_ENDPOINT),
-    validateContractParam(workflowStateIdParamSchema),
+    validateContractParam(WORKFLOW_STATES_GET_ENDPOINT, workflowStateIdParamSchema),
     async (c) => {
       const stateId = c.req.valid("param").id;
       try {
@@ -157,8 +157,8 @@ export function registerWorkflowRoutes(
 
   router.patch(
     v1Subpath(WORKFLOW_STATES_UPDATE_ENDPOINT),
-    validateContractParam(workflowStateIdParamSchema),
-    validateContractJson(updateWorkflowStateInputSchema),
+    validateContractParam(WORKFLOW_STATES_UPDATE_ENDPOINT, workflowStateIdParamSchema),
+    validateContractJson(WORKFLOW_STATES_UPDATE_ENDPOINT, updateWorkflowStateInputSchema),
     async (c) => {
       const stateId = c.req.valid("param").id;
       try {
@@ -180,8 +180,8 @@ export function registerWorkflowRoutes(
 
   router.delete(
     v1Subpath(WORKFLOW_STATES_DELETE_ENDPOINT),
-    validateContractParam(workflowStateIdParamSchema),
-    validateContractJson(deleteWorkflowStateInputSchema),
+    validateContractParam(WORKFLOW_STATES_DELETE_ENDPOINT, workflowStateIdParamSchema),
+    validateContractJson(WORKFLOW_STATES_DELETE_ENDPOINT, deleteWorkflowStateInputSchema),
     async (c) => {
       const stateId = c.req.valid("param").id;
       const { fallbackStateId } = c.req.valid("json");
