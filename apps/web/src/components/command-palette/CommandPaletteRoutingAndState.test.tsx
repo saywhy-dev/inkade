@@ -25,6 +25,11 @@ import {
 import { createTestInkadeClient, makeTestDoc, makeTestSpace } from "../../test-utils/factories.ts";
 import { renderWithApp } from "../../test-utils/render-with-app.tsx";
 import { GlobalCommandPalette } from "../GlobalCommandPalette.tsx";
+import {
+  clearRouteContextSnapshots,
+  peekRouteContextSnapshot,
+  useRegisterRouteSnapshotCapturer,
+} from "../../features/shell/useWorkspaceListReturnRestore.ts";
 import type { CommandPaletteSearchHit } from "./command-palette-types.tsx";
 import { useCommandPaletteHandlers } from "./useCommandPaletteHandlers.ts";
 
@@ -32,6 +37,7 @@ describe("command palette target routing & query persistence", () => {
   let harness: WebDomHarness | null = null;
 
   afterEach(() => {
+    clearRouteContextSnapshots();
     harness?.cleanup();
     harness = null;
   });
@@ -63,6 +69,11 @@ describe("command palette target routing & query persistence", () => {
       const [query, setQuery] = useState("");
       const [lockedSpaceId, setLockedSpaceId] = useState(space.id as typeof space.id | null);
       const [quickTagFilter, setQuickTagFilter] = useState<string | null>(null);
+      useRegisterRouteSnapshotCapturer("/library", () => ({
+        kind: "list",
+        scrollTop: 320,
+        anchorId: outlineDoc.id,
+      }));
       handlers = useCommandPaletteHandlers({
         pathname: "/library",
         isDesktopViewport: true,
@@ -145,6 +156,30 @@ describe("command palette target routing & query persistence", () => {
           router.state.location.search.taskId === taskId,
         { label: "task hit navigated with taskId" },
       );
+      expect(peekRouteContextSnapshot("/library")).toEqual({
+        kind: "list",
+        scrollTop: 320,
+        anchorId: outlineDoc.id,
+      });
+
+      clearRouteContextSnapshots();
+      await act(async () => {
+        await router.navigate({ to: "/library" });
+      });
+      await waitForCondition(() => router.state.location.pathname === "/library", {
+        label: "returned to /library before testing direct doc selection snapshot",
+      });
+      act(() => {
+        handlers.handleSelectDoc(outlineDoc.id);
+      });
+      await waitForCondition(() => router.state.location.pathname === `/docs/${outlineDoc.id}`, {
+        label: "handleSelectDoc navigated through gateway",
+      });
+      expect(peekRouteContextSnapshot("/library")).toEqual({
+        kind: "list",
+        scrollTop: 320,
+        anchorId: outlineDoc.id,
+      });
 
       const spaceHit: CommandPaletteSearchHit = {
         entityType: "space",

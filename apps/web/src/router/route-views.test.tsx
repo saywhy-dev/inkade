@@ -837,22 +837,31 @@ describe("Wave 2 router overlay search and workbench contracts", () => {
       expect(parsed["peek"]).toBe("doc:doc_peek_1");
     }
 
-    const isolatedPaths = [
+    const isolatedRoutesWithSearch = ["/clipper/pair", "/quick-capture"] as const;
+    for (const path of isolatedRoutesWithSearch) {
+      const route = routesByPath[path];
+      expect(route).toBeDefined();
+      expect((route?.options?.staticData as { readonly isPublic?: boolean } | undefined)?.isPublic).toBe(true);
+      const validateSearch = route?.options?.validateSearch;
+      expect(typeof validateSearch).toBe("function");
+      const parsed = validateSearch!({ peek: "doc:doc_peek_1" });
+      expect(parsed["peek"]).toBeUndefined();
+    }
+
+    const isolatedRoutesWithoutSearch = [
       "/share/$token",
       "/site/$slug",
       "/site/$slug/$docSlug",
-      "/clipper/pair",
-      "/quick-capture",
       "/invite/$token",
-      "/mobile-editor",
-      "/mobile-editor/ready",
+      "/mobile-editor/preload",
+      "/mobile-editor/$docId",
     ] as const;
 
-    for (const path of isolatedPaths) {
-      const validateSearch = routesByPath[path]?.options?.validateSearch;
-      if (!validateSearch) continue;
-      const parsed = validateSearch({ peek: "doc:doc_peek_1" });
-      expect(parsed["peek"]).toBeUndefined();
+    for (const path of isolatedRoutesWithoutSearch) {
+      const route = routesByPath[path];
+      expect(route).toBeDefined();
+      expect((route?.options?.staticData as { readonly isPublic?: boolean } | undefined)?.isPublic).toBe(true);
+      expect(route?.options?.validateSearch).toBeUndefined();
     }
 
     expect(routesByPath["/trash"]?.options?.staticData?.tabTitleKey).toBe("tabs.trash");

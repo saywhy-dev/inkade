@@ -624,4 +624,85 @@ describe("SidePeekDrawer URL-driven stackable drawer", () => {
     // Readonly mode omits edit toggle button
     expect(drawer.querySelector('[data-testid="doc-mode-toggle"]')).toBeNull();
   });
+
+  it("preserves wikilink #heading fragment when drilling down inside SidePeek and forwards anchor on full-page expand", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    harness.window.scrollTo = () => {};
+    harness.window.HTMLElement.prototype.scrollTo = () => {};
+    const space = makeTestSpace({ id: asSpaceId("spc_frag_peek"), name: "Frag Space" });
+    const docA = makeTestDoc({
+      id: asDocumentId("doc_frag_a"),
+      spaceId: space.id,
+      title: "Source Peek Doc",
+      slug: "source-peek-doc",
+      contentMarkdown: "# Source Peek Doc\n\nJump to [[Target Peek Doc#Deep Section]].",
+    });
+    const docB = makeTestDoc({
+      id: asDocumentId("doc_frag_b"),
+      spaceId: space.id,
+      title: "Target Peek Doc",
+      slug: "target-peek-doc",
+      contentMarkdown: "# Target Peek Doc\n\n## Deep Section\n\nSection details.",
+    });
+    const byId = new Map([
+      [docA.id, docA],
+      [docB.id, docB],
+    ]);
+
+    const client = createTestInkadeClient();
+    client.spaces.list = () => Promise.resolve([space]);
+    client.propertySchemas.list = () => Promise.resolve([]);
+    client.documents.list = () => Promise.resolve([docA, docB]);
+    client.documents.get = (id) => Promise.resolve(byId.get(id)!);
+    client.documents.listRevisions = () => Promise.resolve([]);
+    client.documents.listBacklinks = () => Promise.resolve([]);
+    client.documents.unlinkedMentions = () => Promise.resolve([]);
+    client.documents.related = () => Promise.resolve([]);
+    client.comments.list = () => Promise.resolve([]);
+    client.threadBindings.list = () => Promise.resolve([]);
+    client.attachments.list = () => Promise.resolve([]);
+    client.entityAttachments.list = () => Promise.resolve([]);
+    client.tags.list = () => Promise.resolve([]);
+    client.tasks.list = () => Promise.resolve([]);
+
+    const router = createTestPeekRouter(`/library?peek=doc:${docA.id}`);
+    rendered = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+
+    const drawer = await waitForCondition(
+      () => harness!.document.body.querySelector<HTMLElement>('[data-testid="side-peek-drawer"]'),
+      { label: "source doc peek open" },
+    );
+    const linkBtn = await waitForCondition(
+      () =>
+        Array.from(drawer.querySelectorAll<HTMLElement>("a, button, [data-wikilink]")).find((el) =>
+          el.textContent?.includes("Target Peek Doc"),
+        ) ?? null,
+      { label: "wikilink with #Deep Section rendered in SidePeek" },
+    );
+    clickElement(linkBtn);
+
+    await waitForCondition(
+      () => (router.state.location.search as { readonly peek?: unknown }).peek === `doc:${docB.id}`,
+      { label: "drilled down to target doc in SidePeek" },
+    );
+    expect(useWorkspaceShellStore.getState().peekAnchorsByDocId[docB.id]).toEqual({
+      heading: "Deep Section",
+    });
+
+    // Expanding SidePeek to Full Page forwards the preserved heading anchor to /docs/$docId
+    const fullPageBtn = await waitForCondition(
+      () => harness!.document.body.querySelector<HTMLElement>('[data-testid="side-peek-full-page-btn"]'),
+      { label: "open full page button visible" },
+    );
+    clickElement(fullPageBtn);
+    await waitForCondition(
+      () =>
+        router.state.location.pathname === `/docs/${docB.id}` &&
+        (router.state.location.search as { readonly heading?: unknown }).heading === "Deep Section",
+      { label: "full-page expand preserved heading fragment" },
+    );
+  });
 });

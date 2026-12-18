@@ -80,10 +80,6 @@ export function useDocumentMirrorAndLinks({
           useWorkspaceShellStore.getState().openSplitDocument(matched.id);
           return;
         }
-        if (insideSidePeek) {
-          navigation.openSidePeek(matched.id, { drillDown: true });
-          return;
-        }
         const anchorOptions = fragment
           ? isPrefixedId(ID_PREFIXES.outlineNode, fragment)
             ? { nodeId: asOutlineNodeId(fragment) }
@@ -91,6 +87,10 @@ export function useDocumentMirrorAndLinks({
               ? { comment: asEntityCommentId(fragment) }
               : { heading: fragment }
           : undefined;
+        if (insideSidePeek) {
+          navigation.openSidePeek(matched.id, { drillDown: true, ...anchorOptions });
+          return;
+        }
         navigation.openDocument(matched.id, anchorOptions);
       } else {
         inkadeNotifier.error(t("document.referencedDocNotFound", { target: targetSlugOrTitle }));

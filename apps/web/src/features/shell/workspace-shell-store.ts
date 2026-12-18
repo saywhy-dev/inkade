@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS_SECTION } from "../../pages/settings/types.ts";
 import { mapInspectorOpenTarget } from "./route-meta.ts";
 import type {
   ResolvedUnsavedBlocker,
+  SidePeekAnchor,
   UnsavedBlockerOwner,
   UnsavedBlockerRegistration,
   WorkspaceShellState,
@@ -191,6 +192,7 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set, get) =
       pendingDraftMaterializePath: null,
       peekStack: [],
       peekStackPathname: null,
+      peekAnchorsByDocId: {},
       pendingPeekOp: null,
     }),
 
@@ -221,6 +223,7 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set, get) =
   dispatchDialogTarget: null,
   peekStack: [],
   peekStackPathname: null,
+  peekAnchorsByDocId: {},
   pendingPeekOp: null,
   dailySerendipitySeq: 0,
   documentReviewRequest: null,
@@ -389,56 +392,142 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set, get) =
     })),
 
   openDispatchAdeDialog: (target) => set({ dispatchDialogTarget: target }),
-  queuePeekStackSync: (op, docId, pathname) => set({ pendingPeekOp: { op, docId, pathname } }),
+  queuePeekStackSync: (op, docId, pathname, anchor) =>
+    set({
+      pendingPeekOp: {
+        op,
+        docId,
+        pathname,
+        ...(anchor ? { anchor } : {}),
+      },
+    }),
+  setPeekAnchor: (docId, anchor) =>
+    set((state) => {
+      const next = { ...state.peekAnchorsByDocId };
+      if (anchor && (anchor.nodeId || anchor.heading || anchor.comment)) {
+        next[docId] = anchor;
+      } else {
+        delete next[docId];
+      }
+      return { peekAnchorsByDocId: next };
+    }),
   syncPeekStackWithUrl: (pathname, docId) =>
     set((state) => {
       if (!docId) {
-        if (state.peekStack.length === 0 && state.peekStackPathname === null && state.pendingPeekOp === null) {
+        if (
+          state.peekStack.length === 0 &&
+          state.peekStackPathname === null &&
+          state.pendingPeekOp === null &&
+          Object.keys(state.peekAnchorsByDocId).length === 0
+        ) {
           return state;
         }
-        return { peekStack: [], peekStackPathname: null, pendingPeekOp: null };
+        return {
+          peekStack: [],
+          peekStackPathname: null,
+          peekAnchorsByDocId: {},
+          pendingPeekOp: null,
+        };
       }
 
       const samePath = state.peekStackPathname === pathname;
       const baseStack = samePath ? state.peekStack : [];
+      const baseAnchors: Record<string, SidePeekAnchor> = samePath
+        ? { ...state.peekAnchorsByDocId }
+        : {};
+      const pruneAnchors = (stack: readonly DocumentId[]): Record<string, SidePeekAnchor> => {
+        const keep = new Set<string>(stack);
+        const pruned: Record<string, SidePeekAnchor> = {};
+        for (const [k, v] of Object.entries(baseAnchors)) {
+          if (keep.has(k)) pruned[k] = v;
+        }
+        return pruned;
+      };
       const pending = state.pendingPeekOp;
 
       if (pending && pending.pathname === pathname && pending.docId === docId) {
         if (pending.op === "replace") {
           const nextStack = baseStack.length > 0 ? [...baseStack.slice(0, -1), docId] : [docId];
-          return { peekStack: nextStack, peekStackPathname: pathname, pendingPeekOp: null };
+          const nextAnchors = pruneAnchors(nextStack);
+          if (pending.anchor && (pending.anchor.nodeId || pending.anchor.heading || pending.anchor.comment)) {
+            nextAnchors[docId] = pending.anchor;
+          } else {
+            delete nextAnchors[docId];
+          }
+          return {
+            peekStack: nextStack,
+            peekStackPathname: pathname,
+            peekAnchorsByDocId: nextAnchors,
+            pendingPeekOp: null,
+          };
         }
         if (pending.op === "pop") {
           const existingIdx = baseStack.lastIndexOf(docId);
           const nextStack = existingIdx >= 0 ? baseStack.slice(0, existingIdx + 1) : [docId];
-          return { peekStack: nextStack, peekStackPathname: pathname, pendingPeekOp: null };
+          return {
+            peekStack: nextStack,
+            peekStackPathname: pathname,
+            peekAnchorsByDocId: pruneAnchors(nextStack),
+            pendingPeekOp: null,
+          };
         }
         const top = baseStack[baseStack.length - 1];
         const nextStack = top === docId ? baseStack : [...baseStack, docId];
-        return { peekStack: nextStack, peekStackPathname: pathname, pendingPeekOp: null };
+        const nextAnchors = pruneAnchors(nextStack);
+        if (pending.anchor && (pending.anchor.nodeId || pending.anchor.heading || pending.anchor.comment)) {
+          nextAnchors[docId] = pending.anchor;
+        } else {
+          delete nextAnchors[docId];
+        }
+        return {
+          peekStack: nextStack,
+          peekStackPathname: pathname,
+          peekAnchorsByDocId: nextAnchors,
+          pendingPeekOp: null,
+        };
       }
 
       if (!samePath) {
-        return { peekStack: [docId], peekStackPathname: pathname, pendingPeekOp: null };
+        return {
+          peekStack: [docId],
+          peekStackPathname: pathname,
+          peekAnchorsByDocId: {},
+          pendingPeekOp: null,
+        };
       }
       const existingIdx = baseStack.lastIndexOf(docId);
       if (existingIdx >= 0) {
         const sliced = baseStack.slice(0, existingIdx + 1);
         return sliced.length === baseStack.length && state.pendingPeekOp === null
           ? state
-          : { peekStack: sliced, peekStackPathname: pathname, pendingPeekOp: null };
+          : {
+              peekStack: sliced,
+              peekStackPathname: pathname,
+              peekAnchorsByDocId: pruneAnchors(sliced),
+              pendingPeekOp: null,
+            };
       }
+      const nextStack = [...baseStack, docId];
       return {
-        peekStack: [...baseStack, docId],
+        peekStack: nextStack,
         peekStackPathname: pathname,
+        peekAnchorsByDocId: pruneAnchors(nextStack),
         pendingPeekOp: null,
       };
     }),
   clearPeekStack: () =>
     set((state) =>
-      state.peekStack.length === 0 && state.peekStackPathname === null && state.pendingPeekOp === null
+      state.peekStack.length === 0 &&
+      state.peekStackPathname === null &&
+      state.pendingPeekOp === null &&
+      Object.keys(state.peekAnchorsByDocId).length === 0
         ? state
-        : { peekStack: [], peekStackPathname: null, pendingPeekOp: null },
+        : {
+            peekStack: [],
+            peekStackPathname: null,
+            peekAnchorsByDocId: {},
+            pendingPeekOp: null,
+          },
     ),
 
   openSplitDocument: (docId) => {

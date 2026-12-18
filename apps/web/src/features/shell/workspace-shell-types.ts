@@ -1,6 +1,7 @@
 import type {
   DocumentId,
   DocumentKind,
+  EntityCommentId,
   EntityRef,
   InkadePlaceChangedPayload,
   InkadeSaveStateChangedPayload,
@@ -18,6 +19,12 @@ import type {
   TaskScheduleSlot,
   WorkflowStateId,
 } from "@inkade/core";
+
+export interface SidePeekAnchor {
+  readonly nodeId?: OutlineNodeId | undefined;
+  readonly heading?: string | undefined;
+  readonly comment?: EntityCommentId | undefined;
+}
 
 export interface SavedViewDialogDraft {
   readonly spaceId?: SpaceId | null | undefined;
@@ -160,10 +167,12 @@ export interface WorkspaceShellState {
   readonly dispatchDialogTarget: DispatchThreadTarget | null;
   readonly peekStack: readonly DocumentId[];
   readonly peekStackPathname: string | null;
+  readonly peekAnchorsByDocId: Readonly<Record<string, SidePeekAnchor>>;
   readonly pendingPeekOp: {
     readonly op: "push" | "replace" | "pop";
     readonly docId: DocumentId;
     readonly pathname: string;
+    readonly anchor?: SidePeekAnchor | undefined;
   } | null;
   readonly dailySerendipitySeq: number;
   readonly documentReviewRequest: {
@@ -216,7 +225,13 @@ export interface WorkspaceShellState {
   readonly openGardenDialog: (presetSource?: ShellGardenPresetSource | null) => void;
   readonly setGardenDialogOpen: (open: boolean) => void;
   readonly openDispatchAdeDialog: (target: DispatchThreadTarget | null) => void;
-  readonly queuePeekStackSync: (op: "push" | "replace" | "pop", docId: DocumentId, pathname: string) => void;
+  readonly queuePeekStackSync: (
+    op: "push" | "replace" | "pop",
+    docId: DocumentId,
+    pathname: string,
+    anchor?: SidePeekAnchor,
+  ) => void;
+  readonly setPeekAnchor: (docId: DocumentId, anchor?: SidePeekAnchor) => void;
   readonly syncPeekStackWithUrl: (pathname: string, docId: DocumentId | null) => void;
   readonly clearPeekStack: () => void;
   readonly openSplitDocument: (docId: DocumentId) => void;

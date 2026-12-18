@@ -41,6 +41,7 @@ import {
   clearUnsavedNavigationBlocker,
   type NavigationBlockerOptions,
   setUnsavedNavigationBlocker,
+  type SidePeekAnchor,
   type UnsavedBlockerOwner,
   useWorkspaceShellStore,
 } from "./workspace-shell-store.ts";
@@ -107,7 +108,7 @@ export interface AppNavigationAdapter {
   openSettings(section?: string): void;
   openSidePeek(
     documentId: DocumentId,
-    options?: { readonly drillDown?: boolean | undefined },
+    options?: SidePeekAnchor & { readonly drillDown?: boolean | undefined },
   ): void;
   closeSidePeek(): void;
 }
@@ -368,15 +369,26 @@ export function useAppNavigation(): AppNavigationAdapter {
             }
           | undefined;
         const pathname = location?.pathname ?? "/";
+        const anchor: SidePeekAnchor | undefined =
+          options?.nodeId || options?.heading || options?.comment
+            ? {
+                ...(options.nodeId ? { nodeId: options.nodeId } : {}),
+                ...(options.heading ? { heading: options.heading } : {}),
+                ...(options.comment ? { comment: options.comment } : {}),
+              }
+            : undefined;
         const parsedCurrent = parseSidePeekDocParam(readPeekRawFromRouterLocation(location));
         if (parsedCurrent.status === "valid" && parsedCurrent.docId === documentId) {
+          if (anchor) {
+            useWorkspaceShellStore.getState().setPeekAnchor(documentId, anchor);
+          }
           return;
         }
         const isDrillDown = options?.drillDown ?? insideSidePeek;
         const isSiblingSwitch = !isDrillDown && parsedCurrent.status !== "none";
         useWorkspaceShellStore
           .getState()
-          .queuePeekStackSync(isSiblingSwitch ? "replace" : "push", documentId, pathname);
+          .queuePeekStackSync(isSiblingSwitch ? "replace" : "push", documentId, pathname, anchor);
         void router.navigate({
           to: ".",
           search: ((prev: Record<string, unknown> | undefined) => ({

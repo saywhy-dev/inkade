@@ -13,7 +13,6 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeClient } from "@inkade/sdk/react";
-import { useNavigate } from "@tanstack/react-router";
 import { useCallback } from "react";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { useAppNavigation } from "../../features/shell/navigation.ts";
@@ -65,49 +64,35 @@ export function useCommandPaletteHandlers({
 }: UseCommandPaletteHandlersOptions) {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
-  const navigate = useNavigate();
   const navigation = useAppNavigation();
 
   const handleSelectHit = async (hit: CommandPaletteSearchHit): Promise<void> => {
     if (hit.entityType === "project") {
-      void navigate({
-        to: "/projects/$projectId",
-        params: { projectId: asProjectId(hit.projectId ?? hit.entityId) },
-      });
+      navigation.openProject(asProjectId(hit.projectId ?? hit.entityId));
       return;
     }
     if (hit.entityType === "task") {
       const taskId = isPrefixedId(ID_PREFIXES.task, hit.entityId)
         ? asTaskId(hit.entityId)
         : undefined;
-      void navigate({
-        to: "/tasks",
-        ...(taskId ? { search: { taskId } } : {}),
-      });
+      navigation.openTasks(taskId ? { taskId } : undefined);
       return;
     }
     if (hit.entityType === "space") {
       const targetSpaceId = isPrefixedId(ID_PREFIXES.space, hit.entityId)
         ? asSpaceId(hit.entityId)
         : hit.spaceId;
-      void navigate({
-        to: "/spaces/$spaceId",
-        params: { spaceId: targetSpaceId },
-      });
+      navigation.openSpace(targetSpaceId);
       return;
     }
     if (!hit.documentId) {
-      void navigate({ to: "/library" });
+      navigation.openLibrary();
       return;
     }
     recordRecentDocVisit(hit.documentId);
     onBumpRecentVisits();
     if (hit.entityType === "entity_comment") {
-      void navigate({
-        to: "/docs/$docId",
-        params: { docId: hit.documentId },
-        search: { comment: asEntityCommentId(hit.entityId) },
-      });
+      navigation.openDocument(hit.documentId, { comment: asEntityCommentId(hit.entityId) });
       return;
     }
     if (hit.entityType === "outline_node" && hit.nodeId) {
@@ -121,17 +106,13 @@ export function useCommandPaletteHandlers({
         }
       }
       if (targetDoc?.kind === "outline" && targetDoc.dailyDate) {
-        void navigate({ to: "/daily/$date", params: { date: targetDoc.dailyDate }, search: { nodeId: hit.nodeId } });
+        navigation.openDaily(targetDoc.dailyDate, { nodeId: hit.nodeId });
         return;
       }
-      void navigate({
-        to: "/docs/$docId",
-        params: { docId: hit.documentId },
-        search: { nodeId: hit.nodeId },
-      });
+      navigation.openDocument(hit.documentId, { nodeId: hit.nodeId });
       return;
     }
-    void navigate({ to: "/docs/$docId", params: { docId: hit.documentId } });
+    navigation.openDocument(hit.documentId);
   };
 
   const handleSelectDoc = (documentId: DocumentId): void => {
@@ -139,10 +120,10 @@ export function useCommandPaletteHandlers({
     onBumpRecentVisits();
     const doc = docById.get(documentId);
     if (doc?.kind === "outline" && doc.dailyDate) {
-      void navigate({ to: "/daily/$date", params: { date: doc.dailyDate }, search: {} });
+      navigation.openDaily(doc.dailyDate);
       return;
     }
-    void navigate({ to: "/docs/$docId", params: { docId: documentId } });
+    navigation.openDocument(documentId);
   };
 
   const handleOpenInSplit = useCallback(
@@ -151,10 +132,10 @@ export function useCommandPaletteHandlers({
       onBumpRecentVisits();
       openSplitDocument(documentId);
       if (!isDesktopViewport && !pathname.startsWith("/docs/")) {
-        void navigate({ to: "/docs/$docId", params: { docId: documentId } });
+        navigation.openDocument(documentId);
       }
     },
-    [isDesktopViewport, navigate, onBumpRecentVisits, openSplitDocument, pathname],
+    [isDesktopViewport, navigation, onBumpRecentVisits, openSplitDocument, pathname],
   );
 
   const handleOpenInSidePeek = useCallback(
@@ -170,9 +151,9 @@ export function useCommandPaletteHandlers({
     (documentId: DocumentId, title: string) => {
       const existingDoc = docById.get(documentId);
       if (existingDoc?.kind === "outline" && existingDoc.dailyDate) {
-        void navigate({ to: "/daily/$date", params: { date: existingDoc.dailyDate }, search: {} });
+        navigation.openDaily(existingDoc.dailyDate);
       } else {
-        void navigate({ to: "/docs/$docId", params: { docId: documentId } });
+        navigation.openDocument(documentId);
       }
       openDispatchAdeDialog({
         target: { entityType: "document", entityId: documentId },
@@ -181,7 +162,7 @@ export function useCommandPaletteHandlers({
         excerpt: existingDoc?.excerpt || title,
       });
     },
-    [docById, navigate, openDispatchAdeDialog],
+    [docById, navigation, openDispatchAdeDialog],
   );
 
   const handleTabAction = useCallback(

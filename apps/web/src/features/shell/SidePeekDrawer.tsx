@@ -62,6 +62,9 @@ export function SidePeekDrawer(): React.ReactElement {
   const activeStack = useWorkspaceShellStore((s) =>
     s.peekStackPathname === pathname ? s.peekStack : EMPTY_PEEK_STACK,
   );
+  const activeAnchor = useWorkspaceShellStore((s) =>
+    activeDocId && s.peekStackPathname === pathname ? s.peekAnchorsByDocId[activeDocId] : undefined,
+  );
   const canGoBack = activeDocId !== null && activeStack.length > 1;
   const isTrashRoute = pathname === "/trash";
 
@@ -113,7 +116,7 @@ export function SidePeekDrawer(): React.ReactElement {
   const handleOpenFullPage = useCallback((): void => {
     if (!activeDocId) return;
     if (!router || getUnsavedNavigationBlocker("peek-doc").shouldBlock) {
-      navigation.openDocument(activeDocId);
+      navigation.openDocument(activeDocId, activeAnchor);
       return;
     }
     const currentSearchStr =
@@ -130,13 +133,13 @@ export function SidePeekDrawer(): React.ReactElement {
       } as never),
     ).then(
       () => {
-        navigation.openDocument(activeDocId);
+        navigation.openDocument(activeDocId, activeAnchor);
       },
       () => {
-        navigation.openDocument(activeDocId);
+        navigation.openDocument(activeDocId, activeAnchor);
       },
     );
-  }, [activeDocId, clearPeekStack, navigation, pathname, router]);
+  }, [activeAnchor, activeDocId, clearPeekStack, navigation, pathname, router]);
 
   const handleDrawerOpenChange = (
     nextOpen: boolean,
@@ -242,6 +245,9 @@ export function SidePeekDrawer(): React.ReactElement {
                   <LazyDocumentDetailView
                     documentId={activeDocId}
                     embeddedInList
+                    focusCommentId={activeAnchor?.comment}
+                    focusHeading={activeAnchor?.heading}
+                    focusNodeId={activeAnchor?.nodeId}
                     hideHeaderActions={false}
                     key={activeDocId}
                     onBackToList={handleClosePeek}
