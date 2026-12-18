@@ -25,7 +25,7 @@ export type DeepMutableArrays<T, Depth extends readonly unknown[] = []> = 0 exte
     ? T
     : [T] extends [never]
       ? never
-      : Depth["length"] extends 16
+      : Depth["length"] extends 8
         ? T
         : T extends Primitive
           ? T
@@ -111,17 +111,22 @@ type QueryValuesCompatible<Q, Out> = false extends {
   ? false
   : true;
 
-/** Compile-time binding constraint ensuring a Zod query schema matches `DescriptorQuery<D>` via `z.output<S>`. */
-export type ContractQuerySchema<D, S extends z.ZodType> =
-  IsObjectBoundary<z.output<S>> extends false
+type CheckContractQuery<Q, O> =
+  IsObjectBoundary<O> extends false
     ? ContractMismatch<"Query schema output must be an object">
-    : ExactKeys<DescriptorQuery<D>, z.output<S>> extends false
+    : ExactKeys<Q, O> extends false
       ? ContractMismatch<"Query schema keys do not match descriptor query">
-      : QueryValuesCompatible<DescriptorQuery<D>, z.output<S>> extends false
+      : QueryValuesCompatible<Q, O> extends false
         ? ContractMismatch<"Query schema value types do not match descriptor query">
-        : DeepMutableArrays<z.output<S>> extends DeepMutableArrays<DescriptorQuery<D>>
+        : [DeepMutableArrays<O>] extends [DeepMutableArrays<Q>]
           ? z.ZodType
           : ContractMismatch<"Query schema output does not satisfy descriptor query (requiredness or transform drift)">;
+
+/** Compile-time binding constraint ensuring a Zod query schema matches `DescriptorQuery<D>` via `z.output<S>`. */
+export type ContractQuerySchema<D, S extends z.ZodType> = CheckContractQuery<
+  DescriptorQuery<D>,
+  z.output<S>
+>;
 
 type JsonPreprocessValuesCompatible<B, I, O> = false extends {
   [K in keyof B & keyof I & keyof O]: unknown extends I[K]
@@ -142,35 +147,42 @@ type JsonPreprocessValuesCompatible<B, I, O> = false extends {
   ? false
   : true;
 
+type CheckContractJsonMutable<B, I, O, MutB, MutI, MutO> = [MutB] extends [MutI]
+  ? [MutO] extends [MutB]
+    ? JsonPreprocessValuesCompatible<B, I, O> extends true
+      ? z.ZodType
+      : ContractMismatch<"JSON schema preprocess/coerce field types do not match descriptor body">
+    : ContractMismatch<"JSON schema output does not satisfy descriptor body (requiredness or transform drift)">
+  : ContractMismatch<"JSON schema input types do not accept descriptor body">;
+
+type CheckContractJson<B, I, O> =
+  [B] extends [never]
+    ? ContractMismatch<"Endpoint descriptor has no JSON request body">
+    : IsObjectBoundary<I> extends false
+      ? ContractMismatch<"JSON schema input must be an object">
+      : ExactKeys<B, I> extends false
+        ? ContractMismatch<"JSON schema keys do not match descriptor body">
+        : ExactKeys<B, O> extends false
+          ? ContractMismatch<"JSON schema output keys do not match descriptor body">
+          : CheckContractJsonMutable<
+              B,
+              I,
+              O,
+              DeepMutableArrays<B>,
+              DeepMutableArrays<I>,
+              DeepMutableArrays<O>
+            >;
+
 /**
  * Compile-time binding constraint ensuring a Zod JSON body schema accepts every valid
  * `DescriptorBody<D>` payload and outputs a value strictly assignable back to `DescriptorBody<D>`
  * (catching required-to-optional, `.transform()`, union-branch, and preprocess/coerce drift).
  */
-export type ContractJsonSchema<D, S extends z.ZodType> =
-  [NonNullable<DescriptorBody<D>>] extends [never]
-    ? ContractMismatch<"Endpoint descriptor has no JSON request body">
-    : IsObjectBoundary<NonNullable<z.input<S>>> extends false
-      ? ContractMismatch<"JSON schema input must be an object">
-      : ExactKeys<NonNullable<DescriptorBody<D>>, NonNullable<z.input<S>>> extends false
-        ? ContractMismatch<"JSON schema keys do not match descriptor body">
-        : ExactKeys<NonNullable<DescriptorBody<D>>, NonNullable<z.output<S>>> extends false
-          ? ContractMismatch<"JSON schema output keys do not match descriptor body">
-          : DeepMutableArrays<NonNullable<DescriptorBody<D>>> extends DeepMutableArrays<
-                NonNullable<z.input<S>>
-              >
-            ? DeepMutableArrays<NonNullable<z.output<S>>> extends DeepMutableArrays<
-                  NonNullable<DescriptorBody<D>>
-                >
-              ? JsonPreprocessValuesCompatible<
-                  NonNullable<DescriptorBody<D>>,
-                  NonNullable<z.input<S>>,
-                  NonNullable<z.output<S>>
-                > extends true
-                ? z.ZodType
-                : ContractMismatch<"JSON schema preprocess/coerce field types do not match descriptor body">
-              : ContractMismatch<"JSON schema output does not satisfy descriptor body (requiredness or transform drift)">
-            : ContractMismatch<"JSON schema input types do not accept descriptor body">;
+export type ContractJsonSchema<D, S extends z.ZodType> = CheckContractJson<
+  NonNullable<DescriptorBody<D>>,
+  NonNullable<z.input<S>>,
+  NonNullable<z.output<S>>
+>;
 
 interface JsonValidationOptions {
   readonly maxBytes?: number | undefined;
