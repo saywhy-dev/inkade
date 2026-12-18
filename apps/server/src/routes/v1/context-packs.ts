@@ -93,7 +93,7 @@ export function registerContextPackRoutes(
 
   router.post(
     v1Subpath(POST_CONTEXT_PACKS_ENDPOINT),
-    validateContractJson(createContextPackInputSchema),
+    validateContractJson(POST_CONTEXT_PACKS_ENDPOINT, createContextPackInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.create,
@@ -107,7 +107,7 @@ export function registerContextPackRoutes(
 
   router.post(
     v1Subpath(POST_CONTEXT_PACK_RENDER_ADHOC_ENDPOINT),
-    validateContractJson(renderAdhocContextPackInputSchema),
+    validateContractJson(POST_CONTEXT_PACK_RENDER_ADHOC_ENDPOINT, renderAdhocContextPackInputSchema),
     async (c) => {
       const rendered = await services.contextPack.renderAdhoc(c.get("principal"), c.req.valid("json"));
       return contractJson(c, POST_CONTEXT_PACK_RENDER_ADHOC_ENDPOINT, rendered);
@@ -116,8 +116,8 @@ export function registerContextPackRoutes(
 
   router.get(
     v1Subpath(GET_CONTEXT_PACK_BY_SLUG_ENDPOINT),
-    validateContractParam(contextPackSlugParamSchema),
-    validateContractQuery(readContextPackQuerySchema),
+    validateContractParam(GET_CONTEXT_PACK_BY_SLUG_ENDPOINT, contextPackSlugParamSchema),
+    validateContractQuery(GET_CONTEXT_PACK_BY_SLUG_ENDPOINT, readContextPackQuerySchema),
     async (c) => {
       const result = await services.contextPack.renderPackBySlug(
         c.get("principal"),
@@ -131,8 +131,8 @@ export function registerContextPackRoutes(
 
   router.patch(
     v1Subpath(PATCH_CONTEXT_PACK_ENDPOINT),
-    validateContractParam(contextPackIdParamSchema),
-    validateContractJson(updateContextPackInputSchema),
+    validateContractParam(PATCH_CONTEXT_PACK_ENDPOINT, contextPackIdParamSchema),
+    validateContractJson(PATCH_CONTEXT_PACK_ENDPOINT, updateContextPackInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.update,
@@ -149,7 +149,7 @@ export function registerContextPackRoutes(
 
   router.delete(
     v1Subpath(DELETE_CONTEXT_PACK_ENDPOINT),
-    validateContractParam(contextPackIdParamSchema),
+    validateContractParam(DELETE_CONTEXT_PACK_ENDPOINT, contextPackIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.remove,

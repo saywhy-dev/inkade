@@ -5,7 +5,6 @@ import {
   auditLogIdParamSchema,
   batchRollbackInputSchema,
   createApiTokenInputSchema,
-  InkadeError,
   listAuditBatchesQuerySchema,
   listAuditLogsQuerySchema,
   matchProjectScopeRulesInputSchema,
@@ -39,9 +38,9 @@ import {
 } from "../../lib/rate-limiter.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv, Principal } from "../../types.ts";
-import { parseOptionalJsonBody } from "../http-io.ts";
 import {
   contractJson,
+  parseContractOptionalJson,
   v1Subpath,
   validateContractJson,
   validateContractParam,
@@ -162,7 +161,7 @@ export function registerAdminRoutes(
 
   router.post(
     v1Subpath(POST_API_TOKENS_ENDPOINT),
-    validateContractJson(createApiTokenInputSchema),
+    validateContractJson(POST_API_TOKENS_ENDPOINT, createApiTokenInputSchema),
     async (c) => {
       const principal = c.get("principal");
       consumeTokenMutationBudget(principal);
@@ -178,8 +177,8 @@ export function registerAdminRoutes(
 
   router.patch(
     v1Subpath(PATCH_API_TOKEN_ENDPOINT),
-    validateContractParam(apiTokenIdParamSchema),
-    validateContractJson(updateApiTokenInputSchema),
+    validateContractParam(PATCH_API_TOKEN_ENDPOINT, apiTokenIdParamSchema),
+    validateContractJson(PATCH_API_TOKEN_ENDPOINT, updateApiTokenInputSchema),
     async (c) => {
       const principal = c.get("principal");
       consumeTokenMutationBudget(principal);
@@ -198,7 +197,7 @@ export function registerAdminRoutes(
 
   router.post(
     v1Subpath(POST_API_TOKEN_REVOKE_ENDPOINT),
-    validateContractParam(apiTokenIdParamSchema),
+    validateContractParam(POST_API_TOKEN_REVOKE_ENDPOINT, apiTokenIdParamSchema),
     async (c) => {
       const principal = c.get("principal");
       consumeTokenMutationBudget(principal);
@@ -219,7 +218,7 @@ export function registerAdminRoutes(
 
   router.post(
     v1Subpath(POST_SCOPE_RULES_MATCH_ENDPOINT),
-    validateContractJson(matchProjectScopeRulesInputSchema),
+    validateContractJson(POST_SCOPE_RULES_MATCH_ENDPOINT, matchProjectScopeRulesInputSchema),
     async (c) => {
       const result = await services.scopeRule.matchRules(c.get("principal"), c.req.valid("json"));
       return contractJson(c, POST_SCOPE_RULES_MATCH_ENDPOINT, result);
@@ -228,7 +227,7 @@ export function registerAdminRoutes(
 
   router.post(
     v1Subpath(POST_SCOPE_RULES_ENDPOINT),
-    validateContractJson(projectScopeRuleInputSchema),
+    validateContractJson(POST_SCOPE_RULES_ENDPOINT, projectScopeRuleInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.createRule,
@@ -242,8 +241,8 @@ export function registerAdminRoutes(
 
   router.patch(
     v1Subpath(PATCH_SCOPE_RULE_ENDPOINT),
-    validateContractParam(projectRuleIdParamSchema),
-    validateContractJson(projectScopeRulePatchSchema),
+    validateContractParam(PATCH_SCOPE_RULE_ENDPOINT, projectRuleIdParamSchema),
+    validateContractJson(PATCH_SCOPE_RULE_ENDPOINT, projectScopeRulePatchSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.updateRule,
@@ -260,7 +259,7 @@ export function registerAdminRoutes(
 
   router.delete(
     v1Subpath(DELETE_SCOPE_RULE_ENDPOINT),
-    validateContractParam(projectRuleIdParamSchema),
+    validateContractParam(DELETE_SCOPE_RULE_ENDPOINT, projectRuleIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.deleteRule,
@@ -274,7 +273,7 @@ export function registerAdminRoutes(
 
   router.get(
     v1Subpath(GET_AUDIT_LOGS_ENDPOINT),
-    validateContractQuery(listAuditLogsQuerySchema),
+    validateContractQuery(GET_AUDIT_LOGS_ENDPOINT, listAuditLogsQuerySchema),
     async (c) => {
       const auditLogs = await services.audit.listLogs(c.get("principal"), c.req.valid("query"));
       return contractJson(c, GET_AUDIT_LOGS_ENDPOINT, { auditLogs });
@@ -283,7 +282,7 @@ export function registerAdminRoutes(
 
   router.post(
     v1Subpath(POST_AUDIT_LOG_ROLLBACK_ENDPOINT),
-    validateContractParam(auditLogIdParamSchema),
+    validateContractParam(POST_AUDIT_LOG_ROLLBACK_ENDPOINT, auditLogIdParamSchema),
     async (c) => {
       const result = await services.auditRollback.rollback(
         c.get("principal"),
@@ -296,7 +295,7 @@ export function registerAdminRoutes(
 
   router.get(
     v1Subpath(GET_AUDIT_BATCHES_ENDPOINT),
-    validateContractQuery(listAuditBatchesQuerySchema),
+    validateContractQuery(GET_AUDIT_BATCHES_ENDPOINT, listAuditBatchesQuerySchema),
     async (c) => {
       const { limit } = c.req.valid("query");
       const batches = await services.audit.listBatchSummaries(c.get("principal"), limit);
@@ -306,19 +305,18 @@ export function registerAdminRoutes(
 
   router.post(
     v1Subpath(POST_AUDIT_BATCH_ROLLBACK_ENDPOINT),
-    validateContractParam(auditBatchIdParamSchema),
+    validateContractParam(POST_AUDIT_BATCH_ROLLBACK_ENDPOINT, auditBatchIdParamSchema),
     async (c) => {
-      const rawBody = await parseOptionalJsonBody<unknown>(c.req.raw);
-      const parsed = batchRollbackInputSchema.safeParse(rawBody);
-      if (!parsed.success) {
-        throw new InkadeError("VALIDATION_ERROR", "Invalid batch rollback payload", {
-          issues: parsed.error.issues,
-        });
-      }
+      const body = await parseContractOptionalJson(
+        c,
+        POST_AUDIT_BATCH_ROLLBACK_ENDPOINT,
+        batchRollbackInputSchema,
+        { message: "Invalid batch rollback payload" },
+      );
       const result = await services.auditRollback.rollbackBatch(
         c.get("principal"),
         c.req.valid("param").batchId,
-        parsed.data,
+        body,
         c.get("execCtx"),
       );
       return contractJson(c, POST_AUDIT_BATCH_ROLLBACK_ENDPOINT, result);

@@ -52,7 +52,7 @@ export function registerSearchRoutes(
 
   router.get(
     v1Subpath(GET_SEARCH_ENDPOINT),
-    validateContractQuery(searchRouteQuerySchema),
+    validateContractQuery(GET_SEARCH_ENDPOINT, searchRouteQuerySchema),
     async (c) => {
       const query = c.req.valid("query");
       const hits = await services.search.search(c.get("principal"), {
@@ -77,7 +77,7 @@ export function registerSearchRoutes(
 
   router.post(
     v1Subpath(POST_SEARCH_SEMANTIC_ENDPOINT),
-    validateContractJson(semanticSearchInputSchema),
+    validateContractJson(POST_SEARCH_SEMANTIC_ENDPOINT, semanticSearchInputSchema),
     async (c) => {
       const input = c.req.valid("json");
       const result = await services.semanticSearch.hybridSearch(
@@ -111,7 +111,7 @@ export function registerSearchRoutes(
 
   router.post(
     v1Subpath(POST_SEARCH_CONTEXTUAL_RELATED_ENDPOINT),
-    validateContractJson(contextualRelatedInputSchema),
+    validateContractJson(POST_SEARCH_CONTEXTUAL_RELATED_ENDPOINT, contextualRelatedInputSchema),
     async (c) => {
       const result = await services.semanticSearch.findContextualRelated(
         c.get("principal"),

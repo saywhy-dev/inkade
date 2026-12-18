@@ -163,5 +163,14 @@ describe("POST /api/v1/views/query & ViewQueryService [W3D P1-6]", () => {
       offset: 0,
     });
     expect(bareHash.totalCount).toBe(childTagCount + 3);
+
+    for (const invalidPayload of [{ limit: "25" }, { offset: "0" }, { limit: true }]) {
+      const invalidRes = await fetch(`${baseUrl}/api/v1/views/query`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(invalidPayload),
+      });
+      expect(invalidRes.status).toBe(400);
+    }
   });
 });

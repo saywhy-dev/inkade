@@ -43,7 +43,7 @@ export function registerPublicInvitationRoutes(
 ): void {
   router.get(
     v1Subpath(GET_WORKSPACE_INVITATION_ENDPOINT),
-    validateContractParam(invitationTokenParamSchema),
+    validateContractParam(GET_WORKSPACE_INVITATION_ENDPOINT, invitationTokenParamSchema),
     async (c) => {
       const invitation = await services.workspaceSaas.previewInvitation(
         c.req.valid("param").token,
@@ -221,7 +221,7 @@ function registerWorkspaceLifecycleAndMemberRoutes(
 
   router.post(
     v1Subpath(POST_WORKSPACES_ENDPOINT),
-    validateContractJson(createWorkspaceRequestSchema),
+    validateContractJson(POST_WORKSPACES_ENDPOINT, createWorkspaceRequestSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.createWorkspace,
@@ -235,8 +235,8 @@ function registerWorkspaceLifecycleAndMemberRoutes(
 
   router.patch(
     v1Subpath(PATCH_WORKSPACE_ENDPOINT),
-    validateContractParam(workspaceIdParamSchema),
-    validateContractJson(updateWorkspaceRequestSchema),
+    validateContractParam(PATCH_WORKSPACE_ENDPOINT, workspaceIdParamSchema),
+    validateContractJson(PATCH_WORKSPACE_ENDPOINT, updateWorkspaceRequestSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.updateWorkspace,
@@ -253,7 +253,7 @@ function registerWorkspaceLifecycleAndMemberRoutes(
 
   router.delete(
     v1Subpath(DELETE_WORKSPACE_ENDPOINT),
-    validateContractParam(workspaceIdParamSchema),
+    validateContractParam(DELETE_WORKSPACE_ENDPOINT, workspaceIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.deleteWorkspace,
@@ -267,7 +267,7 @@ function registerWorkspaceLifecycleAndMemberRoutes(
 
   router.get(
     v1Subpath(GET_WORKSPACE_MEMBERS_ENDPOINT),
-    validateContractParam(workspaceIdParamSchema),
+    validateContractParam(GET_WORKSPACE_MEMBERS_ENDPOINT, workspaceIdParamSchema),
     async (c) => {
       const members = await services.workspaceSaas.listMembers(
         c.get("principal"),
@@ -279,8 +279,8 @@ function registerWorkspaceLifecycleAndMemberRoutes(
 
   router.patch(
     v1Subpath(PATCH_WORKSPACE_MEMBER_ENDPOINT),
-    validateContractParam(workspaceMemberParamSchema),
-    validateContractJson(updateWorkspaceMemberRoleInputSchema),
+    validateContractParam(PATCH_WORKSPACE_MEMBER_ENDPOINT, workspaceMemberParamSchema),
+    validateContractJson(PATCH_WORKSPACE_MEMBER_ENDPOINT, updateWorkspaceMemberRoleInputSchema),
     async (c) => {
       const { id, userId } = c.req.valid("param");
       const result = await commandPipeline.run(
@@ -295,7 +295,7 @@ function registerWorkspaceLifecycleAndMemberRoutes(
 
   router.delete(
     v1Subpath(DELETE_WORKSPACE_MEMBER_ENDPOINT),
-    validateContractParam(workspaceMemberParamSchema),
+    validateContractParam(DELETE_WORKSPACE_MEMBER_ENDPOINT, workspaceMemberParamSchema),
     async (c) => {
       const { id, userId } = c.req.valid("param");
       const result = await commandPipeline.run(
@@ -318,7 +318,7 @@ function registerWorkspaceInvitationRoutes(
 
   router.get(
     v1Subpath(GET_WORKSPACE_INVITATIONS_ENDPOINT),
-    validateContractParam(workspaceIdParamSchema),
+    validateContractParam(GET_WORKSPACE_INVITATIONS_ENDPOINT, workspaceIdParamSchema),
     async (c) => {
       const invitations = await services.workspaceSaas.listInvitations(
         c.get("principal"),
@@ -330,8 +330,8 @@ function registerWorkspaceInvitationRoutes(
 
   router.post(
     v1Subpath(POST_WORKSPACE_INVITATIONS_ENDPOINT),
-    validateContractParam(workspaceIdParamSchema),
-    validateContractJson(createWorkspaceInvitationBodySchema),
+    validateContractParam(POST_WORKSPACE_INVITATIONS_ENDPOINT, workspaceIdParamSchema),
+    validateContractJson(POST_WORKSPACE_INVITATIONS_ENDPOINT, createWorkspaceInvitationBodySchema),
     async (c) => {
       const created = await commandPipeline.run(
         commands.createInvitation,
@@ -348,7 +348,7 @@ function registerWorkspaceInvitationRoutes(
 
   router.delete(
     v1Subpath(DELETE_WORKSPACE_INVITATION_ENDPOINT),
-    validateContractParam(workspaceInvitationParamSchema),
+    validateContractParam(DELETE_WORKSPACE_INVITATION_ENDPOINT, workspaceInvitationParamSchema),
     async (c) => {
       const { id, invitationId } = c.req.valid("param");
       const result = await commandPipeline.run(
@@ -363,7 +363,7 @@ function registerWorkspaceInvitationRoutes(
 
   router.post(
     v1Subpath(POST_WORKSPACE_INVITATION_ACCEPT_ENDPOINT),
-    validateContractParam(invitationTokenParamSchema),
+    validateContractParam(POST_WORKSPACE_INVITATION_ACCEPT_ENDPOINT, invitationTokenParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.acceptInvitation,

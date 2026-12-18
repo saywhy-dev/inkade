@@ -304,7 +304,7 @@ export function registerPublicBootstrapRoutes(
 
   router.post(
     v1Subpath(POST_BOOTSTRAP_SETUP_ENDPOINT),
-    validateContractJson(setupOwnerBodySchema),
+    validateContractJson(POST_BOOTSTRAP_SETUP_ENDPOINT, setupOwnerBodySchema),
     async (c) => {
       return deps.services.bootstrap.setupOwner(c.req.valid("json"), c.req.raw.headers);
     },
@@ -312,7 +312,7 @@ export function registerPublicBootstrapRoutes(
 
   router.get(
     v1Subpath(GET_PUBLIC_SHARE_ENDPOINT),
-    validateContractParam(publicShareTokenParamSchema),
+    validateContractParam(GET_PUBLIC_SHARE_ENDPOINT, publicShareTokenParamSchema),
     async (c) => {
       const basePath = resolveRequestPublicPrefix(
         c.req.raw,
@@ -328,7 +328,7 @@ export function registerPublicBootstrapRoutes(
 
   router.get(
     v1Subpath(GET_PUBLIC_SHARE_ATTACHMENT_ENDPOINT),
-    validateContractParam(publicShareAttachmentParamSchema),
+    validateContractParam(GET_PUBLIC_SHARE_ATTACHMENT_ENDPOINT, publicShareAttachmentParamSchema),
     async (c) => {
       const { token, id } = c.req.valid("param");
       const resolved = await deps.services.share.resolvePublicShareAttachment(
@@ -344,7 +344,7 @@ export function registerPublicBootstrapRoutes(
 
   router.get(
     v1Subpath(GET_PUBLIC_SITE_ENDPOINT),
-    validateContractParam(publicSiteSlugParamSchema),
+    validateContractParam(GET_PUBLIC_SITE_ENDPOINT, publicSiteSlugParamSchema),
     async (c) => {
       const basePath = resolveRequestPublicPrefix(
         c.req.raw,
@@ -365,7 +365,7 @@ export function registerPublicBootstrapRoutes(
 
   router.get(
     v1Subpath(GET_PUBLIC_SITE_DOC_ENDPOINT),
-    validateContractParam(publicSiteDocSlugParamSchema),
+    validateContractParam(GET_PUBLIC_SITE_DOC_ENDPOINT, publicSiteDocSlugParamSchema),
     async (c) => {
       const { slug, docSlug } = c.req.valid("param");
       const basePath = resolveRequestPublicPrefix(
@@ -387,7 +387,7 @@ export function registerPublicBootstrapRoutes(
 
   router.get(
     v1Subpath(GET_PUBLIC_SITE_ATTACHMENT_ENDPOINT),
-    validateContractParam(publicSiteAttachmentParamSchema),
+    validateContractParam(GET_PUBLIC_SITE_ATTACHMENT_ENDPOINT, publicSiteAttachmentParamSchema),
     async (c) => {
       const { slug, docSlug, id } = c.req.valid("param");
       const resolved = await deps.services.publicSite.resolvePublicSiteAttachment(
@@ -404,7 +404,7 @@ export function registerPublicBootstrapRoutes(
 
   router.post(
     v1Subpath(POST_EMBED_TICKET_EXCHANGE_ENDPOINT),
-    validateContractJson(embedTicketExchangeInputSchema),
+    validateContractJson(POST_EMBED_TICKET_EXCHANGE_ENDPOINT, embedTicketExchangeInputSchema),
     async (c) => {
       const { ticket } = c.req.valid("json");
       const exchanged = await deps.embedTickets.exchangeTicket(ticket);
@@ -447,7 +447,7 @@ export function registerAuthenticatedWorkspaceRoutes(
 
   router.get(
     v1Subpath(GET_WORKSPACE_GRAPH_ENDPOINT),
-    validateContractQuery(workspaceGraphRouteQuerySchema),
+    validateContractQuery(GET_WORKSPACE_GRAPH_ENDPOINT, workspaceGraphRouteQuerySchema),
     async (c) => {
       const graph = await deps.services.graph.getWorkspaceGraph(
         c.get("principal"),

@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import {
   createPdfAnnotationInputSchema,
+  deduplicateTags,
   documentAssetParamSchema,
   documentIdParamSchema,
   documentIdSchema,
@@ -21,17 +22,18 @@ import {
   POST_PDF_ASSET_DISTILL_PAGE_ENDPOINT,
   POST_PDF_UPLOAD_ENDPOINT,
 } from "@inkade/core/contracts";
+import { pdfUploadJsonBodySchema } from "@inkade/core/validators";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import {
   buildDownloadHeaders,
   multipartTagsFieldSchema,
-  normalizeTagValues,
   parseByteRangeHeader,
   readMultipartFileOrBase64,
 } from "../http-io.ts";
 import {
   contractJson,
+  parseContractJsonValue,
   v1Subpath,
   validateContractJson,
   validateContractParam,
@@ -54,6 +56,8 @@ export function registerPdfRoutes(
       missingBase64Message: "contentBase64 or multipart file is required",
     });
 
+    // Dual-mode upload: `multipart/form-data` parses FormData fields outside single-branch
+    // `validateContractJson`; JSON payloads bind to `POST_PDF_UPLOAD_ENDPOINT` below.
     if (upload.kind === "multipart") {
       const fd = upload.formData;
       const spaceIdRaw = fd.get("spaceId");
@@ -99,42 +103,24 @@ export function registerPdfRoutes(
       return contractJson(c, POST_PDF_UPLOAD_ENDPOINT, result, 201);
     }
 
-    const rawJson = upload.json;
-    const tags = normalizeTagValues(rawJson.tags);
-    let parsedJsonSpaceId: ReturnType<typeof spaceIdSchema.parse> | undefined;
-    if (typeof rawJson.spaceId === "string" && rawJson.spaceId.trim()) {
-      const res = spaceIdSchema.safeParse(rawJson.spaceId.trim());
-      if (!res.success) {
-        throw new InkadeError("VALIDATION_ERROR", "Invalid spaceId format", {
-          issues: res.error.issues,
-        });
-      }
-      parsedJsonSpaceId = res.data;
-    }
-    let parsedJsonDocId: ReturnType<typeof documentIdSchema.parse> | undefined;
-    if (typeof rawJson.documentId === "string" && rawJson.documentId.trim()) {
-      const res = documentIdSchema.safeParse(rawJson.documentId.trim());
-      if (!res.success) {
-        throw new InkadeError("VALIDATION_ERROR", "Invalid documentId format", {
-          issues: res.error.issues,
-        });
-      }
-      parsedJsonDocId = res.data;
-    }
+    const parsed = parseContractJsonValue(
+      POST_PDF_UPLOAD_ENDPOINT,
+      pdfUploadJsonBodySchema,
+      upload.json,
+      "Invalid PDF upload payload",
+    );
+    const tags = parsed.tags ? deduplicateTags(parsed.tags) : undefined;
+    const filename = parsed.filename && parsed.filename.length > 0 ? parsed.filename : "document.pdf";
+    const title = parsed.title && parsed.title.trim().length > 0 ? parsed.title : undefined;
     const result = await services.pdf.uploadPdfWorkspace(
       principal,
       {
-        filename:
-          typeof rawJson.filename === "string" && rawJson.filename.trim()
-            ? rawJson.filename.trim()
-            : "document.pdf",
+        filename,
         bytes: upload.bytes,
-        ...(parsedJsonSpaceId ? { spaceId: parsedJsonSpaceId } : {}),
-        ...(typeof rawJson.title === "string" && rawJson.title.trim()
-          ? { title: rawJson.title }
-          : {}),
-        ...(parsedJsonDocId ? { documentId: parsedJsonDocId } : {}),
-        ...(tags ? { tags } : {}),
+        ...(parsed.spaceId !== undefined ? { spaceId: parsed.spaceId } : {}),
+        ...(title !== undefined ? { title } : {}),
+        ...(parsed.documentId !== undefined ? { documentId: parsed.documentId } : {}),
+        ...(tags && tags.length > 0 ? { tags } : {}),
       },
       c.get("execCtx"),
     );
@@ -143,7 +129,7 @@ export function registerPdfRoutes(
 
   router.get(
     v1Subpath(GET_DOCUMENT_PDF_ASSET_ENDPOINT),
-    validateContractParam(documentIdParamSchema),
+    validateContractParam(GET_DOCUMENT_PDF_ASSET_ENDPOINT, documentIdParamSchema),
     async (c) => {
       const asset = await services.pdf.getPdfAssetByDocumentId(
         c.get("principal"),
@@ -155,7 +141,7 @@ export function registerPdfRoutes(
 
   router.get(
     v1Subpath(GET_PDF_ASSET_ENDPOINT),
-    validateContractParam(documentAssetParamSchema),
+    validateContractParam(GET_PDF_ASSET_ENDPOINT, documentAssetParamSchema),
     async (c) => {
       const asset = await services.pdf.getPdfAssetById(
         c.get("principal"),
@@ -167,7 +153,7 @@ export function registerPdfRoutes(
 
   router.get(
     v1Subpath(GET_PDF_ASSET_FILE_ENDPOINT),
-    validateContractParam(documentAssetParamSchema),
+    validateContractParam(GET_PDF_ASSET_FILE_ENDPOINT, documentAssetParamSchema),
     async (c) => {
       const { asset, bytes } = await services.pdf.downloadPdfBytes(
         c.get("principal"),
@@ -212,8 +198,8 @@ export function registerPdfRoutes(
 
   router.post(
     v1Subpath(POST_PDF_ASSET_ANNOTATION_ENDPOINT),
-    validateContractParam(documentAssetParamSchema),
-    validateContractJson(createPdfAnnotationInputSchema),
+    validateContractParam(POST_PDF_ASSET_ANNOTATION_ENDPOINT, documentAssetParamSchema),
+    validateContractJson(POST_PDF_ASSET_ANNOTATION_ENDPOINT, createPdfAnnotationInputSchema),
     async (c) => {
       const result = await services.pdf.createAnnotation(
         c.get("principal"),
@@ -227,8 +213,8 @@ export function registerPdfRoutes(
 
   router.patch(
     v1Subpath(PATCH_PDF_ASSET_ANNOTATION_ENDPOINT),
-    validateContractParam(pdfAnnotationParamSchema),
-    validateContractJson(updatePdfAnnotationInputSchema),
+    validateContractParam(PATCH_PDF_ASSET_ANNOTATION_ENDPOINT, pdfAnnotationParamSchema),
+    validateContractJson(PATCH_PDF_ASSET_ANNOTATION_ENDPOINT, updatePdfAnnotationInputSchema),
     async (c) => {
       const { assetId, annotationId } = c.req.valid("param");
       const asset = await services.pdf.updateAnnotation(
@@ -244,7 +230,7 @@ export function registerPdfRoutes(
 
   router.delete(
     v1Subpath(DELETE_PDF_ASSET_ANNOTATION_ENDPOINT),
-    validateContractParam(pdfAnnotationParamSchema),
+    validateContractParam(DELETE_PDF_ASSET_ANNOTATION_ENDPOINT, pdfAnnotationParamSchema),
     async (c) => {
       const { assetId, annotationId } = c.req.valid("param");
       const asset = await services.pdf.deleteAnnotation(
@@ -259,8 +245,8 @@ export function registerPdfRoutes(
 
   router.post(
     v1Subpath(POST_PDF_ASSET_DISTILL_PAGE_ENDPOINT),
-    validateContractParam(documentAssetParamSchema),
-    validateContractJson(pdfDistillPageInputSchema),
+    validateContractParam(POST_PDF_ASSET_DISTILL_PAGE_ENDPOINT, documentAssetParamSchema),
+    validateContractJson(POST_PDF_ASSET_DISTILL_PAGE_ENDPOINT, pdfDistillPageInputSchema),
     async (c) => {
       const result = await services.pdf.distillPage(
         c.get("principal"),

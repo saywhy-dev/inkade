@@ -59,7 +59,7 @@ export function registerRealtimeRoutes(
 
   router.post(
     v1Subpath(POST_VIEWER_CONTEXT_ENDPOINT),
-    validateContractJson(updateViewerContextInputSchema),
+    validateContractJson(POST_VIEWER_CONTEXT_ENDPOINT, updateViewerContextInputSchema),
     async (c) => {
       const result = await deps.services.commandPipeline.run(
         updateViewerContextCommand,
@@ -73,7 +73,7 @@ export function registerRealtimeRoutes(
 
   router.post(
     v1Subpath(POST_EMBED_SHELL_EVENT_ENDPOINT),
-    validateContractJson(embedShellEventInputSchema),
+    validateContractJson(POST_EMBED_SHELL_EVENT_ENDPOINT, embedShellEventInputSchema),
     async (c) => {
       const principal = c.get("principal");
       const body = c.req.valid("json");
@@ -125,7 +125,7 @@ export function registerRealtimeRoutes(
 
   router.post(
     v1Subpath(POST_EMBED_COMMAND_ENDPOINT),
-    validateContractJson(embedCommandInputSchema),
+    validateContractJson(POST_EMBED_COMMAND_ENDPOINT, embedCommandInputSchema),
     async (c) => {
       const body = c.req.valid("json");
       const principal = c.get("principal");

@@ -39,6 +39,8 @@ import {
 } from "../http-io.ts";
 import {
   contractJson,
+  parseContractJsonValue,
+  parseContractOptionalJson,
   v1Subpath,
   validateContractJson,
   validateContractParam,
@@ -78,24 +80,6 @@ function parseOptionalSha256(raw: unknown): string | undefined {
     throw new InkadeError("VALIDATION_ERROR", "Attachment sha256 cannot be empty");
   }
   return trimmed;
-}
-
-function parseCleanupOrphansBody(raw: string): {
-  readonly attachmentIds?: readonly AttachmentId[] | undefined;
-} {
-  let value: unknown = {};
-  if (raw.trim()) {
-    try {
-      value = JSON.parse(raw);
-    } catch {
-      throw new InkadeError("VALIDATION_ERROR", "Invalid cleanup-orphans body");
-    }
-  }
-  const parsed = cleanupOrphansBodySchema.safeParse(value);
-  if (!parsed.success) {
-    throw new InkadeError("VALIDATION_ERROR", "Request validation failed", { target: "json" });
-  }
-  return parsed.data;
 }
 
 function resolveUploadBindTarget(input: {
@@ -145,26 +129,56 @@ function resolveUploadBindTarget(input: {
 }
 
 function parseJsonAttachmentUpload(rawJson: unknown) {
-  const parsed = attachmentUploadJsonBodySchema.safeParse(rawJson);
-  if (!parsed.success) {
-    throw new InkadeError("VALIDATION_ERROR", "Invalid attachment upload payload", {
-      issues: parsed.error.issues,
-    });
+  let parsed: ReturnType<typeof attachmentUploadJsonBodySchema.parse>;
+  try {
+    parsed = parseContractJsonValue(
+      POST_ATTACHMENTS_UPLOAD_ENDPOINT,
+      attachmentUploadJsonBodySchema,
+      rawJson,
+      "Invalid attachment upload payload",
+    );
+  } catch (err) {
+    // Preserve array `issues[].path` (e.g. `["id"]`, `["sha256"]`) expected by existing
+    // attachment parity tests while binding the JSON schema to `POST_ATTACHMENTS_UPLOAD_ENDPOINT`.
+    if (
+      isInkadeError(err) &&
+      err.code === "VALIDATION_ERROR" &&
+      Array.isArray(err.details?.issues)
+    ) {
+      const rawIssues = err.details.issues as readonly unknown[];
+      throw new InkadeError("VALIDATION_ERROR", err.message, {
+        ...err.details,
+        issues: rawIssues.map((issue: unknown): unknown => {
+          if (typeof issue === "object" && issue !== null && "path" in issue) {
+            const record = issue as Record<string, unknown>;
+            const rawPath = record.path;
+            if (typeof rawPath === "string") {
+              return {
+                ...record,
+                path: rawPath.length > 0 ? rawPath.split(".") : [],
+              };
+            }
+          }
+          return issue;
+        }),
+      });
+    }
+    throw err;
   }
   const bindTarget = resolveUploadBindTarget({
-    entityType: parsed.data.entityType,
-    entityId: parsed.data.entityId,
-    role: parsed.data.role,
-    documentId: parsed.data.documentId,
+    entityType: parsed.entityType,
+    entityId: parsed.entityId,
+    role: parsed.role,
+    documentId: parsed.documentId,
   });
   return {
-    ...(parsed.data.id !== undefined ? { id: parsed.data.id } : {}),
-    ...(parsed.data.sha256 !== undefined ? { sha256: parsed.data.sha256 } : {}),
+    ...(parsed.id !== undefined ? { id: parsed.id } : {}),
+    ...(parsed.sha256 !== undefined ? { sha256: parsed.sha256 } : {}),
     ...(bindTarget !== undefined ? { bindTarget } : {}),
-    filename: parsed.data.filename,
-    mimeType: parsed.data.mimeType,
-    bytes: decodeBase64Payload(parsed.data.contentBase64),
-    ...(parsed.data.extractedText ? { extractedText: parsed.data.extractedText } : {}),
+    filename: parsed.filename,
+    mimeType: parsed.mimeType,
+    bytes: decodeBase64Payload(parsed.contentBase64),
+    ...(parsed.extractedText ? { extractedText: parsed.extractedText } : {}),
   };
 }
 
@@ -227,7 +241,7 @@ export function registerAttachmentRoutes(
 ): void {
   router.get(
     v1Subpath(GET_ATTACHMENTS_ENDPOINT),
-    validateContractQuery(listAttachmentsQuerySchema),
+    validateContractQuery(GET_ATTACHMENTS_ENDPOINT, listAttachmentsQuerySchema),
     async (c) => {
       const items = await services.attachment.listAttachments(
         c.get("principal"),
@@ -305,7 +319,12 @@ export function registerAttachmentRoutes(
   });
 
   router.post(v1Subpath(POST_ATTACHMENTS_CLEANUP_ORPHANS_ENDPOINT), async (c) => {
-    const body = parseCleanupOrphansBody(await c.req.text().catch(() => ""));
+    const body = await parseContractOptionalJson(
+      c,
+      POST_ATTACHMENTS_CLEANUP_ORPHANS_ENDPOINT,
+      cleanupOrphansBodySchema,
+      { message: "Invalid cleanup-orphans body" },
+    );
     const result = await services.commandPipeline.run(
       cleanupOrphansCommand,
       c.get("principal"),
@@ -315,6 +334,8 @@ export function registerAttachmentRoutes(
     return contractJson(c, POST_ATTACHMENTS_CLEANUP_ORPHANS_ENDPOINT, result);
   });
 
+  // Dual-mode upload: JSON payloads bind via `parseContractJsonValue` inside `parseJsonAttachmentUpload`;
+  // `multipart/form-data` uploads read streamed FormData fields outside single-branch `validateContractJson`.
   router.post(v1Subpath(POST_ATTACHMENTS_UPLOAD_ENDPOINT), async (c) => {
     const principal = c.get("principal");
     const input = await readMultipartFileOrBase64(c, {
@@ -384,7 +405,7 @@ export function registerAttachmentRoutes(
 
   router.get(
     v1Subpath(GET_ATTACHMENT_ENDPOINT),
-    validateContractParam(attachmentIdParamSchema),
+    validateContractParam(GET_ATTACHMENT_ENDPOINT, attachmentIdParamSchema),
     async (c) => {
       const principal = c.get("principal");
       const attachmentId = c.req.valid("param").id;
@@ -402,8 +423,8 @@ export function registerAttachmentRoutes(
 
   router.post(
     v1Subpath(POST_ATTACHMENT_BIND_ENDPOINT),
-    validateContractParam(attachmentIdParamSchema),
-    validateContractJson(bindEntityAttachmentInputSchema),
+    validateContractParam(POST_ATTACHMENT_BIND_ENDPOINT, attachmentIdParamSchema),
+    validateContractJson(POST_ATTACHMENT_BIND_ENDPOINT, bindEntityAttachmentInputSchema),
     async (c) => {
       const principal = c.get("principal");
       const attachmentId = c.req.valid("param").id;
@@ -423,8 +444,8 @@ export function registerAttachmentRoutes(
 
   router.post(
     v1Subpath(POST_ATTACHMENT_UNBIND_ENDPOINT),
-    validateContractParam(attachmentIdParamSchema),
-    validateContractJson(unbindEntityAttachmentInputSchema),
+    validateContractParam(POST_ATTACHMENT_UNBIND_ENDPOINT, attachmentIdParamSchema),
+    validateContractJson(POST_ATTACHMENT_UNBIND_ENDPOINT, unbindEntityAttachmentInputSchema),
     async (c) => {
       const principal = c.get("principal");
       const attachmentId = c.req.valid("param").id;
@@ -444,8 +465,8 @@ export function registerAttachmentRoutes(
 
   router.post(
     v1Subpath(POST_ATTACHMENT_EXTRACT_TEXT_ENDPOINT),
-    validateContractParam(attachmentIdParamSchema),
-    validateContractJson(attachmentExtractTextBodySchema),
+    validateContractParam(POST_ATTACHMENT_EXTRACT_TEXT_ENDPOINT, attachmentIdParamSchema),
+    validateContractJson(POST_ATTACHMENT_EXTRACT_TEXT_ENDPOINT, attachmentExtractTextBodySchema),
     async (c) => {
       const principal = c.get("principal");
       const attachmentId = c.req.valid("param").id;
@@ -467,7 +488,7 @@ export function registerAttachmentRoutes(
 
   router.get(
     v1Subpath(GET_ATTACHMENT_DOWNLOAD_ENDPOINT),
-    validateContractParam(attachmentIdParamSchema),
+    validateContractParam(GET_ATTACHMENT_DOWNLOAD_ENDPOINT, attachmentIdParamSchema),
     async (c) => {
     const principal = c.get("principal");
     const attachmentId = c.req.valid("param").id;

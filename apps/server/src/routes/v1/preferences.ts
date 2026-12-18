@@ -34,7 +34,7 @@ export function registerPreferencesRoutes(
 
   router.patch(
     v1Subpath(PATCH_PREFERENCES_ENDPOINT),
-    validateContractJson(userPreferencesPatchSchema),
+    validateContractJson(PATCH_PREFERENCES_ENDPOINT, userPreferencesPatchSchema),
     async (c) => {
       const record = await services.commandPipeline.run(
         updateCommand,

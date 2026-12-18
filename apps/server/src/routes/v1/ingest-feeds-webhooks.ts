@@ -30,6 +30,7 @@ import type { InkadeAppEnv } from "../../types.ts";
 import { defineCommand } from "../../application/command-contract.ts";
 import {
   contractJson,
+  parseContractJsonValue,
   v1Subpath,
   validateContractJson,
   validateContractParam,
@@ -45,7 +46,7 @@ export function registerPublicIngestRoutes(
 ): void {
   router.post(
     v1Subpath(POST_INGEST_WEBHOOK_ENDPOINT),
-    validateContractParam(webhookTokenParamSchema),
+    validateContractParam(POST_INGEST_WEBHOOK_ENDPOINT, webhookTokenParamSchema),
     async (c, next) => {
     const { webhookToken } = c.req.valid("param");
     if (webhookToken === "audio") {
@@ -56,6 +57,8 @@ export function registerPublicIngestRoutes(
     await services.ingest.assertWebhookTokenActive(webhookToken);
     const rawText = await readRequestTextWithLimit(c.req.raw, MAX_WEBHOOK_BODY_BYTES);
 
+    // Public webhook supports both JSON payloads and plain-text bodies normalized into
+    // `{ contentMarkdown }`, so we validate after token auth & text normalization via `parseContractJsonValue`.
     const contentType = c.req.header("content-type") ?? "";
     let candidate: unknown;
     if (contentType.includes("application/json") || rawText.trim().startsWith("{")) {
@@ -68,14 +71,14 @@ export function registerPublicIngestRoutes(
       candidate = { contentMarkdown: rawText };
     }
 
-    const parsed = webhookIngestPayloadSchema.safeParse(candidate);
-    if (!parsed.success) {
-      throw new InkadeError("VALIDATION_ERROR", "Invalid webhook ingest payload", {
-        issues: parsed.error.issues,
-      });
-    }
+    const parsed = parseContractJsonValue(
+      POST_INGEST_WEBHOOK_ENDPOINT,
+      webhookIngestPayloadSchema,
+      candidate,
+      "Invalid webhook ingest payload",
+    );
 
-    const result = await services.ingest.ingestByWebhookToken(webhookToken, parsed.data);
+    const result = await services.ingest.ingestByWebhookToken(webhookToken, parsed);
     return contractJson(c, POST_INGEST_WEBHOOK_ENDPOINT, result, 201);
     },
   );
@@ -179,7 +182,7 @@ export function registerIngestFeedsAndWebhooksRoutes(
 
   router.post(
     v1Subpath(POST_RSS_FEEDS_ENDPOINT),
-    validateContractJson(createRssFeedInputSchema),
+    validateContractJson(POST_RSS_FEEDS_ENDPOINT, createRssFeedInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         createFeedCommand,
@@ -193,8 +196,8 @@ export function registerIngestFeedsAndWebhooksRoutes(
 
   router.patch(
     v1Subpath(PATCH_RSS_FEED_ENDPOINT),
-    validateContractParam(rssFeedIdParamSchema),
-    validateContractJson(updateRssFeedInputSchema),
+    validateContractParam(PATCH_RSS_FEED_ENDPOINT, rssFeedIdParamSchema),
+    validateContractJson(PATCH_RSS_FEED_ENDPOINT, updateRssFeedInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         updateFeedCommand,
@@ -211,7 +214,7 @@ export function registerIngestFeedsAndWebhooksRoutes(
 
   router.delete(
     v1Subpath(DELETE_RSS_FEED_ENDPOINT),
-    validateContractParam(rssFeedIdParamSchema),
+    validateContractParam(DELETE_RSS_FEED_ENDPOINT, rssFeedIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         deleteFeedCommand,
@@ -226,7 +229,7 @@ export function registerIngestFeedsAndWebhooksRoutes(
   // Already lock-free `DomainCommand`s internally: never wrap them in an outer `openTx: true`.
   router.post(
     v1Subpath(POST_RSS_FEED_SYNC_ENDPOINT),
-    validateContractParam(rssFeedIdParamSchema),
+    validateContractParam(POST_RSS_FEED_SYNC_ENDPOINT, rssFeedIdParamSchema),
     async (c) => {
       const result = await services.ingest.syncFeed(
         c.get("principal"),
@@ -253,7 +256,7 @@ export function registerIngestFeedsAndWebhooksRoutes(
 
   router.post(
     v1Subpath(POST_INGEST_WEBHOOKS_ENDPOINT),
-    validateContractJson(createIngestWebhookInputSchema),
+    validateContractJson(POST_INGEST_WEBHOOKS_ENDPOINT, createIngestWebhookInputSchema),
     async (c) => {
       const created = await commandPipeline.run(
         createWebhookCommand,
@@ -267,8 +270,8 @@ export function registerIngestFeedsAndWebhooksRoutes(
 
   router.patch(
     v1Subpath(PATCH_INGEST_WEBHOOK_ENDPOINT),
-    validateContractParam(ingestWebhookIdParamSchema),
-    validateContractJson(updateIngestWebhookInputSchema),
+    validateContractParam(PATCH_INGEST_WEBHOOK_ENDPOINT, ingestWebhookIdParamSchema),
+    validateContractJson(PATCH_INGEST_WEBHOOK_ENDPOINT, updateIngestWebhookInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         updateWebhookCommand,
@@ -285,7 +288,7 @@ export function registerIngestFeedsAndWebhooksRoutes(
 
   router.delete(
     v1Subpath(DELETE_INGEST_WEBHOOK_ENDPOINT),
-    validateContractParam(ingestWebhookIdParamSchema),
+    validateContractParam(DELETE_INGEST_WEBHOOK_ENDPOINT, ingestWebhookIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         deleteWebhookCommand,

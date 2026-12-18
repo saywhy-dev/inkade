@@ -3,7 +3,6 @@ import {
   briefingJobIdParamSchema,
   briefingRunIdParamSchema,
   createBriefingJobInputSchema,
-  InkadeError,
   listBriefingRunsQuerySchema,
   runBriefingJobInputSchema,
   runBriefingJobQuerySchema,
@@ -24,12 +23,12 @@ import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import {
   contractJson,
+  parseContractOptionalJson,
   v1Subpath,
   validateContractJson,
   validateContractParam,
   validateContractQuery,
 } from "../contract-route.ts";
-import { parseOptionalJsonBody } from "../http-io.ts";
 import { restWriteCommand } from "./write-command.ts";
 
 /**
@@ -106,7 +105,7 @@ export function registerBriefingRoutes(
 
   router.post(
     v1Subpath(POST_BRIEFING_JOBS_ENDPOINT),
-    validateContractJson(createBriefingJobInputSchema),
+    validateContractJson(POST_BRIEFING_JOBS_ENDPOINT, createBriefingJobInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.createJob,
@@ -120,7 +119,7 @@ export function registerBriefingRoutes(
 
   router.get(
     v1Subpath(GET_BRIEFING_JOB_ENDPOINT),
-    validateContractParam(briefingJobIdParamSchema),
+    validateContractParam(GET_BRIEFING_JOB_ENDPOINT, briefingJobIdParamSchema),
     async (c) => {
       const job = await services.briefing.getJob(c.get("principal"), c.req.valid("param").id);
       return contractJson(c, GET_BRIEFING_JOB_ENDPOINT, { job });
@@ -129,8 +128,8 @@ export function registerBriefingRoutes(
 
   router.patch(
     v1Subpath(PATCH_BRIEFING_JOB_ENDPOINT),
-    validateContractParam(briefingJobIdParamSchema),
-    validateContractJson(updateBriefingJobInputSchema),
+    validateContractParam(PATCH_BRIEFING_JOB_ENDPOINT, briefingJobIdParamSchema),
+    validateContractJson(PATCH_BRIEFING_JOB_ENDPOINT, updateBriefingJobInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.updateJob,
@@ -147,7 +146,7 @@ export function registerBriefingRoutes(
 
   router.delete(
     v1Subpath(DELETE_BRIEFING_JOB_ENDPOINT),
-    validateContractParam(briefingJobIdParamSchema),
+    validateContractParam(DELETE_BRIEFING_JOB_ENDPOINT, briefingJobIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.deleteJob,
@@ -161,28 +160,21 @@ export function registerBriefingRoutes(
 
   router.post(
     v1Subpath(POST_BRIEFING_JOB_RUN_ENDPOINT),
-    validateContractParam(briefingJobIdParamSchema),
-    validateContractQuery(runBriefingJobQuerySchema),
+    validateContractParam(POST_BRIEFING_JOB_RUN_ENDPOINT, briefingJobIdParamSchema),
+    validateContractQuery(POST_BRIEFING_JOB_RUN_ENDPOINT, runBriefingJobQuerySchema),
     async (c) => {
       const querySimulateError = c.req.valid("query").simulateError;
-      const rawBody = await parseOptionalJsonBody<unknown>(c.req.raw);
-      const parsed = runBriefingJobInputSchema.safeParse(rawBody);
-      if (!parsed.success) {
-        throw new InkadeError("VALIDATION_ERROR", "Request validation failed", {
-          target: "json",
-          issues: parsed.error.issues.map((issue) => ({
-            path: issue.path.join("."),
-            message: issue.message,
-            code: issue.code,
-          })),
-        });
-      }
+      const body = await parseContractOptionalJson(
+        c,
+        POST_BRIEFING_JOB_RUN_ENDPOINT,
+        runBriefingJobInputSchema,
+      );
 
       const run = await services.briefing.runJobNow(
         c.get("principal"),
         c.req.valid("param").id,
         {
-          simulateError: querySimulateError ?? parsed.data.simulateError,
+          simulateError: querySimulateError ?? body.simulateError,
           triggerKind: "manual",
         },
         c.get("execCtx"),
@@ -193,7 +185,7 @@ export function registerBriefingRoutes(
 
   router.get(
     v1Subpath(GET_BRIEFING_RUNS_ENDPOINT),
-    validateContractQuery(listBriefingRunsQuerySchema),
+    validateContractQuery(GET_BRIEFING_RUNS_ENDPOINT, listBriefingRunsQuerySchema),
     async (c) => {
       const query = c.req.valid("query");
       const runs = await services.briefing.listRuns(c.get("principal"), {
@@ -209,7 +201,7 @@ export function registerBriefingRoutes(
 
   router.post(
     v1Subpath(POST_BRIEFING_RUN_DISMISS_ENDPOINT),
-    validateContractParam(briefingRunIdParamSchema),
+    validateContractParam(POST_BRIEFING_RUN_DISMISS_ENDPOINT, briefingRunIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.dismissRun,

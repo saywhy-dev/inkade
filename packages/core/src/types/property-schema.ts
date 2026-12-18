@@ -249,8 +249,8 @@ export const viewQueryRequestSchema = z.object({
     .union([inkadeViewSortRuleSchema, z.array(inkadeViewSortRuleSchema).max(5)])
     .optional(),
   sortRules: z.array(inkadeViewSortRuleSchema).max(5).optional(),
-  limit: z.coerce.number().int().min(1).max(200).default(50),
-  offset: z.coerce.number().int().min(0).default(0),
+  limit: z.number().int().min(1).max(200).default(50),
+  offset: z.number().int().min(0).default(0),
 });
 export type ViewQueryRequestInput = z.input<typeof viewQueryRequestSchema>;
 export type ViewQueryRequest = z.infer<typeof viewQueryRequestSchema>;

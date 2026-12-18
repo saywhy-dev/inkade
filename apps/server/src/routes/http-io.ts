@@ -313,7 +313,7 @@ export function streamJsonSseEvents<TEvent extends { readonly type: string }>(
   });
 }
 
-export function normalizeTagValues(raw: unknown): string[] | undefined {
+function normalizeTagValues(raw: unknown): string[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const tags = deduplicateTags(raw.map((v) => String(v)));
   return tags.length > 0 ? tags : undefined;

@@ -7,7 +7,7 @@ import {
 } from "@inkade/core/validators";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { contractJson, v1Subpath } from "../contract-route.ts";
+import { contractJson, parseContractJsonValue, v1Subpath } from "../contract-route.ts";
 import { multipartTagsFieldSchema, readMultipartFileOrBase64 } from "../http-io.ts";
 
 function nonEmptyFormString(fd: FormData, key: string): string | undefined {
@@ -28,6 +28,8 @@ export function registerAudioIngestRoutes(
       defaultMimeType: "audio/webm",
     });
 
+    // Dual-mode route: multipart/form-data validates FormData fields via `audioMultipartMetadataSchema`
+    // outside single-branch `validateContractJson`; the JSON branch below binds to the endpoint contract.
     if (upload.kind === "multipart") {
       const fd = upload.formData;
       const metaParsed = audioMultipartMetadataSchema.safeParse({
@@ -85,16 +87,16 @@ export function registerAudioIngestRoutes(
       return contractJson(c, POST_INGEST_AUDIO_ENDPOINT, result, 201);
     }
 
-    const parsed = audioTranscribeRouteJsonInputSchema.safeParse(upload.json);
-    if (!parsed.success) {
-      throw new InkadeError("VALIDATION_ERROR", "Invalid audio transcription payload", {
-        issues: parsed.error.issues,
-      });
-    }
+    const parsed = parseContractJsonValue(
+      POST_INGEST_AUDIO_ENDPOINT,
+      audioTranscribeRouteJsonInputSchema,
+      upload.json,
+      "Invalid audio transcription payload",
+    );
     const result = await services.ingest.transcribeAudioAndSave(
       principal,
       {
-        ...parsed.data,
+        ...parsed,
         bytes: upload.bytes,
       },
       c.get("execCtx"),

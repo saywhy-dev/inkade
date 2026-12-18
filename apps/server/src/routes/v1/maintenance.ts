@@ -33,7 +33,7 @@ export function registerMaintenanceRoutes(
 
   router.post(
     v1Subpath(POST_MAINTENANCE_HEALTH_SCAN_ENDPOINT),
-    validateContractJson(workspaceHealthScanInputSchema),
+    validateContractJson(POST_MAINTENANCE_HEALTH_SCAN_ENDPOINT, workspaceHealthScanInputSchema),
     async (c) => {
       const principal = c.get("principal");
       const body = c.req.valid("json");
@@ -44,7 +44,7 @@ export function registerMaintenanceRoutes(
 
   router.post(
     v1Subpath(POST_MAINTENANCE_HEALTH_APPLY_ENDPOINT),
-    validateContractJson(workspaceHealthApplyInputSchema),
+    validateContractJson(POST_MAINTENANCE_HEALTH_APPLY_ENDPOINT, workspaceHealthApplyInputSchema),
     async (c) => {
       const result = await services.commandPipeline.run(
         applyCommand,

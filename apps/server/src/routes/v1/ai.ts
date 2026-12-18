@@ -49,7 +49,7 @@ export function registerAiRoutes(
 
   router.put(
     v1Subpath(PUT_AI_SETTINGS_ENDPOINT),
-    validateContractJson(updateAiSettingsInputSchema),
+    validateContractJson(PUT_AI_SETTINGS_ENDPOINT, updateAiSettingsInputSchema),
     async (c) => {
       const settings = await services.commandPipeline.run(
         updateSettingsCommand,
@@ -63,7 +63,7 @@ export function registerAiRoutes(
 
   router.post(
     v1Subpath(POST_AI_TEST_EMBEDDING_ENDPOINT),
-    validateContractJson(testEmbeddingInputSchema),
+    validateContractJson(POST_AI_TEST_EMBEDDING_ENDPOINT, testEmbeddingInputSchema),
     async (c) => {
       const result = await services.semanticSearch.testEmbeddingConnection(
         c.get("principal"),
@@ -75,7 +75,7 @@ export function registerAiRoutes(
 
   router.post(
     v1Subpath(POST_AI_REWRITE_STREAM_ENDPOINT),
-    validateContractJson(aiRewriteStreamInputSchema),
+    validateContractJson(POST_AI_REWRITE_STREAM_ENDPOINT, aiRewriteStreamInputSchema),
     async (c) => {
       const prepared = await services.aiRewrite.prepareRewrite(
         c.get("principal"),
@@ -91,7 +91,10 @@ export function registerAiRoutes(
     },
   );
 
-  router.post(v1Subpath(POST_ASK_ENDPOINT), validateContractJson(askRequestInputSchema), async (c) => {
+  router.post(
+    v1Subpath(POST_ASK_ENDPOINT),
+    validateContractJson(POST_ASK_ENDPOINT, askRequestInputSchema),
+    async (c) => {
     const validated = await services.ask.validateAsk(c.get("principal"), c.req.valid("json"));
 
     return streamJsonSseEvents(

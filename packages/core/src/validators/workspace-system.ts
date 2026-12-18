@@ -4,9 +4,11 @@ import {
   documentIdSchema,
   ID_PREFIXES,
   idSchema,
+  spaceIdSchema,
   workspaceIdSchema,
   workspaceInvitationIdSchema,
 } from "../ids.ts";
+import { emptyStringToUndefined } from "../normalizers.ts";
 import { audioTranscribeJsonInputSchema } from "../types/ingest.ts";
 export { audioTranscribeJsonInputSchema } from "../types/ingest.ts";
 import { attachmentJsonBodySchema, searchRouteQuerySchema } from "../types/route-queries.ts";
@@ -70,6 +72,15 @@ export const attachmentUploadJsonBodySchema = attachmentJsonBodySchema.extend({
   id: attachmentIdSchema.optional(),
   sha256: sha256HexSchema.optional(),
   documentId: documentIdSchema.nullable().optional(),
+});
+
+export const pdfUploadJsonBodySchema = z.object({
+  filename: z.string().trim().max(300).optional(),
+  contentBase64: z.string().min(1),
+  spaceId: z.preprocess(emptyStringToUndefined, spaceIdSchema.optional()),
+  title: z.string().max(500).optional(),
+  documentId: z.preprocess(emptyStringToUndefined, documentIdSchema.optional()),
+  tags: z.array(z.string().trim().min(1).max(120)).max(200).optional(),
 });
 
 const requireCaptureSourceForCaptureMetadata = (

@@ -36,7 +36,7 @@ export function registerMigrationRoutes(
 
   router.post(
     v1Subpath(POST_MIGRATION_PURGE_PRISTINE_SEEDS_ENDPOINT),
-    validateContractJson(purgePristineSeedsRequestSchema),
+    validateContractJson(POST_MIGRATION_PURGE_PRISTINE_SEEDS_ENDPOINT, purgePristineSeedsRequestSchema),
     async (c) => {
       const result = await services.commandPipeline.run(
         purgeCommand,

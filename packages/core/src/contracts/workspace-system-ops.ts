@@ -264,6 +264,15 @@ interface CleanupOrphansBody {
   readonly attachmentIds?: readonly AttachmentId[] | undefined;
 }
 
+interface PdfUploadJsonBody {
+  readonly filename?: string | undefined;
+  readonly contentBase64: string;
+  readonly spaceId?: SpaceId | undefined;
+  readonly title?: string | undefined;
+  readonly documentId?: DocumentId | undefined;
+  readonly tags?: readonly string[] | undefined;
+}
+
 interface RevokeSelfTokenResponse {
   readonly revoked: true;
   readonly tokenId: ApiTokenId;
@@ -466,7 +475,7 @@ export const POST_MIGRATION_PURGE_PRISTINE_SEEDS_ENDPOINT = defineEndpointDescri
 // pdf.ts
 export const GET_PDF_ASSETS_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v1/pdf-assets", Empty, Empty, undefined, { readonly assets: readonly DocumentAsset[] }, Ok>({ method: "GET", path: "/api/v1/pdf-assets", statuses: [200] as const });
 
-export const POST_PDF_UPLOAD_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/pdf/upload", Empty, Empty, unknown, UploadPdfWorkspaceResult, Created>({ method: "POST", path: "/api/v1/pdf/upload", statuses: [201] as const });
+export const POST_PDF_UPLOAD_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/pdf/upload", Empty, Empty, PdfUploadJsonBody, UploadPdfWorkspaceResult, Created>({ method: "POST", path: "/api/v1/pdf/upload", statuses: [201] as const });
 
 export const GET_DOCUMENT_PDF_ASSET_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v1/documents/:id/pdf-asset", { readonly id: DocumentId }, Empty, undefined, { readonly asset: DocumentAsset | null }, Ok>({ method: "GET", path: "/api/v1/documents/:id/pdf-asset", statuses: [200] as const });
 

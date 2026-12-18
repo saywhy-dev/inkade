@@ -142,7 +142,7 @@ export function registerProjectRoutes(
 
   router.get(
     v1Subpath(GET_PROJECTS_ENDPOINT),
-    validateContractQuery(listProjectsQuerySchema),
+    validateContractQuery(GET_PROJECTS_ENDPOINT, listProjectsQuerySchema),
     async (c) => {
       const projects = await services.project.listProjects(
         c.get("principal"),
@@ -154,7 +154,7 @@ export function registerProjectRoutes(
 
   router.get(
     v1Subpath(GET_PROJECT_ENDPOINT),
-    validateContractParam(projectIdParamSchema),
+    validateContractParam(GET_PROJECT_ENDPOINT, projectIdParamSchema),
     async (c) => {
       const projectId = c.req.valid("param").id;
       try {
@@ -168,7 +168,7 @@ export function registerProjectRoutes(
 
   router.post(
     v1Subpath(POST_PROJECTS_ENDPOINT),
-    validateContractJson(createProjectInputSchema),
+    validateContractJson(POST_PROJECTS_ENDPOINT, createProjectInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.create,
@@ -182,8 +182,8 @@ export function registerProjectRoutes(
 
   router.patch(
     v1Subpath(PATCH_PROJECT_ENDPOINT),
-    validateContractParam(projectIdParamSchema),
-    validateContractJson(updateProjectInputSchema),
+    validateContractParam(PATCH_PROJECT_ENDPOINT, projectIdParamSchema),
+    validateContractJson(PATCH_PROJECT_ENDPOINT, updateProjectInputSchema),
     async (c) => {
       const projectId = c.req.valid("param").id;
       try {
@@ -205,7 +205,7 @@ export function registerProjectRoutes(
 
   router.post(
     v1Subpath(POST_PROJECT_ARCHIVE_ENDPOINT),
-    validateContractParam(projectIdParamSchema),
+    validateContractParam(POST_PROJECT_ARCHIVE_ENDPOINT, projectIdParamSchema),
     async (c) => {
       const projectId = c.req.valid("param").id;
       try {
@@ -224,7 +224,7 @@ export function registerProjectRoutes(
 
   router.delete(
     v1Subpath(DELETE_PROJECT_ENDPOINT),
-    validateContractParam(projectIdParamSchema),
+    validateContractParam(DELETE_PROJECT_ENDPOINT, projectIdParamSchema),
     async (c) => {
       const projectId = c.req.valid("param").id;
       try {
@@ -243,7 +243,7 @@ export function registerProjectRoutes(
 
   router.get(
     v1Subpath(GET_PROJECT_MILESTONES_ENDPOINT),
-    validateContractParam(projectIdParamSchema),
+    validateContractParam(GET_PROJECT_MILESTONES_ENDPOINT, projectIdParamSchema),
     async (c) => {
       const projectId = c.req.valid("param").id;
       try {
@@ -260,8 +260,8 @@ export function registerProjectRoutes(
 
   router.post(
     v1Subpath(POST_PROJECT_MILESTONES_ENDPOINT),
-    validateContractParam(projectIdParamSchema),
-    validateContractJson(createMilestoneInputSchema),
+    validateContractParam(POST_PROJECT_MILESTONES_ENDPOINT, projectIdParamSchema),
+    validateContractJson(POST_PROJECT_MILESTONES_ENDPOINT, createMilestoneInputSchema),
     async (c) => {
       const projectId = c.req.valid("param").id;
       try {
@@ -283,8 +283,8 @@ export function registerProjectRoutes(
 
   router.patch(
     v1Subpath(PATCH_MILESTONE_ENDPOINT),
-    validateContractParam(milestoneIdParamSchema),
-    validateContractJson(updateMilestoneInputSchema),
+    validateContractParam(PATCH_MILESTONE_ENDPOINT, milestoneIdParamSchema),
+    validateContractJson(PATCH_MILESTONE_ENDPOINT, updateMilestoneInputSchema),
     async (c) => {
       const milestoneId = c.req.valid("param").id;
       try {
@@ -306,7 +306,7 @@ export function registerProjectRoutes(
 
   router.delete(
     v1Subpath(DELETE_MILESTONE_ENDPOINT),
-    validateContractParam(milestoneIdParamSchema),
+    validateContractParam(DELETE_MILESTONE_ENDPOINT, milestoneIdParamSchema),
     async (c) => {
       const milestoneId = c.req.valid("param").id;
       try {
@@ -325,7 +325,7 @@ export function registerProjectRoutes(
 
   router.get(
     v1Subpath(GET_PROJECT_GUIDANCE_ENDPOINT),
-    validateContractParam(projectIdParamSchema),
+    validateContractParam(GET_PROJECT_GUIDANCE_ENDPOINT, projectIdParamSchema),
     async (c) => {
       const projectId = c.req.valid("param").id;
       try {

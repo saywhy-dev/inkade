@@ -6,13 +6,19 @@ import {
   GET_SEARCH_ENDPOINT,
   GET_SESSION_BOOT_ENDPOINT,
   POST_ATTACHMENTS_UPLOAD_ENDPOINT,
+  POST_PDF_UPLOAD_ENDPOINT,
   POST_SYNC_BLOB_CHUNK_ENDPOINT,
   POST_SYNC_CHECKSUMS_ENDPOINT,
   POST_SYNC_PULL_ENDPOINT,
   POST_SYNC_PUSH_ENDPOINT,
+  POST_VIEWS_QUERY_ENDPOINT,
   WORKSPACE_SYSTEM_ROUTE_CONTRACT_MANIFEST,
 } from "./workspace-system.ts";
 import type { ContractRequestInput, RouteContractManifestEntry } from "./endpoint.ts";
+
+type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+type Expect<T extends true> = T;
 
 interface RuntimeDescriptor {
   readonly method: string;
@@ -128,10 +134,35 @@ describe("Domain Slice C workspace-system contracts", () => {
         sha256: "a".repeat(64),
       },
     };
+    const pdfJson: ContractRequestInput<typeof POST_PDF_UPLOAD_ENDPOINT> = {
+      body: {
+        filename: "paper.pdf",
+        contentBase64: "JVBERi0=",
+      },
+    };
+    const viewQueryReq: ContractRequestInput<typeof POST_VIEWS_QUERY_ENDPOINT> = {
+      body: {
+        limit: 25,
+        offset: 0,
+      },
+    };
+    type _ViewQueryLimitIsStrictNumber = Expect<
+      Equal<ContractRequestInput<typeof POST_VIEWS_QUERY_ENDPOINT>["body"]["limit"], number | undefined>
+    >;
+    type _ViewQueryOffsetIsStrictNumber = Expect<
+      Equal<ContractRequestInput<typeof POST_VIEWS_QUERY_ENDPOINT>["body"]["offset"], number | undefined>
+    >;
+    const _assertViewQueryStrictTypes: [_ViewQueryLimitIsStrictNumber, _ViewQueryOffsetIsStrictNumber] = [
+      true,
+      true,
+    ];
+    void _assertViewQueryStrictTypes;
     expect(searchReq.query?.allowedTrustTiers).toHaveLength(2);
     expect(syncPullMinimal.body.clientId).toBe("cli_minimal");
     expect(syncChecksumsManual.body.manual).toBe(true);
     expect(syncPushReadonly.body.clientId).toBe("cli_push");
     expect(attachmentJson.body.filename).toBe("doc.txt");
+    expect(pdfJson.body.filename).toBe("paper.pdf");
+    expect(viewQueryReq.body.limit).toBe(25);
   });
 });

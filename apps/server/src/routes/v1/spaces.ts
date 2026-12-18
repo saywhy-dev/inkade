@@ -265,7 +265,7 @@ export function registerSpaceRoutes(
 
   router.get(
     v1Subpath(GET_SPACES_ENDPOINT),
-    validateContractQuery(listSpacesQuerySchema),
+    validateContractQuery(GET_SPACES_ENDPOINT, listSpacesQuerySchema),
     async (c) => {
       const spaces = await services.space.listSpaces(c.get("principal"), {
         includeArchived: c.req.valid("query").includeArchived,
@@ -276,7 +276,7 @@ export function registerSpaceRoutes(
 
   router.post(
     v1Subpath(POST_SPACES_ENDPOINT),
-    validateContractJson(createSpaceInputSchema),
+    validateContractJson(POST_SPACES_ENDPOINT, createSpaceInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.create,
@@ -290,7 +290,7 @@ export function registerSpaceRoutes(
 
   router.get(
     v1Subpath(GET_SPACE_ENDPOINT),
-    validateContractParam(spaceIdParamSchema),
+    validateContractParam(GET_SPACE_ENDPOINT, spaceIdParamSchema),
     async (c) => {
       const spaceId = c.req.valid("param").id;
       try {
@@ -304,7 +304,7 @@ export function registerSpaceRoutes(
 
   router.get(
     v1Subpath(GET_SPACE_SUMMARY_ENDPOINT),
-    validateContractParam(spaceIdParamSchema),
+    validateContractParam(GET_SPACE_SUMMARY_ENDPOINT, spaceIdParamSchema),
     async (c) => {
       const spaceId = c.req.valid("param").id;
       try {
@@ -318,8 +318,8 @@ export function registerSpaceRoutes(
 
   router.patch(
     v1Subpath(PATCH_SPACE_ENDPOINT),
-    validateContractParam(spaceIdParamSchema),
-    validateContractJson(updateSpaceInputSchema),
+    validateContractParam(PATCH_SPACE_ENDPOINT, spaceIdParamSchema),
+    validateContractJson(PATCH_SPACE_ENDPOINT, updateSpaceInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.update,
@@ -336,7 +336,7 @@ export function registerSpaceRoutes(
 
   router.post(
     v1Subpath(POST_SPACE_ARCHIVE_ENDPOINT),
-    validateContractParam(spaceIdParamSchema),
+    validateContractParam(POST_SPACE_ARCHIVE_ENDPOINT, spaceIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.archive,
@@ -350,7 +350,7 @@ export function registerSpaceRoutes(
 
   router.get(
     v1Subpath(GET_TEMPLATES_ENDPOINT),
-    validateContractQuery(listTemplatesQuerySchema),
+    validateContractQuery(GET_TEMPLATES_ENDPOINT, listTemplatesQuerySchema),
     async (c) => {
       const templates = await services.template.listTemplates(
         c.get("principal"),
@@ -362,7 +362,7 @@ export function registerSpaceRoutes(
 
   router.post(
     v1Subpath(POST_TEMPLATES_ENDPOINT),
-    validateContractJson(createDocumentTemplateInputSchema),
+    validateContractJson(POST_TEMPLATES_ENDPOINT, createDocumentTemplateInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.createTemplate,
@@ -376,8 +376,8 @@ export function registerSpaceRoutes(
 
   router.patch(
     v1Subpath(PATCH_TEMPLATE_ENDPOINT),
-    validateContractParam(templateIdParamSchema),
-    validateContractJson(updateDocumentTemplateInputSchema),
+    validateContractParam(PATCH_TEMPLATE_ENDPOINT, templateIdParamSchema),
+    validateContractJson(PATCH_TEMPLATE_ENDPOINT, updateDocumentTemplateInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.updateTemplate,
@@ -394,7 +394,7 @@ export function registerSpaceRoutes(
 
   router.delete(
     v1Subpath(DELETE_TEMPLATE_ENDPOINT),
-    validateContractParam(templateIdParamSchema),
+    validateContractParam(DELETE_TEMPLATE_ENDPOINT, templateIdParamSchema),
     async (c) => {
       const templateId = c.req.valid("param").id;
       const result = await commandPipeline.run(
@@ -409,8 +409,8 @@ export function registerSpaceRoutes(
 
   router.post(
     v1Subpath(POST_TEMPLATE_APPLY_ENDPOINT),
-    validateContractParam(templateIdParamSchema),
-    validateContractJson(applyDocumentTemplateInputSchema),
+    validateContractParam(POST_TEMPLATE_APPLY_ENDPOINT, templateIdParamSchema),
+    validateContractJson(POST_TEMPLATE_APPLY_ENDPOINT, applyDocumentTemplateInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.applyTemplate,
@@ -432,7 +432,7 @@ export function registerSpaceRoutes(
 
   router.post(
     v1Subpath(POST_SAVED_VIEWS_ENDPOINT),
-    validateContractJson(createSavedViewInputSchema),
+    validateContractJson(POST_SAVED_VIEWS_ENDPOINT, createSavedViewInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.createSavedView,
@@ -446,8 +446,8 @@ export function registerSpaceRoutes(
 
   router.patch(
     v1Subpath(PATCH_SAVED_VIEW_ENDPOINT),
-    validateContractParam(savedViewIdParamSchema),
-    validateContractJson(updateSavedViewInputSchema),
+    validateContractParam(PATCH_SAVED_VIEW_ENDPOINT, savedViewIdParamSchema),
+    validateContractJson(PATCH_SAVED_VIEW_ENDPOINT, updateSavedViewInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.updateSavedView,
@@ -464,7 +464,7 @@ export function registerSpaceRoutes(
 
   router.delete(
     v1Subpath(DELETE_SAVED_VIEW_ENDPOINT),
-    validateContractParam(savedViewIdParamSchema),
+    validateContractParam(DELETE_SAVED_VIEW_ENDPOINT, savedViewIdParamSchema),
     async (c) => {
       const savedViewId = c.req.valid("param").id;
       const result = await commandPipeline.run(
@@ -479,7 +479,7 @@ export function registerSpaceRoutes(
 
   router.post(
     v1Subpath(POST_VIEWS_QUERY_ENDPOINT),
-    validateContractJson(viewQueryRequestSchema),
+    validateContractJson(POST_VIEWS_QUERY_ENDPOINT, viewQueryRequestSchema),
     async (c) => {
       const result = await services.viewQuery.queryView(c.get("principal"), c.req.valid("json"));
       return contractJson(c, POST_VIEWS_QUERY_ENDPOINT, result);
@@ -493,7 +493,7 @@ export function registerSpaceRoutes(
 
   router.post(
     v1Subpath(POST_PUBLIC_SITES_ENDPOINT),
-    validateContractJson(createPublicSiteInputSchema),
+    validateContractJson(POST_PUBLIC_SITES_ENDPOINT, createPublicSiteInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.createPublicSite,
@@ -507,8 +507,8 @@ export function registerSpaceRoutes(
 
   router.patch(
     v1Subpath(PATCH_PUBLIC_SITE_ENDPOINT),
-    validateContractParam(publicSiteIdParamSchema),
-    validateContractJson(updatePublicSiteInputSchema),
+    validateContractParam(PATCH_PUBLIC_SITE_ENDPOINT, publicSiteIdParamSchema),
+    validateContractJson(PATCH_PUBLIC_SITE_ENDPOINT, updatePublicSiteInputSchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.updatePublicSite,
@@ -525,7 +525,7 @@ export function registerSpaceRoutes(
 
   router.delete(
     v1Subpath(DELETE_PUBLIC_SITE_ENDPOINT),
-    validateContractParam(publicSiteIdParamSchema),
+    validateContractParam(DELETE_PUBLIC_SITE_ENDPOINT, publicSiteIdParamSchema),
     async (c) => {
       const siteId = c.req.valid("param").id;
       const result = await commandPipeline.run(
@@ -540,7 +540,7 @@ export function registerSpaceRoutes(
 
   router.get(
     v1Subpath(GET_PUBLIC_SITE_EXPORT_ZIP_ENDPOINT),
-    validateContractParam(publicSiteIdParamSchema),
+    validateContractParam(GET_PUBLIC_SITE_EXPORT_ZIP_ENDPOINT, publicSiteIdParamSchema),
     async (c) => {
       const { origin, prefix } = resolveForwardedBaseUrl(
         c.req.raw,

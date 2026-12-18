@@ -35,7 +35,7 @@ export function registerSyncRoutes(
 ): void {
   router.post(
     v1Subpath(POST_SYNC_PUSH_ENDPOINT),
-    validateContractJson(syncPushRequestSchema),
+    validateContractJson(POST_SYNC_PUSH_ENDPOINT, syncPushRequestSchema),
     async (c) => {
       const result = await services.syncPush.push(c.get("principal"), c.req.valid("json"));
       return contractJson(c, POST_SYNC_PUSH_ENDPOINT, result);
@@ -44,7 +44,7 @@ export function registerSyncRoutes(
 
   router.post(
     v1Subpath(POST_SYNC_PULL_ENDPOINT),
-    validateContractJson(syncPullRequestSchema),
+    validateContractJson(POST_SYNC_PULL_ENDPOINT, syncPullRequestSchema),
     async (c) => {
       const result = await services.syncPull.pull(c.get("principal"), c.req.valid("json"));
       return contractJson(c, POST_SYNC_PULL_ENDPOINT, result);
@@ -53,7 +53,7 @@ export function registerSyncRoutes(
 
   router.post(
     v1Subpath(POST_SYNC_CHECKSUMS_ENDPOINT),
-    validateContractJson(syncChecksumsRequestSchema),
+    validateContractJson(POST_SYNC_CHECKSUMS_ENDPOINT, syncChecksumsRequestSchema),
     async (c) => {
       const result = await services.syncChecksums.computeChecksums(
         c.get("principal"),
@@ -65,7 +65,7 @@ export function registerSyncRoutes(
 
   router.post(
     v1Subpath(POST_SYNC_BLOB_CHUNK_ENDPOINT),
-    validateContractParam(syncBlobChunkParamsSchema),
+    validateContractParam(POST_SYNC_BLOB_CHUNK_ENDPOINT, syncBlobChunkParamsSchema),
     async (c) => {
       const principal = c.get("principal");
       assertNonEmptyWritePrincipal(principal, "upload sync blob chunks");
@@ -101,7 +101,7 @@ export function registerSyncRoutes(
 
   router.get(
     v1Subpath(GET_SYNC_OVERSIZE_ENTITY_ENDPOINT),
-    validateContractParam(syncOversizeEntityParamsSchema),
+    validateContractParam(GET_SYNC_OVERSIZE_ENTITY_ENDPOINT, syncOversizeEntityParamsSchema),
     async (c) => {
       const { entityType, entityId } = c.req.valid("param");
       const result = await services.syncPull.getOversizeEntity(

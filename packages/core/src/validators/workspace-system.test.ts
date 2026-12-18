@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { asAttachmentId, asDocumentId, asSpaceId } from "../ids.ts";
+import { viewQueryRequestSchema } from "../types/property-schema.ts";
 import {
   accountSessionIdParamSchema,
   attachmentUploadJsonBodySchema,
@@ -7,6 +8,7 @@ import {
   changePasswordBodySchema,
   createWorkspaceInvitationBodySchema,
   invitationTokenParamSchema,
+  pdfUploadJsonBodySchema,
   projectScopeRulePatchSchema,
   searchRouteQuerySchema,
   workspaceGraphRouteQuerySchema,
@@ -314,6 +316,60 @@ describe("Domain Slice C workspace-system validators", () => {
       expect(searchRouteQuerySchema.safeParse({ q: "nebula", allowedTrustTiers: invalid }).success).toBe(
         false,
       );
+    }
+  });
+
+  test("pdfUploadJsonBodySchema validates base64 JSON uploads and normalizes blank optional IDs", () => {
+    const valid = pdfUploadJsonBodySchema.parse({
+      filename: "  paper.pdf  ",
+      contentBase64: "JVBERi0xLjQ=",
+      spaceId: "  spc_research  ",
+      title: "  Paper  ",
+      documentId: "doc_123",
+      tags: [" research ", "pdf"],
+    });
+    expect(valid).toEqual({
+      filename: "paper.pdf",
+      contentBase64: "JVBERi0xLjQ=",
+      spaceId: asSpaceId("spc_research"),
+      title: "  Paper  ",
+      documentId: asDocumentId("doc_123"),
+      tags: ["research", "pdf"],
+    });
+
+    const blankOptionals = pdfUploadJsonBodySchema.parse({
+      contentBase64: "JVBERi0xLjQ=",
+      spaceId: "   ",
+      documentId: "",
+    });
+    expect(blankOptionals).toEqual({
+      contentBase64: "JVBERi0xLjQ=",
+      spaceId: undefined,
+      documentId: undefined,
+    });
+
+    expect(pdfUploadJsonBodySchema.safeParse({ contentBase64: "" }).success).toBe(false);
+    expect(
+      pdfUploadJsonBodySchema.safeParse({ contentBase64: "JVBERi0=", spaceId: "doc_wrong" }).success,
+    ).toBe(false);
+    expect(
+      pdfUploadJsonBodySchema.safeParse({ contentBase64: "JVBERi0=", documentId: "spc_wrong" }).success,
+    ).toBe(false);
+    expect(
+      pdfUploadJsonBodySchema.safeParse({ contentBase64: "JVBERi0=", tags: [""] }).success,
+    ).toBe(false);
+  });
+
+  test("viewQueryRequestSchema requires numeric limit/offset without coercing non-numbers", () => {
+    expect(viewQueryRequestSchema.parse({ limit: 25, offset: 10 })).toMatchObject({
+      limit: 25,
+      offset: 10,
+    });
+    for (const badLimit of ["25", "", true, null]) {
+      expect(viewQueryRequestSchema.safeParse({ limit: badLimit }).success).toBe(false);
+    }
+    for (const badOffset of ["10", "", false, null]) {
+      expect(viewQueryRequestSchema.safeParse({ offset: badOffset }).success).toBe(false);
     }
   });
 });

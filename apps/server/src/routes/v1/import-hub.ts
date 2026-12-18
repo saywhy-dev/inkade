@@ -21,11 +21,27 @@ import {
   readCappedFormData,
   readMultipartFile,
 } from "../http-io.ts";
-import { contractJson, v1Subpath } from "../contract-route.ts";
+import { contractJson, parseContractJsonValue, v1Subpath } from "../contract-route.ts";
 import { UPLOAD_BODY_MAX_BYTES } from "../http-body-limit.ts";
 
-async function parseImportMultipartOrJson(c: Context<InkadeAppEnv>) {
+function normalizeImportJsonPayload(rawJson: unknown): unknown {
+  return rawJson && typeof rawJson === "object" && !Array.isArray(rawJson)
+    ? {
+        ...(rawJson as Record<string, unknown>),
+        format:
+          (rawJson as Record<string, unknown>).format ??
+          (rawJson as Record<string, unknown>).sourceType,
+      }
+    : rawJson;
+}
+
+async function parseImportMultipartOrJson<T>(
+  c: Context<InkadeAppEnv>,
+  parseJson: (normalizedJson: unknown) => T,
+) {
   const contentType = c.req.header("content-type") ?? "";
+  // Dual-mode route: `multipart/form-data` validates FormData fields outside single-branch
+  // `validateContractJson`; JSON payloads bind to the endpoint descriptor via `parseJson`.
   if (contentType.includes("multipart/form-data")) {
     const fd = await readCappedFormData(c, UPLOAD_BODY_MAX_BYTES);
     const rawFormat = fd.get("format") ?? fd.get("sourceType");
@@ -75,22 +91,7 @@ async function parseImportMultipartOrJson(c: Context<InkadeAppEnv>) {
   }
 
   const rawJson = await parseJsonBodyOrThrow<unknown>(c.req.raw, UPLOAD_BODY_MAX_BYTES);
-  const normalizedJson =
-    rawJson && typeof rawJson === "object" && !Array.isArray(rawJson)
-      ? {
-          ...(rawJson as Record<string, unknown>),
-          format:
-            (rawJson as Record<string, unknown>).format ??
-            (rawJson as Record<string, unknown>).sourceType,
-        }
-      : rawJson;
-  const parsed = importPreviewInputSchema.safeParse(normalizedJson);
-  if (!parsed.success) {
-    throw new InkadeError("VALIDATION_ERROR", "Invalid import payload", {
-      issues: parsed.error.issues,
-    });
-  }
-  return parsed.data;
+  return parseJson(normalizeImportJsonPayload(rawJson));
 }
 
 export function registerImportHubRoutes(
@@ -115,14 +116,27 @@ export function registerImportHubRoutes(
   });
 
   router.post(v1Subpath(POST_IMPORT_PREVIEW_ENDPOINT), async (c) => {
-    const input = await parseImportMultipartOrJson(c);
+    const input = await parseImportMultipartOrJson(c, (raw) =>
+      parseContractJsonValue(
+        POST_IMPORT_PREVIEW_ENDPOINT,
+        importPreviewInputSchema,
+        raw,
+        "Invalid import payload",
+      ),
+    );
     const preview = await services.importHub.previewImport(c.get("principal"), input);
     return contractJson(c, POST_IMPORT_PREVIEW_ENDPOINT, preview);
   });
 
   router.post(v1Subpath(POST_IMPORT_COMMIT_ENDPOINT), async (c) => {
-    const input = await parseImportMultipartOrJson(c);
-    const parsed = importCommitInputSchema.parse(input);
+    const parsed = await parseImportMultipartOrJson(c, (raw) =>
+      parseContractJsonValue(
+        POST_IMPORT_COMMIT_ENDPOINT,
+        importCommitInputSchema,
+        raw,
+        "Invalid import payload",
+      ),
+    );
     const result = await services.commandPipeline.run(
       commitImportCommand,
       c.get("principal"),

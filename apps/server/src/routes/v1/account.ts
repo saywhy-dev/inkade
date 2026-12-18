@@ -181,7 +181,7 @@ export function registerAccountRoutes(
 
   router.delete(
     v1Subpath(DELETE_ACCOUNT_SESSION_ENDPOINT),
-    validateContractParam(accountSessionIdParamSchema),
+    validateContractParam(DELETE_ACCOUNT_SESSION_ENDPOINT, accountSessionIdParamSchema),
     async (c) => {
       const result = await commandPipeline.run(
         revokeAccountSessionCommand,
@@ -195,7 +195,7 @@ export function registerAccountRoutes(
 
   router.post(
     v1Subpath(POST_ACCOUNT_CHANGE_PASSWORD_ENDPOINT),
-    validateContractJson(changePasswordBodySchema),
+    validateContractJson(POST_ACCOUNT_CHANGE_PASSWORD_ENDPOINT, changePasswordBodySchema),
     async (c) => {
       const principal = c.get("principal");
       if (principal.kind !== "user") {
