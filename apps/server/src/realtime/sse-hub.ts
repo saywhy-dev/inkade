@@ -267,36 +267,56 @@ export class SseHub {
         console.warn("SSE publish observer failed:", err);
       }
     }
-    void this.dispatch(envelope);
+    void this.dispatch(envelope).catch((err: unknown) => {
+      this.logDispatchFailure(envelope, err);
+    });
     return envelope;
   }
 
+  private logDispatchFailure(envelope: InkadeEvent, err: unknown): void {
+    console.warn(
+      {
+        event: "sse.dispatch.failed",
+        workspaceId: envelope.workspaceId,
+        eventType: envelope.type,
+        eventId: envelope.eventId,
+        seq: envelope.seq,
+        error: err instanceof Error ? err.message : String(err),
+      },
+      "SSE dispatch failed",
+    );
+  }
+
   private async dispatch(envelope: InkadeEvent): Promise<void> {
-    const matchingSubscribers = [...this.subscribers.values()].filter(
-      (sub) => sub.workspaceId === envelope.workspaceId,
-    );
-    if (matchingSubscribers.length === 0) return;
+    try {
+      const matchingSubscribers = [...this.subscribers.values()].filter(
+        (sub) => sub.workspaceId === envelope.workspaceId,
+      );
+      if (matchingSubscribers.length === 0) return;
 
-    const spaces = await this.getSpaces(envelope.workspaceId);
+      const spaces = await this.getSpaces(envelope.workspaceId);
 
-    await Promise.all(
-      matchingSubscribers.map(async (sub) => {
-        try {
-          const currentScope = await sub.resolveScope();
-          if (!currentScope) {
+      await Promise.all(
+        matchingSubscribers.map(async (sub) => {
+          try {
+            const currentScope = await sub.resolveScope();
+            if (!currentScope) {
+              this.subscribers.delete(sub.id);
+              sub.onRevoked?.();
+              return;
+            }
+            if (!isEventVisibleToScope(envelope, currentScope, spaces, sub)) {
+              return;
+            }
+            await sub.send(envelope);
+          } catch {
+            // intentional-fallback: broken or closed subscriber stream gets evicted
             this.subscribers.delete(sub.id);
-            sub.onRevoked?.();
-            return;
           }
-          if (!isEventVisibleToScope(envelope, currentScope, spaces, sub)) {
-            return;
-          }
-          await sub.send(envelope);
-        } catch {
-          // intentional-fallback: broken or closed subscriber stream gets evicted
-          this.subscribers.delete(sub.id);
-        }
-      }),
-    );
+        }),
+      );
+    } catch (err) {
+      this.logDispatchFailure(envelope, err);
+    }
   }
 }

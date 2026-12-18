@@ -3,8 +3,13 @@ import type {
   PlatformSessionAdapter,
   RemoteRevocationResult,
   SessionIdentity,
+  SupplementalEscapeDraft,
 } from "@inkade/sdk";
-import { computeSyncNamespace } from "@inkade/sync-engine";
+import {
+  computeSyncNamespace,
+  type OutboxEscapeBundle,
+  type OutboxMutationRecord,
+} from "@inkade/sync-engine";
 import {
   collectMobileRevocationDraftCandidates,
   flushAllMobileSafetyDrafts,
@@ -12,6 +17,7 @@ import {
   quiesceMobileDraftSafetyController,
   readIsolatedOwnerDrafts,
   saveIsolatedOwnerDrafts,
+  type MobileSafetyDraftPayload,
 } from "../storage/draft-safety-store.ts";
 import { MOBILE_KV_PREFIXES } from "../storage/keys.ts";
 import { listKvKeys, readKvString } from "../storage/kv.ts";
@@ -82,6 +88,329 @@ export const mobileLifecycleFenceState: {
   lastKnownMaxGeneration: readPersistedFenceSync()?.generation ?? 1,
   controlledTransitionDepth: 0,
 };
+
+const MOBILE_ESCAPE_BASE64_ALPHABET =
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const mobileEscapeTextEncoder = new TextEncoder();
+
+function decodeMobileEscapeBase64(encoded: string): Uint8Array {
+  const clean = encoded.replace(/[\r\n\s]/g, "");
+  if (clean.length === 0) return new Uint8Array(0);
+  let padding = 0;
+  if (clean.endsWith("==")) padding = 2;
+  else if (clean.endsWith("=")) padding = 1;
+  const outputLen = Math.max(0, Math.floor((clean.length * 3) / 4) - padding);
+  const out = new Uint8Array(outputLen);
+  let offset = 0;
+  for (let i = 0; i < clean.length; i += 4) {
+    const c0 = Math.max(0, MOBILE_ESCAPE_BASE64_ALPHABET.indexOf(clean[i] ?? "A"));
+    const c1 = Math.max(0, MOBILE_ESCAPE_BASE64_ALPHABET.indexOf(clean[i + 1] ?? "A"));
+    const c2 =
+      clean[i + 2] === "="
+        ? 0
+        : Math.max(0, MOBILE_ESCAPE_BASE64_ALPHABET.indexOf(clean[i + 2] ?? "A"));
+    const c3 =
+      clean[i + 3] === "="
+        ? 0
+        : Math.max(0, MOBILE_ESCAPE_BASE64_ALPHABET.indexOf(clean[i + 3] ?? "A"));
+    if (offset < outputLen) {
+      out[offset] = (c0 << 2) | (c1 >> 4);
+      offset += 1;
+    }
+    if (offset < outputLen) {
+      out[offset] = ((c1 & 0x0f) << 4) | (c2 >> 2);
+      offset += 1;
+    }
+    if (offset < outputLen) {
+      out[offset] = ((c2 & 0x03) << 6) | c3;
+      offset += 1;
+    }
+  }
+  return out;
+}
+
+function sanitizeMobileEscapeSegment(raw: string, fallback: string): string {
+  const cleaned = raw
+    .trim()
+    .replace(/[/\\:*?"<>|\x00-\x1f]/g, "_")
+    .replace(/\.\.+/g, "_");
+  return cleaned.length > 0 ? cleaned : fallback;
+}
+
+function assignUniqueMobileEscapePath(
+  files: Record<string, Uint8Array>,
+  basePathWithoutExt: string,
+  ext: string,
+): string {
+  const candidate = `${basePathWithoutExt}${ext}`;
+  if (!(candidate in files)) return candidate;
+  let suffix = 2;
+  while (`${basePathWithoutExt}-${suffix}${ext}` in files) suffix += 1;
+  return `${basePathWithoutExt}-${suffix}${ext}`;
+}
+
+function collectMobileSupplementalEscapeDrafts(): SupplementalEscapeDraft[] {
+  const byDocId = new Map<string, SupplementalEscapeDraft>();
+  const registerPayload = (payload: MobileSafetyDraftPayload): void => {
+    const docId = payload.docId.trim();
+    if (!docId) return;
+    const updatedAt =
+      Number.isFinite(payload.updatedAt) && payload.updatedAt > 0
+        ? new Date(payload.updatedAt).toISOString()
+        : new Date().toISOString();
+    byDocId.set(docId, {
+      id: `draft:${docId}`,
+      title: payload.title?.trim() || docId,
+      contentMarkdown: payload.markdown,
+      updatedAt,
+    });
+  };
+  const snapshot = getMobileDraftSafetyController().getSnapshot();
+  for (const entity of Object.values(snapshot.entities)) {
+    const payload = entity.pendingDraft ?? entity.lastAcknowledgedDraft?.payload;
+    if (payload) registerPayload(payload);
+  }
+  for (const key of listKvKeys()) {
+    if (!key.startsWith(MOBILE_KV_PREFIXES.crashDraft)) continue;
+    const docId = key.slice(MOBILE_KV_PREFIXES.crashDraft.length).trim();
+    if (!docId || byDocId.has(docId)) continue;
+    const raw = readKvString(key);
+    if (!raw) continue;
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+      const record = parsed as Record<string, unknown>;
+      if (typeof record.docId === "string" && record.docId.trim() !== docId) continue;
+      if (typeof record.markdown !== "string") continue;
+      const updatedAtNumber =
+        typeof record.updatedAt === "number" &&
+        Number.isFinite(record.updatedAt) &&
+        record.updatedAt > 0
+          ? record.updatedAt
+          : Date.now();
+      byDocId.set(docId, {
+        id: `draft:${docId}`,
+        title:
+          typeof record.title === "string" && record.title.trim().length > 0
+            ? record.title
+            : docId,
+        contentMarkdown: record.markdown,
+        updatedAt: new Date(updatedAtNumber).toISOString(),
+      });
+    } catch {
+      // intentional-fallback: corrupt persisted crash draft entries are skipped during escape export.
+    }
+  }
+  return [...byDocId.values()];
+}
+
+interface MobileEscapeDraftEntry {
+  readonly entityId: string;
+  readonly clientSeq: number;
+  readonly markdown: string;
+}
+
+function collectMobileBundleDraftEntries(bundle: OutboxEscapeBundle): MobileEscapeDraftEntry[] {
+  const entries: MobileEscapeDraftEntry[] = [];
+  const formatRecord = (
+    record: OutboxMutationRecord | OutboxEscapeBundle["deadLetters"][number],
+    source: "outbox" | "dead_letter",
+  ): MobileEscapeDraftEntry | null => {
+    const op = record.op;
+    const status = source === "outbox" ? (record as OutboxMutationRecord).status : "dead_letter";
+    if (op.op === "object.upsert" && op.entityType === "document") {
+      const title = op.payload.title?.trim() || op.entityId;
+      const body = op.payload.contentMarkdown ?? "";
+      return {
+        entityId: op.entityId,
+        clientSeq: record.clientSeq,
+        markdown: [
+          `<!-- inkade-escape: source=${source} mutationId=${record.mutationId} seq=${record.clientSeq} status=${status} entityId=${op.entityId} -->`,
+          `# ${title}`,
+          "",
+          body,
+        ].join("\n"),
+      };
+    }
+    if (op.op === "prose.patch") {
+      const conflict = source === "outbox" ? (record as OutboxMutationRecord).conflictDetail : undefined;
+      const sent = source === "outbox" ? (record as OutboxMutationRecord).sentContentSnapshot : undefined;
+      const body = op.contentMarkdown ?? sent ?? conflict?.localContentMarkdown ?? "";
+      return {
+        entityId: op.documentId,
+        clientSeq: record.clientSeq,
+        markdown: [
+          `<!-- inkade-escape: source=${source} mutationId=${record.mutationId} seq=${record.clientSeq} status=${status} entityId=${op.documentId} -->`,
+          body,
+        ].join("\n"),
+      };
+    }
+    return null;
+  };
+  for (const record of bundle.mutations) {
+    const entry = formatRecord(record, "outbox");
+    if (entry) entries.push(entry);
+  }
+  for (const record of bundle.deadLetters) {
+    const entry = formatRecord(record, "dead_letter");
+    if (entry) entries.push(entry);
+  }
+  return entries;
+}
+
+function buildMobileEscapeArchiveFiles(
+  bundles: readonly OutboxEscapeBundle[],
+  supplementalDrafts: readonly SupplementalEscapeDraft[],
+): Record<string, Uint8Array> {
+  const files: Record<string, Uint8Array> = {};
+  const prefixNamespaces = bundles.length > 1;
+  for (const bundle of bundles) {
+    const prefix = prefixNamespaces
+      ? `namespace-${sanitizeMobileEscapeSegment(bundle.namespace, "ns")}/`
+      : "";
+    const drafts = collectMobileBundleDraftEntries(bundle);
+    files[`${prefix}README.txt`] = mobileEscapeTextEncoder.encode(
+      `Inkade Offline Outbox Escape Export\nNamespace: ${bundle.namespace}\nExportedAt: ${bundle.exportedAt}\nMutations: ${bundle.mutations.length}\nDeadLetters: ${bundle.deadLetters.length}\nAttachments: ${bundle.pendingBlobs.length}\nDrafts: ${drafts.length}\n`,
+    );
+    const manifest = {
+      exportedAt: bundle.exportedAt,
+      namespace: bundle.namespace,
+      mutations: bundle.mutations,
+      deadLetters: bundle.deadLetters,
+      pendingBlobs: bundle.pendingBlobs.map((blob) => {
+        const { base64: _omitBase64, ...meta } = blob;
+        return meta;
+      }),
+    };
+    files[`${prefix}outbox-manifest.json`] = mobileEscapeTextEncoder.encode(
+      JSON.stringify(manifest, null, 2),
+    );
+    for (const draft of drafts) {
+      const safeId = sanitizeMobileEscapeSegment(draft.entityId, "document");
+      const zipPath = assignUniqueMobileEscapePath(
+        files,
+        `${prefix}drafts/${draft.clientSeq}-${safeId}`,
+        ".md",
+      );
+      files[zipPath] = mobileEscapeTextEncoder.encode(draft.markdown);
+    }
+    for (const blob of bundle.pendingBlobs) {
+      const safeId = sanitizeMobileEscapeSegment(blob.attachmentId, "attachment");
+      const safeName = sanitizeMobileEscapeSegment(blob.filename, "attachment.bin");
+      const basePath = `${prefix}attachments/${safeId}-${safeName}`;
+      const finalPath =
+        basePath in files ? assignUniqueMobileEscapePath(files, basePath, "") : basePath;
+      files[finalPath] = decodeMobileEscapeBase64(blob.base64);
+    }
+  }
+  if (supplementalDrafts.length > 0) {
+    files["supplemental-drafts.json"] = mobileEscapeTextEncoder.encode(
+      JSON.stringify({ drafts: supplementalDrafts }, null, 2),
+    );
+    for (const draft of supplementalDrafts) {
+      const safeId = sanitizeMobileEscapeSegment(draft.id, "draft");
+      const zipPath = assignUniqueMobileEscapePath(files, `drafts/local-${safeId}`, ".md");
+      files[zipPath] = mobileEscapeTextEncoder.encode(
+        `# ${draft.title || draft.id}\n\n${draft.contentMarkdown}`,
+      );
+    }
+  }
+  if (!("README.txt" in files)) {
+    files["README.txt"] = mobileEscapeTextEncoder.encode(
+      `Inkade Offline Escape Export\nNamespaces: ${bundles.length}\nSupplementalDrafts: ${supplementalDrafts.length}\n`,
+    );
+  } else if (supplementalDrafts.length > 0) {
+    const existingReadme = new TextDecoder().decode(files["README.txt"]);
+    files["README.txt"] = mobileEscapeTextEncoder.encode(
+      `${existingReadme}SupplementalDrafts: ${supplementalDrafts.length}\n`,
+    );
+  }
+  return files;
+}
+
+async function persistMobileEscapeArchive(
+  bytes: Uint8Array,
+  filename: string,
+): Promise<string | null> {
+  try {
+    const fs = await import("expo-file-system");
+    const file = new fs.File(fs.Paths.document, filename);
+    if (typeof file.create === "function") {
+      try {
+        file.create({ overwrite: true, intermediates: true });
+      } catch {
+        // intentional-fallback: file creation may reject for existing mocks; write still overwrites when supported.
+      }
+    }
+    if (typeof file.write === "function") {
+      await file.write(bytes);
+      return file.uri;
+    }
+  } catch (error) {
+    console.warn("[mobile-session-adapter] failed persisting escape archive", error);
+  }
+  return null;
+}
+
+export async function exportMobileProtocolMismatchEscapeArchive(options?: {
+  readonly bundles?: readonly OutboxEscapeBundle[] | undefined;
+}): Promise<{
+  readonly filename: string;
+  readonly byteSize: number;
+  readonly namespaces: number;
+  readonly mutations: number;
+  readonly deadLetters: number;
+  readonly attachments: number;
+  readonly supplementalDrafts: number;
+  readonly bytes: Uint8Array;
+  readonly deliveredUri: string | null;
+}> {
+  const draftSafety = getMobileDraftSafetyController();
+  try {
+    await draftSafety.flushNow("manual");
+  } catch (error) {
+    console.warn("[mobile-session-adapter] failed flushing draft safety before escape export", error);
+  }
+  let bundles = options?.bundles;
+  if (!bundles) {
+    const adapter = createMobilePlatformSessionAdapter(() => 0);
+    const namespaces = await adapter.listNamespaces();
+    const collected: OutboxEscapeBundle[] = [];
+    for (const namespace of namespaces) {
+      collected.push(await adapter.exportEscapeBundle(namespace));
+    }
+    bundles = collected;
+  }
+  const supplementalDrafts = collectMobileSupplementalEscapeDrafts();
+  if (bundles.length === 0 && supplementalDrafts.length === 0) {
+    throw new Error("No namespace or local draft is available to export");
+  }
+  const bytes = mobileZipArchiveCodec.zip(
+    buildMobileEscapeArchiveFiles(bundles, supplementalDrafts),
+  );
+  const exportedAt = new Date().toISOString();
+  const filename = `inkade-escape-${exportedAt.replace(/[:.]/g, "-")}.zip`;
+  const deliveredUri = await persistMobileEscapeArchive(bytes, filename);
+  const counts = bundles.reduce(
+    (acc, bundle) => ({
+      mutations: acc.mutations + bundle.mutations.length,
+      deadLetters: acc.deadLetters + bundle.deadLetters.length,
+      attachments: acc.attachments + bundle.pendingBlobs.length,
+    }),
+    { mutations: 0, deadLetters: 0, attachments: 0 },
+  );
+  return {
+    filename,
+    byteSize: bytes.byteLength,
+    namespaces: bundles.length,
+    mutations: counts.mutations,
+    deadLetters: counts.deadLetters,
+    attachments: counts.attachments,
+    supplementalDrafts: supplementalDrafts.length,
+    bytes,
+    deliveredUri,
+  };
+}
 
 export function resolveCurrentIdentityFromStore(): SessionIdentity | null {
   const state = useAppStore.getState();
@@ -187,6 +516,9 @@ export function createMobilePlatformSessionAdapter(
       const { getSharedMobileSyncStores } = await import("../storage/sync-sqlite-store.ts");
       const stores = await getSharedMobileSyncStores(dbName, dbName);
       return stores.outboxStore.exportEscapeBundle();
+    },
+    exportSupplementalEscapeDrafts() {
+      return Promise.resolve(collectMobileSupplementalEscapeDrafts());
     },
     deliverBackup() {
       // Mobile backup delivery happens on explicit export trigger.

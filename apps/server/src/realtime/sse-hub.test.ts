@@ -566,3 +566,62 @@ describe("isEventVisibleToScope & SseHub subscriber lifecycle", () => {
     }
   });
 });
+
+describe("SseHub dispatch rejection isolation", () => {
+  test("a rejecting getSpaces() during publish never triggers an unhandled rejection and logs a structured warning", async () => {
+    const failure = new Error("transient spaces read failure");
+    const rejectingSpaces: SseHubSpacesSource = {
+      getCachedWorkspaceSpaces: () => Promise.reject(failure),
+    };
+    const hub = new SseHub({ spaces: rejectingSpaces });
+    const subscriberUser = asUserId("usr_sse_reject");
+    hub.subscribe({
+      id: "sub_sse_reject",
+      workspaceId: WS_A,
+      userId: subscriberUser,
+      resolveScope: () => Promise.resolve(OWNER_SCOPE),
+      send: () => undefined,
+    });
+
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    const warnings: unknown[][] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+    try {
+      const published = hub.publish(poke(WS_A, 1));
+      await Bun.sleep(10);
+
+      expect(unhandled).toEqual([]);
+      expect(warnings).toHaveLength(1);
+      const [payload, message] = warnings[0] as [
+        {
+          event?: string;
+          workspaceId?: string;
+          eventType?: string;
+          eventId?: string;
+          seq?: number;
+          error?: string;
+        },
+        string,
+      ];
+      expect(payload).toMatchObject({
+        event: "sse.dispatch.failed",
+        workspaceId: WS_A,
+        eventType: "sync.poke",
+        eventId: published.eventId,
+        seq: 1,
+        error: failure.message,
+      });
+      expect(message).toBe("SSE dispatch failed");
+    } finally {
+      console.warn = origWarn;
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+});

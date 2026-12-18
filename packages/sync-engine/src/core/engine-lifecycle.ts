@@ -47,6 +47,7 @@ import {
   closePersistedNamespaceSources,
   scanPersistedNamespacesForProtocolMismatch,
   type PersistedNamespaceSnapshotSource,
+  type ProtocolMismatchNamespaceReport,
   type ProtocolMismatchReport,
   type UncommittedDraftCompatibilityInfo,
 } from "./protocol-mismatch-guard.ts";
@@ -163,6 +164,10 @@ function createObservedReplicaStore(
   };
 }
 
+type EngineMutableStateWithInactiveDiagnostics = EngineMutableState & {
+  inactiveNamespaceDiagnostics: readonly ProtocolMismatchNamespaceReport[];
+};
+
 export function createEngineContext(
   options: SyncEngineOptions,
   timers: EngineTimerController,
@@ -175,7 +180,7 @@ export function createEngineContext(
     onlineController.abort(new Error("SyncEngine started offline"));
   }
 
-  const state: EngineMutableState = {
+  const state: EngineMutableStateWithInactiveDiagnostics = {
     started: false,
     online,
     phase: online ? "idle" : "offline",
@@ -188,6 +193,7 @@ export function createEngineContext(
     protocolMismatchBlocked: false,
     blockedReason: null,
     protocolMismatchReport: null,
+    inactiveNamespaceDiagnostics: [],
     cachedMeta: null,
     cachedStateSnapshot: null,
     cachedCounts: {
@@ -392,6 +398,10 @@ async function runProtocolMismatchPreflight(
     inactiveNamespaces,
     expectedProtocolVersion: SYNC_SCHEMA_VERSION,
   });
+  (ctx.state as EngineMutableStateWithInactiveDiagnostics).inactiveNamespaceDiagnostics =
+    report.namespaces.filter(
+      (namespace) => !namespace.active && namespace.blockedReasons.length > 0,
+    );
 
   if (report.blocked) {
     ctx.state.protocolMismatchBlocked = true;
@@ -486,7 +496,7 @@ export async function confirmDiscardProtocolMismatchAndReset(
   ctx.discardLocalDrafts?.();
   ctx.uncommittedDrafts = undefined;
 
-  if (options.includeInactiveNamespaces !== false) {
+  if (options.includeInactiveNamespaces === true) {
     const inactive = await resolveInactiveNamespaceSources(ctx);
     try {
       for (const ns of inactive) {

@@ -1,5 +1,8 @@
 import type { SyncMutationOp } from "@inkade/core";
+import type { SupplementalEscapeDraft } from "@inkade/sdk";
 import { saveBlob } from "@inkade/ui";
+import { listAllPendingNewDocOfflineQueueItems } from "../features/shell/new-doc-offline-queue.ts";
+import { readStorageJson, readStorageRaw } from "./storage.ts";
 import type {
   DeadLetterRecord,
   OutboxEscapeBundle,
@@ -67,6 +70,77 @@ function assignUniqueZipPath(
     suffix += 1;
   }
   return `${basePathWithoutExt}-${suffix}${ext}`;
+}
+
+const EMERGENCY_ARTICLE_DRAFT_PREFIX = "inkade:doc-emergency-draft:v1:";
+
+/**
+ * Collects app-layer local drafts (new-doc offline queue/drafts and DraftSafetyController
+ * emergency article snapshots) so escape archives merge them with pure outbox rows.
+ */
+export function exportSupplementalEscapeDrafts(): SupplementalEscapeDraft[] {
+  if (typeof window === "undefined") return [];
+  const drafts: SupplementalEscapeDraft[] = [];
+  const seen = new Set<string>();
+  for (const entry of listAllPendingNewDocOfflineQueueItems()) {
+    seen.add(`queue:${entry.draftKey}`);
+    drafts.push({
+      id: `queue:${entry.draftKey}`,
+      title: entry.item.input.title ?? entry.draftKey,
+      contentMarkdown: entry.item.input.contentMarkdown ?? "",
+      updatedAt: entry.item.queuedAt,
+    });
+  }
+  try {
+    const storage = window.localStorage;
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (!key) continue;
+      if (key.startsWith("inkade:new-doc-draft:v1:")) {
+        if (readStorageRaw(storage, key) === null) continue;
+        const parsed = readStorageJson<Record<string, unknown>>(storage, key);
+        if (!parsed || typeof parsed !== "object") continue;
+        const draftKey = key.slice(key.lastIndexOf(":") + 1);
+        if (seen.has(`queue:${draftKey}`)) continue;
+        const title = typeof parsed.title === "string" ? parsed.title : draftKey;
+        const md = typeof parsed.contentMarkdown === "string" ? parsed.contentMarkdown : "";
+        if (!title.trim() && !md.trim()) continue;
+        drafts.push({
+          id: `draft:${draftKey}`,
+          title,
+          contentMarkdown: md,
+          updatedAt:
+            typeof parsed.updatedAt === "string" ? parsed.updatedAt : new Date().toISOString(),
+        });
+        continue;
+      }
+      if (!key.startsWith(EMERGENCY_ARTICLE_DRAFT_PREFIX)) continue;
+      if (seen.has(`draft:${key}`)) continue;
+      const parsed = readStorageJson<Record<string, unknown>>(storage, key);
+      if (!parsed || typeof parsed !== "object") continue;
+      const contentMarkdown =
+        typeof parsed.contentMarkdown === "string" ? parsed.contentMarkdown : "";
+      if (!contentMarkdown.trim()) continue;
+      const rest = key.slice(EMERGENCY_ARTICLE_DRAFT_PREFIX.length);
+      const scopeSeparator = rest.lastIndexOf(":");
+      const docId = scopeSeparator >= 0 ? rest.slice(scopeSeparator + 1) : rest;
+      if (!docId) continue;
+      seen.add(`draft:${key}`);
+      drafts.push({
+        id: `draft:${docId}`,
+        title:
+          typeof parsed.title === "string" && parsed.title.trim().length > 0
+            ? parsed.title
+            : docId,
+        contentMarkdown,
+        updatedAt:
+          typeof parsed.updatedAt === "string" ? parsed.updatedAt : new Date().toISOString(),
+      });
+    }
+  } catch (error) {
+    console.warn("[web-session-lifecycle] failed reading supplemental drafts", error);
+  }
+  return drafts;
 }
 
 type DraftSourceRecord =
@@ -163,7 +237,11 @@ function formatDraftMarkdownFile(item: DraftSourceRecord): {
   return { entityId: summary.targetLabel, clientSeq, markdown: "" };
 }
 
-function buildReadmeText(bundle: OutboxEscapeBundle, draftCount: number): string {
+function buildReadmeText(
+  bundle: OutboxEscapeBundle,
+  draftCount: number,
+  supplementalDraftCount: number,
+): string {
   return [
     "Inkade Offline Outbox Escape Export",
     "==================================",
@@ -173,11 +251,13 @@ function buildReadmeText(bundle: OutboxEscapeBundle, draftCount: number): string
     `Mutations   : ${bundle.mutations.length}`,
     `Dead Letters: ${bundle.deadLetters.length}`,
     `Drafts (.md): ${draftCount}`,
+    `Local Drafts: ${supplementalDraftCount}`,
     `Attachments : ${bundle.pendingBlobs.length}`,
     "",
     "Contents:",
     "- outbox-manifest.json : Full structured outbox mutations, dead letters, and attachment metadata.",
-    "- drafts/*.md          : Human-readable Markdown files for unsynced/conflicted/dead-lettered documents.",
+    "- drafts/*.md          : Human-readable Markdown files for unsynced/conflicted/dead-lettered documents and local DraftSafetyController drafts.",
+    "- supplemental-drafts.json : Structured local drafts collected from app-layer DraftSafetyController storage.",
     "- attachments/*        : Raw binary attachments staged offline before upload.",
     "",
     "How to recover:",
@@ -191,11 +271,16 @@ function buildReadmeText(bundle: OutboxEscapeBundle, draftCount: number): string
  * Builds the in-archive file map (README, manifest, Markdown drafts, decoded attachments) without
  * compressing anything, so callers that merge several namespaces never zip just to unzip again.
  */
-function buildEscapeZipFiles(bundle: OutboxEscapeBundle): Record<string, Uint8Array> {
+function buildEscapeZipFiles(
+  bundle: OutboxEscapeBundle,
+  supplementalDrafts: readonly SupplementalEscapeDraft[],
+): Record<string, Uint8Array> {
   const files: Record<string, Uint8Array> = {};
   const draftItems = collectDraftEntries(bundle);
 
-  files["README.txt"] = strToU8(buildReadmeText(bundle, draftItems.length));
+  files["README.txt"] = strToU8(
+    buildReadmeText(bundle, draftItems.length, supplementalDrafts.length),
+  );
 
   const manifestPayload = {
     exportedAt: bundle.exportedAt,
@@ -220,6 +305,17 @@ function buildEscapeZipFiles(bundle: OutboxEscapeBundle): Record<string, Uint8Ar
     files[zipPath] = strToU8(formatted.markdown);
   }
 
+  if (supplementalDrafts.length > 0) {
+    files["supplemental-drafts.json"] = strToU8(
+      JSON.stringify({ drafts: supplementalDrafts }, null, 2),
+    );
+    for (const draft of supplementalDrafts) {
+      const safeId = sanitizeZipSegment(draft.id, "draft");
+      const zipPath = assignUniqueZipPath(files, `drafts/local-${safeId}`, ".md");
+      files[zipPath] = strToU8(`# ${draft.title || draft.id}\n\n${draft.contentMarkdown}`);
+    }
+  }
+
   for (const blob of bundle.pendingBlobs) {
     const safeId = sanitizeZipSegment(blob.attachmentId, "attachment");
     const safeName = sanitizeZipSegment(blob.filename, "attachment.bin");
@@ -233,16 +329,23 @@ function buildEscapeZipFiles(bundle: OutboxEscapeBundle): Record<string, Uint8Ar
 
 /**
  * Builds a valid ZIP archive containing `README.txt`, `outbox-manifest.json`,
- * `drafts/<seq>-<entityId>.md`, and decoded `attachments/<attachmentId>-<filename>` files.
+ * `drafts/<seq>-<entityId>.md`, optional app-layer supplemental drafts, and decoded
+ * `attachments/<attachmentId>-<filename>` files.
  */
-export function buildEscapeZipBytes(bundle: OutboxEscapeBundle): Uint8Array {
-  return zipSync(buildEscapeZipFiles(bundle), { level: 6 });
+export function buildEscapeZipBytes(
+  bundle: OutboxEscapeBundle,
+  supplementalDrafts: readonly SupplementalEscapeDraft[] = [],
+): Uint8Array {
+  return zipSync(buildEscapeZipFiles(bundle, supplementalDrafts), { level: 6 });
 }
 
 /**
  * Builds a combined single-file Markdown escape export for clipboard copy or quick download.
  */
-export function buildEscapeMarkdownText(bundle: OutboxEscapeBundle): string {
+export function buildEscapeMarkdownText(
+  bundle: OutboxEscapeBundle,
+  supplementalDrafts: readonly SupplementalEscapeDraft[] = [],
+): string {
   const sections: string[] = [
     "# Inkade Offline Outbox Escape Export",
     "",
@@ -301,6 +404,21 @@ export function buildEscapeMarkdownText(bundle: OutboxEscapeBundle): string {
           "",
         );
       }
+    }
+  }
+
+  if (supplementalDrafts.length > 0) {
+    sections.push("## Local Unsaved Drafts", "");
+    for (const draft of supplementalDrafts) {
+      sections.push(
+        `### ${draft.title || draft.id}`,
+        "",
+        `- Draft ID: \`${draft.id}\``,
+        `- Updated At: \`${draft.updatedAt}\``,
+        "",
+        draft.contentMarkdown,
+        "",
+      );
     }
   }
 

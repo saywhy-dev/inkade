@@ -17,6 +17,7 @@ import type {
 } from "@inkade/core";
 import type {
   ProtocolMismatchBlockedReason,
+  ProtocolMismatchNamespaceReport,
   ProtocolMismatchReport,
 } from "../core/protocol-mismatch-guard.ts";
 
@@ -141,6 +142,9 @@ export interface SyncEngineState {
   readonly protocolMismatchBlocked?: boolean | undefined;
   readonly blockedReason?: ProtocolMismatchBlockedReason | null | undefined;
   readonly protocolMismatch?: ProtocolMismatchReport | null | undefined;
+  readonly inactiveNamespaceDiagnostics?:
+    | readonly ProtocolMismatchNamespaceReport[]
+    | undefined;
 }
 
 export interface SyncSearchDocInput {

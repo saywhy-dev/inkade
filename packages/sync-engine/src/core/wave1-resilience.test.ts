@@ -421,22 +421,19 @@ describe("Wave 1 Sync-Engine resilience", () => {
   test("MA2-12: recheckProtocolCompatibility automatically triggers syncNow when protocol unblock clears", async () => {
     const replica = new MemoryReplicaStore("se_protocol_recheck");
     const outbox = new MemoryOutboxStore("se_protocol_recheck");
-    const inactiveReplica = new MemoryReplicaStore("se_protocol_recheck_v2");
-    const inactiveOutbox = new MemoryOutboxStore("se_protocol_recheck_v2");
     let pullCalls = 0;
 
-    await inactiveOutbox.enqueue({
-      mutationId: "mut_v2",
+    await outbox.enqueue({
+      mutationId: "mut_v2_active_legacy",
       clientId: "cli_p2",
       clientSeq: 1,
       partitionKey: "task:tsk_1",
       dependsOn: [],
       op: {
-        op: "object.patch",
-        entityType: "task",
+        kind: "task.update",
         entityId: asTaskId("tsk_1"),
         patch: { title: "v2" },
-      },
+      } as never,
       status: "pending",
       retryCount: 0,
       nextRetryAt: 0,
@@ -444,24 +441,12 @@ describe("Wave 1 Sync-Engine resilience", () => {
       updatedAt: FIXED_ISO,
     });
 
-    let v2Blocked = true;
     const engine = new SyncEngine({
       namespace: "se_protocol_recheck",
       namespaceProtocolVersion: 3,
       clientId: "cli_p2",
       replicaStore: replica,
       outboxStore: outbox,
-      persistedNamespaces: () =>
-        v2Blocked
-          ? [
-              {
-                namespace: "se_protocol_recheck_v2",
-                protocolVersion: 2,
-                outboxStore: inactiveOutbox,
-                replicaStore: inactiveReplica,
-              },
-            ]
-          : [],
       leaderElector: new SingleTabLeaderElector(),
       transport: makeTransport({
         pull: () => {
@@ -476,10 +461,9 @@ describe("Wave 1 Sync-Engine resilience", () => {
     expect(engine.getState().protocolMismatchBlocked).toBe(true);
     expect(pullCalls).toBe(0);
 
-    await inactiveOutbox.runAtomicOutboxTx(async (tx) => {
-      await tx.deleteMutation("mut_v2");
+    await outbox.runAtomicOutboxTx(async (tx) => {
+      await tx.deleteMutation("mut_v2_active_legacy");
     });
-    v2Blocked = false;
 
     const report = await engine.recheckProtocolCompatibility();
     expect(report.blocked).toBe(false);

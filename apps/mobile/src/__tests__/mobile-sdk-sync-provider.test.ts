@@ -19,7 +19,9 @@ import {
   inkadeQueryKeys,
   InkadeClient,
   type DailyOutlineResponse,
+  type DraftStorageAdapter,
   type FetchLike,
+  type PersistedDraftRecord,
   type WhoAmIScopeResponse,
 } from "@inkade/sdk";
 import {
@@ -67,6 +69,16 @@ import {
   type ExpoSqliteDatabaseLike,
   type MobileSharedSyncStores,
 } from "../storage/sync-sqlite-store.ts";
+import {
+  createMobileDraftSafetyController,
+  setMobileDraftSafetyControllerForTesting,
+  type MobileSafetyDraftPayload,
+} from "../storage/draft-safety-store.ts";
+import {
+  createMobilePlatformSessionAdapter,
+  exportMobileProtocolMismatchEscapeArchive,
+} from "../api/mobile-session-adapter.ts";
+import { mobileZipArchiveCodec } from "../storage/zip-archive-codec.ts";
 import { useAppStore, type ConnectionState } from "../store/app-store.ts";
 import { createOfflineFallbackWhoami } from "../store/whoami-cache.ts";
 
@@ -818,7 +830,7 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
     await controller.disposeSession();
   });
 
-  test("[W3D P1-4b] Mobile SyncEngine fails closed when an inactive persisted namespace holds legacy V2 mutations and closes inactive handles", async () => {
+  test("[W3D P1-4b] Mobile SyncEngine isolates dirty inactive namespace diagnostics while active namespace syncs and closes inactive handles", async () => {
     // Verify listPersistedMobileNamespaceSnapshots degrades gracefully without expo-sqlite in Bun runtime
     expect(await listPersistedMobileNamespaceSnapshots("ns_mobile_clean_active")).toEqual([]);
 
@@ -916,19 +928,101 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
     const session = await controller.ensureActiveSession();
     expect(session).not.toBeNull();
     const state = session!.engine.getState();
-    expect(state.protocolMismatchBlocked).toBe(true);
-    expect(state.blockedReason).toBe("legacy_outbox_mutations");
-    expect(blockedReasons).toEqual(["legacy_outbox_mutations"]);
+    expect(state.protocolMismatchBlocked).toBe(false);
+    expect(state.blockedReason).toBeNull();
+    expect(blockedReasons).toEqual([]);
+    expect(state.inactiveNamespaceDiagnostics).toHaveLength(1);
+    expect(state.inactiveNamespaceDiagnostics?.[0]).toMatchObject({
+      namespace: "ns_mobile_inactive_v2",
+      active: false,
+      incompatibleMutationCount: 1,
+    });
     expect(closeCallCount).toBe(1);
+
+    // Active discard must never cascade into the inactive namespace.
+    await session!.engine.confirmDiscardProtocolMismatchAndResetReplica({ confirmDiscard: true });
+    expect((await inactiveStores.outboxStore.listMutations()).map((m) => m.mutationId)).toEqual([
+      "mut_mobile_inactive_v2",
+    ]);
+    expect(session!.engine.getState().inactiveNamespaceDiagnostics).toHaveLength(1);
 
     const bundles = await session!.engine.exportAllNamespaceEscapeBundles();
     expect(bundles.map((b) => b.mutations.map((m) => m.mutationId))).toEqual([
       [],
       ["mut_mobile_inactive_v2"],
     ]);
-    expect(closeCallCount).toBe(2);
+    expect(closeCallCount).toBe(3);
 
     await controller.disposeSession();
+  });
+
+  test("merges DraftSafetyController drafts into mobile supplemental escape exports and protocol-mismatch archive", async () => {
+    const persisted = new Map<string, PersistedDraftRecord<MobileSafetyDraftPayload>>();
+    const storage: DraftStorageAdapter<MobileSafetyDraftPayload> = {
+      saveDraft(record) {
+        persisted.set(record.key, record);
+      },
+      loadDraft(_entityType, entityId) {
+        return [...persisted.values()].find((record) => record.entityId === entityId) ?? null;
+      },
+      deleteDraft(_entityType, entityId) {
+        for (const [key, record] of persisted) {
+          if (record.entityId === entityId) persisted.delete(key);
+        }
+      },
+      listDrafts() {
+        return [...persisted.values()];
+      },
+    };
+    const updatedAtMs = Date.UTC(2026, 11, 12, 8, 0, 0);
+    const draftController = createMobileDraftSafetyController({ storage, debounceMs: 60_000 });
+    draftController.markDirty({
+      entityType: "document",
+      entityId: asDocumentId("doc_mobile_escape_draft"),
+      ownerKey: "user:usr_mobile_escape",
+      payload: {
+        docId: "doc_mobile_escape_draft",
+        baseVersion: 2,
+        markdown: "Unsaved mobile local prose",
+        title: "Mobile Escape Draft",
+        updatedAt: updatedAtMs,
+      },
+    });
+    setMobileDraftSafetyControllerForTesting(draftController);
+    try {
+      const adapter = createMobilePlatformSessionAdapter(() => 1);
+      const drafts = await adapter.exportSupplementalEscapeDrafts?.();
+      expect(drafts).toEqual([
+        {
+          id: "draft:doc_mobile_escape_draft",
+          title: "Mobile Escape Draft",
+          contentMarkdown: "Unsaved mobile local prose",
+          updatedAt: new Date(updatedAtMs).toISOString(),
+        },
+      ]);
+
+      const result = await exportMobileProtocolMismatchEscapeArchive({
+        bundles: [
+          {
+            exportedAt: "2026-12-12T08:00:00.000Z",
+            namespace: "ns_mobile_escape",
+            mutations: [],
+            deadLetters: [],
+            pendingBlobs: [],
+          },
+        ],
+      });
+      expect(result.supplementalDrafts).toBe(1);
+      const entries = mobileZipArchiveCodec.unzip(result.bytes);
+      expect(Object.keys(entries)).toContain("supplemental-drafts.json");
+      const supplemental = JSON.parse(
+        new TextDecoder().decode(entries["supplemental-drafts.json"]),
+      ) as { readonly drafts: readonly { readonly contentMarkdown: string }[] };
+      expect(supplemental.drafts[0]?.contentMarkdown).toBe("Unsaved mobile local prose");
+      expect(Object.keys(entries).some((key) => key.startsWith("drafts/local-draft_doc_mobile_escape_draft"))).toBe(true);
+    } finally {
+      setMobileDraftSafetyControllerForTesting(null);
+    }
   });
 
   test("MobileForegroundRealtimeBridge disconnects SSE on background/inactive, resumes with Last-Event-ID, and gates isRealtimeReplicaFresh until catchup pull completes", async () => {

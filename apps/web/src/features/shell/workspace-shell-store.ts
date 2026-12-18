@@ -226,6 +226,7 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set, get) =
   peekAnchorsByDocId: {},
   pendingPeekOp: null,
   dailySerendipitySeq: 0,
+  dailyBodyMounted: false,
   documentReviewRequest: null,
   documentReviewRequestSeq: 0,
 
@@ -539,6 +540,8 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set, get) =
     set((state) => ({
       dailySerendipitySeq: state.dailySerendipitySeq + 1,
     })),
+
+  setDailyBodyMounted: (mounted) => set({ dailyBodyMounted: mounted }),
 
   requestDocumentReview: (documentId, version) =>
     set((state) => {

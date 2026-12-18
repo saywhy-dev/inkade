@@ -25,8 +25,6 @@ import {
 } from "@inkade/sync-engine/browser";
 import {
   SqliteFtsSearchIndex,
-  SqliteOutboxStore,
-  SqliteReplicaStore,
 } from "@inkade/sync-engine/sqlite-adapter";
 import { installWebDomHarness, type WebDomHarness } from "../test-utils/dom-harness.ts";
 import { createTestInkadeClient } from "../test-utils/factories.ts";
@@ -138,8 +136,8 @@ describe("Web V3.4b SQLite Worker + OPFS/CacheStorage physical wipe & failure pr
         return pair.clientPort;
       },
     });
-    expect(runtime.replicaStore).toBeInstanceOf(SqliteReplicaStore);
-    expect(runtime.outboxStore).toBeInstanceOf(SqliteOutboxStore);
+    expect(Object.getPrototypeOf(runtime.replicaStore)).toBe(Object.prototype);
+    expect(Object.getPrototypeOf(runtime.outboxStore)).toBe(Object.prototype);
     expect(runtime.searchIndex).toBeInstanceOf(SqliteFtsSearchIndex);
     await runtime.start();
 
@@ -159,6 +157,7 @@ describe("Web V3.4b SQLite Worker + OPFS/CacheStorage physical wipe & failure pr
       },
     ]);
     const diag = await runtime.inspectDiagnostics();
+    expect(diag.storageBackend).toBe("sqlite-worker");
     expect(diag.sqlite?.counts.entities).toBe(1);
     expect(diag.sqlite?.vfsKind).toBe("opfs");
 

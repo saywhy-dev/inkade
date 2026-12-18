@@ -15,7 +15,6 @@ import {
 import { isCustomEntityType } from "@inkade/core/contracts";
 import type {
   ClientAliasMapping,
-  DeadLetterRecord,
   EntityDeleteRef,
   LocalOutboxStore,
   LocalReplicaStore,
@@ -28,35 +27,6 @@ import type {
 import { inkadeInvalidations, type InvalidationSink } from "../query-invalidations.ts";
 import { inkadeQueryKeys, queryCollectionKey } from "../query-keys.ts";
 
-export interface OptimisticCreateInput<T extends Record<string, unknown> = Record<string, unknown>> {
-  readonly entityType: OpenEntityType;
-  readonly clientEntityId: string;
-  readonly spaceId?: SpaceId | null | undefined;
-  readonly scopeRootType?: OpenEntityType | null | undefined;
-  readonly scopeRootId?: string | null | undefined;
-  readonly data: T;
-  readonly applyToStore?: boolean | undefined;
-}
-
-export interface OptimisticEntityEntry<T extends Record<string, unknown> = Record<string, unknown>> {
-  readonly entityType: OpenEntityType;
-  readonly clientEntityId: string;
-  readonly canonicalEntityId: string | null;
-  readonly entity: StoredSyncEntity<T>;
-  readonly createdAt: string;
-  readonly settled: boolean;
-}
-
-export interface SettleCanonicalIdInput<T extends Record<string, unknown> = Record<string, unknown>> {
-  readonly entityType: OpenEntityType;
-  readonly clientEntityId: string;
-  readonly canonicalEntityId: string;
-  readonly syncSeq?: number | undefined;
-  readonly version?: number | null | undefined;
-  readonly canonicalEntity?: StoredSyncEntity<T> | undefined;
-  readonly persistToStore?: boolean | undefined;
-}
-
 export interface ReplicaConflictRecord {
   readonly entityType: OpenEntityType;
   readonly entityId: string;
@@ -64,19 +34,6 @@ export interface ReplicaConflictRecord {
   readonly reason: string;
   readonly detectedAt: string;
   readonly detail?: SyncConflictDetail | undefined;
-}
-
-export interface ReplicaEntityView<T extends Record<string, unknown> = Record<string, unknown>> {
-  readonly entityType: OpenEntityType;
-  readonly requestedEntityId: string;
-  readonly resolvedEntityId: string;
-  readonly data: T;
-  readonly syncSeq: number;
-  readonly version: number | null;
-  readonly isOptimistic: boolean;
-  readonly hasPendingOverlay: boolean;
-  readonly hasConflict: boolean;
-  readonly conflict: ReplicaConflictRecord | null;
 }
 
 export interface ReplicaChangeItem {
@@ -103,10 +60,7 @@ export interface ReplicaInvalidationEvent {
 }
 
 export interface ObjectReplicaSnapshot {
-  readonly optimisticCount: number;
-  readonly optimisticIds: readonly string[];
   readonly canonicalRedirects: Readonly<Record<string, string>>;
-  readonly pendingOverlayCount: number;
   readonly conflictCount: number;
   readonly conflicts: readonly ReplicaConflictRecord[];
   readonly syncState: SyncEngineState | null;
@@ -135,48 +89,23 @@ function readStringField(record: Record<string, unknown> | null, key: string): s
   return typeof val === "string" && val.length > 0 ? val : undefined;
 }
 
-function toPlainPatch(value: unknown): Record<string, unknown> | undefined {
-  return isPlainRecord(value) ? { ...value } : undefined;
-}
-
 function extractMutationEntityRef(
   op: SyncMutationOp,
-): { readonly entityType: OpenEntityType; readonly entityId: string; readonly patch?: Record<string, unknown> | undefined } | null {
+): { readonly entityType: OpenEntityType; readonly entityId: string } {
   switch (op.op) {
-    case "object.upsert": {
-      const patch = toPlainPatch(op.payload);
-      return { entityType: op.entityType, entityId: op.entityId, ...(patch ? { patch } : {}) };
-    }
-    case "object.patch": {
-      const patch = toPlainPatch(op.patch);
-      return { entityType: op.entityType, entityId: op.entityId, ...(patch ? { patch } : {}) };
-    }
+    case "object.upsert":
+    case "object.patch":
     case "object.lifecycle":
-      return { entityType: op.entityType, entityId: op.entityId, patch: { lifecycle: op.transition } };
+      return { entityType: op.entityType, entityId: op.entityId };
     case "prose.patch":
-      return {
-        entityType: "document",
-        entityId: op.documentId,
-        patch: op.contentMarkdown !== undefined ? { contentMarkdown: op.contentMarkdown } : {},
-      };
+      return { entityType: "document", entityId: op.documentId };
     case "outline.batch":
-      return { entityType: "document", entityId: op.entityId };
-    case "relation.mutate":
-      if (op.relation === "object_blob") {
-        return {
-          entityType: "object_blob",
-          entityId: op.entityId,
-          patch: {
-            blobId: op.blobId,
-            objectType: op.targetType,
-            objectId: op.targetId,
-            action: op.action,
-          },
-        };
-      }
-      return { entityType: op.relation, entityId: op.entityId };
     case "daily.append":
       return { entityType: "document", entityId: op.entityId };
+    case "relation.mutate":
+      return op.relation === "object_blob"
+        ? { entityType: "object_blob", entityId: op.entityId }
+        : { entityType: op.relation, entityId: op.entityId };
   }
 }
 
@@ -359,9 +288,7 @@ export class ObjectReplicaController {
   private readonly outboxStore: LocalOutboxStore | undefined;
   private readonly now: () => number;
   private readonly suppressSyncEngineStateInvalidation: boolean;
-  private readonly optimisticMap = new Map<string, OptimisticEntityEntry<Record<string, unknown>>>();
   private readonly aliases = new Map<string, string>();
-  private readonly pendingOverlays = new Map<string, Record<string, unknown>>();
   private readonly conflicts = new Map<string, ReplicaConflictRecord>();
   private readonly listeners = new Set<(snapshot: ObjectReplicaSnapshot) => void>();
   private readonly invalidationListeners = new Set<(event: ReplicaInvalidationEvent) => void>();
@@ -409,10 +336,7 @@ export class ObjectReplicaController {
         canonicalRedirects[k] = v;
       }
       this.cachedSnapshot = {
-        optimisticCount: this.optimisticMap.size,
-        optimisticIds: [...this.optimisticMap.keys()],
         canonicalRedirects,
-        pendingOverlayCount: this.pendingOverlays.size,
         conflictCount: this.conflicts.size,
         conflicts: [...this.conflicts.values()],
         syncState: this.syncState,
@@ -442,185 +366,6 @@ export class ObjectReplicaController {
     return cursor;
   }
 
-  async optimisticCreate<T extends Record<string, unknown>>(
-    input: OptimisticCreateInput<T>,
-  ): Promise<OptimisticEntityEntry<T>> {
-    const nowIso = new Date(this.now()).toISOString();
-    const key = compositeKey(input.entityType, input.clientEntityId);
-    const entity: StoredSyncEntity<T> = {
-      key,
-      entityType: input.entityType,
-      entityId: input.clientEntityId,
-      spaceId: input.spaceId ?? null,
-      scopeRootType: input.scopeRootType ?? null,
-      scopeRootId: input.scopeRootId ?? null,
-      syncSeq: 0,
-      version: null,
-      updatedAt: nowIso,
-      data: input.data,
-    };
-    const entry: OptimisticEntityEntry<T> = {
-      entityType: input.entityType,
-      clientEntityId: input.clientEntityId,
-      canonicalEntityId: null,
-      entity,
-      createdAt: nowIso,
-      settled: false,
-    };
-    this.optimisticMap.set(key, entry);
-    this.pendingOverlays.set(key, { ...input.data });
-
-    if (this.replicaStore && input.applyToStore !== false) {
-      await this.replicaStore.applyEntriesMonotonic([entity]);
-    }
-    this.handleReplicaChange({
-      upserts: [entity],
-      reason: "optimistic_create",
-    });
-    return entry;
-  }
-
-  async settleCanonicalId<T extends Record<string, unknown>>(
-    input: SettleCanonicalIdInput<T>,
-  ): Promise<ReplicaInvalidationEvent> {
-    const oldKey = compositeKey(input.entityType, input.clientEntityId);
-    const newKey = compositeKey(input.entityType, input.canonicalEntityId);
-    const prevOptimistic = this.optimisticMap.get(oldKey);
-    const prevOverlay = this.pendingOverlays.get(oldKey);
-
-    if (input.canonicalEntityId !== input.clientEntityId) {
-      this.aliases.set(oldKey, input.canonicalEntityId);
-    }
-    this.optimisticMap.delete(oldKey);
-    this.pendingOverlays.delete(oldKey);
-
-    if (prevOverlay && input.canonicalEntityId !== input.clientEntityId && !input.canonicalEntity) {
-      this.pendingOverlays.set(newKey, prevOverlay);
-    }
-
-    const base = prevOptimistic?.entity;
-    const nowIso = new Date(this.now()).toISOString();
-    const settledEntity: StoredSyncEntity<Record<string, unknown>> =
-      input.canonicalEntity ?? {
-        key: newKey,
-        entityType: input.entityType,
-        entityId: input.canonicalEntityId,
-        spaceId: base?.spaceId ?? null,
-        scopeRootType: base?.scopeRootType ?? null,
-        scopeRootId: base?.scopeRootId ?? null,
-        syncSeq: input.syncSeq ?? (base?.syncSeq ?? 0),
-        version: input.version ?? base?.version ?? 1,
-        updatedAt: nowIso,
-        data: base ? { ...base.data, ...(prevOverlay ?? {}) } : (prevOverlay ?? {}),
-      };
-
-    if (this.replicaStore && input.persistToStore !== false) {
-      if (input.canonicalEntityId !== input.clientEntityId) {
-        await this.replicaStore.deleteEntity(input.entityType, input.clientEntityId);
-      }
-      await this.replicaStore.applyEntriesMonotonic([settledEntity]);
-    }
-
-    return this.handleReplicaChange({
-      upserts: [settledEntity],
-      deletes:
-        input.canonicalEntityId !== input.clientEntityId
-          ? [{ entityType: input.entityType, entityId: input.clientEntityId, data: settledEntity.data }]
-          : [],
-      reason: "canonical_id_settled",
-    });
-  }
-
-  async rollbackOptimistic(
-    entityType: OpenEntityType,
-    clientEntityId: string,
-    options?: { readonly deleteFromStore?: boolean | undefined },
-  ): Promise<ReplicaInvalidationEvent> {
-    const key = compositeKey(entityType, clientEntityId);
-    const prev = this.optimisticMap.get(key);
-    this.optimisticMap.delete(key);
-    this.pendingOverlays.delete(key);
-    this.aliases.delete(key);
-    this.conflicts.delete(key);
-
-    if (this.replicaStore && options?.deleteFromStore !== false) {
-      await this.replicaStore.deleteEntity(entityType, clientEntityId);
-    }
-
-    return this.handleReplicaChange({
-      deletes: [{ entityType, entityId: clientEntityId, data: prev?.entity.data }],
-      reason: "optimistic_rollback",
-    });
-  }
-
-  applyPendingOverlay(
-    entityType: OpenEntityType,
-    entityId: string,
-    patch: Record<string, unknown>,
-  ): ReplicaInvalidationEvent {
-    const resolvedId = this.resolveEntityId(entityType, entityId);
-    const key = compositeKey(entityType, resolvedId);
-    const existing = this.pendingOverlays.get(key) ?? {};
-    const merged = { ...existing, ...patch };
-    this.pendingOverlays.set(key, merged);
-    return this.handleReplicaChange({
-      upserts: [{ entityType, entityId: resolvedId, data: merged }],
-      reason: "pending_overlay",
-    });
-  }
-
-  clearPendingOverlay(entityType: OpenEntityType, entityId: string): boolean {
-    const resolvedId = this.resolveEntityId(entityType, entityId);
-    const deleted =
-      this.pendingOverlays.delete(compositeKey(entityType, resolvedId)) ||
-      this.pendingOverlays.delete(compositeKey(entityType, entityId));
-    if (deleted) this.emit();
-    return deleted;
-  }
-
-  getPendingOverlay(entityType: OpenEntityType, entityId: string): Record<string, unknown> | null {
-    const resolvedId = this.resolveEntityId(entityType, entityId);
-    return (
-      this.pendingOverlays.get(compositeKey(entityType, resolvedId)) ??
-      this.pendingOverlays.get(compositeKey(entityType, entityId)) ??
-      null
-    );
-  }
-
-  async readEntityWithOverlay<T extends Record<string, unknown>>(
-    entityType: OpenEntityType,
-    entityId: string,
-  ): Promise<ReplicaEntityView<T> | null> {
-    const resolvedId = this.resolveEntityId(entityType, entityId);
-    const key = compositeKey(entityType, resolvedId);
-    const storeEntity = this.replicaStore
-      ? await this.replicaStore.getEntity<T>(entityType, resolvedId)
-      : null;
-    const optimistic =
-      this.optimisticMap.get(compositeKey(entityType, entityId)) ?? this.optimisticMap.get(key);
-    const overlay = this.getPendingOverlay(entityType, resolvedId);
-    const baseEntity = storeEntity ?? optimistic?.entity ?? null;
-
-    if (!baseEntity && !overlay) return null;
-
-    const baseData = isPlainRecord(baseEntity?.data) ? baseEntity.data : {};
-    const mergedData = (overlay ? { ...baseData, ...overlay } : { ...baseData }) as T;
-    const conflict = this.conflicts.get(key) ?? null;
-
-    return {
-      entityType,
-      requestedEntityId: entityId,
-      resolvedEntityId: resolvedId,
-      data: mergedData,
-      syncSeq: baseEntity?.syncSeq ?? 0,
-      version: baseEntity?.version ?? null,
-      isOptimistic: optimistic !== undefined && !optimistic.settled,
-      hasPendingOverlay: overlay !== null,
-      hasConflict: conflict !== null,
-      conflict,
-    };
-  }
-
   recordConflict(conflict: ReplicaConflictRecord): ReplicaInvalidationEvent {
     const resolvedId = this.resolveEntityId(conflict.entityType, conflict.entityId);
     const normalized: ReplicaConflictRecord = { ...conflict, entityId: resolvedId };
@@ -647,7 +392,6 @@ export class ObjectReplicaController {
 
   syncFromOutboxState(
     mutations: readonly OutboxMutationRecord[],
-    _deadLetters: readonly DeadLetterRecord[] = [],
     aliases: readonly ClientAliasMapping[] = [],
   ): void {
     for (const alias of aliases) {
@@ -656,48 +400,23 @@ export class ObjectReplicaController {
       }
     }
 
-    const nextOverlays = new Map<string, Record<string, unknown>>();
     const nextConflicts = new Map<string, ReplicaConflictRecord>();
-
     for (const mut of mutations) {
+      if (mut.status !== "conflict") continue;
       const ref = extractMutationEntityRef(mut.op);
-      if (!ref) continue;
       const resolvedId = this.resolveEntityId(ref.entityType, ref.entityId);
-      const key = compositeKey(ref.entityType, resolvedId);
-      if (ref.patch && (mut.status === "pending" || mut.status === "in_flight" || mut.status === "blocked_by_dependency")) {
-        const prev = nextOverlays.get(key) ?? {};
-        nextOverlays.set(key, { ...prev, ...ref.patch });
-      }
-      if (mut.status === "conflict") {
-        nextConflicts.set(key, {
-          entityType: ref.entityType,
-          entityId: resolvedId,
-          mutationId: mut.mutationId,
-          reason: mut.conflictDetail?.reason ?? mut.lastErrorMessage ?? "Sync conflict",
-          detectedAt: mut.conflictDetail?.detectedAt ?? mut.updatedAt,
-          ...(mut.conflictDetail ? { detail: mut.conflictDetail } : {}),
-        });
-      }
+      nextConflicts.set(compositeKey(ref.entityType, resolvedId), {
+        entityType: ref.entityType,
+        entityId: resolvedId,
+        mutationId: mut.mutationId,
+        reason: mut.conflictDetail?.reason ?? mut.lastErrorMessage ?? "Sync conflict",
+        detectedAt: mut.conflictDetail?.detectedAt ?? mut.updatedAt,
+        ...(mut.conflictDetail ? { detail: mut.conflictDetail } : {}),
+      });
     }
 
-    for (const [key, opt] of this.optimisticMap) {
-      const resolvedId = this.resolveEntityId(opt.entityType, opt.clientEntityId);
-      const resolvedKey = compositeKey(opt.entityType, resolvedId);
-      if (resolvedId !== opt.clientEntityId) {
-        if (!nextOverlays.has(resolvedKey)) {
-          this.optimisticMap.delete(key);
-        }
-        continue;
-      }
-      if (!nextOverlays.has(resolvedKey) && isPlainRecord(opt.entity.data)) {
-        nextOverlays.set(resolvedKey, opt.entity.data);
-      }
-    }
-
-    this.pendingOverlays.clear();
-    for (const [k, v] of nextOverlays) this.pendingOverlays.set(k, v);
     this.conflicts.clear();
-    for (const [k, v] of nextConflicts) this.conflicts.set(k, v);
+    for (const [key, conflict] of nextConflicts) this.conflicts.set(key, conflict);
     this.emit();
   }
 
@@ -706,12 +425,11 @@ export class ObjectReplicaController {
       this.emit();
       return;
     }
-    const [mutations, deadLetters, aliases] = await Promise.all([
+    const [mutations, aliases] = await Promise.all([
       this.outboxStore.listMutations(),
-      this.outboxStore.listDeadLetters(),
       this.outboxStore.listAliases(),
     ]);
-    this.syncFromOutboxState(mutations, deadLetters, aliases);
+    this.syncFromOutboxState(mutations, aliases);
   }
 
   handleSyncEngineState(

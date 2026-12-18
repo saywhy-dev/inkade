@@ -170,6 +170,103 @@ function normalizeWorkspaceId(raw: WorkspaceId | string | null | undefined): str
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+const MUTATING_HTTP_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+const SYNCED_DOMAIN_WRITE_ROOTS = new Set([
+  "documents",
+  "outline-nodes",
+  "tasks",
+  "projects",
+  "spaces",
+  "objects",
+  "object-types",
+  "comments",
+  "entity-links",
+  "entity-tags",
+  "milestones",
+  "property-schemas",
+  "preferences",
+  "views",
+  "saved-views",
+  "clips",
+  "daily",
+  "inbox",
+  "briefings",
+  "calendar",
+  "calendar-subscriptions",
+  "workflows",
+  "workflow-states",
+  "templates",
+  "artifacts",
+  "task-reminders",
+  "focus-sessions",
+  "tags",
+  "workspaces",
+  "context-packs",
+  "pdf",
+  "pdf-assets",
+  "thread-bindings",
+  "import",
+  "audit-logs",
+  "audit",
+]);
+
+function extractPathname(path: string): string {
+  const withoutFragment = path.split("#", 1)[0] ?? "";
+  const withoutQuery = withoutFragment.split("?", 1)[0] ?? "";
+  let pathname = withoutQuery;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(pathname)) {
+    try {
+      pathname = new URL(pathname).pathname;
+    } catch {
+      // intentional-fallback: keep the raw path when URL parsing rejects an unusual absolute input.
+    }
+  }
+  if (!pathname.startsWith("/")) {
+    pathname = `/${pathname}`;
+  }
+  if (pathname.length > 1) {
+    pathname = pathname.replace(/\/+$/, "");
+  }
+  return pathname;
+}
+
+function isPathOrChild(pathname: string, base: string): boolean {
+  return pathname === base || pathname.startsWith(`${base}/`);
+}
+
+function isProtocolMismatchExemptMutation(method: string, pathname: string): boolean {
+  if (isPathOrChild(pathname, "/api/v1/sync")) return true;
+  if (isPathOrChild(pathname, "/api/v1/attachments")) return true;
+  if (isPathOrChild(pathname, "/api/auth")) return true;
+  if (isPathOrChild(pathname, "/api/v1/auth")) return true;
+  if (pathname === "/api/v1/whoami") return true;
+  if (isPathOrChild(pathname, "/api/v1/session")) return true;
+  if (isPathOrChild(pathname, "/api/v1/maintenance")) return true;
+  if (isPathOrChild(pathname, "/api/v1/search")) return true;
+  if (isPathOrChild(pathname, "/api/v1/embed")) return true;
+  if (pathname.startsWith("/api/v1/ai/test-")) return true;
+  if (method === "POST") {
+    if (pathname === "/api/v1/views/query") return true;
+    if (pathname === "/api/v1/artifacts/validate") return true;
+    if (/^\/api\/v1\/artifacts\/[^/]+\/sandbox-ticket$/.test(pathname)) return true;
+    if (pathname === "/api/v1/import/preview") return true;
+    if (pathname === "/api/v1/context-packs/render-adhoc") return true;
+  }
+  return false;
+}
+
+function isSyncedDomainMutationRequest(method: string, path: string): boolean {
+  if (!MUTATING_HTTP_METHODS.has(method)) return false;
+  const pathname = extractPathname(path);
+  if (!pathname.startsWith("/api/v1/")) return false;
+  if (isProtocolMismatchExemptMutation(method, pathname)) return false;
+  const root = pathname.slice("/api/v1/".length).split("/", 1)[0] ?? "";
+  return SYNCED_DOMAIN_WRITE_ROOTS.has(root);
+}
+
+export type MutationGuard = (method: string, path: string) => void;
+
 export type QueryParamValue =
   | string
   | number
@@ -217,6 +314,7 @@ export class InkadeHttpTransport {
   private readonly credentials: FetchCredentials | undefined;
   private readonly fetchFn: FetchLike;
   private readonly preferJsonAttachmentUpload: boolean;
+  private mutationGuard: MutationGuard | null = null;
 
   constructor(config: InkadeClientConfig) {
     this.baseUrl = normalizeBaseUrl(config.baseUrl);
@@ -229,6 +327,10 @@ export class InkadeHttpTransport {
 
   prefersJsonAttachmentUpload(): boolean {
     return this.preferJsonAttachmentUpload;
+  }
+
+  setMutationGuard(guard: MutationGuard | null): void {
+    this.mutationGuard = guard;
   }
 
   /**
@@ -246,6 +348,10 @@ export class InkadeHttpTransport {
   }
 
   async requestRaw(path: string, init: RequestInit = {}): Promise<Response> {
+    const method = (init.method ?? "GET").toUpperCase();
+    if (this.mutationGuard !== null && isSyncedDomainMutationRequest(method, path)) {
+      this.mutationGuard(method, path);
+    }
     const headers = new Headers(init.headers);
     if (this.token && !headers.has("authorization")) {
       headers.set("authorization", `Bearer ${this.token}`);

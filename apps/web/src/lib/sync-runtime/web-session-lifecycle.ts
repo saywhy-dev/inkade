@@ -14,7 +14,6 @@ import {
   type SessionExitBackupReceipt,
   type SessionExitRiskReport,
   type SessionIdentity,
-  type SupplementalEscapeDraft,
   type VoluntaryExitAuthorization,
 } from "@inkade/sdk";
 import {
@@ -24,11 +23,10 @@ import {
 } from "@inkade/sync-engine";
 import { SyncNamespaceRegistry } from "@inkade/sync-engine/browser";
 import type { QueryClient } from "@tanstack/react-query";
-import { listAllPendingNewDocOfflineQueueItems } from "../../features/shell/new-doc-offline-queue.ts";
+import { exportSupplementalEscapeDrafts } from "../escape-export.ts";
 import { sessionConnectivityStore } from "../session-connectivity-store.ts";
 import { readCachedSessionSnapshot } from "../session-snapshot.ts";
 import { purgeSwAttachmentCache } from "../pwa-update.ts";
-import { readStorageJson, readStorageRaw } from "../storage.ts";
 import { createWebNamespaceStorage, resetRuntimeDiagnosticsProviders } from "./env-and-namespace.ts";
 import { recordSessionExitAudit } from "./session-exit-audit.ts";
 import {
@@ -275,44 +273,7 @@ function collectSessionPurgeTargets(): SessionPurgeTargets {
   return { runtimes, namespaces: [...namespaces] };
 }
 
-function collectSupplementalEscapeDrafts(): SupplementalEscapeDraft[] {
-  if (typeof window === "undefined") return [];
-  const drafts: SupplementalEscapeDraft[] = [];
-  const seen = new Set<string>();
-  for (const entry of listAllPendingNewDocOfflineQueueItems()) {
-    seen.add(`queue:${entry.draftKey}`);
-    drafts.push({
-      id: `queue:${entry.draftKey}`,
-      title: entry.item.input.title ?? entry.draftKey,
-      contentMarkdown: entry.item.input.contentMarkdown ?? "",
-      updatedAt: entry.item.queuedAt,
-    });
-  }
-  try {
-    const storage = window.localStorage;
-    for (let i = 0; i < storage.length; i += 1) {
-      const key = storage.key(i);
-      if (!key || !key.startsWith("inkade:new-doc-draft:v1:")) continue;
-      if (readStorageRaw(storage, key) === null) continue;
-      const parsed = readStorageJson<Record<string, unknown>>(storage, key);
-      if (!parsed || typeof parsed !== "object") continue;
-      const draftKey = key.slice(key.lastIndexOf(":") + 1);
-      if (seen.has(`queue:${draftKey}`)) continue;
-      const title = typeof parsed.title === "string" ? parsed.title : draftKey;
-      const md = typeof parsed.contentMarkdown === "string" ? parsed.contentMarkdown : "";
-      if (!title.trim() && !md.trim()) continue;
-      drafts.push({
-        id: `draft:${draftKey}`,
-        title,
-        contentMarkdown: md,
-        updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : new Date().toISOString(),
-      });
-    }
-  } catch (error) {
-    console.warn("[web-session-lifecycle] failed reading supplemental drafts", error);
-  }
-  return drafts;
-}
+export { exportSupplementalEscapeDrafts };
 
 async function closeTemporaryOutboxQuietly(
   temp: TemporaryOutboxHandle,
@@ -465,7 +426,7 @@ function createWebPlatformSessionAdapter(): PlatformSessionAdapter {
         await closeTemporaryOutboxQuietly(temp, namespace);
       }
     },
-    exportSupplementalEscapeDrafts: () => Promise.resolve(collectSupplementalEscapeDrafts()),
+    exportSupplementalEscapeDrafts: () => Promise.resolve(exportSupplementalEscapeDrafts()),
     deliverBackup: (bytes, filename) => {
       deliverWebBackupZip(bytes, filename);
     },

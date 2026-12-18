@@ -46,6 +46,7 @@ import {
   assertWebRuntimeWriteAllowed,
   completeWebVoluntaryExit,
   exportIsolatedPersonalDraftsZipForOwner,
+  exportSupplementalEscapeDrafts,
   handleWebAuthLifecycleEvent,
   listIsolatedPersonalDraftsForOwner,
   purgeWebSessionsForIdentitySwitch,
@@ -656,6 +657,30 @@ describe("Web V3.4a SessionLifecycleController fencing & cold-start boundaries",
           embed: false,
         }),
       ).not.toThrow();
+    });
+
+    it("collects DraftSafetyController emergency localStorage drafts in web supplemental escape drafts", () => {
+      harness = installWebDomHarness({ url: "http://localhost:3456/", locale: "en-US" });
+      const scope = "http://localhost:3456";
+      const docId = asDocumentId("doc_emergency_supplemental");
+      setStoredBearerToken("ink_emergency_supplemental_token");
+      writeStoredEmergencyArticleDraft(scope, {
+        documentId: docId,
+        baseVersion: 3,
+        cleanMarkdown: "clean server body",
+        contentMarkdown: "unsaved local emergency prose",
+        updatedAt: "2026-12-10T00:02:00.000Z",
+      });
+
+      const drafts = exportSupplementalEscapeDrafts();
+      expect(
+        drafts.some(
+          (draft) =>
+            draft.contentMarkdown === "unsaved local emergency prose" &&
+            draft.updatedAt === "2026-12-10T00:02:00.000Z",
+        ),
+      ).toBe(true);
+      expect(harness.window.localStorage.getItem(`inkade:doc-emergency-draft:v1:${scope}:${docId}`)).not.toBeNull();
     });
 
     it("[P0-1] preserves localStorage drafts, offline create queues, and bearer token when signOutSession blocks on fingerprint drift or inspection errors", async () => {

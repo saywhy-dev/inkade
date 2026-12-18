@@ -21,22 +21,6 @@ import {
   type OpenEntityType,
 } from "@inkade/core";
 import { workspaces } from "./workspace-auth.ts";
-import { documents } from "./documents.ts";
-
-export const documentYjsStates = sqliteTable(
-  "document_yjs_states",
-  {
-    documentId: text("document_id")
-      .primaryKey()
-      .references(() => documents.id, { onDelete: "cascade" }),
-    workspaceId: text("workspace_id")
-      .notNull()
-      .references(() => workspaces.id, { onDelete: "cascade" }),
-    stateBase64: text("state_base64").notNull(),
-    updatedAt: text("updated_at").notNull(),
-  },
-  (table) => [index("idx_document_yjs_states_workspace").on(table.workspaceId)],
-);
 
 export const auditLogs = sqliteTable(
   "audit_logs",

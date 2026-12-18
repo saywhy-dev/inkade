@@ -175,6 +175,7 @@ export interface WorkspaceShellState {
     readonly anchor?: SidePeekAnchor | undefined;
   } | null;
   readonly dailySerendipitySeq: number;
+  readonly dailyBodyMounted: boolean;
   readonly documentReviewRequest: {
     readonly documentId: DocumentId;
     readonly version: number;
@@ -236,6 +237,7 @@ export interface WorkspaceShellState {
   readonly clearPeekStack: () => void;
   readonly openSplitDocument: (docId: DocumentId) => void;
   readonly triggerDailySerendipity: () => void;
+  readonly setDailyBodyMounted: (mounted: boolean) => void;
   readonly requestDocumentReview: (documentId: DocumentId, version: number) => void;
   readonly clearDocumentReviewRequest: () => void;
   readonly setReportedSaveState: (payload: InkadeSaveStateChangedPayload) => void;

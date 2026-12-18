@@ -364,6 +364,7 @@ function createPipelineServices(
       objectTypeService: objectTypes,
       threadBindingService: threadBinding,
       blobReader: syncBlobStore,
+      logger,
       onDocumentChanged: notifyDocumentChanged,
     }),
     syncPull: new SyncPullService({ kernel, getServerInstanceId: () => serverInstanceId }),

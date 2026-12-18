@@ -10,7 +10,6 @@ import {
 } from "@inkade/core";
 import { createInkadeClient } from "@inkade/sdk";
 import { getNamespaceAttachmentCacheName } from "@inkade/sync-engine/browser";
-import { SqliteOutboxStore } from "@inkade/sync-engine/sqlite-adapter";
 import {
   evictSwAttachmentCacheEntry,
   resolveCanonicalAttachmentCacheUrl,
@@ -385,7 +384,7 @@ describe("Web V3.4b Service Worker CacheStorage attachment & WASM lazy-asset bou
     expect(await cacheBucket.match(largeUrl)).toBeDefined();
 
     // Mark >1MiB blob already uploaded + expired past retention; keep <=1MiB pending upload
-    expect(runtime.outboxStore).toBeInstanceOf(SqliteOutboxStore);
+    expect((await runtime.inspectDiagnostics()).storageBackend).toBe("sqlite-in-memory");
     await runtime.outboxStore.updatePendingBlob(asAttachmentId(largeStaged.attachmentId), {
       status: "uploaded",
       orphanedAt: "2020-01-01T00:00:00.000Z",

@@ -296,17 +296,6 @@ async function inspectSingleNamespace(
   };
 }
 
-function selectPrimaryReason(
-  namespaces: readonly ProtocolMismatchNamespaceReport[],
-): ProtocolMismatchBlockedReason | null {
-  for (const ns of namespaces) {
-    if (ns.blockedReasons.length > 0) {
-      return ns.blockedReasons[0] ?? null;
-    }
-  }
-  return null;
-}
-
 /**
  * Scans both active and inactive persisted namespaces for protocol-incompatible mutations,
  * unresolved conflicts, uncommitted drafts, and unuploaded pending blobs without modifying storage.
@@ -348,28 +337,18 @@ export async function scanPersistedNamespacesForProtocolMismatch(input: {
 
   const allResults = [activeResult, ...inactiveResults];
   const namespaces = allResults.map((entry) => entry.report);
-  let totalIncompatibleMutations = 0;
-  let totalIncompatibleConflicts = 0;
-  let totalUncommittedDrafts = 0;
-  let totalPendingBlobs = 0;
-  for (const report of namespaces) {
-    totalIncompatibleMutations += report.incompatibleMutationCount;
-    totalIncompatibleConflicts += report.incompatibleConflictCount;
-    totalUncommittedDrafts += report.uncommittedDraftCount;
-    totalPendingBlobs += report.pendingBlobCount;
-  }
-
-  const primaryReason = selectPrimaryReason(namespaces);
+  const activeReport = activeResult.report;
+  const primaryReason = activeReport.blockedReasons[0] ?? null;
   const blocked = primaryReason !== null;
 
   return {
     blocked,
     expectedProtocolVersion,
     primaryReason,
-    totalIncompatibleMutations,
-    totalIncompatibleConflicts,
-    totalUncommittedDrafts,
-    totalPendingBlobs,
+    totalIncompatibleMutations: activeReport.incompatibleMutationCount,
+    totalIncompatibleConflicts: activeReport.incompatibleConflictCount,
+    totalUncommittedDrafts: activeReport.uncommittedDraftCount,
+    totalPendingBlobs: activeReport.pendingBlobCount,
     namespaces,
     recoveryActions: blocked ? RECOVERY_ACTIONS : [],
     needsDisposableReplicaReset: !blocked && activeResult.needsDisposableReplicaReset,

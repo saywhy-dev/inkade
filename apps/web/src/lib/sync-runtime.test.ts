@@ -22,8 +22,6 @@ import {
 import { SyncNamespaceRegistry } from "@inkade/sync-engine/browser";
 import {
   SqliteFtsSearchIndex,
-  SqliteOutboxStore,
-  SqliteReplicaStore,
 } from "@inkade/sync-engine/sqlite-adapter";
 import { createInMemorySqliteWorkerPortFactory } from "../test-utils/sqlite-test-harness.ts";
 import { strToU8, unzipSync } from "fflate";
@@ -344,8 +342,9 @@ describe("Wave 3B Web Runtime Infrastructure", () => {
     cleanups.push(() => runtime.dispose());
 
     expect(runtime.embed).toBe(true);
-    expect(runtime.replicaStore).toBeInstanceOf(MemoryReplicaStore);
-    expect(runtime.outboxStore).toBeInstanceOf(MemoryOutboxStore);
+    expect(Object.getPrototypeOf(runtime.replicaStore)).toBe(Object.prototype);
+    expect(Object.getPrototypeOf(runtime.outboxStore)).toBe(Object.prototype);
+    expect((await runtime.inspectDiagnostics()).storageBackend).toBe("memory");
     await runtime.start();
 
     const docId = asDocumentId("doc_01JEMBEDMEMORY000001");
@@ -387,8 +386,9 @@ describe("Wave 3B Web Runtime Infrastructure", () => {
       webLocks: null,
     });
     expect(idbMissingRuntime.namespace).not.toBe("ns_cold_boot_001");
-    expect(idbMissingRuntime.replicaStore).toBeInstanceOf(MemoryReplicaStore);
-    expect(idbMissingRuntime.outboxStore).toBeInstanceOf(MemoryOutboxStore);
+    expect(Object.getPrototypeOf(idbMissingRuntime.replicaStore)).toBe(Object.prototype);
+    expect(Object.getPrototypeOf(idbMissingRuntime.outboxStore)).toBe(Object.prototype);
+    expect((await idbMissingRuntime.inspectDiagnostics()).storageBackend).toBe("memory");
     await idbMissingRuntime.dispose();
 
     // 1b. With SQLite Worker present and verified identity, embed: false uses SQLite stores & 0ms lazy cold boot
@@ -409,8 +409,8 @@ describe("Wave 3B Web Runtime Infrastructure", () => {
       },
     });
     expect(coldRuntime.namespace).not.toBe("ns_cold_boot_001");
-    expect(coldRuntime.replicaStore).toBeInstanceOf(SqliteReplicaStore);
-    expect(coldRuntime.outboxStore).toBeInstanceOf(SqliteOutboxStore);
+    expect(Object.getPrototypeOf(coldRuntime.replicaStore)).toBe(Object.prototype);
+    expect(Object.getPrototypeOf(coldRuntime.outboxStore)).toBe(Object.prototype);
     expect(coldRuntime.searchIndex).toBeInstanceOf(SqliteFtsSearchIndex);
     // Synchronous runtime creation must not eagerly open the Worker/SQLite database before start().
     expect(workerPortsCreated).toBe(0);
@@ -877,7 +877,7 @@ describe("Wave 3B Web Runtime Infrastructure", () => {
     expect(openedNamespaces).not.toContain(aliceMeta.namespace);
   });
 
-  test("[W3D P1-4b] Web runtime stamps protocolVersion and fails closed when an inactive namespace holds legacy V2 outbox mutations", async () => {
+  test("[W3D P1-4b] Web runtime stamps protocolVersion and reports inactive legacy V2 outbox mutations as non-blocking diagnostics", async () => {
     const harness = installWebDomHarness({ url: "https://v3-guard.test/" });
     cleanups.push(() => harness.cleanup());
 
@@ -941,8 +941,13 @@ describe("Wave 3B Web Runtime Infrastructure", () => {
 
     await runtime.start();
     const state = runtime.engine.getState();
-    expect(state.protocolMismatchBlocked).toBe(true);
-    expect(state.blockedReason).toBe("legacy_outbox_mutations");
+    // D5 namespace isolation: inactive namespaces are diagnostics-only and never block the active namespace.
+    expect(state.protocolMismatchBlocked).toBe(false);
+    expect(state.blockedReason).toBeNull();
+    expect(state.inactiveNamespaceDiagnostics?.map((entry) => entry.namespace)).toContain(legacyNs);
+    expect(state.inactiveNamespaceDiagnostics?.[0]?.blockedReasons).toContain(
+      "legacy_outbox_mutations",
+    );
   });
 
   test("[P1-6] Web replicaStore.selfHealReset() triggers business prefix invalidations on ObjectReplicaController", async () => {

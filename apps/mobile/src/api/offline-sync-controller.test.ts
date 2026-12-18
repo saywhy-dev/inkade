@@ -588,7 +588,7 @@ describe("@inkade/mobile offline-sync-controller", () => {
     });
   });
 
-  test("ObjectReplicaController manages optimistic create, canonical settlement, rollback, conflicts, and scoped invalidations", async () => {
+  test("ObjectReplicaController tracks conflicts and canonical aliases with scoped invalidations", async () => {
     const stores = await createInMemorySharedStores();
     const invalidatedKeys: Array<readonly unknown[]> = [];
     const sink: InvalidationSink = {
@@ -624,53 +624,29 @@ describe("@inkade/mobile offline-sync-controller", () => {
     const session = await controller.ensureActiveSession();
     expect(session).not.toBeNull();
     const replica = session!.replicaController;
-
-    const clientDocId = "tmp_doc_mobile_1";
-    await replica.optimisticCreate({
-      entityType: "document",
-      clientEntityId: clientDocId,
-      spaceId: asSpaceId("spc_1"),
-      data: { title: "Optimistic Note", kind: "article", contentMarkdown: "# Optimistic" },
-    });
-    expect(await stores.replicaStore.getEntity("document", clientDocId)).not.toBeNull();
-    expect(invalidatedKeys.length).toBeGreaterThan(0);
-    expect(invalidatedKeys.some((k) => JSON.stringify(k) === JSON.stringify(inkadeQueryKeys.all))).toBe(false);
-
-    invalidatedKeys.length = 0;
+    const clientDocId = asDocumentId("tmp_doc_mobile_1");
     const canonicalDocId = asDocumentId("doc_canonical_mobile_1");
-    await replica.settleCanonicalId({
-      entityType: "document",
-      clientEntityId: clientDocId,
-      canonicalEntityId: canonicalDocId,
-      version: 1,
-      syncSeq: 5,
-    });
+
+    // Canonical aliases are ingested from the outbox without optimistic business writes.
+    await stores.outboxStore.putAlias("document", clientDocId, canonicalDocId);
+    await replica.refreshFromStores();
     expect(replica.resolveEntityId("document", clientDocId)).toBe(canonicalDocId);
-    expect(await stores.replicaStore.getEntity("document", clientDocId)).toBeNull();
-    expect(await stores.replicaStore.getEntity("document", canonicalDocId)).not.toBeNull();
-    expect(invalidatedKeys.length).toBeGreaterThan(0);
+    expect(replica.getSnapshot().canonicalRedirects[`document:${clientDocId}`]).toBe(canonicalDocId);
 
-    const rollbackId = "tmp_doc_mobile_rollback";
-    await replica.optimisticCreate({
-      entityType: "document",
-      clientEntityId: rollbackId,
-      spaceId: asSpaceId("spc_1"),
-      data: { title: "Will Rollback", kind: "article", contentMarkdown: "" },
-    });
-    expect(await stores.replicaStore.getEntity("document", rollbackId)).not.toBeNull();
-    await replica.rollbackOptimistic("document", rollbackId);
-    expect(await stores.replicaStore.getEntity("document", rollbackId)).toBeNull();
-
+    // Conflict telemetry records, filters by entity type, normalizes aliases, and resolves.
     replica.recordConflict({
       entityType: "document",
-      entityId: canonicalDocId,
+      entityId: clientDocId,
       mutationId: "mut_conflict_mobile",
       reason: "Version mismatch",
       detectedAt: "2026-12-08T10:00:00.000Z",
     });
     expect(replica.listConflicts("document")).toHaveLength(1);
-    expect(replica.resolveConflict("document", canonicalDocId)).toBe(true);
+    expect(replica.listConflicts("document")[0]?.entityId).toBe(canonicalDocId);
+    expect(replica.listConflicts("task")).toHaveLength(0);
+    expect(replica.resolveConflict("document", clientDocId)).toBe(true);
     expect(replica.listConflicts("document")).toHaveLength(0);
+    expect(replica.resolveConflict("document", clientDocId)).toBe(false);
 
     // P1-6: selfHealReset on observedReplicaStore invalidates document/task/project/custom-object prefixes
     invalidatedKeys.length = 0;

@@ -12,6 +12,7 @@ import {
 } from "@inkade/ui";
 import { CalendarIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { useEffect } from "react";
 import { VoiceCaptureBar } from "../../components/VoiceCaptureBar.tsx";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { useKatexStylesheet } from "@inkade/editor/katex-css";
@@ -20,6 +21,7 @@ import { useDocumentReviewRequestHost } from "../docs/history/useDocumentReviewR
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
 import { openBindingInHostOrTab } from "../shell/embed-host-bridge.ts";
 import { resolveWidthContainerClass } from "../shell/geometry.ts";
+import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { ViewHeaderVariantProvider } from "../shell/ViewHeaderBar.tsx";
 import { OutlineTreeSkeleton, TasksListSkeleton } from "../shell/ViewSkeletons.tsx";
 import { TaskDetailDrawer } from "../tasks/TaskDetailDrawer.tsx";
@@ -41,6 +43,12 @@ export type { DailyOutlineViewProps, DailyViewMode, DailyViewUrlState };
 export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.ReactElement {
   useKatexStylesheet();
   const embedded = Boolean(props.embedded);
+  const setDailyBodyMounted = useWorkspaceShellStore((s) => s.setDailyBodyMounted);
+  useEffect(() => {
+    if (embedded) return;
+    setDailyBodyMounted(true);
+    return () => setDailyBodyMounted(false);
+  }, [embedded, setDailyBodyMounted]);
   const hideHeader = Boolean(props.hideHeader);
   const state = useDailyWorkspace(props);
   const {

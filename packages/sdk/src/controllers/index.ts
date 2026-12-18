@@ -69,14 +69,10 @@ export {
   ObjectReplicaController,
   type ObjectReplicaControllerOptions,
   type ObjectReplicaSnapshot,
-  type OptimisticCreateInput,
-  type OptimisticEntityEntry,
   type ReplicaChangeDelta,
   type ReplicaChangeItem,
   type ReplicaConflictRecord,
-  type ReplicaEntityView,
   type ReplicaInvalidationEvent,
-  type SettleCanonicalIdInput,
 } from "./object-replica.ts";
 export {
   createSyncRuntimeCoordinator,

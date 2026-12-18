@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { normalizeBaseUrl } from "@inkade/core";
 import { t as inkadeT } from "@inkade/i18n";
-import { InkadeClient, type FetchLike } from "@inkade/sdk";
+import { InkadeApiError, InkadeClient, type FetchLike } from "@inkade/sdk";
 import {
   createActiveEditorRebaseRegistry,
   type ActiveEditorRebaseRegistry,
@@ -15,6 +15,27 @@ import {
 } from "./mobile-http-transport.ts";
 
 export const DISCONNECTED_MOBILE_BASE_URL = "http://inkade.disconnected.invalid";
+
+let mobileProtocolMismatchBlocked = false;
+
+/**
+ * Shared protocol-mismatch signal read by every mobile `InkadeClient` guard so an active
+ * blocked namespace fails closed across React Query screens, capture flows, and ad-hoc clients.
+ */
+export function setMobileProtocolMismatchBlocked(blocked: boolean): void {
+  mobileProtocolMismatchBlocked = blocked;
+}
+
+function installMobileMutationGuard(client: InkadeClient): void {
+  client.setMutationGuard(() => {
+    if (!mobileProtocolMismatchBlocked) return;
+    throw new InkadeApiError(
+      409,
+      "PROTOCOL_MISMATCH_BLOCKED",
+      "Sync protocol version mismatch blocked this write; export an escape bundle or resolve protocol recovery before retrying.",
+    );
+  });
+}
 
 export const mobileQueryClient = new QueryClient({
   defaultOptions: {
@@ -41,10 +62,12 @@ const disconnectedFetch: FetchLike = () =>
  * established so React SDK hooks never throw on unconfigured screens or emit stray network calls.
  */
 export function createDisconnectedInkadeClient(): InkadeClient {
-  return new InkadeClient({
+  const client = new InkadeClient({
     baseUrl: DISCONNECTED_MOBILE_BASE_URL,
     fetch: disconnectedFetch,
   });
+  installMobileMutationGuard(client);
+  return client;
 }
 
 export interface MobileAuthCallbackContext {
@@ -410,13 +433,15 @@ export function createConfiguredInkadeClient(
     token,
     workspaceId !== undefined ? resolvedWorkspaceId : undefined,
   );
-  return new InkadeClient({
+  const client = new InkadeClient({
     baseUrl,
     ...(authMode === "token" && token ? { token } : {}),
     ...(workspaceId !== undefined && resolvedWorkspaceId ? { workspaceId: resolvedWorkspaceId } : {}),
     preferJsonAttachmentUpload: true,
     fetch: httpTransport.fetch,
   });
+  installMobileMutationGuard(client);
+  return client;
 }
 
 /**

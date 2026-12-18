@@ -41,7 +41,6 @@ import {
   extractErrorStatus,
   getSyncOpEntityId,
   isValidationBadRequestError,
-  SyncEngineOperationError,
   UnknownSyncEntityTypeError,
 } from "./engine-helpers.ts";
 import { MemoryOutboxStore } from "./memory-outbox-store.ts";
@@ -228,7 +227,7 @@ function makeTransport(handlers?: {
 }
 
 describe("Task 1.2 + Edge #1: D5 Fail-Closed Protocol-Mismatch Guard", () => {
-  test("blocks startup when an INACTIVE namespace has legacy V2 mutation, conflict, and pending blob without dropping or dead-lettering", async () => {
+  test("keeps an INACTIVE namespace legacy V2 mutation, conflict, and pending blob diagnostic-only while active namespace syncs normally", async () => {
     const activeReplica = new MemoryReplicaStore("ns_v3_active_clean");
     const activeOutbox = new MemoryOutboxStore("ns_v3_active_clean");
     const inactiveReplica = new MemoryReplicaStore("ns_v2_inactive_dirty");
@@ -306,6 +305,8 @@ describe("Task 1.2 + Edge #1: D5 Fail-Closed Protocol-Mismatch Guard", () => {
     );
 
     let pushCount = 0;
+    let pullCount = 0;
+    const baseTransport = makeTransport();
     const engine = new SyncEngine({
       namespace: "ns_v3_active_clean",
       namespaceProtocolVersion: 3,
@@ -320,28 +321,38 @@ describe("Task 1.2 + Edge #1: D5 Fail-Closed Protocol-Mismatch Guard", () => {
         },
       ],
       transport: makeTransport({
+        pull: (req) => {
+          pullCount += 1;
+          return baseTransport.pull(req);
+        },
         push: async (req) => {
           pushCount += 1;
-          return makeTransport().push(req);
+          return baseTransport.push(req);
         },
       }),
       fallbackPullIntervalMs: 0,
     });
 
     await engine.start();
-    const blockedState = engine.getState();
-    expect(blockedState.protocolMismatchBlocked).toBe(true);
-    expect(blockedState.blockedReason).toBe("legacy_outbox_mutations");
-    expect(blockedState.droppedLegacyMutationsCount).toBe(0);
-    expect(blockedState.deadLetterCount).toBe(0);
-    expect(blockedState.protocolMismatch?.blocked).toBe(true);
-    expect(blockedState.protocolMismatch?.totalIncompatibleMutations).toBe(2);
-    expect(blockedState.protocolMismatch?.totalIncompatibleConflicts).toBe(1);
-    expect(blockedState.protocolMismatch?.totalPendingBlobs).toBe(1);
-    expect(blockedState.protocolMismatch?.recoveryActions).toEqual([
-      "sync_with_legacy_client",
-      "export_escape_bundle",
-      "confirm_discard_and_reset_replica",
+    const activeState = engine.getState();
+    expect(activeState.protocolMismatchBlocked).toBe(false);
+    expect(activeState.blockedReason).toBeNull();
+    expect(activeState.protocolMismatch).toBeNull();
+    expect(activeState.droppedLegacyMutationsCount).toBe(0);
+    expect(activeState.deadLetterCount).toBe(0);
+    expect(activeState.inactiveNamespaceDiagnostics).toHaveLength(1);
+    expect(activeState.inactiveNamespaceDiagnostics?.[0]).toMatchObject({
+      namespace: "ns_v2_inactive_dirty",
+      active: false,
+      incompatibleMutationCount: 2,
+      incompatibleConflictCount: 1,
+      pendingBlobCount: 1,
+    });
+    expect(activeState.inactiveNamespaceDiagnostics?.[0]?.blockedReasons).toEqual([
+      "legacy_outbox_mutations",
+      "legacy_unresolved_conflicts",
+      "legacy_pending_blobs",
+      "protocol_version_mismatch",
     ]);
 
     // Inactive storage must remain 100% intact (0 dead-lettered, 0 bytes dropped).
@@ -353,30 +364,10 @@ describe("Task 1.2 + Edge #1: D5 Fail-Closed Protocol-Mismatch Guard", () => {
     expect((await inactiveOutbox.getPendingBlob(blobId))?.bytes).toEqual(new Uint8Array([9, 8, 7, 6]));
     expect(await inactiveReplica.getEntity("document", docPending)).not.toBeNull();
 
-    // Sync activation and local enqueues fail closed while blocked.
-    let syncErr: unknown = null;
-    try {
-      await engine.syncNow();
-    } catch (err) {
-      syncErr = err;
-    }
-    expect(syncErr).toMatchObject({
-      name: "SyncEngineOperationError",
-      code: "PROTOCOL_MISMATCH_BLOCKED",
-    });
-
-    let enqueueErr: unknown = null;
-    try {
-      await engine.enqueueMutation({
-        op: "object.patch",
-        entityType: "document",
-        entityId: docPending,
-        patch: { title: "Must Fail Closed" },
-      });
-    } catch (err) {
-      enqueueErr = err;
-    }
-    expect(enqueueErr).toBeInstanceOf(SyncEngineOperationError);
+    // Active namespace syncs normally even though the inactive namespace is dirty.
+    await engine.syncNow();
+    expect(engine.getState().bootstrapComplete).toBe(true);
+    expect(pullCount).toBeGreaterThanOrEqual(1);
     expect(pushCount).toBe(0);
 
     // Export escape bundles preserves every inactive namespace mutation & blob.
@@ -385,19 +376,25 @@ describe("Task 1.2 + Edge #1: D5 Fail-Closed Protocol-Mismatch Guard", () => {
     expect(bundles[1]?.mutations).toHaveLength(2);
     expect(bundles[1]?.pendingBlobs).toHaveLength(1);
 
-    // Once the inactive namespace is drained via legacy sync and stamped V3, recheck unblocks and V3 sync works.
-    await inactiveOutbox.runAtomicOutboxTx(async (tx) => {
-      await tx.deleteMutation("mut_v2_inactive_pending");
-      await tx.deleteMutation("mut_v2_inactive_conflict");
-    });
-    await inactiveOutbox.deletePendingBlob(blobId);
-    await inactiveReplica.selfHealReset();
+    // Default discard is strictly scoped to the active namespace and never cascades into inactive work.
+    await engine.confirmDiscardProtocolMismatchAndResetReplica({ confirmDiscard: true });
+    expect((await inactiveOutbox.listMutations()).map((m) => m.mutationId)).toEqual([
+      "mut_v2_inactive_pending",
+      "mut_v2_inactive_conflict",
+    ]);
+    expect(await inactiveOutbox.getPendingBlob(blobId)).not.toBeNull();
+    expect(await inactiveReplica.getEntity("document", docPending)).not.toBeNull();
+    expect(engine.getState().inactiveNamespaceDiagnostics).toHaveLength(1);
 
-    const refreshed = await engine.recheckProtocolCompatibility();
-    expect(refreshed.blocked).toBe(false);
-    expect(engine.getState().protocolMismatchBlocked).toBe(false);
-    await engine.syncNow();
-    expect(engine.getState().bootstrapComplete).toBe(true);
+    // Inactive cleanup remains explicit opt-in.
+    const cleaned = await engine.confirmDiscardProtocolMismatchAndResetReplica({
+      confirmDiscard: true,
+      includeInactiveNamespaces: true,
+    });
+    expect(cleaned.blocked).toBe(false);
+    expect(await inactiveOutbox.listMutations()).toEqual([]);
+    expect(await inactiveOutbox.getPendingBlob(blobId)).toBeNull();
+    expect(engine.getState().inactiveNamespaceDiagnostics).toEqual([]);
     await engine.stop();
   });
 
@@ -1795,6 +1792,7 @@ describe("Task 2.2 + Edge #5: Lossless Prose/Staged Bodies, Outline Bindings, Re
       protocolMismatchBlocked: false,
       blockedReason: null,
       protocolMismatchReport: null,
+      inactiveNamespaceDiagnostics: [],
       cachedMeta: null,
       cachedStateSnapshot: null as ReturnType<typeof buildEngineStateSnapshot> | null,
       cachedCounts: {

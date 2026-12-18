@@ -1,4 +1,9 @@
-import { type InkadeClientConfig, type InkadeConnectionConfig, InkadeHttpTransport } from "./http-transport.ts";
+import {
+  type InkadeClientConfig,
+  type InkadeConnectionConfig,
+  type MutationGuard,
+  InkadeHttpTransport,
+} from "./http-transport.ts";
 import {
   type AttachmentsResource,
   type AuditLogsResource,
@@ -347,6 +352,10 @@ export class InkadeClient {
 
   getConnectionConfig(): InkadeConnectionConfig {
     return this.transport.getConnectionConfig();
+  }
+
+  setMutationGuard(guard: MutationGuard | null): void {
+    this.transport.setMutationGuard(guard);
   }
 }
 

@@ -161,7 +161,7 @@ export function TabsStatusBanners({
     if (protocolMismatchBlocked) {
       candidates.push({
         key: "protocol-mismatch",
-        message: t("sync.statusError"),
+        message: t("mobile.offline.protocolBlockedNotice"),
         tone: "destructive",
         priority: BANNER_PRIORITY.protocolMismatch,
         actionLabel: t("sync.actionOpenSettings"),

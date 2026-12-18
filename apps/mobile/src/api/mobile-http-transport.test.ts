@@ -26,6 +26,7 @@ import {
 import {
   registerMobileLifecycleGenerationProvider,
   resetSharedMobileHttpTransport,
+  setMobileProtocolMismatchBlocked,
 } from "./mobile-client-factory.ts";
 import {
   createMobileHttpTransport,
@@ -40,6 +41,7 @@ import {
 } from "./mobile-sync-runtime.ts";
 
 afterEach(async () => {
+  setMobileProtocolMismatchBlocked(false);
   await purgeMobileLocalSessionData();
   useAppStore.getState().clearConnection();
   useAppStore.getState().setIsOnline(true);
@@ -396,6 +398,32 @@ describe("@inkade/mobile unified mobile-http-transport", () => {
     expect(typeof syncTransport.push).toBe("function");
     expect(typeof syncTransport.pull).toBe("function");
     expect(typeof syncTransport.uploadAttachment).toBe("function");
+  });
+
+  test("createConfiguredInkadeClient enforces the shared mobile protocol-mismatch guard on synced domain writes", async () => {
+    setMobileProtocolMismatchBlocked(true);
+    const client = createConfiguredInkadeClient(
+      "https://notes.example.com",
+      "token",
+      "tok_guard",
+      "ws_guard",
+    );
+    const blocked = await client.preferences.update({}).catch((error: unknown) => error);
+    expect(blocked).toBeInstanceOf(InkadeApiError);
+    expect((blocked as InkadeApiError).status).toBe(409);
+    expect((blocked as InkadeApiError).code).toBe("PROTOCOL_MISMATCH_BLOCKED");
+
+    const linksBlocked = await client.links
+      .create({
+        srcType: "document",
+        srcId: asDocumentId("doc_guard_1"),
+        dstType: "document",
+        dstId: asDocumentId("doc_guard_2"),
+        relationKind: "references",
+      } as never)
+      .catch((error: unknown) => error);
+    expect(linksBlocked).toBeInstanceOf(InkadeApiError);
+    expect((linksBlocked as InkadeApiError).code).toBe("PROTOCOL_MISMATCH_BLOCKED");
   });
 
   test("classifies AbortError, TimeoutError, non-network errors, retryable/client HTTP statuses, and 401 payload variants", async () => {

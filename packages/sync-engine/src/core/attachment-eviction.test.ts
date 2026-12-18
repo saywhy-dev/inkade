@@ -286,10 +286,11 @@ describe("Summary-first attachment GC, onAttachmentEvicted, and V3 D5 fail-close
     expect(blockedReport.primaryReason).toBe("legacy_outbox_mutations");
     expect(blockedReport.totalIncompatibleMutations).toBe(1);
 
-    // Also test pending blob in protocol-mismatched persisted namespace
+    // Pending blob in an inactive protocol-mismatched namespace must NOT block the clean active namespace,
+    // while retaining the inactive namespace entry for diagnostics.
     const mismatchedBlobOutbox = new MemoryOutboxStore("ns_legacy_blob");
     await mismatchedBlobOutbox.putPendingBlob(makeBlob("att_legacy_1", null, "pending_upload"));
-    const blockedBlobReport = await scanPersistedNamespacesForProtocolMismatch({
+    const inactiveBlobReport = await scanPersistedNamespacesForProtocolMismatch({
       activeNamespace: {
         namespace: "ns_clean",
         protocolVersion: SYNC_SCHEMA_VERSION,
@@ -304,9 +305,27 @@ describe("Summary-first attachment GC, onAttachmentEvicted, and V3 D5 fail-close
       ],
       expectedProtocolVersion: SYNC_SCHEMA_VERSION,
     });
-    expect(blockedBlobReport.blocked).toBe(true);
-    expect(blockedBlobReport.totalPendingBlobs).toBe(1);
-    expect(blockedBlobReport.recoveryActions).toContain("export_escape_bundle");
+    expect(inactiveBlobReport.blocked).toBe(false);
+    expect(inactiveBlobReport.totalPendingBlobs).toBe(0);
+    expect(inactiveBlobReport.recoveryActions).toEqual([]);
+    const inactiveBlobDiag = inactiveBlobReport.namespaces.find(
+      (n) => !n.active && n.namespace === "ns_legacy_blob",
+    );
+    expect(inactiveBlobDiag?.pendingBlobCount).toBe(1);
+    expect(inactiveBlobDiag?.blockedReasons).toContain("legacy_pending_blobs");
+
+    // When the protocol-mismatched namespace with a pending blob is active, it blocks fail-closed.
+    const activeBlobReport = await scanPersistedNamespacesForProtocolMismatch({
+      activeNamespace: {
+        namespace: "ns_legacy_blob",
+        protocolVersion: 2,
+        outboxStore: mismatchedBlobOutbox,
+      },
+      expectedProtocolVersion: SYNC_SCHEMA_VERSION,
+    });
+    expect(activeBlobReport.blocked).toBe(true);
+    expect(activeBlobReport.totalPendingBlobs).toBe(1);
+    expect(activeBlobReport.recoveryActions).toContain("export_escape_bundle");
   });
 
   test("executeSingleSyncCycle honors stopController/canHitNetwork cutoffs and error/bootstrap phase transitions", async () => {

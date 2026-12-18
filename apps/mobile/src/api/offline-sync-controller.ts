@@ -20,6 +20,7 @@ import {
   type SyncTransport,
 } from "@inkade/sync-engine";
 import type { MobileAuthMode } from "../storage/credentials.ts";
+import { setMobileProtocolMismatchBlocked } from "./mobile-client-factory.ts";
 import {
   listPersistedMobileNamespaceSnapshots,
   registerMobileSyncInterrupter,
@@ -74,6 +75,7 @@ export interface OfflineSyncControllerDeps {
     reason: ProtocolMismatchBlockedReason | null,
     state: SyncEngineState,
   ) => Promise<void> | void;
+  readonly onProtocolMismatchGuardChange?: (blocked: boolean) => void;
   readonly onAuthAction?: (action: SyncAuthAction) => Promise<void> | void;
   readonly onRetryableFailure?: (
     errorMessage: string,
@@ -368,12 +370,17 @@ function subscribeToSessionEngine(
   setProtocolMismatchBlocked: (blocked: boolean) => void,
 ): () => void {
   const syncMismatchFlag = (state: SyncEngineState): void => {
-    const blocked = Boolean(state.protocolMismatchBlocked);
-    if (blocked && !wasProtocolMismatchBlocked()) {
+    const blocked = Boolean(state.protocolMismatchBlocked || state.protocolMismatch?.blocked);
+    const wasBlocked = wasProtocolMismatchBlocked();
+    if (blocked && !wasBlocked) {
       setProtocolMismatchBlocked(true);
+      setMobileProtocolMismatchBlocked(true);
+      deps.onProtocolMismatchGuardChange?.(true);
       void deps.onProtocolMismatchBlocked?.(state.blockedReason ?? null, state);
-    } else if (!blocked && wasProtocolMismatchBlocked()) {
+    } else if (!blocked && wasBlocked) {
       setProtocolMismatchBlocked(false);
+      setMobileProtocolMismatchBlocked(false);
+      deps.onProtocolMismatchGuardChange?.(false);
     }
   };
 
@@ -433,7 +440,12 @@ export function createOfflineSyncController(
   const detachActiveSession = (): ActiveMobileSyncSession | null => {
     sessionGeneration += 1;
     pendingSession = null;
+    const wasMismatchBlocked = reportedProtocolMismatchBlocked;
     reportedProtocolMismatchBlocked = false;
+    if (wasMismatchBlocked) {
+      setMobileProtocolMismatchBlocked(false);
+      deps.onProtocolMismatchGuardChange?.(false);
+    }
     if (activeEngineUnsub) {
       activeEngineUnsub();
       activeEngineUnsub = null;

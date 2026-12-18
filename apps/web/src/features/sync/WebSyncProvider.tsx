@@ -1,6 +1,7 @@
 import {
   inkadeQueryKeys,
   invalidateQueryKeyPreservingActiveFetchMore,
+  InkadeApiError,
   type InkadeClient,
   type WhoAmIScopeResponse,
 } from "@inkade/sdk";
@@ -181,6 +182,30 @@ function useWebSyncRuntimeLifecycle(
     });
   }, [queryClient, runtime.objectReplica]);
 
+  useEffect(() => {
+    client.setMutationGuard(() => {
+      const syncState = runtime.engine.getState();
+      if (syncState.protocolMismatchBlocked || syncState.protocolMismatch?.blocked) {
+        throw new InkadeApiError(
+          409,
+          "PROTOCOL_MISMATCH_BLOCKED",
+          "Sync protocol version mismatch blocked this write; export an escape bundle or resolve protocol recovery before retrying.",
+        );
+      }
+    });
+    return () => {
+      client.setMutationGuard(() => {
+        if (sessionConnectivityStore.getState().protocolMismatch.blocked) {
+          throw new InkadeApiError(
+            409,
+            "PROTOCOL_MISMATCH_BLOCKED",
+            "Sync protocol version mismatch blocked this write; export an escape bundle or resolve protocol recovery before retrying.",
+          );
+        }
+      });
+    };
+  }, [client, runtime]);
+
   const deferSyncStart = shouldDeferTauriSyncStart(client);
 
   useEffect(() => {
@@ -249,9 +274,10 @@ function useWebSyncActionHandlers(runtime: WebSyncRuntime, queryClient: QueryCli
     const syncState = runtime.engine.getState();
     if (syncState.protocolMismatchBlocked) {
       const bundles = await runtime.engine.exportAllNamespaceEscapeBundles();
+      const supplementalDrafts = runtime.exportSupplementalEscapeDrafts();
       if (bundles.length > 1) {
         for (const bundle of bundles) {
-          const bytes = buildEscapeZipBytes(bundle);
+          const bytes = buildEscapeZipBytes(bundle, supplementalDrafts);
           triggerBrowserDownload(bytes, `inkade-escape-${bundle.namespace}.zip`, "application/zip");
         }
         return;
@@ -442,8 +468,6 @@ function WebSyncVolatileStateProvider({
         return runtime.objectReplica.subscribe((next) => {
           const uiStateChanged =
             cached.syncState !== next.syncState ||
-            cached.optimisticCount !== next.optimisticCount ||
-            cached.pendingOverlayCount !== next.pendingOverlayCount ||
             cached.conflictCount !== next.conflictCount ||
             Object.keys(cached.canonicalRedirects).length !== Object.keys(next.canonicalRedirects).length;
           if (!uiStateChanged) {

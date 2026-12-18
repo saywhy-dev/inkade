@@ -6,6 +6,7 @@ import type {
   SessionExitNamespaceRisk,
   SessionExitRiskReport,
   SessionExitRiskTotals,
+  SupplementalEscapeDraft,
 } from "@inkade/sdk";
 import type {
   ActiveEditorRebaseBridge,
@@ -151,6 +152,7 @@ export interface WebSyncRuntime {
   migrateFromPreviousNamespace(): Promise<OutboxMigrationResult>;
   flushAndCloseForUpdate(): Promise<void>;
   exportEscapeBundle(): Promise<OutboxEscapeBundle>;
+  exportSupplementalEscapeDrafts(): readonly SupplementalEscapeDraft[];
   exportEscapeZip(options?: ExportEscapeOptions): Promise<Uint8Array>;
   exportEscapeMarkdown(options?: ExportEscapeOptions): Promise<string>;
   inspectDiagnostics(): Promise<WebSyncRuntimeDiagnostics>;

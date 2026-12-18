@@ -21,6 +21,7 @@ function useDailySerendipityTrigger(
   navigateToDaily: () => unknown,
 ): () => void {
   const triggerDailySerendipity = useWorkspaceShellStore((s) => s.triggerDailySerendipity);
+  const dailyBodyMounted = useWorkspaceShellStore((s) => s.dailyBodyMounted);
   const [pendingSerendipity, setPendingSerendipity] = useState(false);
   const startPathnameRef = useRef<string | null>(null);
   const requestSeqRef = useRef(0);
@@ -54,32 +55,11 @@ function useDailySerendipityTrigger(
       setPendingSerendipity(false);
       return;
     }
-    if (!pathname.startsWith("/daily") || typeof document === "undefined") return;
-    let settled = false;
-    let observer: MutationObserver | null = null;
-    const settle = (): void => {
-      if (settled) return;
-      settled = true;
-      observer?.disconnect();
-      observer = null;
-      startPathnameRef.current = null;
-      setPendingSerendipity(false);
-      triggerDailySerendipity();
-    };
-    if (document.querySelector('[data-testid="daily-body-container"]')) {
-      settle();
-      return;
-    }
-    observer = new MutationObserver(() => {
-      if (document.querySelector('[data-testid="daily-body-container"]')) settle();
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
-    return () => {
-      settled = true;
-      observer?.disconnect();
-      observer = null;
-    };
-  }, [pathname, pendingSerendipity, triggerDailySerendipity]);
+    if (!pathname.startsWith("/daily") || !dailyBodyMounted) return;
+    startPathnameRef.current = null;
+    setPendingSerendipity(false);
+    triggerDailySerendipity();
+  }, [dailyBodyMounted, pathname, pendingSerendipity, triggerDailySerendipity]);
 
   return useCallback(() => {
     if (pathname.startsWith("/daily")) {

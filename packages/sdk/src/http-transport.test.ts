@@ -166,6 +166,113 @@ describe("packages/sdk http-transport", () => {
     }
   });
 
+  test("setMutationGuard blocks mutating synced domain routes with PROTOCOL_MISMATCH_BLOCKED while exempting sync, auth, diagnostic, and read-only POST endpoints", async () => {
+    const guardCalls: Array<readonly [string, string]> = [];
+    const fetchedPaths: string[] = [];
+    const fetchFn: FetchLike = (input) => {
+      fetchedPaths.push(
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url,
+      );
+      return Promise.resolve(jsonResponse({ ok: true }));
+    };
+    const transport = new InkadeHttpTransport({
+      baseUrl: "http://127.0.0.1:4311",
+      fetch: fetchFn,
+    });
+    transport.setMutationGuard((method, path) => {
+      guardCalls.push([method, path]);
+      throw new InkadeApiError(409, "PROTOCOL_MISMATCH_BLOCKED", "blocked by D5 guard");
+    });
+
+    const blockedMutations: ReadonlyArray<readonly [string, string]> = [
+      ["POST", "/api/v1/documents"],
+      ["PATCH", "/api/v1/documents/doc_1"],
+      ["DELETE", "/api/v1/outline-nodes/nd_1"],
+      ["POST", "/api/v1/tasks"],
+      ["POST", "/api/v1/projects"],
+      ["POST", "/api/v1/spaces"],
+      ["POST", "/api/v1/objects"],
+      ["POST", "/api/v1/object-types"],
+      ["POST", "/api/v1/comments"],
+      ["POST", "/api/v1/entity-links"],
+      ["PUT", "/api/v1/entity-tags/replace"],
+      ["PATCH", "/api/v1/milestones/ms_1"],
+      ["PUT", "/api/v1/property-schemas"],
+      ["PATCH", "/api/v1/preferences"],
+      ["POST", "/api/v1/saved-views"],
+      ["POST", "/api/v1/clips/ingest-url"],
+      ["POST", "/api/v1/calendar-subscriptions"],
+      ["POST", "/api/v1/workflow-states"],
+      ["POST", "/api/v1/templates"],
+      ["PATCH", "/api/v1/artifacts/art_1"],
+      ["PATCH", "/api/v1/workspaces/ws_1"],
+      ["POST", "/api/v1/context-packs"],
+      ["POST", "/api/v1/pdf/upload"],
+      ["POST", "/api/v1/pdf-assets/ast_1/annotations"],
+      ["POST", "/api/v1/pdf-assets/ast_1/distill-page"],
+      ["POST", "/api/v1/thread-bindings"],
+      ["POST", "/api/v1/import/commit"],
+      ["POST", "/api/v1/audit-logs/aud_1/rollback"],
+      ["POST", "/api/v1/audit/batches/bat_1/rollback"],
+    ];
+    for (const [method, path] of blockedMutations) {
+      const beforeFetch = fetchedPaths.length;
+      const err = await transport.requestJson(path, { method, body: "{}" }).catch((e: unknown) => e);
+      expect(isInkadeApiError(err)).toBe(true);
+      expect((err as InkadeApiError).status).toBe(409);
+      expect((err as InkadeApiError).code).toBe("PROTOCOL_MISMATCH_BLOCKED");
+      expect(fetchedPaths.length).toBe(beforeFetch);
+    }
+    expect(guardCalls).toHaveLength(blockedMutations.length);
+    expect(guardCalls[0]).toEqual(["POST", "/api/v1/documents"]);
+
+    // GET reads and explicitly exempt endpoints never consult the guard.
+    guardCalls.length = 0;
+    const exemptRequests: ReadonlyArray<readonly [string, string]> = [
+      ["GET", "/api/v1/documents"],
+      ["POST", "/api/v1/sync/push"],
+      ["POST", "/api/v1/sync/blobs/sha/chunks/0"],
+      ["POST", "/api/v1/attachments"],
+      ["POST", "/api/v1/attachments/att_1/bind"],
+      ["POST", "/api/auth/sign-out"],
+      ["POST", "/api/v1/auth/embed-ticket"],
+      ["DELETE", "/api/v1/whoami"],
+      ["POST", "/api/v1/session/boot"],
+      ["POST", "/api/v1/maintenance/health-scan"],
+      ["POST", "/api/v1/search/reindex"],
+      ["POST", "/api/v1/embed/command"],
+      ["POST", "/api/v1/ai/test-embedding"],
+    ];
+    for (const [method, path] of exemptRequests) {
+      await transport.requestJson(path, { method, body: "{}" });
+    }
+    expect(guardCalls).toEqual([]);
+    expect(fetchedPaths.length).toBe(exemptRequests.length);
+
+    // Negative boundaries: read-only POST endpoints stay unblocked under D5.
+    for (const path of [
+      "/api/v1/views/query",
+      "/api/v1/artifacts/validate",
+      "/api/v1/artifacts/art_123/sandbox-ticket",
+      "/api/v1/import/preview",
+      "/api/v1/context-packs/render-adhoc",
+    ]) {
+      const result = await transport.requestJson(path, { method: "POST", body: "{}" });
+      expect(result).toEqual({ ok: true });
+    }
+    expect(guardCalls).toEqual([]);
+
+    // Non-POST methods on the read-only paths are not exempt from the synced domain guard.
+    const nonPostErr = await transport
+      .requestJson("/api/v1/views/query", { method: "PATCH", body: "{}" })
+      .catch((e: unknown) => e);
+    expect(isInkadeApiError(nonPostErr)).toBe(true);
+    expect((nonPostErr as InkadeApiError).code).toBe("PROTOCOL_MISMATCH_BLOCKED");
+
+    transport.setMutationGuard(null);
+    await transport.requestJson("/api/v1/documents", { method: "POST", body: "{}" });
+  });
+
   test("encodeUint8ArrayToBase64 encodes binary payloads accurately without Buffer/btoa", () => {
     expect(encodeUint8ArrayToBase64(new Uint8Array([]))).toBe("");
     expect(encodeUint8ArrayToBase64(new Uint8Array([0x4d]))).toBe("TQ==");

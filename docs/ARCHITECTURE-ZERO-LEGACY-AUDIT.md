@@ -55,7 +55,7 @@ Inkade 经历了初始开源前 `v1–v7` 多轮重度演进（已压缩于初�
 
 ### 2.1 Yjs CRDT 假绿灯幻影断链（DB → Server → SDK → UI → Views）
 ```text
-[DB] document_yjs_states ──► [Server] YjsSyncHub (/api/v1/sync/:docId)
+[DB] Yjs 房间状态（幽灵表已删除）──► [Server] YjsSyncHub (/api/v1/sync/:docId)
                                  ╳ (永不回写 contentMarkdown / outline_nodes / FTS / SSE)
                                  ╳ (REST/MCP 写入永不通知活跃 YjsRoom)
 [Views] DocumentDetailView.tsx:840-853 (仅用 yjsOfflineEnabled 渲染绿点状态灯)
@@ -63,7 +63,7 @@ Inkade 经历了初始开源前 `v1–v7` 多轮重度演进（已压缩于初�
 [UI] patterns/yjs-collaboration.ts ──► [SDK] sync-adapter.ts (拖入 yjs/y-indexeddb/y-protocols/lib0/idb 5重依赖)
 ```
 - **实测证据**：全仓扫描 `useInkadeYjsSync` 仅在 [`packages/ui/src/patterns/yjs-collaboration.ts#L102`](../packages/ui/src/patterns/yjs-collaboration.ts#L102) 定义，`packages/views` 与 `apps/web` 中 **0 次调用**，编辑器 `collaborativeDoc` prop 从未被挂载。用户在 [`DocumentDetailView.tsx#L840-L853`](../packages/views/src/views/DocumentDetailView.tsx#L840-L853) 看到的“离线协同就绪绿点”仅仅读取了本地布尔偏好 [`useYjsOfflineEnabled`](../packages/views/src/lib/preferences-store.ts#L788)。
-- **服务端断链**：[`apps/server/src/realtime/yjs-sync.ts`](../apps/server/src/realtime/yjs-sync.ts) 仅读写 `document_yjs_states` 二进制/base64 状态，既不落盘到 `documents.contentMarkdown` / `outline_nodes` / 修订历史 / FTS5，也不接收 REST/MCP 改写推流；即便未来强行接通，也立刻产生“Web 写了 Yjs 但 Agent 通过 `/mcp` 读不到最新正文”的双重真相源分裂。
+- **服务端断链**：[`apps/server/src/realtime/yjs-sync.ts`](../apps/server/src/realtime/yjs-sync.ts) 仅读写二进制/base64 Yjs 状态（原幽灵表已删除），既不落盘到 `documents.contentMarkdown` / `outline_nodes` / 修订历史 / FTS5，也不接收 REST/MCP 改写推流；即便未来强行接通，也立刻产生“Web 写了 Yjs 但 Agent 通过 `/mcp` 读不到最新正文”的双重真相源分裂。
 
 ### 2.2 `@inkade/views` 虚假边界引发的前端反向耦合网（SDK → UI → Views → Web）
 - **实测证据**：全仓仅 `apps/web` 导入 `@inkade/views`（`mobile`/`desktop`/`clipper` 均未消费）；[`packages/views/src/index.ts`](../packages/views/src/index.ts) 的 **100 个具名导出中有 69 个在包外 0 引用**；同时 `apps/web/src/pages/` 自身滞留了 27 文件 / 12,865 行重页面（`ConnectAiPage` 1,259L、`GraphPage` 1,097L、19 个设置页 ~8.3kL），根本无法提供给假设的 Mode C 宿主完整使用。
@@ -260,7 +260,7 @@ Inkade 经历了初始开源前 `v1–v7` 多轮重度演进（已压缩于初�
 | **5. 内置 Orama RAG & Ask 问答** | `semantic-search` + `orama` + `ask-service` + `ai-*` (2.8kL) + `AskInkadePanel` + 3 表 | FTS5 + 双向量表 + 内存全量 Orama 五轨同步，且全表拉库 | 下线旧 `document_embeddings`，统一分块向量与 `Ask` 入口 | **裁剪内置 LLM/RAG**：核心仅提供极准 **SQLite FTS5 + Wikilink + ContextPack**，问答交给宿主 ADE |
 | **6. 外部日历 ICS 订阅** | `calendar-service` (503L) + `TasksAgendaView` (1.2kL) + FullCalendar + `ts-ics`/`rrule-temporal` + 2 表 | 含越权漏洞、FullCalendar 混淆类名补丁与独立块排布算法 | 修复权限漏洞与 CSS 补丁，拆解 `TasksAgendaView` | **裁剪**：核心任务聚焦待办清单与 Daily 排期，暂不做重型外部日历叠加 |
 | **7. 多维表数据库 & 知识图谱** | `property-schema` (736L) + `LibraryPowerTable` (1.4kL) + `InkadeViewBlock` + `GraphPage` (1.1kL) + `LocalGraphPanel` + 2 表 | 全空间文档拉入内存 JS 过滤/排序；独占 `sigma`/`graphology`/`d3-force` | 拆分巨型表与图谱组件，优化视图查询 | **裁剪 / 延后**：保留 `tags` + 轻量 `frontmatter` + 双向链接列表 |
-| **8. Yjs CRDT 实时协同** | `yjs-sync` (600L+) + `sdk/sync` + `yjs-collaboration` + 1 表 + 5 个 Yjs 家族依赖 | **当前已断链空转**，且与文本优先的 MCP/Revision 模型天生冲突 | 真正补完双向写回或加锁冲突协调 | **彻底删除**：单人+ADE 协作下乐观锁 `version` + Revision 足以保证无损 |
+| **8. Yjs CRDT 实时协同** | `yjs-sync` (600L+) + `sdk/sync` + `yjs-collaboration` + 1 张幽灵表（已删除） + 5 个 Yjs 家族依赖 | **当前已断链空转**，且与文本优先的 MCP/Revision 模型天生冲突 | 真正补完双向写回或加锁冲突协调 | **彻底删除**：单人+ADE 协作下乐观锁 `version` + Revision 足以保证无损 |
 | **9. 4 种外部集成模式** | Mode A (MCP+CLI+7 插件) / Mode B (iframe+embed) / Mode C (`@inkade/views`) / Mode D (`sdk/react`) | Mode C 严重拖累内部前端，Mode A/B/D 是真实可复用的外部 ADE 宿主生态接口 | 保留 Mode A/B（`ade-kit` + `sdk/embed` + `/mcp`）并主仓自用防漂移，合并 Mode C `@inkade/views` | **聚焦三口开放契约：Streamable HTTP `/mcp` + Mode B (`iframe`/`sdk/embed`) + `@inkade/ade-kit`**，放弃 Mode C 与 `@inkade/sdk/tools` |
 | **10. 非 Web 多端壳** | `apps/clipper` (19.5kL) / `apps/mobile` (5.2kL) / `apps/desktop` (1.6kL) | Clipper 端重于核；Mobile 为 WebView 壳带废依赖；Desktop 断链无 Sidecar | 修复 Desktop 构建与桥接；Clipper 适配器下沉瘦身；清理 Mobile 废依赖 | **保留瘦身版 Clipper（砍 50% 端侧冗余）**；**冻结 Desktop 与 Mobile**（先用 PWA 替代） |
 

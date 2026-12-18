@@ -3,6 +3,7 @@ import { asDocumentId, asSpaceId, sha256Hex } from "@inkade/core";
 import {
   MemoryOutboxStore,
   MemoryReplicaStore,
+  type LocalReplicaStore,
   type OutboxMutationRecord,
   type StoredSyncEntity,
   type SyncEngine,
@@ -270,7 +271,7 @@ describe("SyncRuntimeCoordinator", () => {
       action: "rollback_merge_review",
       documentIds: [DOC_1],
     });
-    expect(coordinator.replicaController.getSnapshot().pendingOverlayCount).toBe(0);
+    expect(coordinator.replicaController.getSnapshot().conflicts).toEqual([]);
 
     // clearAll stays unfenced for cleanup disposal
     await coordinator.observedReplicaStore.clearAll();
@@ -278,13 +279,29 @@ describe("SyncRuntimeCoordinator", () => {
     coordinator.dispose();
   });
 
-  test("settles canonical aliases from outbox and preserves optional replica store methods", async () => {
-    const rawReplica = new MemoryReplicaStore("coord-alias");
+  test("delegates optional replica store methods without prototype mutation and ingests outbox aliases on settle", async () => {
+    const rawReplica: MemoryReplicaStore & LocalReplicaStore = new MemoryReplicaStore("coord-alias");
     const rawOutbox = new MemoryOutboxStore("coord-alias");
     let hasAnyCalled = 0;
-    rawReplica.hasAnyEntities = () => {
+    let queryByAstCalled = 0;
+    let queryIdsCalled = 0;
+    let getByKeysCalled = 0;
+    rawReplica.hasAnyEntities = (entityTypes) => {
       hasAnyCalled += 1;
-      return Promise.resolve(false);
+      return Promise.resolve((entityTypes ?? []).includes("document"));
+    };
+    const origQueryByAst = rawReplica.queryEntitiesByAst.bind(rawReplica);
+    rawReplica.queryEntitiesByAst = (ast, scopeFilter) => {
+      queryByAstCalled += 1;
+      return origQueryByAst(ast, scopeFilter);
+    };
+    rawReplica.queryEntityIdsByAst = () => {
+      queryIdsCalled += 1;
+      return Promise.resolve({ entityKeys: [], totalCount: 0, hasMore: false, nextCursor: null });
+    };
+    rawReplica.getEntitiesByKeys = () => {
+      getByKeysCalled += 1;
+      return Promise.resolve([]);
     };
 
     const coordinator = createSyncRuntimeCoordinator({
@@ -292,28 +309,61 @@ describe("SyncRuntimeCoordinator", () => {
       outboxStore: rawOutbox,
     });
 
-    expect(await coordinator.observedReplicaStore.hasAnyEntities?.(["document"])).toBe(false);
-    expect(hasAnyCalled).toBe(1);
-
-    const tmpId = asDocumentId("doc_tmp_alias_1");
-    await coordinator.replicaController.optimisticCreate({
-      entityType: "document",
-      clientEntityId: tmpId,
-      spaceId: SPC_1,
-      data: { id: tmpId, spaceId: SPC_1, title: "Draft" },
-    });
-    expect(coordinator.replicaController.getSnapshot().optimisticCount).toBe(1);
+    // Explicit wrappers never inherit store prototypes.
+    expect(Object.getPrototypeOf(coordinator.observedReplicaStore)).toBe(Object.prototype);
+    expect(Object.getPrototypeOf(coordinator.observedOutboxStore)).toBe(Object.prototype);
+    expect(coordinator.observedReplicaStore).not.toBeInstanceOf(MemoryReplicaStore);
+    expect(coordinator.observedOutboxStore).not.toBeInstanceOf(MemoryOutboxStore);
 
     await rawReplica.applyEntriesMonotonic([makeDocEntity(DOC_1, 30, "Canonical Title")]);
+    expect(await coordinator.observedReplicaStore.hasAnyEntities?.(["document"])).toBe(true);
+    expect(hasAnyCalled).toBe(1);
+
+    const astPage = await coordinator.observedReplicaStore.queryEntitiesByAst?.(
+      { entityTypes: ["document"], includeSystem: false, includeTrashed: false, limit: 10 },
+      {},
+    );
+    expect(astPage?.items).toHaveLength(1);
+    expect(queryByAstCalled).toBe(1);
+
+    expect(
+      await coordinator.observedReplicaStore.queryEntityIdsByAst?.(
+        { entityTypes: ["document"], includeSystem: false, includeTrashed: false, limit: 10 },
+        {},
+      ),
+    ).toEqual({ entityKeys: [], totalCount: 0, hasMore: false, nextCursor: null });
+    expect(queryIdsCalled).toBe(1);
+
+    expect(
+      await coordinator.observedReplicaStore.getEntitiesByKeys?.([`document:${DOC_1}`]),
+    ).toEqual([]);
+    expect(getByKeysCalled).toBe(1);
+
+    // Outbox aliases are ingested by the shared refresh and resolve canonical IDs.
+    const tmpId = asDocumentId("doc_tmp_alias_1");
     await rawOutbox.putAlias("document", tmpId, DOC_1);
     await coordinator.settleAliasesFromOutbox();
-
     expect(coordinator.replicaController.resolveEntityId("document", tmpId)).toBe(DOC_1);
-    const view = await coordinator.replicaController.readEntityWithOverlay<{ title: string }>(
-      "document",
-      tmpId,
-    );
-    expect(view?.data?.title).toBe("Canonical Title");
+    expect(
+      coordinator.replicaController.getSnapshot().canonicalRedirects[`document:${tmpId}`],
+    ).toBe(DOC_1);
+
+    // Optional methods missing on the raw store stay absent so engine fallbacks can detect them.
+    const bareReplica = new MemoryReplicaStore("coord-bare");
+    Object.defineProperty(bareReplica, "hasAnyEntities", { value: undefined, configurable: true });
+    Object.defineProperty(bareReplica, "queryEntitiesByAst", { value: undefined, configurable: true });
+    Object.defineProperty(bareReplica, "queryEntityIdsByAst", { value: undefined, configurable: true });
+    Object.defineProperty(bareReplica, "getEntitiesByKeys", { value: undefined, configurable: true });
+    const bareCoordinator = createSyncRuntimeCoordinator({
+      replicaStore: bareReplica,
+      outboxStore: new MemoryOutboxStore("coord-bare"),
+    });
+    expect("hasAnyEntities" in bareCoordinator.observedReplicaStore).toBe(false);
+    expect("queryEntitiesByAst" in bareCoordinator.observedReplicaStore).toBe(false);
+    expect("queryEntityIdsByAst" in bareCoordinator.observedReplicaStore).toBe(false);
+    expect("getEntitiesByKeys" in bareCoordinator.observedReplicaStore).toBe(false);
+
+    bareCoordinator.dispose();
     coordinator.dispose();
   });
 });

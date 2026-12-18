@@ -7,7 +7,7 @@ import {
   sha256Hex,
   type WorkspaceId,
 } from "@inkade/core";
-import { createInkadeClient, type FetchLike, type InkadeClient } from "@inkade/sdk";
+import { createInkadeClient, InkadeApiError, type FetchLike, type InkadeClient } from "@inkade/sdk";
 import type { QueryClient } from "@tanstack/react-query";
 import { bestEffortRevokeDesktopToken, resolveClientBaseUrl } from "./api-desktop-revoke.ts";
 import { getAppBasePath } from "./base-path.ts";
@@ -357,13 +357,23 @@ export function getInkadeClient(): InkadeClient {
     const token = getStoredBearerToken();
     const workspaceId = getActiveWorkspaceId();
     const sidecarFetch = getOptionalSidecarFetch();
-    cachedClient = createInkadeClient({
+    const client = createInkadeClient({
       baseUrl: getEffectiveServerBaseUrl(),
       credentials: "include",
       ...(token ? { token } : {}),
       ...(workspaceId ? { workspaceId } : {}),
       ...(sidecarFetch ? { fetch: sidecarFetch } : {}),
     });
+    client.setMutationGuard(() => {
+      if (sessionConnectivityStore.getState().protocolMismatch.blocked) {
+        throw new InkadeApiError(
+          409,
+          "PROTOCOL_MISMATCH_BLOCKED",
+          "Sync protocol version mismatch blocked this write; export an escape bundle or resolve protocol recovery before retrying.",
+        );
+      }
+    });
+    cachedClient = client;
   }
   return cachedClient;
 }

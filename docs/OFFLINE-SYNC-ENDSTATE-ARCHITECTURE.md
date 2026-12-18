@@ -22,7 +22,7 @@
 | **Desktop (`apps/desktop`)** | 依赖 Server 位置 | 同 Web | 同 Web | Tauri v2 薄壳（`apps/desktop/src-tauri/src/lib.rs`），未内嵌 Server sidecar；连本机 `127.0.0.1:3456` 天然离线，连 VPS/NAS 断网即不可用。 |
 | **Mobile (`apps/mobile`)** | **不支持** | 仅原生快记 | SQLite 自动重放 | 原生快记用 Expo SQLite 队列与死信桶（`sqlite-offline-backend.ts` / `offline-sync-controller.ts`）；主工作区 WebView 直连远程 URL，断网直接弹出 `WebUnavailableOverlay.tsx` 遮罩。 |
 | **Clipper (`apps/clipper`)** | 不适用 | 支持 | 队列 + 死信 | 自建独立 `chrome.storage` 互斥离线队列（`apps/clipper/src/core/offline-queue.ts`）与 `OfflineDeadLetterCard.tsx`，未与 Web/SDK 统一协议。 |
-| **SDK / Server 未接线资产** | 接口已写未接 | 引擎已写未接 | **双真相源断层** | `packages/sdk/src/offline-queue.ts`（含 `update_document` / `batch_outline` / 409 冲突预览）、`IndexedDbOfflineCacheBackend`、`YjsDocumentSyncClient` 在 `apps/web` 中均为 **0 处调用**；`apps/server/src/realtime/yjs-room-store.ts` 仅落盘 `document_yjs_states` 表，**从未投影回写** `documents.content_markdown`、`outline_nodes`、`search_fts` 与 `document_revisions`；`OfflineSyncSettings.tsx` 统计永远为 0 的 `inkade-yjs:` 库。 |
+| **SDK / Server 未接线资产** | 接口已写未接 | 引擎已写未接 | **双真相源断层** | `packages/sdk/src/offline-queue.ts`（含 `update_document` / `batch_outline` / 409 冲突预览）、`IndexedDbOfflineCacheBackend`、`YjsDocumentSyncClient` 在 `apps/web` 中均为 **0 处调用**；`apps/server/src/realtime/yjs-room-store.ts` 仅落盘二进制/base64 Yjs 房间状态（原幽灵表已删除），**从未投影回写** `documents.content_markdown`、`outline_nodes`、`search_fts` 与 `document_revisions`；`OfflineSyncSettings.tsx` 统计永远为 0 的 `inkade-yjs:` 库。 |
 
 ### 1.2 开源笔记项目与行业同步流派实证横评（2024–2026）
 
@@ -74,7 +74,7 @@
 
 ### ADR-SYNC-002（裁决点 1）：多人协作定位与现有半接线 `YjsSyncHub` 的终态处置
 - **产品定位裁决**：Inkade 长期锚定 **「极致单人多端 + 人与多 AI Agent（MCP）并发协同 + 轻量小团队异步共享（Space 权限隔离、批注审阅、可回滚审计、轻量在线编辑提示）」**；不将 Google Docs 式多人同一秒同改一行并互看光标跳动列为当前/中期主轴。
-- **现存 `YjsSyncHub` 处置**：当前代码库中的 `apps/server/src/realtime/yjs-*`、`document_yjs_states`、`packages/sdk/src/yjs-sync-client.ts`、`packages/editor/src/core/yjs-prosemirror.ts`、`y-indexeddb` 及 `yjsOfflineEnabled` 偏好项属于**未接线且未投影 Markdown/FTS5 的半成品僵尸资产**。M1 先收紧其路由正则防止劫持 `/api/v1/sync/*`；待 M1–M4 新同步引擎通过全量混沌验证后，于 **M5 一次性彻底清淤下线**（同步更新 Mutation 靶点、Coverage 棘轮与 MCP 覆盖表）。
+- **现存 `YjsSyncHub` 处置**：当前代码库中的 `apps/server/src/realtime/yjs-*`、`packages/sdk/src/yjs-sync-client.ts`、`packages/editor/src/core/yjs-prosemirror.ts`、`y-indexeddb` 及 `yjsOfflineEnabled` 偏好项属于**未接线且未投影 Markdown/FTS5 的半成品僵尸资产**。M1 先收紧其路由正则防止劫持 `/api/v1/sync/*`；待 M1–M4 新同步引擎通过全量混沌验证后，于 **M5 一次性彻底清淤下线**（同步更新 Mutation 靶点、Coverage 棘轮与 MCP 覆盖表）。
 - **远期扩展门**：若未来团队 SaaS 阶段确需同屏实时光标共编，在 `Inkade Sync Engine` 之上叠加**无独立持久化负担的纯在线 Ephemeral Co-Editing Room**——仅在 ≥2 人同时在线打开同文档时从权威 Markdown 临时建房，空闲即序列化回标准 Markdown Revision 推进 `sync_seq`。
 
 ### ADR-SYNC-003（裁决点 2）：Desktop 双模式（远程自托管 + 可选零部署纯本地单机 Sidecar）
@@ -94,7 +94,7 @@
 | **A 类 · 双向核心同步层（12 张表 → 10 个聚合同步实体）** | `workspaces`、`spaces`、`documents`（**内嵌聚合 `document_tags` 与 `document_triage`**，含 `visibility IN ('user','tasks_inbox')`）、`outline_nodes`、`document_highlights`（含 `anchorStatus: "anchored" \| "orphaned"`）、`highlight_comments`、`document_templates`、`saved_views`、`space_property_schemas`、`user_preferences`（**严格按 `principalKey` 过滤，含最新 `appearance` 跨端外观分区，绝不跨主体下发**） | 全量增量 Pull + Outbox 批量 Push（服务端 SQL Scope Pushdown）；聚合根共分区（`doc:<id>` / `daily:<date>` / `topo:spaces`）+ `dependsOn` 因果序；长文按 `baseVersion` + `node-diff3` + `remark` AST 门禁；独立 `markdown_task.patch` 支撑任务页离线编辑；偏好按 `mergeUserPreferences` 分区合并。 |
 | **A' 类 · 客户端派生投影（2 张表，不反向 Push）** | `document_tasks`、`document_links` | Pull 校验 + 客户端离线直接复用 `@inkade/core` 纯函数本地重算；任务页编辑文章内 `- [ ]` 任务统一走 `markdown_task.patch` 语义操作而非覆写整篇；重复任务由服务端权威派生下一期 `taskSpawnedNextNodeId` 后 Pull 回显。 |
 | **B 类 · 单向按需缓存层（6 张表）** | `attachments`（元数据全同步 + 二进制 `/download` 分层 LRU）、`document_assets`（**同步时剥离无上限 `extractedPagesJson`**，`annotations_json` 支持按 `annotationId` 元素级合并 + 确定性 `noteNodeId`）、`document_artifacts`（`fallbackMarkdown` 离线可读，超 400KB `htmlSource` 走流式指针）、`ade_thread_bindings`、`calendar_events_cache`（近 60 天）、`context_packs` | 仅新上传附件 Blob 与 PDF 注释支持离线入队，其余只读缓存；客户端收到 `document`/`highlight` `del` 时同步本地级联清除全部子实体。 |
-| **C 类 · 纯服务端独占层（~24 张表，严禁下发）** | `api_tokens`、`project_scope_rules`、`audit_logs`、`mutation_batches`、`document_revisions`、`document_chunks`、`chunk_embeddings`、`ai_settings`（含 API Key）、`share_links`、`public_sites`、`rss_feeds`、`ingest_webhooks`、`agent_briefing_jobs/runs`、`thread_wake_events`、`bridge_sessions`、`document_yjs_states`、Better Auth 表 | `document_revisions` 留在服务端充当 3-Way Merge 共同祖先（修复 `wikilink-rebind.ts` `skipRevision: true` 保证 `v1` 祖先准确）；`sync_entity_checksums` 窄表（~18MB）在 SQLite 内为 `POST /sync/checksums` 提供 `<15ms / <1MB RAM` 分桶校验。 |
+| **C 类 · 纯服务端独占层（~23 张表，严禁下发）** | `api_tokens`、`project_scope_rules`、`audit_logs`、`mutation_batches`、`document_revisions`、`document_chunks`、`chunk_embeddings`、`ai_settings`（含 API Key）、`share_links`、`public_sites`、`rss_feeds`、`ingest_webhooks`、`agent_briefing_jobs/runs`、`thread_wake_events`、`bridge_sessions`、Better Auth 表 | `document_revisions` 留在服务端充当 3-Way Merge 共同祖先（修复 `wikilink-rebind.ts` `skipRevision: true` 保证 `v1` 祖先准确）；`sync_entity_checksums` 窄表（~18MB）在 SQLite 内为 `POST /sync/checksums` 提供 `<15ms / <1MB RAM` 分桶校验。 |
 
 ---
 

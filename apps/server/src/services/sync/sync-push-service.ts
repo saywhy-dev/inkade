@@ -14,7 +14,12 @@ import {
   type SyncPushRequest,
   type SyncPushResponse,
 } from "@inkade/core";
-import type { SyncClientIdAliasKey, SyncClientIdAliasRecord } from "@inkade/db";
+import type {
+  InkadeDbKernel,
+  SyncClientIdAliasKey,
+  SyncClientIdAliasRecord,
+} from "@inkade/db";
+import type { ServerLogger } from "../../logger.ts";
 import type { Principal } from "../../types.ts";
 import {
   createCommandPipeline,
@@ -46,10 +51,19 @@ import {
   createSyncGroupPrepareContext,
   type PendingClientAlias,
 } from "./sync-push-inline-refs.ts";
-import type { SyncOpHandledResult, SyncPushServiceDeps } from "./sync-push-entity-types.ts";
+import type {
+  SyncOpHandledResult,
+  SyncPushServiceDeps as BaseSyncPushServiceDeps,
+} from "./sync-push-entity-types.ts";
 import { createSyncProtocolVersionMismatchError } from "./protocol-mismatch.ts";
 
-export type { SyncPushServiceDeps };
+export interface SyncPushServiceDeps extends BaseSyncPushServiceDeps {
+  readonly logger?: ServerLogger | undefined;
+}
+
+type WorkspaceSyncState = Awaited<
+  ReturnType<InkadeDbKernel["syncAudit"]["ensureWorkspaceState"]>
+>;
 
 const APPLIED_MUTATION_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const APPLIED_MUTATION_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
@@ -164,71 +178,114 @@ export class SyncPushService {
       );
     };
 
-    for (const unit of units) {
-      if (unit.kind === "single") {
-        const slot = unit.slots[0];
-        if (!slot) continue;
-        const outcome = await this.processSingleMutation(
-          principal,
-          idempotencyClientKey,
-          aliasKey,
-          slot.envelope,
-          batchExecCtx,
-          onMutated,
-        );
-        results[slot.index] = outcome.result;
-      } else {
-        const groupId = unit.groupId;
-        if (!groupId) {
-          throw new InkadeError("INTERNAL_ERROR", "Atomic sync push group is missing groupId");
+    let primaryError: unknown;
+    try {
+      for (const unit of units) {
+        if (unit.kind === "single") {
+          const slot = unit.slots[0];
+          if (!slot) continue;
+          const outcome = await this.processSingleMutation(
+            principal,
+            idempotencyClientKey,
+            aliasKey,
+            slot.envelope,
+            batchExecCtx,
+            onMutated,
+          );
+          results[slot.index] = outcome.result;
+        } else {
+          const groupId = unit.groupId;
+          if (!groupId) {
+            throw new InkadeError("INTERNAL_ERROR", "Atomic sync push group is missing groupId");
+          }
+          const groupResults = await this.processAtomicGroup(
+            principal,
+            idempotencyClientKey,
+            aliasKey,
+            groupId,
+            unit.slots.map((s) => s.envelope),
+            batchExecCtx,
+            batchQueue,
+            onMutated,
+          );
+          unit.slots.forEach((slot, localIdx) => {
+            const groupResult = groupResults[localIdx];
+            if (groupResult) results[slot.index] = groupResult;
+          });
         }
-        const groupResults = await this.processAtomicGroup(
-          principal,
-          idempotencyClientKey,
-          aliasKey,
-          groupId,
-          unit.slots.map((s) => s.envelope),
-          batchExecCtx,
-          batchQueue,
-          onMutated,
-        );
-        unit.slots.forEach((slot, localIdx) => {
-          const groupResult = groupResults[localIdx];
-          if (groupResult) results[slot.index] = groupResult;
-        });
       }
+    } catch (error) {
+      primaryError = error;
     }
 
-    const finalState = await this.deps.kernel.syncAudit.ensureWorkspaceState(workspaceId);
-    // D3: the pipeline no longer emits a workspace-wide poke for sync mutations. Publish exactly
-    // one batch poke carrying the spaces actually touched, so restricted tokens can reject it.
-    if (mutatedAny && !batchExecCtx.suppressSse) {
-      batchQueue.enqueueEntityEvent({
-        type: "sync.poke",
-        workspaceId,
-        spaceId: null,
-        actorType: principal.actorType,
-        payload: {
-          syncSeq: finalState.currentSeq,
-          syncEpoch: finalState.syncEpoch,
-          reason: "sync_push",
-          affectedSpaceIds: [...affectedSpaceIds],
-        },
-      } as PublishableInkadeEvent);
+    let finalState: WorkspaceSyncState | undefined;
+    try {
+      finalState = await this.deps.kernel.syncAudit.ensureWorkspaceState(workspaceId);
+      // D3: the pipeline no longer emits a workspace-wide poke for sync mutations. Publish exactly
+      // one batch poke carrying the spaces actually touched, so restricted tokens can reject it.
+      if (mutatedAny && !batchExecCtx.suppressSse) {
+        batchQueue.enqueueEntityEvent({
+          type: "sync.poke",
+          workspaceId,
+          spaceId: null,
+          actorType: principal.actorType,
+          payload: {
+            syncSeq: finalState.currentSeq,
+            syncEpoch: finalState.syncEpoch,
+            reason: "sync_push",
+            affectedSpaceIds: [...affectedSpaceIds],
+          },
+        } as PublishableInkadeEvent);
+      }
+    } catch (error) {
+      this.deps.logger?.warn(
+        { err: error, workspaceId },
+        "Failed to resolve sync push workspace state or enqueue sync.poke",
+      );
+      if (primaryError === undefined) primaryError = error;
     }
+
     // Flushed once, strictly after every unit committed: an untouched queue (all replays/rejects)
     // publishes nothing, and a mutated batch publishes exactly one `reason: "sync_push"` poke.
-    await batchQueue.flush({
-      syncAudit: this.deps.kernel.syncAudit,
-      publish: (event) => {
-        this.deps.sseHub.publish(event);
-      },
-      ...(this.deps.onDocumentChanged !== undefined
-        ? { onDocumentChanged: this.deps.onDocumentChanged }
-        : {}),
-    });
+    try {
+      await batchQueue.flush({
+        syncAudit: this.deps.kernel.syncAudit,
+        publish: (event) => {
+          this.deps.sseHub.publish(event);
+        },
+        logger: this.deps.logger,
+        ...(this.deps.onDocumentChanged !== undefined
+          ? { onDocumentChanged: this.deps.onDocumentChanged }
+          : {}),
+      });
+    } catch (error) {
+      this.deps.logger?.warn(
+        { err: error, workspaceId },
+        "Failed to flush sync push post-commit queue",
+      );
+      if (primaryError === undefined) primaryError = error;
+    }
 
-    await this.releaseConsumedAssembledBlobs(workspaceId, req.mutations, results);
+    try {
+      await this.releaseConsumedAssembledBlobs(workspaceId, req.mutations, results);
+    } catch (error) {
+      this.deps.logger?.warn(
+        { err: error, workspaceId },
+        "Failed to release consumed sync push staged blobs",
+      );
+      if (primaryError === undefined) primaryError = error;
+    }
+
+    if (primaryError !== undefined) {
+      if (primaryError instanceof Error) throw primaryError;
+      throw new InkadeError(
+        "INTERNAL_ERROR",
+        typeof primaryError === "string" ? primaryError : "Sync push failed",
+      );
+    }
+    if (finalState === undefined) {
+      throw new InkadeError("INTERNAL_ERROR", "Sync push final workspace state is unavailable");
+    }
 
     return {
       protocolVersion: SYNC_MAX_PROTOCOL_VERSION,

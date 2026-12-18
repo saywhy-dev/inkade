@@ -18,7 +18,7 @@ import {
   type WebSyncSnapshotValue,
 } from "./WebSyncProvider.tsx";
 
-describe("Web ObjectReplicaController optimistic lifecycle, canonical ID swap, rollback, conflict & scoped invalidations", () => {
+describe("Web ObjectReplicaController canonical alias, conflict telemetry & scoped invalidations", () => {
   let harness: WebDomHarness | null = null;
 
   afterEach(() => {
@@ -28,7 +28,7 @@ describe("Web ObjectReplicaController optimistic lifecycle, canonical ID swap, r
     harness = null;
   });
 
-  it("handles optimistic create, pending overlay, canonical ID settlement, rollback, conflict tracking, and QueryClient scoped invalidations", async () => {
+  it("tracks conflict telemetry and canonical aliases while invalidating scoped QueryClient keys", async () => {
     harness = installWebDomHarness({ url: "http://localhost:3456/library", locale: "en-US" });
     const client = createTestInkadeClient((input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -92,7 +92,7 @@ describe("Web ObjectReplicaController optimistic lifecycle, canonical ID swap, r
       return (
         <div data-testid="replica-probe">
           {snapshotState
-            ? `opt=${snapshotState.replicaSnapshot.optimisticCount};ov=${snapshotState.replicaSnapshot.pendingOverlayCount};conf=${snapshotState.replicaSnapshot.conflictCount}`
+            ? `conf=${snapshotState.replicaSnapshot.conflictCount};redirs=${Object.keys(snapshotState.replicaSnapshot.canonicalRedirects).length}`
             : "none"}
         </div>
       );
@@ -116,94 +116,68 @@ describe("Web ObjectReplicaController optimistic lifecycle, canonical ID swap, r
       const tempDocId = asDocumentId("doc_tmp_local_1");
       const canonicalDocId = asDocumentId("doc_canonical_srv_1");
 
-      // 1. Optimistic create writes to replicaStore and emits scoped invalidations
+      // 1. Outbox aliases ingest canonical redirects without optimistic business state.
       invalidatedKeys.length = 0;
       await act(async () => {
-        await objectReplica.optimisticCreate({
-          entityType: "document",
-          clientEntityId: tempDocId,
-          spaceId,
-          scopeRootType: "document",
-          scopeRootId: tempDocId,
-          data: {
-            id: tempDocId,
-            spaceId,
-            title: "Optimistic Web Draft",
-            contentMarkdown: "Draft body",
-          },
-        });
-      });
-
-      expect(snapRef.current?.replicaSnapshot.optimisticCount).toBe(1);
-      expect(await runtime.replicaStore.getEntity("document", tempDocId)).not.toBeNull();
-      expect(invalidatedKeys).toContain(JSON.stringify(inkadeQueryKeys.document(tempDocId)));
-      expect(invalidatedKeys).toContain(JSON.stringify(inkadeQueryKeys.documentsPrefix()));
-
-      // 2. Pending overlay updates merged view before settlement
-      act(() => {
-        objectReplica.applyPendingOverlay("document", tempDocId, { title: "Overlaid Draft Title" });
-      });
-      const overlayView = await objectReplica.readEntityWithOverlay<{ title: string }>("document", tempDocId);
-      expect(overlayView?.hasPendingOverlay).toBe(true);
-      expect(overlayView?.data.title).toBe("Overlaid Draft Title");
-
-      // 3. Canonical ID settlement swaps temp ID to server canonical ID and invalidates both scopes
-      invalidatedKeys.length = 0;
-      await act(async () => {
-        await objectReplica.settleCanonicalId({
-          entityType: "document",
-          clientEntityId: tempDocId,
-          canonicalEntityId: canonicalDocId,
-        });
+        await runtime.outboxStore.putAlias("document", tempDocId, canonicalDocId);
+        await objectReplica.refreshFromStores();
       });
       expect(objectReplica.resolveEntityId("document", tempDocId)).toBe(canonicalDocId);
-      expect(snapRef.current?.replicaSnapshot.optimisticCount).toBe(0);
-      expect(snapRef.current?.replicaSnapshot.canonicalRedirects[`document:${tempDocId}`]).toBe(canonicalDocId);
-      expect(await runtime.replicaStore.getEntity("document", tempDocId)).toBeNull();
-      expect(await runtime.replicaStore.getEntity("document", canonicalDocId)).not.toBeNull();
-      const settledView = await objectReplica.readEntityWithOverlay<{ title: string }>("document", tempDocId);
-      expect(settledView?.resolvedEntityId).toBe(canonicalDocId);
-      expect(settledView?.data.title).toBe("Overlaid Draft Title");
-      expect(invalidatedKeys).toContain(JSON.stringify(inkadeQueryKeys.document(tempDocId)));
-      expect(invalidatedKeys).toContain(JSON.stringify(inkadeQueryKeys.document(canonicalDocId)));
+      expect(snapRef.current?.replicaSnapshot.canonicalRedirects[`document:${tempDocId}`]).toBe(
+        canonicalDocId,
+      );
 
-      // 4. Rollback removes optimistic entity & pending overlay cleanly
-      const rollbackDocId = asDocumentId("doc_tmp_rollback_2");
-      await act(async () => {
-        await objectReplica.optimisticCreate({
-          entityType: "document",
-          clientEntityId: rollbackDocId,
-          spaceId,
-          data: { id: rollbackDocId, spaceId, title: "Will Roll Back" },
-        });
-      });
-      expect(snapRef.current?.replicaSnapshot.optimisticCount).toBe(1);
+      // 2. Conflict telemetry normalizes through the canonical alias and invalidates its scope.
       invalidatedKeys.length = 0;
-      await act(async () => {
-        await objectReplica.rollbackOptimistic("document", rollbackDocId);
-      });
-      expect(snapRef.current?.replicaSnapshot.optimisticCount).toBe(0);
-      expect(await runtime.replicaStore.getEntity("document", rollbackDocId)).toBeNull();
-      expect(invalidatedKeys).toContain(JSON.stringify(inkadeQueryKeys.document(rollbackDocId)));
-
-      // 5. Conflict tracking & resolution + replicaStore delta automatic propagation
       act(() => {
         objectReplica.recordConflict({
           entityType: "document",
-          entityId: canonicalDocId,
+          entityId: tempDocId,
           mutationId: "mut_conflict_1",
           reason: "Overlapping edit detected",
           detectedAt: "2026-12-10T01:00:00.000Z",
         });
       });
       expect(snapRef.current?.replicaSnapshot.conflictCount).toBe(1);
-      expect((await objectReplica.readEntityWithOverlay("document", canonicalDocId))?.hasConflict).toBe(true);
+      expect(objectReplica.listConflicts("document")[0]?.entityId).toBe(canonicalDocId);
+      expect(invalidatedKeys).toContain(JSON.stringify(inkadeQueryKeys.document(canonicalDocId)));
 
+      // 3. Conflict resolution follows canonical aliases and clears telemetry.
       act(() => {
-        expect(objectReplica.resolveConflict("document", canonicalDocId)).toBe(true);
+        expect(objectReplica.resolveConflict("document", tempDocId)).toBe(true);
       });
       expect(snapRef.current?.replicaSnapshot.conflictCount).toBe(0);
+      expect(objectReplica.listConflicts("document")).toHaveLength(0);
 
+      // 4. Conflicts produced by outbox state carry the canonical ID and message fallback.
+      invalidatedKeys.length = 0;
+      await act(async () => {
+        await runtime.outboxStore.enqueue({
+          mutationId: "mut_conflict_outbox",
+          clientId: "cli_web_replica",
+          clientSeq: 1,
+          partitionKey: "doc",
+          dependsOn: [],
+          status: "conflict",
+          retryCount: 1,
+          nextRetryAt: 0,
+          createdAt: "2026-12-10T01:10:00.000Z",
+          updatedAt: "2026-12-10T01:11:00.000Z",
+          lastErrorMessage: "Outbox conflict",
+          op: {
+            op: "object.patch",
+            entityType: "document",
+            entityId: canonicalDocId,
+            patch: { title: "Conflict" },
+          },
+        });
+        await objectReplica.refreshFromStores();
+      });
+      expect(snapRef.current?.replicaSnapshot.conflictCount).toBe(1);
+      expect(objectReplica.listConflicts("document")[0]?.reason).toBe("Outbox conflict");
+      expect(objectReplica.listConflicts("document")[0]?.entityId).toBe(canonicalDocId);
+
+      // 5. Replica deltas from the observed store still invalidate scoped keys.
       invalidatedKeys.length = 0;
       await act(async () => {
         await runtime.replicaStore.applyEntriesMonotonic([

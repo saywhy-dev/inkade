@@ -5,6 +5,7 @@ import {
   SyncEngineProvider,
   useInkadeRealtimeSync,
   useOptionalSyncEngine,
+  useSyncEngineState,
   type ActiveEditorRebaseRegistry,
 } from "@inkade/sdk/react";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
@@ -19,6 +20,7 @@ import React, {
   useState,
   useSyncExternalStore,
 } from "react";
+import { setMobileProtocolMismatchBlocked } from "../api/mobile-client-factory.ts";
 import {
   createConfiguredInkadeClient,
   createDisconnectedInkadeClient,
@@ -283,6 +285,23 @@ function createMobileHydrationScheduler(
   };
 }
 
+function MobileProtocolMismatchGuardBridge(): null {
+  const syncState = useSyncEngineState();
+  const blocked = Boolean(
+    syncState?.protocolMismatchBlocked || syncState?.protocolMismatch?.blocked,
+  );
+  useEffect(() => {
+    setMobileProtocolMismatchBlocked(blocked);
+  }, [blocked]);
+  useEffect(
+    () => () => {
+      setMobileProtocolMismatchBlocked(false);
+    },
+    [],
+  );
+  return null;
+}
+
 export interface MobileSdkSyncProviderProps {
   readonly children: React.ReactNode;
   readonly queryClient?: QueryClient | undefined;
@@ -392,6 +411,7 @@ export function MobileSdkSyncProvider({
         replicaStore={activeSession?.observedReplicaStore ?? null}
         scheduleHydration={scheduleHydration}
       >
+        <MobileProtocolMismatchGuardBridge />
         <MobileForegroundRealtimeBridge
           appStateAdapter={appStateAdapter}
           isOnline={isOnline}

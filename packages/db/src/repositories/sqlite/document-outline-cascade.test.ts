@@ -414,7 +414,6 @@ describe("Document lifecycle, V2 polymorphic FK cascades, trust triggers, Outlin
         "document_seed_identities",
         "document_templates",
         "document_triage",
-        "document_yjs_states",
       ]);
 
       const guidanceDoc = await env.docRepo.createDocument(wsId, {

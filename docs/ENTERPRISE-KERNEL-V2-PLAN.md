@@ -234,7 +234,7 @@
 
 ### 1.3 首批 3 个强类型一等领域模块表
 1. **Module 1 · `Document`（彻底纯化 + Owner Attestation）**：
-   - `documents`：`visibility text NOT NULL DEFAULT 'user' CHECK (visibility IN ('user', 'system_hidden'))`（彻底删除 `'tasks_inbox'`）；新增 `owner_attested_at`、`owner_attested_by`、`owner_attested_hash`；保留 `document_revisions` / `document_triage` / `document_templates` / `document_assets` / `document_artifacts` / `document_yjs_states` / `share_links`。
+   - `documents`：`visibility text NOT NULL DEFAULT 'user' CHECK (visibility IN ('user', 'system_hidden'))`（彻底删除 `'tasks_inbox'`）；新增 `owner_attested_at`、`owner_attested_by`、`owner_attested_hash`；保留 `document_revisions` / `document_triage` / `document_templates` / `document_assets` / `document_artifacts` / `share_links`。
    - `outline_nodes`：物理删除全部 9 个 `task_*` 列 + `source_doc_id` + `source_highlight_id`，新增 `embedded_entity_type` / `embedded_entity_id`。
 2. **Module 2 · `Task`（滴答清单 + Linear for Agents 一等聚合根）**：
    ```sql
@@ -297,7 +297,7 @@
 
 ### 1.4 现存 50 张表全量去留签字台账（消除 v2.0 遗漏 14 表的风险）
 > Phase `M2-00a` 开工前必须跑 `SELECT name FROM sqlite_master WHERE type='table' ORDER BY name` 与下表 100% 核对，未登记表一律拒绝构建：
-- **原样保留（24 张）**：`workspaces`, `workspace_members`, `workspace_invitations`, `users`, `sessions`, `accounts`, `verifications`, `project_scope_rules`, `idempotency_keys`, `user_preferences`, `ai_settings`, `workspace_tags`, `document_revisions`, `document_triage`, `document_templates`, `document_assets`, `document_artifacts`, `document_yjs_states`, `share_links`, `bridge_sessions`, `calendar_subscriptions`, `calendar_events_cache`, `rss_feeds`, `ingest_webhooks`, `public_sites`, `sync_applied_mutations`, `sync_client_id_aliases`, `mutation_batches`, `chunk_embeddings`（注：实际含 29 张底座/业务保留表，按基线实查清单核销）。
+- **原样保留（28 张）**：`workspaces`, `workspace_members`, `workspace_invitations`, `users`, `sessions`, `accounts`, `verifications`, `project_scope_rules`, `idempotency_keys`, `user_preferences`, `ai_settings`, `workspace_tags`, `document_revisions`, `document_triage`, `document_templates`, `document_assets`, `document_artifacts`, `share_links`, `bridge_sessions`, `calendar_subscriptions`, `calendar_events_cache`, `rss_feeds`, `ingest_webhooks`, `public_sites`, `sync_applied_mutations`, `sync_client_id_aliases`, `mutation_batches`, `chunk_embeddings`（注：实际含 28 张底座/业务保留表，按基线实查清单核销）。
 - **原地升级泛化（12 张）**：`spaces`, `api_tokens`, `documents`, `outline_nodes`, `attachments`, `ade_thread_bindings`, `thread_wake_events`, `saved_views`, `context_packs`, `agent_briefing_jobs`, `agent_briefing_runs`, `audit_logs`, `sync_changelog`, `sync_entity_checksums`, `search_fts`（虚拟表）。
 - **物理删除并由 V2 替代（7 张）**：`document_tasks` → `tasks`；`document_tags` → `entity_tags`；`document_links` → `entity_links`；`document_highlights` + `highlight_comments` → `entity_comments`；`space_property_schemas` → `entity_property_schemas`；`document_chunks` → `entity_chunks`。
 - **全新引入（11 张）**：`entity_roots`, `workflow_states`, `task_sequence_counters`, `projects`, `project_milestones`, `tasks`, `task_reminders`, `focus_sessions`, `task_assignments`, `entity_attachments`, `entity_property_index`, `search_index`（以及上列替代后的 `entity_tags/links/comments/property_schemas/chunks`）。

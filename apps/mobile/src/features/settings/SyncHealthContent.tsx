@@ -9,6 +9,7 @@ import {
 } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
+import { DownloadMinimalisticIcon } from "@solar-icons/react-native/linear/download-minimalistic";
 import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
 import { ShieldWarningIcon } from "@solar-icons/react-native/linear/shield-warning";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
@@ -20,6 +21,7 @@ import {
   getActiveMobileSyncStores,
   mobileQueryClient,
 } from "../../api/client.ts";
+import { exportMobileProtocolMismatchEscapeArchive } from "../../api/mobile-session-adapter.ts";
 import { useDeadLetterController } from "../../api/useDeadLetterController.ts";
 import { DeadLetterQueueSection } from "../../components/DeadLetterQueueSection.tsx";
 import { HoldConfirmButton } from "../../components/HoldConfirmButton.tsx";
@@ -68,6 +70,7 @@ export function SyncHealthContent({
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const [recheckingProtocol, setRecheckingProtocol] = useState(false);
   const [discardingProtocol, setDiscardingProtocol] = useState(false);
+  const [exportingProtocol, setExportingProtocol] = useState(false);
   const [discardError, setDiscardError] = useState<string | null>(null);
   const [clearingCache, setClearingCache] = useState(false);
 
@@ -80,6 +83,7 @@ export function SyncHealthContent({
     syncState?.deadLetterCount ?? 0,
   );
   const protocolMismatchBlocked = mismatch.protocolMismatchBlocked;
+  const inactiveNamespaceDiagnostics = syncState?.inactiveNamespaceDiagnostics ?? [];
   const syncPhaseLabel = t(resolveSyncPhaseLabelKey(syncState?.phase));
   const lastSyncLabel = syncState?.lastSyncAt
     ? formatRelativeTime(syncState.lastSyncAt, { locale })
@@ -109,6 +113,30 @@ export function SyncHealthContent({
       setRecheckingProtocol(false);
     }
   }, [discardingProtocol, hapticsEnabled, mismatch, recheckingProtocol, showToast, t]);
+
+  const handleExportProtocolMismatch = useCallback(async (): Promise<void> => {
+    if (exportingProtocol || recheckingProtocol || discardingProtocol) return;
+    setExportingProtocol(true);
+    try {
+      const bundles = await mismatch.exportAllNamespaceEscapeBundles();
+      await exportMobileProtocolMismatchEscapeArchive({ bundles });
+      void triggerOutcomeHaptic(hapticsEnabled, "success");
+      showToast({ message: t("settings.exportZipSuccess"), tone: "success" });
+    } catch (err) {
+      void triggerOutcomeHaptic(hapticsEnabled, "error");
+      showToast({ message: formatErrorMessage(err, t), tone: "error" });
+    } finally {
+      setExportingProtocol(false);
+    }
+  }, [
+    discardingProtocol,
+    exportingProtocol,
+    hapticsEnabled,
+    mismatch,
+    recheckingProtocol,
+    showToast,
+    t,
+  ]);
 
   const handleDiscardProtocolMismatch = useCallback(async (): Promise<void> => {
     if (discardingProtocol) return;
@@ -195,6 +223,18 @@ export function SyncHealthContent({
             label: t("sync.statusError"),
             value: mismatch.blockedReason ?? "protocol_version_mismatch",
             valueColor: theme.colors.destructive,
+          },
+        ]
+      : []),
+    ...(!protocolMismatchBlocked && inactiveNamespaceDiagnostics.length > 0
+      ? [
+          {
+            testID: "mobile-inactive-namespace-diagnostics-row",
+            label: t("sync.protocolMismatchTitle"),
+            value: `${inactiveNamespaceDiagnostics[0]?.namespace ?? ""} · ${
+              inactiveNamespaceDiagnostics[0]?.blockedReasons[0] ?? "protocol_version_mismatch"
+            }`,
+            valueColor: theme.colors.warning,
           },
         ]
       : []),
@@ -302,10 +342,19 @@ export function SyncHealthContent({
                 onPress={() => void handleRecheckProtocol()}
               />
               <MobileButton
+                testID="mobile-protocol-export-btn"
+                size="lg"
+                loading={exportingProtocol}
+                disabled={recheckingProtocol || discardingProtocol || exportingProtocol}
+                icon={<DownloadMinimalisticIcon size={16} color={theme.colors.actionTint} />}
+                label={t("sync.protocolMismatchExportAction")}
+                onPress={() => void handleExportProtocolMismatch()}
+              />
+              <MobileButton
                 testID="mobile-protocol-discard-btn"
                 size="lg"
                 variant="destructive"
-                disabled={recheckingProtocol || discardingProtocol}
+                disabled={recheckingProtocol || discardingProtocol || exportingProtocol}
                 icon={<ShieldWarningIcon size={16} color={theme.colors.destructive} />}
                 label={t("settings.syncRebuildConfirmAction")}
                 onPress={handleConfirmDiscardAndReset}

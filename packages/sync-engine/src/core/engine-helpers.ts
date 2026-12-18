@@ -20,7 +20,11 @@ import type {
   SyncSearchDocInput,
 } from "../types/index.ts";
 import type { EngineMutableState, EngineRuntimeContext, SyncEngineOperationErrorCode } from "./engine-types.ts";
-import type { ProtocolMismatchBlockedReason, ProtocolMismatchReport } from "./protocol-mismatch-guard.ts";
+import type {
+  ProtocolMismatchBlockedReason,
+  ProtocolMismatchNamespaceReport,
+  ProtocolMismatchReport,
+} from "./protocol-mismatch-guard.ts";
 import { isQuotaExceededError as isCoreQuotaExceededError } from "./quota.ts";
 
 export const DEFAULT_LOCAL_DEBOUNCE_MS = 250;
@@ -353,6 +357,12 @@ export function resolveInitialOnline(explicitOnline: boolean | undefined): boole
   return true;
 }
 
+type EngineMutableStateWithInactiveDiagnostics = EngineMutableState & {
+  readonly inactiveNamespaceDiagnostics?: readonly ProtocolMismatchNamespaceReport[] | undefined;
+};
+
+const EMPTY_INACTIVE_NAMESPACE_DIAGNOSTICS: readonly ProtocolMismatchNamespaceReport[] = [];
+
 export function buildEngineStateSnapshot(
   namespace: string,
   clientId: string,
@@ -362,6 +372,9 @@ export function buildEngineStateSnapshot(
   const syncEpoch = state.cachedMeta?.syncEpoch ?? null;
   const lastSeq = state.cachedMeta?.lastSeq ?? 0;
   const bootstrapComplete = state.cachedMeta?.bootstrapComplete ?? false;
+  const inactiveNamespaceDiagnostics =
+    (state as EngineMutableStateWithInactiveDiagnostics).inactiveNamespaceDiagnostics ??
+    EMPTY_INACTIVE_NAMESPACE_DIAGNOSTICS;
   const prev = state.cachedStateSnapshot;
   if (
     prev !== null &&
@@ -387,7 +400,8 @@ export function buildEngineStateSnapshot(
     prev.droppedLegacyMutationsCount === state.droppedLegacyMutationsCount &&
     prev.protocolMismatchBlocked === state.protocolMismatchBlocked &&
     prev.blockedReason === state.blockedReason &&
-    prev.protocolMismatch === state.protocolMismatchReport
+    prev.protocolMismatch === state.protocolMismatchReport &&
+    prev.inactiveNamespaceDiagnostics === inactiveNamespaceDiagnostics
   ) {
     return prev;
   }
@@ -415,6 +429,7 @@ export function buildEngineStateSnapshot(
     protocolMismatchBlocked: state.protocolMismatchBlocked,
     blockedReason: state.blockedReason,
     protocolMismatch: state.protocolMismatchReport,
+    inactiveNamespaceDiagnostics,
   };
   state.cachedStateSnapshot = next;
   return next;

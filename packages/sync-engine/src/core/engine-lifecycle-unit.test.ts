@@ -388,13 +388,22 @@ describe("engine-lifecycle boundaries", () => {
         getLocalDraftCompatibilityInfos: () => [],
       },
     );
+    blockedCtx.state.started = true;
+    blockedCtx.state.online = true;
+    blockedCtx.state.isLeader = true;
     blockedCtx.state.protocolMismatchBlocked = true;
+    let recheckSyncCalls = 0;
+    const countRecheckSync = () => {
+      recheckSyncCalls += 1;
+      return Promise.resolve();
+    };
     const stillBlocked = await recheckEngineProtocolCompatibility(
       blockedCtx,
       protoTimers,
-      () => Promise.resolve(),
+      countRecheckSync,
     );
     expect(stillBlocked.blocked).toBe(true);
+    expect(recheckSyncCalls).toBe(0);
 
     const v3Outbox = new MemoryOutboxStore("ns_proto_v3");
     await v3Outbox.enqueue({
@@ -460,12 +469,25 @@ describe("engine-lifecycle boundaries", () => {
     });
     expect(protoTimers.fallbackPullTimer).toBeNull();
 
-    // Now unblocked: recheck with isLeader=false keeps timer null, then isLeader=true starts timer
-    await recheckEngineProtocolCompatibility(resetCtx, protoTimers, () => Promise.resolve());
+    // Now unblocked: recheck with isLeader=false keeps timer null, then isLeader=true starts timer.
+    // Also cover wasBlocked transition gating syncNow on online && isLeader && started.
+    await recheckEngineProtocolCompatibility(resetCtx, protoTimers, countRecheckSync);
     expect(protoTimers.fallbackPullTimer).toBeNull();
+    expect(recheckSyncCalls).toBe(0);
     resetCtx.state.isLeader = true;
-    await recheckEngineProtocolCompatibility(resetCtx, protoTimers, () => Promise.resolve());
+    await recheckEngineProtocolCompatibility(resetCtx, protoTimers, countRecheckSync);
     expect(protoTimers.fallbackPullTimer).not.toBeNull();
+    expect(recheckSyncCalls).toBe(0);
+
+    resetCtx.state.protocolMismatchBlocked = true;
+    resetCtx.state.online = false;
+    await recheckEngineProtocolCompatibility(resetCtx, protoTimers, countRecheckSync);
+    expect(recheckSyncCalls).toBe(0);
+
+    resetCtx.state.protocolMismatchBlocked = true;
+    resetCtx.state.online = true;
+    await recheckEngineProtocolCompatibility(resetCtx, protoTimers, countRecheckSync);
+    expect(recheckSyncCalls).toBe(1);
 
     protoTimers.stopFallbackPullTimer();
     const clearedReport = await confirmDiscardProtocolMismatchAndReset(
@@ -620,10 +642,32 @@ describe("engine-lifecycle boundaries", () => {
       createdAt: "2026-12-10T00:00:00.000Z",
       orphanedAt: null,
     });
+    await outbox.enqueue({
+      mutationId: "mut_lc_blocked_dep",
+      clientId: "cli_lc",
+      clientSeq: 2,
+      partitionKey: "doc:doc_lc_c",
+      dependsOn: ["mut_lc_conflict"],
+      op: {
+        op: "prose.patch",
+        documentId: asDocumentId("doc_lc_c"),
+        baseVersion: 1,
+        baseContentSha256: "0".repeat(64),
+        contentMarkdown: "y",
+        contentSha256: "b".repeat(64),
+        referencedAttachmentIds: [],
+      },
+      status: "blocked_by_dependency",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-10T00:00:01.000Z",
+      updatedAt: "2026-12-10T00:00:01.000Z",
+    });
     await refreshEngineState(ctx, new Set(), () =>
       buildEngineStateSnapshot(ctx.namespace, ctx.clientId, ctx.state),
     );
     expect(ctx.state.cachedCounts.conflictCount).toBe(1);
+    expect(ctx.state.cachedCounts.blockedCount).toBe(1);
     expect(ctx.state.cachedCounts.pendingBlobCount).toBe(2);
 
     timers.clearAllTimers();

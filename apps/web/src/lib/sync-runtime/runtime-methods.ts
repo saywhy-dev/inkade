@@ -30,6 +30,7 @@ import {
   buildEscapeZipBytes,
   triggerBrowserDownload,
 } from "../escape-export.ts";
+import { exportSupplementalEscapeDrafts } from "./web-session-lifecycle.ts";
 import { postSwNamespace, purgeSwAttachmentCache } from "../pwa-update.ts";
 import {
   detectSafariItpRisk,
@@ -186,7 +187,10 @@ async function exportEscapeZipArchive(
   engine: SyncEngine,
   exportOpts?: ExportEscapeOptions,
 ): Promise<Uint8Array> {
-  const bytes = buildEscapeZipBytes(await engine.exportEscapeBundle());
+  const bytes = buildEscapeZipBytes(
+    await engine.exportEscapeBundle(),
+    exportSupplementalEscapeDrafts(),
+  );
   if (exportOpts?.download !== false) {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     triggerBrowserDownload(
@@ -202,7 +206,10 @@ async function exportEscapeMarkdownFile(
   engine: SyncEngine,
   exportOpts?: ExportEscapeOptions,
 ): Promise<string> {
-  const markdown = buildEscapeMarkdownText(await engine.exportEscapeBundle());
+  const markdown = buildEscapeMarkdownText(
+    await engine.exportEscapeBundle(),
+    exportSupplementalEscapeDrafts(),
+  );
   if (exportOpts?.download !== false) {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     triggerBrowserDownload(
@@ -351,6 +358,7 @@ export function buildWebSyncRuntimeApi(args: {
       }),
     flushAndCloseForUpdate,
     exportEscapeBundle: () => engine.exportEscapeBundle(),
+    exportSupplementalEscapeDrafts: () => exportSupplementalEscapeDrafts(),
     exportEscapeZip: (exportOpts) => exportEscapeZipArchive(engine, exportOpts),
     exportEscapeMarkdown: (exportOpts) => exportEscapeMarkdownFile(engine, exportOpts),
     inspectDiagnostics,

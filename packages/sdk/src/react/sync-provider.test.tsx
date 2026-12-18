@@ -35,6 +35,7 @@ import {
   type AutoMergeReviewRecord,
   type OutboxMutationRecord,
   type StoredSyncEntity,
+  type SyncEngineState,
   type SyncTransport,
 } from "@inkade/sync-engine";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -407,6 +408,136 @@ function makeStoredEntity<T>(
     updatedAt: FIXED_TEST_ISO,
     data,
   };
+}
+
+function createRealtimeEngineState(
+  overrides: Partial<SyncEngineState> = {},
+): SyncEngineState {
+  return {
+    phase: "idle",
+    online: true,
+    isLeader: true,
+    namespace: TEST_NAMESPACE,
+    clientId: "cli_realtime_coalesce",
+    serverInstanceId: "srv_realtime_coalesce",
+    syncEpoch: "epoch_realtime_coalesce",
+    lastSeq: 1,
+    bootstrapComplete: true,
+    pendingCount: 0,
+    inFlightCount: 0,
+    conflictCount: 0,
+    deadLetterCount: 0,
+    pendingBlobCount: 0,
+    mergeReviewCount: 0,
+    lastSyncAt: null,
+    lastError: null,
+    quotaDegradedLevel: 0,
+    droppedLegacyMutationsCount: 0,
+    protocolMismatchBlocked: false,
+    ...overrides,
+  };
+}
+
+function createFakeRealtimeSyncContext(engineState: SyncEngineState): {
+  readonly syncContext: SyncEngineContextValue;
+  readonly pokes: { count: number };
+} {
+  const pokes = { count: 0 };
+  const engine = {
+    getState: () => engineState,
+    triggerPoke: () => {
+      pokes.count += 1;
+    },
+  } as unknown as SyncEngine;
+  return {
+    pokes,
+    syncContext: {
+      engine,
+      replicaStore: null,
+      outboxStore: null,
+      rebaseRegistry: createActiveEditorRebaseRegistry(),
+      recheckProtocolCompatibility: () => Promise.resolve(null),
+      confirmDiscardProtocolMismatchAndResetReplica: () => Promise.resolve(null),
+      exportAllNamespaceEscapeBundles: () => Promise.resolve([]),
+    },
+  };
+}
+
+function createSseClientForPayload(payload: string): ReturnType<typeof createInkadeClient> {
+  const encoder = new TextEncoder();
+  return createInkadeClient({
+    baseUrl: "http://127.0.0.1:3456",
+    token: "tok_realtime_coalesce",
+    fetch: () => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode(payload));
+        },
+      });
+      return Promise.resolve(
+        new Response(stream, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        }),
+      );
+    },
+  });
+}
+
+async function expectRealtimeFallbackInvalidation(
+  label: string,
+  engineState: SyncEngineState,
+): Promise<void> {
+  const queryClient = createTrackedQueryClient();
+  let invalidationCalls = 0;
+  const originalInvalidate = queryClient.invalidateQueries.bind(queryClient);
+  queryClient.invalidateQueries = (...args: Parameters<QueryClient["invalidateQueries"]>) => {
+    invalidationCalls += 1;
+    return originalInvalidate(...args);
+  };
+
+  const { syncContext } = createFakeRealtimeSyncContext(engineState);
+  const event = {
+    ...makeTestEventBase({ seq: 31 }),
+    type: "entity.changed" as const,
+    payload: {
+      entity: "document" as const,
+      action: "updated" as const,
+      entityId: "doc_fallback_1",
+    },
+  };
+  const sseClient = createSseClientForPayload(
+    `event: entity.changed\ndata: ${JSON.stringify(event)}\n\n`,
+  );
+  let received = 0;
+  function FallbackHarness(): null {
+    useInkadeRealtimeSync(queryClient, {
+      enabled: true,
+      onEvent: () => {
+        received += 1;
+      },
+    });
+    return null;
+  }
+
+  const mount = await mountInDom(
+    <QueryClientProvider client={queryClient}>
+      <InkadeSdkProvider client={sseClient} queryClient={queryClient}>
+        <SyncEngineContext.Provider value={syncContext}>
+          <FallbackHarness />
+        </SyncEngineContext.Provider>
+      </InkadeSdkProvider>
+    </QueryClientProvider>,
+  );
+  try {
+    await waitForCondition(() => received === 1, { label: `${label} realtime event received` });
+    await waitForCondition(() => invalidationCalls > 0, {
+      label: `${label} coarse invalidation fallback`,
+    });
+    expect(invalidationCalls).toBeGreaterThan(0);
+  } finally {
+    await mount.unmount();
+  }
 }
 
 function createOutboxRecord(
@@ -1929,6 +2060,253 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
     expect(triggerPokeBox.count).toBeGreaterThanOrEqual(1);
     const hydratedOutlineCheck = await readReplicaOutlineNodes(replicaStore, pokedDocId);
     expect(hydratedOutlineCheck).toEqual([]);
+  });
+
+  test("leader tab coalesces 5 entity.changed events within 50ms into one pull without coarse invalidations", async () => {
+    const queryClient = createTrackedQueryClient();
+    let invalidationCalls = 0;
+    const originalInvalidate = queryClient.invalidateQueries.bind(queryClient);
+    queryClient.invalidateQueries = (...args: Parameters<QueryClient["invalidateQueries"]>) => {
+      invalidationCalls += 1;
+      return originalInvalidate(...args);
+    };
+
+    const replicaStore = new MemoryReplicaStore(TEST_NAMESPACE);
+    const outboxStore = new MemoryOutboxStore(TEST_NAMESPACE);
+    const spaceId = asSpaceId("spc_burst_coalesce");
+    const docId = asDocumentId("doc_burst_coalesce");
+    await replicaStore.applyEntriesMonotonic(
+      [
+        makeStoredEntity("space", spaceId, makeTestSpace({ id: spaceId }), {
+          spaceId,
+          scopeRootType: "space",
+          scopeRootId: spaceId,
+          syncSeq: 1,
+        }),
+        makeStoredEntity(
+          "document",
+          docId,
+          makeTestDocument({ id: docId, spaceId, title: "Burst Doc", version: 1 }),
+          {
+            spaceId,
+            scopeRootType: "document",
+            scopeRootId: docId,
+            version: 1,
+            syncSeq: 2,
+          },
+        ),
+      ],
+      [],
+      { syncEpoch: "epoch_burst", lastSeq: 2, bootstrapComplete: true, bootstrapPhase: "ready" },
+    );
+    let pullCalls = 0;
+    const engine = new SyncEngine({
+      namespace: TEST_NAMESPACE,
+      replicaStore,
+      outboxStore,
+      leaderElector: new SingleTabLeaderElector(),
+      fallbackPullIntervalMs: 0,
+      localDebounceMs: 0,
+      initialOnline: true,
+      transport: createTestTransport({
+        pull: (req) => {
+          pullCalls += 1;
+          const nextSeq = req.lastSyncSeq + 1;
+          return Promise.resolve({
+            protocolVersion: SYNC_SCHEMA_VERSION,
+            entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
+            serverInstanceId: "srv_burst_1",
+            syncEpoch: "epoch_burst",
+            serverCurrentSeq: nextSeq,
+            scopeHash: "scope_1",
+            entries: [],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: nextSeq,
+            workspaceSchemaVersion: 1,
+          });
+        },
+      }),
+    });
+    enginesToStop.push(engine);
+    await engine.start();
+
+    expect(engine.getState().bootstrapComplete).toBe(true);
+    expect(engine.getState().online).toBe(true);
+    expect(engine.getState().isLeader).toBe(true);
+    expect(engine.getState().phase).toBe("idle");
+    expect(engine.getState().protocolMismatchBlocked).toBe(false);
+
+    const baselinePullCalls = pullCalls;
+    const triggerPokes = { count: 0 };
+    const origTriggerPoke = engine.triggerPoke.bind(engine);
+    engine.triggerPoke = (): void => {
+      triggerPokes.count += 1;
+      origTriggerPoke();
+    };
+
+    const events = Array.from({ length: 5 }, (_, index) => ({
+      ...makeTestEventBase({ seq: 10 + index }),
+      type: "entity.changed" as const,
+      payload: {
+        entity: "document" as const,
+        action: "updated" as const,
+        entityId: docId,
+      },
+    }));
+    const ssePayload = events
+      .map((event) => `event: entity.changed\ndata: ${JSON.stringify(event)}\n\n`)
+      .join("");
+    const sseClient = createSseClientForPayload(ssePayload);
+    let receivedEvents = 0;
+    const ctxRef: { current: SyncEngineContextValue | null } = { current: null };
+    function RealtimeBurstHarness(): null {
+      ctxRef.current = useOptionalSyncEngine();
+      useInkadeRealtimeSync(queryClient, {
+        enabled: true,
+        onEvent: () => {
+          receivedEvents += 1;
+        },
+      });
+      return null;
+    }
+
+    const mount = await mountInDom(
+      <QueryClientProvider client={queryClient}>
+        <InkadeSdkProvider client={sseClient} queryClient={queryClient}>
+          <SyncEngineProvider
+            engine={engine}
+            replicaStore={replicaStore}
+            outboxStore={outboxStore}
+            queryClient={queryClient}
+          >
+            <RealtimeBurstHarness />
+          </SyncEngineProvider>
+        </InkadeSdkProvider>
+      </QueryClientProvider>,
+    );
+    try {
+      await waitForCondition(() => receivedEvents === 5, {
+        label: "all five burst entity.changed events received",
+      });
+      // Event #1 arms pendingCatchupPull; events #2-#5 must still coalesce without coarse invalidations.
+      const ctx = expectDefined(ctxRef.current, "realtime sync context");
+      expect(ctx.realtimeFreshness?.getSnapshot().pendingCatchupPull).toBe(true);
+      expect(isRealtimeReplicaFresh(ctx)).toBe(false);
+      expect(invalidationCalls).toBe(0);
+
+      await waitForCondition(() => triggerPokes.count >= 1, {
+        label: "single debounced triggerPoke after burst",
+      });
+      await waitForCondition(() => pullCalls >= baselinePullCalls + 1, {
+        label: "pull triggered by coalesced burst",
+      });
+      expect(triggerPokes.count).toBe(1);
+      expect(pullCalls).toBe(baselinePullCalls + 1);
+      expect(invalidationCalls).toBe(0);
+    } finally {
+      await mount.unmount();
+    }
+  });
+
+  test("syncing leader phase coalesces 5 entity.changed events without coarse invalidations", async () => {
+    const queryClient = createTrackedQueryClient();
+    let invalidationCalls = 0;
+    const originalInvalidate = queryClient.invalidateQueries.bind(queryClient);
+    queryClient.invalidateQueries = (...args: Parameters<QueryClient["invalidateQueries"]>) => {
+      invalidationCalls += 1;
+      return originalInvalidate(...args);
+    };
+    const { syncContext, pokes } = createFakeRealtimeSyncContext(
+      createRealtimeEngineState({ phase: "syncing" }),
+    );
+    const events = Array.from({ length: 5 }, (_, index) => ({
+      ...makeTestEventBase({ seq: 40 + index }),
+      type: "entity.changed" as const,
+      payload: {
+        entity: "document" as const,
+        action: "updated" as const,
+        entityId: "doc_syncing_burst_1",
+      },
+    }));
+    const sseClient = createSseClientForPayload(
+      events.map((event) => `event: entity.changed\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+    );
+    let received = 0;
+    function SyncingBurstHarness(): null {
+      useInkadeRealtimeSync(queryClient, {
+        enabled: true,
+        onEvent: () => {
+          received += 1;
+        },
+      });
+      return null;
+    }
+    const mount = await mountInDom(
+      <QueryClientProvider client={queryClient}>
+        <InkadeSdkProvider client={sseClient} queryClient={queryClient}>
+          <SyncEngineContext.Provider value={syncContext}>
+            <SyncingBurstHarness />
+          </SyncEngineContext.Provider>
+        </InkadeSdkProvider>
+      </QueryClientProvider>,
+    );
+    try {
+      await waitForCondition(() => received === 5, {
+        label: "all five syncing-phase burst events received",
+      });
+      expect(invalidationCalls).toBe(0);
+      await waitForCondition(() => pokes.count >= 1, {
+        label: "single debounced poke for syncing-phase burst",
+      });
+      expect(pokes.count).toBe(1);
+      expect(invalidationCalls).toBe(0);
+    } finally {
+      await mount.unmount();
+    }
+  });
+
+  test("degraded_quota phase keeps coarse query invalidation fallback", async () => {
+    await expectRealtimeFallbackInvalidation(
+      "degraded_quota",
+      createRealtimeEngineState({ phase: "degraded_quota", quotaDegradedLevel: 3 }),
+    );
+  });
+
+  test("Follower tab (isLeader === false) keeps coarse query invalidation fallback", async () => {
+    await expectRealtimeFallbackInvalidation(
+      "follower",
+      createRealtimeEngineState({ isLeader: false }),
+    );
+  });
+
+  test("bootstrapping phase keeps coarse query invalidation fallback", async () => {
+    await expectRealtimeFallbackInvalidation(
+      "bootstrapping",
+      createRealtimeEngineState({ phase: "bootstrapping", bootstrapComplete: false }),
+    );
+  });
+
+  test("paused_session_expired and revoked phases keep coarse query invalidation fallback", async () => {
+    await expectRealtimeFallbackInvalidation(
+      "paused_session_expired",
+      createRealtimeEngineState({ phase: "paused_session_expired" }),
+    );
+    await expectRealtimeFallbackInvalidation(
+      "revoked",
+      createRealtimeEngineState({ phase: "revoked" }),
+    );
+  });
+
+  test("offline and protocolMismatchBlocked states keep coarse query invalidation fallback", async () => {
+    await expectRealtimeFallbackInvalidation(
+      "offline",
+      createRealtimeEngineState({ phase: "offline", online: false }),
+    );
+    await expectRealtimeFallbackInvalidation(
+      "protocolMismatchBlocked",
+      createRealtimeEngineState({ protocolMismatchBlocked: true }),
+    );
   });
 
   test("SSE sync.gap invalidates coarse caches and triggers SyncEngine.triggerPoke()", async () => {

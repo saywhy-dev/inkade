@@ -914,16 +914,6 @@ CREATE INDEX `idx_audit_logs_token` ON `audit_logs` (`workspace_id`,`token_id`);
 CREATE INDEX `idx_audit_logs_document` ON `audit_logs` (`workspace_id`,`document_id`,`created_at`);--> statement-breakpoint
 CREATE INDEX `idx_audit_logs_entity` ON `audit_logs` (`workspace_id`,`entity_type`,`entity_id`,`created_at`);--> statement-breakpoint
 CREATE INDEX `idx_audit_logs_workspace_batch` ON `audit_logs` (`workspace_id`,`batch_id`,`created_at`);--> statement-breakpoint
-CREATE TABLE `document_yjs_states` (
-	`document_id` text PRIMARY KEY NOT NULL,
-	`workspace_id` text NOT NULL,
-	`state_base64` text NOT NULL,
-	`updated_at` text NOT NULL,
-	FOREIGN KEY (`document_id`) REFERENCES `documents`(`id`) ON UPDATE no action ON DELETE cascade,
-	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade
-);
---> statement-breakpoint
-CREATE INDEX `idx_document_yjs_states_workspace` ON `document_yjs_states` (`workspace_id`);--> statement-breakpoint
 CREATE TABLE `mutation_batches` (
 	`id` text PRIMARY KEY NOT NULL,
 	`workspace_id` text NOT NULL,

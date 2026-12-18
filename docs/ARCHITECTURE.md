@@ -73,7 +73,7 @@
 ┌─────────────────────────────────────────────────────────────────────────┐
 │  packages/db (InkadeDbKernel + 7 领域 Stores) + packages/core           │
 │  • Single-baseline Migrations: 0000_enterprise_kernel.sql               │
-│    (65 张表 + 5 指导信任触发器) + 0001_fts5.sql (search_fts 10 列虚表)   │
+│    (64 张表 + 5 指导信任触发器) + 0001_fts5.sql (search_fts 10 列虚表)   │
 │  • Storage: SQLite (WAL + FTS5 + temp_store=MEMORY, bounded cache_size) │
 │  • Blobs:   Local FS [Self-Host]                   -> S3 / R2  [SaaS]   │
 └─────────────────────────────────────────────────────────────────────────┘
@@ -100,7 +100,7 @@
    - 服务装配只保留单一组合根 `apps/server/src/services/create-services.ts`（`createInkadeServices({ kernel, ... })` → `InkadeServices`，含 `commandPipeline`），注入 `InkadeDbKernel` 而非逐端口 cherry-picking；
    - 全部外部与内部写入口（REST、`/mcp`、Import Hub Pass 1/2、Sync V3 Push，以及 Briefing / Calendar / Ingest / PDF / AuditRollback 后台写入）收敛到去中心化 `CommandPipeline`（`apps/server/src/application/command-pipeline.ts`）：`run` / `runGroup` / `runBulkChunked`（`DEFAULT_BULK_CHUNK_SIZE = 50` + `setImmediate` 让出 + 外层 `PostCommitQueue` 合并一次 poke）；`pre-write-guards.ts` 承担 6 口 scope、属性 schema、内联 `#tag` 与 trustTier 校验，`post-commit.ts` 按 `(workspaceId, reason)` 合并 `sync.poke` 并保留 `reason`（`rest_write` 受限 Token 抑制不变）；
    - Drizzle Schema 清洁模块化于 `packages/db/src/schema/sqlite/*.ts`（8 个域模块由 `sqlite.ts` 统一导出：`workspace-auth`, `documents`, `entities-kernel`, `agent-collab`, `document-intel`, `sync-ops`, `extensions`, `work-items`）及 `packages/db/src/schema/auth-sqlite.ts`；
-   - 数据库结构由单基线迁移 `packages/db/drizzle/0000_enterprise_kernel.sql`（**65 张业务/内核/同步/认证表 + 5 个指导信任触发器**）与 `0001_fts5.sql`（`search_fts` 10 列虚表）单一生成，零历史增量补丁。
+   - 数据库结构由单基线迁移 `packages/db/drizzle/0000_enterprise_kernel.sql`（**64 张业务/内核/同步/认证表 + 5 个指导信任触发器**）与 `0001_fts5.sql`（`search_fts` 10 列虚表）单一生成，零历史增量补丁。
 
 ### 2.2 前端状态、工作台架构与多端适配
 
@@ -115,7 +115,7 @@
 
 ---
 
-## 3. Enterprise Kernel V2 三层领域模型与数据库 Schema（65 张表 + `search_fts` 虚表）
+## 3. Enterprise Kernel V2 三层领域模型与数据库 Schema（64 张表 + `search_fts` 虚表）
 
 所有内核实体强制从建表层携带 `workspace_id`，且所有支持标签、链接、评论、附件、自定义属性、分块检索与线程绑定的实体统一接入 `objects` 对象根（`id` 主键 + `UNIQUE(type_id, id)` 复合父键）；内置专表与零 DDL 的 `custom:*` 对象共享同一 Scope / FTS / 同步生命周期。
 
@@ -151,7 +151,7 @@
   - `search_index` 通过 `(entity_type, entity_id)` 外键级联于 `objects(type_id, id)`，记录 `entity_key`、`scope_root_id`、`project_id`、`space_id`、`trust_tier` 与 `trashed_at`；
   - `search_fts`（`0001_fts5.sql`）使用 `unicode61` 分词器，包含 10 列与 **7 个 `UNINDEXED` 元数据列**（`entity_key`, `workspace_id`, `entity_type`, `entity_id`, `scope_root_id`, `space_id`, `entity_subtype`；检索列为 `title`, `body`, `tokens`），由 `bun run check:fts-schema` 守护 `MATCH` / `bm25` / `snippet` 合法列索引。
 - **迁移目标种子身份**：`document_seed_identities` 由服务端播种时写入 `seed_key`、`seed_version` 与文档/大纲原始 SHA-256 指纹，任何正文、标题、标签、大纲节点或版本号变更都会让指纹永久失配；迁移预检仅据此区分 `truly_empty` / `pristine_seeded_only` / `has_user_content`，绝不按标题识别或删除用户文档。`INKADE_SKIP_SEED=true` 以结构-only 空库启动，供 `blank_remote` 直通。
-- **审计、同步与支撑基础设施**：`document_revisions`、`audit_logs`（含 `audit_undo_payload_json` CHECK `<= 65536` 字节）、`document_templates`、`saved_views`、`context_packs`、`document_artifacts`、`document_assets`、`ade_thread_bindings`、`thread_wake_events`、`agent_briefing_jobs`、`agent_briefing_runs`、`bridge_sessions`、`document_triage`、`calendar_subscriptions`、`calendar_events_cache`、`sync_applied_mutations`、`sync_changelog`、`sync_client_id_aliases`、`sync_entity_checksums`、`sync_workspace_state` 等共 65 张 SQLite 表（含 Better Auth 认证表 `users`, `sessions`, `accounts`, `verifications`）。
+- **审计、同步与支撑基础设施**：`document_revisions`、`audit_logs`（含 `audit_undo_payload_json` CHECK `<= 65536` 字节）、`document_templates`、`saved_views`、`context_packs`、`document_artifacts`、`document_assets`、`ade_thread_bindings`、`thread_wake_events`、`agent_briefing_jobs`、`agent_briefing_runs`、`bridge_sessions`、`document_triage`、`calendar_subscriptions`、`calendar_events_cache`、`sync_applied_mutations`、`sync_changelog`、`sync_client_id_aliases`、`sync_entity_checksums`、`sync_workspace_state` 等共 64 张 SQLite 表（含 Better Auth 认证表 `users`, `sessions`, `accounts`, `verifications`）。
 
 ---
 
@@ -195,7 +195,7 @@
 1. **三类零 DOM 生命周期控制器（`packages/sdk/src/controllers/{session-lifecycle,draft-safety,object-replica}.ts`）**：
    - **`SessionLifecycleController`（`sessionGeneration` 代际栅栏与物理擦除）**：以单调递增 `generation` 与持久化 `PersistedGenerationFence` 阻断休眠标签/旧会话的滞后写入及共享协调不可用时的非隔离写入；通过 `beginVoluntaryExit` / `completeVoluntaryExit`（含写入冻结、二次风险重检与经校验备份导出 `exportVerifiedBackup`）与 `handleAuthEvent` 强制吊销擦除，仅隔离纯本地 `local_standalone` 个人草稿供 `exportIsolatedPersonalDraftsZip` 逃生恢复，物理销毁受管控命名空间并记录 `quarantinedNamespaces` 与 `cleanup_failed` 重试围栏。
    - **`DraftSafetyController`（挂起刷盘与崩溃草稿恢复）**：以 `dirtyRevision` / `acknowledgedRevision` / `clearedRevision` 单调版本状态机追踪草稿，支持防抖写入、平台挂起/退出事件（`handlePlatformSuspend` 覆盖 `pagehide` / `visibilitychange` / `app_background` / `app_inactive` 与 `sign_out`）去重刷盘（`flushNow` / `flushEntityNow`），以及重启后 `recoverDraft` / `recoverAllDrafts` / `resolveRecoveredDraft` 恢复闭环。
-   - **`ObjectReplicaController`（缓存快照与作用域失效）**：维护引用稳定的缓存快照 `ObjectReplicaSnapshot`（`cachedSnapshot`），统一收敛乐观创建、服务端规范 ID 归并回填与回滚（`optimisticCreate` / `settleCanonicalId` / `rollbackOptimistic`）、待推叠层合并读视图（`applyPendingOverlay` / `readEntityWithOverlay`）、冲突追踪，以及由 `handleSyncEngineState` / `handleReplicaChange` 驱动 `InvalidationSink` 的作用域查询失效。
+   - **`ObjectReplicaController`（遥测快照与作用域失效）**：维护引用稳定的缓存快照 `ObjectReplicaSnapshot`（`cachedSnapshot`），仅保留零 DOM 遥测职责：从 outbox 别名与冲突状态收敛 `canonicalRedirects` / 冲突追踪（`syncFromOutboxState` / `recordConflict` / `resolveConflict`），并由 `handleSyncEngineState` / `handleReplicaChange` 驱动 `InvalidationSink` 的作用域查询失效；不再承载乐观创建、待推叠层读视图或规范 ID 结算等业务状态（`optimisticCreate` / `settleCanonicalId` / `rollbackOptimistic` / `applyPendingOverlay` / `readEntityWithOverlay` 已物理删除），并禁用 `Object.setPrototypeOf` 原型改写，改由 `SyncRuntimeCoordinator` 显式类型化委托全部必需与可选 Store 方法。
 2. **Mobile 原生 `InkadeOfflineShellModule.releaseSqliteDbPath()` 5 步拆解（`apps/mobile/src/storage/sync-sqlite-store.ts` `deleteMobileSyncNamespacePhysically` + `InkadeOfflineShellModule.{swift,kt}`）**：
    - **Step 1**：`await releaseNativeSqlitePathForTeardown()` 递增 `nativePathGeneration` 栅栏滞后 `configure`，并串行调用原生 `releaseSqliteDbPath()` 释放 iOS `WKURLSchemeHandler` / Android `WebViewAssetLoader` 持有的只读 `sqliteDbPath` 句柄引用；
    - **Step 2**：`interruptSync()` 中断注册在目标命名空间上的活跃同步引擎；

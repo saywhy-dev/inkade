@@ -15,6 +15,7 @@ import {
   getSharedMobileHttpTransport,
   mobileEditorRebaseRegistry,
   mobileQueryClient,
+  setMobileProtocolMismatchBlocked,
 } from "./mobile-client-factory.ts";
 import {
   executeSignOutWithLifecycle,
@@ -123,9 +124,12 @@ export const mobileOfflineSyncController: OfflineSyncController = createOfflineS
   },
   onProtocolMismatchBlocked: () => {
     useAppStore.getState().showToast({
-      message: inkadeT("sync.statusError"),
+      message: inkadeT("mobile.offline.protocolBlockedNotice"),
       tone: "error",
     });
+  },
+  onProtocolMismatchGuardChange: (blocked) => {
+    setMobileProtocolMismatchBlocked(blocked);
   },
   onAuthAction: async (action) => {
     const outcome = await handleMobileAuthLifecycleEvent(action);

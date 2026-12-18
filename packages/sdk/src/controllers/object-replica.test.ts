@@ -4,7 +4,9 @@ import type {
   CustomEntityType,
   DocumentId,
   EntityAttachmentId,
+  LinkId,
   OpenEntityType,
+  OutlineNodeId,
   ProjectId,
   SpaceId,
   TaskId,
@@ -13,11 +15,14 @@ import {
   MemoryOutboxStore,
   MemoryReplicaStore,
   type OutboxMutationRecord,
-  type StoredSyncEntity,
   type SyncEngineState,
 } from "@inkade/sync-engine";
 import { inkadeQueryKeys, queryCollectionKey } from "../query-keys.ts";
-import { ObjectReplicaController, type ReplicaInvalidationEvent } from "./object-replica.ts";
+import {
+  ObjectReplicaController,
+  type ObjectReplicaSnapshot,
+  type ReplicaInvalidationEvent,
+} from "./object-replica.ts";
 
 class RecordingInvalidationSink {
   readonly keys: (readonly unknown[])[] = [];
@@ -61,187 +66,178 @@ function makeSyncState(overrides: Partial<SyncEngineState> = {}): SyncEngineStat
   };
 }
 
+function makeConflictMutation(
+  mutationId: string,
+  op: OutboxMutationRecord["op"],
+  overrides: Partial<OutboxMutationRecord> = {},
+): OutboxMutationRecord {
+  return {
+    mutationId,
+    clientId: "c1",
+    clientSeq: 1,
+    partitionKey: "p1",
+    dependsOn: [],
+    op,
+    status: "conflict",
+    retryCount: 1,
+    nextRetryAt: 0,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:02:00.000Z",
+    ...overrides,
+  };
+}
+
 describe("ObjectReplicaController", () => {
-  test("supports optimisticCreate, canonical ID settlement redirect, dual invalidation, and rollback", async () => {
-    const replicaStore = new MemoryReplicaStore("ns_opt");
-    const outboxStore = new MemoryOutboxStore("ns_opt");
+  test("tracks canonical aliases and conflict telemetry from outbox state", async () => {
+    const replicaStore = new MemoryReplicaStore("ns_telemetry");
+    const outboxStore = new MemoryOutboxStore("ns_telemetry");
     const sink = new RecordingInvalidationSink();
     let nowMs = 1_700_000_000_000;
-    const events: ReplicaInvalidationEvent[] = [];
-
     const controller = new ObjectReplicaController({
       replicaStore,
       outboxStore,
       invalidationSink: sink,
       now: () => nowMs,
     });
-    controller.subscribeInvalidations((ev) => events.push(ev));
-
-    const tempId = "cli_doc_tmp_1" as DocumentId;
-    const canonicalId = "doc_01JCANONICAL" as DocumentId;
-
-    const entry = await controller.optimisticCreate({
-      entityType: "document",
-      clientEntityId: tempId,
-      spaceId: "spc_1" as SpaceId,
-      data: { title: "Local Note", kind: "article", contentMarkdown: "hello" },
-    });
-
-    expect(entry.settled).toBe(false);
-    expect(controller.getSnapshot().optimisticCount).toBe(1);
-    expect(sink.hasKey(inkadeQueryKeys.document(tempId))).toBe(true);
-    expect(sink.hasKey(inkadeQueryKeys.documentsPrefix())).toBe(true);
-
-    const viewBeforeSettle = await controller.readEntityWithOverlay("document", tempId);
-    expect(viewBeforeSettle?.resolvedEntityId).toBe(tempId);
-    expect(viewBeforeSettle?.isOptimistic).toBe(true);
-    expect(viewBeforeSettle?.hasPendingOverlay).toBe(true);
-    expect(viewBeforeSettle?.data.title).toBe("Local Note");
-
-    sink.clear();
-    nowMs += 5000;
-    await controller.settleCanonicalId({
-      entityType: "document",
-      clientEntityId: tempId,
-      canonicalEntityId: canonicalId,
-      syncSeq: 42,
-      version: 1,
-    });
-
-    expect(controller.resolveEntityId("document", tempId)).toBe(canonicalId);
-    expect(controller.getSnapshot().optimisticCount).toBe(0);
-    expect(controller.getSnapshot().canonicalRedirects[`document:${tempId}`]).toBe(canonicalId);
-    // Both temp and canonical keys are invalidated atomically
-    expect(sink.hasKey(inkadeQueryKeys.document(tempId))).toBe(true);
-    expect(sink.hasKey(inkadeQueryKeys.document(canonicalId))).toBe(true);
-
-    expect(await replicaStore.getEntity("document", tempId)).toBeNull();
-    const canonicalStored = await replicaStore.getEntity("document", canonicalId);
-    expect(canonicalStored?.syncSeq).toBe(42);
-
-    const redirectedView = await controller.readEntityWithOverlay("document", tempId);
-    expect(redirectedView?.resolvedEntityId).toBe(canonicalId);
-    expect(redirectedView?.isOptimistic).toBe(false);
-
-    // Rollback removes temp entity from store and tracking
-    const rollbackTemp = "cli_doc_rollback" as DocumentId;
-    await controller.optimisticCreate({
-      entityType: "document",
-      clientEntityId: rollbackTemp,
-      data: { title: "Discard Me" },
-    });
-    expect(await replicaStore.getEntity("document", rollbackTemp)).not.toBeNull();
-
-    sink.clear();
-    await controller.rollbackOptimistic("document", rollbackTemp);
-    expect(await replicaStore.getEntity("document", rollbackTemp)).toBeNull();
-    expect(await controller.readEntityWithOverlay("document", rollbackTemp)).toBeNull();
-    expect(sink.hasKey(inkadeQueryKeys.document(rollbackTemp))).toBe(true);
-    expect(events.length).toBeGreaterThanOrEqual(3);
-  });
-
-  test("manages pending overlays, conflict tracking, and outbox/store synchronization", async () => {
-    const replicaStore = new MemoryReplicaStore("ns_overlay");
-    const outboxStore = new MemoryOutboxStore("ns_overlay");
-    const controller = new ObjectReplicaController({ replicaStore, outboxStore });
+    const snapshots: ObjectReplicaSnapshot[] = [];
+    controller.subscribe((snap) => snapshots.push(snap));
 
     const docId = "doc_1" as DocumentId;
-    await replicaStore.applyEntriesMonotonic([
-      {
-        key: `document:${docId}`,
-        entityType: "document",
-        entityId: docId,
-        spaceId: "spc_1" as SpaceId,
-        scopeRootType: null,
-        scopeRootId: null,
-        syncSeq: 5,
-        version: 2,
-        updatedAt: "2026-01-01T00:00:00.000Z",
-        data: { title: "Server Title", summary: "Original" },
-      },
-    ]);
+    await outboxStore.putAlias("document", "cli_old", docId);
+    await outboxStore.putAlias("document", "cli_same", "cli_same");
 
-    controller.applyPendingOverlay("document", docId, { title: "Pending Title" });
-    expect(controller.getPendingOverlay("document", docId)).toEqual({ title: "Pending Title" });
-
-    const view = await controller.readEntityWithOverlay("document", docId);
-    expect(view?.hasPendingOverlay).toBe(true);
-    expect(view?.data).toEqual({ title: "Pending Title", summary: "Original" });
-
-    controller.recordConflict({
-      entityType: "document",
+    const conflictDetail = {
       entityId: docId,
-      mutationId: "mut_1",
+      serverVersion: 3,
+      serverContentMarkdown: "server",
+      localContentMarkdown: "local",
+      baseVersion: 2,
       reason: "VERSION_CONFLICT",
-      detectedAt: "2026-01-01T00:01:00.000Z",
-    });
-    expect(controller.listConflicts("document")).toHaveLength(1);
-    expect(controller.listConflicts("task")).toHaveLength(0);
-    expect((await controller.readEntityWithOverlay("document", docId))?.hasConflict).toBe(true);
-
-    expect(controller.resolveConflict("document", docId)).toBe(true);
-    expect(controller.resolveConflict("document", docId)).toBe(false);
-    expect(controller.clearPendingOverlay("document", docId)).toBe(true);
-    expect(controller.getPendingOverlay("document", docId)).toBeNull();
-    expect((await controller.readEntityWithOverlay("document", docId))?.data).toEqual({
-      title: "Server Title",
-      summary: "Original",
-    });
-
-    // Outbox ingestion across mutation families + aliases
-    await outboxStore.putAlias("document", "cli_old", "doc_canonical");
-    const mutations: OutboxMutationRecord[] = [
-      {
-        mutationId: "m1",
-        clientId: "c1",
-        clientSeq: 1,
-        partitionKey: "p1",
-        dependsOn: [],
-        status: "pending",
-        retryCount: 0,
-        nextRetryAt: 0,
-        createdAt: "2026-01-01T00:00:00.000Z",
-        updatedAt: "2026-01-01T00:00:00.000Z",
-        op: {
-          op: "object.patch",
-          entityType: "document",
-          entityId: "cli_old" as DocumentId,
-          patch: { title: "Aliased Pending Edit" },
-        },
-      },
-      {
-        mutationId: "m2",
-        clientId: "c1",
-        clientSeq: 2,
-        partitionKey: "p1",
-        dependsOn: [],
-        status: "conflict",
-        retryCount: 1,
-        nextRetryAt: 0,
-        createdAt: "2026-01-01T00:00:00.000Z",
-        updatedAt: "2026-01-01T00:02:00.000Z",
-        lastErrorMessage: "Conflict on doc",
-        op: {
+      detectedAt: "2026-01-01T00:03:00.000Z",
+    };
+    await outboxStore.enqueue(
+      makeConflictMutation(
+        "m_detail",
+        {
           op: "prose.patch",
-          documentId: docId,
-          baseVersion: 2,
+          documentId: "cli_old" as DocumentId,
+          baseVersion: 1,
           baseContentSha256: "a".repeat(64),
           referencedAttachmentIds: [],
           contentMarkdown: "local markdown",
         },
-      },
-    ];
-    for (const m of mutations) {
-      await outboxStore.enqueue(m);
-    }
+        { conflictDetail },
+      ),
+    );
+    await outboxStore.enqueue(
+      makeConflictMutation(
+        "m_message",
+        {
+          op: "object.patch",
+          entityType: "task",
+          entityId: "tsk_1" as TaskId,
+          patch: { title: "Task" },
+        },
+        { lastErrorMessage: "Task version conflict" },
+      ),
+    );
+    await outboxStore.enqueue(
+      makeConflictMutation("m_default", {
+        op: "relation.mutate",
+        relation: "entity_link",
+        action: "delete",
+        entityId: "lnk_1" as LinkId,
+      }),
+    );
+    await outboxStore.enqueue(
+      makeConflictMutation(
+        "m_pending",
+        {
+          op: "object.patch",
+          entityType: "task",
+          entityId: "tsk_pending" as TaskId,
+          patch: { title: "Pending" },
+        },
+        { status: "pending" },
+      ),
+    );
+
+    // 1. refreshFromStores ingests aliases + conflict telemetry (non-conflict mutations skipped)
+    await controller.refreshFromStores();
+    expect(controller.resolveEntityId("document", "cli_old")).toBe(docId);
+    expect(controller.resolveEntityId("document", "cli_same")).toBe("cli_same");
+    expect(controller.getSnapshot().canonicalRedirects).toEqual({ "document:cli_old": docId });
+    expect(controller.getSnapshot().conflictCount).toBe(3);
+    expect(snapshots.length).toBeGreaterThan(0);
+
+    const documentConflict = controller.listConflicts("document")[0];
+    expect(documentConflict?.entityId).toBe(docId);
+    expect(documentConflict?.reason).toBe("VERSION_CONFLICT");
+    expect(documentConflict?.detectedAt).toBe("2026-01-01T00:03:00.000Z");
+    expect(documentConflict?.detail?.serverVersion).toBe(3);
+
+    const taskConflict = controller.listConflicts("task")[0];
+    expect(taskConflict?.reason).toBe("Task version conflict");
+    expect(taskConflict?.detectedAt).toBe("2026-01-01T00:02:00.000Z");
+    expect(taskConflict?.detail).toBeUndefined();
+
+    const linkConflict = controller.listConflicts("entity_link")[0];
+    expect(linkConflict?.reason).toBe("Sync conflict");
+    expect(controller.listConflicts("project")).toHaveLength(0);
+
+    // 2. Snapshot identity is referentially stable until telemetry changes
+    const stable = controller.getSnapshot();
+    expect(Object.is(stable, controller.getSnapshot())).toBe(true);
+
+    // 3. Manual conflict records normalize through canonical aliases and invalidate scoped keys
+    nowMs += 5000;
+    sink.clear();
+    controller.recordConflict({
+      entityType: "document",
+      entityId: "cli_old",
+      mutationId: "mut_manual",
+      reason: "Manual conflict",
+      detectedAt: "2026-01-01T00:04:00.000Z",
+    });
+    const manualConflict = controller
+      .listConflicts("document")
+      .find((conflict) => conflict.mutationId === "mut_manual");
+    expect(manualConflict?.entityId).toBe(docId);
+    expect(controller.listConflicts("document")).toHaveLength(1);
+    expect(sink.hasKey(inkadeQueryKeys.document(docId))).toBe(true);
+    expect(controller.getSnapshot().lastInvalidatedAt).toBe(new Date(nowMs).toISOString());
+    expect(Object.is(stable, controller.getSnapshot())).toBe(false);
+
+    expect(controller.resolveConflict("document", "cli_old")).toBe(true);
+    expect(controller.resolveConflict("document", "cli_old")).toBe(false);
+    expect(controller.listConflicts("document")).toHaveLength(0);
+
+    // 4. Empty outbox state clears stale conflicts but keeps canonical aliases
+    controller.syncFromOutboxState([]);
+    expect(controller.getSnapshot().conflictCount).toBe(0);
+    expect(controller.getSnapshot().canonicalRedirects).toEqual({ "document:cli_old": docId });
+
+    // 5. Alias chains resolve transitively and cycles fail closed without hanging
+    controller.syncFromOutboxState([], [
+      { entityType: "task", clientEntityId: "task_a", canonicalEntityId: "task_b" },
+      { entityType: "task", clientEntityId: "task_b", canonicalEntityId: "task_c" },
+      { entityType: "document", clientEntityId: "doc_a", canonicalEntityId: "doc_b" },
+      { entityType: "document", clientEntityId: "doc_b", canonicalEntityId: "doc_a" },
+    ]);
+    expect(controller.resolveEntityId("task", "task_a")).toBe("task_c");
+    expect(controller.resolveEntityId("document", "doc_a")).toBe("doc_a");
+    expect(controller.resolveEntityId("document", "doc_missing")).toBe("doc_missing");
+  });
+
+  test("refreshFromStores without an outbox store emits telemetry without throwing", async () => {
+    const controller = new ObjectReplicaController();
+    const snapshots: ObjectReplicaSnapshot[] = [];
+    controller.subscribe((snap) => snapshots.push(snap));
 
     await controller.refreshFromStores();
-    expect(controller.resolveEntityId("document", "cli_old")).toBe("doc_canonical");
-    expect(controller.getPendingOverlay("document", "doc_canonical")).toEqual({
-      title: "Aliased Pending Edit",
-    });
-    expect(controller.listConflicts("document")).toHaveLength(1);
-    expect(controller.listConflicts("document")[0]?.reason).toBe("Conflict on doc");
+    expect(snapshots).toHaveLength(1);
+    expect(controller.getSnapshot().conflicts).toEqual([]);
+    expect(controller.getSnapshot().canonicalRedirects).toEqual({});
   });
 
   test("emits scoped invalidations for Sync V3 built-in types, custom:* types, object_type, and object_blob canonical blobId", () => {
@@ -474,140 +470,89 @@ describe("ObjectReplicaController", () => {
     expect(sink.hasKey(inkadeQueryKeys.documentsPrefix())).toBe(true);
   });
 
-  test("covers opt-out store persistence flags, orphan object_blob/attachment_meta, outbox ops & unknown custom fallback", async () => {
-    const replicaStore = new MemoryReplicaStore("ns_extra");
+  test("covers every Sync V3 mutation family for conflict telemetry plus orphan attachment fallbacks", () => {
     const sink = new RecordingInvalidationSink();
-    const controller = new ObjectReplicaController({ replicaStore, invalidationSink: sink });
+    const controller = new ObjectReplicaController({ invalidationSink: sink });
 
-    // applyToStore: false, persistToStore: false with explicit canonicalEntity, deleteFromStore: false
-    await controller.optimisticCreate({
-      entityType: "task",
-      clientEntityId: "cli_t1",
-      data: { title: "Local task" },
-      applyToStore: false,
-    });
-    expect(await replicaStore.getEntity("task", "cli_t1")).toBeNull();
-
-    // Unpushed optimistic item stays in pendingOverlays across empty outbox sync
-    controller.syncFromOutboxState([]);
-    expect(controller.getPendingOverlay("task", "cli_t1")).toEqual({ title: "Local task" });
-
-    const canonicalTask: StoredSyncEntity<{ readonly title: string }> = {
-      key: "task:tsk_canon",
-      entityType: "task",
-      entityId: "tsk_canon",
-      spaceId: "spc_1" as SpaceId,
-      scopeRootType: null,
-      scopeRootId: null,
-      syncSeq: 99,
-      version: 2,
-      updatedAt: "2026-01-01T00:00:00.000Z",
-      data: { title: "Canonical task" },
-    };
-    await controller.settleCanonicalId({
-      entityType: "task",
-      clientEntityId: "cli_t1",
-      canonicalEntityId: "tsk_canon",
-      canonicalEntity: canonicalTask,
-      persistToStore: false,
-    });
-    expect(controller.getPendingOverlay("task", "tsk_canon")).toBeNull();
-    expect(await replicaStore.getEntity("task", "tsk_canon")).toBeNull();
-
-    await controller.optimisticCreate({
-      entityType: "task",
-      clientEntityId: "cli_t2",
-      data: { title: "Keep in store" },
-    });
-    await controller.rollbackOptimistic("task", "cli_t2", { deleteFromStore: false });
-    expect(await replicaStore.getEntity("task", "cli_t2")).not.toBeNull();
-
-    // All Sync V3 mutation families in syncFromOutboxState + non-pending status skipped
     const ops: OutboxMutationRecord[] = [
-      {
-        mutationId: "mo1",
-        clientId: "c1",
-        clientSeq: 1,
-        partitionKey: "p1",
-        dependsOn: [],
-        status: "in_flight",
-        retryCount: 0,
-        nextRetryAt: 0,
-        createdAt: "2026-01-01T00:00:00.000Z",
-        updatedAt: "2026-01-01T00:00:00.000Z",
-        op: {
-          op: "object.lifecycle",
-          entityType: "task",
-          entityId: "tsk_canon" as TaskId,
-          transition: "archive",
-        },
-      },
-      {
-        mutationId: "mo2",
-        clientId: "c1",
-        clientSeq: 2,
-        partitionKey: "p1",
-        dependsOn: [],
-        status: "blocked_by_dependency",
-        retryCount: 0,
-        nextRetryAt: 0,
-        createdAt: "2026-01-01T00:00:00.000Z",
-        updatedAt: "2026-01-01T00:00:00.000Z",
-        op: {
-          op: "relation.mutate",
-          relation: "object_blob",
-          action: "bind",
-          entityId: "eat_1" as EntityAttachmentId,
-          blobId: "att_5" as AttachmentId,
-          targetType: "document",
-          targetId: "doc_1",
-          role: "attachment",
-        },
-      },
-      {
-        mutationId: "mo3",
-        clientId: "c1",
-        clientSeq: 3,
-        partitionKey: "p1",
-        dependsOn: [],
-        status: "pending",
-        retryCount: 0,
-        nextRetryAt: 0,
-        createdAt: "2026-01-01T00:00:00.000Z",
-        updatedAt: "2026-01-01T00:00:00.000Z",
-        op: {
-          op: "prose.patch",
-          documentId: "doc_prose" as DocumentId,
-          baseVersion: 1,
-          baseContentSha256: "a".repeat(64),
-          referencedAttachmentIds: [],
-          contentBlobSha256: "b".repeat(64),
-        },
-      },
-      {
-        mutationId: "mo4",
-        clientId: "c1",
-        clientSeq: 4,
-        partitionKey: "p1",
-        dependsOn: [],
-        status: "applied" as OutboxMutationRecord["status"],
-        retryCount: 0,
-        nextRetryAt: 0,
-        createdAt: "2026-01-01T00:00:00.000Z",
-        updatedAt: "2026-01-01T00:00:00.000Z",
-        op: {
+      makeConflictMutation("mo_upsert", {
+        op: "object.upsert",
+        entityType: "project",
+        entityId: "prj_up" as ProjectId,
+        payload: { spaceId: "spc_1" as SpaceId, name: "Upserted" },
+      }),
+      makeConflictMutation("mo_patch", {
+        op: "object.patch",
+        entityType: "document",
+        entityId: "doc_patch" as DocumentId,
+        patch: { title: "Patched" },
+      }),
+      makeConflictMutation("mo_lifecycle", {
+        op: "object.lifecycle",
+        entityType: "task",
+        entityId: "tsk_life" as TaskId,
+        transition: "archive",
+      }),
+      makeConflictMutation("mo_prose", {
+        op: "prose.patch",
+        documentId: "doc_prose" as DocumentId,
+        baseVersion: 1,
+        baseContentSha256: "a".repeat(64),
+        referencedAttachmentIds: [],
+        contentMarkdown: "local markdown",
+      }),
+      makeConflictMutation("mo_outline", {
+        op: "outline.batch",
+        entityId: "doc_outline" as DocumentId,
+        operations: [],
+      }),
+      makeConflictMutation("mo_blob", {
+        op: "relation.mutate",
+        relation: "object_blob",
+        action: "bind",
+        entityId: "eat_1" as EntityAttachmentId,
+        blobId: "att_5" as AttachmentId,
+        targetType: "document",
+        targetId: "doc_1",
+        role: "attachment",
+      }),
+      makeConflictMutation("mo_link", {
+        op: "relation.mutate",
+        relation: "entity_link",
+        action: "create",
+        entityId: "lnk_1" as LinkId,
+        input: { srcType: "document", srcId: "doc_1", dstType: "document", dstId: "doc_2" },
+      }),
+      makeConflictMutation("mo_daily", {
+        op: "daily.append",
+        entityId: "daily:2026-01-01",
+        date: "2026-01-01",
+        nodeId: "nod_daily" as OutlineNodeId,
+        input: { contentMarkdown: "Daily note" },
+      }),
+      makeConflictMutation(
+        "mo_blocked",
+        {
           op: "object.upsert",
           entityType: "project",
           entityId: "prj_applied" as ProjectId,
-          payload: { spaceId: "spc_1" as SpaceId, name: "Applied should not overlay" },
+          payload: { spaceId: "spc_1" as SpaceId, name: "Applied" },
         },
-      },
+        { status: "blocked_by_dependency" },
+      ),
     ];
+
     controller.syncFromOutboxState(ops);
-    expect(controller.getPendingOverlay("task", "tsk_canon")).toEqual({ lifecycle: "archive" });
-    expect(controller.getPendingOverlay("object_blob", "eat_1")?.blobId).toBe("att_5");
-    expect(controller.getPendingOverlay("document", "doc_prose")).toEqual({});
-    expect(controller.getPendingOverlay("project", "prj_applied")).toBeNull();
+    expect(controller.listConflicts().map((c) => `${c.entityType}:${c.entityId}`).sort()).toEqual([
+      "document:daily:2026-01-01",
+      "document:doc_outline",
+      "document:doc_patch",
+      "document:doc_prose",
+      "entity_link:lnk_1",
+      "object_blob:eat_1",
+      "project:prj_up",
+      "task:tsk_life",
+    ]);
 
     // Empty objectId + missing target on object_blob & attachment_meta & builtin matrix completion
     sink.clear();
@@ -641,26 +586,6 @@ describe("ObjectReplicaController", () => {
     expect(sink.hasKey(inkadeQueryKeys.entitiesQueryPrefix())).toBe(true);
   });
 
-  test("[P0-4] getSnapshot returns referentially stable Object.is cache until state changes", () => {
-    const controller = new ObjectReplicaController();
-    const s0 = controller.getSnapshot();
-    const s1 = controller.getSnapshot();
-    expect(Object.is(s0, s1)).toBe(true);
-
-    controller.applyPendingOverlay("document", "doc_snap_1", { title: "Updated" });
-    const s2 = controller.getSnapshot();
-    expect(Object.is(s1, s2)).toBe(false);
-    expect(s2.pendingOverlayCount).toBe(1);
-    const s3 = controller.getSnapshot();
-    expect(Object.is(s2, s3)).toBe(true);
-
-    controller.clearPendingOverlay("document", "doc_snap_1");
-    const s4 = controller.getSnapshot();
-    expect(Object.is(s3, s4)).toBe(false);
-    expect(s4.pendingOverlayCount).toBe(0);
-    expect(Object.is(s4, controller.getSnapshot())).toBe(true);
-  });
-
   test("[P1-3] attachInvalidationSink returns safe unsubscribe that ignores superseded sinks", () => {
     const controller = new ObjectReplicaController();
     const sinkA = new RecordingInvalidationSink();
@@ -688,67 +613,71 @@ describe("ObjectReplicaController", () => {
     expect(sinkB.keys).toHaveLength(0);
   });
 
-  test("[P1-6] syncFromOutboxState drops stale aliased clientKey overlays and reset invalidates business prefixes", async () => {
+  test("handleLocalProjection projects documents and outline nodes, tolerating store errors and empty events", async () => {
+    const replicaStore = new MemoryReplicaStore("ns_projection");
+    const docId = "doc_projected" as DocumentId;
+    await replicaStore.applyEntriesMonotonic([
+      {
+        key: `document:${docId}`,
+        entityType: "document",
+        entityId: docId,
+        spaceId: "spc_1" as SpaceId,
+        scopeRootType: "document",
+        scopeRootId: docId,
+        syncSeq: 5,
+        version: 2,
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        data: { title: "Projected" },
+      },
+    ]);
     const sink = new RecordingInvalidationSink();
-    const controller = new ObjectReplicaController({ invalidationSink: sink });
+    const controller = new ObjectReplicaController({ replicaStore });
 
-    // Case A: alias lands before settleCanonicalId and no pending mutation remains
-    await controller.optimisticCreate({
-      entityType: "document",
-      clientEntityId: "tmp_alias_early",
-      data: { title: "Temp Create" },
-    });
-    expect(controller.getSnapshot().pendingOverlayCount).toBe(1);
-
-    controller.syncFromOutboxState(
-      [],
-      [],
-      [{ entityType: "document", clientEntityId: "tmp_alias_early", canonicalEntityId: "doc_real_early" }],
+    const event = await controller.handleLocalProjection(
+      {
+        kind: "merge_review_rollback",
+        action: "rollback_merge_review",
+        documentIds: [docId],
+        outlineNode: { nodeId: "nod_projected", documentId: docId },
+      },
+      sink,
     );
-    expect(controller.getSnapshot().pendingOverlayCount).toBe(0);
-    expect(controller.getPendingOverlay("document", "tmp_alias_early")).toBeNull();
-    expect(controller.getPendingOverlay("document", "doc_real_early")).toBeNull();
-    expect(controller.getSnapshot().optimisticIds).toEqual([]);
+    expect(event?.reason).toBe("merge_review_rollback");
+    expect(event?.entityTypes).toContain("document");
+    expect(event?.entityTypes).toContain("outline_node");
+    expect(sink.hasKey(inkadeQueryKeys.document(docId))).toBe(true);
+    expect(sink.hasKey(inkadeQueryKeys.outlineNodes(docId))).toBe(true);
 
-    // Case B: alias lands before settleCanonicalId WITH an active pending mutation on clientEntityId
-    await controller.optimisticCreate({
-      entityType: "document",
-      clientEntityId: "tmp_alias_active",
-      data: { title: "Original Temp" },
+    expect(
+      await controller.handleLocalProjection({
+        kind: "conflict_resolution",
+        action: "keep_local",
+        documentIds: [],
+      }),
+    ).toBeNull();
+
+    // Replica store failures must degrade to projection without entity payloads
+    const throwingReplicaStore = new MemoryReplicaStore("ns_projection_throw");
+    throwingReplicaStore.getEntity = () => Promise.reject(new Error("replica unavailable"));
+    const throwingController = new ObjectReplicaController({
+      replicaStore: throwingReplicaStore,
     });
-    controller.syncFromOutboxState(
-      [
-        {
-          mutationId: "mut_pending_alias",
-          clientId: "c1",
-          clientSeq: 10,
-          partitionKey: "p1",
-          dependsOn: [],
-          status: "pending",
-          retryCount: 0,
-          nextRetryAt: 0,
-          createdAt: "2026-01-01T00:00:00.000Z",
-          updatedAt: "2026-01-01T00:00:00.000Z",
-          op: {
-            op: "object.patch",
-            entityType: "document",
-            entityId: "tmp_alias_active" as DocumentId,
-            patch: { title: "Patched Over Alias" },
-          },
-        },
-      ],
-      [],
-      [{ entityType: "document", clientEntityId: "tmp_alias_active", canonicalEntityId: "doc_real_active" }],
+    const degraded = await throwingController.handleLocalProjection(
+      { kind: "conflict_resolution", action: "accept_server", documentIds: [docId] },
+      sink,
     );
-    expect(controller.getSnapshot().pendingOverlayCount).toBe(1);
-    expect(controller.getSnapshot().optimisticIds).toContain("document:tmp_alias_active");
-    expect(controller.getPendingOverlay("document", "doc_real_active")).toEqual({
-      title: "Patched Over Alias",
-    });
+    expect(degraded?.entityTypes).toEqual(["document"]);
+  });
 
-    // Reset invalidations via handleReplicaChange({ reset: true }) & handleSyncEngineState transitions
-    sink.clear();
-    controller.handleReplicaChange({ reset: true, reason: "replica_reset" });
+  test("[P1-6] handleReplicaChange reset invalidates business prefixes and resolves entity types", () => {
+    const controller = new ObjectReplicaController();
+    const resetSink = new RecordingInvalidationSink();
+    const events: ReplicaInvalidationEvent[] = [];
+    controller.subscribeInvalidations((event) => events.push(event));
+
+    const resetEvent = controller.handleReplicaChange({ reset: true, reason: "replica_reset" }, resetSink);
+    expect(resetEvent.reason).toBe("replica_reset");
+    expect(resetEvent.entityTypes).toEqual([]);
     for (const key of [
       inkadeQueryKeys.documentsPrefix(),
       inkadeQueryKeys.documentPrefix(),
@@ -760,21 +689,20 @@ describe("ObjectReplicaController", () => {
       inkadeQueryKeys.entitiesQueryPrefix(),
       inkadeQueryKeys.viewQueryPrefix(),
     ]) {
-      expect(sink.hasKey(key)).toBe(true);
+      expect(resetSink.hasKey(key)).toBe(true);
     }
+    expect(events).toHaveLength(1);
+    expect(events[0]?.queryKeys.length).toBeGreaterThan(0);
 
-    sink.clear();
-    controller.handleSyncEngineState(
-      makeSyncState({ phase: "bootstrapping", lastSeq: 12, bootstrapComplete: true }),
-      makeSyncState({ phase: "bootstrapping", lastSeq: 12, bootstrapComplete: true }),
-    );
-    controller.handleSyncEngineState(makeSyncState({ phase: "idle", lastSeq: 12, bootstrapComplete: true }));
-    expect(sink.hasKey(inkadeQueryKeys.documentsPrefix())).toBe(true);
-    expect(sink.hasKey(queryCollectionKey("custom-object"))).toBe(true);
-
-    sink.clear();
-    controller.handleSyncEngineState(makeSyncState({ phase: "idle", lastSeq: 2, bootstrapComplete: true }));
-    expect(sink.hasKey(inkadeQueryKeys.tasksPrefix())).toBe(true);
-    expect(sink.hasKey(inkadeQueryKeys.projectsPrefix())).toBe(true);
+    const attachedSink = new RecordingInvalidationSink();
+    controller.attachInvalidationSink(attachedSink);
+    const deltaEvent = controller.handleReplicaChange({
+      upserts: [{ entityType: "task", entityId: "tsk_delta" }],
+      deletes: [{ entityType: "project", entityId: "prj_delta" }],
+    });
+    expect(deltaEvent.reason).toBe("replica_delta");
+    expect([...deltaEvent.entityTypes].sort()).toEqual(["project", "task"]);
+    expect(attachedSink.hasKey(inkadeQueryKeys.task("tsk_delta" as TaskId))).toBe(true);
+    expect(attachedSink.hasKey(inkadeQueryKeys.project("prj_delta" as ProjectId))).toBe(true);
   });
 });

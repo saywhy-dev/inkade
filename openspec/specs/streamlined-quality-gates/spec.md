@@ -38,3 +38,10 @@ Removing `apps/web/src/features/threads/` and `apps/mobile/src/features/threads/
 #### Scenario: Detecting an unmigrated cross-module import or dangling `/threads` target
 - **WHEN** `typecheck`, `check:knip`, or Playwright E2E runs with any remaining import into deleted `features/threads/` or stale `/threads` navigation
 - **THEN** the gate fails immediately before phase sign-off
+
+### Requirement: Ghost-Table Removal and Cancellable Daily Store Trigger
+The SQLite baseline SHALL drop unused `document_yjs_states` (65 to 64 tables), and `GlobalCommandPalette` SHALL trigger daily serendipity via timed/cancellable workspace store readiness state (`dailyBodyMounted`) instead of `MutationObserver` DOM polling.
+
+#### Scenario: Fresh database omits ghost table and daily serendipity cancels cleanly without DOM polling
+- **WHEN** migrations initialize a workspace and a cancelled `/daily` navigation runs via `GlobalCommandPalette`
+- **THEN** `document_yjs_states` is absent from DDL/schema/inline migrations/tests, and cancelled navigation clears pending serendipity via `dailyBodyMounted` store state without `MutationObserver` DOM polling

@@ -5,6 +5,7 @@ import type {
   LocalReplicaStore,
   OutboxEscapeBundle,
   ProtocolMismatchBlockedReason,
+  ProtocolMismatchNamespaceReport,
   ProtocolMismatchReport,
   SyncEngine,
   SyncEngineState,
@@ -44,6 +45,7 @@ export interface SyncProtocolMismatchController {
   readonly protocolMismatchBlocked: boolean;
   readonly blockedReason: ProtocolMismatchBlockedReason | null;
   readonly protocolMismatch: ProtocolMismatchReport | null;
+  readonly inactiveNamespaceDiagnostics: readonly ProtocolMismatchNamespaceReport[];
   readonly recheckProtocolCompatibility: () => Promise<ProtocolMismatchReport | null>;
   readonly confirmDiscardProtocolMismatchAndResetReplica: (input: {
     readonly confirmDiscard: true;
@@ -84,6 +86,8 @@ export interface SyncEngineContextValue {
   }) => Promise<ProtocolMismatchReport | null>;
   readonly exportAllNamespaceEscapeBundles: () => Promise<readonly OutboxEscapeBundle[]>;
 }
+
+const EMPTY_INACTIVE_NAMESPACE_DIAGNOSTICS: readonly ProtocolMismatchNamespaceReport[] = [];
 
 export const SyncEngineContext = createContext<SyncEngineContextValue | null>(null);
 
@@ -692,6 +696,8 @@ export function useSyncProtocolMismatch(): SyncProtocolMismatchController {
   );
   const blockedReason = syncState?.blockedReason ?? syncState?.protocolMismatch?.primaryReason ?? null;
   const protocolMismatch = syncState?.protocolMismatch ?? null;
+  const inactiveNamespaceDiagnostics =
+    syncState?.inactiveNamespaceDiagnostics ?? EMPTY_INACTIVE_NAMESPACE_DIAGNOSTICS;
 
   const recheckProtocolCompatibility =
     ctx?.recheckProtocolCompatibility ?? RECHECK_PROTOCOL_COMPATIBILITY_NOOP;
@@ -705,6 +711,7 @@ export function useSyncProtocolMismatch(): SyncProtocolMismatchController {
       protocolMismatchBlocked,
       blockedReason,
       protocolMismatch,
+      inactiveNamespaceDiagnostics,
       recheckProtocolCompatibility,
       confirmDiscardProtocolMismatchAndResetReplica,
       exportAllNamespaceEscapeBundles,
@@ -713,6 +720,7 @@ export function useSyncProtocolMismatch(): SyncProtocolMismatchController {
       blockedReason,
       confirmDiscardProtocolMismatchAndResetReplica,
       exportAllNamespaceEscapeBundles,
+      inactiveNamespaceDiagnostics,
       protocolMismatch,
       protocolMismatchBlocked,
       recheckProtocolCompatibility,

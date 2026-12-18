@@ -163,7 +163,7 @@ describe("protocol-mismatch-guard unit coverage", () => {
     expect(report.primaryReason).toBe("legacy_uncommitted_drafts");
     // Because activeReplica is stamped V2, forceVersionMismatch treats every draft in ns_active as incompatible.
     expect(report.totalUncommittedDrafts).toBe(5);
-    expect(report.totalPendingBlobs).toBe(3);
+    expect(report.totalPendingBlobs).toBe(2);
     expect(report.needsDisposableReplicaReset).toBe(false);
     expect(report.namespaces[0]?.detectedProtocolVersion).toBe(2);
     expect(report.namespaces[0]?.blockedReasons).toEqual([
@@ -192,6 +192,55 @@ describe("protocol-mismatch-guard unit coverage", () => {
     });
     expect(v3DraftReport.blocked).toBe(true);
     expect(v3DraftReport.totalUncommittedDrafts).toBe(1);
+  });
+
+
+  test("computes blocking state and totals strictly from the active namespace while preserving inactive diagnostics", async () => {
+    const activeOutbox = new MemoryOutboxStore("ns_active_only");
+    const activeReplica = new MemoryReplicaStore("ns_active_only");
+    await activeReplica.putMeta(makeMeta({ protocolVersion: SYNC_SCHEMA_VERSION }));
+    const inactiveOutbox = new MemoryOutboxStore("ns_inactive_only");
+    const inactiveReplica = new MemoryReplicaStore("ns_inactive_only");
+    await inactiveOutbox.enqueue(
+      makeOutboxMutation("mut_inactive_v2", {
+        kind: "document.update_content",
+        entityId: DOC_ID,
+        baseVersion: 1,
+        contentMarkdown: "old",
+      } as unknown as OutboxMutationRecord["op"]),
+    );
+    await inactiveReplica.putMeta(makeMeta({ protocolVersion: 2 }));
+
+    const report = await scanPersistedNamespacesForProtocolMismatch({
+      activeNamespace: {
+        namespace: "ns_active_only",
+        outboxStore: activeOutbox,
+        replicaStore: activeReplica,
+      },
+      inactiveNamespaces: [
+        {
+          namespace: "ns_inactive_only",
+          protocolVersion: 2,
+          outboxStore: inactiveOutbox,
+          replicaStore: inactiveReplica,
+        },
+      ],
+    });
+
+    expect(report.blocked).toBe(false);
+    expect(report.primaryReason).toBeNull();
+    expect(report.recoveryActions).toEqual([]);
+    expect(report.totalIncompatibleMutations).toBe(0);
+    expect(report.totalIncompatibleConflicts).toBe(0);
+    expect(report.totalUncommittedDrafts).toBe(0);
+    expect(report.totalPendingBlobs).toBe(0);
+    expect(report.namespaces).toHaveLength(2);
+    expect(report.namespaces[1]).toMatchObject({
+      namespace: "ns_inactive_only",
+      active: false,
+      incompatibleMutationCount: 1,
+    });
+    expect(report.namespaces[1]?.blockedReasons).toContain("legacy_outbox_mutations");
   });
 
   test("triggers disposable replica reset for clean mismatched or unversioned active replicas, but never for fresh uninitialized ones", async () => {

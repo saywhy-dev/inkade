@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { InkadeEvent, WorkspaceId } from "@inkade/core";
+import type { SyncEnginePhase } from "@inkade/sync-engine";
 import { useEffect, useRef, useState } from "react";
 import type { FetchCredentials, FetchLike } from "../client.ts";
 import { dispatchEntityInvalidation } from "../entity-invalidation-dispatch.ts";
@@ -250,6 +251,8 @@ export function startInkadeRealtimeSyncSubscription({
   );
 }
 
+const HEALTHY_COALESCE_PHASES: ReadonlySet<SyncEnginePhase> = new Set(["idle", "syncing"]);
+
 /**
  * Headless zero-DOM React hook subscribing to Inkade SSE events, updating TanStack Query caches,
  * triggering `SyncEngine.triggerPoke()` on `sync.poke` and `sync.gap`, tracking reconnection attempts, and
@@ -368,12 +371,12 @@ export function useInkadeRealtimeSync(
         const engine = syncEngineRef.current;
         if (!engine) return false;
         const engineState = engine.getState();
-        const freshness = realtimeFreshnessRef.current?.getSnapshot();
         return (
           engineState.bootstrapComplete &&
           engineState.online &&
-          engineState.phase === "idle" &&
-          !freshness?.pendingCatchupPull
+          engineState.isLeader &&
+          !engineState.protocolMismatchBlocked &&
+          HEALTHY_COALESCE_PHASES.has(engineState.phase)
         );
       },
     });

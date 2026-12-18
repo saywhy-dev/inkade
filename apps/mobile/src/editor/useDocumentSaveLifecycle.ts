@@ -13,7 +13,6 @@ import type { ActiveEditorRebaseEvent, SyncEngineState } from "@inkade/sync-engi
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { triggerOutcomeHaptic } from "../lib/haptics.ts";
-import { useOptionalMobileObjectReplicaController } from "../providers/MobileSdkSyncProvider.tsx";
 import { useAppStore } from "../store/app-store.ts";
 import {
   clearCrashDraft,
@@ -158,7 +157,6 @@ function useDocumentSaveMutations(args: {
   } = args;
   const { t } = useInkadeTranslation();
   const showToast = useAppStore((s) => s.showToast);
-  const replicaController = useOptionalMobileObjectReplicaController();
 
   const saveContentMutation = useLocalFirstSaveDocumentContent({
     onError: () => showToast({ message: t("document.saveFailed"), tone: "error" }),
@@ -175,9 +173,6 @@ function useDocumentSaveMutations(args: {
     }): void => {
       latestDraftMarkdownRef.current = payload.markdown;
       latestBaseVersionRef.current = payload.expectedVersion;
-      replicaController?.applyPendingOverlay("document", payload.documentId, {
-        contentMarkdown: payload.markdown,
-      });
       scheduleCrashDraftSave({
         docId: payload.documentId,
         baseVersion: payload.expectedVersion,
@@ -192,7 +187,6 @@ function useDocumentSaveMutations(args: {
         },
         {
           onSuccess: () => {
-            replicaController?.clearPendingOverlay("document", payload.documentId);
             if (latestDraftMarkdownRef.current === payload.markdown) {
               cancelPendingCrashDraft();
               clearCrashDraft(payload.documentId);
@@ -206,7 +200,6 @@ function useDocumentSaveMutations(args: {
       cancelPendingCrashDraft,
       latestBaseVersionRef,
       latestDraftMarkdownRef,
-      replicaController,
       saveContentMutation,
       scheduleCrashDraftSave,
       setIsDirty,

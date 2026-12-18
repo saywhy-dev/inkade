@@ -90,10 +90,27 @@ function toRefreshCounterSnapshot(state: SyncEngineState): RefreshCounterSnapsho
   };
 }
 
-function attachStorePrototype<T extends object>(wrapper: T, raw: T): T {
-  const proto: unknown = Object.getPrototypeOf(raw);
-  if (proto !== null && typeof proto === "object") {
-    Object.setPrototypeOf(wrapper, proto);
+function delegateOptionalReplicaStoreMethods(
+  wrapper: LocalReplicaStore,
+  raw: LocalReplicaStore,
+): LocalReplicaStore {
+  const hasAnyEntities = raw.hasAnyEntities?.bind(raw);
+  if (hasAnyEntities) {
+    wrapper.hasAnyEntities = (entityTypes?: readonly OpenEntityType[]) => hasAnyEntities(entityTypes);
+  }
+  const queryEntitiesByAst = raw.queryEntitiesByAst?.bind(raw);
+  if (queryEntitiesByAst) {
+    wrapper.queryEntitiesByAst = (ast: ObjectQueryAST, scopeFilter: ObjectQueryScopeFilter) =>
+      queryEntitiesByAst(ast, scopeFilter);
+  }
+  const queryEntityIdsByAst = raw.queryEntityIdsByAst?.bind(raw);
+  if (queryEntityIdsByAst) {
+    wrapper.queryEntityIdsByAst = (ast: ObjectQueryAST, scopeFilter: ObjectQueryScopeFilter) =>
+      queryEntityIdsByAst(ast, scopeFilter);
+  }
+  const getEntitiesByKeys = raw.getEntitiesByKeys?.bind(raw);
+  if (getEntitiesByKeys) {
+    wrapper.getEntitiesByKeys = (entityKeys: readonly string[]) => getEntitiesByKeys(entityKeys);
   }
   return wrapper;
 }
@@ -116,7 +133,6 @@ export class SyncRuntimeCoordinator {
   readonly observedReplicaStore: LocalReplicaStore;
   readonly observedOutboxStore: LocalOutboxStore;
 
-  private readonly rawReplicaStore: LocalReplicaStore;
   private readonly rawOutboxStore: LocalOutboxStore;
   private readonly options: SyncRuntimeCoordinatorOptions;
 
@@ -133,7 +149,6 @@ export class SyncRuntimeCoordinator {
 
   constructor(options: SyncRuntimeCoordinatorOptions) {
     this.options = options;
-    this.rawReplicaStore = options.replicaStore;
     this.rawOutboxStore = options.outboxStore;
 
     this.observedReplicaStore = this.createObservedReplicaStore(options.replicaStore);
@@ -301,7 +316,6 @@ export class SyncRuntimeCoordinator {
   }
 
   private async performRefreshAndSettle(): Promise<void> {
-    const preRefreshOptimisticIds = new Set(this.replicaController.getSnapshot().optimisticIds);
     await this.replicaController.refreshFromStores();
     if (!this.isWriteAllowed()) {
       return;
@@ -313,41 +327,6 @@ export class SyncRuntimeCoordinator {
     this.pendingOutboxCountKnown = pendingCount;
     if (pendingCount === 0) {
       this.outboxMutatedSinceEngineTick = false;
-    }
-    await this.settleOptimisticAliases(preRefreshOptimisticIds);
-  }
-
-  private async settleOptimisticAliases(preRefreshOptimisticIds: Set<string>): Promise<void> {
-    const snapshot = this.replicaController.getSnapshot();
-    const optimisticSet = new Set([...preRefreshOptimisticIds, ...snapshot.optimisticIds]);
-    if (optimisticSet.size === 0) {
-      return;
-    }
-    const aliases = await this.rawOutboxStore.listAliases();
-    if (!this.isWriteAllowed()) {
-      return;
-    }
-    for (const alias of aliases) {
-      if (alias.canonicalEntityId === alias.clientEntityId) {
-        continue;
-      }
-      const compositeAliasKey = `${alias.entityType}:${alias.clientEntityId}`;
-      if (!optimisticSet.has(compositeAliasKey) && !optimisticSet.has(alias.clientEntityId)) {
-        continue;
-      }
-      const canonicalEntity = await this.rawReplicaStore.getEntity<Record<string, unknown>>(
-        alias.entityType,
-        alias.canonicalEntityId,
-      );
-      if (!this.isWriteAllowed()) {
-        return;
-      }
-      await this.replicaController.settleCanonicalId({
-        entityType: alias.entityType,
-        clientEntityId: alias.clientEntityId,
-        canonicalEntityId: alias.canonicalEntityId,
-        ...(canonicalEntity ? { canonicalEntity } : {}),
-      });
     }
   }
 
@@ -475,36 +454,8 @@ export class SyncRuntimeCoordinator {
           }
         }),
       close: () => raw.close(),
-      ...(raw.hasAnyEntities
-        ? {
-            hasAnyEntities: (entityTypes?: readonly OpenEntityType[]) =>
-              raw.hasAnyEntities?.(entityTypes) ??
-              Promise.reject(new Error("hasAnyEntities unavailable")),
-          }
-        : {}),
-      ...(raw.queryEntitiesByAst
-        ? {
-            queryEntitiesByAst: (ast: ObjectQueryAST, scopeFilter: ObjectQueryScopeFilter) =>
-              raw.queryEntitiesByAst?.(ast, scopeFilter) ??
-              Promise.reject(new Error("queryEntitiesByAst unavailable")),
-          }
-        : {}),
-      ...(raw.queryEntityIdsByAst
-        ? {
-            queryEntityIdsByAst: (ast: ObjectQueryAST, scopeFilter: ObjectQueryScopeFilter) =>
-              raw.queryEntityIdsByAst?.(ast, scopeFilter) ??
-              Promise.reject(new Error("queryEntityIdsByAst unavailable")),
-          }
-        : {}),
-      ...(raw.getEntitiesByKeys
-        ? {
-            getEntitiesByKeys: (keys: readonly string[]) =>
-              raw.getEntitiesByKeys?.(keys) ??
-              Promise.reject(new Error("getEntitiesByKeys unavailable")),
-          }
-        : {}),
     };
-    return attachStorePrototype(wrapper, raw);
+    return delegateOptionalReplicaStoreMethods(wrapper, raw);
   }
 
   private createObservedOutboxStore(raw: LocalOutboxStore): LocalOutboxStore {
@@ -568,7 +519,7 @@ export class SyncRuntimeCoordinator {
       },
       close: () => raw.close(),
     };
-    return attachStorePrototype(wrapper, raw);
+    return wrapper;
   }
 }
 
