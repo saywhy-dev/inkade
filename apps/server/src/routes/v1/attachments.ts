@@ -151,9 +151,6 @@ function parseJsonAttachmentUpload(rawJson: unknown) {
       issues: parsed.error.issues,
     });
   }
-  const rawRecord = rawJson as Record<string, unknown>;
-  const id = parseOptionalAttachmentId(rawRecord.id);
-  const sha256 = parseOptionalSha256(rawRecord.sha256);
   const bindTarget = resolveUploadBindTarget({
     entityType: parsed.data.entityType,
     entityId: parsed.data.entityId,
@@ -161,8 +158,8 @@ function parseJsonAttachmentUpload(rawJson: unknown) {
     documentId: parsed.data.documentId,
   });
   return {
-    ...(id !== undefined ? { id } : {}),
-    ...(sha256 !== undefined ? { sha256 } : {}),
+    ...(parsed.data.id !== undefined ? { id: parsed.data.id } : {}),
+    ...(parsed.data.sha256 !== undefined ? { sha256: parsed.data.sha256 } : {}),
     ...(bindTarget !== undefined ? { bindTarget } : {}),
     filename: parsed.data.filename,
     mimeType: parsed.data.mimeType,

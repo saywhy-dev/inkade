@@ -526,4 +526,69 @@ describe("multi-tenant X-Inkade-Workspace header & SaaS resource clients", () =>
     expect(directRevoked.authenticated).toBe(false);
     expect(directRevoked.authStatus).toBe("token_revoked");
   });
+
+  test("client.search.query serializes allowedTrustTiers CSV and fails closed on empty array; client.sync accepts defaults & manual checksums", async () => {
+    const rec = createRecordingFetch((req) => {
+      const path = new URL(req.url).pathname;
+      if (path === "/api/v1/search") {
+        return jsonResponse({ hits: [], trustTier: "owner_authored" });
+      }
+      if (path === "/api/v1/sync/pull") {
+        return jsonResponse({
+          protocolVersion: 3,
+          entityTypeManifestHash: "m",
+          workspaceSchemaVersion: 1,
+          serverInstanceId: "srv_1",
+          syncEpoch: "ep_1",
+          serverCurrentSeq: 0,
+          scopeHash: "s",
+          entries: [],
+          hasMore: false,
+          nextCursor: null,
+          appliedSeq: 0,
+        });
+      }
+      if (path === "/api/v1/sync/checksums") {
+        return jsonResponse({ syncEpoch: "ep_1", serverCurrentSeq: 0, stale: false, buckets: [] });
+      }
+      return jsonResponse({});
+    });
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4311",
+      fetch: rec.fetch,
+    });
+
+    await client.search.query({
+      q: "nebula",
+      allowedTrustTiers: ["owner_authored", "agent_authored"],
+    });
+    expect(rec.requests[0]?.url).toBe(
+      "http://127.0.0.1:4311/api/v1/search?q=nebula&allowedTrustTiers=owner_authored%2Cagent_authored",
+    );
+
+    const emptyHits = await client.search.query({
+      q: "nebula",
+      allowedTrustTiers: [],
+    });
+    expect(emptyHits).toEqual([]);
+    expect(rec.requests).toHaveLength(1);
+
+    await client.sync.pull({ clientId: "cli_default_pull" });
+    expect(rec.requests[1]?.url).toBe("http://127.0.0.1:4311/api/v1/sync/pull");
+    expect(rec.requests[1]?.body).toEqual({ clientId: "cli_default_pull" });
+
+    await client.sync.checksums({
+      clientId: "cli_chk",
+      clientSyncSeq: 0,
+      syncEpoch: "ep_1",
+      manual: true,
+    });
+    expect(rec.requests[2]?.url).toBe("http://127.0.0.1:4311/api/v1/sync/checksums");
+    expect(rec.requests[2]?.body).toEqual({
+      clientId: "cli_chk",
+      clientSyncSeq: 0,
+      syncEpoch: "ep_1",
+      manual: true,
+    });
+  });
 });

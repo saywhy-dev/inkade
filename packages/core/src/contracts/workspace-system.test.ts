@@ -3,11 +3,16 @@ import * as workspaceSystemContracts from "./workspace-system.ts";
 import {
   GET_HEALTH_ENDPOINT,
   GET_PDF_ASSET_FILE_ENDPOINT,
+  GET_SEARCH_ENDPOINT,
   GET_SESSION_BOOT_ENDPOINT,
+  POST_ATTACHMENTS_UPLOAD_ENDPOINT,
   POST_SYNC_BLOB_CHUNK_ENDPOINT,
+  POST_SYNC_CHECKSUMS_ENDPOINT,
+  POST_SYNC_PULL_ENDPOINT,
+  POST_SYNC_PUSH_ENDPOINT,
   WORKSPACE_SYSTEM_ROUTE_CONTRACT_MANIFEST,
 } from "./workspace-system.ts";
-import type { RouteContractManifestEntry } from "./endpoint.ts";
+import type { ContractRequestInput, RouteContractManifestEntry } from "./endpoint.ts";
 
 interface RuntimeDescriptor {
   readonly method: string;
@@ -102,5 +107,31 @@ describe("Domain Slice C workspace-system contracts", () => {
     expect(GET_PDF_ASSET_FILE_ENDPOINT.path).toBe("/api/v1/pdf-assets/:assetId/file");
     expect(GET_PDF_ASSET_FILE_ENDPOINT.statuses).toEqual([200, 206]);
     expect(POST_SYNC_BLOB_CHUNK_ENDPOINT.statuses).toEqual([200, 201]);
+
+    // Compile-time request input contract parity checks (Zod-free descriptors)
+    const searchReq: ContractRequestInput<typeof GET_SEARCH_ENDPOINT> = {
+      query: { q: "nebula", allowedTrustTiers: ["owner_authored", "agent_authored"] },
+    };
+    const syncPullMinimal: ContractRequestInput<typeof POST_SYNC_PULL_ENDPOINT> = {
+      body: { clientId: "cli_minimal" },
+    };
+    const syncChecksumsManual: ContractRequestInput<typeof POST_SYNC_CHECKSUMS_ENDPOINT> = {
+      body: { clientId: "cli_chk", clientSyncSeq: 1, syncEpoch: "ep_1", manual: true },
+    };
+    const syncPushReadonly: ContractRequestInput<typeof POST_SYNC_PUSH_ENDPOINT> = {
+      body: { clientId: "cli_push", mutations: [] as const },
+    };
+    const attachmentJson: ContractRequestInput<typeof POST_ATTACHMENTS_UPLOAD_ENDPOINT> = {
+      body: {
+        filename: "doc.txt",
+        contentBase64: "YQ==",
+        sha256: "a".repeat(64),
+      },
+    };
+    expect(searchReq.query?.allowedTrustTiers).toHaveLength(2);
+    expect(syncPullMinimal.body.clientId).toBe("cli_minimal");
+    expect(syncChecksumsManual.body.manual).toBe(true);
+    expect(syncPushReadonly.body.clientId).toBe("cli_push");
+    expect(attachmentJson.body.filename).toBe("doc.txt");
   });
 });

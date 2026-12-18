@@ -482,4 +482,85 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
     expect(diffReverse.toVersion).toBe(1);
     expect(diffReverse.diff.deletions).toBeGreaterThan(0);
   });
+
+  test("POST /api/v1/sync/{pull,checksums,push} honor contract defaults, manual cooldown bypass, and boundary validation", async () => {
+    const { instance, client } = startInProcessApp();
+    await instance.ready;
+
+    // Pull with defaulted protocol bounds, mode, and lastSyncSeq works via SDK and raw HTTP.
+    const pulled = await client.sync.pull({ clientId: "cli_sync_defaults" });
+    expect(pulled.protocolVersion).toBe(3);
+    expect(pulled.appliedSeq).toBeGreaterThanOrEqual(0);
+    expect(Array.isArray(pulled.entries)).toBe(true);
+
+    const rawPullRes = await instance.app.request("http://inkade.test/api/v1/sync/pull", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ clientId: "cli_sync_defaults_raw" }),
+    });
+    expect(rawPullRes.status).toBe(200);
+
+    // Automatic checksum scan activates per-client auto cooldown, while `manual: true` uses the separate manual bucket.
+    const autoCheck = await client.sync.checksums({
+      clientId: "cli_manual_checksum",
+      clientSyncSeq: pulled.serverCurrentSeq,
+      syncEpoch: pulled.syncEpoch,
+    });
+    expect(autoCheck.stale).toBe(false);
+
+    const autoCooldownRes = await instance.app.request("http://inkade.test/api/v1/sync/checksums", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        clientId: "cli_manual_checksum",
+        clientSyncSeq: pulled.serverCurrentSeq,
+        syncEpoch: pulled.syncEpoch,
+      }),
+    });
+    expect(autoCooldownRes.status).toBe(429);
+
+    const manualCheck = await client.sync.checksums({
+      clientId: "cli_manual_checksum",
+      clientSyncSeq: pulled.serverCurrentSeq,
+      syncEpoch: pulled.syncEpoch,
+      manual: true,
+    });
+    expect(manualCheck.stale).toBe(false);
+
+    // Invalid boundary inputs fail closed with 400 VALIDATION_ERROR.
+    const badChecksumsRes = await instance.app.request("http://inkade.test/api/v1/sync/checksums", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        clientId: "cli_manual_checksum",
+        clientSyncSeq: 0,
+        syncEpoch: pulled.syncEpoch,
+        manual: "yes",
+      }),
+    });
+    expect(badChecksumsRes.status).toBe(400);
+    expect(((await badChecksumsRes.json()) as { error?: { code?: string } }).error?.code).toBe(
+      "VALIDATION_ERROR",
+    );
+
+    const badPullRes = await instance.app.request("http://inkade.test/api/v1/sync/pull", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ clientId: "cli_sync_defaults", mode: "invalid_mode" }),
+    });
+    expect(badPullRes.status).toBe(400);
+    expect(((await badPullRes.json()) as { error?: { code?: string } }).error?.code).toBe(
+      "VALIDATION_ERROR",
+    );
+
+    const badPushRes = await instance.app.request("http://inkade.test/api/v1/sync/push", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ clientId: "cli_sync_defaults", mutations: "not_an_array" }),
+    });
+    expect(badPushRes.status).toBe(400);
+    expect(((await badPushRes.json()) as { error?: { code?: string } }).error?.code).toBe(
+      "VALIDATION_ERROR",
+    );
+  });
 });

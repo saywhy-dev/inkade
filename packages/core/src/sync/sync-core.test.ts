@@ -1,11 +1,20 @@
 import { describe, expect, test } from "bun:test";
+import type { z } from "zod";
 import fc from "fast-check";
 import { countBpeTokens, truncateToTokenBudget } from "../chunking.ts";
 import { ENTITY_TYPE_MANIFEST_HASH } from "../entity-registry.ts";
 import { ERROR_HTTP_STATUS, type InkadeErrorCode } from "../errors.ts";
-import { asSpaceId, ID_PREFIXES } from "../ids.ts";
+import { asSpaceId, asTaskId, ID_PREFIXES } from "../ids.ts";
 import type { TokenScope } from "../types/scope.ts";
-import { SYNC_MAX_PROTOCOL_VERSION, SYNC_MIN_PROTOCOL_VERSION } from "../types/sync.ts";
+import {
+  SYNC_MAX_PROTOCOL_VERSION,
+  SYNC_MIN_PROTOCOL_VERSION,
+  type SyncChecksumsRequest,
+  type SyncMutationEnvelope,
+  type SyncPullRequest,
+  type SyncPullRequestInput,
+  type SyncPushRequest,
+} from "../types/sync.ts";
 import {
   computeScopeHash,
   computeSyncEntityChecksum,
@@ -21,6 +30,7 @@ import {
   PROTOCOL_VERSION_MISMATCH,
   sha256Hex,
   SYNC_PUSH_ERROR_CODES,
+  syncChecksumsRequestSchema,
   syncMutationOpSchema,
   syncProtocolVersionMismatchDetailsSchema,
   syncProtocolVersionMismatchErrorSchema,
@@ -728,5 +738,74 @@ describe("SyncProtocolV3 Zod schemas", () => {
         error: { code: "VALIDATION_ERROR", message: "legacy mismatch code" },
       }).success,
     ).toBe(false);
+  });
+
+  test("aligns SyncChecksumsRequest.manual, SyncPullRequestInput defaults, and readonly SyncPushRequest.mutations with Zod schemas", () => {
+    const defaultPullParsed = syncPullRequestSchema.parse({ clientId: "cli_defaults" });
+    expect(defaultPullParsed).toEqual({
+      clientId: "cli_defaults",
+      minProtocolVersion: SYNC_MIN_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      mode: "delta",
+      lastSyncSeq: 0,
+    });
+
+    const manualChecksumParsed = syncChecksumsRequestSchema.parse({
+      clientId: "cli_chk",
+      clientSyncSeq: 5,
+      syncEpoch: "ep_1",
+      manual: true,
+    });
+    expect(manualChecksumParsed.manual).toBe(true);
+    expect(
+      syncChecksumsRequestSchema.safeParse({
+        clientId: "cli_chk",
+        clientSyncSeq: 5,
+        syncEpoch: "ep_1",
+        manual: "yes",
+      }).success,
+    ).toBe(false);
+
+    // Compile-time type parity assertions between pure TS contracts and Zod schema inputs/outputs
+    const pullInput: SyncPullRequestInput = { clientId: "cli_input" };
+    const pullInputAsSchemaIn: z.input<typeof syncPullRequestSchema> = pullInput;
+    const pullParsedAsContract: SyncPullRequest = defaultPullParsed;
+
+    const checksumsContract: SyncChecksumsRequest = {
+      clientId: "cli_chk",
+      clientSyncSeq: 5,
+      syncEpoch: "ep_1",
+      manual: true,
+    };
+    const checksumsParsedAsContract: SyncChecksumsRequest = manualChecksumParsed;
+    const checksumsContractAsIn: z.input<typeof syncChecksumsRequestSchema> = checksumsContract;
+
+    const readonlyMutations: readonly SyncMutationEnvelope[] = [
+      {
+        mutationId: "mut_ro_1",
+        clientId: "cli_ro",
+        clientSeq: 1,
+        partitionKey: "task:tsk_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        createdAt: "2026-12-11T00:00:00.000Z",
+        op: {
+          op: "object.upsert",
+          entityType: "task",
+          entityId: asTaskId("tsk_01ARZ3NDEKTSV4RRFFQ69G5FAV"),
+          payload: { spaceId: asSpaceId("spc_research"), title: "Readonly mutation array" },
+        },
+      },
+    ];
+    const pushParsed = syncPushRequestSchema.parse({
+      clientId: "cli_ro",
+      mutations: readonlyMutations,
+    });
+    const pushParsedAsContract: SyncPushRequest = pushParsed;
+    const pushContractAsOut: z.output<typeof syncPushRequestSchema> = pushParsedAsContract;
+
+    expect(pullInputAsSchemaIn.clientId).toBe("cli_input");
+    expect(pullParsedAsContract.mode).toBe("delta");
+    expect(checksumsParsedAsContract.manual).toBe(true);
+    expect(checksumsContractAsIn.clientId).toBe("cli_chk");
+    expect(pushContractAsOut.mutations).toHaveLength(1);
   });
 });

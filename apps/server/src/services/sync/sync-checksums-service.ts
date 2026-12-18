@@ -68,7 +68,7 @@ export class SyncChecksumsService {
 
   async computeChecksums(
     principal: Principal,
-    req: SyncChecksumsRequest & { readonly manual?: boolean | undefined },
+    req: SyncChecksumsRequest,
   ): Promise<SyncChecksumsResponse> {
     const state = await this.deps.kernel.syncAudit.ensureWorkspaceState(principal.workspaceId);
 

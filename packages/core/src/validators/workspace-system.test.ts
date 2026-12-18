@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asDocumentId, asSpaceId } from "../ids.ts";
+import { asAttachmentId, asDocumentId, asSpaceId } from "../ids.ts";
 import {
   accountSessionIdParamSchema,
   attachmentUploadJsonBodySchema,
@@ -8,6 +8,7 @@ import {
   createWorkspaceInvitationBodySchema,
   invitationTokenParamSchema,
   projectScopeRulePatchSchema,
+  searchRouteQuerySchema,
   workspaceGraphRouteQuerySchema,
   workspaceIdParamSchema,
   workspaceInvitationParamSchema,
@@ -117,8 +118,11 @@ describe("Domain Slice C workspace-system validators", () => {
     expect(projectScopeRulePatchSchema.safeParse({ matchType: "invalid" }).success).toBe(false);
   });
 
-  test("attachmentUploadJsonBodySchema extension validates metadata and document binding", () => {
+  test("attachmentUploadJsonBodySchema extension validates metadata, id, sha256, and document binding", () => {
+    const validSha = "a".repeat(64);
     const valid = attachmentUploadJsonBodySchema.parse({
+      id: "att_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+      sha256: validSha,
       filename: "note.txt",
       mimeType: "text/plain",
       contentBase64: "aGVsbG8=",
@@ -127,6 +131,8 @@ describe("Domain Slice C workspace-system validators", () => {
       entityId: "doc_123",
       role: "inline",
     });
+    expect(valid.id).toBe(asAttachmentId("att_01ARZ3NDEKTSV4RRFFQ69G5FAV"));
+    expect(valid.sha256).toBe(validSha);
     expect(valid.documentId).toBe(asDocumentId("doc_123"));
     expect(valid.mimeType).toBe("text/plain");
 
@@ -137,6 +143,35 @@ describe("Domain Slice C workspace-system validators", () => {
         documentId: null,
       }).mimeType,
     ).toBe("application/octet-stream");
+
+    expect(
+      attachmentUploadJsonBodySchema.safeParse({
+        filename: "note.txt",
+        contentBase64: "aGVsbG8=",
+        id: "bad_att_id",
+      }).success,
+    ).toBe(false);
+    expect(
+      attachmentUploadJsonBodySchema.safeParse({
+        filename: "note.txt",
+        contentBase64: "aGVsbG8=",
+        id: "",
+      }).success,
+    ).toBe(false);
+    expect(
+      attachmentUploadJsonBodySchema.safeParse({
+        filename: "note.txt",
+        contentBase64: "aGVsbG8=",
+        sha256: "not-a-sha256",
+      }).success,
+    ).toBe(false);
+    expect(
+      attachmentUploadJsonBodySchema.safeParse({
+        filename: "note.txt",
+        contentBase64: "aGVsbG8=",
+        sha256: "a".repeat(63),
+      }).success,
+    ).toBe(false);
 
     expect(
       attachmentUploadJsonBodySchema.safeParse({
@@ -241,5 +276,44 @@ describe("Domain Slice C workspace-system validators", () => {
     expect(workspaceGraphRouteQuerySchema.safeParse({ semanticThreshold: "1.5" }).success).toBe(
       false,
     );
+  });
+
+  test("searchRouteQuerySchema accepts single, CSV, and repeated allowedTrustTiers and rejects invalid tiers", () => {
+    expect(searchRouteQuerySchema.parse({ q: "nebula" })).toEqual({
+      q: "nebula",
+      limit: 25,
+    });
+    expect(
+      searchRouteQuerySchema.parse({
+        q: "nebula",
+        allowedTrustTiers: "owner_authored",
+      }).allowedTrustTiers,
+    ).toEqual(["owner_authored"]);
+    expect(
+      searchRouteQuerySchema.parse({
+        q: "nebula",
+        allowedTrustTiers: "owner_authored,agent_authored",
+      }).allowedTrustTiers,
+    ).toEqual(["owner_authored", "agent_authored"]);
+    expect(
+      searchRouteQuerySchema.parse({
+        q: "nebula",
+        allowedTrustTiers: ["owner_authored", "external_clip,collaborator_input"],
+      }).allowedTrustTiers,
+    ).toEqual(["owner_authored", "external_clip", "collaborator_input"]);
+
+    for (const invalid of [
+      "",
+      " , , ",
+      "bogus_tier",
+      "owner_authored,bogus_tier",
+      ["owner_authored", 1],
+      123,
+      "owner_authored,agent_authored,external_clip,external_ingest,collaborator_input,owner_authored",
+    ]) {
+      expect(searchRouteQuerySchema.safeParse({ q: "nebula", allowedTrustTiers: invalid }).success).toBe(
+        false,
+      );
+    }
   });
 });

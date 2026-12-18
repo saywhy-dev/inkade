@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  attachmentIdSchema,
   documentIdSchema,
   ID_PREFIXES,
   idSchema,
@@ -8,7 +9,9 @@ import {
 } from "../ids.ts";
 import { audioTranscribeJsonInputSchema } from "../types/ingest.ts";
 export { audioTranscribeJsonInputSchema } from "../types/ingest.ts";
-import { attachmentJsonBodySchema } from "../types/route-queries.ts";
+import { attachmentJsonBodySchema, searchRouteQuerySchema } from "../types/route-queries.ts";
+export { searchRouteQuerySchema };
+import { sha256HexSchema } from "../sync/schemas-ops.ts";
 import { projectScopeRuleInputSchema } from "../types/scope.ts";
 import { entityTypeSchema } from "../types/common.ts";
 import { workspaceGraphQuerySchema } from "../types/graph.ts";
@@ -64,6 +67,8 @@ export const createWorkspaceInvitationBodySchema = z.object({
 export const projectScopeRulePatchSchema = projectScopeRuleInputSchema.partial();
 
 export const attachmentUploadJsonBodySchema = attachmentJsonBodySchema.extend({
+  id: attachmentIdSchema.optional(),
+  sha256: sha256HexSchema.optional(),
   documentId: documentIdSchema.nullable().optional(),
 });
 

@@ -3,7 +3,7 @@ import type {
   SyncBlobChunkUploadResult,
   SyncChecksumsRequest,
   SyncChecksumsResponse,
-  SyncPullRequest,
+  SyncPullRequestInput,
   SyncPullResponse,
   SyncPushRequest,
   SyncPushResponse,
@@ -27,7 +27,7 @@ export type SyncOversizeEntityResponse = CoreSyncOversizeEntityResponse;
 
 export interface SyncResource {
   push(input: SyncPushRequest, options?: SyncRequestOptions): Promise<SyncPushResponse>;
-  pull(input: SyncPullRequest, options?: SyncRequestOptions): Promise<SyncPullResponse>;
+  pull(input: SyncPullRequestInput, options?: SyncRequestOptions): Promise<SyncPullResponse>;
   checksums(
     input: SyncChecksumsRequest,
     options?: SyncRequestOptions,

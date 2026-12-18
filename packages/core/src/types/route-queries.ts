@@ -34,6 +34,7 @@ import {
   workflowStateIdSchema,
 } from "../ids.ts";
 import { coercedBooleanSchema, emptyStringToUndefined } from "../normalizers.ts";
+import { parseHttpQueryCsvItems } from "../normalizers-pure.ts";
 import { entityAttachmentRoleSchema } from "./attachment.ts";
 import { briefingRunStatusSchema } from "./briefing.ts";
 import {
@@ -115,6 +116,10 @@ export const searchRouteQuerySchema = z.object({
   entityType: openEntityTypeSchema.optional(),
   kind: documentKindSchema.optional(),
   tag: z.string().min(1).optional(),
+  allowedTrustTiers: z.preprocess(
+    parseHttpQueryCsvItems,
+    z.array(contentTrustTierSchema).max(5).optional(),
+  ),
   cursor: z.string().trim().min(1).max(500).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });

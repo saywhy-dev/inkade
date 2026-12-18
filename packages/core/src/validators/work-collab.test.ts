@@ -25,6 +25,7 @@ import {
   reorderTaskBodySchema,
   reorderWorkflowStatesBodySchema,
   replyEntityCommentBodySchema,
+  requestHumanDecisionBodySchema,
   startFocusSessionBodySchema,
   unassignTaskBodySchema,
 } from "./index.ts";
@@ -276,6 +277,49 @@ describe("@inkade/core/validators Slice B (tasks, calendar, collaboration, workf
       { force: "yes" },
     ]) {
       expect(cancelThreadBindingBodySchema.safeParse(invalid).success).toBe(false);
+    }
+  });
+
+  test("requestHumanDecisionBodySchema accepts OpenEntityType (including custom:*) and enforces bounds", () => {
+    expect(
+      requestHumanDecisionBodySchema.parse({
+        targetType: "custom:vendor_ticket",
+        targetId: "obj_123",
+        question: "Approve vendor invoice?",
+        context: "Monthly bill",
+        options: ["Approve", "Hold"],
+      }),
+    ).toEqual({
+      targetType: "custom:vendor_ticket",
+      targetId: "obj_123",
+      question: "Approve vendor invoice?",
+      context: "Monthly bill",
+      options: ["Approve", "Hold"],
+      urgency: "normal",
+    });
+
+    expect(
+      requestHumanDecisionBodySchema.parse({
+        bindingId: "bnd_1",
+        question: "Proceed with release?",
+        urgency: "high",
+      }),
+    ).toEqual({
+      bindingId: asThreadBindingId("bnd_1"),
+      question: "Proceed with release?",
+      urgency: "high",
+    });
+
+    for (const invalid of [
+      { targetType: "bogus_type", targetId: "obj_1", question: "q" },
+      { targetType: "custom:BadCase", targetId: "obj_1", question: "q" },
+      { bindingId: "bad_bnd", question: "q" },
+      { question: "   " },
+      { question: "q", options: [] },
+      { question: "q", options: Array.from({ length: 9 }, (_, i) => `opt_${i}`) },
+      { question: "q", urgency: "urgent" },
+    ]) {
+      expect(requestHumanDecisionBodySchema.safeParse(invalid).success).toBe(false);
     }
   });
 });

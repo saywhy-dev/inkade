@@ -47,3 +47,24 @@ export function parseBooleanLike(raw: unknown): boolean | undefined {
 export function emptyStringToUndefined(val: unknown): unknown {
   return typeof val === "string" && val.trim().length === 0 ? undefined : val;
 }
+
+/**
+ * Flattens a CSV string or repeated query values into a trimmed string array.
+ *
+ * An all-empty input yields `[""]` on purpose so the downstream element schema rejects it: a
+ * blank `?tags=`/`?entityTypes=`/`?allowedTrustTiers=` must fail closed instead of silently
+ * meaning "no filter".
+ */
+export function parseHttpQueryCsvItems(value: unknown): unknown {
+  if (value === undefined) return undefined;
+  const rawItems: readonly unknown[] = Array.isArray(value) ? value : [value];
+  const out: string[] = [];
+  for (const item of rawItems) {
+    if (typeof item !== "string") return value;
+    for (const part of item.split(",")) {
+      const trimmed = part.trim();
+      if (trimmed.length > 0) out.push(trimmed);
+    }
+  }
+  return out.length > 0 ? out : [""];
+}

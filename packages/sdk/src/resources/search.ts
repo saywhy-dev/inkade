@@ -35,6 +35,9 @@ export interface SearchResource {
 export function createSearchResource(transport: InkadeHttpTransport): SearchResource {
   return {
     async query(input, options) {
+      if (input.allowedTrustTiers !== undefined && input.allowedTrustTiers.length === 0) {
+        return [];
+      }
       const res = await transport.requestContract(
         GET_SEARCH_ENDPOINT,
         {
@@ -45,6 +48,7 @@ export function createSearchResource(transport: InkadeHttpTransport): SearchReso
             entityType: input.entityType,
             kind: input.kind,
             tag: input.tag,
+            allowedTrustTiers: input.allowedTrustTiers,
             cursor: input.cursor,
             limit: input.limit,
           },

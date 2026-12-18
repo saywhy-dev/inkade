@@ -1,9 +1,9 @@
 import type { Hono } from "hono";
 import {
   contextualRelatedInputSchema,
-  searchRouteQuerySchema,
   semanticSearchInputSchema,
 } from "@inkade/core";
+import { searchRouteQuerySchema } from "@inkade/core/validators";
 import {
   GET_SEARCH_ENDPOINT,
   GET_SEARCH_INDEX_STATUS_ENDPOINT,
@@ -62,6 +62,7 @@ export function registerSearchRoutes(
         entityType: query.entityType,
         kind: query.kind,
         tag: query.tag,
+        allowedTrustTiers: query.allowedTrustTiers,
         limit: query.limit ?? 25,
       });
       const annotated = await annotateHitsWithTrust(

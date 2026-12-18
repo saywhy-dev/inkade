@@ -194,7 +194,7 @@ import type {
   SyncBlobChunkUploadResult,
   SyncChecksumsRequest,
   SyncChecksumsResponse,
-  SyncPullRequest,
+  SyncPullRequestInput,
   SyncPullResponse,
   SyncPushRequest,
   SyncPushResponse,
@@ -577,7 +577,7 @@ export const GET_PUBLIC_SITE_EXPORT_ZIP_ENDPOINT = defineEndpointDescriptor<"GET
 // sync.ts
 export const POST_SYNC_PUSH_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/sync/push", Empty, Empty, SyncPushRequest, SyncPushResponse, Ok>({ method: "POST", path: "/api/v1/sync/push", statuses: [200] as const });
 
-export const POST_SYNC_PULL_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/sync/pull", Empty, Empty, SyncPullRequest, SyncPullResponse, Ok>({ method: "POST", path: "/api/v1/sync/pull", statuses: [200] as const });
+export const POST_SYNC_PULL_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/sync/pull", Empty, Empty, SyncPullRequestInput, SyncPullResponse, Ok>({ method: "POST", path: "/api/v1/sync/pull", statuses: [200] as const });
 
 export const POST_SYNC_CHECKSUMS_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/sync/checksums", Empty, Empty, SyncChecksumsRequest, SyncChecksumsResponse, Ok>({ method: "POST", path: "/api/v1/sync/checksums", statuses: [200] as const });
 

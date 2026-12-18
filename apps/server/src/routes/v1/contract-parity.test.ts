@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ID_PREFIXES, createClientDeterministicId, sha256Hex } from "@inkade/core";
 import * as contracts from "@inkade/core/contracts";
+import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import { createInkadeClient } from "@inkade/sdk";
 import {
   KNOWLEDGE_ROUTE_CONTRACT_MANIFEST,
   WORK_COLLAB_ROUTE_CONTRACT_MANIFEST,
@@ -525,6 +528,157 @@ describe("Contract SSOT route parity guards", () => {
         expect(oversizedRes.status).toBe(400);
         expect(responseErrorBody(await oversizedRes.json()).code).toBe("VALIDATION_ERROR");
       }
+
+      // Bug 3 regression: POST /api/v1/thread-bindings/request-decision accepts custom:* OpenEntityType via REST validator.
+      const decisionInvalidType = await request("POST", "/api/v1/thread-bindings/request-decision", {
+        targetType: "bogus_entity",
+        targetId: "obj_missing",
+        question: "Proceed?",
+      });
+      expect(decisionInvalidType.status).toBe(400);
+      expect(responseErrorBody(await decisionInvalidType.json()).issuePaths).toContain("targetType");
+
+      const decisionMissingTarget = await request(
+        "POST",
+        "/api/v1/thread-bindings/request-decision",
+        { question: "Proceed without target or binding?" },
+      );
+      expect(decisionMissingTarget.status).toBe(400);
+      expect(responseErrorBody(await decisionMissingTarget.json()).code).toBe("VALIDATION_ERROR");
+
+      const createTypeRes = await request("POST", "/api/v1/object-types", {
+        typeId: "custom:decision_item",
+        name: "Decision Item",
+        pluralName: "Decision Items",
+      });
+      expect(createTypeRes.status).toBe(201);
+
+      const createObjRes = await request("POST", "/api/v1/objects", {
+        typeId: "custom:decision_item",
+        spaceId: DEFAULT_SPACE_IDS.research,
+        title: "Custom Object For Decision",
+      });
+      expect(createObjRes.status).toBe(201);
+      const createdObjBody = (await createObjRes.json()) as { readonly object: { readonly id: string } };
+
+      const customDecisionRes = await request("POST", "/api/v1/thread-bindings/request-decision", {
+        targetType: "custom:decision_item",
+        targetId: createdObjBody.object.id,
+        question: "Approve custom entity change?",
+        options: ["Approve", "Reject"],
+        urgency: "high",
+      });
+      expect(customDecisionRes.status).toBe(201);
+      const customDecisionBody = (await customDecisionRes.json()) as {
+        readonly binding: {
+          readonly status: string;
+          readonly target: { readonly entityType: string; readonly entityId: string };
+        };
+        readonly questionId: string;
+      };
+      expect(customDecisionBody.binding.status).toBe("waiting_input");
+      expect(customDecisionBody.binding.target).toEqual({
+        entityType: "custom:decision_item",
+        entityId: createdObjBody.object.id,
+      });
+      expect(typeof customDecisionBody.questionId).toBe("string");
+
+      // Bug 4 regression: POST /api/v1/attachments JSON upload validates and honors id & sha256.
+      const attachmentBytes = new TextEncoder().encode("json attachment parity payload");
+      const attachmentSha = sha256Hex(attachmentBytes);
+      const attachmentId = createClientDeterministicId(ID_PREFIXES.attachment);
+      const attachmentBase64 = Buffer.from(attachmentBytes).toString("base64");
+
+      const jsonUploadRes = await request("POST", "/api/v1/attachments", {
+        id: attachmentId,
+        sha256: attachmentSha,
+        documentId: null,
+        filename: "parity.txt",
+        mimeType: "text/plain",
+        contentBase64: attachmentBase64,
+      });
+      expect(jsonUploadRes.status).toBe(201);
+      const jsonUploadBody = (await jsonUploadRes.json()) as {
+        readonly attachment: { readonly id: string; readonly sha256: string };
+      };
+      expect(jsonUploadBody.attachment.id).toBe(attachmentId);
+      expect(jsonUploadBody.attachment.sha256).toBe(attachmentSha);
+
+      const badAttachmentIdRes = await request("POST", "/api/v1/attachments", {
+        id: "bad_att_id",
+        filename: "parity.txt",
+        mimeType: "text/plain",
+        contentBase64: attachmentBase64,
+      });
+      expect(badAttachmentIdRes.status).toBe(400);
+      const badAttachmentIdJson = (await badAttachmentIdRes.json()) as {
+        readonly error?: {
+          readonly code?: string;
+          readonly details?: { readonly issues?: ReadonlyArray<{ readonly path?: unknown }> };
+        };
+      };
+      expect(badAttachmentIdJson.error?.code).toBe("VALIDATION_ERROR");
+      expect(
+        badAttachmentIdJson.error?.details?.issues?.some(
+          (issue) => Array.isArray(issue.path) && issue.path.includes("id"),
+        ),
+      ).toBe(true);
+
+      const badAttachmentShaRes = await request("POST", "/api/v1/attachments", {
+        sha256: "not-hex",
+        filename: "parity.txt",
+        mimeType: "text/plain",
+        contentBase64: attachmentBase64,
+      });
+      expect(badAttachmentShaRes.status).toBe(400);
+      const badAttachmentShaJson = (await badAttachmentShaRes.json()) as {
+        readonly error?: {
+          readonly code?: string;
+          readonly details?: { readonly issues?: ReadonlyArray<{ readonly path?: unknown }> };
+        };
+      };
+      expect(badAttachmentShaJson.error?.code).toBe("VALIDATION_ERROR");
+      expect(
+        badAttachmentShaJson.error?.details?.issues?.some(
+          (issue) => Array.isArray(issue.path) && issue.path.includes("sha256"),
+        ),
+      ).toBe(true);
+
+      const mismatchedShaRes = await request("POST", "/api/v1/attachments", {
+        sha256: "0".repeat(64),
+        filename: "parity.txt",
+        mimeType: "text/plain",
+        contentBase64: attachmentBase64,
+      });
+      expect(mismatchedShaRes.status).toBe(400);
+      expect(responseErrorBody(await mismatchedShaRes.json()).code).toBe("VALIDATION_ERROR");
+
+      const jsonSdkClient = createInkadeClient({
+        baseUrl: "http://localhost",
+        preferJsonAttachmentUpload: true,
+        fetch: (input: string | URL | Request, init?: RequestInit) =>
+          instance.fetch(input instanceof Request ? input : new Request(input, init)),
+      });
+      const sdkBytes = new TextEncoder().encode("sdk json upload idempotent retry");
+      const sdkSha = sha256Hex(sdkBytes);
+      const sdkAttId = createClientDeterministicId(ID_PREFIXES.attachment);
+      const sdkFirst = await jsonSdkClient.attachments.upload({
+        id: sdkAttId,
+        sha256: sdkSha,
+        data: sdkBytes,
+        filename: "sdk-json.txt",
+        mimeType: "text/plain",
+      });
+      const sdkRetry = await jsonSdkClient.attachments.upload({
+        id: sdkAttId,
+        sha256: sdkSha,
+        data: sdkBytes,
+        filename: "sdk-json.txt",
+        mimeType: "text/plain",
+      });
+      expect(sdkFirst.attachment.id).toBe(sdkAttId);
+      expect(sdkFirst.attachment.sha256).toBe(sdkSha);
+      expect(sdkRetry.attachment.id).toBe(sdkAttId);
     });
   });
 });

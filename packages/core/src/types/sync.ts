@@ -174,18 +174,25 @@ export type SyncPullCursor =
       readonly offset: number;
     };
 
-export interface SyncPullRequest {
+export interface SyncPullRequestInput {
   readonly clientId: string;
-  readonly minProtocolVersion: number;
-  readonly maxProtocolVersion: number;
-  readonly mode: SyncPullMode;
-  readonly lastSyncSeq: number;
+  readonly minProtocolVersion?: number | undefined;
+  readonly maxProtocolVersion?: number | undefined;
+  readonly mode?: SyncPullMode | undefined;
+  readonly lastSyncSeq?: number | undefined;
   readonly lastSyncEpoch?: string | undefined;
   readonly lastScopeHash?: string | undefined;
   readonly cursor?: string | null | undefined;
   readonly cvrRoots?: SyncPullCvrRoots | undefined;
   readonly maxBytes?: number | undefined;
   readonly bucketFilter?: SyncPullBucketFilter | undefined;
+}
+
+export interface SyncPullRequest extends SyncPullRequestInput {
+  readonly minProtocolVersion: number;
+  readonly maxProtocolVersion: number;
+  readonly mode: SyncPullMode;
+  readonly lastSyncSeq: number;
 }
 
 export interface SyncPullOversizeMeta {
@@ -273,6 +280,7 @@ export interface SyncChecksumsRequest {
   readonly clientSyncSeq: number;
   readonly syncEpoch: string;
   readonly entityTypes?: readonly OpenEntityType[] | undefined;
+  readonly manual?: boolean | undefined;
 }
 
 export interface SyncChecksumsResponse {

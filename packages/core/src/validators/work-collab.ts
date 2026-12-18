@@ -26,7 +26,7 @@ import {
   taskAssignmentReleaseReasonSchema,
   taskOrderKeySchema,
 } from "../types/task.ts";
-import { agentActivityItemSchema } from "../types/thread.ts";
+import { agentActivityItemSchema, humanDecisionUrgencySchema } from "../types/thread.ts";
 import { httpQueryBooleanSchema } from "./query-coercion.ts";
 
 // ---------------------------------------------------------------------------
@@ -153,4 +153,14 @@ export const cancelThreadBindingBodySchema = z.object({
   reason: z.string().trim().min(1).max(500).optional(),
   lastSummary: z.string().trim().min(1).max(1000).optional(),
   force: z.boolean().optional(),
+});
+
+export const requestHumanDecisionBodySchema = z.object({
+  targetType: openEntityTypeSchema.optional(),
+  targetId: z.string().trim().min(1).max(160).optional(),
+  bindingId: threadBindingIdSchema.optional(),
+  question: z.string().trim().min(1).max(1000),
+  context: z.string().trim().max(4000).optional(),
+  options: z.array(z.string().trim().min(1).max(200)).min(1).max(8).readonly().optional(),
+  urgency: humanDecisionUrgencySchema.default("normal"),
 });

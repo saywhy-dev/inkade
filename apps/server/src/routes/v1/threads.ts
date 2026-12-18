@@ -6,7 +6,6 @@ import {
   createThreadBindingInputSchema,
   getThreadBindingQuerySchema,
   heartbeatBridgeSessionInputSchema,
-  INKADE_TOOL_DEFINITIONS_BY_NAME,
   listBridgeSessionsQuerySchema,
   listThreadBindingsQuerySchema,
   pollWakeEventsInputSchema,
@@ -46,6 +45,7 @@ import {
   appendThreadActivityBodySchema,
   cancelThreadBindingBodySchema,
   releaseThreadBindingBodySchema,
+  requestHumanDecisionBodySchema,
 } from "@inkade/core/validators";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { InkadeServices } from "../../services/index.ts";
@@ -419,7 +419,7 @@ export function registerThreadRoutes(
 
   router.post(
     v1Subpath(THREAD_BINDINGS_REQUEST_DECISION_ENDPOINT),
-    validateContractJson(INKADE_TOOL_DEFINITIONS_BY_NAME.request_human_decision.inputSchema),
+    validateContractJson(requestHumanDecisionBodySchema),
     async (c) => {
       const result = await commandPipeline.run(
         commands.requestDecision,

@@ -73,7 +73,7 @@ export const syncPushRequestSchema = z.object({
   // Any positive integer reaches `SyncPushService`, which owns protocol range rejection and
   // returns the structured `PROTOCOL_VERSION_MISMATCH` contract instead of a schema 400.
   protocolVersion: z.number().int().min(1).optional(),
-  mutations: z.array(syncMutationEnvelopeSchema).min(1).max(SYNC_MAX_PUSH_BATCH_SIZE),
+  mutations: z.array(syncMutationEnvelopeSchema).min(1).max(SYNC_MAX_PUSH_BATCH_SIZE).readonly(),
 });
 
 export const syncPushConflictDetailSchema = z.object({
@@ -129,12 +129,14 @@ export const syncPushResponseSchema = z.object({
 
 export const syncPullCvrRootsSchema = z
   .object({
-    roots: z.array(
-      z.object({
-        entityType: syncEntityTypeSchema,
-        entityIds: z.array(boundedEntityIdSchema).max(SYNC_CVR_MAX_TOTAL_ENTITY_IDS),
-      }),
-    ),
+    roots: z
+      .array(
+        z.object({
+          entityType: syncEntityTypeSchema,
+          entityIds: z.array(boundedEntityIdSchema).max(SYNC_CVR_MAX_TOTAL_ENTITY_IDS).readonly(),
+        }),
+      )
+      .readonly(),
     pageIndex: z.number().int().min(0).optional(),
     totalPages: z.number().int().min(1).optional(),
     hasMore: z.boolean().optional(),
@@ -213,7 +215,8 @@ export const syncPullRequestSchema = z.object({
       buckets: z
         .array(z.number().int().min(0).max(SYNC_CHECKSUM_BUCKET_COUNT - 1))
         .min(1)
-        .max(SYNC_CHECKSUM_BUCKET_COUNT),
+        .max(SYNC_CHECKSUM_BUCKET_COUNT)
+        .readonly(),
     })
     .optional(),
 });
@@ -283,7 +286,7 @@ export const syncChecksumsRequestSchema = z.object({
   clientId: z.string().trim().min(1).max(128),
   clientSyncSeq: z.number().int().min(0),
   syncEpoch: z.string().trim().min(1).max(128),
-  entityTypes: z.array(syncEntityTypeSchema).min(1).max(5000).optional(),
+  entityTypes: z.array(syncEntityTypeSchema).min(1).max(5000).readonly().optional(),
   manual: z.boolean().optional(),
 });
 
