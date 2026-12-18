@@ -525,6 +525,48 @@ describe("contract-route server helpers", () => {
     const preprocessMiddleware = validateContractJson(preprocessBodyEndpoint, preprocessBodySchema);
     expect(typeof preprocessMiddleware).toBe("function");
 
+    const requiredQueryEndpoint = defineEndpointDescriptor<
+      "GET",
+      "/api/v1/test/required-query",
+      Record<never, never>,
+      { readonly limit: number },
+      undefined,
+      { readonly ok: true },
+      readonly [200]
+    >({
+      method: "GET",
+      path: "/api/v1/test/required-query",
+      statuses: [200] as const,
+    });
+    const unionBodyEndpoint = defineEndpointDescriptor<
+      "POST",
+      "/api/v1/test/union-body",
+      Record<never, never>,
+      Record<never, never>,
+      { readonly kind: "a"; readonly a: number } | { readonly kind: "b"; readonly b: string },
+      { readonly ok: true },
+      readonly [200]
+    >({
+      method: "POST",
+      path: "/api/v1/test/union-body",
+      statuses: [200] as const,
+    });
+    const validUnionBodySchema = z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("a"), a: z.number() }),
+      z.object({ kind: z.literal("b"), b: z.string() }),
+    ]);
+    const requiredDefaultBodySchema = z.object({ title: z.string().default("Untitled") });
+    type _J6 = Expect<Equal<ContractJsonSchema<typeof unionBodyEndpoint, typeof validUnionBodySchema>, z.ZodType>>;
+    type _J7 = Expect<Equal<ContractJsonSchema<typeof sampleEndpoint, typeof requiredDefaultBodySchema>, z.ZodType>>;
+    type _Q4 = Expect<
+      Equal<
+        ContractQuerySchema<typeof requiredQueryEndpoint, z.ZodObject<{ limit: z.ZodDefault<z.ZodCoercedNumber<number>> }>>,
+        z.ZodType
+      >
+    >;
+    expect(validUnionBodySchema.parse({ kind: "a", a: 1 })).toEqual({ kind: "a", a: 1 });
+    expect(requiredDefaultBodySchema.parse({})).toEqual({ title: "Untitled" });
+
     // 3. Negative @ts-expect-error compile-time drift proofs (verified by `tsc --noEmit`)
     function verifyNegativeCompileDrift(c: Context): void {
       // --- Unbound 1-arg calls are permanently rejected ---
@@ -564,8 +606,16 @@ describe("contract-route server helpers", () => {
       validateContractQuery(LIST_DOCUMENTS_ENDPOINT, listDocumentsQuerySchema.extend({ spaceId: documentIdSchema.optional() }));
       // @ts-expect-error query OpenEntityType narrowed to closed EntityType must fail
       validateContractQuery(LIST_OBJECTS_ENDPOINT, listObjectsRouteQuerySchema.extend({ typeId: entityTypeSchema.optional() }));
+      // @ts-expect-error required query param made optional on server must fail
+      validateContractQuery(requiredQueryEndpoint, z.object({ limit: z.coerce.number().optional() }));
 
       // --- JSON body drift ---
+      // @ts-expect-error required JSON body field made optional on server must fail
+      validateContractJson(sampleEndpoint, z.object({ title: z.string().optional() }));
+      // @ts-expect-error JSON body .transform() changing output type (string -> number) must fail
+      validateContractJson(sampleEndpoint, z.object({ title: z.string().transform((s) => s.length) }));
+      // @ts-expect-error discriminated union JSON body matched with partial non-union schema must fail
+      validateContractJson(unionBodyEndpoint, z.object({ kind: z.enum(["a", "b"]) }));
       // @ts-expect-error JSON body missing key must fail compile-time binding
       validateContractJson(ATTEST_DOCUMENT_ENDPOINT, z.object({ expectedVersion: z.number().optional() }));
       // @ts-expect-error JSON body extra key must fail compile-time binding

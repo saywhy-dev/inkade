@@ -117,7 +117,7 @@ export function registerDocumentTransferRoutes(
         ? buildDocxImportPayloadFromFields({
             filename: upload.file.filename,
             bytes: upload.file.bytes,
-            spaceIdRaw: upload.formData.get("spaceId") ?? upload.formData.get("targetSpaceId"),
+            spaceIdRaw: upload.formData.get("spaceId"),
             titleRaw: upload.formData.get("title"),
             tags: multipartTagsFieldSchema.parse(upload.formData.get("tags")),
             conflictRaw: upload.formData.get("conflictPolicy"),

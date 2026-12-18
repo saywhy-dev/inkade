@@ -392,7 +392,7 @@ export const POST_EMBED_TICKET_EXCHANGE_ENDPOINT = defineEndpointDescriptor<"POS
 
 export const GET_WHOAMI_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v1/whoami", Empty, Empty, undefined, WhoAmIResponse, Ok>({ method: "GET", path: "/api/v1/whoami", statuses: [200] as const });
 
-export const POST_AUTH_EMBED_TICKET_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/auth/embed-ticket", Empty, Empty, Record<never, never>, EmbedTicketResponse, Created>({ method: "POST", path: "/api/v1/auth/embed-ticket", statuses: [201] as const });
+export const POST_AUTH_EMBED_TICKET_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/auth/embed-ticket", Empty, Empty, undefined, EmbedTicketResponse, Created>({ method: "POST", path: "/api/v1/auth/embed-ticket", statuses: [201] as const });
 
 export const GET_WORKSPACE_SUMMARY_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v1/workspace/summary", Empty, Empty, undefined, WorkspaceSummary, Ok>({ method: "GET", path: "/api/v1/workspace/summary", statuses: [200] as const });
 
@@ -617,4 +617,4 @@ export const POST_WORKSPACE_INVITATIONS_ENDPOINT = defineEndpointDescriptor<"POS
 
 export const DELETE_WORKSPACE_INVITATION_ENDPOINT = defineEndpointDescriptor<"DELETE", "/api/v1/workspaces/:id/invitations/:invitationId", { readonly id: WorkspaceId; readonly invitationId: WorkspaceInvitationId }, Empty, undefined, RevokeWorkspaceInvitationResponse, Ok>({ method: "DELETE", path: "/api/v1/workspaces/:id/invitations/:invitationId", statuses: [200] as const, });
 
-export const POST_WORKSPACE_INVITATION_ACCEPT_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/invitations/:token/accept", { readonly token: string }, Empty, Record<never, never>, AcceptWorkspaceInvitationResponse, Ok>({ method: "POST", path: "/api/v1/invitations/:token/accept", statuses: [200] as const });
+export const POST_WORKSPACE_INVITATION_ACCEPT_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/invitations/:token/accept", { readonly token: string }, Empty, undefined, AcceptWorkspaceInvitationResponse, Ok>({ method: "POST", path: "/api/v1/invitations/:token/accept", statuses: [200] as const });

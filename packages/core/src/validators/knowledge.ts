@@ -266,11 +266,13 @@ export const tagRouteParamSchema = z.object({
   tag: z.string().transform(safeDecodeUriComponent).pipe(tagParamSchema),
 });
 
-export const importDocxJsonBodySchema = z.object({
-  filename: z.string().trim().max(300).optional(),
-  spaceId: spaceIdSchema.optional(),
-  title: z.string().trim().max(300).optional(),
-  tags: z.array(z.string().trim().min(1).max(120)).max(200).optional(),
-  conflictPolicy: importConflictPolicySchema.optional(),
-  contentBase64: z.string().min(1),
-});
+export const importDocxJsonBodySchema = z
+  .object({
+    filename: z.string().trim().max(300).optional(),
+    spaceId: z.preprocess(emptyStringToUndefined, spaceIdSchema.optional()),
+    title: z.string().trim().max(300).optional(),
+    tags: z.array(z.string().trim().min(1).max(120)).max(200).optional(),
+    conflictPolicy: importConflictPolicySchema.optional(),
+    contentBase64: z.string().min(1),
+  })
+  .strict();

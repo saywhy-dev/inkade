@@ -38,17 +38,58 @@ const ALL_MANIFEST_ENTRIES: readonly RouteContractManifestEntry[] = MANIFEST_SOU
 /** Non-descriptor SSE stream is documented in the manifest and covered by REST_ROUTE_MCP_COVERAGE. */
 const NON_DESCRIPTOR_MANIFEST_ROUTES: ReadonlySet<string> = new Set(["GET /api/v1/events"]);
 
+/**
+ * Compile-time-verified subset of `*_ENDPOINT` descriptors whose `DescriptorBody<D>` is `undefined`.
+ * Adding any body-carrying descriptor to `BODYLESS_JSON_WRITE_DESCRIPTORS` fails `tsc`.
+ */
+type BodylessWriteDescriptorName = {
+  [K in keyof typeof contracts]: (typeof contracts)[K] extends contracts.AnyEndpointDescriptor
+    ? contracts.DescriptorBody<(typeof contracts)[K]> extends undefined
+      ? K & `${string}_ENDPOINT`
+      : never
+    : never;
+}[keyof typeof contracts];
+
+/** Genuinely bodyless `json_contract` POST/PUT/PATCH routes exempt from JSON body validation. */
+const BODYLESS_JSON_WRITE_DESCRIPTORS: ReadonlySet<string> = new Set<BodylessWriteDescriptorName>([
+  "CALENDAR_FEED_TOKEN_CREATE_ENDPOINT",
+  "CALENDAR_SUBSCRIPTIONS_REFRESH_ENDPOINT",
+  "ENSURE_DAILY_DOCUMENT_ENDPOINT",
+  "HARD_DELETE_OBJECT_ENDPOINT",
+  "ISSUE_ARTIFACT_SANDBOX_TICKET_ENDPOINT",
+  "POST_API_TOKEN_REVOKE_ENDPOINT",
+  "POST_AUDIT_LOG_ROLLBACK_ENDPOINT",
+  "POST_AUTH_EMBED_TICKET_ENDPOINT",
+  "POST_BRIEFING_RUN_DISMISS_ENDPOINT",
+  "POST_PROJECT_ARCHIVE_ENDPOINT",
+  "POST_RSS_FEEDS_SYNC_ALL_ENDPOINT",
+  "POST_RSS_FEED_SYNC_ENDPOINT",
+  "POST_SEARCH_REINDEX_ENDPOINT",
+  "POST_SPACE_ARCHIVE_ENDPOINT",
+  "POST_TOKEN_SELF_REVOKE_ENDPOINT",
+  "POST_WORKSPACE_INVITATION_ACCEPT_ENDPOINT",
+  "READ_AGENT_UPDATE_DOCUMENT_ENDPOINT",
+  "RESTORE_DOCUMENT_ENDPOINT",
+  "RESTORE_OBJECT_ENDPOINT",
+  "TASKS_RESTORE_ENDPOINT",
+  "THREAD_BINDINGS_ARCHIVE_ENDPOINT",
+  "THREAD_BINDINGS_COMPLETE_ENDPOINT",
+  "THREAD_BINDINGS_RETRY_ENDPOINT",
+  "THREAD_BINDINGS_UNDO_APPROVAL_ENDPOINT",
+  "TRASH_DOCUMENT_ENDPOINT",
+]);
+
 /** Every manifest entry that must be backed by an exported runtime endpoint descriptor. */
 const DESCRIPTOR_BACKED_MANIFEST_ENTRIES: readonly RouteContractManifestEntry[] =
   ALL_MANIFEST_ENTRIES.filter((entry) => !NON_DESCRIPTOR_MANIFEST_ROUTES.has(routeKey(entry)));
 
 /** Inline Zod construction anywhere in a route module bypasses the contract SSOT. */
 const ZOD_FACTORY_CALL_RE =
-  /\bz\.(?:coerce|object|strictObject|looseObject|enum|nativeEnum|union|discriminatedUnion|intersection|preprocess|string|number|boolean|array|record|tuple|literal|custom|any|unknown|date|bigint|file|stringbool)\s*\(/;
+  /\bz\.(?:coerce|object|strictObject|looseObject|enum|nativeEnum|union|discriminatedUnion|intersection|preprocess|string|number|boolean|array|record|tuple|literal|custom|any|unknown|date|bigint|file|stringbool|iso|templateLiteral|codec)\s*(?:\(|\.)/;
 
-/** Static, dynamic, and CommonJS Zod module access. */
+/** Static, dynamic (including template literal), and CommonJS Zod module access. */
 const ZOD_MODULE_REFERENCE_RE =
-  /from\s+["']zod["']|import\(\s*["']zod["']\s*\)|require\(\s*["']zod["']\s*\)/;
+  /from\s+["']zod["']|import\(\s*["'`]zod["'`]\s*\)|require\(\s*["'`]zod["'`]\s*\)/;
 
 /** Concrete non-`/api/v1/` mounts registered by `createInkadeApp({ localAutoAuth: true })`. */
 const EXPECTED_NON_V1_CONCRETE_ROUTES = ["GET /sandbox/:ticket", "GET /site/:slug/feed.xml"] as const;
@@ -121,6 +162,44 @@ interface RouteSourceFile {
   readonly source: string;
 }
 
+/** Strips JS/TS `//` and `/* ... *\/` comments while preserving string and template literals. */
+function stripJsComments(source: string): string {
+  let out = "";
+  let quote: string | null = null;
+  let escaped = false;
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i] ?? "";
+    const next = source[i + 1] ?? "";
+    if (quote !== null) {
+      out += ch;
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "/" && next === "/") {
+      i += 2;
+      while (i < source.length && source[i] !== "\n") i += 1;
+      if (i < source.length) out += "\n";
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      i += 2;
+      while (i < source.length && !(source[i] === "*" && source[i + 1] === "/")) {
+        if (source[i] === "\n") out += "\n";
+        i += 1;
+      }
+      i += 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch;
+    }
+    out += ch;
+  }
+  return out;
+}
+
 async function loadRouteSourceFiles(): Promise<readonly RouteSourceFile[]> {
   const routeDir = import.meta.dir;
   const entries = readdirSync(routeDir)
@@ -131,7 +210,10 @@ async function loadRouteSourceFiles(): Promise<readonly RouteSourceFile[]> {
   // `routes/v1/*.ts` would let a top-level file bypass the zero-Zod and route-hygiene guards.
   entries.push({ file: "api-v1.ts", path: join(routeDir, "..", "api-v1.ts") });
   return Promise.all(
-    entries.map(async ({ file, path }) => ({ file, source: await Bun.file(path).text() })),
+    entries.map(async ({ file, path }) => ({
+      file,
+      source: stripJsComments(await Bun.file(path).text()),
+    })),
   );
 }
 
@@ -355,6 +437,15 @@ describe("Contract SSOT route parity guards", () => {
       if (/\bparseOptionalJsonBody\s*\(/.test(source)) {
         zodViolations.push(`${file}: calls raw parseOptionalJsonBody() instead of parseContractOptionalJson`);
       }
+      if (/\bc\.req\.json\s*\(/.test(source)) {
+        zodViolations.push(`${file}: calls raw c.req.json() instead of validateContractJson/parseContract*`);
+      }
+      if (
+        /\b(?:parseJsonBodyOrThrow|readMultipartFileOrBase64)\s*\(/.test(source) &&
+        !/\bparseContractJsonValue\s*\(/.test(source)
+      ) {
+        zodViolations.push(`${file}: decodes raw JSON body without parseContractJsonValue() binding`);
+      }
     }
     expect(zodViolations).toEqual([]);
 
@@ -425,6 +516,31 @@ describe("Contract SSOT route parity guards", () => {
       }
     }
     expect(bindingMismatches).toEqual([]);
+
+    // Every `json_contract` POST/PUT/PATCH route with a declared request body must attach a
+    // contract-bound JSON validator (`validateContractJson`, `parseContractOptionalJson`, or
+    // `parseContractJsonValue`), so silently deleting a body validator fails this parity gate.
+    const jsonContractWriteKeys = new Set(
+      ALL_MANIFEST_ENTRIES.filter(
+        (entry) =>
+          entry.category === "json_contract" &&
+          (entry.method === "POST" || entry.method === "PUT" || entry.method === "PATCH"),
+      ).map(routeKey),
+    );
+    const missingJsonBodyValidation = registrations
+      .filter((registration) => {
+        if (registration.descriptorName === null) return false;
+        if (!jsonContractWriteKeys.has(registration.key)) return false;
+        if (BODYLESS_JSON_WRITE_DESCRIPTORS.has(registration.descriptorName)) return false;
+        return !/\b(?:validateContractJson|parseContractOptionalJson|parseContractJsonValue)\s*\(/.test(
+          registration.callText,
+        );
+      })
+      .map(
+        (registration) =>
+          `${registration.file}: ${registration.descriptorName} (${registration.key})`,
+      );
+    expect(missingJsonBodyValidation).toEqual([]);
 
     const streamEntries = ALL_MANIFEST_ENTRIES.filter(
       (entry) => entry.category === "stream_with_json_input",

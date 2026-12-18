@@ -133,7 +133,7 @@ export function createAuthResource(transport: InkadeHttpTransport): AuthResource
       });
     },
     createEmbedTicket: () =>
-      transport.requestContract(POST_AUTH_EMBED_TICKET_ENDPOINT, { body: {} }),
+      transport.requestContract(POST_AUTH_EMBED_TICKET_ENDPOINT, {}),
     exchangeEmbedTicket: (ticket) =>
       transport.requestContract(POST_EMBED_TICKET_EXCHANGE_ENDPOINT, {
         body: { ticket },

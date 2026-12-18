@@ -199,9 +199,24 @@ describe("Domain Slice A server validators", () => {
       conflictPolicy: "overwrite",
       contentBase64: "AQID",
     });
+    expect(
+      importDocxJsonBodySchema.parse({
+        spaceId: "",
+        contentBase64: "AQID",
+      }),
+    ).toEqual({
+      spaceId: undefined,
+      contentBase64: "AQID",
+    });
     expect(importDocxJsonBodySchema.safeParse({ contentBase64: "" }).success).toBe(false);
     expect(
       importDocxJsonBodySchema.safeParse({ spaceId: "bad_id", contentBase64: "AQID" }).success,
+    ).toBe(false);
+    expect(
+      importDocxJsonBodySchema.safeParse({
+        targetSpaceId: "spc_inbox",
+        contentBase64: "AQID",
+      }).success,
     ).toBe(false);
   });
 });

@@ -161,7 +161,6 @@ export function createInvitationsResource(transport: InkadeHttpTransport): Invit
     accept: (token) =>
       transport.requestContract(POST_WORKSPACE_INVITATION_ACCEPT_ENDPOINT, {
         params: { token },
-        body: {},
       }),
   };
 }
