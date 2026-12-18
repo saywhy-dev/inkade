@@ -56,6 +56,7 @@ function assertTargetSpaceForHandoff(
 async function createIdempotentEntityLink(params: {
   readonly deps: DocumentServiceDeps;
   readonly principal: Principal;
+  readonly allSpaces: readonly Space[];
   readonly srcType: OpenEntityType;
   readonly srcId: string;
   readonly srcSpaceId: SpaceId;
@@ -64,6 +65,12 @@ async function createIdempotentEntityLink(params: {
   readonly dstSpaceId: SpaceId;
   readonly relationKind: EntityLinkRelationKind;
 }): Promise<EntityLinkRecord> {
+  assertScope(
+    params.principal.scope,
+    "write",
+    { entityType: "entity_link", spaceId: params.srcSpaceId },
+    params.allSpaces,
+  );
   const outgoing = await params.deps.kernel.object.listOutgoingLinks(
     params.principal.workspaceId,
     params.srcType,
@@ -174,10 +181,11 @@ async function handoffMoveToTarget(params: {
   readonly principal: Principal;
   readonly sourceDoc: DocumentRecord;
   readonly input: HandoffDocumentInput;
+  readonly allSpaces: readonly Space[];
   readonly project: ProjectRecord | null;
   readonly ctx?: ExecutionContext | undefined;
 }): Promise<HandoffDocumentResponse> {
-  const { deps, principal, sourceDoc, input, project, ctx } = params;
+  const { deps, principal, sourceDoc, input, allSpaces, project, ctx } = params;
   const nextTags =
     input.tags !== undefined ? [...new Set([...sourceDoc.tags, ...input.tags])] : undefined;
   const needsSpaceMove =
@@ -204,6 +212,7 @@ async function handoffMoveToTarget(params: {
     ? await createIdempotentEntityLink({
         deps,
         principal,
+        allSpaces,
         srcType: "document",
         srcId: updatedSource.id,
         srcSpaceId: updatedSource.spaceId,
@@ -270,6 +279,7 @@ async function handoffConvertToArticle(params: {
     ? await createIdempotentEntityLink({
         deps,
         principal,
+        allSpaces,
         srcType: "document",
         srcId: article.id,
         srcSpaceId: article.spaceId,
@@ -284,6 +294,7 @@ async function handoffConvertToArticle(params: {
     ? await createIdempotentEntityLink({
         deps,
         principal,
+        allSpaces,
         srcType: "document",
         srcId: article.id,
         srcSpaceId: article.spaceId,
@@ -423,6 +434,7 @@ async function handoffAppendToOutline(params: {
     ? await createIdempotentEntityLink({
         deps,
         principal,
+        allSpaces,
         srcType: "document",
         srcId: finalSource.id,
         srcSpaceId: finalSource.spaceId,
@@ -437,6 +449,7 @@ async function handoffAppendToOutline(params: {
     ? await createIdempotentEntityLink({
         deps,
         principal,
+        allSpaces,
         srcType: "document",
         srcId: finalSource.id,
         srcSpaceId: finalSource.spaceId,
@@ -473,41 +486,51 @@ export async function handoffDocumentOp(
   ctx?: ExecutionContext,
 ): Promise<HandoffDocumentResponse> {
   const input = handoffDocumentBodySchema.parse(rawInput);
-  const { doc: sourceDoc, allSpaces } = await loadAuthorizedActiveDocument(
-    deps.kernel,
-    principal,
-    documentId,
-    "write",
-    { excludeSystemInternal: true },
-  );
-
-  if (input.expectedVersion !== undefined && sourceDoc.version !== input.expectedVersion) {
-    throw new InkadeError(
-      "CONFLICT",
-      `Document "${documentId}" version mismatch (expected ${input.expectedVersion}, actual ${sourceDoc.version})`,
-      { expectedVersion: input.expectedVersion, currentVersion: sourceDoc.version },
-    );
-  }
-
-  if (input.targetSpaceId !== undefined) {
-    assertTargetSpaceForHandoff(principal, input.targetSpaceId, allSpaces);
-  }
-
-  const linkSourceSpaceId =
-    input.action === "convert_to_article"
-      ? (input.targetSpaceId ?? sourceDoc.spaceId)
-      : (input.targetSpaceId ?? sourceDoc.spaceId);
-  const project = await resolveTargetProject({
-    deps,
-    principal,
-    input,
-    allSpaces,
-    linkSourceSpaceId,
-  });
-
   return deps.kernel.tx.runInTx(async () => {
+    const { doc: sourceDoc, allSpaces } = await loadAuthorizedActiveDocument(
+      deps.kernel,
+      principal,
+      documentId,
+      "write",
+      { excludeSystemInternal: true },
+    );
+
+    if (input.expectedVersion !== undefined && sourceDoc.version !== input.expectedVersion) {
+      throw new InkadeError(
+        "CONFLICT",
+        `Document "${documentId}" version mismatch (expected ${input.expectedVersion}, actual ${sourceDoc.version})`,
+        { expectedVersion: input.expectedVersion, currentVersion: sourceDoc.version },
+      );
+    }
+
+    if (input.targetSpaceId !== undefined) {
+      assertTargetSpaceForHandoff(principal, input.targetSpaceId, allSpaces);
+    }
+
+    // append_to_outline never moves the source document, so the entity_link write is anchored to
+    // the source document's existing space. Only move/convert anchor links in the target space.
+    const linkSourceSpaceId =
+      input.action === "append_to_outline"
+        ? sourceDoc.spaceId
+        : (input.targetSpaceId ?? sourceDoc.spaceId);
+    const project = await resolveTargetProject({
+      deps,
+      principal,
+      input,
+      allSpaces,
+      linkSourceSpaceId,
+    });
+
     if (input.action === "move_to_target") {
-      return handoffMoveToTarget({ deps, principal, sourceDoc, input, project, ctx });
+      return handoffMoveToTarget({
+        deps,
+        principal,
+        sourceDoc,
+        input,
+        allSpaces,
+        project,
+        ctx,
+      });
     }
     if (input.action === "convert_to_article") {
       return handoffConvertToArticle({

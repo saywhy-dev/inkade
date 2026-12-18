@@ -4,6 +4,7 @@ import {
   type BlobDerivativeKind,
   type BlobExtractionErrorCode,
 } from "@inkade/core";
+import type { AiSettingsSecretRecord } from "@inkade/db";
 
 /** Closed, redacted failure surface: no path, stack, secret or third-party message escapes. */
 export class BlobProcessorError extends Error {
@@ -17,6 +18,11 @@ export function isClosedExtractionCode(value: unknown): value is BlobExtractionE
   return typeof value === "string" && (BLOB_EXTRACTION_ERROR_CODES as readonly string[]).includes(value);
 }
 
+export type WorkspaceImageOcrSettings = Pick<
+  AiSettingsSecretRecord,
+  "enabled" | "provider" | "baseUrl" | "model" | "apiKey"
+>;
+
 export interface BlobProcessorContext {
   readonly workspaceId: string;
   readonly blobId: string;
@@ -26,6 +32,8 @@ export interface BlobProcessorContext {
   readonly audioTranscript?: string | undefined;
   readonly metadata?: Readonly<Record<string, unknown>> | undefined;
   readonly signal?: AbortSignal | undefined;
+  /** Pre-fetched workspace AI settings so one OCR run queries the secret at most once. */
+  readonly imageOcrSettings?: WorkspaceImageOcrSettings | undefined;
 }
 
 export interface BlobDerivativePayload {

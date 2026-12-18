@@ -193,18 +193,32 @@ async function resolveFollowUpExpectedVersion(params: {
   if (!followUpId) return vars.expectedVersion;
 
   if (typeof engine.getSettledMutationVersion === "function") {
-    return engine.getSettledMutationVersion(followUpId) ?? vars.expectedVersion;
+    const settledVersion = engine.getSettledMutationVersion(followUpId);
+    if (settledVersion !== undefined) {
+      return settledVersion;
+    }
   }
 
-  if (outboxStore) {
-    const unsettled = await outboxStore.getMutation(followUpId);
-    if (unsettled) {
-      return vars.expectedVersion;
-    }
-    const deadLetters = await outboxStore.listDeadLetters();
-    if (deadLetters.some((entry) => entry.mutationId === followUpId)) {
-      return vars.expectedVersion;
-    }
+  if (
+    typeof engine.wasMutationDiscarded === "function" &&
+    engine.wasMutationDiscarded(followUpId)
+  ) {
+    return vars.expectedVersion;
+  }
+
+  // Cold restart (or merged settlement from an earlier engine instance) lost the in-memory
+  // settled-version map. Only fall back to the replica when the mutation is provably settled:
+  // absent from outbox/dead-letter and the replica advanced by exactly one version.
+  if (!outboxStore) {
+    return vars.expectedVersion;
+  }
+  const unsettled = await outboxStore.getMutation(followUpId);
+  if (unsettled) {
+    return vars.expectedVersion;
+  }
+  const deadLetters = await outboxStore.listDeadLetters();
+  if (deadLetters.some((entry) => entry.mutationId === followUpId)) {
+    return vars.expectedVersion;
   }
 
   if (

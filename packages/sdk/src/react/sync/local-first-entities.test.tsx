@@ -4818,6 +4818,227 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
     await engine.stop();
   });
 
+  test("followUpMutationId cold restart resolves replica version only when provably safe and preserves anti-clobber on external jumps", async () => {
+    for (const externalJump of [false, true] as const) {
+      const namespace = `sdk_meta_cold_restart_${String(externalJump)}`;
+      const replicaStore = new MemoryReplicaStore(namespace);
+      const outboxStore = new MemoryOutboxStore(namespace);
+      await replicaStore.putMeta(makeBootstrappedMeta());
+      const targetDoc = makeTestDocument({
+        id: asDocumentId(`doc_sdk_cold_${String(externalJump)}`),
+        title: "Cold Restart Doc",
+        version: 2,
+        triage: { archived: false, snoozedUntil: null, markedUnread: false },
+      });
+      await replicaStore.applyEntriesMonotonic([
+        {
+          ...buildReplicaEntityRecord("document", targetDoc.id, targetDoc, {
+            spaceId: targetDoc.spaceId,
+            scopeRootType: "document",
+            scopeRootId: targetDoc.id,
+            version: 2,
+            updatedAt: FIXED_TEST_ISO,
+          }),
+          syncSeq: 2,
+        },
+      ]);
+
+      const pushedOps: Array<{ expectedVersion: number | undefined; archived: boolean | undefined }> = [];
+      let currentServerDoc: DocumentRecord = targetDoc;
+      const transport: SyncTransport = {
+        whoami: () => Promise.reject(new TypeError("unused")),
+        pull: (req) =>
+          Promise.resolve({
+            protocolVersion: 3,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            workspaceSchemaVersion: 1,
+            serverInstanceId: "srv_test_1",
+            syncEpoch: "epoch_1",
+            serverCurrentSeq: Math.max(7, req.lastSyncSeq),
+            scopeHash: "scope_1",
+            entries: [],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: Math.max(7, req.lastSyncSeq),
+          }),
+        push: (req) =>
+          Promise.resolve({
+            protocolVersion: 3 as const,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            syncEpoch: "epoch_1",
+            serverCurrentSeq: 8,
+            workspaceSchemaVersion: 1,
+            results: req.mutations.map((m) => {
+              if (m.op.op !== "object.patch" || m.op.entityType !== "document") {
+                throw new Error(`Unexpected push op: ${m.op.op}`);
+              }
+              const archived = m.op.patch.triagePatch?.archived;
+              pushedOps.push({ expectedVersion: m.op.expectedVersion, archived });
+              if (m.op.expectedVersion !== currentServerDoc.version) {
+                return {
+                  mutationId: m.mutationId,
+                  status: "conflict" as const,
+                  canonicalEntityId: targetDoc.id,
+                  newVersion: currentServerDoc.version,
+                  entity: currentServerDoc,
+                  conflict: {
+                    reason: "metadata_version_conflict",
+                    baseVersion: m.op.expectedVersion ?? currentServerDoc.version,
+                    serverVersion: currentServerDoc.version,
+                    ancestorMarkdown: null,
+                    serverMarkdown: currentServerDoc.contentMarkdown,
+                    localMarkdown: currentServerDoc.contentMarkdown,
+                  },
+                };
+              }
+              currentServerDoc = {
+                ...currentServerDoc,
+                version: currentServerDoc.version + 1,
+                triage: {
+                  archived: archived ?? currentServerDoc.triage?.archived ?? false,
+                  snoozedUntil: currentServerDoc.triage?.snoozedUntil ?? null,
+                  markedUnread: currentServerDoc.triage?.markedUnread ?? false,
+                },
+              };
+              return {
+                mutationId: m.mutationId,
+                status: "applied" as const,
+                canonicalEntityId: targetDoc.id,
+                newVersion: currentServerDoc.version,
+                syncSeq: 8,
+                entity: currentServerDoc,
+              };
+            }),
+          }),
+        checksums: (req) =>
+          Promise.resolve({ syncEpoch: req.syncEpoch, serverCurrentSeq: 7, stale: false, buckets: [] }),
+        uploadBlobChunk: () => Promise.reject(new TypeError("unused")),
+        getOversizeEntity: () => Promise.reject(new TypeError("unused")),
+        uploadAttachment: () => Promise.reject(new TypeError("unused")),
+      };
+      const createEngine = (clientId: string): SyncEngine =>
+        new SyncEngine({
+          namespace,
+          clientId,
+          replicaStore,
+          outboxStore,
+          leaderElector: new SingleTabLeaderElector(),
+          fallbackPullIntervalMs: 0,
+          checksumCooldownMs: 600_000,
+          transport,
+        });
+      const onlineClient = createInkadeClient({
+        baseUrl: "http://127.0.0.1:9999",
+        fetch: () => Promise.reject(new TypeError("unused")),
+      });
+
+      const engine1 = createEngine("cli_cold_before");
+      await engine1.start();
+      const qc1 = makeQueryClient();
+      let hook1!: ReturnType<typeof useLocalFirstPatchDocumentMeta>;
+      function Probe1(): null {
+        hook1 = useLocalFirstPatchDocumentMeta();
+        return null;
+      }
+      await mountHook<null>((onReady) => {
+        onReady(null);
+        return (
+          <QueryClientProvider client={qc1}>
+            <InkadeSdkProvider client={onlineClient}>
+              <SyncEngineProvider engine={engine1} outboxStore={outboxStore} replicaStore={replicaStore}>
+                <Probe1 />
+              </SyncEngineProvider>
+            </InkadeSdkProvider>
+          </QueryClientProvider>
+        );
+      });
+
+      let firstMutationId: string | null = null;
+      await act(async () => {
+        const first = await hook1.mutateAsync({
+          documentId: targetDoc.id,
+          expectedVersion: 2,
+          triagePatch: { archived: true },
+        });
+        firstMutationId = first.mutationId;
+      });
+      expect(typeof firstMutationId).toBe("string");
+      await engine1.syncNow();
+      expect(currentServerDoc.version).toBe(3);
+      await engine1.stop();
+
+      if (externalJump) {
+        currentServerDoc = { ...currentServerDoc, title: "Edited Externally", version: 4 };
+        await replicaStore.applyEntriesMonotonic([
+          {
+            ...buildReplicaEntityRecord("document", targetDoc.id, currentServerDoc, {
+              spaceId: targetDoc.spaceId,
+              scopeRootType: "document",
+              scopeRootId: targetDoc.id,
+              version: 4,
+              updatedAt: "2026-12-08T00:00:00.000Z",
+            }),
+            syncSeq: 7,
+          },
+        ]);
+      }
+
+      // Simulated cold restart: fresh engine instance with an empty in-memory settled-version map.
+      const engine2 = createEngine("cli_cold_after");
+      await engine2.start();
+      expect(engine2.getSettledMutationVersion(firstMutationId!)).toBeUndefined();
+      const qc2 = makeQueryClient();
+      let hook2!: ReturnType<typeof useLocalFirstPatchDocumentMeta>;
+      function Probe2(): null {
+        hook2 = useLocalFirstPatchDocumentMeta();
+        return null;
+      }
+      await mountHook<null>((onReady) => {
+        onReady(null);
+        return (
+          <QueryClientProvider client={qc2}>
+            <InkadeSdkProvider client={onlineClient}>
+              <SyncEngineProvider engine={engine2} outboxStore={outboxStore} replicaStore={replicaStore}>
+                <Probe2 />
+              </SyncEngineProvider>
+            </InkadeSdkProvider>
+          </QueryClientProvider>
+        );
+      });
+
+      await act(async () => {
+        await hook2.mutateAsync({
+          documentId: targetDoc.id,
+          expectedVersion: 2,
+          followUpMutationId: firstMutationId,
+          triagePatch: { archived: false },
+        });
+      });
+      await engine2.syncNow();
+
+      if (!externalJump) {
+        expect(pushedOps).toEqual([
+          { expectedVersion: 2, archived: true },
+          { expectedVersion: 3, archived: false },
+        ]);
+        expect(await outboxStore.listMutations()).toEqual([]);
+        const finalEntity = await replicaStore.getEntity<DocumentRecord>("document", targetDoc.id);
+        expect(finalEntity?.data.version).toBe(4);
+        expect(finalEntity?.data.triage?.archived).toBe(false);
+      } else {
+        expect(pushedOps).toEqual([
+          { expectedVersion: 2, archived: true },
+          { expectedVersion: 2, archived: false },
+        ]);
+        const conflicts = await outboxStore.listMutations({ status: "conflict" });
+        expect(conflicts).toHaveLength(1);
+        expect(conflicts[0]?.conflictDetail?.baseVersion).toBe(2);
+        expect(conflicts[0]?.conflictDetail?.serverVersion).toBe(4);
+      }
+      await engine2.stop();
+    }
+  });
+
   test("useLocalFirstPatchDocumentMeta handles addTags-only sync patches, dead-letter followUpMutationId, and 409 rollback when fetch fails", async () => {
     const replicaStore = new MemoryReplicaStore("sdk_meta_edge_cases");
     const outboxStore = new MemoryOutboxStore("sdk_meta_edge_cases");

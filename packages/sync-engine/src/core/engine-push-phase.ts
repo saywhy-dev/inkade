@@ -320,7 +320,10 @@ async function settlePushBatchResults(
       }
     }
 
-    if (outcome.status === "applied" && typeof res.newVersion === "number") {
+    if (
+      (outcome.status === "applied" || outcome.status === "merged") &&
+      typeof res.newVersion === "number"
+    ) {
       ctx.onAppliedMutationVersion?.(mutation.mutationId, res.newVersion);
     }
 

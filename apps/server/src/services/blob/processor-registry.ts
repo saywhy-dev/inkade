@@ -37,6 +37,7 @@ import {
   type BlobDerivativePayload,
   type BlobProcessor,
   type BlobProcessorContext,
+  type WorkspaceImageOcrSettings,
 } from "./processor-types.ts";
 
 export type {
@@ -44,6 +45,7 @@ export type {
   BlobProcessorContext,
   BlobProcessorResult,
   BlobDerivativePayload,
+  WorkspaceImageOcrSettings,
 } from "./processor-types.ts";
 export type { ImageOcrHook } from "./image-ocr.ts";
 
@@ -53,6 +55,8 @@ export interface ProcessBlobInput {
   readonly mimeType: string;
   readonly bytes: Uint8Array;
   readonly principal: Principal;
+  /** Optional pre-fetched AI settings reused by scheduled OCR to avoid a second secret read. */
+  readonly imageOcrSettings?: WorkspaceImageOcrSettings | undefined;
   /** Optional audio transcript supplied by an already-completed offline transcription. */
   readonly audioTranscript?: string | undefined;
   readonly metadata?: Readonly<Record<string, unknown>> | undefined;
@@ -66,6 +70,8 @@ export interface ScheduleImageOcrInput {
   readonly principal: Principal;
   readonly bytes?: Uint8Array | undefined;
   readonly loadBytes?: (() => Promise<Uint8Array | null>) | undefined;
+  /** Optional pre-fetched AI settings from the upload precheck (queries workspace AI at most once). */
+  readonly imageOcrSettings?: WorkspaceImageOcrSettings | undefined;
 }
 
 export interface BlobProcessingResult {
@@ -89,6 +95,8 @@ export interface BlobProcessorRegistryDeps {
   readonly imageOcrHook?: ImageOcrHook | undefined;
   /** Optional SSRF/fetch test transport for workspace AI OCR requests. */
   readonly imageOcrTransport?: SafeFetchTestTransport | undefined;
+  /** Bounded concurrent background OCR jobs (default 2). */
+  readonly imageOcrConcurrency?: number | undefined;
 }
 
 export type AudioProcessorHook = (
@@ -114,6 +122,7 @@ export interface BlobProcessorRegistry {
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
+const DEFAULT_IMAGE_OCR_CONCURRENCY = 2;
 
 function closedCode(error: unknown): BlobExtractionErrorCode {
   if (error instanceof BlobProcessorError) return error.code;
@@ -168,10 +177,20 @@ export class DefaultBlobProcessorRegistry implements BlobProcessorRegistry {
   private readonly pendingJobs = new Map<string, Promise<void>>();
   private readonly dirtyDocumentSyncs = new Set<string>();
   private readonly activeControllers = new Set<AbortController>();
+  private readonly imageOcrWaiters: Array<() => void> = [];
+  private readonly maxConcurrentImageOcr: number;
+  private activeImageOcrJobs = 0;
   private disposing = false;
 
   constructor(private readonly deps: BlobProcessorRegistryDeps) {
     this.imageOcrTransport = createSafeFetchTransport(deps.imageOcrTransport);
+    const configuredConcurrency = deps.imageOcrConcurrency;
+    this.maxConcurrentImageOcr =
+      typeof configuredConcurrency === "number" &&
+      Number.isFinite(configuredConcurrency) &&
+      configuredConcurrency >= 1
+        ? Math.floor(configuredConcurrency)
+        : DEFAULT_IMAGE_OCR_CONCURRENCY;
     const ocrExtract = createWorkspaceImageOcrExtractor({
       kernel: deps.kernel,
       transport: this.imageOcrTransport,
@@ -218,6 +237,7 @@ export class DefaultBlobProcessorRegistry implements BlobProcessorRegistry {
       blobId: input.blobId,
       mimeType: input.mimeType,
       bytes: input.bytes,
+      ...(input.imageOcrSettings !== undefined ? { imageOcrSettings: input.imageOcrSettings } : {}),
       ...(input.audioTranscript !== undefined ? { audioTranscript: input.audioTranscript } : {}),
       ...(input.metadata !== undefined ? { metadata: input.metadata } : {}),
       signal: controller.signal,
@@ -256,16 +276,20 @@ export class DefaultBlobProcessorRegistry implements BlobProcessorRegistry {
 
     const job = (async () => {
       await Promise.resolve();
-      if (this.disposing) return;
       try {
-        await this.runScheduledImageOcr(input);
-      } catch (err) {
-        if (!this.disposing && !isDatabaseClosedError(err)) {
-          this.deps.logger?.warn(
-            { err: redactErrorForLogging(err), workspaceId: input.workspaceId, blobId: input.blobId },
-            "Background image OCR processing failed",
-          );
-        }
+        await this.runWithImageOcrSlot(async () => {
+          if (this.disposing) return;
+          try {
+            await this.runScheduledImageOcr(input);
+          } catch (err) {
+            if (!this.disposing && !isDatabaseClosedError(err)) {
+              this.deps.logger?.warn(
+                { err: redactErrorForLogging(err), workspaceId: input.workspaceId, blobId: input.blobId },
+                "Background image OCR processing failed",
+              );
+            }
+          }
+        });
       } finally {
         this.pendingJobs.delete(jobKey);
       }
@@ -274,9 +298,36 @@ export class DefaultBlobProcessorRegistry implements BlobProcessorRegistry {
     this.pendingJobs.set(jobKey, job);
   }
 
+  private async runWithImageOcrSlot(work: () => Promise<void>): Promise<void> {
+    if (this.disposing) return;
+    while (this.activeImageOcrJobs >= this.maxConcurrentImageOcr) {
+      await new Promise<void>((resolve) => {
+        this.imageOcrWaiters.push(resolve);
+      });
+      if (this.disposing) return;
+    }
+    this.activeImageOcrJobs += 1;
+    try {
+      await work();
+    } finally {
+      this.activeImageOcrJobs -= 1;
+      if (!this.disposing) {
+        this.imageOcrWaiters.shift()?.();
+      }
+    }
+  }
+
+  private wakeAllImageOcrWaiters(): void {
+    const waiters = this.imageOcrWaiters.splice(0);
+    for (const resolve of waiters) resolve();
+  }
+
   private async runScheduledImageOcr(input: ScheduleImageOcrInput): Promise<void> {
+    let settings = input.imageOcrSettings;
     if (!this.deps.imageOcrHook) {
-      const settings = await this.deps.kernel.workspaceAuth.getAiSettingsSecret(input.workspaceId);
+      if (settings === undefined) {
+        settings = await this.deps.kernel.workspaceAuth.getAiSettingsSecret(input.workspaceId);
+      }
       if (!isWorkspaceImageOcrConfigured(settings)) return;
     }
     const existing = await this.deps.kernel.blob.getAttachmentById(
@@ -299,6 +350,7 @@ export class DefaultBlobProcessorRegistry implements BlobProcessorRegistry {
       mimeType: input.mimeType,
       bytes,
       principal: input.principal,
+      ...(settings !== undefined ? { imageOcrSettings: settings } : {}),
     });
   }
 
@@ -358,10 +410,12 @@ export class DefaultBlobProcessorRegistry implements BlobProcessorRegistry {
 
   beginShutdown(): void {
     this.disposing = true;
+    this.wakeAllImageOcrWaiters();
   }
 
   dispose(): void {
     this.disposing = true;
+    this.wakeAllImageOcrWaiters();
     for (const controller of this.activeControllers) {
       controller.abort();
     }

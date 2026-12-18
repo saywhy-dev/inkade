@@ -64,7 +64,7 @@ function resolveNextBaseContentSha256(
   return undefined;
 }
 
-function getDocumentMutationTargetId(op: SyncMutationOp): string | null {
+export function getDocumentMutationTargetId(op: SyncMutationOp): string | null {
   if (op.op === "prose.patch") return op.documentId;
   if (
     op.op === "outline.batch" ||
@@ -78,7 +78,7 @@ function getDocumentMutationTargetId(op: SyncMutationOp): string | null {
   return null;
 }
 
-function shouldRebaseDocumentPatchVersion(
+export function shouldRebaseDocumentPatchVersion(
   upstream: OutboxMutationRecord,
   pending: OutboxMutationRecord,
   pendingExpectedVersion: number,

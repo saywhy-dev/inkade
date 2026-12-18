@@ -17,7 +17,7 @@ async function createScopedClient(
     readonly name: string;
     readonly permission: "read" | "append" | "write" | "admin";
     readonly spaceIds: "*" | readonly ReturnType<typeof asSpaceId>[];
-    readonly allowedEntityTypes?: readonly ("*" | "document" | "task" | "project" | "entity_link")[] | undefined;
+    readonly allowedEntityTypes?: readonly ("*" | "space" | "document" | "task" | "project" | "entity_link")[] | undefined;
     readonly tagAllowlist?: readonly string[] | undefined;
   },
 ): Promise<ReturnType<typeof createInkadeClient>> {
@@ -438,5 +438,52 @@ describe("X4 capture source metadata and desktop handoff HTTP routes", () => {
           entry.summary?.includes(`Append outline node ${keepSourceAppend.createdNode!.id}`) === true,
       ),
     ).toBe(true);
+  });
+
+  test("append_to_outline fails closed with FORBIDDEN when token lacks entity_link write on the source document space", async () => {
+    const harness = await startTestServer({ prefix: "inkade-x4-handoff-link-scope-", inMemory: true });
+    const owner = createInkadeClient({ baseUrl: harness.baseUrl });
+    const project = await owner.projects.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      name: "Scoped Handoff Project",
+    });
+    const targetOutline = await owner.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Scoped Outline Target",
+      contentMarkdown: "",
+    });
+    const sourceClip = await owner.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "clip",
+      title: "Scoped Source Clip",
+      contentMarkdown: "Source excerpt",
+    });
+    // Can read/write documents in both spaces and read the target project, but cannot create
+    // entity_link rows (no entity_link in allowedEntityTypes). append_to_outline must fail closed
+    // before mutating the outline or creating any project link.
+    const documentOnlyWriter = await createScopedClient(harness.baseUrl, owner, {
+      name: "document-only-handoff-writer",
+      permission: "write",
+      spaceIds: [DEFAULT_SPACE_IDS.inbox, DEFAULT_SPACE_IDS.research],
+      allowedEntityTypes: ["space", "document", "project"],
+    });
+    await expectInkadeError(
+      documentOnlyWriter.documents.handoff(sourceClip.id, {
+        action: "append_to_outline",
+        targetOutlineDocumentId: targetOutline.id,
+        targetSpaceId: DEFAULT_SPACE_IDS.research,
+        targetProjectId: project.id,
+        expectedVersion: sourceClip.version,
+      }),
+      { status: 403, code: "FORBIDDEN" },
+    );
+    expect(await harness.instance.kernel.proseTree.listOutlineNodes(targetOutline.id)).toEqual([]);
+    const sourceLinks = await harness.instance.kernel.object.listOutgoingLinks(
+      DEFAULT_WORKSPACE_ID,
+      "document",
+      sourceClip.id,
+    );
+    expect(sourceLinks).toEqual([]);
   });
 });

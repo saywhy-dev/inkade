@@ -1302,4 +1302,155 @@ async function expectRejectedMessage(run: () => unknown, expected: string): Prom
     expect(hookCalls).toHaveLength(hooksBeforeDispose);
     warnSpy.mockRestore();
   });
+
+  test("DefaultBlobProcessorRegistry bounds concurrent image OCR jobs and drain waits for queued work", async () => {
+    const harness = await createTestApp({ prefix: "inkade-w3b-ocr-bound-", inMemory: true });
+    const { kernel, services } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const ws = owner.workspaceId;
+    const imgBytes = pngBytes(40, 30);
+    const uploadedIds: AttachmentId[] = [];
+    for (let index = 0; index < 6; index += 1) {
+      const uploaded = await services.attachment.uploadAttachment(owner, {
+        filename: `bounded-${index}.png`,
+        mimeType: "image/png",
+        bytes: imgBytes,
+      });
+      uploadedIds.push(uploaded.attachment.id);
+    }
+
+    let active = 0;
+    let maxActive = 0;
+    let startedCount = 0;
+    let completedCount = 0;
+    let releaseGate!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    let markLimitReached!: () => void;
+    const limitReached = new Promise<void>((resolve) => {
+      markLimitReached = resolve;
+    });
+    const registry = new DefaultBlobProcessorRegistry({
+      kernel,
+      commandPipeline: services.commandPipeline,
+      imageOcrConcurrency: 2,
+      imageOcrHook: async (ctx) => {
+        startedCount += 1;
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        if (active === 2) markLimitReached();
+        try {
+          await gate;
+        } finally {
+          active -= 1;
+          completedCount += 1;
+        }
+        return `BOUNDED_OCR_${ctx.blobId}`;
+      },
+    });
+
+    for (const blobId of uploadedIds) {
+      registry.scheduleImageOcr({
+        workspaceId: ws,
+        blobId,
+        mimeType: "image/png",
+        principal: owner,
+        bytes: imgBytes,
+      });
+    }
+
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        limitReached,
+        new Promise<never>((_resolve, reject) => {
+          timeoutId = setTimeout(
+            () => reject(new Error("OCR concurrency gate timed out")),
+            2_000,
+          );
+        }),
+      ]);
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+    }
+
+    expect(maxActive).toBe(2);
+    expect(startedCount).toBe(2);
+    expect(completedCount).toBe(0);
+
+    releaseGate();
+    await registry.drainPendingJobs();
+
+    expect(startedCount).toBe(6);
+    expect(completedCount).toBe(6);
+    expect(maxActive).toBe(2);
+    for (const blobId of uploadedIds) {
+      const ready = await services.attachment.getAttachment(owner, blobId);
+      expect(ready.extractionStatus).toBe("ready");
+      expect(ready.extractedText).toBe(`BOUNDED_OCR_${blobId}`);
+    }
+  });
+
+  test("scheduled workspace image OCR reads AI settings at most once per run", async () => {
+    const harness = await createTestApp({ prefix: "inkade-w3b-ocr-settings-", inMemory: true });
+    const { kernel, services } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const ws = owner.workspaceId;
+    const imgBytes = pngBytes(24, 16);
+    // Upload while AI is unconfigured so the upload hook does not schedule a separate OCR job.
+    const uploaded = await services.attachment.uploadAttachment(owner, {
+      filename: "single-settings-read.png",
+      mimeType: "image/png",
+      bytes: imgBytes,
+    });
+    await kernel.workspaceAuth.upsertAiSettings(DEFAULT_WORKSPACE_ID, {
+      enabled: true,
+      provider: "ollama",
+      baseUrl: "http://127.0.0.1:11434/v1",
+      model: "qwen2.5vl",
+      clearApiKey: true,
+    });
+    const settingsSpy = spyOn(kernel.workspaceAuth, "getAiSettingsSecret");
+    const registry = new DefaultBlobProcessorRegistry({
+      kernel,
+      commandPipeline: services.commandPipeline,
+      imageOcrTransport: {
+        allowLocalForTest: true,
+        resolveDns: () => Promise.resolve(["127.0.0.1"]),
+        fetchFn: () =>
+          Promise.resolve(
+            new Response(
+              JSON.stringify({
+                id: "chatcmpl_single_settings",
+                object: "chat.completion",
+                created: 1700000000,
+                model: "qwen2.5vl",
+                choices: [
+                  {
+                    index: 0,
+                    message: { role: "assistant", content: "SINGLE_SETTINGS_OCR" },
+                    finish_reason: "stop",
+                  },
+                ],
+              }),
+              { status: 200, headers: { "content-type": "application/json" } },
+            ),
+          ),
+      },
+    });
+    registry.scheduleImageOcr({
+      workspaceId: ws,
+      blobId: uploaded.attachment.id,
+      mimeType: "image/png",
+      principal: owner,
+      bytes: imgBytes,
+    });
+    await registry.drainPendingJobs();
+    expect(settingsSpy.mock.calls.length).toBe(1);
+    const ready = await services.attachment.getAttachment(owner, uploaded.attachment.id);
+    expect(ready.extractionStatus).toBe("ready");
+    expect(ready.extractedText).toBe("SINGLE_SETTINGS_OCR");
+    settingsSpy.mockRestore();
+  });
 });

@@ -2186,4 +2186,103 @@ describe("SyncEngine protocol invariants (TLA+ verified)", () => {
       await engine.stop();
     }
   });
+
+  test("MergedPushRecordsSettledMutationVersion: merged prose.patch records newVersion for follow-up optimistic locks", async () => {
+    const rep = new MemoryReplicaStore("ns_merged_settled_version");
+    const out = new MemoryOutboxStore("ns_merged_settled_version");
+    const doc = {
+      ...makeDoc(asDocumentId("doc_merged_settled_version"), SPC_A, "Merged Draft"),
+      contentMarkdown: "base body",
+    };
+    await rep.putMeta({
+      key: "primary",
+      syncEpoch: EPOCH_1,
+      lastSeq: 1,
+      scopeHash: SCOPE_WIDE,
+      bootstrapComplete: true,
+      bootstrapPhase: "full",
+      bootstrapStartSeq: 1,
+      bootstrapCursor: null,
+      lastChecksumAt: Date.now(),
+      lastPullAt: Date.now(),
+      lastPushAt: null,
+      serverInstanceId: "srv_1",
+      protocolVersion: SYNC_SCHEMA_VERSION,
+      workspaceSchemaVersion: 1,
+    });
+    await rep.applyEntriesMonotonic([
+      {
+        key: `document:${doc.id}`,
+        entityType: "document",
+        entityId: doc.id,
+        spaceId: SPC_A,
+        scopeRootType: "document",
+        scopeRootId: doc.id,
+        syncSeq: 1,
+        version: 1,
+        updatedAt: doc.updatedAt,
+        data: doc,
+      },
+    ]);
+
+    const mergedDoc: DocumentRecord = {
+      ...doc,
+      version: 2,
+      contentMarkdown: "merged body",
+    };
+    const engine = new SyncEngine({
+      namespace: "ns_merged_settled_version",
+      replicaStore: rep,
+      outboxStore: out,
+      initialOnline: false,
+      fallbackPullIntervalMs: 0,
+      checksumCooldownMs: 600_000,
+      transport: createBaseTransport({
+        pull: (req) =>
+          Promise.resolve({
+            protocolVersion: 3,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            syncEpoch: EPOCH_1,
+            serverCurrentSeq: Math.max(2, req.lastSyncSeq),
+            scopeHash: SCOPE_WIDE,
+            entries: [],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: Math.max(2, req.lastSyncSeq),
+            workspaceSchemaVersion: 1,
+            serverInstanceId: "srv_1",
+          }),
+        push: (req) =>
+          Promise.resolve({
+            protocolVersion: 3,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            syncEpoch: EPOCH_1,
+            serverCurrentSeq: 3,
+            workspaceSchemaVersion: 1,
+            results: req.mutations.map((m) => ({
+              mutationId: m.mutationId,
+              status: "merged" as const,
+              canonicalEntityId: doc.id,
+              newVersion: 2,
+              syncSeq: 2,
+              entity: mergedDoc,
+            })),
+          }),
+      }),
+    });
+    await engine.start();
+    const mergedMutation = await engine.enqueueMutation({
+      op: "prose.patch",
+      documentId: doc.id,
+      baseVersion: 1,
+      baseContentSha256: sha256Hex("base body"),
+      contentMarkdown: "local body",
+      referencedAttachmentIds: [],
+    });
+    engine.setOnline(true);
+    await engine.syncNow();
+
+    expect(engine.getSettledMutationVersion(mergedMutation.mutationId)).toBe(2);
+    await engine.stop();
+  });
 });

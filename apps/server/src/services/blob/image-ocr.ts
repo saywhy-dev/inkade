@@ -7,7 +7,7 @@ import {
   type AttachmentRecord,
   type WorkspaceId,
 } from "@inkade/core";
-import type { AiSettingsSecretRecord, InkadeDbKernel } from "@inkade/db";
+import type { InkadeDbKernel } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import { redactErrorForLogging } from "../../lib/redact-secrets.ts";
 import {
@@ -28,6 +28,7 @@ import {
   type BlobProcessorContext,
   type ImageDimensions,
   type ImageOcrExtractor,
+  type WorkspaceImageOcrSettings,
 } from "./processor-types.ts";
 
 const NO_VISIBLE_TEXT_SENTINEL = "[[NO_VISIBLE_TEXT]]";
@@ -56,7 +57,7 @@ export interface WorkspaceImageOcrDeps {
  * Local/unconfigured workspaces return `false` so image processing degrades gracefully to metadata-only.
  */
 export function isWorkspaceImageOcrConfigured(
-  settings: Pick<AiSettingsSecretRecord, "enabled" | "provider" | "baseUrl" | "model" | "apiKey">,
+  settings: WorkspaceImageOcrSettings,
 ): boolean {
   if (!settings.enabled) return false;
   if (!settings.baseUrl.trim() || !settings.model.trim()) return false;
@@ -125,7 +126,9 @@ export function createWorkspaceImageOcrExtractor(
     }
 
     const workspaceId = asWorkspaceId(ctx.workspaceId);
-    const settings = await deps.kernel.workspaceAuth.getAiSettingsSecret(workspaceId);
+    const settings =
+      ctx.imageOcrSettings ??
+      (await deps.kernel.workspaceAuth.getAiSettingsSecret(workspaceId));
     if (!isWorkspaceImageOcrConfigured(settings)) {
       return null;
     }
@@ -217,6 +220,7 @@ export interface AttachmentImageOcrSchedulerTarget {
     readonly mimeType: string;
     readonly principal: Principal;
     readonly loadBytes: () => Promise<Uint8Array | null>;
+    readonly imageOcrSettings?: WorkspaceImageOcrSettings | undefined;
   }): void;
 }
 
@@ -264,9 +268,11 @@ export async function scheduleAttachmentImageOcrIfConfigured(input: {
   ) {
     return;
   }
+  let imageOcrSettings: WorkspaceImageOcrSettings | undefined;
   if (!blobProcessors.hasCustomImageOcrHook()) {
     const settings = await input.kernel.workspaceAuth.getAiSettingsSecret(principal.workspaceId);
     if (!isWorkspaceImageOcrConfigured(settings)) return;
+    imageOcrSettings = settings;
   }
   const dispatch = (): void => {
     blobProcessors.scheduleImageOcr({
@@ -274,6 +280,7 @@ export async function scheduleAttachmentImageOcrIfConfigured(input: {
       blobId: attachment.id,
       mimeType: attachment.mimeType,
       principal,
+      ...(imageOcrSettings !== undefined ? { imageOcrSettings } : {}),
       loadBytes: () =>
         readAttachmentBytesIfLive(
           input.kernel,

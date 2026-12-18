@@ -80,6 +80,7 @@ export class SyncEngine {
   private readonly replicaDeltaListeners = new Set<(delta: SyncReplicaDeltaEvent) => void>();
   private readonly pendingLocalDrafts = new Map<DocumentId, PendingDraftEntry>();
   private readonly settledMutationVersions = new Map<string, number>();
+  private readonly discardedMutationIds = new Set<string>();
   private activeSyncPromise: Promise<void> | null = null;
   private activeStartPromise: Promise<void> | null = null;
   private syncRequestedAgain = false;
@@ -117,6 +118,23 @@ export class SyncEngine {
    */
   getSettledMutationVersion(mutationId: string): number | undefined {
     return this.settledMutationVersions.get(mutationId);
+  }
+
+  /**
+   * Returns whether `mutationId` was discarded via AcceptServer after a conflict. A lingering
+   * follow-up (e.g. Undo) must keep its original optimistic lock instead of adopting the
+   * authoritative version that overwrote the failed mutation.
+   */
+  wasMutationDiscarded(mutationId: string): boolean {
+    return this.discardedMutationIds.has(mutationId);
+  }
+
+  private recordDiscardedMutationId(mutationId: string): void {
+    if (this.discardedMutationIds.size >= 512) {
+      const oldest = this.discardedMutationIds.values().next().value;
+      if (oldest !== undefined) this.discardedMutationIds.delete(oldest);
+    }
+    this.discardedMutationIds.add(mutationId);
   }
 
   /**
@@ -405,7 +423,9 @@ export class SyncEngine {
 
   resolveConflictAcceptServer(mutationId: string): Promise<void> {
     this.assertNotProtocolMismatchBlocked("resolveConflictAcceptServer");
-    return runResolveConflictAcceptServer(this.ctx, mutationId);
+    return runResolveConflictAcceptServer(this.ctx, mutationId).then(() => {
+      this.recordDiscardedMutationId(mutationId);
+    });
   }
 
   resolveConflictManualMerge(mutationId: string, mergedMarkdown: string): Promise<void> {

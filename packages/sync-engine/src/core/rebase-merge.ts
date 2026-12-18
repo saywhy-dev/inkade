@@ -14,6 +14,10 @@ import type {
   OutboxMutationRecord,
   OutboxTxContext,
 } from "../types/index.ts";
+import {
+  getDocumentMutationTargetId,
+  shouldRebaseDocumentPatchVersion,
+} from "./rebase-outbox.ts";
 
 type ProsePatchVariant = Extract<SyncMutationOp, { op: "prose.patch" }>;
 
@@ -40,6 +44,33 @@ function buildUpdateOpWithContent(
 
 function getOpTargetId(op: SyncMutationOp): string {
   return op.op === "prose.patch" ? op.documentId : op.entityId;
+}
+
+function rebasePendingDocumentPatchAfterMerge(params: {
+  readonly mutation: OutboxMutationRecord;
+  readonly pending: OutboxMutationRecord;
+  readonly settledDocId: string | null;
+  readonly mergedVersion: number;
+}): SyncMutationOp | null {
+  const { mutation, pending, settledDocId, mergedVersion } = params;
+  if (pending.status !== "pending" || settledDocId === null) return null;
+  if (pending.op.op !== "object.patch" || pending.op.entityType !== "document") return null;
+  if (pending.op.entityId !== settledDocId || pending.op.expectedVersion === undefined) {
+    return null;
+  }
+  const isDerived = pending.derivedFromMutationId === mutation.mutationId;
+  if (!isDerived && pending.clientSeq <= mutation.clientSeq) return null;
+  if (
+    !shouldRebaseDocumentPatchVersion(
+      mutation,
+      pending,
+      pending.op.expectedVersion,
+      mergedVersion,
+    )
+  ) {
+    return null;
+  }
+  return { ...pending.op, expectedVersion: mergedVersion };
 }
 
 export async function settleMergedInTx(
@@ -92,15 +123,16 @@ export async function settleMergedInTx(
     orphanedCommentIds,
   };
 
+  const settledDocId = getDocumentMutationTargetId(mutation.op);
   for (const m of all) {
     if (m.mutationId === mutation.mutationId) continue;
-    const nextDependsOn = m.dependsOn.filter((id) => id !== mutation.mutationId);
+    const hadDependency = m.dependsOn.includes(mutation.mutationId);
+    const nextDependsOn = hadDependency
+      ? m.dependsOn.filter((id) => id !== mutation.mutationId)
+      : m.dependsOn;
+    const isDerivedFromSettled = m.derivedFromMutationId === mutation.mutationId;
 
-    if (
-      m.status === "pending" &&
-      m.derivedFromMutationId === mutation.mutationId &&
-      m.op.op === "prose.patch"
-    ) {
+    if (m.status === "pending" && isDerivedFromSettled && m.op.op === "prose.patch") {
       const localB = m.op.contentMarkdown ?? "";
       const mergeRes = mergeMarkdownSafely(baseContentSnapshot, localB, mergedContentMarkdown);
       if (mergeRes.status === "merged") {
@@ -137,12 +169,21 @@ export async function settleMergedInTx(
       continue;
     }
 
-    if (m.dependsOn.includes(mutation.mutationId) || m.derivedFromMutationId === mutation.mutationId) {
+    const rebasedDocPatch = rebasePendingDocumentPatchAfterMerge({
+      mutation,
+      pending: m,
+      settledDocId,
+      mergedVersion,
+    });
+    const nextOp = rebasedDocPatch ?? m.op;
+    const changed = hadDependency || isDerivedFromSettled || rebasedDocPatch !== null;
+
+    if (changed) {
       await tx.putMutation({
         ...m,
         dependsOn: nextDependsOn,
-        derivedFromMutationId:
-          m.derivedFromMutationId === mutation.mutationId ? null : m.derivedFromMutationId,
+        derivedFromMutationId: isDerivedFromSettled ? null : m.derivedFromMutationId,
+        op: nextOp,
         updatedAt: nowIso,
       });
     }

@@ -11,6 +11,7 @@ import {
 import type { OutboxMutationRecord } from "../types/index.ts";
 import { MemoryOutboxStore } from "./memory-outbox-store.ts";
 import { MemoryReplicaStore } from "./memory-replica-store.ts";
+import { settleMergedInTx } from "./rebase-merge.ts";
 import {
   blockTransitiveDependentsInTx,
   settleAppliedInTx,
@@ -327,6 +328,73 @@ describe("settleAppliedInTx", () => {
     expect(
       (await outbox.listMutations()).find((m) => m.mutationId === "mut_meta_stale_jump")?.op,
     ).toEqual(docPatch(DOC_ID, { title: "stale" }, 3));
+  });
+});
+
+describe("settleMergedInTx", () => {
+  const DOC_ID = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FA5");
+
+  test("re-bases a pending follow-up document object.patch onto the merged version", async () => {
+    const outbox = new MemoryOutboxStore("rebase_merged_doc_meta");
+    const mergedProse = mutation("mut_prose_merged", 1, prosePatch(DOC_ID, "local body", 1));
+    const followupMeta = mutation("mut_meta_after_merged", 2, docPatch(DOC_ID, { pinned: true }, 1), {
+      dependsOn: [mergedProse.mutationId],
+      derivedFromMutationId: mergedProse.mutationId,
+    });
+    await outbox.enqueue(mergedProse);
+    await outbox.enqueue(followupMeta);
+
+    await withTx(outbox, async (tx) => {
+      await settleMergedInTx(
+        tx,
+        await tx.getAllMutations(),
+        mergedProse,
+        {
+          mutationId: mergedProse.mutationId,
+          status: "merged",
+          newVersion: 2,
+          entity: { id: DOC_ID, contentMarkdown: "merged body", contentSha256: SHA_B },
+        },
+        "2026-12-07T00:00:07.000Z",
+      );
+    });
+
+    const remaining = await outbox.listMutations();
+    const nextMeta = remaining.find((m) => m.mutationId === followupMeta.mutationId);
+    expect(nextMeta?.dependsOn).toEqual([]);
+    expect(nextMeta?.derivedFromMutationId).toBeNull();
+    expect(nextMeta?.op.op === "object.patch" ? nextMeta.op.expectedVersion : null).toBe(2);
+  });
+
+  test("refuses to re-base a follow-up document object.patch across a merged version jump", async () => {
+    const outbox = new MemoryOutboxStore("rebase_merged_doc_meta_jump");
+    const mergedProse = mutation("mut_prose_merged_jump", 1, prosePatch(DOC_ID, "local body", 1));
+    const followupMeta = mutation("mut_meta_after_merged_jump", 2, docPatch(DOC_ID, { title: "stale" }, 1), {
+      dependsOn: [mergedProse.mutationId],
+    });
+    await outbox.enqueue(mergedProse);
+    await outbox.enqueue(followupMeta);
+
+    await withTx(outbox, async (tx) => {
+      await settleMergedInTx(
+        tx,
+        await tx.getAllMutations(),
+        mergedProse,
+        {
+          mutationId: mergedProse.mutationId,
+          status: "merged",
+          newVersion: 4,
+          entity: { id: DOC_ID, contentMarkdown: "merged body", contentSha256: SHA_B },
+        },
+        "2026-12-07T00:00:08.000Z",
+      );
+    });
+
+    const nextMeta = (await outbox.listMutations()).find(
+      (m) => m.mutationId === followupMeta.mutationId,
+    );
+    expect(nextMeta?.dependsOn).toEqual([]);
+    expect(nextMeta?.op).toEqual(docPatch(DOC_ID, { title: "stale" }, 1));
   });
 });
 
